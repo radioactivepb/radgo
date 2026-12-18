@@ -1,0 +1,97 @@
+package meta
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"runtime"
+	"testing"
+	"time"
+)
+
+// LIBPARSE-7: every extended-XMP APP1 segment with a new GUID makes
+// readJPEG allocate the "full length" it declares (up to 64 MiB) and keep
+// it until the end: 79 bytes of file per 64 MiB.
+func TestP4LibparseJPEGExtXMPAlloc(t *testing.T) {
+	var f bytes.Buffer
+	f.Write([]byte{0xFF, 0xD8})
+	const n = 16
+	for i := 0; i < n; i++ {
+		p := []byte(sigXMPExt)
+		p = append(p, fmt.Sprintf("%032d", i)...)
+		p = binary.BigEndian.AppendUint32(p, 1<<26) // full length
+		p = binary.BigEndian.AppendUint32(p, 0)     // offset
+		f.Write([]byte{0xFF, 0xE1, byte((len(p) + 2) >> 8), byte(len(p) + 2)})
+		f.Write(p)
+	}
+	f.Write([]byte{0xFF, 0xD9})
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err := ReadBytes(f.Bytes())
+	runtime.ReadMemStats(&m1)
+	mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20
+	t.Logf("file=%d bytes err=%v allocated=%d MiB", f.Len(), err, mb)
+	if mb > 128 {
+		t.Fatalf("ReadBytes of a %d-byte JPEG allocated %d MiB", f.Len(), mb)
+	}
+}
+
+func p4Box(typ string, payload ...[]byte) []byte {
+	b := make([]byte, 8)
+	copy(b[4:], typ)
+	for _, p := range payload {
+		b = append(b, p...)
+	}
+	binary.BigEndian.PutUint32(b, uint32(len(b)))
+	return b
+}
+
+// p4HEIF builds a HEIF file with n "Exif" items, each a single
+// to-the-end-of-file extent whose first four bytes (the TIFF header
+// offset) are FF FF FF FF, so none is accepted and every one is copied.
+func p4HEIF(n int) []byte {
+	be := binary.BigEndian
+	var infes, locs []byte
+	for i := 0; i < n; i++ {
+		e := []byte{2, 0, 0, 0}
+		e = be.AppendUint16(e, uint16(i+1))
+		e = append(e, 0, 0)
+		e = append(e, "Exif"...)
+		e = append(e, 0)
+		infes = append(infes, p4Box("infe", e)...)
+		locs = be.AppendUint16(locs, uint16(i+1)) // item id
+		locs = append(locs, 0, 0)                 // data reference
+		locs = append(locs, 0, 1)                 // one extent
+		locs = append(locs, 0, 0, 0, 20)          // offset 20: the "free" payload
+	}
+	iinf := p4Box("iinf", []byte{0, 0, 0, 0}, be.AppendUint16(nil, uint16(n)), infes)
+	iloc := p4Box("iloc", []byte{0, 0, 0, 0, 0x40, 0x00}, be.AppendUint16(nil, uint16(n)), locs)
+	out := p4Box("ftyp", []byte("heic"))                            // 12 bytes
+	out = append(out, p4Box("free", []byte{255, 255, 255, 255})...) // payload at 20
+	return append(out, p4Box("meta", []byte{0, 0, 0, 0}, iinf, iloc)...)
+}
+
+// LIBPARSE-8: readHEIF copies the whole item for every "Exif" item it
+// then rejects: n items x file size.
+func TestP4LibparseHEIFExifQuadratic(t *testing.T) {
+	var last time.Duration
+	var size int
+	for _, n := range []int{4000, 8000, 16000} {
+		b := p4HEIF(n)
+		t0 := time.Now()
+		m, err := ReadBytes(b)
+		last, size = time.Since(t0), len(b)
+		t.Logf("items=%d file=%d bytes: ReadBytes %v err=%v exif=%v", n, len(b), last, err, m != nil && m.EXIF != nil)
+	}
+	if last > time.Second {
+		t.Fatalf("ReadBytes of a %d-byte file took %v (quadratic)", size, last)
+	}
+}
+
+// LIBPARSE-9: xmp:Rating="NaN" parses as a float and clampRating converts
+// NaN to int: -9223372036854775808 on amd64, outside the documented range.
+func TestP4LibparseRatingNaN(t *testing.T) {
+	if r := clampRating(func() float64 { var z float64; return z / z }()); r < -1 || r > 5 {
+		t.Fatalf("clampRating(NaN) = %d", r)
+	}
+}

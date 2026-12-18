@@ -1,0 +1,63 @@
+package cbor
+
+import (
+	"testing"
+	"time"
+)
+
+// P6PARSE-1: a value that cannot go into time.Time (a tag other than 0 or
+// 1), cbor.Simple, cbor.Undefined, cbor.RawTag or a non-empty interface
+// returns an UnmarshalTypeError without moving past the item. The struct
+// and slice decoders carry on after that error from the wrong offset, read
+// the break byte of an indefinite-length map as an item and index past the
+// end of the input.
+func TestFableP6TypeErrorLeavesOffsetPanics(t *testing.T) {
+	type rec struct {
+		T time.Time `cbor:"T"`
+	}
+	// {_ "T": 2(h''), break}: 6 bytes, well-formed.
+	data := []byte{0xbf, 0x61, 'T', 0xc2, 0x40, 0xff}
+	if !Valid(data) {
+		t.Fatal("input is not well-formed")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Unmarshal panicked on well-formed input: %v", r)
+		}
+	}()
+	var v rec
+	err := Unmarshal(data, &v)
+	t.Logf("err = %v", err)
+}
+
+func TestFableP6TypeErrorLeavesOffsetSimple(t *testing.T) {
+	type rec struct {
+		S Simple `cbor:"s"`
+	}
+	// {_ "s": 1, break}
+	data := []byte{0xbf, 0x61, 's', 0x01, 0xff}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Unmarshal panicked on well-formed input: %v", r)
+		}
+	}()
+	var v rec
+	err := Unmarshal(data, &v)
+	t.Logf("err = %v", err)
+}
+
+// The same slip without a panic: the item that failed is read again as the
+// next element, so later fields get the wrong values.
+func TestFableP6TypeErrorLeavesOffsetWrongValues(t *testing.T) {
+	type rec struct {
+		T []time.Time `cbor:"t"`
+		N int         `cbor:"n"`
+	}
+	// {"t": [2(h'')], "n": 7}
+	data := []byte{0xa2, 0x61, 't', 0x81, 0xc2, 0x40, 0x61, 'n', 0x07}
+	var v rec
+	err := Unmarshal(data, &v)
+	if v.N != 7 {
+		t.Fatalf("N = %d, want 7 (err = %v): decoding went on from the wrong offset", v.N, err)
+	}
+}

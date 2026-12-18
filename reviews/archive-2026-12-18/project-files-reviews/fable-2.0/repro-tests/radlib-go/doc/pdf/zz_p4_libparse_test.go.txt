@@ -1,0 +1,174 @@
+package pdf
+
+import (
+	"bytes"
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// p4PDF writes objs (object number i+1) with a classic xref table.
+func p4PDF(objs []string) []byte {
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offs := make([]int, len(objs))
+	for i, o := range objs {
+		offs[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	x := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, x)
+	return b.Bytes()
+}
+
+// LIBPARSE-17: loadPages pushes a whole /Kids array for every page tree
+// node it expands, before it knows whether the kids were seen. 300 nodes
+// that share one /Kids array of m references make the stack hold about
+// 256 x m items of 80 bytes (the depth limit stops it there).
+func TestP4LibparsePageTreeKidsStack(t *testing.T) {
+	const nodes, m = 300, 5000
+	objs := []string{"<</Type/Catalog/Pages 3 0 R>>"}
+	var kids strings.Builder
+	kids.WriteString("[")
+	for i := 0; i < m; i++ {
+		fmt.Fprintf(&kids, "%d 0 R ", 3+i%nodes)
+	}
+	kids.WriteString("]")
+	objs = append(objs, kids.String()) // object 2
+	for i := 0; i < nodes; i++ {
+		objs = append(objs, "<</Type/Pages/Kids 2 0 R>>")
+	}
+	b := p4PDF(objs)
+	r, err := Open(bytes.NewReader(b), int64(len(b)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	n := r.NumPages()
+	runtime.ReadMemStats(&m1)
+	mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20
+	t.Logf("pdf=%d bytes: NumPages=%d, allocated %d MiB", len(b), n, mb)
+	if mb > 64 {
+		t.Fatalf("NumPages of a %d-byte PDF allocated %d MiB", len(b), mb)
+	}
+}
+
+// LIBPARSE-18: an embedded CMap may declare any number of codespace
+// ranges (bfranges are capped at maxCMapRanges because they are "scanned
+// for each code"; codespace ranges are scanned five times for each code
+// and have no cap): codes x ranges.
+func TestP4LibparseCMapCodespaceQuadratic(t *testing.T) {
+	var last time.Duration
+	var size int
+	for _, n := range []int{5000, 10000, 20000} {
+		cm := "begincodespacerange\n" + strings.Repeat("<01><01>\n", n) + "endcodespacerange\n"
+		content := "BT /F1 12 Tf <" + strings.Repeat("02", n) + "> Tj ET"
+		b := p4PDF([]string{
+			"<</Type/Catalog/Pages 2 0 R>>",
+			"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+			"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>",
+			fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(content), content),
+			"<</Type/Font/Subtype/Type0/BaseFont/A/Encoding 6 0 R/DescendantFonts[7 0 R]>>",
+			fmt.Sprintf("<</Type/CMap/Length %d>>\nstream\n%s\nendstream", len(cm), cm),
+			"<</Type/Font/Subtype/CIDFontType2/BaseFont/A/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>",
+		})
+		r, err := Open(bytes.NewReader(b), int64(len(b)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.Page(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t0 := time.Now()
+		s, err := p.Text()
+		last, size = time.Since(t0), len(b)
+		t.Logf("n=%d pdf=%d bytes: Text %v (len %d, err %v)", n, size, last, len(s), err)
+	}
+	if last > time.Second {
+		t.Fatalf("Page.Text of a %d-byte PDF took %v (quadratic)", size, last)
+	}
+}
+
+// LIBPARSE-19: one code may map to text of any length (a ToUnicode bfchar
+// destination, or a /Differences glyph name "uni0041 0041 ..."), and the
+// text of a page has no bound: n codes x k characters. MaxDecodeTotal
+// counts decoded stream bytes, not this.
+func TestP4LibparseTextOutputAmplification(t *testing.T) {
+	for _, mode := range []string{"tounicode", "differences"} {
+		const k, n = 5000, 5000
+		content := "BT /F1 12 Tf <" + strings.Repeat("02", n) + "> Tj ET"
+		cm := "1 begincodespacerange\n<00><ff>\nendcodespacerange\n1 beginbfchar\n<02> <" + strings.Repeat("0041", k) + ">\nendbfchar\n"
+		font := "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 2/Widths[500]/ToUnicode 6 0 R>>"
+		if mode == "differences" {
+			font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 2/Widths[500]/Encoding<</Differences[2/uni" + strings.Repeat("0041", k) + "]>>>>"
+		}
+		b := p4PDF([]string{
+			"<</Type/Catalog/Pages 2 0 R>>",
+			"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+			"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>",
+			fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(content), content),
+			font,
+			fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(cm), cm),
+		})
+		r, err := Open(bytes.NewReader(b), int64(len(b)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.Page(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		t0 := time.Now()
+		s, err := p.Text()
+		runtime.ReadMemStats(&m1)
+		t.Logf("%s: pdf=%d bytes: Text %d bytes in %v (err %v), allocated %d MiB", mode, len(b), len(s), time.Since(t0), err, (m1.TotalAlloc-m0.TotalAlloc)>>20)
+		if len(s) > 100*len(b) {
+			t.Errorf("%s: a %d-byte PDF gives %d bytes of text", mode, len(b), len(s))
+		}
+	}
+}
+
+// LIBPARSE-20: interp.font means to cache a direct font dictionary "per
+// name and resources" but returns before it does, so every Tf loads the
+// font again. With a /W array that costs the full maxWidthWork each time,
+// a few bytes of content cost tens of milliseconds.
+func TestP4LibparseDirectFontReloaded(t *testing.T) {
+	var last time.Duration
+	var size int
+	for _, n := range []int{50, 100, 200} {
+		content := "BT " + strings.Repeat("/F1 1 Tf ", n) + "ET"
+		font := "<</Type/Font/Subtype/Type0/BaseFont/A/Encoding/Identity-H/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/A/W[" +
+			strings.Repeat("0 65535 500 ", 8) + "]>>]>>"
+		b := p4PDF([]string{
+			"<</Type/Catalog/Pages 2 0 R>>",
+			"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+			"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 " + font + ">>>>/Contents 4 0 R>>",
+			fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(content), content),
+		})
+		r, err := Open(bytes.NewReader(b), int64(len(b)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.Page(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t0 := time.Now()
+		_, err = p.Text()
+		last, size = time.Since(t0), len(b)
+		t.Logf("Tf x %d, pdf=%d bytes: Text %v (err %v)", n, size, last, err)
+	}
+	if last > time.Second {
+		t.Fatalf("Page.Text of a %d-byte PDF took %v: %v for each Tf", size, last, last/200)
+	}
+}

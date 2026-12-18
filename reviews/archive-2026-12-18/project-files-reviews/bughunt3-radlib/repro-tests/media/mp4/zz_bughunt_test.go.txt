@@ -1,0 +1,64 @@
+package mp4
+
+import (
+	"bytes"
+	"runtime"
+	"testing"
+)
+
+func bhTrak(id uint32, count uint32) []byte {
+	var w buf
+	w.box("trak", func(w *buf) {
+		w.full("tkhd", 0, 0, func(w *buf) {
+			w.u32(0); w.u32(0); w.u32(id); w.u32(0); w.u32(0)
+			w.zeros(8 + 8 + 36 + 8)
+		})
+		w.box("mdia", func(w *buf) {
+			w.full("mdhd", 0, 0, func(w *buf) { w.u32(0); w.u32(0); w.u32(1000); w.u32(0); w.u16(0); w.u16(0) })
+			w.full("hdlr", 0, 0, func(w *buf) { w.u32(0); w.str("data"); w.zeros(12) })
+			w.box("minf", func(w *buf) {
+				w.box("stbl", func(w *buf) {
+					w.full("stsd", 0, 0, func(w *buf) { w.u32(1); w.box("abcd", func(w *buf) { w.zeros(8) }) })
+					w.full("stsz", 0, 0, func(w *buf) { w.u32(1); w.u32(count) })
+					w.full("stsc", 0, 0, func(w *buf) { w.u32(1); w.u32(1); w.u32(0xffffffff); w.u32(1) })
+					w.full("stco", 0, 0, func(w *buf) { w.u32(1); w.u32(0) })
+				})
+			})
+		})
+	})
+	return w.b
+}
+
+func TestBugHuntManyTracksAmplification(t *testing.T) {
+	var w buf
+	w.box("ftyp", func(w *buf) { w.str("isom"); w.u32(0) })
+	w.box("moov", func(w *buf) {
+		for i := uint32(1); i <= 20; i++ {
+			w.raw(bhTrak(i, 1<<26))
+		}
+	})
+	file := w.b
+	// pad file so that sampleLimit is large (file size 200 KiB)
+	file = append(file, make([]byte, 200<<10-len(file))...)
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	rd, err := NewReader(bytes.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&m1)
+	t.Logf("file %d bytes, tracks %d, heap in use %d MiB", len(file), len(rd.Tracks()), (m1.HeapAlloc-m0.HeapAlloc)>>20)
+	runtime.KeepAlive(rd)
+}
+
+func TestBugHuntAACChannelConfig7(t *testing.T) {
+	// AAC-LC, 48000 Hz, channelConfiguration 7 (7.1 = 8 channels)
+	asc := []byte{0x11, 0xB8}
+	rate, ch, ok := aacInfo(asc)
+	t.Logf("rate=%d ch=%d ok=%v", rate, ch, ok)
+	if ch != 8 {
+		t.Fatalf("channelConfiguration 7 is 8 channels, got %d", ch)
+	}
+}

@@ -1,0 +1,42 @@
+package hl
+
+import (
+	"reflect"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+)
+
+func check(t *testing.T, lang, before string, off, n int, ins string) {
+	g := grammars.Grammar(lang)
+	if g == nil {
+		t.Logf("no grammar %s", lang); return
+	}
+	buf := buffer.NewString(before)
+	h := highlight.NewHighlighter(g, buf)
+	defer h.Close()
+	for i := 0; i < buf.LineCount(); i++ {
+		h.Line(i)
+	}
+	buf.Replace(off, n, []byte(ins))
+	fresh := highlight.NewHighlighter(g, buffer.New(buf.Bytes()))
+	defer fresh.Close()
+	for i := 0; i < buf.LineCount(); i++ {
+		if got, want := h.Line(i), fresh.Line(i); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: after the edit, line %d (%q) keeps stale tokens\n got  %v\n want %v", lang, i, buf.Line(i), got, want)
+		}
+	}
+}
+
+func TestMin(t *testing.T) {
+	check(t, "shell", "cat <<EOF\nline\nEOF\necho hi\n", 7, 1, "X")
+	check(t, "lua", "x = [==[\nline\n]==]\ny = 1\n", 6, 1, "")
+	check(t, "rust", "let s = r##\"\nline\n\"##;\nlet y = 1;\n", 10, 1, "")
+	check(t, "cpp", "auto s = R\"ab(\nline\n)ab\";\nint y = 1;\n", 11, 1, "c")
+	check(t, "markdown", "````\ncode\n````\n# heading\n", 3, 1, "")
+	check(t, "ruby", "x = <<~EOS\nline\nEOS\ny = 1\n", 9, 1, "X")
+	check(t, "php", "<?php\n$x = <<<EOT\nline\nEOT;\n$y = 1;\n", 16, 1, "X")
+	check(t, "perl", "print <<EOT;\nline\nEOT\nmy $y = 1;\n", 10, 1, "X")
+}

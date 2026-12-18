@@ -1,0 +1,275 @@
+package zzfmt
+
+import (
+	"bufio"
+	"bytes"
+	stdbz "compress/bzip2"
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radlib-go/v2/compress/brotli"
+	"git.radon.win/radon/radlib-go/v2/compress/deflate64"
+	"git.radon.win/radon/radlib-go/v2/compress/lz4"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
+	"git.radon.win/radon/radlib-go/v2/compress/snappy"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
+)
+
+const corp = "/root/work/fmt/corp/c/"
+
+type chunkR struct {
+	b   []byte
+	rnd *rand.Rand
+	max int
+}
+
+func (c *chunkR) Read(p []byte) (int, error) {
+	if len(c.b) == 0 {
+		return 0, io.EOF
+	}
+	n := 1 + c.rnd.Intn(c.max)
+	if n > len(p) {
+		n = len(p)
+	}
+	if n > len(c.b) {
+		n = len(c.b)
+	}
+	copy(p, c.b[:n])
+	c.b = c.b[n:]
+	return n, nil
+}
+
+// readAll reads with random-size output buffers.
+func readAll(r io.Reader, rnd *rand.Rand, small bool) ([]byte, error) {
+	var out []byte
+	buf := make([]byte, 70000)
+	for {
+		n := len(buf)
+		if small {
+			n = 1 + rnd.Intn(300)
+			if rnd.Intn(10) == 0 {
+				n = 1 + rnd.Intn(len(buf))
+			}
+		}
+		k, err := r.Read(buf[:n])
+		out = append(out, buf[:k]...)
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		if len(out) > 80<<20 {
+			return out, fmt.Errorf("runaway")
+		}
+	}
+}
+
+func mkReader(codec, params string, src io.Reader, size int64) (io.Reader, error) {
+	f := strings.Fields(params)
+	switch codec {
+	case "br":
+		return brotli.NewReader(src), nil
+	case "zst":
+		var dicts []*zstd.Dict
+		for _, p := range f {
+			if strings.HasPrefix(p, "rawdict=") {
+				b, _ := os.ReadFile(corp + "orig/" + p[8:])
+				dicts = append(dicts, zstd.RawDict(b))
+			} else if strings.HasPrefix(p, "dict=") {
+				b, _ := os.ReadFile(corp + "orig/" + p[5:])
+				d, err := zstd.ParseDict(b)
+				if err != nil {
+					return nil, err
+				}
+				dicts = append(dicts, d)
+			}
+		}
+		return zstd.NewReaderDict(src, dicts...), nil
+	case "lz4":
+		return lz4.NewReader(src), nil
+	case "sz":
+		return snappy.NewReader(src), nil
+	case "xz":
+		return xz.NewReader(src)
+	case "lzma":
+		return lzma.NewReader(src)
+	case "lzmaraw":
+		lc, _ := strconv.Atoi(f[0])
+		lp, _ := strconv.Atoi(f[1])
+		pb, _ := strconv.Atoi(f[2])
+		ds, _ := strconv.Atoi(f[3])
+		return lzma.NewRawReader(src, lzma.Props{LC: lc, LP: lp, PB: pb, DictSize: uint32(ds)}, size)
+	case "lzma2raw":
+		ds, _ := strconv.Atoi(f[0])
+		return lzma.NewReader2(src, uint32(ds)), nil
+	case "d64":
+		return deflate64.NewReader(src), nil
+	case "ppmd7":
+		o, _ := strconv.Atoi(f[0])
+		m, _ := strconv.Atoi(f[1])
+		return ppmd.NewReader(src, o, uint32(m), size)
+	case "ppmd8":
+		o, _ := strconv.Atoi(f[0])
+		m, _ := strconv.Atoi(f[1])
+		rs, _ := strconv.Atoi(f[2])
+		return ppmd.NewReaderI(src, o, uint32(m), rs, size)
+	case "bcj":
+		k := map[string]bcj.Kind{"X86": bcj.X86, "ARM": bcj.ARM, "ARMT": bcj.ARMThumb, "PPC": bcj.PowerPC, "SPARC": bcj.SPARC, "IA64": bcj.IA64}[f[0]]
+		return bcj.NewReader(src, k, 0)
+	case "bz2":
+		return stdbz.NewReader(src), nil
+	}
+	return nil, fmt.Errorf("skip")
+}
+
+func oneShot(codec, params string, comp []byte, size int) ([]byte, error, bool) {
+	switch codec {
+	case "br":
+		o, e := brotli.Decode(comp)
+		return o, e, true
+	case "zst":
+		if strings.Contains(params, "dict=") {
+			return nil, nil, false
+		}
+		o, e := zstd.Decode(comp)
+		return o, e, true
+	case "lz4":
+		o, e := lz4.Decode(comp)
+		return o, e, true
+	case "xz":
+		o, e := xz.Decode(comp)
+		return o, e, true
+	case "d64":
+		o, e := deflate64.Decode(comp)
+		return o, e, true
+	case "snraw":
+		o, e := snappy.Decode(nil, comp)
+		return o, e, true
+	case "lz4blk":
+		dst := make([]byte, size)
+		n, e := lz4.DecodeBlock(dst, comp)
+		return dst[:n], e, true
+	}
+	return nil, nil, false
+}
+
+func TestCompDiff(t *testing.T) {
+	mf, err := os.Open(corp + "manifest.tsv")
+	if err != nil {
+		t.Skip(err)
+	}
+	only := os.Getenv("CODEC")
+	mut := os.Getenv("MUT") != ""
+	sc := bufio.NewScanner(mf)
+	rnd := rand.New(rand.NewSource(7))
+	n, bad := 0, 0
+	for sc.Scan() {
+		f := strings.Split(sc.Text(), "\t")
+		codec, name, h, params := f[0], f[1], f[2], f[3]
+		if only != "" && codec != only {
+			continue
+		}
+		comp, _ := os.ReadFile(corp + name)
+		orig, _ := os.ReadFile(corp + "orig/" + h)
+		n++
+		fail := func(what string, got []byte, err error) {
+			bad++
+			if bad < 200 {
+				t.Errorf("%s %s [%s] %s: err=%v got %d bytes want %d (first diff %d)", codec, name, params, what, err, len(got), len(orig), firstDiff(got, orig))
+			}
+		}
+		if o, e, ok := oneShot(codec, params, comp, len(orig)); ok && (e != nil || !bytes.Equal(o, orig)) {
+			fail("oneshot", o, e)
+		}
+		if codec == "snraw" || codec == "lz4blk" {
+			continue
+		}
+		for pass := 0; pass < 3; pass++ {
+			var src io.Reader = bytes.NewReader(comp)
+			if pass == 1 {
+				src = &chunkR{comp, rnd, 1}
+			} else if pass == 2 {
+				src = &chunkR{comp, rnd, 5000}
+			}
+			if pass == 1 && len(comp) > 300000 {
+				continue
+			}
+			r, err := mkReader(codec, params, src, int64(len(orig)))
+			if err != nil {
+				fail("new", nil, err)
+				break
+			}
+			o, e := readAll(r, rnd, pass == 2)
+			if e != nil || !bytes.Equal(o, orig) {
+				fail(fmt.Sprintf("stream pass %d", pass), o, e)
+			}
+		}
+		if !mut || len(comp) > 400000 || codec == "bcj" {
+			continue
+		}
+		// truncation: must error, never silently give other data
+		for k := 0; k < 12 && len(comp) > 0; k++ {
+			cut := rnd.Intn(len(comp))
+			if k < 3 {
+				cut = len(comp) - 1 - k
+				if cut < 0 {
+					continue
+				}
+			}
+			r, err := mkReader(codec, params, bytes.NewReader(comp[:cut]), int64(len(orig)))
+			if err != nil {
+				continue
+			}
+			o, e := readAll(r, rnd, false)
+			if e == nil && !bytes.Equal(o, orig) {
+				if !bytes.HasPrefix(orig, o) {
+					fail(fmt.Sprintf("TRUNC %d/%d no error and wrong data", cut, len(comp)), o, e)
+				} else {
+					fail(fmt.Sprintf("trunc %d/%d no error, prefix", cut, len(comp)), o, e)
+				}
+			}
+			if e != nil && !bytes.HasPrefix(orig, o) {
+				fail(fmt.Sprintf("trunc %d/%d error but output before it is not a prefix", cut, len(comp)), o, e)
+			}
+		}
+		// bit flips
+		if codec != "zst" && codec != "xz" && codec != "sz" && codec != "lz4" && codec != "bz2" {
+			continue
+		}
+		for k := 0; k < 12 && len(comp) > 0; k++ {
+			c2 := append([]byte(nil), comp...)
+			i := rnd.Intn(len(c2))
+			c2[i] ^= 1 << uint(rnd.Intn(8))
+			r, err := mkReader(codec, params, bytes.NewReader(c2), int64(len(orig)))
+			if err != nil {
+				continue
+			}
+			o, e := readAll(r, rnd, false)
+			if e == nil && !bytes.Equal(o, orig) {
+				fail(fmt.Sprintf("flip@%d no error, different data", i), o, e)
+			}
+		}
+	}
+	t.Logf("%d cases, %d bad", n, bad)
+}
+
+func firstDiff(a, b []byte) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	if len(a) == len(b) {
+		return -1
+	}
+	return min(len(a), len(b))
+}

@@ -1,0 +1,222 @@
+package intl
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"os/exec"
+	"strconv"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/intl/number"
+)
+
+var locales = []string{"en", "en-GB", "de", "fr", "es", "it", "ja", "zh", "zh-Hant", "ar", "ar-EG", "hi", "ru", "pl", "pt-BR", "tr", "ko", "he", "fa", "th", "sv", "nl", "cs", "en-IN", "de-CH", "fr-CH", "bn", "uk", "vi", "id", "es-MX", "nb", "fi", "da", "el", "hu", "ro", "sk", "sl", "lt", "lv", "et", "ga", "cy", "mr", "ta", "sw", "ur", "my", "km"}
+
+func pick(rng *rand.Rand, xs ...string) string { return xs[rng.Intn(len(xs))] }
+
+type caseT struct {
+	Locale string             `json:"locale"`
+	Opts   map[string]any     `json:"opts"`
+	Vals   []string           `json:"vals"`
+	Want   []string           `json:"want,omitempty"`
+}
+
+func genOpts(rng *rand.Rand) (number.Options, map[string]any) {
+	var o number.Options
+	m := map[string]any{}
+	set := func(k string, dst *string, v string) {
+		if v != "" {
+			*dst = v
+			m[k] = v
+		}
+	}
+	set("style", &o.Style, pick(rng, "", "", "percent", "currency", "unit"))
+	if o.Style == "currency" {
+		set("currency", &o.Currency, pick(rng, "USD", "EUR", "JPY", "INR", "KWD", "CHF", "BRL", "CNY", "XXX"))
+		set("currencyDisplay", &o.CurrencyDisplay, pick(rng, "", "narrowSymbol", "code", "name"))
+		set("currencySign", &o.CurrencySign, pick(rng, "", "accounting"))
+	}
+	if o.Style == "unit" {
+		set("unit", &o.Unit, pick(rng, "kilometer", "kilometer-per-hour", "byte", "celsius", "percent", "liter", "day", "megabyte", "foot", "second"))
+		set("unitDisplay", &o.UnitDisplay, pick(rng, "", "long", "narrow"))
+	}
+	set("notation", &o.Notation, pick(rng, "", "", "", "scientific", "engineering", "compact"))
+	if o.Notation == "compact" {
+		set("compactDisplay", &o.CompactDisplay, pick(rng, "", "long"))
+	}
+	set("useGrouping", &o.UseGrouping, pick(rng, "", "", "always", "min2", "false", "auto"))
+	if o.UseGrouping == "false" {
+		m["useGrouping"] = false
+	}
+	set("signDisplay", &o.SignDisplay, pick(rng, "", "", "always", "never", "exceptZero", "negative"))
+	if rng.Intn(4) == 0 && os.Getenv("NOMININT") == "" {
+		o.MinimumIntegerDigits = rng.Intn(5) + 1
+		m["minimumIntegerDigits"] = o.MinimumIntegerDigits
+	}
+	switch rng.Intn(5) {
+	case 0:
+		a := rng.Intn(4)
+		b := a + rng.Intn(4)
+		o.MinimumFractionDigits, o.MaximumFractionDigits = &a, &b
+		m["minimumFractionDigits"], m["maximumFractionDigits"] = a, b
+	case 1:
+		a := rng.Intn(4) + 1
+		b := a + rng.Intn(4)
+		o.MinimumSignificantDigits, o.MaximumSignificantDigits = &a, &b
+		m["minimumSignificantDigits"], m["maximumSignificantDigits"] = a, b
+	case 2:
+		b := rng.Intn(5)
+		o.MaximumFractionDigits = &b
+		m["maximumFractionDigits"] = b
+	}
+	set("roundingMode", &o.RoundingMode, pick(rng, "", "", "ceil", "floor", "expand", "trunc", "halfCeil", "halfFloor", "halfTrunc", "halfEven"))
+	set("trailingZeroDisplay", &o.TrailingZeroDisplay, pick(rng, "", "", "stripIfInteger"))
+	if rng.Intn(6) == 0 {
+		set("numberingSystem", &o.NumberingSystem, pick(rng, "latn", "arab", "deva", "hanidec", "thai", "fullwide"))
+	}
+	return o, m
+}
+
+func genVal(rng *rand.Rand) float64 {
+	var v float64
+	switch rng.Intn(10) {
+	case 0:
+		v = 0
+	case 1:
+		v = float64(rng.Intn(2000)) / 100
+	case 2:
+		v = float64(rng.Intn(1000000))
+	case 3:
+		v = rng.Float64() * math.Pow(10, float64(rng.Intn(25)-8))
+	case 4:
+		v = float64(rng.Intn(100)) + 0.5
+	case 5:
+		v = float64(rng.Intn(10000)) + 0.005
+	case 6:
+		v = math.Pow(10, float64(rng.Intn(18))) - float64(rng.Intn(2))
+	case 7:
+		return []float64{math.Inf(1), math.Inf(-1), math.NaN(), math.Copysign(0, -1), 1e21, 999999.5, 0.000001, 1234567.891}[rng.Intn(8)]
+	default:
+		v = math.Round(rng.NormFloat64()*1e5) / 1e3
+	}
+	if rng.Intn(3) == 0 {
+		v = -v
+	}
+	return v
+}
+
+const js = `
+const rl=require('readline').createInterface({input:process.stdin});
+rl.on('line',l=>{const c=JSON.parse(l);let out=[];
+ try{const f=new Intl.NumberFormat(c.locale,c.opts);
+  for(const v of c.vals){out.push(f.format(Number(v)))}}catch(e){out=['ERR']}
+ console.log(JSON.stringify(out))});
+`
+
+func TestNumberDiff(t *testing.T) {
+	n := 30000
+	if v := os.Getenv("N"); v != "" {
+		n, _ = strconv.Atoi(v)
+	}
+	rng := rand.New(rand.NewSource(7))
+	in, _ := os.Create("/root/work/sysh/intl/in.jsonl")
+	w := bufio.NewWriter(in)
+	type item struct {
+		c   caseT
+		got []string
+		err error
+	}
+	var items []item
+	for i := 0; i < n; i++ {
+		o, m := genOpts(rng)
+		loc := locales[rng.Intn(len(locales))]
+		var vals []string
+		var fv []float64
+		for k := 0; k < 6; k++ {
+			v := genVal(rng)
+			fv = append(fv, v)
+			s := strconv.FormatFloat(v, 'g', -1, 64)
+			switch {
+			case math.IsNaN(v):
+				s = "NaN"
+			case math.IsInf(v, 1):
+				s = "Infinity"
+			case math.IsInf(v, -1):
+				s = "-Infinity"
+			}
+			vals = append(vals, s)
+		}
+		c := caseT{Locale: loc, Opts: m, Vals: vals}
+		b, _ := json.Marshal(c)
+		w.Write(b)
+		w.WriteByte('\n')
+		it := item{c: c}
+		f, err := number.New(loc, o)
+		if err != nil {
+			it.err = err
+		} else {
+			for _, v := range fv {
+				it.got = append(it.got, f.Format(v))
+			}
+		}
+		items = append(items, it)
+	}
+	w.Flush()
+	in.Close()
+	os.WriteFile("/root/work/sysh/intl/n.js", []byte(js), 0o644)
+	cmd := exec.Command("node", "/root/work/sysh/intl/n.js")
+	cmd.Stdin, _ = os.Open("/root/work/sysh/intl/in.jsonl")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(bufio.NewReaderSize(nil, 0))
+	_ = sc
+	lines := splitLines(out)
+	bad := 0
+	for i, it := range items {
+		var want []string
+		json.Unmarshal(lines[i], &want)
+		if len(want) == 1 && want[0] == "ERR" {
+			if it.err == nil {
+				bad++
+				if bad < 40 {
+					t.Errorf("%s %v: node rejects, radlib accepts", it.c.Locale, it.c.Opts)
+				}
+			}
+			continue
+		}
+		if it.err != nil {
+			bad++
+			if bad < 40 {
+				t.Errorf("%s %v: radlib rejects: %v", it.c.Locale, it.c.Opts, it.err)
+			}
+			continue
+		}
+		for k := range want {
+			if want[k] != it.got[k] {
+				bad++
+				if bad < 40 {
+					t.Errorf("%s %v %s: got %q want %q", it.c.Locale, fmt.Sprint(it.c.Opts), it.c.Vals[k], it.got[k], want[k])
+				}
+			}
+		}
+	}
+	t.Logf("bad %d of %d", bad, n*6)
+}
+
+func splitLines(b []byte) [][]byte {
+	var out [][]byte
+	s := 0
+	for i, c := range b {
+		if c == '\n' {
+			out = append(out, b[s:i])
+			s = i + 1
+		}
+	}
+	return out
+}

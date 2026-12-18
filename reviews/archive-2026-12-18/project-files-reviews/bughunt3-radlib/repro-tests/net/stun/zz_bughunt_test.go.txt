@@ -1,0 +1,58 @@
+package stun
+
+import (
+	"context"
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+// After the reader stops (socket error), Do never learns: c.err is written
+// but never read, so every later request waits for the full timeout.
+func TestBughuntClientReaderErrorSwallowed(t *testing.T) {
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Skip(err)
+	}
+	srv, _ := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	defer srv.Close()
+	go Serve(srv)
+	c := NewClient(conn)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := c.Bind(ctx, srv.LocalAddr()); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	start := time.Now()
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel2()
+	_, err = c.Bind(ctx2, srv.LocalAddr())
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("Bind after Close took %v and returned %v; want a prompt error", d, err)
+	}
+}
+
+func TestBughuntClientConcurrentClose(t *testing.T) {
+	for i := 0; i < 2000; i++ {
+		conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Skip(err)
+		}
+		c := NewClient(conn)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for j := 0; j < 4; j++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				c.Close()
+			}()
+		}
+		close(start)
+		wg.Wait()
+		conn.Close()
+	}
+}

@@ -1,0 +1,91 @@
+package apng
+
+import (
+	"bytes"
+	"compress/zlib"
+	"encoding/binary"
+	"runtime"
+	"testing"
+	"time"
+)
+
+// P5PARSE-7: every frame is rebuilt with all shared ancillary chunks, so
+// DecodeAll costs frames x shared bytes.
+func TestFableP5SharedChunksPerFrameQuadratic(t *testing.T) {
+	build := func(frames, shared int) []byte {
+		var b bytes.Buffer
+		b.Write(signature)
+		writeChunk(&b, "IHDR", []byte{0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0})
+		actl := make([]byte, 8)
+		binary.BigEndian.PutUint32(actl, uint32(frames))
+		writeChunk(&b, "acTL", actl)
+		writeChunk(&b, "iCCP", make([]byte, shared))
+		var z bytes.Buffer
+		zw := zlib.NewWriter(&z)
+		zw.Write([]byte{0, 1, 2, 3, 4})
+		zw.Close()
+		seq := uint32(0)
+		for i := 0; i < frames; i++ {
+			f := make([]byte, 26)
+			binary.BigEndian.PutUint32(f, seq)
+			seq++
+			binary.BigEndian.PutUint32(f[4:], 1)
+			binary.BigEndian.PutUint32(f[8:], 1)
+			writeChunk(&b, "fcTL", f)
+			if i == 0 {
+				writeChunk(&b, "IDAT", z.Bytes())
+				continue
+			}
+			d := binary.BigEndian.AppendUint32(nil, seq)
+			seq++
+			writeChunk(&b, "fdAT", append(d, z.Bytes()...))
+		}
+		writeChunk(&b, "IEND", nil)
+		return b.Bytes()
+	}
+	run := func(n int) (time.Duration, int) {
+		data := build(n, 70*n)
+		t0 := time.Now()
+		a, _, err := (&Decoder{}).DecodeAll(data)
+		if err != nil || len(a.Frames) != n {
+			t.Fatalf("n=%d: %v, %d frames", n, err, len(a.Frames))
+		}
+		return time.Since(t0), len(data)
+	}
+	a, as := run(2000)
+	b, bs := run(8000)
+	t.Logf("%d bytes: %v; %d bytes: %v (x%.1f)", as, a, bs, b, float64(b)/float64(a))
+	if float64(b)/float64(a) > 8 {
+		t.Errorf("4x the file took %.1fx the time", float64(b)/float64(a))
+	}
+}
+
+// P5PARSE-11: Parse inflates every iCCP chunk again (up to 64 MiB each)
+// when the earlier ones failed to decode.
+func TestFableP5ICCPRetriedPerChunk(t *testing.T) {
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	zw.Write(make([]byte, 60<<20))
+	zw.Close()
+	bad := append([]byte("x\x00\x00"), z.Bytes()...)
+	bad[len(bad)-1] ^= 0xff // wrong Adler-32: the profile is refused after inflating
+	const chunks = 16
+	var b bytes.Buffer
+	b.Write(signature)
+	writeChunk(&b, "IHDR", []byte{0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0})
+	for i := 0; i < chunks; i++ {
+		writeChunk(&b, "iCCP", bad)
+	}
+	writeChunk(&b, "IEND", nil)
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	t0 := time.Now()
+	_, err := (&Decoder{}).Parse(b.Bytes())
+	d := time.Since(t0)
+	runtime.ReadMemStats(&m1)
+	mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20
+	t.Logf("%d-byte PNG with %d iCCP chunks: Parse %v, %v, %d MiB allocated", b.Len(), chunks, err, d, mb)
+	if mb > 512 {
+		t.Errorf("Parse (no pixels decoded) of a %d-byte file allocated %d MiB", b.Len(), mb)
+	}
+}

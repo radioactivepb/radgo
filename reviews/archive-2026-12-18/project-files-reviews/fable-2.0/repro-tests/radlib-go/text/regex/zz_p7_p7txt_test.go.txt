@@ -1,0 +1,68 @@
+package regex
+
+import "testing"
+
+// P7TXT-1: a case-insensitive back reference in u/v mode compares UTF-16
+// code units, so a supplementary letter never matches its other case.
+// V8 (node 22): /(\u{10400})\1/ui.exec("\u{10400}\u{10428}") matches [0,4].
+func TestFableP7TXTBackrefFoldSupplementary(t *testing.T) {
+	for _, c := range []struct{ pat, flags string }{
+		{`(\u{10400})\1`, "ui"},
+		{`(\u{10400})\1`, "vi"},
+		{`(?<=(\u{10400}))\1`, "ui"},
+	} {
+		re := MustCompile(c.pat, c.flags)
+		m, err := re.ExecUTF16([]uint16{0xD801, 0xDC00, 0xD801, 0xDC28}, 0)
+		if err != nil || m == nil {
+			t.Errorf("/%s/%s on U+10400 U+10428: match %v, err %v; want a match (V8 matches)", c.pat, c.flags, m, err)
+		}
+	}
+}
+
+// P7TXT-2: Oniguruma '.' matches anything but '\n' (doc and charTest),
+// but its first set (firstOfNode) is ECMAScript's, without \r, U+2028
+// and U+2029, so the prefilter, the alternation guards and automatic
+// possessification drop matches that start or continue with those.
+func TestFableP7TXTOnigDotFirstSet(t *testing.T) {
+	for _, c := range []struct {
+		pat, in string
+		want    []int
+	}{
+		{`.`, "\r", []int{0, 1}},
+		{`.x|y`, "\rx", []int{0, 2}},
+		{`.*\r`, "a\r", []int{0, 2}},
+		{`.+\x{2028}$`, "ab\u2028", []int{0, 5}},
+	} {
+		re, err := CompileOniguruma(c.pat, OnigOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := re.FindStringIndex(c.in)
+		if len(got) != 2 || got[0] != c.want[0] || got[1] != c.want[1] {
+			t.Errorf("Oniguruma %q on %q: got %v, want %v", c.pat, c.in, got, c.want)
+		}
+	}
+}
+
+// P7TXT-3: Oniguruma \b and \B test the UTF-16 code unit on each side,
+// so a supplementary word character (U+1D400, \w in Oniguruma) counts as
+// a non-word character.
+func TestFableP7TXTOnigWordBoundarySupplementary(t *testing.T) {
+	for _, c := range []struct {
+		pat, in string
+		want    []int // nil: no match
+	}{
+		{`\w\b`, "\U0001D400", []int{0, 4}},
+		{`\ba`, "\U0001D400a", nil},
+		{`\B`, "\U0001D400", nil},
+	} {
+		re, err := CompileOniguruma(c.pat, OnigOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := re.FindStringIndex(c.in)
+		if (got == nil) != (c.want == nil) || got != nil && (got[0] != c.want[0] || got[1] != c.want[1]) {
+			t.Errorf("Oniguruma %q on %q: got %v, want %v", c.pat, c.in, got, c.want)
+		}
+	}
+}

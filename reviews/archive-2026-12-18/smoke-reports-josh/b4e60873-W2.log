@@ -1,0 +1,13 @@
+﻿
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe trash C:\Users\Anna\Downloads\radtest-2.0\t\radtest-file.txt C:\Users\Anna\Downloads\radtest-2.0\t\radtest-folder C:\Users\Anna\Downloads\radtest-2.0\t\radtest-café 1.txt)   [limit 120s]
+trashed: C:\Users\Anna\Downloads\radtest-2.0\t\radtest-file.txt
+trashed: C:\Users\Anna\Downloads\radtest-2.0\t\radtest-folder
+trashed: C:\Users\Anna\Downloads\radtest-2.0\t\radtest-café 1.txt
+[exit 0]
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe trash C:\Users\Anna\Downloads\radtest-2.0\t\radtest-missing)   [limit 60s]
+ERROR: C:\Users\Anna\Downloads\radtest-2.0\t\radtest-missing trash: GetFileAttributesEx C:\Users\Anna\Downloads\radtest-2.0\t\radtest-missing: The system cannot find the file specified.
+[exit 0]
+Recycle Bin records from t:
+  C:\Users\Anna\Downloads\radtest-2.0\t\radtest-café 1.txt  <- C:\$Recycle.Bin\S-1-5-21-2141840858-430515859-2084635085-2115\$RC73M51.txt
+  C:\Users\Anna\Downloads\radtest-2.0\t\radtest-file.txt  <- C:\$Recycle.Bin\S-1-5-21-2141840858-430515859-2084635085-2115\$RP0GJFE.txt
+  C:\Users\Anna\Downloads\radtest-2.0\t\radtest-folder  <- C:\$Recycle.Bin\S-1-5-21-2141840858-430515859-2084635085-2115\$RV6XDEJ

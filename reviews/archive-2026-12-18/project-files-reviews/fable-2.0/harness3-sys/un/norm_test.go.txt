@@ -1,0 +1,85 @@
+package un
+
+import (
+	"math/rand"
+	"testing"
+	"unicode"
+	"unicode/utf8"
+
+	rn "git.radon.win/radon/radlib-go/v2/unicode/norm"
+	xn "golang.org/x/text/unicode/norm"
+	"golang.org/x/text/unicode/rangetable"
+)
+
+var pool []rune
+
+var asg = rangetable.Assigned(xn.Version)
+
+func init() {
+	// code points assigned in the stdlib unicode tables (older than 18), biased to interesting
+	for r := rune(0); r < 0x30000; r++ {
+		if r >= 0xD800 && r < 0xE000 {
+			continue
+		}
+		if !unicode.Is(asg, r) {
+			continue
+		}
+		if unicode.IsMark(r) || (unicode.IsLetter(r) && (r < 0x3000 || (r >= 0xAC00 && r < 0xAC80) || r >= 0xF900 && r < 0x10000 || r > 0x10000)) {
+			pool = append(pool, r)
+		}
+	}
+}
+
+func randStr(rng *rand.Rand) string {
+	n := rng.Intn(12)
+	var b []byte
+	for i := 0; i < n; i++ {
+		switch rng.Intn(10) {
+		case 0:
+			b = append(b, byte(rng.Intn(256)))
+		case 1:
+			b = utf8.AppendRune(b, rune(0x1100+rng.Intn(0x100)))
+		case 2:
+			b = utf8.AppendRune(b, rune(0xAC00+rng.Intn(11172)))
+		case 3:
+			b = utf8.AppendRune(b, rune(0x300+rng.Intn(0x70)))
+		case 4:
+			b = utf8.AppendRune(b, rune('a'+rng.Intn(26)))
+		default:
+			b = utf8.AppendRune(b, pool[rng.Intn(len(pool))])
+		}
+	}
+	return string(b)
+}
+
+func TestNormDiff(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	forms := []struct {
+		r rn.Form
+		x xn.Form
+	}{{rn.NFC, xn.NFC}, {rn.NFD, xn.NFD}, {rn.NFKC, xn.NFKC}, {rn.NFKD, xn.NFKD}}
+	bad := 0
+	for i := 0; i < 3000000 && bad < 20; i++ {
+		s := randStr(rng)
+		for _, f := range forms {
+			got := f.r.String(s)
+			want := f.x.String(s)
+			if got != want && utf8.ValidString(s) {
+				bad++
+				t.Errorf("form %d %+q: got %+q want %+q", f.r, s, got, want)
+			}
+			if f.r.IsNormalString(s) != (got == s) {
+				bad++
+				t.Errorf("IsNormal %d %+q", f.r, s)
+			}
+			if string(f.r.AppendString([]byte("x"), s)) != "x"+got {
+				bad++
+				t.Errorf("Append %d %+q", f.r, s)
+			}
+			if f.r.String(got) != got {
+				bad++
+				t.Errorf("idempotent %d %+q", f.r, s)
+			}
+		}
+	}
+}

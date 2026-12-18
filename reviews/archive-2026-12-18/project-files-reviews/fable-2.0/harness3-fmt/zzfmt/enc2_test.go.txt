@@ -1,0 +1,138 @@
+package zzfmt
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
+	"git.radon.win/radon/radlib-go/v2/encoding/plist"
+	"git.radon.win/radon/radlib-go/v2/encoding/yaml"
+)
+
+func canon(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return fmt.Sprint(x)
+	case int:
+		return fmt.Sprint(x)
+	case int64:
+		return fmt.Sprint(x)
+	case uint64:
+		return fmt.Sprint(x)
+	case float64:
+		if math.IsNaN(x) {
+			return "fnan"
+		}
+		return fmt.Sprintf("f%016x", math.Float64bits(x))
+	case string:
+		var sb strings.Builder
+		sb.WriteByte('"')
+		for _, r := range x {
+			switch {
+			case r == '"':
+				sb.WriteString(`\"`)
+			case r == '\\':
+				sb.WriteString(`\\`)
+			case r == '\n':
+				sb.WriteString(`\n`)
+			case r == '\r':
+				sb.WriteString(`\r`)
+			case r == '\t':
+				sb.WriteString(`\t`)
+			case r == '\b':
+				sb.WriteString(`\b`)
+			case r == '\f':
+				sb.WriteString(`\f`)
+			case r < 0x20 || r >= 0x7f && r < 0x10000:
+				fmt.Fprintf(&sb, `\u%04x`, r)
+			case r >= 0x10000:
+				r -= 0x10000
+				fmt.Fprintf(&sb, `\u%04x\u%04x`, 0xd800+(r>>10), 0xdc00+(r&0x3ff))
+			default:
+				sb.WriteRune(r)
+			}
+		}
+		sb.WriteByte('"')
+		return sb.String()
+	case []byte:
+		return fmt.Sprintf(`b"%x"`, x)
+	case time.Time:
+		return fmt.Sprintf(`t"%d"`, x.Unix())
+	case []any:
+		s := make([]string, len(x))
+		for i, e := range x {
+			s[i] = canon(e)
+		}
+		return "[" + strings.Join(s, ",") + "]"
+	case map[string]any:
+		var s []string
+		for k, e := range x {
+			s = append(s, canon(k)+":"+canon(e))
+		}
+		sort.Strings(s)
+		return "{" + strings.Join(s, ",") + "}"
+	case map[any]any:
+		var s []string
+		for k, e := range x {
+			s = append(s, canon(k)+":"+canon(e))
+		}
+		sort.Strings(s)
+		return "{" + strings.Join(s, ",") + "}"
+	}
+	return fmt.Sprintf("?%T", v)
+}
+
+func TestEnc2(t *testing.T) {
+	mf, err := os.Open("/root/work/fmt/corp/enc2/manifest.tsv")
+	if err != nil {
+		t.Skip()
+	}
+	_ = json.Valid
+	sc := bufio.NewScanner(mf)
+	sc.Buffer(nil, 1<<24)
+	n, bad := 0, map[string]int{}
+	for sc.Scan() {
+		f := strings.SplitN(sc.Text(), "\t", 2)
+		name, want := f[0], f[1]
+		data, _ := os.ReadFile("/root/work/fmt/corp/enc2/" + name)
+		var v any
+		var err error
+		kind := name[strings.LastIndexByte(name, '.')+1:]
+		switch kind {
+		case "yaml":
+			err = yaml.Unmarshal(data, &v)
+		case "cbor":
+			err = cbor.Unmarshal(data, &v)
+		default:
+			_, err = plist.Unmarshal(data, &v)
+		}
+		n++
+		got := ""
+		if err != nil {
+			got = "ERR " + err.Error()
+		} else {
+			got = canon(v)
+		}
+		if got != want {
+			bad[kind]++
+			if bad[kind] <= 12 {
+				k := 0
+				for k < len(got) && k < len(want) && got[k] == want[k] {
+					k++
+				}
+				lo := max(0, k-30)
+				t.Errorf("%s:\n got  ...%.160s\n want ...%.160s", name, got[lo:], want[lo:])
+			}
+		}
+	}
+	t.Logf("%d docs, bad %v", n, bad)
+}

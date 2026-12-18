@@ -1,0 +1,137 @@
+package zzfmt
+
+import (
+	"archive/zip"
+	"crypto/sha1"
+	"fmt"
+	"math/rand"
+	"os"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/archive/sevenzip"
+	"git.radon.win/radon/radlib-go/v2/archive/zipx"
+)
+
+const arcwDir = "/root/work/fmt/corp/arcw/"
+
+func TestArcWrite(t *testing.T) {
+	if os.Getenv("ARCW") == "" {
+		t.Skip()
+	}
+	rnd := rand.New(rand.NewSource(5))
+	exe, _ := os.ReadFile("/usr/bin/python3")
+	man, _ := os.Create(arcwDir + "manifest.tsv")
+	defer man.Close()
+	blob := func() []byte {
+		n := []int{0, 0, 1, 5, 100, 4096, 70000, 300000, 1200000}[rnd.Intn(9)]
+		b := make([]byte, n)
+		switch rnd.Intn(4) {
+		case 0:
+			rnd.Read(b)
+		case 1:
+			o := rnd.Intn(len(exe) - n - 1)
+			copy(b, exe[o:])
+		case 2:
+			for i := range b {
+				b[i] = "abc \n"[rnd.Intn(5)]
+			}
+		}
+		return b
+	}
+	for i := 0; i < 160; i++ {
+		type ent struct {
+			name string
+			data []byte
+		}
+		var files []ent
+		seen := map[string]bool{}
+		for j := []int{0, 1, 1, 2, 5, 12, 30}[rnd.Intn(7)]; j > 0; j-- {
+			nm := fmt.Sprintf("%s%d/%s%d.bin", []string{"a", "dir", "ünï", "x y", "日本"}[rnd.Intn(5)], rnd.Intn(9), []string{"f", "é", "z z"}[rnd.Intn(3)], rnd.Intn(99))
+			if seen[nm] {
+				continue
+			}
+			seen[nm] = true
+			files = append(files, ent{nm, blob()})
+		}
+		pw := []string{"", "", "secret", "pässwörd"}[rnd.Intn(4)]
+		var name, desc string
+		if rnd.Intn(3) > 0 {
+			name = fmt.Sprintf("%04d.7z", i)
+			o := &sevenzip.WriterOptions{Method: sevenzip.Method(rnd.Intn(6)), Level: rnd.Intn(8), Filter: sevenzip.Filter(rnd.Intn(10)), NonSolid: rnd.Intn(3) == 0, Password: pw, EncryptHeader: pw != "" && rnd.Intn(2) == 0, NoHeaderCompression: rnd.Intn(4) == 0}
+			if o.Filter == sevenzip.FilterDelta {
+				o.DeltaDist = 1 + rnd.Intn(256)
+			}
+			if rnd.Intn(4) == 0 {
+				o.SolidBlockSize = int64(1 + rnd.Intn(500000))
+			}
+			if o.Method == sevenzip.PPMd && rnd.Intn(2) == 0 {
+				o.Order = 2 + rnd.Intn(31)
+				o.DictSize = 1 << (16 + rnd.Intn(10))
+			}
+			desc = fmt.Sprintf("%+v", *o)
+			f, _ := os.Create(arcwDir + name)
+			w, err := sevenzip.NewWriter(f, o)
+			if err != nil {
+				t.Errorf("%s %s: %v", name, desc, err)
+				f.Close()
+				continue
+			}
+			for _, e := range files {
+				fw, err := w.Create(&sevenzip.FileHeader{Name: e.name})
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				for d := e.data; len(d) > 0; {
+					n := 1 + rnd.Intn(len(d))
+					if _, err := fw.Write(d[:n]); err != nil {
+						t.Fatalf("%s: %v", name, err)
+					}
+					d = d[n:]
+				}
+			}
+			if err := w.Close(); err != nil {
+				t.Errorf("%s %s: close %v", name, desc, err)
+			}
+			f.Close()
+		} else {
+			name = fmt.Sprintf("%04d.zip", i)
+			m := []uint16{zip.Store, zip.Deflate, zipx.BZIP2, zipx.LZMA, zipx.Zstd, zipx.XZ, zipx.PPMd}[rnd.Intn(7)]
+			desc = fmt.Sprint("method ", m)
+			f, _ := os.Create(arcwDir + name)
+			w := zip.NewWriter(f)
+			zipx.RegisterCompressors(w)
+			for _, e := range files {
+				fh := &zip.FileHeader{Name: e.name, Method: m}
+				var fw interface{ Write([]byte) (int, error) }
+				var err error
+				if pw != "" {
+					wc, e2 := zipx.CreateEncrypted(w, fh, pw)
+					err = e2
+					if err == nil {
+						_, err = wc.Write(e.data)
+						if err == nil {
+							err = wc.Close()
+						}
+					}
+				} else {
+					fw, err = zipx.CreateHeader(w, fh)
+					if err == nil {
+						_, err = fw.Write(e.data)
+					}
+				}
+				if err != nil {
+					t.Errorf("%s %s: %v", name, desc, err)
+				}
+			}
+			if err := w.Close(); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			f.Close()
+		}
+		fmt.Fprintf(man, "%s\t%s\t%s\t", name, pw, desc)
+		for _, e := range files {
+			fmt.Fprintf(man, "%x:%d:%x ", e.name, len(e.data), sha1.Sum(e.data))
+		}
+		fmt.Fprintln(man)
+	}
+}

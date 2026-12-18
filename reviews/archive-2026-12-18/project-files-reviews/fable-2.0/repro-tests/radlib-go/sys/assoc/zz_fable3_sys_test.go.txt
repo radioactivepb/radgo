@@ -1,0 +1,30 @@
+package assoc
+
+import (
+	"net/url"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// SYS-8: Targets turns a file: URL into a path with
+// filepath.FromSlash(u.Path). For the Windows form file:///C:/dir/a.txt
+// u.Path is "/C:/dir/a.txt", so the result on Windows is `\C:\dir\a.txt`,
+// which is not a usable path. The check of u.Path below runs anywhere; the
+// second half only on Windows.
+func TestFable3TargetsWindowsFileURL(t *testing.T) {
+	u, err := url.Parse("file:///C:/dir/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Path != "/C:/dir/a.txt" {
+		t.Fatalf("u.Path = %q", u.Path)
+	}
+	if runtime.GOOS != "windows" {
+		t.Skip("the wrong path only shows on Windows; see assoc.go:103")
+	}
+	_, files := Targets([]string{"file:///C:/dir/a.txt"}, "")
+	if len(files) != 1 || !filepath.IsAbs(files[0]) || files[0] != `C:\dir\a.txt` {
+		t.Fatalf("Targets(file:///C:/dir/a.txt) = %q, want [C:\\dir\\a.txt]", files)
+	}
+}

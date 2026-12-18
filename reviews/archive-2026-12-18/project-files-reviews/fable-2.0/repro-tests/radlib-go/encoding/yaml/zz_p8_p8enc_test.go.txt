@@ -1,0 +1,89 @@
+package yaml
+
+import (
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// P8ENC-3
+type p8Cfg struct{ A int }
+
+func TestP8NullIntoAnyHoldingPointer(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Unmarshal panicked: %v", r)
+		}
+	}()
+	var v struct{ Data any }
+	v.Data = &p8Cfg{}
+	_ = Unmarshal([]byte("data:\n"), &v)
+}
+
+// P8ENC-1
+func TestP8DeepPathCost(t *testing.T) {
+	const depth = 990
+	inner := strings.Repeat("[", depth-2) + strings.Repeat("1,", 200) + "1" + strings.Repeat("]", depth-2)
+	src := "a: &a " + inner + "\nb: [" + strings.Repeat("*a,", 8000) + "*a]\n"
+	var ms0, ms1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&ms0)
+	start := time.Now()
+	var v any
+	err := Unmarshal([]byte(src), &v)
+	el := time.Since(start)
+	runtime.ReadMemStats(&ms1)
+	mib := (ms1.TotalAlloc - ms0.TotalAlloc) >> 20
+	t.Logf("%d bytes: %v, %d MiB allocated, err=%.80v", len(src), el, mib, err)
+	if mib > 2048 {
+		t.Errorf("%d bytes of YAML allocated %d MiB (%v)", len(src), mib, el)
+	}
+}
+
+// P8ENC-7
+func TestP8InvalidUTF8RoundTrip(t *testing.T) {
+	b, err := Marshal(map[string]string{"k": "a\xffb"})
+	if err != nil {
+		return
+	}
+	var m map[string]string
+	if err := Unmarshal(b, &m); err != nil {
+		t.Errorf("Marshal wrote %q with no error; Unmarshal: %v", b, err)
+	}
+}
+
+// P8ENC-8
+func TestP8Float32Max(t *testing.T) {
+	var f float32 = 3.4028235e38
+	b, _ := Marshal(f)
+	var g float32
+	if err := Unmarshal(b, &g); err != nil || g != f {
+		t.Errorf("float32 %v: wrote %q, read %v, err %v", f, b, g, err)
+	}
+}
+
+// P8ENC-9
+func TestP8RoundTrips(t *testing.T) {
+	type T struct {
+		Name  string
+		Extra map[string]string `yaml:",inline"`
+	}
+	type U struct{ Tm time.Time }
+	ins := []any{
+		map[any]any{1: "a", "1": "b"},
+		T{Name: "a", Extra: map[string]string{"name": "x"}},
+		U{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	for i, in := range ins {
+		b, err := Marshal(in)
+		if err != nil {
+			continue
+		}
+		out := reflect.New(reflect.TypeOf(in))
+		if err := Unmarshal(b, out.Interface()); err != nil {
+			t.Errorf("%d: Marshal wrote %q with no error; Unmarshal: %v", i, b, err)
+		}
+	}
+}

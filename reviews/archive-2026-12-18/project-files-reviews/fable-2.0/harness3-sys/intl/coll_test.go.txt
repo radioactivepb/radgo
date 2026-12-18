@@ -1,0 +1,86 @@
+package intl
+
+import (
+	"encoding/json"
+	"math/rand"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/intl/collate"
+)
+
+func TestCollateDiff(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	alpha := []rune("aAbBcCdDeEoOuUzZäÄöÖüÜßéÉèñÑçÇåÅæÆøØłŁšŠžŽčČ0123456789 -_.,'!?あアｱ漢字中文한글ελληνικάабвгдежіїяьъאבגابتث\u0301\u0308\u0323\u00ad\u200dﬁǆĲŉ½²①😀")
+	var strs []string
+	for i := 0; i < 260; i++ {
+		n := rng.Intn(5) + 1
+		r := make([]rune, n)
+		for j := range r {
+			r[j] = alpha[rng.Intn(len(alpha))]
+		}
+		strs = append(strs, string(r))
+	}
+	strs = append(strs, "", "a", "A", "ab", "a b", "a-b", "résumé", "resume", "Résumé", "10", "9", "a10", "a9", "ch", "c", "d", "h", "ll", "l", "m", "ö", "oe", "of", "z", "ae", "æ", "å", "aa", "Å")
+	type cfg struct {
+		L string         `json:"l"`
+		O map[string]any `json:"o"`
+	}
+	var cfgs []cfg
+	for _, l := range []string{"en", "de", "de-u-co-phonebk", "sv", "es", "es-u-co-trad", "da", "fr", "fr-CA", "ja", "zh", "zh-u-co-stroke", "ko", "ru", "tr", "cs", "pl", "hu", "fi", "nb", "lt", "sk", "hr", "ar", "he", "el", "th", "hi", "uk", "vi", "et", "lv", "ro", "is", "cy"} {
+		for _, o := range []map[string]any{{}, {"sensitivity": "base"}, {"sensitivity": "accent"}, {"sensitivity": "case"}, {"numeric": true}, {"caseFirst": "upper"}, {"ignorePunctuation": true}, {"usage": "search"}, {"caseFirst": "lower", "numeric": true, "sensitivity": "variant"}} {
+			cfgs = append(cfgs, cfg{l, o})
+		}
+	}
+	type pair struct{ A, B int }
+	var pairs []pair
+	for i := 0; i < 4000; i++ {
+		pairs = append(pairs, pair{rng.Intn(len(strs)), rng.Intn(len(strs))})
+	}
+	js := `const c=JSON.parse(require('fs').readFileSync(process.argv[2]));const out=[];
+for(const g of c.C){const f=new Intl.Collator(g.l,g.o);let s='';for(const p of c.P){const r=f.compare(c.S[p.A],c.S[p.B]);s+=r<0?'<':r>0?'>':'='}out.push(s)}
+console.log(JSON.stringify(out))`
+	out := nodeRun(t, js, map[string]any{"C": cfgs, "P": pairs, "S": strs})
+	var want []string
+	json.Unmarshal(out, &want)
+	total := 0
+	for ci, g := range cfgs {
+		var o collate.Options
+		if v, ok := g.O["sensitivity"].(string); ok {
+			o.Sensitivity = v
+		}
+		if v, ok := g.O["usage"].(string); ok {
+			o.Usage = v
+		}
+		if v, ok := g.O["caseFirst"].(string); ok {
+			o.CaseFirst = v
+		}
+		if _, ok := g.O["numeric"]; ok {
+			o.Numeric = collate.Bool(true)
+		}
+		if _, ok := g.O["ignorePunctuation"]; ok {
+			o.IgnorePunctuation = collate.Bool(true)
+		}
+		c, err := collate.New([]string{g.L}, o)
+		if err != nil {
+			t.Fatalf("%s %v: %v", g.L, g.O, err)
+		}
+		bad := 0
+		for pi, p := range pairs {
+			r := c.Compare(strs[p.A], strs[p.B])
+			ch := byte('=')
+			if r < 0 {
+				ch = '<'
+			} else if r > 0 {
+				ch = '>'
+			}
+			if ch != want[ci][pi] {
+				bad++
+				if bad <= 2 && total < 40 {
+					t.Errorf("%s %v: %+q vs %+q: got %c want %c", g.L, g.O, strs[p.A], strs[p.B], ch, want[ci][pi])
+				}
+			}
+		}
+		total += bad
+	}
+	t.Logf("total bad %d of %d", total, len(cfgs)*len(pairs))
+}

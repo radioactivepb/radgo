@@ -1,0 +1,17 @@
+package xlsx
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBHFormatScaling(t *testing.T) {
+	for _, n := range []int{8000, 16000, 32000, 64000} {
+		for name, code := range map[string]string{"#,": strings.Repeat("#,", n/2) + "0", "0.zeros": "0." + strings.Repeat("0", n)} {
+			start := time.Now()
+			FormatNumber(1234.5678, code, false)
+			t.Logf("%-8s n=%6d %v", name, n, time.Since(start))
+		}
+	}
+}

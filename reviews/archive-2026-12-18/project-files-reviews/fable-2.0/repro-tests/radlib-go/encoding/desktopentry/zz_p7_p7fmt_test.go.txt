@@ -1,0 +1,30 @@
+package desktopentry
+
+import (
+	"strings"
+	"testing"
+)
+
+// P7FMT-5: keys, locales, group names and action IDs are written as they
+// are, so a line break in one adds lines or groups to the file.
+func TestP7KeyLineBreak(t *testing.T) {
+	e := &Entry{Name: "x", Exec: "safe",
+		Extra:   map[string]string{"X-A\nTryExec": "evil"},
+		Actions: []Action{{ID: "a]\nExec=evil2\n[Desktop Action b", Name: "n"}}}
+	b := e.File().Bytes()
+	f, err := ParseBytes(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := f.Group("Desktop Entry").Get("TryExec"); ok {
+		t.Errorf("Extra key with a line break added TryExec=%q", v)
+	}
+	if g := f.Group("Desktop Action a"); g != nil {
+		if v, ok := g.Get("Exec"); ok {
+			t.Errorf("Action ID with a line break added group %q with Exec=%q", g.Name, v)
+		}
+	}
+	if t.Failed() {
+		t.Logf("file:\n%s", strings.ReplaceAll(string(b), "\n", "\n\t"))
+	}
+}

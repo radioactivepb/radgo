@@ -1,0 +1,9 @@
+$ (cd /Users/tester/Downloads/radtest-2.0 && /Users/tester/Downloads/radtest-2.0/bin/qa2sys trash /Users/tester/Downloads/radtest-2.0/t/radtest-file.txt /Users/tester/Downloads/radtest-2.0/t/radtest-folder /Users/tester/Downloads/radtest-2.0/t/radtest-link /Users/tester/Downloads/radtest-2.0/t/radtest-café 1.txt)   [limit 120s]
+trashed: /Users/tester/Downloads/radtest-2.0/t/radtest-file.txt
+trashed: /Users/tester/Downloads/radtest-2.0/t/radtest-folder
+trashed: /Users/tester/Downloads/radtest-2.0/t/radtest-link
+trashed: /Users/tester/Downloads/radtest-2.0/t/radtest-café 1.txt
+[exit 0]
+$ (cd /Users/tester/Downloads/radtest-2.0 && /Users/tester/Downloads/radtest-2.0/bin/qa2sys trash /Users/tester/Downloads/radtest-2.0/t/radtest-missing)   [limit 60s]
+ERROR: /Users/tester/Downloads/radtest-2.0/t/radtest-missing trash: lstat /Users/tester/Downloads/radtest-2.0/t/radtest-missing: no such file or directory
+[exit 0]

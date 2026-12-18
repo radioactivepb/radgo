@@ -1,0 +1,13 @@
+﻿
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe notify -wait 0)   [limit 60s]
+notify.New: notify: no notification service
+RESULT NOTRUN no notification service: notify: no notification service
+[exit 1]
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe tray -wait 5s)   [limit 60s]
+no system tray available: tray: no system tray
+RESULT NOTRUN no system tray: tray: no system tray
+[exit 0]
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe keyring)   [limit 60s]
+keyring.Open: keyring: no Secret Service: dbus: no session bus (unavailable: true )
+RESULT NOTRUN no keyring: keyring: no Secret Service: dbus: no session bus
+[exit 1]

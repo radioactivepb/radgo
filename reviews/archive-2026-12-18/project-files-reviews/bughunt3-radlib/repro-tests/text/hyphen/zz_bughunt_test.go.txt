@@ -1,0 +1,16 @@
+package hyphen
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBHLongPattern(t *testing.T) {
+	for _, n := range []int{16000, 32000} {
+		tok := strings.Repeat("a", n)
+		st := time.Now()
+		_, err := ParsePatterns("a1 "+tok, "", 2, 2)
+		t.Log(n, err, time.Since(st))
+	}
+}

@@ -1,0 +1,89 @@
+package meta
+
+import (
+	"compress/zlib"
+	"runtime"
+	"time"
+	"bytes"
+	"encoding/binary"
+	"testing"
+)
+
+func b4chunk(typ string, d []byte) []byte {
+	b := append([]byte(typ), 0, 0, 0, 0)
+	binary.LittleEndian.PutUint32(b[4:], uint32(len(d)))
+	b = append(b, d...)
+	if len(d)%2 == 1 {
+		b = append(b, 0)
+	}
+	return b
+}
+
+// TestB4RewriteWebPCanvasWidth: Rewrite must keep the VP8X canvas size.
+func TestB4RewriteWebPCanvasWidth(t *testing.T) {
+	for _, dim := range [][2]int{{1024, 768}, {512, 512}, {2048, 1536}, {300, 200}, {768, 1024}} {
+		w, h := dim[0], dim[1]
+		x := make([]byte, 10)
+		x[4], x[5], x[6] = byte(w-1), byte((w-1)>>8), byte((w-1)>>16)
+		x[7], x[8], x[9] = byte(h-1), byte((h-1)>>8), byte((h-1)>>16)
+		body := append([]byte("WEBP"), b4chunk("VP8X", x)...)
+		body = append(body, b4chunk("VP8 ", make([]byte, 20))...)
+		f := append([]byte("RIFF\x00\x00\x00\x00"), body...)
+		binary.LittleEndian.PutUint32(f[4:], uint32(len(body)))
+		var out bytes.Buffer
+		if err := Rewrite(&out, bytes.NewReader(f), Edit{XMP: []byte("<x/>")}); err != nil {
+			t.Fatal(err)
+		}
+		o := out.Bytes()
+		i := bytes.Index(o, []byte("VP8X"))
+		d := o[i+8:]
+		gw := 1 + int(d[4]) | int(d[5])<<8 | int(d[6])<<16
+		_ = gw
+		gotW := (int(d[4]) | int(d[5])<<8 | int(d[6])<<16) + 1
+		gotH := (int(d[7]) | int(d[8])<<8 | int(d[9])<<16) + 1
+		if gotW != w || gotH != h {
+			t.Errorf("canvas %dx%d rewritten as %dx%d", w, h, gotW, gotH)
+		}
+	}
+}
+
+// TestB4SummaryXMPLatitudeRange: a latitude over 90 degrees is not a position.
+func TestB4SummaryXMPLatitudeRange(t *testing.T) {
+	x := `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="120,30,0N" exif:GPSLongitude="10,0,0E"/></rdf:RDF></x:xmpmeta>`
+	s := (&Metadata{XMP: []byte(x)}).Summary()
+	if s.HasGPS && (s.Latitude > 90 || s.Latitude < -90) {
+		t.Errorf("Summary accepted latitude %v", s.Latitude)
+	}
+}
+
+// TestB4PNGTextInflateAmplification: every compressed text chunk is
+// inflated (up to 64 MiB) even when its keyword is irrelevant.
+func TestB4PNGTextInflateAmplification(t *testing.T) {
+	var zb bytes.Buffer
+	zw := zlib.NewWriter(&zb)
+	zero := make([]byte, 1<<20)
+	for i := 0; i < 64; i++ {
+		zw.Write(zero)
+	}
+	zw.Close() // 64 MiB of zeros, ~64 KB compressed
+	d := append([]byte("junk\x00\x00"), zb.Bytes()...)
+	png := []byte("\x89PNG\r\n\x1a\n")
+	png = appendChunk(png, "IHDR", make([]byte, 13))
+	const n = 100
+	for i := 0; i < n; i++ {
+		png = appendChunk(png, "zTXt", d)
+	}
+	png = appendChunk(png, "IEND")
+	t0 := time.Now()
+	var ms0, ms1 runtime.MemStats
+	runtime.ReadMemStats(&ms0)
+	if _, err := ReadBytes(png); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&ms1)
+	el := time.Since(t0)
+	t.Logf("%d KiB file: ReadBytes took %v and allocated %d MiB", len(png)>>10, el, (ms1.TotalAlloc-ms0.TotalAlloc)>>20)
+	if got := (ms1.TotalAlloc - ms0.TotalAlloc) >> 20; got > 512 {
+		t.Errorf("%d KiB PNG made ReadBytes allocate %d MiB", len(png)>>10, got)
+	}
+}

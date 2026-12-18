@@ -1,0 +1,35 @@
+[
+ {
+  "id": "P7TXT-1",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "text/regex: case-insensitive back reference in u/v mode never matches the other case of a supplementary letter",
+  "body": "**Where:** `text/regex/vm.go` `(*vm).backref`, the compare loop (about :1170-1178 at d1eb9e4f).\n\n**What is wrong:** the loop compares the captured text and the input one UTF-16 code unit at a time and folds each unit with `cx.canon`. In u/v mode with i, a supplementary letter is a surrogate pair: the high surrogates are equal, the low surrogates differ (U+10400 is D801 DC00, U+10428 is D801 DC28), and `simpleFold` of a lone low surrogate is itself, so the reference fails. ECMA-262 (BackreferenceMatcher with Canonicalize) and V8 compare canonicalized code points.\n\n**Trigger:** `/(\\u{10400})\\1/ui` (also `vi`, and the same inside lookbehind) on U+10400 U+10428. V8 (node 22.23.5) returns [0,4,0,2]; radlib returns no match. Affects every supplementary script with case: Deseret, Osage, Old Hungarian, Warang Citi, Medefaidrin, Adlam, Vithkuqi, Garay. The plain class/char path (`/\\u{10400}/ui` on U+10428) is right; only back references are wrong. CompileOniguruma with (?i) has the same loop.\n\n**Impact:** wrong (silent non-) match for valid JavaScript patterns; no crash.\n\n**Suggested fix:** when `cx.unicode && cx.icase`, walk both ranges with `readDir` (forward, unicode=true) and compare `cx.canon` of whole code points, charging the units as now (simple case folding keeps the UTF-16 length, so `ln` stays the match length).\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run FableP7TXT ./text/regex   # at d1eb9e4f, test file repro-tests/radlib-go/text/regex/zz_p7_p7txt_test.go\n--- FAIL: TestFableP7TXTBackrefFoldSupplementary\n    /(\\u{10400})\\1/ui on U+10400 U+10428: match <nil>, err <nil>; want a match (V8 matches)\n    /(\\u{10400})\\1/vi on U+10400 U+10428: match <nil>, err <nil>; want a match (V8 matches)\n    /(?<=(\\u{10400}))\\1/ui on U+10400 U+10428: match <nil>, err <nil>; want a match (V8 matches)\n```"
+ },
+ {
+  "id": "P7TXT-2",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "text/regex: Oniguruma '.' cannot match \\r, U+2028 or U+2029 where first sets are used (prefilter, alternation guards, auto-possessive loops)",
+  "body": "**Where:** `text/regex/prefilter.go` `firstOfNode`, case `nAny` (about :70-75): the first set of '.' without dot-all is always the complement of {\\n, \\r, U+2028, U+2029}, ECMAScript's line terminators. It ignores `cx.onig`. In Oniguruma mode '.' matches everything but '\\n' (doc of CompileOniguruma; `compiler.charTest` does that).\n\n**Trigger / evidence:** CompileOniguruma(`.`) on \"\\r\": no match (the prefilter skips the \\r position). `.x|y` on \"\\rx\": no match (the split guard skips the branch). `.*\\r` on \"a\\r\": no match (possessify sees no overlap between '.' and \\r, so `.*` eats the \\r and never gives it back). `.+\\x{2028}$` on \"ab\\u2028\": no match. Oniguruma matches all four.\n\n**Impact:** wrong output, silently, for TextMate-grammar highlighting (text/highlight) and any CompileOniguruma user on text with a \\r inside a line (highlight strips only the final \\r) or with U+2028/U+2029. A documented behaviour is not kept.\n\n**Suggested fix:** in `firstOfNode` case `nAny`, use {'\\n'} as the excluded set when `cx.onig`. Verified locally: the repro passes and `go test ./text/regex ./text/highlight` stays green with that change.\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run FableP7TXT ./text/regex   # at d1eb9e4f, test file repro-tests/radlib-go/text/regex/zz_p7_p7txt_test.go\n--- FAIL: TestFableP7TXTOnigDotFirstSet\n    Oniguruma \".\" on \"\\r\": got [], want [0 1]\n    Oniguruma \".x|y\" on \"\\rx\": got [], want [0 2]\n    Oniguruma \".*\\\\r\" on \"a\\r\": got [], want [0 2]\n    Oniguruma \".+\\\\x{2028}$\" on \"ab\\u2028\": got [], want [0 5]\n```"
+ },
+ {
+  "id": "P7TXT-3",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "text/regex: Oniguruma \\b and \\B treat a supplementary word character as a non-word character",
+  "body": "**Where:** `text/regex/vm.go` `run`, case `opWordB` (about :832-835): `cx.isWordChar(rune(in[pos-1]))` and `cx.isWordChar(rune(in[pos]))` read one UTF-16 code unit each side. In Oniguruma mode (Unicode \\w, Unicode input) a supplementary letter (U+1D400 MATHEMATICAL BOLD CAPITAL A, CJK Ext. B, Adlam, emoji modifiers etc.) is a surrogate pair, and a lone surrogate is not in `onigWordTest`, while `\\w` itself matches the whole character.\n\n**Trigger / evidence:** CompileOniguruma: `\\w\\b` on \"U+1D400\": no match (want [0,4]); `\\ba` on \"U+1D400 a\": matches at 4 (there is no boundary between two word characters); `\\B` on \"U+1D400\": matches at 0 (there is a boundary). ECMAScript mode is not affected (its \\w is ASCII only).\n\n**Impact:** wrong word boundaries in TextMate grammars (`\\b` is everywhere in them) next to supplementary-plane letters and ideographs.\n\n**Suggested fix:** in Oniguruma mode read the code point on each side with `readDir(in, pos, true/false, uni)` and test that; keep the charge for wide characters. Verified locally together with P7TXT-2's fix: repro passes, `go test ./text/regex ./text/highlight` green.\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run FableP7TXT ./text/regex   # at d1eb9e4f, test file repro-tests/radlib-go/text/regex/zz_p7_p7txt_test.go\n--- FAIL: TestFableP7TXTOnigWordBoundarySupplementary\n    Oniguruma \"\\\\w\\\\b\" on \"𝐀\": got [], want [0 4]\n    Oniguruma \"\\\\ba\" on \"𝐀a\": got [4 5], want []\n    Oniguruma \"\\\\B\" on \"𝐀\": got [0 0], want []\n```"
+ }
+]

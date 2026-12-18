@@ -1,0 +1,186 @@
+package sq
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/encoding/sqlite"
+)
+
+type expT struct {
+	Worowid bool    `json:"worowid"`
+	Cols    [][]any `json:"cols"`
+	Rows    [][]any `json:"rows"`
+}
+type exp struct {
+	Tables map[string]expT `json:"tables"`
+}
+
+func show(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case int64:
+		return fmt.Sprintf("i:%d", x)
+	case float64:
+		var b [8]byte
+		binary.BigEndian.PutUint64(b[:], math.Float64bits(x))
+		return "f:" + hex.EncodeToString(b[:])
+	case string:
+		return "s:" + hex.EncodeToString([]byte(x))
+	case []byte:
+		return "b:" + hex.EncodeToString(x)
+	}
+	return fmt.Sprintf("?%T", v)
+}
+func showE(v any) string {
+	if v == nil {
+		return "null"
+	}
+	a := v.([]any)
+	return a[0].(string) + ":" + a[1].(string)
+}
+
+func TestSQ(t *testing.T) {
+	files, _ := filepath.Glob(os.Getenv("SQDIR") + "/s*.db")
+	bad := 0
+	for _, f := range files {
+		var e exp
+		jb, _ := os.ReadFile(f + ".json")
+		if err := json.Unmarshal(jb, &e); err != nil {
+			t.Fatal(f, err)
+		}
+		db, err := sqlite.OpenFile(f, nil)
+		if err != nil {
+			if len(e.Tables) > 0 { t.Errorf("%s: open: %v", f, err) }
+			continue
+		}
+		for name, et := range e.Tables {
+			fail := func(format string, a ...any) {
+				bad++
+				if bad < 40 {
+					t.Errorf("%s table %q: %s", filepath.Base(f), name, fmt.Sprintf(format, a...))
+				}
+			}
+			tb, err := db.Table(name)
+			if err != nil {
+				fail("Table: %v", err)
+				continue
+			}
+			if tb.WithoutRowid != et.Worowid {
+				fail("WithoutRowid=%v want %v", tb.WithoutRowid, et.Worowid)
+			}
+			if len(tb.Columns) != len(et.Cols) {
+				var ns []string
+				for _, c := range tb.Columns {
+					ns = append(ns, c.Name)
+				}
+				fail("columns %q want %v", ns, et.Cols)
+				continue
+			}
+			virt := map[int]bool{}
+			for i, c := range et.Cols {
+				gc := tb.Columns[i]
+				if gc.Name != c[0].(string) {
+					fail("col %d name %q want %q", i, gc.Name, c[0])
+				}
+				if gc.Type != c[1].(string) && !strings.EqualFold(strings.Join(strings.Fields(gc.Type), " "), strings.Join(strings.Fields(strings.TrimSuffix(strings.TrimSuffix(c[1].(string), " GENERATED ALWAYS"), "GENERATED ALWAYS")), " ")) {
+					fail("col %d %q type %q want %q", i, gc.Name, gc.Type, c[1])
+				}
+				if false && gc.NotNull != (c[2].(float64) != 0) {
+					fail("col %d %q notnull %v want %v", i, gc.Name, gc.NotNull, c[2])
+				}
+				if gc.PrimaryKey != (c[3].(float64) != 0) {
+					fail("col %d %q pk %v want %v", i, gc.Name, gc.PrimaryKey, c[3])
+				}
+				h := c[4].(float64)
+				want := map[float64]string{0: "", 2: "virtual", 3: "stored"}[h]
+				if gc.Generated != want {
+					fail("col %d %q generated %q want %q", i, gc.Name, gc.Generated, want)
+				}
+				if h == 2 {
+					virt[i] = true
+				}
+			}
+			var got, want []string
+			err = tb.Scan(func(r sqlite.Row) bool {
+				var sb strings.Builder
+				fmt.Fprintf(&sb, "%d|", r.Rowid)
+				for i, v := range r.Values {
+					if virt[i] {
+						sb.WriteString("V,")
+						continue
+					}
+					sb.WriteString(show(v) + ",")
+				}
+				got = append(got, sb.String())
+				return true
+			})
+			if err != nil {
+				fail("Scan: %v", err)
+				continue
+			}
+			for _, r := range et.Rows {
+				var sb strings.Builder
+				sb.WriteString(r[0].(string) + "|")
+				for i, v := range r[1].([]any) {
+					if virt[i] {
+						sb.WriteString("V,")
+						continue
+					}
+					sb.WriteString(showE(v) + ",")
+				}
+				want = append(want, sb.String())
+			}
+			if et.Worowid {
+				sort.Strings(got)
+				sort.Strings(want)
+			}
+			if len(got) != len(want) {
+				fail("%d rows want %d", len(got), len(want))
+				continue
+			}
+			for i := range got {
+				if got[i] != want[i] {
+					gs, ws := strings.Split(got[i], ","), strings.Split(want[i], ",")
+					g, w := "", ""
+					for k := range gs {
+						if k < len(ws) && gs[k] != ws[k] {
+							g, w = fmt.Sprintf("col %d %s", k, gs[k]), ws[k]
+							break
+						}
+					}
+					if len(g) > 100 {
+						g = g[:100]+fmt.Sprint(len(g))
+					}
+					if len(w) > 100 {
+						w = w[:100]+fmt.Sprint(len(w))
+					}
+					fail("row %d:\n got  %s\n want %s", i, g, w)
+					break
+				}
+			}
+			if !et.Worowid && len(et.Rows) > 0 {
+				n, err := tb.Count()
+				if err != nil || n != int64(len(want)) {
+					fail("Count %d %v want %d", n, err, len(want))
+				}
+			}
+			for _, ix := range db.Indexes(name) {
+				if err := ix.Scan(func([]any) bool { return true }); err != nil {
+					fail("index %s: %v", ix.Name, err)
+				}
+			}
+		}
+		db.Close()
+	}
+	t.Logf("%d files, %d bad", len(files), bad)
+}

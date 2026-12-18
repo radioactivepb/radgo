@@ -1,0 +1,84 @@
+package svg
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// LIBPARSE-1: a pattern tile of 2^32 x 2^32 user units overflows the
+// tw*th budget check in renderTile and Rasterize panics in gfx.
+func TestP4LibparsePatternTileOverflow(t *testing.T) {
+	src := `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><pattern id="p" patternUnits="userSpaceOnUse" width="4294967296" height="4294967296"><rect width="5" height="5"/></pattern></defs><rect width="10" height="10" fill="url(#p)"/></svg>`
+	doc, err := ParseString(src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Rasterize(10, 10)
+}
+
+// LIBPARSE-2: the stops of a gradient are resolved and copied again for
+// every shape that uses it: n stops x n shapes.
+func TestP4LibparseGradientStopsQuadratic(t *testing.T) {
+	var last time.Duration
+	var size int
+	for _, n := range []int{500, 1000, 2000} {
+		var b strings.Builder
+		b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><linearGradient id="g">`)
+		b.WriteString(strings.Repeat(`<stop/>`, n))
+		b.WriteString(`</linearGradient>`)
+		b.WriteString(strings.Repeat(`<rect fill="url(#g)" width="1" height="1"/>`, n))
+		b.WriteString(`</svg>`)
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		t0 := time.Now()
+		doc, err := ParseString(b.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last, size = time.Since(t0), b.Len()
+		runtime.ReadMemStats(&m1)
+		t.Logf("n=%d svg=%d bytes: Parse %v, allocated %d MiB", n, size, last, (m1.TotalAlloc-m0.TotalAlloc)>>20)
+		runtime.KeepAlive(doc)
+	}
+	if last > time.Second {
+		t.Fatalf("Parse of a %d-byte SVG took %v (quadratic)", size, last)
+	}
+}
+
+// LIBPARSE-3: every <image> is decoded (up to 64 megapixels each) and
+// kept, with no budget for the document: 8 one-bit PNGs of 8 KB each.
+func TestP4LibparseImageBudget(t *testing.T) {
+	img := image.NewPaletted(image.Rect(0, 0, 8000, 8000), color.Palette{color.Black, color.White})
+	var pb bytes.Buffer
+	(&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&pb, img)
+	b64 := base64.StdEncoding.EncodeToString(pb.Bytes())
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">`)
+	for i := 0; i < 8; i++ {
+		fmt.Fprintf(&b, `<image width="1" height="1" href="data:image/png;n=%d;base64,%s"/>`, i, b64)
+	}
+	b.WriteString(`</svg>`)
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	doc, err := ParseString(b.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&m1)
+	held := (int64(m1.HeapAlloc) - int64(m0.HeapAlloc)) >> 20
+	t.Logf("svg=%d bytes (png %d bytes each): %d MiB held after Parse", b.Len(), pb.Len(), held)
+	runtime.KeepAlive(doc)
+	if held > 256 {
+		t.Fatalf("a %d-byte SVG holds %d MiB after Parse", b.Len(), held)
+	}
+}

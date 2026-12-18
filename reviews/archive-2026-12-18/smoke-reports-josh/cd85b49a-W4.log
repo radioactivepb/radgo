@@ -1,0 +1,10 @@
+﻿
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe folder)   [limit 300s]
+folder: "C:\\Users\\Anna\\Downloads" err: <nil>
+[exit 0]
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe folder)   [limit 300s]
+folder: "" err: win32: dialog cancelled
+[exit 0]
+$ (cd C:\Users\Anna\Downloads\radtest-2.0; C:\Users\Anna\Downloads\radtest-2.0\bin\qa2sys.exe folder)   [limit 300s]
+folder: "C:\\Users\\Anna\\Documents\\Customer\\Customer Files" err: <nil>
+[exit 0]

@@ -1,0 +1,62 @@
+package plist
+
+import (
+	"encoding/binary"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// P6PARSE-3: a binary plist array allocates room for every reference it
+// claims (16 bytes each) before it decodes its first element. Objects may
+// overlap, so 500 arrays nested through their first element can each claim
+// nearly the whole file as their reference list. The dictionary branch
+// caps its first allocation at 1024 entries; the array branch does not.
+func TestFableP6BinaryArrayPrealloc(t *testing.T) {
+	const depth = 500
+	const filler = 256 << 10
+	data := []byte("bplist00")
+	// Object k: AF 12 <count:4> <ref to k+1:2>; refs are 2 bytes.
+	objEnd := 8 + 8*depth + filler
+	tableLen := 4 * depth
+	total := objEnd + tableLen // length without the trailer
+	for k := 0; k < depth; k++ {
+		p2 := 8 + 8*k + 6
+		n := (total - p2) / 2
+		var h [8]byte
+		h[0], h[1] = 0xAF, 0x12
+		binary.BigEndian.PutUint32(h[2:], uint32(n))
+		binary.BigEndian.PutUint16(h[6:], uint16(k+1))
+		data = append(data, h[:]...)
+	}
+	data = append(data, make([]byte, filler)...)
+	for k := 0; k < depth; k++ {
+		data = binary.BigEndian.AppendUint32(data, uint32(8+8*k))
+	}
+	var tr [32]byte
+	tr[6], tr[7] = 4, 2
+	binary.BigEndian.PutUint64(tr[8:], depth)
+	binary.BigEndian.PutUint64(tr[16:], 0)
+	binary.BigEndian.PutUint64(tr[24:], uint64(objEnd))
+	data = append(data, tr[:]...)
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	var v any
+	_, err := Unmarshal(data, &v)
+	runtime.ReadMemStats(&after)
+	alloc := after.TotalAlloc - before.TotalAlloc
+	t.Logf("file %d bytes: %d MiB allocated, heap grew to %d MiB, err = %v", len(data), alloc>>20, after.HeapSys>>20, err)
+	if st, e := os.ReadFile("/proc/self/status"); e == nil {
+		for _, l := range strings.Split(string(st), "\n") {
+			if strings.HasPrefix(l, "VmHWM") || strings.HasPrefix(l, "VmPeak") {
+				t.Log(l)
+			}
+		}
+	}
+	if alloc > 64*uint64(len(data)) {
+		t.Fatalf("a %d-byte plist made Unmarshal allocate %d MiB", len(data), alloc>>20)
+	}
+}

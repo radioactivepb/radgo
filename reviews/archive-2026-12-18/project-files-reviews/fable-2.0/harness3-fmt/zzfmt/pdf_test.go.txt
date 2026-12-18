@@ -1,0 +1,34 @@
+package zzfmt
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+)
+
+func TestPdfDump(t *testing.T) {
+	fs, _ := filepath.Glob("/root/work/fmt/corp/doc/*.pdf")
+	for _, f := range fs {
+		r, err := pdf.OpenFile(f, nil)
+		if err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		var sb strings.Builder
+		for _, p := range r.Pages() {
+			s, err := p.Text()
+			if err != nil {
+				t.Errorf("%s: %v", f, err)
+			}
+			sb.WriteString(s + "\n")
+		}
+		if r.Repaired() {
+			t.Errorf("%s: repaired", f)
+		}
+		r.Close()
+		os.WriteFile(f+".txt", []byte(sb.String()), 0o644)
+	}
+}

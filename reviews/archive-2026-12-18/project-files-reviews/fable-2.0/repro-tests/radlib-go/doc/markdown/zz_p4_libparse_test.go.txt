@@ -1,0 +1,26 @@
+package markdown
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// LIBPARSE-16: with Options.Smart, a quote that closes keeps its opener
+// and itself on the delimiter stack and sets no lower bound, so every
+// later closing quote walks back over all of them to the same opener:
+// quadratic, against the package's "linear in every pathological case".
+func TestP4LibparseSmartQuotesQuadratic(t *testing.T) {
+	var last time.Duration
+	var size int
+	for _, n := range []int{10000, 20000, 40000} {
+		src := []byte(`"` + strings.Repeat(`a"`, n))
+		t0 := time.Now()
+		ToHTML(src, &Options{Smart: true})
+		last, size = time.Since(t0), len(src)
+		t.Logf("n=%d src=%d bytes: %v", n, size, last)
+	}
+	if last > time.Second {
+		t.Fatalf("ToHTML of %d bytes took %v (quadratic)", size, last)
+	}
+}

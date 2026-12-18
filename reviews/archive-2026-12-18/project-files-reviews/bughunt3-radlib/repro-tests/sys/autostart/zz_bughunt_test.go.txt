@@ -1,0 +1,27 @@
+//go:build linux
+
+package autostart
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// App.ID goes into a path unchecked (sys/assoc checks the same ID with
+// checkID): an ID holding ".." writes, and Disable removes, a file
+// outside ~/.config/autostart.
+func TestBughuntIDTraversal(t *testing.T) {
+	if sandboxed() {
+		t.Skip("sandboxed")
+	}
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	if err := Enable(context.Background(), App{ID: "../../escaped", Exec: []string{"/bin/true"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "escaped.desktop")); err == nil {
+		t.Fatalf("Enable wrote %s, outside the autostart folder", filepath.Join(home, "escaped.desktop"))
+	}
+}

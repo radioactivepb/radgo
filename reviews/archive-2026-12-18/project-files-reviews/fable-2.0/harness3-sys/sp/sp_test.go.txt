@@ -1,0 +1,120 @@
+package sp
+
+import (
+	"math/rand"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/v2/text/spell"
+)
+
+func load(t *testing.T, n string) *spell.Dictionary {
+	aff, _ := os.ReadFile("/root/work/wt-sys3/text/spell/testdata/" + n + ".aff")
+	dic, _ := os.ReadFile("/root/work/wt-sys3/text/spell/testdata/" + n + ".dic")
+	d, err := spell.Load(aff, dic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestSpellProps(t *testing.T) {
+	for _, n := range []string{"mini", "mini8"} {
+		d := load(t, n)
+		words, _ := os.ReadFile("/root/work/wt-sys3/text/spell/testdata/mini.words")
+		ws := strings.Fields(string(words))
+		rng := rand.New(rand.NewSource(1))
+		seps := []string{" ", ", ", ".\n", " - ", "'", "’", " 12 ", "\t", "—", "/", " é ", "\xff", "..."}
+		for i := 0; i < 20000; i++ {
+			var sb strings.Builder
+			for k := rng.Intn(8); k >= 0; k-- {
+				w := ws[rng.Intn(len(ws))]
+				if rng.Intn(4) == 0 {
+					// mutate
+					b := []byte(w)
+					if len(b) > 0 {
+						b[rng.Intn(len(b))] = byte('a' + rng.Intn(26))
+					}
+					w = string(b)
+				}
+				if rng.Intn(6) == 0 {
+					w = strings.ToUpper(w)
+				}
+				sb.WriteString(w)
+				sb.WriteString(seps[rng.Intn(len(seps))])
+			}
+			text := sb.String()
+			ms := d.Misspellings(text)
+			prev := 0
+			for _, m := range ms {
+				if m.Start < prev || m.End <= m.Start || m.End > len(text) || text[m.Start:m.End] != m.Word {
+					t.Fatalf("%s: bad misspelling %+v in %q", n, m, text)
+				}
+				if !utf8.RuneStart(text[m.Start]) {
+					t.Fatalf("%s: misspelling starts inside a rune %+v in %q", n, m, text)
+				}
+				prev = m.End
+				if d.Check(m.Word) {
+					t.Errorf("%s: Misspellings reports %q but Check accepts it (text %q)", n, m.Word, text)
+				}
+			}
+			// every word yielded by Words that Check rejects must be in ms (unless digits only)
+			idx := map[int]bool{}
+			for _, m := range ms {
+				idx[m.Start] = true
+			}
+			d.Words(text, func(w string, start int) bool {
+				if text[start:start+len(w)] != w {
+					t.Fatalf("%s: Words offset wrong %q %d in %q", n, w, start, text)
+				}
+				return true
+			})
+		}
+		// Add / Remove
+		for _, w := range []string{"zzyzx", "Kodakk", "naïvee", "x"} {
+			if d.Check(w) {
+				continue
+			}
+			if d.Add(w) && !d.Check(w) {
+				t.Errorf("%s: Add(%q) true but Check false", n, w)
+			}
+			if d.Remove(w) && d.Check(w) {
+				t.Errorf("%s: Remove(%q) true but Check true", n, w)
+			}
+			if d.Add(w) && !d.Check(w) {
+				t.Errorf("%s: re-Add(%q) true but Check false", n, w)
+			}
+		}
+	}
+}
+
+func TestSpellRace(t *testing.T) {
+	d := load(t, "mini")
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 300; i++ {
+				d.Check("hello")
+				d.Suggest("helo")
+				d.Misspellings("teh quick brown fox")
+			}
+		}(g)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 300; i++ {
+			d.Add("zzyzx")
+			d.AddWithAffix("kodak", "hello")
+			d.Remove("zzyzx")
+			d.Remove("hello")
+			d.Add("hello")
+		}
+	}()
+	wg.Wait()
+}

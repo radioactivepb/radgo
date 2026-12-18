@@ -1,0 +1,110 @@
+package zzfmt
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/shape"
+)
+
+type shapeCase struct {
+	Font  string
+	Text  []rune
+	Opts  struct {
+		Script, Lang, Dir string
+		Cl, Flags         int
+	}
+	Feats map[string]uint32
+	G     [][6]int
+}
+
+func TestShapeDiff(t *testing.T) {
+	files, _ := filepath.Glob("/root/work/fmt/corp/shape_*.jsonl")
+	fonts := map[string]*shape.Font{}
+	total, bad := 0, 0
+	badBy := map[string]int{}
+	for _, fn := range files {
+		f, _ := os.Open(fn)
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 1<<20), 1<<24)
+		for sc.Scan() {
+			var c shapeCase
+			if err := json.Unmarshal(sc.Bytes(), &c); err != nil {
+				t.Fatal(err)
+			}
+			sf := fonts[c.Font]
+			if sf == nil {
+				b, _ := os.ReadFile(c.Font)
+				p, err := sfnt.Parse(b)
+				if err != nil {
+					t.Fatalf("%s: %v", c.Font, err)
+				}
+				sf = shape.NewFont(p)
+				fonts[c.Font] = sf
+			}
+			o := &shape.Options{Script: c.Opts.Script, Language: c.Opts.Lang, ClusterLevel: c.Opts.Cl,
+				BeginningOfText: c.Opts.Flags&1 != 0, EndOfText: c.Opts.Flags&2 != 0}
+			switch c.Opts.Dir {
+			case "ltr":
+				o.Direction = shape.LTR
+			case "rtl":
+				o.Direction = shape.RTL
+			case "ttb":
+				o.Direction = shape.TTB
+			case "btt":
+				o.Direction = shape.BTT
+			}
+			for k, v := range c.Feats {
+				o.Features = append(o.Features, shape.Feature{Tag: k, Value: v})
+			}
+			var got [][6]int
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Errorf("PANIC %v on %s %U", r, c.Font, c.Text)
+					}
+				}()
+				for _, g := range shape.Shape(sf, c.Text, o) {
+					got = append(got, [6]int{int(g.ID), g.Cluster, int(g.XAdvance), int(g.YAdvance), int(g.XOffset), int(g.YOffset)})
+				}
+			}()
+			total++
+			vert := c.Opts.Dir == "ttb" || c.Opts.Dir == "btt"
+			if os.Getenv("NOVERT") != "" && vert {
+				continue
+			}
+			if fmt.Sprint(got) != fmt.Sprint(c.G) {
+				bad++
+				kind := "pos"
+				if len(got) != len(c.G) {
+					kind = "len"
+				} else {
+					for i := range got {
+						if got[i][0] != c.G[i][0] {
+							kind = "gid"
+							break
+						}
+						if got[i][1] != c.G[i][1] {
+							kind = "cluster"
+						}
+					}
+				}
+				if vert { kind += "-vert" }
+				badBy["KIND "+kind]++
+				if os.Getenv("KIND") != "" && os.Getenv("KIND") != kind { continue }
+				key := filepath.Base(c.Font) + " " + shape.ScriptOf(c.Text[0])
+				badBy[key]++
+				if badBy[key] <= 2 && len(c.Text) <= 8 {
+					t.Errorf("%s %U opts=%+v feats=%v\n got %v\nwant %v", filepath.Base(c.Font), c.Text, c.Opts, c.Feats, got, c.G)
+				}
+			}
+		}
+		f.Close()
+	}
+	t.Logf("%d cases, %d differ: %v", total, bad, badBy)
+}

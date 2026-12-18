@@ -1,0 +1,35 @@
+package odf
+
+import (
+	"math"
+	"strings"
+	"testing"
+)
+
+// LIBPARSE-15: the pending count of empty rows is "min(*empty+rep, 1<<21)"
+// with rep straight from number-rows-repeated: the sum wraps negative,
+// the next row then does "*budget -= *empty" and the MaxCells budget
+// becomes about MaxInt: the documented limit is off for the rest of the
+// file (readRow's "pending += rep" wraps the same way).
+func TestP4LibparseODSBudgetWrap(t *testing.T) {
+	const cell = `<table:table-cell office:value-type="string"><text:p>a</text:p></table:table-cell>`
+	rep := func(n string) string { return `<table:table-row table:number-rows-repeated="` + n + `"/>` }
+	src := `<table:table xmlns:table="` + nsTable + `" xmlns:office="` + nsOffice + `" xmlns:text="` + nsText + `">` +
+		rep("2097152") + `<table:table-row>` + cell + cell + `</table:table-row>` + // spend half the budget
+		rep("2097152") + rep("9223372036854775807") + // 1<<21 + MaxInt64 wraps
+		`<table:table-row>` + cell + `</table:table-row>` +
+		`</table:table>`
+	if math.MaxInt != math.MaxInt64 {
+		src = strings.Replace(src, "9223372036854775807", "2147483647", 1)
+	}
+	root, err := parseTree(strings.NewReader(src), maxNodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := MaxCells
+	err = readRows(root.kids[0], &Sheet{}, &budget)
+	t.Logf("err=%v budget after=%d (MaxCells=%d)", err, budget, MaxCells)
+	if budget > MaxCells {
+		t.Fatalf("cell budget grew from %d to %d: MaxCells no longer applies", MaxCells, budget)
+	}
+}

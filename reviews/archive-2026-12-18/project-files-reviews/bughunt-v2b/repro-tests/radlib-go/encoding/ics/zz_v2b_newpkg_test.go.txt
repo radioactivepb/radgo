@@ -1,0 +1,35 @@
+package ics
+
+import (
+	"testing"
+)
+
+// A property named BEGIN or END survives Parse, but WriteTo writes it as
+// a component boundary, so parse -> write -> parse changes the structure.
+func TestV2BRoundTripBeginEndProperty(t *testing.T) {
+	in := "BEGIN:VCALENDAR\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"SUMMARY:Lunch\r\n" +
+		"END;:VEVENT\r\n" +
+		"BEGIN;:VEVENT\r\n" +
+		"SUMMARY:Injected\r\n" +
+		"END:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	cals, err := Parse([]byte(in), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n1 := len(cals[0].Subs("VEVENT"))
+	out, err := cals[0].Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Parse(out, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n2 := len(again[0].Subs("VEVENT"))
+	if n1 != n2 {
+		t.Errorf("VEVENTs: %d after Parse, %d after Bytes and Parse again; written:\n%s", n1, n2, out)
+	}
+}

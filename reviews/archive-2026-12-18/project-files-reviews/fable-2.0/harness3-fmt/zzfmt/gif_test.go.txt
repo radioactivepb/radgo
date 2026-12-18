@@ -1,0 +1,75 @@
+package zzfmt
+
+import (
+	"bufio"
+	"bytes"
+	"image"
+	"image/draw"
+	"image/gif"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/gifanim"
+)
+
+func TestGifDiff(t *testing.T) {
+	mf, err := os.Open(imgDir + "manifest.tsv")
+	if err != nil {
+		t.Skip()
+	}
+	sc := bufio.NewScanner(mf)
+	sc.Buffer(nil, 1<<20)
+	n := 0
+	for sc.Scan() {
+		name := strings.Split(sc.Text(), "\t")[0]
+		if !strings.HasSuffix(name, ".gif") {
+			continue
+		}
+		data, _ := os.ReadFile(imgDir + name)
+		g, err := gif.DecodeAll(bytes.NewReader(data))
+		a, _, err2 := gifanim.DecodeAll(data)
+		if err != nil || err2 != nil {
+			t.Logf("%s: std %v radlib %v", name, err, err2)
+			continue
+		}
+		n++
+		if len(a.Frames) != len(g.Image) || a.Width != g.Config.Width || a.Height != g.Config.Height {
+			t.Errorf("%s: frames %d vs %d size %dx%d vs %dx%d", name, len(a.Frames), len(g.Image), a.Width, a.Height, g.Config.Width, g.Config.Height)
+			continue
+		}
+		canvas := image.NewNRGBA(image.Rect(0, 0, g.Config.Width, g.Config.Height))
+		c := anim.NewCompositor(a)
+		for i, fr := range g.Image {
+			var saved []byte
+			if g.Disposal[i] == gif.DisposalPrevious {
+				saved = append([]byte(nil), canvas.Pix...)
+			}
+			draw.Draw(canvas, fr.Bounds(), fr, fr.Bounds().Min, draw.Over)
+			cv, d, ok := c.Next()
+			if !ok {
+				t.Errorf("%s: compositor ended at %d", name, i)
+				break
+			}
+			if d.Milliseconds() != int64(g.Delay[i])*10 {
+				t.Errorf("%s: frame %d delay %v vs %d cs", name, i, d, g.Delay[i])
+			}
+			if !bytes.Equal(cv.Pix, canvas.Pix) {
+				k := 0
+				for k < len(cv.Pix) && cv.Pix[k] == canvas.Pix[k] {
+					k++
+				}
+				t.Errorf("%s: frame %d differs at pixel %d (%d,%d): radlib %v ref %v; disposal %v", name, i, k/4, k/4%a.Width, k/4/a.Width, cv.Pix[k&^3:k&^3+4], canvas.Pix[k&^3:k&^3+4], g.Disposal)
+				break
+			}
+			switch g.Disposal[i] {
+			case gif.DisposalBackground:
+				draw.Draw(canvas, fr.Bounds(), image.Transparent, image.Point{}, draw.Src)
+			case gif.DisposalPrevious:
+				copy(canvas.Pix, saved)
+			}
+		}
+	}
+	t.Logf("%d gifs", n)
+}

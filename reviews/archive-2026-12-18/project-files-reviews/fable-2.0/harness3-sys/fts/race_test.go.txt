@@ -1,0 +1,72 @@
+package fts
+
+import (
+	"bytes"
+	"fmt"
+	"sync"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
+)
+
+func TestFTSRace(t *testing.T) {
+	ix := fts.New(nil)
+	var wg sync.WaitGroup
+	for g := 0; g < 3; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 400; i++ {
+				id := fmt.Sprint("d", (i*7+g)%90)
+				ix.Add(id, fts.Field{Name: "t", Text: "alpha beta gamma " + id}, fts.Field{Name: fmt.Sprint("f", g), Text: "delta abc"})
+				if i%3 == 0 {
+					ix.Remove(id)
+				}
+			}
+		}(g)
+	}
+	for g := 0; g < 3; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 400; i++ {
+				q := fts.ParseQuery(`alph* "beta gamma" OR delt~ -zzz`)
+				ix.Search(q, &fts.SearchOptions{Limit: 5})
+				ix.Count(q)
+				ix.Highlight(q, "t", "alpha beta gamma")
+				ix.Fields()
+				ix.Len()
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 60; i++ {
+			var b bytes.Buffer
+			ix.WriteTo(&b)
+			ix.ReadFrom(&b)
+		}
+	}()
+	wg.Wait()
+}
+
+func TestFuzzyRace(t *testing.T) {
+	p, err := fuzzy.Compile("abc", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for g := 0; g < 6; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 2000; i++ {
+				p.Match("xaxbxc/abc.go")
+				p.Match("zzz")
+			}
+		}()
+	}
+	wg.Wait()
+}

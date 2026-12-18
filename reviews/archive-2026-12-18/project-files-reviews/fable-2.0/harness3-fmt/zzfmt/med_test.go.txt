@@ -1,0 +1,96 @@
+package zzfmt
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"hash/crc32"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/matroska"
+	"git.radon.win/radon/radlib-go/v2/media/mp4"
+	"git.radon.win/radon/radlib-go/v2/media/ogg"
+)
+
+const medDir = "/root/work/fmt/corp/med/"
+
+// nonSeek hides Seek/ReadAt so the reader takes its streaming path.
+type nonSeek struct{ r io.Reader }
+
+func (n nonSeek) Read(p []byte) (int, error) { return n.r.Read(p) }
+
+func openMed(name string, data []byte, stream bool) (media.Demuxer, error) {
+	var r io.Reader = bytes.NewReader(data)
+	if stream {
+		r = nonSeek{r}
+	}
+	switch {
+	case strings.HasSuffix(name, ".mp4"), strings.HasSuffix(name, ".mov"), strings.HasSuffix(name, ".m4a"):
+		return mp4.NewReader(r)
+	case strings.HasSuffix(name, ".mkv"), strings.HasSuffix(name, ".webm"), strings.HasSuffix(name, ".mka"):
+		return matroska.NewReader(r)
+	}
+	return ogg.NewReader(r)
+}
+
+func dumpMed(name string, data []byte, stream bool) string {
+	var sb strings.Builder
+	d, err := openMed(name, data, stream)
+	if err != nil {
+		return "ERR open " + err.Error() + "\n"
+	}
+	for _, t := range d.Tracks() {
+		fmt.Fprintf(&sb, "T %d %s %s ts=%d dur=%d sr=%d ch=%d %dx%d rot=%d delay=%d priv=%d\n", t.ID, t.Kind, t.Codec, t.Timescale, t.Duration, t.SampleRate, t.Channels, t.Width, t.Height, t.Rotation, t.CodecDelay, len(t.CodecPrivate))
+	}
+	ts := map[int]int64{}
+	for _, t := range d.Tracks() {
+		ts[t.ID] = t.Timescale
+	}
+	for {
+		p, err := d.ReadPacket()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			sb.WriteString("ERR read " + err.Error() + "\n")
+			break
+		}
+		fmt.Fprintf(&sb, "P %d %.6f %.6f %.6f %v %d %08x\n", p.Track, float64(p.PTS)/float64(ts[p.Track]), float64(p.DTS)/float64(ts[p.Track]), float64(p.Duration)/float64(ts[p.Track]), p.Key, len(p.Data), crc32.ChecksumIEEE(p.Data))
+	}
+	return sb.String()
+}
+
+func TestMedDump(t *testing.T) {
+	mf, err := os.Open(medDir + "manifest.tsv")
+	if err != nil {
+		t.Skip()
+	}
+	sc := bufio.NewScanner(mf)
+	for sc.Scan() {
+		name := strings.Split(sc.Text(), "\t")[0]
+		data, _ := os.ReadFile(medDir + name)
+		a := dumpMed(name, data, false)
+		os.WriteFile(medDir+name+".dump", []byte(a), 0o644)
+		b := dumpMed(name, data, true)
+		if a != b {
+			os.WriteFile(medDir+name+".sdump", []byte(b), 0o644)
+			la, lb := strings.Split(a, "\n"), strings.Split(b, "\n")
+			k := 0
+			for k < len(la) && k < len(lb) && la[k] == lb[k] {
+				k++
+			}
+			x, y := "", ""
+			if k < len(la) {
+				x = la[k]
+			}
+			if k < len(lb) {
+				y = lb[k]
+			}
+			t.Errorf("%s: seekable and streaming dumps differ at line %d (%d vs %d lines): %q vs %q", name, k, len(la), len(lb), x, y)
+		}
+	}
+}

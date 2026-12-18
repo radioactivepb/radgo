@@ -1,0 +1,137 @@
+[
+ {
+  "id": "P8ENC-1",
+  "repo": "radlib-go",
+  "severity": "high",
+  "labels": [
+   "bug",
+   "security"
+  ],
+  "needs_josh": false,
+  "title": "encoding/yaml: decoding copies the whole key path at every node, and aliases multiply it (26 KB of YAML = 18-24 s and 24 GiB allocated)",
+  "body": "**Where:** encoding/yaml/decode.go:210 (extend), called per element at :564, :574, per key at :690-695 (keyPath) and per struct field\n\n**What is wrong:** `extend` copies the path slice for every node decoded, so each node costs O(depth). With nesting up to maxDepth (1000) that is depth x nodes; through aliases every expanded node pays it again, and the alias budget (1.7M-5M visits) counts nodes, not path copies. The error message also carries the full path (2,000+ chars).\n\n**Trigger:** `a: &a [[[...990 levels...[1,1,...200]]]]` then `b: [*a, *a, ... 8001 times]` (26,392 bytes), Unmarshal into any. Plain nesting without aliases: 100 KB = 1.7 s, 1.2 GiB.\n\n**Impact:** CPU and memory DoS on any service reading YAML from outside; same class as P6PARSE-2 (high).\n\n**Suggested fix:** Pass the path as a parent-linked list (`type path struct{parent *path; key string}`) and build the []string only in errf; cap the path text in errors.\n\n**Repro:** `repro-tests/radlib-go/encoding/yaml/zz_p8_p8enc_test.go` (TestP8DeepPathCost), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/yaml\n```\n\n```\nzz_p8_p8enc_test.go:41: 26392 bytes of YAML allocated 24756 MiB (18.196390705s)\n```\n"
+ },
+ {
+  "id": "P8ENC-2",
+  "repo": "radlib-go",
+  "severity": "medium",
+  "labels": [
+   "bug",
+   "security"
+  ],
+  "needs_josh": false,
+  "title": "encoding/plist: Unmarshal into a typed value builds a path string per element, so a long key times many elements allocates gigabytes (515 KB = 7 GiB, 3 s)",
+  "body": "**Where:** encoding/plist/plist.go:412 (fmt.Sprintf(\"%s[%d]\", path, i)), :427 (path+\"/\"+k), :450\n\n**What is wrong:** assign builds the error path eagerly for every element, copying the whole parent path each time. A dictionary key of 64 KB holding an array of 50,000 `<string/>` costs 50,000 x 64 KB. Into `any` it is cheap (14 MiB), so only typed targets (map[string][]string, structs with slices) are hit.\n\n**Trigger:** XML plist `<dict><key>` + 64 KiB of `k` + `</key><array>` + 50,000 x `<string/>` + `</array></dict>` into map[string][]string. Cost grows as (size/6)^2.\n\n**Impact:** Memory/CPU DoS on untrusted plists decoded into typed values; binary plists are bounded by the object budget but have the same per-object cost.\n\n**Suggested fix:** Build the path only when an error is returned (pass parent and key, or wrap the error on the way up).\n\n**Repro:** `repro-tests/radlib-go/encoding/plist/zz_p8_p8enc_test.go` (TestP8PathCost), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/plist\n```\n\n```\nzz_p8_p8enc_test.go:26: 515642 bytes of plist allocated 7048 MiB decoding into map[string][]string\n```\n"
+ },
+ {
+  "id": "P8ENC-3",
+  "repo": "radlib-go",
+  "severity": "medium",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/yaml: null (an empty value) into an interface{} that holds a non-nil pointer panics (SetZero using unaddressable value)",
+  "body": "**Where:** encoding/yaml/decode.go:280-291\n\n**What is wrong:** The pointer loop steps from a settable interface into its pointer element (`rv = e`, :284), which is not settable; a null scalar then hits `rv.SetZero()` (:290) and reflect panics. encoding/json special-cases null here (indirect, decodingNull).\n\n**Trigger:** `var v struct{ Data any }; v.Data = &Cfg{}; yaml.Unmarshal([]byte(\"data:\\n\"), &v)` (also `data: ~`, `data: null`).\n\n**Impact:** Process crash (unless recovered) on a one-line document for a common pre-filled-defaults pattern.\n\n**Suggested fix:** Only follow the interface's pointer when the node is not null; for null set the interface itself to zero.\n\n**Repro:** `repro-tests/radlib-go/encoding/yaml/zz_p8_p8enc_test.go` (TestP8NullIntoAnyHoldingPointer), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/yaml\n```\n\n```\nzz_p8_p8enc_test.go:17: Unmarshal panicked: reflect: reflect.Value.SetZero using unaddressable value\n```\n"
+ },
+ {
+  "id": "P8ENC-4",
+  "repo": "radlib-go",
+  "severity": "medium",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/cbor: Unmarshal panics when the struct embeds a pointer to an unexported struct type (reflect Set on unexported field)",
+  "body": "**Where:** encoding/cbor/fields.go:207-220 (fieldByIndex, v.Set at :215); fields promoted at :91-98\n\n**What is wrong:** buildStructInfo walks embedded *unexported structs and exposes their exported fields; fieldByIndex(alloc=true) then calls v.Set(reflect.New(...)) on the nil unexported embedded pointer. yaml and toml check CanSet and return an error; encoding/json returns an error.\n\n**Trigger:** `type inner struct{X int}; type Outer struct{ *inner; Y int }`; Unmarshal(a1 61 58 01 = {\"X\":1}, &Outer{}).\n\n**Impact:** Any input naming a promoted field crashes the decoder for such types.\n\n**Suggested fix:** In fieldByIndex return ok=false/an error when !v.CanSet(); structMap turns it into an error (as yaml/toml do).\n\n**Repro:** `repro-tests/radlib-go/encoding/cbor/zz_p8_p8enc_test.go` (TestP8EmbeddedUnexportedPtr), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/cbor\n```\n\n```\nzz_p8_p8enc_test.go:20: Unmarshal panicked: reflect: reflect.Value.Set using value obtained using unexported field\n```\n"
+ },
+ {
+  "id": "P8ENC-5",
+  "repo": "radlib-go",
+  "severity": "medium",
+  "labels": [
+   "bug",
+   "security"
+  ],
+  "needs_josh": false,
+  "title": "encoding/cbor: a bignum map key is converted to decimal text, which is superlinear (4 MiB key = 7.7-8.6 s)",
+  "body": "**Where:** encoding/cbor/decode.go:1052-1056 (hashKey: v.String())\n\n**What is wrong:** Decoding a map into any (or map[any]any) turns a tag 2/3 bignum key into its decimal string. big.Int.String is about n^1.5: 1 MiB = 1 s, 4 MiB = 8 s; Decoder allows 64 MiB items by default (~10 min). Unmarshal of a []byte has no size limit.\n\n**Trigger:** `a1 c2 5a 00400000 <4 MiB of ff> 00` = {2(h'ff...'): 0} into any.\n\n**Impact:** CPU DoS from one message on any service decoding CBOR into generic values.\n\n**Suggested fix:** Key the bignum on its bytes (e.g. Tag{2, ByteString(b.Bytes())}) or hex (Text(16) is linear), or cap bignum key length.\n\n**Repro:** `repro-tests/radlib-go/encoding/cbor/zz_p8_p8enc_test.go` (TestP8BignumKeyCost), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/cbor\n```\n\n```\nzz_p8_p8enc_test.go:84: 4194312 bytes of CBOR took 7.734008332s to decode into any\n```\n"
+ },
+ {
+  "id": "P8ENC-6",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/cbor: a non-empty interface field holding a typed nil pointer panics on decode",
+  "body": "**Where:** encoding/cbor/decode.go:321-323 then :303-305\n\n**What is wrong:** For a non-empty interface whose Elem is a pointer, value() recurses into v.Elem() (not settable); if that pointer is nil it calls v.Set and panics. encoding/json only follows a non-nil pointer.\n\n**Trigger:** `var v struct{ F fmt.Stringer }; v.F = (*T)(nil)`; Unmarshal({\"F\": {}}).\n\n**Impact:** Panic for programs that pre-fill interfaces with typed nils.\n\n**Suggested fix:** Follow the pointer only when !v.Elem().IsNil(); otherwise skipMismatch.\n\n**Repro:** `repro-tests/radlib-go/encoding/cbor/zz_p8_p8enc_test.go` (TestP8TypedNilInIface), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/cbor\n```\n\n```\nzz_p8_p8enc_test.go:36: Unmarshal panicked: reflect: reflect.Value.Set using unaddressable value\n```\n"
+ },
+ {
+  "id": "P8ENC-7",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/cbor, yaml, toml: Marshal of a string with invalid UTF-8 writes a document its own Unmarshal refuses (cbor, yaml) or silently rewrites it to U+FFFD, merging distinct keys (toml)",
+  "body": "**Where:** encoding/cbor/encode.go:222-225; encoding/yaml/encode.go:146 (scalar) and the emitter; encoding/toml/encode.go:476-481 (quoteString)\n\n**What is wrong:** No UTF-8 check on encode. cbor/yaml output is rejected as a whole on read (data loss of the whole document); toml substitutes U+FFFD, so map keys \\xff and \\xfe both become \"\\uFFFD\" and the file is unreadable (duplicate key). plist and ini already refuse with an error (#311, #253 precedent).\n\n**Trigger:** `cbor.Marshal(map[string]string{\"k\":\"a\\xffb\"})`; `yaml.Marshal` same; `toml.Marshal(map[string]int{\"\\xff\":1,\"\\xfe\":2})`.\n\n**Impact:** A record containing one bad byte from user input is written fine and can never be read back.\n\n**Suggested fix:** Return an error from Marshal for invalid UTF-8 in text strings and keys (as plist and ini do).\n\n**Repro:** `repro-tests/radlib-go/encoding/cbor/zz_p8_p8enc_test.go` (TestP8InvalidUTF8RoundTrip), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/cbor\n```\n\n```\ncbor: Marshal wrote a1616b6361ff62, which Unmarshal refuses: cbor: invalid UTF-8 in text string at offset 4; yaml: Marshal wrote \"k: a\\xffb\\n\" ... invalid UTF-8; toml: Marshal wrote \"\\\"\\uFFFD\\\" = 2\\n\\\"\\uFFFD\\\" = 1\\n\" ... key defined more than once\n```\n"
+ },
+ {
+  "id": "P8ENC-8",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/yaml, toml, plist: float32 decoding is wrong at the edges: Marshal's own output for MaxFloat32 is refused (yaml, toml); plist stores +Inf for 1e300 and inexact integers with no error",
+  "body": "**Where:** encoding/yaml/decode.go:533; encoding/toml/decode.go:299; encoding/plist/plist.go:388-396\n\n**What is wrong:** yaml and toml check OverflowFloat on the float64 before rounding to float32: \"3.4028235e+38\" (the shortest text for MaxFloat32, which Marshal writes) is above MaxFloat32 as float64 but rounds to it. plist SetFloat has no overflow or exactness check, unlike its integer cases and the yaml/toml docs.\n\n**Trigger:** `yaml.Marshal(float32(math.MaxFloat32))` then Unmarshal into float32; same for toml in a struct; plist `<real>1e300</real>` into float32.\n\n**Impact:** Round-trip failure for valid values; silent +Inf / rounding in plist.\n\n**Suggested fix:** Round with float32(x) and fail only if the result is Inf while x is finite; in plist add the same check and the int-to-float exactness check.\n\n**Repro:** `repro-tests/radlib-go/encoding/yaml/zz_p8_p8enc_test.go` (TestP8Float32Max), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/yaml\n```\n\n```\nyaml: float32 3.4028235e+38: wrote \"3.4028235e+38\\n\", read 0, err ... overflows float32; toml: same; plist: 1e300 into float32 stored +Inf, 9007199254740993 into float64 stored 9007199254740992, no error\n```\n"
+ },
+ {
+  "id": "P8ENC-9",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/yaml: Marshal writes documents Unmarshal refuses: map[any]any{1, \"1\"}, an inline map key equal to a field name, a time outside years 0-9999",
+  "body": "**Where:** encoding/yaml/decode.go:666-673 (duplicate check by k.Value only); encoding/yaml/encode.go:196-199 (inline map spread without conflict check); encode.go:132 (timestamp)\n\n**What is wrong:** pairs() treats `1` and `'1'` as the same key, so valid YAML with an int and a string key is refused; Marshal spreads an inline map without checking struct field names (yaml.v3 errors); times are formatted for any year but parseTimestamp needs 4 digits.\n\n**Trigger:** see test: three values, each Marshal succeeds and Unmarshal fails.\n\n**Impact:** Valid data (and valid YAML input) cannot be read back; with an inline extras map a user-supplied key makes the whole file unreadable.\n\n**Suggested fix:** Compare keys by resolved tag and value; refuse inline keys that clash with fields in Marshal; refuse out-of-range years in Marshal (as toml does).\n\n**Repro:** `repro-tests/radlib-go/encoding/yaml/zz_p8_p8enc_test.go` (TestP8RoundTrips), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/yaml\n```\n\n```\n0: Marshal wrote \"1: a\\n'1': b\\n\" ... mapping key \"1\" is defined more than once; 1: Marshal wrote \"name: a\\nname: x\\n\" ...; 2: Marshal wrote \"tm: 10000-01-01T00:00:00Z\\n\" ... cannot decode str\n```\n"
+ },
+ {
+  "id": "P8ENC-10",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/toml: LocalTime.String (and Marshal) panics when Nanosecond is a non-zero multiple of 1e9; out-of-range LocalDate is written as invalid TOML",
+  "body": "**Where:** encoding/toml/types.go:38-44 (String), encode.go:371-373\n\n**What is wrong:** `strconv.Itoa(1e9+ns)[1:]` is all zeros for ns = 1e9, 2e9, ..., the trim loop empties it and indexes f[-1]; -1e9 gives \"\". Marshal writes LocalDate/LocalTime/LocalDateTime text unvalidated, against \"The output is valid TOML\".\n\n**Trigger:** `toml.Marshal(map[string]any{\"t\": toml.LocalTime{Nanosecond: 1e9}})`; `LocalDate{Year: 12345, Month: 13, Day: 1}` writes `d = 12345-13-01`.\n\n**Impact:** Panic in Marshal and in fmt printing of a value; invalid output.\n\n**Suggested fix:** Validate ranges in Marshal (error) and make String robust (guard the empty case).\n\n**Repro:** `repro-tests/radlib-go/encoding/toml/zz_p8_p8enc_test.go` (TestP8LocalTimeMarshal), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/toml\n```\n\n```\nMarshal(LocalTime{Nanosecond: 1e9}) panicked: runtime error: index out of range [-1]; Marshal wrote \"d = 12345-13-01\\n\" (no error); Unmarshal: unexpected '-' after value\n```\n"
+ },
+ {
+  "id": "P8ENC-11",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "encoding/plist: an embedded struct field with the same name as an outer field overwrites it on Marshal and Unmarshal",
+  "body": "**Where:** encoding/plist/plist.go:237-260 (fieldsOf), :271-281 (toValue struct), :444-453 (assign)\n\n**What is wrong:** fieldsOf lists both fields under one name; Marshal writes out[name] twice (last, the embedded one, wins) and Unmarshal writes the value into both. encoding/json and the other packages here use \"shallowest wins\".\n\n**Trigger:** `type T struct{ Name string; Emb }` with `Emb{Name string}`; Marshal then Unmarshal.\n\n**Impact:** Outer field value silently replaced by the embedded one.\n\n**Suggested fix:** Resolve name conflicts like encoding/json (shallowest, then tagged, else drop).\n\n**Repro:** `repro-tests/radlib-go/encoding/plist/zz_p8_p8enc_test.go` (TestP8DupFieldRoundTrip), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/plist\n```\n\n```\nxml: {Name:outer P8Emb:{Name:inner}} -> {Name:inner P8Emb:{Name:inner}} (binary the same)\n```\n"
+ },
+ {
+  "id": "P8ENC-12",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": true,
+  "title": "encoding/cbor, toml, yaml: time.Time round trip changes the instant: cbor's default float epoch loses sub-microsecond digits; RFC 3339 output drops sub-minute zone offsets",
+  "body": "**Where:** encoding/cbor/encode.go:290-294; encoding/toml/encode.go:364-368; encoding/yaml/encode.go:132\n\n**What is wrong:** cbor writes seconds+ns/1e9 as float64 (123456789 ns comes back 123456716). time.Format(RFC3339Nano) writes an offset of 9m21s (LMT zones from tzdata for old dates) as +00:09, so the decoded instant moves by 21 s. Neither is documented.\n\n**Trigger:** cbor.Marshal(time.Date(2026,12,17,10,0,0,123456789,UTC)); toml/yaml with time.FixedZone(\"LMT\", 561).\n\n**Impact:** Silent change of stored timestamps.\n\n**Suggested fix:** cbor: when Nanosecond is not exact in float64, use tag 1 with a decimal fraction (tag 4) or document the loss; toml/yaml: convert to UTC when the offset has seconds, or refuse. May be a documented-choice call (needs_josh).\n\n**Repro:** `repro-tests/radlib-go/encoding/cbor/zz_p8_p8enc_test.go` (TestP8TimeRoundTrip), run at 7e8dc556:\n\n```\nGOPRIVATE=git.radon.win GOTOOLCHAIN=go1.26.12 go test -count=1 -run TestP8 -v ./encoding/cbor\n```\n\n```\ntime round trip: 2026-12-17 10:00:00.123456789 +0000 UTC -> 2026-12-17 10:00:00.123456716 +0000 UTC; toml: 1900-01-01 00:00:00 +0009 LMT -> ... +0009 (offset 9m written as +00:09)\n```\n"
+ }
+]

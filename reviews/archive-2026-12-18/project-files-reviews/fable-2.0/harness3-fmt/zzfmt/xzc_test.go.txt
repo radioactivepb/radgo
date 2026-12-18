@@ -1,0 +1,64 @@
+package zzfmt
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"math/rand"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
+)
+
+func TestXZCLI(t *testing.T) {
+	const d = "/root/work/fmt/corp/xzc/"
+	lf, err := os.Open(d + "list.txt")
+	if err != nil {
+		t.Skip()
+	}
+	rnd := rand.New(rand.NewSource(1))
+	sc := bufio.NewScanner(lf)
+	n := 0
+	for sc.Scan() {
+		f := strings.SplitN(sc.Text(), " ", 3)
+		comp, _ := os.ReadFile(d + f[0])
+		var want []byte
+		if f[1] == "CAT" {
+			a, _ := os.ReadFile(d + "exe.bin")
+			want = append(append([]byte{}, a...), a...)
+		} else {
+			want, _ = os.ReadFile(d + f[1])
+		}
+		n++
+		for pass := 0; pass < 2; pass++ {
+			var src io.Reader = bytes.NewReader(comp)
+			if pass == 1 {
+				src = &chunkR{comp, rnd, 3000}
+			}
+			var r io.Reader
+			var err error
+			if strings.HasSuffix(f[0], ".lzma") {
+				r, err = lzma.NewReader(src)
+			} else {
+				r, err = xz.NewReader(src)
+			}
+			if err != nil {
+				t.Errorf("%s [%s]: %v", f[0], f[2], err)
+				break
+			}
+			got, err := readAll(r, rnd, pass == 1)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Errorf("%s [%s] pass %d: err %v, %d bytes want %d", f[0], f[2], pass, err, len(got), len(want))
+			}
+		}
+		if strings.HasSuffix(f[0], ".xz") {
+			if got, err := xz.Decode(comp); err != nil || !bytes.Equal(got, want) {
+				t.Errorf("%s [%s] Decode: err %v, %d bytes want %d", f[0], f[2], err, len(got), len(want))
+			}
+		}
+	}
+	t.Logf("%d files", n)
+}

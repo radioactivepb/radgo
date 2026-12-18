@@ -1,0 +1,39 @@
+package spell
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// P6LIB-2: phonet (PHONE rules) does work quadratic in the rule count per
+// letter, for the word and for every near dictionary entry, with no work
+// budget: a 44 KB .aff and a 10-word .dic make one Suggest take ~11 s.
+func TestFableP6PhoneRulesBudget(t *testing.T) {
+	const r = 2000
+	var aff strings.Builder
+	aff.WriteString("SET UTF-8\n")
+	fmt.Fprintf(&aff, "PHONE %d\n", 2*r+1)
+	for range r {
+		aff.WriteString("PHONE AB X\n")
+	}
+	for range r {
+		aff.WriteString("PHONE AA Y\n")
+	}
+	aff.WriteString("PHONE AAA Z\n")
+	var dic strings.Builder
+	dic.WriteString("10\n")
+	for i := range 10 {
+		fmt.Fprintf(&dic, "%s%c\n", strings.Repeat("a", 31), 'b'+i)
+	}
+	d, err := Load([]byte(aff.String()), []byte(dic.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	d.Suggest(strings.Repeat("a", 31) + "z")
+	if el := time.Since(start); el > 2*time.Second {
+		t.Fatalf("Suggest took %v on a %d-byte .aff and a 10-word .dic", el.Round(time.Millisecond), aff.Len())
+	}
+}

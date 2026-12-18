@@ -1,0 +1,46 @@
+package hx
+
+import (
+	"math/rand"
+	"strings"
+	"testing"
+
+	rh "git.radon.win/radon/radlib-go/v2/web/html"
+	xh "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+)
+
+func TestFragment(t *testing.T) {
+	ctxs := []string{"div", "table", "tbody", "tr", "td", "select", "template", "title", "textarea", "script", "style", "head", "body", "html", "colgroup", "caption", "p", "ul", "form", "button", "pre", "noscript", "iframe", "xmp", "plaintext", "option", "frameset"}
+	bad := 0
+	seen := map[string]bool{}
+	for seed := 0; seed < 150000 && bad < 25; seed++ {
+		r := rand.New(rand.NewSource(int64(seed)))
+		s := soup(r)
+		if strings.HasPrefix(s, "<!") {
+			continue
+		}
+		c := ctxs[r.Intn(len(ctxs))]
+		rn := rh.ParseFragment(s, &rh.Node{Type: rh.ElementNode, Data: c, Namespace: rh.HTMLNS})
+		xn, err := xh.ParseFragment(strings.NewReader(s), &xh.Node{Type: xh.ElementNode, Data: c, DataAtom: atom.Lookup([]byte(c))})
+		if err != nil {
+			continue
+		}
+		var a, b strings.Builder
+		for _, n := range rn {
+			dumpR(n, 0, &a)
+		}
+		for _, n := range xn {
+			dumpX(n, 0, &b)
+		}
+		if a.String() != b.String() {
+			key := c
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			bad++
+			t.Errorf("ctx %s input %q\nradlib:\n%s\nxnet:\n%s", c, s, a.String(), b.String())
+		}
+	}
+}

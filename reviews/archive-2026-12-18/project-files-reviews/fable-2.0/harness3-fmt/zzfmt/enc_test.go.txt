@@ -1,0 +1,254 @@
+package zzfmt
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"strconv"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/compress/brotli"
+	"git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radlib-go/v2/compress/lz4"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
+	"git.radon.win/radon/radlib-go/v2/compress/snappy"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
+)
+
+const encDir = "/root/work/fmt/corp/enc/"
+
+func genInput(rnd *rand.Rand, exe []byte, words [][]byte) []byte {
+	sizes := []int{0, 1, 2, 3, 100, 4095, 4096, 65535, 65536, 65537, 100000, 131072, 262144, 1 << 20, 1<<20 + 1, 3000000, 4 << 20, 4<<20 + 7}
+	n := sizes[rnd.Intn(len(sizes))]
+	if rnd.Intn(3) == 0 {
+		n = rnd.Intn(600000)
+	}
+	var b []byte
+	for len(b) < n {
+		k := 1 + rnd.Intn(1+n/3+50)
+		switch rnd.Intn(7) {
+		case 0:
+			x := make([]byte, k)
+			rnd.Read(x)
+			b = append(b, x...)
+		case 1:
+			b = append(b, bytes.Repeat([]byte{byte(rnd.Intn(4))}, k)...)
+		case 2:
+			o := rnd.Intn(len(exe) - 1)
+			e := o + k
+			if e > len(exe) {
+				e = len(exe)
+			}
+			b = append(b, exe[o:e]...)
+		case 3:
+			for j := 0; j < k; {
+				w := words[rnd.Intn(len(words))]
+				b = append(b, w...)
+				b = append(b, ' ')
+				j += len(w) + 1
+			}
+		case 4:
+			if len(b) > 0 {
+				o := rnd.Intn(len(b))
+				e := o + k
+				if e > len(b) {
+					e = len(b)
+				}
+				b = append(b, b[o:e]...)
+			}
+		case 5:
+			p := make([]byte, 1+rnd.Intn(40))
+			rnd.Read(p)
+			for j := 0; j < k; j += len(p) {
+				b = append(b, p...)
+			}
+		case 6:
+			for j := 0; j < k; j++ {
+				b = append(b, byte(rnd.Intn(3))+'a')
+			}
+		}
+	}
+	return b[:n]
+}
+
+type flusher interface{ Flush() error }
+
+func feed(t *testing.T, rnd *rand.Rand, w io.WriteCloser, d []byte) {
+	mode := rnd.Intn(4)
+	for len(d) > 0 {
+		n := len(d)
+		switch mode {
+		case 1:
+			n = 1 + rnd.Intn(70000)
+		case 2:
+			n = 1 + rnd.Intn(300)
+			if rnd.Intn(50) == 0 {
+				n = 1 + rnd.Intn(500000)
+			}
+		case 3:
+			n = 1 + rnd.Intn(1<<uint(rnd.Intn(21)))
+		}
+		if n > len(d) {
+			n = len(d)
+		}
+		if _, err := w.Write(d[:n]); err != nil {
+			t.Fatal(err)
+		}
+		d = d[n:]
+		if f, ok := w.(flusher); ok && mode != 0 && rnd.Intn(12) == 0 {
+			if err := f.Flush(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEncGen(t *testing.T) {
+	seed, _ := strconv.Atoi(os.Getenv("SEED"))
+	cnt, _ := strconv.Atoi(os.Getenv("N"))
+	if cnt == 0 {
+		t.Skip()
+	}
+	rnd := rand.New(rand.NewSource(int64(seed)))
+	exe, _ := os.ReadFile("/usr/bin/python3")
+	if len(exe) < 1000 {
+		exe, _ = os.ReadFile("/bin/bash")
+	}
+	var words [][]byte
+	for i := 0; i < 300; i++ {
+		w := make([]byte, 1+rnd.Intn(9))
+		for j := range w {
+			w[j] = 'a' + byte(rnd.Intn(26))
+		}
+		words = append(words, w)
+	}
+	man, _ := os.OpenFile(encDir+"manifest.tsv", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	defer man.Close()
+	for i := 0; i < cnt; i++ {
+		d := genInput(rnd, exe, words)
+		name := fmt.Sprintf("%d_%05d", seed, i)
+		os.WriteFile(encDir+name+".orig", d, 0o644)
+		var buf bytes.Buffer
+		var codec, params string
+		var w io.WriteCloser
+		var err error
+		small := len(d) < 300000
+		switch c := rnd.Intn(11); c {
+		case 0:
+			q := 1 + rnd.Intn(11)
+			if !small && q > 9 {
+				q = 9
+			}
+			lg := 0
+			if rnd.Intn(2) == 0 {
+				lg = 10 + rnd.Intn(15)
+			}
+			codec, params = "br", fmt.Sprint(q, lg)
+			w, err = brotli.NewWriter(&buf, &brotli.WriterOptions{Quality: q, LGWin: lg})
+		case 1:
+			l := 1 + rnd.Intn(22)
+			if !small && l > 15 {
+				l = 1 + rnd.Intn(15)
+			}
+			wl := 0
+			if rnd.Intn(3) == 0 {
+				wl = 10 + rnd.Intn(15)
+			}
+			codec, params = "zst", fmt.Sprint(l, wl)
+			w, err = zstd.NewWriter(&buf, &zstd.WriterOptions{Level: l, WindowLog: wl, NoChecksum: rnd.Intn(4) == 0})
+		case 2:
+			o := &lz4.WriterOptions{Level: rnd.Intn(13), BlockSize: []int{0, 64 << 10, 256 << 10, 1 << 20, 4 << 20}[rnd.Intn(5)], BlockChecksum: rnd.Intn(2) == 0, NoChecksum: rnd.Intn(3) == 0, LinkedBlocks: rnd.Intn(2) == 0}
+			codec, params = "lz4", fmt.Sprint(*o)
+			w, err = lz4.NewWriter(&buf, o)
+		case 3:
+			codec = "sz"
+			w = snappy.NewWriter(&buf)
+		case 4:
+			o := &xz.WriterOptions{Level: 1 + rnd.Intn(9), Check: xz.Check([]int{0, 1, 4, 10}[rnd.Intn(4)])}
+			if !small && o.Level > 6 {
+				o.Level = 3
+			}
+			if rnd.Intn(3) == 0 {
+				o.BlockSize = int64(1 + rnd.Intn(200000))
+			}
+			if rnd.Intn(4) == 0 {
+				o.Delta = 1 + rnd.Intn(256)
+			}
+			if rnd.Intn(3) == 0 {
+				o.DictSize = uint32(4096 + rnd.Intn(1<<20))
+			}
+			codec, params = "xz", fmt.Sprint(*o)
+			w, err = xz.NewWriter(&buf, o)
+		case 5, 6, 7:
+			o := &lzma.WriterOptions{Level: 1 + rnd.Intn(9)}
+			if !small && o.Level > 6 {
+				o.Level = 2
+			}
+			if rnd.Intn(2) == 0 {
+				o.SetLCLPPB = true
+				o.LC, o.LP, o.PB = rnd.Intn(5), rnd.Intn(5), rnd.Intn(5)
+				if o.LC+o.LP > 4 {
+					o.LP = 0
+				}
+			}
+			if rnd.Intn(3) == 0 {
+				o.DictSize = uint32(4096 + rnd.Intn(1<<21))
+			}
+			if c == 5 {
+				if rnd.Intn(2) == 0 {
+					o.Size = int64(len(d))
+				}
+				codec = "lzma"
+				w, err = lzma.NewWriter(&buf, o)
+			} else if c == 6 {
+				codec = "lzma2raw"
+				var z *lzma.Writer
+				z, err = lzma.NewWriter2(&buf, o)
+				if err == nil {
+					params = fmt.Sprint(z.Props().DictSize)
+				}
+				w = z
+			} else {
+				codec = "lzmaraw"
+				var z *lzma.Writer
+				eos := rnd.Intn(2) == 0
+				z, err = lzma.NewRawWriter(&buf, o, eos)
+				if err == nil {
+					p := z.Props()
+					params = fmt.Sprint(p.LC, p.LP, p.PB, p.DictSize, eos)
+				}
+				w = z
+			}
+		case 8:
+			l := 1 + rnd.Intn(9)
+			codec, params = "bz2", fmt.Sprint(l)
+			w, err = bzip2.NewWriter(&buf, &bzip2.WriterOptions{Level: l})
+		case 9:
+			o := &ppmd.WriterOptions{Order: 2 + rnd.Intn(63), MemSize: []uint32{1 << 11, 1 << 16, 1 << 20, 1 << 24, 1<<20 + 12345, 3000}[rnd.Intn(6)]}
+			codec, params = "ppmd7", fmt.Sprint(o.Order, o.MemSize)
+			var z *ppmd.Writer
+			z, err = ppmd.NewWriter(&buf, o)
+			w = z
+		case 10:
+			o := &ppmd.WriterIOptions{Order: 2 + rnd.Intn(15), MemSize: []uint32{1 << 12, 1 << 16, 1 << 20, 1 << 24, 1<<20 + 12345, 5000}[rnd.Intn(6)], Restore: rnd.Intn(2)}
+			codec, params = "ppmd8", fmt.Sprint(o.Order, o.MemSize, o.Restore)
+			var z *ppmd.WriterI
+			z, err = ppmd.NewWriterI(&buf, o)
+			w = z
+		}
+		if err != nil {
+			t.Errorf("%s %s [%s]: %v", name, codec, params, err)
+			continue
+		}
+		feed(t, rnd, w, d)
+		os.WriteFile(encDir+name+"."+codec, buf.Bytes(), 0o644)
+		fmt.Fprintf(man, "%s\t%s\t%s\t%d\n", codec, name, params, len(d))
+	}
+}

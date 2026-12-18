@@ -1,0 +1,86 @@
+package message
+
+import (
+	"sync"
+	"git.radon.win/radon/radlib-go/intl/collate"
+	"git.radon.win/radon/radlib-go/intl/datetime"
+	"git.radon.win/radon/radlib-go/intl/displaynames"
+	"git.radon.win/radon/radlib-go/intl/duration"
+	"git.radon.win/radon/radlib-go/intl/list"
+	"git.radon.win/radon/radlib-go/intl/number"
+	"git.radon.win/radon/radlib-go/intl/reltime"
+	"testing"
+	"time"
+)
+
+func TestBugHuntFixedZone(t *testing.T) {
+	f, err := New("en-US", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "CEST", "+03", "UTC+2", "Foo"} {
+		tm := time.Date(2024, 1, 1, 12, 0, 0, 0, time.FixedZone(name, 2*3600))
+		out, err := f.Format("{t, time, short}", Args{"t": tm})
+		t.Logf("zone name %q: %q err=%v", name, out, err)
+	}
+}
+
+func TestBugHuntRace(t *testing.T) {
+	locs := []string{"en-US", "de", "ja-JP", "ar-EG", "fr-CA", "hi-IN", "th-TH-u-ca-buddhist", "zh-Hant-TW", "ru", "pl"}
+	zones := []string{"UTC", "America/New_York", "Asia/Tokyo", "Europe/Dublin", "Australia/Lord_Howe", "Africa/Casablanca"}
+	var wg sync.WaitGroup
+	shared, _ := datetime.New("en-US", datetime.Options{DateStyle: "full", TimeStyle: "long", TimeZone: "Europe/Paris"})
+	sc, _ := collate.New([]string{"sv"}, collate.Options{})
+	sf, _ := New("en-US", Options{})
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 30; i++ {
+				loc := locs[(g+i)%len(locs)]
+				z := zones[(g*3+i)%len(zones)]
+				tm := time.Date(2024, time.Month(1+i%12), 1+i%28, i%24, 0, 0, 0, time.UTC)
+				df, err := datetime.New(loc, datetime.Options{DateStyle: "medium", TimeStyle: "short", TimeZone: z})
+				if err == nil {
+					df.Format(tm)
+					df.FormatRange(tm, tm.Add(time.Duration(i)*17*time.Hour))
+					df.FormatToParts(tm)
+				}
+				shared.Format(tm)
+				shared.FormatRange(tm, tm.Add(48*time.Hour))
+				nf, err := number.New(loc, number.Options{Style: "currency", Currency: "EUR"})
+				if err == nil {
+					nf.Format(float64(i) * 1234.5)
+					nf.FormatRange(1, float64(i)+2)
+				}
+				lf, err := list.New(loc, list.Options{})
+				if err == nil {
+					lf.Format([]string{"a", "b", "c"})
+				}
+				rf, err := reltime.New(loc, reltime.Options{})
+				if err == nil {
+					rf.Format(float64(-i), "day")
+				}
+				df2, err := duration.New(loc, duration.Options{})
+				if err == nil {
+					df2.Format(duration.Duration{Hours: float64(i), Minutes: 3})
+				}
+				dn, err := displaynames.New(loc, displaynames.Options{Type: "region"})
+				if err == nil {
+					dn.Of("DE")
+				}
+				cc, err := collate.New([]string{loc}, collate.Options{})
+				if err == nil {
+					cc.Compare("ä", "z")
+				}
+				sc.Compare("ö", "z")
+				mf, err := New(loc, Options{})
+				if err == nil {
+					mf.Format("{n, plural, one {# item} other {# items}} {d, date, short}", Args{"n": i, "d": tm})
+				}
+				sf.Format("{n, plural, one {# item} other {# items}}", Args{"n": i})
+			}
+		}(g)
+	}
+	wg.Wait()
+}

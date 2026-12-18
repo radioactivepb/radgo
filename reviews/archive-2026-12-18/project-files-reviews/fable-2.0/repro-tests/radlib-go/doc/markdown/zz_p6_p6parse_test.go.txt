@@ -1,0 +1,34 @@
+package markdown
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// P6PARSE-5: when a link or image closes, parseCloseBracket walks every
+// bracket still on the stack to mark the "[" openers inactive
+// (inlines.go, the loop "for o := p.brackets; o != nil; o = o.prev"), and
+// does not stop at the first one that is already inactive. n unmatched
+// "[" followed by n links cost n*n steps. Default options (GFM).
+func TestFableP6OpenBracketsThenLinksQuadratic(t *testing.T) {
+	for _, shape := range []struct {
+		name string
+		gen  func(n int) string
+	}{
+		{"inline links", func(n int) string { return strings.Repeat("[", n) + strings.Repeat("[a](b)", n) }},
+		{"reference links", func(n int) string { return "[a]: /u\n\n" + strings.Repeat("[", n) + strings.Repeat("[a]", n) }},
+	} {
+		var d [2]time.Duration
+		for i, n := range []int{8000, 32000} {
+			src := []byte(shape.gen(n))
+			t0 := time.Now()
+			ToHTML(src, nil)
+			d[i] = time.Since(t0)
+			t.Logf("%s, n=%d: %d bytes, %v", shape.name, n, len(src), d[i])
+		}
+		if r := float64(d[1]) / float64(d[0]); r > 8 {
+			t.Errorf("%s: 4x the input took %.1fx the time (%v, %v): quadratic", shape.name, r, d[0], d[1])
+		}
+	}
+}

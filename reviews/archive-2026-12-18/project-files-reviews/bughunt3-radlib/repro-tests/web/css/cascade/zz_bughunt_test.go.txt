@@ -1,0 +1,50 @@
+package cascade
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/web/html"
+)
+
+func countValues(vs []css.Value) int {
+	n := 0
+	for _, v := range vs {
+		n += 1 + countValues(v.Children)
+	}
+	return n
+}
+
+// var() nested inside a function doubles the (shared) tree each level
+// without counting against maxSubstituted: a 1.3 KB sheet makes a
+// 2^40-node value that property.HasVar (via Registry.Valid) then walks.
+func TestBugHuntNestedVarBomb(t *testing.T) {
+	const levels = 40
+	var b strings.Builder
+	b.WriteString("p{--a0:x;")
+	for i := 1; i <= levels; i++ {
+		fmt.Fprintf(&b, "--a%d:f(var(--a%d) var(--a%d));", i, i-1, i-1)
+	}
+	fmt.Fprintf(&b, "width:var(--a%d)}", levels)
+	c := New(nil)
+	c.Add(NewSheet(b.String(), Author))
+	done := make(chan struct{})
+	go func() {
+		for n, s := range c.StyleDocument(html.ParseString("<p>x")) {
+			if n.Data == "p" {
+				v, _ := s.Custom("--a20")
+				t.Logf("--a20 has %d top-level values but %d nodes", len(v), countValues(v))
+				s.Value("width")
+			}
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("Style.Value(\"width\") still running after 10 s on a %d-byte sheet", b.Len())
+	}
+}

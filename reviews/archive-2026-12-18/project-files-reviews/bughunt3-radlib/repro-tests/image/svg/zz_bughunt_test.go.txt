@@ -1,0 +1,71 @@
+package svg
+
+import (
+	"fmt"
+	"testing"
+	"time"
+)
+
+func timeIt(t *testing.T, name, src string, w, h int) {
+	t.Helper()
+	done := make(chan time.Duration, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s: PANIC %v", name, r)
+				done <- 0
+			}
+		}()
+		st := time.Now()
+		d, err := ParseString(src, nil)
+		if err != nil {
+			t.Logf("%s: parse err %v", name, err)
+			done <- time.Since(st)
+			return
+		}
+		d.Rasterize(w, h)
+		done <- time.Since(st)
+	}()
+	select {
+	case d := <-done:
+		t.Logf("%-28s %v", name, d)
+	case <-time.After(20 * time.Second):
+		t.Errorf("%s: HANG >20s", name)
+	}
+}
+
+func TestZZSVG(t *testing.T) {
+	hdr := `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200" viewBox="0 0 200 200">`
+	cases := map[string]string{
+		"tiny dash":        hdr + `<path d="M0 0 L100000 100000" stroke="black" stroke-dasharray="0.001"/></svg>`,
+		"tiny dash2":       hdr + `<circle cx="100" cy="100" r="90" fill="none" stroke="black" stroke-width="1" stroke-dasharray="1e-6 1e-6"/></svg>`,
+		"huge coords":      hdr + `<path d="M-1e30 -1e30 L1e30 1e30 L1e30 -1e30z" fill="red" stroke="blue"/></svg>`,
+		"huge stroke":      hdr + `<path d="M0 0 L100 100" stroke="red" stroke-width="1e300"/></svg>`,
+		"huge dash offset": hdr + `<path d="M0 0 L100 100" stroke="red" stroke-dasharray="3 2" stroke-dashoffset="1e300"/></svg>`,
+		"nan":              hdr + `<rect width="NaN" height="Infinity" fill="red"/><circle r="1e999" fill="red"/></svg>`,
+		"tiny pattern":     hdr + `<defs><pattern id="p" width="0.0001" height="0.0001" patternUnits="userSpaceOnUse"><rect width="1" height="1"/></pattern></defs><rect width="200" height="200" fill="url(#p)"/></svg>`,
+		"huge pattern":     hdr + `<defs><pattern id="p" width="1e9" height="1e9" patternUnits="userSpaceOnUse"><rect width="1" height="1"/></pattern></defs><rect width="200" height="200" fill="url(#p)"/></svg>`,
+		"many arcs":        hdr + `<path d="M0 0 A 1e-9 1e-9 0 1 1 100 100 A 1e9 1e9 0 0 1 0 0" stroke="red" fill="none"/></svg>`,
+		"huge arc flags":   hdr + `<path d="M0 0 A 1e200 1e-200 45 1 1 100 100" stroke="red" fill="none"/></svg>`,
+		"marker many":      hdr + `<defs><marker id="m" markerWidth="5" markerHeight="5"><circle r="2"/></marker></defs><path d="M0 0 l0.0001 0 l0.0001 0 l0.0001 0" marker-mid="url(#m)" stroke="red" fill="none"/></svg>`,
+		"gradient spread":  hdr + `<defs><linearGradient id="g" x1="0" x2="1e-12" spreadMethod="repeat"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/></svg>`,
+		"huge radial":      hdr + `<defs><radialGradient id="g" r="1e-300" fx="1e300"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient></defs><rect width="200" height="200" fill="url(#g)"/></svg>`,
+		"big size":         `<svg xmlns="http://www.w3.org/2000/svg" width="1e9" height="1e9"><rect width="10" height="10"/></svg>`,
+		"self mask":        hdr + `<defs><mask id="m"><rect width="200" height="200" fill="white" mask="url(#m)"/></mask></defs><rect width="200" height="200" mask="url(#m)"/></svg>`,
+		"self use":         hdr + `<g id="a"><use xlink:href="#a"/></g></svg>`,
+		"self clip":        hdr + `<defs><clipPath id="c"><rect width="9" height="9" clip-path="url(#c)"/><use xlink:href="#r"/></clipPath><rect id="r" clip-path="url(#c)" width="5" height="5"/></defs><rect width="200" height="200" clip-path="url(#c)"/></svg>`,
+		"self marker":      hdr + `<defs><marker id="m" markerWidth="5" markerHeight="5"><path d="M0 0 L1 1 L2 0" marker-mid="url(#m)" marker-start="url(#m)"/></marker></defs><path d="M0 0 L9 9 L20 0" marker-mid="url(#m)" marker-start="url(#m)" stroke="red"/></svg>`,
+		"self pattern":     hdr + `<defs><pattern id="p" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="url(#p)"/></pattern></defs><rect width="200" height="200" fill="url(#p)"/></svg>`,
+		"nested svg":       hdr + `<svg width="1e9" height="1e9" viewBox="0 0 1e-9 1e-9"><rect width="1" height="1"/></svg></svg>`,
+		"deep nest":        hdr + func() string { s := ""; for i := 0; i < 20000; i++ { s += "<g>" }; return s }() + `<rect width="5" height="5"/></svg>`,
+		"huge dashes arr":  hdr + `<path d="M0 0 L100 100" stroke="red" stroke-dasharray="` + func() string { s := ""; for i := 0; i < 50000; i++ { s += "1 " }; return s }() + `"/></svg>`,
+		"opacity layers":   hdr + func() string { s := ""; for i := 0; i < 3000; i++ { s += `<g opacity="0.5">` }; return s }() + `<rect width="200" height="200"/></svg>`,
+		"filter blur":      hdr + `<filter id="f"><feGaussianBlur stdDeviation="1e9"/></filter><rect width="200" height="200" filter="url(#f)"/></svg>`,
+		"transform huge":   hdr + `<rect width="10" height="10" transform="scale(1e300) rotate(1e300)"/></svg>`,
+		"scale tiny":       hdr + `<rect width="10" height="10" transform="scale(1e-300)" stroke="red"/></svg>`,
+	}
+	for k, v := range cases {
+		timeIt(t, k, v, 200, 200)
+	}
+	_ = fmt.Sprint
+}

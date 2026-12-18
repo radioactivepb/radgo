@@ -1,0 +1,43 @@
+package zzfmt
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/shape"
+)
+
+func TestShapeOne(t *testing.T) {
+	if os.Getenv("FONT") == "" {
+		t.Skip()
+	}
+	b, _ := os.ReadFile(os.Getenv("FONT"))
+	p, err := sfnt.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sf := shape.NewFont(p)
+	for _, line := range strings.Split(os.Getenv("TEXT"), ";") {
+		var text []rune
+		for _, h := range strings.Fields(line) {
+			v, _ := strconv.ParseUint(h, 16, 32)
+			text = append(text, rune(v))
+		}
+		o := &shape.Options{Script: os.Getenv("SCRIPT")}
+		switch os.Getenv("DIR") {
+		case "ttb":
+			o.Direction = shape.TTB
+		case "rtl":
+			o.Direction = shape.RTL
+		}
+		s := ""
+		for _, g := range shape.Shape(sf, text, o) {
+			s += fmt.Sprintf("%d,%d,%d,%d,%d,%d ", g.ID, g.Cluster, g.XAdvance, g.YAdvance, g.XOffset, g.YOffset)
+		}
+		fmt.Printf("GO %s\n", s)
+	}
+}

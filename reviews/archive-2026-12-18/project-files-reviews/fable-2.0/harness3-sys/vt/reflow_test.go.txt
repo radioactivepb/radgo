@@ -1,0 +1,90 @@
+package vt
+
+import (
+	"math/rand"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/text/vt"
+	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+)
+
+var atoms = []string{"a", "b", "c", "xyz", " ", " ", "世", "界", "e\u0301", "needle", "Q"}
+
+func TestReflowRoundTrip(t *testing.T) {
+	bad := 0
+	for seed := int64(0); seed < 6000 && bad < 8; seed++ {
+		rng := rand.New(rand.NewSource(seed))
+		cols, rows := rng.Intn(20)+2, rng.Intn(8)+1
+		s := vt.NewScreen(cols, rows, &vt.Options{OnReply: func([]byte) {}, Scrollback: 100000})
+		var sb strings.Builder
+		nl := rng.Intn(12) + 1
+		for i := 0; i < nl; i++ {
+			na := rng.Intn(30)
+			for j := 0; j < na; j++ {
+				sb.WriteString(atoms[rng.Intn(len(atoms))])
+			}
+			sb.WriteString("|")
+			if i < nl-1 {
+				sb.WriteString("\r\n")
+			}
+		}
+		in := sb.String()
+		s.Write([]byte(in))
+		all := func() string {
+			return norm.NFC.String(strings.TrimRight(s.Text(vt.Pos{Line: s.FirstLine()}, vt.Pos{Line: s.LastLine(), Col: 1 << 20}), "\n"))
+		}
+		want := strings.ReplaceAll(in, "\r\n", "\n")
+		// trailing blanks dropped per line
+		wl := strings.Split(want, "\n")
+		for i := range wl {
+			wl[i] = strings.TrimRight(wl[i], " ")
+		}
+		want = norm.NFC.String(strings.Join(wl, "\n"))
+		if got := all(); got != want {
+			bad++
+			t.Errorf("seed %d initial %dx%d:\n got %q\nwant %q", seed, cols, rows, got, want)
+			continue
+		}
+		m, _ := vt.NewMatcher(vt.Query{Text: "needle", CaseSensitive: true})
+		wantN := strings.Count(want, "needle")
+		// pick a Q to track
+		var track vt.Pos
+		tracked := false
+		for n := s.FirstLine(); n <= s.LastLine() && !tracked; n++ {
+			for x, c := range s.AbsLine(n) {
+				if c.Rune == 'Q' && rng.Intn(3) == 0 {
+					track = vt.Pos{Line: n, Col: x}
+					tracked = true
+					break
+				}
+			}
+		}
+		for k := 0; k < 6; k++ {
+			cols, rows = rng.Intn(20)+2, rng.Intn(8)+1
+			if tracked {
+				s.Resize(cols, rows, &track)
+			} else {
+				s.Resize(cols, rows)
+			}
+			if got := all(); got != want {
+				bad++
+				t.Errorf("seed %d after resize #%d to %dx%d:\n got %q\nwant %q", seed, k, cols, rows, got, want)
+				break
+			}
+			if tracked {
+				l := s.AbsLine(track.Line)
+				if track.Col >= len(l) || l[track.Col].Rune != 'Q' {
+					bad++
+					t.Errorf("seed %d tracked pos %+v lost after resize #%d to %dx%d", seed, track, k, cols, rows)
+					break
+				}
+			}
+			if got := len(s.FindIn(m, s.FirstLine(), s.LastLine(), nil)); got != wantN {
+				bad++
+				t.Errorf("seed %d FindIn %d want %d at %dx%d text %q", seed, got, wantN, cols, rows, want)
+				break
+			}
+		}
+	}
+}

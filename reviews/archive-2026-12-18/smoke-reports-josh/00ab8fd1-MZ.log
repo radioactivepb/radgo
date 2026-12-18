@@ -1,0 +1,5 @@
+git status in /Users/tester/Downloads/radtest-2.0/radlib-go: ?? .DS_Store
+git status in /Users/tester/Downloads/radtest-2.0/radui-go: clean
+$ (cd /Users/tester/Downloads/radtest-2.0 && /Users/tester/Downloads/radtest-2.0/bin/qa2sys keyring-leftovers)   [limit 120s]
+RESULT PASS no test items among 144 keyring items
+[exit 0]

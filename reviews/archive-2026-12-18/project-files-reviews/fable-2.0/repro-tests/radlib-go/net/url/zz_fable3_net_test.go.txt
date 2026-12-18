@@ -1,0 +1,24 @@
+package url
+
+import "testing"
+
+// The URL Standard's "domain to ASCII" runs UTS #46 ToASCII on every
+// domain; lowercasing alone is only equivalent for ASCII domains with no
+// label that starts with "xn--". DomainToASCII takes the shortcut for every
+// ASCII domain, so invalid A-labels are accepted as hosts.
+func TestFable3ASCIIInvalidPunycodeHost(t *testing.T) {
+	for _, in := range []string{
+		"https://xn--/",              // empty Punycode
+		"https://xn--a/",             // decodes to U+0080 (disallowed)
+		"http://a.b.c.xn--pokxncvks", // invalid Punycode
+		"https://xn--tda}/",          // not Punycode at all
+	} {
+		if u, err := Parse(in); err == nil {
+			t.Errorf("Parse(%q) = %q, want an error (browsers and Node fail)", in, u)
+		}
+	}
+	// the same label fails as soon as the domain has one non-ASCII byte
+	if _, err := Parse("https://xn--a.é/"); err == nil {
+		t.Error("xn--a.é accepted")
+	}
+}

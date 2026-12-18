@@ -1,0 +1,37 @@
+package cbor
+
+import (
+	"bytes"
+	"testing"
+	"time"
+)
+
+// With StringMaps, every map re-scans its whole subtree (allTextKeys ->
+// itemEnd -> wellFormed, which re-validates UTF-8 of every text string),
+// so decoding nested maps costs depth x size instead of size.
+func TestBughuntStringMapsRescan(t *testing.T) {
+	const depth = 500
+	big := bytes.Repeat([]byte("\u00e9"), 2<<20)
+	var b []byte
+	for i := 0; i < depth; i++ {
+		b = append(b, 0xa1, 0x61, 'k') // map(1) "k":
+	}
+	b = append(b, 0x7a, 0, 0x40, 0, 0) // text(4 MiB)
+	b = append(b, big...)
+	var v any
+	start := time.Now()
+	if err := (DecOptions{}).Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	plain := time.Since(start)
+	start = time.Now()
+	if err := (DecOptions{StringMaps: true}).Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	sm := time.Since(start)
+	t.Logf("input %d bytes: plain %v, StringMaps %v (%.0fx)", len(b), plain, sm, float64(sm)/float64(plain))
+	if sm > 20*plain && sm > 200*time.Millisecond {
+		t.Errorf("StringMaps decode is %.0fx slower than plain decode for %d nesting levels", float64(sm)/float64(plain), depth)
+	}
+}
+

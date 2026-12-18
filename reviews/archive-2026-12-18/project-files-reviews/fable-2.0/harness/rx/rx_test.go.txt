@@ -1,0 +1,211 @@
+package rx
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+	"unicode/utf16"
+
+	"git.radon.win/radon/radlib-go/v2/text/regex"
+)
+
+type gen struct {
+	r      *rand.Rand
+	groups int
+	names  []string
+	uni    bool
+	mode   int
+}
+
+var lits = []string{"a", "b", "c", "A", "B", "k", "K", "\u212a", "s", "S", "\u017f", "ß", "é", "É", "1", "_", " ", "\\n", "😀", "σ", "ς", "Σ", "ǅ", "ǆ", "i", "I", "ı", "İ"}
+var inputs = []string{"a", "b", "c", "A", "B", "k", "K", "\u212a", "s", "S", "\u017f", "ß", "é", "É", "1", "_", " ", "\n", "😀", "σ", "ς", "Σ", "ǅ", "ǆ", "aa", "ab", "\r", "i", "I", "ı", "İ", "\u2028"}
+var classes = []string{"\\d", "\\w", "\\s", "\\D", "\\W", "\\S", ".", "[abc]", "[^a]", "[a-c]", "[A-Z]", "[^\\w]", "[\\s\\S]", "[k]", "[^k]", "[a-zé]", "[\\W]", "[^\\W]", "[\\d_]", "[^S]", "[\u017f]", "[K-k]", "[😀]", "[^😀]"}
+var uclasses = []string{"\\p{L}", "\\p{Lu}", "\\P{Lu}", "\\p{Ll}", "[\\p{Lu}]", "[^\\p{Lu}]", "\\p{ASCII}", "[^\\P{Ll}]", "\\P{Ll}", "\\u{1F600}", "\\p{Script=Latin}"}
+
+func (g *gen) atom(d int) string {
+	r := g.r
+	switch n := r.Intn(30); {
+	case n < 9:
+		return lits[r.Intn(len(lits))]
+	case n < 14:
+		if g.uni && r.Intn(3) == 0 {
+			return uclasses[r.Intn(len(uclasses))]
+		}
+		return classes[r.Intn(len(classes))]
+	case n < 16:
+		return []string{"^", "$", "\\b", "\\B"}[r.Intn(4)]
+	case n < 20 && d > 0:
+		g.groups++
+		return "(" + g.alt(d-1) + ")"
+	case n < 21 && d > 0:
+		return "(?:" + g.alt(d-1) + ")"
+	case n < 22 && d > 0:
+		g.groups++
+		name := "n" + strconv.Itoa(g.groups)
+		g.names = append(g.names, name)
+		return "(?<" + name + ">" + g.alt(d-1) + ")"
+	case n < 24 && d > 0:
+		return []string{"(?=", "(?!"}[r.Intn(2)] + g.alt(d-1) + ")"
+	case n < 26 && d > 0:
+		return []string{"(?<=", "(?<!"}[r.Intn(2)] + g.alt(d-1) + ")"
+	case n < 28:
+		return "\\" + strconv.Itoa(1+r.Intn(3))
+	case n < 29 && len(g.names) > 0:
+		return "\\k<" + g.names[r.Intn(len(g.names))] + ">"
+	case n < 30 && d > 0 && g.mode == 1:
+		return []string{"(?i:", "(?-i:", "(?s:", "(?m:", "(?m-i:"}[r.Intn(5)] + g.alt(d-1) + ")"
+	}
+	return lits[r.Intn(len(lits))]
+}
+
+func (g *gen) quant() string {
+	r := g.r
+	q := ""
+	switch r.Intn(12) {
+	case 0, 1:
+		q = "*"
+	case 2, 3:
+		q = "+"
+	case 4, 5:
+		q = "?"
+	case 6:
+		q = "{" + strconv.Itoa(r.Intn(3)) + "}"
+	case 7:
+		q = "{" + strconv.Itoa(r.Intn(3)) + ",}"
+	case 8:
+		a := r.Intn(3)
+		q = "{" + strconv.Itoa(a) + "," + strconv.Itoa(a+r.Intn(3)) + "}"
+	default:
+		return ""
+	}
+	if r.Intn(4) == 0 {
+		q += "?"
+	}
+	return q
+}
+
+func (g *gen) seq(d int) string {
+	var b strings.Builder
+	n := g.r.Intn(4)
+	if d > 1 {
+		n++
+	}
+	for i := 0; i < n; i++ {
+		b.WriteString(g.atom(d))
+		b.WriteString(g.quant())
+	}
+	return b.String()
+}
+
+func (g *gen) alt(d int) string {
+	s := g.seq(d)
+	for g.r.Intn(4) == 0 {
+		s += "|" + g.seq(d)
+	}
+	return s
+}
+
+type tc struct {
+	P  []uint16 `json:"p"`
+	F  string   `json:"f"`
+	S  []uint16 `json:"s"`
+	LI int      `json:"li"`
+}
+
+func TestDiff(t *testing.T) {
+	seed := int64(1)
+	if s := os.Getenv("SEED"); s != "" {
+		seed, _ = strconv.ParseInt(s, 10, 64)
+	}
+	n := 200000
+	if s := os.Getenv("N"); s != "" {
+		n, _ = strconv.Atoi(s)
+	}
+	r := rand.New(rand.NewSource(seed))
+	var cases []tc
+	f, _ := os.Create("/root/fable/tmp/rx-cases.jsonl")
+	w := bufio.NewWriter(f)
+	enc := json.NewEncoder(w)
+	for i := 0; i < n; i++ {
+		g := &gen{r: r}
+		flags := ""
+		for _, fl := range []string{"i", "i", "m", "s", "y", "g"} {
+			if r.Intn(4) == 0 && !strings.Contains(flags, fl) {
+				flags += fl
+			}
+		}
+		switch r.Intn(4) {
+		case 0:
+			flags += "u"
+			g.uni = true
+		case 1:
+			flags += "v"
+			g.uni = true
+		}
+		g.mode = 0
+		p := g.alt(3)
+		var in string
+		for k := r.Intn(8); k > 0; k-- {
+			in += inputs[r.Intn(len(inputs))]
+		}
+		s := utf16.Encode([]rune(in))
+		if r.Intn(10) == 0 && len(s) > 0 { // lone surrogate
+			s[r.Intn(len(s))] = uint16(0xD800 + r.Intn(0x800))
+		}
+		c := tc{P: utf16.Encode([]rune(p)), F: flags, S: s, LI: r.Intn(len(s) + 1)}
+		if r.Intn(3) > 0 {
+			c.LI = 0
+		}
+		cases = append(cases, c)
+		enc.Encode(c)
+	}
+	w.Flush()
+	f.Close()
+	out, err := exec.Command("/opt/node22/bin/node", "run.js", "/root/fable/tmp/rx-cases.jsonl").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != len(cases) {
+		t.Fatalf("lines %d cases %d", len(lines), len(cases))
+	}
+	fails := 0
+	seen := map[string]bool{}
+	for i, c := range cases {
+		want := lines[i]
+		var got string
+		re, err := regex.CompileUTF16(c.P, c.F)
+		if err != nil {
+			got = "E"
+		} else {
+			m, err := re.ExecUTF16(c.S, c.LI)
+			switch {
+			case err != nil:
+				got = "X " + err.Error()
+			case m == nil:
+				got = "N"
+			default:
+				got = strings.ReplaceAll(fmt.Sprint(m.Groups), " ", ",")
+			}
+		}
+		if want == "T" || strings.HasPrefix(got, "X") {
+			continue
+		}
+		if got != want {
+			key := got[:1] + want[:1]
+			_ = key
+			fails++
+			if fails <= 40 {
+				t.Errorf("pattern /%s/%s input %q li %d\n  radlib %s\n  v8     %s", string(utf16.Decode(c.P)), c.F, string(utf16.Decode(c.S)), c.LI, got, want)
+			}
+			seen[key] = true
+		}
+	}
+	t.Logf("%d cases, %d differences", len(cases), fails)
+}

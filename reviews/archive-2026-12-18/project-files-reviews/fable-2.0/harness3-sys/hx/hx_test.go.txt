@@ -1,0 +1,166 @@
+package hx
+
+import (
+	"fmt"
+	"math/rand"
+	"sort"
+	"strings"
+	"testing"
+
+	rh "git.radon.win/radon/radlib-go/v2/web/html"
+	xh "golang.org/x/net/html"
+)
+
+var tags = []string{"a", "b", "i", "p", "div", "span", "table", "tr", "td", "th", "tbody", "caption", "colgroup", "col", "ul", "li", "dl", "dd", "dt", "form", "button", "h1", "h2", "nobr", "font", "em", "strong", "svg", "math", "mi", "mtext", "foreignObject", "desc", "title", "style", "script", "textarea", "template", "head", "body", "html", "frameset", "noframes", "pre", "listing", "plaintext", "option", "optgroup", "input", "br", "hr", "img", "applet", "marquee", "object", "ruby", "rt", "rp", "annotation-xml", "center", "address", "big", "u", "s", "tt", "code", "small", "strike", "xmp", "iframe", "noembed", "image", "main", "section", "details", "summary", "dialog", "menu", "area", "wbr", "embed", "keygen", "param", "source", "track", "base", "link", "meta", "bgsound", "isindex", "thead", "tfoot"}
+
+func soup(r *rand.Rand) string {
+	var sb strings.Builder
+	if r.Intn(4) == 0 {
+		sb.WriteString([]string{"<!DOCTYPE html>", "<!doctype html public \"-//W3C//DTD HTML 4.01 Transitional//EN\">", "<!DOCTYPE x>"}[r.Intn(3)])
+	}
+	sub := tags
+	if r.Intn(2) == 0 { // focus on a few tags so they interact
+		sub = nil
+		for i := 0; i < 6; i++ {
+			sub = append(sub, tags[r.Intn(len(tags))])
+		}
+	}
+	for i := r.Intn(14); i > 0; i-- {
+		t := sub[r.Intn(len(sub))]
+		switch r.Intn(10) {
+		case 0, 1, 2, 3:
+			sb.WriteString("<" + t)
+			if r.Intn(5) == 0 {
+				sb.WriteString([]string{" id=x", " type=hidden", " encoding=text/html", " definitionurl=x", " xlink:href=y", " a b=c", " color=red", " size=1", " shadowrootmode=open"}[r.Intn(9)])
+			}
+			if r.Intn(12) == 0 {
+				sb.WriteString("/")
+			}
+			sb.WriteString(">")
+		case 4, 5, 6:
+			sb.WriteString("</" + t + ">")
+		case 7:
+			sb.WriteString([]string{"x", " ", "text", "&amp;", "&notit;", "\x00", "\n", "é", "<!--c-->", "<![CDATA[x]]>", "y", "&#x80;", "<", "z", "&#0;", "\r\n", "\f", "<!-->"}[r.Intn(18)])
+		default:
+			sb.WriteString("y")
+		}
+	}
+	return sb.String()
+}
+
+func dumpR(n *rh.Node, d int, sb *strings.Builder) {
+	ind := strings.Repeat(" ", d)
+	switch n.Type {
+	case rh.DocumentNode, rh.DocumentFragmentNode:
+	case rh.ElementNode:
+		ns := ""
+		switch n.Namespace {
+		case rh.SVGNS:
+			ns = "svg "
+		case rh.MathMLNS:
+			ns = "math "
+		}
+		fmt.Fprintf(sb, "%s<%s%s>\n", ind, ns, n.Data)
+		var as []string
+		for _, a := range n.Attr {
+			k := a.Key
+			if a.Prefix != "" {
+				k = a.Prefix + " " + a.Key
+			}
+			as = append(as, fmt.Sprintf("%s=%q", k, a.Val))
+		}
+		sort.Strings(as)
+		for _, a := range as {
+			fmt.Fprintf(sb, "%s  %s\n", ind, a)
+		}
+	case rh.TextNode:
+		fmt.Fprintf(sb, "%s%q\n", ind, n.Data)
+	case rh.CommentNode:
+		fmt.Fprintf(sb, "%s<!-- %q -->\n", ind, n.Data)
+	case rh.DoctypeNode:
+		fmt.Fprintf(sb, "%s<!DOCTYPE %s>\n", ind, n.Data)
+	default:
+		fmt.Fprintf(sb, "%s?%d %q\n", ind, n.Type, n.Data)
+	}
+	if n.Content != nil {
+		fmt.Fprintf(sb, "%s  content\n", ind)
+		for c := n.Content.FirstChild; c != nil; c = c.NextSibling {
+			dumpR(c, d+2, sb)
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		dumpR(c, d+1, sb)
+	}
+}
+
+func dumpX(n *xh.Node, d int, sb *strings.Builder) {
+	ind := strings.Repeat(" ", d)
+	switch n.Type {
+	case xh.DocumentNode:
+	case xh.ElementNode:
+		ns := ""
+		if n.Namespace != "" {
+			ns = n.Namespace + " "
+		}
+		fmt.Fprintf(sb, "%s<%s%s>\n", ind, ns, n.Data)
+		var as []string
+		for _, a := range n.Attr {
+			k := a.Key
+			if a.Namespace != "" {
+				k = a.Namespace + " " + a.Key
+			}
+			as = append(as, fmt.Sprintf("%s=%q", k, a.Val))
+		}
+		sort.Strings(as)
+		for _, a := range as {
+			fmt.Fprintf(sb, "%s  %s\n", ind, a)
+		}
+	case xh.TextNode:
+		fmt.Fprintf(sb, "%s%q\n", ind, n.Data)
+	case xh.CommentNode:
+		fmt.Fprintf(sb, "%s<!-- %q -->\n", ind, n.Data)
+	case xh.DoctypeNode:
+		fmt.Fprintf(sb, "%s<!DOCTYPE %s>\n", ind, n.Data)
+	}
+	if n.Type == xh.ElementNode && n.Data == "template" && n.Namespace == "" {
+		fmt.Fprintf(sb, "%s  content\n", ind)
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			dumpX(c, d+2, sb)
+		}
+		return
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		dumpX(c, d+1, sb)
+	}
+}
+
+func TestSoup(t *testing.T) {
+	bad := 0
+	for seed := 0; seed < 300000 && bad < 12; seed++ {
+		r := rand.New(rand.NewSource(int64(seed)))
+		s := soup(r)
+		var a, b strings.Builder
+		func() {
+			defer func() {
+				if v := recover(); v != nil {
+					bad++
+					t.Errorf("seed %d %q: panic %v", seed, s, v)
+				}
+			}()
+			dumpR(rh.ParseString(s), 0, &a)
+		}()
+		xn, err := xh.Parse(strings.NewReader(s))
+		if err != nil {
+			continue
+		}
+		dumpX(xn, 0, &b)
+		if a.String() != b.String() {
+			if strings.Contains(s, "<select") || strings.Contains(s, "<frameset") || strings.Contains(s, "/>") || strings.Contains(s, "<option") || strings.Contains(s, "<optgroup") || strings.Contains(s, "<hr") || strings.Contains(s, "shadowrootmode") || strings.Contains(s, "<isindex") || strings.Contains(s, "<keygen") || strings.Contains(s, "<menuitem") || strings.Contains(s, "<search") || strings.Contains(s, "<dialog") {
+				continue
+			}
+			bad++
+			t.Errorf("seed %d %q:\nradlib:\n%s\nx/net:\n%s", seed, s, a.String(), b.String())
+		}
+		// idempotence: render and reparse gives same tree? skipped
+	}
+}

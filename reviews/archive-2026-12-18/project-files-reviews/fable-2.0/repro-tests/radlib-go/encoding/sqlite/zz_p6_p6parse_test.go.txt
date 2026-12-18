@@ -1,0 +1,74 @@
+package sqlite
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// p6PKSQL is a CREATE TABLE with n columns and a table PRIMARY KEY
+// constraint that names a column n times.
+func p6PKSQL(n int) string {
+	return "CREATE TABLE t(" + strings.Repeat("a,", n) + "PRIMARY KEY(" + strings.Repeat("a,", n-1) + "a))"
+}
+
+// P6PARSE-4: parseCreateTable looks up every part of a table PRIMARY KEY
+// constraint by walking all columns (sqlparse.go, the loop over td.cols),
+// with no limit on either count, so a schema row of n columns and n key
+// parts costs n*n comparisons. Open parses every table's SQL.
+func TestFableP6CreateTablePrimaryKeyQuadratic(t *testing.T) {
+	var d [2]time.Duration
+	sizes := []int{10000, 40000}
+	for i, n := range sizes {
+		sql := p6PKSQL(n)
+		t0 := time.Now()
+		_, err := parseCreateTable(sql)
+		d[i] = time.Since(t0)
+		t.Logf("n=%d: %d bytes of SQL, %v, err = %v", n, len(sql), d[i], err)
+	}
+	if r := float64(d[1]) / float64(d[0]); r > 8 {
+		t.Fatalf("4x the SQL took %.1fx the time (%v, %v): quadratic", r, d[0], d[1])
+	}
+}
+
+// The same through Open, with a database written by python3's sqlite3
+// (skipped when python3 is missing).
+func TestFableP6OpenSchemaQuadratic(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not found")
+	}
+	path := filepath.Join(t.TempDir(), "q.db")
+	script := `
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE t(a)")
+c.execute("PRAGMA writable_schema=ON")
+c.execute("UPDATE sqlite_master SET sql=? WHERE name='t'", (sys.stdin.read(),))
+c.commit()
+c.close()
+`
+	cmd := exec.Command(py, "-I", "-c", script, path)
+	cmd.Stdin = strings.NewReader(p6PKSQL(40000))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("python3 sqlite3 failed: %v: %s", err, out)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	db, err := Open(bytes.NewReader(data), int64(len(data)), nil)
+	el := time.Since(t0)
+	if err == nil {
+		db.Close()
+	}
+	t.Logf("database of %d bytes: Open took %v, err = %v", len(data), el, err)
+	if el > 2*time.Second {
+		t.Fatalf("Open of a %d-byte database took %v", len(data), el)
+	}
+}

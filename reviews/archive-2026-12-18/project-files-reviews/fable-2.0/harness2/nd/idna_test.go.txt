@@ -1,0 +1,20 @@
+package nd
+
+import (
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/net/idna"
+	"git.radon.win/radon/radlib-go/v2/net/punycode"
+	xidna "golang.org/x/net/idna"
+)
+
+func TestIdnaLead(t *testing.T) {
+	for _, s := range []string{"xn---tda", "xn--tda", "xn---tda.example", "xn---4ca", "xn---mnchen-3ya", "xn---0a", "xn--a", "xn---", "xn--", "xn---bcher-kva", "xn--bcher-kva", "xn---mnchen-3ya.de", "xn--mnchen-3ya.de"} {
+		u, err := idna.Lookup.ToUnicode(s)
+		a, err2 := idna.Lookup.ToASCII(s)
+		w, err3 := idna.WHATWG.ToASCII(s)
+		xu, xerr := xidna.Lookup.ToUnicode(s)
+		d, derr := punycode.Decode(s[4:])
+		t.Logf("%q: Lookup.ToUnicode %q %v | ToASCII %q %v | WHATWG.ToASCII %q %v | x/net %q %v | punycode.Decode %q %v", s, u, err, a, err2, w, err3, xu, xerr, d, derr)
+	}
+}

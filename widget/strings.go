@@ -98,6 +98,12 @@ type Strings struct {
 	Commands           string // "Commands"
 	NoMatchingCommands string // "No matching commands"
 
+	// CodeEditor: the go-to-line field's name and placeholder
+	// (ShowGoToLine), and the completion list's name.
+	GoToLine            string // "Go to line"
+	GoToLinePlaceholder string // "Line or line:column"
+	Suggestions         string // "Suggestions"
+
 	// ColorPicker's accessible names: the saturation and brightness
 	// plane, the hue and opacity sliders and the hex field.
 	SaturationBrightness string // "Saturation and brightness"
@@ -136,6 +142,27 @@ type Strings struct {
 	Differences string // "Differences"
 	LineAdded   string // "Added"
 	LineRemoved string // "Removed"
+	// SettingsView: the search field's placeholder and name, and the
+	// sidebar's name.
+	SearchSettings     string // "Search settings"
+	SettingsCategories string // "Categories"
+
+	// ShortcutEditor: the filter field's placeholder and name, the
+	// shortcut column's title (the command column's is Command), the
+	// table's name, the buttons, the prompt shown while a shortcut is
+	// recorded, the mark after shortcuts another action shares, and the
+	// start of the line naming those actions ("Also used by: Save").
+	FilterShortcuts   string // "Filter"
+	Shortcut          string // "Shortcut"
+	KeyboardShortcuts string // "Keyboard shortcuts"
+	ChangeShortcut    string // "Change"
+	AddShortcut       string // "Add"
+	ClearShortcuts    string // "Clear"
+	ResetShortcuts    string // "Reset"
+	ResetAllShortcuts string // "Reset All"
+	PressShortcut     string // "Press a shortcut, or Escape to cancel"
+	ShortcutConflict  string // "(conflict)"
+	ShortcutUsedBy    string // "Also used by"
 }
 
 // englishStrings is the default table.
@@ -183,6 +210,9 @@ var englishStrings = Strings{
 	NoMatchingCommands:   "No matching commands",
 	SaturationBrightness: "Saturation and brightness",
 	Hue:                  "Hue",
+	GoToLine:             "Go to line",
+	GoToLinePlaceholder:  "Line or line:column",
+	Suggestions:          "Suggestions",
 	Opacity:              "Opacity",
 	Colour:               "Colour",
 	Swatches:             "Swatches",
@@ -203,6 +233,19 @@ var englishStrings = Strings{
 	Differences:          "Differences",
 	LineAdded:            "Added",
 	LineRemoved:          "Removed",
+	SearchSettings:       "Search settings",
+	SettingsCategories:   "Categories",
+	FilterShortcuts:      "Filter",
+	Shortcut:             "Shortcut",
+	KeyboardShortcuts:    "Keyboard shortcuts",
+	ChangeShortcut:       "Change",
+	AddShortcut:          "Add",
+	ClearShortcuts:       "Clear",
+	ResetShortcuts:       "Reset",
+	ResetAllShortcuts:    "Reset All",
+	PressShortcut:        "Press a shortcut, or Escape to cancel",
+	ShortcutConflict:     "(conflict)",
+	ShortcutUsedBy:       "Also used by",
 }
 
 // fillStrings returns s with every empty field taken from def. It

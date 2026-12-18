@@ -168,7 +168,9 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 		l.items = MoveRows(l.items, rows, to)
 	}
 	l.List.movedHook = func(rows []int, to int) {
-		l.bound.edited(slices.Clone(l.items))
+		if l.bound.b != nil {
+			l.bound.edited(slices.Clone(l.items))
+		}
 		if l.OnMove != nil {
 			l.OnMove(slices.Clone(l.items))
 		}

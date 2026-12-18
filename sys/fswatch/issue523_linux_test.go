@@ -149,7 +149,7 @@ func newHandTest(t *testing.T) *handTest {
 		t.Fatal(err)
 	}
 	w := &Watcher{events: make(chan Event, 128), errors: make(chan error, 8), done: make(chan struct{}),
-		recursive: map[string]bool{}}
+		recursive: map[string]bool{}, roots: map[string]bool{}}
 	w.Events, w.Errors = w.events, w.errors
 	in := &inotify{w: w, f: os.NewFile(uintptr(fd), "inotify"),
 		wd: map[int][]string{}, path: map[string]int{}, dir: map[int]bool{}, id: map[int]fileID{}}

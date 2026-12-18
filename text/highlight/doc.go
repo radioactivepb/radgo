@@ -48,11 +48,19 @@
 //
 // # Limits
 //
-// Lines longer than DefaultMaxLineLength bytes (Highlighter.MaxLineLength)
-// are not tokenized by the Highlighter and come back as one token with the
-// scopes open at the start of the line (the grammar's root scope on the
-// first line), as VS Code does; the state carries over to the next line
-// unchanged. Each regular expression search is
+// Lines longer than DefaultMaxLineLength bytes are not tokenized, by
+// TokenizeLine, Tokenize, WriteHTML and the Highlighter alike, and come
+// back as one token with the scopes open at the start of the line (the
+// grammar's root scope on the first line), as VS Code does; the state
+// carries over to the next line unchanged. Only the Highlighter can
+// change the limit (Highlighter.MaxLineLength; negative for none, for
+// trusted text). The limit is there because the time to tokenize one
+// line grows with the square of its length for many grammars: a rule's
+// lookahead may read to the end of the line for every token (200 KB of
+// minified JavaScript on one line took 30 s). A line under the limit
+// takes well under a second for ordinary code and up to a few seconds for
+// text written to be slow, so bound the size of untrusted text as well.
+// Each regular expression search is
 // bounded, so a pathological grammar pattern makes a token plain rather
 // than stalling; Registry.Errors lists patterns that failed to compile.
 //

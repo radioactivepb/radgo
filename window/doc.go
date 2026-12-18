@@ -90,9 +90,11 @@
 // drawing while the user resizes or moves a window. Windows,
 // keyboard and text input, the mouse and wheel, per-monitor DPI,
 // cursors, the clipboard, maximize, minimize and fullscreen, the
-// desktop's dark mode and accent colour, and file dialogs work. Not yet:
-// NewPopup returns ErrNoPopups (package widget then draws menus and
-// tooltips inside the window), drag and drop (StartDrag reports false
+// desktop's dark mode and accent colour, and file dialogs work. Popups
+// are layered windows owned by their parent that never take the
+// keyboard; a grabbing popup is dismissed when its window loses
+// activation, and every popup when its top-level window moves or resizes.
+// Not yet: drag and drop (StartDrag reports false
 // and nothing is dropped), inline input method composition (the input
 // method shows its own composition window and commits arrive as
 // TextEvents), and a primary selection (it is kept inside the app).

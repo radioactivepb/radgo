@@ -31,7 +31,20 @@ func (a winApp) newWindow(w *Window, o Options) (windowBackend, error) {
 }
 
 func (a winApp) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	return a.b.newPopup(w, parent, o)
+	pw, ok := popupParent(parent)
+	if !ok {
+		return nil, ErrNoPopups
+	}
+	var ww *winWindow
+	var err error
+	a.b.ui.call(func() { ww, err = a.b.newPopup(w, pw, o) })
+	if err != nil {
+		return nil, err
+	}
+	if ww == nil { // the UI thread has stopped and ran nothing (#161)
+		return nil, errAppClosed
+	}
+	return winWin{ww}, nil
 }
 
 func (a winApp) setClipboard(primary bool, text string) {
@@ -111,10 +124,13 @@ func (h winWin) monitor() (m Monitor, ok bool) {
 	h.call(func() { m, ok = h.ww.monitor() })
 	return m, ok
 }
-func (h winWin) minimize()                      { h.call(h.ww.minimize) }
-func (h winWin) reposition(o PopupOptions) bool { return h.ww.reposition(o) }
-func (h winWin) pending() bool                  { return h.ww.pending() }
-func (h winWin) acceptDrop(mime string)         { h.ww.acceptDrop(mime) }
+func (h winWin) minimize() { h.call(h.ww.minimize) }
+func (h winWin) reposition(o PopupOptions) (ok bool) {
+	h.call(func() { ok = h.ww.reposition(o) })
+	return ok
+}
+func (h winWin) pending() bool          { return h.ww.pending() }
+func (h winWin) acceptDrop(mime string) { h.ww.acceptDrop(mime) }
 func (h winWin) textInput(spec *TextInputSpec) {
 	// Only a change of the password state needs Win32, and Imm calls
 	// must run on the thread that owns the window; caret updates stay

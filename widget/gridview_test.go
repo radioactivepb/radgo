@@ -176,6 +176,9 @@ func TestGridViewKeyboard(t *testing.T) {
 		{window.KeyDown, 0, 6, []int{6}},
 		{window.KeyDown, 0, 9, []int{9}}, // into the short last row
 		{window.KeyDown, 0, 9, []int{9}},
+		{window.KeyLeft, 0, 8, []int{8}},
+		{window.KeyDown, 0, 8, []int{8}}, // the last row stays, not sideways
+		{window.KeyRight, 0, 9, []int{9}},
 		{window.KeyUp, 0, 5, []int{5}},
 		{window.KeyUp, 0, 1, []int{1}},
 		{window.KeyUp, 0, 1, []int{1}}, // top row stays
@@ -254,7 +257,50 @@ func TestGridViewRubberBand(t *testing.T) {
 	gridWantSel(t, g, 1, 2)
 	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: 10, Y: 10})
 	gridWantSel(t, g, 1, 2)
+	// A plain press clears the selection, but Escape on its band puts
+	// back the selection from before the press.
+	move(r, 238, 190)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 238, Y: 190})
+	gridWantSel(t, g)
+	move(r, 200, 100)
+	gridWantSel(t, g, 7)
+	press(r, window.KeyEscape, 0)
+	gridWantSel(t, g, 1, 2)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: 200, Y: 100})
+	// So does a cancelled press that drew no band.
+	move(r, 238, 190)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 238, Y: 190})
+	gridWantSel(t, g)
+	g.Event(&PointerEvent{Kind: PointerCancel})
+	gridWantSel(t, g, 1, 2)
 	r.Paint(r.host.(*testHost).Framebuffer())
+}
+
+// A band move costs the band's size, not the selection's: with a
+// million tiles selected, many moves stay fast. Rebuilding the
+// selection each move took about 190 ms a move.
+func TestGridViewBandLargeSelection(t *testing.T) {
+	const n = 1_000_000
+	g, r := gridTestView(t, n, true)
+	r.SetFocus(g)
+	press(r, window.KeyA, ModCommand)
+	notes := 0
+	g.OnSelect = func() { notes++ }
+	start := time.Now()
+	move(r, 238, 190)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 238, Y: 190, Mods: ModCommand})
+	const moves = 200
+	for k := range moves {
+		y := 10 + float64(k%2)*100 // in and out of row 0
+		move(r, 200, y)
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: 200, Y: 110})
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("%d band moves over %d selected tiles took %v", moves, n, d)
+	}
+	if got := len(g.Selected()); got != n-3 || notes == 0 {
+		t.Fatalf("selected %d, OnSelect %d", got, notes)
+	}
 }
 
 // The band scrolls the grid when held past the bottom edge.

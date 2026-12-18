@@ -183,13 +183,34 @@ func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent) {
 	d := &b.dnd
 	d.pressTime, d.pressButton, d.pressRootX, d.pressRootY = ie.Time, ie.Detail, ie.RootX, ie.RootY
 	d.pressWin = ww
-	if ie.State&x11ButtonMask == 0 {
+	if ie.State&x11ButtonMask == 0 && !b.extraHeld(ie.Detail) {
 		// No button was down before this one: its implicit grab begins
 		// now, unless the app holds the pointer.
 		d.pressGrabbed = b.ptrGrab
 	} else if b.ptrGrab {
 		d.pressGrabbed = true
 	}
+}
+
+// extraHeld reports whether a button the core state does not carry
+// (8 and up: back, forward and others) is held in one of the app's
+// windows, other than the press of button just recorded. The core state,
+// and XI2's CoreState, hold buttons 1 to 5 only, so without this a press
+// of button 1 while button 8 is held would look like the start of the
+// implicit grab (N23 of #76 comment 6520).
+func (b *x11Backend) extraHeld(button uint8) bool {
+	n := 0
+	for _, ww := range b.windows {
+		for _, h := range ww.held {
+			if h == ButtonBack || h == ButtonForward || h == ButtonOther {
+				n++
+			}
+		}
+	}
+	if button >= 8 {
+		n-- // the press being recorded, already in held
+	}
+	return n > 0
 }
 
 // dndMessage handles ev if it is an XDND message to one of the app's

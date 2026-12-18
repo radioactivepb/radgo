@@ -51,7 +51,7 @@ the rest.
 
 | Area | Packages | Start here when |
 |---|---|---|
-| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/pdfexport`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. |
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/pdfexport`, `widget/updateprompt`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
@@ -95,6 +95,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
+| `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
 | `widget/widgettest` | Experimental | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux; macOS experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process, not yet with VoiceOver); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |

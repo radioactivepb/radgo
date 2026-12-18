@@ -5453,7 +5453,7 @@ Arrange places the List's children in its bounds (Widget).
 func (l *List) BeginEdit(i int) bool
 ```
 
-BeginEdit starts an inline rename of row i: a text field holding the row's label, all of it selected, covers the row and takes the keyboard focus. Enter, or a click elsewhere, commits it and Escape cancels it; a commit that changed the text calls OnRename. The label comes from Text (a Tree's RowLabel), which a list that draws its rows with PaintRow or Row can set for this. BeginEdit scrolls the row into view and puts the keyboard cursor on it, without changing the selection. An edit already open is committed first. It reports whether i is a row.
+BeginEdit starts an inline rename of row i: a text field holding the row's label, all of it selected, covers the row and takes the keyboard focus. Enter, or a click elsewhere, commits it and Escape cancels it; a commit that changed the text calls OnRename. The label comes from Text (a Tree's RowLabel), which a list that draws its rows with PaintRow or Row can set for this. BeginEdit scrolls the row into view and puts the keyboard cursor on it, without changing the selection. An edit already open is committed first. The field's accessible name is "Rename". It reports whether the edit is open: false when i is not a row, or when the field could not take the focus (the list is not in a window, or hidden or disabled), in which case no edit is left open.
 
 F2 on the cursor row and a slow second click on the selected row call BeginEdit when OnRename is set; call it yourself for a Rename menu item.
 

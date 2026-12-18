@@ -11,7 +11,75 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
+
+// helperEnv makes the test binary act as a child program instead of
+// running the tests; see TestMain.
+const helperEnv = "RADLIB_PTY_TEST_HELPER"
+
+// deadline bounds how long a test waits for its child; past it the
+// child is killed and the test fails instead of hanging.
+const deadline = 30 * time.Second
+
+// TestMain runs the helper child when helperEnv is set. The helper is
+// Go code, so unlike a shell it opens no terminal by itself: a shell
+// may (bash opens ttyname(0) without O_NOCTTY at startup, which makes
+// the terminal its controlling terminal if it leads a session that has
+// none), which would hide what Start did.
+func TestMain(m *testing.M) {
+	switch os.Getenv(helperEnv) {
+	case "":
+		os.Exit(m.Run())
+	case "ctty":
+		// Whether standard output is a terminal, and whether the
+		// process has a controlling terminal (/dev/tty opens only
+		// then, and opening it never makes one).
+		if _, err := Size(os.Stdout); err == nil {
+			os.Stdout.WriteString("tty\n")
+		}
+		if f, err := os.Open("/dev/tty"); err == nil {
+			f.Close()
+			os.Stdout.WriteString("ctty\n")
+		} else {
+			os.Stdout.WriteString("none\n")
+		}
+		os.Exit(0)
+	}
+	os.Stderr.WriteString("unknown helper\n")
+	os.Exit(2)
+}
+
+// helper returns a command that runs the test binary as helper mode.
+func helper(t *testing.T, mode string) *exec.Cmd {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Skip("no test executable:", err)
+	}
+	c := exec.Command(exe)
+	c.Env = append(os.Environ(), helperEnv+"="+mode)
+	return c
+}
+
+// wait waits for c, killing it and failing the test if it has not
+// exited by the deadline. ptm is closed on the deadline too, which
+// releases a child stuck in exit on macOS (see run).
+func wait(t *testing.T, c *exec.Cmd, ptm *os.File) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- c.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(deadline):
+		c.Process.Kill()
+		ptm.Close()
+		<-done
+		t.Fatalf("child %v did not exit within %v; killed", c.Args, deadline)
+		return nil
+	}
+}
 
 // openOrSkip opens a pair, skipping where the sandbox has no ptys.
 func openOrSkip(t *testing.T) (ptm, tty *os.File) {
@@ -34,7 +102,36 @@ func shOrSkip(t *testing.T) string {
 	return sh
 }
 
-// run starts script on a pty and returns all it wrote, with CRs removed.
+// drain copies everything ptm yields into a buffer until the read
+// fails, and returns a function that waits for that and returns the
+// buffer with CRs removed. The controller must be read while the child
+// runs: on macOS a session leader's exit waits until the output it left
+// in the terminal (an echo, say) has been read, or the controller is
+// closed, so a caller that waits before it reads never sees the exit.
+func drain(t *testing.T, ptm *os.File) func() string {
+	t.Helper()
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() { _, err := io.Copy(&out, ptm); done <- err }()
+	return func() string {
+		t.Helper()
+		select {
+		case err := <-done:
+			// The read ends once the child's side is closed
+			// everywhere: EIO on Linux.
+			if err != nil && !errors.Is(err, syscall.EIO) {
+				t.Errorf("read: %v", err)
+			}
+		case <-time.After(deadline):
+			ptm.Close()
+			<-done
+			t.Errorf("controller still open %v after the child exited", deadline)
+		}
+		return strings.ReplaceAll(out.String(), "\r", "")
+	}
+}
+
+// run starts c on a pty and returns all it wrote, with CRs removed.
 func run(t *testing.T, c *exec.Cmd, opt *Options) string {
 	t.Helper()
 	ptm, err := Start(c, opt)
@@ -42,18 +139,11 @@ func run(t *testing.T, c *exec.Cmd, opt *Options) string {
 		t.Fatal(err)
 	}
 	defer ptm.Close()
-	var out bytes.Buffer
-	done := make(chan error, 1)
-	go func() { _, err := io.Copy(&out, ptm); done <- err }()
-	if err := c.Wait(); err != nil {
+	output := drain(t, ptm)
+	if err := wait(t, c, ptm); err != nil {
 		t.Errorf("wait: %v", err)
 	}
-	// The read ends once the child's side is closed everywhere: EIO on
-	// Linux.
-	if err := <-done; err != nil && !errors.Is(err, syscall.EIO) {
-		t.Errorf("read: %v", err)
-	}
-	return strings.ReplaceAll(out.String(), "\r", "")
+	return output()
 }
 
 // A pty pair carries bytes both ways and its size reaches the other side.
@@ -117,14 +207,19 @@ func TestStart(t *testing.T) {
 }
 
 // With NoCtty the program has the pty as standard input but no
-// controlling terminal, and Stdin may be set.
+// controlling terminal, and Stdin may be set. The child is the test
+// binary, not a shell: bash opens its terminal at startup without
+// O_NOCTTY and so takes it as its controlling terminal itself, which
+// NoCtty does not and cannot prevent (see Options.NoCtty).
 func TestStartNoCtty(t *testing.T) {
 	sh := shOrSkip(t)
-	c := exec.Command(sh, "-c", "test -t 1 && echo tty; (exec 3</dev/tty) 2>/dev/null && echo ctty || echo none")
-	if got := run(t, c, &Options{NoCtty: true}); got != "tty\nnone\n" {
-		t.Errorf("output %q", got)
+	if got := run(t, helper(t, "ctty"), &Options{NoCtty: true}); got != "tty\nnone\n" {
+		t.Errorf("NoCtty: output %q", got)
 	}
-	c = exec.Command(sh, "-c", "cat; echo done")
+	if got := run(t, helper(t, "ctty"), nil); got != "tty\nctty\n" {
+		t.Errorf("default: output %q", got)
+	}
+	c := exec.Command(sh, "-c", "cat; echo done")
 	c.Stdin = strings.NewReader("from stdin\n")
 	if got := run(t, c, &Options{NoCtty: true}); got != "from stdin\ndone\n" {
 		t.Errorf("output %q", got)
@@ -166,8 +261,12 @@ func TestForegroundPgrp(t *testing.T) {
 	} else if pgrp != c.Process.Pid {
 		t.Errorf("foreground %d, child %d", pgrp, c.Process.Pid)
 	}
-	ptm.Write([]byte("\n"))
-	if err := c.Wait(); err != nil {
+	output := drain(t, ptm)
+	if _, err := ptm.Write([]byte("\n")); err != nil {
 		t.Error(err)
 	}
+	if err := wait(t, c, ptm); err != nil {
+		t.Error(err)
+	}
+	output()
 }

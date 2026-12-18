@@ -183,7 +183,11 @@ func (t *toggle) Event(e Event) bool {
 // one with NewCheckbox; the zero Checkbox is not usable.
 type Checkbox struct {
 	toggle
-	OnChange func(checked bool) // the user toggled it, if set
+	// OnChange, if set, is called when the user toggles the box (click,
+	// Space, assistive technology). SetChecked does not call it.
+	OnChange func(checked bool)
+
+	bound bindSlot[bool] // BindChecked
 }
 
 // NewCheckbox returns an unchecked checkbox with a label.
@@ -195,6 +199,7 @@ func NewCheckbox(label string, onChange func(bool)) *Checkbox {
 }
 
 func (c *Checkbox) notify() {
+	c.bound.edited(c.checked)
 	if c.OnChange != nil {
 		c.OnChange(c.checked)
 	}
@@ -211,11 +216,25 @@ func (c *Checkbox) SetChecked(v bool) {
 	}
 }
 
+// BindChecked keeps the box's state and v in step until unbind: the box
+// shows v's value now and whenever it changes, and the user's toggles
+// set v before OnChange is called. Binding again (or BindChecked(nil))
+// ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func()) {
+	return c.bound.bind(v, c.SetChecked)
+}
+
 // Switch is an on/off toggle drawn as a sliding switch. Make one with
 // NewSwitch; the zero Switch is not usable.
 type Switch struct {
 	toggle
-	OnChange func(on bool) // the user toggled it, if set
+	// OnChange, if set, is called when the user toggles the switch
+	// (click, Space, assistive technology). SetOn does not call it.
+	OnChange func(on bool)
+
+	bound bindSlot[bool] // BindOn
 }
 
 // NewSwitch returns a switch that is off.
@@ -224,6 +243,7 @@ func NewSwitch(label string, onChange func(bool)) *Switch {
 	s.init(kindSwitch, label)
 	s.onClick = func() {
 		s.SetOn(!s.checked)
+		s.bound.edited(s.checked)
 		if s.OnChange != nil {
 			s.OnChange(s.checked)
 		}
@@ -242,6 +262,16 @@ func (s *Switch) SetOn(v bool) {
 	}
 }
 
+// BindOn keeps the switch's state and v in step until unbind: the
+// switch shows v's value now and whenever it changes, and the user's
+// toggles set v before OnChange is called. Binding again (or
+// BindOn(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (s *Switch) BindOn(v *Value[bool]) (unbind func()) {
+	return s.bound.bind(v, s.SetOn)
+}
+
 // RadioGroup ties Radios together so that one at a time is selected.
 //
 // For the keyboard the group is one Tab stop: Tab lands on the radio
@@ -256,8 +286,12 @@ func (s *Switch) SetOn(v bool) {
 type RadioGroup struct {
 	radios   []*Radio
 	selected int
-	// OnChange, if set, is called with the index the user selects.
+	// OnChange, if set, is called with the index the user selects
+	// (click, arrow keys, assistive technology). Select does not call
+	// it.
 	OnChange func(index int)
+
+	bound bindSlot[int] // BindSelected
 }
 
 // NewRadioGroup returns a group with nothing selected.
@@ -282,6 +316,17 @@ func (g *RadioGroup) Select(i int) {
 	}
 }
 
+// BindSelected keeps the group's selected index and v in step until
+// unbind: the group selects v's value now and whenever it changes (-1
+// for none, as Select), and the user's choices set v before OnChange is
+// called. Binding again (or BindSelected(nil)) ends the previous
+// binding. See Bind.
+//
+// Experimental: see Value.
+func (g *RadioGroup) BindSelected(v *Value[int]) (unbind func()) {
+	return g.bound.bind(v, g.Select)
+}
+
 // Radio is one option of a RadioGroup, made by RadioGroup.NewRadio.
 // Down and Right move to the next radio, Up and Left to the previous,
 // wrapping at the ends.
@@ -298,6 +343,7 @@ func (g *RadioGroup) NewRadio(label string) *Radio {
 	r.onClick = func() {
 		if g.selected != r.index {
 			g.Select(r.index)
+			g.bound.edited(r.index)
 			if g.OnChange != nil {
 				g.OnChange(r.index)
 			}

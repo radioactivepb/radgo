@@ -22,9 +22,11 @@ import (
 // Make one with NewColorPicker; the zero ColorPicker is not usable.
 type ColorPicker struct {
 	Base
-	// OnChange is called as the colour changes, also while dragging.
+	// OnChange is called as the user changes the colour, also while
+	// dragging. SetColor and SetHSV do not call it.
 	OnChange func(c gfx.Color)
 
+	bound    bindSlot[gfx.Color] // BindColor
 	hsv      colorspace.HSV
 	plane    *colorPlane
 	hue      *colorSlider
@@ -70,6 +72,21 @@ func (p *ColorPicker) Color() gfx.Color {
 
 // SetColor shows c without calling OnChange.
 func (p *ColorPicker) SetColor(c gfx.Color) { p.setColor(c, false) }
+
+// BindColor keeps the colour and v in step until unbind: the picker
+// shows v's colour now and whenever it changes (as SetColor; a colour
+// equal to the one shown leaves the hue of a grey alone), and the
+// user's changes set v before OnChange is called. Binding again (or
+// BindColor(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (p *ColorPicker) BindColor(v *Value[gfx.Color]) (unbind func()) {
+	return p.bound.bind(v, func(c gfx.Color) {
+		if p.Color() != c {
+			p.SetColor(c)
+		}
+	})
+}
 
 // HSV returns the colour as hue (degrees), saturation, value and alpha.
 func (p *ColorPicker) HSV() colorspace.HSV { return p.hsv }
@@ -142,6 +159,9 @@ func (p *ColorPicker) setHSV(h colorspace.HSV, notify bool) {
 	p.Invalidate()
 	if !p.field.Focused() {
 		p.showHex()
+	}
+	if notify && p.Color() != old {
+		p.bound.edited(p.Color())
 	}
 	if notify && p.OnChange != nil && p.Color() != old {
 		p.OnChange(p.Color())
@@ -690,10 +710,12 @@ func (g *swatchGrid) AccessRequest(key int, r a11y.Request) bool {
 // Make one with NewColorButton; the zero ColorButton is not usable.
 type ColorButton struct {
 	Button
-	// OnChange is called as the colour changes in the open picker.
+	// OnChange is called as the user changes the colour in the open
+	// picker. SetColor does not call it.
 	OnChange func(c gfx.Color)
 	picker   *ColorPicker
 	close    func()
+	bound    bindSlot[gfx.Color] // BindColor
 }
 
 // NewColorButton returns a button showing c.
@@ -701,6 +723,7 @@ func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) *ColorButton {
 	b := &ColorButton{OnChange: onChange}
 	b.picker = NewColorPicker(c, func(c gfx.Color) {
 		b.Invalidate()
+		b.bound.edited(c)
 		if b.OnChange != nil {
 			b.OnChange(c)
 		}
@@ -720,6 +743,21 @@ func (b *ColorButton) Color() gfx.Color { return b.picker.Color() }
 func (b *ColorButton) SetColor(c gfx.Color) {
 	b.picker.SetColor(c)
 	b.Invalidate()
+}
+
+// BindColor keeps the colour and v in step until unbind, as
+// ColorPicker.BindColor does: the button shows v's colour now and
+// whenever it changes, and the user's changes in its picker set v
+// before OnChange is called. Binding again (or BindColor(nil)) ends the
+// previous binding. See Bind.
+//
+// Experimental: see Value.
+func (b *ColorButton) BindColor(v *Value[gfx.Color]) (unbind func()) {
+	return b.bound.bind(v, func(c gfx.Color) {
+		if b.Color() != c {
+			b.SetColor(c)
+		}
+	})
 }
 
 // Open shows the picker.

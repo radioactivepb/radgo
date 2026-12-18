@@ -242,6 +242,19 @@ func (l *List) editEvent(e Event) bool {
 	return false
 }
 
+// typingAhead reports whether a type-ahead search is under way, in
+// which a space is part of the search, not a toggle.
+func (l *List) typingAhead() bool {
+	if l.rename.ahead == "" {
+		return false
+	}
+	now := l.rename.aheadAt
+	if r := l.root; r != nil {
+		now = r.now()
+	}
+	return now.Sub(l.rename.aheadAt) <= typeAheadPause
+}
+
 // typeAhead moves the selection to the next row whose label starts with
 // the letters typed so far, and reports whether it used s. Typing the
 // same letter again steps through the rows that start with it. When no

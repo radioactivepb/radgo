@@ -128,7 +128,8 @@
 // right; text with no letters (numbers, an empty field) is laid out
 // right to left there. List rows, Table columns and Tree indents start
 // at the right (Left expands a Tree node), a Slider's Min is at the
-// right (pin a media position to DirLTR), and Calendar and DatePicker
+// right (pin a media position to DirLTR; SeekBar and TransportControls
+// pin themselves), and Calendar and DatePicker
 // follow the layout direction, not the locale. A SpinBox with
 // LocaleFormat set shows and reads numbers in the locale's digits,
 // separators and sign placement (SpinBox.Locale or the Root's locale),

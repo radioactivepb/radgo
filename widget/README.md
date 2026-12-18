@@ -41,6 +41,18 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
+An Action is one command (Save, Undo, Word Wrap) with a label, icon, shortcuts and enabled and checked state, kept in one place and shown in several: Action.MenuItem in a MenuBar or context menu, Action.ToolButton in a Toolbar, ActionCommands in a CommandPalette. Each follows the action, so SetEnabled(false) greys the command out everywhere at the next frame. Root.AddActions makes actions' shortcuts work in the whole window, also for commands that are in no menu, and UpdateUndo keeps Undo and Redo actions in step with an undo stack:
+
+```
+save := widget.NewAction("file.save", "Save", doSave)
+save.SetShortcuts("Primary+S") // Command-S on macOS, Ctrl+S elsewhere
+root.AddActions(save)
+bar := widget.NewMenuBar().AddMenu("File", save.MenuItem())
+tools := widget.NewToolbar(save.ToolButton())
+```
+
+Actions are new in 2.1 and tested headless; in the macOS menu bar and with real screen readers they are not yet tried on a machine.
+
 ### Writing widgets
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
@@ -65,7 +77,7 @@ Widgets, Roots and Themes are not safe for concurrent use. Create, read and chan
 
 Every callback the package makes runs on that goroutine, from Handle or Frame: the On... fields, hooks such as List.Text or DocView.Custom, Layer.Dismiss, and the functions given to Root.After, Root.Animate and Root.Post. A callback may change any widget directly.
 
-From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, and Access.Err, are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint.
+From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button.
 
 ### Zero values
 
@@ -93,6 +105,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func Run(app \*window.App, roots ...\*Root) error](<#Run>)
 - [func RunApp(ctx context.Context, opt \*AppOptions, build func(r \*Root) Widget) error](<#RunApp>)
 - [func RunWith(ctx context.Context, app \*window.App, opt \*RunOptions, roots ...\*Root) error](<#RunWith>)
+- [func UpdateUndo(undo, redo \*Action, s UndoState)](<#UpdateUndo>)
 - [func Walk(w Widget, fn func(Widget) bool)](<#Walk>)
 - [func WithMargin[W Widget](w W, m Insets) W](<#WithMargin>)
 - [func WithSize[W Widget](w W, width, height float64) W](<#WithSize>)
@@ -109,6 +122,26 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*AccessContext) Virtual(key int, bounds gfx.Rect) \*a11y.Node](<#AccessContext.Virtual>)
 - [type AccessOptions](<#AccessOptions>)
 - [type Accessible](<#Accessible>)
+- [type Action](<#Action>)
+  - [func NewAction(id, label string, run func()) \*Action](<#NewAction>)
+  - [func (a \*Action) Button() \*Button](<#Action.Button>)
+  - [func (a \*Action) Checkable() bool](<#Action.Checkable>)
+  - [func (a \*Action) Checked() bool](<#Action.Checked>)
+  - [func (a \*Action) Command() Command](<#Action.Command>)
+  - [func (a \*Action) Enabled() bool](<#Action.Enabled>)
+  - [func (a \*Action) ID() string](<#Action.ID>)
+  - [func (a \*Action) Icon() Icon](<#Action.Icon>)
+  - [func (a \*Action) Label() string](<#Action.Label>)
+  - [func (a \*Action) MenuItem() \*MenuItem](<#Action.MenuItem>)
+  - [func (a \*Action) Run()](<#Action.Run>)
+  - [func (a \*Action) SetCheckable(on bool)](<#Action.SetCheckable>)
+  - [func (a \*Action) SetChecked(on bool)](<#Action.SetChecked>)
+  - [func (a \*Action) SetEnabled(on bool)](<#Action.SetEnabled>)
+  - [func (a \*Action) SetIcon(ic Icon)](<#Action.SetIcon>)
+  - [func (a \*Action) SetLabel(s string)](<#Action.SetLabel>)
+  - [func (a \*Action) SetShortcuts(s ...string)](<#Action.SetShortcuts>)
+  - [func (a \*Action) Shortcuts() []string](<#Action.Shortcuts>)
+  - [func (a \*Action) ToolButton() \*Button](<#Action.ToolButton>)
 - [type AgedHost](<#AgedHost>)
 - [type Align](<#Align>)
 - [type AppOptions](<#AppOptions>)
@@ -265,6 +298,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (p \*ColorPicker) SetHSV(h colorspace.HSV)](<#ColorPicker.SetHSV>)
   - [func (p \*ColorPicker) SetSwatches(cs []gfx.Color)](<#ColorPicker.SetSwatches>)
 - [type Command](<#Command>)
+  - [func ActionCommands(actions ...\*Action) []Command](<#ActionCommands>)
   - [func MenuCommands(title string, items []\*MenuItem) []Command](<#MenuCommands>)
 - [type CommandPalette](<#CommandPalette>)
   - [func NewCommandPalette(cmds []Command) \*CommandPalette](<#NewCommandPalette>)
@@ -355,6 +389,26 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (x \*Expander) TitleLabel() \*Label](<#Expander.TitleLabel>)
   - [func (x \*Expander) Toggle()](<#Expander.Toggle>)
 - [type FileDialoger](<#FileDialoger>)
+- [type FindBar](<#FindBar>)
+  - [func NewFindBar(target, content Widget) \*FindBar](<#NewFindBar>)
+  - [func (f \*FindBar) Close()](<#FindBar.Close>)
+  - [func (f \*FindBar) Event(e Event) bool](<#FindBar.Event>)
+  - [func (f \*FindBar) IsOpen() bool](<#FindBar.IsOpen>)
+  - [func (f \*FindBar) Matches() (current, total int)](<#FindBar.Matches>)
+  - [func (f \*FindBar) Next()](<#FindBar.Next>)
+  - [func (f \*FindBar) Open()](<#FindBar.Open>)
+  - [func (f \*FindBar) OpenReplace()](<#FindBar.OpenReplace>)
+  - [func (f \*FindBar) Options() FindOptions](<#FindBar.Options>)
+  - [func (f \*FindBar) Pattern() \*regexp.Regexp](<#FindBar.Pattern>)
+  - [func (f \*FindBar) Previous()](<#FindBar.Previous>)
+  - [func (f \*FindBar) Query() string](<#FindBar.Query>)
+  - [func (f \*FindBar) Replace()](<#FindBar.Replace>)
+  - [func (f \*FindBar) ReplaceAll() int](<#FindBar.ReplaceAll>)
+  - [func (f \*FindBar) Replacement() string](<#FindBar.Replacement>)
+  - [func (f \*FindBar) SetOptions(o FindOptions)](<#FindBar.SetOptions>)
+  - [func (f \*FindBar) SetQuery(s string)](<#FindBar.SetQuery>)
+  - [func (f \*FindBar) SetReplacement(s string)](<#FindBar.SetReplacement>)
+- [type FindOptions](<#FindOptions>)
 - [type Fit](<#Fit>)
 - [type Flex](<#Flex>)
   - [func Column(children ...Widget) \*Flex](<#Column>)
@@ -549,6 +603,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Root](<#Root>)
   - [func NewRoot(h Host, t \*Theme) \*Root](<#NewRoot>)
   - [func (r \*Root) AccessTree(title string) \*a11y.Tree](<#Root.AccessTree>)
+  - [func (r \*Root) ActionByID(id string) \*Action](<#Root.ActionByID>)
+  - [func (r \*Root) Actions() []\*Action](<#Root.Actions>)
+  - [func (r \*Root) AddActions(actions ...\*Action)](<#Root.AddActions>)
   - [func (r \*Root) After(d time.Duration, fn func()) (cancel func())](<#Root.After>)
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
@@ -564,6 +621,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) DropTarget() Widget](<#Root.DropTarget>)
   - [func (r \*Root) Focus() Widget](<#Root.Focus>)
   - [func (r \*Root) Frame() error](<#Root.Frame>)
+  - [func (r \*Root) Go(ctx context.Context, fn TaskFunc, opt \*TaskOptions) \*Task](<#Root.Go>)
   - [func (r \*Root) Handle(ev window.Event)](<#Root.Handle>)
   - [func (r \*Root) HandleAccess(req a11y.Request)](<#Root.HandleAccess>)
   - [func (r \*Root) Host() Host](<#Root.Host>)
@@ -582,6 +640,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) PrimarySelection() string](<#Root.PrimarySelection>)
   - [func (r \*Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) \*Dialog](<#Root.Prompt>)
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
+  - [func (r \*Root) RemoveActions(actions ...\*Action)](<#Root.RemoveActions>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
   - [func (r \*Root) SetClipboardData(data map[string][]byte) error](<#Root.SetClipboardData>)
   - [func (r \*Root) SetContent(w Widget)](<#Root.SetContent>)
@@ -598,6 +657,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
   - [func (r \*Root) StartDrag(data map[string][]byte) bool](<#Root.StartDrag>)
   - [func (r \*Root) Step(ev window.Event) error](<#Root.Step>)
+  - [func (r \*Root) Tasks() []\*Task](<#Root.Tasks>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
@@ -742,6 +802,27 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Tabs) Selected() int](<#Tabs.Selected>)
   - [func (t \*Tabs) ThemeChanged()](<#Tabs.ThemeChanged>)
   - [func (t \*Tabs) Title(i int) string](<#Tabs.Title>)
+- [type Task](<#Task>)
+  - [func (t \*Task) Cancel()](<#Task.Cancel>)
+  - [func (t \*Task) Done() \<\-chan struct\{\}](<#Task.Done>)
+  - [func (t \*Task) Err() error](<#Task.Err>)
+  - [func (t \*Task) Finished() bool](<#Task.Finished>)
+  - [func (t \*Task) Name() string](<#Task.Name>)
+  - [func (t \*Task) Progress() TaskProgress](<#Task.Progress>)
+- [type TaskFunc](<#TaskFunc>)
+- [type TaskOptions](<#TaskOptions>)
+- [type TaskProgress](<#TaskProgress>)
+- [type TaskView](<#TaskView>)
+  - [func NewTaskView(tasks ...\*Task) \*TaskView](<#NewTaskView>)
+  - [func (v \*TaskView) Access(c \*AccessContext)](<#TaskView.Access>)
+  - [func (v \*TaskView) Add(tasks ...\*Task)](<#TaskView.Add>)
+  - [func (v \*TaskView) Bar() \*ProgressBar](<#TaskView.Bar>)
+  - [func (v \*TaskView) Cancel()](<#TaskView.Cancel>)
+  - [func (v \*TaskView) CancelButton() \*Button](<#TaskView.CancelButton>)
+  - [func (v \*TaskView) Label() \*Label](<#TaskView.Label>)
+  - [func (v \*TaskView) Progress() TaskProgress](<#TaskView.Progress>)
+  - [func (v \*TaskView) Remove(t \*Task)](<#TaskView.Remove>)
+  - [func (v \*TaskView) Tasks() []\*Task](<#TaskView.Tasks>)
 - [type TextArea](<#TextArea>)
   - [func NewTextArea() \*TextArea](<#NewTextArea>)
   - [func (a \*TextArea) AcceptDrop(mimes []string, \_ gfx.Point) string](<#TextArea.AcceptDrop>)
@@ -862,6 +943,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type TypeRole](<#TypeRole>)
 - [type TypeScale](<#TypeScale>)
 - [type TypeSpec](<#TypeSpec>)
+- [type UndoState](<#UndoState>)
 - [type Widget](<#Widget>)
 
 
@@ -915,6 +997,12 @@ const DefaultPaletteRows = 8
 
 ```go
 const DefaultPaletteWidth = 560
+```
+
+<a name="FindCountLimit"></a>FindCountLimit is how many matches a FindBar counts at most; past it the count reads "10000\+".
+
+```go
+const FindCountLimit = 10000
 ```
 
 <a name="MaxInlineImageSide"></a>MaxInlineImageSide is the largest width or height, in logical pixels, an InlineImage is shown at; a larger one is scaled down to fit, keeping its aspect ratio, so an absurd size or a decoded picture of extreme shape cannot make a paragraph (or an exported PDF) millions of pixels tall.
@@ -1102,7 +1190,7 @@ func Run(app *window.App, roots ...*Root) error
 
 Run drives roots until the app has no windows left: it polls events, hands each to the Root of its window (events for no window, such as the app's own posted events, to every root), closes a window on a close request when its Root's OnClose allows it, and calls Frame on every root. It also connects the roots to the platform's accessibility service, in the background, and serves their trees while an assistive technology listens.
 
-Run must be called on the goroutine that made the app (see Threading in the package doc) and returns when the app stops: nil once the last window is closed, the app's error (window.App.Err) when it failed, or the first error a Root's Frame returned.
+Run must be called on the goroutine that made the app (see Threading in the package doc) and returns when the app stops: nil once the last window is closed, the app's error (window.App.Err) when it failed, or the first error a Root's Frame returned. Before it returns, it cancels every running task of the roots (Root.Go); their OnDone is not called unless the roots' loop runs again.
 
 Run is RunWith(context.Background(), app, nil, roots...). An app that needs its own loop can do the same with Root.Step, Root.Deadline and an Access.
 
@@ -1172,7 +1260,7 @@ func main() {
 func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Root) error
 ```
 
-RunWith is Run with a context and options. It returns when the app has no windows left (nil, or the app's error), when a Root's Frame fails (that error), or when ctx is done (ctx.Err(); the windows stay open for the caller to close). ctx is checked once per loop turn, after the events are handled, so when ctx is done in the turn that closes the last window, RunWith returns ctx.Err(). It watches ctx with context.AfterFunc, which posts a wake\-up to the app, and stops that watch before it returns; a wake\-up already posted may still be in the app's queue then, and Root.Step ignores it. An Access RunWith started itself is closed, and its opening stopped, before it returns. Calling RunWith again on the same roots (after a cancelled run) is allowed: roots are added to the Access idempotently.
+RunWith is Run with a context and options. It returns when the app has no windows left (nil, or the app's error), when a Root's Frame fails (that error), or when ctx is done (ctx.Err(); the windows stay open for the caller to close). ctx is checked once per loop turn, after the events are handled, so when ctx is done in the turn that closes the last window, RunWith returns ctx.Err(). It watches ctx with context.AfterFunc, which posts a wake\-up to the app, and stops that watch before it returns; a wake\-up already posted may still be in the app's queue then, and Root.Step ignores it. An Access RunWith started itself is closed, and its opening stopped, before it returns. Calling RunWith again on the same roots (after a cancelled run) is allowed: roots are added to the Access idempotently, and tasks started after the first run ended run normally.
 
 Call it on the goroutine that made the app. The loop is Root.Step for every event, routed to the Root of the event's window (popups to their toplevel's Root, events for no window to every Root; a close request for a window no Root owns closes it), then OnTick, then Step(nil) for every Root, sleeping until the earliest Root.Deadline.
 
@@ -1219,6 +1307,77 @@ func main() {
 		log.Print(err)
 	}
 }
+```
+
+</p>
+</details>
+
+<a name="UpdateUndo"></a>
+## func UpdateUndo
+
+```go
+func UpdateUndo(undo, redo *Action, s UndoState)
+```
+
+UpdateUndo sets an Edit menu's Undo and Redo actions from s: each is enabled while there is a step to undo or redo, and labelled "Undo" and "Redo", followed by the step's name when it has one ("Undo Rename"). Either action may be nil. Call it whenever s changes, for example from the stack's change callback; the actions' OnRun should call the stack's Undo and Redo. For labels in another language, set them with SetLabel from s instead.
+
+<details><summary>Example</summary>
+<p>
+
+Undo and Redo actions kept in step with an undo stack.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+// history is a tiny undo stack: what UpdateUndo needs of one.
+type history struct{ steps, undone []string }
+
+func (h *history) CanUndo() bool { return len(h.steps) > 0 }
+func (h *history) CanRedo() bool { return len(h.undone) > 0 }
+func (h *history) UndoLabel() string {
+	if len(h.steps) == 0 {
+		return ""
+	}
+	return h.steps[len(h.steps)-1]
+}
+func (h *history) RedoLabel() string {
+	if len(h.undone) == 0 {
+		return ""
+	}
+	return h.undone[len(h.undone)-1]
+}
+
+func main() {
+	h := &history{}
+	undo := widget.NewAction("edit.undo", "Undo", nil)
+	redo := widget.NewAction("edit.redo", "Redo", nil)
+	undo.SetShortcuts("Primary+Z")
+	redo.SetShortcuts("Primary+Shift+Z")
+	undo.OnRun = func() {
+		n := len(h.steps) - 1
+		h.undone, h.steps = append(h.undone, h.steps[n]), h.steps[:n]
+		widget.UpdateUndo(undo, redo, h)
+	}
+
+	h.steps = append(h.steps, "Rename")
+	widget.UpdateUndo(undo, redo, h)
+	fmt.Println(undo.Label(), undo.Enabled(), "/", redo.Label(), redo.Enabled())
+	undo.Run()
+	fmt.Println(undo.Label(), undo.Enabled(), "/", redo.Label(), redo.Enabled())
+}
+```
+
+#### Output
+
+```
+Undo Rename true / Redo false
+Undo false / Redo Rename true
 ```
 
 </p>
@@ -1470,6 +1629,238 @@ type Accessible interface {
     Access(c *AccessContext)
 }
 ```
+
+<a name="Action"></a>
+## type Action
+
+Action is one command of an app, such as Save, Undo or Toggle Word Wrap, kept in one place and shown in several: menu items (Action.MenuItem), toolbar and other buttons (Action.ToolButton, Action.Button), the command palette (Action.Command, ActionCommands) and a keyboard shortcut (Root.AddActions). Each place takes the action's label, icon, shortcut, enabled and checked state from it, and runs it through Run, so disabling an action greys it out everywhere at the next frame and makes its shortcut do nothing.
+
+Shortcuts are written as for MenuItem.Shortcut and read with window.ParseShortcut: "Primary\+S" is Command\-S on macOS and Control\-S elsewhere. Screen readers read the label as the name of each item or button that shows the action, and its first shortcut as their description.
+
+Make one with NewAction and change it with its Set methods; the zero Action is an enabled action with no label that does nothing. Use an Action on the UI goroutine only (see Threading in the package doc), like other widgets; one Action may be shown by several Roots that run on the same goroutine.
+
+```go
+type Action struct {
+    // OnRun is called by Run while the action is enabled; a checkable
+    // action's Checked has already flipped by then. A nil OnRun only
+    // flips Checked.
+    OnRun func()
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+One action shown in a menu and run; disabling it greys the item out and stops it from running.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	saves := 0
+	save := widget.NewAction("file.save", "Save", func() { saves++ })
+	save.SetShortcuts("Primary+S") // Command-S on macOS, Ctrl+S elsewhere
+
+	item := save.MenuItem()
+	item.Action() // what choosing the item does
+	save.SetEnabled(false)
+	save.Run() // does nothing while disabled
+
+	wrap := widget.NewAction("view.wrap", "Word Wrap", nil)
+	wrap.SetCheckable(true)
+	wrap.Run() // a checkable action flips Checked
+	fmt.Println(item.Label, saves, wrap.Checked())
+}
+```
+
+#### Output
+
+```
+Save 1 true
+```
+
+</p>
+</details>
+
+<a name="NewAction"></a>
+### func NewAction
+
+```go
+func NewAction(id, label string, run func()) *Action
+```
+
+NewAction returns an enabled action named label that calls run. id names the action for Root.ActionByID and for saved shortcut settings ("file.save"); it may be empty.
+
+<a name="Action.Button"></a>
+### func (\*Action) Button
+
+```go
+func (a *Action) Button() *Button
+```
+
+Button returns a new button that shows the action: its text and icon are the action's label and icon, it is disabled while the action is, it stays pressed while a checkable action is checked (and is then a toggle button to screen readers, which also hear the shortcut), and a click runs the action. Its text, Icon, Label, OnClick and disabled state follow the action; set them on the action, not the button. The button's Kind, layout fields and Tooltip are its own.
+
+<a name="Action.Checkable"></a>
+### func (\*Action) Checkable
+
+```go
+func (a *Action) Checkable() bool
+```
+
+Checkable reports whether the action is an on/off setting.
+
+<a name="Action.Checked"></a>
+### func (\*Action) Checked
+
+```go
+func (a *Action) Checked() bool
+```
+
+Checked reports whether a checkable action is on.
+
+<a name="Action.Command"></a>
+### func (\*Action) Command
+
+```go
+func (a *Action) Command() Command
+```
+
+Command returns a command palette entry for the action. Its Title, Shortcut, Disabled and Run follow the action: a CommandPalette sets them again from the action before it filters and while it shows.
+
+<a name="Action.Enabled"></a>
+### func (\*Action) Enabled
+
+```go
+func (a *Action) Enabled() bool
+```
+
+Enabled reports whether the action can run.
+
+<a name="Action.ID"></a>
+### func (\*Action) ID
+
+```go
+func (a *Action) ID() string
+```
+
+ID returns the id given to NewAction.
+
+<a name="Action.Icon"></a>
+### func (\*Action) Icon
+
+```go
+func (a *Action) Icon() Icon
+```
+
+Icon returns the action's icon, or nil.
+
+<a name="Action.Label"></a>
+### func (\*Action) Label
+
+```go
+func (a *Action) Label() string
+```
+
+Label returns the action's name as shown in menus and read out.
+
+<a name="Action.MenuItem"></a>
+### func (\*Action) MenuItem
+
+```go
+func (a *Action) MenuItem() *MenuItem
+```
+
+MenuItem returns a new menu item that shows the action: its Label, Shortcut, Icon, Disabled, Checked and Action follow the action, and are set from it again each time a menu shows the item, a menu bar checks its shortcuts, or (in the macOS menu bar) at each frame, so set them on the action, not on the item. The item's Role and Submenu stay the item's own. An item that shows an action is used like any other: put it in a MenuBar, a context menu (Root.PopupMenu) or a submenu, as often as needed.
+
+In a MenuBar the item's shortcut (the action's first) works as MenuItem.Shortcut does. Registering the action with Root.AddActions as well is harmless, and makes all its shortcuts work, also while the menu bar is hidden or absent.
+
+<a name="Action.Run"></a>
+### func (\*Action) Run
+
+```go
+func (a *Action) Run()
+```
+
+Run runs the action as a click on one of its items would: when it is enabled, it flips Checked if the action is checkable, then calls OnRun. It does nothing while the action is disabled.
+
+<a name="Action.SetCheckable"></a>
+### func (\*Action) SetCheckable
+
+```go
+func (a *Action) SetCheckable(on bool)
+```
+
+SetCheckable makes the action an on/off setting ("Word Wrap"): menu items show a check mark while it is checked, buttons stay pressed, and Run flips Checked before it calls OnRun.
+
+<a name="Action.SetChecked"></a>
+### func (\*Action) SetChecked
+
+```go
+func (a *Action) SetChecked(on bool)
+```
+
+SetChecked turns a checkable action on or off without running it. It is kept, but shown nowhere, while the action is not checkable.
+
+<a name="Action.SetEnabled"></a>
+### func (\*Action) SetEnabled
+
+```go
+func (a *Action) SetEnabled(on bool)
+```
+
+SetEnabled enables or disables the action. A disabled action is shown muted everywhere, and Run and its shortcuts do nothing.
+
+<a name="Action.SetIcon"></a>
+### func (\*Action) SetIcon
+
+```go
+func (a *Action) SetIcon(ic Icon)
+```
+
+SetIcon sets the icon shown in menus and on buttons; nil for none. Change the icon with SetIcon rather than by changing what a shown Icon draws, so that the places showing it repaint.
+
+<a name="Action.SetLabel"></a>
+### func (\*Action) SetLabel
+
+```go
+func (a *Action) SetLabel(s string)
+```
+
+SetLabel renames the action ("Undo Typing").
+
+<a name="Action.SetShortcuts"></a>
+### func (\*Action) SetShortcuts
+
+```go
+func (a *Action) SetShortcuts(s ...string)
+```
+
+SetShortcuts sets the keys that run the action where it is registered with Root.AddActions, in the form MenuItem.Shortcut takes ("Primary\+S", "Ctrl\+Shift\+Z", "F5"). Every shortcut works; the first is the one menus, buttons and the palette show. A shortcut window.ParseShortcut cannot read binds nothing, and is shown as written. No arguments clears them.
+
+<a name="Action.Shortcuts"></a>
+### func (\*Action) Shortcuts
+
+```go
+func (a *Action) Shortcuts() []string
+```
+
+Shortcuts returns the action's shortcuts, as given to SetShortcuts.
+
+<a name="Action.ToolButton"></a>
+### func (\*Action) ToolButton
+
+```go
+func (a *Action) ToolButton() *Button
+```
+
+ToolButton returns a new flat button for a Toolbar that shows the action: its icon alone when the action has one (named by the label for screen readers, as NewIconButton's), else its label, with a tooltip of the label and shortcut ("Save (Ctrl\+S)"). It follows the action as Button's does, Tooltip included.
 
 <a name="AgedHost"></a>
 ## type AgedHost
@@ -3359,7 +3750,7 @@ SetSwatches sets the preset colours shown under the field; nil hides the row.
 <a name="Command"></a>
 ## type Command
 
-Command is one entry of a CommandPalette.
+Command is one entry of a CommandPalette. A Command made from an Action (Action.Command, ActionCommands, or MenuCommands of an item made by Action.MenuItem) follows the action: the palette sets its Title, Shortcut, Disabled and Run from the action again before it filters and while it shows.
 
 ```go
 type Command struct {
@@ -3376,8 +3767,18 @@ type Command struct {
     Run func()
     // Disabled commands are listed muted and cannot be run.
     Disabled bool
+    // contains filtered or unexported fields
 }
 ```
+
+<a name="ActionCommands"></a>
+### func ActionCommands
+
+```go
+func ActionCommands(actions ...*Action) []Command
+```
+
+ActionCommands returns a command palette entry for each action that has a label (see Action.Command), in order: the palette of an app's registered actions is NewCommandPalette(ActionCommands(root.Actions()...)).
 
 <a name="MenuCommands"></a>
 ### func MenuCommands
@@ -3386,7 +3787,7 @@ type Command struct {
 func MenuCommands(title string, items []*MenuItem) []Command
 ```
 
-MenuCommands returns the commands for items, as a command palette's source from an app's menus: every item that has an Action becomes a Command titled "Menu: Item" (submenus add their titles, "File: Recent: a.txt"), keeping its Shortcut. Disabled is copied when MenuCommands runs, and Checked and Role are not carried over, so call MenuCommands (or MenuBar.Commands) again, and SetCommands, each time before showing a palette built from menus whose state changes. Separators and items without an Action are left out.
+MenuCommands returns the commands for items, as a command palette's source from an app's menus: every item that has an Action becomes a Command titled "Menu: Item" (submenus add their titles, "File: Recent: a.txt"), keeping its Shortcut. Disabled is copied when MenuCommands runs, and Checked and Role are not carried over, so call MenuCommands (or MenuBar.Commands) again, and SetCommands, each time before showing a palette built from menus whose state changes. Separators and items without an Action are left out. An item made by Action.MenuItem gives a command that follows its action, in the palette, whatever changes later (see Command).
 
 <a name="CommandPalette"></a>
 ## type CommandPalette
@@ -4554,6 +4955,329 @@ FileDialoger is implemented by hosts that show native file dialogs: ShowFileDial
 ```go
 type FileDialoger interface {
     ShowFileDialog(window.FileDialog) int
+}
+```
+
+<a name="FindBar"></a>
+## type FindBar
+
+FindBar is a find and replace bar over a CodeEditor, TextArea, DocView or MarkdownView: a query field with match case, whole word and regular expression toggles, a "3 of 12" count, previous and next buttons and, for an editable target, a replacement field with Replace and Replace All. While it is open every match in the target is highlighted (the theme's Highlight colour) and the current one is selected. Matches are found a line at a time, so a match does not span lines, and a pattern that matches the empty string finds only its non\-empty matches.
+
+A FindBar is a container: it shows the bar, while open, above content, the widget that holds the target (the target itself, or a ScrollView around a DocView). Put the FindBar where content would have gone. Keys pressed anywhere inside it work as in most editors:
+
+- Primary\+F opens the bar (seeded with the selection when that is one line), Primary\+H or Primary\+Alt\+F opens it with the replacement field (macOS: Primary\+Alt\+F only, as Cmd\+H hides the app).
+- Enter and Shift\+Enter in the query, F3 and Shift\+F3, or Primary\+G and Primary\+Shift\+G go to the next and previous match, wrapping around the ends.
+- Enter in the replacement field replaces the current match and goes to the next; Primary\+Alt\+Enter replaces all.
+- Alt\+C, Alt\+W and Alt\+R (macOS: Primary\+Alt\+C, W, R) toggle match case, whole word and regular expression.
+- Escape closes the bar and gives the keyboard back to the widget that had it when the bar opened (else the target).
+
+Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, any DocView) gets no replacement field.
+
+The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string.
+
+Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader; the count is a plain label, not announced when it changes.
+
+Make one with NewFindBar; the zero FindBar is not usable.
+
+```go
+type FindBar struct {
+    Flex
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewFindBar"></a>
+### func NewFindBar
+
+```go
+func NewFindBar(target, content Widget) *FindBar
+```
+
+NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, else NewFindBar panics.
+
+<details><summary>Example</summary>
+<p>
+
+A find bar over a code editor: put the FindBar where the editor would have gone. Primary\+F, F3, Enter and Escape then work inside it; a program can drive it the same way.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	code := widget.NewCodeEditor()
+	code.SetText("let x = 1\nlet y = x + 1\n")
+	find := widget.NewFindBar(code, nil)
+	_ = widget.Column(widget.NewLabel("main.go"), widget.Grow(find, 1))
+
+	find.Open() // what Primary+F does
+	find.SetQuery("x")
+	cur, total := find.Matches()
+	fmt.Println(cur, "of", total)
+	find.Next() // Enter or F3
+	start, end := code.Selection()
+	fmt.Println(code.Text()[start:end], "at", code.Buffer().Pos(start))
+	find.Close() // Escape
+}
+```
+
+#### Output
+
+```
+1 of 2
+x at {1 8}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Doc View)</summary>
+<p>
+
+A document view is searched paragraph by paragraph; put it in a ScrollView and pass that as the content, so matches scroll into view. A DocView is read\-only, so the bar has no replacement field.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	doc := widget.NewMarkdownView("# Notes\n\nAlpha and *alpha*.\n\n- not ALPHA_1\n")
+	find := widget.NewFindBar(doc, widget.NewScrollView(doc))
+	find.Open()
+	find.SetOptions(widget.FindOptions{WholeWord: true})
+	find.SetQuery("alpha")
+	_, total := find.Matches()
+	fmt.Println(total)
+}
+```
+
+#### Output
+
+```
+2
+```
+
+</p>
+</details>
+
+<a name="FindBar.Close"></a>
+### func (\*FindBar) Close
+
+```go
+func (f *FindBar) Close()
+```
+
+Close hides the bar, clears the highlights and gives the keyboard back to the widget that had it when the bar opened, or else to the target. The query and options are kept for the next Open, and for Next and Previous meanwhile.
+
+<a name="FindBar.Event"></a>
+### func (\*FindBar) Event
+
+```go
+func (f *FindBar) Event(e Event) bool
+```
+
+Event handles the bar's shortcuts for keys pressed anywhere inside the FindBar (Widget); see FindBar.
+
+<a name="FindBar.IsOpen"></a>
+### func (\*FindBar) IsOpen
+
+```go
+func (f *FindBar) IsOpen() bool
+```
+
+IsOpen reports whether the bar is shown.
+
+<a name="FindBar.Matches"></a>
+### func (\*FindBar) Matches
+
+```go
+func (f *FindBar) Matches() (current, total int)
+```
+
+Matches returns the 1\-based index of the selected match (0 when the selection is not a match) and how many there are, as the count shows them; total stops at FindCountLimit.
+
+<a name="FindBar.Next"></a>
+### func (\*FindBar) Next
+
+```go
+func (f *FindBar) Next()
+```
+
+Next selects the next match after the target's selection, wrapping around at the end.
+
+<a name="FindBar.Open"></a>
+### func (\*FindBar) Open
+
+```go
+func (f *FindBar) Open()
+```
+
+Open shows the bar with the query field focused and its text selected. If the target's selection is non\-empty and on one line, it becomes the query (as plain text when Regexp is off, quoted when on).
+
+<a name="FindBar.OpenReplace"></a>
+### func (\*FindBar) OpenReplace
+
+```go
+func (f *FindBar) OpenReplace()
+```
+
+OpenReplace is Open with the replacement field shown, when the target is editable.
+
+<a name="FindBar.Options"></a>
+### func (\*FindBar) Options
+
+```go
+func (f *FindBar) Options() FindOptions
+```
+
+Options returns how the query matches.
+
+<a name="FindBar.Pattern"></a>
+### func (\*FindBar) Pattern
+
+```go
+func (f *FindBar) Pattern() *regexp.Regexp
+```
+
+Pattern returns the compiled query, or nil when it is empty or not a valid regular expression.
+
+<a name="FindBar.Previous"></a>
+### func (\*FindBar) Previous
+
+```go
+func (f *FindBar) Previous()
+```
+
+Previous selects the match before the target's selection, wrapping around at the start.
+
+<a name="FindBar.Query"></a>
+### func (\*FindBar) Query
+
+```go
+func (f *FindBar) Query() string
+```
+
+Query returns the text searched for.
+
+<a name="FindBar.Replace"></a>
+### func (\*FindBar) Replace
+
+```go
+func (f *FindBar) Replace()
+```
+
+Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target.
+
+<a name="FindBar.ReplaceAll"></a>
+### func (\*FindBar) ReplaceAll
+
+```go
+func (f *FindBar) ReplaceAll() int
+```
+
+ReplaceAll replaces every match with the replacement, as one undo step, and returns how many it replaced. It does nothing on a read\-only target.
+
+<details><summary>Example</summary>
+<p>
+
+Replace All is one undo step; with Regexp the replacement can use the match's groups.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	notes := widget.NewTextArea()
+	notes.SetText("call 555-1234 or 555-9876")
+	find := widget.NewFindBar(notes, nil)
+	find.OpenReplace()
+	find.SetOptions(widget.FindOptions{Regexp: true})
+	find.SetQuery(`(\d{3})-(\d{4})`)
+	find.SetReplacement("$2-$1")
+	fmt.Println(find.ReplaceAll(), notes.Text())
+	notes.Undo()
+	fmt.Println(notes.Text())
+}
+```
+
+#### Output
+
+```
+2 call 1234-555 or 9876-555
+call 555-1234 or 555-9876
+```
+
+</p>
+</details>
+
+<a name="FindBar.Replacement"></a>
+### func (\*FindBar) Replacement
+
+```go
+func (f *FindBar) Replacement() string
+```
+
+Replacement returns the text Replace and ReplaceAll put in place of a match.
+
+<a name="FindBar.SetOptions"></a>
+### func (\*FindBar) SetOptions
+
+```go
+func (f *FindBar) SetOptions(o FindOptions)
+```
+
+SetOptions sets how the query matches, and searches again when the bar is open.
+
+<a name="FindBar.SetQuery"></a>
+### func (\*FindBar) SetQuery
+
+```go
+func (f *FindBar) SetQuery(s string)
+```
+
+SetQuery sets the text searched for and, when the bar is open, selects the first match from the target's selection on.
+
+<a name="FindBar.SetReplacement"></a>
+### func (\*FindBar) SetReplacement
+
+```go
+func (f *FindBar) SetReplacement(s string)
+```
+
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
+
+<a name="FindOptions"></a>
+## type FindOptions
+
+FindOptions are how a FindBar matches its query.
+
+```go
+type FindOptions struct {
+    // MatchCase matches upper and lower case exactly.
+    MatchCase bool
+    // WholeWord matches only whole words. Word characters are ASCII
+    // letters, digits and the underscore, as for regexp's \b, so a
+    // query does not match inside "foo_bar" but does next to "é".
+    WholeWord bool
+    // Regexp reads the query as a regular expression (Go's regexp
+    // syntax), and the replacement's $1 or ${name} as its groups ($$
+    // for a dollar sign). Without it both are plain text.
+    Regexp bool
 }
 ```
 
@@ -6368,6 +7092,7 @@ type MenuItem struct {
     // to the application menu: About, Settings and Quit items (see
     // window.MenuRole). In menus drawn in the window it changes nothing.
     Role window.MenuRole
+    // contains filtered or unexported fields
 }
 ```
 
@@ -7113,8 +7838,9 @@ type Root struct {
     NativePopups bool
 
     // OnKey sees key events no widget consumed. Return true to stop
-    // the default handling (menu bar shortcuts, then Tab moves focus,
-    // Escape dismisses a layer).
+    // the default handling (menu bar shortcuts, then the shortcuts of
+    // actions registered with AddActions, then Tab moves focus, Escape
+    // dismisses a layer).
     OnKey func(e *KeyEvent) bool
     // OnClose is called when the user asks to close the window; return
     // false to keep it open. Nil closes.
@@ -7147,6 +7873,81 @@ func (r *Root) AccessTree(title string) *a11y.Tree
 AccessTree describes the window's interface for assistive technologies. title names the window.
 
 Builds after the first reuse the nodes of widgets that have not been invalidated since, and the tree lists what changed from the one the previous call returned (a11y.Tree.Prev), so that an adapter's work follows the change, not the size of the interface.
+
+<a name="Root.ActionByID"></a>
+### func (\*Root) ActionByID
+
+```go
+func (r *Root) ActionByID(id string) *Action
+```
+
+ActionByID returns the first registered action with id, or nil. An empty id finds nothing.
+
+<a name="Root.Actions"></a>
+### func (\*Root) Actions
+
+```go
+func (r *Root) Actions() []*Action
+```
+
+Actions returns the registered actions in the order they were added. The slice is a copy.
+
+<a name="Root.AddActions"></a>
+### func (\*Root) AddActions
+
+```go
+func (r *Root) AddActions(actions ...*Action)
+```
+
+AddActions registers actions with the Root, so their shortcuts work anywhere in its window, also for actions that are in no menu. A key press runs the first registered, enabled action with a matching shortcut when no widget, Root.OnKey or MenuBar shortcut used it and no modal layer (a dialog) is open, before Tab and Escape get their usual meaning. Adding an action twice does nothing.
+
+<details><summary>Example</summary>
+<p>
+
+An app's commands as actions, each shown in the menu bar, the toolbar and the command palette, with shortcuts that work in the whole window, also for the one that is in no menu.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Notes"},
+	}, func(root *widget.Root) widget.Widget {
+		save := widget.NewAction("file.save", "Save", func() { /* save */ })
+		save.SetShortcuts("Primary+S")
+		save.SetIcon(icon.Download)
+		wrap := widget.NewAction("view.wrap", "Word Wrap", func() { /* rewrap */ })
+		wrap.SetCheckable(true)
+		palette := widget.NewAction("view.palette", "Command Palette", nil)
+		palette.SetShortcuts("Primary+Shift+P")
+		palette.OnRun = func() {
+			root.ShowCommandPalette(widget.NewCommandPalette(widget.ActionCommands(root.Actions()...)))
+		}
+		root.AddActions(save, wrap, palette)
+
+		bar := widget.NewMenuBar().
+			AddMenu("File", save.MenuItem()).
+			AddMenu("View", wrap.MenuItem())
+		tools := widget.NewToolbar(save.ToolButton(), wrap.ToolButton())
+		return widget.Column(bar, tools, widget.NewTextArea())
+	})
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Root.After"></a>
 ### func (\*Root) After
@@ -7302,6 +8103,85 @@ func (r *Root) Frame() error
 Frame runs due timers and animations, lays out, and paints and presents a frame if anything changed and the window is ready for one. Call it on the UI goroutine once per loop iteration.
 
 The error is the host's: a failed Present or PresentDamage of the window, or of a popup window. The frame has been painted by then, and the Root is still usable; Run stops at the first such error.
+
+<a name="Root.Go"></a>
+### func (\*Root) Go
+
+```go
+func (r *Root) Go(ctx context.Context, fn TaskFunc, opt *TaskOptions) *Task
+```
+
+Go runs fn on a new goroutine and returns its Task. The context fn gets is done when ctx is, when Task.Cancel is called, and when the Root's window closes (Root.Close, a close request that OnClose allows, or the window closing otherwise, seen at the next Step). Its reports and its end are delivered on the UI goroutine through Post, to opt's callbacks and to TaskViews showing the task.
+
+Callbacks run only while the Root's loop runs: once the window has closed and the loop stopped, they are not called, but fn is still cancelled and Done still closes when it returns. A goroutine is left behind only while fn ignores its context. A panic in fn is not recovered: like any goroutine's, it ends the program.
+
+Call Go on the UI goroutine. A nil ctx means context.Background().
+
+<details><summary>Example</summary>
+<p>
+
+Root.Go runs a copy off the UI goroutine. The status bar's TaskView shows its progress with a Cancel button, and OnDone reports the end on the UI goroutine. Closing the window cancels the copy.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Copy", Width: 480, Height: 200},
+	}, func(root *widget.Root) widget.Widget {
+		status := widget.NewStatusBar()
+		tasks := widget.NewTaskView()
+		status.Add(tasks)
+		copyFiles := func(ctx context.Context, report func(widget.TaskProgress)) error {
+			const n = 50
+			for i := range n {
+				if err := ctx.Err(); err != nil {
+					return err // cancelled
+				}
+				report(widget.TaskProgress{
+					Fraction: float64(i) / n,
+					Status:   fmt.Sprintf("Copying file %d of %d", i+1, n),
+				})
+				time.Sleep(50 * time.Millisecond) // the work
+			}
+			return nil
+		}
+		start := func() {
+			t := root.Go(context.Background(), copyFiles, &widget.TaskOptions{
+				Name: "Copying files",
+				OnDone: func(err error) {
+					if err != nil {
+						status.SetText("Copy stopped: " + err.Error())
+						return
+					}
+					status.SetText("Copied")
+				},
+			})
+			tasks.Add(t)
+		}
+		return widget.Column(
+			widget.Grow(widget.NewButton("Copy", start), 1),
+			status,
+		)
+	})
+	if err != nil {
+		log.Print(err) // no display, or no UI font
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Root.Handle"></a>
 ### func (\*Root) Handle
@@ -7474,6 +8354,15 @@ func (r *Root) Push(l *Layer)
 Push shows l above the content and every layer already shown. The Root takes l.Widget into its tree, and on a platform with popups opens it as one when Root.NativePopups allows (see Layer). Pop removes it.
 
 A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
+
+<a name="Root.RemoveActions"></a>
+### func (\*Root) RemoveActions
+
+```go
+func (r *Root) RemoveActions(actions ...*Action)
+```
+
+RemoveActions takes actions out of the Root's registered actions.
 
 <a name="Root.SetClipboard"></a>
 ### func (\*Root) SetClipboard
@@ -7745,6 +8634,15 @@ func main() {
 
 </p>
 </details>
+
+<a name="Root.Tasks"></a>
+### func (\*Root) Tasks
+
+```go
+func (r *Root) Tasks() []*Task
+```
+
+Tasks returns the Root's tasks that have not finished, oldest first: for asking before quitting while work is running. The slice is a copy.
 
 <a name="Root.Theme"></a>
 ### func (\*Root) Theme
@@ -9333,6 +10231,275 @@ func (t *Tabs) Title(i int) string
 
 Title returns page i's title. It panics if i is not in [0, Len).
 
+<a name="Task"></a>
+## type Task
+
+Task is work started by Root.Go. Its Cancel and Done methods may be called from any goroutine; the others belong to the UI goroutine, where its state changes.
+
+```go
+type Task struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Task.Cancel"></a>
+### func (\*Task) Cancel
+
+```go
+func (t *Task) Cancel()
+```
+
+Cancel asks the task to stop: it cancels the context its TaskFunc got. It may be called from any goroutine, more than once, and after the task has finished.
+
+<a name="Task.Done"></a>
+### func (\*Task) Done
+
+```go
+func (t *Task) Done() <-chan struct{}
+```
+
+Done returns a channel that is closed once the TaskFunc has returned. It may be used from any goroutine; OnDone runs later, on the UI goroutine.
+
+<a name="Task.Err"></a>
+### func (\*Task) Err
+
+```go
+func (t *Task) Err() error
+```
+
+Err returns the TaskFunc's error once Finished, else nil.
+
+<a name="Task.Finished"></a>
+### func (\*Task) Finished
+
+```go
+func (t *Task) Finished() bool
+```
+
+Finished reports whether the task's end has been delivered to the UI goroutine (after OnDone was called).
+
+<a name="Task.Name"></a>
+### func (\*Task) Name
+
+```go
+func (t *Task) Name() string
+```
+
+Name returns TaskOptions.Name.
+
+<a name="Task.Progress"></a>
+### func (\*Task) Progress
+
+```go
+func (t *Task) Progress() TaskProgress
+```
+
+Progress returns the latest report delivered to the UI goroutine; before any, a Fraction of \-1 and no Status.
+
+<a name="TaskFunc"></a>
+## type TaskFunc
+
+TaskFunc is the work Root.Go runs off the UI goroutine. It should return soon after ctx is done (ctx.Err() is the usual error then). It may call report from any goroutine, as often as it likes, until it returns: reports are merged, and only the latest reaches the UI goroutine at each frame. Reports made after it returned are dropped.
+
+TaskFunc must not touch widgets or the Root (other than Root.Post): they belong to the UI goroutine.
+
+```go
+type TaskFunc func(ctx context.Context, report func(TaskProgress)) error
+```
+
+<a name="TaskOptions"></a>
+## type TaskOptions
+
+TaskOptions configures Root.Go. A nil \*TaskOptions and the zero value mean no name and no callbacks.
+
+```go
+type TaskOptions struct {
+    // Name says what the task is ("Copying 12 files"). TaskView shows it
+    // while the task reports no Status.
+    Name string
+    // OnProgress, if set, is called on the UI goroutine with the latest
+    // report, at most once per frame.
+    OnProgress func(TaskProgress)
+    // OnDone, if set, is called on the UI goroutine once the task has
+    // returned, with its error: nil on success. A cancelled task has
+    // the error its TaskFunc returned, usually context.Canceled. It is
+    // called after the last OnProgress.
+    OnDone func(err error)
+}
+```
+
+<a name="TaskProgress"></a>
+## type TaskProgress
+
+TaskProgress is what a background task reports: how far it is and what it is doing.
+
+```go
+type TaskProgress struct {
+    // Fraction is the part done, from 0 to 1. A negative Fraction means
+    // the task cannot tell (an indeterminate bar).
+    Fraction float64
+    // Status is a short line on what the task is doing now ("Copying
+    // photo.jpg"). Empty means the task's Name.
+    Status string
+}
+```
+
+<a name="TaskView"></a>
+## type TaskView
+
+TaskView shows background tasks: a label, a progress bar and a Cancel button in a row, for a status bar, a dialog or a panel. With one task it shows that task's status and progress; with several it shows how many are running and their combined progress (the mean, finished tasks counting as done, and indeterminate while any task cannot tell), and Cancel cancels them all. A finished task stays counted until every task shown has finished; then the view lets them go and is idle again.
+
+While idle it hides itself, unless ShowIdle is set; it then shows IdleText and an empty bar, with Cancel disabled. The view sets its Hidden only when it turns idle or busy (and when it finds ShowIdle changed while idle), never on a mere progress report, so an app may hide or show it itself in between: a view the app hid stays hidden until its next change between idle and busy.
+
+Make one with NewTaskView; the zero TaskView is not usable. Use it on the UI goroutine.
+
+```go
+type TaskView struct {
+    Flex
+    // ShowIdle keeps the view shown while it has no task. Set it before
+    // NewTaskView; a later change takes effect at the view's next
+    // update (Add, Remove, or a task's report or end), or at once with
+    // SetHidden.
+    ShowIdle bool
+    // IdleText is the label while idle (with ShowIdle).
+    IdleText string
+    // Text, if set, makes the label while several tasks run, from the
+    // running ones; nil means "3 tasks". It is not called for one task.
+    Text func(running []*Task) string
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A TaskView shows several tasks as one: how many run, their combined progress, and one Cancel button for all of them.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's Root
+	download := func(name string) widget.TaskFunc {
+		return func(ctx context.Context, report func(widget.TaskProgress)) error {
+			report(widget.TaskProgress{Fraction: -1, Status: "Connecting to " + name})
+			// ... fetch, reporting Fraction as bytes arrive ...
+			return ctx.Err()
+		}
+	}
+	view := widget.NewTaskView()
+	view.Text = func(running []*widget.Task) string {
+		return fmt.Sprintf("Downloading %d files", len(running))
+	}
+	if root != nil {
+		for _, name := range []string{"a.zip", "b.zip", "c.zip"} {
+			view.Add(root.Go(context.Background(), download(name), &widget.TaskOptions{Name: name}))
+		}
+	}
+	_ = view
+}
+```
+
+</p>
+</details>
+
+<a name="NewTaskView"></a>
+### func NewTaskView
+
+```go
+func NewTaskView(tasks ...*Task) *TaskView
+```
+
+NewTaskView returns a view showing tasks (none is fine; add them with Add).
+
+<a name="TaskView.Access"></a>
+### func (\*TaskView) Access
+
+```go
+func (v *TaskView) Access(c *AccessContext)
+```
+
+Access describes the view as a group named by its label; the bar inside is named the same.
+
+<a name="TaskView.Add"></a>
+### func (\*TaskView) Add
+
+```go
+func (v *TaskView) Add(tasks ...*Task)
+```
+
+Add starts showing tasks. A task already shown, or already finished, is skipped.
+
+<a name="TaskView.Bar"></a>
+### func (\*TaskView) Bar
+
+```go
+func (v *TaskView) Bar() *ProgressBar
+```
+
+Bar returns the view's progress bar.
+
+<a name="TaskView.Cancel"></a>
+### func (\*TaskView) Cancel
+
+```go
+func (v *TaskView) Cancel()
+```
+
+Cancel cancels every running task shown; the Cancel button calls it.
+
+<a name="TaskView.CancelButton"></a>
+### func (\*TaskView) CancelButton
+
+```go
+func (v *TaskView) CancelButton() *Button
+```
+
+CancelButton returns the view's Cancel button, to relabel or hide it.
+
+<a name="TaskView.Label"></a>
+### func (\*TaskView) Label
+
+```go
+func (v *TaskView) Label() *Label
+```
+
+Label returns the view's label, to restyle it.
+
+<a name="TaskView.Progress"></a>
+### func (\*TaskView) Progress
+
+```go
+func (v *TaskView) Progress() TaskProgress
+```
+
+Progress returns the combined progress the view shows: the fraction (\-1 when indeterminate, 0 when idle) and the label text.
+
+<a name="TaskView.Remove"></a>
+### func (\*TaskView) Remove
+
+```go
+func (v *TaskView) Remove(t *Task)
+```
+
+Remove stops showing t, without cancelling it.
+
+<a name="TaskView.Tasks"></a>
+### func (\*TaskView) Tasks
+
+```go
+func (v *TaskView) Tasks() []*Task
+```
+
+Tasks returns the tasks shown, finished ones included until all have finished. The slice is a copy.
+
 <a name="TextArea"></a>
 ## type TextArea
 
@@ -10918,6 +12085,25 @@ type TypeSpec struct {
     // scale follows the body size.
     Scale float64
     Style FontStyle
+}
+```
+
+<a name="UndoState"></a>
+## type UndoState
+
+UndoState is what UpdateUndo reads of an undo stack, such as radlib\-go's app/undo stack.
+
+```go
+type UndoState interface {
+    // CanUndo reports whether there is a step to undo.
+    CanUndo() bool
+    // CanRedo reports whether there is a step to redo.
+    CanRedo() bool
+    // UndoLabel names the step Undo would undo, such as "Rename", or
+    // returns "" when it has no name.
+    UndoLabel() string
+    // RedoLabel names the step Redo would redo, or returns "".
+    RedoLabel() string
 }
 ```
 

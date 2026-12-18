@@ -22,6 +22,7 @@ func fromIcons(f icons.Func) Icon {
 var (
 	searchIcon = fromIcons(icons.Search)
 	closeIcon  = fromIcons(icons.Close)
+	moreIcon   = fromIcons(icons.More)
 )
 
 // ImageIcon returns an Icon that draws img scaled to fit r, keeping its

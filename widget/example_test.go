@@ -22,6 +22,29 @@ func ExampleMoveRows() {
 	// Output: [b d a c e]
 }
 
+// Tags that flow onto as many lines as the width needs.
+func ExampleFlex_WithWrap() {
+	var tags []widget.Widget
+	for _, t := range []string{"work", "ideas", "reading list", "travel", "recipes"} {
+		tags = append(tags, widget.NewButton(t, nil))
+	}
+	_ = widget.Row(tags...).WithWrap(true).WithAlign(widget.AlignStart)
+}
+
+// A toolbar that moves the buttons that do not fit a narrow window
+// into a "More" menu.
+func ExampleToolbar_SetOverflow() {
+	toolbar := widget.NewToolbar(
+		widget.NewIconButton(icon.Bold, "Bold", func() {}),
+		widget.NewIconButton(icon.Italic, "Italic", func() {}),
+		widget.NewSeparator(),
+		widget.NewIconButton(icon.Undo, "Undo", func() {}),
+		widget.NewIconButton(icon.Redo, "Redo", func() {}),
+	)
+	toolbar.SetOverflow(true)
+	_ = widget.Column(toolbar, widget.Grow(widget.NewTextArea(), 1)).WithGap(0)
+}
+
 // A toolbar of icon buttons with a search field pushed to the right.
 func ExampleNewToolbar() {
 	newNote := func() {}

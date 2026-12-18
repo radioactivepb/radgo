@@ -106,6 +106,12 @@ type Table struct {
 	// be reached from the keyboard on its own: put ColumnMenuItems in a
 	// menu that can, such as a View menu or the rows' context menu.
 	ColumnMenu bool
+	// OnColumnsChange, if set, is called when the user shows or hides a
+	// column (ColumnMenu, ColumnMenuItems) or resizes one by dragging
+	// a header edge, after Columns holds the change; read the new
+	// layout from Columns (Hidden, Width) to keep it. ShowColumn and
+	// setting Columns do not call it. New in 2.1.
+	OnColumnsChange func()
 
 	list    *List
 	widths  []float64 // computed, logical pixels
@@ -168,9 +174,12 @@ func (t *Table) headerH() float64 {
 
 // ShowColumn shows or hides column col (TableColumn.Hidden). It does
 // nothing for a column out of range.
-func (t *Table) ShowColumn(col int, show bool) {
+func (t *Table) ShowColumn(col int, show bool) { t.showColumn(col, show) }
+
+// showColumn is ShowColumn; it reports whether the column changed.
+func (t *Table) showColumn(col int, show bool) bool {
 	if col < 0 || col >= len(t.Columns) || t.Columns[col].Hidden == !show {
-		return
+		return false
 	}
 	t.Columns[col].Hidden = !show
 	if !show && t.drag == col {
@@ -179,6 +188,14 @@ func (t *Table) ShowColumn(col int, show bool) {
 	t.cells = nil
 	t.Relayout()
 	t.Invalidate()
+	return true
+}
+
+// columnsChanged calls OnColumnsChange, if set.
+func (t *Table) columnsChanged() {
+	if t.OnColumnsChange != nil {
+		t.OnColumnsChange()
+	}
 }
 
 // shownCount returns how many columns are not hidden.
@@ -195,7 +212,7 @@ func (t *Table) shownCount() int {
 // ColumnMenuItems returns a check item per column, by title, that shows
 // or hides it: the menu ColumnMenu opens. Columns without a title are
 // left out. The item of the only shown column, and of NoHide columns,
-// is disabled.
+// is disabled. Choosing an item calls OnColumnsChange.
 func (t *Table) ColumnMenuItems() []*MenuItem {
 	shown := t.shownCount()
 	var items []*MenuItem
@@ -208,7 +225,11 @@ func (t *Table) ColumnMenuItems() []*MenuItem {
 			Label:    c.Title,
 			Checked:  &on,
 			Disabled: c.NoHide && on || on && shown <= 1,
-			Action:   func() { t.ShowColumn(i, !on) },
+			Action: func() {
+				if t.showColumn(i, !on) {
+					t.columnsChanged()
+				}
+			},
 		})
 	}
 	return items
@@ -480,6 +501,7 @@ func (t *Table) Event(e Event) bool {
 			if w != t.Columns[t.drag].Width {
 				t.Columns[t.drag].Width = w
 				t.Relayout()
+				t.columnsChanged()
 			}
 			return true
 		}

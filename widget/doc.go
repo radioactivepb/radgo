@@ -260,8 +260,8 @@
 // callback), hand work back with Root.Post, which runs a function on the
 // UI goroutine at the Root's next Frame and wakes the loop, or post an
 // event of your own with window.App.Post, which reaches Root.OnEvent.
-// These two, Task.Cancel, Task.Done and Access.Err are the only calls
-// that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
+// These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are
+// the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
 // Slow work (loading a file, highlighting a large document) belongs on
 // another goroutine, with the result posted back: while a callback runs,
 // the window does not repaint. Root.Go does that for you: it runs a
@@ -271,6 +271,46 @@
 // bar and a Cancel button. For pictures, AsyncImage loads in the
 // background with Root.Go, from an ImageCache (whose methods are also
 // safe from any goroutine) that downsamples and keeps them.
+//
+// # Data binding
+//
+// Experimental, new in 2.1: a Value is an observable value (Get, Set,
+// Subscribe), and binding keeps widgets and Values in step both ways,
+// so one settings struct of Values can drive a form and the rest of
+// the app:
+//
+//	dark := widget.NewValue(false)
+//	sw := widget.NewSwitch("Dark mode", nil)
+//	unbind := sw.BindOn(dark) // the switch shows dark; toggling it sets dark
+//	dark.Subscribe(func(on bool) { applyTheme(on) })
+//	defer unbind()
+//
+// The input widgets bind their main value with a Bind... method
+// (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected,
+// Slider.BindValue, SpinBox.BindValue, TextField.BindText,
+// TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem,
+// SegmentedControl.BindSelected, Tabs.BindSelected,
+// Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor,
+// ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition,
+// VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying,
+// Action.BindChecked, ListOf.BindItems, and Label.BindText one way),
+// which leaves the widget's On... callback to the app. Anything else
+// with an On... callback and a setter binds through the function Bind.
+// Every input widget's On... callback is called for the user's edits;
+// its doc says whether the program's setters call it too (most do not;
+// TextField.SetText does).
+//
+// The rules that keep this predictable, also for a view-model package
+// built on top: a binding shows the Value at once and after each
+// change; a user edit sets the Value before the widget's On...
+// callback runs; a subscriber or binding is never told of a change it
+// made itself, and edits a setter reports while a binding applies a
+// value are ignored, so bindings do not echo or loop; every binding and
+// subscription ends with the function it returns (nothing ends it when
+// a widget leaves the tree); and there is no global state. Values, like
+// widgets, belong to the UI goroutine: other goroutines change one with
+// Value.PostSet, which goes through Root.Post and keeps only the latest
+// of the updates waiting.
 //
 // # Zero values
 //

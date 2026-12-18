@@ -134,8 +134,13 @@ func TestBannerKeyboard(t *testing.T) {
 	if b.Hidden() {
 		t.Fatalf("Escape outside the banner closed it")
 	}
-	// Escape on one of its buttons closes it.
+	// Shift+Escape on one of its buttons is not Escape.
 	r.SetFocus(bannerButton(b, "Retry"))
+	press(r, window.KeyEscape, window.ModShift)
+	if b.Hidden() || closes != 0 {
+		t.Fatalf("Shift+Escape closed the banner: hidden %v closes %d", b.Hidden(), closes)
+	}
+	// Escape on one of its buttons closes it.
 	press(r, window.KeyEscape, 0)
 	if !b.Hidden() || closes != 1 {
 		t.Fatalf("Escape on Retry: hidden %v closes %d", b.Hidden(), closes)
@@ -276,6 +281,25 @@ func TestBannerPixels(t *testing.T) {
 			}
 			snapshot(t, r, "banner-rtl-"+strings.ReplaceAll(name, "/", "-"))
 		}
+	}
+}
+
+// Flex.Background, if set, replaces the tint; the edge keeps the
+// kind's colour.
+func TestBannerBackground(t *testing.T) {
+	b := NewBanner(BannerWarning, "Message")
+	b.Background = gfx.RGB(0x20, 0x60, 0xa0)
+	host := newTestHost(360, 80)
+	r := NewRoot(host, testTheme(t, Light))
+	r.SetContent(Column(b, Grow(box(10, 10), 1)).WithGap(0))
+	c := b.color(r.Theme())
+	fb := frameOf(r, host)
+	mid := int(b.WindowRect().H / 2)
+	if got := bannerPixel(fb, bannerEdge+3, mid); !colorNear(got, b.Background, 2) {
+		t.Errorf("background %v, want Flex.Background %v", got, b.Background)
+	}
+	if got := bannerPixel(fb, 1, mid); !colorNear(got, c, 2) {
+		t.Errorf("edge %v, want the kind's %v", got, c)
 	}
 }
 

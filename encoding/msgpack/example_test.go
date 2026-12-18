@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/msgpack"
+	"git.radon.win/radon/radlib-go/v2/encoding/msgpack"
 )
 
 type Reading struct {
@@ -18,9 +18,7 @@ type Reading struct {
 	At     time.Time `msgpack:"at"`
 }
 
-// Marshal and Unmarshal with struct tags. The examples have no
-// "// Output:" line while the package is a sketch; the expected output is
-// written as a comment at the end of each.
+// Marshal and Unmarshal with struct tags.
 func Example() {
 	at := time.Date(2026, 12, 9, 15, 4, 5, 0, time.UTC)
 	b, err := msgpack.Marshal(Reading{Sensor: "t1", Values: []float64{21.5, 22}, At: at})
@@ -34,7 +32,7 @@ func Example() {
 		log.Fatal(err)
 	}
 	fmt.Println(r.Sensor, r.Values, r.At.Format(time.RFC3339))
-	// Expected output:
+	// Output:
 	// 83a673656e736f72a27431a676616c75657392cb4035800000000000cb4036000000000000a26174d6ff6b196de5
 	// t1 [21.5 22] 2026-12-09T15:04:05Z
 }
@@ -55,8 +53,8 @@ func ExampleDecOptions() {
 	err := opts.Unmarshal(hostile, &v)
 	fmt.Println(err)
 	fmt.Println(errors.Is(err, msgpack.ErrTooLarge))
-	// Expected output:
-	// msgpack: array of 4294967295 elements exceeds MaxArrayElements (1000): msgpack: data exceeds a limit
+	// Output:
+	// msgpack: array of 4294967295 elements exceeds MaxArrayElements (1000) at offset 0: msgpack: data exceeds a limit
 	// true
 }
 
@@ -64,7 +62,7 @@ func ExampleDecOptions() {
 func ExampleEncOptions() {
 	b, _ := msgpack.EncOptions{CompactFloats: true}.Marshal([]float64{0.5, 0.1})
 	fmt.Printf("%x\n", b) // 0.5 as float 32, 0.1 as float 64
-	// Expected output:
+	// Output:
 	// 92ca3f000000cb3fb999999999999a
 }
 
@@ -95,68 +93,9 @@ func Example_ext() {
 	}
 	fmt.Printf("%x\n", b)
 	fmt.Printf("%#v\n", m["p"])
-	// Expected output:
+	// Output:
 	// 81a170d6010003fffc
 	// msgpack_test.Point{X:3, Y:-4}
-}
-
-// The low-level API: no reflection, no allocation in the loop.
-func ExampleWriter() {
-	var buf bytes.Buffer
-	w := msgpack.NewWriter(&buf)
-	w.WriteMapHeader(2)
-	w.WriteString("id")
-	w.WriteUint(7)
-	w.WriteString("tags")
-	w.WriteArrayHeader(2)
-	w.WriteString("a")
-	w.WriteString("b")
-	if err := w.Flush(); err != nil {
-		log.Fatal(err)
-	}
-
-	r := msgpack.NewReader(&buf)
-	n, _ := r.ReadMapHeader()
-	var key []byte
-	for i := 0; i < n; i++ {
-		key, _ = r.ReadStringBytes(key[:0])
-		switch string(key) {
-		case "id":
-			id, _ := r.ReadUint()
-			fmt.Println("id", id)
-		default:
-			r.Skip()
-		}
-	}
-	// Expected output:
-	// id 7
-}
-
-// Tokens for generic processing, such as a converter to JSON.
-func ExampleReader_Next() {
-	r := msgpack.NewReader(nil)
-	r.ResetBytes([]byte{0x92, 0x01, 0xa1, 'x'})
-	for {
-		tok, err := r.Next()
-		if err != nil {
-			break
-		}
-		fmt.Printf("%v len=%d uint=%d bytes=%q\n", tok.Type, tok.Len, tok.Uint, tok.Bytes)
-	}
-	// Expected output:
-	// array len=2 uint=0 bytes=""
-	// uint len=0 uint=1 bytes=""
-	// str len=1 uint=0 bytes="x"
-}
-
-// Append functions build messages in a reused buffer.
-func ExampleAppendInt() {
-	b := msgpack.AppendArrayHeader(nil, 2)
-	b = msgpack.AppendInt(b, -1)
-	b = msgpack.AppendInt(b, 300)
-	fmt.Printf("%x\n", b)
-	// Expected output:
-	// 92ffcd012c
 }
 
 // A stream of items, back to back.
@@ -173,7 +112,7 @@ func ExampleDecoder() {
 		}
 		fmt.Printf("%T %v\n", v, v)
 	}
-	// Expected output:
+	// Output:
 	// uint64 1
 	// string two
 }

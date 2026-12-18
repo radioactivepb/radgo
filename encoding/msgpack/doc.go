@@ -3,10 +3,6 @@
 // https://github.com/msgpack/msgpack/blob/master/spec.md (all formats,
 // extension types and the timestamp extension).
 //
-// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
-// functions are unimplemented: they panic or return an "unimplemented"
-// error (see Status below). Do not use it yet.
-//
 // MessagePack holds the same kinds of data as JSON (nil, booleans,
 // numbers, strings, arrays, maps) plus raw byte strings ("bin"),
 // timestamps and application-defined extension types, in fewer bytes and
@@ -119,9 +115,20 @@
 // (negative integers), float64, string, []byte, []any,
 // map[any]any (map[string]any with DecOptions.StringMaps), time.Time (the
 // timestamp extension), a registered type (DecOptions.ExtTypes) or Ext.
-// Bin map keys become ByteString, since Go maps cannot have []byte keys;
-// array, map and ext keys cannot go into a Go map and are an
-// [*UnmarshalTypeError] there.
+// Bin map keys become ByteString, since Go maps cannot have []byte keys,
+// and str keys are always string (also with OldSpec); array, map and ext
+// keys cannot go into a Go map and are an [*UnmarshalTypeError] there.
+// Keys that differ in MessagePack but are equal as Go values (0.0 and
+// -0.0, or two texts a TextUnmarshaler key type reads as one value) count
+// as duplicates.
+//
+// Map keys are matched to struct fields by exact name, then (unless
+// DecOptions.MatchCase) case-insensitively; integer keys match keyasint
+// fields. Map keys of a Go map type implementing
+// encoding.TextUnmarshaler (or TextMarshaler, when encoding) are read
+// from (or written as) str. A type error does not stop decoding: the
+// other fields and elements are still filled, and the first type error
+// is returned, as encoding/json does.
 //
 // # Extension types
 //
@@ -142,61 +149,37 @@
 // [EncOptions] to write such data, and in [DecOptions] to read it without
 // UTF-8 checks.
 //
-// # Low-level API
-//
-// For hot paths that must not allocate, [Writer] and the Append functions
-// write items one header or scalar at a time, and [Reader] reads them back
-// as typed values or as [Token]s whose byte payloads alias the Reader's
-// buffer. They check limits but not structure: the caller keeps track of
-// how many elements follow a header. Use them when profiling shows
-// reflection or allocation matters; Marshal and Unmarshal are simpler.
-//
 // # Limits
 //
-// Unmarshal, Decoder and Reader are bounded by [DecOptions.MaxDepth],
+// Unmarshal and Decoder are bounded by [DecOptions.MaxDepth],
 // [DecOptions.MaxArrayElements], [DecOptions.MaxMapPairs] and
 // [DecOptions.MaxAlloc]; zero means [DefaultMaxDepth],
 // [DefaultMaxArrayElements], [DefaultMaxMapPairs] and [DefaultMaxAlloc],
 // and there is no unlimited setting. A header that declares more elements
 // than the input holds fails before anything is allocated. Exceeding a
-// limit returns an error matching [ErrTooLarge].
+// limit returns an error matching [ErrTooLarge]. A [Decoder] also bounds
+// the bytes it buffers for one item ([Decoder.MaxItemSize]). Encoding
+// stops at 1000 levels of nesting, which catches cyclic values.
 //
 // # Concurrency
 //
-// Marshal, Unmarshal, Valid, the Append functions and the methods on
-// [EncOptions] and [DecOptions] keep no state and are safe for concurrent use, provided
-// [DecOptions.ExtTypes] is not modified while in use. An [Encoder],
-// [Decoder], [Reader] or [Writer] is used from one goroutine.
+// Marshal, Unmarshal, Valid and the methods on [EncOptions] and
+// [DecOptions] keep no state and are safe for concurrent use, provided
+// [DecOptions.ExtTypes] is not modified while in use. An [Encoder] or
+// [Decoder] is used from one goroutine.
 //
 // # Ownership
 //
 // Unmarshal and Decode copy what they keep: decoded strings, slices,
 // maps and [RawMessage] values never alias the input. Marshal returns a
-// new slice. The [Reader]'s [Token].Bytes and its Read...Bytes results
-// with a nil destination alias the Reader's buffer or input and are valid only until the next call; Unmarshaler
-// and ExtUnmarshaler methods receive bytes valid only during the call.
+// new slice. Unmarshaler and ExtUnmarshaler methods receive bytes valid
+// only during the call.
 //
 // # Status
 //
-// Experimental: API sketch only. No unimplemented function silently
-// does nothing:
-//
-//   - Implemented: AppendNil, AppendBool, NewReader, NewWriter,
-//     NewEncoder, NewDecoder, the SetOptions methods, Writer.Buffered,
-//     Reader.InputOffset, Decoder.Buffered, Type.String, the RawMessage
-//     methods and the error types' methods.
-//   - Panic with "msgpack: unimplemented" (no error result): Valid,
-//     Reader.IsNil, Reader.Reset, Reader.ResetBytes, Writer.Reset, and
-//     every other Append function (AppendInt, AppendUint, AppendFloat32,
-//     AppendFloat64, AppendString, AppendStringBytes, AppendBytes,
-//     AppendArrayHeader, AppendMapHeader, AppendStringHeader,
-//     AppendBinHeader, AppendExtHeader, AppendExt, AppendTime).
-//   - Return an error matching errors.ErrUnsupported: every other
-//     function and method (Marshal, Unmarshal, UnmarshalFirst, the
-//     EncOptions and DecOptions methods, Encoder.Encode, Decoder.Decode,
-//     Writer.Flush and every Writer.Write method, and every Reader method
-//     that reads, peeks or skips).
-//
-// Nothing has been checked against msgpack-test-suite or msgpack-python
-// yet (see DESIGN.md for the conformance plan).
+// Experimental: checked against all 85 cases (233 encodings) of
+// msgpack-test-suite, and fuzzed; the API may still change in 2.x.
+// Not yet compared with msgpack-python or another implementation on
+// generated data. There is no low-level token API (a Reader, a Writer
+// and Append functions for one header or scalar at a time) yet.
 package msgpack

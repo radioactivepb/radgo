@@ -2783,7 +2783,7 @@ func main() {
 func (a *App) Quit()
 ```
 
-Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed.
+Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed. Functions posted to the Roots and not yet run when RunApp returns never run, and tasks still running are cancelled.
 
 Experimental: new in 2.1.
 

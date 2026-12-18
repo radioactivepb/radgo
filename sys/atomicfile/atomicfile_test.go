@@ -381,3 +381,52 @@ func TestConcurrentWriters(t *testing.T) {
 	}
 	wantOnly(t, dir, "a")
 }
+
+func TestRenamePublishesPart(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "a.bin")
+	part := target + ".part"
+	if err := os.WriteFile(target, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(part, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename(part, target, &Options{Backup: true}); err != nil {
+		t.Fatal(err)
+	}
+	wantContent(t, target, "new")
+	wantContent(t, target+"~", "old")
+	wantOnly(t, dir, "a.bin", "a.bin~")
+	if runtime.GOOS != "windows" {
+		fi, err := os.Stat(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o640 {
+			t.Errorf("mode %v, want the old file's 0640", fi.Mode().Perm())
+		}
+	}
+}
+
+func TestRenameNewAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	part := filepath.Join(dir, "x.part")
+	if err := os.WriteFile(part, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename(part, dir, nil); !errors.Is(err, ErrNotRegular) {
+		t.Errorf("Rename over a folder: %v, want ErrNotRegular", err)
+	}
+	if err := Rename(dir, filepath.Join(dir, "y"), nil); !errors.Is(err, ErrNotRegular) {
+		t.Errorf("Rename of a folder: %v, want ErrNotRegular", err)
+	}
+	if err := Rename(filepath.Join(dir, "missing"), filepath.Join(dir, "y"), nil); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Rename of a missing file: %v, want ErrNotExist", err)
+	}
+	wantContent(t, part, "data")
+	if err := Rename(part, filepath.Join(dir, "x"), nil); err != nil {
+		t.Fatal(err)
+	}
+	wantOnly(t, dir, "x")
+}

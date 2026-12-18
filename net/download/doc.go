@@ -1,0 +1,69 @@
+// Package download fetches a URL into a local file over net/http, so that
+// an interrupted download resumes where it stopped, a damaged one is never
+// published, and the user sees how far it got.
+//
+//	res, err := download.File(ctx, "https://example.org/big.iso", "/home/me/Downloads/big.iso", &download.Options{
+//		Integrity: "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+//		OnProgress: func(p download.Progress) {
+//			fmt.Printf("%d of %d bytes, %.0f B/s\n", p.Done, p.Total, p.Rate)
+//		},
+//	})
+//
+// The data is written to the target's name plus ".part" and moved into
+// place with sys/atomicfile's Rename once it is complete and verified, so
+// the target is either missing (or its old contents) or the whole verified
+// file. A failed or cancelled download keeps its ".part" file; the next
+// call for the same target picks it up and asks the server for the rest
+// with a Range request (RFC 9110, section 14). The response's validator,
+// a strong ETag or else Last-Modified, is kept next to it in a small
+// ".part.meta" file and sent as If-Range, so a file that changed on the
+// server is downloaded again from the start instead of being spliced onto
+// old bytes. A server without a validator gets no resume: the download
+// starts over.
+//
+// Network errors and transient statuses (408, 429, 5xx) are retried with
+// net/retry, honouring Retry-After; each retry resumes from the bytes
+// already written, and the backoff starts over whenever an attempt made
+// progress. Options.Limiter caps the bandwidth (a net/retry Limiter, so
+// one limiter can be shared by several downloads), and Options.OnProgress
+// reports bytes, rate and estimated time left.
+//
+// Verification is by Subresource Integrity metadata (web/sri, such as
+// "sha384-..."), by any hash.Hash and expected sum, or both. The hashes
+// are fed as the data arrives (and from the ".part" file on resume), so
+// there is no second read of the file. A file that fails verification is
+// deleted with its ".part" file.
+//
+// ToDir names the file from the response: the Content-Disposition
+// filename (RFC 6266, with RFC 8187 filename* preferred), else the last
+// segment of the URL path, made safe by SafeName and numbered "name (1).ext"
+// when the folder already has one. ParseDisposition and SafeName are
+// exported for apps that choose the name themselves.
+//
+// Requests ask for "Accept-Encoding: identity", so the file holds the
+// bytes the server sends and byte offsets mean the same on every attempt.
+// A server that still answers with a Content-Encoding (a .tar.gz served
+// as "Content-Encoding: gzip") gets those bytes saved as they are.
+//
+// Only one download may write a target at a time: the ".part" file is
+// locked with sys/flock, and a second download of the same target fails
+// with ErrBusy instead of mixing data.
+//
+// # Limits
+//
+// A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused,
+// from its Content-Length when the server sends one and otherwise when
+// the data passes the limit. The ".part.meta" file is read only up to
+// 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength
+// bytes, and SafeName keeps names to 255 bytes.
+//
+// # Status
+//
+// Experimental: new in 2.1 (radlib #478). Tested on Linux against
+// in-process net/http servers (httptest on loopback), including dropped
+// connections, changed files, servers that ignore Range and Retry-After;
+// not yet run against real servers, CDNs or proxies. The Windows and macOS
+// paths (file locking, rename) are compile-checked only. Segmented
+// (parallel) downloads and a seekable reader over Range requests are
+// later slices.
+package download

@@ -118,6 +118,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/dataurl`](../net/dataurl) | decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving-base64 (the Infra Standard's base64 used by data: URLs and atob). |
 | [`net/dnsmsg`](../net/dnsmsg) | builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484). |
 | [`net/doh`](../net/doh) | is a DNS-over-HTTPS stub resolver (RFC 8484). |
+| [`net/download`](../net/download) | fetches a URL into a local file over net/http, so that an interrupted download resumes where it stopped, a damaged one is never published, and the user sees how far it got. |
 | [`net/dtls`](../net/dtls) | implements DTLS 1.2 (RFC 6347) clients and servers on the standard library's cryptography, with the extensions WebRTC needs: use_srtp (RFC 5764) with keying material export (RFC 5705), extended master secret (RFC 7627, required by default), ALPN and mutual certificate authentication. |
 | [`net/ftp`](../net/ftp) | is an FTP and FTPS client (RFC 959, RFC 2228 and RFC 4217 for TLS, RFC 2428 for EPSV and EPRT, RFC 3659 for SIZE, MDTM and REST). |
 | [`net/hpack`](../net/hpack) | implements HPACK header compression for HTTP/2 (RFC 7541), plus the prefixed-integer and Huffman primitives that QPACK (RFC 9204) shares with it. |

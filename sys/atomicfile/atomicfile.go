@@ -23,6 +23,10 @@
 // the rename (an atomic step on every supported file system) is the only
 // moment the file changes, and it is durable when Commit returns.
 //
+// A file that is written over a longer time and must survive a restart
+// first, such as a download's ".part" file, is published with Rename,
+// which does the same steps for a file the caller wrote itself.
+//
 // # What is kept
 //
 // When the target exists, the new file gets its permission bits (on
@@ -78,7 +82,7 @@ import (
 	"path/filepath"
 )
 
-// Options configure WriteFile and Create. A nil *Options means all
+// Options configure WriteFile, Create and Rename. A nil *Options means all
 // defaults.
 type Options struct {
 	// Perm is the permission of a file that does not exist yet, before
@@ -115,6 +119,77 @@ func WriteFile(name string, data []byte, o *Options) error {
 		return err
 	}
 	return f.Commit()
+}
+
+// Rename puts the finished file src in place of the file name
+// atomically, as Commit does for a File: it syncs src, gives it the
+// permissions (and owner, on Unix, where allowed) of an existing name,
+// makes the backup if o asks for one, renames src over name and syncs the
+// folder. It is for files that must outlive the process before they are
+// published, such as a download's ".part" file that a later run resumes;
+// for anything else Create is simpler. src must be a regular file on the
+// same file system as name (after following symbolic links at name),
+// usually in the same folder; otherwise the rename fails and nothing
+// changes; a symbolic link at src is refused. o.Perm is not used: src keeps its own permissions when name
+// does not exist.
+//
+// When Rename returns nil, src is gone and name has its contents, on
+// disk. When it returns an error, name is unchanged (unless the error is
+// from the final folder sync) and src is left where it was. Rename returns
+// ErrNotRegular if name exists and is not a regular file.
+func Rename(src, name string, o *Options) error {
+	var opt Options
+	if o != nil {
+		opt = *o
+	}
+	target, err := resolve(name)
+	if err != nil {
+		return fmt.Errorf("atomicfile: %w", err)
+	}
+	old, err := os.Stat(target)
+	switch {
+	case err == nil:
+		if !old.Mode().IsRegular() {
+			return fmt.Errorf("%w: %s", ErrNotRegular, target)
+		}
+	case errors.Is(err, fs.ErrNotExist):
+		old = nil
+	default:
+		return fmt.Errorf("atomicfile: %w", err)
+	}
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return fmt.Errorf("atomicfile: %w", err)
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s", ErrNotRegular, src)
+	}
+	f, err := os.OpenFile(src, os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("atomicfile: %w", err)
+	}
+	if old != nil {
+		_ = f.Chmod(keepOwner(f, old))
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("atomicfile: %w", err)
+	}
+	if opt.Backup && old != nil {
+		if err := makeBackup(target, old); err != nil {
+			return fmt.Errorf("atomicfile: backup: %w", err)
+		}
+	}
+	if err := replace(src, target); err != nil {
+		return fmt.Errorf("atomicfile: %w", err)
+	}
+	if err := syncDir(filepath.Dir(target)); err != nil {
+		return fmt.Errorf("atomicfile: %w", err)
+	}
+	return nil
 }
 
 // File is a replacement for a target file that is being written. Write to

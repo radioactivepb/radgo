@@ -41,3 +41,23 @@ func joinGroup(c *net.UDPConn, ifi *net.Interface, group netip.Addr, v6 bool) er
 	}
 	return serr
 }
+
+// setMulticastInterface makes c send its multicast through ifi.
+func setMulticastInterface(c *net.UDPConn, ifi *net.Interface, v6 bool) error {
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var serr error
+	err = rc.Control(func(fd uintptr) {
+		if v6 {
+			serr = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IPV6, syscall.IPV6_MULTICAST_IF, ifi.Index)
+			return
+		}
+		serr = syscall.SetsockoptIPMreqn(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, &syscall.IPMreqn{Ifindex: int32(ifi.Index)})
+	})
+	if err != nil {
+		return err
+	}
+	return serr
+}

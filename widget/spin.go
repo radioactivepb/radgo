@@ -27,7 +27,8 @@ type SpinBox struct {
 	Step     float64 // 0 means 1
 	// Decimals is how many digits after the point it shows; values are
 	// rounded to it. NewSpinBox rounds its value with Decimals at 0, so
-	// set Decimals and then call SetValue to keep a fraction.
+	// set Decimals and then call SetValue to keep a fraction. Values
+	// round to at most 15 places, the most a float64 holds.
 	Decimals int
 	// LocaleFormat shows the value the way the locale writes numbers
 	// (digits, decimal and grouping separators, minus sign and its
@@ -97,9 +98,16 @@ func (s *SpinBox) clampValue(v float64) float64 {
 	if math.IsNaN(v) {
 		v = s.Min
 	}
-	v = clamp(v, min(s.Min, s.Max), max(s.Min, s.Max))
-	p := math.Pow(10, float64(max(0, s.Decimals)))
-	return math.Round(v*p) / p
+	lo, hi := min(s.Min, s.Max), max(s.Min, s.Max)
+	v = clamp(v, lo, hi)
+	// Round to Decimals places only where v*10^Decimals is finite: past
+	// that v has no fractional digits left to round. Decimals past 15
+	// add no float64 digits, so they are capped there (#220).
+	p := math.Pow(10, float64(min(max(0, s.Decimals), 15)))
+	if r := math.Round(v*p) / p; !math.IsInf(r, 0) && !math.IsNaN(r) {
+		v = clamp(r, lo, hi)
+	}
+	return v
 }
 
 func (s *SpinBox) format(v float64) string {

@@ -70,6 +70,15 @@
 // Actions are new in 2.1 and tested headless; in the macOS menu bar and
 // with real screen readers they are not yet tried on a machine.
 //
+// A Keymap makes actions' shortcuts user-editable: a ShortcutEditor
+// records new shortcuts, marks shortcuts two actions share and resets
+// them to the defaults, and Keymap.State and Restore keep the user's
+// changes as a SavedKeymap, plain data for the app's settings (see
+// ExampleKeymap). Recorded shortcuts use Primary for Command on macOS
+// and Control elsewhere. Status: experimental, new in 2.1, tested
+// headless; recording has not been tried on a real desktop (an input
+// method or the macOS menu bar may take some key presses first).
+//
 // # Writing widgets
 //
 // Widgets embed Base, which holds the tree links, the widget's rectangle

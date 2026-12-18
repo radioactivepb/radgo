@@ -823,10 +823,8 @@ func (t *Tree[N]) Access(c *AccessContext) {
 	if tb := t.table; tb != nil {
 		// The rows of a TreeTable: table rows, with the tree's levels
 		// and expansion; the table node holds the header.
+		// MultiSelect goes on the table node (Table.Access).
 		c.Node.Role = a11y.RoleNone
-		if t.Multi {
-			c.Node.States |= a11y.MultiSelect
-		}
 		role, name = a11y.RoleTableRow, tb.rowText
 	}
 	t.accessRows(c, role, name, func(i int, n *a11y.Node) {
@@ -1006,6 +1004,10 @@ func moved(r gfx.Rect, dx, dy float64) gfx.Rect { r.X += dx; r.Y += dy; return r
 // Access describes the Table to assistive technology (Accessible).
 func (t *Table) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTable
+	if t.tree != nil && t.list != nil && t.list.Multi {
+		// A TreeTable's rows node has no role; the table carries it.
+		c.Node.States |= a11y.MultiSelect
+	}
 	h := t.headerH()
 	for _, i := range t.ord() {
 		if !t.shown(i) {

@@ -32,7 +32,7 @@ func TestTableReorderColumnsDrag(t *testing.T) {
 	var sorts []int
 	var orders [][]int
 	tb.OnSort = func(col int, _ bool) { sorts = append(sorts, col) }
-	tb.OnColumnOrder = func(o []int) { orders = append(orders, o) }
+	tb.OnColumnsChange = func() { orders = append(orders, tb.ColumnOrder()) }
 	r, _ := newTestRoot(t, 400, 300, tb)
 	r.Frame()
 	h := tb.headerH()
@@ -41,7 +41,7 @@ func TestTableReorderColumnsDrag(t *testing.T) {
 	treeTableDrag(r, treeTableColMid(tb, 0), treeTableColMid(tb, 2)+20, h/2)
 	r.Frame()
 	if want := []int{1, 2, 0}; !slices.Equal(tb.ColumnOrder(), want) || len(orders) != 1 || !slices.Equal(orders[0], want) {
-		t.Fatalf("order %v, OnColumnOrder %v; want %v once", tb.ColumnOrder(), orders, want)
+		t.Fatalf("order %v, OnColumnsChange orders %v; want %v once", tb.ColumnOrder(), orders, want)
 	}
 	if len(sorts) != 0 {
 		t.Errorf("a move sorted %v", sorts)
@@ -372,5 +372,80 @@ func TestTreeTableRTLAndHidden(t *testing.T) {
 	r.Frame()
 	if x := tt.tree.colStart(); !math.IsInf(x, 1) {
 		t.Errorf("hidden tree column starts at %v", x)
+	}
+}
+
+func TestTableResizeAfterReorder(t *testing.T) {
+	tb := tableCellsTable(2)
+	tb.ReorderColumns = true
+	changes := 0
+	tb.OnColumnsChange = func() { changes++ }
+	r, _ := newTestRoot(t, 400, 300, tb)
+	r.Frame()
+	tb.MoveColumn(1, 0) // Size, Name, Kind
+	r.Frame()
+	if changes != 0 {
+		t.Errorf("MoveColumn called OnColumnsChange %d times", changes)
+	}
+	h := tb.headerH()
+	// Size's end edge is where Size ends on screen, not where the
+	// column after it by index starts.
+	x := tb.colX(1) + tb.widths[1]
+	if got := tb.edgeAt(x); got != 1 {
+		t.Fatalf("edge at %v is column %d, want 1", x, got)
+	}
+	treeTableDrag(r, x, x+30, h/2)
+	r.Frame()
+	if tb.widths[1] != 110 || tb.Columns[1].Width != 110 {
+		t.Errorf("Size width %v (Columns %v), want 110", tb.widths[1], tb.Columns[1].Width)
+	}
+	if tb.widths[2] != 100 {
+		t.Errorf("Kind width %v, want 100", tb.widths[2])
+	}
+	// An edge drag reports each width it passes through.
+	if !slices.Equal(tb.ColumnOrder(), []int{1, 0, 2}) || changes == 0 {
+		t.Errorf("order %v, %d changes; want [1 0 2] and some", tb.ColumnOrder(), changes)
+	}
+}
+
+func TestTreeTableSetExpandedCells(t *testing.T) {
+	tt := treeTableNew()
+	r, _ := newTestRoot(t, 500, 300, tt)
+	tt.Tree().SetExpanded(0, true)
+	r.Frame()
+	face := r.theme.Body()
+	old := tt.cellLayout(face, 2, 1, 60) // node 2
+	if tt.Cell(2, 1) != "n2c1" {
+		t.Fatalf("row 2 cell %q", tt.Cell(2, 1))
+	}
+	// Expanding by code shifts node 2 down; row 2 is node 3 now and its
+	// cached layout must go.
+	tt.Tree().SetExpanded(1, true)
+	r.Frame()
+	if tt.Cell(2, 1) != "n3c1" || tt.Cell(3, 1) != "n2c1" {
+		t.Fatalf("rows 2, 3 read %q, %q", tt.Cell(2, 1), tt.Cell(3, 1))
+	}
+	if l := tt.cellLayout(face, 2, 1, 60); l == old {
+		t.Error("row 2 kept node 2's cell layout after SetExpanded")
+	}
+	if got := tt.rowText(2); got != "n3c0, n3c1, n3c2" {
+		t.Errorf("row 2 reads %q", got)
+	}
+}
+
+func TestTreeTableMultiSelectAccess(t *testing.T) {
+	tt := treeTableNew()
+	tt.Tree().Multi = true
+	r, _ := newTestRoot(t, 500, 300, tt)
+	r.Frame()
+	tree := r.AccessTree("tt")
+	tn := find(tree, a11y.RoleTable, "")
+	if tn == nil || tn.States&a11y.MultiSelect == 0 {
+		t.Fatalf("table node %+v lacks MultiSelect\n%s", tn, dump(tree))
+	}
+	for _, n := range tree.Nodes {
+		if n.Role == a11y.RoleNone && n.States&a11y.MultiSelect != 0 {
+			t.Errorf("rows node %+v has MultiSelect", n)
+		}
 	}
 }

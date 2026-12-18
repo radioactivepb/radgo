@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // wrapBox returns an empty widget of a fixed size.
@@ -251,5 +252,60 @@ func TestToolbarOverflowCustomItemAndChildren(t *testing.T) {
 	}
 	if strings.Join(labels, ",") != "Find,Zoom,Extra" {
 		t.Errorf("menu %v", labels)
+	}
+}
+
+// narrowOverflowWidth returns a toolbar width with room for the More
+// button and about three of overflowToolbar's items.
+func narrowOverflowWidth(t *testing.T) int {
+	tb, bs, _, _ := overflowToolbar(t, 600)
+	step := bs[1].Rect().X - bs[0].Rect().X
+	return int(tb.Padding.H() + 3.5*step + bs[0].Rect().W)
+}
+
+func TestToolbarOverflowTakesFocus(t *testing.T) {
+	narrow := narrowOverflowWidth(t)
+	tb, bs, r, _ := overflowToolbar(t, 600)
+	italic := bs[4]
+	italic.Focus()
+	if r.Focus() != Widget(italic) {
+		t.Fatalf("focus %T before the resize", r.Focus())
+	}
+	host := r.host.(*testHost)
+	host.w = narrow
+	r.Handle(window.ResizeEvent{Width: host.w, Height: host.h})
+	r.Layout()
+	if !italic.Rect().Empty() {
+		t.Fatalf("Italic still placed at %v in %d px", italic.Rect(), narrow)
+	}
+	if r.Focus() != Widget(tb.more) {
+		t.Errorf("focus on %T after its item overflowed, want the More button", r.Focus())
+	}
+	// A kept item keeps the focus.
+	bs[0].Focus()
+	r.Layout()
+	if r.Focus() != Widget(bs[0]) {
+		t.Errorf("focus left a kept item: %T", r.Focus())
+	}
+}
+
+func TestToolbarOverflowArrowsSkipHidden(t *testing.T) {
+	tb, bs, r, _ := overflowToolbar(t, narrowOverflowWidth(t))
+	cut, paste, italic := bs[0], bs[2], bs[4]
+	if !italic.Rect().Empty() || paste.Rect().Empty() {
+		t.Fatalf("Italic %v, Paste %v", italic.Rect(), paste.Rect())
+	}
+	paste.Focus()
+	press(r, window.KeyRight, 0)
+	if r.Focus() != Widget(tb.more) {
+		t.Fatalf("Right from Paste: focus %T, want the More button past the overflowed items", r.Focus())
+	}
+	press(r, window.KeyRight, 0)
+	if r.Focus() != Widget(cut) {
+		t.Errorf("Right from More: focus %T, want Cut", r.Focus())
+	}
+	press(r, window.KeyLeft, 0)
+	if r.Focus() != Widget(tb.more) {
+		t.Errorf("Left from Cut: focus %T, want More", r.Focus())
 	}
 }

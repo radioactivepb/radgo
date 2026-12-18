@@ -18,10 +18,11 @@ const (
 	FitNone               // natural size, centered
 )
 
-// Image shows a picture. Its natural size is the picture's size in
-// logical pixels (device pixels divided by Scale), shrunk to fit the
-// space it is given. The zero Image is usable and shows nothing until
-// SetImage.
+// Image shows a picture, or an animated GIF, APNG or WebP
+// (SetAnimation, DecodeAnimation). Its natural size is the picture's
+// size in logical pixels (device pixels divided by Scale), shrunk to
+// fit the space it is given. The zero Image is usable and shows nothing
+// until SetImage.
 type Image struct {
 	Base
 	src *gfx.Surface
@@ -38,6 +39,9 @@ type Image struct {
 	zoom  float64   // 0 means 1
 	pan   gfx.Point // the zoomed picture's offset from centred
 	zoom0 float64   // the zoom when the pinch began
+
+	play   *imageAnim // the animation SetAnimation plays, if any
+	paused bool
 }
 
 // MaxZoom is the largest zoom a pinch gives an Image.
@@ -148,8 +152,10 @@ func NewImage(img image.Image) *Image {
 }
 
 // SetImage replaces the picture; nil shows nothing. A *gfx.Surface is
-// used as it is, without a copy; other images are converted.
+// used as it is, without a copy; other images are converted. It ends
+// an animation SetAnimation started.
 func (im *Image) SetImage(img image.Image) {
+	im.stopAnim()
 	switch v := img.(type) {
 	case nil:
 		im.src = nil
@@ -201,4 +207,5 @@ func (im *Image) Paint(p *Painter) {
 	p.Clip(r)
 	p.Canvas.DrawImage(im.src, dst)
 	p.Restore()
+	im.paintedAnim()
 }

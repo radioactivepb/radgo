@@ -2,6 +2,13 @@
 // such as example://open/42) and file types, finds out which program
 // handles them, and opens URLs and files with their handlers.
 //
+// It also gives file managers, downloaders and other programs that show
+// files the two commands around them: an "Open with" menu (Handlers and
+// HandlersForFile list the programs for a type, default first; OpenWith
+// starts the chosen one) and "Show in folder" (Reveal opens the file
+// manager with the files selected: FileManager1.ShowItems over D-Bus on
+// Linux, NSWorkspace on macOS, SHOpenFolderAndSelectItems on Windows).
+//
 // On Linux and the BSDs it follows the freedesktop.org specifications: a
 // desktop entry in ~/.local/share/applications lists the types, a
 // shared-mime-info package defines new file types by extension, and
@@ -46,6 +53,15 @@
 // yet checked on a real machine: the list of registry changes is tested on
 // every system, but the registry calls themselves have only been compiled
 // and vetted, not run on Windows. It is on the 2.1 smoke list.
+//
+// Handlers, HandlersForFile, OpenWith and Reveal (added in 2.1) are not
+// yet checked on real desktops. On Linux they are tested against desktop
+// files and mimeapps.list in temporary folders, stand-in programs, and a
+// fake file manager on a private D-Bus; Reveal's portal step is tested
+// only when no portal answers, and no real file manager has been driven.
+// The macOS (Launch Services, open -b, NSWorkspace) and Windows
+// (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems)
+// code has only been compiled and vetted, not run.
 package assoc
 
 import (

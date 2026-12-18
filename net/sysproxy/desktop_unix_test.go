@@ -80,6 +80,7 @@ func TestSysproxyPortalProxy(t *testing.T) {
 		{[]string{"http://p:1", "direct://"}, "http://p:1", true},
 		{[]string{"socks4://s:1", "socks://s:2"}, "socks5://s:2", true},
 		{[]string{"direct://"}, "direct", false},
+		{[]string{"direct://", "http://p:1"}, "direct", false},
 		{nil, "direct", false},
 	} {
 		p, ok := portalProxy(c.list)

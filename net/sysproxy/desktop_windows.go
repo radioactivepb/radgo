@@ -29,6 +29,8 @@ const (
 	autoProxyConfigURL          = 0x2
 	autoDetectTypeDHCP          = 0x1
 	autoDetectTypeDNSA          = 0x2
+
+	errorWinHTTPLoginFailure = 12015 // ERROR_WINHTTP_LOGIN_FAILURE
 )
 
 // WINHTTP_CURRENT_USER_IE_PROXY_CONFIG
@@ -100,14 +102,23 @@ func openDesktop(ctx context.Context, getenv func(string) string, timeout time.D
 }
 
 // openSession opens the WinHTTP session for PAC look-ups on first use.
+// The common case, an open session, takes only the read lock: a slow
+// WinHttpGetProxyForUrl call holds the read lock, and a pending write
+// lock would make every later look-up wait behind it.
 func (d *winDesktop) openSession() uintptr {
+	d.mu.RLock()
+	h, closed := d.session, d.closed
+	d.mu.RUnlock()
+	if h != 0 || closed {
+		return h
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.session != 0 || d.closed {
 		return d.session
 	}
 	agent, _ := syscall.UTF16PtrFromString("radlib sysproxy")
-	h, _, _ := procWinHttpOpen.Call(uintptr(unsafe.Pointer(agent)), winhttpAccessTypeNoProxy, 0, 0, 0)
+	h, _, _ = procWinHttpOpen.Call(uintptr(unsafe.Pointer(agent)), winhttpAccessTypeNoProxy, 0, 0, 0)
 	if h != 0 {
 		t := uintptr(d.timeout)
 		procWinHttpSetTimeouts.Call(h, t, t, t, t)
@@ -117,12 +128,9 @@ func (d *winDesktop) openSession() uintptr {
 }
 
 // autoProxy asks WinHTTP to evaluate the PAC script or WPAD for u. It
-// runs on its own goroutine so ctx can end the wait; WinHTTP's own
-// timeouts end the call.
+// runs on its own goroutine, opening the session included, so ctx can end
+// the wait whatever the locks do; WinHTTP's own timeouts end the call.
 func (d *winDesktop) autoProxy(ctx context.Context, ie ieSettings, u *url.URL) (*url.URL, bool) {
-	if d.openSession() == 0 {
-		return nil, false
-	}
 	type result struct {
 		p  *url.URL
 		ok bool
@@ -130,6 +138,10 @@ func (d *winDesktop) autoProxy(ctx context.Context, ie ieSettings, u *url.URL) (
 	ch := make(chan result, 1)
 	target := requestURL(u)
 	go func() {
+		if d.openSession() == 0 {
+			ch <- result{}
+			return
+		}
 		d.mu.RLock()
 		defer d.mu.RUnlock()
 		if d.session == 0 {
@@ -147,20 +159,25 @@ func (d *winDesktop) autoProxy(ctx context.Context, ie ieSettings, u *url.URL) (
 			o.flags |= autoProxyAutoDetect
 			o.autoDetectFlags = autoDetectTypeDHCP | autoDetectTypeDNSA
 		}
-		o.autoLogon = 1
 		t, err := syscall.UTF16PtrFromString(target)
 		if err != nil {
 			ch <- result{}
 			return
 		}
+		// As Microsoft recommends: without the user's credentials first,
+		// and with them only when the PAC server asks for a login.
 		var info proxyInfo
-		r, _, _ := procWinHttpGetProxyForUrl.Call(d.session, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(&o)), uintptr(unsafe.Pointer(&info)))
+		r, _, errno := procWinHttpGetProxyForUrl.Call(d.session, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(&o)), uintptr(unsafe.Pointer(&info)))
+		if r == 0 && errno == syscall.Errno(errorWinHTTPLoginFailure) {
+			o.autoLogon = 1
+			r, _, _ = procWinHttpGetProxyForUrl.Call(d.session, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(&o)), uintptr(unsafe.Pointer(&info)))
+		}
 		if r == 0 {
 			ch <- result{}
 			return
 		}
 		list, bypassList := takeString(info.proxy), takeString(info.proxyBypass)
-		if info.accessType != winhttpAccessTypeNamedProxy || parseBypass(bypassList).match(u) {
+		if info.accessType != winhttpAccessTypeNamedProxy || parseBypass(bypassList).matchExact(u) {
 			ch <- result{nil, true}
 			return
 		}
@@ -187,7 +204,7 @@ func (d *winDesktop) proxy(ctx context.Context, u *url.URL) (*url.URL, bool) {
 	if ie.proxy == "" {
 		return nil, false
 	}
-	if parseBypass(ie.bypass).match(u) {
+	if parseBypass(ie.bypass).matchExact(u) {
 		return nil, true
 	}
 	return winProxy(ie.proxy, u), true
@@ -200,6 +217,8 @@ func (d *winDesktop) status() Status {
 	return Status{}
 }
 
+// close waits for WinHttpGetProxyForUrl calls in flight, which hold the
+// read lock; WinHTTP's timeouts (Options.Timeout) bound them.
 func (d *winDesktop) close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -17,10 +17,10 @@ client := &http.Client{Transport: &http.Transport{Proxy: r.Proxy}}
 Where the settings come from:
 
 - Linux and the BSDs: on a KDE Plasma session (XDG\_CURRENT\_DESKTOP names KDE) a manual or environment\-variable proxy from KDE's own settings (kioslaverc). Otherwise the XDG desktop portal's ProxyResolver (org.freedesktop.portal.ProxyResolver), which follows GNOME's settings and evaluates PAC scripts where the desktop can.
-- Windows: the current user's settings (WinHTTP's view of the Internet Options); a PAC script or WPAD is evaluated by Windows itself (WinHttpGetProxyForUrl).
+- Windows: the current user's settings (WinHTTP's view of the Internet Options); a PAC script or WPAD is evaluated by Windows itself (WinHttpGetProxyForUrl). Windows' bypass list is matched as Windows does: "example.com" is that host only, not its subdomains as with KDE and NO\_PROXY.
 - macOS: not read yet; the environment only.
 
-When the desktop names no proxy for a request, it falls back to [net/http.ProxyFromEnvironment](<https://pkg.go.dev/net/http/#ProxyFromEnvironment>) (which reads the variables once per process). Loopback hosts (localhost, 127.0.0.1, ::1) are never proxied.
+When the desktop names no proxy for a request, it falls back to [net/http.ProxyFromEnvironment](<https://pkg.go.dev/net/http/#ProxyFromEnvironment>) (which reads the variables once per process). The portal's "direct://" counts as naming none, so a host in GNOME's ignore\-hosts still gets HTTP\_PROXY when that is set. Loopback hosts (localhost, 127.0.0.1, ::1) are never proxied.
 
 Settings are read again as they change: KDE's file when its time stamp changes, Windows' settings and the portal on every request. There is no change notification.
 
@@ -123,7 +123,7 @@ New returns a Resolver for the current user's desktop. ctx bounds only connectin
 func (r *Resolver) Close() error
 ```
 
-Close releases the desktop connection (the session bus on Linux, the WinHTTP session on Windows). Proxy keeps working afterwards without it.
+Close releases the desktop connection (the session bus on Linux, the WinHTTP session on Windows). Proxy keeps working afterwards without it. On Windows, Close waits for PAC look\-ups in flight, which WinHTTP's own timeouts (set from Options.Timeout) bound.
 
 <a name="Resolver.Proxy"></a>
 ### func (\*Resolver) Proxy

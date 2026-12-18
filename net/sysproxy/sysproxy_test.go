@@ -84,6 +84,28 @@ func TestSysproxyBypass(t *testing.T) {
 	}
 }
 
+// Windows' bypass list: "example.com" is that host only; the other forms
+// match as for KDE and NO_PROXY.
+func TestSysproxyBypassExact(t *testing.T) {
+	b := parseBypass("example.com;*.corp.example;.sub.org;<local>")
+	for _, c := range []struct {
+		u    string
+		want bool
+	}{
+		{"http://example.com/", true},
+		{"http://EXAMPLE.com./", true},
+		{"http://a.example.com/", false},
+		{"http://a.corp.example/", true},
+		{"http://x.sub.org/", true},
+		{"http://intranet/", true},
+		{"http://other.com/", false},
+	} {
+		if got := b.matchExact(sysproxyURL(t, c.u)); got != c.want {
+			t.Errorf("matchExact(%s) = %v, want %v", c.u, got, c.want)
+		}
+	}
+}
+
 // KConfig flags on the group header are ignored; a subgroup is not the
 // group.
 func TestSysproxyKDEGroupFlags(t *testing.T) {

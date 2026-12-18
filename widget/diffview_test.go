@@ -80,7 +80,7 @@ func TestDiffViewUnifiedRows(t *testing.T) {
 	// The replaced Println line: only the changed words are marked.
 	var del, ins *diffShown
 	for i := range d.hunks[0].lines {
-		l := &d.hunks[0].lines[i]
+		l := d.lineWords(diffKey{0, i})
 		if strings.Contains(l.text, "hello") && l.op == diff.Delete {
 			del = l
 		}
@@ -111,6 +111,7 @@ func TestDiffViewWholeLineChange(t *testing.T) {
 	if err := d.SetTexts("alpha beta\n", "gamma delta\n", nil); err != nil {
 		t.Fatal(err)
 	}
+	d.lineWords(diffKey{0, 1})
 	ls := d.hunks[0].lines
 	if len(ls) != 2 || !ls[0].wholeChange || !ls[1].wholeChange || ls[0].words != nil {
 		t.Fatalf("lines = %+v", ls)
@@ -346,6 +347,48 @@ func TestDiffViewMenu(t *testing.T) {
 	}
 }
 
+// A left click names no hunk for the menu: after one on hunk 0, the
+// keyboard's current change in hunk 1 is what the hunk actions get.
+func TestDiffViewMenuHunkFollowsCurrentChange(t *testing.T) {
+	d, r := diffViewSetup(t)
+	var hunkGot []DiffLine
+	d.HunkActions = []DiffAction{{Label: "Stage Hunk", Run: func(l []DiffLine) { hunkGot = l }}}
+	r.Layout()
+	runHunk := func() {
+		t.Helper()
+		hunkGot = nil
+		for _, it := range d.Menu() {
+			if it.Label == "Stage Hunk" {
+				it.Action()
+				return
+			}
+		}
+		t.Fatalf("no Stage Hunk in %v", diffViewLabels(d.Menu()))
+	}
+	x, y := diffViewRowPoint(d, diffViewRowOf(d, "\tfmt.Println(\"bye\")"), 300)
+	diffViewClick(r, x, y, window.ButtonLeft, 0)
+	r.SetFocus(d)
+	press(r, window.KeyEscape, 0)
+	d.SetCurrentChange(1)
+	runHunk()
+	if len(hunkGot) == 0 || hunkGot[0].Hunk != 1 {
+		t.Fatalf("after a left click and F7 the hunk action got %+v, want hunk 1", hunkGot)
+	}
+	// A right click names its hunk, until the current change moves.
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: true, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: false, X: x, Y: y})
+	runHunk()
+	if len(hunkGot) == 0 || hunkGot[0].Hunk != 0 {
+		t.Fatalf("after a right click the hunk action got %+v, want hunk 0", hunkGot)
+	}
+	d.PrevChange()
+	d.NextChange()
+	runHunk()
+	if len(hunkGot) == 0 || hunkGot[0].Hunk != d.rows[d.changes[d.CurrentChange()].first].hunk {
+		t.Fatalf("after stepping the hunk action got %+v", hunkGot)
+	}
+}
+
 func diffViewLabels(items []*MenuItem) []string {
 	var out []string
 	for _, it := range items {
@@ -567,4 +610,127 @@ func TestDiffViewDetached(t *testing.T) {
 		t.Fatalf("menu %v", diffViewLabels(items))
 	}
 	d.Copy() // no root: nothing to do
+}
+
+// Word diffs run only for painted lines, each within diffWordWork: a
+// diff of many long replaced lines is shown at once, and a pair whose
+// word diff runs out of work is tinted whole.
+func TestDiffViewWordDiffBounded(t *testing.T) {
+	const n = 2000
+	var o, w strings.Builder
+	for i := range n {
+		// Lines of one-letter words in different orders: many matches,
+		// many differences, the costly case for Myers.
+		for j := range 900 {
+			o.WriteByte("ab"[(i+j*j)%2])
+			o.WriteByte(' ')
+			w.WriteByte("ab"[(i+j*j*j/3)%2])
+			w.WriteByte(' ')
+		}
+		o.WriteByte('\n')
+		w.WriteByte('\n')
+	}
+	d := NewDiffView()
+	start := time.Now()
+	if err := d.SetTexts(o.String(), w.String(), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range d.hunks {
+		for _, l := range h.lines {
+			if l.wordsDone {
+				t.Fatal("SetTexts ran a word diff")
+			}
+		}
+	}
+	r, _ := newTestRoot(t, 600, 300, d)
+	r.Paint(r.host.(*testHost).Framebuffer())
+	done := 0
+	for _, h := range d.hunks {
+		for _, l := range h.lines {
+			if l.wordsDone {
+				done++
+			}
+		}
+	}
+	if done == 0 || done > 2*len(d.rows) || done > 200 {
+		t.Fatalf("%d lines have word diffs after one paint", done)
+	}
+	t.Logf("SetTexts and a paint: %v", time.Since(start))
+
+	// The pair's own diff, with the view's budget, is not minimal, so
+	// the pair is tinted whole.
+	k := diffKey{0, 0}
+	l := d.lineWords(k)
+	p := d.hunks[0].lines[l.pair]
+	sc, err := diff.Text([]byte(l.shown), []byte(p.shown), diff.Words, &diff.Options{MaxWork: diffWordWork})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sc.Minimal {
+		t.Skip("the test pair fits the budget; make it costlier")
+	}
+	if !l.wholeChange || !p.wholeChange || l.words != nil || p.words != nil {
+		t.Fatalf("an over-budget pair: whole %v/%v, words %d/%d", l.wholeChange, p.wholeChange, len(l.words), len(p.words))
+	}
+}
+
+func TestDiffViewSideBySideKeepsTop(t *testing.T) {
+	var o, w strings.Builder
+	for i := range 200 {
+		fmt.Fprintf(&o, "line %d\n", i)
+		if i%10 == 5 {
+			fmt.Fprintf(&w, "new %d\nnew %d b\n", i, i)
+		} else {
+			fmt.Fprintf(&w, "line %d\n", i)
+		}
+	}
+	d := NewDiffView()
+	if err := d.SetTexts(o.String(), w.String(), &diff.UnifiedOptions{Context: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := newTestRoot(t, 600, 300, d)
+	r.Layout()
+	// Put the second added line of a change ("new 55 b") at the top:
+	// in side-by-side view it has no removed line beside it.
+	i := diffViewRowOf(d, "new 55 b")
+	d.s.setOffset(gfx.Point{Y: d.pad() + float64(i)*d.lineH() + 3})
+	top := d.rowKey(d.rowAtY(0))
+	d.SetSideBySide(true)
+	r.Layout()
+	j := d.rowAtY(0)
+	if !d.rowHas(j, top) {
+		t.Fatalf("side by side: top row %d %+v does not hold line %v", j, d.rows[j], top)
+	}
+	if into := d.s.off.Y - (d.pad() + float64(j)*d.lineH()); into != 3 {
+		t.Fatalf("view top is %v into its row, want 3", into)
+	}
+	d.SetSideBySide(false)
+	r.Layout()
+	if k := d.rowKey(d.rowAtY(0)); k != top {
+		t.Fatalf("unified again: top line %v, want %v", k, top)
+	}
+}
+
+func TestDiffViewAccessFocusSelects(t *testing.T) {
+	d, r := diffViewSetup(t)
+	r.Layout()
+	i := diffViewRowOf(d, "func i()")
+	key := d.accessKey(d.rows[i].hunk, d.rows[i].a)
+	for range 2 {
+		if !d.AccessRequest(key, a11y.Request{Kind: a11y.DoAction, Action: a11y.Focus}) || len(d.SelectedLines()) != 1 {
+			t.Fatalf("after Focus: %d selected, want 1", len(d.SelectedLines()))
+		}
+	}
+}
+
+func TestDiffViewCRLF(t *testing.T) {
+	d := NewDiffView()
+	if err := d.SetTexts("a\r\nb\r\n", "a\r\nc\r\n", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range d.hunks[0].lines {
+		if strings.ContainsRune(l.shown, '\r') {
+			t.Fatalf("shown %q keeps the carriage return", l.shown)
+		}
+	}
 }

@@ -26,6 +26,12 @@ const DiffMaxLineBytes = 4096
 // DiffView highlights; longer replaced lines are highlighted whole.
 const diffMaxWordLine = 2000
 
+// diffWordWork is the diff.Options.MaxWork of the word diff of one pair
+// of replaced lines. A pair that needs more is highlighted whole. Word
+// diffs run only for lines being painted, so a frame does at most this
+// much per pair in view.
+const diffWordWork = 50_000
+
 // DiffLine is one line of a DiffView: a line of a hunk with its line
 // numbers.
 type DiffLine struct {
@@ -89,6 +95,9 @@ type DiffAction struct {
 //
 // Code is laid out left to right in the theme's monospace font, whatever
 // the layout direction. A line longer than DiffMaxLineBytes is cut.
+// The changed words of a replaced line are found when it is first
+// painted, within a fixed amount of work per line; a pair of lines that
+// needs more is tinted whole.
 // Lines do not wrap; long lines scroll sideways, both sides of a
 // side-by-side view together.
 //
@@ -97,6 +106,10 @@ type DiffAction struct {
 //
 // Use a DiffView from the UI goroutine. Make one with NewDiffView; the
 // zero DiffView is not usable.
+//
+// Experimental: new in 2.1 and tested only in the package's tests
+// (offscreen, with the test fonts), not yet with a screen reader or in
+// an application on a desktop; its look may still change.
 type DiffView struct {
 	Base
 	// TabWidth is the distance between tab stops, in columns. Zero
@@ -160,6 +173,8 @@ type diffShown struct {
 	shown        string // without the line end, cut to DiffMaxLineBytes
 	words        [][2]int
 	wholeChange  bool // a replaced line with no words in common: tint it all
+	pair         int  // the index of the line it replaced or was replaced by, or -1
+	wordsDone    bool // words and wholeChange are known (lineWords)
 }
 
 // diffKey names a line: its hunk and index there.
@@ -268,7 +283,7 @@ func (d *DiffView) set(fp *diff.FilePatch, oldText, newText string) {
 		for hi, h := range fp.Hunks {
 			dh := diffHunk{header: hunkHeader(h)}
 			for _, l := range h.Numbered() {
-				sh := diffShown{op: l.Op, oldNo: l.OldLine, newNo: l.NewLine, text: l.Text, shown: shownLine(l.Text)}
+				sh := diffShown{op: l.Op, oldNo: l.OldLine, newNo: l.NewLine, text: l.Text, shown: shownLine(l.Text), pair: -1}
 				dh.lines = append(dh.lines, sh)
 				d.maxCols = max(d.maxCols, columns(sh.shown, tw))
 			}
@@ -278,7 +293,7 @@ func (d *DiffView) set(fp *diff.FilePatch, oldText, newText string) {
 			}
 			d.base = append(d.base, key)
 			d.hunks = append(d.hunks, dh)
-			d.words(hi)
+			d.pairLines(hi)
 		}
 	}
 	clear(d.sel)
@@ -310,9 +325,10 @@ func hunkHeader(h *diff.Hunk) string {
 }
 
 // shownLine returns the part of a line that is shown: without its line
-// end and cut to DiffMaxLineBytes at a character boundary.
+// end ("\n" or "\r\n") and cut to DiffMaxLineBytes at a character
+// boundary.
 func shownLine(s string) string {
-	s = strings.TrimSuffix(s, "\n")
+	s = lineBody(s)
 	if len(s) > DiffMaxLineBytes {
 		k := DiffMaxLineBytes
 		for k > 0 && !utf8.RuneStart(s[k]) {
@@ -323,10 +339,10 @@ func shownLine(s string) string {
 	return s
 }
 
-// words pairs the removed and added lines of each run of changes in
-// hunk hi, as diff.Hunk.SideBySide does, and finds the changed words of
-// each pair.
-func (d *DiffView) words(hi int) {
+// pairLines pairs the removed and added lines of each run of changes
+// in hunk hi, as diff.Hunk.SideBySide does; lineWords finds the changed
+// words of a pair when one of its lines is first painted.
+func (d *DiffView) pairLines(hi int) {
 	ls := d.hunks[hi].lines
 	for i := 0; i < len(ls); {
 		if ls[i].op == diff.Equal {
@@ -342,33 +358,53 @@ func (d *DiffView) words(hi int) {
 			}
 		}
 		for k := 0; k < min(len(del), len(ins)); k++ {
-			a, b := &ls[del[k]], &ls[ins[k]]
-			if len(a.shown) > diffMaxWordLine || len(b.shown) > diffMaxWordLine {
-				continue
-			}
-			sc, err := diff.Text([]byte(a.shown), []byte(b.shown), diff.Words, nil)
-			if err != nil {
-				continue
-			}
-			same := false
-			for _, e := range sc.Edits {
-				switch e.Op {
-				case diff.Equal:
-					same = same || strings.TrimSpace(a.shown[e.AStart:e.AEnd]) != ""
-				case diff.Delete:
-					a.words = append(a.words, [2]int{e.AStart, e.AEnd})
-				case diff.Insert:
-					b.words = append(b.words, [2]int{e.BStart, e.BEnd})
-				}
-			}
-			if !same {
-				// Nothing but white space in common: the words would
-				// cover the line anyway.
-				a.words, b.words = nil, nil
-				a.wholeChange, b.wholeChange = true, true
-			}
+			ls[del[k]].pair, ls[ins[k]].pair = ins[k], del[k]
 		}
 	}
+}
+
+// lineWords returns line k with its changed words found: the word diff
+// of its pair runs the first time either line is asked for, with
+// diffWordWork as its budget.
+func (d *DiffView) lineWords(k diffKey) *diffShown {
+	ls := d.hunks[k.h].lines
+	l := &ls[k.i]
+	if l.wordsDone || l.pair < 0 {
+		return l
+	}
+	a, b := l, &ls[l.pair]
+	if a.op != diff.Delete {
+		a, b = b, a
+	}
+	a.wordsDone, b.wordsDone = true, true
+	if len(a.shown) > diffMaxWordLine || len(b.shown) > diffMaxWordLine {
+		return l
+	}
+	sc, err := diff.Text([]byte(a.shown), []byte(b.shown), diff.Words, &diff.Options{MaxWork: diffWordWork})
+	if err != nil {
+		return l
+	}
+	same := false
+	var aw, bw [][2]int
+	for _, e := range sc.Edits {
+		switch e.Op {
+		case diff.Equal:
+			same = same || strings.TrimSpace(a.shown[e.AStart:e.AEnd]) != ""
+		case diff.Delete:
+			aw = append(aw, [2]int{e.AStart, e.AEnd})
+		case diff.Insert:
+			bw = append(bw, [2]int{e.BStart, e.BEnd})
+		}
+	}
+	if !same || !sc.Minimal {
+		// Nothing but white space in common (the words would cover the
+		// line anyway), or the budget ran out and the words found are
+		// not the changed ones: tint the lines whole.
+		a.wholeChange, b.wholeChange = true, true
+		return l
+	}
+	a.words, b.words = aw, bw
+	return l
 }
 
 // buildRows lays the hunks out as rows for the current view and finds
@@ -437,8 +473,10 @@ func (d *DiffView) SetSideBySide(on bool) {
 		top = d.rowAtY(0)
 	}
 	var topKey diffKey
+	var into float64 // how far the view's top is into that row
 	if top >= 0 {
 		topKey = d.rowKey(top)
+		into = d.s.off.Y - (d.pad() + float64(top)*d.lineH())
 	}
 	d.side = on
 	d.buildRows()
@@ -450,11 +488,12 @@ func (d *DiffView) SetSideBySide(on bool) {
 	d.Invalidate()
 	d.accessChanged()
 	if top >= 0 && d.Theme() != nil {
-		// Keep the row at the top of the view there.
+		// Keep the line at the top of the view there: the row that
+		// holds it, on either side.
 		for i := range d.rows {
-			if d.rowKey(i) == topKey {
+			if d.rowHas(i, topKey) {
 				d.scrollRange()
-				d.s.setOffset(gfx.Point{X: d.s.off.X, Y: float64(i) * d.lineH()})
+				d.s.setOffset(gfx.Point{X: d.s.off.X, Y: d.pad() + float64(i)*d.lineH() + into})
 				break
 			}
 		}
@@ -477,6 +516,16 @@ func (d *DiffView) rowKey(i int) diffKey {
 	default:
 		return diffKey{r.hunk, r.b}
 	}
+}
+
+// rowHas reports whether row i holds line k, on either side, or is the
+// header k names (k.i < 0).
+func (d *DiffView) rowHas(i int, k diffKey) bool {
+	r := d.rows[i]
+	if r.hunk != k.h || r.header != (k.i < 0) {
+		return false
+	}
+	return r.header || r.a == k.i || r.b == k.i
 }
 
 // changeOf returns the change that holds line k, or -1.
@@ -533,6 +582,7 @@ func (d *DiffView) CurrentChange() int { return d.cur }
 // SetCurrentChange makes change i current and scrolls it into view; an
 // i outside the changes makes none current.
 func (d *DiffView) SetCurrentChange(i int) {
+	d.menuHunk = -1 // the menu follows the new current change
 	if i < 0 || i >= len(d.changes) {
 		d.cur = -1
 		d.Invalidate()
@@ -549,6 +599,7 @@ func (d *DiffView) SetCurrentChange(i int) {
 // view, and scrolls it into view. It reports false, and does nothing,
 // when there is no such change.
 func (d *DiffView) NextChange() bool {
+	d.menuHunk = -1
 	i := d.stepChange(1)
 	if i < 0 {
 		return false
@@ -560,6 +611,7 @@ func (d *DiffView) NextChange() bool {
 // PrevChange goes to the change before the current one, as NextChange
 // goes forward.
 func (d *DiffView) PrevChange() bool {
+	d.menuHunk = -1
 	i := d.stepChange(-1)
 	if i < 0 {
 		return false
@@ -1021,7 +1073,7 @@ func (d *DiffView) paintLine(p *Painter, h, li int, x0, w, y float64, both bool)
 		return
 	}
 	k := diffKey{h, li}
-	l := d.hunks[h].lines[li]
+	l := d.lineWords(k)
 	bg, wordBg, gut := diffColors(t, l.op)
 	if l.wholeChange {
 		bg = wordBg
@@ -1314,13 +1366,19 @@ func (d *DiffView) pointer(e *PointerEvent) bool {
 		}
 	case PointerDown:
 		if row < 0 {
+			d.menuHunk = -1
 			if e.Button == window.ButtonLeft && len(d.sel) > 0 {
 				d.ClearSelection()
 				d.selected()
 			}
 			return e.Button == window.ButtonLeft
 		}
-		d.menuHunk = d.rows[row].hunk
+		// Only a right press names the hunk the context menu is for;
+		// any other press leaves the menu to the current change.
+		d.menuHunk = -1
+		if e.Button == window.ButtonRight {
+			d.menuHunk = d.rows[row].hunk
+		}
 		if d.rows[row].header {
 			if e.Button == window.ButtonLeft {
 				for b, r := range d.buttons(row) {
@@ -1505,7 +1563,7 @@ func (d *DiffView) Access(c *AccessContext) {
 			l := d.hunks[r.hunk].lines[x]
 			v := c.Virtual(d.accessKey(r.hunk, x), b)
 			v.Role = a11y.RoleListItem
-			v.Name = lineBody(l.text)
+			v.Name = l.shown
 			switch l.op {
 			case diff.Delete:
 				v.Description = str.LineRemoved
@@ -1537,15 +1595,18 @@ func (d *DiffView) accessLine(key int) diffKey {
 	return diffKey{h, key - d.base[h] - 1}
 }
 
-// AccessRequest selects a line for assistive technology's click
-// (AccessActor).
+// AccessRequest carries out an assistive technology request on a
+// changed line (AccessActor): Click adds it to the selection or takes
+// it out, as Ctrl+click does; Focus adds it, leaving it selected.
 func (d *DiffView) AccessRequest(key int, r a11y.Request) bool {
 	if key < 0 || d.Disabled() {
 		return false
 	}
 	k := d.accessLine(key)
 	if r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) && d.changed(k) {
-		d.pick(k, window.ModPrimary)
+		if r.Action == a11y.Click || !d.sel[k] {
+			d.pick(k, window.ModPrimary)
+		}
 		return true
 	}
 	return false

@@ -116,6 +116,12 @@ type Strings struct {
 	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
 	PickADate string // "Pick a date"
 
+	// The accessible names of a TimePicker's fields.
+	Hour      string // "Hour"
+	Minute    string // "Minute"
+	Second    string // "Second"
+	DayPeriod string // "AM/PM"
+
 	// An Avatar's accessible description, by status.
 	StatusOnline  string // "Online"
 	StatusAway    string // "Away"
@@ -198,6 +204,10 @@ var englishStrings = Strings{
 	Unmute:               "Unmute",
 	Volume:               "Volume",
 	EditCell:             "Edit cell",
+	Hour:                 "Hour",
+	Minute:               "Minute",
+	Second:               "Second",
+	DayPeriod:            "AM/PM",
 }
 
 // fillStrings returns s with every empty field taken from def. It

@@ -35,7 +35,12 @@ type RowState struct {
 // Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift
 // extends a multiple selection, Ctrl (Command) + Space toggles a row and
 // Ctrl (Command) + A selects every row; Enter activates. Shift and Ctrl
-// selection need Multi.
+// selection need Multi. Typing letters moves the selection to the next
+// row whose label (Text) starts with them (type-ahead; NoTypeAhead
+// turns it off).
+//
+// With OnRename set, F2 or a slow second click on the selected row
+// renames it in place; see BeginEdit.
 //
 // With Reorderable set, rows can be dragged to another place (all the
 // selected rows when a selected row is dragged), or moved with Alt+Up
@@ -77,6 +82,14 @@ type List struct {
 	// first row) to Count() (after the last), in indices from before
 	// the move. Apply it with MoveRows.
 	OnMove func(rows []int, to int)
+	// OnRename is called when an inline rename (BeginEdit) is committed
+	// with a new label for row i; the application renames its item and
+	// calls Refresh, or leaves it as it was to reject the name. Setting
+	// it turns on F2 and slow-click rename.
+	OnRename func(i int, text string)
+	// NoTypeAhead turns off type-ahead: letters typed in the list then
+	// do not move the selection.
+	NoTypeAhead bool
 
 	// EstimatedRowHeight, MeasureRow and StickToBottom work in a
 	// variable-height list (see SetVariableHeight); an equal-height
@@ -104,11 +117,14 @@ type List struct {
 
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
-	activateHook func(i int) bool          // reports whether it handled it
-	moveHook     func(rows []int, to int)  // the wrapper reorders its data
-	movedHook    func(rows []int, to int)  // runs after the selection follows the move
-	accessHook   func(i int, n *a11y.Node) // adds to row i's accessible node
-	leftPickOnly bool                      // only a left press picks (the wrapper runs a row on select)
+	activateHook func(i int) bool                 // reports whether it handled it
+	moveHook     func(rows []int, to int)         // the wrapper reorders its data
+	movedHook    func(rows []int, to int)         // runs after the selection follows the move
+	accessHook   func(i int, n *a11y.Node)        // adds to row i's accessible node
+	leftPickOnly bool                             // only a left press picks (the wrapper runs a row on select)
+	labelHook    func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
+	editBoxHook  func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
+	rename       listEdit                         // inline rename and type-ahead (listedit.go)
 
 	selected  map[int]bool
 	cursor    int
@@ -134,6 +150,7 @@ type List struct {
 // NewList returns a list of n rows labeled by label.
 func NewList(n int, label func(i int) string) *List {
 	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1}
+	l.rename.slowRow = -1
 	l.s.owner = &l.Base
 	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
 	l.s.v = true
@@ -169,6 +186,9 @@ func (l *List) SetCount(n int) {
 		if v.anchor >= l.count {
 			v.anchor, v.dy = max(0, l.count-1), 0
 		}
+	}
+	if l.rename.field != nil && l.rename.row >= l.count {
+		l.EndEdit(false) // its row is gone
 	}
 	// Keep the scroll content in step so ScrollToRow before the next
 	// layout reveals against the new height (Arrange sets it again).
@@ -268,11 +288,13 @@ func (l *List) Arrange() {
 	if l.vh != nil {
 		l.s.content.W = l.rect.W
 		l.syncVar()
+		l.placeEditor()
 		return
 	}
 	l.s.content = Size{l.rect.W, float64(l.count) * l.rowH()}
 	l.s.clampNow()
 	l.syncRows()
+	l.placeEditor()
 }
 
 // ChildOffset returns the offset, in logical pixels, that moves the row
@@ -387,6 +409,9 @@ func (l *List) setRowKids(kids []Widget, focusRow int) {
 	if me := l.self; focusRow >= 0 && me != nil && canFocus(me, r) {
 		l.cursor, l.anchor = focusRow, focusRow
 		r.setFocusReveal(me, false)
+	}
+	if f := l.rename.field; f != nil {
+		kids = append(kids, f) // the rename editor stays a child
 	}
 	changed := len(kids) != len(l.children)
 	for k := 0; !changed && k < len(kids); k++ {
@@ -554,6 +579,9 @@ func (l *List) pick(i int, mods window.Mods, toggle bool) {
 
 // Event handles an input event for the List and reports whether it used it (Widget).
 func (l *List) Event(e Event) bool {
+	if l.editEvent(e) {
+		return true
+	}
 	switch e := e.(type) {
 	case *PointerEvent:
 		if l.s.event(e) {

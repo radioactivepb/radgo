@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestProcParseStat(t *testing.T) {
@@ -167,6 +168,68 @@ func FuzzProcSplitCommandLine(f *testing.F) {
 		}
 		if len(args) == 0 || n > len(r) {
 			t.Fatalf("%q: %d args, %d runes from %d", s, len(args), n, len(r))
+		}
+	})
+}
+
+func TestProcCapArgs(t *testing.T) {
+	const m = MaxArgBytes
+	x := func(n int) string { return strings.Repeat("x", n) }
+	for _, c := range []struct {
+		name  string
+		args  []string
+		want  []string
+		trunc bool
+	}{
+		{"empty", nil, nil, false},
+		{"fits", []string{"a", "b"}, []string{"a", "b"}, false},
+		{"first max-1", []string{x(m - 1)}, []string{x(m - 1)}, false},
+		{"first max", []string{x(m)}, []string{x(m)}, true},
+		{"first max+1", []string{x(m + 1)}, []string{x(m)}, true},
+		{"first max-1 then more", []string{x(m - 1), "b"}, []string{x(m - 1)}, true},
+		{"first max then more", []string{x(m), "b"}, []string{x(m)}, true},
+		{"exact total", []string{x(m/2 - 1), x(m/2 - 1)}, []string{x(m/2 - 1), x(m/2 - 1)}, false},
+		{"total max+1", []string{x(m/2 - 1), x(m / 2)}, []string{x(m/2 - 1)}, true},
+		// "é" is two bytes, so byte m falls inside one: back up one.
+		{"2-byte straddle", []string{"x" + strings.Repeat("é", m/2)}, []string{"x" + strings.Repeat("é", m/2-1)}, true},
+		// "€" is three bytes: m%3 == 1, so the cut lands one byte in.
+		{"3-byte straddle", []string{strings.Repeat("€", m/3+1)}, []string{strings.Repeat("€", m/3)}, true},
+		// "😀" is four bytes, ending exactly at m: no back-up.
+		{"4-byte at boundary", []string{strings.Repeat("😀", m/4+1)}, []string{strings.Repeat("😀", m/4)}, true},
+		// Three bytes in: back up the full three.
+		{"4-byte straddle", []string{"xxx" + strings.Repeat("😀", m/4)}, []string{"xxx" + strings.Repeat("😀", m/4-1)}, true},
+	} {
+		got, trunc := capArgs(c.args, m)
+		if trunc != c.trunc || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %d args (first len %d), trunc %v; want %d args, trunc %v", c.name, len(got), firstLen(got), trunc, len(c.want), c.trunc)
+		}
+	}
+	if m%3 != 1 || m%4 != 0 {
+		t.Fatalf("MaxArgBytes %d changed: fix the straddle cases", m)
+	}
+}
+
+func firstLen(a []string) int {
+	if len(a) == 0 {
+		return -1
+	}
+	return len(a[0])
+}
+
+func FuzzProcCapArgs(f *testing.F) {
+	f.Add("é€😀", "ab", 4)
+	f.Add("xxxx", "", 4)
+	f.Fuzz(func(t *testing.T, a, b string, max int) {
+		if max < 0 || max > 64 {
+			return
+		}
+		got, _ := capArgs([]string{a, b}, max)
+		n := 0
+		for _, s := range got {
+			n += len(s)
+		}
+		if n > max || len(got) > 2 || (utf8.ValidString(a) && len(got) > 0 && !utf8.ValidString(got[0])) {
+			t.Fatalf("capArgs(%q, %q, %d) = %q", a, b, max, got)
 		}
 	})
 }

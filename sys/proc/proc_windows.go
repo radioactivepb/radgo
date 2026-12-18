@@ -10,7 +10,6 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf16"
-	"unicode/utf8"
 	"unsafe"
 
 	"git.radon.win/radon/radlib-go/v2/sys/win32"
@@ -177,31 +176,11 @@ func fill(p *Process, users userNames) {
 	}
 	p.User = users.of(h)
 	if cl, ok := commandLine(h); ok {
-		p.Args, p.ArgsTruncated = capArgs(splitCommandLine(cl))
+		p.Args, p.ArgsTruncated = capArgs(splitCommandLine(cl), MaxArgBytes)
 	}
 }
 
 func ftTicks(f syscall.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
-
-// capArgs keeps at most MaxArgBytes of arguments, counting a NUL after
-// each, as the other systems do.
-func capArgs(args []string) ([]string, bool) {
-	n := 0
-	for i, a := range args {
-		n += len(a) + 1
-		if n > MaxArgBytes {
-			if i == 0 {
-				cut := MaxArgBytes
-				for cut > 0 && !utf8.RuneStart(a[cut]) {
-					cut--
-				}
-				return []string{a[:cut]}, true
-			}
-			return args[:i], true
-		}
-	}
-	return args, false
-}
 
 // commandLine reads the process's command line with
 // ProcessCommandLineInformation (Windows 8.1 and later).

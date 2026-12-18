@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"strconv"
+	"unicode/utf8"
 )
 
 // The parsers in this file read data another process controls (its
@@ -219,4 +220,34 @@ func splitCommandLine(s []rune) []string {
 		args = append(args, string(arg))
 	}
 	return args
+}
+
+// capArgs keeps at most max bytes of a split command line (Windows),
+// counting a NUL after each argument as the other systems do. A first
+// argument that does not fit is cut to max bytes, backed up to a rune
+// boundary, as Linux cuts /proc/<pid>/cmdline; an argument of exactly
+// max bytes is kept whole but reported truncated, since its NUL does not
+// fit (Linux does the same).
+func capArgs(args []string, max int) ([]string, bool) {
+	n := 0
+	for i, a := range args {
+		n += len(a) + 1
+		if n <= max {
+			continue
+		}
+		if i > 0 {
+			return args[:i], true
+		}
+		if len(a) <= max {
+			return []string{a}, true
+		}
+		// a[max] exists here. Back up over at most UTFMax-1
+		// continuation bytes so a valid string stays valid.
+		cut := max
+		for k := 0; k < utf8.UTFMax-1 && cut > 0 && !utf8.RuneStart(a[cut]); k++ {
+			cut--
+		}
+		return []string{a[:cut]}, true
+	}
+	return args, false
 }

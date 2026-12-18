@@ -67,6 +67,23 @@
 // Adapter, ctx no longer matters: cancelling it later does not close
 // the Adapter, which lives until Close.
 //
+// # Announcements, invalid and busy states, and checking names
+//
+// Adapter.Announce asks the screen reader to say a status change that
+// shows nowhere focusable ("3 files copied"), politely or assertively,
+// as a web live region does. A node's Invalid state marks a value that
+// failed validation and Busy one whose content a background task is
+// still changing. Check walks a tree and reports controls without a
+// name, for tests. Platform mapping: on Linux, Announce sends AT-SPI's
+// object:announcement event (Orca 46 and later) and Invalid is the
+// invalid-entry state; these are tested against a private D-Bus, not
+// yet with Orca. On macOS, Announce posts an NSAccessibility
+// announcement (Polite at medium priority, Assertive at high) and
+// Invalid adds "invalid entry" to the help text, as NSAccessibility has
+// no invalid property; Busy shows only on a progress bar (an
+// indeterminate one). The macOS mapping is untested with VoiceOver (it
+// is built and vetted only). Elsewhere Announce does nothing.
+//
 // # When to use it
 //
 // Most apps never call Open: widget.Run, or widget.Access for an app's
@@ -104,6 +121,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
 )
@@ -201,13 +220,51 @@ const (
 	Modal
 	Default     // the default button of its window or dialog
 	HasPopup    // opens a menu or list
-	Busy        // an indeterminate progress bar
+	Busy        // an indeterminate progress bar, or content a background task is still changing
 	Active      // the window is the active one
 	Offscreen   // scrolled out of view
 	Horizontal  // a slider or separator's orientation
 	Vertical    //
 	MultiSelect // a list where several items can be selected
+	// Invalid says the node's value fails validation (a form field
+	// whose entry was refused). AT-SPI: invalid-entry. macOS: "invalid
+	// entry" is added to the node's help text (untested with VoiceOver).
+	Invalid
 )
+
+// Politeness says how urgently an announcement is read (Adapter.Announce),
+// as a live region's politeness does on the web.
+type Politeness uint8
+
+// Politeness values.
+const (
+	// Polite waits until the screen reader has finished what it is
+	// saying: "3 files copied", "Saved".
+	Polite Politeness = iota
+	// Assertive interrupts it: errors and warnings that need attention
+	// now.
+	Assertive
+)
+
+// maxAnnounce is the most bytes of an announcement passed on: more is
+// cut at a character boundary, so that a runaway message (a whole log)
+// cannot flood the bus or the screen reader.
+const maxAnnounce = 1024
+
+// announceText returns the text an announcement passes on: s without
+// leading and trailing space, cut to maxAnnounce bytes at a character
+// boundary. It is "" when there is nothing to say.
+func announceText(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxAnnounce {
+		i := maxAnnounce
+		for i > 0 && !utf8.RuneStart(s[i]) {
+			i--
+		}
+		s = strings.TrimSpace(s[:i])
+	}
+	return s
+}
 
 // Action is something an assistive technology can ask a node to do.
 type Action uint8

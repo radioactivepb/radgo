@@ -330,6 +330,10 @@ type Root struct {
 	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
 	lastRects   region   // what the last frame repainted
 
+	// announced holds the Announce calls that the next Step(nil) passes
+	// to acc.
+	announced []announcement
+
 	dropMimes  []string
 	dropTarget Widget
 	dropMime   string

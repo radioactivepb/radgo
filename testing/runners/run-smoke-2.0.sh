@@ -945,7 +945,7 @@ item_Z() {
   local id="$1" res=PASS notes="" repo s d c
   begin_item "$id"
   for repo in "$LIB" "$UI"; do
-    s=$(git -C "$repo" status --porcelain --ignored 2>&1 | grep -v -E '(^|/)\.DS_Store$')
+    s=$(git -C "$repo" status --porcelain --ignored 2>&1 | grep -v -E '(^|[ /])\.DS_Store$')
     echo "git status in $repo: ${s:-clean}" >> "$CUR_LOG"
     [ -n "$s" ] && bad "$(basename "$repo") is not clean: $(echo "$s" | head -n 5 | tr '\n' ' ')"
   done

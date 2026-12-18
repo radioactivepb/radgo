@@ -193,6 +193,32 @@ func TestListPlaceholderRows(t *testing.T) {
 	frameOf(r, h)
 }
 
+// A list whose Row is taken away drops the row widgets it shows: with
+// no Row and no placeholder, syncRows still runs while it has children.
+func TestListRowCleared(t *testing.T) {
+	l := NewList(3, nil)
+	l.Row = func(i int, reuse Widget) Widget { return NewLabel(fmt.Sprint("row ", i)) }
+	l.Grow = 1
+	r, h := newTestRoot(t, 300, 300, Column(l))
+	r.Layout()
+	if len(l.Children()) != 3 {
+		t.Fatalf("with rows: %d children", len(l.Children()))
+	}
+	l.Row = nil
+	l.Relayout()
+	r.Layout()
+	if len(l.Children()) != 0 {
+		t.Errorf("Row cleared: %d children left", len(l.Children()))
+	}
+	// Nothing to do on later passes.
+	l.Relayout()
+	r.Layout()
+	if len(l.Children()) != 0 {
+		t.Errorf("second pass: %d children", len(l.Children()))
+	}
+	frameOf(r, h)
+}
+
 func TestTablePlaceholder(t *testing.T) {
 	tb := NewTable([]TableColumn{{Title: "Name"}, {Title: "Size"}}, 0, func(row, col int) string { return "" })
 	tb.Grow = 1

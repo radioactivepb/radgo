@@ -29,6 +29,14 @@ import (
 // with an ellipsis, the box's border takes its colour, and the field
 // grows by the message's height while it shows. In a Form the labels
 // stay centred on the boxes. ValidateAll checks every field of a form.
+//
+// Options: SetMaxLength limits the length, Filter the characters the
+// user may enter, and SetReadOnly makes a field whose text can be
+// selected and copied but not edited (keys, tokens, paths to copy).
+// SetLeadingIcon draws an icon at the start, SetClearButton adds a
+// button that empties the field, and SetRevealButton gives a password
+// field a button that shows the password. The icons and buttons lie
+// within the box, beside the text.
 type TextField struct {
 	Base
 	ed          editor
@@ -60,8 +68,16 @@ type TextField struct {
 	// clears it at once, before OnChange), and on Check and ValidateAll.
 	// It is ignored in a SpinBox's field: set SpinBox.Validate.
 	Validate func(string) error
-	scrollX  float64
-	vmsg     fieldMsg // the validation message (SetError)
+	// Filter, if set, decides which characters the user can enter: the
+	// runes it rejects are dropped from what is typed, pasted, dropped
+	// or committed by an input method, and the rest goes in. A key whose
+	// text is rejected whole leaves the text and selection alone. SetText
+	// and Replace are not filtered, nor is text a screen reader or
+	// other assistive technology sets. Filter: unicode.IsDigit takes
+	// digits only.
+	Filter  func(rune) bool
+	scrollX float64
+	vmsg    fieldMsg // the validation message (SetError)
 	// lateCommit is set while commitHeld delivers a composition that
 	// ended with a focus move, so onChange validates it if the focus
 	// has left.
@@ -73,7 +89,23 @@ type TextField struct {
 	keyHook    func(*KeyEvent) bool // sees keys after OnKey, before the field (spin box, search field)
 	focusHook  func(focused bool)   // told of focus changes (spin box)
 	spin       *SpinBox             // the spin box the field belongs to, if any
+
+	lead      Icon        // drawn at the start (SetLeadingIcon)
+	leadHook  func() Icon // the start icon instead of lead (search field's glass)
+	clearBtn  bool        // SetClearButton
+	revealBtn bool        // SetRevealButton
+	btnHover  fieldButton // the button under the pointer
+	btnDown   fieldButton // the button pressed, until released
 }
+
+// fieldButton names a button inside a TextField's box.
+type fieldButton int
+
+const (
+	noButton fieldButton = iota
+	clearButton
+	revealButton
+)
 
 // NewTextField returns an empty field.
 func NewTextField(placeholder string) *TextField {
@@ -85,6 +117,7 @@ func NewTextField(placeholder string) *TextField {
 func (f *TextField) init(placeholder string) {
 	f.Placeholder = placeholder
 	f.ed.owner = &f.Base
+	f.ed.filter = &f.Filter
 	f.ContextMenu = f.EditMenu
 	f.ed.onChange = func(s string) {
 		if f.lateCommit && !f.focused && f.spin == nil && f.Validate != nil && s != f.vmsg.seen {
@@ -128,12 +161,61 @@ func (f *TextField) Replace(start, end int, s string) {
 	f.reveal()
 }
 
-// SetReadOnly stops edits but allows selecting and copying.
-func (f *TextField) SetReadOnly(ro bool) { f.ed.readOnly = ro; f.Invalidate() }
+// SetReadOnly stops edits but allows selecting and copying. SetText and
+// Replace still change the text. A read-only field shows no caret and
+// no clear button, and screen readers are told it is read-only.
+func (f *TextField) SetReadOnly(ro bool) { f.ed.readOnly = ro; f.reveal(); f.Invalidate() }
+
+// ReadOnly reports whether the field is read-only (see SetReadOnly).
+func (f *TextField) ReadOnly() bool { return f.ed.readOnly }
 
 // SetMaxLength limits the text to n characters (code points); 0 is no
-// limit.
+// limit. Typing past the limit does nothing, and a paste is cut at it.
+// SetText is not limited; Replace is.
 func (f *TextField) SetMaxLength(n int) { f.ed.maxLen = n }
+
+// MaxLength returns the limit set by SetMaxLength, 0 for none.
+func (f *TextField) MaxLength() int { return f.ed.maxLen }
+
+// SetLeadingIcon draws ic, muted, at the start of the field's box (the
+// left, or the right in a right-to-left layout), with the text after
+// it, as a search glass, an at sign or a lock. Nil removes it. A
+// SearchField draws its own (SearchField.Icon) and ignores this.
+func (f *TextField) SetLeadingIcon(ic Icon) { f.lead = ic; f.reveal(); f.Invalidate() }
+
+// SetClearButton shows a button with a cross at the end of the field
+// while it holds text and can be edited (enabled, not read-only).
+// Clicking it empties the field as one undo step, so Undo brings the
+// text back (OnChange is called), and focuses it. A SearchField always has one.
+func (f *TextField) SetClearButton(on bool) { f.clearBtn = on; f.reveal(); f.Invalidate() }
+
+// SetRevealButton gives a password field (NewPasswordField) an eye
+// button at its end: clicking it shows the password as typed, and
+// clicking again shows bullets again. The text still never copies or
+// reaches screen readers. Turning the button off hides the password
+// again. It does nothing on other fields.
+func (f *TextField) SetRevealButton(on bool) {
+	f.revealBtn = on
+	if !on {
+		f.setRevealed(false)
+	}
+	f.reveal()
+	f.Invalidate()
+}
+
+// Revealed reports whether a password field shows its text (see
+// SetRevealButton).
+func (f *TextField) Revealed() bool { return f.ed.revealed }
+
+func (f *TextField) setRevealed(on bool) {
+	if f.ed.revealed == on {
+		return
+	}
+	f.ed.revealed = on
+	f.ed.layOK = false
+	f.reveal()
+	f.Invalidate()
+}
 
 // Selection returns the selected byte range.
 func (f *TextField) Selection() (start, end int) { return f.ed.selection() }
@@ -180,18 +262,204 @@ func (f *TextField) Measure(c Constraints) Size {
 func (f *TextField) Arrange() { f.Base.Arrange(); f.reveal() }
 
 // Cursor returns the pointer shape over the TextField (Cursorer).
-func (f *TextField) Cursor() window.Cursor { return window.CursorText }
+func (f *TextField) Cursor() window.Cursor {
+	if f.btnHover != noButton && f.shown(f.btnHover) {
+		return window.CursorDefault
+	}
+	return window.CursorText
+}
 
 // Overflows reports that the TextField draws outside its rectangle (Overflower).
 func (f *TextField) Overflows() bool { return true }
 
 func (f *TextField) inner() gfx.Rect {
 	t := f.Theme()
-	left := f.leftPad
+	start, end := f.startPad(), f.endPad()
+	left := start
 	if f.rtl() {
-		left = f.rightPad
+		left = end
 	}
-	return gfx.Rect{X: t.Padding*0.8 + left, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.leftPad-f.rightPad), H: f.boxH()}
+	return gfx.Rect{X: t.Padding*0.8 + left, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-start-end), H: f.boxH()}
+}
+
+// iconSize is the size of the icons in the box.
+func (f *TextField) iconSize() float64 { return min(16, f.boxH()-8) }
+
+// leadIcon returns the icon drawn at the start, or nil.
+func (f *TextField) leadIcon() Icon {
+	if f.leadHook != nil {
+		return f.leadHook()
+	}
+	return f.lead
+}
+
+// startPad is the room kept free at the start: a spin box's or search
+// field's, and the leading icon's.
+func (f *TextField) startPad() float64 {
+	p := f.leftPad
+	if f.leadIcon() != nil {
+		p += f.iconSize() + 4
+	}
+	return p
+}
+
+// endPad is the room kept free at the end: a spin box's arrows and the
+// buttons shown.
+func (f *TextField) endPad() float64 {
+	p := f.rightPad
+	if _, n := f.buttons(); n > 0 {
+		p += float64(n-1)*f.boxH() + f.iconSize() + f.Theme().Padding*0.4
+	}
+	return p
+}
+
+// buttons returns the buttons shown, the first at the end edge, the
+// next one inward.
+func (f *TextField) buttons() (b [2]fieldButton, n int) {
+	if f.revealBtn && f.ed.password {
+		b[n] = revealButton
+		n++
+	}
+	if f.clearBtn && f.ed.text != "" && !f.ed.readOnly && !f.Disabled() {
+		b[n] = clearButton
+		n++
+	}
+	return b, n
+}
+
+// buttonRect is the hit area of the k-th button from the end, a
+// square as tall as the box, in local coordinates.
+func (f *TextField) buttonRect(k int) gfx.Rect {
+	h := f.boxH()
+	r := gfx.Rect{X: f.rect.W - f.rightPad - float64(k+1)*h, Y: 0, W: h, H: h}
+	if f.rtl() {
+		r = mirrorX(r, f.rect.W)
+	}
+	return r
+}
+
+// buttonAt returns the button at p, in local coordinates.
+func (f *TextField) buttonAt(p gfx.Point) fieldButton {
+	b, n := f.buttons()
+	for k := range n {
+		if contains(f.buttonRect(k), p) {
+			return b[k]
+		}
+	}
+	return noButton
+}
+
+// clearRect is the clear button's hit area, in local coordinates, or
+// empty when it is not shown.
+func (f *TextField) clearRect() gfx.Rect {
+	b, n := f.buttons()
+	for k := range n {
+		if b[k] == clearButton {
+			return f.buttonRect(k)
+		}
+	}
+	return gfx.Rect{}
+}
+
+// shown reports whether button b is shown.
+func (f *TextField) shown(b fieldButton) bool {
+	bs, n := f.buttons()
+	for k := range n {
+		if bs[k] == b {
+			return true
+		}
+	}
+	return false
+}
+
+// settleHover forgets the button under the pointer once it is no
+// longer shown (the text emptied, the field made read-only), so it does
+// not light up or keep the arrow cursor when it comes back.
+func (f *TextField) settleHover() {
+	if f.btnHover == noButton || f.shown(f.btnHover) {
+		return
+	}
+	f.btnHover = noButton
+	f.Invalidate()
+	if r := f.Root(); r != nil {
+		r.CursorChanged()
+	}
+}
+
+// paintIcons draws the leading icon and the buttons.
+func (f *TextField) paintIcons(p *Painter) {
+	t := p.Theme
+	is := f.iconSize()
+	y := (f.boxH() - is) / 2
+	if ic := f.leadIcon(); ic != nil {
+		ir := gfx.Rect{X: t.Padding*0.6 + f.leftPad, Y: y, W: is, H: is}
+		if f.rtl() {
+			ir = mirrorX(ir, f.rect.W) // at the start; the icon itself is not flipped
+		}
+		ic(p, ir, t.TextMuted)
+	}
+	b, n := f.buttons()
+	for k := range n {
+		cr := f.buttonRect(k)
+		col := t.TextMuted
+		if f.btnHover == b[k] {
+			p.FillRound(gfx.Rect{X: cr.X + (cr.W-is-6)/2, Y: y - 3, W: is + 6, H: is + 6}, (is+6)/2, t.Hover)
+			col = t.Text
+		}
+		ic := closeIcon
+		if b[k] == revealButton {
+			ic = eyeIcon
+			if f.ed.revealed {
+				col = t.Accent
+			}
+		}
+		ic(p, gfx.Rect{X: cr.X + (cr.W-is)/2, Y: y, W: is, H: is}, col)
+	}
+}
+
+// buttonEvent handles the pointer over the buttons; it reports whether
+// it used the event.
+func (f *TextField) buttonEvent(e *PointerEvent) bool {
+	at := f.buttonAt(e.Pos)
+	switch e.Kind {
+	case PointerMove, PointerEnter:
+		if at != f.btnHover {
+			f.btnHover = at
+			f.Invalidate()
+			f.Root().CursorChanged()
+		}
+		return f.btnDown != noButton
+	case PointerLeave:
+		if f.btnHover != noButton {
+			f.btnHover = noButton
+			f.Invalidate()
+		}
+	case PointerDown:
+		if at != noButton && e.Button == window.ButtonLeft {
+			f.btnDown = at
+			return true
+		}
+	case PointerUp:
+		if f.btnDown == noButton {
+			return false
+		}
+		down := f.btnDown
+		f.btnDown = noButton
+		if at == down {
+			switch down {
+			case clearButton:
+				f.ed.preedit, f.ed.held = "", ""
+				f.ed.replace(0, len(f.ed.text), "", kindNone)
+				f.reveal()
+			case revealButton:
+				f.setRevealed(!f.ed.revealed)
+			}
+			f.btnHover = f.buttonAt(e.Pos)
+			f.Focus()
+		}
+		return true
+	}
+	return false
 }
 
 // textOrigin returns where the layout's top left goes. Right to left,
@@ -221,6 +489,7 @@ func (f *TextField) extent(l *paraLayout) float64 {
 
 // reveal scrolls the text so the caret is visible.
 func (f *TextField) reveal() {
+	f.settleHover()
 	if f.Theme() == nil || f.rect.W <= 0 {
 		return // not laid out yet: Arrange reveals
 	}
@@ -269,6 +538,7 @@ func (f *TextField) Paint(p *Painter) {
 	x, y := f.textOrigin()
 	f.ed.paint(p, x, y, f.Placeholder, math.Inf(-1), math.Inf(1))
 	p.Restore()
+	f.paintIcons(p)
 	if f.spin == nil {
 		f.vmsg.paint(p, &f.Base, r.H, t.Padding*0.8)
 	}
@@ -278,6 +548,9 @@ func (f *TextField) Paint(p *Painter) {
 func (f *TextField) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
+		if f.buttonEvent(e) {
+			return true
+		}
 		x, y := f.textOrigin()
 		if f.ed.pointer(e, gfx.Point{X: e.Pos.X - x, Y: e.Pos.Y - y}) {
 			f.reveal()
@@ -359,6 +632,16 @@ type TextArea struct {
 	OnScroll func(offset gfx.Point)
 	// Lines is the preferred height in lines (default 6).
 	Lines int
+	// MaxLines, if more than Lines, makes the area grow with its text:
+	// it is Lines lines tall (at least one) while the text fits, grows
+	// a line at a time as wrapped lines are added, and scrolls once the
+	// text needs more than MaxLines, as a chat composer does. Zero
+	// keeps the height fixed at Lines.
+	MaxLines int
+	// Filter, if set, decides which characters the user can enter, as
+	// TextField.Filter does; a line break is the rune '\n' and a tab
+	// '\t' (SetIndent's text is not filtered).
+	Filter func(rune) bool
 	// OnSelect, if set, is called when the caret or selection moves,
 	// by the user or the program, with the selection's byte range (start
 	// equals end for a bare caret). Status bars use it for "Ln, Col".
@@ -366,6 +649,13 @@ type TextArea struct {
 
 	noWrap  bool
 	lastSel [2]int
+	// growText and growW are the displayed text and wrap width the
+	// last Measure sized a growing area (MaxLines) for, growN the lines
+	// it gave; sync asks for a new layout when either differs and the
+	// line count changes with it.
+	growText string
+	growW    float64
+	growN    int
 }
 
 // selMoved calls OnSelect if the selection changed since the last call.
@@ -420,6 +710,7 @@ func (a *TextArea) SetMono(m bool) {
 func NewTextArea() *TextArea {
 	a := &TextArea{Lines: 6}
 	a.ed.owner = &a.Base
+	a.ed.filter = &a.Filter
 	a.ed.multiline = true
 	a.ed.indent = "\t"
 	a.ContextMenu = a.EditMenu
@@ -517,8 +808,20 @@ func (a *TextArea) SelectAll() {
 	a.selMoved()
 }
 
-// SetReadOnly stops edits but allows selecting and copying.
+// SetReadOnly stops edits but allows selecting and copying. SetText and
+// Replace still change the text.
 func (a *TextArea) SetReadOnly(ro bool) { a.ed.readOnly = ro; a.Invalidate() }
+
+// ReadOnly reports whether the area is read-only (see SetReadOnly).
+func (a *TextArea) ReadOnly() bool { return a.ed.readOnly }
+
+// SetMaxLength limits the text to n characters (code points), line
+// breaks included; 0 is no limit. Typing past the limit does nothing,
+// and a paste is cut at it. SetText is not limited; Replace is.
+func (a *TextArea) SetMaxLength(n int) { a.ed.maxLen = n }
+
+// MaxLength returns the limit set by SetMaxLength, 0 for none.
+func (a *TextArea) MaxLength() int { return a.ed.maxLen }
 
 // Select sets the selection (anchor, caret), as byte offsets.
 func (a *TextArea) Select(anchor, caret int) {
@@ -599,7 +902,34 @@ func (a *TextArea) Measure(c Constraints) Size {
 	if n <= 0 {
 		n = 6
 	}
+	if a.growing() {
+		// Wrap at the width the area was last given, which a stretching
+		// parent may have made wider than it asks for; before the first
+		// Arrange, at the width it asks for.
+		w := a.rect.W
+		if w <= 0 {
+			w = max(c.MinW, 300)
+		}
+		tw := a.wrapWidth(c.Clamp(Size{w, 0}).W)
+		n = a.growLines(tw)
+		a.growText, a.growW, a.growN = a.ed.displayText(), tw, n
+	}
 	return c.Clamp(Size{max(c.MinW, 300), float64(n)*lh + 2*a.pad()})
+}
+
+// growing reports whether the area grows with its text (MaxLines).
+func (a *TextArea) growing() bool { return a.MaxLines > max(1, a.Lines) }
+
+// growLines is how many lines tall a growing area is with its text laid
+// out tw wide: the lines the text needs, from Lines to MaxLines.
+func (a *TextArea) growLines(tw float64) int {
+	lh := a.ed.face().Metrics().LineHeight()
+	h := a.ed.layout(tw).Height
+	if a.noWrap {
+		h += barWide
+	}
+	k := int(math.Ceil(h/lh - 0.01))
+	return min(max(1, a.Lines, k), a.MaxLines)
 }
 
 // Arrange places the TextArea's children in its bounds (Widget).
@@ -618,11 +948,14 @@ func (a *TextArea) Overflows() bool { return true }
 
 // textWidth is the wrapping width: the inside less room for the bar,
 // or Inf when wrapping is off.
-func (a *TextArea) textWidth() float64 {
+func (a *TextArea) textWidth() float64 { return a.wrapWidth(a.rect.W) }
+
+// wrapWidth is the width the text wraps at in an area w wide.
+func (a *TextArea) wrapWidth(w float64) float64 {
 	if a.noWrap {
 		return Inf
 	}
-	return max(10, a.rect.W-2*a.pad()-barWide)
+	return max(10, w-2*a.pad()-barWide)
 }
 
 func (a *TextArea) textOrigin() (float64, float64) {
@@ -638,6 +971,10 @@ func (a *TextArea) textOrigin() (float64, float64) {
 func (a *TextArea) sync(reveal bool) {
 	if a.Theme() == nil || a.rect.Empty() {
 		return
+	}
+	if a.growing() && (a.ed.displayText() != a.growText || a.textWidth() != a.growW) &&
+		a.growLines(a.textWidth()) != a.growN {
+		a.Relayout() // the text needs another height: measure again
 	}
 	l := a.ed.layout(a.textWidth())
 	a.s.view = Size{a.rect.W, a.rect.H}

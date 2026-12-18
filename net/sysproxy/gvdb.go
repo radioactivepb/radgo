@@ -3,7 +3,6 @@ package sysproxy
 import (
 	"bytes"
 	"encoding/binary"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -19,8 +18,9 @@ import (
 // (hash, parent, key start, key size, type, unused, value pointer). An
 // item's full name is the keys of its parent chain joined, so dconf's
 // "/system/proxy/mode" is the items "/", "system/", "proxy/" and "mode".
-// The hash and buckets are not used: items are matched by name, which
-// cannot be fooled by a damaged hash.
+// The hash and buckets are not used: every item's full name is indexed
+// once when the table is opened, which cannot be fooled by a damaged
+// hash and keeps a lookup from scanning the items.
 
 // maxDconfFile bounds one dconf database read; a user's database is a
 // few kilobytes.
@@ -35,10 +35,23 @@ const gvdbMaxStrings = 4096
 
 const gvdbNoParent = 0xffffffff
 
+// gvdbMaxItems bounds the items of one table. A real dconf database
+// holds hundreds; a 4 MiB file could hold 170000.
+const gvdbMaxItems = 1 << 16
+
+// gvdbMaxName bounds an item's full name; longer names are left out of
+// the index (no dconf key is that long).
+const gvdbMaxName = 512
+
+// gvdbMaxNameBytes bounds the bytes of all the full names of one table,
+// so a hostile file cannot make the index large.
+const gvdbMaxNameBytes = 4 << 20
+
 // gvdbTable is one hash table of a GVDB file.
 type gvdbTable struct {
-	data  []byte // the whole file
-	items []byte // the table's items, 24 bytes each
+	data  []byte         // the whole file
+	items []byte         // the table's items, 24 bytes each
+	index map[string]int // full name to the first item with that name
 }
 
 // gvdbOpen returns the root table of a GVDB file, or false when data is
@@ -52,63 +65,118 @@ func gvdbOpen(data []byte) (gvdbTable, bool) {
 
 func le32(b []byte) uint32 { return binary.LittleEndian.Uint32(b) }
 
-// gvdbHash returns the hash table at data[start:end].
+// gvdbHash returns the hash table at data[start:end], with its names
+// indexed once so a lookup does not scan the items.
 func gvdbHash(data []byte, start, end uint32) (gvdbTable, bool) {
 	if start > end || uint64(end) > uint64(len(data)) || end-start < 8 || start%4 != 0 {
 		return gvdbTable{}, false
 	}
 	t := data[start:end]
 	off := 8 + 4*uint64(le32(t)&(1<<27-1)) + 4*uint64(le32(t[4:]))
-	if off > uint64(len(t)) || (uint64(len(t))-off)%24 != 0 {
+	if off > uint64(len(t)) || (uint64(len(t))-off)%24 != 0 || (uint64(len(t))-off)/24 > gvdbMaxItems {
 		return gvdbTable{}, false
 	}
-	return gvdbTable{data: data, items: t[off:]}, true
+	tbl := gvdbTable{data: data, items: t[off:]}
+	if !tbl.buildIndex() {
+		return gvdbTable{}, false
+	}
+	return tbl, true
 }
 
 func (t gvdbTable) n() int { return len(t.items) / 24 }
 
-// item returns item i's key, parent, type and value.
-func (t gvdbTable) item(i int) (key string, parent uint32, typ byte, val []byte, ok bool) {
+// item returns item i's key, parent, type and value. The key is not
+// copied.
+func (t gvdbTable) item(i int) (key []byte, parent uint32, typ byte, val []byte, ok bool) {
 	it := t.items[24*i : 24*i+24]
 	ks, kn := uint64(le32(it[8:])), uint64(binary.LittleEndian.Uint16(it[12:]))
 	if ks+kn > uint64(len(t.data)) {
-		return "", 0, 0, nil, false
+		return nil, 0, 0, nil, false
 	}
 	vs, ve := uint64(le32(it[16:])), uint64(le32(it[20:]))
 	if vs <= ve && ve <= uint64(len(t.data)) {
 		val = t.data[vs:ve]
 	}
-	return string(t.data[ks : ks+kn]), le32(it[4:]), it[14], val, true
+	return t.data[ks : ks+kn], le32(it[4:]), it[14], val, true
 }
 
-// named reports whether item i's full name is name.
-func (t gvdbTable) named(i int, name string) bool {
-	for range gvdbMaxDepth {
-		key, parent, _, _, ok := t.item(i)
-		if !ok || !strings.HasSuffix(name, key) {
-			return false
+// buildIndex maps each item's full name (the keys of its parent chain,
+// root first) to the item. Items with a broken key, a parent out of
+// range, a cycle, a chain deeper than gvdbMaxDepth or a name longer than
+// gvdbMaxName are left out. It reports false when the names would take
+// more than gvdbMaxNameBytes.
+func (t *gvdbTable) buildIndex() bool {
+	const (
+		unknown = iota
+		visiting
+		named
+		bad
+	)
+	n := t.n()
+	state := make([]uint8, n)
+	depth := make([]uint8, n)
+	names := make([]string, n)
+	t.index = make(map[string]int, n)
+	total := 0
+	var chain []int
+	for i := range n {
+		// Walk up to an item already resolved or the root.
+		chain = chain[:0]
+		cur := i
+		base, baseDepth, ok := "", 0, true
+		for {
+			switch state[cur] {
+			case named:
+				base, baseDepth = names[cur], int(depth[cur])
+			case bad, visiting:
+				ok = false
+			default:
+				state[cur] = visiting
+				chain = append(chain, cur)
+				_, parent, _, _, good := t.item(cur)
+				switch {
+				case !good || len(chain) > gvdbMaxDepth:
+					ok = false
+				case parent == gvdbNoParent:
+				case uint64(parent) >= uint64(n):
+					ok = false
+				default:
+					cur = int(parent)
+					continue
+				}
+			}
+			break
 		}
-		name = name[:len(name)-len(key)]
-		if parent == gvdbNoParent {
-			return name == ""
+		// Name the chain from the top down.
+		for k := len(chain) - 1; k >= 0; k-- {
+			j := chain[k]
+			key, _, _, _, _ := t.item(j)
+			if !ok || baseDepth+1 > gvdbMaxDepth || len(base)+len(key) > gvdbMaxName {
+				ok = false
+				state[j] = bad
+				continue
+			}
+			base, baseDepth = base+string(key), baseDepth+1
+			if total += len(base); total > gvdbMaxNameBytes {
+				return false
+			}
+			names[j], depth[j], state[j] = base, uint8(baseDepth), named
+			if _, dup := t.index[base]; !dup || j < t.index[base] {
+				t.index[base] = j
+			}
 		}
-		if uint64(parent) >= uint64(t.n()) {
-			return false
-		}
-		i = int(parent)
 	}
-	return false
+	return true
 }
 
 // find returns the type and value bytes of the item named name.
 func (t gvdbTable) find(name string) (typ byte, val []byte, ok bool) {
-	for i := range t.n() {
-		if t.named(i, name) {
-			_, _, typ, val, _ = t.item(i)
-			return typ, val, true
-		}
+	i, ok := t.index[name]
+	if !ok {
+		return 0, nil, false
 	}
-	return 0, nil, false
+	_, _, typ, val, _ = t.item(i)
+	return typ, val, true
 }
 
 // value returns the GVariant held by the 'v' item named name: its type
@@ -130,17 +198,15 @@ func (t gvdbTable) value(name string) (typ string, b []byte, ok bool) {
 // table returns the hash table held by the 'H' item named name, such as
 // a dconf system database's ".locks".
 func (t gvdbTable) table(name string) (gvdbTable, bool) {
-	for i := range t.n() {
-		if !t.named(i, name) {
-			continue
-		}
-		it := t.items[24*i : 24*i+24]
-		if it[14] != 'H' {
-			return gvdbTable{}, false
-		}
-		return gvdbHash(t.data, le32(it[16:]), le32(it[20:]))
+	i, ok := t.index[name]
+	if !ok {
+		return gvdbTable{}, false
 	}
-	return gvdbTable{}, false
+	it := t.items[24*i : 24*i+24]
+	if it[14] != 'H' {
+		return gvdbTable{}, false
+	}
+	return gvdbHash(t.data, le32(it[16:]), le32(it[20:]))
 }
 
 // has reports whether the table has an item named name.

@@ -149,6 +149,10 @@ func newResolver(opt *Options, getenv func(string) string) *Resolver {
 // Proxy returns the proxy URL for req, or nil for a direct connection,
 // with the signature of [net/http.Transport.Proxy]. It returns an error
 // only from the environment fallback (a malformed HTTP_PROXY).
+//
+// The URL may carry a user name and password (GNOME's
+// authentication-user and authentication-password, or credentials in a
+// proxy variable): log it with [net/url.URL.Redacted], not String.
 func (r *Resolver) Proxy(req *http.Request) (*url.URL, error) {
 	if req.URL == nil || isLoopback(req.URL.Hostname()) {
 		return nil, nil

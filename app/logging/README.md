@@ -29,7 +29,9 @@ A File appends to one file and, before a write would take it past FileOptions.Ma
 
 Crashes: every Write goes to the file at once, unbuffered, with one write call in append mode, so whatever was written is in the file after any crash of the program (Sync is needed only against a crash of the machine). Rotation renames whole files, so a crash during it leaves every record in one of the files; at worst an old file is left uncompressed, or a partial name.1.gz.tmp is left beside it.
 
-Concurrent writers: a File is safe for concurrent use. Several processes may also open the same path: appends do not overwrite each other, each Write checks that its file is still the one at the path and follows a rotation made by another process, and rotations take an exclusive sys/flock lock on name.lock, a small file kept beside the log (its modification time is when the current file was started, which MaxAge is measured from). That check costs one stat call per Write.
+Concurrent writers: a File is safe for concurrent use. Several processes may also open the same path: appends do not overwrite each other, each Write checks that its file is still the one at the path and follows a rotation made by another process, and rotations take an exclusive sys/flock lock on name.lock, a small file kept beside the log (its modification time is when the current file was started, which MaxAge is measured from). That check costs one stat call per Write. Plain writes are not under that lock, so there is a short window: a record another process writes just as the file is rotated can land in the file being rotated out. With MaxFiles negative that file is deleted, and with Compress it is compressed, so such a record is lost; with plain old files it is in name.1.
+
+A rotation moves the file to name.rotating before shifting the old files, so a rename that fails (on Windows, while another process has the log open) leaves the old files as they were; a name.rotating left by a crash is shifted in at the next rotation.
 
 ### Terminal handler
 
@@ -281,7 +283,7 @@ TerminalHandler is a slog.Handler that writes one readable line per record, for 
 15:04:05.000 INFO  message key=value group.key="two words"
 ```
 
-Strings are quoted when they are empty or hold spaces, quotes, '=' or control characters; control characters are always escaped. Each record is one Write to the writer, and handlers made from one another by WithAttrs and WithGroup share a mutex around it, so they are safe for concurrent use.
+Keys and string values are quoted when they are empty or hold spaces, quotes, '=', backslashes or control characters; control characters are always escaped, and in the message a backslash is doubled. A nil pointer whose method panics is written as \<nil\>, as log/slog does. Each record is one Write to the writer, and handlers made from one another by WithAttrs and WithGroup share a mutex around it, so they are safe for concurrent use.
 
 ```go
 type TerminalHandler struct {

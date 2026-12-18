@@ -39,7 +39,17 @@
 // rotation made by another process, and rotations take an exclusive
 // sys/flock lock on name.lock, a small file kept beside the log (its
 // modification time is when the current file was started, which MaxAge
-// is measured from). That check costs one stat call per Write.
+// is measured from). That check costs one stat call per Write. Plain
+// writes are not under that lock, so there is a short window: a record
+// another process writes just as the file is rotated can land in the
+// file being rotated out. With MaxFiles negative that file is deleted,
+// and with Compress it is compressed, so such a record is lost; with
+// plain old files it is in name.1.
+//
+// A rotation moves the file to name.rotating before shifting the old
+// files, so a rename that fails (on Windows, while another process has
+// the log open) leaves the old files as they were; a name.rotating left
+// by a crash is shifted in at the next rotation.
 //
 // # Terminal handler
 //

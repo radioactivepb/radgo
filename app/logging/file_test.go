@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/flock"
 )
 
 func logfileOpen(t *testing.T, opt *FileOptions) (*File, string) {
@@ -313,5 +315,83 @@ func TestLogfileDefaultPath(t *testing.T) {
 	p := DefaultPath("myapp")
 	if filepath.Base(p) != "myapp.log" || filepath.Base(filepath.Dir(p)) != "myapp" {
 		t.Errorf("DefaultPath = %q", p)
+	}
+}
+
+// A rename that keeps failing (on Windows, the log held open by another
+// process) must not drop an old file on every retry.
+func TestLogfileRenameFails(t *testing.T) {
+	for _, failing := range []string{".rotating", ".1"} {
+		t.Run(failing, func(t *testing.T) {
+			f, path := logfileOpen(t, &FileOptions{MaxSize: 4, MaxFiles: 3})
+			for _, s := range []string{"aaa\n", "bbb\n", "ccc\n", "ddd\n"} {
+				logfileWrite(t, f, s) // .3=aaa .2=bbb .1=ccc, log=ddd
+			}
+			fail := errors.New("injected")
+			rename = func(src, dst string) error {
+				if dst == path+failing {
+					return fail
+				}
+				return os.Rename(src, dst)
+			}
+			defer func() { rename = os.Rename }()
+			for range 5 {
+				if n, err := f.Write([]byte("eee\n")); n != 4 || !errors.Is(err, fail) {
+					t.Fatalf("Write = %d, %v; want 4, injected", n, err)
+				}
+			}
+			rename = os.Rename
+			logfileWrite(t, f, "fff\n")
+			// Only aaa is gone, as by one successful rotation.
+			want := map[string]string{
+				"":   "fff\n",
+				".1": "ddd\n" + strings.Repeat("eee\n", 5),
+				".2": "ccc\n",
+				".3": "bbb\n",
+			}
+			for ext, w := range want {
+				if got := logfileRead(t, path+ext); got != w {
+					t.Errorf("%s = %q, want %q", ext, got, w)
+				}
+			}
+			if _, err := os.Stat(path + ".rotating"); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf(".rotating left behind: %v", err)
+			}
+		})
+	}
+}
+
+// A forced Rotate that finds another process has just rotated must not
+// rotate the new, empty file too.
+func TestLogfileRotateAfterOther(t *testing.T) {
+	f, path := logfileOpen(t, nil)
+	logfileWrite(t, f, "old\n")
+	lk, err := os.OpenFile(path+".lock", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lk.Close()
+	if err := flock.Lock(lk, flock.Exclusive); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- f.Rotate() }() // follows, then waits for the lock
+	time.Sleep(50 * time.Millisecond)
+	// The "other process" rotates meanwhile.
+	if err := os.Rename(path, path+".1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	flock.Unlock(lk)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := logfileRead(t, path+".1"); got != "old\n" {
+		t.Errorf(".1 = %q", got)
+	}
+	if _, err := os.Stat(path + ".2"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("empty file rotated: .2 exists (%v)", err)
 	}
 }

@@ -57,7 +57,7 @@ Read in this order:
 - The reports are in `reviews/archive-2026-12-18/project-files-reviews/fable-2.0/`.
 - **Deep hunt 9 (Dec 18, Josh asked; Fable + Opus per repo)** found 16 bugs: radlib #455-#463, radui #215-#221 (2 high: radui #215 GNOME Wayland popup/drag serial, #216 CodeEditor CRLF panic). All fixed, reviewed by Opus, merged to v2 and closed. Reports: `/mnt/project-files/reviews/deep-hunt-2026-12-18/` (project folder; archive it at the next handoff). Not covered (listed in the reports): net/quic, http3, ssh in depth, 99 of 161 fuzz targets, most of the macOS and Windows backends. Low follow-ups not filed: sqlite `DEFAULT -'abc'` and `-0.0` edge cases.
 
-**The 2.0 smoke kit** is `testing/v2.0.0-smoke-tests.md` plus the runners in `testing/runners/` (radlib). Josh runs it straight from `origin/v2`. The kit pins radlib 7cc5b81a and radui 27368c19 (re-pinned Dec 18 after the hunt-9 fixes; Mac and Win x64 passed on the earlier pins). The work folder is `~/Downloads/radtest-2.0`. The copy-paste start blocks for each machine are in the kit file.
+**The 2.0 smoke kit** is `testing/v2.0.0-smoke-tests.md` plus the runners in `testing/runners/` (radlib). Josh runs it straight from `origin/v2`. The kit pins radlib c204c6d1 and radui 27368c19 (re-pinned Dec 18 after the hunt-9 fixes and a flaky qr timing test; Mac and Win x64 passed on the earlier pins). The work folder is `~/Downloads/radtest-2.0`. The copy-paste start blocks for each machine are in the kit file.
 
 | Machine | Status |
 |---|---|

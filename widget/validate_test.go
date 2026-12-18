@@ -97,6 +97,18 @@ func TestValidateLateIMECommit(t *testing.T) {
 	}
 }
 
+// ValidateAll does not look inside a Checker: a SpinBox is checked
+// once, not again through its field.
+func TestValidateAllStopsAtChecker(t *testing.T) {
+	calls := 0
+	s := NewSpinBox(0, 10, 3, 1, nil)
+	s.Validate = func(float64) error { calls++; return nil }
+	s.Field().Validate = func(string) error { calls += 100; return nil }
+	if err := ValidateAll(Column(s)); err != nil || calls != 1 {
+		t.Errorf("ValidateAll = %v, Validate calls %d; want nil and 1", err, calls)
+	}
+}
+
 // An error the app set stays when the field is left without an edit,
 // and Check without Validate reports it.
 func TestValidateSetErrorKept(t *testing.T) {

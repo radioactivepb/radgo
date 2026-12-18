@@ -116,9 +116,12 @@ func (s *globSet) add(g globEntry) {
 // Otherwise the "*.ext" kind of glob is matched exactly and, when none
 // matches, in lower case against the case-insensitive ones; so "a.c" is
 // C, not C++ ("*.C"), even though both have a case-insensitive glob.
-// Other patterns are tried, the same two ways, when that found fewer
-// than two. Of all matches only those with the highest weight and, of
-// those, the longest pattern are kept, as the specification asks.
+// Of the "*.ext" matches only those with the longest pattern are kept
+// ("*.tar.gz" over "*.gz"). Other patterns are tried, the same two
+// ways, when that found fewer than two, and are added. The types come
+// highest weight first and then in load order. As in GIO, lower weights
+// are not dropped: the caller lets the content choose among them (a
+// text file called x.spx is the weight-40 XML type, not Speex audio).
 func (db *DB) matchGlobs(name string) []string {
 	if name == "" {
 		return nil
@@ -145,7 +148,13 @@ func (db *DB) matchGlobs(name string) []string {
 	if len(b) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(b, func(x, y globEntry) int { return x.order - y.order })
+	// Highest weight first, then load order.
+	slices.SortStableFunc(b, func(x, y globEntry) int {
+		if x.weight != y.weight {
+			return y.weight - x.weight
+		}
+		return x.order - y.order
+	})
 	out := make([]string, 0, len(b))
 	seen := make(map[string]bool, len(b))
 	for _, g := range b {
@@ -157,18 +166,18 @@ func (db *DB) matchGlobs(name string) []string {
 	return out
 }
 
-// best collects glob matches, keeping those with the highest weight
-// and, of those, the longest pattern.
+// best collects glob matches, keeping the "*.ext" ones with the longest
+// pattern.
 type best []globEntry
 
 func (b *best) consider(gs []globEntry) {
 	for _, g := range gs {
 		if len(*b) > 0 {
 			o := (*b)[0]
-			if g.weight < o.weight || (g.weight == o.weight && len(g.pattern) < len(o.pattern)) {
+			if len(g.pattern) < len(o.pattern) {
 				continue
 			}
-			if g.weight > o.weight || len(g.pattern) > len(o.pattern) {
+			if len(g.pattern) > len(o.pattern) {
 				*b = (*b)[:0]
 			}
 		}
@@ -185,7 +194,7 @@ func (s *globSet) matchSuffix(b *best, name string) {
 func (s *globSet) matchFull(b *best, name string) {
 	for _, g := range s.full {
 		if ok, _ := path.Match(g.pattern, name); ok {
-			b.consider([]globEntry{g})
+			*b = append(*b, g)
 		}
 	}
 }

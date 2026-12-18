@@ -23,9 +23,10 @@ type DB struct {
 	folded         globSet   // the case-insensitive globs in lower case
 	magic          []section // highest priority first
 	magicSize      int
-	aliases        map[string]string
-	parents        map[string][]string
-	icons, generic map[string]string
+	names          map[string]string   // key -> the type as the database spells it
+	aliases        map[string]string   // key -> type
+	parents        map[string][]string // key -> parent keys
+	icons, generic map[string]string   // key -> icon name
 
 	mu       sync.Mutex
 	comments map[string]map[string]string // type -> lang -> text
@@ -45,6 +46,7 @@ func Open(dirs []string) (*DB, error) {
 	}
 	db := &DB{
 		dirs:    slices.Clone(dirs),
+		names:   map[string]string{},
 		aliases: map[string]string{},
 		parents: map[string][]string{},
 		icons:   map[string]string{},
@@ -60,6 +62,11 @@ func Open(dirs []string) (*DB, error) {
 	}
 	noGlobs := map[string]bool{} // types whose globs higher folders replaced
 	noMagic := map[string]bool{} // the same for magic
+	// Globs already added, by pattern (in lower case unless
+	// case-sensitive) and type key: as in xdgmime, the first in load
+	// order is kept and later copies, whatever their weight or flags,
+	// are dropped.
+	globSeen := map[[2]string]bool{}
 	order := 0
 	for _, dir := range dirs {
 		// globs2, or the older globs when a folder has no globs2.
@@ -75,14 +82,25 @@ func Open(dirs []string) (*DB, error) {
 			errs = append(errs, fmt.Errorf("mimeinfo: %s: %w", filepath.Join(dir, "globs2"), err))
 		}
 		for _, g := range gs {
-			if !noGlobs[g.mime] {
-				g.order = order
-				order++
-				db.addGlob(g)
+			k := strings.ToLower(g.mime)
+			if noGlobs[k] {
+				continue
 			}
+			pk := g.pattern
+			if !g.cs {
+				pk = strings.ToLower(pk)
+			}
+			if globSeen[[2]string{pk, k}] {
+				continue
+			}
+			globSeen[[2]string{pk, k}] = true
+			g.order = order
+			order++
+			db.addGlob(g)
+			setOnce(db.names, k, g.mime)
 		}
 		for _, t := range blocked {
-			noGlobs[t] = true
+			noGlobs[strings.ToLower(t)] = true
 		}
 
 		if b := read(dir, "magic"); b != nil {
@@ -91,13 +109,15 @@ func Open(dirs []string) (*DB, error) {
 				errs = append(errs, fmt.Errorf("mimeinfo: %s: %w", filepath.Join(dir, "magic"), err))
 			}
 			for _, s := range secs {
-				if !noMagic[s.mime] {
+				k := strings.ToLower(s.mime)
+				if !noMagic[k] {
 					db.magic = append(db.magic, s)
+					setOnce(db.names, k, s.mime)
 				}
 			}
 			db.magicSize = max(db.magicSize, size)
 			for _, t := range blocked {
-				noMagic[t] = true
+				noMagic[strings.ToLower(t)] = true
 			}
 		}
 
@@ -105,8 +125,10 @@ func Open(dirs []string) (*DB, error) {
 			name string
 			add  func(k, v string, local map[string]bool)
 		}{
-			{"aliases", func(k, v string, _ map[string]bool) { setOnce(db.aliases, k, v) }},
+			{"aliases", func(k, v string, _ map[string]bool) { setOnce(db.aliases, strings.ToLower(k), v) }},
 			{"subclasses", func(k, v string, local map[string]bool) {
+				setOnce(db.names, strings.ToLower(k), k)
+				k, v = strings.ToLower(k), strings.ToLower(v)
 				if _, ok := db.parents[k]; !ok || local[k] {
 					local[k] = true
 					if !slices.Contains(db.parents[k], v) {
@@ -114,8 +136,8 @@ func Open(dirs []string) (*DB, error) {
 					}
 				}
 			}},
-			{"icons", func(k, v string, _ map[string]bool) { setOnce(db.icons, k, v) }},
-			{"generic-icons", func(k, v string, _ map[string]bool) { setOnce(db.generic, k, v) }},
+			{"icons", func(k, v string, _ map[string]bool) { setOnce(db.icons, strings.ToLower(k), v) }},
+			{"generic-icons", func(k, v string, _ map[string]bool) { setOnce(db.generic, strings.ToLower(k), v) }},
 		} {
 			b := read(dir, f.name)
 			if b == nil {
@@ -203,11 +225,15 @@ func validIconName(s string) bool {
 	return !strings.ContainsAny(s, "/\\\x00")
 }
 
-// canonical returns the type cleaned and with its alias resolved.
+// canonical returns the type cleaned and with its alias resolved, as
+// the database spells it when the database knows it.
 func (db *DB) canonical(mime string) string {
 	m := clean(mime)
-	if a, ok := db.aliases[m]; ok {
-		return a
+	if a, ok := db.aliases[strings.ToLower(m)]; ok {
+		m = a
+	}
+	if s, ok := db.names[strings.ToLower(m)]; ok {
+		return s
 	}
 	return m
 }
@@ -222,18 +248,39 @@ func (db *DB) TypeOf(name string, head []byte) string {
 	if len(globs) == 1 {
 		return globs[0]
 	}
-	if m, ok := db.matchMagic(head, globs); ok {
+	// From here as GIO's g_content_type_guess: the content is sniffed
+	// with the magic rules or, failing those, as text/plain when it
+	// looks like text.
+	sniffed, pri, ok := db.matchMagic(head, globs)
+	if !ok && looksText(head) {
+		sniffed = textPlain
+	}
+	if name != "" && strings.EqualFold(sniffed, desktopEntry) {
+		// A launcher is never taken from the content of a file whose
+		// name does not say so: it could run any program.
+		sniffed = textPlain
+	}
+	if len(globs) == 0 {
+		if sniffed == "" {
+			return octetStream
+		}
+		return sniffed
+	}
+	if sniffed != "" {
+		// Several glob types: a strong content match (priority 80 or
+		// more) wins; otherwise the first glob type that is a kind of
+		// the sniffed type does, so a text x.pot is a translation
+		// template rather than a PowerPoint template.
+		if pri >= 80 {
+			return sniffed
+		}
 		for _, g := range globs {
-			if db.IsA(g, m) {
+			if db.IsA(g, sniffed) {
 				return g
 			}
 		}
-		return m
 	}
-	if len(globs) > 0 {
-		return globs[0]
-	}
-	return fallback(head)
+	return globs[0]
 }
 
 // TypeOfFile returns the type of the file at path, as the package-level
@@ -251,13 +298,14 @@ func (db *DB) IconNames(mime string) []string {
 	if m == "" || strings.HasSuffix(m, "/*") {
 		return nil
 	}
+	k := strings.ToLower(m)
 	d := derivedIcons(m)
 	var out []string
-	if ic := db.icons[m]; ic != "" {
+	if ic := db.icons[k]; ic != "" {
 		out = append(out, ic)
 	}
 	out = append(out, d[0])
-	if g := db.generic[m]; g != "" {
+	if g := db.generic[k]; g != "" {
 		out = append(out, g)
 	} else {
 		out = append(out, d[1])
@@ -268,7 +316,7 @@ func (db *DB) IconNames(mime string) []string {
 // IsA reports whether the type is parent or a kind of it, as the
 // package-level IsA does, from this database.
 func (db *DB) IsA(mime, parent string) bool {
-	m, p := db.canonical(mime), db.canonical(parent)
+	m, p := strings.ToLower(db.canonical(mime)), strings.ToLower(db.canonical(parent))
 	if m == "" || p == "" {
 		return false
 	}
@@ -286,7 +334,7 @@ func (db *DB) isA(m, p string, depth int, budget *int) bool {
 	for _, q := range db.parents[m] {
 		*budget--
 		if a, ok := db.aliases[q]; ok {
-			q = a
+			q = strings.ToLower(a)
 		}
 		if db.isA(q, p, depth+1, budget) {
 			return true

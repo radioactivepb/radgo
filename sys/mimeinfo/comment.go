@@ -35,8 +35,9 @@ func (db *DB) Comment(mime, lang string) string {
 }
 
 func (db *DB) commentSet(m string) map[string]string {
+	k := strings.ToLower(m)
 	db.mu.Lock()
-	set, ok := db.comments[m]
+	set, ok := db.comments[k]
 	db.mu.Unlock()
 	if ok {
 		return set
@@ -54,7 +55,7 @@ func (db *DB) commentSet(m string) map[string]string {
 	if db.comments == nil || len(db.comments) >= maxCommentSets {
 		db.comments = map[string]map[string]string{}
 	}
-	db.comments[m] = set
+	db.comments[k] = set
 	db.mu.Unlock()
 	return set
 }

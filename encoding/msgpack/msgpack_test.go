@@ -390,6 +390,21 @@ func TestMsgpackSyntaxAndLimits(t *testing.T) {
 	if err := (DecOptions{AllowDuplicateKeys: true}).Unmarshal(msgpackHex("82 a16101 a16102"), &v); err != nil || v.(map[any]any)["a"] != uint64(2) {
 		t.Errorf("AllowDuplicateKeys: %v %v", v, err)
 	}
+	// The duplicate check's key sets count against MaxAlloc.
+	big := []byte{0xdf, 0, 1, 0, 0} // map32 of 65536 pairs
+	for i := range 1 << 16 {
+		big = append(big, 0xcd, byte(i>>8), byte(i), 0xc0)
+	}
+	var empty struct{} // skips every key, allocating nothing
+	if err := (DecOptions{MaxAlloc: 1 << 10}).Unmarshal(big, &empty); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("duplicate check over MaxAlloc: %v", err)
+	}
+	if err := (DecOptions{MaxAlloc: 1 << 10, AllowDuplicateKeys: true}).Unmarshal(big, &empty); err != nil {
+		t.Errorf("without the duplicate check: %v", err)
+	}
+	if err := Unmarshal(big, &empty); err != nil {
+		t.Errorf("default MaxAlloc: %v", err)
+	}
 	var fm map[float64]int
 	if err := Unmarshal(msgpackHex("82 ca00000000 01 ca80000000 02"), &fm); !errors.Is(err, ErrDuplicateKey) {
 		t.Errorf("typed map Go-equal keys: %v", err)
@@ -421,6 +436,15 @@ func TestMsgpackStructKeys(t *testing.T) {
 	}
 	if err := Unmarshal(msgpackHex("82 a17a 01 c0 c0"), &v); err != nil {
 		t.Errorf("unknown keys skipped: %v", err)
+	}
+	// Only the up-front duplicate check sees these: the decoder skips
+	// unknown keys and hands a RawMessage its bytes unread.
+	if err := Unmarshal(msgpackHex("82 a17a 01 a17a 02"), &v); !errors.Is(err, ErrDuplicateKey) {
+		t.Errorf("duplicate unknown keys: %v", err)
+	}
+	var raw RawMessage
+	if err := Unmarshal(msgpackHex("82 a16101 a16102"), &raw); !errors.Is(err, ErrDuplicateKey) {
+		t.Errorf("duplicate keys in a RawMessage: %v", err)
 	}
 	type A struct {
 		_ struct{} `msgpack:",toarray"`

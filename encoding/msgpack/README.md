@@ -371,7 +371,8 @@ type DecOptions struct {
     // MaxAlloc is the budget, in bytes, for the Go memory one Unmarshal
     // or Decode allocates: slice and array backing stores (length times
     // element size), map entries (an estimate per entry), string and
-    // []byte copies. It is checked before each allocation, so a header
+    // []byte copies, and the key sets of the duplicate-key check while
+    // they are live. It is checked before each allocation, so a header
     // declaring four billion elements fails without allocating them.
     // The count is an estimate, not the garbage collector's figure. Zero
     // means DefaultMaxAlloc (256 MiB).

@@ -31,8 +31,9 @@ type kdeSettings struct {
 // bytes.
 const maxKDEFile = 1 << 20
 
-// parseKDE reads the [Proxy Settings] group of a kioslaverc. Keys may
-// carry KConfig flags or a locale ("httpProxy[$e]"); those are ignored.
+// parseKDE reads the [Proxy Settings] group of a kioslaverc. Keys and
+// the group header may carry KConfig flags or a locale ("httpProxy[$e]",
+// "[Proxy Settings][$i]"); those are ignored.
 // With ProxyType 4 the proxy keys hold names of environment variables
 // (comma-separated), looked up with getenv.
 func parseKDE(data []byte, getenv func(string) string) kdeSettings {
@@ -47,7 +48,7 @@ func parseKDE(data []byte, getenv func(string) string) kdeSettings {
 			continue
 		}
 		if line[0] == '[' && !strings.Contains(line, "=") {
-			in = line == "[Proxy Settings]"
+			in = kdeGroup(line) == "[Proxy Settings]"
 			continue
 		}
 		key, val, ok := strings.Cut(line, "=")
@@ -79,6 +80,20 @@ func parseKDE(data []byte, getenv func(string) string) kdeSettings {
 	k.reversed = vals["ReversedException"] == "true"
 	k.pac = vals["Proxy Config Script"]
 	return k
+}
+
+// kdeGroup returns a group header line without its trailing KConfig
+// flags: "[Proxy Settings][$i]" is "[Proxy Settings]". A subgroup
+// ("[Proxy Settings][Sub]") is kept whole.
+func kdeGroup(line string) string {
+	for strings.HasSuffix(line, "]") {
+		i := strings.LastIndex(line, "[$")
+		if i <= 0 || strings.Contains(line[i:len(line)-1], "]") {
+			break
+		}
+		line = line[:i]
+	}
+	return line
 }
 
 // manual reports settings that name proxies this package applies itself.

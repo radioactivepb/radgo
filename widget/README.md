@@ -640,6 +640,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type MenuButton](<#MenuButton>)
   - [func NewMenuButton(label string, items ...\*MenuItem) \*MenuButton](<#NewMenuButton>)
   - [func (m \*MenuButton) Access(c \*AccessContext)](<#MenuButton.Access>)
+  - [func (m \*MenuButton) AccessRequest(key int, r a11y.Request) bool](<#MenuButton.AccessRequest>)
   - [func (m \*MenuButton) Event(e Event) bool](<#MenuButton.Event>)
   - [func (m \*MenuButton) OpenMenu()](<#MenuButton.OpenMenu>)
 - [type MenuItem](<#MenuItem>)
@@ -8733,7 +8734,16 @@ NewMenuButton returns a normal button labelled label that opens a menu of items.
 func (m *MenuButton) Access(c *AccessContext)
 ```
 
-Access describes the MenuButton to assistive technology (Accessible): a button with a popup, expanded while its menu shows.
+Access describes the MenuButton to assistive technology (Accessible): a button with a popup, expanded while its menu shows, that Click, ShowMenu or Expand opens and Collapse closes.
+
+<a name="MenuButton.AccessRequest"></a>
+### func (\*MenuButton) AccessRequest
+
+```go
+func (m *MenuButton) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request on part key of the MenuButton (AccessActor).
 
 <a name="MenuButton.Event"></a>
 ### func (\*MenuButton) Event
@@ -14390,7 +14400,7 @@ Keyboard: as List, plus Right expands (or moves to the first child) and Left col
 
 In a right\-to\-left layout (Base.Direction) rows are indented from the right, the expander arrow of a closed node points left, and Left expands while Right collapses.
 
-With Checkable set each row has a check box after its arrow, for choosing parts of the hierarchy (components to install, folders to back up). Checking a node checks everything inside it, loaded or not; a node shows mixed (CheckMixed) while only some of what is inside it is checked, and checked or unchecked once all its children agree. A click on the box or Space toggles it (a mixed node becomes checked); CheckedNodes reads the result. Checks are kept by node, so each node should appear once in the hierarchy.
+With Checkable set each row has a check box after its arrow, for choosing parts of the hierarchy (components to install, folders to back up). Checking a node checks everything inside it, loaded or not; a node shows mixed (CheckMixed) while only some of what is inside it is checked, and checked or unchecked once all its children agree. A click on the box or Space toggles it (a mixed node becomes checked); CheckedNodes reads the result. Checks are kept by node, so each node should appear once in the hierarchy. A check remembers the node's ancestors as they were when it was made: after nodes with checks below them move or go away, call ClearChecks (and check again) so that no row shows mixed for a node that is no longer there.
 
 Make one with NewTree; the zero Tree is not usable. Children must be set.
 

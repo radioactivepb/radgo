@@ -54,13 +54,34 @@ func (m *MenuButton) Event(e Event) bool {
 }
 
 // Access describes the MenuButton to assistive technology (Accessible):
-// a button with a popup, expanded while its menu shows.
+// a button with a popup, expanded while its menu shows, that Click,
+// ShowMenu or Expand opens and Collapse closes.
 func (m *MenuButton) Access(c *AccessContext) {
 	m.Button.Access(c)
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if m.close != nil {
 		c.Node.States |= a11y.Expanded
+		c.Node.Actions = append(c.Node.Actions, a11y.ShowMenu, a11y.Collapse)
+	} else {
+		c.Node.Actions = append(c.Node.Actions, a11y.ShowMenu, a11y.Expand)
 	}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the MenuButton (AccessActor).
+func (m *MenuButton) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction {
+		switch r.Action {
+		case a11y.ShowMenu, a11y.Expand:
+			m.OpenMenu()
+			return true
+		case a11y.Collapse:
+			if m.close != nil {
+				m.close()
+			}
+			return true
+		}
+	}
+	return m.Button.AccessRequest(key, r)
 }
 
 // SplitButton is a button of two parts: the main part runs a default

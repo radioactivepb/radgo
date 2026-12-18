@@ -30,7 +30,10 @@ import (
 // is checked, and checked or unchecked once all its children agree. A
 // click on the box or Space toggles it (a mixed node becomes checked);
 // CheckedNodes reads the result. Checks are kept by node, so each node
-// should appear once in the hierarchy.
+// should appear once in the hierarchy. A check remembers the node's
+// ancestors as they were when it was made: after nodes with checks
+// below them move or go away, call ClearChecks (and check again) so
+// that no row shows mixed for a node that is no longer there.
 //
 // Make one with NewTree; the zero Tree is not usable. Children must be
 // set.

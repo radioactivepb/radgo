@@ -68,6 +68,16 @@ func TestTreeCheckPropagates(t *testing.T) {
 	if len(tr.checks.marks) != 0 {
 		t.Fatalf("marks left: %v", tr.checks.marks)
 	}
+	// A mixed child keeps its marks when a sibling's check reaches the
+	// parent: 1 is mixed (3 off, 4 on), so checking 2 does not make 0
+	// agree, and 3 stays off.
+	tr.SetChecked(1, true)
+	tr.SetChecked(3, false)
+	tr.SetChecked(2, true)
+	checkTreeState(t, tr, map[int]CheckState{0: CheckMixed, 1: CheckMixed, 2: CheckOn, 3: CheckOff, 4: CheckOn})
+	if got := tr.CheckedNodes(); !slices.Equal(got, []int{4, 2}) {
+		t.Fatalf("CheckedNodes = %v, want [4 2]", got)
+	}
 }
 
 // Checking a collapsed node checks what is inside it without loading it.

@@ -2,6 +2,7 @@ package window
 
 import (
 	"errors"
+	"image"
 	"iter"
 	"math"
 	"sync"
@@ -127,7 +128,8 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	if o.Height <= 0 {
 		o.Height = 480
 	}
-	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title}
+	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title,
+		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
 		return nil, err
@@ -262,6 +264,9 @@ type Window struct {
 	closed        bool
 	state         WindowState
 	frameReady    bool
+	// minW to maxH are the size limits (logical, 0 none), from Options,
+	// SetMinSize and SetMaxSize.
+	minW, minH, maxW, maxH int
 
 	parent   *Window   // of a popup
 	children []*Window // open popups, oldest first
@@ -564,6 +569,8 @@ type backend interface {
 	newPopup(w, parent *Window, o PopupOptions) (windowBackend, error)
 	setClipboard(primary bool, text string)
 	clipboard(primary bool) (string, bool)
+	// monitorList lists the monitors, in the platform's order.
+	monitorList() []Monitor
 	// wait dispatches platform events, waiting up to timeout (negative:
 	// indefinitely) when nothing is pending.
 	wait(timeout time.Duration) error
@@ -582,6 +589,14 @@ type windowBackend interface {
 	setMaximized(bool)
 	setFullscreen(bool)
 	minimize()
+	// setSize asks for a content size (logical, already clamped to the
+	// limits); setSizeLimits replaces the limits (0 none); setIcon sets
+	// the icon (square images, largest first; none for the default);
+	// monitor is the top-level window's monitor.
+	setSize(width, height int) error
+	setSizeLimits(minW, minH, maxW, maxH int) error
+	setIcon(icons []*image.NRGBA) error
+	monitor() (Monitor, bool)
 	reposition(o PopupOptions) bool
 	pending() bool
 	acceptDrop(mime string)

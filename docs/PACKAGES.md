@@ -142,6 +142,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/ffi`](../sys/ffi) | calls C functions in system libraries from pure Go, without cgo. |
 | [`sys/ffi/dynlink`](../sys/ffi/dynlink) | gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1. |
 | [`sys/fileop`](../sys/fileop) | copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists. |
+| [`sys/flock`](../sys/flock) | takes advisory locks on files, shared between processes: a shared lock for readers, an exclusive lock for one writer. |
 | [`sys/fswatch`](../sys/fswatch) | reports changes to files and directories. |
 | [`sys/hotkey`](../sys/hotkey) | registers global keyboard shortcuts: keys that reach the program even while another program has the keyboard focus, such as a push-to-talk key or a "show the quick-entry window" key. |
 | [`sys/idle`](../sys/idle) | reports how long the user has been away from the keyboard and mouse, and whether the screen is locked: for "away" presence in chat programs, pausing work while nobody watches, or locking a password manager with the screen. |

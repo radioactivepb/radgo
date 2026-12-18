@@ -77,7 +77,11 @@ Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, c
 
 ### Remembering window and layout state
 
-A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Table column widths and sorting, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
+A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Table column widths, sorting and shown columns, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
+
+### Table cells and columns
+
+A Table draws plain text cells unless Table.PaintCell draws them: TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover a file's icon and name, a check box, a progress bar and a status badge. Table.OnCellClick reports clicks on Clickable columns (and Space), and columns can be hidden by the app (TableColumn.Hidden, Table.ShowColumn) or by the user from a header menu (Table.ColumnMenu). Status: Experimental, tested in this package only, not yet in a real app or on a real desktop.
 
 ### Built\\\-in text
 
@@ -998,6 +1002,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Table) Access(c \*AccessContext)](<#Table.Access>)
   - [func (t \*Table) AccessRequest(key int, r a11y.Request) bool](<#Table.AccessRequest>)
   - [func (t \*Table) Arrange()](<#Table.Arrange>)
+  - [func (t \*Table) ColumnMenuItems() []\*MenuItem](<#Table.ColumnMenuItems>)
   - [func (t \*Table) Cursor() window.Cursor](<#Table.Cursor>)
   - [func (t \*Table) Event(e Event) bool](<#Table.Event>)
   - [func (t \*Table) List() \*List](<#Table.List>)
@@ -1007,7 +1012,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
   - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
   - [func (t \*Table) SetSortColumn(col int, ascending bool)](<#Table.SetSortColumn>)
+  - [func (t \*Table) ShowColumn(col int, show bool)](<#Table.ShowColumn>)
   - [func (t \*Table) SortColumn() (col int, ascending bool)](<#Table.SortColumn>)
+- [type TableCell](<#TableCell>)
+  - [func (c TableCell) PaintBadge(p \*Painter, kind BadgeKind)](<#TableCell.PaintBadge>)
+  - [func (c TableCell) PaintCheck(p \*Painter, st CheckState)](<#TableCell.PaintCheck>)
+  - [func (c TableCell) PaintIcon(p \*Painter, icon Icon)](<#TableCell.PaintIcon>)
+  - [func (c TableCell) PaintProgress(p \*Painter, v float64)](<#TableCell.PaintProgress>)
 - [type TableColumn](<#TableColumn>)
 - [type Tabs](<#Tabs>)
   - [func NewTabs() \*Tabs](<#NewTabs>)
@@ -11689,13 +11700,18 @@ type SavedState struct {
 <a name="SavedTable"></a>
 ## type SavedTable
 
-SavedTable is a Table's column widths and sorting.
+SavedTable is a Table's column widths, sorting and shown columns.
 
 ```go
 type SavedTable struct {
     // Widths are TableColumn.Width, in logical pixels, one per column;
-    // 0 is a column that shares the free room.
+    // 0 is a column that shares the free room. Hidden columns are
+    // included with the width they come back at when shown again.
     Widths []float64 `toml:"widths"`
+    // Shown says which columns were shown (not TableColumn.Hidden), one
+    // per column. It is empty in state saved before radui 2.1, which
+    // leaves the columns as the app set them.
+    Shown []bool `toml:"shown,omitempty"`
     // Sorted says the table showed a sort column; false means none.
     Sorted bool `toml:"sorted"`
     // SortColumn and Ascending are Table.SortColumn's, when Sorted.
@@ -13287,7 +13303,7 @@ State returns the current state: the window's (from the last call to Window), an
 func (k *StateKeeper) Table(key string, t *Table)
 ```
 
-Table restores t's column widths and sort column, if any, and keeps them under key. Widths are restored only when the saved number of columns matches t's; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match.
+Table restores t's column widths, shown and hidden columns and sort column, if any, and keeps them under key. Widths and shown columns are each restored only when their saved number of columns matches t's; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A hidden column's width is saved and restored like any other, so it comes back at its width when shown. Saved state never hides a NoHide column or every column. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match, also when that column is hidden.
 
 <a name="StateKeeper.Tabs"></a>
 ### func (\*StateKeeper) Tabs
@@ -13836,6 +13852,8 @@ Table is a List with columns: a header row of titles that can be resized by drag
 
 In a right\-to\-left layout (Base.Direction) the columns run from the right, cells and titles take AlignStart as the right edge, the sort arrow sits at a header's left and a column is resized by its left edge.
 
+Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns.
+
 Make one with NewTable; the zero Table has no rows.
 
 ```go
@@ -13851,9 +13869,130 @@ type Table struct {
     // direction to sort by; the app sorts its rows and calls Refresh.
     // Leave it nil for a table that does not sort.
     OnSort func(col int, ascending bool)
+    // PaintCell, if set, is called to draw each cell of a shown column
+    // and reports whether it did; for false the table draws the cell's
+    // text as usual. Use TableCell's Paint methods or draw anything.
+    // Cell still gives each cell's text: screen readers read it and
+    // PaintCell gets it as TableCell.Text, so give a drawn cell a
+    // fitting word ("Done", "42%") too. With PaintCell set, Cell is
+    // called for every cell painted.
+    PaintCell func(p *Painter, c TableCell) bool
+    // OnCellClick is called for a plain left click (no modifier key)
+    // on a cell of a Clickable column (TableColumn.Clickable), after
+    // the click has selected the row, and for Space (see Clickable). A
+    // double click's second press does not call it. Change the data and
+    // call Refresh.
+    OnCellClick func(row, col int)
+    // ColumnMenu makes a right click on the header open a menu with a
+    // check item per column, to show or hide it (ColumnMenuItems). It
+    // never hides the last shown column. Without it a right click on
+    // the header opens the Table's ContextMenu, if any. The menu cannot
+    // be reached from the keyboard on its own: put ColumnMenuItems in a
+    // menu that can, such as a View menu or the rows' context menu.
+    ColumnMenu bool
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (0aint Cell)</summary>
+<p>
+
+A download manager's table: a check box to pick downloads, the name after a file icon, a progress bar and a status badge. Cell still gives every cell's text, which screen readers read.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	type download struct {
+		name   string
+		picked bool
+		done   float64
+		failed bool
+	}
+	rows := []*download{{"a.iso", true, 1, false}, {"b.zip", false, 0.4, false}, {"c.tar", false, 0.1, true}}
+	status := func(d *download) string {
+		switch {
+		case d.failed:
+			return "Failed"
+		case d.done >= 1:
+			return "Done"
+		}
+		return "Downloading"
+	}
+	fileIcon := widget.Icon(func(p *widget.Painter, r gfx.Rect, c gfx.Color) { p.StrokeRound(r.Inset(2), 2, 1.5, c) })
+
+	t := widget.NewTable([]widget.TableColumn{
+		{Width: 32, Align: text.AlignCenter, Clickable: true},
+		{Title: "Name", NoHide: true},
+		{Title: "Progress", Width: 120},
+		{Title: "Status", Width: 110},
+	}, len(rows), func(row, col int) string {
+		d := rows[row]
+		switch col {
+		case 0:
+			if d.picked {
+				return "Picked"
+			}
+			return "Not picked"
+		case 1:
+			return d.name
+		case 2:
+			return fmt.Sprintf("%.0f%%", d.done*100)
+		}
+		return status(d)
+	})
+	t.PaintCell = func(p *widget.Painter, c widget.TableCell) bool {
+		d := rows[c.Row]
+		switch c.Col {
+		case 0:
+			st := widget.CheckOff
+			if d.picked {
+				st = widget.CheckOn
+			}
+			c.PaintCheck(p, st)
+		case 1:
+			c.PaintIcon(p, fileIcon)
+		case 2:
+			c.PaintProgress(p, d.done)
+		default:
+			kind := widget.BadgeNeutral
+			switch c.Text {
+			case "Failed":
+				kind = widget.BadgeDanger
+			case "Done":
+				kind = widget.BadgeSuccess
+			}
+			c.PaintBadge(p, kind)
+		}
+		return true
+	}
+	// A click on the check box, or Space on the row, toggles it.
+	t.OnCellClick = func(row, col int) {
+		rows[row].picked = !rows[row].picked
+		t.Refresh()
+	}
+	t.ColumnMenu = true // right-click the header to show or hide columns
+	t.OnCellClick(1, 0)
+	fmt.Println(t.Cell(1, 0), t.Cell(1, 2), t.Cell(2, 3))
+}
+```
+
+#### Output
+
+```
+Picked 40% Failed
+```
+
+</p>
+</details>
 
 <a name="NewTable"></a>
 ### func NewTable
@@ -13915,6 +14054,15 @@ func (t *Table) Arrange()
 ```
 
 Arrange places the Table's children in its bounds (Widget).
+
+<a name="Table.ColumnMenuItems"></a>
+### func (\*Table) ColumnMenuItems
+
+```go
+func (t *Table) ColumnMenuItems() []*MenuItem
+```
+
+ColumnMenuItems returns a check item per column, by title, that shows or hides it: the menu ColumnMenu opens. Columns without a title are left out. The item of the only shown column, and of NoHide columns, is disabled.
 
 <a name="Table.Cursor"></a>
 ### func (\*Table) Cursor
@@ -13997,6 +14145,57 @@ func (t *Table) SetSortColumn(col int, ascending bool)
 
 SetSortColumn marks a column as sorted without calling OnSort.
 
+<a name="Table.ShowColumn"></a>
+### func (\*Table) ShowColumn
+
+```go
+func (t *Table) ShowColumn(col int, show bool)
+```
+
+ShowColumn shows or hides column col (TableColumn.Hidden). It does nothing for a column out of range.
+
+<details><summary>Example</summary>
+<p>
+
+Columns can be hidden by the app (Hidden, ShowColumn) or by the user from the header's menu. A hidden column keeps its index and width.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	t := widget.NewTable([]widget.TableColumn{
+		{Title: "Name", NoHide: true},
+		{Title: "Size", Width: 80},
+		{Title: "Permissions", Width: 100, Hidden: true},
+	}, 0, func(row, col int) string { return "" })
+	t.ShowColumn(1, false)
+	t.ShowColumn(2, true)
+	// The same items can go in a View menu, which the keyboard reaches.
+	for _, it := range t.ColumnMenuItems() {
+		fmt.Println(it.Label, *it.Checked, it.Disabled)
+	}
+	fmt.Println(t.Columns[1].Width)
+}
+```
+
+#### Output
+
+```
+Name true true
+Size false false
+Permissions true false
+80
+```
+
+</p>
+</details>
+
 <a name="Table.SortColumn"></a>
 ### func (\*Table) SortColumn
 
@@ -14005,6 +14204,67 @@ func (t *Table) SortColumn() (col int, ascending bool)
 ```
 
 SortColumn returns the column the table shows as sorted (\-1 for none) and its direction.
+
+<a name="TableCell"></a>
+## type TableCell
+
+TableCell is a cell for Table.PaintCell to draw. The painter is clipped to the cell. Its Paint methods draw the cells most tables need, within Rect, following Align and the layout direction.
+
+```go
+type TableCell struct {
+    // Row and Col are the cell's row and column indexes.
+    Row, Col int
+    // Text is Table.Cell(Row, Col).
+    Text string
+    // Rect is the cell's content box in the painter's coordinates: the
+    // cell less the theme's Padding at both sides.
+    Rect gfx.Rect
+    // State is the row's state. Color is the text colour that goes with
+    // it: the theme's Text, or SelectionText on a selected row.
+    State RowState
+    Color gfx.Color
+    // Align is the column's Align as the table's own text cells use
+    // it: in a right-to-left layout (Painter.Direction) AlignStart and
+    // AlignEnd are turned into AlignRight and AlignLeft.
+    Align text.Align
+}
+```
+
+<a name="TableCell.PaintBadge"></a>
+### func (TableCell) PaintBadge
+
+```go
+func (c TableCell) PaintBadge(p *Painter, kind BadgeKind)
+```
+
+PaintBadge draws the cell's Text as a pill in the colours of kind, like a Badge, placed by Align: a status such as "Running" or "Failed". An empty Text draws nothing.
+
+<a name="TableCell.PaintCheck"></a>
+### func (TableCell) PaintCheck
+
+```go
+func (c TableCell) PaintCheck(p *Painter, st CheckState)
+```
+
+PaintCheck draws a check box in state st, placed by Align: at the start of the cell, or centred in it for AlignCenter. Make the column Clickable and toggle the state in Table.OnCellClick, which a click and Space both call, and have Table.Cell say what the box means ("Done", "Not done").
+
+<a name="TableCell.PaintIcon"></a>
+### func (TableCell) PaintIcon
+
+```go
+func (c TableCell) PaintIcon(p *Painter, icon Icon)
+```
+
+PaintIcon draws icon at the start of the cell, then the cell's Text: a file's name after its type icon. A nil icon leaves its place empty, so the texts of a column stay lined up. The icon is drawn in the text colour, a little muted.
+
+<a name="TableCell.PaintProgress"></a>
+### func (TableCell) PaintProgress
+
+```go
+func (c TableCell) PaintProgress(p *Painter, v float64)
+```
+
+PaintProgress draws a bar across the cell filled to v, from 0 (empty) to 1 (full): a download's progress, a disk's use. Values past either end are clamped; NaN draws an empty bar. Right to left the bar fills from the right. Have Table.Cell give the value as text ("42%").
 
 <a name="TableColumn"></a>
 ## type TableColumn
@@ -14020,6 +14280,21 @@ type TableColumn struct {
     Width    float64
     MinWidth float64    // 0 means 40
     Align    text.Align // of the cells; AlignStart by default
+    // Hidden leaves the column out: it is not drawn, read out or
+    // offered for sorting, and its Width is kept, so it comes back as
+    // wide as it was. Change it with Table.ShowColumn, or set it and
+    // call Relayout. The column's index does not change: Cell, OnSort
+    // and the rest still count hidden columns.
+    Hidden bool
+    // NoHide keeps the column out of reach of the column menu
+    // (Table.ColumnMenu): the menu shows it checked but disabled. Use it
+    // for the column that names the row.
+    NoHide bool
+    // Clickable makes a plain left click on one of the column's cells
+    // call Table.OnCellClick, and Space on the row with the keyboard
+    // cursor call it for the first shown Clickable column: a check box
+    // column (TableCell.PaintCheck) toggles by mouse and keyboard.
+    Clickable bool
 }
 ```
 

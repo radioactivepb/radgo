@@ -18,6 +18,42 @@ type TableColumn struct {
 	Width    float64
 	MinWidth float64    // 0 means 40
 	Align    text.Align // of the cells; AlignStart by default
+	// Hidden leaves the column out: it is not drawn, read out or
+	// offered for sorting, and its Width is kept, so it comes back as
+	// wide as it was. Change it with Table.ShowColumn, or set it and
+	// call Relayout. The column's index does not change: Cell, OnSort
+	// and the rest still count hidden columns.
+	Hidden bool
+	// NoHide keeps the column out of reach of the column menu
+	// (Table.ColumnMenu): the menu shows it checked but disabled. Use it
+	// for the column that names the row.
+	NoHide bool
+	// Clickable makes a plain left click on one of the column's cells
+	// call Table.OnCellClick, and Space on the row with the keyboard
+	// cursor call it for the first shown Clickable column: a check box
+	// column (TableCell.PaintCheck) toggles by mouse and keyboard.
+	Clickable bool
+}
+
+// TableCell is a cell for Table.PaintCell to draw. The painter is
+// clipped to the cell. Its Paint methods draw the cells most tables
+// need, within Rect, following Align and the layout direction.
+type TableCell struct {
+	// Row and Col are the cell's row and column indexes.
+	Row, Col int
+	// Text is Table.Cell(Row, Col).
+	Text string
+	// Rect is the cell's content box in the painter's coordinates: the
+	// cell less the theme's Padding at both sides.
+	Rect gfx.Rect
+	// State is the row's state. Color is the text colour that goes with
+	// it: the theme's Text, or SelectionText on a selected row.
+	State RowState
+	Color gfx.Color
+	// Align is the column's Align as the table's own text cells use
+	// it: in a right-to-left layout (Painter.Direction) AlignStart and
+	// AlignEnd are turned into AlignRight and AlignLeft.
+	Align text.Align
 }
 
 // Table is a List with columns: a header row of titles that can be
@@ -29,6 +65,11 @@ type TableColumn struct {
 // right, cells and titles take AlignStart as the right edge, the sort
 // arrow sits at a header's left and a column is resized by its left
 // edge.
+//
+// Cells can be drawn by the app (PaintCell: an icon with text, a check
+// box, a progress bar, a badge) and clicked (OnCellClick), and columns
+// hidden (TableColumn.Hidden); with ColumnMenu set a right click on the
+// header offers to show or hide columns.
 //
 // Make one with NewTable; the zero Table has no rows.
 type Table struct {
@@ -43,6 +84,27 @@ type Table struct {
 	// direction to sort by; the app sorts its rows and calls Refresh.
 	// Leave it nil for a table that does not sort.
 	OnSort func(col int, ascending bool)
+	// PaintCell, if set, is called to draw each cell of a shown column
+	// and reports whether it did; for false the table draws the cell's
+	// text as usual. Use TableCell's Paint methods or draw anything.
+	// Cell still gives each cell's text: screen readers read it and
+	// PaintCell gets it as TableCell.Text, so give a drawn cell a
+	// fitting word ("Done", "42%") too. With PaintCell set, Cell is
+	// called for every cell painted.
+	PaintCell func(p *Painter, c TableCell) bool
+	// OnCellClick is called for a plain left click (no modifier key)
+	// on a cell of a Clickable column (TableColumn.Clickable), after
+	// the click has selected the row, and for Space (see Clickable). A
+	// double click's second press does not call it. Change the data and
+	// call Refresh.
+	OnCellClick func(row, col int)
+	// ColumnMenu makes a right click on the header open a menu with a
+	// check item per column, to show or hide it (ColumnMenuItems). It
+	// never hides the last shown column. Without it a right click on
+	// the header opens the Table's ContextMenu, if any. The menu cannot
+	// be reached from the keyboard on its own: put ColumnMenuItems in a
+	// menu that can, such as a View menu or the rows' context menu.
+	ColumnMenu bool
 
 	list    *List
 	widths  []float64 // computed, logical pixels
@@ -103,6 +165,54 @@ func (t *Table) headerH() float64 {
 	return 30
 }
 
+// ShowColumn shows or hides column col (TableColumn.Hidden). It does
+// nothing for a column out of range.
+func (t *Table) ShowColumn(col int, show bool) {
+	if col < 0 || col >= len(t.Columns) || t.Columns[col].Hidden == !show {
+		return
+	}
+	t.Columns[col].Hidden = !show
+	if !show && t.drag == col {
+		t.drag = -1
+	}
+	t.cells = nil
+	t.Relayout()
+	t.Invalidate()
+}
+
+// shownCount returns how many columns are not hidden.
+func (t *Table) shownCount() int {
+	n := 0
+	for _, c := range t.Columns {
+		if !c.Hidden {
+			n++
+		}
+	}
+	return n
+}
+
+// ColumnMenuItems returns a check item per column, by title, that shows
+// or hides it: the menu ColumnMenu opens. Columns without a title are
+// left out. The item of the only shown column, and of NoHide columns,
+// is disabled.
+func (t *Table) ColumnMenuItems() []*MenuItem {
+	shown := t.shownCount()
+	var items []*MenuItem
+	for i, c := range t.Columns {
+		if c.Title == "" {
+			continue
+		}
+		on := !c.Hidden
+		items = append(items, &MenuItem{
+			Label:    c.Title,
+			Checked:  &on,
+			Disabled: c.NoHide && on || on && shown <= 1,
+			Action:   func() { t.ShowColumn(i, !on) },
+		})
+	}
+	return items
+}
+
 func (c TableColumn) minW() float64 {
 	if c.MinWidth > 0 {
 		return c.MinWidth
@@ -116,6 +226,9 @@ func (t *Table) layoutColumns(w float64) {
 	t.widths = append(t.widths[:0], make([]float64, n)...)
 	fixed, flex := 0.0, 0
 	for i, c := range t.Columns {
+		if c.Hidden {
+			continue
+		}
 		if c.Width > 0 {
 			t.widths[i] = max(c.Width, c.minW())
 			fixed += t.widths[i]
@@ -128,7 +241,7 @@ func (t *Table) layoutColumns(w float64) {
 	}
 	share := max(0, w-fixed) / float64(flex)
 	for i, c := range t.Columns {
-		if c.Width <= 0 {
+		if c.Width <= 0 && !c.Hidden {
 			t.widths[i] = max(share, c.minW())
 		}
 	}
@@ -194,10 +307,16 @@ func (t *Table) endX(i int) float64 {
 	return t.colX(i + 1)
 }
 
-// edgeAt returns the column whose end edge is near x, or -1.
+// shown reports whether column i is laid out and not hidden.
+func (t *Table) shown(i int) bool {
+	return i < len(t.widths) && i < len(t.Columns) && !t.Columns[i].Hidden
+}
+
+// edgeAt returns the column whose end edge is near x, or -1. Hidden
+// columns have no edge.
 func (t *Table) edgeAt(x float64) int {
 	for i := range t.widths {
-		if math.Abs(t.endX(i)-x) <= 4 {
+		if t.shown(i) && math.Abs(t.endX(i)-x) <= 4 {
 			return i
 		}
 	}
@@ -207,7 +326,7 @@ func (t *Table) edgeAt(x float64) int {
 // colAt returns the column at x, or -1.
 func (t *Table) colAt(x float64) int {
 	for i := range t.widths {
-		if c := t.colRect(i, 1); x >= c.X && x < c.X+c.W {
+		if c := t.colRect(i, 1); t.shown(i) && x >= c.X && x < c.X+c.W {
 			return i
 		}
 	}
@@ -225,9 +344,18 @@ func (t *Table) Paint(p *Painter) {
 	p.Clip(hdr)
 	defer p.Restore()
 	face := th.Font(TypeLabel)
+	last := -1 // the last shown column, which has no divider after it
+	for i := range t.Columns {
+		if t.shown(i) {
+			last = i
+		}
+	}
 	for i, c := range t.Columns {
 		if i >= len(t.widths) {
 			break
+		}
+		if c.Hidden {
+			continue
 		}
 		// Laid out left to right, then mirrored right to left.
 		x, w := t.colX(i), t.widths[i]
@@ -250,7 +378,7 @@ func (t *Table) Paint(p *Painter) {
 		box := t.mirror(gfx.Rect{X: x + th.Padding, W: max(1, w-th.Padding-right)})
 		lay := face.Layout(c.Title, text.Options{MaxWidth: box.W, Truncate: true, Align: t.visualAlign(c.Align)})
 		p.DrawLayout(lay, box.X, (h-lay.Height)/2, th.TextMuted)
-		if i < len(t.Columns)-1 {
+		if i < last {
 			p.Fill(t.mirror(gfx.Rect{X: x + w - 1, Y: 6, W: 1, H: h - 12}), th.Border)
 		}
 	}
@@ -265,11 +393,29 @@ func (t *Table) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 	if st.Selected {
 		col = th.SelectionText
 	}
-	for c := range t.Columns {
+	for c, column := range t.Columns {
 		if c >= len(t.widths) {
 			break
 		}
+		if column.Hidden {
+			continue
+		}
 		x, w := t.colX(c), t.widths[c]
+		if t.PaintCell != nil && t.Cell != nil {
+			p.Save()
+			p.Clip(t.mirror(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H}))
+			box := t.mirror(gfx.Rect{X: x + th.Padding, W: max(1, w-2*th.Padding)})
+			done := t.PaintCell(p, TableCell{
+				Row: i, Col: c, Text: t.Cell(i, c),
+				Rect:  gfx.Rect{X: box.X, Y: r.Y, W: box.W, H: r.H},
+				State: st, Color: col,
+				Align: t.visualAlign(column.Align),
+			})
+			p.Restore()
+			if done {
+				continue
+			}
+		}
 		lay := t.cellLayout(face, i, c, w-2*th.Padding)
 		if lay == nil {
 			continue
@@ -309,6 +455,9 @@ func (t *Table) Cursor() window.Cursor {
 
 // Event handles an input event for the Table and reports whether it used it (Widget).
 func (t *Table) Event(e Event) bool {
+	if ke, ok := e.(*KeyEvent); ok {
+		return t.keyEvent(ke)
+	}
 	pe, ok := e.(*PointerEvent)
 	if !ok {
 		return false
@@ -355,6 +504,15 @@ func (t *Table) Event(e Event) bool {
 			t.Invalidate()
 		}
 	case PointerDown:
+		if pe.Pos.Y < h && pe.Button == window.ButtonRight && t.ColumnMenu {
+			if r := t.Root(); r != nil && !t.Disabled() {
+				if items := t.ColumnMenuItems(); len(items) > 0 {
+					wr := t.WindowRect()
+					r.popupMenu(t, items, gfx.Rect{X: wr.X + pe.Pos.X, Y: wr.Y + pe.Pos.Y}, window.PopupBelow, nil)
+				}
+			}
+			return true
+		}
 		if pe.Pos.Y >= h || pe.Button != window.ButtonLeft {
 			return false
 		}
@@ -362,9 +520,12 @@ func (t *Table) Event(e Event) bool {
 		// become shorter since (#199).
 		if i := t.edgeAt(pe.Pos.X); i >= 0 && i < len(t.Columns) {
 			t.drag, t.dragX, t.dragW = i, pe.Pos.X, t.widths[i]
-			// Columns before it keep their widths while it changes.
+			// Columns before it keep their widths while it changes;
+			// hidden ones keep the width they come back at.
 			for k := 0; k < i; k++ {
-				t.Columns[k].Width = t.widths[k]
+				if !t.Columns[k].Hidden {
+					t.Columns[k].Width = t.widths[k]
+				}
 			}
 			return true
 		}
@@ -394,9 +555,38 @@ func (t *Table) rowText(i int) string {
 	if t.Cell == nil {
 		return ""
 	}
-	parts := make([]string, len(t.Columns))
-	for c := range t.Columns {
-		parts[c] = t.Cell(i, c)
+	parts := make([]string, 0, len(t.Columns))
+	for c, col := range t.Columns {
+		if !col.Hidden {
+			parts = append(parts, t.Cell(i, c))
+		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+// keyEvent handles a key the rows did not use: Space clicks the cursor
+// row's cell in the first shown Clickable column, unless a type-ahead
+// search is under way.
+func (t *Table) keyEvent(e *KeyEvent) bool {
+	l := t.list
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	if t.OnCellClick == nil || !e.Pressed || e.Key != window.KeySpace || m != 0 || l.typingAhead() || l.cursor < 0 || l.cursor >= l.count || t.Disabled() {
+		return false
+	}
+	for i, c := range t.Columns {
+		if !c.Hidden && c.Clickable {
+			t.OnCellClick(l.cursor, i)
+			return true
+		}
+	}
+	return false
+}
+
+// cellClick calls OnCellClick for the cell of row at x (list
+// coordinates, which are the table's across), if its column is
+// Clickable: the list calls it for a plain left click on a row.
+func (t *Table) cellClick(row int, x float64) {
+	if c := t.colAt(x); t.OnCellClick != nil && c >= 0 && c < len(t.Columns) && t.Columns[c].Clickable {
+		t.OnCellClick(row, c)
+	}
 }

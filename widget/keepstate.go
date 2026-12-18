@@ -45,11 +45,16 @@ type SavedWindow struct {
 	Fullscreen bool `toml:"fullscreen"`
 }
 
-// SavedTable is a Table's column widths and sorting.
+// SavedTable is a Table's column widths, sorting and shown columns.
 type SavedTable struct {
 	// Widths are TableColumn.Width, in logical pixels, one per column;
-	// 0 is a column that shares the free room.
+	// 0 is a column that shares the free room. Hidden columns are
+	// included with the width they come back at when shown again.
 	Widths []float64 `toml:"widths"`
+	// Shown says which columns were shown (not TableColumn.Hidden), one
+	// per column. It is empty in state saved before radui 2.1, which
+	// leaves the columns as the app set them.
+	Shown []bool `toml:"shown,omitempty"`
 	// Sorted says the table showed a sort column; false means none.
 	Sorted bool `toml:"sorted"`
 	// SortColumn and Ascending are Table.SortColumn's, when Sorted.
@@ -251,11 +256,15 @@ func (k *StateKeeper) Tabs(key string, t *Tabs) {
 	}
 }
 
-// Table restores t's column widths and sort column, if any, and keeps
-// them under key. Widths are restored only when the saved number of
-// columns matches t's; a width that is not a number from 0 to
-// MaxSavedColumn leaves its column as it is. A restored sort column
-// calls t.OnSort, when set, so the app sorts its rows to match.
+// Table restores t's column widths, shown and hidden columns and sort
+// column, if any, and keeps them under key. Widths and shown columns
+// are each restored only when their saved number of columns matches
+// t's; a width that is not a number from 0 to MaxSavedColumn leaves its
+// column as it is. A hidden column's width is saved and restored like
+// any other, so it comes back at its width when shown. Saved state
+// never hides a NoHide column or every column. A restored sort column
+// calls t.OnSort, when set, so the app sorts its rows to match, also
+// when that column is hidden.
 func (k *StateKeeper) Table(key string, t *Table) {
 	k.tables[key] = t
 	s, ok := k.saved.Tables[key]
@@ -269,6 +278,13 @@ func (k *StateKeeper) Table(key string, t *Table) {
 			}
 		}
 		t.Relayout()
+	}
+	if len(s.Shown) == len(t.Columns) && slices.Contains(s.Shown, true) {
+		for i, on := range s.Shown {
+			if !t.Columns[i].NoHide || on {
+				t.ShowColumn(i, on)
+			}
+		}
 	}
 	if s.Sorted && s.SortColumn >= 0 && s.SortColumn < len(t.Columns) {
 		t.SetSortColumn(s.SortColumn, s.Ascending)
@@ -360,9 +376,9 @@ func (k *StateKeeper) State() SavedState {
 		out.Tabs = setKey(out.Tabs, key, t.Selected())
 	}
 	for key, t := range k.tables {
-		st := SavedTable{Widths: make([]float64, len(t.Columns))}
+		st := SavedTable{Widths: make([]float64, len(t.Columns)), Shown: make([]bool, len(t.Columns))}
 		for i, c := range t.Columns {
-			st.Widths[i] = c.Width
+			st.Widths[i], st.Shown[i] = c.Width, !c.Hidden
 		}
 		if col, asc := t.SortColumn(); col >= 0 {
 			st.Sorted, st.SortColumn, st.Ascending = true, col, asc

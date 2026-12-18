@@ -2499,7 +2499,7 @@ Cursor is a text cursor over the empty part of an Editable bar, where a click st
 func (b *Breadcrumb) Edit()
 ```
 
-Edit switches an Editable bar to its text field, holding EditText with all of it selected, and gives the field the focus. It does nothing when the bar is not Editable, is disabled or is editing already.
+Edit switches an Editable bar to its text field, holding EditText with all of it selected, and gives the field the focus. It does nothing when the bar is not Editable, is disabled or is editing already. Called before the bar is in a window, it starts the bar in its field; the field takes the focus when the user tabs to it or the bar is given the focus.
 
 <a name="Breadcrumb.Editing"></a>
 ### func (\*Breadcrumb) Editing
@@ -3095,7 +3095,10 @@ type Chip struct {
     OnSelect func(selected bool)
     // OnRemove, if set, shows the remove button at the end of the chip.
     // It runs when the button is clicked, or Delete or Backspace is
-    // pressed while the chip has the focus.
+    // pressed while the chip has the focus. When it removes a focused
+    // chip, move the focus to a neighbour chip first (the next, or the
+    // previous for the last), so a keyboard user can go on removing;
+    // otherwise nothing has the focus once the chip is gone.
     OnRemove func()
     // RemoveLabel names the remove button for assistive technologies;
     // "" means "Remove".

@@ -3,7 +3,9 @@ package kv
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"iter"
+	"math"
 	"sort"
 )
 
@@ -13,6 +15,7 @@ type Bucket struct {
 	tx      *Tx
 	name    string
 	root    pgid
+	seq     uint64 // last value NextSequence returned
 	dirty   bool
 	deleted bool
 }
@@ -27,19 +30,39 @@ func (tx *Tx) check() error {
 	return nil
 }
 
-func (tx *Tx) catalogGet(name string) (pgid, bool, error) {
+func (tx *Tx) catalogGet(name string) (pgid, uint64, bool, error) {
 	v, ok, err := tx.get(tx.catalog, []byte(name))
 	if err != nil || !ok {
-		return 0, false, err
+		return 0, 0, false, err
 	}
 	b, err := tx.readVal(v)
 	if err != nil {
-		return 0, false, err
+		return 0, 0, false, err
 	}
-	if len(b) != 8 {
-		return 0, false, corruptf("catalog entry %q is %d bytes", name, len(b))
+	root, seq, err := decodeCatalog(name, b)
+	return root, seq, err == nil, err
+}
+
+// A catalog entry is the bucket's root page, followed by its sequence when
+// that is not zero: 8 or 16 bytes, so that a file whose buckets never used
+// NextSequence stays readable by versions before it.
+func decodeCatalog(name string, b []byte) (pgid, uint64, error) {
+	switch len(b) {
+	case 8:
+		return pgid(le64(b)), 0, nil
+	case 16:
+		return pgid(le64(b)), le64(b[8:]), nil
 	}
-	return pgid(binary.LittleEndian.Uint64(b)), true, nil
+	return 0, 0, corruptf("catalog entry %q is %d bytes", name, len(b))
+}
+
+func encodeCatalog(root pgid, seq uint64) []byte {
+	b := make([]byte, 8, 16)
+	binary.LittleEndian.PutUint64(b, uint64(root))
+	if seq != 0 {
+		b = binary.LittleEndian.AppendUint64(b, seq)
+	}
+	return b
 }
 
 // Bucket returns the named bucket, or ErrBucketNotFound.
@@ -50,14 +73,14 @@ func (tx *Tx) Bucket(name string) (*Bucket, error) {
 	if b, ok := tx.buckets[name]; ok && !b.deleted {
 		return b, nil
 	}
-	root, ok, err := tx.catalogGet(name)
+	root, seq, ok, err := tx.catalogGet(name)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, ErrBucketNotFound
 	}
-	b := &Bucket{tx: tx, name: name, root: root}
+	b := &Bucket{tx: tx, name: name, root: root, seq: seq}
 	tx.buckets[name] = b
 	return b, nil
 }
@@ -202,6 +225,30 @@ func (b *Bucket) Delete(key []byte) error {
 	}
 	return err
 }
+
+// NextSequence returns the bucket's next sequence number: 1 the first time,
+// then 2, 3 and so on, for use as an auto-increment id. It needs a write
+// transaction; the number is kept with the bucket when the transaction
+// commits, so a rolled-back transaction gives its numbers out again.
+// Deleting the bucket resets the sequence.
+func (b *Bucket) NextSequence() (uint64, error) {
+	if err := b.live(); err != nil {
+		return 0, err
+	}
+	if !b.tx.writable {
+		return 0, ErrReadOnly
+	}
+	if b.seq == math.MaxUint64 {
+		return 0, errors.New("kv: bucket sequence is exhausted")
+	}
+	b.seq++
+	b.dirty = true
+	return b.seq, nil
+}
+
+// Sequence returns the last number NextSequence returned for the bucket, or
+// 0 if it was never called.
+func (b *Bucket) Sequence() uint64 { return b.seq }
 
 // Cursor returns a cursor over the bucket. Changing the bucket while a cursor
 // is in use leaves the cursor's position undefined.

@@ -43,7 +43,22 @@
 // Pages freed by a commit are reused after no read transaction can still see
 // them, and the list of free pages is itself kept in the file. A read
 // transaction that stays open for long keeps old pages from being reused, so
-// the file grows while it is.
+// the file grows while it is. The file never shrinks; Stats reports its
+// free pages and DB.CompactTo writes a copy without them.
+//
+// # Ids, backups and compaction
+//
+// Bucket.NextSequence hands out auto-increment ids, kept with the bucket.
+// Tx.WriteTo writes the snapshot a transaction sees as a database file to
+// any io.Writer, and DB.Backup writes one to a file, while writes go on.
+// DB.CompactTo writes a copy with the same contents and no free pages;
+// swap it in after Close. Backup and CompactTo write through a temporary
+// file that is synced and renamed into place, so a crash never leaves a
+// partial copy under the target name.
+//
+// A bucket that has used NextSequence is stored in a form kv before 2.1.0
+// does not read: such a file opens there, but that bucket reports a
+// CorruptError. Files whose buckets never used it are unchanged.
 //
 // The file is locked (flock on Unix, LockFileEx on Windows): one process may
 // open it for writing, or several for reading (ReadOnly); Open fails at once

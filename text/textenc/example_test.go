@@ -57,3 +57,22 @@ func ExampleCharsetReader() {
 	fmt.Println(title)
 	// Output: café €
 }
+
+// Opening a file of unknown origin: detect the encoding and the line
+// endings, so that the text can be saved back the same way.
+func ExampleDetect() {
+	data := []byte("Le caf\xe9 \xe9tait ferm\xe9, alors nous sommes all\xe9s \xe0 la biblioth\xe8que.\r\n")
+	d := textenc.Detect(data, nil)
+	fmt.Println(d.Encoding, d.Binary, d.LineEndings.Kind())
+	fmt.Println(d.Encoding.DecodeString(data[d.BOM:]))
+	// Output:
+	// windows-1252 false CRLF
+	// Le café était fermé, alors nous sommes allés à la bibliothèque.
+}
+
+// A file whose line endings were mixed by two editors.
+func ExampleLineEndingCounts() {
+	c := textenc.CountLineEndings([]byte("one\r\ntwo\r\nthree\nfour\r\n"), textenc.UTF8)
+	fmt.Println(c.Kind(), c.Most(), c.CRLF, c.LF)
+	// Output: mixed CRLF 3 1
+}

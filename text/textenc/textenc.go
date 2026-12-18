@@ -14,6 +14,16 @@
 //	r := enc.NewReader(body) // an io.Reader of UTF-8
 //	xmlDec.CharsetReader = textenc.CharsetReader
 //
+// For text of unknown origin, such as a file opened in an editor, Detect
+// guesses the encoding (byte order mark, UTF-8, UTF-16, or a legacy
+// encoding by statistics), tells binary data from text and counts the
+// line endings, so the file can be saved back the way it came:
+//
+//	d := textenc.Detect(data, nil)
+//	if d.Binary { ... }
+//	text := d.Encoding.DecodeString(data[d.BOM:])
+//	newline := d.LineEndings.Most() // LF, CRLF or CR
+//
 // Encoding values are immutable and safe for concurrent use; a Decoder
 // is for one goroutine at a time.
 //
@@ -21,6 +31,20 @@
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and
 // experimental packages").
+//
+// The exception is detection, new in 2.1 (Detect, DetectOptions,
+// Detection, DefaultMaxDetectBytes, LineEnding and its constants,
+// LineEndingCounts, CountLineEndings; radlib #481), which is
+// experimental and outside the promise until it has had a review and a
+// wider comparison: its guesses, confidence values and API may change in
+// any 2.x release. Its legacy-encoding models are hand-written, and were
+// checked only against the Vim tutors and Vim message catalogs (1,603
+// samples of 59 bytes to 3.3 KB in 29 languages, re-encoded into 17
+// legacy encodings; the tutors were also used to tune the weights),
+// where 11 samples, all under 400 bytes, decoded wrongly
+// (charset_normalizer 3.5.1 got 423 wrong on the same files), and
+// against the hand-written samples in its tests, the only check for
+// Hebrew, Arabic and Thai.
 package textenc
 
 import (

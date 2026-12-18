@@ -175,7 +175,7 @@ func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
 		return nil, err
 	}
 	if cfg.Logf != nil {
-		i := t.info
+		i := t.handshakeInfo()
 		cfg.Logf("SSH server: %s", i.ServerVersion)
 		cfg.Logf("SSH kex %s, host key %s, cipher %s/%s, MAC %s/%s", i.Kex, i.HostKey, i.CipherCS, i.CipherSC, i.MACCS, i.MACSC)
 	}
@@ -187,10 +187,14 @@ func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
 	return c, nil
 }
 
-// Info returns the negotiated algorithms.
-func (c *Client) Info() HandshakeInfo { return c.t.info }
+// Info returns the negotiated algorithms: those of the latest key
+// exchange, so the result can change when the connection is re-keyed. It
+// is safe to call from any goroutine.
+func (c *Client) Info() HandshakeInfo { return c.t.handshakeInfo() }
 
-// HostKey returns the server's host key blob.
+// HostKey returns the server's host key blob. It is the same for the
+// whole connection (a re-key with another host key fails), and the slice
+// must not be modified.
 func (c *Client) HostKey() []byte { return c.t.hostKey }
 
 // Close sends DISCONNECT and closes the connection. It returns nil when

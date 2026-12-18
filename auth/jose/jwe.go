@@ -361,6 +361,8 @@ type EncryptOptions struct {
 	Protected   *Header
 	Unprotected *Header
 	// AAD is additional authenticated data (JSON serialization only).
+	// An empty AAD is the same as none: RFC 7516 section 7.2.1 leaves
+	// the "aad" member out when the JWE AAD is empty.
 	AAD []byte
 	// Rand is the randomness source; nil means crypto/rand.
 	Rand io.Reader
@@ -603,7 +605,12 @@ func Encrypt(plaintext []byte, opts *EncryptOptions, recipients ...Recipient) (*
 		j.rawShared = rs
 		j.Unprotected, _ = rs.decode()
 	}
-	j.aad = opts.AAD
+	if len(opts.AAD) > 0 {
+		// An empty, non-nil AAD was authenticated as protected + "." but
+		// could not be written, so the token did not decrypt after a
+		// JSON round trip (#531).
+		j.aad = opts.AAD
+	}
 
 	pt := plaintext
 	if opts.Compress {
@@ -728,16 +735,19 @@ type jsonJWE struct {
 	Unprotected json.RawMessage `json:"unprotected,omitempty"`
 	Recipients  []jsonRecipient `json:"recipients,omitempty"`
 	jsonRecipient
-	AAD        string `json:"aad,omitempty"`
-	IV         string `json:"iv,omitempty"`
-	Ciphertext string `json:"ciphertext"`
-	Tag        string `json:"tag,omitempty"`
+	// AAD is a pointer so that the "aad":"" of a parsed token is written
+	// back: such a token was authenticated with it.
+	AAD        *string `json:"aad,omitempty"`
+	IV         string  `json:"iv,omitempty"`
+	Ciphertext string  `json:"ciphertext"`
+	Tag        string  `json:"tag,omitempty"`
 }
 
 func (j *JWE) jsonBase() (jsonJWE, error) {
 	out := jsonJWE{Protected: j.protectedB64, IV: b64Encode(j.iv), Ciphertext: b64Encode(j.ct), Tag: b64Encode(j.tag)}
 	if j.aad != nil {
-		out.AAD = b64Encode(j.aad)
+		aad := b64Encode(j.aad)
+		out.AAD = &aad
 	}
 	if len(j.rawShared) > 0 {
 		b, err := json.Marshal(j.rawShared)

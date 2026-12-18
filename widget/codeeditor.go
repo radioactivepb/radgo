@@ -149,6 +149,7 @@ type CodeEditor struct {
 	caret, anchor *buffer.Mark
 	pending       []buffer.Change
 	styler        TextStyler
+	findMarks     TextStyler // a FindBar's matches, layered over styler
 	readOnly      bool
 
 	s         scrollState
@@ -692,7 +693,7 @@ func (c *CodeEditor) lineEdited(ln, lo, hi, delta int) {
 		return // laid out whole when it comes into view
 	}
 	var styles []TextStyle
-	if c.styler != nil {
+	if c.styler != nil || c.findMarks != nil {
 		st, lazy := c.lineStyles(ln, c.lineText(ln))
 		if lazy {
 			return
@@ -1264,13 +1265,14 @@ func (c *CodeEditor) row(i int) *codeRow {
 // or reports that the line is to show plain for now (lazy) as a
 // LazyStyler has not got that far.
 func (c *CodeEditor) lineStyles(i int, src string) (styles []TextStyle, lazy bool) {
-	if c.styler == nil {
-		return nil, false
+	if c.styler != nil {
+		if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
+			lazy = true
+		} else {
+			styles = c.styler.StyleLine(i, src)
+		}
 	}
-	if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
-		return nil, true
-	}
-	return c.styler.StyleLine(i, src), false
+	return withFindMarks(c.findMarks, i, src, styles), lazy
 }
 
 // codeExpandTabs replaces each tab in s with spaces up to the next tab

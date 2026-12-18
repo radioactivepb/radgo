@@ -143,6 +143,8 @@ type DocView struct {
 	// taskEdit runs before OnTask; MarkdownView edits its source here,
 	// so an application's OnTask does not replace that.
 	taskEdit func(item *Block, checked bool)
+	// findHook, if set, is told when the blocks change (a FindBar).
+	findHook func()
 
 	listLevel int // lists being built around the current one, for bullets
 
@@ -284,6 +286,9 @@ func (d *DocView) finish(top []docTop) {
 	d.SetChildren(kids...)
 	d.kinds = kinds
 	d.applySpacing()
+	if d.findHook != nil {
+		d.findHook()
+	}
 }
 
 func (d *DocView) buildAll(bs []Block) ([]Widget, []BlockKind) {

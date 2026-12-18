@@ -27,6 +27,8 @@ Package map
   crypto/argon2, crypto/bcrypt  test vectors only (tests, not built
                into binaries): Go x/crypto  BSD-3-Clause; Openwall
                crypt_blowfish  public domain (section 13)
+  crypto/age   C2SP CCTV age test vectors only (tests, not built into
+               binaries)  0BSD / CC0 / Unlicense, no notice required
   text/editorconfig  EditorConfig glob translation (editorconfig-vim
                core, editorconfig-core-py); core tests in testdata
                (tests only)  BSD-2-Clause; Python fnmatch.py

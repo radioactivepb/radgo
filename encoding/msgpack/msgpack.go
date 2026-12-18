@@ -6,16 +6,8 @@ import (
 	"reflect"
 )
 
-// errUnimplemented is returned by every unimplemented function that has an
-// error result. It wraps errors.ErrUnsupported.
-var errUnimplemented = fmt.Errorf("msgpack: not implemented: %w", errors.ErrUnsupported)
-
-// unimplemented is the panic value of every unimplemented function that
-// has no error result, so that none of them can silently do nothing.
-const unimplemented = "msgpack: unimplemented"
-
 // Default limits for decoding untrusted input. Zero in the matching
-// [DecOptions] field (or Decoder/Reader field) means these values.
+// [DecOptions] or [Decoder] field means these values.
 const (
 	// DefaultMaxDepth is the deepest nesting of arrays and maps.
 	DefaultMaxDepth = 512
@@ -28,65 +20,13 @@ const (
 	// one Unmarshal or Decode may allocate (256 MiB).
 	DefaultMaxAlloc = 256 << 20
 	// DefaultMaxItemSize is the default bound, in bytes, on one encoded
-	// item buffered by a Decoder, and on one str, bin or ext payload read
-	// by a Reader (64 MiB).
+	// item buffered by a Decoder (64 MiB).
 	DefaultMaxItemSize = 64 << 20
 )
 
 // TimestampType is the extension type of the timestamp extension (spec
 // section "Timestamp extension type").
 const TimestampType int8 = -1
-
-// Type is the family of a MessagePack item, as reported by [Reader.PeekType]
-// and [Token]. The zero value is TypeInvalid, which no item has.
-type Type uint8
-
-// The item types. TypeInt and TypeUint distinguish the signed formats
-// (negative fixint, int 8 to int 64) from the unsigned ones (positive
-// fixint, uint 8 to uint 64); the value decides nothing.
-const (
-	TypeInvalid Type = iota
-	TypeNil
-	TypeBool
-	TypeInt
-	TypeUint
-	TypeFloat32
-	TypeFloat64
-	TypeStr
-	TypeBin
-	TypeArray
-	TypeMap
-	TypeExt
-)
-
-// String returns the type's name in lower case ("nil", "uint", "ext").
-func (t Type) String() string {
-	switch t {
-	case TypeNil:
-		return "nil"
-	case TypeBool:
-		return "bool"
-	case TypeInt:
-		return "int"
-	case TypeUint:
-		return "uint"
-	case TypeFloat32:
-		return "float32"
-	case TypeFloat64:
-		return "float64"
-	case TypeStr:
-		return "str"
-	case TypeBin:
-		return "bin"
-	case TypeArray:
-		return "array"
-	case TypeMap:
-		return "map"
-	case TypeExt:
-		return "ext"
-	}
-	return "invalid"
-}
 
 // RawMessage is one encoded MessagePack item. It can delay decoding (a
 // RawMessage field receives the item's bytes, to decode later) or

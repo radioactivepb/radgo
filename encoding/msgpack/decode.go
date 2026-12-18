@@ -2,6 +2,8 @@ package msgpack
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"reflect"
 )
@@ -86,34 +88,54 @@ type DecOptions struct {
 //
 // data is not retained: nothing decoded aliases it. v must not be used by
 // another goroutine during the call.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Unmarshal(data []byte, v any) error { return DecOptions{}.Unmarshal(data, v) }
 
 // Unmarshal decodes exactly one MessagePack item from data into v; see
 // the package-level [Unmarshal].
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o DecOptions) Unmarshal(data []byte, v any) error {
-	return errUnimplemented
+	rest, err := o.UnmarshalFirst(data, v)
+	if err == nil && len(rest) > 0 {
+		err = &SyntaxError{Offset: len(data) - len(rest), Msg: "extra data after the item"}
+	}
+	return err
 }
 
 // UnmarshalFirst decodes the first item of data into v and returns the
 // bytes after it (aliasing data). It returns the same errors as
 // Unmarshal, except that trailing data is not an error.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error) {
-	return nil, errUnimplemented
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return data, fmt.Errorf("msgpack: Unmarshal needs a non-nil pointer, not %T", v)
+	}
+	if err := o.checkExtTypes(); err != nil {
+		return data, err
+	}
+	n, err := scanItem(data, o.limits())
+	if err != nil {
+		return data, err
+	}
+	if !o.AllowDuplicateKeys {
+		if _, err := checkDups(data[:n], 0); err != nil {
+			return data, err
+		}
+	}
+	d := &decoder{o: &o, data: data[:n], maxAlloc: o.MaxAlloc}
+	if d.maxAlloc <= 0 {
+		d.maxAlloc = DefaultMaxAlloc
+	}
+	_, err = d.value(0, rv.Elem())
+	return data[n:], err
 }
 
 // Valid reports whether data is exactly one well-formed MessagePack item
 // within the default limits: no 0xc1, valid UTF-8 in every str, valid
 // timestamps, no truncation and no trailing bytes. Duplicate map keys are
 // not checked.
-//
-// Not implemented yet: it panics with "msgpack: unimplemented".
-func Valid(data []byte) bool { panic(unimplemented) }
+func Valid(data []byte) bool {
+	n, err := scanItem(data, (&DecOptions{}).limits())
+	return err == nil && n == len(data)
+}
 
 // Decoder reads a stream of MessagePack items written back to back. It
 // reads from the underlying reader in chunks of up to 4 KiB and may read
@@ -125,6 +147,7 @@ type Decoder struct {
 	r    io.Reader
 	buf  []byte
 	err  error
+	eof  bool
 	opts DecOptions
 	// MaxItemSize bounds the bytes buffered for one item. Zero means
 	// DefaultMaxItemSize (64 MiB). Exceeding it returns an error
@@ -140,14 +163,92 @@ func (dec *Decoder) SetOptions(o DecOptions) { dec.opts = o }
 
 // Decode reads the next item into v. It returns io.EOF at a clean end of
 // stream, io.ErrUnexpectedEOF when the stream ends inside an item, the
-// errors of [DecOptions.Unmarshal], and errors from the reader. After a
+// errors of [DecOptions.Unmarshal], and errors from the reader. (Where
+// the stream ends inside a container that also holds a malformed item,
+// Decode reports the malformed item; Unmarshal on the same bytes may
+// report the truncation first.) After a
 // syntax or limit error the stream position is unknown and later calls
 // return the same error. As with Unmarshal, nothing stored in v aliases
 // the Decoder's buffer.
-//
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (dec *Decoder) Decode(v any) error {
-	return errUnimplemented
+	if dec.r == nil {
+		return errors.New("msgpack: Decoder not created by NewDecoder")
+	}
+	if dec.err != nil {
+		return dec.err
+	}
+	max := dec.MaxItemSize
+	if max <= 0 {
+		max = DefaultMaxItemSize
+	}
+	sc := newScanner(dec.opts.limits())
+	var n int
+	for {
+		var err error
+		n, err = sc.scan(dec.buf, dec.eof)
+		if err == nil {
+			break
+		}
+		if errors.Is(err, ErrUnexpectedEnd) {
+			err = streamErr(err, len(dec.buf) == 0)
+			if err == io.ErrUnexpectedEOF {
+				dec.err = err
+			}
+			return err
+		}
+		if err != errNeedMore {
+			dec.err = err
+			return err
+		}
+		if len(dec.buf) > max {
+			dec.err = fmt.Errorf("msgpack: item longer than MaxItemSize (%d bytes): %w", max, ErrTooLarge)
+			return dec.err
+		}
+		if err := dec.fill(); err != nil {
+			dec.err = err
+			return err
+		}
+	}
+	if n > max {
+		dec.err = fmt.Errorf("msgpack: item longer than MaxItemSize (%d bytes): %w", max, ErrTooLarge)
+		return dec.err
+	}
+	item := dec.buf[:n]
+	_, err := dec.opts.UnmarshalFirst(item, v)
+	if err != nil {
+		var se *SyntaxError
+		if errors.As(err, &se) || errors.Is(err, ErrTooLarge) {
+			dec.err = err
+			return err
+		}
+		if !errors.Is(err, ErrUnexpectedEnd) && reflect.ValueOf(v).Kind() != reflect.Pointer {
+			return err // nothing consumed
+		}
+	}
+	dec.buf = dec.buf[n:]
+	if cap(dec.buf) > 64<<10 && len(dec.buf) < cap(dec.buf)/4 {
+		dec.buf = append([]byte(nil), dec.buf...)
+	}
+	return err
+}
+
+// fill reads up to 4 KiB more into dec.buf.
+func (dec *Decoder) fill() error {
+	if dec.eof {
+		return nil
+	}
+	if cap(dec.buf)-len(dec.buf) < 4096 {
+		nb := make([]byte, len(dec.buf), len(dec.buf)+4096+len(dec.buf)/2)
+		copy(nb, dec.buf)
+		dec.buf = nb
+	}
+	k, err := dec.r.Read(dec.buf[len(dec.buf) : len(dec.buf)+4096])
+	dec.buf = dec.buf[:len(dec.buf)+k]
+	if err == io.EOF {
+		dec.eof = true
+		return nil
+	}
+	return err
 }
 
 // Buffered returns a reader of the bytes read from the underlying reader

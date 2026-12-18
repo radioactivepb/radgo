@@ -426,9 +426,11 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Access(c \*AccessContext)](<#List.Access>)
   - [func (l \*List) AccessRequest(key int, r a11y.Request) bool](<#List.AccessRequest>)
   - [func (l \*List) Arrange()](<#List.Arrange>)
+  - [func (l \*List) AtEnd() bool](<#List.AtEnd>)
   - [func (l \*List) ChildOffset() gfx.Point](<#List.ChildOffset>)
   - [func (l \*List) Count() int](<#List.Count>)
   - [func (l \*List) Event(e Event) bool](<#List.Event>)
+  - [func (l \*List) InsertRows(at, n int)](<#List.InsertRows>)
   - [func (l \*List) Intercepts(p gfx.Point) bool](<#List.Intercepts>)
   - [func (l \*List) IsSelected(i int) bool](<#List.IsSelected>)
   - [func (l \*List) Measure(c Constraints) Size](<#List.Measure>)
@@ -436,15 +438,22 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Paint(p \*Painter)](<#List.Paint>)
   - [func (l \*List) PaintOver(p \*Painter)](<#List.PaintOver>)
   - [func (l \*List) Refresh()](<#List.Refresh>)
+  - [func (l \*List) RefreshRow(i int)](<#List.RefreshRow>)
+  - [func (l \*List) RemoveRows(at, n int)](<#List.RemoveRows>)
+  - [func (l \*List) ScrollToEnd()](<#List.ScrollToEnd>)
   - [func (l \*List) ScrollToRow(i int)](<#List.ScrollToRow>)
   - [func (l \*List) Select(i int)](<#List.Select>)
   - [func (l \*List) Selected() []int](<#List.Selected>)
   - [func (l \*List) SelectedIndex() int](<#List.SelectedIndex>)
   - [func (l \*List) SetCount(n int)](<#List.SetCount>)
+  - [func (l \*List) SetVariableHeight(on bool)](<#List.SetVariableHeight>)
+  - [func (l \*List) VariableHeight() bool](<#List.VariableHeight>)
 - [type ListOf](<#ListOf>)
   - [func NewListOf[T comparable](items []T, label func(T) string) \*ListOf[T]](<#NewListOf>)
+  - [func (l \*ListOf[T]) InsertItems(at int, items ...T)](<#ListOf[T].InsertItems>)
   - [func (l \*ListOf[T]) Item(i int) T](<#ListOf[T].Item>)
   - [func (l \*ListOf[T]) Items() []T](<#ListOf[T].Items>)
+  - [func (l \*ListOf[T]) RemoveItems(at, n int)](<#ListOf[T].RemoveItems>)
   - [func (l \*ListOf[T]) SelectItem(v T) bool](<#ListOf[T].SelectItem>)
   - [func (l \*ListOf[T]) SelectedItem() (T, bool)](<#ListOf[T].SelectedItem>)
   - [func (l \*ListOf[T]) SelectedItems() []T](<#ListOf[T].SelectedItems>)
@@ -5457,6 +5466,8 @@ type LazyStyler interface {
 
 List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled).
 
+SetVariableHeight gives each row its own height, measured as it comes on screen (chat messages, mail previews, wrapped log lines), with the view held still when rows above it change and StickToBottom for lists that grow at the end. InsertRows, RemoveRows and RefreshRow tell either kind of list about changes to part of the model, keeping the selection and the view on their rows.
+
 Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi.
 
 With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place.
@@ -5493,9 +5504,73 @@ type List struct {
     // first row) to Count() (after the last), in indices from before
     // the move. Apply it with MoveRows.
     OnMove func(rows []int, to int)
+
+    // EstimatedRowHeight, MeasureRow and StickToBottom work in a
+    // variable-height list (see SetVariableHeight); an equal-height
+    // list ignores them.
+    //
+    // EstimatedRowHeight is the height assumed for a row not measured
+    // yet; 0 uses the average of the rows measured so far (RowHeight
+    // before any).
+    EstimatedRowHeight float64
+    // MeasureRow, if set, returns row i's height in logical pixels at
+    // the given width. Without it the list measures the Row widget, or
+    // the Text wrapped to the width; a PaintRow list without it has rows
+    // of RowHeight. It is called only for rows that come on screen, and
+    // again after Refresh, RefreshRow or a width change.
+    MeasureRow func(i int, width float64) float64
+    // StickToBottom keeps the view at the end while it is there: rows
+    // added at the end, or that grow, scroll into view, as in a chat or
+    // a log. Scrolling away from the end stops it; scrolling back to the
+    // end (or ScrollToEnd) starts it again. A list starts at its end.
+    StickToBottom bool
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (-easure Row)</summary>
+<p>
+
+Mail previews painted by hand: MeasureRow gives each row's height for the width the list has, and is called only for rows that come on screen, so 100,000 messages cost no more than a screenful.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	type mail struct{ from, preview string }
+	inbox := make([]mail, 100_000)
+	inbox[0] = mail{"Ana", "The quarterly numbers are in, and they are better than we hoped."}
+
+	layout := func(l *widget.List, i int, width float64) *text.Layout {
+		t := l.Theme()
+		return t.Body().Layout(inbox[i].preview, text.Options{MaxWidth: width - 2*t.Padding})
+	}
+	list := widget.NewList(len(inbox), nil)
+	list.EstimatedRowHeight = 64
+	list.MeasureRow = func(i int, width float64) float64 {
+		t := list.Theme()
+		return t.ControlHeight + layout(list, i, width).Height + t.Padding
+	}
+	list.PaintRow = func(p *widget.Painter, i int, r gfx.Rect, st widget.RowState) {
+		t := p.Theme
+		p.DrawText(t.Face(widget.Bold, 0), inbox[i].from, r.X+t.Padding, r.Y+t.Padding, t.Text)
+		p.DrawLayout(layout(list, i, r.W), r.X+t.Padding, r.Y+t.ControlHeight, t.TextMuted)
+	}
+	list.SetVariableHeight(true)
+	// After the data of a row changed, measure it again:
+	inbox[0].preview = "Updated: the numbers are final."
+	list.RefreshRow(0)
+}
+```
+
+</p>
+</details>
 
 <a name="NewList"></a>
 ### func NewList
@@ -5563,6 +5638,15 @@ func (l *List) Arrange()
 
 Arrange places the List's children in its bounds (Widget).
 
+<a name="List.AtEnd"></a>
+### func (\*List) AtEnd
+
+```go
+func (l *List) AtEnd() bool
+```
+
+AtEnd reports whether the view is at the end of the list (or the rows all fit), for example to offer a "jump to the latest" button when it is not.
+
 <a name="List.ChildOffset"></a>
 ### func (\*List) ChildOffset
 
@@ -5589,6 +5673,15 @@ func (l *List) Event(e Event) bool
 ```
 
 Event handles an input event for the List and reports whether it used it (Widget).
+
+<a name="List.InsertRows"></a>
+### func (\*List) InsertRows
+
+```go
+func (l *List) InsertRows(at, n int)
+```
+
+InsertRows tells the list that n rows were inserted into the model before row at (0 for the top, Count() for the end), and adds them. Selected rows, the cursor and the Row widgets after at move with their rows, and what is on screen stays still: rows inserted above the view, or at its top row, go out of sight above it (scroll to them to show them), as when a chat loads older messages. The selection keeps its rows, so OnSelect is not called. It ends a reorder drag without moving anything. at is clamped to the rows; n \<= 0 does nothing.
 
 <a name="List.Intercepts"></a>
 ### func (\*List) Intercepts
@@ -5653,6 +5746,33 @@ func (l *List) Refresh()
 
 Refresh redraws rows and rebuilds row widgets after the data changed.
 
+<a name="List.RefreshRow"></a>
+### func (\*List) RefreshRow
+
+```go
+func (l *List) RefreshRow(i int)
+```
+
+RefreshRow redraws row i after its data changed: it rebinds its Row widget (Row is called with the row's own widget as reuse), and a variable\-height list measures the row again, keeping the view still if it is above it. Rows outside the list are ignored.
+
+<a name="List.RemoveRows"></a>
+### func (\*List) RemoveRows
+
+```go
+func (l *List) RemoveRows(at, n int)
+```
+
+RemoveRows tells the list that the n rows from row at were removed from the model, and drops them. Selected rows, the cursor and the Row widgets after them move with their rows; the removed rows leave the selection without a call to OnSelect, and a cursor on them goes to the row after them (or the new last row). What is on screen stays still where it can: the rows below a removed block that held the view's top take its place. It ends a reorder drag without moving anything. Rows outside the list are ignored.
+
+<a name="List.ScrollToEnd"></a>
+### func (\*List) ScrollToEnd
+
+```go
+func (l *List) ScrollToEnd()
+```
+
+ScrollToEnd scrolls to the very end of the list, immediately; with StickToBottom the view then stays there as the list grows. Unlike ScrollToRow(Count()\-1), it shows the bottom of a last row taller than the list.
+
 <a name="List.ScrollToRow"></a>
 ### func (\*List) ScrollToRow
 
@@ -5661,6 +5781,8 @@ func (l *List) ScrollToRow(i int)
 ```
 
 ScrollToRow scrolls the least distance that shows row i completely, and stops any scroll animation in progress. It does not select the row. A row taller than the list shows its top. The offset is clamped to the content.
+
+In a variable\-height list the row is measured on the way, so it lands where asked even when its height was only estimated.
 
 <a name="List.Select"></a>
 ### func (\*List) Select
@@ -5698,10 +5820,83 @@ func (l *List) SetCount(n int)
 
 SetCount changes the number of rows (the model changed). Selections past the end are dropped, without calling OnSelect, and visible rows rebuilt. A change of the count ends a reorder drag without moving anything, since the rows it was moving may be gone.
 
+<a name="List.SetVariableHeight"></a>
+### func (\*List) SetVariableHeight
+
+```go
+func (l *List) SetVariableHeight(on bool)
+```
+
+SetVariableHeight switches the list between rows of one height (the default, RowHeight) and rows of their own heights, such as chat messages, mail previews or wrapped log lines. In a variable\-height list:
+
+- Rows are measured only as they come on screen: by MeasureRow when set, else the Row widget's measured height at the list's width, else the Text wrapped to that width (the default rows wrap instead of being cut). Rows not measured yet count as EstimatedRowHeight. Lists of a million rows stay cheap: finding a row or its place is O(log n).
+- The view stays on its rows when rows above it are measured, change height (RefreshRow, a Row widget that relayouts) or are inserted and removed (InsertRows, RemoveRows): what is on screen does not move.
+- StickToBottom keeps the view at the end while the list grows.
+
+Selection, the keyboard, reordering and accessibility work as in an equal\-height list; Page Up and Page Down move about a view's height.
+
+Switching keeps the row at the view's top and redraws every row, as Refresh does.
+
+Experimental: variable heights are new in 2.1 and have been tested only in the package's tests (offscreen, with the test fonts), not yet in an application on a desktop; details of where the view lands may still change.
+
+<details><summary>Example</summary>
+<p>
+
+A chat: messages of any length as wrapped paragraphs, the view stuck to the newest one, and older history loaded above without the view moving.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	messages := []string{"Hi!", "Did you see the build from last night? It failed on the 32-bit runner again."}
+	chat := widget.NewList(len(messages), nil)
+	chat.Row = func(i int, reuse widget.Widget) widget.Widget {
+		p, _ := reuse.(*widget.Label)
+		if p == nil {
+			p = widget.NewParagraph("")
+		}
+		p.SetText(messages[i]) // a new text relayouts: the row is measured again
+		return p
+	}
+	chat.SetVariableHeight(true)
+	chat.StickToBottom = true
+
+	// A new message: appended rows scroll into view while the user is
+	// at the end.
+	receive := func(m string) {
+		messages = append(messages, m)
+		chat.InsertRows(len(messages)-1, 1)
+	}
+	// Older history at the top: what is on screen stays where it is.
+	loadOlder := func(older []string) {
+		messages = append(append([]string(nil), older...), messages...)
+		chat.InsertRows(0, len(older))
+	}
+	receive("Yes, fixed in the next one.")
+	loadOlder([]string{"Morning.", "Morning! Coffee?"})
+}
+```
+
+</p>
+</details>
+
+<a name="List.VariableHeight"></a>
+### func (\*List) VariableHeight
+
+```go
+func (l *List) VariableHeight() bool
+```
+
+VariableHeight reports whether the rows have their own heights (see SetVariableHeight).
+
 <a name="ListOf"></a>
 ## type ListOf
 
-ListOf is a List of items of type T: rows show label(item), and the selection is read and set as items, not indices. It owns its items, so a reorderable ListOf moves them itself. It is a List in every other way (virtualized rows, keyboard, Multi, PaintRow and Row, which still get row indices: use Item). SelectedItem, SelectedItems, SelectItem, OnActivate and OnMove work in items; the embedded List's index forms (Selected, SelectedIndex, Select, l.List.OnActivate and l.List.OnMove, which are also called, with indices) still work. Change the rows only with SetItems: SetCount and Text belong to ListOf. T has the same run\-time limits as for Choice. Make one with NewListOf.
+ListOf is a List of items of type T: rows show label(item), and the selection is read and set as items, not indices. It owns its items, so a reorderable ListOf moves them itself. It is a List in every other way (virtualized rows, keyboard, Multi, PaintRow and Row, which still get row indices: use Item). SelectedItem, SelectedItems, SelectItem, OnActivate and OnMove work in items; the embedded List's index forms (Selected, SelectedIndex, Select, l.List.OnActivate and l.List.OnMove, which are also called, with indices) still work. Change the rows only with SetItems, InsertItems and RemoveItems: SetCount, InsertRows, RemoveRows and Text belong to ListOf. T has the same run\-time limits as for Choice. Make one with NewListOf.
 
 ```go
 type ListOf[T comparable] struct {
@@ -5728,6 +5923,15 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T]
 
 NewListOf returns a list of items, each row labeled label(item); a nil label uses fmt.Sprint. items is copied.
 
+<a name="ListOf[T].InsertItems"></a>
+### func (\*ListOf[T]) InsertItems
+
+```go
+func (l *ListOf[T]) InsertItems(at int, items ...T)
+```
+
+InsertItems inserts items before row at (0 for the top, the item count for the end; at is clamped) and adds their rows with List.InsertRows: the selection, the cursor and the view stay on their items, as when a chat loads older messages or a log grows.
+
 <a name="ListOf[T].Item"></a>
 ### func (\*ListOf[T]) Item
 
@@ -5745,6 +5949,15 @@ func (l *ListOf[T]) Items() []T
 ```
 
 Items returns a copy of the list's items in row order.
+
+<a name="ListOf[T].RemoveItems"></a>
+### func (\*ListOf[T]) RemoveItems
+
+```go
+func (l *ListOf[T]) RemoveItems(at, n int)
+```
+
+RemoveItems removes the n items from row at and their rows, with List.RemoveRows: the selection, the cursor and the view stay on the items left. Items outside the list are ignored.
 
 <a name="ListOf[T].SelectItem"></a>
 ### func (\*ListOf[T]) SelectItem

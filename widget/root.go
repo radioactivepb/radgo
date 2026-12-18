@@ -1349,43 +1349,42 @@ func (r *Root) Layout() {
 	if !r.needLayout {
 		return
 	}
-	r.needLayout = false
 	// Widgets that move or resize damage their old and new areas in
 	// SetRect, and Relayout damages the widget that asked, so a
 	// relayout needs no full repaint.
 	full := Size{float64(w), float64(h)}
-	if c := r.content; c != nil {
-		MeasureChild(c, Tight(full))
-		c.WidgetBase().SetRect(gfx.Rect{W: full.W, H: full.H})
-		arrangeTree(c)
-	}
-	for _, l := range r.layers {
-		lw := l.Widget
-		if l.native {
-			s := MeasureChild(lw, Loose(Size{max(full.W, maxPopup), max(full.H, maxPopup)}))
-			if r.layoutPopup(l, s) {
-				arrangeTree(lw)
-				continue
-			}
-		}
-		s := MeasureChild(lw, Loose(full))
-		var pos gfx.Point
-		if l.Place != nil {
-			pos = l.Place(s, full)
-		} else if l.Center {
-			pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
-		} else {
-			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.side(), s.W, s.H, gfx.Rect{W: full.W, H: full.H})
-		}
-		pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
-		pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))
-		lw.WidgetBase().SetRect(gfx.Rect{X: pos.X, Y: pos.Y, W: s.W, H: s.H})
-		arrangeTree(lw)
-	}
-	if r.needLayout {
-		// Arrange asked for another pass (a list added rows); do it once.
+	// Arrange may ask for another pass (a list added rows): do one
+	// more, and leave what is asked after that to the next Frame.
+	for pass := 0; pass < 2 && r.needLayout; pass++ {
 		r.needLayout = false
-		r.Layout()
+		if c := r.content; c != nil {
+			MeasureChild(c, Tight(full))
+			c.WidgetBase().SetRect(gfx.Rect{W: full.W, H: full.H})
+			arrangeTree(c)
+		}
+		for _, l := range r.layers {
+			lw := l.Widget
+			if l.native {
+				s := MeasureChild(lw, Loose(Size{max(full.W, maxPopup), max(full.H, maxPopup)}))
+				if r.layoutPopup(l, s) {
+					arrangeTree(lw)
+					continue
+				}
+			}
+			s := MeasureChild(lw, Loose(full))
+			var pos gfx.Point
+			if l.Place != nil {
+				pos = l.Place(s, full)
+			} else if l.Center {
+				pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
+			} else {
+				pos.X, pos.Y = window.PlacePopup(l.anchor(), l.side(), s.W, s.H, gfx.Rect{W: full.W, H: full.H})
+			}
+			pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
+			pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))
+			lw.WidgetBase().SetRect(gfx.Rect{X: pos.X, Y: pos.Y, W: s.W, H: s.H})
+			arrangeTree(lw)
+		}
 	}
 	r.updateHover()
 }

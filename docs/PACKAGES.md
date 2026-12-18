@@ -5,6 +5,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | Package | Summary |
 |---|---|
 | [`app/build`](../app/build) | replaces a Makefile with an ordinary Go program. |
+| [`app/crash`](../app/crash) | keeps what a desktop program printed when it crashed and hands it back as a Report on the next start, so a GUI program that panics no longer just disappears. |
 | [`app/instance`](../app/instance) | keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy. |
 | [`app/pack`](../app/pack) | builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. |
 | [`app/settings`](../app/settings) | keeps an application's settings in a Go struct and in a TOML file in the user's configuration folder: typed, layered, saved safely, and kept in step with the file when it changes outside the program. |

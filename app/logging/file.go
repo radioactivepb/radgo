@@ -240,6 +240,11 @@ func (l *File) rotate(force bool) (err error) {
 		if err := l.open(); err != nil || !force {
 			return err
 		}
+		// A forced rotation that finds a new file already started by
+		// someone else has nothing left to do if it is still empty.
+		if fi, err := l.f.Stat(); err == nil && fi.Size() == 0 {
+			return nil
+		}
 	}
 	// Our file must be closed before it is renamed on Windows; whatever
 	// happens, end with a file open at l.path.
@@ -255,30 +260,69 @@ func (l *File) rotate(force bool) (err error) {
 	if l.opt.MaxFiles < 0 {
 		return os.Remove(l.path)
 	}
-	n := l.opt.MaxFiles
-	for i := n; i >= 1; i-- {
-		for _, ext := range [...]string{"", ".gz"} {
-			src := l.backup(i) + ext
-			if i == n {
-				err = os.Remove(src)
-			} else {
-				err = os.Rename(src, l.backup(i+1)+ext)
-			}
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
+	// The file is first moved aside to name.rotating, and only then are
+	// the old files shifted, so that a rename that fails (on Windows,
+	// while another process has the log open) leaves every old file in
+	// place. A name.rotating left by a crash, or by a rotation that could
+	// not be undone, is shifted in first.
+	rot := l.path + ".rotating"
+	if _, err := os.Lstat(rot); err == nil {
+		if err := l.shiftIn(rot); err != nil {
+			return err
+		}
+	}
+	if err := rename(l.path, rot); err != nil {
+		return err
+	}
+	if err := l.shiftIn(rot); err != nil {
+		// Put the file back, unless another process has started a new
+		// one at the path meanwhile: then the next rotation shifts
+		// name.rotating in.
+		if _, serr := os.Lstat(l.path); errors.Is(serr, fs.ErrNotExist) {
+			rename(rot, l.path)
+		}
+		return err
+	}
+	return l.open()
+}
+
+// rename is os.Rename; tests replace it to make renames fail.
+var rename = os.Rename
+
+// shiftIn moves name.1 to name.2 and so on, dropping the oldest past
+// MaxFiles, then renames src to name.1 and compresses it if asked. The
+// shift is skipped when name.1 is already free, so that retrying after
+// the last rename failed does not drop another old file.
+func (l *File) shiftIn(src string) error {
+	if l.exists(l.backup(1)) || l.exists(l.backup(1)+".gz") {
+		n := l.opt.MaxFiles
+		for i := n; i >= 1; i-- {
+			for _, ext := range [...]string{"", ".gz"} {
+				old := l.backup(i) + ext
+				var err error
+				if i == n {
+					err = os.Remove(old)
+				} else {
+					err = rename(old, l.backup(i+1)+ext)
+				}
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
 			}
 		}
 	}
-	if err := os.Rename(l.path, l.backup(1)); err != nil {
-		return err
-	}
-	if err := l.open(); err != nil {
+	if err := rename(src, l.backup(1)); err != nil {
 		return err
 	}
 	if l.opt.Compress {
 		return compress(l.backup(1), l.opt.Perm)
 	}
 	return nil
+}
+
+func (l *File) exists(name string) bool {
+	_, err := os.Lstat(name)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func (l *File) backup(i int) string { return l.path + "." + strconv.Itoa(i) }

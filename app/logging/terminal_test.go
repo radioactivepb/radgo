@@ -30,7 +30,7 @@ func TestTermlogFormat(t *testing.T) {
 		{func(l *slog.Logger) { l.Info("g", slog.Group("req", "id", 7, slog.Group("u", "n", "x"))) }, "INFO  g req.id=7 req.u.n=x\n"},
 		{func(l *slog.Logger) { l.With("a", 1).WithGroup("g").With("b", 2).Info("m", "c", 3) }, "INFO  m a=1 g.b=2 g.c=3\n"},
 		{func(l *slog.Logger) { l.Info("m", slog.Group("empty"), "nil", nil) }, "INFO  m nil=<nil>\n"},
-		{func(l *slog.Logger) { l.Info("m", "k=v", "a=b") }, `INFO  m k=v="a=b"` + "\n"},
+		{func(l *slog.Logger) { l.Info("m", "k=v", "a=b") }, `INFO  m "k=v"="a=b"` + "\n"},
 	}
 	for _, tt := range tests {
 		if got := termlogLine(t, opt, tt.f); got != tt.want {
@@ -51,7 +51,7 @@ func TestTermlogEscapes(t *testing.T) {
 	got := termlogLine(t, opt, func(l *slog.Logger) {
 		l.Info("title\x1b]0;pwned\x07 end\nnext", "k\x1b[2J", "v\x1b[31m\r", "bad", "\xff")
 	})
-	want := `INFO  title\x1b]0;pwned\a end\nnext k\x1b[2J="v\x1b[31m\r" bad="\xff"` + "\n"
+	want := `INFO  title\x1b]0;pwned\a end\nnext "k\x1b[2J"="v\x1b[31m\r" bad="\xff"` + "\n"
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
@@ -122,4 +122,39 @@ func FuzzTermlogNoControls(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Keys that would read as two keys or a value are quoted, and a literal
+// backslash in the message is doubled, so it cannot pass for an escape.
+func TestTermlogKeyQuoteBackslash(t *testing.T) {
+	opt := &TerminalOptions{OmitTime: true}
+	got := termlogLine(t, opt, func(l *slog.Logger) {
+		l.Info(`lit \x1b real`+"\x1b", "a b", 1, "c=d", 2, `e\f`, 3)
+	})
+	want := `INFO  lit \\x1b real\x1b "a b"=1 "c=d"=2 "e\\f"=3` + "\n"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+type termlogStringer struct{ s string }
+
+func (p *termlogStringer) Error() string                { return p.s }
+func (p *termlogStringer) MarshalText() ([]byte, error) { return []byte(p.s), nil }
+
+type termlogValErr struct{ s string }
+
+func (p termlogValErr) Error() string { return p.s }
+
+// A nil pointer whose method dereferences it is written as <nil>, not a
+// panic out of Handle.
+func TestTermlogNilPointer(t *testing.T) {
+	opt := &TerminalOptions{OmitTime: true}
+	got := termlogLine(t, opt, func(l *slog.Logger) {
+		l.Info("m", "t", (*time.Time)(nil), "e", (*termlogStringer)(nil), "v", (*termlogValErr)(nil))
+	})
+	want := `INFO  m t=<nil> e=<nil> v=<nil>` + "\n"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
 }

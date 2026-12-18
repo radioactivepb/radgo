@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -62,8 +63,10 @@ type TerminalOptions struct {
 //
 //	15:04:05.000 INFO  message key=value group.key="two words"
 //
-// Strings are quoted when they are empty or hold spaces, quotes, '=' or
-// control characters; control characters are always escaped. Each record
+// Keys and string values are quoted when they are empty or hold spaces,
+// quotes, '=', backslashes or control characters; control characters are always
+// escaped, and in the message a backslash is doubled. A nil pointer whose
+// method panics is written as <nil>, as log/slog does. Each record
 // is one Write to the writer, and handlers made from one another by
 // WithAttrs and WithGroup share a mutex around it, so they are safe for
 // concurrent use.
@@ -136,17 +139,17 @@ func (h *TerminalHandler) Handle(_ context.Context, r slog.Record) error {
 		fs := runtime.CallersFrames([]uintptr{r.PC})
 		f, _ := fs.Next()
 		if f.File != "" {
-			src := escape(nil, f.File+":"+strconv.Itoa(f.Line))
+			src := escape(nil, f.File+":"+strconv.Itoa(f.Line), false)
 			b = h.paint(b, sgrFaint, src)
 			b = append(b, ' ')
 		}
 	}
 	if h.color && r.Level >= slog.LevelError {
 		b = append(b, sgrBold...)
-		b = escape(b, r.Message)
+		b = escape(b, r.Message, true)
 		b = append(b, sgrReset...)
 	} else {
-		b = escape(b, r.Message)
+		b = escape(b, r.Message, true)
 	}
 	b = append(b, h.pre...)
 	r.Attrs(func(a slog.Attr) bool {
@@ -208,7 +211,7 @@ func (h *TerminalHandler) attr(b []byte, prefix string, a slog.Attr) []byte {
 		return b
 	}
 	b = append(b, ' ')
-	key := escape(nil, prefix+a.Key)
+	key := quote(nil, prefix+a.Key)
 	if h.color {
 		b = append(b, sgrFaint...)
 		b = append(b, key...)
@@ -247,7 +250,22 @@ func value(b []byte, v slog.Value) []byte {
 	case slog.KindTime:
 		return quote(b, v.Time().Format(time.RFC3339Nano))
 	}
-	switch x := v.Any().(type) {
+	return anyValue(b, v.Any())
+}
+
+// anyValue appends x's text. A nil pointer whose Error, MarshalText or
+// String method panics is written as <nil>, as log/slog does.
+func anyValue(b []byte, x any) (out []byte) {
+	defer func() {
+		if r := recover(); r != nil {
+			if rv := reflect.ValueOf(x); rv.Kind() == reflect.Pointer && rv.IsNil() {
+				out = append(b, "<nil>"...)
+				return
+			}
+			panic(r)
+		}
+	}()
+	switch x := x.(type) {
 	case nil:
 		return append(b, "<nil>"...)
 	case error:
@@ -289,14 +307,18 @@ func needsQuote(s string) bool {
 }
 
 // escape appends s with control characters, other unprintable runes and
-// invalid UTF-8 written as Go escapes, and nothing else changed.
-func escape(b []byte, s string) []byte {
+// invalid UTF-8 written as Go escapes, and nothing else changed except,
+// when backslash is set, each backslash doubled so that a literal \x1b stays
+// distinct from an escaped ESC. (Source paths keep theirs: Windows paths.)
+func escape(b []byte, s string, backslash bool) []byte {
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
 		switch {
 		case r == utf8.RuneError && n == 1:
 			b = append(b, `\x`...)
 			b = append(b, "0123456789abcdef"[s[i]>>4], "0123456789abcdef"[s[i]&15])
+		case r == '\\' && backslash:
+			b = append(b, `\\`...)
 		case r == ' ' || unicode.IsPrint(r):
 			b = append(b, s[i:i+n]...)
 		default:

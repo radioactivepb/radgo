@@ -29,9 +29,12 @@ type portalDesktop struct {
 	p     *portal.Portal
 	err   error
 
-	mu      sync.Mutex
-	look    AppearanceEvent
-	dialogs map[int]dialogRun
+	mu   sync.Mutex
+	look AppearanceEvent
+	// gnomeStill and kdeStill say GNOME's and KDE's settings turn
+	// animations off; look.ReduceMotion is either.
+	gnomeStill, kdeStill bool
+	dialogs              map[int]dialogRun
 }
 
 type dialogRun struct {
@@ -81,13 +84,35 @@ func (d *portalDesktop) start() {
 	if v, err := d.p.Setting(ctx, gnomeInterface, textScalingKey); err == nil {
 		look.TextScale = textScale(v)
 	}
+	var gnomeStill, kdeStill bool
+	if v, err := d.p.Setting(ctx, gnomeInterface, animationsKey); err == nil {
+		gnomeStill, _ = gnomeAnimations(v)
+	}
+	if v, err := d.p.Setting(ctx, kdeGlobals, kdeAnimationKey); err == nil {
+		kdeStill, _ = kdeAnimationFactor(v)
+	}
+	look.ReduceMotion = gnomeStill || kdeStill
+	d.mu.Lock()
+	d.gnomeStill, d.kdeStill = gnomeStill, kdeStill
+	d.mu.Unlock()
 	d.publish(look)
 	d.p.Watch(func(ns, key string, v any) {
 		d.mu.Lock()
 		look := d.look
+		switch {
+		case ns == gnomeInterface && key == animationsKey:
+			d.gnomeStill, _ = gnomeAnimations(v)
+		case ns == kdeGlobals && key == kdeAnimationKey:
+			d.kdeStill, _ = kdeAnimationFactor(v)
+		}
+		look.ReduceMotion = d.gnomeStill || d.kdeStill
 		d.mu.Unlock()
 		if ns == gnomeInterface && key == textScalingKey {
 			look.TextScale = textScale(v)
+			d.publish(look)
+			return
+		}
+		if (ns == gnomeInterface && key == animationsKey) || (ns == kdeGlobals && key == kdeAnimationKey) {
 			d.publish(look)
 			return
 		}
@@ -131,6 +156,11 @@ func (d *portalDesktop) publish(look AppearanceEvent) {
 const (
 	gnomeInterface = "org.gnome.desktop.interface"
 	textScalingKey = "text-scaling-factor"
+	// GNOME's switch for animations, and KDE's animation speed (0 is
+	// instant), which the KDE portal backend passes on from kdeglobals.
+	animationsKey   = "enable-animations"
+	kdeGlobals      = "org.kde.kdeglobals.KDE"
+	kdeAnimationKey = "AnimationDurationFactor"
 )
 
 func scheme(c portal.ColorScheme) ColorScheme {

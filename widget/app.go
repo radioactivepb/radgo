@@ -58,6 +58,11 @@ type AppOptions struct {
 	//		return // the running copy has our arguments
 	//	}
 	//
+	// When a copy holds the lock but sending to it fails, RunApp
+	// returns an error that does not match instance.ErrRunning (and
+	// wraps the sending error), so main reports it rather than exiting
+	// as if the running copy had the arguments.
+	//
 	// In the running copy each message goes to OnOpen on the UI
 	// goroutine, and then, unless OnOpen returns false, the window is
 	// shown and raised with the message's activation token
@@ -171,7 +176,8 @@ var appInstanceOptions *instance.Options
 
 // startInstance is instance.Start with appInstanceOptions: it takes the
 // lock for id or sends args to the instance that holds it and returns
-// instance.ErrRunning once that one has answered.
+// instance.ErrRunning once that one has answered. When sending fails
+// it returns an error wrapping that failure, not instance.ErrRunning.
 func startInstance(ctx context.Context, id string, args []string) (*instance.Instance, error) {
 	inst, err := instance.Lock(id, appInstanceOptions)
 	if !errors.Is(err, instance.ErrRunning) {
@@ -180,7 +186,7 @@ func startInstance(ctx context.Context, id string, args []string) (*instance.Ins
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := instance.Send(ctx, id, appInstanceOptions, instance.NewMessage(args)); err != nil {
-		return nil, fmt.Errorf("%w (and sending to it failed: %v)", instance.ErrRunning, err)
+		return nil, fmt.Errorf("widget: RunApp: another copy is running, but sending to it failed: %w", err)
 	}
 	return nil, instance.ErrRunning
 }

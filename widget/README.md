@@ -2527,6 +2527,11 @@ type AppOptions struct {
     //		return // the running copy has our arguments
     //	}
     //
+    // When a copy holds the lock but sending to it fails, RunApp
+    // returns an error that does not match instance.ErrRunning (and
+    // wraps the sending error), so main reports it rather than exiting
+    // as if the running copy had the arguments.
+    //
     // In the running copy each message goes to OnOpen on the UI
     // goroutine, and then, unless OnOpen returns false, the window is
     // shown and raised with the message's activation token

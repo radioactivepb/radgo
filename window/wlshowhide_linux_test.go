@@ -189,6 +189,11 @@ func TestShowHideWayland(t *testing.T) {
 	if !w.Activate("launch-token") {
 		t.Fatal("Activate = false")
 	}
+	// A round trip makes sure an activate sent now would have reached
+	// the fake compositor.
+	if err := ww.b.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
 	if toks, _ := showHideActivations(s); len(toks) != 0 {
 		t.Fatalf("activated before the first frame after Show: %q", toks)
 	}
@@ -250,5 +255,57 @@ func TestShowHideWaylandNoActivation(t *testing.T) {
 	}
 	if !w.Visible() {
 		t.Error("Activate did not show the window")
+	}
+}
+
+// A frame callback asked for before Hide and delivered after Show, when
+// a new one is awaited, leaves the window waiting for the new one.
+func TestShowHideWaylandOldFrameAfterShow(t *testing.T) {
+	s := showHideWlFake(t, false)
+	a := NewApp()
+	if a.Err() != nil {
+		t.Fatal(a.Err())
+	}
+	defer a.Close()
+	w, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ww := w.be.(*wlWindow)
+	frames := func() []uint32 {
+		var out []uint32
+		for _, r := range s.requests("wl_surface") {
+			if r.op == 3 { // frame
+				out = append(out, wle.Uint32(r.args))
+			}
+		}
+		return out
+	}
+	showHideFrame(t, w)
+	if err := ww.b.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	old := frames()
+	if len(old) != 1 {
+		t.Fatalf("%d frame callbacks, want 1", len(old))
+	}
+	w.Hide()
+	w.Show()
+	if ww.top == nil || !ww.configured {
+		t.Fatal("Show returned without a configured toplevel")
+	}
+	showHideFrame(t, w)
+	if err := ww.b.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(frames()); n != 2 || !w.FramePending() {
+		t.Fatalf("after Show: %d frame callbacks, FramePending %v", n, w.FramePending())
+	}
+	s.send(old[0], 0, uint32(1)) // wl_callback.done for the old one
+	if err := ww.b.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	if !w.FramePending() {
+		t.Error("an old frame callback after Show ended the wait for the new one")
 	}
 }

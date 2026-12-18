@@ -10,6 +10,15 @@ import (
 // offset changes, the root copies the part of the last frame that is
 // still visible to its new place and repaints only the strip scrolled
 // into view, the view's frame and its scroll bars.
+//
+// The copy moves every pixel in the view's area, also those of widgets
+// that are not in the view but are drawn in its area: a button floating
+// over it in a Stack, a label under a view with no background of its
+// own, a neighbour's focus ring, the scroll bar of a ScrollView around
+// it. Where such a widget may draw, and where the copy puts those
+// pixels, is repainted (#254). What an ancestor of the view paints
+// itself under the area is not known and is taken to be one colour
+// there, like a window or panel background.
 
 // FrameCopier hosts keep the pixels of the last frame they presented
 // (window.Window.PreviousFrame). With one, scrolling copies pixels at
@@ -28,8 +37,9 @@ type shift struct {
 
 // scrolled records that the content of w inside area (w's coordinates)
 // moved by -d. It returns false when the move can't be copied (the view
-// is in a popup or under a layer drawn in the window), and the caller
-// must repaint the view instead.
+// is in a popup, under a layer drawn in the window, or mostly shared
+// with widgets outside it), and the caller must repaint the view
+// instead.
 func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 	top := w.self
 	for t := w.parent; t != nil; t = t.WidgetBase().parent {
@@ -65,11 +75,21 @@ func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 			return false
 		}
 	}
+	// Where widgets outside the view may draw in the area. The copy
+	// moves their pixels too: they are repainted where they belong and,
+	// by shiftDamage below, where the copy puts them.
+	others, ok := strangers(w, a)
+	if !ok {
+		return false
+	}
 	for i := range r.shifts {
 		s := &r.shifts[i]
 		if s.owner == w && s.area == a {
 			s.d.X += d.X
 			s.d.Y += d.Y
+			for _, o := range others {
+				r.damage(o)
+			}
 			r.shiftDamage(a, d)
 			r.dirty = true
 			return true
@@ -79,6 +99,9 @@ func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 		}
 	}
 	r.shifts = append(r.shifts, shift{owner: w, area: a, d: d})
+	for _, o := range others {
+		r.damage(o)
+	}
 	r.shiftDamage(a, d)
 	// The view's frame around the area shows moved content too.
 	r.damage(gfx.Rect{X: wr.X, Y: wr.Y, W: wr.W, H: a.Y - wr.Y})
@@ -87,6 +110,79 @@ func (r *Root) scrolled(w *Base, area gfx.Rect, d gfx.Point) bool {
 	r.damage(gfx.Rect{X: a.X + a.W, Y: a.Y, W: wr.X + wr.W - a.X - a.W, H: a.H})
 	r.dirty = true
 	return true
+}
+
+// strangers returns the parts of a, the area of w's scrolled content in
+// window coordinates, where a widget that is not in w's subtree may
+// draw: the siblings of w and of its ancestors with their subtrees,
+// under the area or over it, and the scroll bars of a ScrollView around
+// w. A widget draws inside its rectangle, an Overflower up to
+// overflowMargin outside it. ok is false when they share so much of the
+// area that a copy saves little, or when an ancestor draws over its
+// children where it alone knows (an OverPainter).
+func strangers(w *Base, a gfx.Rect) (parts region, ok bool) {
+	// Half the area is the limit: past it the view is repainted.
+	limit := area(a) / 2
+	add := func(part gfx.Rect) bool {
+		if part = part.Intersect(a); !part.Empty() {
+			parts = parts.add(part)
+		}
+		return parts.area() < limit
+	}
+	// walk visits x's subtree as paintTree does for a clip of a.
+	var walk func(x Widget, clip gfx.Rect) bool
+	walk = func(x Widget, clip gfx.Rect) bool {
+		b := x.WidgetBase()
+		if b.hidden || b.rect.Empty() {
+			return true
+		}
+		wr := b.WindowRect()
+		reach := wr.Inset(-overflowMargin)
+		over := overflows(x)
+		if !over && reach.Intersect(clip).Empty() {
+			return true // paintTree culls it, and its subtree
+		}
+		own := wr
+		if over {
+			own = reach
+		}
+		if !add(own.Intersect(clip)) {
+			return false
+		}
+		if b.clip {
+			if clip = clip.Intersect(wr); clip.Empty() {
+				return true
+			}
+		}
+		for _, c := range b.children {
+			if !walk(c, clip) {
+				return false
+			}
+		}
+		return true
+	}
+	node := w.self
+	for p := w.parent; p != nil; p = p.WidgetBase().parent {
+		pb := p.WidgetBase()
+		for _, c := range pb.children {
+			if c != node && !walk(c, a) {
+				return nil, false
+			}
+		}
+		if _, over := p.(OverPainter); over {
+			sv, isView := p.(*ScrollView)
+			if !isView {
+				return nil, false
+			}
+			for _, strip := range sv.s.barStrips(pb.WindowRect()) {
+				if !add(strip) {
+					return nil, false
+				}
+			}
+		}
+		node = p
+	}
+	return parts, true
 }
 
 // shiftDamage moves damage already recorded inside a along with its

@@ -68,6 +68,12 @@ func (s *Step) DependOn(deps ...*Step) *Step {
 // inputs makes the step cacheable (see the package doc). Directories
 // named .git, the output directory and the cache directory are never
 // searched. A pattern that matches nothing is not an error.
+//
+// Only the pattern itself is searched for pattern characters, never the
+// path of the project root. A pattern that is also the exact name of
+// an existing file or directory ("icon [large].png") includes that one
+// too. In an absolute pattern that points outside the project root,
+// every element with "*", "?" or "[" in it is a pattern.
 func (s *Step) Inputs(patterns ...string) *Step {
 	s.inputs = append(s.inputs, patterns...)
 	return s
@@ -385,13 +391,12 @@ func (b *Builder) cacheKey(s *Step) (string, error) {
 		return "", fmt.Errorf("inputs: %w", err)
 	}
 	for _, d := range s.deps {
-		for _, p := range d.outputsNow() {
-			more, err := b.expand([]string{p})
-			if err != nil {
-				return "", fmt.Errorf("outputs of %s: %w", d.name, err)
-			}
-			files = append(files, more...)
+		// Outputs are paths, not patterns (#522).
+		more, err := b.expandPaths(d.outputsNow())
+		if err != nil {
+			return "", fmt.Errorf("outputs of %s: %w", d.name, err)
 		}
+		files = append(files, more...)
 	}
 	files = dedupSorted(files)
 	for _, f := range files {

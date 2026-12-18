@@ -65,7 +65,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -77,7 +77,7 @@ Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, c
 
 ### Remembering window and layout state
 
-A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Table column widths, sorting and shown columns, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
+A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table column widths, sorting and shown columns, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
 
 ### Table cells and columns
 
@@ -105,7 +105,7 @@ Make widgets with their New function (NewButton, NewList, Row, ...): most keep i
 
 The zero Root and the zero Theme are not usable: use NewRoot, and NewTheme or NewThemeFonts.
 
-Plain data types are made as literals, and their zero fields mean the default: Layer, MenuItem, Toast, Span, Block, TableColumn, TextStyle, Tokens, Insets, Size and Constraints. A zero Tokens is the built\-in look.
+Plain data types are made as literals, and their zero fields mean the default: Layer, MenuItem, Toast, Span, Block, TableColumn, Pane, TextStyle, Tokens, Insets, Size and Constraints. A zero Tokens is the built\-in look.
 
 A nil callback means nobody is listening: OnClick, OnChange and the other On... fields, and the onChange and onClose arguments of the New functions, may be nil, and nil ones are not called. Fields that supply content say when they are required (Table.Cell and Tree.Children are); optional ones say what nil does.
 
@@ -749,6 +749,17 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (p \*Painter) StrokeRound(r gfx.Rect, rad, w float64, c gfx.Color)](<#Painter.StrokeRound>)
   - [func (p \*Painter) Translate(x, y float64)](<#Painter.Translate>)
 - [type Palette](<#Palette>)
+- [type Pane](<#Pane>)
+- [type Panes](<#Panes>)
+  - [func NewPanes(axis Axis, panes ...Pane) \*Panes](<#NewPanes>)
+  - [func (p \*Panes) Arrange()](<#Panes.Arrange>)
+  - [func (p \*Panes) Collapsed(i int) bool](<#Panes.Collapsed>)
+  - [func (p \*Panes) Len() int](<#Panes.Len>)
+  - [func (p \*Panes) Measure(c Constraints) Size](<#Panes.Measure>)
+  - [func (p \*Panes) SetCollapsed(i int, collapsed bool)](<#Panes.SetCollapsed>)
+  - [func (p \*Panes) SetSizes(sizes []float64)](<#Panes.SetSizes>)
+  - [func (p \*Panes) Sizes() []float64](<#Panes.Sizes>)
+  - [func (p \*Panes) ToggleCollapsed(i int)](<#Panes.ToggleCollapsed>)
 - [type PointerEvent](<#PointerEvent>)
 - [type PointerKind](<#PointerKind>)
 - [type PrimarySelector](<#PrimarySelector>)
@@ -857,6 +868,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ZoomOut()](<#Root.ZoomOut>)
 - [type RowState](<#RowState>)
 - [type RunOptions](<#RunOptions>)
+- [type SavedPanes](<#SavedPanes>)
 - [type SavedState](<#SavedState>)
 - [type SavedTable](<#SavedTable>)
 - [type SavedWindow](<#SavedWindow>)
@@ -983,6 +995,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*Stack) Arrange()](<#Stack.Arrange>)
 - [type StateKeeper](<#StateKeeper>)
   - [func NewStateKeeper(saved SavedState) \*StateKeeper](<#NewStateKeeper>)
+  - [func (k \*StateKeeper) Panes(key string, p \*Panes)](<#StateKeeper.Panes>)
   - [func (k \*StateKeeper) Split(key string, s \*SplitView)](<#StateKeeper.Split>)
   - [func (k \*StateKeeper) State() SavedState](<#StateKeeper.State>)
   - [func (k \*StateKeeper) Table(key string, t \*Table)](<#StateKeeper.Table>)
@@ -1287,12 +1300,13 @@ const (
 )
 ```
 
-<a name="MaxSavedWindowSide"></a>Limits on what a StateKeeper restores from a SavedState: window sides and column widths above these are ignored, and at most MaxSavedTreeNodes expanded nodes are captured per Tree.
+<a name="MaxSavedWindowSide"></a>Limits on what a StateKeeper restores from a SavedState: window sides column widths and pane sizes above these are ignored, and at most MaxSavedTreeNodes expanded nodes are captured per Tree.
 
 ```go
 const (
     MaxSavedWindowSide = 1 << 15 // logical pixels
     MaxSavedColumn     = 1 << 15 // logical pixels
+    MaxSavedPane       = 1 << 15 // logical pixels, or a Fill pane's share
     MaxSavedTreeNodes  = 4096
 )
 ```
@@ -10557,6 +10571,231 @@ type Palette struct {
 }
 ```
 
+<a name="Pane"></a>
+## type Pane
+
+Pane is one pane of a Panes: its widget and how it is sized. See NewPanes.
+
+```go
+type Pane struct {
+    // Widget is the pane's content.
+    Widget Widget
+    // Size is the pane's starting size along the axis, in logical
+    // pixels. For a Fill pane it is instead its share of the room the
+    // other panes leave, relative to the other Fill panes; 0 counts
+    // as 1.
+    Size float64
+    // Min is the smallest size the pane may be given while it is
+    // expanded, in logical pixels.
+    Min float64
+    // Fill makes the pane share the room the other panes leave, so it
+    // grows and shrinks with the Panes. When no pane has Fill, every
+    // pane does, and Size is each one's share.
+    Fill bool
+    // Collapsible lets the user collapse the pane by dragging its
+    // divider below half its Min, and expand it again by dragging the
+    // divider back out. The app can collapse any pane with
+    // SetCollapsed.
+    Collapsible bool
+    // Collapsed starts the pane collapsed.
+    Collapsed bool
+}
+```
+
+<a name="Panes"></a>
+## type Panes
+
+Panes shows any number of widgets side by side (Horizontal) or one above the other (Vertical), with a divider between each two that can be dragged, or moved with the arrow keys once focused (Shift for big steps, Home and End to the ends). Double\-clicking a divider, or Enter on a focused one, puts the panes on either side of it back to the size they were given and expands them.
+
+Panes that are not Fill keep their size in pixels as the Panes grows and shrinks, as side panels do; the Fill panes share the rest. While the Panes is too small for every pane's Min, the Fill panes are at their Min and the other panes shrink, the last first.
+
+A collapsed pane takes no room and its widget is hidden; its divider stays, so it can be dragged open again. Collapsing keeps the pane's size, so expanding brings it back as it was: a sidebar toggle is a button that calls ToggleCollapsed. A StateKeeper can keep the sizes and collapsed panes between launches (StateKeeper.Panes).
+
+In a right\-to\-left layout (Base.Direction) a Horizontal Panes is the mirror image: the first pane is at the right.
+
+Make one with NewPanes; the zero Panes has no panes.
+
+Status: experimental (new in 2.1); dragging, keys and the accessible value are tested with a stand\-in window only, not yet on a real desktop.
+
+```go
+type Panes struct {
+    Base
+    // Axis is Horizontal for panes side by side, Vertical for one
+    // above the other.
+    Axis Axis
+    // OnChange, if set, is called when the user resizes, collapses or
+    // expands a pane; read the new layout with Sizes and Collapsed.
+    // SetSizes and SetCollapsed do not call it.
+    OnChange func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPanes"></a>
+### func NewPanes
+
+```go
+func NewPanes(axis Axis, panes ...Pane) *Panes
+```
+
+NewPanes returns a Panes of the given panes along axis. A Size or Min that is negative or not a number counts as 0.
+
+<details><summary>Example</summary>
+<p>
+
+A code editor's layout: a file sidebar and an outline at the sides, keeping their width as the window is resized, and an editor that takes the rest above a bottom panel.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	files := widget.NewLabel("files")
+	editor := widget.NewLabel("editor")
+	terminal := widget.NewLabel("terminal")
+	outline := widget.NewLabel("outline")
+
+	center := widget.NewPanes(widget.Vertical,
+		widget.Pane{Widget: editor, Fill: true, Min: 100},
+		widget.Pane{Widget: terminal, Size: 180, Min: 60, Collapsible: true},
+	)
+	body := widget.NewPanes(widget.Horizontal,
+		widget.Pane{Widget: files, Size: 240, Min: 120, Collapsible: true},
+		widget.Pane{Widget: center, Fill: true, Min: 200},
+		widget.Pane{Widget: outline, Size: 200, Min: 120, Collapsible: true, Collapsed: true},
+	)
+	fmt.Println(body.Len(), body.Sizes(), body.Collapsed(2))
+}
+```
+
+#### Output
+
+```
+3 [240 1 200] true
+```
+
+</p>
+</details>
+
+<a name="Panes.Arrange"></a>
+### func (\*Panes) Arrange
+
+```go
+func (p *Panes) Arrange()
+```
+
+Arrange places the panes and dividers in the Panes' bounds (Widget).
+
+<a name="Panes.Collapsed"></a>
+### func (\*Panes) Collapsed
+
+```go
+func (p *Panes) Collapsed(i int) bool
+```
+
+Collapsed reports whether pane i is collapsed; false for an i out of range.
+
+<a name="Panes.Len"></a>
+### func (\*Panes) Len
+
+```go
+func (p *Panes) Len() int
+```
+
+Len returns the number of panes.
+
+<a name="Panes.Measure"></a>
+### func (\*Panes) Measure
+
+```go
+func (p *Panes) Measure(c Constraints) Size
+```
+
+Measure returns the size the Panes wants within c (Widget): the expanded panes at their natural size or Min, a pane that is not Fill at its size, and the dividers.
+
+<a name="Panes.SetCollapsed"></a>
+### func (\*Panes) SetCollapsed
+
+```go
+func (p *Panes) SetCollapsed(i int, collapsed bool)
+```
+
+SetCollapsed collapses or expands pane i, keeping its size for when it expands, without calling OnChange. It ignores an i out of range.
+
+<a name="Panes.SetSizes"></a>
+### func (\*Panes) SetSizes
+
+```go
+func (p *Panes) SetSizes(sizes []float64)
+```
+
+SetSizes sets each pane's size, as Sizes returns them, without calling OnChange. It does nothing unless len(sizes) is Len(); a size that is negative, infinite or not a number leaves its pane as it is.
+
+<a name="Panes.Sizes"></a>
+### func (\*Panes) Sizes
+
+```go
+func (p *Panes) Sizes() []float64
+```
+
+Sizes returns each pane's size: in logical pixels, and for a Fill pane its share of the free room. A collapsed pane's is the size it will expand to. Pass the result to SetSizes to restore the layout.
+
+<a name="Panes.ToggleCollapsed"></a>
+### func (\*Panes) ToggleCollapsed
+
+```go
+func (p *Panes) ToggleCollapsed(i int)
+```
+
+ToggleCollapsed collapses pane i if it is expanded and expands it if it is collapsed, without calling OnChange.
+
+<details><summary>Example</summary>
+<p>
+
+A sidebar with a toolbar button that shows and hides it. It comes back at the width the user last dragged it to.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+)
+
+func main() {
+	sidebar := widget.NewLabel("places")
+	body := widget.NewPanes(widget.Horizontal,
+		widget.Pane{Widget: sidebar, Size: 220, Min: 120, Collapsible: true},
+		widget.Pane{Widget: widget.NewLabel("files"), Fill: true},
+	)
+	toggle := widget.NewIconButton(icon.Sidebar, "Show or hide the sidebar", func() { body.ToggleCollapsed(0) })
+	_ = widget.Column(widget.Row(toggle), widget.Grow(body, 1))
+
+	body.SetSizes([]float64{300, 1}) // as if the user dragged it
+	body.ToggleCollapsed(0)
+	fmt.Println(body.Collapsed(0), body.Sizes()[0])
+	body.ToggleCollapsed(0)
+	fmt.Println(body.Collapsed(0), body.Sizes()[0])
+}
+```
+
+#### Output
+
+```
+true 300
+false 300
+```
+
+</p>
+</details>
+
 <a name="PointerEvent"></a>
 ## type PointerEvent
 
@@ -12109,12 +12348,26 @@ type RunOptions struct {
 }
 ```
 
+<a name="SavedPanes"></a>
+## type SavedPanes
+
+SavedPanes is a Panes' layout.
+
+```go
+type SavedPanes struct {
+    // Sizes are Panes.Sizes, one per pane.
+    Sizes []float64 `toml:"sizes"`
+    // Collapsed says which panes were collapsed, one per pane.
+    Collapsed []bool `toml:"collapsed"`
+}
+```
+
 <a name="SavedState"></a>
 ## type SavedState
 
 SavedState is a window's placement and the layout of chosen widgets, as a StateKeeper captures and restores them, to keep between launches. It is plain data with toml tags, so it can be a field of an app's settings struct and saved with radlib's app/settings (see ExampleStateKeeper). The zero SavedState restores nothing.
 
-The maps are keyed by the names the app gives its widgets (StateKeeper.Split and the rest). A file is user input: restoring ignores what does not fit (an unknown key, a tab past the last one, a width that is not a positive number) rather than failing.
+The maps are keyed by the names the app gives its widgets (StateKeeper.Split, StateKeeper.Panes and the rest). A file is user input: restoring ignores what does not fit (an unknown key, a tab past the last one, a width that is not a positive number) rather than failing.
 
 ```go
 type SavedState struct {
@@ -12128,6 +12381,8 @@ type SavedState struct {
     Tables map[string]SavedTable `toml:"tables"`
     // Trees holds the ids of each Tree's expanded nodes, sorted.
     Trees map[string][]string `toml:"trees"`
+    // Panes holds Panes sizes and collapsed panes.
+    Panes map[string]SavedPanes `toml:"panes"`
 }
 ```
 
@@ -13711,6 +13966,56 @@ func NewStateKeeper(saved SavedState) *StateKeeper
 ```
 
 NewStateKeeper returns a keeper that restores saved. It keeps its own copy of the maps.
+
+<a name="StateKeeper.Panes"></a>
+### func (\*StateKeeper) Panes
+
+```go
+func (k *StateKeeper) Panes(key string, p *Panes)
+```
+
+Panes restores p's pane sizes and collapsed panes, if any, and keeps them under key. Each is restored only when the saved number of panes matches p's; a size that is not a number from 0 to MaxSavedPane leaves its pane as it is. OnChange is not called.
+
+<details><summary>Example</summary>
+<p>
+
+A StateKeeper keeps a Panes' sizes and collapsed panes between launches, in SavedState.Panes.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	saved := widget.SavedState{Panes: map[string]widget.SavedPanes{
+		"main": {Sizes: []float64{280, 1}, Collapsed: []bool{true, false}},
+	}}
+	k := widget.NewStateKeeper(saved)
+	body := widget.NewPanes(widget.Horizontal,
+		widget.Pane{Widget: widget.NewLabel("mailboxes"), Size: 200, Collapsible: true},
+		widget.Pane{Widget: widget.NewLabel("messages"), Fill: true},
+	)
+	k.Panes("main", body)
+	fmt.Println(body.Sizes(), body.Collapsed(0))
+
+	body.ToggleCollapsed(0)
+	fmt.Println(k.State().Panes["main"])
+}
+```
+
+#### Output
+
+```
+[280 1] true
+{[280 1] [false false]}
+```
+
+</p>
+</details>
 
 <a name="StateKeeper.Split"></a>
 ### func (\*StateKeeper) Split

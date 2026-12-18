@@ -458,7 +458,14 @@ func (r *Release) reverify() error {
 // Download and Apply, not a process that can write to the target's
 // directory while Apply runs (such a process could replace the target
 // itself).
-func (r *Release) Apply() error {
+func (r *Release) Apply() error { return r.apply("") }
+
+// apply is Apply; if keep is not empty, the replaced target is kept
+// there instead of removed (any earlier file or directory at keep is
+// removed first). A file target that is not moved aside is hard-linked
+// to keep, or copied when the file system has no hard links, so the
+// target is still replaced with one rename.
+func (r *Release) apply(keep string) error {
 	if r.staged == "" {
 		return errors.New("update: nothing downloaded")
 	}
@@ -471,15 +478,31 @@ func (r *Release) Apply() error {
 		return err
 	}
 	removeAside(r.target)
+	if keep != "" {
+		if err := os.RemoveAll(keep); err != nil {
+			return err
+		}
+	}
 	if !st.IsDir() && !replaceAside {
+		if keep != "" {
+			if err := linkOrCopy(r.target, keep); err != nil {
+				return err
+			}
+		}
 		if err := os.Rename(r.staged, r.target); err != nil {
+			if keep != "" {
+				os.Remove(keep)
+			}
 			return err
 		}
 		r.staged = ""
 		syncDir(filepath.Dir(r.target))
 		return nil
 	}
-	old := tempName(r.target, asideTag)
+	old := keep
+	if old == "" {
+		old = tempName(r.target, asideTag)
+	}
 	if err := os.Rename(r.target, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -489,8 +512,42 @@ func (r *Release) Apply() error {
 	}
 	r.staged = ""
 	syncDir(filepath.Dir(r.target))
-	os.RemoveAll(old)
+	if keep == "" {
+		os.RemoveAll(old)
+	}
 	return nil
+}
+
+// linkOrCopy makes dst a hard link to the regular file src, or a copy of
+// it with the same permissions.
+func linkOrCopy(src, dst string) error {
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	st, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, st.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(dst)
+	}
+	return err
 }
 
 // replaceAside makes Apply move a file target aside before moving the

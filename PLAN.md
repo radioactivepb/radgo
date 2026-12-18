@@ -1006,19 +1006,19 @@ Design notes (from the first pass; popups and IME not built yet):
   swallowed (except Alt+Space). Mouse: TrackMouseEvent for leave,
   SetCapture while buttons are held, X buttons, wheel delta/120 lines
   (Precise when not a multiple of 120), wheel coords via ScreenToClient.
-- IME (IMM32, built, issue #50): ImmAssociateContextEx off from window
-  creation and after DisableTextInput, on (IACE_DEFAULT) for a field
-  that is not a password field (imeGate); WM_IME_SETCONTEXT clears
-  ISC_SHOWUICOMPOSITIONWINDOW; WM_IME_COMPOSITION GCS_RESULTSTR ->
-  Commit, GCS_COMPSTR + GCS_CURSORPOS -> Preedit (UTF-16 to byte
-  offsets), lParam 0 -> cancel, not passed to DefWindowProc (no
-  duplicate WM_CHAR); composition window CFS_POINT and candidate window
-  CFS_EXCLUDE at the caret in client device pixels, re-placed on each
-  EnableTextInput, composition start, focus and DPI change; a hidden
-  system caret follows it; IMR_QUERYCHARPOSITION answered with the
-  caret in screen pixels; a mouse press commits the shown preedit
-  before the press. Decoding in window/ime_win.go, tested everywhere.
-  Design in the ime_windows.go comment.
+- IME (IMM32, built, issue #50; design in the ime_windows.go comment,
+  decoding in ime_win.go, tested on every platform): the context is
+  detached from window creation and after DisableTextInput, attached
+  for a field that is not a password field (imeGate); a hidden system
+  caret and the composition window (CFS_POINT) follow the caret,
+  re-placed on each EnableTextInput, composition start, focus and DPI
+  change; IMR_QUERYCHARPOSITION is answered with the caret in screen
+  pixels; a mouse press commits the shown preedit before the press;
+  WM_IME_SETCONTEXT clears ISC_SHOWUICOMPOSITIONWINDOW;
+  WM_IME_COMPOSITION GCS_RESULTSTR -> Commit, GCS_COMPSTR +
+  GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to
+  DefWindowProc (no duplicate WM_CHAR); candidate window placed with
+  ImmSetCandidateWindow CFS_EXCLUDE at the caret.
 - Popups: WS_POPUP + WS_EX_LAYERED|NOACTIVATE|TOOLWINDOW (TRANSPARENT
   when Passive), owned by the top-level, UpdateLayeredWindow with
   per-pixel alpha, placed with PlacePopup in the monitor work area.

@@ -39,7 +39,7 @@ The functions are safe for concurrent use, though two goroutines changing one te
 
 ### Status
 
-Experimental: the Linux code is tested on ptys from sys/pty, never on a real terminal by the tests; macOS and Windows build but have not run (the Windows console modes follow Microsoft's documentation and what golang.org/x/term does). DetectColor's rules are this package's own reading of NO\_COLOR (no\-color.org), the FORCE\_COLOR and CLICOLOR\_FORCE conventions, COLORTERM and terminfo; no other library's choices were checked against them.
+Experimental: the Linux code is tested on ptys from sys/pty, never on a real terminal by the tests; macOS and Windows build but have not run (the Windows console modes follow Microsoft's documentation and what golang.org/x/term does). DetectColor's rules are this package's own reading of NO\_COLOR (no\-color.org), the FORCE\_COLOR and CLICOLOR\_FORCE conventions, COLORTERM and terminfo; no other library's choices were checked against them. Linux on the ppc64, mips and sparc families of architectures, whose termios layouts differ from the generic one, is not supported: there the functions return ErrUnsupported as on other systems.
 
 ## Index
 

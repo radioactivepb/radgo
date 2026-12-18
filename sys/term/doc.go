@@ -62,5 +62,8 @@
 // golang.org/x/term does). DetectColor's rules are this package's own
 // reading of NO_COLOR (no-color.org), the FORCE_COLOR and CLICOLOR_FORCE
 // conventions, COLORTERM and terminfo; no other library's choices were
-// checked against them.
+// checked against them. Linux on the ppc64, mips and sparc families of
+// architectures, whose termios layouts differ from the generic one, is
+// not supported: there the functions return ErrUnsupported as on other
+// systems.
 package term

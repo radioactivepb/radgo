@@ -55,6 +55,10 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox and ProgressBar are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
+### Zoom
+
+Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale, and while FollowSystem is on it is multiplied by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"; KeepTextScale leaves it out). ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
+
 ### The event loop
 
 widget.Run(app, root) is the whole loop: it handles events, draws frames, sleeps until the next timer or animation, and connects to the platform's accessibility service in the background. RunWith takes a context and options (an existing Access, no accessibility, an OnTick hook); it returns ctx.Err() when the context is done, leaving the windows open. An app that must own its loop (to multiplex its own channels, or embed radui in another loop) calls Root.Step for each event and Root.Step(nil) once after each poll, sleeping until Root.Deadline, and makes its roots accessible with StartAccess (or OpenAccess, which waits) and Access.Add; whoever makes an Access closes it. Everything here runs on the UI goroutine, the one that created the window.App.
@@ -565,6 +569,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) PrimarySelection() string](<#Root.PrimarySelection>)
   - [func (r \*Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) \*Dialog](<#Root.Prompt>)
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
+  - [func (r \*Root) ResetZoom()](<#Root.ResetZoom>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
   - [func (r \*Root) SetContent(w Widget)](<#Root.SetContent>)
   - [func (r \*Root) SetDirection(d Direction)](<#Root.SetDirection>)
@@ -573,6 +578,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) SetLocale(t locale.Tag)](<#Root.SetLocale>)
   - [func (r \*Root) SetPrimarySelection(s string)](<#Root.SetPrimarySelection>)
   - [func (r \*Root) SetTheme(t \*Theme)](<#Root.SetTheme>)
+  - [func (r \*Root) SetUIScale(f float64)](<#Root.SetUIScale>)
   - [func (r \*Root) ShowCommandPalette(p \*CommandPalette)](<#Root.ShowCommandPalette>)
   - [func (r \*Root) ShowDialog(d \*Dialog)](<#Root.ShowDialog>)
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
@@ -581,8 +587,11 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) StartDrag(data map[string][]byte) bool](<#Root.StartDrag>)
   - [func (r \*Root) Step(ev window.Event) error](<#Root.Step>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
+  - [func (r \*Root) UIScale() float64](<#Root.UIScale>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
+  - [func (r \*Root) ZoomIn()](<#Root.ZoomIn>)
+  - [func (r \*Root) ZoomOut()](<#Root.ZoomOut>)
 - [type RowState](<#RowState>)
 - [type RunOptions](<#RunOptions>)
 - [type Scheme](<#Scheme>)
@@ -866,6 +875,15 @@ const (
     // HTMLBlocks makes in all; conversion stops there. It bounds the
     // result when the text changes style every few bytes.
     DefaultHTMLMaxSpans = 1 << 16
+)
+```
+
+<a name="MinUIScale"></a>Limits of the UI scale: SetUIScale clamps to them, and so does the product of the user's and the desktop's scale.
+
+```go
+const (
+    MinUIScale = 0.5
+    MaxUIScale = 3.0
 )
 ```
 
@@ -6738,8 +6756,9 @@ The root owns keyboard focus: Tab order, layers taking and giving back the focus
 ```go
 type Root struct {
     // FollowSystem makes the root switch between the built-in light and
-    // dark palettes, and take the desktop's accent colour, as the
-    // desktop's appearance settings say (window.AppearanceEvent). It is
+    // dark palettes, and take the desktop's accent colour and text size
+    // (as part of the UI scale, see SetUIScale), as the desktop's
+    // appearance settings say (window.AppearanceEvent). It is
     // on by default; turn it off to choose the theme yourself. Turning
     // it back on applies the desktop's current settings at the next
     // Frame, not only at the desktop's next change; SetFollowSystem
@@ -6757,6 +6776,23 @@ type Root struct {
     // system: only light and dark follow the desktop. Set it when the
     // accent is part of the app's brand or the user chose it.
     KeepAccent bool
+    // KeepTextScale keeps the desktop's text size setting
+    // (window.AppearanceEvent.TextScale) out of the UI scale while
+    // following the system: only the user's SetUIScale counts. See
+    // SetUIScale.
+    KeepTextScale bool
+    // ZoomKeys makes Primary+Plus (also Primary+= and the keypad plus),
+    // Primary+Minus and Primary+0 call ZoomIn, ZoomOut and ResetZoom,
+    // when no widget, OnKey or menu shortcut took the key first. It is
+    // off by default, so the keys stay free for apps that use them;
+    // apps with a View menu can instead give its Zoom items these
+    // shortcuts.
+    ZoomKeys bool
+    // OnUIScaleChange, if set, is called after the user's UI scale
+    // changed, by SetUIScale, ZoomIn, ZoomOut, ResetZoom or ZoomKeys,
+    // with the new value: the place to remember it for the next run.
+    // A change of the desktop's text size does not call it.
+    OnUIScaleChange func(f float64)
 
     // OnThemeChange, if set, is called after the theme changed, by
     // SetTheme or by following the desktop: the place to switch colours
@@ -6804,6 +6840,8 @@ func (r *Root) AccessTree(title string) *a11y.Tree
 AccessTree describes the window's interface for assistive technologies. title names the window.
 
 Builds after the first reuse the nodes of widgets that have not been invalidated since, and the tree lists what changed from the one the previous call returned (a11y.Tree.Prev), so that an adapter's work follows the change, not the size of the interface.
+
+Geometry in the tree is in the host's logical pixels, as the a11y package wants: under a UI scale (SetUIScale) it is the widgets' window coordinates times the scale.
 
 <a name="Root.After"></a>
 ### func (\*Root) After
@@ -7114,6 +7152,15 @@ Push shows l above the content and every layer already shown. The Root takes l.W
 
 A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
+<a name="Root.ResetZoom"></a>
+### func (\*Root) ResetZoom
+
+```go
+func (r *Root) ResetZoom()
+```
+
+ResetZoom sets the UI scale back to 1. The desktop's text size, if followed, still applies.
+
 <a name="Root.SetClipboard"></a>
 ### func (\*Root) SetClipboard
 
@@ -7212,6 +7259,45 @@ func (r *Root) SetTheme(t *Theme)
 ```
 
 SetTheme switches themes and repaints everything.
+
+<a name="Root.SetUIScale"></a>
+### func (\*Root) SetUIScale
+
+```go
+func (r *Root) SetUIScale(f float64)
+```
+
+SetUIScale sets the user's UI scale (zoom): 1 is the normal size, 1.25 is a quarter larger. It composes with the window's HiDPI scale and, while FollowSystem is on and KeepTextScale off, with the desktop's text size setting (window.AppearanceEvent.TextScale), so the UI shown is the product of the two, limited to MinUIScale..MaxUIScale. f is clamped to MinUIScale..MaxUIScale; NaN, infinite, zero and negative f mean 1. The Root lays out again at once and repaints at the next Frame; OnUIScaleChange is called when the value changed.
+
+The scale applies to the Root's window and its popups (menus, dropdown lists, tooltips) alike. The Root does not remember it: save it from OnUIScaleChange and set it again on the next start.
+
+<details><summary>Example</summary>
+<p>
+
+Remembering the user's zoom between runs: set it before the first frame, save it when it changes. Without a View menu, ZoomKeys gives the usual shortcuts.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root                  // the window's root
+	load := func() float64 { return 1.25 } // from the app's settings
+	save := func(f float64) {}             // to the app's settings
+	start := func() {
+		root.SetUIScale(load())
+		root.OnUIScaleChange = save
+		root.ZoomKeys = true
+	}
+	_ = start
+}
+```
+
+</p>
+</details>
 
 <a name="Root.ShowCommandPalette"></a>
 ### func (\*Root) ShowCommandPalette
@@ -7385,6 +7471,15 @@ func (r *Root) Theme() *Theme
 
 Theme returns the Root's current theme. It changes with SetTheme, and with the desktop when FollowSystem is on.
 
+<a name="Root.UIScale"></a>
+### func (\*Root) UIScale
+
+```go
+func (r *Root) UIScale() float64
+```
+
+UIScale returns the user's UI scale set with SetUIScale (1 when none was), without the desktop's text size.
+
 <a name="Root.Window"></a>
 ### func (\*Root) Window
 
@@ -7402,6 +7497,70 @@ func (r *Root) WindowFocused() bool
 ```
 
 WindowFocused reports whether the window has keyboard focus; a focused widget draws its caret or ring only then.
+
+<a name="Root.ZoomIn"></a>
+### func (\*Root) ZoomIn
+
+```go
+func (r *Root) ZoomIn()
+```
+
+ZoomIn sets the UI scale to the next step up of 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 percent, as browsers do. At MaxUIScale it does nothing.
+
+<details><summary>Example</summary>
+<p>
+
+A View menu with Zoom In, Zoom Out and Actual Size. "Primary\+\+" also matches Primary\+= and the keypad plus (window.Shortcut.Match), so the "\+" key works with or without Shift on any layout that has it.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	var root *widget.Root // the window's root
+	zoom := func(what string, f func()) func() {
+		return func() {
+			fmt.Println(what)
+			if root != nil {
+				f()
+			}
+		}
+	}
+	bar := widget.NewMenuBar().AddMenu("View",
+		&widget.MenuItem{Label: "Zoom In", Shortcut: "Primary++", Action: zoom("zoom in", func() { root.ZoomIn() })},
+		&widget.MenuItem{Label: "Zoom Out", Shortcut: "Primary+-", Action: zoom("zoom out", func() { root.ZoomOut() })},
+		&widget.MenuItem{Label: "Actual Size", Shortcut: "Primary+0", Action: zoom("actual size", func() { root.ResetZoom() })},
+	)
+	// Ctrl+Shift+= (Cmd+Shift+= on a Mac) is "+" on a US keyboard.
+	bar.Shortcut(&widget.KeyEvent{Key: window.KeyEqual, Mods: window.ModPrimary | window.ModShift, Pressed: true})
+	bar.Shortcut(&widget.KeyEvent{Key: window.Key0, Mods: window.ModPrimary, Pressed: true})
+}
+```
+
+#### Output
+
+```
+zoom in
+actual size
+```
+
+</p>
+</details>
+
+<a name="Root.ZoomOut"></a>
+### func (\*Root) ZoomOut
+
+```go
+func (r *Root) ZoomOut()
+```
+
+ZoomOut sets the UI scale to the next step down (see ZoomIn). At MinUIScale it does nothing.
 
 <a name="RowState"></a>
 ## type RowState

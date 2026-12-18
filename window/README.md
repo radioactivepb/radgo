@@ -506,6 +506,16 @@ type AppearanceEvent struct {
     HighContrast bool
     Accent       gfx.Color // the user's accent colour, if HasAccent
     HasAccent    bool
+    // TextScale is the desktop's text size setting as a factor (1 is
+    // normal, 1.25 a quarter larger): GNOME's text-scaling-factor, read
+    // through the settings portal, and the "Text size" of Windows'
+    // accessibility settings. It is 0 where the desktop states none
+    // (macOS, KDE, a portal that does not pass GNOME's settings on).
+    // widget.Root applies it as part of its UI scale. Untested on a real
+    // desktop: reading it, and its change events (the portal's
+    // SettingChanged; WM_SETTINGCHANGE on Windows), have not been run
+    // on GNOME or Windows yet.
+    TextScale float64
 }
 ```
 

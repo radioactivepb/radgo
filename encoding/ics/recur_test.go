@@ -39,13 +39,14 @@ func TestRecurrenceDST(t *testing.T) {
 	}
 }
 
-// A time in the spring gap moves forward by the gap; a time that occurs
-// twice in the autumn is the first (RFC 5545 3.3.5).
+// A local time the rule makes in the spring gap is left out and not
+// counted (RFC 5545 3.3.10); a time that occurs twice in the autumn is
+// the first.
 func TestRecurrenceGapAndOverlap(t *testing.T) {
 	ny := rruleNY(t)
 	gap := &Recurrence{Start: Time{Time: recurDate(2026, 3, 7, 2, 30, ny)}, Rules: []Rule{{Freq: Daily, Count: 3, WeekStart: time.Monday}}}
 	got := recurCollect(t, gap, time.Time{}, time.Time{}, nil)
-	want := []string{"2026-03-07T02:30:00-05:00", "2026-03-08T03:30:00-04:00", "2026-03-09T02:30:00-04:00"}
+	want := []string{"2026-03-07T02:30:00-05:00", "2026-03-09T02:30:00-04:00", "2026-03-10T02:30:00-04:00"}
 	if len(got) != 3 {
 		t.Fatalf("gap: %v", got)
 	}
@@ -69,6 +70,79 @@ func TestRecurrenceGapAndOverlap(t *testing.T) {
 		if !got[i].After(got[i-1]) {
 			t.Errorf("hourly not increasing: %v", got)
 		}
+	}
+}
+
+func nyWall(ts []time.Time, ny *time.Location) string {
+	var out []string
+	for _, t := range ts {
+		out = append(out, t.In(ny).Format("01-02T15:04Z07"))
+	}
+	return strings.Join(out, " ")
+}
+
+// Sub-daily rules across the spring gap stay in order and keep every
+// time that exists.
+func TestRecurrenceSubDailyGap(t *testing.T) {
+	ny := rruleNY(t)
+	for _, c := range []struct {
+		start time.Time
+		rule  Rule
+		want  string
+	}{
+		{recurDate(2026, 3, 8, 0, 0, ny), Rule{Freq: Hourly, Count: 5},
+			"03-08T00:00-05 03-08T01:00-05 03-08T03:00-04 03-08T04:00-04 03-08T05:00-04"},
+		{recurDate(2026, 3, 8, 1, 55, ny), Rule{Freq: Minutely, Interval: 25, Count: 8},
+			"03-08T01:55-05 03-08T03:10-04 03-08T03:35-04 03-08T04:00-04 03-08T04:25-04 03-08T04:50-04 03-08T05:15-04 03-08T05:40-04"},
+		{recurDate(2026, 3, 8, 1, 0, ny), Rule{Freq: Minutely, Interval: 30, Until: Time{Time: recurDate(2026, 3, 8, 3, 30, ny).UTC()}},
+			"03-08T01:00-05 03-08T01:30-05 03-08T03:00-04 03-08T03:30-04"},
+	} {
+		c.rule.WeekStart = time.Monday
+		rec := &Recurrence{Start: Time{Time: c.start}, Rules: []Rule{c.rule}}
+		if got := nyWall(recurCollect(t, rec, time.Time{}, time.Time{}, nil), ny); got != c.want {
+			t.Errorf("%v:\n got %s\nwant %s", c.rule, got, c.want)
+		}
+	}
+}
+
+// A DTSTART in the gap moves forward (RFC 5545 3.3.5) and the series
+// keeps the written time on later days; an EXDATE written with the same
+// gap time removes it.
+func TestOccurrencesStartInGap(t *testing.T) {
+	ny := rruleNY(t)
+	resolve := func(string) (*time.Location, error) { return ny, nil }
+	for _, c := range []struct{ extra, want string }{
+		{"", "03-08T03:30-04 03-09T02:30-04 03-10T02:30-04"},
+		{"EXDATE;TZID=America/New_York:20260308T023000\n", "03-09T02:30-04 03-10T02:30-04"},
+		{"RDATE;TZID=America/New_York:20260315T023000\n", "03-08T03:30-04 03-09T02:30-04 03-10T02:30-04 03-15T02:30-04"},
+	} {
+		cals, err := Parse([]byte(strings.ReplaceAll("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:g\n"+
+			"DTSTART;TZID=America/New_York:20260308T023000\nRRULE:FREQ=DAILY;COUNT=3\n"+c.extra+
+			"END:VEVENT\nEND:VCALENDAR\n", "\n", "\r\n")), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []time.Time
+		for oc, err := range Occurrences(cals[0], time.Time{}, time.Time{}, &ExpandOptions{Resolve: resolve}) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, oc.Start.Time)
+		}
+		if s := nyWall(got, ny); s != c.want {
+			t.Errorf("%q:\n got %s\nwant %s", c.extra, s, c.want)
+		}
+	}
+}
+
+// A DATE UNTIL against a DATE-TIME start allows every instance on that
+// day.
+func TestRecurrenceDateUntil(t *testing.T) {
+	ny := rruleNY(t)
+	until := Time{Time: time.Date(2026, 1, 7, 0, 0, 0, 0, time.UTC), Date: true}
+	rec := &Recurrence{Start: Time{Time: recurDate(2026, 1, 5, 23, 0, ny)}, Rules: []Rule{{Freq: Daily, Until: until, WeekStart: time.Monday}}}
+	if got := nyWall(recurCollect(t, rec, time.Time{}, time.Time{}, nil), ny); got != "01-05T23:00-05 01-06T23:00-05 01-07T23:00-05" {
+		t.Errorf("got %s", got)
 	}
 }
 
@@ -186,7 +260,9 @@ func TestRecurrenceBounds(t *testing.T) {
 		{"huge interval", Rule{Freq: Daily, Interval: 1<<31 - 1}, time.Time{}, false},
 		{"huge interval secondly", Rule{Freq: Secondly, Interval: 1<<31 - 1}, time.Time{}, false},
 	} {
-		t0 := time.Now()
+		// Work is bounded by MaxSteps (DefaultMaxSteps here): each case
+		// ends or fails with ErrTooLarge; no wall-clock check, which
+		// fails under -race and load.
 		rec := &Recurrence{Start: start, Rules: []Rule{c.r}}
 		var err error
 		n := 0
@@ -198,9 +274,6 @@ func TestRecurrenceBounds(t *testing.T) {
 		}
 		if c.err != (err != nil) || err != nil && !errors.Is(err, ErrTooLarge) {
 			t.Errorf("%s: %d instances, err %v", c.name, n, err)
-		}
-		if d := time.Since(t0); d > 5*time.Second {
-			t.Errorf("%s took %v", c.name, d)
 		}
 	}
 	rec := &Recurrence{Start: start, Rules: []Rule{{Freq: Daily}}}

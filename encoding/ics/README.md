@@ -52,7 +52,7 @@ for oc, err := range ics.Occurrences(cal, from, to, nil) {
 }
 ```
 
-Rules repeat in local time across daylight saving changes, in the Gregorian calendar only (no RFC 7529 RSCALE). Expansion work is bounded (ExpandOptions.MaxSteps and MaxOccurrences), so hostile rules such as FREQ=SECONDLY with every BYxxx value end with ErrTooLarge instead of running for hours; a window far from DTSTART is reached without walking there unless the rule has a COUNT.
+Rules repeat in local time across daylight saving changes, in the Gregorian calendar only (no RFC 7529 RSCALE). A local time a rule makes in a daylight saving gap does not exist and is left out, not counted toward COUNT (RFC 5545 3.3.10): FREQ=HOURLY from midnight on the day New York goes from 02:00 to 03:00 gives 00:00, 01:00, 03:00. A time that occurs twice is the first. A DTSTART, RDATE, EXDATE or RECURRENCE\-ID written in a gap moves forward by the gap (3.3.5), and a series starting in a gap keeps its written time on later days. Expansion work is bounded (ExpandOptions.MaxSteps and MaxOccurrences), so hostile rules such as FREQ=SECONDLY with every BYxxx value end with ErrTooLarge instead of running for hours; a window far from DTSTART is reached without walking there unless the rule has a COUNT.
 
 Not supported: RANGE=THISANDFUTURE overrides (applied to their own instance only), the end of RDATE PERIOD values (their start is used), EXRULE, the PERIOD value type elsewhere, and the vCard\-style encodings of iCalendar 1.0 (vCalendar).
 
@@ -224,9 +224,11 @@ func Occurrences(cal *Component, from, to time.Time, opt *ExpandOptions) iter.Se
 
 Occurrences returns the occurrences of the events, to\-dos and journal entries of cal (a VCALENDAR, or one such component) that overlap [from, to): those that start before to and end after from (or, when they take no time, start at or after from), in order of start.
 
-Recurring components are expanded with Recurrence; components with the same UID and a RECURRENCE\-ID replace the instance they name. A RANGE=THISANDFUTURE parameter is not applied: such an override replaces only its own instance. Components without a DTSTART are skipped. A zero to means no end.
+Recurring components are expanded with Recurrence; components with the same UID and a RECURRENCE\-ID replace the instance they name. A RANGE=THISANDFUTURE parameter is not applied: such an override replaces only its own instance. When several overrides name the same instance, the one with the highest SEQUENCE wins (the later one on a tie). Components without a DTSTART are skipped. A zero to means no end.
 
-A component that cannot be expanded (a bad RRULE, an unknown TZID) yields its error with Occurrence.Component set, and iteration goes on with the others. Going over a limit yields an error wrapping ErrTooLarge and ends the iteration.
+DTSTART, RDATE, EXDATE and RECURRENCE\-ID are read as written: a series whose DTSTART is in a daylight saving gap starts at the time moved forward by the gap and repeats the written time on later days (see Recurrence).
+
+A component that cannot be expanded (a bad RRULE, an unknown TZID) yields its error with Occurrence.Component set, and iteration goes on with the others. An override that cannot be read yields its error the same way, and the master's other instances are kept (the instance it names is left out when its RECURRENCE\-ID can be read). Going over a limit yields an error wrapping ErrTooLarge and ends the iteration.
 
 <details><summary>Example</summary>
 <p>
@@ -800,12 +802,16 @@ Values splits a list value such as CATEGORIES on unescaped commas and unescapes 
 
 Recurrence is a recurrence set (RFC 5545 3.8.5): the instances of a component that has a DTSTART and RRULE, RDATE or EXDATE properties. The set is Start, every instance of each Rule and every Dates entry, less the Exceptions, in time order without duplicates. Start is always in the set (unless excepted), even when the rules do not make it (RFC 5545 leaves that case undefined); COUNT counts only the instances the rule makes.
 
-Rules repeat in Start's local time: an event at 09:00 Europe/Berlin stays at 09:00 across daylight saving changes. A local time that falls in a daylight saving gap moves forward by the gap, and one that occurs twice means the first (RFC 5545 3.3.5).
+Rules repeat in Start's local time: an event at 09:00 Europe/Berlin stays at 09:00 across daylight saving changes. A local time a rule makes that does not exist (it falls in a daylight saving gap) is left out and not counted toward COUNT (RFC 5545 3.3.10), so FREQ=HOURLY from midnight on the day clocks go forward from 02:00 to 03:00 gives 00:00, 01:00, 03:00. A local time that occurs twice means the first. Start, Dates and Exceptions in a gap move forward by the gap (RFC 5545 3.3.5).
 
 ```go
 type Recurrence struct {
     // Start is DTSTART: a date, a floating time or a time in a zone
-    // (the zone of Start.Time).
+    // (the zone of Start.Time). A time.Time cannot hold a local time
+    // in a gap, so a series that starts at 02:30 on the day clocks go
+    // from 02:00 to 03:00 cannot be given here: Start 03:30 repeats at
+    // 03:30. Occurrences reads DTSTART's text and keeps 02:30 for the
+    // following days.
     Start Time
     // Rules are the RRULE values, normally one.
     Rules []Rule
@@ -818,6 +824,46 @@ type Recurrence struct {
     Exceptions []Time
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Expand a DTSTART that the rule does not make: the start is in the set but COUNT counts only the rule's own instances, so COUNT=2 gives three.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+)
+
+func main() {
+	start := time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC) // a Monday
+	r := ics.Rule{Freq: ics.Weekly, ByDay: []ics.WeekdayNum{{Day: time.Tuesday}}, Count: 2, WeekStart: time.Monday}
+	rec := ics.Recurrence{Start: ics.Time{Time: start}, Rules: []ics.Rule{r}}
+	for t, err := range rec.Between(time.Time{}, time.Time{}, nil) {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(t.Format("Mon Jan 2 15:04"))
+	}
+}
+```
+
+#### Output
+
+```
+Mon Jan 4 09:00
+Tue Jan 5 09:00
+Tue Jan 12 09:00
+```
+
+</p>
+</details>
 
 <a name="Recurrence.Between"></a>
 ### func (\*Recurrence) Between

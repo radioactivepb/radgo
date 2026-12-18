@@ -161,3 +161,33 @@ func TestOccurrencesLimits(t *testing.T) {
 		t.Errorf("unknown zone: %d occurrences, errors %v", len(got), errs)
 	}
 }
+
+// Of two overrides of one instance the higher SEQUENCE wins; a bad
+// override yields its error and the master's other instances stay.
+func TestOccurrencesOverrideSequenceAndErrors(t *testing.T) {
+	const data = "BEGIN:VCALENDAR\n" +
+		"BEGIN:VEVENT\nUID:m\nDTSTART:20260105T100000Z\nRRULE:FREQ=DAILY;COUNT=4\nSUMMARY:master\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:m\nSEQUENCE:2\nRECURRENCE-ID:20260106T100000Z\nDTSTART:20260106T120000Z\nSUMMARY:seq2\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:m\nSEQUENCE:1\nRECURRENCE-ID:20260106T100000Z\nDTSTART:20260106T110000Z\nSUMMARY:seq1\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:m\nRECURRENCE-ID:20260107T100000Z\nDTSTART;TZID=No/Such:20260107T120000\nSUMMARY:badzone\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:m\nRECURRENCE-ID:2026-01-08\nDTSTART:20260108T120000Z\nSUMMARY:badrid\nEND:VEVENT\n" +
+		"END:VCALENDAR\n"
+	cals, err := Parse([]byte(strings.ReplaceAll(data, "\n", "\r\n")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, errs []string
+	for oc, err := range Occurrences(cals[0], time.Time{}, time.Time{}, nil) {
+		if err != nil {
+			errs = append(errs, oc.Component.Get("SUMMARY").Value)
+			continue
+		}
+		got = append(got, oc.Start.UTC().Format("02T15")+" "+oc.Component.Get("SUMMARY").Value)
+	}
+	if s := strings.Join(got, ", "); s != "05T10 master, 06T12 seq2, 08T10 master" {
+		t.Errorf("occurrences: %s", s)
+	}
+	if s := strings.Join(errs, ", "); s != "badrid, badzone" {
+		t.Errorf("errors from: %s", s)
+	}
+}

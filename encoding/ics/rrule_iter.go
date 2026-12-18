@@ -150,6 +150,9 @@ type ruleIter struct {
 	i, n                 int
 	done                 bool
 	b                    *budget
+	// exists reports whether a wall time exists in the rule's zone; nil
+	// means every one does (floating and all-day rules).
+	exists func(w int64) bool
 }
 
 func newRuleIter(r Rule, start int64, dateOnly bool, b *budget) (*ruleIter, error) {
@@ -340,6 +343,12 @@ func (it *ruleIter) next() (w int64, ok bool, err error) {
 			if w > it.end {
 				it.done = true
 				return 0, false, nil
+			}
+			if it.exists != nil && w != it.start && !it.exists(w) {
+				// RFC 5545 3.3.10: a local time that does not exist (a
+				// daylight saving gap) is ignored and not counted.
+				// DTSTART itself is kept: 3.3.5 moves it forward.
+				continue
 			}
 			it.made++
 			if it.count > 0 && it.made >= it.count {

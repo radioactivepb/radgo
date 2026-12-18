@@ -1,76 +1,179 @@
 # Hand-off: radlib-go and radui-go
 
-Self-contained handoff (Dec 15, 2026, ~10 PM CT). A new team needs only this file, the two repos and the Forgejo tracker. Nothing depends on any earlier chat, project folder or memory. Both repos carry the same file. Older handoff text: `release/handoff/HANDOFF-history-2026-12-15.md`.
+This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**. To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
 
-Read in this order: this file → `DECISIONS.md` (Josh's standing rules and every past decision, dated) → `TEAM.md` (roles) → the Forgejo issues and milestones (the to-do tracker) → `reviews/` when you need the detail behind a fix.
+Read in this order:
+1. This file.
+2. `DECISIONS.md`: Josh's standing rules and every past decision, dated.
+3. `TEAM.md`: roles.
+4. The Forgejo issues and milestones, which are the to-do tracker.
+5. `reviews/`, when you need the detail behind a fix. The newest archive is `reviews/archive-2026-12-18/` in radlib-go (see section 8).
 
 ## 1. What these are
 
-- **radlib-go** (`git.radon.win/radon/radlib-go`): a pure-Go general library (formats, compression, crypto, net, sys, fonts, text, FFI, and more). No CGO.
-- **radui-go** (`git.radon.win/radon/radui-go`): a pure-Go desktop GUI library built on radlib (Wayland, X11, macOS Cocoa, Win32; widgets; accessibility).
-- Owner: Josh (Forgejo user `radon`). Desktop only until 2.0. 32-bit builds must pass (FFI needs them).
+- **radlib-go** (`git.radon.win/radon/radlib-go`) is a pure-Go general library: formats, compression, crypto, net, sys, fonts, text, FFI and more. It uses no CGO.
+- **radui-go** (`git.radon.win/radon/radui-go`) is a pure-Go desktop GUI library built on radlib. It covers Wayland, X11, macOS Cocoa and Win32, plus widgets and accessibility.
+- The owner is Josh (Forgejo user `radon`). Desktop only. 32-bit builds must pass, because FFI needs them.
 
 ## 2. Access
 
-- Forgejo at https://git.radon.win. The token is in env var `RADON_GIT_TOKEN`. If it is missing, or the sandbox blocks host `git.radon.win`, tell Josh at once.
-- Use it only through a credential helper. Never put it in a URL, file, commit, log or message:
+- Forgejo is at https://git.radon.win. The token is in env var `RADON_GIT_TOKEN`. If the variable is missing, or the sandbox blocks host `git.radon.win`, tell Josh at once.
+- Use the token only through a credential helper. Never put it in a URL, file, commit, log or message.
   ```
-  git config --global credential.https://git.radon.win.helper '!f() { echo username=x; echo "password=$RADON_GIT_TOKEN"; }; f'
+  git config --global credential.https://git.radon.win.helper '!f() { test "$1" = get && echo username=token && echo "password=$RADON_GIT_TOKEN"; }; f'
   git clone --filter=blob:none https://git.radon.win/radon/radlib-go.git
   git clone --filter=blob:none https://git.radon.win/radon/radui-go.git
   ```
-  A full clone is very slow from this server; `--filter=blob:none` takes about 3-4 minutes for both.
-- API: `https://git.radon.win/api/v1/repos/radon/<repo>/...` with header `Authorization: token $RADON_GIT_TOKEN`. Issues, milestones, releases (POST `/releases`) and CI runs (`/actions/tasks`) all go through it. Cancel a CI run with POST `/actions/runs/{API run id}/cancel`. The API id is not the web run number.
-- Go: go1.26.12, `GOPRIVATE=git.radon.win`, `GOPROXY=https://proxy.golang.org,direct`.
+  Clone with `--filter=blob:none`, which takes about a minute per repo. A full clone is very slow. Fetches can reset when 5 or more workers fetch at once; a retry works.
+- **API:** `https://git.radon.win/api/v1/repos/radon/<repo>/...`, with header `Authorization: token $RADON_GIT_TOKEN`.
+- **CI logs:** use these three steps.
+  1. `GET .../actions/runs?limit=3` gives the run id.
+  2. `.../actions/runs/<id>/jobs` gives the job id.
+  3. `.../actions/jobs/<jobid>/logs` gives the log.
+- **Go setup:** go1.26.12, with `GOTOOLCHAIN=go1.26.12 GOPRIVATE=git.radon.win GOPROXY=https://proxy.golang.org,direct`. Use a fresh `GOTMPDIR=$(mktemp -d)` per worker. `pwsh` (needed to check the Windows runner) installs from packages.microsoft.com.
 
 ## 3. Branches and versions
 
-- `main` ships 1.x. Released: **v1.2.0** in both (radlib da5a2069, radui db7714a6).
-- `v2` is a long-lived branch for 2.0, with module paths `.../radlib-go/v2` and `.../radui-go/v2`. radui v2 requires radlib-go/v2. 2.0 work branches are named `v2-<n>-slug` and merge into v2 only.
-- After each 1.x batch, merge main into v2, take main's side, and rewrite imports on the changed .go files: `perl -pi -e 's#git\.radon\.win/radon/radlib-go(?!/v2)(?=[/\]"` ]|$)#git.radon.win/radon/radlib-go/v2#g'` (same for radui-go). Keep radui v2's go.mod pin on radlib-go/v2. After a radlib v2 change, re-pin radui v2 with `go get git.radon.win/radon/radlib-go/v2@<sha> && go mod tidy`, then `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
-- **Heads now:** radlib main cc043be0 (docs commits since), v2 2621e3e8. radui main 109e6333 (go.mod pins radlib pseudo-version 0215e9f6, which has all the code radui needs), v2 abe129b7 (pins radlib/v2 c0732a80).
-- Other open branches: only radui `desk/*` (unmerged Windows UIA, drag-and-drop, IME and popup work for radui #49-#52, far behind main, waiting on Josh's Windows tests). Delete every branch on the server as soon as it is merged, because server storage is low.
+- **`main` (1.x):** the last release is **v1.3.0**, tagged Dec 16 (radlib 28f41888, radui 5484b64e). There is **no 1.x support after 2.0.0** (Josh, Dec 17: everything that uses these libraries migrates to v2). Do not merge anything more to main.
+- **`v2` (2.0):** module paths are `.../radlib-go/v2` and `.../radui-go/v2`. radui v2 pins radlib/v2 by pseudo-version.
+  - After a radlib v2 change, re-pin radui with `GOFLAGS=-mod=mod go get git.radon.win/radon/radlib-go/v2@<sha> && go mod tidy`.
+  - Then run `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
+- **v2 heads at handoff:** radlib `v2` is this commit, the HANDOFF commit after 340a4b0. radui `v2` is the HANDOFF commit after 93bf59a. radui's go.mod pins radlib 744cd8f4. Since 744cd8f4, radlib has changed only tests, the kit, docs, a doc comment in sys/pty and a clearer Windows error from app/pack AppDir. The tag steps below re-pin radui to the tagged radlib anyway.
+- **Other server branches:**
+  - The 15 `v2-<issue>-<slug>` branches are 2.1 work; see section 5.
+  - radui `bench-data` is data for the bench job. Keep it.
+  - radui has 6 old `desk/*` branches (Dec 12): `desk/uia-1-hook`, `desk/uia-3-win`, `desk/win-dnd`, `desk/win-ime`, `desk/win-popups` and `desk/win-popups-2`. They hold early Windows work for #49-#52 and are not merged.
+    - #49, #51 and #52 were rebuilt on the 2.1 branches, so their desk branches only need a check before deletion.
+    - `desk/win-ime` is the **only** copy of the IME work for radui #50, so keep it.
+- Every branch merged into v2 has been deleted (checked Dec 17 with `git merge-base --is-ancestor`). Delete a branch on the server as soon as it is merged, because server storage is low.
 
-## 4. Where things stand (read this first)
+## 4. Where things stand: 2.0.0
 
-**State 2026-12-17 (US Central).** v1.3.0 was tagged Dec 16 (radlib 28f41888, radui 5484b64e). 2.0 hardening is done: the Fable/Opus bug hunt passes 3-8 fixed radlib #329-#453 and radui #179-#213. #375 was resolved by Josh (the Hunspell and libhyphen ports are MPL-2.0 per file). #403 is kept by decision. Pass 8 on compress/archive found no high or medium issues. Reports are in the project files `reviews/fable-2.0/` (to be archived into `reviews/` on handoff). v2 heads: radlib 744cd8f4 (plus this commit), radui e4286475.
+**2.0 hardening is done.**
+- The Fable and Opus bug-hunt passes 3-8 fixed radlib #329-#453 and radui #179-#213. Pass 8 found no high or medium issues, which is the agreed bar.
+- A final fuzz sweep of 109 parser targets was clean.
+- #375 was decided by Josh: the Hunspell and libhyphen ports stay, licensed MPL-2.0 per file (NOTICE and LICENSES/MPL-2.0.txt).
+- #403 is kept by decision.
+- The reports are in `reviews/archive-2026-12-18/project-files-reviews/fable-2.0/`.
 
-**Next:** Josh runs the 2.0 smoke kit (`testing/v2.0.0-smoke-tests.md`) on 5 machines: macOS arm64, Windows x86_64, Windows arm64, Fedora KDE Wayland x86_64 (plus an XWayland run), and Raspberry Pi 5 with Raspberry Pi OS Wayland. Results go in `~/Downloads/radtest-2.0`. Then fix what he finds, then tag v2.0.0 only on Josh's yes (radlib first, then radui re-pinned).
+**The 2.0 smoke kit** is `testing/v2.0.0-smoke-tests.md` plus the runners in `testing/runners/` (radlib). Josh runs it straight from `origin/v2`. The kit pins radlib 77a383d6 and radui aad9a8a6. The work folder is `~/Downloads/radtest-2.0`. The copy-paste start blocks for each machine are in the kit file.
 
-**Policies:** the X11 backend is best-effort, tested under XWayland and Xvfb CI, not on native X11. No Intel Macs. Test files only under `~/Downloads/radtest-<version>`. Nightly fuzz and bench jobs run on v2.
+| Machine | Status |
+|---|---|
+| Windows 11 x86_64 | **PASS** Dec 17, run as administrator, after test-only fixes |
+| macOS arm64 (MacBook) | **PASS** Dec 17, after test-only fixes. MZ failed only on a kit .DS_Store bug, now fixed (b5ff55e) |
+| Windows 11 arm64 (Snapdragon) | not run |
+| Fedora KDE Plasma Wayland x86_64, plus the XWayland items FX1-FX4 | not run |
+| Raspberry Pi 5, Raspberry Pi OS Wayland | not run |
 
-**Open:** The bench job needs token write access for the bench-data branch. (Decided Dec 17: no 1.x support after 2.0.0; final fuzz sweep of 109 parser targets on 744cd8f4 was clean.)
+Runner flags (bash / PowerShell):
+- `--auto-only` / `-AutoOnly`: run only the automatic part.
+- `--manual-only` / `-ManualOnly`: skip the 10-15 minute automatic part.
+- `--start-at ID` / `-StartAt ID`: begin at that item. Starting at a hands item implies manual-only.
+- `--only A,B`: run only the named items.
+- `--with-optional`: also run the optional items.
 
-**2.0 smoke results:** Windows x86_64 PASS (Dec 17, after Windows test fixes; radlib 8bf555ec, radui d3b1d94c). macOS arm64 PASS (Dec 17, after Mac test fixes; radlib 77a383d6, radui aad9a8a6; MZ failed only on a kit .DS_Store bug, fixed). Still to run: Windows arm64, Fedora (+XWayland), Pi 5. Open: #454 (verify fileop link checks on real Windows).
+Failure lines print whole in bright red.
 
-**2.1 branches (Dec 17, all reviewed and approved, NOT merged until v2.0.0 is tagged):** details and merge notes in project files reviews/v2.1/REVIEW-3-confirm.md.
-- radlib, merge in this order: v2-341-argon2-bcrypt, v2-343-semver-lru-glob, v2-342-bmp-ico-tiff, v2-346-ffi-callbacks (run TestLiveCallback* on a real Mac first), v2-340-windows-tray-notify, v2-189-radlib-support, v2-347-fontconfig-settings (lead decision: desktop font settings are read by default, with a documented opt-out).
-- radui, after re-pinning go.mod to the merged radlib: v2-192-text-gamma, v2-187-window-size-icon-monitors, v2-186-rich-clipboard, v2-49-windows-popups, v2-52-windows-dnd, v2-51-windows-uia, v2-188-touch-pen-gestures, v2-189-variable-fonts (set NoGamma/NoStemDarkening in drawVF after 192; fix TestVariableWeightGolden).
-- Known merge breaks: duplicate procGetDpiForMonitor (49 vs 187) and procRegisterClipboardFormatW (52 vs 186); DECISIONS/README conflicts keep both sides.
-- Real-machine checks are in comments on each issue; the 2.1 smoke kit covers only what changed (Josh's rule).
+**Open in milestone v2.0.0:**
+- radlib #454: verify the sys/fileop link checks against Windows relative `..` resolution. It is unconfirmed, and a Windows arm64 run is a good time to check.
+- radlib #224 and radui #122: docs for every package.
+- radlib #52: app fold-ins, needs-josh.
 
+Ask Josh whether the last three block 2.0.0 or move to v2.1.0. They have not blocked so far.
 
-**2.1 branches** are pushed but not merged until after the 2.0 tag: `v2-341-argon2-bcrypt` (needs a password-DB example) and `v2-343-semver-lru-glob`.
+**Other open items:**
+- The bench job needs token write access to push to `bench-data`. Josh has to grant it.
+- WinRT toasts, DocView pinch and X11 touch are known gaps, noted on the 2.1 issues.
 
-## 5. Josh's standing rules (full, dated list in DECISIONS.md)
+**Next steps for 2.0.0:**
+1. Help Josh run the three remaining machines and read his reports. Earlier failures were almost all test assumptions, not library bugs. Check that first.
+2. Fix what he finds on small `fix/...` branches. Review, run the gates, merge to v2, delete the branch, and push HANDOFF.
+3. Tag **v2.0.0 only on Josh's explicit yes**. Tag radlib first, then re-pin radui to the tagged radlib, then tag radui. Release notes are in `release/`.
 
-- **Process:** tags and releases only on Josh's explicit yes. Reviewed, gate-passing merges to main are the lead's call. Forgejo issues and milestones are THE tracker, so keep them current: issues = bugs and fixes (other app teams file theirs there too, so check for new ones), milestones = releases. Ideas go only under the `idea` label. Before fixing a bug-hunt issue, check whether another branch already fixed it.
-- **Scope:** feature freeze. Only bug fixes, 1.3.0 and 2.0. The 2.0 break list is LOCKED, and new 2.0 API must be additive. App projects (RadTerm, gurl, radlux, radlink) contribute only by opening PRs. We rework each fold-in on a `v2-<pr>-<slug>` side branch and merge it into v2 only.
-- **Models and tokens:** Opus at medium effort by default, Sonnet for clear tasks, Haiku for simple docs, Opus at high effort for release reviews. **Never Fable.** Tokens are tight: fewest workers, no optional review passes, small outputs, no polling loops. Run independent work in parallel. Keep HANDOFF.md pushed as you go so work can stop at any time.
-- **Testing:** smoke tests only for 1.x. Josh tests only on his own machines: MacBook Air (Apple silicon, zsh), Windows 11 ARM (PowerShell), Fedora 45 KDE Plasma Wayland x86-64. Don't ask for other platforms. X11 is permanently untested on real machines (Xvfb only). Behaviour not run on a real machine is marked "untested" in release notes. Manual steps are plain and concrete: exact clicks, then "You should see", then "It's a FAIL if". The runner prints instructions in cyan. Tests must never leave files behind.
-- **Communication:** all times in US Central. Lead with what needs Josh, keep it short, no praise.
-- **Halt and prepare for handoff** (Josh, verbatim): "if I say to halt and prepare for handoff, that will always mean to stop ASAP when a stopping point can be reached, and write to all the .md files necessary to brief the other team." Push work in progress, update this file, DECISIONS.md and the tracker, and sweep stale .md files.
+## 5. 2.1.0 (after the 2.0.0 tag)
 
-## 6. Gates (before any push to main or v2)
+There are 15 feature branches. All are pushed, reviewed twice and confirmed approved, and none are merged. Do not merge any of them before v2.0.0 is tagged. The reviews are in `reviews/archive-2026-12-18/project-files-reviews/v2.1/`: BRIEF.md, REVIEW-1, REVIEW-2 and REVIEW-3-confirm.md. Each issue has a comment listing the real-machine checks it needs.
+
+**radlib, merge in this order:**
+1. `v2-341-argon2-bcrypt` (e9c5a59)
+2. `v2-343-semver-lru-glob` (5bde2de)
+3. `v2-342-bmp-ico-tiff` (8db1268)
+4. `v2-346-ffi-callbacks` (2f8370f). Run `TestLiveCallback*` on a real Mac first.
+5. `v2-340-windows-tray-notify` (dd66653)
+6. `v2-189-radlib-support` (b572b80)
+7. `v2-347-fontconfig-settings` (fa6241d). Lead decision: desktop font settings are read by default, with a documented opt-out.
+
+**radui, after re-pinning go.mod to the merged radlib:**
+1. `v2-192-text-gamma` (50fc393)
+2. `v2-187-window-size-icon-monitors` (80af353)
+3. `v2-186-rich-clipboard` (94f08c4)
+4. `v2-49-windows-popups` (3c51921)
+5. `v2-52-windows-dnd` (f6ec91a)
+6. `v2-51-windows-uia` (77ee238)
+7. `v2-188-touch-pen-gestures` (23cb254)
+8. `v2-189-variable-fonts` (8ec1d3c). After 192 is merged, set NoGamma/NoStemDarkening in drawVF and fix TestVariableWeightGolden.
+
+**Known merge breaks:**
+- Duplicate `procGetDpiForMonitor` (49 vs 187).
+- Duplicate `procRegisterClipboardFormatW` (52 vs 186).
+- radui #214 tracks removing the duplication between the DnD and clipboard code.
+- For DECISIONS and README conflicts, keep both sides.
+
+**Then:** build a 2.1 smoke kit whose hands-on checks cover **only what changed** in 2.1. Follow the same runner rules as in section 6. Josh wants many parallel workers for 2.1. The v2.2.0 and v2.x-backlog milestones hold the later items.
+
+## 6. Josh's standing rules (full, dated list in DECISIONS.md)
+
+**Process**
+- Tags and releases happen only on Josh's explicit yes.
+- Reviewed, gate-passing merges to v2 are the lead's call.
+- DECISIONS.md changes that set policy need Josh's yes.
+- Forgejo issues and milestones are THE tracker, so keep them current. Other app teams file issues there too.
+- Keep HANDOFF.md pushed as you go, so work can stop at any time.
+
+**Halt.** "Halt and prepare for handoff" means: stop as soon as a stopping point is reached, push everything, update this file, DECISIONS.md and the tracker, and archive outside-repo notes into `reviews/archive-<YYYY-MM-DD>/`.
+
+**Models and tokens**
+- Opus at medium effort is the default. Use Sonnet for clear tasks, Haiku for simple docs and Opus at high effort for release reviews.
+- **Never Fable.** The one exception was the 2.0 hardening, and that is finished.
+- Bug hunts use one Fable-medium and one Opus-medium reviewer per repo, never 4 Fable.
+- Be efficient with tokens: small outputs, no polling loops, and run independent work in parallel.
+
+**Scope.** Prefer depth over breadth. Never duplicate the Go standard library. App projects (RadTerm, gurl, radlux, radlink) contribute only through PRs, which we rework on side branches.
+
+**Platforms**
+- Josh's machines are a MacBook (Apple silicon, zsh), a Windows 11 x86_64 laptop, a Windows 11 arm64 Snapdragon, a Fedora KDE Plasma Wayland x86_64 PC and a Raspberry Pi 5. He uses no VMs.
+- Never Intel Macs.
+- X11 is best effort, with no X11-only features. It is tested hands-on under XWayland (`RADUI_BACKEND=x11`) and in CI on Xvfb. The docs say it is not tested on a native X11 desktop.
+
+**Smoke kits**
+- Kits, files and reports go only in `~/Downloads/radtest-<version>/`, never in the home folder. Tests leave nothing behind.
+- Hands-on visual checks cover only what changed in that release.
+- Each step pairs its instruction with its expected result inline ("Do X. You should see Y."). Never use separate lists.
+- Runners must have a skip-auto flag and a start-at flag.
+- Every failure line prints whole in red. Instructions print in cyan.
+- Steps are plain and concrete.
+
+**Communication.** Show all times in US Central. Lead with what needs Josh, keep it short, and skip the praise.
+
+## 7. Gates (before any push to v2)
 
 - `gofmt -l .` prints nothing. `CGO_ENABLED=0 go build ./...` and `go vet ./...` pass.
-- `go test -short ./...` passes. `CGO_ENABLED=1 go test -race` passes on touched packages (race needs cgo). `GOARCH=386 go test -short` passes on touched packages.
-- apicompat: radlib `go run ./internal/apicompat -old <last tag> -new HEAD`, 0 failing. For radui, run the same tool from a radlib checkout with `-dir <radui>`.
-- Always test the COMBINED merge before pushing. CI is in `.forgejo/workflows/ci.yml`. The runner is root without CAP_SYS_ADMIN, so tests that need mount namespaces skip on EPERM. The radui widget race run takes about 7 minutes, so use `-timeout 30m`.
-- Worker hygiene: each worker uses its own `git worktree` and never `git stash`. Use a unique `mktemp -d` as GOTMPDIR and no broad `pkill`. Watch disk space, because the go-build cache grows large. Force-push and history rewrites are not allowed: push a new branch name instead.
+- `go test -short ./...` passes. `CGO_ENABLED=1 go test -race` passes on touched packages. `GOARCH=386 go test -short` passes on touched packages. The radui widget race run takes about 7 minutes, so use `-timeout 30m`.
+- **apicompat:** run `go run ./internal/apicompat -only-breaks` in radlib. For radui, run the same tool from a radlib checkout with `-dir ../radui-go`. The allowlist is `api-breaks.txt`.
+- Test the combined merge before pushing. CI is in `.forgejo/workflows/` and runs as root without CAP_SYS_ADMIN.
+- **Worker hygiene:**
+  - Give each worker its own `git worktree` and its own GOTMPDIR.
+  - **Never `git stash`.** A shared stash once broke a branch.
+  - Never force-push or rewrite history. Push a new branch name instead.
+  - Never use a broad `pkill`.
+  - Watch disk space.
 
-## 7. Where things live
+## 8. Where things live
 
-- `reviews/`: `bughunt3/` and `bughunt4/` (area reports, SUMMARY.md, FIX-BRIEF.md = the worker brief for fixing hunt issues, repro tests renamed `*.go.txt`), `release-review-1.3.0.md`, `smoke-1.2.1-wording-review.md`, and `archive-2026-12-14/` (earlier bug hunts, big reviews, the 2.0 break list). radui-go has its own `reviews/bughunt3/` and `bughunt4/`.
-- `testing/` (radlib only): the smoke kits, runners, `reports/` (Josh's past results).
-- `release/`: release notes per version, CHANGELOG.md at the root, old handoffs in `release/handoff/`.
+- **`reviews/` (radlib):** the 1.x hunts, release reviews and the archives.
+  - `archive-2026-12-14/`: earlier hunts and the 2.0 break list.
+  - **`archive-2026-12-18/`**: everything that lived outside the repos at this handoff. Its README.md lists the contents: the 2.0 Fable/Opus hunt reports (`project-files-reviews/fable-2.0/`), the 2.1 reviews, the bug hunt 3 and 4 folders, every worker's notes, Josh's 1.3 and 2.0 smoke reports and logs, the 2.0 fuzz crasher, helper scripts, and three untracked fable-3 radui test files. Go files there are renamed `*.go.txt`.
+  - radui-go has its own `reviews/`.
+- **`testing/` (radlib only):** the smoke kits, runners (`testing/runners/README.md`), helpers and `reports/`.
+- **`release/`:** release notes per version. CHANGELOG.md is at the root, and old handoffs are in `release/handoff/`.

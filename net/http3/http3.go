@@ -409,11 +409,11 @@ func roundTrip(ctx context.Context, s reqStream, req *Request) (*Response, error
 	if _, err := s.Write(head); err != nil {
 		return fail(err)
 	}
-	snd := &sendState{}
+	var snd *sendState // nil: no request body goroutine
 	if req.Body == nil {
 		s.Close()
 	} else {
-		snd.sending = true
+		snd = &sendState{sending: true}
 		// finish ends the send side, with a FIN if the whole body was
 		// sent, and lets go of ctx if the response is finished too. The
 		// FIN is sent under the lock so that Body.Close never resets a

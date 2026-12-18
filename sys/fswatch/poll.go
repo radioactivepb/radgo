@@ -189,6 +189,20 @@ func (s *scanner) remove(path string) error {
 	return nil
 }
 
+// dropUnder forgets every root below path and returns their paths.
+func (s *scanner) dropUnder(path string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for p := range s.roots {
+		if below(p, path) {
+			delete(s.roots, p)
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // paths lists the watched roots.
 func (s *scanner) paths() []string {
 	s.mu.Lock()
@@ -280,6 +294,8 @@ func newPoller(w *Watcher, every time.Duration) (backend, error) {
 	}()
 	return p, nil
 }
+
+func (p *poller) removeUnder(path string) { p.dropUnder(path) }
 
 func (p *poller) close() error {
 	close(p.stop)

@@ -47,8 +47,13 @@
 // the difference between two listings: several changes between two looks
 // become one event, a file created and deleted within one interval is not
 // seen, and a write that changes neither size nor modification time is
-// missed. A watched directory that is renamed keeps reporting under its old
-// name on all backends.
+// missed.
+//
+// A directory below an AddRecursive root that is renamed is reported under
+// its new name from then on, on every backend; moved out of the tree, it is
+// no longer watched. A directory given to Add or AddRecursive itself follows
+// the backend: inotify keeps reporting it under the name it was added with,
+// and the comparing backends report it removed and stop watching it.
 //
 // The kqueue backend passes the full test suite on macOS 27 (arm64); on
 // the BSDs it compiles but has not been run.
@@ -156,6 +161,8 @@ type Watcher struct {
 type backend interface {
 	add(path string) error
 	remove(path string) error
+	// removeUnder stops watching everything below path, not path itself.
+	removeUnder(path string)
 	close() error
 }
 
@@ -246,7 +253,8 @@ func (w *Watcher) AddRecursive(path string) error {
 	return err
 }
 
-// Remove stops watching path (and, for a recursive root, everything below).
+// Remove stops watching path and, for a recursive root, everything watched
+// below it, including paths given to Add.
 func (w *Watcher) Remove(path string) error {
 	path = filepath.Clean(path)
 	if err := w.alive(); err != nil {
@@ -257,18 +265,11 @@ func (w *Watcher) Remove(path string) error {
 	delete(w.recursive, path)
 	w.mu.Unlock()
 	if wasRoot {
-		// Walk a symbolic-link root through the link, as AddRecursive did
-		// (#372 review: the bare link is not walked into).
-		root := path
-		if li, err := os.Lstat(path); err == nil && li.Mode()&fs.ModeSymlink != 0 {
-			root = path + string(filepath.Separator)
-		}
-		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err == nil && d.IsDir() && p != root && p != path {
-				w.be.remove(p)
-			}
-			return nil
-		})
+		// What is watched below the root is in the backend's table. The
+		// tree on disk may differ from it: a directory renamed or
+		// removed a moment ago can still be watched under its old name
+		// (#523).
+		w.be.removeUnder(path)
 	}
 	return w.be.remove(path)
 }
@@ -315,11 +316,36 @@ func (w *Watcher) underRecursive(p string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for r := range w.recursive {
-		if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
+		if p == r || below(p, r) {
 			return true
 		}
 	}
 	return false
+}
+
+// belowRecursive reports whether p lies below a recursive root and is not
+// a recursive root itself: the watcher added p on its own account, or may
+// do so, and keeps its name up to date.
+func (w *Watcher) belowRecursive(p string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.recursive[p] {
+		return false
+	}
+	for r := range w.recursive {
+		if below(p, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// below reports whether the cleaned path p lies below the directory dir.
+func below(p, dir string) bool {
+	if !strings.HasSuffix(dir, string(filepath.Separator)) {
+		dir += string(filepath.Separator)
+	}
+	return len(p) > len(dir) && strings.HasPrefix(p, dir)
 }
 
 // adopt watches a new directory and reports what is already in it.

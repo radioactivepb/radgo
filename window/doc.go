@@ -94,9 +94,10 @@
 // are layered windows owned by their parent that never take the
 // keyboard; a grabbing popup is dismissed when its window loses
 // activation, and every popup when its top-level window moves or resizes.
-// Not yet: inline input method composition (the input method shows its
-// own composition window and commits arrive as
-// TextEvents), and a primary selection (it is kept inside the app).
+// Input methods (IMM32) compose inline at the caret, as on Wayland and
+// macOS, only in windows that called EnableTextInput and never in
+// password fields; this is untested on real Windows. Not yet: a primary
+// selection (it is kept inside the app).
 // Drag and drop uses OLE (dnd_windows.go; untested on real Windows):
 // files and web links arrive as text/uri-list and text as
 // text/plain;charset=utf-8, and StartDrag drags text, files and links

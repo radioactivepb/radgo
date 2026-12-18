@@ -132,12 +132,9 @@ func (h winWin) reposition(o PopupOptions) (ok bool) {
 func (h winWin) pending() bool          { return h.ww.pending() }
 func (h winWin) acceptDrop(mime string) { h.call(func() { h.ww.acceptDrop(mime) }) }
 func (h winWin) textInput(spec *TextInputSpec) {
-	// Only a change of the password state needs Win32, and Imm calls
-	// must run on the thread that owns the window; caret updates stay
-	// on this goroutine.
-	if off, change := h.ww.ime.set(spec); change {
-		h.call(func() { h.ww.detachIME(off) })
-	}
+	// Imm calls must run on the thread that owns the window, and every
+	// caret move places the input method's windows (ime_windows.go).
+	h.call(func() { h.ww.textInput(spec) })
 }
 func (h winWin) startDrag(d map[string][]byte) (ok bool) {
 	h.call(func() { ok = h.ww.startDrag(d) })

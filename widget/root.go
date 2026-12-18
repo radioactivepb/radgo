@@ -1549,10 +1549,12 @@ func (r *Root) Frame() error {
 	r.dirty = false
 	r.damaged = nil
 	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
+		// In the host's pixels; changed itself stays in hist.
+		rs := make([]gfx.Rect, len(changed))
 		for i, c := range changed {
-			changed[i] = r.toHost(c)
+			rs[i] = r.toHost(c)
 		}
-		return d.PresentDamage(changed...)
+		return d.PresentDamage(rs...)
 	}
 	return r.host.Present()
 }

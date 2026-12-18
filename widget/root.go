@@ -1545,7 +1545,7 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 	if r.content == nil {
 		return
 	}
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: r.host.Scale(), shadows: &r.shadows}
+	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: r.host.Scale(), shadows: &r.shadows}
 	c.Save()
 	c.ClipRect(view)
 	paintTree(p, r.content, view)
@@ -1583,12 +1583,20 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	r.paintLayers(c, region, m, len(r.layers), false)
 }
 
+// textRenderer returns the Root's text renderer set up as the theme
+// asks (Theme.NoTextGamma, NoStemDarkening). The glyph cache keys on the
+// settings, so switching them needs no flush.
+func (r *Root) textRenderer() *text.Renderer {
+	r.text.NoGamma, r.text.NoStemDarkening = r.theme.NoTextGamma, r.theme.NoStemDarkening
+	return r.text
+}
+
 // paintLayers paints the part of the window inside region (logical
 // units, aligned to device pixels): the content when withContent is
 // set, then layers[from:to] (those drawn in the window).
 func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withContent bool) {
 	scale := r.host.Scale()
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale, shadows: &r.shadows}
+	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))

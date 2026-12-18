@@ -32,6 +32,9 @@ type Font struct {
 
 	col     *fontcolor.Font // colour glyphs, nil for a font without any
 	bitmaps bitmapCache     // decoded bitmap colour glyphs
+
+	stemOnce sync.Once
+	stem     float64 // vertical stem width in font units, for stem darkening
 }
 
 // shapeFont returns the font's shaper.

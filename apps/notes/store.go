@@ -44,9 +44,18 @@ func Title(rel string) string {
 	return strings.TrimSuffix(b, path.Ext(b))
 }
 
+// abs returns the file of rel, a clean path under Root with forward
+// slashes ("" is Root itself). It refuses every path that could name a
+// file outside Root on any system: a backslash is a separator on
+// Windows, so it is not allowed anywhere (a notes folder is often
+// shared between systems), and the path must also be local by the
+// rules of the system it runs on (on Windows that rules out drive
+// letters, colons and device names such as NUL). A note's image source
+// comes here unchecked (#260).
 func (s *Store) abs(rel string) (string, error) {
 	clean := path.Clean("/" + rel)[1:]
-	if clean != rel || strings.HasPrefix(rel, "../") {
+	if clean != rel || strings.HasPrefix(rel, "../") || strings.ContainsRune(rel, '\\') ||
+		rel != "" && !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return "", fmt.Errorf("notes: bad path %q", rel)
 	}
 	return filepath.Join(s.Root, filepath.FromSlash(rel)), nil

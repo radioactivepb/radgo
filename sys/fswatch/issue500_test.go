@@ -293,6 +293,49 @@ func TestSuppressMatching(t *testing.T) {
 	}
 }
 
+// Suppress also keys a relative path by its absolute form, so an event,
+// whose Name a backend reports absolute, is dropped.
+func TestSuppressRelativeMatchesAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	w := fakeW(t, nil, dir)
+	f := filepath.Join(dir, "own.txt")
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(wd, f)
+	if err != nil || filepath.IsAbs(rel) {
+		t.Skipf("no relative path from %s to %s", wd, f)
+	}
+	w.Suppress(rel, time.Hour)
+	w.mu.Lock()
+	_, absKey := w.suppress[f]
+	w.mu.Unlock()
+	if !absKey {
+		t.Errorf("no absolute key %q in %v", f, w.suppress)
+	}
+	if !w.suppressed(f) {
+		t.Errorf("absolute %q not suppressed after Suppress(%q)", f, rel)
+	}
+}
+
+// With Debounce off, a Create whose old name is ignored comes without
+// From, and the Rename of the ignored old name is dropped.
+func TestIgnoredFromClearedNoDebounce(t *testing.T) {
+	r := filepath.Join(string(filepath.Separator), "r")
+	w := fakeW(t, nil, r, "*~")
+	old, name := filepath.Join(r, "a.txt~"), filepath.Join(r, "a.txt")
+	go func() {
+		w.emit(Event{Name: old, Op: Rename})
+		w.emit(Event{Name: name, Op: Create, From: old})
+	}()
+	got := drain(t, w, testutil.Scale(150*time.Millisecond))
+	want := []Event{{Name: name, Op: Create}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 // The tests below use the real backends.
 
 func TestIgnoreLive(t *testing.T) {

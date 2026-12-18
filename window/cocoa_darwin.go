@@ -18,7 +18,18 @@ import (
 // NewApp must therefore be called from the main goroutine.
 func init() { runtime.LockOSThread() }
 
-func newBackend(a *App) (backend, error) { return newCocoa(a) }
+func newBackend(a *App) (backend, error) { return cocoaOrNil(newCocoa(a)) }
+
+// cocoaOrNil keeps a nil concrete pointer out of the backend interface:
+// App.Close and App.Post ask "a.be != nil" before they call it, and a
+// nil *cocoaBackend in the interface is not nil (#265). It is what
+// x11OrNil and waylandOrNil are on Linux.
+func cocoaOrNil(b *cocoaBackend, err error) (backend, error) {
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
 
 // The macOS backend never lets C call back into Go. Instead it:
 //   - pulls events with -[NSApplication nextEventMatchingMask:...] and

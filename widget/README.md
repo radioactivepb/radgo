@@ -75,6 +75,10 @@ TextField, SpinBox and Dropdown check their own values: set Validate (on the tex
 
 Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale. An app that sets FollowTextScale also has it multiplied, while FollowSystem is on, by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"); by default that setting does not zoom the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
 
+### Remembering window and layout state
+
+A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Table column widths and sorting, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
+
 ### Built\\\-in text
 
 The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, English by default. Root.SetStrings translates any part of it; the app picks the table, say by Root.Locale. radui ships no translations yet.
@@ -111,6 +115,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [Variables](<#variables>)
 - [func CalendarIcon(p \*Painter, r gfx.Rect, c gfx.Color)](<#CalendarIcon>)
 - [func Grow[W Widget](w W, f float64) W](<#Grow>)
+- [func KeepTree[N comparable](k \*StateKeeper, key string, t \*Tree[N], id func(N) string)](<#KeepTree>)
 - [func Mix(a, b gfx.Color, t float64) gfx.Color](<#Mix>)
 - [func MoveRows[T any](s []T, rows []int, to int) []T](<#MoveRows>)
 - [func PlatformShortcut(s string) string](<#PlatformShortcut>)
@@ -773,6 +778,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ZoomOut()](<#Root.ZoomOut>)
 - [type RowState](<#RowState>)
 - [type RunOptions](<#RunOptions>)
+- [type SavedState](<#SavedState>)
+- [type SavedTable](<#SavedTable>)
+- [type SavedWindow](<#SavedWindow>)
+  - [func (s SavedWindow) Apply(o \*window.Options)](<#SavedWindow.Apply>)
 - [type Scheme](<#Scheme>)
 - [type ScrollView](<#ScrollView>)
   - [func NewScrollView(w Widget) \*ScrollView](<#NewScrollView>)
@@ -850,6 +859,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Stack](<#Stack>)
   - [func NewStack(children ...Widget) \*Stack](<#NewStack>)
   - [func (s \*Stack) Arrange()](<#Stack.Arrange>)
+- [type StateKeeper](<#StateKeeper>)
+  - [func NewStateKeeper(saved SavedState) \*StateKeeper](<#NewStateKeeper>)
+  - [func (k \*StateKeeper) Split(key string, s \*SplitView)](<#StateKeeper.Split>)
+  - [func (k \*StateKeeper) State() SavedState](<#StateKeeper.State>)
+  - [func (k \*StateKeeper) Table(key string, t \*Table)](<#StateKeeper.Table>)
+  - [func (k \*StateKeeper) Tabs(key string, t \*Tabs)](<#StateKeeper.Tabs>)
+  - [func (k \*StateKeeper) Window(r \*Root)](<#StateKeeper.Window>)
 - [type StatusBar](<#StatusBar>)
   - [func NewStatusBar(items ...Widget) \*StatusBar](<#NewStatusBar>)
   - [func (s \*StatusBar) Access(c \*AccessContext)](<#StatusBar.Access>)
@@ -1098,6 +1114,16 @@ const (
 )
 ```
 
+<a name="MaxSavedWindowSide"></a>Limits on what a StateKeeper restores from a SavedState: window sides and column widths above these are ignored, and at most MaxSavedTreeNodes expanded nodes are captured per Tree.
+
+```go
+const (
+    MaxSavedWindowSide = 1 << 15 // logical pixels
+    MaxSavedColumn     = 1 << 15 // logical pixels
+    MaxSavedTreeNodes  = 4096
+)
+```
+
 <a name="MinUIScale"></a>Limits of the UI scale: SetUIScale clamps to them, and so does the product of the user's and the desktop's scale.
 
 ```go
@@ -1239,6 +1265,17 @@ func Grow[W Widget](w W, f float64) W
 ```
 
 Grow sets the flex grow factor of w and returns it, for building trees inline: Row(NewLabel("Name"), Grow(NewTextField(), 1)).
+
+<a name="KeepTree"></a>
+## func KeepTree
+
+```go
+func KeepTree[N comparable](k *StateKeeper, key string, t *Tree[N], id func(N) string)
+```
+
+KeepTree restores which of t's nodes are expanded and keeps that under key. id names a node for the saved state; it must be stable between launches (such as a path) and unique within the tree. Restoring walks down from the roots through saved nodes only, so a node is expanded again only when its ancestors are too; nodes that no longer exist are dropped. OnExpand is called for each node expanded. Register t after its roots are set.
+
+It is a function, not a method, because Go methods cannot have type parameters.
 
 <a name="Mix"></a>
 ## func Mix
@@ -10514,6 +10551,74 @@ type RunOptions struct {
 }
 ```
 
+<a name="SavedState"></a>
+## type SavedState
+
+SavedState is a window's placement and the layout of chosen widgets, as a StateKeeper captures and restores them, to keep between launches. It is plain data with toml tags, so it can be a field of an app's settings struct and saved with radlib's app/settings (see ExampleStateKeeper). The zero SavedState restores nothing.
+
+The maps are keyed by the names the app gives its widgets (StateKeeper.Split and the rest). A file is user input: restoring ignores what does not fit (an unknown key, a tab past the last one, a width that is not a positive number) rather than failing.
+
+```go
+type SavedState struct {
+    // Window is the top-level window's placement.
+    Window SavedWindow `toml:"window"`
+    // Splits holds SplitView ratios, from 0 to 1.
+    Splits map[string]float64 `toml:"splits"`
+    // Tabs holds the index of each Tabs' shown page.
+    Tabs map[string]int `toml:"tabs"`
+    // Tables holds Table column widths and sorting.
+    Tables map[string]SavedTable `toml:"tables"`
+    // Trees holds the ids of each Tree's expanded nodes, sorted.
+    Trees map[string][]string `toml:"trees"`
+}
+```
+
+<a name="SavedTable"></a>
+## type SavedTable
+
+SavedTable is a Table's column widths and sorting.
+
+```go
+type SavedTable struct {
+    // Widths are TableColumn.Width, in logical pixels, one per column;
+    // 0 is a column that shares the free room.
+    Widths []float64 `toml:"widths"`
+    // Sorted says the table showed a sort column; false means none.
+    Sorted bool `toml:"sorted"`
+    // SortColumn and Ascending are Table.SortColumn's, when Sorted.
+    SortColumn int  `toml:"sort-column"`
+    Ascending  bool `toml:"ascending"`
+}
+```
+
+<a name="SavedWindow"></a>
+## type SavedWindow
+
+SavedWindow is a top\-level window's placement. The window's position and monitor are not kept: radui has no way to place a top\-level window yet, and Wayland lets no app do it.
+
+```go
+type SavedWindow struct {
+    // Width and Height are the content size in logical pixels while the
+    // window was last normal (not maximized, fullscreen, tiled or
+    // minimized), so a window closed maximized still comes back to its
+    // normal size when the user restores it. Zero means unknown.
+    Width  int `toml:"width"`
+    Height int `toml:"height"`
+    // Maximized and Fullscreen are the window's state.
+    Maximized  bool `toml:"maximized"`
+    Fullscreen bool `toml:"fullscreen"`
+}
+```
+
+<a name="SavedWindow.Apply"></a>
+### func (SavedWindow) Apply
+
+```go
+func (s SavedWindow) Apply(o *window.Options)
+```
+
+Apply sets o's Width and Height to the saved size, so the window opens at it, when the size is known and within MaxSavedWindowSide. Use it on the Options passed to window.App.NewWindow or AppOptions.Window, then StateKeeper.Window once the Root exists.
+
 <a name="Scheme"></a>
 ## type Scheme
 
@@ -11351,6 +11456,194 @@ func (s *Stack) Arrange()
 ```
 
 Arrange places each child: filling unless AlignSelf says otherwise, in which case the child keeps its measured size, aligned on both axes.
+
+<a name="StateKeeper"></a>
+## type StateKeeper
+
+StateKeeper restores a SavedState to a window and to widgets the app names, and captures their current state with State, typically when the window closes, to save for the next launch.
+
+Register each widget once it is built and filled (a Tabs after its pages are added, a Tree after its roots are set): registering restores its saved state at once. Use a StateKeeper on the UI goroutine.
+
+Make one with NewStateKeeper.
+
+```go
+type StateKeeper struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+An app keeps its window and layout in its settings file (radlib's app/settings) and restores them at the next launch. A real app opens the store with dirs.Default().AppID(...) and no Path; this example uses a temporary folder.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/app/settings"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	type Prefs struct {
+		Theme  string            `toml:"theme"`
+		Layout widget.SavedState `toml:"layout"`
+	}
+	dir, _ := os.MkdirTemp("", "keepstate")
+	defer os.RemoveAll(dir)
+	opt := &settings.Options{Path: filepath.Join(dir, "settings.toml"), System: []string{}}
+
+	launch := func(userMoves func(*widget.SplitView, *widget.Tabs)) {
+		st, err := settings.Open(dirs.App{}, Prefs{Theme: "light"}, opt)
+		if st == nil {
+			fmt.Println(err)
+			return
+		}
+		defer st.Close()
+
+		layout := st.Get().Layout
+		k := widget.NewStateKeeper(layout)
+		wo := window.Options{Title: "Files"}
+		layout.Window.Apply(&wo) // app.NewWindow(wo) opens at the saved size
+
+		split := widget.NewSplitView(widget.Horizontal, widget.NewLabel("files"), widget.NewLabel("preview"))
+		tabs := widget.NewTabs().AddTab("General", widget.NewLabel("…")).AddTab("Advanced", widget.NewLabel("…"))
+		k.Split("main", split)
+		k.Tabs("settings", tabs)
+		// With a Root: k.Window(root), and save in root.OnClose.
+		fmt.Printf("ratio %.2f, tab %d\n", split.Ratio, tabs.Selected())
+
+		if userMoves != nil {
+			userMoves(split, tabs)
+		}
+		st.Update(func(p *Prefs) { p.Layout = k.State() })
+	}
+
+	launch(func(s *widget.SplitView, t *widget.Tabs) { s.SetRatio(0.3); t.Select(1) })
+	launch(nil)
+}
+```
+
+#### Output
+
+```
+ratio 0.50, tab 0
+ratio 0.30, tab 1
+```
+
+</p>
+</details>
+
+<details><summary>Example (Run App)</summary>
+<p>
+
+With RunApp: open the window at the saved size, restore the rest once the Root exists, and save when the window closes.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/app/settings"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	type Prefs struct {
+		Layout widget.SavedState `toml:"layout"`
+	}
+	st, err := settings.Open(dirs.Default().AppID("org.example.Files", "files"), Prefs{}, nil)
+	if st == nil {
+		fmt.Println(err)
+		return
+	}
+	defer st.Close() // writes what is pending
+
+	layout := st.Get().Layout
+	k := widget.NewStateKeeper(layout)
+	opt := &widget.AppOptions{Window: window.Options{Title: "Files", Width: 900, Height: 600}}
+	layout.Window.Apply(&opt.Window)
+
+	widget.RunApp(context.Background(), opt, func(r *widget.Root) widget.Widget {
+		split := widget.NewSplitView(widget.Horizontal, widget.NewLabel("folders"), widget.NewLabel("files"))
+		k.Window(r)
+		k.Split("main", split)
+		r.OnClose = func() bool {
+			st.Update(func(p *Prefs) { p.Layout = k.State() })
+			return true
+		}
+		return split
+	})
+}
+```
+
+</p>
+</details>
+
+<a name="NewStateKeeper"></a>
+### func NewStateKeeper
+
+```go
+func NewStateKeeper(saved SavedState) *StateKeeper
+```
+
+NewStateKeeper returns a keeper that restores saved. It keeps its own copy of the maps.
+
+<a name="StateKeeper.Split"></a>
+### func (\*StateKeeper) Split
+
+```go
+func (k *StateKeeper) Split(key string, s *SplitView)
+```
+
+Split restores s's saved ratio, if any, and keeps it under key. OnChange is not called.
+
+<a name="StateKeeper.State"></a>
+### func (\*StateKeeper) State
+
+```go
+func (k *StateKeeper) State() SavedState
+```
+
+State returns the current state: the window's (from the last call to Window), and that of every registered widget under its key. Keys saved but not registered in this run are kept as they were, so a panel the user did not open this time keeps its layout.
+
+<a name="StateKeeper.Table"></a>
+### func (\*StateKeeper) Table
+
+```go
+func (k *StateKeeper) Table(key string, t *Table)
+```
+
+Table restores t's column widths and sort column, if any, and keeps them under key. Widths are restored only when the saved number of columns matches t's; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match.
+
+<a name="StateKeeper.Tabs"></a>
+### func (\*StateKeeper) Tabs
+
+```go
+func (k *StateKeeper) Tabs(key string, t *Tabs)
+```
+
+Tabs restores the page t showed, if any, and keeps it under key. OnChange is not called. Register t after its pages are added.
+
+<a name="StateKeeper.Window"></a>
+### func (\*StateKeeper) Window
+
+```go
+func (k *StateKeeper) Window(r *Root)
+```
+
+Window restores the saved placement to r's window and follows its size and state from then on. The saved size is applied when it differs from the window's (use SavedWindow.Apply as well, so the window opens at it), shrunk to fit the work area of the window's monitor where that is known; then the window is maximized or made fullscreen as saved. Each is a request the window manager may refuse. It does nothing when r's host is not a \*window.Window. A second call replaces the first.
 
 <a name="StatusBar"></a>
 ## type StatusBar

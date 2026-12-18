@@ -362,6 +362,8 @@ type Root struct {
 	keepWindow func(resize bool)
 
 	locale  *locale.Tag // nil until asked: the environment's
+	app     *App        // the App that serves the root, nil for NewRoot's
+	retired bool        // its App's loop has let go of it; guarded by postMu
 	strings *Strings    // SetStrings, filled; nil means English
 	dir     Direction   // SetDirection; DirInherit means DirLTR
 }
@@ -1219,10 +1221,31 @@ func (r *Root) syncTextInput() {
 func (r *Root) Post(fn func()) {
 	r.postMu.Lock()
 	r.posted = append(r.posted, fn)
+	retired := r.retired
 	r.postMu.Unlock()
-	if w, ok := r.host.(*window.Window); ok {
-		w.App().Post(wakeEvent{})
+	var wake func(window.Event)
+	switch h := r.host.(type) {
+	case *window.Window:
+		wake = h.App().Post
+	case loopHost:
+		wake = h.postLoop
 	}
+	if wake != nil {
+		if retired {
+			wake(retiredWake{r}) // the loop runs fn without Step
+		} else {
+			wake(wakeEvent{})
+		}
+	}
+}
+
+// loopHost is a Host, other than a *window.Window, that a loop serves
+// and that can close: the tests' stand-in for a window, so that the
+// paths for a closed window's Root run without a display.
+type loopHost interface {
+	Host
+	hostClosed() bool
+	postLoop(window.Event)
 }
 
 // wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
@@ -1303,8 +1326,13 @@ func (r *Root) Deadline() time.Duration {
 // hostClosed reports whether the Root's host is a window that has
 // closed. Any other host has no closed state the Root can see.
 func (r *Root) hostClosed() bool {
-	w, ok := r.host.(*window.Window)
-	return ok && w != nil && w.Closed()
+	switch h := r.host.(type) {
+	case *window.Window:
+		return h != nil && h.Closed()
+	case loopHost:
+		return h.hostClosed()
+	}
+	return false
 }
 
 // frameClosed is the frame of a Root whose window has closed, however
@@ -1922,7 +1950,7 @@ func (r *Root) Handle(ev window.Event) {
 		if r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
-	case wakeEvent, accessReady, accessRefresh, accessRequest:
+	case wakeEvent, accessReady, accessRefresh, accessRequest, retiredWake:
 		// radui's own events: Step acts on them, the app never sees them.
 	default:
 		if r.OnEvent != nil {

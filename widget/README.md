@@ -39,6 +39,8 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
+The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway headless), untested on Windows and macOS.
+
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
 An Action is one command (Save, Undo, Word Wrap) with a label, icon, shortcuts and enabled and checked state, kept in one place and shown in several: Action.MenuItem in a MenuBar or context menu, Action.ToolButton in a Toolbar, Action.SplitButton for a default command with alternatives in a menu (as MenuButton opens a menu of items), ActionCommands in a CommandPalette. Each follows the action, so SetEnabled(false) greys the command out everywhere at the next frame. Root.AddActions makes actions' shortcuts work in the whole window, also for commands that are in no menu, and UpdateUndo keeps Undo and Redo actions in step with an undo stack:
@@ -188,6 +190,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type AgedHost](<#AgedHost>)
 - [type Align](<#Align>)
 - [type AnimationOptions](<#AnimationOptions>)
+- [type App](<#App>)
+  - [func (a \*App) Active() \*Root](<#App.Active>)
+  - [func (a \*App) OpenWindow(o window.Options, build func(r \*Root) Widget) (\*Root, error)](<#App.OpenWindow>)
+  - [func (a \*App) Quit()](<#App.Quit>)
+  - [func (a \*App) Roots() []\*Root](<#App.Roots>)
+  - [func (a \*App) SetFollowSystem(on bool)](<#App.SetFollowSystem>)
+  - [func (a \*App) SetLocale(t locale.Tag)](<#App.SetLocale>)
+  - [func (a \*App) SetTheme(t \*Theme)](<#App.SetTheme>)
+  - [func (a \*App) Theme() \*Theme](<#App.Theme>)
 - [type AppOptions](<#AppOptions>)
 - [type AsyncImage](<#AsyncImage>)
   - [func NewAsyncImage(src any) \*AsyncImage](<#NewAsyncImage>)
@@ -837,6 +848,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
   - [func (r \*Root) Announce(text string, p a11y.Politeness)](<#Root.Announce>)
+  - [func (r \*Root) App() \*App](<#Root.App>)
   - [func (r \*Root) Clipboard() string](<#Root.Clipboard>)
   - [func (r \*Root) ClipboardData(mime string) ([]byte, bool)](<#Root.ClipboardData>)
   - [func (r \*Root) ClipboardTypes() []string](<#Root.ClipboardTypes>)
@@ -1825,15 +1837,17 @@ Run is RunWith(context.Background(), app, nil, roots...). An app that needs its 
 func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) error
 ```
 
-RunApp is the short path from main to a running window: it connects to the window system (window.NewApp), loads the theme, opens one window, makes its Root, sets the Root's content to what build returns, and runs the loop (RunWith) until the window is closed or ctx is done. It closes the app before it returns.
+RunApp is the short path from main to a running window: it connects to the window system (window.NewApp), loads the theme, opens one window, makes its Root, sets the Root's content to what build returns, and runs the loop (RunWith) until the last window is closed or ctx is done. It closes the app before it returns.
 
 build is called once, on the UI goroutine, before the first frame, with the new Root; it may set Root fields such as OnClose and OnThemeChange, keep the Root for later (Root.Close, Root.ShowDialog, Root.SetFollowSystem), and return the content (nil leaves the window empty). A nil build makes RunApp return an error before it connects to the window system.
 
-RunApp returns nil once the window has closed, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
+Root.App returns the running App, which opens more windows (App.OpenWindow) that share the theme, locale and accessibility connection and run in the same loop, lists them (App.Roots) and ends the app (App.Quit).
+
+RunApp returns nil once the last window has closed or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
 
 With opt.SingleInstance, RunApp first takes the app's instance lock, or hands its arguments to the copy that holds it and returns instance.ErrRunning; see AppOptions.SingleInstance. An empty Window.AppID is an error then, and so is a lock that fails for any reason but the platform's lack of support.
 
-Call RunApp from main, as window.NewApp requires on macOS. Apps that need more than one window, an Access of their own or their own loop use those steps directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or RunWith.
+Call RunApp from main, as window.NewApp requires on macOS. Apps that need an Access of their own or their own loop use those steps directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or RunWith.
 
 <details><summary>Example</summary>
 <p>
@@ -2667,6 +2681,214 @@ type AnimationOptions struct {
 }
 ```
 
+<a name="App"></a>
+## type App
+
+App is the running app that RunApp drives: the windows it serves and what they share. Root.App returns it to code that runs in RunApp's windows, so a "New window" command, a pop\-out or a preferences window can open another window that runs in the same loop:
+
+```
+newWindow := func(r *widget.Root) {
+	r.App().OpenWindow(window.Options{Title: "Untitled"}, func(r *widget.Root) widget.Widget {
+		return newEditor(r)
+	})
+}
+```
+
+Every window opened through the App gets the App's theme and locale (SetTheme and SetLocale change them in every window), follows the desktop's light, dark and accent settings unless AppOptions.NoFollowSystem or SetFollowSystem(false), and joins RunApp's accessibility connection. The windows close independently: each Root's OnClose is asked for its own window. RunApp returns nil when the last window has closed, or when Quit is called.
+
+An App is not safe for concurrent use: call its methods on the UI goroutine (in build, a callback, or a function given to Root.Post).
+
+Experimental: new in 2.1.
+
+```go
+type App struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="App.Active"></a>
+### func (\*App) Active
+
+```go
+func (a *App) Active() *Root
+```
+
+Active returns the Root of the window that last had the keyboard among the open ones, or else the one opened last; nil when no window is open. To bring a window to the front, call Activate on its window: r.Window().Activate("").
+
+Experimental: new in 2.1.
+
+<a name="App.OpenWindow"></a>
+### func (\*App) OpenWindow
+
+```go
+func (a *App) OpenWindow(o window.Options, build func(r *Root) Widget) (*Root, error)
+```
+
+OpenWindow opens another window with options o (as window.App.NewWindow takes them), makes its Root with the App's theme and locale, sets the Root's content to what build returns, and adds the Root to the running loop, which draws it from the next loop turn. It returns the new Root, which is also App.Active until another window takes the keyboard.
+
+build is called once, before OpenWindow returns, with the new Root: as with RunApp's build it may set OnClose and the other Root fields and return the content (nil leaves the window empty). OpenWindow returns an error, and calls nothing, when build is nil or the window cannot be opened (window.App.NewWindow's error), which includes once RunApp has returned.
+
+Call it on the UI goroutine.
+
+<details><summary>Example</summary>
+<p>
+
+A "New window" button opens another window that runs in the same loop with the same theme; RunApp returns when the last one closes.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	n := 0
+	var page func(root *widget.Root) widget.Widget
+	page = func(root *widget.Root) widget.Widget {
+		n++
+		newWindow := func() {
+			_, err := root.App().OpenWindow(window.Options{Title: fmt.Sprintf("Window %d", n+1)}, page)
+			if err != nil {
+				root.Alert("New window", err.Error(), nil)
+			}
+		}
+		return widget.Row(
+			widget.NewButton("New window", newWindow),
+			widget.NewButton("Close", root.Close),
+			widget.NewButton("Quit", root.App().Quit),
+		).WithPadding(widget.Pad(16))
+	}
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Window 1", Width: 400, Height: 200},
+	}, page)
+	if err != nil {
+		log.Print(err) // no display, or no UI font
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="App.Quit"></a>
+### func (\*App) Quit
+
+```go
+func (a *App) Quit()
+```
+
+Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed. Functions posted to the Roots and not yet run when RunApp returns never run, and tasks still running are cancelled.
+
+Experimental: new in 2.1.
+
+<a name="App.Roots"></a>
+### func (\*App) Roots
+
+```go
+func (a *App) Roots() []*Root
+```
+
+Roots returns the Roots of the App's open windows, in the order they were opened. The slice is the caller's.
+
+Experimental: new in 2.1.
+
+<a name="App.SetFollowSystem"></a>
+### func (\*App) SetFollowSystem
+
+```go
+func (a *App) SetFollowSystem(on bool)
+```
+
+SetFollowSystem turns Root.FollowSystem on or off in every open window and in those opened from now on (AppOptions.NoFollowSystem sets it at the start). An app that lets the user pick a scheme turns it off before SetTheme, or the desktop's scheme replaces the pick.
+
+Experimental: new in 2.1.
+
+<a name="App.SetLocale"></a>
+### func (\*App) SetLocale
+
+```go
+func (a *App) SetLocale(t locale.Tag)
+```
+
+SetLocale makes t the locale of every open window (Root.SetLocale) and of those opened from now on. Until it is called each window uses the environment's locale.
+
+Experimental: new in 2.1.
+
+<a name="App.SetTheme"></a>
+### func (\*App) SetTheme
+
+```go
+func (a *App) SetTheme(t *Theme)
+```
+
+SetTheme makes t the App's theme and calls SetTheme(t) on the Root of every open window. A nil t does nothing.
+
+Experimental: new in 2.1.
+
+<details><summary>Example</summary>
+<p>
+
+A preferences window switches the theme of every open window.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	prefs := func(root *widget.Root) {
+		app := root.App()
+		app.OpenWindow(window.Options{Title: "Preferences"}, func(p *widget.Root) widget.Widget {
+			setScheme := func(s widget.Scheme) {
+				t, err := widget.NewTheme(s)
+				if err != nil {
+					p.Alert("Theme", err.Error(), nil)
+					return
+				}
+				app.SetFollowSystem(false) // keep the chosen scheme
+				app.SetTheme(t)
+			}
+			return widget.Row(
+				widget.NewButton("Light", func() { setScheme(widget.Light) }),
+				widget.NewButton("Dark", func() { setScheme(widget.Dark) }),
+			).WithPadding(widget.Pad(16))
+		})
+	}
+	err := widget.RunApp(context.Background(), nil, func(root *widget.Root) widget.Widget {
+		return widget.NewButton("Preferences…", func() { prefs(root) })
+	})
+	if err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="App.Theme"></a>
+### func (\*App) Theme
+
+```go
+func (a *App) Theme() *Theme
+```
+
+Theme returns the theme windows opened from now on start with: the one RunApp made or was given, or the last SetTheme's. A window that follows the desktop (Root.FollowSystem) shows that theme with the desktop's scheme and accent, so a Root's Theme may differ from it.
+
+Experimental: new in 2.1.
+
 <a name="AppOptions"></a>
 ## type AppOptions
 
@@ -2723,7 +2945,10 @@ type AppOptions struct {
     SingleInstance bool
     // OnOpen receives what a later launch sent (SingleInstance), on the
     // UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
-    // command. It returns whether to show and raise the window; a nil
+    // command. r is the Root of the app's active window (App.Active),
+    // so OnOpen can also open a window of its own with
+    // r.App().OpenWindow. It returns whether to show and raise r's
+    // window; a nil
     // OnOpen raises it for every message. After it returns the sender
     // gets an empty reply, unless OnOpen answered with m.Reply.
     //
@@ -11724,6 +11949,17 @@ func main() {
 
 </p>
 </details>
+
+<a name="Root.App"></a>
+### func (\*Root) App
+
+```go
+func (r *Root) App() *App
+```
+
+App returns the App that RunApp runs the Root in, or nil for a Root made with NewRoot, which no App serves.
+
+Experimental: new in 2.1.
 
 <a name="Root.Clipboard"></a>
 ### func (\*Root) Clipboard

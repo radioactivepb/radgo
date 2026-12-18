@@ -106,6 +106,12 @@ type Strings struct {
 
 	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
 	PickADate string // "Pick a date"
+
+	// An Avatar's accessible description, by status.
+	StatusOnline  string // "Online"
+	StatusAway    string // "Away"
+	StatusBusy    string // "Busy"
+	StatusOffline string // "Offline"
 }
 
 // englishStrings is the default table.
@@ -156,6 +162,10 @@ var englishStrings = Strings{
 	Swatches:             "Swatches",
 	Done:                 "Done",
 	PickADate:            "Pick a date",
+	StatusOnline:         "Online",
+	StatusAway:           "Away",
+	StatusBusy:           "Busy",
+	StatusOffline:        "Offline",
 }
 
 // fillStrings returns s with every empty field taken from def. It

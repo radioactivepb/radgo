@@ -65,7 +65,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip and Badge are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -93,7 +93,7 @@ From any other goroutine (a file watcher, a network reply, a tray callback), han
 
 ### Zero values
 
-Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar, Spinner and Badge work as zero values (or struct literals), with the zero fields meaning what their docs say.
+Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
 
 The zero Root and the zero Theme are not usable: use NewRoot, and NewTheme or NewThemeFonts.
 
@@ -111,6 +111,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [Variables](<#variables>)
 - [func CalendarIcon(p \*Painter, r gfx.Rect, c gfx.Color)](<#CalendarIcon>)
 - [func Grow[W Widget](w W, f float64) W](<#Grow>)
+- [func Initials(name string) string](<#Initials>)
 - [func Mix(a, b gfx.Color, t float64) gfx.Color](<#Mix>)
 - [func MoveRows[T any](s []T, rows []int, to int) []T](<#MoveRows>)
 - [func PlatformShortcut(s string) string](<#PlatformShortcut>)
@@ -159,6 +160,17 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Align](<#Align>)
 - [type AppOptions](<#AppOptions>)
 - [type Attacher](<#Attacher>)
+- [type Avatar](<#Avatar>)
+  - [func NewAvatar(name string) \*Avatar](<#NewAvatar>)
+  - [func (a \*Avatar) Access(c \*AccessContext)](<#Avatar.Access>)
+  - [func (a \*Avatar) HasImage() bool](<#Avatar.HasImage>)
+  - [func (a \*Avatar) Measure(c Constraints) Size](<#Avatar.Measure>)
+  - [func (a \*Avatar) Name() string](<#Avatar.Name>)
+  - [func (a \*Avatar) Paint(p \*Painter)](<#Avatar.Paint>)
+  - [func (a \*Avatar) SetImage(img image.Image)](<#Avatar.SetImage>)
+  - [func (a \*Avatar) SetName(name string)](<#Avatar.SetName>)
+  - [func (a \*Avatar) ThemeChanged()](<#Avatar.ThemeChanged>)
+- [type AvatarStatus](<#AvatarStatus>)
 - [type Axis](<#Axis>)
 - [type Badge](<#Badge>)
   - [func NewBadge(s string) \*Badge](<#NewBadge>)
@@ -790,6 +802,23 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type SearchField](<#SearchField>)
   - [func NewSearchField(placeholder string, onSearch func(string)) \*SearchField](<#NewSearchField>)
   - [func (s \*SearchField) Clear()](<#SearchField.Clear>)
+- [type SegmentedControl](<#SegmentedControl>)
+  - [func NewSegmentedControl(onChange func(index int), labels ...string) \*SegmentedControl](<#NewSegmentedControl>)
+  - [func (s \*SegmentedControl) Access(c \*AccessContext)](<#SegmentedControl.Access>)
+  - [func (s \*SegmentedControl) AccessRequest(key int, r a11y.Request) bool](<#SegmentedControl.AccessRequest>)
+  - [func (s \*SegmentedControl) Event(e Event) bool](<#SegmentedControl.Event>)
+  - [func (s \*SegmentedControl) HitTest(p gfx.Point) bool](<#SegmentedControl.HitTest>)
+  - [func (s \*SegmentedControl) Len() int](<#SegmentedControl.Len>)
+  - [func (s \*SegmentedControl) Measure(c Constraints) Size](<#SegmentedControl.Measure>)
+  - [func (s \*SegmentedControl) Overflows() bool](<#SegmentedControl.Overflows>)
+  - [func (s \*SegmentedControl) Paint(p \*Painter)](<#SegmentedControl.Paint>)
+  - [func (s \*SegmentedControl) PaintsHover() bool](<#SegmentedControl.PaintsHover>)
+  - [func (s \*SegmentedControl) SegmentLabel(i int) string](<#SegmentedControl.SegmentLabel>)
+  - [func (s \*SegmentedControl) Select(i int)](<#SegmentedControl.Select>)
+  - [func (s \*SegmentedControl) Selected() int](<#SegmentedControl.Selected>)
+  - [func (s \*SegmentedControl) SetSegmentIcon(i int, ic Icon)](<#SegmentedControl.SetSegmentIcon>)
+  - [func (s \*SegmentedControl) SetSegmentLabel(i int, label string)](<#SegmentedControl.SetSegmentLabel>)
+  - [func (s \*SegmentedControl) ThemeChanged()](<#SegmentedControl.ThemeChanged>)
 - [type Separator](<#Separator>)
   - [func NewSeparator() \*Separator](<#NewSeparator>)
   - [func (s \*Separator) Access(c \*AccessContext)](<#Separator.Access>)
@@ -1107,6 +1136,12 @@ const (
 )
 ```
 
+<a name="DefaultAvatarSize"></a>DefaultAvatarSize is an Avatar's diameter, in logical pixels, when its Size is 0.
+
+```go
+const DefaultAvatarSize = 32
+```
+
 <a name="DefaultBadgeMax"></a>DefaultBadgeMax is the largest count a count Badge shows in full when its Max is 0: larger counts read "99\+".
 
 ```go
@@ -1239,6 +1274,48 @@ func Grow[W Widget](w W, f float64) W
 ```
 
 Grow sets the flex grow factor of w and returns it, for building trees inline: Row(NewLabel("Name"), Grow(NewTextField(), 1)).
+
+<a name="Initials"></a>
+## func Initials
+
+```go
+func Initials(name string) string
+```
+
+Initials returns the initials an Avatar shows for name: the first letter of its first word and of its last, in upper case ("Ada Lovelace" gives "AL", "ada" gives "A", "Jean\-Luc Picard" gives "JP"). Leading punctuation of a word is skipped, so "(Ada) Lovelace" and "@ada" work. A first letter is a whole character as the user sees it (a grapheme cluster), so accents stay whole; an absurdly long cluster is cut to its first code point. A name with no letters or digits gives "".
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	for _, n := range []string{"Grace Brewster Hopper", "linus", "@josh", "émile zola"} {
+		fmt.Println(widget.Initials(n))
+	}
+}
+```
+
+#### Output
+
+```
+GH
+L
+J
+ÉZ
+```
+
+</p>
+</details>
 
 <a name="Mix"></a>
 ## func Mix
@@ -2146,6 +2223,169 @@ Attacher is implemented by widgets that act when they join a Root's tree: start 
 type Attacher interface {
     Attached()
 }
+```
+
+<a name="Avatar"></a>
+## type Avatar
+
+Avatar is a round picture of a person or account, for chat and account lists: the person's image when it has one, else their initials on a colour picked from their name, so the same name always gets the same colour. An optional status dot at the bottom end corner shows presence (online, away, busy, offline). An avatar takes no input and no focus.
+
+The image is scaled down once to the size it is shown at (and again when that size or the window's scale changes) and cropped to a circle, centred, filling it. SetImage takes an already decoded image: decode and size limits are the caller's, as for Image.
+
+The circle keeps its size, centred, when its container stretches it, and shrinks to fit a smaller rectangle. In a right\-to\-left layout the status dot sits at the bottom left.
+
+Assistive technologies see an image named by Base.Label or, if that is empty, by the name, described by the status ("Online").
+
+The zero Avatar is usable: an empty circle of DefaultAvatarSize until SetName or SetImage gives it something to show.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change. Loading the image in the background is \#227's async Image, not part of Avatar.
+
+```go
+type Avatar struct {
+    Base
+    // Size is the diameter in logical pixels; 0 or less means
+    // DefaultAvatarSize. Call Relayout after changing it.
+    Size float64
+    // Status picks the status dot; the zero value shows none. Call
+    // Invalidate after changing it.
+    Status AvatarStatus
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewAvatar"></a>
+### func NewAvatar
+
+```go
+func NewAvatar(name string) *Avatar
+```
+
+NewAvatar returns an avatar showing the initials of name.
+
+<details><summary>Example</summary>
+<p>
+
+A chat list row: the contact's avatar with their presence, beside their name.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	av := widget.NewAvatar("Ada Lovelace")
+	av.Status = widget.AvatarOnline
+	av.Size = 40
+	// av.SetImage(img) once the contact's picture is decoded.
+	_ = widget.Row(av, widget.NewLabel("Ada Lovelace"))
+	fmt.Println(widget.Initials(av.Name()), av.HasImage())
+}
+```
+
+#### Output
+
+```
+AL false
+```
+
+</p>
+</details>
+
+<a name="Avatar.Access"></a>
+### func (\*Avatar) Access
+
+```go
+func (a *Avatar) Access(c *AccessContext)
+```
+
+Access describes the avatar as an image named by the name and described by the status (Accessible).
+
+<a name="Avatar.HasImage"></a>
+### func (\*Avatar) HasImage
+
+```go
+func (a *Avatar) HasImage() bool
+```
+
+HasImage reports whether the avatar shows an image.
+
+<a name="Avatar.Measure"></a>
+### func (\*Avatar) Measure
+
+```go
+func (a *Avatar) Measure(c Constraints) Size
+```
+
+Measure returns a square of the avatar's diameter.
+
+<a name="Avatar.Name"></a>
+### func (\*Avatar) Name
+
+```go
+func (a *Avatar) Name() string
+```
+
+Name returns the avatar's name.
+
+<a name="Avatar.Paint"></a>
+### func (\*Avatar) Paint
+
+```go
+func (a *Avatar) Paint(p *Painter)
+```
+
+Paint draws the image or the initials, then the status dot.
+
+<a name="Avatar.SetImage"></a>
+### func (\*Avatar) SetImage
+
+```go
+func (a *Avatar) SetImage(img image.Image)
+```
+
+SetImage shows img instead of the initials; nil goes back to the initials. A \*gfx.Surface is used as it is, without a copy (do not change it while the avatar shows it); other images are converted once.
+
+<a name="Avatar.SetName"></a>
+### func (\*Avatar) SetName
+
+```go
+func (a *Avatar) SetName(name string)
+```
+
+SetName changes the name, which gives the initials, the colour behind them and the accessible name.
+
+<a name="Avatar.ThemeChanged"></a>
+### func (\*Avatar) ThemeChanged
+
+```go
+func (a *Avatar) ThemeChanged()
+```
+
+ThemeChanged drops the cached text layout.
+
+<a name="AvatarStatus"></a>
+## type AvatarStatus
+
+AvatarStatus is the presence an Avatar's status dot shows.
+
+```go
+type AvatarStatus uint8
+```
+
+<a name="AvatarNoStatus"></a>
+
+```go
+const (
+    AvatarNoStatus AvatarStatus = iota // no dot
+    AvatarOnline                       // the Success colour
+    AvatarAway                         // the Warning colour
+    AvatarBusy                         // the Danger colour
+    AvatarOffline                      // grey
+)
 ```
 
 <a name="Axis"></a>
@@ -10701,6 +10941,216 @@ func (s *SearchField) Clear()
 
 Clear empties the field and runs OnSearch with "" at once, unless that is what it last ran with.
 
+<a name="SegmentedControl"></a>
+## type SegmentedControl
+
+SegmentedControl is a row of joined buttons of which exactly one is selected: a compact choice between two to five options, such as a settings page's "Light | Dark | System" or a view switch "List | Grid". It is the same choice as a RadioGroup with a different look; use radios for longer labels or more options, which a segmented control does not wrap or scroll.
+
+All segments are as wide as the widest, so the control's natural width is that times the number of segments. Given more room it stretches the segments evenly; given less it truncates their labels. Like a Button it keeps its natural height, centred, when its container stretches it.
+
+Mouse and touch: a press on a segment selects it. Keyboard: the control is one Tab stop; Left and Right (mirrored in a right\-to\-left layout) select the previous and next segment, without wrapping, and Home and End the first and last. Each change made by the user calls OnChange; Select does not. A disabled control does nothing.
+
+Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label.
+
+Make one with NewSegmentedControl; a SegmentedControl literal is not focusable and has no segments.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type SegmentedControl struct {
+    Base
+    // OnChange, if set, is called with the index of the segment the user
+    // selects. It is not called for a press on the segment already
+    // selected, nor by Select.
+    OnChange func(index int)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewSegmentedControl"></a>
+### func NewSegmentedControl
+
+```go
+func NewSegmentedControl(onChange func(index int), labels ...string) *SegmentedControl
+```
+
+NewSegmentedControl returns a focusable control with one segment per label and the first segment selected (none if there are no labels).
+
+<details><summary>Example</summary>
+<p>
+
+A settings page's theme choice: three segments, the current one selected, and OnChange applying the user's pick.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	themes := []string{"light", "dark", "system"}
+	current := "system"
+	seg := widget.NewSegmentedControl(func(i int) {
+		current = themes[i]
+	}, "Light", "Dark", "System")
+	seg.Select(2) // show the saved setting; OnChange is not called
+	// The form's label also names the group for screen readers.
+	_ = widget.Form("Theme", seg)
+
+	// What a click on "Dark" does:
+	seg.Select(1)
+	seg.OnChange(1)
+	fmt.Println(current, seg.SegmentLabel(seg.Selected()))
+}
+```
+
+#### Output
+
+```
+dark Dark
+```
+
+</p>
+</details>
+
+<a name="SegmentedControl.Access"></a>
+### func (\*SegmentedControl) Access
+
+```go
+func (s *SegmentedControl) Access(c *AccessContext)
+```
+
+Access describes the control as a group of radio buttons, one per segment (Accessible).
+
+<a name="SegmentedControl.AccessRequest"></a>
+### func (\*SegmentedControl) AccessRequest
+
+```go
+func (s *SegmentedControl) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest selects segment key for an assistive technology (AccessActor).
+
+<a name="SegmentedControl.Event"></a>
+### func (\*SegmentedControl) Event
+
+```go
+func (s *SegmentedControl) Event(e Event) bool
+```
+
+Event selects segments on a press and with the arrow, Home and End keys.
+
+<a name="SegmentedControl.HitTest"></a>
+### func (\*SegmentedControl) HitTest
+
+```go
+func (s *SegmentedControl) HitTest(p gfx.Point) bool
+```
+
+HitTest takes presses on the track only.
+
+<a name="SegmentedControl.Len"></a>
+### func (\*SegmentedControl) Len
+
+```go
+func (s *SegmentedControl) Len() int
+```
+
+Len returns the number of segments.
+
+<a name="SegmentedControl.Measure"></a>
+### func (\*SegmentedControl) Measure
+
+```go
+func (s *SegmentedControl) Measure(c Constraints) Size
+```
+
+Measure returns the natural size: every segment as wide as the widest, and the theme's control height.
+
+<a name="SegmentedControl.Overflows"></a>
+### func (\*SegmentedControl) Overflows
+
+```go
+func (s *SegmentedControl) Overflows() bool
+```
+
+Overflows is true: the focus ring is drawn outside.
+
+<a name="SegmentedControl.Paint"></a>
+### func (\*SegmentedControl) Paint
+
+```go
+func (s *SegmentedControl) Paint(p *Painter)
+```
+
+Paint draws the track, the raised selected segment, the separators between the others, the labels and the focus ring.
+
+<a name="SegmentedControl.PaintsHover"></a>
+### func (\*SegmentedControl) PaintsHover
+
+```go
+func (s *SegmentedControl) PaintsHover() bool
+```
+
+PaintsHover reports that the control paints its hover state.
+
+<a name="SegmentedControl.SegmentLabel"></a>
+### func (\*SegmentedControl) SegmentLabel
+
+```go
+func (s *SegmentedControl) SegmentLabel(i int) string
+```
+
+SegmentLabel returns the label of segment i. It panics if i is out of range.
+
+<a name="SegmentedControl.Select"></a>
+### func (\*SegmentedControl) Select
+
+```go
+func (s *SegmentedControl) Select(i int)
+```
+
+Select selects segment i without calling OnChange; \-1 clears the selection. Other out\-of\-range values are ignored.
+
+<a name="SegmentedControl.Selected"></a>
+### func (\*SegmentedControl) Selected
+
+```go
+func (s *SegmentedControl) Selected() int
+```
+
+Selected returns the index of the selected segment, or \-1 when there are no segments or Select(\-1) cleared the selection.
+
+<a name="SegmentedControl.SetSegmentIcon"></a>
+### func (\*SegmentedControl) SetSegmentIcon
+
+```go
+func (s *SegmentedControl) SetSegmentIcon(i int, ic Icon)
+```
+
+SetSegmentIcon sets the icon drawn before the label of segment i, in the text colour; nil removes it. A segment with an icon and an empty label shows only the icon: give the control's segments labels anyway, or screen readers have no name for it. Icons are drawn as given, not flipped. It panics if i is out of range.
+
+<a name="SegmentedControl.SetSegmentLabel"></a>
+### func (\*SegmentedControl) SetSegmentLabel
+
+```go
+func (s *SegmentedControl) SetSegmentLabel(i int, label string)
+```
+
+SetSegmentLabel changes the label of segment i. It panics if i is out of range.
+
+<a name="SegmentedControl.ThemeChanged"></a>
+### func (\*SegmentedControl) ThemeChanged
+
+```go
+func (s *SegmentedControl) ThemeChanged()
+```
+
+ThemeChanged drops the cached text layouts.
+
 <a name="Separator"></a>
 ## type Separator
 
@@ -11509,6 +11959,12 @@ type Strings struct {
 
     // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
     PickADate string // "Pick a date"
+
+    // An Avatar's accessible description, by status.
+    StatusOnline  string // "Online"
+    StatusAway    string // "Away"
+    StatusBusy    string // "Busy"
+    StatusOffline string // "Offline"
 }
 ```
 

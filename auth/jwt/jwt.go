@@ -59,8 +59,13 @@ func (d NumericDate) MarshalJSON() ([]byte, error) {
 	return []byte(fmt.Sprint(d.Unix())), nil
 }
 
-// UnmarshalJSON implements json.Unmarshaler.
+// UnmarshalJSON implements json.Unmarshaler. It accepts only a JSON number,
+// as RFC 7519 section 2 requires: a number written as a JSON string
+// ("exp":"4102444800") is refused.
 func (d *NumericDate) UnmarshalJSON(b []byte) error {
+	if t := bytes.TrimLeft(b, " \t\r\n"); len(t) > 0 && t[0] == '"' {
+		return errors.New("jwt: NumericDate is not a number")
+	}
 	var n json.Number
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()

@@ -16,8 +16,8 @@ have not been run on a Mac yet, and its accessibility adapter
 (NSAccessibility) is tested in-process only, never with VoiceOver.
 Windows support is **experimental** too: it builds and vets for amd64,
 arm64 and 386 and has had little time on real Windows; native popups
-there are untested on real Windows, and drag and drop and accessibility
-are missing (see Known gaps).
+and drag and drop there are untested on real Windows, and accessibility
+is missing (see Known gaps).
 [PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](DECISIONS.md) records the decisions made and why.
 
@@ -763,7 +763,8 @@ useful under a headless compositor.
   clipboard, window states, dark mode and accent colour, and file
   dialogs work. Popups (menus, dropdown lists, tooltips) are native
   layered windows that may extend past the window; they are untested on
-  real Windows (issue #49). There is no drag and drop, the input method shows its own
+  real Windows (issue #49). Drag and drop (OLE: files, text and web links,
+  in and out) is untested on real Windows (issue #52), the input method shows its own
   composition window instead of inline preedit, there is no primary
   selection outside the app and no accessibility. Content is redrawn during a live resize or move
   (the windows run on their own UI thread); this has not yet been run on

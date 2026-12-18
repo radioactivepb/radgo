@@ -94,9 +94,14 @@
 // are layered windows owned by their parent that never take the
 // keyboard; a grabbing popup is dismissed when its window loses
 // activation, and every popup when its top-level window moves or resizes.
-// Not yet: drag and drop (StartDrag reports false
-// and nothing is dropped), inline input method composition (the input
-// method shows its own composition window and commits arrive as
+// Not yet: inline input method composition (the input method shows its
+// own composition window and commits arrive as
 // TextEvents), and a primary selection (it is kept inside the app).
+// Drag and drop uses OLE (dnd_windows.go; untested on real Windows):
+// files and web links arrive as text/uri-list and text as
+// text/plain;charset=utf-8, and StartDrag drags text, files and links
+// out. A drop is always offered as a copy (files as a link where the
+// source allows no copy): Ctrl and Shift do not change the effect or the
+// cursor. Drop data is refused when it decodes to more than 64 MiB.
 // PLAN.md "Windows backend" has the details.
 package window

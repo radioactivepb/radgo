@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,11 +185,23 @@ func cwd(pid int) (string, error) {
 	return s, nil
 }
 
-// Linux system call numbers, the same on every architecture since 5.1.
-const (
-	sysPidfdSendSignal = 424
-	sysPidfdOpen       = 434
+// Linux system call numbers. Since 5.1 new calls share one number on
+// every architecture, except that MIPS adds its ABI's base (4000 for
+// o32, 5000 for n64; Go has no n32 port).
+var (
+	sysPidfdSendSignal = mipsSyscallBase() + 424
+	sysPidfdOpen       = mipsSyscallBase() + 434
 )
+
+func mipsSyscallBase() uintptr {
+	switch runtime.GOARCH {
+	case "mips", "mipsle":
+		return 4000
+	case "mips64", "mips64le":
+		return 5000
+	}
+	return 0
+}
 
 // noPidfd is set once pidfd_open has returned ENOSYS.
 var noPidfd struct {

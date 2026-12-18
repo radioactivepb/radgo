@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 	"unsafe"
 
 	"git.radon.win/radon/radlib-go/v2/sys/win32"
@@ -190,7 +191,11 @@ func capArgs(args []string) ([]string, bool) {
 		n += len(a) + 1
 		if n > MaxArgBytes {
 			if i == 0 {
-				return []string{a[:MaxArgBytes]}, true
+				cut := MaxArgBytes
+				for cut > 0 && !utf8.RuneStart(a[cut]) {
+					cut--
+				}
+				return []string{a[:cut]}, true
 			}
 			return args[:i], true
 		}

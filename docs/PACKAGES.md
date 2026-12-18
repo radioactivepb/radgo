@@ -121,6 +121,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/punycode`](../net/punycode) | implements Punycode (RFC 3492), the encoding used for internationalized domain name labels. |
 | [`net/qpack`](../net/qpack) | encodes and decodes HTTP/3 field sections (RFC 9204) using only the static table. |
 | [`net/quic`](../net/quic) | is a QUIC version 1 client (RFC 9000, 9001, 9002) built on the standard library's crypto/tls QUIC support. |
+| [`net/retry`](../net/retry) | retries failing operations with exponential backoff and limits the rate of requests or bytes with a token bucket. |
 | [`net/rtcp`](../net/rtcp) | implements the RTP Control Protocol (RFC 3550) and the feedback messages real-time media uses: sender and receiver reports, SDES, BYE, generic NACK (RFC 4585), PLI and FIR (RFC 5104), REMB and transport-wide congestion control feedback (draft-holmer-rmcat-transport-wide-cc-extensions). |
 | [`net/rtp`](../net/rtp) | implements RTP packets (RFC 3550) with header extensions (RFC 8285), payload formats for Opus (RFC 7587), VP8 (RFC 7741) and H.264 (RFC 6184), retransmission packets (RFC 4588), and the receive side helpers real-time media needs: sequence number unwrapping, a jitter buffer and a sample builder that turns packets back into frames. |
 | [`net/sftp`](../net/sftp) | is an SFTP version 3 client (draft-ietf-secsh-filexfer-02), the version OpenSSH implements, over any byte stream such as an SSH "sftp" subsystem channel. |

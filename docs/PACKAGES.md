@@ -134,6 +134,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
 | [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
+| [`sys/atomicfile`](../sys/atomicfile) | replaces a file's contents so that a crash, a power cut or a full disk never leaves it empty or half written: readers see either the whole old file or the whole new one. |
 | [`sys/assoc`](../sys/assoc) | makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers. |
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
 | [`sys/dbus`](../sys/dbus) | is a small D-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D-Bus type maps to). |

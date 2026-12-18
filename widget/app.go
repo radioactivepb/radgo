@@ -3,7 +3,11 @@ package widget
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"time"
 
+	"git.radon.win/radon/radlib-go/v2/app/instance"
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
@@ -11,6 +15,9 @@ import (
 // exported: a nil build is a programmer error, not a condition callers
 // branch on.
 var errNilBuild = errors.New("widget: RunApp: nil build")
+
+// errNoAppID is RunApp's error for SingleInstance without an app ID.
+var errNoAppID = errors.New("widget: RunApp: SingleInstance needs Window.AppID")
 
 // AppOptions configures RunApp. A nil *AppOptions and the zero value
 // mean a 640x480 window with no title, the system UI fonts in the Light
@@ -39,6 +46,39 @@ type AppOptions struct {
 	// OnTick is RunOptions.OnTick: called on the UI goroutine once per
 	// loop turn. Nil means none.
 	OnTick func()
+	// SingleInstance keeps the app to one running copy per user, with
+	// radlib's app/instance keyed by Window.AppID, which must be set.
+	// A later launch sends its arguments (os.Args[1:]), working
+	// directory and activation token to the running copy and then
+	// RunApp returns an error matching instance.ErrRunning in it,
+	// before it connects to the window system, so main can exit:
+	//
+	//	err := widget.RunApp(ctx, opt, build)
+	//	if errors.Is(err, instance.ErrRunning) {
+	//		return // the running copy has our arguments
+	//	}
+	//
+	// When a copy holds the lock but sending to it fails, RunApp
+	// returns an error that does not match instance.ErrRunning (and
+	// wraps the sending error), so main reports it rather than exiting
+	// as if the running copy had the arguments.
+	//
+	// In the running copy each message goes to OnOpen on the UI
+	// goroutine, and then, unless OnOpen returns false, the window is
+	// shown and raised with the message's activation token
+	// (Window.Activate). Where app/instance
+	// cannot lock (Windows, for now), the app runs without it.
+	//
+	// Experimental: new in 2.1.
+	SingleInstance bool
+	// OnOpen receives what a later launch sent (SingleInstance), on the
+	// UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
+	// command. It returns whether to show and raise the window; a nil
+	// OnOpen raises it for every message. After it returns the sender
+	// gets an empty reply, unless OnOpen answered with m.Reply.
+	//
+	// Experimental: new in 2.1.
+	OnOpen func(r *Root, m *instance.Message) (raise bool)
 }
 
 // RunApp is the short path from main to a running window: it connects
@@ -60,6 +100,12 @@ type AppOptions struct {
 // when opt.Theme is nil), opening the window (window.App.NewWindow) and
 // running (RunWith). build is not called when an error comes before it.
 //
+// With opt.SingleInstance, RunApp first takes the app's instance lock,
+// or hands its arguments to the copy that holds it and returns
+// instance.ErrRunning; see AppOptions.SingleInstance. An empty
+// Window.AppID is an error then, and so is a lock that fails for any
+// reason but the platform's lack of support.
+//
 // Call RunApp from main, as window.NewApp requires on macOS. Apps that
 // need more than one window, an Access of their own or their own loop
 // use those steps directly: window.NewApp, NewTheme, App.NewWindow,
@@ -73,6 +119,20 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	var inst *instance.Instance
+	if opt.SingleInstance {
+		if opt.Window.AppID == "" {
+			return errNoAppID
+		}
+		var err error
+		inst, err = startInstance(ctx, opt.Window.AppID, os.Args[1:])
+		if err != nil && !errors.Is(err, errors.ErrUnsupported) {
+			return err
+		}
+		if inst != nil {
+			defer inst.Close()
+		}
 	}
 	app := window.NewApp()
 	defer app.Close()
@@ -91,6 +151,9 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 		return err
 	}
 	root := newAppRoot(w, th, opt, build)
+	if inst != nil {
+		go serveInstance(inst, root, opt.OnOpen)
+	}
 	acc := StartAccess(ctx, app, opt.AccessOptions)
 	defer acc.Close()
 	return RunWith(ctx, app, &RunOptions{Access: acc, OnTick: opt.OnTick}, root)
@@ -105,4 +168,44 @@ func newAppRoot(h Host, th *Theme, opt *AppOptions, build func(*Root) Widget) *R
 	}
 	r.SetContent(build(r))
 	return r
+}
+
+// appInstanceOptions are the app/instance options RunApp uses; tests
+// put the lock and socket in a directory of their own.
+var appInstanceOptions *instance.Options
+
+// startInstance is instance.Start with appInstanceOptions: it takes the
+// lock for id or sends args to the instance that holds it and returns
+// instance.ErrRunning once that one has answered. When sending fails
+// it returns an error wrapping that failure, not instance.ErrRunning.
+func startInstance(ctx context.Context, id string, args []string) (*instance.Instance, error) {
+	inst, err := instance.Lock(id, appInstanceOptions)
+	if !errors.Is(err, instance.ErrRunning) {
+		return inst, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := instance.Send(ctx, id, appInstanceOptions, instance.NewMessage(args)); err != nil {
+		return nil, fmt.Errorf("widget: RunApp: another copy is running, but sending to it failed: %w", err)
+	}
+	return nil, instance.ErrRunning
+}
+
+// serveInstance hands each message from a later launch to onOpen on
+// r's UI goroutine, raises r's window when onOpen asks (or is nil), and
+// replies. It returns when inst closes; a message whose function never
+// runs, because the loop ended first, gets inst.Close's empty reply.
+func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instance.Message) bool) {
+	for m := range inst.Messages() {
+		r.Post(func() {
+			defer m.Reply(nil)
+			raise := true
+			if onOpen != nil {
+				raise = onOpen(r, m)
+			}
+			if w := r.Window(); raise && w != nil {
+				w.Activate(m.ActivationToken)
+			}
+		})
+	}
 }

@@ -24,7 +24,8 @@ import (
 // Make one with NewDatePicker; the zero DatePicker is not usable.
 type DatePicker struct {
 	Button
-	// OnChange is called with the day the user picks.
+	// OnChange is called with the day the user picks in the calendar.
+	// SetSelected does not call it.
 	OnChange func(day time.Time)
 	// DateStyle is how the date is written: "short", "medium" (the
 	// default), "long" or "full", as in Intl.DateTimeFormat.
@@ -45,6 +46,8 @@ type DatePicker struct {
 	wideW float64
 	wideF *text.Face
 	wideK string
+
+	bound bindSlot[time.Time] // BindSelected
 }
 
 // NewDatePicker returns a picker showing sel; a zero sel shows the
@@ -71,6 +74,22 @@ func (d *DatePicker) SetSelected(day time.Time) {
 	d.Relayout()
 }
 
+// BindSelected keeps the chosen day and v in step until unbind, as
+// Calendar.BindSelected does: the picker shows v's day now and whenever
+// it changes (the zero time shows the placeholder), and the user's
+// picks set v before OnChange is called. Make v with
+// NewValueFunc(day, time.Time.Equal). Binding again (or
+// BindSelected(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (d *DatePicker) BindSelected(v *Value[time.Time]) (unbind func()) {
+	return d.bound.bind(v, func(day time.Time) {
+		if !day.Equal(d.cal.sel) {
+			d.SetSelected(day)
+		}
+	})
+}
+
 // Open shows the calendar, at the chosen day's month.
 func (d *DatePicker) Open() {
 	if d.close != nil || d.Root() == nil {
@@ -94,6 +113,7 @@ func (d *DatePicker) picked(day time.Time) {
 		d.close()
 	}
 	d.Relayout()
+	d.bound.edited(day)
 	if d.OnChange != nil {
 		d.OnChange(day)
 	}

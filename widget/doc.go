@@ -237,7 +237,9 @@
 // function on its own goroutine with a context that closing the window
 // cancels, delivers its progress reports and its end on the UI
 // goroutine, and a TaskView shows one or more such tasks with a progress
-// bar and a Cancel button.
+// bar and a Cancel button. For pictures, AsyncImage loads in the
+// background with Root.Go, from an ImageCache (whose methods are also
+// safe from any goroutine) that downsamples and keeps them.
 //
 // # Zero values
 //
@@ -245,9 +247,9 @@
 // most keep internal state that the constructor sets up, such as
 // focusability, scroll state and selection, and their zero value is not
 // usable. The exceptions are said in their docs: Base, Flex, Stack,
-// Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar,
-// Spinner, Badge and Avatar work as zero values (or struct literals), with the zero
-// fields meaning what their docs say.
+// Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage,
+// ProgressBar, Spinner, Badge and Avatar work as zero values (or struct
+// literals), with the zero fields meaning what their docs say.
 //
 // The zero Root and the zero Theme are not usable: use NewRoot, and
 // NewTheme or NewThemeFonts.

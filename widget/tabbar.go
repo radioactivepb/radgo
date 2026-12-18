@@ -33,7 +33,8 @@ import (
 // Make one with NewTabBar; the zero TabBar is not usable.
 type TabBar struct {
 	Base
-	// OnSelect is called when the user picks a tab.
+	// OnSelect is called when the user picks a tab. Select, Add, Insert
+	// and Remove do not call it, even when they move the selection.
 	OnSelect func(i int)
 	// OnClose is called when the user asks to close a tab.
 	OnClose func(i int)

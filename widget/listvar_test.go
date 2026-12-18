@@ -674,3 +674,120 @@ func TestVarListFocusedRowScrollsOut(t *testing.T) {
 		t.Fatalf("focus %T cursor %d, want the list on row 1", r.Focus(), l.cursor)
 	}
 }
+
+// idxBox is a row widget whose handler holds the index it was bound to,
+// as the ListOf docs suggest.
+type idxBox struct {
+	Base
+	hit func() int
+}
+
+func (b *idxBox) Measure(c Constraints) Size { return c.Clamp(Size{c.MaxW, 20}) }
+
+// Row widgets that move with InsertRows and RemoveRows are rebound to
+// their new indices, with themselves as reuse, so handlers that captured
+// the index act on the right row.
+func TestListRowsReboundAfterInsertRemove(t *testing.T) {
+	bind := func(l *List) {
+		l.Row = func(i int, reuse Widget) Widget {
+			b, _ := reuse.(*idxBox)
+			if b == nil {
+				b = &idxBox{}
+			}
+			b.hit = func() int { return i }
+			return b
+		}
+	}
+	check := func(t *testing.T, l *List, r *Root, when string) {
+		t.Helper()
+		r.Layout()
+		if len(l.rows) == 0 {
+			t.Fatalf("%s: no row widgets", when)
+		}
+		for i, w := range l.rows {
+			if got := w.(*idxBox).hit(); got != i {
+				t.Fatalf("%s: row %d's handler acts on row %d", when, i, got)
+			}
+		}
+	}
+	run := func(t *testing.T, l *List, r *Root, insert func(at, n int), remove func(at, n int)) {
+		check(t, l, r, "start")
+		w3 := l.rows[3]
+		insert(1, 2)
+		if l.rows[5] != w3 {
+			t.Fatal("row 3's widget was not kept (reuse) when it moved to 5")
+		}
+		check(t, l, r, "insert")
+		remove(0, 3)
+		if l.rows[2] != w3 {
+			t.Fatal("row 5's widget was not kept (reuse) when it moved to 2")
+		}
+		check(t, l, r, "remove")
+	}
+	for _, variable := range []bool{false, true} {
+		t.Run(fmt.Sprintf("List/variable=%v", variable), func(t *testing.T) {
+			l := NewList(50, nil)
+			bind(l)
+			l.SetVariableHeight(variable)
+			r, _ := newTestRoot(t, 300, 200, l)
+			run(t, l, r, l.InsertRows, l.RemoveRows)
+		})
+		t.Run(fmt.Sprintf("ListOf/variable=%v", variable), func(t *testing.T) {
+			items := make([]string, 50)
+			for i := range items {
+				items[i] = fmt.Sprint(i)
+			}
+			l := NewListOf(items, nil)
+			bind(l.List)
+			l.SetVariableHeight(variable)
+			r, _ := newTestRoot(t, 300, 200, l)
+			run(t, l.List, r, func(at, n int) { l.InsertItems(at, make([]string, n)...) }, l.RemoveItems)
+		})
+	}
+}
+
+// A variable-height list starts at its end (StickToBottom), whether
+// SetVariableHeight comes before or after the rows are set.
+func TestVarListStartsAtEndEitherOrder(t *testing.T) {
+	text := func(i int) string { return fmt.Sprint("row ", i) }
+	for _, first := range []bool{false, true} {
+		l := NewList(0, text)
+		l.StickToBottom = true
+		if first {
+			l.SetVariableHeight(true)
+			l.SetCount(500)
+		} else {
+			l.SetCount(500)
+			l.SetVariableHeight(true)
+		}
+		r, _ := newTestRoot(t, 300, 200, l)
+		r.Layout()
+		if !l.AtEnd() || l.s.off.Y == 0 {
+			t.Fatalf("variable first %v: not at the end: off %v max %v", first, l.s.off.Y, l.s.max().Y)
+		}
+	}
+}
+
+// Estimates far above the real heights take more than one layout's
+// passes to settle: the list asks for another layout, and every row on
+// screen ends up measured.
+func TestVarListSettlesFromHighEstimate(t *testing.T) {
+	l := NewList(1000, nil)
+	l.EstimatedRowHeight = 2000
+	l.MeasureRow = func(int, float64) float64 { return 4 }
+	l.PaintRow = func(*Painter, int, gfx.Rect, RowState) {}
+	l.SetVariableHeight(true)
+	r, _ := newTestRoot(t, 300, 200, l)
+	for range 4 {
+		r.Layout()
+	}
+	first, last := l.visible()
+	if last-first < 50 {
+		t.Fatalf("rows %d..%d on screen, want 50", first, last)
+	}
+	for i := first; i < last; i++ {
+		if !l.vh.fresh(i) {
+			t.Fatalf("row %d on screen is not measured (rows %d..%d)", i, first, last)
+		}
+	}
+}

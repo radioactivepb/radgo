@@ -48,7 +48,9 @@ func (l *List) SetVariableHeight(on bool) {
 	l.finishDrag(false)
 	if on {
 		ai, ady := l.viewAnchor()
-		atEnd := l.AtEnd()
+		// Before the first layout the view has no height to be at the
+		// end of: the list starts at its end, whatever was set first.
+		atEnd := l.rect.H == 0 || l.AtEnd()
 		l.vh = newVarRows(l.count)
 		l.vh.anchor, l.vh.dy, l.vh.pinned = ai, ady, atEnd
 	} else {
@@ -93,8 +95,8 @@ func (l *List) InsertRows(at, n int) {
 		}
 		return i
 	}
-	l.remapRows(shift, nil)
 	l.count += n
+	l.remapRows(shift, nil)
 	if old > 0 {
 		l.cursor, l.anchor = shift(l.cursor), shift(l.anchor)
 		if at <= ai {
@@ -140,8 +142,8 @@ func (l *List) RemoveRows(at, n int) {
 		}
 		return i
 	}
-	l.remapRows(shift, gone)
 	l.count -= n
+	l.remapRows(shift, gone)
 	last := max(0, l.count-1)
 	l.cursor, l.anchor = min(shift(l.cursor), last), min(shift(l.anchor), last)
 	if gone(ai) {
@@ -159,6 +161,10 @@ func (l *List) RemoveRows(at, n int) {
 
 // remapRows moves the selection and the Row widgets to the indices
 // shift gives them, after dropping the rows gone reports (nil: none).
+// A Row widget that moves is rebound to its new index, with itself as
+// reuse as in RefreshRow (so its focus and composition stay), since
+// its handlers may hold the old index. Call it with l.count already
+// changed.
 func (l *List) remapRows(shift func(int) int, gone func(int) bool) {
 	sel := make(map[int]bool, len(l.selected))
 	for i := range l.selected {
@@ -173,7 +179,15 @@ func (l *List) remapRows(shift func(int) int, gone func(int) bool) {
 			l.spare = append(l.spare, w)
 			continue
 		}
-		rows[shift(i)] = w
+		j := shift(i)
+		if j != i && l.Row != nil {
+			if nw := l.Row(j, w); nw != w {
+				l.spare = append(l.spare, w)
+				w = nw
+			}
+			w.WidgetBase().mcOK = false
+		}
+		rows[j] = w
 	}
 	l.rows = rows
 	l.hoverRow = -1 // the next pointer move finds it
@@ -404,7 +418,7 @@ func (l *List) syncVar() {
 		v.stale()
 		l.textCache = nil
 	}
-	changed := false
+	changed, more := false, false
 	// Each pass measures the rows now on screen; measuring can bring
 	// other rows on screen (rows shorter than estimated), which the next
 	// pass measures. A few passes settle any view.
@@ -414,7 +428,7 @@ func (l *List) syncVar() {
 			break
 		}
 		first, last := l.visible()
-		more := false
+		more = false
 		for i := first; i < last; i++ {
 			if h, ok := l.measureVar(i); ok && v.set(i, h) {
 				more = true
@@ -428,6 +442,12 @@ func (l *List) syncVar() {
 	if changed {
 		l.Invalidate()
 		l.accessChanged()
+	}
+	if more {
+		// Still settling after every pass (estimates far from the real
+		// heights): the rows placed now may be painted at an estimated
+		// height, so measure again in the next layout.
+		l.Relayout()
 	}
 	l.placeVarRows()
 	if !ready {
@@ -455,6 +475,11 @@ func (l *List) measureVar(i int) (float64, bool) {
 		// whose content changed (it called Relayout) is measured anew.
 		w, ok := l.rows[i]
 		if !ok {
+			// Rows that left the screen in this pass go to spare only in
+			// placeVarRows, so a scroll can build a few widgets more than
+			// it needs here. Freeing them earlier would lose the row that
+			// holds the focus, which placeVarRows hands to setRowKids;
+			// the extra widgets stay as spares and are reused.
 			w = l.Row(i, l.takeSpare())
 			l.rows[i] = w
 			w.WidgetBase().mcOK = false

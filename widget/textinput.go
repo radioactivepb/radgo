@@ -45,9 +45,9 @@ type TextField struct {
 	// accDesc, if set, is the field's accessible description (CommandPalette
 	// uses it to announce the selected result).
 	accDesc string
-	// OnChange, if set, is called after every change to the text,
-	// SetText and Replace included; OnSubmit, if set, when Enter is
-	// pressed. If the field was composing with an input method when it
+	// OnChange, if set, is called after every change to the text: the
+	// user's edits, and SetText and Replace too; OnSubmit, if set, when
+	// Enter is pressed. If the field was composing with an input method when it
 	// lost the focus or left the tree, the composed text is committed
 	// into it and OnChange is called when the event being handled
 	// returns, not inside the handler; outside an event it is immediate
@@ -86,6 +86,7 @@ type TextField struct {
 	leftPad    float64              // room kept free at the start, the left or, right to left, the right (search icon)
 	rightPad   float64              // room kept free at the end (spin box arrows)
 	changeHook func(string)         // told of every edit after OnChange (search field)
+	bound      bindSlot[string]     // BindText, told of every edit before OnChange
 	keyHook    func(*KeyEvent) bool // sees keys after OnKey, before the field (spin box, search field)
 	focusHook  func(focused bool)   // told of focus changes (spin box)
 	spin       *SpinBox             // the spin box the field belongs to, if any
@@ -127,6 +128,7 @@ func (f *TextField) init(placeholder string) {
 		} else {
 			f.revalidate()
 		}
+		f.bound.edited(s)
 		if f.OnChange != nil {
 			f.OnChange(s)
 		}
@@ -151,6 +153,23 @@ func (f *TextField) Text() string { return f.ed.text }
 // undo history. Line breaks (LF, CR, U+0085, U+2028, U+2029) become
 // spaces. OnChange is called.
 func (f *TextField) SetText(s string) { f.ed.setText(s); f.reveal() }
+
+// BindText keeps the field's text and v in step until unbind: the
+// field shows v's value now and whenever it changes (with SetText, so
+// line breaks become spaces; v keeps what was set; a value equal to the
+// text leaves the caret and undo history alone), and every edit sets v
+// before OnChange is called. Binding again (or BindText(nil)) ends the
+// previous binding. A SearchField or password field binds the same way.
+// See Bind.
+//
+// Experimental: see Value.
+func (f *TextField) BindText(v *Value[string]) (unbind func()) {
+	return f.bound.bind(v, func(s string) {
+		if f.Text() != s {
+			f.SetText(s)
+		}
+	})
+}
 
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, keeping the caret and selection where they were. Line breaks in
@@ -632,7 +651,8 @@ type TextArea struct {
 	ed          editor
 	s           scrollState
 	Placeholder string // shown, muted, while the area is empty
-	// OnChange, if set, is called after every change to the text. If
+	// OnChange, if set, is called after every change to the text: the
+	// user's edits, and SetText and Replace too. If
 	// the area was composing with an input method when it lost the
 	// focus or left the tree, the composed text is committed into it
 	// and OnChange is called when the event being handled returns, not
@@ -668,6 +688,7 @@ type TextArea struct {
 
 	noWrap  bool
 	lastSel [2]int
+	bound   bindSlot[string] // BindText
 	// growText and growW are the displayed text and wrap width the
 	// last Measure sized a growing area (MaxLines) for, growN the lines
 	// it gave; sync asks for a new layout when either differs and the
@@ -734,6 +755,7 @@ func NewTextArea() *TextArea {
 	a.ed.indent = "\t"
 	a.ContextMenu = a.EditMenu
 	a.ed.onChange = func(s string) {
+		a.bound.edited(s)
 		if a.OnChange != nil {
 			a.OnChange(s)
 		}
@@ -759,6 +781,21 @@ func (a *TextArea) SetText(s string) {
 	a.ed.setText(s)
 	a.ed.caret, a.ed.anchor = 0, 0
 	a.sync(true)
+}
+
+// BindText keeps the area's text and v in step until unbind: the area
+// shows v's value now and whenever it changes (with SetText; a value
+// equal to the text leaves the caret and undo history alone), and every
+// edit sets v before OnChange is called. Binding again (or
+// BindText(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (a *TextArea) BindText(v *Value[string]) (unbind func()) {
+	return a.bound.bind(v, func(s string) {
+		if a.Text() != s {
+			a.SetText(s)
+		}
+	})
 }
 
 // Replace replaces bytes [start, end) of the text with s as one undo

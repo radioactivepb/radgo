@@ -42,6 +42,7 @@ type DropdownOf[T comparable] struct {
 	OnChange func(value T)
 
 	options []Choice[T]
+	bound   bindSlot[T] // BindSelectedItem
 }
 
 // NewDropdownOf returns a dropdown of options with the option whose
@@ -56,7 +57,11 @@ func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *
 	}
 	d.Dropdown = NewDropdown(labels, d.indexOf(sel), nil)
 	d.Dropdown.changeHook = func(i int) {
-		if d.OnChange != nil && i >= 0 && i < len(d.options) {
+		if i < 0 || i >= len(d.options) {
+			return
+		}
+		d.bound.edited(d.options[i].Value)
+		if d.OnChange != nil {
 			d.OnChange(d.options[i].Value)
 		}
 	}
@@ -95,6 +100,22 @@ func (d *DropdownOf[T]) SelectItem(v T) bool {
 	return i >= 0
 }
 
+// BindSelectedItem keeps the chosen option's value and v in step until
+// unbind: the dropdown chooses v's value now and whenever it changes (as
+// SelectItem: a value no option has shows no text; v keeps it), and the
+// user's picks set v before OnChange is called. The embedded Dropdown's
+// BindSelected binds the index instead. Binding again (or
+// BindSelectedItem(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func()) {
+	return d.bound.bind(v, func(x T) {
+		if cur, ok := d.SelectedItem(); !ok || cur != x {
+			d.SelectItem(x)
+		}
+	})
+}
+
 // ListOf is a List of items of type T: rows show label(item), and the
 // selection is read and set as items, not indices. It owns its items,
 // so a reorderable ListOf moves them itself. It is a List in every
@@ -120,6 +141,7 @@ type ListOf[T comparable] struct {
 
 	items []T
 	label func(T) string
+	bound bindSlot[[]T] // BindItems
 }
 
 // NewListOf returns a list of items, each row labeled label(item); a
@@ -146,6 +168,7 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 		l.items = MoveRows(l.items, rows, to)
 	}
 	l.List.movedHook = func(rows []int, to int) {
+		l.bound.edited(slices.Clone(l.items))
 		if l.OnMove != nil {
 			l.OnMove(slices.Clone(l.items))
 		}
@@ -249,6 +272,25 @@ func (l *ListOf[T]) SetItems(items []T) {
 	}
 	l.List.cursor, l.List.anchor = cursor, anchor
 	l.List.SetCount(len(l.items))
+}
+
+// BindItems keeps the list's items and v in step until unbind: the list
+// shows v's items now and whenever they change (as SetItems, so the
+// selection stays on its items), and when the user moves rows of a
+// Reorderable list, v is set to a copy of the items in their new order
+// before OnMove is called. Make v with NewValueFunc(items,
+// slices.Equal[[]T]), and replace its slice rather than change it in
+// place: SetItems copies what v holds, so a change in place is not seen.
+// Binding again (or BindItems(nil)) ends the previous binding. See
+// Bind.
+//
+// Experimental: see Value.
+func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func()) {
+	return l.bound.bind(v, func(items []T) {
+		if !slices.Equal(l.items, items) {
+			l.SetItems(items)
+		}
+	})
 }
 
 // InsertItems inserts items before row at (0 for the top, the item

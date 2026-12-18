@@ -71,8 +71,11 @@ type List struct {
 	Row func(i int, reuse Widget) Widget
 	// Multi allows selecting several rows.
 	Multi bool
-	// OnSelect is called when the selection changes; OnActivate on a
-	// double click or Enter.
+	// OnSelect is called when the user changes the selection (click,
+	// keys, type-ahead, select all, a move of rows); OnActivate on a
+	// double click or Enter. Select (ListOf.SelectItem, Tree.SelectNode)
+	// does not call OnSelect, nor do SetCount, InsertRows and RemoveRows
+	// (ListOf.SetItems) when they drop selected rows.
 	OnSelect   func()
 	OnActivate func(i int)
 	// Reorderable lets the user move rows; see OnMove.

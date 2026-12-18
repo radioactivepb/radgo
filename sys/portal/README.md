@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/v2/sys/portal"
 ```
 
-Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
+Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, showing a file in its folder (OpenDirectory), and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
 
 Connect once and share the Portal:
 
@@ -24,7 +24,7 @@ The package exists only on Unix; on other systems it is empty. Guard its use wit
 
 ### Status
 
-Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, Inhibit and the unavailable case. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
+Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, OpenDirectory, Inhibit and the unavailable case. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
 
 <details><summary>Example</summary>
 <p>
@@ -100,6 +100,7 @@ func main() {
   - [func (p \*Portal) HighContrast(ctx context.Context) (bool, error)](<#Portal.HighContrast>)
   - [func (p \*Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error)](<#Portal.Inhibit>)
   - [func (p \*Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)](<#Portal.NetworkStatus>)
+  - [func (p \*Portal) OpenDirectory(ctx context.Context, parent string, f \*os.File) error](<#Portal.OpenDirectory>)
   - [func (p \*Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (\*FileResult, error)](<#Portal.OpenFile>)
   - [func (p \*Portal) OpenFolder(ctx context.Context, o FileOptions) (\*FileResult, error)](<#Portal.OpenFolder>)
   - [func (p \*Portal) OpenLocalFile(ctx context.Context, parent string, f \*os.File, ask bool) error](<#Portal.OpenLocalFile>)
@@ -496,6 +497,56 @@ func (p *Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)
 ```
 
 NetworkStatus returns the network's state.
+
+<a name="Portal.OpenDirectory"></a>
+### func (\*Portal) OpenDirectory
+
+```go
+func (p *Portal) OpenDirectory(ctx context.Context, parent string, f *os.File) error
+```
+
+OpenDirectory shows the folder holding the open file f in the file manager, with f selected where the file manager supports it (as a "Show in folder" command does); f may also be a folder, which is then shown in its parent. Like OpenLocalFile it passes the open file, so it works from inside a sandbox. It needs version 3 of the OpenURI portal.
+
+<details><summary>Example</summary>
+<p>
+
+Show a file in its folder from inside a sandbox, with it selected where the file manager supports that.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+)
+
+func main() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	f, err := os.Open("/home/me/Downloads/report.pdf")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer f.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := p.OpenDirectory(ctx, "", f); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Portal.OpenFile"></a>
 ### func (\*Portal) OpenFile

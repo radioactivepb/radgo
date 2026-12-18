@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"math"
+
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/text"
@@ -205,21 +207,23 @@ func (s *SegmentedControl) segRect(i int) gfx.Rect {
 	return r
 }
 
-// segAt returns the segment under p, or -1.
+// segAt returns the segment under p, or -1. The inset at the ends of
+// the track belongs to the end segments.
 func (s *SegmentedControl) segAt(p gfx.Point) int {
-	if len(s.segs) == 0 || !contains(s.track(), p) {
+	n := len(s.segs)
+	if n == 0 || !contains(s.track(), p) {
 		return -1
 	}
-	for i := range s.segs {
-		if r := s.segRect(i); p.X >= r.X && p.X < r.X+r.W {
-			return i
-		}
+	tr := s.track().Inset(segInset)
+	x := p.X
+	if s.rtl() {
+		x = s.rect.W - x
 	}
-	// The inset at the ends belongs to the end segments.
-	if (p.X < s.rect.W/2) != s.rtl() {
+	if tr.W <= 0 {
 		return 0
 	}
-	return len(s.segs) - 1
+	i := int(math.Floor((x - tr.X) / (tr.W / float64(n))))
+	return min(max(i, 0), n-1)
 }
 
 // HitTest takes presses on the track only.

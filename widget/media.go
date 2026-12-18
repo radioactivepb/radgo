@@ -108,7 +108,7 @@ func (s *SeekBar) clampPos(pos time.Duration) time.Duration {
 func (s *SeekBar) Duration() time.Duration { return s.dur }
 
 // SetDuration sets the length of the media (a negative one is taken as
-// 0, not known) and clamps the position to it.
+// 0, not known) and clamps the position and the buffered part to it.
 func (s *SeekBar) SetDuration(d time.Duration) {
 	d = max(d, 0)
 	if d == s.dur {
@@ -116,6 +116,7 @@ func (s *SeekBar) SetDuration(d time.Duration) {
 	}
 	s.dur = d
 	s.pos = s.clampPos(s.pos)
+	s.bufStart, s.bufEnd = s.clampPos(s.bufStart), s.clampPos(s.bufEnd)
 	s.Relayout() // the time labels may widen for an hour or more
 }
 

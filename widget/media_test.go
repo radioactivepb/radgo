@@ -341,3 +341,12 @@ func TestMediaTransportControls(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaSeekBarDurationClampsBuffered(t *testing.T) {
+	s := NewSeekBar(2*time.Minute, nil)
+	s.SetBuffered(0, 90*time.Second)
+	s.SetDuration(50 * time.Second)
+	if a, b := s.Buffered(); a < 0 || b > 50*time.Second || a > b {
+		t.Errorf("buffered %v..%v after SetDuration(50s), want within 0..50s", a, b)
+	}
+}

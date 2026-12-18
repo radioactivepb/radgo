@@ -88,6 +88,10 @@
 //     file saved this way, which did not exist before, is reported as Write
 //     too: the backends cannot tell it from a replaced one.
 //
+// So a debounced Write can mean that the file at that path was replaced by
+// another one: a reader that keeps the file open, such as one that tails a
+// log, must reopen it on Write rather than keep reading the old file.
+//
 // A rename of a file that existed before the burst keeps its pair: Rename
 // for the old name and Create with From for the new one. A directory that
 // is replaced, or a file replaced by a directory or the other way round, is

@@ -54,6 +54,8 @@ With Options.Debounce, events are held per path until that path has had no new e
 - a file removed (or renamed away) and created again is one Write, unless it was renamed there from a file that existed before the burst (see below);
 - a file written under another name and renamed over its final name (the "write a temporary file, then rename" save) is one Write for the final name, and nothing for the temporary name. That is also what a file created and renamed within the interval looks like, and a new file saved this way, which did not exist before, is reported as Write too: the backends cannot tell it from a replaced one.
 
+So a debounced Write can mean that the file at that path was replaced by another one: a reader that keeps the file open, such as one that tails a log, must reopen it on Write rather than keep reading the old file.
+
 A rename of a file that existed before the burst keeps its pair: Rename for the old name and Create with From for the new one. A directory that is replaced, or a file replaced by a directory or the other way round, is reported as the removal and the Create. Events for different paths are delivered in the order in which those paths became quiet. At most 16384 paths are held; past that, the longest\-held is delivered early. Close discards events still held.
 
 ### Own writes

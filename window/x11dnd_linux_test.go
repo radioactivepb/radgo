@@ -151,14 +151,6 @@ func TestX11DropFakeLimits(t *testing.T) {
 	}
 }
 
-// TestX11DragUngrabWithPopupGrab (N17 of #47 comment 6444): a drag's
-// release outside its window ends the press's implicit grab, and the
-// one ungrab crossing that follows is not the app's. While a popup
-// holds the app's pointer grab there is no implicit grab to end, so no
-// crossing is to be dropped: a later ungrab crossing (the popup's own)
-// is the app's. Nor is there one when the popup's grab was held at the
-// press and ended during the drag with the button still down (N20 of
-// #76 comment 6486).
 // TestX11DropExpiredBacklog is N22 of #76 comment 6520: a deterministic
 // guard for S5 of comment 6486, which TestX11DropStalledE2E/flood
 // catches only part of the time. The source-gone deadline has passed,
@@ -247,6 +239,14 @@ func TestX11DragPressGrabbedButton8(t *testing.T) {
 	}
 }
 
+// TestX11DragUngrabWithPopupGrab (N17 of #47 comment 6444): a drag's
+// release outside its window ends the press's implicit grab, and the
+// one ungrab crossing that follows is not the app's. While a popup
+// holds the app's pointer grab there is no implicit grab to end, so no
+// crossing is to be dropped: a later ungrab crossing (the popup's own)
+// is the app's. Nor is there one when the popup's grab was held at the
+// press and ended during the drag with the button still down (N20 of
+// #76 comment 6486).
 func TestX11DragUngrabWithPopupGrab(t *testing.T) {
 	s, a, xb := x11Fake(t, x11test.Options{})
 	_, ww := x11FakeWindow(t, a)

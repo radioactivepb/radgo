@@ -9266,7 +9266,9 @@ Use a Keymap on the UI goroutine, like its actions.
 type Keymap struct {
     // OnChange is called after Set, Reset or ResetAll changed an
     // action's shortcuts, for example to save State in the app's
-    // settings. Restore does not call it.
+    // settings. It is called for any such change, the app's own calls
+    // included, not only the user's edits in a ShortcutEditor (see
+    // ShortcutEditor.OnChange for those). Restore does not call it.
     OnChange func()
     // contains filtered or unexported fields
 }
@@ -9363,7 +9365,7 @@ Actions returns the keymap's actions in order. The slice is a copy.
 func (k *Keymap) Conflicts(a *Action) []*Action
 ```
 
-Conflicts returns the other actions of the keymap that share one of a's shortcuts, in keymap order. A key press runs only one of them (see Root.AddActions), so a ShortcutEditor marks them for the user to sort out.
+Conflicts returns the other actions of the keymap that share one of a's shortcuts, in keymap order. A key press runs only one of them (see Root.AddActions), so a ShortcutEditor marks them for the user to sort out. Only the keymap's actions are checked: not actions outside it, nor keys that widgets handle themselves, such as Ctrl\+C in a text field.
 
 <a name="Keymap.Defaults"></a>
 ### func (\*Keymap) Defaults
@@ -13713,17 +13715,24 @@ Paint draws the Separator (Widget).
 
 ShortcutEditor lets the user change the shortcuts of a Keymap's actions, as a preferences page would: a filter field, a table of the actions with a label (the command and its shortcuts), and buttons that change, add, clear and reset the selected action's shortcuts and reset all of them.
 
-Change (also Enter or a double click on a row) and Add record a shortcut: the next key press with any modifiers becomes the action's only shortcut, or one more of them. Escape cancels a recording, as does moving the focus away; pressing modifiers alone records nothing. Shortcuts are recorded with ShortcutOf, so Command\-S on macOS and Control\-S elsewhere are both kept as "Primary\+S".
+Change (also Enter or a double click on a row) and Add record a shortcut: the next key press with any modifiers becomes the action's only shortcut, or one more of them. Escape cancels a recording, as does moving the focus away; pressing modifiers alone records nothing. Shortcuts are recorded with ShortcutOf, so Command\-S on macOS and Control\-S elsewhere are both kept as "Primary\+S". A plain Tab or Shift\+Tab is not recorded: it moves the focus as usual, which cancels the recording.
 
-Two actions with a shortcut in common (Keymap.Conflicts) are both marked in the table, and the line under it names the other actions when one of them is selected; a key press then runs only the first registered one (see Root.AddActions). The editor does not stop the user from making such a conflict, as they may be about to change the other action too.
+Two actions with a shortcut in common (Keymap.Conflicts) are both marked in the table, and the line under it names the other actions when one of them is selected; a key press then runs only the first registered one (see Root.AddActions). The editor does not stop the user from making such a conflict, as they may be about to change the other action too. Conflicts are only among the keymap's actions: actions not in it, and keys that widgets handle themselves (such as Ctrl\+C in a text field), are not checked.
 
-Every change goes through the Keymap, whose OnChange the app sets to save Keymap.State. The texts come from the Root's Strings.
+Every change goes through the Keymap, so the app can save Keymap.State from Keymap.OnChange (which also hears the app's own Set and Reset calls) or from the editor's OnChange (which hears only the user). The texts come from the Root's Strings.
 
 Make one with NewShortcutEditor.
 
 ```go
 type ShortcutEditor struct {
     Flex
+
+    // OnChange is called after the user changed shortcuts in the
+    // editor (recorded, cleared or reset them), with the action whose
+    // shortcuts changed, or nil after Reset All changed any. It is
+    // called only for the user's edits, after Keymap.OnChange, and not
+    // for the app's calls to the Keymap.
+    OnChange func(a *Action)
     // contains filtered or unexported fields
 }
 ```

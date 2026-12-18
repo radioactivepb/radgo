@@ -550,6 +550,11 @@ func (a *App) showConflict(c *conflict) {
 	keep := widget.NewButton("Keep mine", func() { a.keepMine(c) })
 	keep.Kind = widget.ButtonFlat
 	keep.SetFocusable(false)
+	keep.SetThemeFunc(func(th *widget.Theme) *widget.Theme {
+		n := *th
+		n.Text = th.Accent // as the toast's own Action button
+		return &n
+	})
 	row := widget.Row(widget.NewIconView(icon.Warning, 18), label, keep).WithGap(10)
 	row.Align = widget.AlignCenter
 	row.Grow, row.Shrink = 1, 1

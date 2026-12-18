@@ -96,6 +96,15 @@ func checkFont(t *testing.T, b []byte) {
 	if len(axes) > maxAxes {
 		t.Fatalf("%d axes", len(axes))
 	}
+	if ni := f.NamedInstances(); len(ni) > maxNamedInstances || (ni != nil && axes == nil) {
+		t.Fatalf("%d named instances, %d axes", len(ni), len(axes))
+	} else {
+		for _, in := range ni {
+			if len([]rune(in.Name)) > maxInstanceName || len([]rune(in.PostScriptName)) > maxInstanceName {
+				t.Fatalf("instance names of %d and %d characters", len([]rune(in.Name)), len([]rune(in.PostScriptName)))
+			}
+		}
+	}
 	// The far corner of the design space, and past it.
 	loc := map[string]float64{}
 	for i, a := range axes {

@@ -149,7 +149,7 @@ func TestIssue253CalendarNoMidnight(t *testing.T) {
 
 // Every date of the years with a missing midnight starts on that date,
 // at its first instant, and a date left out of a zone altogether does
-// not hang or panic.
+// not stop the keys.
 func TestIssue253StartOfDay(t *testing.T) {
 	for _, c := range issue253Gaps {
 		loc, err := time.LoadLocation(c.zone)
@@ -167,18 +167,30 @@ func TestIssue253StartOfDay(t *testing.T) {
 			}
 		}
 	}
+	// 30 December 2011 does not exist in Pacific/Apia: the keys step
+	// over it in both directions, and no day comes twice in a row.
 	apia, err := time.LoadLocation("Pacific/Apia")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cal := NewCalendar(time.Date(2011, 12, 29, 12, 0, 0, 0, apia), nil)
+	at := func(d int) time.Time { return time.Date(2011, 12, d, 12, 0, 0, 0, apia) }
+	cal := NewCalendar(at(29), nil)
 	cal.Locale = "en-US"
 	for i := 0; i < 42; i++ {
 		cal.cellDay(i)
 	}
-	cal.Event(&KeyEvent{Key: window.KeyRight, Pressed: true})
-	cal.Event(&KeyEvent{Key: window.KeyRight, Pressed: true})
-	if cal.cursor.Before(cal.Selected()) {
-		t.Errorf("Pacific/Apia: Right from 29 December 2011 went back to %v", cal.cursor)
+	for _, c := range []struct {
+		from int
+		key  window.Key
+		want int
+	}{
+		{29, window.KeyRight, 31}, {31, window.KeyLeft, 29}, {28, window.KeyRight, 29}, {29, window.KeyLeft, 28},
+		{23, window.KeyDown, 31}, {31, window.KeyUp, 24}, {24, window.KeyDown, 31},
+	} {
+		cal.SetSelected(at(c.from))
+		cal.Event(&KeyEvent{Key: c.key, Pressed: true})
+		if !sameDay(cal.cursor, at(c.want)) {
+			t.Errorf("Pacific/Apia: key %v from 2011-12-%d lands on %v, want 2011-12-%d", c.key, c.from, cal.cursor, c.want)
+		}
 	}
 }

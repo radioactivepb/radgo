@@ -185,8 +185,11 @@ func startOfDay(y int, m time.Month, d int, loc *time.Location) time.Time {
 		return end
 	}
 	// A date the zone left out altogether (30 December 2011 in
-	// Pacific/Apia) has no instant: noon gives a day next to it.
-	return time.Date(y, m, d, 12, 0, 0, 0, loc)
+	// Pacific/Apia) has no instant: the day after it stands in.
+	if ty, tm, td := t.Date(); !end.IsZero() && (ty < y || ty == y && (tm < m || tm == m && td < d)) {
+		return end
+	}
+	return t
 }
 
 func (c *Calendar) today() time.Time {
@@ -311,7 +314,13 @@ func (c *Calendar) cellDay(i int) time.Time { return c.addDays(c.firstCell(), i)
 // change starts at 01:00, and every day after it would too (#196), and
 // AddDate onto that day can give the day before it (#253).
 func (c *Calendar) addDays(day time.Time, n int) time.Time {
-	return c.date(day.Year(), day.Month(), day.Day()+n)
+	to := c.date(day.Year(), day.Month(), day.Day()+n)
+	if n < 0 && !to.Before(day) {
+		// The date is one its zone left out, and the day after stands
+		// in for it: going back, the day before does.
+		to = c.date(day.Year(), day.Month(), day.Day()+n-1)
+	}
+	return to
 }
 
 // sameDay reports whether a and b fall on the same calendar date.

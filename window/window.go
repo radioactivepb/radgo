@@ -268,6 +268,7 @@ type Window struct {
 	title         string
 	focused       bool
 	closed        bool
+	hidden        bool // by Hide
 	state         WindowState
 	frameReady    bool
 	// minW to maxH are the size limits (logical, 0 none), from Options,
@@ -482,8 +483,11 @@ func (w *Window) DisableTextInput() {
 // window system to ask for the next one. Drawing again before then only
 // replaces a frame nobody has seen yet; apps that redraw on demand can
 // skip work while it is true, and Poll wakes when it becomes false.
+//
+// It is true while the window is hidden (Hide), so such apps draw
+// nothing until it is shown again.
 func (w *Window) FramePending() bool {
-	return !w.closed && w.be.pending()
+	return !w.closed && (w.hidden || w.be.pending())
 }
 
 // Close closes the window. Running becomes false when the last one closes.
@@ -598,6 +602,14 @@ type windowBackend interface {
 	setMaximized(bool)
 	setFullscreen(bool)
 	minimize()
+	// hide and show take a top-level window off the screen and put it
+	// back (showhide.go); activate raises it and asks for the focus,
+	// and setKeepAbove keeps it above others; both report whether the
+	// platform could make the request.
+	hide()
+	show()
+	activate(token string) bool
+	setKeepAbove(on bool) bool
 	// setSize asks for a content size (logical, already clamped to the
 	// limits); setSizeLimits replaces the limits (0 none); setIcon sets
 	// the icon (square images, largest first; none for the default);

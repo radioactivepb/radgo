@@ -40,6 +40,7 @@ type x11Atoms struct {
 	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
 	netWMState, netWMStateMaxH, netWMStateMaxV, netWMStateFullscreen,
 	netWMStateHidden, wmChangeState, netWMPid uint32
+	netActiveWindow, netWMStateAbove uint32 // x11showhide_linux.go
 }
 
 type x11Backend struct {
@@ -66,6 +67,9 @@ type x11Backend struct {
 	kbFocus    *x11Window
 	keysDown   []uint8 // keycodes pressed while focused
 	state      uint16  // modifier state of the latest input event
+	// userTime is the server time of the latest key or button press,
+	// for _NET_ACTIVE_WINDOW (x11showhide_linux.go).
+	userTime uint32
 
 	// Pointer.
 	ptrFocus *x11Window
@@ -161,6 +165,12 @@ type x11Window struct {
 	fullscr   bool
 	hidden    bool
 
+	// Hide and Show (x11showhide_linux.go): withdrawn while hidden,
+	// keptState the _NET_WM_STATE atoms at Hide, above SetKeepAbove's.
+	withdrawn bool
+	keptState []uint32
+	above     bool
+
 	tiSpec *TextInputSpec // the focused field, from EnableTextInput
 }
 
@@ -244,11 +254,11 @@ func (b *x11Backend) init() error {
 	}
 	as, err := c.InternAtoms("WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_NAME", "UTF8_STRING",
 		"_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_FULLSCREEN",
-		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID")
+		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID", "_NET_ACTIVE_WINDOW", "_NET_WM_STATE_ABOVE")
 	if err != nil {
 		return err
 	}
-	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11]}
+	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11], as[12], as[13]}
 	b.detectable = c.EnableDetectableAutoRepeat()
 	if err := b.loadKeymap(); err != nil {
 		return err
@@ -622,6 +632,10 @@ func latin1(s string) []byte {
 
 func (ww *x11Window) sendState(on bool, a1, a2 uint32) {
 	b := ww.b
+	if ww.withdrawn {
+		ww.keepState(on, a1, a2) // the window manager ignores a withdrawn window
+		return
+	}
 	action := uint32(0)
 	if on {
 		action = 1
@@ -1105,6 +1119,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ie := x11.DecodeInput(ev)
 			b.state = ie.State
 			pressed := code == x11.EvKeyPress
+			if pressed {
+				b.userTime = ie.Time
+			}
 			repeat := false
 			if !pressed && !b.detectable && i+1 < len(evs) && x11.Code(evs[i+1]) == x11.EvKeyPress {
 				// Without XKB's detectable auto-repeat, a repeat comes as a
@@ -1363,6 +1380,9 @@ func (ww *x11Window) motion(ie x11.InputEvent) {
 
 func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	b := ww.b
+	if pressed {
+		b.userTime = ie.Time
+	}
 	x, y := ww.pos(ie)
 	mods := b.keys.mods(ie.State)
 	var btn Button

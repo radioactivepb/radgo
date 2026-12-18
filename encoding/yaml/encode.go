@@ -348,8 +348,14 @@ func formatFloat(f float64, bits int) string {
 		return "-.inf"
 	}
 	s := strconv.FormatFloat(f, 'g', -1, bits)
-	if !strings.ContainsAny(s, ".e") {
-		s += ".0"
+	// Keep a dot in the mantissa: YAML 1.1 readers (PyYAML) read 1e+100
+	// as a string, 1.0e+100 as a float.
+	if !strings.Contains(s, ".") {
+		if e := strings.IndexByte(s, 'e'); e >= 0 {
+			s = s[:e] + ".0" + s[e:]
+		} else {
+			s += ".0"
+		}
 	}
 	return s
 }
@@ -685,28 +691,87 @@ func scalarText(n *Node, flow, key bool) string {
 	return doubleQuote(s)
 }
 
-// yaml11Special reports strings YAML 1.1 readers would turn into booleans
-// or timestamps; they are quoted so files stay portable.
+// yaml11Special reports strings YAML 1.1 readers (PyYAML and others)
+// would turn into another type: booleans, timestamps, numbers in the 1.1
+// forms (0b101, 0755, 1_000, 1:30, 1.) and the value key "=". They are
+// quoted so files stay portable.
 func yaml11Special(s string) bool {
 	switch s {
-	case "yes", "Yes", "YES", "no", "No", "NO", "on", "On", "ON", "off", "Off", "OFF":
+	case "yes", "Yes", "YES", "no", "No", "NO", "on", "On", "ON", "off", "Off", "OFF", "=":
 		return true
 	}
 	if _, ok := parseTimestamp(s); ok {
 		return true
 	}
-	// 1.1 integers and floats with underscores, sexagesimals, octals.
-	if s != "" && (s[0] >= '0' && s[0] <= '9' || s[0] == '+' || s[0] == '-' || s[0] == '.') {
-		if strings.ContainsAny(s, "_:") {
-			if _, err := strconv.ParseFloat(strings.NewReplacer("_", "", ":", "").Replace(s), 64); err == nil {
-				return true
-			}
-		}
-		if len(s) > 1 && s[0] == '0' && strings.Trim(s, "01234567") == "" {
-			return true // 0755: an octal integer in YAML 1.1
-		}
+	return yaml11Number(s)
+}
+
+// yaml11Number reports whether s matches a YAML 1.1 int or float form
+// (https://yaml.org/type/int.html, https://yaml.org/type/float.html, as
+// PyYAML reads them). It may match a few strings a 1.1 reader keeps as
+// strings; quoting those is harmless.
+func yaml11Number(s string) bool {
+	t := s
+	if t != "" && (t[0] == '+' || t[0] == '-') {
+		t = t[1:]
 	}
-	return false
+	switch {
+	case t == "":
+		return false
+	case t == ".inf" || t == ".Inf" || t == ".INF" || t == ".nan" || t == ".NaN" || t == ".NAN":
+		return true
+	case strings.HasPrefix(t, "0b"):
+		return len(t) > 2 && strings.Trim(t[2:], "01_") == ""
+	case strings.HasPrefix(t, "0x"):
+		return len(t) > 2 && strings.Trim(t[2:], "0123456789abcdefABCDEF_") == ""
+	case t[0] == '.':
+		// .5, .5e+3: a dot then a digit.
+		return len(t) > 1 && t[1] >= '0' && t[1] <= '9' && yaml11Fraction(t[1:])
+	case t[0] < '0' || t[0] > '9':
+		return false
+	}
+	i := 0
+	for i < len(t) && (t[i] >= '0' && t[i] <= '9' || t[i] == '_') {
+		i++
+	}
+	t = t[i:]
+	switch {
+	case t == "":
+		return true // decimal or octal int, underscores allowed
+	case t[0] == '.':
+		return yaml11Fraction(t[1:])
+	case t[0] != ':':
+		return false
+	}
+	// Sexagesimal: (:[0-5]?[0-9])+ then an optional .[0-9_]*.
+	for t != "" && t[0] == ':' {
+		n := 1
+		for n < len(t) && n <= 2 && t[n] >= '0' && t[n] <= '9' {
+			n++
+		}
+		if n == 1 || n == 3 && t[1] > '5' {
+			return false
+		}
+		t = t[n:]
+	}
+	return t == "" || t[0] == '.' && strings.Trim(t[1:], "0123456789_") == ""
+}
+
+// yaml11Fraction reports whether s is [0-9_]* followed by an optional
+// exponent [eE][-+][0-9]+: the part of a 1.1 float after the dot.
+func yaml11Fraction(s string) bool {
+	i := 0
+	for i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] == '_') {
+		i++
+	}
+	s = s[i:]
+	if s == "" {
+		return true
+	}
+	if len(s) < 3 || s[0] != 'e' && s[0] != 'E' || s[1] != '+' && s[1] != '-' {
+		return false
+	}
+	return strings.Trim(s[2:], "0123456789") == ""
 }
 
 // plainOK reports whether s can be written as a plain scalar and read

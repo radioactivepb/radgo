@@ -284,6 +284,51 @@ func TestBreadcrumbEdit(t *testing.T) {
 	}
 }
 
+// While editing, the field is the Tab stop and focus given to the bar
+// goes on to it, also when Edit ran before the bar was in a window.
+func TestBreadcrumbEditFocus(t *testing.T) {
+	before := NewButton("before", nil)
+	b := NewBreadcrumb("home", "josh")
+	b.Editable = true
+	b.Edit()
+	if !b.Editing() || b.Focusable() {
+		t.Fatalf("Edit before attach: editing %v, bar focusable %v", b.Editing(), b.Focusable())
+	}
+	after := NewButton("after", nil)
+	r, _ := newTestRoot(t, 600, 200, Column(before, b, after))
+	if r.Focus() != nil {
+		t.Fatalf("focus %T before any move", r.Focus())
+	}
+	// Tab reaches the field, not the bar.
+	before.Focus()
+	press(r, window.KeyTab, 0)
+	if r.Focus() != b.field || !b.Editing() {
+		t.Fatalf("tab: focus %T editing %v, want the field", r.Focus(), b.Editing())
+	}
+	// Shift+Tab leaves the field, and editing, for what is before.
+	press(r, window.KeyTab, window.ModShift)
+	if r.Focus() != before || b.Editing() || !b.Focusable() {
+		t.Fatalf("shift+tab: focus %T editing %v bar focusable %v", r.Focus(), b.Editing(), b.Focusable())
+	}
+	// Focus given to an editing bar goes to its field.
+	b.Edit()
+	before.Focus()
+	b.Edit() // editing already: nothing
+	b2 := NewBreadcrumb("x")
+	b2.Editable = true
+	b2.Edit()
+	r.Content().WidgetBase().Add(b2)
+	r.Layout()
+	r.SetFocus(b2)
+	if r.Focus() != b2.field || !b2.Editing() {
+		t.Errorf("SetFocus(bar): focus %T editing %v, want its field", r.Focus(), b2.Editing())
+	}
+	press(r, window.KeyEscape, 0)
+	if b2.Editing() || r.Focus() != b2 {
+		t.Errorf("escape: editing %v focus %T, want the bar", b2.Editing(), r.Focus())
+	}
+}
+
 func TestBreadcrumbAccess(t *testing.T) {
 	r, _, b, picked := newCrumbRoot(t, 260, "Home", "Projects", "radui", "widget", "internal", "icons")
 	b.SetLabel("Location")

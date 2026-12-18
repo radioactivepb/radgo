@@ -1,0 +1,16 @@
+package zzfmt
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestMedOne(t *testing.T) {
+	name := os.Getenv("MED")
+	data, err := os.ReadFile(medDir + name)
+	if err != nil {
+		t.Skip()
+	}
+	fmt.Print(dumpMed(name, data, os.Getenv("STREAM") != ""))
+}

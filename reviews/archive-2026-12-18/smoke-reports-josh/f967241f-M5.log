@@ -1,0 +1,10 @@
+$ (cd /Users/tester/Downloads/radtest-2.0 && /Users/tester/Downloads/radtest-2.0/bin/qa2sys notify -title radtest notification -body This is the radlib smoke test. -timeout 30s -wait 0)   [limit 60s]
+backend: macos
+sent, id n1
+RESULT PASS sent with no error (backend macos)
+[exit 0]
+$ (cd /Users/tester/Downloads/radtest-2.0 && /Users/tester/Downloads/radtest-2.0/bin/qa2sys notify -title radtest notification -body This is the radlib smoke test. -timeout 30s -wait 0)   [limit 60s]
+backend: macos
+sent, id n1
+RESULT PASS sent with no error (backend macos)
+[exit 0]

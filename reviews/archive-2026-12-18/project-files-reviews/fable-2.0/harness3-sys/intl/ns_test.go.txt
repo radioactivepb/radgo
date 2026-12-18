@@ -1,0 +1,70 @@
+package intl
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/intl/number"
+)
+
+func TestNSMatrix(t *testing.T) {
+	nss := []string{"arab", "arabext", "deva", "thai", "fullwide", "hanidec", "beng", "latn", "mymr", "tibt"}
+	styles := []map[string]any{{}, {"style": "percent"}, {"style": "currency", "currency": "CNY"}, {"style": "currency", "currency": "CHF", "currencyDisplay": "name"}, {"notation": "scientific"}, {"notation": "compact"}, {"style": "unit", "unit": "kilometer"}, {"style": "currency", "currency": "USD", "currencySign": "accounting"}}
+	js := `const L=JSON.parse(process.argv[2]),N=JSON.parse(process.argv[3]),S=JSON.parse(process.argv[4]);const out=[];
+for(const l of L)for(const n of N)for(const s of S){const f=new Intl.NumberFormat(l,{...s,numberingSystem:n});out.push([f.format(-1234567.891),f.format(0.5)])}
+console.log(JSON.stringify(out))`
+	lj, _ := json.Marshal(locales)
+	nj, _ := json.Marshal(nss)
+	sj, _ := json.Marshal(styles)
+	os.WriteFile("/root/work/sysh/intl/ns.js", []byte(js), 0o644)
+	out, err := exec.Command("node", "/root/work/sysh/intl/ns.js", string(lj), string(nj), string(sj)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want [][2]string
+	json.Unmarshal(out, &want)
+	i := 0
+	bad := map[string]int{}
+	shown := 0
+	for _, l := range locales {
+		for _, n := range nss {
+			for si, s := range styles {
+				o := number.Options{NumberingSystem: n}
+				if v, ok := s["style"].(string); ok {
+					o.Style = v
+				}
+				if v, ok := s["currency"].(string); ok {
+					o.Currency = v
+				}
+				if v, ok := s["currencyDisplay"].(string); ok {
+					o.CurrencyDisplay = v
+				}
+				if v, ok := s["currencySign"].(string); ok {
+					o.CurrencySign = v
+				}
+				if v, ok := s["notation"].(string); ok {
+					o.Notation = v
+				}
+				if v, ok := s["unit"].(string); ok {
+					o.Unit = v
+				}
+				f, err := number.New(l, o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := [2]string{f.Format(-1234567.891), f.Format(0.5)}
+				if got != want[i] {
+					bad[l+"/"+n]++
+					if shown < 60 && bad[l+"/"+n] == 1 {
+						shown++
+						t.Errorf("%s nu=%s style#%d: got %q want %q", l, n, si, got, want[i])
+					}
+				}
+				i++
+			}
+		}
+	}
+	t.Logf("%d locale/ns pairs differ of %d", len(bad), len(locales)*len(nss))
+}

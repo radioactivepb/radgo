@@ -1,0 +1,32 @@
+package vectorize
+
+import (
+	"image"
+	"testing"
+	"time"
+)
+
+// P6PARSE-6: thin() removes one layer of boundary pixels per pass and
+// looks at every ink pixel still set in every pass (vectorize.go, the
+// "for changed := true; changed;" loop over pts), so an ink area w pixels
+// wide costs area*w/2 steps: pixels^1.5 for a filled image. Nothing in
+// Trace bounds it below MaxPixels (2^27 by default), and Trace takes no
+// context.
+func TestFableP6ThinFilledAreaSuperlinear(t *testing.T) {
+	var d [2]time.Duration
+	for i, n := range []int{400, 1600} {
+		ink := image.NewGray(image.Rect(0, 0, n, n)) // all 0: all ink
+		t0 := time.Now()
+		res, err := Trace(ink, nil)
+		d[i] = time.Since(t0)
+		shapes := -1
+		if res != nil {
+			shapes = len(res.Shapes)
+		}
+		t.Logf("%dx%d filled: %v, %d shapes, err = %v", n, n, d[i], shapes, err)
+	}
+	// 16x the pixels: linear code takes about 16x; this takes about 64x.
+	if r := float64(d[1]) / float64(d[0]); r > 32 {
+		t.Fatalf("16x the pixels took %.1fx the time (%v, %v)", r, d[0], d[1])
+	}
+}

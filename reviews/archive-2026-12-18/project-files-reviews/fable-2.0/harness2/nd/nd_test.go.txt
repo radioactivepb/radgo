@@ -1,0 +1,181 @@
+package nd
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"testing/iotest"
+
+	"git.radon.win/radon/radlib-go/v2/net/dataurl"
+	"git.radon.win/radon/radlib-go/v2/net/mimesniff"
+	"git.radon.win/radon/radlib-go/v2/net/punycode"
+	"git.radon.win/radon/radlib-go/v2/net/sse"
+)
+
+func pick(r *rand.Rand, al []string, n int) string {
+	var sb strings.Builder
+	for i := r.Intn(n); i > 0; i-- {
+		sb.WriteString(al[r.Intn(len(al))])
+	}
+	return sb.String()
+}
+
+func node(t *testing.T, in any, script string) []json.RawMessage {
+	j, _ := json.Marshal(in)
+	os.WriteFile("/root/work/gotmp/nd.json", j, 0o644)
+	cmd := exec.Command("node", "--no-warnings", "-e", "const cs=JSON.parse(require('fs').readFileSync('/root/work/gotmp/nd.json'));(async()=>{const res=[];for(const c of cs){try{res.push(await (async(c)=>{"+script+"})(c))}catch(e){res.push({err:String(e).slice(0,80)})}};process.stdout.write(JSON.stringify(res))})()")
+	var eb bytes.Buffer
+	cmd.Stderr = &eb
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err, eb.String())
+	}
+	var res []json.RawMessage
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestMIME(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	al := []string{"text", "/", "html", ";", "=", "\"", "\\", " ", "\t", "charset", "utf-8", "a", "B", "x", ",", "é", "\n", "\r", "\x7f", "(", "@", "*", "+", ".", "-", ";;", "= ", "\"\"", "\\\"", "q=1", "\x00", "\x0c", "ÿ", "boundary", "/x", "\u0100"}
+	var cs []string
+	for i := 0; i < 60000; i++ {
+		cs = append(cs, pick(r, al, 12))
+	}
+	res := node(t, cs, `const {MIMEType}=require('util'); const m=new MIMEType(c); return {s:String(m)}`)
+	bad := 0
+	for i, c := range cs {
+		var x struct{ S, Err string }
+		json.Unmarshal(res[i], &x)
+		m, ok := mimesniff.ParseMIMEType(c)
+		got := "ERR"
+		if ok {
+			got = m.String()
+		}
+		want := x.S
+		if x.Err != "" {
+			want = "ERR"
+		}
+		if got != want {
+			bad++
+			if bad < 15 {
+				t.Errorf("%q: radlib %q node %q %s", c, got, want, x.Err)
+			}
+		}
+	}
+	t.Log(bad)
+}
+
+func TestDataURL(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	al := []string{"text/plain", ";", "base64", ",", "a", "QQ", "=", "%", "41", "%4", " ", "+", "/", "#", "x", "charset=x", "é", "%C3%A9", "\t", "\n", "?", "aGVsbG8", "==", "BASE64", " ;", "; ", "%20", "image/png", "//", "\\", "\"", "@", ":", "%00", "%ff", "Zm9v", "YQ", "YWI"}
+	var cs []string
+	for i := 0; i < 60000; i++ {
+		cs = append(cs, "data:"+pick(r, al, 12))
+	}
+	res := node(t, cs, `const r=await fetch(c); const b=Buffer.from(await r.arrayBuffer()); return {t:r.headers.get('content-type'), b:b.toString('hex')}`)
+	bad := 0
+	for i, c := range cs {
+		var x struct{ T, B, Err string }
+		json.Unmarshal(res[i], &x)
+		d, err := dataurl.Parse(c)
+		got := "ERR"
+		if err == nil {
+			got = d.MIMEType.String() + "|" + fmt.Sprintf("%x", d.Body)
+		}
+		want := x.T + "|" + x.B
+		if x.Err != "" {
+			want = "ERR"
+		}
+		if got != want {
+			bad++
+			if bad < 15 {
+				t.Errorf("%q: radlib %q node %q %s", c, got, want, x.Err)
+			}
+		}
+	}
+	t.Log(bad)
+}
+
+func TestPuny(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	al := []string{"a", "b", "z", "-", "é", "ü", "日", "本", "😀", "0", "9", "A", "\u0080", "\U0010ffff", "ß", "x", "\u0301"}
+	var cs []string
+	for i := 0; i < 60000; i++ {
+		cs = append(cs, pick(r, al, 10))
+	}
+	res := node(t, cs, `const p=require('punycode'); let d; try{d=p.decode(c)}catch(e){d=null}; return {e:p.encode(c), d:d===null?null:Buffer.from(d,'utf8').toString('hex')}`)
+	bad := 0
+	for i, c := range cs {
+		var x struct {
+			E string
+			D *string
+		}
+		json.Unmarshal(res[i], &x)
+		e, err := punycode.Encode(c)
+		if err != nil || e != x.E {
+			bad++
+			if bad < 15 {
+				t.Errorf("Encode(%q) = %q, %v; node %q", c, e, err, x.E)
+			}
+		}
+		d, err := punycode.Decode(c)
+		got := "ERR"
+		if err == nil {
+			got = fmt.Sprintf("%x", d)
+		}
+		want := "ERR"
+		if x.D != nil {
+			want = *x.D
+		}
+		isASCII := true
+		for _, ch := range c {
+			if ch >= 0x80 {
+				isASCII = false
+			}
+		}
+		if got != want && isASCII && !strings.HasPrefix(c, "-") {
+			bad++
+			if bad < 15 {
+				t.Errorf("Decode(%q) = %s, node %s", c, got, want)
+			}
+		}
+	}
+	t.Log(bad)
+}
+
+func TestSSEChunk(t *testing.T) {
+	r := rand.New(rand.NewSource(4))
+	al := []string{"data", ":", " ", "x", "\n", "\r", "\r\n", "event", "id", "retry", "12", "\n\n", "é", "\x00", "\ufeff", "msg", "a b", "\r\r", "-1", "99999999999999999999", "DATA", "id:", "data:", "data: ", "retry: 5\n"}
+	bad := 0
+	for it := 0; it < 200000 && bad < 10; it++ {
+		in := pick(r, al, 25)
+		run := func(rd io.Reader) string {
+			d := sse.NewDecoder(rd)
+			var sb strings.Builder
+			for {
+				ev, err := d.Next()
+				if err != nil {
+					fmt.Fprintf(&sb, "END %v last=%q retry=%v", err, d.LastEventID(), d.Retry())
+					return sb.String()
+				}
+				fmt.Fprintf(&sb, "%q %q %q %v|", ev.Type, ev.Data, ev.ID, ev.Retry)
+			}
+		}
+		a := run(strings.NewReader(in))
+		b := run(iotest.OneByteReader(strings.NewReader(in)))
+		c := run(iotest.HalfReader(strings.NewReader(in)))
+		if a != b || a != c {
+			bad++
+			t.Errorf("%q:\n whole %s\n 1byte %s\n half  %s", in, a, b, c)
+		}
+	}
+}

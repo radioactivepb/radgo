@@ -1,0 +1,44 @@
+package highlight
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+)
+
+// TestFableStaleAfterLazyEdit: an edit that changes a line's end state,
+// read back only as far as that line, leaves the lines after it marked
+// as up to date; a later edit on an earlier line then skips over them.
+func TestFableStaleAfterLazyEdit(t *testing.T) {
+	reg := NewRegistry()
+	scope, err := reg.Add([]byte(`{"scopeName":"source.fable","patterns":[{"name":"comment.block.fable","begin":"/\\*","end":"\\*/"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := reg.Grammar(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := buffer.NewString(strings.Repeat("x = 1\n", 8))
+	h := NewHighlighter(g, buf)
+	defer h.Close()
+	last := buf.LineCount() - 1
+	h.Line(last) // everything tokenized
+
+	// Open a block comment on line 3 and repaint only down to line 3
+	// (the bottom of the editor's view).
+	buf.Insert(buf.LineStart(3), []byte("/*"))
+	h.Line(3)
+	// Type on line 0, then scroll to the end of the file.
+	buf.Insert(0, []byte(" "))
+
+	fresh := NewHighlighter(g, buffer.New(buf.Bytes()))
+	defer fresh.Close()
+	for i := 0; i <= last; i++ {
+		if got, want := h.Line(i), fresh.Line(i); !reflect.DeepEqual(got, want) {
+			t.Errorf("line %d %q: stale tokens\n got  %v\n want %v", i, buf.Line(i), got, want)
+		}
+	}
+}

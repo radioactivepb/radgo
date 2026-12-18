@@ -1,0 +1,45 @@
+//go:build linux
+
+package fswatch
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// inotify_add_watch returns the same watch descriptor for the same inode,
+// so a second path to a watched directory (a symlink, a bind mount, a
+// relative and an absolute spelling) takes over the first path's watch:
+// removing the second silently stops the first.
+func TestBughuntSameInodeTwoPaths(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "d")
+	os.Mkdir(dir, 0o755)
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := w.Add(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Add(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "f"), []byte("x"), 0o644)
+	select {
+	case ev := <-w.Events:
+		t.Logf("event %v", ev)
+	case <-time.After(2 * time.Second):
+		t.Fatalf("%s is still added but no longer reports anything after Remove(%s)", dir, link)
+	}
+}

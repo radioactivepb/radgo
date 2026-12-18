@@ -1,0 +1,37 @@
+//go:build unix
+
+package staging_test
+
+import (
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radui-go/v2/platform/wayland/staging"
+)
+
+// TestP5UISessionRefusedNewID: GetSession/AddToplevel/RestoreToplevel
+// register the new object before Send; when Send refuses the request (too
+// large) the id stays registered but was never sent. The next object the
+// client creates gets the id after it, and libwayland-server rejects a new
+// id that skips one (wl_map_reserve_new: count < i -> "not a valid new
+// object id"), killing the connection.
+func TestP5UISessionRefusedNewID(t *testing.T) {
+	p := newWirePair(t)
+	m := &staging.SessionManager{}
+	p.reg(&m.Proxy, m)
+
+	s, err := m.GetSession(staging.SessionReasonRestore, strings.Repeat("x", 5000))
+	if err == nil {
+		t.Fatal("oversized get_session was not refused")
+	}
+	refused := s.ID()
+	if p.d.Conn().Lookup(refused) != nil {
+		t.Errorf("refused get_session left id %d registered (never sent to the compositor)", refused)
+	}
+	s2, err := m.GetSession(staging.SessionReasonLaunch, "")
+	noErr(t, err)
+	p.expect("get_session", m.ID(), 1, s2.ID(), uint32(1), uint32(0))
+	if s2.ID() != refused {
+		t.Errorf("next new id = %d after refused id %d: the compositor sees a gap and kills the client", s2.ID(), refused)
+	}
+}

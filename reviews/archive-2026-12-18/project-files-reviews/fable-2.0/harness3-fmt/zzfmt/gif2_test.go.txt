@@ -1,0 +1,32 @@
+package zzfmt
+
+import (
+	"bytes"
+	"fmt"
+	"image/gif"
+	"os"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/image/gifanim"
+)
+
+func TestGifOne(t *testing.T) {
+	data, err := os.ReadFile(imgDir + os.Getenv("GIF"))
+	if err != nil {
+		t.Skip()
+	}
+	g, _ := gif.DecodeAll(bytes.NewReader(data))
+	a, info, _ := gifanim.DecodeAll(data)
+	fmt.Printf("std: %dx%d bgidx=%d frames=%d disposal=%v\n", g.Config.Width, g.Config.Height, g.BackgroundIndex, len(g.Image), g.Disposal)
+	fmt.Printf("radlib info %+v\n", *info)
+	for i, fr := range g.Image {
+		ti := -1
+		for k, c := range fr.Palette {
+			if _, _, _, al := c.RGBA(); al == 0 {
+				ti = k
+			}
+		}
+		rf := a.Frames[i]
+		fmt.Printf("frame %d std bounds %v pal %d transIdx %d pix0..8 %v | radlib bounds %v dispose %d blend %d pix %v\n", i, fr.Bounds(), len(fr.Palette), ti, fr.Pix[:min(8, len(fr.Pix))], rf.Image.Bounds(), rf.Dispose, rf.Blend, rf.Image.Pix[:min(32, len(rf.Image.Pix))])
+	}
+}

@@ -1,0 +1,69 @@
+package intl
+
+import (
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/intl/collate"
+	"git.radon.win/radon/radlib-go/v2/intl/datetime"
+	"git.radon.win/radon/radlib-go/v2/intl/displaynames"
+	"git.radon.win/radon/radlib-go/v2/intl/duration"
+	"git.radon.win/radon/radlib-go/v2/intl/list"
+	"git.radon.win/radon/radlib-go/v2/intl/message"
+	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radlib-go/v2/intl/plural"
+	"git.radon.win/radon/radlib-go/v2/intl/reltime"
+)
+
+func TestIntlRace(t *testing.T) {
+	nf, _ := number.New("de", number.Options{Style: "currency", Currency: "EUR"})
+	df, _ := datetime.New("ja", datetime.Options{DateStyle: "full", TimeStyle: "long", TimeZone: "Asia/Tokyo"})
+	co, _ := collate.New([]string{"sv"}, collate.Options{})
+	msg := message.MustParse("{n, plural, one {# file} other {# files}} on {d, date, long}")
+	mf, _ := message.New("en", message.Options{})
+	var wg sync.WaitGroup
+	for g := 0; g < 6; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 150; i++ {
+				l := locales[(i+g*7)%len(locales)]
+				f, err := number.New(l, number.Options{Notation: "compact"})
+				if err == nil {
+					f.Format(12345.678)
+				}
+				nf.Format(float64(i))
+				nf.FormatToParts(1.5)
+				d, err := datetime.New(l, datetime.Options{DateStyle: "medium", TimeZone: "Europe/Berlin"})
+				if err == nil {
+					d.Format(time.Unix(int64(i)*86400*30, 0))
+				}
+				df.Format(time.Now())
+				co.Compare("ä", "z")
+				c2, err := collate.New([]string{l}, collate.Options{})
+				if err == nil {
+					c2.Compare("a", "b")
+				}
+				plural.Cardinal(l).SelectString("1.5")
+				r, err := reltime.New(l, reltime.Options{Numeric: "auto"})
+				if err == nil {
+					r.Format(-1, "day")
+				}
+				lf, err := list.New(l, list.Options{})
+				if err == nil {
+					lf.Format([]string{"a", "b", "c"})
+				}
+				dn, err := displaynames.New(l, displaynames.Options{Type: "region"})
+				if err == nil {
+					dn.Of("JP")
+				}
+				du, err := duration.New(l, duration.Options{})
+				_ = du
+				_ = err
+				mf.FormatMessage(msg, message.Args{"n": i, "d": time.Now()})
+			}
+		}(g)
+	}
+	wg.Wait()
+}

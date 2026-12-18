@@ -1,0 +1,23 @@
+# UI notes (hunt 3, AREA=UI). Read first after restart.
+- worktree: /root/work/wt-ui3 (radui 499a558a) (mine; remove at end)
+- env: export GOPRIVATE=git.radon.win GOPROXY=https://proxy.golang.org,direct GOTOOLCHAIN=go1.26.12 GOTMPDIR=/root/work/gotmp
+- outputs at end: REPORT-3-UI.md, findings/FABLE-3-UI.json (IDs UI-1..), repro-tests/radui-go/<pkg>/zz_fable3_ui_test.go
+## progress log
+- cocoa_darwin.go read. CAND UI-1 (darwin, low/med): mouseButton release loop cocoa_darwin.go:673-683: held=[Left,Right] + evLeftUp matches Right first (ctrl-click clause) -> Right released, Left stuck forever. Trace only.
+- CAND UI-2 (darwin, medium+): cocoaBackend.wait (cocoa_darwin.go:181-189) never calls app.takePosted (wayland_linux.go:224, x11_linux.go:346, win32_windows.go:268 do) -> App.Post/Root.Post/ctx-cancel don't wake an idle Poll(-1) on macOS. Trace only.
+- read: platform/darwin all, window cocoa/ime/dnd/menu/popup/desktop darwin, a11y nsax, window.go, desktop*.go, wayland_linux/csd/popup_linux/dnd_linux/clipboard_linux/ime_linux, com/keys/desktop windows. Nothing confirmed beyond UI-1, UI-2. Suspect: wl deco press->release in content gives app release w/o press (wayland_linux.go:951).
+- read x11_linux, x11popup, x11input, x11dnd, x11ime (150+), x11monitor(part): nothing confirmed.
+- monkey zz_ui3: 650 seeds x 500 steps OK. win32/uithread/winapp read: nothing. atspi read: nothing. ibus client read (most): nothing. pdfcanvas/pdfexport/notes store read: nothing confirmed.
+- CONFIRMED UI-3 (low): Calendar in midnight-DST zone (Asia/Beirut April 2026, en-US): firstCell at 01:00 so no cell Selected/Today, cellOf(cursor)=-1. Test widget/zz_fable3_ui_test.go TestFable3CalendarMidnightDST fails.
+- CONFIRMED UI-4 (low) Slider Max<Min + Step: arrow keys inverted (TestFable3SliderReversedStepKeys). UI-5 (low) SpinBox 'nan' -> Min + OnChange (TestFable3SpinBoxNaN).
+- (restart 2) CONFIRMED UI-6 (medium) Table.Columns shrink during header resize/press -> index panic (TestFable3TableColumnsShrinkDuringResize). UI-7 (low) List SetCount during reorder drag -> OnMove with rows >= Count (TestFable3ListSetCountDuringDrag). Both tests fail at 499a558a.
+- widget read so far unknown beyond calendar/slider/spin/table/list; remaining TODO: rest of widget, text, a11y uia, gfx, internal/x11, platform/wayland+xkb, apps/notes main, examples, recheck fixes #179-#184.
+- fixes #179-#184: earlier repro tests + in-repo monkeys pass at 499a558a. Removed copied tests.
+- CONFIRMED UI-8 (medium) SpinBox ignores PointerCancel: arrow held + SetDisabled/SetHidden from OnChange -> repeats to Max, timer runs forever (TestFable3SpinBoxCancelKeepsRepeating). UI-9 (medium) Root.forget (detach) clears capture without PointerCancel despite events.go:23 doc; List put back keeps dragging -> plain click calls OnMove; SpinBox press stuck -> field unclickable (TestFable3RemovedWidgetGetsNoPointerCancel).
+- read this run: tabbar, list, slider, spin, tabs, split, commandpalette, htmlblocks(1-400), x11 selection 330-800, wayland input. Fix diffs #179-184 read; shaperDrops matches radlib isDefaultIgnorable.
+- RichText sibling of UI-8 confirmed (TestFable3RichTextCancelKeepsDragging): drag flag not cleared on PointerCancel; hover selects.
+- CONFIRMED UI-10 (medium) apps/notes: open()/quit/OnClose proceed after a failed flush -> unsaved edits lost (apps/notes/zz_fable3_ui_test.go TestFable3OpenAfterFailedSaveLosesEdits); also saveErr sticks when text==saved again so closeTab never closes (TestFable3SaveErrSticksAfterUndo). Not in DECISIONS.
+- read: text/rich.go, apps/notes/app.go, store Write/Create. Suspected (not filed): List right-button release mid-drag applies drop (TabBar guards it); chooseFolder leaves old tabs.
+- CONFIRMED UI-11 (medium) Root.ShowDialog(d) while d is showing -> second modal layer, first leaked; Close leaves a stuck modal, window dead (TestFable3ShowDialogTwice). Probed OK: DatePicker removed while open, CommandPalette SetCommands(nil)+keys, palette on 2 roots.
+- outputs written to mount (REPORT-3-UI.md, findings/FABLE-3-UI.json, repro-tests). Local copies in /root/work/ui3-out. Remaining: remove worktree.
+- worktree removed. DONE.

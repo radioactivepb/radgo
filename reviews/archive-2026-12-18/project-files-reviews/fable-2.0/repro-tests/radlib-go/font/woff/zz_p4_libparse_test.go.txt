@@ -1,0 +1,35 @@
+package woff
+
+import (
+	"encoding/binary"
+	"runtime"
+	"testing"
+)
+
+// LIBPARSE-6: a 53-byte WOFF2 file makes Decode allocate MaxSize (256 MiB
+// by default) for the metadata block before any byte is decompressed.
+// WOFF 1.0 has the inflatable() ratio check for this (#277); the WOFF2
+// font data has the /100 check; WOFF2 metadata has neither.
+func TestP4LibparseWOFF2MetadataAlloc(t *testing.T) {
+	b := make([]byte, 53)
+	copy(b, "wOF2")
+	be := binary.BigEndian
+	be.PutUint32(b[4:], 0x00010000)
+	be.PutUint32(b[8:], uint32(len(b)))
+	be.PutUint16(b[12:], 1)       // numTables
+	be.PutUint32(b[16:], 100)     // totalSfntSize
+	be.PutUint32(b[20:], 1)       // totalCompressedSize
+	be.PutUint32(b[28:], 52)      // metaOffset
+	be.PutUint32(b[32:], 1)       // metaLength
+	be.PutUint32(b[36:], 256<<20) // metaOrigLength
+	b[48], b[49] = 1, 1           // table: head, origLength 1
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err := Decode(b, 0)
+	runtime.ReadMemStats(&m1)
+	mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20
+	t.Logf("len=%d err=%v allocated=%d MiB", len(b), err, mb)
+	if mb > 16 {
+		t.Fatalf("Decode of a %d-byte file allocated %d MiB", len(b), mb)
+	}
+}

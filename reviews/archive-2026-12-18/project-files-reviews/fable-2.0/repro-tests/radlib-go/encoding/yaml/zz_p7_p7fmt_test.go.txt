@@ -1,0 +1,26 @@
+package yaml
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// P7FMT-1: a line of tabs after an indented plain scalar is scanned again
+// from every tab (scanPlainScalar's "tab in indentation" lookahead).
+func TestP7PlainScalarTabsQuadratic(t *testing.T) {
+	run := func(n int) time.Duration {
+		in := strings.Repeat(" ", n) + "a: b\n" + strings.Repeat("\t", n) + "\n"
+		st := time.Now()
+		var v any
+		if err := Unmarshal([]byte(in), &v); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(st)
+	}
+	d1, d2 := run(20000), run(40000)
+	t.Logf("40 KB: %v, 80 KB: %v", d1, d2)
+	if d2 > 3*d1 && d2 > 300*time.Millisecond {
+		t.Fatalf("doubling the input took %.1fx as long (%v for 80 KB)", float64(d2)/float64(d1), d2)
+	}
+}

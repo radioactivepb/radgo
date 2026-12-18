@@ -1,0 +1,39 @@
+package bidi
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBHPerf(t *testing.T) {
+	n := 100000
+	cases := map[string]string{
+		"lri-pdi-alt":   strings.Repeat("⁦a⁩", n),
+		"lri-nopdi":     strings.Repeat("⁧a", n),
+		"pdi-only":      strings.Repeat("⁩", n),
+		"rle-nopdf":     strings.Repeat("‫", n),
+		"brackets":      "א" + strings.Repeat("(", n) + strings.Repeat(")", n),
+		"brk-seq":       "a" + strings.Repeat("(א)", n),
+		"brk-neutral":   strings.Repeat(" ", n) + strings.Repeat("(א)", n),
+		"brk-open-many": strings.Repeat("(", n) + "א",
+		"nsm":           "(" + strings.Repeat("̀", n) + ")",
+		"en-et":         strings.Repeat("1$", n),
+		"an-cs":         strings.Repeat("١,", n),
+		"fsi":           strings.Repeat("⁨", n) + "א",
+		"fsi-nest-pdi":  strings.Repeat("⁨", n/2) + "א" + strings.Repeat("⁩", n/2),
+		"isolate-in-rtl": strings.Repeat("א⁦ ", n/2),
+	}
+	for name, s := range cases {
+		for _, d := range []Direction{Auto, LeftToRight} {
+			st := time.Now()
+			r := Resolve(s, d)
+			for _, p := range r.Paragraphs() {
+				r.VisualRuns(p.Start, p.End)
+			}
+			if el := time.Since(st); el > 500*time.Millisecond {
+				t.Errorf("%s: %v", name, el)
+			}
+		}
+	}
+}

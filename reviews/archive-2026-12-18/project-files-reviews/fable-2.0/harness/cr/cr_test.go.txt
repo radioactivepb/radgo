@@ -1,0 +1,297 @@
+package cr
+
+import (
+	"bytes"
+	stdbz "compress/bzip2"
+	"io"
+	"math/rand"
+	"testing"
+
+	rb "git.radon.win/radon/radlib-go/v2/crypto/blake2b"
+	rc "git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
+	rmd4 "git.radon.win/radon/radlib-go/v2/crypto/md4"
+	rs "git.radon.win/radon/radlib-go/v2/crypto/scrypt"
+	rbz "git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	rh "git.radon.win/radon/radlib-go/v2/net/hpack"
+	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
+	xb "golang.org/x/crypto/blake2b"
+	xch "golang.org/x/crypto/chacha20"
+	xc "golang.org/x/crypto/chacha20poly1305"
+	xmd4 "golang.org/x/crypto/md4"
+	xp "golang.org/x/crypto/poly1305"
+	xs "golang.org/x/crypto/scrypt"
+	xh "golang.org/x/net/http2/hpack"
+)
+
+func rnd(r *rand.Rand, n int) []byte {
+	b := make([]byte, n)
+	r.Read(b)
+	return b
+}
+
+func chunked(r *rand.Rand, w io.Writer, d []byte) {
+	for len(d) > 0 {
+		n := r.Intn(len(d) + 1)
+		if r.Intn(2) == 0 {
+			n = min(n, r.Intn(300))
+		}
+		w.Write(d[:n])
+		d = d[n:]
+	}
+}
+
+func TestBlake2b(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 20000; i++ {
+		size := 1 + r.Intn(64)
+		key := rnd(r, r.Intn(65))
+		d := rnd(r, r.Intn(700))
+		a, err1 := rb.New(size, key)
+		b, err2 := xb.New(size, key)
+		if (err1 == nil) != (err2 == nil) {
+			t.Fatalf("err %v %v", err1, err2)
+		}
+		chunked(r, a, d)
+		if r.Intn(3) == 0 { // Sum mid-stream must not disturb
+			a.Sum(nil)
+		}
+		tail := rnd(r, r.Intn(300))
+		a.Write(tail)
+		b.Write(d)
+		b.Write(tail)
+		if !bytes.Equal(a.Sum(nil), b.Sum(nil)) {
+			t.Fatalf("blake2b mismatch size %d key %d len %d", size, len(key), len(d))
+		}
+		a.Reset()
+		b.Reset()
+		a.Write(d)
+		b.Write(d)
+		if !bytes.Equal(a.Sum(nil), b.Sum(nil)) {
+			t.Fatalf("blake2b reset mismatch size %d key %d len %d", size, len(key), len(d))
+		}
+	}
+}
+
+func TestMD4(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 20000; i++ {
+		d := rnd(r, r.Intn(400))
+		a, b := rmd4.New(), xmd4.New()
+		chunked(r, a, d)
+		if r.Intn(3) == 0 {
+			a.Sum(nil)
+		}
+		tail := rnd(r, r.Intn(100))
+		a.Write(tail)
+		b.Write(d)
+		b.Write(tail)
+		if !bytes.Equal(a.Sum(nil), b.Sum(nil)) {
+			t.Fatalf("md4 mismatch len %d", len(d))
+		}
+	}
+}
+
+func TestChaCha(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 20000; i++ {
+		key := rnd(r, 32)
+		nonce := rnd(r, 12)
+		ad := rnd(r, r.Intn(80))
+		pt := rnd(r, r.Intn(600))
+		a, _ := rc.New(key)
+		b, _ := xc.New(key)
+		prefix := rnd(r, r.Intn(20))
+		ca := a.Seal(append([]byte(nil), prefix...), nonce, pt, ad)
+		cb := b.Seal(append([]byte(nil), prefix...), nonce, pt, ad)
+		if !bytes.Equal(ca, cb) {
+			t.Fatalf("seal mismatch len %d ad %d", len(pt), len(ad))
+		}
+		ct := ca[len(prefix):]
+		// in-place open
+		buf := append([]byte(nil), ct...)
+		got, err := a.Open(buf[:0], nonce, buf, ad)
+		if err != nil || !bytes.Equal(got, pt) {
+			t.Fatalf("open in place: %v", err)
+		}
+		// in-place seal
+		buf = append(append([]byte(nil), pt...), make([]byte, 16)...)
+		got = a.Seal(buf[:0], nonce, buf[:len(pt)], ad)
+		if !bytes.Equal(got, ct) {
+			t.Fatalf("seal in place mismatch")
+		}
+		// tamper
+		if len(ct) > 0 {
+			bad := append([]byte(nil), ct...)
+			bad[r.Intn(len(bad))] ^= 1 << uint(r.Intn(8))
+			if _, err := a.Open(nil, nonce, bad, ad); err == nil {
+				t.Fatalf("tampered open ok")
+			}
+		}
+		// stream with counter
+		ctr := r.Uint32()
+		if r.Intn(4) == 0 {
+			ctr = 0xffffffff - uint32(r.Intn(3))
+		}
+		src := rnd(r, r.Intn(300))
+		d1 := make([]byte, len(src))
+		d2 := make([]byte, len(src))
+		blocks := (uint64(len(src)) + 63) / 64
+		if uint64(ctr)+blocks <= 1<<32 {
+			rc.XORKeyStream(d1, src, key, nonce, ctr)
+			c, _ := xch.NewUnauthenticatedCipher(key, nonce)
+			c.SetCounter(ctr)
+			c.XORKeyStream(d2, src)
+			if !bytes.Equal(d1, d2) {
+				t.Fatalf("xorkeystream mismatch ctr %d len %d", ctr, len(src))
+			}
+		}
+		var k [32]byte
+		copy(k[:], key)
+		var o1, o2 [16]byte
+		rc.Poly1305(&o1, src, &k)
+		xp.Sum(&o2, src, &k)
+		if o1 != o2 {
+			t.Fatalf("poly1305 mismatch len %d", len(src))
+		}
+	}
+	// poly1305 edge: all 0xff
+	for n := 0; n < 200; n++ {
+		src := bytes.Repeat([]byte{0xff}, n)
+		for _, kb := range []byte{0xff, 0x00, 0x0f} {
+			var k [32]byte
+			for i := range k {
+				k[i] = kb
+			}
+			var o1, o2 [16]byte
+			rc.Poly1305(&o1, src, &k)
+			xp.Sum(&o2, src, &k)
+			if o1 != o2 {
+				t.Fatalf("poly1305 edge mismatch len %d", n)
+			}
+		}
+	}
+}
+
+func TestScrypt(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 300; i++ {
+		N := 1 << uint(1+r.Intn(6))
+		rr := 1 + r.Intn(4)
+		p := 1 + r.Intn(3)
+		kl := 1 + r.Intn(100)
+		pw, salt := rnd(r, r.Intn(40)), rnd(r, r.Intn(40))
+		a, e1 := rs.Key(pw, salt, N, rr, p, kl)
+		b, e2 := xs.Key(pw, salt, N, rr, p, kl)
+		if (e1 == nil) != (e2 == nil) || !bytes.Equal(a, b) {
+			t.Fatalf("scrypt mismatch N=%d r=%d p=%d: %v %v", N, rr, p, e1, e2)
+		}
+	}
+}
+
+func TestBzip2(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 1500; i++ {
+		var d []byte
+		switch r.Intn(5) {
+		case 0:
+			d = rnd(r, r.Intn(3000))
+		case 1:
+			d = bytes.Repeat([]byte{byte(r.Intn(256))}, r.Intn(300000))
+		case 2:
+			for len(d) < r.Intn(250000) {
+				d = append(d, bytes.Repeat(rnd(r, 1+r.Intn(4)), 1+r.Intn(600))...)
+			}
+		case 3:
+			n := r.Intn(120000)
+			for len(d) < n {
+				d = append(d, byte(r.Intn(1+r.Intn(4))))
+			}
+		default:
+			// runs of exact lengths around 4, 255, 259
+			for k := 0; k < 300; k++ {
+				d = append(d, bytes.Repeat([]byte{byte(r.Intn(3))}, []int{1, 3, 4, 5, 254, 255, 256, 258, 259, 260, 510}[r.Intn(11)])...)
+			}
+		}
+		lvl := r.Intn(10)
+		enc, err := rbz.Encode(d, &rbz.WriterOptions{Level: lvl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(stdbz.NewReader(bytes.NewReader(enc)))
+		if err != nil || !bytes.Equal(got, d) {
+			t.Fatalf("bzip2 case %d lvl %d len %d: err %v equal %v", i, lvl, len(d), err, bytes.Equal(got, d))
+		}
+		// streamed writer in chunks
+		var out bytes.Buffer
+		w, _ := rbz.NewWriter(&out, &rbz.WriterOptions{Level: 1})
+		chunked(r, w, d)
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		got, err = io.ReadAll(stdbz.NewReader(bytes.NewReader(out.Bytes())))
+		if err != nil || !bytes.Equal(got, d) {
+			t.Fatalf("bzip2 writer case %d len %d: err %v", i, len(d), err)
+		}
+	}
+}
+
+func TestHuffman(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 50000; i++ {
+		s := string(rnd(r, r.Intn(40)))
+		a := rh.AppendHuffman(nil, s)
+		b := xh.AppendHuffmanString(nil, s)
+		if !bytes.Equal(a, b) || rh.HuffmanEncodedLen(s) != len(b) {
+			t.Fatalf("huffman enc mismatch %q", s)
+		}
+		// decode random bytes: agree on error and value
+		p := rnd(r, r.Intn(12))
+		if r.Intn(2) == 0 {
+			p = append(append([]byte(nil), a...), rnd(r, r.Intn(2))...)
+		}
+		g1, e1 := rh.HuffmanDecode(p)
+		g2, e2 := xh.HuffmanDecodeToString(p)
+		if (e1 == nil) != (e2 == nil) || (e1 == nil && g1 != g2) {
+			t.Fatalf("huffman dec mismatch %x: %q %v vs %q %v", p, g1, e1, g2, e2)
+		}
+	}
+}
+
+func TestXXStream(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 20000; i++ {
+		d := rnd(r, r.Intn(1200))
+		if r.Intn(50) == 0 {
+			d = rnd(r, r.Intn(70000))
+		}
+		seed := r.Uint64()
+		if r.Intn(3) == 0 {
+			seed = 0
+		}
+		d64 := xxhash.New64(seed)
+		chunked(r, d64, d)
+		if d64.Sum64() != xxhash.Sum64(d, seed) {
+			t.Fatalf("xx64 stream mismatch len %d", len(d))
+		}
+		d32 := xxhash.New32(uint32(seed))
+		chunked(r, d32, d)
+		if d32.Sum32() != xxhash.Sum32(d, uint32(seed)) {
+			t.Fatalf("xx32 stream mismatch len %d", len(d))
+		}
+		d3 := xxhash.New3(seed)
+		chunked(r, d3, d)
+		if r.Intn(3) == 0 {
+			d3.Sum64()
+		}
+		tail := rnd(r, r.Intn(400))
+		d3.Write(tail)
+		if d3.Sum64() != xxhash.Sum3(append(append([]byte(nil), d...), tail...), seed) {
+			t.Fatalf("xxh3 stream mismatch len %d+%d seed %d", len(d), len(tail), seed)
+		}
+		d128 := xxhash.New128(seed)
+		chunked(r, d128, d)
+		if d128.Sum128() != xxhash.Sum128(d, seed) {
+			t.Fatalf("xxh128 stream mismatch len %d seed %d", len(d), seed)
+		}
+	}
+}

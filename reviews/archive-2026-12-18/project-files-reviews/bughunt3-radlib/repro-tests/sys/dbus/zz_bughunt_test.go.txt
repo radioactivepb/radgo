@@ -1,0 +1,39 @@
+package dbus
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+// RequestName and NameHasOwner index vs[0] without checking the reply
+// has a value: an empty method return from the bus panics the caller.
+func TestBughuntRequestNameEmptyReply(t *testing.T) {
+	for _, name := range []string{"RequestName", "NameHasOwner"} {
+		t.Run(name, func(t *testing.T) {
+			cli, peer := pipeClient(t)
+			go func() {
+				m, err := peer.Read()
+				if err != nil {
+					return
+				}
+				peer.send(MethodReturn, 1, func(field func(byte, string, any)) {
+					field(5, "u", m.Serial)
+					field(7, "s", "org.freedesktop.DBus")
+				}, "", nil)
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("%s panicked on an empty reply: %v", name, r)
+				}
+			}()
+			if name == "RequestName" {
+				cli.RequestName(ctx, "a.b", 0)
+			} else {
+				cli.NameHasOwner(ctx, "a.b")
+			}
+		})
+	}
+}

@@ -1,0 +1,67 @@
+package yaml
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// p6MergeChain is n mappings, each merging the one before it:
+//
+//	a0: &a0 {x: 1}
+//	a1: &a1 {<<: *a0, y1: 1}
+//	a2: &a2 {<<: *a1, y2: 1}
+func p6MergeChain(n int) []byte {
+	var b strings.Builder
+	b.WriteString("a0: &a0 {x: 1}\n")
+	for i := 1; i < n; i++ {
+		fmt.Fprintf(&b, "a%d: &a%d {<<: *a%d, y%d: 1}\n", i, i, i-1, i)
+	}
+	return []byte(b.String())
+}
+
+// P6PARSE-2: pairs() expands a merge key by calling itself on the source
+// mapping, and each level builds a new key set and copies the pairs of
+// every level below it. The alias budget is charged with the source's own
+// node count, which does not follow the alias inside it (about 5 nodes a
+// level), so a chain of n merges is charged about n*n/2 visits for n*n*n/6
+// steps. The budget of 1.7 million visits is not reached before seconds of
+// work and GiB of garbage.
+func TestFableP6MergeChainCubic(t *testing.T) {
+	var d [2]time.Duration
+	for i, n := range []int{250, 500} {
+		data := p6MergeChain(n)
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		t0 := time.Now()
+		var v any
+		err := Unmarshal(data, &v)
+		d[i] = time.Since(t0)
+		runtime.ReadMemStats(&m1)
+		t.Logf("n=%d: %d bytes of YAML, %v, %d MiB allocated, err = %v", n, len(data), d[i], (m1.TotalAlloc-m0.TotalAlloc)>>20, err)
+	}
+	if r := float64(d[1]) / float64(d[0]); r > 5 {
+		t.Fatalf("2x the input took %.1fx the time (%v, %v): cubic", r, d[0], d[1])
+	}
+}
+
+// The largest chain that stays inside the budget of a small document.
+func TestFableP6MergeChainCubicLarge(t *testing.T) {
+	if testing.Short() {
+		t.Skip("takes about 15 s")
+	}
+	data := p6MergeChain(950)
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	t0 := time.Now()
+	var v any
+	err := Unmarshal(data, &v)
+	el := time.Since(t0)
+	runtime.ReadMemStats(&m1)
+	t.Logf("%d bytes of YAML: %v, %d MiB allocated, err = %v", len(data), el, (m1.TotalAlloc-m0.TotalAlloc)>>20, err)
+	if el > 2*time.Second {
+		t.Fatalf("a %d-byte document took %v", len(data), el)
+	}
+}

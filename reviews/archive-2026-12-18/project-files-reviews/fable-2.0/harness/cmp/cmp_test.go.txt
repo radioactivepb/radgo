@@ -1,0 +1,185 @@
+package cmp
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"strconv"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/compress/brotli"
+	"git.radon.win/radon/radlib-go/v2/compress/lzma"
+	"git.radon.win/radon/radlib-go/v2/compress/xz"
+	"git.radon.win/radon/radlib-go/v2/compress/zstd"
+)
+
+func data(r *rand.Rand, n int) []byte {
+	d := make([]byte, 0, n)
+	alpha := 2 + r.Intn(254)
+	for len(d) < n {
+		switch r.Intn(6) {
+		case 0: // literals
+			k := 1 + r.Intn(40)
+			for i := 0; i < k; i++ {
+				d = append(d, byte(r.Intn(alpha)))
+			}
+		case 1, 2, 3: // match
+			if len(d) == 0 {
+				continue
+			}
+			dist := 1 + r.Intn(len(d))
+			switch r.Intn(4) {
+			case 0:
+				dist = 1 + r.Intn(min(len(d), 16))
+			case 1:
+				dist = 1 + r.Intn(min(len(d), 4096))
+			}
+			l := 2 + r.Intn(300)
+			if r.Intn(20) == 0 {
+				l = 1000 + r.Intn(200000)
+			}
+			st := len(d) - dist
+			for i := 0; i < l && len(d) < n; i++ {
+				d = append(d, d[st+i])
+			}
+		case 4: // run
+			k := 1 + r.Intn(600)
+			b := byte(r.Intn(alpha))
+			for i := 0; i < k; i++ {
+				d = append(d, b)
+			}
+		case 5:
+			d = append(d, "the quick brown fox jumps over the lazy dog "[:1+r.Intn(43)]...)
+		}
+	}
+	return d[:n]
+}
+
+func chunked(r *rand.Rand, w io.Writer, d []byte) error {
+	for len(d) > 0 {
+		n := 1 + r.Intn(len(d))
+		if r.Intn(2) == 0 {
+			n = min(n, 1+r.Intn(70000))
+		}
+		if _, err := w.Write(d[:n]); err != nil {
+			return err
+		}
+		d = d[n:]
+	}
+	return nil
+}
+
+func TestGen(t *testing.T) {
+	seed := int64(1)
+	if s := os.Getenv("SEED"); s != "" {
+		seed, _ = strconv.ParseInt(s, 10, 64)
+	}
+	count := 150
+	if s := os.Getenv("N"); s != "" {
+		count, _ = strconv.Atoi(s)
+	}
+	dir := "/root/fable/tmp/cmp"
+	os.RemoveAll(dir)
+	os.MkdirAll(dir, 0o755)
+	r := rand.New(rand.NewSource(seed))
+	for i := 0; i < count; i++ {
+		n := r.Intn(300000)
+		switch r.Intn(6) {
+		case 0:
+			n = r.Intn(3000)
+		case 1:
+			n = 1000000 + r.Intn(4000000)
+		}
+		d := data(r, n)
+		os.WriteFile(fmt.Sprintf("%s/%04d.raw", dir, i), d, 0o644)
+		var buf bytes.Buffer
+		// zstd
+		zo := &zstd.WriterOptions{Level: []int{1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22}[r.Intn(24)]}
+		if r.Intn(3) == 0 {
+			zo.WindowLog = 10 + r.Intn(12)
+		}
+		zw, err := zstd.NewWriter(&buf, zo)
+		if err != nil {
+			t.Fatalf("zstd opts %+v: %v", zo, err)
+		}
+		if err := chunked(r, zw, d); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(fmt.Sprintf("%s/%04d.zst", dir, i), buf.Bytes(), 0o644)
+		if got, err := zstd.Decode(buf.Bytes()); err != nil || !bytes.Equal(got, d) {
+			t.Errorf("case %d zstd self roundtrip level %d wlog %d: %v", i, zo.Level, zo.WindowLog, err)
+		}
+		// brotli
+		buf.Reset()
+		bo := &brotli.WriterOptions{Quality: r.Intn(12), LGWin: 0}
+		if r.Intn(3) == 0 {
+			bo.LGWin = 10 + r.Intn(15)
+		}
+		bw, err := brotli.NewWriter(&buf, bo)
+		if err != nil {
+			t.Fatalf("brotli opts %+v: %v", bo, err)
+		}
+		chunked(r, bw, d)
+		if err := bw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(fmt.Sprintf("%s/%04d.br", dir, i), buf.Bytes(), 0o644)
+		if got, err := brotli.Decode(buf.Bytes()); err != nil || !bytes.Equal(got, d) {
+			t.Errorf("case %d brotli self roundtrip q %d lgwin %d: %v", i, bo.Quality, bo.LGWin, err)
+		}
+		if n > 1500000 {
+			continue
+		}
+		// xz
+		buf.Reset()
+		xo := &xz.WriterOptions{Level: 1 + r.Intn(9)}
+		if r.Intn(3) == 0 {
+			xo.DictSize = uint32(4096 << r.Intn(10))
+		}
+		if r.Intn(3) == 0 {
+			xo.BlockSize = int64(1000 + r.Intn(200000))
+		}
+		if r.Intn(4) == 0 {
+			xo.Delta = 1 + r.Intn(8)
+		}
+		xw, err := xz.NewWriter(&buf, xo)
+		if err != nil {
+			t.Fatalf("xz opts %+v: %v", xo, err)
+		}
+		chunked(r, xw, d)
+		if err := xw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(fmt.Sprintf("%s/%04d.xz", dir, i), buf.Bytes(), 0o644)
+		// lzma alone
+		buf.Reset()
+		lo := &lzma.WriterOptions{Level: 1 + r.Intn(9), Size: -1}
+		if r.Intn(2) == 0 {
+			lo.Size = int64(len(d))
+		}
+		if r.Intn(3) == 0 {
+			lo.DictSize = uint32(4096 << r.Intn(10))
+		}
+		if r.Intn(3) == 0 {
+			lo.SetLCLPPB = true
+			lo.LC, lo.LP, lo.PB = r.Intn(5), r.Intn(5), r.Intn(5)
+			if lo.LC+lo.LP > 4 {
+				lo.LC = 0
+			}
+		}
+		lw, err := lzma.NewWriter(&buf, lo)
+		if err != nil {
+			t.Fatalf("lzma opts %+v: %v", lo, err)
+		}
+		chunked(r, lw, d)
+		if err := lw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(fmt.Sprintf("%s/%04d.lzma", dir, i), buf.Bytes(), 0o644)
+	}
+}

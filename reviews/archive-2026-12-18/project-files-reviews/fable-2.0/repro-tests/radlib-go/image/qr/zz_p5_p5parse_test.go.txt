@@ -1,0 +1,41 @@
+package qr
+
+import (
+	"image"
+	"testing"
+	"time"
+)
+
+// P5PARSE-10: findFinders keeps every finder pattern candidate and
+// handle() scans them all for each one found: quadratic in the patterns.
+func TestFableP5FinderCandidatesQuadratic(t *testing.T) {
+	run := func(w int) (time.Duration, int) {
+		const h = 24
+		img := image.NewGray(image.Rect(0, 0, w, h))
+		for i := range img.Pix {
+			img.Pix[i] = 255
+		}
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				u, v := x%8, y%8
+				if u == 7 || v == 7 {
+					continue
+				}
+				ring := max(max(3-u, u-3), max(3-v, v-3)) // 0..3 from the centre
+				if ring != 2 {
+					img.Pix[y*img.Stride+x] = 0
+				}
+			}
+		}
+		bm := globalBinarize(img.Pix, w, h)
+		t0 := time.Now()
+		n := len(findFinders(bm))
+		return time.Since(t0), n
+	}
+	a, an := run(40_000)
+	b, bn := run(160_000)
+	t.Logf("40000x24: %v (%d candidates); 160000x24: %v (%d candidates) (x%.1f)", a, an, b, bn, float64(b)/float64(a))
+	if float64(b)/float64(a) > 8 {
+		t.Errorf("4x the pixels took %.1fx the time", float64(b)/float64(a))
+	}
+}

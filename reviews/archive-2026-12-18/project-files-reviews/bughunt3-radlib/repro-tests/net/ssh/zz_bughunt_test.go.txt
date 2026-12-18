@@ -1,0 +1,89 @@
+package ssh
+
+import (
+	"net"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+	"crypto/ed25519"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base64"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestBughuntHashedKnownHostsCase(t *testing.T) {
+	good, _, _ := ed25519.GenerateKey(rand.Reader)
+	evil, _, _ := ed25519.GenerateKey(rand.Reader)
+	gk, _ := NewPublicKey(good)
+	ek, _ := NewPublicKey(evil)
+	salt := []byte("0123456789abcdefghij")
+	m := hmac.New(sha1.New, salt)
+	m.Write([]byte("example.com"))
+	pat := "|1|" + base64.StdEncoding.EncodeToString(salt) + "|" + base64.StdEncoding.EncodeToString(m.Sum(nil))
+	plain := filepath.Join(t.TempDir(), "plain")
+	hashed := filepath.Join(t.TempDir(), "hashed")
+	os.WriteFile(plain, []byte(KnownHostsLine("example.com", 22, gk)+"\n"), 0o600)
+	os.WriteFile(hashed, []byte(pat+" "+MarshalAuthorizedKey(gk)+"\n"), 0o600)
+	pk, _ := LoadKnownHosts(plain)
+	hk, _ := LoadKnownHosts(hashed)
+	// Same host, mixed case, attacker key.
+	errPlain := pk.Check("Example.COM", 22, ek)
+	errHashed := hk.Check("Example.COM", 22, ek)
+	var mm *KeyMismatchError
+	if !errors.As(errPlain, &mm) {
+		t.Fatalf("plain: %v", errPlain)
+	}
+	if !errors.As(errHashed, &mm) {
+		t.Errorf("hashed entry: got %v (%T), want KeyMismatchError as for the plain entry", errHashed, errHashed)
+	}
+	if err := hk.Check("Example.COM", 22, gk); err != nil {
+		t.Errorf("hashed entry, correct key, mixed-case host: %v", err)
+	}
+}
+
+// A Write whose length is a multiple of 2^32 truncates to m == 0 in
+// WriteContext and loops forever sending empty CHANNEL_DATA packets.
+func TestBughuntWrite4GiBLoops(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("64-bit only")
+	}
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	var packets atomic.Int64
+	go func() {
+		var b [4096]byte
+		for {
+			n, err := c2.Read(b[:])
+			if err != nil {
+				return
+			}
+			_ = n
+			packets.Add(1)
+		}
+	}()
+	cl := &Client{t: &transport{conn: c1, wc: plainCipher{}}, chans: map[uint32]*Channel{}}
+	ch := &Channel{c: cl, rwin: 1 << 20, rmax: 1 << 15, opened: true}
+	ch.cond = sync.NewCond(&ch.mu)
+	small := make([]byte, 16)
+	huge := unsafe.Slice(&small[0], 1<<32) // never read: only p[:0] is used
+	done := make(chan struct{})
+	go func() {
+		ch.Write(huge)
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Skip("returned")
+	case <-time.After(500 * time.Millisecond):
+	}
+	c1.Close() // stop the loop
+	<-done
+	t.Errorf("Write of 1<<32 bytes still running after 500ms; %d writes of empty CHANNEL_DATA sent", packets.Load())
+}

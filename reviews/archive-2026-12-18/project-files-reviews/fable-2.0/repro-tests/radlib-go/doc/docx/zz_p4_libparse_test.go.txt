@@ -1,0 +1,96 @@
+package docx
+
+import (
+	"archive/zip"
+	"bytes"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func p4Docx(body string) []byte { return p4DocxStyles(body, "") }
+
+func p4DocxStyles(body, styles string) []byte {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	add := func(name, s string) {
+		w, _ := zw.Create(name)
+		w.Write([]byte(s))
+	}
+	add("[Content_Types].xml", `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>`)
+	add("_rels/.rels", `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`)
+	add("word/document.xml", `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>`+body+`</w:body></w:document>`)
+	if styles != "" {
+		add("word/_rels/document.xml.rels", `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`)
+		add("word/styles.xml", `<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`+styles+`</w:styles>`)
+	}
+	zw.Close()
+	return buf.Bytes()
+}
+
+// LIBPARSE-10: a run that holds mc:AlternateContent (what Word writes for
+// every text box, shape and many symbols) but no w:rPr panics Read.
+func TestP4LibparseAlternateContentNoRPr(t *testing.T) {
+	b := p4Docx(`<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:t>a</w:t></mc:Choice><mc:Fallback><w:t>hello</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>`)
+	d, err := Read(bytes.NewReader(b), int64(len(b)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%q", d.Text())
+}
+
+// LIBPARSE-11: Markdown pads every table row to the widest row, so one
+// wide row and many short rows give rows x columns output.
+func TestP4LibparseMarkdownTableBlowup(t *testing.T) {
+	const k, rows = 500, 1000
+	body := `<w:tbl><w:tr>` + strings.Repeat(`<w:tc><w:tcPr><w:gridSpan w:val="64"/></w:tcPr></w:tc>`, k) + `</w:tr>` +
+		strings.Repeat(`<w:tr><w:tc/></w:tr>`, rows) + `</w:tbl>`
+	b := p4Docx(body)
+	d, err := Read(bytes.NewReader(b), int64(len(b)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	md := d.Markdown(nil)
+	runtime.ReadMemStats(&m1)
+	t.Logf("docx=%d bytes (xml %d): Markdown=%d MiB, allocated %d MiB", len(b), len(body), len(md)>>20, (m1.TotalAlloc-m0.TotalAlloc)>>20)
+	if len(md) > 64<<20 {
+		t.Fatalf("a %d-byte docx gives %d MiB of Markdown", len(b), len(md)>>20)
+	}
+}
+
+// LIBPARSE-12: the inline-code fence grows one backtick at a time, with a
+// search and a copy each time: quadratic in a run of backticks.
+func TestP4LibparseMarkdownFenceQuadratic(t *testing.T) {
+	var last time.Duration
+	for _, n := range []int{25000, 50000, 100000} {
+		t0 := time.Now()
+		styled(Run{Text: strings.Repeat("`", n), Code: true})
+		last = time.Since(t0)
+		t.Logf("n=%d: %v", n, last)
+	}
+	if last > time.Second {
+		t.Fatalf("styled on 100 KB of backticks took %v", last)
+	}
+}
+
+// LIBPARSE-14 (docx side): isCodeFont runs on the font name of every run.
+func TestP4LibparseFontNameQuadratic(t *testing.T) {
+	var last time.Duration
+	var size int
+	for _, n := range []int{2500, 5000, 10000} {
+		body := `<w:p>` + strings.Repeat(`<w:r><w:t>a</w:t></w:r>`, 2*n) + `</w:p>`
+		b := p4DocxStyles(body, `<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="`+strings.Repeat("A", 10*n)+`"/></w:rPr></w:rPrDefault></w:docDefaults>`)
+		t0 := time.Now()
+		if _, err := Read(bytes.NewReader(b), int64(len(b)), nil); err != nil {
+			t.Fatal(err)
+		}
+		last, size = time.Since(t0), len(b)
+		t.Logf("runs=%d docx=%d bytes: Read %v", 2*n, size, last)
+	}
+	if last > 2*time.Second {
+		t.Fatalf("Read of a %d-byte docx took %v (quadratic)", size, last)
+	}
+}

@@ -1,0 +1,56 @@
+package ogg
+
+import (
+	"bytes"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/media"
+)
+
+func p4OpusFile(t *testing.T) []byte {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	w.PageDuration = 0.1
+	w.AddTrack(media.Track{Codec: media.CodecOpus, Channels: 1, CodecDelay: 312})
+	pkt := make([]byte, 400)
+	pkt[0] = 0xf8
+	for i := 0; i < 3000; i++ {
+		pkt[1], pkt[2] = byte(i), byte(i>>8)
+		w.WritePacket(media.Packet{Track: 1, PTS: int64(i) * 960, Data: pkt})
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// Play to the end, then seek back: the stream's state was deleted at its
+// EOS page, so every page after the seek is dropped as a stray page.
+func TestFableP4SeekAfterEOS(t *testing.T) {
+	r, err := NewReader(bytes.NewReader(p4OpusFile(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for {
+		if _, err := r.ReadPacket(); err != nil {
+			break
+		}
+		n++
+	}
+	if n != 3000 {
+		t.Fatalf("first pass read %d packets", n)
+	}
+	for _, target := range []time.Duration{30 * time.Second, 0} {
+		if err := r.Seek(1, target); err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.ReadPacket()
+		if err != nil {
+			t.Errorf("after reading to EOF, Seek(1, %v) then ReadPacket: %v (want a packet)", target, err)
+			continue
+		}
+		_ = p
+	}
+}

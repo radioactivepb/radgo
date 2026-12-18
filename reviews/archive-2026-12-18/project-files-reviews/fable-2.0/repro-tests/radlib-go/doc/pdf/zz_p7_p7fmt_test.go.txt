@@ -1,0 +1,35 @@
+package pdf
+
+import (
+	"image"
+	"image/color"
+	"io"
+	"testing"
+)
+
+type p7Big struct{ w, h int }
+
+func (p7Big) ColorModel() color.Model { return color.NRGBAModel }
+func (b p7Big) Bounds() image.Rectangle { return image.Rect(0, 0, b.w, b.h) }
+func (p7Big) At(x, y int) color.Color  { return color.NRGBA{} }
+
+// P7FMT-10: Writer.Image sizes its buffers with width*height*3 in int and
+// no check. The product wraps for an image of 2^31 samples or more on
+// 32-bit platforms (27000x27000 RGB) and for any huge bounds on 64-bit
+// ones (image.Uniform), and make panics instead of Image returning an error.
+func TestP7ImageSizeOverflow(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Writer.Image panicked: %v", r)
+		}
+	}()
+	w := NewWriter(io.Discard, nil)
+	if _, err := w.Image(image.NewUniform(color.White)); err == nil {
+		t.Fatal("no error for an unbounded image")
+	}
+	if 3*27000*27000 < 0 { // 32-bit int
+		if _, err := w.Image(p7Big{27000, 27000}); err == nil {
+			t.Fatal("no error")
+		}
+	}
+}

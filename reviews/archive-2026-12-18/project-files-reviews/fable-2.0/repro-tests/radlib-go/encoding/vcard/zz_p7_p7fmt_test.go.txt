@@ -1,0 +1,17 @@
+package vcard
+
+import (
+	"strings"
+	"testing"
+)
+
+// P7FMT-4: a 4.0 parameter value keeps a bare CR (only CRLF and LF become
+// ^n), so readers that end lines at CR see injected lines.
+func TestP7ParamBareCR(t *testing.T) {
+	c := New("4.0")
+	c.Add(&Property{Name: "TEL", Params: Params{"LABEL": {"x\rEND:VCARD\rBEGIN:VCARD\rFN:evil"}}, Value: "1"})
+	b, err := c.Bytes()
+	if err == nil && strings.Contains(strings.ReplaceAll(string(b), "\r\n", ""), "\r") {
+		t.Fatalf("bare CR written inside a 4.0 parameter value: %q", b)
+	}
+}

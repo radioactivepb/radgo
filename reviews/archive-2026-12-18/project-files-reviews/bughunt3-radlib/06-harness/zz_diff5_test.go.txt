@@ -1,0 +1,45 @@
+package regex
+
+import (
+	"math/rand"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestBHDiffUnicodeI(t *testing.T) {
+	g := ugen{rand.New(rand.NewSource(5))}
+	alpha := []string{"k", "K", "\u212a", "s", "S", "ſ", "ǅ", "ǆ", "Ǆ", "σ", "ς", "Σ", "a", "é", "€", "😀", "b", "Z", "À", "K", "\u212a", "ſ", "s", "S", "ǅ", "ǆ", "à", "\n", "😂", "1", " "}
+	bad := 0
+	for it := 0; it < 100000 && bad < 8; it++ {
+		p := g.pat()
+		gp := strings.ReplaceAll(strings.ReplaceAll(p, `\x{1F600}`, `\x{1F600}`), `à`, `\x{e0}`)
+		re, err := Compile(p, "iu")
+		gre, err2 := regexp.Compile("(?i)" + gp)
+		if (err == nil) != (err2 == nil) {
+			t.Logf("compile mismatch %q: %v vs %v", p, err, err2)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		for k := 0; k < 4; k++ {
+			var sb strings.Builder
+			for i := g.r.Intn(8); i > 0; i-- {
+				sb.WriteString(alpha[g.r.Intn(len(alpha))])
+			}
+			s := sb.String()
+			got := re.FindStringSubmatchIndex(s)
+			want := gre.FindStringSubmatchIndex(s)
+			ok := len(got) == len(want)
+			for i := 0; ok && i < len(got); i++ {
+				ok = got[i] == want[i]
+			}
+			if !ok {
+				t.Errorf("%q on %q: got %v want %v", p, s, got, want)
+				bad++
+				break
+			}
+		}
+	}
+}

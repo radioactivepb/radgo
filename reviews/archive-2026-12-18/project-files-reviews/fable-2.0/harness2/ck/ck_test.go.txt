@@ -1,0 +1,80 @@
+package ck
+
+import (
+	"net/url"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/net/cookiejar"
+)
+
+func u(s string) *url.URL { x, _ := url.Parse(s); return x }
+
+func TestProbe(t *testing.T) {
+	type step struct{ set, hdr string }
+	cases := []struct {
+		name  string
+		steps []step
+		get   string
+		ctx   cookiejar.Context
+		want  string
+	}{
+		{"public suffix domain", []step{{"http://example.com/", "a=1; Domain=com"}}, "http://other.com/", cookiejar.Context{}, ""},
+		{"public suffix co.uk", []step{{"http://a.co.uk/", "a=1; Domain=co.uk"}}, "http://b.co.uk/", cookiejar.Context{}, ""},
+		{"foreign domain", []step{{"http://example.com/", "a=1; Domain=other.com"}}, "http://other.com/", cookiejar.Context{}, ""},
+		{"parent domain", []step{{"http://sub.example.com/", "a=1; Domain=example.com"}}, "http://x.example.com/", cookiejar.Context{}, "a=1"},
+		{"host-only not to sub", []step{{"http://example.com/", "a=1"}}, "http://sub.example.com/", cookiejar.Context{}, ""},
+		{"suffix not dot-bounded", []step{{"http://example.com/", "a=1; Domain=example.com"}}, "http://badexample.com/", cookiejar.Context{}, ""},
+		{"child domain attr", []step{{"http://example.com/", "a=1; Domain=sub.example.com"}}, "http://sub.example.com/", cookiejar.Context{}, ""},
+		{"ip domain", []step{{"http://127.0.0.1/", "a=1; Domain=0.0.1"}}, "http://10.0.0.1/", cookiejar.Context{}, ""},
+		{"ip partial", []step{{"http://1.2.3.4/", "a=1; Domain=3.4"}}, "http://9.9.3.4/", cookiejar.Context{}, ""},
+		{"__Host- with domain", []step{{"https://example.com/", "__Host-a=1; Secure; Path=/; Domain=example.com"}}, "https://example.com/", cookiejar.Context{}, ""},
+		{"__Host- no secure", []step{{"https://example.com/", "__Host-a=1; Path=/"}}, "https://example.com/", cookiejar.Context{}, ""},
+		{"__host- lowercase", []step{{"https://example.com/", "__host-a=1; Path=/"}}, "https://example.com/", cookiejar.Context{}, ""},
+		{"__Secure- from http", []step{{"http://example.com/", "__Secure-a=1; Secure"}}, "https://example.com/", cookiejar.Context{}, ""},
+		{"__Host- in value (nameless)", []step{{"https://example.com/", "=__Host-a=1"}}, "https://example.com/", cookiejar.Context{}, ""},
+		{"nameless __Secure-", []step{{"http://example.com/", "__Secure-a"}}, "http://example.com/", cookiejar.Context{}, ""},
+		{"secure not over http", []step{{"https://example.com/", "a=1; Secure"}}, "http://example.com/", cookiejar.Context{}, ""},
+		{"secure from http refused", []step{{"http://example.com/", "a=1; Secure"}}, "https://example.com/", cookiejar.Context{}, ""},
+		{"leave secure alone", []step{{"https://example.com/", "a=1; Secure; Path=/"}, {"http://example.com/", "a=2; Path=/"}}, "https://example.com/", cookiejar.Context{}, "a=1"},
+		{"leave secure alone subpath", []step{{"https://example.com/", "a=1; Secure; Path=/"}, {"http://example.com/x/", "a=2; Path=/x"}}, "https://example.com/x/y", cookiejar.Context{}, "a=1"},
+		{"leave secure alone domain", []step{{"https://example.com/", "a=1; Secure; Domain=example.com"}, {"http://sub.example.com/", "a=2; Domain=example.com"}}, "https://example.com/", cookiejar.Context{}, "a=1"},
+		{"path prefix", []step{{"http://example.com/", "a=1; Path=/foo"}}, "http://example.com/foobar", cookiejar.Context{}, ""},
+		{"path sub", []step{{"http://example.com/", "a=1; Path=/foo"}}, "http://example.com/foo/bar", cookiejar.Context{}, "a=1"},
+		{"httponly from API", []step{{"http://example.com/", "a=1; HttpOnly"}}, "http://example.com/", cookiejar.Context{API: true}, ""},
+		{"strict cross-site", []step{{"https://example.com/", "a=1; SameSite=Strict"}}, "https://example.com/", cookiejar.Context{CrossSite: true, TopLevelNav: true}, ""},
+		{"lax cross-site POST", []step{{"https://example.com/", "a=1; SameSite=Lax"}}, "https://example.com/", cookiejar.Context{CrossSite: true, TopLevelNav: true, UnsafeMethod: true}, ""},
+		{"lax cross-site subresource", []step{{"https://example.com/", "a=1; SameSite=Lax"}}, "https://example.com/", cookiejar.Context{CrossSite: true}, ""},
+		{"none without secure", []step{{"https://example.com/", "a=1; SameSite=None"}}, "https://example.com/", cookiejar.Context{CrossSite: true}, ""},
+		{"trailing dot host", []step{{"http://example.com./", "a=1; Domain=example.com"}}, "http://example.com/", cookiejar.Context{}, ""},
+		{"expired max-age", []step{{"http://example.com/", "a=1"}, {"http://example.com/", "a=2; Max-Age=0"}}, "http://example.com/", cookiejar.Context{}, ""},
+		{"expired negative", []step{{"http://example.com/", "a=1"}, {"http://example.com/", "a=; Max-Age=-1"}}, "http://example.com/", cookiejar.Context{}, ""},
+		{"ctl in value", []step{{"http://example.com/", "a=1\x01"}}, "http://example.com/", cookiejar.Context{}, ""},
+		{"domain case", []step{{"http://EXAMPLE.com/", "a=1; Domain=Example.COM"}}, "http://sub.example.com/", cookiejar.Context{}, "a=1"},
+		{"partitioned no partition", []step{{"https://example.com/", "a=1; Secure; Partitioned; SameSite=None; Path=/"}}, "https://example.com/", cookiejar.Context{Partition: "https://top.example"}, ""},
+		{"idn", []step{{"http://bücher.example/", "a=1; Domain=bücher.example"}}, "http://xn--bcher-kva.example/", cookiejar.Context{}, "a=1"},
+		{"wss secure", []step{{"https://example.com/", "a=1; Secure"}}, "wss://example.com/", cookiejar.Context{}, "a=1"},
+		{"ws not secure", []step{{"https://example.com/", "a=1; Secure"}}, "ws://example.com/", cookiejar.Context{}, ""},
+		{"localhost http secure", []step{{"http://localhost/", "a=1; Secure"}}, "http://localhost/", cookiejar.Context{}, "?"},
+		{"dot only domain", []step{{"http://example.com/", "a=1; Domain=."}}, "http://example.com/", cookiejar.Context{}, "?"},
+		{"empty domain", []step{{"http://example.com/", "a=1; Domain="}}, "http://sub.example.com/", cookiejar.Context{}, ""},
+		{"port ignored", []step{{"http://example.com:8080/", "a=1"}}, "http://example.com:9090/", cookiejar.Context{}, "a=1"},
+		{"psl private github.io", []step{{"https://a.github.io/", "a=1; Domain=github.io"}}, "https://b.github.io/", cookiejar.Context{}, ""},
+		{"host is public suffix itself", []step{{"http://co.uk/", "a=1; Domain=co.uk"}}, "http://x.co.uk/", cookiejar.Context{}, ""},
+	}
+	for _, c := range cases {
+		j := cookiejar.New(nil)
+		for _, s := range c.steps {
+			ctx := cookiejar.Context{}
+			if c.name == "partitioned no partition" {
+				ctx = cookiejar.Context{}
+			}
+			j.SetCookieHeaders(u(s.set), []string{s.hdr}, ctx)
+		}
+		got := j.CookieHeader(u(c.get), c.ctx)
+		if c.want == "?" {
+			t.Logf("%-32s -> %q", c.name, got)
+		} else if got != c.want {
+			t.Errorf("%-32s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}

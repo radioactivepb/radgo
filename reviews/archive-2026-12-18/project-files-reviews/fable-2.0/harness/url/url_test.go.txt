@@ -1,0 +1,131 @@
+package url
+
+import (
+	"bufio"
+	"encoding/json"
+	"math/rand"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+
+	rurl "git.radon.win/radon/radlib-go/v2/net/url"
+)
+
+var frag = []string{"http", "https", "file", "ws", "wss", "ftp", "foo", "data", "javascript", "mailto", "blob", ":", ":", "/", "/", "//", "\\", "?", "#", "@", ".", "..", "%2e", "%2E", "%", "%41", "%zz", "a", "b", "c", "example.com", "EXAMPLE.com", "localhost", "127.0.0.1", "0x7f.1", "1.2.3", "0300.0250.0.1", "4294967295", "4294967296", "[::1]", "[1:2::3:4]", "[::ffff:1.2.3.4]", "[1:2:3:4:5:6:7:8]", "[", "]", "80", "443", "8080", "65536", "0", "00080", " ", "\t", "\n", "é", "ß", "xn--", "xn--bcher-kva", "ｅｘ", "。", "\u00ad", "|", "C:", "c|", "~", "user", "pass", "&", "=", "+", "'", "\"", "<", ">", "`", "{", "}", "^", "\u0000", "\u007f", "😀", "%00", "%25", "%2F", "%5C", ";", ",", "!", "$", "*", "(", ")", "-", "_", "1e3", "0x", "0X10", "09", ".."}
+var bases = []string{"", "http://example.org/a/b?q#f", "file:///C:/dir/x", "about:blank", "foo://host/p/q", "mailto:x@y", "https://u:p@h:8/x/y/../z", "file://host/share/f", "foo:/a/b", "ws://h/", "blob:https://example.org/uuid"}
+var setters = []string{"", "", "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash"}
+
+type tc struct {
+	In   string `json:"i"`
+	Base string `json:"b"`
+	Set  string `json:"s"`
+	Val  string `json:"v"`
+}
+
+func mk(r *rand.Rand, n int) string {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		b.WriteString(frag[r.Intn(len(frag))])
+	}
+	return b.String()
+}
+
+func TestURL(t *testing.T) {
+	seed := int64(1)
+	if s := os.Getenv("SEED"); s != "" {
+		seed, _ = strconv.ParseInt(s, 10, 64)
+	}
+	n := 200000
+	if s := os.Getenv("N"); s != "" {
+		n, _ = strconv.Atoi(s)
+	}
+	r := rand.New(rand.NewSource(seed))
+	var cases []tc
+	f, _ := os.Create("/root/fable/tmp/url-cases.jsonl")
+	w := bufio.NewWriter(f)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	for i := 0; i < n; i++ {
+		c := tc{Base: bases[r.Intn(len(bases))], Set: setters[r.Intn(len(setters))]}
+		switch r.Intn(3) {
+		case 0:
+			c.In = mk(r, 1+r.Intn(8))
+		case 1:
+			c.In = []string{"http", "https", "file", "ws", "foo", "ftp"}[r.Intn(6)] + ":" + []string{"", "/", "//", "///", "\\\\"}[r.Intn(5)] + mk(r, r.Intn(7))
+		default:
+			c.In = []string{"http", "file", "foo"}[r.Intn(3)] + "://" + mk(r, 1+r.Intn(3)) + "/" + mk(r, r.Intn(5))
+		}
+		if c.Set != "" {
+			c.Val = mk(r, r.Intn(4))
+		}
+		cases = append(cases, c)
+		enc.Encode(c)
+	}
+	w.Flush()
+	f.Close()
+	out, err := exec.Command("/opt/node22/bin/node", "run.js", "/root/fable/tmp/url-cases.jsonl").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) != len(cases) {
+		t.Fatalf("lines %d cases %d", len(lines), len(cases))
+	}
+	fails := 0
+	for i, c := range cases {
+		var want string
+		json.Unmarshal([]byte(lines[i]), &want)
+		got := run(c)
+		if strings.Contains(want, "^") || strings.Contains(strings.ToLower(c.In+c.Val), "xn--") || strings.HasPrefix(c.Base, "blob:") || c.Base == "about:blank" || c.Base == "mailto:x@y" {
+			continue
+		}
+		if got != want {
+			fails++
+			if fails <= 60 {
+				t.Errorf("in %q base %q set %s=%q\n  radlib %q\n  node   %q", c.In, c.Base, c.Set, c.Val, got, want)
+			}
+		}
+	}
+	t.Logf("%d cases, %d differences", len(cases), fails)
+}
+
+func run(c tc) string {
+	var u *rurl.URL
+	var err error
+	if c.Base == "" {
+		u, err = rurl.Parse(c.In)
+	} else {
+		var b *rurl.URL
+		b, err = rurl.Parse(c.Base)
+		if err != nil {
+			return "BASEERR"
+		}
+		u, err = rurl.ParseRef(c.In, b)
+	}
+	if err != nil {
+		return "E"
+	}
+	switch c.Set {
+	case "protocol":
+		u.SetProtocol(c.Val)
+	case "username":
+		u.SetUsername(c.Val)
+	case "password":
+		u.SetPassword(c.Val)
+	case "host":
+		u.SetHostPort(c.Val)
+	case "hostname":
+		u.SetHostname(c.Val)
+	case "port":
+		u.SetPort(c.Val)
+	case "pathname":
+		u.SetPathname(c.Val)
+	case "search":
+		u.SetSearch(c.Val)
+	case "hash":
+		u.SetHash(c.Val)
+	}
+	return u.Href() + " | " + u.Origin() + " | " + u.Protocol() + " " + u.HostPort() + " " + u.Hostname() + " " + u.PortString() + " " + u.Pathname() + " " + u.Search() + " " + u.Hash()
+}

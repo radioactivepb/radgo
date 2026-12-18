@@ -1,0 +1,60 @@
+package regex
+
+import (
+	"math/rand"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestBHDiff2(t *testing.T) {
+	g := gen{rand.New(rand.NewSource(11))}
+	bad := 0
+	flagsets := []string{"", "i", "m", "s", "im", "is", "ms", "ims"}
+	for it := 0; it < 150000 && bad < 8; it++ {
+		p := g.pattern()
+		// sprinkle anchors/boundaries
+		switch g.r.Intn(6) {
+		case 0:
+			p = `\b` + p
+		case 1:
+			p = p + `\b`
+		case 2:
+			p = `\B` + p
+		case 3:
+			p = `(?:^|b)` + p + `(?:$|c)`
+		}
+		fl := flagsets[g.r.Intn(len(flagsets))]
+		re, err := Compile(p, fl)
+		gp := p
+		if fl != "" {
+			gp = "(?" + fl + ")" + p
+		}
+		gre, err2 := regexp.Compile(gp)
+		if (err == nil) != (err2 == nil) {
+			t.Logf("compile mismatch %q %q: %v vs %v", p, fl, err, err2)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		for k := 0; k < 4; k++ {
+			var sb strings.Builder
+			for i := g.r.Intn(10); i > 0; i-- {
+				sb.WriteByte("abcdAB \n_"[g.r.Intn(9)])
+			}
+			s := sb.String()
+			got := re.FindStringSubmatchIndex(s)
+			want := gre.FindStringSubmatchIndex(s)
+			ok := len(got) == len(want)
+			for i := 0; ok && i < len(got); i++ {
+				ok = got[i] == want[i]
+			}
+			if !ok {
+				t.Errorf("%q flags %q on %q: got %v want %v", p, fl, s, got, want)
+				bad++
+				break
+			}
+		}
+	}
+}

@@ -1,0 +1,31 @@
+package shape
+
+import "testing"
+
+// P6LIB-1: the walks over attachment chains are not charged to the
+// buffer's work budget (upstream HarfBuzz charges both: GPOS.hh
+// propagate_attachment_offsets and MarkArray.hh resolve_cross_offset), so
+// a hostile font makes GPOS quadratic in the text length.
+func TestFableP6ResolveCrossOffsetCharged(t *testing.T) {
+	const n = 1000
+	b := &buffer{dir: LTR, successful: true, maxOps: 10, pos: make([]glyphPos, n)}
+	for i := 1; i < n; i++ {
+		b.pos[i].chain = -1
+		b.pos[i].attachType = attachTypeCursive
+	}
+	b.resolveCrossOffset(n - 1)
+	if b.successful && b.maxOps == 10 {
+		t.Fatalf("a %d-link cursive walk left maxOps at %d: not charged", n-1, b.maxOps)
+	}
+}
+
+func TestFableP6PropagateAttachmentCharged(t *testing.T) {
+	const n = 30000
+	b := &buffer{dir: LTR, successful: true, maxOps: 10, pos: make([]glyphPos, n)}
+	b.pos[n-1].chain = -(n - 1)
+	b.pos[n-1].attachType = attachTypeMark
+	b.propagateAttachmentOffsets(n-1, maxNestingLevel)
+	if b.successful && b.maxOps == 10 {
+		t.Fatalf("a %d-glyph mark walk left maxOps at %d: not charged", n-1, b.maxOps)
+	}
+}

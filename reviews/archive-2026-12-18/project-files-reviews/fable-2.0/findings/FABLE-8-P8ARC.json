@@ -1,0 +1,13 @@
+[
+ {
+  "id": "P8ARC-1",
+  "repo": "radlib-go",
+  "severity": "low",
+  "labels": [
+   "bug"
+  ],
+  "needs_josh": false,
+  "title": "archive/sevenzip: Writer.Close returns nil on a second call after the first failed (write error swallowed)",
+  "body": "archive/sevenzip/writer.go:819-826: `Close` returns nil at once when `z.done` is set, and it sets `z.done = true` before `closeFolder`, `encodeHeader`, the header write, `bw.Flush` and the start-header write. Any of those failing returns the error once; every later `Close` returns nil, though the archive was never finished (no header, start header all zeros). `finishFile` would report `z.err`, but `Close` never reaches it.\n\n**Trigger:** a destination that fails a write (disk full, closed pipe, network file), then `Close` called a second time, as with `defer z.Close()` after an explicit `if err := z.Close()`, or a retry.\n\n**Impact:** a swallowed write error: the second Close reports success for a broken archive. Other writers in the area (lz4, bzip2) keep returning the error.\n\n**Suggested fix:** in `Close`, `if z.done { return z.err }` (z.err is nil after a successful Close, because the last line sets it from Seek), or set `z.done` only after success.\n\n```go\npackage sevenzip\n\nimport (\n\t\"errors\"\n\t\"io\"\n\t\"testing\"\n)\n\n// failWS accepts Seek but fails every Write.\ntype failWS struct{}\n\nfunc (failWS) Write(p []byte) (int, error)                { return 0, errors.New(\"disk full\") }\nfunc (failWS) Seek(off int64, whence int) (int64, error) { return 0, nil }\n\nvar _ io.WriteSeeker = failWS{}\n\n// TestFableP8ARCCloseTwice: a Close that failed must not be followed by a\n// Close that reports success for an archive that was never written.\nfunc TestFableP8ARCCloseTwice(t *testing.T) {\n\tz, err := NewWriter(failWS{}, nil)\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tw, err := z.Create(&FileHeader{Name: \"a.txt\"})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tw.Write([]byte(\"hello\"))\n\terr1 := z.Close()\n\terr2 := z.Close()\n\tt.Logf(\"first Close: %v; second Close: %v\", err1, err2)\n\tif err1 == nil {\n\t\tt.Fatal(\"first Close reported success on a failing writer\")\n\t}\n\tif err2 == nil {\n\t\tt.Fatal(\"second Close returned nil after the first failed: the write error is swallowed\")\n\t}\n}\n```\n\nCommand: `go test -count=1 -run TestFableP8ARC -v ./archive/sevenzip` (radlib-go v2 7e8dc556)\n\n```\n=== RUN   TestFableP8ARCCloseTwice\n    zz_p8_p8arc_test.go:31: first Close: disk full; second Close: <nil>\n    zz_p8_p8arc_test.go:36: second Close returned nil after the first failed: the write error is swallowed\n--- FAIL: TestFableP8ARCCloseTwice (0.00s)\n```\n"
+ }
+]

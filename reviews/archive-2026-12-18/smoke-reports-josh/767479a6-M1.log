@@ -1,0 +1,325 @@
+$ (cd /Users/tester/Downloads/radtest-2.0/radlib-go && go test -short -count=1 ./...)
+ok  	git.radon.win/radon/radlib-go/v2/app/build	0.972s
+ok  	git.radon.win/radon/radlib-go/v2/app/instance	1.294s
+ok  	git.radon.win/radon/radlib-go/v2/app/pack	0.409s
+ok  	git.radon.win/radon/radlib-go/v2/app/update	0.607s
+ok  	git.radon.win/radon/radlib-go/v2/archive/extract	0.954s
+ok  	git.radon.win/radon/radlib-go/v2/archive/sevenzip	24.553s
+ok  	git.radon.win/radon/radlib-go/v2/archive/squashfs	0.888s
+ok  	git.radon.win/radon/radlib-go/v2/archive/zipx	3.416s
+ok  	git.radon.win/radon/radlib-go/v2/auth/jose	1.329s
+ok  	git.radon.win/radon/radlib-go/v2/auth/jwt	0.265s
+ok  	git.radon.win/radon/radlib-go/v2/auth/oauth2	0.165s
+ok  	git.radon.win/radon/radlib-go/v2/auth/oidc	3.215s
+ok  	git.radon.win/radon/radlib-go/v2/auth/sasl	0.115s
+ok  	git.radon.win/radon/radlib-go/v2/auth/webauthn	0.138s
+ok  	git.radon.win/radon/radlib-go/v2/cad/cleanup	1.201s
+ok  	git.radon.win/radon/radlib-go/v2/cad/drawing	0.126s
+ok  	git.radon.win/radon/radlib-go/v2/cad/dwg	0.383s
+ok  	git.radon.win/radon/radlib-go/v2/cad/dxf	0.247s
+ok  	git.radon.win/radon/radlib-go/v2/cad/internal/arcsweep	0.128s
+ok  	git.radon.win/radon/radlib-go/v2/compress/bcj	0.117s
+ok  	git.radon.win/radon/radlib-go/v2/compress/brotli	4.763s
+ok  	git.radon.win/radon/radlib-go/v2/compress/bsdiff	0.161s
+ok  	git.radon.win/radon/radlib-go/v2/compress/bzip2	1.576s
+ok  	git.radon.win/radon/radlib-go/v2/compress/deflate64	3.100s
+?   	git.radon.win/radon/radlib-go/v2/compress/internal/sais	[no test files]
+?   	git.radon.win/radon/radlib-go/v2/compress/internal/seekable	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/compress/lz4	1.697s
+ok  	git.radon.win/radon/radlib-go/v2/compress/lzma	12.556s
+ok  	git.radon.win/radon/radlib-go/v2/compress/ppmd	10.079s
+ok  	git.radon.win/radon/radlib-go/v2/compress/snappy	0.138s
+ok  	git.radon.win/radon/radlib-go/v2/compress/xz	5.090s
+ok  	git.radon.win/radon/radlib-go/v2/compress/zstd	6.262s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/blake2b	0.163s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305	0.122s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/cose	0.376s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/md4	0.134s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/minisign	0.124s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/ocsp	0.257s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/pkcs12	0.198s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/pkcs8	0.195s
+ok  	git.radon.win/radon/radlib-go/v2/crypto/scrypt	0.305s
+ok  	git.radon.win/radon/radlib-go/v2/doc/docx	0.689s
+ok  	git.radon.win/radon/radlib-go/v2/doc/epub	0.154s
+ok  	git.radon.win/radon/radlib-go/v2/doc/internal/opc	0.133s
+ok  	git.radon.win/radon/radlib-go/v2/doc/markdown	13.939s
+ok  	git.radon.win/radon/radlib-go/v2/doc/odf	0.302s
+ok  	git.radon.win/radon/radlib-go/v2/doc/pdf	5.867s
+ok  	git.radon.win/radon/radlib-go/v2/doc/rtf	0.252s
+ok  	git.radon.win/radon/radlib-go/v2/doc/xlsx	1.802s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/cbor	0.489s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/desktopentry	4.347s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/ics	0.147s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/ini	0.953s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/plist	0.284s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/sqlite	1.427s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/terminfo	0.162s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/toml	0.596s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/urilist	0.144s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/vcard	0.131s
+ok  	git.radon.win/radon/radlib-go/v2/encoding/yaml	4.804s
+ok  	git.radon.win/radon/radlib-go/v2/font/color	0.561s
+ok  	git.radon.win/radon/radlib-go/v2/font/internal/varstore	0.128s
+ok  	git.radon.win/radon/radlib-go/v2/font/outlinetext	9.060s
+ok  	git.radon.win/radon/radlib-go/v2/font/sfnt	4.561s
+ok  	git.radon.win/radon/radlib-go/v2/font/shape	0.190s
+ok  	git.radon.win/radon/radlib-go/v2/font/sysfont	0.177s
+ok  	git.radon.win/radon/radlib-go/v2/font/woff	0.229s
+ok  	git.radon.win/radon/radlib-go/v2/hash/xxhash	0.148s
+ok  	git.radon.win/radon/radlib-go/v2/image/anim	0.121s
+ok  	git.radon.win/radon/radlib-go/v2/image/apng	0.336s
+ok  	git.radon.win/radon/radlib-go/v2/image/avif	7.037s
+ok  	git.radon.win/radon/radlib-go/v2/image/colorspace	0.165s
+ok  	git.radon.win/radon/radlib-go/v2/image/docscan	2.765s
+ok  	git.radon.win/radon/radlib-go/v2/image/exif	0.174s
+ok  	git.radon.win/radon/radlib-go/v2/image/gfx	2.395s
+ok  	git.radon.win/radon/radlib-go/v2/image/gifanim	0.289s
+ok  	git.radon.win/radon/radlib-go/v2/image/icc	5.679s
+ok  	git.radon.win/radon/radlib-go/v2/image/iptc	0.120s
+ok  	git.radon.win/radon/radlib-go/v2/image/jpegmeta	0.126s
+ok  	git.radon.win/radon/radlib-go/v2/image/meta	0.345s
+ok  	git.radon.win/radon/radlib-go/v2/image/qr	0.338s
+ok  	git.radon.win/radon/radlib-go/v2/image/sixel	0.130s
+ok  	git.radon.win/radon/radlib-go/v2/image/svg	7.371s
+ok  	git.radon.win/radon/radlib-go/v2/image/vectorize	6.464s
+ok  	git.radon.win/radon/radlib-go/v2/image/webp	0.247s
+ok  	git.radon.win/radon/radlib-go/v2/image/xcursor	0.305s
+ok  	git.radon.win/radon/radlib-go/v2/image/xmp	0.194s
+ok  	git.radon.win/radon/radlib-go/v2/internal/apicompat	1.196s
+ok  	git.radon.win/radon/radlib-go/v2/internal/deadline	0.133s
+?   	git.radon.win/radon/radlib-go/v2/internal/docgen/fixmd	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/internal/errs	0.106s
+ok  	git.radon.win/radon/radlib-go/v2/internal/lzmaopt	0.105s
+ok  	git.radon.win/radon/radlib-go/v2/internal/ppmdopt	0.110s
+?   	git.radon.win/radon/radlib-go/v2/internal/rtable	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/container/btree	0.115s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonc	0.108s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonpatch	0.111s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/jsonpointer	0.116s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/encoding/msgpack	0.121s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/font/fontconfig	0.113s [no tests to run]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/font/fontset	0.115s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/image/bmp	0.111s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/image/gfx/displaylist	0.112s [no tests to run]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/image/ico	0.112s
+?   	git.radon.win/radon/radlib-go/v2/internal/sketch/image/incremental	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/math/geom	0.122s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/net/httpencoding	0.129s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/script/js	0.110s [no tests to run]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/script/js/parser	0.111s [no tests to run]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/storage/lru	0.103s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/text/diff	0.102s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/text/glob	0.104s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/text/semver	0.102s
+?   	git.radon.win/radon/radlib-go/v2/internal/sketch/web/csp	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/web/dom	0.104s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/web/eventloop	0.100s
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/web/layout	0.109s
+?   	git.radon.win/radon/radlib-go/v2/internal/sketch/web/layout/internal/fontset	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt	0.114s
+?   	git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/cmd/wptimport	[no test files]
+?   	git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/internal/wptfile	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/server	0.114s
+ok  	git.radon.win/radon/radlib-go/v2/internal/testutil	3.157s
+?   	git.radon.win/radon/radlib-go/v2/internal/ucd	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/internal/utf8g	0.134s
+ok  	git.radon.win/radon/radlib-go/v2/intl/collate	0.796s
+ok  	git.radon.win/radon/radlib-go/v2/intl/datetime	5.503s
+ok  	git.radon.win/radon/radlib-go/v2/intl/displaynames	0.359s
+ok  	git.radon.win/radon/radlib-go/v2/intl/duration	0.928s
+ok  	git.radon.win/radon/radlib-go/v2/intl/internal/cldrdata	1.490s
+?   	git.radon.win/radon/radlib-go/v2/intl/internal/cldrgen	[no test files]
+?   	git.radon.win/radon/radlib-go/v2/intl/internal/icuhook	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/intl/list	0.161s
+ok  	git.radon.win/radon/radlib-go/v2/intl/locale	0.432s
+ok  	git.radon.win/radon/radlib-go/v2/intl/message	0.279s
+ok  	git.radon.win/radon/radlib-go/v2/intl/number	1.329s
+ok  	git.radon.win/radon/radlib-go/v2/intl/plural	0.120s
+ok  	git.radon.win/radon/radlib-go/v2/intl/reltime	0.185s
+ok  	git.radon.win/radon/radlib-go/v2/media	0.122s
+?   	git.radon.win/radon/radlib-go/v2/media/internal/pktdur	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/media/matroska	0.317s
+ok  	git.radon.win/radon/radlib-go/v2/media/mp4	0.570s
+ok  	git.radon.win/radon/radlib-go/v2/media/ogg	0.594s
+ok  	git.radon.win/radon/radlib-go/v2/net/altsvc	0.125s
+ok  	git.radon.win/radon/radlib-go/v2/net/bloburl	0.116s
+ok  	git.radon.win/radon/radlib-go/v2/net/cookiejar	0.702s
+ok  	git.radon.win/radon/radlib-go/v2/net/dataurl	0.118s
+ok  	git.radon.win/radon/radlib-go/v2/net/dnsmsg	0.120s
+ok  	git.radon.win/radon/radlib-go/v2/net/doh	0.180s
+ok  	git.radon.win/radon/radlib-go/v2/net/dtls	5.306s
+ok  	git.radon.win/radon/radlib-go/v2/net/ftp	0.195s
+ok  	git.radon.win/radon/radlib-go/v2/net/hpack	0.143s
+ok  	git.radon.win/radon/radlib-go/v2/net/http3	0.153s
+ok  	git.radon.win/radon/radlib-go/v2/net/httpcache	0.296s
+ok  	git.radon.win/radon/radlib-go/v2/net/ice	3.877s
+ok  	git.radon.win/radon/radlib-go/v2/net/idna	0.142s
+ok  	git.radon.win/radon/radlib-go/v2/net/mdns	1.613s
+ok  	git.radon.win/radon/radlib-go/v2/net/mimesniff	0.108s
+ok  	git.radon.win/radon/radlib-go/v2/net/netrc	0.109s
+ok  	git.radon.win/radon/radlib-go/v2/net/ntlm	0.108s
+ok  	git.radon.win/radon/radlib-go/v2/net/psl	0.129s
+ok  	git.radon.win/radon/radlib-go/v2/net/punycode	0.115s
+ok  	git.radon.win/radon/radlib-go/v2/net/qpack	0.658s
+ok  	git.radon.win/radon/radlib-go/v2/net/quic	0.474s
+ok  	git.radon.win/radon/radlib-go/v2/net/rtcp	0.115s
+ok  	git.radon.win/radon/radlib-go/v2/net/rtp	0.110s
+ok  	git.radon.win/radon/radlib-go/v2/net/sftp	0.119s
+ok  	git.radon.win/radon/radlib-go/v2/net/socks	0.128s
+ok  	git.radon.win/radon/radlib-go/v2/net/srtp	0.120s
+ok  	git.radon.win/radon/radlib-go/v2/net/sse	0.509s
+ok  	git.radon.win/radon/radlib-go/v2/net/ssh	2.331s
+ok  	git.radon.win/radon/radlib-go/v2/net/stun	0.272s
+ok  	git.radon.win/radon/radlib-go/v2/net/turn	0.898s
+ok  	git.radon.win/radon/radlib-go/v2/net/url	0.139s
+ok  	git.radon.win/radon/radlib-go/v2/net/websocket	0.650s
+ok  	git.radon.win/radon/radlib-go/v2/script/js/ast	0.107s
+ok  	git.radon.win/radon/radlib-go/v2/storage/kv	2.336s
+ok  	git.radon.win/radon/radlib-go/v2/sys/assoc	0.103s
+ok  	git.radon.win/radon/radlib-go/v2/sys/autostart	0.118s
+ok  	git.radon.win/radon/radlib-go/v2/sys/dbus	2.546s
+ok  	git.radon.win/radon/radlib-go/v2/sys/dirs	0.122s
+ok  	git.radon.win/radon/radlib-go/v2/sys/ffi	0.127s
+?   	git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink	[no test files]
+?   	git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink/internal/run386	[no test files]
+?   	git.radon.win/radon/radlib-go/v2/sys/ffi/internal/dl	[no test files]
+ok  	git.radon.win/radon/radlib-go/v2/sys/fileop	1.024s
+ok  	git.radon.win/radon/radlib-go/v2/sys/fswatch	10.684s
+ok  	git.radon.win/radon/radlib-go/v2/sys/hotkey	0.112s
+ok  	git.radon.win/radon/radlib-go/v2/sys/idle	0.102s
+ok  	git.radon.win/radon/radlib-go/v2/sys/keyring	0.166s
+ok  	git.radon.win/radon/radlib-go/v2/sys/mpris	0.114s
+ok  	git.radon.win/radon/radlib-go/v2/sys/netmon	0.112s
+ok  	git.radon.win/radon/radlib-go/v2/sys/notify	0.112s [no tests to run]
+ok  	git.radon.win/radon/radlib-go/v2/sys/objc	1.126s
+ok  	git.radon.win/radon/radlib-go/v2/sys/portal	0.126s
+ok  	git.radon.win/radon/radlib-go/v2/sys/power	0.167s
+--- FAIL: TestStartNoCtty (0.01s)
+    pty_test.go:125: output "tty\nctty\n"
+panic: test timed out after 10m0s
+	running tests:
+		TestForegroundPgrp (10m0s)
+
+goroutine 26 [running]:
+testing.(*M).startAlarm.func1()
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2802 +0x2cc
+created by time.goFunc
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/time/sleep.go:215 +0x38
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0x4d350bb9a008, {0x104adbb5e?, 0x143ce49804a8f650?}, 0x104c436a0)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2109 +0x3bc
+testing.runTests.func1(0x4d350bb9a008)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2585 +0x40
+testing.tRunner(0x4d350bb9a008, 0x4d350baeac48)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2036 +0xc4
+testing.runTests({0x104adfd2e, 0x20}, {0x104ae21d0, 0x28}, 0x4d350ba72108, {0x104c6a080, 0x6, 0x6}, {0x8080808080307503?, 0x104adad1d?, ...})
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2583 +0x3f0
+testing.(*M).Run(0x4d350baee460)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2443 +0x578
+main.main()
+	_testmain.go:58 +0x80
+
+goroutine 25 [syscall]:
+syscall.syscalln(0x104a46db0, {0x4d350baebcd8, 0x6, 0x6})
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/runtime/sys_darwin.go:38 +0x20
+syscall.syscall6(0x10baebd48?, 0x12d8bd188?, 0x106d577f0?, 0x90?, 0x4d350bb00008?, 0x4d350bb28480?, 0x4d350baebd78?)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/syscall/syscall_darwin.go:407 +0x28
+syscall.wait4(0x4d350baebda8?, 0x104a5861c?, 0x90?, 0x104c3b440?)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/syscall/zsyscall_darwin_arm64.go:44 +0x4c
+syscall.Wait4(0x1?, 0x4d350baebde4, 0x1?, 0x0?)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/syscall/syscall_bsd.go:144 +0x28
+os.(*Process).pidWait.func1(...)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/os/exec_unix.go:64
+os.ignoringEINTR2[...](...)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/os/file_posix.go:273
+os.(*Process).pidWait(0x4d350bb36240)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/os/exec_unix.go:63 +0x9c
+os.(*Process).wait(0x4d350baebe98?)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/os/exec_unix.go:28 +0x24
+os.(*Process).Wait(...)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/os/exec.go:346
+os/exec.(*Cmd).Wait(0x4d350bb34820)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/os/exec/exec.go:930 +0x38
+git.radon.win/radon/radlib-go/v2/sys/pty.TestForegroundPgrp(0x4d350bb226c8)
+	/Users/tester/Downloads/radtest-2.0/radlib-go/sys/pty/pty_test.go:170 +0x180
+testing.tRunner(0x4d350bb226c8, 0x104c436a0)
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2036 +0xc4
+created by testing.(*T).Run in goroutine 1
+	/Users/tester/Downloads/radtest-2.0/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.12.darwin-arm64/src/testing/testing.go:2101 +0x3a8
+FAIL	git.radon.win/radon/radlib-go/v2/sys/pty	600.119s
+ok  	git.radon.win/radon/radlib-go/v2/sys/serial	0.124s
+ok  	git.radon.win/radon/radlib-go/v2/sys/trash	0.111s [no tests to run]
+ok  	git.radon.win/radon/radlib-go/v2/sys/tray	0.100s [no tests to run]
+ok  	git.radon.win/radon/radlib-go/v2/sys/win32	0.108s
+ok  	git.radon.win/radon/radlib-go/v2/text/buffer	0.723s
+ok  	git.radon.win/radon/radlib-go/v2/text/fts	1.117s
+ok  	git.radon.win/radon/radlib-go/v2/text/fuzzy	1.292s
+ok  	git.radon.win/radon/radlib-go/v2/text/highlight	0.902s
+ok  	git.radon.win/radon/radlib-go/v2/text/highlight/grammars	0.347s
+ok  	git.radon.win/radon/radlib-go/v2/text/highlight/themes	0.143s
+ok  	git.radon.win/radon/radlib-go/v2/text/hyphen	0.278s
+ok  	git.radon.win/radon/radlib-go/v2/text/hyphen/patterns	1.017s
+ok  	git.radon.win/radon/radlib-go/v2/text/intern	0.108s
+ok  	git.radon.win/radon/radlib-go/v2/text/ocr	0.294s
+ok  	git.radon.win/radon/radlib-go/v2/text/regex	18.180s
+ok  	git.radon.win/radon/radlib-go/v2/text/spell	0.442s
+ok  	git.radon.win/radon/radlib-go/v2/text/textenc	1.174s
+ok  	git.radon.win/radon/radlib-go/v2/text/vt	1.340s
+ok  	git.radon.win/radon/radlib-go/v2/text/vt/keys	0.111s
+ok  	git.radon.win/radon/radlib-go/v2/unicode/bidi	0.912s
+ok  	git.radon.win/radon/radlib-go/v2/unicode/linebreak	0.122s
+ok  	git.radon.win/radon/radlib-go/v2/unicode/norm	0.319s
+ok  	git.radon.win/radon/radlib-go/v2/unicode/segment	0.988s
+ok  	git.radon.win/radon/radlib-go/v2/unicode/width	0.116s
+ok  	git.radon.win/radon/radlib-go/v2/video/av1	1.656s
+ok  	git.radon.win/radon/radlib-go/v2/web/css	0.175s
+ok  	git.radon.win/radon/radlib-go/v2/web/css/cascade	1.622s
+ok  	git.radon.win/radon/radlib-go/v2/web/css/media	0.132s
+ok  	git.radon.win/radon/radlib-go/v2/web/css/property	0.236s
+ok  	git.radon.win/radon/radlib-go/v2/web/css/selector	0.304s
+ok  	git.radon.win/radon/radlib-go/v2/web/fetch	0.115s
+ok  	git.radon.win/radon/radlib-go/v2/web/html	0.993s
+ok  	git.radon.win/radon/radlib-go/v2/web/origin	0.125s
+ok  	git.radon.win/radon/radlib-go/v2/web/sri	0.114s
+FAIL
+[exit 1]
+$ (cd /Users/tester/Downloads/radtest-2.0/radui-go && go test -short -count=1 ./...)
+ok  	git.radon.win/radon/radui-go/v2/a11y	0.242s
+ok  	git.radon.win/radon/radui-go/v2/apps/notes	0.858s
+ok  	git.radon.win/radon/radui-go/v2/apps/notes/brand	0.175s
+?   	git.radon.win/radon/radui-go/v2/examples/demo	[no test files]
+ok  	git.radon.win/radon/radui-go/v2/examples/desktop-smoke	0.246s
+?   	git.radon.win/radon/radui-go/v2/examples/gfxdemo	[no test files]
+ok  	git.radon.win/radon/radui-go/v2/examples/widgets	0.395s
+ok  	git.radon.win/radon/radui-go/v2/gfx	0.195s
+ok  	git.radon.win/radon/radui-go/v2/gfx/internal/genalias	0.153s
+ok  	git.radon.win/radon/radui-go/v2/gfx/pdfcanvas	0.398s
+?   	git.radon.win/radon/radui-go/v2/internal/docgen/fixmd	[no test files]
+ok  	git.radon.win/radon/radui-go/v2/internal/ibus	0.180s
+?   	git.radon.win/radon/radui-go/v2/internal/ibus/ibustest	[no test files]
+ok  	git.radon.win/radon/radui-go/v2/internal/peercred	0.143s
+?   	git.radon.win/radon/radui-go/v2/internal/testfont	[no test files]
+?   	git.radon.win/radon/radui-go/v2/internal/testfont/testtheme	[no test files]
+ok  	git.radon.win/radon/radui-go/v2/internal/testutil	0.263s
+ok  	git.radon.win/radon/radui-go/v2/internal/x11	3.017s
+?   	git.radon.win/radon/radui-go/v2/internal/x11/x11test	[no test files]
+ok  	git.radon.win/radon/radui-go/v2/platform/darwin	0.134s
+ok  	git.radon.win/radon/radui-go/v2/platform/wayland	0.294s
+ok  	git.radon.win/radon/radui-go/v2/platform/wayland/staging	0.107s
+ok  	git.radon.win/radon/radui-go/v2/platform/wayland/xkb	0.154s
+ok  	git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose	0.108s
+ok  	git.radon.win/radon/radui-go/v2/text	2.221s
+--- FAIL: TestWordDragAfterTextChange (0.00s)
+    bughunt_f2_test.go:108: text "hello wonderful ", want empty
+FAIL
+FAIL	git.radon.win/radon/radui-go/v2/widget	20.032s
+ok  	git.radon.win/radon/radui-go/v2/widget/icon	0.193s
+?   	git.radon.win/radon/radui-go/v2/widget/internal/icons	[no test files]
+ok  	git.radon.win/radon/radui-go/v2/widget/pdfexport	0.221s
+ok  	git.radon.win/radon/radui-go/v2/widget/spellcheck	0.222s
+ok  	git.radon.win/radon/radui-go/v2/widget/syntax	0.242s
+ok  	git.radon.win/radon/radui-go/v2/window	0.234s
+FAIL
+[exit 1]

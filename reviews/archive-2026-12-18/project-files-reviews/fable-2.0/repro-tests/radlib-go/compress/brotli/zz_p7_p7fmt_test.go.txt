@@ -1,0 +1,84 @@
+package brotli
+
+import (
+	"io"
+	"os"
+	"testing"
+)
+
+// p7Stream synthesizes a Brotli stream whose single meta-block holds only
+// commands that insert nothing and copy a dictionary word cut to nothing
+// (4-byte word, transform 34 "omit first 4"). Each command costs 14 bits
+// and produces no output, so the insert-and-copy block count, which
+// starts at 1<<28 when there is one block type, runs out.
+type p7Stream struct {
+	acc  uint64
+	n    uint
+	head bool
+	cmds int64
+}
+
+func (s *p7Stream) put(v uint64, n uint) { s.acc |= v << s.n; s.n += n }
+
+func (s *p7Stream) ReadByte() (byte, error) {
+	if !s.head {
+		s.head = true
+		s.put(0, 1)  // WBITS 16
+		s.put(1, 1)  // ISLAST
+		s.put(0, 1)  // not empty
+		s.put(0, 2)  // MNIBBLES 4
+		s.put(0, 16) // MLEN 1
+		s.put(0, 3)  // one block type per category
+		s.put(0, 6)  // NPOSTFIX, NDIRECT
+		s.put(0, 2)  // context mode
+		s.put(0, 2)  // NTREES literal, distance
+		s.put(1, 2)  // literal code: simple, 1 symbol
+		s.put(0, 2)
+		s.put(0, 8)
+	}
+	if s.n < 8 && s.cmds == 0 {
+		s.cmds = -1
+		s.put(1, 2) // command code: simple, 1 symbol: 130 (insert 0, copy 4, explicit distance)
+		s.put(0, 2)
+		s.put(130, 10)
+		s.put(1, 2) // distance code: simple, 1 symbol: 42 (14 extra bits)
+		s.put(0, 2)
+		s.put(42, 6)
+		s.cmds = 1
+	}
+	for s.n < 8 {
+		if s.cmds > 1<<28+16 {
+			return 0, io.EOF
+		}
+		s.put(2052, 14) // distance 34817 = word 0 of length 4 with transform 34
+		s.cmds++
+	}
+	b := byte(s.acc)
+	s.acc >>= 8
+	s.n -= 8
+	return b, nil
+}
+
+func (s *p7Stream) Read(p []byte) (int, error) {
+	for i := range p {
+		b, err := s.ReadByte()
+		if err != nil {
+			return i, err
+		}
+		p[i] = b
+	}
+	return len(p), nil
+}
+
+// The decoder goroutine panics (index out of range in bitReader.decode,
+// reached from switchBlock with the empty block-type code), which ends
+// the whole process: no caller can recover it. Takes about a minute and
+// about 470 MB of synthesized input.
+func TestP7BlockCountRunsOut(t *testing.T) {
+	if os.Getenv("P7_SLOW") == "" {
+		t.Skip("set P7_SLOW=1 (about a minute)")
+	}
+	r := NewReader(&p7Stream{})
+	n, err := io.Copy(io.Discard, r)
+	t.Logf("n=%d err=%v", n, err)
+}

@@ -1,0 +1,92 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/v2/window"
+	"math"
+	"testing"
+)
+
+var fableLocales = []string{"en-US", "en-IN", "de-DE", "de-CH", "fr-FR", "sv-SE", "ar-EG", "fa-IR", "hi-IN", "bn-BD", "he-IL", "ja-JP", "tok"}
+
+// TestFableSpinLocaleRoundTrip: what a locale SpinBox shows must read back
+// as the same value when the field is committed unchanged.
+func TestFableSpinLocaleRoundTrip(t *testing.T) {
+	vals := []float64{0, 1, -1, 7.5, -7.5, 12, 123, 1234, -1234, 12345, 123456, 1234567, -1234567.25, 0.5, -0.5, 0.25, 999.999, 1000, 1000000, 12345678.125, 1e9, 1.5e12, 0.001, -0.001, 3.14, 100, 1e15, 65535}
+	bad := 0
+	for _, tag := range fableLocales {
+		for _, dec := range []int{0, 1, 2, 3} {
+			sf := newSpinFmt(tag, dec)
+			if sf == nil {
+				continue
+			}
+			p := math.Pow(10, float64(dec))
+			for _, v := range vals {
+				want := math.Round(v*p) / p
+				text := sf.format(want)
+				got, ok := sf.parse(text)
+				if !ok || got != want {
+					bad++
+					if bad <= 40 {
+						t.Errorf("%s decimals %d: %v shows as %q, reads back as %v (ok=%v)", tag, dec, want, text, got, ok)
+					}
+				}
+			}
+		}
+	}
+	if bad > 0 {
+		t.Logf("%d failures", bad)
+	}
+}
+
+// TestFablePasswordPreeditPaint: an input method's preedit in a password
+// field whose caret is at the end of the text must not crash Paint.
+func TestFablePasswordPreeditPaint(t *testing.T) {
+	f := NewPasswordField("password")
+	r, host := newTestRoot(t, 200, 40, f)
+	r.SetFocus(f)
+	typeText(r, "abc")
+	r.Handle(window.IMEEvent{Preedit: "x", CursorBegin: 1, CursorEnd: 1})
+	defer func() {
+		if p := recover(); p != nil {
+			t.Fatalf("Paint panicked with a preedit in a password field: %v", p)
+		}
+	}()
+	r.Layout()
+	r.Paint(host.Framebuffer())
+}
+
+// TestFableDragWordAfterEdit: a double-click that is still held selects by
+// words; when the text changes under it (a key press, or the program's
+// SetText) the next pointer move must not put the selection past the text.
+func TestFableDragWordAfterEdit(t *testing.T) {
+	f := NewTextField("")
+	r, host := newTestRoot(t, 300, 40, f)
+	f.SetText("hello wonderful world")
+	r.Layout()
+	x, y := 120.0, 20.0
+	move(r, x, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y}) // double-click, held
+	a, b := f.Selection()
+	if a == b {
+		t.Skipf("double-click selected nothing (%d,%d)", a, b)
+	}
+	press(r, window.KeyA, window.ModCtrl) // select all
+	press(r, window.KeyBackspace, 0)      // and delete: the text is now empty
+	if f.Text() != "" {
+		t.Fatalf("text %q, want empty", f.Text())
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			t.Fatalf("panic after the text changed during a word drag: %v", p)
+		}
+	}()
+	move(r, 5, y) // drag left of the word that was double-clicked
+	if s, e := f.Selection(); e > len(f.Text()) {
+		t.Errorf("selection %d,%d is past the end of the %d-byte text", s, e, len(f.Text()))
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: 5, Y: y})
+	r.Layout()
+	r.Paint(host.Framebuffer())
+}

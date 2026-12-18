@@ -1,0 +1,60 @@
+package zzfmt
+
+import (
+	"encoding/csv"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radlib-go/v2/doc/odf"
+	"git.radon.win/radon/radlib-go/v2/doc/rtf"
+	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
+)
+
+func TestDocDump(t *testing.T) {
+	fs, _ := filepath.Glob("/root/work/fmt/corp/doc/*")
+	for _, f := range fs {
+		var d *docx.Document
+		var err error
+		var grid [][]string
+		switch filepath.Ext(f) {
+		case ".docx":
+			d, err = docx.ReadFile(f, nil)
+		case ".odt":
+			d, err = odf.ReadTextFile(f, nil)
+		case ".rtf":
+			d, err = rtf.ReadFile(f, nil)
+		case ".xlsx":
+			var wb *xlsx.Workbook
+			wb, err = xlsx.OpenFile(f, nil)
+			if err == nil {
+				grid, err = wb.Sheets[0].ReadAll()
+				wb.Close()
+			}
+		case ".ods":
+			var s *odf.Spreadsheet
+			s, err = odf.ReadSpreadsheetFile(f, nil)
+			if err == nil {
+				grid = s.Sheets[0].Strings()
+			}
+		default:
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		if d != nil {
+			os.WriteFile(f+".txt", []byte(d.Text()), 0o644)
+		} else {
+			o, _ := os.Create(f + ".out.csv")
+			w := csv.NewWriter(o)
+			w.WriteAll(grid)
+			w.Flush()
+			o.Close()
+		}
+	}
+	_ = strings.TrimSpace
+}

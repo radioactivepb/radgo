@@ -1,0 +1,18 @@
+# P7FMT notes (worktree /root/work/p7fmt-wt, d1eb9e4f)
+- yaml scanner.go+parser.go read. FINDING P7FMT-1 (medium): scanPlainScalar tab-in-indentation lookahead quadratic (scanner.go ~1290): N spaces+"a: b\n"+N tabs; 80KB=1.1s, 4x per 2x. Probe test in encoding/yaml/zz_p7_p7fmt_test.go.
+- low/suspected: flow depth 999 x tokens: 13 s/MB linear (staleSimpleKeys per fetchMore).
+- toml parse/decode/record/metadata read: FINDING P7FMT-3 low: int -> float32 not exact (decode.go int64 case, 16777217). ini read: FINDING P7FMT-2 medium: Unmarshal into map quadratic (marshal.go decodeSection/setKey scan all keys per unique key), 629KB=25.7s. vcard read: FINDING P7FMT-4 low sec: v4 param lone CR raw (encode.go paramValue). ics read clean. urilist clean. desktopentry: FINDING P7FMT-5 low sec: key/group/Action.ID/locale newline injection in WriteTo.
+- tests written: encoding/{yaml,ini,toml,vcard,desktopentry}/zz_p7_p7fmt_test.go in worktree (probe form; to tidy into repro)
+- TODO: compress inner loops; doc/image writers
+- compress: snappy, lz4 block+frame next(), bzip2 (writer only), bsdiff read: clean (bsdiff growth documented).
+- lzma decoder.go+reader.go read. FINDING P7FMT-6 medium: window.valid int(dist) on 32-bit -> panic getByte after >2GiB output (test compress/lzma/zz_p7_p7fmt_test.go, GOARCH=386 fails). FINDING P7FMT-7 medium needs_josh: lzma/xz reader window grows to header dict size (<=2GiB) with output, no cap option; 14KB -> 128MiB held (same test file).
+- TODO: xz.go, zstd.go, brotli.go, ppmd, bcj; doc/image writers
+- xz.go read: suspect Read(p empty) infinite loop (xz Reader.Read loops when inner returns 0,nil) -> test with Read(nil) harness across compress readers. zstd.go, bitread.go, dict.go, seekable reader read: clean.
+- brotli.go read. FINDING P7FMT-8 medium: metaBlock: block count 1<<28 for single block type runs out via zero-output dictionary commands (transform 34 on 4-byte word, 14 bits each, ~470MB input) -> switchBlock decodes empty typeCode -> index panic in decoder goroutine (process crash). Test compress/brotli/zz_p7_p7fmt_test.go P7_SLOW=1, 25 s, confirmed.
+- TODO: ppmd, bcj, deflate64 (pass 3 read), Read(nil) harness, doc/image writers
+- bcj read clean. ppmd decode.go read (model*.go, codec8 not read; fuzz 50s each running -> /root/work/p7tmp/fz{1,2}.log). FINDING P7FMT-9 low: xz Reader.Read(empty p) spins forever (xz.go Read loop; test internal/zzp7/zz_p7_test.go -> move to compress/xz).
+- TODO: doc/ and image/ writers
+- doc writers read: pdf wimage/writer/canvas/woutline/wfont, docx write, xlsx write, epub write; image: qr render, iptc encode, xmp marshal. FINDING P7FMT-10 low: pdf Writer.Image width*height*ncomp overflow -> makeslice panic (Uniform; 386 big images).
+- Final repro tests written in worktree (all fail as intended): yaml, ini, toml, vcard, desktopentry, xz, pdf, lzma(2; one 386), brotli (P7_SLOW=1).
+- TODO: spot-check fixes, write REPORT-7-P7FMT.md, findings/FABLE-7-P7FMT.json, copy repro-tests, remove worktree.
+- DONE: outputs written (REPORT-7-P7FMT.md, findings/FABLE-7-P7FMT.json, repro-tests); worktree removed.

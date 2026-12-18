@@ -1,0 +1,136 @@
+package text_test
+
+import (
+	"math"
+	"math/rand"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radui-go/v2/internal/testfont"
+	"git.radon.win/radon/radui-go/v2/text"
+)
+
+func r2s(r *rand.Rand, rtl bool) string {
+	al := []string{"a", "b", "W", "i", " ", " ", "  ", "\n", "\t", "é", "e\u0301", "-", "word", "longerword", ".", ",", "1", "23", "\u00a0", "/", "😀", "\r\n", "\u2028", "fi", "(", ")"}
+	if rtl {
+		al = append(al, "א", "בג", "ש", "ا", "لا", "م", "א", "ב")
+	}
+	if r.Intn(8) == 0 {
+		al = append(al, "\xff", "\xe2\x82", "\r", "\x00", "\u2029", "\v")
+	}
+	var sb strings.Builder
+	for i := r.Intn(25); i > 0; i-- {
+		sb.WriteString(al[r.Intn(len(al))])
+	}
+	return sb.String()
+}
+
+func TestR2Layout(t *testing.T) {
+	fs, err := testfont.Fonts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := 0
+	fail := func(f string, a ...any) {
+		bad++
+		if bad < 25 {
+			t.Errorf(f, a...)
+		}
+	}
+	for seed := 0; seed < 60000 && bad < 25; seed++ {
+		r := rand.New(rand.NewSource(int64(seed)))
+		rtl := r.Intn(3) == 0
+		s := r2s(r, rtl)
+		size := []float64{12, 14, 9.5}[r.Intn(3)]
+		f := text.NewFace(size, fs.Regular...)
+		o := text.Options{}
+		if r.Intn(3) > 0 {
+			o.MaxWidth = []float64{1, 5, 20, 40, 80, 150, 0.5, 33.3}[r.Intn(8)]
+		}
+		o.Align = text.Align(r.Intn(4))
+		if r.Intn(6) == 0 {
+			o.Truncate = true
+		}
+		func() {
+			defer func() {
+				if v := recover(); v != nil {
+					fail("seed %d %q %+v: panic %v", seed, s, o, v)
+				}
+			}()
+			l := f.Layout(s, o)
+			if len(l.Lines) == 0 {
+				fail("seed %d %q: no lines", seed, s)
+				return
+			}
+			if !o.Truncate && l.Text != s {
+				fail("seed %d %q: Text changed to %q", seed, s, l.Text)
+			}
+			pos := 0
+			for k, ln := range l.Lines {
+				if ln.Start != pos || ln.End < ln.Start {
+					fail("seed %d %q %+v: line %d is %d..%d, previous ended %d", seed, s, o, k, ln.Start, ln.End, pos)
+					return
+				}
+				pos = ln.End
+				le := l.LineEnd(k)
+				if le < ln.Start || le > ln.End {
+					fail("seed %d %q: LineEnd(%d)=%d outside %d..%d", seed, s, k, le, ln.Start, ln.End)
+					return
+				}
+				cs := l.LineCarets(k)
+				if len(cs) != le-ln.Start+1 {
+					fail("seed %d %q %+v: LineCarets(%d) has %d, want %d", seed, s, o, k, len(cs), le-ln.Start+1)
+					return
+				}
+				for i, c := range cs {
+					x, top, bot := l.Caret(ln.Start + i)
+					if math.IsNaN(c) {
+						continue
+					}
+					if math.IsInf(c, 0) || math.IsNaN(x) || math.IsInf(x, 0) || bot <= top {
+						fail("seed %d %q %+v: caret %d: %v %v %v %v", seed, s, o, ln.Start+i, c, x, top, bot)
+						return
+					}
+					// Caret agrees with LineCarets, except at a soft wrap where offset belongs to next line
+					if math.Abs(c-x) > 0.01 && !(i == len(cs)-1 && k+1 < len(l.Lines) && le == ln.End) && !(i == 0 && k > 0) {
+						fail("seed %d %q %+v: line %d offset %d: LineCarets %v Caret %v", seed, s, o, k, ln.Start+i, c, x)
+						return
+					}
+					if !rtl && !o.Truncate && !(i == len(cs)-1 && le == ln.End && k+1 < len(l.Lines)) {
+						// LTR: Index of the caret point gives the offset back (or an offset at the same x)
+						y := ln.Y - ln.Ascent/2
+						j := l.Index(c, y)
+						if j != ln.Start+i {
+							if j < ln.Start || j > le || math.IsNaN(cs[j-ln.Start]) || math.Abs(cs[j-ln.Start]-c) > 0.01 {
+								fail("seed %d %q %+v: line %d (%d..%d) Index(%v,%v) = %d, want %d; carets %v", seed, s, o, k, ln.Start, le, c, y, j, ln.Start+i, cs)
+								return
+							}
+						}
+					}
+				}
+				if o.MaxWidth > 0 && ln.Width > o.MaxWidth+0.01 && !o.Truncate {
+					// allowed only if the line is a single cluster/unbreakable: check it has more than one break opportunity is hard; require short
+					vis := l.Text[ln.Start:le]
+					if len([]rune(strings.TrimRight(vis, " \t"))) > 1 && strings.ContainsAny(strings.TrimRight(vis, " \t"), " \t") && !strings.Contains(vis, "\u00a0") {
+						fail("seed %d %q %+v: line %d %q width %v > max", seed, s, o, k, vis, ln.Width)
+						return
+					}
+				}
+			}
+			if pos != len(l.Text) {
+				fail("seed %d %q: lines end at %d of %d", seed, s, pos, len(l.Text))
+			}
+			for _, i := range []int{-5, len(l.Text) + 3} {
+				l.Caret(i)
+			}
+			l.Index(-10, -10)
+			l.Index(1e9, 1e9)
+			l.Index(math.NaN(), math.NaN())
+			if o.Truncate && o.MaxWidth > 0 {
+				if len(l.Lines) != 1 {
+					fail("seed %d %q %+v: truncate gave %d lines", seed, s, o, len(l.Lines))
+				}
+			}
+		}()
+	}
+}

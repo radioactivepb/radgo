@@ -1,0 +1,12 @@
+package main
+
+import "testing"
+
+// An exported interface that gains an unexported method can no longer be
+// implemented outside its package: every external implementer breaks.
+func TestB4InterfaceBecomesSealed(t *testing.T) {
+	r := checkDirs(t, "b4", "")
+	if r.Failing == 0 {
+		t.Fatalf("interface I gained unexported method m (sealed): no break reported; changes: %v", summarize(r))
+	}
+}

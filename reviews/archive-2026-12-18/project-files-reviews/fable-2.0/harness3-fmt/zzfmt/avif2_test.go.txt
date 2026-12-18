@@ -1,0 +1,46 @@
+package zzfmt
+
+import (
+	"bufio"
+	"image"
+	"image/draw"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/image/avif"
+)
+
+func TestAvif2(t *testing.T) {
+	const d = "/root/work/fmt/corp/avif2/"
+	lf, err := os.Open(d + "list.txt")
+	if err != nil {
+		t.Skip()
+	}
+	sc := bufio.NewScanner(lf)
+	for sc.Scan() {
+		name := strings.Fields(sc.Text())[0]
+		data, _ := os.ReadFile(d + name)
+		var dec avif.Decoder
+		img, info, err := dec.DecodeImage(data)
+		if err != nil {
+			t.Errorf("%s: %v", sc.Text(), err)
+			continue
+		}
+		n := image.NewNRGBA64(img.Bounds())
+		draw.Draw(n, n.Bounds(), img, img.Bounds().Min, draw.Src)
+		hdr := []byte(strings.Join([]string{itoa(n.Bounds().Dx()), itoa(n.Bounds().Dy()), itoa(info.BitDepth)}, " ") + "\n")
+		os.WriteFile(d+name+".raw", append(hdr, n.Pix...), 0o644)
+	}
+}
+
+func itoa(i int) string {
+	s := ""
+	for {
+		s = string(rune('0'+i%10)) + s
+		i /= 10
+		if i == 0 {
+			return s
+		}
+	}
+}

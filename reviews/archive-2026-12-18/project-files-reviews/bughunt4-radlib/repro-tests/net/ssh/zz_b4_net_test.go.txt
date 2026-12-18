@@ -1,0 +1,36 @@
+package ssh
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// LoadKnownHosts ignores bufio.Scanner's error: a line over 1 MiB (or any
+// read error) silently ends the file, so every entry after it, including
+// @revoked lines, is dropped and LoadKnownHosts returns nil error.
+func TestB4KnownHostsLongLineDropsRevoked(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	key, err := NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := "# " + strings.Repeat("x", 2<<20) + "\n"
+	data := long + "@revoked * " + MarshalAuthorizedKey(key) + "\n"
+	f := filepath.Join(t.TempDir(), "known_hosts")
+	if err := os.WriteFile(f, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kh, err := LoadKnownHosts(f)
+	if err != nil {
+		t.Logf("LoadKnownHosts reported %v (fixed)", err)
+		return
+	}
+	if err := kh.Check("example.com", 22, key); !errors.Is(err, ErrKeyRevoked) {
+		t.Errorf("LoadKnownHosts returned nil error but dropped the @revoked line after a long line; Check = %v, want ErrKeyRevoked", err)
+	}
+}

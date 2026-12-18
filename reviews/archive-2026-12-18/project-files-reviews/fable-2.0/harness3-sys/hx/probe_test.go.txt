@@ -1,0 +1,38 @@
+package hx
+
+import (
+	"strings"
+	"testing"
+
+	rh "git.radon.win/radon/radlib-go/v2/web/html"
+)
+
+func TestProbe(t *testing.T) {
+	for _, c := range [][2]string{
+		{"template", "<form><form>x"},
+		{"div", "<form><form>x"},
+		{"div", "<template><form><form>x"},
+		{"colgroup", "<noframes><s>\n<th>x"},
+		{"colgroup", "\n<col>"},
+		{"frameset", "</h2><plaintext></plaintext><plaintext><s><th xlink:href=y>yy</rt><br color=red><thead>"},
+		{"frameset", " <frame> x"},
+		{"ul", "<listing>\r\n</noframes><form>"},
+		{"ul", "<listing>\n\nx"},
+		{"ul", "<listing><tbody>\nx"},
+		{"p", "<listing><tr id=x>\n&amp;</listing>"},
+		{"div", "<pre><b>\nx"},
+		{"caption", "y<template><caption><small></ul></col>y<li><th></wbr>"},
+		{"html", "</em>yy<math></main><mtext><template>"},
+	} {
+		ns := rh.ParseFragment(c[1], &rh.Node{Type: rh.ElementNode, Data: c[0], Namespace: rh.HTMLNS})
+		var sb strings.Builder
+		for _, n := range ns {
+			dumpR(n, 0, &sb)
+		}
+		t.Logf("ctx %s %q:\n%s", c[0], c[1], sb.String())
+	}
+	d := rh.ParseString("<!DOCTYPE html><template><form><form>x</template><pre><b>\nx</b></pre><listing><i>\ny")
+	var sb strings.Builder
+	dumpR(d, 0, &sb)
+	t.Log(sb.String())
+}

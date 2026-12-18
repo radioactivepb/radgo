@@ -1,0 +1,174 @@
+package zzfmt
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radlib-go/v2/cad/dxf"
+)
+
+const dxfDir = "/root/work/fmt/corp/dxf/"
+
+func summarize(d *drawing.Drawing) []map[string]any {
+	var out []map[string]any
+	r := func(v float64) float64 { return math.Round(v*1e6) / 1e6 }
+	for _, e := range d.Entities {
+		m := map[string]any{"layer": e.EntityStyle().Layer}
+		switch x := e.(type) {
+		case *drawing.Line:
+			m["t"], m["p"] = "LINE", []float64{r(x.P1.X), r(x.P1.Y), r(x.P2.X), r(x.P2.Y)}
+		case *drawing.Circle:
+			m["t"], m["p"] = "CIRCLE", []float64{r(x.Center.X), r(x.Center.Y), r(x.Radius)}
+		case *drawing.Arc:
+			m["t"], m["p"] = "ARC", []float64{r(x.Center.X), r(x.Center.Y), r(x.Radius), r(x.StartAngle), r(x.EndAngle)}
+		case *drawing.Ellipse:
+			m["t"], m["p"] = "ELLIPSE", []float64{r(x.Center.X), r(x.Center.Y), r(x.MajorAxis.X), r(x.MajorAxis.Y), r(x.Ratio), r(x.StartParam), r(x.EndParam)}
+		case *drawing.Polyline:
+			p := []float64{}
+			for _, v := range x.Vertices {
+				p = append(p, r(v.P.X), r(v.P.Y), r(v.Bulge))
+			}
+			m["t"], m["p"], m["closed"] = "LWPOLYLINE", p, x.Closed
+		case *drawing.Text:
+			m["t"], m["p"], m["s"] = "TEXT", []float64{r(x.Insert.X), r(x.Insert.Y), r(x.Height), r(x.Rotation)}, x.Value
+		case *drawing.Spline:
+			p := []float64{float64(x.Degree)}
+			for _, v := range x.ControlPoints {
+				p = append(p, r(v.X), r(v.Y))
+			}
+			for _, k := range x.Knots {
+				p = append(p, r(k))
+			}
+			m["t"], m["p"], m["closed"] = "SPLINE", p, x.Closed
+		case *drawing.Hatch:
+			p := []float64{}
+			for _, l := range x.Loops {
+				for _, v := range l {
+					p = append(p, r(v.P.X), r(v.P.Y), r(v.Bulge))
+				}
+				p = append(p, -99999)
+			}
+			m["t"], m["p"] = "HATCH", p
+		default:
+			m["t"] = fmt.Sprintf("%T", e)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func TestDxfGen(t *testing.T) {
+	if os.Getenv("DXF") == "" {
+		t.Skip()
+	}
+	rnd := rand.New(rand.NewSource(9))
+	pt := func() drawing.Point {
+		return drawing.Point{X: math.Round(rnd.NormFloat64()*1e5) / 100, Y: math.Round(rnd.NormFloat64()*1e5) / 100}
+	}
+	texts := []string{"hello", "ünï cödé", "日本語", "a b  c", "%%d deg", "line\\Pbreak", "{braces}", "semi;colon", "^I", "\"q\"", " lead", "trail ", "😀", "x\ty"}
+	vers := []string{"R2000", "R2004", "R2007", "R2010", "R2013", "R2018", ""}
+	for i := 0; i < 80; i++ {
+		d := &drawing.Drawing{Units: drawing.Units(rnd.Intn(4))}
+		layers := []string{"0", "walls", "Ünï", "a b", "L-1"}
+		for n := rnd.Intn(25); n >= 0; n-- {
+			st := drawing.Style{Layer: layers[rnd.Intn(len(layers))], ACI: rnd.Intn(8)}
+			d.EnsureLayer(st.Layer, drawing.ACIColor(7))
+			switch rnd.Intn(8) {
+			case 0:
+				d.Entities = append(d.Entities, &drawing.Line{Style: st, P1: pt(), P2: pt()})
+			case 1:
+				d.Entities = append(d.Entities, &drawing.Circle{Style: st, Center: pt(), Radius: 0.5 + rnd.Float64()*100})
+			case 2:
+				d.Entities = append(d.Entities, &drawing.Arc{Style: st, Center: pt(), Radius: 0.5 + rnd.Float64()*100, StartAngle: float64(rnd.Intn(360)), EndAngle: float64(rnd.Intn(360)) + 0.5})
+			case 3:
+				d.Entities = append(d.Entities, &drawing.Ellipse{Style: st, Center: pt(), MajorAxis: drawing.Point{X: 10 + rnd.Float64()*50, Y: rnd.Float64() * 20}, Ratio: 0.1 + rnd.Float64()*0.8, StartParam: 0, EndParam: 2 * math.Pi})
+			case 4:
+				p := &drawing.Polyline{Style: st, Closed: rnd.Intn(2) == 0}
+				for k := 2 + rnd.Intn(6); k > 0; k-- {
+					v := drawing.Vertex{P: pt()}
+					if rnd.Intn(3) == 0 {
+						v.Bulge = math.Round((rnd.Float64()*4-2)*1000) / 1000
+					}
+					p.Vertices = append(p.Vertices, v)
+				}
+				d.Entities = append(d.Entities, p)
+			case 5:
+				d.Entities = append(d.Entities, &drawing.Text{Style: st, Insert: pt(), Height: 1 + rnd.Float64()*10, Rotation: float64(rnd.Intn(4) * 45), Value: texts[rnd.Intn(len(texts))]})
+			case 6:
+				deg := 2 + rnd.Intn(2)
+				s := &drawing.Spline{Style: st, Degree: deg}
+				n := deg + 1 + rnd.Intn(5)
+				for k := 0; k < n; k++ {
+					s.ControlPoints = append(s.ControlPoints, pt())
+				}
+				for k := 0; k < n+deg+1; k++ {
+					v := float64(k - deg)
+					if k <= deg {
+						v = 0
+					} else if k >= n {
+						v = float64(n - deg)
+					}
+					s.Knots = append(s.Knots, v)
+				}
+				d.Entities = append(d.Entities, s)
+			case 7:
+				h := &drawing.Hatch{Style: st}
+				for l := 1 + rnd.Intn(2); l > 0; l-- {
+					var loop []drawing.Vertex
+					for k := 3 + rnd.Intn(4); k > 0; k-- {
+						loop = append(loop, drawing.Vertex{P: pt()})
+					}
+					h.Loops = append(h.Loops, loop)
+				}
+				d.Entities = append(d.Entities, h)
+			}
+		}
+		vn := vers[rnd.Intn(len(vers))]
+		o := &dxf.WriteOptions{}
+		if vn != "" {
+			v, err := dxf.ParseVersion(vn)
+			if err != nil {
+				t.Fatal(vn, err)
+			}
+			o.Version = v
+		}
+		name := fmt.Sprintf("%sw%03d_%s.dxf", dxfDir, i, vn)
+		if err := dxf.WriteFile(name, d, o); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		j, _ := json.Marshal(summarize(d))
+		os.WriteFile(name+".json", j, 0o644)
+		// radlib reads its own file back the same
+		back, err := dxf.ReadFile(name, nil)
+		if err != nil {
+			t.Errorf("%s: read back: %v", name, err)
+			continue
+		}
+		j2, _ := json.Marshal(summarize(back))
+		if string(j) != string(j2) {
+			os.WriteFile(name+".back.json", j2, 0o644)
+			t.Errorf("%s: read back differs", name)
+		}
+	}
+}
+
+func TestDxfRead(t *testing.T) {
+	fs, _ := filepath.Glob(dxfDir + "e*.dxf")
+	for _, f := range fs {
+		d, err := dxf.ReadFile(f, nil)
+		if err != nil {
+			os.WriteFile(f+".json", []byte(`"ERR `+err.Error()+`"`), 0o644)
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		j, _ := json.Marshal(summarize(d))
+		os.WriteFile(f+".json", j, 0o644)
+	}
+}

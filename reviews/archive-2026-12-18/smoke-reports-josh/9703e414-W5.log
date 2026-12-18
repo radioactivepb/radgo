@@ -1,0 +1,21 @@
+﻿
+$ (cd C:\Users\Anna\Downloads\radtest-2.0\radlib-go; go test -count=1 -timeout 10m -v ./sys/win32)
+=== RUN   TestCallPointerSurvivesStackGrowth
+--- PASS: TestCallPointerSurvivesStackGrowth (0.01s)
+=== RUN   TestShellExecuteMissingFile
+--- PASS: TestShellExecuteMissingFile (0.02s)
+=== RUN   TestShellExecuteRefusesNUL
+--- PASS: TestShellExecuteRefusesNUL (0.00s)
+=== RUN   TestStructSizes
+--- PASS: TestStructSizes (0.00s)
+=== RUN   TestLParamHelpers
+--- PASS: TestLParamHelpers (0.00s)
+=== RUN   TestUTF16z
+--- PASS: TestUTF16z (0.00s)
+PASS
+ok  	git.radon.win/radon/radlib-go/v2/sys/win32	0.952s
+[exit 0]
+$ (cd C:\Users\Anna\Downloads\radtest-2.0\radlib-go; go test -count=1 -timeout 10m ./sys/win32 ./sys/serial)
+ok  	git.radon.win/radon/radlib-go/v2/sys/win32	0.645s
+ok  	git.radon.win/radon/radlib-go/v2/sys/serial	0.625s
+[exit 0]

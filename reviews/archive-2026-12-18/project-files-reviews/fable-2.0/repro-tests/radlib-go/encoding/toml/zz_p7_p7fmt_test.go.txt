@@ -1,0 +1,13 @@
+package toml
+
+import "testing"
+
+// P7FMT-3: the doc says integers decode into a float type "that holds
+// them exactly"; float32 is only checked for overflow.
+func TestP7IntToFloat32NotExact(t *testing.T) {
+	var v struct{ F float32 }
+	err := Unmarshal([]byte("F = 16777217\n"), &v)
+	if err == nil && float64(v.F) != 16777217 {
+		t.Fatalf("16777217 decoded into float32 as %.0f with no error", float64(v.F))
+	}
+}

@@ -1,0 +1,25 @@
+package displaynames
+
+import "testing"
+
+// P5LIB-3: codes are not case-canonicalized as ECMA-402
+// (CanonicalCodeForDisplayNames) and V8 do: region and currency upper,
+// script title case, calendar lower.
+func TestFableP5LibCodeCase(t *testing.T) {
+	for _, c := range []struct{ typ, code, want string }{
+		{"region", "us", "United States"},
+		{"region", "uk", "United Kingdom"},
+		{"script", "latn", "Latin"},
+		{"calendar", "GREGORY", "Gregorian Calendar"},
+		{"currency", "xyz", "XYZ"}, // fallback "code" returns the canonical code
+	} {
+		d, err := New("en", Options{Type: c.typ})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := d.Of(c.code)
+		if err != nil || got != c.want {
+			t.Errorf("%s Of(%q) = %q, %v; want %q", c.typ, c.code, got, err, c.want)
+		}
+	}
+}

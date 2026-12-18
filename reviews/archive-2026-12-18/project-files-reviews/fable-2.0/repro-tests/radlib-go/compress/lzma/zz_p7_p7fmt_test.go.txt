@@ -1,0 +1,51 @@
+package lzma
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io"
+	"testing"
+)
+
+// On 32-bit platforms window.valid accepts a distance of 2^31 or more
+// (int(dist) is negative, so "int(dist) < w.size" holds) once more than
+// 2 GiB were written since the last dictionary reset, and getByte then
+// indexes outside the buffer. decoder.decode reaches getByte/copyMatch
+// right after valid (decoder.go: short rep, match).
+func TestP7WindowValid32(t *testing.T) {
+	w := window{buf: make([]byte, 4096), size: 4096, pos: 10, total: 3 << 30}
+	const dist = 0x80000000
+	if w.valid(dist) {
+		defer func() {
+			t.Fatalf("valid(%#x) is true with a 4096-byte dictionary; getByte: %v", uint32(dist), recover())
+		}()
+		_ = w.getByte(dist)
+	}
+}
+
+// A .lzma header may claim any dictionary size; the reader then keeps
+// every byte it has produced (up to 2 GiB) however fast the caller reads.
+func TestP7DictGrowsWithOutput(t *testing.T) {
+	var enc bytes.Buffer
+	zw, err := NewWriter(&enc, &WriterOptions{Level: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := make([]byte, 1<<20)
+	const total = 96 << 20
+	for i := 0; i < total>>20; i++ {
+		zw.Write(zero)
+	}
+	zw.Close()
+	b := enc.Bytes()
+	binary.LittleEndian.PutUint32(b[1:], 0xFFFFFFFF) // dictionary size field
+	zr, err := NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := io.Copy(io.Discard, zr)
+	t.Logf("input %d bytes, output %d, err %v, window buffer %d MiB", len(b), n, err, len(zr.w.buf)>>20)
+	if len(zr.w.buf) > 16<<20 {
+		t.Fatalf("a %d-byte stream made the reader hold a %d MiB window", len(b), len(zr.w.buf)>>20)
+	}
+}

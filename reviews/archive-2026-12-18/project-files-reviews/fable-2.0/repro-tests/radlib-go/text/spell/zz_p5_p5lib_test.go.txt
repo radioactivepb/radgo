@@ -1,0 +1,32 @@
+package spell
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// P5LIB-2: COMPOUNDRULE matching (defcpdCheck) is not charged to the
+// work budget and backtracks exponentially in the number of "*" terms:
+// one Check of a 41-letter word takes ~1 s with 6 stars, ~28 s with 8.
+func TestFableP5LibCompoundRuleStars(t *testing.T) {
+	aff := "SET UTF-8\nCOMPOUNDMIN 1\nCOMPOUNDRULE 1\nCOMPOUNDRULE " + strings.Repeat("A*", 8) + "B\n"
+	d, err := Load([]byte(aff), []byte("2\na/A\nb/B\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan time.Duration, 1)
+	go func() {
+		t0 := time.Now()
+		d.Check(strings.Repeat("a", 40) + "c")
+		done <- time.Since(t0)
+	}()
+	select {
+	case el := <-done:
+		if el > 2*time.Second {
+			t.Fatalf("Check took %v; want well under 1 s (bounded work)", el)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Check still running after 10 s")
+	}
+}

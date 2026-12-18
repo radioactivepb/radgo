@@ -1,0 +1,131 @@
+package intl
+
+import (
+	"encoding/json"
+	"math/rand"
+	"os"
+	"os/exec"
+	"strconv"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/intl/list"
+	"git.radon.win/radon/radlib-go/v2/intl/plural"
+	"git.radon.win/radon/radlib-go/v2/intl/reltime"
+)
+
+func nodeRun(t *testing.T, js string, in any) []byte {
+	b, _ := json.Marshal(in)
+	os.WriteFile("/root/work/sysh/intl/m.js", []byte(js), 0o644)
+	os.WriteFile("/root/work/sysh/intl/m.json", b, 0o644)
+	out, err := exec.Command("node", "/root/work/sysh/intl/m.js", "/root/work/sysh/intl/m.json").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestPluralDiff(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	var nums []string
+	for i := 0; i < 400; i++ {
+		switch rng.Intn(5) {
+		case 0:
+			nums = append(nums, strconv.Itoa(rng.Intn(130)))
+		case 1:
+			nums = append(nums, strconv.FormatFloat(float64(rng.Intn(3000))/100, 'f', rng.Intn(3), 64))
+		case 2:
+			nums = append(nums, strconv.Itoa(rng.Intn(10))+"000000")
+		case 3:
+			nums = append(nums, strconv.Itoa(rng.Intn(1000000)))
+		default:
+			nums = append(nums, strconv.Itoa(rng.Intn(25))+"."+strconv.Itoa(rng.Intn(10))+"0")
+		}
+	}
+	js := `const c=JSON.parse(require('fs').readFileSync(process.argv[2]));const out=[];
+for(const l of c.L)for(const ty of ['cardinal','ordinal']){const row=[];
+ for(const n of c.N){const fd=(n.split('.')[1]||'').length;row.push(new Intl.PluralRules(l,{type:ty,minimumFractionDigits:fd,maximumFractionDigits:fd}).select(Number(n)))}
+ out.push(row)}
+console.log(JSON.stringify(out))`
+	out := nodeRun(t, js, map[string]any{"L": locales, "N": nums})
+	var want [][]string
+	json.Unmarshal(out, &want)
+	i, bad := 0, 0
+	for _, l := range locales {
+		for _, r := range []*plural.Rules{plural.Cardinal(l), plural.Ordinal(l)} {
+			for k, n := range nums {
+				got := r.SelectString(n).String()
+				if got != want[i][k] {
+					bad++
+					if bad < 20 {
+						t.Errorf("%s type#%d %s: got %s want %s", l, i%2, n, got, want[i][k])
+					}
+				}
+			}
+			i++
+		}
+	}
+}
+
+func TestRelListDiff(t *testing.T) {
+	units := []string{"second", "minute", "hour", "day", "week", "month", "quarter", "year", "days", "years"}
+	vals := []float64{0, 1, -1, 2, -2, 3, 5, 11, 21, 100, 1.5, -0.5, 1000, 12345.678, -3}
+	styles := []string{"long", "short", "narrow"}
+	nums := []string{"always", "auto"}
+	js := `const c=JSON.parse(require('fs').readFileSync(process.argv[2]));const out={rel:[],list:[]};
+for(const l of c.L)for(const s of c.S)for(const n of c.Nm){const f=new Intl.RelativeTimeFormat(l,{style:s,numeric:n});for(const u of c.U)for(const v of c.V)out.rel.push(f.format(v,u))}
+for(const l of c.L)for(const s of c.S)for(const ty of ['conjunction','disjunction','unit']){const f=new Intl.ListFormat(l,{style:s,type:ty});for(const e of c.E)out.list.push(f.format(e))}
+console.log(JSON.stringify(out))`
+	elems := [][]string{{}, {"a"}, {"a", "b"}, {"a", "b", "c"}, {"a", "b", "c", "d"}, {"x", "i"}, {"x", "o", "hi"}, {"1", "y"}, {"e", "i", "o"}, {"a", "8"}, {"x", "11"}, {"מ", "a"}, {"a", "hola", "y", "inés"}, {"x", "ho"}, {"x", "1,5"}}
+	out := nodeRun(t, js, map[string]any{"L": locales, "S": styles, "Nm": nums, "U": units, "V": vals, "E": elems})
+	var want struct {
+		Rel  []string `json:"rel"`
+		List []string `json:"list"`
+	}
+	json.Unmarshal(out, &want)
+	i, bad := 0, 0
+	for _, l := range locales {
+		for _, s := range styles {
+			for _, n := range nums {
+				f, err := reltime.New(l, reltime.Options{Style: s, Numeric: n})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, u := range units {
+					for _, v := range vals {
+						got, err := f.Format(v, u)
+						if err != nil || got != want.Rel[i] {
+							bad++
+							if bad < 25 {
+								t.Errorf("rel %s %s %s %v %s: got %q (%v) want %q", l, s, n, v, u, got, err, want.Rel[i])
+							}
+						}
+						i++
+					}
+				}
+			}
+		}
+	}
+	t.Logf("rel bad %d of %d", bad, i)
+	i, bad = 0, 0
+	for _, l := range locales {
+		for _, s := range styles {
+			for _, ty := range []string{"conjunction", "disjunction", "unit"} {
+				f, err := list.New(l, list.Options{Style: s, Type: ty})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range elems {
+					got := f.Format(e)
+					if got != want.List[i] {
+						bad++
+						if bad < 25 {
+							t.Errorf("list %s %s %s %q: got %q want %q", l, s, ty, e, got, want.List[i])
+						}
+					}
+					i++
+				}
+			}
+		}
+	}
+	t.Logf("list bad %d of %d", bad, i)
+}

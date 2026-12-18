@@ -1,0 +1,87 @@
+package cbor
+
+import (
+	"fmt"
+	"math/big"
+	"testing"
+	"time"
+)
+
+type p8inner struct{ X int }
+type P8Outer struct {
+	*p8inner
+	Y int
+}
+
+// P8ENC-4
+func TestP8EmbeddedUnexportedPtr(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Unmarshal panicked: %v", r)
+		}
+	}()
+	var o P8Outer
+	err := Unmarshal([]byte{0xa1, 0x61, 'X', 0x01}, &o)
+	t.Logf("err=%v", err)
+}
+
+type p8S struct{ s string }
+
+func (p *p8S) String() string { return "" }
+
+// P8ENC-6
+func TestP8TypedNilInIface(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Unmarshal panicked: %v", r)
+		}
+	}()
+	var v struct{ F fmt.Stringer }
+	v.F = (*p8S)(nil)
+	err := Unmarshal([]byte{0xa1, 0x61, 'F', 0xa0}, &v)
+	t.Logf("err=%v", err)
+}
+
+// P8ENC-7
+func TestP8InvalidUTF8RoundTrip(t *testing.T) {
+	b, err := Marshal(map[string]string{"k": "a\xffb"})
+	if err != nil {
+		t.Logf("Marshal refused: %v", err)
+		return
+	}
+	var m map[string]string
+	if err := Unmarshal(b, &m); err != nil {
+		t.Fatalf("Marshal wrote %x, which Unmarshal refuses: %v", b, err)
+	}
+}
+
+// P8ENC-12
+func TestP8TimeRoundTrip(t *testing.T) {
+	in := time.Date(2026, 12, 17, 10, 0, 0, 123456789, time.UTC)
+	b, _ := Marshal(in)
+	var out time.Time
+	if err := Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Equal(in) {
+		t.Errorf("time round trip: %v -> %v", in, out)
+	}
+}
+
+func TestP8BignumKeyCost(t *testing.T) {
+	n := 4 << 20 // P8ENC-5
+	data := []byte{0xa1, 0xc2, 0x5a, byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}
+	for i := 0; i < n; i++ {
+		data = append(data, 0xff)
+	}
+	data = append(data, 0x00)
+	start := time.Now()
+	var v any
+	err := Unmarshal(data, &v)
+	el := time.Since(start)
+	t.Logf("%d-byte bignum map key: %v err=%v", n, el, err)
+	if el > 2*time.Second {
+		t.Errorf("%d bytes of CBOR took %v to decode into any", len(data), el)
+	}
+	_ = big.NewInt
+}

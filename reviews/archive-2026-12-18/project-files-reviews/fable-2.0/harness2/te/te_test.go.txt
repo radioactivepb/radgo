@@ -1,0 +1,128 @@
+package te
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"math/rand"
+	"os"
+	"os/exec"
+	"testing"
+	"testing/iotest"
+
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
+)
+
+func gen(r *rand.Rand) []byte {
+	n := r.Intn(40)
+	b := make([]byte, n)
+	for i := range b {
+		switch r.Intn(6) {
+		case 0:
+			b[i] = byte(r.Intn(256))
+		case 1:
+			b[i] = byte(0x80 + r.Intn(0x80))
+		case 2:
+			b[i] = []byte{0x1b, '$', '(', 'B', 'J', '@', 'I', 0x0e, 0x0f, 0x8e, 0x8f, 0xff, 0xfe, 0x80, 0xa1, 0x30, 0x81, 0x39, 0xd8, 0xdc, 0x00, 0xef, 0xbb, 0xbf, 0xf0, 0xed, 0xa0}[r.Intn(27)]
+		default:
+			b[i] = byte(0x20 + r.Intn(0x60))
+		}
+	}
+	return b
+}
+
+func TestChunk(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	bad := 0
+	for _, e := range textenc.All() {
+		for it := 0; it < 30000; it++ {
+			b := gen(r)
+			whole := e.NewDecoder().Decode(nil, b, true)
+			d := e.NewDecoder()
+			var out []byte
+			rest := b
+			for len(rest) > 0 {
+				k := r.Intn(len(rest) + 1)
+				if r.Intn(3) == 0 {
+					k = min(1, len(rest))
+				}
+				out = d.Decode(out, rest[:k], false)
+				rest = rest[k:]
+			}
+			out = d.Decode(out, nil, true)
+			if !bytes.Equal(out, whole) {
+				bad++
+				if bad < 20 {
+					t.Errorf("%s % x: whole %q chunked %q", e.Name(), b, whole, out)
+				}
+				break
+			}
+			rd, _ := io.ReadAll(e.NewReader(iotest.OneByteReader(bytes.NewReader(b))))
+			// reader strips BOM? compare with DecodeString
+			if s := e.DecodeString(b); string(rd) != s {
+				bad++
+				if bad < 20 {
+					t.Errorf("%s % x: DecodeString %q reader %q", e.Name(), b, s, rd)
+				}
+				break
+			}
+			// fatal agrees with replacement presence
+			// encode round trip
+			if enc, err := e.Encode(nil, string(whole), textenc.HTML); err == nil {
+				back := e.NewDecoder().Decode(nil, enc, true)
+				if !bytes.Equal(back, whole) && !bytes.ContainsRune(whole, 0xFFFD) {
+					bad++
+					if bad < 20 {
+						t.Errorf("%s % x: decoded %q, re-encoded % x, decodes %q", e.Name(), b, whole, enc, back)
+					}
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestNode(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	type c struct {
+		Enc string `json:"enc"`
+		B   []byte `json:"b"`
+		Out string `json:"out"`
+	}
+	var cs []c
+	for _, e := range textenc.All() {
+		for it := 0; it < 4000; it++ {
+			cs = append(cs, c{Enc: e.Name(), B: gen(r)})
+		}
+	}
+	j, _ := json.Marshal(cs)
+	os.WriteFile("/root/work/gotmp/te.json", j, 0o644)
+	out, err := exec.Command("node", "-e", `
+const cs=JSON.parse(require('fs').readFileSync('/root/work/gotmp/te.json'));
+const res=[];
+for(const c of cs){ try{ res.push(Buffer.from(new TextDecoder(c.enc,{ignoreBOM:true}).decode(Buffer.from(c.b,'base64')),'utf8').toString('base64')) }catch(e){res.push(null)} }
+process.stdout.write(JSON.stringify(res));`).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res []*[]byte
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatal(err)
+	}
+	bad := map[string]int{}
+	for i, x := range cs {
+		if res[i] == nil {
+			bad[x.Enc+" unsupported"]++
+			continue
+		}
+		e := textenc.Lookup(x.Enc)
+		got := e.NewDecoder().Decode(nil, x.B, true)
+		if !bytes.Equal(got, *res[i]) {
+			bad[x.Enc]++
+			if bad[x.Enc] <= 2 {
+				t.Errorf("%s % x: radlib %q node %q", x.Enc, x.B, got, *res[i])
+			}
+		}
+	}
+	t.Log(bad)
+}

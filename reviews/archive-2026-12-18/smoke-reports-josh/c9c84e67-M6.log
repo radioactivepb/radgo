@@ -1,0 +1,11 @@
+$ (cd /Users/tester/Downloads/radtest-2.0 && /Users/tester/Downloads/radtest-2.0/bin/qa2sys keyring)   [limit 180s]
+encrypted session: true
+ok   SetPassword
+ok   GetPassword
+ok   DeletePassword
+ok   after delete GetPassword says: keyring: secret not found
+RESULT PASS SetPassword, GetPassword (non-ASCII secret), DeletePassword; nothing left
+[exit 0]
+$ (cd /Users/tester/Downloads/radtest-2.0 && /Users/tester/Downloads/radtest-2.0/bin/qa2sys keyring-leftovers)   [limit 120s]
+RESULT PASS no test items among 144 keyring items
+[exit 0]

@@ -1,0 +1,159 @@
+package un
+
+import (
+	"math/rand"
+	"slices"
+	"testing"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/v2/unicode/linebreak"
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radlib-go/v2/unicode/width"
+)
+
+var interesting = []rune{'\r', '\n', ' ', 'a', '1', '.', ',', '_', '\'', '"', 0x200D, 0xFE0F, 0xFE0E, 0x1F1E6, 0x1F1E7, 0x1F468, 0x1F3FB, 0x0301, 0x0915, 0x094D, 0x0930, 0x1100, 0x1161, 0x11A8, 0xAC00, 0xAC01, 0x0600, 0x0E01, 0x3042, 0x4E00, 0x20E3, '#', 0x00AD, 0x2028, 0x85, 0x05D0, 0x30A2, ':', 0x2060, 0xFFFC, 0x00A0, '-', 0x2014, '(', ')', '!', '/', 0xE0020, 0xE007F, 0x1F3F4, 0x0D4E, 0x1B05, 0x1B44, 0x200B, 0x200C, '%', '$', 0x231A, 0x00A9, 0x1F600, 0x09, 0x0B, 0x0C, 0x3000, 0x2019, 0x05F4, 0x003A, 0x0308}
+
+func rs(rng *rand.Rand) string {
+	n := rng.Intn(10)
+	var b []byte
+	for i := 0; i < n; i++ {
+		switch rng.Intn(12) {
+		case 0:
+			b = append(b, byte(0x80+rng.Intn(128)))
+		case 1:
+			b = utf8.AppendRune(b, rune(rng.Intn(0x3000)))
+		case 2:
+			b = utf8.AppendRune(b, rune(rng.Intn(0x110000)))
+		default:
+			b = utf8.AppendRune(b, interesting[rng.Intn(len(interesting))])
+		}
+	}
+	return string(b)
+}
+
+func TestSegProps(t *testing.T) {
+	rng := rand.New(rand.NewSource(2))
+	bad := 0
+	for i := 0; i < 2000000 && bad < 20; i++ {
+		s := rs(rng)
+		// graphemes
+		var gb []int
+		off := 0
+		w := 0
+		for g := range segment.Graphemes(s) {
+			if len(g) == 0 {
+				t.Fatalf("empty grapheme %+q", s)
+			}
+			if fg := segment.FirstGrapheme(s[off:]); fg != len(g) {
+				bad++
+				t.Errorf("FirstGrapheme %+q at %d: %d vs %d", s, off, fg, len(g))
+			}
+			gb = append(gb, off)
+			off += len(g)
+			w += width.Cluster(g)
+			if c := width.Cluster(g); c < 0 || c > 2 {
+				t.Errorf("cluster width %d %+q", c, g)
+			}
+		}
+		if off != len(s) {
+			bad++
+			t.Errorf("graphemes don't cover %+q", s)
+		}
+		if segment.GraphemeCount(s) != len(gb) {
+			bad++
+			t.Errorf("count %+q", s)
+		}
+		if width.String(s) != w {
+			bad++
+			t.Errorf("width %+q %d vs %d", s, width.String(s), w)
+		}
+		if width.String([]byte(s)) != w {
+			bad++
+			t.Errorf("width bytes %+q", s)
+		}
+		// state
+		var st segment.GraphemeState
+		var sb []int
+		for j := 0; j < len(s); {
+			r, n := utf8.DecodeRuneInString(s[j:])
+			var bd bool
+			st, bd = st.Next(r)
+			if bd {
+				sb = append(sb, j)
+			}
+			j += n
+		}
+		if !slices.Equal(gb, sb) {
+			bad++
+			t.Errorf("state %+q: %v vs %v", s, gb, sb)
+		}
+		for _, it := range []struct {
+			name  string
+			first func(string) int
+			seq   func(func(string) bool)
+		}{{"word", segment.FirstWord[string], segment.Words(s)}, {"sent", segment.FirstSentence[string], segment.Sentences(s)}} {
+			off = 0
+			first := true
+			for g := range it.seq {
+				if len(g) == 0 {
+					t.Fatalf("empty %s %+q", it.name, s)
+				}
+				if first {
+					if f := it.first(s); f != len(g) {
+						bad++
+						t.Errorf("First%s %+q: %d vs %d", it.name, s, f, len(g))
+					}
+					first = false
+				}
+				off += len(g)
+			}
+			if off != len(s) {
+				bad++
+				t.Errorf("%s don't cover %+q", it.name, s)
+			}
+		}
+		// word boundaries must be grapheme boundaries? (not required by UAX but check break inside CRLF)
+		// linebreak
+		br := linebreak.Breaks(s)
+		var b2 []int
+		bk := linebreak.NewBreaker(s)
+		var mand []bool
+		for {
+			p, m := bk.Next()
+			if p < 0 {
+				break
+			}
+			b2 = append(b2, p)
+			mand = append(mand, m)
+		}
+		if !slices.Equal(br, b2) {
+			bad++
+			t.Errorf("breaks %+q: %v vs %v", s, br, b2)
+		}
+		if len(s) > 0 && (len(br) == 0 || br[len(br)-1] != len(s) || !mand[len(mand)-1]) {
+			bad++
+			t.Errorf("last break %+q: %v", s, br)
+		}
+		off = 0
+		k := 0
+		for sg := range linebreak.Segments(s) {
+			off += len(sg.Text)
+			if k >= len(b2) || off != b2[k] || sg.Mandatory != mand[k] {
+				bad++
+				t.Errorf("segments %+q", s)
+				break
+			}
+			k++
+		}
+		if k != len(b2) {
+			bad++
+			t.Errorf("segments count %+q", s)
+		}
+		// breaks never inside a grapheme? (LB rules guarantee not inside CRLF / before CM)
+		bb := linebreak.Breaks([]byte(s))
+		if !slices.Equal(bb, br) {
+			bad++
+			t.Errorf("bytes breaks %+q", s)
+		}
+	}
+}

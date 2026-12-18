@@ -1,0 +1,211 @@
+package vt
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/text/vt"
+)
+
+var finals = "@ABCDEFGHIJKLMPSTXZ`abcdefghilmnpqrstuxy"
+var texts = []string{"hello", " ", "世界", "e\u0301", "\U0001F468\u200d\U0001F469", "\t", "\r", "\n", "\r\n", "\b", "a", "foo bar", "\U0001F1E6\U0001F1E7", "x\ufe0f", "\x0e", "\x0f", "\u0300", "$ ", "ls -la", "\x7f", "\u200d", "\U0010EEEE\u0305\u0305"}
+var escs = []string{"\x1b7", "\x1b8", "\x1bD", "\x1bE", "\x1bM", "\x1bc", "\x1b[?1049h", "\x1b[?1049l", "\x1b[?47h", "\x1b[?47l", "\x1b[?6h", "\x1b[?6l", "\x1b[?7h", "\x1b[?7l", "\x1b[4h", "\x1b[4l", "\x1b[?25h", "\x1b[?2027h", "\x1b[?2027l", "\x1b[?69h", "\x1b[?69l", "\x1b[?1048h", "\x1b[?1048l", "\x1b#8", "\x1b(0", "\x1b(B", "\x1bH", "\x1b[3g", "\x1b[?2026h", "\x1b[?2026l", "\x1b[?5h", "\x1b[!p", "\x1b[?3h", "\x1b[?3l", "\x1b[?1047h", "\x1b[?1047l", "\x1b[?2031h",
+	"\x1b]133;A\x07", "\x1b]133;B\x07", "\x1b]133;C\x07", "\x1b]133;D;0\x07", "\x1b]133;D\x07", "\x1b]133;A;k=s\x07", "\x1b]133;P;k=c\x07", "\x1b]133;I\x07", "\x1b]8;id=a;http://x\x1b\\", "\x1b]8;;\x1b\\", "\x1b]0;title\x07", "\x1b]7;file://host/tmp\x07", "\x1b]9;4;1;50\x07", "\x1b]1337;SetUserVar=a=Yg==\x07", "\x1b]4;1;rgb:ff/00/00\x07", "\x1b]104\x07", "\x1b]10;?\x07", "\x1b]52;c;?\x07", "\x1b]52;c;aGk=\x07", "\x1b]99;i=1;hi\x1b\\", "\x1b]777;notify;a;b\x07", "\x1b]22;pointer\x07",
+	"\x1bPq#0;2;100;0;0#0~~~~-~~\x1b\\", "\x1b_Ga=T,f=24,s=1,v=1;AAAA\x1b\\", "\x1b_Ga=T,f=24,s=2,v=2,c=3,r=2;AAAAAAAAAAAAAAAA\x1b\\", "\x1b_Ga=p,i=1,U=1,c=3,r=2\x1b\\", "\x1b_Ga=d\x1b\\", "\x1b_Ga=d,d=C\x1b\\", "\x1b_Ga=T,f=24,s=1,v=1,i=1,C=1;AAAA\x1b\\", "\x1b_Ga=f,i=1,s=1,v=1,f=24;AAAA\x1b\\", "\x1b_Ga=a,i=1,s=3\x1b\\",
+	"\x1bP+q544e\x1b\\", "\x1bP$qm\x1b\\", "\x1b[>1u", "\x1b[<u", "\x1b[=5u", "\x1b[?u", "\x1b[6n", "\x1b[c", "\x1b[>c", "\x1b[18t", "\x1b[14t", "\x1b[22;0t", "\x1b[23;0t", "\x1b[#P", "\x1b[#Q", "\x1b[ q", "\x1b[3 q", "\x1b[?996n", "\x1b[>4;2m", "\x1b[1;4:3;38;2;1;2;3;58:5:4m", "\x1b[0m", "\x1b[7m"}
+
+func gen(rng *rand.Rand, cols, rows int) string {
+	switch rng.Intn(10) {
+	case 0, 1, 2:
+		return texts[rng.Intn(len(texts))]
+	case 3:
+		return escs[rng.Intn(len(escs))]
+	case 4:
+		// long text to wrap
+		n := rng.Intn(3 * cols)
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = byte('a' + rng.Intn(26))
+			if rng.Intn(6) == 0 {
+				b[i] = ' '
+			}
+		}
+		return string(b)
+	case 5:
+		return fmt.Sprintf("\x1b[%d;%dr", rng.Intn(rows+2), rng.Intn(rows+3))
+	case 6:
+		return fmt.Sprintf("\x1b[%d;%ds", rng.Intn(cols+2), rng.Intn(cols+3))
+	case 7:
+		return fmt.Sprintf("\x1b[%d;%dH", rng.Intn(rows+2), rng.Intn(cols+3))
+	default:
+		p := ""
+		np := rng.Intn(5)
+		for i := 0; i < np; i++ {
+			if i > 0 {
+				p += ";"
+			}
+			if rng.Intn(4) > 0 {
+				v := rng.Intn(12)
+				if rng.Intn(10) == 0 {
+					v = rng.Intn(100000)
+				}
+				p += strconv.Itoa(v)
+			}
+		}
+		pre := ""
+		if rng.Intn(6) == 0 {
+			pre = "?"
+		}
+		inter := ""
+		switch rng.Intn(12) {
+		case 0:
+			inter = "$"
+		case 1:
+			inter = " "
+		case 2:
+			inter = "'"
+		case 3:
+			inter = "*"
+		}
+		return "\x1b[" + pre + p + inter + string(finals[rng.Intn(len(finals))])
+	}
+}
+
+func TestMonkey(t *testing.T) {
+	seeds := 3000
+	if v := os.Getenv("SEEDS"); v != "" {
+		seeds, _ = strconv.Atoi(v)
+	}
+	base, _ := strconv.Atoi(os.Getenv("BASE"))
+	for seed := base; seed < base+seeds; seed++ {
+		run(t, int64(seed))
+	}
+}
+
+func run(t *testing.T, seed int64) {
+	rng := rand.New(rand.NewSource(seed))
+	cols, rows := rng.Intn(30)+1, rng.Intn(12)+1
+	var log []string
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("seed %d panic: %v\nlog: %q", seed, r, log)
+		}
+	}()
+	s := vt.NewScreen(cols, rows, &vt.Options{OnReply: func([]byte) {}, Scrollback: rng.Intn(50), MaxImageBytes: 1 << 20})
+	s.SetCellPixels(8, 16)
+	if rng.Intn(2) == 0 {
+		s.SetShellEditing(true)
+	}
+	if rng.Intn(2) == 0 {
+		s.SetEraseStartsPrompt(true)
+	}
+	if rng.Intn(2) == 0 {
+		s.SetClearKeeps(true)
+	}
+	s.SetClipboardHandler(func(r vt.ClipboardRequest) {})
+	m1, _ := vt.NewMatcher(vt.Query{Text: "a"})
+	m2, _ := vt.NewMatcher(vt.Query{Text: "o b"})
+	steps := rng.Intn(300)
+	for i := 0; i < steps; i++ {
+		switch rng.Intn(40) {
+		case 0:
+			cols, rows = rng.Intn(30)+1, rng.Intn(12)+1
+			p := vt.Pos{Line: s.FirstLine() + rng.Int63n(s.LastLine()-s.FirstLine()+1), Col: rng.Intn(cols + 2)}
+			log = append(log, fmt.Sprintf("RESIZE %d %d", cols, rows))
+			s.Resize(cols, rows, &p)
+		case 1:
+			c := rng.Intn(30) + 1
+			log = append(log, fmt.Sprintf("PTYSIZED %d", c))
+			s.PtySized(c)
+		case 2:
+			log = append(log, "TRIM")
+			s.Trim()
+		case 3:
+			n := rng.Intn(30)
+			log = append(log, fmt.Sprintf("SCROLLBACK %d", n))
+			s.SetScrollback(n)
+		case 4:
+			log = append(log, "QUERY")
+			query(t, s, rng, m1, m2)
+		default:
+			g := gen(rng, cols, rows)
+			log = append(log, g)
+			// split writes at random points
+			if len(g) > 1 && rng.Intn(4) == 0 {
+				k := rng.Intn(len(g))
+				s.Write([]byte(g[:k]))
+				s.Write([]byte(g[k:]))
+			} else {
+				s.Write([]byte(g))
+			}
+		}
+		c, r := s.Size()
+		x, y := s.Cursor()
+		if x < 0 || x > c || y < 0 || y >= r {
+			t.Fatalf("seed %d cursor %d,%d of %dx%d\nlog: %q", seed, x, y, c, r, log)
+		}
+		for yy := 0; yy < r; yy++ {
+			if l := s.Line(yy); len(l) != c {
+				t.Fatalf("seed %d line %d len %d cols %d\nlog: %q", seed, yy, len(l), c, log)
+			}
+		}
+		if s.LastLine()-s.FirstLine()+1 > int64(s.HistoryLen()+r) || s.LastLine() < s.FirstLine() {
+			t.Fatalf("seed %d lines: first %d last %d hist %d rows %d\nlog: %q", seed, s.FirstLine(), s.LastLine(), s.HistoryLen(), r, log)
+		}
+	}
+	query(t, s, rng, m1, m2)
+}
+
+func query(t *testing.T, s *vt.Screen, rng *rand.Rand, m1, m2 *vt.Matcher) {
+	c, r := s.Size()
+	fl, ll := s.FirstLine(), s.LastLine()
+	rp := func() vt.Pos {
+		return vt.Pos{Line: fl - 2 + rng.Int63n(ll-fl+5), Col: rng.Intn(c+3) - 1}
+	}
+	for off := 0; off <= s.HistoryLen(); off += 3 {
+		for y := 0; y < r; y++ {
+			l := s.ViewLine(y, off)
+			s.Placeholders(l)
+			for _, cell := range l {
+				s.CellText(cell)
+			}
+			p := s.ViewToPos(rng.Intn(c+2), y, off)
+			s.PosToView(p, off)
+		}
+		s.Images(off)
+	}
+	for n := fl - 1; n <= ll+1; n++ {
+		s.AbsLine(n)
+		s.OutputAt(n)
+		s.Prompt(n, 1)
+		s.Prompt(n, -1)
+	}
+	a, b := rp(), rp()
+	s.Text(a, b)
+	s.RectText(a, b)
+	s.Text(vt.Pos{Line: fl}, vt.Pos{Line: ll, Col: 1 << 20})
+	s.WordAt(a)
+	s.IsWordAt(b)
+	s.PromptMarks(fl-1, ll+1)
+	s.LastOutput()
+	s.InputStart()
+	for _, m := range []*vt.Matcher{m1, m2} {
+		s.Find(m, a, 1)
+		s.Find(m, b, -1)
+		ms := s.FindIn(m, fl, ll, nil)
+		for _, mm := range ms {
+			_ = mm
+		}
+	}
+	s.Animate(time.Unix(int64(rng.Intn(100)), 0))
+	s.SyncHold(time.Unix(5, 0))
+	s.TakeCommandEvents()
+	s.TakeNotifications()
+	s.Modes()
+	s.WorkingDir()
+	s.Title()
+}

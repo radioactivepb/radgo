@@ -1,0 +1,206 @@
+package rt
+
+import (
+	"math/rand"
+	"reflect"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
+	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
+	"git.radon.win/radon/radlib-go/v2/encoding/vcard"
+)
+
+var al = []string{"a", "b", " ", "\"", "'", "\\", "$", "`", "%", "%f", "%%", "%U", ";", ",", ":", "=", "\n", "\t", "é", "😀", "^", "^n", "^'", "\\n", "\\,", "\\;", "x", "word", "#", "&", "|", "<", ">", "(", ")", "~", "*", "?", "!", "{", "[", "/", ".", "-", "@", "long long long long long long long long text ", "\\\\", "N", "n", "^^", "\u2028", "\r"}
+
+func pick(r *rand.Rand, n int, skip string) string {
+	var sb strings.Builder
+	for i := r.Intn(n); i > 0; i-- {
+		s := al[r.Intn(len(al))]
+		if strings.ContainsAny(s, skip) && skip != "" {
+			continue
+		}
+		sb.WriteString(s)
+	}
+	return sb.String()
+}
+
+func TestDesktop(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	bad := 0
+	for it := 0; it < 300000 && bad < 20; it++ {
+		var args []string
+		for i := 1 + r.Intn(4); i > 0; i-- {
+			args = append(args, pick(r, 6, "\r\n\u2028"))
+		}
+		if args[0] == "" {
+			args[0] = "prog"
+		}
+		q := desktopentry.QuoteArgs(args)
+		got, err := desktopentry.Expand(q, []string{"/tmp/T"}, "ICON", "NAME", "/p/x.desktop")
+		if err != nil || !reflect.DeepEqual(got, args) {
+			bad++
+			t.Errorf("QuoteArgs(%q) = %q; Expand gives %q, %v", args, q, got, err)
+		}
+		q2 := desktopentry.QuoteExec(args)
+		got2, err := desktopentry.SplitExec(q2)
+		if err != nil || !reflect.DeepEqual(got2, args) {
+			bad++
+			t.Errorf("QuoteExec(%q) = %q; SplitExec gives %q, %v", args, q2, got2, err)
+		}
+		s := pick(r, 8, "")
+		if u := desktopentry.Unescape(desktopentry.Escape(s)); u != s {
+			bad++
+			t.Errorf("Unescape(Escape(%q)) = %q (escaped %q)", s, u, desktopentry.Escape(s))
+		}
+		var vs []string
+		for i := r.Intn(4); i > 0; i-- {
+			vs = append(vs, pick(r, 5, ""))
+		}
+		if back := desktopentry.SplitList(desktopentry.JoinList(vs)); !reflect.DeepEqual(back, vs) && !(len(vs) == 0 && len(back) == 0) && !strings.Contains(strings.Join(vs, "|")+"|", "\\|") {
+			bad++
+			t.Errorf("SplitList(JoinList(%q)) = %q (joined %q)", vs, back, desktopentry.JoinList(vs))
+		}
+	}
+}
+
+func TestURIList(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	bad := 0
+	for it := 0; it < 200000 && bad < 20; it++ {
+		p := "/" + pick(r, 8, "\x00")
+		u, err := urilist.FileURI(p)
+		if err != nil {
+			continue
+		}
+		back, err := urilist.FilePath(u)
+		if err != nil || back != p {
+			// path cleaning allowed? report
+			bad++
+			t.Errorf("FileURI(%q) = %q; FilePath gives %q, %v", p, u, back, err)
+		}
+		b, err := urilist.Format([]string{u})
+		if err != nil {
+			bad++
+			t.Errorf("Format(%q): %v", u, err)
+			continue
+		}
+		l, err := urilist.Parse(b, nil)
+		if err != nil || len(l) != 1 || l[0] != u {
+			bad++
+			t.Errorf("Parse(Format(%q)) = %q, %v", u, l, err)
+		}
+	}
+}
+
+func params(r *rand.Rand) map[string][]string {
+	if r.Intn(2) == 0 {
+		return nil
+	}
+	m := map[string][]string{}
+	for i := 1 + r.Intn(2); i > 0; i-- {
+		var vs []string
+		for j := 1 + r.Intn(2); j > 0; j-- {
+			vs = append(vs, pick(r, 5, "\r\x00"))
+		}
+		m[[]string{"TZID", "X-P", "CN", "LANGUAGE", "TYPE"}[r.Intn(5)]] = vs
+	}
+	return m
+}
+
+func TestICS(t *testing.T) {
+	r := rand.New(rand.NewSource(3))
+	bad := 0
+	for it := 0; it < 100000 && bad < 20; it++ {
+		c := ics.New("-//x//y//EN")
+		ev := &ics.Component{Name: "VEVENT"}
+		type pv struct {
+			name string
+			p    map[string][]string
+			text string
+		}
+		var want []pv
+		for i := 1 + r.Intn(3); i > 0; i-- {
+			name := []string{"SUMMARY", "DESCRIPTION", "X-FOO", "LOCATION"}[r.Intn(4)]
+			text := pick(r, 10, "\r\x00")
+			text = strings.ReplaceAll(text, "\u2028", "")
+			pm := params(r)
+			ev.Add(&ics.Property{Name: name, Params: ics.Params(pm), Value: ics.EscapeText(text)})
+			want = append(want, pv{name, pm, text})
+		}
+		c.AddComponent(ev)
+		b, err := c.Bytes()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\r\n") {
+			if len(line) > 75 {
+				bad++
+				t.Errorf("line of %d octets: %q", len(line), line)
+			}
+		}
+		cs, err := ics.Parse(b, nil)
+		if err != nil || len(cs) != 1 || cs[0].Sub("VEVENT") == nil {
+			bad++
+			t.Errorf("Parse of own output failed: %v\n%s", err, b)
+			continue
+		}
+		ps := cs[0].Sub("VEVENT").Properties
+		if len(ps) != len(want) {
+			bad++
+			t.Errorf("%d props want %d\n%s", len(ps), len(want), b)
+			continue
+		}
+		for i, w := range want {
+			if ps[i].Name != w.name || ps[i].Text() != w.text {
+				bad++
+				t.Errorf("prop %d: got %s %q want %s %q\n%q", i, ps[i].Name, ps[i].Text(), w.name, w.text, b)
+			}
+			got := map[string][]string(ps[i].Params)
+			if len(got) == 0 && len(w.p) == 0 {
+				continue
+			}
+			if !reflect.DeepEqual(got, w.p) {
+				bad++
+				t.Errorf("prop %d params: got %q want %q\n%q", i, got, w.p, b)
+			}
+		}
+	}
+}
+
+func TestVCard(t *testing.T) {
+	r := rand.New(rand.NewSource(4))
+	bad := 0
+	for _, ver := range []string{"3.0", "4.0"} {
+		for it := 0; it < 100000 && bad < 20; it++ {
+			c := vcard.New(ver)
+			text := strings.ReplaceAll(pick(r, 10, "\r\x00"), "\u2028", "")
+			pm := params(r)
+			delete(pm, "TZID")
+			c.Add(&vcard.Property{Name: "NOTE", Params: vcard.Params(pm), Value: vcard.EscapeText(text)})
+			c.AddText("FN", text)
+			b, err := c.Bytes()
+			if err != nil {
+				continue
+			}
+			cs, err := vcard.Parse(b, nil)
+			if err != nil || len(cs) != 1 {
+				bad++
+				t.Errorf("Parse of own output failed: %v\n%q", err, b)
+				continue
+			}
+			n := cs[0].Get("NOTE")
+			if n == nil || n.Text() != text || cs[0].Text("FN") != text {
+				bad++
+				t.Errorf("v%s text: got %q / %q want %q\n%q", ver, n.Text(), cs[0].Text("FN"), text, b)
+				continue
+			}
+			got := map[string][]string(n.Params)
+			if !(len(got) == 0 && len(pm) == 0) && !reflect.DeepEqual(got, pm) {
+				bad++
+				t.Errorf("v%s params: got %q want %q\n%q", ver, got, pm, b)
+			}
+		}
+	}
+}

@@ -1,0 +1,7 @@
+package xkb
+
+import "runtime"
+
+type runtimeMem struct{ runtime.MemStats }
+
+func (m *runtimeMem) read() { runtime.ReadMemStats(&m.MemStats) }

@@ -1,0 +1,128 @@
+package zzfmt
+
+import (
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"crypto/sha1"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/archive/sevenzip"
+	"git.radon.win/radon/radlib-go/v2/archive/zipx"
+)
+
+const arcDir = "/root/work/fmt/corp/arc/"
+
+func TestArcDiff(t *testing.T) {
+	mf, err := os.Open(arcDir + "manifest.tsv")
+	if err != nil {
+		t.Skip()
+	}
+	sc := bufio.NewScanner(mf)
+	sc.Buffer(nil, 1<<22)
+	n := 0
+	for sc.Scan() {
+		f := strings.Split(sc.Text(), "\t")
+		name, pw, desc := f[0], f[1], f[2]
+		want := map[string]string{}
+		for _, e := range strings.Fields(f[3]) {
+			p := strings.Split(e, ":")
+			fn, _ := hex.DecodeString(p[0])
+			want[string(fn)] = p[1] + ":" + p[2]
+		}
+		data, _ := os.ReadFile(arcDir + name)
+		got := map[string]string{}
+		n++
+		fail := func(format string, a ...any) {
+			t.Errorf("%s [%s pw=%q]: %s", name, desc, pw, fmt.Sprintf(format, a...))
+		}
+		if strings.HasSuffix(name, ".7z") {
+			r, err := sevenzip.NewReader(bytes.NewReader(data), int64(len(data)), pw)
+			if err != nil {
+				fail("open: %v", err)
+				continue
+			}
+			for _, e := range r.File {
+				if e.IsDir {
+					continue
+				}
+				rc, err := e.Open()
+				if err != nil {
+					fail("open %q: %v", e.Name, err)
+					continue
+				}
+				b, err := io.ReadAll(rc)
+				if err != nil {
+					fail("read %q: %v", e.Name, err)
+				}
+				if err := rc.Close(); err != nil {
+					fail("close %q: %v", e.Name, err)
+				}
+				h := sha1.Sum(b)
+				got[e.Name] = fmt.Sprintf("%d:%x", len(b), h)
+			}
+			if pw != "" {
+				// A wrong password must not give data without an error.
+				if r2, err := sevenzip.NewReader(bytes.NewReader(data), int64(len(data)), pw+"x"); err == nil {
+					for _, e := range r2.File {
+						if e.IsDir || e.Size == 0 {
+							continue
+						}
+						rc, err := e.Open()
+						if err != nil {
+							continue
+						}
+						_, err = io.ReadAll(rc)
+						if err == nil {
+							err = rc.Close()
+						}
+						if err == nil {
+							fail("wrong password read %q without error", e.Name)
+						}
+					}
+				}
+			}
+		} else {
+			zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+			if err != nil {
+				fail("open: %v", err)
+				continue
+			}
+			for _, e := range zr.File {
+				rc, err := zipx.Open(e, pw)
+				if err != nil {
+					fail("open %q: %v", e.Name, err)
+					continue
+				}
+				b, err := io.ReadAll(rc)
+				if err != nil {
+					fail("read %q: %v", e.Name, err)
+				}
+				rc.Close()
+				h := sha1.Sum(b)
+				got[e.Name] = fmt.Sprintf("%d:%x", len(b), h)
+				if pw != "" && len(b) > 0 {
+					if rc, err := zipx.Open(e, pw+"x"); err == nil {
+						if _, err := io.ReadAll(rc); err == nil {
+							fail("wrong password read %q without error", e.Name)
+						}
+					}
+				}
+			}
+		}
+		for k, v := range want {
+			if got[k] != v {
+				fail("%q: got %s want %s", k, got[k], v)
+			}
+		}
+		if len(got) != len(want) {
+			fail("%d files, want %d", len(got), len(want))
+		}
+	}
+	t.Logf("%d archives", n)
+}

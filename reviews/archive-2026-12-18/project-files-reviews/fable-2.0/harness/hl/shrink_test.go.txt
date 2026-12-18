@@ -1,0 +1,128 @@
+package hl
+
+import (
+	"fmt"
+	"math/rand"
+	"reflect"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+)
+
+type op struct {
+	kind   string // ins del undo redo line advance
+	off, n int
+	text   string
+}
+
+func (o op) String() string {
+	switch o.kind {
+	case "ins":
+		return fmt.Sprintf("buf.Insert(%d, []byte(%q))", o.off, o.text)
+	case "del":
+		return fmt.Sprintf("buf.Delete(%d, %d)", o.off, o.n)
+	case "line":
+		return fmt.Sprintf("h.Line(%d)", o.n)
+	case "advance":
+		return fmt.Sprintf("h.Advance(%d)", o.n)
+	}
+	return "buf." + o.kind + "()"
+}
+
+// replay runs ops (clamped to the text) and reports the first stale line.
+func replay(g *highlight.Grammar, init string, ops []op) (bad string) {
+	defer func() {
+		if p := recover(); p != nil {
+			bad = fmt.Sprint("panic: ", p)
+		}
+	}()
+	buf := buffer.NewString(init)
+	h := highlight.NewHighlighter(g, buf)
+	defer h.Close()
+	for _, o := range ops {
+		n := buf.Len()
+		switch o.kind {
+		case "ins":
+			buf.Insert(min(o.off, n), []byte(o.text))
+		case "del":
+			off := min(o.off, n)
+			buf.Delete(off, min(o.n, n-off))
+		case "undo":
+			buf.Undo()
+		case "redo":
+			buf.Redo()
+		case "line":
+			h.Line(min(o.n, buf.LineCount()-1))
+		case "advance":
+			h.Advance(o.n)
+		}
+	}
+	fh := highlight.NewHighlighter(g, buffer.New(buf.Bytes()))
+	defer fh.Close()
+	for l := 0; l < buf.LineCount(); l++ {
+		if got, want := h.Line(l), fh.Line(l); !reflect.DeepEqual(got, want) {
+			return fmt.Sprintf("line %d of %q:\n got  %v\n want %v", l, buf.Bytes(), got, want)
+		}
+	}
+	return ""
+}
+
+func TestShrink(t *testing.T) {
+	for _, lang := range []string{"go", "python", "c"} {
+		g := grammars.Grammar(lang)
+		fr := frags[lang]
+		found := false
+		for seed := int64(0); seed < 3000 && !found; seed++ {
+			r := rand.New(rand.NewSource(seed))
+			init := string(mk(r, fr, r.Intn(12)))
+			var ops []op
+			for i := 0; i < 12; i++ {
+				switch r.Intn(9) {
+				case 0, 1, 2:
+					ops = append(ops, op{kind: "ins", off: r.Intn(60), text: string(mk(r, fr, 1))})
+				case 3, 4:
+					ops = append(ops, op{kind: "del", off: r.Intn(60), n: 1 + r.Intn(5)})
+				case 5:
+					ops = append(ops, op{kind: "undo"})
+				case 6:
+					ops = append(ops, op{kind: "redo"})
+				case 7:
+					ops = append(ops, op{kind: "line", n: r.Intn(8)})
+				case 8:
+					ops = append(ops, op{kind: "advance", n: 1 + r.Intn(4)})
+				}
+			}
+			if replay(g, init, ops) == "" {
+				continue
+			}
+			found = true
+			// greedy shrink
+			for changed := true; changed; {
+				changed = false
+				for i := 0; i < len(ops); i++ {
+					cand := append(append([]op(nil), ops[:i]...), ops[i+1:]...)
+					if replay(g, init, cand) != "" {
+						ops, changed = cand, true
+						i--
+					}
+				}
+				for len(init) > 0 {
+					shrunk := false
+					for i := 0; i < len(init); i++ {
+						c := init[:i] + init[i+1:]
+						if replay(g, c, ops) != "" {
+							init, shrunk, changed = c, true, true
+							break
+						}
+					}
+					if !shrunk {
+						break
+					}
+				}
+			}
+			t.Logf("%s seed %d: init %q\n ops: %v\n %s", lang, seed, init, ops, replay(g, init, ops))
+		}
+	}
+}

@@ -1,0 +1,48 @@
+package markdown
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func p5Growth(t *testing.T, opt Options, f func(n int) string) {
+	t.Helper()
+	run := func(n int) (time.Duration, int) {
+		src := []byte(f(n))
+		t0 := time.Now()
+		Parse(src, &opt)
+		return time.Since(t0), len(src)
+	}
+	a, as := run(10_000)
+	b, bs := run(40_000)
+	t.Logf("%d bytes: %v; %d bytes: %v (x%.1f)", as, a, bs, b, float64(b)/float64(a))
+	if float64(b)/float64(a) > 8 {
+		t.Errorf("4x the input took %.1fx the time", float64(b)/float64(a))
+	}
+}
+
+// P5PARSE-12: a '~' closer that finds no opener records openersBottom as a
+// delimiter that the next '*' match removes from the stack, so the bound
+// is never met again and every later '~' closer walks the whole stack.
+func TestFableP5StrikethroughDelimsQuadratic(t *testing.T) {
+	opt := Options{Strikethrough: true}
+	t.Run("star-then-tilde", func(t *testing.T) {
+		p5Growth(t, opt, func(n int) string { return strings.Repeat("*a ", n) + strings.Repeat("~~*", n) })
+	})
+	t.Run("tilde-star-underscore", func(t *testing.T) {
+		p5Growth(t, opt, func(n int) string { return strings.Repeat("~*_a", n) })
+	})
+}
+
+// P5PARSE-13: every "www." after a '_' has validDomain scan the rest of
+// the text before it is refused for the underscore.
+func TestFableP5AutolinkWWWQuadratic(t *testing.T) {
+	p5Growth(t, Options{Autolinks: true}, func(n int) string { return strings.Repeat("www._", n) })
+}
+
+// P5PARSE-14: the #394 fix removes matched quotes only; closing quotes
+// still walk back over every unmatched '*' opener between the pairs.
+func TestFableP5SmartQuotesOtherDelimsQuadratic(t *testing.T) {
+	p5Growth(t, Options{Smart: true}, func(n int) string { return strings.Repeat("*a 'b ", n) + strings.Repeat("c' ", n) })
+}

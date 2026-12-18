@@ -1,0 +1,41 @@
+package rtf
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// LIBPARSE-13: hyperlink() finds "HYPERLINK" in strings.ToUpper(instr) and
+// uses that index in instr. Upper-casing can lengthen a string (U+0250,
+// two bytes, becomes U+2C6F, three bytes), so the index can pass the end:
+// Read panics on a field instruction.
+func TestP4LibparseHyperlinkToUpperIndex(t *testing.T) {
+	// "HYPERLIN" + KELVIN SIGN (folds to K, so the first-word test
+	// passes, but is not an ASCII K), U+0250 x4, then "hyperlink".
+	src := `{\rtf1{\field{\*\fldinst HYPERLIN\u8490? \u592?\u592?\u592?\u592? hyperlink}{\fldrslt x}}}`
+	d, err := Read(strings.NewReader(src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = d
+}
+
+// LIBPARSE-14: runFor lower-cases and searches the font's name for every
+// run of text: runs x name length.
+func TestP4LibparseFontNameQuadratic(t *testing.T) {
+	var last time.Duration
+	var size int
+	for _, n := range []int{10000, 20000, 40000} {
+		src := `{\rtf1{\fonttbl{\f0 ` + strings.Repeat("A", n) + `;}}\f0 ` + strings.Repeat(`a\b `, n) + `}`
+		t0 := time.Now()
+		if _, err := Read(strings.NewReader(src), nil); err != nil {
+			t.Fatal(err)
+		}
+		last, size = time.Since(t0), len(src)
+		t.Logf("n=%d rtf=%d bytes: Read %v", n, size, last)
+	}
+	if last > time.Second {
+		t.Fatalf("Read of a %d-byte RTF took %v (quadratic)", size, last)
+	}
+}

@@ -1,0 +1,30 @@
+package zzfmt
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/woff"
+)
+
+func TestWoffDump(t *testing.T) {
+	fs, _ := filepath.Glob("/root/work/fmt/corp/woff/*.woff*")
+	for _, f := range fs {
+		if filepath.Ext(f) == ".sfnt" || filepath.Ext(f) == ".err" {
+			continue
+		}
+		b, _ := os.ReadFile(f)
+		out, err := woff.Decode(b, 0)
+		if err != nil {
+			os.WriteFile(f+".err", []byte(err.Error()), 0o644)
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		os.WriteFile(f+".sfnt", out, 0o644)
+		if _, err := sfnt.Parse(out); err != nil {
+			t.Errorf("%s: decoded font does not parse: %v", f, err)
+		}
+	}
+}

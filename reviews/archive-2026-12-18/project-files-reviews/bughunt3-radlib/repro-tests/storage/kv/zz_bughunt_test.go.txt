@@ -1,0 +1,102 @@
+package kv
+
+import (
+	"fmt"
+	"os"
+	"testing"
+	"time"
+)
+
+// A crafted (checksum-valid) file whose branch pages all point at the same
+// child page makes Scan visit fanout^levels leaves: shared subtrees are
+// not detected outside Check.
+func TestBugHuntSharedSubtreeScan(t *testing.T) {
+	db, path := tmpDB(t, &Options{NoSync: true, PageSize: 4096})
+	must(t, db.Update(func(tx *Tx) error {
+		b, err := tx.CreateBucket("b")
+		if err != nil {
+			return err
+		}
+		return b.Put([]byte("k"), []byte("v"))
+	}))
+	var root pgid
+	must(t, db.View(func(tx *Tx) error {
+		b, err := tx.Bucket("b")
+		root = b.root
+		return err
+	}))
+	high := db.m.high
+	must(t, db.Close())
+
+	// Pages high..high+levels-1: branch level i points 300 times at level i-1
+	// (level 0 is the bucket's real leaf). Then point the bucket at the top.
+	const levels, fanout = 4, 250
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	must(t, err)
+	child := root
+	for i := 0; i < levels; i++ {
+		n := &node{id: high + pgid(i)}
+		for j := 0; j < fanout; j++ {
+			n.keys = append(n.keys, []byte(fmt.Sprintf("%04d", j)))
+			n.kids = append(n.kids, child)
+		}
+		buf, ok := n.encode(4096)
+		if !ok {
+			t.Fatal("encode")
+		}
+		_, err := f.WriteAt(buf, int64(n.id)*4096)
+		must(t, err)
+		child = n.id
+	}
+	// Rewrite the catalog leaf (a single entry "b") and the meta page.
+	db2, err := open(fileOf(f), false, &Options{NoSync: true})
+	must(t, err)
+	m := db2.m
+	cat := &node{id: m.catalog, leaf: true, keys: [][]byte{[]byte("b")}}
+	var v [8]byte
+	for i := 0; i < 8; i++ {
+		v[i] = byte(uint64(child) >> (8 * i))
+	}
+	cat.vals = []val{{data: v[:]}}
+	buf, _ := cat.encode(4096)
+	_, err = f.WriteAt(buf, int64(m.catalog)*4096)
+	must(t, err)
+	m.high = high + levels
+	_, err = f.WriteAt(m.encode(4096), int64(m.txid%2)*4096)
+	must(t, err)
+	must(t, f.Close())
+
+	db, err = Open(path, &Options{ReadOnly: true})
+	must(t, err)
+	defer db.Close()
+	t.Logf("Check: %v", db.Check())
+	done := make(chan int, 1)
+	go func() {
+		n := 0
+		db.View(func(tx *Tx) error {
+			b, err := tx.Bucket("b")
+			if err != nil {
+				return err
+			}
+			for _, err := range b.Scan(nil, nil) {
+				if err != nil {
+					t.Logf("scan error: %v", err)
+					break
+				}
+				n++
+			}
+			return nil
+		})
+		done <- n
+	}()
+	select {
+	case n := <-done:
+		t.Logf("scan returned %d entries", n)
+	case <-time.After(10 * time.Second):
+		t.Fatalf("Scan of a %d-page file still running after 10 s (%d^%d leaf visits)", m.high, fanout, levels)
+	}
+}
+
+type osFile struct{ *os.File }
+
+func fileOf(f *os.File) file { return osFile{f} }

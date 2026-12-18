@@ -1,0 +1,16 @@
+$ (cd /Users/tester/Downloads/radtest-2.0/radlib-go && go test -count=1 -timeout 5m -v ./sys/pty)
+=== RUN   TestOpen
+--- PASS: TestOpen (0.00s)
+=== RUN   TestCloseUnblocksRead
+--- PASS: TestCloseUnblocksRead (0.00s)
+=== RUN   TestStart
+--- PASS: TestStart (0.01s)
+=== RUN   TestStartNoCtty
+--- PASS: TestStartNoCtty (0.01s)
+=== RUN   TestStartAttrs
+--- PASS: TestStartAttrs (0.00s)
+=== RUN   TestForegroundPgrp
+--- PASS: TestForegroundPgrp (0.00s)
+PASS
+ok  	git.radon.win/radon/radlib-go/v2/sys/pty	0.142s
+[exit 0]

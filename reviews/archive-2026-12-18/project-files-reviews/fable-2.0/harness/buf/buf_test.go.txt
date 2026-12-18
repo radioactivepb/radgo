@@ -1,0 +1,277 @@
+package buf
+
+import (
+	"bytes"
+	"math/rand"
+	"testing"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+)
+
+var alpha = []string{"a", "b", "\n", "\r\n", "\r", "é", "世", "\t", "x y", "😀", "\n\n", "abcabc"}
+
+func randText(r *rand.Rand, n int) []byte {
+	var b []byte
+	for i := 0; i < n; i++ {
+		b = append(b, alpha[r.Intn(len(alpha))]...)
+	}
+	return b
+}
+
+type snap struct {
+	s    buffer.Snapshot
+	text []byte
+}
+
+func check(t *testing.T, r *rand.Rand, s buffer.Snapshot, m []byte, step int) {
+	t.Helper()
+	if !bytes.Equal(s.Bytes(), m) {
+		t.Fatalf("step %d: text mismatch\n got %q\nwant %q", step, s.Bytes(), m)
+	}
+	if s.Len() != len(m) {
+		t.Fatalf("step %d: Len", step)
+	}
+	lines := bytes.Count(m, []byte("\n")) + 1
+	if s.LineCount() != lines {
+		t.Fatalf("step %d: LineCount %d want %d", step, s.LineCount(), lines)
+	}
+	// line starts
+	starts := []int{0}
+	for i, c := range m {
+		if c == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	for k := 0; k < 4; k++ {
+		l := r.Intn(lines)
+		if got := s.LineStart(l); got != starts[l] {
+			t.Fatalf("step %d: LineStart(%d)=%d want %d text %q", step, l, got, starts[l], m)
+		}
+		end := len(m)
+		full := len(m)
+		if l+1 < lines {
+			end = starts[l+1] - 1
+			full = starts[l+1]
+			if end > starts[l] && m[end-1] == '\r' {
+				end--
+			}
+		}
+		if got := s.LineEnd(l); got != end {
+			t.Fatalf("step %d: LineEnd(%d)=%d want %d text %q", step, l, got, end, m)
+		}
+		if got := s.LineEndFull(l); got != full {
+			t.Fatalf("step %d: LineEndFull(%d)=%d want %d text %q", step, l, got, full, m)
+		}
+		if got := s.Line(l); !bytes.Equal(got, m[starts[l]:end]) {
+			t.Fatalf("step %d: Line(%d)=%q want %q", step, l, got, m[starts[l]:end])
+		}
+		off := r.Intn(len(m) + 1)
+		wl := bytes.Count(m[:off], []byte("\n"))
+		if got := s.LineOf(off); got != wl {
+			t.Fatalf("step %d: LineOf(%d)=%d want %d", step, off, got, wl)
+		}
+		p := s.Pos(off)
+		if p.Line != wl || p.Col != off-starts[wl] {
+			t.Fatalf("step %d: Pos(%d)=%+v want line %d col %d", step, off, p, wl, off-starts[wl])
+		}
+		if got := s.Offset(p); got != min(off, lineEnd(m, starts, wl, lines)) {
+			t.Fatalf("step %d: Offset(Pos(%d))=%d", step, off, got)
+		}
+		a, b := r.Intn(len(m)+1), r.Intn(len(m)+1)
+		if a > b {
+			a, b = b, a
+		}
+		if !bytes.Equal(s.Slice(a, b), m[a:b]) {
+			t.Fatalf("step %d: Slice", step)
+		}
+		var cat []byte
+		for c := range s.Chunks(a, b) {
+			cat = append(cat, c...)
+		}
+		if !bytes.Equal(cat, m[a:b]) {
+			t.Fatalf("step %d: Chunks(%d,%d)=%q want %q", step, a, b, cat, m[a:b])
+		}
+		var rev [][]byte
+		for c := range s.ChunksBackward(a, b) {
+			rev = append(rev, c)
+		}
+		cat = cat[:0]
+		for i := len(rev) - 1; i >= 0; i-- {
+			cat = append(cat, rev[i]...)
+		}
+		if !bytes.Equal(cat, m[a:b]) {
+			t.Fatalf("step %d: ChunksBackward(%d,%d)=%q want %q", step, a, b, cat, m[a:b])
+		}
+		if off < len(m) {
+			if s.ByteAt(off) != m[off] {
+				t.Fatalf("step %d: ByteAt", step)
+			}
+			wr, wn := utf8.DecodeRune(m[off:])
+			gr, gn := s.RuneAt(off)
+			if wr != gr || wn != gn {
+				t.Fatalf("step %d: RuneAt(%d)=%q,%d want %q,%d", step, off, gr, gn, wr, wn)
+			}
+		}
+		wr, wn := utf8.DecodeLastRune(m[:off])
+		gr, gn := s.RuneBefore(off)
+		if wr != gr || wn != gn {
+			t.Fatalf("step %d: RuneBefore(%d)=%q,%d want %q,%d text %q", step, off, gr, gn, wr, wn, m)
+		}
+		sep := randText(r, 1+r.Intn(2))
+		wi := bytes.Index(m[off:], sep)
+		if wi >= 0 {
+			wi += off
+		}
+		if got := s.Index(sep, off); got != wi {
+			t.Fatalf("step %d: Index(%q,%d)=%d want %d text %q", step, sep, off, got, wi, m)
+		}
+		wi = bytes.LastIndex(m[:off], sep)
+		if got := s.LastIndex(sep, off); got != wi {
+			t.Fatalf("step %d: LastIndex(%q,%d)=%d want %d text %q", step, sep, off, got, wi, m)
+		}
+		// units
+		for _, u := range []buffer.Unit{buffer.Bytes, buffer.Runes, buffer.UTF16} {
+			pu := s.PosUnits(off, u)
+			back := s.OffsetUnits(pu, u)
+			// off may be mid-rune; then back <= off and within same rune
+			if utf8.RuneStart(byteAt(m, off)) && back != min(off, lineEnd(m, starts, wl, lines)) && utf8.Valid(m[starts[wl]:off]) {
+				t.Fatalf("step %d: OffsetUnits(PosUnits(%d,%v))=%d text %q", step, off, u, back, m)
+			}
+		}
+		buf := make([]byte, 7)
+		n, _ := s.ReadAt(buf, int64(off))
+		if !bytes.Equal(buf[:n], m[off:min(len(m), off+7)]) {
+			t.Fatalf("step %d: ReadAt", step)
+		}
+	}
+}
+
+func byteAt(m []byte, off int) byte {
+	if off >= len(m) {
+		return 'a'
+	}
+	return m[off]
+}
+
+type mark struct {
+	m    *buffer.Mark
+	off  int
+	bias buffer.Bias
+}
+
+func TestModel(t *testing.T) {
+	for seed := int64(0); seed < 300; seed++ {
+		r := rand.New(rand.NewSource(seed))
+		m := randText(r, r.Intn(40))
+		b := buffer.New(append([]byte(nil), m...))
+		var undo, redo [][]byte
+		var snaps []snap
+		var changes []buffer.Change
+		b.Watch(func(c buffer.Change) { changes = append(changes, c) })
+		for step := 0; step < 200; step++ {
+			changes = changes[:0]
+			before := append([]byte(nil), m...)
+			switch op := r.Intn(12); {
+			case op < 4:
+				off := r.Intn(len(m) + 1)
+				txt := randText(r, r.Intn(6))
+				b.Insert(off, txt)
+				if len(txt) > 0 {
+					undo = append(undo, before)
+					redo = nil
+					m = append(m[:off:off], append(txt, m[off:]...)...)
+				}
+			case op < 7:
+				off := r.Intn(len(m) + 1)
+				n := r.Intn(len(m) - off + 1)
+				if r.Intn(3) > 0 {
+					n = min(n, 5)
+				}
+				b.Delete(off, n)
+				if n > 0 {
+					undo = append(undo, before)
+					redo = nil
+					m = append(m[:off:off], m[off+n:]...)
+				}
+			case op < 9:
+				off := r.Intn(len(m) + 1)
+				n := min(r.Intn(len(m)-off+1), 6)
+				txt := randText(r, r.Intn(4))
+				b.Replace(off, n, txt)
+				if n > 0 || len(txt) > 0 {
+					undo = append(undo, before)
+					redo = nil
+					m = append(m[:off:off], append(txt, m[off+n:]...)...)
+				}
+			case op < 10:
+				got := b.Undo()
+				if len(undo) == 0 {
+					if got != nil {
+						t.Fatalf("seed %d step %d: Undo with nothing returned %v", seed, step, got)
+					}
+				} else {
+					redo = append(redo, before)
+					m = undo[len(undo)-1]
+					undo = undo[:len(undo)-1]
+				}
+			case op < 11:
+				b.Redo()
+				if len(redo) > 0 {
+					undo = append(undo, before)
+					m = redo[len(redo)-1]
+					redo = redo[:len(redo)-1]
+				}
+			default:
+				snaps = append(snaps, snap{b.Snapshot(), append([]byte(nil), m...)})
+			}
+			if b.CanUndo() != (len(undo) > 0) || b.CanRedo() != (len(redo) > 0) {
+				t.Fatalf("seed %d step %d: CanUndo %v (%d) CanRedo %v (%d)", seed, step, b.CanUndo(), len(undo), b.CanRedo(), len(redo))
+			}
+			// replay changes on before, must give m
+			cur := before
+			_ = cur
+			for _, c := range changes {
+				if c.Off < 0 || c.Off+c.Removed > len(cur) {
+					t.Fatalf("seed %d step %d: change out of range %+v", seed, step, c)
+				}
+				wl := bytes.Count(cur[:c.Off], []byte("\n"))
+				rl := bytes.Count(cur[c.Off:c.Off+c.Removed], []byte("\n"))
+				if c.Line != wl || c.RemovedLines != rl {
+					t.Fatalf("seed %d step %d: change %+v want line %d removedLines %d", seed, step, c, wl, rl)
+				}
+				// can't know the inserted text; check consistent at end
+				cur = append(cur[:c.Off:c.Off], append(make([]byte, c.Inserted), cur[c.Off+c.Removed:]...)...)
+			}
+			if len(changes) > 0 && len(cur) != len(m) {
+				t.Fatalf("seed %d step %d: changes give len %d want %d", seed, step, len(cur), len(m))
+			}
+			if len(changes) == 1 {
+				c := changes[0]
+				il := bytes.Count(m[c.Off:c.Off+c.Inserted], []byte("\n"))
+				if c.InsertedLines != il {
+					t.Fatalf("seed %d step %d: change %+v want insertedLines %d", seed, step, c, il)
+				}
+			}
+			check(t, r, b.Snapshot(), m, step)
+			if len(snaps) > 0 {
+				s := snaps[r.Intn(len(snaps))]
+				check(t, r, s.s, s.text, step)
+			}
+			if t.Failed() {
+				t.Fatalf("seed %d", seed)
+			}
+		}
+	}
+}
+
+func lineEnd(m []byte, starts []int, l, lines int) int {
+	end := len(m)
+	if l+1 < lines {
+		end = starts[l+1] - 1
+		if end > starts[l] && m[end-1] == '\r' {
+			end--
+		}
+	}
+	return end
+}

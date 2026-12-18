@@ -1,0 +1,37 @@
+package ini
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// P7FMT-2: decodeSection calls setKey once per distinct key, and setKey
+// walks every key of the section.
+func TestP7UnmarshalMapQuadratic(t *testing.T) {
+	run := func(n int) (time.Duration, time.Duration) {
+		var b strings.Builder
+		b.WriteString("[s]\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "k%d=\n", i)
+		}
+		st := time.Now()
+		if _, err := Parse([]byte(b.String()), Options{}); err != nil {
+			t.Fatal(err)
+		}
+		pd := time.Since(st)
+		m := map[string]map[string]string{}
+		st = time.Now()
+		if err := Unmarshal([]byte(b.String()), &m); err != nil {
+			t.Fatal(err)
+		}
+		return pd, time.Since(st)
+	}
+	p1, d1 := run(20000)
+	p2, d2 := run(40000)
+	t.Logf("20000 keys (149 KB): parse %v unmarshal %v; 40000 keys (309 KB): parse %v unmarshal %v", p1, d1, p2, d2)
+	if d2 > 50*p2 && d2 > time.Second {
+		t.Fatalf("Unmarshal of 309 KB took %v, %.0fx its Parse; 2x the keys took %.1fx as long", d2, float64(d2)/float64(p2), float64(d2)/float64(d1))
+	}
+}

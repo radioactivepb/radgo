@@ -1,0 +1,99 @@
+package toml
+
+import (
+	"reflect"
+			"testing"
+	"time"
+)
+
+// P8ENC-8
+func TestP8Float32Max(t *testing.T) {
+	in := struct{ F float32 }{3.4028235e38}
+	b, _ := Marshal(in)
+	var out struct{ F float32 }
+	if err := Unmarshal(b, &out); err != nil || out != in {
+		t.Fatalf("wrote %q, read %v err %v", b, out, err)
+	}
+}
+
+// P8ENC-7
+func TestP8RoundTripKeys(t *testing.T) {
+	for _, k := range []string{"", "a.b", "\xff", "a\x00", "\u0085", "a b", "\"", "'", "[x]", "#"} {
+		in := map[string]map[string]string{k: {k: k}}
+		b, err := Marshal(in)
+		if err != nil {
+			t.Logf("%q Marshal: %v", k, err)
+			continue
+		}
+		var out map[string]map[string]string
+		if err := Unmarshal(b, &out); err != nil {
+			t.Errorf("%q: wrote %q: %v", k, b, err)
+			continue
+		}
+		if !reflect.DeepEqual(in, out) {
+			t.Errorf("%q: wrote %q, read %q", k, b, out)
+		}
+	}
+}
+
+type p8E struct{ X int }
+
+// P8ENC-12 (zone offset of 9m21s comes back as 9m)
+func TestP8Shapes(t *testing.T) {
+	type T struct {
+		D   time.Duration
+		Arr []map[string]any
+		Mix []any
+		E   map[string]any
+		Tm  time.Time
+		In  struct{ A []struct{ B int } } `toml:",inline"`
+	}
+	in := T{D: 3, Arr: []map[string]any{{"a": int64(1), "s": map[string]any{"x": int64(2)}}, {}}, Mix: []any{int64(1), map[string]any{"q": int64(1)}}, E: map[string]any{}, Tm: time.Date(1900, 1, 1, 0, 0, 0, 0, time.FixedZone("LMT", 561))}
+	in.In.A = []struct{ B int }{{1}}
+	b, err := Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out T
+	if err := Unmarshal(b, &out); err != nil {
+		t.Fatalf("wrote %s: %v", b, err)
+	}
+	if !out.Tm.Equal(in.Tm) {
+		t.Errorf("time %v -> %v (%s)", in.Tm, out.Tm, b)
+	}
+	out.Tm, in.Tm = time.Time{}, time.Time{}
+	if !reflect.DeepEqual(in, out) {
+		t.Errorf("in %#v\nout %#v\n%s", in, out, b)
+	}
+}
+
+// P8ENC-10
+func TestP8LocalTimeMarshal(t *testing.T) {
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("Marshal(LocalTime{Nanosecond: 1e9}) panicked: %v", r)
+			}
+		}()
+		_, _ = Marshal(map[string]any{"t": LocalTime{Nanosecond: 1e9}})
+	}()
+	b, err := Marshal(map[string]any{"d": LocalDate{Year: 12345, Month: 13, Day: 1}})
+	if err == nil {
+		var m map[string]any
+		if err := Unmarshal(b, &m); err != nil {
+			t.Errorf("Marshal wrote %q (no error); Unmarshal: %v", b, err)
+		}
+	}
+}
+
+// P8ENC-7
+func TestP8InvalidUTF8Keys(t *testing.T) {
+	b, err := Marshal(map[string]int{"\xff": 1, "\xfe": 2})
+	if err != nil {
+		t.Logf("refused: %v", err)
+		return
+	}
+	var m map[string]int
+	err = Unmarshal(b, &m)
+	t.Errorf("Marshal wrote %q with no error; Unmarshal gives %v, err %v", b, m, err)
+}

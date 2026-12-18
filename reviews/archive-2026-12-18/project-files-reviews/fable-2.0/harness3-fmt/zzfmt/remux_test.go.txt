@@ -1,0 +1,100 @@
+package zzfmt
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/media/matroska"
+	"git.radon.win/radon/radlib-go/v2/media/mp4"
+	"git.radon.win/radon/radlib-go/v2/media/ogg"
+)
+
+func TestMedRemux(t *testing.T) {
+	mf, err := os.Open(medDir + "manifest.tsv")
+	if err != nil {
+		t.Skip()
+	}
+	os.MkdirAll(medDir+"remux", 0o755)
+	out, _ := os.Create(medDir + "remux/manifest.tsv")
+	defer out.Close()
+	sc := bufio.NewScanner(mf)
+	for sc.Scan() {
+		name := strings.Split(sc.Text(), "\t")[0]
+		data, _ := os.ReadFile(medDir + name)
+		for _, kind := range []string{"mp4", "fmp4", "mkv", "ogg", "smkv", "sfmp4"} {
+			d, err := openMed(name, data, false)
+			if err != nil {
+				break
+			}
+			ext := map[string]string{"mp4": "mp4", "fmp4": "mp4", "sfmp4": "mp4", "mkv": "mkv", "smkv": "mkv", "ogg": "ogg"}[kind]
+			if kind == "ogg" && !(strings.HasSuffix(name, ".ogg") || strings.HasSuffix(name, ".oga") || strings.HasSuffix(name, ".opus") || strings.HasSuffix(name, ".webm") || strings.HasSuffix(name, ".mka")) {
+				continue
+			}
+			on := fmt.Sprintf("remux/%s.%s.%s", name, kind, ext)
+			f, _ := os.Create(medDir + on)
+			var dst io.Writer = f
+			if kind[0] == 's' {
+				dst = struct{ io.Writer }{f}
+			}
+			var m media.Muxer
+			switch kind {
+			case "mp4":
+				m = mp4.NewWriter(dst)
+			case "fmp4", "sfmp4":
+				w := mp4.NewWriter(dst)
+				w.Fragmented = true
+				w.FragmentDuration = 300e6
+				m = w
+			case "mkv", "smkv":
+				m = matroska.NewWriter(dst)
+			case "ogg":
+				w := ogg.NewWriter(dst)
+				m = w
+			}
+			ids := map[int]int{}
+			var maps []string
+			for _, tr := range d.Tracks() {
+				id, err := m.AddTrack(tr)
+				if err != nil {
+					continue
+				}
+				ids[tr.ID] = id
+				maps = append(maps, fmt.Sprintf("%d>%d", tr.ID, id))
+			}
+			if len(ids) == 0 {
+				f.Close()
+				os.Remove(medDir + on)
+				continue
+			}
+			var werr error
+			for {
+				p, err := d.ReadPacket()
+				if err != nil {
+					break
+				}
+				id, ok := ids[p.Track]
+				if !ok {
+					continue
+				}
+				p.Track = id
+				if werr = m.WritePacket(p); werr != nil {
+					break
+				}
+			}
+			if werr == nil {
+				werr = m.Close()
+			}
+			f.Close()
+			if werr != nil {
+				fmt.Fprintf(out, "%s\t%s\tWERR %v\n", name, on, werr)
+				continue
+			}
+			fmt.Fprintf(out, "%s\t%s\t%s\n", name, on, strings.Join(maps, ","))
+		}
+	}
+}

@@ -1,0 +1,89 @@
+package zzfmt
+
+import (
+	"bufio"
+	"encoding/binary"
+	"fmt"
+	"image"
+	"image/draw"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radlib-go/v2/image/apng"
+	"git.radon.win/radon/radlib-go/v2/image/avif"
+	"git.radon.win/radon/radlib-go/v2/image/gifanim"
+	"git.radon.win/radon/radlib-go/v2/image/webp"
+)
+
+const imgDir = "/root/work/fmt/corp/img/"
+
+func TestImgDump(t *testing.T) {
+	mf, err := os.Open(imgDir + "manifest.tsv")
+	if err != nil {
+		t.Skip()
+	}
+	sc := bufio.NewScanner(mf)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		name := strings.Split(sc.Text(), "\t")[0]
+		if _, err := os.Stat(imgDir + name + ".raw"); err == nil {
+			continue
+		}
+		data, _ := os.ReadFile(imgDir + name)
+		var a *anim.Animation
+		var first image.Image
+		switch {
+		case strings.HasSuffix(name, ".webp"):
+			var d webp.Decoder
+			a, _, err = d.DecodeAll(data)
+			if err == nil {
+				first, _, err = d.DecodeImage(data)
+			}
+		case strings.HasSuffix(name, ".avif"):
+			var d avif.Decoder
+			a, _, err = d.DecodeAll(data)
+			if err == nil {
+				first, _, err = d.DecodeImage(data)
+			}
+		case strings.HasSuffix(name, ".png"):
+			var d apng.Decoder
+			a, _, err = d.DecodeAll(data)
+		case strings.HasSuffix(name, ".gif"):
+			var d gifanim.Decoder
+			a, _, err = d.DecodeAll(data)
+			if err == nil {
+				first, _, err = d.Decode(data)
+			}
+		}
+		if err != nil {
+			os.WriteFile(imgDir+name+".raw", []byte("ERR "+err.Error()+"\n"), 0o644)
+			t.Logf("%s: %v", name, err)
+			continue
+		}
+		var out []byte
+		out = append(out, fmt.Sprintf("%d %d %d %d\n", a.Width, a.Height, len(a.Frames), a.LoopCount)...)
+		c := anim.NewCompositor(a)
+		n := 0
+		for {
+			cv, d, ok := c.Next()
+			if !ok {
+				break
+			}
+			if n == 0 && first != nil {
+				f := image.NewNRGBA(first.Bounds())
+				draw.Draw(f, f.Bounds(), first, first.Bounds().Min, draw.Src)
+				if f.Bounds() != cv.Bounds() || string(f.Pix) != string(cv.Pix) {
+					if _, is64 := first.(*image.NRGBA64); !is64 {
+						t.Errorf("%s: first image differs from composited frame 0 (%v vs %v)", name, f.Bounds(), cv.Bounds())
+					}
+				}
+			}
+			n++
+			out = binary.LittleEndian.AppendUint32(out, uint32(d.Milliseconds()))
+			out = append(out, cv.Pix...)
+		}
+		os.WriteFile(imgDir+name+".raw", out, 0o644)
+	}
+}

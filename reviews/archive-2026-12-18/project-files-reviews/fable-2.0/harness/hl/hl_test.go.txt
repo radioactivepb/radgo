@@ -1,0 +1,113 @@
+package hl
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"reflect"
+	"strconv"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+)
+
+var frags = map[string][]string{
+	"go":         {"/*", "*/", "//", "\n", "\n", "`", "\"", "'", "func f() {", "}", " x := 1", "\\", "\t", "package p", "import (", ")", "a", " ", "\r\n", "struct{}", "é", "0x1f", "\\\"", "{", "("},
+	"python":     {"\"\"\"", "'''", "#", "\n", "\n", "def f():", "    ", "\"", "'", "\\", "f\"{x}\"", "class A:", "a", " ", "(", ")", "r'", "\\\n", ":", "é", "}", "{"},
+	"html":       {"<!--", "-->", "<script>", "</script>", "<style>", "</style>", "<div a=\"", "\"", ">", "\n", "\n", "var x = '", "'", "/*", "*/", "a", " ", "<", "{", "}", "//", "`", "&amp;"},
+	"markdown":   {"```", "```go", "\n", "\n", "\n\n", "# h", "- a", "> q", "*", "_", "`", "    code", "[a](b)", "<div>", "</div>", "~~~", "a", " ", "1. x", "---", "|a|b|"},
+	"javascript": {"/*", "*/", "//", "`", "${", "}", "\"", "'", "\n", "\n", "function f(){", "/re/g", "a", " ", "\\", "{", "(", ")", "=>", "class A {"},
+	"rust":       {"/*", "*/", "//", "r#\"", "\"#", "\"", "'", "\n", "\n", "fn f() {", "}", "a", " ", "\\", "'a", "b'", "{", "///", "#["},
+	"yaml":       {"|", ">", "\n", "\n", "  ", "a: b", "- x", "#", "\"", "'", "---", "{", "}", "[", "]", "&a", "*a", "!!str", ": "},
+	"shell":      {"<<EOF", "EOF", "\n", "\n", "$(", ")", "`", "\"", "'", "#", "if x; then", "fi", "a", " ", "\\", "${", "}", "<<-'X'", "X", "case", "esac"},
+	"c":          {"/*", "*/", "//", "\"", "'", "\n", "\n", "#define X \\", "#if 0", "#endif", "int f() {", "}", "a", " ", "\\", "R\"(", ")\"", "{", "("},
+	"lua":        {"--[[", "]]", "--", "[[", "[==[", "]==]", "\"", "'", "\n", "\n", "function f()", "end", "a", " ", "\\"},
+}
+
+func mk(r *rand.Rand, fr []string, n int) []byte {
+	var b []byte
+	for i := 0; i < n; i++ {
+		b = append(b, fr[r.Intn(len(fr))]...)
+	}
+	return b
+}
+
+func TestIncremental(t *testing.T) {
+	seeds := 200
+	if s := os.Getenv("N"); s != "" {
+		seeds, _ = strconv.Atoi(s)
+	}
+	fails := 0
+	for lang, fr := range frags {
+		g := grammars.Grammar(lang)
+		if g == nil {
+			t.Logf("no grammar %s", lang)
+			continue
+		}
+		for seed := int64(0); seed < int64(seeds); seed++ {
+			if msg := run(g, fr, seed); msg != "" {
+				fails++
+				if fails <= 400 {
+					t.Errorf("%s seed %d: %s", lang, seed, msg)
+				}
+			}
+		}
+	}
+}
+
+func run(g *highlight.Grammar, fr []string, seed int64) (msg string) {
+	r := rand.New(rand.NewSource(seed))
+	defer func() {
+		if p := recover(); p != nil {
+			msg = fmt.Sprint("panic: ", p)
+		}
+	}()
+	buf := buffer.New(mk(r, fr, r.Intn(60)))
+	h := highlight.NewHighlighter(g, buf)
+	defer h.Close()
+	for step := 0; step < 60; step++ {
+		n := buf.Len()
+		switch r.Intn(10) {
+		case 0, 1, 2, 3:
+			buf.Insert(r.Intn(n+1), mk(r, fr, 1+r.Intn(3)))
+		case 4, 5, 6:
+			off := r.Intn(n + 1)
+			buf.Delete(off, min(r.Intn(n-off+1), 1+r.Intn(8)))
+		case 7:
+			off := r.Intn(n + 1)
+			buf.Replace(off, min(r.Intn(n-off+1), 6), mk(r, fr, r.Intn(3)))
+		case 8:
+			buf.Undo()
+		case 9:
+			buf.Redo()
+		}
+		// read some lines (lazily), sometimes nothing
+		lc := buf.LineCount()
+		switch r.Intn(4) {
+		case 0:
+			continue
+		case 1:
+			h.Line(r.Intn(lc))
+			continue
+		case 2:
+			h.Advance(1 + r.Intn(5))
+		}
+		fb := buffer.New(buf.Bytes())
+		fh := highlight.NewHighlighter(g, fb)
+		for k := 0; k < 3; k++ {
+			l := r.Intn(lc)
+			if k == 0 {
+				l = lc - 1
+			}
+			got, want := h.Line(l), fh.Line(l)
+			if !reflect.DeepEqual(got, want) {
+				fh.Close()
+				return fmt.Sprintf("step %d line %d of %d: incremental tokens differ from a fresh highlight\n text %q\n got  %v\n want %v", step, l, lc, buf.Bytes(), got, want)
+			}
+		}
+		fh.Close()
+	}
+	return ""
+}

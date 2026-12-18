@@ -126,7 +126,9 @@ func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func()) {
 // l.List.OnMove, which are also called, with indices) still work.
 // Change the rows only with SetItems, InsertItems and RemoveItems:
 // SetCount, InsertRows, RemoveRows and Text belong to ListOf. T has the
-// same run-time limits as for Choice. Make one with NewListOf.
+// same run-time limits as for Choice. A drag of its rows (OnDragStart)
+// carries the dragged items, a []T, as Drag.Items. Make one with
+// NewListOf.
 type ListOf[T comparable] struct {
 	*List
 	// OnActivate is called with the item on a double click or Enter, if
@@ -163,6 +165,15 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 		}
 		l.OnActivate(l.items[i])
 		return true
+	}
+	l.List.dragItemsHook = func(rows []int) any {
+		out := make([]T, 0, len(rows))
+		for _, i := range rows {
+			if i >= 0 && i < len(l.items) {
+				out = append(out, l.items[i])
+			}
+		}
+		return out
 	}
 	l.List.moveHook = func(rows []int, to int) {
 		l.items = MoveRows(l.items, rows, to)

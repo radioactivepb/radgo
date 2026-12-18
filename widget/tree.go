@@ -23,6 +23,12 @@ import (
 // right, the expander arrow of a closed node points left, and Left
 // expands while Right collapses.
 //
+// Rows drag and take drops as a List's do (OnDragStart, OnDragOver,
+// OnDrop, with row indices; Node names a row's node). A closed node
+// opens when a drag rests on it, the drop line between rows is
+// indented to the depth the drop goes in, and DropPlace says which
+// node's children a drop between rows goes among.
+//
 // With Checkable set each row has a check box after its arrow, for
 // choosing parts of the hierarchy (components to install, folders to
 // back up). Checking a node checks everything inside it, loaded or not;
@@ -83,6 +89,13 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.PaintRow = t.paintRow
 	t.labelHook = func(i int) string { return t.rowLabel(t.flat[i].node) }
 	t.editBoxHook = t.editBox
+	t.springHook = t.springOpen
+	t.dropIndentHook = func(gap int) float64 {
+		if gap < 0 || gap >= len(t.flat) {
+			return 0
+		}
+		return float64(t.flat[gap].depth) * t.indent
+	}
 	t.flatten()
 	t.count = len(t.flat)
 	return t
@@ -214,6 +227,45 @@ func (t *Tree[N]) SelectedNodes() []N {
 		}
 	}
 	return out
+}
+
+// springOpen returns what opens row i's node when a drag hovers over
+// it, or nil for a leaf or an open node.
+func (t *Tree[N]) springOpen(i int) func() {
+	if i < 0 || i >= len(t.flat) || !t.flat[i].kids || t.expanded[t.flat[i].node] {
+		return nil
+	}
+	n := t.flat[i].node
+	return func() { t.SetExpanded(n, true) }
+}
+
+// DropPlace says where a drop into a gap (DropAt.On not set) goes in
+// the hierarchy: into parent's children (top set: among the top-level
+// nodes, parent unset) at index, counted in the children before the
+// drop. A gap takes the parent of the row below it; the gap after the
+// last row is the end of the top level. For a drop onto a row (On) it
+// returns that row's node and index -1.
+func (t *Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int) {
+	if at.On {
+		if at.Index >= 0 && at.Index < len(t.flat) {
+			return t.flat[at.Index].node, false, -1
+		}
+		return parent, true, len(t.roots)
+	}
+	g := at.Index
+	if g < 0 || g >= len(t.flat) {
+		return parent, true, len(t.roots)
+	}
+	p := t.flat[g].parent
+	for j := p + 1; j < g; j++ {
+		if t.flat[j].parent == p {
+			index++
+		}
+	}
+	if p < 0 {
+		return parent, true, index
+	}
+	return t.flat[p].node, false, index
 }
 
 // Expanded reports whether n is expanded.

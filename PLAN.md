@@ -961,8 +961,8 @@ Next, in order:
 2. Native popups: built on desk/win-popups (issue #49,
    window/popup_windows.go), untested on real Windows; see "Popups"
    below for what was built.
-3. IMM32 inline preedit (design below); now the IME shows its own
-   composition window and commits arrive as WM_CHAR text.
+3. IMM32 inline preedit: built on v2-50-windows-ime (issue #50,
+   window/ime_windows.go), untested on real Windows; see "IME" below.
 4. A Windows stand-in for sys/portal so apps/notes builds.
 5. OLE drag and drop: built (issue #52, window/dnd_windows.go),
    untested on real Windows; see "Drag and drop" below. IFileDialog via
@@ -1009,7 +1009,14 @@ Design notes (from the first pass; popups and IME not built yet):
   swallowed (except Alt+Space). Mouse: TrackMouseEvent for leave,
   SetCapture while buttons are held, X buttons, wheel delta/120 lines
   (Precise when not a multiple of 120), wheel coords via ScreenToClient.
-- IME (IMM32): ImmAssociateContextEx off unless EnableTextInput;
+- IME (IMM32, built, issue #50; design in the ime_windows.go comment,
+  decoding in ime_win.go, tested on every platform): the context is
+  detached from window creation and after DisableTextInput, attached
+  for a field that is not a password field (imeGate); a hidden system
+  caret and the composition window (CFS_POINT) follow the caret,
+  re-placed on each EnableTextInput, composition start, focus and DPI
+  change; IMR_QUERYCHARPOSITION is answered with the caret in screen
+  pixels; a mouse press commits the shown preedit before the press;
   WM_IME_SETCONTEXT clears ISC_SHOWUICOMPOSITIONWINDOW;
   WM_IME_COMPOSITION GCS_RESULTSTR -> Commit, GCS_COMPSTR +
   GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to

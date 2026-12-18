@@ -768,8 +768,9 @@ useful under a headless compositor.
   dialogs work. Popups (menus, dropdown lists, tooltips) are native
   layered windows that may extend past the window; they are untested on
   real Windows (issue #49). Drag and drop (OLE: files, text and web links,
-  in and out) is untested on real Windows (issue #52), the input method shows its own
-  composition window instead of inline preedit, there is no primary
+  in and out) is untested on real Windows (issue #52). Input methods
+  compose inline at the caret in windows that called `EnableTextInput`
+  (IMM32, issue #50), untested on real Windows. There is no primary
   selection outside the app. Accessibility (UI Automation) is
   experimental; with native popups (#49), pointing at an item of an
   open menu (Narrator mouse mode, Inspect hover) does not find it and

@@ -95,7 +95,7 @@ func NewBanner(k BannerKind, text string) *Banner {
 	b.msg = NewLabel(text)
 	b.msg.Wrap = true
 	b.msg.Grow, b.msg.Shrink = 1, 1
-	b.closeBtn = NewIconButton(closeIcon, "Close", b.Close)
+	b.closeBtn = NewIconButton(closeIcon, englishStrings.Close, b.Close)
 	b.closeBtn.Tooltip = ""
 	// Hover and press shades that show on the tint.
 	b.closeBtn.SetThemeFunc(func(th *Theme) *Theme {
@@ -249,12 +249,16 @@ func (b *Banner) Event(e Event) bool {
 func (b *Banner) Access(ac *AccessContext) {
 	ac.Node.Role = a11y.RoleAlert
 	ac.Node.Name = b.msg.Text()
+	str := stringsOf(b)
 	switch b.kind {
 	case BannerWarning:
-		ac.Node.Description = "Warning"
+		ac.Node.Description = str.BannerWarning
 	case BannerError:
-		ac.Node.Description = "Error"
+		ac.Node.Description = str.BannerError
 	default:
-		ac.Node.Description = "Information"
+		ac.Node.Description = str.BannerInformation
 	}
 }
+
+// stringsChanged names the close button from the Root's Strings.
+func (b *Banner) stringsChanged() { b.closeBtn.Label = stringsOf(b).Close }

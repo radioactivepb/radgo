@@ -24,8 +24,41 @@ type Strings struct {
 	OK     string // "OK"
 	Cancel string // "Cancel"
 
-	// Close is the accessible name of a Toast's close button.
+	// Close is the accessible name of the close button of a Toast, a
+	// Banner and a FindBar. Cancel is also a TaskView's Cancel button.
 	Close string // "Close"
+
+	// More is the accessible name of a Toolbar's overflow button and of
+	// a Breadcrumb's more button (when its MoreLabel is empty).
+	More string // "More"
+	// Remove is the accessible name of a Chip's remove button (when its
+	// RemoveLabel is empty).
+	Remove string // "Remove"
+
+	// A Banner's accessible description, by kind.
+	BannerInformation string // "Information"
+	BannerWarning     string // "Warning"
+	BannerError       string // "Error"
+
+	// FindBar: the search field's placeholder and name, the replace
+	// field's placeholder (Replace) and name, the buttons and toggles,
+	// the bar's name, and the count shown when nothing matches or the
+	// regular expression does not compile. Counts of matches ("3 of
+	// 12", "12 matches", "2 replaced") are English for now (#268).
+	Find              string // "Find"
+	Replace           string // "Replace"
+	ReplaceWith       string // "Replace with"
+	ReplaceAll        string // "Replace All"
+	MatchCase         string // "Match case"
+	WholeWord         string // "Whole word"
+	RegularExpression string // "Regular expression"
+	PreviousMatch     string // "Previous match"
+	NextMatch         string // "Next match"
+	ShowReplace       string // "Show replace"
+	HideReplace       string // "Hide replace"
+	FindAndReplace    string // "Find and replace"
+	NoResults         string // "No results"
+	InvalidPattern    string // "Invalid pattern"
 
 	// The text-editing context menu of TextField, TextArea and
 	// CodeEditor.
@@ -76,6 +109,25 @@ var englishStrings = Strings{
 	OK:                   "OK",
 	Cancel:               "Cancel",
 	Close:                "Close",
+	More:                 "More",
+	Remove:               "Remove",
+	BannerInformation:    "Information",
+	BannerWarning:        "Warning",
+	BannerError:          "Error",
+	Find:                 "Find",
+	Replace:              "Replace",
+	ReplaceWith:          "Replace with",
+	ReplaceAll:           "Replace All",
+	MatchCase:            "Match case",
+	WholeWord:            "Whole word",
+	RegularExpression:    "Regular expression",
+	PreviousMatch:        "Previous match",
+	NextMatch:            "Next match",
+	ShowReplace:          "Show replace",
+	HideReplace:          "Hide replace",
+	FindAndReplace:       "Find and replace",
+	NoResults:            "No results",
+	InvalidPattern:       "Invalid pattern",
 	Undo:                 "Undo",
 	Redo:                 "Redo",
 	Cut:                  "Cut",

@@ -95,6 +95,8 @@ type FindBar struct {
 	prev, next *Button
 	replB      *Button
 	replAllB   *Button
+	closeB     *Button
+	countMsg   int // what count shows from the Strings: 0 other text, 1 NoResults, 2 InvalidPattern
 
 	opts     FindOptions
 	opened   bool
@@ -131,48 +133,83 @@ func NewFindBar(target, content Widget) *FindBar {
 }
 
 func (f *FindBar) build() {
-	f.query = NewTextField("Find")
-	f.query.Label = "Find"
+	f.query = NewTextField("")
 	f.query.Grow = 1
 	f.query.MinW = 120
 	f.query.OnChange = func(string) { f.queryChanged() }
 	f.query.OnKey = f.fieldKey
-	f.repl = NewTextField("Replace")
-	f.repl.Label = "Replace with"
+	f.repl = NewTextField("")
 	f.repl.Grow = 1
 	f.repl.MinW = 120
 	f.repl.OnKey = f.fieldKey
 
-	names := [3]struct{ text, label string }{
-		{"Aa", "Match case"}, {"ab", "Whole word"}, {".*", "Regular expression"},
-	}
-	for i, n := range names {
+	for i, text := range [3]string{"Aa", "ab", ".*"} {
 		i := i
-		t := newFindToggle(n.text, n.label, func(on bool) { f.setOption(i, on) })
+		t := newFindToggle(text, "", func(on bool) { f.setOption(i, on) })
 		f.toggles[i] = t
 	}
 	f.count = NewLabel("")
 	f.count.Muted = true
 	f.count.MinW = 72
 	f.count.Align = text.AlignCenter
-	f.prev = NewIconButton(fromIcons(icons.ChevronUp), "Previous match", f.Previous)
-	f.next = NewIconButton(fromIcons(icons.ChevronDown), "Next match", f.Next)
-	closeB := NewIconButton(closeIcon, "Close", f.Close)
-	f.expand = NewIconButton(fromIcons(icons.ChevronRight), "Show replace", func() { f.showReplace(f.replRow.Hidden()) })
-	f.replB = NewButton("Replace", f.Replace)
+	f.prev = NewIconButton(fromIcons(icons.ChevronUp), "", f.Previous)
+	f.next = NewIconButton(fromIcons(icons.ChevronDown), "", f.Next)
+	f.closeB = NewIconButton(closeIcon, "", f.Close)
+	f.expand = NewIconButton(fromIcons(icons.ChevronRight), "", func() { f.showReplace(f.replRow.Hidden()) })
+	f.replB = NewButton("", f.Replace)
 	f.replB.Kind = ButtonFlat
-	f.replAllB = NewButton("Replace All", func() { f.ReplaceAll() })
+	f.replAllB = NewButton("", func() { f.ReplaceAll() })
 	f.replAllB.Kind = ButtonFlat
 
 	gap := &findGap{like: f.expand}
-	row := Row(f.expand, f.query, f.toggles[0], f.toggles[1], f.toggles[2], f.count, f.prev, f.next, closeB).WithGap(2).WithAlign(AlignCenter)
+	row := Row(f.expand, f.query, f.toggles[0], f.toggles[1], f.toggles[2], f.count, f.prev, f.next, f.closeB).WithGap(2).WithAlign(AlignCenter)
 	f.replRow = Row(gap, f.repl, f.replB, f.replAllB).WithGap(2).WithAlign(AlignCenter)
 	f.replRow.SetHidden(true)
 	f.bar = NewToolbar(row, f.replRow)
 	f.bar.Axis = Vertical
 	f.bar.Align = AlignStretch
-	f.bar.Label = "Find and replace"
 	f.bar.SetHidden(true)
+	f.stringsChanged()
+}
+
+// stringsChanged takes the bar's text from the Root's Strings.
+func (f *FindBar) stringsChanged() {
+	str := stringsOf(f)
+	f.query.Placeholder, f.query.Label = str.Find, str.Find
+	f.repl.Placeholder, f.repl.Label = str.Replace, str.ReplaceWith
+	for i, label := range [3]string{str.MatchCase, str.WholeWord, str.RegularExpression} {
+		f.toggles[i].Label, f.toggles[i].Tooltip = label, label
+	}
+	f.prev.Label, f.prev.Tooltip = str.PreviousMatch, str.PreviousMatch
+	f.next.Label, f.next.Tooltip = str.NextMatch, str.NextMatch
+	f.closeB.Label, f.closeB.Tooltip = str.Close, str.Close
+	f.replB.SetText(str.Replace)
+	f.replAllB.SetText(str.ReplaceAll)
+	f.bar.Label = str.FindAndReplace
+	f.labelExpand()
+	f.setCountMsg(f.countMsg)
+}
+
+// labelExpand names the button that shows or hides the replace row.
+func (f *FindBar) labelExpand() {
+	str := stringsOf(f)
+	l := str.ShowReplace
+	if !f.replRow.Hidden() {
+		l = str.HideReplace
+	}
+	f.expand.Label, f.expand.Tooltip = l, l
+}
+
+// setCountMsg shows NoResults (1) or InvalidPattern (2) from the
+// Strings in the count; 0 does nothing.
+func (f *FindBar) setCountMsg(m int) {
+	f.countMsg = m
+	switch m {
+	case 1:
+		f.count.SetText(stringsOf(f).NoResults)
+	case 2:
+		f.count.SetText(stringsOf(f).InvalidPattern)
+	}
 }
 
 // Open shows the bar with the query field focused and its text
@@ -377,6 +414,7 @@ func (f *FindBar) ReplaceAll() int {
 	n := f.target.replaceAll(f.re, f.template())
 	f.refresh()
 	if n > 0 {
+		f.countMsg = 0
 		f.count.SetText(plural(n, "replaced", "replaced"))
 	}
 	return n
@@ -477,8 +515,9 @@ func (f *FindBar) refresh() {
 		f.target.mark(nil, [2]int{})
 		switch {
 		case f.reErr:
-			f.count.SetText("Invalid pattern")
+			f.setCountMsg(2)
 		default:
+			f.countMsg = 0
 			f.count.SetText("")
 		}
 		f.updateButtons()
@@ -501,9 +540,10 @@ func (f *FindBar) refresh() {
 		return true
 	})
 	f.target.mark(f.re, cur)
+	f.countMsg = 0
 	switch {
 	case f.total == 0:
-		f.count.SetText("No results")
+		f.setCountMsg(1)
 	case f.current > 0:
 		f.count.SetText(strconv.Itoa(f.current) + " of " + f.totalText())
 	default:
@@ -547,11 +587,10 @@ func (f *FindBar) showReplace(on bool) {
 	f.replRow.SetHidden(!on)
 	if on {
 		f.expand.Icon = fromIcons(icons.ChevronDown)
-		f.expand.Label, f.expand.Tooltip = "Hide replace", "Hide replace"
 	} else {
 		f.expand.Icon = fromIcons(icons.ChevronRight)
-		f.expand.Label, f.expand.Tooltip = "Show replace", "Show replace"
 	}
+	f.labelExpand()
 	f.expand.Invalidate()
 	if !on && f.repl.Focused() {
 		f.query.Focus()

@@ -677,7 +677,7 @@ func (b *Breadcrumb) Access(c *AccessContext) {
 		n.Role = a11y.RoleButton
 		n.Name = b.MoreLabel
 		if n.Name == "" {
-			n.Name = "More"
+			n.Name = stringsOf(b).More
 		}
 		n.States |= a11y.HasPopup
 		if b.menuOn {

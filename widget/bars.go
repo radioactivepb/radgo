@@ -101,7 +101,7 @@ func (t *Toolbar) Insert(i int, w Widget) {
 func (t *Toolbar) SetOverflow(on bool) {
 	switch {
 	case on && t.more == nil:
-		t.more = NewIconButton(moreIcon, "More", t.openOverflow)
+		t.more = NewIconButton(moreIcon, stringsOf(t).More, t.openOverflow)
 		t.Flex.Add(t.more)
 	case !on && t.more != nil:
 		more := t.more
@@ -242,6 +242,14 @@ func defaultOverflowItem(w Widget) *MenuItem {
 }
 
 // openOverflow shows the overflow menu beside the More button.
+// stringsChanged names the More button from the Root's Strings.
+func (t *Toolbar) stringsChanged() {
+	if t.more != nil {
+		t.more.Label = stringsOf(t).More
+		t.more.Tooltip = t.more.Label
+	}
+}
+
 func (t *Toolbar) openOverflow() {
 	r := t.Root()
 	items := t.overflowMenu()

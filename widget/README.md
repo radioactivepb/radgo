@@ -117,7 +117,7 @@ The rules that keep this predictable, also for a view\-model package built on to
 
 ### Animation
 
-Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). Experimental (2.1): tested offscreen only, not yet on a real desktop.
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Experimental (2.1): tested offscreen only, not yet on a real desktop.
 
 ### Zero values
 
@@ -881,6 +881,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) PrimarySelection() string](<#Root.PrimarySelection>)
   - [func (r \*Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) \*Dialog](<#Root.Prompt>)
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
+  - [func (r \*Root) ReducedMotion() bool](<#Root.ReducedMotion>)
   - [func (r \*Root) RemoveActions(actions ...\*Action)](<#Root.RemoveActions>)
   - [func (r \*Root) ResetZoom()](<#Root.ResetZoom>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
@@ -8919,7 +8920,7 @@ func (im *Image) SetAnimation(a *anim.Animation)
 
 SetAnimation shows an animation, such as one from DecodeAnimation, and plays it: each frame stays for its stored duration as browsers apply it (anim.EffectiveDuration), on the Root's clock, for the animation's LoopCount plays (0 forever), then the last frame stays. nil shows nothing, like SetImage(nil).
 
-Frames advance only while the Image is painted: when it, or a widget around it, is hidden or removed from the tree, when it is scrolled out of view, or when its window shows no frames (minimized, or occluded where the desktop stops frames), the animation stops on its current frame without keeping the loop awake, and goes on from there the next time the Image is painted. SetPaused stops it on purpose.
+Frames advance only while the Image is painted: when it, or a widget around it, is hidden or removed from the tree, when it is scrolled out of view, or when its window shows no frames (minimized, or occluded where the desktop stops frames), the animation stops on its current frame without keeping the loop awake, and goes on from there the next time the Image is painted. SetPaused stops it on purpose. It also stays on its current frame while motion is reduced (Root.ReducedMotion: the desktop's or the app's setting), and goes on when it no longer is.
 
 The Image reads a's frames while it plays; a must not change afterwards. SetImage or another SetAnimation ends it. A single\-frame animation is shown as a still picture.
 
@@ -11710,6 +11711,13 @@ type Root struct {
     //
     // Experimental (2.1): may change in a minor release.
     Transitions bool
+    // ReduceMotion keeps animation to a minimum whatever the desktop
+    // says: an app's own "Reduce motion" setting. The desktop's request
+    // (window.AppearanceEvent.ReduceMotion) applies whether or not this
+    // is set, and whether or not FollowSystem is on. See ReducedMotion.
+    //
+    // Experimental (2.1): may change in a minor release.
+    ReduceMotion bool
 
     // OnKey sees key events no widget consumed. Return true to stop
     // the default handling (menu bar shortcuts, then the shortcuts of
@@ -12279,6 +12287,54 @@ Push shows l above the content and every layer already shown. The Root takes l.W
 
 A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
+<a name="Root.ReducedMotion"></a>
+### func (\*Root) ReducedMotion
+
+```go
+func (r *Root) ReducedMotion() bool
+```
+
+ReducedMotion reports whether the Root keeps animation to a minimum: when ReduceMotion is set or the desktop asks for it (window.AppearanceEvent.ReduceMotion: the latest the Root was handed, else what the window's App knows). Then Tween, and with it the built\-in transitions (Transitions), jump to their end, scroll views jump instead of gliding (wheel, keys and ScrollTo), and animated Images (SetAnimation) stay on their current frame until motion is no longer reduced. Spinners and indeterminate progress bars go on moving, as they show that the app is working, and so do touch flings, which follow the user's finger. Apps check it for their own Animate calls.
+
+Experimental (2.1): may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+An app's own animation that honours the desktop's reduce\-motion setting: a pulsing badge that holds still when motion is reduced. (Tween and the built\-in transitions do this by themselves.) An app with a "Reduce motion" setting of its own sets Root.ReduceMotion.
+
+```go
+package main
+
+import (
+	"math"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root   // the window's root
+	var badge *widget.Label // the badge to pulse
+	pulse := func() {
+		if root.ReducedMotion() {
+			return
+		}
+		start := time.Now()
+		root.Animate(func(now time.Time) bool {
+			t := now.Sub(start).Seconds()
+			badge.Color = widget.Mix(root.Theme().Accent, root.Theme().Text, (1+math.Sin(t*4))/2)
+			badge.Invalidate()
+			return !root.ReducedMotion() && t < 3
+		})
+	}
+	_ = pulse
+}
+```
+
+</p>
+</details>
+
 <a name="Root.RemoveActions"></a>
 ### func (\*Root) RemoveActions
 
@@ -12689,7 +12745,7 @@ func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop fun
 
 Tween runs a timed animation on the Root's frames: it calls fn once per displayed frame with the eased progress, ease(elapsed/d), until d has passed, and then a last time with exactly 1, so fn always ends at the final value. nil ease means EaseInOut. fn should apply the value (with Lerp, LerpRect or Mix) and Invalidate or Relayout what it changes.
 
-When d is 0 or less, fn(1) is called before Tween returns. stop ends the animation where it is, without the last call; it does nothing after the end. As with Animate, an animation ends without its last call when the Root's window closes.
+When d is 0 or less, or motion is reduced (ReducedMotion), fn(1) is called before Tween returns; when motion becomes reduced while a Tween runs, its next frame calls fn(1) and ends it. stop ends the animation where it is, without the last call; it does nothing after the end. As with Animate, an animation ends without its last call when the Root's window closes.
 
 Experimental (2.1): may change in a minor release.
 

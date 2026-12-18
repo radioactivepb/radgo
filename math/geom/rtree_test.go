@@ -281,3 +281,65 @@ func BenchmarkRTreeSearch(b *testing.B) {
 		}
 	}
 }
+
+// TestRTreeHeightAfterMassDelete checks that the tree gets shorter as
+// it empties: the root is replaced by its only child, so a tree of n
+// entries is never taller than one whose non-root nodes hold rtreeMin
+// entries each (at least 2·rtreeMin^(h−1) entries at height h ≥ 2).
+func TestRTreeHeightAfterMassDelete(t *testing.T) {
+	r := rand.New(rand.NewPCG(41, 42))
+	height := func(tr *RTree[int]) int {
+		h := 0
+		for n := tr.root; n != nil; h++ {
+			if n.leaf {
+				return h + 1
+			}
+			n = n.entries[0].child
+		}
+		return h
+	}
+	maxHeight := func(n int) int {
+		h := 1
+		for need := 2 * rtreeMin; need <= n; need *= rtreeMin {
+			h++
+		}
+		return h
+	}
+	for _, bulk := range []bool{false, true} {
+		var es []RTreeEntry[int]
+		for i := range 5000 {
+			es = append(es, RTreeEntry[int]{geomRandBox(r), i})
+		}
+		var tr *RTree[int]
+		if bulk {
+			tr = NewRTree(es)
+		} else {
+			tr = new(RTree[int])
+			for _, e := range es {
+				tr.Insert(e.Box, e.Value)
+			}
+		}
+		if h := height(tr); h < 4 {
+			t.Fatalf("bulk %v: height %d with 5000 entries", bulk, h)
+		}
+		r.Shuffle(len(es), func(i, j int) { es[i], es[j] = es[j], es[i] })
+		for i, e := range es {
+			left := len(es) - i
+			if left%500 == 0 || left < 20 {
+				geomCheckTree(t, tr)
+			}
+			if !tr.root.leaf && len(tr.root.entries) < 2 {
+				t.Fatalf("bulk %v: inner root with %d entries", bulk, len(tr.root.entries))
+			}
+			if h := height(tr); h > maxHeight(left) {
+				t.Fatalf("bulk %v: height %d with %d entries, want at most %d", bulk, h, left, maxHeight(left))
+			}
+			if !tr.Delete(e.Box, func(v int) bool { return v == e.Value }) {
+				t.Fatal("Delete failed")
+			}
+		}
+		if tr.root != nil {
+			t.Fatal("root left after deleting all")
+		}
+	}
+}

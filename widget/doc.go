@@ -143,7 +143,8 @@
 // GridView rows start at the right (Left expands a Tree node), a
 // Slider's Min is at the right (pin a media position to DirLTR; SeekBar
 // and TransportControls pin themselves), and Calendar and DatePicker
-// follow the layout direction, not the locale. A SpinBox with
+// follow the layout direction, not the locale. A ZoomView's picture is
+// not mirrored; its Home and End go to the start and end corners. A SpinBox with
 // LocaleFormat set shows and reads numbers in the locale's digits,
 // separators and sign placement (SpinBox.Locale or the Root's locale),
 // still accepting plain ASCII input. Pictures and icons move

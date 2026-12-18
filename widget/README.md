@@ -67,7 +67,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -1319,6 +1319,29 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (v \*VolumeControl) SetVolume(vol float64)](<#VolumeControl.SetVolume>)
   - [func (v \*VolumeControl) Volume() float64](<#VolumeControl.Volume>)
 - [type Widget](<#Widget>)
+- [type ZoomView](<#ZoomView>)
+  - [func NewZoomView() \*ZoomView](<#NewZoomView>)
+  - [func (v \*ZoomView) Access(c \*AccessContext)](<#ZoomView.Access>)
+  - [func (v \*ZoomView) AccessRequest(key int, r a11y.Request) bool](<#ZoomView.AccessRequest>)
+  - [func (v \*ZoomView) Arrange()](<#ZoomView.Arrange>)
+  - [func (v \*ZoomView) Center() gfx.Point](<#ZoomView.Center>)
+  - [func (v \*ZoomView) ContentSize() Size](<#ZoomView.ContentSize>)
+  - [func (v \*ZoomView) ContentToView(p gfx.Point) gfx.Point](<#ZoomView.ContentToView>)
+  - [func (v \*ZoomView) Cursor() window.Cursor](<#ZoomView.Cursor>)
+  - [func (v \*ZoomView) Event(e Event) bool](<#ZoomView.Event>)
+  - [func (v \*ZoomView) Fitted() (Fit, bool)](<#ZoomView.Fitted>)
+  - [func (v \*ZoomView) Measure(c Constraints) Size](<#ZoomView.Measure>)
+  - [func (v \*ZoomView) Paint(p \*Painter)](<#ZoomView.Paint>)
+  - [func (v \*ZoomView) Rotation() int](<#ZoomView.Rotation>)
+  - [func (v \*ZoomView) SetCanvas(size Size, paint func(p \*Painter, visible gfx.Rect))](<#ZoomView.SetCanvas>)
+  - [func (v \*ZoomView) SetCenter(p gfx.Point)](<#ZoomView.SetCenter>)
+  - [func (v \*ZoomView) SetFit(f Fit)](<#ZoomView.SetFit>)
+  - [func (v \*ZoomView) SetImage(img image.Image)](<#ZoomView.SetImage>)
+  - [func (v \*ZoomView) SetRotation(deg int)](<#ZoomView.SetRotation>)
+  - [func (v \*ZoomView) SetZoom(z float64)](<#ZoomView.SetZoom>)
+  - [func (v \*ZoomView) ViewToContent(p gfx.Point) gfx.Point](<#ZoomView.ViewToContent>)
+  - [func (v \*ZoomView) Zoom() float64](<#ZoomView.Zoom>)
+  - [func (v \*ZoomView) ZoomAt(z float64, at gfx.Point)](<#ZoomView.ZoomAt>)
 
 
 ## Constants
@@ -1432,6 +1455,12 @@ const DefaultPaletteWidth = 560
 
 ```go
 const DefaultScrollSyncHold = time.Second
+```
+
+<a name="DefaultZoomViewMax"></a>DefaultZoomViewMax is the largest zoom of a ZoomView whose MaxZoom is 0: 64 view pixels per content unit.
+
+```go
+const DefaultZoomViewMax = 64
 ```
 
 <a name="FindCountLimit"></a>FindCountLimit is how many matches a FindBar counts at most; past it the count reads "10000\+".
@@ -18781,5 +18810,340 @@ type Widget interface {
     Event(e Event) bool
 }
 ```
+
+<a name="ZoomView"></a>
+## type ZoomView
+
+ZoomView shows a picture or a canvas that the user can zoom, pan and (through the app) turn by quarter turns: an image viewer's view, a CAD drawing, a document preview, a map.
+
+The content is an image (SetImage) or an app\-drawn canvas (SetCanvas) with a size in content units: one image pixel each, for an image. Zoom is view logical pixels per content unit, so 1 is "100%" (one image pixel per logical pixel; at a window scale of 2 that is two device pixels). ViewToContent and ContentToView convert between the widget's coordinates and content coordinates, for hit testing and overlays.
+
+The view starts fitted (FitContain) and keeps its fit while the widget is resized, until the view is zoomed or panned; SetFit fits it again. Where the zoomed content is larger than the widget it always covers it; where it is smaller it is centred.
+
+Input:
+
+- Pinch (touchscreen or touchpad), and Ctrl with the wheel or a touchpad scroll, zoom about the pointer. With WheelZooms set, the plain mouse wheel does too.
+- Otherwise the wheel and touchpad scroll pan (Shift turns the wheel sideways), as does dragging with the left or middle button or a finger, which keeps gliding when lifted. A scroll that cannot pan any further goes to the parent, so a ZoomView inside a ScrollView lets the page scroll.
+- Double click zooms to 100% about the pointer (to twice the fit when the fit is already 100% or more), or back to the fit (the last SetFit, FitContain by default).
+- With the keyboard focus: \+ and \- zoom about the centre, 0 fits (the same fit), 1 shows 100%, the arrow keys and Page Up/Down pan, Home shows the top start corner and End the bottom end corner. Keys with Ctrl, Alt or Super are left to the app (Ctrl\+\+ may be its UI zoom).
+
+Content is not mirrored right to left (a picture or a map has no reading direction) and the arrow keys pan the way they point; Home and End follow the layout direction, so Home shows the top right corner in a right\-to\-left layout.
+
+For assistive technology it is an image (named by Base.Label) whose value is the zoom, from the lowest to the highest, read as a percentage; increment and decrement zoom in and out a step, and setting the value zooms about the centre.
+
+Make one with NewZoomView. Use it from the UI goroutine.
+
+Status: experimental (new in 2.1). Tested with an offscreen Root only; pinch and touch are untested on a real desktop.
+
+```go
+type ZoomView struct {
+    Base
+    // MinZoom and MaxZoom bound the zoom. A MinZoom of 0 means the zoom
+    // that fits the content (FitContain), or 1 when that is larger; a
+    // MaxZoom of 0 means DefaultZoomViewMax. The fitted zooms are always
+    // allowed, so SetFit works whatever the bounds.
+    MinZoom, MaxZoom float64
+    // WheelZooms makes the plain mouse wheel (not a touchpad scroll)
+    // zoom about the pointer, as image viewers do, instead of panning.
+    WheelZooms bool
+    // PixelGrid draws a thin grid between content units (image pixels)
+    // once each is at least 8 device pixels wide.
+    PixelGrid bool
+    // OnChange, if set, is called after the user changes the zoom or
+    // the pan: by pinch, wheel, scroll, drag, double click, keyboard
+    // or an assistive technology request. Read Zoom, Center and Fitted
+    // for the new view. It is not called for the app's own calls
+    // (SetZoom, ZoomAt, SetCenter, SetFit, SetRotation, SetImage,
+    // SetCanvas) or when a resize keeps the view fitted.
+    OnChange func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewZoomView"></a>
+### func NewZoomView
+
+```go
+func NewZoomView() *ZoomView
+```
+
+NewZoomView returns an empty ZoomView. It takes the keyboard focus and clips its content.
+
+<details><summary>Example</summary>
+<p>
+
+An image viewer: the wheel zooms, a status label follows the user's zoom, and a click reports the image pixel under the pointer.
+
+```go
+package main
+
+import (
+	"fmt"
+	"image"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	view := widget.NewZoomView()
+	view.SetImage(image.NewRGBA(image.Rect(0, 0, 4000, 3000))) // the decoded photo
+	view.WheelZooms = true
+	view.PixelGrid = true
+	view.Label = "Photo"
+	view.Grow = 1
+
+	status := widget.NewLabel("Fit")
+	view.OnChange = func() { // the user zoomed or panned
+		status.SetText(fmt.Sprintf("%.0f%%", view.Zoom()*100))
+	}
+
+	// "Next photo": show it whole again (SetImage keeps a zoomed view).
+	next := func(img image.Image) {
+		view.SetImage(img)
+		view.SetFit(widget.FitContain)
+		status.SetText("Fit")
+	}
+	_ = next
+
+	// Hit testing: which image pixel is at a point of the widget.
+	pixelAt := func(p gfx.Point) (x, y int) {
+		c := view.ViewToContent(p)
+		return int(c.X), int(c.Y)
+	}
+	_ = pixelAt
+	_ = widget.Column(view, status)
+}
+```
+
+</p>
+</details>
+
+<a name="ZoomView.Access"></a>
+### func (\*ZoomView) Access
+
+```go
+func (v *ZoomView) Access(c *AccessContext)
+```
+
+Access describes the ZoomView as an image whose value is the zoom (Accessible).
+
+<a name="ZoomView.AccessRequest"></a>
+### func (\*ZoomView) AccessRequest
+
+```go
+func (v *ZoomView) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest zooms on a value or increment/decrement request, as a user edit (AccessActor). A value that is NaN or infinite is refused.
+
+<a name="ZoomView.Arrange"></a>
+### func (\*ZoomView) Arrange
+
+```go
+func (v *ZoomView) Arrange()
+```
+
+Arrange keeps a fitted view fitted, and the content placed, at the widget's new size (Widget).
+
+<a name="ZoomView.Center"></a>
+### func (\*ZoomView) Center
+
+```go
+func (v *ZoomView) Center() gfx.Point
+```
+
+Center returns the content point shown at the widget's centre.
+
+<a name="ZoomView.ContentSize"></a>
+### func (\*ZoomView) ContentSize
+
+```go
+func (v *ZoomView) ContentSize() Size
+```
+
+ContentSize returns the content's size in content units (image pixels), before rotation; zero when there is none.
+
+<a name="ZoomView.ContentToView"></a>
+### func (\*ZoomView) ContentToView
+
+```go
+func (v *ZoomView) ContentToView(p gfx.Point) gfx.Point
+```
+
+ContentToView returns where the content point p (content units) is shown, in the widget's coordinates.
+
+<a name="ZoomView.Cursor"></a>
+### func (\*ZoomView) Cursor
+
+```go
+func (v *ZoomView) Cursor() window.Cursor
+```
+
+Cursor shows a move cursor while the view is dragged (Cursorer).
+
+<a name="ZoomView.Event"></a>
+### func (\*ZoomView) Event
+
+```go
+func (v *ZoomView) Event(e Event) bool
+```
+
+Event handles zooming and panning input (Widget).
+
+<a name="ZoomView.Fitted"></a>
+### func (\*ZoomView) Fitted
+
+```go
+func (v *ZoomView) Fitted() (Fit, bool)
+```
+
+Fitted returns the fit the view keeps as the widget is resized and true, or false once the view has been zoomed or panned away from it.
+
+<a name="ZoomView.Measure"></a>
+### func (\*ZoomView) Measure
+
+```go
+func (v *ZoomView) Measure(c Constraints) Size
+```
+
+Measure asks for the content's size at zoom 1, shrunk to fit within c with its aspect ratio kept (Widget). Give the ZoomView Grow, or a size, to make it fill a pane.
+
+<a name="ZoomView.Paint"></a>
+### func (\*ZoomView) Paint
+
+```go
+func (v *ZoomView) Paint(p *Painter)
+```
+
+Paint draws the content (Widget).
+
+<a name="ZoomView.Rotation"></a>
+### func (\*ZoomView) Rotation
+
+```go
+func (v *ZoomView) Rotation() int
+```
+
+Rotation returns the content's turn, clockwise: 0, 90, 180 or 270 degrees.
+
+<a name="ZoomView.SetCanvas"></a>
+### func (\*ZoomView) SetCanvas
+
+```go
+func (v *ZoomView) SetCanvas(size Size, paint func(p *Painter, visible gfx.Rect))
+```
+
+SetCanvas shows content the app draws: paint is called from Paint with the painter's origin at the content's top left corner and its transform carrying the zoom, the rotation and the window scale, so it draws in content units. visible is the part of the content in view (content units), for skipping what cannot be seen. Content outside the size is clipped. Call Invalidate to have it drawn again. A nil paint or an empty size shows nothing. The view is kept as SetImage keeps it, so the app can grow a canvas without moving the user's view.
+
+<details><summary>Example</summary>
+<p>
+
+A drawing the app paints itself, in its own units, with an overlay placed through ContentToView.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	view := widget.NewZoomView()
+	view.SetCanvas(widget.Size{W: 297, H: 210}, func(p *widget.Painter, visible gfx.Rect) {
+		// Millimetres of an A4 sheet; the painter's transform does the
+		// zoom, so a 0.5 mm line stays 0.5 mm at every zoom.
+		p.Fill(gfx.Rect{W: 297, H: 210}, gfx.RGB(255, 255, 255))
+		p.Fill(gfx.Rect{X: 20, Y: 20, W: 100, H: 0.5}, gfx.RGB(0, 0, 0))
+	})
+	view.SetZoom(4)                         // four logical pixels per millimetre
+	view.SetCenter(gfx.Point{X: 20, Y: 20}) // the line's start in the middle
+	fmt.Println(view.Zoom(), view.Center())
+}
+```
+
+#### Output
+
+```
+4 {20 20}
+```
+
+</p>
+</details>
+
+<a name="ZoomView.SetCenter"></a>
+### func (\*ZoomView) SetCenter
+
+```go
+func (v *ZoomView) SetCenter(p gfx.Point)
+```
+
+SetCenter pans so that the content point p (content units) is at the widget's centre, as far as the content may move. NaN and infinities are ignored.
+
+<a name="ZoomView.SetFit"></a>
+### func (\*ZoomView) SetFit
+
+```go
+func (v *ZoomView) SetFit(f Fit)
+```
+
+SetFit fits the content into the widget and keeps it fitted while the widget is resized, until it is zoomed or panned: FitContain shows it whole, FitCover fills the widget with it, and FitNone shows it at zoom 1; each centres it. FitFill (which would stretch it) is taken as FitContain, as the content's aspect ratio is kept.
+
+<a name="ZoomView.SetImage"></a>
+### func (\*ZoomView) SetImage
+
+```go
+func (v *ZoomView) SetImage(img image.Image)
+```
+
+SetImage shows img, with one content unit per image pixel; nil shows nothing. A \*gfx.Surface is used as it is, without a copy; other images are converted. A fitted view fits the new image; a view the user zoomed or panned keeps its zoom and centre (clamped), so call SetFit to show a new picture whole.
+
+<a name="ZoomView.SetRotation"></a>
+### func (\*ZoomView) SetRotation
+
+```go
+func (v *ZoomView) SetRotation(deg int)
+```
+
+SetRotation turns the content clockwise by deg degrees, rounded to the nearest quarter turn (negative turns anticlockwise), keeping the centre. A fitted view fits again.
+
+<a name="ZoomView.SetZoom"></a>
+### func (\*ZoomView) SetZoom
+
+```go
+func (v *ZoomView) SetZoom(z float64)
+```
+
+SetZoom zooms to z about the widget's centre, clamped to the zoom bounds. NaN and infinities are ignored.
+
+<a name="ZoomView.ViewToContent"></a>
+### func (\*ZoomView) ViewToContent
+
+```go
+func (v *ZoomView) ViewToContent(p gfx.Point) gfx.Point
+```
+
+ViewToContent returns the content point (content units) shown at p, in the widget's coordinates, such as a PointerEvent's Pos. It may be outside the content.
+
+<a name="ZoomView.Zoom"></a>
+### func (\*ZoomView) Zoom
+
+```go
+func (v *ZoomView) Zoom() float64
+```
+
+Zoom returns the zoom: view logical pixels per content unit.
+
+<a name="ZoomView.ZoomAt"></a>
+### func (\*ZoomView) ZoomAt
+
+```go
+func (v *ZoomView) ZoomAt(z float64, at gfx.Point)
+```
+
+ZoomAt zooms to z, clamped to the zoom bounds, keeping the content point under at (widget coordinates) under it, as far as the content may move. NaN and infinities are ignored.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

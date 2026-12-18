@@ -1,0 +1,90 @@
+{
+ "im-bilevel-fill2.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-cmyk.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-gray16-lzw.tif": {
+  "pages": 1,
+  "tol": 1
+ },
+ "im-gray4.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-msb.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-pages.tif": {
+  "pages": 2,
+  "tol": 0
+ },
+ "im-palette4.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-planar-lzw.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-rgb16-zip.tif": {
+  "pages": 1,
+  "tol": 1
+ },
+ "im-rgba-assoc.tif": {
+  "pages": 1,
+  "tol": 1
+ },
+ "im-strips-lzw-pred.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-tiles-lzw.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "im-tiles-zip-pred.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-bilevel.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-gray-deflate.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-palette-lzw.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-rgb-jpeg.tif": {
+  "pages": 1,
+  "tol": 12
+ },
+ "pil-rgb-packbits.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-rgb-raw.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-rgb-tiff_adobe_deflate.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-rgb-tiff_lzw.tif": {
+  "pages": 1,
+  "tol": 0
+ },
+ "pil-rgba-lzw.tif": {
+  "pages": 1,
+  "tol": 0
+ }
+}

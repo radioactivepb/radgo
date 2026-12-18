@@ -224,6 +224,9 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
 			n.Description = b.Tooltip
 		}
+		if n.Description == "" && b.formDesc != "" && n.Role != a11y.RoleNone {
+			n.Description = b.formDesc
+		}
 	}
 	// A field's validation message goes ahead of its description, after
 	// the label and tooltip have had their say, and a field showing an

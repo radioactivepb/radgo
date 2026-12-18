@@ -189,7 +189,7 @@ func (t *Table) EditCell(row, col int) bool {
 		return false
 	}
 	t.curCol = col
-	return t.list.beginEdit(row, col)
+	return t.list.rename.beginCell(t.list, row, col)
 }
 
 // EditingCell returns the cell the editor is open on, or -1, -1.
@@ -247,7 +247,7 @@ func (t *Table) editStep(back bool) {
 	if col < 0 {
 		return
 	}
-	if !l.endEdit(true, true) {
+	if !l.rename.endKeep(l, true, true) {
 		return
 	}
 	if t.editCol() < 0 {

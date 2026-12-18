@@ -57,7 +57,7 @@ Actions are new in 2.1 and tested headless; in the macOS menu bar and with real 
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
 
-Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
+Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
 
 Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it loses the focus or leaves the tree keeps the composed text, as a native control does: it is committed into that field and the input method is reset. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
@@ -2625,7 +2625,9 @@ type Base struct {
     // not (an icon button, say).
     Label string
     // ContextMenu, if set, returns the items of a menu shown on a right
-    // click that the widget (or a descendant) did not handle.
+    // click that the widget (or a descendant) did not handle, and on the
+    // Menu key or Shift+F10 while it (or a descendant) has the focus and
+    // no widget took the key.
     ContextMenu func() []*MenuItem
     // contains filtered or unexported fields
 }
@@ -9418,8 +9420,9 @@ type Root struct {
 
     // OnKey sees key events no widget consumed. Return true to stop
     // the default handling (menu bar shortcuts, then the shortcuts of
-    // actions registered with AddActions, then Tab moves focus, Escape
-    // dismisses a layer).
+    // actions registered with AddActions, then Tab moves focus, the
+    // Menu key and Shift+F10 open the focused widget's context menu,
+    // Escape dismisses a layer).
     OnKey func(e *KeyEvent) bool
     // OnClose is called when the user asks to close the window; return
     // false to keep it open. Nil closes.
@@ -11476,6 +11479,12 @@ type Strings struct {
     Paste     string // "Paste"
     SelectAll string // "Select All"
 
+    // A TextField's buttons, for assistive technology: the clear button
+    // (SetClearButton) and the reveal toggle of a password field
+    // (SetRevealButton), which is also its context-menu item.
+    Clear        string // "Clear"
+    ShowPassword string // "Show password"
+
     // Calendar's month buttons, for assistive technology.
     PreviousMonth string // "Previous month"
     NextMonth     string // "Next month"
@@ -13099,7 +13108,7 @@ The field of a SpinBox is the spin button itself: it is what takes the focus, so
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool
 ```
 
-AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor).
+AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor): the field itself (key \-1), or the clear or reveal button inside it.
 
 <a name="TextField.Arrange"></a>
 ### func (\*TextField) Arrange
@@ -13153,7 +13162,7 @@ Drop inserts dropped text where it was dropped. Dropped files insert their paths
 func (f *TextField) EditMenu() []*MenuItem
 ```
 
-EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the field, as its context menu shows by default. Set Base.ContextMenu to a function that adds items of its own to these.
+EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the field, as its context menu shows by default. A password field with SetRevealButton on also gets a Show password item, checked while the password is shown, so the keyboard reaches the reveal button through the menu key or Shift\+F10. Set Base.ContextMenu to a function that adds items of its own to these.
 
 <a name="TextField.Err"></a>
 ### func (\*TextField) Err
@@ -13279,7 +13288,7 @@ Selection returns the selected byte range.
 func (f *TextField) SetClearButton(on bool)
 ```
 
-SetClearButton shows a button with a cross at the end of the field while it holds text and can be edited (enabled, not read\-only). Clicking it empties the field as one undo step, so Undo brings the text back (OnChange is called), and focuses it. A SearchField always has one.
+SetClearButton shows a button with a cross at the end of the field while it holds text and can be edited (enabled, not read\-only). Clicking it empties the field as one undo step, so Undo brings the text back (OnChange is called), and focuses it. Assistive technology sees it as a child button named Strings.Clear that it can press. A SearchField always has one.
 
 <details><summary>Example</summary>
 <p>
@@ -13440,7 +13449,7 @@ SetReadOnly stops edits but allows selecting and copying. SetText and Replace st
 func (f *TextField) SetRevealButton(on bool)
 ```
 
-SetRevealButton gives a password field (NewPasswordField) an eye button at its end: clicking it shows the password as typed, and clicking again shows bullets again. The text still never copies or reaches screen readers. Turning the button off hides the password again. It does nothing on other fields.
+SetRevealButton gives a password field (NewPasswordField) an eye button at its end: clicking it shows the password as typed, and clicking again shows bullets again. The text still never copies or reaches screen readers. The keyboard reaches it as a checked Show password item in the context menu (see EditMenu), and assistive technology as a child toggle button named Strings.ShowPassword, checked while the password shows. Turning the button off hides the password again. It does nothing on other fields.
 
 <a name="TextField.SetText"></a>
 ### func (\*TextField) SetText

@@ -65,7 +65,9 @@ type Base struct {
 	// not (an icon button, say).
 	Label string
 	// ContextMenu, if set, returns the items of a menu shown on a right
-	// click that the widget (or a descendant) did not handle.
+	// click that the widget (or a descendant) did not handle, and on the
+	// Menu key or Shift+F10 while it (or a descendant) has the focus and
+	// no widget took the key.
 	ContextMenu func() []*MenuItem
 
 	self   Widget

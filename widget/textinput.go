@@ -186,14 +186,19 @@ func (f *TextField) SetLeadingIcon(ic Icon) { f.lead = ic; f.reveal(); f.Invalid
 // SetClearButton shows a button with a cross at the end of the field
 // while it holds text and can be edited (enabled, not read-only).
 // Clicking it empties the field as one undo step, so Undo brings the
-// text back (OnChange is called), and focuses it. A SearchField always has one.
+// text back (OnChange is called), and focuses it. Assistive technology
+// sees it as a child button named Strings.Clear that it can press. A
+// SearchField always has one.
 func (f *TextField) SetClearButton(on bool) { f.clearBtn = on; f.reveal(); f.Invalidate() }
 
 // SetRevealButton gives a password field (NewPasswordField) an eye
 // button at its end: clicking it shows the password as typed, and
 // clicking again shows bullets again. The text still never copies or
-// reaches screen readers. Turning the button off hides the password
-// again. It does nothing on other fields.
+// reaches screen readers. The keyboard reaches it as a checked Show
+// password item in the context menu (see EditMenu), and assistive
+// technology as a child toggle button named Strings.ShowPassword,
+// checked while the password shows. Turning the button off hides the
+// password again. It does nothing on other fields.
 func (f *TextField) SetRevealButton(on bool) {
 	f.revealBtn = on
 	if !on {
@@ -446,20 +451,27 @@ func (f *TextField) buttonEvent(e *PointerEvent) bool {
 		down := f.btnDown
 		f.btnDown = noButton
 		if at == down {
-			switch down {
-			case clearButton:
-				f.ed.preedit, f.ed.held = "", ""
-				f.ed.replace(0, len(f.ed.text), "", kindNone)
-				f.reveal()
-			case revealButton:
-				f.setRevealed(!f.ed.revealed)
-			}
+			f.pressButton(down)
 			f.btnHover = f.buttonAt(e.Pos)
 			f.Focus()
 		}
 		return true
 	}
 	return false
+}
+
+// pressButton does what button b does: the clear button empties the
+// field (one undo step), the reveal button shows or hides the password.
+// The pointer, the context menu and assistive technology all come here.
+func (f *TextField) pressButton(b fieldButton) {
+	switch b {
+	case clearButton:
+		f.ed.preedit, f.ed.held = "", ""
+		f.ed.replace(0, len(f.ed.text), "", kindNone)
+		f.reveal()
+	case revealButton:
+		f.setRevealed(!f.ed.revealed)
+	}
 }
 
 // textOrigin returns where the layout's top left goes. Right to left,
@@ -1178,9 +1190,23 @@ func (a *TextArea) IME(e window.IMEEvent) {
 func (f *TextField) PaintsHover() bool { return true }
 
 // EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the
-// field, as its context menu shows by default. Set Base.ContextMenu to
-// a function that adds items of its own to these.
-func (f *TextField) EditMenu() []*MenuItem { return f.ed.editMenu(f.reveal) }
+// field, as its context menu shows by default. A password field with
+// SetRevealButton on also gets a Show password item, checked while the
+// password is shown, so the keyboard reaches the reveal button through
+// the menu key or Shift+F10. Set Base.ContextMenu to a function that
+// adds items of its own to these.
+func (f *TextField) EditMenu() []*MenuItem {
+	items := f.ed.editMenu(f.reveal)
+	if f.revealBtn && f.ed.password {
+		on := f.ed.revealed
+		items = append(items, Sep(), &MenuItem{
+			Label:   stringsOf(f).ShowPassword,
+			Checked: &on,
+			Action:  func() { f.pressButton(revealButton) },
+		})
+	}
+	return items
+}
 
 // EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the
 // text, as its context menu shows by default. Set Base.ContextMenu to a

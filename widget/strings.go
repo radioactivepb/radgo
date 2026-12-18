@@ -73,6 +73,12 @@ type Strings struct {
 	Paste     string // "Paste"
 	SelectAll string // "Select All"
 
+	// A TextField's buttons, for assistive technology: the clear button
+	// (SetClearButton) and the reveal toggle of a password field
+	// (SetRevealButton), which is also its context-menu item.
+	Clear        string // "Clear"
+	ShowPassword string // "Show password"
+
 	// Calendar's month buttons, for assistive technology.
 	PreviousMonth string // "Previous month"
 	NextMonth     string // "Next month"
@@ -139,6 +145,8 @@ var englishStrings = Strings{
 	Copy:                 "Copy",
 	Paste:                "Paste",
 	SelectAll:            "Select All",
+	Clear:                "Clear",
+	ShowPassword:         "Show password",
 	PreviousMonth:        "Previous month",
 	NextMonth:            "Next month",
 	SortedAscending:      "sorted ascending",

@@ -79,17 +79,19 @@ func (im *Image) zoomAt(z float64, c gfx.Point) {
 }
 
 // fitRect is where the picture goes at zoom 1, in widget coordinates.
-func (im *Image) fitRect() gfx.Rect {
-	n := im.natural()
-	r := im.Bounds()
-	switch im.Fit {
+func (im *Image) fitRect() gfx.Rect { return fitIn(im.Fit, im.natural(), im.Bounds()) }
+
+// fitIn is where a picture of natural size n goes in a
+// rectangle the size of r, at the origin, for fit f.
+func fitIn(f Fit, n Size, r gfx.Rect) gfx.Rect {
+	switch f {
 	case FitFill:
 		return gfx.Rect{W: r.W, H: r.H}
 	case FitNone:
 		return gfx.Rect{X: (r.W - n.W) / 2, Y: (r.H - n.H) / 2, W: n.W, H: n.H}
 	}
 	k := min(r.W/n.W, r.H/n.H)
-	if im.Fit == FitCover {
+	if f == FitCover {
 		k = max(r.W/n.W, r.H/n.H)
 	}
 	w, h := n.W*k, n.H*k

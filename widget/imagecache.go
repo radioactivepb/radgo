@@ -1,0 +1,315 @@
+package widget
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/gif"  // GIF pictures for ImageCache
+	_ "image/jpeg" // JPEG pictures for ImageCache
+	"io"
+	"math"
+	"os"
+	"reflect"
+	"runtime"
+	"sync"
+
+	"git.radon.win/radon/radlib-go/v2/image/exif"
+	"git.radon.win/radon/radlib-go/v2/image/meta"
+	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radui-go/v2/gfx"
+)
+
+// Limits of an ImageCache, used when the ImageCacheOptions field is
+// zero.
+const (
+	// DefaultImageMaxBytes is how many bytes of one encoded picture an
+	// ImageCache reads.
+	DefaultImageMaxBytes = 64 << 20
+	// DefaultImageMaxPixels is how many pixels (width times height) a
+	// picture may have before decoding: about 33.5 million, 128 MiB
+	// decoded.
+	DefaultImageMaxPixels = 1 << 25
+	// DefaultImageCacheBytes is how many bytes of decoded pictures an
+	// ImageCache keeps (4 bytes a pixel).
+	DefaultImageCacheBytes = 128 << 20
+)
+
+// ErrImageSource is returned by ImageCache.Load for a source it cannot
+// open: nil, a value that cannot be a map key, or, without
+// ImageCacheOptions.Open, anything but a file path.
+var ErrImageSource = errors.New("widget: unsupported image source")
+
+// imageSizeStep is the grid, in device pixels, that the sizes an
+// ImageCache downsamples to are rounded up to, so that a widget resized
+// by a few pixels finds its picture in the cache.
+const imageSizeStep = 32
+
+// ImageCacheOptions configures NewImageCache. A nil *ImageCacheOptions
+// and the zero value mean file paths only and the Default limits.
+type ImageCacheOptions struct {
+	// Open, if set, opens a source for reading: a URL, an archive
+	// entry, a key into the app's store. It is called on a background
+	// goroutine and should stop when ctx is done. Nil opens a string
+	// source as a file path (os.Open) and refuses others with
+	// ErrImageSource. ImageCache has no HTTP client of its own, to keep
+	// net/http out of apps that show only local pictures; an Open that
+	// fetches with http.NewRequestWithContext is a few lines.
+	Open func(ctx context.Context, src any) (io.ReadCloser, error)
+	// MaxBytes bounds the encoded bytes read from one source; 0 means
+	// DefaultImageMaxBytes. A longer source fails with an error
+	// wrapping ErrTooLarge.
+	MaxBytes int64
+	// MaxPixels bounds a picture's width times height, checked before
+	// it is decoded; 0 means DefaultImageMaxPixels. A larger picture
+	// fails with an error wrapping ErrTooLarge.
+	MaxPixels int64
+	// MaxCacheBytes bounds the decoded pictures kept, at 4 bytes a
+	// pixel; 0 means DefaultImageCacheBytes. The least recently used
+	// go first. A picture larger than the whole bound is returned but
+	// not kept.
+	MaxCacheBytes int64
+}
+
+// ImageCache loads pictures, decodes them, turns them upright by their
+// EXIF orientation, downsamples them to the size they are shown at and
+// keeps a bounded number in memory, for AsyncImage and
+// DocView.LoadImageAsync. Several widgets, views and windows may share
+// one cache; DefaultImageCache is the one AsyncImage uses unless told
+// otherwise.
+//
+// It decodes PNG, JPEG and GIF, and any other format registered with
+// image.RegisterFormat: import radlib's image/webp, image/bmp or
+// image/tiff for those. Pictures come from untrusted files, so the
+// encoded size and the pixel count are bounded (MaxBytes, MaxPixels)
+// before anything is decoded, and at most GOMAXPROCS pictures are
+// decoded at once.
+//
+// Its methods may be called from any goroutine. Make one with
+// NewImageCache; the zero ImageCache is not usable.
+type ImageCache struct {
+	open      func(ctx context.Context, src any) (io.ReadCloser, error)
+	maxBytes  int64
+	maxPixels int64
+	cache     *lru.Cache[imageKey, *gfx.Surface]
+	decoding  chan struct{} // a slot per picture being decoded
+}
+
+// imageKey is a cache entry: a source at a size (0, 0 for full size).
+type imageKey struct {
+	src  any
+	w, h int
+}
+
+// NewImageCache returns an empty cache.
+func NewImageCache(opt *ImageCacheOptions) *ImageCache {
+	var o ImageCacheOptions
+	if opt != nil {
+		o = *opt
+	}
+	c := &ImageCache{open: o.Open, maxBytes: o.MaxBytes, maxPixels: o.MaxPixels}
+	if c.open == nil {
+		c.open = openImageFile
+	}
+	if c.maxBytes <= 0 {
+		c.maxBytes = DefaultImageMaxBytes
+	}
+	if c.maxPixels <= 0 {
+		c.maxPixels = DefaultImageMaxPixels
+	}
+	if o.MaxCacheBytes <= 0 {
+		o.MaxCacheBytes = DefaultImageCacheBytes
+	}
+	c.cache = lru.New(math.MaxInt32, &lru.Options[imageKey, *gfx.Surface]{
+		MaxCost: o.MaxCacheBytes,
+		Cost:    func(_ imageKey, s *gfx.Surface) int64 { return surfaceBytes(s) },
+	})
+	c.decoding = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)))
+	return c
+}
+
+var (
+	defaultImageCache     *ImageCache
+	defaultImageCacheOnce sync.Once
+)
+
+// DefaultImageCache returns the cache shared by AsyncImages whose Cache
+// is nil, made with the default options (file paths only) on first use.
+func DefaultImageCache() *ImageCache {
+	defaultImageCacheOnce.Do(func() { defaultImageCache = NewImageCache(nil) })
+	return defaultImageCache
+}
+
+func openImageFile(_ context.Context, src any) (io.ReadCloser, error) {
+	p, ok := src.(string)
+	if !ok || p == "" {
+		return nil, fmt.Errorf("%w %T", ErrImageSource, src)
+	}
+	return os.Open(p)
+}
+
+func surfaceBytes(s *gfx.Surface) int64 { return int64(s.W) * int64(s.H) * 4 }
+
+// cacheImageSize rounds a size in device pixels up to the cache's grid; a
+// size with no area means full size (0, 0).
+func cacheImageSize(w, h int) (int, int) {
+	if w <= 0 || h <= 0 {
+		return 0, 0
+	}
+	up := func(n int) int { return (n + imageSizeStep - 1) / imageSizeStep * imageSizeStep }
+	return up(w), up(h)
+}
+
+// Load returns the picture of src, upright, downsampled so that it
+// covers w×h device pixels (keeping its aspect; it is never enlarged),
+// from the cache or else by opening and decoding it. A w or h of 0 or
+// less means full size. The size asked for is rounded up to a grid of
+// a few pixels, so the picture may be a little larger than w×h.
+//
+// Calls for the same source and size share one load: each caller stops
+// waiting when its own ctx is done, and the load is cancelled when no
+// caller waits any more. Errors are not cached: the next Load tries
+// again.
+//
+// src must be usable as a map key (a string, a struct of strings, a
+// pointer). The surface returned is shared with the cache and with
+// other callers: do not change it.
+func (c *ImageCache) Load(ctx context.Context, src any, w, h int) (*gfx.Surface, error) {
+	if src == nil || !reflect.ValueOf(src).Comparable() {
+		return nil, fmt.Errorf("%w %T", ErrImageSource, src)
+	}
+	k := imageKey{src: src}
+	k.w, k.h = cacheImageSize(w, h)
+	return c.cache.GetOrLoad(ctx, k, c.load)
+}
+
+// cached returns the picture Load would give for src at w×h if the
+// cache holds it, without loading.
+func (c *ImageCache) cached(src any, w, h int) *gfx.Surface {
+	if src == nil || !reflect.ValueOf(src).Comparable() {
+		return nil
+	}
+	k := imageKey{src: src}
+	k.w, k.h = cacheImageSize(w, h)
+	s, _ := c.cache.Get(k)
+	return s
+}
+
+// LoadAsync loads src at full size on a new goroutine and calls done
+// with the picture, or with nil when it fails or ctx is done first. Its
+// signature is DocView.LoadImageAsync's, so a DocView can share a
+// cache with the app's AsyncImages:
+//
+//	view.LoadImageAsync = cache.LoadAsync
+func (c *ImageCache) LoadAsync(ctx context.Context, src any, done func(image.Image)) {
+	go func() {
+		s, err := c.Load(ctx, src, 0, 0)
+		if err != nil {
+			done(nil)
+			return
+		}
+		done(s)
+	}()
+}
+
+// Remove drops every size of src from the cache, for a file that
+// changed. A load running for it still finishes, but its picture is
+// not kept.
+func (c *ImageCache) Remove(src any) {
+	if src == nil || !reflect.ValueOf(src).Comparable() {
+		return
+	}
+	for _, k := range c.cache.Keys() {
+		if k.src == src {
+			c.cache.Remove(k)
+		}
+	}
+}
+
+// Purge empties the cache.
+func (c *ImageCache) Purge() { c.cache.Purge() }
+
+// Len returns how many pictures the cache holds (one per source and
+// size).
+func (c *ImageCache) Len() int { return c.cache.Len() }
+
+// Bytes returns the decoded size of the pictures the cache holds.
+func (c *ImageCache) Bytes() int64 { return c.cache.Cost() }
+
+// load reads, decodes, orients and downsamples one picture.
+func (c *ImageCache) load(ctx context.Context, k imageKey) (*gfx.Surface, error) {
+	rc, err := c.open(ctx, k.src)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(rc, c.maxBytes+1))
+	rc.Close()
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > c.maxBytes {
+		return nil, fmt.Errorf("widget: image over %d bytes: %w", c.maxBytes, ErrTooLarge)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("widget: image: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, errors.New("widget: image has no pixels")
+	}
+	if int64(cfg.Width) > c.maxPixels/int64(cfg.Height) {
+		return nil, fmt.Errorf("widget: image of %d×%d pixels: %w", cfg.Width, cfg.Height, ErrTooLarge)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case c.decoding <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-c.decoding }()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("widget: image: %w", err)
+	}
+	s := gfx.FromImage(img)
+	o := imageOrientation(data)
+	if k.w > 0 && k.h > 0 {
+		tw, th := k.w, k.h
+		if o >= 5 { // turned a quarter: the stored picture is h×w
+			tw, th = th, tw
+		}
+		f := max(float64(tw)/float64(s.W), float64(th)/float64(s.H))
+		if f < 1 {
+			w := max(1, int(math.Ceil(float64(s.W)*f)))
+			h := max(1, int(math.Ceil(float64(s.H)*f)))
+			s = gfx.Resize(s, w, h, gfx.ResampleArea)
+		}
+	}
+	if o > 1 {
+		s = gfx.FromImage(exif.Orient(s, o))
+	}
+	return s, nil
+}
+
+// imageOrientation returns the EXIF orientation of an encoded picture,
+// 1 when it has none.
+func imageOrientation(data []byte) int {
+	m, err := meta.ReadBytes(data)
+	if err != nil || len(m.EXIF) == 0 {
+		return 1
+	}
+	e, err := exif.Parse(m.EXIF)
+	if err != nil {
+		return 1
+	}
+	if o := e.Orientation(); o >= 1 && o <= 8 {
+		return o
+	}
+	return 1
+}

@@ -673,6 +673,15 @@ const (
 )
 ```
 
+<a name="SHCNE_ASSOCCHANGED"></a>SHChangeNotify events and flags.
+
+```go
+const (
+    SHCNE_ASSOCCHANGED = 0x08000000
+    SHCNF_IDLIST       = 0x0000
+)
+```
+
 <a name="ERROR_SUCCESS"></a>Error codes that callers compare against.
 
 ```go

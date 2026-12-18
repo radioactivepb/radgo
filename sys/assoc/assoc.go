@@ -23,14 +23,25 @@
 // sorts them out, and app/instance hands them to a running instance).
 // On macOS they arrive as Apple events instead: see Receiver.
 //
-// On Windows only Open works (through the shell, as a double click in
-// Explorer does); RegisterContext, UnregisterContext, Default and
-// IsDefault return ErrUnsupported there for now.
+// On Windows RegisterContext writes per-user classes under
+// HKEY_CURRENT_USER\Software\Classes: a key with "URL Protocol" for each
+// scheme and a ProgID for each file type, listed under its extensions'
+// OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path
+// arrives as an argument, as on Linux, and Default returns a ProgID
+// ("org.example.App.ex", or the scheme for a URL protocol). Windows keeps the choice of
+// default handler for the user: when IsDefault is false after
+// RegisterContext, ShowDefaultAppsSettings opens the page where the user
+// makes it.
 //
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except the Windows registration.
+//
+// Experimental: RegisterContext, UnregisterContext, Default, IsDefault and
+// ShowDefaultAppsSettings on Windows (added in 2.1). The list of registry
+// changes is tested on every system; the registry calls themselves are
+// untested: they compile and pass vet but have not run on Windows.
 package assoc
 
 import (
@@ -52,12 +63,15 @@ type App struct {
 	// Linux, the bundle identifier on macOS.
 	ID string
 	// Name is shown in "Open with" lists (Linux, when Register writes the
-	// desktop file).
+	// desktop file) and names the URL schemes on Windows.
 	Name string
-	// Exec is the command to run (Linux). Empty means this executable;
-	// the URLs or files are appended (%U).
+	// Exec is the command to run (Linux, Windows). Empty means this
+	// executable; the URLs or files are appended (%U on Linux, one "%1"
+	// argument on Windows).
 	Exec []string
-	// Icon is an icon theme name or absolute path (Linux).
+	// Icon is an icon theme name or absolute path (Linux). On Windows an
+	// absolute .ico path is used; anything else means the program's own
+	// icon.
 	Icon string
 }
 
@@ -68,10 +82,13 @@ type FileType struct {
 	MIME string
 	// Patterns are glob patterns ("*.ex") that define the type when the
 	// system doesn't know it yet (Linux). Leave empty for known types.
+	// Windows uses the "*.ext" patterns as the type's extensions, and the
+	// MIME type's known extensions when there are none.
 	Patterns []string
 	// Description names the type for people ("Example document").
 	Description string
-	// Icon is an icon theme name for files of this type (Linux).
+	// Icon is an icon theme name for files of this type (Linux), or an
+	// absolute .ico path (Windows).
 	Icon string
 	// UTI is the type's Uniform Type Identifier on macOS
 	// ("public.png", "org.example.document").

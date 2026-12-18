@@ -115,7 +115,7 @@ func (ww *wlWindow) acceptDrop(mime string) {
 // press in this window.
 func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	b := ww.b
-	if b.dataMgr == nil || b.clip.dev == nil || len(data) == 0 {
+	if b.dataMgr == nil || b.clip.dev == nil || len(data) == 0 || b.pressSerial == 0 {
 		return false
 	}
 	d := &b.clip.dnd
@@ -160,6 +160,8 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 	d.src, d.srcWin = src, ww
 	// The pointer grab ends with the drag; whatever the app thought was
 	// held is released from its point of view.
-	b.clip.dev.StartDrag(src, ww.surface, nil, b.serial)
+	// start_drag needs the press serial: Mutter ignores any other without
+	// cancelling the source, and DragEndEvent would never come (#215).
+	b.clip.dev.StartDrag(src, ww.surface, nil, b.pressSerial)
 	return true
 }

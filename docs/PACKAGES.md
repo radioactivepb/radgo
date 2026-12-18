@@ -7,6 +7,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`app/build`](../app/build) | replaces a Makefile with an ordinary Go program. |
 | [`app/instance`](../app/instance) | keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy. |
 | [`app/pack`](../app/pack) | builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. |
+| [`app/undo`](../app/undo) | keeps an undo and redo history for an app's documents: the Edit menu's Undo and Redo for a drawing, an image, a file manager's moves and renames, a settings page or any table or tree editor. |
 | [`app/update`](../app/update) | keeps a desktop program up to date from a signed release manifest: it checks for a newer version, downloads it (or a small binary patch against the installed version), verifies it, and swaps it in atomically. |
 | [`archive/extract`](../archive/extract) | unpacks archives into a directory safely: ZIP (with the methods and encryption of archive/zipx), 7z, tar, and tar or single files compressed with gzip, bzip2, xz, Zstandard or LZ4. |
 | [`archive/sevenzip`](../archive/sevenzip) | reads and writes 7z archives. |

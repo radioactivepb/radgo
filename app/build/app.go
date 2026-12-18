@@ -45,8 +45,10 @@ type AppSpec struct {
 	// Empty means App.Name in lower case without spaces.
 	Exe string
 	// Icon draws the program's icon at a size in pixels. It is called
-	// for each size from 16 to 1024 on every run, from the icons step's
-	// goroutine. Nil means App.Icons, or no icon.
+	// for each size (16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024;
+	// 20, 24 and 40 since 2.1, for Windows) on every run that needs the
+	// icons, whatever the targets, from the icons step's goroutine. Nil
+	// means App.Icons, or no icon.
 	Icon func(size int) image.Image
 	// Targets are the platforms to build and package for. Empty means
 	// DefaultAppTargets.
@@ -58,8 +60,14 @@ type AppSpec struct {
 	// description), Developer (as company) and Copyright, with the
 	// default manifest. They are left out, with a line in the step's
 	// log, when the main package already has its own resource .syso
-	// file.
+	// file. See NoWindowsResources to turn them off.
 	Build ExeOptions
+	// NoWindowsResources turns off the Windows resources App fills in
+	// when Build.Windows is nil, so that no
+	// zz_appbuild_windows_ARCH.syso file is written into the main
+	// package's directory (as before 2.1). It has no effect when
+	// Build.Windows is set.
+	NoWindowsResources bool
 	// Flatpak sets the Flatpak runtime and permissions; its Icons,
 	// Target and Dir fields are ignored.
 	Flatpak FlatpakOptions
@@ -127,8 +135,9 @@ type AppSteps struct {
 // Windows) and OutDir/SHA256SUMS. Windows programs get an icon,
 // version information and a manifest (see AppSpec.Build and
 // ExeOptions.Windows), which leaves zz_appbuild_windows_ARCH.syso in
-// the main package's directory. App panics if App.ID or App.Name is
-// empty, and if a step name is already used.
+// the main package's directory; AppSpec.NoWindowsResources turns
+// this off. App panics if App.ID or App.Name is empty, and if a step
+// name is already used.
 func (b *Builder) App(spec *AppSpec) *AppSteps {
 	if spec == nil || spec.App.ID == "" || spec.App.Name == "" {
 		panic("build: App needs App.ID and App.Name")
@@ -163,7 +172,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		}
 		return out
 	}
-	winAuto := sp.Build.Windows == nil
+	winAuto := sp.Build.Windows == nil && !sp.NoWindowsResources
 	if winAuto {
 		wr := &WinResources{
 			Version:     version,
@@ -223,11 +232,11 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		return s
 	}
 	// The Windows builds embed the icon.
-	if Host().OS == "windows" {
+	if winAuto && Host().OS == "windows" {
 		withIcons(st.Build)
 	}
 	for _, t := range sp.Targets {
-		if t.OS == "windows" {
+		if winAuto && t.OS == "windows" {
 			withIcons(st.Binaries)
 			break
 		}

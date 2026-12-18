@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"debug/pe"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +33,11 @@ func (b *Builder) writeWinRes(ctx context.Context, r *Run, t Target, pkg string,
 			continue
 		}
 		if auto {
+			// A file of ours from an earlier run would give the linker
+			// two resource sections.
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 			r.Logf("resources for %s left out: %s already has %s", t, dir, f)
 			return nil
 		}
@@ -45,6 +52,11 @@ func (b *Builder) writeWinRes(ctx context.Context, r *Run, t Target, pkg string,
 		rc.OriginalFilename = t.ExeName(base)
 	}
 	data, err := rc.Syso(t.Arch)
+	if auto && errors.Is(err, errNoIconImage) {
+		r.Logf("icon for %s left out: %v", t, err)
+		rc.Icons = nil
+		data, err = rc.Syso(t.Arch)
+	}
 	if err != nil {
 		return err
 	}

@@ -79,7 +79,7 @@ A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) 
 
 ### Windows resources
 
-[ExeOptions](<#ExeOptions>).Windows embeds an icon, version information (shown on the Details tab of the file's Properties and by Task Manager) and an application manifest in the programs built for Windows, written as a .syso object next to the main package; [Builder.App](<#Builder.App>) fills them in from its pack.App and icon. The default manifest declares per\-monitor (v2) DPI awareness, the UTF\-8 code page, long path awareness and common controls version 6, and asks for no elevation. Add zz\_appbuild\_windows\_\*.syso to .gitignore. [WinResources.Syso](<#WinResources.Syso>) writes the same object without a build step.
+[ExeOptions](<#ExeOptions>).Windows embeds an icon, version information (shown on the Details tab of the file's Properties and by Task Manager) and an application manifest in the programs built for Windows, written as a .syso object next to the main package; [Builder.App](<#Builder.App>) fills them in from its pack.App and icon. The default manifest declares per\-monitor (v2) DPI awareness, the UTF\-8 code page, long path awareness and common controls version 6, and asks for no elevation. Add zz\_appbuild\_windows\_\*.syso to .gitignore, or set [AppSpec](<#AppSpec>).NoWindowsResources to keep App from writing it. [WinResources.Syso](<#WinResources.Syso>) writes the same object without a build step.
 
 ### Caching
 
@@ -323,8 +323,10 @@ type AppSpec struct {
     // Empty means App.Name in lower case without spaces.
     Exe string
     // Icon draws the program's icon at a size in pixels. It is called
-    // for each size from 16 to 1024 on every run, from the icons step's
-    // goroutine. Nil means App.Icons, or no icon.
+    // for each size (16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024;
+    // 20, 24 and 40 since 2.1, for Windows) on every run that needs the
+    // icons, whatever the targets, from the icons step's goroutine. Nil
+    // means App.Icons, or no icon.
     Icon func(size int) image.Image
     // Targets are the platforms to build and package for. Empty means
     // DefaultAppTargets.
@@ -336,8 +338,14 @@ type AppSpec struct {
     // description), Developer (as company) and Copyright, with the
     // default manifest. They are left out, with a line in the step's
     // log, when the main package already has its own resource .syso
-    // file.
+    // file. See NoWindowsResources to turn them off.
     Build ExeOptions
+    // NoWindowsResources turns off the Windows resources App fills in
+    // when Build.Windows is nil, so that no
+    // zz_appbuild_windows_ARCH.syso file is written into the main
+    // package's directory (as before 2.1). It has no effect when
+    // Build.Windows is set.
+    NoWindowsResources bool
     // Flatpak sets the Flatpak runtime and permissions; its Icons,
     // Target and Dir fields are ignored.
     Flatpak FlatpakOptions
@@ -447,7 +455,7 @@ b.App(&build.AppSpec{
 b.Main()
 ```
 
-Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows) and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory. App panics if App.ID or App.Name is empty, and if a step name is already used.
+Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows) and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, and if a step name is already used.
 
 <details><summary>Example</summary>
 <p>
@@ -1175,6 +1183,8 @@ func (s *Step) Inputs(patterns ...string) *Step
 
 Inputs declares the files the step reads, as patterns relative to the project root (or absolute): a file, a directory (every file under it), or a pattern in [path.Match](<https://pkg.go.dev/path/#Match>) syntax per element, where an element "\*\*" matches any number of directories ("gfx/\*\*/\*.go"). Declaring inputs makes the step cacheable (see the package doc). Directories named .git, the output directory and the cache directory are never searched. A pattern that matches nothing is not an error.
 
+Only the pattern itself is searched for pattern characters, never the path of the project root. A pattern that is also the exact name of an existing file or directory ("icon [large].png") includes that one too. In an absolute pattern that points outside the project root, every element with "\*", "?" or "[" in it is a pattern.
+
 <details><summary>Example</summary>
 <p>
 
@@ -1455,7 +1465,8 @@ type WinResources struct {
     // Every entry of an ICO file is used. When two images have the same
     // size and depth, the first is kept. Windows picks the closest size
     // for each use: give 16, 20, 24, 32, 40, 48, 64 and 256 for a sharp
-    // icon at every scale.
+    // icon at every scale. Syso fails when Icons is not empty but none
+    // of the files gives an image (only PNGs over 256 pixels).
     Icons []string
     // Version is the program's version, such as "1.2.0" or
     // "1.2.0-3-g1a2b3c4". It is shown as is; its leading numbers (up to

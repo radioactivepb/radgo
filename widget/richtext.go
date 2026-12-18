@@ -522,9 +522,7 @@ func (t *RichText) Event(e Event) bool {
 				t.Select(0, len(t.Text()))
 				return true
 			case window.KeyC:
-				if s := t.SelectedText(); s != "" {
-					t.Root().SetClipboard(s)
-				}
+				t.copySelection()
 				return true
 			}
 		}

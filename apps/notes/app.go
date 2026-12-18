@@ -1078,8 +1078,13 @@ func (a *App) deleteCurrent() {
 	wasOpen := a.cur == target || strings.HasPrefix(a.cur, target+"/")
 	a.flush()
 	if wasOpen && a.conflict != nil {
-		// The note goes to the bin as it is shown here.
-		a.keepMine(a.conflict)
+		// Keep both texts: the one here is saved as a note of its own
+		// and the note goes to the bin as it is on disk, so the
+		// outside text can be restored too.
+		a.keepBoth()
+		if a.conflict != nil {
+			return // the text here could not be saved; keepBoth said so
+		}
 	}
 	trashed, err := a.store.Trash(target)
 	if err != nil {

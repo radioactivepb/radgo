@@ -277,8 +277,8 @@ func TestIssue256RenameKeepsConflict(t *testing.T) {
 	}
 }
 
-// Deleting the note ends its conflict; the bin gets the note as it was
-// shown.
+// Deleting the note ends its conflict and keeps both texts: the bin
+// gets the note as it is on disk, the text here is saved beside it.
 func TestIssue256DeleteEndsConflict(t *testing.T) {
 	a, dir := conflictApp(t, nil)
 	a.deleteCurrent()
@@ -292,7 +292,8 @@ func TestIssue256DeleteEndsConflict(t *testing.T) {
 	if err != nil || len(ents) != 1 {
 		t.Fatalf("bin: %v, %v", ents, err)
 	}
-	fileIs(t, dir, trashDir+"/"+ents[0].Name(), "ours # A\n")
+	fileIs(t, dir, trashDir+"/"+ents[0].Name(), "theirs\n")
+	fileIs(t, dir, "A (my edits).md", "ours # A\n")
 	fileIs(t, dir, "B.md", "# B precious\n")
 }
 

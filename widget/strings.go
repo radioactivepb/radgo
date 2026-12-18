@@ -135,6 +135,23 @@ type Strings struct {
 	// sidebar's name.
 	SearchSettings     string // "Search settings"
 	SettingsCategories string // "Categories"
+
+	// ShortcutEditor: the filter field's placeholder and name, the
+	// shortcut column's title (the command column's is Command), the
+	// table's name, the buttons, the prompt shown while a shortcut is
+	// recorded, the mark after shortcuts another action shares, and the
+	// start of the line naming those actions ("Also used by: Save").
+	FilterShortcuts   string // "Filter"
+	Shortcut          string // "Shortcut"
+	KeyboardShortcuts string // "Keyboard shortcuts"
+	ChangeShortcut    string // "Change"
+	AddShortcut       string // "Add"
+	ClearShortcuts    string // "Clear"
+	ResetShortcuts    string // "Reset"
+	ResetAllShortcuts string // "Reset All"
+	PressShortcut     string // "Press a shortcut, or Escape to cancel"
+	ShortcutConflict  string // "(conflict)"
+	ShortcutUsedBy    string // "Also used by"
 }
 
 // englishStrings is the default table.
@@ -201,6 +218,17 @@ var englishStrings = Strings{
 	Volume:               "Volume",
 	SearchSettings:       "Search settings",
 	SettingsCategories:   "Categories",
+	FilterShortcuts:      "Filter",
+	Shortcut:             "Shortcut",
+	KeyboardShortcuts:    "Keyboard shortcuts",
+	ChangeShortcut:       "Change",
+	AddShortcut:          "Add",
+	ClearShortcuts:       "Clear",
+	ResetShortcuts:       "Reset",
+	ResetAllShortcuts:    "Reset All",
+	PressShortcut:        "Press a shortcut, or Escape to cancel",
+	ShortcutConflict:     "(conflict)",
+	ShortcutUsedBy:       "Also used by",
 }
 
 // fillStrings returns s with every empty field taken from def. It

@@ -63,7 +63,7 @@ var ErrLocked = errors.New("flock: file is locked")
 func Lock(f *os.File, mode Mode) error
 ```
 
-Lock takes a lock on f, waiting as long as it takes for a conflicting lock to be released. Use LockContext to stop waiting.
+Lock takes a lock on f, waiting as long as it takes for a conflicting lock to be released. The wait happens in the operating system and nothing interrupts it: closing f from another goroutine does not end it (the Close itself waits until Lock returns). Use LockContext to be able to stop waiting.
 
 <a name="LockContext"></a>
 ## func LockContext
@@ -186,7 +186,7 @@ true
 func Unlock(f *os.File) error
 ```
 
-Unlock releases the lock f holds. Closing f releases it too, so Unlock is needed only to keep f open without the lock.
+Unlock releases the lock f holds. Closing f releases it too, so Unlock is needed only to keep f open without the lock. Unlocking a file that holds no lock returns nil on every platform.
 
 <a name="Mode"></a>
 ## type Mode

@@ -274,3 +274,14 @@ func TestCrashReleases(t *testing.T) {
 		t.Fatalf("after the holder was killed: %v", err)
 	}
 }
+
+func TestUnlockUnlocked(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := Unlock(f); err != nil {
+		t.Fatalf("Unlock of an unlocked file: %v", err)
+	}
+}

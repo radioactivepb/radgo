@@ -13,12 +13,16 @@
 //
 //	app := dirs.Default().AppID("org.example.Notes", "notes")
 //	st, err := settings.Open(app, Prefs{Theme: "light", FontSize: 12}, &settings.Options{Watch: true})
-//	if errors.Is(err, settings.ErrCorrupt) {
-//		showWarning(err) // st holds the defaults; the bad file was kept aside
-//	} else if err != nil {
+//	if st == nil {
 //		log.Fatal(err)
 //	}
-//	defer st.Close()
+//	defer st.Close() // also when err != nil
+//	switch {
+//	case errors.Is(err, settings.ErrNewerVersion):
+//		showWarning("settings are from a newer version and will not be saved")
+//	case err != nil: // a *CorruptError: st holds what could be read
+//		showWarning(err)
+//	}
 //	st.OnChange(func(old, new Prefs) { applyTheme(new.Theme) })
 //	st.Update(func(p *Prefs) { p.FontSize = 14 }) // saved shortly after
 //
@@ -33,7 +37,9 @@
 // environment variables. A layer sets only the keys it names: a table
 // (nested struct or map) merges key by key, an array replaces the whole
 // value. Since a layer cannot remove a map key that a lower one set, keep
-// open-ended lists in slices.
+// open-ended lists in slices. For the same reason a pointer or a map set
+// by a lower layer cannot be cleared (made nil) by a higher one: TOML has
+// no null, and a missing key means "not set here".
 //
 // Only the user's file is ever written, and only with what the program
 // changed: Update records the keys whose value moved, and a save writes
@@ -79,7 +85,8 @@
 // newer version of the program is read as well as it can be (unknown keys
 // are ignored), but never written: Open returns the store with
 // ErrNewerVersion and saves fail with it, so the newer program's file is
-// not damaged.
+// not damaged. The key is reserved: it is never decoded into T, and Open
+// refuses defaults that contain it.
 //
 // # Damaged files
 //
@@ -89,6 +96,11 @@
 // usable store with a *CorruptError, which matches ErrCorrupt, for the
 // program to show. A damaged system file or environment variable is left
 // out and reported the same way, without renaming anything.
+//
+// Only Open moves a file aside. A user file that is damaged later (seen by
+// the watcher, Reload or a save) may be half-way through a hand edit, so
+// it is left alone: the error is reported, the current values are kept and
+// pending changes stay pending until a save finds the file usable again.
 //
 // # Status
 //
@@ -105,12 +117,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"git.radon.win/radon/radlib-go/v2/encoding/toml"
@@ -219,9 +233,10 @@ type Options struct {
 	// creates).
 	Watch bool
 
-	// OnError receives errors met in the background (a delayed save, a
-	// reload after an outside change) and damaged files the store
-	// recovered from while saving. It is called on the goroutine that
+	// OnError receives errors met in the background: a delayed save that
+	// failed (for example on a damaged file, ErrCorrupt), a reload after
+	// an outside change, and changes dropped because the file became
+	// newer (ErrNewerVersion). It is called on the goroutine that
 	// calls the OnChange functions, in order with them. Nil drops them.
 	OnError func(error)
 }
@@ -268,7 +283,7 @@ type Store[T any] struct {
 // Store, holding what could be read, together with a *CorruptError or
 // ErrNewerVersion; system-file and environment problems come back the
 // same way (errors.Join when there are several). Any other error returns
-// a nil Store.
+// a nil Store. A non-nil Store must be closed, even when err is not nil.
 func Open[T any](app dirs.App, defaults T, o *Options) (*Store[T], error) {
 	s := &Store[T]{done: make(chan struct{}), listeners: map[int]func(old, new T){}}
 	if o != nil {
@@ -296,8 +311,12 @@ func Open[T any](app dirs.App, defaults T, o *Options) (*Store[T], error) {
 		}
 	}
 	s.defaults = deepCopy(defaults)
-	if _, err := toMap(s.defaults); err != nil {
+	dm, err := toMap(s.defaults)
+	if err != nil {
 		return nil, fmt.Errorf("settings: defaults cannot be written as TOML: %w", err)
+	}
+	if _, ok := dm[versionKey]; ok && s.opts.Version > 0 {
+		return nil, fmt.Errorf("settings: defaults use the reserved key %q", versionKey)
 	}
 
 	s.mu.Lock()
@@ -331,6 +350,9 @@ func (s *Store[T]) Get() T {
 // after Options.SaveDelay. If the result cannot be encoded as TOML (for
 // example a string that is not UTF-8), nothing changes and the error is
 // returned. With a negative SaveDelay the save error is returned too.
+//
+// fn must not call the store's methods: it runs with the store locked,
+// so doing so deadlocks.
 func (s *Store[T]) Update(fn func(*T)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -506,7 +528,9 @@ func (s *Store[T]) deliver() {
 }
 
 // lockFile takes the exclusive lock beside the settings file. With
-// create false it returns nil, nil when the folder does not exist.
+// create false (for a read) it returns nil, nil when the lock file cannot
+// be made because the folder is missing or not writable: the file is then
+// read without the lock, and a save will fail and be reported.
 func (s *Store[T]) lockFile(create bool) (*os.File, error) {
 	if create {
 		if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
@@ -515,7 +539,7 @@ func (s *Store[T]) lockFile(create bool) (*os.File, error) {
 	}
 	f, err := os.OpenFile(s.lockPath, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		if !create && errors.Is(err, fs.ErrNotExist) {
+		if !create && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("settings: %w", err)
@@ -602,8 +626,13 @@ func toInt(v any) (int, bool) {
 	return 0, false
 }
 
-// apply decodes doc over a copy of v; v is unchanged on error.
-func apply[T any](v T, doc map[string]any) (T, error) {
+// apply decodes doc over a copy of v; v is unchanged on error. The
+// reserved version key is left out.
+func (s *Store[T]) apply(v T, doc map[string]any) (T, error) {
+	if _, ok := doc[versionKey]; ok && s.opts.Version > 0 {
+		doc = maps.Clone(doc)
+		delete(doc, versionKey)
+	}
 	b, err := toml.Marshal(doc)
 	if err != nil {
 		return v, err
@@ -640,7 +669,7 @@ func (s *Store[T]) loadAllLocked(opening bool) (warn, err error) {
 		}
 		doc, _, err := s.parseDoc(b)
 		if err == nil {
-			base, err = apply(base, doc)
+			base, err = s.apply(base, doc)
 		}
 		if err != nil {
 			warns = append(warns, &CorruptError{Path: p, Err: err})
@@ -667,7 +696,7 @@ func (s *Store[T]) loadAllLocked(opening bool) (warn, err error) {
 	if ok {
 		doc, nw, perr := s.parseDoc(b)
 		if perr == nil {
-			_, perr = apply(base, doc)
+			_, perr = s.apply(base, doc)
 		}
 		if perr != nil {
 			ce := &CorruptError{Path: s.path, Err: perr}
@@ -700,12 +729,12 @@ func (s *Store[T]) loadAllLocked(opening bool) (warn, err error) {
 
 // build stacks the user document and the environment over base.
 func (s *Store[T]) build(base T, user, env map[string]any) (T, error) {
-	v, err := apply(base, user)
+	v, err := s.apply(base, user)
 	if err != nil {
 		return v, &CorruptError{Path: s.path, Err: err}
 	}
 	if len(env) > 0 {
-		v, err = apply(v, env)
+		v, err = s.apply(v, env)
 		if err != nil {
 			return v, &CorruptError{Path: "$" + s.opts.EnvPrefix + "_*", Err: err}
 		}
@@ -759,7 +788,7 @@ func (s *Store[T]) readEnv(base map[string]any) (map[string]any, []error) {
 			// Check the value decodes on its own.
 			one := map[string]any{}
 			setPath(one, p, val)
-			if _, err := apply(s.defaults, one); err != nil {
+			if _, err := s.apply(s.defaults, one); err != nil {
 				warns = append(warns, &CorruptError{Path: "$" + name, Err: err})
 				continue
 			}
@@ -825,17 +854,14 @@ func (s *Store[T]) saveLocked() error {
 			return ErrNewerVersion
 		}
 		if perr == nil {
-			_, perr = apply(s.base, doc)
+			_, perr = s.apply(s.base, doc)
 		}
 		if perr != nil {
-			bak := s.path + ".corrupt"
-			if rerr := os.Rename(s.path, bak); rerr != nil {
-				return fmt.Errorf("settings: %s is damaged (%v) and cannot be moved aside: %w", s.path, perr, rerr)
-			}
-			s.report(&CorruptError{Path: s.path, Backup: bak, Err: perr})
-		} else {
-			user = doc
+			// Perhaps half-way through a hand edit: leave it, keep the
+			// changes pending and try again at the next save or reload.
+			return &CorruptError{Path: s.path, Err: perr}
 		}
+		user = doc
 	}
 	for _, c := range changes {
 		if bv, ok := getPath(s.baseMap, c.path); c.del || (ok && reflect.DeepEqual(bv, c.val)) {
@@ -860,8 +886,16 @@ func (s *Store[T]) saveLocked() error {
 		return nil
 	}
 	// Another process changed the file: take its values for every key
-	// this store did not change.
-	v, err := s.build(s.base, user, s.envDoc)
+	// this store did not change. The environment is not put back over the
+	// keys the program just set.
+	env := s.envDoc
+	if len(env) > 0 {
+		env = cloneDoc(env)
+		for _, c := range changes {
+			delPath(env, c.path)
+		}
+	}
+	v, err := s.build(s.base, user, env)
 	if err != nil {
 		s.last = curMap
 		return err
@@ -896,7 +930,7 @@ func (s *Store[T]) reloadOutside() {
 	if ok {
 		doc, nw, perr := s.parseDoc(b)
 		if perr == nil {
-			_, perr = apply(s.base, doc)
+			_, perr = s.apply(s.base, doc)
 		}
 		if perr != nil {
 			// Perhaps saved half-way through an edit: keep the
@@ -906,13 +940,19 @@ func (s *Store[T]) reloadOutside() {
 		}
 		user, newer = doc, nw
 	}
-	if curMap, err := toMap(s.cur); err == nil && !newer {
+	if curMap, err := toMap(s.cur); err == nil {
 		var changes []change
 		diff(s.last, curMap, nil, &changes)
-		if len(changes) > 0 {
+		if len(changes) > 0 && !newer {
 			// Pending changes: saving merges them into the new file.
 			s.report(s.saveLocked())
 			return
+		}
+		if len(changes) > 0 {
+			if s.saveT != nil {
+				s.saveT.Stop()
+			}
+			s.report(fmt.Errorf("%w: %s; %d unsaved changes dropped", ErrNewerVersion, s.path, len(changes)))
 		}
 	}
 	v, err := s.build(s.base, user, s.envDoc)

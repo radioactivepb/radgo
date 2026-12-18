@@ -424,3 +424,196 @@ func FuzzOpen(f *testing.F) {
 		}
 	})
 }
+
+// A save that finds the user's file damaged leaves it alone and keeps the
+// change pending until the file can be used again.
+func TestSaveLeavesDamagedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.toml")
+	s := open(t, path, &Options{SaveDelay: -1})
+	const broken = "theme = \"dark\"\nfont-size = \n"
+	write(t, path, broken)
+	if err := s.Update(func(p *prefs) { p.FontSize = 20 }); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("update err %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != broken {
+		t.Fatalf("damaged file changed: %q", b)
+	}
+	if _, err := os.Stat(path + ".corrupt"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("damaged file moved aside after Open")
+	}
+	if s.Get().FontSize != 20 {
+		t.Fatal("value lost")
+	}
+	if err := s.Reload(); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("reload err %v", err)
+	}
+	write(t, path, "theme = \"dark\"\n")
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	m := readDoc(t, path)
+	if m["font-size"] != int64(20) || m["theme"] != "dark" {
+		t.Fatalf("%v", m)
+	}
+}
+
+func TestWatchSaveLeavesDamagedFile(t *testing.T) {
+	if testing.Short() && runtime.GOOS != "linux" {
+		t.Skip("fswatch timing")
+	}
+	path := filepath.Join(t.TempDir(), "settings.toml")
+	errs := make(chan error, 8)
+	s := open(t, path, &Options{Watch: true, SaveDelay: -1, OnError: func(err error) { errs <- err }})
+	const broken = "theme = \"dark\"\nfont-size = \n"
+	write(t, path, broken)
+	select {
+	case err := <-errs:
+		if !errors.Is(err, ErrCorrupt) {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no error for the damaged file")
+	}
+	if err := s.Update(func(p *prefs) { p.FontSize = 20 }); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("update err %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != broken {
+		t.Fatalf("damaged file changed: %q", b)
+	}
+	if _, err := os.Stat(path + ".corrupt"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("damaged file moved aside")
+	}
+	if g := s.Get(); g.FontSize != 20 || g.Theme != "light" {
+		t.Fatalf("values %+v", g)
+	}
+	// Once the edit is finished, the reload saves the pending change.
+	write(t, path, "theme = \"dark\"\n")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		b, _ := os.ReadFile(path)
+		if m, err := toml.Parse(b); err == nil && m["font-size"] == int64(20) && m["theme"] == "dark" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pending change not saved: %q", b)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if g := s.Get(); g.FontSize != 20 || g.Theme != "dark" {
+		t.Fatalf("values %+v", g)
+	}
+}
+
+// The version key is not a setting: it does not reach a map-typed T, and
+// defaults may not use it.
+func TestVersionKeyReserved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.toml")
+	write(t, path, "settings-version = 1\nx = 1\n")
+	o := &Options{Path: path, System: []string{}, Getenv: noEnv, Version: 1, SaveDelay: -1}
+	s, err := Open(dirs.App{}, map[string]any{"x": int64(0)}, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if g := s.Get(); len(g) != 1 || g["x"] != int64(1) {
+		t.Fatalf("%v", g)
+	}
+	if err := s.Update(func(m *map[string]any) { (*m)["x"] = int64(2) }); err != nil {
+		t.Fatal(err)
+	}
+	if m := readDoc(t, path); m["settings-version"] != int64(1) || m["x"] != int64(2) {
+		t.Fatalf("%v", m)
+	}
+
+	type withKey struct {
+		V int `toml:"settings-version"`
+	}
+	if s, err := Open(dirs.App{}, withKey{}, o); err == nil || s != nil {
+		t.Fatalf("defaults with the reserved key accepted: %v", err)
+	}
+	o.Version = 0
+	s2, err := Open(dirs.App{}, withKey{}, o)
+	if err != nil {
+		t.Fatal("key refused without a version:", err)
+	}
+	s2.Close()
+}
+
+// A store in a folder it cannot write reads its file without the lock;
+// saves fail.
+func TestReadOnlyFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores permissions")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.toml")
+	write(t, path, "theme = \"dark\"\n")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	s := open(t, path, &Options{SaveDelay: -1})
+	if s.Get().Theme != "dark" {
+		t.Fatal("not read")
+	}
+	if err := s.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(func(p *prefs) { p.FontSize = 3 }); err == nil {
+		t.Fatal("save in a read-only folder succeeded")
+	}
+}
+
+// A save that merges another process's change does not put the
+// environment back over a key the program just set.
+func TestOutsideMergeKeepsProgramOverEnv(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.toml")
+	env := func(k string) string {
+		if k == "T_THEME" {
+			return "env"
+		}
+		return ""
+	}
+	s := open(t, path, &Options{EnvPrefix: "T", Getenv: env, SaveDelay: time.Hour})
+	if s.Get().Theme != "env" {
+		t.Fatal("env not applied")
+	}
+	if err := s.Update(func(p *prefs) { p.Theme = "mine" }); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, "font-size = 3\n")
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if g := s.Get(); g.Theme != "mine" || g.FontSize != 3 {
+		t.Fatalf("%+v", g)
+	}
+}
+
+// Pending changes dropped because the file became newer are reported.
+func TestNewerDropsPendingReported(t *testing.T) {
+	if testing.Short() && runtime.GOOS != "linux" {
+		t.Skip("fswatch timing")
+	}
+	path := filepath.Join(t.TempDir(), "settings.toml")
+	errs := make(chan error, 8)
+	s := open(t, path, &Options{Version: 1, Watch: true, SaveDelay: time.Hour, OnError: func(err error) { errs <- err }})
+	if err := s.Update(func(p *prefs) { p.FontSize = 3 }); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, "settings-version = 2\ntheme = \"new\"\n")
+	select {
+	case err := <-errs:
+		if !errors.Is(err, ErrNewerVersion) {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("dropped changes not reported")
+	}
+	if g := s.Get(); g.Theme != "new" || g.FontSize != 12 {
+		t.Fatalf("%+v", g)
+	}
+}

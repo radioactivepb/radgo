@@ -160,3 +160,15 @@ func copyValue(dst, src reflect.Value, depth int) {
 		dst.Set(src)
 	}
 }
+
+// cloneDoc copies the tables of a TOML document; other values are shared.
+func cloneDoc(m map[string]any) map[string]any {
+	c := make(map[string]any, len(m))
+	for k, v := range m {
+		if t, ok := v.(map[string]any); ok {
+			v = cloneDoc(t)
+		}
+		c[k] = v
+	}
+	return c
+}

@@ -19,19 +19,23 @@ type Prefs struct {
 
 app := dirs.Default().AppID("org.example.Notes", "notes")
 st, err := settings.Open(app, Prefs{Theme: "light", FontSize: 12}, &settings.Options{Watch: true})
-if errors.Is(err, settings.ErrCorrupt) {
-	showWarning(err) // st holds the defaults; the bad file was kept aside
-} else if err != nil {
+if st == nil {
 	log.Fatal(err)
 }
-defer st.Close()
+defer st.Close() // also when err != nil
+switch {
+case errors.Is(err, settings.ErrNewerVersion):
+	showWarning("settings are from a newer version and will not be saved")
+case err != nil: // a *CorruptError: st holds what could be read
+	showWarning(err)
+}
 st.OnChange(func(old, new Prefs) { applyTheme(new.Theme) })
 st.Update(func(p *Prefs) { p.FontSize = 14 }) // saved shortly after
 ```
 
 ### Layers
 
-The value a program sees is built from these layers, each one over the one before: the defaults passed to Open; the system\-wide files (on Linux \$XDG\_CONFIG\_DIRS/\<app\>/settings.toml, usually /etc/xdg); the user's file (dirs.App.ConfigFile, so \~/.config/\<app\>/settings.toml, \~/Library/Application Support/\<app\>/settings.toml or %AppData%\\\<app\>\\settings.toml); and, when Options.EnvPrefix is set, environment variables. A layer sets only the keys it names: a table (nested struct or map) merges key by key, an array replaces the whole value. Since a layer cannot remove a map key that a lower one set, keep open\-ended lists in slices.
+The value a program sees is built from these layers, each one over the one before: the defaults passed to Open; the system\-wide files (on Linux \$XDG\_CONFIG\_DIRS/\<app\>/settings.toml, usually /etc/xdg); the user's file (dirs.App.ConfigFile, so \~/.config/\<app\>/settings.toml, \~/Library/Application Support/\<app\>/settings.toml or %AppData%\\\<app\>\\settings.toml); and, when Options.EnvPrefix is set, environment variables. A layer sets only the keys it names: a table (nested struct or map) merges key by key, an array replaces the whole value. Since a layer cannot remove a map key that a lower one set, keep open\-ended lists in slices. For the same reason a pointer or a map set by a lower layer cannot be cleared (made nil) by a higher one: TOML has no null, and a missing key means "not set here".
 
 Only the user's file is ever written, and only with what the program changed: Update records the keys whose value moved, and a save writes those keys into the file as it is on disk at that moment (read under the lock), leaving every other key, including ones this version of the program does not know, as it found them. A key set back to the value of the layers below it (defaults and system files) is removed from the file, so the user file holds only the user's choices, and a changed default in a later release reaches users who never touched it. Values that came from the environment are not written unless the program changed them.
 
@@ -47,11 +51,13 @@ With Options.Watch, the store watches the folder (sys/fswatch) and reloads when 
 
 ### Versions
 
-When Options.Version is above zero, the file carries the top\-level key "settings\-version". A file with a lower version (a missing key is version 0) is passed to Options.Migrate one step at a time before it is decoded; the next save writes the new version. A file written by a newer version of the program is read as well as it can be (unknown keys are ignored), but never written: Open returns the store with ErrNewerVersion and saves fail with it, so the newer program's file is not damaged.
+When Options.Version is above zero, the file carries the top\-level key "settings\-version". A file with a lower version (a missing key is version 0) is passed to Options.Migrate one step at a time before it is decoded; the next save writes the new version. A file written by a newer version of the program is read as well as it can be (unknown keys are ignored), but never written: Open returns the store with ErrNewerVersion and saves fail with it, so the newer program's file is not damaged. The key is reserved: it is never decoded into T, and Open refuses defaults that contain it.
 
 ### Damaged files
 
 A user file that does not parse, is larger than MaxFileSize, or does not decode into the struct is renamed to "\<file\>.corrupt" (replacing an older one) and the store starts from the other layers; Open returns the usable store with a \*CorruptError, which matches ErrCorrupt, for the program to show. A damaged system file or environment variable is left out and reported the same way, without renaming anything.
+
+Only Open moves a file aside. A user file that is damaged later (seen by the watcher, Reload or a save) may be half\-way through a hand edit, so it is left alone: the error is reported, the current values are kept and pending changes stay pending until a save finds the file usable again.
 
 ### Status
 
@@ -82,12 +88,16 @@ type Prefs struct {
 func main() {
 	app := dirs.Default().AppID("org.example.Notes", "notes")
 	st, err := settings.Open(app, Prefs{Theme: "light", FontSize: 12}, &settings.Options{Watch: true})
-	if errors.Is(err, settings.ErrCorrupt) {
-		log.Print(err) // st holds the defaults; tell the user
-	} else if err != nil {
+	if st == nil {
 		log.Fatal(err)
 	}
-	defer st.Close()
+	defer st.Close() // also when err != nil
+	switch {
+	case errors.Is(err, settings.ErrNewerVersion):
+		log.Print("settings are from a newer version and will not be saved")
+	case err != nil:
+		log.Print(err) // a damaged file: st holds what could be read; tell the user
+	}
 	st.OnChange(func(old, new Prefs) {
 		if new.Theme != old.Theme {
 			fmt.Println("switch theme to", new.Theme)
@@ -245,9 +255,10 @@ type Options struct {
     // creates).
     Watch bool
 
-    // OnError receives errors met in the background (a delayed save, a
-    // reload after an outside change) and damaged files the store
-    // recovered from while saving. It is called on the goroutine that
+    // OnError receives errors met in the background: a delayed save that
+    // failed (for example on a damaged file, ErrCorrupt), a reload after
+    // an outside change, and changes dropped because the file became
+    // newer (ErrNewerVersion). It is called on the goroutine that
     // calls the OnChange functions, in order with them. Nil drops them.
     OnError func(error)
 }
@@ -331,7 +342,7 @@ func Open[T any](app dirs.App, defaults T, o *Options) (*Store[T], error)
 
 Open loads the settings of app, with defaults as the bottom layer. With Options.Path set, app may be the zero dirs.App.
 
-When the user's file is damaged or newer, Open still returns a usable Store, holding what could be read, together with a \*CorruptError or ErrNewerVersion; system\-file and environment problems come back the same way (errors.Join when there are several). Any other error returns a nil Store.
+When the user's file is damaged or newer, Open still returns a usable Store, holding what could be read, together with a \*CorruptError or ErrNewerVersion; system\-file and environment problems come back the same way (errors.Join when there are several). Any other error returns a nil Store. A non\-nil Store must be closed, even when err is not nil.
 
 <a name="Store[T].Close"></a>
 ### func (\*Store[T]) Close
@@ -395,6 +406,8 @@ func (s *Store[T]) Update(fn func(*T)) error
 ```
 
 Update calls fn with a copy of the settings and makes the result current, calls the OnChange functions if anything changed and saves after Options.SaveDelay. If the result cannot be encoded as TOML (for example a string that is not UTF\-8), nothing changes and the error is returned. With a negative SaveDelay the save error is returned too.
+
+fn must not call the store's methods: it runs with the store locked, so doing so deadlocks.
 
 <details><summary>Example</summary>
 <p>

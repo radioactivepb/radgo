@@ -25,6 +25,14 @@
 // pgettext does. PluralForms evaluates Plural-Forms directly, for code
 // that picks forms itself.
 //
+// printf-style placeholders are not converted: an entry flagged
+// c-format or python-format, as nearly every gettext plural entry is,
+// keeps %d as literal text, and a literal # in a plural case becomes
+// the count. Convert them to MessageFormat first (%d to # in a plural
+// entry). A Plural-Forms rule that needs too many exact cases to match
+// gettext, such as Hebrew's four-form rule, fails with
+// ErrPluralMismatch unless LoadOptions.ApproximatePlurals is set.
+//
 // Only UTF-8 files are read (most PO files today); a file whose header
 // names another charset is refused with ErrUnsupported. String
 // extraction from Go source is not part of this package.

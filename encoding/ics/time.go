@@ -87,8 +87,8 @@ func quote(s string) string { return strconv.Quote(truncate(s)) }
 // A DATE-TIME with Z is UTC; one with a TZID parameter is read in the
 // zone resolve returns for that name; any other is floating. A nil
 // resolve uses time.LoadLocation, which needs the system's zone
-// database; pass a function that maps the TZIDs of the file's VTIMEZONE
-// components (or Windows zone names) to locations for anything else.
+// database; pass ZoneResolver(cal) to use the calendar's VTIMEZONE
+// components too, or a function of your own (for Windows zone names).
 // For a list value (EXDATE) use Times.
 func (p *Property) Time(resolve func(tzid string) (*time.Location, error)) (Time, error) {
 	if p == nil {

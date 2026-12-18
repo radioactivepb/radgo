@@ -8,7 +8,7 @@ import "git.radon.win/radon/radui-go/v2/widget"
 
 Package widget is radui\-go's retained widget toolkit: a tree of widgets laid out with flex\-style rows and columns, themed (light and dark), and driven by the same explicit poll loop as package window.
 
-Use it for desktop application windows: forms, lists, editors, documents, dialogs and menus. It is not a web view and does not lay out HTML. An app that draws everything itself (a game, a canvas) needs only package window and gfx; to render without a window, give a Root an offscreen Host (see Host) or print with package widget/pdfexport.
+Use it for desktop application windows: forms, lists, editors, documents, dialogs and menus. It is not a web view and does not lay out HTML. An app that draws everything itself (a game, a canvas) needs only package window and gfx; to render without a window, give a Root an offscreen Host (see Host) or print with package widget/pdfexport. To test an app's widgets without a display, use package widget/widgettest.
 
 ### Quick start
 

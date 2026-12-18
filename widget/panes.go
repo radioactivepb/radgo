@@ -410,8 +410,11 @@ func (p *Panes) along(pt gfx.Point) float64 {
 	return pt.Y
 }
 
-// snapshot records the panes' state before a change by divider i.
+// snapshot lays the panes out and records their state before a change
+// by a divider. Laying out first keeps a second key press or access
+// request that comes before the next layout from being lost.
 func (p *Panes) snapshot() {
+	p.layout(p.room())
 	p.dragLaid = p.dragLaid[:0]
 	p.dragWant = p.dragWant[:0]
 	p.dragFolded = p.dragFolded[:0]
@@ -462,10 +465,22 @@ func (p *Panes) moveDivider(i int, d float64, open bool) bool {
 		}
 	}
 	// Fill panes' shares become their pixel sizes, so the ones this
-	// divider does not touch keep theirs.
+	// divider does not touch keep theirs. A collapsed Fill pane's share
+	// is scaled alike, so it expands to the size it would have had.
+	var laid, want float64
 	for j, st := range p.panes {
 		if p.fill(st) && !st.folded {
+			laid += p.dragLaid[j]
+			want += p.dragWant[j]
+		}
+	}
+	for j, st := range p.panes {
+		switch {
+		case !p.fill(st):
+		case !st.folded:
 			st.want = p.dragLaid[j]
+		case laid > 0 && want > 0:
+			st.want = p.dragWant[j] * laid / want
 		}
 	}
 	if !foldA {
@@ -664,6 +679,7 @@ func (h *paneHandle) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || h.Disabled() {
 		return false
 	}
+	p.snapshot()
 	t := h.span()
 	var d float64
 	switch {
@@ -678,7 +694,6 @@ func (h *paneHandle) AccessRequest(key int, r a11y.Request) bool {
 	default:
 		return false
 	}
-	p.snapshot()
 	if p.moveDivider(h.i, d, true) {
 		p.changed()
 	}

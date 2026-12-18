@@ -14,9 +14,10 @@ import (
 // ExampleStateKeeper). The zero SavedState restores nothing.
 //
 // The maps are keyed by the names the app gives its widgets
-// (StateKeeper.Split, StateKeeper.Panes and the rest). A file is user input: restoring
-// ignores what does not fit (an unknown key, a tab past the last one,
-// a width that is not a positive number) rather than failing.
+// (StateKeeper.Split, StateKeeper.Panes and the rest). A file is user
+// input: restoring ignores what does not fit (an unknown key, a tab
+// past the last one, a width that is not a positive number) rather
+// than failing.
 type SavedState struct {
 	// Window is the top-level window's placement.
 	Window SavedWindow `toml:"window"`

@@ -1223,13 +1223,29 @@ func (r *Root) Post(fn func()) {
 	r.posted = append(r.posted, fn)
 	retired := r.retired
 	r.postMu.Unlock()
-	if w, ok := r.host.(*window.Window); ok {
+	var wake func(window.Event)
+	switch h := r.host.(type) {
+	case *window.Window:
+		wake = h.App().Post
+	case loopHost:
+		wake = h.postLoop
+	}
+	if wake != nil {
 		if retired {
-			w.App().Post(retiredWake{r}) // the loop runs fn without Step
+			wake(retiredWake{r}) // the loop runs fn without Step
 		} else {
-			w.App().Post(wakeEvent{})
+			wake(wakeEvent{})
 		}
 	}
+}
+
+// loopHost is a Host, other than a *window.Window, that a loop serves
+// and that can close: the tests' stand-in for a window, so that the
+// paths for a closed window's Root run without a display.
+type loopHost interface {
+	Host
+	hostClosed() bool
+	postLoop(window.Event)
 }
 
 // wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
@@ -1310,8 +1326,13 @@ func (r *Root) Deadline() time.Duration {
 // hostClosed reports whether the Root's host is a window that has
 // closed. Any other host has no closed state the Root can see.
 func (r *Root) hostClosed() bool {
-	w, ok := r.host.(*window.Window)
-	return ok && w != nil && w.Closed()
+	switch h := r.host.(type) {
+	case *window.Window:
+		return h != nil && h.Closed()
+	case loopHost:
+		return h.hostClosed()
+	}
+	return false
 }
 
 // frameClosed is the frame of a Root whose window has closed, however

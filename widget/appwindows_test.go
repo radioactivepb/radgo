@@ -3,6 +3,7 @@ package widget
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -145,5 +146,70 @@ func TestAppWindowsLoop(t *testing.T) {
 	}
 	if two == nil || !joined {
 		t.Fatalf("second window %p not in the Access", two)
+	}
+}
+
+// closableHost is a test host that a loop serves (loopHost): Post wakes
+// app, and closing it is a flag.
+type closableHost struct {
+	*testHost
+	app    *fakeApp
+	closed atomic.Bool
+}
+
+func (h *closableHost) hostClosed() bool        { return h.closed.Load() }
+func (h *closableHost) postLoop(e window.Event) { h.app.Post(e) }
+
+// A function posted to a Root after its window closed and the loop let
+// go of it still runs, from the loop, while another window keeps the
+// loop going (the retired-root path of Post).
+func TestAppWindowsPostAfterClose(t *testing.T) {
+	app := newFakeApp()
+	a := appWinTestApp(t, testTheme(t, Light), false)
+	a.newHost = func(o window.Options) (Host, error) {
+		return &closableHost{testHost: newTestHost(max(o.Width, 1), max(o.Height, 1)), app: app}, nil
+	}
+	build := func(*Root) Widget { return NewLabel("x") }
+	one, err := a.OpenWindow(window.Options{}, build)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenWindow(window.Options{}, build); err != nil {
+		t.Fatal(err)
+	}
+	ran := make(chan struct{})
+	turns := 0
+	opt := &RunOptions{NoAccess: true, OnTick: func() {
+		turns++
+		switch turns {
+		case 1:
+			one.host.(*closableHost).closed.Store(true)
+			app.Post(stepEvent{})
+		case 2:
+			if len(a.Roots()) != 1 {
+				t.Errorf("closed window not shed: %d roots", len(a.Roots()))
+			}
+			// From another goroutine, as a worker would. Nothing else
+			// wakes the loop: only the retiredWake that Post sends.
+			go one.Post(func() { close(ran) })
+		default:
+			select {
+			case <-ran:
+				a.Quit()
+			default:
+			}
+		}
+	}}
+	done := make(chan error, 1)
+	go func() { done <- runSet(context.Background(), app, opt, a.set) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		app.stop()
+		app.Post(stepEvent{})
+		t.Fatal("the closed window's posted function did not run")
 	}
 }

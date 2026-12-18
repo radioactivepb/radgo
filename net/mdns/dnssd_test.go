@@ -404,3 +404,127 @@ func FuzzDNSSDParse(f *testing.F) {
 		}
 	})
 }
+
+func TestDNSSDHostOwnedElsewhere(t *testing.T) {
+	n := &dnssdNet{}
+	// Another responder (Avahi, say) already answers for laptop.local.
+	other := dnssdResponder(t, n, "192.0.2.50")
+	theirs := netip.MustParseAddr("192.0.2.50")
+	other.Register("laptop.local", theirs)
+	r := dnssdResponder(t, n, "192.0.2.1")
+	got, err := r.RegisterService(dnssdCtx(t, 5*time.Second), Service{
+		Instance: "Notes", Service: "_notes._tcp", Host: "laptop.local", Port: 8080,
+		Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.1")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Addrs, []netip.Addr{theirs}) {
+		t.Errorf("Addrs %v, want the other responder's", got.Addrs)
+	}
+	r.mu.Lock()
+	_, published := r.names["laptop.local"]
+	s := r.services[asciiLower("Notes._notes._tcp.local")]
+	r.mu.Unlock()
+	if published || s == nil || s.ownHost {
+		t.Fatalf("published %v, service %v", published, s)
+	}
+	// Answers for the service carry no address records of ours.
+	m, err := parse(r.answer(0, []question{{name: "_notes._tcp.local", qtype: typePTR}}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range m.answers {
+		if a.rtype == typeA || a.rtype == typeAAAA {
+			t.Errorf("address record %v", a)
+		}
+	}
+	res, err := ResolveService(dnssdCtx(t, 3*time.Second), "Notes", "_notes._tcp", n.opts("192.0.2.3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Host != "laptop.local" || !slices.Equal(res.Addrs, []netip.Addr{theirs}) {
+		t.Fatalf("resolved %+v", res)
+	}
+}
+
+func TestDNSSDHostProbedFree(t *testing.T) {
+	n := &dnssdNet{}
+	r := dnssdResponder(t, n, "192.0.2.1")
+	mine := []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+	got, err := r.RegisterService(dnssdCtx(t, 5*time.Second), Service{Instance: "Notes", Service: "_notes._tcp", Host: "free.local", Port: 1, Addrs: mine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	addrs := r.names["free.local"]
+	r.mu.Unlock()
+	if !slices.Equal(got.Addrs, mine) || !slices.Equal(addrs, mine) {
+		t.Fatalf("returned %v, published %v", got.Addrs, addrs)
+	}
+}
+
+func TestDNSSDCompareProbe(t *testing.T) {
+	srv := func(port uint16) rr { return rr{name: "x", rtype: typeSRV, rdata: srvData("h.local", port)} }
+	rec := func(x rr) record {
+		m, err := parse(buildMessage(0, true, nil, []rr{x}))
+		if err != nil || len(m.answers) != 1 {
+			t.Fatal(err)
+		}
+		return m.answers[0]
+	}
+	a4 := func(b byte) rr { return rr{name: "x", rtype: typeA, rdata: []byte{192, 0, 2, b}} }
+	for _, c := range []struct {
+		name   string
+		ours   []rr
+		theirs []rr
+		want   int // sign
+	}{
+		{"equal", []rr{srv(1)}, []rr{srv(1)}, 0},
+		{"lesser rdata", []rr{srv(1)}, []rr{srv(2)}, -1},
+		{"greater rdata", []rr{srv(2)}, []rr{srv(1)}, 1},
+		{"lesser type", []rr{a4(9)}, []rr{srv(1)}, -1}, // A (1) < SRV (33)
+		{"sorted before comparing", []rr{a4(2), a4(1)}, []rr{a4(1), a4(3)}, -1},
+		{"runs out first", []rr{a4(1)}, []rr{a4(1), a4(2)}, -1},
+		{"longer", []rr{a4(1), a4(2)}, []rr{a4(1)}, 1},
+	} {
+		var theirs []record
+		for _, x := range c.theirs {
+			theirs = append(theirs, rec(x))
+		}
+		got := compareProbe(c.ours, theirs)
+		if (got < 0) != (c.want < 0) || (got > 0) != (c.want > 0) {
+			t.Errorf("%s: %d, want sign %d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestDNSSDBrowseRefreshPoints(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	e := &browseEntry{ttl: 100, got: t0}
+	for _, c := range []struct {
+		at   time.Duration
+		want bool
+	}{
+		{79 * time.Second, false},
+		{80 * time.Second, true},
+		{84 * time.Second, false},
+		{85 * time.Second, true},
+		{90 * time.Second, true},
+		{95 * time.Second, true},
+		{99 * time.Second, false}, // four sent: no more
+	} {
+		if got := e.refreshDue(t0.Add(c.at)); got != c.want {
+			t.Errorf("at %v: %v", c.at, got)
+		}
+	}
+	// With 2% jitter the points are 82, 87, 92 and 97%. After a stall
+	// past two of them, one query, then none until the next point.
+	e = &browseEntry{ttl: 100, got: t0, jitter: 20}
+	if !e.refreshDue(t0.Add(91*time.Second)) || e.sent != 2 || e.refreshDue(t0.Add(91500*time.Millisecond)) || !e.refreshDue(t0.Add(92*time.Second)) {
+		t.Errorf("stall: sent %d", e.sent)
+	}
+	if (&browseEntry{ttl: 0, got: t0}).refreshDue(t0.Add(time.Hour)) {
+		t.Error("goodbye entry refreshed")
+	}
+}

@@ -46,7 +46,9 @@ type Service struct {
 	// Addrs are the addresses of Host. When Host is already registered
 	// with Register (or by another service), RegisterService uses those
 	// addresses instead; when Addrs is empty and Host is not, it uses the
-	// addresses of the responder's interfaces.
+	// addresses of the responder's interfaces. When another responder on
+	// the link answers for Host, RegisterService publishes no addresses
+	// and returns the ones that responder gave.
 	Addrs []netip.Addr
 }
 
@@ -154,6 +156,10 @@ func (r *Responder) hostUsedElsewhere(s *regService) bool {
 type probe struct {
 	ours   []rr
 	result chan int
+	// host marks a probe of a host name: any answer for it means another
+	// responder (Avahi, Bonjour) owns it. Its addresses go in addrs.
+	host  bool
+	addrs []netip.Addr
 }
 
 const (
@@ -183,7 +189,17 @@ func (r *Responder) checkProbes(m *message) {
 		if p == nil {
 			continue
 		}
-		if m.response {
+		if m.response && p.host {
+			if rec.ttl == 0 {
+				continue
+			}
+			if a, ok := netip.AddrFromSlice(rec.data); ok && (rec.rtype == typeA || rec.rtype == typeAAAA) && len(p.addrs) < maxAddrs {
+				if !slices.Contains(p.addrs, a.Unmap()) {
+					p.addrs = append(p.addrs, a.Unmap())
+				}
+			}
+			p.signal(probeConflict)
+		} else if m.response {
 			for _, o := range p.ours {
 				if o.rtype == rec.rtype && rec.ttl > 0 && !sameRData(rec, o) {
 					p.signal(probeConflict)
@@ -243,12 +259,29 @@ func compareProbe(ours []rr, theirs []record) int {
 // Probing takes about a second. It fails with ErrConflict after 32
 // taken names and with ctx.Err() when ctx ends first.
 //
-// The host name's addresses are announced along with the service but not
-// probed separately.
+// Unless the responder already answers for the host name (Register, or
+// an earlier service), RegisterService also probes the host name, at the
+// same time as the instance name. When another responder answers for it,
+// as Avahi or Bonjour do for the machine's own "<hostname>.local", the
+// service's SRV record points at that name and no address records are
+// published: the other responder answers for the addresses, and the
+// returned Service's Addrs are the ones it gave. Otherwise the host's
+// addresses are published with the service.
 func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, error) {
 	s, err := r.prepare(svc)
 	if err != nil {
 		return Service{}, err
+	}
+	var hostRes chan hostProbeResult
+	if s.ownHost {
+		hostRes = make(chan hostProbeResult, 1)
+		if !r.track() {
+			return Service{}, net.ErrClosed
+		}
+		go func() {
+			defer r.wg.Done()
+			hostRes <- r.probeHost(ctx, s)
+		}()
 	}
 	base := s.svc.Instance
 	n := 1
@@ -275,13 +308,33 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			}
 			continue
 		}
+		if hostRes != nil {
+			var h hostProbeResult
+			select {
+			case h = <-hostRes:
+			case <-ctx.Done():
+				return Service{}, ctx.Err()
+			case <-r.done:
+				return Service{}, net.ErrClosed
+			}
+			if h.err != nil {
+				return Service{}, h.err
+			}
+			hostRes = nil
+			if h.foreign {
+				s.ownHost, s.svc.Addrs = false, h.addrs
+			}
+		}
 		r.mu.Lock()
 		if _, taken := r.services[asciiLower(s.full)]; taken {
 			r.mu.Unlock()
 			n++
 			continue
 		}
-		if s.ownHost {
+		if existing, known := r.names[s.hostKey]; known && s.ownHost {
+			// Another registration published the host meanwhile.
+			s.ownHost, s.svc.Addrs = false, slices.Clone(existing)
+		} else if s.ownHost {
 			r.names[s.hostKey] = s.svc.Addrs
 		}
 		r.services[asciiLower(s.full)] = s
@@ -380,10 +433,49 @@ func (r *Responder) prepare(svc Service) (*regService, error) {
 }
 
 // probeService sends three probes 250 ms apart and reports whether
-// another host claimed the name.
+// another host claimed the instance name.
 func (r *Responder) probeService(ctx context.Context, s *regService) (int, error) {
-	key := asciiLower(s.full)
 	p := &probe{ours: []rr{s.srvRecord(ttl), s.txtRecord(serviceTTL)}, result: make(chan int, 1)}
+	return r.probeName(ctx, s.full, asciiLower(s.full), p)
+}
+
+// hostProbeResult is what probing a service's host name found.
+type hostProbeResult struct {
+	foreign bool         // another responder answers for the name
+	addrs   []netip.Addr // the addresses it gave
+	err     error
+}
+
+// probeHost probes s's host name with its addresses (RFC 6762 8.1).
+// Host probes of one responder take turns, and a name the responder has
+// meanwhile published is not probed again.
+func (r *Responder) probeHost(ctx context.Context, s *regService) hostProbeResult {
+	r.hostProbeMu.Lock()
+	defer r.hostProbeMu.Unlock()
+	r.mu.Lock()
+	_, known := r.names[s.hostKey]
+	r.mu.Unlock()
+	if known {
+		return hostProbeResult{}
+	}
+	p := &probe{ours: addrRecords(s.svc.Host, s.svc.Addrs, ttl), result: make(chan int, 1), host: true}
+	res, err := r.probeName(ctx, s.svc.Host, s.hostKey, p)
+	if err != nil {
+		return hostProbeResult{err: err}
+	}
+	if res == probeOK {
+		return hostProbeResult{}
+	}
+	r.mu.Lock()
+	addrs := slices.Clone(p.addrs)
+	r.mu.Unlock()
+	return hostProbeResult{foreign: true, addrs: addrs}
+}
+
+// probeName sends three probes for name 250 ms apart, with p.ours in the
+// authority section, and reports whether another host claimed it. key is
+// the name as checkProbes looks it up.
+func (r *Responder) probeName(ctx context.Context, name, key string, p *probe) (int, error) {
 	r.mu.Lock()
 	r.probes[key] = p
 	r.mu.Unlock()
@@ -392,7 +484,7 @@ func (r *Responder) probeService(ctx context.Context, s *regService) (int, error
 		delete(r.probes, key)
 		r.mu.Unlock()
 	}()
-	q := buildMessage(0, false, []question{{name: s.full, qtype: typeANY, qu: true}}, nil, p.ours)
+	q := buildMessage(0, false, []question{{name: name, qtype: typeANY, qu: true}}, nil, p.ours)
 	wait := time.Duration(rand.Int64N(int64(250 * time.Millisecond)))
 	for i := 0; i <= 3; i++ {
 		t := time.NewTimer(wait)
@@ -429,6 +521,21 @@ func (r *Responder) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// track adds a goroutine to r.wg, or reports false once Close has begun.
+// Close closes r.done under r.mu before it waits, so checking r.done
+// under r.mu keeps wg.Add from racing with wg.Wait.
+func (r *Responder) track() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	select {
+	case <-r.done:
+		return false
+	default:
+	}
+	r.wg.Add(1)
+	return true
+}
+
 // announce sends s's records now and again a second later (RFC 6762 8.3).
 func (r *Responder) announce(s *regService) {
 	r.mu.Lock()
@@ -437,7 +544,9 @@ func (r *Responder) announce(s *regService) {
 	r.mu.Unlock()
 	b := buildMessage(0, true, nil, recs)
 	r.sendGroup(b)
-	r.wg.Add(1)
+	if !r.track() {
+		return
+	}
 	go func() {
 		defer r.wg.Done()
 		t := time.NewTimer(time.Second)
@@ -519,15 +628,33 @@ type browseEntry struct {
 	target  string // escaped full name, case kept
 	ttl     uint32
 	expires time.Time
-	refresh time.Time // 80% of the TTL (RFC 6762 5.2)
-	asked   bool      // the refresh query was sent
+	got     time.Time // when the record last came
+	jitter  int       // 0-20: tenths of a percent added to each refresh point
+	sent    int       // refresh queries sent since (at most 4)
+}
+
+// refreshDue reports whether a refresh query for e is due at now: RFC
+// 6762 5.2 asks at 80%, 85%, 90% and 95% of the TTL, plus a random 0-2%.
+// It counts the points passed, so after a stall only one query goes out.
+func (e *browseEntry) refreshDue(now time.Time) bool {
+	if e.ttl == 0 {
+		return false
+	}
+	ttl := time.Duration(e.ttl) * time.Second
+	due := false
+	for e.sent < 4 && !now.Before(e.got.Add(ttl*time.Duration(800+50*e.sent+e.jitter)/1000)) {
+		e.sent++
+		due = true
+	}
+	return due
 }
 
 // Browse looks for instances of service (for example "_myapp._tcp", or
 // "_myapp._tcp.local") on the link and sends an event on the returned
 // channel when one appears and when it leaves (a goodbye, or its record
 // expires). It queries at once, then at doubling intervals up to an hour
-// (RFC 6762 5.2), sending the instances it knows as known answers. The
+// (RFC 6762 5.2), sending the instances it knows as known answers, and
+// again at 80, 85, 90 and 95% of an instance's TTL. The
 // channel is closed after ctx ends; read it until then. Browse tracks at
 // most MaxBrowseInstances instances.
 func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error) {
@@ -584,15 +711,16 @@ func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, o
 				}
 			}
 		}
-		// Query on schedule or to refresh a record at 80% of its TTL.
+		// Query on schedule or to refresh a record near the end of its
+		// TTL.
 		send := !now.Before(next)
 		if send {
 			next = now.Add(interval)
 			interval = min(interval*2, time.Hour)
 		}
 		for _, e := range b.entries {
-			if !e.asked && e.ttl > 0 && !now.Before(e.refresh) {
-				e.asked, send = true, true
+			if e.refreshDue(now) {
+				send = true
 			}
 		}
 		if send {
@@ -636,9 +764,8 @@ func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, o
 					}
 				}
 				t := min(rec.ttl, 24*3600)
-				e.ttl, e.asked = t, false
+				e.ttl, e.got, e.sent, e.jitter = t, now, 0, rand.IntN(21)
 				e.expires = now.Add(time.Duration(t) * time.Second)
-				e.refresh = now.Add(time.Duration(t) * time.Second * 8 / 10)
 			}
 		}
 	}

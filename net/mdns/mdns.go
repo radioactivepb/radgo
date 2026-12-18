@@ -32,10 +32,10 @@
 // messages, records, TXT strings, addresses and browsed instances are
 // counted and bounded.
 //
-// Not supported yet: service subtypes, probing the host name itself,
-// conflict detection after a service is announced, and sending multicast
-// on each of several selected interfaces (with more than one, it leaves
-// through the interface the operating system picks).
+// Not supported yet: service subtypes, conflict detection after a
+// service or host name is announced, and sending multicast on each of
+// several selected interfaces (with more than one, it leaves through the
+// interface the operating system picks).
 //
 // # Status
 //
@@ -74,15 +74,16 @@ var ErrNotFound = errors.New("mdns: name not found")
 // Responder answers queries for the host names and DNS-SD services
 // registered with it.
 type Responder struct {
-	mu       sync.Mutex
-	names    map[string][]netip.Addr
-	services map[string]*regService // by lower-cased full instance name
-	probes   map[string]*probe      // names being probed, lower-cased
-	ifs      []net.Interface
-	conns    []conn
-	wg       sync.WaitGroup
-	done     chan struct{}
-	closed   sync.Once
+	mu          sync.Mutex
+	names       map[string][]netip.Addr
+	services    map[string]*regService // by lower-cased full instance name
+	probes      map[string]*probe      // names being probed, lower-cased
+	hostProbeMu sync.Mutex             // host name probes take turns
+	ifs         []net.Interface
+	conns       []conn
+	wg          sync.WaitGroup
+	done        chan struct{}
+	closed      sync.Once
 }
 
 // NewResponder starts a responder on the IPv4 and (when available) IPv6
@@ -311,11 +312,12 @@ func (r *Responder) Close() error {
 		for _, s := range r.services {
 			bye = append(bye, s.goodbye(r)...)
 		}
+		// Under r.mu, so track sees it before wg.Wait below.
+		close(r.done)
 		r.mu.Unlock()
 		if len(bye) > 0 {
 			r.sendGroup(buildMessage(0, true, nil, bye))
 		}
-		close(r.done)
 		closeConns(r.conns)
 	})
 	r.wg.Wait()

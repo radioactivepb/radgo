@@ -10,6 +10,9 @@ import (
 )
 
 func TestRoundTrip(t *testing.T) {
+	if testing.Short() {
+		t.Skip("uses real multicast")
+	}
 	r, err := NewResponder()
 	if err != nil {
 		t.Skip("no multicast:", err)

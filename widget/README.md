@@ -55,6 +55,10 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox and ProgressBar are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns and Tree indents start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR), and Calendar and DatePicker follow the layout direction, not the locale. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
+### Forms and validation
+
+TextField, SpinBox and Dropdown check their own values: set Validate (on the text, the number or the chosen index) and the field shows an error under its box, with the box's border in the theme's Danger colour, when the user leaves the field after an edit (a text field) or changes the value (a spin box or dropdown). While a message shows, every change validates again, so a value put right clears it at once. A FieldWarning shows in the Warning colour and keeps the value valid. SetError shows an error only the app knows (a name the server says is taken). ValidateAll checks every field of a form or dialog, shows each one's message, focuses the first invalid one and returns its error: a dialog's confirm button returns ValidateAll(d) == nil to stay open until all is well. Valid reports a field's state, for an app that enables its own buttons. The message is one line, cut short with an ellipsis when the field is narrower; the field grows by its height while it shows (in a Form the labels stay centred on the boxes, in a Row they centre on box and message). Screen readers get the message as the start of the field's accessible description; that has been checked in the tree AccessTree builds, not yet with Orca, VoiceOver or Narrator.
+
 ### The event loop
 
 widget.Run(app, root) is the whole loop: it handles events, draws frames, sleeps until the next timer or animation, and connects to the platform's accessibility service in the background. RunWith takes a context and options (an existing Access, no accessibility, an OnTick hook); it returns ctx.Err() when the context is done, leaving the windows open. An app that must own its loop (to multiplex its own channels, or embed radui in another loop) calls Root.Step for each event and Root.Step(nil) once after each poll, sleeping until Root.Deadline, and makes its roots accessible with StartAccess (or OpenAccess, which waits) and Access.Add; whoever makes an Access closes it. Everything here runs on the UI goroutine, the one that created the window.App.
@@ -93,6 +97,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func Run(app \*window.App, roots ...\*Root) error](<#Run>)
 - [func RunApp(ctx context.Context, opt \*AppOptions, build func(r \*Root) Widget) error](<#RunApp>)
 - [func RunWith(ctx context.Context, app \*window.App, opt \*RunOptions, roots ...\*Root) error](<#RunWith>)
+- [func ValidateAll(w Widget) error](<#ValidateAll>)
 - [func Walk(w Widget, fn func(Widget) bool)](<#Walk>)
 - [func WithMargin[W Widget](w W, m Insets) W](<#WithMargin>)
 - [func WithSize[W Widget](w W, width, height float64) W](<#WithSize>)
@@ -196,6 +201,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewCheckbox(label string, onChange func(bool)) \*Checkbox](<#NewCheckbox>)
   - [func (c \*Checkbox) Checked() bool](<#Checkbox.Checked>)
   - [func (c \*Checkbox) SetChecked(v bool)](<#Checkbox.SetChecked>)
+- [type Checker](<#Checker>)
 - [type ChildOffsetter](<#ChildOffsetter>)
 - [type Choice](<#Choice>)
 - [type Clipboarder](<#Clipboarder>)
@@ -331,11 +337,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewDropdown(options []string, sel int, onChange func(int)) \*Dropdown](<#NewDropdown>)
   - [func (d \*Dropdown) Access(c \*AccessContext)](<#Dropdown.Access>)
   - [func (d \*Dropdown) AccessRequest(key int, r a11y.Request) bool](<#Dropdown.AccessRequest>)
+  - [func (d \*Dropdown) Check() error](<#Dropdown.Check>)
+  - [func (d \*Dropdown) Err() error](<#Dropdown.Err>)
   - [func (d \*Dropdown) Event(e Event) bool](<#Dropdown.Event>)
   - [func (d \*Dropdown) Measure(c Constraints) Size](<#Dropdown.Measure>)
   - [func (d \*Dropdown) Paint(p \*Painter)](<#Dropdown.Paint>)
   - [func (d \*Dropdown) Select(i int)](<#Dropdown.Select>)
   - [func (d \*Dropdown) Selected() int](<#Dropdown.Selected>)
+  - [func (d \*Dropdown) SetError(err error)](<#Dropdown.SetError>)
+  - [func (d \*Dropdown) Valid() bool](<#Dropdown.Valid>)
 - [type DropdownOf](<#DropdownOf>)
   - [func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) \*DropdownOf[T]](<#NewDropdownOf>)
   - [func (d \*DropdownOf[T]) Options() []Choice[T]](<#DropdownOf[T].Options>)
@@ -353,6 +363,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (x \*Expander) Title() string](<#Expander.Title>)
   - [func (x \*Expander) TitleLabel() \*Label](<#Expander.TitleLabel>)
   - [func (x \*Expander) Toggle()](<#Expander.Toggle>)
+- [type FieldWarning](<#FieldWarning>)
+  - [func (w FieldWarning) Error() string](<#FieldWarning.Error>)
 - [type FileDialoger](<#FileDialoger>)
 - [type Fit](<#Fit>)
 - [type Flex](<#Flex>)
@@ -639,13 +651,17 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*SpinBox) Access(c \*AccessContext)](<#SpinBox.Access>)
   - [func (s \*SpinBox) AccessRequest(key int, r a11y.Request) bool](<#SpinBox.AccessRequest>)
   - [func (s \*SpinBox) Arrange()](<#SpinBox.Arrange>)
+  - [func (s \*SpinBox) Check() error](<#SpinBox.Check>)
+  - [func (s \*SpinBox) Err() error](<#SpinBox.Err>)
   - [func (s \*SpinBox) Event(e Event) bool](<#SpinBox.Event>)
   - [func (s \*SpinBox) Field() \*TextField](<#SpinBox.Field>)
   - [func (s \*SpinBox) Intercepts(p gfx.Point) bool](<#SpinBox.Intercepts>)
   - [func (s \*SpinBox) Measure(c Constraints) Size](<#SpinBox.Measure>)
   - [func (s \*SpinBox) PaintOver(p \*Painter)](<#SpinBox.PaintOver>)
+  - [func (s \*SpinBox) SetError(err error)](<#SpinBox.SetError>)
   - [func (s \*SpinBox) SetValue(v float64)](<#SpinBox.SetValue>)
   - [func (s \*SpinBox) ThemeChanged()](<#SpinBox.ThemeChanged>)
+  - [func (s \*SpinBox) Valid() bool](<#SpinBox.Valid>)
   - [func (s \*SpinBox) Value() float64](<#SpinBox.Value>)
 - [type Spinner](<#Spinner>)
   - [func NewSpinner() \*Spinner](<#NewSpinner>)
@@ -777,9 +793,11 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*TextField) AccessRequest(key int, r a11y.Request) bool](<#TextField.AccessRequest>)
   - [func (f \*TextField) Arrange()](<#TextField.Arrange>)
   - [func (f \*TextField) CaretRect() gfx.Rect](<#TextField.CaretRect>)
+  - [func (f \*TextField) Check() error](<#TextField.Check>)
   - [func (f \*TextField) Cursor() window.Cursor](<#TextField.Cursor>)
   - [func (f \*TextField) Drop(mime string, data []byte, pos gfx.Point)](<#TextField.Drop>)
   - [func (f \*TextField) EditMenu() []\*MenuItem](<#TextField.EditMenu>)
+  - [func (f \*TextField) Err() error](<#TextField.Err>)
   - [func (f \*TextField) Event(e Event) bool](<#TextField.Event>)
   - [func (f \*TextField) IME(e window.IMEEvent)](<#TextField.IME>)
   - [func (f \*TextField) Measure(c Constraints) Size](<#TextField.Measure>)
@@ -789,6 +807,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*TextField) Replace(start, end int, s string)](<#TextField.Replace>)
   - [func (f \*TextField) Select(anchor, caret int)](<#TextField.Select>)
   - [func (f \*TextField) Selection() (start, end int)](<#TextField.Selection>)
+  - [func (f \*TextField) SetError(err error)](<#TextField.SetError>)
   - [func (f \*TextField) SetMaxLength(n int)](<#TextField.SetMaxLength>)
   - [func (f \*TextField) SetPreedit(s string, cursor int)](<#TextField.SetPreedit>)
   - [func (f \*TextField) SetReadOnly(ro bool)](<#TextField.SetReadOnly>)
@@ -796,6 +815,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*TextField) Text() string](<#TextField.Text>)
   - [func (f \*TextField) TextInputSpec() window.TextInputSpec](<#TextField.TextInputSpec>)
   - [func (f \*TextField) ThemeChanged()](<#TextField.ThemeChanged>)
+  - [func (f \*TextField) Valid() bool](<#TextField.Valid>)
 - [type TextInputClient](<#TextInputClient>)
 - [type TextInputHost](<#TextInputHost>)
 - [type TextLink](<#TextLink>)
@@ -1195,6 +1215,73 @@ func main() {
 		log.Print(err)
 	}
 }
+```
+
+</p>
+</details>
+
+<a name="ValidateAll"></a>
+## func ValidateAll
+
+```go
+func ValidateAll(w Widget) error
+```
+
+ValidateAll checks every Checker in the tree under w, w included, in tree order (the order Tab moves the focus in), so each shows its message. It gives the keyboard focus to the first one whose value is invalid (its first focusable widget, scrolled into view) and returns that one's error, or nil when every value is valid. Hidden and disabled widgets, and everything inside them, are skipped, as a form would not submit them; so are the children of a Checker (the field of a SpinBox). A nil w is valid.
+
+Call it on the UI goroutine, typically from a dialog's confirm button, which keeps the dialog open while a value is invalid:
+
+```
+d.AddButton("Create", widget.ButtonPrimary, func() bool {
+	return widget.ValidateAll(d) == nil && create()
+})
+```
+
+<details><summary>Example</summary>
+<p>
+
+A form checked as a whole: ValidateAll shows every field's message and returns the first error, so a confirm button can refuse to go on. A FieldWarning shows but lets the form pass.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	name := widget.NewTextField("Report")
+	name.Validate = func(s string) error {
+		if strings.TrimSpace(s) == "" {
+			return errors.New("Enter a name")
+		}
+		return nil
+	}
+	copies := widget.NewSpinBox(1, 99, 1, 1, nil)
+	copies.Validate = func(v float64) error {
+		if v > 10 {
+			return widget.FieldWarning("That is a lot of paper")
+		}
+		return nil
+	}
+	form := widget.Form("Name", name, "Copies", copies)
+
+	fmt.Println(widget.ValidateAll(form))
+	name.SetText("Q3 summary")
+	copies.SetValue(20)
+	fmt.Println(widget.ValidateAll(form), "/", copies.Err())
+}
+```
+
+#### Output
+
+```
+Enter a name
+<nil> / That is a lot of paper
 ```
 
 </p>
@@ -2558,6 +2645,21 @@ func (c *Checkbox) SetChecked(v bool)
 
 SetChecked sets the state without calling OnChange.
 
+<a name="Checker"></a>
+## type Checker
+
+Checker is a widget that checks its own value. TextField, SpinBox and Dropdown (and so DropdownOf) are Checkers; a widget of the app's can be one too. ValidateAll calls Check on each Checker in a tree.
+
+```go
+type Checker interface {
+    Widget
+    // Check validates the widget's value, shows the result and returns
+    // the error that makes the value invalid, or nil when it is valid
+    // (a FieldWarning is valid).
+    Check() error
+}
+```
+
 <a name="ChildOffsetter"></a>
 ## type ChildOffsetter
 
@@ -3786,7 +3888,7 @@ Access describes the Dialog to assistive technology (Accessible).
 func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button
 ```
 
-AddButton adds a button of the given kind and label after the dialog's other buttons and returns it. A click calls fn and then closes the dialog when fn returns true; a nil fn just closes it, so fn can return false to keep the dialog open (say, while a field is invalid). fn runs while the dialog is still showing; it may show another dialog and return true, and this one closes beneath it. When kind is ButtonPrimary and the dialog has no Default yet, the button becomes the Default that Enter clicks. It may be called before or after ShowDialog. d must come from NewDialog: on the zero Dialog, which has no button row, the button is returned but not added.
+AddButton adds a button of the given kind and label after the dialog's other buttons and returns it. A click calls fn and then closes the dialog when fn returns true; a nil fn just closes it, so fn can return false to keep the dialog open (say, while a field is invalid: return ValidateAll(d) == nil). fn runs while the dialog is still showing; it may show another dialog and return true, and this one closes beneath it. When kind is ButtonPrimary and the dialog has no Default yet, the button becomes the Default that Enter clicks. It may be called before or after ShowDialog. d must come from NewDialog: on the zero Dialog, which has no button row, the button is returned but not added.
 
 <details><summary>Example</summary>
 <p>
@@ -4180,13 +4282,21 @@ type DropTarget interface {
 <a name="Dropdown"></a>
 ## type Dropdown
 
-Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left.
+Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left. Validate and SetError show an error or warning under the box, as on a TextField.
 
 ```go
 type Dropdown struct {
     Button
 
     OnChange func(index int) // the user picked another option, if set
+    // Validate, if set, checks the chosen index (-1 or another index
+    // outside the options when none is chosen), as TextField.Validate
+    // checks text: nil accepts it, a FieldWarning accepts it with a
+    // warning, and any other error shows under the box and makes it
+    // invalid. It runs when the user picks another option (before
+    // OnChange), when Select changes the choice while a message shows,
+    // and on Check and ValidateAll.
+    Validate func(index int) error
     // contains filtered or unexported fields
 }
 ```
@@ -4217,6 +4327,60 @@ func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool
 ```
 
 AccessRequest carries out an assistive technology request on part key of the Dropdown (AccessActor).
+
+<a name="Dropdown.Check"></a>
+### func (\*Dropdown) Check
+
+```go
+func (d *Dropdown) Check() error
+```
+
+Check runs Validate on the chosen index, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the dropdown invalid.
+
+<details><summary>Example</summary>
+<p>
+
+A dialog whose confirm button stays open, with the focus on the first bad field, until every value is valid.
+
+```go
+package main
+
+import (
+	"errors"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's root
+	size := widget.NewDropdown([]string{"Choose…", "A4", "Letter"}, 0, nil)
+	size.Validate = func(i int) error {
+		if i <= 0 {
+			return errors.New("Choose a paper size")
+		}
+		return nil
+	}
+	title := widget.NewTextField("")
+	d := widget.NewDialog("Print", widget.Form("Title", title, "Paper", size))
+	d.AddCancelButton("", nil)
+	d.AddButton("Print", widget.ButtonPrimary, func() bool {
+		return widget.ValidateAll(d) == nil // Check on every field, size included
+	})
+	_ = func() { root.ShowDialog(d) }
+}
+```
+
+</p>
+</details>
+
+<a name="Dropdown.Err"></a>
+### func (\*Dropdown) Err
+
+```go
+func (d *Dropdown) Err() error
+```
+
+Err returns the error or warning the dropdown shows, or nil.
 
 <a name="Dropdown.Event"></a>
 ### func (\*Dropdown) Event
@@ -4252,7 +4416,7 @@ Paint draws the Dropdown (Widget).
 func (d *Dropdown) Select(i int)
 ```
 
-Select chooses option i without calling OnChange; an i outside the options shows no text.
+Select chooses option i without calling OnChange; an i outside the options shows no text. While the dropdown shows a message, Validate (if set) runs again on the new choice.
 
 <a name="Dropdown.Selected"></a>
 ### func (\*Dropdown) Selected
@@ -4262,6 +4426,24 @@ func (d *Dropdown) Selected() int
 ```
 
 Selected returns the chosen index: the sel given to NewDropdown or Select, or the user's pick. It is not checked against the options, so it may be outside them (shown as no text).
+
+<a name="Dropdown.SetError"></a>
+### func (\*Dropdown) SetError
+
+```go
+func (d *Dropdown) SetError(err error)
+```
+
+SetError shows err's text under the dropdown and marks its border, as TextField.SetError does; nil clears it.
+
+<a name="Dropdown.Valid"></a>
+### func (\*Dropdown) Valid
+
+```go
+func (d *Dropdown) Valid() bool
+```
+
+Valid reports whether the dropdown shows no error (a FieldWarning counts as valid), without running Validate.
 
 <a name="DropdownOf"></a>
 ## type DropdownOf
@@ -4505,6 +4687,24 @@ func (x *Expander) Toggle()
 ```
 
 Toggle flips the section as a click would, calling OnToggle.
+
+<a name="FieldWarning"></a>
+## type FieldWarning
+
+FieldWarning is an error that shows as a warning: returned by a Validate func, or passed to SetError, its text appears under the field in the theme's Warning colour and the field stays valid (Valid reports true, Check returns nil and ValidateAll lets it pass). Use it for a value that is allowed but probably a mistake, such as a short password or a dimension far outside the usual range. An error that wraps a FieldWarning (fmt.Errorf with %w) counts as one.
+
+```go
+type FieldWarning string
+```
+
+<a name="FieldWarning.Error"></a>
+### func (FieldWarning) Error
+
+```go
+func (w FieldWarning) Error() string
+```
+
+Error returns the warning's text.
 
 <a name="FileDialoger"></a>
 ## type FileDialoger
@@ -7978,6 +8178,8 @@ SpinBox is a number field with step buttons. Type a number and press Enter (or l
 
 By default the number is shown with ASCII digits and a point ("1234.5"), and typed text may use a point or a comma as the decimal separator. Set LocaleFormat to show and read it in the locale's digits, separators and sign placement instead.
 
+Validate and SetError show an error or warning under the box, as on a TextField; text that is not a number still just goes back to the value.
+
 ```go
 type SpinBox struct {
     Base
@@ -8004,6 +8206,14 @@ type SpinBox struct {
     Locale string
     // OnChange, if set, is called when the user changes the value.
     OnChange func(v float64)
+    // Validate, if set, checks the value, as TextField.Validate checks
+    // text: nil accepts it, a FieldWarning accepts it with a warning,
+    // and any other error shows under the box and makes it invalid. It
+    // runs when the user changes the value (before OnChange), when
+    // SetValue changes it while a message shows, and on Check and
+    // ValidateAll. Min and Max are enforced already; Validate is for
+    // other rules (an even number, no more than what is in stock).
+    Validate func(v float64) error
     // contains filtered or unexported fields
 }
 ```
@@ -8042,7 +8252,25 @@ AccessRequest carries out an assistive technology request on part key of the Spi
 func (s *SpinBox) Arrange()
 ```
 
-Arrange places the SpinBox's children in its bounds (Widget).
+Arrange places the SpinBox's children in its bounds (Widget): the field takes all of them but the room for a message under it.
+
+<a name="SpinBox.Check"></a>
+### func (\*SpinBox) Check
+
+```go
+func (s *SpinBox) Check() error
+```
+
+Check runs Validate on the value, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the spin box invalid.
+
+<a name="SpinBox.Err"></a>
+### func (\*SpinBox) Err
+
+```go
+func (s *SpinBox) Err() error
+```
+
+Err returns the error or warning the spin box shows, or nil.
 
 <a name="SpinBox.Event"></a>
 ### func (\*SpinBox) Event
@@ -8089,6 +8317,15 @@ func (s *SpinBox) PaintOver(p *Painter)
 
 PaintOver draws over the SpinBox's children (OverPainter).
 
+<a name="SpinBox.SetError"></a>
+### func (\*SpinBox) SetError
+
+```go
+func (s *SpinBox) SetError(err error)
+```
+
+SetError shows err's text under the spin box and marks its box, as TextField.SetError does; nil clears it.
+
 <a name="SpinBox.SetValue"></a>
 ### func (\*SpinBox) SetValue
 
@@ -8096,7 +8333,7 @@ PaintOver draws over the SpinBox's children (OverPainter).
 func (s *SpinBox) SetValue(v float64)
 ```
 
-SetValue sets the value without calling OnChange.
+SetValue sets the value without calling OnChange. While the spin box shows a message, Validate (if set) runs again on the new value.
 
 <a name="SpinBox.ThemeChanged"></a>
 ### func (\*SpinBox) ThemeChanged
@@ -8106,6 +8343,15 @@ func (s *SpinBox) ThemeChanged()
 ```
 
 ThemeChanged follows a change of the Root's locale (Widget).
+
+<a name="SpinBox.Valid"></a>
+### func (\*SpinBox) Valid
+
+```go
+func (s *SpinBox) Valid() bool
+```
+
+Valid reports whether the spin box shows no error (a FieldWarning counts as valid), without running Validate.
 
 <a name="SpinBox.Value"></a>
 ### func (\*SpinBox) Value
@@ -9433,6 +9679,8 @@ TextField is a one\-line text input with selection, clipboard, undo and redo, wo
 
 In a right\-to\-left layout (Base.Direction) the field's start is its right edge: text and placeholder align right and an empty field has its caret at the right. Text takes its direction from its first letter (a strong character, Unicode bidi rules P2 and P3); text with none, such as "\-5", "12 34" or a phone number, stays left to right, as HTML's dir=auto does, so a SpinBox value keeps its sign at the left.
 
+Validation: Validate checks the text, and SetError shows an error or a FieldWarning of the app's (a name already taken, say); either way the message appears under the field's box, in one line cut short with an ellipsis, the box's border takes its colour, and the field grows by the message's height while it shows. In a Form the labels stay centred on the boxes. ValidateAll checks every field of a form.
+
 ```go
 type TextField struct {
     Base
@@ -9454,6 +9702,14 @@ type TextField struct {
     // search box, or to bind keys of your own. It runs on the UI
     // goroutine, like every widget callback.
     OnKey func(*KeyEvent) bool
+    // Validate, if set, checks the text: nil accepts it, a FieldWarning
+    // accepts it with a warning, and any other error shows its text
+    // under the field and makes it invalid (see SetError). It runs when
+    // the field loses the focus after its text changed, after every
+    // change while the field shows a message (so a value put right
+    // clears it at once, before OnChange), and on Check and ValidateAll.
+    // It is ignored in a SpinBox's field: set SpinBox.Validate.
+    Validate func(string) error
     // contains filtered or unexported fields
 }
 ```
@@ -9548,6 +9804,15 @@ func (f *TextField) CaretRect() gfx.Rect
 
 CaretRect returns the caret in window coordinates, for placing an IME candidate window.
 
+<a name="TextField.Check"></a>
+### func (\*TextField) Check
+
+```go
+func (f *TextField) Check() error
+```
+
+Check runs Validate on the text, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the field invalid. In a SpinBox's field it is the SpinBox's Check.
+
 <a name="TextField.Cursor"></a>
 ### func (\*TextField) Cursor
 
@@ -9574,6 +9839,15 @@ func (f *TextField) EditMenu() []*MenuItem
 ```
 
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the field, as its context menu shows by default. Set Base.ContextMenu to a function that adds items of its own to these.
+
+<a name="TextField.Err"></a>
+### func (\*TextField) Err
+
+```go
+func (f *TextField) Err() error
+```
+
+Err returns the error or warning the field shows, or nil.
 
 <a name="TextField.Event"></a>
 ### func (\*TextField) Event
@@ -9656,6 +9930,56 @@ func (f *TextField) Selection() (start, end int)
 
 Selection returns the selected byte range.
 
+<a name="TextField.SetError"></a>
+### func (\*TextField) SetError
+
+```go
+func (f *TextField) SetError(err error)
+```
+
+SetError shows err's text under the field and marks the field: red (the theme's Danger) for an error, the Warning colour for a FieldWarning. nil clears it. The text is read by screen readers as part of the field's description. An error with empty text marks the field without a line of text under it. Showing or clearing a message changes the field's height (see Validate). For a SpinBox's field it sets the SpinBox's message.
+
+<details><summary>Example</summary>
+<p>
+
+An error only the app can know, such as a name the server says is taken, shown with SetError. It stays until the text changes, when Validate runs again and replaces it.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	user := widget.NewTextField("User name")
+	user.Validate = func(s string) error {
+		if s == "" {
+			return errors.New("Enter a user name")
+		}
+		return nil
+	}
+	user.SetText("josh")
+	user.SetError(errors.New("That name is taken")) // from the server
+	fmt.Println(user.Valid(), user.Err())
+	user.SetText("josh2") // the user edits the name
+	fmt.Println(user.Valid(), user.Err())
+}
+```
+
+#### Output
+
+```
+false That name is taken
+true <nil>
+```
+
+</p>
+</details>
+
 <a name="TextField.SetMaxLength"></a>
 ### func (\*TextField) SetMaxLength
 
@@ -9718,6 +10042,15 @@ func (f *TextField) ThemeChanged()
 ```
 
 ThemeChanged drops the cached text layout.
+
+<a name="TextField.Valid"></a>
+### func (\*TextField) Valid
+
+```go
+func (f *TextField) Valid() bool
+```
+
+Valid reports whether the field shows no error (a FieldWarning counts as valid). It reports what is shown and does not run Validate: Check does.
 
 <a name="TextInputClient"></a>
 ## type TextInputClient

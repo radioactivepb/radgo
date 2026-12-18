@@ -260,7 +260,8 @@ func partitionOf(req *http.Request) string {
 }
 
 // PartitionKey returns the cache key of a request in partition p. It is
-// Key(u) when p is "".
+// Key(u) when p is "". A request with a Host override has a longer key;
+// see [Transport.RoundTrip].
 func PartitionKey(p string, u *url.URL) string {
 	if p == "" {
 		return Key(u)
@@ -268,6 +269,33 @@ func PartitionKey(p string, u *url.URL) string {
 	// Length-prefixed, so no partition and URL pair can produce another
 	// pair's key, and a leading space no URL serialization starts with.
 	return " " + strconv.Itoa(len(p)) + ":" + p + " " + Key(u)
+}
+
+// hostOverride returns req.Host, in lower case, when it names another host
+// than req.URL does, and "" otherwise. net/http sends req.Host as the Host
+// field (:authority in HTTP/2) whatever the URL says, so such a request
+// asks one server address for another site (a virtual host behind a load
+// balancer, or a reverse proxy that passes the client's Host on).
+func hostOverride(req *http.Request) string {
+	if req.Host == "" || strings.EqualFold(req.Host, req.URL.Host) {
+		return ""
+	}
+	return strings.ToLower(req.Host)
+}
+
+// requestKey returns the store key for u as requested by req in partition
+// p: PartitionKey(p, u), and for a request with a Host override that key
+// behind " h", the length of the host, ":", the host and a space. The
+// entry is then apart both from other hosts asked at the same URL and from
+// the entries of the URL that really has that host (#528). The prefix
+// cannot be the start of another key: a partition key has a digit after
+// its leading space.
+func requestKey(p string, req *http.Request, u *url.URL) string {
+	k := PartitionKey(p, u)
+	if h := hostOverride(req); h != "" {
+		k = " h" + strconv.Itoa(len(h)) + ":" + h + " " + k
+	}
+	return k
 }
 
 // ErrOnlyIfCached is returned by RoundTrip for an only-if-cached request
@@ -362,6 +390,14 @@ func (t *Transport) CloseIdleConnections() {
 // bypasses the cache: it is sent as is, nothing is read or stored, and
 // Cache-Status says fwd=bypass.
 //
+// Entries are stored under PartitionKey of the request's partition and
+// URL. A request whose Host field names another host than its URL (it
+// asks one server address for another site, as a client does behind a
+// load balancer) has entries of its own, apart from those of other hosts
+// asked at the same URL and of the URL without the override: its key is
+// " h", the length of the lower-cased Host, ":", that Host, a space, and
+// then the PartitionKey.
+//
 // The mode comes from WithMode (ModeDefault without it). In ModeDefault
 // the request's own fields can change it: Cache-Control: no-cache (or
 // Pragma: no-cache with no Cache-Control) acts as ModeNoCache, and
@@ -379,6 +415,12 @@ func (t *Transport) CloseIdleConnections() {
 // stale-if-error. A 5xx response is not an error: it is returned (or,
 // during revalidation within stale-if-error, replaced by the stored
 // response). Store errors are not returned; see the package documentation.
+//
+// A stored response with must-revalidate is never served stale: max-stale,
+// stale-while-revalidate and stale-if-error do not apply to it, and it is
+// validated first (RFC 9111 5.2.2.2). Only ModeForceCache and
+// ModeOnlyIfCached, which ask for the stored response whatever its age,
+// still return it.
 //
 // As with any RoundTripper, the caller owns the returned response and must
 // read and close its Body. A response marked "stored" is stored only when
@@ -398,11 +440,11 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	mode := modeOf(req)
 	partition := partitionOf(req)
-	key := PartitionKey(partition, req.URL)
+	key := requestKey(partition, req, req.URL)
 	if req.Method != "GET" && req.Method != "HEAD" {
 		resp, err := t.Base.RoundTrip(req)
 		if err == nil && !safeMethod(req.Method) && resp.StatusCode < 400 {
-			t.invalidate(partition, req.URL, resp)
+			t.invalidate(partition, req, resp)
 		}
 		if err == nil {
 			setStatus(resp, "fwd=method")
@@ -459,8 +501,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	mustValidate := respCC.has("no-cache")
+	// Once stale, a must-revalidate response is not reused in any way
+	// until the origin has validated it (RFC 9111 5.2.2.2): not for
+	// max-stale, stale-while-revalidate or stale-if-error.
+	strict := respCC.has("must-revalidate")
 	staleOK := false
-	if !fresh && !respCC.has("must-revalidate") {
+	if !fresh && !strict {
 		if ms, ok := reqCC["max-stale"]; ok {
 			if ms == "" {
 				staleOK = true
@@ -480,7 +526,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	// Stale: within stale-while-revalidate, serve now and refresh in the
 	// background.
-	if swr, ok := respCC.seconds("stale-while-revalidate"); ok && age-lifetime <= swr {
+	if swr, ok := respCC.seconds("stale-while-revalidate"); ok && !strict && age-lifetime <= swr {
 		t.backgroundRevalidate(req, key, meta)
 		return t.serve(req, meta, body, age, "hit; detail=stale-while-revalidate"), nil
 	}
@@ -496,14 +542,27 @@ func safeMethod(m string) bool {
 }
 
 // invalidate removes entries for the target URI and for same-origin
-// Location and Content-Location (RFC 9111 4.4).
-func (t *Transport) invalidate(partition string, u *url.URL, resp *http.Response) {
-	k := PartitionKey(partition, u)
+// Location and Content-Location (RFC 9111 4.4). With a Host override the
+// server's origin has req.Host as its host, so the two fields are resolved
+// and compared against that, and the entries removed are those of the
+// same override. A server may also name itself by the address it was
+// reached at, so with an override a field whose host is req.URL.Host is
+// of the same origin too.
+func (t *Transport) invalidate(partition string, req *http.Request, resp *http.Response) {
+	k := requestKey(partition, req, req.URL)
 	t.write(k, func() { t.Store.Delete(k) })
+	target := req.URL
+	if h := hostOverride(req); h != "" {
+		c := *req.URL
+		c.Host = req.Host
+		target = &c
+	}
 	for _, h := range []string{"Location", "Content-Location"} {
 		if v := resp.Header.Get(h); v != "" {
-			if lu, err := u.Parse(v); err == nil && lu.Scheme == u.Scheme && lu.Host == u.Host {
-				lk := PartitionKey(partition, lu)
+			if lu, err := target.Parse(v); err == nil && lu.Scheme == target.Scheme &&
+				(lu.Host == target.Host || lu.Host == req.URL.Host) {
+				lu.Host = req.URL.Host
+				lk := requestKey(partition, req, lu)
 				t.write(lk, func() { t.Store.Delete(lk) })
 			}
 		}
@@ -748,8 +807,9 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 	resp, err := t.Base.RoundTrip(creq)
 	respCC := parseCacheControl(m.Header)
 	if err != nil || resp.StatusCode >= 500 {
-		// stale-if-error (RFC 5861 4).
-		if sie, ok := respCC.seconds("stale-if-error"); ok {
+		// stale-if-error (RFC 5861 4), which must-revalidate overrides
+		// (RFC 9111 5.2.2.2): the caller then gets the error or the 5xx.
+		if sie, ok := respCC.seconds("stale-if-error"); ok && !respCC.has("must-revalidate") {
 			age := t.currentAge(m, t.Now())
 			if age-t.freshness(m) <= sie {
 				if resp != nil {

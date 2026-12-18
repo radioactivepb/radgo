@@ -271,7 +271,7 @@ type Body struct {
 func (b *Body) Close() error
 ```
 
-Close releases the body. If it was not read to io.EOF, the rest is abandoned: the stream is reset in both directions, which also stops sending the request body. Close always returns nil and may be called more than once.
+Close releases the body. If it was not read to io.EOF, the rest is abandoned: the stream is reset in both directions, which also stops sending the request body. If it was read to io.EOF while the request body is still being sent (the server answered before it had read the whole request), Close stops that upload by resetting the send side with H3\_REQUEST\_CANCELLED; a request already sent in full is left alone. Close always returns nil and may be called more than once.
 
 <a name="Body.Read"></a>
 ### func (\*Body) Read
@@ -469,6 +469,8 @@ Ownership: RoundTrip always closes req.Body: on error before returning, on succe
 Errors: a non\-https URL is an error. A failure to reach the server or complete the handshake is a [\\\*DialError](<#DialError>), and nothing was sent. If the pooled connection had already received GOAWAY when the request's stream was to be opened, RoundTrip retries once on a new connection when the body is nil or req.GetBody is set, and otherwise returns [ErrGoAway](<#ErrGoAway>); an error from req.GetBody is returned as is. A request the server refuses after GOAWAY (a stream reset) is not retried; its stream error is returned. Cancelling req's context aborts the exchange, including a later read of resp.Body. A response with a non\-2xx status is not an error.
 
 The :path pseudo\-header is req.URL.RequestURI() with any "scheme://host" prefix removed, as net/http's HTTP/2 transport does, so URL.Opaque may be "//host/path". A :path that is still not an origin\-form target (or "\*" for OPTIONS), or that holds a control character, space or DEL, is an error and nothing is sent. That includes a raw space in URL.RawQuery, which net/http's HTTP/2 transport sends as is; browsers send it as %20. Extended CONNECT (a ":protocol" entry in req.Header, RFC 9220) is not supported and is an error.
+
+The :method and :authority pseudo\-headers are req.Method and req.Host (or the URL's host), checked as net/http checks them: a method that is not an RFC 9110 token, or a host with a byte that no host and port can have (a control character, space, "/", "?", "\#", "@", "\\" or a non\-ASCII byte, among others), is an error and nothing is sent. An internationalized host name must be given in its ASCII form ("xn\-\-..."); it is not converted.
 
 <details><summary>Example</summary>
 <p>

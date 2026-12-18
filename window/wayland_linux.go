@@ -190,7 +190,9 @@ func (b *wlBackend) seatCaps(caps uint32) {
 			b.cursorDev = nil
 		}
 		b.pointer.Release()
-		b.pointer, b.ptrFocus = nil, nil
+		// The old pointer may never send leave, so do what OnLeave does.
+		b.pointerLost()
+		b.pointer = nil
 	}
 	if caps&wayland.SeatKeyboard != 0 && b.keyboard == nil {
 		if k, err := b.seat.GetKeyboard(); err == nil {
@@ -1050,6 +1052,19 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		}
 	}
 	p.OnFrame = b.flushScroll
+}
+
+// pointerLost is wl_pointer.leave for a pointer that went away without
+// sending one (the seat lost the capability with the pointer over a
+// window): the window it was over releases the buttons the app saw
+// pressed and gets its PointerLeave, and a half-received scroll frame is
+// dropped.
+func (b *wlBackend) pointerLost() {
+	if b.ptrFocus != nil {
+		b.ptrFocus.pointerLeft()
+	}
+	b.ptrFocus = nil
+	b.scroll = scrollAccum{}
 }
 
 // flushScroll turns the axis events of one pointer frame into a

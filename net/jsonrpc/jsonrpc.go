@@ -208,14 +208,20 @@ type Options struct {
 	// requests waiting for a handler. When it is reached the connection
 	// stops reading (and so also stops receiving responses) until a
 	// handler finishes; one request is always admitted. Zero means
-	// DefaultMaxQueuedBytes.
+	// DefaultMaxQueuedBytes. While reading is stopped, a handler that
+	// calls the peer waits for a response that cannot be read: if every
+	// running handler does so, the connection stays stuck until Close
+	// (or those calls' contexts end), so handlers that call the peer
+	// should use a context with a deadline.
 	MaxQueuedBytes int
 
 	// CancelMethod, when not empty, names a notification with params
 	// {"id": <request id>} that cancels a request, as LSP's
 	// "$/cancelRequest". Call and Batch send it when their ctx is done
 	// before the response arrives, and an incoming one cancels the ctx
-	// of the matching handler instead of reaching the Handler. Empty
+	// of the matching handler instead of reaching the Handler. If the
+	// peer reuses the ID of a request still running, the cancel reaches
+	// the first of them. IDs are compared as their JSON text. Empty
 	// means requests are not cancelled across the connection.
 	CancelMethod string
 }

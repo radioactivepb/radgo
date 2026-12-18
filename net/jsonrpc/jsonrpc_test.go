@@ -606,3 +606,97 @@ type jsonrpcFuzzRWC struct {
 func (f *jsonrpcFuzzRWC) Read(p []byte) (int, error)  { return f.r.Read(p) }
 func (f *jsonrpcFuzzRWC) Write(p []byte) (int, error) { return len(p), nil }
 func (f *jsonrpcFuzzRWC) Close() error                { return nil }
+
+// A call waiting behind a write that the stream does not take (the peer
+// stopped reading) still returns when its ctx ends.
+func TestJSONRPCWriteWaitHonoursCtx(t *testing.T) {
+	p1, p2 := net.Pipe() // p2 is never read
+	a := New(p1, nil)
+	defer func() {
+		a.Close()
+		p2.Close()
+		jsonrpcWaitDone(t, a)
+	}()
+	blocked := make(chan error, 1)
+	go func() { blocked <- a.Notify(context.Background(), "stuck", nil) }()
+	time.Sleep(50 * time.Millisecond) // let it take the write slot
+	errc := make(chan error, 2)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	go func() { errc <- a.Call(ctx, "x", nil, nil) }()
+	go func() { errc <- a.Notify(ctx, "y", nil) }()
+	for range 2 {
+		select {
+		case err := <-errc:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("got %v, want deadline exceeded", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("ctx ignored while waiting to write")
+		}
+	}
+	a.Close() // the way out of the blocked write
+	if err := <-blocked; !errors.Is(err, ErrClosed) {
+		t.Errorf("blocked Notify = %v, want ErrClosed", err)
+	}
+}
+
+// Close while the read loop waits for queue space ends the connection.
+func TestJSONRPCCloseWhileQueueFull(t *testing.T) {
+	h := HandlerFunc(func(ctx context.Context, req *Request) (any, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	a, b := jsonrpcPair(t, nil, &Options{Handler: h, MaxConcurrent: 1, MaxQueuedBytes: 1})
+	ctx := jsonrpcCtx(t)
+	for i := range 3 { // one running, one queued, one waiting for space
+		if err := a.Notify(ctx, "n", []int{i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	b.Close()
+	jsonrpcWaitDone(t, b)
+}
+
+// Two running requests with one ID: a cancel reaches the first, and the
+// second finishing does not remove the first's entry.
+func TestJSONRPCDuplicateIDCancel(t *testing.T) {
+	var entered sync.WaitGroup
+	entered.Add(2)
+	firstDone := make(chan error, 1)
+	h := HandlerFunc(func(ctx context.Context, req *Request) (any, error) {
+		entered.Done()
+		if req.Method == "first" {
+			<-ctx.Done()
+			firstDone <- ctx.Err()
+			return nil, ctx.Err()
+		}
+		return "ok", nil
+	})
+	p1, p2 := net.Pipe()
+	b := New(p2, &Options{Handler: h, CancelMethod: "cancel"})
+	defer func() { b.Close(); p1.Close(); jsonrpcWaitDone(t, b) }()
+	go io.Copy(io.Discard, p1)
+	for _, m := range []string{
+		`{"jsonrpc":"2.0","id":7,"method":"first"}`,
+		`{"jsonrpc":"2.0","id":7,"method":"second"}`,
+	} {
+		if _, err := p1.Write(appendFrame(nil, HeaderFraming, []byte(m))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entered.Wait()
+	time.Sleep(20 * time.Millisecond) // let "second" finish
+	if _, err := p1.Write(appendFrame(nil, HeaderFraming, []byte(`{"jsonrpc":"2.0","method":"cancel","params":{"id":7}}`))); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-firstDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("first ended with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not reach the first request")
+	}
+}

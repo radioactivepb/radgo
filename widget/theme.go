@@ -115,6 +115,11 @@ type Theme struct {
 	// scrim colour. The blurred backdrop is cached while the dialog is
 	// open and redone when something behind it changes.
 	ScrimBlur float64
+	// NoTextGamma and NoStemDarkening switch off the text renderer's
+	// gamma-correct coverage and stem darkening (text.Renderer's NoGamma
+	// and NoStemDarkening), for apps that need the exact pixels of radui
+	// 2.0. Both are on by default; stem darkening is always off on macOS.
+	NoTextGamma, NoStemDarkening bool
 
 	tokens              Tokens
 	regular, bold, mono []*text.Font

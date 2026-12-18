@@ -85,10 +85,40 @@ func TestWizardLinearValidateFinish(t *testing.T) {
 	if want := []int{1, 2, 1, 2}; !reflect.DeepEqual(changes, want) {
 		t.Errorf("OnChange %v, want %v", changes, want)
 	}
+	// Finished, the wizard is done: a second Finish, Escape or Cancel
+	// does nothing and the buttons are disabled.
+	if !w.next.Disabled() || !w.back.Disabled() || !w.cancel.Disabled() {
+		t.Error("buttons enabled after Finish")
+	}
+	if w.Next() || w.Back() {
+		t.Error("Next or Back acted after Finish")
+	}
+	press(r, window.KeyEnter, 0)
+	press(r, window.KeyEscape, 0)
+	w.Cancel()
+	if finished != 1 || cancelled != 0 || w.Current() != 2 {
+		t.Errorf("after Finish: finished %d cancelled %d cur %d", finished, cancelled, w.Current())
+	}
+}
+
+func TestWizardCancelOnce(t *testing.T) {
+	w := NewWizard(WizardPage{Title: "A"}, WizardPage{Title: "B"})
+	finished, cancelled := 0, 0
+	w.OnFinish = func() { finished++ }
+	w.OnCancel = func() { cancelled++ }
+	r, _ := newTestRoot(t, 600, 400, w)
 	r.SetFocus(w.next)
 	press(r, window.KeyEscape, 0)
-	if cancelled != 1 {
-		t.Error("Escape did not cancel")
+	press(r, window.KeyEscape, 0)
+	w.Cancel()
+	if w.Next() || w.Back() || w.Current() != 0 {
+		t.Error("moved after Cancel")
+	}
+	if cancelled != 1 || finished != 0 {
+		t.Errorf("cancelled %d finished %d", cancelled, finished)
+	}
+	if !w.next.Disabled() || !w.cancel.Disabled() {
+		t.Error("buttons enabled after Cancel")
 	}
 }
 
@@ -193,8 +223,36 @@ func TestWizardWork(t *testing.T) {
 	if w.Busy() || !cancelled {
 		t.Error("Cancel left the work running")
 	}
+	// The cancelled work counts as failed: Next reads Retry, not Next
+	// as if there were no work.
+	if w.next.Text() != "Retry" || !w.next.Disabled() || !w.errLab.Hidden() {
+		t.Errorf("after Cancel: next %q disabled %v", w.next.Text(), w.next.Disabled())
+	}
+	// The old task finishing later (here with success) changes nothing.
+	release <- struct{}{}
+	for i := 0; i < 50; i++ {
+		time.Sleep(2 * time.Millisecond)
+		r.Frame()
+		if w.next.Text() != "Retry" || w.Busy() || !w.next.Disabled() {
+			t.Fatalf("stale OnDone: next %q busy %v", w.next.Text(), w.Busy())
+		}
+	}
+	// Shown again in a dialog, the wizard works again and Retry
+	// restarts the work.
+	r.ShowWizard("Again", w)
+	r.Layout()
+	if w.next.Disabled() || w.next.Text() != "Retry" {
+		t.Fatalf("re-shown: next %q disabled %v", w.next.Text(), w.next.Disabled())
+	}
+	fail = false
+	if !w.Next() || !w.Busy() {
+		t.Fatal("Retry did not restart the work")
+	}
 	close(release)
-	r.Frame()
+	wizardFrameUntil(t, r, w)
+	if w.next.Text() != "Next" || w.Current() != 1 {
+		t.Errorf("after retry: next %q cur %d", w.next.Text(), w.Current())
+	}
 }
 
 func TestWizardFirstPageWorkWaitsForRoot(t *testing.T) {

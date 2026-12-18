@@ -69,12 +69,18 @@ type Wizard struct {
 	Base
 	// OnFinish, if set, is called when the user finishes on the last
 	// page and it is valid. A dialog from ShowWizard closes first.
+	// Once finished or cancelled the wizard is done: its buttons are
+	// disabled and Next, Back, Cancel, Enter and Escape do nothing,
+	// so OnFinish and OnCancel are called at most once between them
+	// (ShowWizard shows a done wizard again as it was left).
 	OnFinish func()
 	// OnCancel, if set, is called when the user cancels (the Cancel
 	// button, Escape). A dialog from ShowWizard closes first.
 	OnCancel func()
 	// OnChange, if set, is called with the page's index after the user
-	// moves to another page (Next or Back).
+	// moves to another page (Next or Back). Like Button.Click, the
+	// Wizard's Next and Back methods act as the user and call it, as
+	// Next and Cancel call OnFinish and OnCancel.
 	OnChange func(index int)
 
 	pages  []WizardPage
@@ -89,7 +95,8 @@ type Wizard struct {
 	errLab *Label
 
 	task       *Task // the current page's Work, while it runs
-	failed     bool  // the current page's Work failed
+	failed     bool  // the current page's Work failed or was cancelled
+	done       bool  // finished or cancelled: inert until shown again
 	pending    bool  // the first page's Work waits for a Root
 	dialog     *Dialog
 	finishText bool // next shows Finish
@@ -192,12 +199,13 @@ func (w *Wizard) Busy() bool { return w.task != nil }
 
 // Next does what the Next button does: it validates the current page
 // and moves to the page after it, or finishes on the last page (calling
-// OnFinish). After a failed Work it runs the Work again instead. It
-// reports whether it did anything: it does nothing while Work runs,
-// when the page is invalid, or when the wizard is disabled.
+// OnFinish). After a failed or cancelled Work it runs the Work again
+// instead. It reports whether it did anything: it does nothing while
+// Work runs, when the page is invalid, when the wizard is disabled, or
+// once it is done (finished or cancelled).
 func (w *Wizard) Next() bool {
 	cur := w.Current()
-	if cur < 0 || w.task != nil || w.Disabled() {
+	if cur < 0 || w.task != nil || w.done || w.Disabled() {
 		return false
 	}
 	if w.failed {
@@ -209,6 +217,8 @@ func (w *Wizard) Next() bool {
 	}
 	j := w.follow(cur, w.path)
 	if j < 0 {
+		w.done = true
+		w.sync()
 		w.closeDialog()
 		if w.OnFinish != nil {
 			w.OnFinish()
@@ -235,9 +245,10 @@ func (w *Wizard) valid(i int) bool {
 
 // Back does what the Back button does: it returns to the previous page
 // on the path, as it was left. It reports whether it did: not on the
-// first page, while Work runs, or when the wizard is disabled.
+// first page, while Work runs, when the wizard is disabled, or once it
+// is done.
 func (w *Wizard) Back() bool {
-	if len(w.path) < 2 || w.task != nil || w.Disabled() {
+	if len(w.path) < 2 || w.task != nil || w.done || w.Disabled() {
 		return false
 	}
 	w.path = w.path[:len(w.path)-1]
@@ -252,18 +263,25 @@ func (w *Wizard) Back() bool {
 
 // Cancel does what the Cancel button does: it cancels the running
 // Work, if any, closes the dialog from ShowWizard, if any, and calls
-// OnCancel.
+// OnCancel. A cancelled Work counts as failed: if the wizard is shown
+// again, Next reads Retry. Once the wizard is done it does nothing.
 func (w *Wizard) Cancel() {
+	if w.done {
+		return
+	}
+	w.done = true
 	if w.task != nil {
 		w.task.Cancel()
 		w.tview.Remove(w.task)
 		w.task = nil
+		w.failed = true
+		w.errLab.SetText("")
 	}
+	w.sync()
 	w.closeDialog()
 	if w.OnCancel != nil {
 		w.OnCancel()
 	}
-	w.sync()
 }
 
 func (w *Wizard) closeDialog() {
@@ -327,8 +345,9 @@ func (w *Wizard) attachHook() {
 func (w *Wizard) sync() {
 	cur := w.Current()
 	busy := w.task != nil || w.pending
-	w.back.SetDisabled(len(w.path) < 2 || busy)
-	w.next.SetDisabled(cur < 0 || busy)
+	w.back.SetDisabled(len(w.path) < 2 || busy || w.done)
+	w.next.SetDisabled(cur < 0 || busy || w.done)
+	w.cancel.SetDisabled(w.done)
 	str := stringsOf(w)
 	w.finishText = cur >= 0 && w.follow(cur, w.path) < 0
 	switch {
@@ -339,7 +358,7 @@ func (w *Wizard) sync() {
 	default:
 		w.next.SetText(str.Next)
 	}
-	w.errLab.SetHidden(!w.failed)
+	w.errLab.SetHidden(!w.failed || w.errLab.Text() == "")
 	if w.failed {
 		w.errLab.Color = w.Theme().Danger
 	}
@@ -376,7 +395,7 @@ func (w *Wizard) Event(e Event) bool {
 	case window.KeyEnter, window.KeyKPEnter:
 		return w.Next()
 	case window.KeyEscape:
-		if w.Disabled() {
+		if w.Disabled() || w.done {
 			return false
 		}
 		w.Cancel()
@@ -398,9 +417,13 @@ func (w *Wizard) Access(c *AccessContext) {
 
 // ShowWizard shows w in a modal dialog titled title, without the
 // dialog's own buttons: the wizard's Cancel and Escape, and its Finish,
-// close the dialog before calling OnCancel or OnFinish. It returns the
+// close the dialog before calling OnCancel or OnFinish. A wizard that
+// was finished or cancelled is shown again as it was left, working
+// again (after a cancelled Work, Next reads Retry). It returns the
 // dialog.
 func (r *Root) ShowWizard(title string, w *Wizard) *Dialog {
+	w.done = false
+	w.sync()
 	d := NewDialog(title, w)
 	d.row.SetHidden(true)
 	d.OnCancel = w.Cancel

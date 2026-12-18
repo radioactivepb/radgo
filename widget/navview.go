@@ -44,8 +44,10 @@ const (
 // above it, and closed by choosing a destination, Escape or a click
 // beside it. The button at the top of the sidebar collapses it to icons
 // and back (SetCollapsed); NoAdapt keeps that choice at every width.
+// While the width alone calls for icons only, the button is disabled.
 //
-// Mouse and touch: a press on a destination chooses it. Keyboard: the
+// Mouse and touch: a press on a destination chooses it. Keyboard: Tab
+// goes from the sidebar button to the sidebar, then into the page; the
 // sidebar is one Tab stop; Up and Down move among the destinations,
 // Home and End to the first and last, and Enter or Space chooses the
 // one marked; Ctrl+Page Down and Ctrl+Page Up choose the next and
@@ -113,8 +115,32 @@ func NewNavView() *NavView {
 	n.toggle = NewIconButton(hamburger, englishStrings.ToggleNavigation, n.userToggle)
 	n.scrim = &navScrim{n: n}
 	n.scrim.SetHidden(true)
-	n.SetChildren(n.scrim, n.panel, n.toggle)
+	n.SetChildren(n.toggle, n.panel, n.scrim)
 	return n
+}
+
+// order puts the children in Tab order (the sidebar button, the
+// sidebar, the pages) while keeping what overlaps painted in the right
+// order: in NavDrawer mode the drawer comes after the pages and the
+// scrim, so it covers them; the button never overlaps a page.
+func (n *NavView) order() {
+	kids := make([]Widget, 0, len(n.children))
+	kids = append(kids, n.toggle)
+	if n.mode != NavDrawer {
+		kids = append(kids, n.panel)
+	}
+	kids = append(kids, n.pages...)
+	kids = append(kids, n.scrim)
+	if n.mode == NavDrawer {
+		kids = append(kids, n.panel)
+	}
+	if len(kids) != len(n.children) {
+		return // children the NavView did not add: leave them alone
+	}
+	if copy(n.children, kids) > 0 {
+		n.Invalidate()
+		n.accessChanged()
+	}
 }
 
 // hamburger draws three short lines: the sidebar button's icon.
@@ -152,9 +178,8 @@ func (n *NavView) AddItem(ic Icon, label string, page Widget) *NavView {
 	n.pages = append(n.pages, page)
 	n.list.Add(row)
 	page.WidgetBase().hidden = true
-	// Pages go under the scrim and the sidebar, so the drawer covers
-	// them.
-	n.Insert(len(n.pages)-1, page)
+	n.Insert(0, page)
+	n.order()
 	if n.sel < 0 {
 		n.Select(0)
 	}
@@ -202,11 +227,20 @@ func (n *NavView) SetBadge(i int, text string) {
 func (n *NavView) Selected() int { return n.sel }
 
 // Select shows destination i's page without calling OnChange. Values
-// outside the destinations are ignored.
+// outside the destinations are ignored. If the keyboard focus was in
+// the page shown before, it moves to the first widget in the new page
+// that can take it, or else to the sidebar.
 func (n *NavView) Select(i int) {
 	if i < 0 || i >= len(n.pages) || i == n.sel {
 		return
 	}
+	r := n.Root()
+	hadFocus := n.sel >= 0 && r.focusWithin(n.pages[n.sel])
+	defer func() {
+		if hadFocus {
+			n.focusPage(r)
+		}
+	}()
 	if n.sel >= 0 {
 		n.pages[n.sel].WidgetBase().SetHidden(true)
 		n.dests[n.sel].Invalidate()
@@ -217,6 +251,18 @@ func (n *NavView) Select(i int) {
 	n.list.cursor = -1
 	n.list.accessChanged()
 	n.Relayout()
+}
+
+// focusPage moves the focus to the shown page's first focusable
+// widget, or else to the sidebar, or the button that opens it.
+func (n *NavView) focusPage(r *Root) {
+	if f := firstFocusable(n.pages[n.sel]); f != nil && canFocus(f, r) {
+		r.SetFocus(f)
+	} else if canFocus(n.list, r) {
+		r.SetFocus(n.list)
+	} else if canFocus(n.toggle, r) {
+		r.SetFocus(n.toggle)
+	}
 }
 
 // BindSelected keeps the destination shown and v in step until unbind:
@@ -326,12 +372,17 @@ func (n *NavView) railW() float64 { return n.Theme().ControlHeight + 2*navPad + 
 // topH is the height of the strip holding the sidebar button.
 func (n *NavView) topH() float64 { return n.Theme().ControlHeight + 2*navPad }
 
+// railAt is the width below which the sidebar shows only icons.
+func (n *NavView) railAt() float64 {
+	if n.RailWidth > 0 {
+		return n.RailWidth
+	}
+	return DefaultNavRailWidth
+}
+
 // modeFor returns the mode at width w.
 func (n *NavView) modeFor(w float64) NavMode {
-	rail, drawer := n.RailWidth, n.DrawerWidth
-	if rail <= 0 {
-		rail = DefaultNavRailWidth
-	}
+	rail, drawer := n.railAt(), n.DrawerWidth
 	if drawer <= 0 {
 		drawer = DefaultNavDrawerWidth
 	}
@@ -392,8 +443,12 @@ func (n *NavView) Arrange() {
 		if mode != NavDrawer && n.open {
 			n.open = false
 		}
+		n.order()
 		n.accessChanged()
 	}
+	// Where the width alone calls for icons only, the button could not
+	// expand the sidebar: it is disabled until the NavView is wider.
+	n.toggle.SetDisabled(mode == NavRail && !n.NoAdapt && W < n.railAt())
 	r := n.Root()
 	hadFocus := r != nil && r.focusWithin(n.panel)
 	top := n.topH()

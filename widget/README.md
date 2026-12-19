@@ -3619,7 +3619,7 @@ type Attacher interface {
 
 Avatar is a round picture of a person or account, for chat and account lists: the person's image when it has one, else their initials on a colour picked from their name, so the same name always gets the same colour. An optional status dot at the bottom end corner shows presence (online, away, busy, offline). An avatar takes no input and no focus.
 
-The image is scaled down once to the size it is shown at (and again when that size or the window's scale changes) and cropped to a circle, centred, filling it. SetImage takes an already decoded image: decode and size limits are the caller's, as for Image. Loading the image in the background is \#227's async Image, not part of Avatar.
+The image is scaled down once to the size it is shown at (and again when that size or the window's scale changes) and cropped to a circle, centred, filling it. SetImage takes an already decoded image: decode and size limits are the caller's, as for Image. Loading the image in the background is [AsyncImage](<#AsyncImage>), not part of Avatar.
 
 The circle keeps its size, centred, when its container stretches it, and shrinks to fit a smaller rectangle. In a right\-to\-left layout the status dot sits at the bottom left.
 

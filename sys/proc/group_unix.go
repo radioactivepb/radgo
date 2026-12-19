@@ -11,7 +11,8 @@ import (
 
 type groupSys struct {
 	// seen holds the members (PID and start time) found in the process
-	// group up to that last snapshot. After it, only these count.
+	// group until the head exited, plus the snapshot taken then. After
+	// that, only these count.
 	seen map[ident]bool
 }
 

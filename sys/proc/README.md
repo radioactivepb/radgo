@@ -38,7 +38,7 @@ A process that leaves the group (setsid, setpgid, or a Windows job breakaway) is
 ### Systems
 
 - Linux: /proc, and pidfd\_send\_signal (Linux 5.3 and later, else kill) so that a signal never reaches a recycled PID. Tested.
-- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Builds; not yet run on a Mac.
+- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Builds; the libproc and kqueue paths are not yet run on a Mac.
 - Windows: Toolhelp snapshots, NtQueryInformationProcess for the command line (Windows 8.1 and later), the process environment block for the working directory, and job objects. Builds; not yet run on Windows.
 - Every other system: every function returns an error matching errors.ErrUnsupported.
 

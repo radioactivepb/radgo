@@ -61,7 +61,8 @@
 //   - Linux: /proc, and pidfd_send_signal (Linux 5.3 and later, else
 //     kill) so that a signal never reaches a recycled PID. Tested.
 //   - macOS: libproc (proc_listallpids, proc_pidinfo, proc_pidpath) and
-//     sysctl KERN_PROCARGS2 through sys/ffi, and kill. Builds; not yet
+//     sysctl KERN_PROCARGS2 through sys/ffi, and kill. Group waits use
+//     kqueue NOTE_EXIT. Builds; the libproc and kqueue paths are not yet
 //     run on a Mac.
 //   - Windows: Toolhelp snapshots, NtQueryInformationProcess for the
 //     command line (Windows 8.1 and later), the process environment

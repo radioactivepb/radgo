@@ -196,6 +196,31 @@ func TestQuoteIgnore(t *testing.T) {
 	}
 }
 
+// A line break in the path must not split the line into several rules
+// (#566): "notes\nsrc" gave "/notes" and an unanchored "src".
+func TestQuoteIgnoreLineBreak(t *testing.T) {
+	for _, s := range []string{"notes\nsrc", "a\r", "x\r\n!y", "\nq", "d/e\n*"} {
+		for _, dir := range []bool{false, true} {
+			line := QuoteIgnore(s, dir)
+			if strings.ContainsAny(line, "\n\r") {
+				t.Errorf("QuoteIgnore(%q, %v) = %q has a line break", s, dir, line)
+			}
+			ig := NewIgnore(nil)
+			if err := ig.AddLines("", line); err != nil {
+				t.Fatal(err)
+			}
+			if !ig.Match(s, dir) {
+				t.Errorf("QuoteIgnore(%q, %v) = %q does not match", s, dir, line)
+			}
+			for _, other := range []string{"src", "lib/src", "y", "q", "e", "a"} {
+				if ig.Match(other, dir) {
+					t.Errorf("QuoteIgnore(%q, %v) = %q also ignores %q", s, dir, line, other)
+				}
+			}
+		}
+	}
+}
+
 func testFS() fstest.MapFS {
 	return fstest.MapFS{
 		".gitignore":       {Data: []byte("*.o\n/build/\n!keep.o\n")},

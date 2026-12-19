@@ -420,6 +420,12 @@ func (ig *Ignore) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 // escaped, and ends in '/' when isDir is true. A leading '#' or '!'
 // needs no escape after the anchoring '/'. Note that a line matching a
 // directory ignores everything inside it too.
+//
+// An ignore file has no escape for a line break, so each '\n' and '\r'
+// in p is written as '?' (any one character but '/'): the result stays a
+// single rule that matches p, and also the few names that have another
+// character in those places. Without this, "notes\nsrc" would give the
+// rules "/notes" and an unanchored "src".
 func QuoteIgnore(p string, isDir bool) string {
 	end := len(p)
 	for end > 0 && p[end-1] == ' ' {
@@ -429,6 +435,9 @@ func QuoteIgnore(p string, isDir bool) string {
 	b.WriteByte('/')
 	for i := 0; i < len(p); i++ {
 		switch c := p[i]; {
+		case c == '\n' || c == '\r':
+			b.WriteByte('?')
+			continue
 		case c == '*' || c == '?' || c == '[' || c == '\\' || c == ' ' && i >= end:
 			b.WriteByte('\\')
 		}

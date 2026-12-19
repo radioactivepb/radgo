@@ -287,10 +287,11 @@ func (n *NavView) pick(i int) {
 		return
 	}
 	n.Select(i)
-	n.bound.edited(i)
-	if n.OnChange != nil {
-		n.OnChange(i)
-	}
+	n.bound.report(i, n.Selected, func(i int) {
+		if n.OnChange != nil {
+			n.OnChange(i)
+		}
+	})
 }
 
 // Collapsed reports whether SetCollapsed or the user collapsed the

@@ -81,10 +81,11 @@ func (s *Slider) change(v float64) {
 	if v != s.value {
 		s.value = v
 		s.Invalidate()
-		s.bound.edited(v)
-		if s.OnChange != nil {
-			s.OnChange(v)
-		}
+		s.bound.report(v, s.Value, func(v float64) {
+			if s.OnChange != nil {
+				s.OnChange(v)
+			}
+		})
 	}
 }
 

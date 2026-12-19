@@ -135,10 +135,11 @@ func (s *SegmentedControl) pick(i int) {
 		return
 	}
 	s.Select(i)
-	s.bound.edited(i)
-	if s.OnChange != nil {
-		s.OnChange(i)
-	}
+	s.bound.report(i, s.Selected, func(i int) {
+		if s.OnChange != nil {
+			s.OnChange(i)
+		}
+	})
 }
 
 // ThemeChanged drops the cached text layouts.

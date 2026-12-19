@@ -2,7 +2,7 @@
 
 package window
 
-// Hide, Show, Activate and SetKeepAbove on Wayland.
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on Wayland.
 //
 // Hide destroys the window's xdg_toplevel and xdg_surface and commits a
 // null buffer, which unmaps the wl_surface but keeps it, with its
@@ -83,20 +83,40 @@ func (ww *wlWindow) activate(token string) bool {
 		ww.sendActivate(token)
 		return true
 	}
+	// Ask for a token for the app's own latest input. Without a serial
+	// the compositor will most likely only mark the window urgent.
+	return ww.requestToken(true)
+}
+
+// requestAttention activates the window with a token that names no
+// input: compositors do not give the focus for it and show the window
+// as wanting attention instead.
+func (ww *wlWindow) requestAttention() bool {
+	if ww.b.activation == nil || ww.top == nil {
+		return false
+	}
+	return ww.requestToken(false)
+}
+
+// requestToken asks the compositor for an activation token, with the
+// latest input event's serial and the focused surface when withInput
+// is set, and activates the window with it when it comes.
+func (ww *wlWindow) requestToken(withInput bool) bool {
+	b := ww.b
 	if ww.tokenReq != nil {
 		return true // one is on its way
 	}
-	// Ask for a token for the app's own latest input. Without a serial
-	// the compositor will most likely only mark the window urgent.
 	t, err := b.activation.GetActivationToken()
 	if err != nil {
 		return false
 	}
-	if b.seat != nil && b.serial != 0 {
-		t.SetSerial(b.serial, b.seat)
-	}
-	if f := b.kbFocus; f != nil {
-		t.SetSurface(f.surface)
+	if withInput {
+		if b.seat != nil && b.serial != 0 {
+			t.SetSerial(b.serial, b.seat)
+		}
+		if f := b.kbFocus; f != nil {
+			t.SetSurface(f.surface)
+		}
 	}
 	if ww.appID != "" {
 		t.SetAppID(ww.appID)

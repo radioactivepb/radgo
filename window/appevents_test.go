@@ -26,3 +26,22 @@ func TestKeepRunningRunning(t *testing.T) {
 		t.Error("app events name a window")
 	}
 }
+
+// TestKeepRunningWaits checks the condition the backends' waits share:
+// with no window open the wait ends at once, unless SetKeepRunning is
+// on, where returning at once would make a loop over Running spin.
+func TestKeepRunningWaits(t *testing.T) {
+	a := &App{}
+	if !a.nothingToWaitFor() {
+		t.Error("waits with no window and SetKeepRunning off")
+	}
+	a.SetKeepRunning(true)
+	if a.nothingToWaitFor() {
+		t.Error("wait ends at once with SetKeepRunning on: the loop would spin")
+	}
+	a.SetKeepRunning(false)
+	a.windows = append(a.windows, &Window{})
+	if a.nothingToWaitFor() {
+		t.Error("wait ends at once with a window open")
+	}
+}

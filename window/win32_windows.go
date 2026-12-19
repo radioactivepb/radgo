@@ -303,7 +303,7 @@ func (b *winBackend) ready() (next time.Duration, ok bool) {
 			next = d
 		}
 	}
-	ok = b.ui.wait.expired(now) || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0
+	ok = b.ui.wait.expired(now) || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor()
 	return next, ok
 }
 

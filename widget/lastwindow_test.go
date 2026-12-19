@@ -64,9 +64,8 @@ func lastWindowApp(t *testing.T, app *fakeApp) *App {
 	return a
 }
 
-// A QuitEvent ends the loop at the end of its turn only when every
-// window has closed by then; a window still open (its OnClose refused)
-// keeps the app running.
+// A QuitEvent ends the loop once every window has closed; a window
+// whose OnClose refused calls it off and keeps the app running.
 func TestLastWindowQuitEvent(t *testing.T) {
 	app := newFakeApp()
 	a := lastWindowApp(t, app)
@@ -79,7 +78,10 @@ func TestLastWindowQuitEvent(t *testing.T) {
 		case 1:
 			one.host.(*closableHost).closed.Store(true)
 			app.Post(window.QuitEvent{}) // two is still open
-		case 2, 3:
+		case 2:
+			two.OnClose = func() bool { return false }
+			two.Close() // refused: the quit is off
+		case 3:
 		case 4:
 			if len(a.Roots()) != 1 {
 				t.Errorf("%d windows", len(a.Roots()))
@@ -164,6 +166,7 @@ func TestLastWindowInstanceOpens(t *testing.T) {
 	a := lastWindowApp(t, app)
 	build := func(*Root) Widget { return nil }
 	a.reopenWindow = func() (*Root, error) { return a.OpenWindow(window.Options{}, build) }
+	a.keep = true
 	first, _ := a.OpenWindow(window.Options{}, build)
 	first.host.(*closableHost).closed.Store(true)
 	got := make(chan *Root, 1)
@@ -185,4 +188,68 @@ func TestLastWindowInstanceOpens(t *testing.T) {
 		}
 	}
 	t.Fatal("OnOpen not called")
+}
+
+// A QuitEvent whose windows close in a later turn (no OnClose refused)
+// still ends the loop once the last one has closed.
+func TestLastWindowQuitLaterClose(t *testing.T) {
+	app := newFakeApp()
+	a := lastWindowApp(t, app)
+	one, _ := a.OpenWindow(window.Options{}, func(*Root) Widget { return nil })
+	closedTurn := 0
+	lastWindowRun(t, a, app, func(n int) bool {
+		switch n {
+		case 1:
+			app.Post(window.QuitEvent{}) // one is still open
+		case 2, 3:
+		case 4:
+			closedTurn = n
+			one.host.(*closableHost).closed.Store(true)
+			return true
+		case 5: // the turn whose end sees no window open
+		default:
+			t.Errorf("still running at turn %d", n)
+			a.Quit()
+		}
+		return false
+	})
+	if closedTurn != 4 {
+		t.Errorf("closed at turn %d", closedTurn)
+	}
+}
+
+type keepRecorder struct{ on, called bool }
+
+func (k *keepRecorder) SetKeepRunning(on bool) { k.on, k.called = on, true }
+
+// RunApp's wiring: the policy turns window.App's SetKeepRunning on only
+// where it keeps the app running, and a reopen opens a window with the
+// app's options and build.
+func TestLastWindowWiring(t *testing.T) {
+	for _, c := range []struct {
+		p    LastWindowPolicy
+		goos string
+		want bool
+	}{
+		{QuitAfterLastWindow, "darwin", false},
+		{KeepRunningOnMacOS, "darwin", true},
+		{KeepRunningOnMacOS, "linux", false},
+		{KeepRunning, "windows", true},
+	} {
+		app := newFakeApp()
+		a := lastWindowApp(t, app)
+		var k keepRecorder
+		builds := 0
+		a.wireLastWindow(&k, &AppOptions{LastWindow: c.p}, c.goos, func(*Root) Widget { builds++; return nil })
+		if k.on != c.want || k.called != c.want || a.keep != c.want {
+			t.Errorf("%d on %s: SetKeepRunning(%v) called %v, keep %v", c.p, c.goos, k.on, k.called, a.keep)
+		}
+		if a.set.onReopen == nil {
+			t.Fatal("no reopen handler")
+		}
+		a.set.onReopen(window.ReopenEvent{})
+		if builds != 1 || len(a.Roots()) != 1 {
+			t.Errorf("reopen: %d builds, %d windows", builds, len(a.Roots()))
+		}
+	}
 }

@@ -9,12 +9,12 @@ package window
 // tray menu's Quit item, or its own condition.
 //
 // Experimental: new in 2.1.
-func (a *App) SetKeepRunning(on bool) { a.keep = on }
+func (a *App) SetKeepRunning(on bool) { a.keep.Store(on) }
 
 // KeepRunning reports what SetKeepRunning last set.
 //
 // Experimental: new in 2.1.
-func (a *App) KeepRunning() bool { return a.keep }
+func (a *App) KeepRunning() bool { return a.keep.Load() }
 
 // ReopenEvent means the user asked the running app to come forward:
 // on macOS, a click on its Dock icon, or opening it again from the

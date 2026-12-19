@@ -203,7 +203,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		// App.Post's wake-up event only ends the wait if the posted
 		// events are queued, as the other backends do (#195).
 		b.app.takePosted()
-		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}
 		if timeout > 0 && !time.Now().Before(deadline) {

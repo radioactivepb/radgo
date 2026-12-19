@@ -111,6 +111,10 @@ type regService struct {
 	meta    string // lower-cased _services._dns-sd._udp.domain
 	hostKey string // lower-cased host
 	ownHost bool   // the host's addresses were added for this service
+	// sharedHost marks a service whose host's addresses another service
+	// of this responder published; it takes them over (ownHost) when
+	// that service is unregistered first.
+	sharedHost bool
 }
 
 func (s *regService) setInstance(inst string) {
@@ -134,18 +138,44 @@ func (s *regService) txtRecord(t uint32) rr {
 	return rr{name: s.full, rtype: typeTXT, flush: true, ttl: t, rdata: txtData(s.svc.Text)}
 }
 
-// goodbye returns s's records with TTL 0 (RFC 6762 10.1). r.mu is held.
+// goodbye returns s's records with TTL 0 (RFC 6762 10.1), with its
+// host's addresses when no other service takes them over. r.mu is held.
 func (s *regService) goodbye(r *Responder) []rr {
-	out := []rr{s.ptrRecord(0), s.srvRecord(0), s.txtRecord(0)}
-	if s.ownHost && !r.hostUsedElsewhere(s) {
-		out = append(out, addrRecords(s.svc.Host, r.names[s.hostKey], 0)...)
+	out := s.serviceGoodbye()
+	if s.ownHost && r.hostHeir(s) == nil {
+		out = append(out, s.hostGoodbye(r)...)
 	}
 	return out
 }
 
-func (r *Responder) hostUsedElsewhere(s *regService) bool {
+// serviceGoodbye returns s's own records with TTL 0.
+func (s *regService) serviceGoodbye() []rr {
+	return []rr{s.ptrRecord(0), s.srvRecord(0), s.txtRecord(0)}
+}
+
+// hostGoodbye returns the address records of s's host with TTL 0.
+// r.mu is held.
+func (s *regService) hostGoodbye(r *Responder) []rr {
+	return addrRecords(s.svc.Host, r.names[s.hostKey], 0)
+}
+
+// hostHeir returns a service other than s that shares the host
+// addresses s published, to take them over when s goes, or nil when
+// none does. r.mu is held.
+func (r *Responder) hostHeir(s *regService) *regService {
 	for _, o := range r.services {
-		if o != s && o.hostKey == s.hostKey {
+		if o != s && o.hostKey == s.hostKey && o.sharedHost {
+			return o
+		}
+	}
+	return nil
+}
+
+// hostPublisher reports whether a registered service published the
+// addresses of host key. r.mu is held.
+func (r *Responder) hostPublisher(key string) bool {
+	for _, o := range r.services {
+		if o.hostKey == key && o.ownHost {
 			return true
 		}
 	}
@@ -266,22 +296,40 @@ func compareProbe(ours []rr, theirs []record) int {
 // service's SRV record points at that name and no address records are
 // published: the other responder answers for the addresses, and the
 // returned Service's Addrs are the ones it gave. Otherwise the host's
-// addresses are published with the service.
+// addresses are published with the service. Registrations for the same
+// host at the same time share one host probe; the host's addresses stay
+// published until the last service using them is unregistered.
 func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, error) {
 	s, err := r.prepare(svc)
 	if err != nil {
 		return Service{}, err
 	}
-	var hostRes chan hostProbeResult
-	if s.ownHost {
-		hostRes = make(chan hostProbeResult, 1)
+	// A claim the host probe takes is dropped when the host is published
+	// (under the same lock) or, at the latest, once this call returns.
+	finished := make(chan struct{})
+	defer close(finished)
+	startHostProbe := func() (chan hostProbeResult, bool) {
+		ch := make(chan hostProbeResult, 1)
 		if !r.track() {
-			return Service{}, net.ErrClosed
+			return nil, false
 		}
 		go func() {
 			defer r.wg.Done()
-			hostRes <- r.probeHost(ctx, s)
+			ch <- r.probeHost(ctx, s)
+			select {
+			case <-finished:
+			case <-r.done:
+			}
+			r.releaseHostClaim(s)
 		}()
+		return ch, true
+	}
+	var hostRes chan hostProbeResult
+	if s.ownHost {
+		var ok bool
+		if hostRes, ok = startHostProbe(); !ok {
+			return Service{}, net.ErrClosed
+		}
 	}
 	base := s.svc.Instance
 	n := 1
@@ -308,6 +356,7 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			}
 			continue
 		}
+	publish:
 		if hostRes != nil {
 			var h hostProbeResult
 			select {
@@ -323,6 +372,10 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			hostRes = nil
 			if h.foreign {
 				s.ownHost, s.svc.Addrs = false, h.addrs
+			} else if h.addrs != nil {
+				// The addresses the host was probed with, which may be
+				// another registration's.
+				s.svc.Addrs = h.addrs
 			}
 		}
 		r.mu.Lock()
@@ -331,12 +384,27 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			n++
 			continue
 		}
-		if existing, known := r.names[s.hostKey]; known && s.ownHost {
+		existing, known := r.names[s.hostKey]
+		switch {
+		case !known && s.sharedHost:
+			// The service that published the host was unregistered
+			// before this one was published, so none handed the
+			// addresses over: publish them again, probing first.
+			s.ownHost, s.sharedHost = true, false
+			r.mu.Unlock()
+			var ok bool
+			if hostRes, ok = startHostProbe(); !ok {
+				return Service{}, net.ErrClosed
+			}
+			goto publish
+		case known && s.ownHost:
 			// Another registration published the host meanwhile.
 			s.ownHost, s.svc.Addrs = false, slices.Clone(existing)
-		} else if s.ownHost {
+			s.sharedHost = r.hostPublisher(s.hostKey)
+		case s.ownHost:
 			r.names[s.hostKey] = s.svc.Addrs
 		}
+		r.releaseHostClaimLocked(s)
 		r.services[asciiLower(s.full)] = s
 		r.mu.Unlock()
 		r.announce(s)
@@ -413,6 +481,7 @@ func (r *Responder) prepare(svc Service) (*regService, error) {
 	}
 	r.mu.Lock()
 	existing, known := r.names[s.hostKey]
+	s.sharedHost = known && r.hostPublisher(s.hostKey)
 	r.mu.Unlock()
 	switch {
 	case known:
@@ -441,30 +510,93 @@ func (r *Responder) probeService(ctx context.Context, s *regService) (int, error
 
 // hostProbeResult is what probing a service's host name found.
 type hostProbeResult struct {
-	foreign bool         // another responder answers for the name
-	addrs   []netip.Addr // the addresses it gave
-	err     error
+	foreign bool // another responder answers for the name
+	// addrs are the addresses the other responder gave when foreign,
+	// else the ones the name was probed with (nil when not probed).
+	addrs []netip.Addr
+	err   error
 }
 
-// probeHost probes s's host name with its addresses (RFC 6762 8.1).
-// Host probes of one responder take turns, and a name the responder has
-// meanwhile published is not probed again.
+// hostClaim reserves a host name for the registration that probes it,
+// from the start of the probe until that registration publishes the host
+// or gives up. Registrations for the same host meanwhile wait for done
+// and reuse res instead of probing again: a second probe could find the
+// first registration's own answers and take the host for foreign.
+type hostClaim struct {
+	owner *regService
+	done  chan struct{} // closed once res is set
+	res   hostProbeResult
+}
+
+// probeHost probes s's host name with its addresses (RFC 6762 8.1),
+// unless the responder already publishes it. Only one probe per host
+// name runs at a time: while another registration's probe of the name
+// runs, or its result waits to be published, probeHost waits for that
+// result and returns it. When that probe failed (its registration's
+// context ended), probeHost probes again itself. s releases a claim it
+// took with releaseHostClaim.
 func (r *Responder) probeHost(ctx context.Context, s *regService) hostProbeResult {
-	r.hostProbeMu.Lock()
-	defer r.hostProbeMu.Unlock()
-	r.mu.Lock()
-	_, known := r.names[s.hostKey]
-	r.mu.Unlock()
-	if known {
-		return hostProbeResult{}
+	for {
+		r.mu.Lock()
+		if _, known := r.names[s.hostKey]; known {
+			r.mu.Unlock()
+			return hostProbeResult{}
+		}
+		c := r.hostClaims[s.hostKey]
+		if c == nil {
+			c = &hostClaim{owner: s, done: make(chan struct{})}
+			r.hostClaims[s.hostKey] = c
+			r.mu.Unlock()
+			res := r.probeHostNow(ctx, s)
+			r.mu.Lock()
+			c.res = res
+			close(c.done)
+			if res.err != nil {
+				r.releaseHostClaimLocked(s)
+			}
+			r.mu.Unlock()
+			return res
+		}
+		r.mu.Unlock()
+		select {
+		case <-c.done:
+		case <-ctx.Done():
+			return hostProbeResult{err: ctx.Err()}
+		case <-r.done:
+			return hostProbeResult{err: net.ErrClosed}
+		}
+		if c.res.err == nil {
+			res := c.res
+			res.addrs = slices.Clone(res.addrs)
+			return res
+		}
+		// The owner's probe failed and it dropped the claim: try again.
 	}
+}
+
+// releaseHostClaim drops the host claim s holds, if any.
+func (r *Responder) releaseHostClaim(s *regService) {
+	r.mu.Lock()
+	r.releaseHostClaimLocked(s)
+	r.mu.Unlock()
+}
+
+// releaseHostClaimLocked is releaseHostClaim with r.mu held.
+func (r *Responder) releaseHostClaimLocked(s *regService) {
+	if c := r.hostClaims[s.hostKey]; c != nil && c.owner == s {
+		delete(r.hostClaims, s.hostKey)
+	}
+}
+
+// probeHostNow sends the probes for s's host name.
+func (r *Responder) probeHostNow(ctx context.Context, s *regService) hostProbeResult {
 	p := &probe{ours: addrRecords(s.svc.Host, s.svc.Addrs, ttl), result: make(chan int, 1), host: true}
 	res, err := r.probeName(ctx, s.svc.Host, s.hostKey, p)
 	if err != nil {
 		return hostProbeResult{err: err}
 	}
 	if res == probeOK {
-		return hostProbeResult{}
+		return hostProbeResult{addrs: slices.Clone(s.svc.Addrs)}
 	}
 	r.mu.Lock()
 	addrs := slices.Clone(p.addrs)
@@ -584,8 +716,12 @@ func (r *Responder) UnregisterService(svc Service) error {
 	}
 	bye := s.goodbye(r)
 	delete(r.services, key)
-	if s.ownHost && !r.hostUsedElsewhere(s) {
-		delete(r.names, s.hostKey)
+	if s.ownHost {
+		if heir := r.hostHeir(s); heir != nil {
+			heir.ownHost, heir.sharedHost = true, false
+		} else {
+			delete(r.names, s.hostKey)
+		}
 	}
 	r.mu.Unlock()
 	r.sendGroup(buildMessage(0, true, nil, bye))

@@ -195,7 +195,9 @@ func (t *Table) init() {
 }
 
 // List returns the rows: use it for the selection, OnSelect, OnActivate,
-// Multi, SetCount and scrolling.
+// Multi, SetCount and scrolling. Its SetCount, InsertRows, RemoveRows
+// and RefreshRow redraw the cells they change; after other changes to
+// the data call Table.Refresh.
 func (t *Table) List() *List { return t.list }
 
 // Refresh redraws the cells after the data changed.

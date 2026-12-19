@@ -77,12 +77,21 @@ type rootTouch struct {
 	pinch0  float64
 	angle0  float64
 	centre  gfx.Point
+	// fresh is a finger that went down beside others: if the window
+	// emulates it as the pointer (its PointerMove follows at once), the
+	// window has no other finger down, so the others on that window
+	// lost their TouchUp (#302).
+	fresh   touchPt
+	freshOn bool
 }
 
 type touchPt struct {
 	id    int
 	pos   gfx.Point // window coordinates
 	start gfx.Point
+	// win is the window the TouchDown named: the Root's own or a popup
+	// layer's; nil from a host that names none (not a *window.Window).
+	win *window.Window
 }
 
 func (t *rootTouch) find(id int) int {
@@ -100,6 +109,8 @@ func (t *rootTouch) find(id int) int {
 // Handle is done with ev.
 func (r *Root) touchFilter(ev window.Event, off gfx.Point) bool {
 	t := &r.touch
+	fresh, freshOn := t.fresh, t.freshOn
+	t.freshOn = false // the emulated events come right after the TouchDown
 	switch e := ev.(type) {
 	case window.TouchEvent:
 		r.touchEvent(e, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y})
@@ -114,21 +125,90 @@ func (r *Root) touchFilter(ev window.Event, off gfx.Point) bool {
 		}
 		return true
 	case window.PointerEvent:
-		if t.afterUp > 0 && e.Kind == window.PointerLeave && t.upPos == (gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}) {
+		p := gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}
+		if freshOn && e.Kind == window.PointerMove && e.Window == fresh.win && p == fresh.pos {
+			r.touchRestart(fresh)
+			return false
+		}
+		if t.afterUp > 0 && e.Kind == window.PointerLeave && t.upPos == p {
+			// The leave goes through: the press is cancelled already,
+			// and hover must not stay where the finger was (#306).
 			t.afterUp = 0
-			return true
+			return false
 		}
 		t.afterUp = 0
-		return t.claimed && t.emu && e.Kind == window.PointerMove
+		return e.Kind == window.PointerMove && r.touchEmulated(p)
 	case window.ButtonEvent:
-		if t.afterUp == 2 && !e.Pressed && e.Button == window.ButtonLeft && t.upPos == (gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}) {
+		p := gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}
+		if t.afterUp == 2 && !e.Pressed && e.Button == window.ButtonLeft && t.upPos == p {
 			t.afterUp = 1
 			return true
 		}
 		t.afterUp = 0
-		return t.claimed && t.emu && e.Button == window.ButtonLeft
+		return e.Button == window.ButtonLeft && r.touchEmulated(p)
 	}
 	return false
+}
+
+// touchEmulated reports whether a pointer move or left button event at
+// p is the window's emulation of a claimed primary finger, to be
+// dropped: the finger is where the event is. Events elsewhere (the
+// mouse) always go through, so touch state the window never ended
+// cannot take the mouse away (#302).
+func (r *Root) touchEmulated(p gfx.Point) bool {
+	t := &r.touch
+	if !t.claimed || !t.emu {
+		return false
+	}
+	i := t.find(t.primary)
+	return i >= 0 && t.pts[i].pos == p
+}
+
+// touchRestart starts the touch again from finger f alone: the window
+// emulates f as the pointer, so it has no other finger down, and the
+// fingers the Root still holds on f's window lost their TouchUp (their
+// window closed under them, say). They are dropped as cancelled (#302).
+func (r *Root) touchRestart(f touchPt) {
+	t := &r.touch
+	wasPinch := len(t.pts) >= 2
+	keep := t.pts[:0]
+	for _, p := range t.pts {
+		if p.id == f.id || p.win != f.win {
+			keep = append(keep, p)
+		}
+	}
+	t.pts = keep
+	if wasPinch && len(t.pts) < 2 {
+		r.touchPinchEnd(true)
+	}
+	if len(t.pts) != 1 {
+		return // fingers on other windows are still down
+	}
+	r.claimTouch() // cancels the lost finger's press, if any
+	r.cancelHold()
+	r.stopGlide()
+	t.primary, t.emu, t.claimed, t.panning, t.held = f.id, true, false, false, false
+	t.target, t.panner, t.vel, t.lastAt = r.hitTest(f.pos), nil, gfx.Point{}, r.now()
+	t.afterUp = 0
+	id := f.id
+	t.hold = r.After(touchHold, func() { r.longPress(id) })
+}
+
+// touchPrune drops fingers on popup windows that are gone: such a
+// window reports nothing more about them (#302).
+func (r *Root) touchPrune() {
+	t := &r.touch
+	h, ok := r.host.(*window.Window)
+	if !ok {
+		return // no popup windows: every finger is on the Root's own
+	}
+	for i := len(t.pts) - 1; i >= 0; i-- {
+		w := t.pts[i].win
+		if w == nil || w == h || r.layerOfWindow(w) != nil {
+			continue
+		}
+		r.touchEvent(window.TouchEvent{Kind: window.TouchCancel, ID: t.pts[i].id, Window: w}, t.pts[i].pos)
+	}
 }
 
 func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
@@ -136,11 +216,12 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 	i := t.find(e.ID)
 	switch e.Kind {
 	case window.TouchDown:
-		if i >= 0 {
+		r.touchPrune()
+		if i = t.find(e.ID); i >= 0 {
 			return
 		}
 		r.stopGlide()
-		t.pts = append(t.pts, touchPt{id: e.ID, pos: p, start: p})
+		t.pts = append(t.pts, touchPt{id: e.ID, pos: p, start: p, win: e.Window})
 		switch len(t.pts) {
 		case 1:
 			t.primary, t.emu, t.claimed, t.panning, t.held = e.ID, true, false, false, false
@@ -152,6 +233,9 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 			r.cancelHold()
 			r.claimTouch()
 			r.touchPinchBegin()
+		}
+		if len(t.pts) > 1 {
+			t.fresh, t.freshOn = t.pts[len(t.pts)-1], true
 		}
 	case window.TouchMove:
 		if i < 0 {

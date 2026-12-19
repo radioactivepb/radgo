@@ -201,6 +201,11 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		widget.Row(widget.NewLabel("Due:"), widget.NewDatePicker(time.Now(), func(d time.Time) {
 			say("Date: " + d.Format(time.DateOnly))
 		}), widget.NewLabel("Colour:"), colorButton(say)).WithAlign(widget.AlignCenter),
+		widget.Row(widget.NewLabel("At:"), widget.NewTimePicker(time.Now(), func(t time.Time) {
+			say("Time: " + t.Format(time.TimeOnly))
+		}), widget.NewLabel("Fruit:"), widget.NewComboBox([]string{"Apple", "Apricot", "Banana", "Blueberry", "Cherry", "Grape", "Mango"}, func(s string) {
+			say("Combo box: " + s)
+		})).WithAlign(widget.AlignCenter),
 		widget.NewSeparator(),
 		moreSection(say),
 		widget.NewSeparator(),
@@ -293,6 +298,17 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 			return c < 0
 		})
 		table.Refresh()
+	}
+	// Double-click a name (or press Enter or F2) to rename it in place;
+	// Tab moves to the next editable cell. Size and Kind are read-only.
+	table.Columns[1].ReadOnly, table.Columns[2].ReadOnly = true, true
+	table.OnEdit = func(r, c int, s string) bool {
+		if strings.TrimSpace(s) == "" {
+			return false // a file needs a name
+		}
+		files[r].name = s
+		say("Renamed to " + s)
+		return true
 	}
 	// Kind is drawn as a badge; right-click the header to hide columns.
 	table.PaintCell = func(p *widget.Painter, c widget.TableCell) bool {

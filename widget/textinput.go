@@ -201,7 +201,10 @@ func (f *TextField) BindText(v *Value[string]) (unbind func()) {
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, keeping the caret and selection where they were. Line breaks in
 // s (LF, CR, U+0085, U+2028, U+2029) become spaces. OnChange is called.
-// Like SetText it works on a read-only field.
+// Like SetText it works on a read-only field. A Replace that would make
+// the text longer than SetMaxLength allows is refused whole: the text,
+// selection and undo history stay as they were and OnChange is not
+// called (Text shows whether it went in).
 func (f *TextField) Replace(start, end int, s string) {
 	q := f.sug.quiet
 	f.sug.quiet = true
@@ -221,7 +224,9 @@ func (f *TextField) ReadOnly() bool { return f.ed.readOnly }
 
 // SetMaxLength limits the text to n characters (code points); 0 is no
 // limit. Typing past the limit does nothing, and a paste is cut at it.
-// SetText is not limited; Replace is.
+// SetText is not limited. Replace is never cut: one that would pass the
+// limit is refused whole, leaving the text as it was (one that does not
+// lengthen a text already over the limit goes in).
 func (f *TextField) SetMaxLength(n int) { f.ed.maxLen = n }
 
 // MaxLength returns the limit set by SetMaxLength, 0 for none.
@@ -838,7 +843,10 @@ func (a *TextArea) BindText(v *Value[string]) (unbind func()) {
 // Replace replaces bytes [start, end) of the text with s as one undo
 // step, as a program's edit: the caret and selection stay where they
 // were, shifted by the change when they come after it. OnChange is
-// called. Like SetText it works on a read-only area.
+// called. Like SetText it works on a read-only area. A Replace that
+// would make the text longer than SetMaxLength allows is refused whole:
+// the text, selection and undo history stay as they were and OnChange is
+// not called (Text shows whether it went in).
 func (a *TextArea) Replace(start, end int, s string) {
 	a.ed.replaceKeep(start, end, s)
 	a.sync(false)
@@ -910,7 +918,12 @@ func (a *TextArea) ReadOnly() bool { return a.ed.readOnly }
 
 // SetMaxLength limits the text to n characters (code points), line
 // breaks included; 0 is no limit. Typing past the limit does nothing,
-// and a paste is cut at it. SetText is not limited; Replace is.
+// and a paste is cut at it. SetText is not limited. Replace is never
+// cut: one that would pass the limit is refused whole, leaving the text
+// as it was (one that does not lengthen a text already over the limit
+// goes in). So are the edits built on it: FindBar's Replace All (which
+// then reports 0), IndentLines, OutdentLines, ToggleLinePrefix,
+// WrapSelection and InsertLink.
 func (a *TextArea) SetMaxLength(n int) { a.ed.maxLen = n }
 
 // MaxLength returns the limit set by SetMaxLength, 0 for none.

@@ -468,3 +468,33 @@ func TestDocumentSystemRecentQueue(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestDocumentCloseRemovesStringsHook(t *testing.T) {
+	r, h, doc, _ := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	base := len(r.stringsHooks)
+	if base == 0 {
+		t.Fatal("the controller registered no strings hook")
+	}
+	other := NewDocumentController(r, &DocumentOptions{Load: func(string) error { return nil }, Save: func(string) error { return nil }})
+	if len(r.stringsHooks) != base+1 {
+		t.Fatalf("hooks %d, want %d", len(r.stringsHooks), base+1)
+	}
+	other.Close()
+	other.Close() // again is fine
+	if len(r.stringsHooks) != base {
+		t.Fatalf("hooks after Close %d, want %d", len(r.stringsHooks), base)
+	}
+	// Many short-lived controllers do not pile up.
+	for range 50 {
+		NewDocumentController(r, &DocumentOptions{Load: func(string) error { return nil }, Save: func(string) error { return nil }}).Close()
+	}
+	if len(r.stringsHooks) != base {
+		t.Fatalf("hooks after many Close %d, want %d", len(r.stringsHooks), base)
+	}
+	// The remaining controller still follows SetStrings.
+	r.SetStrings(Strings{Untitled: "Sans titre"})
+	if h.title != "Sans titre — Notes" {
+		t.Errorf("title %q", h.title)
+	}
+	_ = doc
+}

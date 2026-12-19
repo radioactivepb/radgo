@@ -53,6 +53,11 @@ go run build.go package  # from the repo root: Notes.app, AppImages, Flatpak man
 - One instance per user (a second launch opens its files in the first),
   a tray icon, desktop notifications; a macOS `.app`, AppImages and a
   Flatpak (see Packages).
+- Quitting is bounded: once the window has closed (the note is saved
+  by then), a shutdown step that takes more than 3 seconds is named in
+  the log and the program ends. Saving the note and the settings is
+  never cut short. `RADUI_NOTES_DEBUG_QUIT=1` logs each step, and the
+  goroutine stacks when one overruns (#326).
 
 | Dark theme | Full-text search |
 |---|---|

@@ -153,6 +153,11 @@ type ruleIter struct {
 	// exists reports whether a wall time exists in the rule's zone; nil
 	// means every one does (floating and all-day rules).
 	exists func(w int64) bool
+	// startGap marks a start wall time in a daylight saving gap; the
+	// set holds it moved forward by the gap, at startDup's instant.
+	// startMade records that the rule made the start (and counted it).
+	startGap, startMade bool
+	startDup            int64
 }
 
 func newRuleIter(r Rule, start int64, dateOnly bool, b *budget) (*ruleIter, error) {
@@ -344,17 +349,29 @@ func (it *ruleIter) next() (w int64, ok bool, err error) {
 				it.done = true
 				return 0, false, nil
 			}
-			if it.exists != nil && w != it.start && !it.exists(w) {
-				// RFC 5545 3.3.10: a local time that does not exist (a
-				// daylight saving gap) is ignored and not counted.
-				// DTSTART itself is kept: 3.3.5 moves it forward.
+			if it.startMade && w == it.startDup {
+				// The same instant as the moved start, which the rule
+				// made and counted: one instance, counted once (#542).
 				continue
 			}
-			it.made++
-			if it.count > 0 && it.made >= it.count {
-				it.done = true
-				it.n = 0
+			if it.startGap && w == it.start {
+				// DTSTART in a gap moves forward (RFC 5545 3.3.5) and
+				// always counts as the first instance (3.3.10). The
+				// set adds it as the start; not yielding it here keeps
+				// this stream in time order, since rule times between
+				// the written and the moved start come before it.
+				it.startMade = true
+				if it.countUp() {
+					return 0, false, nil
+				}
+				continue
 			}
+			if it.exists != nil && !it.exists(w) {
+				// RFC 5545 3.3.10: a local time that does not exist (a
+				// daylight saving gap) is ignored and not counted.
+				continue
+			}
+			it.countUp()
 			return w, true, nil
 		}
 		if it.done {
@@ -365,6 +382,18 @@ func (it *ruleIter) next() (w int64, ok bool, err error) {
 			return 0, false, err
 		}
 	}
+}
+
+// countUp counts an instance toward COUNT and reports whether that was
+// the last one.
+func (it *ruleIter) countUp() bool {
+	it.made++
+	if it.count > 0 && it.made >= it.count {
+		it.done = true
+		it.n = 0
+		return true
+	}
+	return false
 }
 
 // fill moves to the next period that has candidates and sets bases,

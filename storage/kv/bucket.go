@@ -13,6 +13,7 @@ type Bucket struct {
 	tx      *Tx
 	name    string
 	root    pgid
+	seq     uint64 // sequence from a 2.1 catalog entry, kept on rewrite (#538)
 	dirty   bool
 	deleted bool
 }
@@ -27,19 +28,42 @@ func (tx *Tx) check() error {
 	return nil
 }
 
-func (tx *Tx) catalogGet(name string) (pgid, bool, error) {
+func (tx *Tx) catalogGet(name string) (pgid, uint64, bool, error) {
 	v, ok, err := tx.get(tx.catalog, []byte(name))
 	if err != nil || !ok {
-		return 0, false, err
+		return 0, 0, false, err
 	}
 	b, err := tx.readVal(v)
 	if err != nil {
-		return 0, false, err
+		return 0, 0, false, err
 	}
-	if len(b) != 8 {
-		return 0, false, corruptf("catalog entry %q is %d bytes", name, len(b))
+	root, seq, err := decodeCatalog(name, b)
+	return root, seq, err == nil, err
+}
+
+// A catalog entry is the bucket's root page, followed by its sequence when
+// that is not zero: 8 or 16 bytes, little-endian. 2.0.x has no API for the
+// sequence, but kv 2.1 writes one (Bucket.NextSequence), so 2.0.x reads the
+// 16-byte form and writes the sequence back unchanged when it rewrites the
+// entry, so a file goes back to 2.1 with its sequences intact (#538). The
+// format must stay identical to v2.1's decodeCatalog and encodeCatalog.
+func decodeCatalog(name string, b []byte) (pgid, uint64, error) {
+	switch len(b) {
+	case 8:
+		return pgid(le64(b)), 0, nil
+	case 16:
+		return pgid(le64(b)), le64(b[8:]), nil
 	}
-	return pgid(binary.LittleEndian.Uint64(b)), true, nil
+	return 0, 0, corruptf("catalog entry %q is %d bytes", name, len(b))
+}
+
+func encodeCatalog(root pgid, seq uint64) []byte {
+	b := make([]byte, 8, 16)
+	binary.LittleEndian.PutUint64(b, uint64(root))
+	if seq != 0 {
+		b = binary.LittleEndian.AppendUint64(b, seq)
+	}
+	return b
 }
 
 // Bucket returns the named bucket, or ErrBucketNotFound.
@@ -50,14 +74,14 @@ func (tx *Tx) Bucket(name string) (*Bucket, error) {
 	if b, ok := tx.buckets[name]; ok && !b.deleted {
 		return b, nil
 	}
-	root, ok, err := tx.catalogGet(name)
+	root, seq, ok, err := tx.catalogGet(name)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, ErrBucketNotFound
 	}
-	b := &Bucket{tx: tx, name: name, root: root}
+	b := &Bucket{tx: tx, name: name, root: root, seq: seq}
 	tx.buckets[name] = b
 	return b, nil
 }

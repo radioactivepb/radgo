@@ -19,19 +19,26 @@ defer ptm.Close()
 // call pty.SetSize when the window changes.
 ```
 
-Open gives a bare pair; Start opens one and starts an exec.Cmd on it as a session leader with the pty as its controlling terminal. The controller side is an ordinary \*os.File on the runtime's poller. On Linux, Close unblocks a pending Read; on macOS this is not yet verified (Go's use of kqueue on a ptmx descriptor has a history of trouble). Once every process has closed the terminal side (the program and its children have exited), reads from the controller fail: with an error matching syscall.EIO on Linux. Callers should treat that EIO as the end of the stream.
+Open gives a bare pair; Start opens one and starts an exec.Cmd on it as a session leader with the pty as its controlling terminal. The controller side is an ordinary \*os.File on the runtime's poller. On Linux, Close unblocks a pending Read; on macOS this is not yet verified (Go's use of kqueue on a ptmx descriptor has a history of trouble). Once every process has closed the terminal side (the program and its children have exited), reads from the controller fail: with an error matching syscall.EIO on Linux. Callers should treat that EIO as the end of the stream. On Windows reads end with io.EOF instead.
 
 Systems:
 
 - Linux: /dev/ptmx and /dev/pts (TIOCGPTN, TIOCSPTLCK). Tested.
 - macOS: /dev/ptmx (TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME), as posix\_openpt, grantpt, unlockpt and ptsname do. Builds; not yet run on a Mac.
-- Windows and every other system: every function returns ErrUnsupported. Windows pseudo consoles (ConPTY) are not supported: os/exec cannot attach one to a child, so they need their own way to start processes and a different API.
+- Windows 10 1809 and later: pseudo consoles (ConPTY), when built with Go 1.25 or later. Start, SetSize and Size work; Open and ForegroundPgrp return ErrUnsupported. See "Windows" below. Written to the Win32 documentation; builds and vets for 386, amd64 and arm64, but not yet run on Windows.
+- Older Windows, Windows built with Go 1.24, and every other system: every function returns ErrUnsupported.
 
 The functions are safe for concurrent use.
 
+### Windows
+
+A pseudo console has no terminal side a program can open, and os/exec cannot attach one to a child, so on Windows Start creates the process itself (CreateProcess with PROC\_THREAD\_ATTRIBUTE\_PSEUDOCONSOLE) and sets c.Process, after which c.Wait and c.Process.Kill work as usual. It honours c.Path, c.Args, c.Env, c.Dir and SysProcAttr's CmdLine, CreationFlags, HideWindow, ProcessAttributes and ThreadAttributes. It returns an error matching ErrUnsupported if c.Stdin, c.Stdout, c.Stderr, c.ExtraFiles or c.Cancel (set by exec.CommandContext) is set, or SysProcAttr's Token, ParentProcess or AdditionalInheritedHandles, or if SysProcAttr.CreationFlags includes CREATE\_NEW\_CONSOLE, DETACHED\_PROCESS or CREATE\_NO\_WINDOW: the program's standard streams and console are always the pseudo console, and no Context is watched. Options.NoCtty is ignored.
+
+The controller is one end of a private named pipe, which refuses remote clients and whose DACL lets only the current user and SYSTEM open it; goroutines copy between it and the console's input and output pipes. Output is ConPTY's rendering of the console: UTF\-8 text and VT sequences, not the program's bytes as written. When the started program exits, the pseudo console is closed, which ends any other program still attached to it, and reads return what is left and then io.EOF. Closing the controller closes the pseudo console too, which ends the programs attached to it, as a hangup does on Unix. Size returns the size last set, since ConPTY cannot be asked; zero fields of a size mean 80 columns or 24 rows, and fields above 32767 are clamped. SetSize and Size return an error matching os.ErrInvalid for a file that is not a controller from Start, or once its pseudo console has ended.
+
 ### Status
 
-Experimental: contributed from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. macOS has not run on a real Mac; Windows ConPTY is missing.
+Experimental: contributed from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. macOS has not run on a real Mac. The Windows ConPTY backend is untested: it builds and passes vet for windows/386, amd64 and arm64, and has tests that run only on Windows, which have not been run.
 
 <details><summary>Example</summary>
 <p>
@@ -60,7 +67,7 @@ func main() {
 	defer ptm.Close()
 	// When the window changes size:
 	pty.SetSize(ptm, pty.Winsize{Col: 100, Row: 30})
-	io.Copy(os.Stdout, ptm) // ends with an error (EIO on Linux) when the program is done; treat EIO as EOF
+	io.Copy(os.Stdout, ptm) // ends with an error (EIO on Linux, none on Windows) when the program is done; treat EIO as EOF
 	c.Wait()
 }
 ```
@@ -87,7 +94,9 @@ func main() {
 ```go
 var (
     // ErrUnsupported is returned by every function on systems other
-    // than Linux and macOS. It matches errors.ErrUnsupported.
+    // than Linux, macOS and Windows, and on Windows by Open,
+    // ForegroundPgrp and what Start cannot do there (see the package
+    // doc). It matches errors.ErrUnsupported.
     ErrUnsupported = errs.Unsupported("pty: not supported on this system")
     // ErrStdin is returned by Start when c.Stdin is set and the pty is
     // to become the controlling terminal: the system takes the
@@ -103,7 +112,7 @@ var (
 func ForegroundPgrp(f *os.File) (int, error)
 ```
 
-ForegroundPgrp returns the process group in the foreground of the terminal (TIOCGPGRP): the job a shell is running, or the shell itself at its prompt. f may be either side; on the controller side it needs the terminal to be some session's controlling terminal.
+ForegroundPgrp returns the process group in the foreground of the terminal (TIOCGPGRP): the job a shell is running, or the shell itself at its prompt. f may be either side; on the controller side it needs the terminal to be some session's controlling terminal. Windows has no process groups, so it returns ErrUnsupported there.
 
 <a name="Open"></a>
 ## func Open
@@ -112,7 +121,7 @@ ForegroundPgrp returns the process group in the foreground of the terminal (TIOC
 func Open() (ptm, tty *os.File, err error)
 ```
 
-Open opens a new pty pair: ptm, the controller side, and tty, the terminal side a program reads and writes as its terminal. tty is opened with O\_NOCTTY, so it does not become the caller's controlling terminal. The caller closes both.
+Open opens a new pty pair: ptm, the controller side, and tty, the terminal side a program reads and writes as its terminal. tty is opened with O\_NOCTTY, so it does not become the caller's controlling terminal. The caller closes both. Windows has no terminal side, so Open returns ErrUnsupported there.
 
 <a name="SetSize"></a>
 ## func SetSize
@@ -121,7 +130,7 @@ Open opens a new pty pair: ptm, the controller side, and tty, the terminal side 
 func SetSize(f *os.File, ws Winsize) error
 ```
 
-SetSize sets a pty's size (TIOCSWINSZ), which sends the foreground process group SIGWINCH. f may be either side.
+SetSize sets a pty's size (TIOCSWINSZ), which sends the foreground process group SIGWINCH. f may be either side. On Windows f is a controller from Start, and SetSize calls ResizePseudoConsole.
 
 <details><summary>Example</summary>
 <p>
@@ -169,7 +178,7 @@ Start opens a pty, sizes it, and starts c with the pty as its standard input, ou
 
 Keep reading the controller while c runs, and do not leave the reads until c.Wait returns: on macOS a session leader's exit waits until the output it left in the terminal (an echo of input, say) has been read, so c.Wait does not return while that output sits unread and the controller is open. Closing the controller releases it.
 
-Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and ErrUnsupported on systems other than Linux and macOS.
+Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and ErrUnsupported on systems other than Linux, macOS and Windows. On Windows it creates the process itself, with different rules for c: see the package doc.
 
 <details><summary>Example</summary>
 <p>
@@ -205,6 +214,41 @@ func main() {
 </p>
 </details>
 
+<details><summary>Example (Windows)</summary>
+<p>
+
+Run an interactive shell on a Windows pseudo console: type into it, follow a resize, and copy its screen output until it exits.
+
+```go
+package main
+
+import (
+	"io"
+	"log"
+	"os"
+	"os/exec"
+
+	"git.radon.win/radon/radlib-go/v2/sys/pty"
+)
+
+func main() {
+	c := exec.Command("cmd.exe", "/q", "/k")
+	ptm, err := pty.Start(c, &pty.Options{Size: pty.Winsize{Col: 80, Row: 24}})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer ptm.Close()
+	pty.SetSize(ptm, pty.Winsize{Col: 120, Row: 40}) // when the window changes size
+	io.WriteString(ptm, "dir\r\nexit\r\n")
+	io.Copy(os.Stdout, ptm) // UTF-8 text and VT sequences; ends with io.EOF once cmd.exe exits
+	c.Wait()
+}
+```
+
+</p>
+</details>
+
 <a name="Options"></a>
 ## type Options
 
@@ -214,7 +258,7 @@ Options are Start's settings. A nil \*Options means all defaults.
 type Options struct {
     // Size is the pty's size before the program starts. The zero value
     // leaves the system's default, 0 by 0 on Linux and macOS, which many
-    // programs take as 80 by 24.
+    // programs take as 80 by 24; on Windows it is 80 by 24.
     Size Winsize
     // NoCtty leaves the pty free instead of making it the program's
     // controlling terminal, for a program that hands the pty on to a
@@ -227,6 +271,8 @@ type Options struct {
     // the pty (or any terminal) without O_NOCTTY, that terminal becomes
     // its controlling terminal, on Linux and macOS alike; bash does
     // this at startup when standard input is a terminal.
+    //
+    // Windows has no controlling terminal and ignores NoCtty.
     NoCtty bool
 }
 ```
@@ -252,6 +298,6 @@ type Winsize struct {
 func Size(f *os.File) (Winsize, error)
 ```
 
-Size returns a pty's size (TIOCGWINSZ). f may be either side.
+Size returns a pty's size (TIOCGWINSZ). f may be either side. On Windows f is a controller from Start whose pseudo console has not ended, and Size returns the size last set.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

@@ -1,6 +1,6 @@
 # Hand-off: radlib-go and radui-go
 
-This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 18, about 1:30 PM CT** (v2.0.0 released in both repos; branch model is now `main` = 2.0.x and `v2.1` = 2.1.0). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
+This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 19, 2026 (US Central)** (v2.0.0 released; v2.0.1 fixes are on main, untagged, waiting on Josh's re-smoke; 2.1 is paused by Josh; branch model: `main` = 2.0.x and `v2.1` = 2.1.0). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
 
 Read in this order:
 1. This file.
@@ -73,20 +73,30 @@ Failure lines print whole in bright red.
 
 **Bug dive (Dec 18, Josh asked):** sweeps by Sonnet high, Opus medium and Fable medium per repo; Fable medium confirmed every report; Fable high fixed; Opus reviewed; findings fixed; merged and closed (in 2.0.0): radlib #522-#533 and #536, radui #253-#266. Behaviour changes are in both `release/v2.0.0-notes.md`. radui #262 #265 #266 (macOS) are compile/vet only: kit item MD1 checks them. Reports: `/mnt/project-files/reviews/bug-dive-2026-12-18/` (archive at the next handoff).
 
-**Status (Dec 18, ~1:30 PM CT): v2.0.0 is released in both repos.** Open in milestone v2.0.0: nothing.
+**Status history (Dec 18, ~1:30 PM CT): v2.0.0 is released in both repos.** Open in milestone v2.0.0: nothing. The current state is in "Start here (Dec 19)" below.
+
+### Start here (Dec 19, 2026): v2.0.1 re-smoke, 2.1 paused
+
+- **v2.0.1 is NOT tagged.** Tag only on Josh's explicit yes (tag radlib first, re-pin radui main to the radlib tag, then tag radui; notes in `release/`).
+- **main heads** (Dec 19): radlib `cec83ef5` (plus any later `testing/` commits, which another thread pushes to radlib main; fetch before every push), radui `9862563`.
+- **Fixes on main since v2.0.0:** radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment).
+- **Waiting on Josh's re-smoke** on his machines. Still open pending those machines: radlib #563 #564, radui #322 #324 #326. The issue comments hold his exact steps; read them, help him, and treat failures as test assumptions first.
+- **Keep fixing 2.0.x only:** resmoke findings and bugs, on small `fix/...` branches off main (gates in section 7), merged with `--no-ff`, then merge main forward into v2.1.
+- **2.1 is paused** (section 5 on `v2.1`). Do not start new 2.1 work without Josh's go.
+- Josh plans smoke testing and a look at the bug fixes next (Dec 20).
 
 **Other open items:**
 - The bench job needs token write access to push to `bench-data`. Josh has to grant it.
 - WinRT toasts, DocView pinch and X11 touch are known gaps, noted on the 2.1 issues.
 
-**Next steps for 2.0.x (on main):**
+**Next steps for 2.0.x (on main; written Dec 18, see "Start here (Dec 19)" above for the current state):**
 1. Josh runs the kit on the Linux machines: Fedora KDE Plasma Wayland (with FX1-FX4) and the Raspberry Pi 5. Windows 11 arm64 has not been run either. Help him and read his reports. Earlier failures were almost all test assumptions, not library bugs. Check that first.
 2. Fix what he finds on small `fix/...` branches off main. Review, run the gates, merge to main with `--no-ff`, delete the branch, merge main forward into v2.1, and push HANDOFF.
 3. Release the fixes as v2.0.x (next unused patch number) **only on Josh's yes**: tag radlib first, re-pin radui main to the radlib tag, then tag radui. Release notes go in `release/`.
 
 ## 5. 2.1.0 (branch `v2.1`)
 
-2.1 is built on `v2.1`; its HANDOFF.md holds the detail (what is merged, merge notes, owed real-machine checks). In short (Dec 18): the 15 older 2.1 branches and the night and morning batches are merged into v2.1, and so is every S-rated 2.1 issue. **Next:** build the M- and L-rated 2.1 issues on v2.1 (`v2.1-<issue>-<slug>` branches), using the triage table `/mnt/project-files/reviews/triage-2.1-2026-12-18/` (radlib-go.md, radui-go.md; archive it into `reviews/` at the next handoff). Then a 2.1 smoke kit whose hands-on checks cover only what changed in 2.1. v2.1.0 is tagged only on Josh's yes.
+**2.1 is PAUSED by Josh (Dec 18, ~10:38 PM CT: "take the foot off the gas on 2.1").** No new 2.1 work without Josh's go. The detail is in HANDOFF.md section 5 on branch `v2.1`: what is merged, the parked (unmerged) work branches with their review status, the lead decisions, owed real-machine checks, and the Dec 19 feature review and bug hunt (reports archived in radlib-go `reviews/archive-2026-12-19/` on `v2.1`). v2.1 heads: radlib `d1700540`, radui `dd4bdc3` (pins radlib `7282d403`). Standing review rule (Josh): S features Opus medium review, M Fable medium, L Fable high. v2.1.0 is tagged only on Josh's yes.
 
 ## 6. Josh's standing rules (full, dated list in DECISIONS.md)
 

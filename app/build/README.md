@@ -1469,9 +1469,13 @@ type WinResources struct {
     // of the files gives an image (only PNGs over 256 pixels).
     Icons []string
     // Version is the program's version, such as "1.2.0" or
-    // "1.2.0-3-g1a2b3c4". It is shown as is; its leading numbers (up to
-    // four, each at most 65535) are the numeric file and product
-    // versions. Empty means 0.0.0.0 and no version strings.
+    // "1.2.0-3-g1a2b3c4". It is shown as is in the FileVersion and
+    // ProductVersion strings; its leading numbers (up to four) are the
+    // numeric file and product versions. Windows keeps 16 bits per
+    // number, so the numbers stop at the first one over 65535, which and
+    // all after it are 0: "20261219" is 0.0.0.0 and "1.2.100000" is
+    // 1.2.0.0, with the strings unchanged. A large number never fails
+    // the build. Empty means 0.0.0.0 and no version strings.
     Version string
     // ProductName names the product, and Description the program: Task
     // Manager and the Properties dialog show Description. An empty

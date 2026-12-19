@@ -42,8 +42,10 @@ func vorbisFamily() *family {
 	}
 }
 
-// vorbisBlock encodes a Vorbis comment block (no framing bit).
-func (w *writer) vorbisBlock(main bool) ([]byte, error) {
+// vorbisBlock encodes a Vorbis comment block (no framing bit). With
+// pics, the pictures to write are added as METADATA_BLOCK_PICTURE
+// comments, as Ogg Vorbis and Opus store them.
+func (w *writer) vorbisBlock(main, pics bool) ([]byte, error) {
 	fields, err := w.fields(vorbisFamily(), main)
 	if err != nil {
 		return nil, err
@@ -60,6 +62,14 @@ func (w *writer) vorbisBlock(main bool) ([]byte, error) {
 	}
 	if w.keepPics {
 		entries = append(entries, w.lay.picComments...)
+	} else if pics {
+		for _, p := range w.pictures() {
+			c, err := pictureComment(&p)
+			if err != nil {
+				return nil, err
+			}
+			entries = append(entries, c)
+		}
 	}
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(entries)))
 	for _, e := range entries {
@@ -138,7 +148,7 @@ func (w *writer) flac() (edit, error) {
 			return edit{}, err
 		}
 	}
-	vc, err := w.vorbisBlock(true)
+	vc, err := w.vorbisBlock(true, false)
 	if err != nil {
 		return edit{}, err
 	}

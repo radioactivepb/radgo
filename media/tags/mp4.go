@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/v2/media"
 )
@@ -13,6 +14,7 @@ import (
 // box is an MP4 box header.
 type box struct {
 	typ        string
+	hdr        int64 // the box header
 	start, end int64 // payload
 }
 
@@ -28,7 +30,7 @@ func (s *state) boxes(start, end int64, limit int) ([]box, error) {
 			return nil, err
 		}
 		size := int64(binary.BigEndian.Uint32(h))
-		b := box{typ: string(h[4:8]), start: pos + 8}
+		b := box{typ: string(h[4:8]), hdr: pos, start: pos + 8}
 		switch size {
 		case 0:
 			size = end - pos
@@ -77,6 +79,19 @@ func (s *state) readMP4() error {
 	kids, err := s.boxes(moov.start, moov.end, 1<<16)
 	if err != nil {
 		return err
+	}
+	var ml *mp4Layout
+	if s.lay != nil {
+		ml = &mp4Layout{moov: moov}
+		s.lay.mp4 = ml
+		for i, b := range top {
+			ml.fragmented = ml.fragmented || b.typ == "moof"
+			if b == moov && i+1 < len(top) && (top[i+1].typ == "free" || top[i+1].typ == "skip") {
+				ml.free = &top[i+1]
+			}
+		}
+		_, mvex := findBox(kids, "mvex")
+		ml.fragmented = ml.fragmented || mvex
 	}
 	if mvhd, ok := findBox(kids, "mvhd"); ok && mvhd.end-mvhd.start >= 32 {
 		b, err := s.readFree(mvhd.start, 32)
@@ -131,8 +146,18 @@ func (s *state) readMP4() error {
 		return err
 	}
 	for _, it := range items {
-		if err := s.mp4Item(p, it); err != nil {
+		n := s.nfields
+		bad, err := s.mp4Item(p, it)
+		if err != nil {
 			return err
+		}
+		if ml != nil && it.typ != "covr" {
+			// An item none of whose values became a Field is kept
+			// as it is; one only partly read cannot be rewritten.
+			ml.bad = ml.bad || bad && s.nfields > n
+			if s.nfields == n {
+				ml.keep = append(ml.keep, it.hdr)
+			}
 		}
 	}
 	return nil
@@ -144,13 +169,16 @@ var mp4Keys = map[string]string{
 	"\xa9day": kDate, "\xa9gen": kGenre, "\xa9wrt": kComposer, "\xa9cmt": kComment,
 }
 
-func (s *state) mp4Item(p *part, it box) error {
+// mp4Item reads an ilst item. It reports bad when part of the item
+// could not be read: a value of a type it does not know, or a freeform
+// item's name.
+func (s *state) mp4Item(p *part, it box) (bad bool, err error) {
 	if it.typ == "covr" && s.opt.SkipPictures {
-		return nil
+		return false, nil
 	}
 	kids, err := s.boxes(it.start, it.end, 1<<10)
 	if err != nil {
-		return err
+		return false, err
 	}
 	key := strings.ReplaceAll(latin1([]byte(it.typ)), "\u00a9", "©")
 	if it.typ == "----" {
@@ -159,7 +187,7 @@ func (s *state) mp4Item(p *part, it box) error {
 			if (k.typ == "mean" || k.typ == "name") && k.end-k.start >= 4 && k.end-k.start <= 1024 {
 				b, err := s.read(k.start+4, k.end-k.start-4)
 				if err != nil {
-					return err
+					return false, err
 				}
 				if k.typ == "mean" {
 					mean = string(b)
@@ -168,15 +196,21 @@ func (s *state) mp4Item(p *part, it box) error {
 				}
 			}
 		}
+		bad = mean == "" || name == "" || strings.Contains(mean, ":") ||
+			!utf8.ValidString(mean) || !utf8.ValidString(name)
 		key = "----:" + strings.ToValidUTF8(mean, "") + ":" + strings.ToValidUTF8(name, "")
 	}
 	for _, k := range kids {
-		if k.typ != "data" || k.end-k.start < 8 {
+		if k.typ != "data" {
+			continue
+		}
+		if k.end-k.start < 8 {
+			bad = true
 			continue
 		}
 		b, err := s.read(k.start, k.end-k.start)
 		if err != nil {
-			return err
+			return false, err
 		}
 		typ := binary.BigEndian.Uint32(b) & 0xFFFFFF
 		b = b[8:]
@@ -191,7 +225,7 @@ func (s *state) mp4Item(p *part, it box) error {
 				mime = "image/bmp"
 			}
 			if err := s.picture(p, Picture{Type: PictureFrontCover, MIME: mime, Data: b}); err != nil {
-				return err
+				return false, err
 			}
 			continue
 		}
@@ -207,6 +241,7 @@ func (s *state) mp4Item(p *part, it box) error {
 			v = string(utf16.Decode(u))
 		case it.typ == "trkn" || it.typ == "disk":
 			if len(b) < 6 {
+				bad = true
 				continue
 			}
 			n, total := binary.BigEndian.Uint16(b[2:]), binary.BigEndian.Uint16(b[4:])
@@ -225,6 +260,7 @@ func (s *state) mp4Item(p *part, it box) error {
 			}
 			n := int(binary.BigEndian.Uint16(b))
 			if n < 1 || n > len(id3v1Genres) {
+				bad = true
 				continue
 			}
 			v = id3v1Genres[n-1]
@@ -238,10 +274,11 @@ func (s *state) mp4Item(p *part, it box) error {
 			n >>= 64 - 8*uint(len(b))
 			v = strconv.FormatInt(n, 10)
 		default:
+			bad = true
 			continue
 		}
 		if err := s.field(SourceMP4, key, v); err != nil {
-			return err
+			return false, err
 		}
 		if k := mp4Keys[it.typ]; k != "" {
 			p.add(k, v)
@@ -253,5 +290,5 @@ func (s *state) mp4Item(p *part, it box) error {
 			}
 		}
 	}
-	return nil
+	return bad, nil
 }

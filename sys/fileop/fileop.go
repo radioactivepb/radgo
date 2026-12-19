@@ -863,16 +863,17 @@ var windowsPaths = runtime.GOOS == "windows"
 // volume name (C:\x, C:x, \\server\share\x) is used as it is, and one
 // that starts with a separator but has no volume (\foo) is rooted on the
 // drive of the link, vol (filepath.VolumeName of its path), as Windows
-// resolves it (#455): neither may be joined onto the link's folder.
+// resolves it (#455): neither may be joined onto the link's folder. The
+// Windows rules are pure string logic, not filepath.VolumeName, so that
+// they give the same answer on every system (#562).
 func rootTarget(t, vol string, windows bool) (string, bool) {
 	if !windows {
 		return t, filepath.IsAbs(t)
 	}
 	sep := func(c byte) bool { return c == '\\' || c == '/' }
 	switch {
-	case filepath.VolumeName(t) != "",
-		len(t) >= 2 && t[1] == ':' && ('a' <= t[0]|0x20 && t[0]|0x20 <= 'z'),
-		len(t) >= 2 && sep(t[0]) && sep(t[1]):
+	case len(t) >= 2 && t[1] == ':' && ('a' <= t[0]|0x20 && t[0]|0x20 <= 'z'), // C:\x, C:x
+		len(t) >= 2 && sep(t[0]) && sep(t[1]): // \\server\share\x, \\?\C:\x
 		return t, true
 	case t != "" && sep(t[0]):
 		return vol + t, true

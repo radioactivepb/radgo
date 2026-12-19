@@ -913,6 +913,11 @@ func TestUIAPatternsOf(t *testing.T) {
 		{Node{Role: RoleTreeItem}, setOf(uiExpandCollapse)},
 		{Node{Role: RoleProgressBar, Value: &Value{}, States: Busy}, 0},
 		{Node{Role: RoleProgressBar, Value: &Value{}}, setOf(uiRangeValue)},
+		// Busy hides the value only of a progress bar (indeterminate), as
+		// on AT-SPI and macOS (#335).
+		{Node{Role: RoleSlider, Value: &Value{Min: 0, Max: 10, Step: 1, Now: 3}, States: Busy}, setOf(uiRangeValue)},
+		{Node{Role: RoleSpinButton, Value: &Value{}, States: Busy}, setOf(uiRangeValue)},
+		{Node{Role: RoleSplitPane, Value: &Value{}, States: Busy}, setOf(uiRangeValue)},
 		{Node{Role: RoleTextField, Text: &Text{}}, setOf(uiValue, uiText)},
 		{Node{Role: RolePassword}, setOf(uiValue)},
 		{Node{Role: RoleComboBox, States: HasPopup, Text: &Text{}}, setOf(uiExpandCollapse, uiValue)},

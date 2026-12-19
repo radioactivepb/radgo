@@ -59,16 +59,42 @@ func id3Family(ver byte) *family {
 			// "(" starts a genre reference; "((" escapes it.
 			return []Field{{Key: "TCON", Value: "(" + t.Genre}}
 		case g == gDate && ver == 3 && t.Date != "":
-			// ID3v2.3 stores the date as TYER "2019" plus TDAT "0504".
-			d := t.Date
-			if len(d) == 10 && d[4] == '-' && d[7] == '-' && digits(d[:4]+d[5:7]+d[8:]) && atoi(d[:4]) > 0 && atoi(d[5:7]+d[8:]) > 0 {
-				return []Field{{Key: "TYER", Value: d[:4]}, {Key: "TDAT", Value: d[8:] + d[5:7]}}
+			var out []Field
+			yr, dm, hm := id3v23Date(t.Date)
+			for _, kv := range [...][2]string{{"TYER", yr}, {"TDAT", dm}, {"TIME", hm}} {
+				if kv[1] != "" {
+					out = append(out, Field{Key: kv[0], Value: kv[1]})
+				}
 			}
-			return []Field{{Key: "TYER", Value: d}}
+			return out
 		}
 		return emit(g, t)
 	}
 	return f
+}
+
+// id3v23Date splits a date into the ID3v2.3 frames TYER ("2019"),
+// TDAT ("0504", DDMM) and TIME ("1030", HHMM): each one is set only
+// when the date has it in ISO 8601 form ("2019-04-05T10:30") and every
+// part before it is valid. A date whose year does not parse goes into
+// TYER whole, so that it still reads back.
+func id3v23Date(d string) (yr, dm, hm string) {
+	y := parseYear(d)
+	if y == 0 {
+		return d, "", ""
+	}
+	yr = fmt.Sprintf("%04d", y)
+	num := func(s string, lo, hi int) bool {
+		return len(s) == 2 && digits(s) && atoi(s) >= lo && atoi(s) <= hi
+	}
+	if len(d) < 10 || d[4] != '-' || d[7] != '-' || !num(d[5:7], 1, 12) || !num(d[8:10], 1, 31) {
+		return yr, "", ""
+	}
+	dm = d[8:10] + d[5:7]
+	if len(d) < 16 || (d[10] != 'T' && d[10] != ' ') || d[13] != ':' || !num(d[11:13], 0, 23) || !num(d[14:16], 0, 59) {
+		return yr, dm, ""
+	}
+	return yr, dm, d[11:13] + d[14:16]
 }
 
 func digits(s string) bool {
@@ -173,7 +199,7 @@ func (w *writer) id3Frames(ver byte, fields []Field) ([]byte, error) {
 				return nil, err
 			}
 			written["TXXX"] = true
-		case key == "COMM" || strings.HasPrefix(key, "COMM:") || key == "USLT":
+		case key == "COMM" || strings.HasPrefix(key, "COMM:") || key == "USLT" || strings.HasPrefix(key, "USLT:"):
 			id, desc := key[:4], ""
 			if len(key) > 5 {
 				desc = key[5:]
@@ -217,7 +243,7 @@ func (w *writer) id3Frames(ver byte, fields []Field) ([]byte, error) {
 			if old.ver != ver {
 				// An upgraded ID3v2.2 tag: frames do not carry over,
 				// except kept pictures.
-				if old.ver == 2 && f.id == "PIC" && f.decoded && w.opt.KeepPictures && len(f.raw) >= 5 {
+				if old.ver == 2 && f.id == "PIC" && f.decoded && w.keepPics && len(f.raw) >= 5 {
 					if err := frame("APIC", 0, picToAPIC(f.raw)); err != nil {
 						return nil, err
 					}
@@ -227,7 +253,7 @@ func (w *writer) id3Frames(ver byte, fields []Field) ([]byte, error) {
 			switch {
 			case f.flags&discard != 0:
 			case f.id == "APIC":
-				if w.opt.KeepPictures {
+				if w.keepPics {
 					if err := frame(f.id, w.rawFlags(f), f.raw); err != nil {
 						return nil, err
 					}

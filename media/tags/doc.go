@@ -88,5 +88,6 @@
 // ID3v2.2 only against hand-built tags from their specifications.
 // Writing is checked by reading the result back with this package (and
 // fuzzed); files it writes have not yet been checked with other taggers
-// or players. The API may still change.
+// or players, and WriteFile's atomic replace has not been run on a real
+// Windows machine. The API may still change.
 package tags

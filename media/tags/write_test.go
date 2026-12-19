@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radlib-go/v2/media"
 )
@@ -542,6 +543,7 @@ func FuzzWrite(f *testing.F) {
 		}
 		lim := &Options{MaxBytes: 1 << 20, MaxFields: 64, MaxPictures: 4}
 		opt := &WriteOptions{Limits: lim, KeepPictures: keep}
+		cur, _ := tagsRead(t, b, &Options{MaxBytes: lim.MaxBytes, MaxFields: lim.MaxFields, MaxPictures: lim.MaxPictures, SkipPictures: true})
 		// The file's own tags, changed.
 		if tg, err := tagsRead(t, b, lim); err == nil {
 			tg.Title = "Changed"
@@ -559,16 +561,498 @@ func FuzzWrite(f *testing.F) {
 		if err != nil {
 			return
 		}
-		tgt, _ := target(&want)
+		tgt, _ := target(&want, cur)
 		back, err := tagsRead(t, out, nil)
 		if err != nil {
 			t.Fatalf("written file unreadable: %v", err)
 		}
 		if back.Format == FormatMP3 || back.Format == FormatFLAC || back.Format == "" {
+			if len(back.Sources) > 0 && back.Sources[0] == SourceID3v23 {
+				// ID3v2.3 keeps only a date's year, day and month.
+				yr, dm, _ := id3v23Date(tgt.Date)
+				if tgt.Date = yr; dm != "" {
+					tgt.Date += "-" + dm[2:] + "-" + dm[:2]
+				}
+				tgt.Year = parseYear(tgt.Date)
+			}
 			tagsWriteCheck(t, back, tgt)
 			if !keep && !tagsWritePicsEqual(back.Pictures, want.Pictures) {
 				t.Fatalf("pictures %+v", back.Pictures)
 			}
 		}
 	})
+}
+
+// TestTagsWriteDateYear changes only Date, then only Year: the changed
+// one wins over the other, which still holds the file's value.
+func TestTagsWriteDateYear(t *testing.T) {
+	for _, name := range []string{"v23.mp3", "v24.mp3", "t.flac"} {
+		t.Run(name, func(t *testing.T) {
+			file := tagsFile(t, name)
+			tg := tagsMust(tagsRead(t, file, nil))
+			if tg.Date != "2019-04-05" || tg.Year != 2019 {
+				t.Fatalf("date %q year %d", tg.Date, tg.Year)
+			}
+			tg.Date = "2005-06-07" // Year still 2019
+			out, err := tagsWrite(t, file, tg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back := tagsMust(tagsRead(t, out, nil))
+			if back.Date != "2005-06-07" || back.Year != 2005 {
+				t.Errorf("date only: date %q year %d", back.Date, back.Year)
+			}
+			back.Year = 1990 // Date still 2005-06-07
+			out, err = tagsWrite(t, out, back, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back = tagsMust(tagsRead(t, out, nil))
+			if back.Date != "1990" || back.Year != 1990 {
+				t.Errorf("year only: date %q year %d", back.Date, back.Year)
+			}
+			// Date cleared and a new Year: that year.
+			back.Date, back.Year = "", 1980
+			out, err = tagsWrite(t, out, back, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := tagsMust(tagsRead(t, out, nil)); b.Date != "1980" || b.Year != 1980 {
+				t.Errorf("cleared date: date %q year %d", b.Date, b.Year)
+			}
+		})
+	}
+}
+
+// TestTagsWritePartialTag refuses to rewrite a tag Read had to stop
+// parsing in, which would lose the frames, items or comments after the
+// damage.
+func TestTagsWritePartialTag(t *testing.T) {
+	audio := tagsMP3Audio(t)
+	cover := tagsFile(t, "cover.png")
+	apic := tagsID3Frame(4, "APIC", 0, append([]byte("\x00image/png\x00\x03\x00"), cover...))
+	title := tagsID3Frame(4, "TIT2", 0, []byte("\x03T"))
+	oversized := []byte("TALB\x7f\x7f\x7f\x7f\x00\x00\x03A")
+	ext3 := append([]byte{0, 0, 0x10, 0}, tagsID3Frame(3, "TIT2", 0, []byte("\x00T"))...) // extended header past the end
+	ape := tagsAPE([][3]string{{"Title", "T", ""}, {"Album", "A", ""}})
+	binary.LittleEndian.PutUint32(ape[32+15:], 0xFFFF) // the second item's size
+	vc := tagsVorbisComments("TITLE=x", "ARTIST=y")
+	binary.LittleEndian.PutUint32(vc[4+4+4+4+7:], 0xFFFF) // the second comment's size
+	for _, c := range []struct {
+		name string
+		file []byte
+	}{
+		{"bad frame ID", slices.Concat(tagsID3Tag(4, 0, title, tagsID3Frame(4, "ab!?", 0, []byte("x")), apic), audio)},
+		{"oversized frame", slices.Concat(tagsID3Tag(4, 0, title, oversized, apic), audio)},
+		{"bad extended header", slices.Concat(tagsID3Tag(3, 0x40, ext3), audio)},
+		{"ape item", slices.Concat(audio, ape)},
+		{"vorbis comment", tagsWriteFLAC(t, vc)},
+		{"vorbis vendor", tagsWriteFLAC(t, []byte{0xFF, 0, 0, 0, 1, 2, 3, 4, 5})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tg, err := tagsRead(t, c.file, nil)
+			if err != nil {
+				t.Fatalf("read: %v", err)
+			}
+			tg.Title = "New"
+			if _, err := tagsWrite(t, c.file, tg, nil); !errors.Is(err, ErrFormat) {
+				t.Errorf("write: %v", err)
+			}
+		})
+	}
+	// The same tags undamaged can be written.
+	for _, file := range [][]byte{slices.Concat(tagsID3Tag(4, 0, title, apic), audio),
+		slices.Concat(audio, tagsAPE([][3]string{{"Title", "T", ""}, {"Album", "A", ""}})),
+		tagsWriteFLAC(t, tagsVorbisComments("TITLE=x", "ARTIST=y"))} {
+		tg := tagsMust(tagsRead(t, file, nil))
+		if _, err := tagsWrite(t, file, tg, nil); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// TestTagsWriteUnusedID3 leaves an MP3 whose ID3v2 tag Read skipped
+// alone instead of replacing the tag.
+func TestTagsWriteUnusedID3(t *testing.T) {
+	audio := tagsMP3Audio(t)
+	v25 := tagsID3Tag(5, 0, []byte("TIT2\x00\x00\x00\x02\x00\x00\x03x"))
+	v22c := tagsID3Tag(2, 0x40, []byte("TT2\x00\x00\x02\x00x"))
+	for name, tag := range map[string][]byte{"v2.5": v25, "compressed v2.2": v22c} {
+		file := slices.Concat(tag, audio)
+		tg := tagsMust(tagsRead(t, file, nil))
+		if tg.Format != FormatMP3 {
+			t.Fatalf("%s: format %q", name, tg.Format)
+		}
+		tg.Title = "New"
+		if _, err := tagsWrite(t, file, tg, nil); !errors.Is(err, ErrWriteUnsupported) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestTagsWriteDiscardFrames drops the frames marked to be discarded
+// when the tag changes, in ID3v2.3 (0x8000) and 2.4 (0x4000), and keeps
+// the others.
+func TestTagsWriteDiscardFrames(t *testing.T) {
+	for _, c := range []struct {
+		ver  byte
+		flag uint16
+	}{{3, 0x8000}, {4, 0x4000}} {
+		keep := tagsID3Frame(c.ver, "PRIV", 0, []byte("owner\x00data"))
+		gone := tagsID3Frame(c.ver, "PRIV", c.flag, []byte("other\x00gone"))
+		file := slices.Concat(tagsID3Tag(c.ver, 0, tagsID3Frame(c.ver, "TIT2", 0, []byte("\x00x")), keep, gone), tagsMP3Audio(t))
+		tg := tagsMust(tagsRead(t, file, nil))
+		tg.Title = "y"
+		out, err := tagsWrite(t, file, tg, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(out, keep) || bytes.Contains(out, []byte("other\x00gone")) {
+			t.Errorf("ID3v2.%d: kept frame lost or discarded frame kept", c.ver)
+		}
+	}
+}
+
+// tagsWriteID3Frame returns the data of the first frame id in the
+// ID3v2 tag of file, with its flags undone.
+func tagsWriteID3Frame(t *testing.T, file []byte, id string) ([]byte, uint16) {
+	t.Helper()
+	s := newState(bytes.NewReader(file), int64(len(file)), nil)
+	s.lay = &layout{v1: -1}
+	if err := s.run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range s.lay.id3.frames {
+		if f.id == id {
+			data, ok, err := s.frameData(s.lay.id3.ver, f.flags, file[5], f.raw)
+			if err != nil || !ok {
+				t.Fatalf("%s: %v %v", id, ok, err)
+			}
+			return data, f.flags
+		}
+	}
+	t.Fatalf("no %s frame", id)
+	return nil, 0
+}
+
+// TestTagsWriteUnsyncFrames keeps a frame of an ID3v2.4 tag that was
+// unsynchronised as a whole: the new tag is not, so the frame is marked
+// unsynchronised itself and reads back byte for byte.
+func TestTagsWriteUnsyncFrames(t *testing.T) {
+	data := []byte("owner\x00\xFF\x00\xFF\xE0z")
+	stored := bytes.ReplaceAll(data, []byte{0xFF}, []byte{0xFF, 0})
+	file := slices.Concat(tagsID3Tag(4, 0x80, tagsID3Frame(4, "TIT2", 0, []byte("\x03x")), tagsID3Frame(4, "PRIV", 0, stored)), tagsMP3Audio(t))
+	if got, _ := tagsWriteID3Frame(t, file, "PRIV"); !bytes.Equal(got, data) {
+		t.Fatalf("input PRIV %q", got)
+	}
+	tg := tagsMust(tagsRead(t, file, nil))
+	tg.Title = "y"
+	out, err := tagsWrite(t, file, tg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out[5]&0x80 != 0 {
+		t.Fatal("new tag unsynchronised")
+	}
+	got, flags := tagsWriteID3Frame(t, out, "PRIV")
+	if !bytes.Equal(got, data) || flags&0x0002 == 0 {
+		t.Errorf("PRIV %q, flags %#x", got, flags)
+	}
+	if b := tagsMust(tagsRead(t, out, nil)); b.Title != "y" {
+		t.Errorf("title %q", b.Title)
+	}
+}
+
+// TestTagsWriteOverlap refuses a file whose tags overlap: here an APEv2
+// tag inside the padding of an ID3v2 tag that runs to the end.
+func TestTagsWriteOverlap(t *testing.T) {
+	ape := tagsAPE([][3]string{{"Album", "A", ""}})
+	body := slices.Concat(tagsID3Frame(4, "TIT2", 0, []byte("\x03x")), make([]byte, 64), ape)
+	n := len(body)
+	file := append([]byte{'I', 'D', '3', 4, 0, 0, byte(n >> 21 & 0x7f), byte(n >> 14 & 0x7f), byte(n >> 7 & 0x7f), byte(n & 0x7f)}, body...)
+	tg := tagsMust(tagsRead(t, file, nil))
+	if len(tg.Sources) != 2 {
+		t.Fatalf("sources %v", tg.Sources)
+	}
+	tg.Title = "y"
+	if _, err := tagsWrite(t, file, tg, nil); !errors.Is(err, ErrFormat) {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestTagsWriteStaleDates rewrites date frames of the other ID3v2
+// version: TYER and TDAT in an ID3v2.4 tag become TDRC, and TDRC in an
+// ID3v2.3 tag becomes TYER and TDAT, even when the date is unchanged.
+func TestTagsWriteStaleDates(t *testing.T) {
+	audio := tagsMP3Audio(t)
+	v24 := slices.Concat(tagsID3Tag(4, 0, tagsID3Frame(4, "TIT2", 0, []byte("\x03x")),
+		tagsID3Frame(4, "TYER", 0, []byte("\x032019")), tagsID3Frame(4, "TDAT", 0, []byte("\x030504"))), audio)
+	v23 := slices.Concat(tagsID3Tag(3, 0, tagsID3Frame(3, "TIT2", 0, []byte("\x00x")),
+		tagsID3Frame(3, "TDRC", 0, []byte("\x002019-04-05"))), audio)
+	// With the date also in the version's own frames, first, the
+	// summary is unchanged and only the stale frames go.
+	v24mixed := slices.Concat(tagsID3Tag(4, 0, tagsID3Frame(4, "TIT2", 0, []byte("\x03x")),
+		tagsID3Frame(4, "TDRC", 0, []byte("\x032019-04-05")), tagsID3Frame(4, "TYER", 0, []byte("\x032019"))), audio)
+	v23mixed := slices.Concat(tagsID3Tag(3, 0, tagsID3Frame(3, "TIT2", 0, []byte("\x00x")),
+		tagsID3Frame(3, "TYER", 0, []byte("\x002019")), tagsID3Frame(3, "TDRC", 0, []byte("\x002019"))), audio)
+	for _, c := range []struct {
+		name      string
+		file      []byte
+		date      string
+		want, not []string
+	}{
+		{"v2.4", v24, "2019-04-05", []string{"TDRC"}, []string{"TYER", "TDAT"}},
+		{"v2.3", v23, "2019-04-05", []string{"TYER", "TDAT"}, []string{"TDRC"}},
+		{"v2.4 mixed", v24mixed, "2019-04-05", []string{"TDRC"}, []string{"TYER"}},
+		{"v2.3 mixed", v23mixed, "2019", []string{"TYER"}, []string{"TDRC"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tg := tagsMust(tagsRead(t, c.file, nil))
+			if tg.Date != c.date {
+				t.Fatalf("date %q", tg.Date)
+			}
+			tg.Title = "y"
+			out, err := tagsWrite(t, c.file, tg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back := tagsMust(tagsRead(t, out, nil))
+			keys := map[string]bool{}
+			for _, f := range back.Fields {
+				keys[f.Key] = true
+			}
+			for _, k := range c.want {
+				if !keys[k] {
+					t.Errorf("no %s: %v", k, back.Fields)
+				}
+			}
+			for _, k := range c.not {
+				if keys[k] {
+					t.Errorf("%s kept: %v", k, back.Fields)
+				}
+			}
+			if back.Date != c.date {
+				t.Errorf("date %q", back.Date)
+			}
+		})
+	}
+}
+
+// TestTagsWriteSlack rewrites a tag with more than 1 MiB to spare
+// instead of keeping the space, and keeps a tag with less in place.
+func TestTagsWriteSlack(t *testing.T) {
+	audio := tagsMP3Audio(t)
+	title := tagsID3Frame(4, "TIT2", 0, []byte("\x03x"))
+	for _, c := range []struct {
+		pad     int
+		inPlace bool
+	}{{maxSlack + 1000, false}, {maxSlack - 1000, true}} {
+		body := append(slices.Clone(title), make([]byte, c.pad)...)
+		n := len(body)
+		file := slices.Concat([]byte{'I', 'D', '3', 4, 0, 0, byte(n >> 21 & 0x7f), byte(n >> 14 & 0x7f), byte(n >> 7 & 0x7f), byte(n & 0x7f)}, body, audio)
+		tg := tagsMust(tagsRead(t, file, nil))
+		tg.Title = "y"
+		out, err := tagsWrite(t, file, tg, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 10 + len(title) + DefaultPadding + len(audio)
+		if c.inPlace {
+			want = len(file)
+		}
+		if len(out) != want {
+			t.Errorf("padding %d: %d bytes, want %d", c.pad, len(out), want)
+		}
+	}
+}
+
+// TestTagsWriteOwnOddValues writes back, unchanged, raw values Write
+// would refuse from the caller: odd Vorbis and APEv2 keys and a NUL in
+// a value. A changed or added one is refused.
+func TestTagsWriteOwnOddValues(t *testing.T) {
+	ape := tagsAPE([][3]string{{"Title", "T", ""}, {"X", "short key", ""}, {"Ünï", "non-ASCII key", ""}})
+	files := map[string][]byte{
+		"flac": tagsWriteFLAC(t, tagsVorbisComments("TITLE=x", "ÄRTIST~=odd key", "NOTE=a\x00b", "=empty key")),
+		"ape":  slices.Concat(tagsMP3Audio(t), ape),
+	}
+	for name, file := range files {
+		t.Run(name, func(t *testing.T) {
+			tg := tagsMust(tagsRead(t, file, nil))
+			out, err := tagsWrite(t, file, tg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back := tagsMust(tagsRead(t, out, nil))
+			own := slices.DeleteFunc(slices.Clone(back.Fields), func(f Field) bool { return f.Source == SourceID3v24 })
+			if !slices.Equal(own, tg.Fields) {
+				t.Errorf("fields\n got  %q\n want %q", back.Fields, tg.Fields)
+			}
+			// Changed, the odd value is the caller's and refused.
+			for i, f := range tg.Fields {
+				if f.Key == "NOTE" || f.Key == "X" {
+					tg.Fields[i].Value += " changed"
+					if f.Key == "NOTE" {
+						tg.Fields[i].Key = "NOTE~ü"
+					}
+				}
+			}
+			if _, err := tagsWrite(t, file, tg, nil); !errors.Is(err, ErrInvalid) {
+				t.Errorf("changed odd value: %v", err)
+			}
+		})
+	}
+}
+
+// TestTagsWriteUSLT keeps the lyrics' content descriptor and language.
+func TestTagsWriteUSLT(t *testing.T) {
+	uslt := tagsID3Frame(4, "USLT", 0, []byte("\x03engverse 1\x00la la"))
+	file := slices.Concat(tagsID3Tag(4, 0, tagsID3Frame(4, "TIT2", 0, []byte("\x03x")), uslt), tagsMP3Audio(t))
+	tg := tagsMust(tagsRead(t, file, nil))
+	if v, ok := tg.Get("USLT:verse 1"); !ok || v != "la la" {
+		t.Fatalf("read: %q %v", v, ok)
+	}
+	tg.Title = "y"
+	out, err := tagsWrite(t, file, tg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, uslt) {
+		t.Error("USLT frame changed")
+	}
+	if v, ok := tagsMust(tagsRead(t, out, nil)).Get("USLT:verse 1"); !ok || v != "la la" {
+		t.Errorf("read back: %q %v", v, ok)
+	}
+}
+
+// TestTagsWriteSkippedPictures keeps the pictures of a file whose tags
+// were read with SkipPictures, unless the caller set Pictures.
+func TestTagsWriteSkippedPictures(t *testing.T) {
+	cover := tagsFile(t, "cover.png")
+	apic := tagsID3Frame(4, "APIC", 0, append([]byte("\x00image/png\x00\x03\x00"), cover...))
+	files := map[string][]byte{
+		"mp3":  slices.Concat(tagsID3Tag(4, 0, tagsID3Frame(4, "TIT2", 0, []byte("\x03x")), apic), tagsMP3Audio(t)),
+		"flac": tagsFile(t, "t.flac"),
+	}
+	for name, file := range files {
+		t.Run(name, func(t *testing.T) {
+			pics := tagsMust(tagsRead(t, file, nil)).Pictures
+			if len(pics) == 0 {
+				t.Fatal("no pictures")
+			}
+			tg := tagsMust(tagsRead(t, file, &Options{SkipPictures: true}))
+			tg.Title = "y"
+			out, err := tagsWrite(t, file, tg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := tagsMust(tagsRead(t, out, nil)); b.Title != "y" || !tagsWritePicsEqual(b.Pictures, pics) {
+				t.Errorf("pictures lost: %d", len(b.Pictures))
+			}
+			// Pictures set: they replace the file's.
+			tg.Pictures = []Picture{{Type: PictureBackCover, MIME: "image/png", Data: []byte("\x89PNG\r\n\x1a\nx")}}
+			out, err = tagsWrite(t, file, tg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := tagsMust(tagsRead(t, out, nil)); !tagsWritePicsEqual(b.Pictures, tg.Pictures) {
+				t.Errorf("pictures %d", len(b.Pictures))
+			}
+		})
+	}
+}
+
+// TestTagsWriteID3v23Dates writes dates ID3v2.3 cannot hold whole.
+func TestTagsWriteID3v23Dates(t *testing.T) {
+	file := slices.Concat(tagsID3Tag(3, 0, tagsID3Frame(3, "TIT2", 0, []byte("\x00x"))), tagsMP3Audio(t))
+	for _, c := range []struct {
+		date, tyer, tdat, time, back string
+	}{
+		{"2019-04-05T10:30:00", "2019", "0504", "1030", "2019-04-05"},
+		{"2019-04-05 25:00", "2019", "0504", "", "2019-04-05"},
+		{"2019-04", "2019", "", "", "2019"},
+		{"2019-13-05", "2019", "", "", "2019"},
+		{"2019 or so", "2019", "", "", "2019"},
+		{"spring", "spring", "", "", "spring"},
+	} {
+		tg := tagsMust(tagsRead(t, file, nil))
+		tg.Date, tg.Year = c.date, parseYear(c.date)
+		out, err := tagsWrite(t, file, tg, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back := tagsMust(tagsRead(t, out, nil))
+		for _, kv := range [][2]string{{"TYER", c.tyer}, {"TDAT", c.tdat}, {"TIME", c.time}} {
+			if v, _ := back.Get(kv[0]); v != kv[1] {
+				t.Errorf("%q: %s %q, want %q", c.date, kv[0], v, kv[1])
+			}
+		}
+		if back.Date != c.back {
+			t.Errorf("%q: read back %q", c.date, back.Date)
+		}
+		// Changing the date again leaves no stale TIME behind.
+		back.Date, back.Year = "2001", 2001
+		out, err = tagsWrite(t, out, back, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := tagsMust(tagsRead(t, out, nil)).Get("TIME"); ok {
+			t.Errorf("%q: stale TIME %q", c.date, v)
+		}
+	}
+}
+
+// TestTagsWriteAPEReadOnly keeps the read-only flag of APEv2 text items.
+func TestTagsWriteAPEReadOnly(t *testing.T) {
+	ape := tagsAPE([][3]string{{"Title", "T", ""}, {"Album", "A", ""}})
+	ape[32+4] |= 1 // Title is read-only
+	file := slices.Concat(tagsMP3Audio(t), ape)
+	tg := tagsMust(tagsRead(t, file, nil))
+	tg.Title, tg.Album = "New", "New Album"
+	out, err := tagsWrite(t, file, tg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newState(bytes.NewReader(out), int64(len(out)), nil)
+	s.lay = &layout{v1: -1}
+	if err := s.run(); err != nil {
+		t.Fatal(err)
+	}
+	flags := map[string]uint32{}
+	for _, it := range s.lay.ape.items {
+		flags[it.key] = it.flags
+	}
+	if flags["Title"] != 1 || flags["Album"] != 0 {
+		t.Errorf("flags %v", flags)
+	}
+}
+
+// TestTagsWriteFileUnchanged writes nothing, and leaves the modification
+// time alone, when the tags are the same.
+func TestTagsWriteFileUnchanged(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "a.mp3")
+	if err := os.WriteFile(name, tagsFile(t, "v24.mp3"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tg := tagsMust(ReadFile(name, nil))
+	if err := WriteFile(name, tg, nil); err != nil { // canonical form
+		t.Fatal(err)
+	}
+	old := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	if err := os.Chtimes(name, old, old); err != nil {
+		t.Fatal(err)
+	}
+	tg = tagsMust(ReadFile(name, nil))
+	if err := WriteFile(name, tg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(name); !st.ModTime().Equal(old) {
+		t.Errorf("modified at %v", st.ModTime())
+	}
+	tg.Title = "Changed"
+	if err := WriteFile(name, tg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(name); st.ModTime().Equal(old) {
+		t.Error("changed file kept its time")
+	}
 }

@@ -12,12 +12,23 @@ import (
 // vorbisComments parses a Vorbis comment block (vendor string, count,
 // KEY=value entries; no framing bit) into p.
 func (s *state) vorbisComments(p *part, b []byte) error {
-	if len(b) < 8 {
+	// bad marks a block Write cannot rewrite without losing what Read
+	// could not parse.
+	bad := func() error {
+		if s.lay != nil {
+			s.lay.vorbisBad = true
+		}
 		return nil
+	}
+	if len(b) == 0 {
+		return nil
+	}
+	if len(b) < 8 {
+		return bad()
 	}
 	n := int(binary.LittleEndian.Uint32(b))
 	if n > len(b)-8 {
-		return nil
+		return bad()
 	}
 	if s.lay != nil {
 		s.lay.vendor = string(b[4 : 4+n])
@@ -34,6 +45,7 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 		n := int64(binary.LittleEndian.Uint32(b))
 		b = b[4:]
 		if n > int64(len(b)) {
+			bad()
 			break
 		}
 		kv := string(b[:n])

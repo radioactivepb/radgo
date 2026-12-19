@@ -132,14 +132,25 @@ func (a *applier) search(p prepared, expected, lo, fuzzFrom, fuzzTo int) (pl pla
 				return place{n - len(old), top, bot, fuzz}, true, false
 			}
 		default:
-			for d := 0; first+d <= hi || first-d >= lo; d++ {
-				if a.o.NoOffset && d > 0 {
-					break
+			if a.o.NoOffset {
+				if try(first) {
+					return place{first, top, bot, fuzz}, true, false
 				}
-				if try(first + d) {
+				break
+			}
+			// Only lines [low, hi] can start the hunk. Search outward from
+			// first, starting at the first distance that reaches that
+			// range: the header's line number can be far past the text
+			// (up to 2^30), and the distances in between would each cost
+			// a loop turn but no work (#567). The bounds are compared as
+			// distances so first+d cannot overflow on 32-bit systems.
+			low := max(lo, 0) + top
+			up, down := hi-first, first-low // farthest d on each side
+			for d := max(0, -up, -down); d <= up || d <= down; d++ {
+				if d <= up && try(first+d) {
 					return place{first + d, top, bot, fuzz}, true, false
 				}
-				if d > 0 && try(first-d) {
+				if d > 0 && d <= down && try(first-d) {
 					return place{first - d, top, bot, fuzz}, true, false
 				}
 				if a.work < 0 {

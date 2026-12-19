@@ -35,6 +35,9 @@ func TestKeepStatePositionRestore(t *testing.T) {
 	if fw.x != 2000 || fw.y != 100 || fw.sets != 1 {
 		t.Fatalf("moved to %d, %d (%d sets), want 2000, 100", fw.x, fw.y, fw.sets)
 	}
+	if fw.setOn.Name != "HDMI-1" {
+		t.Errorf("moved on monitor %q, want HDMI-1", fw.setOn.Name)
+	}
 	fw.mon = ms[1]
 	if got := k.State().Window; got != saved {
 		t.Errorf("State %+v, want %+v", got, saved)
@@ -133,5 +136,43 @@ func TestKeepStatePositionMaximized(t *testing.T) {
 	want := SavedWindow{Width: 800, Height: 600, Maximized: true, Positioned: true, X: 2100, Y: 150, Monitor: "HDMI-1"}
 	if got := k.State().Window; got != want {
 		t.Errorf("resize before state: %+v, want %+v", got, want)
+	}
+}
+
+// On Windows the logical rectangles of monitors with different scales
+// can overlap: here HDMI-1 (scale 2, from device pixel 1920) starts at
+// logical x 960, inside DP-1. The keeper names the saved monitor when it
+// moves the window, so the backend converts with that monitor's scale.
+func TestKeepStatePositionMixedScaleNamesMonitor(t *testing.T) {
+	ms := []window.Monitor{
+		{Name: "DP-1", Bounds: gfx.Rect{W: 1920, H: 1080}, WorkArea: gfx.Rect{W: 1920, H: 1040}, Scale: 1, Primary: true},
+		{Name: "HDMI-1", Bounds: gfx.Rect{X: 960, W: 1280, H: 720}, WorkArea: gfx.Rect{X: 960, W: 1280, H: 700}, Scale: 2},
+	}
+	fw := &keepFakeWindow{w: 640, h: 480, posOK: true, mon: ms[0], monOK: true}
+	keepStatePosAttach(t, SavedWindow{Width: 640, Height: 480, Positioned: true, X: 1000, Y: 100, Monitor: "HDMI-1"}, fw, ms)
+	if fw.x != 1000 || fw.y != 100 || fw.setOn.Name != "HDMI-1" || fw.setOn.Scale != 2 {
+		t.Errorf("moved to %d, %d on %q (scale %v), want 1000, 100 on HDMI-1 (scale 2)", fw.x, fw.y, fw.setOn.Name, fw.setOn.Scale)
+	}
+}
+
+// A frame whose top left lies just outside the work area, as Windows'
+// invisible resize border puts a window snapped to the edge, is restored
+// where it was rather than shifted by the border; further out it is
+// clamped.
+func TestKeepStatePositionFrameBorderKept(t *testing.T) {
+	ms := keepStatePosMonitors()
+	for _, c := range []struct {
+		x, y, wx, wy int
+	}{
+		{-7, 23, -7, 23},
+		{-8, 22, -8, 22},
+		{-40, 0, 0, 30},
+		{-9, 21, 0, 30},
+	} {
+		fw := &keepFakeWindow{w: 640, h: 480, posOK: true}
+		keepStatePosAttach(t, SavedWindow{Width: 640, Height: 480, Positioned: true, X: c.x, Y: c.y, Monitor: "DP-1"}, fw, ms)
+		if fw.x != c.wx || fw.y != c.wy {
+			t.Errorf("saved %d, %d: moved to %d, %d, want %d, %d", c.x, c.y, fw.x, fw.y, c.wx, c.wy)
+		}
 	}
 }

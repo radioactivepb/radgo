@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/screenpos"
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
@@ -125,7 +126,9 @@ func (s SavedWindow) Apply(o *window.Options) {
 // first), else on the monitor the window overlaps most; it is moved as
 // little as needed to bring the window's top left, and as much of the
 // window as fits, inside that monitor's work area, so a window saved on
-// a monitor that has since shrunk or moved stays reachable. A position
+// a monitor that has since shrunk or moved stays reachable (a top left
+// up to frameSlack outside it, as Windows' invisible frame border puts
+// it, is kept). A position
 // on no current monitor, with no monitor of the saved name, is dropped.
 func (s SavedWindow) placement(w, h int, ms []window.Monitor) (x, y int, m window.Monitor, ok bool) {
 	if !s.Positioned || len(s.Monitor) > MaxSavedMonitorName ||
@@ -162,10 +165,25 @@ func (s SavedWindow) placement(w, h int, ms []window.Monitor) (x, y int, m windo
 	wa := target.WorkArea
 	clamp := func(v int, lo, size, span float64) int {
 		hi := lo + size - min(span, size)
-		return int(math.Round(min(max(float64(v), lo), hi)))
+		// The frame's top left may lie a little outside the work area
+		// without the visible window doing so: Windows 10 and later
+		// count an invisible resize border of about 7 device pixels,
+		// so a window snapped to the left edge reports x = -7/scale.
+		// Leave such a position alone, or each restore would shift
+		// the window by the border; one further out goes to the edge.
+		f := float64(v)
+		if f < lo && f >= lo-frameSlack && lo <= hi {
+			return v
+		}
+		return int(math.Round(min(max(f, lo), hi)))
 	}
 	return clamp(s.X, wa.X, wa.W, r.W), clamp(s.Y, wa.Y, wa.H, r.H), *target, true
 }
+
+// frameSlack is how far, in logical pixels, a saved frame's top left
+// may lie above or left of the work area and still be restored as it
+// is (Windows' invisible resize border is 7 device pixels wide).
+const frameSlack = 8
 
 // overlap returns the area a and b share.
 func overlap(a, b gfx.Rect) float64 {
@@ -191,7 +209,16 @@ type keptWindow interface {
 	SetFullscreen(bool)
 	Monitor() (window.Monitor, bool)
 	ScreenPosition() (x, y int, ok bool)
-	SetScreenPosition(x, y int) bool
+	// setScreenPositionOn is window.Window.SetScreenPosition for a
+	// position on monitor m (see internal/screenpos).
+	setScreenPositionOn(x, y int, m window.Monitor) bool
+}
+
+// keptWin is a *window.Window as a keptWindow.
+type keptWin struct{ *window.Window }
+
+func (w keptWin) setScreenPositionOn(x, y int, m window.Monitor) bool {
+	return screenpos.SetOn != nil && screenpos.SetOn(w.Window, m, x, y)
 }
 
 // StateKeeper restores a SavedState to a window and to widgets the app
@@ -286,7 +313,7 @@ func (k *StateKeeper) Window(r *Root) {
 		ms, _ := w.App().Monitors()
 		return ms
 	}
-	k.attachWindow(r, w)
+	k.attachWindow(r, keptWin{w})
 }
 
 func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
@@ -321,7 +348,7 @@ func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
 		}
 		k.normalW, k.normalH = width, height
 	}
-	if placed && !w.SetScreenPosition(x, y) {
+	if placed && !w.setScreenPositionOn(x, y, target) {
 		placed = false
 	}
 	k.windowChanged(false)

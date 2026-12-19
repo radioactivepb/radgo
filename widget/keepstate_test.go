@@ -25,10 +25,12 @@ type keepFakeWindow struct {
 	monOK   bool
 	sizeSet int
 	// pos is the frame's top left when posOK (not on Wayland); sets
-	// counts SetScreenPosition calls.
+	// counts SetScreenPosition calls and setOn is the last one's
+	// monitor.
 	x, y  int
 	posOK bool
 	sets  int
+	setOn window.Monitor
 }
 
 func (f *keepFakeWindow) Size() (int, int)                 { return f.w, f.h }
@@ -38,11 +40,11 @@ func (f *keepFakeWindow) SetMaximized(on bool)             { f.state.Maximized =
 func (f *keepFakeWindow) SetFullscreen(on bool)            { f.state.Fullscreen = on }
 func (f *keepFakeWindow) Monitor() (window.Monitor, bool)  { return f.mon, f.monOK }
 func (f *keepFakeWindow) ScreenPosition() (int, int, bool) { return f.x, f.y, f.posOK }
-func (f *keepFakeWindow) SetScreenPosition(x, y int) bool {
+func (f *keepFakeWindow) setScreenPositionOn(x, y int, m window.Monitor) bool {
 	if !f.posOK {
 		return false
 	}
-	f.x, f.y = x, y
+	f.x, f.y, f.setOn = x, y, m
 	f.sets++
 	return true
 }

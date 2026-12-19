@@ -29,6 +29,7 @@ func TestStructSizes(t *testing.T) {
 		{"MINMAXINFO", unsafe.Sizeof(MinMaxInfo{}), 40},
 		{"TRACKMOUSEEVENT", unsafe.Sizeof(TrackMouseEvent{}), pick(16, 24)},
 		{"WINDOWPLACEMENT", unsafe.Sizeof(WindowPlacement{}), 44},
+		{"FLASHWINFO", unsafe.Sizeof(FlashWInfo{}), pick(20, 32)},
 		{"MONITORINFO", unsafe.Sizeof(MonitorInfo{}), 40},
 		{"PAINTSTRUCT", unsafe.Sizeof(PaintStruct{}), pick(64, 72)},
 		{"BLENDFUNCTION", unsafe.Sizeof(BlendFunction{}), 4},

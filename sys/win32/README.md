@@ -159,6 +159,7 @@ func main() {
 - [type BrowseInfo](<#BrowseInfo>)
 - [type CandidateForm](<#CandidateForm>)
 - [type CompositionForm](<#CompositionForm>)
+- [type FlashWInfo](<#FlashWInfo>)
 - [type GUID](<#GUID>)
 - [type HBITMAP](<#HBITMAP>)
 - [type HBRUSH](<#HBRUSH>)
@@ -603,6 +604,19 @@ const (
     TME_LEAVE     = 0x00000002
     TME_NONCLIENT = 0x00000010
     TME_CANCEL    = 0x80000000
+)
+```
+
+<a name="FLASHW_STOP"></a>FlashWindowEx flags (FLASHW\_\*).
+
+```go
+const (
+    FLASHW_STOP      = 0x0 // stop flashing and restore the window
+    FLASHW_CAPTION   = 0x1 // flash the caption
+    FLASHW_TRAY      = 0x2 // flash the task bar button
+    FLASHW_ALL       = 0x3 // FLASHW_CAPTION | FLASHW_TRAY
+    FLASHW_TIMER     = 0x4 // flash until FLASHW_STOP
+    FLASHW_TIMERNOFG = 0xC // flash until the window comes to the foreground
 )
 ```
 
@@ -1068,6 +1082,21 @@ type CompositionForm struct {
     Style      uint32
     CurrentPos Point
     Area       Rect
+}
+```
+
+<a name="FlashWInfo"></a>
+## type FlashWInfo
+
+FlashWInfo is FLASHWINFO. FlashWindowEx sets Size.
+
+```go
+type FlashWInfo struct {
+    Size    uint32
+    Window  HWND
+    Flags   uint32
+    Count   uint32
+    Timeout uint32
 }
 ```
 

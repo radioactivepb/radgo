@@ -509,9 +509,10 @@ func Start(cmd *exec.Cmd) (*Group, error) {
 		g.head = Process{PID: cmd.Process.Pid}
 	}
 	go func() {
-		g.waitErr = cmd.Wait()
+		err := cmd.Wait()
+		g.reaped() // before done: Stop after Wait must see the members
+		g.waitErr = err
 		close(g.done)
-		g.reaped()
 	}()
 	return g, nil
 }
@@ -543,9 +544,11 @@ func (g *Group) Wait(ctx context.Context) error {
 // A grace of zero forces at once. It returns nil when all are gone, or
 // an error wrapping ctx.Err() if ctx ends first. Stopping a group whose
 // processes have all ended returns nil. On Linux and macOS, once the head
-// has been reaped and no process is left in its process group, the group
-// is over for good: Stop and Kill signal nothing, even after the group
-// ID has been reused by an unrelated group.
+// has been reaped, the members are the processes that were in its
+// process group up to then, and what they start in turn: an unrelated
+// group that later gets the same group ID is left alone. A member's child
+// started after the head was reaped is missed if its parent has ended
+// before Stop or Kill looks.
 func (g *Group) Stop(ctx context.Context, grace time.Duration) error {
 	if err := g.check(); err != nil {
 		return err

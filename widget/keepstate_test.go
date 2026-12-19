@@ -419,3 +419,16 @@ func TestKeepStateTableHidden(t *testing.T) {
 		}
 	}
 }
+
+// #330: a saved size over window's 16384 cap is not restored.
+func TestSavedWindowApplyCap330(t *testing.T) {
+	o := window.Options{Width: 640, Height: 480}
+	SavedWindow{Width: 16385, Height: 900}.Apply(&o)
+	if o.Width != 640 || o.Height != 480 {
+		t.Errorf("a 16385 wide saved window was applied: %dx%d", o.Width, o.Height)
+	}
+	SavedWindow{Width: 16384, Height: 900}.Apply(&o)
+	if o.Width != 16384 || o.Height != 900 {
+		t.Errorf("a 16384 wide saved window was not applied: %dx%d", o.Width, o.Height)
+	}
+}

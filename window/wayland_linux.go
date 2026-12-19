@@ -541,7 +541,7 @@ func (ww *wlWindow) updateScale() {
 	if s != ww.w.scale {
 		w := ww.w
 		w.scale = s
-		if nw, nh := ww.fitScale(w.width, w.height, s); ww.top != nil && (nw != w.width || nh != w.height) {
+		if nw, nh := ww.fitScale(w.width, w.height, s); ww.top != nil && (nw < w.width || nh < w.height) { // only shrinks
 			w.width, w.height = nw, nh
 			m := ww.marginW()
 			ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(nw), int32(nh+ww.titleH()))

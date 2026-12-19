@@ -129,8 +129,9 @@ func (w *Window) Monitor() (m Monitor, ok bool) {
 }
 
 // SetSize asks for the window's content to be width by height logical
-// units, clamped to its size limits (Options and SetMinSize/SetMaxSize)
-// and to at least 1. It is a request: while the window is maximized,
+// units, clamped to its size limits (Options and SetMinSize/SetMaxSize),
+// to at least 1 and to at most 16384 (see Options for Wayland's
+// smaller device-pixel limit). It is a request: while the window is maximized,
 // fullscreen or tiled the window manager keeps the size it chose (on
 // Wayland the request is dropped then, as xdg-shell requires), and it
 // may refuse at any time. A ResizeEvent reports the size the window got.
@@ -141,6 +142,7 @@ func (w *Window) SetSize(width, height int) error {
 	if err := w.topLevelCall(); err != nil {
 		return err
 	}
+	width, height = min(width, maxWindowSide), min(height, maxWindowSide)
 	width, height = clampSize(width, w.minW, w.maxW), clampSize(height, w.minH, w.maxH)
 	return w.be.setSize(width, height)
 }
@@ -154,25 +156,27 @@ func clampSize(v, lo, hi int) int {
 
 // SetMinSize sets the smallest content size the user can resize the
 // window to, in logical units; 0 means no limit in that direction. It
-// replaces Options.MinWidth and MinHeight. A window smaller than the new
+// replaces Options.MinWidth and MinHeight, and is capped at 16384 as
+// they are. A window smaller than the new
 // limit is not resized by this call on every platform; call SetSize too.
 // Errors are as for SetSize.
 func (w *Window) SetMinSize(width, height int) error {
 	if err := w.topLevelCall(); err != nil {
 		return err
 	}
-	w.minW, w.minH = max(width, 0), max(height, 0)
+	w.minW, w.minH = min(max(width, 0), maxWindowSide), min(max(height, 0), maxWindowSide)
 	return w.be.setSizeLimits(w.minW, w.minH, w.maxW, w.maxH)
 }
 
 // SetMaxSize sets the largest content size the user can resize the
 // window to, in logical units; 0 means no limit in that direction. It
-// replaces Options.MaxWidth and MaxHeight. Errors are as for SetSize.
+// replaces Options.MaxWidth and MaxHeight, and is capped at 16384 as
+// they are. Errors are as for SetSize.
 func (w *Window) SetMaxSize(width, height int) error {
 	if err := w.topLevelCall(); err != nil {
 		return err
 	}
-	w.maxW, w.maxH = max(width, 0), max(height, 0)
+	w.maxW, w.maxH = min(max(width, 0), maxWindowSide), min(max(height, 0), maxWindowSide)
 	return w.be.setSizeLimits(w.minW, w.minH, w.maxW, w.maxH)
 }
 

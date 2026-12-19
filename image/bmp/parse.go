@@ -63,9 +63,12 @@ const (
 // behaves as Chromium does. A Decoder is not modified by its methods, so
 // one may be used from many goroutines at once.
 type Decoder struct {
-	// MaxPixels bounds width times height. Zero or less means
-	// DefaultMaxPixels. MaxDimension applies regardless.
-	MaxPixels int64
+	// MaxPixels bounds width times height. Zero means DefaultMaxPixels.
+	// A negative value means no limit (beyond the pixels whose NRGBA
+	// bytes an int can count), for trusted input only: a file of a few
+	// dozen bytes can then declare an image of 16 GiB. MaxDimension
+	// applies regardless.
+	MaxPixels int
 	// AllowEmbedded decodes BI_JPEG and BI_PNG pixel data with the
 	// standard library's image/jpeg and image/png (the embedded image must
 	// have the header's size, else ErrFormat). False, the zero value,
@@ -73,11 +76,18 @@ type Decoder struct {
 	AllowEmbedded bool
 }
 
+// noLimitPixels is the pixel limit for a negative MaxPixels: the most
+// pixels whose NRGBA bytes an int can count.
+const noLimitPixels = math.MaxInt / 4
+
 func (d *Decoder) maxPixels() int64 {
-	if d == nil || d.MaxPixels <= 0 {
+	switch {
+	case d == nil || d.MaxPixels == 0:
 		return DefaultMaxPixels
+	case d.MaxPixels < 0:
+		return noLimitPixels
 	}
-	return d.MaxPixels
+	return int64(min(d.MaxPixels, noLimitPixels))
 }
 
 const (
@@ -440,7 +450,7 @@ func (d *Decoder) parse(data []byte, kind DIBKind) (*header, error) {
 	if h.Width > MaxDimension || h.Height > MaxDimension {
 		return h, fmt.Errorf("%w: %dx%d, over %d in a direction", ErrTooLarge, h.Width, h.Height, MaxDimension)
 	}
-	if px := int64(h.Width) * int64(h.Height); px > d.maxPixels() || px > math.MaxInt/4 {
+	if px := int64(h.Width) * int64(h.Height); px > d.maxPixels() {
 		return h, fmt.Errorf("%w: %dx%d pixels, limit %d", ErrTooLarge, h.Width, h.Height, d.maxPixels())
 	}
 	if (h.Compression == CompressionJPEG || h.Compression == CompressionPNG) && !d.AllowEmbedded {

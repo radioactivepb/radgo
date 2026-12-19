@@ -26,15 +26,15 @@ Encoded ([Encode](<#Encode>)): one page in strips, uncompressed, LZW or Deflate,
 
 Metadata: [File.ICC](<#File.ICC>) and [File.XMP](<#File.XMP>) read a page's ICC profile and XMP packet when asked for (Open records only where they are). For EXIF, pass the file's bytes to image/exif's Parse: a TIFF file is the TIFF structure it reads, and IFD0's EXIF and GPS IFDs are found from there. Colours are returned as stored; convert with image/icc and File.ICC.
 
-Not supported (ErrUnsupported): BigTIFF, old\-style JPEG (compression 6), CCITT fax compressions, old\-style (pre\-5.0) LZW, floating\-point and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar JPEG, and writing tiles, several pages, JPEG or PackBits.
+Not supported (ErrUnsupported): BigTIFF, old\-style JPEG (compression 6), CCITT fax compressions, old\-style (pre\-5.0) LZW, floating\-point and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar JPEG, JPEG with other than 8\-bit samples or 1, 3 or 4 of them, and writing tiles, several pages, JPEG or PackBits.
 
 ### Limits
 
-- [DefaultMaxPixels](<#DefaultMaxPixels>): each page at most 2^26 pixels, checked before its pixel buffer is allocated; [Decoder](<#Decoder>).MaxPixels changes it. Also bounded by it: one strip or tile (at most MaxPixels pixels), and the total decompression work for a page (at most 4 times the bytes of a page at the limit), so overhanging tiles cannot multiply the work.
-- [DefaultMaxPages](<#DefaultMaxPages>): the IFD chain at most 1024 long; [Decoder](<#Decoder>).MaxPages changes it. A chain that loops is ErrFormat.
+- [DefaultMaxPixels](<#DefaultMaxPixels>): each page at most 2^26 pixels, checked before its pixel buffer is allocated; [Decoder](<#Decoder>).MaxPixels changes it (zero is the default, a negative value no limit). Also bounded by it: one strip or tile (at most MaxPixels pixels, and its buffers at most 8 bytes per MaxPixels pixel in all, the size of an RGBA64 page at the limit; a page whose single strip holds more than 8 bytes a pixel needs a larger MaxPixels), and the total decompression work for a page (at most 4 times the bytes of a page at the limit), so overhanging tiles cannot multiply the work. For JPEG pages the work counts each strip or tile's decoded samples as well as its stored bytes. Bounds derived from MaxPixels saturate instead of wrapping.
+- [DefaultMaxPages](<#DefaultMaxPages>): the IFD chain at most 1024 long; [Decoder](<#Decoder>).MaxPages changes it (a negative value: no limit). A chain that loops is ErrFormat.
 - At most 4096 entries per IFD and 2^20 strips or tiles per page.
 - Decompression stops at each strip or tile's expected size, so LZW, Deflate and PackBits bombs cannot expand past it; at most twice that size plus 4 KiB of stored data is read per strip or tile, and at most twice the page's decoded bytes plus the file's size for the whole page, so strips that share their data cannot multiply the reading (ErrTooLarge).
-- [Decode](<#Decode>) and [DecodeConfig](<#DecodeConfig>) given a plain io.Reader (not an io.ReaderAt and io.Seeker) read it into memory, at most 8\*DefaultMaxPixels \+ 16 MiB bytes; past that, ErrTooLarge.
+- [Decode](<#Decode>) and [DecodeConfig](<#DecodeConfig>) given a plain io.Reader (not an io.ReaderAt and io.Seeker) read it into memory, at most 8\*DefaultMaxPixels \+ 16 MiB bytes; past that, ErrTooLarge. They buffer the whole stream even for DecodeConfig.
 - Open keeps no metadata values, so its memory does not grow with what the pages point at. File.ICC and File.XMP read at most 16 MiB (ErrTooLarge past that), into a new slice each call.
 - JPEGTables over 64 KiB are ErrTooLarge. The value is parsed once per page and only its DQT and DHT segments (at most about 2.7 KiB) go to image/jpeg with each strip or tile; the bytes image/jpeg parses count against the page's decompression work bound.
 
@@ -170,7 +170,7 @@ DecodeConfig returns the first page's size and the colour model of the image Dec
 func Encode(w io.Writer, m image.Image, o *Options) error
 ```
 
-Encode writes m as a single\-page, little\-endian baseline TIFF with strips. The layout follows m's type: \*image.Gray and \*image.Gray16 as BlackIsZero grey; \*image.Paletted as a palette image (at most 256 colours); \*image.CMYK as CMYK; \*image.RGBA64 and \*image.NRGBA64 as 16\-bit RGB; every other image as 8\-bit RGB. Alpha is written only when some pixel is not opaque: as unassociated alpha for NRGBA and NRGBA64 and for images converted through color.NRGBAModel, as associated alpha for RGBA and RGBA64. The file must stay under 4 GiB (ErrTooLarge).
+Encode writes m as a single\-page, little\-endian baseline TIFF with strips. The layout follows m's type: \*image.Gray and \*image.Gray16 as BlackIsZero grey; \*image.Paletted as a palette image (at most 256 colours, all opaque; else as RGB with alpha); \*image.CMYK as CMYK; \*image.RGBA64 and \*image.NRGBA64 as 16\-bit RGB; every other image as 8\-bit RGB. Alpha is written only when some pixel is not opaque: as unassociated alpha for NRGBA and NRGBA64 and for images converted through color.NRGBAModel, as associated alpha for RGBA and RGBA64. The file must stay under 4 GiB (ErrTooLarge).
 
 <a name="Alpha"></a>
 ## type Alpha
@@ -219,11 +219,17 @@ Decoder holds limits. The zero value is ready to use. A Decoder is not changed b
 
 ```go
 type Decoder struct {
-    // MaxPixels bounds width times height of each page decoded. Zero or
-    // less means DefaultMaxPixels.
-    MaxPixels int64
-    // MaxPages bounds the IFD chain Open reads. Zero or less means
-    // DefaultMaxPages.
+    // MaxPixels bounds width times height of each page decoded, and
+    // with it the work and memory of one page (see the package doc,
+    // "Limits"). Zero means DefaultMaxPixels. A negative value means no
+    // limit (beyond the pixels whose RGBA64 bytes an int can count), for
+    // trusted input only: a file of a few hundred bytes can then declare
+    // a page large enough to exhaust memory. Larger values are clamped
+    // to that same count.
+    MaxPixels int
+    // MaxPages bounds the IFD chain Open reads. Zero means
+    // DefaultMaxPages. A negative value means no limit (the chain is
+    // still bounded by the file's size).
     MaxPages int
 }
 ```

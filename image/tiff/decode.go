@@ -39,6 +39,12 @@ func (p *Page) check(maxPixels int64) error {
 		if p.Planar {
 			return fmt.Errorf("%w: planar JPEG", ErrUnsupported)
 		}
+		// image/jpeg decodes 8-bit samples only. The page's work bound
+		// (see layout) scales with BitsPerSample, so it must be checked
+		// here too.
+		if spp := p.SamplesPerPixel; p.BitsPerSample != 8 || (spp != 1 && spp != 3 && spp != 4) {
+			return fmt.Errorf("%w: JPEG with %d samples of %d bits", ErrUnsupported, spp, p.BitsPerSample)
+		}
 		return nil
 	}
 	if p.Predictor != 1 && p.Predictor != 2 {
@@ -157,12 +163,19 @@ func (f *File) layout(p *Page) (layout, error) {
 	}
 	l.rowBytes = (int64(p.TileWidth)*spp*int64(p.BitsPerSample) + 7) / 8
 	l.chunkBytes = l.rowBytes * int64(p.TileHeight)
+	// The buffers of one strip or tile (one per plane) are at most the
+	// bytes of the largest image a page at the pixel limit decodes to
+	// (RGBA64, 8 bytes a pixel), whatever SamplesPerPixel and
+	// BitsPerSample say (up to 128 bytes a pixel).
+	if bufMax := 8 * f.d.maxPixels(); satMul(l.chunkBytes, int64(planes)) > bufMax {
+		return l, fmt.Errorf("%w: %d strip or tile buffers of %d bytes, limit %d in all", ErrTooLarge, planes, l.chunkBytes, bufMax)
+	}
 	// Strips or tiles that overhang the page (a huge tile on a small
 	// page) cost work beyond the page's pixels; bound the total by what
 	// a page at the pixel limit would cost.
 	pixelBytes := (int64(p.SamplesPerPixel)*int64(p.BitsPerSample) + 7) / 8
-	l.workBound = 4*f.d.maxPixels()*pixelBytes + 1<<20
-	if n*l.chunkBytes > l.workBound {
+	l.workBound = satAdd(satMul(4*f.d.maxPixels(), pixelBytes), 1<<20)
+	if satMul(n, l.chunkBytes) > l.workBound {
 		return l, fmt.Errorf("%w: %d strips or tiles of %d bytes", ErrTooLarge, n, l.chunkBytes)
 	}
 	var err error
@@ -192,7 +205,7 @@ func (f *File) layout(p *Page) (layout, error) {
 // their data, or byte counts far over the data they decode to, cannot
 // make a small file cost much more than its pixels.
 func (l layout) readBudget(fileSize int64) int64 {
-	return 2*int64(len(l.offsets))*l.chunkBytes + fileSize + 1<<16
+	return satAdd(satMul(2*int64(len(l.offsets)), l.chunkBytes), satAdd(fileSize, 1<<16))
 }
 
 // raw reads chunk n's stored bytes, at most limit of them, and takes
@@ -421,6 +434,14 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%w: JPEG strip or tile %d: %w", ErrFormat, n, err)
 			}
+			// Charge the decoded samples too: a JPEG of a few hundred
+			// bytes can declare 8192x8192 pixels, and every tile may
+			// point at the same one.
+			cost = int64(cfg.Width) * int64(cfg.Height) * jpegComponents(cfg.ColorModel)
+			if cost > work {
+				return nil, fmt.Errorf("%w: JPEG strips or tiles decode more than %d bytes in all", ErrTooLarge, l.workBound)
+			}
+			work -= cost
 			x0, y0 := cx*p.TileWidth, cy*p.TileHeight
 			w, h := min(p.TileWidth, p.Width-x0), min(p.TileHeight, p.Height-y0)
 			if cfg.Width < w || cfg.Height < h || int64(cfg.Width)*int64(cfg.Height) > int64(p.TileWidth)*int64(p.TileHeight) {
@@ -434,6 +455,18 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 		}
 	}
 	return dst, nil
+}
+
+// jpegComponents is the number of components image/jpeg decodes for a
+// stream of colour model m.
+func jpegComponents(m color.Model) int64 {
+	switch m {
+	case color.GrayModel:
+		return 1
+	case color.YCbCrModel:
+		return 3
+	}
+	return 4 // CMYK
 }
 
 // chunkSlack is how many stored bytes a strip or tile may have beyond
@@ -532,8 +565,11 @@ func compactTables(b []byte) ([]byte, error) {
 	return out, nil
 }
 
-// maxStream is how many bytes Decode reads from a plain io.Reader.
-func maxStream(maxPixels int64) int64 { return 8*maxPixels + 16<<20 }
+// maxStream is how many bytes Decode reads from a plain io.Reader. It
+// stays below math.MaxInt64, so one more byte can be asked for.
+func maxStream(maxPixels int64) int64 {
+	return min(satAdd(8*maxPixels, 16<<20), math.MaxInt64-1)
+}
 
 // open makes a File from r: directly when r is an io.ReaderAt and an
 // io.Seeker, else from the stream read into memory.

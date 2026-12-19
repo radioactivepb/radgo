@@ -177,7 +177,7 @@ func (a *Action) Run() {
 	if a.checkable {
 		a.checked = !a.checked
 		a.changed()
-		a.bound.edited(a.checked)
+		a.bound.report(a.checked, func() bool { return a.checked }, nil)
 	}
 	if a.OnRun != nil {
 		a.OnRun()

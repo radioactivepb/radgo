@@ -130,18 +130,29 @@ three rules:
 
 1. **A binding ignores edits reported while it applies a value.** When
    `vm.Name.Set("Grace")` makes the name field call `SetText`, the
-   `OnChange` that `SetText` calls does not set `vm.Name` again.
+   `OnChange` that `SetText` calls does not set `vm.Name` again. Only a
+   real change counts: when that `OnChange` normalizes the text with the
+   field's own setter (`f.SetText(strings.ToUpper(s))`), the new text
+   is an edit and sets `vm.Name`; the field's own display change (line
+   breaks shown as spaces) is not.
 2. **A subscriber or binding is never told of a change it made
    itself.** When the user types into the email field, its binding sets
    `vm.Email`; every other subscriber hears of it, but the field is not
    set back to the text it already shows. The same holds for a
    subscriber that sets the Value it listens to (normalizing it, say):
-   the others are told of the new value, it is not.
+   the others are told of the new value, it is not. When that happens
+   during a user edit, the widget shows the subscriber's value, and its
+   `On...` callback is called once, after the subscribers, with what the
+   widget shows; when they put back the value from before the edit (a
+   refused choice), `On...` is not called.
 3. **Setting a Value to what it holds does nothing.** `NewValue` compares
    with `==`, so a round trip that ends where it began stops there.
 
 So use the `Bind...` methods (or `Bind`) for every widget that shows a
-view-model Value, and put reactions in subscribers of the Values, not in
+view-model Value, and while it is bound change the Value, not the
+widget: most setters (`Checkbox.SetChecked`, `Slider.SetValue`) do not
+report, so the Value would keep the old value, and a later `Set` of that
+old value would do nothing. Put reactions in subscribers of the Values, not in
 the widgets' `On...` callbacks. An `On...` callback the app sets itself
 is still called for program changes where the widget's doc says so; if
 it changes a Value, rule 3 is what stops it, so keep such callbacks

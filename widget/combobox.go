@@ -56,10 +56,11 @@ func NewComboBox(items []string, onChange func(text string)) *ComboBox {
 		if c.setting {
 			return
 		}
-		c.bound.edited(s)
-		if c.OnChange != nil {
-			c.OnChange(s)
-		}
+		c.bound.report(s, c.Text, func(s string) {
+			if c.OnChange != nil {
+				c.OnChange(s)
+			}
+		})
 	}
 	c.Add(c.field)
 	return c

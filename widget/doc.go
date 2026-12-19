@@ -352,14 +352,20 @@
 // with an On... callback and a setter binds through the function Bind.
 // Every input widget's On... callback is called for the user's edits;
 // its doc says whether the program's setters call it too (most do not;
-// TextField.SetText does).
+// TextField.SetText does). While a widget is bound, change the Value,
+// not the widget: a setter that does not report (Checkbox.SetChecked)
+// leaves the Value stale, and a later Set of its old value does nothing.
 //
 // The rules that keep this predictable, also for a view-model package
 // built on top: a binding shows the Value at once and after each
 // change; a user edit sets the Value before the widget's On...
-// callback runs; a subscriber or binding is never told of a change it
-// made itself, and edits a setter reports while a binding applies a
-// value are ignored, so bindings do not echo or loop; every binding and
+// callback runs, and that callback is then called once with what the
+// widget shows after the Value's subscribers ran (not at all when they
+// put the old value back); a subscriber or binding is never told of a
+// change it made itself, and edits a setter reports while a binding
+// applies a value are ignored (but a change an On... callback then
+// makes with the widget's setter is an edit), so bindings do not echo
+// or loop; every binding and
 // subscription ends with the function it returns (nothing ends it when
 // a widget leaves the tree); and there is no global state. Values, like
 // widgets, belong to the UI goroutine: other goroutines change one with

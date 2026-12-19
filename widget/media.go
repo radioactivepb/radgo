@@ -157,10 +157,11 @@ func (s *SeekBar) seek(pos time.Duration) {
 	if !s.setPos(pos) {
 		return
 	}
-	s.bound.edited(s.pos)
-	if s.OnSeek != nil {
-		s.OnSeek(s.pos)
-	}
+	s.bound.report(s.pos, s.Position, func(pos time.Duration) {
+		if s.OnSeek != nil {
+			s.OnSeek(pos)
+		}
+	})
 }
 
 func (s *SeekBar) step() time.Duration {
@@ -543,9 +544,9 @@ func (v *VolumeControl) slid(float64) {
 // (slid), the muted state from both the slider and the mute button.
 func (v *VolumeControl) notify(slid bool) {
 	if slid {
-		v.boundV.edited(v.Volume())
+		v.boundV.report(v.Volume(), v.Volume, nil)
 	}
-	v.boundM.edited(v.muted)
+	v.boundM.report(v.muted, v.Muted, nil)
 	if v.OnChange != nil {
 		v.OnChange(v.Volume(), v.muted)
 	}
@@ -621,10 +622,11 @@ func NewTransportControls(onPlayPause func(play bool)) *TransportControls {
 	})
 	t.play = NewIconButton(playIcon, "", func() {
 		t.SetPlaying(!t.playing)
-		t.bound.edited(t.playing)
-		if t.OnPlayPause != nil {
-			t.OnPlayPause(t.playing)
-		}
+		t.bound.report(t.playing, t.Playing, func(play bool) {
+			if t.OnPlayPause != nil {
+				t.OnPlayPause(play)
+			}
+		})
 	})
 	t.next = NewIconButton(nextIcon, "", func() {
 		if t.OnNext != nil {

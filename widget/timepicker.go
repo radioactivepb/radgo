@@ -315,10 +315,11 @@ func (p *TimePicker) setField(kind, v int) {
 	p.t = nt
 	p.Invalidate()
 	p.accessChanged()
-	p.bound.edited(nt)
-	if p.OnChange != nil {
-		p.OnChange(nt)
-	}
+	p.bound.report(nt, p.Time, func(t time.Time) {
+		if p.OnChange != nil {
+			p.OnChange(t)
+		}
+	})
 }
 
 // stepField moves the chosen field by d, wrapping.

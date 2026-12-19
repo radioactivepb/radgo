@@ -218,11 +218,16 @@ func (v *Value[T]) PostSet(p Poster, x T) {
 // v is told. Calls to edited made while apply runs are ignored, so a
 // setter that calls its On... callback (TextField.SetText does) does
 // not echo back into v, and apply is not called with a change that
-// edited made. If code the setter calls changes v (an On... callback
-// that normalizes the text), apply is called again with the new value,
-// so the view always ends up showing v. After unbind, apply is no
+// edited made. If code the setter calls changes v (a subscriber, or an
+// On... callback that normalizes with v.Set), apply is called again
+// with the new value, so the view always ends up showing v. Normalize
+// with v.Set here: a change made by calling the widget's setter again
+// while apply runs is ignored too (a widget's own Bind... method does
+// take it as an edit). After unbind, apply is no
 // longer called and edited does nothing; unbind may be called more
-// than once.
+// than once. While bound, change v, not the widget: a setter that does
+// not call its On... callback leaves v stale, and a later v.Set of the
+// old value then does nothing.
 //
 // Bind takes the widget's callback field; to keep it free for the
 // application, use the widget's own Bind... method where it has one
@@ -236,7 +241,7 @@ func (v *Value[T]) PostSet(p Poster, x T) {
 //
 // Experimental: see Value.
 func Bind[T any](v *Value[T], apply func(T)) (edited func(T), unbind func()) {
-	b := newBinding(v, apply)
+	b := newBinding(v, apply, nil)
 	return b.edited, b.unbind
 }
 
@@ -247,15 +252,28 @@ type binding[T any] struct {
 	apply    func(T)
 	applying bool
 	done     bool
+
+	// For a widget's Bind... slot (report):
+	editing bool // an edit is being reported: v's subscribers are running
+	inOn    bool // the widget's On... callback runs, called within the current apply
+	echo    T    // the value of the setter's report on was called with, while inOn
 }
 
-func newBinding[T any](v *Value[T], apply func(T)) *binding[T] {
+// newBinding binds v to apply; slot, if not nil, gets the binding
+// before its first apply, so that reports made by it are the binding's.
+func newBinding[T any](v *Value[T], apply func(T), slot *bindSlot[T]) *binding[T] {
 	b := &binding[T]{v: v, apply: apply}
 	b.sub = v.subscribe(b.show, true)
+	if slot != nil {
+		slot.b = b
+	}
 	ok := false
 	defer func() {
 		if !ok {
 			v.unsubscribe(b.sub)
+			if slot != nil && slot.b == b {
+				slot.b = nil
+			}
 		}
 	}()
 	// Show the value now. A change the app's code makes meanwhile (an
@@ -272,11 +290,12 @@ func newBinding[T any](v *Value[T], apply func(T)) *binding[T] {
 	return b
 }
 
-// show applies x to the view; edits it reports meanwhile are ignored.
+// show applies x to the view; edits it reports meanwhile are ignored,
+// but for those report forwards.
 func (b *binding[T]) show(x T) {
-	was := b.applying
-	b.applying = true
-	defer func() { b.applying = was }()
+	was, wasOn := b.applying, b.inOn
+	b.applying, b.inOn = true, false
+	defer func() { b.applying, b.inOn = was, wasOn }()
 	b.apply(x)
 }
 
@@ -284,6 +303,11 @@ func (b *binding[T]) edited(x T) {
 	if b.done || b.applying {
 		return
 	}
+	b.set(x)
+}
+
+// set sets v to x, a change the view made.
+func (b *binding[T]) set(x T) {
 	from := b.sub
 	if r := b.v.running; b.v.busy && r != nil && !r.view {
 		// A subscriber set the widget (f.SetText from a subscriber of
@@ -310,11 +334,72 @@ type bindSlot[T any] struct {
 	b *binding[T]
 }
 
-// edited reports a user edit to the bound Value, if any.
-func (s *bindSlot[T]) edited(x T) {
-	if s.b != nil {
-		s.b.edited(x)
+// report tells the bound Value, if any, that the widget's value became
+// x (the user's edit, or a setter that reports its change, such as
+// TextField.SetText), then calls on, the widget's On... callback (and
+// any internal hooks; nil for none), once with the widget's value as
+// get returns it after v's subscribers ran: a subscriber that changes
+// v (normalizing it, say) has had its value applied by then, so on is
+// told what the widget shows and v holds (#311). When the subscribers
+// put back exactly the value v had before the edit (a refused choice),
+// on is not called: nothing changed. A Value without an equality
+// cannot tell, and on is called.
+//
+// Reports made while the binding applies v's value to the widget are
+// not edits: the setter's own report of the applied value (with its
+// display transform, such as a single-line field's line breaks made
+// spaces) is dropped, and on is called with it as the setter would
+// unbound, unless the apply runs for this widget's own edit, whose
+// report calls on once at its end. But a report of another value made
+// from inside that on, by the app's code calling the widget's setter
+// again (OnChange normalizing with SetText), is a real change and sets
+// v (#294).
+func (s *bindSlot[T]) report(x T, get func() T, on func(T)) {
+	b := s.b
+	if b == nil || b.done {
+		if on != nil {
+			on(x)
+		}
+		return
 	}
+	call := func(y T) {
+		if on == nil {
+			return
+		}
+		was := b.inOn
+		b.inOn = true
+		defer func() { b.inOn = was }()
+		on(y)
+	}
+	switch {
+	case b.applying && b.editing:
+		// Applying a subscriber's change during this widget's own
+		// edit: the edit's report calls on with the final value.
+		return
+	case b.applying && (!b.inOn || b.v.equal != nil && b.v.equal(x, b.echo)):
+		// The echo of the value being applied (or the same text
+		// set again from on): not an edit.
+		prev := b.echo
+		b.echo = x
+		call(x)
+		b.echo = prev
+		return
+	}
+	v := b.v
+	old, gen := v.v, v.gen
+	nested := b.editing
+	b.editing = true
+	b.set(x)
+	b.editing = nested
+	if nested {
+		// A subscriber called the widget's setter during its edit:
+		// v has the change, and the edit's report calls on.
+		return
+	}
+	if v.gen > gen+1 && v.equal != nil && v.equal(v.v, old) {
+		return // the subscribers put the old value back
+	}
+	call(get())
 }
 
 // bind replaces the slot's binding with one of v (none for nil v).
@@ -326,8 +411,7 @@ func (s *bindSlot[T]) bind(v *Value[T], apply func(T)) (unbind func()) {
 	if v == nil {
 		return func() {}
 	}
-	b := newBinding(v, apply)
-	s.b = b
+	b := newBinding(v, apply, s)
 	return func() {
 		b.unbind()
 		if s.b == b {

@@ -60,10 +60,11 @@ func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *
 		if i < 0 || i >= len(d.options) {
 			return
 		}
-		d.bound.edited(d.options[i].Value)
-		if d.OnChange != nil {
-			d.OnChange(d.options[i].Value)
-		}
+		d.bound.report(d.options[i].Value, func() T { v, _ := d.SelectedItem(); return v }, func(v T) {
+			if d.OnChange != nil {
+				d.OnChange(v)
+			}
+		})
 	}
 	return d
 }
@@ -179,12 +180,11 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 		l.items = MoveRows(l.items, rows, to)
 	}
 	l.List.movedHook = func(rows []int, to int) {
-		if l.bound.b != nil {
-			l.bound.edited(slices.Clone(l.items))
-		}
-		if l.OnMove != nil {
-			l.OnMove(slices.Clone(l.items))
-		}
+		l.bound.report(slices.Clone(l.items), func() []T { return slices.Clone(l.items) }, func(items []T) {
+			if l.OnMove != nil {
+				l.OnMove(items)
+			}
+		})
 	}
 	return l
 }

@@ -734,3 +734,23 @@ func TestDiffViewCRLF(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffViewLeftClickLeavesMenuHunk(t *testing.T) {
+	d, r := diffViewSetup(t)
+	d.HunkActions = []DiffAction{{Label: "Stage Hunk", Run: func([]DiffLine) {}}}
+	r.Layout()
+	i := diffViewRowOf(d, "\tfmt.Println(\"bye\")")
+	x, y := diffViewRowPoint(d, i, 300)
+	// A right press names the hunk for the context menu ...
+	diffViewClick(r, x, y, window.ButtonRight, 0)
+	if d.menuHunk < 0 {
+		t.Fatalf("right press left menuHunk %d", d.menuHunk)
+	}
+	// ... and a left click on a row resets it (after the open context
+	// menu is dismissed, which would swallow the click).
+	press(r, window.KeyEscape, 0)
+	diffViewClick(r, x, y, window.ButtonLeft, 0)
+	if d.menuHunk != -1 {
+		t.Fatalf("left click left menuHunk %d, want -1", d.menuHunk)
+	}
+}

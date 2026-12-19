@@ -404,7 +404,7 @@ type Root struct {
 	strings   *Strings    // SetStrings as given; nil means none
 	strTab    *Strings    // Strings' result: strings over the locale's table; nil until asked
 	// stringsHooks run after SetStrings (a DocumentController's title).
-	stringsHooks []func()
+	stringsHooks []stringsHook
 	dir          Direction // SetDirection; DirInherit means DirLTR
 }
 

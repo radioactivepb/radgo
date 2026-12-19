@@ -599,6 +599,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type DocumentController](<#DocumentController>)
   - [func NewDocumentController(r \*Root, opt \*DocumentOptions) \*DocumentController](<#NewDocumentController>)
   - [func (c \*DocumentController) Actions() []\*Action](<#DocumentController.Actions>)
+  - [func (c \*DocumentController) Close()](<#DocumentController.Close>)
   - [func (c \*DocumentController) ConfirmClose(then func())](<#DocumentController.ConfirmClose>)
   - [func (c \*DocumentController) HandleArgs(args []string, dir string) bool](<#DocumentController.HandleArgs>)
   - [func (c \*DocumentController) MayClose() bool](<#DocumentController.MayClose>)
@@ -8581,6 +8582,15 @@ func (c *DocumentController) Actions() []*Action
 ```
 
 Actions returns the File commands, made once and then the same: New (Primary\+N, only when DocumentOptions.New is set), Open (Primary\+O), Save (Primary\+S) and Save As (Primary\+Shift\+S), with ids "file.new", "file.open", "file.save" and "file.saveas" and labels from the Root's Strings at the first call. Add them to a menu and with Root.AddActions.
+
+<a name="DocumentController.Close"></a>
+### func (\*DocumentController) Close
+
+```go
+func (c *DocumentController) Close()
+```
+
+Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
 
 <a name="DocumentController.ConfirmClose"></a>
 ### func (\*DocumentController) ConfirmClose
@@ -19874,7 +19884,7 @@ Cancel asks the task to stop: it cancels the context its TaskFunc got. It may be
 func (t *Task) Done() <-chan struct{}
 ```
 
-Done returns a channel that is closed once the TaskFunc has returned. It may be used from any goroutine; OnDone runs later, on the UI goroutine.
+Done returns a channel that is closed once the TaskFunc has returned and the task's end is queued for the UI goroutine (the next frame runs it). It may be used from any goroutine; OnDone runs later, on the UI goroutine.
 
 <a name="Task.Err"></a>
 ### func (\*Task) Err

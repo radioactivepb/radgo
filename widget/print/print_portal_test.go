@@ -1,0 +1,384 @@
+//go:build unix && !darwin
+
+package print
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"math"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radui-go/v2/internal/testfont/testtheme"
+	"git.radon.win/radon/radui-go/v2/internal/testutil"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/pdfexport"
+)
+
+const (
+	printFakeName    = "org.freedesktop.portal.Desktop"
+	printFakePath    = "/org/freedesktop/portal/desktop"
+	printFakeIface   = "org.freedesktop.portal.Print"
+	printFakeRequest = "org.freedesktop.portal.Request"
+)
+
+// printFakeCall is a Print portal call as the fake portal got it.
+type printFakeCall struct {
+	member, parent, title string
+	opts                  map[string]any
+	settings, pageSetup   map[string]any // PreparePrint
+	doc                   []byte         // Print: what the passed file held
+	docErr                error
+	tmpFiles              []string // Print: names in TMPDIR meanwhile
+}
+
+// printFake is a fake xdg-desktop-portal with the Print interface. It
+// never prints: Print reads the passed file and records it.
+type printFake struct {
+	bus     *dbus.Conn
+	tmp     string
+	mu      sync.Mutex
+	calls   []printFakeCall
+	cancel  string // "PreparePrint" or "Print": answer that call with cancelled
+	noPrint bool   // answer the Print interface with UnknownMethod
+	page    map[string]any
+	// onPrepare, if set, runs while PreparePrint's dialog "shows",
+	// before the fake answers it.
+	onPrepare func()
+}
+
+// printFakeStart starts a private bus, a fake portal on it and a
+// private TMPDIR, and returns the portal.
+func printFakeStart(t *testing.T) *printFake {
+	t.Helper()
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	f := &printFake{tmp: t.TempDir(),
+		page: map[string]any{"Width": 210.0, "Height": 297.0, "Orientation": "landscape", "Name": "iso_a4"}}
+	t.Setenv("TMPDIR", f.tmp)
+	bus, err := dbus.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	f.bus = bus
+	if _, err := bus.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+		"RequestName", "su", false, printFakeName, uint32(4)); err != nil {
+		t.Fatal(err)
+	}
+	go f.serve()
+	return f
+}
+
+func (f *printFake) serve() {
+	for {
+		m, err := f.bus.Read()
+		if err != nil {
+			return
+		}
+		if m.Type != dbus.MethodCall {
+			continue
+		}
+		if m.Iface != printFakeIface || (m.Member != "PreparePrint" && m.Member != "Print") {
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
+			continue
+		}
+		f.mu.Lock()
+		noPrint, cancel, page := f.noPrint, f.cancel, f.page
+		f.mu.Unlock()
+		if noPrint {
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
+			continue
+		}
+		vs, err := m.Values()
+		if err != nil || len(vs) < 4 {
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.InvalidArgs")
+			continue
+		}
+		c := printFakeCall{member: m.Member}
+		c.parent, _ = vs[0].(string)
+		c.title, _ = vs[1].(string)
+		if m.Member == "PreparePrint" {
+			c.settings, _ = vs[2].(map[string]any)
+			c.pageSetup, _ = vs[3].(map[string]any)
+			c.opts, _ = vs[4].(map[string]any)
+		} else {
+			if doc, ok := vs[2].(*os.File); ok && doc != nil {
+				c.doc, c.docErr = io.ReadAll(io.LimitReader(doc, 16<<20))
+				doc.Close()
+			} else {
+				c.docErr = errors.New("no file received")
+			}
+			c.opts, _ = vs[3].(map[string]any)
+			if ents, err := os.ReadDir(f.tmp); err == nil {
+				for _, e := range ents {
+					c.tmpFiles = append(c.tmpFiles, e.Name())
+				}
+			}
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, c)
+		f.mu.Unlock()
+		token, _ := c.opts["handle_token"].(string)
+		sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
+		handle := printFakePath + "/request/" + sender + "/" + token
+		f.bus.ReplyValues(m, "o", handle)
+		f.mu.Lock()
+		onPrepare := f.onPrepare
+		f.mu.Unlock()
+		if onPrepare != nil && m.Member == "PreparePrint" {
+			onPrepare()
+		}
+		code, res := uint32(0), map[string]any{}
+		switch {
+		case cancel == m.Member:
+			code = 1
+		case m.Member == "PreparePrint":
+			settings := map[string]any{"printer": "fake", "n-copies": "2"}
+			for k, v := range c.settings {
+				settings[k] = v
+			}
+			res["settings"] = settings
+			res["page-setup"] = page
+			res["token"] = uint32(7)
+		}
+		f.bus.EmitValues(handle, printFakeRequest, "Response", "ua{sv}", code, res)
+	}
+}
+
+func (f *printFake) printCalls() []printFakeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]printFakeCall(nil), f.calls...)
+}
+
+func printCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func printTheme(t *testing.T) *widget.Theme {
+	t.Helper()
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th
+}
+
+var printMediaBox = regexp.MustCompile(`/MediaBox\s*\[\s*0 0 ([0-9.]+) ([0-9.]+)\s*\]`)
+
+// printPageBox is the first page's size in a PDF, or zeros.
+func printPageBox(doc []byte) (w, h float64) {
+	mb := printMediaBox.FindSubmatch(doc)
+	if mb == nil {
+		return 0, 0
+	}
+	w, _ = strconv.ParseFloat(string(mb[1]), 64)
+	h, _ = strconv.ParseFloat(string(mb[2]), 64)
+	return w, h
+}
+
+func TestPrintWidget(t *testing.T) {
+	f := printFakeStart(t)
+	view := widget.NewMarkdownView("# Trip\n\nPack the **tent**.\n")
+	setup, err := Widget(printCtx(t), view, &Options{
+		Parent: "x11:2a", Title: "Trip notes",
+		PDF: &pdfexport.Options{Theme: printTheme(t)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setup.Settings["printer"] != "fake" || setup.PageSetup["Orientation"] != "landscape" {
+		t.Errorf("setup %+v", setup)
+	}
+	calls := f.printCalls()
+	if len(calls) != 2 || calls[0].member != "PreparePrint" || calls[1].member != "Print" {
+		t.Fatalf("calls %+v", calls)
+	}
+	prep, pr := calls[0], calls[1]
+	if prep.parent != "x11:2a" || prep.title != "Print" || prep.opts["accept_label"] != "_Print" {
+		t.Errorf("PreparePrint parent %q title %q opts %v", prep.parent, prep.title, prep.opts)
+	}
+	if pr.parent != "x11:2a" || pr.title != "Trip notes" || pr.opts["token"] != uint32(7) {
+		t.Errorf("Print parent %q title %q opts %v", pr.parent, pr.title, pr.opts)
+	}
+	if pr.docErr != nil {
+		t.Fatal(pr.docErr)
+	}
+	if !bytes.HasPrefix(pr.doc, []byte("%PDF-")) || !bytes.Contains(pr.doc[max(0, len(pr.doc)-64):], []byte("%%EOF")) {
+		t.Fatalf("the portal got no whole PDF (%d bytes)", len(pr.doc))
+	}
+	if !bytes.Contains(pr.doc, []byte("Trip notes")) {
+		t.Error("the PDF's title is not the job title")
+	}
+	// The dialog's paper, A4 landscape, is the page size.
+	if w, h := printPageBox(pr.doc); math.Abs(w-841.89) > 0.01 || math.Abs(h-595.28) > 0.01 {
+		t.Errorf("page %v x %v pt, want A4 landscape", w, h)
+	}
+	// The file was deleted before it was printed.
+	if len(pr.tmpFiles) != 0 {
+		t.Errorf("TMPDIR held %v while printing", pr.tmpFiles)
+	}
+	if ents, _ := os.ReadDir(f.tmp); len(ents) != 0 {
+		t.Errorf("TMPDIR holds %d files after printing", len(ents))
+	}
+}
+
+func TestPrintWidgetSizeAndStrings(t *testing.T) {
+	f := printFakeStart(t)
+	_, err := Widget(printCtx(t), widget.NewLabel("x"), &Options{
+		PDF:     &pdfexport.Options{Theme: printTheme(t), Size: pdfLetter},
+		Strings: Strings{Title: "Drucken", Print: "_Drucken", Document: "Dokument"},
+		Setup:   &Setup{Settings: map[string]any{"n-copies": "3"}, PageSetup: map[string]any{"Name": "na_letter"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := f.printCalls()
+	if len(calls) != 2 {
+		t.Fatalf("calls %+v", calls)
+	}
+	prep, pr := calls[0], calls[1]
+	if prep.title != "Drucken" || prep.opts["accept_label"] != "_Drucken" || pr.title != "Dokument" {
+		t.Errorf("titles %q %q, accept %v", prep.title, pr.title, prep.opts["accept_label"])
+	}
+	if prep.settings["n-copies"] != "3" || prep.pageSetup["Name"] != "na_letter" {
+		t.Errorf("the dialog did not start from Setup: %v %v", prep.settings, prep.pageSetup)
+	}
+	// An explicit size wins over the dialog's paper.
+	if w, h := printPageBox(pr.doc); w != 612 || h != 792 {
+		t.Errorf("page %v x %v pt, want Letter", w, h)
+	}
+}
+
+func TestPrintPDF(t *testing.T) {
+	f := printFakeStart(t)
+	doc := []byte("%PDF-1.7\nnot really a PDF, printed as it is\n%%EOF\n")
+	if _, err := PDF(printCtx(t), bytes.NewReader(doc), nil); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.printCalls()
+	if len(calls) != 2 || !bytes.Equal(calls[1].doc, doc) || calls[1].title != "Document" {
+		t.Fatalf("calls %+v", calls)
+	}
+}
+
+func TestPrintCancelled(t *testing.T) {
+	for _, at := range []string{"PreparePrint", "Print"} {
+		t.Run(at, func(t *testing.T) {
+			f := printFakeStart(t)
+			f.mu.Lock()
+			f.cancel = at
+			f.mu.Unlock()
+			read := false
+			_, err := PDF(printCtx(t), printReadFunc(func(p []byte) (int, error) {
+				read = true
+				return 0, io.EOF
+			}), nil)
+			if !errors.Is(err, ErrCancelled) {
+				t.Fatalf("err %v, want ErrCancelled", err)
+			}
+			if n := len(f.printCalls()); at == "PreparePrint" && (n != 1 || read) {
+				t.Errorf("cancelled in the dialog, but %d calls, document read %v", n, read)
+			}
+			if ents, _ := os.ReadDir(f.tmp); len(ents) != 0 {
+				t.Errorf("TMPDIR holds %d files", len(ents))
+			}
+		})
+	}
+}
+
+type printReadFunc func([]byte) (int, error)
+
+func (r printReadFunc) Read(p []byte) (int, error) { return r(p) }
+
+func TestPrintUnavailable(t *testing.T) {
+	t.Run("no portal", func(t *testing.T) {
+		testutil.StartBus(t, testutil.SessionBusEnv) // a bus where nobody owns the portal's name
+		_, err := PDF(printCtx(t), strings.NewReader("%PDF-"), nil)
+		if !errors.Is(err, ErrUnavailable) || !errors.Is(err, portal.ErrUnavailable) {
+			t.Fatalf("err %v, want ErrUnavailable", err)
+		}
+	})
+	t.Run("no bus", func(t *testing.T) {
+		testutil.IsolateSession(t)
+		_, err := Widget(printCtx(t), widget.NewLabel("x"), nil)
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err %v, want ErrUnavailable", err)
+		}
+	})
+	t.Run("no Print interface", func(t *testing.T) {
+		f := printFakeStart(t)
+		f.mu.Lock()
+		f.noPrint = true
+		f.mu.Unlock()
+		_, err := PDF(printCtx(t), strings.NewReader("%PDF-"), nil)
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err %v, want ErrUnavailable", err)
+		}
+	})
+}
+
+func TestPrintContext(t *testing.T) {
+	f := printFakeStart(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := PDF(ctx, strings.NewReader("%PDF-"), nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v, want context.Canceled", err)
+	}
+	if n := len(f.printCalls()); n != 0 {
+		t.Errorf("%d portal calls after the context ended", n)
+	}
+}
+
+// A context that ends while the dialog shows ends the call with its
+// error, whether the portal's answer or the context comes first: the
+// document is not read and nothing is printed, even when the user
+// chose Print or Cancel.
+func TestPrintContextDuringDialog(t *testing.T) {
+	for _, cancelled := range []string{"", "PreparePrint"} {
+		f := printFakeStart(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		f.mu.Lock()
+		f.onPrepare, f.cancel = cancel, cancelled
+		f.mu.Unlock()
+		read := false
+		_, err := PDF(ctx, printReadFunc(func([]byte) (int, error) { read = true; return 0, io.EOF }), nil)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("answer %q: err %v, want context.Canceled", cancelled, err)
+		}
+		if read {
+			t.Errorf("answer %q: the document was read after the context ended", cancelled)
+		}
+		for _, c := range f.printCalls() {
+			if c.member == "Print" {
+				t.Errorf("answer %q: printed after the context ended", cancelled)
+			}
+		}
+	}
+}
+
+func TestPrintWriteError(t *testing.T) {
+	f := printFakeStart(t)
+	boom := errors.New("disk on fire")
+	_, err := PDF(printCtx(t), printReadFunc(func([]byte) (int, error) { return 0, boom }), nil)
+	if !errors.Is(err, boom) {
+		t.Fatalf("err %v, want %v", err, boom)
+	}
+	if calls := f.printCalls(); len(calls) != 1 {
+		t.Errorf("printed after the document failed: %+v", calls)
+	}
+	if ents, _ := os.ReadDir(f.tmp); len(ents) != 0 {
+		t.Errorf("TMPDIR holds %d files", len(ents))
+	}
+}

@@ -198,6 +198,7 @@ type fakeUIA struct {
 	// noNotify makes UiaRaiseNotificationEvent unsupported.
 	props    []string
 	notes    []string
+	noteHow  []string // "kind processing activity" of each notification
 	quiet    bool
 	noNotify bool
 	// origin and scale are what windowOrigin answers for every window.
@@ -418,8 +419,10 @@ func (u *fakeUIA) raiseNotificationEvent(p uintptr, kind, processing int32, text
 		return hr
 	}
 	s, _ := bstrString(text, maxInUnits)
+	act, _ := bstrString(activity, maxInUnits)
 	u.mu.Lock()
 	u.notes = append(u.notes, s)
+	u.noteHow = append(u.noteHow, fmt.Sprint(kind, " ", processing, " ", act))
 	u.mu.Unlock()
 	return sOK
 }

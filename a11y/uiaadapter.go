@@ -316,6 +316,41 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	})
 }
 
+// announceActivity is the activity ID of Adapter.Announce's
+// notifications: a newer one replaces an older one not yet read.
+const announceActivity = "radui.announce"
+
+// Announce raises a notification (UiaRaiseNotificationEvent, kind
+// ActionCompleted) with text on window win's root element, on the
+// adapter thread: Polite as MostRecent, Assertive as
+// ImportantMostRecent. Nothing happens for empty text, while no client
+// listens, for a window that is not known, or where the system has no
+// notifications (before Windows 10 1709).
+func (ad *uiaAdapter) Announce(win uint32, text string, p Politeness) {
+	text = announceText(text)
+	if text == "" || ad.closed.Load() || !listening() {
+		return
+	}
+	ad.mu.Lock()
+	var r *comObject
+	if rec := ad.wins[win]; rec != nil && rec.root != nil && rec.root.addRef() {
+		r = rec.root
+	}
+	ad.mu.Unlock()
+	if r == nil {
+		return
+	}
+	proc := int32(notificationProcessingMostRecent)
+	if p == Assertive {
+		proc = notificationProcessingImportantMostRecent
+	}
+	ad.post(func() bool {
+		raiseNotificationAs(r, text, notificationKindActionCompleted, proc, announceActivity)
+		r.release()
+		return false
+	})
+}
+
 // detach takes record w out of service: its elements and its root
 // (with the record's reference, and the map's when roots still holds
 // it) are returned for the adapter thread to retire and release. The

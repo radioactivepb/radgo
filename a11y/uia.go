@@ -103,6 +103,8 @@ const (
 	uiaLevelPropertyID                             = 30154
 	uiaHeadingLevelPropertyID                      = 30173
 	uiaIsDialogPropertyID                          = 30174
+	uiaAriaPropertiesPropertyID                    = 30102
+	uiaIsDataValidForFormPropertyID                = 30103
 )
 
 // Control type IDs (UIA_...ControlTypeId).
@@ -184,8 +186,11 @@ const (
 	orientationHorizontal = 1
 	orientationVertical   = 2
 
-	notificationKindOther     = 4
-	notificationProcessingAll = 2
+	notificationKindActionCompleted           = 2
+	notificationKindOther                     = 4
+	notificationProcessingImportantMostRecent = 1
+	notificationProcessingAll                 = 2
+	notificationProcessingMostRecent          = 3
 )
 
 // VARIANT types (wtypes.h).

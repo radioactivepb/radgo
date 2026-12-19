@@ -172,7 +172,7 @@ func x11WorkArea(v []uint32, desk int) (gfx.Rect, bool) {
 	if len(v) < 4 {
 		return gfx.Rect{}, false
 	}
-	if desk < 0 || 4*desk+4 > len(v) {
+	if desk < 0 || desk >= len(v)/4 { // no 4*desk: it overflows on 32-bit (#304)
 		desk = 0
 	}
 	r := v[4*desk:]

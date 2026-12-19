@@ -41,6 +41,10 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 
 The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway headless), untested on Windows and macOS.
 
+For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
+
+A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch.
+
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
 An Action is one command (Save, Undo, Word Wrap) with a label, icon, shortcuts and enabled and checked state, kept in one place and shown in several: Action.MenuItem in a MenuBar or context menu, Action.ToolButton in a Toolbar, Action.SplitButton for a default command with alternatives in a menu (as MenuButton opens a menu of items), ActionCommands in a CommandPalette. Each follows the action, so SetEnabled(false) greys the command out everywhere at the next frame. Root.AddActions makes actions' shortcuts work in the whole window, also for commands that are in no menu, and UpdateUndo keeps Undo and Redo actions in step with an undo stack:
@@ -69,7 +73,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl, Avatar's status dot, NavView's sidebar, PageStack's back arrow and Wizard's steps are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -93,7 +97,7 @@ A Table draws plain text cells unless Table.PaintCell draws them: TableCell's Pa
 
 ### Built\\\-in text
 
-The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, chosen by Root.Locale: radui ships tables for German, Spanish, French, Italian, Japanese, Dutch, Polish, Portuguese, Russian and Simplified Chinese (StringsFor), and English for the rest. Counts ("3 of 12", "5 matches") are MessageFormat patterns with the locale's plural forms and digits. Root.SetStrings overrides any part of the table, such as to add a language.
+The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, English by default. Root.SetStrings translates any part of it; the app picks the table, say by Root.Locale. radui ships no translations yet.
 
 ### The event loop
 
@@ -119,9 +123,13 @@ dark.Subscribe(func(on bool) { applyTheme(on) })
 defer unbind()
 ```
 
-The input widgets bind their main value with a Bind... method (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected, Slider.BindValue, SpinBox.BindValue, TextField.BindText, TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem, SegmentedControl.BindSelected, Tabs.BindSelected, Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor, ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition, VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying, Action.BindChecked, ListOf.BindItems, and Label.BindText one way), which leaves the widget's On... callback to the app. Anything else with an On... callback and a setter binds through the function Bind. Every input widget's On... callback is called for the user's edits; its doc says whether the program's setters call it too (most do not; TextField.SetText does).
+The input widgets bind their main value with a Bind... method (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected, Slider.BindValue, SpinBox.BindValue, TextField.BindText, TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem, SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected, Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor, ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition, VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying, Action.BindChecked, ListOf.BindItems, and Label.BindText one way), which leaves the widget's On... callback to the app. Anything else with an On... callback and a setter binds through the function Bind. Every input widget's On... callback is called for the user's edits; its doc says whether the program's setters call it too (most do not; TextField.SetText does).
 
 The rules that keep this predictable, also for a view\-model package built on top: a binding shows the Value at once and after each change; a user edit sets the Value before the widget's On... callback runs; a subscriber or binding is never told of a change it made itself, and edits a setter reports while a binding applies a value are ignored, so bindings do not echo or loop; every binding and subscription ends with the function it returns (nothing ends it when a widget leaves the tree); and there is no global state. Values, like widgets, belong to the UI goroutine: other goroutines change one with Value.PostSet, which goes through Root.Post and keeps only the latest of the updates waiting.
+
+### Animation
+
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). Experimental (2.1): tested offscreen only, not yet on a real desktop.
 
 ### Zero values
 
@@ -144,9 +152,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func Bind[T any](v \*Value[T], apply func(T)) (edited func(T), unbind func())](<#Bind>)
 - [func CalendarIcon(p \*Painter, r gfx.Rect, c gfx.Color)](<#CalendarIcon>)
 - [func DecodeAnimation(data []byte, opt \*AnimationOptions) (\*anim.Animation, error)](<#DecodeAnimation>)
+- [func EaseIn(t float64) float64](<#EaseIn>)
+- [func EaseInOut(t float64) float64](<#EaseInOut>)
+- [func EaseOut(t float64) float64](<#EaseOut>)
 - [func Grow[W Widget](w W, f float64) W](<#Grow>)
 - [func Initials(name string) string](<#Initials>)
 - [func KeepTree[N comparable](k \*StateKeeper, key string, t \*Tree[N], id func(N) string)](<#KeepTree>)
+- [func Lerp(a, b, t float64) float64](<#Lerp>)
+- [func LerpRect(a, b gfx.Rect, t float64) gfx.Rect](<#LerpRect>)
+- [func Linear(t float64) float64](<#Linear>)
 - [func Mix(a, b gfx.Color, t float64) gfx.Color](<#Mix>)
 - [func MoveRows[T any](s []T, rows []int, to int) []T](<#MoveRows>)
 - [func PlatformShortcut(s string) string](<#PlatformShortcut>)
@@ -520,6 +534,37 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*Dialog) Measure(c Constraints) Size](<#Dialog.Measure>)
   - [func (d \*Dialog) Overflows() bool](<#Dialog.Overflows>)
   - [func (d \*Dialog) Paint(p \*Painter)](<#Dialog.Paint>)
+- [type DiffAction](<#DiffAction>)
+- [type DiffLine](<#DiffLine>)
+- [type DiffView](<#DiffView>)
+  - [func NewDiffView() \*DiffView](<#NewDiffView>)
+  - [func (d \*DiffView) Access(c \*AccessContext)](<#DiffView.Access>)
+  - [func (d \*DiffView) AccessRequest(key int, r a11y.Request) bool](<#DiffView.AccessRequest>)
+  - [func (d \*DiffView) Arrange()](<#DiffView.Arrange>)
+  - [func (d \*DiffView) ChangeCount() int](<#DiffView.ChangeCount>)
+  - [func (d \*DiffView) ClearSelection()](<#DiffView.ClearSelection>)
+  - [func (d \*DiffView) Copy()](<#DiffView.Copy>)
+  - [func (d \*DiffView) CurrentChange() int](<#DiffView.CurrentChange>)
+  - [func (d \*DiffView) Cursor() window.Cursor](<#DiffView.Cursor>)
+  - [func (d \*DiffView) Event(e Event) bool](<#DiffView.Event>)
+  - [func (d \*DiffView) FilePatch() \*diff.FilePatch](<#DiffView.FilePatch>)
+  - [func (d \*DiffView) Intercepts(p gfx.Point) bool](<#DiffView.Intercepts>)
+  - [func (d \*DiffView) Measure(c Constraints) Size](<#DiffView.Measure>)
+  - [func (d \*DiffView) Menu() []\*MenuItem](<#DiffView.Menu>)
+  - [func (d \*DiffView) NextChange() bool](<#DiffView.NextChange>)
+  - [func (d \*DiffView) Overflows() bool](<#DiffView.Overflows>)
+  - [func (d \*DiffView) Paint(p \*Painter)](<#DiffView.Paint>)
+  - [func (d \*DiffView) PrevChange() bool](<#DiffView.PrevChange>)
+  - [func (d \*DiffView) Restyle()](<#DiffView.Restyle>)
+  - [func (d \*DiffView) SelectLines(lines []DiffLine)](<#DiffView.SelectLines>)
+  - [func (d \*DiffView) SelectedLines() []DiffLine](<#DiffView.SelectedLines>)
+  - [func (d \*DiffView) SetCurrentChange(i int)](<#DiffView.SetCurrentChange>)
+  - [func (d \*DiffView) SetPatch(fp \*diff.FilePatch)](<#DiffView.SetPatch>)
+  - [func (d \*DiffView) SetSideBySide(on bool)](<#DiffView.SetSideBySide>)
+  - [func (d \*DiffView) SetStylers(oldStyler, newStyler TextStyler)](<#DiffView.SetStylers>)
+  - [func (d \*DiffView) SetTexts(oldText, newText string, opt \*diff.UnifiedOptions) error](<#DiffView.SetTexts>)
+  - [func (d \*DiffView) SideBySide() bool](<#DiffView.SideBySide>)
+  - [func (d \*DiffView) ThemeChanged()](<#DiffView.ThemeChanged>)
 - [type Direction](<#Direction>)
   - [func LocaleDirection(t locale.Tag) Direction](<#LocaleDirection>)
   - [func (d Direction) String() string](<#Direction.String>)
@@ -534,6 +579,23 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*DocView) SourceRect(offset int) (gfx.Rect, bool)](<#DocView.SourceRect>)
   - [func (d \*DocView) ThemeChanged()](<#DocView.ThemeChanged>)
   - [func (d \*DocView) WidgetFor(b \*Block) Widget](<#DocView.WidgetFor>)
+- [type DocumentController](<#DocumentController>)
+  - [func NewDocumentController(r \*Root, opt \*DocumentOptions) \*DocumentController](<#NewDocumentController>)
+  - [func (c \*DocumentController) Actions() []\*Action](<#DocumentController.Actions>)
+  - [func (c \*DocumentController) ConfirmClose(then func())](<#DocumentController.ConfirmClose>)
+  - [func (c \*DocumentController) HandleArgs(args []string, dir string) bool](<#DocumentController.HandleArgs>)
+  - [func (c \*DocumentController) MayClose() bool](<#DocumentController.MayClose>)
+  - [func (c \*DocumentController) Modified() bool](<#DocumentController.Modified>)
+  - [func (c \*DocumentController) Name() string](<#DocumentController.Name>)
+  - [func (c \*DocumentController) New()](<#DocumentController.New>)
+  - [func (c \*DocumentController) Open()](<#DocumentController.Open>)
+  - [func (c \*DocumentController) OpenPath(path string)](<#DocumentController.OpenPath>)
+  - [func (c \*DocumentController) Path() string](<#DocumentController.Path>)
+  - [func (c \*DocumentController) Save(done func(ok bool))](<#DocumentController.Save>)
+  - [func (c \*DocumentController) SaveAs(done func(ok bool))](<#DocumentController.SaveAs>)
+  - [func (c \*DocumentController) SetModified(modified bool)](<#DocumentController.SetModified>)
+  - [func (c \*DocumentController) SetUndoStack(s \*undo.Stack)](<#DocumentController.SetUndoStack>)
+- [type DocumentOptions](<#DocumentOptions>)
 - [type Drag](<#Drag>)
   - [func (d \*Drag) CopyKey() bool](<#Drag.CopyKey>)
   - [func (d \*Drag) Mimes() []string](<#Drag.Mimes>)
@@ -561,6 +623,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*DropdownOf[T]) Options() []Choice[T]](<#DropdownOf[T].Options>)
   - [func (d \*DropdownOf[T]) SelectItem(v T) bool](<#DropdownOf[T].SelectItem>)
   - [func (d \*DropdownOf[T]) SelectedItem() (T, bool)](<#DropdownOf[T].SelectedItem>)
+- [type Easing](<#Easing>)
+  - [func CubicBezier(x1, y1, x2, y2 float64) Easing](<#CubicBezier>)
 - [type EmptyState](<#EmptyState>)
   - [func NewEmptyState(icon Icon, title, body string) \*EmptyState](<#NewEmptyState>)
   - [func (e \*EmptyState) Action() \*Button](<#EmptyState.Action>)
@@ -577,6 +641,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func NewExpander(title string, content Widget) \*Expander](<#NewExpander>)
   - [func (x \*Expander) Content() Widget](<#Expander.Content>)
   - [func (x \*Expander) Expanded() bool](<#Expander.Expanded>)
+  - [func (x \*Expander) Measure(c Constraints) Size](<#Expander.Measure>)
   - [func (x \*Expander) SetContent(w Widget)](<#Expander.SetContent>)
   - [func (x \*Expander) SetExpanded(open bool)](<#Expander.SetExpanded>)
   - [func (x \*Expander) SetTitle(s string)](<#Expander.SetTitle>)
@@ -650,12 +715,18 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*GridView) PaintOver(p \*Painter)](<#GridView.PaintOver>)
   - [func (g \*GridView) Placeholder() Widget](<#GridView.Placeholder>)
   - [func (g \*GridView) Refresh()](<#GridView.Refresh>)
+  - [func (g \*GridView) ScrollToSection(s int)](<#GridView.ScrollToSection>)
   - [func (g \*GridView) ScrollToTile(i int)](<#GridView.ScrollToTile>)
+  - [func (g \*GridView) SectionCollapsed(s int) bool](<#GridView.SectionCollapsed>)
+  - [func (g \*GridView) SectionOf(i int) int](<#GridView.SectionOf>)
+  - [func (g \*GridView) Sections() []int](<#GridView.Sections>)
   - [func (g \*GridView) Select(i int)](<#GridView.Select>)
   - [func (g \*GridView) Selected() []int](<#GridView.Selected>)
   - [func (g \*GridView) SelectedIndex() int](<#GridView.SelectedIndex>)
   - [func (g \*GridView) SetCount(n int)](<#GridView.SetCount>)
   - [func (g \*GridView) SetPlaceholder(w Widget)](<#GridView.SetPlaceholder>)
+  - [func (g \*GridView) SetSectionCollapsed(s int, collapsed bool)](<#GridView.SetSectionCollapsed>)
+  - [func (g \*GridView) SetSections(starts []int)](<#GridView.SetSections>)
   - [func (g \*GridView) TileAt(p gfx.Point) int](<#GridView.TileAt>)
 - [type GutterMark](<#GutterMark>)
 - [type GutterMarkKind](<#GutterMarkKind>)
@@ -749,6 +820,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Event(e Event) bool](<#List.Event>)
   - [func (l \*List) InsertRows(at, n int)](<#List.InsertRows>)
   - [func (l \*List) Intercepts(p gfx.Point) bool](<#List.Intercepts>)
+  - [func (l \*List) IsSectionHeader(i int) bool](<#List.IsSectionHeader>)
   - [func (l \*List) IsSelected(i int) bool](<#List.IsSelected>)
   - [func (l \*List) Measure(c Constraints) Size](<#List.Measure>)
   - [func (l \*List) Overflows() bool](<#List.Overflows>)
@@ -760,11 +832,14 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) RemoveRows(at, n int)](<#List.RemoveRows>)
   - [func (l \*List) ScrollToEnd()](<#List.ScrollToEnd>)
   - [func (l \*List) ScrollToRow(i int)](<#List.ScrollToRow>)
+  - [func (l \*List) ScrollToSection(s int)](<#List.ScrollToSection>)
+  - [func (l \*List) SectionHeaders() []int](<#List.SectionHeaders>)
   - [func (l \*List) Select(i int)](<#List.Select>)
   - [func (l \*List) Selected() []int](<#List.Selected>)
   - [func (l \*List) SelectedIndex() int](<#List.SelectedIndex>)
   - [func (l \*List) SetCount(n int)](<#List.SetCount>)
   - [func (l \*List) SetPlaceholder(w Widget)](<#List.SetPlaceholder>)
+  - [func (l \*List) SetSectionHeaders(rows []int)](<#List.SetSectionHeaders>)
   - [func (l \*List) SetVariableHeight(on bool)](<#List.SetVariableHeight>)
   - [func (l \*List) VariableHeight() bool](<#List.VariableHeight>)
 - [type ListOf](<#ListOf>)
@@ -807,12 +882,50 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (m \*MenuButton) OpenMenu()](<#MenuButton.OpenMenu>)
 - [type MenuItem](<#MenuItem>)
   - [func Sep() \*MenuItem](<#Sep>)
+- [type NavMode](<#NavMode>)
+- [type NavView](<#NavView>)
+  - [func NewNavView() \*NavView](<#NewNavView>)
+  - [func (n \*NavView) AddItem(ic Icon, label string, page Widget) \*NavView](<#NavView.AddItem>)
+  - [func (n \*NavView) AddSection(title string) \*NavView](<#NavView.AddSection>)
+  - [func (n \*NavView) Arrange()](<#NavView.Arrange>)
+  - [func (n \*NavView) Badge(i int) string](<#NavView.Badge>)
+  - [func (n \*NavView) BindSelected(v \*Value[int]) (unbind func())](<#NavView.BindSelected>)
+  - [func (n \*NavView) Collapsed() bool](<#NavView.Collapsed>)
+  - [func (n \*NavView) DrawerOpen() bool](<#NavView.DrawerOpen>)
+  - [func (n \*NavView) Event(e Event) bool](<#NavView.Event>)
+  - [func (n \*NavView) ItemLabel(i int) string](<#NavView.ItemLabel>)
+  - [func (n \*NavView) Len() int](<#NavView.Len>)
+  - [func (n \*NavView) Measure(c Constraints) Size](<#NavView.Measure>)
+  - [func (n \*NavView) Mode() NavMode](<#NavView.Mode>)
+  - [func (n \*NavView) Page(i int) Widget](<#NavView.Page>)
+  - [func (n \*NavView) Paint(p \*Painter)](<#NavView.Paint>)
+  - [func (n \*NavView) Select(i int)](<#NavView.Select>)
+  - [func (n \*NavView) Selected() int](<#NavView.Selected>)
+  - [func (n \*NavView) SetBadge(i int, text string)](<#NavView.SetBadge>)
+  - [func (n \*NavView) SetCollapsed(collapsed bool)](<#NavView.SetCollapsed>)
+  - [func (n \*NavView) SetDrawerOpen(open bool)](<#NavView.SetDrawerOpen>)
 - [type OverPainter](<#OverPainter>)
 - [type Overflower](<#Overflower>)
 - [type Padding](<#Padding>)
   - [func Padded(in Insets, w Widget) \*Padding](<#Padded>)
   - [func (p \*Padding) Arrange()](<#Padding.Arrange>)
   - [func (p \*Padding) Measure(c Constraints) Size](<#Padding.Measure>)
+- [type PageStack](<#PageStack>)
+  - [func NewPageStack(title string, first Widget) \*PageStack](<#NewPageStack>)
+  - [func (s \*PageStack) Access(c \*AccessContext)](<#PageStack.Access>)
+  - [func (s \*PageStack) Arrange()](<#PageStack.Arrange>)
+  - [func (s \*PageStack) Event(e Event) bool](<#PageStack.Event>)
+  - [func (s \*PageStack) HeaderHidden() bool](<#PageStack.HeaderHidden>)
+  - [func (s \*PageStack) Len() int](<#PageStack.Len>)
+  - [func (s \*PageStack) Measure(c Constraints) Size](<#PageStack.Measure>)
+  - [func (s \*PageStack) Page(i int) Widget](<#PageStack.Page>)
+  - [func (s \*PageStack) Pop() Widget](<#PageStack.Pop>)
+  - [func (s \*PageStack) PopTo(n int) []Widget](<#PageStack.PopTo>)
+  - [func (s \*PageStack) Push(title string, page Widget)](<#PageStack.Push>)
+  - [func (s \*PageStack) SetHeaderHidden(hidden bool)](<#PageStack.SetHeaderHidden>)
+  - [func (s \*PageStack) SetTitle(i int, title string)](<#PageStack.SetTitle>)
+  - [func (s \*PageStack) Title(i int) string](<#PageStack.Title>)
+  - [func (s \*PageStack) Top() Widget](<#PageStack.Top>)
 - [type Painter](<#Painter>)
   - [func (p \*Painter) Check(r gfx.Rect, w float64, c gfx.Color)](<#Painter.Check>)
   - [func (p \*Painter) Checkerboard(r gfx.Rect, rad, cell float64)](<#Painter.Checkerboard>)
@@ -947,11 +1060,13 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
   - [func (r \*Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())](<#Root.ShowPopoverAt>)
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
+  - [func (r \*Root) ShowWizard(title string, w \*Wizard) \*Dialog](<#Root.ShowWizard>)
   - [func (r \*Root) StartDrag(data map[string][]byte) bool](<#Root.StartDrag>)
   - [func (r \*Root) Step(ev window.Event) error](<#Root.Step>)
   - [func (r \*Root) Strings() Strings](<#Root.Strings>)
   - [func (r \*Root) Tasks() []\*Task](<#Root.Tasks>)
   - [func (r \*Root) Theme() \*Theme](<#Root.Theme>)
+  - [func (r \*Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())](<#Root.Tween>)
   - [func (r \*Root) UIScale() float64](<#Root.UIScale>)
   - [func (r \*Root) Window() \*window.Window](<#Root.Window>)
   - [func (r \*Root) WindowFocused() bool](<#Root.WindowFocused>)
@@ -1140,7 +1255,6 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*StatusBar) SetText(text string)](<#StatusBar.SetText>)
   - [func (s \*StatusBar) Text() string](<#StatusBar.Text>)
 - [type Strings](<#Strings>)
-  - [func StringsFor(t locale.Tag) Strings](<#StringsFor>)
 - [type Switch](<#Switch>)
   - [func NewSwitch(label string, onChange func(bool)) \*Switch](<#NewSwitch>)
   - [func (s \*Switch) BindOn(v \*Value[bool]) (unbind func())](<#Switch.BindOn>)
@@ -1176,12 +1290,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Table) AccessRequest(key int, r a11y.Request) bool](<#Table.AccessRequest>)
   - [func (t \*Table) Arrange()](<#Table.Arrange>)
   - [func (t \*Table) ColumnMenuItems() []\*MenuItem](<#Table.ColumnMenuItems>)
+  - [func (t \*Table) ColumnOrder() []int](<#Table.ColumnOrder>)
   - [func (t \*Table) Cursor() window.Cursor](<#Table.Cursor>)
   - [func (t \*Table) Event(e Event) bool](<#Table.Event>)
   - [func (t \*Table) List() \*List](<#Table.List>)
   - [func (t \*Table) Measure(c Constraints) Size](<#Table.Measure>)
+  - [func (t \*Table) MoveColumn(col, pos int)](<#Table.MoveColumn>)
   - [func (t \*Table) Paint(p \*Painter)](<#Table.Paint>)
   - [func (t \*Table) Refresh()](<#Table.Refresh>)
+  - [func (t \*Table) SetColumnOrder(order []int)](<#Table.SetColumnOrder>)
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
   - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
   - [func (t \*Table) SetSortColumn(col int, ascending bool)](<#Table.SetSortColumn>)
@@ -1388,6 +1505,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Tree[N]) SetChecked(n N, on bool) bool](<#Tree[N].SetChecked>)
   - [func (t \*Tree[N]) SetExpanded(n N, open bool)](<#Tree[N].SetExpanded>)
   - [func (t \*Tree[N]) SetRoots(roots []N)](<#Tree[N].SetRoots>)
+- [type TreeTable](<#TreeTable>)
+  - [func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) []N, cell func(n N, col int) string) \*TreeTable[N]](<#NewTreeTable>)
+  - [func (tt \*TreeTable[N]) Refresh()](<#TreeTable[N].Refresh>)
+  - [func (tt \*TreeTable[N]) Tree() \*Tree[N]](<#TreeTable[N].Tree>)
 - [type TypeRole](<#TypeRole>)
 - [type TypeScale](<#TypeScale>)
 - [type TypeSpec](<#TypeSpec>)
@@ -1410,6 +1531,20 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (v \*VolumeControl) SetVolume(vol float64)](<#VolumeControl.SetVolume>)
   - [func (v \*VolumeControl) Volume() float64](<#VolumeControl.Volume>)
 - [type Widget](<#Widget>)
+- [type Wizard](<#Wizard>)
+  - [func NewWizard(pages ...WizardPage) \*Wizard](<#NewWizard>)
+  - [func (w \*Wizard) Access(c \*AccessContext)](<#Wizard.Access>)
+  - [func (w \*Wizard) Back() bool](<#Wizard.Back>)
+  - [func (w \*Wizard) Busy() bool](<#Wizard.Busy>)
+  - [func (w \*Wizard) Cancel()](<#Wizard.Cancel>)
+  - [func (w \*Wizard) Current() int](<#Wizard.Current>)
+  - [func (w \*Wizard) Event(e Event) bool](<#Wizard.Event>)
+  - [func (w \*Wizard) Len() int](<#Wizard.Len>)
+  - [func (w \*Wizard) Next() bool](<#Wizard.Next>)
+  - [func (w \*Wizard) Path() []int](<#Wizard.Path>)
+  - [func (w \*Wizard) Steps() []int](<#Wizard.Steps>)
+  - [func (w \*Wizard) ThemeChanged()](<#Wizard.ThemeChanged>)
+- [type WizardPage](<#WizardPage>)
 - [type ZoomView](<#ZoomView>)
   - [func NewZoomView() \*ZoomView](<#NewZoomView>)
   - [func (v \*ZoomView) Access(c \*AccessContext)](<#ZoomView.Access>)
@@ -1494,6 +1629,22 @@ const (
 )
 ```
 
+<a name="DefaultNavSidebarWidth"></a>NavView sizes, in logical pixels.
+
+```go
+const (
+    // DefaultNavSidebarWidth is the width of an expanded sidebar when
+    // NavView.SidebarWidth is zero.
+    DefaultNavSidebarWidth = 220
+    // DefaultNavRailWidth is the NavView width below which the sidebar
+    // collapses to icons when NavView.RailWidth is zero.
+    DefaultNavRailWidth = 720
+    // DefaultNavDrawerWidth is the NavView width below which the
+    // sidebar becomes a drawer when NavView.DrawerWidth is zero.
+    DefaultNavDrawerWidth = 480
+)
+```
+
 <a name="MinUIScale"></a>Limits of the UI scale: SetUIScale clamps to them, and so does the product of the user's and the desktop's scale.
 
 ```go
@@ -1561,6 +1712,12 @@ const DefaultScrollSyncHold = time.Second
 
 ```go
 const DefaultZoomViewMax = 64
+```
+
+<a name="DiffMaxLineBytes"></a>DiffMaxLineBytes is the most bytes of one line a DiffView shows; the rest of a longer line (minified code, a data URL) is cut and an ellipsis shown in its place. Selected lines still carry their whole text.
+
+```go
+const DiffMaxLineBytes = 4096
 ```
 
 <a name="FindCountLimit"></a>FindCountLimit is how many matches a FindBar counts at most; past it the count reads "10000\+".
@@ -1799,6 +1956,33 @@ func main() {
 </p>
 </details>
 
+<a name="EaseIn"></a>
+## func EaseIn
+
+```go
+func EaseIn(t float64) float64
+```
+
+EaseIn is the Easing that starts slowly and speeds up (a cubic), for things that leave.
+
+<a name="EaseInOut"></a>
+## func EaseInOut
+
+```go
+func EaseInOut(t float64) float64
+```
+
+EaseInOut is the Easing that speeds up, then slows down (a cubic), for things that move from one place to another. Root.Tween uses it when given nil.
+
+<a name="EaseOut"></a>
+## func EaseOut
+
+```go
+func EaseOut(t float64) float64
+```
+
+EaseOut is the Easing that starts fast and slows down to rest (a cubic), for things that arrive: the usual choice in a UI.
+
 <a name="Grow"></a>
 ## func Grow
 
@@ -1860,6 +2044,68 @@ func KeepTree[N comparable](k *StateKeeper, key string, t *Tree[N], id func(N) s
 KeepTree restores which of t's nodes are expanded and keeps that under key. id names a node for the saved state; it must be stable between launches (such as a path) and unique within the tree. Restoring walks down from the roots through saved nodes only, so a node is expanded again only when its ancestors are too; nodes that no longer exist are dropped. OnExpand is called for each node expanded. Register t after its roots are set.
 
 It is a function, not a method, because Go methods cannot have type parameters.
+
+<a name="Lerp"></a>
+## func Lerp
+
+```go
+func Lerp(a, b, t float64) float64
+```
+
+Lerp returns the value t of the way from a to b: a at 0, b at 1. t is not clamped, so an overshooting Easing carries past b.
+
+Experimental (2.1): may change in a minor release.
+
+<a name="LerpRect"></a>
+## func LerpRect
+
+```go
+func LerpRect(a, b gfx.Rect, t float64) gfx.Rect
+```
+
+LerpRect returns the rectangle t of the way from a to b, each edge moved with Lerp. A size that would go below zero is zero. Mix does the same for colours.
+
+Experimental (2.1): may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+LerpRect moves a rectangle part of the way to another: the basis of a selection box gliding to a new item.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	from := gfx.Rect{X: 0, Y: 0, W: 100, H: 20}
+	to := gfx.Rect{X: 0, Y: 40, W: 60, H: 20}
+	fmt.Printf("%+v\n", widget.LerpRect(from, to, 0.5))
+}
+```
+
+#### Output
+
+```
+{X:0 Y:20 W:80 H:20}
+```
+
+</p>
+</details>
+
+<a name="Linear"></a>
+## func Linear
+
+```go
+func Linear(t float64) float64
+```
+
+Linear is the Easing that moves at an even pace.
 
 <a name="Mix"></a>
 ## func Mix
@@ -7261,6 +7507,428 @@ func (d *Dialog) Paint(p *Painter)
 
 Paint draws the Dialog (Widget).
 
+<a name="DiffAction"></a>
+## type DiffAction
+
+DiffAction is a command a DiffView offers on lines, such as Stage, Revert or Take Left; see DiffView.HunkActions and LineActions.
+
+```go
+type DiffAction struct {
+    // Label is the button's or menu item's text.
+    Label string
+    // Run is called with the lines the command is for, in order:
+    // a hunk's changed lines for a hunk action, the selected lines for
+    // a line action. Each DiffLine says which hunk it is in.
+    Run func(lines []DiffLine)
+}
+```
+
+<a name="DiffLine"></a>
+## type DiffLine
+
+DiffLine is one line of a DiffView: a line of a hunk with its line numbers.
+
+```go
+type DiffLine struct {
+    // Hunk is the index of the hunk the line belongs to, in
+    // FilePatch().Hunks, and Index its index in that hunk's Lines.
+    Hunk, Index int
+    // Op is diff.Equal for an unchanged (context) line, diff.Delete for
+    // a removed one and diff.Insert for an added one.
+    Op  diff.Op
+    // OldLine and NewLine are the 1-based line numbers in the old and
+    // the new text; zero on the side the line is not on.
+    OldLine, NewLine int
+    // Text is the line with its line end, as in diff.Line.
+    Text string
+}
+```
+
+<a name="DiffView"></a>
+## type DiffView
+
+DiffView shows the differences between two versions of a text: a unified view (removed lines over the lines that replaced them, as diff \-u prints them) or, with SetSideBySide, the old text on the left and the new on the right, scrolling together. It is read\-only. Lines carry their numbers in both versions, removed and added lines are tinted, the changed words inside a replaced line are tinted more strongly, and the vertical scroll bar's track marks where the changes are in the whole diff.
+
+Give it two texts with SetTexts (radlib\-go's text/diff compares them) or a patch with SetPatch (one diff.FilePatch, as diff.Parse reads it from git diff). Each hunk starts with a header row ("@@ \-12,7 \+12,8 @@"); the unchanged lines between hunks are not shown. Ask for more context, or for the whole file as one hunk, with diff.UnifiedOptions.Context.
+
+SetStylers colours the two versions, usually with two widget/syntax Highlighters, as a CodeEditor's styler does: the old version's styler styles removed lines, the new one's the rest.
+
+NextChange and PrevChange (Alt\+Down and Alt\+Up, or F7 and Shift\+F7) step through the changes, a change being a run of removed and added lines, and scroll each into view.
+
+Apps act on the diff through HunkActions, shown as buttons on each hunk's header row and in the context menu, and LineActions, in the context menu, for the lines the user selected: a click selects a changed line (in side\-by\-side view the side clicked), Shift\+click extends the selection and Ctrl\+click (Command on macOS) adds or removes a line. A git client stages a hunk or the selected lines; a merge view takes the left or the right side. With no line selected, line actions get the lines of the current change (NextChange), so they can be run from the keyboard with the Menu key.
+
+Code is laid out left to right in the theme's monospace font, whatever the layout direction. A line longer than DiffMaxLineBytes is cut. The changed words of a replaced line are found when it is first painted, within a fixed amount of work per line; a pair of lines that needs more is tinted whole. Lines do not wrap; long lines scroll sideways, both sides of a side\-by\-side view together.
+
+Not supported yet: a three\-way merge view, expanding the unchanged lines between hunks, and word wrap.
+
+Use a DiffView from the UI goroutine. Make one with NewDiffView; the zero DiffView is not usable.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type DiffView struct {
+    Base
+    // TabWidth is the distance between tab stops, in columns. Zero
+    // means DefaultCodeTabWidth.
+    TabWidth int
+    // HunkActions are shown as buttons on each hunk's header row and
+    // in the context menu; Run gets the hunk's changed lines.
+    HunkActions []DiffAction
+    // LineActions are shown in the context menu; Run gets the selected
+    // lines, or the current change's lines when none is selected.
+    LineActions []DiffAction
+    // OnSelect is called when the user changes the line selection
+    // (click, Shift+click, Ctrl+click, the context menu's right click).
+    // SetTexts, SetPatch and ClearSelection do not call it.
+    OnSelect func()
+    // OnScroll, if set, is called after the view scrolls.
+    OnScroll func(gfx.Point)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A "file changed on disk" compare view: the saved text against the editor's, coloured as Go, side by side.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/syntax"
+)
+
+func main() {
+	saved := "package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n"
+	edited := "package main\n\nfunc main() {\n\tprintln(\"hello\")\n\tprintln(\"bye\")\n}\n"
+
+	dv := widget.NewDiffView()
+	g, theme := grammars.ForFile("main.go", ""), themes.ForMode(false)
+	dv.SetStylers(syntax.New(g, theme), syntax.New(g, theme))
+	if err := dv.SetTexts(saved, edited, nil); err != nil {
+		fmt.Println(err)
+		return
+	}
+	dv.SetSideBySide(true)
+	fmt.Println(dv.ChangeCount(), "change in", len(dv.FilePatch().Hunks), "hunk")
+}
+```
+
+#### Output
+
+```
+1 change in 1 hunk
+```
+
+</p>
+</details>
+
+<details><summary>Example (Actions)</summary>
+<p>
+
+A git client's diff pane: a patch from git diff, with a button on each hunk and a context\-menu command for the selected lines.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	p, err := diff.Parse([]byte("diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n same\n"), nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	dv := widget.NewDiffView()
+	dv.HunkActions = []widget.DiffAction{{Label: "Stage Hunk", Run: func(lines []widget.DiffLine) {
+		fmt.Println("stage hunk", lines[0].Hunk, "with", len(lines), "changed lines")
+	}}}
+	dv.LineActions = []widget.DiffAction{{Label: "Stage Lines", Run: func(lines []widget.DiffLine) {
+		for _, l := range lines {
+			fmt.Printf("stage %v %q\n", l.Op, l.Text)
+		}
+	}}}
+	dv.SetPatch(p.Files[0])
+
+	// What the user would do with the mouse: select the added line and
+	// choose Stage Lines from the context menu.
+	dv.SelectLines([]widget.DiffLine{{Hunk: 0, Index: 1}})
+	dv.Menu()[0].Action()
+}
+```
+
+#### Output
+
+```
+stage insert "new\n"
+```
+
+</p>
+</details>
+
+<a name="NewDiffView"></a>
+### func NewDiffView
+
+```go
+func NewDiffView() *DiffView
+```
+
+NewDiffView returns an empty DiffView in unified view.
+
+<a name="DiffView.Access"></a>
+### func (\*DiffView) Access
+
+```go
+func (d *DiffView) Access(c *AccessContext)
+```
+
+Access describes the DiffView to assistive technology as a list of the rows in view (Accessible): each line is an item named by its text and described as added or removed, each hunk header an item named by the header.
+
+<a name="DiffView.AccessRequest"></a>
+### func (\*DiffView) AccessRequest
+
+```go
+func (d *DiffView) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest carries out an assistive technology request on a changed line (AccessActor): Click adds it to the selection or takes it out, as Ctrl\+click does; Focus adds it, leaving it selected.
+
+<a name="DiffView.Arrange"></a>
+### func (\*DiffView) Arrange
+
+```go
+func (d *DiffView) Arrange()
+```
+
+Arrange updates the scroll range (Widget).
+
+<a name="DiffView.ChangeCount"></a>
+### func (\*DiffView) ChangeCount
+
+```go
+func (d *DiffView) ChangeCount() int
+```
+
+ChangeCount returns the number of changes: runs of removed and added lines.
+
+<a name="DiffView.ClearSelection"></a>
+### func (\*DiffView) ClearSelection
+
+```go
+func (d *DiffView) ClearSelection()
+```
+
+ClearSelection unselects every line, without calling OnSelect.
+
+<a name="DiffView.Copy"></a>
+### func (\*DiffView) Copy
+
+```go
+func (d *DiffView) Copy()
+```
+
+Copy puts the selected lines' text on the clipboard.
+
+<a name="DiffView.CurrentChange"></a>
+### func (\*DiffView) CurrentChange
+
+```go
+func (d *DiffView) CurrentChange() int
+```
+
+CurrentChange returns the change NextChange, PrevChange or SetCurrentChange last went to, counted from 0, or \-1.
+
+<a name="DiffView.Cursor"></a>
+### func (\*DiffView) Cursor
+
+```go
+func (d *DiffView) Cursor() window.Cursor
+```
+
+Cursor returns the pointer shape (Cursorer).
+
+<a name="DiffView.Event"></a>
+### func (\*DiffView) Event
+
+```go
+func (d *DiffView) Event(e Event) bool
+```
+
+Event handles scrolling, clicks and keys (Widget).
+
+<a name="DiffView.FilePatch"></a>
+### func (\*DiffView) FilePatch
+
+```go
+func (d *DiffView) FilePatch() *diff.FilePatch
+```
+
+FilePatch returns the diff shown: the one given to SetPatch, or the one SetTexts computed (named "a" and "b"). It is nil before either is called. Do not modify it.
+
+<a name="DiffView.Intercepts"></a>
+### func (\*DiffView) Intercepts
+
+```go
+func (d *DiffView) Intercepts(p gfx.Point) bool
+```
+
+Intercepts lets the scroll bars take the pointer (Interceptor).
+
+<a name="DiffView.Measure"></a>
+### func (\*DiffView) Measure
+
+```go
+func (d *DiffView) Measure(c Constraints) Size
+```
+
+Measure returns the size the DiffView wants within c (Widget).
+
+<a name="DiffView.Menu"></a>
+### func (\*DiffView) Menu
+
+```go
+func (d *DiffView) Menu() []*MenuItem
+```
+
+Menu returns the context menu: the LineActions, then the HunkActions for the hunk last right\-clicked (or the current change's), then Copy for the selected lines. NewDiffView makes it the ContextMenu.
+
+<a name="DiffView.NextChange"></a>
+### func (\*DiffView) NextChange
+
+```go
+func (d *DiffView) NextChange() bool
+```
+
+NextChange goes to the change after the current one, or after the top of the view when none is current or the current one is out of view, and scrolls it into view. It reports false, and does nothing, when there is no such change.
+
+<a name="DiffView.Overflows"></a>
+### func (\*DiffView) Overflows
+
+```go
+func (d *DiffView) Overflows() bool
+```
+
+Overflows reports that the DiffView draws outside its rectangle (its focus ring) (Overflower).
+
+<a name="DiffView.Paint"></a>
+### func (\*DiffView) Paint
+
+```go
+func (d *DiffView) Paint(p *Painter)
+```
+
+Paint draws the DiffView (Widget).
+
+<a name="DiffView.PrevChange"></a>
+### func (\*DiffView) PrevChange
+
+```go
+func (d *DiffView) PrevChange() bool
+```
+
+PrevChange goes to the change before the current one, as NextChange goes forward.
+
+<a name="DiffView.Restyle"></a>
+### func (\*DiffView) Restyle
+
+```go
+func (d *DiffView) Restyle()
+```
+
+Restyle lays the lines out again with fresh styles, for when the stylers' styles changed without a new text (their theme changed).
+
+<a name="DiffView.SelectLines"></a>
+### func (\*DiffView) SelectLines
+
+```go
+func (d *DiffView) SelectLines(lines []DiffLine)
+```
+
+SelectLines selects the changed lines among lines (matched by Hunk and Index), and only those, without calling OnSelect. Unchanged lines and lines not in the diff are ignored.
+
+<a name="DiffView.SelectedLines"></a>
+### func (\*DiffView) SelectedLines
+
+```go
+func (d *DiffView) SelectedLines() []DiffLine
+```
+
+SelectedLines returns the selected lines in order.
+
+<a name="DiffView.SetCurrentChange"></a>
+### func (\*DiffView) SetCurrentChange
+
+```go
+func (d *DiffView) SetCurrentChange(i int)
+```
+
+SetCurrentChange makes change i current and scrolls it into view; an i outside the changes makes none current.
+
+<a name="DiffView.SetPatch"></a>
+### func (\*DiffView) SetPatch
+
+```go
+func (d *DiffView) SetPatch(fp *diff.FilePatch)
+```
+
+SetPatch shows the hunks of fp, a patch of one file such as an entry of diff.Parse's Patch.Files; nil shows nothing. The view keeps fp and does not modify it; do not change it while it is shown. The stylers are given each version rebuilt from the hunks, with blank lines for the lines the patch leaves out. The selection is cleared and the view scrolls to the top.
+
+<a name="DiffView.SetSideBySide"></a>
+### func (\*DiffView) SetSideBySide
+
+```go
+func (d *DiffView) SetSideBySide(on bool)
+```
+
+SetSideBySide switches between the unified view (false, the default) and the side\-by\-side view, keeping the selection and the current change.
+
+<a name="DiffView.SetStylers"></a>
+### func (\*DiffView) SetStylers
+
+```go
+func (d *DiffView) SetStylers(oldStyler, newStyler TextStyler)
+```
+
+SetStylers sets the stylers that colour the old and the new version, usually widget/syntax Highlighters for the file's language; nil leaves that version plain. Each is told its version's text at once (with ResetText if it is a TextResetter) and again on SetTexts and SetPatch. One styler must not be given to both sides or to another widget at the same time, as it keeps one text.
+
+<a name="DiffView.SetTexts"></a>
+### func (\*DiffView) SetTexts
+
+```go
+func (d *DiffView) SetTexts(oldText, newText string, opt *diff.UnifiedOptions) error
+```
+
+SetTexts compares oldText with newText (diff.Unified with opt; nil means three lines of context) and shows the result. Names, stamps and git options in opt only change FilePatch's header. It returns the error of diff.Unified, a \*diff.LimitError for inputs over opt.MaxElements lines, and then leaves the view as it was. The selection is cleared and the view scrolls to the top.
+
+<a name="DiffView.SideBySide"></a>
+### func (\*DiffView) SideBySide
+
+```go
+func (d *DiffView) SideBySide() bool
+```
+
+SideBySide reports whether the view shows the two versions side by side.
+
+<a name="DiffView.ThemeChanged"></a>
+### func (\*DiffView) ThemeChanged
+
+```go
+func (d *DiffView) ThemeChanged()
+```
+
+ThemeChanged drops layouts made with the old theme (ThemeChanger).
+
 <a name="Direction"></a>
 ## type Direction
 
@@ -7528,6 +8196,280 @@ func (d *DocView) WidgetFor(b *Block) Widget
 ```
 
 WidgetFor returns the widget built for b (a pointer into Blocks), or nil.
+
+<a name="DocumentController"></a>
+## type DocumentController
+
+DocumentController runs the file side of a document\-based app (an editor, a notes app, an image editor) for one document: its path and modified state, the window title, "Save changes?" before the document is replaced or the window closes, the Open and Save As file dialogs, the recent\-files lists, and files opened from the OS or a second launch.
+
+```
+doc := widget.NewDocumentController(root, &widget.DocumentOptions{
+	Load: editor.Load, Save: editor.Save, AppName: "Notes",
+})
+doc.SetUndoStack(editor.Undo) // modified = not at the clean mark
+root.OnClose = doc.MayClose
+root.AddActions(doc.Actions()...)
+```
+
+The app tells it about edits with SetModified, or by SetUndoStack. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
+
+Use it on the UI goroutine. Make one with NewDocumentController; the zero DocumentController is not usable.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with a fake file dialog), not yet in an application on a desktop. The window shows the modified state only in its title; the macOS close button's edited dot is not set yet.
+
+```go
+type DocumentController struct {
+    // OnChange, if set, is called after the path or the modified state
+    // changes, however it changed (to update a TabBar or a status bar).
+    OnChange func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewDocumentController"></a>
+### func NewDocumentController
+
+```go
+func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController
+```
+
+NewDocumentController returns a controller for an untitled, unmodified document in r's window, and sets the window title. It copies opt; it panics if opt, opt.Load or opt.Save is nil.
+
+<details><summary>Example</summary>
+<p>
+
+A plain\-text editor's file handling: the title follows the file and its unsaved changes, closing the window asks to save them, the File commands have their usual shortcuts, and a second launch's file argument opens in the running copy.
+
+```go
+package main
+
+import (
+	"os"
+
+	"git.radon.win/radon/radlib-go/v2/app/instance"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	var doc *widget.DocumentController
+	opt := &widget.AppOptions{
+		Window:         window.Options{Title: "Editor", AppID: "org.example.Editor"},
+		SingleInstance: true,
+		OnOpen: func(r *widget.Root, m *instance.Message) bool {
+			doc.HandleArgs(m.Args, m.Dir)
+			return true
+		},
+	}
+	build := func(root *widget.Root) widget.Widget {
+		area := widget.NewTextArea()
+		doc = widget.NewDocumentController(root, &widget.DocumentOptions{
+			AppName: "Editor",
+			Filters: []window.FileFilter{{Name: "Text", Patterns: []string{"*.txt"}}},
+			Load: func(path string) error {
+				b, err := os.ReadFile(path)
+				if err == nil {
+					area.SetText(string(b))
+				}
+				return err
+			},
+			Save: func(path string) error {
+				return os.WriteFile(path, []byte(area.Text()), 0o644)
+			},
+			New: func() { area.SetText("") },
+		})
+		area.OnChange = func(string) { doc.SetModified(true) }
+		root.OnClose = doc.MayClose
+		root.AddActions(doc.Actions()...)
+		doc.HandleArgs(os.Args[1:], ".")
+		return area
+	}
+	_, _ = opt, build // widget.RunApp(ctx, opt, build) in main
+}
+```
+
+</p>
+</details>
+
+<a name="DocumentController.Actions"></a>
+### func (\*DocumentController) Actions
+
+```go
+func (c *DocumentController) Actions() []*Action
+```
+
+Actions returns the File commands, made once and then the same: New (Primary\+N, only when DocumentOptions.New is set), Open (Primary\+O), Save (Primary\+S) and Save As (Primary\+Shift\+S), with ids "file.new", "file.open", "file.save" and "file.saveas" and labels from the Root's Strings at the first call. Add them to a menu and with Root.AddActions.
+
+<a name="DocumentController.ConfirmClose"></a>
+### func (\*DocumentController) ConfirmClose
+
+```go
+func (c *DocumentController) ConfirmClose(then func())
+```
+
+ConfirmClose runs then once the document may be replaced or closed: at once when it is not modified; otherwise after asking "Save changes?", when the user saves (and the save succeeds) or chooses Don't Save. When the user cancels, or the save fails or is cancelled, then is not called. While the question shows, another ConfirmClose does not ask again but replaces then: the latest request (closing the window after an Open, say) is the one that runs.
+
+<a name="DocumentController.HandleArgs"></a>
+### func (\*DocumentController) HandleArgs
+
+```go
+func (c *DocumentController) HandleArgs(args []string, dir string) bool
+```
+
+HandleArgs opens the first file among command\-line style arguments (assoc.Targets: absolute paths and file: URLs, relative paths taken against dir, flags and other URLs skipped), as a second launch sends them (instance.Message's Args and Dir). It reports whether there was a file to open; the opening itself waits for ConfirmClose.
+
+<a name="DocumentController.MayClose"></a>
+### func (\*DocumentController) MayClose
+
+```go
+func (c *DocumentController) MayClose() bool
+```
+
+MayClose is for Root.OnClose: it reports true when the document is not modified, and otherwise asks "Save changes?" (ConfirmClose) and reports false, closing the window itself once the user saves or chooses Don't Save.
+
+```
+root.OnClose = doc.MayClose
+```
+
+<a name="DocumentController.Modified"></a>
+### func (\*DocumentController) Modified
+
+```go
+func (c *DocumentController) Modified() bool
+```
+
+Modified reports whether the document has changes that are not saved.
+
+<a name="DocumentController.Name"></a>
+### func (\*DocumentController) Name
+
+```go
+func (c *DocumentController) Name() string
+```
+
+Name returns the document's file name, or the Root's Strings.Untitled for a document never saved.
+
+<a name="DocumentController.New"></a>
+### func (\*DocumentController) New
+
+```go
+func (c *DocumentController) New()
+```
+
+New replaces the document with an empty, untitled one (calling DocumentOptions.New), after ConfirmClose.
+
+<a name="DocumentController.Open"></a>
+### func (\*DocumentController) Open
+
+```go
+func (c *DocumentController) Open()
+```
+
+Open asks for a file with the desktop's file dialog, after ConfirmClose, and opens it (OpenPath without asking again).
+
+<a name="DocumentController.OpenPath"></a>
+### func (\*DocumentController) OpenPath
+
+```go
+func (c *DocumentController) OpenPath(path string)
+```
+
+OpenPath opens the file at path, after ConfirmClose. A file that cannot be loaded is reported to the user (and, if it no longer exists, taken off DocumentOptions.Recent); the document is then left as it was.
+
+<a name="DocumentController.Path"></a>
+### func (\*DocumentController) Path
+
+```go
+func (c *DocumentController) Path() string
+```
+
+Path returns the document's file, or "" for a document never saved.
+
+<a name="DocumentController.Save"></a>
+### func (\*DocumentController) Save
+
+```go
+func (c *DocumentController) Save(done func(ok bool))
+```
+
+Save writes the document to its file, or asks for one (SaveAs) when it was never saved, and then calls done, if set, with whether it was saved. A failure is reported to the user.
+
+<a name="DocumentController.SaveAs"></a>
+### func (\*DocumentController) SaveAs
+
+```go
+func (c *DocumentController) SaveAs(done func(ok bool))
+```
+
+SaveAs asks for a file with the desktop's file dialog, writes the document to it and makes it the document's file, then calls done, if set, with whether it was saved (false also when the user cancelled).
+
+<a name="DocumentController.SetModified"></a>
+### func (\*DocumentController) SetModified
+
+```go
+func (c *DocumentController) SetModified(modified bool)
+```
+
+SetModified records whether the document has unsaved changes. With an undo stack (SetUndoStack) the stack's clean mark decides instead, and SetModified(true) only marks a change the stack does not hold.
+
+<a name="DocumentController.SetUndoStack"></a>
+### func (\*DocumentController) SetUndoStack
+
+```go
+func (c *DocumentController) SetUndoStack(s *undo.Stack)
+```
+
+SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine.
+
+<a name="DocumentOptions"></a>
+## type DocumentOptions
+
+DocumentOptions configures a DocumentController. Load and Save are required; every other field's zero value is a default.
+
+```go
+type DocumentOptions struct {
+    // Load reads the file at path into the app's document, replacing
+    // what it holds; Save writes the document to path. They run on the
+    // UI goroutine, so the window waits for them. An error is shown to
+    // the user and leaves the controller's path and modified state as
+    // they were.
+    Load func(path string) error
+    Save func(path string) error
+    // New, if set, empties the app's document for the New command.
+    // Nil means New only forgets the path and the modified state.
+    New func()
+
+    // AppName follows the document's name in the window title
+    // ("plan.md — Notes"). Empty means the title is the name alone.
+    AppName string
+    // Title, if set, makes the window title from the document's name
+    // (Name) and modified state, replacing the default
+    // "*plan.md — Notes" (the asterisk only while modified).
+    Title func(name string, modified bool) string
+    // NoTitle leaves the window title alone, for an app that shows
+    // several documents (in a TabBar, with TabBar.SetModified) and
+    // titles the window itself.
+    NoTitle bool
+
+    // Filters are the file types the Open and Save As dialogs offer.
+    // Empty means all files.
+    Filters []window.FileFilter
+    // SaveName is the name Save As suggests for a document never
+    // saved. Empty means the Root's Strings.Untitled.
+    SaveName string
+
+    // Recent, if set, is the app's own "Open Recent" list: each file
+    // opened or saved is added to it, and a file that is gone when
+    // opened from it is removed. Errors updating it are not reported.
+    Recent *recent.MRU
+    // NoSystemRecent keeps opened and saved files off the desktop's
+    // recent-files list (recent.Add, run in the background, its errors
+    // not reported). False means they are added.
+    NoSystemRecent bool
+    // SystemRecent is passed to recent.Add. Nil means its defaults.
+    SystemRecent *recent.Options
+}
+```
 
 <a name="Drag"></a>
 ## type Drag
@@ -8026,6 +8968,60 @@ func (d *DropdownOf[T]) SelectedItem() (T, bool)
 
 SelectedItem returns the chosen option's value and true, or the zero T and false when no option is chosen. The bool tells a chosen zero value from none.
 
+<a name="Easing"></a>
+## type Easing
+
+Easing shapes an animation's progress: it maps the share of the duration gone, t in [0, 1], to how far the animated value has got, with Easing(0) = 0 and Easing(1) = 1. Values in between may leave [0, 1] (an overshoot). Linear, EaseIn, EaseOut and EaseInOut are Easings; CubicBezier makes others.
+
+Experimental (2.1): may change in a minor release.
+
+```go
+type Easing func(t float64) float64
+```
+
+<details><summary>Example</summary>
+<p>
+
+Easing curves map the share of the duration gone to the share of the way the value has moved.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	ease := widget.CubicBezier(0.25, 0.1, 0.25, 1) // CSS "ease"
+	for _, t := range []float64{0, 0.25, 0.5, 1} {
+		fmt.Printf("%.2f: linear %.2f, ease-out %.2f, ease %.2f\n", t, widget.Linear(t), widget.EaseOut(t), ease(t))
+	}
+}
+```
+
+#### Output
+
+```
+0.00: linear 0.00, ease-out 0.00, ease 0.00
+0.25: linear 0.25, ease-out 0.58, ease 0.41
+0.50: linear 0.50, ease-out 0.88, ease 0.80
+1.00: linear 1.00, ease-out 1.00, ease 1.00
+```
+
+</p>
+</details>
+
+<a name="CubicBezier"></a>
+### func CubicBezier
+
+```go
+func CubicBezier(x1, y1, x2, y2 float64) Easing
+```
+
+CubicBezier returns the Easing of the CSS cubic\-bezier(x1, y1, x2, y2) timing function: the curve from (0, 0) to (1, 1) with control points (x1, y1) and (x2, y2). x1 and x2 are clamped to [0, 1], as CSS requires, so the curve is a function of t; y1 and y2 may leave [0, 1] for an overshoot. CubicBezier(0.25, 0.1, 0.25, 1) is CSS's "ease".
+
 <a name="EmptyState"></a>
 ## type EmptyState
 
@@ -8215,6 +9211,15 @@ func (x *Expander) Expanded() bool
 ```
 
 Expanded reports whether the content is shown.
+
+<a name="Expander.Measure"></a>
+### func (\*Expander) Measure
+
+```go
+func (x *Expander) Measure(c Constraints) Size
+```
+
+Measure returns the size the Expander wants within c (Widget): the header and the open content, or the part of it shown while it slides open or closed.
 
 <a name="Expander.SetContent"></a>
 ### func (\*Expander) SetContent
@@ -8943,7 +9948,7 @@ GridView is a virtualized, scrolling grid of equal\-size tiles that wrap into as
 
 Selection works as in List: a click selects a tile, Shift extends a multiple selection from the anchor and Ctrl (Command) toggles a tile; with Multi, pressing on empty space and dragging draws a rubber band that selects the tiles it touches (with Ctrl or Shift held it adds to, or with Ctrl toggles against, the selection there was). A click on empty space clears the selection. A double click or Enter activates the cursor tile (OnActivate).
 
-Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows; Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile. Typing letters moves the selection to the next tile whose label (Text) starts with them (type\-ahead, as in List; NoTypeAhead turns it off).
+Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows, in the same column, stopping at the first or last row (so Page Down near the end goes to the last row, not to the last tile as End does); Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile. Typing letters moves the selection to the next tile whose label (Text) starts with them (type\-ahead, as in List; NoTypeAhead turns it off).
 
 With OnRename set, F2 or a slow second click on the selected tile renames it in place; see BeginEdit.
 
@@ -8951,11 +9956,13 @@ With OnDragStart set, tiles can be dragged to other widgets and out to other app
 
 Base.ContextMenu works on tiles: a right click on an unselected tile selects it first, and a right click on empty space clears the selection, so the menu can act on Selected.
 
+SetSections groups the tiles under headers, as a photo manager groups photos by month: each section starts a new row, its header stays at the top while its tiles scroll under it, and ScrollToSection jumps to one. With Collapsible set a click on a header collapses or expands its section (OnSectionToggle).
+
 In a right\-to\-left layout (Base.Direction) the first tile is at the top right, the rows fill towards the left, Left and Right follow what is on screen, and the scroll bar is at the left. Icons are not flipped. A PaintTile callback can ask Painter.Direction.
 
 Make one with NewGridView; the zero GridView is not usable.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Section headers (\#275) are not part of it yet.
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop.
 
 ```go
 type GridView struct {
@@ -9011,6 +10018,23 @@ type GridView struct {
     // NoTypeAhead turns off type-ahead: letters typed in the grid then
     // do not move the selection.
     NoTypeAhead bool
+
+    // SectionTitle returns section s's header text for the default
+    // header and for assistive technology (see SetSections).
+    SectionTitle func(s int) string
+    // PaintSection, if set, draws section s's header inside r (view
+    // coordinates) in place of the default title and chevron, over an
+    // opaque background the grid fills first.
+    PaintSection func(p *Painter, s int, r gfx.Rect, collapsed bool)
+    // SectionHeight is a header's height in logical pixels; 0 means
+    // the theme's control height.
+    SectionHeight float64
+    // Collapsible lets the user collapse and expand a section by
+    // clicking its header (or by an assistive technology's click).
+    Collapsible bool
+    // OnSectionToggle is called after the user collapses (collapsed
+    // true) or expands section s. SetSectionCollapsed does not call it.
+    OnSectionToggle func(s int, collapsed bool)
     // contains filtered or unexported fields
 }
 ```
@@ -9256,7 +10280,7 @@ Event handles an input event for the GridView and reports whether it used it (Wi
 func (g *GridView) Intercepts(p gfx.Point) bool
 ```
 
-Intercepts reports whether the GridView takes a press at p from its children (Interceptor): presses on the scroll bar.
+Intercepts reports whether the GridView takes a press at p from its children (Interceptor): presses on the scroll bar and on section headers, which cover the tile widgets under them.
 
 <a name="GridView.IsSelected"></a>
 ### func (\*GridView) IsSelected
@@ -9321,6 +10345,15 @@ func (g *GridView) Refresh()
 
 Refresh redraws tiles and rebuilds tile widgets after the data changed.
 
+<a name="GridView.ScrollToSection"></a>
+### func (\*GridView) ScrollToSection
+
+```go
+func (g *GridView) ScrollToSection(s int)
+```
+
+ScrollToSection scrolls so that section s's header is at the top of the view (or as near as the end of the content allows), and stops any scroll animation in progress.
+
 <a name="GridView.ScrollToTile"></a>
 ### func (\*GridView) ScrollToTile
 
@@ -9329,6 +10362,33 @@ func (g *GridView) ScrollToTile(i int)
 ```
 
 ScrollToTile scrolls the least distance that shows tile i's row completely, and stops any scroll animation in progress. It does not select the tile.
+
+<a name="GridView.SectionCollapsed"></a>
+### func (\*GridView) SectionCollapsed
+
+```go
+func (g *GridView) SectionCollapsed(s int) bool
+```
+
+SectionCollapsed reports whether section s is collapsed.
+
+<a name="GridView.SectionOf"></a>
+### func (\*GridView) SectionOf
+
+```go
+func (g *GridView) SectionOf(i int) int
+```
+
+SectionOf returns the section tile i is in, or \-1 for a tile before the first section or outside the tiles.
+
+<a name="GridView.Sections"></a>
+### func (\*GridView) Sections
+
+```go
+func (g *GridView) Sections() []int
+```
+
+Sections returns the section starts SetSections kept, or nil.
 
 <a name="GridView.Select"></a>
 ### func (\*GridView) Select
@@ -9374,6 +10434,63 @@ func (g *GridView) SetPlaceholder(w Widget)
 ```
 
 SetPlaceholder sets a widget shown over the whole grid while it has no tiles (Count is 0), such as an EmptyState; nil shows nothing. It is a child of the grid only while shown.
+
+<a name="GridView.SetSectionCollapsed"></a>
+### func (\*GridView) SetSectionCollapsed
+
+```go
+func (g *GridView) SetSectionCollapsed(s int, collapsed bool)
+```
+
+SetSectionCollapsed collapses section s (only its header shows) or expands it, without calling OnSectionToggle. It works whether or not Collapsible is set. A collapsed section's tiles keep their selection; the keyboard and the rubber band skip them.
+
+<a name="GridView.SetSections"></a>
+### func (\*GridView) SetSections
+
+```go
+func (g *GridView) SetSections(starts []int)
+```
+
+SetSections groups the tiles into sections: starts holds the first tile of each, and section s runs from starts[s] to the next start (or the last tile). Each section starts on a new row under a header (SectionTitle, PaintSection) that stays at the top of the view while its tiles scroll under it, until the next header pushes it up. Tiles before the first start have no header. starts is copied, sorted, and stripped of repeats and of starts outside [0, Count); nil removes the sections. Sections are not collapsed after it; call it again after SetCount when the model's groups change.
+
+<details><summary>Example</summary>
+<p>
+
+Photos grouped by month, each month under a header that stays at the top while its photos scroll, and collapsible.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	photos := []string{"jan-1", "jan-2", "feb-1", "feb-2", "feb-3", "mar-1"}
+	months := []string{"January", "February", "March"}
+	grid := widget.NewGridView(len(photos), func(i int) string { return photos[i] })
+	grid.SectionTitle = func(s int) string { return months[s] }
+	grid.Collapsible = true
+	grid.OnSectionToggle = func(s int, collapsed bool) {
+		fmt.Println(months[s], "collapsed:", collapsed)
+	}
+	grid.SetSections([]int{0, 2, 5}) // the first photo of each month
+
+	fmt.Println(months[grid.SectionOf(3)])
+	grid.ScrollToSection(2) // "jump to March"
+}
+```
+
+#### Output
+
+```
+February
+```
+
+</p>
+</details>
 
 <a name="GridView.TileAt"></a>
 ### func (\*GridView) TileAt
@@ -10608,6 +11725,8 @@ Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a mu
 
 With OnRename set, F2 or a slow second click on the selected row renames it in place; see BeginEdit.
 
+SetSectionHeaders marks rows that head groups of rows (dates in a chat, letters in a contact list): the header of the group at the top stays pinned there while its rows scroll, and ScrollToSection jumps to a group.
+
 With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place.
 
 With OnDragStart set, rows can be dragged to other widgets and out to other applications; OnDragOver and OnDrop make the list a drop target, between rows or onto one (see Drag). A Reorderable list does both, reordering its own rows and taking other drops.
@@ -10950,6 +12069,15 @@ func (l *List) Intercepts(p gfx.Point) bool
 
 Intercepts reports whether the List takes a press at p from its children (Interceptor).
 
+<a name="List.IsSectionHeader"></a>
+### func (\*List) IsSectionHeader
+
+```go
+func (l *List) IsSectionHeader(i int) bool
+```
+
+IsSectionHeader reports whether row i is a section header.
+
 <a name="List.IsSelected"></a>
 ### func (\*List) IsSelected
 
@@ -11051,6 +12179,24 @@ ScrollToRow scrolls the least distance that shows row i completely, and stops an
 
 In a variable\-height list the row is measured on the way, so it lands where asked even when its height was only estimated.
 
+<a name="List.ScrollToSection"></a>
+### func (\*List) ScrollToSection
+
+```go
+func (l *List) ScrollToSection(s int)
+```
+
+ScrollToSection scrolls so that header s (the s\-th of SectionHeaders, counted from 0) is at the top of the view, or as near as the end of the rows allows, and stops any scroll animation in progress. It does not move the cursor or the selection.
+
+<a name="List.SectionHeaders"></a>
+### func (\*List) SectionHeaders
+
+```go
+func (l *List) SectionHeaders() []int
+```
+
+SectionHeaders returns the header rows SetSectionHeaders kept, as moved since by InsertRows and RemoveRows, or nil.
+
 <a name="List.Select"></a>
 ### func (\*List) Select
 
@@ -11130,6 +12276,58 @@ func main() {
 
 ```
 [Untitled] 1
+```
+
+</p>
+</details>
+
+<a name="List.SetSectionHeaders"></a>
+### func (\*List) SetSectionHeaders
+
+```go
+func (l *List) SetSectionHeaders(rows []int)
+```
+
+SetSectionHeaders marks rows as section headers: rows of the list's own model that start a group, such as a date between chat messages, a letter in a contact list or a group title in a settings list. They are drawn like any row (Text, PaintRow or Row), but the header of the group at the top of the view stays pinned there while its rows scroll under it, until the next header pushes it up. Header rows cannot be selected: clicks on them select nothing, and the keyboard, type\-ahead, Shift ranges and Ctrl (Command) \+ A pass over them. They are not activated (no OnActivate on a double click or Enter) and, in a Reorderable list, cannot be dragged or moved with Alt\+Up/Down. A cursor on a row that becomes a header moves to the next row that is not one.
+
+rows is copied, sorted and stripped of repeats and of rows outside [0, Count); nil removes the headers. InsertRows and RemoveRows move the headers with their rows and SetCount drops those past the end; after other changes to the model, call it again.
+
+A Row widget for a header should fill its own background, since the rows under the pinned header are drawn before it.
+
+Section headers (this method, SectionHeaders, IsSectionHeader and ScrollToSection) are for a plain List. A Tree embeds a List, so they are promoted to it, but a Tree does not support them: its rows move as nodes expand and collapse, and the headers would not move with them.
+
+<details><summary>Example</summary>
+<p>
+
+A contact list with a pinned letter over each group: the letters are rows of the list's own model, marked as headers.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	rows := []string{"A", "Ada", "Alan", "B", "Barbara", "C", "Claude"}
+	var headers []int
+	for i, r := range rows {
+		if len(r) == 1 {
+			headers = append(headers, i)
+		}
+	}
+	list := widget.NewList(len(rows), func(i int) string { return rows[i] })
+	list.SetSectionHeaders(headers)
+	fmt.Println(list.SectionHeaders(), list.IsSectionHeader(3))
+}
+```
+
+#### Output
+
+```
+[0 3 5] true
 ```
 
 </p>
@@ -11770,6 +12968,288 @@ func Sep() *MenuItem
 
 Sep returns a separator item.
 
+<a name="NavMode"></a>
+## type NavMode
+
+NavMode is how a NavView shows its sidebar.
+
+```go
+type NavMode uint8
+```
+
+<a name="NavExpanded"></a>
+
+```go
+const (
+    NavExpanded NavMode = iota // a sidebar of icons and labels beside the page
+    NavRail                    // a narrow sidebar of icons only beside the page
+    NavDrawer                  // no sidebar; a button above the page opens it over the page
+)
+```
+
+<a name="NavView"></a>
+## type NavView
+
+NavView is the sidebar shell of many apps (a podcast player, a photo manager, a chat or settings window): a sidebar of destinations, each an icon, a label and an optional badge (an unread count), grouped under optional section titles, and beside it the page of the chosen destination. Choosing another destination shows its page; the others stay in the tree, hidden, so each keeps its state.
+
+The sidebar adapts to the NavView's width (see NavMode): expanded when wide, icons only (with the labels as tooltips) below RailWidth, and a drawer below DrawerWidth, opened over the page by the button above it, and closed by choosing a destination, Escape or a click beside it. The button at the top of the sidebar collapses it to icons and back (SetCollapsed); NoAdapt keeps that choice at every width. While the width alone calls for icons only, the button is disabled.
+
+Mouse and touch: a press on a destination chooses it. Keyboard: Tab goes from the sidebar button to the sidebar, then into the page; the sidebar is one Tab stop; Up and Down move among the destinations, Home and End to the first and last, and Enter or Space chooses the one marked; Ctrl\+Page Down and Ctrl\+Page Up choose the next and previous from anywhere inside. Each choice the user makes calls OnChange; Select does not. In a right\-to\-left subtree the sidebar is at the right.
+
+Assistive technologies see the sidebar as a list (named by Strings.Navigation, or Base.Label) of destinations with the shown one selected and its badge as the description.
+
+Make one with NewNavView; the zero NavView is not usable.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type NavView struct {
+    Base
+    // OnChange, if set, is called with the index of the destination
+    // the user chooses. It is not called by Select, nor for a press on
+    // the destination already shown.
+    OnChange func(index int)
+    // OnCollapse, if set, is called after the user collapses the
+    // sidebar to icons or expands it with its button, so the app can
+    // remember the choice. SetCollapsed does not call it.
+    OnCollapse func(collapsed bool)
+
+    // SidebarWidth is the expanded sidebar's width, and the drawer's.
+    // Zero means DefaultNavSidebarWidth.
+    SidebarWidth float64
+    // RailWidth is the NavView width below which the sidebar shows
+    // only icons. Zero means DefaultNavRailWidth.
+    RailWidth float64
+    // DrawerWidth is the NavView width below which the sidebar becomes
+    // a drawer. Zero means DefaultNavDrawerWidth.
+    DrawerWidth float64
+    // NoAdapt keeps the sidebar expanded, or collapsed to icons by
+    // SetCollapsed, at every width.
+    NoAdapt bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewNavView"></a>
+### func NewNavView
+
+```go
+func NewNavView() *NavView
+```
+
+NewNavView returns a NavView with no destinations; add them with AddItem, and section titles with AddSection.
+
+<details><summary>Example</summary>
+<p>
+
+A podcast player's shell: destinations grouped under a section, an unread count on one, and the saved destination shown at start.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	nav := widget.NewNavView().
+		AddItem(nil, "Listen Now", widget.NewLabel("listen")).
+		AddSection("Library").
+		AddItem(nil, "Shows", widget.NewLabel("shows")).
+		AddItem(nil, "Downloads", widget.NewLabel("downloads"))
+	nav.SetBadge(2, "3")
+	nav.Select(1) // the saved choice; OnChange is not called
+	nav.OnChange = func(i int) {
+		// save i as the destination to open next time
+	}
+	fmt.Println(nav.Len(), nav.ItemLabel(nav.Selected()), nav.Badge(2))
+}
+```
+
+#### Output
+
+```
+3 Shows 3
+```
+
+</p>
+</details>
+
+<a name="NavView.AddItem"></a>
+### func (\*NavView) AddItem
+
+```go
+func (n *NavView) AddItem(ic Icon, label string, page Widget) *NavView
+```
+
+AddItem adds a destination: its icon (nil for none; an icons\-only sidebar then shows the label's first letter), its label and its page, and returns n, so calls chain. The NavView takes page as a child (a page that had another parent is removed from it). The first destination added is shown.
+
+<a name="NavView.AddSection"></a>
+### func (\*NavView) AddSection
+
+```go
+func (n *NavView) AddSection(title string) *NavView
+```
+
+AddSection adds a section title after the destinations added so far and returns n, so calls chain. In an icons\-only sidebar it shows as a line.
+
+<a name="NavView.Arrange"></a>
+### func (\*NavView) Arrange
+
+```go
+func (n *NavView) Arrange()
+```
+
+Arrange places the sidebar, its button, the pages and the drawer's scrim (Widget).
+
+<a name="NavView.Badge"></a>
+### func (\*NavView) Badge
+
+```go
+func (n *NavView) Badge(i int) string
+```
+
+Badge returns destination i's badge text. It panics if i is not in [0, Len).
+
+<a name="NavView.BindSelected"></a>
+### func (\*NavView) BindSelected
+
+```go
+func (n *NavView) BindSelected(v *Value[int]) (unbind func())
+```
+
+BindSelected keeps the destination shown and v in step until unbind: the NavView shows destination v's value now and whenever it changes (as Select: values outside the destinations are ignored), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
+
+Experimental: see Value.
+
+<a name="NavView.Collapsed"></a>
+### func (\*NavView) Collapsed
+
+```go
+func (n *NavView) Collapsed() bool
+```
+
+Collapsed reports whether SetCollapsed or the user collapsed the sidebar to icons. Mode says how it shows at the current width.
+
+<a name="NavView.DrawerOpen"></a>
+### func (\*NavView) DrawerOpen
+
+```go
+func (n *NavView) DrawerOpen() bool
+```
+
+DrawerOpen reports whether the drawer is open.
+
+<a name="NavView.Event"></a>
+### func (\*NavView) Event
+
+```go
+func (n *NavView) Event(e Event) bool
+```
+
+Event takes Ctrl\+Page Down and Ctrl\+Page Up from anywhere inside, and Escape to close the drawer (Widget).
+
+<a name="NavView.ItemLabel"></a>
+### func (\*NavView) ItemLabel
+
+```go
+func (n *NavView) ItemLabel(i int) string
+```
+
+ItemLabel returns destination i's label. It panics if i is not in [0, Len).
+
+<a name="NavView.Len"></a>
+### func (\*NavView) Len
+
+```go
+func (n *NavView) Len() int
+```
+
+Len returns the number of destinations (section titles not counted).
+
+<a name="NavView.Measure"></a>
+### func (\*NavView) Measure
+
+```go
+func (n *NavView) Measure(c Constraints) Size
+```
+
+Measure returns the sidebar beside the largest page (Widget).
+
+<a name="NavView.Mode"></a>
+### func (\*NavView) Mode
+
+```go
+func (n *NavView) Mode() NavMode
+```
+
+Mode returns how the sidebar shows, as of the last layout.
+
+<a name="NavView.Page"></a>
+### func (\*NavView) Page
+
+```go
+func (n *NavView) Page(i int) Widget
+```
+
+Page returns destination i's page. It panics if i is not in [0, Len).
+
+<a name="NavView.Paint"></a>
+### func (\*NavView) Paint
+
+```go
+func (n *NavView) Paint(p *Painter)
+```
+
+Paint draws the line beside the sidebar, or under the drawer's button strip (Widget).
+
+<a name="NavView.Select"></a>
+### func (\*NavView) Select
+
+```go
+func (n *NavView) Select(i int)
+```
+
+Select shows destination i's page without calling OnChange. Values outside the destinations are ignored. If the keyboard focus was in the page shown before, it moves to the first widget in the new page that can take it, or else to the sidebar.
+
+<a name="NavView.Selected"></a>
+### func (\*NavView) Selected
+
+```go
+func (n *NavView) Selected() int
+```
+
+Selected returns the index of the destination shown, or \-1 when there are none.
+
+<a name="NavView.SetBadge"></a>
+### func (\*NavView) SetBadge
+
+```go
+func (n *NavView) SetBadge(i int, text string)
+```
+
+SetBadge shows text, such as an unread count, in a pill at the end of destination i (a dot on its icon when only icons show); "" removes it. It panics if i is not in [0, Len).
+
+<a name="NavView.SetCollapsed"></a>
+### func (\*NavView) SetCollapsed
+
+```go
+func (n *NavView) SetCollapsed(collapsed bool)
+```
+
+SetCollapsed collapses the sidebar to icons, or expands it, without calling OnCollapse. While the width calls for icons only or a drawer (and NoAdapt is false), that wins; the choice shows again when the NavView is wide enough.
+
+<a name="NavView.SetDrawerOpen"></a>
+### func (\*NavView) SetDrawerOpen
+
+```go
+func (n *NavView) SetDrawerOpen(open bool)
+```
+
+SetDrawerOpen opens or closes the drawer. Opening it moves the keyboard focus into it; closing it moves the focus from it to the button that opens it. It does nothing unless Mode is NavDrawer.
+
 <a name="OverPainter"></a>
 ## type OverPainter
 
@@ -11827,6 +13307,200 @@ func (p *Padding) Measure(c Constraints) Size
 ```
 
 Measure adds the insets to the child's size.
+
+<a name="PageStack"></a>
+## type PageStack
+
+PageStack shows the top page of a stack of pages, under a header with a back button and the page's title: drill\-down navigation such as a settings category opening a sub\-page, or a folder opening an item. Push shows a new page; going back removes the top page and shows the one under it again, as it was left (its scroll position and field contents are kept, since its widgets are only hidden).
+
+The user goes back with the header's back button (shown while there is a page to go back to), Alt\+Left, or the mouse's back button over the stack; each calls OnBack. Pop and PopTo go back without calling it. In a right\-to\-left subtree the back arrow points right.
+
+When the keyboard focus is inside the stack, Push moves it to the new page's first focusable widget, and going back returns it to the widget that had it when the page under was left (or that page's first focusable widget). With nothing focusable on the page it goes to the back button.
+
+Assistive technologies see a group named by the top page's title; the back button is named by the Root's Strings.Back.
+
+Make one with NewPageStack; the zero PageStack is not usable.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type PageStack struct {
+    Base
+    // OnBack, if set, is called after the user goes back, with the page
+    // that was removed (now detached; the app may push it again). Pop
+    // and PopTo do not call it.
+    OnBack func(page Widget)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPageStack"></a>
+### func NewPageStack
+
+```go
+func NewPageStack(title string, first Widget) *PageStack
+```
+
+NewPageStack returns a stack showing first, titled title. The stack takes first as a child (a page that had another parent is removed from it). A nil first gives an empty stack: Push its first page.
+
+<details><summary>Example</summary>
+<p>
+
+A settings window drills down from a category to its details; the back button and Alt\+Left return.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	stack := widget.NewPageStack("Settings", widget.NewLabel("categories"))
+	stack.Push("Network", widget.NewLabel("network settings"))
+	fmt.Println(stack.Len(), stack.Title(stack.Len()-1))
+	stack.Pop()
+	fmt.Println(stack.Len(), stack.Title(0))
+}
+```
+
+#### Output
+
+```
+2 Network
+1 Settings
+```
+
+</p>
+</details>
+
+<a name="PageStack.Access"></a>
+### func (\*PageStack) Access
+
+```go
+func (s *PageStack) Access(c *AccessContext)
+```
+
+Access describes the stack as a group named by the top page's title (Accessible).
+
+<a name="PageStack.Arrange"></a>
+### func (\*PageStack) Arrange
+
+```go
+func (s *PageStack) Arrange()
+```
+
+Arrange puts the header at the top and every page below it (Widget).
+
+<a name="PageStack.Event"></a>
+### func (\*PageStack) Event
+
+```go
+func (s *PageStack) Event(e Event) bool
+```
+
+Event goes back on Alt\+Left and the mouse's back button (Widget).
+
+<a name="PageStack.HeaderHidden"></a>
+### func (\*PageStack) HeaderHidden
+
+```go
+func (s *PageStack) HeaderHidden() bool
+```
+
+HeaderHidden reports whether SetHeaderHidden hid the header.
+
+<a name="PageStack.Len"></a>
+### func (\*PageStack) Len
+
+```go
+func (s *PageStack) Len() int
+```
+
+Len returns the number of pages on the stack.
+
+<a name="PageStack.Measure"></a>
+### func (\*PageStack) Measure
+
+```go
+func (s *PageStack) Measure(c Constraints) Size
+```
+
+Measure returns the header's height above the largest page (Widget).
+
+<a name="PageStack.Page"></a>
+### func (\*PageStack) Page
+
+```go
+func (s *PageStack) Page(i int) Widget
+```
+
+Page returns page i, counted from the bottom (0 is the first page). It panics if i is not in [0, Len).
+
+<a name="PageStack.Pop"></a>
+### func (\*PageStack) Pop
+
+```go
+func (s *PageStack) Pop() Widget
+```
+
+Pop removes the top page and shows the one under it, without calling OnBack, and returns the removed page (detached from the stack). It does nothing and returns nil when one page or none is left.
+
+<a name="PageStack.PopTo"></a>
+### func (\*PageStack) PopTo
+
+```go
+func (s *PageStack) PopTo(n int) []Widget
+```
+
+PopTo removes pages until n are left (at least one), showing page n\-1, without calling OnBack. It returns the removed pages, the bottom\-most first, or nil when there were n or fewer.
+
+<a name="PageStack.Push"></a>
+### func (\*PageStack) Push
+
+```go
+func (s *PageStack) Push(title string, page Widget)
+```
+
+Push shows page on top of the stack, titled title, and keeps the page it covers hidden under it. The stack takes page as a child (a page that had another parent is removed from it). Pushing a page already on the stack, or nil, does nothing.
+
+<a name="PageStack.SetHeaderHidden"></a>
+### func (\*PageStack) SetHeaderHidden
+
+```go
+func (s *PageStack) SetHeaderHidden(hidden bool)
+```
+
+SetHeaderHidden hides or shows the header (the back button and the title), for an app that shows its own, such as a Wizard. Alt\+Left and the mouse's back button still go back.
+
+<a name="PageStack.SetTitle"></a>
+### func (\*PageStack) SetTitle
+
+```go
+func (s *PageStack) SetTitle(i int, title string)
+```
+
+SetTitle changes page i's title. It panics if i is not in [0, Len).
+
+<a name="PageStack.Title"></a>
+### func (\*PageStack) Title
+
+```go
+func (s *PageStack) Title(i int) string
+```
+
+Title returns page i's title. It panics if i is not in [0, Len).
+
+<a name="PageStack.Top"></a>
+### func (\*PageStack) Top
+
+```go
+func (s *PageStack) Top() Widget
+```
+
+Top returns the page shown, or nil when the stack is empty.
 
 <a name="Painter"></a>
 ## type Painter
@@ -12772,6 +14446,15 @@ type Root struct {
     // them. It is on by default; turn it off to draw them inside the
     // window.
     NativePopups bool
+    // Transitions plays the built-in transitions: Tabs fade between
+    // pages, an Expander slides open and closed, and toasts slide in.
+    // It is off by default, so a change shows in the next frame as
+    // before; the state they report (Tabs.Selected, Expander.Expanded)
+    // changes at once either way. Root.Tween is the helper for an app's
+    // own animations.
+    //
+    // Experimental (2.1): may change in a minor release.
+    Transitions bool
 
     // OnKey sees key events no widget consumed. Return true to stop
     // the default handling (menu bar shortcuts, then the shortcuts of
@@ -13476,7 +15159,7 @@ func main() {
 func (r *Root) SetLocale(t locale.Tag)
 ```
 
-SetLocale changes the locale and lays everything out again. Built\-in text follows it (see Strings).
+SetLocale changes the locale and lays everything out again.
 
 <a name="Root.SetPrimarySelection"></a>
 ### func (\*Root) SetPrimarySelection
@@ -13494,7 +15177,7 @@ SetPrimarySelection sets the primary selection (selected text, pasted with the m
 func (r *Root) SetStrings(s Strings)
 ```
 
-SetStrings overrides the text radui shows in this Root's widgets, such as to translate it for a language radui has no table for, or to change a few entries. Empty fields keep the text for the Root's Locale (see StringsFor); SetStrings(Strings\{\}) drops every override. Widgets already showing pick up the new text, and everything is laid out again.
+SetStrings replaces the text radui shows in this Root's widgets, such as to translate it for the app's language. Empty fields keep their English text; SetStrings(Strings\{\}) restores English. Widgets already showing pick up the new text, and everything is laid out again.
 
 <details><summary>Example</summary>
 <p>
@@ -13512,15 +15195,13 @@ import (
 
 func main() {
 	var root *widget.Root // the window's root
-	// radui has no Catalan table: the app brings its own. Fields left
-	// empty stay in the locale's table, here English.
-	catalan := widget.Strings{
-		Cancel: "Cancel·la", Close: "Tanca",
-		Undo: "Desfés", Redo: "Refés", Cut: "Retalla",
-		Copy: "Copia", Paste: "Enganxa", SelectAll: "Selecciona-ho tot",
+	german := widget.Strings{
+		Cancel: "Abbrechen", Close: "Schließen",
+		Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden",
+		Copy: "Kopieren", Paste: "Einfügen", SelectAll: "Alles auswählen",
 	}
-	if root != nil && root.Locale().Language == "ca" {
-		root.SetStrings(catalan)
+	if root != nil && root.Locale().Language == "de" {
+		root.SetStrings(german)
 	}
 	fmt.Println(root.Strings().Cancel) // a nil Root gives English
 }
@@ -13659,6 +15340,15 @@ func main() {
 </p>
 </details>
 
+<a name="Root.ShowWizard"></a>
+### func (\*Root) ShowWizard
+
+```go
+func (r *Root) ShowWizard(title string, w *Wizard) *Dialog
+```
+
+ShowWizard shows w in a modal dialog titled title, without the dialog's own buttons: the wizard's Cancel and Escape, and its Finish, close the dialog before calling OnCancel or OnFinish. A wizard that was finished or cancelled is shown again as it was left, working again (after a cancelled Work, Next reads Retry). It returns the dialog.
+
 <a name="Root.StartDrag"></a>
 ### func (\*Root) StartDrag
 
@@ -13753,7 +15443,7 @@ func main() {
 func (r *Root) Strings() Strings
 ```
 
-Strings returns the text radui shows in this Root's widgets: the table given to SetStrings, its empty fields filled from StringsFor the Root's Locale. A nil Root gives the English table.
+Strings returns the text radui shows in this Root's widgets: the table given to SetStrings with its empty fields filled in English. A nil Root gives the English table.
 
 <a name="Root.Tasks"></a>
 ### func (\*Root) Tasks
@@ -13772,6 +15462,50 @@ func (r *Root) Theme() *Theme
 ```
 
 Theme returns the Root's current theme. It changes with SetTheme, and with the desktop when FollowSystem is on.
+
+<a name="Root.Tween"></a>
+### func (\*Root) Tween
+
+```go
+func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())
+```
+
+Tween runs a timed animation on the Root's frames: it calls fn once per displayed frame with the eased progress, ease(elapsed/d), until d has passed, and then a last time with exactly 1, so fn always ends at the final value. nil ease means EaseInOut. fn should apply the value (with Lerp, LerpRect or Mix) and Invalidate or Relayout what it changes.
+
+When d is 0 or less, fn(1) is called before Tween returns. stop ends the animation where it is, without the last call; it does nothing after the end. As with Animate, an animation ends without its last call when the Root's window closes.
+
+Experimental (2.1): may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A label that flashes the accent colour and fades back to the text colour over a third of a second, as after a search jumps to it.
+
+```go
+package main
+
+import (
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root   // the window's root
+	var found *widget.Label // the label to flash
+	flash := func() {
+		from, to := root.Theme().Accent, root.Theme().Text
+		root.Tween(time.Second/3, widget.EaseOut, func(t float64) {
+			found.Color = widget.Mix(from, to, t)
+			found.Invalidate()
+		})
+	}
+	_ = flash
+}
+```
+
+</p>
+</details>
 
 <a name="Root.UIScale"></a>
 ### func (\*Root) UIScale
@@ -13961,7 +15695,7 @@ type SavedState struct {
 <a name="SavedTable"></a>
 ## type SavedTable
 
-SavedTable is a Table's column widths, sorting and shown columns.
+SavedTable is a Table's column widths, sorting, shown columns and column order.
 
 ```go
 type SavedTable struct {
@@ -13978,6 +15712,10 @@ type SavedTable struct {
     // SortColumn and Ascending are Table.SortColumn's, when Sorted.
     SortColumn int  `toml:"sort-column"`
     Ascending  bool `toml:"ascending"`
+    // Order is Table.ColumnOrder, when the user has moved a column;
+    // empty when the columns are in their own order, and in state
+    // saved before radui 2.1.
+    Order []int `toml:"order,omitempty"`
 }
 ```
 
@@ -16139,7 +17877,7 @@ State returns the current state: the window's (from the last call to Window), an
 func (k *StateKeeper) Table(key string, t *Table)
 ```
 
-Table restores t's column widths, shown and hidden columns and sort column, if any, and keeps them under key. Widths and shown columns are each restored only when their saved number of columns matches t's; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A hidden column's width is saved and restored like any other, so it comes back at its width when shown. Saved state never hides a NoHide column or every column. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match, also when that column is hidden.
+Table restores t's column widths, shown and hidden columns, column order and sort column, if any, and keeps them under key. Widths, shown columns and the order are each restored only when their saved number of columns matches t's, and the order only when it lists each column once; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A hidden column's width is saved and restored like any other, so it comes back at its width when shown. Saved state never hides a NoHide column or every column. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match, also when that column is hidden.
 
 <a name="StateKeeper.Tabs"></a>
 ### func (\*StateKeeper) Tabs
@@ -16221,11 +17959,7 @@ Text returns the status message.
 <a name="Strings"></a>
 ## type Strings
 
-Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order.
-
-radui ships translations for a core set of languages (see StringsFor), and a Root shows the one for its Locale. Root.SetStrings overrides any part of it; a field left empty keeps the locale's text, or English where radui has no translation, so an app overrides only the entries it translates.
-
-The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. A pattern that does not parse or format falls back to English.
+Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order. Set a Root's table with Root.SetStrings; a field left empty keeps its English default, so an app overrides only the entries it translates.
 
 Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder it sets) are the app's own and are shown as given. A default label (a Dialog button given "", a DatePicker's first Placeholder) follows the table until the app changes it; one the app set to the very text of the default counts as unchanged and is still relabelled.
 
@@ -16261,7 +17995,8 @@ type Strings struct {
     // FindBar: the search field's placeholder and name, the replace
     // field's placeholder (Replace) and name, the buttons and toggles,
     // the bar's name, and the count shown when nothing matches or the
-    // regular expression does not compile.
+    // regular expression does not compile. Counts of matches ("3 of
+    // 12", "12 matches", "2 replaced") are English for now (#268).
     Find              string // "Find"
     Replace           string // "Replace"
     ReplaceWith       string // "Replace with"
@@ -16276,16 +18011,6 @@ type Strings struct {
     FindAndReplace    string // "Find and replace"
     NoResults         string // "No results"
     InvalidPattern    string // "Invalid pattern"
-
-    // FindBar counts, as MessageFormat patterns. FindPosition shows
-    // which match is selected: arguments current and total (numbers)
-    // and more ("+" when there are more than FindCountLimit matches,
-    // else ""). FindMatches shows how many there are when none is
-    // selected (count and more), and FindReplaced how many Replace All
-    // replaced (count).
-    FindPosition string // "{current, number} of {total, number}{more}"
-    FindMatches  string // "{count, plural, one {#{more} match} other {#{more} matches}}"
-    FindReplaced string // "{count, plural, other {# replaced}}"
 
     // The text-editing context menu of TextField, TextArea and
     // CodeEditor.
@@ -16333,10 +18058,6 @@ type Strings struct {
     Hue                  string // "Hue"
     Opacity              string // "Opacity"
     Colour               string // "Colour"
-    // SaturationBrightnessValue is the accessible description of the
-    // plane, as a MessageFormat pattern: arguments saturation and
-    // brightness, fractions from 0 to 1.
-    SaturationBrightnessValue string // "saturation {saturation, number, percent}, brightness {brightness, number, percent}"
     // Swatches is the accessible name of ColorPicker's swatch grid.
     Swatches string // "Swatches"
 
@@ -16345,10 +18066,6 @@ type Strings struct {
 
     // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
     PickADate string // "Pick a date"
-
-    // LoadingImage names the task an AsyncImage runs to load its
-    // picture (TaskOptions.Name), which a TaskView may show.
-    LoadingImage string // "Loading image"
 
     // An Avatar's accessible description, by status.
     StatusOnline  string // "Online"
@@ -16368,6 +18085,11 @@ type Strings struct {
     Unmute           string // "Unmute"
     Volume           string // "Volume"
 
+    // DiffView: its accessible name (when its Label is empty) and the
+    // accessible descriptions of its added and removed lines.
+    Differences string // "Differences"
+    LineAdded   string // "Added"
+    LineRemoved string // "Removed"
     // SettingsView: the search field's placeholder and name, and the
     // sidebar's name.
     SearchSettings     string // "Search settings"
@@ -16390,9 +18112,33 @@ type Strings struct {
     ShortcutConflict  string // "(conflict)"
     ShortcutUsedBy    string // "Also used by"
 
-    // TasksRunning is a TaskView's status while more than one task runs
-    // and its Text is nil, as a MessageFormat pattern: argument count.
-    TasksRunning string // "{count, plural, one {# task} other {# tasks}}"
+    // Navigation: a PageStack's back button (also a Wizard's), a
+    // Wizard's other buttons and its step list, and a NavView's
+    // sidebar and the button that collapses it or opens it as a
+    // drawer. Retry is the label of a Wizard's Next button after a
+    // page's work failed.
+    Back             string // "Back"
+    Next             string // "Next"
+    Finish           string // "Finish"
+    Retry            string // "Retry"
+    Steps            string // "Steps"
+    Navigation       string // "Navigation"
+    ToggleNavigation string // "Toggle navigation"
+    // DocumentController: the name of a document never saved, the
+    // "Save changes?" question, its explanation and buttons (Cancel
+    // is the third), the File commands' labels (Actions), and the
+    // titles of the alerts for a file that could not be opened or
+    // saved.
+    Untitled           string // "Untitled"
+    SaveChanges        string // "Save changes?"
+    UnsavedChangesLost string // "Your changes will be lost if you don't save them."
+    DontSave           string // "Don't Save"
+    Save               string // "Save"
+    SaveAs             string // "Save As…"
+    NewDocument        string // "New"
+    OpenDocument       string // "Open…"
+    CouldNotOpen       string // "Could not open the file"
+    CouldNotSave       string // "Could not save the file"
 }
 ```
 
@@ -16429,50 +18175,6 @@ func main() {
 
 ```
 Abbrechen Rückgängig
-```
-
-</p>
-</details>
-
-<a name="StringsFor"></a>
-### func StringsFor
-
-```go
-func StringsFor(t locale.Tag) Strings
-```
-
-StringsFor returns radui's built\-in text for locale t: the table radui ships for t's language (and script, so zh\-Hant does not get zh\-Hans), with every field it lacks in English. A language radui has no table for gives English. Regions share their language's table (pt\-PT gets pt, which is Brazilian Portuguese). An app that wants one table whatever the locale, such as English, passes it whole to Root.SetStrings: a table with no empty field hides the locale's.
-
-The tables cover de, es, fr, it, ja, nl, pl, pt, ru and zh\-Hans.
-
-<details><summary>Example</summary>
-<p>
-
-radui's own table for a locale, as a Root with that Locale shows it. The count fields are MessageFormat patterns.
-
-```go
-package main
-
-import (
-	"fmt"
-
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
-	"git.radon.win/radon/radui-go/v2/widget"
-)
-
-func main() {
-	de, _ := locale.Parse("de-AT")
-	s := widget.StringsFor(de)
-	fmt.Println(s.Undo, "/", s.SelectAll)
-	fmt.Println(s.FindPosition)
-}
-```
-
-#### Output
-
-```
-Rückgängig / Alles auswählen
-{current, number} von {total, number}{more}
 ```
 
 </p>
@@ -16839,14 +18541,17 @@ In a right\-to\-left layout (Base.Direction) the columns run from the right, cel
 
 Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns.
 
-Make one with NewTable; the zero Table has no rows.
+With ReorderColumns set the user moves a column by dragging its header sideways. Moving a column changes where it is shown, not its index: Columns, Cell, OnSort and the rest keep counting columns as the app made them, and ColumnOrder gives the order they are shown in.
+
+Make one with NewTable; the zero Table has no rows. TreeTable is a Table whose rows are a Tree's.
 
 ```go
 type Table struct {
     Base
-    // Columns are the columns in reading order: left to right, or right
-    // to left in a right-to-left layout. The table writes a column's
-    // Width when the user resizes it.
+    // Columns are the columns, shown in reading order (left to right,
+    // or right to left in a right-to-left layout) unless they were
+    // moved (ReorderColumns, SetColumnOrder). The table writes a
+    // column's Width when the user resizes it.
     Columns []TableColumn
     // Cell returns the text of a cell. It must be set.
     Cell func(row, col int) string
@@ -16876,11 +18581,18 @@ type Table struct {
     // be reached from the keyboard on its own: put ColumnMenuItems in a
     // menu that can, such as a View menu or the rows' context menu.
     ColumnMenu bool
+    // ReorderColumns lets the user move a column by dragging its header
+    // sideways and dropping it between two others; a plain click on a
+    // header still sorts, on release. Dragging cannot reach the keyboard:
+    // offer MoveColumn in a menu too, such as "Move Column Left".
+    ReorderColumns bool
     // OnColumnsChange, if set, is called when the user shows or hides a
-    // column (ColumnMenu, ColumnMenuItems) or resizes one by dragging
-    // a header edge, after Columns holds the change; read the new
-    // layout from Columns (Hidden, Width) to keep it. ShowColumn and
-    // setting Columns do not call it. New in 2.1.
+    // column (ColumnMenu, ColumnMenuItems), resizes one by dragging
+    // a header edge, or moves one by dragging its header
+    // (ReorderColumns), after the table holds the change; read the new
+    // layout from Columns (Hidden, Width) and ColumnOrder to keep it.
+    // ShowColumn, setting Columns, SetColumnOrder and MoveColumn do not
+    // call it. New in 2.1.
     OnColumnsChange func()
     // contains filtered or unexported fields
 }
@@ -17056,6 +18768,52 @@ func (t *Table) ColumnMenuItems() []*MenuItem
 
 ColumnMenuItems returns a check item per column, by title, that shows or hides it: the menu ColumnMenu opens. Columns without a title are left out. The item of the only shown column, and of NoHide columns, is disabled. Choosing an item calls OnColumnsChange.
 
+<a name="Table.ColumnOrder"></a>
+### func (\*Table) ColumnOrder
+
+```go
+func (t *Table) ColumnOrder() []int
+```
+
+ColumnOrder returns the column indexes in the order the columns are shown, in reading order, hidden columns included: [0 1 2] until a column is moved.
+
+<details><summary>Example</summary>
+<p>
+
+Column order is saved with the rest of a table's layout.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	t := widget.NewTable([]widget.TableColumn{{Title: "Name"}, {Title: "Size"}, {Title: "Kind"}}, 0,
+		func(row, col int) string { return "" })
+	t.ReorderColumns = true
+	t.MoveColumn(0, 2) // as a drag of Name past Kind would
+	fmt.Println(t.ColumnOrder())
+
+	k := widget.NewStateKeeper(widget.SavedState{})
+	k.Table("files", t)
+	fmt.Println(k.State().Tables["files"].Order)
+}
+```
+
+#### Output
+
+```
+[1 2 0]
+[1 2 0]
+```
+
+</p>
+</details>
+
 <a name="Table.Cursor"></a>
 ### func (\*Table) Cursor
 
@@ -17092,6 +18850,15 @@ func (t *Table) Measure(c Constraints) Size
 
 Measure returns the size the Table wants within c (Widget).
 
+<a name="Table.MoveColumn"></a>
+### func (\*Table) MoveColumn
+
+```go
+func (t *Table) MoveColumn(col, pos int)
+```
+
+MoveColumn moves column col to position pos of ColumnOrder, counting hidden columns; pos is clamped to the first or last position. It does nothing for a column out of range, and does not call OnColumnsChange.
+
 <a name="Table.Paint"></a>
 ### func (\*Table) Paint
 
@@ -17109,6 +18876,15 @@ func (t *Table) Refresh()
 ```
 
 Refresh redraws the cells after the data changed.
+
+<a name="Table.SetColumnOrder"></a>
+### func (\*Table) SetColumnOrder
+
+```go
+func (t *Table) SetColumnOrder(order []int)
+```
+
+SetColumnOrder shows the columns in order, which lists every column index once, in reading order, as ColumnOrder returns it. It ignores an order that does not, and does not call OnColumnsChange.
 
 <a name="Table.SetCount"></a>
 ### func (\*Table) SetCount
@@ -20041,6 +21817,136 @@ func (t *Tree[N]) SetRoots(roots []N)
 
 SetRoots replaces the top\-level nodes.
 
+<a name="TreeTable"></a>
+## type TreeTable
+
+TreeTable is a Table whose rows are the nodes of a Tree: a file manager's details view with folders that open in place, a debugger's variables, an outline with columns. One column, TreeColumn, shows the hierarchy (the expander arrow, indent, check box and icon of Tree, then the cell's text); the others are cells as in Table.
+
+Columns, sorting, resizing, hiding, ReorderColumns and the column menu are the Table's, and so is the header. The rows, their expansion, checks, icons, keyboard handling (Right and Left open and close nodes) and the selection are the Tree's (TreeTable.Tree): use it for SetRoots, SetExpanded, Node, SelectedNodes, OnExpand, Icon, Checkable and HasChildren. Row indexes, in Table.OnCellClick and List, are the Tree's rows: Tree().Node(row) names the node.
+
+The rows come from the hierarchy: after it changes, call Refresh, not SetCount. Table.PaintCell is not called for TreeColumn. Sorting is the app's: OnSort sorts each node's children, then calls Refresh. Keep the layout with StateKeeper.Table(key, &tt.Table) and KeepTree(k, key, tt.Tree(), id).
+
+Make one with NewTreeTable; the zero TreeTable is not usable.
+
+```go
+type TreeTable[N comparable] struct {
+    Table
+    // TreeColumn is the index of the column that shows the hierarchy;
+    // 0 by default. Its text is the node's label for type-ahead and
+    // rename. Give it NoHide: while it is hidden no arrows are drawn,
+    // though the keyboard still opens and closes nodes.
+    TreeColumn int
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A file manager's details view: folders open in place in the Name column, sorting sorts each folder's entries, and the user can drag headers to put the columns in another order.
+
+```go
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	type entry struct {
+		name string
+		size int
+		kids []*entry
+	}
+	root := &entry{name: "src", kids: []*entry{
+		{name: "main.go", size: 900},
+		{name: "util", kids: []*entry{{name: "io.go", size: 300}}},
+	}}
+	tt := widget.NewTreeTable(
+		[]widget.TableColumn{{Title: "Name", NoHide: true}, {Title: "Size", Width: 90}},
+		[]*entry{root},
+		func(e *entry) []*entry { return e.kids },
+		func(e *entry, col int) string {
+			if col == 1 && e.kids == nil {
+				return fmt.Sprint(e.size, " B")
+			}
+			if col == 1 {
+				return "--" // a folder
+			}
+			return e.name
+		})
+	tt.ReorderColumns = true
+	tt.ColumnMenu = true
+	tt.Tree().HasChildren = func(e *entry) bool { return e.kids != nil }
+	tt.OnSort = func(col int, asc bool) {
+		var sortAll func(es []*entry)
+		sortAll = func(es []*entry) {
+			slices.SortFunc(es, func(a, b *entry) int {
+				d := a.size - b.size
+				if col == 0 {
+					d = strings.Compare(a.name, b.name)
+				}
+				if !asc {
+					d = -d
+				}
+				return d
+			})
+			for _, e := range es {
+				sortAll(e.kids)
+			}
+		}
+		sortAll(root.kids)
+		tt.Refresh()
+	}
+	tt.Tree().SetExpanded(root, true)
+	for i := range tt.List().Count() {
+		fmt.Println(tt.Tree().Node(i).name, tt.Cell(i, 1))
+	}
+}
+```
+
+#### Output
+
+```
+src --
+main.go 900 B
+util --
+```
+
+</p>
+</details>
+
+<a name="NewTreeTable"></a>
+### func NewTreeTable
+
+```go
+func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) []N, cell func(n N, col int) string) *TreeTable[N]
+```
+
+NewTreeTable returns a tree table with the given columns and top\-level nodes. children returns a node's children (Tree.Children) and cell the text of a node's cell in column col; both must be set.
+
+<a name="TreeTable[N].Refresh"></a>
+### func (\*TreeTable[N]) Refresh
+
+```go
+func (tt *TreeTable[N]) Refresh()
+```
+
+Refresh rebuilds the rows after the hierarchy or its data changed, keeping expansion and, where the nodes still exist, the selection.
+
+<a name="TreeTable[N].Tree"></a>
+### func (\*TreeTable[N]) Tree
+
+```go
+func (tt *TreeTable[N]) Tree() *Tree[N]
+```
+
+Tree returns the rows: use it for the hierarchy, expansion, checks, icons and selection. Its RowLabel and PaintRow belong to the tree table; leave them as they are.
+
 <a name="TypeRole"></a>
 ## type TypeRole
 
@@ -20493,6 +22399,238 @@ type Widget interface {
     // Event handles input and reports whether it was consumed. Pointer
     // and key events not consumed go to the parent.
     Event(e Event) bool
+}
+```
+
+<a name="Wizard"></a>
+## type Wizard
+
+Wizard leads the user through a series of pages (an installer, first\-run setup, an import): a step list at the top, the current page on a PageStack, and Back, Cancel and Next buttons at the bottom; Next reads Finish on the last page. Each page's Validate gates Next, its Next func may branch, its Work may run in the background with progress, and its OnEnter may fill a summary. Back returns to the previous page on the path the user took, as it was left.
+
+Keyboard: Enter (when the focused widget does not use it) is Next or Finish, Escape is Cancel, Alt\+Left is Back. Show it full\-window as a Root's content, inside any layout, or in a dialog with Root.ShowWizard. Assistive technologies see the step list as a list with the current step selected, and the page as a group named by its title.
+
+Make one with NewWizard; the zero Wizard has no pages. Use it on the UI goroutine.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type Wizard struct {
+    Base
+    // OnFinish, if set, is called when the user finishes on the last
+    // page and it is valid. A dialog from ShowWizard closes first.
+    // Once finished or cancelled the wizard is done: its buttons are
+    // disabled and Next, Back, Cancel, Enter and Escape do nothing,
+    // so OnFinish and OnCancel are called at most once between them
+    // (ShowWizard shows a done wizard again as it was left).
+    OnFinish func()
+    // OnCancel, if set, is called when the user cancels (the Cancel
+    // button, Escape). A dialog from ShowWizard closes first.
+    OnCancel func()
+    // OnChange, if set, is called with the page's index after the user
+    // moves to another page (Next or Back). Like Button.Click, the
+    // Wizard's Next and Back methods act as the user and call it, as
+    // Next and Cancel call OnFinish and OnCancel.
+    OnChange func(index int)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewWizard"></a>
+### func NewWizard
+
+```go
+func NewWizard(pages ...WizardPage) *Wizard
+```
+
+NewWizard returns a wizard showing pages[0]. It copies pages; their Content widgets become its children as they are reached. With no pages it shows only Cancel.
+
+<details><summary>Example</summary>
+<p>
+
+A first\-run setup: a name page that must be filled in, an optional page that only some answers reach, and a summary filled on entry.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	name := widget.NewTextField("Your name")
+	name.Validate = func(s string) error {
+		if s == "" {
+			return errors.New("Enter a name")
+		}
+		return nil
+	}
+	sync := widget.NewCheckbox("Sync settings", nil)
+	summary := widget.NewParagraph("")
+	w := widget.NewWizard(
+		widget.WizardPage{Title: "You", Content: name, Next: func() int {
+			if sync.Checked() {
+				return 1
+			}
+			return 2
+		}},
+		widget.WizardPage{Title: "Sync", Content: sync},
+		widget.WizardPage{Title: "Summary", Content: summary, OnEnter: func() {
+			summary.SetText("Hello, " + name.Text())
+		}},
+	)
+	w.OnFinish = func() { /* save the settings */ }
+	// root.ShowWizard("Welcome", w), or use w as a window's content.
+	fmt.Println(w.Steps())
+}
+```
+
+#### Output
+
+```
+[0 2]
+```
+
+</p>
+</details>
+
+<a name="Wizard.Access"></a>
+### func (\*Wizard) Access
+
+```go
+func (w *Wizard) Access(c *AccessContext)
+```
+
+Access describes the wizard as a group named by its Label, or by the current page's title (Accessible).
+
+<a name="Wizard.Back"></a>
+### func (\*Wizard) Back
+
+```go
+func (w *Wizard) Back() bool
+```
+
+Back does what the Back button does: it returns to the previous page on the path, as it was left. It reports whether it did: not on the first page, while Work runs, when the wizard is disabled, or once it is done.
+
+<a name="Wizard.Busy"></a>
+### func (\*Wizard) Busy
+
+```go
+func (w *Wizard) Busy() bool
+```
+
+Busy reports whether the current page's Work is running.
+
+<a name="Wizard.Cancel"></a>
+### func (\*Wizard) Cancel
+
+```go
+func (w *Wizard) Cancel()
+```
+
+Cancel does what the Cancel button does: it cancels the running Work, if any, closes the dialog from ShowWizard, if any, and calls OnCancel. A cancelled Work counts as failed: if the wizard is shown again, Next reads Retry. Once the wizard is done it does nothing.
+
+<a name="Wizard.Current"></a>
+### func (\*Wizard) Current
+
+```go
+func (w *Wizard) Current() int
+```
+
+Current returns the index of the page shown, or \-1 with no pages.
+
+<a name="Wizard.Event"></a>
+### func (\*Wizard) Event
+
+```go
+func (w *Wizard) Event(e Event) bool
+```
+
+Event takes Enter as Next and Escape as Cancel when the focused widget inside did not use them (Widget).
+
+<a name="Wizard.Len"></a>
+### func (\*Wizard) Len
+
+```go
+func (w *Wizard) Len() int
+```
+
+Len returns the number of pages.
+
+<a name="Wizard.Next"></a>
+### func (\*Wizard) Next
+
+```go
+func (w *Wizard) Next() bool
+```
+
+Next does what the Next button does: it validates the current page and moves to the page after it, or finishes on the last page (calling OnFinish). After a failed or cancelled Work it runs the Work again instead. It reports whether it did anything: it does nothing while Work runs, when the page is invalid, when the wizard is disabled, or once it is done (finished or cancelled).
+
+<a name="Wizard.Path"></a>
+### func (\*Wizard) Path
+
+```go
+func (w *Wizard) Path() []int
+```
+
+Path returns the indexes of the pages from the first to the current one, as the user took them.
+
+<a name="Wizard.Steps"></a>
+### func (\*Wizard) Steps
+
+```go
+func (w *Wizard) Steps() []int
+```
+
+Steps returns the indexes of the pages the step list shows: the path so far, then the pages ahead as each page's Next func gives them now.
+
+<a name="Wizard.ThemeChanged"></a>
+### func (\*Wizard) ThemeChanged
+
+```go
+func (w *Wizard) ThemeChanged()
+```
+
+ThemeChanged recolours a shown error.
+
+<a name="WizardPage"></a>
+## type WizardPage
+
+WizardPage is one step of a Wizard.
+
+```go
+type WizardPage struct {
+    // Title names the step in the step list and, for assistive
+    // technologies, the page.
+    Title string
+    // Content is the page's body. The Wizard takes it as a child while
+    // the page is on its path. Each page needs its own Content.
+    Content Widget
+    // Validate, if set, checks the page when the user asks for Next or
+    // Finish; an error keeps the wizard on the page, so Validate should
+    // show why (TextField.SetError, a Label). Nil means
+    // ValidateAll(Content), which shows each field's message and
+    // focuses the first invalid one.
+    Validate func() error
+    // Next, if set, returns the index of the page that follows this
+    // one, for a wizard that branches on the user's answers. Nil means
+    // the page after it in the list. An index outside the pages, or of
+    // a page already on the path back to the first, makes this the last
+    // page: its Next button reads Finish. The step list calls Next to
+    // show the steps ahead, so it must not have side effects.
+    Next func() int
+    // OnEnter, if set, is called each time the user moves forward onto
+    // the page, before it is shown and before its Work starts: fill a
+    // summary page here.
+    OnEnter func()
+    // Work, if set, runs (Root.Go) each time the user moves forward
+    // onto the page, with its progress shown under the page; Back and
+    // Next wait for it. If it fails, its error is shown, Back works
+    // again and Next reads Retry and runs it again. Cancel cancels it
+    // along with the wizard.
+    Work TaskFunc
 }
 ```
 

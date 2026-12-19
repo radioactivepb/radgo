@@ -24,6 +24,8 @@ type Tabs struct {
 	lays     []*text.Layout
 	tabX     []float64 // start edge of each tab, plus the end edge of the last, as laid out left to right
 	hoverTab int
+	fade     motion // the shown page fading in (Root.Transitions)
+	fading   Widget // the page fade is on
 }
 
 // NewTabs returns an empty tab view.
@@ -60,8 +62,21 @@ func (t *Tabs) Select(i int) {
 	}
 	t.children[t.sel].WidgetBase().SetHidden(true)
 	t.sel = i
-	t.children[i].WidgetBase().SetHidden(false)
+	pg := t.children[i].WidgetBase()
+	pg.SetHidden(false)
 	t.Invalidate()
+	// With Root.Transitions the page fades in.
+	t.fade.cancel()
+	if t.fading != nil {
+		t.fading.WidgetBase().setFade(0)
+	}
+	t.fading = t.children[i]
+	t.fade.run(&t.Base, transitionShort, EaseOut, func(v float64) {
+		pg.setFade(1 - v)
+		if v == 1 {
+			t.fading = nil
+		}
+	})
 }
 
 // BindSelected keeps the shown page and v in step until unbind: the

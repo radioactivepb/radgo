@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -41,6 +42,11 @@ type RowState struct {
 //
 // With OnRename set, F2 or a slow second click on the selected row
 // renames it in place; see BeginEdit.
+//
+// SetSectionHeaders marks rows that head groups of rows (dates in a
+// chat, letters in a contact list): the header of the group at the top
+// stays pinned there while its rows scroll, and ScrollToSection jumps
+// to a group.
 //
 // With Reorderable set, rows can be dragged to another place (all the
 // selected rows when a selected row is dragged), or moved with Alt+Up
@@ -141,6 +147,8 @@ type List struct {
 
 	placeholder Widget // shown while there are no rows (SetPlaceholder)
 
+	secRows []int // section header rows, sorted (SetSectionHeaders)
+
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
 	activateHook   func(i int) bool                 // reports whether it handled it
@@ -210,6 +218,9 @@ func (l *List) SetCount(n int) {
 		if i >= l.count {
 			delete(l.selected, i)
 		}
+	}
+	if k := len(l.secRows); k > 0 && l.secRows[k-1] >= l.count {
+		l.secRows = l.secRows[:sort.SearchInts(l.secRows, l.count)]
 	}
 	l.cursor = min(l.cursor, max(0, l.count-1))
 	l.anchor = min(l.anchor, max(0, l.count-1))
@@ -392,9 +403,10 @@ func (l *List) syncRows() {
 	r.hold()
 	defer r.release()
 	first, last := l.visible()
+	sticky, sr := l.stickyRow()
 	focusRow := -1 // the row that holds the focus and scrolls out
 	for i, w := range l.rows {
-		if i < first || i >= last {
+		if (i < first || i >= last) && i != sticky {
 			if r != nil && r.focusWithin(w) {
 				focusRow = i
 			}
@@ -412,12 +424,14 @@ func (l *List) syncRows() {
 		}
 		kids = append(kids, w)
 	}
+	kids = l.stickyKids(kids, first, last, sticky)
 	l.setRowKids(kids, focusRow)
 	for i := first; i < last && l.Row != nil; i++ {
 		w := l.rows[i]
 		w.WidgetBase().SetRect(gfx.Rect{Y: float64(i) * h, W: l.rect.W, H: h})
 		arrangeTree(w)
 	}
+	l.placeSticky(sticky, sr)
 }
 
 // setRowKids makes kids, the visible rows' widgets in order, the list's
@@ -474,6 +488,9 @@ func (l *List) setRowKids(kids []Widget, focusRow int) {
 }
 
 func (l *List) rowAt(p gfx.Point) int {
+	if h, r := l.stickyRow(); h >= 0 && p.Y >= r.Y && p.Y < r.Y+r.H {
+		return h // the pinned header covers the rows under it
+	}
 	if l.vh != nil {
 		y := p.Y + l.s.off.Y
 		if p.Y < 0 || l.count == 0 || y >= l.contentH() {
@@ -501,7 +518,7 @@ func (l *List) Paint(p *Painter) {
 	for i := first; i < last; i++ {
 		y, h := l.rowSpan(i)
 		r := gfx.Rect{X: 0, Y: y - l.s.off.Y, W: l.rect.W, H: h}
-		st := RowState{Selected: l.selected[i], Hovered: i == l.hoverRow, Cursor: focused && i == l.cursor}
+		st := RowState{Selected: l.selected[i], Hovered: i == l.hoverRow && !l.IsSectionHeader(i), Cursor: focused && i == l.cursor}
 		row := r.Inset(1)
 		switch {
 		case st.Selected && l.dragging:
@@ -551,6 +568,7 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 
 // PaintOver draws over the List's children (OverPainter).
 func (l *List) PaintOver(p *Painter) {
+	l.paintSticky(p)
 	l.paintDrop(p)
 	if l.dragging {
 		t := p.Theme
@@ -582,7 +600,7 @@ func (l *List) notify() {
 
 // pick applies a click or key move to row i.
 func (l *List) pick(i int, mods window.Mods, toggle bool) {
-	if i < 0 || i >= l.count {
+	if i < 0 || i >= l.count || l.IsSectionHeader(i) {
 		return
 	}
 	switch {
@@ -591,7 +609,9 @@ func (l *List) pick(i int, mods window.Mods, toggle bool) {
 		a, b := min(l.anchor, i), max(l.anchor, i)
 		b = min(b, l.count-1)
 		for k := a; k <= b; k++ {
-			l.selected[k] = true
+			if !l.IsSectionHeader(k) {
+				l.selected[k] = true
+			}
 		}
 	case l.Multi && toggle:
 		if l.selected[i] {
@@ -648,7 +668,7 @@ func (l *List) Event(e Event) bool {
 				return true
 			}
 			l.pressRow, l.pressY, l.pressMods = -1, e.Pos.Y+l.s.off.Y, e.Mods
-			if e.Button == window.ButtonLeft && l.usesDrag() {
+			if e.Button == window.ButtonLeft && l.usesDrag() && !l.IsSectionHeader(i) {
 				l.pressRow, l.dnd.pressX = i, e.Pos.X
 			}
 			// A press on a row of a multiple selection may start a drag
@@ -717,7 +737,9 @@ func (l *List) Event(e Event) bool {
 		case window.KeyA:
 			if l.Multi && m == ModCommand {
 				for k := 0; k < l.count; k++ {
-					l.selected[k] = true
+					if !l.IsSectionHeader(k) {
+						l.selected[k] = true
+					}
 				}
 				l.notify()
 				return true
@@ -732,6 +754,21 @@ func (l *List) Event(e Event) bool {
 			return false
 		}
 		next = max(0, min(next, l.count-1))
+		if dir := next - l.cursor; len(l.secRows) > 0 {
+			// Pass over headers, the way the key moved (Home forward,
+			// End back).
+			switch {
+			case e.Key == window.KeyHome:
+				dir = 1
+			case e.Key == window.KeyEnd:
+				dir = -1
+			case dir == 0:
+				dir = 1
+			}
+			if next = l.selectableFrom(next, sign(dir)); next < 0 {
+				return true // nothing but headers
+			}
+		}
 		if m.Has(ModCommand) && l.Multi {
 			l.cursor = next // move the cursor without selecting
 			l.ScrollToRow(next)
@@ -825,8 +862,8 @@ func (l *List) finishDrag(apply bool) {
 // by one.
 func (l *List) moveSelection(down bool) {
 	rows := l.moved(l.cursor)
-	if len(rows) == 0 {
-		return
+	if len(rows) == 0 || slices.ContainsFunc(rows, l.IsSectionHeader) {
+		return // section headers stay where the app put them
 	}
 	to := rows[0] - 1
 	if down {
@@ -839,8 +876,11 @@ func (l *List) moveSelection(down bool) {
 }
 
 // activate calls the activate hook and OnActivate for row i and
-// reports whether either handled it.
+// reports whether either handled it. A section header is not activated.
 func (l *List) activate(i int) bool {
+	if l.IsSectionHeader(i) {
+		return false
+	}
 	handled := false
 	if l.activateHook != nil {
 		handled = l.activateHook(i)

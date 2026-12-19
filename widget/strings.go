@@ -163,6 +163,19 @@ type Strings struct {
 	PressShortcut     string // "Press a shortcut, or Escape to cancel"
 	ShortcutConflict  string // "(conflict)"
 	ShortcutUsedBy    string // "Also used by"
+
+	// Navigation: a PageStack's back button (also a Wizard's), a
+	// Wizard's other buttons and its step list, and a NavView's
+	// sidebar and the button that collapses it or opens it as a
+	// drawer. Retry is the label of a Wizard's Next button after a
+	// page's work failed.
+	Back             string // "Back"
+	Next             string // "Next"
+	Finish           string // "Finish"
+	Retry            string // "Retry"
+	Steps            string // "Steps"
+	Navigation       string // "Navigation"
+	ToggleNavigation string // "Toggle navigation"
 }
 
 // englishStrings is the default table.
@@ -246,6 +259,13 @@ var englishStrings = Strings{
 	PressShortcut:        "Press a shortcut, or Escape to cancel",
 	ShortcutConflict:     "(conflict)",
 	ShortcutUsedBy:       "Also used by",
+	Back:                 "Back",
+	Next:                 "Next",
+	Finish:               "Finish",
+	Retry:                "Retry",
+	Steps:                "Steps",
+	Navigation:           "Navigation",
+	ToggleNavigation:     "Toggle navigation",
 }
 
 // fillStrings returns s with every empty field taken from def. It

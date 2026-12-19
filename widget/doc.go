@@ -45,6 +45,13 @@
 // Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway
 // headless), untested on Windows and macOS.
 //
+// For an app's navigation shell, NavView is a sidebar of destinations
+// (icons, labels, badges, sections) that shows each one's page and
+// collapses to icons or a drawer when narrow; PageStack pushes and pops
+// drill-down pages under a back button and title; Wizard leads through
+// steps with Back, Next and Finish, full-window or in a dialog
+// (Root.ShowWizard).
+//
 // A CommandPalette (Root.ShowCommandPalette) is a searchable list of
 // commands for "run any command"; MenuBar.Commands builds its commands
 // from the app's menus.
@@ -143,7 +150,8 @@
 // mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes,
 // Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
 // SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb,
-// Chip, Badge, SegmentedControl and Avatar's status dot are mirrored
+// Chip, Badge, SegmentedControl, Avatar's status dot, NavView's
+// sidebar, PageStack's back arrow and Wizard's steps are mirrored
 // too. Scroll bars are at the left, and a
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the
@@ -318,7 +326,7 @@
 // (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected,
 // Slider.BindValue, SpinBox.BindValue, TextField.BindText,
 // TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem,
-// SegmentedControl.BindSelected, Tabs.BindSelected,
+// SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected,
 // Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor,
 // ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition,
 // VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying,

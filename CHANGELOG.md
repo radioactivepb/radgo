@@ -4,6 +4,7 @@ All notable changes to radui-go. Full notes for each release are in `release/vX.
 
 ## Unreleased (2.1)
 
+- widget: `NavView` (#276, Experimental), a sidebar of destinations (icon, label, badge, sections) that switches the page and collapses to icons (`NavRail`) or a drawer (`NavDrawer`) when narrow; `PageStack`, drill-down pages under a back button and title (Alt+Left, mouse back); `Wizard` on PageStack with Back, Next/Finish and Cancel, a step list, per-page validation gating Next, branching (`WizardPage.Next`), background `Work` with progress and Retry, `OnEnter` for a summary page, full-window or `Root.ShowWizard`. New `Strings` fields `Back`, `Next`, `Finish`, `Retry`, `Steps`, `Navigation`, `ToggleNavigation`.
 - a11y: Windows screen-reader support (#51, Experimental): `Open` on Windows serves the tree to UI Automation (Narrator, NVDA) through a provider written in Go without cgo. Needs `Options.Native` (the HWND). Not yet checked on a Windows PC; the checks are on #51.
 
 ## v2.0.0 (2026-12-18)

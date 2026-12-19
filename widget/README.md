@@ -41,6 +41,8 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 
 The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway headless), untested on Windows and macOS.
 
+For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
+
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
 An Action is one command (Save, Undo, Word Wrap) with a label, icon, shortcuts and enabled and checked state, kept in one place and shown in several: Action.MenuItem in a MenuBar or context menu, Action.ToolButton in a Toolbar, Action.SplitButton for a default command with alternatives in a menu (as MenuButton opens a menu of items), ActionCommands in a CommandPalette. Each follows the action, so SetEnabled(false) greys the command out everywhere at the next frame. Root.AddActions makes actions' shortcuts work in the whole window, also for commands that are in no menu, and UpdateUndo keeps Undo and Redo actions in step with an undo stack:
@@ -69,7 +71,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl and Avatar's status dot are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl, Avatar's status dot, NavView's sidebar, PageStack's back arrow and Wizard's steps are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -119,7 +121,7 @@ dark.Subscribe(func(on bool) { applyTheme(on) })
 defer unbind()
 ```
 
-The input widgets bind their main value with a Bind... method (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected, Slider.BindValue, SpinBox.BindValue, TextField.BindText, TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem, SegmentedControl.BindSelected, Tabs.BindSelected, Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor, ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition, VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying, Action.BindChecked, ListOf.BindItems, and Label.BindText one way), which leaves the widget's On... callback to the app. Anything else with an On... callback and a setter binds through the function Bind. Every input widget's On... callback is called for the user's edits; its doc says whether the program's setters call it too (most do not; TextField.SetText does).
+The input widgets bind their main value with a Bind... method (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected, Slider.BindValue, SpinBox.BindValue, TextField.BindText, TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem, SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected, Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor, ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition, VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying, Action.BindChecked, ListOf.BindItems, and Label.BindText one way), which leaves the widget's On... callback to the app. Anything else with an On... callback and a setter binds through the function Bind. Every input widget's On... callback is called for the user's edits; its doc says whether the program's setters call it too (most do not; TextField.SetText does).
 
 The rules that keep this predictable, also for a view\-model package built on top: a binding shows the Value at once and after each change; a user edit sets the Value before the widget's On... callback runs; a subscriber or binding is never told of a change it made itself, and edits a setter reports while a binding applies a value are ignored, so bindings do not echo or loop; every binding and subscription ends with the function it returns (nothing ends it when a widget leaves the tree); and there is no global state. Values, like widgets, belong to the UI goroutine: other goroutines change one with Value.PostSet, which goes through Root.Post and keeps only the latest of the updates waiting.
 
@@ -861,12 +863,50 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (m \*MenuButton) OpenMenu()](<#MenuButton.OpenMenu>)
 - [type MenuItem](<#MenuItem>)
   - [func Sep() \*MenuItem](<#Sep>)
+- [type NavMode](<#NavMode>)
+- [type NavView](<#NavView>)
+  - [func NewNavView() \*NavView](<#NewNavView>)
+  - [func (n \*NavView) AddItem(ic Icon, label string, page Widget) \*NavView](<#NavView.AddItem>)
+  - [func (n \*NavView) AddSection(title string) \*NavView](<#NavView.AddSection>)
+  - [func (n \*NavView) Arrange()](<#NavView.Arrange>)
+  - [func (n \*NavView) Badge(i int) string](<#NavView.Badge>)
+  - [func (n \*NavView) BindSelected(v \*Value[int]) (unbind func())](<#NavView.BindSelected>)
+  - [func (n \*NavView) Collapsed() bool](<#NavView.Collapsed>)
+  - [func (n \*NavView) DrawerOpen() bool](<#NavView.DrawerOpen>)
+  - [func (n \*NavView) Event(e Event) bool](<#NavView.Event>)
+  - [func (n \*NavView) ItemLabel(i int) string](<#NavView.ItemLabel>)
+  - [func (n \*NavView) Len() int](<#NavView.Len>)
+  - [func (n \*NavView) Measure(c Constraints) Size](<#NavView.Measure>)
+  - [func (n \*NavView) Mode() NavMode](<#NavView.Mode>)
+  - [func (n \*NavView) Page(i int) Widget](<#NavView.Page>)
+  - [func (n \*NavView) Paint(p \*Painter)](<#NavView.Paint>)
+  - [func (n \*NavView) Select(i int)](<#NavView.Select>)
+  - [func (n \*NavView) Selected() int](<#NavView.Selected>)
+  - [func (n \*NavView) SetBadge(i int, text string)](<#NavView.SetBadge>)
+  - [func (n \*NavView) SetCollapsed(collapsed bool)](<#NavView.SetCollapsed>)
+  - [func (n \*NavView) SetDrawerOpen(open bool)](<#NavView.SetDrawerOpen>)
 - [type OverPainter](<#OverPainter>)
 - [type Overflower](<#Overflower>)
 - [type Padding](<#Padding>)
   - [func Padded(in Insets, w Widget) \*Padding](<#Padded>)
   - [func (p \*Padding) Arrange()](<#Padding.Arrange>)
   - [func (p \*Padding) Measure(c Constraints) Size](<#Padding.Measure>)
+- [type PageStack](<#PageStack>)
+  - [func NewPageStack(title string, first Widget) \*PageStack](<#NewPageStack>)
+  - [func (s \*PageStack) Access(c \*AccessContext)](<#PageStack.Access>)
+  - [func (s \*PageStack) Arrange()](<#PageStack.Arrange>)
+  - [func (s \*PageStack) Event(e Event) bool](<#PageStack.Event>)
+  - [func (s \*PageStack) HeaderHidden() bool](<#PageStack.HeaderHidden>)
+  - [func (s \*PageStack) Len() int](<#PageStack.Len>)
+  - [func (s \*PageStack) Measure(c Constraints) Size](<#PageStack.Measure>)
+  - [func (s \*PageStack) Page(i int) Widget](<#PageStack.Page>)
+  - [func (s \*PageStack) Pop() Widget](<#PageStack.Pop>)
+  - [func (s \*PageStack) PopTo(n int) []Widget](<#PageStack.PopTo>)
+  - [func (s \*PageStack) Push(title string, page Widget)](<#PageStack.Push>)
+  - [func (s \*PageStack) SetHeaderHidden(hidden bool)](<#PageStack.SetHeaderHidden>)
+  - [func (s \*PageStack) SetTitle(i int, title string)](<#PageStack.SetTitle>)
+  - [func (s \*PageStack) Title(i int) string](<#PageStack.Title>)
+  - [func (s \*PageStack) Top() Widget](<#PageStack.Top>)
 - [type Painter](<#Painter>)
   - [func (p \*Painter) Check(r gfx.Rect, w float64, c gfx.Color)](<#Painter.Check>)
   - [func (p \*Painter) Checkerboard(r gfx.Rect, rad, cell float64)](<#Painter.Checkerboard>)
@@ -1001,6 +1041,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
   - [func (r \*Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())](<#Root.ShowPopoverAt>)
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
+  - [func (r \*Root) ShowWizard(title string, w \*Wizard) \*Dialog](<#Root.ShowWizard>)
   - [func (r \*Root) StartDrag(data map[string][]byte) bool](<#Root.StartDrag>)
   - [func (r \*Root) Step(ev window.Event) error](<#Root.Step>)
   - [func (r \*Root) Strings() Strings](<#Root.Strings>)
@@ -1471,6 +1512,20 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (v \*VolumeControl) SetVolume(vol float64)](<#VolumeControl.SetVolume>)
   - [func (v \*VolumeControl) Volume() float64](<#VolumeControl.Volume>)
 - [type Widget](<#Widget>)
+- [type Wizard](<#Wizard>)
+  - [func NewWizard(pages ...WizardPage) \*Wizard](<#NewWizard>)
+  - [func (w \*Wizard) Access(c \*AccessContext)](<#Wizard.Access>)
+  - [func (w \*Wizard) Back() bool](<#Wizard.Back>)
+  - [func (w \*Wizard) Busy() bool](<#Wizard.Busy>)
+  - [func (w \*Wizard) Cancel()](<#Wizard.Cancel>)
+  - [func (w \*Wizard) Current() int](<#Wizard.Current>)
+  - [func (w \*Wizard) Event(e Event) bool](<#Wizard.Event>)
+  - [func (w \*Wizard) Len() int](<#Wizard.Len>)
+  - [func (w \*Wizard) Next() bool](<#Wizard.Next>)
+  - [func (w \*Wizard) Path() []int](<#Wizard.Path>)
+  - [func (w \*Wizard) Steps() []int](<#Wizard.Steps>)
+  - [func (w \*Wizard) ThemeChanged()](<#Wizard.ThemeChanged>)
+- [type WizardPage](<#WizardPage>)
 - [type ZoomView](<#ZoomView>)
   - [func NewZoomView() \*ZoomView](<#NewZoomView>)
   - [func (v \*ZoomView) Access(c \*AccessContext)](<#ZoomView.Access>)
@@ -1552,6 +1607,22 @@ const (
 const (
     MaxSavedShortcuts = 16
     MaxShortcutLen    = 64
+)
+```
+
+<a name="DefaultNavSidebarWidth"></a>NavView sizes, in logical pixels.
+
+```go
+const (
+    // DefaultNavSidebarWidth is the width of an expanded sidebar when
+    // NavView.SidebarWidth is zero.
+    DefaultNavSidebarWidth = 220
+    // DefaultNavRailWidth is the NavView width below which the sidebar
+    // collapses to icons when NavView.RailWidth is zero.
+    DefaultNavRailWidth = 720
+    // DefaultNavDrawerWidth is the NavView width below which the
+    // sidebar becomes a drawer when NavView.DrawerWidth is zero.
+    DefaultNavDrawerWidth = 480
 )
 ```
 
@@ -12604,6 +12675,288 @@ func Sep() *MenuItem
 
 Sep returns a separator item.
 
+<a name="NavMode"></a>
+## type NavMode
+
+NavMode is how a NavView shows its sidebar.
+
+```go
+type NavMode uint8
+```
+
+<a name="NavExpanded"></a>
+
+```go
+const (
+    NavExpanded NavMode = iota // a sidebar of icons and labels beside the page
+    NavRail                    // a narrow sidebar of icons only beside the page
+    NavDrawer                  // no sidebar; a button above the page opens it over the page
+)
+```
+
+<a name="NavView"></a>
+## type NavView
+
+NavView is the sidebar shell of many apps (a podcast player, a photo manager, a chat or settings window): a sidebar of destinations, each an icon, a label and an optional badge (an unread count), grouped under optional section titles, and beside it the page of the chosen destination. Choosing another destination shows its page; the others stay in the tree, hidden, so each keeps its state.
+
+The sidebar adapts to the NavView's width (see NavMode): expanded when wide, icons only (with the labels as tooltips) below RailWidth, and a drawer below DrawerWidth, opened over the page by the button above it, and closed by choosing a destination, Escape or a click beside it. The button at the top of the sidebar collapses it to icons and back (SetCollapsed); NoAdapt keeps that choice at every width. While the width alone calls for icons only, the button is disabled.
+
+Mouse and touch: a press on a destination chooses it. Keyboard: Tab goes from the sidebar button to the sidebar, then into the page; the sidebar is one Tab stop; Up and Down move among the destinations, Home and End to the first and last, and Enter or Space chooses the one marked; Ctrl\+Page Down and Ctrl\+Page Up choose the next and previous from anywhere inside. Each choice the user makes calls OnChange; Select does not. In a right\-to\-left subtree the sidebar is at the right.
+
+Assistive technologies see the sidebar as a list (named by Strings.Navigation, or Base.Label) of destinations with the shown one selected and its badge as the description.
+
+Make one with NewNavView; the zero NavView is not usable.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type NavView struct {
+    Base
+    // OnChange, if set, is called with the index of the destination
+    // the user chooses. It is not called by Select, nor for a press on
+    // the destination already shown.
+    OnChange func(index int)
+    // OnCollapse, if set, is called after the user collapses the
+    // sidebar to icons or expands it with its button, so the app can
+    // remember the choice. SetCollapsed does not call it.
+    OnCollapse func(collapsed bool)
+
+    // SidebarWidth is the expanded sidebar's width, and the drawer's.
+    // Zero means DefaultNavSidebarWidth.
+    SidebarWidth float64
+    // RailWidth is the NavView width below which the sidebar shows
+    // only icons. Zero means DefaultNavRailWidth.
+    RailWidth float64
+    // DrawerWidth is the NavView width below which the sidebar becomes
+    // a drawer. Zero means DefaultNavDrawerWidth.
+    DrawerWidth float64
+    // NoAdapt keeps the sidebar expanded, or collapsed to icons by
+    // SetCollapsed, at every width.
+    NoAdapt bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewNavView"></a>
+### func NewNavView
+
+```go
+func NewNavView() *NavView
+```
+
+NewNavView returns a NavView with no destinations; add them with AddItem, and section titles with AddSection.
+
+<details><summary>Example</summary>
+<p>
+
+A podcast player's shell: destinations grouped under a section, an unread count on one, and the saved destination shown at start.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	nav := widget.NewNavView().
+		AddItem(nil, "Listen Now", widget.NewLabel("listen")).
+		AddSection("Library").
+		AddItem(nil, "Shows", widget.NewLabel("shows")).
+		AddItem(nil, "Downloads", widget.NewLabel("downloads"))
+	nav.SetBadge(2, "3")
+	nav.Select(1) // the saved choice; OnChange is not called
+	nav.OnChange = func(i int) {
+		// save i as the destination to open next time
+	}
+	fmt.Println(nav.Len(), nav.ItemLabel(nav.Selected()), nav.Badge(2))
+}
+```
+
+#### Output
+
+```
+3 Shows 3
+```
+
+</p>
+</details>
+
+<a name="NavView.AddItem"></a>
+### func (\*NavView) AddItem
+
+```go
+func (n *NavView) AddItem(ic Icon, label string, page Widget) *NavView
+```
+
+AddItem adds a destination: its icon (nil for none; an icons\-only sidebar then shows the label's first letter), its label and its page, and returns n, so calls chain. The NavView takes page as a child (a page that had another parent is removed from it). The first destination added is shown.
+
+<a name="NavView.AddSection"></a>
+### func (\*NavView) AddSection
+
+```go
+func (n *NavView) AddSection(title string) *NavView
+```
+
+AddSection adds a section title after the destinations added so far and returns n, so calls chain. In an icons\-only sidebar it shows as a line.
+
+<a name="NavView.Arrange"></a>
+### func (\*NavView) Arrange
+
+```go
+func (n *NavView) Arrange()
+```
+
+Arrange places the sidebar, its button, the pages and the drawer's scrim (Widget).
+
+<a name="NavView.Badge"></a>
+### func (\*NavView) Badge
+
+```go
+func (n *NavView) Badge(i int) string
+```
+
+Badge returns destination i's badge text. It panics if i is not in [0, Len).
+
+<a name="NavView.BindSelected"></a>
+### func (\*NavView) BindSelected
+
+```go
+func (n *NavView) BindSelected(v *Value[int]) (unbind func())
+```
+
+BindSelected keeps the destination shown and v in step until unbind: the NavView shows destination v's value now and whenever it changes (as Select: values outside the destinations are ignored), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
+
+Experimental: see Value.
+
+<a name="NavView.Collapsed"></a>
+### func (\*NavView) Collapsed
+
+```go
+func (n *NavView) Collapsed() bool
+```
+
+Collapsed reports whether SetCollapsed or the user collapsed the sidebar to icons. Mode says how it shows at the current width.
+
+<a name="NavView.DrawerOpen"></a>
+### func (\*NavView) DrawerOpen
+
+```go
+func (n *NavView) DrawerOpen() bool
+```
+
+DrawerOpen reports whether the drawer is open.
+
+<a name="NavView.Event"></a>
+### func (\*NavView) Event
+
+```go
+func (n *NavView) Event(e Event) bool
+```
+
+Event takes Ctrl\+Page Down and Ctrl\+Page Up from anywhere inside, and Escape to close the drawer (Widget).
+
+<a name="NavView.ItemLabel"></a>
+### func (\*NavView) ItemLabel
+
+```go
+func (n *NavView) ItemLabel(i int) string
+```
+
+ItemLabel returns destination i's label. It panics if i is not in [0, Len).
+
+<a name="NavView.Len"></a>
+### func (\*NavView) Len
+
+```go
+func (n *NavView) Len() int
+```
+
+Len returns the number of destinations (section titles not counted).
+
+<a name="NavView.Measure"></a>
+### func (\*NavView) Measure
+
+```go
+func (n *NavView) Measure(c Constraints) Size
+```
+
+Measure returns the sidebar beside the largest page (Widget).
+
+<a name="NavView.Mode"></a>
+### func (\*NavView) Mode
+
+```go
+func (n *NavView) Mode() NavMode
+```
+
+Mode returns how the sidebar shows, as of the last layout.
+
+<a name="NavView.Page"></a>
+### func (\*NavView) Page
+
+```go
+func (n *NavView) Page(i int) Widget
+```
+
+Page returns destination i's page. It panics if i is not in [0, Len).
+
+<a name="NavView.Paint"></a>
+### func (\*NavView) Paint
+
+```go
+func (n *NavView) Paint(p *Painter)
+```
+
+Paint draws the line beside the sidebar, or under the drawer's button strip (Widget).
+
+<a name="NavView.Select"></a>
+### func (\*NavView) Select
+
+```go
+func (n *NavView) Select(i int)
+```
+
+Select shows destination i's page without calling OnChange. Values outside the destinations are ignored. If the keyboard focus was in the page shown before, it moves to the first widget in the new page that can take it, or else to the sidebar.
+
+<a name="NavView.Selected"></a>
+### func (\*NavView) Selected
+
+```go
+func (n *NavView) Selected() int
+```
+
+Selected returns the index of the destination shown, or \-1 when there are none.
+
+<a name="NavView.SetBadge"></a>
+### func (\*NavView) SetBadge
+
+```go
+func (n *NavView) SetBadge(i int, text string)
+```
+
+SetBadge shows text, such as an unread count, in a pill at the end of destination i (a dot on its icon when only icons show); "" removes it. It panics if i is not in [0, Len).
+
+<a name="NavView.SetCollapsed"></a>
+### func (\*NavView) SetCollapsed
+
+```go
+func (n *NavView) SetCollapsed(collapsed bool)
+```
+
+SetCollapsed collapses the sidebar to icons, or expands it, without calling OnCollapse. While the width calls for icons only or a drawer (and NoAdapt is false), that wins; the choice shows again when the NavView is wide enough.
+
+<a name="NavView.SetDrawerOpen"></a>
+### func (\*NavView) SetDrawerOpen
+
+```go
+func (n *NavView) SetDrawerOpen(open bool)
+```
+
+SetDrawerOpen opens or closes the drawer. Opening it moves the keyboard focus into it; closing it moves the focus from it to the button that opens it. It does nothing unless Mode is NavDrawer.
+
 <a name="OverPainter"></a>
 ## type OverPainter
 
@@ -12661,6 +13014,200 @@ func (p *Padding) Measure(c Constraints) Size
 ```
 
 Measure adds the insets to the child's size.
+
+<a name="PageStack"></a>
+## type PageStack
+
+PageStack shows the top page of a stack of pages, under a header with a back button and the page's title: drill\-down navigation such as a settings category opening a sub\-page, or a folder opening an item. Push shows a new page; going back removes the top page and shows the one under it again, as it was left (its scroll position and field contents are kept, since its widgets are only hidden).
+
+The user goes back with the header's back button (shown while there is a page to go back to), Alt\+Left, or the mouse's back button over the stack; each calls OnBack. Pop and PopTo go back without calling it. In a right\-to\-left subtree the back arrow points right.
+
+When the keyboard focus is inside the stack, Push moves it to the new page's first focusable widget, and going back returns it to the widget that had it when the page under was left (or that page's first focusable widget). With nothing focusable on the page it goes to the back button.
+
+Assistive technologies see a group named by the top page's title; the back button is named by the Root's Strings.Back.
+
+Make one with NewPageStack; the zero PageStack is not usable.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type PageStack struct {
+    Base
+    // OnBack, if set, is called after the user goes back, with the page
+    // that was removed (now detached; the app may push it again). Pop
+    // and PopTo do not call it.
+    OnBack func(page Widget)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPageStack"></a>
+### func NewPageStack
+
+```go
+func NewPageStack(title string, first Widget) *PageStack
+```
+
+NewPageStack returns a stack showing first, titled title. The stack takes first as a child (a page that had another parent is removed from it). A nil first gives an empty stack: Push its first page.
+
+<details><summary>Example</summary>
+<p>
+
+A settings window drills down from a category to its details; the back button and Alt\+Left return.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	stack := widget.NewPageStack("Settings", widget.NewLabel("categories"))
+	stack.Push("Network", widget.NewLabel("network settings"))
+	fmt.Println(stack.Len(), stack.Title(stack.Len()-1))
+	stack.Pop()
+	fmt.Println(stack.Len(), stack.Title(0))
+}
+```
+
+#### Output
+
+```
+2 Network
+1 Settings
+```
+
+</p>
+</details>
+
+<a name="PageStack.Access"></a>
+### func (\*PageStack) Access
+
+```go
+func (s *PageStack) Access(c *AccessContext)
+```
+
+Access describes the stack as a group named by the top page's title (Accessible).
+
+<a name="PageStack.Arrange"></a>
+### func (\*PageStack) Arrange
+
+```go
+func (s *PageStack) Arrange()
+```
+
+Arrange puts the header at the top and every page below it (Widget).
+
+<a name="PageStack.Event"></a>
+### func (\*PageStack) Event
+
+```go
+func (s *PageStack) Event(e Event) bool
+```
+
+Event goes back on Alt\+Left and the mouse's back button (Widget).
+
+<a name="PageStack.HeaderHidden"></a>
+### func (\*PageStack) HeaderHidden
+
+```go
+func (s *PageStack) HeaderHidden() bool
+```
+
+HeaderHidden reports whether SetHeaderHidden hid the header.
+
+<a name="PageStack.Len"></a>
+### func (\*PageStack) Len
+
+```go
+func (s *PageStack) Len() int
+```
+
+Len returns the number of pages on the stack.
+
+<a name="PageStack.Measure"></a>
+### func (\*PageStack) Measure
+
+```go
+func (s *PageStack) Measure(c Constraints) Size
+```
+
+Measure returns the header's height above the largest page (Widget).
+
+<a name="PageStack.Page"></a>
+### func (\*PageStack) Page
+
+```go
+func (s *PageStack) Page(i int) Widget
+```
+
+Page returns page i, counted from the bottom (0 is the first page). It panics if i is not in [0, Len).
+
+<a name="PageStack.Pop"></a>
+### func (\*PageStack) Pop
+
+```go
+func (s *PageStack) Pop() Widget
+```
+
+Pop removes the top page and shows the one under it, without calling OnBack, and returns the removed page (detached from the stack). It does nothing and returns nil when one page or none is left.
+
+<a name="PageStack.PopTo"></a>
+### func (\*PageStack) PopTo
+
+```go
+func (s *PageStack) PopTo(n int) []Widget
+```
+
+PopTo removes pages until n are left (at least one), showing page n\-1, without calling OnBack. It returns the removed pages, the bottom\-most first, or nil when there were n or fewer.
+
+<a name="PageStack.Push"></a>
+### func (\*PageStack) Push
+
+```go
+func (s *PageStack) Push(title string, page Widget)
+```
+
+Push shows page on top of the stack, titled title, and keeps the page it covers hidden under it. The stack takes page as a child (a page that had another parent is removed from it). Pushing a page already on the stack, or nil, does nothing.
+
+<a name="PageStack.SetHeaderHidden"></a>
+### func (\*PageStack) SetHeaderHidden
+
+```go
+func (s *PageStack) SetHeaderHidden(hidden bool)
+```
+
+SetHeaderHidden hides or shows the header (the back button and the title), for an app that shows its own, such as a Wizard. Alt\+Left and the mouse's back button still go back.
+
+<a name="PageStack.SetTitle"></a>
+### func (\*PageStack) SetTitle
+
+```go
+func (s *PageStack) SetTitle(i int, title string)
+```
+
+SetTitle changes page i's title. It panics if i is not in [0, Len).
+
+<a name="PageStack.Title"></a>
+### func (\*PageStack) Title
+
+```go
+func (s *PageStack) Title(i int) string
+```
+
+Title returns page i's title. It panics if i is not in [0, Len).
+
+<a name="PageStack.Top"></a>
+### func (\*PageStack) Top
+
+```go
+func (s *PageStack) Top() Widget
+```
+
+Top returns the page shown, or nil when the stack is empty.
 
 <a name="Painter"></a>
 ## type Painter
@@ -14499,6 +15046,15 @@ func main() {
 
 </p>
 </details>
+
+<a name="Root.ShowWizard"></a>
+### func (\*Root) ShowWizard
+
+```go
+func (r *Root) ShowWizard(title string, w *Wizard) *Dialog
+```
+
+ShowWizard shows w in a modal dialog titled title, without the dialog's own buttons: the wizard's Cancel and Escape, and its Finish, close the dialog before calling OnCancel or OnFinish. A wizard that was finished or cancelled is shown again as it was left, working again (after a cancelled Work, Next reads Retry). It returns the dialog.
 
 <a name="Root.StartDrag"></a>
 ### func (\*Root) StartDrag
@@ -17262,6 +17818,19 @@ type Strings struct {
     PressShortcut     string // "Press a shortcut, or Escape to cancel"
     ShortcutConflict  string // "(conflict)"
     ShortcutUsedBy    string // "Also used by"
+
+    // Navigation: a PageStack's back button (also a Wizard's), a
+    // Wizard's other buttons and its step list, and a NavView's
+    // sidebar and the button that collapses it or opens it as a
+    // drawer. Retry is the label of a Wizard's Next button after a
+    // page's work failed.
+    Back             string // "Back"
+    Next             string // "Next"
+    Finish           string // "Finish"
+    Retry            string // "Retry"
+    Steps            string // "Steps"
+    Navigation       string // "Navigation"
+    ToggleNavigation string // "Toggle navigation"
 }
 ```
 
@@ -21522,6 +22091,238 @@ type Widget interface {
     // Event handles input and reports whether it was consumed. Pointer
     // and key events not consumed go to the parent.
     Event(e Event) bool
+}
+```
+
+<a name="Wizard"></a>
+## type Wizard
+
+Wizard leads the user through a series of pages (an installer, first\-run setup, an import): a step list at the top, the current page on a PageStack, and Back, Cancel and Next buttons at the bottom; Next reads Finish on the last page. Each page's Validate gates Next, its Next func may branch, its Work may run in the background with progress, and its OnEnter may fill a summary. Back returns to the previous page on the path the user took, as it was left.
+
+Keyboard: Enter (when the focused widget does not use it) is Next or Finish, Escape is Cancel, Alt\+Left is Back. Show it full\-window as a Root's content, inside any layout, or in a dialog with Root.ShowWizard. Assistive technologies see the step list as a list with the current step selected, and the page as a group named by its title.
+
+Make one with NewWizard; the zero Wizard has no pages. Use it on the UI goroutine.
+
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
+
+```go
+type Wizard struct {
+    Base
+    // OnFinish, if set, is called when the user finishes on the last
+    // page and it is valid. A dialog from ShowWizard closes first.
+    // Once finished or cancelled the wizard is done: its buttons are
+    // disabled and Next, Back, Cancel, Enter and Escape do nothing,
+    // so OnFinish and OnCancel are called at most once between them
+    // (ShowWizard shows a done wizard again as it was left).
+    OnFinish func()
+    // OnCancel, if set, is called when the user cancels (the Cancel
+    // button, Escape). A dialog from ShowWizard closes first.
+    OnCancel func()
+    // OnChange, if set, is called with the page's index after the user
+    // moves to another page (Next or Back). Like Button.Click, the
+    // Wizard's Next and Back methods act as the user and call it, as
+    // Next and Cancel call OnFinish and OnCancel.
+    OnChange func(index int)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewWizard"></a>
+### func NewWizard
+
+```go
+func NewWizard(pages ...WizardPage) *Wizard
+```
+
+NewWizard returns a wizard showing pages[0]. It copies pages; their Content widgets become its children as they are reached. With no pages it shows only Cancel.
+
+<details><summary>Example</summary>
+<p>
+
+A first\-run setup: a name page that must be filled in, an optional page that only some answers reach, and a summary filled on entry.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	name := widget.NewTextField("Your name")
+	name.Validate = func(s string) error {
+		if s == "" {
+			return errors.New("Enter a name")
+		}
+		return nil
+	}
+	sync := widget.NewCheckbox("Sync settings", nil)
+	summary := widget.NewParagraph("")
+	w := widget.NewWizard(
+		widget.WizardPage{Title: "You", Content: name, Next: func() int {
+			if sync.Checked() {
+				return 1
+			}
+			return 2
+		}},
+		widget.WizardPage{Title: "Sync", Content: sync},
+		widget.WizardPage{Title: "Summary", Content: summary, OnEnter: func() {
+			summary.SetText("Hello, " + name.Text())
+		}},
+	)
+	w.OnFinish = func() { /* save the settings */ }
+	// root.ShowWizard("Welcome", w), or use w as a window's content.
+	fmt.Println(w.Steps())
+}
+```
+
+#### Output
+
+```
+[0 2]
+```
+
+</p>
+</details>
+
+<a name="Wizard.Access"></a>
+### func (\*Wizard) Access
+
+```go
+func (w *Wizard) Access(c *AccessContext)
+```
+
+Access describes the wizard as a group named by its Label, or by the current page's title (Accessible).
+
+<a name="Wizard.Back"></a>
+### func (\*Wizard) Back
+
+```go
+func (w *Wizard) Back() bool
+```
+
+Back does what the Back button does: it returns to the previous page on the path, as it was left. It reports whether it did: not on the first page, while Work runs, when the wizard is disabled, or once it is done.
+
+<a name="Wizard.Busy"></a>
+### func (\*Wizard) Busy
+
+```go
+func (w *Wizard) Busy() bool
+```
+
+Busy reports whether the current page's Work is running.
+
+<a name="Wizard.Cancel"></a>
+### func (\*Wizard) Cancel
+
+```go
+func (w *Wizard) Cancel()
+```
+
+Cancel does what the Cancel button does: it cancels the running Work, if any, closes the dialog from ShowWizard, if any, and calls OnCancel. A cancelled Work counts as failed: if the wizard is shown again, Next reads Retry. Once the wizard is done it does nothing.
+
+<a name="Wizard.Current"></a>
+### func (\*Wizard) Current
+
+```go
+func (w *Wizard) Current() int
+```
+
+Current returns the index of the page shown, or \-1 with no pages.
+
+<a name="Wizard.Event"></a>
+### func (\*Wizard) Event
+
+```go
+func (w *Wizard) Event(e Event) bool
+```
+
+Event takes Enter as Next and Escape as Cancel when the focused widget inside did not use them (Widget).
+
+<a name="Wizard.Len"></a>
+### func (\*Wizard) Len
+
+```go
+func (w *Wizard) Len() int
+```
+
+Len returns the number of pages.
+
+<a name="Wizard.Next"></a>
+### func (\*Wizard) Next
+
+```go
+func (w *Wizard) Next() bool
+```
+
+Next does what the Next button does: it validates the current page and moves to the page after it, or finishes on the last page (calling OnFinish). After a failed or cancelled Work it runs the Work again instead. It reports whether it did anything: it does nothing while Work runs, when the page is invalid, when the wizard is disabled, or once it is done (finished or cancelled).
+
+<a name="Wizard.Path"></a>
+### func (\*Wizard) Path
+
+```go
+func (w *Wizard) Path() []int
+```
+
+Path returns the indexes of the pages from the first to the current one, as the user took them.
+
+<a name="Wizard.Steps"></a>
+### func (\*Wizard) Steps
+
+```go
+func (w *Wizard) Steps() []int
+```
+
+Steps returns the indexes of the pages the step list shows: the path so far, then the pages ahead as each page's Next func gives them now.
+
+<a name="Wizard.ThemeChanged"></a>
+### func (\*Wizard) ThemeChanged
+
+```go
+func (w *Wizard) ThemeChanged()
+```
+
+ThemeChanged recolours a shown error.
+
+<a name="WizardPage"></a>
+## type WizardPage
+
+WizardPage is one step of a Wizard.
+
+```go
+type WizardPage struct {
+    // Title names the step in the step list and, for assistive
+    // technologies, the page.
+    Title string
+    // Content is the page's body. The Wizard takes it as a child while
+    // the page is on its path. Each page needs its own Content.
+    Content Widget
+    // Validate, if set, checks the page when the user asks for Next or
+    // Finish; an error keeps the wizard on the page, so Validate should
+    // show why (TextField.SetError, a Label). Nil means
+    // ValidateAll(Content), which shows each field's message and
+    // focuses the first invalid one.
+    Validate func() error
+    // Next, if set, returns the index of the page that follows this
+    // one, for a wizard that branches on the user's answers. Nil means
+    // the page after it in the list. An index outside the pages, or of
+    // a page already on the path back to the first, makes this the last
+    // page: its Next button reads Finish. The step list calls Next to
+    // show the steps ahead, so it must not have side effects.
+    Next func() int
+    // OnEnter, if set, is called each time the user moves forward onto
+    // the page, before it is shown and before its Work starts: fill a
+    // summary page here.
+    OnEnter func()
+    // Work, if set, runs (Root.Go) each time the user moves forward
+    // onto the page, with its progress shown under the page; Back and
+    // Next wait for it. If it fails, its error is shown, Back works
+    // again and Next reads Retry and runs it again. Cancel cancels it
+    // along with the wizard.
+    Work TaskFunc
 }
 ```
 

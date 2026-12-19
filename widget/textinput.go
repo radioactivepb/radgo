@@ -147,13 +147,14 @@ func (f *TextField) init(placeholder string) {
 		} else {
 			f.revalidate()
 		}
-		f.bound.edited(s)
-		if f.OnChange != nil {
-			f.OnChange(s)
-		}
-		if f.changeHook != nil {
-			f.changeHook(s)
-		}
+		f.bound.report(s, f.Text, func(s string) {
+			if f.OnChange != nil {
+				f.OnChange(s)
+			}
+			if f.changeHook != nil {
+				f.changeHook(s)
+			}
+		})
 		f.suggestEdited()
 	}
 	f.SetFocusable(true)
@@ -185,9 +186,12 @@ func (f *TextField) SetText(s string) {
 // field shows v's value now and whenever it changes (with SetText, so
 // line breaks become spaces; v keeps what was set; a value equal to the
 // text leaves the caret and undo history alone), and every edit sets v
-// before OnChange is called. Binding again (or BindText(nil)) ends the
-// previous binding. A SearchField or password field binds the same way.
-// See Bind.
+// before OnChange is called. OnChange is then called once with the
+// field's text after v's subscribers ran, and not when they put the old
+// text back. An OnChange that normalizes with SetText makes an edit,
+// also when it runs for a change of v. Binding again (or BindText(nil))
+// ends the previous binding. A SearchField or password field binds the
+// same way. See Bind.
 //
 // Experimental: see Value.
 func (f *TextField) BindText(v *Value[string]) (unbind func()) {
@@ -792,10 +796,11 @@ func NewTextArea() *TextArea {
 	a.ed.indent = "\t"
 	a.ContextMenu = a.EditMenu
 	a.ed.onChange = func(s string) {
-		a.bound.edited(s)
-		if a.OnChange != nil {
-			a.OnChange(s)
-		}
+		a.bound.report(s, a.Text, func(s string) {
+			if a.OnChange != nil {
+				a.OnChange(s)
+			}
+		})
 	}
 	a.s.owner = &a.Base
 	a.s.area = func() gfx.Rect { return fieldScrollArea(&a.Base) }
@@ -823,7 +828,10 @@ func (a *TextArea) SetText(s string) {
 // BindText keeps the area's text and v in step until unbind: the area
 // shows v's value now and whenever it changes (with SetText; a value
 // equal to the text leaves the caret and undo history alone), and every
-// edit sets v before OnChange is called. Binding again (or
+// edit sets v before OnChange is called. OnChange is then called once
+// with the area's text after v's subscribers ran, and not when they put
+// the old text back. An OnChange that normalizes with SetText or Replace
+// makes an edit, also when it runs for a change of v. Binding again (or
 // BindText(nil)) ends the previous binding. See Bind.
 //
 // Experimental: see Value.

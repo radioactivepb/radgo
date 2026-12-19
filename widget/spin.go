@@ -170,10 +170,11 @@ func (s *SpinBox) change(v float64) {
 		s.SetError(s.Validate(v))
 	}
 	if changed {
-		s.bound.edited(v)
-	}
-	if changed && s.OnChange != nil {
-		s.OnChange(v)
+		s.bound.report(v, s.Value, func(v float64) {
+			if s.OnChange != nil {
+				s.OnChange(v)
+			}
+		})
 	}
 }
 

@@ -429,8 +429,13 @@ func (f *TextField) shown(b fieldButton) bool {
 
 // settleHover forgets the button under the pointer once it is no
 // longer shown (the text emptied, the field made read-only), so it does
-// not light up or keep the arrow cursor when it comes back.
+// not light up or keep the arrow cursor when it comes back. A press on
+// a button no longer shown is dropped too, so its release cannot run it
+// when it comes back (#319).
 func (f *TextField) settleHover() {
+	if f.btnDown != noButton && !f.shown(f.btnDown) {
+		f.btnDown = noButton
+	}
 	if f.btnHover == noButton || f.shown(f.btnHover) {
 		return
 	}
@@ -506,6 +511,16 @@ func (f *TextField) buttonEvent(e *PointerEvent) bool {
 			f.Focus()
 		}
 		return true
+	case PointerCancel:
+		// The press ended without a release (a touch turned into a
+		// pan, the field hidden or disabled, a drag started): forget
+		// it, so later moves reach the editor and a later release
+		// cannot run the button (#319). The editor sees the cancel too.
+		f.btnDown = noButton
+		if f.btnHover != noButton {
+			f.btnHover = noButton
+			f.Invalidate()
+		}
 	}
 	return false
 }

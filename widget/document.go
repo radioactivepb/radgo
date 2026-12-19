@@ -119,7 +119,9 @@ func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController {
 // Close detaches the controller from its Root: the Root stops calling it
 // when Strings change, so a controller made for a document that is gone
 // (a closed tab) can be freed. It also unties the undo stack. It may be
-// called more than once; the controller is not used afterwards.
+// called more than once; the controller is not used afterwards. Close
+// does not ask to save changes and does not close the window: call
+// ConfirmClose first when the document may be modified.
 func (c *DocumentController) Close() {
 	c.root.removeStringsHook(c)
 	if c.unsub != nil {

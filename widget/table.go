@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
@@ -71,12 +72,19 @@ type TableCell struct {
 // hidden (TableColumn.Hidden); with ColumnMenu set a right click on the
 // header offers to show or hide columns.
 //
-// Make one with NewTable; the zero Table has no rows.
+// With ReorderColumns set the user moves a column by dragging its
+// header sideways. Moving a column changes where it is shown, not its
+// index: Columns, Cell, OnSort and the rest keep counting columns as
+// the app made them, and ColumnOrder gives the order they are shown in.
+//
+// Make one with NewTable; the zero Table has no rows. TreeTable is a
+// Table whose rows are a Tree's.
 type Table struct {
 	Base
-	// Columns are the columns in reading order: left to right, or right
-	// to left in a right-to-left layout. The table writes a column's
-	// Width when the user resizes it.
+	// Columns are the columns, shown in reading order (left to right,
+	// or right to left in a right-to-left layout) unless they were
+	// moved (ReorderColumns, SetColumnOrder). The table writes a
+	// column's Width when the user resizes it.
 	Columns []TableColumn
 	// Cell returns the text of a cell. It must be set.
 	Cell func(row, col int) string
@@ -106,11 +114,18 @@ type Table struct {
 	// be reached from the keyboard on its own: put ColumnMenuItems in a
 	// menu that can, such as a View menu or the rows' context menu.
 	ColumnMenu bool
+	// ReorderColumns lets the user move a column by dragging its header
+	// sideways and dropping it between two others; a plain click on a
+	// header still sorts, on release. Dragging cannot reach the keyboard:
+	// offer MoveColumn in a menu too, such as "Move Column Left".
+	ReorderColumns bool
 	// OnColumnsChange, if set, is called when the user shows or hides a
-	// column (ColumnMenu, ColumnMenuItems) or resizes one by dragging
-	// a header edge, after Columns holds the change; read the new
-	// layout from Columns (Hidden, Width) to keep it. ShowColumn and
-	// setting Columns do not call it. New in 2.1.
+	// column (ColumnMenu, ColumnMenuItems), resizes one by dragging
+	// a header edge, or moves one by dragging its header
+	// (ReorderColumns), after the table holds the change; read the new
+	// layout from Columns (Hidden, Width) and ColumnOrder to keep it.
+	// ShowColumn, setting Columns, SetColumnOrder and MoveColumn do not
+	// call it. New in 2.1.
 	OnColumnsChange func()
 
 	list    *List
@@ -122,6 +137,15 @@ type Table struct {
 	dragX   float64
 	dragW   float64
 	cursor  window.Cursor
+	// order holds the column indexes in reading order; nil is their
+	// own order. ord repairs it when Columns changes length.
+	order  []int
+	press  int     // header column pressed while ReorderColumns, -1
+	pressX float64 // where it was pressed
+	moving bool    // the press has become a move of column press
+	moveX  float64 // the pointer's x during the move
+	// tree draws the hierarchy in one column of a TreeTable, or is nil.
+	tree    tableTree
 	cells   map[[2]int]*text.Layout
 	cellRTL bool // the direction cells was laid out for
 	// cellFace is the face cells was laid out with (#219).
@@ -130,13 +154,17 @@ type Table struct {
 
 // NewTable returns a table of rows rows.
 func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) *Table {
-	t := &Table{Columns: cols, Cell: cell, sortCol: -1, hover: -1, drag: -1}
+	t := &Table{Columns: cols, Cell: cell}
+	t.init()
 	t.list = NewList(rows, nil)
 	t.list.PaintRow = t.paintRow
 	t.list.table = t
 	t.Add(t.list)
 	return t
 }
+
+// init sets the fields whose zero value is not "none".
+func (t *Table) init() { t.sortCol, t.hover, t.drag, t.press = -1, -1, -1, -1 }
 
 // List returns the rows: use it for the selection, OnSelect, OnActivate,
 // Multi, SetCount and scrolling.
@@ -216,7 +244,8 @@ func (t *Table) shownCount() int {
 func (t *Table) ColumnMenuItems() []*MenuItem {
 	shown := t.shownCount()
 	var items []*MenuItem
-	for i, c := range t.Columns {
+	for _, i := range t.ord() {
+		c := t.Columns[i]
 		if c.Title == "" {
 			continue
 		}
@@ -233,6 +262,82 @@ func (t *Table) ColumnMenuItems() []*MenuItem {
 		})
 	}
 	return items
+}
+
+// ColumnOrder returns the column indexes in the order the columns are
+// shown, in reading order, hidden columns included: [0 1 2] until a
+// column is moved.
+func (t *Table) ColumnOrder() []int { return slices.Clone(t.ord()) }
+
+// SetColumnOrder shows the columns in order, which lists every column
+// index once, in reading order, as ColumnOrder returns it. It ignores
+// an order that does not, and does not call OnColumnsChange.
+func (t *Table) SetColumnOrder(order []int) {
+	if !isColumnOrder(order, len(t.Columns)) {
+		return
+	}
+	t.setOrder(slices.Clone(order))
+}
+
+// MoveColumn moves column col to position pos of ColumnOrder, counting
+// hidden columns; pos is clamped to the first or last position. It does
+// nothing for a column out of range, and does not call OnColumnsChange.
+func (t *Table) MoveColumn(col, pos int) {
+	if col < 0 || col >= len(t.Columns) {
+		return
+	}
+	o := slices.DeleteFunc(slices.Clone(t.ord()), func(k int) bool { return k == col })
+	t.setOrder(slices.Insert(o, max(0, min(pos, len(o))), col))
+}
+
+func (t *Table) setOrder(o []int) {
+	if slices.Equal(o, t.ord()) {
+		return
+	}
+	t.order = o
+	t.cells = nil
+	t.Relayout()
+	t.Invalidate()
+}
+
+// isColumnOrder reports whether o lists each of 0 to n-1 once.
+func isColumnOrder(o []int, n int) bool {
+	if len(o) != n {
+		return false
+	}
+	seen := make([]bool, n)
+	for _, k := range o {
+		if k < 0 || k >= n || seen[k] {
+			return false
+		}
+		seen[k] = true
+	}
+	return true
+}
+
+// ord returns the column indexes in reading order. After the app
+// changed the number of columns, the order is repaired: indexes past
+// the last column are dropped and new columns go at the end.
+func (t *Table) ord() []int {
+	n := len(t.Columns)
+	if len(t.order) == n {
+		return t.order // always a permutation: see the repair below
+	}
+	seen := make([]bool, n)
+	o := make([]int, 0, n)
+	for _, k := range t.order {
+		if k < n && !seen[k] {
+			seen[k] = true
+			o = append(o, k)
+		}
+	}
+	for k := range n {
+		if !seen[k] {
+			o = append(o, k)
+		}
+	}
+	t.order = o
+	return o
 }
 
 func (c TableColumn) minW() float64 {
@@ -297,11 +402,17 @@ func (t *Table) Arrange() {
 }
 
 // colX returns the start edge of column i as laid out left to right, in
-// table coordinates; colRect and mirror place it on screen.
+// table coordinates; colRect and mirror place it on screen. The columns
+// before it in ColumnOrder come first.
 func (t *Table) colX(i int) float64 {
 	x := 1.0
-	for k := 0; k < i && k < len(t.widths); k++ {
-		x += t.widths[k]
+	for _, k := range t.ord() {
+		if k == i {
+			break
+		}
+		if k < len(t.widths) {
+			x += t.widths[k]
+		}
 	}
 	return x
 }
@@ -323,10 +434,11 @@ func (t *Table) colRect(i int, h float64) gfx.Rect {
 // endX returns the x of column i's end edge on screen: its right edge,
 // or its left edge right to left.
 func (t *Table) endX(i int) float64 {
+	x := t.colX(i) + t.widths[i]
 	if t.rtl() {
-		return t.rect.W - t.colX(i+1)
+		return t.rect.W - x
 	}
-	return t.colX(i + 1)
+	return x
 }
 
 // shown reports whether column i is laid out and not hidden.
@@ -367,21 +479,21 @@ func (t *Table) Paint(p *Painter) {
 	defer p.Restore()
 	face := th.Font(TypeLabel)
 	last := -1 // the last shown column, which has no divider after it
-	for i := range t.Columns {
+	for _, i := range t.ord() {
 		if t.shown(i) {
 			last = i
 		}
 	}
-	for i, c := range t.Columns {
-		if i >= len(t.widths) {
-			break
-		}
-		if c.Hidden {
+	for _, i := range t.ord() {
+		if !t.shown(i) {
 			continue
 		}
+		c := t.Columns[i]
 		// Laid out left to right, then mirrored right to left.
 		x, w := t.colX(i), t.widths[i]
-		if i == t.hover && t.OnSort != nil && t.drag < 0 {
+		if t.moving && i == t.press {
+			p.Fill(t.mirror(gfx.Rect{X: x, W: w, H: h}), th.ControlPress)
+		} else if i == t.hover && (t.OnSort != nil || t.ReorderColumns) && t.drag < 0 && !t.moving {
 			p.Fill(t.mirror(gfx.Rect{X: x, W: w, H: h}), th.Hover)
 		}
 		right := th.Padding
@@ -400,11 +512,19 @@ func (t *Table) Paint(p *Painter) {
 		box := t.mirror(gfx.Rect{X: x + th.Padding, W: max(1, w-th.Padding-right)})
 		lay := face.Layout(c.Title, text.Options{MaxWidth: box.W, Truncate: true, Align: t.visualAlign(c.Align)})
 		p.DrawLayout(lay, box.X, (h-lay.Height)/2, th.TextMuted)
-		if i < last {
+		if i != last {
 			p.Fill(t.mirror(gfx.Rect{X: x + w - 1, Y: 6, W: 1, H: h - 12}), th.Border)
 		}
 	}
 	p.Fill(gfx.Rect{Y: h - 1, W: t.rect.W, H: 1}, th.Border)
+	if t.moving {
+		// Where the column would land.
+		x := t.colX(-1) // past the last column
+		if b := t.dropBefore(); b >= 0 {
+			x = t.colX(b)
+		}
+		p.Fill(t.mirror(gfx.Rect{X: x - 1, W: 2, H: h}), th.Accent)
+	}
 }
 
 // paintRow draws a row's cells (the list's PaintRow).
@@ -415,14 +535,20 @@ func (t *Table) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 	if st.Selected {
 		col = th.SelectionText
 	}
-	for c, column := range t.Columns {
-		if c >= len(t.widths) {
-			break
-		}
-		if column.Hidden {
+	for _, c := range t.ord() {
+		if !t.shown(c) {
 			continue
 		}
+		column := t.Columns[c]
 		x, w := t.colX(c), t.widths[c]
+		if t.tree != nil && c == t.tree.column() {
+			cr := t.mirror(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H})
+			p.Save()
+			p.Clip(cr)
+			t.tree.paintNode(p, i, cr, st)
+			p.Restore()
+			continue
+		}
 		if t.PaintCell != nil && t.Cell != nil {
 			p.Save()
 			p.Clip(t.mirror(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H}))
@@ -472,6 +598,9 @@ func (t *Table) Cursor() window.Cursor {
 	if t.drag >= 0 {
 		return window.CursorResizeEW
 	}
+	if t.moving {
+		return window.CursorMove
+	}
 	return t.cursor
 }
 
@@ -491,6 +620,22 @@ func (t *Table) Event(e Event) bool {
 			// The app took the column away during the resize (#199).
 			t.drag = -1
 			t.Invalidate()
+		}
+		if t.press >= len(t.Columns) {
+			t.endPress() // the app took the column away
+		}
+		if t.press >= 0 {
+			if !t.moving && math.Abs(pe.Pos.X-t.pressX) > 4 {
+				t.moving = true
+				if r := t.Root(); r != nil {
+					r.updateCursor()
+				}
+			}
+			if t.moving && pe.Pos.X != t.moveX {
+				t.moveX = pe.Pos.X
+				t.Invalidate()
+			}
+			return true
 		}
 		if t.drag >= 0 {
 			d := pe.Pos.X - t.dragX
@@ -545,24 +690,41 @@ func (t *Table) Event(e Event) bool {
 			t.drag, t.dragX, t.dragW = i, pe.Pos.X, t.widths[i]
 			// Columns before it keep their widths while it changes;
 			// hidden ones keep the width they come back at.
-			for k := 0; k < i; k++ {
-				if !t.Columns[k].Hidden {
+			for _, k := range t.ord() {
+				if k == i {
+					break
+				}
+				if !t.Columns[k].Hidden && k < len(t.widths) {
 					t.Columns[k].Width = t.widths[k]
 				}
 			}
 			return true
 		}
-		if c := t.colAt(pe.Pos.X); c >= 0 && c < len(t.Columns) && t.OnSort != nil {
-			asc := true
-			if c == t.sortCol {
-				asc = !t.sortAsc
-			}
-			t.sortCol, t.sortAsc = c, asc
-			t.Invalidate()
-			t.OnSort(c, asc)
+		c := t.colAt(pe.Pos.X)
+		if c < 0 || c >= len(t.Columns) {
+			return true
 		}
+		if t.ReorderColumns && !t.Disabled() {
+			// Sorts on release, unless the press becomes a move.
+			t.press, t.pressX, t.moving = c, pe.Pos.X, false
+			return true
+		}
+		t.sortBy(c)
 		return true
 	case PointerUp, PointerCancel:
+		if t.press >= 0 {
+			c, moving := t.press, t.moving
+			before := t.dropBefore()
+			t.endPress()
+			switch {
+			case pe.Kind == PointerCancel || c >= len(t.Columns):
+			case moving:
+				t.moveBefore(c, before)
+			case t.colAt(pe.Pos.X) == c && pe.Pos.Y >= 0 && pe.Pos.Y < h:
+				t.sortBy(c)
+			}
+			return true
+		}
 		if t.drag >= 0 {
 			t.drag = -1
 			t.Invalidate()
@@ -573,14 +735,75 @@ func (t *Table) Event(e Event) bool {
 	return false
 }
 
-// rowText joins a row's cells for assistive technologies.
+// sortBy sorts by column c as a click on its header does: ascending,
+// or the other way if it is already the sort column.
+func (t *Table) sortBy(c int) {
+	if t.OnSort == nil {
+		return
+	}
+	asc := c != t.sortCol || !t.sortAsc
+	t.sortCol, t.sortAsc = c, asc
+	t.Invalidate()
+	t.OnSort(c, asc)
+}
+
+// endPress ends a press on a header of a ReorderColumns table.
+func (t *Table) endPress() {
+	if t.moving {
+		t.Invalidate()
+	}
+	t.press, t.moving = -1, false
+	if r := t.Root(); r != nil {
+		r.updateCursor()
+	}
+}
+
+// dropBefore returns the shown column that the column being moved would
+// be put before if dropped at moveX, or -1 for after the last one.
+func (t *Table) dropBefore() int {
+	x := t.moveX
+	if t.rtl() {
+		x = t.rect.W - x // laid out left to right
+	}
+	for _, k := range t.ord() {
+		if t.shown(k) && x < t.colX(k)+t.widths[k]/2 {
+			return k
+		}
+	}
+	return -1
+}
+
+// moveBefore moves column col before column before (-1: to the end) and
+// calls OnColumnsChange if that changed the order.
+func (t *Table) moveBefore(col, before int) {
+	if col == before {
+		return
+	}
+	o := slices.DeleteFunc(slices.Clone(t.ord()), func(k int) bool { return k == col })
+	pos := len(o)
+	if before >= 0 {
+		pos = slices.Index(o, before)
+	}
+	if pos < 0 {
+		return
+	}
+	o = slices.Insert(o, pos, col)
+	if slices.Equal(o, t.ord()) {
+		return
+	}
+	t.setOrder(o)
+	t.columnsChanged()
+}
+
+// rowText joins a row's cells for assistive technologies, in the order
+// the columns are shown.
 func (t *Table) rowText(i int) string {
 	if t.Cell == nil {
 		return ""
 	}
 	parts := make([]string, 0, len(t.Columns))
-	for c, col := range t.Columns {
-		if !col.Hidden {
+	for _, c := range t.ord() {
+		if !t.Columns[c].Hidden {
 			parts = append(parts, t.Cell(i, c))
 		}
 	}
@@ -596,8 +819,8 @@ func (t *Table) keyEvent(e *KeyEvent) bool {
 	if t.OnCellClick == nil || !e.Pressed || e.Key != window.KeySpace || m != 0 || l.typingAhead() || l.cursor < 0 || l.cursor >= l.count || t.Disabled() {
 		return false
 	}
-	for i, c := range t.Columns {
-		if !c.Hidden && c.Clickable {
+	for _, i := range t.ord() {
+		if c := t.Columns[i]; !c.Hidden && c.Clickable {
 			t.OnCellClick(l.cursor, i)
 			return true
 		}

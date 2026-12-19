@@ -87,7 +87,7 @@ func (l *List) dragLabel(i int) string {
 		return s
 	}
 	if t := l.table; t != nil && t.Cell != nil {
-		for c := range t.Columns {
+		for _, c := range t.ord() {
 			if t.shown(c) {
 				return t.Cell(i, c)
 			}

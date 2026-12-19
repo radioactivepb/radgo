@@ -48,7 +48,8 @@ type SavedWindow struct {
 	Fullscreen bool `toml:"fullscreen"`
 }
 
-// SavedTable is a Table's column widths, sorting and shown columns.
+// SavedTable is a Table's column widths, sorting, shown columns and
+// column order.
 type SavedTable struct {
 	// Widths are TableColumn.Width, in logical pixels, one per column;
 	// 0 is a column that shares the free room. Hidden columns are
@@ -63,6 +64,10 @@ type SavedTable struct {
 	// SortColumn and Ascending are Table.SortColumn's, when Sorted.
 	SortColumn int  `toml:"sort-column"`
 	Ascending  bool `toml:"ascending"`
+	// Order is Table.ColumnOrder, when the user has moved a column;
+	// empty when the columns are in their own order, and in state
+	// saved before radui 2.1.
+	Order []int `toml:"order,omitempty"`
 }
 
 // SavedPanes is a Panes' layout.
@@ -297,10 +302,11 @@ func (k *StateKeeper) Tabs(key string, t *Tabs) {
 	}
 }
 
-// Table restores t's column widths, shown and hidden columns and sort
-// column, if any, and keeps them under key. Widths and shown columns
-// are each restored only when their saved number of columns matches
-// t's; a width that is not a number from 0 to MaxSavedColumn leaves its
+// Table restores t's column widths, shown and hidden columns, column
+// order and sort column, if any, and keeps them under key. Widths,
+// shown columns and the order are each restored only when their saved
+// number of columns matches t's, and the order only when it lists each
+// column once; a width that is not a number from 0 to MaxSavedColumn leaves its
 // column as it is. A hidden column's width is saved and restored like
 // any other, so it comes back at its width when shown. Saved state
 // never hides a NoHide column or every column. A restored sort column
@@ -327,6 +333,7 @@ func (k *StateKeeper) Table(key string, t *Table) {
 			}
 		}
 	}
+	t.SetColumnOrder(s.Order) // checks it
 	if s.Sorted && s.SortColumn >= 0 && s.SortColumn < len(t.Columns) {
 		t.SetSortColumn(s.SortColumn, s.Ascending)
 		if t.OnSort != nil {
@@ -424,6 +431,9 @@ func (k *StateKeeper) State() SavedState {
 		}
 		if col, asc := t.SortColumn(); col >= 0 {
 			st.Sorted, st.SortColumn, st.Ascending = true, col, asc
+		}
+		if o := t.ColumnOrder(); !slices.IsSorted(o) {
+			st.Order = o
 		}
 		out.Tables = setKey(out.Tables, key, st)
 	}

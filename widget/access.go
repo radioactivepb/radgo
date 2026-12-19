@@ -783,11 +783,21 @@ func (l *List) Access(c *AccessContext) {
 
 func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
 	first, last := l.visible()
+	sticky, sr := l.stickyRow()
 	for i := first; i < last; i++ {
 		y, h := l.rowSpan(i)
-		n := c.Virtual(i, gfx.Rect{Y: y - l.s.off.Y, W: l.rect.W, H: h})
+		b := gfx.Rect{Y: y - l.s.off.Y, W: l.rect.W, H: h}
+		if i == sticky {
+			b = sr
+		}
+		n := c.Virtual(i, b)
 		n.Role = role
 		n.Name = name(i)
+		if l.IsSectionHeader(i) {
+			n.Role = a11y.RoleHeading
+			n.Level = 2
+			continue
+		}
 		n.States |= a11y.Selectable
 		if l.selected[i] {
 			n.States |= a11y.Selected
@@ -797,6 +807,10 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			more(i, n)
 		}
 	}
+	if sticky >= 0 && (sticky < first || sticky >= last) {
+		n := c.Virtual(sticky, sr)
+		n.Role, n.Level, n.Name = a11y.RoleHeading, 2, name(sticky)
+	}
 	if l.cursor >= first && l.cursor < last {
 		c.FocusVirtual(l.cursor)
 	}
@@ -804,7 +818,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 
 // AccessRequest carries out an assistive technology request on part key of the List (AccessActor).
 func (l *List) AccessRequest(key int, r a11y.Request) bool {
-	if key < 0 || key >= l.count || l.Disabled() {
+	if key < 0 || key >= l.count || l.Disabled() || l.IsSectionHeader(key) {
 		return false
 	}
 	if r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
@@ -817,12 +831,20 @@ func (l *List) AccessRequest(key int, r a11y.Request) bool {
 // Access describes the Tree to assistive technology (Accessible).
 func (t *Tree[N]) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTree
-	t.accessRows(c, a11y.RoleTreeItem, func(i int) string {
+	role, name := a11y.RoleTreeItem, func(i int) string {
 		if i < len(t.flat) {
 			return t.rowLabel(t.flat[i].node)
 		}
 		return ""
-	}, func(i int, n *a11y.Node) {
+	}
+	if tb := t.table; tb != nil {
+		// The rows of a TreeTable: table rows, with the tree's levels
+		// and expansion; the table node holds the header.
+		// MultiSelect goes on the table node (Table.Access).
+		c.Node.Role = a11y.RoleNone
+		role, name = a11y.RoleTableRow, tb.rowText
+	}
+	t.accessRows(c, role, name, func(i int, n *a11y.Node) {
 		if i >= len(t.flat) {
 			return
 		}
@@ -999,14 +1021,16 @@ func moved(r gfx.Rect, dx, dy float64) gfx.Rect { r.X += dx; r.Y += dy; return r
 // Access describes the Table to assistive technology (Accessible).
 func (t *Table) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTable
+	if t.tree != nil && t.list != nil && t.list.Multi {
+		// A TreeTable's rows node has no role; the table carries it.
+		c.Node.States |= a11y.MultiSelect
+	}
 	h := t.headerH()
-	for i, col := range t.Columns {
-		if i >= len(t.widths) {
-			break
-		}
-		if col.Hidden {
+	for _, i := range t.ord() {
+		if !t.shown(i) {
 			continue
 		}
+		col := t.Columns[i]
 		n := c.Virtual(i, t.colRect(i, h))
 		n.Role = a11y.RoleColumnHeader
 		n.Name = col.Title

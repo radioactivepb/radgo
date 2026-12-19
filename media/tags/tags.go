@@ -79,7 +79,8 @@ type Options struct {
 	// SkipPictures leaves Tags.Pictures empty and skips picture data
 	// without loading it where the format allows (FLAC PICTURE blocks,
 	// Matroska attachments, MP4 covr items), for scans that only need
-	// text.
+	// text. Write keeps the file's pictures for Tags read this way while
+	// their Pictures stays empty, as with WriteOptions.KeepPictures.
 	SkipPictures bool
 }
 
@@ -127,6 +128,10 @@ type Tags struct {
 	// Fields holds every text value of every tag in file order, as the
 	// tag stores it, one entry per value.
 	Fields []Field
+
+	// picturesSkipped marks Tags read with Options.SkipPictures: Write
+	// then keeps the file's pictures unless Pictures was set.
+	picturesSkipped bool
 }
 
 // ReplayGain holds ReplayGain 2.0 values.
@@ -145,10 +150,11 @@ type Field struct {
 	// Source is the tag it came from, one of the Source constants.
 	Source string
 	// Key is the tag's own name: the ID3v2 frame ID ("TIT2", or
-	// "TXXX:description" and "COMM:description" for those frames), the
-	// Vorbis comment or APEv2 key as stored, the MP4 item type ("©nam",
-	// or "----:mean:name" for freeform items), the Matroska TagName
-	// (nested names joined with "/"), or the ID3v1 field name ("title").
+	// "TXXX:description", and "COMM:description" and "USLT:description"
+	// for those frames when the description is not empty), the Vorbis
+	// comment or APEv2 key as stored, the MP4 item type ("©nam", or
+	// "----:mean:name" for freeform items), the Matroska TagName (nested
+	// names joined with "/"), or the ID3v1 field name ("title").
 	Key   string
 	Value string
 }
@@ -288,6 +294,8 @@ const (
 	kRGAlbumPeak = "rgalbumpeak"
 	kR128Track   = "r128track"
 	kR128Album   = "r128album"
+	kTDAT        = "tdat" // ID3v2.3 TDAT, merged into kDate
+	kTIME        = "time" // ID3v2.3 TIME, written with the date but not read
 )
 
 func (p *part) add(key, v string) {
@@ -313,6 +321,7 @@ type state struct {
 	parts    []*part // in priority order
 	fields   []Field
 	duration time.Duration
+	lay      *layout // set only by the write pass
 }
 
 func newState(r io.ReaderAt, size int64, opt *Options) *state {
@@ -464,7 +473,7 @@ func (s *state) run() error {
 
 // result builds the summary.
 func (s *state) result() *Tags {
-	t := &Tags{Format: s.format, Duration: s.duration, Fields: s.fields}
+	t := &Tags{Format: s.format, Duration: s.duration, Fields: s.fields, picturesSkipped: s.opt.SkipPictures}
 	for _, p := range s.parts {
 		if p.source != sourceContainer {
 			t.Sources = append(t.Sources, p.source)

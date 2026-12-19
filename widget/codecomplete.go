@@ -154,8 +154,14 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	for i, it := range items {
 		cp.starts[i] = -1
 		if it.HasRange && it.Start <= offset && it.End >= offset && it.Start >= 0 {
+			// End is in the text as it was at the ask: past offset it
+			// has moved on by what was typed since (p-offset bytes).
+			end := it.End
+			if end > offset {
+				end = min(end, c.buf.Len()-(p-offset)) + p - offset
+			}
 			cp.starts[i] = c.runeOff(c.clampOff(it.Start))
-			cp.ends[i] = c.runeOff(c.clampOff(it.End))
+			cp.ends[i] = c.runeOff(c.clampOff(end))
 		}
 	}
 	c.comp = cp

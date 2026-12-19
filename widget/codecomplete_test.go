@@ -233,3 +233,23 @@ func TestCodeEditorCompletionLimits(t *testing.T) {
 		t.Error("read-only editor completed")
 	}
 }
+
+// An item range reaching past the asked offset moves with what was typed
+// between the ask and an asynchronous answer (#316).
+func TestCodeEditorCompletionAsyncRangeEnd(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	typeText(r, "foo")
+	c.caret.Set(2)
+	c.anchor.Set(2)
+	// asked at offset 2 of "foo"; the server's range is the whole word [0,3)
+	items := []CompletionItem{{Label: "foxtrot", HasRange: true, Start: 0, End: 3}}
+	typeText(r, "x") // typed before the answer: "foxo"
+	c.ShowCompletions(2, items)
+	if c.comp == nil {
+		t.Fatal("list not shown")
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "foxtrot" {
+		t.Errorf("got %q, want foxtrot", c.Text())
+	}
+}

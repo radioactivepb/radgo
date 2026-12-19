@@ -530,15 +530,18 @@ func (c *Conn) classify(m *wireMsg) (*Request, *outResponse) {
 		r := errResponse(nil, CodeInvalidRequest, "invalid request id")
 		return nil, &r
 	}
+	// encoding/json hands "params": null to RawMessage as "null". Take it
+	// as no params, before the check that params is structured: some
+	// clients (LSP shutdown and exit) send it (#568).
+	if bytes.Equal(m.Params, jsonNull) {
+		m.Params = nil
+	}
 	if m.JSONRPC != "2.0" || (m.Params != nil && m.Params[0] != '[' && m.Params[0] != '{') {
 		if m.ID == nil {
 			return nil, nil // invalid notification: nothing to answer
 		}
 		r := errResponse(m.ID, CodeInvalidRequest, "invalid request")
 		return nil, &r
-	}
-	if bytes.Equal(m.Params, jsonNull) {
-		m.Params = nil
 	}
 	req := &Request{Method: *m.Method, Params: m.Params, ID: m.ID, conn: c}
 	if req.ID == nil && c.opt.CancelMethod != "" && req.Method == c.opt.CancelMethod {

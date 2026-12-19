@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/wltest"
 )
 
 // TestPopupE2E opens popups on a real compositor: one that fits, one
@@ -75,7 +76,7 @@ func TestPopupE2E(t *testing.T) {
 	show(q)
 	_, qy := q.Position()
 	t.Logf("screen height %d, anchor at %v, popup at y=%d", sh, anchorY, qy)
-	if os.Getenv("WAYLAND_DISPLAY") != "wayland-1" {
+	if !wltest.IsSway() {
 		// Weston ignores constraint adjustment; sway applies it.
 	} else if y := qy; float64(y)+200 > float64(sh) {
 		t.Errorf("popup at y=%d sticks out of a %d high screen", y, sh)

@@ -36,7 +36,11 @@
 // (ITaskbarList3): SetProgress sets the button's progress bar,
 // SetCount an overlay icon (a red disc with the count, "99+" above
 // 99) and SetUrgent flashes the button until the window comes to the
-// foreground (FlashWindowEx). The button exists only once the window
+// foreground (FlashWindowEx). FlashWindowEx runs on the goroutine that
+// called SetUrgent or Close, after the Entry's lock is released, because
+// it may send a message to the window and wait for the window's thread;
+// the COM calls run on a thread of the Entry's own, and the setter waits
+// for them. The button exists only once the window
 // has been shown; calls made before then fail, and Explorer forgets
 // the overlay and progress when it restarts, so set them again after a
 // change rather than once at start.
@@ -156,6 +160,12 @@ func (e *Entry) SetUrgent(on bool) error {
 }
 
 func (e *Entry) set(what field, f func(*state)) error {
+	err := e.setLocked(what, f)
+	e.flush()
+	return err
+}
+
+func (e *Entry) setLocked(what field, f func(*state)) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -170,11 +180,25 @@ func (e *Entry) set(what field, f func(*state)) error {
 	return nil
 }
 
+// flush runs the backend's work that must not hold e.mu (#571). be is
+// set once in New, so reading it unlocked is safe.
+func (e *Entry) flush() {
+	if fl, ok := e.be.(flusher); ok {
+		fl.flush()
+	}
+}
+
 // Close takes the count, the progress bar and the urgent flag away and
 // releases the Entry. On Windows and macOS it clears only what the
 // Entry set, so a flash or attention request started elsewhere on the
 // same window stays. Closing a closed Entry does nothing.
 func (e *Entry) Close() error {
+	err := e.closeLocked()
+	e.flush()
+	return err
+}
+
+func (e *Entry) closeLocked() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {

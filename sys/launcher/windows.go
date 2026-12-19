@@ -55,6 +55,10 @@ type taskbar struct {
 	wake win32.Handle
 	done chan struct{}
 	list uintptr // ITaskbarList3*, used on the thread only
+
+	// flash runs FlashWindowEx on the caller's goroutine, never on the
+	// COM thread (#571): see flasher.
+	flash flasher
 }
 
 func newBackend(ctx context.Context, o *Options) (backend, error) {
@@ -69,6 +73,7 @@ func newBackend(ctx context.Context, o *Options) (backend, error) {
 		return nil, errors.Join(ErrUnavailable, err)
 	}
 	t := &taskbar{hwnd: win32.HWND(o.Window), reqs: make(chan func(), 1), wake: wake, done: make(chan struct{})}
+	t.flash.fn = t.flashWindow
 	started := make(chan error, 1)
 	go t.loop(started)
 	select {
@@ -182,7 +187,23 @@ func (t *taskbar) do(f func() error) error {
 	return <-ch
 }
 
+// apply runs the COM calls on the COM thread and waits for them; the
+// flash is only recorded here and done by flush, which Entry calls with
+// its lock released.
+//
+// SetOverlayIcon and SetProgressState talk to Explorer's task bar, not
+// to the window, so the caller may wait for them: no documentation says
+// they send to the window (Microsoft documents none; Wine stubs them).
+// FlashWindowEx does send to it (WM_NCACTIVATE: synchronously in
+// ReactOS for a stop, as a notify message in Wine), so it never runs on
+// the COM thread while the window's own thread waits there (#571).
 func (t *taskbar) apply(st state, what field) error {
+	if what&fieldUrgent != 0 {
+		t.flash.request(st.urgent)
+	}
+	if what&(fieldCount|fieldProgress) == 0 {
+		return nil
+	}
 	return t.do(func() error {
 		var errs []error
 		if what&fieldCount != 0 {
@@ -191,15 +212,20 @@ func (t *taskbar) apply(st state, what field) error {
 		if what&fieldProgress != 0 {
 			errs = append(errs, t.progress(st.progress))
 		}
-		if what&fieldUrgent != 0 {
-			flags := uint32(win32.FLASHW_STOP)
-			if st.urgent {
-				flags = win32.FLASHW_TRAY | win32.FLASHW_TIMERNOFG
-			}
-			win32.FlashWindowEx(t.hwnd, flags, 0, 0)
-		}
 		return errors.Join(errs...)
 	})
+}
+
+func (t *taskbar) flush() { t.flash.flush() }
+
+// flashWindow flashes the task bar button until the window comes to the
+// foreground, or stops the flash.
+func (t *taskbar) flashWindow(on bool) {
+	flags := uint32(win32.FLASHW_STOP)
+	if on {
+		flags = win32.FLASHW_TRAY | win32.FLASHW_TIMERNOFG
+	}
+	win32.FlashWindowEx(t.hwnd, flags, 0, 0)
 }
 
 // overlay shows n on the task bar button as an overlay icon, or takes
@@ -239,7 +265,8 @@ func hrErr(what string, hr win32.HRESULT) error {
 	return nil
 }
 
-// close clears only the fields st set, so that closing an Entry that
+// close clears only the fields st set (the flash is stopped by the
+// flush Entry.Close runs after this), so that closing an Entry that
 // never asked for attention does not stop a flash that, say,
 // Window.RequestAttention started on the same window.
 func (t *taskbar) close(st state) error {

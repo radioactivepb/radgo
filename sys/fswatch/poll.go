@@ -52,14 +52,18 @@ func statEntry(path string, info fs.FileInfo, prev entry, hadPrev bool) entry {
 // or nil.
 func scanRoot(path string, wantDir bool, old map[string]entry) (map[string]entry, error) {
 	if !wantDir {
-		info, err := os.Lstat(path)
+		var info fs.FileInfo
+		err := retryTransient(func() (err error) {
+			info, err = os.Lstat(path)
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
 		prev, ok := old[""]
 		return map[string]entry{"": statEntry(path, info, prev, ok)}, nil
 	}
-	des, err := os.ReadDir(path)
+	des, err := readDir(path)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +191,11 @@ type scanner struct {
 func newScanner(w *Watcher) *scanner { return &scanner{w: w, roots: map[string]*root{}} }
 
 func (s *scanner) add(path string) error {
-	info, err := os.Stat(path)
+	var info fs.FileInfo
+	err := retryTransient(func() (err error) {
+		info, err = os.Stat(path)
+		return err
+	})
 	if err != nil {
 		return err
 	}

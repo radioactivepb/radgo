@@ -136,8 +136,9 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 // ReplayGain) and, unless pictures are kept (see
 // WriteOptions.KeepPictures), its Pictures. Date and Year are compared
 // with the file's: when Date differs, it is written and Year follows
-// from it; when only Year differs (or Date was cleared and Year set to
-// a new year), Date becomes that year.
+// from it; when only Year differs, Date becomes that year. An empty
+// Date with a Year above 0 always means that year; to remove the date,
+// clear both Date and Year.
 //
 // Which tags are written depends on the format:
 //
@@ -484,11 +485,13 @@ func target(t, cur *Tags) (*Tags, error) {
 		cur = &Tags{}
 	}
 	// Date and Year say the same thing; the one the caller changed
-	// wins. A Date cleared while Year was set to a new year means that
-	// year.
-	dateChanged := strings.TrimSpace(tg.Date) != cur.Date
+	// wins. An empty Date with a Year always means that year, so a
+	// fresh Tags{Year: y} keeps the date; removing it takes clearing
+	// both.
+	date := strings.TrimSpace(tg.Date)
+	dateChanged := date != cur.Date
 	yearChanged := tg.Year != cur.Year
-	if yearChanged && (!dateChanged || tg.Date == "" && tg.Year > 0) {
+	if date == "" && tg.Year > 0 || yearChanged && !dateChanged {
 		tg.Date = ""
 		if tg.Year > 0 {
 			tg.Date = fmt.Sprintf("%04d", tg.Year)

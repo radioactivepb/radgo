@@ -162,13 +162,13 @@ func (w *writer) id3Frames(ver byte, fields []Field) ([]byte, error) {
 		return nil
 	}
 	old := w.lay.id3
-	langs := map[string]string{}
+	// COMM and USLT languages by key and text, in frame order: the
+	// n-th frame written with a key and text gets the n-th one's.
+	langs := map[string][]string{}
 	if old != nil {
 		for _, f := range old.frames {
-			if f.text != "" && len(f.lang) == 3 {
-				if _, ok := langs[f.text]; !ok {
-					langs[f.text] = f.lang
-				}
+			if f.text != "" {
+				langs[f.text] = append(langs[f.text], f.lang)
 			}
 		}
 	}
@@ -208,9 +208,12 @@ func (w *writer) id3Frames(ver byte, fields []Field) ([]byte, error) {
 				return nil, err
 			}
 			for _, v := range vs {
-				lang := langs[key+"\x00"+v]
-				if lang == "" {
-					lang = "XXX"
+				lang := "XXX"
+				if l := langs[key+"\x00"+v]; len(l) > 0 {
+					if len(l[0]) == 3 {
+						lang = l[0]
+					}
+					langs[key+"\x00"+v] = l[1:]
 				}
 				enc := id3Enc(ver, []string{desc, v})
 				data := append([]byte{enc}, lang...)

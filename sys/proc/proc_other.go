@@ -25,4 +25,12 @@ func (g *Group) start() error { return fmt.Errorf("proc: start: %w", ErrUnsuppor
 
 func (g *Group) members([]Process) []Process { return nil }
 
+func (g *Group) headExited() {
+	g.mu.Lock()
+	g.exited = true
+	g.mu.Unlock()
+}
+
+func waitHead(int) bool { return false }
+
 func (g *Group) signalGroup(bool) {}

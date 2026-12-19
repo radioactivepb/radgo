@@ -213,9 +213,9 @@ func List(ctx context.Context) ([]Process, error) {
 }
 
 // Find returns the process with the given PID, or an error matching
-// ErrNotFound.
+// ErrNotFound. A PID of zero or less is never found.
 func Find(pid int) (Process, error) {
-	if pid < 0 {
+	if pid <= 0 {
 		return Process{}, fmt.Errorf("proc: find %d: %w", pid, ErrNotFound)
 	}
 	return find(pid)
@@ -227,7 +227,7 @@ func Find(pid int) (Process, error) {
 // cannot be read by a 32-bit program, and the error matches
 // ErrUnsupported.
 func Cwd(pid int) (string, error) {
-	if pid < 0 {
+	if pid <= 0 {
 		return "", fmt.Errorf("proc: cwd %d: %w", pid, ErrNotFound)
 	}
 	return cwd(pid)
@@ -236,11 +236,14 @@ func Cwd(pid int) (string, error) {
 // WaitExit waits until the process with the given PID has ended (a
 // zombie counts as ended), checking every 50 ms or so, and returns nil;
 // or an error wrapping ctx.Err() if ctx ends first. A process that has
-// already ended returns nil at once. A PID recycled by a new process
-// while WaitExit polls is told apart by its start time. To wait for a
-// child the caller started, prefer exec.Cmd.Wait or Group.Wait, which
-// also collect its exit status.
+// already ended returns nil at once, and so does a PID of zero or less.
+// A PID recycled by a new process while WaitExit polls is told apart by
+// its start time. To wait for a child the caller started, prefer
+// exec.Cmd.Wait or Group.Wait, which also collect its exit status.
 func WaitExit(ctx context.Context, pid int) error {
+	if pid <= 0 {
+		return nil
+	}
 	first, err := find(pid)
 	if errors.Is(err, ErrNotFound) || first.Zombie {
 		return nil
@@ -261,12 +264,18 @@ func WaitExit(ctx context.Context, pid int) error {
 // zero forces at once. It returns nil when every process has ended, or
 // an error wrapping ctx.Err() if ctx ends first (the processes may then
 // still be running). A process that has already ended is not an error.
+// A PID of zero or less names no process: EndTree returns nil without
+// signalling anything (on Unix, kill(0) and kill(-n) would address whole
+// process groups).
 //
 // EndTree checks each process's start time before it signals, so a PID
 // that has been recycled is left alone. Ending another user's processes
 // needs the rights to; those it may not signal are reported as an error
 // matching fs.ErrPermission once the rest have ended.
 func EndTree(ctx context.Context, pid int, grace time.Duration) error {
+	if pid <= 0 {
+		return nil
+	}
 	root, err := find(pid)
 	if errors.Is(err, ErrNotFound) {
 		return nil
@@ -470,6 +479,11 @@ type Group struct {
 
 	mu     sync.Mutex
 	closed bool
+	// exited is set by headExited once the head has exited. On Linux
+	// and macOS this happens before the head is reaped (see waitHead),
+	// while the zombie head still holds its PID and group ID; from then
+	// on the group ID no longer tells who is a member (#548).
+	exited bool
 	sys    groupSys // per-system state (the Windows job object)
 }
 
@@ -500,7 +514,19 @@ func Start(cmd *exec.Cmd) (*Group, error) {
 		g.head = Process{PID: cmd.Process.Pid}
 	}
 	go func() {
-		g.waitErr = cmd.Wait()
+		// Wait for the head to exit without reaping it where the system
+		// allows, so that the zombie head keeps its PID, and with it the
+		// group ID, while the last members are recorded. cmd.Wait reaps
+		// the head first and may then wait long for output copying.
+		early := waitHead(cmd.Process.Pid)
+		if early {
+			g.headExited()
+		}
+		err := cmd.Wait()
+		if !early {
+			g.headExited() // before done: Stop after Wait must see the members
+		}
+		g.waitErr = err
 		close(g.done)
 	}()
 	return g, nil
@@ -532,7 +558,13 @@ func (g *Group) Wait(ctx context.Context) error {
 // and waits until every member has ended and the head has been reaped.
 // A grace of zero forces at once. It returns nil when all are gone, or
 // an error wrapping ctx.Err() if ctx ends first. Stopping a group whose
-// processes have all ended returns nil.
+// processes have all ended returns nil. On Linux and macOS, once the head
+// has exited, the members are the processes that were in its process
+// group when it exited (taken before it is reaped, while its group ID
+// cannot belong to anyone else), and what they start in turn: an
+// unrelated group that later gets the same group ID is left alone. A
+// member's child started after the head exited is missed if its parent
+// has ended before Stop or Kill looks.
 func (g *Group) Stop(ctx context.Context, grace time.Duration) error {
 	if err := g.check(); err != nil {
 		return err
@@ -547,13 +579,12 @@ func (g *Group) Stop(ctx context.Context, grace time.Duration) error {
 		t.known = map[ident]bool{}
 		t.members = func(list []Process) []Process {
 			out := g.members(list)
+			if g.headHasExited() { // the PID may be reaped: no longer ours
+				return out
+			}
 			for _, p := range list {
 				if p.PID == g.head.PID {
-					select {
-					case <-g.done: // reaped: the PID is no longer ours
-					default:
-						out = append(out, p)
-					}
+					out = append(out, p)
 				}
 			}
 			return out
@@ -591,6 +622,13 @@ func (g *Group) Close() error {
 	}
 	g.closed = true
 	return g.sys.close()
+}
+
+// headHasExited reports whether headExited has run.
+func (g *Group) headHasExited() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.exited
 }
 
 func (g *Group) check() error {

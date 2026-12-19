@@ -40,7 +40,8 @@
 // Not supported (ErrUnsupported): BigTIFF, old-style JPEG (compression
 // 6), CCITT fax compressions, old-style (pre-5.0) LZW, floating-point
 // and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar
-// JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and writing tiles, several pages, JPEG or PackBits.
+// JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and
+// writing tiles, several pages, JPEG or PackBits.
 //
 // # Limits
 //

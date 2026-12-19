@@ -157,12 +157,13 @@ func (f *File) layout(p *Page) (layout, error) {
 	if p.Planar {
 		planes, spp = p.SamplesPerPixel, 1
 	}
-	n := int64(l.across) * int64(l.down) * int64(planes)
+	n := satMul(satMul(int64(l.across), int64(l.down)), int64(planes))
 	if n > maxChunks {
 		return l, fmt.Errorf("%w: %d strips or tiles", ErrTooLarge, n)
 	}
-	l.rowBytes = (int64(p.TileWidth)*spp*int64(p.BitsPerSample) + 7) / 8
-	l.chunkBytes = l.rowBytes * int64(p.TileHeight)
+	// Saturating: with no pixel limit a tile may hold more than 2^63 bytes.
+	l.rowBytes = satAdd(satMul(satMul(int64(p.TileWidth), spp), int64(p.BitsPerSample)), 7) / 8
+	l.chunkBytes = satMul(l.rowBytes, int64(p.TileHeight))
 	// The buffers of one strip or tile (one per plane) are at most the
 	// bytes of the largest image a page at the pixel limit decodes to
 	// (RGBA64, 8 bytes a pixel), whatever SamplesPerPixel and
@@ -407,7 +408,7 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: JPEGTables: %v", ErrFormat, err)
 	}
-	limit := int64(p.TileWidth)*int64(p.TileHeight)*int64(p.SamplesPerPixel)*2 + chunkSlack
+	limit := satAdd(satMul(satMul(int64(p.TileWidth), int64(p.TileHeight)), 2*int64(p.SamplesPerPixel)), chunkSlack)
 	budget := l.readBudget(f.size)
 	// image/jpeg parses the tables with every strip or tile, twice
 	// (DecodeConfig and Decode). Their size is bounded by compactTables;

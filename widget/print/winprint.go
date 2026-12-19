@@ -67,7 +67,6 @@ type pageRange struct{ From, To uint32 }
 const (
 	pdPageNums                = 0x2
 	pdNoSelection             = 0x4
-	pdCollate                 = 0x10
 	pdReturnDC                = 0x100
 	pdUseDevModeCopiesAndColl = 0x40000
 	pdNoCurrentPage           = 0x800000

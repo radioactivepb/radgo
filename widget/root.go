@@ -137,6 +137,9 @@ type Layer struct {
 
 	// passive layers (tooltips) never take input
 	passive bool
+	// follow, if set, gives the Anchor again each frame, so the layer
+	// moves with the widget it hangs from (a scrolled text field).
+	follow func() gfx.Rect
 
 	// Shown in a popup window:
 	native  bool             // asked for one
@@ -234,6 +237,14 @@ type Root struct {
 	//
 	// Experimental (2.1): may change in a minor release.
 	Transitions bool
+	// ReduceMotion keeps animation to a minimum whatever the desktop
+	// says: an app's own "Reduce motion" setting. The desktop's request
+	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
+	// is set, and whether or not FollowSystem is on. See ReducedMotion.
+	//
+	// Experimental (2.1): may change in a minor release.
+	ReduceMotion bool
+	reducedLast  bool // ReducedMotion at the last Frame
 
 	host      Host
 	toasts    *toastStack
@@ -786,6 +797,21 @@ func canFocus(w Widget, r *Root) bool {
 		}
 	}
 	return true
+}
+
+// focusKeeper is a widget a click on which leaves the keyboard focus
+// where it is (a TextField's suggestion list).
+type focusKeeper interface{ keepsFocus() bool }
+
+// keepsFocus reports whether w or an ancestor is a focusKeeper that
+// keeps the focus.
+func keepsFocus(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if k, ok := w.(focusKeeper); ok && k.keepsFocus() {
+			return true
+		}
+	}
+	return false
 }
 
 // inMenuBar reports whether w is a menu bar or inside one.
@@ -1580,6 +1606,23 @@ func arrangeTree(w Widget) {
 	}
 }
 
+// followAnchors moves the layers whose anchor follows a widget
+// (Layer.follow) to where it is now, and asks for a layout if any moved.
+func (r *Root) followAnchors() {
+	for _, l := range r.layers {
+		if l.follow == nil {
+			continue
+		}
+		if a := l.follow(); a != l.Anchor {
+			l.Anchor = a
+			if l.win != nil {
+				l.pw = -1 // reposition the popup window
+			}
+			r.needLayout, r.dirty = true, true
+		}
+	}
+}
+
 // Frame runs due timers and animations, lays out, and paints and
 // presents a frame if anything changed and the window is ready for one.
 // Call it on the UI goroutine once per loop iteration.
@@ -1590,6 +1633,12 @@ func arrangeTree(w Widget) {
 func (r *Root) Frame() error {
 	r.flushCommits()
 	r.syncFollow()
+	if red := r.ReducedMotion(); red != r.reducedLast {
+		// Paint everything once: animated Images pause or go on when
+		// painted.
+		r.reducedLast = red
+		r.damageAll()
+	}
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
@@ -1605,6 +1654,7 @@ func (r *Root) Frame() error {
 	// is still asked for after that goes to the next Frame (Deadline).
 	for i := 0; i < 3; i++ {
 		r.Layout()
+		r.followAnchors()
 		if !r.needLayout {
 			break
 		}
@@ -2405,7 +2455,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		// A click on a part of a layer that cannot take focus clears the
 		// focus, but through setFocus: it is not the app clearing it on
 		// purpose, so Pop of the layer still restores the saved focus.
-		if (f != nil || target != nil) && !inMenuBar(target) {
+		if (f != nil || target != nil) && !inMenuBar(target) && !keepsFocus(target) {
 			if f != nil {
 				r.SetFocus(f)
 			} else {

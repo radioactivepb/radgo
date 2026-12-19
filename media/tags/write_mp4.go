@@ -26,6 +26,9 @@ var mp4IntItems = map[string]int{
 
 // mp4Type returns the ilst item type of a Field key: four Latin-1
 // characters ("©nam"), or "----" for a freeform "----:mean:name" key.
+// It takes any Latin-1 character, control characters too, since Read
+// makes a key of any item type a file holds; keyOK is stricter for keys
+// a caller adds.
 func mp4Type(key string) (string, bool) {
 	if strings.HasPrefix(key, "----:") {
 		mean, name, ok := strings.Cut(key[5:], ":")
@@ -33,7 +36,7 @@ func mp4Type(key string) (string, bool) {
 	}
 	b := make([]byte, 0, 4)
 	for _, r := range key {
-		if r > 0xFF || r < 0x20 || len(b) == 4 {
+		if r > 0xFF || len(b) == 4 {
 			return "", false
 		}
 		b = append(b, byte(r))
@@ -76,7 +79,7 @@ func mp4Family() *family {
 		emit: simpleEmit(names, nums, func(name string) string { return "----:com.apple.iTunes:" + name }),
 		keyOK: func(key string) bool {
 			_, ok := mp4Type(key)
-			return ok
+			return ok && !strings.ContainsFunc(key, func(r rune) bool { return r < 0x20 })
 		},
 		name: "n MP4 item",
 	}
@@ -161,7 +164,13 @@ func (w *writer) ilst(old []byte, base int64, items []box) ([]byte, error) {
 	vals := map[string][][]byte{}
 	written := map[string]bool{} // item types, and "----:mean:name" keys
 	for _, f := range fields {
-		typ, _ := mp4Type(f.Key)
+		typ, ok := mp4Type(f.Key)
+		if !ok {
+			// keyOK checks a caller's keys and Read makes only
+			// keys mp4Type takes, so this is a bug; never write an
+			// item with no type.
+			return nil, fmt.Errorf("%w: %q is not an MP4 item key", ErrInvalid, f.Key)
+		}
 		if typ == "gnre" {
 			if _, err := mp4Value(typ, f.Key, f.Value); err != nil {
 				typ, f.Key = "\xa9gen", "©gen" // not an ID3v1 genre
@@ -188,7 +197,13 @@ func (w *writer) ilst(old []byte, base int64, items []box) ([]byte, error) {
 	var out []byte
 	for _, it := range items {
 		if it.typ == "covr" && w.keepPics || it.typ != "covr" && keep[base+it.hdr] && !written[mp4RawKey(old, it)] {
+			n := len(out)
 			out = append(out, old[it.hdr:it.end]...)
+			if binary.BigEndian.Uint32(out[n:]) == 0 {
+				// Sized to the end of ilst: give its size, as
+				// items may follow it now.
+				binary.BigEndian.PutUint32(out[n:], uint32(it.end-it.hdr))
+			}
 		}
 	}
 	for _, k := range keys {

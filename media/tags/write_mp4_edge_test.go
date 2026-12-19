@@ -456,3 +456,48 @@ func TestTagsWriteMP4Ints(t *testing.T) {
 		}
 	}
 }
+
+// TestTagsWriteMP4ControlKey writes back an item whose type has a
+// control byte as Read found it, but refuses such a key from a caller.
+func TestTagsWriteMP4ControlKey(t *testing.T) {
+	file := tagsMP4AddItems(t, mp4Box("\x0fwrt", mp4Data(1, []byte("odd"))))
+	for _, pad := range []int{0, -1} { // in place, and a new moov
+		tg := tagsMust(tagsRead(t, file, nil))
+		if v, _ := tg.Get("\x0fwrt"); v != "odd" {
+			t.Fatalf("read %q", v)
+		}
+		tg.Title = strings.Repeat("t", 300)
+		out, err := tagsWrite(t, file, tg, &WriteOptions{Padding: pad})
+		if err != nil {
+			t.Fatal(err)
+		}
+		back := tagsMust(tagsRead(t, out, nil))
+		if v, _ := back.Get("\x0fwrt"); v != "odd" || back.Title != tg.Title {
+			t.Errorf("padding %d: item %q, title %q", pad, v, back.Title)
+		}
+	}
+	_, err := tagsWrite(t, tagsFile(t, "t.m4a"), &Tags{Fields: []Field{{Key: "\x0fwrt", Value: "x"}}}, nil)
+	if !errors.Is(err, ErrInvalid) {
+		t.Errorf("caller's control key: %v", err)
+	}
+}
+
+// TestTagsWriteMP4KeptToEnd keeps a last item sized to the end of ilst
+// with its real size, so that the items written after it stay apart.
+func TestTagsWriteMP4KeptToEnd(t *testing.T) {
+	item := mp4Box("\x00rkn", mp4Data(0, []byte{0, 0, 0, 3, 0, 12, 0, 0}))
+	binary.BigEndian.PutUint32(item, 0)
+	file := tagsMP4AddItems(t, item)
+	for _, pad := range []int{0, -1} {
+		tg := tagsMust(tagsRead(t, file, nil))
+		tg.Title = strings.Repeat("t", 300)
+		out, err := tagsWrite(t, file, tg, &WriteOptions{Padding: pad})
+		if err != nil {
+			t.Fatal(err)
+		}
+		back := tagsMust(tagsRead(t, out, nil))
+		if back.Title != tg.Title || !bytes.Contains(out, append(binary.BigEndian.AppendUint32(nil, uint32(len(item))), "\x00rkn"...)) {
+			t.Errorf("padding %d: title %q, item kept %v", pad, back.Title, bytes.Contains(out, []byte("\x00rkn")))
+		}
+	}
+}

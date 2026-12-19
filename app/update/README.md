@@ -375,7 +375,7 @@ type Checker struct {
 <details><summary>Example</summary>
 <p>
 
-A Checker on a schedule, with its state kept in the program's settings (app/settings) and the rollback after failed starts.
+A Checker on a schedule, with its state kept in the program's settings (app/settings) and the rollback after failed starts. The save function must have written the state when it returns: Start counts the starts of a new version there, and a version that crashes before app/settings' delayed save (SaveDelay, half a second by default) would otherwise never be rolled back. So it calls Store.Save (opening the store with a negative SaveDelay works too).
 
 ```go
 package main
@@ -386,22 +386,31 @@ import (
 	"fmt"
 	"log"
 
+	"git.radon.win/radon/radlib-go/v2/app/settings"
 	"git.radon.win/radon/radlib-go/v2/app/update"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
 )
 
 func main() {
 	type Settings struct {
 		Update update.State `toml:"update"`
 	}
-	var settings Settings // from app/settings in a real program
+	app := dirs.Default().AppID("org.example.MyApp", "myapp")
+	store, err := settings.Open(app, Settings{}, nil)
+	if store == nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
 	u := &update.Updater{
 		ManifestURL: "https://example.com/myapp/latest.json",
 		PublicKey:   "RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaE",
 		Version:     "1.4.0",
 	}
-	c := update.NewChecker(u, settings.Update, func(st update.State) error {
-		settings.Update = st
-		return nil // write the settings here, before returning
+	c := update.NewChecker(u, store.Get().Update, func(st update.State) error {
+		if err := store.Update(func(s *Settings) { s.Update = st }); err != nil {
+			return err
+		}
+		return store.Save() // written before Start returns, not after SaveDelay
 	})
 	c.MaxStarts = 3
 	if err := c.Start(); errors.Is(err, update.ErrRolledBack) {
@@ -433,7 +442,7 @@ func main() {
 func NewChecker(u *Updater, st State, save func(State) error) *Checker
 ```
 
-NewChecker returns a Checker for u that starts from st (the zero State the first time) and calls save, if not nil, with the new State after every change. save must not call the Checker. For the rollback after failed starts to work, save must have written the state when it returns.
+NewChecker returns a Checker for u that starts from st (the zero State the first time) and calls save, if not nil, with the new State after every change. save must not call the Checker. For the rollback after failed starts to work, save must have written the state when it returns: with app/settings, call Store.Save after Store.Update (or open the store with a negative SaveDelay), since Update alone saves only after SaveDelay and a new version that crashes sooner would never be counted. See the Checker example.
 
 <a name="Checker.Apply"></a>
 ### func (\*Checker) Apply

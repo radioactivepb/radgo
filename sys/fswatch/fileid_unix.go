@@ -37,3 +37,6 @@ func pathErrno(err error) syscall.Errno {
 	}
 	return 0
 }
+
+// transient: no error opening a file is retried here (#563 is Windows).
+func transient(error) bool { return false }

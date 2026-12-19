@@ -671,11 +671,18 @@ func (f *TextField) Access(c *AccessContext) {
 	if f.accDesc != "" {
 		c.Node.Description = f.accDesc
 	}
+	f.accessSuggest(c)
+	var sb *Base // the widget whose labels the field's node carries
 	if s := f.spin; s != nil {
 		s.accessValue(c)
-		// The spin box's own label or form label names it, and its
-		// tooltip describes it: the box adds no node of its own.
-		sb := &s.Base
+		sb = &s.Base
+	} else if cb := f.combo; cb != nil {
+		sb = &cb.Base
+	}
+	if sb != nil {
+		// The spin box's or combo box's own label or form label names
+		// it, and its tooltip describes it: the box adds no node of its
+		// own.
 		if sb.Label != "" {
 			c.Node.Name = sb.Label
 		} else if sb.formLabel != "" {
@@ -720,6 +727,9 @@ func (f *TextField) Access(c *AccessContext) {
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	if f.Disabled() {
 		return false
+	}
+	if key >= suggestKey {
+		return f.accessSuggestRequest(key, r)
 	}
 	if key != -1 {
 		b := fieldButton(key)

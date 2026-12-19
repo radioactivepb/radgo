@@ -2,6 +2,7 @@ package window
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"iter"
 	"math"
@@ -29,6 +30,11 @@ func (e unsupportedError) Is(target error) bool { return target == errors.ErrUns
 //
 // The zero Options make a 640 by 480 window with no title and no size
 // limits.
+//
+// Width, Height and the size limits are capped at 16384 logical units.
+// On Wayland the window is also kept to at most 16384 device pixels on a
+// side, title bar and margins included, so its framebuffer fits the
+// compositor's shared memory size; at scale 2 that is about 8192 logical.
 type Options struct {
 	// Title is the window's title; it can be changed with SetTitle.
 	Title  string
@@ -176,6 +182,7 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	if o.Height <= 0 {
 		o.Height = 480
 	}
+	o = capOptions(o)
 	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
 	wb, err := a.be.newWindow(w, o)
@@ -353,6 +360,44 @@ func (w *Window) Scale() float64 { return w.scale }
 // FramebufferSize returns the content size in device pixels.
 func (w *Window) FramebufferSize() (width, height int) {
 	return scaled(w.width, w.scale), scaled(w.height, w.scale)
+}
+
+// maxWindowSide is the largest window side, and size limit, NewWindow
+// accepts, in logical units. Bigger sizes wrapped in the int32 sizes the
+// platforms take (#330).
+const maxWindowSide = 16384
+
+// capOptions caps o's sizes at maxWindowSide; a MaxWidth or MaxHeight of
+// 0 stays unlimited.
+func capOptions(o Options) Options {
+	o.Width, o.Height = min(o.Width, maxWindowSide), min(o.Height, maxWindowSide)
+	o.MinWidth, o.MinHeight = min(o.MinWidth, maxWindowSide), min(o.MinHeight, maxWindowSide)
+	o.MaxWidth, o.MaxHeight = min(o.MaxWidth, maxWindowSide), min(o.MaxHeight, maxWindowSide)
+	return o
+}
+
+// maxDeviceSide is the largest framebuffer side in device pixels on
+// Wayland: a 16384 by 16384 ARGB buffer is 1 GiB, well inside the int32
+// size of wl_shm.create_pool (#330).
+const maxDeviceSide = 16384
+
+// fitScale caps a logical content size so the whole buffer, the content
+// plus extraW and extraH logical units of decoration, is at most
+// maxDeviceSide device pixels on a side at scale s.
+func fitScale(w, h, extraW, extraH int, s float64) (int, int) {
+	lim := int(float64(maxDeviceSide) / max(s, 1e-3))
+	return max(1, min(w, lim-extraW)), max(1, min(h, lim-extraH))
+}
+
+// shmSize returns the byte size of a w by h ARGB buffer, or an error when
+// it is empty or does not fit in the int32 that wl_shm takes. It counts
+// in int64, so neither 386's int nor the int32 can wrap (#330).
+func shmSize(w, h int) (int, error) {
+	if w <= 0 || h <= 0 || int64(w) > math.MaxInt32 || int64(h) > math.MaxInt32/4 ||
+		int64(w) > math.MaxInt32/(4*int64(h)) {
+		return 0, fmt.Errorf("window: a %dx%d framebuffer is too big for shared memory", w, h)
+	}
+	return w * 4 * h, nil
 }
 
 func scaled(v int, s float64) int { return int(float64(v)*s + 0.5) }

@@ -151,3 +151,40 @@ func TestSysproxyNoPortal(t *testing.T) {
 		t.Error("decided without settings")
 	}
 }
+
+// TestSysproxyGNOMEWithoutPortal reads GNOME's settings from a dconf
+// database when no portal answers, and only on a GNOME session.
+func TestSysproxyGNOMEWithoutPortal(t *testing.T) {
+	testutil.StartBus(t, "DBUS_SESSION_BUS_ADDRESS") // nobody owns the portal name
+	dir := t.TempDir()
+	data, err := os.ReadFile("testdata/dconf-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now().Add(-time.Hour)
+	gnomeWrite(t, filepath.Join(dir, "profile"), []byte("user-db:user\n"), t0)
+	gnomeWrite(t, filepath.Join(dir, "cfg/dconf/user"), data, t0)
+	env := map[string]string{"XDG_CURRENT_DESKTOP": "GNOME", "DCONF_PROFILE": filepath.Join(dir, "profile"), "XDG_CONFIG_HOME": filepath.Join(dir, "cfg")}
+	getenv := func(k string) string { return env[k] }
+	d := openDesktop(context.Background(), getenv, DefaultTimeout)
+	defer d.close()
+	if p, ok := d.proxy(context.Background(), sysproxyURL(t, "http://a.example/")); !ok || sysproxyStr(p) != "http://ann:p%40ss@proxy.example:3128" {
+		t.Errorf("proxy %s %v", sysproxyStr(p), ok)
+	}
+	if st := d.status(); st != (Status{Source: SourceGNOME}) {
+		t.Errorf("status %+v", st)
+	}
+	gnomeWrite(t, filepath.Join(dir, "cfg/dconf/user"), gnomeGVDB(map[string][]byte{"/system/proxy/mode": gnomeS("auto")}, nil), t0.Add(time.Second))
+	if _, ok := d.proxy(context.Background(), sysproxyURL(t, "http://a.example/")); ok {
+		t.Error("auto decided")
+	}
+	if st := d.status(); st != (Status{Source: SourceGNOME, UnresolvedPAC: true}) {
+		t.Errorf("auto status %+v", st)
+	}
+	env["XDG_CURRENT_DESKTOP"] = "XFCE"
+	d2 := openDesktop(context.Background(), getenv, DefaultTimeout)
+	defer d2.close()
+	if d2.(*unixDesktop).gnome != nil {
+		t.Error("dconf read outside GNOME")
+	}
+}

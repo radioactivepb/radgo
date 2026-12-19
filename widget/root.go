@@ -355,6 +355,8 @@ type Root struct {
 	dropMimes  []string
 	dropTarget Widget
 	dropMime   string
+	drag       *Drag // the drag running inside the window (BeginDrag)
+	over       *Drag // a drag through the desktop over the window
 
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
 	acts  actionState     // registered actions and the buttons showing actions (action.go)
@@ -379,6 +381,8 @@ type Root struct {
 	keepWindow func(resize bool)
 
 	locale  *locale.Tag // nil until asked: the environment's
+	app     *App        // the App that serves the root, nil for NewRoot's
+	retired bool        // its App's loop has let go of it; guarded by postMu
 	strings *Strings    // SetStrings, filled; nil means English
 	dir     Direction   // SetDirection; DirInherit means DirLTR
 }
@@ -945,6 +949,9 @@ func (r *Root) forget(w Widget) {
 	if r.tipFor == w {
 		r.hideTooltip()
 	}
+	if r.dropTarget == w {
+		r.dropTarget = nil // gone: nothing to tell it
+	}
 	r.touchForget(w)
 	for i, h := range r.hover {
 		if h == w {
@@ -1049,37 +1056,90 @@ func (r *Root) DropTarget() Widget { return r.dropTarget }
 
 func (r *Root) drop(e window.DropEvent) {
 	p := r.fromHost(e.X, e.Y, gfx.Point{})
+	r.pointer = p
 	switch e.Kind {
 	case window.DropEnter:
 		r.dropMimes = e.Mimes
-		fallthrough
-	case window.DropMove:
-		var target Widget
-		mime := ""
-		for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
-			if dt, ok := w.(DropTarget); ok && !w.WidgetBase().Disabled() {
-				if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
-					target, mime = w, m
-					break
-				}
-			}
+		r.over = nil
+		if slices.Contains(e.Mimes, dragMime) {
+			r.over = sessionDrag(nil) // ours, back from the desktop
 		}
-		r.setDropTarget(target, mime)
+		if r.over == nil {
+			r.over = &Drag{mimes: e.Mimes, mime: pickDropMime(e.Mimes)}
+		}
+		r.dropMove(p)
+	case window.DropMove:
+		r.dropMove(p)
 	case window.DropLeave:
 		r.setDropTarget(nil, "")
-		r.dropMimes = nil
+		r.dropMimes, r.over = nil, nil
 	case window.DropDrop:
-		t := r.dropTarget
+		t, d := r.dropTarget, r.over
 		r.setDropTarget(nil, "")
-		r.dropMimes = nil
-		if dt, ok := t.(DropTarget); ok && t.WidgetBase().root == r {
+		r.dropMimes, r.over = nil, nil
+		if t == nil || t.WidgetBase().root != r {
+			return
+		}
+		if dt, ok := t.(DragTarget); ok && d != nil {
+			if d.Source != nil {
+				// Ours: the data names its session. The desktop may
+				// have reported the drag's end already.
+				if e.Mime != dragMime || string(e.Data) != d.sessionID() {
+					return
+				}
+				d.dropped, d.done = true, d.action
+			} else {
+				if e.Mime == dragMime {
+					return // not the type it was offered in
+				}
+				d.fill(e.Mime, e.Data)
+			}
+			dt.DragDrop(d, t.WidgetBase().ToLocal(p), d.action)
+			return
+		}
+		if dt, ok := t.(DropTarget); ok {
 			dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
 		}
 	}
 }
 
+// dropMove finds the target under p, in window coordinates, of a drag
+// through the desktop.
+func (r *Root) dropMove(p gfx.Point) {
+	var target Widget
+	mime := ""
+	if r.over != nil {
+		r.over.copyKey = r.mods.Has(dragCopyMod)
+		r.over.pos = p
+	}
+	for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
+		if w.WidgetBase().Disabled() {
+			continue
+		}
+		if dt, ok := w.(DropTarget); ok {
+			if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
+				target, mime = w, m
+				break
+			}
+		}
+		if dt, ok := w.(DragTarget); ok && r.over != nil && (r.over.Source != nil || r.over.mime != "") {
+			if a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p)); a != window.DragNone {
+				target, mime, r.over.action = w, r.over.mime, a
+				if r.over.Source != nil {
+					mime = dragMime
+				}
+				break
+			}
+		}
+	}
+	r.setDropTarget(target, mime)
+}
+
 func (r *Root) setDropTarget(w Widget, mime string) {
 	if w != r.dropTarget {
+		if dt, ok := r.dropTarget.(DragTarget); ok && r.over != nil && r.dropTarget.WidgetBase().root == r {
+			dt.DragLeave(r.over)
+		}
 		if r.dropTarget != nil {
 			r.dropTarget.WidgetBase().Invalidate()
 		}
@@ -1236,10 +1296,31 @@ func (r *Root) syncTextInput() {
 func (r *Root) Post(fn func()) {
 	r.postMu.Lock()
 	r.posted = append(r.posted, fn)
+	retired := r.retired
 	r.postMu.Unlock()
-	if w, ok := r.host.(*window.Window); ok {
-		w.App().Post(wakeEvent{})
+	var wake func(window.Event)
+	switch h := r.host.(type) {
+	case *window.Window:
+		wake = h.App().Post
+	case loopHost:
+		wake = h.postLoop
 	}
+	if wake != nil {
+		if retired {
+			wake(retiredWake{r}) // the loop runs fn without Step
+		} else {
+			wake(wakeEvent{})
+		}
+	}
+}
+
+// loopHost is a Host, other than a *window.Window, that a loop serves
+// and that can close: the tests' stand-in for a window, so that the
+// paths for a closed window's Root run without a display.
+type loopHost interface {
+	Host
+	hostClosed() bool
+	postLoop(window.Event)
 }
 
 // wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
@@ -1320,8 +1401,13 @@ func (r *Root) Deadline() time.Duration {
 // hostClosed reports whether the Root's host is a window that has
 // closed. Any other host has no closed state the Root can see.
 func (r *Root) hostClosed() bool {
-	w, ok := r.host.(*window.Window)
-	return ok && w != nil && w.Closed()
+	switch h := r.host.(type) {
+	case *window.Window:
+		return h != nil && h.Closed()
+	case loopHost:
+		return h.hostClosed()
+	}
+	return false
 }
 
 // frameClosed is the frame of a Root whose window has closed, however
@@ -1665,6 +1751,7 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 // paintRegion repaints the part of the window inside region (logical
 // units, aligned to device pixels).
 func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
+	defer r.paintDragImage(c, region)
 	m := r.blurModal()
 	if m < 0 {
 		r.paintLayers(c, region, 0, len(r.layers), true)
@@ -1887,6 +1974,7 @@ func (r *Root) Handle(ev window.Event) {
 		}
 		if !focused {
 			r.mods = 0
+			r.cancelDrag()
 		}
 	case window.PointerEvent:
 		r.mods = e.Mods
@@ -1919,6 +2007,10 @@ func (r *Root) Handle(ev window.Event) {
 		r.textInput(e.Text)
 	case window.DropEvent:
 		r.drop(e)
+	case window.DragEndEvent:
+		if !r.dragEnded(e) && r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
 	case window.IMEEvent:
 		// While text input is off (after endComposition, until the next
 		// Frame enables it for the new field) an update can only belong
@@ -1956,7 +2048,7 @@ func (r *Root) Handle(ev window.Event) {
 		if r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
-	case wakeEvent, accessReady, accessRefresh, accessRequest:
+	case wakeEvent, accessReady, accessRefresh, accessRequest, retiredWake:
 		// radui's own events: Step acts on them, the app never sees them.
 	default:
 		if r.OnEvent != nil {
@@ -2208,6 +2300,13 @@ func (r *Root) CursorChanged() { r.cursor = 255; r.updateCursor() }
 
 func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
 	r.pointer = p
+	if d := r.drag; d != nil && !d.out {
+		if kind == window.PointerLeave {
+			p = gfx.Point{X: -1, Y: -1} // out of the window
+		}
+		r.dragMove(p)
+		return
+	}
 	switch kind {
 	case window.PointerLeave:
 		r.inWindow = false
@@ -2264,6 +2363,16 @@ func (r *Root) popupClosed(w popupWindow) {
 func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	r.pointer = p
 	r.hideTooltip()
+	if d := r.drag; d != nil && !d.out {
+		// Other buttons are ignored; the last release drops.
+		if pressed {
+			r.buttons++
+		} else if r.buttons--; r.buttons <= 0 {
+			r.buttons = 0
+			r.dragRelease(p)
+		}
+		return
+	}
 	if pressed {
 		r.buttons++
 		lc := &r.lastClick
@@ -2457,6 +2566,9 @@ func absf(v float64) float64 {
 func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 	r.pointer = p
 	r.hideTooltip()
+	if d := r.drag; d != nil && !d.out {
+		defer r.refreshDrag() // what is under the pointer moved
+	}
 	target := r.capture
 	if target == nil {
 		target = r.hitTest(p)
@@ -2467,6 +2579,16 @@ func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 func (r *Root) key(e *KeyEvent) {
 	if e.Pressed {
 		r.hideTooltip()
+	}
+	if d := r.drag; d != nil && !d.out {
+		// Keys steer the drag: Escape cancels it, the copy key
+		// switches between move and copy.
+		if e.Pressed && e.Key == window.KeyEscape {
+			r.cancelDrag()
+		} else {
+			r.dragMove(d.pos)
+		}
+		return
 	}
 	for w := r.focus; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {

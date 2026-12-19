@@ -38,6 +38,8 @@ func TestGIO(t *testing.T) {
 		"X.SDP":           "caf\xe9 au lait\n",
 		"latin1.spx":      "caf\xe9 au lait\n",
 		"noext-sjis":      "\x93\xfa\x96\x7b\x8c\xea\n",
+		"noext-vt":        "hello\vworld\n", // #572: GLib's g_ascii_isspace has no \v
+		"noext-del":       "hi\x7f there\n", // #572: GIO takes 0x7f as text
 		"a.c":             "int x;\n",
 		"a.C":             "int x;\n",
 		"a.h":             "int x;\n",

@@ -64,6 +64,19 @@
 // server), so the window managers' side of X11 activation and
 // keep-above, and the Windows and macOS code, are untested.
 //
+// # Pointer lock and custom cursors
+//
+// LockPointer hides the cursor and keeps it in place while motion comes
+// as RelativeMotionEvents, for endless drags (orbiting a 3D view,
+// dragging a value without limit); PointerLockEvents say when the lock
+// takes effect and ends (on UnlockPointer or when the window loses the
+// focus). App.NewCursor makes a Cursor from an image with a hot spot,
+// such as a brush outline sized to the brush, for SetCursor or package
+// widget's Cursorer; ReleaseCursor frees it. Both are experimental:
+// checked on Wayland against a fake compositor and headless sway and on
+// X11 against Xvfb only, and untested on Windows, macOS, other
+// compositors and window managers.
+//
 // # Clipboard
 //
 // SetClipboard and Clipboard copy and paste text. SetClipboardData puts

@@ -32,6 +32,7 @@ func (w *Window) Hide() {
 	for len(w.children) > 0 { // topmost first
 		w.children[len(w.children)-1].Close()
 	}
+	w.UnlockPointer()
 	w.hidden = true
 	w.be.hide()
 }

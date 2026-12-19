@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -110,6 +112,16 @@ func TestReaderReadSeek(t *testing.T) {
 	}
 	if _, err := r.Seek(-1, io.SeekStart); err == nil {
 		t.Error("negative Seek accepted")
+	}
+	// Without the guard these wrapped to a negative offset.
+	if _, err := r.Seek(math.MaxInt64, io.SeekEnd); err == nil || !strings.Contains(err.Error(), "overflow") {
+		t.Errorf("Seek past MaxInt64 from the end: %v", err)
+	}
+	if _, err := r.Seek(math.MaxInt64, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Seek(1, io.SeekCurrent); err == nil || !strings.Contains(err.Error(), "overflow") {
+		t.Errorf("Seek past MaxInt64 from the current offset: %v", err)
 	}
 	if _, err := r.Seek(5000, io.SeekStart); err != nil {
 		t.Fatal(err)
@@ -305,6 +317,14 @@ func TestReaderCancelAndClose(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer close(gate)
+	waiting := make(chan struct{}, 1)
+	testHookBlockWait = func() {
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
+	}
+	t.Cleanup(func() { testHookBlockWait = nil })
 	r := readerOpen(t, srv.URL, 1000, 0)
 
 	// A caller whose context ends gives up; another caller waiting on
@@ -327,7 +347,7 @@ func TestReaderCancelAndClose(t *testing.T) {
 		}
 		resB <- err
 	}()
-	time.Sleep(20 * time.Millisecond)
+	<-waiting // B waits on the block A fetches
 	cancel()
 	if err := <-errA; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled caller: %v", err)
@@ -352,5 +372,46 @@ func TestReaderCancelAndClose(t *testing.T) {
 	}
 	if _, err := r.ReadAt(make([]byte, 10), 0); !errors.Is(err, fs.ErrClosed) {
 		t.Fatalf("read after Close: %v", err)
+	}
+	if _, err := r.ReadAt(make([]byte, 10), r.Size()); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("read at the end after Close: %v", err)
+	}
+	if _, err := r.Seek(0, io.SeekEnd); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Read(make([]byte, 10)); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("Read at the end after Close: %v", err)
+	}
+}
+
+// TestReaderIfRangeIgnored has a server that ignores If-Range and keeps
+// answering 206 for a file whose ETag changed: the Reader still reports
+// ErrChanged.
+func TestReaderIfRangeIgnored(t *testing.T) {
+	data := downloadData(3000)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		etag := `"v2"`
+		if calls.Add(1) == 1 {
+			etag = `"v1"`
+		}
+		var first, last int
+		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &first, &last); err != nil {
+			http.Error(w, "no range", http.StatusBadRequest)
+			return
+		}
+		last = min(last, len(data)-1)
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", first, last, len(data)))
+		w.WriteHeader(http.StatusPartialContent)
+		w.Write(data[first : last+1])
+	}))
+	defer srv.Close()
+	r := readerOpen(t, srv.URL, 1000, 0)
+	if _, err := r.ReadAt(make([]byte, 10), 2000); !errors.Is(err, ErrChanged) {
+		t.Fatalf("err %v, want ErrChanged", err)
+	}
+	if c := calls.Load(); c != 2 {
+		t.Errorf("%d requests, want 2 (ErrChanged is not retried)", c)
 	}
 }

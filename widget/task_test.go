@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
 )
 
 // closingHost is a test host with a Close method, like a window.
@@ -277,9 +279,17 @@ func TestTaskViewAggregate(t *testing.T) {
 	}
 	send(cb, TaskProgress{Fraction: 0.1})
 	r.Frame()
-	if p := view.Progress(); p.Fraction != 0.3 {
-		t.Fatalf("two tasks %+v", p)
+	if p := view.Progress(); p.Fraction != 0.3 || view.Label().Text() != "2 tasks" {
+		t.Fatalf("two tasks %+v, label %q", p, view.Label().Text())
 	}
+	// The status follows a change of locale at once.
+	de, _ := locale.Parse("de")
+	r.SetLocale(de)
+	if got := view.Label().Text(); got != "2 Aufgaben" {
+		t.Errorf("German status %q", got)
+	}
+	en, _ := locale.Parse("en")
+	r.SetLocale(en)
 	view.Text = func(running []*Task) string {
 		var s []string
 		for _, t := range running {

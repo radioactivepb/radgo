@@ -246,3 +246,36 @@ func TestStringsLocaleAccess(t *testing.T) {
 		t.Errorf("German plane %+v\n%s", n, dump(tr))
 	}
 }
+
+// TestStringsLocaleEnv: until SetLocale, built-in text follows the
+// messages locale (LANGUAGE, LC_ALL, LC_MESSAGES, LANG) and dates
+// LC_TIME; after it, both follow the locale given.
+func TestStringsLocaleEnv(t *testing.T) {
+	for _, c := range []struct {
+		env        map[string]string
+		text, date string
+	}{
+		{map[string]string{"LANG": "de_DE.UTF-8"}, "Abbrechen", "de-DE"},
+		{map[string]string{"LANG": "de_DE.UTF-8", "LC_MESSAGES": "en_US.UTF-8"}, "Cancel", "de-DE"},
+		{map[string]string{"LANG": "en_US.UTF-8", "LC_TIME": "de_DE.UTF-8"}, "Cancel", "de-DE"},
+		{map[string]string{"LANG": "en_US.UTF-8", "LC_MESSAGES": "fr_FR.UTF-8"}, "Annuler", "en-US"},
+		{map[string]string{"LANG": "en_GB.UTF-8", "LANGUAGE": "it:en"}, "Annulla", "en-GB"},
+		{map[string]string{"LANG": "C", "LANGUAGE": "it"}, "Cancel", "en-US-u-va-posix"},
+		{map[string]string{"LC_ALL": "ru_RU.UTF-8", "LC_MESSAGES": "en_US.UTF-8"}, "Отмена", "ru-RU"},
+	} {
+		for _, k := range []string{"LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LC_TIME"} {
+			t.Setenv(k, c.env[k])
+		}
+		r, _ := newTestRoot(t, 200, 100, NewLabel("x"))
+		if got := r.Strings().Cancel; got != c.text {
+			t.Errorf("%v: text %q, want %q", c.env, got, c.text)
+		}
+		if got := r.Locale().String(); got != c.date {
+			t.Errorf("%v: locale %s, want %s", c.env, got, c.date)
+		}
+		r.SetLocale(stringsLocaleTag(t, "pl"))
+		if got := r.Strings().Cancel; got != "Anuluj" {
+			t.Errorf("%v: after SetLocale(pl) text %q", c.env, got)
+		}
+	}
+}

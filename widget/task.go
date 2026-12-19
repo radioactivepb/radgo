@@ -327,12 +327,16 @@ func (v *TaskView) has(t *Task) bool {
 func (v *TaskView) Tasks() []*Task { return append([]*Task(nil), v.tasks...) }
 
 // stringsChanged labels the Cancel button from the Root's Strings,
-// unless the app has changed its text (CancelButton).
+// unless the app has changed its text (CancelButton), and shows the
+// status again, since "3 tasks" comes from them too.
 func (v *TaskView) stringsChanged() {
 	if s := stringsOf(v).Cancel; v.cancel.Text() == v.cancelText && s != v.cancelText {
 		v.cancel.SetText(s)
 		v.cancelText = s
 	}
+	p := v.Progress()
+	v.label.SetText(p.Status)
+	v.bar.SetLabel(p.Status)
 }
 
 // Cancel cancels every running task shown; the Cancel button calls it.

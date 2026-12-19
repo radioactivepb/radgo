@@ -90,7 +90,7 @@ func (a *App) OpenWindow(o window.Options, build func(r *Root) Widget) (*Root, e
 	r := a.newRoot(h)
 	if a.locale != nil {
 		t := *a.locale
-		r.locale = &t
+		r.locale, r.localeSet = &t, true
 	}
 	r.SetContent(build(r))
 	return r, nil

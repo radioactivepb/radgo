@@ -355,7 +355,7 @@ For patterns without '\*\*', braces, "[\!", POSIX classes, reversed ranges, and 
 func QuoteIgnore(p string, isDir bool) string
 ```
 
-QuoteIgnore returns an ignore\-file line that matches exactly the path p (relative to the ignore file's directory, slash\-separated) and, if isDir is true, only when p is a directory. The line is anchored with a leading '/', has '\*', '?', '[', '\\' escaped and trailing spaces escaped, and ends in '/' when isDir is true. A leading '\#' or '\!' needs no escape after the anchoring '/'. Note that a line matching a directory ignores everything inside it too.
+QuoteIgnore returns an ignore\-file line that matches the path p exactly, unless p has a line break (see below). p is relative to the ignore file's directory and slash\-separated. If isDir is true, the line matches only when p is a directory. The line is anchored with a leading '/', has '\*', '?', '[', '\\' escaped and trailing spaces escaped, and ends in '/' when isDir is true. A leading '\#' or '\!' needs no escape after the anchoring '/'. Note that a line matching a directory ignores everything inside it too.
 
 An ignore file has no escape for a line break, so each '\\n' and '\\r' in p is written as '?' (any one character but '/'): the result stays a single rule that matches p, and also the few names that have another character in those places. Without this, "notes\\nsrc" would give the rules "/notes" and an unanchored "src".
 

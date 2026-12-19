@@ -243,3 +243,37 @@ func TestTimePickerTypeRTL(t *testing.T) {
 		t.Fatalf("typed ٩٤٥ص: %v", p.Time())
 	}
 }
+
+// TestTimePickerStepsAcrossDSTGap: stepping the hour on a daylight
+// saving change day skips the missing hour instead of sticking (#296).
+func TestTimePickerStepsAcrossDSTGap(t *testing.T) {
+	for _, c := range []struct {
+		zone string
+		day  time.Time
+		key  window.Key
+	}{
+		{"America/New_York", time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC), window.KeyUp},
+		{"Europe/Berlin", time.Date(2026, 3, 29, 0, 0, 0, 0, time.UTC), window.KeyDown},
+		{"Africa/Cairo", time.Date(2026, 4, 24, 0, 0, 0, 0, time.UTC), window.KeyDown},
+		{"America/New_York", time.Date(2026, 3, 8, 0, 0, 0, 0, time.UTC), window.KeyDown},
+		{"Europe/Berlin", time.Date(2026, 3, 29, 0, 0, 0, 0, time.UTC), window.KeyUp},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		p := NewTimePicker(time.Date(c.day.Year(), c.day.Month(), c.day.Day(), 12, 30, 0, 0, loc), nil)
+		p.Locale = "de-DE"
+		r, _ := newTestRoot(t, 300, 100, p)
+		r.Layout()
+		p.Focus()
+		seen := map[int]bool{}
+		for range 30 {
+			press(r, c.key, 0)
+			seen[p.Time().Hour()] = true
+		}
+		if len(seen) < 23 { // every hour but the missing one
+			t.Errorf("%s %v: stepping the hour is stuck at %d after %d distinct hours", c.zone, c.key, p.Time().Hour(), len(seen))
+		}
+	}
+}

@@ -34,7 +34,8 @@ import (
 // The time keeps the date, location and sub-second part it was given
 // (NewTimePicker, SetTime); only the hour, minute and second change.
 // On a day when the clock jumps (a daylight saving change), a time that
-// does not exist is moved as time.Date moves it.
+// does not exist is moved as time.Date moves it; stepping skips the
+// missing hour, so a step always changes the time shown.
 //
 // In a right-to-left layout (Base.Direction) the time is laid out right
 // to left, Left and Right still follow the screen, and the arrows are
@@ -332,7 +333,17 @@ func (p *TimePicker) stepField(d int) {
 	kind := p.format().segs[i].kind
 	lo, hi, now := p.rangeOf(kind)
 	n := hi - lo + 1
-	p.setField(kind, lo+((now-lo+d)%n+n)%n)
+	// A value that does not exist (the hour skipped on a daylight
+	// saving change day) can come back from time.Date as the time
+	// already shown: keep going the same way, at most one full turn,
+	// so a step skips it instead of sticking (#296).
+	for k := 1; k < n; k++ {
+		old := p.t
+		p.setField(kind, lo+((now-lo+k*d)%n+n)%n)
+		if !p.t.Equal(old) {
+			break
+		}
+	}
 	p.Invalidate()
 }
 

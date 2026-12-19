@@ -382,6 +382,24 @@ func (s *state) readFree(off, n int64) ([]byte, error) {
 	return nil, err
 }
 
+// textField records a raw text value stored as raw: invalid UTF-8 is
+// shown as U+FFFD, and for Write the stored value is kept when the
+// Field differs from it (#575).
+func (s *state) textField(src, key, raw string) error {
+	v := strings.ToValidUTF8(raw, "\uFFFD")
+	n := len(s.fields)
+	if err := s.field(src, key, v); err != nil {
+		return err
+	}
+	if s.lay != nil && len(s.fields) > n && s.fields[n].Value != raw {
+		if s.lay.raw == nil {
+			s.lay.raw = map[Field][]string{}
+		}
+		s.lay.raw[s.fields[n]] = append(s.lay.raw[s.fields[n]], raw)
+	}
+	return nil
+}
+
 // field records a raw value.
 func (s *state) field(src, key, value string) error {
 	value = strings.TrimRight(value, "\x00")

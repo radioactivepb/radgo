@@ -220,7 +220,15 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 // A raw value in t.Fields that the file holds as it is (same Source,
 // Key and Value) is written back unchanged even where Write would not
 // accept it from the caller, such as a Vorbis comment key with odd
-// characters or a value holding a NUL.
+// characters or a value holding a NUL. That includes Vorbis, APEv2
+// and MP4 text Read shows changed (bytes that are not UTF-8 as U+FFFD,
+// trailing NULs cut): such a Field, passed back as Read gave it, is
+// written with the bytes the file holds. Vorbis comments and APEv2
+// text items with no value (empty or only NULs), of which Read makes
+// no Field, are kept as stored; a Vorbis one goes after the other
+// comments, and is dropped when a new value with its key is written.
+// Such Vorbis comments count against WriteOptions.Limits.MaxFields
+// together with the fields.
 //
 // Write returns the errors Read does for a file it cannot parse;
 // ErrFormat also for a tag Read could only partly parse (an ID3v2
@@ -253,6 +261,14 @@ type layout struct {
 	vendor      string
 	vorbisBad   bool     // a Vorbis comment block Read could not parse to its end
 	picComments []string // Vorbis comments holding pictures, as stored
+	// raw holds, for each Field whose Value is not the value as stored
+	// (invalid UTF-8 shown as U+FFFD, trailing NULs cut), the stored
+	// values in file order, to write back when the Field is kept
+	// (#575).
+	raw map[Field][]string
+	// vorbisEmpty holds Vorbis comments, as stored, whose value Read
+	// made no Field of (empty or only NULs), to keep (#575).
+	vorbisEmpty []string
 }
 
 type id3Layout struct {
@@ -744,6 +760,26 @@ func (w *writer) fields(fam *family, main bool) ([]Field, error) {
 		out = append(out, f)
 	}
 	return append(out, add...), nil
+}
+
+// stored returns fields with each value the file holds, but Read showed
+// changed (invalid UTF-8 as U+FFFD, trailing NULs cut), as stored
+// (#575). Values the file holds the same twice are matched in file
+// order.
+func (w *writer) stored(fields []Field) []Field {
+	if len(w.lay.raw) == 0 {
+		return fields
+	}
+	out := make([]Field, len(fields))
+	used := map[Field]int{}
+	for i, f := range fields {
+		if q := w.lay.raw[f]; w.origin[f] && used[f] < len(q) {
+			used[f]++
+			f.Value = q[used[f]-1]
+		}
+		out[i] = f
+	}
+	return out
 }
 
 // summaryText returns the value of a plain text group.

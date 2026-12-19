@@ -100,8 +100,21 @@ func (w *writer) vorbisBlock(main, pics, opus bool) ([]byte, error) {
 	b := binary.LittleEndian.AppendUint32(nil, uint32(len(vendor)))
 	b = append(b, vendor...)
 	var entries []string
+	keys := map[string]bool{}
 	for _, f := range fields {
+		if !w.origin[f] {
+			keys[strings.ToUpper(f.Key)] = true
+		}
+	}
+	for _, f := range w.stored(fields) {
 		entries = append(entries, f.Key+"="+f.Value)
+	}
+	// Comments with no value are kept as stored, after the others,
+	// unless a new value is written under the same key (#575).
+	for _, kv := range w.lay.vorbisEmpty {
+		if k, _, _ := strings.Cut(kv, "="); !keys[strings.ToUpper(k)] {
+			entries = append(entries, kv)
+		}
 	}
 	if w.keepPics {
 		entries = append(entries, w.lay.picComments...)

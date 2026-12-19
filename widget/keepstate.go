@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/screenpos"
 	"git.radon.win/radon/radui-go/v2/window"
 )
 
@@ -33,9 +35,10 @@ type SavedState struct {
 	Panes map[string]SavedPanes `toml:"panes"`
 }
 
-// SavedWindow is a top-level window's placement. The window's position
-// and monitor are not kept: radui has no way to place a top-level
-// window yet, and Wayland lets no app do it.
+// SavedWindow is a top-level window's placement. The position and
+// monitor are kept on X11, Windows and macOS; Wayland lets no app learn
+// or choose where its window is, so there Positioned stays false and the
+// compositor places the window.
 type SavedWindow struct {
 	// Width and Height are the content size in logical pixels while the
 	// window was last normal (not maximized, fullscreen, tiled or
@@ -46,6 +49,15 @@ type SavedWindow struct {
 	// Maximized and Fullscreen are the window's state.
 	Maximized  bool `toml:"maximized"`
 	Fullscreen bool `toml:"fullscreen"`
+	// Positioned says X, Y and Monitor are known. X and Y are the top
+	// left of the window's frame in desktop coordinates
+	// (window.Window.ScreenPosition) while it was last normal; Monitor
+	// is the name of the monitor it was on (window.Monitor.Name), which
+	// may be empty. State saved before radui 2.1 has none of them.
+	Positioned bool   `toml:"positioned,omitempty"`
+	X          int    `toml:"x,omitempty"`
+	Y          int    `toml:"y,omitempty"`
+	Monitor    string `toml:"monitor,omitempty"`
 }
 
 // SavedTable is a Table's column widths, sorting, shown columns and
@@ -86,16 +98,101 @@ const (
 	MaxSavedColumn     = 1 << 15 // logical pixels
 	MaxSavedPane       = 1 << 15 // logical pixels, or a Fill pane's share
 	MaxSavedTreeNodes  = 4096
+	// MaxSavedWindowPos bounds a saved window position's coordinates,
+	// in logical pixels either side of 0; MaxSavedMonitorName bounds a
+	// saved monitor name, in bytes. Beyond either, the position is
+	// ignored.
+	MaxSavedWindowPos   = 1 << 14
+	MaxSavedMonitorName = 256
 )
 
 // Apply sets o's Width and Height to the saved size, so the window opens
 // at it, when the size is known and within MaxSavedWindowSide. Use it on
 // the Options passed to window.App.NewWindow or AppOptions.Window, then
-// StateKeeper.Window once the Root exists.
+// StateKeeper.Window once the Root exists, which also restores the
+// position: Options has no position, so the window opens where the
+// window manager puts it and is then moved.
 func (s SavedWindow) Apply(o *window.Options) {
 	if s.sizeOK() {
 		o.Width, o.Height = s.Width, s.Height
 	}
+}
+
+// placement returns where to put a window of content size w×h saved
+// as s, given the current monitors, and the monitor that is on, or ok
+// false to leave the placement
+// to the window manager. The saved position is used on the monitor of
+// the saved name (the first such that the window overlaps, else the
+// first), else on the monitor the window overlaps most; it is moved as
+// little as needed to bring the window's top left, and as much of the
+// window as fits, inside that monitor's work area, so a window saved on
+// a monitor that has since shrunk or moved stays reachable (a top left
+// up to frameSlack outside it, as Windows' invisible frame border puts
+// it, is kept). A position
+// on no current monitor, with no monitor of the saved name, is dropped.
+func (s SavedWindow) placement(w, h int, ms []window.Monitor) (x, y int, m window.Monitor, ok bool) {
+	if !s.Positioned || len(s.Monitor) > MaxSavedMonitorName ||
+		s.X < -MaxSavedWindowPos || s.X > MaxSavedWindowPos || s.Y < -MaxSavedWindowPos || s.Y > MaxSavedWindowPos {
+		return 0, 0, window.Monitor{}, false
+	}
+	r := gfx.Rect{X: float64(s.X), Y: float64(s.Y), W: float64(max(w, 1)), H: float64(max(h, 1))}
+	var target *window.Monitor
+	if s.Monitor != "" {
+		for i := range ms {
+			if ms[i].Name != s.Monitor {
+				continue
+			}
+			if target == nil {
+				target = &ms[i]
+			}
+			if overlap(r, ms[i].WorkArea) > 0 {
+				target = &ms[i]
+				break
+			}
+		}
+	}
+	if target == nil {
+		best := 0.0
+		for i := range ms {
+			if a := overlap(r, ms[i].WorkArea); a > best {
+				best, target = a, &ms[i]
+			}
+		}
+	}
+	if target == nil {
+		return 0, 0, window.Monitor{}, false
+	}
+	wa := target.WorkArea
+	clamp := func(v int, lo, size, span float64) int {
+		hi := lo + size - min(span, size)
+		// The frame's top left may lie a little outside the work area
+		// without the visible window doing so: Windows 10 and later
+		// count an invisible resize border of about 7 device pixels,
+		// so a window snapped to the left edge reports x = -7/scale.
+		// Leave such a position alone, or each restore would shift
+		// the window by the border; one further out goes to the edge.
+		f := float64(v)
+		if f < lo && f >= lo-frameSlack && lo <= hi {
+			return v
+		}
+		return int(math.Round(min(max(f, lo), hi)))
+	}
+	return clamp(s.X, wa.X, wa.W, r.W), clamp(s.Y, wa.Y, wa.H, r.H), *target, true
+}
+
+// frameSlack is how far, in logical pixels, a saved frame's top left
+// may lie above or left of the work area and still be restored as it
+// is (Windows' invisible resize border is 7 device pixels wide).
+const frameSlack = 8
+
+// overlap returns the area a and b share.
+func overlap(a, b gfx.Rect) float64 {
+	w := min(a.X+a.W, b.X+b.W) - max(a.X, b.X)
+	h := min(a.Y+a.H, b.Y+b.H) - max(a.Y, b.Y)
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	return w * h
 }
 
 func (s SavedWindow) sizeOK() bool {
@@ -111,6 +208,17 @@ type keptWindow interface {
 	SetMaximized(bool)
 	SetFullscreen(bool)
 	Monitor() (window.Monitor, bool)
+	ScreenPosition() (x, y int, ok bool)
+	// setScreenPositionOn is window.Window.SetScreenPosition for a
+	// position on monitor m (see internal/screenpos).
+	setScreenPositionOn(x, y int, m window.Monitor) bool
+}
+
+// keptWin is a *window.Window as a keptWindow.
+type keptWin struct{ *window.Window }
+
+func (w keptWin) setScreenPositionOn(x, y int, m window.Monitor) bool {
+	return screenpos.SetOn != nil && screenpos.SetOn(w.Window, m, x, y)
 }
 
 // StateKeeper restores a SavedState to a window and to widgets the app
@@ -126,16 +234,22 @@ type keptWindow interface {
 type StateKeeper struct {
 	saved SavedState
 
-	win     keptWindow
-	normalW int // last size seen while the window was normal
-	normalH int
-	prevW   int // normalW and normalH before the last change to them
-	prevH   int
-	normal  bool // the window's state was normal at the last event
+	win      keptWindow
+	monitors func() []window.Monitor // the desktop's monitors, for placing win
+	normalW  int                     // last size seen while the window was normal
+	normalH  int
+	prevW    int // normalW and normalH before the last change to them
+	prevH    int
+	normal   bool // the window's state was normal at the last event
 	// pending is set while a SetSize request from Window has not been
 	// answered by a ResizeEvent at a normal state: until then the
 	// requested size stands, as the window still reports its old one.
 	pending bool
+	// pos is the window's position and monitor while last normal
+	// (Positioned false when unknown), and prevPos pos before the last
+	// size change, put back with the size when that change turns out to
+	// be the window manager's maximize or fullscreen.
+	pos, prevPos SavedWindow
 
 	splits map[string]*SplitView
 	tabs   map[string]*Tabs
@@ -181,16 +295,25 @@ func cloneMap[V any](m map[string]V) map[string]V {
 // size and state from then on. The saved size is applied when it
 // differs from the window's (use SavedWindow.Apply as well, so the
 // window opens at it), shrunk to fit the work area of the window's
-// monitor where that is known; then the window is maximized or made
-// fullscreen as saved. Each is a request the window manager may refuse.
-// It does nothing when r's host is not a *window.Window. A second call
+// monitor where that is known. Where the platform can place windows
+// (X11, Windows and macOS; not Wayland) the saved position is restored
+// too, on the saved monitor when it is still connected, and moved as
+// little as needed to keep the window inside a monitor's work area (see
+// SavedWindow); a position on no current monitor is dropped. Then the
+// window is maximized or made fullscreen as saved, on the monitor it
+// was moved to. Each is a request the window manager may refuse. It
+// does nothing when r's host is not a *window.Window. A second call
 // replaces the first.
 func (k *StateKeeper) Window(r *Root) {
 	w, ok := r.host.(*window.Window)
 	if !ok {
 		return
 	}
-	k.attachWindow(r, w)
+	k.monitors = func() []window.Monitor {
+		ms, _ := w.App().Monitors()
+		return ms
+	}
+	k.attachWindow(r, keptWin{w})
 }
 
 func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
@@ -198,10 +321,23 @@ func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
 	r.keepWindow = k.windowChanged
 	k.normalW, k.normalH, k.prevW, k.prevH = 0, 0, 0, 0
 	k.normal, k.pending = false, false
+	k.pos, k.prevPos = SavedWindow{}, SavedWindow{}
 	s := k.saved.Window
+	var ms []window.Monitor
+	if k.monitors != nil {
+		ms = k.monitors()
+	}
+	width, height := w.Size()
 	if s.sizeOK() {
-		width, height := s.Width, s.Height
-		if m, ok := w.Monitor(); ok && m.WorkArea.W > 0 && m.WorkArea.H > 0 {
+		width, height = s.Width, s.Height
+	}
+	m, monOK := w.Monitor()
+	x, y, target, placed := s.placement(width, height, ms)
+	if placed {
+		m, monOK = target, true
+	}
+	if s.sizeOK() {
+		if monOK && m.WorkArea.W > 0 && m.WorkArea.H > 0 {
 			width = min(width, int(m.WorkArea.W))
 			height = min(height, int(m.WorkArea.H))
 		}
@@ -212,7 +348,14 @@ func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
 		}
 		k.normalW, k.normalH = width, height
 	}
+	if placed && !w.setScreenPositionOn(x, y, target) {
+		placed = false
+	}
 	k.windowChanged(false)
+	if placed {
+		// The move, like the resize, may be answered later.
+		k.pos = SavedWindow{Positioned: true, X: x, Y: y, Monitor: target.Name}
+	}
 	if s.Maximized {
 		w.SetMaximized(true)
 	}
@@ -221,15 +364,15 @@ func (k *StateKeeper) attachWindow(r *Root, w keptWindow) {
 	}
 }
 
-// windowChanged records the window's size while it is normal. The Root
-// calls it on each ResizeEvent (resize true) and StateEvent of its
-// window.
+// windowChanged records the window's size and position while it is
+// normal. The Root calls it on each ResizeEvent (resize true) and
+// StateEvent of its window.
 //
 // Some window managers (seen with X11 and Wayland compositors) send the
 // resize to the maximized or fullscreen size before the state that
 // explains it, so that size is first taken for a normal one. When a
 // state change from normal finds the window at the size just recorded,
-// the size from before that resize is put back.
+// the size and position from before that resize are put back.
 func (k *StateKeeper) windowChanged(resize bool) {
 	if k.win == nil {
 		return
@@ -242,6 +385,7 @@ func (k *StateKeeper) windowChanged(resize bool) {
 			if w, h := k.win.Size(); w == k.normalW && h == k.normalH {
 				k.normalW, k.normalH = k.prevW, k.prevH
 				k.prevW, k.prevH = 0, 0
+				k.pos, k.prevPos = k.prevPos, SavedWindow{}
 			}
 		}
 		return
@@ -254,8 +398,26 @@ func (k *StateKeeper) windowChanged(resize bool) {
 		if w != k.normalW || h != k.normalH {
 			k.prevW, k.prevH = k.normalW, k.normalH
 			k.normalW, k.normalH = w, h
+			k.prevPos = k.pos
 		}
 	}
+	if p, ok := k.readPos(); ok {
+		k.pos = p
+	}
+}
+
+// readPos returns the window's position and monitor now, or false where
+// the platform does not say (Wayland).
+func (k *StateKeeper) readPos() (SavedWindow, bool) {
+	x, y, ok := k.win.ScreenPosition()
+	if !ok {
+		return SavedWindow{}, false
+	}
+	p := SavedWindow{Positioned: true, X: x, Y: y}
+	if m, ok := k.win.Monitor(); ok && len(m.Name) <= MaxSavedMonitorName {
+		p.Monitor = m.Name
+	}
+	return p, true
 }
 
 // Split restores s's saved ratio, if any, and keeps it under key.
@@ -415,8 +577,16 @@ func (k *StateKeeper) State() SavedState {
 	}
 	if k.win != nil {
 		st := k.win.State()
+		pos := k.pos
+		if !(st.Maximized || st.Fullscreen || st.Tiled || st.Minimized) {
+			// A move with no resize sends no event: read it now.
+			if p, ok := k.readPos(); ok {
+				pos = p
+			}
+		}
 		out.Window = SavedWindow{Width: k.normalW, Height: k.normalH,
-			Maximized: st.Maximized, Fullscreen: st.Fullscreen}
+			Maximized: st.Maximized, Fullscreen: st.Fullscreen,
+			Positioned: pos.Positioned, X: pos.X, Y: pos.Y, Monitor: pos.Monitor}
 	}
 	for key, s := range k.splits {
 		out.Splits = setKey(out.Splits, key, s.Ratio)

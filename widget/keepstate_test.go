@@ -24,14 +24,30 @@ type keepFakeWindow struct {
 	mon     window.Monitor
 	monOK   bool
 	sizeSet int
+	// pos is the frame's top left when posOK (not on Wayland); sets
+	// counts SetScreenPosition calls and setOn is the last one's
+	// monitor.
+	x, y  int
+	posOK bool
+	sets  int
+	setOn window.Monitor
 }
 
-func (f *keepFakeWindow) Size() (int, int)                { return f.w, f.h }
-func (f *keepFakeWindow) State() window.WindowState       { return f.state }
-func (f *keepFakeWindow) SetSize(w, h int) error          { f.w, f.h = w, h; f.sizeSet++; return nil }
-func (f *keepFakeWindow) SetMaximized(on bool)            { f.state.Maximized = on }
-func (f *keepFakeWindow) SetFullscreen(on bool)           { f.state.Fullscreen = on }
-func (f *keepFakeWindow) Monitor() (window.Monitor, bool) { return f.mon, f.monOK }
+func (f *keepFakeWindow) Size() (int, int)                 { return f.w, f.h }
+func (f *keepFakeWindow) State() window.WindowState        { return f.state }
+func (f *keepFakeWindow) SetSize(w, h int) error           { f.w, f.h = w, h; f.sizeSet++; return nil }
+func (f *keepFakeWindow) SetMaximized(on bool)             { f.state.Maximized = on }
+func (f *keepFakeWindow) SetFullscreen(on bool)            { f.state.Fullscreen = on }
+func (f *keepFakeWindow) Monitor() (window.Monitor, bool)  { return f.mon, f.monOK }
+func (f *keepFakeWindow) ScreenPosition() (int, int, bool) { return f.x, f.y, f.posOK }
+func (f *keepFakeWindow) setScreenPositionOn(x, y int, m window.Monitor) bool {
+	if !f.posOK {
+		return false
+	}
+	f.x, f.y, f.setOn = x, y, m
+	f.sets++
+	return true
+}
 
 func TestKeepStateWindow(t *testing.T) {
 	r, _ := newTestRoot(t, 200, 100, nil)
@@ -246,7 +262,7 @@ func TestKeepStateSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.toml")
 	opt := &settings.Options{Path: path, System: []string{}}
 	want := SavedState{
-		Window: SavedWindow{Width: 1024, Height: 700, Maximized: true},
+		Window: SavedWindow{Width: 1024, Height: 700, Maximized: true, Positioned: true, X: -20, Y: 40, Monitor: "DP-1"},
 		Splits: map[string]float64{"main": 0.3},
 		Tabs:   map[string]int{"pages": 1},
 		Tables: map[string]SavedTable{

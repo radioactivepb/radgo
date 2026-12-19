@@ -584,3 +584,27 @@ func TestDocumentCloseDuringSaveAsCancelled(t *testing.T) {
 		t.Errorf("saved %d closed %v modified %v saves %v", saved, h.closed, doc.Modified(), app.saves)
 	}
 }
+
+// A "Save changes?" removed without an answer (Root.Pop, as an app that
+// clears its layers does) does not leave the close sequence stuck: the
+// next close asks again (#314).
+func TestDocumentCloseAfterQuestionPopped(t *testing.T) {
+	r, h, doc, app := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	r.OnClose = doc.MayClose
+	app.text = "x"
+	doc.SetModified(true)
+	r.Close()
+	ls := r.Layers()
+	if len(ls) != 1 {
+		t.Fatalf("setup: layers %d", len(ls))
+	}
+	r.Pop(ls[0])
+	r.Close()
+	if len(r.Layers()) != 1 {
+		t.Fatalf("the second close asked nothing (layers %d)", len(r.Layers()))
+	}
+	documentDialogButton(t, r, "Don't Save")
+	if !h.closed {
+		t.Error("not closed after Don't Save")
+	}
+}

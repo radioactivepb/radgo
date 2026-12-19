@@ -103,6 +103,11 @@ func (f *finder) at(s string, floor, i int, www *domainRun) (Link, bool) {
 		return f.email(s, floor, i)
 	case !isAlnum(c) && (f.GFM || c < utf8.RuneSelf):
 		return Link{}, false
+	case !utf8.RuneStart(c):
+		// A link never starts on a UTF-8 continuation byte: boundary
+		// would decode the cut-off lead byte as RuneError, a boundary,
+		// and the domain run cache would accept the tail (#556).
+		return Link{}, false
 	}
 	isWWW := (c == 'w' || c == 'W') && len(s)-i >= 4 && strings.EqualFold(s[i:i+4], "www.")
 	if !isWWW && !f.BareDomains || !f.boundary(s, floor, i) {

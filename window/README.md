@@ -41,6 +41,7 @@ Hide takes a window off the screen without closing it (an app that closes to the
 ### Pointer lock and custom cursors
 
 LockPointer hides the cursor and keeps it in place while motion comes as RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a value without limit); PointerLockEvents say when the lock takes effect and ends (on UnlockPointer or when the window loses the focus). App.NewCursor makes a Cursor from an image with a hot spot, such as a brush outline sized to the brush, for SetCursor or package widget's Cursorer; ReleaseCursor frees it. Both are experimental: checked on Wayland against a fake compositor and headless sway and on X11 against Xvfb only, and untested on Windows, macOS, other compositors and window managers.
+
 ### Custom title bars
 
 Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. Experimental: checked on Wayland against a fake compositor and on X11 against Xvfb only.
@@ -202,10 +203,10 @@ func main() {
 - [type PopupOptions](<#PopupOptions>)
 - [type PopupSide](<#PopupSide>)
   - [func (s PopupSide) Mirror() PopupSide](<#PopupSide.Mirror>)
-- [type RelativeMotionEvent](<#RelativeMotionEvent>)
-  - [func (e RelativeMotionEvent) Target() \*Window](<#RelativeMotionEvent.Target>)
 - [type QuitEvent](<#QuitEvent>)
   - [func (QuitEvent) Target() \*Window](<#QuitEvent.Target>)
+- [type RelativeMotionEvent](<#RelativeMotionEvent>)
+  - [func (e RelativeMotionEvent) Target() \*Window](<#RelativeMotionEvent.Target>)
 - [type ReopenEvent](<#ReopenEvent>)
   - [func (ReopenEvent) Target() \*Window](<#ReopenEvent.Target>)
 - [type ResizeEvent](<#ResizeEvent>)
@@ -1979,6 +1980,28 @@ func (s PopupSide) Mirror() PopupSide
 
 Mirror returns the side a popup takes in a right\-to\-left layout: Right and Left swap, and Below and Above line up right edges instead of left ones (and back).
 
+<a name="QuitEvent"></a>
+## type QuitEvent
+
+QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included), with or without a window open. Every open window gets a CloseEvent just before it, as before this event existed, so an app that ends when its last window closes needs nothing more; an app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Other platforms have no app menu and do not send it. Target is nil.
+
+Quit from the Dock icon's menu, and the system's quit at log out, go through \-[NSApplication terminate:], which ends the process at once, without this event; that is unchanged.
+
+Experimental: new in 2.1. Not yet run on a Mac.
+
+```go
+type QuitEvent struct{}
+```
+
+<a name="QuitEvent.Target"></a>
+### func (QuitEvent) Target
+
+```go
+func (QuitEvent) Target() *Window
+```
+
+Target returns nil: the event concerns the app, not one window.
+
 <a name="RelativeMotionEvent"></a>
 ## type RelativeMotionEvent
 
@@ -2002,27 +2025,6 @@ func (e RelativeMotionEvent) Target() *Window
 ```
 
 Target returns the window the event concerns.
-<a name="QuitEvent"></a>
-## type QuitEvent
-
-QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included), with or without a window open. Every open window gets a CloseEvent just before it, as before this event existed, so an app that ends when its last window closes needs nothing more; an app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Other platforms have no app menu and do not send it. Target is nil.
-
-Quit from the Dock icon's menu, and the system's quit at log out, go through \-[NSApplication terminate:], which ends the process at once, without this event; that is unchanged.
-
-Experimental: new in 2.1. Not yet run on a Mac.
-
-```go
-type QuitEvent struct{}
-```
-
-<a name="QuitEvent.Target"></a>
-### func (QuitEvent) Target
-
-```go
-func (QuitEvent) Target() *Window
-```
-
-Target returns nil: the event concerns the app, not one window.
 
 <a name="ReopenEvent"></a>
 ## type ReopenEvent

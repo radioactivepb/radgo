@@ -24,7 +24,10 @@ import (
 // expands while Right collapses.
 //
 // Rows drag and take drops as a List's do (OnDragStart, OnDragOver,
-// OnDrop, with row indices; Node names a row's node). A closed node
+// OnDrop, with row indices; Node names a row's node). A drag of its
+// rows carries the dragged nodes, a []N, as Drag.Items when
+// OnDragStart leaves Items nil: rows move during a drag, so the row
+// indices given to OnDragStart are good only there. A closed node
 // opens when a drag rests on it, the drop line between rows is
 // indented to the depth the drop goes in, and DropPlace says which
 // node's children a drop between rows goes among.
@@ -95,6 +98,17 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.labelHook = func(i int) string { return t.rowLabel(t.flat[i].node) }
 	t.editBoxHook = t.editBox
 	t.springHook = t.springOpen
+	// A drag carries the nodes, not row indices: a node that springs
+	// open under the drag moves the rows below it (#298).
+	t.dragItemsHook = func(rows []int) any {
+		out := make([]N, 0, len(rows))
+		for _, i := range rows {
+			if i >= 0 && i < len(t.flat) {
+				out = append(out, t.flat[i].node)
+			}
+		}
+		return out
+	}
 	t.dropIndentHook = func(gap int) float64 {
 		if gap < 0 || gap >= len(t.flat) {
 			return 0

@@ -63,6 +63,10 @@ type Breadcrumb struct {
 	// MoreLabel names the more button for assistive technologies; ""
 	// means "More".
 	MoreLabel string
+	// EditLabel names the text field (Edit) for assistive
+	// technologies; "" takes the bar's own name (Label, or the label a
+	// Form gave it), else Strings.Location ("Location").
+	EditLabel string
 
 	segs    []crumb
 	cursor  int // keyboard cursor: a segment, or crumbMore
@@ -163,6 +167,7 @@ func (b *Breadcrumb) Edit() {
 		s = b.EditText()
 	}
 	f := NewTextField("")
+	f.Label = b.editName()
 	f.SetText(s)
 	f.Select(0, len(s))
 	f.OnSubmit = func(s string) {
@@ -664,12 +669,27 @@ func (b *Breadcrumb) openMore() {
 	})
 }
 
+// editName is the accessible name of the text field: EditLabel, else
+// the bar's own name, else Strings.Location.
+func (b *Breadcrumb) editName() string {
+	switch {
+	case b.EditLabel != "":
+		return b.EditLabel
+	case b.Label != "":
+		return b.Label
+	case b.formLabel != "":
+		return b.formLabel
+	}
+	return stringsOf(b).Location
+}
+
 // Access describes the bar as a group of links, one per visible
 // segment, after the more button when segments are folded (Accessible).
 // Keys: 0 is the more button, i+1 segment i.
 func (b *Breadcrumb) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleGroup
 	if b.field != nil {
+		b.field.Label = b.editName() // follows EditLabel, Label and Strings
 		return
 	}
 	if b.first > 0 {

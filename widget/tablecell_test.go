@@ -309,3 +309,30 @@ func TestTableOnColumnsChange(t *testing.T) {
 		t.Errorf("drag: widths seen %v, want [80]", widths)
 	}
 }
+
+// TestColumnMenuItemsKept: items kept in a menu (a View menu) follow
+// the columns: check marks, showing a hidden column again, and never
+// hiding the last shown column (#297).
+func TestColumnMenuItemsKept(t *testing.T) {
+	tb := NewTable([]TableColumn{{Title: "Name"}, {Title: "Size"}, {Title: "Date"}}, 0, func(r, c int) string { return "" })
+	items := tb.ColumnMenuItems() // kept in a View menu, as the doc suggests
+	items[1].Action()
+	if *items[1].Checked {
+		t.Errorf("item still checked after hiding its column")
+	}
+	items[1].Action() // picked again to show the column
+	if tb.Columns[1].Hidden {
+		t.Errorf("second click on the kept item did not show the column again")
+	}
+	tb.ShowColumn(1, true)
+	items = tb.ColumnMenuItems()
+	items[0].Action()
+	items[1].Action()
+	if !items[2].Disabled {
+		t.Errorf("item of the last shown column not disabled")
+	}
+	items[2].Action()
+	if tb.shownCount() == 0 {
+		t.Errorf("kept items hid every column")
+	}
+}

@@ -222,16 +222,20 @@ func TestMustTheme(t *testing.T) {
 	}()
 }
 
-// newAppRoot sets FollowSystem from NoFollowSystem and the content from
+// RunApp's roots set FollowSystem from NoFollowSystem and the content from
 // build, which gets the Root (issue #100).
 func TestNewAppRoot(t *testing.T) {
 	for _, keep := range []bool{false, true} {
 		lbl := NewLabel("x")
 		var got *Root
-		r := newAppRoot(newTestHost(100, 100), testTheme(t, Dark), &AppOptions{NoFollowSystem: keep}, func(r *Root) Widget {
+		a := appWinTestApp(t, testTheme(t, Dark), keep)
+		r, err := a.OpenWindow(window.Options{}, func(r *Root) Widget {
 			got = r
 			return lbl
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got != r || r.Content() != lbl {
 			t.Errorf("keep %v: build got %p, root %p, content %v", keep, got, r, r.Content())
 		}

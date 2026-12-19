@@ -224,6 +224,9 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
 			n.Description = b.Tooltip
 		}
+		if n.Description == "" && b.formDesc != "" && n.Role != a11y.RoleNone {
+			n.Description = b.formDesc
+		}
 	}
 	// A field's validation message goes ahead of its description, after
 	// the label and tooltip have had their say, and a field showing an
@@ -814,12 +817,20 @@ func (l *List) AccessRequest(key int, r a11y.Request) bool {
 // Access describes the Tree to assistive technology (Accessible).
 func (t *Tree[N]) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTree
-	t.accessRows(c, a11y.RoleTreeItem, func(i int) string {
+	role, name := a11y.RoleTreeItem, func(i int) string {
 		if i < len(t.flat) {
 			return t.rowLabel(t.flat[i].node)
 		}
 		return ""
-	}, func(i int, n *a11y.Node) {
+	}
+	if tb := t.table; tb != nil {
+		// The rows of a TreeTable: table rows, with the tree's levels
+		// and expansion; the table node holds the header.
+		// MultiSelect goes on the table node (Table.Access).
+		c.Node.Role = a11y.RoleNone
+		role, name = a11y.RoleTableRow, tb.rowText
+	}
+	t.accessRows(c, role, name, func(i int, n *a11y.Node) {
 		if i >= len(t.flat) {
 			return
 		}
@@ -996,14 +1007,16 @@ func moved(r gfx.Rect, dx, dy float64) gfx.Rect { r.X += dx; r.Y += dy; return r
 // Access describes the Table to assistive technology (Accessible).
 func (t *Table) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTable
+	if t.tree != nil && t.list != nil && t.list.Multi {
+		// A TreeTable's rows node has no role; the table carries it.
+		c.Node.States |= a11y.MultiSelect
+	}
 	h := t.headerH()
-	for i, col := range t.Columns {
-		if i >= len(t.widths) {
-			break
-		}
-		if col.Hidden {
+	for _, i := range t.ord() {
+		if !t.shown(i) {
 			continue
 		}
+		col := t.Columns[i]
 		n := c.Virtual(i, t.colRect(i, h))
 		n.Role = a11y.RoleColumnHeader
 		n.Name = col.Title

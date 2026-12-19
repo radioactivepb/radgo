@@ -131,6 +131,14 @@ func (l *List) dropAt(d *Drag, pos gfx.Point) (at DropAt, act window.DragAction,
 	if f >= 0.5 {
 		gap.Index = i + 1
 	}
+	if sh, r := l.stickyRow(); sh == i && pos.Y >= r.Y && pos.Y < r.Y+r.H {
+		// The pinned header: measure against where it is drawn, not its
+		// own place scrolled away above. The gaps around that place are
+		// far from the view, so its only gap is the one at its bottom
+		// edge, before the first row shown under it (#328).
+		f = (pos.Y - r.Y) / max(r.H, 1)
+		gap.Index = l.gapAt(r.Y + r.H + l.s.off.Y)
+	}
 	try := []DropAt{{Index: i, On: true}, gap}
 	if f < 0.25 || f > 0.75 {
 		try[0], try[1] = gap, try[0]
@@ -201,14 +209,23 @@ func (l *List) paintDrop(p *Painter) {
 		return
 	}
 	t := p.Theme
+	sh, sr := l.stickyRow()
 	if at := l.dnd.at; at.On && at.Index < l.count {
 		y, h := l.rowSpan(at.Index)
-		r := gfx.Rect{X: 2, Y: y - l.s.off.Y + 1, W: l.rect.W - 4, H: h - 2}
+		y -= l.s.off.Y
+		if at.Index == sh {
+			y = sr.Y // the pinned header, where it is drawn
+		}
+		r := gfx.Rect{X: 2, Y: y + 1, W: l.rect.W - 4, H: h - 2}
 		p.FillRound(r, 3, t.Accent.WithAlpha(40))
 		p.StrokeRound(r, 3, 2, t.Accent)
 		return
 	}
-	y := clamp(l.rowTop(l.dnd.at.Index)-l.s.off.Y, 1, l.rect.H-1)
+	y := l.rowTop(l.dnd.at.Index) - l.s.off.Y
+	if sh >= 0 && y < sr.Y+sr.H {
+		y = sr.Y + sr.H // a gap under the pinned header: show it at its edge
+	}
+	y = clamp(y, 1, l.rect.H-1)
 	x0, x1 := 4+l.dnd.indent, l.rect.W-4
 	dot := x0 + 1
 	if l.rtl() {

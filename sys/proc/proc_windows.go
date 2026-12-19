@@ -512,9 +512,16 @@ func (g *Group) jobPIDs() map[int]bool {
 	return nil
 }
 
-// reaped needs nothing on Windows: members come from the job object,
-// not from an ID that can be reused.
-func (g *Group) reaped() {}
+// headExited only marks the head ended on Windows: members come from the
+// job object, not from an ID that can be reused.
+func (g *Group) headExited() {
+	g.mu.Lock()
+	g.exited = true
+	g.mu.Unlock()
+}
+
+// waitHead returns false: Windows needs no snapshot before cmd.Wait.
+func waitHead(int) bool { return false }
 
 func (g *Group) members(list []Process) []Process {
 	in := g.jobPIDs()

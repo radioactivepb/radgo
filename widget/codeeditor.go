@@ -259,6 +259,7 @@ type CodeEditor struct {
 	tipText  string
 	goClose  func()
 	comp     *codeComp
+	compAsk  codeAsk // where Complete last asked (ShowCompletions)
 }
 
 // codeRow is one line laid out for display.

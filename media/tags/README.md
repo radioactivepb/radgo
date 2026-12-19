@@ -298,7 +298,9 @@ Options bounds what Read loads. A nil \*Options means all defaults.
 type Options struct {
     // MaxBytes bounds the tag data Read loads into memory for one file,
     // all tags and pictures together, counting decompressed and decoded
-    // sizes, in bytes. Zero means DefaultMaxBytes.
+    // sizes and the keys Read builds (such as "TXXX:" plus a
+    // description, or a nested Matroska tag path), in bytes. Zero means
+    // DefaultMaxBytes.
     MaxBytes int64
     // MaxFields bounds the number of values in Tags.Fields. Zero means
     // DefaultMaxFields.

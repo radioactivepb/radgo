@@ -707,6 +707,35 @@ func TestTagsWritePartialTag(t *testing.T) {
 	}
 }
 
+// TestTagsWriteFLACCommentTrailer: a FLAC comment block that ends in a
+// stray framing byte (0x01, as in an Ogg Vorbis packet) or zero padding
+// holds nothing Write would lose, so it is written, and the comments
+// carry over.
+func TestTagsWriteFLACCommentTrailer(t *testing.T) {
+	for name, tail := range map[string][]byte{
+		"framing bit": {1},
+		"zero pad":    make([]byte, 7),
+		"short junk":  {1, 2, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := tagsWriteFLAC(t, append(tagsVorbisComments("TITLE=x", "ARTIST=y", "MOOD=calm"), tail...))
+			tg := tagsMust(tagsRead(t, file, nil))
+			if tg.Title != "x" || tg.Artist != "y" {
+				t.Fatalf("read %q %q", tg.Title, tg.Artist)
+			}
+			tg.Title = "New"
+			out, err := tagsWrite(t, file, tg, nil)
+			if err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			back := tagsMust(tagsRead(t, out, nil))
+			if back.Title != "New" || back.Artist != "y" || !bytes.Contains(out, []byte("MOOD=calm")) {
+				t.Errorf("after write: %q %q", back.Title, back.Artist)
+			}
+		})
+	}
+}
+
 // TestTagsWriteUnusedID3 leaves an MP3 whose ID3v2 tag Read skipped
 // alone instead of replacing the tag.
 func TestTagsWriteUnusedID3(t *testing.T) {

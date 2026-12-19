@@ -665,6 +665,27 @@ func (w *Window) Native() uintptr {
 	return w.be.native()
 }
 
+// PortalHandle names the window to the XDG desktop portal, as the
+// parent window of a portal dialog (radlib's sys/portal takes it as
+// parent): "x11:" and the window id in hexadecimal on X11, "wayland:"
+// and an xdg-foreign handle on Wayland. For a popup it names the
+// top-level window. It is "" on Windows and macOS, once the window is
+// closed, for a hidden window on Wayland, and when the compositor can't
+// export windows; a portal opens its dialog on its own then.
+//
+// Call it on the UI goroutine. On Wayland the first call exports the
+// window and waits for the compositor's answer; later calls return the
+// same handle, which stays valid while the window is open.
+func (w *Window) PortalHandle() string {
+	for w.parent != nil {
+		w = w.parent
+	}
+	if w.closed || w.be == nil {
+		return ""
+	}
+	return w.be.exportHandle()
+}
+
 // Closed reports whether the window has been closed and destroyed.
 func (w *Window) Closed() bool { return w.closed }
 

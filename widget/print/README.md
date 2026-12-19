@@ -10,11 +10,14 @@ Package print prints through the desktop's own print dialog: a radui widget tree
 
 On Linux it uses the XDG desktop portal's Print interface (radlib's sys/portal), so it works the same inside and outside Flatpak: the portal shows the dialog (PreparePrint), then the document is handed over as an open file (Print). The PDF is written to a temporary file that is deleted before it is printed, so nothing is left behind.
 
+On Windows Widget shows the common print dialog (PrintDlgEx) and draws the pages through GDI: each page is painted as an image at the printer's resolution (up to 600 dpi), with the same page breaks as pdfexport. Windows has no PDF renderer to print a finished PDF with, so PDF returns ErrUnavailable there.
+
 ### Quick start
 
-Print a Markdown note from a goroutine of its own, since the call waits for the user:
+Print a Markdown note from a goroutine of its own, since the call waits for the user. Name the parent window on the UI goroutine first:
 
 ```
+parent := print.ParentOf(win) // on the UI goroutine
 go func() {
 	th, _ := widget.NewTheme(widget.Light) // a theme of its own
 	view := widget.NewMarkdownView(src)    // a fresh widget, not one on screen
@@ -42,11 +45,12 @@ Widget and PDF block until the job has been handed to the desktop, the user canc
 
 ### Status
 
-Experimental: new in 2.1, the API may change before it is marked stable. Only Linux (and other Unix systems with the XDG portal) is implemented; on Windows and macOS Widget and PDF return ErrUnavailable for now (later slices of radui \#248). The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested.
+Experimental: new in 2.1, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal) and Windows (Widget only) are implemented; on macOS Widget and PDF return ErrUnavailable for now (a later slice of radui \#248). The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows.
 
 ## Index
 
 - [Variables](<#variables>)
+- [func ParentOf(w \*window.Window) string](<#ParentOf>)
 - [type Options](<#Options>)
 - [type Setup](<#Setup>)
   - [func PDF(ctx context.Context, doc io.Reader, opt \*Options) (\*Setup, error)](<#PDF>)
@@ -63,14 +67,57 @@ Experimental: new in 2.1, the API may change before it is marked stable. Only Li
 var (
     // ErrUnavailable is returned when there is no print service: no
     // desktop portal, one without the Print interface, or a system this
-    // package does not support yet (Windows, macOS). Apps usually offer
-    // to save a PDF instead.
+    // package does not support yet (macOS). On Windows PDF always
+    // returns it. Apps usually offer to save a PDF instead.
     ErrUnavailable = errors.New("print: printing is not available")
     // ErrCancelled is returned when the user closes the print dialog
     // without printing.
     ErrCancelled = errors.New("print: cancelled by the user")
 )
 ```
+
+<a name="ParentOf"></a>
+## func ParentOf
+
+```go
+func ParentOf(w *window.Window) string
+```
+
+ParentOf returns w's name for Options.Parent: its portal handle (window.Window.PortalHandle) on Linux and other Unix systems, its HWND on Windows, "" on macOS and for a nil or closed window. Call it on the UI goroutine, like other Window methods, before starting the goroutine that prints.
+
+<details><summary>Example</summary>
+<p>
+
+Open the print dialog over the app's window: name the window on the UI goroutine, then print from a goroutine of its own.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/print"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	var win *window.Window // the app's window, from App.NewWindow
+	parent := print.ParentOf(win)
+	go func() {
+		view := widget.NewMarkdownView("# Notes\n")
+		_, err := print.Widget(context.Background(), view, &print.Options{Parent: parent})
+		if err != nil && !errors.Is(err, print.ErrCancelled) {
+			fmt.Println(err) // in an app: post it back to the UI goroutine
+		}
+	}()
+}
+```
+
+</p>
+</details>
 
 <a name="Options"></a>
 ## type Options
@@ -80,8 +127,10 @@ Options configure Widget and PDF. A nil \*Options is the same as a zero one.
 ```go
 type Options struct {
     // Parent identifies the app's window, so the dialog opens over it
-    // as a modal dialog: "x11:" and the X window id in hexadecimal, or
-    // "wayland:" and an xdg-foreign handle. Empty opens it on its own.
+    // as a modal dialog. ParentOf gives it for a window. For the portal
+    // it is "x11:" and the X window id in hexadecimal, or "wayland:" and
+    // an xdg-foreign handle; on Windows "windows:" and the HWND in
+    // hexadecimal. Empty opens the dialog on its own.
     Parent string
     // Title names the print job, as print queues show it. Empty means
     // PDF.Info.Title, then Strings.Document.
@@ -89,7 +138,9 @@ type Options struct {
     // PDF lays the pages out (Widget only): page size, margins, scale,
     // theme, page numbers. A zero Size means the paper the user chose in
     // the dialog (A4 if the dialog gave none); an empty Info.Title means
-    // Title.
+    // Title. On Windows a Size larger than the paper is scaled down to
+    // fit, and Decorate, NoOutline, Resolution and the PDF's links do
+    // not apply (there is no PDF).
     PDF *pdfexport.Options
     // Setup starts the dialog from earlier choices: the Setup a previous
     // Widget or PDF call returned. Nil means the desktop's defaults.
@@ -102,7 +153,7 @@ type Options struct {
 <a name="Setup"></a>
 ## type Setup
 
-Setup is what the user chose in the print dialog: printer, copies, pages and paper. Pass it back in Options.Setup to start the next dialog with the same choices. Its maps are the portal's, as they came; their string and float64 values survive a round trip through JSON, so an app may keep them between runs.
+Setup is what the user chose in the print dialog: printer, copies, pages and paper. Pass it back in Options.Setup to start the next dialog with the same choices. Its maps are the portal's, as they came; their string and float64 values survive a round trip through JSON, so an app may keep them between runs. On Windows they are filled with the same keys from the printer's settings: Settings "printer", "n\-copies", "collate", "orientation" and "duplex", and PageSetup "Width", "Height", "Orientation" and, for common papers, "Name".
 
 ```go
 type Setup struct {
@@ -170,7 +221,7 @@ func main() {
 func Widget(ctx context.Context, content widget.Widget, opt *Options) (*Setup, error)
 ```
 
-Widget shows the print dialog, lays content out on pages of the chosen paper with pdfexport, and prints them. It returns the user's choices for the next dialog, ErrCancelled when the user closes the dialog, ErrUnavailable when there is no print service, ctx's error when ctx ends, or an error from laying out the pages. content must be a fresh widget, not one shown in a window (see the Threading section).
+Widget shows the print dialog, lays content out on pages of the chosen paper with pdfexport (as images, with the same page breaks, on Windows), and prints them. It returns the user's choices for the next dialog, ErrCancelled when the user closes the dialog, ErrUnavailable when there is no print service, ctx's error when ctx ends, or an error from laying out the pages. content must be a fresh widget, not one shown in a window (see the Threading section).
 
 <details><summary>Example</summary>
 <p>

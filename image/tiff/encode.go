@@ -29,8 +29,9 @@ const stripTarget = 64 << 10
 // Encode writes m as a single-page, little-endian baseline TIFF with
 // strips. The layout follows m's type: *image.Gray and *image.Gray16 as
 // BlackIsZero grey; *image.Paletted as a palette image (at most 256
-// colours, all opaque; else as RGB with alpha); *image.CMYK as CMYK; *image.RGBA64 and *image.NRGBA64 as
-// 16-bit RGB; every other image as 8-bit RGB. Alpha is written only when
+// colours, all opaque; else as RGB with alpha); *image.CMYK as CMYK;
+// *image.RGBA64 and *image.NRGBA64 as 16-bit RGB; every other image as
+// 8-bit RGB. Alpha is written only when
 // some pixel is not opaque: as unassociated alpha for NRGBA and NRGBA64
 // and for images converted through color.NRGBAModel, as associated alpha
 // for RGBA and RGBA64. The file must stay under 4 GiB (ErrTooLarge).

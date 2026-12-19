@@ -379,3 +379,21 @@ func TestShortReaderAt(t *testing.T) {
 		t.Errorf("full read: %v", err)
 	}
 }
+
+// #557 review: with no pixel limit a tile's byte count must not wrap. A
+// 1x1 page of 16 16-bit samples in one 2^30 x 2^29 tile has 2^64 bytes,
+// which wrapped to 0 and indexed past the tile buffer.
+func TestChunkBytesWrap(t *testing.T) {
+	file := tiny([]byte{0},
+		[4]uint32{256, 4, 1, 1}, [4]uint32{257, 4, 1, 1}, [4]uint32{258, 3, 1, 16},
+		[4]uint32{259, 3, 1, 1}, [4]uint32{262, 3, 1, 2}, [4]uint32{277, 3, 1, 16},
+		[4]uint32{322, 4, 1, 1 << 30}, [4]uint32{323, 4, 1, 1 << 29},
+		[4]uint32{324, 4, 1, 8}, [4]uint32{325, 4, 1, 1})
+	big := 1
+	big <<= 62 // 0 (the default) on 32-bit platforms
+	for _, mp := range []int{-1, big} {
+		if err := decodeErr(t, &Decoder{MaxPixels: mp}, file); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("MaxPixels %d: %v, want ErrTooLarge", mp, err)
+		}
+	}
+}

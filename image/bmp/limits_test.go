@@ -50,3 +50,18 @@ func TestMaxPixelsNoLimit(t *testing.T) {
 		}
 	}
 }
+
+// #559: on 32-bit platforms MaxPixels math.MaxInt is clamped to the
+// pixels whose NRGBA bytes an int can count; a 46341x46340 page (just
+// under 2^31 pixels) is refused instead of wrapping its buffer size.
+func TestHugeMaxPixels32(t *testing.T) {
+	if math.MaxInt > math.MaxInt32 {
+		t.Skip("allocates 8 GiB on 64-bit; run with GOARCH=386")
+	}
+	data := file(dib{hs: 40, w: 46341, h: 46340, bpp: 1, palette: [][3]byte{{0, 0, 0}, {255, 255, 255}}})
+	for _, mp := range []int{math.MaxInt, -1} {
+		if _, _, err := (&Decoder{MaxPixels: mp}).DecodeImage(data); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("MaxPixels %d: %v, want ErrTooLarge", mp, err)
+		}
+	}
+}

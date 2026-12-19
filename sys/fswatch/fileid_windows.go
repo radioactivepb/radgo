@@ -49,3 +49,7 @@ const errDirectory syscall.Errno = 267
 func isNotDir(err error) bool {
 	return errors.Is(err, syscall.ENOTDIR) || errors.Is(err, errDirectory)
 }
+
+// transient reports whether opening a file failed for a moment only
+// (#563): see winTransient.
+func transient(err error) bool { return winTransient(err) }

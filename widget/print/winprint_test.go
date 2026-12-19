@@ -2,6 +2,7 @@ package print
 
 import (
 	"bytes"
+	"encoding/binary"
 	"math"
 	"reflect"
 	"regexp"
@@ -306,5 +307,160 @@ func TestWinPrintRaster(t *testing.T) {
 func TestWinPrintParentOfNil(t *testing.T) {
 	if got := ParentOf(nil); got != "" {
 		t.Errorf("ParentOf(nil) = %q", got)
+	}
+}
+
+// TestWinPrintDlgExLayout checks PRINTDLGEXW's field offsets against
+// commdlg.h's layout, not only its size.
+func TestWinPrintDlgExLayout(t *testing.T) {
+	var pd printDlgEx
+	type off struct {
+		name     string
+		got      uintptr
+		w64, w32 uintptr
+	}
+	for _, c := range []off{
+		{"Owner", unsafe.Offsetof(pd.Owner), 8, 4},
+		{"DC", unsafe.Offsetof(pd.DC), 32, 16},
+		{"Flags", unsafe.Offsetof(pd.Flags), 40, 20},
+		{"NPageRanges", unsafe.Offsetof(pd.NPageRanges), 52, 32},
+		{"PageRanges", unsafe.Offsetof(pd.PageRanges), 64, 40},
+		{"Copies", unsafe.Offsetof(pd.Copies), 80, 52},
+		{"PropertyPages", unsafe.Offsetof(pd.PropertyPages), 120, 72},
+		{"StartPage", unsafe.Offsetof(pd.StartPage), 128, 76},
+		{"ResultAction", unsafe.Offsetof(pd.ResultAction), 132, 80},
+		{"sizeof", unsafe.Sizeof(pd), 136, 84},
+	} {
+		want := c.w64
+		if unsafe.Sizeof(uintptr(0)) == 4 {
+			want = c.w32
+		}
+		if c.got != want {
+			t.Errorf("%s at %d, want %d", c.name, c.got, want)
+		}
+	}
+}
+
+// TestWinPrintDevmodeGolden checks DEVMODEW bytes at wingdi.h's
+// offsets, both ways, with the offsets and flags written out here.
+func TestWinPrintDevmodeGolden(t *testing.T) {
+	le := binary.LittleEndian
+	b := make([]byte, 220)
+	le.PutUint16(b[64:], 0x0401) // dmSpecVersion
+	le.PutUint16(b[68:], 220)    // dmSize
+	// DM_ORIENTATION|DM_PAPERSIZE|DM_PAPERLENGTH|DM_PAPERWIDTH|DM_COPIES|DM_DUPLEX|DM_COLLATE
+	le.PutUint32(b[72:], 0x1|0x2|0x4|0x8|0x100|0x1000|0x8000)
+	le.PutUint16(b[76:], 2)    // DMORIENT_LANDSCAPE
+	le.PutUint16(b[78:], 9)    // DMPAPER_A4
+	le.PutUint16(b[80:], 2970) // length, 0.1 mm
+	le.PutUint16(b[82:], 2100) // width
+	le.PutUint16(b[86:], 3)    // copies
+	le.PutUint16(b[94:], 3)    // DMDUP_HORIZONTAL
+	le.PutUint16(b[100:], 1)   // DMCOLLATE_TRUE
+	want := devPrefs{copies: 3, collate: 1, landscape: 1, duplex: dmDupHorizontal, paper: 9, paperW: 2100, paperL: 2970}
+	if got := parseDevmode(b); got != want {
+		t.Errorf("parsed %+v, want %+v", got, want)
+	}
+	if got := want.devmode(); !bytes.Equal(got, b) {
+		for i := range b {
+			if got[i] != b[i] {
+				t.Errorf("byte %d: %#x, want %#x", i, got[i], b[i])
+			}
+		}
+	}
+	// A field whose flag is not set is not read.
+	le.PutUint32(b[72:], 0x100)
+	if got := parseDevmode(b); got != (devPrefs{copies: 3}) {
+		t.Errorf("only DM_COPIES: %+v", got)
+	}
+}
+
+// TestWinPrintWidePaper: a custom paper wider than a DEVMODE short can
+// hold in tenths of a millimetre is left out, as a long one is.
+func TestWinPrintWidePaper(t *testing.T) {
+	for _, wh := range [][2]float64{{4000, 200}, {200, 4000}} {
+		p := prefsFromSetup(&Setup{PageSetup: map[string]any{"Width": wh[0], "Height": wh[1]}})
+		if p.paperW != 0 || p.paperL != 0 {
+			t.Errorf("%v mm: paper %d x %d", wh, p.paperW, p.paperL)
+		}
+	}
+}
+
+// TestWinPrintFitByHeight: a tall page is shrunk to the paper's
+// height, and painted at the size it prints, so the printer scales the
+// image up (or not at all), never down.
+func TestWinPrintFitByHeight(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	ps := winPrintA4At600.size()
+	page := pdf.Size{Width: ps.Width * 0.75, Height: ps.Height * 2} // f = 0.5, by height
+	kx, ky, _, _ := winPrintA4At600.placement(page)
+	if math.Abs(kx-600.0/72*0.5) > 1e-9 || kx != ky {
+		t.Errorf("tall page scale %v %v, want %v", kx, ky, 600.0/72*0.5)
+	}
+	for _, dpi := range []float64{600, 1200} {
+		p := winPrintA4At600
+		p.dpiX, p.dpiY = dpi, dpi
+		p.w, p.h = p.w*dpi/600, p.h*dpi/600
+		kx, ky, _, _ := p.placement(page)
+		d, err := newRasterDoc(widget.NewMarkdownView("x"), pdfexport.Options{Theme: th, Size: page}, p.size(), dpi, dpi)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sx, sy := kx/d.rx, ky/d.ry
+		if want := dpi / 600; math.Abs(sx-want) > 1e-9 || math.Abs(sy-want) > 1e-9 {
+			t.Errorf("%v dpi: device pixels per image pixel %v %v, want %v", dpi, sx, sy, want)
+		}
+	}
+}
+
+// TestWinPrintUnequalDPI: a printer with different x and y
+// resolutions gets an image of each, placed by each.
+func TestWinPrintUnequalDPI(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	p := paper{dpiX: 600, dpiY: 300, w: 4960, h: 3508}
+	kx, ky, _, _ := p.placement(p.size())
+	if kx != 600.0/72 || ky != 300.0/72 {
+		t.Errorf("placement %v %v", kx, ky)
+	}
+	d, err := newRasterDoc(widget.NewMarkdownView("x"), pdfexport.Options{Theme: th}, p.size(), p.dpiX, p.dpiY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.rx != 600.0/72 || d.ry != 300.0/72 {
+		t.Errorf("image resolution %v %v", d.rx*72, d.ry*72)
+	}
+	v := d.pages.View(0)
+	w, h := d.pixels(0)
+	if want := int(math.Ceil(v.W * d.scale * 600 / 72)); w != want {
+		t.Errorf("width %d, want %d", w, want)
+	}
+	if want := max(1, int(math.Ceil(v.H*d.scale*300/72))); h != want {
+		t.Errorf("height %d, want %d", h, want)
+	}
+	if kx/d.rx != 1 || ky/d.ry != 1 {
+		t.Errorf("image scaled %v %v", kx/d.rx, ky/d.ry)
+	}
+}
+
+// TestWinPrintHugePage: a page side over maxPageSide points is refused
+// before any image is made.
+func TestWinPrintHugePage(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, s := range []pdf.Size{{Width: 14401, Height: 800}, {Width: 600, Height: 1e9}, {Width: math.NaN(), Height: 800}, {Width: math.Inf(1), Height: 800}} {
+		if _, err := newRasterDoc(widget.NewMarkdownView("x"), pdfexport.Options{Theme: th, Size: s}, pdf.A4, 600, 600); err == nil {
+			t.Errorf("page %v accepted", s)
+		}
+	}
+	if _, err := newRasterDoc(widget.NewMarkdownView("x"), pdfexport.Options{Theme: th, Size: pdf.Size{Width: 14400, Height: 14400}}, pdf.A4, 600, 600); err != nil {
+		t.Errorf("largest page refused: %v", err)
 	}
 }

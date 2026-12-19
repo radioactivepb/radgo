@@ -131,6 +131,9 @@ var papers = []struct {
 
 // gtkDuplex pairs GTK's duplex setting with DMDUP_*: GTK "horizontal"
 // is CUPS DuplexNoTumble, binding on the long edge (DMDUP_VERTICAL).
+// GTK's own Windows backend maps the names name to name ("horizontal"
+// to DMDUP_HORIZONTAL); the CUPS meaning is intended here, so a Setup
+// from the portal prints the same binding on Windows.
 var gtkDuplex = []struct {
 	gtk  string
 	code int
@@ -178,7 +181,8 @@ func prefsFromSetup(s *Setup) devPrefs {
 	if p.paper == 0 {
 		w, wok := s.PageSetup["Width"].(float64)
 		h, hok := s.PageSetup["Height"].(float64)
-		if wok && hok && paperMM(w) && paperMM(h) && h*10 <= math.MaxInt16 {
+		if wok && hok && paperMM(w) && paperMM(h) &&
+			w*10 <= math.MaxInt16 && h*10 <= math.MaxInt16 {
 			p.paperW, p.paperL = int(math.Round(w*10)), int(math.Round(h*10))
 		}
 	}
@@ -371,11 +375,17 @@ func (p paper) setup(d devPrefs) *Setup {
 // larger than the paper is scaled down to fit; a smaller one is printed
 // at its size from the paper's corner.
 func (p paper) placement(page pdf.Size) (kx, ky, x0, y0 float64) {
-	f := 1.0
-	if ps := p.size(); page.Width > 0 && page.Height > 0 {
-		f = min(1, ps.Width/page.Width, ps.Height/page.Height)
-	}
+	f := fitScale(p.size(), page)
 	return p.dpiX / 72 * f, p.dpiY / 72 * f, -p.offX, -p.offY
+}
+
+// fitScale is how much a page is shrunk to fit the paper: 1 for a page
+// no larger than it.
+func fitScale(paper, page pdf.Size) float64 {
+	if page.Width > 0 && page.Height > 0 && paper.Width > 0 && paper.Height > 0 {
+		return min(1, paper.Width/page.Width, paper.Height/page.Height)
+	}
+	return 1
 }
 
 // rangesHave reports whether page n (from 1) is in the dialog's page

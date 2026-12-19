@@ -677,6 +677,9 @@ func (w *Window) Native() uintptr {
 // window and waits for the compositor's answer; later calls return the
 // same handle, which stays valid while the window is open.
 func (w *Window) PortalHandle() string {
+	if w.closed {
+		return "" // a closed popup too, though its top-level is open
+	}
 	for w.parent != nil {
 		w = w.parent
 	}

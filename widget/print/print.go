@@ -138,7 +138,7 @@ type Options struct {
 	// theme, page numbers. A zero Size means the paper the user chose in
 	// the dialog (A4 if the dialog gave none); an empty Info.Title means
 	// Title. On Windows a Size larger than the paper is scaled down to
-	// fit, and Decorate, NoOutline, Resolution and the PDF's links do
+	// fit, a Size over 14400 points a side is an error, and Decorate, NoOutline, Resolution and the PDF's links do
 	// not apply (there is no PDF).
 	PDF *pdfexport.Options
 	// Setup starts the dialog from earlier choices: the Setup a previous
@@ -254,16 +254,17 @@ type job struct {
 
 // ParentOf returns w's name for Options.Parent: its portal handle
 // (window.Window.PortalHandle) on Linux and other Unix systems, its
-// HWND on Windows, "" on macOS and for a nil or closed window. Call it
-// on the UI goroutine, like other Window methods, before starting the
-// goroutine that prints.
+// HWND on Windows, "" on macOS and for a nil or closed window. For a
+// popup it names the popup's top-level window. Call it on the UI
+// goroutine, like other Window methods, before starting the goroutine
+// that prints.
 func ParentOf(w *window.Window) string {
-	if w == nil {
+	if w == nil || w.Closed() {
 		return ""
 	}
 	switch runtime.GOOS {
 	case "windows":
-		if h := w.Native(); h != 0 {
+		if h := w.Toplevel().Native(); h != 0 {
 			return windowsParent(h)
 		}
 		return ""

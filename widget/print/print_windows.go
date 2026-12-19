@@ -38,7 +38,8 @@ var (
 	procTextOut              = gdi32.Proc("TextOutW")
 	procEnumThreadWindows    = user32.Proc("EnumThreadWindows")
 	procIsWindowVisible      = user32.Proc("IsWindowVisible")
-	procGetDesktopWindow     = user32.Proc("GetDesktopWindow")
+	procSetStretchBltMode    = gdi32.Proc("SetStretchBltMode")
+	procSetBrushOrgEx        = gdi32.Proc("SetBrushOrgEx")
 )
 
 const (
@@ -58,7 +59,14 @@ const (
 	wmCommand     = 0x0111
 	idCancel      = 2
 	fwNormal      = 400
+	halftone      = 4 // SetStretchBltMode
+	wsPopup       = 0x80000000
 )
+
+// errDialogFailed is PrintDlgEx failing (an HRESULT < 0), as when it
+// refuses the DEVMODE or DEVNAMES it was given; never a choice of the
+// user's.
+var errDialogFailed = errors.New("print: PrintDlgEx failed")
 
 // docInfo is DOCINFOW.
 type docInfo struct {
@@ -113,14 +121,13 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 }
 
 // dialogResult is what the dialog gave: a DC for the printer, the
-// user's settings, the pages and copies to print.
+// user's settings, the pages to print. Copies and collation are the
+// driver's: they are in the DC's DEVMODE (PD_USEDEVMODECOPIESANDCOLL).
 type dialogResult struct {
-	dc      uintptr
-	paper   paper
-	setup   *Setup
-	ranges  []pageRange
-	copies  int // copies to print by hand (the driver didn't take them)
-	collate bool
+	dc     uintptr
+	paper  paper
+	setup  *Setup
+	ranges []pageRange
 }
 
 // dialog shows PrintDlgEx, starting from o.Setup's choices; if the
@@ -129,7 +136,7 @@ type dialogResult struct {
 func dialog(ctx context.Context, o *Options) (*dialogResult, error) {
 	prefs := prefsFromSetup(o.Setup)
 	res, err := showDialog(ctx, o, prefs)
-	if err != nil && !errors.Is(err, ErrCancelled) && ctx.Err() == nil && prefs != (devPrefs{}) {
+	if errors.Is(err, errDialogFailed) && ctx.Err() == nil && prefs != (devPrefs{}) {
 		res, err = showDialog(ctx, o, devPrefs{})
 	}
 	if err != nil && ctx.Err() != nil {
@@ -138,22 +145,39 @@ func dialog(ctx context.Context, o *Options) (*dialogResult, error) {
 	return res, err
 }
 
+// dlgMem is the memory PrintDlgEx works on: one heap object, so the
+// page ranges, which PRINTDLGEX holds only as an address, can't sit on
+// a goroutine stack that moves while the dialog runs.
+type dlgMem struct {
+	pd     printDlgEx
+	ranges [maxPageRanges]pageRange
+}
+
 func showDialog(ctx context.Context, o *Options, prefs devPrefs) (*dialogResult, error) {
-	ranges := make([]pageRange, maxPageRanges)
-	pd := printDlgEx{
-		Owner:          parseWindowsParent(o.Parent),
+	m := new(dlgMem)
+	pd := &m.pd
+	*pd = printDlgEx{
+		Owner: parseWindowsParent(o.Parent),
+		// With PD_USEDEVMODECOPIESANDCOLL the copies and collation go
+		// to the driver through the DEVMODE (nCopies comes back 1).
 		Flags:          pdReturnDC | pdNoSelection | pdNoCurrentPage | pdUseDevModeCopiesAndColl,
 		NMaxPageRanges: maxPageRanges,
-		PageRanges:     uintptr(unsafe.Pointer(&ranges[0])),
+		PageRanges:     uintptr(unsafe.Pointer(&m.ranges[0])),
 		MinPage:        1,
 		MaxPage:        maxDialogPage,
 		Copies:         1,
 		StartPage:      startPageGeneral,
 	}
-	pd.StructSize = uint32(unsafe.Sizeof(pd))
+	pd.StructSize = uint32(unsafe.Sizeof(*pd))
 	if pd.Owner == 0 {
-		// PrintDlgEx needs an owner window.
-		pd.Owner, _, _ = procGetDesktopWindow.Call()
+		// PrintDlgEx needs an owner window: a hidden one of this
+		// thread's own.
+		h, err := win32.CreateWindowEx(0, "STATIC", "", wsPopup, 0, 0, 0, 0, 0, 0, win32.GetModuleHandle(), 0)
+		if err != nil {
+			return nil, fmt.Errorf("print: no owner window for the print dialog: %w", err)
+		}
+		defer win32.DestroyWindow(h)
+		pd.Owner = uintptr(h)
 	}
 	if prefs != (devPrefs{}) {
 		var err error
@@ -177,12 +201,12 @@ func showDialog(ctx context.Context, o *Options, prefs devPrefs) (*dialogResult,
 	}()
 
 	stop := closeOnDone(ctx, win32.GetCurrentThreadId())
-	hr, _, _ := procPrintDlgEx.Call(uintptr(unsafe.Pointer(&pd)))
+	hr, _, _ := procPrintDlgEx.Call(uintptr(unsafe.Pointer(pd)))
 	stop()
-	runtime.KeepAlive(ranges)
+	runtime.KeepAlive(m)
 	if int32(hr) < 0 {
 		code, _, _ := procCommDlgExtendedError.Call()
-		return nil, fmt.Errorf("print: PrintDlgEx failed: HRESULT %#x, error %#x", uint32(hr), uint32(code))
+		return nil, fmt.Errorf("%w: HRESULT %#x, error %#x", errDialogFailed, uint32(hr), uint32(code))
 	}
 	if pd.ResultAction != pdResultPrint {
 		if pd.DC != 0 {
@@ -212,14 +236,7 @@ func showDialog(ctx context.Context, o *Options, prefs devPrefs) (*dialogResult,
 		got.printer = name
 	}
 	if pd.Flags&pdPageNums != 0 {
-		res.ranges = append(res.ranges, ranges[:min(int(pd.NPageRanges), maxPageRanges)]...)
-	}
-	// Copies the driver could not take are left in nCopies for the app
-	// to print.
-	res.copies = max(1, min(int(pd.Copies), maxCopies))
-	res.collate = pd.Flags&pdCollate != 0
-	if res.copies > 1 {
-		got.copies = res.copies
+		res.ranges = append(res.ranges, m.ranges[:min(int(pd.NPageRanges), maxPageRanges)]...)
 	}
 	res.setup = res.paper.setup(got)
 	return res, nil
@@ -245,18 +262,6 @@ func printPages(ctx context.Context, res *dialogResult, o *Options, j job, title
 	if len(pages) == 0 {
 		return nil // the ranges chosen name no page the content has
 	}
-	var order []int // pages in print order, copies included
-	if res.collate {
-		for range res.copies {
-			order = append(order, pages...)
-		}
-	} else {
-		for _, p := range pages {
-			for range res.copies {
-				order = append(order, p)
-			}
-		}
-	}
 
 	dc := res.dc
 	name, err := syscall.UTF16PtrFromString(title)
@@ -274,8 +279,12 @@ func printPages(ctx context.Context, res *dialogResult, o *Options, j job, title
 			procAbortDoc.Call(dc)
 		}
 	}()
+	// The image is never shrunk (newRasterDoc paints it at the size it
+	// prints); HALFTONE smooths the printer's scaling up from 600 dpi.
+	procSetStretchBltMode.Call(dc, halftone)
+	procSetBrushOrgEx.Call(dc, 0, 0, 0)
 	kx, ky, x0, y0 := res.paper.placement(d.size)
-	for _, i := range order {
+	for _, i := range pages {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -374,8 +383,11 @@ func globalRead(h uintptr, limit int) []byte {
 		return nil
 	}
 	n := min(int(win32.GlobalSize(win32.Handle(h))), limit)
+	if n <= 0 {
+		return nil
+	}
 	p, err := win32.GlobalLock(win32.Handle(h))
-	if err != nil || n <= 0 {
+	if err != nil {
 		return nil
 	}
 	defer win32.GlobalUnlock(win32.Handle(h))

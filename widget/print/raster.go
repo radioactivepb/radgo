@@ -19,6 +19,11 @@ const (
 	// maxBandBytes bounds the image of one band of a page, so a page at
 	// 600 dpi never needs its whole image (about 140 MB for A4) at once.
 	maxBandBytes = 16 << 20
+	// maxPageSide is the largest PDF.Size side the Windows path takes,
+	// in points (200 inches, PDF's own limit without UserUnit). It keeps
+	// a page image's rows well under maxBandBytes and its sizes inside a
+	// 32-bit int.
+	maxPageSide = 14400
 )
 
 // rasterDoc is content laid out on pages, as pdfexport.Write would lay
@@ -34,8 +39,13 @@ type rasterDoc struct {
 
 // newRasterDoc lays content out with o's page size (default: the paper
 // in points), margin and scale, for images of dpiX by dpiY (each capped
-// at maxRasterDPI). It applies pdfexport's defaults.
+// at maxRasterDPI). A page larger than the paper is painted at the
+// size it is printed (see fitScale), so the printer never shrinks the
+// image. It applies pdfexport's defaults.
 func newRasterDoc(content widget.Widget, o pdfexport.Options, paper pdf.Size, dpiX, dpiY float64) (*rasterDoc, error) {
+	if w, h := o.Size.Width, o.Size.Height; !(w <= maxPageSide && h <= maxPageSide) {
+		return nil, fmt.Errorf("print: page size %vx%v pt is larger than %v pt a side", w, h, maxPageSide)
+	}
 	if o.Size == (pdf.Size{}) {
 		o.Size = paper
 	}
@@ -65,8 +75,9 @@ func newRasterDoc(content widget.Widget, o pdfexport.Options, paper pdf.Size, dp
 	if areaW <= 0 || areaH <= 0 {
 		return nil, fmt.Errorf("print: margins leave no room on the page")
 	}
+	f := fitScale(paper, o.Size)
 	d := &rasterDoc{size: o.Size, margin: o.Margin, scale: o.Scale, numbers: o.PageNumbers,
-		rx: min(dpiX, maxRasterDPI) / 72, ry: min(dpiY, maxRasterDPI) / 72}
+		rx: min(dpiX, maxRasterDPI) / 72 * f, ry: min(dpiY, maxRasterDPI) / 72 * f}
 	d.pages = pagelayout.Lay(content, th, areaW/o.Scale, areaH/o.Scale, o.Scale*max(d.rx, d.ry))
 	return d, nil
 }

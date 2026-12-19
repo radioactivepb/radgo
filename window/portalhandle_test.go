@@ -21,6 +21,11 @@ func TestPortalHandle(t *testing.T) {
 	if got := popup.PortalHandle(); got != "x11:4a00007" {
 		t.Errorf("popup: %q, want its parent's", got)
 	}
+	popup.closed = true
+	if got := popup.PortalHandle(); got != "" {
+		t.Errorf("closed popup: %q, want none", got)
+	}
+	popup.closed = false
 	top.closed = true
 	if got := popup.PortalHandle(); got != "" {
 		t.Errorf("closed parent: %q", got)

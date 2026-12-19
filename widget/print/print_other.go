@@ -1,14 +1,11 @@
-//go:build !unix || darwin
+//go:build (!unix && !windows) || darwin
 
 package print
 
-import (
-	"context"
-	"io"
-)
+import "context"
 
-// run: printing on Windows (PrintDlgEx) and macOS (NSPrintOperation)
-// are later slices of radui #248.
-func run(ctx context.Context, opt *Options, write func(*Setup, io.Writer) error) (*Setup, error) {
+// run: printing on macOS (NSPrintOperation) is a later slice of radui
+// #248.
+func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 	return nil, ErrUnavailable
 }

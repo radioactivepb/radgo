@@ -44,6 +44,10 @@ var ErrTooManyCallbacks = errors.New("ffi: too many callbacks")
 // The handler sets R0 and R1 (rax and rdx, x0 and x1) for integer and
 // pointer results and F (xmm0-xmm1, d0-d3) for floating-point ones; they
 // start at zero. A C float result goes in F[0] with SetFloat32Result.
+// Results returned in memory are not supported: on arm64 the
+// indirect-result register x8 is not captured, so a callback whose C
+// signature returns a struct over 16 bytes cannot be written there; nor
+// can one returning an x87 long double on amd64.
 type CallbackArgs struct {
 	Ints   [8]uintptr
 	Floats [8]float64
@@ -57,6 +61,11 @@ type CallbackArgs struct {
 // pointer arguments: a register for the first six (amd64) or eight
 // (arm64), then the stack slots in order. Like Frame.Int it assumes
 // that every stack argument before it is an 8-byte integer slot.
+//
+// A C argument narrower than 64 bits (int, unsigned, bool, char, short)
+// leaves the upper bits of its register or slot undefined (darwin/arm64
+// extends it to 32 bits only), so convert to the C type before use:
+// int32(a.Int(i)), uint8(a.Int(i)) != 0.
 func (a *CallbackArgs) Int(i int) uintptr {
 	if i < 0 {
 		panic("ffi: negative argument index")

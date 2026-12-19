@@ -40,18 +40,24 @@
 // Not supported (ErrUnsupported): BigTIFF, old-style JPEG (compression
 // 6), CCITT fax compressions, old-style (pre-5.0) LZW, floating-point
 // and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar
-// JPEG, and writing tiles, several pages, JPEG or PackBits.
+// JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and writing tiles, several pages, JPEG or PackBits.
 //
 // # Limits
 //
 //   - [DefaultMaxPixels]: each page at most 2^26 pixels, checked before
-//     its pixel buffer is allocated; [Decoder].MaxPixels changes it.
-//     Also bounded by it: one strip or tile (at most MaxPixels pixels),
-//     and the total decompression work for a page (at most 4 times the
-//     bytes of a page at the limit), so overhanging tiles cannot
-//     multiply the work.
+//     its pixel buffer is allocated; [Decoder].MaxPixels changes it (zero
+//     is the default, a negative value no limit). Also bounded by it: one
+//     strip or tile (at most MaxPixels pixels, and its buffers at most 8
+//     bytes per MaxPixels pixel in all, the size of an RGBA64 page at the
+//     limit; a page whose single strip holds more than 8 bytes a pixel
+//     needs a larger MaxPixels), and the total decompression work for a
+//     page (at most 4 times the bytes of a page at the limit), so
+//     overhanging tiles cannot multiply the work. For JPEG pages the work
+//     counts each strip or tile's decoded samples as well as its stored
+//     bytes. Bounds derived from MaxPixels saturate instead of wrapping.
 //   - [DefaultMaxPages]: the IFD chain at most 1024 long; [Decoder].MaxPages
-//     changes it. A chain that loops is ErrFormat.
+//     changes it (a negative value: no limit). A chain that loops is
+//     ErrFormat.
 //   - At most 4096 entries per IFD and 2^20 strips or tiles per page.
 //   - Decompression stops at each strip or tile's expected size, so LZW,
 //     Deflate and PackBits bombs cannot expand past it; at most twice that
@@ -61,7 +67,8 @@
 //     reading (ErrTooLarge).
 //   - [Decode] and [DecodeConfig] given a plain io.Reader (not an
 //     io.ReaderAt and io.Seeker) read it into memory, at most
-//     8*DefaultMaxPixels + 16 MiB bytes; past that, ErrTooLarge.
+//     8*DefaultMaxPixels + 16 MiB bytes; past that, ErrTooLarge. They
+//     buffer the whole stream even for DecodeConfig.
 //   - Open keeps no metadata values, so its memory does not grow with
 //     what the pages point at. File.ICC and File.XMP read at most 16 MiB
 //     (ErrTooLarge past that), into a new slice each call.

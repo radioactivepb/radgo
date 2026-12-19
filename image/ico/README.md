@@ -30,8 +30,8 @@ Not supported: animated cursors (.ani), and a PNG entry's colour profile (the pi
 
 ### Limits
 
-- [DefaultMaxEntries](<#DefaultMaxEntries>): at most 4096 directory entries (64 KiB of directory); more is ErrTooLarge, not a cut list.
-- [DefaultMaxPixels](<#DefaultMaxPixels>): one decoded entry at most 2^24 pixels, checked on the DIB header or the PNG header before pixels are allocated.
+- [DefaultMaxEntries](<#DefaultMaxEntries>): at most 4096 directory entries (64 KiB of directory); more is ErrTooLarge, not a cut list. [Decoder](<#Decoder>).MaxEntries changes it (zero is the default, a negative value no limit).
+- [DefaultMaxPixels](<#DefaultMaxPixels>): one decoded entry at most 2^24 pixels, checked on the DIB header or the PNG header before pixels are allocated; [Decoder](<#Decoder>).MaxPixels or [DecodeMax](<#DecodeMax>) change it (zero is the default, a negative value no limit). A DIB entry whose header disagrees with the directory's size is ErrFormat before its pixels are allocated.
 - [Decode](<#Decode>) and [DecodeMax](<#DecodeMax>) read the directory, then only the chosen entry: one of more than 4\*MaxPixels \+ 1 MiB bytes, or starting more than 64 MiB into the stream, is refused with ErrTooLarge first.
 - Only the entry asked for is decoded.
 
@@ -311,11 +311,13 @@ Decoder holds limits. The zero value is ready to use.
 
 ```go
 type Decoder struct {
-    // MaxPixels bounds one decoded entry. Zero or less means
-    // DefaultMaxPixels.
-    MaxPixels int64
-    // MaxEntries bounds the directory. Zero or less means
-    // DefaultMaxEntries.
+    // MaxPixels bounds one decoded entry. Zero means DefaultMaxPixels.
+    // A negative value means no limit (beyond the pixels whose NRGBA
+    // bytes an int can count), for trusted input only: an entry of a few
+    // dozen bytes can then declare an image of gigabytes.
+    MaxPixels int
+    // MaxEntries bounds the directory. Zero means DefaultMaxEntries. A
+    // negative value means no limit (the format allows 65535 entries).
     MaxEntries int
 }
 ```
@@ -404,7 +406,7 @@ type Info struct {
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error)
 ```
 
-DecodeMax is Decode with a limit of maxPixels in place of DefaultMaxPixels, and with the Info. maxPixels of zero or less means DefaultMaxPixels. An entry larger than 4\*maxPixels \+ 1 MiB bytes, or starting more than 64 MiB into the stream, is refused with ErrTooLarge before it is read.
+DecodeMax is Decode with a limit of maxPixels in place of DefaultMaxPixels, and with the Info. maxPixels of zero means DefaultMaxPixels, and a negative value no limit, as for [Decoder](<#Decoder>).MaxPixels. An entry larger than 4\*maxPixels \+ 1 MiB bytes, or starting more than 64 MiB into the stream, is refused with ErrTooLarge before it is read. A stream that ends early is io.ErrUnexpectedEOF; other read errors are returned as the reader gave them.
 
 <a name="Kind"></a>
 ## type Kind

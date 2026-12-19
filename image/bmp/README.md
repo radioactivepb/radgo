@@ -34,7 +34,7 @@ Not supported: OS/2 Huffman 1D (ErrUnsupported), OS/2 bitmap arrays and icon or 
 
 ### Limits
 
-- [DefaultMaxPixels](<#DefaultMaxPixels>): width times height at most 2^26 (256 MiB as NRGBA), checked from the headers before anything is allocated; [Decoder](<#Decoder>).MaxPixels or [DecodeMax](<#DecodeMax>) change it. Over it, ErrTooLarge is returned with the Info.
+- [DefaultMaxPixels](<#DefaultMaxPixels>): width times height at most 2^26 (256 MiB as NRGBA), checked from the headers before anything is allocated; [Decoder](<#Decoder>).MaxPixels or [DecodeMax](<#DecodeMax>) change it (zero is the default, a negative value no limit). Over it, ErrTooLarge is returned with the Info.
 - [MaxDimension](<#MaxDimension>): width and height each at most 65535, whatever MaxPixels says.
 - [MaxProfileBytes](<#MaxProfileBytes>): an embedded V5 profile over 4 MiB is ignored.
 - [Decode](<#Decode>) and [DecodeMax](<#DecodeMax>) read from an io.Reader only the bytes the headers bound: the headers, the colour table and the pixel data (stride times height uncompressed; 2 bytes per pixel plus 4 per row for RLE4 and RLE8, 4 per pixel for RLE24), plus a V5 profile within MaxProfileBytes after it. Pixel data that starts more than about 4 MiB into the file is refused with ErrTooLarge by them (not by DecodeImage, which is handed all the bytes).
@@ -164,7 +164,7 @@ var (
 func Decode(r io.Reader) (image.Image, error)
 ```
 
-Decode reads a BMP file from r with the default limits. It reads only the bytes the headers say the image needs (DESIGN.md "Limits"), never the rest of r. It is registered with image.Decode as "bmp".
+Decode reads a BMP file from r with the default limits. It reads only the bytes the headers say the image needs (DESIGN.md "Limits"), never the rest of r. It is registered with image.Decode as "bmp". As with DecodeImage, pixel data cut short is not an error: the missing rows are transparent.
 
 <a name="DecodeConfig"></a>
 ## func DecodeConfig
@@ -301,9 +301,12 @@ Decoder holds limits and options. The zero value is ready to use and behaves as 
 
 ```go
 type Decoder struct {
-    // MaxPixels bounds width times height. Zero or less means
-    // DefaultMaxPixels. MaxDimension applies regardless.
-    MaxPixels int64
+    // MaxPixels bounds width times height. Zero means DefaultMaxPixels.
+    // A negative value means no limit (beyond the pixels whose NRGBA
+    // bytes an int can count), for trusted input only: a file of a few
+    // dozen bytes can then declare an image of 16 GiB. MaxDimension
+    // applies regardless.
+    MaxPixels int
     // AllowEmbedded decodes BI_JPEG and BI_PNG pixel data with the
     // standard library's image/jpeg and image/png (the embedded image must
     // have the header's size, else ErrFormat). False, the zero value,
@@ -380,7 +383,7 @@ DecodeImage decodes a whole BMP file. The result is always NRGBA, in the file's 
 func (d *Decoder) DecodePrefix(data []byte) (img *image.NRGBA, valid image.Rectangle, info *Info, err error)
 ```
 
-DecodePrefix decodes a prefix of a BMP file that is still arriving, for progressive display. It returns the image allocated at full size, the rectangle of rows decoded so far (bottom rows first for bottom\-up files; the run of complete rows for RLE), and io.ErrUnexpectedEOF while more data is needed. A nil error means the image is complete and valid is its bounds. Before the headers are complete it returns a nil image and io.ErrUnexpectedEOF. BI\_JPEG and BI\_PNG images give a nil image until all their data is present. The work is proportional to len(data); callers re\-run it on longer prefixes.
+DecodePrefix decodes a prefix of a BMP file that is still arriving, for progressive display. It returns the image allocated at full size, the rectangle of rows decoded so far (bottom rows first for bottom\-up files; the run of complete rows for RLE), and io.ErrUnexpectedEOF while more data is needed. A nil error means the image is complete and valid is its bounds. Before the headers are complete it returns a nil image and io.ErrUnexpectedEOF. BI\_JPEG and BI\_PNG images give a nil image until all their data is present, as biSizeImage gives it; one whose biSizeImage is 0 gives io.ErrUnexpectedEOF however much data there is (DecodeImage decodes it). Callers re\-run it on longer prefixes. Each call allocates the image at full size and scans every pixel, so its cost is proportional to width times height, not to len(data).
 
 Rows decoded opaque can turn transparent in a later call: a 32\-bit image whose alpha channel was zero so far is shown opaque, until a pixel with non\-zero alpha shows that the channel is real (DESIGN.md, "Alpha"). valid always covers every row decoded, so redrawing it shows the change.
 
@@ -471,7 +474,7 @@ type Info struct {
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error)
 ```
 
-DecodeMax is Decode with a limit of maxPixels (width times height) in place of DefaultMaxPixels, and with the Info. maxPixels of zero or less means DefaultMaxPixels. Over the limit it returns ErrTooLarge and the Info, having read only the headers.
+DecodeMax is Decode with a limit of maxPixels (width times height) in place of DefaultMaxPixels, and with the Info. maxPixels of zero means DefaultMaxPixels, and a negative value no limit, as for [Decoder](<#Decoder>).MaxPixels. Over the limit it returns ErrTooLarge and the Info, having read only the headers.
 
 <details><summary>Example</summary>
 <p>

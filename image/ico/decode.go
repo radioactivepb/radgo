@@ -3,12 +3,14 @@ package ico
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
 	"io"
+	"math"
 	"slices"
 
 	"git.radon.win/radon/radlib-go/v2/image/bmp"
@@ -26,16 +28,26 @@ const (
 
 var pngSig = []byte("\x89PNG\r\n\x1a\n")
 
+// noLimitPixels is the pixel limit for a negative MaxPixels: the most
+// pixels whose NRGBA bytes an int can count.
+const noLimitPixels = math.MaxInt / 4
+
 func (d *Decoder) maxPixels() int64 {
-	if d == nil || d.MaxPixels <= 0 {
+	switch {
+	case d == nil || d.MaxPixels == 0:
 		return DefaultMaxPixels
+	case d.MaxPixels < 0:
+		return noLimitPixels
 	}
-	return d.MaxPixels
+	return int64(min(d.MaxPixels, noLimitPixels))
 }
 
 func (d *Decoder) maxEntries() int {
-	if d == nil || d.MaxEntries <= 0 {
+	switch {
+	case d == nil || d.MaxEntries == 0:
 		return DefaultMaxEntries
+	case d.MaxEntries < 0:
+		return math.MaxInt
 	}
 	return d.MaxEntries
 }
@@ -152,9 +164,22 @@ func (d *Decoder) decodeEntry(e Entry, b []byte) (*image.NRGBA, error) {
 		}
 		img = toNRGBA(m)
 	} else {
-		bd := bmp.Decoder{MaxPixels: d.maxPixels()}
+		// A DIB whose header disagrees with the directory is refused
+		// before its pixels are allocated: limit it to the directory's
+		// size (256 means "256 or more"), and on ErrTooLarge compare the
+		// sizes from the Info bmp returns.
+		lim := d.maxPixels()
+		if e.Width < 256 && e.Height < 256 {
+			lim = min(lim, int64(e.Width)*int64(e.Height))
+		}
+		bd := bmp.Decoder{MaxPixels: int(max(lim, 1))}
 		m, info, err := bd.DecodeDIB(b, bmp.DIBIcon)
 		if err != nil {
+			if errors.Is(err, bmp.ErrTooLarge) && info != nil {
+				if err := sizeOK(e, info.Width, info.Height); err != nil {
+					return nil, err
+				}
+			}
 			return nil, err
 		}
 		if err := sizeOK(e, info.Width, info.Height); err != nil {
@@ -284,7 +309,7 @@ func Decode(r io.Reader) (image.Image, error) {
 func (d *Decoder) readDir(r io.Reader) ([]byte, *Info, error) {
 	buf := make([]byte, dirHeaderLen)
 	if _, err := io.ReadFull(r, buf); err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrFormat, io.ErrUnexpectedEOF)
+		return nil, nil, readErr(err)
 	}
 	n := int(binary.LittleEndian.Uint16(buf[4:]))
 	if n > d.maxEntries() {
@@ -292,11 +317,20 @@ func (d *Decoder) readDir(r io.Reader) ([]byte, *Info, error) {
 	}
 	more := make([]byte, dirEntryLen*n)
 	if _, err := io.ReadFull(r, more); err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrFormat, io.ErrUnexpectedEOF)
+		return nil, nil, readErr(err)
 	}
 	buf = append(buf, more...)
 	info, err := d.Parse(buf)
 	return buf, info, err
+}
+
+// readErr is the error for a directory that could not be read: ErrFormat
+// wrapping io.ErrUnexpectedEOF when r ended, else the reader's own error.
+func readErr(err error) error {
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return fmt.Errorf("%w: %w", ErrFormat, io.ErrUnexpectedEOF)
+	}
+	return err
 }
 
 // DecodeConfig returns the Largest entry's directory size and
@@ -312,22 +346,29 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 }
 
 // DecodeMax is Decode with a limit of maxPixels in place of
-// DefaultMaxPixels, and with the Info. maxPixels of zero or less means
-// DefaultMaxPixels. An entry larger than 4*maxPixels + 1 MiB bytes, or
+// DefaultMaxPixels, and with the Info. maxPixels of zero means
+// DefaultMaxPixels, and a negative value no limit, as for
+// [Decoder].MaxPixels. An entry larger than 4*maxPixels + 1 MiB bytes, or
 // starting more than 64 MiB into the stream, is refused with ErrTooLarge
-// before it is read.
+// before it is read. A stream that ends early is io.ErrUnexpectedEOF;
+// other read errors are returned as the reader gave them.
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) {
-	d := Decoder{MaxPixels: int64(maxPixels)}
+	d := Decoder{MaxPixels: maxPixels}
 	buf, info, err := d.readDir(r)
 	if err != nil {
 		return nil, info, err
 	}
 	e := info.Entries[Largest(info.Entries)]
-	if e.Size > 4*d.maxPixels()+1<<20 || e.Offset > maxEntryOffset {
+	// maxPixels is at most math.MaxInt/4, so this cannot wrap.
+	px := d.maxPixels()
+	if e.Size > 4*px+min(1<<20, math.MaxInt64-4*px) || e.Offset > maxEntryOffset {
 		return nil, info, fmt.Errorf("%w: entry of %d bytes at %d", ErrTooLarge, e.Size, e.Offset)
 	}
 	if _, err := io.CopyN(io.Discard, r, e.Offset-int64(len(buf))); err != nil {
-		return nil, info, io.ErrUnexpectedEOF
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, info, err
 	}
 	b, err := io.ReadAll(io.LimitReader(r, e.Size))
 	if err != nil {

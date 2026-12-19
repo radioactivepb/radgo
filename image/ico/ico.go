@@ -77,11 +77,13 @@ type Info struct {
 
 // Decoder holds limits. The zero value is ready to use.
 type Decoder struct {
-	// MaxPixels bounds one decoded entry. Zero or less means
-	// DefaultMaxPixels.
-	MaxPixels int64
-	// MaxEntries bounds the directory. Zero or less means
-	// DefaultMaxEntries.
+	// MaxPixels bounds one decoded entry. Zero means DefaultMaxPixels.
+	// A negative value means no limit (beyond the pixels whose NRGBA
+	// bytes an int can count), for trusted input only: an entry of a few
+	// dozen bytes can then declare an image of gigabytes.
+	MaxPixels int
+	// MaxEntries bounds the directory. Zero means DefaultMaxEntries. A
+	// negative value means no limit (the format allows 65535 entries).
 	MaxEntries int
 }
 

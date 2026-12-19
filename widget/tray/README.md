@@ -119,8 +119,8 @@ func main() {
 			return
 		}
 		tray.NotifyEvents(r, n, func(ev notify.Event) {
-			if ev.Action == "reply" {
-				r.Window().Activate(ev.ActivationToken)
+			if w := r.Window(); w != nil && ev.Action == "reply" {
+				w.Activate(ev.ActivationToken)
 			}
 		})
 		go n.Send(context.Background(), notify.Notification{
@@ -243,7 +243,11 @@ import (
 
 func main() {
 	run := func(r *widget.Root) {
-		show := widget.NewAction("show", "Show Chat", func() { r.Window().Activate("") })
+		show := widget.NewAction("show", "Show Chat", func() {
+			if w := r.Window(); w != nil { // nil on an offscreen host
+				w.Activate("")
+			}
+		})
 		mute := widget.NewAction("mute", "Mute", nil)
 		mute.SetCheckable(true)
 
@@ -265,6 +269,11 @@ func main() {
 		if err != nil {
 			log.Print(err) // no tray: the app runs without one
 			return
+		}
+		// The tray icon goes when the window closes.
+		r.OnClose = func() bool {
+			t.Close()
+			return true
 		}
 		onUnread := func(n int) {
 			if n > 0 {

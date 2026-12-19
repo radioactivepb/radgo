@@ -31,7 +31,7 @@ func (ReopenEvent) Target() *Window { return nil }
 
 // QuitEvent means the user chose Quit in the app menu (macOS, Command-Q
 // included), with or without a window open. Every open window gets a
-// CloseEvent just before it, as before this event existed, so an app
+// CloseEvent just after it, as before this event existed, so an app
 // that ends when its last window closes needs nothing more; an app that
 // keeps running with no windows (SetKeepRunning) ends its loop once
 // those windows have closed, or stays when one refused to close (an

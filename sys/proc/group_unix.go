@@ -10,11 +10,15 @@ import (
 )
 
 type groupSys struct {
-	// gone is set, under Group.mu, once a snapshot taken after the head
-	// was reaped shows the process group empty. The group ID is free
-	// for reuse from then on, so nothing with that group ID is a member
-	// any more (#548).
-	gone bool
+	// reaped is set, under Group.mu, once the snapshot taken right after
+	// the head was reaped has been recorded. From then on the group ID
+	// may be handed to an unrelated group as soon as the last member is
+	// gone, so the group ID no longer tells who is a member (#548).
+	reaped bool
+	// seen holds the members (PID and start time) found in the process
+	// group while the head was not yet reaped, and in the snapshot taken
+	// right after. After that, only these count as members.
+	seen map[ident]bool
 }
 
 func (groupSys) close() error { return nil }
@@ -39,15 +43,42 @@ func (g *Group) start() error {
 }
 
 // members returns the processes in the head's process group. The group
-// ID is the head's PID. Once the group has ended for good it returns
-// nil, so an unrelated group that later gets the same ID is left alone.
+// ID is the head's PID. Until the head has been reaped the ID cannot
+// belong to anyone else, so every process with it is a member, and is
+// recorded. After that the ID may be reused once the group empties, so
+// only the recorded members still running are returned: an unrelated
+// group that later gets the same ID is left alone. (Processes the
+// recorded members start later are found as their descendants.)
 func (g *Group) members(list []Process) []Process {
-	if g.groupGone(list) {
-		return nil
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.sys.reaped {
+		return g.record(list)
+	}
+	var out []Process
+	live := map[ident]bool{}
+	for _, p := range list {
+		if g.sys.seen[identOf(p)] {
+			live[identOf(p)] = true
+			out = append(out, p)
+		}
+	}
+	// Forget the members that have ended, so that a PID reused within
+	// the same clock tick (same start time) is not taken for one.
+	g.sys.seen = live
+	return out
+}
+
+// record adds the processes in list that are in the head's process
+// group to g.sys.seen and returns them. g.mu must be held.
+func (g *Group) record(list []Process) []Process {
+	if g.sys.seen == nil {
+		g.sys.seen = map[ident]bool{}
 	}
 	var out []Process
 	for _, p := range list {
 		if p.PGID == g.head.PID && p.PID != g.head.PID {
+			g.sys.seen[identOf(p)] = true
 			out = append(out, p)
 		}
 	}
@@ -70,45 +101,17 @@ func (g *Group) signalGroup(force bool) {
 	syscall.Kill(-g.head.PID, sig)
 }
 
-// groupGone reports whether the head's process group has ended for good,
-// judging by list, and remembers it. While the head has not been reaped
-// the group cannot have ended. After that the group lives as long as a
-// process (a zombie too) has its ID, and the kernel does not hand the ID
-// out as a PID meanwhile; so a list with no process in the group, or
-// with a new process holding the head's PID, shows the group is gone.
-func (g *Group) groupGone(list []Process) bool {
+// reaped runs right after cmd.Wait has reaped the head, before Done is
+// closed: it records the members left in the process group. The group
+// ID cannot have been reused yet unless every member also ended in the
+// few milliseconds since, so these are the group's own processes. From
+// then on members returns only recorded ones.
+func (g *Group) reaped() {
+	l, err := list(context.Background())
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.sys.gone {
-		return true
+	if err == nil {
+		g.record(l)
 	}
-	select {
-	case <-g.done:
-	default:
-		return false
-	}
-	pgid := g.head.PID
-	inGroup := false
-	for _, p := range list {
-		if p.PID == pgid && !g.head.Start.IsZero() && !sameStart(p, g.head) {
-			g.sys.gone = true // the head's PID was reused
-			return true
-		}
-		if p.PGID == pgid {
-			inGroup = true
-		}
-	}
-	if !inGroup {
-		g.sys.gone = true
-	}
-	return g.sys.gone
-}
-
-// reaped runs right after the head has been reaped: it takes a snapshot
-// so the group is marked gone at once if it is already empty, before its
-// ID can be reused.
-func (g *Group) reaped() {
-	if l, err := list(context.Background()); err == nil {
-		g.groupGone(l)
-	}
+	g.sys.reaped = true
 }

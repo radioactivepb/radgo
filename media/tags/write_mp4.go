@@ -17,11 +17,11 @@ type mp4Layout struct {
 	keep       []int64 // ilst items (header offsets) Read made no Field of
 }
 
-// mp4IntItems are the ilst items stored as integers, by their width in
-// bytes.
+// mp4IntItems are the ilst items stored as integers (data type 21,
+// signed big-endian), by their width in bytes.
 var mp4IntItems = map[string]int{
 	"cpil": 1, "pgap": 1, "pcst": 1, "hdvd": 1, "stik": 1, "rtng": 1, "akID": 1, "shwm": 1,
-	"tmpo": 2, "tves": 4, "tvsn": 4, "sfID": 4, "atID": 4, "cnID": 4, "geID": 4, "cmID": 4, "plID": 8,
+	"tmpo": 2, "\xa9mvi": 2, "\xa9mvc": 2, "tves": 4, "tvsn": 4, "sfID": 4, "atID": 4, "cnID": 4, "geID": 4, "cmID": 4, "plID": 8,
 }
 
 // mp4Type returns the ilst item type of a Field key: four Latin-1
@@ -133,8 +133,10 @@ func mp4Value(typ, key, v string) ([]byte, error) {
 		return bad()
 	}
 	if width := mp4IntItems[typ]; width > 0 {
+		// Signed, as Read decodes type 21: 200 in one byte would
+		// read back as -56.
 		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-		if err != nil || width < 8 && (n < -1<<(8*width-1) || n >= 1<<(8*width)) {
+		if err != nil || width < 8 && (n < -1<<(8*width-1) || n >= 1<<(8*width-1)) {
 			return bad()
 		}
 		b := binary.BigEndian.AppendUint64(nil, uint64(n))
@@ -143,8 +145,9 @@ func mp4Value(typ, key, v string) ([]byte, error) {
 	return mp4Data(1, []byte(v)), nil
 }
 
-// ilst builds the items: those Read made no Field of as they were, the
-// Fields, then the pictures.
+// ilst builds the items: those Read made no Field of as they were
+// (unless a Field of the same key replaces them), the Fields, then the
+// pictures.
 // old is the moov box, which starts at offset base of the file, and
 // items the old items, by their offsets in it.
 func (w *writer) ilst(old []byte, base int64, items []box) ([]byte, error) {
@@ -152,20 +155,11 @@ func (w *writer) ilst(old []byte, base int64, items []box) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	keep := map[int64]bool{}
-	for _, off := range w.lay.mp4.keep {
-		keep[off] = true
-	}
-	var out []byte
-	for _, it := range items {
-		if keep[base+it.hdr] && it.typ != "covr" || it.typ == "covr" && w.keepPics {
-			out = append(out, old[it.hdr:it.end]...)
-		}
-	}
 	// One item per key, its values as data boxes, in the order the
 	// keys come.
 	var keys []string
 	vals := map[string][][]byte{}
+	written := map[string]bool{} // item types, and "----:mean:name" keys
 	for _, f := range fields {
 		typ, _ := mp4Type(f.Key)
 		if typ == "gnre" {
@@ -181,6 +175,21 @@ func (w *writer) ilst(old []byte, base int64, items []box) ([]byte, error) {
 			keys = append(keys, f.Key)
 		}
 		vals[f.Key] = append(vals[f.Key], d)
+		if typ == "----" {
+			written[f.Key] = true
+		} else {
+			written[typ] = true
+		}
+	}
+	keep := map[int64]bool{}
+	for _, off := range w.lay.mp4.keep {
+		keep[off] = true
+	}
+	var out []byte
+	for _, it := range items {
+		if it.typ == "covr" && w.keepPics || it.typ != "covr" && keep[base+it.hdr] && !written[mp4RawKey(old, it)] {
+			out = append(out, old[it.hdr:it.end]...)
+		}
 	}
 	for _, k := range keys {
 		typ, _ := mp4Type(k)
@@ -217,7 +226,33 @@ func (w *writer) ilst(old []byte, base int64, items []box) ([]byte, error) {
 	return mp4Box("ilst", out), nil
 }
 
-// mp4Free is a free box of n bytes in all (n >= 8).
+// mp4RawKey is the item type of the ilst item it in old, or for a
+// freeform item its "----:mean:name" key.
+func mp4RawKey(old []byte, it box) string {
+	if it.typ != "----" {
+		return it.typ
+	}
+	var mean, name string
+	for p := it.start; p+8 <= it.end; {
+		n := int64(binary.BigEndian.Uint32(old[p:]))
+		if n < 8 || n > it.end-p {
+			break
+		}
+		if n >= 12 {
+			switch string(old[p+4 : p+8]) {
+			case "mean":
+				mean = string(old[p+12 : p+n])
+			case "name":
+				name = string(old[p+12 : p+n])
+			}
+		}
+		p += n
+	}
+	return "----:" + mean + ":" + name
+}
+
+// mp4Free is a free box of n bytes in all (8 <= n <= 16 MiB or so:
+// padding or slack, never a free box of the file).
 func mp4Free(n int64) []byte {
 	b := make([]byte, n)
 	binary.BigEndian.PutUint32(b, uint32(n))
@@ -285,10 +320,17 @@ func (w *writer) mp4() (edit, error) {
 		}
 		meta, ok := findBox(uk, "meta")
 		if !ok {
-			if err := tiled(uk, udta.start, udta.end); err != nil {
+			// QuickTime ends udta with a 32-bit 0: the new meta
+			// goes before it.
+			end := udta.end
+			if n := len(uk); end-4 >= udta.start && (n == 0 || uk[n-1].end == end-4) &&
+				binary.BigEndian.Uint32(mv[end-4:]) == 0 {
+				end -= 4
+			}
+			if err := tiled(uk, udta.start, end); err != nil {
 				return edit{}, err
 			}
-			rs, re = udta.end, udta.end
+			rs, re = end, end
 			wrap = func(ilst []byte) []byte { return mp4Box("meta", make([]byte, 4), hdlr, ilst) }
 		} else {
 			anc = append(anc, meta)
@@ -350,16 +392,22 @@ func (w *writer) mp4() (edit, error) {
 	}
 	// A free box right after moov takes up the change if it can; else
 	// the media data after moov moves and the chunk offsets with it.
-	n := int64(len(mv))
-	var tail []byte
+	// Only the new moov and the free box's new header are written: the
+	// rest of the free box (the old payload, and the tail of the old
+	// moov when it shrank) stays as it is, however large it is.
+	var hdr []byte
 	shift := delta
 	if f := ml.free; f != nil {
-		if size := f.end - f.hdr - delta; size == 0 || size >= 8 && size <= 1<<32-1 {
-			n += f.end - f.hdr
+		switch size := f.end - f.hdr - delta; {
+		case size == 0:
+			hdr = []byte{}
+		case size >= 8 && size <= 1<<32-1:
+			hdr = append(binary.BigEndian.AppendUint32(nil, uint32(size)), "free"...)
+		case size >= 16: // a 64-bit size
+			hdr = binary.BigEndian.AppendUint64(append([]byte{0, 0, 0, 1}, "free"...), uint64(size))
+		}
+		if hdr != nil {
 			shift = 0
-			if size > 0 {
-				tail = mp4Free(size)
-			}
 		}
 	}
 	if shift != 0 {
@@ -367,12 +415,15 @@ func (w *writer) mp4() (edit, error) {
 			return edit{}, err
 		}
 	}
-	out := make([]byte, 0, int64(len(mv))+delta+int64(len(tail)))
+	out := make([]byte, 0, int64(len(mv))+delta+int64(len(hdr)))
 	out = append(out, mv[:rs]...)
 	out = append(out, repl...)
 	out = append(out, mv[re:]...)
-	out = append(out, tail...)
-	return edit{off: base, n: n, data: out}, nil
+	if hdr == nil {
+		return edit{off: base, n: int64(len(mv)), data: out}, nil
+	}
+	out = append(out, hdr...)
+	return edit{off: base, n: int64(len(out)), data: out}, nil
 }
 
 // mp4Grow adds delta to the size of the box whose header is at hdr.

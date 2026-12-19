@@ -97,7 +97,7 @@ A Table draws plain text cells unless Table.PaintCell draws them: TableCell's Pa
 
 ### Built\\\-in text
 
-The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, English by default. Root.SetStrings translates any part of it; the app picks the table, say by Root.Locale. radui ships no translations yet.
+The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, chosen by the environment's messages locale (LANGUAGE, LC\_ALL, LC\_MESSAGES, LANG) or, once the app calls Root.SetLocale, by that locale: radui ships tables for German, Spanish, French, Italian, Japanese, Dutch, Polish, Portuguese, Russian and Simplified Chinese (StringsFor), and English for the rest. Counts ("3 of 12", "5 matches") are MessageFormat patterns with the language's plural forms and digits. Root.SetStrings overrides any part of the table, such as to add a language. On Windows and macOS those variables are usually unset, so the text is English there until the app calls SetLocale with the user's language.
 
 ### The event loop
 
@@ -1274,6 +1274,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*StatusBar) SetText(text string)](<#StatusBar.SetText>)
   - [func (s \*StatusBar) Text() string](<#StatusBar.Text>)
 - [type Strings](<#Strings>)
+  - [func StringsFor(t locale.Tag) Strings](<#StringsFor>)
 - [type Suggestion](<#Suggestion>)
 - [type Switch](<#Switch>)
   - [func NewSwitch(label string, onChange func(bool)) \*Switch](<#NewSwitch>)
@@ -15259,6 +15260,8 @@ func (r *Root) Locale() locale.Tag
 
 Locale returns the locale widgets use for dates, numbers and names, such as the month names and week layout of a Calendar. It defaults to the environment's (LC\_ALL, LC\_TIME or LANG, see locale.FromEnv).
 
+Built\-in text (Strings) has its own default: the environment's messages locale (the LANGUAGE list, then LC\_ALL, LC\_MESSAGES or LANG, as gettext reads them), so a desktop set to English messages with another language's dates keeps English text. Once SetLocale is called both follow its locale. On Windows and macOS these variables are usually unset, so both default to en\-US there: an app that wants the user's language calls SetLocale for now.
+
 <a name="Root.Mods"></a>
 ### func (\*Root) Mods
 
@@ -15520,7 +15523,7 @@ func main() {
 func (r *Root) SetLocale(t locale.Tag)
 ```
 
-SetLocale changes the locale and lays everything out again.
+SetLocale changes the locale, for dates and numbers and for built\-in text (see Strings), and lays everything out again.
 
 <a name="Root.SetPrimarySelection"></a>
 ### func (\*Root) SetPrimarySelection
@@ -15538,7 +15541,7 @@ SetPrimarySelection sets the primary selection (selected text, pasted with the m
 func (r *Root) SetStrings(s Strings)
 ```
 
-SetStrings replaces the text radui shows in this Root's widgets, such as to translate it for the app's language. Empty fields keep their English text; SetStrings(Strings\{\}) restores English. Widgets already showing pick up the new text, and everything is laid out again.
+SetStrings overrides the text radui shows in this Root's widgets, such as to translate it for a language radui has no table for, or to change a few entries. Empty fields keep the text for the locale of the Root's text (see Strings and StringsFor); SetStrings(Strings\{\}) drops every override and goes back to that locale's table. Widgets already showing pick up the new text, and everything is laid out again.
 
 <details><summary>Example</summary>
 <p>
@@ -15556,13 +15559,15 @@ import (
 
 func main() {
 	var root *widget.Root // the window's root
-	german := widget.Strings{
-		Cancel: "Abbrechen", Close: "Schließen",
-		Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden",
-		Copy: "Kopieren", Paste: "Einfügen", SelectAll: "Alles auswählen",
+	// radui has no Catalan table: the app brings its own. Fields left
+	// empty stay in the locale's table, here English.
+	catalan := widget.Strings{
+		Cancel: "Cancel·la", Close: "Tanca",
+		Undo: "Desfés", Redo: "Refés", Cut: "Retalla",
+		Copy: "Copia", Paste: "Enganxa", SelectAll: "Selecciona-ho tot",
 	}
-	if root != nil && root.Locale().Language == "de" {
-		root.SetStrings(german)
+	if root != nil && root.Locale().Language == "ca" {
+		root.SetStrings(catalan)
 	}
 	fmt.Println(root.Strings().Cancel) // a nil Root gives English
 }
@@ -15804,7 +15809,7 @@ func main() {
 func (r *Root) Strings() Strings
 ```
 
-Strings returns the text radui shows in this Root's widgets: the table given to SetStrings with its empty fields filled in English. A nil Root gives the English table.
+Strings returns the text radui shows in this Root's widgets: the table given to SetStrings, its empty fields filled from StringsFor the locale of the Root's text. That is the locale given to SetLocale, or until SetLocale is called the environment's messages locale (LANGUAGE, LC\_ALL, LC\_MESSAGES, LANG; see Root.Locale). A nil Root gives the English table.
 
 <a name="Root.Tasks"></a>
 ### func (\*Root) Tasks
@@ -18329,7 +18334,11 @@ Text returns the status message.
 <a name="Strings"></a>
 ## type Strings
 
-Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order. Set a Root's table with Root.SetStrings; a field left empty keeps its English default, so an app overrides only the entries it translates.
+Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order.
+
+radui ships translations for a core set of languages (see StringsFor), and a Root shows the one for its Locale. Root.SetStrings overrides any part of it; a field left empty keeps the locale's text, or English where radui has no translation, so an app overrides only the entries it translates.
+
+The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. A pattern that does not parse or format falls back to English.
 
 Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder it sets) are the app's own and are shown as given. A default label (a Dialog button given "", a DatePicker's first Placeholder) follows the table until the app changes it; one the app set to the very text of the default counts as unchanged and is still relabelled.
 
@@ -18373,8 +18382,7 @@ type Strings struct {
     // FindBar: the search field's placeholder and name, the replace
     // field's placeholder (Replace) and name, the buttons and toggles,
     // the bar's name, and the count shown when nothing matches or the
-    // regular expression does not compile. Counts of matches ("3 of
-    // 12", "12 matches", "2 replaced") are English for now (#268).
+    // regular expression does not compile.
     Find              string // "Find"
     Replace           string // "Replace"
     ReplaceWith       string // "Replace with"
@@ -18389,6 +18397,16 @@ type Strings struct {
     FindAndReplace    string // "Find and replace"
     NoResults         string // "No results"
     InvalidPattern    string // "Invalid pattern"
+
+    // FindBar counts, as MessageFormat patterns. FindPosition shows
+    // which match is selected: arguments current and total (numbers)
+    // and more ("+" when there are more than FindCountLimit matches,
+    // else ""). FindMatches shows how many there are when none is
+    // selected (count and more), and FindReplaced how many Replace All
+    // replaced (count).
+    FindPosition string // "{current, number} of {total, number}{more}"
+    FindMatches  string // "{count, plural, one {#{more} match} other {#{more} matches}}"
+    FindReplaced string // "{count, plural, other {# replaced}}"
 
     // The text-editing context menu of TextField, TextArea and
     // CodeEditor.
@@ -18436,6 +18454,10 @@ type Strings struct {
     Hue                  string // "Hue"
     Opacity              string // "Opacity"
     Colour               string // "Colour"
+    // SaturationBrightnessValue is the accessible description of the
+    // plane, as a MessageFormat pattern: arguments saturation and
+    // brightness, fractions from 0 to 1.
+    SaturationBrightnessValue string // "saturation {saturation, number, percent}, brightness {brightness, number, percent}"
     // Swatches is the accessible name of ColorPicker's swatch grid.
     Swatches string // "Swatches"
 
@@ -18444,6 +18466,10 @@ type Strings struct {
 
     // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
     PickADate string // "Pick a date"
+
+    // LoadingImage names the task an AsyncImage runs to load its
+    // picture (TaskOptions.Name), which a TaskView may show.
+    LoadingImage string // "Loading image"
 
     // The accessible names of a TimePicker's fields.
     Hour      string // "Hour"
@@ -18496,6 +18522,9 @@ type Strings struct {
     ShortcutConflict  string // "(conflict)"
     ShortcutUsedBy    string // "Also used by"
 
+    // TasksRunning is a TaskView's status while more than one task runs
+    // and its Text is nil, as a MessageFormat pattern: argument count.
+    TasksRunning string // "{count, plural, one {# task} other {# tasks}}"
     // Navigation: a PageStack's back button (also a Wizard's), a
     // Wizard's other buttons and its step list, and a NavView's
     // sidebar and the button that collapses it or opens it as a
@@ -18559,6 +18588,50 @@ func main() {
 
 ```
 Abbrechen Rückgängig
+```
+
+</p>
+</details>
+
+<a name="StringsFor"></a>
+### func StringsFor
+
+```go
+func StringsFor(t locale.Tag) Strings
+```
+
+StringsFor returns radui's built\-in text for locale t: the table radui ships for t's language (and script, so zh\-Hant does not get zh\-Hans), with every field it lacks in English. A language radui has no table for gives English. Regions share their language's table (pt\-PT gets pt, which is Brazilian Portuguese). An app that wants one table whatever the locale, such as English, passes it whole to Root.SetStrings: a table with no empty field hides the locale's.
+
+The tables cover de, es, fr, it, ja, nl, pl, pt, ru and zh\-Hans.
+
+<details><summary>Example</summary>
+<p>
+
+radui's own table for a locale, as a Root with that Locale shows it. The count fields are MessageFormat patterns.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	de, _ := locale.Parse("de-AT")
+	s := widget.StringsFor(de)
+	fmt.Println(s.Undo, "/", s.SelectAll)
+	fmt.Println(s.FindPosition)
+}
+```
+
+#### Output
+
+```
+Rückgängig / Alles auswählen
+{current, number} von {total, number}{more}
 ```
 
 </p>

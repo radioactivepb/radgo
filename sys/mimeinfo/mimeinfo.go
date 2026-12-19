@@ -187,16 +187,18 @@ func fallback(head []byte) string {
 }
 
 // looksText reports whether b reads as text the way GIO's
-// looks_like_text does: not empty, and no ASCII control characters other
-// than backspace and white space. Bytes of 0x80 and above count as text,
+// looks_like_text does: not empty, and no ASCII control characters (below
+// 0x20) other than backspace and GLib's white space (tab, newline, form
+// feed, carriage return; not vertical tab). DEL (0x7f) and bytes of 0x80
+// and above count as text,
 // so text in a legacy encoding (Latin-1, Shift-JIS) or UTF-8 with a stray
-// byte is text/plain, as in GIO (#551).
+// byte is text/plain, as in GIO (#551, #572).
 func looksText(b []byte) bool {
 	if len(b) == 0 {
 		return false
 	}
 	for _, c := range b {
-		if (c < 0x20 && c != '\b' && c != '\t' && c != '\n' && c != '\v' && c != '\f' && c != '\r') || c == 0x7f {
+		if c < 0x20 && c != '\b' && c != '\t' && c != '\n' && c != '\f' && c != '\r' {
 			return false
 		}
 	}

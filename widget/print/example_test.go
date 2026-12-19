@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radui-go/v2/widget"
 	"git.radon.win/radon/radui-go/v2/widget/pdfexport"
 	"git.radon.win/radon/radui-go/v2/widget/print"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Print a Markdown note through the system print dialog, keeping the
@@ -63,4 +64,18 @@ func ExampleSetup_PageSize() {
 	size, ok := s.PageSize()
 	fmt.Printf("%.0f x %.0f pt %v, Letter: %v\n", size.Width, size.Height, ok, pdf.Letter)
 	// Output: 792 x 612 pt true, Letter: {612 792}
+}
+
+// Open the print dialog over the app's window: name the window on the
+// UI goroutine, then print from a goroutine of its own.
+func ExampleParentOf() {
+	var win *window.Window // the app's window, from App.NewWindow
+	parent := print.ParentOf(win)
+	go func() {
+		view := widget.NewMarkdownView("# Notes\n")
+		_, err := print.Widget(context.Background(), view, &print.Options{Parent: parent})
+		if err != nil && !errors.Is(err, print.ErrCancelled) {
+			fmt.Println(err) // in an app: post it back to the UI goroutine
+		}
+	}()
 }

@@ -13,9 +13,9 @@ import (
 	"git.radon.win/radon/radlib-go/v2/sys/portal"
 )
 
-// run shows the portal's print dialog, has write make the document once
-// the user has chosen, and prints it with the dialog's setup.
-func run(ctx context.Context, opt *Options, write func(*Setup, io.Writer) error) (*Setup, error) {
+// run shows the portal's print dialog, has j.write make the document
+// once the user has chosen, and prints it with the dialog's setup.
+func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 	var o Options
 	if opt != nil {
 		o = *opt
@@ -42,7 +42,7 @@ func run(ctx context.Context, opt *Options, write func(*Setup, io.Writer) error)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	doc, err := tempPDF(func(w io.Writer) error { return write(setup, w) })
+	doc, err := tempPDF(func(w io.Writer) error { return j.write(setup, w) })
 	if err != nil {
 		return nil, fmt.Errorf("print: %w", err)
 	}

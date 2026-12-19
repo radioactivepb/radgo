@@ -318,3 +318,41 @@ func TestSuggestFollowsScroll(t *testing.T) {
 		t.Fatalf("list at y %v after scrolling 10, was %v", y, y0)
 	}
 }
+
+// TestComboHoverEnter: a suggestion list that opens under a resting
+// pointer highlights no row, so Enter takes the typed text (#295).
+func TestComboHoverEnter(t *testing.T) {
+	var got []string
+	c, r, _ := comboFixture(t, &got)
+	fr := c.field.WindowRect()
+	move(r, fr.X+40, fr.Y+fr.H+50) // the pointer rests where the list will open
+	r.Frame()
+	typeText(r, "ap") // a paste, or typing: no pointer event follows
+	r.Frame()
+	if c.field.sug.sel != -1 {
+		t.Errorf("row %d highlighted without a pointer move", c.field.sug.sel)
+	}
+	submitted := ""
+	c.field.OnSubmit = func(s string) { submitted = s }
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "ap" || submitted != "ap" {
+		t.Errorf("Enter gave text %q, submitted %q; want the typed \"ap\"", c.Text(), submitted)
+	}
+}
+
+// TestComboHoverMoveHighlights: once the pointer moves over the open
+// list, the row under it is highlighted (#295).
+func TestComboHoverMoveHighlights(t *testing.T) {
+	var got []string
+	c, r, _ := comboFixture(t, &got)
+	fr := c.field.WindowRect()
+	move(r, fr.X+40, fr.Y+fr.H+50)
+	r.Frame()
+	typeText(r, "ap")
+	r.Frame()
+	move(r, fr.X+41, fr.Y+fr.H+50)
+	r.Frame()
+	if c.field.sug.sel < 0 {
+		t.Errorf("no row highlighted after the pointer moved over the list")
+	}
+}

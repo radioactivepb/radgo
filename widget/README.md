@@ -21703,7 +21703,7 @@ TimePicker is a field for a time of day: hour and minute (and, with Seconds, sec
 
 It is one Tab stop. Left and Right choose a field, Up and Down step it (wrapping, without carrying into the next field), Home and End go to its first and last value, and typing digits sets it, moving on once the field is full; a letter picks AM or PM by its first letter. A click chooses the field under the pointer; the arrow buttons at the end, and the scroll wheel while focused, step the chosen field.
 
-The time keeps the date, location and sub\-second part it was given (NewTimePicker, SetTime); only the hour, minute and second change. On a day when the clock jumps (a daylight saving change), a time that does not exist is moved as time.Date moves it.
+The time keeps the date, location and sub\-second part it was given (NewTimePicker, SetTime); only the hour, minute and second change. On a day when the clock jumps (a daylight saving change), a time that does not exist is moved as time.Date moves it; stepping skips the missing hour, so a step always changes the time shown.
 
 In a right\-to\-left layout (Base.Direction) the time is laid out right to left, Left and Right still follow the screen, and the arrows are at the left. To screen readers it is a group (named by Label, or a form label) of spin buttons, one per field, named by Strings.Hour, Minute, Second and DayPeriod; the chosen one has the focus.
 

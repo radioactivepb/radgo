@@ -47,6 +47,11 @@ type suggestState struct {
 	pop   *suggestPopup
 	layer *Layer
 	root  *Root // the Root the layer is pushed on
+	// rest is where the pointer was when the list was last shown: a
+	// row is highlighted only once the pointer moves away from it, so
+	// a list that opens under a resting pointer highlights nothing.
+	rest    gfx.Point
+	resting bool // the pointer has not moved since the list was shown
 	// quiet is set while the field changes its own text (SetText,
 	// Replace, a pick), which asks for no suggestions.
 	quiet bool
@@ -90,6 +95,7 @@ func (f *TextField) showSuggest(items []Suggestion, sel int) {
 	s.items = items
 	s.top = 0
 	s.setSel(max(-1, min(sel, len(items)-1)))
+	s.rest, s.resting = r.Pointer(), true
 	if s.layer == nil {
 		s.pop = &suggestPopup{f: f}
 		// An overlay inside the window: it never takes the keyboard,
@@ -389,8 +395,10 @@ func (p *suggestPopup) Paint(pt *Painter) {
 	}
 }
 
-// Event highlights the row under the pointer, picks one on a left
-// click and scrolls with the wheel (Widget).
+// Event highlights the row under the pointer once the pointer moves,
+// picks one on a left click and scrolls with the wheel (Widget). A list
+// that opens under a pointer that does not move highlights nothing, so
+// Enter still takes the typed text.
 func (p *suggestPopup) Event(e Event) bool {
 	pe, ok := e.(*PointerEvent)
 	if !ok {
@@ -398,7 +406,11 @@ func (p *suggestPopup) Event(e Event) bool {
 	}
 	s := &p.f.sug
 	switch pe.Kind {
-	case PointerMove, PointerEnter:
+	case PointerMove:
+		if r := s.root; s.resting && r != nil && r.Pointer() == s.rest {
+			return true // the list opened under a resting pointer
+		}
+		s.resting = false
 		if i := p.rowAt(pe.Pos); i >= 0 && i != s.sel {
 			s.setSel(i)
 			p.f.accessChanged()

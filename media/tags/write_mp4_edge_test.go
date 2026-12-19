@@ -213,8 +213,12 @@ func TestTagsWriteMP4LargeFree(t *testing.T) {
 			t.Fatalf("%d: %d edits, in place %v", c.size, len(pl.edits), pl.inPlace())
 		}
 		e := pl.edits[0]
-		if e.off != int64(top["moov"][0]) || len(e.data) > 64<<10 {
+		// When moov shrinks, the old moov's tail is zeroed (#574).
+		if e.off != int64(top["moov"][0]) || len(e.data) > 64<<10 && !c.fewer || c.fewer && len(e.data) > len(moov)+64 {
 			t.Fatalf("%d: edit of %d bytes at %d", c.size, len(e.data), e.off)
+		}
+		if c.fewer && bytes.Contains(e.data, bytes.Repeat([]byte{'c'}, 1000)) {
+			t.Fatalf("%d: removed comment kept", c.size)
 		}
 		// The file with the edit: the same boxes, the media data where
 		// it was and the chunk offsets unchanged.

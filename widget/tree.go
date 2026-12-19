@@ -69,6 +69,11 @@ type Tree[N comparable] struct {
 	expanded map[N]bool
 	flat     []treeRow[N]
 	indent   float64
+	// In a TreeTable: colStart returns where the tree column starts,
+	// laid out left to right, and rowsChanged is called after the rows
+	// were rebuilt.
+	colStart    func() float64
+	rowsChanged func()
 }
 
 type treeRow[N comparable] struct {
@@ -166,6 +171,9 @@ func (t *Tree[N]) Refresh() {
 		}
 	}
 	t.List.SetCount(len(t.flat))
+	if t.rowsChanged != nil {
+		t.rowsChanged()
+	}
 }
 
 func (t *Tree[N]) hasKids(n N) bool {
@@ -306,11 +314,17 @@ func (t *Tree[N]) SetExpanded(n N, open bool) {
 func (t *Tree[N]) Attached() {
 	t.flatten()
 	t.List.SetCount(len(t.flat))
+	if t.rowsChanged != nil {
+		t.rowsChanged()
+	}
 }
 
 // paintRow draws row i, laid out left to right from the indent and
 // mirrored within r in a right-to-left tree.
 func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
+	if i >= len(t.flat) {
+		return
+	}
 	th := p.Theme
 	row := t.flat[i]
 	rtl := t.rtl()
@@ -390,6 +404,9 @@ func (t *Tree[N]) Event(e Event) bool {
 				px := e.Pos.X
 				if t.rtl() {
 					px = t.rect.W - px // the arrow, mirrored
+				}
+				if t.colStart != nil {
+					px -= t.colStart() // the tree column of a TreeTable
 				}
 				if row.kids && (e.Clicks == 2 || (px >= x0 && px < x0+18)) {
 					if e.Clicks != 2 {

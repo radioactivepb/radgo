@@ -45,6 +45,20 @@
 // Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway
 // headless), untested on Windows and macOS.
 //
+// For an app's navigation shell, NavView is a sidebar of destinations
+// (icons, labels, badges, sections) that shows each one's page and
+// collapses to icons or a drawer when narrow; PageStack pushes and pops
+// drill-down pages under a back button and title; Wizard leads through
+// steps with Back, Next and Finish, full-window or in a dialog
+// (Root.ShowWizard).
+//
+// A document-based app (an editor, notes, an image editor) hands its
+// file side to a DocumentController: the file path and modified state
+// in the window title, "Save changes?" before the document is replaced
+// or the window closes (Root.OnClose = doc.MayClose), Open and Save As
+// through the desktop's file dialogs, recent-files lists, and files
+// opened from a second launch.
+//
 // A CommandPalette (Root.ShowCommandPalette) is a searchable list of
 // commands for "run any command"; MenuBar.Commands builds its commands
 // from the app's menus.
@@ -143,7 +157,8 @@
 // mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes,
 // Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
 // SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb,
-// Chip, Badge, SegmentedControl and Avatar's status dot are mirrored
+// Chip, Badge, SegmentedControl, Avatar's status dot, NavView's
+// sidebar, PageStack's back arrow and Wizard's steps are mirrored
 // too. Scroll bars are at the left, and a
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the
@@ -321,7 +336,7 @@
 // (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected,
 // Slider.BindValue, SpinBox.BindValue, TextField.BindText,
 // TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem,
-// SegmentedControl.BindSelected, Tabs.BindSelected,
+// SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected,
 // Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor,
 // ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition,
 // VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying,
@@ -343,6 +358,21 @@
 // widgets, belong to the UI goroutine: other goroutines change one with
 // Value.PostSet, which goes through Root.Post and keeps only the latest
 // of the updates waiting.
+//
+// # Animation
+//
+// Root.Animate calls a function every displayed frame; Root.Tween is
+// the timed form on top of it: it calls a function with the eased
+// progress, from 0 to exactly 1, over a duration. Easing curves are
+// Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's
+// cubic-bezier); Lerp, LerpRect and Mix move a number, a rectangle
+// and a colour part of the way. Setting Root.Transitions (off by
+// default) plays the built-in transitions: Tabs fade the new page in,
+// an Expander slides open and closed, and toasts slide in. They change
+// only what is drawn: Tabs.Selected, Expander.Expanded and what is
+// hidden for focus and accessibility change at once (except that a
+// closing Expander's content stays until the slide ends). Experimental
+// (2.1): tested offscreen only, not yet on a real desktop.
 //
 // # Zero values
 //

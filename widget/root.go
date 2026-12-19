@@ -225,6 +225,15 @@ type Root struct {
 	// them. It is on by default; turn it off to draw them inside the
 	// window.
 	NativePopups bool
+	// Transitions plays the built-in transitions: Tabs fade between
+	// pages, an Expander slides open and closed, and toasts slide in.
+	// It is off by default, so a change shows in the next frame as
+	// before; the state they report (Tabs.Selected, Expander.Expanded)
+	// changes at once either way. Root.Tween is the helper for an app's
+	// own animations.
+	//
+	// Experimental (2.1): may change in a minor release.
+	Transitions bool
 
 	host      Host
 	toasts    *toastStack
@@ -368,7 +377,9 @@ type Root struct {
 	retired bool        // its App's loop has let go of it; guarded by postMu
 	strings *Strings    // SetStrings as given; nil means none
 	strTab  *Strings    // Strings' result: strings over the locale's table; nil until asked
-	dir     Direction   // SetDirection; DirInherit means DirLTR
+	// stringsHooks run after SetStrings (a DocumentController's title).
+	stringsHooks []func()
+	dir          Direction // SetDirection; DirInherit means DirLTR
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be
@@ -509,7 +520,6 @@ func (r *Root) SetLocale(t locale.Tag) {
 	r.locale = &t
 	r.strTab = nil
 	r.notifyStrings()
-	r.relayoutAll()
 }
 
 // Content returns the widget tree set by SetContent, or nil.
@@ -1840,8 +1850,19 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 		p.dir = b.Direction()
 		defer func() { p.dir = saved }()
 	}
-	p.Translate(b.rect.X, b.rect.Y)
-	local := gfx.Rect{X: clip.X - b.rect.X, Y: clip.Y - b.rect.Y, W: clip.W, H: clip.H}
+	p.Translate(b.rect.X+b.shift.X, b.rect.Y+b.shift.Y)
+	local := gfx.Rect{X: clip.X - b.rect.X - b.shift.X, Y: clip.Y - b.rect.Y - b.shift.Y, W: clip.W, H: clip.H}
+	if b.fade > 0 {
+		// A transition's fade: the subtree is drawn into a layer that
+		// is blended in at 1-fade. The layer is popped by the Restore
+		// below.
+		if b.fade >= 1 {
+			p.Restore()
+			return
+		}
+		p.Canvas.SaveLayer(1-b.fade, gfx.SrcOver)
+		defer p.Restore()
+	}
 	w.Paint(p)
 	if b.clip {
 		p.Clip(b.Bounds())

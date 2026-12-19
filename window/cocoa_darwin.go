@@ -610,6 +610,9 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
+	if o.CustomTitleBar {
+		customTitleStyle(win) // cocoatitlebar_darwin.go
+	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
 		win.Send("setContentMinSize:", darwin.Size{W: float64(max(o.MinWidth, 1)), H: float64(max(o.MinHeight, 1))})
 	}
@@ -737,6 +740,9 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	if pressed {
 		if !inside {
 			return // the title bar or a resize edge: AppKit's
+		}
+		if cw.titleBarPress(ev, typ, x, y) {
+			return
 		}
 		cw.held = append(cw.held, btn)
 		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})

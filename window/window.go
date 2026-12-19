@@ -51,6 +51,35 @@ type Options struct {
 	// menu. It has no effect on other platforms, where no key closes a
 	// window by itself.
 	HandleCloseKey bool
+	// CustomTitleBar opens the window without the system's title bar,
+	// for an app that draws its own in the top of its content (tabs,
+	// a search field or account controls beside the window buttons, as
+	// in a GNOME header bar); package widget's TitleBar is one. The
+	// window keeps its resize borders and, where the platform draws
+	// one, its shadow. SetTitleBarAreas says which parts of the content
+	// move the window, and SystemButtons where the platform's own
+	// window buttons stay (macOS).
+	//
+	// Per platform: Wayland asks for client-side decorations
+	// (xdg-decoration) and draws only the resize border and shadow,
+	// moving, resizing and showing the window menu with xdg_toplevel
+	// requests (a compositor that insists on server-side decorations
+	// still draws its title bar); X11 sets _MOTIF_WM_HINTS for no
+	// decorations, so the window manager draws no frame, border or
+	// shadow, and the window resizes from a 6-pixel band inside its
+	// edges and moves with _NET_WM_MOVERESIZE (the window menu is
+	// _GTK_SHOW_WINDOW_MENU, which only some window managers answer);
+	// Windows extends the content over the caption with WM_NCCALCSIZE
+	// and answers WM_NCHITTEST (HTCAPTION, HTMAXBUTTON for Snap
+	// Layouts, and the top resize edge); macOS uses a full-size content
+	// view with a transparent, titleless title bar and keeps the
+	// traffic-light buttons. It is ignored for popups.
+	//
+	// Experimental: new in 2.1; checked on Wayland against a fake
+	// compositor and on X11 against Xvfb (no window manager, so moves
+	// and resizes are only seen as requests); Windows, macOS, real
+	// compositors and window managers are untested.
+	CustomTitleBar bool
 	// NoTouchEmulation stops touch and pen input from also being
 	// reported as pointer and button events (see TouchEvent and
 	// PenEvent), for apps that handle TouchEvent and PenEvent
@@ -133,7 +162,7 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	if o.Height <= 0 {
 		o.Height = 480
 	}
-	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title,
+	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
@@ -270,6 +299,8 @@ type Window struct {
 	closed        bool
 	hidden        bool // by Hide
 	state         WindowState
+	customTitle   bool           // Options.CustomTitleBar
+	titleAreas    []TitleBarArea // from SetTitleBarAreas
 	frameReady    bool
 	// minW to maxH are the size limits (logical, 0 none), from Options,
 	// SetMinSize and SetMaxSize.

@@ -28,6 +28,11 @@ type Strings struct {
 	// Banner and a FindBar. Cancel is also a TaskView's Cancel button.
 	Close string // "Close"
 
+	// A TitleBar's window buttons (Close is its close button).
+	Minimize string // "Minimize"
+	Maximize string // "Maximize"
+	Restore  string // "Restore"
+
 	// More is the accessible name of a Toolbar's overflow button and of
 	// a Breadcrumb's more button (when its MoreLabel is empty).
 	More string // "More"
@@ -166,6 +171,9 @@ var englishStrings = Strings{
 	Cancel:               "Cancel",
 	Close:                "Close",
 	More:                 "More",
+	Minimize:             "Minimize",
+	Maximize:             "Maximize",
+	Restore:              "Restore",
 	Remove:               "Remove",
 	BannerInformation:    "Information",
 	BannerWarning:        "Warning",

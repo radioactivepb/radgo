@@ -51,6 +51,9 @@ type printFake struct {
 	cancel  string // "PreparePrint" or "Print": answer that call with cancelled
 	noPrint bool   // answer the Print interface with UnknownMethod
 	page    map[string]any
+	// onPrepare, if set, runs while PreparePrint's dialog "shows",
+	// before the fake answers it.
+	onPrepare func()
 }
 
 // printFakeStart starts a private bus, a fake portal on it and a
@@ -128,6 +131,12 @@ func (f *printFake) serve() {
 		sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
 		handle := printFakePath + "/request/" + sender + "/" + token
 		f.bus.ReplyValues(m, "o", handle)
+		f.mu.Lock()
+		onPrepare := f.onPrepare
+		f.mu.Unlock()
+		if onPrepare != nil && m.Member == "PreparePrint" {
+			onPrepare()
+		}
 		code, res := uint32(0), map[string]any{}
 		switch {
 		case cancel == m.Member:
@@ -329,6 +338,33 @@ func TestPrintContext(t *testing.T) {
 	}
 	if n := len(f.printCalls()); n != 0 {
 		t.Errorf("%d portal calls after the context ended", n)
+	}
+}
+
+// A context that ends while the dialog shows ends the call with its
+// error, whether the portal's answer or the context comes first: the
+// document is not read and nothing is printed, even when the user
+// chose Print or Cancel.
+func TestPrintContextDuringDialog(t *testing.T) {
+	for _, cancelled := range []string{"", "PreparePrint"} {
+		f := printFakeStart(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		f.mu.Lock()
+		f.onPrepare, f.cancel = cancel, cancelled
+		f.mu.Unlock()
+		read := false
+		_, err := PDF(ctx, printReadFunc(func([]byte) (int, error) { read = true; return 0, io.EOF }), nil)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("answer %q: err %v, want context.Canceled", cancelled, err)
+		}
+		if read {
+			t.Errorf("answer %q: the document was read after the context ended", cancelled)
+		}
+		for _, c := range f.printCalls() {
+			if c.member == "Print" {
+				t.Errorf("answer %q: printed after the context ended", cancelled)
+			}
+		}
 	}
 }
 

@@ -93,7 +93,9 @@
 // log, must reopen it on Write rather than keep reading the old file.
 //
 // A rename of a file that existed before the burst keeps its pair: Rename
-// for the old name and Create with From for the new one. A directory that
+// for the old name and Create with From for the new one, also when it went
+// through other names in the burst (a to b to c gives Rename a and Create c
+// from a; a to b and back to a is one Write for a). A directory that
 // is replaced, or a file replaced by a directory or the other way round, is
 // reported as the removal and the Create. Events for different paths are
 // delivered in the order in which those paths became quiet. At most 16384

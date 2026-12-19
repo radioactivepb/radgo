@@ -37,7 +37,7 @@ type pend struct {
 	endOp    Op     // Remove or Rename, while !exists
 	op       Op     // Write and Chmod seen since it was (re)created or since the burst began
 	isDir    bool   // latest IsDir
-	from     string // From of the Create that made the current file
+	from     string // From of the Create that made the current (or, once renamed away, the last) file
 	fromIgn  bool   // from is ignored
 	viaTemp  bool   // the current file was renamed from a path born in this burst
 	ignored  bool   // Ignore drops its events
@@ -94,9 +94,17 @@ func (d *debouncer) add(ev Event, ignored, fromIgn bool) {
 		p.exists, p.isDir = true, ev.IsDir
 		p.from, p.fromIgn, p.viaTemp = ev.From, fromIgn, false
 		if src := d.byName[ev.From]; ev.From != "" && src != nil && src.born && !src.exists {
-			// The "write a temporary file, rename it over the target"
-			// save: src was created in this burst and renamed here.
-			p.from, p.fromIgn, p.viaTemp = "", false, true
+			if src.from != "" && src.from != ev.Name {
+				// src was itself renamed here from a path that existed
+				// before the burst (a->b->c): the pair is that path's
+				// (#569).
+				p.from, p.fromIgn = src.from, src.fromIgn
+			} else {
+				// The "write a temporary file, rename it over the
+				// target" save: src was created in this burst and
+				// renamed here. (Or a->b->a: a was changed.)
+				p.from, p.fromIgn, p.viaTemp = "", false, true
+			}
 		}
 	case ev.Op&(Remove|Rename) != 0:
 		if first {
@@ -107,7 +115,10 @@ func (d *debouncer) add(ev Event, ignored, fromIgn bool) {
 		if ev.Op&Remove != 0 {
 			p.endOp = Remove
 		}
-		p.op, p.from, p.fromIgn, p.viaTemp = 0, "", false, false
+		p.op, p.viaTemp = 0, false
+		if ev.Op&Remove != 0 {
+			p.from, p.fromIgn = "", false
+		} // renamed away: keep from, for a Create renamed from here
 	default:
 		if first {
 			p.wasDir = ev.IsDir

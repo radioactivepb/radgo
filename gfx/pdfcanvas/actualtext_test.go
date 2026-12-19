@@ -41,9 +41,10 @@ func requireFonts() bool {
 	return err == nil && v
 }
 
-// TestDrawGlyphsMixedFontText draws runs that mix a primary font with
-// fallback fonts and checks the page text holds each character once:
-// the text of one font's glyphs must not repeat in another's.
+// TestDrawGlyphsMixedFontText draws runs that need fallback fonts, mixed
+// with the primary font or not, and checks the page text holds each
+// character once: the text of one font's glyphs must not repeat in
+// another's.
 func TestDrawGlyphsMixedFontText(t *testing.T) {
 	fonts, err := text.SystemFonts(400)
 	if err != nil || len(fonts) == 0 {
@@ -60,7 +61,12 @@ func TestDrawGlyphsMixedFontText(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := face.Shape(tc.src, tc.rtl)
-			if !mixedFonts(run) {
+			// One fallback font may draw the whole run, as on macOS,
+			// where the primary Helvetica Neue has neither Hebrew nor
+			// CJK and Arial Unicode MS has both (#325). The text check
+			// holds for that run too; only a run all in the primary
+			// font tests nothing here.
+			if !mixedFonts(run) && run.Glyphs[0].Font == fonts[0] {
 				needFont(t, "no fallback font for %q: the primary font draws the whole run", tc.src)
 			}
 			var buf bytes.Buffer

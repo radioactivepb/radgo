@@ -35,6 +35,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -131,9 +132,10 @@ func isolatedEnv(dir string) map[string]string {
 	}
 	// A relative WAYLAND_DISPLAY names a socket in the runtime directory
 	// this replaces: keep pointing at the compositor the person started
-	// (#288).
-	if wd, rt := os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"); os.Getenv(E2EEnv) != "" && wd != "" && !filepath.IsAbs(wd) && rt != "" {
-		env["WAYLAND_DISPLAY"] = filepath.Join(rt, wd)
+	// (#288). A Wayland socket is a Unix path, so path, not filepath:
+	// filepath would use backslashes on Windows (#323).
+	if wd, rt := os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"); os.Getenv(E2EEnv) != "" && wd != "" && !path.IsAbs(wd) && rt != "" {
+		env["WAYLAND_DISPLAY"] = path.Join(rt, wd)
 	}
 	return env
 }
@@ -287,7 +289,6 @@ func IsolatedRun(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "testutil:", err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
 	env := isolatedEnv(dir)
 	maps.Copy(env, localeEnv)
 	for k, v := range env {
@@ -297,7 +298,21 @@ func IsolatedRun(m *testing.M) int {
 			os.Setenv(k, v)
 		}
 	}
-	return m.Run()
+	code := m.Run()
+	// Under -v, say that the tests returned and how the teardown went:
+	// go test prints no exit status when the binary wrote output, so a
+	// binary that dies after its last test shows only FAIL (#324). These
+	// lines tell a death inside m.Run (neither printed) from one in the
+	// teardown or at exit.
+	err = os.RemoveAll(dir)
+	if testing.Verbose() {
+		fmt.Fprintf(os.Stderr, "testutil: m.Run returned %d\n", code)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "testutil: removing the runtime directory:", err)
+		}
+		fmt.Fprintf(os.Stderr, "testutil: exiting with %d\n", code)
+	}
+	return code
 }
 
 // localeEnv is the fixed locale IsolatedMain sets, an empty value

@@ -7,8 +7,15 @@ desk = pyatspi.Registry.getDesktop(0)
 apps = [desk.getChildAtIndex(i) for i in range(desk.childCount)]
 app = [a for a in apps if a is not None and a.name == "pyatspi test"][0]
 
+# Newer at-spi2 (Fedora 45) names ROLE_PUSH_BUTTON "button" where older
+# releases say "push button"; the role is the same, so name it by value.
+ROLE_NAMES = {pyatspi.ROLE_PUSH_BUTTON: "push button"}
+
+def role_name(o):
+    return ROLE_NAMES.get(o.getRole(), o.getRoleName())
+
 def walk(o, depth):
-    line = "  " * depth + o.getRoleName() + " " + repr(o.name)
+    line = "  " * depth + role_name(o) + " " + repr(o.name)
     if o.getRole() != pyatspi.ROLE_APPLICATION:
         e = o.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
         line += " %d,%d,%d,%d" % (e.x, e.y, e.width, e.height)

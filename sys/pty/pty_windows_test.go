@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -128,6 +129,45 @@ func TestConPTYRejects(t *testing.T) {
 	}
 	if err := SetSize(os.Stdout, Winsize{Col: 80, Row: 24}); !errors.Is(err, os.ErrInvalid) {
 		t.Errorf("SetSize on a non-controller: %v, want os.ErrInvalid", err)
+	}
+	for _, f := range []uint32{createNewConsole, detachedProcess, createNoWindow} {
+		c := exec.Command(cmd, "/c", "echo")
+		c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: f}
+		if _, err := Start(c, nil); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("Start with CreationFlags %#x: %v, want ErrUnsupported", f, err)
+		}
+	}
+}
+
+func TestConPTYOwnerOnlyPipe(t *testing.T) {
+	sa, free, err := ownerOnly()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free()
+	if sa.SecurityDescriptor == 0 || sa.Length == 0 {
+		t.Fatalf("ownerOnly = %+v", sa)
+	}
+	srv, cli, _, err := pipePair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	syscall.CloseHandle(cli)
+	syscall.CloseHandle(srv)
+}
+
+func TestConPTYHresult(t *testing.T) {
+	if err := hresult("X", 0, nil); err != nil {
+		t.Errorf("S_OK: %v", err)
+	}
+	// E_FAIL, with high bits set as a 64-bit register might hold.
+	err := hresult("X", uintptr(0x80004005)|^uintptr(0xffffffff), nil)
+	if err == nil || !strings.Contains(err.Error(), "HRESULT 0x80004005") {
+		t.Errorf("E_FAIL: %v", err)
+	}
+	// HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED).
+	if err := hresult("X", 0x80070005, nil); !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+		t.Errorf("E_ACCESSDENIED: %v", err)
 	}
 }
 

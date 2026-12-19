@@ -96,10 +96,10 @@ func (db *DB) Check() error {
 		if err != nil {
 			return err
 		}
-		if len(v) != 8 {
-			return fmt.Errorf("kv: catalog entry %q has a bad root", k)
+		root, _, err := decodeCatalog(string(k), v)
+		if err != nil {
+			return err
 		}
-		root := pgid(le64(v))
 		if err := walk(root, "bucket "+string(k), nil, nil, 0); err != nil {
 			return err
 		}

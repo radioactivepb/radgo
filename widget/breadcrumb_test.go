@@ -361,11 +361,12 @@ func TestBreadcrumbAccess(t *testing.T) {
 	if r.Focus() != b || tree.Focus != more.ID {
 		t.Errorf("focus request: focus %T, tree focus %x want %x", r.Focus(), tree.Focus, more.ID)
 	}
-	// While editing, the field stands in for the links.
+	// While editing, the field stands in for the links, named after
+	// the bar (#300).
 	b.Editable = true
 	b.Edit()
 	tree = r.AccessTree("w")
-	if find(tree, a11y.RoleLink, "widget") != nil || find(tree, a11y.RoleTextField, "") == nil {
+	if find(tree, a11y.RoleLink, "widget") != nil || find(tree, a11y.RoleTextField, "Location") == nil {
 		t.Errorf("editing tree\n%s", dump(tree))
 	}
 }
@@ -384,4 +385,33 @@ func TestBreadcrumbEmpty(t *testing.T) {
 		t.Errorf("empty bar tree\n%s", dump(tree))
 	}
 	frameOf(r, r.host.(*testHost))
+}
+
+// TestBreadcrumbFieldName: the text field of an editing Breadcrumb is
+// named by EditLabel, else the bar's Label, else Strings.Location
+// (#300).
+func TestBreadcrumbFieldName(t *testing.T) {
+	for _, c := range []struct{ label, edit, want string }{
+		{"Location", "", "Location"},
+		{"Path", "Folder path", "Folder path"},
+		{"", "", "Location"},
+	} {
+		bc := NewBreadcrumb("Home", "Documents")
+		bc.Editable = true
+		bc.Label = c.label
+		bc.EditLabel = c.edit
+		r, _ := newTestRoot(t, 300, 100, Column(bc))
+		r.Frame()
+		bc.Edit()
+		r.Frame()
+		tree := r.AccessTree("t")
+		for _, p := range a11y.Check(tree) {
+			if c.label != "" { // a bar without a name is flagged on its own
+				t.Errorf("%+v while editing: %v", c, p)
+			}
+		}
+		if bc.field == nil || bc.field.Label != c.want {
+			t.Errorf("%+v: field name %q, want %q", c, bc.field.Label, c.want)
+		}
+	}
 }

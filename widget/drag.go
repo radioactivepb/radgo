@@ -37,9 +37,11 @@ type Drag struct {
 	// Source is the widget the drag started from (for a Tree, the Tree);
 	// nil for a drag from another application.
 	Source Widget
-	// Items is what is dragged, for targets in this process: the views
-	// set the dragged indices ([]int: rows or tiles) when OnDragStart
-	// leaves it nil; set it to your own values (the nodes, the tracks).
+	// Items is what is dragged, for targets in this process. When
+	// OnDragStart leaves it nil the views set it: List and GridView to
+	// the dragged indices ([]int: rows or tiles), ListOf to the dragged
+	// items ([]T) and Tree (so TreeTable) to the dragged nodes ([]N).
+	// Set it to your own values (the tracks, the files) otherwise.
 	Items any
 	// Count is how many items are dragged, shown on the drag image when
 	// over 1; the views set it.

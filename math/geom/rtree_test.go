@@ -343,3 +343,82 @@ func TestRTreeHeightAfterMassDelete(t *testing.T) {
 		}
 	}
 }
+
+// insertAndCount inserts box n times and checks that Len and All agree
+// on n and that Search over the box finds every entry (#550).
+func insertAndCount(t *testing.T, boxes []Rect) {
+	t.Helper()
+	var tr RTree[int]
+	for i, b := range boxes {
+		if !tr.Insert(b, i) {
+			t.Fatalf("Insert(%v) refused", b)
+		}
+	}
+	n := 0
+	for range tr.All() {
+		n++
+	}
+	if n != len(boxes) || tr.Len() != len(boxes) {
+		t.Errorf("inserted %d, Len %d, All yields %d", len(boxes), tr.Len(), n)
+	}
+	for i, b := range boxes {
+		found := false
+		for _, v := range tr.Search(b) {
+			if v == i {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("entry %d (%v) not found by Search", i, b)
+			return
+		}
+	}
+}
+
+func repeatBox(b Rect, n int) []Rect {
+	out := make([]Rect, n)
+	for i := range out {
+		out[i] = b
+	}
+	return out
+}
+
+// TestRTreeAreaOverflow: boxes whose area is +Inf must not be lost in a
+// split (#550).
+func TestRTreeAreaOverflow(t *testing.T) {
+	insertAndCount(t, repeatBox(Rect{Point{-1e200, -1e200}, Point{1e200, 1e200}}, 40))
+}
+
+// TestRTreeFlatWide: a flat box wider than MaxFloat64 made Dx +Inf and
+// the split panic (#550).
+func TestRTreeFlatWide(t *testing.T) {
+	insertAndCount(t, repeatBox(Rect{Point{-1e308, 5}, Point{1e308, 5}}, 40))
+}
+
+// TestRTreeExtremeRandom mixes ordinary boxes with boxes at the limits of
+// float64 and checks that nothing is lost (#550).
+func TestRTreeExtremeRandom(t *testing.T) {
+	r := rand.New(rand.NewPCG(550, 1))
+	coord := func() float64 {
+		switch r.IntN(4) {
+		case 0:
+			return (r.Float64()*2 - 1) * math.MaxFloat64
+		case 1:
+			return (r.Float64()*2 - 1) * 1e200
+		default:
+			return (r.Float64()*2 - 1) * 100
+		}
+	}
+	for round := 0; round < 20; round++ {
+		boxes := make([]Rect, 300)
+		for i := range boxes {
+			x0, x1, y0, y1 := coord(), coord(), coord(), coord()
+			if r.IntN(5) == 0 {
+				y1 = y0 // flat
+			}
+			boxes[i] = Rect{Point{min(x0, x1), min(y0, y1)}, Point{max(x0, x1), max(y0, y1)}}
+		}
+		insertAndCount(t, boxes)
+	}
+}

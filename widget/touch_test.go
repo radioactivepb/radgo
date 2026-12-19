@@ -238,3 +238,76 @@ func TestTouchCancelDoesNotClick(t *testing.T) {
 		t.Errorf("a tap after the cancel clicked %d times, want 1", clicked[0])
 	}
 }
+
+// TestLostTouchUpKillsLeftClicks: a finger whose TouchUp never comes
+// (its popup window closed under it) does not leave the Root dropping
+// later taps and mouse clicks (#302).
+func TestLostTouchUpKillsLeftClicks(t *testing.T) {
+	clicked := make([]int, 20)
+	r, _ := newTestRoot(t, 200, 300, tallButtons(clicked))
+	f := &fingers{r: r}
+	f.down_(1, 20, 20) // finger 1 goes down (emulated press too) ...
+	// ... and its TouchUp is lost. Later a second finger taps button 2.
+	g := &fingers{r: r}
+	g.down_(2, 20, 120)
+	g.up(2, 20, 120)
+	// And then the mouse clicks button 3.
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: 20, Y: 170})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 20, Y: 170})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: 20, Y: 170})
+	if clicked[2] != 1 {
+		t.Errorf("tap after a lost TouchUp: clicked %v, want button 2 once", clicked[:4])
+	}
+	if clicked[3] != 1 {
+		t.Errorf("mouse click after a lost TouchUp: clicked %v, want button 3 once", clicked[:4])
+	}
+	if clicked[0] != 0 {
+		t.Errorf("the lost finger's press clicked: %v", clicked[:4])
+	}
+	if tt := &r.touch; len(tt.pts) != 0 || tt.emu || tt.claimed {
+		t.Errorf("state afterwards: pts=%d emu=%v claimed=%v", len(tt.pts), tt.emu, tt.claimed)
+	}
+}
+
+// TestMouseNotDroppedWhileFingerStuck: while a claimed finger is (or
+// seems) down, the mouse elsewhere still clicks (#302).
+func TestMouseNotDroppedWhileFingerStuck(t *testing.T) {
+	clicked := make([]int, 20)
+	r, _ := newTestRoot(t, 200, 300, tallButtons(clicked))
+	f := &fingers{r: r}
+	f.down_(1, 20, 200)
+	for y := 190.0; y >= 150; y -= 10 {
+		f.move(1, 20, y) // pans: the finger is claimed; its TouchUp is lost
+	}
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: 30, Y: 20})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 30, Y: 20})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: 30, Y: 20})
+	n := 0
+	for _, c := range clicked {
+		n += c
+	}
+	if n != 1 {
+		t.Errorf("mouse click with a stuck claimed finger: clicked %v, want one", clicked)
+	}
+}
+
+// TestHoverSticksAfterPan: after a pan the window's emulated
+// PointerLeave goes through, so nothing stays hovered (#306).
+func TestHoverSticksAfterPan(t *testing.T) {
+	clicked := make([]int, 20)
+	r, _ := newTestRoot(t, 200, 300, tallButtons(clicked))
+	f := &fingers{r: r}
+	f.down_(1, 20, 200)
+	for y := 190.0; y >= 100; y -= 10 {
+		f.move(1, 20, y)
+	}
+	f.up(1, 20, 100)
+	if len(r.hover) != 0 {
+		t.Errorf("after the finger lifted, %d widgets are still hovered, innermost %T", len(r.hover), r.hover[len(r.hover)-1])
+	}
+	for i, c := range clicked {
+		if c != 0 {
+			t.Errorf("pan clicked button %d", i)
+		}
+	}
+}

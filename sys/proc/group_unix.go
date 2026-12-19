@@ -10,14 +10,8 @@ import (
 )
 
 type groupSys struct {
-	// reaped is set, under Group.mu, once the snapshot taken right after
-	// the head was reaped has been recorded. From then on the group ID
-	// may be handed to an unrelated group as soon as the last member is
-	// gone, so the group ID no longer tells who is a member (#548).
-	reaped bool
 	// seen holds the members (PID and start time) found in the process
-	// group while the head was not yet reaped, and in the snapshot taken
-	// right after. After that, only these count as members.
+	// group up to that last snapshot. After it, only these count.
 	seen map[ident]bool
 }
 
@@ -43,16 +37,16 @@ func (g *Group) start() error {
 }
 
 // members returns the processes in the head's process group. The group
-// ID is the head's PID. Until the head has been reaped the ID cannot
-// belong to anyone else, so every process with it is a member, and is
-// recorded. After that the ID may be reused once the group empties, so
-// only the recorded members still running are returned: an unrelated
-// group that later gets the same ID is left alone. (Processes the
-// recorded members start later are found as their descendants.)
+// ID is the head's PID. Until the head has exited the ID cannot belong to
+// anyone else, so every process with it is a member, and is recorded.
+// After that the ID may be reused once the head is reaped and the group
+// empties, so only the recorded members still running are returned: an
+// unrelated group that later gets the same ID is left alone. (Processes
+// the recorded members start later are found as their descendants.)
 func (g *Group) members(list []Process) []Process {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.sys.reaped {
+	if !g.exited {
 		return g.record(list)
 	}
 	var out []Process
@@ -69,30 +63,36 @@ func (g *Group) members(list []Process) []Process {
 	return out
 }
 
-// record adds the processes in list that are in the head's process
-// group to g.sys.seen and returns them. g.mu must be held.
+// record sets g.sys.seen to the processes in list that are in the head's
+// process group, plus those recorded before that are still in list (a
+// member may have moved to another group; its PID and start time still
+// name it), and returns the ones in the group. g.mu must be held.
 func (g *Group) record(list []Process) []Process {
-	if g.sys.seen == nil {
-		g.sys.seen = map[ident]bool{}
-	}
+	seen := map[ident]bool{}
 	var out []Process
 	for _, p := range list {
+		id := identOf(p)
 		if p.PGID == g.head.PID && p.PID != g.head.PID {
-			g.sys.seen[identOf(p)] = true
+			seen[id] = true
 			out = append(out, p)
+		} else if g.sys.seen[id] {
+			seen[id] = true
 		}
 	}
+	g.sys.seen = seen
 	return out
 }
 
 // signalGroup signals the whole process group while the head has not
-// been reaped, so that the group ID cannot yet belong to anyone else.
-// After that the members are signalled one by one from a snapshot.
+// exited. g.mu is held across the check and the kill, and headExited
+// sets g.exited under it before the head can be reaped, so the
+// group ID cannot belong to anyone else when it is signalled. After
+// that the members are signalled one by one from a snapshot.
 func (g *Group) signalGroup(force bool) {
-	select {
-	case <-g.done:
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.exited {
 		return
-	default:
 	}
 	sig := syscall.SIGTERM
 	if force {
@@ -101,17 +101,20 @@ func (g *Group) signalGroup(force bool) {
 	syscall.Kill(-g.head.PID, sig)
 }
 
-// reaped runs right after cmd.Wait has reaped the head, before Done is
-// closed: it records the members left in the process group. The group
-// ID cannot have been reused yet unless every member also ended in the
-// few milliseconds since, so these are the group's own processes. From
-// then on members returns only recorded ones.
-func (g *Group) reaped() {
+// headExited runs once the head has exited, and normally before it is
+// reaped (see waitHead): the zombie head still holds its PID and so the
+// group ID, which therefore cannot belong to anyone else. It records the
+// members left in the process group; from then on members returns only
+// recorded ones. If waitHead could not wait without reaping, it runs
+// right after cmd.Wait instead, which may be much later (cmd.Wait also
+// waits for the output copying), so an unrelated group that took the
+// group ID in between would be recorded.
+func (g *Group) headExited() {
 	l, err := list(context.Background())
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err == nil {
 		g.record(l)
 	}
-	g.sys.reaped = true
+	g.exited = true
 }

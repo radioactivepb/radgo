@@ -479,6 +479,11 @@ type Group struct {
 
 	mu     sync.Mutex
 	closed bool
+	// exited is set by headExited once the head has exited. On Linux
+	// and macOS this happens before the head is reaped (see waitHead),
+	// while the zombie head still holds its PID and group ID; from then
+	// on the group ID no longer tells who is a member (#548).
+	exited bool
 	sys    groupSys // per-system state (the Windows job object)
 }
 
@@ -509,8 +514,18 @@ func Start(cmd *exec.Cmd) (*Group, error) {
 		g.head = Process{PID: cmd.Process.Pid}
 	}
 	go func() {
+		// Wait for the head to exit without reaping it where the system
+		// allows, so that the zombie head keeps its PID, and with it the
+		// group ID, while the last members are recorded. cmd.Wait reaps
+		// the head first and may then wait long for output copying.
+		early := waitHead(cmd.Process.Pid)
+		if early {
+			g.headExited()
+		}
 		err := cmd.Wait()
-		g.reaped() // before done: Stop after Wait must see the members
+		if !early {
+			g.headExited() // before done: Stop after Wait must see the members
+		}
 		g.waitErr = err
 		close(g.done)
 	}()
@@ -544,11 +559,12 @@ func (g *Group) Wait(ctx context.Context) error {
 // A grace of zero forces at once. It returns nil when all are gone, or
 // an error wrapping ctx.Err() if ctx ends first. Stopping a group whose
 // processes have all ended returns nil. On Linux and macOS, once the head
-// has been reaped, the members are the processes that were in its
-// process group up to then, and what they start in turn: an unrelated
-// group that later gets the same group ID is left alone. A member's child
-// started after the head was reaped is missed if its parent has ended
-// before Stop or Kill looks.
+// has exited, the members are the processes that were in its process
+// group when it exited (taken before it is reaped, while its group ID
+// cannot belong to anyone else), and what they start in turn: an
+// unrelated group that later gets the same group ID is left alone. A
+// member's child started after the head exited is missed if its parent
+// has ended before Stop or Kill looks.
 func (g *Group) Stop(ctx context.Context, grace time.Duration) error {
 	if err := g.check(); err != nil {
 		return err
@@ -563,13 +579,12 @@ func (g *Group) Stop(ctx context.Context, grace time.Duration) error {
 		t.known = map[ident]bool{}
 		t.members = func(list []Process) []Process {
 			out := g.members(list)
+			if g.headHasExited() { // the PID may be reaped: no longer ours
+				return out
+			}
 			for _, p := range list {
 				if p.PID == g.head.PID {
-					select {
-					case <-g.done: // reaped: the PID is no longer ours
-					default:
-						out = append(out, p)
-					}
+					out = append(out, p)
 				}
 			}
 			return out
@@ -607,6 +622,13 @@ func (g *Group) Close() error {
 	}
 	g.closed = true
 	return g.sys.close()
+}
+
+// headHasExited reports whether headExited has run.
+func (g *Group) headHasExited() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.exited
 }
 
 func (g *Group) check() error {

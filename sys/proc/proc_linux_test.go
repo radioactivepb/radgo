@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -140,14 +141,7 @@ func TestProcGroupStopAfterPIDReuse(t *testing.T) {
 // reaped) rather than to a container init that may not reap them, and
 // steers PIDs through ns_last_pid; it skips when it cannot do either.
 func TestProcGroupStopAfterLeaderPIDReuse(t *testing.T) {
-	if err := os.WriteFile("/proc/sys/kernel/ns_last_pid", []byte("1"), 0); err != nil {
-		t.Skip("cannot steer PIDs:", err)
-	}
-	const prSetChildSubreaper = 36
-	if _, _, e := syscall.RawSyscall(syscall.SYS_PRCTL, prSetChildSubreaper, 1, 0); e != 0 {
-		t.Skip("cannot become a child subreaper:", e)
-	}
-	defer syscall.RawSyscall(syscall.SYS_PRCTL, prSetChildSubreaper, 0, 0)
+	procNeedSteerAndSubreaper(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
@@ -207,5 +201,137 @@ func TestProcGroupStopAfterLeaderPIDReuse(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if !procAlive(stray) {
 		t.Fatalf("Group.Stop of a finished group killed %d of the unrelated group %d", stray, head)
+	}
+}
+
+// procNeedSteerAndSubreaper skips the test unless it may steer PIDs
+// through ns_last_pid (probed by writing back its current value, so PID
+// allocation is not disturbed) and can make itself a child subreaper,
+// which it undoes when the test ends.
+func procNeedSteerAndSubreaper(t *testing.T) {
+	t.Helper()
+	const nsLastPID = "/proc/sys/kernel/ns_last_pid"
+	cur, err := os.ReadFile(nsLastPID)
+	if err == nil {
+		err = os.WriteFile(nsLastPID, bytes.TrimSpace(cur), 0)
+	}
+	if err != nil {
+		t.Skip("cannot steer PIDs:", err)
+	}
+	const prSetChildSubreaper = 36
+	if _, _, e := syscall.RawSyscall(syscall.SYS_PRCTL, prSetChildSubreaper, 1, 0); e != 0 {
+		t.Skip("cannot become a child subreaper:", e)
+	}
+	t.Cleanup(func() { syscall.RawSyscall(syscall.SYS_PRCTL, prSetChildSubreaper, 0, 0) })
+}
+
+// procReapAdopted waits (up to 5 s) until no child of this process
+// matched by match is left, killing live ones and reaping zombies. Use
+// it only for processes reparented here (subreaper), never for an
+// exec.Cmd's own child.
+func procReapAdopted(match func(Process) bool) {
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		l, _ := List(context.Background())
+		left := 0
+		for _, p := range l {
+			if p.PPID != os.Getpid() || !match(p) {
+				continue
+			}
+			left++
+			if !p.Zombie {
+				syscall.Kill(p.PID, syscall.SIGKILL)
+				continue
+			}
+			var ws syscall.WaitStatus
+			syscall.Wait4(p.PID, &ws, syscall.WNOHANG, nil)
+		}
+		if left == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestProcGroupStopPipeHeldPIDReuse: the head exits leaving a process in
+// another session that holds its stdout pipe (a bytes.Buffer), so
+// cmd.Wait reaps the head but Done stays open until that pipe closes.
+// Meanwhile the head's PID, and so its group ID, is taken by an
+// unrelated group. Stop before Done must not signal that group through
+// the group ID, and Stop after Wait must not take the unrelated member
+// for one of the group's (#548). Needs root and a subreaper; skips
+// otherwise.
+func TestProcGroupStopPipeHeldPIDReuse(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		name := "StopAfterWait"
+		if early {
+			name = "StopBeforeDone"
+		}
+		t.Run(name, func(t *testing.T) { procGroupStopPipeHeld(t, early) })
+	}
+}
+
+func procGroupStopPipeHeld(t *testing.T, early bool) {
+	procNeedSteerAndSubreaper(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.Command("sh", "-c", "setsid sleep 3 &")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	g, err := Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	head := g.PID()
+	defer procReapAdopted(func(p Process) bool { return p.Name == "sleep" })
+	// Wait until the head has been reaped while Done is still open.
+	for {
+		if _, err := Find(head); err != nil {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("the head was not reaped")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	other := procStealPID(t, head, "sleep 60 & exec sleep 60", func(c *exec.Cmd) {
+		procKillGroup(c.Process.Pid, false)
+		c.Wait()
+	})
+	defer func() { procKillGroup(head, false); other.Wait() }()
+	time.Sleep(200 * time.Millisecond)
+	var member int
+	l, _ := List(ctx)
+	for _, p := range l {
+		if p.PGID == head && p.PID != head && !p.Zombie {
+			member = p.PID
+		}
+	}
+	if member == 0 {
+		t.Fatal("the unrelated group has no member")
+	}
+	if early {
+		select {
+		case <-g.Done():
+			t.Skip("Done closed before the PID was taken")
+		default:
+		}
+		if err := g.Stop(ctx, 0); err != nil {
+			t.Errorf("Stop = %v", err)
+		}
+	} else if err := g.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Stop(ctx, 0); err != nil {
+		t.Errorf("Stop = %v", err)
+	}
+	if err := g.Kill(); err != nil {
+		t.Errorf("Kill = %v", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if !procAlive(head) || !procAlive(member) {
+		t.Fatalf("Group.Stop killed the unrelated group %d (leader alive %v, member %d alive %v)",
+			head, procAlive(head), member, procAlive(member))
 	}
 }

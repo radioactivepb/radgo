@@ -135,6 +135,58 @@ func TestOccurrencesStartInGap(t *testing.T) {
 	}
 }
 
+// A DTSTART in the gap with a sub-daily rule (#542): the moved start
+// counts as the first instance toward COUNT, the rule's time at the
+// same instant is not counted again, and rule times between the
+// written start and the moved one come first, in time order.
+func TestOccurrencesGapStartCount(t *testing.T) {
+	ny := rruleNY(t)
+	resolve := func(string) (*time.Location, error) { return ny, nil }
+	for _, c := range []struct {
+		lines string
+		from  time.Time
+		want  string
+	}{
+		{"RRULE:FREQ=HOURLY;COUNT=5\n", time.Time{},
+			"03-08T03:30-04 03-08T04:30-04 03-08T05:30-04 03-08T06:30-04 03-08T07:30-04"},
+		{"RRULE:FREQ=MINUTELY;INTERVAL=30;COUNT=6\n", time.Time{},
+			"03-08T03:00-04 03-08T03:30-04 03-08T04:00-04 03-08T04:30-04 03-08T05:00-04 03-08T05:30-04"},
+		{"RRULE:FREQ=MINUTELY;INTERVAL=30;COUNT=6\n", recurDate(2026, 3, 8, 4, 30, ny),
+			"03-08T04:30-04 03-08T05:00-04 03-08T05:30-04"},
+		{"RRULE:FREQ=HOURLY;COUNT=1\n", time.Time{}, "03-08T03:30-04"},
+		{"RRULE:FREQ=MINUTELY;INTERVAL=30;COUNT=2\n", time.Time{}, "03-08T03:00-04 03-08T03:30-04"},
+		// An EXDATE removes the start but it still used up a COUNT.
+		{"RRULE:FREQ=MINUTELY;INTERVAL=30;COUNT=4\nEXDATE;TZID=America/New_York:20260308T023000\n", time.Time{},
+			"03-08T03:00-04 03-08T04:00-04 03-08T04:30-04"},
+		// Without COUNT: the same set, the duplicate made once.
+		{"RRULE:FREQ=HOURLY;UNTIL=20260308T100000Z\n", time.Time{},
+			"03-08T03:30-04 03-08T04:30-04 03-08T05:30-04"},
+		// A start the rule does not make is extra and not counted, and
+		// a rule time at its instant counts as the rule's.
+		{"RRULE:FREQ=DAILY;BYHOUR=3;BYMINUTE=30;COUNT=2\n", time.Time{},
+			"03-08T03:30-04 03-09T03:30-04"},
+		{"RRULE:FREQ=HOURLY;BYMINUTE=0;COUNT=3\n", time.Time{},
+			"03-08T03:00-04 03-08T03:30-04 03-08T04:00-04 03-08T05:00-04"},
+	} {
+		cals, err := Parse([]byte(strings.ReplaceAll("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:g\n"+
+			"DTSTART;TZID=America/New_York:20260308T023000\n"+c.lines+
+			"END:VEVENT\nEND:VCALENDAR\n", "\n", "\r\n")), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []time.Time
+		for oc, err := range Occurrences(cals[0], c.from, time.Time{}, &ExpandOptions{Resolve: resolve}) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, oc.Start.Time)
+		}
+		if s := nyWall(got, ny); s != c.want {
+			t.Errorf("%q from %v:\n got %s\nwant %s", c.lines, c.from, s, c.want)
+		}
+	}
+}
+
 // A DATE UNTIL against a DATE-TIME start allows every instance on that
 // day.
 func TestRecurrenceDateUntil(t *testing.T) {

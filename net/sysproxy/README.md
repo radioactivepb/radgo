@@ -24,6 +24,8 @@ When the desktop names no proxy for a request, it falls back to [net/http.ProxyF
 
 Settings are read again as they change: KDE's file and GNOME's dconf databases when their time stamp or size changes, Windows' and macOS' settings and the portal on every request. There is no change notification.
 
+The URL a PAC script sees (through the portal or WinHTTP) is cut down as browsers do since 2016 (CVE\-2016\-5134): for https and wss requests only "scheme://host[:port]/", so the path and query that TLS protects never reach a script fetched from the network; for other schemes the URL without user info and fragment, as PAC scripts expect.
+
 This package has no JavaScript engine. When the settings name a PAC script or WPAD that nothing here can evaluate (a KDE or GNOME session without the portal, or macOS), requests go out as if no proxy were set and [Resolver.Status](<#Resolver.Status>) reports it, so the app can tell the user.
 
 ### Status

@@ -74,6 +74,7 @@ type App struct {
 	openURL  func(url string)         // show a web link in the browser
 	onFolder func(dir string)         // the notes folder changed
 	notify   func(title, body string) // a desktop notification
+	closing  func()                   // the window is about to close (#326)
 }
 
 // newApp builds the window's widgets over store. setPath, if not
@@ -422,16 +423,26 @@ func (a *App) quit() {
 func (a *App) mayClose() bool {
 	a.leave()
 	if a.saveErr == nil {
+		a.willClose()
 		return true
 	}
 	a.root.Confirm("Not saved", "Could not save “"+Title(a.cur)+"”: "+a.saveErr.Error()+". Quit anyway and lose the changes?", "Quit", "Cancel", func(ok bool) {
 		if ok {
+			a.willClose()
 			if w, ok := a.root.Host().(*window.Window); ok {
 				w.Close() // not root.Close, which would ask again
 			}
 		}
 	})
 	return false
+}
+
+// willClose tells main that the window is about to close, so it can
+// bound the rest of the shutdown (#326).
+func (a *App) willClose() {
+	if a.closing != nil {
+		a.closing()
+	}
 }
 
 // --- notes ---

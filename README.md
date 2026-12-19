@@ -95,7 +95,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
-| `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, and the macOS tray polling done for you. Dock and taskbar badges are not in it yet. |
+| `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
 | `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. Windows and macOS return `ErrUnavailable` for now. |
 | `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
 | `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
@@ -239,7 +239,11 @@ Wayland has no way to read back "minimized".
 for the focus (xdg-activation on Wayland, `_NET_ACTIVE_WINDOW` on X11,
 `SetForegroundWindow` on Windows, `activateIgnoringOtherApps:` on
 macOS), and `SetKeepAbove` keeps it above other windows (not on
-Wayland). `widget.AppOptions.SingleInstance` keeps an app to one copy:
+Wayland). `Window.RequestAttention` marks a window as wanting the
+user's attention without taking the focus
+(`_NET_WM_STATE_DEMANDS_ATTENTION` on X11, an xdg-activation token
+with no input serial on Wayland, `FlashWindowEx` on Windows,
+`requestUserAttention:` on macOS). `widget.AppOptions.SingleInstance` keeps an app to one copy:
 a second launch hands its arguments to `OnOpen` in the first and the
 window is raised with the launch's activation token. All of this is
 experimental: Windows and macOS are untested.

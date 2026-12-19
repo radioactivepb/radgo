@@ -106,6 +106,8 @@ func FuzzDiffApply(f *testing.F) {
 func FuzzApply(f *testing.F) {
 	f.Add([]byte("--- f\n+++ f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n"), []byte("h\na\nb\nc\n"), uint8(2))
 	f.Add([]byte("--- f\n+++ f\n@@ -2,2 +2,1 @@\n a\n-b\n@@ -9 +8,2 @@\n x\n+y\n"), []byte("a\nb\nx\n"), uint8(7))
+	// #567: a hunk far past the text, reversed, fuzz 3.
+	f.Add([]byte("--- 0\n+++ 0\n@@ -1 +600000000 @@\n "), []byte(""), uint8(7))
 	f.Fuzz(func(t *testing.T, patch, text []byte, flags uint8) {
 		p, err := Parse(patch, &ParseOptions{MaxSize: 1 << 14})
 		if err != nil || len(p.Files) == 0 || p.Files[0].Binary {

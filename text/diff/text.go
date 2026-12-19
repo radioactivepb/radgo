@@ -193,9 +193,29 @@ func (o *Options) key(t string) string {
 	}
 	k := sb.String()
 	if o.IgnoreCase {
-		k = strings.Map(foldRune, k)
+		k = foldString(k)
 	}
 	return k + nl
+}
+
+// foldString folds the case of every letter in s. Bytes that are not
+// valid UTF-8 are kept as they are: strings.Map would turn each into
+// U+FFFD, so text in an 8-bit encoding that differs only in such bytes
+// would compare equal (#565).
+func foldString(s string) string {
+	var sb strings.Builder
+	sb.Grow(len(s))
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size <= 1 {
+			sb.WriteByte(s[i])
+			i++
+			continue
+		}
+		sb.WriteRune(foldRune(r))
+		i += size
+	}
+	return sb.String()
 }
 
 // foldRune maps r to the smallest rune of its simple case folding orbit,

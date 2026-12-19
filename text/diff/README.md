@@ -955,7 +955,8 @@ type Options struct {
     MaxWork int64
 
     // IgnoreCase makes letters that differ only in case compare equal,
-    // using Unicode simple case folding (diff -i).
+    // using Unicode simple case folding (diff -i). Bytes that are not
+    // valid UTF-8 are compared as they are.
     IgnoreCase bool
 
     // Space chooses which white space differences to ignore. Zero means

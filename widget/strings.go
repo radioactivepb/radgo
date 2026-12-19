@@ -137,6 +137,11 @@ type Strings struct {
 	Unmute           string // "Unmute"
 	Volume           string // "Volume"
 
+	// DiffView: its accessible name (when its Label is empty) and the
+	// accessible descriptions of its added and removed lines.
+	Differences string // "Differences"
+	LineAdded   string // "Added"
+	LineRemoved string // "Removed"
 	// SettingsView: the search field's placeholder and name, and the
 	// sidebar's name.
 	SearchSettings     string // "Search settings"
@@ -225,6 +230,9 @@ var englishStrings = Strings{
 	Mute:                 "Mute",
 	Unmute:               "Unmute",
 	Volume:               "Volume",
+	Differences:          "Differences",
+	LineAdded:            "Added",
+	LineRemoved:          "Removed",
 	SearchSettings:       "Search settings",
 	SettingsCategories:   "Categories",
 	FilterShortcuts:      "Filter",

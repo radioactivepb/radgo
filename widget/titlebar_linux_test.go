@@ -147,3 +147,48 @@ func TestTitleBarAreasLayers(t *testing.T) {
 		t.Errorf("%d areas after Pop, want %d", got, n)
 	}
 }
+
+// A hidden bar (itself or through an ancestor) and a bar taken out of
+// the Root take their areas off the window; shown again, the bar gives
+// them back (#312).
+func TestTitleBarHiddenOrRemovedDropsAreas(t *testing.T) {
+	app := titleBarX11App(t)
+	w, err := app.NewWindow(window.Options{Title: "T", Width: 400, Height: 300, CustomTitleBar: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRoot(w, testTheme(t, Light))
+	bar := NewTitleBar(NewLabel("Notes"), NewSpacer())
+	body := NewButton("top button", nil)
+	box := Column(bar)
+	r.SetContent(Column(box, body))
+	r.Layout()
+	if len(w.TitleBarAreas()) == 0 {
+		t.Fatal("no areas from the shown bar")
+	}
+	bar.SetHidden(true) // the app hides its bar in fullscreen
+	r.Layout()
+	if a := w.TitleBarAreas(); len(a) != 0 {
+		t.Errorf("hidden bar: window still has areas %v", a)
+	}
+	bar.SetHidden(false)
+	r.Layout()
+	if len(w.TitleBarAreas()) == 0 {
+		t.Error("shown again: no areas")
+	}
+	box.SetHidden(true)
+	r.Layout()
+	if a := w.TitleBarAreas(); len(a) != 0 {
+		t.Errorf("hidden ancestor: window still has areas %v", a)
+	}
+	box.SetHidden(false)
+	r.Layout()
+	if len(w.TitleBarAreas()) == 0 {
+		t.Error("ancestor shown again: no areas")
+	}
+	r.SetContent(Column(body)) // bar removed
+	r.Layout()
+	if a := w.TitleBarAreas(); len(a) != 0 {
+		t.Errorf("removed bar: window still has areas %v", a)
+	}
+}

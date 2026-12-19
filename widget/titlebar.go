@@ -25,7 +25,11 @@ import (
 // areas (window.Window.SetTitleBarAreas): the whole bar as
 // window.TitleBarDrag, then every item that is not a Label, Spacer or
 // Separator as window.TitleBarClient, and the maximize button as
-// window.TitleBarMaximize (Snap Layouts on Windows 11).
+// window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is
+// hidden (itself or through an ancestor) or taken out of the Root takes
+// its areas back at the next layout, and the window has none: an app
+// that wants the window to stay movable without the bar (in
+// fullscreen, say) sets its own after that layout.
 //
 // On macOS the window keeps its own close, minimize and zoom buttons at
 // the top left: the bar leaves room for them

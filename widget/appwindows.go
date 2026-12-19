@@ -41,6 +41,36 @@ type App struct {
 	// newHost opens a window; it is window.App.NewWindow, and tests
 	// replace it with hosts of their own.
 	newHost func(o window.Options) (Host, error)
+	// reopenWindow opens a window as RunApp opened the first; onReopen
+	// is AppOptions.OnReopen.
+	reopenWindow func() (*Root, error)
+	onReopen     func(a *App, visible bool)
+	// keep: the app keeps running with no window (AppOptions.LastWindow
+	// on this platform), so a second launch's message opens one.
+	keep bool
+}
+
+// reopen answers a window.ReopenEvent: OnReopen, or by default, when
+// no window is visible, raise the active window or open a new one. A
+// window that cannot be opened is not reported: the Dock click does
+// nothing, and a lost connection ends the loop through window.App.Err.
+func (a *App) reopen(e window.ReopenEvent) {
+	if a.onReopen != nil {
+		a.onReopen(a, e.Visible)
+		return
+	}
+	if e.Visible {
+		return
+	}
+	if r := a.Active(); r != nil {
+		if w := r.Window(); w != nil {
+			w.Activate("")
+		}
+		return
+	}
+	if a.reopenWindow != nil {
+		a.reopenWindow()
+	}
 }
 
 // newApp is the App for RunApp's loop: windows from wa, theme th,
@@ -209,6 +239,29 @@ type rootSet struct {
 	shed   bool  // drop closed roots after each turn (an App's set)
 	quit   bool  // App.Quit was called
 	active *Root // the root whose window last took the keyboard
+	// quitAsked: a window.QuitEvent came and the loop ends after the
+	// first turn that ends with no window open (endIfQuitAsked), unless
+	// a window's OnClose refuses first (Root.closeRefused).
+	quitAsked bool
+	onReopen  func(window.ReopenEvent) // the App's reopen; nil in RunWith's set
+}
+
+// endIfQuitAsked ends the loop after a window.QuitEvent once every
+// window has closed (each got its CloseEvent just before it). The ask
+// stays while windows are still open, so CloseEvents that come in a
+// later turn still end the app; a window whose OnClose refused calls
+// the quit off (Root.closeRefused), so the app keeps running.
+func (s *rootSet) endIfQuitAsked() {
+	if !s.quitAsked {
+		return
+	}
+	for _, r := range s.roots {
+		if !r.hostClosed() {
+			return
+		}
+	}
+	s.quitAsked = false
+	s.quit = true
 }
 
 func newRootSet(roots []*Root) *rootSet {

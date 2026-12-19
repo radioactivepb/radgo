@@ -466,9 +466,19 @@ func (r *Root) Close() {
 		return
 	}
 	if r.OnClose != nil && !r.OnClose() {
+		r.closeRefused()
 		return
 	}
 	r.closeHost()
+}
+
+// closeRefused notes that OnClose kept the window open: a Quit from the
+// macOS app menu (window.QuitEvent) still waiting for the windows to
+// close is called off, as AppKit does when a window refuses.
+func (r *Root) closeRefused() {
+	if r.app != nil {
+		r.app.set.quitAsked = false
+	}
 }
 
 // closeHost closes the Root's window (or a Host with a Close method)

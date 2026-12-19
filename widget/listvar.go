@@ -173,6 +173,7 @@ func (l *List) remapRows(shift func(int) int, gone func(int) bool) {
 		}
 	}
 	l.selected = sel
+	l.remapSections(shift, gone)
 	rows := make(map[int]Widget, len(l.rows))
 	for i, w := range l.rows {
 		if gone != nil && gone(i) {
@@ -434,6 +435,11 @@ func (l *List) syncVar() {
 				more = true
 			}
 		}
+		if i, _ := l.stickyRow(); i >= 0 && (i < first || i >= last) {
+			if h, ok := l.measureVar(i); ok && v.set(i, h) {
+				more = true
+			}
+		}
 		if !more {
 			break
 		}
@@ -511,9 +517,10 @@ func (l *List) placeVarRows() {
 	}
 	r := l.root
 	first, last := l.visible()
+	sticky, sr := l.stickyRow()
 	focusRow := -1
 	for i, w := range l.rows {
-		if i < first || i >= last {
+		if (i < first || i >= last) && i != sticky {
 			if r != nil && r.focusWithin(w) {
 				focusRow = i
 			}
@@ -530,6 +537,7 @@ func (l *List) placeVarRows() {
 		}
 		kids = append(kids, w)
 	}
+	kids = l.stickyKids(kids, first, last, sticky)
 	l.setRowKids(kids, focusRow)
 	est := l.estH()
 	v := l.vh
@@ -538,6 +546,7 @@ func (l *List) placeVarRows() {
 		w.WidgetBase().SetRect(gfx.Rect{Y: v.top(i, est), W: l.rect.W, H: v.height(i, est)})
 		arrangeTree(w)
 	}
+	l.placeSticky(sticky, sr)
 }
 
 // scrollToVar is ScrollToRow for a variable-height list: it reveals the

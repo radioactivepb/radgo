@@ -14967,7 +14967,7 @@ func (r *Root) Announce(text string, p a11y.Politeness)
 
 Announce asks screen readers to say text without moving the focus, as a live region does on the web: a status change that shows nowhere focusable, such as "3 files copied", "Saved" or "Connection lost". p says whether it waits until the screen reader has finished what it is saying (a11y.Polite) or interrupts it (a11y.Assertive, for errors that need attention now).
 
-The text goes out at the next Root.Step(nil), after that frame's tree, through the root's Access (Run makes one): on Linux as AT\-SPI's announcement event (Orca 46 and later read it), on macOS as an NSAccessibility announcement. It is dropped when the root has no Access, when no assistive technology listens, and on platforms without an adapter (Windows for now). Space around the text is trimmed and the text is cut to 1024 bytes; empty or all\-space text is ignored and takes no place in the queue. At most 8 announcements wait for one frame; more drop the oldest. Call it on the UI goroutine.
+The text goes out at the next Root.Step(nil), after that frame's tree, through the root's Access (Run makes one): on Linux as AT\-SPI's announcement event (Orca 46 and later read it), on macOS as an NSAccessibility announcement, on Windows as a UI Automation notification (Windows 10 1709 and later). It is dropped when the root has no Access, when no assistive technology listens, and on platforms without an adapter. Space around the text is trimmed and the text is cut to 1024 bytes; empty or all\-space text is ignored and takes no place in the queue. At most 8 announcements wait for one frame; more drop the oldest. Call it on the UI goroutine.
 
 A Toast is announced already; use Announce for what the app does not show as a toast.
 

@@ -485,7 +485,7 @@ func TestTagsWriteFile(t *testing.T) {
 }
 
 func TestTagsWriteErrors(t *testing.T) {
-	for _, name := range []string{"t.ogg", "t.opus", "t.m4a", "t.mka"} {
+	for _, name := range []string{"t.mka"} {
 		file := tagsFile(t, name)
 		_, err := tagsWrite(t, file, &Tags{Title: "x"}, nil)
 		if !errors.Is(err, ErrWriteUnsupported) || !errors.Is(err, media.ErrUnsupported) {

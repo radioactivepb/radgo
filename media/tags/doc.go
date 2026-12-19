@@ -40,8 +40,9 @@
 //
 // WriteFile and Write store a Tags back into MP3 files (ID3v2, plus any
 // APEv2 and ID3v1 tags already there), FLAC files (Vorbis comments and
-// PICTURE blocks) and files that carry only ID3v2 or APEv2 tags. The
-// usual pattern is read, change, write:
+// PICTURE blocks), Ogg Vorbis, Opus and FLAC files (the comment header),
+// MP4 and M4A files (ilst items) and files that carry only ID3v2 or
+// APEv2 tags. The usual pattern is read, change, write:
 //
 //	t, err := tags.ReadFile("song.flac", &tags.Options{SkipPictures: true})
 //	if err != nil {
@@ -52,11 +53,23 @@
 //
 // The summary fields are what is written: reading the file back gives
 // them again. Raw values in Fields that the summary does not cover
-// (MusicBrainz IDs, lyrics) are kept, as are ID3v2 frames, FLAC blocks
-// and APEv2 items the package does not read. A tag that still fits in
-// the space of the old one and its padding is rewritten in place;
-// otherwise WriteFile writes a new copy of the file with sys/atomicfile.
-// The audio is never changed.
+// (MusicBrainz IDs, lyrics) are kept, as are ID3v2 frames, FLAC blocks,
+// MP4 items and APEv2 items the package does not read. A tag that still
+// fits in the space of the old one and its padding is rewritten in
+// place; otherwise WriteFile writes a new copy of the file with
+// sys/atomicfile. The audio is never changed: Ogg pages after the
+// headers only get new sequence numbers and checksums when the header
+// takes more or fewer pages, and MP4 chunk offsets move with the media
+// data.
+//
+// Two details of the in-place path: when the MP4 tags outgrow their
+// space but a free box right after moov can take up the difference,
+// the whole moov box (which also indexes the media data) is rewritten
+// in place with the free box shortened, so a crash during that write
+// can leave the file unplayable, not just its tags damaged; use
+// WriteOptions.Atomic where that matters. In an OpusTags header, binary
+// data after the comments is kept when its first byte has the low bit
+// set (RFC 7845 section 5.2) and dropped otherwise, as padding is.
 //
 // # Untrusted input
 //
@@ -71,8 +84,9 @@
 //
 // # Not supported
 //
-// Writing tags to Ogg, MP4 and Matroska files; ID3v2 tags appended at the end of a file (ID3v2.4
-// footer), encrypted ID3v2 frames and compressed ID3v2.2 tags (skipped);
+// Writing tags to Matroska files and fragmented MP4 files; ID3v2 tags
+// appended at the end of a file (ID3v2.4 footer), encrypted ID3v2
+// frames and compressed ID3v2.2 tags (skipped);
 // RIFF WAVE and AIFF files; QuickTime "©xyz" user data outside ilst;
 // Matroska tags of chapters, editions or attachments (only whole-file,
 // album and track level tags are read); ReplayGain in the LAME header or
@@ -87,7 +101,9 @@
 // with covers) and against ffprobe's tags and durations; APEv2 and
 // ID3v2.2 only against hand-built tags from their specifications.
 // Writing is checked by reading the result back with this package (and
-// fuzzed); files it writes have not yet been checked with other taggers
-// or players, and WriteFile's atomic replace has not been run on a real
-// Windows machine. The API may still change.
+// fuzzed); Ogg and MP4 files it writes were also decoded with FFmpeg
+// 6.1 to the same audio and their tags read with ffprobe; files it
+// writes have not yet been checked with other taggers or players, and
+// WriteFile's atomic replace has not been run on a real Windows
+// machine. The API may still change.
 package tags

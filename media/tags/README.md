@@ -57,7 +57,7 @@ Writing tags to Ogg, MP4 and Matroska files; ID3v2 tags appended at the end of a
 
 ### Status
 
-Experimental: new in 2.1. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Writing is checked by reading the result back with this package (and fuzzed); files it writes have not yet been checked with other taggers or players. The API may still change.
+Experimental: new in 2.1. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Writing is checked by reading the result back with this package (and fuzzed); files it writes have not yet been checked with other taggers or players, and WriteFile's atomic replace has not been run on a real Windows machine. The API may still change.
 
 ## Index
 
@@ -169,7 +169,7 @@ var (
 func Write(w io.Writer, r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) error
 ```
 
-Write writes a copy of the size\-byte file r to w with its tags set from t. Reading the result gives back t's summary fields (Title to ReplayGain; Year from Date, or Date from Year when only Year was changed) and, unless WriteOptions.KeepPictures is set, its Pictures.
+Write writes a copy of the size\-byte file r to w with its tags set from t. Reading the result gives back t's summary fields (Title to ReplayGain) and, unless pictures are kept (see WriteOptions.KeepPictures), its Pictures. Date and Year are compared with the file's: when Date differs, it is written and Year follows from it; when only Year differs (or Date was cleared and Year set to a new year), Date becomes that year.
 
 Which tags are written depends on the format:
 
@@ -181,9 +181,11 @@ Ogg, MP4 and Matroska files give ErrWriteUnsupported.
 
 The raw values in t.Fields carry over: each tag gets the values whose Field.Source is that tag (any ID3v2 version counts for ID3v2), and the main tag (ID3v2, Vorbis comments, or APEv2 when there is no ID3v2) also gets those with an empty Source, so a caller adds a value with a key in that tag's own naming (see Field.Key). Where a summary field differs from what those raw values give, the raw values behind it are replaced by the summary value under the tag's usual key (TIT2, TITLE, Title); unchanged ones keep their keys and their separate values. So, to change a file's tags and keep the rest, pass the Tags Read returned, with summary fields changed; to drop a raw value, remove it from Fields. Data the summary and Fields do not cover is kept: other ID3v2 frames (except those marked to be discarded when the tag changes, and all of them when an ID3v2.2 tag is upgraded), other FLAC metadata blocks, binary APEv2 items. The Vorbis vendor string is kept. ReplayGain is written as REPLAYGAIN\_ values, gains rounded to 0.01 dB and peaks to 6 decimals.
 
-Each format's own limits apply: ID3v2.3 has one value per frame, so several are joined with "; "; ID3v1 truncates to 30 bytes; APEv2 has one picture per type and only front, back and other cover types. Pictures without a MIME type get a sniffed one. Summary text is trimmed of surrounding white space, as Read does, and an ID3v2 genre that is only a number reads back as the ID3v1 genre of that number.
+Each format's own limits apply. ID3v2.3 has one value per frame, so several are joined with "; ". Its date frames hold a year (TYER), a day and month (TDAT) and a time (TIME), so of a Date that starts with a year only the year and the valid "\-MM\-DD" and "THH:MM" parts that follow it in that form are written, and it reads back as "YYYY" or "YYYY\-MM\-DD"; other text goes into TYER whole. ID3v1 truncates to 30 bytes. APEv2 has one picture per type and only front, back and other cover types. Pictures without a MIME type get a sniffed one. Summary text is trimmed of surrounding white space, as Read does, and an ID3v2 genre that is only a number reads back as the ID3v1 genre of that number.
 
-Write returns the errors Read does for a file it cannot parse, ErrWriteUnsupported, ErrInvalid (wrapped) for a value in t it cannot store, or an error from r or w. Nothing is written to w before the new tags are built, but after an error from r or w, w holds part of the file.
+A raw value in t.Fields that the file holds as it is (same Source, Key and Value) is written back unchanged even where Write would not accept it from the caller, such as a Vorbis comment key with odd characters or a value holding a NUL.
+
+Write returns the errors Read does for a file it cannot parse; ErrFormat also for a tag Read could only partly parse (an ID3v2 frame, APEv2 item or Vorbis comment it had to stop at), since rewriting it would lose the rest; ErrWriteUnsupported, also for an MP3 whose ID3v2 tag Read could not use (an unknown version, a compressed ID3v2.2 tag); ErrInvalid (wrapped) for a value in t it cannot store; or an error from r or w. Nothing is written to w before the new tags are built, but after an error from r or w, w holds part of the file.
 
 <a name="WriteFile"></a>
 ## func WriteFile
@@ -194,7 +196,7 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error
 
 WriteFile writes t to the tags of the named file; see Write for what is written.
 
-When every changed tag keeps its size (it fits in the space the old tag and its padding took, with at most 1 MiB or Padding to spare, or is a fixed\-size ID3v1 tag), WriteFile overwrites the tags in place and syncs the file; the audio is never moved or touched. Otherwise, or with WriteOptions.Atomic, it writes the whole file anew next to it and renames it over the old one with sys/atomicfile, so after a crash the file is either all old or all new. Before anything is written the whole result is built, so an error from parsing the file or from a value in t leaves the file as it was. An in\-place write is one write per changed tag: a crash or I/O error during it can leave a damaged tag (never damaged audio); use Atomic where that matters more than speed.
+When every changed tag keeps its size (it fits in the space the old tag and its padding took, with at most 1 MiB or Padding to spare, or is a fixed\-size ID3v1 tag), WriteFile overwrites the tags in place and syncs the file; the audio is never moved or touched. Otherwise, or with WriteOptions.Atomic, it writes the whole file anew next to it and renames it over the old one with sys/atomicfile, so after a crash the file is either all old or all new. Before anything is written the whole result is built, so an error from parsing the file or from a value in t leaves the file as it was. An in\-place write is one write per changed tag: a crash or I/O error during it can leave a damaged tag (never damaged audio); use Atomic where that matters more than speed. When the new tags are the same bytes as the old ones, nothing is written and the file's modification time does not change.
 
 WriteFile is not safe against another process writing the file at the same time. The name must be a regular file the caller may write; for the atomic replace its folder must be writable too.
 
@@ -277,10 +279,11 @@ type Field struct {
     // Source is the tag it came from, one of the Source constants.
     Source string
     // Key is the tag's own name: the ID3v2 frame ID ("TIT2", or
-    // "TXXX:description" and "COMM:description" for those frames), the
-    // Vorbis comment or APEv2 key as stored, the MP4 item type ("©nam",
-    // or "----:mean:name" for freeform items), the Matroska TagName
-    // (nested names joined with "/"), or the ID3v1 field name ("title").
+    // "TXXX:description", and "COMM:description" and "USLT:description"
+    // for those frames when the description is not empty), the Vorbis
+    // comment or APEv2 key as stored, the MP4 item type ("©nam", or
+    // "----:mean:name" for freeform items), the Matroska TagName (nested
+    // names joined with "/"), or the ID3v1 field name ("title").
     Key   string
     Value string
 }
@@ -306,7 +309,8 @@ type Options struct {
     // SkipPictures leaves Tags.Pictures empty and skips picture data
     // without loading it where the format allows (FLAC PICTURE blocks,
     // Matroska attachments, MP4 covr items), for scans that only need
-    // text.
+    // text. Write keeps the file's pictures for Tags read this way while
+    // their Pictures stays empty, as with WriteOptions.KeepPictures.
     SkipPictures bool
 }
 ```
@@ -439,6 +443,7 @@ type Tags struct {
     // Fields holds every text value of every tag in file order, as the
     // tag stores it, one entry per value.
     Fields []Field
+    // contains filtered or unexported fields
 }
 ```
 
@@ -601,9 +606,11 @@ WriteOptions configure Write and WriteFile. A nil \*WriteOptions means all defau
 ```go
 type WriteOptions struct {
     // KeepPictures leaves the pictures in the file as they are and
-    // ignores Tags.Pictures, for callers that read with
-    // Options.SkipPictures. Without it, the file's pictures are replaced
-    // by Tags.Pictures, so an empty Pictures removes them.
+    // ignores Tags.Pictures. Without it, the file's pictures are
+    // replaced by Tags.Pictures, so an empty Pictures removes them,
+    // except for Tags that Read returned with Options.SkipPictures:
+    // while their Pictures is empty, the pictures are kept as if
+    // KeepPictures were set.
     KeepPictures bool
     // Padding is the free space, in bytes, left in a tag that has to
     // grow (or is new), so that later edits fit in place. Zero means

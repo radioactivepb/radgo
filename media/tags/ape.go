@@ -46,7 +46,8 @@ func (s *state) readAPE(end int64) (int64, error) {
 	if s.lay != nil {
 		s.lay.ape = &apeLayout{start: start, end: end}
 	}
-	for i := int64(0); i < count && len(items) >= 9; i++ {
+	i := int64(0)
+	for ; i < count && len(items) >= 9; i++ {
 		n := int64(binary.LittleEndian.Uint32(items))
 		iflags := binary.LittleEndian.Uint32(items[4:])
 		items = items[8:]
@@ -63,6 +64,9 @@ func (s *state) readAPE(end int64) (int64, error) {
 		if err := s.apeItem(p, key, (iflags>>1)&3, val); err != nil {
 			return 0, err
 		}
+	}
+	if s.lay != nil {
+		s.lay.ape.clean = i == count
 	}
 	return start, nil
 }

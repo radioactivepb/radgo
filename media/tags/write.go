@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -44,9 +45,11 @@ var (
 // all defaults.
 type WriteOptions struct {
 	// KeepPictures leaves the pictures in the file as they are and
-	// ignores Tags.Pictures, for callers that read with
-	// Options.SkipPictures. Without it, the file's pictures are replaced
-	// by Tags.Pictures, so an empty Pictures removes them.
+	// ignores Tags.Pictures. Without it, the file's pictures are
+	// replaced by Tags.Pictures, so an empty Pictures removes them,
+	// except for Tags that Read returned with Options.SkipPictures:
+	// while their Pictures is empty, the pictures are kept as if
+	// KeepPictures were set.
 	KeepPictures bool
 	// Padding is the free space, in bytes, left in a tag that has to
 	// grow (or is new), so that later edits fit in place. Zero means
@@ -75,7 +78,8 @@ type WriteOptions struct {
 // value in t leaves the file as it was. An in-place write is one write
 // per changed tag: a crash or I/O error during it can leave a damaged
 // tag (never damaged audio); use Atomic where that matters more than
-// speed.
+// speed. When the new tags are the same bytes as the old ones, nothing
+// is written and the file's modification time does not change.
 //
 // WriteFile is not safe against another process writing the file at the
 // same time. The name must be a regular file the caller may write; for
@@ -101,6 +105,10 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 		return err
 	}
 	if !opt.Atomic && pl.inPlace() {
+		same, err := pl.unchanged(f)
+		if err != nil || same {
+			return err
+		}
 		for _, e := range pl.edits {
 			if _, err := f.WriteAt(e.data, e.off); err != nil {
 				return err
@@ -125,8 +133,11 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 
 // Write writes a copy of the size-byte file r to w with its tags set
 // from t. Reading the result gives back t's summary fields (Title to
-// ReplayGain; Year from Date, or Date from Year when only Year was
-// changed) and, unless WriteOptions.KeepPictures is set, its Pictures.
+// ReplayGain) and, unless pictures are kept (see
+// WriteOptions.KeepPictures), its Pictures. Date and Year are compared
+// with the file's: when Date differs, it is written and Year follows
+// from it; when only Year differs (or Date was cleared and Year set to
+// a new year), Date becomes that year.
 //
 // Which tags are written depends on the format:
 //
@@ -158,16 +169,30 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 // Vorbis vendor string is kept. ReplayGain is written as REPLAYGAIN_
 // values, gains rounded to 0.01 dB and peaks to 6 decimals.
 //
-// Each format's own limits apply: ID3v2.3 has one value per frame, so
-// several are joined with "; "; ID3v1 truncates to 30 bytes; APEv2 has
+// Each format's own limits apply. ID3v2.3 has one value per frame, so
+// several are joined with "; ". Its date frames hold a year (TYER), a
+// day and month (TDAT) and a time (TIME), so of a Date that starts
+// with a year only the year and the valid "-MM-DD" and "THH:MM" parts
+// that follow it in that form are written, and it reads back as "YYYY"
+// or "YYYY-MM-DD"; other text goes into TYER whole. ID3v1 truncates to
+// 30 bytes. APEv2 has
 // one picture per type and only front, back and other cover types.
 // Pictures without a MIME type get a sniffed one. Summary text is
 // trimmed of surrounding white space, as Read does, and an ID3v2 genre
 // that is only a number reads back as the ID3v1 genre of that number.
 //
-// Write returns the errors Read does for a file it cannot parse,
-// ErrWriteUnsupported, ErrInvalid (wrapped) for a value in t it cannot
-// store, or an error from r or w. Nothing is written to w before the
+// A raw value in t.Fields that the file holds as it is (same Source,
+// Key and Value) is written back unchanged even where Write would not
+// accept it from the caller, such as a Vorbis comment key with odd
+// characters or a value holding a NUL.
+//
+// Write returns the errors Read does for a file it cannot parse;
+// ErrFormat also for a tag Read could only partly parse (an ID3v2
+// frame, APEv2 item or Vorbis comment it had to stop at), since
+// rewriting it would lose the rest; ErrWriteUnsupported, also for an
+// MP3 whose ID3v2 tag Read could not use (an unknown version, a
+// compressed ID3v2.2 tag); ErrInvalid (wrapped) for a value in t it
+// cannot store; or an error from r or w. Nothing is written to w before the
 // new tags are built, but after an error from r or w, w holds part of
 // the file.
 func Write(w io.Writer, r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) error {
@@ -188,6 +213,7 @@ type layout struct {
 	ape         *apeLayout
 	v1          int64 // offset of the ID3v1 tag, -1 if none
 	vendor      string
+	vorbisBad   bool     // a Vorbis comment block Read could not parse to its end
 	picComments []string // Vorbis comments holding pictures, as stored
 }
 
@@ -195,6 +221,7 @@ type id3Layout struct {
 	end    int64 // end of the tag (and footer), where the old tag's space ends
 	ver    byte
 	read   bool // Read used the tag (a version it knows)
+	clean  bool // Read parsed every frame (they end at padding or the tag's end)
 	unsync bool // ID3v2.4 tag-level unsynchronisation
 	frames []rawFrame
 }
@@ -224,6 +251,7 @@ type flacBlock struct {
 type apeLayout struct {
 	start, end int64 // header (or first item) to end of footer
 	items      []apeRaw
+	clean      bool // Read parsed every item the footer counts
 }
 
 type apeRaw struct {
@@ -251,6 +279,21 @@ func (p *plan) inPlace() bool {
 		}
 	}
 	return true
+}
+
+// unchanged reports whether every edit of an in-place plan writes the
+// bytes r already holds.
+func (p *plan) unchanged(r io.ReaderAt) (bool, error) {
+	for _, e := range p.edits {
+		b := make([]byte, len(e.data))
+		if _, err := r.ReadAt(b, e.off); err != nil && !(err == io.EOF && e.off+e.n == p.size) {
+			return false, err
+		}
+		if !bytes.Equal(b, e.data) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (p *plan) writeTo(w io.Writer, r io.ReaderAt) error {
@@ -283,9 +326,13 @@ type writer struct {
 	size   int64
 	opt    *WriteOptions
 	lay    *layout
-	t      *Tags // as given
-	tgt    *Tags // the summary to write
-	budget int64 // for loading kept data
+	t      *Tags          // as given
+	tgt    *Tags          // the summary to write
+	origin map[Field]bool // the file's own raw values
+	// keepPics keeps the file's pictures: WriteOptions.KeepPictures, or
+	// Tags from a Read with SkipPictures and no Pictures set since.
+	keepPics bool
+	budget   int64 // for loading kept data
 }
 
 func makePlan(r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) (*plan, error) {
@@ -302,11 +349,16 @@ func makePlan(r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) (*plan, err
 	if err := s.run(); err != nil {
 		return nil, err
 	}
-	tgt, err := target(t)
+	cur := s.result()
+	tgt, err := target(t, cur)
 	if err != nil {
 		return nil, err
 	}
-	w := &writer{r: r, size: size, opt: opt, lay: s.lay, t: t, tgt: tgt, budget: s.opt.MaxBytes}
+	w := &writer{r: r, size: size, opt: opt, lay: s.lay, t: t, tgt: tgt, budget: s.opt.MaxBytes,
+		origin: map[Field]bool{}, keepPics: opt.KeepPictures || t.picturesSkipped && len(t.Pictures) == 0}
+	for _, f := range cur.Fields {
+		w.origin[f] = true
+	}
 	lay := s.lay
 	pl := &plan{size: size}
 	add := func(e edit, err error) error {
@@ -321,6 +373,18 @@ func makePlan(r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) (*plan, err
 		return nil
 	}
 	id3Read := lay.id3 != nil && lay.id3.read
+	switch {
+	case s.format == FormatMP3 && lay.id3 != nil && !lay.id3.read:
+		// An ID3v2 tag Read could not use (an unknown version, a
+		// compressed ID3v2.2 tag) is not replaced.
+		return nil, fmt.Errorf("%w: ID3v2.%d tag", ErrWriteUnsupported, lay.id3.ver)
+	case id3Read && !lay.id3.clean:
+		return nil, fmt.Errorf("%w: ID3v2 tag with frames that cannot be parsed", ErrFormat)
+	case lay.ape != nil && !lay.ape.clean:
+		return nil, fmt.Errorf("%w: APEv2 tag with items that cannot be parsed", ErrFormat)
+	case s.format == FormatFLAC && lay.vorbisBad:
+		return nil, fmt.Errorf("%w: Vorbis comments that cannot be parsed", ErrFormat)
+	}
 	switch s.format {
 	case FormatMP3:
 		if err := add(w.id3(true)); err != nil {
@@ -406,8 +470,9 @@ func (w *writer) fits(need, old int64, flac bool) bool {
 	return true
 }
 
-// target checks t and returns the summary to write.
-func target(t *Tags) (*Tags, error) {
+// target checks t and returns the summary to write; cur is the file's
+// summary as it is (nil for none).
+func target(t, cur *Tags) (*Tags, error) {
 	if t == nil {
 		return nil, fmt.Errorf("%w: nil Tags", ErrInvalid)
 	}
@@ -415,7 +480,15 @@ func target(t *Tags) (*Tags, error) {
 	if tg.Year < 0 || tg.Year > 9999 {
 		return nil, fmt.Errorf("%w: year %d", ErrInvalid, tg.Year)
 	}
-	if parseYear(tg.Date) != tg.Year {
+	if cur == nil {
+		cur = &Tags{}
+	}
+	// Date and Year say the same thing; the one the caller changed
+	// wins. A Date cleared while Year was set to a new year means that
+	// year.
+	dateChanged := strings.TrimSpace(tg.Date) != cur.Date
+	yearChanged := tg.Year != cur.Year
+	if yearChanged && (!dateChanged || tg.Date == "" && tg.Year > 0) {
 		tg.Date = ""
 		if tg.Year > 0 {
 			tg.Date = fmt.Sprintf("%04d", tg.Year)
@@ -479,19 +552,9 @@ const (
 
 var groupKeys = [nGroups][]string{
 	{kTitle}, {kArtist}, {kAlbum}, {kAlbumArtist}, {kComposer}, {kGenre}, {kComment},
-	{kDate, kTDAT}, {kTrack, kTrackTotal}, {kDisc, kDiscTotal},
+	{kDate, kTDAT, kTIME}, {kTrack, kTrackTotal}, {kDisc, kDiscTotal},
 	{kRGTrackGain, kR128Track}, {kRGTrackPeak}, {kRGAlbumGain, kR128Album}, {kRGAlbumPeak},
 }
-
-var keyGroup = func() map[string]int {
-	m := map[string]int{}
-	for g, ks := range groupKeys {
-		for _, k := range ks {
-			m[k] = g
-		}
-	}
-	return m
-}()
 
 // same reports whether group g of the summary a equals that of b.
 func same(g int, a, b *Tags) bool {
@@ -536,11 +599,18 @@ type family struct {
 	// canon maps a raw value to its canonical key and value, as Read
 	// does; "" for values the summary does not use.
 	canon func(key, val string) (string, string)
-	// stale reports raw keys that must not be kept as they are (an
-	// ID3v2.3 date frame in an ID3v2.4 tag); their group is rewritten.
+	// stale reports raw keys that must not be kept (an ID3v2.3 date
+	// frame in an ID3v2.4 tag). They are left out of the comparison
+	// with the target, so when they held the summary value it differs
+	// and the group is rewritten in this tag's own keys.
 	stale func(key string) bool
 	// emit gives the raw values that store group g of tgt.
 	emit func(g int, tgt *Tags) []Field
+	// keyOK reports whether a key added by the caller can be stored;
+	// nil when the encoder checks keys itself.
+	keyOK func(key string) bool
+	// name is the tag format, for errors.
+	name string
 }
 
 // fields returns the raw values to write to a tag of family fam: the
@@ -552,22 +622,24 @@ func (w *writer) fields(fam *family, main bool) ([]Field, error) {
 		if f.Value == "" || !(fam.has(f.Source) || main && f.Source == "") {
 			continue
 		}
-		if err := checkText(f.Value); err != nil {
-			return nil, err
+		// A value as the file holds it is written back as it is, even
+		// where Write would not make it (an odd key, a NUL).
+		if !w.origin[f] {
+			if err := checkText(f.Value); err != nil {
+				return nil, err
+			}
+			if fam.keyOK != nil && !fam.keyOK(f.Key) {
+				return nil, fmt.Errorf("%w: %q is not a%s key", ErrInvalid, f.Key, fam.name)
+			}
 		}
 		kept = append(kept, f)
 	}
 	p := &part{}
-	force := map[int]bool{}
 	for _, f := range kept {
-		k, v := fam.canon(f.Key, f.Value)
 		if fam.stale != nil && fam.stale(f.Key) {
-			if g, ok := keyGroup[k]; ok && k != "" {
-				force[g] = true
-			}
 			continue
 		}
-		if k != "" {
+		if k, v := fam.canon(f.Key, f.Value); k != "" {
 			p.add(k, v)
 		}
 	}
@@ -576,7 +648,7 @@ func (w *writer) fields(fam *family, main bool) ([]Field, error) {
 	drop := map[string]bool{}
 	var add []Field
 	for g := range nGroups {
-		if !force[g] && same(g, sim, w.tgt) {
+		if same(g, sim, w.tgt) {
 			continue
 		}
 		for _, k := range groupKeys[g] {
@@ -682,7 +754,7 @@ func simpleEmit(names [gDate + 1]string, nums func(g int, n, total int) []Field,
 
 // pictures returns the pictures to write, MIME types filled in.
 func (w *writer) pictures() []Picture {
-	if w.opt.KeepPictures {
+	if w.keepPics {
 		return nil
 	}
 	out := make([]Picture, 0, len(w.t.Pictures))

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -146,7 +147,7 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 	}
 	if flags&0x40 != 0 && ver >= 3 { // extended header
 		if len(body) < 4 {
-			return nil
+			return nil // lay.clean stays false: the frames are not read
 		}
 		n := int64(binary.BigEndian.Uint32(body)) + 4
 		if ver == 4 {
@@ -161,10 +162,17 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 	if ver == 2 {
 		idLen, hdrLen = 3, 6
 	}
-	for pos := 0; pos+hdrLen <= len(body); {
+	pos := 0
+	clean := false // the frames end at padding or the end of the tag
+	for {
+		if pos+hdrLen > len(body) {
+			clean = !slices.ContainsFunc(body[pos:], func(c byte) bool { return c != 0 })
+			break
+		}
 		h := body[pos : pos+hdrLen]
 		if h[0] == 0 {
-			break // padding
+			clean = true // padding
+			break
 		}
 		id := string(h[:idLen])
 		if !validFrameID(id) {
@@ -219,7 +227,7 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 				raw.lang = string(data[1:4])
 				if v := id3Strings(data[0], data[4:]); len(v) >= 2 {
 					key := id
-					if id == "COMM" && v[0] != "" {
+					if v[0] != "" {
 						key += ":" + v[0]
 					}
 					raw.text = key + "\x00" + strings.TrimRight(v[1], "\x00")
@@ -229,6 +237,9 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 		if err := s.id3Frame(p, ver, id, data); err != nil {
 			return err
 		}
+	}
+	if lay != nil {
+		lay.clean = clean
 	}
 	mergeTDAT(p)
 	return nil
@@ -243,6 +254,7 @@ func mergeTDAT(p *part) {
 		}
 	}
 	delete(p.vals, kTDAT)
+	delete(p.vals, kTIME)
 }
 
 func validFrameID(id string) bool {
@@ -396,7 +408,11 @@ func (s *state) id3Frame(p *part, ver byte, id string, data []byte) error {
 			return nil
 		}
 		if vals := id3Strings(data[0], data[4:]); len(vals) >= 2 {
-			return s.field(src, "USLT", vals[1])
+			key := "USLT"
+			if vals[0] != "" {
+				key += ":" + vals[0]
+			}
+			return s.field(src, key, vals[1])
 		}
 	case id == "APIC":
 		return s.id3Picture(p, ver, data)
@@ -408,7 +424,7 @@ func (s *state) id3Frame(p *part, ver byte, id string, data []byte) error {
 var id3Keys = map[string]string{
 	"TIT2": kTitle, "TPE1": kArtist, "TALB": kAlbum, "TPE2": kAlbumArtist,
 	"TCOM": kComposer, "TCON": kGenre, "TRCK": kTrack, "TPOS": kDisc,
-	"TDRC": kDate, "TYER": kDate, "TDAT": kTDAT,
+	"TDRC": kDate, "TYER": kDate, "TDAT": kTDAT, "TIME": kTIME,
 }
 
 // txxxKey maps TXXX descriptions to canonical keys.

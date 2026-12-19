@@ -26,7 +26,9 @@ func apeFamily() *family {
 		canon: func(key, val string) (string, string) {
 			return apeKeys[strings.ToLower(key)], val
 		},
-		emit: simpleEmit(names, nums, func(name string) string { return name }),
+		emit:  simpleEmit(names, nums, func(name string) string { return name }),
+		keyOK: apeKeyOK,
+		name:  "n APEv2",
 	}
 }
 
@@ -83,9 +85,6 @@ func (w *writer) ape(main bool) (edit, error) {
 	vals := map[string][]string{}
 	spell := map[string]string{}
 	for _, f := range fields {
-		if !apeKeyOK(f.Key) {
-			return edit{}, fmt.Errorf("%w: %q is not an APEv2 key", ErrInvalid, f.Key)
-		}
 		lk := strings.ToLower(f.Key)
 		if _, ok := vals[lk]; !ok {
 			order = append(order, lk)
@@ -93,15 +92,22 @@ func (w *writer) ape(main bool) (edit, error) {
 		}
 		vals[lk] = append(vals[lk], f.Value)
 	}
+	// A text item keeps its read-only flag (bit 0).
+	ro := map[string]uint32{}
+	for _, it := range al.items {
+		if it.flags>>1&3 == 0 {
+			ro[strings.ToLower(it.key)] |= it.flags & 1
+		}
+	}
 	for _, lk := range order {
-		item(spell[lk], 0, []byte(strings.Join(vals[lk], "\x00")))
+		item(spell[lk], ro[lk], []byte(strings.Join(vals[lk], "\x00")))
 	}
 	// Binary and external items, as they were.
 	for _, it := range al.items {
 		lk := strings.ToLower(it.key)
 		kind := it.flags >> 1 & 3
-		if kind == 0 || used[lk] || !apeKeyOK(it.key) ||
-			kind == 1 && strings.HasPrefix(lk, "cover art (") && !w.opt.KeepPictures {
+		if kind == 0 || used[lk] ||
+			kind == 1 && strings.HasPrefix(lk, "cover art (") && !w.keepPics {
 			continue
 		}
 		item(it.key, it.flags&^(1<<29|1<<30|1<<31), it.val)

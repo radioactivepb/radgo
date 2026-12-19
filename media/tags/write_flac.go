@@ -36,7 +36,9 @@ func vorbisFamily() *family {
 		canon: func(key, val string) (string, string) {
 			return vorbisKeys[strings.ToUpper(key)], val
 		},
-		emit: simpleEmit(names, nums, func(name string) string { return name }),
+		emit:  simpleEmit(names, nums, func(name string) string { return name }),
+		keyOK: vorbisKeyOK,
+		name:  " Vorbis comment",
 	}
 }
 
@@ -54,12 +56,9 @@ func (w *writer) vorbisBlock(main bool) ([]byte, error) {
 	b = append(b, vendor...)
 	var entries []string
 	for _, f := range fields {
-		if !vorbisKeyOK(f.Key) {
-			return nil, fmt.Errorf("%w: %q is not a Vorbis comment key", ErrInvalid, f.Key)
-		}
 		entries = append(entries, f.Key+"="+f.Value)
 	}
-	if w.opt.KeepPictures {
+	if w.keepPics {
 		entries = append(entries, w.lay.picComments...)
 	}
 	b = binary.LittleEndian.AppendUint32(b, uint32(len(entries)))
@@ -128,7 +127,7 @@ func (w *writer) flac() (edit, error) {
 		switch {
 		case b.typ == 1 || b.typ == 4: // padding, comments
 			continue
-		case b.typ == 6 && !w.opt.KeepPictures:
+		case b.typ == 6 && !w.keepPics:
 			continue
 		}
 		body, err := w.load(b.off, b.n)

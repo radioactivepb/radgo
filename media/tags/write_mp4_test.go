@@ -296,7 +296,10 @@ func FuzzWriteMP4(f *testing.F) {
 		}
 		// The media data: top-level mdat boxes, not "mdat" bytes
 		// anywhere (they may be inside moov).
-		top, _ := newState(bytes.NewReader(b), int64(len(b)), nil).boxes(0, int64(len(b)), 64)
+		top, err := newState(bytes.NewReader(b), int64(len(b)), nil).boxes(0, int64(len(b)), 1<<16)
+		if err != nil {
+			t.Fatalf("input written but its top-level boxes don't parse: %v", err)
+		}
 		for _, m := range top {
 			if m.typ == "mdat" && !bytes.Contains(out, b[m.hdr:m.end]) {
 				t.Fatal("media data changed")

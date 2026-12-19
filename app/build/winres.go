@@ -39,9 +39,13 @@ type WinResources struct {
 	// of the files gives an image (only PNGs over 256 pixels).
 	Icons []string
 	// Version is the program's version, such as "1.2.0" or
-	// "1.2.0-3-g1a2b3c4". It is shown as is; its leading numbers (up to
-	// four, each at most 65535) are the numeric file and product
-	// versions. Empty means 0.0.0.0 and no version strings.
+	// "1.2.0-3-g1a2b3c4". It is shown as is in the FileVersion and
+	// ProductVersion strings; its leading numbers (up to four) are the
+	// numeric file and product versions. Windows keeps 16 bits per
+	// number, so the numbers stop at the first one over 65535, which and
+	// all after it are 0: "20261219" is 0.0.0.0 and "1.2.100000" is
+	// 1.2.0.0, with the strings unchanged. A large number never fails
+	// the build. Empty means 0.0.0.0 and no version strings.
 	Version string
 	// ProductName names the product, and Description the program: Task
 	// Manager and the Properties dialog show Description. An empty
@@ -277,8 +281,10 @@ func readLimited(name string, max int64) ([]byte, error) {
 }
 
 // winVersionNumbers returns the leading numbers of v ("v1.2.3-rc1" is
-// 1, 2, 3, 0).
-func winVersionNumbers(v string) ([4]uint16, error) {
+// 1, 2, 3, 0). The first number over 65535 and all after it are 0 (see
+// WinResources.Version): the numeric version is cosmetic, the strings
+// carry the real text (#553).
+func winVersionNumbers(v string) [4]uint16 {
 	var n [4]uint16
 	s := strings.TrimPrefix(v, "v")
 	for i := 0; i < 4; i++ {
@@ -291,7 +297,7 @@ func winVersionNumbers(v string) ([4]uint16, error) {
 		}
 		x, err := strconv.ParseUint(s[:j], 10, 16)
 		if err != nil {
-			return n, fmt.Errorf("build: version %q: part over 65535", v)
+			break
 		}
 		n[i] = uint16(x)
 		if j == len(s) || s[j] != '.' {
@@ -299,17 +305,14 @@ func winVersionNumbers(v string) ([4]uint16, error) {
 		}
 		s = s[j+1:]
 	}
-	return n, nil
+	return n
 }
 
 // versionInfo returns the RT_VERSION resource: a VS_VERSIONINFO block
 // with the fixed file information, one US English Unicode string table
 // and its translation.
 func (r *WinResources) versionInfo() ([]byte, error) {
-	n, err := winVersionNumbers(r.Version)
-	if err != nil {
-		return nil, err
-	}
+	n := winVersionNumbers(r.Version)
 	desc := r.Description
 	if desc == "" {
 		desc = r.ProductName
@@ -421,7 +424,7 @@ func winUTF16Z(s string) []byte {
 
 // winDefaultManifest returns the default application manifest.
 func winDefaultManifest(name, version string) []byte {
-	n, _ := winVersionNumbers(version)
+	n := winVersionNumbers(version)
 	id := winAssemblyName(name)
 	return []byte(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">

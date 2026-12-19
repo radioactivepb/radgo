@@ -18,7 +18,13 @@ func waitHead(pid int) bool {
 	syscall.SetKevent(&ev, pid, syscall.EVFILT_PROC, syscall.EV_ADD|syscall.EV_ONESHOT|syscall.EV_RECEIPT)
 	ev.Fflags = syscall.NOTE_EXIT
 	out := make([]syscall.Kevent_t, 1)
-	n, err := syscall.Kevent(kq, []syscall.Kevent_t{ev}, out, nil)
+	var n int
+	for {
+		n, err = syscall.Kevent(kq, []syscall.Kevent_t{ev}, out, nil)
+		if err != syscall.EINTR {
+			break // otherwise register again: EV_ADD is idempotent
+		}
+	}
 	if err != nil || n != 1 || out[0].Flags&syscall.EV_ERROR == 0 {
 		return false
 	}

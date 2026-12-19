@@ -360,7 +360,6 @@ func TestWinResErrors(t *testing.T) {
 		"cursor":     {Icons: []string{cur}},
 		"nul":        {ProductName: "a\x00b"},
 		"long":       {Copyright: strings.Repeat("x", winMaxString+1)},
-		"version":    {Version: "1.70000"},
 		"manifest":   {Manifest: make([]byte, winMaxManifest+1)},
 	} {
 		if _, err := r.Syso("amd64"); err == nil {
@@ -393,14 +392,14 @@ func TestWinResVersionNumbers(t *testing.T) {
 		"1..2":              {1},
 		"0001.02":           {1, 2},
 		"10.20.30.40-extra": {10, 20, 30, 40},
+		"20261219":          {},
+		"1.2.100000":        {1, 2},
+		"1.65536.3":         {1},
+		"1.2.3.65536":       {1, 2, 3},
 	} {
-		got, err := winVersionNumbers(v)
-		if err != nil || got != want {
-			t.Errorf("%q: %v %v", v, got, err)
+		if got := winVersionNumbers(v); got != want {
+			t.Errorf("%q: %v", v, got)
 		}
-	}
-	if _, err := winVersionNumbers("1.65536"); err == nil {
-		t.Error("no error over 65535")
 	}
 	for in, want := range map[string]string{"Hello World": "Hello.World", "org.example.Pad": "org.example.Pad", "Ünï": "n", "": "Program", "  ": "Program", "My  App": "My.App", "A - B": "A-B", "a..b. c": "a.b.c", " x_ y ": "x_y", ".v.": "v"} {
 		if got := winAssemblyName(in); got != want {
@@ -573,4 +572,20 @@ func FuzzWinResIcon(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestWinResLargeVersion checks that a version part over 65535 (a date
+// tag, a build number) never fails the build (#553): the numeric
+// version stops at that part, the version strings keep the text.
+func TestWinResLargeVersion(t *testing.T) {
+	for _, v := range []string{"20261219", "v20261219", "1.2.100000", "1.2.3.99999999999999999999"} {
+		b, err := (&WinResources{Version: v}).Syso("amd64")
+		if err != nil {
+			t.Errorf("version %q: %v", v, err)
+			continue
+		}
+		if !bytes.Contains(b, bytes.TrimSuffix(winUTF16Z(v), []byte{0, 0})) {
+			t.Errorf("version %q: string not in the resource", v)
+		}
+	}
 }

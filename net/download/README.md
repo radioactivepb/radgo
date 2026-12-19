@@ -29,13 +29,17 @@ Requests ask for "Accept\-Encoding: identity", so the file holds the bytes the s
 
 Only one download may write a target at a time: the ".part" file is locked with sys/flock, and a second download of the same target fails with ErrBusy instead of mixing data.
 
+### Reading at any offset
+
+NewReader opens a remote file for reading without downloading it: the Reader it returns is an io.ReaderAt and io.ReadSeeker that asks for the bytes it needs with Range requests, a block (ReaderOptions.BlockSize, 256 KiB by default) at a time, and keeps the last blocks it read (ReaderOptions.CacheBlocks, 16 by default). It suits formats read from a directory at the end, such as ZIP archives (zip.NewReader(r, r.Size())), and media players seeking in a large file. Requests carry the validator of the first answer as If\-Range, so a file that changed on the server fails with ErrChanged instead of mixing versions; a server that ignores Range fails with ErrNoRange (unless the file fits in one block). Each request is retried like a download's.
+
 ### Limits
 
-A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused, from its Content\-Length when the server sends one and otherwise when the data passes the limit. The ".part.meta" file is read only up to 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength bytes. SafeName keeps names to 255 bytes; ToDir keeps them to 245, so that the ".part.meta" file next to the target fits in 255 as well.
+A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused, from its Content\-Length when the server sends one and otherwise when the data passes the limit. The ".part.meta" file is read only up to 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength bytes. A Reader holds at most CacheBlocks blocks plus the ones being fetched; BlockSize is at most MaxBlockSize (64 MiB) and the cache at most MaxCacheBytes (1 GiB). SafeName keeps names to 255 bytes; ToDir keeps them to 245, so that the ".part.meta" file next to the target fits in 255 as well.
 
 ### Status
 
-Experimental: new in 2.1 (radlib \#478). Tested on Linux against in\-process net/http servers (httptest on loopback), including dropped connections, changed files, servers that ignore Range and Retry\-After; not yet run against real servers, CDNs or proxies. The Windows and macOS paths (file locking, rename) are compile\-checked only. Segmented (parallel) downloads and a seekable reader over Range requests are later slices.
+Experimental: new in 2.1 (radlib \#478). Tested on Linux against in\-process net/http servers (httptest on loopback), including dropped connections, changed files, servers that ignore Range and Retry\-After; not yet run against real servers, CDNs or proxies. The Windows and macOS paths (file locking, rename) are compile\-checked only. The Reader (radlib \#541) is tested the same way, on loopback only. Segmented (parallel) downloads are a later slice.
 
 ## Index
 
@@ -45,6 +49,16 @@ Experimental: new in 2.1 (radlib \#478). Tested on Linux against in\-process net
 - [func SafeName(name string) string](<#SafeName>)
 - [type Options](<#Options>)
 - [type Progress](<#Progress>)
+- [type Reader](<#Reader>)
+  - [func NewReader(ctx context.Context, rawURL string, opt \*ReaderOptions) (\*Reader, error)](<#NewReader>)
+  - [func (r \*Reader) Close() error](<#Reader.Close>)
+  - [func (r \*Reader) Header() http.Header](<#Reader.Header>)
+  - [func (r \*Reader) Read(p []byte) (int, error)](<#Reader.Read>)
+  - [func (r \*Reader) ReadAt(p []byte, off int64) (int, error)](<#Reader.ReadAt>)
+  - [func (r \*Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error)](<#Reader.ReadAtContext>)
+  - [func (r \*Reader) Seek(offset int64, whence int) (int64, error)](<#Reader.Seek>)
+  - [func (r \*Reader) Size() int64](<#Reader.Size>)
+- [type ReaderOptions](<#ReaderOptions>)
 - [type Result](<#Result>)
   - [func File(ctx context.Context, rawURL, name string, opt \*Options) (\*Result, error)](<#File>)
   - [func ToDir(ctx context.Context, rawURL, dir string, opt \*Options) (\*Result, error)](<#ToDir>)
@@ -79,6 +93,21 @@ const (
 )
 ```
 
+<a name="DefaultBlockSize"></a>Defaults and limits for ReaderOptions.
+
+```go
+const (
+    // DefaultBlockSize is the size of one Range request and cache block.
+    DefaultBlockSize = 256 << 10
+    // DefaultCacheBlocks is the number of blocks a Reader keeps.
+    DefaultCacheBlocks = 16
+    // MaxBlockSize is the largest BlockSize accepted.
+    MaxBlockSize = 64 << 20
+    // MaxCacheBytes is the largest BlockSize times CacheBlocks accepted.
+    MaxCacheBytes = 1 << 30
+)
+```
+
 <a name="DefaultMaxDispositionLength"></a>DefaultMaxDispositionLength is the longest Content\-Disposition value ParseDisposition reads, in bytes; a longer value gives no result.
 
 ```go
@@ -100,6 +129,21 @@ var (
     // ErrBusy is returned when another download, in this process or
     // another, is writing the same ".part" file.
     ErrBusy = errors.New("download: target is being downloaded by another download")
+)
+```
+
+<a name="ErrNoRange"></a>Errors returned by NewReader and a Reader's methods.
+
+```go
+var (
+    // ErrNoRange is returned when the server does not answer Range
+    // requests with the part asked for: it sends the whole of a file
+    // larger than one block, or no file size.
+    ErrNoRange = errors.New("download: server does not support range requests")
+    // ErrChanged is returned when the remote file changed since NewReader
+    // looked at it: its validator or size differs, so its bytes can no
+    // longer be read together with the ones read before.
+    ErrChanged = errors.New("download: remote file changed")
 )
 ```
 
@@ -236,6 +280,197 @@ type Progress struct {
     // ETA is the estimated time until the download completes, or -1 when
     // it is unknown (no Total, or no Rate yet).
     ETA time.Duration
+}
+```
+
+<a name="Reader"></a>
+## type Reader
+
+Reader reads a remote file at any offset with HTTP Range requests (RFC 9110, section 14), one block at a time, and keeps the blocks it read in a small cache. It implements io.ReaderAt, io.ReadSeeker and io.Closer, so it can back archive/zip, io.SectionReader or a media demuxer without downloading the whole file.
+
+Every request after the first carries the file's validator (a strong ETag, else Last\-Modified) as If\-Range, and every answer is checked against the size and validator the first one gave: a file that changed on the server fails with ErrChanged instead of mixing old and new bytes. A server that sends neither validator is checked by size only.
+
+ReadAt and ReadAtContext are safe for concurrent use; a block that several calls need at once is fetched once. Read and Seek share one offset and, as with os.File, must not be called concurrently with each other.
+
+```go
+type Reader struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewReader"></a>
+### func NewReader
+
+```go
+func NewReader(ctx context.Context, rawURL string, opt *ReaderOptions) (*Reader, error)
+```
+
+NewReader opens rawURL for reading with Range requests. It asks for the first block at once, which tells the file's size and validator; ctx bounds that request only. It fails with ErrNoRange when the server answers without a byte range and a file size, with a \*StatusError for a status that is not worth retrying, with an error wrapping retry.ErrExhausted when the retries ran out, and with an error wrapping ctx.Err() when ctx ended.
+
+<details><summary>Example</summary>
+<p>
+
+A Reader lets archive/zip read one member of a remote archive: only the blocks with the directory and that member are fetched.
+
+```go
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/download"
+)
+
+func main() {
+	var zbuf bytes.Buffer
+	zw := zip.NewWriter(&zbuf)
+	for _, name := range []string{"readme.txt", "big.bin"} {
+		w, _ := zw.Create(name)
+		if name == "readme.txt" {
+			io.WriteString(w, "hello from inside the archive\n")
+		} else {
+			w.Write(bytes.Repeat([]byte{0xAA}, 1<<20))
+		}
+	}
+	zw.Close()
+	archive := zbuf.Bytes()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"a1"`)
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(archive))
+	}))
+	defer srv.Close()
+
+	r, err := download.NewReader(context.Background(), srv.URL+"/files.zip", &download.ReaderOptions{BlockSize: 4 << 10})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer r.Close()
+	zr, err := zip.NewReader(r, r.Size())
+	if err != nil {
+		log.Fatal(err)
+	}
+	f, err := zr.Open("readme.txt")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	io.Copy(os.Stdout, f)
+}
+```
+
+#### Output
+
+```
+hello from inside the archive
+```
+
+</p>
+</details>
+
+<a name="Reader.Close"></a>
+### func (\*Reader) Close
+
+```go
+func (r *Reader) Close() error
+```
+
+Close stops the requests in progress, drops the cache and makes later reads fail with fs.ErrClosed. It returns nil.
+
+<a name="Reader.Header"></a>
+### func (\*Reader) Header
+
+```go
+func (r *Reader) Header() http.Header
+```
+
+Header returns the header of the first response, for fields such as Content\-Type or Last\-Modified. It must not be modified.
+
+<a name="Reader.Read"></a>
+### func (\*Reader) Read
+
+```go
+func (r *Reader) Read(p []byte) (int, error)
+```
+
+Read reads from the current offset and moves it on.
+
+<a name="Reader.ReadAt"></a>
+### func (\*Reader) ReadAt
+
+```go
+func (r *Reader) ReadAt(p []byte, off int64) (int, error)
+```
+
+ReadAt reads len(p) bytes at offset off, as io.ReaderAt says: it returns fewer only with an error, io.EOF at the end of the file. The requests it makes are stopped by Close; use ReadAtContext to bound them with a context as well.
+
+<a name="Reader.ReadAtContext"></a>
+### func (\*Reader) ReadAtContext
+
+```go
+func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error)
+```
+
+ReadAtContext is ReadAt with a context for the requests it makes. It returns an error wrapping ctx.Err() when ctx ends first.
+
+<a name="Reader.Seek"></a>
+### func (\*Reader) Seek
+
+```go
+func (r *Reader) Seek(offset int64, whence int) (int64, error)
+```
+
+Seek sets the offset for the next Read, as io.Seeker says. An offset past the end is allowed; Read there returns io.EOF.
+
+<a name="Reader.Size"></a>
+### func (\*Reader) Size
+
+```go
+func (r *Reader) Size() int64
+```
+
+Size returns the size of the remote file in bytes.
+
+<a name="ReaderOptions"></a>
+## type ReaderOptions
+
+ReaderOptions configure NewReader. A nil \*ReaderOptions means all defaults.
+
+```go
+type ReaderOptions struct {
+    // Client makes the requests; nil means http.DefaultClient.
+    Client *http.Client
+
+    // Header holds extra request header fields, such as Authorization
+    // or User-Agent, sent with every request. Range, If-Range and
+    // Accept-Encoding are set by the package and override these.
+    Header http.Header
+
+    // Retry is the retry policy for network errors and transient
+    // statuses of each request; nil means net/retry's defaults.
+    // MaxAttempts 1 turns retrying off.
+    Retry *retry.Options
+
+    // Limiter caps the bandwidth, one token per byte; nil means no
+    // limit. It may be shared with downloads.
+    Limiter *retry.Limiter
+
+    // BlockSize is the number of bytes asked for in one Range request
+    // and kept as one cache block. Zero means DefaultBlockSize; it must
+    // not be over MaxBlockSize.
+    BlockSize int
+
+    // CacheBlocks is the number of blocks kept, least recently used
+    // dropped first. Zero means DefaultCacheBlocks. BlockSize times
+    // CacheBlocks must not be over MaxCacheBytes.
+    CacheBlocks int
 }
 ```
 

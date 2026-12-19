@@ -162,7 +162,10 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 //     with other data gives ErrWriteUnsupported.
 //   - MP4 and M4A: the moov/udta/meta/ilst items, added if missing,
 //     with a free box after ilst as padding. When moov changes size, a
-//     free box right after it takes up the change if it can; otherwise
+//     free box right after it takes up the change if it can (when moov
+//     shrinks, only while that free box stays within 1 MiB or Padding,
+//     or was larger already; the old moov bytes it then covers are
+//     zeroed, so removed data does not stay in the file); otherwise
 //     the chunk offsets (stco, co64) of every track are moved with the
 //     media data. Items Read made no Field of are kept as they are; a
 //     "covr" item holds the pictures, which lose their Type and

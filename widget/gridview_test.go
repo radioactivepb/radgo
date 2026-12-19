@@ -465,3 +465,23 @@ func TestGridViewPaintDefault(t *testing.T) {
 		}
 	}
 }
+
+// Page Down keeps the column and stops at the last row, rather than
+// jumping to the last tile (End's job).
+func TestGridViewPageDownKeepsColumn(t *testing.T) {
+	g, r := gridTestView(t, 20, true) // rows of 4: 0-3 ... 16-19
+	r.SetFocus(g)
+	g.Select(13) // row 3, column 1
+	press(r, window.KeyPageDown, 0)
+	if g.cursor != 17 {
+		t.Fatalf("Page Down from 13: cursor %d, want 17 (last row, same column)", g.cursor)
+	}
+	press(r, window.KeyPageDown, 0)
+	if g.cursor != 17 {
+		t.Fatalf("Page Down on the last row: cursor %d, want 17", g.cursor)
+	}
+	press(r, window.KeyPageUp, 0)
+	if g.cursor != 9 {
+		t.Fatalf("Page Up from 17: cursor %d, want 9", g.cursor)
+	}
+}

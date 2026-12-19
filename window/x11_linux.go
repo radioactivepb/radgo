@@ -100,12 +100,13 @@ type x11Backend struct {
 	// Monitors (x11monitor_linux.go). rr is nil without RandR 1.2;
 	// monitors is never empty; rootW and rootH are the root window's
 	// size; monDirty means the monitors must be read again.
-	rr           *x11.RandR
-	monitors     []x11.Monitor
-	rootW, rootH int
-	monDirty     bool
-	atomNames    map[uint32]string // monitor name atoms read so far
-	atomIcon     uint32            // _NET_WM_ICON, once interned
+	rr               *x11.RandR
+	monitors         []x11.Monitor
+	rootW, rootH     int
+	monDirty         bool
+	atomNames        map[uint32]string // monitor name atoms read so far
+	atomIcon         uint32            // _NET_WM_ICON, once interned
+	atomFrameExtents uint32            // _NET_FRAME_EXTENTS, once interned
 
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.

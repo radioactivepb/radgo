@@ -382,7 +382,8 @@ func TestLooksText(t *testing.T) {
 		"a\x00b":       false,
 		"esc\x1b[0m":   false,
 		"\xff\xfe":     true,
-		"del\x7f":      false,
+		"del\x7f":      true,  // #572: as GIO
+		"v\vtab":       false, // #572: GLib's g_ascii_isspace has no \v
 		"back\bspace":  true,
 		"\xe2\x82":     true,
 		"x\xe2\x82abc": true,

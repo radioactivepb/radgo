@@ -231,6 +231,17 @@ func (it *MenuItem) syncAction() {
 	}
 }
 
+// SyncMenuItems sets the fields of the items that show an action (made
+// by Action.MenuItem), in items and their submenus, from their actions
+// again, as radui's own menus do each time they show them. Code that
+// shows items outside those menus calls it before it reads them: the
+// tray glue in widget/tray does, before each look at its menu. Other
+// items are left as they are; nil items are skipped. Call it on the UI
+// goroutine.
+//
+// Experimental: new in 2.1.
+func SyncMenuItems(items []*MenuItem) { syncActionItems(items) }
+
 // syncActionItems is syncAction for items and their submenus.
 func syncActionItems(items []*MenuItem) {
 	for _, it := range items {

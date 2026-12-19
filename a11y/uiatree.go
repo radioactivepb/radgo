@@ -248,7 +248,9 @@ func patternsOf(n *Node) ifaceSet {
 	if n.Text != nil && n.Role != RolePassword {
 		s |= setOf(uiText)
 	}
-	if n.Value != nil && n.States&Busy == 0 {
+	// Busy means indeterminate only on a progress bar, whose value is then
+	// hidden, as on AT-SPI and macOS; any other busy node keeps it (#335).
+	if n.Value != nil && (n.Role != RoleProgressBar || n.States&Busy == 0) {
 		s |= setOf(uiRangeValue)
 	}
 	if n.States&(Expandable|Expanded|HasPopup) != 0 || n.Role == RoleTreeItem {

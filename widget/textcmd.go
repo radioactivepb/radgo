@@ -21,11 +21,18 @@ type textCmdTarget interface {
 	cmdLine(off int) (start, end int) // the line holding off, without its break
 	cmdIndent() string                // one indent level
 	cmdNewline() string               // the line break Enter inserts
+	// cmdFits reports whether Replace(a, b, s) would go in: a TextArea
+	// refuses one that passes its MaxLength, and the command must then
+	// leave the selection alone too.
+	cmdFits(a, b int, s string) bool
 }
 
 func (a *TextArea) cmdLen() int              { return len(a.ed.text) }
 func (a *TextArea) cmdSlice(i, j int) string { return a.ed.text[i:j] }
 func (a *TextArea) cmdNewline() string       { return "\n" }
+func (a *TextArea) cmdFits(i, j int, s string) bool {
+	return a.ed.fits(a.ed.snap(min(i, j)), a.ed.snap(max(i, j)), s)
+}
 func (a *TextArea) cmdLine(off int) (int, int) {
 	t := a.ed.text
 	start := strings.LastIndexByte(t[:off], '\n') + 1
@@ -42,10 +49,11 @@ func (a *TextArea) cmdIndent() string {
 	return a.ed.indent
 }
 
-func (c *CodeEditor) cmdLen() int              { return c.buf.Len() }
-func (c *CodeEditor) cmdSlice(i, j int) string { return c.slice(i, j) }
-func (c *CodeEditor) cmdNewline() string       { return c.newline() }
-func (c *CodeEditor) cmdIndent() string        { return c.indentUnit() }
+func (c *CodeEditor) cmdLen() int                   { return c.buf.Len() }
+func (c *CodeEditor) cmdSlice(i, j int) string      { return c.slice(i, j) }
+func (c *CodeEditor) cmdNewline() string            { return c.newline() }
+func (c *CodeEditor) cmdFits(int, int, string) bool { return true }
+func (c *CodeEditor) cmdIndent() string             { return c.indentUnit() }
 func (c *CodeEditor) cmdLine(off int) (int, int) {
 	ln := c.buf.LineOf(off)
 	return c.buf.LineStart(ln), c.buf.LineEnd(ln)
@@ -123,19 +131,37 @@ func wrapSelection(t textCmdTarget, before, after, placeholder string) {
 		// The markers sit just outside the selection: take them off. A
 		// bare caret between two equal markers ("**|**" is not "|") is
 		// left out: it is more likely the middle of "****" being typed.
-		t.Replace(s-lb, e+la, sel)
+		if !cmdReplace(t, s-lb, e+la, sel) {
+			return
+		}
 		t.Select(s-lb, e-lb)
 	case sel != "" && len(sel) >= lb+la && strings.HasPrefix(sel, before) && strings.HasSuffix(sel, after):
 		inner := sel[lb : len(sel)-la]
-		t.Replace(s, e, inner)
+		if !cmdReplace(t, s, e, inner) {
+			return
+		}
 		t.Select(s, s+len(inner))
 	case sel == "":
-		t.Replace(s, e, before+placeholder+after)
+		if !cmdReplace(t, s, e, before+placeholder+after) {
+			return
+		}
 		t.Select(s+lb, s+lb+len(placeholder))
 	default:
-		t.Replace(s, e, before+sel+after)
+		if !cmdReplace(t, s, e, before+sel+after) {
+			return
+		}
 		t.Select(s+lb, s+lb+len(sel))
 	}
+}
+
+// cmdReplace runs t.Replace when it fits (see cmdFits) and reports
+// whether it did.
+func cmdReplace(t textCmdTarget, a, b int, s string) bool {
+	if !t.cmdFits(a, b, s) {
+		return false
+	}
+	t.Replace(a, b, s)
+	return true
 }
 
 // selectedLines returns the byte range of the whole lines the selection
@@ -183,7 +209,9 @@ func toggleLinePrefix(t textCmdTarget, prefix string) {
 	if out == old {
 		return
 	}
-	t.Replace(ls, le, out)
+	if !cmdReplace(t, ls, le, out) {
+		return
+	}
 	t.Select(ls+len(out), ls+len(out))
 }
 
@@ -214,7 +242,9 @@ func indentLines(t textCmdTarget, out bool) {
 	if s == old {
 		return
 	}
-	t.Replace(ls, le, s)
+	if !cmdReplace(t, ls, le, s) {
+		return
+	}
 	t.Select(ls, ls+len(s))
 }
 
@@ -226,7 +256,9 @@ func insertLink(t textCmdTarget, label, url string) {
 	if s < e {
 		label = t.cmdSlice(s, e)
 	}
-	t.Replace(s, e, "["+label+"]("+url+")")
+	if !cmdReplace(t, s, e, "["+label+"]("+url+")") {
+		return
+	}
 	u := s + len(label) + 3
 	t.Select(u, u+len(url))
 }
@@ -317,12 +349,16 @@ func continueList(t textCmdTarget) bool {
 	}
 	if blank(line[len(lead):]) {
 		// An empty item: Enter ends the list.
-		t.Replace(ls, le, "")
+		if !cmdReplace(t, ls, le, "") {
+			return true
+		}
 		t.Select(ls, ls)
 		return true
 	}
 	ins := t.cmdNewline() + next
-	t.Replace(s, e, ins)
+	if !cmdReplace(t, s, e, ins) {
+		return true
+	}
 	t.Select(s+len(ins), s+len(ins))
 	return true
 }

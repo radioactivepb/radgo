@@ -11,7 +11,7 @@ import (
 	"git.radon.win/radon/radui-go/v2/internal/x11"
 )
 
-// Hide, Show, Activate and SetKeepAbove on X11 (ICCCM 4.1.4, EWMH).
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on X11 (ICCCM 4.1.4, EWMH).
 
 func (ww *x11Window) hide() {
 	b := ww.b
@@ -92,6 +92,31 @@ func (ww *x11Window) setKeepAbove(on bool) bool {
 		ww.b.c.Flush()
 	}
 	return true
+}
+
+// requestAttention adds _NET_WM_STATE_DEMANDS_ATTENTION, which the
+// window manager takes away when the window gets the focus, and sets
+// the ICCCM UrgencyHint in WM_HINTS for window managers that only know
+// that (i3, dwm and others), which the window clears itself on FocusIn.
+func (ww *x11Window) requestAttention() bool {
+	ww.sendState(true, ww.b.atoms.netWMStateDemandsAttention, 0)
+	ww.setUrgencyHint(true)
+	ww.b.c.Flush()
+	return true
+}
+
+// wmHintsUrgency is WM_HINTS' UrgencyHint flag (ICCCM 4.1.2.4).
+const wmHintsUrgency = 1 << 8
+
+// setUrgencyHint sets WM_HINTS to just the UrgencyHint flag, or to no
+// flags. radui sets no other WM_HINTS field.
+func (ww *x11Window) setUrgencyHint(on bool) {
+	var h [9]uint32 // flags, input, initial_state, icon_pixmap, icon_window, icon_x, icon_y, icon_mask, window_group
+	if on {
+		h[0] = wmHintsUrgency
+	}
+	ww.b.c.ChangeProperty32(ww.id, x11.AtomWMHints, x11.AtomWMHints, h[:]...)
+	ww.urgent = on
 }
 
 // keepState adds the state atoms (0 for none) to the state Show sets,

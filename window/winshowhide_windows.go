@@ -4,7 +4,7 @@ package window
 
 import "git.radon.win/radon/radlib-go/v2/sys/win32"
 
-// Hide, Show, Activate and SetKeepAbove on Windows. They run on the UI
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on Windows. They run on the UI
 // thread (winWin). Untested on real Windows.
 
 func (ww *winWindow) hide() { win32.ShowWindow(ww.hwnd, win32.SW_HIDE) }
@@ -34,10 +34,25 @@ func (ww *winWindow) setKeepAbove(on bool) bool {
 		win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE|win32.SWP_NOOWNERZORDER) == nil
 }
 
+// requestAttention flashes the task bar button until the window comes
+// to the foreground. A window already in the foreground has the
+// user's attention: it is not flashed.
+func (ww *winWindow) requestAttention() bool {
+	if win32.GetForegroundWindow() == ww.hwnd {
+		return true
+	}
+	win32.FlashWindowEx(ww.hwnd, win32.FLASHW_TRAY|win32.FLASHW_TIMERNOFG, 0, 0)
+	return true
+}
+
 func (h winWin) hide() { h.call(h.ww.hide) }
 func (h winWin) show() { h.call(h.ww.show) }
 func (h winWin) activate(token string) (ok bool) {
 	h.call(func() { ok = h.ww.activate(token) })
+	return ok
+}
+func (h winWin) requestAttention() (ok bool) {
+	h.call(func() { ok = h.ww.requestAttention() })
 	return ok
 }
 func (h winWin) setKeepAbove(on bool) (ok bool) {

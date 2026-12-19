@@ -38,6 +38,8 @@ SetSize asks for a new content size and SetMinSize and SetMaxSize change the lim
 
 Hide takes a window off the screen without closing it (an app that closes to the tray calls it from its close handler) and Show brings it back; Visible reports which. Activate shows, restores and raises a window and asks for the keyboard focus, with the activation token a later launch of the app forwarded (package widget's RunApp does this for AppOptions.SingleInstance) or "" for the app's own input. SetKeepAbove keeps a window above others where the platform can (not on Wayland, which has no protocol for it). These are experimental: they are checked on Wayland (headless sway and Weston, and a fake compositor) and X11 (Xvfb without a window manager, and a fake server), so the window managers' side of X11 activation and keep\-above, and the Windows and macOS code, are untested.
 
+RequestAttention marks a window as wanting the user's attention without taking the focus: a highlighted task bar entry, a flashing task bar button, a bouncing dock icon. Experimental too: X11 (\_NET\_WM\_STATE\_DEMANDS\_ATTENTION) and Wayland (an xdg\-activation\-v1 token with no input serial) are checked against a fake server and compositor only; the Windows (FlashWindowEx) and macOS (requestUserAttention:) code is built and vetted but untested.
+
 ### Pointer lock and custom cursors
 
 LockPointer hides the cursor and keeps it in place while motion comes as RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a value without limit); PointerLockEvents say when the lock takes effect and ends (on UnlockPointer or when the window loses the focus). App.NewCursor makes a Cursor from an image with a hot spot, such as a brush outline sized to the brush, for SetCursor or package widget's Cursorer; ReleaseCursor frees it. Both are experimental: checked on Wayland against a fake compositor and headless sway and on X11 against Xvfb only, and untested on Windows, macOS, other compositors and window managers.
@@ -265,6 +267,7 @@ func main() {
   - [func (w \*Window) PreviousFrame() \*gfx.Surface](<#Window.PreviousFrame>)
   - [func (w \*Window) PrimarySelection() (string, bool)](<#Window.PrimarySelection>)
   - [func (w \*Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool](<#Window.Reposition>)
+  - [func (w \*Window) RequestAttention() bool](<#Window.RequestAttention>)
   - [func (w \*Window) Scale() float64](<#Window.Scale>)
   - [func (w \*Window) ScreenPosition() (x, y int, ok bool)](<#Window.ScreenPosition>)
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
@@ -2810,6 +2813,66 @@ func (w *Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) 
 ```
 
 Reposition places a popup again against a new anchor, with a new size (without the margin). MoveEvent and ResizeEvent report the result. Where the desktop can't move popups (xdg\-shell before version 3) it does nothing and returns false; close and reopen the popup instead.
+
+<a name="Window.RequestAttention"></a>
+### func (\*Window) RequestAttention
+
+```go
+func (w *Window) RequestAttention() bool
+```
+
+RequestAttention asks the desktop to draw the user's eye to the window without taking the keyboard focus from the app they work in: for a new chat message or a finished job while the window is in the background. The desktop shows it in its own way (a highlighted or flashing task bar button, a bouncing dock icon) and usually stops once the user switches to the window. Asking again while a request stands does no harm.
+
+It returns false when the request could not be made: a closed or hidden window, a popup, no backend, or a Wayland compositor without xdg\-activation\-v1.
+
+Per platform: X11 adds \_NET\_WM\_STATE\_DEMANDS\_ATTENTION (EWMH), which window managers clear when the window gets the focus, and sets the ICCCM UrgencyHint in WM\_HINTS, which the window clears itself when it gets the focus; Wayland asks xdg\-activation\-v1 for a token with no input serial and activates the window with it, which compositors (KWin, Mutter, sway and others) do not let take the focus and show as a request for attention instead, though a compositor that grants such tokens activates the window; Windows flashes the task bar button until the window comes to the foreground (FlashWindowEx), and does nothing for the foreground window; macOS bounces the dock icon once (requestUserAttention: with NSInformationalRequest) when the app is not active, and does nothing when it is.
+
+<details><summary>Example</summary>
+<p>
+
+A chat window that asks for attention when a message arrives while the user works in another app.
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// messageArrived is the event a chat app's network goroutine posts with
+// App.Post when a message comes in.
+type messageArrived struct{ w *window.Window }
+
+func (m messageArrived) Target() *window.Window { return m.w }
+
+// A chat window that asks for attention when a message arrives while
+// the user works in another app.
+func main() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "Chat", AppID: "org.example.Chat"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	focused := false
+	for app.Running() {
+		for ev := range app.Poll() {
+			switch e := ev.(type) {
+			case window.FocusEvent:
+				focused = e.Focused
+			case messageArrived:
+				if !focused {
+					w.RequestAttention()
+				}
+			}
+		}
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Window.Scale"></a>
 ### func (\*Window) Scale

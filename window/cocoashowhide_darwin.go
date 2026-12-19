@@ -4,7 +4,7 @@ package window
 
 import "git.radon.win/radon/radui-go/v2/platform/darwin"
 
-// Hide, Show, Activate and SetKeepAbove on macOS. Untested on a real
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on macOS. Untested on a real
 // Mac.
 
 func (cw *cocoaWindow) hide() { cw.win.Send("orderOut:", darwin.ID(0)) }
@@ -21,6 +21,14 @@ func (cw *cocoaWindow) activate(string) bool {
 	cw.b.nsapp.Send("activateIgnoringOtherApps:", true)
 	cw.win.Send("makeKeyAndOrderFront:", darwin.ID(0))
 	cw.sync()
+	return true
+}
+
+// requestAttention bounces the dock icon once (NSInformationalRequest);
+// AppKit does nothing while the app is active.
+func (cw *cocoaWindow) requestAttention() bool {
+	const informational = 10 // NSInformationalRequest
+	cw.b.nsapp.Send("requestUserAttention:", int64(informational))
 	return true
 }
 

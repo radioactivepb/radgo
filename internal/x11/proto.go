@@ -42,6 +42,7 @@ const (
 	AtomResourceManager = 23
 	AtomString          = 31
 	AtomWindow          = 33
+	AtomWMHints         = 35
 	AtomWMName          = 39
 	AtomWMNormalHints   = 40
 	AtomWMSizeHints     = 41

@@ -41,6 +41,7 @@ type x11Atoms struct {
 	netWMState, netWMStateMaxH, netWMStateMaxV, netWMStateFullscreen,
 	netWMStateHidden, wmChangeState, netWMPid uint32
 	netActiveWindow, netWMStateAbove uint32 // x11showhide_linux.go
+	netWMStateDemandsAttention       uint32 // x11showhide_linux.go
 }
 
 type x11Backend struct {
@@ -172,6 +173,7 @@ type x11Window struct {
 	// keptState the _NET_WM_STATE atoms at Hide, above SetKeepAbove's.
 	withdrawn bool
 	keptState []uint32
+	urgent    bool // WM_HINTS has UrgencyHint set
 	above     bool
 
 	tiSpec *TextInputSpec // the focused field, from EnableTextInput
@@ -257,11 +259,12 @@ func (b *x11Backend) init() error {
 	}
 	as, err := c.InternAtoms("WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_NAME", "UTF8_STRING",
 		"_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_FULLSCREEN",
-		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID", "_NET_ACTIVE_WINDOW", "_NET_WM_STATE_ABOVE")
+		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID", "_NET_ACTIVE_WINDOW", "_NET_WM_STATE_ABOVE",
+		"_NET_WM_STATE_DEMANDS_ATTENTION")
 	if err != nil {
 		return err
 	}
-	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11], as[12], as[13]}
+	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11], as[12], as[13], as[14]}
 	b.detectable = c.EnableDetectableAutoRepeat()
 	if err := b.loadKeymap(); err != nil {
 		return err
@@ -1216,6 +1219,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
 				continue
+			}
+			if ww.urgent { // ICCCM: the client clears its UrgencyHint
+				ww.setUrgencyHint(false)
 			}
 			if b.kbFocus != ww {
 				b.kbFocus = ww

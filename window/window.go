@@ -709,6 +709,10 @@ type windowBackend interface {
 	show()
 	activate(token string) bool
 	setKeepAbove(on bool) bool
+	// requestAttention asks the desktop to draw the user's eye to a
+	// shown top-level window (attention.go); it reports whether the
+	// platform could make the request.
+	requestAttention() bool
 	// setSize asks for a content size (logical, already clamped to the
 	// limits); setSizeLimits replaces the limits (0 none); setIcon sets
 	// the icon (square images, largest first; none for the default);

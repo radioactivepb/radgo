@@ -8171,7 +8171,7 @@ SetCurrentChange makes change i current and scrolls it into view; an i outside t
 func (d *DiffView) SetPatch(fp *diff.FilePatch)
 ```
 
-SetPatch shows the hunks of fp, a patch of one file such as an entry of diff.Parse's Patch.Files; nil shows nothing. The view keeps fp and does not modify it; do not change it while it is shown. The stylers are given each version rebuilt from the hunks, with blank lines for the lines the patch leaves out. The selection is cleared and the view scrolls to the top.
+SetPatch shows the hunks of fp, a patch of one file such as an entry of diff.Parse's Patch.Files; nil shows nothing. The view keeps fp and does not modify it; do not change it while it is shown. The stylers are given each version rebuilt from the hunks' lines only, with one blank line where the patch leaves lines out (before a hunk that does not follow on from the previous one), so the texts are no longer than the patch. The selection is cleared and the view scrolls to the top.
 
 <a name="DiffView.SetSideBySide"></a>
 ### func (\*DiffView) SetSideBySide

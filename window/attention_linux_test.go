@@ -13,11 +13,13 @@ import (
 // TestAttentionX11Fake checks that RequestAttention sends the root a
 // _NET_WM_STATE client message that adds _NET_WM_STATE_DEMANDS_ATTENTION
 // (EWMH: action 1, source 1 for an application) and sets the ICCCM
-// UrgencyHint, which FocusIn clears.
+// UrgencyHint (with InputHint and input 1, as GTK and Qt write it),
+// which FocusIn clears down to InputHint alone.
 func TestAttentionX11Fake(t *testing.T) {
 	const opSendEvent = 25
 	s, a, b := x11Fake(t, x11test.Options{})
 	w, ww := x11FakeWindow(t, a)
+	ww.b.kbFocus = nil // not focused: attention is wanted
 	before := len(showHideX11Reqs(s, opSendEvent))
 	x11Watchdog(t, s, func() {
 		if !w.RequestAttention() {
@@ -46,8 +48,8 @@ func TestAttentionX11Fake(t *testing.T) {
 	}
 
 	// The ICCCM UrgencyHint in WM_HINTS, cleared again on FocusIn.
-	if flags := attentionWMHints(t, s); len(flags) != 1 || flags[0] != wmHintsUrgency {
-		t.Fatalf("WM_HINTS flags %#x, want one with UrgencyHint", flags)
+	if flags := attentionWMHints(t, s); len(flags) != 1 || flags[0] != wmHintsInput|wmHintsUrgency {
+		t.Fatalf("WM_HINTS flags %#x, want one with InputHint|UrgencyHint", flags)
 	}
 	var focus [32]byte
 	focus[0], focus[1] = x11.EvFocusIn, 3 // NotifyNonlinear, mode Normal
@@ -56,8 +58,30 @@ func TestAttentionX11Fake(t *testing.T) {
 		b.dispatch([][]byte{focus[:]})
 		b.c.Sync()
 	})
-	if flags := attentionWMHints(t, s); len(flags) != 2 || flags[1] != 0 || ww.urgent {
-		t.Errorf("WM_HINTS flags %#x after FocusIn (urgent %v), want UrgencyHint then 0", flags, ww.urgent)
+	if flags := attentionWMHints(t, s); len(flags) != 2 || flags[1] != wmHintsInput || ww.urgent {
+		t.Errorf("WM_HINTS flags %#x after FocusIn (urgent %v), want InputHint|UrgencyHint then InputHint", flags, ww.urgent)
+	}
+}
+
+// TestAttentionX11Focused checks that RequestAttention on a window
+// that has the keyboard focus sends nothing and reports true.
+func TestAttentionX11Focused(t *testing.T) {
+	const opSendEvent = 25
+	s, a, b := x11Fake(t, x11test.Options{})
+	w, ww := x11FakeWindow(t, a)
+	b.kbFocus = ww
+	sends, hints := len(showHideX11Reqs(s, opSendEvent)), len(attentionWMHints(t, s))
+	x11Watchdog(t, s, func() {
+		if !w.RequestAttention() {
+			t.Error("RequestAttention = false on a focused window")
+		}
+		b.c.Sync()
+	})
+	if n := len(showHideX11Reqs(s, opSendEvent)) - sends; n != 0 {
+		t.Errorf("%d SendEvents for a focused window, want 0", n)
+	}
+	if n := len(attentionWMHints(t, s)) - hints; n != 0 || ww.urgent {
+		t.Errorf("%d WM_HINTS writes (urgent %v) for a focused window, want 0", n, ww.urgent)
 	}
 }
 

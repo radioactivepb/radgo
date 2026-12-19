@@ -98,22 +98,36 @@ func (ww *x11Window) setKeepAbove(on bool) bool {
 // window manager takes away when the window gets the focus, and sets
 // the ICCCM UrgencyHint in WM_HINTS for window managers that only know
 // that (i3, dwm and others), which the window clears itself on FocusIn.
+// A window that already has the keyboard focus needs no attention, so
+// nothing is requested (as on Windows, which skips the foreground
+// window); the call still reports true.
 func (ww *x11Window) requestAttention() bool {
+	if ww.b.kbFocus == ww {
+		return true
+	}
 	ww.sendState(true, ww.b.atoms.netWMStateDemandsAttention, 0)
 	ww.setUrgencyHint(true)
 	ww.b.c.Flush()
 	return true
 }
 
-// wmHintsUrgency is WM_HINTS' UrgencyHint flag (ICCCM 4.1.2.4).
-const wmHintsUrgency = 1 << 8
+// WM_HINTS flags (ICCCM 4.1.2.4): InputHint (the input field is
+// valid) and UrgencyHint.
+const (
+	wmHintsInput   = 1 << 0
+	wmHintsUrgency = 1 << 8
+)
 
-// setUrgencyHint sets WM_HINTS to just the UrgencyHint flag, or to no
-// flags. radui sets no other WM_HINTS field.
+// setUrgencyHint sets WM_HINTS to InputHint|UrgencyHint, or to
+// InputHint alone, with input = 1 (the window takes keyboard input
+// through the focus model, as GTK and Qt write it). Without InputHint
+// a window manager with the Globally Active default would not focus
+// the window. radui sets no other WM_HINTS field.
 func (ww *x11Window) setUrgencyHint(on bool) {
 	var h [9]uint32 // flags, input, initial_state, icon_pixmap, icon_window, icon_x, icon_y, icon_mask, window_group
+	h[0], h[1] = wmHintsInput, 1
 	if on {
-		h[0] = wmHintsUrgency
+		h[0] |= wmHintsUrgency
 	}
 	ww.b.c.ChangeProperty32(ww.id, x11.AtomWMHints, x11.AtomWMHints, h[:]...)
 	ww.urgent = on

@@ -4,7 +4,6 @@ package window
 
 import (
 	"maps"
-	"os"
 	"slices"
 )
 
@@ -12,15 +11,6 @@ import (
 // wl_data_source, plus the text aliases when it has MimeText; another
 // client's offer is read through the same pipe as text and drops
 // (receive, at most maxReceive bytes).
-
-// serveBytes is serve for bytes.
-func serveBytes(fd int, data []byte) {
-	go func() {
-		f := os.NewFile(uintptr(fd), "clipboard")
-		f.Write(data)
-		f.Close()
-	}()
-}
 
 func (b *wlBackend) setClipboardData(data map[string][]byte) error {
 	c := &b.clip
@@ -54,9 +44,9 @@ func (b *wlBackend) setClipboardData(data map[string][]byte) error {
 	}
 	src.OnSend = func(mime string, fd int) {
 		if d, ok := data[mime]; ok {
-			serveBytes(fd, d)
+			serve(fd, d) // bounded as text is (#264, #303)
 		} else if hasText && textAliases[mime] {
-			serveBytes(fd, text)
+			serve(fd, text)
 		} else {
 			closeFD(fd)
 		}

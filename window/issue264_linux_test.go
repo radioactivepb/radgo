@@ -3,6 +3,7 @@
 package window
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"runtime"
@@ -194,6 +195,31 @@ func TestIssue264ServeTotalCap(t *testing.T) {
 	}
 	if d := time.Since(start); d < serveTotal {
 		t.Errorf("cut off after %v, before serveTotal %v", d, serveTotal)
+	}
+	issue264Idle(t)
+}
+
+// The rich clipboard (SetClipboardData) serves its types through serve
+// too, so a paste target that never reads is bounded and dropped as for
+// text (#303).
+func TestServeBytesStalledReaders(t *testing.T) {
+	issue264Stall(t, 200*time.Millisecond)
+	data := bytes.Repeat([]byte("x"), 1<<20) // an image: more than a pipe holds
+	g0 := runtime.NumGoroutine()
+	const n = 100
+	for i := 0; i < n; i++ {
+		_, w := issue264Pipe(t) // the read end stays open and unread
+		serve(w, data)          // what wl_data_source.send does for SetClipboardData
+	}
+	if g := runtime.NumGoroutine() - g0; g > maxServing {
+		t.Errorf("%d goroutines serve %d stalled readers; serve allows %d", g, n, maxServing)
+	}
+	issue264Idle(t)
+	// A reader that reads gets all the bytes.
+	r, w := issue264Pipe(t)
+	serve(w, data)
+	if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("bytes: %d of %d, err %v", len(got), len(data), err)
 	}
 	issue264Idle(t)
 }

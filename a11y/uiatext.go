@@ -342,14 +342,28 @@ func otherRange(r *uiaRange, p uintptr) (*uiaRange, bool) {
 	return q, true
 }
 
-// endpoints reads q's offsets; q may be r itself, whose lock is held.
-func endpoints(r, q *uiaRange) (int, int) {
-	if q == r {
-		return r.start, r.end
+// otherEnds finds the range p names (otherRange) and reads its offsets.
+// It is called before r's lock is taken, and holds q's lock only while
+// it reads, so no thread ever holds two range locks: two threads that
+// compare a with b and b with a cannot deadlock (#305). When q is r
+// itself its offsets are not read here; the caller reads them under
+// r's lock (sameEnds).
+func otherEnds(r *uiaRange, p uintptr) (q *uiaRange, qs, qe int, ok bool) {
+	q, ok = otherRange(r, p)
+	if !ok || q == r {
+		return q, 0, 0, ok
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.start, q.end
+	return q, q.start, q.end, true
+}
+
+// sameEnds returns qs, qe, or r's offsets when q is r; r's lock is held.
+func sameEnds(r, q *uiaRange, qs, qe int) (int, int) {
+	if q == r {
+		return r.start, r.end
+	}
+	return qs, qe
 }
 
 // newRangeObj makes a range object over node c with UTF-16 offsets.
@@ -495,14 +509,15 @@ func rangeCompare(o *comObject, a *callArgs) uintptr {
 	if hr != sOK {
 		return uintptr(hr)
 	}
+	q, qs, qe, ok := otherEnds(r, a.word(0))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, hr := r.resolve(); hr != sOK {
 		return uintptr(hr)
 	}
 	same := false
-	if q, ok := otherRange(r, a.word(0)); ok {
-		qs, qe := endpoints(r, q)
+	if ok {
+		qs, qe = sameEnds(r, q, qs, qe)
 		same = qs == r.start && qe == r.end
 	} else if a.word(0) == 0 {
 		return uintptr(eInvalidArg)
@@ -516,16 +531,16 @@ func rangeCompareEndpoints(o *comObject, a *callArgs) uintptr {
 	if hr != sOK {
 		return uintptr(hr)
 	}
+	q, qs, qe, ok := otherEnds(r, a.word(1))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, hr := r.resolve(); hr != sOK {
 		return uintptr(hr)
 	}
-	q, ok := otherRange(r, a.word(1))
 	if !ok {
 		return uintptr(eInvalidArg)
 	}
-	qs, qe := endpoints(r, q)
+	qs, qe = sameEnds(r, q, qs, qe)
 	mine, theirs := r.start, qs
 	if a.i32(0) == textEndpointEnd {
 		mine = r.end
@@ -841,17 +856,17 @@ func rangeMoveEndpointByRange(o *comObject, a *callArgs) uintptr {
 	if hr != sOK {
 		return uintptr(hr)
 	}
+	q, qs, qe, ok := otherEnds(r, a.word(1))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	rc, hr := r.resolve()
 	if hr != sOK {
 		return uintptr(hr)
 	}
-	q, ok := otherRange(r, a.word(1))
 	if !ok {
 		return uintptr(eInvalidArg)
 	}
-	qs, qe := endpoints(r, q)
+	qs, qe = sameEnds(r, q, qs, qe)
 	u := qs
 	if a.i32(2) == textEndpointEnd {
 		u = qe

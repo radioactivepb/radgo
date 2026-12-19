@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -577,6 +578,7 @@ func FuzzRead(f *testing.F) {
 	f.Add(tagsAPE([][3]string{{"Title", "x", ""}, {"Cover Art (Back)", "a\x00b", "bin"}}))
 	f.Add(tagsOpusFile(f, "TITLE=x", "METADATA_BLOCK_PICTURE=AAAAAw=="))
 	f.Add(tagsID3Tag(2, 0, []byte("TT2\x00\x00\x02\x00x")))
+	f.Add(tagsVendor386())
 	f.Fuzz(func(t *testing.T, b []byte) {
 		opt := &Options{MaxBytes: 1 << 20, MaxFields: 64, MaxPictures: 4}
 		tg, err := tagsRead(t, b, opt)
@@ -643,5 +645,129 @@ func TestTagsMatroskaNestedSeekHead(t *testing.T) {
 	tg, err := tagsRead(t, file, nil)
 	if err != nil || tg.Title != "Behind the clusters" {
 		t.Errorf("%v %+v", err, tg)
+	}
+}
+
+// tagsVendor386 is a FLAC whose Vorbis vendor length is 2^31 or more.
+func tagsVendor386() []byte {
+	body := make([]byte, 16)
+	binary.LittleEndian.PutUint32(body, 0x80000010)
+	f := []byte("fLaC")
+	f = append(f, 0x84, 0, 0, byte(len(body))) // last block, VORBIS_COMMENT
+	return append(f, body...)
+}
+
+// TestTagsVorbisHugeLengths: a vendor length or comment count of 2^31 or
+// more turned negative as an int on 32-bit systems and panicked (#546).
+// Run it with GOARCH=386 too.
+func TestTagsVorbisHugeLengths(t *testing.T) {
+	if _, err := tagsRead(t, tagsVendor386(), nil); err != nil {
+		t.Errorf("vendor: %v", err)
+	}
+	vc := tagsVorbisComments("TITLE=x")
+	binary.LittleEndian.PutUint32(vc[8:], 0x80000001) // the count
+	f := append([]byte("fLaC\x84"), byte(len(vc)>>16), byte(len(vc)>>8), byte(len(vc)))
+	tg, err := tagsRead(t, append(f, vc...), nil)
+	if err != nil || tg.Title != "x" {
+		t.Errorf("count: %v, %q", err, tg.Title)
+	}
+}
+
+func tagsSyncsafe4(n int) []byte {
+	return []byte{byte(n >> 21 & 0x7f), byte(n >> 14 & 0x7f), byte(n >> 7 & 0x7f), byte(n & 0x7f)}
+}
+
+// tagsAllocated returns the bytes allocated by f, and the bytes still
+// live after it.
+func tagsAllocated(f func()) (total, live int64) {
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	f()
+	runtime.ReadMemStats(&m1)
+	total = int64(m1.TotalAlloc - m0.TotalAlloc)
+	runtime.GC()
+	runtime.ReadMemStats(&m1)
+	return total, int64(m1.HeapAlloc) - int64(m0.HeapAlloc)
+}
+
+// TestTagsTXXXAmplify: one TXXX frame with a long description and many
+// values must not keep a copy of the description per value (#547).
+func TestTagsTXXXAmplify(t *testing.T) {
+	const D, K = 64 << 10, 4000
+	fr := []byte{0}
+	fr = append(fr, bytes.Repeat([]byte{'a'}, D)...)
+	fr = append(fr, 0)
+	for i := 0; i < K; i++ {
+		fr = append(fr, 'x', 0)
+	}
+	body := append([]byte("TXXX"), tagsSyncsafe4(len(fr))...)
+	body = append(body, 0, 0)
+	body = append(body, fr...)
+	f := append([]byte("ID3\x04\x00\x00"), tagsSyncsafe4(len(body))...)
+	f = append(f, body...)
+	var tg *Tags
+	var err error
+	total, live := tagsAllocated(func() { tg, err = tagsRead(t, f, nil) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(tg.Fields); n != K {
+		t.Errorf("%d fields, want %d", n, K)
+	}
+	if live > 16*int64(len(f)) || total > 64*int64(len(f)) {
+		t.Errorf("Read keeps %d bytes (allocates %d) for a %d-byte file", live, total, len(f))
+	}
+	runtime.KeepAlive(tg)
+}
+
+func tagsEBMLSized(id, payload []byte) []byte {
+	out := append(append([]byte{}, id...), 0x01)
+	var sz [7]byte
+	for i, n := 6, uint64(len(payload)); i >= 0; i, n = i-1, n>>8 {
+		sz[i] = byte(n)
+	}
+	return append(append(out, sz[:]...), payload...)
+}
+
+// tagsMKVNested is a Matroska file with one SimpleTag whose TagName is D
+// bytes long and which holds K child SimpleTags; the children have the
+// given TagString, or none.
+func tagsMKVNested(D, K int, text string) []byte {
+	inner := tagsEBMLSized([]byte{0x45, 0xA3}, bytes.Repeat([]byte{'a'}, D)) // TagName
+	child := []byte{0x67, 0xC8, 0x80}                                        // empty SimpleTag
+	if text != "" {
+		child = tagsEBMLSized([]byte{0x67, 0xC8}, tagsEBMLSized([]byte{0x44, 0x87}, []byte(text)))
+	}
+	for i := 0; i < K; i++ {
+		inner = append(inner, child...)
+	}
+	tag := tagsEBMLSized([]byte{0x73, 0x73}, tagsEBMLSized([]byte{0x67, 0xC8}, inner))
+	seg := tagsEBMLSized([]byte{0x18, 0x53, 0x80, 0x67}, tagsEBMLSized([]byte{0x12, 0x54, 0xC3, 0x67}, tag))
+	return append(tagsEBMLSized([]byte{0x1A, 0x45, 0xDF, 0xA3}, nil), seg...)
+}
+
+// TestTagsMatroskaNestedKeys: child SimpleTags under a long TagName must
+// not copy the name once each for free (#547). Empty children cost no
+// copy at all; children with text are charged to the budget.
+func TestTagsMatroskaNestedKeys(t *testing.T) {
+	f := tagsMKVNested(128<<10, 10000, "")
+	total, _ := tagsAllocated(func() {
+		if _, err := tagsRead(t, f, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if total > 64*int64(len(f)) {
+		t.Errorf("Read allocates %d bytes for a %d-byte file", total, len(f))
+	}
+	f = tagsMKVNested(128<<10, 1000, "v")
+	_, err := tagsRead(t, f, &Options{MaxBytes: 16 << 20})
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("1000 keys of 128 KiB under a 16 MiB budget: %v", err)
+	}
+	f = tagsMKVNested(16, 100, "v")
+	tg, err := tagsRead(t, f, nil)
+	if err != nil || len(tg.Fields) != 100 || tg.Fields[0].Key != strings.Repeat("a", 16)+"/" {
+		t.Errorf("small nested tags: %v, %d fields", err, len(tg.Fields))
 	}
 }

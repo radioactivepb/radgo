@@ -319,17 +319,27 @@ func (s *state) mkvTags(p *part, b []byte) error {
 				}
 				sb := b[st.start:st.end]
 				var name, text string
+				nested := false
 				for _, c := range children(sb) {
 					switch c.id {
+					case mkvSimpleTag:
+						nested = true
 					case mkvTagName:
 						name = strings.ToValidUTF8(string(sb[c.start:c.end]), "\uFFFD")
 					case mkvTagString:
 						text = strings.ToValidUTF8(string(sb[c.start:c.end]), "\uFFFD")
 					}
 				}
+				// The joined key is built only when a field or a nested
+				// SimpleTag needs it, and its bytes are charged to the
+				// budget: a long TagName with many children must not be
+				// copied once per child for free (#547).
 				full := name
-				if prefix != "" {
+				if prefix != "" && (strings.TrimRight(text, "\x00") != "" || nested) {
 					full = prefix + "/" + name
+					if err := s.spend(int64(len(full))); err != nil {
+						return err
+					}
 				}
 				if err := s.field(SourceMatroska, full, text); err != nil {
 					return err
@@ -340,8 +350,10 @@ func (s *state) mkvTags(p *part, b []byte) error {
 						hasTrackLevel = true
 					}
 				}
-				if err := walk(sb, full, depth+1); err != nil {
-					return err
+				if nested {
+					if err := walk(sb, full, depth+1); err != nil {
+						return err
+					}
 				}
 			}
 			return nil

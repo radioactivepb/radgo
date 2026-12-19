@@ -23,6 +23,18 @@ const (
 	serviceTTL = 4500
 	// maxMessage bounds the messages this package writes (RFC 6762 17).
 	maxMessage = 8972
+	// maxPacket is what the package packs into one message: the UDP
+	// payload of a 1500-byte IPv6 packet, so nothing relies on IP
+	// fragmentation. Only a record that does not fit an otherwise
+	// empty message makes it longer, up to maxMessage (RFC 6762 17).
+	maxPacket = 1500 - 40 - 8
+	// maxLegacy bounds a reply to a legacy unicast query: a plain DNS
+	// resolver without EDNS reads 512 bytes (RFC 1035 4.2.1).
+	maxLegacy = 512
+	// legacyTTL caps the TTLs of a legacy unicast reply (RFC 6762 6.7).
+	legacyTTL = 10
+	// flagTC is the truncated bit in the second flags byte.
+	flagTC = 0x02
 )
 
 // Hostile-input bounds.
@@ -311,7 +323,14 @@ func appendRR(b []byte, r rr) []byte {
 // buildMessage writes a message. Records that would push it past
 // maxMessage are left out.
 func buildMessage(id uint16, response bool, qs []question, sections ...[]rr) []byte {
-	b := make([]byte, 12, 512)
+	b, _ := buildLimited(maxMessage, id, response, qs, sections...)
+	return b
+}
+
+// buildLimited writes a message of at most limit bytes and reports
+// whether records were left out to keep it there.
+func buildLimited(limit int, id uint16, response bool, qs []question, sections ...[]rr) (b []byte, cut bool) {
+	b = make([]byte, 12, 512)
 	binary.BigEndian.PutUint16(b, id)
 	if response {
 		b[2] = 0x84 // response, authoritative
@@ -333,15 +352,71 @@ func buildMessage(id uint16, response bool, qs []question, sections ...[]rr) []b
 		n := 0
 		for _, r := range sect {
 			nb := appendRR(b, r)
-			if len(nb) > maxMessage {
-				break
+			if len(nb) > limit {
+				cut = true
+				continue
 			}
 			b = nb
 			n++
 		}
 		binary.BigEndian.PutUint16(b[6+2*i:], uint16(n))
 	}
-	return b
+	return b, cut
+}
+
+// buildPackets writes the questions and records as messages of at most
+// maxPacket bytes each, so that nothing relies on IP fragmentation; a
+// record too long for that goes in a message of its own, up to
+// maxMessage. The questions go in the first message. For a query, every
+// message but the last has the TC bit set, telling responders that more
+// known answers follow (RFC 6762 7.2). The sections are answers,
+// authority and additional records.
+func buildPackets(id uint16, response bool, qs []question, sections ...[]rr) [][]byte {
+	var out [][]byte
+	var cur [3][]rr
+	head := 12
+	for _, q := range qs {
+		head += len(appendName(nil, q.name)) + 4
+	}
+	size, empty := head, true
+	flush := func() {
+		if empty && len(out) > 0 {
+			return
+		}
+		var mqs []question
+		if len(out) == 0 {
+			mqs = qs
+		}
+		out = append(out, buildMessage(id, response, mqs, cur[0], cur[1], cur[2]))
+		cur = [3][]rr{}
+		size, empty = 12, true
+	}
+	for i, sect := range sections {
+		if i > 2 {
+			break
+		}
+		for _, r := range sect {
+			n := len(appendRR(nil, r))
+			if size+n > maxPacket && !empty {
+				flush()
+			}
+			if size+n > maxMessage {
+				continue // too long even alone
+			}
+			cur[i] = append(cur[i], r)
+			size += n
+			empty = false
+		}
+	}
+	if !empty || len(out) == 0 {
+		flush()
+	}
+	if !response {
+		for _, b := range out[:len(out)-1] {
+			b[2] |= flagTC
+		}
+	}
+	return out
 }
 
 func srvData(target string, port uint16) []byte {

@@ -96,6 +96,25 @@ func parseServiceType(s string) (svcType, domain string, err error) {
 	return name + "." + proto, domain, nil
 }
 
+// checkName reports an error when name (escaped presentation form) is
+// empty, has a label over 63 bytes or is over 255 bytes on the wire (RFC
+// 1035 2.3.4): appendName would leave such a label out and publish
+// another name.
+func checkName(what, name string) error {
+	labels := splitName(name)
+	n := 1
+	for _, l := range labels {
+		if len(l) > 63 {
+			return fmt.Errorf("mdns: %s %q has a label over 63 bytes", what, name)
+		}
+		n += 1 + len(l)
+	}
+	if len(labels) == 0 || n > 255 {
+		return fmt.Errorf("mdns: %s %q is empty or over 255 bytes", what, name)
+	}
+	return nil
+}
+
 func checkInstance(instance string) error {
 	if instance == "" || len(instance) > 63 || !utf8.ValidString(instance) {
 		return fmt.Errorf("mdns: instance name %q must be 1 to 63 bytes of UTF-8", instance)
@@ -401,6 +420,12 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			// Another registration published the host meanwhile.
 			s.ownHost, s.svc.Addrs = false, slices.Clone(existing)
 			s.sharedHost = r.hostPublisher(s.hostKey)
+		case known:
+			// The host's addresses as published now: the registration
+			// or Register call prepare took them from may have been
+			// replaced meanwhile.
+			s.svc.Addrs = slices.Clone(existing)
+			s.sharedHost = r.hostPublisher(s.hostKey)
 		case s.ownHost:
 			r.names[s.hostKey] = s.svc.Addrs
 		}
@@ -471,6 +496,12 @@ func (r *Responder) prepare(svc Service) (*regService, error) {
 		svc.Host = h + ".local"
 	}
 	svc.Host = strings.TrimSuffix(svc.Host, ".")
+	if err := checkName("host name", svc.Host); err != nil {
+		return nil, err
+	}
+	if err := checkName("service name", escapeLabel(svc.Instance)+"."+st+"."+dom); err != nil {
+		return nil, err
+	}
 	if len(svc.Addrs) > maxAddrs {
 		return nil, fmt.Errorf("mdns: more than %d addresses", maxAddrs)
 	}
@@ -674,8 +705,8 @@ func (r *Responder) announce(s *regService) {
 	recs := []rr{s.ptrRecord(serviceTTL), s.srvRecord(ttl), s.txtRecord(serviceTTL), s.metaRecord(serviceTTL)}
 	recs = append(recs, addrRecords(s.svc.Host, r.names[s.hostKey], ttl)...)
 	r.mu.Unlock()
-	b := buildMessage(0, true, nil, recs)
-	r.sendGroup(b)
+	b := buildPackets(0, true, nil, recs)
+	r.sendGroupAll(b)
 	if !r.track() {
 		return
 	}
@@ -692,7 +723,7 @@ func (r *Responder) announce(s *regService) {
 		still := r.services[asciiLower(s.full)] == s
 		r.mu.Unlock()
 		if still {
-			r.sendGroup(b)
+			r.sendGroupAll(b)
 		}
 	}()
 }
@@ -724,7 +755,7 @@ func (r *Responder) UnregisterService(svc Service) error {
 		}
 	}
 	r.mu.Unlock()
-	r.sendGroup(buildMessage(0, true, nil, bye))
+	r.sendGroupAll(buildPackets(0, true, nil, bye))
 	return nil
 }
 
@@ -860,9 +891,10 @@ func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, o
 			}
 		}
 		if send {
-			q := b.query(now)
-			for _, c := range conns {
-				c.sendGroup(q)
+			for _, q := range b.query(now) {
+				for _, c := range conns {
+					c.sendGroup(q)
+				}
 			}
 		}
 		select {
@@ -908,8 +940,9 @@ func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, o
 }
 
 // query builds a PTR query with the known answers whose TTL is more than
-// half left (RFC 6762 7.1).
-func (b *browser) query(now time.Time) []byte {
+// half left (RFC 6762 7.1), in as many messages as they need, each but
+// the last with the TC bit set (RFC 6762 7.2).
+func (b *browser) query(now time.Time) [][]byte {
 	var known []rr
 	for _, e := range b.entries {
 		left := e.expires.Sub(now)
@@ -918,7 +951,7 @@ func (b *browser) query(now time.Time) []byte {
 		}
 		known = append(known, rr{name: b.typeName, rtype: typePTR, ttl: uint32(left / time.Second), rdata: appendName(nil, e.target)})
 	}
-	return buildMessage(0, false, []question{{name: b.typeName, qtype: typePTR}}, known)
+	return buildPackets(0, false, []question{{name: b.typeName, qtype: typePTR}}, known)
 }
 
 // ResolveService looks up the host, port, TXT strings and addresses of
@@ -927,7 +960,10 @@ func (b *browser) query(now time.Time) []byte {
 // second, and returns once it has the SRV record, at least one address
 // and the TXT record (or a second after the first two, without TXT).
 // Give ctx a deadline: if it passes first, ResolveService returns
-// ErrNotFound; if ctx is cancelled, ctx.Err().
+// ErrNotFound; if ctx is cancelled, ctx.Err(). IPv6 link-local addresses
+// (fe80::/10) come without a zone, since the interface the answer
+// arrived on is not known: add the zone of the interface to use (with
+// [netip.Addr.WithZone]) before dialling one.
 func ResolveService(ctx context.Context, instance, service string, opt *Options) (Service, error) {
 	if err := checkInstance(instance); err != nil {
 		return Service{}, err

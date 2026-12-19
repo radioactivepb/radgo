@@ -398,8 +398,8 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evLeftDown {
 			b.setLastMouse(ev)
 		}
-		if cw != nil {
-			cw.mouseButton(ev, typ)
+		if cw != nil && cw.mouseButton(ev, typ) {
+			return // a custom title bar's press, done (titleBarPress)
 		}
 	case evMouseMoved, evLeftDragged, evRightDragged, evOtherDragged, evMouseEntered:
 		if typ == evLeftDragged {
@@ -615,6 +615,9 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
+	if o.CustomTitleBar {
+		customTitleStyle(win) // cocoatitlebar_darwin.go
+	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
 		win.Send("setContentMinSize:", darwin.Size{W: float64(max(o.MinWidth, 1)), H: float64(max(o.MinHeight, 1))})
 	}
@@ -714,7 +717,9 @@ func (cw *cocoaWindow) pos(ev darwin.ID) (x, y float64, inside bool) {
 	return x, y, x >= 0 && y >= 0 && x < float64(cw.w.width) && y < float64(cw.w.height)
 }
 
-func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
+// mouseButton reports a button event, and whether it was a press that
+// a custom title bar took (titleBarPress), which AppKit must not see.
+func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (consumed bool) {
 	b := cw.b
 	x, y, inside := cw.pos(ev)
 	pressed := typ == evLeftDown || typ == evRightDown || typ == evOtherDown
@@ -741,11 +746,14 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	}
 	if pressed {
 		if !inside {
-			return // the title bar or a resize edge: AppKit's
+			return false // the title bar or a resize edge: AppKit's
+		}
+		if cw.titleBarPress(ev, typ, x, y) {
+			return true
 		}
 		cw.held = append(cw.held, btn)
 		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})
-		return
+		return false
 	}
 	// A release goes to the app only if it saw the press. Control-click
 	// was reported as right, so a left release that matches no held left
@@ -754,7 +762,7 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	// must not end the right press (#194).
 	i := heldRelease(cw.held, btn, typ == evLeftUp)
 	if i < 0 {
-		return
+		return false
 	}
 	h := cw.held[i]
 	cw.held = append(cw.held[:i], cw.held[i+1:]...)
@@ -762,6 +770,7 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	if len(cw.held) == 0 && !inside && cw.inContent {
 		cw.leave()
 	}
+	return false
 }
 
 // heldRelease returns the index in held of the press that a release of

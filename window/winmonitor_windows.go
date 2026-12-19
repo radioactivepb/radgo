@@ -211,7 +211,7 @@ func (ww *winWindow) checkMonitor() {
 func (ww *winWindow) frameSize(cw, ch int) (int32, int32) {
 	s := ww.w.scale
 	r := win32.Rect{Right: int32(scaled(cw, s)), Bottom: int32(scaled(ch, s))}
-	_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(s*96))
+	ww.adjustRect(&r, uint32(s*96))
 	return r.Width(), r.Height()
 }
 

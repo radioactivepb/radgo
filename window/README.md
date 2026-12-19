@@ -41,6 +41,9 @@ Hide takes a window off the screen without closing it (an app that closes to the
 ### Pointer lock and custom cursors
 
 LockPointer hides the cursor and keeps it in place while motion comes as RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a value without limit); PointerLockEvents say when the lock takes effect and ends (on UnlockPointer or when the window loses the focus). App.NewCursor makes a Cursor from an image with a hot spot, such as a brush outline sized to the brush, for SetCursor or package widget's Cursorer; ReleaseCursor frees it. Both are experimental: checked on Wayland against a fake compositor and headless sway and on X11 against Xvfb only, and untested on Windows, macOS, other compositors and window managers.
+### Custom title bars
+
+Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. Experimental: checked on Wayland against a fake compositor and on X11 against Xvfb only.
 
 ### Clipboard
 
@@ -214,6 +217,8 @@ func main() {
 - [type TextEvent](<#TextEvent>)
   - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
+- [type TitleBarArea](<#TitleBarArea>)
+- [type TitleBarPart](<#TitleBarPart>)
 - [type TouchEvent](<#TouchEvent>)
   - [func (e TouchEvent) Target() \*Window](<#TouchEvent.Target>)
 - [type TouchKind](<#TouchKind>)
@@ -226,6 +231,7 @@ func main() {
   - [func (w \*Window) ClipboardTypes() []string](<#Window.ClipboardTypes>)
   - [func (w \*Window) Close()](<#Window.Close>)
   - [func (w \*Window) Closed() bool](<#Window.Closed>)
+  - [func (w \*Window) CustomTitleBar() bool](<#Window.CustomTitleBar>)
   - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
   - [func (w \*Window) EnableTextInput(spec TextInputSpec)](<#Window.EnableTextInput>)
   - [func (w \*Window) Focused() bool](<#Window.Focused>)
@@ -264,12 +270,15 @@ func main() {
   - [func (w \*Window) SetScreenPosition(x, y int) bool](<#Window.SetScreenPosition>)
   - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
+  - [func (w \*Window) SetTitleBarAreas(areas ...TitleBarArea)](<#Window.SetTitleBarAreas>)
   - [func (w \*Window) Show()](<#Window.Show>)
   - [func (w \*Window) ShowFileDialog(d FileDialog) int](<#Window.ShowFileDialog>)
   - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
   - [func (w \*Window) StartDrag(data map[string][]byte) bool](<#Window.StartDrag>)
   - [func (w \*Window) State() WindowState](<#Window.State>)
+  - [func (w \*Window) SystemButtons() gfx.Rect](<#Window.SystemButtons>)
   - [func (w \*Window) Title() string](<#Window.Title>)
+  - [func (w \*Window) TitleBarAreas() []TitleBarArea](<#Window.TitleBarAreas>)
   - [func (w \*Window) Toplevel() \*Window](<#Window.Toplevel>)
   - [func (w \*Window) UnlockPointer()](<#Window.UnlockPointer>)
   - [func (w \*Window) Visible() bool](<#Window.Visible>)
@@ -1703,6 +1712,36 @@ type Options struct {
     // menu. It has no effect on other platforms, where no key closes a
     // window by itself.
     HandleCloseKey bool
+    // CustomTitleBar opens the window without the system's title bar,
+    // for an app that draws its own in the top of its content (tabs,
+    // a search field or account controls beside the window buttons, as
+    // in a GNOME header bar); package widget's TitleBar is one. The
+    // window keeps its resize borders and, where the platform draws
+    // one, its shadow. SetTitleBarAreas says which parts of the content
+    // move the window, and SystemButtons where the platform's own
+    // window buttons stay (macOS).
+    //
+    // Per platform: Wayland asks for client-side decorations
+    // (xdg-decoration) and draws only the resize border and shadow,
+    // moving, resizing and showing the window menu with xdg_toplevel
+    // requests (a compositor that insists on server-side decorations
+    // still draws its title bar); X11 sets _MOTIF_WM_HINTS for no
+    // decorations, so the window manager draws no frame, border or
+    // shadow, and the window resizes from a 6-pixel band inside its
+    // edges and moves with _NET_WM_MOVERESIZE (the window menu is
+    // _GTK_SHOW_WINDOW_MENU, which only some window managers answer);
+    // Windows extends the content over the caption with WM_NCCALCSIZE
+    // and answers WM_NCHITTEST (HTCAPTION, HTMAXBUTTON for Snap
+    // Layouts, and the top resize edge); macOS uses a full-size content
+    // view with a transparent, titleless title bar, keeps the
+    // traffic-light buttons and moves the window only from the drag
+    // areas. It is ignored for popups.
+    //
+    // Experimental: new in 2.1; checked on Wayland against a fake
+    // compositor and on X11 against Xvfb (no window manager, so moves
+    // and resizes are only seen as requests); Windows, macOS, real
+    // compositors and window managers are untested.
+    CustomTitleBar bool
     // NoTouchEmulation stops touch and pen input from also being
     // reported as pointer and button events (see TouchEvent and
     // PenEvent), for apps that handle TouchEvent and PenEvent
@@ -2154,6 +2193,47 @@ type TextInputSpec struct {
 }
 ```
 
+<a name="TitleBarArea"></a>
+## type TitleBarArea
+
+TitleBarArea is a rectangle of a custom title bar, in logical content coordinates, and what it does.
+
+```go
+type TitleBarArea struct {
+    Rect gfx.Rect
+    Part TitleBarPart
+}
+```
+
+<a name="TitleBarPart"></a>
+## type TitleBarPart
+
+TitleBarPart says what a part of a custom title bar does.
+
+```go
+type TitleBarPart uint8
+```
+
+<a name="TitleBarClient"></a>TitleBarPart values.
+
+```go
+const (
+    // TitleBarClient is the app's own control, such as a tab or a search
+    // field inside the title bar: presses reach the app as usual. Use it
+    // to cut controls out of a TitleBarDrag area.
+    TitleBarClient TitleBarPart = iota
+    // TitleBarDrag is empty title bar space: dragging it moves the
+    // window, a double click maximizes or restores it, and a right
+    // click opens the window menu where the platform has one. Presses
+    // on it do not reach the app.
+    TitleBarDrag
+    // TitleBarMaximize is the app's own maximize button. It acts as
+    // TitleBarClient (the app gets the click and calls SetMaximized),
+    // and on Windows 11 resting the pointer on it shows Snap Layouts.
+    TitleBarMaximize
+)
+```
+
 <a name="TouchEvent"></a>
 ## type TouchEvent
 
@@ -2346,6 +2426,15 @@ func (w *Window) Closed() bool
 ```
 
 Closed reports whether the window has been closed and destroyed.
+
+<a name="Window.CustomTitleBar"></a>
+### func (\*Window) CustomTitleBar
+
+```go
+func (w *Window) CustomTitleBar() bool
+```
+
+CustomTitleBar reports whether the window was opened with Options.CustomTitleBar.
 
 <a name="Window.DisableTextInput"></a>
 ### func (\*Window) DisableTextInput
@@ -2867,6 +2956,17 @@ func (w *Window) SetTitle(t string)
 
 SetTitle changes the window title.
 
+<a name="Window.SetTitleBarAreas"></a>
+### func (\*Window) SetTitleBarAreas
+
+```go
+func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
+```
+
+SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). It does nothing for other windows; areas past the 256th are ignored.
+
+Experimental: as for Options.CustomTitleBar.
+
 <a name="Window.Show"></a>
 ### func (\*Window) Show
 
@@ -2914,6 +3014,17 @@ func (w *Window) State() WindowState
 
 Closed reports whether Close was called. State returns how the window manager is showing the window.
 
+<a name="Window.SystemButtons"></a>
+### func (\*Window) SystemButtons
+
+```go
+func (w *Window) SystemButtons() gfx.Rect
+```
+
+SystemButtons returns the part of a custom title bar that the platform's own window buttons cover, in logical content coordinates, so the app leaves it empty: macOS keeps its close, minimize and zoom buttons at the top left. It is empty elsewhere, where the app draws its own buttons, and for other windows.
+
+Experimental: as for Options.CustomTitleBar.
+
 <a name="Window.Title"></a>
 ### func (\*Window) Title
 
@@ -2922,6 +3033,15 @@ func (w *Window) Title() string
 ```
 
 Title returns the window title.
+
+<a name="Window.TitleBarAreas"></a>
+### func (\*Window) TitleBarAreas
+
+```go
+func (w *Window) TitleBarAreas() []TitleBarArea
+```
+
+TitleBarAreas returns a copy of the areas SetTitleBarAreas last set.
 
 <a name="Window.Toplevel"></a>
 ### func (\*Window) Toplevel

@@ -259,6 +259,9 @@ type Root struct {
 	text      *text.Renderer
 	content   Widget
 	layers    []*Layer
+	// titleBar is the TitleBar that last gave the window its title bar
+	// areas; it adds the layers over it after each layout and Pop.
+	titleBar *TitleBar
 
 	needLayout bool
 	dirty      bool
@@ -689,6 +692,7 @@ func (r *Root) Pop(l *Layer) {
 		r.setFocus(p)
 	}
 	l.prevFocus, l.cleared = nil, false
+	r.publishTitleBar()
 	r.updateHover()
 }
 
@@ -1582,7 +1586,20 @@ func (r *Root) Layout() {
 			arrangeTree(lw)
 		}
 	}
+	r.publishTitleBar()
 	r.updateHover()
+}
+
+// publishTitleBar has the Root's TitleBar, if it is still in the
+// Root, give the window its areas with the layers now over it.
+func (r *Root) publishTitleBar() {
+	if t := r.titleBar; t != nil {
+		if t.Root() != r {
+			r.titleBar = nil
+			return
+		}
+		t.publishAreas()
+	}
 }
 
 func arrangeTree(w Widget) {
@@ -2082,6 +2099,12 @@ func (r *Root) Handle(ev window.Event) {
 	case window.StateEvent:
 		if from == nil && r.keepWindow != nil {
 			r.keepWindow(false)
+		}
+		if from == nil && r.titleBar != nil {
+			// The maximize button turns into Restore and back
+			// (TitleBar.syncMaximize), even when the size stays.
+			r.needLayout = true
+			r.dirty = true
 		}
 		if r.OnEvent != nil {
 			r.OnEvent(ev)

@@ -6,6 +6,7 @@ All notable changes to radui-go. Full notes for each release are in `release/vX.
 
 - Tests: the Wayland end-to-end tests run again with the README command (`WAYLAND_DISPLAY=wayland-1` under `IsolatedMain`), and the sway-only checks ask the compositor behind the socket instead of matching the name `wayland-1` (#288).
 - `widget`: a right click on a `List`, `Table`, `Tree` or `ListOf` row selects the row and opens the widget's `ContextMenu` again; the List took every press, so only the Menu key and Shift+F10 opened it (#289).
+- Tests: `TestPyatspi` names the push button role by its value, so it passes with newer at-spi2 (Fedora 45), which calls it "button" instead of "push button" (#321).
 
 ## v2.0.0 (2026-12-18)
 

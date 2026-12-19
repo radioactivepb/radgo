@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -124,9 +125,10 @@ func isolatedEnv(dir string) map[string]string {
 	}
 	// A relative WAYLAND_DISPLAY names a socket in the runtime directory
 	// this replaces: keep pointing at the compositor the person started
-	// (#288).
-	if wd, rt := os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"); os.Getenv(E2EEnv) != "" && wd != "" && !filepath.IsAbs(wd) && rt != "" {
-		env["WAYLAND_DISPLAY"] = filepath.Join(rt, wd)
+	// (#288). A Wayland socket is a Unix path, so path, not filepath:
+	// filepath would use backslashes on Windows (#323).
+	if wd, rt := os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"); os.Getenv(E2EEnv) != "" && wd != "" && !path.IsAbs(wd) && rt != "" {
+		env["WAYLAND_DISPLAY"] = path.Join(rt, wd)
 	}
 	return env
 }

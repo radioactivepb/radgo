@@ -1391,7 +1391,7 @@ func (ww *x11Window) motion(ie x11.InputEvent) {
 
 func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	b := ww.b
-	if pressed && ww.titleBarPress(ie) {
+	if pressed && ww.titleBarPress(ie) || !pressed && ww.swallowRelease(ie) {
 		return
 	}
 	if pressed {

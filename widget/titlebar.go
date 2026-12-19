@@ -52,6 +52,9 @@ type TitleBar struct {
 	minimize, max, close *Button
 	buttons              *Flex // the three, side by side; hidden unless the bar draws them
 	items                []Widget
+	// areas are the bar's own title bar areas from the last Arrange,
+	// window units; publishAreas adds the layers over the bar.
+	areas []window.TitleBarArea
 }
 
 // titleBarHeight is the bar's least height, logical pixels.
@@ -137,6 +140,25 @@ func (t *TitleBar) syncWindow() {
 	}
 	t.buttons.hidden = w == nil || sys.W > 0 || runtime.GOOS == "darwin"
 	t.lead.MinW = sys.X + sys.W
+	t.syncMaximize()
+}
+
+// syncMaximize names the maximize button Restore while the window is
+// maximized, and Maximize otherwise. It runs on each layout, and the
+// Root lays out again on a window.StateEvent.
+func (t *TitleBar) syncMaximize() {
+	if t.Root() == nil {
+		return
+	}
+	s := stringsOf(t)
+	label := s.Maximize
+	if w := t.window(); w != nil && w.State().Maximized {
+		label = s.Restore
+	}
+	if t.max.Label != label || t.max.Tooltip != label {
+		t.max.Label, t.max.Tooltip = label, label
+		t.max.Invalidate() // the icon changes too
+	}
 }
 
 // Measure returns the size the bar wants (Widget), after checking which
@@ -177,6 +199,39 @@ func (t *TitleBar) Arrange() {
 		}
 		areas = append(areas, window.TitleBarArea{Rect: win(it.WidgetBase().WindowRect()), Part: part})
 	}
+	t.areas = areas
+	t.Root().titleBar = t
+	t.publishAreas()
+}
+
+// publishAreas gives the window the bar's areas, then, as
+// TitleBarClient, each layer drawn inside the window that covers part
+// of the bar (a toast, an in-window dialog, menu or popup), so that a
+// press on the layer reaches it rather than moving the window. A
+// layer in a popup window of its own, and a tooltip, which takes no
+// input, are left out. The Root calls it after placing its layers and
+// after popping one.
+func (t *TitleBar) publishAreas() {
+	w, r := t.window(), t.Root()
+	if w == nil || r == nil || t.areas == nil {
+		return
+	}
+	z := r.zoom()
+	bar := t.WindowRect()
+	areas := append([]window.TitleBarArea(nil), t.areas...)
+	for _, l := range r.layers {
+		if l.passive || l.win != nil {
+			continue
+		}
+		lr := l.Widget.WidgetBase().WindowRect()
+		if lr.X >= bar.X+bar.W || bar.X >= lr.X+lr.W || lr.Y >= bar.Y+bar.H || bar.Y >= lr.Y+lr.H {
+			continue // not over the bar
+		}
+		areas = append(areas, window.TitleBarArea{
+			Rect: gfx.Rect{X: lr.X * z, Y: lr.Y * z, W: lr.W * z, H: lr.H * z},
+			Part: window.TitleBarClient,
+		})
+	}
 	w.SetTitleBarAreas(areas...)
 }
 
@@ -185,11 +240,7 @@ func (t *TitleBar) stringsChanged() {
 	s := stringsOf(t)
 	t.minimize.Label, t.minimize.Tooltip = s.Minimize, s.Minimize
 	t.close.Label, t.close.Tooltip = s.Close, s.Close
-	t.max.Label = s.Maximize
-	if w := t.window(); w != nil && w.State().Maximized {
-		t.max.Label = s.Restore
-	}
-	t.max.Tooltip = t.max.Label
+	t.syncMaximize()
 }
 
 // Paint fills the background and draws the divider.

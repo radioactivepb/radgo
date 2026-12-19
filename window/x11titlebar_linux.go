@@ -45,6 +45,10 @@ type x11TitleBar struct {
 	lastClick uint32
 	lastX     float64
 	lastY     float64
+	// swallow has bit n set while the release of button n belongs to
+	// a press titleBarPress took: the app never saw that press, so it
+	// must not see the release either (x11Window.button drops it).
+	swallow uint32
 }
 
 // setNoDecorations sets _MOTIF_WM_HINTS to "no decorations".
@@ -117,8 +121,39 @@ func (ww *x11Window) titleBarCursor() (Cursor, bool) {
 }
 
 // titleBarPress handles a press on the resize band or a TitleBarDrag
-// area, and reports whether it did (the app then never sees it).
+// area, and reports whether it did (the app then never sees it, nor
+// its release).
+//
+// Pointer lock (#279, on its own branch when this was written) also
+// works on applyCursor and motion here; whichever merges second must
+// make the lock win: its hidden cursor over titleBarCursor, lockMotion
+// before titleBarHover, and titleBarPress returning false while the
+// window holds the lock.
 func (ww *x11Window) titleBarPress(ie x11.InputEvent) bool {
+	if ie.Detail < 32 {
+		ww.tbar.swallow &^= 1 << ie.Detail // a new press: the old release is not coming
+	}
+	if !ww.titleBarTake(ie) {
+		return false
+	}
+	if ie.Detail < 32 {
+		ww.tbar.swallow |= 1 << ie.Detail
+	}
+	return true
+}
+
+// swallowRelease reports whether the release ie ends a press that
+// titleBarPress took, and forgets that press.
+func (ww *x11Window) swallowRelease(ie x11.InputEvent) bool {
+	if ie.Detail >= 32 || ww.tbar.swallow&(1<<ie.Detail) == 0 {
+		return false
+	}
+	ww.tbar.swallow &^= 1 << ie.Detail
+	return true
+}
+
+// titleBarTake is titleBarPress without the release bookkeeping.
+func (ww *x11Window) titleBarTake(ie x11.InputEvent) bool {
 	w := ww.w
 	if !w.customTitle || ww.pop != nil {
 		return false
@@ -137,6 +172,7 @@ func (ww *x11Window) titleBarPress(ie x11.InputEvent) bool {
 	case 1:
 		if doubleClick(ww.tbar.lastClick, ie.Time, ww.tbar.lastX, ww.tbar.lastY, x, y) {
 			ww.tbar.lastClick = 0
+			ww.releaseImplicitGrab() // as a move would: the release need not come here
 			ww.setMaximized(!w.state.Maximized)
 			return true
 		}

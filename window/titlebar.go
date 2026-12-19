@@ -52,11 +52,15 @@ func (w *Window) SetTitleBarAreas(areas ...TitleBarArea) {
 	if !w.customTitle || w.closed {
 		return
 	}
+	w.titleMu.Lock()
+	defer w.titleMu.Unlock()
 	w.titleAreas = append(w.titleAreas[:0], areas[:min(len(areas), maxTitleBarAreas)]...)
 }
 
 // TitleBarAreas returns a copy of the areas SetTitleBarAreas last set.
 func (w *Window) TitleBarAreas() []TitleBarArea {
+	w.titleMu.Lock()
+	defer w.titleMu.Unlock()
 	return append([]TitleBarArea(nil), w.titleAreas...)
 }
 
@@ -93,6 +97,10 @@ func (w *Window) titleBarPart(x, y float64) TitleBarPart {
 	if !w.customTitle {
 		return TitleBarClient
 	}
+	// The Windows backend asks from its UI thread (WM_NCHITTEST) while
+	// SetTitleBarAreas runs on the app's goroutine.
+	w.titleMu.Lock()
+	defer w.titleMu.Unlock()
 	for i := len(w.titleAreas) - 1; i >= 0; i-- {
 		a := w.titleAreas[i]
 		if x >= a.Rect.X && y >= a.Rect.Y && x < a.Rect.X+a.Rect.W && y < a.Rect.Y+a.Rect.H {

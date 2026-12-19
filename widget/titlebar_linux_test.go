@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/internal/x11/x11test"
 	"git.radon.win/radon/radui-go/v2/window"
 )
@@ -110,5 +111,39 @@ func TestTitleBarWithoutCustomTitleBar(t *testing.T) {
 	bar.Add(NewButton("x", nil))
 	if got := bar.Items(); len(got) != 2 || bar.Children()[len(bar.Children())-1] != Widget(bar.buttons) {
 		t.Errorf("Add did not keep the buttons last: %v", bar.Children())
+	}
+}
+
+// A layer drawn inside the window over the bar (a toast, an in-window
+// dialog or menu) is a client area after the bar's own, so presses on
+// it reach it; it leaves the areas when popped, and a layer away from
+// the bar is not listed.
+func TestTitleBarAreasLayers(t *testing.T) {
+	app := titleBarX11App(t)
+	w, err := app.NewWindow(window.Options{Title: "T", Width: 400, Height: 300, CustomTitleBar: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRoot(w, testTheme(t, Light))
+	bar := NewTitleBar(NewLabel("Notes"))
+	r.SetContent(Column(bar, NewLabel("body")))
+	r.Layout()
+	n := len(w.TitleBarAreas())
+
+	over := &Layer{Widget: NewLabel("Saved"), Pos: gfx.Point{X: 100, Y: 4}, Overlay: true}
+	below := &Layer{Widget: NewLabel("Below"), Pos: gfx.Point{X: 100, Y: 200}, Overlay: true}
+	r.Push(over)
+	r.Push(below)
+	r.Layout()
+	areas := w.TitleBarAreas()
+	if len(areas) != n+1 {
+		t.Fatalf("%d areas with a layer over the bar, want %d: %v", len(areas), n+1, areas)
+	}
+	if a := areas[n]; a.Part != window.TitleBarClient || a.Rect != over.Widget.WidgetBase().WindowRect() {
+		t.Errorf("layer area %v, want client %v", a, over.Widget.WidgetBase().WindowRect())
+	}
+	r.Pop(over)
+	if got := len(w.TitleBarAreas()); got != n {
+		t.Errorf("%d areas after Pop, want %d", got, n)
 	}
 }

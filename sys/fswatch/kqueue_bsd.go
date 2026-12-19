@@ -4,6 +4,7 @@ package fswatch
 
 import (
 	"os"
+	"sort"
 	"sync"
 	"syscall"
 )
@@ -26,12 +27,6 @@ type kqueue struct {
 	byFD  map[uintptr]*watched
 }
 
-type watched struct {
-	f     *os.File
-	id    fileID          // the identity the scan gave the path when opened; zero if unknown
-	roots map[string]bool // the roots to rescan when it changes
-}
-
 func newNative(w *Watcher) (backend, error) {
 	kq, err := syscall.Kqueue()
 	if err != nil {
@@ -39,6 +34,7 @@ func newNative(w *Watcher) (backend, error) {
 	}
 	syscall.CloseOnExec(kq)
 	k := &kqueue{scanner: newScanner(w), kq: kq, files: map[string]*watched{}, byFD: map[uintptr]*watched{}}
+	k.scanner.left = k.dirsLeft
 	if err := syscall.Pipe(k.wake[:]); err != nil {
 		syscall.Close(kq)
 		return nil, os.NewSyscallError("pipe", err)
@@ -189,25 +185,49 @@ func (k *kqueue) remove(path string) error {
 
 // removeUnder forgets the roots below path and closes the descriptors
 // that only they needed, in one pass over the table.
-func (k *kqueue) removeUnder(path string) {
-	if len(k.dropUnder(path)) == 0 {
+func (k *kqueue) removeUnder(path string) { k.unroot(k.dropUnder(path)) }
+
+// dirsLeft follows directories that left the listing of a root: renamed,
+// moved away, removed or replaced. One below a recursive root was added
+// by the watcher under the name it had. If it still exists somewhere, it
+// was moved: the watch of that name and of every root below it ends, so
+// no descriptor leaks and nothing is reported later under a name the
+// directory no longer has, or from outside the tree (#564, #523 on
+// kqueue). Its new name, when it has one in the tree, is a Create that
+// adds it afresh. A deleted directory is left to its own watch, which
+// reports it and what was in it removed, as before.
+func (k *kqueue) dirsLeft(dirs []string) {
+	for _, d := range dirs {
+		if k.w.belowRecursive(d) && !k.deleted(d) {
+			k.unroot(k.dropTree(d))
+		}
+	}
+}
+
+// deleted reports whether the directory watched as path has been
+// removed: its descriptor, which follows it through a rename, has no link
+// left.
+func (k *kqueue) deleted(path string) bool {
+	k.mu.Lock() // held so that Remove cannot close the descriptor meanwhile
+	defer k.mu.Unlock()
+	wf := k.files[path]
+	if wf == nil {
+		return false
+	}
+	var st syscall.Stat_t
+	return syscall.Fstat(int(wf.f.Fd()), &st) == nil && st.Nlink == 0
+}
+
+// unroot drops the interest of the given roots in every watched path and
+// closes the descriptors that no root needs any more.
+func (k *kqueue) unroot(roots []string) {
+	if len(roots) == 0 {
 		return
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	for p, wf := range k.files {
-		dropped := false
-		for r := range wf.roots {
-			if below(r, path) {
-				delete(wf.roots, r)
-				dropped = true
-			}
-		}
-		if dropped && len(wf.roots) == 0 {
-			delete(k.byFD, wf.f.Fd())
-			delete(k.files, p)
-			wf.f.Close() // closing the descriptor drops its kevent
-		}
+	for _, wf := range unrootFiles(k.files, k.byFD, roots) {
+		wf.f.Close() // closing the descriptor drops its kevent
 	}
 }
 
@@ -252,7 +272,15 @@ func (k *kqueue) loop() {
 			}
 			k.mu.Unlock()
 		}
+		// Parents first: a parent's rescan drops the roots of a
+		// directory renamed away before their own events would report
+		// the old name gone.
+		order := make([]string, 0, len(roots))
 		for root := range roots {
+			order = append(order, root)
+		}
+		sort.Strings(order)
+		for _, root := range order {
 			k.scanner.rescan(root)
 			k.sync(root)
 		}

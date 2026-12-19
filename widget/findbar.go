@@ -76,10 +76,6 @@ const findRefreshDelay = 150 * time.Millisecond
 // a 10 MB file stays usable while typing (see CodeEditor.Find); the
 // other targets are searched as one string.
 //
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop or with a screen reader; the count is a plain
-// label, not announced when it changes.
-//
 // Make one with NewFindBar; the zero FindBar is not usable.
 type FindBar struct {
 	Flex

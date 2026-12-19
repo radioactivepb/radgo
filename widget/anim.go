@@ -13,8 +13,6 @@ import (
 // with Easing(0) = 0 and Easing(1) = 1. Values in between may leave
 // [0, 1] (an overshoot). Linear, EaseIn, EaseOut and EaseInOut are
 // Easings; CubicBezier makes others.
-//
-// Experimental (2.1): may change in a minor release.
 type Easing func(t float64) float64
 
 // Linear is the Easing that moves at an even pace.
@@ -112,15 +110,11 @@ func unit01(t float64) float64 {
 
 // Lerp returns the value t of the way from a to b: a at 0, b at 1. t
 // is not clamped, so an overshooting Easing carries past b.
-//
-// Experimental (2.1): may change in a minor release.
 func Lerp(a, b, t float64) float64 { return a + (b-a)*t }
 
 // LerpRect returns the rectangle t of the way from a to b, each edge
 // moved with Lerp. A size that would go below zero is zero. Mix does
 // the same for colours.
-//
-// Experimental (2.1): may change in a minor release.
 func LerpRect(a, b gfx.Rect, t float64) gfx.Rect {
 	return gfx.Rect{
 		X: Lerp(a.X, b.X, t), Y: Lerp(a.Y, b.Y, t),
@@ -141,8 +135,6 @@ func LerpRect(a, b gfx.Rect, t float64) gfx.Rect {
 // the animation where it is, without the last call; it does nothing
 // after the end. As with Animate, an animation ends without its last
 // call when the Root's window closes.
-//
-// Experimental (2.1): may change in a minor release.
 func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func()) {
 	if ease == nil {
 		ease = EaseInOut
@@ -174,8 +166,6 @@ func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop fun
 // bars go on moving, as they show that the app is working, and so do
 // touch flings, which follow the user's finger. Apps check it for
 // their own Animate calls.
-//
-// Experimental (2.1): may change in a minor release.
 func (r *Root) ReducedMotion() bool {
 	if r.ReduceMotion {
 		return true

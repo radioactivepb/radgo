@@ -61,10 +61,6 @@ type WizardPage struct {
 //
 // Make one with NewWizard; the zero Wizard has no pages. Use it on the
 // UI goroutine.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop; its look may still change.
 type Wizard struct {
 	Base
 	// OnFinish, if set, is called when the user finishes on the last

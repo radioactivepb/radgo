@@ -47,7 +47,13 @@
 // top-level window's frame in the same desktop coordinates on X11,
 // Windows and macOS (Position is a popup's place in its parent).
 // Wayland apps can neither learn nor choose where their windows are, so
-// there both report false and the compositor places the window.
+// there both report false and the compositor places the window. These
+// are experimental: SetSize, SetMinSize, SetMaxSize, SetIcon and the
+// monitor calls are checked on Wayland against a fake compositor and on
+// X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11
+// (Xvfb without a window manager) only; the Windows and macOS code is
+// built and vetted but untested on real machines, as are real
+// compositors and window managers.
 //
 // # Show, hide, activate and keep-above
 //
@@ -99,7 +105,28 @@
 // Each backend maps the MIME types to its own formats (Wayland and X11
 // use them as they are; Windows uses CF_UNICODETEXT, "HTML Format",
 // CF_HDROP and PNG or CF_DIBV5; macOS uses NSPasteboard types). Reads
-// are capped at 64 MiB. The primary selection stays text only.
+// are capped at 64 MiB. The primary selection stays text only. On
+// macOS a picture another app offers only as TIFF (public.tiff) is
+// listed as image/tiff, not converted to PNG. The rich clipboard is
+// experimental: checked on Wayland against a fake compositor and on X11
+// against Xvfb; on Windows the format conversions ("HTML Format",
+// CF_HDROP, CF_DIBV5) are unit-tested, and the Win32 and NSPasteboard
+// calls are built and vetted only, untested on real machines.
+//
+// # Touch, pens and gestures
+//
+// TouchEvents report each finger on a touchscreen, PenEvents a stylus
+// (pressure, tilt, the barrel button and the eraser) and GestureEvents
+// a touchpad pinch. Unless Options.NoTouchEmulation is set the first
+// finger, and a pen's tip, are also reported as the mouse pointer with
+// the left button, so a tap is a click; package widget adds panning,
+// two-finger pinches and long-press right clicks on top. App.TouchInput
+// says whether the backend reports touches: X11 does not (it has no
+// XInput 2.2 touch; the X server's own pointer emulation is what X11
+// users get). This is experimental: Wayland is checked against a fake
+// compositor only (no touchscreen, tablet or touchpad), and the Windows
+// (WM_POINTER, the precision-touchpad pinch as Control and the wheel)
+// and macOS (tablet and magnify events) code is built and vetted only.
 //
 // # Keyboard shortcuts
 //

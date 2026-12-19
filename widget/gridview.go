@@ -80,10 +80,6 @@ const (
 // flipped. A PaintTile callback can ask Painter.Direction.
 //
 // Make one with NewGridView; the zero GridView is not usable.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop.
 type GridView struct {
 	Base
 	s     scrollState

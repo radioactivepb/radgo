@@ -46,8 +46,6 @@ const maxTitleBarAreas = 256
 // the controls on it after; points in no area are TitleBarClient. Call
 // it again when the layout changes (package widget's TitleBar does). It
 // does nothing for other windows; areas past the 256th are ignored.
-//
-// Experimental: as for Options.CustomTitleBar.
 func (w *Window) SetTitleBarAreas(areas ...TitleBarArea) {
 	if !w.customTitle || w.closed {
 		return
@@ -73,8 +71,6 @@ func (w *Window) CustomTitleBar() bool { return w.customTitle }
 // so the app leaves it empty: macOS keeps its close, minimize and zoom
 // buttons at the top left. It is empty elsewhere, where the app draws
 // its own buttons, and for other windows.
-//
-// Experimental: as for Options.CustomTitleBar.
 func (w *Window) SystemButtons() gfx.Rect {
 	if !w.customTitle || w.closed || w.be == nil {
 		return gfx.Rect{}

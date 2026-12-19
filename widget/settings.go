@@ -40,9 +40,6 @@ import (
 // With one page or none the sidebar is hidden. In a right-to-left
 // layout (Base.SetDirection) the whole view is mirrored.
 //
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop or with a screen reader.
-//
 // Make one with NewSettingsView; the zero SettingsView is not usable.
 type SettingsView struct {
 	Flex

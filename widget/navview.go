@@ -60,10 +60,6 @@ const (
 // one selected and its badge as the description.
 //
 // Make one with NewNavView; the zero NavView is not usable.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop; its look may still change.
 type NavView struct {
 	Base
 	// OnChange, if set, is called with the index of the destination

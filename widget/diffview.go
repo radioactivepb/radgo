@@ -106,10 +106,6 @@ type DiffAction struct {
 //
 // Use a DiffView from the UI goroutine. Make one with NewDiffView; the
 // zero DiffView is not usable.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop; its look may still change.
 type DiffView struct {
 	Base
 	// TabWidth is the distance between tab stops, in columns. Zero

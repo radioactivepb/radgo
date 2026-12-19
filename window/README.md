@@ -32,7 +32,7 @@ for app.Running() {
 
 ### Size, icon and monitors
 
-SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. ScreenPosition and SetScreenPosition read and move a top\-level window's frame in the same desktop coordinates on X11, Windows and macOS (Position is a popup's place in its parent). Wayland apps can neither learn nor choose where their windows are, so there both report false and the compositor places the window.
+SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. ScreenPosition and SetScreenPosition read and move a top\-level window's frame in the same desktop coordinates on X11, Windows and macOS (Position is a popup's place in its parent). Wayland apps can neither learn nor choose where their windows are, so there both report false and the compositor places the window. These are experimental: SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are checked on Wayland against a fake compositor and on X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window manager) only; the Windows and macOS code is built and vetted but untested on real machines, as are real compositors and window managers.
 
 ### Show, hide, activate and keep\\\-above
 
@@ -48,7 +48,11 @@ Options.CustomTitleBar opens a window without the system's title bar, keeping it
 
 ### Clipboard
 
-SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP and PNG or CF\_DIBV5; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only.
+SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP and PNG or CF\_DIBV5; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only. On macOS a picture another app offers only as TIFF (public.tiff) is listed as image/tiff, not converted to PNG. The rich clipboard is experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on Windows the format conversions ("HTML Format", CF\_HDROP, CF\_DIBV5) are unit\-tested, and the Win32 and NSPasteboard calls are built and vetted only, untested on real machines.
+
+### Touch, pens and gestures
+
+TouchEvents report each finger on a touchscreen, PenEvents a stylus (pressure, tilt, the barrel button and the eraser) and GestureEvents a touchpad pinch. Unless Options.NoTouchEmulation is set the first finger, and a pen's tip, are also reported as the mouse pointer with the left button, so a tap is a click; package widget adds panning, two\-finger pinches and long\-press right clicks on top. App.TouchInput says whether the backend reports touches: X11 does not (it has no XInput 2.2 touch; the X server's own pointer emulation is what X11 users get). This is experimental: Wayland is checked against a fake compositor only (no touchscreen, tablet or touchpad), and the Windows (WM\_POINTER, the precision\-touchpad pinch as Control and the wheel) and macOS (tablet and magnify events) code is built and vetted only.
 
 ### Keyboard shortcuts
 
@@ -503,8 +507,6 @@ func (a *App) KeepRunning() bool
 
 KeepRunning reports what SetKeepRunning last set.
 
-Experimental: new in 2.1.
-
 <a name="App.Monitors"></a>
 ### func (\*App) Monitors
 
@@ -574,8 +576,6 @@ NewCursor makes a cursor from a picture, for Window.SetCursor and package widget
 img must be 1 to 256 pixels on a side and hot inside it. An app can hold up to 127 custom cursors at a time; release the ones it no longer needs with ReleaseCursor (an app that makes one per brush size releases the previous one). NewCursor also fails with the app's error (App.Err), ErrUnsupported where there is no backend, or after Close.
 
 Per platform: Wayland shows it on a cursor surface (wl\_pointer set\_cursor, at the next whole scale); X11 makes an ARGB cursor with RENDER (without RENDER it shows CursorDefault); Windows makes a cursor with CreateIconIndirect at the window's scale; macOS makes an NSCursor whose NSImage is img's size in points.
-
-Experimental: new in 2.1; checked on Wayland against a fake compositor and headless sway (no protocol error; nothing looked at the pixels) and on X11 against Xvfb; Windows and macOS are untested.
 
 <details><summary>Example</summary>
 <p>
@@ -726,8 +726,6 @@ func (a *App) ReleaseCursor(c Cursor)
 
 ReleaseCursor frees a cursor made by NewCursor. Windows showing it go back to CursorDefault, and its value may be handed out again by a later NewCursor (after the other free values have been), so drop every copy of it. Standard cursors and values NewCursor did not return are ignored.
 
-Experimental: as for NewCursor.
-
 <a name="App.Running"></a>
 ### func (\*App) Running
 
@@ -765,8 +763,6 @@ func (a *App) SetKeepRunning(on bool)
 ```
 
 SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition.
-
-Experimental: new in 2.1.
 
 <a name="App.SetPrimarySelection"></a>
 ### func (\*App) SetPrimarySelection
@@ -820,9 +816,7 @@ type AppearanceEvent struct {
     // it. Elsewhere it is "Animation effects" turned off in
     // Windows' accessibility settings (SPI_GETCLIENTAREAANIMATION), and
     // macOS's "Reduce motion". widget.Root honours it (see
-    // Root.ReducedMotion). Experimental (2.1); untested on a real
-    // desktop: reading it, and its change events, have not been run on
-    // GNOME, KDE, Windows or macOS yet.
+    // Root.ReducedMotion).
     ReduceMotion bool
 }
 ```
@@ -1765,11 +1759,6 @@ type Options struct {
     // view with a transparent, titleless title bar, keeps the
     // traffic-light buttons and moves the window only from the drag
     // areas. It is ignored for popups.
-    //
-    // Experimental: new in 2.1; checked on Wayland against a fake
-    // compositor and on X11 against Xvfb (no window manager, so moves
-    // and resizes are only seen as requests); Windows, macOS, real
-    // compositors and window managers are untested.
     CustomTitleBar bool
     // NoTouchEmulation stops touch and pen input from also being
     // reported as pointer and button events (see TouchEvent and
@@ -1987,8 +1976,6 @@ QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included)
 
 Quit from the Dock icon's menu, and the system's quit at log out, go through \-[NSApplication terminate:], which ends the process at once, without this event; that is unchanged.
 
-Experimental: new in 2.1. Not yet run on a Mac.
-
 ```go
 type QuitEvent struct{}
 ```
@@ -2030,8 +2017,6 @@ Target returns the window the event concerns.
 ## type ReopenEvent
 
 ReopenEvent means the user asked the running app to come forward: on macOS, a click on its Dock icon, or opening it again from the Finder or Launchpad (applicationShouldHandleReopen:hasVisibleWindows:). Visible reports whether AppKit counts any of the app's windows as visible; when none is, an app that keeps running with no windows (SetKeepRunning) usually opens its main window again, and an app with hidden windows shows one (Window.Activate). AppKit also brings back a minimized window by itself. Other platforms do not send it: there a second launch is a new process (see radlib's app/instance). Target is nil.
-
-Experimental: new in 2.1. Not yet run on a Mac.
 
 ```go
 type ReopenEvent struct {
@@ -2444,8 +2429,6 @@ It returns false when the request could not be made: a closed window, a popup, n
 
 Per platform: Wayland uses xdg\-activation\-v1, with token, or else a token it asks the compositor for with the latest input event's serial, and holds it until a window just shown has its first frame; X11 sends \_NET\_ACTIVE\_WINDOW with the time stamp in a DESKTOP\_STARTUP\_ID token (its "\_TIME" part) or else of the latest key or button press; Windows restores a minimized window and calls SetForegroundWindow, whose result it returns (Windows refuses unless the app is in the foreground or was allowed to take it; token is not used); macOS calls activateIgnoringOtherApps: and makeKeyAndOrderFront: (token is not used).
 
-Experimental: as for Hide.
-
 <a name="Window.App"></a>
 ### func (\*Window) App
 
@@ -2596,8 +2579,6 @@ While the window is hidden, FramePending is true, so loops that follow it (packa
 
 Per platform: Wayland destroys the window's xdg\_toplevel (Show makes a new one, with the same title, app ID, size limits, icon and maximized or fullscreen state); X11 withdraws the window (ICCCM 4.1.4) and remembers its \_NET\_WM\_STATE; Windows uses SW\_HIDE; macOS uses orderOut:.
 
-Experimental: new in 2.1; checked on Wayland and X11 against test servers only, and untested on real Windows and macOS.
-
 <details><summary>Example</summary>
 <p>
 
@@ -2659,8 +2640,6 @@ A PointerLockEvent with Locked true says when the lock holds, which may be later
 It returns false when the request could not be made: a closed, hidden or popup window, a window without the keyboard focus (X11, Windows and macOS), a Wayland compositor without pointer\-constraints\-unstable\-v1 and relative\-pointer\-unstable\-v1, or a popup grab (an open menu) on X11. Calling it while the lock holds or is pending returns true and changes nothing.
 
 Per platform: Wayland locks with zwp\_locked\_pointer\_v1 (lifetime oneshot) and reports zwp\_relative\_pointer\_v1's motion (accelerated, as the cursor would have moved); X11 grabs the pointer (XI2 when the server has it), hides the cursor and warps the pointer back to the middle of the window when it strays, reporting the motion of the pointer between warps; Windows registers for raw mouse input (WM\_INPUT, unaccelerated counts, divided by the window's scale), clips the cursor to where it is and hides it, and skips devices that report absolute positions (pen tablets, remote desktop); macOS detaches the cursor from the mouse (CGAssociateMouseAndMouseCursorPosition) and reports NSEvent's deltaX and deltaY. On X11, motion that carries the pointer past the screen's edge before the app has warped it back is lost (a flick from a small window near the edge). Devices that report absolute positions, such as the virtual tablet of many virtual machines, give unusable motion on X11 and are not locked by most Wayland compositors.
-
-Experimental: new in 2.1; checked on Wayland against a fake compositor and headless sway 1.9 with a virtual pointer, and on X11 against Xvfb with XTEST (no window manager); Windows, macOS, other compositors, window managers and real mice are untested.
 
 <details><summary>Example</summary>
 <p>
@@ -2772,8 +2751,6 @@ func (w *Window) PointerLocked() bool
 
 PointerLocked reports whether the window's pointer lock holds now (between the PointerLockEvents that say it began and ended).
 
-Experimental: as for LockPointer.
-
 <a name="Window.Position"></a>
 ### func (\*Window) Position
 
@@ -2854,8 +2831,6 @@ ok is false for a popup (see Position), a closed or hidden window, and on Waylan
 
 A window manager that adds an invisible border to frames (Windows 10 and later, for the resize border) includes it, so a window at the left edge of a monitor may report a slightly negative x. Pass the value back to SetScreenPosition unchanged to put the window back.
 
-Experimental: checked on X11 (Xvfb without a window manager); the Windows and macOS code builds but is untested on real machines, as is X11 under a reparenting window manager.
-
 <a name="Window.SetClipboard"></a>
 ### func (\*Window) SetClipboard
 
@@ -2913,8 +2888,6 @@ func (w *Window) SetKeepAbove(on bool) bool
 ```
 
 SetKeepAbove asks the window manager to keep the window above other windows (on true) or to stack it normally again (on false), for mini players, timers and monitor widgets. It reports whether the platform can do it: X11 (\_NET\_WM\_STATE\_ABOVE, kept while the window is hidden), Windows (HWND\_TOPMOST) and macOS (NSFloatingWindowLevel) can; Wayland has no protocol for it and returns false. It also returns false for a closed window or a popup.
-
-Experimental: as for Hide.
 
 <details><summary>Example</summary>
 <p>
@@ -3007,8 +2980,6 @@ On Windows, monitors of different scales have logical Bounds that can overlap or
 
 Package widget's StateKeeper uses it to put a window back where it was, naming the monitor; most apps should leave window placement to the desktop.
 
-Experimental: see ScreenPosition.
-
 <a name="Window.SetSize"></a>
 ### func (\*Window) SetSize
 
@@ -3038,8 +3009,6 @@ func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 
 SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). It does nothing for other windows; areas past the 256th are ignored.
 
-Experimental: as for Options.CustomTitleBar.
-
 <a name="Window.Show"></a>
 ### func (\*Window) Show
 
@@ -3048,8 +3017,6 @@ func (w *Window) Show()
 ```
 
 Show puts a window hidden with Hide back on the screen. It does not ask for the keyboard focus or raise the window over others; Activate does that (and shows a hidden window too). On Wayland it waits for the compositor to configure the window again, as NewWindow does, and a ResizeEvent follows, so the next frame is drawn in full. Show does nothing for a visible or closed window or a popup.
-
-Experimental: as for Hide.
 
 <a name="Window.ShowFileDialog"></a>
 ### func (\*Window) ShowFileDialog
@@ -3096,8 +3063,6 @@ func (w *Window) SystemButtons() gfx.Rect
 
 SystemButtons returns the part of a custom title bar that the platform's own window buttons cover, in logical content coordinates, so the app leaves it empty: macOS keeps its close, minimize and zoom buttons at the top left. It is empty elsewhere, where the app draws its own buttons, and for other windows.
 
-Experimental: as for Options.CustomTitleBar.
-
 <a name="Window.Title"></a>
 ### func (\*Window) Title
 
@@ -3133,8 +3098,6 @@ func (w *Window) UnlockPointer()
 ```
 
 UnlockPointer ends the window's pointer lock, or a request for one that has not taken effect yet. A PointerLockEvent follows if the lock held. It does nothing when there is no lock.
-
-Experimental: as for LockPointer.
 
 <a name="Window.Visible"></a>
 ### func (\*Window) Visible

@@ -237,6 +237,14 @@ type Root struct {
 	//
 	// Experimental (2.1): may change in a minor release.
 	Transitions bool
+	// ReduceMotion keeps animation to a minimum whatever the desktop
+	// says: an app's own "Reduce motion" setting. The desktop's request
+	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
+	// is set, and whether or not FollowSystem is on. See ReducedMotion.
+	//
+	// Experimental (2.1): may change in a minor release.
+	ReduceMotion bool
+	reducedLast  bool // ReducedMotion at the last Frame
 
 	host      Host
 	toasts    *toastStack
@@ -1615,6 +1623,12 @@ func (r *Root) followAnchors() {
 func (r *Root) Frame() error {
 	r.flushCommits()
 	r.syncFollow()
+	if red := r.ReducedMotion(); red != r.reducedLast {
+		// Paint everything once: animated Images pause or go on when
+		// painted.
+		r.reducedLast = red
+		r.damageAll()
+	}
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)

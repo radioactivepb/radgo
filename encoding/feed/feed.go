@@ -194,28 +194,68 @@ func Parse(data []byte, opts *Options) (*Feed, error) {
 	if over(len(data), l.MaxSize) {
 		return nil, fmt.Errorf("%w: %d bytes (limit %d)", ErrTooLarge, len(data), l.MaxSize)
 	}
+	var f *Feed
+	var err error
 	if isJSON(data) {
-		return parseJSON(data, &l)
+		f, err = parseJSON(data, &l)
+	} else {
+		f, err = parseFeedXML(data, &l)
 	}
-	root, err := parseXML(data, &l)
 	if err != nil {
 		return nil, err
 	}
-	var f *Feed
-	switch {
-	case root.is(nsNone, "rss") || root.is(nsRSS1, "rss"):
-		f, err = parseRSS(root, &l)
-	case root.is(nsRDF, "RDF"):
-		f, err = parseRDF(root, &l)
-	case root.is(nsAtom, "feed") || root.is(nsAtom03, "feed") || root.is(nsNone, "feed"):
-		f, err = parseAtom(root, &l)
-	default:
-		return nil, fmt.Errorf("%w: root element <%s>", ErrFormat, root.local)
-	}
-	if err != nil {
+	if err := checkLists(f, &l); err != nil {
 		return nil, err
 	}
 	return f, nil
+}
+
+// parseFeedXML parses an RSS, RDF or Atom document.
+func parseFeedXML(data []byte, l *Options) (*Feed, error) {
+	root, err := parseXML(data, l)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case root.is(nsNone, "rss") || root.is(nsRSS1, "rss"):
+		return parseRSS(root, l)
+	case root.is(nsRDF, "RDF"):
+		return parseRDF(root, l)
+	case root.is(nsAtom, "feed") || root.is(nsAtom03, "feed") || root.is(nsNone, "feed"):
+		return parseAtom(root, l)
+	}
+	return nil, fmt.Errorf("%w: root element <%s>", ErrFormat, root.local)
+}
+
+// checkLists returns an ErrTooLarge error when a list of f or of one of
+// its items is over l.MaxPerItem (#552). The lists are built in linear
+// time, so checking once at the end is enough.
+func checkLists(f *Feed, l *Options) error {
+	var err error
+	check := func(what string, n int) {
+		if err == nil && over(n, l.MaxPerItem) {
+			err = fmt.Errorf("%w: more than %d %s", ErrTooLarge, l.MaxPerItem, what)
+		}
+	}
+	check("feed authors", len(f.Authors))
+	check("feed categories", len(f.Categories))
+	if p := f.Podcast; p != nil {
+		check("iTunes categories", len(p.Categories))
+		check("funding links", len(p.Funding))
+		for _, c := range p.Categories {
+			check("iTunes subcategories", len(c.Sub))
+		}
+	}
+	for _, it := range f.Items {
+		check("authors in an item", len(it.Authors))
+		check("categories in an item", len(it.Categories))
+		check("enclosures in an item", len(it.Enclosures))
+		if e := it.Podcast; e != nil {
+			check("chapters in an item", len(e.Chapters))
+			check("transcripts in an item", len(e.Transcripts))
+		}
+	}
+	return err
 }
 
 func isJSON(data []byte) bool {

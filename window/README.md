@@ -2310,7 +2310,7 @@ const (
 <a name="TouchEvent"></a>
 ## type TouchEvent
 
-TouchEvent reports one touch point on a touchscreen. Each finger has an ID that stays the same from its TouchDown to its TouchUp or TouchCancel; an ID can be used again for a later finger. Every TouchDown the app sees is followed by a TouchUp or TouchCancel with the same ID. A finger that went down on the window keeps reporting to it when it moves outside.
+TouchEvent reports one touch point on a touchscreen. Each finger has an ID that stays the same from its TouchDown to its TouchUp or TouchCancel; an ID can be used again for a later finger. Every TouchDown the app sees is followed by a TouchUp or TouchCancel with the same ID while the window is open; a window that closes (a popup dismissed under the finger) reports nothing more about the fingers on it, so forget them with the window. A finger that went down on the window keeps reporting to it when it moves outside.
 
 Unless Options.NoTouchEmulation is set, the first finger down (while no other finger and no pen tip is down) is also reported as the pointer: a PointerMove and a left ButtonEvent press where it went down, PointerMove while it moves, and the release then a PointerLeave when it is lifted or cancelled. Those emulated events come right after the TouchEvent they follow from. Further fingers are reported only as TouchEvents.
 

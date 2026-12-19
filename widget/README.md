@@ -7334,7 +7334,7 @@ type CompletionItem struct {
     Filter string
     // HasRange says the item replaces bytes [Start, End) of the text as
     // it was when the completions were asked for, End moving on with
-    // what is typed after. Without it, or when the range does not hold
+    // what is typed at the caret after Complete asked. Without it, or when the range does not hold
     // the offset asked at, the item replaces the word before the caret
     // (letters, digits and underscores).
     HasRange   bool

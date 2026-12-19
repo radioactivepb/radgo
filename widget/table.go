@@ -391,26 +391,61 @@ func (t *Table) shownCount() int {
 // or hides it: the menu ColumnMenu opens. Columns without a title are
 // left out. The item of the only shown column, and of NoHide columns,
 // is disabled. Choosing an item calls OnColumnsChange.
+//
+// The items may be kept, in a View menu say: choosing one reads the
+// column as it is then, and refreshes the check marks and disabled
+// state of every item of the same call. A change made another way
+// (ShowColumn, the header's own menu) shows in kept items at the next
+// choice of one of them; build the items again when the menu opens to
+// have it at once.
 func (t *Table) ColumnMenuItems() []*MenuItem {
-	shown := t.shownCount()
+	type colItem struct {
+		it  *MenuItem
+		col int
+		on  bool
+	}
+	var ents []*colItem
+	refresh := func() {
+		shown := t.shownCount()
+		for _, e := range ents {
+			if e.col >= len(t.Columns) {
+				e.it.Disabled = true
+				continue
+			}
+			c := t.Columns[e.col]
+			e.on = !c.Hidden
+			e.it.Disabled = c.NoHide && e.on || e.on && shown <= 1
+		}
+	}
 	var items []*MenuItem
 	for _, i := range t.ord() {
 		c := t.Columns[i]
 		if c.Title == "" {
 			continue
 		}
-		on := !c.Hidden
-		items = append(items, &MenuItem{
-			Label:    c.Title,
-			Checked:  &on,
-			Disabled: c.NoHide && on || on && shown <= 1,
+		e := &colItem{col: i}
+		e.it = &MenuItem{
+			Label:   c.Title,
+			Checked: &e.on,
 			Action: func() {
-				if t.showColumn(i, !on) {
+				if i >= len(t.Columns) {
+					return
+				}
+				c := t.Columns[i]
+				if !c.Hidden && (c.NoHide || t.shownCount() <= 1) {
+					refresh() // never hide a NoHide or the last shown column
+					return
+				}
+				if t.showColumn(i, c.Hidden) {
 					t.columnsChanged()
 				}
+				refresh()
 			},
-		})
+		}
+		ents = append(ents, e)
+		items = append(items, e.it)
 	}
+	refresh()
 	return items
 }
 

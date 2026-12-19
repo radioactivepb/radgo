@@ -168,6 +168,11 @@ type Strings struct {
 	Second    string // "Second"
 	DayPeriod string // "AM/PM"
 
+	// Location is the accessible name of an editable Breadcrumb's text
+	// field when neither Breadcrumb.EditLabel nor the bar's own name
+	// gives one.
+	Location string // "Location"
+
 	// An Avatar's accessible description, by status.
 	StatusOnline  string // "Online"
 	StatusAway    string // "Away"
@@ -357,6 +362,7 @@ var englishStrings = Strings{
 	Minute:                    "Minute",
 	Second:                    "Second",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Location",
 }
 
 // fillStrings returns s with every empty field taken from def. It

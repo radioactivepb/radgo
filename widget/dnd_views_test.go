@@ -557,3 +557,30 @@ func TestDnd235IntoTextField(t *testing.T) {
 		t.Errorf("field %q", f.Text())
 	}
 }
+
+// TestTreeDragItemsAfterSpring: a Tree drag's default Items are the
+// dragged nodes, which stay right when a node springs open above the
+// dragged rows during the drag (#298).
+func TestTreeDragItemsAfterSpring(t *testing.T) {
+	kids := map[string][]string{"A": {"A1", "A2"}, "B": {"B1"}}
+	tr := NewTree([]string{"A", "B", "C"}, func(n string) []string { return kids[n] }, func(n string) string { return n })
+	tr.OnDragStart = func([]int) *Drag { return &Drag{} }
+	tr.OnDragOver = func(d *Drag, at DropAt) window.DragAction { return window.DragMove }
+	var got []string
+	tr.OnDrop = func(d *Drag, at DropAt, _ window.DragAction) {
+		got, _ = d.Items.([]string)
+	}
+	r, _ := dnd235Root(t, 300, 400, Column(tr).WithPadding(Pad(10)))
+	now := time.Unix(1000, 0)
+	r.clock = func() time.Time { return now }
+	// Drag C (row 2) and rest on B: it springs open.
+	dnd235Drag(r, dnd235Row(&tr.List, 2, 0.5), dnd235Row(&tr.List, 1, 0.5), 0, false)
+	now = now.Add(springDelay + time.Millisecond)
+	r.Frame()
+	p := dnd235Row(&tr.List, 2, 0.1)
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: p.X, Y: p.Y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: p.X, Y: p.Y})
+	if fmt.Sprint(got) != "[C]" {
+		t.Errorf("dropped items name %v, want [C]", got)
+	}
+}

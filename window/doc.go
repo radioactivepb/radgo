@@ -70,6 +70,14 @@
 // server), so the window managers' side of X11 activation and
 // keep-above, and the Windows and macOS code, are untested.
 //
+// RequestAttention marks a window as wanting the user's attention
+// without taking the focus: a highlighted task bar entry, a flashing
+// task bar button, a bouncing dock icon. Experimental too: X11
+// (_NET_WM_STATE_DEMANDS_ATTENTION) and Wayland (an xdg-activation-v1
+// token with no input serial) are checked against a fake server and
+// compositor only; the Windows (FlashWindowEx) and macOS
+// (requestUserAttention:) code is built and vetted but untested.
+//
 // # Pointer lock and custom cursors
 //
 // LockPointer hides the cursor and keeps it in place while motion comes

@@ -11,7 +11,7 @@ import (
 	"git.radon.win/radon/radui-go/v2/internal/x11"
 )
 
-// Hide, Show, Activate and SetKeepAbove on X11 (ICCCM 4.1.4, EWMH).
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on X11 (ICCCM 4.1.4, EWMH).
 
 func (ww *x11Window) hide() {
 	b := ww.b
@@ -91,6 +91,14 @@ func (ww *x11Window) setKeepAbove(on bool) bool {
 		ww.sendState(on, ww.b.atoms.netWMStateAbove, 0)
 		ww.b.c.Flush()
 	}
+	return true
+}
+
+// requestAttention adds _NET_WM_STATE_DEMANDS_ATTENTION; the window
+// manager takes it away when the window gets the focus.
+func (ww *x11Window) requestAttention() bool {
+	ww.sendState(true, ww.b.atoms.netWMStateDemandsAttention, 0)
+	ww.b.c.Flush()
 	return true
 }
 

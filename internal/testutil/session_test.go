@@ -371,12 +371,26 @@ func TestIsolateSessionE2EKeepsDisplay(t *testing.T) {
 	t.Setenv(testutil.E2EEnv, "1")
 	t.Setenv("DISPLAY", ":99")
 	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	t.Setenv(testutil.SessionBusEnv, "unix:path=/run/user/1000/bus")
 	rt := testutil.IsolateSession(t)
-	if os.Getenv("DISPLAY") != ":99" || os.Getenv("WAYLAND_DISPLAY") != "wayland-1" {
+	// The runtime directory changes, so a relative socket name becomes
+	// the path of the compositor's socket in the old one (#288).
+	if os.Getenv("DISPLAY") != ":99" || os.Getenv("WAYLAND_DISPLAY") != "/run/user/1000/wayland-1" {
 		t.Errorf("display variables changed: DISPLAY=%q WAYLAND_DISPLAY=%q", os.Getenv("DISPLAY"), os.Getenv("WAYLAND_DISPLAY"))
 	}
 	if v := os.Getenv(testutil.SessionBusEnv); !busInDir(v, rt) {
 		t.Errorf("session bus %q, not in the test's runtime directory", v)
+	}
+}
+
+// An absolute WAYLAND_DISPLAY is kept as it is.
+func TestIsolateSessionE2EAbsoluteWayland(t *testing.T) {
+	t.Setenv(testutil.E2EEnv, "1")
+	t.Setenv("WAYLAND_DISPLAY", "/tmp/rt/wayland-3")
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	testutil.IsolateSession(t)
+	if got := os.Getenv("WAYLAND_DISPLAY"); got != "/tmp/rt/wayland-3" {
+		t.Errorf("WAYLAND_DISPLAY = %q", got)
 	}
 }

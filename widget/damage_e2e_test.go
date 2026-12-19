@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -21,13 +20,9 @@ import (
 // swayContentRect asks sway over its IPC socket where the window with
 // appID shows its content, in output pixels.
 func swayContentRect(appID string) (gfx.Rect, error) {
-	sock := os.Getenv("SWAYSOCK")
-	if sock == "" {
-		m, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "sway-ipc.*.sock"))
-		if len(m) == 0 {
-			return gfx.Rect{}, fmt.Errorf("no sway IPC socket")
-		}
-		sock = m[0]
+	sock, err := wltest.SwaySocket()
+	if err != nil {
+		return gfx.Rect{}, err
 	}
 	c, err := net.Dial("unix", sock)
 	if err != nil {

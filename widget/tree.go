@@ -72,10 +72,10 @@ type Tree[N comparable] struct {
 	expanded map[N]bool
 	flat     []treeRow[N]
 	indent   float64
-	// In a TreeTable: colStart returns where the tree column starts,
-	// laid out left to right, and rowsChanged is called after the rows
-	// were rebuilt.
-	colStart    func() float64
+	// In a TreeTable: colSpan returns where the tree column starts,
+	// laid out left to right, and its width, and rowsChanged is called
+	// after the rows were rebuilt.
+	colSpan     func() (x, w float64)
 	rowsChanged func()
 }
 
@@ -419,10 +419,13 @@ func (t *Tree[N]) Event(e Event) bool {
 				if t.rtl() {
 					px = t.rect.W - px // the arrow, mirrored
 				}
-				if t.colStart != nil {
-					px -= t.colStart() // the tree column of a TreeTable
+				inCol := true
+				if t.colSpan != nil {
+					cx, cw := t.colSpan() // the tree column of a TreeTable
+					px -= cx
+					inCol = px >= 0 && px < cw // arrow and box are clipped to it
 				}
-				if row.kids && (e.Clicks == 2 || (px >= x0 && px < x0+18)) {
+				if row.kids && (e.Clicks == 2 || (inCol && px >= x0 && px < x0+18)) {
 					if e.Clicks != 2 {
 						t.List.Event(e)       // select it too
 						t.rename.slowRow = -1 // a click on the arrow renames nothing
@@ -430,7 +433,7 @@ func (t *Tree[N]) Event(e Event) bool {
 					t.SetExpanded(row.node, !t.expanded[row.node])
 					return true
 				}
-				if t.Checkable && e.Clicks != 2 {
+				if t.Checkable && e.Clicks != 2 && inCol {
 					_, h := t.rowSpan(i)
 					box, _ := t.checkBox(i, gfx.Rect{H: h}, x0+18)
 					if px >= box.X-2 && px < box.X+box.W+2 {

@@ -84,10 +84,13 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 			coverMIME = val
 			continue
 		}
-		val = strings.ToValidUTF8(val, "\uFFFD")
-		if err := s.field(SourceVorbis, key, val); err != nil {
+		if err := s.textField(SourceVorbis, key, val); err != nil {
 			return err
 		}
+		if s.lay != nil && strings.TrimRight(val, "\x00") == "" {
+			s.lay.vorbisEmpty = append(s.lay.vorbisEmpty, kv)
+		}
+		val = strings.ToValidUTF8(val, "\uFFFD")
 		if k := vorbisKeys[uk]; k != "" {
 			p.add(k, val)
 		}

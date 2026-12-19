@@ -75,10 +75,11 @@ func (s *state) apeItem(p *part, key string, kind uint32, val []byte) error {
 	lk := strings.ToLower(key)
 	switch kind {
 	case 0: // UTF-8 text, values separated by NUL
-		for _, v := range strings.Split(strings.ToValidUTF8(string(val), "\uFFFD"), "\x00") {
-			if err := s.field(SourceAPEv2, key, v); err != nil {
+		for _, raw := range strings.Split(string(val), "\x00") {
+			if err := s.textField(SourceAPEv2, key, raw); err != nil {
 				return err
 			}
+			v := strings.ToValidUTF8(raw, "\uFFFD")
 			if k := apeKeys[lk]; k != "" {
 				p.add(k, v)
 			}

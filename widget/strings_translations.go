@@ -132,6 +132,7 @@ var stringsDE = Strings{
 	Minute:                    "Minute",
 	Second:                    "Sekunde",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Speicherort",
 }
 
 var stringsES = Strings{
@@ -245,6 +246,7 @@ var stringsES = Strings{
 	Minute:                    "Minuto",
 	Second:                    "Segundo",
 	DayPeriod:                 "a. m./p. m.",
+	Location:                  "Ubicación",
 }
 
 var stringsFR = Strings{
@@ -358,6 +360,7 @@ var stringsFR = Strings{
 	Minute:                    "Minute",
 	Second:                    "Seconde",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Emplacement",
 }
 
 var stringsIT = Strings{
@@ -471,6 +474,7 @@ var stringsIT = Strings{
 	Minute:                    "Minuto",
 	Second:                    "Secondo",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Posizione",
 }
 
 var stringsJA = Strings{
@@ -584,6 +588,7 @@ var stringsJA = Strings{
 	Minute:                    "分",
 	Second:                    "秒",
 	DayPeriod:                 "午前/午後",
+	Location:                  "場所",
 }
 
 var stringsNL = Strings{
@@ -697,6 +702,7 @@ var stringsNL = Strings{
 	Minute:                    "Minuut",
 	Second:                    "Seconde",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Locatie",
 }
 
 var stringsPL = Strings{
@@ -810,6 +816,7 @@ var stringsPL = Strings{
 	Minute:                    "Minuta",
 	Second:                    "Sekunda",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Lokalizacja",
 }
 
 var stringsPT = Strings{
@@ -923,6 +930,7 @@ var stringsPT = Strings{
 	Minute:                    "Minuto",
 	Second:                    "Segundo",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Local",
 }
 
 var stringsRU = Strings{
@@ -1036,6 +1044,7 @@ var stringsRU = Strings{
 	Minute:                    "Минуты",
 	Second:                    "Секунды",
 	DayPeriod:                 "AM/PM",
+	Location:                  "Расположение",
 }
 
 var stringsZHHans = Strings{
@@ -1149,4 +1158,5 @@ var stringsZHHans = Strings{
 	Minute:                    "分钟",
 	Second:                    "秒",
 	DayPeriod:                 "上午/下午",
+	Location:                  "位置",
 }

@@ -286,14 +286,18 @@ func TestTableOnColumnsChange(t *testing.T) {
 	if calls != 1 || !hidden[0] {
 		t.Fatalf("menu hide: %d calls, Hidden seen %v", calls, hidden)
 	}
-	items[1].Action() // stale item: Size is already hidden, nothing changes
-	if calls != 1 {
-		t.Errorf("an item that changes nothing called OnColumnsChange (%d calls)", calls)
-	}
-	tb.ColumnMenuItems()[1].Action() // show Size
+	items[1].Action() // the kept item reads the column: Size is shown again (#297)
 	if calls != 2 || hidden[1] {
 		t.Fatalf("menu show: %d calls, Hidden seen %v", calls, hidden)
 	}
+	tb.ShowColumn(0, false)
+	tb.ShowColumn(2, false)
+	items[1].Action() // the last shown column: refused, nothing changes
+	if calls != 2 || tb.Columns[1].Hidden {
+		t.Errorf("an item that changes nothing called OnColumnsChange (%d calls), Hidden %v", calls, tb.Columns[1].Hidden)
+	}
+	tb.ShowColumn(0, true)
+	tb.ShowColumn(2, true)
 	r.Frame()
 	h := tb.headerH()
 	edge := tb.endX(2)
@@ -307,5 +311,32 @@ func TestTableOnColumnsChange(t *testing.T) {
 	up(r, edge-20, h/2)
 	if len(widths) != 1 || widths[0] != 80 {
 		t.Errorf("drag: widths seen %v, want [80]", widths)
+	}
+}
+
+// TestColumnMenuItemsKept: items kept in a menu (a View menu) follow
+// the columns: check marks, showing a hidden column again, and never
+// hiding the last shown column (#297).
+func TestColumnMenuItemsKept(t *testing.T) {
+	tb := NewTable([]TableColumn{{Title: "Name"}, {Title: "Size"}, {Title: "Date"}}, 0, func(r, c int) string { return "" })
+	items := tb.ColumnMenuItems() // kept in a View menu, as the doc suggests
+	items[1].Action()
+	if *items[1].Checked {
+		t.Errorf("item still checked after hiding its column")
+	}
+	items[1].Action() // picked again to show the column
+	if tb.Columns[1].Hidden {
+		t.Errorf("second click on the kept item did not show the column again")
+	}
+	tb.ShowColumn(1, true)
+	items = tb.ColumnMenuItems()
+	items[0].Action()
+	items[1].Action()
+	if !items[2].Disabled {
+		t.Errorf("item of the last shown column not disabled")
+	}
+	items[2].Action()
+	if tb.shownCount() == 0 {
+		t.Errorf("kept items hid every column")
 	}
 }

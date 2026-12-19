@@ -294,9 +294,11 @@ func FuzzWriteMP4(f *testing.F) {
 		if back.Title != tg.Title || back.Duration != tg.Duration {
 			t.Fatalf("title %q duration %v, want %v", back.Title, back.Duration, tg.Duration)
 		}
-		if i := bytes.Index(b, []byte("mdat")); i >= 4 {
-			n := int(binary.BigEndian.Uint32(b[i-4:]))
-			if n >= 8 && i-4+n <= len(b) && !bytes.Contains(out, b[i-4:i-4+n]) {
+		// The media data: top-level mdat boxes, not "mdat" bytes
+		// anywhere (they may be inside moov).
+		top, _ := newState(bytes.NewReader(b), int64(len(b)), nil).boxes(0, int64(len(b)), 64)
+		for _, m := range top {
+			if m.typ == "mdat" && !bytes.Contains(out, b[m.hdr:m.end]) {
 				t.Fatal("media data changed")
 			}
 		}

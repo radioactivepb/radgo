@@ -457,6 +457,74 @@ func TestTagsWriteMP4Ints(t *testing.T) {
 	}
 }
 
+// TestTagsWriteMP4FreeExact grows moov by exactly the size of the free
+// box after it: the free box goes, moov takes its place and nothing
+// after it moves.
+func TestTagsWriteMP4FreeExact(t *testing.T) {
+	fast := tagsFile(t, "fast.m4a")
+	top := tagsWriteMP4Top(t, fast)
+	// build is fast with a free box of n bytes after moov.
+	build := func(n int64) ([]byte, []byte) {
+		shift := n - int64(top["free"][1]-top["free"][0])
+		moov := slices.Clone(fast[top["moov"][0]:top["moov"][1]])
+		tagsMP4Offsets(moov, func(v int64) int64 { return v + shift })
+		file := slices.Concat(fast[:top["moov"][0]], moov, mp4Free(n), fast[top["mdat"][0]:])
+		return file, moov
+	}
+	plan := func(file []byte) (*plan, *Tags) {
+		tg, err := Read(bytes.NewReader(file), int64(len(file)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tg.Comment = strings.Repeat("c", 10000)
+		pl, err := makePlan(bytes.NewReader(file), int64(len(file)), tg, &WriteOptions{Padding: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pl.edits) != 1 {
+			t.Fatalf("%d edits", len(pl.edits))
+		}
+		return pl, tg
+	}
+	// The growth, with room to spare: the new moov and a free header.
+	file, moov := build(1 << 20)
+	pl, _ := plan(file)
+	grow := int64(len(pl.edits[0].data)) - 8 - int64(len(moov))
+	if grow < 8 {
+		t.Fatalf("moov grows by %d", grow)
+	}
+	file, moov = build(grow)
+	pl, tg := plan(file)
+	e := pl.edits[0]
+	if !pl.inPlace() || e.off != int64(top["moov"][0]) || e.n != int64(len(moov))+grow {
+		t.Fatalf("in place %v, edit of %d bytes for %d at %d", pl.inPlace(), len(e.data), e.n, e.off)
+	}
+	out := slices.Clone(file)
+	copy(out[e.off:], e.data)
+	back, err := Read(bytes.NewReader(out), int64(len(out)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Comment != tg.Comment || back.Title != tg.Title {
+		t.Errorf("title %q, comment of %d bytes", back.Title, len(back.Comment))
+	}
+	bs, err := newState(bytes.NewReader(out), int64(len(out)), nil).boxes(0, int64(len(out)), 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	for _, b := range bs {
+		types = append(types, b.typ)
+	}
+	if strings.Join(types, " ") != "ftyp moov mdat" || bs[2].hdr != e.off+e.n {
+		t.Fatalf("boxes %v, mdat at %d", types, bs[2].hdr)
+	}
+	if !slices.Equal(tagsMP4Offsets(out[bs[1].hdr:bs[1].end], tagsMP4Same), tagsMP4Offsets(moov, tagsMP4Same)) {
+		t.Errorf("chunk offsets changed")
+	}
+	tagsWriteMP4Audio(t, file, out)
+}
+
 // TestTagsWriteMP4ControlKey writes back an item whose type has a
 // control byte as Read found it, but refuses such a key from a caller.
 func TestTagsWriteMP4ControlKey(t *testing.T) {

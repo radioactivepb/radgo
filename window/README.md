@@ -32,7 +32,7 @@ for app.Running() {
 
 ### Size, icon and monitors
 
-SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. Wayland apps cannot place their windows, so there is no SetPosition.
+SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. ScreenPosition and SetScreenPosition read and move a top\-level window's frame in the same desktop coordinates on X11, Windows and macOS (Position is a popup's place in its parent). Wayland apps can neither learn nor choose where their windows are, so there both report false and the compositor places the window.
 
 ### Show, hide, activate and keep\\\-above
 
@@ -237,6 +237,7 @@ func main() {
   - [func (w \*Window) PrimarySelection() (string, bool)](<#Window.PrimarySelection>)
   - [func (w \*Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool](<#Window.Reposition>)
   - [func (w \*Window) Scale() float64](<#Window.Scale>)
+  - [func (w \*Window) ScreenPosition() (x, y int, ok bool)](<#Window.ScreenPosition>)
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
   - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
@@ -248,6 +249,7 @@ func main() {
   - [func (w \*Window) SetMenu(menus []MenuItem) bool](<#Window.SetMenu>)
   - [func (w \*Window) SetMinSize(width, height int) error](<#Window.SetMinSize>)
   - [func (w \*Window) SetPrimarySelection(text string)](<#Window.SetPrimarySelection>)
+  - [func (w \*Window) SetScreenPosition(x, y int) bool](<#Window.SetScreenPosition>)
   - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
   - [func (w \*Window) Show()](<#Window.Show>)
@@ -2395,7 +2397,7 @@ Parent returns the window a popup belongs to, or nil for a top\-level window.
 func (w *Window) Position() (x, y int)
 ```
 
-Position returns the top left of a popup, margin included, in the content coordinates of its top\-level window. It is 0, 0 for a top\-level window.
+Position returns the top left of a popup, margin included, in the content coordinates of its top\-level window. It is 0, 0 for a top\-level window; ScreenPosition is a top\-level window's place on the desktop.
 
 <a name="Window.Present"></a>
 ### func (\*Window) Present
@@ -2454,6 +2456,21 @@ func (w *Window) Scale() float64
 ```
 
 Scale returns how many device pixels make one logical unit. It may be fractional, for example 1.25.
+
+<a name="Window.ScreenPosition"></a>
+### func (\*Window) ScreenPosition
+
+```go
+func (w *Window) ScreenPosition() (x, y int, ok bool)
+```
+
+ScreenPosition returns the top left of a top\-level window's frame (its title bar and borders included, where the window manager draws them) in the desktop coordinates Monitor.Bounds uses: logical units, device pixels divided by the scale on X11 and Windows (the scale of the monitor at that point on Windows), points from the top left of the primary screen on macOS.
+
+ok is false for a popup (see Position), a closed or hidden window, and on Wayland, where a client cannot learn where its window is.
+
+A window manager that adds an invisible border to frames (Windows 10 and later, for the resize border) includes it, so a window at the left edge of a monitor may report a slightly negative x. Pass the value back to SetScreenPosition unchanged to put the window back.
+
+Experimental: checked on X11 (Xvfb without a window manager); the Windows and macOS code builds but is untested on real machines, as is X11 under a reparenting window manager.
 
 <a name="Window.SetClipboard"></a>
 ### func (\*Window) SetClipboard
@@ -2592,6 +2609,19 @@ func (w *Window) SetPrimarySelection(text string)
 ```
 
 SetPrimarySelection sets the primary selection (App.SetPrimarySelection).
+
+<a name="Window.SetScreenPosition"></a>
+### func (\*Window) SetScreenPosition
+
+```go
+func (w *Window) SetScreenPosition(x, y int) bool
+```
+
+SetScreenPosition asks for the top left of a top\-level window's frame to move to x, y in the coordinates ScreenPosition uses. It is a request: the window manager may place the window elsewhere or keep it on screen. It returns false, doing nothing, for a popup (see Reposition), a closed or hidden window, a window that is maximized, fullscreen or minimized, coordinates beyond ±16384, and on Wayland, where window placement is up to the compositor alone.
+
+Package widget's StateKeeper uses it to put a window back where it was; most apps should leave window placement to the desktop.
+
+Experimental: see ScreenPosition.
 
 <a name="Window.SetSize"></a>
 ### func (\*Window) SetSize

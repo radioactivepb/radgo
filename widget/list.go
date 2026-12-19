@@ -207,6 +207,9 @@ func (l *List) Count() int { return l.count }
 // rebuilt. A change of the count ends a reorder drag without moving
 // anything, since the rows it was moving may be gone.
 func (l *List) SetCount(n int) {
+	if l.table != nil {
+		l.table.cells = nil // as Table.SetCount does (#310)
+	}
 	if n = max(0, n); n != l.count {
 		// The pressed row named a row of the old model (#200).
 		l.finishDrag(false)

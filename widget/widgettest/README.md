@@ -842,9 +842,10 @@ type Options struct {
     // FrameInterval is how far Advance and Settle move the clock per
     // frame; zero means 1/60 s.
     FrameInterval time.Duration
-    // Locale is the BCP 47 tag of the locale for dates and numbers
-    // (widget.Root.SetLocale); empty means "en-US", never the
-    // environment's, so results do not depend on the machine.
+    // Locale is the BCP 47 tag of the locale for dates, numbers and
+    // radui's built-in text, such as the labels of standard buttons
+    // and menus (widget.Root.SetLocale); empty means "en-US", never
+    // the environment's, so results do not depend on the machine.
     Locale string
 }
 ```

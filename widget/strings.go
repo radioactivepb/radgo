@@ -388,13 +388,16 @@ func shippedStrings(t locale.Tag) *Strings {
 
 // Strings returns the text radui shows in this Root's widgets: the
 // table given to SetStrings, its empty fields filled from StringsFor
-// the Root's Locale. A nil Root gives the English table.
+// the locale of the Root's text. That is the locale given to SetLocale,
+// or until SetLocale is called the environment's messages locale
+// (LANGUAGE, LC_ALL, LC_MESSAGES, LANG; see Root.Locale). A nil Root
+// gives the English table.
 func (r *Root) Strings() Strings {
 	if r == nil {
 		return englishStrings
 	}
 	if r.strTab == nil {
-		s := StringsFor(r.Locale())
+		s := StringsFor(r.textLocale())
 		if r.strings != nil {
 			s = fillStrings(*r.strings, s)
 		}
@@ -405,8 +408,9 @@ func (r *Root) Strings() Strings {
 
 // SetStrings overrides the text radui shows in this Root's widgets,
 // such as to translate it for a language radui has no table for, or to
-// change a few entries. Empty fields keep the text for the Root's
-// Locale (see StringsFor); SetStrings(Strings{}) drops every override.
+// change a few entries. Empty fields keep the text for the locale of
+// the Root's text (see Strings and StringsFor); SetStrings(Strings{})
+// drops every override and goes back to that locale's table.
 // Widgets already showing pick up the new text, and everything is laid
 // out again.
 func (r *Root) SetStrings(s Strings) {
@@ -439,14 +443,15 @@ func (r *Root) notifyStrings() {
 }
 
 // formatString formats the MessageFormat pattern pick chooses from w's
-// Root's table in the Root's locale (English and en for a widget in no
+// Root's table in the locale of the Root's text, whose plural rules the
+// table's patterns are written for (English and en for a widget in no
 // tree). A pattern that fails, say one an app got wrong, falls back to
 // the English one.
 func formatString(w Widget, pick func(*Strings) string, args message.Args) string {
 	r := w.WidgetBase().root
 	tag := "en"
 	if r != nil {
-		tag = r.Locale().String()
+		tag = r.textLocale().String()
 	}
 	str := r.Strings()
 	f := messageFormatter(tag)

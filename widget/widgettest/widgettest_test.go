@@ -223,12 +223,19 @@ func TestGoldenUpdate(t *testing.T) {
 
 func TestLocale(t *testing.T) {
 	t.Setenv("LC_ALL", "de_DE.UTF-8")
+	t.Setenv("LANGUAGE", "de")
 	h := widgettest.New(t, nil, nil)
 	if got := h.Root().Locale().Region; got != "US" {
 		t.Errorf("default locale region = %q, want US whatever the environment", got)
 	}
+	if got := h.Root().Strings().Cancel; got != "Cancel" {
+		t.Errorf("default text %q, want English whatever the environment", got)
+	}
 	h = widgettest.New(t, nil, &widgettest.Options{Locale: "fr-CA"})
 	if got := h.Root().Locale().Language; got != "fr" {
 		t.Errorf("locale = %q", got)
+	}
+	if got := h.Root().Strings().Cancel; got != "Annuler" {
+		t.Errorf("fr-CA text %q", got)
 	}
 }

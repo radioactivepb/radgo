@@ -372,11 +372,15 @@ type Root struct {
 	// host window (StateKeeper.Window).
 	keepWindow func(resize bool)
 
-	locale  *locale.Tag // nil until asked: the environment's
-	app     *App        // the App that serves the root, nil for NewRoot's
-	retired bool        // its App's loop has let go of it; guarded by postMu
-	strings *Strings    // SetStrings as given; nil means none
-	strTab  *Strings    // Strings' result: strings over the locale's table; nil until asked
+	locale *locale.Tag // nil until asked: the environment's
+	// localeSet is true once SetLocale (or the App's) gave the locale:
+	// built-in text then follows it rather than LC_MESSAGES.
+	localeSet bool
+	textTag   *locale.Tag // the environment's LC_MESSAGES locale; nil until asked
+	app       *App        // the App that serves the root, nil for NewRoot's
+	retired   bool        // its App's loop has let go of it; guarded by postMu
+	strings   *Strings    // SetStrings as given; nil means none
+	strTab    *Strings    // Strings' result: strings over the locale's table; nil until asked
 	// stringsHooks run after SetStrings (a DocumentController's title).
 	stringsHooks []func()
 	dir          Direction // SetDirection; DirInherit means DirLTR
@@ -506,6 +510,14 @@ func (r *Root) relayoutAll() {
 // Locale returns the locale widgets use for dates, numbers and names,
 // such as the month names and week layout of a Calendar. It defaults to
 // the environment's (LC_ALL, LC_TIME or LANG, see locale.FromEnv).
+//
+// Built-in text (Strings) has its own default: the environment's
+// messages locale (the LANGUAGE list, then LC_ALL, LC_MESSAGES or LANG,
+// as gettext reads them), so a desktop set to English messages with
+// another language's dates keeps English text. Once SetLocale is called
+// both follow its locale. On Windows and macOS these variables are
+// usually unset, so both default to en-US there: an app that wants the
+// user's language calls SetLocale for now.
 func (r *Root) Locale() locale.Tag {
 	if r.locale == nil {
 		t := locale.FromEnv("LC_TIME")
@@ -514,12 +526,25 @@ func (r *Root) Locale() locale.Tag {
 	return *r.locale
 }
 
-// SetLocale changes the locale and lays everything out again. Built-in
-// text follows it (see Strings).
+// SetLocale changes the locale, for dates and numbers and for built-in
+// text (see Strings), and lays everything out again.
 func (r *Root) SetLocale(t locale.Tag) {
-	r.locale = &t
+	r.locale, r.localeSet = &t, true
 	r.strTab = nil
 	r.notifyStrings()
+}
+
+// textLocale is the locale of built-in text: SetLocale's once it was
+// called, else the environment's messages locale (see Locale).
+func (r *Root) textLocale() locale.Tag {
+	if r.localeSet {
+		return r.Locale()
+	}
+	if r.textTag == nil {
+		t := locale.FromEnv("LC_MESSAGES")
+		r.textTag = &t
+	}
+	return *r.textTag
 }
 
 // Content returns the widget tree set by SetContent, or nil.

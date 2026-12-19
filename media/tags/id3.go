@@ -30,6 +30,9 @@ func (s *state) readMP3OrFLAC() error {
 	if size < 0 || end > s.size {
 		return fmt.Errorf("%w: ID3v2 tag past the end of the file", ErrFormat)
 	}
+	if s.lay != nil {
+		s.lay.id3 = &id3Layout{end: end, ver: hdr[3]}
+	}
 	body, err := s.read(10, size)
 	if err != nil {
 		return err
@@ -130,6 +133,11 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 		return nil // unknown major version: skip it, as the spec says
 	}
 	s.parts = append(s.parts, p)
+	var lay *id3Layout
+	if s.lay != nil {
+		lay = s.lay.id3
+		lay.read, lay.unsync = true, flags&0x80 != 0
+	}
 	if flags&0x80 != 0 && ver < 4 {
 		var err error
 		if body, err = s.unsync(body); err != nil {
@@ -187,6 +195,11 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 		}
 		data := body[pos : pos+int(size)]
 		pos += int(size)
+		var raw *rawFrame
+		if lay != nil {
+			lay.frames = append(lay.frames, rawFrame{id: id, flags: fflags, raw: data})
+			raw = &lay.frames[len(lay.frames)-1]
+		}
 		if ver == 2 {
 			var ok bool
 			if id, ok = id3v22Frames[id]; !ok {
@@ -200,18 +213,36 @@ func (s *state) parseID3v2(hdr, body []byte) error {
 		if !ok {
 			continue
 		}
+		if raw != nil {
+			raw.decoded = true
+			if (id == "COMM" || id == "USLT") && len(data) >= 4 {
+				raw.lang = string(data[1:4])
+				if v := id3Strings(data[0], data[4:]); len(v) >= 2 {
+					key := id
+					if id == "COMM" && v[0] != "" {
+						key += ":" + v[0]
+					}
+					raw.text = key + "\x00" + strings.TrimRight(v[1], "\x00")
+				}
+			}
+		}
 		if err := s.id3Frame(p, ver, id, data); err != nil {
 			return err
 		}
 	}
-	// ID3v2.3 splits the date: TYER "2019" and TDAT "0504" (DDMM).
-	if d := p.vals[kDate]; len(d) == 1 && len(d[0]) == 4 && len(p.vals["tdat"]) > 0 {
-		if t := p.vals["tdat"][0]; len(t) == 4 && atoi(t) > 0 {
+	mergeTDAT(p)
+	return nil
+}
+
+// mergeTDAT joins the ID3v2.3 date parts: TYER "2019" and TDAT "0504"
+// (DDMM) become "2019-04-05".
+func mergeTDAT(p *part) {
+	if d := p.vals[kDate]; len(d) == 1 && len(d[0]) == 4 && len(p.vals[kTDAT]) > 0 {
+		if t := p.vals[kTDAT][0]; len(t) == 4 && atoi(t) > 0 {
 			d[0] += "-" + t[2:] + "-" + t[:2]
 		}
 	}
-	delete(p.vals, "tdat")
-	return nil
+	delete(p.vals, kTDAT)
 }
 
 func validFrameID(id string) bool {
@@ -377,7 +408,7 @@ func (s *state) id3Frame(p *part, ver byte, id string, data []byte) error {
 var id3Keys = map[string]string{
 	"TIT2": kTitle, "TPE1": kArtist, "TALB": kAlbum, "TPE2": kAlbumArtist,
 	"TCOM": kComposer, "TCON": kGenre, "TRCK": kTrack, "TPOS": kDisc,
-	"TDRC": kDate, "TYER": kDate, "TDAT": "tdat",
+	"TDRC": kDate, "TYER": kDate, "TDAT": kTDAT,
 }
 
 // txxxKey maps TXXX descriptions to canonical keys.
@@ -568,6 +599,9 @@ func (s *state) readEndTags() (int64, error) {
 				return 0, err
 			}
 			end -= 128
+			if s.lay != nil {
+				s.lay.v1 = end
+			}
 		}
 	}
 	// Lyrics3v2: "<6-digit size>LYRICS200" before ID3v1.

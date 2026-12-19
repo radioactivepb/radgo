@@ -19,6 +19,9 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 	if n > len(b)-8 {
 		return nil
 	}
+	if s.lay != nil {
+		s.lay.vendor = string(b[4 : 4+n])
+	}
 	b = b[4+n:]
 	count := int(binary.LittleEndian.Uint32(b))
 	b = b[4:]
@@ -40,6 +43,9 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 			continue
 		}
 		uk := strings.ToUpper(key)
+		if s.lay != nil && (uk == "METADATA_BLOCK_PICTURE" || uk == "COVERART" || uk == "COVERARTMIME") {
+			s.lay.picComments = append(s.lay.picComments, kv)
+		}
 		switch uk {
 		case "METADATA_BLOCK_PICTURE":
 			if s.opt.SkipPictures {
@@ -172,6 +178,9 @@ func streamInfo(b []byte) (rate, samples int64) {
 // readFLAC reads the metadata blocks of a native FLAC stream at off.
 func (s *state) readFLAC(off int64) error {
 	s.format = FormatFLAC
+	if s.lay != nil {
+		s.lay.flac = &flacLayout{start: off}
+	}
 	p := &part{source: SourceVorbis}
 	// Vorbis comments outrank an ID3v2 tag in front of the stream.
 	s.parts = append([]*part{p}, s.parts...)
@@ -187,6 +196,10 @@ func (s *state) readFLAC(off int64) error {
 		typ, last := h[0]&0x7F, h[0]&0x80 != 0
 		n := int64(h[1])<<16 | int64(h[2])<<8 | int64(h[3])
 		pos += 4
+		if s.lay != nil {
+			s.lay.flac.blocks = append(s.lay.flac.blocks, flacBlock{typ: typ, off: pos, n: n})
+			s.lay.flac.end = pos + n
+		}
 		switch {
 		case typ == 0:
 			b, err := s.read(pos, n)

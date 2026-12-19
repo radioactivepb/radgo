@@ -1,0 +1,712 @@
+package tags
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+)
+
+// DefaultPadding is the default for WriteOptions.Padding: 4 KiB.
+const DefaultPadding = 4096
+
+// maxPadding bounds WriteOptions.Padding; it is also the largest FLAC
+// PADDING block.
+const maxPadding = 1<<24 - 1
+
+// maxSlack is how much free space a tag rewritten in place may be left
+// with (or WriteOptions.Padding, if larger); with more, as after removing
+// a large picture, the file is rewritten so the space is not kept.
+const maxSlack = 1 << 20
+
+// Errors Write and WriteFile return, besides those of Read.
+var (
+	// ErrWriteUnsupported means tags cannot be written to the file's
+	// format (see the package doc). It matches media.ErrUnsupported and
+	// errors.ErrUnsupported.
+	ErrWriteUnsupported = errs.Kind("tags: writing tags to this format is not supported", media.ErrUnsupported)
+	// ErrInvalid means a value in the Tags cannot be stored: text that is
+	// not valid UTF-8 or holds a NUL, a field key the tag format does not
+	// allow, a number out of range, or a picture or tag over the
+	// format's size limit.
+	ErrInvalid = errors.New("tags: invalid tag value")
+)
+
+// WriteOptions configure Write and WriteFile. A nil *WriteOptions means
+// all defaults.
+type WriteOptions struct {
+	// KeepPictures leaves the pictures in the file as they are and
+	// ignores Tags.Pictures, for callers that read with
+	// Options.SkipPictures. Without it, the file's pictures are replaced
+	// by Tags.Pictures, so an empty Pictures removes them.
+	KeepPictures bool
+	// Padding is the free space, in bytes, left in a tag that has to
+	// grow (or is new), so that later edits fit in place. Zero means
+	// DefaultPadding; a negative value means none. At most 16 MiB.
+	Padding int
+	// Atomic makes WriteFile always write a new copy of the file and
+	// rename it over the old one, as sys/atomicfile does, even when the
+	// new tags fit in place.
+	Atomic bool
+	// Limits bounds what is loaded from the existing file, as for Read.
+	// Its SkipPictures is ignored. Nil means the defaults.
+	Limits *Options
+}
+
+// WriteFile writes t to the tags of the named file; see Write for what
+// is written.
+//
+// When every changed tag keeps its size (it fits in the space the old
+// tag and its padding took, with at most 1 MiB or Padding to spare, or
+// is a fixed-size ID3v1 tag), WriteFile overwrites the tags in place
+// and syncs the file; the audio is never moved or touched. Otherwise,
+// or with WriteOptions.Atomic, it writes the whole file anew next to it
+// and renames it over the old one with sys/atomicfile, so after a crash
+// the file is either all old or all new. Before anything is written the
+// whole result is built, so an error from parsing the file or from a
+// value in t leaves the file as it was. An in-place write is one write
+// per changed tag: a crash or I/O error during it can leave a damaged
+// tag (never damaged audio); use Atomic where that matters more than
+// speed.
+//
+// WriteFile is not safe against another process writing the file at the
+// same time. The name must be a regular file the caller may write; for
+// the atomic replace its folder must be writable too.
+func WriteFile(name string, t *Tags, opt *WriteOptions) error {
+	if opt == nil {
+		opt = &WriteOptions{}
+	}
+	f, err := os.OpenFile(name, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("tags: %s is not a regular file", name)
+	}
+	pl, err := makePlan(f, st.Size(), t, opt)
+	if err != nil {
+		return err
+	}
+	if !opt.Atomic && pl.inPlace() {
+		for _, e := range pl.edits {
+			if _, err := f.WriteAt(e.data, e.off); err != nil {
+				return err
+			}
+		}
+		return f.Sync()
+	}
+	af, err := atomicfile.Create(name, nil)
+	if err != nil {
+		return err
+	}
+	defer af.Abort()
+	if err := pl.writeTo(af, f); err != nil {
+		return err
+	}
+	// Close before the rename: Windows refuses to replace an open file.
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return af.Commit()
+}
+
+// Write writes a copy of the size-byte file r to w with its tags set
+// from t. Reading the result gives back t's summary fields (Title to
+// ReplayGain; Year from Date, or Date from Year when only Year was
+// changed) and, unless WriteOptions.KeepPictures is set, its Pictures.
+//
+// Which tags are written depends on the format:
+//
+//   - MP3: an ID3v2 tag, added if missing, in the file's version when
+//     it is 2.3 or 2.4, else 2.4. APEv2 and ID3v1 tags the file
+//     already has are updated to match, so no stale value shows
+//     through; none is added.
+//   - FLAC: the Vorbis comments and PICTURE blocks. An ID3v2 tag in
+//     front of the stream is updated to match too.
+//   - Other files Read knows only by their tags: the ID3v2, APEv2 and
+//     ID3v1 tags they have; at least one of the first two.
+//
+// Ogg, MP4 and Matroska files give ErrWriteUnsupported.
+//
+// The raw values in t.Fields carry over: each tag gets the values whose
+// Field.Source is that tag (any ID3v2 version counts for ID3v2), and
+// the main tag (ID3v2, Vorbis comments, or APEv2 when there is no
+// ID3v2) also gets those with an empty Source, so a caller adds a
+// value with a key in that tag's own naming (see Field.Key). Where a
+// summary field differs from what those raw values give, the raw values
+// behind it are replaced by the summary value under the tag's usual
+// key (TIT2, TITLE, Title); unchanged ones keep their keys and their
+// separate values. So, to change a file's tags and keep the rest, pass
+// the Tags Read returned, with summary fields changed; to drop a raw
+// value, remove it from Fields. Data the summary and Fields do not
+// cover is kept: other ID3v2 frames (except those marked to be
+// discarded when the tag changes, and all of them when an ID3v2.2 tag
+// is upgraded), other FLAC metadata blocks, binary APEv2 items. The
+// Vorbis vendor string is kept. ReplayGain is written as REPLAYGAIN_
+// values, gains rounded to 0.01 dB and peaks to 6 decimals.
+//
+// Each format's own limits apply: ID3v2.3 has one value per frame, so
+// several are joined with "; "; ID3v1 truncates to 30 bytes; APEv2 has
+// one picture per type and only front, back and other cover types.
+// Pictures without a MIME type get a sniffed one. Summary text is
+// trimmed of surrounding white space, as Read does, and an ID3v2 genre
+// that is only a number reads back as the ID3v1 genre of that number.
+//
+// Write returns the errors Read does for a file it cannot parse,
+// ErrWriteUnsupported, ErrInvalid (wrapped) for a value in t it cannot
+// store, or an error from r or w. Nothing is written to w before the
+// new tags are built, but after an error from r or w, w holds part of
+// the file.
+func Write(w io.Writer, r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) error {
+	if opt == nil {
+		opt = &WriteOptions{}
+	}
+	pl, err := makePlan(r, size, t, opt)
+	if err != nil {
+		return err
+	}
+	return pl.writeTo(w, r)
+}
+
+// layout is where the tags of a file are, recorded by the write pass.
+type layout struct {
+	id3         *id3Layout
+	flac        *flacLayout
+	ape         *apeLayout
+	v1          int64 // offset of the ID3v1 tag, -1 if none
+	vendor      string
+	picComments []string // Vorbis comments holding pictures, as stored
+}
+
+type id3Layout struct {
+	end    int64 // end of the tag (and footer), where the old tag's space ends
+	ver    byte
+	read   bool // Read used the tag (a version it knows)
+	unsync bool // ID3v2.4 tag-level unsynchronisation
+	frames []rawFrame
+}
+
+// rawFrame is an ID3v2 frame as stored, after tag-level
+// unsynchronisation (in ID3v2.2 and 2.3) is undone.
+type rawFrame struct {
+	id      string
+	flags   uint16
+	raw     []byte
+	decoded bool   // its data could be read (not encrypted, say)
+	lang    string // COMM and USLT language
+	text    string // COMM and USLT: Field key, NUL, value
+}
+
+type flacLayout struct {
+	start  int64 // "fLaC"
+	end    int64 // the end of the last metadata block: the audio
+	blocks []flacBlock
+}
+
+type flacBlock struct {
+	typ    byte
+	off, n int64 // body
+}
+
+type apeLayout struct {
+	start, end int64 // header (or first item) to end of footer
+	items      []apeRaw
+}
+
+type apeRaw struct {
+	key   string
+	flags uint32
+	val   []byte
+}
+
+// edit replaces n bytes at off with data.
+type edit struct {
+	off, n int64
+	data   []byte
+}
+
+// plan is the new file: the old one with edits applied in order.
+type plan struct {
+	size  int64
+	edits []edit
+}
+
+func (p *plan) inPlace() bool {
+	for _, e := range p.edits {
+		if int64(len(e.data)) != e.n {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *plan) writeTo(w io.Writer, r io.ReaderAt) error {
+	var pos int64
+	cp := func(end int64) error {
+		if end <= pos {
+			return nil
+		}
+		n, err := io.Copy(w, io.NewSectionReader(r, pos, end-pos))
+		if err == nil && n != end-pos {
+			err = fmt.Errorf("%w: file shorter than its size", ErrFormat)
+		}
+		return err
+	}
+	for _, e := range p.edits {
+		if err := cp(e.off); err != nil {
+			return err
+		}
+		if _, err := w.Write(e.data); err != nil {
+			return err
+		}
+		pos = e.off + e.n
+	}
+	return cp(p.size)
+}
+
+// writer builds the new tags of one file.
+type writer struct {
+	r      io.ReaderAt
+	size   int64
+	opt    *WriteOptions
+	lay    *layout
+	t      *Tags // as given
+	tgt    *Tags // the summary to write
+	budget int64 // for loading kept data
+}
+
+func makePlan(r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) (*plan, error) {
+	if opt.Padding > maxPadding {
+		return nil, fmt.Errorf("%w: padding over 16 MiB", ErrInvalid)
+	}
+	var lim Options
+	if opt.Limits != nil {
+		lim = *opt.Limits
+	}
+	lim.SkipPictures = true
+	s := newState(r, size, &lim)
+	s.lay = &layout{v1: -1}
+	if err := s.run(); err != nil {
+		return nil, err
+	}
+	tgt, err := target(t)
+	if err != nil {
+		return nil, err
+	}
+	w := &writer{r: r, size: size, opt: opt, lay: s.lay, t: t, tgt: tgt, budget: s.opt.MaxBytes}
+	lay := s.lay
+	pl := &plan{size: size}
+	add := func(e edit, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.off < 0 || e.n < 0 || e.off+e.n > size ||
+			(len(pl.edits) > 0 && e.off < pl.edits[len(pl.edits)-1].off+pl.edits[len(pl.edits)-1].n) {
+			return fmt.Errorf("%w: overlapping tags", ErrFormat)
+		}
+		pl.edits = append(pl.edits, e)
+		return nil
+	}
+	id3Read := lay.id3 != nil && lay.id3.read
+	switch s.format {
+	case FormatMP3:
+		if err := add(w.id3(true)); err != nil {
+			return nil, err
+		}
+	case FormatFLAC:
+		if id3Read {
+			if err := add(w.id3(false)); err != nil {
+				return nil, err
+			}
+		}
+		if err := add(w.flac()); err != nil {
+			return nil, err
+		}
+	case "":
+		if !id3Read && lay.ape == nil {
+			return nil, ErrWriteUnsupported
+		}
+		if id3Read {
+			if err := add(w.id3(true)); err != nil {
+				return nil, err
+			}
+		}
+	default:
+		return nil, ErrWriteUnsupported
+	}
+	if s.format == FormatMP3 || s.format == "" {
+		if lay.ape != nil {
+			if err := add(w.ape(!id3Read && s.format == "")); err != nil {
+				return nil, err
+			}
+		}
+		if lay.v1 >= 0 {
+			if err := add(edit{off: lay.v1, n: 128, data: w.id3v1()}, nil); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return pl, nil
+}
+
+// load reads n bytes at off for data that is kept, counting them
+// against the limit.
+func (w *writer) load(off, n int64) ([]byte, error) {
+	if off < 0 || n < 0 || off > w.size || n > w.size-off {
+		return nil, fmt.Errorf("%w: data past the end of the file", ErrFormat)
+	}
+	if n > w.budget {
+		return nil, fmt.Errorf("%w: kept tag data over the limit", ErrTooLarge)
+	}
+	w.budget -= n
+	b := make([]byte, n)
+	m, err := w.r.ReadAt(b, off)
+	if m == len(b) {
+		return b, nil
+	}
+	if err == nil || err == io.EOF {
+		err = fmt.Errorf("%w: file shorter than its size", ErrFormat)
+	}
+	return nil, err
+}
+
+func (w *writer) padding() int64 {
+	switch {
+	case w.opt.Padding < 0:
+		return 0
+	case w.opt.Padding == 0:
+		return DefaultPadding
+	}
+	return int64(w.opt.Padding)
+}
+
+// fits reports whether need bytes go in place of old ones; a FLAC
+// region's spare space must fit a PADDING block.
+func (w *writer) fits(need, old int64, flac bool) bool {
+	spare := old - need
+	if spare < 0 || spare > max(maxSlack, w.padding()) {
+		return false
+	}
+	if flac && spare > 0 && (spare < 4 || spare-4 > maxPadding) {
+		return false
+	}
+	return true
+}
+
+// target checks t and returns the summary to write.
+func target(t *Tags) (*Tags, error) {
+	if t == nil {
+		return nil, fmt.Errorf("%w: nil Tags", ErrInvalid)
+	}
+	tg := *t
+	if tg.Year < 0 || tg.Year > 9999 {
+		return nil, fmt.Errorf("%w: year %d", ErrInvalid, tg.Year)
+	}
+	if parseYear(tg.Date) != tg.Year {
+		tg.Date = ""
+		if tg.Year > 0 {
+			tg.Date = fmt.Sprintf("%04d", tg.Year)
+		}
+	}
+	for _, v := range []*string{&tg.Title, &tg.Artist, &tg.Album, &tg.AlbumArtist, &tg.Composer, &tg.Genre, &tg.Comment, &tg.Date} {
+		if err := checkText(*v); err != nil {
+			return nil, err
+		}
+		*v = strings.TrimSpace(*v) // as Read does
+	}
+	tg.Year = parseYear(tg.Date)
+	for _, n := range []int{tg.Track, tg.TrackTotal, tg.Disc, tg.DiscTotal} {
+		if n < 0 || n > 1<<30 {
+			return nil, fmt.Errorf("%w: track or disc number %d", ErrInvalid, n)
+		}
+	}
+	rg := &tg.ReplayGain
+	for _, g := range []float64{rg.TrackGain, rg.AlbumGain, rg.TrackPeak, rg.AlbumPeak} {
+		if math.IsNaN(g) || math.Abs(g) > 1e6 {
+			return nil, fmt.Errorf("%w: ReplayGain value %v", ErrInvalid, g)
+		}
+	}
+	if !rg.HasTrack {
+		rg.TrackGain = 0
+	}
+	if !rg.HasAlbum {
+		rg.AlbumGain = 0
+	}
+	rg.TrackPeak, rg.AlbumPeak = max(rg.TrackPeak, 0), max(rg.AlbumPeak, 0)
+	return &tg, nil
+}
+
+// checkText checks a value a tag can store.
+func checkText(v string) error {
+	if !utf8.ValidString(v) || strings.IndexByte(v, 0) >= 0 {
+		return fmt.Errorf("%w: text %q is not valid UTF-8 without NUL", ErrInvalid, v)
+	}
+	return nil
+}
+
+// Summary groups: the summary fields compared and rewritten together,
+// and the canonical keys behind them.
+const (
+	gTitle = iota
+	gArtist
+	gAlbum
+	gAlbumArtist
+	gComposer
+	gGenre
+	gComment
+	gDate
+	gTrack
+	gDisc
+	gTrackGain
+	gTrackPeak
+	gAlbumGain
+	gAlbumPeak
+	nGroups
+)
+
+var groupKeys = [nGroups][]string{
+	{kTitle}, {kArtist}, {kAlbum}, {kAlbumArtist}, {kComposer}, {kGenre}, {kComment},
+	{kDate, kTDAT}, {kTrack, kTrackTotal}, {kDisc, kDiscTotal},
+	{kRGTrackGain, kR128Track}, {kRGTrackPeak}, {kRGAlbumGain, kR128Album}, {kRGAlbumPeak},
+}
+
+var keyGroup = func() map[string]int {
+	m := map[string]int{}
+	for g, ks := range groupKeys {
+		for _, k := range ks {
+			m[k] = g
+		}
+	}
+	return m
+}()
+
+// same reports whether group g of the summary a equals that of b.
+func same(g int, a, b *Tags) bool {
+	ra, rb := &a.ReplayGain, &b.ReplayGain
+	switch g {
+	case gTitle:
+		return a.Title == b.Title
+	case gArtist:
+		return a.Artist == b.Artist
+	case gAlbum:
+		return a.Album == b.Album
+	case gAlbumArtist:
+		return a.AlbumArtist == b.AlbumArtist
+	case gComposer:
+		return a.Composer == b.Composer
+	case gGenre:
+		return a.Genre == b.Genre
+	case gComment:
+		return a.Comment == b.Comment
+	case gDate:
+		return a.Date == b.Date
+	case gTrack:
+		return a.Track == b.Track && a.TrackTotal == b.TrackTotal
+	case gDisc:
+		return a.Disc == b.Disc && a.DiscTotal == b.DiscTotal
+	case gTrackGain:
+		return ra.HasTrack == rb.HasTrack && ra.TrackGain == rb.TrackGain
+	case gTrackPeak:
+		return ra.TrackPeak == rb.TrackPeak
+	case gAlbumGain:
+		return ra.HasAlbum == rb.HasAlbum && ra.AlbumGain == rb.AlbumGain
+	case gAlbumPeak:
+		return ra.AlbumPeak == rb.AlbumPeak
+	}
+	return false
+}
+
+// family describes how one tag format names its values.
+type family struct {
+	// has reports whether a Field.Source belongs to the tag.
+	has func(src string) bool
+	// canon maps a raw value to its canonical key and value, as Read
+	// does; "" for values the summary does not use.
+	canon func(key, val string) (string, string)
+	// stale reports raw keys that must not be kept as they are (an
+	// ID3v2.3 date frame in an ID3v2.4 tag); their group is rewritten.
+	stale func(key string) bool
+	// emit gives the raw values that store group g of tgt.
+	emit func(g int, tgt *Tags) []Field
+}
+
+// fields returns the raw values to write to a tag of family fam: the
+// matching Fields of w.t with each summary group that differs from the
+// target replaced.
+func (w *writer) fields(fam *family, main bool) ([]Field, error) {
+	var kept []Field
+	for _, f := range w.t.Fields {
+		if f.Value == "" || !(fam.has(f.Source) || main && f.Source == "") {
+			continue
+		}
+		if err := checkText(f.Value); err != nil {
+			return nil, err
+		}
+		kept = append(kept, f)
+	}
+	p := &part{}
+	force := map[int]bool{}
+	for _, f := range kept {
+		k, v := fam.canon(f.Key, f.Value)
+		if fam.stale != nil && fam.stale(f.Key) {
+			if g, ok := keyGroup[k]; ok && k != "" {
+				force[g] = true
+			}
+			continue
+		}
+		if k != "" {
+			p.add(k, v)
+		}
+	}
+	mergeTDAT(p)
+	sim := (&state{parts: []*part{p}}).result()
+	drop := map[string]bool{}
+	var add []Field
+	for g := range nGroups {
+		if !force[g] && same(g, sim, w.tgt) {
+			continue
+		}
+		for _, k := range groupKeys[g] {
+			drop[k] = true
+		}
+		add = append(add, fam.emit(g, w.tgt)...)
+	}
+	out := kept[:0]
+	for _, f := range kept {
+		k, _ := fam.canon(f.Key, f.Value)
+		if drop[k] || fam.stale != nil && fam.stale(f.Key) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return append(out, add...), nil
+}
+
+// summaryText returns the value of a plain text group.
+func summaryText(g int, t *Tags) string {
+	switch g {
+	case gTitle:
+		return t.Title
+	case gArtist:
+		return t.Artist
+	case gAlbum:
+		return t.Album
+	case gAlbumArtist:
+		return t.AlbumArtist
+	case gComposer:
+		return t.Composer
+	case gGenre:
+		return t.Genre
+	case gComment:
+		return t.Comment
+	case gDate:
+		return t.Date
+	}
+	return ""
+}
+
+// numText formats "n/total", "n" or "" (n may be 0 when only the total
+// is set).
+func numText(n, total int) string {
+	switch {
+	case total > 0:
+		return strconv.Itoa(n) + "/" + strconv.Itoa(total)
+	case n > 0:
+		return strconv.Itoa(n)
+	}
+	return ""
+}
+
+// rgText returns the REPLAYGAIN_ name and value of a ReplayGain group,
+// or "" when it is not set.
+func rgText(g int, t *Tags) (string, string) {
+	rg := &t.ReplayGain
+	gainText := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + " dB" }
+	peakText := func(v float64) string { return strconv.FormatFloat(v, 'f', 6, 64) }
+	switch g {
+	case gTrackGain:
+		if rg.HasTrack {
+			return "REPLAYGAIN_TRACK_GAIN", gainText(rg.TrackGain)
+		}
+	case gAlbumGain:
+		if rg.HasAlbum {
+			return "REPLAYGAIN_ALBUM_GAIN", gainText(rg.AlbumGain)
+		}
+	case gTrackPeak:
+		if rg.TrackPeak > 0 {
+			return "REPLAYGAIN_TRACK_PEAK", peakText(rg.TrackPeak)
+		}
+	case gAlbumPeak:
+		if rg.AlbumPeak > 0 {
+			return "REPLAYGAIN_ALBUM_PEAK", peakText(rg.AlbumPeak)
+		}
+	}
+	return "", ""
+}
+
+// simpleEmit builds an emit function from a table of key names for the
+// text groups, a function for track and disc numbers, and a function
+// that names ReplayGain values.
+func simpleEmit(names [gDate + 1]string, nums func(g int, n, total int) []Field, rg func(name string) string) func(int, *Tags) []Field {
+	return func(g int, t *Tags) []Field {
+		switch g {
+		case gTrack:
+			return nums(g, t.Track, t.TrackTotal)
+		case gDisc:
+			return nums(g, t.Disc, t.DiscTotal)
+		case gTrackGain, gTrackPeak, gAlbumGain, gAlbumPeak:
+			if k, v := rgText(g, t); k != "" {
+				return []Field{{Key: rg(k), Value: v}}
+			}
+			return nil
+		}
+		if v := summaryText(g, t); v != "" {
+			return []Field{{Key: names[g], Value: v}}
+		}
+		return nil
+	}
+}
+
+// pictures returns the pictures to write, MIME types filled in.
+func (w *writer) pictures() []Picture {
+	if w.opt.KeepPictures {
+		return nil
+	}
+	out := make([]Picture, 0, len(w.t.Pictures))
+	for _, p := range w.t.Pictures {
+		if p.MIME == "" || !strings.Contains(p.MIME, "/") {
+			p.MIME = sniffImage(p.Data, p.MIME)
+			if !strings.Contains(p.MIME, "/") {
+				p.MIME = "application/octet-stream"
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// checkPicture checks the text of a picture.
+func checkPicture(p *Picture) error {
+	if err := checkText(p.Description); err != nil {
+		return err
+	}
+	for i := 0; i < len(p.MIME); i++ {
+		if c := p.MIME[i]; c < 0x20 || c > 0x7E {
+			return fmt.Errorf("%w: picture MIME type %q", ErrInvalid, p.MIME)
+		}
+	}
+	return nil
+}

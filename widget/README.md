@@ -10724,7 +10724,7 @@ SetSectionCollapsed collapses section s (only its header shows) or expands it, w
 func (g *GridView) SetSections(starts []int)
 ```
 
-SetSections groups the tiles into sections: starts holds the first tile of each, and section s runs from starts[s] to the next start (or the last tile). Each section starts on a new row under a header (SectionTitle, PaintSection) that stays at the top of the view while its tiles scroll under it, until the next header pushes it up. Tiles before the first start have no header. starts is copied, sorted, and stripped of repeats and of starts outside [0, Count); nil removes the sections. Sections are not collapsed after it; call it again after SetCount when the model's groups change.
+SetSections groups the tiles into sections: starts holds the first tile of each, and section s runs from starts[s] to the next start (or the last tile). Each section starts on a new row under a header (SectionTitle, PaintSection) that stays at the top of the view while its tiles scroll under it, until the next header pushes it up. Tiles before the first start have no header. starts is copied, sorted, and stripped of repeats and of starts outside [0, Count); nil removes the sections. Sections are not collapsed after it; call it again after SetCount when the model's groups change. A drag over the pinned header drops into the gap before the first tile shown under it.
 
 <details><summary>Example</summary>
 <p>
@@ -12585,7 +12585,7 @@ func main() {
 func (l *List) SetSectionHeaders(rows []int)
 ```
 
-SetSectionHeaders marks rows as section headers: rows of the list's own model that start a group, such as a date between chat messages, a letter in a contact list or a group title in a settings list. They are drawn like any row (Text, PaintRow or Row), but the header of the group at the top of the view stays pinned there while its rows scroll under it, until the next header pushes it up. Header rows cannot be selected: clicks on them select nothing, and the keyboard, type\-ahead, Shift ranges and Ctrl (Command) \+ A pass over them. They are not activated (no OnActivate on a double click or Enter) and, in a Reorderable list, cannot be dragged or moved with Alt\+Up/Down. A cursor on a row that becomes a header moves to the next row that is not one.
+SetSectionHeaders marks rows as section headers: rows of the list's own model that start a group, such as a date between chat messages, a letter in a contact list or a group title in a settings list. They are drawn like any row (Text, PaintRow or Row), but the header of the group at the top of the view stays pinned there while its rows scroll under it, until the next header pushes it up. Header rows cannot be selected: clicks on them select nothing, and the keyboard, type\-ahead, Shift ranges and Ctrl (Command) \+ A pass over them. They are not activated (no OnActivate on a double click or Enter) and, in a Reorderable list, cannot be dragged or moved with Alt\+Up/Down. A drag over the pinned header drops onto it (DropAt.On) or into the gap at its bottom edge, before the first row shown under it. A cursor on a row that becomes a header moves to the next row that is not one.
 
 rows is copied, sorted and stripped of repeats and of rows outside [0, Count); nil removes the headers. InsertRows and RemoveRows move the headers with their rows and SetCount drops those past the end; after other changes to the model, call it again.
 

@@ -89,7 +89,9 @@ type touchPt struct {
 	id    int
 	pos   gfx.Point // window coordinates
 	start gfx.Point
-	win   *window.Window // the window it went down on; nil for the Root's own
+	// win is the window the TouchDown named: the Root's own or a popup
+	// layer's; nil from a host that names none (not a *window.Window).
+	win *window.Window
 }
 
 func (t *rootTouch) find(id int) int {
@@ -199,7 +201,10 @@ func (r *Root) touchRestart(f touchPt) {
 // window reports nothing more about them (#302).
 func (r *Root) touchPrune() {
 	t := &r.touch
-	h, _ := r.host.(*window.Window)
+	h, ok := r.host.(*window.Window)
+	if !ok {
+		return // no popup windows: every finger is on the Root's own
+	}
 	for i := len(t.pts) - 1; i >= 0; i-- {
 		w := t.pts[i].win
 		if w == nil || w == h || r.layerOfWindow(w) != nil {

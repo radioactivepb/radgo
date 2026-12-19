@@ -81,6 +81,10 @@ const (
     // DefaultMaxItems is the most items in a feed, or outlines in an
     // OPML document.
     DefaultMaxItems = 50000
+    // DefaultMaxPerItem is the most entries in one list of an item or
+    // of the feed: authors, categories, enclosures (Media RSS content
+    // included), funding links, chapters and transcripts.
+    DefaultMaxPerItem = 1000
     // DefaultMaxDepth is how deeply XML elements, or JSON objects and
     // arrays, may nest.
     DefaultMaxDepth = 64
@@ -562,6 +566,12 @@ type Options struct {
     // MaxItems is the most items, or OPML outlines. Zero means
     // DefaultMaxItems.
     MaxItems int
+    // MaxPerItem is the most entries in one list of an item (authors,
+    // categories, enclosures with Media RSS content, chapters,
+    // transcripts) or of the feed (authors, categories, iTunes
+    // categories and their subcategories, funding links). MaxItems does
+    // not bound them. Zero means DefaultMaxPerItem.
+    MaxPerItem int
     // MaxDepth is the deepest nesting of elements, objects or arrays.
     // Zero means DefaultMaxDepth. It is never more than 10000: a
     // negative value (no limit) or a larger one means 10000, because

@@ -377,7 +377,7 @@ type Root struct {
 	retired bool        // its App's loop has let go of it; guarded by postMu
 	strings *Strings    // SetStrings, filled; nil means English
 	// stringsHooks run after SetStrings (a DocumentController's title).
-	stringsHooks []func()
+	stringsHooks []stringsHook
 	dir          Direction // SetDirection; DirInherit means DirLTR
 }
 

@@ -24,7 +24,12 @@ func (s *state) readOgg() error {
 		partial []byte
 		inPart  bool
 		need    = 2 // header packets to collect
+		ol      *oggLayout
 	)
+	if s.lay != nil {
+		ol = &oggLayout{}
+		s.lay.ogg = ol
+	}
 	for len(packets) < need {
 		pg, err := pr.ReadPage()
 		if err == io.EOF || errors.Is(err, io.ErrUnexpectedEOF) {
@@ -52,6 +57,9 @@ func (s *state) readOgg() error {
 				codec = media.CodecOpus
 			case bytes.HasPrefix(first, []byte("\x01vorbis")):
 				codec = media.CodecVorbis
+				if ol != nil {
+					need = 3 // the setup header too, to write it back
+				}
 			case bytes.HasPrefix(first, []byte("\x7fFLAC")) && len(first) >= 9:
 				codec = media.CodecFLAC
 				need = 1 + int(binary.BigEndian.Uint16(first[7:]))
@@ -66,6 +74,13 @@ func (s *state) readOgg() error {
 		if pg.Serial != serial {
 			continue
 		}
+		if ol != nil {
+			if len(ol.pages) >= maxOggHeaderPages {
+				return fmt.Errorf("%w: more than %d Ogg header pages", ErrTooLarge, maxOggHeaderPages)
+			}
+			ol.pages = append(ol.pages, oggPageRef{pos: pg.Pos, n: int64(27 + len(pg.Segments) + len(pg.Data)),
+				seq: pg.Sequence, flags: pg.Flags})
+		}
 		parts, lastComplete := pg.Packets()
 		for i, b := range parts {
 			if i == 0 && pg.Flags&ogg.FlagContinued != 0 {
@@ -75,6 +90,12 @@ func (s *state) readOgg() error {
 				partial = append(partial, b...)
 			} else {
 				partial = append(partial[:0:0], b...)
+				if ol != nil {
+					if inPart { // the unfinished packet before is dropped
+						ol.starts = ol.starts[:len(ol.starts)-1]
+					}
+					ol.starts = append(ol.starts, oggAt{page: len(ol.pages) - 1, edge: i == 0})
+				}
 			}
 			inPart = true
 			if i == len(parts)-1 && !lastComplete {
@@ -82,6 +103,9 @@ func (s *state) readOgg() error {
 			}
 			packets = append(packets, partial)
 			partial, inPart = nil, false
+			if ol != nil {
+				ol.ends = append(ol.ends, oggAt{page: len(ol.pages) - 1, edge: i == len(parts)-1})
+			}
 			if codec == media.CodecFLAC && len(packets) > 1 {
 				if b := packets[len(packets)-1]; len(b) == 0 || b[0]&0x80 != 0 {
 					need = len(packets)
@@ -97,6 +121,9 @@ func (s *state) readOgg() error {
 	}
 	p := &part{source: SourceVorbis}
 	s.parts = append(s.parts, p)
+	if ol != nil {
+		ol.codec, ol.serial, ol.packets, ol.need = codec, serial, packets, need
+	}
 	if len(packets) == 0 {
 		return nil
 	}

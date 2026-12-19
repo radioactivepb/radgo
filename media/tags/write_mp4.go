@@ -407,13 +407,20 @@ func (w *writer) mp4() (edit, error) {
 	}
 	// A free box right after moov takes up the change if it can; else
 	// the media data after moov moves and the chunk offsets with it.
-	// Only the new moov and the free box's new header are written: the
-	// rest of the free box (the old payload, and the tail of the old
-	// moov when it shrank) stays as it is, however large it is.
+	// When moov shrinks, the free box may grow to max(maxSlack,
+	// Padding), the slack allowed in place (#574); past that the file
+	// is rewritten, unless the free box was already larger (a file
+	// with gigabytes reserved after moov is not rewritten to give back
+	// a little of it: the rewrite would keep that box anyway). The new moov and the free box's new header are
+	// written, and when moov shrank the old moov's tail and the old
+	// free header after them are zeroed, so removed data (a cover) does
+	// not stay in the file. The old free payload is kept as it is.
 	var hdr []byte
 	shift := delta
 	if f := ml.free; f != nil {
 		switch size := f.end - f.hdr - delta; {
+		case delta < 0 && size > max(maxSlack, w.padding()) && f.end-f.hdr <= max(maxSlack, w.padding()):
+			// Too much slack: shift.
 		case size == 0:
 			hdr = []byte{}
 		case size >= 8 && size <= 1<<32-1:
@@ -438,6 +445,9 @@ func (w *writer) mp4() (edit, error) {
 		return edit{off: base, n: int64(len(mv)), data: out}, nil
 	}
 	out = append(out, hdr...)
+	if stale := ml.free.start - base; int64(len(out)) < stale {
+		out = append(out, make([]byte, stale-int64(len(out)))...)
+	}
 	return edit{off: base, n: int64(len(out)), data: out}, nil
 }
 

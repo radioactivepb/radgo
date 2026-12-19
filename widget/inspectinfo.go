@@ -24,7 +24,9 @@ type WidgetInfo struct {
 
 // Inspect describes w for a debugging tool such as widget/inspect. Its
 // accessibility node is only filled in while w is in a Root's tree, and
-// building it does not disturb the Root's AccessTree.
+// building it does not disturb the Root's AccessTree. It matches the
+// node AccessTree gives w except that a11y.Offscreen is never set:
+// Inspect does not look at the clips of w's ancestors.
 //
 // Experimental: new in 2.1.
 func Inspect(w Widget) WidgetInfo {
@@ -36,6 +38,9 @@ func Inspect(w Widget) WidgetInfo {
 	}
 	n, c := r.describeAccess(w, b.WindowRect(), 0)
 	if !c.labelsChild {
+		if b.accBusy && n.Role == a11y.RoleNone {
+			n.Role = a11y.RoleGroup // as AccessTree: a busy container gets a node
+		}
 		n.States |= b.accStates()
 	}
 	if b.Disabled() {

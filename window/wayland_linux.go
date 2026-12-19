@@ -423,6 +423,7 @@ func (ww *wlWindow) applyConfigure() {
 		// The configured size is the window geometry, title bar included.
 		nw, nh = ww.pendW, max(1, ww.pendH-ww.titleH())
 	}
+	nw, nh = ww.fitScale(nw, nh, w.scale)
 	if nw != w.width || nh != w.height || first {
 		w.width, w.height = nw, nh
 		fw, fh := w.FramebufferSize()
@@ -461,11 +462,23 @@ func (ww *wlWindow) updateScale() {
 	if s != ww.w.scale {
 		w := ww.w
 		w.scale = s
+		if nw, nh := ww.fitScale(w.width, w.height, s); ww.top != nil && (nw != w.width || nh != w.height) {
+			w.width, w.height = nw, nh
+			m := ww.marginW()
+			ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(nw), int32(nh+ww.titleH()))
+		}
 		ww.b.app.push(ScaleEvent{w, s})
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
 		w.frameReady = true
 	}
+}
+
+// fitScale caps a content size so the whole buffer at scale s, title bar
+// and margins included, fits wl_shm (#330).
+func (ww *wlWindow) fitScale(w, h int, s float64) (int, int) {
+	m := ww.marginW()
+	return fitScale(w, h, 2*m, ww.titleH()+2*m, s)
 }
 
 // layout returns the buffer layout in device pixels: content size, margin
@@ -720,8 +733,11 @@ func (sb *shmBuffer) setView(x, y, w, h int) {
 }
 
 func newShmBuffer(shm *wayland.Shm, w, h int) (*shmBuffer, error) {
+	size, err := shmSize(w, h)
+	if err != nil {
+		return nil, err
+	}
 	stride := w * 4
-	size := stride * h
 	f, err := memfd.Create("radui-fb", size)
 	if err != nil {
 		return nil, err

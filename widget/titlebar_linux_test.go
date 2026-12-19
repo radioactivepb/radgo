@@ -192,3 +192,42 @@ func TestTitleBarHiddenOrRemovedDropsAreas(t *testing.T) {
 		t.Errorf("removed bar: window still has areas %v", a)
 	}
 }
+
+// TestTitleBarMovedToOtherRoot: a bar moved from Root A to Root B keeps
+// its areas when A next lays out, so B's window still follows layers
+// over it (#336).
+func TestTitleBarMovedToOtherRoot(t *testing.T) {
+	app := titleBarX11App(t)
+	wa, err := app.NewWindow(window.Options{Title: "A", Width: 400, Height: 300, CustomTitleBar: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb, err := app.NewWindow(window.Options{Title: "B", Width: 400, Height: 300, CustomTitleBar: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ra, rb := NewRoot(wa, testTheme(t, Light)), NewRoot(wb, testTheme(t, Light))
+	bar := NewTitleBar(NewLabel("Notes"))
+	ra.SetContent(Column(bar, NewLabel("a")))
+	ra.Layout()
+	if len(wa.TitleBarAreas()) == 0 {
+		t.Fatal("A: no title bar areas")
+	}
+	rb.SetContent(Column(bar, NewLabel("b"))) // the bar moves to B
+	rb.Layout()
+	n := len(wb.TitleBarAreas())
+	over := &Layer{Widget: NewLabel("Saved"), Pos: gfx.Point{X: 100, Y: 4}, Overlay: true}
+	rb.Push(over)
+	rb.Layout()
+	if got := len(wb.TitleBarAreas()); got != n+1 {
+		t.Fatalf("B: %d areas with the layer over the bar, want %d", got, n+1)
+	}
+	ra.Layout() // A's first layout since the bar left
+	if got := len(wa.TitleBarAreas()); got != 0 {
+		t.Errorf("A: %d areas after the bar left, want 0", got)
+	}
+	rb.Pop(over)
+	if got := len(wb.TitleBarAreas()); got != n {
+		t.Errorf("B: %d areas after Pop, want %d", got, n)
+	}
+}

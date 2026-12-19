@@ -138,13 +138,25 @@ func (s *regService) txtRecord(t uint32) rr {
 	return rr{name: s.full, rtype: typeTXT, flush: true, ttl: t, rdata: txtData(s.svc.Text)}
 }
 
-// goodbye returns s's records with TTL 0 (RFC 6762 10.1). r.mu is held.
+// goodbye returns s's records with TTL 0 (RFC 6762 10.1), with its
+// host's addresses when no other service takes them over. r.mu is held.
 func (s *regService) goodbye(r *Responder) []rr {
-	out := []rr{s.ptrRecord(0), s.srvRecord(0), s.txtRecord(0)}
+	out := s.serviceGoodbye()
 	if s.ownHost && r.hostHeir(s) == nil {
-		out = append(out, addrRecords(s.svc.Host, r.names[s.hostKey], 0)...)
+		out = append(out, s.hostGoodbye(r)...)
 	}
 	return out
+}
+
+// serviceGoodbye returns s's own records with TTL 0.
+func (s *regService) serviceGoodbye() []rr {
+	return []rr{s.ptrRecord(0), s.srvRecord(0), s.txtRecord(0)}
+}
+
+// hostGoodbye returns the address records of s's host with TTL 0.
+// r.mu is held.
+func (s *regService) hostGoodbye(r *Responder) []rr {
+	return addrRecords(s.svc.Host, r.names[s.hostKey], 0)
 }
 
 // hostHeir returns a service other than s that shares the host
@@ -292,25 +304,32 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 	if err != nil {
 		return Service{}, err
 	}
-	var hostRes chan hostProbeResult
-	if s.ownHost {
-		hostRes = make(chan hostProbeResult, 1)
+	// A claim the host probe takes is dropped when the host is published
+	// (under the same lock) or, at the latest, once this call returns.
+	finished := make(chan struct{})
+	defer close(finished)
+	startHostProbe := func() (chan hostProbeResult, bool) {
+		ch := make(chan hostProbeResult, 1)
 		if !r.track() {
-			return Service{}, net.ErrClosed
+			return nil, false
 		}
-		// A claim the probe takes is dropped when the host is published
-		// (under the same lock) or, at the latest, once this call returns.
-		finished := make(chan struct{})
-		defer close(finished)
 		go func() {
 			defer r.wg.Done()
-			hostRes <- r.probeHost(ctx, s)
+			ch <- r.probeHost(ctx, s)
 			select {
 			case <-finished:
 			case <-r.done:
 			}
 			r.releaseHostClaim(s)
 		}()
+		return ch, true
+	}
+	var hostRes chan hostProbeResult
+	if s.ownHost {
+		var ok bool
+		if hostRes, ok = startHostProbe(); !ok {
+			return Service{}, net.ErrClosed
+		}
 	}
 	base := s.svc.Instance
 	n := 1
@@ -337,6 +356,7 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			}
 			continue
 		}
+	publish:
 		if hostRes != nil {
 			var h hostProbeResult
 			select {
@@ -352,6 +372,10 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			hostRes = nil
 			if h.foreign {
 				s.ownHost, s.svc.Addrs = false, h.addrs
+			} else if h.addrs != nil {
+				// The addresses the host was probed with, which may be
+				// another registration's.
+				s.svc.Addrs = h.addrs
 			}
 		}
 		r.mu.Lock()
@@ -360,11 +384,24 @@ func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, 
 			n++
 			continue
 		}
-		if existing, known := r.names[s.hostKey]; known && s.ownHost {
+		existing, known := r.names[s.hostKey]
+		switch {
+		case !known && s.sharedHost:
+			// The service that published the host was unregistered
+			// before this one was published, so none handed the
+			// addresses over: publish them again, probing first.
+			s.ownHost, s.sharedHost = true, false
+			r.mu.Unlock()
+			var ok bool
+			if hostRes, ok = startHostProbe(); !ok {
+				return Service{}, net.ErrClosed
+			}
+			goto publish
+		case known && s.ownHost:
 			// Another registration published the host meanwhile.
 			s.ownHost, s.svc.Addrs = false, slices.Clone(existing)
 			s.sharedHost = r.hostPublisher(s.hostKey)
-		} else if s.ownHost {
+		case s.ownHost:
 			r.names[s.hostKey] = s.svc.Addrs
 		}
 		r.releaseHostClaimLocked(s)
@@ -473,9 +510,11 @@ func (r *Responder) probeService(ctx context.Context, s *regService) (int, error
 
 // hostProbeResult is what probing a service's host name found.
 type hostProbeResult struct {
-	foreign bool         // another responder answers for the name
-	addrs   []netip.Addr // the addresses it gave
-	err     error
+	foreign bool // another responder answers for the name
+	// addrs are the addresses the other responder gave when foreign,
+	// else the ones the name was probed with (nil when not probed).
+	addrs []netip.Addr
+	err   error
 }
 
 // hostClaim reserves a host name for the registration that probes it,
@@ -557,7 +596,7 @@ func (r *Responder) probeHostNow(ctx context.Context, s *regService) hostProbeRe
 		return hostProbeResult{err: err}
 	}
 	if res == probeOK {
-		return hostProbeResult{}
+		return hostProbeResult{addrs: slices.Clone(s.svc.Addrs)}
 	}
 	r.mu.Lock()
 	addrs := slices.Clone(p.addrs)

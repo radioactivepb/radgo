@@ -9792,7 +9792,7 @@ Query returns the text searched for.
 func (f *FindBar) Replace()
 ```
 
-Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target.
+Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target, nor when the replacement would pass a TextArea's SetMaxLength (the match stays selected).
 
 <a name="FindBar.ReplaceAll"></a>
 ### func (\*FindBar) ReplaceAll
@@ -9801,7 +9801,7 @@ Replace replaces the selected match with the replacement and selects the next ma
 func (f *FindBar) ReplaceAll() int
 ```
 
-ReplaceAll replaces every match with the replacement, as one undo step, and returns how many it replaced. It does nothing on a read\-only target.
+ReplaceAll replaces every match with the replacement, as one undo step, and returns how many it replaced. It does nothing on a read\-only target, nor on a TextArea whose SetMaxLength the result would pass (it then replaces none and returns 0).
 
 <details><summary>Example</summary>
 <p>
@@ -20393,7 +20393,7 @@ Redo redoes the last undone edit, as Ctrl\+Shift\+Z does.
 func (a *TextArea) Replace(start, end int, s string)
 ```
 
-Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, shifted by the change when they come after it. OnChange is called. Like SetText it works on a read\-only area.
+Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, shifted by the change when they come after it. OnChange is called. Like SetText it works on a read\-only area. A Replace that would make the text longer than SetMaxLength allows is refused whole: the text, selection and undo history stay as they were and OnChange is not called (Text shows whether it went in).
 
 <a name="TextArea.Restyle"></a>
 ### func (\*TextArea) Restyle
@@ -20456,7 +20456,7 @@ SetIndent sets the text the Tab key inserts, "\\t" by default, for example " " f
 func (a *TextArea) SetMaxLength(n int)
 ```
 
-SetMaxLength limits the text to n characters (code points), line breaks included; 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited; Replace is.
+SetMaxLength limits the text to n characters (code points), line breaks included; 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited. Replace is never cut: one that would pass the limit is refused whole, leaving the text as it was (one that does not lengthen a text already over the limit goes in). So are the edits built on it: FindBar's Replace All (which then reports 0), IndentLines, OutdentLines, ToggleLinePrefix, WrapSelection and InsertLink.
 
 <a name="TextArea.SetMono"></a>
 ### func (\*TextArea) SetMono
@@ -21053,7 +21053,7 @@ ReadOnly reports whether the field is read\-only (see SetReadOnly).
 func (f *TextField) Replace(start, end int, s string)
 ```
 
-Replace replaces bytes [start, end) of the text with s as one undo step, keeping the caret and selection where they were. Line breaks in s (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called. Like SetText it works on a read\-only field.
+Replace replaces bytes [start, end) of the text with s as one undo step, keeping the caret and selection where they were. Line breaks in s (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called. Like SetText it works on a read\-only field. A Replace that would make the text longer than SetMaxLength allows is refused whole: the text, selection and undo history stay as they were and OnChange is not called (Text shows whether it went in).
 
 <a name="TextField.Revealed"></a>
 ### func (\*TextField) Revealed
@@ -21190,12 +21190,12 @@ SetLeadingIcon draws ic, muted, at the start of the field's box (the left, or th
 func (f *TextField) SetMaxLength(n int)
 ```
 
-SetMaxLength limits the text to n characters (code points); 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited; Replace is.
+SetMaxLength limits the text to n characters (code points); 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited. Replace is never cut: one that would pass the limit is refused whole, leaving the text as it was (one that does not lengthen a text already over the limit goes in).
 
 <details><summary>Example</summary>
 <p>
 
-A PIN field takes up to four digits: Filter drops anything else the user types or pastes, and the length limit also cuts what Replace puts in.
+A PIN field takes up to four digits: Filter drops anything else the user types or pastes, and the length limit cuts a paste. A program's Replace that would pass the limit is refused whole, never cut.
 
 ```go
 package main
@@ -21211,7 +21211,9 @@ func main() {
 	pin := widget.NewTextField("PIN")
 	pin.Filter = unicode.IsDigit
 	pin.SetMaxLength(4)
-	pin.Replace(0, 0, "123456")
+	pin.Replace(0, 0, "123456") // too long: refused, the text stays empty
+	fmt.Printf("%q\n", pin.Text())
+	pin.Replace(0, 0, "1234")
 	fmt.Println(pin.Text(), pin.MaxLength())
 }
 ```
@@ -21219,6 +21221,7 @@ func main() {
 #### Output
 
 ```
+""
 1234 4
 ```
 

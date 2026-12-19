@@ -26,19 +26,22 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 	if len(b) < 8 {
 		return bad()
 	}
-	n := int(binary.LittleEndian.Uint32(b))
-	if n > len(b)-8 {
+	// Compare as int64: on 32-bit systems a length of 2^31 or more
+	// would turn negative as an int (#546).
+	n := int64(binary.LittleEndian.Uint32(b))
+	if n > int64(len(b)-8) {
 		return bad()
 	}
 	if s.lay != nil {
 		s.lay.vendor = string(b[4 : 4+n])
 	}
 	b = b[4+n:]
-	count := int(binary.LittleEndian.Uint32(b))
+	count64 := int64(binary.LittleEndian.Uint32(b))
 	b = b[4:]
-	if count > len(b)/4 {
-		count = len(b) / 4
+	if count64 > int64(len(b)/4) {
+		count64 = int64(len(b) / 4)
 	}
+	count := int(count64)
 	var coverMIME string
 	var coverData []string
 	for i := 0; i < count && len(b) >= 4; i++ {
@@ -89,9 +92,12 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 			p.add(k, val)
 		}
 	}
-	if len(b) > 0 {
-		// Bytes past the count: more comments than it says (only FLAC
-		// is rewritten; an Ogg packet's framing bit lands here too).
+	if len(b) >= 4 && !allZero(b) {
+		// Bytes past the count that could hold another comment (at
+		// least a length): more comments than the count says, which
+		// Write would drop. A stray framing byte (0x01, as an Ogg packet
+		// carries), a few loose bytes or zero padding cannot hold one,
+		// and Write may leave them out.
 		bad()
 	}
 	if !s.opt.SkipPictures {
@@ -251,4 +257,13 @@ func (s *state) readFLAC(off int64) error {
 			return nil
 		}
 	}
+}
+
+func allZero(b []byte) bool {
+	for _, c := range b {
+		if c != 0 {
+			return false
+		}
+	}
+	return true
 }

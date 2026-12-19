@@ -356,13 +356,20 @@ func (s *state) id3Frame(p *part, ver byte, id string, data []byte) error {
 		if len(vals) < 2 {
 			return nil
 		}
+		// One key for all of the frame's values: the values share its
+		// bytes, and they are charged to the budget once (#547).
 		desc := vals[0]
+		key := "TXXX:" + desc
+		if err := s.spend(int64(len(key))); err != nil {
+			return err
+		}
+		canon := txxxKey(desc)
 		for _, v := range vals[1:] {
-			if err := s.field(src, "TXXX:"+desc, v); err != nil {
+			if err := s.field(src, key, v); err != nil {
 				return err
 			}
-			if k := txxxKey(desc); k != "" {
-				p.add(k, v)
+			if canon != "" {
+				p.add(canon, v)
 			}
 		}
 	case id[0] == 'T':

@@ -61,17 +61,24 @@ func TestSignUpForm(t *testing.T) {
 		t.Fatalf("error %v still shown for a good address", email.Err())
 	}
 
-	// A change made by the program reaches the widget, once.
+	// A change made by the program reaches the widget, once, and the
+	// field does not echo what it shows back into the view-model. The
+	// single-line field shows the newline as a space; vm.Name keeps what
+	// was set. An echo would overwrite it with "Grace Hopper".
 	changes := 0
 	cancel := vm.Name.Subscribe(func(string) { changes++ })
-	vm.Name.Set("Grace")
+	vm.Name.Set("Grace\nHopper")
 	cancel()
-	if got := nameField.Text(); got != "Grace" {
-		t.Fatalf("name field shows %q after vm.Name.Set, want Grace", got)
+	if got := nameField.Text(); got != "Grace Hopper" {
+		t.Fatalf("name field shows %q after vm.Name.Set, want %q", got, "Grace Hopper")
+	}
+	if got := vm.Name.Get(); got != "Grace\nHopper" {
+		t.Fatalf("vm.Name = %q, want the value that was set (echo from the field?)", got)
 	}
 	if changes != 1 {
 		t.Fatalf("vm.Name notified %d times for one Set, want 1 (an echo from the field?)", changes)
 	}
+	vm.Name.Set("Grace")
 
 	// The command follows the view-model's state.
 	h.Frame()
@@ -92,5 +99,46 @@ func TestSignUpForm(t *testing.T) {
 	// The view-model cleared the form; the widgets followed.
 	if nameField.Text() != "" || emailField.Text() != "" || button.Enabled() {
 		t.Fatalf("form not cleared: name %q, email %q, button %v", nameField.Text(), emailField.Text(), button.Enabled())
+	}
+}
+
+// A second sign-up with the same email is refused by the model; the
+// view-model reports it in Status.
+func TestDuplicateEmail(t *testing.T) {
+	m := &Accounts{}
+	vm := NewSignUpVM(m)
+	fill := func(name string) {
+		vm.Name.Set(name)
+		vm.Email.Set("ada@example.com")
+		vm.Agree.Set(true)
+		vm.SignUp.Run()
+	}
+	fill("Ada")
+	if m.Len() != 1 {
+		t.Fatalf("%d accounts after the first sign-up, want 1", m.Len())
+	}
+	fill("Ada Again")
+	if m.Len() != 1 {
+		t.Fatalf("%d accounts after a duplicate sign-up, want 1", m.Len())
+	}
+	if got, want := vm.Status.Get(), "ada@example.com already has an account"; got != want {
+		t.Fatalf("status %q, want %q", got, want)
+	}
+}
+
+// After unbind the view no longer follows the view-model.
+func TestUnbind(t *testing.T) {
+	vm := NewSignUpVM(&Accounts{})
+	view, unbind := newView(vm)
+	h := widgettest.New(t, view, &widgettest.Options{Width: 420, Height: 320})
+	nameField := h.Find(a11y.RoleTextField, "Name")
+	vm.Name.Set("Ada")
+	if got := nameField.Text(); got != "Ada" {
+		t.Fatalf("bound field shows %q, want Ada", got)
+	}
+	unbind()
+	vm.Name.Set("Grace")
+	if got := nameField.Text(); got != "Ada" {
+		t.Fatalf("field shows %q after unbind and vm.Name.Set, want it left at Ada", got)
 	}
 }

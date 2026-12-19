@@ -76,7 +76,9 @@ vm.Agree.Subscribe(func(bool) { vm.update() })
 
 func (vm *SignUpVM) update() {
 	vm.EmailError.Set(emailProblem(vm.Email.Get()))
-	ok := name != "" && email != "" && vm.EmailError.Get() == "" && vm.Agree.Get()
+	ok := strings.TrimSpace(vm.Name.Get()) != "" &&
+		strings.TrimSpace(vm.Email.Get()) != "" &&
+		vm.EmailError.Get() == "" && vm.Agree.Get()
 	vm.SignUp.SetEnabled(ok)
 }
 ```
@@ -147,8 +149,10 @@ idempotent or move the logic to a subscriber. A Value whose subscribers
 keep changing it back and forth makes `Set` panic after 1000 rounds
 rather than hang.
 
-The test checks this: after `vm.Name.Set("Grace")` the field shows
-"Grace" and a subscriber of `vm.Name` was called exactly once.
+The test checks this: after `vm.Name.Set("Grace\nHopper")` the field
+shows "Grace Hopper" (a single-line field has no newline), `vm.Name`
+still holds "Grace\nHopper", and a subscriber of `vm.Name` was called
+exactly once. An echo from the field would have replaced the value.
 
 ## Threading
 

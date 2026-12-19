@@ -45,7 +45,7 @@ Widget and PDF block until the job has been handed to the desktop, the user canc
 
 ### Status
 
-Experimental: new in 2.1, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal) and Windows (Widget only) are implemented; on macOS Widget and PDF return ErrUnavailable for now (a later slice of radui \#248). The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows.
+Experimental: new in 2.1, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal) and Windows (Widget only) are implemented; on macOS Widget and PDF return ErrUnavailable for now (a later slice of radui \#248). The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
 
 ## Index
 
@@ -139,8 +139,9 @@ type Options struct {
     // theme, page numbers. A zero Size means the paper the user chose in
     // the dialog (A4 if the dialog gave none); an empty Info.Title means
     // Title. On Windows a Size larger than the paper is scaled down to
-    // fit, a Size over 14400 points a side is an error, and Decorate, NoOutline, Resolution and the PDF's links do
-    // not apply (there is no PDF).
+    // fit, a Size over 14400 points a side is an error, and Decorate,
+    // NoOutline, Resolution and the PDF's links do not apply (there is
+    // no PDF).
     PDF *pdfexport.Options
     // Setup starts the dialog from earlier choices: the Setup a previous
     // Widget or PDF call returned. Nil means the desktop's defaults.

@@ -49,13 +49,29 @@
 // locked with sys/flock, and a second download of the same target fails
 // with ErrBusy instead of mixing data.
 //
+// # Reading at any offset
+//
+// NewReader opens a remote file for reading without downloading it: the
+// Reader it returns is an io.ReaderAt and io.ReadSeeker that asks for
+// the bytes it needs with Range requests, a block (ReaderOptions.BlockSize,
+// 256 KiB by default) at a time, and keeps the last blocks it read
+// (ReaderOptions.CacheBlocks, 16 by default). It suits formats read from
+// a directory at the end, such as ZIP archives (zip.NewReader(r,
+// r.Size())), and media players seeking in a large file. Requests carry
+// the validator of the first answer as If-Range, so a file that changed
+// on the server fails with ErrChanged instead of mixing versions; a
+// server that ignores Range fails with ErrNoRange (unless the file fits
+// in one block). Each request is retried like a download's.
+//
 // # Limits
 //
 // A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused,
 // from its Content-Length when the server sends one and otherwise when
 // the data passes the limit. The ".part.meta" file is read only up to
 // 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength
-// bytes. SafeName keeps names to 255 bytes; ToDir keeps them to 245, so
+// bytes. A Reader holds at most CacheBlocks blocks plus the ones being
+// fetched; BlockSize is at most MaxBlockSize (64 MiB) and the cache at
+// most MaxCacheBytes (1 GiB). SafeName keeps names to 255 bytes; ToDir keeps them to 245, so
 // that the ".part.meta" file next to the target fits in 255 as well.
 //
 // # Status
@@ -64,7 +80,7 @@
 // in-process net/http servers (httptest on loopback), including dropped
 // connections, changed files, servers that ignore Range and Retry-After;
 // not yet run against real servers, CDNs or proxies. The Windows and macOS
-// paths (file locking, rename) are compile-checked only. Segmented
-// (parallel) downloads and a seekable reader over Range requests are
-// later slices.
+// paths (file locking, rename) are compile-checked only. The Reader
+// (radlib #541) is tested the same way, on loopback only. Segmented
+// (parallel) downloads are a later slice.
 package download

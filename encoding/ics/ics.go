@@ -66,8 +66,12 @@
 // the day New York goes from 02:00 to 03:00 gives 00:00, 01:00, 03:00.
 // A time that occurs twice is the first. A DTSTART, RDATE, EXDATE or
 // RECURRENCE-ID written in a gap moves forward by the gap (3.3.5), and
-// a series starting in a gap keeps its written time on later days. Expansion work is
-// bounded (ExpandOptions.MaxSteps and MaxOccurrences), so hostile rules
+// a series starting in a gap keeps its written time on later days. The
+// moved DTSTART still counts as the first instance toward COUNT, a rule
+// time at the same instant is the same instance, and rule times between
+// the written and the moved start come first: FREQ=MINUTELY;INTERVAL=30;
+// COUNT=6 from 02:30 that day gives 03:00, 03:30, 04:00, 04:30, 05:00,
+// 05:30. Expansion work is bounded (ExpandOptions.MaxSteps and MaxOccurrences), so hostile rules
 // such as FREQ=SECONDLY with every BYxxx value end with ErrTooLarge
 // instead of running for hours; a window far from DTSTART is reached
 // without walking there unless the rule has a COUNT.

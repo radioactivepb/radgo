@@ -76,7 +76,15 @@ func (o *ExpandOptions) get() (ExpandOptions, *budget) {
 // from midnight on the day clocks go forward from 02:00 to 03:00 gives
 // 00:00, 01:00, 03:00. A local time that occurs twice means the first.
 // Start, Dates and Exceptions in a gap move forward by the gap
-// (RFC 5545 3.3.5).
+// (RFC 5545 3.3.5). A start in a gap that a rule makes (by its written
+// local time) still counts as the rule's first instance toward COUNT
+// (3.3.10: DTSTART always counts as the first); a time the rule makes at
+// the same instant as the moved start is that instance, not another
+// one; and times the rule makes between the written and the moved start
+// come first, in time order. So FREQ=HOURLY;COUNT=5 from 02:30 on that
+// day gives 03:30, 04:30, 05:30, 06:30, 07:30, and FREQ=MINUTELY;
+// INTERVAL=30;COUNT=6 gives 03:00, 03:30, 04:00, 04:30, 05:00, 05:30.
+// (Only Occurrences can start a set at a gap time; see Start.)
 type Recurrence struct {
 	// Start is DTSTART: a date, a floating time or a time in a zone
 	// (the zone of Start.Time). A time.Time cannot hold a local time
@@ -342,6 +350,9 @@ func newRecurSet(start Time, sw int64, rules []Rule, dates, ex []Time, float *ti
 		}
 		if f.loc != nil && f.loc != time.UTC {
 			it.exists = f.exists
+			if !f.exists(sw) {
+				it.startGap, it.startDup = true, f.wall(s.start)
+			}
 		}
 		rs := &ruleStream{it: it, until: maxWall, want: true}
 		if r.Count == 0 && !r.Until.IsZero() {

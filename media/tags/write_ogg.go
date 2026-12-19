@@ -205,7 +205,7 @@ func (w *writer) ogg() ([]edit, *oggRenum, error) {
 	canPad := true
 	switch ol.codec {
 	case media.CodecOpus:
-		vc, err := w.vorbisBlock(true, true)
+		vc, err := w.vorbisBlock(true, true, true)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -224,7 +224,7 @@ func (w *writer) ogg() ([]edit, *oggRenum, error) {
 			return [][]byte{append(b, make([]byte, max(pad, 0))...)}
 		}
 	case media.CodecVorbis:
-		vc, err := w.vorbisBlock(true, true)
+		vc, err := w.vorbisBlock(true, true, false)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -241,7 +241,7 @@ func (w *writer) ogg() ([]edit, *oggRenum, error) {
 			}
 			kept = append(kept, b)
 		}
-		vc, err := w.vorbisBlock(true, false)
+		vc, err := w.vorbisBlock(true, false, false)
 		if err != nil {
 			return nil, nil, err
 		}

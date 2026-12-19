@@ -46,8 +46,9 @@
 // longest patterns are kept. One resulting type is the answer.
 // Otherwise the content is sniffed: with the magic rules or, when none
 // matches, as text/plain if it looks like text (no control characters
-// other than white space and backspace; as in GIO, bytes of 0x80 and
-// above count as text, whatever the encoding). A strong magic match
+// other than backspace, tab, newline, form feed and carriage return; as
+// in GIO, DEL and bytes of 0x80 and above count as text, whatever the
+// encoding). A strong magic match
 // (priority 80 or more) wins; otherwise the glob types, highest weight first, are
 // tried in turn and the first that is (a subclass of) the sniffed type
 // wins, so a text file called report.doc is not taken for a Word file

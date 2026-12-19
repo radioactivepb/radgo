@@ -108,8 +108,10 @@ func (t *Task) run(ctx context.Context, fn TaskFunc) {
 		t.mu.Lock()
 		t.returned = true
 		t.mu.Unlock()
-		close(t.done)
+		// Queue the end before Done reports it: a caller that waits on
+		// Done and then runs a frame must find finish already posted.
 		t.root.Post(func() { t.finish(err) })
+		close(t.done)
 	}()
 	err = fn(ctx, t.report)
 }
@@ -179,7 +181,8 @@ func (t *Task) notify() {
 // the task has finished.
 func (t *Task) Cancel() { t.cancel() }
 
-// Done returns a channel that is closed once the TaskFunc has returned.
+// Done returns a channel that is closed once the TaskFunc has returned and
+// the task's end is queued for the UI goroutine (the next frame runs it).
 // It may be used from any goroutine; OnDone runs later, on the UI
 // goroutine.
 func (t *Task) Done() <-chan struct{} { return t.done }

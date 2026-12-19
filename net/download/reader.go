@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"sync"
 
@@ -184,6 +185,9 @@ func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, e
 	if off < 0 {
 		return 0, errors.New("download: negative offset")
 	}
+	if r.isClosed() {
+		return 0, fmt.Errorf("download: %w", fs.ErrClosed)
+	}
 	n := 0
 	for n < len(p) {
 		at := off + int64(n)
@@ -204,6 +208,9 @@ func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, e
 func (r *Reader) Read(p []byte) (int, error) {
 	r.posMu.Lock()
 	defer r.posMu.Unlock()
+	if r.isClosed() {
+		return 0, fmt.Errorf("download: %w", fs.ErrClosed)
+	}
 	if r.pos >= r.size {
 		return 0, io.EOF
 	}
@@ -225,15 +232,20 @@ func (r *Reader) Read(p []byte) (int, error) {
 func (r *Reader) Seek(offset int64, whence int) (int64, error) {
 	r.posMu.Lock()
 	defer r.posMu.Unlock()
+	var base int64
 	switch whence {
 	case io.SeekStart:
 	case io.SeekCurrent:
-		offset += r.pos
+		base = r.pos
 	case io.SeekEnd:
-		offset += r.size
+		base = r.size
 	default:
 		return 0, errors.New("download: invalid whence")
 	}
+	if offset > math.MaxInt64-base { // base >= 0
+		return 0, errors.New("download: offset overflows int64")
+	}
+	offset += base
 	if offset < 0 {
 		return 0, errors.New("download: negative offset")
 	}
@@ -254,6 +266,17 @@ func (r *Reader) Close() error {
 	}
 	return nil
 }
+
+// isClosed reports whether Close was called.
+func (r *Reader) isClosed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closed
+}
+
+// testHookBlockWait, when set by a test, is called when a caller starts
+// waiting for a block another caller fetches.
+var testHookBlockWait func()
 
 // block returns the data of block idx, from the cache or the server.
 func (r *Reader) block(ctx context.Context, idx int64) ([]byte, error) {
@@ -284,6 +307,9 @@ func (r *Reader) block(ctx context.Context, idx int64) ([]byte, error) {
 		}
 		r.lru.MoveToFront(b.elem)
 		r.mu.Unlock()
+		if testHookBlockWait != nil {
+			testHookBlockWait()
+		}
 		select {
 		case <-b.done:
 		case <-ctx.Done():

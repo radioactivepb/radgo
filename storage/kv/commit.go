@@ -43,9 +43,8 @@ func (tx *Tx) Commit() (err error) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		var v [8]byte
-		binary.LittleEndian.PutUint64(v[:], uint64(tx.buckets[n].root))
-		if err := tx.put(&tx.catalog, []byte(n), v[:]); err != nil {
+		b := tx.buckets[n]
+		if err := tx.put(&tx.catalog, []byte(n), encodeCatalog(b.root, b.seq)); err != nil {
 			return err
 		}
 	}

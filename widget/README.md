@@ -694,12 +694,18 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*GridView) PaintOver(p \*Painter)](<#GridView.PaintOver>)
   - [func (g \*GridView) Placeholder() Widget](<#GridView.Placeholder>)
   - [func (g \*GridView) Refresh()](<#GridView.Refresh>)
+  - [func (g \*GridView) ScrollToSection(s int)](<#GridView.ScrollToSection>)
   - [func (g \*GridView) ScrollToTile(i int)](<#GridView.ScrollToTile>)
+  - [func (g \*GridView) SectionCollapsed(s int) bool](<#GridView.SectionCollapsed>)
+  - [func (g \*GridView) SectionOf(i int) int](<#GridView.SectionOf>)
+  - [func (g \*GridView) Sections() []int](<#GridView.Sections>)
   - [func (g \*GridView) Select(i int)](<#GridView.Select>)
   - [func (g \*GridView) Selected() []int](<#GridView.Selected>)
   - [func (g \*GridView) SelectedIndex() int](<#GridView.SelectedIndex>)
   - [func (g \*GridView) SetCount(n int)](<#GridView.SetCount>)
   - [func (g \*GridView) SetPlaceholder(w Widget)](<#GridView.SetPlaceholder>)
+  - [func (g \*GridView) SetSectionCollapsed(s int, collapsed bool)](<#GridView.SetSectionCollapsed>)
+  - [func (g \*GridView) SetSections(starts []int)](<#GridView.SetSections>)
   - [func (g \*GridView) TileAt(p gfx.Point) int](<#GridView.TileAt>)
 - [type GutterMark](<#GutterMark>)
 - [type GutterMarkKind](<#GutterMarkKind>)
@@ -793,6 +799,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) Event(e Event) bool](<#List.Event>)
   - [func (l \*List) InsertRows(at, n int)](<#List.InsertRows>)
   - [func (l \*List) Intercepts(p gfx.Point) bool](<#List.Intercepts>)
+  - [func (l \*List) IsSectionHeader(i int) bool](<#List.IsSectionHeader>)
   - [func (l \*List) IsSelected(i int) bool](<#List.IsSelected>)
   - [func (l \*List) Measure(c Constraints) Size](<#List.Measure>)
   - [func (l \*List) Overflows() bool](<#List.Overflows>)
@@ -804,11 +811,14 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (l \*List) RemoveRows(at, n int)](<#List.RemoveRows>)
   - [func (l \*List) ScrollToEnd()](<#List.ScrollToEnd>)
   - [func (l \*List) ScrollToRow(i int)](<#List.ScrollToRow>)
+  - [func (l \*List) ScrollToSection(s int)](<#List.ScrollToSection>)
+  - [func (l \*List) SectionHeaders() []int](<#List.SectionHeaders>)
   - [func (l \*List) Select(i int)](<#List.Select>)
   - [func (l \*List) Selected() []int](<#List.Selected>)
   - [func (l \*List) SelectedIndex() int](<#List.SelectedIndex>)
   - [func (l \*List) SetCount(n int)](<#List.SetCount>)
   - [func (l \*List) SetPlaceholder(w Widget)](<#List.SetPlaceholder>)
+  - [func (l \*List) SetSectionHeaders(rows []int)](<#List.SetSectionHeaders>)
   - [func (l \*List) SetVariableHeight(on bool)](<#List.SetVariableHeight>)
   - [func (l \*List) VariableHeight() bool](<#List.VariableHeight>)
 - [type ListOf](<#ListOf>)
@@ -9574,7 +9584,7 @@ GridView is a virtualized, scrolling grid of equal\-size tiles that wrap into as
 
 Selection works as in List: a click selects a tile, Shift extends a multiple selection from the anchor and Ctrl (Command) toggles a tile; with Multi, pressing on empty space and dragging draws a rubber band that selects the tiles it touches (with Ctrl or Shift held it adds to, or with Ctrl toggles against, the selection there was). A click on empty space clears the selection. A double click or Enter activates the cursor tile (OnActivate).
 
-Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows; Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile. Typing letters moves the selection to the next tile whose label (Text) starts with them (type\-ahead, as in List; NoTypeAhead turns it off).
+Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows, in the same column, stopping at the first or last row (so Page Down near the end goes to the last row, not to the last tile as End does); Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile. Typing letters moves the selection to the next tile whose label (Text) starts with them (type\-ahead, as in List; NoTypeAhead turns it off).
 
 With OnRename set, F2 or a slow second click on the selected tile renames it in place; see BeginEdit.
 
@@ -9582,11 +9592,13 @@ With OnDragStart set, tiles can be dragged to other widgets and out to other app
 
 Base.ContextMenu works on tiles: a right click on an unselected tile selects it first, and a right click on empty space clears the selection, so the menu can act on Selected.
 
+SetSections groups the tiles under headers, as a photo manager groups photos by month: each section starts a new row, its header stays at the top while its tiles scroll under it, and ScrollToSection jumps to one. With Collapsible set a click on a header collapses or expands its section (OnSectionToggle).
+
 In a right\-to\-left layout (Base.Direction) the first tile is at the top right, the rows fill towards the left, Left and Right follow what is on screen, and the scroll bar is at the left. Icons are not flipped. A PaintTile callback can ask Painter.Direction.
 
 Make one with NewGridView; the zero GridView is not usable.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop. Section headers (\#275) are not part of it yet.
+Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop.
 
 ```go
 type GridView struct {
@@ -9642,6 +9654,23 @@ type GridView struct {
     // NoTypeAhead turns off type-ahead: letters typed in the grid then
     // do not move the selection.
     NoTypeAhead bool
+
+    // SectionTitle returns section s's header text for the default
+    // header and for assistive technology (see SetSections).
+    SectionTitle func(s int) string
+    // PaintSection, if set, draws section s's header inside r (view
+    // coordinates) in place of the default title and chevron, over an
+    // opaque background the grid fills first.
+    PaintSection func(p *Painter, s int, r gfx.Rect, collapsed bool)
+    // SectionHeight is a header's height in logical pixels; 0 means
+    // the theme's control height.
+    SectionHeight float64
+    // Collapsible lets the user collapse and expand a section by
+    // clicking its header (or by an assistive technology's click).
+    Collapsible bool
+    // OnSectionToggle is called after the user collapses (collapsed
+    // true) or expands section s. SetSectionCollapsed does not call it.
+    OnSectionToggle func(s int, collapsed bool)
     // contains filtered or unexported fields
 }
 ```
@@ -9887,7 +9916,7 @@ Event handles an input event for the GridView and reports whether it used it (Wi
 func (g *GridView) Intercepts(p gfx.Point) bool
 ```
 
-Intercepts reports whether the GridView takes a press at p from its children (Interceptor): presses on the scroll bar.
+Intercepts reports whether the GridView takes a press at p from its children (Interceptor): presses on the scroll bar and on section headers, which cover the tile widgets under them.
 
 <a name="GridView.IsSelected"></a>
 ### func (\*GridView) IsSelected
@@ -9952,6 +9981,15 @@ func (g *GridView) Refresh()
 
 Refresh redraws tiles and rebuilds tile widgets after the data changed.
 
+<a name="GridView.ScrollToSection"></a>
+### func (\*GridView) ScrollToSection
+
+```go
+func (g *GridView) ScrollToSection(s int)
+```
+
+ScrollToSection scrolls so that section s's header is at the top of the view (or as near as the end of the content allows), and stops any scroll animation in progress.
+
 <a name="GridView.ScrollToTile"></a>
 ### func (\*GridView) ScrollToTile
 
@@ -9960,6 +9998,33 @@ func (g *GridView) ScrollToTile(i int)
 ```
 
 ScrollToTile scrolls the least distance that shows tile i's row completely, and stops any scroll animation in progress. It does not select the tile.
+
+<a name="GridView.SectionCollapsed"></a>
+### func (\*GridView) SectionCollapsed
+
+```go
+func (g *GridView) SectionCollapsed(s int) bool
+```
+
+SectionCollapsed reports whether section s is collapsed.
+
+<a name="GridView.SectionOf"></a>
+### func (\*GridView) SectionOf
+
+```go
+func (g *GridView) SectionOf(i int) int
+```
+
+SectionOf returns the section tile i is in, or \-1 for a tile before the first section or outside the tiles.
+
+<a name="GridView.Sections"></a>
+### func (\*GridView) Sections
+
+```go
+func (g *GridView) Sections() []int
+```
+
+Sections returns the section starts SetSections kept, or nil.
 
 <a name="GridView.Select"></a>
 ### func (\*GridView) Select
@@ -10005,6 +10070,63 @@ func (g *GridView) SetPlaceholder(w Widget)
 ```
 
 SetPlaceholder sets a widget shown over the whole grid while it has no tiles (Count is 0), such as an EmptyState; nil shows nothing. It is a child of the grid only while shown.
+
+<a name="GridView.SetSectionCollapsed"></a>
+### func (\*GridView) SetSectionCollapsed
+
+```go
+func (g *GridView) SetSectionCollapsed(s int, collapsed bool)
+```
+
+SetSectionCollapsed collapses section s (only its header shows) or expands it, without calling OnSectionToggle. It works whether or not Collapsible is set. A collapsed section's tiles keep their selection; the keyboard and the rubber band skip them.
+
+<a name="GridView.SetSections"></a>
+### func (\*GridView) SetSections
+
+```go
+func (g *GridView) SetSections(starts []int)
+```
+
+SetSections groups the tiles into sections: starts holds the first tile of each, and section s runs from starts[s] to the next start (or the last tile). Each section starts on a new row under a header (SectionTitle, PaintSection) that stays at the top of the view while its tiles scroll under it, until the next header pushes it up. Tiles before the first start have no header. starts is copied, sorted, and stripped of repeats and of starts outside [0, Count); nil removes the sections. Sections are not collapsed after it; call it again after SetCount when the model's groups change.
+
+<details><summary>Example</summary>
+<p>
+
+Photos grouped by month, each month under a header that stays at the top while its photos scroll, and collapsible.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	photos := []string{"jan-1", "jan-2", "feb-1", "feb-2", "feb-3", "mar-1"}
+	months := []string{"January", "February", "March"}
+	grid := widget.NewGridView(len(photos), func(i int) string { return photos[i] })
+	grid.SectionTitle = func(s int) string { return months[s] }
+	grid.Collapsible = true
+	grid.OnSectionToggle = func(s int, collapsed bool) {
+		fmt.Println(months[s], "collapsed:", collapsed)
+	}
+	grid.SetSections([]int{0, 2, 5}) // the first photo of each month
+
+	fmt.Println(months[grid.SectionOf(3)])
+	grid.ScrollToSection(2) // "jump to March"
+}
+```
+
+#### Output
+
+```
+February
+```
+
+</p>
+</details>
 
 <a name="GridView.TileAt"></a>
 ### func (\*GridView) TileAt
@@ -11239,6 +11361,8 @@ Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a mu
 
 With OnRename set, F2 or a slow second click on the selected row renames it in place; see BeginEdit.
 
+SetSectionHeaders marks rows that head groups of rows (dates in a chat, letters in a contact list): the header of the group at the top stays pinned there while its rows scroll, and ScrollToSection jumps to a group.
+
 With Reorderable set, rows can be dragged to another place (all the selected rows when a selected row is dragged), or moved with Alt\+Up and Alt\+Down. The list does not own the data: it calls OnMove, the application moves its rows (MoveRows does it for a slice), and the list selects the rows at their new place.
 
 With OnDragStart set, rows can be dragged to other widgets and out to other applications; OnDragOver and OnDrop make the list a drop target, between rows or onto one (see Drag). A Reorderable list does both, reordering its own rows and taking other drops.
@@ -11581,6 +11705,15 @@ func (l *List) Intercepts(p gfx.Point) bool
 
 Intercepts reports whether the List takes a press at p from its children (Interceptor).
 
+<a name="List.IsSectionHeader"></a>
+### func (\*List) IsSectionHeader
+
+```go
+func (l *List) IsSectionHeader(i int) bool
+```
+
+IsSectionHeader reports whether row i is a section header.
+
 <a name="List.IsSelected"></a>
 ### func (\*List) IsSelected
 
@@ -11682,6 +11815,24 @@ ScrollToRow scrolls the least distance that shows row i completely, and stops an
 
 In a variable\-height list the row is measured on the way, so it lands where asked even when its height was only estimated.
 
+<a name="List.ScrollToSection"></a>
+### func (\*List) ScrollToSection
+
+```go
+func (l *List) ScrollToSection(s int)
+```
+
+ScrollToSection scrolls so that header s (the s\-th of SectionHeaders, counted from 0) is at the top of the view, or as near as the end of the rows allows, and stops any scroll animation in progress. It does not move the cursor or the selection.
+
+<a name="List.SectionHeaders"></a>
+### func (\*List) SectionHeaders
+
+```go
+func (l *List) SectionHeaders() []int
+```
+
+SectionHeaders returns the header rows SetSectionHeaders kept, as moved since by InsertRows and RemoveRows, or nil.
+
 <a name="List.Select"></a>
 ### func (\*List) Select
 
@@ -11761,6 +11912,58 @@ func main() {
 
 ```
 [Untitled] 1
+```
+
+</p>
+</details>
+
+<a name="List.SetSectionHeaders"></a>
+### func (\*List) SetSectionHeaders
+
+```go
+func (l *List) SetSectionHeaders(rows []int)
+```
+
+SetSectionHeaders marks rows as section headers: rows of the list's own model that start a group, such as a date between chat messages, a letter in a contact list or a group title in a settings list. They are drawn like any row (Text, PaintRow or Row), but the header of the group at the top of the view stays pinned there while its rows scroll under it, until the next header pushes it up. Header rows cannot be selected: clicks on them select nothing, and the keyboard, type\-ahead, Shift ranges and Ctrl (Command) \+ A pass over them. They are not activated (no OnActivate on a double click or Enter) and, in a Reorderable list, cannot be dragged or moved with Alt\+Up/Down. A cursor on a row that becomes a header moves to the next row that is not one.
+
+rows is copied, sorted and stripped of repeats and of rows outside [0, Count); nil removes the headers. InsertRows and RemoveRows move the headers with their rows and SetCount drops those past the end; after other changes to the model, call it again.
+
+A Row widget for a header should fill its own background, since the rows under the pinned header are drawn before it.
+
+Section headers (this method, SectionHeaders, IsSectionHeader and ScrollToSection) are for a plain List. A Tree embeds a List, so they are promoted to it, but a Tree does not support them: its rows move as nodes expand and collapse, and the headers would not move with them.
+
+<details><summary>Example</summary>
+<p>
+
+A contact list with a pinned letter over each group: the letters are rows of the list's own model, marked as headers.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	rows := []string{"A", "Ada", "Alan", "B", "Barbara", "C", "Claude"}
+	var headers []int
+	for i, r := range rows {
+		if len(r) == 1 {
+			headers = append(headers, i)
+		}
+	}
+	list := widget.NewList(len(rows), func(i int) string { return rows[i] })
+	list.SetSectionHeaders(headers)
+	fmt.Println(list.SectionHeaders(), list.IsSectionHeader(3))
+}
+```
+
+#### Output
+
+```
+[0 3 5] true
 ```
 
 </p>

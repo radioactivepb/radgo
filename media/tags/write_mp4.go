@@ -158,6 +158,7 @@ func (w *writer) ilst(old []byte, base int64, items []box) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	fields = w.stored(fields)
 	// One item per key, its values as data boxes, in the order the
 	// keys come.
 	var keys []string

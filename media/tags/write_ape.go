@@ -67,6 +67,7 @@ func (w *writer) ape(main bool) (edit, error) {
 	if err != nil {
 		return edit{}, err
 	}
+	fields = w.stored(fields)
 	var body bytes.Buffer
 	count := 0
 	used := map[string]bool{}
@@ -102,11 +103,12 @@ func (w *writer) ape(main bool) (edit, error) {
 	for _, lk := range order {
 		item(spell[lk], ro[lk], []byte(strings.Join(vals[lk], "\x00")))
 	}
-	// Binary and external items, as they were.
+	// Binary and external items, and text items with no value (which
+	// Read made no Field of, #575), as they were.
 	for _, it := range al.items {
 		lk := strings.ToLower(it.key)
 		kind := it.flags >> 1 & 3
-		if kind == 0 || used[lk] ||
+		if kind == 0 && strings.Trim(string(it.val), "\x00") != "" || used[lk] ||
 			kind == 1 && strings.HasPrefix(lk, "cover art (") && !w.keepPics {
 			continue
 		}

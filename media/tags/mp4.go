@@ -232,7 +232,7 @@ func (s *state) mp4Item(p *part, it box) (bad bool, err error) {
 		var v string
 		switch {
 		case typ == 1:
-			v = strings.ToValidUTF8(string(b), "\uFFFD")
+			v = string(b) // as stored; shown with U+FFFD below
 		case typ == 2:
 			u := make([]uint16, len(b)/2)
 			for i := range u {
@@ -277,8 +277,15 @@ func (s *state) mp4Item(p *part, it box) (bad bool, err error) {
 			bad = true
 			continue
 		}
-		if err := s.field(SourceMP4, key, v); err != nil {
+		record := s.field
+		if typ == 1 {
+			record = s.textField // Write keeps the stored bytes (#575)
+		}
+		if err := record(SourceMP4, key, v); err != nil {
 			return false, err
+		}
+		if typ == 1 {
+			v = strings.ToValidUTF8(v, "\uFFFD")
 		}
 		if k := mp4Keys[it.typ]; k != "" {
 			p.add(k, v)

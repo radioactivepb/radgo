@@ -436,7 +436,11 @@ func (ww *wlWindow) makeToplevel(title string) error {
 	if b.decoMgr != nil {
 		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
 			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
-			ww.deco.SetMode(wayland.DecorationServerSide)
+			mode := uint32(wayland.DecorationServerSide)
+			if ww.w.customTitle {
+				mode = wayland.DecorationClientSide // the app draws the title bar
+			}
+			ww.deco.SetMode(mode)
 		}
 	}
 	return nil
@@ -1058,6 +1062,11 @@ type heldButton struct {
 // window would never end.
 func (ww *wlWindow) pointerButton(serial, button uint32, pressed bool) {
 	b := ww.b
+	if ww.grab == 0 && ww.inContent && ww.w.customTitle {
+		if part, _ := ww.hit(b.ptrX, b.ptrY); part == partTitle {
+			ww.pointerMoved() // SetTitleBarAreas changed what is under the pointer
+		}
+	}
 	if ww.grab == 0 && !ww.inContent {
 		ww.decoButton(serial, button, pressed)
 		return

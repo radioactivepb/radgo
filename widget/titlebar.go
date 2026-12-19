@@ -1,0 +1,225 @@
+package widget
+
+import (
+	"runtime"
+
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// TitleBar is a title bar the app draws itself, for a window opened
+// with window.Options.CustomTitleBar (AppOptions.Window or
+// Run's options): a row that holds the app's own items (a title Label,
+// tabs, a search field, account buttons) and the window's minimize,
+// maximize and close buttons, in the platform's order and on its side.
+// Put it at the top of the window's content:
+//
+//	bar := widget.NewTitleBar(widget.NewLabel("Notes"), widget.NewSpacer(), search)
+//	root.SetContent(widget.Column(bar, body))
+//
+// Dragging the bar's empty space and its labels moves the window, a
+// double click maximizes or restores it, and a right click opens the
+// window menu where the platform has one; the bar's other items are
+// ordinary controls. After each layout the bar gives the window these
+// areas (window.Window.SetTitleBarAreas): the whole bar as
+// window.TitleBarDrag, then every item that is not a Label, Spacer or
+// Separator as window.TitleBarClient, and the maximize button as
+// window.TitleBarMaximize (Snap Layouts on Windows 11).
+//
+// On macOS the window keeps its own close, minimize and zoom buttons at
+// the top left: the bar leaves room for them
+// (window.Window.SystemButtons) and draws none of its own. Elsewhere it
+// draws minimize, maximize (restore while maximized) and close at the
+// right end, as Windows, KDE and GNOME's default layout with all three
+// buttons do; GNOME's own button-layout setting is not read. In a window
+// without a custom title bar, or a Root with no window, the bar is an
+// ordinary row without window buttons.
+//
+// It is a Flex: Gap, Padding, Background and Justify work, and
+// SetChildren and Add keep the window buttons at the end. The close
+// button calls Root.Close, so OnClose is asked first.
+//
+// Experimental: new in 2.1; as window.Options.CustomTitleBar, untested
+// on Windows, macOS and real compositors and window managers.
+type TitleBar struct {
+	Flex
+	// Divider draws a line along the bottom edge. NewTitleBar turns it
+	// on.
+	Divider bool
+
+	lead                 *Spacer // room for macOS's buttons
+	minimize, max, close *Button
+	buttons              *Flex // the three, side by side; hidden unless the bar draws them
+	items                []Widget
+}
+
+// titleBarHeight is the bar's least height, logical pixels.
+const titleBarHeight = 38
+
+// NewTitleBar returns a title bar holding items.
+func NewTitleBar(items ...Widget) *TitleBar {
+	t := &TitleBar{Divider: true, lead: &Spacer{}}
+	t.Axis, t.Gap, t.Align = Horizontal, 4, AlignCenter
+	t.Padding = Insets{Left: 8}
+	t.MinH = titleBarHeight
+	t.minimize = t.windowButton(titleMinimizeIcon, func(w *window.Window) { w.Minimize() })
+	t.max = t.windowButton(t.maximizeIcon, func(w *window.Window) { w.SetMaximized(!w.State().Maximized) })
+	t.close = t.windowButton(closeIcon, nil)
+	t.close.OnClick = func() {
+		if r := t.Root(); r != nil {
+			r.Close()
+		}
+	}
+	t.buttons = Row(t.minimize, t.max, t.close)
+	t.buttons.Gap = 0
+	t.buttons.hidden = true // until a layout finds a window with a custom title bar
+	t.SetChildren(items...)
+	return t
+}
+
+func (t *TitleBar) windowButton(ic Icon, act func(w *window.Window)) *Button {
+	b := NewIconButton(ic, "", nil)
+	b.MinW, b.MinH = 46, titleBarHeight
+	b.SetFocusable(false) // as the system's window buttons: the keyboard has Alt+F4, Super+Up and the like
+	if act != nil {
+		b.OnClick = func() {
+			if w := t.window(); w != nil {
+				act(w)
+			}
+		}
+	}
+	return b
+}
+
+// window returns the bar's window when it has a custom title bar.
+func (t *TitleBar) window() *window.Window {
+	r := t.Root()
+	if r == nil {
+		return nil
+	}
+	if w := r.Window(); w != nil && w.CustomTitleBar() {
+		return w
+	}
+	return nil
+}
+
+// SetChildren replaces the bar's items, keeping the window buttons.
+func (t *TitleBar) SetChildren(items ...Widget) {
+	t.items = append(t.items[:0:0], items...)
+	t.rebuild()
+}
+
+// Add appends items before the window buttons.
+func (t *TitleBar) Add(items ...Widget) {
+	t.items = append(t.items, items...)
+	t.rebuild()
+}
+
+// Items returns the bar's items, without the window buttons.
+func (t *TitleBar) Items() []Widget { return append([]Widget(nil), t.items...) }
+
+// rebuild sets the Flex's children: the macOS gap, the items and the
+// window buttons.
+func (t *TitleBar) rebuild() {
+	kids := append([]Widget{t.lead}, t.items...)
+	t.Flex.SetChildren(append(kids, t.buttons)...)
+}
+
+// syncWindow shows or hides the window buttons and sizes the macOS gap
+// for the bar's window. It runs at the start of each layout, so it sets
+// the fields itself rather than asking for another layout.
+func (t *TitleBar) syncWindow() {
+	w := t.window()
+	sys := gfx.Rect{}
+	if w != nil {
+		sys = w.SystemButtons()
+	}
+	t.buttons.hidden = w == nil || sys.W > 0 || runtime.GOOS == "darwin"
+	t.lead.MinW = sys.X + sys.W
+}
+
+// Measure returns the size the bar wants (Widget), after checking which
+// window buttons it needs.
+func (t *TitleBar) Measure(c Constraints) Size {
+	t.syncWindow()
+	return t.Flex.Measure(c)
+}
+
+// Arrange places the items and buttons (Widget) and gives the window
+// the bar's title bar areas.
+func (t *TitleBar) Arrange() {
+	t.syncWindow()
+	t.Flex.Arrange()
+	w := t.window()
+	if w == nil {
+		return
+	}
+	z := t.Root().zoom()
+	win := func(r gfx.Rect) gfx.Rect { return gfx.Rect{X: r.X * z, Y: r.Y * z, W: r.W * z, H: r.H * z} }
+	areas := []window.TitleBarArea{{Rect: win(t.WindowRect()), Part: window.TitleBarDrag}}
+	items := t.Children()
+	if !t.buttons.hidden {
+		t.buttons.Arrange() // place the buttons now, to read their rectangles
+		items = append(items[:len(items)-1:len(items)-1], t.minimize, t.max, t.close)
+	}
+	for _, it := range items {
+		switch it.(type) {
+		case *Label, *Spacer, *Separator:
+			continue
+		}
+		if it.WidgetBase().Hidden() {
+			continue
+		}
+		part := window.TitleBarClient
+		if it == Widget(t.max) {
+			part = window.TitleBarMaximize
+		}
+		areas = append(areas, window.TitleBarArea{Rect: win(it.WidgetBase().WindowRect()), Part: part})
+	}
+	w.SetTitleBarAreas(areas...)
+}
+
+// stringsChanged names the window buttons from the Root's Strings.
+func (t *TitleBar) stringsChanged() {
+	s := stringsOf(t)
+	t.minimize.Label, t.minimize.Tooltip = s.Minimize, s.Minimize
+	t.close.Label, t.close.Tooltip = s.Close, s.Close
+	t.max.Label = s.Maximize
+	if w := t.window(); w != nil && w.State().Maximized {
+		t.max.Label = s.Restore
+	}
+	t.max.Tooltip = t.max.Label
+}
+
+// Paint fills the background and draws the divider.
+func (t *TitleBar) Paint(p *Painter) {
+	t.Flex.Paint(p)
+	if t.Divider {
+		r := t.Bounds()
+		p.Fill(gfx.Rect{Y: r.H - 1, W: r.W, H: 1}, p.Theme.Border)
+	}
+}
+
+// Access describes the bar to assistive technology as a toolbar.
+func (t *TitleBar) Access(c *AccessContext) { c.Node.Role = a11y.RoleToolBar }
+
+// maximizeIcon draws a square, or two overlapping ones while the window
+// is maximized (the restore button).
+func (t *TitleBar) maximizeIcon(p *Painter, r gfx.Rect, c gfx.Color) {
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	var path gfx.Path
+	if w := t.window(); w != nil && w.State().Maximized {
+		path.Rect(gfx.Rect{X: cx - 5, Y: cy - 3, W: 8, H: 8})
+		path.MoveTo(cx-3, cy-3).LineTo(cx-3, cy-5).LineTo(cx+5, cy-5).LineTo(cx+5, cy+3).LineTo(cx+3, cy+3)
+	} else {
+		path.Rect(gfx.Rect{X: cx - 5, Y: cy - 5, W: 10, H: 10})
+	}
+	p.Canvas.Stroke(&path, gfx.StrokeStyle{Width: 1}, c)
+}
+
+// titleMinimizeIcon draws a short line.
+func titleMinimizeIcon(p *Painter, r gfx.Rect, c gfx.Color) {
+	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	p.Canvas.FillRect(gfx.Rect{X: cx - 5, Y: cy, W: 10, H: 1}, c)
+}

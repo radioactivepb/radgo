@@ -368,7 +368,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, interval: time.Second / 60}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	r := win32.Rect{Right: int32(scaled(o.Width, scale)), Bottom: int32(scaled(o.Height, scale))}
-	_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(scale*96))
+	ww.adjustRect(&r, uint32(scale*96))
 	h, err := createWindow(ww, func(tok uintptr) (win32.HWND, error) {
 		return win32.CreateWindowEx(win32.WS_EX_APPWINDOW, className, o.Title, ww.style,
 			win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, r.Width(), r.Height(), 0, 0, b.inst, tok)
@@ -382,8 +382,12 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	w.scale = float64(win32.GetDpiForWindow(h)) / 96
 	if w.scale != scale { // created on a monitor with another DPI
 		r = win32.Rect{Right: int32(scaled(o.Width, w.scale)), Bottom: int32(scaled(o.Height, w.scale))}
-		_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(w.scale*96))
+		ww.adjustRect(&r, uint32(w.scale*96))
 		_ = win32.SetWindowPos(h, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
+	}
+	if o.CustomTitleBar {
+		// The first WM_NCCALCSIZE came before ww handled messages.
+		_ = win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE|win32.SWP_FRAMECHANGED)
 	}
 	ww.refreshRate()
 	if b.desk != nil {
@@ -449,6 +453,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return r, true
 	}
 	if r, done := ww.imeMessage(h, msg, wp, lp); done {
+		return r, true
+	}
+	if r, done := ww.titleBarMessage(h, msg, wp, lp); done { // Options.CustomTitleBar (wintitlebar_windows.go)
 		return r, true
 	}
 	switch msg {
@@ -698,7 +705,7 @@ func (ww *winWindow) minMax(mm *win32.MinMaxInfo) {
 	o, s := ww.opts, ww.w.scale
 	frame := func(cw, ch int) (int32, int32) {
 		r := win32.Rect{Right: int32(scaled(cw, s)), Bottom: int32(scaled(ch, s))}
-		_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(s*96))
+		ww.adjustRect(&r, uint32(s*96))
 		return r.Width(), r.Height()
 	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {

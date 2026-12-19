@@ -123,6 +123,7 @@ type x11Backend struct {
 type x11Window struct {
 	b     *x11Backend
 	w     *Window
+	tbar  x11TitleBar // Options.CustomTitleBar (x11titlebar_linux.go)
 	id    uint32
 	gc    uint32
 	depth uint8
@@ -574,6 +575,9 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		c.ChangeProperty(id, x11.AtomWMClientMachine, x11.AtomString, 8, []byte(h))
 	}
 	ww.sendSizeHints()
+	if o.CustomTitleBar {
+		ww.setNoDecorations()
+	}
 	if err := c.MapWindow(id); err != nil {
 		return nil, err
 	}
@@ -985,10 +989,14 @@ var x11CursorGlyphs = [...]uint16{
 }
 
 func (b *x11Backend) applyCursor(ww *x11Window) {
-	cur, ok := b.cursors[ww.cursor]
+	c := ww.cursor
+	if rc, ok := ww.titleBarCursor(); ok {
+		c = rc // the custom title bar's resize band
+	}
+	cur, ok := b.cursors[c]
 	if !ok {
-		cur = b.makeCursor(ww.cursor)
-		b.cursors[ww.cursor] = cur
+		cur = b.makeCursor(c)
+		b.cursors[c] = cur
 	}
 	b.c.ChangeWindowAttributes(ww.id, x11.Values{{Bit: x11.CWCursor, Val: cur}})
 }
@@ -1377,11 +1385,15 @@ func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
 
 func (ww *x11Window) motion(ie x11.InputEvent) {
 	x, y := ww.pos(ie)
+	ww.titleBarHover(x, y)
 	ww.b.app.push(PointerEvent{ww.w, PointerMove, x, y, ww.b.keys.mods(ie.State)})
 }
 
 func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	b := ww.b
+	if pressed && ww.titleBarPress(ie) {
+		return
+	}
 	if pressed {
 		b.userTime = ie.Time
 	}

@@ -50,7 +50,7 @@ On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses it: every 
 
 ### Status
 
-Experimental: a low\-level binding for the packages built on it. Live tests (live\_darwin\_test.go) pass on macOS 27 on darwin/arm64 and on darwin/amd64 under Rosetta, except the 32\-bit arguments and results (Float32, Int32, Uint32 and their results): those are live\-tested on linux/amd64 and linux/386, and on linux/arm64 under qemu; on darwin they are built and vetted, and the darwin/arm64 stack packing is checked only at frame level. The Linux backend (linux/amd64, linux/arm64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on all three; on linux/amd64 and linux/arm64 also a hand\-assembled register recorder; on linux/amd64 also Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. linux/arm64 runs under qemu\-aarch64 user\-mode emulation only (glibc 2.39), with fake cgo and real cgo. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
+Experimental: a low\-level binding for the packages built on it. Live tests (live\_darwin\_test.go) pass on macOS 27 on darwin/arm64 and on darwin/amd64 under Rosetta, except the 32\-bit arguments and results (Float32, Int32, Uint32 and their results): those are live\-tested on linux/amd64 and linux/386, and on linux/arm64 under qemu; on darwin they are built and vetted, and the darwin/arm64 stack packing is checked only at frame level. Those live tests predate callbacks: callbacks (NewCallback) on darwin are built and vetted only, not yet run on macOS (CALLBACKS.md). The Linux backend (linux/amd64, linux/arm64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on all three; on linux/amd64 and linux/arm64 also a hand\-assembled register recorder; on linux/amd64 also Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. linux/arm64 runs under qemu\-aarch64 user\-mode emulation only (glibc 2.39), with fake cgo and real cgo. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
 
 <details><summary>Example</summary>
 <p>
@@ -341,7 +341,7 @@ CallbackArgs is one call from C: the argument registers as the callback received
 
 Ints holds the integer argument registers: rdi, rsi, rdx, rcx, r8 and r9 on amd64 (Ints[6] and Ints[7] are zero), x0\-x7 on arm64. Floats holds the floating\-point argument registers xmm0\-xmm7 or d0\-d7, whole: a C double is Floats[i], a C float the low 32 bits (Float32). Further arguments are on the caller's stack (Int, Stack).
 
-The handler sets R0 and R1 (rax and rdx, x0 and x1) for integer and pointer results and F (xmm0\-xmm1, d0\-d3) for floating\-point ones; they start at zero. A C float result goes in F[0] with SetFloat32Result.
+The handler sets R0 and R1 (rax and rdx, x0 and x1) for integer and pointer results and F (xmm0\-xmm1, d0\-d3) for floating\-point ones; they start at zero. A C float result goes in F[0] with SetFloat32Result. Results returned in memory are not supported: on arm64 the indirect\-result register x8 is not captured, so a callback whose C signature returns a struct over 16 bytes cannot be written there; nor can one returning an x87 long double on amd64.
 
 ```go
 type CallbackArgs struct {
@@ -370,6 +370,8 @@ func (a *CallbackArgs) Int(i int) uintptr
 ```
 
 Int returns the i\-th integer argument, counting only integer and pointer arguments: a register for the first six (amd64) or eight (arm64), then the stack slots in order. Like Frame.Int it assumes that every stack argument before it is an 8\-byte integer slot.
+
+A C argument narrower than 64 bits (int, unsigned, bool, char, short) leaves the upper bits of its register or slot undefined (darwin/arm64 extends it to 32 bits only), so convert to the C type before use: int32(a.Int(i)), uint8(a.Int(i)) \!= 0.
 
 <a name="CallbackArgs.Ptr"></a>
 ### func (\*CallbackArgs) Ptr

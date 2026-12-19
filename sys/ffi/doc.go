@@ -124,7 +124,9 @@
 // (Float32, Int32, Uint32 and their results): those are live-tested on
 // linux/amd64 and linux/386, and on linux/arm64 under qemu; on darwin
 // they are built and vetted, and the darwin/arm64 stack packing is
-// checked only at frame level.
+// checked only at frame level. Those live tests predate callbacks:
+// callbacks (NewCallback) on darwin are built and vetted only, not yet
+// run on macOS (CALLBACKS.md).
 // The Linux backend (linux/amd64, linux/arm64 and linux/386) is
 // experimental and is live-tested by sys/ffi/dynlink's tests: glibc's
 // libc and libm on all three; on linux/amd64 and linux/arm64 also a

@@ -149,6 +149,14 @@ Go's darwin runtime has no callback path without cgo (`cgocallback`
 needs runtime/cgo's extra M, which only Windows sets up without cgo),
 so the hand-off is the only way there that uses no runtime internals.
 
+Results returned in memory are not supported: the arm64 slots do not
+capture x8 (the indirect-result register), so a callback whose C
+signature returns a struct over 16 bytes cannot be written on arm64,
+and an x87 `long double` result cannot be returned on amd64. Narrow
+integer arguments (int, bool, char) have undefined upper bits
+(darwin/arm64 extends them to 32 bits only); handlers convert them
+(`int32(a.Int(i))`).
+
 The slots start with no ENDBR64 (x86 IBT) or BTI landing pad. Go
 binaries do not opt in to user-space indirect-branch enforcement, so
 nothing checks for one today; a binary that did opt in would need them.

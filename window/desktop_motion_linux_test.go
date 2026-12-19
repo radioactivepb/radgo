@@ -116,3 +116,56 @@ func TestReduceMotionFromPortal(t *testing.T) {
 	p.change("org.kde.kdeglobals.KDE", "AnimationDurationFactor", dbus.Variant{Sig: "d", Value: 1.0})
 	motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return !l.ReduceMotion })
 }
+
+// The standard org.freedesktop.appearance reduced-motion key is read at
+// start and followed, and KDE's factor may come as a string.
+func TestReduceMotionStandardKey(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	p := newMotionPortal(t, map[[2]string]dbus.Variant{
+		{"org.freedesktop.appearance", "color-scheme"}:   {Sig: "u", Value: uint32(2)},
+		{"org.freedesktop.appearance", "reduced-motion"}: {Sig: "u", Value: uint32(1)},
+	})
+	be := &wakeBackend{woke: make(chan struct{}, 1)}
+	a := &App{be: be}
+	d := newDesktop(a).(*portalDesktop)
+	a.desk = d
+	defer d.close()
+
+	look := motionNextLook(t, a, be.woke, func(AppearanceEvent) bool { return true })
+	if !look.ReduceMotion || look.Scheme != PreferLight {
+		t.Fatalf("first look %+v, want ReduceMotion and light", look)
+	}
+	p.change("org.freedesktop.appearance", "reduced-motion", dbus.Variant{Sig: "u", Value: uint32(0)})
+	look = motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return !l.ReduceMotion })
+	if look.Scheme != PreferLight {
+		t.Errorf("scheme lost on a motion change: %+v", look)
+	}
+	p.change("org.freedesktop.appearance", "reduced-motion", dbus.Variant{Sig: "u", Value: uint32(1)})
+	motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return l.ReduceMotion })
+	p.change("org.freedesktop.appearance", "reduced-motion", dbus.Variant{Sig: "u", Value: uint32(0)})
+	motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return !l.ReduceMotion })
+
+	// xdg-desktop-portal-kde may send AnimationDurationFactor as text.
+	p.change("org.kde.kdeglobals.KDE", "AnimationDurationFactor", dbus.Variant{Sig: "s", Value: "0"})
+	motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return l.ReduceMotion })
+	p.change("org.kde.kdeglobals.KDE", "AnimationDurationFactor", dbus.Variant{Sig: "s", Value: "1"})
+	motionNextLook(t, a, be.woke, func(l AppearanceEvent) bool { return !l.ReduceMotion })
+}
+
+// A KDE factor read as a string at start asks for reduced motion where
+// the portal has no standard key.
+func TestReduceMotionKDEString(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	newMotionPortal(t, map[[2]string]dbus.Variant{
+		{"org.freedesktop.appearance", "color-scheme"}:        {Sig: "u", Value: uint32(0)},
+		{"org.kde.kdeglobals.KDE", "AnimationDurationFactor"}: {Sig: "s", Value: "0"},
+	})
+	be := &wakeBackend{woke: make(chan struct{}, 1)}
+	a := &App{be: be}
+	d := newDesktop(a).(*portalDesktop)
+	a.desk = d
+	defer d.close()
+	if look := motionNextLook(t, a, be.woke, func(AppearanceEvent) bool { return true }); !look.ReduceMotion {
+		t.Fatalf("first look %+v, want ReduceMotion", look)
+	}
+}

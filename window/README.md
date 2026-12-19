@@ -683,9 +683,12 @@ type AppearanceEvent struct {
     // on Windows), have not been run on GNOME or Windows yet.
     TextScale float64
     // ReduceMotion is the desktop's request to keep animation to a
-    // minimum, an accessibility setting: GNOME's enable-animations
-    // turned off, or KDE's animation speed set to instant (read
-    // through the settings portal), "Animation effects" turned off in
+    // minimum, an accessibility setting. On Linux it is read through
+    // the settings portal: the standard org.freedesktop.appearance
+    // reduced-motion key (1, xdg-desktop-portal 1.21 and later),
+    // GNOME's enable-animations turned off, or KDE's
+    // AnimationDurationFactor set to 0 (instant); any of them asks for
+    // it. Elsewhere it is "Animation effects" turned off in
     // Windows' accessibility settings (SPI_GETCLIENTAREAANIMATION), and
     // macOS's "Reduce motion". widget.Root honours it (see
     // Root.ReducedMotion). Experimental (2.1); untested on a real

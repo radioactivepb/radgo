@@ -1,6 +1,9 @@
 package widget
 
-import "reflect"
+import (
+	"reflect"
+	"slices"
+)
 
 // Strings holds the text radui itself shows or gives to assistive
 // technology: button labels, context-menu items and accessibility
@@ -352,8 +355,8 @@ func (r *Root) SetStrings(s Strings) {
 			return true
 		})
 	}
-	for _, f := range r.stringsHooks {
-		f()
+	for _, h := range slices.Clone(r.stringsHooks) {
+		h.f()
 	}
 	r.relayoutAll()
 }
@@ -366,4 +369,16 @@ func stringsOf(w Widget) Strings { return w.WidgetBase().root.Strings() }
 // changes the table.
 type stringsChanger interface {
 	stringsChanged()
+}
+
+// stringsHook is a function that runs after SetStrings; key identifies
+// its owner for removal.
+type stringsHook struct {
+	key any
+	f   func()
+}
+
+// removeStringsHook drops the hooks owned by key.
+func (r *Root) removeStringsHook(key any) {
+	r.stringsHooks = slices.DeleteFunc(r.stringsHooks, func(h stringsHook) bool { return h.key == key })
 }

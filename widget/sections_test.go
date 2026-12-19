@@ -505,3 +505,46 @@ func TestSectionsListHeadersInert(t *testing.T) {
 		t.Fatalf("Enter on 13 activated %v", acts)
 	}
 }
+
+func TestSectionsGridGapAt(t *testing.T) {
+	g, _ := sectionsGrid(t)
+	at := func(x, y float64) int { return g.gapAt(gfx.Point{X: x, Y: y}) }
+	for _, c := range []struct {
+		name string
+		x, y float64
+		want int
+	}{
+		{"section 0 header", 30, 10, 0},
+		{"left of the first tile's middle", 10, 40, 0},
+		{"between tiles 0 and 1", 60, 40, 1},
+		{"past the last column", 290, 40, 4},
+		{"second row, before tile 5", 70, 100, 5},
+		{"partial last row, between 8 and 9", 70, 160, 9},
+		{"partial last row, right of the last tile", 290, 160, 10}, // clamped to the section's end
+		{"section 1 header", 30, 220, 10},
+		{"section 1 first row", 10, 250, 10},
+		{"section 1 second row", 10, 310, 14},
+		{"section 2 header", 30, 430, 20},
+		{"section 2 partial row, right", 290, 580, 30},
+	} {
+		if got := at(c.x, c.y); got != c.want {
+			t.Errorf("%s: gapAt(%v, %v) = %d, want %d", c.name, c.x, c.y, got, c.want)
+		}
+	}
+	// A collapsed section has no rows: its header and the space where
+	// they were gap before its first tile; the next section moves up.
+	g.SetSectionCollapsed(1, true)
+	gs := g.groups()
+	if gs[1].rows != 0 {
+		t.Fatalf("section 1 rows = %d after collapsing", gs[1].rows)
+	}
+	if got := at(30, gs[1].top+5); got != 10 {
+		t.Errorf("collapsed header: gapAt = %d, want 10", got)
+	}
+	if got := at(10, gs[2].tilesTop+5); got != 20 {
+		t.Errorf("section 2 after a collapsed one: gapAt = %d, want 20", got)
+	}
+	if got := at(290, gs[2].tilesTop+5); got != 24 {
+		t.Errorf("section 2 right end of row 0: gapAt = %d, want 24", got)
+	}
+}

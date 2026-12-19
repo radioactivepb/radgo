@@ -111,6 +111,30 @@ func (g *GridView) gapAt(p gfx.Point) int {
 	return min(gr.start+row*g.cols()+col, gr.end)
 }
 
+// underPinned returns the content point gapAt takes for the gap before
+// the first tile shown under the pinned header r (view coordinates):
+// the start of the first tile row whose tiles reach below r.
+func (g *GridView) underPinned(r gfx.Rect) gfx.Point {
+	y := r.Y + r.H + g.s.off.Y
+	gs := g.groups()
+	if len(gs) > 0 {
+		gr := gs[g.groupAtY(gs, y)]
+		if y >= gr.tilesTop {
+			step := g.tileH() + g.gap()
+			row := math.Floor((y - gr.tilesTop) / step)
+			if y-gr.tilesTop-row*step >= g.tileH() {
+				row++ // in the gap under a hidden row: the next row
+			}
+			y = gr.tilesTop + row*step
+		}
+	}
+	x := 0.0 // the row's first tile
+	if g.rtl() {
+		x = g.rect.W
+	}
+	return gfx.Point{X: x, Y: y}
+}
+
 // dropAt returns where d dropped at pos (view coordinates) would go,
 // and what it would do.
 func (g *GridView) dropAt(d *Drag, pos gfx.Point) (DropAt, window.DragAction) {
@@ -118,6 +142,11 @@ func (g *GridView) dropAt(d *Drag, pos gfx.Point) (DropAt, window.DragAction) {
 		return DropAt{}, window.DragNone
 	}
 	cp := gfx.Point{X: pos.X, Y: pos.Y + g.s.off.Y}
+	if s, r := g.stickyHeader(); s >= 0 && contains(r, pos) {
+		// On the pinned header: the gap before the first tile shown
+		// under it, not one among the tiles it hides (#328).
+		cp = g.underPinned(r)
+	}
 	try := []DropAt{{Index: g.gapAt(cp)}}
 	if i := g.TileAt(pos); i >= 0 {
 		r := g.tileRect(i)

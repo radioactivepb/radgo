@@ -17,6 +17,8 @@ import (
 // type-ahead, Shift ranges and Ctrl (Command) + A pass over them. They
 // are not activated (no OnActivate on a double click or Enter) and, in
 // a Reorderable list, cannot be dragged or moved with Alt+Up/Down.
+// A drag over the pinned header drops onto it (DropAt.On) or into the
+// gap at its bottom edge, before the first row shown under it.
 // A cursor on a row that becomes a header moves to the next row that
 // is not one.
 //

@@ -36,7 +36,8 @@ type gridGeoKey struct {
 // before the first start have no header. starts is copied, sorted, and
 // stripped of repeats and of starts outside [0, Count); nil removes the
 // sections. Sections are not collapsed after it; call it again after
-// SetCount when the model's groups change.
+// SetCount when the model's groups change. A drag over the pinned
+// header drops into the gap before the first tile shown under it.
 func (g *GridView) SetSections(starts []int) {
 	s := slices.Clone(starts)
 	slices.Sort(s)

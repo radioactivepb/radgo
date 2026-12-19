@@ -36,6 +36,7 @@ type fakePortal struct {
 	closed  []string // request paths closed by the client
 	scheme  uint32
 	pending map[string]bool
+	prints  []printFakeCall // print_test.go
 }
 
 type fakeCall struct {
@@ -170,6 +171,8 @@ func (f *fakePortal) serve(owned chan bool) {
 				time.Sleep(300 * time.Millisecond) // inhibited, but the reply is late
 			}
 			f.bus.ReplyValues(m, "o", handle)
+		case ifPrint + ".PreparePrint", ifPrint + ".Print":
+			f.printCall(m, vs)
 		case ifRequest + ".Close":
 			f.mu.Lock()
 			f.closed = append(f.closed, m.Path)

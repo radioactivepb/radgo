@@ -117,6 +117,7 @@ func (m *menuState) chosen(sender darwin.ID) bool {
 		for _, cw := range b.windows {
 			b.app.push(CloseEvent{cw.w})
 		}
+		b.app.push(QuitEvent{})
 	case actClose:
 		if b.kbFocus != nil {
 			b.app.push(CloseEvent{b.kbFocus.w})

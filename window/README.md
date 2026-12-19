@@ -131,6 +131,7 @@ func main() {
   - [func (a \*App) ClipboardTypes() []string](<#App.ClipboardTypes>)
   - [func (a \*App) Close()](<#App.Close>)
   - [func (a \*App) Err() error](<#App.Err>)
+  - [func (a \*App) KeepRunning() bool](<#App.KeepRunning>)
   - [func (a \*App) Monitors() ([]Monitor, error)](<#App.Monitors>)
   - [func (a \*App) NewCursor(img image.Image, hot image.Point) (Cursor, error)](<#App.NewCursor>)
   - [func (a \*App) NewWindow(o Options) (\*Window, error)](<#App.NewWindow>)
@@ -142,6 +143,7 @@ func main() {
   - [func (a \*App) Running() bool](<#App.Running>)
   - [func (a \*App) SetClipboard(text string)](<#App.SetClipboard>)
   - [func (a \*App) SetClipboardData(data map[string][]byte) error](<#App.SetClipboardData>)
+  - [func (a \*App) SetKeepRunning(on bool)](<#App.SetKeepRunning>)
   - [func (a \*App) SetPrimarySelection(text string)](<#App.SetPrimarySelection>)
   - [func (a \*App) TouchInput() error](<#App.TouchInput>)
 - [type AppearanceEvent](<#AppearanceEvent>)
@@ -202,6 +204,10 @@ func main() {
   - [func (s PopupSide) Mirror() PopupSide](<#PopupSide.Mirror>)
 - [type RelativeMotionEvent](<#RelativeMotionEvent>)
   - [func (e RelativeMotionEvent) Target() \*Window](<#RelativeMotionEvent.Target>)
+- [type QuitEvent](<#QuitEvent>)
+  - [func (QuitEvent) Target() \*Window](<#QuitEvent.Target>)
+- [type ReopenEvent](<#ReopenEvent>)
+  - [func (ReopenEvent) Target() \*Window](<#ReopenEvent.Target>)
 - [type ResizeEvent](<#ResizeEvent>)
   - [func (e ResizeEvent) Target() \*Window](<#ResizeEvent.Target>)
 - [type ScaleEvent](<#ScaleEvent>)
@@ -487,6 +493,17 @@ func (a *App) Err() error
 
 Err returns the first fatal error, such as a lost connection.
 
+<a name="App.KeepRunning"></a>
+### func (\*App) KeepRunning
+
+```go
+func (a *App) KeepRunning() bool
+```
+
+KeepRunning reports what SetKeepRunning last set.
+
+Experimental: new in 2.1.
+
 <a name="App.Monitors"></a>
 ### func (\*App) Monitors
 
@@ -717,7 +734,7 @@ Experimental: as for NewCursor.
 func (a *App) Running() bool
 ```
 
-Running reports whether the app should keep looping: it has a working connection and at least one open window.
+Running reports whether the app should keep looping: it has a working connection and at least one open window, or none while SetKeepRunning is on.
 
 <a name="App.SetClipboard"></a>
 ### func (\*App) SetClipboard
@@ -738,6 +755,17 @@ func (a *App) SetClipboardData(data map[string][]byte) error
 SetClipboardData puts one item on the clipboard, offered in several types at once, keyed by MIME type: MimeText, MimeHTML, MimeURIList, MimePNG, or any other MIME type, which other apps of the same kind understand. Apps that paste pick the type they like best, so offer plain text beside richer forms. The data is copied, so the map may change after the call. SetClipboard(text) is SetClipboardData with MimeText alone. The primary selection stays text only.
 
 It fails for an empty map, an empty type name or one over 255 bytes, and after Close or the app's error. A type the platform cannot carry (on macOS, a MIME type with no Uniform Type Identifier) is left out: the others are offered, and the error, which matches errors.ErrUnsupported, names the ones left out.
+
+<a name="App.SetKeepRunning"></a>
+### func (\*App) SetKeepRunning
+
+```go
+func (a *App) SetKeepRunning(on bool)
+```
+
+SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition.
+
+Experimental: new in 2.1.
 
 <a name="App.SetPrimarySelection"></a>
 ### func (\*App) SetPrimarySelection
@@ -1974,6 +2002,49 @@ func (e RelativeMotionEvent) Target() *Window
 ```
 
 Target returns the window the event concerns.
+<a name="QuitEvent"></a>
+## type QuitEvent
+
+QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included), with or without a window open. Every open window gets a CloseEvent just before it, as before this event existed, so an app that ends when its last window closes needs nothing more; an app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Other platforms have no app menu and do not send it. Target is nil.
+
+Quit from the Dock icon's menu, and the system's quit at log out, go through \-[NSApplication terminate:], which ends the process at once, without this event; that is unchanged.
+
+Experimental: new in 2.1. Not yet run on a Mac.
+
+```go
+type QuitEvent struct{}
+```
+
+<a name="QuitEvent.Target"></a>
+### func (QuitEvent) Target
+
+```go
+func (QuitEvent) Target() *Window
+```
+
+Target returns nil: the event concerns the app, not one window.
+
+<a name="ReopenEvent"></a>
+## type ReopenEvent
+
+ReopenEvent means the user asked the running app to come forward: on macOS, a click on its Dock icon, or opening it again from the Finder or Launchpad (applicationShouldHandleReopen:hasVisibleWindows:). Visible reports whether AppKit counts any of the app's windows as visible; when none is, an app that keeps running with no windows (SetKeepRunning) usually opens its main window again, and an app with hidden windows shows one (Window.Activate). AppKit also brings back a minimized window by itself. Other platforms do not send it: there a second launch is a new process (see radlib's app/instance). Target is nil.
+
+Experimental: new in 2.1. Not yet run on a Mac.
+
+```go
+type ReopenEvent struct {
+    Visible bool
+}
+```
+
+<a name="ReopenEvent.Target"></a>
+### func (ReopenEvent) Target
+
+```go
+func (ReopenEvent) Target() *Window
+```
+
+Target returns nil: the event concerns the app, not one window.
 
 <a name="ResizeEvent"></a>
 ## type ResizeEvent

@@ -246,7 +246,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		}
 		b.app.takePosted()
 		b.tickRepeat()
-		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}
 		if timeout > 0 && !time.Now().Before(deadline) {

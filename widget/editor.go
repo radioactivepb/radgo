@@ -40,6 +40,10 @@ type editor struct {
 	mono     bool
 	readOnly bool
 	maxLen   int
+	// programEdit marks the next replace as a program's edit (replaceKeep):
+	// it applies to a read-only editor. replace clears it on entry, so
+	// OnChange, which replace runs, sees the real readOnly.
+	programEdit bool
 
 	lay     *paraLayout
 	pcache  paraCache
@@ -261,7 +265,9 @@ func (ed *editor) changed() {
 // replace replaces text[a:b] with s, recording undo. It reports whether
 // the text was edited: not when the editor is read-only or nothing changes.
 func (ed *editor) replace(a, b int, s string, kind int) bool {
-	if ed.readOnly {
+	prog := ed.programEdit
+	ed.programEdit = false
+	if ed.readOnly && !prog {
 		return false
 	}
 	if ed.maxLen > 0 {
@@ -334,10 +340,10 @@ func (ed *editor) replaceKeep(a, b int, s string) {
 		return i
 	}
 	// A program's edit, as SetText is: it applies to a read-only editor too.
-	ro := ed.readOnly
-	ed.readOnly = false
+	// The flag, not readOnly, so OnChange sees the real field and a
+	// SetReadOnly called from it is kept (#334).
+	ed.programEdit = true
 	ok := ed.replace(a, b, s, kindNone)
-	ed.readOnly = ro
 	if !ok {
 		return // nothing changed: caret, anchor and undo stay as they were
 	}

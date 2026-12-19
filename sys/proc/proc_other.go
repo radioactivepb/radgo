@@ -25,4 +25,6 @@ func (g *Group) start() error { return fmt.Errorf("proc: start: %w", ErrUnsuppor
 
 func (g *Group) members([]Process) []Process { return nil }
 
+func (g *Group) reaped() {}
+
 func (g *Group) signalGroup(bool) {}

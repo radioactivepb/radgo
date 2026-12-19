@@ -114,8 +114,11 @@ func read(f *libcFuncs, pid int, users userNames) (Process, error) {
 	if !haveTask {
 		r = int32(ffi.Call(f.pidInfo, uintptr(pid), procPidTBSDInfo, 0, uintptr(unsafe.Pointer(&buf[0])), sizeofBSDInfo))
 		if r != sizeofBSDInfo {
-			if err := syscall.Kill(pid, 0); err == nil || errors.Is(err, syscall.EPERM) {
-				return Process{PID: pid, UID: -1}, nil
+			// kill(0, 0) and kill(-n, 0) address process groups, not pid.
+			if pid > 0 {
+				if err := syscall.Kill(pid, 0); err == nil || errors.Is(err, syscall.EPERM) {
+					return Process{PID: pid, UID: -1}, nil
+				}
 			}
 			return Process{}, fmt.Errorf("proc: %d: %w", pid, ErrNotFound)
 		}
@@ -206,6 +209,9 @@ func cwd(pid int) (string, error) {
 // started at p.Start. macOS has no pidfd, so a small window remains
 // between the check and the signal.
 func sendSignal(p Process, force bool) error {
+	if p.PID <= 0 { // kill(0) and kill(-n) signal whole process groups
+		return nil
+	}
 	sig := syscall.SIGTERM
 	if force {
 		sig = syscall.SIGKILL
@@ -224,4 +230,9 @@ func sigErr(pid int, err error) error {
 	return fmt.Errorf("proc: signal %d: %w", pid, err)
 }
 
-func signalCheck(p Process) error { return sigErr(p.PID, syscall.Kill(p.PID, 0)) }
+func signalCheck(p Process) error {
+	if p.PID <= 0 {
+		return fmt.Errorf("proc: signal %d: %w", p.PID, ErrNotFound)
+	}
+	return sigErr(p.PID, syscall.Kill(p.PID, 0))
+}

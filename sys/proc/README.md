@@ -110,7 +110,7 @@ Cwd returns the working directory of the process with the given PID. Reading ano
 func EndTree(ctx context.Context, pid int, grace time.Duration) error
 ```
 
-EndTree ends the process with the given PID and its descendants: it signals them gracefully (see the package doc), waits up to grace for them to end, then forces whatever is left, including descendants started in the meantime, and waits until all are gone. A grace of zero forces at once. It returns nil when every process has ended, or an error wrapping ctx.Err() if ctx ends first (the processes may then still be running). A process that has already ended is not an error.
+EndTree ends the process with the given PID and its descendants: it signals them gracefully (see the package doc), waits up to grace for them to end, then forces whatever is left, including descendants started in the meantime, and waits until all are gone. A grace of zero forces at once. It returns nil when every process has ended, or an error wrapping ctx.Err() if ctx ends first (the processes may then still be running). A process that has already ended is not an error. A PID of zero or less names no process: EndTree returns nil without signalling anything (on Unix, kill(0) and kill(\-n) would address whole process groups).
 
 EndTree checks each process's start time before it signals, so a PID that has been recycled is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
 
@@ -121,7 +121,7 @@ EndTree checks each process's start time before it signals, so a PID that has be
 func WaitExit(ctx context.Context, pid int) error
 ```
 
-WaitExit waits until the process with the given PID has ended (a zombie counts as ended), checking every 50 ms or so, and returns nil; or an error wrapping ctx.Err() if ctx ends first. A process that has already ended returns nil at once. A PID recycled by a new process while WaitExit polls is told apart by its start time. To wait for a child the caller started, prefer exec.Cmd.Wait or Group.Wait, which also collect its exit status.
+WaitExit waits until the process with the given PID has ended (a zombie counts as ended), checking every 50 ms or so, and returns nil; or an error wrapping ctx.Err() if ctx ends first. A process that has already ended returns nil at once, and so does a PID of zero or less. A PID recycled by a new process while WaitExit polls is told apart by its start time. To wait for a child the caller started, prefer exec.Cmd.Wait or Group.Wait, which also collect its exit status.
 
 <a name="Group"></a>
 ## type Group
@@ -232,7 +232,7 @@ PID returns the process ID of the group's head.
 func (g *Group) Stop(ctx context.Context, grace time.Duration) error
 ```
 
-Stop ends the group: it signals every member gracefully (see the package doc), waits up to grace for all to end, then forces those left and waits until every member has ended and the head has been reaped. A grace of zero forces at once. It returns nil when all are gone, or an error wrapping ctx.Err() if ctx ends first. Stopping a group whose processes have all ended returns nil.
+Stop ends the group: it signals every member gracefully (see the package doc), waits up to grace for all to end, then forces those left and waits until every member has ended and the head has been reaped. A grace of zero forces at once. It returns nil when all are gone, or an error wrapping ctx.Err() if ctx ends first. Stopping a group whose processes have all ended returns nil. On Linux and macOS, once the head has been reaped and no process is left in its process group, the group is over for good: Stop and Kill signal nothing, even after the group ID has been reused by an unrelated group.
 
 <a name="Group.Wait"></a>
 ### func (\*Group) Wait
@@ -348,7 +348,7 @@ func main() {
 func Find(pid int) (Process, error)
 ```
 
-Find returns the process with the given PID, or an error matching ErrNotFound.
+Find returns the process with the given PID, or an error matching ErrNotFound. A PID of zero or less is never found.
 
 <a name="List"></a>
 ### func List

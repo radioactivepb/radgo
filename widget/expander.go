@@ -22,6 +22,13 @@ type Expander struct {
 
 	header  *expanderHeader
 	content Widget
+	// reveal is how much of the content the Expander shows, 0 to 1:
+	// 1 when open and 0 when closed, in between while it slides
+	// (Root.Transitions).
+	reveal   float64
+	slide    motion
+	ownClip  bool // the clip setting from before a slide
+	clipping bool // the slide set the clip
 }
 
 // NewExpander returns a closed section titled title showing content
@@ -71,6 +78,13 @@ func (x *Expander) Content() Widget { return x.content }
 // SetContent replaces the content, keeping the open or closed state.
 func (x *Expander) SetContent(w Widget) {
 	open := x.Expanded()
+	x.slide.cancel()
+	if x.clipping {
+		x.clip, x.clipping = x.ownClip, false
+	}
+	if x.content != nil && x.content != w && !open {
+		x.content.WidgetBase().SetHidden(true) // was sliding closed
+	}
 	x.content = w
 	if w == nil {
 		x.SetChildren(x.header)
@@ -89,12 +103,57 @@ func (x *Expander) SetExpanded(open bool) {
 		return
 	}
 	x.header.open = open
-	if x.content != nil {
-		x.content.WidgetBase().SetHidden(!open)
-	}
 	x.header.Invalidate()
 	x.header.accessChanged()
 	x.Relayout()
+	if x.content == nil {
+		x.reveal = 0
+		if open {
+			x.reveal = 1
+		}
+		return
+	}
+	// The content shows at once when opening; when closing it stays
+	// until the slide ends. With Root.Transitions the height slides
+	// between the two, clipping the content.
+	content := x.content
+	if open {
+		content.WidgetBase().SetHidden(false)
+	}
+	from, to := x.reveal, 0.0
+	if open {
+		to = 1
+	}
+	if !x.slide.running() {
+		x.ownClip = x.clip
+	}
+	x.slide.run(&x.Base, transitionLong, EaseInOut, func(v float64) {
+		x.reveal = Lerp(from, to, v)
+		if v < 1 {
+			x.clip, x.clipping = true, true
+		} else {
+			if x.clipping {
+				x.clip, x.clipping = x.ownClip, false
+			}
+			if !open && x.content == content {
+				content.WidgetBase().SetHidden(true)
+			}
+		}
+		x.Relayout()
+	})
+}
+
+// Measure returns the size the Expander wants within c (Widget): the
+// header and the open content, or the part of it shown while it
+// slides open or closed.
+func (x *Expander) Measure(c Constraints) Size {
+	s := x.Flex.Measure(c)
+	if !x.slide.running() || x.content == nil {
+		return s
+	}
+	hh := MeasureChild(x.header, Constraints{MaxW: c.MaxW, MaxH: c.MaxH}).H
+	s.H = hh + max(0, s.H-hh)*clamp(x.reveal, 0, 1)
+	return c.Clamp(s)
 }
 
 // Toggle flips the section as a click would, calling OnToggle.

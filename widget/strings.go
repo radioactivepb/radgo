@@ -142,6 +142,11 @@ type Strings struct {
 	Unmute           string // "Unmute"
 	Volume           string // "Volume"
 
+	// DiffView: its accessible name (when its Label is empty) and the
+	// accessible descriptions of its added and removed lines.
+	Differences string // "Differences"
+	LineAdded   string // "Added"
+	LineRemoved string // "Removed"
 	// SettingsView: the search field's placeholder and name, and the
 	// sidebar's name.
 	SearchSettings     string // "Search settings"
@@ -163,6 +168,34 @@ type Strings struct {
 	PressShortcut     string // "Press a shortcut, or Escape to cancel"
 	ShortcutConflict  string // "(conflict)"
 	ShortcutUsedBy    string // "Also used by"
+
+	// Navigation: a PageStack's back button (also a Wizard's), a
+	// Wizard's other buttons and its step list, and a NavView's
+	// sidebar and the button that collapses it or opens it as a
+	// drawer. Retry is the label of a Wizard's Next button after a
+	// page's work failed.
+	Back             string // "Back"
+	Next             string // "Next"
+	Finish           string // "Finish"
+	Retry            string // "Retry"
+	Steps            string // "Steps"
+	Navigation       string // "Navigation"
+	ToggleNavigation string // "Toggle navigation"
+	// DocumentController: the name of a document never saved, the
+	// "Save changes?" question, its explanation and buttons (Cancel
+	// is the third), the File commands' labels (Actions), and the
+	// titles of the alerts for a file that could not be opened or
+	// saved.
+	Untitled           string // "Untitled"
+	SaveChanges        string // "Save changes?"
+	UnsavedChangesLost string // "Your changes will be lost if you don't save them."
+	DontSave           string // "Don't Save"
+	Save               string // "Save"
+	SaveAs             string // "Save As…"
+	NewDocument        string // "New"
+	OpenDocument       string // "Open…"
+	CouldNotOpen       string // "Could not open the file"
+	CouldNotSave       string // "Could not save the file"
 }
 
 // englishStrings is the default table.
@@ -233,6 +266,9 @@ var englishStrings = Strings{
 	Mute:                 "Mute",
 	Unmute:               "Unmute",
 	Volume:               "Volume",
+	Differences:          "Differences",
+	LineAdded:            "Added",
+	LineRemoved:          "Removed",
 	SearchSettings:       "Search settings",
 	SettingsCategories:   "Categories",
 	FilterShortcuts:      "Filter",
@@ -246,6 +282,23 @@ var englishStrings = Strings{
 	PressShortcut:        "Press a shortcut, or Escape to cancel",
 	ShortcutConflict:     "(conflict)",
 	ShortcutUsedBy:       "Also used by",
+	Back:                 "Back",
+	Next:                 "Next",
+	Finish:               "Finish",
+	Retry:                "Retry",
+	Steps:                "Steps",
+	Navigation:           "Navigation",
+	ToggleNavigation:     "Toggle navigation",
+	Untitled:             "Untitled",
+	SaveChanges:          "Save changes?",
+	UnsavedChangesLost:   "Your changes will be lost if you don't save them.",
+	DontSave:             "Don't Save",
+	Save:                 "Save",
+	SaveAs:               "Save As…",
+	NewDocument:          "New",
+	OpenDocument:         "Open…",
+	CouldNotOpen:         "Could not open the file",
+	CouldNotSave:         "Could not save the file",
 }
 
 // fillStrings returns s with every empty field taken from def. It
@@ -292,6 +345,9 @@ func (r *Root) SetStrings(s Strings) {
 			}
 			return true
 		})
+	}
+	for _, f := range r.stringsHooks {
+		f()
 	}
 	r.relayoutAll()
 }

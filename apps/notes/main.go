@@ -94,6 +94,12 @@ func main() {
 	root := widget.NewRoot(w, theme)
 	a := newApp(root, store, set, setPath)
 	a.openURL = openURL
+
+	// Once the window closes, every step of shutting down is named and,
+	// unless it saves the user's files, bounded (#326).
+	guard := newQuitGuard(quitLimit, os.Exit, log.Printf, os.Getenv(quitDebugEnv) != "")
+	defer guard.finish() // runs last: the deferred closes below are steps
+	a.closing = func() { guard.enter("in the event loop after the window closed", true) }
 	if d, err := openDictionary(set.SpellLanguage, dictionaryDirs()); err == nil {
 		a.setDictionary(d, wordsPath())
 	} else {
@@ -144,7 +150,10 @@ func main() {
 	// bounds its own setup by 5 s when ctx has no deadline.)
 	n, err := notify.New(context.Background(), &notify.Options{AppName: "Notes", AppIcon: "accessories-text-editor", DesktopEntry: appID})
 	if err == nil {
-		defer n.Close()
+		defer func() {
+			guard.enter("closing the notifier", true)
+			n.Close()
+		}()
 		a.notify = func(title, body string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
@@ -162,7 +171,10 @@ func main() {
 			},
 		})
 		if err == nil {
-			defer t.Close()
+			defer func() {
+				guard.enter("removing the tray icon", true)
+				t.Close()
+			}()
 			// Menu clicks reach OnClick only through Poll, and only on
 			// macOS (it is a no-op elsewhere, so no timer there). Poll
 			// from a repeating timer on the UI goroutine; it is
@@ -175,7 +187,10 @@ func main() {
 	}
 
 	if inst != nil {
-		defer inst.Close()
+		defer func() {
+			guard.enter("closing the single-instance socket", true)
+			inst.Close()
+		}()
 		go func() {
 			for msg := range inst.Messages() {
 				m := msg
@@ -195,12 +210,15 @@ func main() {
 	if err := widget.Run(app, root); err != nil {
 		log.Print(err)
 	}
+	guard.enter("saving the open note", false)
 	a.leave()
 	if ww, hh := w.Size(); ww > 0 && hh > 0 {
 		a.set.Width, a.set.Height = ww, hh
 	}
+	guard.enter("saving the settings", false)
 	a.saveSettings()
 	if watcher != nil {
+		guard.enter("closing the folder watcher", true)
 		watcher.Close()
 	}
 }

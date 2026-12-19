@@ -739,7 +739,12 @@ func (buf *x11Buffer) setIdle(c *x11.Conn) {
 }
 
 func (b *x11Backend) newBuffer(w, h int) (*x11Buffer, error) {
-	size := w * h * 4
+	n := int64(w) * int64(h) * 4 // the sides follow X11's 16-bit window sizes, so int64 cannot wrap
+	if w <= 0 || h <= 0 || n > math.MaxInt {
+		// On 386 a 32767 by 32767 buffer wrapped int (#330).
+		return nil, fmt.Errorf("window: a %dx%d framebuffer is too big", w, h)
+	}
+	size := int(n)
 	buf := &x11Buffer{w: w, h: h}
 	if b.shm != nil {
 		f, err := memfd.Create("radui-x11", size)

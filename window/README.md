@@ -1630,8 +1630,9 @@ type Options struct {
     // Windows extends the content over the caption with WM_NCCALCSIZE
     // and answers WM_NCHITTEST (HTCAPTION, HTMAXBUTTON for Snap
     // Layouts, and the top resize edge); macOS uses a full-size content
-    // view with a transparent, titleless title bar and keeps the
-    // traffic-light buttons. It is ignored for popups.
+    // view with a transparent, titleless title bar, keeps the
+    // traffic-light buttons and moves the window only from the drag
+    // areas. It is ignored for popups.
     //
     // Experimental: new in 2.1; checked on Wayland against a fake
     // compositor and on X11 against Xvfb (no window manager, so moves

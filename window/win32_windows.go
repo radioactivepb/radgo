@@ -342,9 +342,16 @@ type winWindow struct {
 
 	cursor    Cursor
 	inContent bool
-	held      []Button
-	lastX     float64
-	lastY     float64
+	// mouseTrack is the TrackMouseEvent leave tracking that is armed: none,
+	// over the client area, or over the non-client area (a custom title
+	// bar's maximize button, which is content to the app). rearmed: a
+	// leave was taken for a move between the two (hoverStays) and no
+	// move has come since.
+	mouseTrack mouseTrack
+	rearmed    bool
+	held       []Button
+	lastX      float64
+	lastY      float64
 
 	fullscreen bool
 	savedStyle uint32
@@ -552,11 +559,17 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		if !ww.inContent {
 			ww.inContent = true
 			kind = PointerEnter
-			win32.TrackMouseEventFor(h, win32.TME_LEAVE, 0)
 		}
+		ww.trackLeave(h, trackClient)
 		b.app.push(PointerEvent{w, kind, x, y, b.mods()})
 		return 0, true
 	case win32.WM_MOUSELEAVE:
+		if ww.mouseTrack == trackClient {
+			ww.mouseTrack = trackNone
+		}
+		if ww.hoverStays(h, trackClient) {
+			return 0, true
+		}
 		ww.inContent = false
 		if len(ww.held) == 0 {
 			b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})

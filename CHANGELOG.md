@@ -5,8 +5,12 @@ All notable changes to radlib-go. Full notes for each release are in `release/vX
 ## Unreleased (v2.1)
 
 - app/build: Builder.App now embeds Windows resources (icon, version information, manifest) in Windows programs by writing zz_appbuild_windows_ARCH.syso into the main package's directory; add it to .gitignore (an untracked file marks the build as modified in its VCS information), or set the new AppSpec.NoWindowsResources to keep the 2.0 behaviour. An AppSpec.Icon func is now also called at 20, 24 and 40 pixels (#495).
-- storage/kv: a bucket that has used the new Bucket.NextSequence is stored in a form kv 2.0 does not read: 2.0 opens the file, but that bucket reports a CorruptError, DeleteBucket on it fails and DB.Check fails for the whole file. Files whose buckets never used NextSequence are unchanged (#499).
+- storage/kv: a bucket that has used the new Bucket.NextSequence is stored in a form kv before 2.0.1 does not read (2.0.1 reads it, #538): 2.0.0 opens the file, but that bucket reports a CorruptError, DeleteBucket on it fails and DB.Check fails for the whole file. Files whose buckets never used NextSequence are unchanged (#499).
 - doc/markdown: with TaskLists, a list item starting with an escaped or entity-written bracket (`\[x] a`, `&#91;x] a`) is no longer read as a task item; it is text, as in cmark-gfm (#514).
+
+## Unreleased (2.0.1)
+
+- `storage/kv`: a file written by kv 2.1 opens again: 2.0.x reads the 16-byte catalog entry of a bucket that used `NextSequence` (root page and sequence) and keeps the sequence when it rewrites the entry, so the file goes back to 2.1 intact (#538).
 
 ## v2.0.0 (2026-12-18)
 

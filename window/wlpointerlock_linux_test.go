@@ -156,7 +156,7 @@ func TestWaylandFakePointerLock(t *testing.T) {
 	s.send(f.get(&f.pointer), 3, uint32(8), uint32(0), uint32(0x110), uint32(1)) // left press
 	var got []Event
 	for i := 0; i < 100 && len(got) < 2; i++ {
-		got = append(got, wlPumpFor(a, 20)...)
+		got = append(got, pointerLockWlPumpFor(a, 20)...)
 	}
 	if len(got) < 2 {
 		t.Fatalf("events %#v, want relative motion and a press", got)
@@ -181,7 +181,7 @@ func TestWaylandFakePointerLock(t *testing.T) {
 		return surfs[len(surfs)-1] != 0
 	})
 	s.send(f.get(&f.rel), 0, uint32(0), uint32(3), fx(1), fx(1), fx(1), fx(1))
-	for _, e := range wlPumpFor(a, 50) {
+	for _, e := range pointerLockWlPumpFor(a, 50) {
 		if _, ok := e.(RelativeMotionEvent); ok {
 			t.Errorf("relative motion after the lock: %+v", e)
 		}
@@ -197,13 +197,13 @@ func TestWaylandFakePointerLock(t *testing.T) {
 	s.send(lock, 0)
 	wlPump(t, a, "locked again", w.PointerLocked)
 	w.UnlockPointer()
-	evs = wlPumpFor(a, 50)
+	evs = pointerLockWlPumpFor(a, 50)
 	if w.PointerLocked() || !pointerLockHasEvent(evs, PointerLockEvent{w, false}) {
 		t.Errorf("UnlockPointer: locked %v, events %#v", w.PointerLocked(), evs)
 	}
 	w.LockPointer()
 	w.UnlockPointer()
-	for _, e := range wlPumpFor(a, 50) {
+	for _, e := range pointerLockWlPumpFor(a, 50) {
 		if _, ok := e.(PointerLockEvent); ok {
 			t.Errorf("event for a lock that never held: %#v", e)
 		}
@@ -212,7 +212,7 @@ func TestWaylandFakePointerLock(t *testing.T) {
 
 	// Hide ends a lock; a hidden window cannot lock.
 	w.LockPointer()
-	wlPumpFor(a, 20)
+	pointerLockWlPumpFor(a, 20)
 	s.send(f.get(&f.lock), 0)
 	wlPump(t, a, "locked before hide", w.PointerLocked)
 	w.Hide()
@@ -272,8 +272,8 @@ func TestWaylandFakeCustomCursor(t *testing.T) {
 	}
 }
 
-// wlPumpFor polls a for about ms milliseconds and returns the events.
-func wlPumpFor(a *App, ms int) []Event {
+// pointerLockWlPumpFor polls a for about ms milliseconds and returns the events.
+func pointerLockWlPumpFor(a *App, ms int) []Event {
 	var evs []Event
 	for range ms / 10 {
 		for e := range a.PollTimeout(10 * 1e6) {

@@ -124,6 +124,11 @@ var stringsDE = Strings{
 	OpenDocument:              "Öffnen …",
 	CouldNotOpen:              "Die Datei konnte nicht geöffnet werden",
 	CouldNotSave:              "Die Datei konnte nicht gespeichert werden",
+	EditCell:                  "Zelle bearbeiten",
+	Hour:                      "Stunde",
+	Minute:                    "Minute",
+	Second:                    "Sekunde",
+	DayPeriod:                 "AM/PM",
 }
 
 var stringsES = Strings{
@@ -229,6 +234,11 @@ var stringsES = Strings{
 	OpenDocument:              "Abrir…",
 	CouldNotOpen:              "No se pudo abrir el archivo",
 	CouldNotSave:              "No se pudo guardar el archivo",
+	EditCell:                  "Editar celda",
+	Hour:                      "Hora",
+	Minute:                    "Minuto",
+	Second:                    "Segundo",
+	DayPeriod:                 "a. m./p. m.",
 }
 
 var stringsFR = Strings{
@@ -334,6 +344,11 @@ var stringsFR = Strings{
 	OpenDocument:              "Ouvrir…",
 	CouldNotOpen:              "Impossible d’ouvrir le fichier",
 	CouldNotSave:              "Impossible d’enregistrer le fichier",
+	EditCell:                  "Modifier la cellule",
+	Hour:                      "Heure",
+	Minute:                    "Minute",
+	Second:                    "Seconde",
+	DayPeriod:                 "AM/PM",
 }
 
 var stringsIT = Strings{
@@ -439,6 +454,11 @@ var stringsIT = Strings{
 	OpenDocument:              "Apri…",
 	CouldNotOpen:              "Impossibile aprire il file",
 	CouldNotSave:              "Impossibile salvare il file",
+	EditCell:                  "Modifica cella",
+	Hour:                      "Ora",
+	Minute:                    "Minuto",
+	Second:                    "Secondo",
+	DayPeriod:                 "AM/PM",
 }
 
 var stringsJA = Strings{
@@ -544,6 +564,11 @@ var stringsJA = Strings{
 	OpenDocument:              "開く…",
 	CouldNotOpen:              "ファイルを開けませんでした",
 	CouldNotSave:              "ファイルを保存できませんでした",
+	EditCell:                  "セルを編集",
+	Hour:                      "時",
+	Minute:                    "分",
+	Second:                    "秒",
+	DayPeriod:                 "午前/午後",
 }
 
 var stringsNL = Strings{
@@ -649,6 +674,11 @@ var stringsNL = Strings{
 	OpenDocument:              "Openen…",
 	CouldNotOpen:              "Kan het bestand niet openen",
 	CouldNotSave:              "Kan het bestand niet opslaan",
+	EditCell:                  "Cel bewerken",
+	Hour:                      "Uur",
+	Minute:                    "Minuut",
+	Second:                    "Seconde",
+	DayPeriod:                 "AM/PM",
 }
 
 var stringsPL = Strings{
@@ -754,6 +784,11 @@ var stringsPL = Strings{
 	OpenDocument:              "Otwórz…",
 	CouldNotOpen:              "Nie można otworzyć pliku",
 	CouldNotSave:              "Nie można zapisać pliku",
+	EditCell:                  "Edytuj komórkę",
+	Hour:                      "Godzina",
+	Minute:                    "Minuta",
+	Second:                    "Sekunda",
+	DayPeriod:                 "AM/PM",
 }
 
 var stringsPT = Strings{
@@ -859,6 +894,11 @@ var stringsPT = Strings{
 	OpenDocument:              "Abrir…",
 	CouldNotOpen:              "Não foi possível abrir o arquivo",
 	CouldNotSave:              "Não foi possível salvar o arquivo",
+	EditCell:                  "Editar célula",
+	Hour:                      "Hora",
+	Minute:                    "Minuto",
+	Second:                    "Segundo",
+	DayPeriod:                 "AM/PM",
 }
 
 var stringsRU = Strings{
@@ -964,6 +1004,11 @@ var stringsRU = Strings{
 	OpenDocument:              "Открыть…",
 	CouldNotOpen:              "Не удалось открыть файл",
 	CouldNotSave:              "Не удалось сохранить файл",
+	EditCell:                  "Изменить ячейку",
+	Hour:                      "Часы",
+	Minute:                    "Минуты",
+	Second:                    "Секунды",
+	DayPeriod:                 "AM/PM",
 }
 
 var stringsZHHans = Strings{
@@ -1069,4 +1114,9 @@ var stringsZHHans = Strings{
 	OpenDocument:              "打开…",
 	CouldNotOpen:              "无法打开文件",
 	CouldNotSave:              "无法保存文件",
+	EditCell:                  "编辑单元格",
+	Hour:                      "小时",
+	Minute:                    "分钟",
+	Second:                    "秒",
+	DayPeriod:                 "上午/下午",
 }

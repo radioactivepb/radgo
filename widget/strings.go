@@ -60,6 +60,9 @@ type Strings struct {
 	// Rename is the accessible name of the inline rename field of a
 	// List or Tree (BeginEdit).
 	Rename string // "Rename"
+	// EditCell is the accessible name of a Table's cell editor in a
+	// column without a Title (Table.OnEdit).
+	EditCell string // "Edit cell"
 
 	// FindBar: the search field's placeholder and name, the replace
 	// field's placeholder (Replace) and name, the buttons and toggles,
@@ -152,6 +155,12 @@ type Strings struct {
 	// LoadingImage names the task an AsyncImage runs to load its
 	// picture (TaskOptions.Name), which a TaskView may show.
 	LoadingImage string // "Loading image"
+
+	// The accessible names of a TimePicker's fields.
+	Hour      string // "Hour"
+	Minute    string // "Minute"
+	Second    string // "Second"
+	DayPeriod string // "AM/PM"
 
 	// An Avatar's accessible description, by status.
 	StatusOnline  string // "Online"
@@ -334,6 +343,11 @@ var englishStrings = Strings{
 	OpenDocument:              "Open…",
 	CouldNotOpen:              "Could not open the file",
 	CouldNotSave:              "Could not save the file",
+	EditCell:                  "Edit cell",
+	Hour:                      "Hour",
+	Minute:                    "Minute",
+	Second:                    "Second",
+	DayPeriod:                 "AM/PM",
 }
 
 // fillStrings returns s with every empty field taken from def. It

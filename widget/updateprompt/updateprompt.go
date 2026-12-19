@@ -7,6 +7,24 @@
 // It is a separate package so that widget does not depend on
 // app/update.
 //
+// With an update.Checker, which keeps its State in the program's
+// settings, Watch runs the scheduled checks and offers what they find,
+// the user's Skip and Later go to the Checker, Install keeps the
+// previous copy for a rollback, and WhatsNew shows the installed
+// release's notes after the restart:
+//
+//	trial := checker.State().Trial // before Start, which may clear it
+//	if errors.Is(checker.Start(), update.ErrRolledBack) {
+//		update.Restart() // into the previous version
+//	}
+//	// ... on the UI goroutine, once the window is up:
+//	checker.Healthy()
+//	updateprompt.WhatsNew(root, trial, updater.Version, nil)
+//	updateprompt.Watch(ctx, root, checker, nil, nil)
+//
+// Without a Checker, check with Updater.Check and offer the release
+// with New:
+//
 //	rel, err := updater.Check(ctx) // off the UI goroutine
 //	// ... then on the UI goroutine (Root.Post):
 //	if err == nil && rel != nil && rel.Version != settings.SkippedVersion {
@@ -25,17 +43,22 @@
 // single-instance locks first: set Options.Restart to do that and then
 // call update.Restart.
 //
-// Checking on a schedule and remembering a skipped version are the
-// app's: Flow reports the choice through OnSkip and OnLater.
+// The user's choices are reported to Options.Checker and through
+// OnSkip and OnLater only when the user makes them (a button, Escape,
+// the banner's close button); the Flow's Skip and Later methods, called
+// by the program, dismiss the flow without reporting.
 //
-// All methods and callbacks run on the UI goroutine.
+// All methods and callbacks run on the UI goroutine, except Watch's
+// checks.
 //
 // # Status
 //
 // Experimental: new in 2.1, the API may change before it is marked
-// stable. The flow is tested with a stand-in for Release.Install; the
-// real download, the swap and Restart are app/update's and are not
-// exercised here. Screen reader output for the dialogs and the banner
+// stable. The flow is tested with a stand-in for Release.Install, and
+// Watch and Checker.Install with a manifest and release served from
+// memory into a temporary directory; Restart and the real network are
+// app/update's and are not exercised here, nor on real Windows or
+// macOS machines. Screen reader output for the dialogs and the banner
 // is Dialog's and Banner's.
 package updateprompt
 
@@ -105,6 +128,7 @@ type Strings struct {
 	ReadyTitle    string // "Update ready"
 	FailedTitle   string // "Update failed"
 	ReleaseNotes  string // "Release notes"
+	WhatsNew      string // "What's new in version %s"
 }
 
 var english = Strings{
@@ -126,23 +150,33 @@ var english = Strings{
 	ReadyTitle:    "Update ready",
 	FailedTitle:   "Update failed",
 	ReleaseNotes:  "Release notes",
+	WhatsNew:      "What's new in version %s",
 }
 
 // Options configures New. A nil *Options means the zero Options.
 type Options struct {
+	// Checker, if set, gets the user's choices: "Skip this version"
+	// calls Checker.Skip and Later (or closing the prompt) calls
+	// Checker.Later, before OnSkip and OnLater. When Install is nil,
+	// the release is installed with Checker.Install, which keeps the
+	// previous version for a rollback and records the trial.
+	Checker *update.Checker
+
 	// OnSkip is called with the release's version when the user picks
-	// "Skip this version". The app should remember it and not offer
-	// that version again.
+	// "Skip this version". Without a Checker the app should remember it
+	// and not offer that version again. Flow.Skip does not call it.
 	OnSkip func(version string)
-	// OnLater is called when the user picks Later or closes the prompt
-	// without installing.
+	// OnLater is called when the user picks Later, Close or Escape, or
+	// closes the banner, without installing. Flow.Later does not call
+	// it.
 	OnLater func()
 	// OnState is called after every change of state.
 	OnState func(State)
 
 	// Install downloads and installs the release, calling progress as
 	// bytes arrive (total 0 or less when unknown). It runs off the UI
-	// goroutine. Nil means the release's Install method.
+	// goroutine. Nil means Checker.Install when Checker is set, else
+	// the release's Install method.
 	Install func(ctx context.Context, progress func(done, total int64)) error
 	// Restart restarts the program into the installed update and
 	// returns only on failure. Nil means update.Restart. Set it to
@@ -207,6 +241,7 @@ func fillStrings(s *Strings) {
 		{&s.Retry, english.Retry}, {&s.Close, english.Close},
 		{&s.DownloadTitle, english.DownloadTitle}, {&s.ReadyTitle, english.ReadyTitle},
 		{&s.FailedTitle, english.FailedTitle}, {&s.ReleaseNotes, english.ReleaseNotes},
+		{&s.WhatsNew, english.WhatsNew},
 	}
 	for _, p := range pairs {
 		if *p.dst == "" {
@@ -270,6 +305,12 @@ func (f *Flow) Install() {
 	}
 	f.err, f.pct = nil, -1
 	install := f.opt.Install
+	if install == nil && f.opt.Checker != nil {
+		c, rel := f.opt.Checker, f.rel
+		install = func(ctx context.Context, progress func(done, total int64)) error {
+			return c.Install(ctx, rel, progress)
+		}
+	}
 	if install == nil {
 		install = f.rel.Install
 	}
@@ -339,31 +380,58 @@ func (f *Flow) Cancel() {
 	}
 }
 
-// Skip dismisses the flow and calls OnSkip with the release's version.
-// It does nothing while Downloading or once Dismissed.
-func (f *Flow) Skip() {
+// Skip dismisses the flow, as "Skip this version" does, but without
+// reporting it: the user's Skip calls Checker.Skip and OnSkip, Skip
+// does not. It does nothing while Downloading or once Dismissed.
+func (f *Flow) Skip() { f.skip(false) }
+
+// skip is Skip; user reports the choice to Checker and OnSkip.
+func (f *Flow) skip(user bool) {
 	if f.state == Downloading || f.state == Dismissed {
 		return
 	}
 	f.setState(Dismissed)
+	if !user {
+		return
+	}
+	if f.opt.Checker != nil {
+		f.opt.Checker.Skip(f.rel.Version)
+	}
 	if f.opt.OnSkip != nil {
 		f.opt.OnSkip(f.rel.Version)
 	}
 }
 
-// Later dismisses the flow and calls OnLater. While Downloading it
-// cancels the download first. An update already installed (Ready)
-// stays installed and takes effect at the next start.
-func (f *Flow) Later() {
+// userSkip is the user's "Skip this version".
+func (f *Flow) userSkip() { f.skip(true) }
+
+// Later dismisses the flow, as the Later button does, but without
+// reporting it: the user's Later calls Checker.Later and OnLater, Later
+// does not. While Downloading it cancels the download first. An update
+// already installed (Ready) stays installed and takes effect at the
+// next start.
+func (f *Flow) Later() { f.later(false) }
+
+// later is Later; user reports the choice to Checker and OnLater.
+func (f *Flow) later(user bool) {
 	if f.state == Dismissed {
 		return
 	}
 	f.Cancel()
 	f.setState(Dismissed)
+	if !user {
+		return
+	}
+	if f.opt.Checker != nil {
+		f.opt.Checker.Later()
+	}
 	if f.opt.OnLater != nil {
 		f.opt.OnLater()
 	}
 }
+
+// userLater is the user's Later, Close, Escape or banner close.
+func (f *Flow) userLater() { f.later(true) }
 
 // Restart restarts the program into the installed update, in state
 // Ready; in other states it does nothing and returns nil. It returns
@@ -404,7 +472,7 @@ func (f *Flow) setState(s State) {
 func (f *Flow) Banner() *widget.Banner {
 	if f.banner == nil {
 		f.banner = widget.NewBanner(widget.BannerInfo, "")
-		f.banner.OnClose = f.Later
+		f.banner.OnClose = f.userLater
 		f.updateBanner()
 	}
 	return f.banner
@@ -424,7 +492,7 @@ func (f *Flow) updateBanner() {
 	switch f.state {
 	case Available:
 		b.AddAction(f.str.Install, f.Install).Kind = widget.ButtonPrimary
-		b.AddAction(f.str.Skip, f.Skip)
+		b.AddAction(f.str.Skip, f.userSkip)
 	case Downloading:
 		b.AddAction(f.str.Cancel, f.Cancel)
 	case Ready:
@@ -473,18 +541,11 @@ func (f *Flow) updateDialog() {
 	case Available:
 		body := widget.Column(msg).WithGap(12)
 		if f.rel.Notes != "" {
-			h := f.opt.NotesHeight
-			if h <= 0 {
-				h = DefaultNotesHeight
-			}
-			notes := widget.NewParagraph(f.rel.Notes)
-			sv := widget.NewScrollView(notes)
-			sv.MaxH = h
-			body.Add(widget.NewLabel(f.str.ReleaseNotes), sv)
+			body.Add(widget.NewLabel(f.str.ReleaseNotes), notesView(f.rel.Notes, f.opt.NotesHeight))
 		}
 		d = widget.NewDialog(f.str.Title, body)
-		d.AddButton(f.str.Skip, widget.ButtonNormal, f.dialogAction(f.Skip))
-		d.AddButton(f.str.Later, widget.ButtonNormal, f.dialogAction(f.Later))
+		d.AddButton(f.str.Skip, widget.ButtonNormal, f.dialogAction(f.userSkip))
+		d.AddButton(f.str.Later, widget.ButtonNormal, f.dialogAction(f.userLater))
 		d.AddButton(f.str.Install, widget.ButtonPrimary, f.dialogAction(f.Install))
 	case Downloading:
 		f.label = msg
@@ -493,11 +554,11 @@ func (f *Flow) updateDialog() {
 		d.AddButton(f.str.Cancel, widget.ButtonNormal, f.dialogAction(f.Cancel))
 	case Ready:
 		d = widget.NewDialog(f.str.ReadyTitle, msg)
-		d.AddButton(f.str.Later, widget.ButtonNormal, f.dialogAction(f.Later))
+		d.AddButton(f.str.Later, widget.ButtonNormal, f.dialogAction(f.userLater))
 		d.AddButton(f.str.Restart, widget.ButtonPrimary, f.dialogAction(func() { f.Restart() }))
 	case Failed:
 		d = widget.NewDialog(f.str.FailedTitle, msg)
-		d.AddButton(f.str.Close, widget.ButtonNormal, f.dialogAction(f.Later))
+		d.AddButton(f.str.Close, widget.ButtonNormal, f.dialogAction(f.userLater))
 		if !errors.Is(f.err, update.ErrManaged) {
 			d.AddButton(f.str.Retry, widget.ButtonPrimary, f.dialogAction(f.Install))
 		}
@@ -508,7 +569,7 @@ func (f *Flow) updateDialog() {
 	if f.state == Downloading {
 		d.OnCancel = f.Cancel
 	} else {
-		d.OnCancel = f.Later
+		d.OnCancel = f.userLater
 	}
 	f.dlg = d
 	f.root.ShowDialog(d)

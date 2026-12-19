@@ -2,6 +2,7 @@ package widget_test
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
@@ -45,4 +46,26 @@ func ExampleLerpRect() {
 	fmt.Printf("%+v\n", widget.LerpRect(from, to, 0.5))
 	// Output:
 	// {X:0 Y:20 W:80 H:20}
+}
+
+// An app's own animation that honours the desktop's reduce-motion
+// setting: a pulsing badge that holds still when motion is reduced.
+// (Tween and the built-in transitions do this by themselves.) An app
+// with a "Reduce motion" setting of its own sets Root.ReduceMotion.
+func ExampleRoot_ReducedMotion() {
+	var root *widget.Root   // the window's root
+	var badge *widget.Label // the badge to pulse
+	pulse := func() {
+		if root.ReducedMotion() {
+			return
+		}
+		start := time.Now()
+		root.Animate(func(now time.Time) bool {
+			t := now.Sub(start).Seconds()
+			badge.Color = widget.Mix(root.Theme().Accent, root.Theme().Text, (1+math.Sin(t*4))/2)
+			badge.Invalidate()
+			return !root.ReducedMotion() && t < 3
+		})
+	}
+	_ = pulse
 }

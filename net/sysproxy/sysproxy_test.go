@@ -45,6 +45,25 @@ func TestSysproxyProxyURL(t *testing.T) {
 	}
 }
 
+// TestSysproxyRequestURL checks the URL handed to the portal and WinHTTP
+// for PAC evaluation (#554): https and wss keep only scheme, host and
+// port; other schemes keep path and query but never user info or
+// fragment.
+func TestSysproxyRequestURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://api.example.com/v1/reset/SECRETPATH?access_token=SECRETTOKEN#frag": "https://api.example.com/",
+		"https://u:p@api.example.com:8443/x?y":                                      "https://api.example.com:8443/",
+		"HTTPS://h.example":                                                         "https://h.example/",
+		"wss://[::1]:9000/socket?t=1":                                               "wss://[::1]:9000/",
+		"http://user:pw@site.example/x?q#frag":                                      "http://site.example/x?q",
+		"ws://site.example/s?q":                                                     "ws://site.example/s?q",
+	} {
+		if got := requestURL(sysproxyURL(t, in)); got != want {
+			t.Errorf("requestURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSysproxyBypass(t *testing.T) {
 	b := parseBypass("example.com, .sub.org;*.corp 10.0.0.0/8\t<local>;wild*.net;host.io:8443;http://scheme.dev;[fd00::1]")
 	for _, c := range []struct {

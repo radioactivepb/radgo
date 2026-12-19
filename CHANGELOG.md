@@ -2,6 +2,10 @@
 
 All notable changes to radui-go. Full notes for each release are in `release/vX.Y.Z-notes.md`. Versions follow semantic versioning; the tag is `vX.Y.Z`.
 
+## Unreleased (2.0.1)
+
+- Tests: the Wayland end-to-end tests run again with the README command (`WAYLAND_DISPLAY=wayland-1` under `IsolatedMain`), and the sway-only checks ask the compositor behind the socket instead of matching the name `wayland-1` (#288).
+
 ## v2.0.0 (2026-12-18)
 
 Module path is now `git.radon.win/radon/radui-go/v2`. Requires `git.radon.win/radon/radlib-go/v2` v2.0.0. Locked API breaks: #97 (`Tree.Label` removed, use `RowLabel`), #119 (radlib-go/v2 types), #120 (`Grid.Grow` renamed `ColGrow`), #121 (`NewDialog` takes no buttons). Adds `widget.CommandPalette` (#118), `TabBar` drag reorder (#117) and `SpinBox` locale input (#123); includes everything in v1.2.0 and v1.3.0, the 2.0 bug hunts and the Dec 18 bug dive (#253-#266). Smoke kit passed on Windows 11 x86_64 and macOS arm64; Windows 11 arm64, Fedora KDE and Raspberry Pi 5 were not run before the tag (Josh's call), and fixes ship as 2.0.x. See [release/v2.0.0-notes.md](release/v2.0.0-notes.md).

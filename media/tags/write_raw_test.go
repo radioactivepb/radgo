@@ -2,6 +2,7 @@ package tags
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"testing"
 )
@@ -29,6 +30,11 @@ func TestTagsWriteRawValues(t *testing.T) {
 		}
 		if bytes.Contains(b, []byte("\uFFFD")) {
 			t.Error("U+FFFD written")
+		}
+		// Both LYRICIST values show as the same Field; they are matched
+		// to the stored bytes in file order.
+		if i, j := bytes.Index(b, []byte("LYRICIST=Bj\xf6rk")), bytes.Index(b, []byte("LYRICIST=Bj\xfcrk")); i < 0 || j < i {
+			t.Errorf("LYRICIST values out of file order (%d, %d)", i, j)
 		}
 		// A changed value is written as given; a removed one goes.
 		tg = tagsMust(tagsRead(t, b, nil))
@@ -92,4 +98,32 @@ func TestTagsWriteRawValues(t *testing.T) {
 			t.Error("©lyr not written back")
 		}
 	})
+}
+
+// TestTagsWriteVorbisEmptyAmplify: Vorbis comments with no value, which
+// Write keeps (#575), count against Limits.MaxFields, so a block of
+// many tiny "A=" comments cannot make Write hold one string per comment.
+func TestTagsWriteVorbisEmptyAmplify(t *testing.T) {
+	const K = 1 << 20
+	kv := make([]string, K+1)
+	kv[0] = "TITLE=x"
+	for i := 1; i <= K; i++ {
+		kv[i] = "A="
+	}
+	in := tagsWriteFLAC(t, tagsVorbisComments(kv...))
+	tg := tagsMust(tagsRead(t, in, nil))
+	tg.Title = "y"
+	var err error
+	total, live := tagsAllocated(func() { _, err = tagsWrite(t, in, tg, nil) })
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Write: %v, want ErrTooLarge", err)
+	}
+	if live > 4*int64(len(in)) || total > 16*int64(len(in)) {
+		t.Errorf("Write keeps %d bytes (allocates %d) for a %d-byte file", live, total, len(in))
+	}
+	// Within the limit they are kept.
+	b, err := tagsWrite(t, tagsWriteFLAC(t, tagsVorbisComments(kv[:100]...)), tg, nil)
+	if err != nil || bytes.Count(b, []byte("\x02\x00\x00\x00A=")) != 99 {
+		t.Errorf("empty comments not kept within the limit: %v", err)
+	}
 }

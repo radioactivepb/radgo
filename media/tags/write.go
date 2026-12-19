@@ -218,6 +218,8 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 // text items with no value (empty or only NULs), of which Read makes
 // no Field, are kept as stored; a Vorbis one goes after the other
 // comments, and is dropped when a new value with its key is written.
+// Such Vorbis comments count against WriteOptions.Limits.MaxFields
+// together with the fields.
 //
 // Write returns the errors Read does for a file it cannot parse;
 // ErrFormat also for a tag Read could only partly parse (an ID3v2

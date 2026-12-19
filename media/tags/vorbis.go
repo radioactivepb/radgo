@@ -88,6 +88,12 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 			return err
 		}
 		if s.lay != nil && strings.TrimRight(val, "\x00") == "" {
+			// Kept by Write, so counted as a field: many tiny "A="
+			// comments must not cost a string each without bound.
+			if s.nfields >= s.opt.MaxFields {
+				return fmt.Errorf("%w: more than %d fields", ErrTooLarge, s.opt.MaxFields)
+			}
+			s.nfields++
 			s.lay.vorbisEmpty = append(s.lay.vorbisEmpty, kv)
 		}
 		val = strings.ToValidUTF8(val, "\uFFFD")

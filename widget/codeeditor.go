@@ -86,9 +86,6 @@ type LazyStyler interface {
 // caret and its match are boxed (MatchingBracket), and GoToLine and
 // ShowGoToLine move to a line. Offsets convert to a language server's
 // UTF-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits.
-// These are Experimental: not yet checked against a real language
-// server, and the list in its own popup window is untested on real
-// desktops.
 //
 // Not supported: code folding, a minimap, go to definition, hover
 // documentation beyond tips, multiple cursors, soft wrapping, and

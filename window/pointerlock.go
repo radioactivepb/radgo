@@ -104,11 +104,6 @@ type pointerLocker interface {
 // a small window near the edge). Devices that report absolute positions, such as
 // the virtual tablet of many virtual machines, give unusable motion on
 // X11 and are not locked by most Wayland compositors.
-//
-// Experimental: new in 2.1; checked on Wayland against a fake
-// compositor and headless sway 1.9 with a virtual pointer, and on X11
-// against Xvfb with XTEST (no window manager); Windows, macOS, other
-// compositors, window managers and real mice are untested.
 func (w *Window) LockPointer() bool {
 	if w.closed || w.parent != nil || w.hidden || w.be == nil {
 		return false
@@ -120,8 +115,6 @@ func (w *Window) LockPointer() bool {
 // UnlockPointer ends the window's pointer lock, or a request for one
 // that has not taken effect yet. A PointerLockEvent follows if the lock
 // held. It does nothing when there is no lock.
-//
-// Experimental: as for LockPointer.
 func (w *Window) UnlockPointer() {
 	if w.closed || w.be == nil {
 		return
@@ -133,8 +126,6 @@ func (w *Window) UnlockPointer() {
 
 // PointerLocked reports whether the window's pointer lock holds now
 // (between the PointerLockEvents that say it began and ended).
-//
-// Experimental: as for LockPointer.
 func (w *Window) PointerLocked() bool {
 	if w.closed || w.be == nil {
 		return false
@@ -193,10 +184,6 @@ var (
 // RENDER (without RENDER it shows CursorDefault); Windows makes a cursor with
 // CreateIconIndirect at the window's scale; macOS makes an NSCursor
 // whose NSImage is img's size in points.
-//
-// Experimental: new in 2.1; checked on Wayland against a fake
-// compositor and headless sway (no protocol error; nothing looked at
-// the pixels) and on X11 against Xvfb; Windows and macOS are untested.
 func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error) {
 	if a.err != nil {
 		return 0, a.err
@@ -251,8 +238,6 @@ func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error) {
 // later NewCursor (after the other free values have been), so drop
 // every copy of it. Standard cursors and
 // values NewCursor did not return are ignored.
-//
-// Experimental: as for NewCursor.
 func (a *App) ReleaseCursor(c Cursor) {
 	if _, ok := a.customCursor(c); !ok {
 		return

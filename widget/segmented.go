@@ -34,10 +34,6 @@ import (
 //
 // Make one with NewSegmentedControl; a SegmentedControl literal is not
 // focusable and has no segments.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop; its look may still change.
 type SegmentedControl struct {
 	Base
 	// OnChange, if set, is called with the index of the segment the user

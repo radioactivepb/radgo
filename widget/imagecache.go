@@ -89,9 +89,6 @@ type ImageCacheOptions struct {
 //
 // Its methods may be called from any goroutine. Make one with
 // NewImageCache; the zero ImageCache is not usable.
-//
-// Status: experimental (2.1). Tested with in-memory and file sources
-// only, not yet in a real app.
 type ImageCache struct {
 	open      func(ctx context.Context, src any) (io.ReadCloser, error)
 	maxBytes  int64

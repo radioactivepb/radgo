@@ -39,10 +39,6 @@ const maxScreenCoord = 1 << 14
 // and later, for the resize border) includes it, so a window at the
 // left edge of a monitor may report a slightly negative x. Pass the
 // value back to SetScreenPosition unchanged to put the window back.
-//
-// Experimental: checked on X11 (Xvfb without a window manager); the
-// Windows and macOS code builds but is untested on real machines, as is
-// X11 under a reparenting window manager.
 func (w *Window) ScreenPosition() (x, y int, ok bool) {
 	if w.closed || w.parent != nil || w.hidden || w.be == nil {
 		return 0, 0, false
@@ -70,8 +66,6 @@ func (w *Window) ScreenPosition() (x, y int, ok bool) {
 // Package widget's StateKeeper uses it to put a window back where it
 // was, naming the monitor; most apps should leave window placement to
 // the desktop.
-//
-// Experimental: see ScreenPosition.
 func (w *Window) SetScreenPosition(x, y int) bool {
 	sp := w.screenPositionerFor(x, y)
 	return sp != nil && sp.setScreenPosition(x, y)

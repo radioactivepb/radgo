@@ -43,9 +43,6 @@ import (
 // It is a Flex: Gap, Padding, Background and Justify work, and
 // SetChildren and Add keep the window buttons at the end. The close
 // button calls Root.Close, so OnClose is asked first.
-//
-// Experimental: new in 2.1; as window.Options.CustomTitleBar, untested
-// on Windows, macOS and real compositors and window managers.
 type TitleBar struct {
 	Flex
 	// Divider draws a line along the bottom edge. NewTitleBar turns it

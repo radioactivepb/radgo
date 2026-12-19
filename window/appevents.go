@@ -7,13 +7,9 @@ package window
 // closed: what macOS apps do, and what an app with a tray icon does on
 // every platform. Such an app ends its loop itself: on a QuitEvent, a
 // tray menu's Quit item, or its own condition.
-//
-// Experimental: new in 2.1.
 func (a *App) SetKeepRunning(on bool) { a.keep.Store(on) }
 
 // KeepRunning reports what SetKeepRunning last set.
-//
-// Experimental: new in 2.1.
 func (a *App) KeepRunning() bool { return a.keep.Load() }
 
 // ReopenEvent means the user asked the running app to come forward:
@@ -26,8 +22,6 @@ func (a *App) KeepRunning() bool { return a.keep.Load() }
 // minimized window by itself. Other platforms do not send it: there a
 // second launch is a new process (see radlib's app/instance). Target is
 // nil.
-//
-// Experimental: new in 2.1. Not yet run on a Mac.
 type ReopenEvent struct {
 	Visible bool
 }
@@ -47,8 +41,6 @@ func (ReopenEvent) Target() *Window { return nil }
 // Quit from the Dock icon's menu, and the system's quit at log out, go
 // through -[NSApplication terminate:], which ends the process at once,
 // without this event; that is unchanged.
-//
-// Experimental: new in 2.1. Not yet run on a Mac.
 type QuitEvent struct{}
 
 // Target returns nil: the event concerns the app, not one window.

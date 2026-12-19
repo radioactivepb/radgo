@@ -1961,8 +1961,6 @@ DecodeAnimation decodes an animated GIF, APNG or WebP for Image.SetAnimation, us
 
 It does not touch the widget tree, so it may run on any goroutine (decode in the background, then call SetAnimation through Root.Post).
 
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop.
-
 <details><summary>Example</summary>
 <p>
 
@@ -2113,8 +2111,6 @@ func Lerp(a, b, t float64) float64
 
 Lerp returns the value t of the way from a to b: a at 0, b at 1. t is not clamped, so an overshooting Easing carries past b.
 
-Experimental (2.1): may change in a minor release.
-
 <a name="LerpRect"></a>
 ## func LerpRect
 
@@ -2123,8 +2119,6 @@ func LerpRect(a, b gfx.Rect, t float64) gfx.Rect
 ```
 
 LerpRect returns the rectangle t of the way from a to b, each edge moved with Lerp. A size that would go below zero is zero. Mix does the same for colours.
-
-Experimental (2.1): may change in a minor release.
 
 <details><summary>Example</summary>
 <p>
@@ -2403,8 +2397,6 @@ func SyncMenuItems(items []*MenuItem)
 ```
 
 SyncMenuItems sets the fields of the items that show an action (made by Action.MenuItem), in items and their submenus, from their actions again, as radui's own menus do each time they show them. Code that shows items outside those menus calls it before it reads them: the tray glue in widget/tray does, before each look at its menu. Other items are left as they are; nil items are skipped. Call it on the UI goroutine.
-
-Experimental: new in 2.1.
 
 <a name="UpdateUndo"></a>
 ## func UpdateUndo
@@ -3152,8 +3144,6 @@ Every window opened through the App gets the App's theme and locale (SetTheme an
 
 An App is not safe for concurrent use: call its methods on the UI goroutine (in build, a callback, or a function given to Root.Post).
 
-Experimental: new in 2.1.
-
 ```go
 type App struct {
     // contains filtered or unexported fields
@@ -3168,8 +3158,6 @@ func (a *App) Active() *Root
 ```
 
 Active returns the Root of the window that last had the keyboard among the open ones, or else the one opened last; nil when no window is open. To bring a window to the front, call Activate on its window: r.Window().Activate("").
-
-Experimental: new in 2.1.
 
 <a name="App.OpenWindow"></a>
 ### func (\*App) OpenWindow
@@ -3239,8 +3227,6 @@ func (a *App) Quit()
 
 Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed. Functions posted to the Roots and not yet run when RunApp returns never run, and tasks still running are cancelled.
 
-Experimental: new in 2.1.
-
 <a name="App.Roots"></a>
 ### func (\*App) Roots
 
@@ -3249,8 +3235,6 @@ func (a *App) Roots() []*Root
 ```
 
 Roots returns the Roots of the App's open windows, in the order they were opened. The slice is the caller's.
-
-Experimental: new in 2.1.
 
 <a name="App.SetFollowSystem"></a>
 ### func (\*App) SetFollowSystem
@@ -3261,8 +3245,6 @@ func (a *App) SetFollowSystem(on bool)
 
 SetFollowSystem turns Root.FollowSystem on or off in every open window and in those opened from now on (AppOptions.NoFollowSystem sets it at the start). An app that lets the user pick a scheme turns it off before SetTheme, or the desktop's scheme replaces the pick.
 
-Experimental: new in 2.1.
-
 <a name="App.SetLocale"></a>
 ### func (\*App) SetLocale
 
@@ -3272,8 +3254,6 @@ func (a *App) SetLocale(t locale.Tag)
 
 SetLocale makes t the locale of every open window (Root.SetLocale) and of those opened from now on. Until it is called each window uses the environment's locale.
 
-Experimental: new in 2.1.
-
 <a name="App.SetTheme"></a>
 ### func (\*App) SetTheme
 
@@ -3282,8 +3262,6 @@ func (a *App) SetTheme(t *Theme)
 ```
 
 SetTheme makes t the App's theme and calls SetTheme(t) on the Root of every open window. A nil t does nothing.
-
-Experimental: new in 2.1.
 
 <details><summary>Example</summary>
 <p>
@@ -3341,8 +3319,6 @@ func (a *App) Theme() *Theme
 
 Theme returns the theme windows opened from now on start with: the one RunApp made or was given, or the last SetTheme's. A window that follows the desktop (Root.FollowSystem) shows that theme with the desktop's scheme and accent, so a Root's Theme may differ from it.
 
-Experimental: new in 2.1.
-
 <a name="AppOptions"></a>
 ## type AppOptions
 
@@ -3394,8 +3370,6 @@ type AppOptions struct {
     // shown and raised with the message's activation token
     // (Window.Activate). Where app/instance
     // cannot lock (Windows, for now), the app runs without it.
-    //
-    // Experimental: new in 2.1.
     SingleInstance bool
     // OnOpen receives what a later launch sent (SingleInstance), on the
     // UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
@@ -3405,8 +3379,6 @@ type AppOptions struct {
     // window; a nil
     // OnOpen raises it for every message. After it returns the sender
     // gets an empty reply, unless OnOpen answered with m.Reply.
-    //
-    // Experimental: new in 2.1.
     OnOpen func(r *Root, m *instance.Message) (raise bool)
 
     // LastWindow says whether RunApp returns when the app's last
@@ -3416,9 +3388,6 @@ type AppOptions struct {
     // with a tray icon does. An app that keeps running ends with
     // App.Quit, ctx, or Quit in the macOS app menu once every window
     // has closed (see window.QuitEvent).
-    //
-    // Experimental: new in 2.1. The macOS behaviour has not yet run on
-    // a Mac.
     LastWindow LastWindowPolicy
     // OnReopen is called on the UI goroutine when the user asks the
     // running app to come forward: on macOS, a click on its Dock icon
@@ -3428,8 +3397,6 @@ type AppOptions struct {
     // and raise the active one (App.Active), or, when no window is
     // open, open a new one as RunApp opened the first, with Window and
     // build. Other platforms do not report reopens.
-    //
-    // Experimental: new in 2.1. Not yet run on a Mac.
     OnReopen func(a *App, visible bool)
 }
 ```
@@ -3491,8 +3458,6 @@ The load starts when the image is first painted, so an image that is never on sc
 An AsyncImage does not size itself from its picture, which is not known until it is loaded (and a size that changes as pictures arrive would move the layout): it measures as small as its constraints allow, so give it a size with MinW and MinH (and MaxW, MaxH), or put it where its container stretches it.
 
 Use it on the UI goroutine. The zero AsyncImage is usable and shows its placeholder until SetSource.
-
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
 
 ```go
 type AsyncImage struct {
@@ -3654,15 +3619,13 @@ type Attacher interface {
 
 Avatar is a round picture of a person or account, for chat and account lists: the person's image when it has one, else their initials on a colour picked from their name, so the same name always gets the same colour. An optional status dot at the bottom end corner shows presence (online, away, busy, offline). An avatar takes no input and no focus.
 
-The image is scaled down once to the size it is shown at (and again when that size or the window's scale changes) and cropped to a circle, centred, filling it. SetImage takes an already decoded image: decode and size limits are the caller's, as for Image.
+The image is scaled down once to the size it is shown at (and again when that size or the window's scale changes) and cropped to a circle, centred, filling it. SetImage takes an already decoded image: decode and size limits are the caller's, as for Image. Loading the image in the background is \#227's async Image, not part of Avatar.
 
 The circle keeps its size, centred, when its container stretches it, and shrinks to fit a smaller rectangle. In a right\-to\-left layout the status dot sits at the bottom left.
 
 Assistive technologies see an image named by Base.Label or, if that is empty, by the name, described by the status ("Online").
 
 The zero Avatar is usable: an empty circle of DefaultAvatarSize until SetName or SetImage gives it something to show.
-
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change. Loading the image in the background is \#227's async Image, not part of Avatar.
 
 ```go
 type Avatar struct {
@@ -5927,7 +5890,7 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. These are Experimental: not yet checked against a real language server, and the list in its own popup window is untested on real desktops.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits.
 
 Not supported: code folding, a minimap, go to definition, hover documentation beyond tips, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
@@ -7852,8 +7815,6 @@ Not supported yet: a three\-way merge view, expanding the unchanged lines betwee
 
 Use a DiffView from the UI goroutine. Make one with NewDiffView; the zero DiffView is not usable.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
-
 ```go
 type DiffView struct {
     Base
@@ -8502,9 +8463,9 @@ root.AddActions(doc.Actions()...)
 
 The app tells it about edits with SetModified, or by SetUndoStack. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
 
-Use it on the UI goroutine. Make one with NewDocumentController; the zero DocumentController is not usable.
+The window shows the modified state only in its title; the macOS close button's edited dot is not set.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with a fake file dialog), not yet in an application on a desktop. The window shows the modified state only in its title; the macOS close button's edited dot is not set yet.
+Use it on the UI goroutine. Make one with NewDocumentController; the zero DocumentController is not usable.
 
 ```go
 type DocumentController struct {
@@ -8777,8 +8738,6 @@ Drag is a drag and drop of items between widgets: rows of a List, Table or Tree,
 A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver).
 
 A drag that comes from another application is a Drag too, with no Source and no Items: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
-
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with a fake host); handing the drag to the desktop has not been tried on a real desktop yet.
 
 ```go
 type Drag struct {
@@ -9273,8 +9232,6 @@ SelectedItem returns the chosen option's value and true, or the zero T and false
 
 Easing shapes an animation's progress: it maps the share of the duration gone, t in [0, 1], to how far the animated value has got, with Easing(0) = 0 and Easing(1) = 1. Values in between may leave [0, 1] (an overshoot). Linear, EaseIn, EaseOut and EaseInOut are Easings; CubicBezier makes others.
 
-Experimental (2.1): may change in a minor release.
-
 ```go
 type Easing func(t float64) float64
 ```
@@ -9628,9 +9585,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, any DocView) gets no replacement field.
 
-The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string.
-
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader; the count is a plain label, not announced when it changes.
+The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
 Make one with NewFindBar; the zero FindBar is not usable.
 
@@ -10163,8 +10118,6 @@ type FrameCopier interface {
 
 FrameInfo describes a frame the Root painted (Root.OnFrame).
 
-Experimental: new in 2.1.
-
 ```go
 type FrameInfo struct {
     // Start is when Frame began, and Duration how long it took up to
@@ -10283,8 +10236,6 @@ SetSections groups the tiles under headers, as a photo manager groups photos by 
 In a right\-to\-left layout (Base.Direction) the first tile is at the top right, the rows fill towards the left, Left and Right follow what is on screen, and the scroll bar is at the left. Icons are not flipped. A PaintTile callback can ask Painter.Direction.
 
 Make one with NewGridView; the zero GridView is not usable.
-
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop.
 
 ```go
 type GridView struct {
@@ -11200,8 +11151,6 @@ Frames advance only while the Image is painted: when it, or a widget around it, 
 
 The Image reads a's frames while it plays; a must not change afterwards. SetImage or another SetAnimation ends it. A single\-frame animation is shown as a still picture.
 
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop.
-
 <details><summary>Example</summary>
 <p>
 
@@ -11289,8 +11238,6 @@ ImageCache loads pictures, decodes them, turns them upright by their EXIF orient
 It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most min(GOMAXPROCS, 4) pictures are read and decoded at once (a slow Open, such as a download, holds one of those slots while it runs).
 
 Its methods may be called from any goroutine. Make one with NewImageCache; the zero ImageCache is not usable.
-
-Status: experimental (2.1). Tested with in\-memory and file sources only, not yet in a real app.
 
 ```go
 type ImageCache struct {
@@ -11972,8 +11919,6 @@ ThemeChanged drops the cached text layout.
 ## type LastWindowPolicy
 
 LastWindowPolicy is what RunApp does when the last window closes; see AppOptions.LastWindow.
-
-Experimental: new in 2.1.
 
 ```go
 type LastWindowPolicy uint8
@@ -12702,8 +12647,6 @@ Selection, the keyboard, reordering and accessibility work as in an equal\-heigh
 
 Switching keeps the row at the view's top and redraws every row, as Refresh does.
 
-Experimental: variable heights are new in 2.1 and have been tested only in the package's tests (offscreen, with the test fonts), not yet in an application on a desktop; details of where the view lands may still change.
-
 <details><summary>Example</summary>
 <p>
 
@@ -13352,8 +13295,6 @@ Assistive technologies see the sidebar as a list (named by Strings.Navigation, o
 
 Make one with NewNavView; the zero NavView is not usable.
 
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
-
 ```go
 type NavView struct {
     Base
@@ -13672,8 +13613,6 @@ When the keyboard focus is inside the stack, Push moves it to the new page's fir
 Assistive technologies see a group named by the top page's title; the back button is named by the Root's Strings.Back.
 
 Make one with NewPageStack; the zero PageStack is not usable.
-
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
 
 ```go
 type PageStack struct {
@@ -14138,8 +14077,6 @@ A collapsed pane takes no room and its widget is hidden; its divider stays, so i
 In a right\-to\-left layout (Base.Direction) a Horizontal Panes is the mirror image: the first pane is at the right.
 
 Make one with NewPanes; the zero Panes has no panes.
-
-Status: experimental (new in 2.1); dragging, keys and the accessible value are tested with a stand\-in window only, not yet on a real desktop.
 
 ```go
 type Panes struct {
@@ -14804,15 +14741,11 @@ type Root struct {
     // before; the state they report (Tabs.Selected, Expander.Expanded)
     // changes at once either way. Root.Tween is the helper for an app's
     // own animations.
-    //
-    // Experimental (2.1): may change in a minor release.
     Transitions bool
     // ReduceMotion keeps animation to a minimum whatever the desktop
     // says: an app's own "Reduce motion" setting. The desktop's request
     // (window.AppearanceEvent.ReduceMotion) applies whether or not this
     // is set, and whether or not FollowSystem is on. See ReducedMotion.
-    //
-    // Experimental (2.1): may change in a minor release.
     ReduceMotion bool
 
     // OnKey sees key events no widget consumed. Return true to stop
@@ -14833,8 +14766,6 @@ type Root struct {
     // after presenting it: for profilers and debugging tools such as
     // widget/inspect. A tool that sets it keeps the old value and calls
     // it too. Frames of popup windows are not reported.
-    //
-    // Experimental: new in 2.1.
     OnFrame func(FrameInfo)
     // contains filtered or unexported fields
 }
@@ -15020,8 +14951,6 @@ func (r *Root) App() *App
 
 App returns the App that RunApp runs the Root in, or nil for a Root made with NewRoot, which no App serves.
 
-Experimental: new in 2.1.
-
 <a name="Root.BeginDrag"></a>
 ### func (\*Root) BeginDrag
 
@@ -15165,8 +15094,6 @@ func (r *Root) FocusOrder() []Widget
 ```
 
 FocusOrder returns the widgets Tab moves the keyboard focus through, in order: the focusable widgets of the top layer that takes the keyboard (or of the content) in tree order, skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or the focused one, or its first). Debugging tools such as widget/inspect show it.
-
-Experimental: new in 2.1.
 
 <a name="Root.Frame"></a>
 ### func (\*Root) Frame
@@ -15440,8 +15367,6 @@ func (r *Root) ReducedMotion() bool
 ```
 
 ReducedMotion reports whether the Root keeps animation to a minimum: when ReduceMotion is set or the desktop asks for it (window.AppearanceEvent.ReduceMotion: the latest the Root was handed, else what the window's App knows). Then Tween, and with it the built\-in transitions (Transitions), jump to their end, scroll views jump instead of gliding (wheel, keys and ScrollTo), and animated Images (SetAnimation) stay on their current frame until motion is no longer reduced. Spinners and indeterminate progress bars go on moving, as they show that the app is working, and so do touch flings, which follow the user's finger. Apps check it for their own Animate calls.
-
-Experimental (2.1): may change in a minor release.
 
 <details><summary>Example</summary>
 <p>
@@ -15902,8 +15827,6 @@ func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop fun
 Tween runs a timed animation on the Root's frames: it calls fn once per displayed frame with the eased progress, ease(elapsed/d), until d has passed, and then a last time with exactly 1, so fn always ends at the final value. nil ease means EaseInOut. fn should apply the value (with Lerp, LerpRect or Mix) and Invalidate or Relayout what it changes.
 
 When d is 0 or less, or motion is reduced (ReducedMotion), fn(1) is called before Tween returns; when motion becomes reduced while a Tween runs, its next frame calls fn(1) and ends it. stop ends the animation where it is, without the last call; it does nothing after the end. As with Animate, an animation ends without its last call when the Root's window closes.
-
-Experimental (2.1): may change in a minor release.
 
 <details><summary>Example</summary>
 <p>
@@ -16460,8 +16383,6 @@ Its accessible name is Strings.PlaybackPosition unless Base.Label is set; its va
 
 Make one with NewSeekBar; a SeekBar literal is not focusable.
 
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
-
 ```go
 type SeekBar struct {
     Base
@@ -16673,8 +16594,6 @@ Mouse and touch: a press on a segment selects it. Keyboard: the control is one T
 Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label.
 
 Make one with NewSegmentedControl; a SegmentedControl literal is not focusable and has no segments.
-
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
 
 ```go
 type SegmentedControl struct {
@@ -17198,8 +17117,6 @@ The rows hold plain widgets, so the view knows nothing about where the values li
 Typing in the search field shows, in place of the current page, every row of every page whose label, description, Keywords, section title or page title contains each word of the query (ignoring case), under its page and section titles; with no match it shows an empty state (Strings.NoResults). Picking a page in the sidebar clears the search. Primary\+F anywhere in the view puts the keyboard in the search field, and Escape there clears it.
 
 With one page or none the sidebar is hidden. In a right\-to\-left layout (Base.SetDirection) the whole view is mirrored.
-
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
 
 Make one with NewSettingsView; the zero SettingsView is not usable.
 
@@ -21934,8 +21851,6 @@ On macOS the window keeps its own close, minimize and zoom buttons at the top le
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 
-Experimental: new in 2.1; as window.Options.CustomTitleBar, untested on Windows, macOS and real compositors and window managers.
-
 ```go
 type TitleBar struct {
     Flex
@@ -22442,8 +22357,6 @@ The buttons' accessible names and tooltips are Strings.PreviousTrack, Play or Pa
 Like SeekBar, NewTransportControls pins the row to DirLTR: Previous is at the left in every locale.
 
 Make one with NewTransportControls; the zero TransportControls is not usable.
-
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
 
 ```go
 type TransportControls struct {
@@ -23302,8 +23215,6 @@ VolumeControl sets a volume: a mute button and a slider. Moving the slider while
 
 Make one with NewVolumeControl; the zero VolumeControl is not usable.
 
-Status: experimental (2.1). Tested with an offscreen Root only, not yet on a real desktop or with a screen reader.
-
 ```go
 type VolumeControl struct {
     Base
@@ -23463,8 +23374,6 @@ type Widget interface {
 
 WidgetInfo is what a debugging tool shows about a widget beyond its exported fields (Inspect).
 
-Experimental: new in 2.1.
-
 ```go
 type WidgetInfo struct {
     // Constraints are those of the widget's last Measure and Measured
@@ -23492,8 +23401,6 @@ func Inspect(w Widget) WidgetInfo
 
 Inspect describes w for a debugging tool such as widget/inspect. Its accessibility node is only filled in while w is in a Root's tree, and building it does not disturb the Root's AccessTree. It matches the node AccessTree gives w except that a11y.Offscreen is never set: Inspect does not look at the clips of w's ancestors.
 
-Experimental: new in 2.1.
-
 <a name="Wizard"></a>
 ## type Wizard
 
@@ -23502,8 +23409,6 @@ Wizard leads the user through a series of pages (an installer, first\-run setup,
 Keyboard: Enter (when the focused widget does not use it) is Next or Finish, Escape is Cancel, Alt\+Left is Back. Show it full\-window as a Root's content, inside any layout, or in a dialog with Root.ShowWizard. Assistive technologies see the step list as a list with the current step selected, and the page as a group named by its title.
 
 Make one with NewWizard; the zero Wizard has no pages. Use it on the UI goroutine.
-
-Experimental: new in 2.1 and tested only in the package's tests (offscreen, with the test fonts), not yet with a screen reader or in an application on a desktop; its look may still change.
 
 ```go
 type Wizard struct {
@@ -23747,8 +23652,6 @@ Content is not mirrored right to left (a picture or a map has no reading directi
 For assistive technology it is an image (named by Base.Label) whose value is the zoom, from the lowest to the highest, read as a percentage; increment and decrement zoom in and out a step, and setting the value zooms about the centre.
 
 Make one with NewZoomView. Use it from the UI goroutine.
-
-Status: experimental (new in 2.1). Tested with an offscreen Root only; pinch and touch are untested on a real desktop.
 
 ```go
 type ZoomView struct {

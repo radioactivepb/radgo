@@ -35,9 +35,6 @@ import (
 //
 // Use it on the UI goroutine. The zero AsyncImage is usable and shows
 // its placeholder until SetSource.
-//
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop or with a screen reader.
 type AsyncImage struct {
 	Base
 	// Fit says how the picture and the placeholder fill the widget;

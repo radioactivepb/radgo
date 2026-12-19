@@ -57,10 +57,6 @@ type Pane struct {
 // mirror image: the first pane is at the right.
 //
 // Make one with NewPanes; the zero Panes has no panes.
-//
-// Status: experimental (new in 2.1); dragging, keys and the accessible
-// value are tested with a stand-in window only, not yet on a real
-// desktop.
 type Panes struct {
 	Base
 	// Axis is Horizontal for panes side by side, Vertical for one

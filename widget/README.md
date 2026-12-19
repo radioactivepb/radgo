@@ -3619,7 +3619,7 @@ type Attacher interface {
 
 Avatar is a round picture of a person or account, for chat and account lists: the person's image when it has one, else their initials on a colour picked from their name, so the same name always gets the same colour. An optional status dot at the bottom end corner shows presence (online, away, busy, offline). An avatar takes no input and no focus.
 
-The image is scaled down once to the size it is shown at (and again when that size or the window's scale changes) and cropped to a circle, centred, filling it. SetImage takes an already decoded image: decode and size limits are the caller's, as for Image.
+The image is scaled down once to the size it is shown at (and again when that size or the window's scale changes) and cropped to a circle, centred, filling it. SetImage takes an already decoded image: decode and size limits are the caller's, as for Image. Loading the image in the background is \#227's async Image, not part of Avatar.
 
 The circle keeps its size, centred, when its container stretches it, and shrinks to fit a smaller rectangle. In a right\-to\-left layout the status dot sits at the bottom left.
 
@@ -8459,6 +8459,8 @@ root.AddActions(doc.Actions()...)
 
 The app tells it about edits with SetModified, or by SetUndoStack. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
 
+The window shows the modified state only in its title; the macOS close button's edited dot is not set.
+
 Use it on the UI goroutine. Make one with NewDocumentController; the zero DocumentController is not usable.
 
 ```go
@@ -9577,7 +9579,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, any DocView) gets no replacement field.
 
-The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string.
+The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
 Make one with NewFindBar; the zero FindBar is not usable.
 

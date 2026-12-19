@@ -49,11 +49,14 @@
 // returns an error matching ErrUnsupported if c.Stdin, c.Stdout,
 // c.Stderr, c.ExtraFiles or c.Cancel (set by exec.CommandContext) is
 // set, or SysProcAttr's Token, ParentProcess or
-// AdditionalInheritedHandles: the program's standard streams are always
-// the pseudo console, and no Context is watched. Options.NoCtty is
-// ignored.
+// AdditionalInheritedHandles, or if SysProcAttr.CreationFlags includes
+// CREATE_NEW_CONSOLE, DETACHED_PROCESS or CREATE_NO_WINDOW: the
+// program's standard streams and console are always the pseudo console,
+// and no Context is watched. Options.NoCtty is ignored.
 //
-// The controller is one end of a private named pipe; goroutines copy
+// The controller is one end of a private named pipe, which refuses
+// remote clients and whose DACL lets only the current user and SYSTEM
+// open it; goroutines copy
 // between it and the console's input and output pipes. Output is
 // ConPTY's rendering of the console: UTF-8 text and VT sequences, not
 // the program's bytes as written. When the started program exits, the
@@ -169,8 +172,8 @@ func Start(c *exec.Cmd, opt *Options) (*os.File, error) {
 func SetSize(f *os.File, ws Winsize) error { return setSize(f, ws) }
 
 // Size returns a pty's size (TIOCGWINSZ). f may be either side. On
-// Windows f is a controller from Start, and Size returns the size last
-// set.
+// Windows f is a controller from Start whose pseudo console has not
+// ended, and Size returns the size last set.
 func Size(f *os.File) (Winsize, error) { return size(f) }
 
 // ForegroundPgrp returns the process group in the foreground of the

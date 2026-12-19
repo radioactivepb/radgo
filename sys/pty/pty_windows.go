@@ -13,11 +13,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -30,15 +30,20 @@ import (
 )
 
 var (
-	kernel32                            = win32.NewDLL("kernel32.dll")
-	procCreatePseudoConsole             = kernel32.Proc("CreatePseudoConsole")
-	procResizePseudoConsole             = kernel32.Proc("ResizePseudoConsole")
-	procClosePseudoConsole              = kernel32.Proc("ClosePseudoConsole")
-	procCreateNamedPipeW                = kernel32.Proc("CreateNamedPipeW")
-	procInitializeProcThreadAttributeLs = kernel32.Proc("InitializeProcThreadAttributeList")
-	procUpdateProcThreadAttribute       = kernel32.Proc("UpdateProcThreadAttribute")
-	procDeleteProcThreadAttributeList   = kernel32.Proc("DeleteProcThreadAttributeList")
-	procCreateProcessW                  = kernel32.Proc("CreateProcessW")
+	kernel32                              = win32.NewDLL("kernel32.dll")
+	procCreatePseudoConsole               = kernel32.Proc("CreatePseudoConsole")
+	procResizePseudoConsole               = kernel32.Proc("ResizePseudoConsole")
+	procClosePseudoConsole                = kernel32.Proc("ClosePseudoConsole")
+	procCreateNamedPipeW                  = kernel32.Proc("CreateNamedPipeW")
+	procInitializeProcThreadAttributeList = kernel32.Proc("InitializeProcThreadAttributeList")
+	procUpdateProcThreadAttribute         = kernel32.Proc("UpdateProcThreadAttribute")
+	procDeleteProcThreadAttributeList     = kernel32.Proc("DeleteProcThreadAttributeList")
+	procCreateProcessW                    = kernel32.Proc("CreateProcessW")
+	procLocalAlloc                        = kernel32.Proc("LocalAlloc")
+	procLocalFree                         = kernel32.Proc("LocalFree")
+
+	advapi32                                                 = win32.NewDLL("advapi32.dll")
+	procConvertStringSecurityDescriptorToSecurityDescriptorW = advapi32.Proc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
 )
 
 const (
@@ -58,6 +63,15 @@ const (
 	invalidHandle              = ^uintptr(0)
 	sOK                        = 0
 	hresultFacilityWin32Prefix = 0x80070000
+	lmemFixed                  = 0x0000
+	sddlRevision1              = 1
+
+	// Creation flags that would give the program a console of its own
+	// (or none) in place of the pseudo console.
+	detachedProcess  = 0x00000008
+	createNewConsole = 0x00000010
+	createNoWindow   = 0x08000000
+	consoleFlags     = detachedProcess | createNewConsole | createNoWindow
 )
 
 // unsupported returns an error with text that matches ErrUnsupported
@@ -135,6 +149,9 @@ func size(f *os.File) (Winsize, error) {
 	p := v.(*conpty)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.hpc == 0 {
+		return Winsize{}, errNotConPTY
+	}
 	return p.size, nil
 }
 
@@ -165,10 +182,13 @@ func hresult(op string, r uintptr, callErr error) error {
 	if int32(r) >= sOK {
 		return nil
 	}
-	if uint32(r)&0xffff0000 == hresultFacilityWin32Prefix {
-		return os.NewSyscallError(op, syscall.Errno(r&0xffff))
+	// An HRESULT is 32 bits; on 64-bit Windows the rest of r is not
+	// part of it.
+	hr := uint32(r)
+	if hr&0xffff0000 == hresultFacilityWin32Prefix {
+		return os.NewSyscallError(op, syscall.Errno(hr&0xffff))
 	}
-	return os.NewSyscallError(op, syscall.Errno(r))
+	return os.NewSyscallError(op, fmt.Errorf("HRESULT 0x%08X", hr))
 }
 
 // findErr reports a function that could not be found or loaded; a
@@ -201,6 +221,9 @@ func checkCmd(c *exec.Cmd) error {
 	if a := c.SysProcAttr; a != nil {
 		if a.Token != 0 || a.ParentProcess != 0 || len(a.AdditionalInheritedHandles) > 0 {
 			return unsupported("pty: SysProcAttr.Token, ParentProcess and AdditionalInheritedHandles are not supported on Windows")
+		}
+		if a.CreationFlags&consoleFlags != 0 {
+			return unsupported("pty: SysProcAttr.CreationFlags CREATE_NEW_CONSOLE, DETACHED_PROCESS and CREATE_NO_WINDOW are not supported on Windows: the program's console is the pseudo console")
 		}
 	}
 	return nil
@@ -349,10 +372,15 @@ func pipePair() (srv, cli syscall.Handle, name string, err error) {
 	if err != nil {
 		return 0, 0, "", err
 	}
+	sa, freeSA, err := ownerOnly()
+	if err != nil {
+		return 0, 0, "", err
+	}
 	h, _, e := procCreateNamedPipeW.Call(uintptr(unsafe.Pointer(n16)),
 		pipeAccessDuplex|fileFlagOverlapped|fileFlagFirstPipeInstance,
 		pipeRejectRemoteClients, // byte stream, byte reads, blocking
-		1, pipeBufferSize, pipeBufferSize, 0, 0)
+		1, pipeBufferSize, pipeBufferSize, 0, uintptr(unsafe.Pointer(sa)))
+	freeSA()
 	if h == invalidHandle || h == 0 {
 		return 0, 0, "", os.NewSyscallError("CreateNamedPipe", lastErr(e))
 	}
@@ -366,6 +394,41 @@ func pipePair() (srv, cli syscall.Handle, name string, err error) {
 	// The client has connected, so the server end needs no
 	// ConnectNamedPipe: it would only report ERROR_PIPE_CONNECTED.
 	return srv, cli, name, nil
+}
+
+// ownerOnly returns security attributes whose DACL lets only the
+// current user and SYSTEM open the object, in place of the default
+// DACL (which can grant others access, such as Everyone read on a named
+// pipe). free releases the security descriptor; call it once the
+// object has been created.
+func ownerOnly() (sa *syscall.SecurityAttributes, free func(), err error) {
+	tok, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return nil, nil, os.NewSyscallError("OpenProcessToken", err)
+	}
+	defer tok.Close()
+	u, err := tok.GetTokenUser()
+	if err != nil {
+		return nil, nil, os.NewSyscallError("GetTokenInformation", err)
+	}
+	sid, err := u.User.Sid.String()
+	if err != nil {
+		return nil, nil, os.NewSyscallError("ConvertSidToStringSid", err)
+	}
+	// Protected DACL: generic all for the user and for SYSTEM, nothing
+	// inherited, no one else.
+	sddl, err := syscall.UTF16PtrFromString("D:P(A;;GA;;;" + sid + ")(A;;GA;;;SY)")
+	if err != nil {
+		return nil, nil, err
+	}
+	var sd uintptr
+	if r, _, e := procConvertStringSecurityDescriptorToSecurityDescriptorW.Call(
+		uintptr(unsafe.Pointer(sddl)), sddlRevision1, uintptr(unsafe.Pointer(&sd)), 0); r == 0 {
+		return nil, nil, os.NewSyscallError("ConvertStringSecurityDescriptorToSecurityDescriptor", lastErr(e))
+	}
+	sa = &syscall.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	return sa, func() { procLocalFree.Call(sd) }, nil
 }
 
 // processArgs works out CreateProcess's arguments from c as os/exec
@@ -434,20 +497,24 @@ func envBlock(env []string) ([]uint16, error) {
 // createProcess starts the program attached to the pseudo console hpc.
 func createProcess(argv0, cmdLine *uint16, env []uint16, dir *uint16, a *syscall.SysProcAttr, hpc uintptr) (*syscall.ProcessInformation, error) {
 	var size uintptr
-	procInitializeProcThreadAttributeLs.Call(0, 1, 0, uintptr(unsafe.Pointer(&size)))
+	procInitializeProcThreadAttributeList.Call(0, 1, 0, uintptr(unsafe.Pointer(&size)))
 	if size == 0 {
 		return nil, os.NewSyscallError("InitializeProcThreadAttributeList", errorInsufficientBuffer)
 	}
-	// []uintptr keeps the list pointer-aligned.
-	list := make([]uintptr, (size+unsafe.Sizeof(uintptr(0))-1)/unsafe.Sizeof(uintptr(0)))
-	lp := uintptr(unsafe.Pointer(&list[0]))
-	if r, _, e := procInitializeProcThreadAttributeLs.Call(lp, 1, 0, uintptr(unsafe.Pointer(&size))); r == 0 {
+	// The list lives in LocalAlloc memory, not a Go slice: its address
+	// is held as a uintptr across several calls (and inside si), and a
+	// Go allocation that does not escape can sit on the goroutine
+	// stack, which moves when it grows, leaving lp stale. LocalAlloc
+	// memory never moves, and LMEM_FIXED is suitably aligned.
+	lp, _, e := procLocalAlloc.Call(lmemFixed, size)
+	if lp == 0 {
+		return nil, os.NewSyscallError("LocalAlloc", lastErr(e))
+	}
+	defer procLocalFree.Call(lp)
+	if r, _, e := procInitializeProcThreadAttributeList.Call(lp, 1, 0, uintptr(unsafe.Pointer(&size))); r == 0 {
 		return nil, os.NewSyscallError("InitializeProcThreadAttributeList", lastErr(e))
 	}
-	defer func() {
-		procDeleteProcThreadAttributeList.Call(lp)
-		runtime.KeepAlive(list)
-	}()
+	defer procDeleteProcThreadAttributeList.Call(lp)
 	// The attribute's value is the HPCON itself, not a pointer to it.
 	if r, _, e := procUpdateProcThreadAttribute.Call(lp, 0, procThreadAttributePseudoconsole,
 		hpc, unsafe.Sizeof(hpc), 0, 0); r == 0 {

@@ -95,7 +95,8 @@ func (f *TextField) showSuggest(items []Suggestion, sel int) {
 		// An overlay inside the window: it never takes the keyboard,
 		// so typing stays in the field, even where popups are windows
 		// of their own that grab it (Wayland).
-		s.layer = &Layer{Widget: s.pop, Anchor: f.boxRect(), Side: window.PopupBelow, Owner: f, Overlay: true}
+		s.layer = &Layer{Widget: s.pop, Anchor: f.boxRect(), Side: window.PopupBelow, Owner: f, Overlay: true,
+			follow: f.boxRect} // the field may scroll or move with the list open
 		s.root = r
 		r.Push(s.layer)
 	} else {

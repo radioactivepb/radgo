@@ -137,6 +137,9 @@ type Layer struct {
 
 	// passive layers (tooltips) never take input
 	passive bool
+	// follow, if set, gives the Anchor again each frame, so the layer
+	// moves with the widget it hangs from (a scrolled text field).
+	follow func() gfx.Rect
 
 	// Shown in a popup window:
 	native  bool             // asked for one
@@ -1574,6 +1577,23 @@ func arrangeTree(w Widget) {
 	}
 }
 
+// followAnchors moves the layers whose anchor follows a widget
+// (Layer.follow) to where it is now, and asks for a layout if any moved.
+func (r *Root) followAnchors() {
+	for _, l := range r.layers {
+		if l.follow == nil {
+			continue
+		}
+		if a := l.follow(); a != l.Anchor {
+			l.Anchor = a
+			if l.win != nil {
+				l.pw = -1 // reposition the popup window
+			}
+			r.needLayout, r.dirty = true, true
+		}
+	}
+}
+
 // Frame runs due timers and animations, lays out, and paints and
 // presents a frame if anything changed and the window is ready for one.
 // Call it on the UI goroutine once per loop iteration.
@@ -1599,6 +1619,7 @@ func (r *Root) Frame() error {
 	// is still asked for after that goes to the next Frame (Deadline).
 	for i := 0; i < 3; i++ {
 		r.Layout()
+		r.followAnchors()
 		if !r.needLayout {
 			break
 		}

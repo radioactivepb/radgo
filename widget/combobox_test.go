@@ -295,3 +295,26 @@ func TestSuggestBounds(t *testing.T) {
 		t.Fatal("a read-only field opened suggestions")
 	}
 }
+
+// The suggestion list follows its field when the field scrolls.
+func TestSuggestFollowsScroll(t *testing.T) {
+	f := NewTextField("")
+	f.Suggest = func(string, int) []Suggestion { return []Suggestion{{Text: "abc"}} }
+	pad := NewSpacer()
+	pad.MinH = 600
+	sv := NewScrollView(Column(f, pad))
+	r, _ := newTestRoot(t, 300, 300, sv)
+	r.Layout()
+	f.Focus()
+	typeText(r, "a")
+	if !f.suggestOpen() {
+		t.Fatal("no suggestions")
+	}
+	r.Frame()
+	y0 := f.sug.pop.WindowRect().Y
+	sv.ScrollTo(gfx.Point{Y: 10})
+	r.Frame()
+	if y := f.sug.pop.WindowRect().Y; y != y0-10 || f.sug.layer.Anchor != f.boxRect() {
+		t.Fatalf("list at y %v after scrolling 10, was %v", y, y0)
+	}
+}

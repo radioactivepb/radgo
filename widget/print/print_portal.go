@@ -26,7 +26,7 @@ func run(ctx context.Context, opt *Options, write func(*Setup, io.Writer) error)
 	}
 	p, err := portal.OpenContext(ctx)
 	if err != nil {
-		return nil, portalErr(err)
+		return nil, portalErr(ctx, err)
 	}
 	defer p.Close()
 
@@ -36,7 +36,7 @@ func run(ctx context.Context, opt *Options, write func(*Setup, io.Writer) error)
 	}
 	ps, err := p.PreparePrint(ctx, o.Parent, str.Title, po)
 	if err != nil {
-		return nil, portalErr(err)
+		return nil, portalErr(ctx, err)
 	}
 	setup := &Setup{Settings: ps.Settings, PageSetup: ps.PageSetup}
 	if err := ctx.Err(); err != nil {
@@ -49,13 +49,18 @@ func run(ctx context.Context, opt *Options, write func(*Setup, io.Writer) error)
 	defer doc.Close()
 	err = p.Print(ctx, o.Parent, jobTitle(&o, str), doc, &portal.PrintOptions{Token: ps.Token})
 	if err != nil {
-		return nil, portalErr(err)
+		return nil, portalErr(ctx, err)
 	}
 	return setup, nil
 }
 
-// portalErr turns the portal's errors into this package's.
-func portalErr(err error) error {
+// portalErr turns the portal's errors into this package's. Once ctx
+// has ended its error wins, even over an answer (such as the dialog's
+// Cancel) that raced with it, as Widget's doc promises.
+func portalErr(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr
+	}
 	switch {
 	case errors.Is(err, portal.ErrCancelled):
 		return ErrCancelled

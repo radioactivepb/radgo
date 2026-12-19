@@ -82,7 +82,8 @@ Failure lines print whole in bright red.
 - **Fixes on main since v2.0.0:** radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment).
 - **Waiting on Josh's re-smoke** on his machines. Still open pending those machines: radlib #563 #564, radui #322 #324 #326. The issue comments hold his exact steps; read them, help him, and treat failures as test assumptions first.
 - **Keep fixing 2.0.x only:** resmoke findings and bugs, on small `fix/...` branches off main (gates in section 7), merged with `--no-ff`, then merge main forward into v2.1.
-- **2.1 is paused** (section 5 on `v2.1`). Do not start new 2.1 work without Josh's go.
+- **2.1 is paused before phase 3** (section 5 on `v2.1`; phases 1 and 2 done Dec 19). Do not start phase 3 work without Josh's go.
+- radui #334 (a program Replace flipped ReadOnly while OnChange ran) was fixed on main Dec 19 (merge 7034025, test 6ef82e0) and is part of 2.0.1; no re-smoke step needed beyond the unit tests.
 - Josh plans smoke testing and a look at the bug fixes next (Dec 20).
 
 **Other open items:**

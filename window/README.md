@@ -1983,7 +1983,7 @@ Mirror returns the side a popup takes in a right\-to\-left layout: Right and Lef
 <a name="QuitEvent"></a>
 ## type QuitEvent
 
-QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included), with or without a window open. Every open window gets a CloseEvent just before it, as before this event existed, so an app that ends when its last window closes needs nothing more; an app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Other platforms have no app menu and do not send it. Target is nil.
+QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included), with or without a window open. Every open window gets a CloseEvent just after it, as before this event existed, so an app that ends when its last window closes needs nothing more; an app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Other platforms have no app menu and do not send it. Target is nil.
 
 Quit from the Dock icon's menu, and the system's quit at log out, go through \-[NSApplication terminate:], which ends the process at once, without this event; that is unchanged.
 

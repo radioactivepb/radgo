@@ -253,3 +253,35 @@ func TestLastWindowWiring(t *testing.T) {
 		}
 	}
 }
+
+// A refusing OnClose calls off a Quit whose QuitEvent comes after the
+// refusal in the same turn (#313: the macOS backend queued the
+// CloseEvents first; it now queues the QuitEvent first, the order
+// TestLastWindowQuitEvent covers), so the app keeps running when that
+// window closes later.
+func TestLastWindowQuitRefusedBeforeQuitEvent(t *testing.T) {
+	app := newFakeApp()
+	a := lastWindowApp(t, app)
+	one, _ := a.OpenWindow(window.Options{}, func(*Root) Widget { return nil })
+	one.OnClose = func() bool { return false } // unsaved document, Cancel
+	ended := 0
+	lastWindowRun(t, a, app, func(n int) bool {
+		switch n {
+		case 1:
+			one.Close()                  // the CloseEvent: refused
+			app.Post(window.QuitEvent{}) // then the QuitEvent
+		case 2, 3:
+		case 4:
+			one.host.(*closableHost).closed.Store(true) // closed by hand much later
+		case 5, 6, 7:
+		case 8:
+			ended = n
+			a.Quit()
+			return true
+		}
+		return false
+	})
+	if ended != 8 {
+		t.Errorf("the app quit by itself when the window closed (turn %d reached, want 8)", ended)
+	}
+}

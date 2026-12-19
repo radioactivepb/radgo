@@ -1666,7 +1666,7 @@ const (
 
 ```go
 const (
-    MaxSavedWindowSide = 1 << 15 // logical pixels
+    MaxSavedWindowSide = 1 << 14 // logical pixels, window.Options' cap (#330)
     MaxSavedColumn     = 1 << 15 // logical pixels
     MaxSavedPane       = 1 << 15 // logical pixels, or a Fill pane's share
     MaxSavedTreeNodes  = 4096

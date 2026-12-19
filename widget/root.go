@@ -500,6 +500,7 @@ func (r *Root) closeHost() {
 	if c, ok := r.host.(interface{ Close() }); ok {
 		r.cancelTasks()
 		c.Close()
+		r.endDragClosed()
 	}
 	if r.acc != nil {
 		r.acc.remove(r)
@@ -1502,13 +1503,15 @@ func (r *Root) hostClosed() bool {
 }
 
 // frameClosed is the frame of a Root whose window has closed, however
-// it closed (Root.Close, Window.Close, App.Close): it delivers what was
-// already handed over (queued commits and posted functions) and drops
+// it closed (Root.Close, Window.Close, App.Close): it ends the Root's
+// drag (endDragClosed), delivers what was already handed over (queued
+// commits and posted functions) and drops
 // the work that only a frame serves (timers, animations, layout and
 // paint), so the Root asks the loop for nothing more and lets go of the
 // closures. Issue #261: without this a closed Root kept Deadline at 0
 // for good, and Run spun.
 func (r *Root) frameClosed() {
+	r.endDragClosed()
 	r.flushCommits()
 	r.runPosted()
 	r.flushCommits() // what a posted function queued

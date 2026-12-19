@@ -61,7 +61,9 @@ type Drag struct {
 	// target did: window.DragNone (cancelled or refused), DragCopy or
 	// DragMove. A drag handed to the desktop ends when the desktop says
 	// so; another application may report a move where the user did not
-	// ask for one (see window.DragEndEvent).
+	// ask for one (see window.DragEndEvent). A drag whose source window
+	// closes first ends then, with what a drop in this process did, or
+	// DragNone.
 	OnEnd func(action window.DragAction)
 
 	mimes   []string // offered types of a drag from outside
@@ -414,6 +416,27 @@ func (r *Root) endDrag() {
 	}
 	dragSession.Unlock()
 	r.updateHover()
+}
+
+// endDragClosed ends the Root's drag when its window closes (#331): the
+// desktop sends a closed window no DragEndEvent, and a loop no longer
+// serves its root. OnEnd gets what a drop in this process did, if one
+// happened, and DragNone otherwise. Safe to call more than once.
+func (r *Root) endDragClosed() {
+	r.over = nil
+	d := r.drag
+	if d == nil {
+		return
+	}
+	if !d.out {
+		r.setDragTarget(d, nil)
+	}
+	act := window.DragNone
+	if d.dropped {
+		act = d.done
+	}
+	r.endDrag()
+	d.finish(act)
 }
 
 // dragEnded handles the desktop's end of a drag this Root handed out,

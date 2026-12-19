@@ -142,7 +142,9 @@ type Table struct {
 	// store it and return true, or return false to reject it, which
 	// keeps the field open with the user's text (after Enter or Tab) so
 	// it can be put right. A click elsewhere commits too; a rejected
-	// text is then dropped. Only the user's edits call OnEdit.
+	// text is then dropped. Only the user's edits call OnEdit. OnEdit
+	// may itself call EndEdit, EditCell or move the focus: the editor
+	// then closes without calling OnEdit again, and its answer stands.
 	//
 	// Enter and F2 edit the column last clicked on the row, or the
 	// first editable column. With OnEdit set, Enter no longer activates
@@ -246,12 +248,12 @@ func (t *Table) editable(col int) bool {
 }
 
 // editCol returns the column Enter and F2 edit: the one last clicked or
-// edited, else the first editable one, or -1.
+// edited, else the first editable one in shown order, or -1.
 func (t *Table) editCol() int {
 	if t.editable(t.curCol) {
 		return t.curCol
 	}
-	for c := range t.Columns {
+	for _, c := range t.ord() {
 		if t.editable(c) {
 			return c
 		}
@@ -268,7 +270,7 @@ func (t *Table) editName(col int) string {
 }
 
 // editStep commits the open cell edit and opens the next editable cell
-// in reading order (the previous for back), wrapping to the next row.
+// in shown order (the previous for back), wrapping to the next row.
 // Past the last cell, or before the first, the edit just ends. A
 // rejected text keeps the editor where it is.
 func (t *Table) editStep(back bool) {
@@ -280,6 +282,9 @@ func (t *Table) editStep(back bool) {
 	if !l.rename.endKeep(l, true, true) {
 		return
 	}
+	if _, c := t.EditingCell(); c >= 0 {
+		return // OnEdit opened another cell itself
+	}
 	if t.editCol() < 0 {
 		return // OnEdit took every editable column away
 	}
@@ -287,21 +292,27 @@ func (t *Table) editStep(back bool) {
 	if back {
 		d = -1
 	}
-	n := len(t.Columns)
+	// Walk the columns in shown order (ColumnOrder), not by index.
+	o := t.ord()
+	n := len(o)
+	i := slices.Index(o, col)
+	if i < 0 {
+		return // the app took the column away
+	}
 	// One editable column exists, so this ends within n+1 steps of
 	// each row it reaches.
 	for {
-		col += d
-		if col >= n {
-			col, row = 0, row+1
-		} else if col < 0 {
-			col, row = n-1, row-1
+		i += d
+		if i >= n {
+			i, row = 0, row+1
+		} else if i < 0 {
+			i, row = n-1, row-1
 		}
 		if row < 0 || row >= l.count {
 			return
 		}
-		if t.editable(col) {
-			t.EditCell(row, col)
+		if t.editable(o[i]) {
+			t.EditCell(row, o[i])
 			return
 		}
 	}

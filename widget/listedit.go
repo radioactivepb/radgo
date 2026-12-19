@@ -32,6 +32,11 @@ type listEdit struct {
 	col   int        // the Table column of a cell edit (Table.EditCell), or -1 for a rename
 	orig  string     // the label it started from
 
+	// committing is the field whose text OnEdit is deciding on: an end
+	// of it from inside OnEdit (EndEdit, EditCell, a focus move) closes
+	// it without asking OnEdit again, and OnEdit's answer stands.
+	committing *TextField
+
 	ahead   string    // the letters typed so far, folded to lower case
 	aheadAt time.Time // when the last one came
 
@@ -151,10 +156,18 @@ func (le *listEdit) endKeep(h editHost, commit, keep bool) bool {
 	}
 	row, col, orig, text := le.row, le.col, le.orig, f.Text()
 	t := editTable(h)
-	if col >= 0 && commit && text != orig && row < h.editCount() && t != nil && t.OnEdit != nil {
+	if col >= 0 && commit && text != orig && row < h.editCount() && t != nil && t.OnEdit != nil && le.committing != f {
+		prev := le.committing
+		le.committing = f
 		ok := t.OnEdit(row, col, text)
+		le.committing = prev
 		if le.field != f {
-			return ok // OnEdit ended the edit itself
+			// OnEdit ended the edit itself (EndEdit, EditCell, a focus
+			// move), without asking OnEdit again: its answer stands.
+			if ok {
+				t.cells = nil
+			}
+			return ok
 		}
 		if !ok && keep {
 			return false
@@ -205,7 +218,9 @@ func (le *listEdit) place(h editHost) {
 		return
 	}
 	r := h.editRect(le.row)
-	if t := editTable(h); le.col >= 0 && t != nil {
+	if t := editTable(h); le.col >= 0 && t != nil && (t.tree == nil || t.tree.column() != le.col) {
+		// A TreeTable's tree column keeps editRect's box, which leaves
+		// out the indent, arrow, check box and icon.
 		r = t.cellBox(le.col, r)
 	}
 	f.SetRect(r)

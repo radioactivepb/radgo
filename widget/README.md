@@ -6791,7 +6791,7 @@ Event opens or closes the list on a click on the arrow (Widget).
 func (c *ComboBox) Field() *TextField
 ```
 
-Field returns the text field inside, for its placeholder, validation or length limit. Leave its Suggest and OnChange alone: use the combo box's OnChange.
+Field returns the text field inside, for its placeholder, validation or length limit. Leave its Suggest and OnChange alone: use the combo box's OnChange. Set the text with ComboBox.SetText, not Field().SetText, which calls OnChange as a user edit would.
 
 <a name="ComboBox.Intercepts"></a>
 ### func (\*ComboBox) Intercepts
@@ -17098,7 +17098,9 @@ type Table struct {
     // store it and return true, or return false to reject it, which
     // keeps the field open with the user's text (after Enter or Tab) so
     // it can be put right. A click elsewhere commits too; a rejected
-    // text is then dropped. Only the user's edits call OnEdit.
+    // text is then dropped. Only the user's edits call OnEdit. OnEdit
+    // may itself call EndEdit, EditCell or move the focus: the editor
+    // then closes without calling OnEdit again, and its answer stands.
     //
     // Enter and F2 edit the column last clicked on the row, or the
     // first editable column. With OnEdit set, Enter no longer activates

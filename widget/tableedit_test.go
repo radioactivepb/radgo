@@ -205,3 +205,117 @@ func TestTableEditRTL(t *testing.T) {
 		t.Fatalf("RTL editor at %v, column 0 at %v", f, c)
 	}
 }
+
+// OnEdit that ends the edit itself, opens another cell or moves the
+// focus is called once, and its answer stands.
+func TestTableEditReentrant(t *testing.T) {
+	var got []string
+	tb, r, data := tableEditFixture(t, &got)
+	other := NewButton("x", nil)
+	r.Content().WidgetBase().Add(other)
+	r.Layout()
+	calls := 0
+	store := tb.OnEdit
+	tb.OnEdit = func(row, col int, s string) bool {
+		calls++
+		if calls > 5 {
+			t.Fatal("OnEdit re-entered")
+		}
+		tb.EndEdit(true)
+		return store(row, col, s)
+	}
+	tb.EditCell(0, 0)
+	typeText(r, "x")
+	press(r, window.KeyEnter, 0)
+	if calls != 1 || data[0][0] != "x" {
+		t.Fatalf("EndEdit in OnEdit: %d calls, cell %q", calls, data[0][0])
+	}
+	if _, col := tb.EditingCell(); col != -1 {
+		t.Fatal("editor still open")
+	}
+
+	calls = 0
+	tb.OnEdit = func(row, col int, s string) bool {
+		calls++
+		if calls > 5 {
+			t.Fatal("OnEdit re-entered")
+		}
+		ok := store(row, col, s)
+		tb.EditCell(row+1, col)
+		return ok
+	}
+	tb.EditCell(0, 0)
+	typeText(r, "y")
+	press(r, window.KeyTab, 0) // OnEdit's EditCell wins over Tab's step
+	if row, col := tb.EditingCell(); calls != 1 || data[0][0] != "y" || row != 1 || col != 0 {
+		t.Fatalf("EditCell in OnEdit: %d calls, cell %q, editing %d,%d", calls, data[0][0], row, col)
+	}
+	tb.EndEdit(false)
+
+	calls = 0
+	tb.OnEdit = func(row, col int, s string) bool {
+		calls++
+		other.Focus()
+		return store(row, col, s)
+	}
+	tb.EditCell(0, 2)
+	typeText(r, "z")
+	press(r, window.KeyEnter, 0)
+	if _, col := tb.EditingCell(); calls != 1 || data[0][2] != "z" || col != -1 || r.Focus() != Widget(other) {
+		t.Fatalf("focus move in OnEdit: %d calls, cell %q, editing col %d, focus %T", calls, data[0][2], col, r.Focus())
+	}
+}
+
+// Tab walks the columns in the order they are shown.
+func TestTableEditReordered(t *testing.T) {
+	var got []string
+	tb, r, _ := tableEditFixture(t, &got)
+	tb.Columns[1].ReadOnly = false
+	tb.SetColumnOrder([]int{2, 0, 1})
+	r.Layout()
+	tb.List().Select(0)
+	press(r, window.KeyEnter, 0) // first editable in shown order
+	if row, col := tb.EditingCell(); row != 0 || col != 2 {
+		t.Fatalf("Enter edits %d,%d, want 0,2", row, col)
+	}
+	steps := [][2]int{{0, 0}, {0, 1}, {1, 2}}
+	for _, w := range steps {
+		press(r, window.KeyTab, 0)
+		if row, col := tb.EditingCell(); row != w[0] || col != w[1] {
+			t.Fatalf("Tab to %d,%d, want %v", row, col, w)
+		}
+	}
+	press(r, window.KeyTab, window.ModShift)
+	if row, col := tb.EditingCell(); row != 0 || col != 1 {
+		t.Fatalf("Shift+Tab to %d,%d, want 0,1", row, col)
+	}
+}
+
+// A TreeTable's tree column editor leaves the indent and arrow uncovered.
+func TestTreeTableEditTreeColumn(t *testing.T) {
+	tt := treeTableNew()
+	var got []string
+	tt.OnEdit = func(row, col int, s string) bool { got = append(got, s); return true }
+	r, _ := newTestRoot(t, 400, 300, tt)
+	r.Layout()
+	tt.Tree().SetExpanded(0, true)
+	r.Layout()
+	tt.List().Focus()
+	if !tt.EditCell(1, 0) {
+		t.Fatal("EditCell refused the tree column")
+	}
+	r.Layout()
+	f := tt.list.rename.field.WidgetBase().rect
+	c := tt.colRect(0, 1)
+	if f.X <= c.X || f.X+f.W > c.X+c.W+0.5 {
+		t.Fatalf("tree column editor at %v, column at %v", f, c)
+	}
+	tt.EndEdit(false)
+	tt.EditCell(1, 1)
+	r.Layout()
+	f = tt.list.rename.field.WidgetBase().rect
+	c = tt.colRect(1, 1)
+	if f.X != c.X || f.W != c.W {
+		t.Fatalf("plain column editor at %v, column at %v", f, c)
+	}
+}

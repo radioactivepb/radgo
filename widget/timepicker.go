@@ -468,8 +468,10 @@ func (p *TimePicker) textX(lay *text.Layout) float64 {
 // segRects returns each segment's rectangle in the picker, from the
 // glyphs that show it: caret positions are ambiguous where the
 // direction changes (Arabic digits in a right-to-left time).
-func (p *TimePicker) segRects() []gfx.Rect {
-	lay, starts := p.layout()
+func (p *TimePicker) segRects() []gfx.Rect { return p.segRectsOf(p.layout()) }
+
+// segRectsOf is segRects for a layout already made.
+func (p *TimePicker) segRectsOf(lay *text.Layout, starts []int) []gfx.Rect {
 	x0 := p.textX(lay)
 	y := (p.rect.H - lay.Height) / 2
 	out := make([]gfx.Rect, len(starts)-1)
@@ -571,13 +573,13 @@ func (p *TimePicker) Paint(pt *Painter) {
 	if p.Disabled() {
 		col = t.TextDisabled
 	}
+	lay, starts := p.layout()
 	if focused {
 		if i := p.active(); i >= 0 {
-			sr := p.segRects()[i]
+			sr := p.segRectsOf(lay, starts)[i]
 			pt.FillRound(sr.Inset(-2), 3, t.Selection)
 		}
 	}
-	lay, _ := p.layout()
 	pt.Save()
 	pt.Clip(p.textBox().Inset(-3))
 	pt.DrawLayout(lay, p.textX(lay), (r.H-lay.Height)/2, col)
@@ -689,8 +691,9 @@ func (p *TimePicker) pointer(e *PointerEvent) bool {
 		}
 		fm := p.format()
 		best, bestD := -1, 0.0
+		rects := p.segRects()
 		for _, i := range fm.fields() {
-			r := p.segRects()[i]
+			r := rects[i]
 			d := absf(r.X + r.W/2 - e.Pos.X)
 			if best < 0 || d < bestD {
 				best, bestD = i, d

@@ -67,7 +67,8 @@ func NewComboBox(items []string, onChange func(text string)) *ComboBox {
 
 // Field returns the text field inside, for its placeholder, validation
 // or length limit. Leave its Suggest and OnChange alone: use the combo
-// box's OnChange.
+// box's OnChange. Set the text with ComboBox.SetText, not
+// Field().SetText, which calls OnChange as a user edit would.
 func (c *ComboBox) Field() *TextField { return c.field }
 
 // Items returns a copy of the items offered.

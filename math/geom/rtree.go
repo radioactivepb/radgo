@@ -194,9 +194,31 @@ func insertAt[T any](n *rnode[T], e rentry[T]) *rnode[T] {
 	return nil
 }
 
-func area(r Rect) float64 { return r.Dx() * r.Dy() }
+// halfSize returns half the width and height of r. Halving each
+// coordinate before subtracting keeps the result finite for every finite
+// box, where Dx and Dy overflow to +Inf once a box spans more than
+// MaxFloat64 (#550).
+func halfSize(r Rect) (float64, float64) {
+	if r.IsEmpty() {
+		return 0, 0
+	}
+	return r.Max.X/2 - r.Min.X/2, r.Max.Y/2 - r.Min.Y/2
+}
 
-func margin(r Rect) float64 { return r.Dx() + r.Dy() }
+// area returns a quarter of r's area: the split and subtree choices only
+// compare areas, so the scale does not matter. It may be +Inf for huge
+// boxes but is never NaN.
+func area(r Rect) float64 {
+	hx, hy := halfSize(r)
+	return hx * hy
+}
+
+// margin returns a quarter of r's perimeter; it is finite for every
+// finite box.
+func margin(r Rect) float64 {
+	hx, hy := halfSize(r)
+	return hx/2 + hy/2
+}
 
 // chooseSubtree picks the child whose box grows least to take b, ties
 // broken by smaller area.
@@ -206,6 +228,9 @@ func chooseSubtree[T any](n *rnode[T], b Rect) int {
 		r := n.entries[i].box
 		a := area(r)
 		g := area(r.Union(b)) - a
+		if math.IsNaN(g) { // both areas +Inf: growth unknown, rank it last
+			g = math.Inf(1)
+		}
 		if g < bestGrow || (g == bestGrow && a < bestArea) {
 			best, bestGrow, bestArea = i, g, a
 		}
@@ -216,6 +241,9 @@ func chooseSubtree[T any](n *rnode[T], b Rect) int {
 // splitNode moves part of n's entries into a new sibling by the R*-tree
 // split: the axis with the least total margin over all distributions,
 // then the distribution on it with the least overlap, then least area.
+// When the sums or areas overflow to +Inf and every candidate ties, it
+// falls back to the first axis and a middle cut, so a split always keeps
+// every entry (#550).
 func splitNode[T any](n *rnode[T]) *rnode[T] {
 	es := n.entries
 	m := len(es)
@@ -225,7 +253,7 @@ func splitNode[T any](n *rnode[T]) *rnode[T] {
 	}
 	bestAxisMargin := math.Inf(1)
 	var bestOrders [2][]rentry[T]
-	for _, ax := range axes {
+	for ai, ax := range axes {
 		var orders [2][]rentry[T]
 		var sum float64
 		for k, key := range ax {
@@ -236,12 +264,12 @@ func splitNode[T any](n *rnode[T]) *rnode[T] {
 				sum += margin(boundsOf(o[:i])) + margin(boundsOf(o[i:]))
 			}
 		}
-		if sum < bestAxisMargin {
+		if ai == 0 || sum < bestAxisMargin {
 			bestAxisMargin, bestOrders = sum, orders
 		}
 	}
-	var best []rentry[T]
-	bestCut, bestOverlap, bestArea := 0, math.Inf(1), math.Inf(1)
+	best, bestCut := bestOrders[0], m/2
+	bestOverlap, bestArea := math.Inf(1), math.Inf(1)
 	for _, o := range bestOrders {
 		for i := rtreeMin; i <= m-rtreeMin; i++ {
 			a, b := boundsOf(o[:i]), boundsOf(o[i:])

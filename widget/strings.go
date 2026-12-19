@@ -176,6 +176,21 @@ type Strings struct {
 	Steps            string // "Steps"
 	Navigation       string // "Navigation"
 	ToggleNavigation string // "Toggle navigation"
+	// DocumentController: the name of a document never saved, the
+	// "Save changes?" question, its explanation and buttons (Cancel
+	// is the third), the File commands' labels (Actions), and the
+	// titles of the alerts for a file that could not be opened or
+	// saved.
+	Untitled           string // "Untitled"
+	SaveChanges        string // "Save changes?"
+	UnsavedChangesLost string // "Your changes will be lost if you don't save them."
+	DontSave           string // "Don't Save"
+	Save               string // "Save"
+	SaveAs             string // "Save As…"
+	NewDocument        string // "New"
+	OpenDocument       string // "Open…"
+	CouldNotOpen       string // "Could not open the file"
+	CouldNotSave       string // "Could not save the file"
 }
 
 // englishStrings is the default table.
@@ -266,6 +281,16 @@ var englishStrings = Strings{
 	Steps:                "Steps",
 	Navigation:           "Navigation",
 	ToggleNavigation:     "Toggle navigation",
+	Untitled:             "Untitled",
+	SaveChanges:          "Save changes?",
+	UnsavedChangesLost:   "Your changes will be lost if you don't save them.",
+	DontSave:             "Don't Save",
+	Save:                 "Save",
+	SaveAs:               "Save As…",
+	NewDocument:          "New",
+	OpenDocument:         "Open…",
+	CouldNotOpen:         "Could not open the file",
+	CouldNotSave:         "Could not save the file",
 }
 
 // fillStrings returns s with every empty field taken from def. It
@@ -312,6 +337,9 @@ func (r *Root) SetStrings(s Strings) {
 			}
 			return true
 		})
+	}
+	for _, f := range r.stringsHooks {
+		f()
 	}
 	r.relayoutAll()
 }

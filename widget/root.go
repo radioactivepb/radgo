@@ -376,7 +376,9 @@ type Root struct {
 	app     *App        // the App that serves the root, nil for NewRoot's
 	retired bool        // its App's loop has let go of it; guarded by postMu
 	strings *Strings    // SetStrings, filled; nil means English
-	dir     Direction   // SetDirection; DirInherit means DirLTR
+	// stringsHooks run after SetStrings (a DocumentController's title).
+	stringsHooks []func()
+	dir          Direction // SetDirection; DirInherit means DirLTR
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be

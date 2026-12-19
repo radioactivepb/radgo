@@ -1,6 +1,8 @@
-// Command qa2ui is the radui-go helper of the v2.0.0 smoke kit
-// (testing/v2.0.0-smoke-tests.md): CommandPalette (#118), TabBar drag
-// reorder (#117) and SpinBox locale formatting (#123) in a real window.
+// Command qa2ui is the radui-go helper of the v2.0.0 and v2.0.1 smoke kits
+// (testing/v2.0.0-smoke-tests.md, testing/v2.0.1-smoke-tests.md):
+// CommandPalette (#118), TabBar drag reorder (#117), SpinBox locale
+// formatting (#123) and, at the right, a List and a Table whose rows have
+// a context menu (#289) in a real window.
 //
 // The runners copy this file into the radui-go checkout under test, build
 // it into the work folder's bin and delete the copy at once. It uses only
@@ -19,7 +21,7 @@ import (
 
 func main() {
 	app := window.NewApp()
-	w, err := app.NewWindow(window.Options{Title: "qa2", AppID: "win.radon.radui.qa2", Width: 760, Height: 460})
+	w, err := app.NewWindow(window.Options{Title: "qa2", AppID: "win.radon.radui.qa2", Width: 1000, Height: 480})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -74,14 +76,49 @@ func main() {
 		return widget.Row(widget.NewLabel(loc), s).WithGap(8)
 	}
 
-	root.SetContent(widget.Column(
+	// Right click on a row (#289): the row is selected and the menu
+	// reads the selection. The runners check these status lines.
+	rows := []string{"alpha", "beta", "gamma"}
+	list := widget.NewList(len(rows), func(i int) string { return rows[i] })
+	list.MinW, list.MinH = 200, 100
+	list.Label = "Context list"
+	list.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Row action", Action: func() {
+			if i := list.SelectedIndex(); i >= 0 {
+				say("context: list " + rows[i])
+			} else {
+				say("context: list none")
+			}
+		}}}
+	}
+	cells := [][2]string{{"red.txt", "1 KB"}, {"green.txt", "2 KB"}, {"blue.txt", "3 KB"}}
+	table := widget.NewTable([]widget.TableColumn{{Title: "Name"}, {Title: "Size", Width: 70}}, len(cells),
+		func(r, c int) string { return cells[r][c] })
+	table.MinW, table.MinH = 200, 130
+	table.Label = "Context table"
+	table.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Row action", Action: func() {
+			if i := table.List().SelectedIndex(); i >= 0 {
+				say("context: table " + strconv.Itoa(i+1))
+			} else {
+				say("context: table none")
+			}
+		}}}
+	}
+
+	left := widget.Column(
 		open,
 		widget.NewLabel("Tabs (drag to reorder, Escape cancels, Ctrl+Shift+PageUp/PageDown moves):"),
 		tabs,
 		widget.NewLabel("SpinBox, LocaleFormat on:"),
 		spin("en-US"), spin("de-DE"), spin("fr-FR"), spin("en-IN"), spin("ar-EG"),
 		status,
-	).WithPadding(widget.Pad(16)).WithGap(10))
+	).WithGap(10)
+	right := widget.Column(
+		widget.NewLabel("List (right-click a row):"), list,
+		widget.NewLabel("Table (right-click a row):"), table,
+	).WithGap(10)
+	root.SetContent(widget.Row(widget.Grow(left, 1), right).WithPadding(widget.Pad(16)).WithGap(24))
 
 	if err := widget.Run(app, root); err != nil {
 		log.Fatal(err)

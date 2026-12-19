@@ -354,6 +354,16 @@ const (
 	TME_CANCEL    = 0x80000000
 )
 
+// FlashWindowEx flags (FLASHW_*).
+const (
+	FLASHW_STOP      = 0x0 // stop flashing and restore the window
+	FLASHW_CAPTION   = 0x1 // flash the caption
+	FLASHW_TRAY      = 0x2 // flash the task bar button
+	FLASHW_ALL       = 0x3 // FLASHW_CAPTION | FLASHW_TRAY
+	FLASHW_TIMER     = 0x4 // flash until FLASHW_STOP
+	FLASHW_TIMERNOFG = 0xC // flash until the window comes to the foreground
+)
+
 // DPI awareness contexts (DPI_AWARENESS_CONTEXT pseudo-handles).
 const (
 	DPI_AWARENESS_CONTEXT_UNAWARE              = ^uintptr(0)     // -1

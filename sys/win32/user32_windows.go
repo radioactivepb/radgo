@@ -44,6 +44,7 @@ var (
 	procSetCursor                     = user32.Proc("SetCursor")
 	procGetCursorPos                  = user32.Proc("GetCursorPos")
 	procTrackMouseEvent               = user32.Proc("TrackMouseEvent")
+	procFlashWindowEx                 = user32.Proc("FlashWindowEx")
 	procSetCapture                    = user32.Proc("SetCapture")
 	procReleaseCapture                = user32.Proc("ReleaseCapture")
 	procGetCapture                    = user32.Proc("GetCapture")
@@ -379,6 +380,18 @@ func GetCursorPos() (Point, error) {
 func TrackMouseEventFor(h HWND, flags uint32, hoverMillis uint32) error {
 	t := TrackMouseEvent{Size: sizeofTrackMouseEvent, Flags: flags, Track: h, HoverTime: hoverMillis}
 	return boolErr(procTrackMouseEvent.Call(uintptr(unsafe.Pointer(&t))))
+}
+
+// FlashWindowEx flashes h's caption or task bar button, or both, to ask
+// for the user's attention: flags is a combination of the FLASHW_
+// values, count how many times to flash (0 with FLASHW_TIMER or
+// FLASHW_TIMERNOFG: until stopped), timeoutMillis the flash rate (0: the
+// cursor blink rate). FLASHW_STOP stops it. It reports whether the
+// window was active before the call.
+func FlashWindowEx(h HWND, flags, count, timeoutMillis uint32) bool {
+	fi := FlashWInfo{Size: sizeofFlashWInfo, Window: h, Flags: flags, Count: count, Timeout: timeoutMillis}
+	r, _, _ := procFlashWindowEx.Call(uintptr(unsafe.Pointer(&fi)))
+	return r != 0
 }
 
 // SetCapture sends mouse input to h even outside it.

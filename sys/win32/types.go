@@ -100,6 +100,15 @@ type TrackMouseEvent struct {
 	HoverTime uint32
 }
 
+// FlashWInfo is FLASHWINFO. FlashWindowEx sets Size.
+type FlashWInfo struct {
+	Size    uint32
+	Window  HWND
+	Flags   uint32
+	Count   uint32
+	Timeout uint32
+}
+
 // WindowPlacement is WINDOWPLACEMENT. Get/SetWindowPlacement set Length.
 type WindowPlacement struct {
 	Length      uint32
@@ -196,6 +205,7 @@ var (
 	sizeofWndClassEx      = uint32(unsafe.Sizeof(WndClassEx{}))
 	sizeofTrackMouseEvent = uint32(unsafe.Sizeof(TrackMouseEvent{}))
 	sizeofWindowPlacement = uint32(unsafe.Sizeof(WindowPlacement{}))
+	sizeofFlashWInfo      = uint32(unsafe.Sizeof(FlashWInfo{}))
 	sizeofMonitorInfo     = uint32(unsafe.Sizeof(MonitorInfo{}))
 	sizeofOpenFileName    = uint32(unsafe.Sizeof(OpenFileName{}))
 )

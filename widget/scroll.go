@@ -185,7 +185,7 @@ func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
 	}
 	s.target = t
 	r := s.owner.root
-	if !smooth || r == nil {
+	if !smooth || r == nil || r.ReducedMotion() {
 		if s.stopAnim != nil {
 			s.stopAnim()
 			s.stopAnim = nil

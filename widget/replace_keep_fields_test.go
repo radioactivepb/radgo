@@ -16,6 +16,12 @@ func TestReplaceKeepReadOnlyDuringOnChange(t *testing.T) {
 	if f.Text() != "x" {
 		t.Errorf("Replace on a read-only field: text %q, want %q", f.Text(), "x")
 	}
+	// The program-edit flag must not outlive the Replace: a user edit on the
+	// still read-only field is refused.
+	f.ed.insert("z", kindType)
+	if f.Text() != "x" {
+		t.Errorf("user edit after Replace on a read-only field: text %q, want %q", f.Text(), "x")
+	}
 	g := NewTextArea()
 	g.OnChange = func(string) { g.SetReadOnly(true) }
 	g.Replace(0, 0, "x")

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Easing shapes an animation's progress: it maps the share of the
@@ -134,7 +135,9 @@ func LerpRect(a, b gfx.Rect, t float64) gfx.Rect {
 // value (with Lerp, LerpRect or Mix) and Invalidate or Relayout what it
 // changes.
 //
-// When d is 0 or less, fn(1) is called before Tween returns. stop ends
+// When d is 0 or less, or motion is reduced (ReducedMotion), fn(1) is
+// called before Tween returns; when motion becomes reduced while a
+// Tween runs, its next frame calls fn(1) and ends it. stop ends
 // the animation where it is, without the last call; it does nothing
 // after the end. As with Animate, an animation ends without its last
 // call when the Root's window closes.
@@ -144,20 +147,46 @@ func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop fun
 	if ease == nil {
 		ease = EaseInOut
 	}
-	if d <= 0 {
+	if d <= 0 || r.ReducedMotion() {
 		fn(1)
 		return func() {}
 	}
 	start := r.now()
 	return r.Animate(func(now time.Time) bool {
 		gone := now.Sub(start)
-		if gone >= d {
+		if gone >= d || r.ReducedMotion() {
 			fn(1)
 			return false
 		}
 		fn(ease(float64(max(gone, 0)) / float64(d)))
 		return true
 	})
+}
+
+// ReducedMotion reports whether the Root keeps animation to a minimum:
+// when ReduceMotion is set or the desktop asks for it
+// (window.AppearanceEvent.ReduceMotion: the latest the Root was
+// handed, else what the window's App knows). Then Tween, and with it
+// the built-in transitions (Transitions), jump to their end, scroll
+// views jump instead of gliding (wheel, keys and ScrollTo), and
+// animated Images (SetAnimation) stay on their current frame until
+// motion is no longer reduced. Spinners and indeterminate progress
+// bars go on moving, as they show that the app is working, and so do
+// touch flings, which follow the user's finger. Apps check it for
+// their own Animate calls.
+//
+// Experimental (2.1): may change in a minor release.
+func (r *Root) ReducedMotion() bool {
+	if r.ReduceMotion {
+		return true
+	}
+	if r.hasLook {
+		return r.look.ReduceMotion
+	}
+	if w, ok := r.host.(*window.Window); ok && w.App() != nil {
+		return w.App().Appearance().ReduceMotion
+	}
+	return false
 }
 
 // Durations of the built-in transitions (Root.Transitions).

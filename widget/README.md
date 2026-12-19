@@ -73,7 +73,7 @@ Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl, Avatar's status dot, NavView's sidebar, PageStack's back arrow and Wizard's steps are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar and DatePicker follow the layout direction, not the locale. A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ComboBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl, Avatar's status dot, NavView's sidebar, PageStack's back arrow and Wizard's steps are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar, DatePicker and TimePicker follow the layout direction, not the locale (a TimePicker's fields follow the locale's order and digits). A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -123,13 +123,13 @@ dark.Subscribe(func(on bool) { applyTheme(on) })
 defer unbind()
 ```
 
-The input widgets bind their main value with a Bind... method (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected, Slider.BindValue, SpinBox.BindValue, TextField.BindText, TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem, SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected, Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor, ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition, VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying, Action.BindChecked, ListOf.BindItems, and Label.BindText one way), which leaves the widget's On... callback to the app. Anything else with an On... callback and a setter binds through the function Bind. Every input widget's On... callback is called for the user's edits; its doc says whether the program's setters call it too (most do not; TextField.SetText does).
+The input widgets bind their main value with a Bind... method (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected, Slider.BindValue, SpinBox.BindValue, TextField.BindText, TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem, SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected, Calendar.BindSelected, DatePicker.BindSelected, TimePicker.BindTime, ComboBox.BindText, ColorPicker.BindColor, ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition, VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying, Action.BindChecked, ListOf.BindItems, and Label.BindText one way), which leaves the widget's On... callback to the app. Anything else with an On... callback and a setter binds through the function Bind. Every input widget's On... callback is called for the user's edits; its doc says whether the program's setters call it too (most do not; TextField.SetText does).
 
 The rules that keep this predictable, also for a view\-model package built on top: a binding shows the Value at once and after each change; a user edit sets the Value before the widget's On... callback runs; a subscriber or binding is never told of a change it made itself, and edits a setter reports while a binding applies a value are ignored, so bindings do not echo or loop; every binding and subscription ends with the function it returns (nothing ends it when a widget leaves the tree); and there is no global state. Values, like widgets, belong to the UI goroutine: other goroutines change one with Value.PostSet, which goes through Root.Post and keeps only the latest of the updates waiting.
 
 ### Animation
 
-Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). Experimental (2.1): tested offscreen only, not yet on a real desktop.
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Experimental (2.1): tested offscreen only, not yet on a real desktop.
 
 ### Zero values
 
@@ -168,6 +168,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func RunApp(ctx context.Context, opt \*AppOptions, build func(r \*Root) Widget) error](<#RunApp>)
 - [func RunWith(ctx context.Context, app \*window.App, opt \*RunOptions, roots ...\*Root) error](<#RunWith>)
 - [func ShortcutOf(e \*KeyEvent) (string, bool)](<#ShortcutOf>)
+- [func SyncMenuItems(items []\*MenuItem)](<#SyncMenuItems>)
 - [func UpdateUndo(undo, redo \*Action, s UndoState)](<#UpdateUndo>)
 - [func ValidateAll(w Widget) error](<#ValidateAll>)
 - [func Walk(w Widget, fn func(Widget) bool)](<#Walk>)
@@ -483,6 +484,22 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (p \*ColorPicker) SetColor(c gfx.Color)](<#ColorPicker.SetColor>)
   - [func (p \*ColorPicker) SetHSV(h colorspace.HSV)](<#ColorPicker.SetHSV>)
   - [func (p \*ColorPicker) SetSwatches(cs []gfx.Color)](<#ColorPicker.SetSwatches>)
+- [type ComboBox](<#ComboBox>)
+  - [func NewComboBox(items []string, onChange func(text string)) \*ComboBox](<#NewComboBox>)
+  - [func (c \*ComboBox) Access(ac \*AccessContext)](<#ComboBox.Access>)
+  - [func (c \*ComboBox) Arrange()](<#ComboBox.Arrange>)
+  - [func (c \*ComboBox) BindText(v \*Value[string]) (unbind func())](<#ComboBox.BindText>)
+  - [func (c \*ComboBox) Event(e Event) bool](<#ComboBox.Event>)
+  - [func (c \*ComboBox) Field() \*TextField](<#ComboBox.Field>)
+  - [func (c \*ComboBox) Intercepts(p gfx.Point) bool](<#ComboBox.Intercepts>)
+  - [func (c \*ComboBox) IsOpen() bool](<#ComboBox.IsOpen>)
+  - [func (c \*ComboBox) Items() []string](<#ComboBox.Items>)
+  - [func (c \*ComboBox) Measure(cs Constraints) Size](<#ComboBox.Measure>)
+  - [func (c \*ComboBox) Open()](<#ComboBox.Open>)
+  - [func (c \*ComboBox) PaintOver(p \*Painter)](<#ComboBox.PaintOver>)
+  - [func (c \*ComboBox) SetItems(items []string)](<#ComboBox.SetItems>)
+  - [func (c \*ComboBox) SetText(s string)](<#ComboBox.SetText>)
+  - [func (c \*ComboBox) Text() string](<#ComboBox.Text>)
 - [type Command](<#Command>)
   - [func ActionCommands(actions ...\*Action) []Command](<#ActionCommands>)
   - [func MenuCommands(title string, items []\*MenuItem) []Command](<#MenuCommands>)
@@ -1042,6 +1059,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) PrimarySelection() string](<#Root.PrimarySelection>)
   - [func (r \*Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) \*Dialog](<#Root.Prompt>)
   - [func (r \*Root) Push(l \*Layer)](<#Root.Push>)
+  - [func (r \*Root) ReducedMotion() bool](<#Root.ReducedMotion>)
   - [func (r \*Root) RemoveActions(actions ...\*Action)](<#Root.RemoveActions>)
   - [func (r \*Root) ResetZoom()](<#Root.ResetZoom>)
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
@@ -1256,6 +1274,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (s \*StatusBar) Text() string](<#StatusBar.Text>)
 - [type Strings](<#Strings>)
   - [func StringsFor(t locale.Tag) Strings](<#StringsFor>)
+- [type Suggestion](<#Suggestion>)
 - [type Switch](<#Switch>)
   - [func NewSwitch(label string, onChange func(bool)) \*Switch](<#NewSwitch>)
   - [func (s \*Switch) BindOn(v \*Value[bool]) (unbind func())](<#Switch.BindOn>)
@@ -1293,6 +1312,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Table) ColumnMenuItems() []\*MenuItem](<#Table.ColumnMenuItems>)
   - [func (t \*Table) ColumnOrder() []int](<#Table.ColumnOrder>)
   - [func (t \*Table) Cursor() window.Cursor](<#Table.Cursor>)
+  - [func (t \*Table) EditCell(row, col int) bool](<#Table.EditCell>)
+  - [func (t \*Table) EditingCell() (row, col int)](<#Table.EditingCell>)
+  - [func (t \*Table) EndEdit(commit bool)](<#Table.EndEdit>)
   - [func (t \*Table) Event(e Event) bool](<#Table.Event>)
   - [func (t \*Table) List() \*List](<#Table.List>)
   - [func (t \*Table) Measure(c Constraints) Size](<#Table.Measure>)
@@ -1462,6 +1484,19 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*Theme) WithTokens(tk Tokens) \*Theme](<#Theme.WithTokens>)
 - [type ThemeChanger](<#ThemeChanger>)
 - [type TileState](<#TileState>)
+- [type TimePicker](<#TimePicker>)
+  - [func NewTimePicker(t time.Time, onChange func(t time.Time)) \*TimePicker](<#NewTimePicker>)
+  - [func (p \*TimePicker) Access(c \*AccessContext)](<#TimePicker.Access>)
+  - [func (p \*TimePicker) AccessRequest(key int, r a11y.Request) bool](<#TimePicker.AccessRequest>)
+  - [func (p \*TimePicker) BindTime(v \*Value[time.Time]) (unbind func())](<#TimePicker.BindTime>)
+  - [func (p \*TimePicker) Event(e Event) bool](<#TimePicker.Event>)
+  - [func (p \*TimePicker) Measure(c Constraints) Size](<#TimePicker.Measure>)
+  - [func (p \*TimePicker) Paint(pt \*Painter)](<#TimePicker.Paint>)
+  - [func (p \*TimePicker) PaintsHover() bool](<#TimePicker.PaintsHover>)
+  - [func (p \*TimePicker) SetTime(t time.Time)](<#TimePicker.SetTime>)
+  - [func (p \*TimePicker) Text() string](<#TimePicker.Text>)
+  - [func (p \*TimePicker) ThemeChanged()](<#TimePicker.ThemeChanged>)
+  - [func (p \*TimePicker) Time() time.Time](<#TimePicker.Time>)
 - [type Toast](<#Toast>)
 - [type Tokens](<#Tokens>)
   - [func (tk Tokens) Clamped() Tokens](<#Tokens.Clamped>)
@@ -2336,6 +2371,17 @@ func ShortcutOf(e *KeyEvent) (string, bool)
 ```
 
 ShortcutOf returns the shortcut a key press makes, written as Action.SetShortcuts takes it, with Primary for the platform's main modifier: Command\-S on macOS and Control\-S elsewhere both give "Primary\+S". Control on macOS is "Ctrl", and the Super (Windows) key elsewhere is "Super". Caps Lock and Num Lock are ignored. It reports false for a release, a modifier key alone (Shift, Control, Alt, Super, Caps Lock, Num Lock) and an unknown key, which make no shortcut. A ShortcutEditor records shortcuts with it.
+
+<a name="SyncMenuItems"></a>
+## func SyncMenuItems
+
+```go
+func SyncMenuItems(items []*MenuItem)
+```
+
+SyncMenuItems sets the fields of the items that show an action (made by Action.MenuItem), in items and their submenus, from their actions again, as radui's own menus do each time they show them. Code that shows items outside those menus calls it before it reads them: the tray glue in widget/tray does, before each look at its menu. Other items are left as they are; nil items are skipped. Call it on the UI goroutine.
+
+Experimental: new in 2.1.
 
 <a name="UpdateUndo"></a>
 ## func UpdateUndo
@@ -6890,6 +6936,198 @@ func (p *ColorPicker) SetSwatches(cs []gfx.Color)
 
 SetSwatches sets the preset colours shown under the field; nil hides the row.
 
+<a name="ComboBox"></a>
+## type ComboBox
+
+ComboBox is a text field with a list of items to choose from: typing filters the list (fuzzy matching by radlib's text/fuzzy, best match first, as CommandPalette does), and any text is accepted, chosen from the list or not. Use a Dropdown when only the listed choices are allowed. Make one with NewComboBox; the zero ComboBox is not usable.
+
+The list is the TextField's suggestion list (TextField.Suggest), with its keys: Down, Alt\+Down or a click on the arrow button opens it with every item, Up and Down move the highlight, Enter or a click picks an item and Escape closes it. Configure the field (Placeholder, Validate, SetMaxLength) through Field. In a right\-to\-left layout (Base.Direction) the arrow is at the left.
+
+To screen readers it is a combo box, named by its Label or form label, expanded while the list shows, whose highlighted item is its active descendant.
+
+New in 2.1.
+
+```go
+type ComboBox struct {
+    Base
+    // OnChange, if set, is called when the user changes the text:
+    // typing, or picking an item. SetText does not call it.
+    OnChange func(text string)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewComboBox"></a>
+### func NewComboBox
+
+```go
+func NewComboBox(items []string, onChange func(text string)) *ComboBox
+```
+
+NewComboBox returns a combo box offering items, with no text.
+
+<details><summary>Example</summary>
+<p>
+
+A combo box offers a list to choose from but takes any text: typing "bl" narrows the list to Blueberry and Black currant, and "Blue" can stay as typed.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	c := widget.NewComboBox([]string{"Apple", "Blueberry", "Black currant", "Cherry"}, func(s string) {
+		fmt.Println("fruit:", s) // the user's edits only
+	})
+	c.Label = "Fruit"
+	c.Field().Placeholder = "Pick or type a fruit"
+	c.SetText("Cherry") // does not call OnChange
+	fmt.Println(c.Text())
+}
+```
+
+#### Output
+
+```
+Cherry
+```
+
+</p>
+</details>
+
+<a name="ComboBox.Access"></a>
+### func (\*ComboBox) Access
+
+```go
+func (c *ComboBox) Access(ac *AccessContext)
+```
+
+Access lets the field's node, a combo box, carry the ComboBox's Label, form label and Tooltip (see TextField.Access).
+
+<a name="ComboBox.Arrange"></a>
+### func (\*ComboBox) Arrange
+
+```go
+func (c *ComboBox) Arrange()
+```
+
+Arrange places the field over the whole ComboBox (Widget).
+
+<a name="ComboBox.BindText"></a>
+### func (\*ComboBox) BindText
+
+```go
+func (c *ComboBox) BindText(v *Value[string]) (unbind func())
+```
+
+BindText keeps the text and v in step until unbind: the combo box shows v's text now and whenever it changes, and the user's edits set v before OnChange is called. Binding again (or BindText(nil)) ends the previous binding. See Bind.
+
+Experimental: see Value.
+
+<a name="ComboBox.Event"></a>
+### func (\*ComboBox) Event
+
+```go
+func (c *ComboBox) Event(e Event) bool
+```
+
+Event opens or closes the list on a click on the arrow (Widget).
+
+<a name="ComboBox.Field"></a>
+### func (\*ComboBox) Field
+
+```go
+func (c *ComboBox) Field() *TextField
+```
+
+Field returns the text field inside, for its placeholder, validation or length limit. Leave its Suggest and OnChange alone: use the combo box's OnChange. Set the text with ComboBox.SetText, not Field().SetText, which calls OnChange as a user edit would.
+
+<a name="ComboBox.Intercepts"></a>
+### func (\*ComboBox) Intercepts
+
+```go
+func (c *ComboBox) Intercepts(p gfx.Point) bool
+```
+
+Intercepts takes pointer events over the arrow from the field.
+
+<a name="ComboBox.IsOpen"></a>
+### func (\*ComboBox) IsOpen
+
+```go
+func (c *ComboBox) IsOpen() bool
+```
+
+IsOpen reports whether the list shows.
+
+<a name="ComboBox.Items"></a>
+### func (\*ComboBox) Items
+
+```go
+func (c *ComboBox) Items() []string
+```
+
+Items returns a copy of the items offered.
+
+<a name="ComboBox.Measure"></a>
+### func (\*ComboBox) Measure
+
+```go
+func (c *ComboBox) Measure(cs Constraints) Size
+```
+
+Measure returns the size the ComboBox wants within c (Widget).
+
+<a name="ComboBox.Open"></a>
+### func (\*ComboBox) Open
+
+```go
+func (c *ComboBox) Open()
+```
+
+Open shows the list with every item, the one equal to the text highlighted, and puts the keyboard focus in the field. It does nothing while the combo box is disabled or not in a window.
+
+<a name="ComboBox.PaintOver"></a>
+### func (\*ComboBox) PaintOver
+
+```go
+func (c *ComboBox) PaintOver(p *Painter)
+```
+
+PaintOver draws the arrow button over the field (OverPainter).
+
+<a name="ComboBox.SetItems"></a>
+### func (\*ComboBox) SetItems
+
+```go
+func (c *ComboBox) SetItems(items []string)
+```
+
+SetItems replaces the items offered; a list that shows is filtered again.
+
+<a name="ComboBox.SetText"></a>
+### func (\*ComboBox) SetText
+
+```go
+func (c *ComboBox) SetText(s string)
+```
+
+SetText sets the text without calling OnChange.
+
+<a name="ComboBox.Text"></a>
+### func (\*ComboBox) Text
+
+```go
+func (c *ComboBox) Text() string
+```
+
+Text returns the text.
+
 <a name="Command"></a>
 ## type Command
 
@@ -10875,7 +11113,7 @@ func (im *Image) SetAnimation(a *anim.Animation)
 
 SetAnimation shows an animation, such as one from DecodeAnimation, and plays it: each frame stays for its stored duration as browsers apply it (anim.EffectiveDuration), on the Root's clock, for the animation's LoopCount plays (0 forever), then the last frame stays. nil shows nothing, like SetImage(nil).
 
-Frames advance only while the Image is painted: when it, or a widget around it, is hidden or removed from the tree, when it is scrolled out of view, or when its window shows no frames (minimized, or occluded where the desktop stops frames), the animation stops on its current frame without keeping the loop awake, and goes on from there the next time the Image is painted. SetPaused stops it on purpose.
+Frames advance only while the Image is painted: when it, or a widget around it, is hidden or removed from the tree, when it is scrolled out of view, or when its window shows no frames (minimized, or occluded where the desktop stops frames), the animation stops on its current frame without keeping the loop awake, and goes on from there the next time the Image is painted. SetPaused stops it on purpose. It also stays on its current frame while motion is reduced (Root.ReducedMotion: the desktop's or the app's setting), and goes on when it no longer is.
 
 The Image reads a's frames while it plays; a must not change afterwards. SetImage or another SetAnimation ends it. A single\-frame animation is shown as a still picture.
 
@@ -12032,7 +12270,7 @@ DragOver shows where d would drop and returns what it would do (DragTarget). The
 func (l *List) EditingRow() int
 ```
 
-EditingRow returns the row an inline rename is open on, or \-1.
+EditingRow returns the row an inline rename is open on, or \-1. For a Table's cell editor it returns \-1: see Table.EditingCell.
 
 <a name="List.EndEdit"></a>
 ### func (\*List) EndEdit
@@ -14456,6 +14694,13 @@ type Root struct {
     //
     // Experimental (2.1): may change in a minor release.
     Transitions bool
+    // ReduceMotion keeps animation to a minimum whatever the desktop
+    // says: an app's own "Reduce motion" setting. The desktop's request
+    // (window.AppearanceEvent.ReduceMotion) applies whether or not this
+    // is set, and whether or not FollowSystem is on. See ReducedMotion.
+    //
+    // Experimental (2.1): may change in a minor release.
+    ReduceMotion bool
 
     // OnKey sees key events no widget consumed. Return true to stop
     // the default handling (menu bar shortcuts, then the shortcuts of
@@ -15056,6 +15301,54 @@ Push shows l above the content and every layer already shown. The Root takes l.W
 
 A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
+<a name="Root.ReducedMotion"></a>
+### func (\*Root) ReducedMotion
+
+```go
+func (r *Root) ReducedMotion() bool
+```
+
+ReducedMotion reports whether the Root keeps animation to a minimum: when ReduceMotion is set or the desktop asks for it (window.AppearanceEvent.ReduceMotion: the latest the Root was handed, else what the window's App knows). Then Tween, and with it the built\-in transitions (Transitions), jump to their end, scroll views jump instead of gliding (wheel, keys and ScrollTo), and animated Images (SetAnimation) stay on their current frame until motion is no longer reduced. Spinners and indeterminate progress bars go on moving, as they show that the app is working, and so do touch flings, which follow the user's finger. Apps check it for their own Animate calls.
+
+Experimental (2.1): may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+An app's own animation that honours the desktop's reduce\-motion setting: a pulsing badge that holds still when motion is reduced. (Tween and the built\-in transitions do this by themselves.) An app with a "Reduce motion" setting of its own sets Root.ReduceMotion.
+
+```go
+package main
+
+import (
+	"math"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	var root *widget.Root   // the window's root
+	var badge *widget.Label // the badge to pulse
+	pulse := func() {
+		if root.ReducedMotion() {
+			return
+		}
+		start := time.Now()
+		root.Animate(func(now time.Time) bool {
+			t := now.Sub(start).Seconds()
+			badge.Color = widget.Mix(root.Theme().Accent, root.Theme().Text, (1+math.Sin(t*4))/2)
+			badge.Invalidate()
+			return !root.ReducedMotion() && t < 3
+		})
+	}
+	_ = pulse
+}
+```
+
+</p>
+</details>
+
 <a name="Root.RemoveActions"></a>
 ### func (\*Root) RemoveActions
 
@@ -15477,7 +15770,7 @@ func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop fun
 
 Tween runs a timed animation on the Root's frames: it calls fn once per displayed frame with the eased progress, ease(elapsed/d), until d has passed, and then a last time with exactly 1, so fn always ends at the final value. nil ease means EaseInOut. fn should apply the value (with Lerp, LerpRect or Mix) and Invalidate or Relayout what it changes.
 
-When d is 0 or less, fn(1) is called before Tween returns. stop ends the animation where it is, without the last call; it does nothing after the end. As with Animate, an animation ends without its last call when the Root's window closes.
+When d is 0 or less, or motion is reduced (ReducedMotion), fn(1) is called before Tween returns; when motion becomes reduced while a Tween runs, its next frame calls fn(1) and ends it. stop ends the animation where it is, without the last call; it does nothing after the end. As with Animate, an animation ends without its last call when the Root's window closes.
 
 Experimental (2.1): may change in a minor release.
 
@@ -18000,6 +18293,9 @@ type Strings struct {
     // Rename is the accessible name of the inline rename field of a
     // List or Tree (BeginEdit).
     Rename string // "Rename"
+    // EditCell is the accessible name of a Table's cell editor in a
+    // column without a Title (Table.OnEdit).
+    EditCell string // "Edit cell"
 
     // FindBar: the search field's placeholder and name, the replace
     // field's placeholder (Replace) and name, the buttons and toggles,
@@ -18092,6 +18388,12 @@ type Strings struct {
     // LoadingImage names the task an AsyncImage runs to load its
     // picture (TaskOptions.Name), which a TaskView may show.
     LoadingImage string // "Loading image"
+
+    // The accessible names of a TimePicker's fields.
+    Hour      string // "Hour"
+    Minute    string // "Minute"
+    Second    string // "Second"
+    DayPeriod string // "AM/PM"
 
     // An Avatar's accessible description, by status.
     StatusOnline  string // "Online"
@@ -18252,6 +18554,29 @@ Rückgängig / Alles auswählen
 
 </p>
 </details>
+
+<a name="Suggestion"></a>
+## type Suggestion
+
+Suggestion is one entry of a TextField's suggestion list (TextField.Suggest).
+
+```go
+type Suggestion struct {
+    // Text is what the row shows and screen readers read.
+    Text string
+    // Detail, if set, is shown muted at the end of the row (a path's
+    // folder, an emoji's name, a person's address).
+    Detail string
+    // Insert is what picking the suggestion puts in the field; empty
+    // means Text.
+    Insert string
+    // Start and End are the byte range of the field's text that Insert
+    // replaces, such as the word at the caret for a mention or a tag.
+    // When both are 0 it replaces the whole text. The range is clamped
+    // to the text.
+    Start, End int
+}
+```
 
 <a name="Switch"></a>
 ## type Switch
@@ -18612,7 +18937,7 @@ Table is a List with columns: a header row of titles that can be resized by drag
 
 In a right\-to\-left layout (Base.Direction) the columns run from the right, cells and titles take AlignStart as the right edge, the sort arrow sits at a header's left and a column is resized by its left edge.
 
-Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns.
+Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns. With OnEdit set the cells are edited in place.
 
 With ReorderColumns set the user moves a column by dragging its header sideways. Moving a column changes where it is shown, not its index: Columns, Cell, OnSort and the rest keep counting columns as the app made them, and ColumnOrder gives the order they are shown in.
 
@@ -18667,9 +18992,80 @@ type Table struct {
     // ShowColumn, setting Columns, SetColumnOrder and MoveColumn do not
     // call it. New in 2.1.
     OnColumnsChange func()
+    // OnEdit, if set, makes the cells editable in place (all but those
+    // of ReadOnly columns): a double click on a cell, or Enter or F2 on
+    // the cursor row, opens a text field over the cell holding its text
+    // (Cell). Enter or Tab commits the edit and Escape cancels it;
+    // Tab and Shift+Tab then go on to the next or previous editable
+    // cell, along the row and on to the next row. OnEdit is called for
+    // a commit that changed the text, with the cell and the new text:
+    // store it and return true, or return false to reject it, which
+    // keeps the field open with the user's text (after Enter or Tab) so
+    // it can be put right. A click elsewhere commits too; a rejected
+    // text is then dropped. Only the user's edits call OnEdit. OnEdit
+    // may itself call EndEdit, EditCell or move the focus: the editor
+    // then closes without calling OnEdit again, and its answer stands.
+    //
+    // Enter and F2 edit the column last clicked on the row, or the
+    // first editable column. With OnEdit set, Enter no longer activates
+    // the row (List.OnActivate), nor does a double click on an
+    // editable cell. The field's accessible name is the column's
+    // Title, or Strings.EditCell for a column without one. New in 2.1.
+    OnEdit func(row, col int, text string) bool
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (/n Edit)</summary>
+<p>
+
+A table whose names can be edited in place: double\-click a name, or press Enter or F2, type and press Enter or Tab. The Size column is read\-only, and an empty name is rejected, which keeps the editor open.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	names := []string{"report.pdf", "notes.txt"}
+	sizes := []string{"120 KB", "2 KB"}
+	t := widget.NewTable([]widget.TableColumn{
+		{Title: "Name"},
+		{Title: "Size", ReadOnly: true},
+	}, len(names), func(row, col int) string {
+		if col == 0 {
+			return names[row]
+		}
+		return sizes[row]
+	})
+	t.OnEdit = func(row, col int, text string) bool {
+		if strings.TrimSpace(text) == "" {
+			return false
+		}
+		names[row] = text
+		return true
+	}
+	// The app's own Rename item opens the editor too.
+	rename := &widget.MenuItem{Label: "Rename", Action: func() {
+		t.EditCell(t.List().SelectedIndex(), 0)
+	}}
+	fmt.Println(rename.Label)
+}
+```
+
+#### Output
+
+```
+Rename
+```
+
+</p>
+</details>
 
 <details><summary>Example (0aint Cell)</summary>
 <p>
@@ -18895,6 +19291,33 @@ func (t *Table) Cursor() window.Cursor
 ```
 
 Cursor shows the resize arrows over a header edge.
+
+<a name="Table.EditCell"></a>
+### func (\*Table) EditCell
+
+```go
+func (t *Table) EditCell(row, col int) bool
+```
+
+EditCell opens the in\-place editor on a cell, as a double click does (see OnEdit), and reports whether it opened: not when OnEdit is nil, the cell is out of range, its column is hidden or ReadOnly, or the table cannot take the keyboard focus. An open edit is committed first. Call it from a menu item or to start editing a row just added.
+
+<a name="Table.EditingCell"></a>
+### func (\*Table) EditingCell
+
+```go
+func (t *Table) EditingCell() (row, col int)
+```
+
+EditingCell returns the cell the editor is open on, or \-1, \-1.
+
+<a name="Table.EndEdit"></a>
+### func (\*Table) EndEdit
+
+```go
+func (t *Table) EndEdit(commit bool)
+```
+
+EndEdit closes the cell editor, if one is open: with commit set its text goes to OnEdit (if changed; a rejected text is dropped), else it is dropped.
 
 <a name="Table.Event"></a>
 ### func (\*Table) Event
@@ -19136,6 +19559,10 @@ type TableColumn struct {
     // cursor call it for the first shown Clickable column: a check box
     // column (TableCell.PaintCheck) toggles by mouse and keyboard.
     Clickable bool
+    // ReadOnly keeps the column's cells from being edited when the
+    // table's OnEdit is set: Enter, F2 and a double click leave them
+    // alone and Tab skips them. New in 2.1.
+    ReadOnly bool
 }
 ```
 
@@ -20269,9 +20696,68 @@ type TextField struct {
     // other assistive technology sets. Filter: unicode.IsDigit takes
     // digits only.
     Filter func(rune) bool
+    // Suggest, if set, offers completions in a list under the field as
+    // the user types: after each edit of the user's it is called with
+    // the text and the caret's byte offset, and the list shows what it
+    // returns (none closes it; at most 500 are kept). Down or Alt+Down
+    // asks for and opens the list without an edit. While it shows, Up
+    // and Down move the highlight, Enter or a click puts the
+    // highlighted suggestion in (Suggestion.Insert over its Start..End,
+    // as a user edit: one undo step, OnChange called) and Escape closes
+    // it; the keyboard stays in the field. A Suggestion's range lets it
+    // complete the word at the caret (a mention, a tag, a path) rather
+    // than the whole text. The list is drawn inside the window. To
+    // screen readers the field is then a combo box whose highlighted
+    // suggestion is its active descendant. It is ignored in a password
+    // field. New in 2.1.
+    Suggest func(text string, caret int) []Suggestion
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (3uggest)</summary>
+<p>
+
+Suggest completes the word at the caret: a mention in a chat box. Each Suggestion says which bytes it replaces, so picking one turns "hi @jo" into "hi @josh ".
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	people := []string{"joan", "josh", "kim"}
+	f := widget.NewTextField("Message")
+	f.Suggest = func(text string, caret int) []widget.Suggestion {
+		at := strings.LastIndexByte(text[:caret], '@')
+		if at < 0 || strings.ContainsRune(text[at:caret], ' ') {
+			return nil // not in a mention: no list
+		}
+		var out []widget.Suggestion
+		for _, p := range people {
+			if strings.HasPrefix(p, text[at+1:caret]) {
+				out = append(out, widget.Suggestion{Text: p, Insert: "@" + p + " ", Start: at, End: caret})
+			}
+		}
+		return out
+	}
+	fmt.Println(len(f.Suggest("hi @jo", 6)))
+}
+```
+
+#### Output
+
+```
+2
+```
+
+</p>
+</details>
 
 <details><summary>Example (On Key)</summary>
 <p>
@@ -21070,6 +21556,215 @@ type TileState struct {
     Cursor   bool // the keyboard cursor is on it and the grid has focus
 }
 ```
+
+<a name="TimePicker"></a>
+## type TimePicker
+
+TimePicker is a field for a time of day: hour and minute (and, with Seconds, second) fields, plus AM/PM where the locale writes the 12\-hour clock, in the locale's order, digits and separators (from radlib's intl/datetime: "1:05 PM" in en\-US, "13:05" in de\-DE, "١:٠٥ م" in ar\-EG). It sits beside DatePicker. Make one with NewTimePicker; the zero TimePicker is not usable.
+
+It is one Tab stop. Left and Right choose a field, Up and Down step it (wrapping, without carrying into the next field), Home and End go to its first and last value, and typing digits sets it, moving on once the field is full; a letter picks AM or PM by its first letter. A click chooses the field under the pointer; the arrow buttons at the end, and the scroll wheel while focused, step the chosen field.
+
+The time keeps the date, location and sub\-second part it was given (NewTimePicker, SetTime); only the hour, minute and second change. On a day when the clock jumps (a daylight saving change), a time that does not exist is moved as time.Date moves it.
+
+In a right\-to\-left layout (Base.Direction) the time is laid out right to left, Left and Right still follow the screen, and the arrows are at the left. To screen readers it is a group (named by Label, or a form label) of spin buttons, one per field, named by Strings.Hour, Minute, Second and DayPeriod; the chosen one has the focus.
+
+New in 2.1.
+
+```go
+type TimePicker struct {
+    Base
+    // OnChange, if set, is called with the new time when the user
+    // changes it. SetTime does not call it.
+    OnChange func(t time.Time)
+    // Seconds adds a field for the seconds. Call Relayout after
+    // changing it.
+    Seconds bool
+    // Locale is the BCP 47 tag whose clock (12 or 24 hours), order,
+    // digits and separators the picker follows (for example "de-DE");
+    // empty means the Root's locale. Call Relayout after changing it.
+    Locale string
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewTimePicker"></a>
+### func NewTimePicker
+
+```go
+func NewTimePicker(t time.Time, onChange func(t time.Time)) *TimePicker
+```
+
+NewTimePicker returns a picker showing t's time of day; a zero t shows midnight.
+
+<details><summary>Example</summary>
+<p>
+
+A time picker follows the locale's clock: "9:30 AM" in en\-US, "09:30" in de\-DE. It keeps the date it was given and changes only the time of day.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	start := time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
+	p := widget.NewTimePicker(start, func(t time.Time) {
+		fmt.Println("starts at", t.Format(time.Kitchen)) // the user's changes only
+	})
+	p.Label = "Start"
+	p.Locale = "de-DE"
+	fmt.Println(p.Text())
+}
+```
+
+#### Output
+
+```
+09:30
+```
+
+</p>
+</details>
+
+<a name="TimePicker.Access"></a>
+### func (\*TimePicker) Access
+
+```go
+func (p *TimePicker) Access(c *AccessContext)
+```
+
+Access describes the picker as a group of spin buttons, one per field, the chosen one focused while the picker has the focus.
+
+<a name="TimePicker.AccessRequest"></a>
+### func (\*TimePicker) AccessRequest
+
+```go
+func (p *TimePicker) AccessRequest(key int, r a11y.Request) bool
+```
+
+AccessRequest steps, sets or focuses a field for assistive technology (AccessActor).
+
+<a name="TimePicker.BindTime"></a>
+### func (\*TimePicker) BindTime
+
+```go
+func (p *TimePicker) BindTime(v *Value[time.Time]) (unbind func())
+```
+
+BindTime keeps the time and v in step until unbind: the picker shows v's time now and whenever it changes, and the user's changes set v before OnChange is called. Make v with NewValueFunc(t, time.Time.Equal). Binding again (or BindTime(nil)) ends the previous binding. See Bind.
+
+Experimental: see Value.
+
+<details><summary>Example</summary>
+<p>
+
+BindTime keeps a picker and a Value in step. Use time.Time.Equal as the Value's equality.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+)
+
+func main() {
+	v := widget.NewValueFunc(time.Date(2026, 12, 18, 18, 0, 0, 0, time.UTC), time.Time.Equal)
+	p := widget.NewTimePicker(time.Time{}, nil)
+	p.Locale = "en-US"
+	unbind := p.BindTime(v)
+	defer unbind()
+	fmt.Println(p.Time().Hour())
+}
+```
+
+#### Output
+
+```
+18
+```
+
+</p>
+</details>
+
+<a name="TimePicker.Event"></a>
+### func (\*TimePicker) Event
+
+```go
+func (p *TimePicker) Event(e Event) bool
+```
+
+Event handles an input event for the TimePicker and reports whether it used it (Widget).
+
+<a name="TimePicker.Measure"></a>
+### func (\*TimePicker) Measure
+
+```go
+func (p *TimePicker) Measure(c Constraints) Size
+```
+
+Measure returns the size the TimePicker wants within c (Widget): as wide as the widest time, so it does not change size as the time does.
+
+<a name="TimePicker.Paint"></a>
+### func (\*TimePicker) Paint
+
+```go
+func (p *TimePicker) Paint(pt *Painter)
+```
+
+Paint draws the TimePicker (Widget).
+
+<a name="TimePicker.PaintsHover"></a>
+### func (\*TimePicker) PaintsHover
+
+```go
+func (p *TimePicker) PaintsHover() bool
+```
+
+PaintsHover reports that the picker draws its hover state.
+
+<a name="TimePicker.SetTime"></a>
+### func (\*TimePicker) SetTime
+
+```go
+func (p *TimePicker) SetTime(t time.Time)
+```
+
+SetTime shows t's time of day without calling OnChange.
+
+<a name="TimePicker.Text"></a>
+### func (\*TimePicker) Text
+
+```go
+func (p *TimePicker) Text() string
+```
+
+Text returns the time as the picker shows it.
+
+<a name="TimePicker.ThemeChanged"></a>
+### func (\*TimePicker) ThemeChanged
+
+```go
+func (p *TimePicker) ThemeChanged()
+```
+
+ThemeChanged drops the format, as the locale may have changed.
+
+<a name="TimePicker.Time"></a>
+### func (\*TimePicker) Time
+
+```go
+func (p *TimePicker) Time() time.Time
+```
+
+Time returns the time.
 
 <a name="Toast"></a>
 ## type Toast

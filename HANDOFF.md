@@ -1,13 +1,13 @@
 # Hand-off: radlib-go and radui-go
 
-This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 18, about 1:30 PM CT** (v2.0.0 released in both repos; branch model is now `main` = 2.0.x and `v2.1` = 2.1.0). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
+This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 19, 2026 (US Central)** (v2.0.0 released; v2.0.1 fixes are on main, untagged, waiting on Josh's re-smoke; 2.1 is paused by Josh; branch model: `main` = 2.0.x and `v2.1` = 2.1.0). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
 
 Read in this order:
 1. This file.
 2. `DECISIONS.md`: Josh's standing rules and every past decision, dated.
 3. `TEAM.md`: roles.
 4. The Forgejo issues and milestones, which are the to-do tracker.
-5. `reviews/`, when you need the detail behind a fix. The newest archive is `reviews/archive-2026-12-18/` in radlib-go (see section 8).
+5. `reviews/`, when you need the detail behind a fix. The newest archives are `reviews/archive-2026-12-19/` (2.1 feature review, bug hunt, parked list; on `v2.1`) and `reviews/archive-2026-12-18/` in radlib-go (see section 8).
 
 ## 1. What these are
 
@@ -73,18 +73,30 @@ Failure lines print whole in bright red.
 
 **Bug dive (Dec 18, Josh asked):** sweeps by Sonnet high, Opus medium and Fable medium per repo; Fable medium confirmed every report; Fable high fixed; Opus reviewed; findings fixed; merged and closed (in 2.0.0): radlib #522-#533 and #536, radui #253-#266. Behaviour changes are in both `release/v2.0.0-notes.md`. radui #262 #265 #266 (macOS) are compile/vet only: kit item MD1 checks them. Reports: `/mnt/project-files/reviews/bug-dive-2026-12-18/` (archive at the next handoff).
 
-**Status (Dec 18, ~1:30 PM CT): v2.0.0 is released in both repos.** Open in milestone v2.0.0: nothing.
+**Status history (Dec 18, ~1:30 PM CT): v2.0.0 is released in both repos.** Open in milestone v2.0.0: nothing. The current state is in "Start here (Dec 19)" below.
+
+### Start here (Dec 19, 2026): v2.0.1 re-smoke, 2.1 paused
+
+- **v2.0.1 is NOT tagged.** Tag only on Josh's explicit yes (tag radlib first, re-pin radui main to the radlib tag, then tag radui; notes in `release/`).
+- **main heads** (Dec 19): radlib `cec83ef5` (plus any later `testing/` commits, which another thread pushes to radlib main; fetch before every push), radui `9862563`.
+- **Fixes on main since v2.0.0:** radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment).
+- **Waiting on Josh's re-smoke** on his machines. Still open pending those machines: radlib #563 #564, radui #322 #324 #326. The issue comments hold his exact steps; read them, help him, and treat failures as test assumptions first.
+- **Keep fixing 2.0.x only:** resmoke findings and bugs, on small `fix/...` branches off main (gates in section 7), merged with `--no-ff`, then merge main forward into v2.1.
+- **2.1 is paused** (section 5 on `v2.1`). Do not start new 2.1 work without Josh's go.
+- Josh plans smoke testing and a look at the bug fixes next (Dec 20).
 
 **Other open items:**
 - The bench job needs token write access to push to `bench-data`. Josh has to grant it.
 - WinRT toasts, DocView pinch and X11 touch are known gaps, noted on the 2.1 issues.
 
-**Next steps for 2.0.x (on main):**
+**Next steps for 2.0.x (on main; written Dec 18, see "Start here (Dec 19)" above for the current state):**
 1. Josh runs the kit on the Linux machines: Fedora KDE Plasma Wayland (with FX1-FX4) and the Raspberry Pi 5. Windows 11 arm64 has not been run either. Help him and read his reports. Earlier failures were almost all test assumptions, not library bugs. Check that first.
 2. Fix what he finds on small `fix/...` branches off main. Review, run the gates, merge to main with `--no-ff`, delete the branch, merge main forward into v2.1, and push HANDOFF.
 3. Release the fixes as v2.0.x (next unused patch number) **only on Josh's yes**: tag radlib first, re-pin radui main to the radlib tag, then tag radui. Release notes go in `release/`.
 
 ## 5. 2.1.0 (this branch, `v2.1`)
+
+**PAUSED (Josh, Dec 18 ~10:38 PM CT: "take the foot off the gas on 2.1").** No new 2.1 work, no merges of parked branches, without Josh's go. v2.1 heads on Dec 19 (before this handoff commit): radlib `d1700540`, radui `dd4bdc3` (pins radlib `7282d403`). Priority now is 2.0.x on main (section 4, "Start here"). The 2.1 feature review pass (all 70 merged M/L features, Fable) and an Opus bug hunt were done Dec 19; reports are in radlib-go `reviews/archive-2026-12-19/` on this branch (`feature-review-2.1-2026-12-19/` frev-A..L, `bughunt-2.1-2026-12-19/` hunt-lib.md and hunt-ui.md, and `parked-2.1-2026-12-19.md`). Standing review rule (Josh): S features Opus medium review, M Fable medium, L Fable high.
 
 `v2.1` is the 2.1.0 integration line (Josh, Dec 18; branch model in section 3). It was cut from the old v2 at 73c5b892; main (v2.0.0) was merged forward into it on Dec 18. 2.1 work branches off v2.1 as `v2.1-<issue>-<slug>` and merges back with `git merge --no-ff`; fixes come in from main by merging main forward. radui v2.1 pins a radlib v2.1 commit by pseudo-version: re-pin after each radlib v2.1 push (section 3).
 
@@ -93,7 +105,7 @@ Failure lines print whole in bright red.
 - The night batch (radlib #464 #465 #469 #466 #472; radui #222 #223 #224 #230 #231 #76 #50) and the morning batch (radlib #468 #467 #498 #500 #534 #496 #497; radui #271 #234 #232 #269 #272 #233 #268 #236 #270).
 - **All S-rated 2.1 issues, built and merged Dec 18:** radlib #535 #521 #510 #486 #512 #511 #499 #482 #480 #479 #476 #474 #473; radui #285 #284 #278 #277 #244 #249 #274 #227 #238. Follow-up issues from these builds are noted by the lead and still to be filed.
 
-**Next:** build the M- and L-rated 2.1 issues on v2.1, using the triage table `/mnt/project-files/reviews/triage-2.1-2026-12-18/` (radlib-go.md, radui-go.md: every open v2.2.0 and backlog issue was moved to milestone v2.1.0 and rated S/M/L; archive the folder into `reviews/` at the next handoff). Josh wants many parallel workers for 2.1. Then build a 2.1 smoke kit whose hands-on checks cover **only what changed** in 2.1, following the runner rules in section 6. v2.1.0 is tagged only on Josh's yes.
+**Next (written Dec 18, superseded by the pause above; resume only on Josh's go):** build the M- and L-rated 2.1 issues on v2.1, using the triage table `/mnt/project-files/reviews/triage-2.1-2026-12-18/` (radlib-go.md, radui-go.md: every open v2.2.0 and backlog issue was moved to milestone v2.1.0 and rated S/M/L; archive the folder into `reviews/` at the next handoff). Josh wants many parallel workers for 2.1. Then build a 2.1 smoke kit whose hands-on checks cover **only what changed** in 2.1, following the runner rules in section 6. v2.1.0 is tagged only on Josh's yes.
 
 **Owed before the v2.1.0 tag:** `TestLiveCallback*` (sys/ffi, #346) on a real Mac; the real-machine checks listed on each issue (rule, lead Dec 18: new API in a Stable package carries no per-symbol status marker; behaviour not yet checked on a real desktop goes in the 2.1 smoke list and gates the tag, not the merge).
 
@@ -102,6 +114,28 @@ Failure lines print whole in bright red.
 - Small items not filed: sys/assoc winOwnProgID should also refuse a dot in the part after App.ID (LOW); app/settings reserved-key check only sees default values; Reload with pending changes plus a damaged file skips the system/env reload; sqlite `DEFAULT -'abc'` / `-0.0`.
 - Bugs that need Josh: radlib #15 #51 (DWG data), radui #20 (HiDPI on real machines), #214 (DnD/clipboard duplication, now that 2.1 is merged).
 - 2.1 release notes need: the Root.Layout second pass, the #50 IME change (Windows starts with the IME detached), the storage/kv NextSequence format note (CHANGELOG), and the new widget API under the v2 promise. Regenerate package READMEs before the tag.
+
+### Parked 2.1 branches (Dec 19, 2026), radlib-go
+
+Josh paused 2.1 on Dec 18 ~10:38 PM CT; nothing was merged after that point. Each branch below is based on origin/v2.1 of its day, has one fix per issue, and had green gates when pushed. Merge order notes: DECISIONS/CHANGELOG/README conflicts keep both, then regenerate. The radui list is in radui-go's HANDOFF.
+
+- v2.1-546-tags-read-limits ecbbd587 (#546 HIGH, #547 HIGH, #540 FLAC trailer LOW) — APPROVED with nits
+- v2.1-548-proc-group-pid 642df89b (#548, #549) — CHANGES REQUESTED: PID-reuse kill remains when the group leader exited but members linger; fix = record member idents (pid+start time) while alive, after done only kill recorded idents; add leader-exited root test (needs PR_SET_CHILD_SUBREAPER); test sleep leak nit
+- v2.1-550-rtree-overflow f26e831b (#550 HIGH) — APPROVED with nits
+- v2.1-551-mimeinfo-text 1bfc03c1 (#551) — APPROVED with nits (doc.go:51 wrap, test comment comma)
+- v2.1-557-image-limits d976df80 (#557 HIGH, #558 HIGH, #559 MaxPixels->int neg=no limit, #560 tests) — NOT REVIEWED (needs Fable high: L feature #342)
+- v2.1-346-ffi-docs 0257019e (#346 doc LOWs) — NOT REVIEWED
+- v2.1-552-feed-dedup 73c58e00 (#552; adds Options.MaxPerItem, over limit = ErrTooLarge) — NOT REVIEWED
+- v2.1-553-winres-version 0614093f (#553; parts >65535 -> 0 in numeric version) — NOT REVIEWED
+- v2.1-554-sysproxy-strip-url 91215a08 (#554 security) — NOT REVIEWED
+- v2.1-555-mdns-unicast-source bd5514b7 (#555 + mdns LOWs, larger) — NOT REVIEWED
+- v2.1-556-autolink-rune 6a184ae3 (#556) — NOT REVIEWED
+- v2.1-509-update-docs acb1fd71 (app/update example saves) — NOT REVIEWED
+- Open follow-up: #561 media/tags Ogg + MP4 writing (M).
+
+### Lead decisions recorded Dec 19
+
+#298 Tree Drag.Items = nodes; #311 On... once after subscribers, skipped when refused; #294 report from inside On... during apply is an edit, display sanitization is not; #559 MaxPixels int, negative = no limit; #554 https PAC URL stripped to scheme://host:port/; #555 unicast only on-link else multicast; #553 never fail a build over version info; #540 empty Date + Year means that year, partly parsed tags -> ErrFormat, SkipPictures keeps pictures; no per-symbol status markers except Josh's binding ones.
 
 ## 6. Josh's standing rules (full, dated list in DECISIONS.md)
 
@@ -155,6 +189,7 @@ Failure lines print whole in bright red.
 
 - **`reviews/` (radlib):** the 1.x hunts, release reviews and the archives.
   - `archive-2026-12-14/`: earlier hunts and the 2.0 break list.
+  - **`archive-2026-12-19/`** (on `v2.1`): the 2.1 feature review (`feature-review-2.1-2026-12-19/`, frev-A..L), the Opus bug hunt (`bughunt-2.1-2026-12-19/`, hunt-lib.md and hunt-ui.md) and `parked-2.1-2026-12-19.md` (parked branches and lead decisions).
   - **`archive-2026-12-18/`**: everything that lived outside the repos at this handoff. Its README.md lists the contents: the 2.0 Fable/Opus hunt reports (`project-files-reviews/fable-2.0/`), the 2.1 reviews, the bug hunt 3 and 4 folders, every worker's notes, Josh's 1.3 and 2.0 smoke reports and logs, the 2.0 fuzz crasher, helper scripts, and three untracked fable-3 radui test files. Go files there are renamed `*.go.txt`.
   - radui-go has its own `reviews/`.
 - **`testing/` (radlib only):** the smoke kits, runners (`testing/runners/README.md`), helpers and `reports/`.

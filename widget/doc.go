@@ -52,6 +52,13 @@
 // steps with Back, Next and Finish, full-window or in a dialog
 // (Root.ShowWizard).
 //
+// A document-based app (an editor, notes, an image editor) hands its
+// file side to a DocumentController: the file path and modified state
+// in the window title, "Save changes?" before the document is replaced
+// or the window closes (Root.OnClose = doc.MayClose), Open and Save As
+// through the desktop's file dialogs, recent-files lists, and files
+// opened from a second launch.
+//
 // A CommandPalette (Root.ShowCommandPalette) is a searchable list of
 // commands for "run any command"; MenuBar.Commands builds its commands
 // from the app's menus.

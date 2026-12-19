@@ -91,12 +91,14 @@ func (g *GridView) gapAt(p gfx.Point) int {
 	if g.count == 0 {
 		return 0
 	}
-	row := g.rowAtY(p.Y)
-	if row < 0 {
-		return 0
+	gs := g.groups()
+	gr := gs[g.groupAtY(gs, p.Y)]
+	if p.Y < gr.tilesTop {
+		return gr.start // above the first row, or on a section header
 	}
-	if row >= g.rows() {
-		return g.count
+	row := int(math.Floor((p.Y - gr.tilesTop) / (g.tileH() + g.gap())))
+	if row >= gr.rows {
+		return gr.end // below the section's last row, or in a collapsed one
 	}
 	x := p.X
 	if g.rtl() {
@@ -106,7 +108,7 @@ func (g *GridView) gapAt(p gfx.Point) int {
 	tw, gp := g.tileW(), g.gap()
 	col := int(math.Floor((x-gridPad-tw/2)/(tw+gp))) + 1
 	col = max(0, min(col, g.cols()))
-	return min(row*g.cols()+col, g.count)
+	return min(gr.start+row*g.cols()+col, gr.end)
 }
 
 // dropAt returns where d dropped at pos (view coordinates) would go,

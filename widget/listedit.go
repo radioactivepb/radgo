@@ -58,6 +58,10 @@ type editHost interface {
 	editNoTypeAhead() bool
 }
 
+// editSkipper is an editHost with items type-ahead passes over: a
+// List's section headers, a GridView's tiles in collapsed sections.
+type editSkipper interface{ editSkip(i int) bool }
+
 // begin starts an inline rename of item i of h (List.BeginEdit).
 func (le *listEdit) begin(h editHost, i int) bool {
 	if i < 0 || i >= h.editCount() {
@@ -273,8 +277,12 @@ func (le *listEdit) typeAhead(h editHost, s string) bool {
 		prefix, from = prefix[:w], cur+1
 		le.ahead = prefix // "bbe" after stepping through the b's is "be"
 	}
+	skip, _ := h.(editSkipper)
 	for k := range n {
 		i := (from + k) % n
+		if skip != nil && skip.editSkip(i) {
+			continue
+		}
 		if hasFoldPrefix(h.editLabel(i), prefix) {
 			h.editSelect(i)
 			return true
@@ -390,3 +398,6 @@ func hasFoldPrefix(s, prefix string) bool {
 	}
 	return true
 }
+
+func (l *List) editSkip(i int) bool     { return l.IsSectionHeader(i) }
+func (g *GridView) editSkip(i int) bool { return g.hidden(i) }

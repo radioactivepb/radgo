@@ -74,16 +74,16 @@ var ErrNotFound = errors.New("mdns: name not found")
 // Responder answers queries for the host names and DNS-SD services
 // registered with it.
 type Responder struct {
-	mu          sync.Mutex
-	names       map[string][]netip.Addr
-	services    map[string]*regService // by lower-cased full instance name
-	probes      map[string]*probe      // names being probed, lower-cased
-	hostProbeMu sync.Mutex             // host name probes take turns
-	ifs         []net.Interface
-	conns       []conn
-	wg          sync.WaitGroup
-	done        chan struct{}
-	closed      sync.Once
+	mu         sync.Mutex
+	names      map[string][]netip.Addr
+	services   map[string]*regService // by lower-cased full instance name
+	probes     map[string]*probe      // names being probed, lower-cased
+	hostClaims map[string]*hostClaim  // host names being probed, lower-cased
+	ifs        []net.Interface
+	conns      []conn
+	wg         sync.WaitGroup
+	done       chan struct{}
+	closed     sync.Once
 }
 
 // NewResponder starts a responder on the IPv4 and (when available) IPv6
@@ -102,11 +102,12 @@ func NewResponderWith(opt *Options) (*Responder, error) {
 		return nil, err
 	}
 	r := &Responder{
-		names:    make(map[string][]netip.Addr),
-		services: make(map[string]*regService),
-		probes:   make(map[string]*probe),
-		conns:    conns,
-		done:     make(chan struct{}),
+		names:      make(map[string][]netip.Addr),
+		services:   make(map[string]*regService),
+		probes:     make(map[string]*probe),
+		hostClaims: make(map[string]*hostClaim),
+		conns:      conns,
+		done:       make(chan struct{}),
 	}
 	if opt != nil {
 		r.ifs = opt.Interfaces
@@ -308,9 +309,16 @@ func withQuestions(resp []byte, qs []question) []byte {
 func (r *Responder) Close() error {
 	r.closed.Do(func() {
 		r.mu.Lock()
+		// Each host's addresses once, whichever of the services using
+		// them published them.
 		var bye []rr
+		hosts := make(map[string]bool)
 		for _, s := range r.services {
-			bye = append(bye, s.goodbye(r)...)
+			bye = append(bye, s.serviceGoodbye()...)
+			if (s.ownHost || s.sharedHost) && !hosts[s.hostKey] {
+				hosts[s.hostKey] = true
+				bye = append(bye, s.hostGoodbye(r)...)
+			}
 		}
 		// Under r.mu, so track sees it before wg.Wait below.
 		close(r.done)

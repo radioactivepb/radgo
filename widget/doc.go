@@ -371,8 +371,13 @@
 // an Expander slides open and closed, and toasts slide in. They change
 // only what is drawn: Tabs.Selected, Expander.Expanded and what is
 // hidden for focus and accessibility change at once (except that a
-// closing Expander's content stays until the slide ends). Experimental
-// (2.1): tested offscreen only, not yet on a real desktop.
+// closing Expander's content stays until the slide ends). When the
+// desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion),
+// or the app sets Root.ReduceMotion, Root.ReducedMotion reports it:
+// Tween and the transitions jump to their end, scroll views jump
+// instead of gliding, and animated Images hold their frame; apps check
+// it for their own Animate calls. Experimental (2.1): tested offscreen
+// only, not yet on a real desktop.
 //
 // # Zero values
 //

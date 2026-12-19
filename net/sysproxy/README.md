@@ -16,19 +16,19 @@ client := &http.Client{Transport: &http.Transport{Proxy: r.Proxy}}
 
 Where the settings come from:
 
-- Linux and the BSDs: on a KDE Plasma session (XDG\_CURRENT\_DESKTOP names KDE) a manual or environment\-variable proxy from KDE's own settings (kioslaverc). Otherwise the XDG desktop portal's ProxyResolver (org.freedesktop.portal.ProxyResolver), which follows GNOME's settings and evaluates PAC scripts where the desktop can.
+- Linux and the BSDs: on a KDE Plasma session (XDG\_CURRENT\_DESKTOP names KDE) a manual or environment\-variable proxy from KDE's own settings (kioslaverc). Otherwise the XDG desktop portal's ProxyResolver (org.freedesktop.portal.ProxyResolver), which follows GNOME's settings and evaluates PAC scripts where the desktop can. On a GNOME\-family session (GNOME, Unity, Cinnamon, Budgie, Pantheon) without the portal, GNOME's own settings (org.gnome.system.proxy), read from the dconf databases of the user's dconf profile, system databases' locks included. No program is run and no D\-Bus call is made for them.
 - Windows: the current user's settings (WinHTTP's view of the Internet Options); a PAC script or WPAD is evaluated by Windows itself (WinHttpGetProxyForUrl). Windows' bypass list is matched as Windows does: "example.com" is that host only, not its subdomains as with KDE and NO\_PROXY.
-- macOS: not read yet; the environment only.
+- macOS: the current network's settings (CFNetworkCopySystemProxySettings): the web, secure web and SOCKS proxies, the bypass list (matched like Windows': "example.com" is that host only) and "exclude simple hostnames". A PAC script or WPAD is reported, not evaluated: CFNetwork evaluates it only through a callback.
 
 When the desktop names no proxy for a request, it falls back to [net/http.ProxyFromEnvironment](<https://pkg.go.dev/net/http/#ProxyFromEnvironment>) (which reads the variables once per process). The portal's "direct://" counts as naming none, so a host in GNOME's ignore\-hosts still gets HTTP\_PROXY when that is set. Loopback hosts (localhost, 127.0.0.1, ::1) are never proxied.
 
-Settings are read again as they change: KDE's file when its time stamp changes, Windows' settings and the portal on every request. There is no change notification.
+Settings are read again as they change: KDE's file and GNOME's dconf databases when their time stamp or size changes, Windows' and macOS' settings and the portal on every request. There is no change notification.
 
-This package has no JavaScript engine. When the settings name a PAC script or WPAD that nothing here can evaluate (a KDE session without the portal), requests go out as if no proxy were set and [Resolver.Status](<#Resolver.Status>) reports it, so the app can tell the user.
+This package has no JavaScript engine. When the settings name a PAC script or WPAD that nothing here can evaluate (a KDE or GNOME session without the portal, or macOS), requests go out as if no proxy were set and [Resolver.Status](<#Resolver.Status>) reports it, so the app can tell the user.
 
 ### Status
 
-Experimental: tested are the KDE file reader, the Windows proxy and bypass list parsers, and the portal path against a fake portal on a private bus. Untested on a real desktop: the portal's answers from xdg\-desktop\-portal, KDE Plasma's real files, and the whole Windows reader (the WinHTTP calls compile for windows/amd64, arm64 and 386 but have not run). macOS settings and GNOME's settings without the portal are not read.
+Experimental: tested are the KDE file reader, the GNOME dconf reader (against a database written by dconf itself, GLib 2.80, and made\-up ones for profiles and locks), the Windows proxy and bypass list parsers, the macOS settings logic, and the portal path against a fake portal on a private bus. Untested on a real desktop: the portal's answers from xdg\-desktop\-portal, KDE Plasma's real files, a GNOME session without the portal, the whole Windows reader (the WinHTTP calls compile for windows/amd64, arm64 and 386 but have not run) and the whole macOS reader (the CFNetwork calls compile for darwin/amd64 and arm64 but have not run).
 
 <details><summary>Example</summary>
 <p>
@@ -134,6 +134,8 @@ func (r *Resolver) Proxy(req *http.Request) (*url.URL, error)
 
 Proxy returns the proxy URL for req, or nil for a direct connection, with the signature of [net/http.Transport.Proxy](<https://pkg.go.dev/net/http/#Transport.Proxy>). It returns an error only from the environment fallback (a malformed HTTP\_PROXY).
 
+The URL may carry a user name and password (GNOME's authentication\-user and authentication\-password, or credentials in a proxy variable): log it with [net/url.URL.Redacted](<https://pkg.go.dev/net/url/#URL.Redacted>), not String.
+
 <a name="Resolver.Status"></a>
 ### func (\*Resolver) Status
 
@@ -187,7 +189,9 @@ const (
     SourceNone        Source = ""            // no proxy settings found
     SourcePortal      Source = "portal"      // the XDG desktop portal's ProxyResolver
     SourceKDE         Source = "kde"         // KDE Plasma's settings (kioslaverc)
+    SourceGNOME       Source = "gnome"       // GNOME's settings read from dconf, without the portal
     SourceWindows     Source = "windows"     // the Windows user's proxy settings
+    SourceMacOS       Source = "macos"       // the macOS network's proxy settings
     SourceEnvironment Source = "environment" // HTTP_PROXY, HTTPS_PROXY and NO_PROXY
 )
 ```

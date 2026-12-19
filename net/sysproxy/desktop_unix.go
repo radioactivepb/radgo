@@ -26,6 +26,7 @@ type unixDesktop struct {
 	kdePath string // empty when not a KDE session
 	getenv  func(string) string
 	bus     *dbus.Client // nil without a portal ProxyResolver
+	gnome   *dconfReader // GNOME's settings, when on GNOME without the portal
 
 	mu      sync.Mutex
 	kdeMod  time.Time
@@ -42,6 +43,9 @@ func openDesktop(ctx context.Context, getenv func(string) string, timeout time.D
 		} else {
 			d.bus = bus
 		}
+	}
+	if d.bus == nil && d.kdePath == "" && isGNOME(getenv) {
+		d.gnome = newDconf("", getenv, os.Getuid())
 	}
 	return d
 }
@@ -98,6 +102,11 @@ func (d *unixDesktop) proxy(ctx context.Context, u *url.URL) (*url.URL, bool) {
 	if k := d.settings(); k.manual() {
 		return k.proxy(u), true
 	}
+	if d.gnome != nil {
+		if g := d.gnome.settings(); g.manual() {
+			return g.proxy(u), true
+		}
+	}
 	if d.bus == nil {
 		return nil, false
 	}
@@ -137,6 +146,13 @@ func (d *unixDesktop) status() Status {
 		return st
 	case d.bus != nil:
 		return Status{Source: SourcePortal}
+	case d.gnome != nil:
+		switch g := d.gnome.settings(); {
+		case g.manual():
+			return Status{Source: SourceGNOME}
+		case g.auto():
+			return Status{Source: SourceGNOME, UnresolvedPAC: true, PACURL: g.pac}
+		}
 	}
 	return Status{}
 }

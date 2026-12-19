@@ -103,27 +103,30 @@ func (t *rootTouch) find(id int) int {
 
 // touchFilter handles TouchEvents and GestureEvents, and drops the
 // window's emulated pointer events for a finger that pans or pinches.
-// off moves popup coordinates into the window's. It reports whether
-// Handle is done with ev.
+// off moves popup coordinates into the window's; positions are turned
+// into the Root's pixels with fromHost, as Handle does for the pointer,
+// so the touch state and the emulated pointer events it is compared
+// with agree under UI zoom (#318). It reports whether Handle is done
+// with ev.
 func (r *Root) touchFilter(ev window.Event, off gfx.Point) bool {
 	t := &r.touch
 	fresh, freshOn := t.fresh, t.freshOn
 	t.freshOn = false // the emulated events come right after the TouchDown
 	switch e := ev.(type) {
 	case window.TouchEvent:
-		r.touchEvent(e, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y})
+		r.touchEvent(e, r.fromHost(e.X, e.Y, off))
 		if r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
 		return true
 	case window.GestureEvent:
-		used := r.touchpadGesture(e, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y})
+		used := r.touchpadGesture(e, r.fromHost(e.X, e.Y, off))
 		if !used && r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
 		return true
 	case window.PointerEvent:
-		p := gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}
+		p := r.fromHost(e.X, e.Y, off)
 		if freshOn && e.Kind == window.PointerMove && e.Window == fresh.win && p == fresh.pos {
 			r.touchRestart(fresh)
 			return false
@@ -137,7 +140,7 @@ func (r *Root) touchFilter(ev window.Event, off gfx.Point) bool {
 		t.afterUp = 0
 		return e.Kind == window.PointerMove && r.touchEmulated(p)
 	case window.ButtonEvent:
-		p := gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}
+		p := r.fromHost(e.X, e.Y, off)
 		if t.afterUp == 2 && !e.Pressed && e.Button == window.ButtonLeft && t.upPos == p {
 			t.afterUp = 1
 			return true
@@ -489,8 +492,11 @@ func (r *Root) touchPinchEnd(cancelled bool) {
 func (r *Root) touchpadGesture(e window.GestureEvent, p gfx.Point) bool {
 	t := &r.touch
 	r.mods = e.Mods
+	// The fingers' movement is in the host's pixels: divided by the
+	// zoom the content follows them 1:1, as for precise scrolling.
+	z := r.zoom()
 	ge := GestureEvent{Kind: e.Kind, Pos: p, Scale: e.Scale, Rotation: e.Rotation,
-		Delta: gfx.Point{X: e.DX, Y: e.DY}, Mods: e.Mods, Cancelled: e.Cancelled}
+		Delta: gfx.Point{X: e.DX / z, Y: e.DY / z}, Mods: e.Mods, Cancelled: e.Cancelled}
 	switch e.Kind {
 	case window.GesturePinchBegin:
 		r.stopGlide()

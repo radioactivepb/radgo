@@ -593,3 +593,75 @@ func uiScaleScrollRun(t *testing.T, hostScale, zoom float64, content func() (Wid
 	}
 	return painted
 }
+
+// A finger is hit-tested and pans in the Root's pixels: under zoom 2 a
+// 100 host px pan over the left list moves it 50 (#318).
+func TestTouchPanUnderZoom(t *testing.T) {
+	mk := func() *ScrollView {
+		col := Column()
+		for i := 0; i < 100; i++ {
+			col.Add(NewLabel("row"))
+		}
+		return NewScrollView(col)
+	}
+	a, b := mk(), mk()
+	a.Grow, b.Grow = 1, 1
+	r, _ := newTestRoot(t, 400, 400, Row(a, b).WithAlign(AlignStretch))
+	r.SetUIScale(2)
+	r.Layout()
+	// host x=150 is root x=75: over a (root 0..96), not b (root 104..200)
+	fg := &fingers{r: r}
+	fg.down_(1, 150, 180)
+	for d := 10.0; d <= 100; d += 10 {
+		fg.move(1, 150, 180-d)
+	}
+	fg.up(1, 150, 80)
+	if a.s.off.Y != 50 || b.s.off.Y != 0 {
+		t.Errorf("a finger over the left list moved 100 host px: a=%v b=%v, want a=50 b=0", a.s.off.Y, b.s.off.Y)
+	}
+	// One finger in the lower right, outside the Root's pixels unless
+	// converted, still pans the right list.
+	fg.down_(1, 300, 300)
+	for d := 10.0; d <= 40; d += 10 {
+		fg.move(1, 300, 300-d)
+	}
+	fg.up(1, 300, 260)
+	if b.s.off.Y != 20 {
+		t.Errorf("a 40 host px pan in the lower right: b=%v, want 20", b.s.off.Y)
+	}
+}
+
+// gestureProbe records the GestureEvents it gets.
+type gestureProbe struct {
+	Base
+	got []GestureEvent
+}
+
+func (p *gestureProbe) Event(e Event) bool {
+	if ge, ok := e.(*GestureEvent); ok {
+		p.got = append(p.got, *ge)
+		return true
+	}
+	return false
+}
+
+// Touchpad gesture positions are in the Root's pixels and their deltas
+// are divided by the zoom, as for precise scrolling (#318).
+func TestUIScaleTouchpadGesture(t *testing.T) {
+	p := &gestureProbe{}
+	r, _ := newTestRoot(t, 400, 300, p)
+	r.SetUIScale(2)
+	r.Layout()
+	r.Handle(window.GestureEvent{Kind: window.GesturePinchBegin, X: 300, Y: 200, Scale: 1})
+	r.Handle(window.GestureEvent{Kind: window.GesturePinchUpdate, X: 300, Y: 200, Scale: 1.5, DX: 10, DY: -20})
+	r.Handle(window.GestureEvent{Kind: window.GesturePinchEnd, X: 300, Y: 200, Scale: 1.5})
+	if len(p.got) != 3 {
+		t.Fatalf("got %d gesture events, want 3", len(p.got))
+	}
+	if p.got[0].Pos != (gfx.Point{X: 150, Y: 100}) {
+		t.Errorf("pinch at %v, want (150,100)", p.got[0].Pos)
+	}
+	if d := p.got[1].Delta; d != (gfx.Point{X: 5, Y: -10}) {
+		t.Errorf("pinch moved %v, want (5,-10)", d)
+	}
+}

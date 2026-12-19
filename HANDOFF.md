@@ -1,6 +1,6 @@
 # Hand-off: radlib-go and radui-go
 
-This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 19, 2026 (US Central)** (v2.0.0 released; v2.0.1 fixes are on main, untagged, waiting on Josh's re-smoke; 2.1 is paused by Josh; branch model: `main` = 2.0.x and `v2.1` = 2.1.0). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
+This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 19, 2026, ~6 PM US Central** (v2.0.0 released; v2.0.1 fixes are on main, untagged, waiting on Josh's re-smoke; 2.1 phases 1 and 2 done, paused before phase 3; branch model: `main` = 2.0.x and `v2.1` = 2.1.0). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
 
 Read in this order:
 1. This file.
@@ -82,7 +82,8 @@ Failure lines print whole in bright red.
 - **Fixes on main since v2.0.0:** radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment).
 - **Waiting on Josh's re-smoke** on his machines. Still open pending those machines: radlib #563 #564, radui #322 #324 #326. The issue comments hold his exact steps; read them, help him, and treat failures as test assumptions first.
 - **Keep fixing 2.0.x only:** resmoke findings and bugs, on small `fix/...` branches off main (gates in section 7), merged with `--no-ff`, then merge main forward into v2.1.
-- **2.1 is paused** (section 5 on `v2.1`). Do not start new 2.1 work without Josh's go.
+- **2.1 is paused before phase 3** (section 5 on `v2.1`; phases 1 and 2 done Dec 19). Do not start phase 3 work without Josh's go.
+- radui #334 (a program Replace flipped ReadOnly while OnChange ran) was fixed on main Dec 19 (merge 7034025, test 6ef82e0) and is part of 2.0.1; no re-smoke step needed beyond the unit tests.
 - Josh plans smoke testing and a look at the bug fixes next (Dec 20).
 
 **Other open items:**
@@ -96,49 +97,27 @@ Failure lines print whole in bright red.
 
 ## 5. 2.1.0 (this branch, `v2.1`)
 
-**PAUSED (Josh, Dec 18 ~10:38 PM CT: "take the foot off the gas on 2.1").** No new 2.1 work, no merges of parked branches, without Josh's go. v2.1 heads on Dec 19 (before this handoff commit): radlib `d1700540`, radui `dd4bdc3` (pins radlib `7282d403`). Priority now is 2.0.x on main (section 4, "Start here"). The 2.1 feature review pass (all 70 merged M/L features, Fable) and an Opus bug hunt were done Dec 19; reports are in radlib-go `reviews/archive-2026-12-19/` on this branch (`feature-review-2.1-2026-12-19/` frev-A..L, `bughunt-2.1-2026-12-19/` hunt-lib.md and hunt-ui.md, and `parked-2.1-2026-12-19.md`). Standing review rule (Josh): S features Opus medium review, M Fable medium, L Fable high.
+**State Dec 19, 2026, ~6 PM CT: phases 1 and 2 of the 2.1 plan are done; work is PAUSED before phase 3 (Josh, Dec 19 2:02 PM CT: "Let's work on phases 1 & 2 for 2.1 in the meantime. Pause at phase 3.").** Heads: radlib v2.1 `33cf7d3b`, radui v2.1 `70c641d` (pins radlib `33cf7d3b`). No 2.1 work branches are left open on the server. The plan (phases, roster, triage, gates) is the Claude Doc "v2.1 plan" Josh has (https://claude.ai/artifact/WuHusPQCnhoFw2ErKFWG9f); in short: phase 3 = tier 1 L items, then the rest, then the v2.1.0 release review (Fable), smoke kit, tag on Josh's yes.
 
-`v2.1` is the 2.1.0 integration line (Josh, Dec 18; branch model in section 3). It was cut from the old v2 at 73c5b892; main (v2.0.0) was merged forward into it on Dec 18. 2.1 work branches off v2.1 as `v2.1-<issue>-<slug>` and merges back with `git merge --no-ff`; fixes come in from main by merging main forward. radui v2.1 pins a radlib v2.1 commit by pseudo-version: re-pin after each radlib v2.1 push (section 3).
+**Review rule (Josh, Dec 19 1:58 PM CT, replaces older rules):** S changes Opus medium review; M and L features Opus high; Fable only for the v2.1.0 release review and one optional deep hunt. Josh: "slow your roll on fable usage."
 
-**Merged into v2.1 (Dec 18), each reviewed and gate-passing:**
-- The 15 older 2.1 branches (radlib #341 #343 #342 #346 #340 radui#189 #347; radui #192 #187 #186 #49 #52 #51 #188 #189). Reviews: `reviews/archive-2026-12-18/project-files-reviews/v2.1/`.
-- The night batch (radlib #464 #465 #469 #466 #472; radui #222 #223 #224 #230 #231 #76 #50) and the morning batch (radlib #468 #467 #498 #500 #534 #496 #497; radui #271 #234 #232 #269 #272 #233 #268 #236 #270).
-- **All S-rated 2.1 issues, built and merged Dec 18:** radlib #535 #521 #510 #486 #512 #511 #499 #482 #480 #479 #476 #474 #473; radui #285 #284 #278 #277 #244 #249 #274 #227 #238. Follow-up issues from these builds are noted by the lead and still to be filed.
+**Done Dec 19 (all reviewed, gate-passing, merged with `--no-ff`, issues closed with merge shas, branches deleted):**
+- Phase 1, bug backlog: every parked branch from the Dec 18 pause reviewed and merged (radlib #546 #547 #550-#556 #346-docs #509-docs #557-#560 #565-#569 #548 #549; radui #294-#305 #307-#319 #327-#331). #548 needed two reworks: sys/proc Group now snapshots members while the exited head is an unreaped zombie (waitid WNOWAIT on Linux, kqueue NOTE_EXIT on macOS), so Stop can't reach a reused group ID.
+- Phase 2, M items: radui #243 rest (new radlib `sys/launcher`: badge count, progress, urgent; radui `Window.RequestAttention`, `widget/tray.Badge`), radui #248 Windows slice (PrintDlgEx + GDI raster printing, `Window.PortalHandle`, `print.ParentOf`), radlib #561 (Ogg Vorbis/Opus/FLAC and MP4 tag writing, no new API). Each had an Opus high review plus fix rounds.
+- Bug hunt 3 (4x Opus medium) on everything merged Dec 19: 8 bugs (radlib #571-#575, radui #334-#336), all fixed and merged. #334's ReadOnly part was also on 2.0.x: fixed on main (radui main `6ef82e0`) and merged forward. Reports: `/mnt/project-files/reviews/bughunt3-2.1-2026-12-19/` (project folder; archive into `reviews/` at the next handoff).
+- Josh moved radlib #351 #520 #345 #506 and radui #190 to the new v2.2.0 milestone (radlib 57, radui 59). Josh chose: radui #327 MaxLength refuses the whole Replace.
 
-**Next (written Dec 18, superseded by the pause above; resume only on Josh's go):** build the M- and L-rated 2.1 issues on v2.1, using the triage table `/mnt/project-files/reviews/triage-2.1-2026-12-18/` (radlib-go.md, radui-go.md: every open v2.2.0 and backlog issue was moved to milestone v2.1.0 and rated S/M/L; archive the folder into `reviews/` at the next handoff). Josh wants many parallel workers for 2.1. Then build a 2.1 smoke kit whose hands-on checks cover **only what changed** in 2.1, following the runner rules in section 6. v2.1.0 is tagged only on Josh's yes.
+**Open follow-ups filed Dec 19 (v2.1.0):** radlib #570 (TIFF per-chunk cost), radui #332 (CodeEditor completion after a delete), radui #333 (macOS printing + window main-thread hop).
 
-**Owed before the v2.1.0 tag:** `TestLiveCallback*` (sys/ffi, #346) on a real Mac; the real-machine checks listed on each issue (rule, lead Dec 18: new API in a Stable package carries no per-symbol status marker; behaviour not yet checked on a real desktop goes in the 2.1 smoke list and gates the tag, not the merge).
+**Not run on a real machine yet (goes in the 2.1 smoke list):** everything Windows/macOS in sys/launcher, RequestAttention, widget/print Windows, sys/proc macOS kqueue path; #571 flash from the UI thread on Windows; tag writing in players other than FFmpeg; UIA Busy (#335) with Narrator/NVDA.
 
-**Real-desktop checks owed for the 2.1 smoke list** (moved here from the per-symbol `Experimental:` markers removed by #307; binding markers stay, at Josh's request). Each was tested only in package tests (offscreen Root, fake host, fake compositor or Xvfb):
-- widget: SegmentedControl, NavView, PageStack, Wizard, GridView, DiffView, Avatar (screen reader and a real app); Drag handed to the desktop; DocumentController (macOS edited dot not set); FindBar (count not announced), Settings, SeekBar, VolumeControl, TransportControls, AsyncImage, animated Image, ImageCache, Panes, ZoomView (pinch on real touch hardware); List variable heights; CodeEditor hooks with a real language server and its completion popup window; TitleBar (Windows, macOS, real compositors and window managers); App/OpenWindow, AppOptions.SingleInstance, LastWindow and OnReopen (macOS not run); Root.Transitions, ReduceMotion, OnFrame, FocusOrder; Tween/Easing; Inspect/WidgetInfo; SyncMenuItems.
-- window: Hide/Show/Activate/SetKeepAbove (window managers' side on X11, Windows, macOS); LockPointer and App.NewCursor (Windows, macOS, other compositors, real mice); CustomTitleBar (Windows, macOS, real compositors); ScreenPosition (Windows, macOS, X11 under a reparenting WM); SetKeepRunning, ReopenEvent, QuitEvent (not run on a Mac); Desktop.ReduceMotion (GNOME, KDE, Windows, macOS); size/icon/monitors, rich clipboard and touch per the package doc sections; Windows "PTP pinch zooms the Image well; Ctrl + hi-res mouse wheel still scrolls" (#301).
-- a11y: the Windows UIA adapter with Narrator, NVDA and Accessibility Insights or Inspect (#51), including Announce, Invalid and Busy (#299).
+**Small items noted, not filed:** debouncer reports a temp-file save to a new path as Write (documented); #569 turns a swap via temp name into two Creates; Unity backend: two Entries with one DesktopID; Windows launcher has no TaskbarButtonCreated re-send; Windows print: printer names of 32+ chars go into DEVMODE empty; media/tags: saio/iloc and Ogg Skeleton offsets not updated when data moves, writer budget is separate from the read pass; sys/proc Windows CTRL_BREAK to a possibly reused head PID while cmd.Wait copies output (pre-existing).
 
-**Still open:**
-- Kept open after partial work: radlib #496 (sysproxy: macOS and GNOME-without-portal not done), radui #268 (translations, slice 1 only), radui #270 GridView part (waits for #225), radlib #340 WinRT toasts with buttons.
-- Small items not filed: sys/assoc winOwnProgID should also refuse a dot in the part after App.ID (LOW); app/settings reserved-key check only sees default values; Reload with pending changes plus a damaged file skips the system/env reload; sqlite `DEFAULT -'abc'` / `-0.0`.
-- Bugs that need Josh: radlib #15 #51 (DWG data), radui #20 (HiDPI on real machines), #214 (DnD/clipboard duplication, now that 2.1 is merged).
-- 2.1 release notes need: the Root.Layout second pass, the #50 IME change (Windows starts with the IME detached), the storage/kv NextSequence format note (CHANGELOG), and the new widget API under the v2 promise. Regenerate package READMEs before the tag.
-
-### Parked 2.1 branches (Dec 19, 2026), radui-go
-
-Josh paused 2.1 on Dec 18 ~10:38 PM CT; nothing was merged after that point. Each branch below is based on origin/v2.1 of its day, has one fix per issue, and had green gates when pushed. Merge order notes: DECISIONS/CHANGELOG/README conflicts keep both, then regenerate. The radlib list is in radlib-go's HANDOFF.
-
-- v2.1-308-list-row-ops edb9864 (#308 HIGH, #309, #310) — APPROVED with nits (SetCount cell-clear test, slow-click/EditCell tests, doc wrap)
-- v2.1-311-bind-onchange-order b16d8b7 (#311, #294; core #251 binding: On... once after subscribers, skipped if refused) — APPROVED with nits (VolumeControl doc, textinput.go:186 doc)
-- v2.1-295-suggest-timepicker 62e7ab4 (#295, #296) — APPROVED
-- v2.1-297-table-tree-breadcrumb 0b40f89 (#297, #298 Tree Drag.Items = nodes, #300 + Strings.Location) — APPROVED with nits
-- v2.1-299-platform-fixes ce59017 (#299 UIA Announce/Invalid/Busy, #305, #301, #304, #303) — APPROVED (Windows untested: Narrator/NVDA)
-- v2.1-302-touch-state da6baf1 (#302, #306) — APPROVED with LOWs (touchPrune untested; non-*window.Window host guard)
-- v2.1-307-docs-status fa13bff (#307; ~70 per-symbol Experimental markers removed, binding markers kept; untested list in HANDOFF s5) — APPROVED with LOW (restore 3 behaviour sentences in avatar/document/findbar docs)
-- v2.1-312-titlebar-drag e9c4f2b, v2.1-313-mac-quit-order 5a083bb, v2.1-314-doc-close-reentry 994e8b4, v2.1-315-treetable-hit 383ac30, v2.1-316-completion-range a0355a5 — NOT REVIEWED
-- v2.1-317-diffview-alloc d6edf13 (#317 HIGH, M), v2.1-319-textfield-cancel 23d4c9b — NOT REVIEWED
-- v2.1-318-touch-zoom b939060 (#318) — NOT REVIEWED; based on v2.1-302-touch-state, merge after it
-- Still open partial: #243 (badges, progress, attention), #248 (Windows/macOS print, window portal handle).
+**Owed before the v2.1.0 tag (unchanged):** `TestLiveCallback*` (sys/ffi, #346) on a real Mac; the real-machine checks on each issue; kept-open partials radlib #496, #340, radui #268, #270; Josh-only bugs radlib #15 #51, radui #214; release-note items (Root.Layout second pass, #50 IME change, storage/kv NextSequence format, new widget API under the v2 promise); regenerate READMEs.
 
 ### Lead decisions recorded Dec 19
 
-#298 Tree Drag.Items = nodes; #311 On... once after subscribers, skipped when refused; #294 report from inside On... during apply is an edit, display sanitization is not; #559 MaxPixels int, negative = no limit; #554 https PAC URL stripped to scheme://host:port/; #555 unicast only on-link else multicast; #553 never fail a build over version info; #540 empty Date + Year means that year, partly parsed tags -> ErrFormat, SkipPictures keeps pictures; no per-symbol status markers except Josh's binding ones.
+#298 Tree Drag.Items = nodes; #311 On... once after subscribers, skipped when refused; #294 report from inside On... during apply is an edit, display sanitization is not; #559 MaxPixels int, negative = no limit; #554 https PAC URL stripped to scheme://host:port/; #555 unicast only on-link else multicast; #553 never fail a build over version info; #540 empty Date + Year means that year, partly parsed tags -> ErrFormat, SkipPictures keeps pictures; #573 Opus gains written as R128 (converted, not refused), peaks not written to Opus; #574 free box after a shrinking moov capped at max(1 MiB, Padding) unless it was already larger, stale bytes zeroed; #575 empty Vorbis comments kept and counted against MaxFields; #248 Windows copies/collation left to the driver; no per-symbol status markers except Josh's binding ones.
 
 ## 6. Josh's standing rules (full, dated list in DECISIONS.md)
 

@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"math"
 )
 
 func init() {
@@ -65,8 +66,11 @@ func (d *Decoder) decodeAll(data []byte, kind DIBKind) (*image.NRGBA, *Info, err
 // data is needed. A nil error means the image is complete and valid is
 // its bounds. Before the headers are complete it returns a nil image and
 // io.ErrUnexpectedEOF. BI_JPEG and BI_PNG images give a nil image until
-// all their data is present. The work is proportional to len(data);
-// callers re-run it on longer prefixes.
+// all their data is present, as biSizeImage gives it; one whose
+// biSizeImage is 0 gives io.ErrUnexpectedEOF however much data there is
+// (DecodeImage decodes it). Callers re-run it on longer prefixes. Each
+// call allocates the image at full size and scans every pixel, so its
+// cost is proportional to width times height, not to len(data).
 //
 // Rows decoded opaque can turn transparent in a later call: a 32-bit
 // image whose alpha channel was zero so far is shown opaque, until a
@@ -468,14 +472,15 @@ func (h *header) dataEnd(maxPixels int64) int64 {
 	case CompressionRLE24:
 		n = 4*w*ht + 4*ht + 4
 	case CompressionJPEG, CompressionPNG:
-		n = h.sizeImage
-		if n == 0 || n > 4*maxPixels+1<<20 {
-			n = 4*maxPixels + 1<<20
+		// maxPixels is at most math.MaxInt/4, so this cannot wrap.
+		limit := 4*maxPixels + min(1<<20, math.MaxInt64-4*maxPixels)
+		if n == 0 || n > limit {
+			n = limit
 		}
 	default:
 		n = h.stride * ht
 	}
-	end := h.DataOffset + n
+	end := h.DataOffset + min(n, math.MaxInt64-h.DataOffset)
 	if pe := h.profileEnd; pe > end && pe-end <= MaxProfileBytes {
 		end = pe
 	}
@@ -484,7 +489,9 @@ func (h *header) dataEnd(maxPixels int64) int64 {
 
 // Decode reads a BMP file from r with the default limits. It reads only
 // the bytes the headers say the image needs (DESIGN.md "Limits"), never
-// the rest of r. It is registered with image.Decode as "bmp".
+// the rest of r. It is registered with image.Decode as "bmp". As with
+// DecodeImage, pixel data cut short is not an error: the missing rows
+// are transparent.
 func Decode(r io.Reader) (image.Image, error) {
 	m, _, err := DecodeMax(r, 0)
 	if err != nil {
@@ -508,11 +515,12 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 }
 
 // DecodeMax is Decode with a limit of maxPixels (width times height) in
-// place of DefaultMaxPixels, and with the Info. maxPixels of zero or less
-// means DefaultMaxPixels. Over the limit it returns ErrTooLarge and the
+// place of DefaultMaxPixels, and with the Info. maxPixels of zero means
+// DefaultMaxPixels, and a negative value no limit, as for
+// [Decoder].MaxPixels. Over the limit it returns ErrTooLarge and the
 // Info, having read only the headers.
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) {
-	d := Decoder{MaxPixels: int64(maxPixels)}
+	d := Decoder{MaxPixels: maxPixels}
 	buf, h, err := d.readHeaders(r)
 	if err != nil {
 		if h != nil {

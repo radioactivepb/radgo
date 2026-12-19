@@ -44,7 +44,7 @@ Non-goals (refused with `ErrUnsupported`):
 ## 3. API
 
 ```go
-type Decoder struct{ MaxPixels int64; MaxPages int }
+type Decoder struct{ MaxPixels int; MaxPages int }
 func (d *Decoder) Open(r io.ReaderAt, size int64) (*File, error)
 type File struct{ Pages []Page; ... }
 func (f *File) Decode(i int) (image.Image, error)
@@ -89,15 +89,25 @@ image/jpeg gives.
 ## 5. Limits
 
 - `MaxPixels` per page (default 2^26 = `DefaultMaxPixels`), checked
-  before any pixel buffer is allocated; `ErrTooLarge`.
-- `MaxPages` (default 1024): the IFD chain is followed at most that far,
-  and a loop (an IFD offset seen before) is `ErrFormat`.
+  before any pixel buffer is allocated; `ErrTooLarge`. Zero is the
+  default and a negative value is no limit (clamped, like larger values,
+  to `math.MaxInt/8` pixels, so RGBA64 sizes fit an int), as in
+  image/webp, apng, avif and jpegmeta (#559). Bounds derived from it
+  saturate.
+- One strip or tile's buffers are at most `8*MaxPixels` bytes in all
+  (#557): SamplesPerPixel up to 16 of 16 bits would otherwise make them
+  32 bytes per MaxPixels pixel.
+- `MaxPages` (default 1024, negative: no limit): the IFD chain is
+  followed at most that far, and a loop (an IFD offset seen before) is
+  `ErrFormat`.
 - At most 4096 entries per IFD (`maxIFDEntries`); offset and count
   arrays at most one entry per strip or tile the image size allows.
 - Decompression is bounded per chunk by the chunk's expected size, so
   a small LZW or Deflate chunk cannot expand past it (decompression
   bombs stop at the expected size), and the total work is bounded by
-  `MaxPixels` times the bytes per pixel.
+  `MaxPixels` times the bytes per pixel. JPEG pages must have 8-bit
+  samples (1, 3 or 4), and each strip or tile is charged its decoded
+  samples as well as its stored bytes (#558).
 - `Decode` from a plain `io.Reader` reads at most 8*MaxPixels + 16 MiB
   bytes (`ErrTooLarge` past it): enough for any uncompressed page
   within the pixel limit plus metadata.

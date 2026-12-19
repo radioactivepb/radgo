@@ -46,8 +46,9 @@
 //
 //   - [DefaultMaxPixels]: width times height at most 2^26 (256 MiB as
 //     NRGBA), checked from the headers before anything is allocated;
-//     [Decoder].MaxPixels or [DecodeMax] change it. Over it, ErrTooLarge
-//     is returned with the Info.
+//     [Decoder].MaxPixels or [DecodeMax] change it (zero is the default,
+//     a negative value no limit). Over it, ErrTooLarge is returned with
+//     the Info.
 //   - [MaxDimension]: width and height each at most 65535, whatever
 //     MaxPixels says.
 //   - [MaxProfileBytes]: an embedded V5 profile over 4 MiB is ignored.

@@ -1,5 +1,6 @@
-// Package tags reads the metadata of audio files: title, artist, album,
-// track and disc numbers, date, genre, ReplayGain, duration and cover art.
+// Package tags reads and writes the metadata of audio files: title,
+// artist, album, track and disc numbers, date, genre, ReplayGain,
+// duration and cover art.
 //
 // Read sniffs the container and reads every tag it carries:
 //
@@ -35,6 +36,28 @@
 //		os.WriteFile("cover.jpg", c.Data, 0o644)
 //	}
 //
+// # Writing
+//
+// WriteFile and Write store a Tags back into MP3 files (ID3v2, plus any
+// APEv2 and ID3v1 tags already there), FLAC files (Vorbis comments and
+// PICTURE blocks) and files that carry only ID3v2 or APEv2 tags. The
+// usual pattern is read, change, write:
+//
+//	t, err := tags.ReadFile("song.flac", &tags.Options{SkipPictures: true})
+//	if err != nil {
+//		return err
+//	}
+//	t.Title = "New title"
+//	err = tags.WriteFile("song.flac", t, &tags.WriteOptions{KeepPictures: true})
+//
+// The summary fields are what is written: reading the file back gives
+// them again. Raw values in Fields that the summary does not cover
+// (MusicBrainz IDs, lyrics) are kept, as are ID3v2 frames, FLAC blocks
+// and APEv2 items the package does not read. A tag that still fits in
+// the space of the old one and its padding is rewritten in place;
+// otherwise WriteFile writes a new copy of the file with sys/atomicfile.
+// The audio is never changed.
+//
 // # Untrusted input
 //
 // Files are untrusted. Read loads only tag data, never audio, and counts
@@ -48,7 +71,7 @@
 //
 // # Not supported
 //
-// Writing tags; ID3v2 tags appended at the end of a file (ID3v2.4
+// Writing tags to Ogg, MP4 and Matroska files; ID3v2 tags appended at the end of a file (ID3v2.4
 // footer), encrypted ID3v2 frames and compressed ID3v2.2 tags (skipped);
 // RIFF WAVE and AIFF files; QuickTime "©xyz" user data outside ilst;
 // Matroska tags of chapters, editions or attachments (only whole-file,
@@ -62,6 +85,9 @@
 // Experimental: new in 2.1. Checked against files written by FFmpeg 6.1
 // (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska,
 // with covers) and against ffprobe's tags and durations; APEv2 and
-// ID3v2.2 only against hand-built tags from their specifications. Read
-// only; the API may still change.
+// ID3v2.2 only against hand-built tags from their specifications.
+// Writing is checked by reading the result back with this package (and
+// fuzzed); files it writes have not yet been checked with other taggers
+// or players, and WriteFile's atomic replace has not been run on a real
+// Windows machine. The API may still change.
 package tags

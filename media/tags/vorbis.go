@@ -12,12 +12,26 @@ import (
 // vorbisComments parses a Vorbis comment block (vendor string, count,
 // KEY=value entries; no framing bit) into p.
 func (s *state) vorbisComments(p *part, b []byte) error {
-	if len(b) < 8 {
+	// bad marks a block Write cannot rewrite without losing what Read
+	// could not parse.
+	bad := func() error {
+		if s.lay != nil {
+			s.lay.vorbisBad = true
+		}
 		return nil
+	}
+	if len(b) == 0 {
+		return nil
+	}
+	if len(b) < 8 {
+		return bad()
 	}
 	n := int(binary.LittleEndian.Uint32(b))
 	if n > len(b)-8 {
-		return nil
+		return bad()
+	}
+	if s.lay != nil {
+		s.lay.vendor = string(b[4 : 4+n])
 	}
 	b = b[4+n:]
 	count := int(binary.LittleEndian.Uint32(b))
@@ -31,15 +45,20 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 		n := int64(binary.LittleEndian.Uint32(b))
 		b = b[4:]
 		if n > int64(len(b)) {
+			bad()
 			break
 		}
 		kv := string(b[:n])
 		b = b[n:]
 		key, val, ok := strings.Cut(kv, "=")
 		if !ok {
+			bad() // Write would drop it
 			continue
 		}
 		uk := strings.ToUpper(key)
+		if s.lay != nil && (uk == "METADATA_BLOCK_PICTURE" || uk == "COVERART" || uk == "COVERARTMIME") {
+			s.lay.picComments = append(s.lay.picComments, kv)
+		}
 		switch uk {
 		case "METADATA_BLOCK_PICTURE":
 			if s.opt.SkipPictures {
@@ -69,6 +88,11 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 		if k := vorbisKeys[uk]; k != "" {
 			p.add(k, val)
 		}
+	}
+	if len(b) > 0 {
+		// Bytes past the count: more comments than it says (only FLAC
+		// is rewritten; an Ogg packet's framing bit lands here too).
+		bad()
 	}
 	if !s.opt.SkipPictures {
 		for _, c := range coverData {
@@ -172,6 +196,9 @@ func streamInfo(b []byte) (rate, samples int64) {
 // readFLAC reads the metadata blocks of a native FLAC stream at off.
 func (s *state) readFLAC(off int64) error {
 	s.format = FormatFLAC
+	if s.lay != nil {
+		s.lay.flac = &flacLayout{start: off}
+	}
 	p := &part{source: SourceVorbis}
 	// Vorbis comments outrank an ID3v2 tag in front of the stream.
 	s.parts = append([]*part{p}, s.parts...)
@@ -187,6 +214,10 @@ func (s *state) readFLAC(off int64) error {
 		typ, last := h[0]&0x7F, h[0]&0x80 != 0
 		n := int64(h[1])<<16 | int64(h[2])<<8 | int64(h[3])
 		pos += 4
+		if s.lay != nil {
+			s.lay.flac.blocks = append(s.lay.flac.blocks, flacBlock{typ: typ, off: pos, n: n})
+			s.lay.flac.end = pos + n
+		}
 		switch {
 		case typ == 0:
 			b, err := s.read(pos, n)

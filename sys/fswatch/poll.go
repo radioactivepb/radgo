@@ -52,14 +52,18 @@ func statEntry(path string, info fs.FileInfo, prev entry, hadPrev bool) entry {
 // or nil.
 func scanRoot(path string, wantDir bool, old map[string]entry) (map[string]entry, error) {
 	if !wantDir {
-		info, err := os.Lstat(path)
+		var info fs.FileInfo
+		err := retryTransient(func() (err error) {
+			info, err = os.Lstat(path)
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
 		prev, ok := old[""]
 		return map[string]entry{"": statEntry(path, info, prev, ok)}, nil
 	}
-	des, err := os.ReadDir(path)
+	des, err := readDir(path)
 	if err != nil {
 		return nil, err
 	}
@@ -152,17 +156,46 @@ func rank(e Event) int {
 	return 2
 }
 
+// leftDirs lists the directories of a root's old listing that are not in
+// the new one under the same name: removed, renamed or moved away, or
+// replaced by another file or directory. dir is the root's path; cur is
+// nil when the root itself is gone.
+func leftDirs(dir string, old, cur map[string]entry) []string {
+	var out []string
+	for n, o := range old {
+		if !o.dir {
+			continue
+		}
+		c, ok := cur[n]
+		if !ok || !c.dir || (o.id.valid() && c.id.valid() && o.id != c.id) {
+			out = append(out, filepath.Join(dir, n))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // scanner holds the watched roots and compares them on demand.
 type scanner struct {
 	w     *Watcher
 	mu    sync.Mutex
 	roots map[string]*root
+
+	// left, when set, is called by rescan with the directories that
+	// left a root's listing (leftDirs), before the root's events are
+	// emitted: a Create for a directory's new name then adds it to a
+	// table that no longer has the old one.
+	left func(dirs []string)
 }
 
 func newScanner(w *Watcher) *scanner { return &scanner{w: w, roots: map[string]*root{}} }
 
 func (s *scanner) add(path string) error {
-	info, err := os.Stat(path)
+	var info fs.FileInfo
+	err := retryTransient(func() (err error) {
+		info, err = os.Stat(path)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -200,6 +233,19 @@ func (s *scanner) dropUnder(path string) []string {
 			out = append(out, p)
 		}
 	}
+	return out
+}
+
+// dropTree forgets the root dir and every root below it and returns
+// their paths.
+func (s *scanner) dropTree(dir string) []string {
+	out := s.dropUnder(dir)
+	s.mu.Lock()
+	if _, ok := s.roots[dir]; ok {
+		delete(s.roots, dir)
+		out = append(out, dir)
+	}
+	s.mu.Unlock()
 	return out
 }
 
@@ -259,6 +305,11 @@ func (s *scanner) rescan(path string) {
 		r.snap = cur
 	}
 	s.mu.Unlock()
+	if s.left != nil && r.dir {
+		if dirs := leftDirs(r.path, old, cur); len(dirs) > 0 {
+			s.left(dirs)
+		}
+	}
 	for _, e := range evs {
 		s.w.emit(e)
 	}

@@ -78,7 +78,7 @@ $Titles = @{
     WP2 = "window e2e test on Win32 (RADUI_E2E)"
     WP3 = "system fonts: sysfont scan and pdfcanvas with RADUI_REQUIRE_FONTS"
     WD1 = "bug-dive: full sys/fswatch and app/build tests (radlib)"
-    WD2 = "#260 Notes refuses a backslash picture path outside the folder; a note named CON"
+    WD2 = "#260 Notes refuses a backslash picture path outside the folder; a note renamed to CON"
     WN1 = "#256 Notes conflict toast"
     WR1 = "#289 right click on List and Table rows"
     WG1 = "radui #20 HiDPI at 125% and 150% (gut check)"
@@ -1012,12 +1012,15 @@ function Item-WD2 {
     Stop-App
     $after = Md-Names
     Log ("notes after: " + ($after -join ", "))
-    # A file named CON cannot be made through the usual Windows path, so a
-    # name of CON (any case, any extension) means Notes went around that.
+    # Windows 11 reserves only the bare device name, so CON.md is a normal
+    # file there: a rename to CON is fine as long as the file reads back.
     $con = @($after | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) -ieq "con" })
-    if ($con.Count) { $res = "FAIL"; $notes += "a note file named $($con[0]) was made" }
+    if ($con.Count) {
+        try { [void][System.IO.File]::ReadAllText((Join-Path (Join-Path $Base "notes") $con[0])); $notes += "renamed to $($con[0]), which reads back as a normal file" }
+        catch { $res = "FAIL"; $notes += "a note file named $($con[0]) was made and cannot be read: $($_.Exception.Message)" }
+    }
     if ($after.Count -lt $before.Count) { $res = "FAIL"; $notes += "a note disappeared: before $($before -join ', '); after $($after -join ', ')" }
-    elseif ($res -eq "PASS") { $notes += "no note lost, no file named CON (notes: $($after -join ', '))" }
+    elseif ($res -eq "PASS") { $notes += "no note lost (notes: $($after -join ', '))" }
     if (-not (Test-Path -LiteralPath (Join-Path $Base "x.png"))) { $res = "FAIL"; $notes += "x.png above the notes folder is gone" }
     Notes-Logs
     Reset-Notes

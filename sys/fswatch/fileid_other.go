@@ -13,3 +13,5 @@ const idCostly = false
 func idOf(string, fs.FileInfo) fileID { return fileID{} }
 
 func isNotDir(error) bool { return false }
+
+func transient(error) bool { return false }

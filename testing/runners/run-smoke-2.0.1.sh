@@ -455,6 +455,7 @@ setup() {
   cp "$here/$KIT_NAME" "$KIT/" && cp -R "$here/helpers" "$KIT/helpers" || { echo "ERROR: cannot copy the kit to $KIT"; exit 1; }
   STEP_OUT=$(mktemp "$BASE/tmp/step.XXXXXX")
   : > "$STAMP"
+  RUN_EPOCH=$(date +%s)
   NOTES_REAL_BEFORE=$(notes_real_state)
 
   echo "== v2.0.1 smoke test ($OSNAME) =="
@@ -731,8 +732,16 @@ item_M2() {
   rec "$id" "$res" "$notes"
 }
 
-keyring_leftovers() { # adds to res/notes
-  helper 120 keyring-leftovers
+keyring_leftovers() { # [ask] adds to res/notes; with ask, offers to remove old test items from earlier runs
+  helper 120 keyring-leftovers -since "${RUN_EPOCH:-0}"
+  if [ "${1:-}" = ask ] && grep -q '^old: ' "$STEP_OUT"; then
+    show_instr <<'TXT'
+Your keyring holds radlib test items left by an earlier test run (listed above as "old:"). They are not from this run and do not fail it. They are only radlib-test-... items, nothing of yours.
+TXT
+    if ask_yesno "Remove those old radlib test items from your keyring now?"; then
+      helper 120 keyring-leftovers -since "${RUN_EPOCH:-0}" -delete-old
+    fi
+  fi
   case "$HRES" in
     PASS) note "no test items left in the keyring" ;;
     NOTRUN) note "could not list the keyring to look for leftovers (${HNOTE#*: })" ;;
@@ -761,7 +770,7 @@ item_keyring() { # M6 F8
       note "security finds no radlib-qa2sys item"
     fi
   fi
-  keyring_leftovers
+  keyring_leftovers ask
   rec "$id" "$res" "$notes"
 }
 
@@ -903,6 +912,9 @@ item_FX1() {
   skipped=$(grep -o '^--- SKIP: [A-Za-z0-9_]*' "$STEP_OUT" | cut -d' ' -f3 | tr '\n' ' ')
   [ -n "$skipped" ] && note "skipped: $skipped"
   [ "$res" = PASS ] && notes="X11 window tests PASS under XWayland${notes:+; $notes}"
+  # X11 is untested by standing rule, and these tests expect a bare Xvfb
+  # (XTEST input and GetImage behave differently under XWayland): report only.
+  [ "$res" = FAIL ] && { res=REPORTED; notes="report only (X11 is untested; these tests expect Xvfb): $notes"; }
   rec "$id" "$res" "$notes"
 }
 

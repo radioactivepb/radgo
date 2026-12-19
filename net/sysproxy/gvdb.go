@@ -103,7 +103,9 @@ func (t gvdbTable) item(i int) (key []byte, parent uint32, typ byte, val []byte,
 // buildIndex maps each item's full name (the keys of its parent chain,
 // root first) to the item. Items with a broken key, a parent out of
 // range, a cycle, a chain deeper than gvdbMaxDepth or a name longer than
-// gvdbMaxName are left out. It reports false when the names would take
+// gvdbMaxName are left out; the ancestors of an over-deep item within the
+// limits stay. The walk is bounded by the visiting state, the depth limit
+// applies when the chain is named. It reports false when the names would take
 // more than gvdbMaxNameBytes.
 func (t *gvdbTable) buildIndex() bool {
 	const (
@@ -135,7 +137,7 @@ func (t *gvdbTable) buildIndex() bool {
 				chain = append(chain, cur)
 				_, parent, _, _, good := t.item(cur)
 				switch {
-				case !good || len(chain) > gvdbMaxDepth:
+				case !good:
 					ok = false
 				case parent == gvdbNoParent:
 				case uint64(parent) >= uint64(n):

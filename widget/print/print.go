@@ -66,7 +66,9 @@
 // untested: it builds and vets, and its page geometry, raster pages
 // and the mapping between Setup and the printer's DEVMODE are tested
 // on Linux, but the dialog, GDI printing and closing the dialog when
-// ctx ends have not run on Windows.
+// ctx ends have not run on Windows. On Windows copies and collation are
+// left to the printer driver, so a driver without multi-copy support
+// prints one copy (the dialog disables Copies).
 package print
 
 import (
@@ -138,8 +140,9 @@ type Options struct {
 	// theme, page numbers. A zero Size means the paper the user chose in
 	// the dialog (A4 if the dialog gave none); an empty Info.Title means
 	// Title. On Windows a Size larger than the paper is scaled down to
-	// fit, a Size over 14400 points a side is an error, and Decorate, NoOutline, Resolution and the PDF's links do
-	// not apply (there is no PDF).
+	// fit, a Size over 14400 points a side is an error, and Decorate,
+	// NoOutline, Resolution and the PDF's links do not apply (there is
+	// no PDF).
 	PDF *pdfexport.Options
 	// Setup starts the dialog from earlier choices: the Setup a previous
 	// Widget or PDF call returned. Nil means the desktop's defaults.

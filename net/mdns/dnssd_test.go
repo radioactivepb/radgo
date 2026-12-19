@@ -663,3 +663,167 @@ func TestDNSSDHostProbeOwnerGivesUp(t *testing.T) {
 		t.Errorf("%d host claims left", leftover)
 	}
 }
+
+// holdProbe returns a drop hook that holds the first probe query for
+// name (lower-cased) until release is closed, closing reached when it
+// gets there.
+func holdProbe(name string, reached, release chan struct{}) func([]byte) bool {
+	var once sync.Once
+	return func(b []byte) bool {
+		m, err := parse(b)
+		if err != nil || m.response {
+			return false
+		}
+		for _, q := range m.questions {
+			if asciiLower(q.name) == name {
+				first := false
+				once.Do(func() { first = true })
+				if first {
+					close(reached)
+					<-release
+				}
+			}
+		}
+		return false
+	}
+}
+
+// TestDNSSDGoodbyeSharedHost closes a responder with two services on
+// one host: Close says goodbye to the host's addresses once, although
+// neither service alone would (the publisher has an heir, the heir did
+// not publish them).
+func TestDNSSDGoodbyeSharedHost(t *testing.T) {
+	n := &dnssdNet{}
+	var closing atomic.Bool
+	var byes atomic.Int32
+	n.drop = func(b []byte) bool {
+		if !closing.Load() {
+			return false
+		}
+		if m, err := parse(b); err == nil && m.response {
+			for _, a := range m.answers {
+				if a.name == "shared.local" && a.rtype == typeA && a.ttl == 0 {
+					byes.Add(1)
+				}
+			}
+		}
+		return false
+	}
+	r, err := NewResponderWith(n.opts("192.0.2.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	mine := []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+	for _, inst := range []string{"One", "Two"} {
+		if _, err := r.RegisterService(dnssdCtx(t, 5*time.Second), Service{
+			Instance: inst, Service: "_notes._tcp", Host: "shared.local", Port: 1, Addrs: mine,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closing.Store(true)
+	r.Close()
+	if got := byes.Load(); got != 1 {
+		t.Errorf("Close sent %d address goodbyes for the shared host, want 1", got)
+	}
+}
+
+// TestDNSSDHostProbeWaiterPublishesFirst lets the registration that
+// waited on another's host probe publish first: it publishes the
+// addresses that were probed, not its own.
+func TestDNSSDHostProbeWaiterPublishesFirst(t *testing.T) {
+	n := &dnssdNet{}
+	reached, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
+	n.drop = holdProbe("one._notes._tcp.local", reached, release)
+	r := dnssdResponder(t, n, "192.0.2.1")
+	probed := []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+	other := []netip.Addr{netip.MustParseAddr("192.0.2.9")}
+	type result struct {
+		svc Service
+		err error
+	}
+	resA := make(chan result, 1)
+	go func() {
+		s, err := r.RegisterService(dnssdCtx(t, 10*time.Second), Service{
+			Instance: "One", Service: "_notes._tcp", Host: "shared.local", Port: 1, Addrs: probed,
+		})
+		resA <- result{s, err}
+	}()
+	<-reached // One holds the host claim and waits on its service probe
+	r.mu.Lock()
+	claimed := r.hostClaims["shared.local"] != nil
+	r.mu.Unlock()
+	if !claimed {
+		t.Fatal("no host claim")
+	}
+	b, err := r.RegisterService(dnssdCtx(t, 5*time.Second), Service{
+		Instance: "Two", Service: "_notes._tcp", Host: "shared.local", Port: 1, Addrs: other,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(b.Addrs, probed) {
+		t.Errorf("Two: Addrs %v, want the probed %v", b.Addrs, probed)
+	}
+	releaseOnce.Do(func() { close(release) })
+	a := <-resA
+	if a.err != nil {
+		t.Fatal(a.err)
+	}
+	r.mu.Lock()
+	published := r.names["shared.local"]
+	r.mu.Unlock()
+	if !slices.Equal(published, probed) || !slices.Equal(a.svc.Addrs, probed) {
+		t.Errorf("published %v, One's Addrs %v, want %v", published, a.svc.Addrs, probed)
+	}
+}
+
+// TestDNSSDHostPublisherGoneBeforePublish unregisters the service that
+// published a host while another service for the host, prepared to share
+// it, is still probing: that one publishes the addresses itself.
+func TestDNSSDHostPublisherGoneBeforePublish(t *testing.T) {
+	n := &dnssdNet{}
+	reached, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
+	n.drop = holdProbe("two._notes._tcp.local", reached, release)
+	r := dnssdResponder(t, n, "192.0.2.1")
+	mine := []netip.Addr{netip.MustParseAddr("192.0.2.1")}
+	a, err := r.RegisterService(dnssdCtx(t, 5*time.Second), Service{
+		Instance: "One", Service: "_notes._tcp", Host: "shared.local", Port: 1, Addrs: mine,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		svc Service
+		err error
+	}
+	resB := make(chan result, 1)
+	go func() {
+		s, err := r.RegisterService(dnssdCtx(t, 10*time.Second), Service{
+			Instance: "Two", Service: "_notes._tcp", Host: "shared.local", Port: 1,
+		})
+		resB <- result{s, err}
+	}()
+	<-reached
+	if err := r.UnregisterService(a); err != nil {
+		t.Fatal(err)
+	}
+	releaseOnce.Do(func() { close(release) })
+	b := <-resB
+	if b.err != nil {
+		t.Fatal(b.err)
+	}
+	r.mu.Lock()
+	published := r.names["shared.local"]
+	s := r.services[asciiLower("Two._notes._tcp.local")]
+	own := s != nil && s.ownHost
+	r.mu.Unlock()
+	if !slices.Equal(published, mine) || !own || !slices.Equal(b.svc.Addrs, mine) {
+		t.Fatalf("published %v, Two owns host %v, Addrs %v; want %v owned", published, own, b.svc.Addrs, mine)
+	}
+}

@@ -309,9 +309,16 @@ func withQuestions(resp []byte, qs []question) []byte {
 func (r *Responder) Close() error {
 	r.closed.Do(func() {
 		r.mu.Lock()
+		// Each host's addresses once, whichever of the services using
+		// them published them.
 		var bye []rr
+		hosts := make(map[string]bool)
 		for _, s := range r.services {
-			bye = append(bye, s.goodbye(r)...)
+			bye = append(bye, s.serviceGoodbye()...)
+			if (s.ownHost || s.sharedHost) && !hosts[s.hostKey] {
+				hosts[s.hostKey] = true
+				bye = append(bye, s.hostGoodbye(r)...)
+			}
 		}
 		// Under r.mu, so track sees it before wg.Wait below.
 		close(r.done)

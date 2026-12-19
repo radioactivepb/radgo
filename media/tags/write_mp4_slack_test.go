@@ -47,7 +47,7 @@ func TestTagsWriteMP4ShrinkSlack(t *testing.T) {
 		}
 		tagsWriteMP4Audio(t, in, b)
 	}
-	// With Padding over the 3 MiB, the shrink goes into the free box
+	// With a 2 MiB Padding, under the 3 MiB cover, the shrink goes into the free box
 	// after moov, in place, and the old moov bytes it now covers are
 	// zeroed.
 	for _, opt := range []*WriteOptions{{Padding: 2 << 20}, {Padding: 2 << 20, Atomic: true}} {

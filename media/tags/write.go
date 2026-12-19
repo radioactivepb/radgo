@@ -197,10 +197,11 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 // rounded to 0.01 dB and peaks to 6 decimals; except in Opus, where, as
 // RFC 7845 section 5.2.1 asks, a changed gain is written as
 // R128_TRACK_GAIN or R128_ALBUM_GAIN (gain - 5 dB in 1/256 dB, the
-// inverse of what Read does; ErrInvalid outside -128 to +128 dB) and
+// inverse of what Read does; the limit is on gain - 5 dB within Q7.8,
+// so a gain of about -123 to +133 dB is accepted, else ErrInvalid) and
 // any REPLAYGAIN_ value for it is removed, and TrackPeak and AlbumPeak
-// are not written (a peak comment the file has is kept). MP4 keys are the item
-// types as Read gives them ("©nam", "trkn", "----:mean:name"); the
+// are not written (a peak comment the file has is kept). MP4 keys are
+// the item types as Read gives them ("©nam", "trkn", "----:mean:name"); the
 // integer items Read gives as numbers (tmpo, cpil and the like) are
 // written back as integers, other values as UTF-8 text.
 //

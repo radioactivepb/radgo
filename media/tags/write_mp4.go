@@ -411,10 +411,11 @@ func (w *writer) mp4() (edit, error) {
 	// Padding), the slack allowed in place (#574); past that the file
 	// is rewritten, unless the free box was already larger (a file
 	// with gigabytes reserved after moov is not rewritten to give back
-	// a little of it: the rewrite would keep that box anyway). The new moov and the free box's new header are
-	// written, and when moov shrank the old moov's tail and the old
-	// free header after them are zeroed, so removed data (a cover) does
-	// not stay in the file. The old free payload is kept as it is.
+	// a little of it: the rewrite would keep that box anyway). The new
+	// moov and the free box's new header are written, and when moov
+	// shrank the old moov's tail and the old free header after them
+	// are zeroed, so removed data (a cover) does not stay in the file.
+	// The old free payload is kept as it is.
 	var hdr []byte
 	shift := delta
 	if f := ml.free; f != nil {

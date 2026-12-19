@@ -1,11 +1,14 @@
 package text
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math/bits"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/v2/font/sfnt"
@@ -224,5 +227,54 @@ func TestCatalogWeightOnlyWhereItVaries(t *testing.T) {
 	}
 	if cff(50) != cff(100) {
 		t.Error("weights below the axis not shared with its default")
+	}
+}
+
+// Issue #322: the fallback list named no Windows fonts, so on Windows,
+// whose UI font Segoe UI has no CJK, Indic or Thai, those scripts drew
+// as boxes. A catalog laid out like a stock Windows 11 install (every
+// family a copy of the DejaVu subset, only the names matter) loads the
+// Windows fallbacks after Segoe UI, Simplified Chinese before Japanese.
+func TestWindowsFallbackFamilies(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "dejavu.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, _, err := sfnt.ReadInfo(bytes.NewReader(b), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	c := &Catalog{opened: map[string]*Font{}, parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+	// In the order Windows' directory listing gives, not the wanted one.
+	installed := []string{"Leelawadee UI", "Malgun Gothic", "Microsoft JhengHei UI", "Microsoft YaHei UI",
+		"Nirmala UI", "Segoe UI", "Segoe UI Historic", "Segoe UI Symbol", "Yu Gothic UI"}
+	path := map[string]string{}
+	for i, fam := range installed {
+		p := filepath.Join(dir, strconv.Itoa(i)+".ttf")
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f := sysfont.Font{Path: p, Info: info}
+		f.Family = fam
+		c.all = append(c.all, f)
+		path[p] = fam
+	}
+	fonts, err := c.load([]string{"Segoe UI", "Tahoma", "Arial"}, 400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range fonts {
+		for p, fam := range path {
+			if c.opened[p+"#0"] == f {
+				got = append(got, fam)
+			}
+		}
+	}
+	want := []string{"Segoe UI", "Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI", "Malgun Gothic",
+		"Nirmala UI", "Leelawadee UI", "Segoe UI Symbol", "Segoe UI Historic"}
+	if strings.Join(got, ", ") != strings.Join(want, ", ") {
+		t.Errorf("fonts loaded:\n%s\nwant\n%s", strings.Join(got, ", "), strings.Join(want, ", "))
 	}
 }

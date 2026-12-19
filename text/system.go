@@ -156,18 +156,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font,
 		out = append(out, fo)
 	}
 	load(primary)
-	// Fallbacks with wide character coverage.
-	// Latin, Greek and Cyrillic first, then scripts the common UI fonts
-	// lack. Families missing on this system are skipped.
-	for _, fam := range []string{
-		"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue", "Arial Unicode MS", "Arial",
-		"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
-		"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
-		"Apple SD Gothic Neo", "Noto Sans Devanagari", "Kohinoor Devanagari", "Noto Sans Thai", "Thonburi",
-		"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols",
-		// Colour emoji. Clusters in emoji style pick these first.
-		"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",
-	} {
+	for _, fam := range fallbackFamilies {
 		load([]string{fam})
 	}
 	// Last resort: the first installed family whose font opens. A file
@@ -183,4 +172,26 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font,
 		return nil, errors.New("text: no usable font found")
 	}
 	return out, nil
+}
+
+// fallbackFamilies are the fallback fonts with wide character coverage,
+// in the order they are tried: Latin, Greek and Cyrillic first, then
+// scripts the common UI fonts lack. The list serves every platform;
+// families missing on a system are skipped. Within a script the Linux
+// families come first, then macOS's, then Windows's, so a font on one
+// system does not change the others' choice. For Han characters, which
+// Chinese, Japanese and Korean fonts draw differently, Simplified
+// Chinese comes before Japanese on each system (Noto Sans CJK SC, PingFang
+// SC, Microsoft YaHei UI), then Traditional Chinese on Windows.
+var fallbackFamilies = []string{
+	"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue", "Arial Unicode MS", "Arial",
+	"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
+	"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
+	"Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI",
+	"Apple SD Gothic Neo", "Malgun Gothic",
+	"Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI",
+	"Noto Sans Thai", "Thonburi", "Leelawadee UI",
+	"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols", "Segoe UI Symbol", "Segoe UI Historic",
+	// Colour emoji. Clusters in emoji style pick these first.
+	"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",
 }

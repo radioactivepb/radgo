@@ -20,10 +20,14 @@ const (
 )
 
 var appDelegateMethods = []darwin.Method{
-	{Sel: selReopen, Types: "c@:@c"}, // BOOL (NSApplication *, BOOL)
+	{Sel: selReopen, Types: "B@:@B"}, // BOOL (NSApplication *, BOOL), as dnd_darwin.go spells BOOL
 }
 
-// appDelegate is NSApp's delegate while the backend runs.
+// appDelegate is NSApp's delegate while the backend runs. NSApp is one
+// per process but the delegate is per App (per backend): a second App
+// in the same process would replace the first's delegate, and closing
+// either takes the delegate down, so only the last App opened gets
+// ReopenEvents. RunApp, and apps in general, make one App.
 type appDelegate struct {
 	obj    darwin.ID // retained: NSApp holds its delegate weakly
 	reopen darwin.SEL

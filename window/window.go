@@ -6,6 +6,7 @@ import (
 	"iter"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radui-go/v2/gfx"
@@ -79,7 +80,7 @@ type App struct {
 	dialogID int
 	pmu      sync.Mutex // guards posted
 	posted   []Event
-	keep     bool // SetKeepRunning
+	keep     atomic.Bool // SetKeepRunning; read on the Windows UI thread too
 }
 
 // NewApp connects to the window system. A connection error is reported by
@@ -103,7 +104,7 @@ func (a *App) Running() bool {
 	if a.err != nil || a.closed {
 		return false
 	}
-	if a.keep {
+	if a.keep.Load() {
 		return true
 	}
 	for _, w := range a.windows {
@@ -189,6 +190,15 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 			}
 		}
 	}
+}
+
+// nothingToWaitFor reports whether a backend's wait should end at once
+// because the app has no window to wait on. With SetKeepRunning on it
+// must keep waiting (for a ReopenEvent, a QuitEvent, a posted event or
+// the timeout): returning straight away would make a loop over Running
+// spin a core while no window is open.
+func (a *App) nothingToWaitFor() bool {
+	return len(a.windows) == 0 && !a.keep.Load()
 }
 
 func (a *App) frameDue() bool {

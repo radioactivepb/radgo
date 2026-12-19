@@ -134,6 +134,20 @@ func (p LastWindowPolicy) keeps(goos string) bool {
 	return p == KeepRunning || p == KeepRunningOnMacOS && goos == "darwin"
 }
 
+// wireLastWindow sets up a, which RunApp made over app, for
+// opt.LastWindow on goos and for reopening a window (window.ReopenEvent,
+// a second launch's message) as RunApp opened the first, with
+// opt.Window and build.
+func (a *App) wireLastWindow(app interface{ SetKeepRunning(bool) }, opt *AppOptions, goos string, build func(*Root) Widget) {
+	a.keep = opt.LastWindow.keeps(goos)
+	if a.keep {
+		app.SetKeepRunning(true)
+	}
+	a.reopenWindow = func() (*Root, error) { return a.OpenWindow(opt.Window, build) }
+	a.onReopen = opt.OnReopen
+	a.set.onReopen = a.reopen
+}
+
 // RunApp is the short path from main to a running window: it connects
 // to the window system (window.NewApp), loads the theme, opens one
 // window, makes its Root, sets the Root's content to what build
@@ -153,8 +167,8 @@ func (p LastWindowPolicy) keeps(goos string) bool {
 // the app (App.Quit).
 //
 // RunApp returns nil once the last window has closed (unless
-// opt.LastWindow keeps the app running) or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first
-// error of: connecting to the window system (window.App.Err), loading
+// opt.LastWindow keeps the app running) or App.Quit was called,
+// ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading
 // the theme (NewTheme's error, when opt.Theme is nil), opening the
 // window (window.App.NewWindow) and running (RunWith). build is not
 // called when an error comes before it.
@@ -206,12 +220,7 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 		}
 	}
 	a := newApp(app, th, opt.NoFollowSystem)
-	if opt.LastWindow.keeps(runtime.GOOS) {
-		app.SetKeepRunning(true)
-	}
-	a.reopenWindow = func() (*Root, error) { return a.OpenWindow(opt.Window, build) }
-	a.onReopen = opt.OnReopen
-	a.set.onReopen = a.reopen
+	a.wireLastWindow(app, opt, runtime.GOOS, build)
 	root, err := a.OpenWindow(opt.Window, build)
 	if err != nil {
 		return err
@@ -258,7 +267,7 @@ func serveInstance(inst *instance.Instance, r *Root, onOpen func(*Root, *instanc
 			defer m.Reply(nil)
 			to := r
 			if a := r.App(); a != nil {
-				if a.Active() == nil && a.reopenWindow != nil {
+				if a.Active() == nil && a.keep && a.reopenWindow != nil {
 					// The app kept running with no window: open
 					// one for the message, as a Dock click does.
 					a.reopenWindow()

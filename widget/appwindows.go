@@ -45,6 +45,9 @@ type App struct {
 	// is AppOptions.OnReopen.
 	reopenWindow func() (*Root, error)
 	onReopen     func(a *App, visible bool)
+	// keep: the app keeps running with no window (AppOptions.LastWindow
+	// on this platform), so a second launch's message opens one.
+	keep bool
 }
 
 // reopen answers a window.ReopenEvent: OnReopen, or by default, when
@@ -236,25 +239,28 @@ type rootSet struct {
 	shed   bool  // drop closed roots after each turn (an App's set)
 	quit   bool  // App.Quit was called
 	active *Root // the root whose window last took the keyboard
-	// quitAsked: a window.QuitEvent came this turn; the loop ends after
-	// the turn if no window is open then (endIfQuitAsked).
+	// quitAsked: a window.QuitEvent came and the loop ends after the
+	// first turn that ends with no window open (endIfQuitAsked), unless
+	// a window's OnClose refuses first (Root.closeRefused).
 	quitAsked bool
 	onReopen  func(window.ReopenEvent) // the App's reopen; nil in RunWith's set
 }
 
-// endIfQuitAsked ends the loop after a turn with a window.QuitEvent,
-// once every window has closed (each got its CloseEvent before it); a
-// window whose OnClose refused keeps the app running.
+// endIfQuitAsked ends the loop after a window.QuitEvent once every
+// window has closed (each got its CloseEvent just before it). The ask
+// stays while windows are still open, so CloseEvents that come in a
+// later turn still end the app; a window whose OnClose refused calls
+// the quit off (Root.closeRefused), so the app keeps running.
 func (s *rootSet) endIfQuitAsked() {
 	if !s.quitAsked {
 		return
 	}
-	s.quitAsked = false
 	for _, r := range s.roots {
 		if !r.hostClosed() {
 			return
 		}
 	}
+	s.quitAsked = false
 	s.quit = true
 }
 

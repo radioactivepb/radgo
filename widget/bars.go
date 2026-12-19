@@ -36,11 +36,14 @@ type Toolbar struct {
 	Divider bool
 	// OverflowItem, if set, describes an item that moved into the
 	// overflow menu. A nil result, or a nil OverflowItem, uses the
-	// default: a Button becomes an entry with its text (or Label), icon
-	// and OnClick, a Separator a menu separator, and any other widget
-	// is left out of the menu. The default keeps no checked state, so a
-	// CheckBox or Switch is left out too: map it here with a MenuItem
-	// whose Checked points at its state.
+	// default: a Button made by Action.Button or Action.ToolButton
+	// becomes the action's MenuItem (shortcut and check mark included,
+	// following the action while the menu is open), any other Button an
+	// entry with its text (or Label), icon and OnClick, a Separator a
+	// menu separator, and any other widget is left out of the menu.
+	// Other than an action's check mark the default keeps no checked
+	// state, so a CheckBox or Switch is left out too: map it here with a
+	// MenuItem whose Checked points at its state.
 	OverflowItem func(w Widget) *MenuItem
 	top          bool    // divider on top (status bars)
 	more         *Button // the overflow button, while overflow is on
@@ -227,6 +230,12 @@ func (t *Toolbar) overflowMenu() []*MenuItem {
 func defaultOverflowItem(w Widget) *MenuItem {
 	switch w := w.(type) {
 	case *Button:
+		if w.act != nil {
+			// An Action's button (Action.Button, Action.ToolButton): the
+			// action's own item, so the label, shortcut, enabled and
+			// checked state follow it while the menu is open (#329).
+			return w.act.MenuItem()
+		}
 		label := w.Text()
 		if label == "" {
 			label = w.Label

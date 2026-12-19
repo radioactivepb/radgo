@@ -181,29 +181,11 @@ func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
 	}
 }
 
-// accessWalk adds w's subtree to t under parent and returns the focused
-// node in it, or 0. at is the child origin of w's parent in window
-// coordinates; clip is the visible area.
-func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Point, clip gfx.Rect, disabled bool) uint64 {
+// describeAccess builds w's own node, wr being its window rectangle:
+// its Access, then its Label, form label, Tooltip and validation
+// message. The caller adds states, children and virtual nodes (c).
+func (r *Root) describeAccess(w Widget, wr gfx.Rect, id uint64) (*a11y.Node, *AccessContext) {
 	b := w.WidgetBase()
-	if b.hidden {
-		return 0
-	}
-	if c := b.acc; c != nil && !b.accDirty && c.epoch == r.accEpoch && c.at == at && c.clip == clip && c.disabled == disabled {
-		parent.Children = append(parent.Children, c.top...)
-		c.seen = r.accBuild
-		return c.focus
-	}
-	old := b.acc
-	nc := &accCache{epoch: r.accEpoch, seen: r.accBuild, at: at, clip: clip, disabled: disabled}
-	b.acc = nc
-	b.accDirty = false
-	start := len(parent.Children)
-
-	wr := moved(b.rect, at.X, at.Y)
-	disabled = disabled || b.disabled
-	id := r.accessIDOf(w)
-	r.accessWidgets[b.aid] = w
 	n := &a11y.Node{ID: id, Bounds: wr}
 	c := &AccessContext{Node: n, root: r, origin: gfx.Point{X: wr.X, Y: wr.Y}, wid: id, focusKey: -1}
 	if a, ok := w.(Accessible); ok {
@@ -238,6 +220,33 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 			n.States |= a11y.Invalid
 		}
 	}
+	return n, c
+}
+
+// accessWalk adds w's subtree to t under parent and returns the focused
+// node in it, or 0. at is the child origin of w's parent in window
+// coordinates; clip is the visible area.
+func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Point, clip gfx.Rect, disabled bool) uint64 {
+	b := w.WidgetBase()
+	if b.hidden {
+		return 0
+	}
+	if c := b.acc; c != nil && !b.accDirty && c.epoch == r.accEpoch && c.at == at && c.clip == clip && c.disabled == disabled {
+		parent.Children = append(parent.Children, c.top...)
+		c.seen = r.accBuild
+		return c.focus
+	}
+	old := b.acc
+	nc := &accCache{epoch: r.accEpoch, seen: r.accBuild, at: at, clip: clip, disabled: disabled}
+	b.acc = nc
+	b.accDirty = false
+	start := len(parent.Children)
+
+	wr := moved(b.rect, at.X, at.Y)
+	disabled = disabled || b.disabled
+	id := r.accessIDOf(w)
+	r.accessWidgets[b.aid] = w
+	n, c := r.describeAccess(w, wr, id)
 	vis := wr.Intersect(clip)
 	off := vis.Empty()
 	states := a11y.State(0)

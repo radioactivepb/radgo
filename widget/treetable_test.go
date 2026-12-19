@@ -370,7 +370,7 @@ func TestTreeTableRTLAndHidden(t *testing.T) {
 	tt.TreeColumn = 1
 	tt.ShowColumn(1, false)
 	r.Frame()
-	if x := tt.tree.colStart(); !math.IsInf(x, 1) {
+	if x, _ := tt.tree.colSpan(); !math.IsInf(x, 1) {
 		t.Errorf("hidden tree column starts at %v", x)
 	}
 }
@@ -446,6 +446,56 @@ func TestTreeTableMultiSelectAccess(t *testing.T) {
 	for _, n := range tree.Nodes {
 		if n.Role == a11y.RoleNone && n.States&a11y.MultiSelect != 0 {
 			t.Errorf("rows node %+v has MultiSelect", n)
+		}
+	}
+}
+
+// A node indented past a narrow tree column has its arrow and check box
+// clipped away: a click at their x, now in the next column, toggles
+// neither (#315).
+func TestTreeTableArrowOutsideColumn(t *testing.T) {
+	for _, checkable := range []bool{false, true} {
+		kids := func(n int) []int {
+			if n < 8 {
+				return []int{n + 1}
+			}
+			return nil
+		}
+		tt := NewTreeTable([]TableColumn{{Title: "Name", Width: 60}, {Title: "Size", Width: 200, Clickable: true}}, []int{0}, kids,
+			func(n, col int) string { return "x" })
+		tt.Tree().Checkable = checkable
+		var clicks [][2]int
+		tt.OnCellClick = func(row, col int) { clicks = append(clicks, [2]int{row, col}) }
+		r, _ := newTestRoot(t, 400, 300, tt)
+		for n := 0; n < 5; n++ {
+			tt.Tree().SetExpanded(n, true)
+		}
+		r.Frame()
+		tr := tt.Tree()
+		const row = 5 // depth 5, has kids, closed
+		x0 := tr.Theme().Padding*0.5 + float64(tr.flat[row].depth)*tr.indent
+		if x0 < tt.widths[0] {
+			t.Fatalf("arrow at %v inside the %v wide tree column", x0, tt.widths[0])
+		}
+		org := tt.WindowRect()
+		py := org.Y + tt.headerH() + float64(row)*tt.list.rowH() + tt.list.rowH()/2
+		px := org.X + tt.colX(0) + x0 + 9
+		if checkable {
+			box, _ := tr.checkBox(row, gfx.Rect{H: tt.list.rowH()}, x0+18)
+			px = org.X + tt.colX(0) + box.X + box.W/2
+		}
+		if c := tt.colAt(px - org.X); c != 1 {
+			t.Fatalf("click in column %d, want 1", c)
+		}
+		click(r, px, py)
+		if tr.Expanded(5) {
+			t.Errorf("checkable %v: a click in column 1 opened the node", checkable)
+		}
+		if st, _ := tr.CheckState(5); st != CheckOff {
+			t.Errorf("checkable %v: a click in column 1 checked the node (%v)", checkable, st)
+		}
+		if len(clicks) != 1 || clicks[0] != [2]int{row, 1} {
+			t.Errorf("checkable %v: cell clicks %v, want [[5 1]]", checkable, clicks)
 		}
 	}
 }

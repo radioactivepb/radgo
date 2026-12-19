@@ -56,11 +56,11 @@ func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) 
 	tt.tree = NewTree(roots, children, func(n N) string { return tt.cell(n, tt.TreeColumn) })
 	tt.tree.PaintRow = t.paintRow
 	tt.tree.table = t
-	tt.tree.colStart = func() float64 {
+	tt.tree.colSpan = func() (x, w float64) {
 		if !t.shown(tt.TreeColumn) {
-			return math.Inf(1) // no arrows or boxes to click
+			return math.Inf(1), 0 // no arrows or boxes to click
 		}
-		return t.colX(tt.TreeColumn)
+		return t.colX(tt.TreeColumn), t.widths[tt.TreeColumn]
 	}
 	base := tt.tree.dropIndentHook
 	tt.tree.dropIndentHook = func(gap int) float64 {

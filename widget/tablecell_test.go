@@ -286,14 +286,18 @@ func TestTableOnColumnsChange(t *testing.T) {
 	if calls != 1 || !hidden[0] {
 		t.Fatalf("menu hide: %d calls, Hidden seen %v", calls, hidden)
 	}
-	items[1].Action() // stale item: Size is already hidden, nothing changes
-	if calls != 1 {
-		t.Errorf("an item that changes nothing called OnColumnsChange (%d calls)", calls)
-	}
-	tb.ColumnMenuItems()[1].Action() // show Size
+	items[1].Action() // the kept item reads the column: Size is shown again (#297)
 	if calls != 2 || hidden[1] {
 		t.Fatalf("menu show: %d calls, Hidden seen %v", calls, hidden)
 	}
+	tb.ShowColumn(0, false)
+	tb.ShowColumn(2, false)
+	items[1].Action() // the last shown column: refused, nothing changes
+	if calls != 2 || tb.Columns[1].Hidden {
+		t.Errorf("an item that changes nothing called OnColumnsChange (%d calls), Hidden %v", calls, tb.Columns[1].Hidden)
+	}
+	tb.ShowColumn(0, true)
+	tb.ShowColumn(2, true)
 	r.Frame()
 	h := tb.headerH()
 	edge := tb.endX(2)

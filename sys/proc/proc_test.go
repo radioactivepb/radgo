@@ -258,6 +258,36 @@ func TestProcFindMissing(t *testing.T) {
 	}
 }
 
+// TestProcNonPositivePID: PIDs of zero or less name no process. EndTree
+// and WaitExit return nil at once and Find and Cwd return ErrNotFound;
+// on macOS EndTree(0) used to reach kill(0) and end the caller's own
+// process group, on Windows pid 0 is the System Idle Process (#549).
+func TestProcNonPositivePID(t *testing.T) {
+	procSkipUnsupported(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, pid := range []int{0, -1, -2} {
+		if err := EndTree(ctx, pid, 0); err != nil {
+			t.Errorf("EndTree(%d) = %v", pid, err)
+		}
+		if err := WaitExit(ctx, pid); err != nil {
+			t.Errorf("WaitExit(%d) = %v", pid, err)
+		}
+		if _, err := Find(pid); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Find(%d) = %v, want ErrNotFound", pid, err)
+		}
+		if _, err := Cwd(pid); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Cwd(%d) = %v, want ErrNotFound", pid, err)
+		}
+		if err := sendSignal(Process{PID: pid}, false); err != nil {
+			t.Errorf("sendSignal(%d) = %v", pid, err)
+		}
+		if err := signalCheck(Process{PID: pid}); err == nil {
+			t.Errorf("signalCheck(%d) = nil: the process-group path was taken", pid)
+		}
+	}
+}
+
 func TestProcCwdAndArgs(t *testing.T) {
 	procSkipUnsupported(t)
 	dir := t.TempDir()

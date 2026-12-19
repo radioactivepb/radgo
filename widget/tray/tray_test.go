@@ -229,6 +229,12 @@ func TestTrayTimer(t *testing.T) {
 	if f.menu[0].Label != "Two" {
 		t.Errorf("label %q", f.menu[0].Label)
 	}
+	// The timer keeps going: more polls, and a later change is sent too.
+	item.Label = "Three"
+	trayFrames(t, h, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.menus == 2 && f.polls >= 3 })
+	if f.menu[0].Label != "Three" {
+		t.Errorf("label %q", f.menu[0].Label)
+	}
 	tr.Close()
 	polls := f.polls
 	for range 5 {
@@ -237,6 +243,69 @@ func TestTrayTimer(t *testing.T) {
 	}
 	if f.polls != polls {
 		t.Error("polled after Close")
+	}
+}
+
+// A disabled item that is not an action's is not run when clicked.
+func TestTrayDisabledItem(t *testing.T) {
+	f := trayInstall(t)
+	h := widgettest.New(t, widget.NewLabel("x"), nil)
+	ran := 0
+	tr, err := New(context.Background(), h.Root(), &Options{
+		Menu:      []*widget.MenuItem{{Label: "Off", Disabled: true, Action: func() { ran++ }}},
+		PollEvery: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	if !f.opts.Menu[0].Disabled {
+		t.Fatal("item not shown disabled")
+	}
+	trayClickFromOtherGoroutine(f.opts.Menu[0])
+	for range 3 {
+		h.Frame()
+	}
+	if ran != 0 {
+		t.Errorf("disabled item ran %d times", ran)
+	}
+}
+
+// A click looks at the action as it is then (SyncMenuItems), not as the
+// tray last showed it.
+func TestTrayClickSyncsAction(t *testing.T) {
+	f := trayInstall(t)
+	h := widgettest.New(t, widget.NewLabel("x"), nil)
+	ran := 0
+	a := widget.NewAction("go", "Go", func() { ran++ })
+	a.SetEnabled(false)
+	b := widget.NewAction("stop", "Stop", func() { ran += 10 })
+	tr, err := New(context.Background(), h.Root(), &Options{
+		Menu:      []*widget.MenuItem{a.MenuItem(), b.MenuItem()},
+		PollEvery: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	m := f.opts.Menu
+	if !m[0].Disabled || m[1].Disabled {
+		t.Fatalf("menu shown %+v %+v", m[0], m[1])
+	}
+
+	// Enabled after the tray showed it disabled, before the click runs.
+	trayClickFromOtherGoroutine(m[0])
+	a.SetEnabled(true)
+	trayFrames(t, h, func() bool { return ran == 1 })
+
+	// Disabled just before the posted click runs: not run, and the tray
+	// is sent the new state.
+	trayClickFromOtherGoroutine(m[1])
+	b.SetEnabled(false)
+	n := f.menus
+	trayFrames(t, h, func() bool { return f.menus > n })
+	if ran != 1 || !f.menu[1].Disabled {
+		t.Errorf("ran %d, item %+v", ran, f.menu[1])
 	}
 }
 

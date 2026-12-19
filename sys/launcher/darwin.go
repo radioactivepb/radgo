@@ -93,6 +93,6 @@ func (d *dock) progress(tile objc.ID, p float64) {
 	tile.Send("display")
 }
 
-func (d *dock) close() error {
-	return d.apply(initialState(), fieldAll)
+func (d *dock) close(st state) error {
+	return d.apply(initialState(), st.set())
 }

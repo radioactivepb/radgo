@@ -103,6 +103,7 @@ type launcherFake struct {
 	whats   []field
 	fail    error
 	closed  int
+	last    state // the state close was given
 }
 
 func (f *launcherFake) apply(st state, what field) error {
@@ -114,7 +115,7 @@ func (f *launcherFake) apply(st state, what field) error {
 	return nil
 }
 
-func (f *launcherFake) close() error { f.closed++; return nil }
+func (f *launcherFake) close(st state) error { f.closed++; f.last = st; return nil }
 
 func TestLauncherEntry(t *testing.T) {
 	f := &launcherFake{}
@@ -148,11 +149,33 @@ func TestLauncherEntry(t *testing.T) {
 	if err := e.Close(); err != nil || f.closed != 1 {
 		t.Fatalf("Close: %v, closed %d times", err, f.closed)
 	}
+	if f.last != (state{0, -1, true}) {
+		t.Errorf("close given %v, want the state shown last", f.last)
+	}
 	if err := e.Close(); err != nil || f.closed != 1 {
 		t.Errorf("second Close: %v, closed %d times", err, f.closed)
 	}
 	if err := e.SetUrgent(false); !errors.Is(err, ErrClosed) {
 		t.Errorf("SetUrgent after Close: %v, want ErrClosed", err)
+	}
+}
+
+// TestLauncherStateSet checks which fields Close clears: only those
+// the Entry changed from the initial state.
+func TestLauncherStateSet(t *testing.T) {
+	for _, c := range []struct {
+		st   state
+		want field
+	}{
+		{initialState(), 0},
+		{state{3, -1, false}, fieldCount},
+		{state{0, 0, false}, fieldProgress},
+		{state{0, -1, true}, fieldUrgent},
+		{state{1, 0.5, true}, fieldAll},
+	} {
+		if got := c.st.set(); got != c.want {
+			t.Errorf("%v.set() = %v, want %v", c.st, got, c.want)
+		}
 	}
 }
 

@@ -92,6 +92,8 @@ func TestLauncherUnitySignal(t *testing.T) {
 	next(all(3, 0.25, false))
 	e.SetUrgent(true)
 	next(all(3, 0.25, true))
+	e.SetProgress(0)
+	next(all(3, 0, true)) // an empty bar still shows
 	e.SetProgress(-1)
 	next(all(3, -1, true))
 	e.SetCount(0)

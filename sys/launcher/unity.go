@@ -62,7 +62,9 @@ func (u *unity) apply(st state, _ field) error {
 	return u.bus.Emit(u.path, unityIface, "Update", "sa{sv}", u.uri, props(st))
 }
 
-func (u *unity) close() error {
+// close sends the cleared state whatever st was: the signal always
+// carries the whole state, and the entry is the application's own.
+func (u *unity) close(state) error {
 	err := u.apply(initialState(), fieldAll)
 	return errors.Join(err, u.bus.Close())
 }

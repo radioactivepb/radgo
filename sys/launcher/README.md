@@ -31,7 +31,7 @@ On Linux and the BSDs, the Entry sends the com.canonical.Unity.LauncherEntry Upd
 
 On Windows, the Entry uses the task bar button of Options.Window (ITaskbarList3): SetProgress sets the button's progress bar, SetCount an overlay icon (a red disc with the count, "99\+" above 99) and SetUrgent flashes the button until the window comes to the foreground (FlashWindowEx). The button exists only once the window has been shown; calls made before then fail, and Explorer forgets the overlay and progress when it restarts, so set them again after a change rather than once at start.
 
-On macOS, the Entry uses the application's dock tile: SetCount sets its badge label, SetProgress draws a progress bar over the application's icon, and SetUrgent bounces the icon once (requestUserAttention: with NSInformationalRequest) until the application is activated. Options are not used.
+On macOS, the Entry uses the application's dock tile: SetCount sets its badge label, SetProgress draws a progress bar over the application's icon, and SetUrgent bounces the icon once (requestUserAttention: with NSInformationalRequest); the request stays, and the dock icon marked, until the application is activated or SetUrgent(false) withdraws it. Options are not used.
 
 ### Status
 
@@ -137,7 +137,7 @@ func main() {
 func (e *Entry) Close() error
 ```
 
-Close takes the count, the progress bar and the urgent flag away and releases the Entry. Closing a closed Entry does nothing.
+Close takes the count, the progress bar and the urgent flag away and releases the Entry. On Windows and macOS it clears only what the Entry set, so a flash or attention request started elsewhere on the same window stays. Closing a closed Entry does nothing.
 
 <a name="Entry.SetCount"></a>
 ### func (\*Entry) SetCount

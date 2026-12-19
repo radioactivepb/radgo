@@ -173,6 +173,7 @@ type x11Window struct {
 	// keptState the _NET_WM_STATE atoms at Hide, above SetKeepAbove's.
 	withdrawn bool
 	keptState []uint32
+	urgent    bool // WM_HINTS has UrgencyHint set
 	above     bool
 
 	tiSpec *TextInputSpec // the focused field, from EnableTextInput
@@ -1218,6 +1219,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
 				continue
+			}
+			if ww.urgent { // ICCCM: the client clears its UrgencyHint
+				ww.setUrgencyHint(false)
 			}
 			if b.kbFocus != ww {
 				b.kbFocus = ww

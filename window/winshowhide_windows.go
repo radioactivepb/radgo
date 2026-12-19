@@ -35,8 +35,12 @@ func (ww *winWindow) setKeepAbove(on bool) bool {
 }
 
 // requestAttention flashes the task bar button until the window comes
-// to the foreground.
+// to the foreground. A window already in the foreground has the
+// user's attention: it is not flashed.
 func (ww *winWindow) requestAttention() bool {
+	if win32.GetForegroundWindow() == ww.hwnd {
+		return true
+	}
 	win32.FlashWindowEx(ww.hwnd, win32.FLASHW_TRAY|win32.FLASHW_TIMERNOFG, 0, 0)
 	return true
 }

@@ -358,6 +358,7 @@ type wlWindow struct {
 	remapped          bool
 	holdToken         string
 	tokenReq          *staging.ActivationToken
+	tokenInput        bool // tokenReq names the latest input
 
 	// Popups.
 	popup          *wayland.Popup

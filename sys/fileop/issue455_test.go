@@ -29,7 +29,13 @@ func TestIssue455RootTarget(t *testing.T) {
 		{`..\foo`, `C:`, `..\foo`, false},
 		{`.\foo`, `C:`, `.\foo`, false},
 		{``, `C:`, ``, false},
+		// Not a drive letter. filepath.VolumeName on Windows took any
+		// character before ':' as a volume, so this case failed only
+		// there (#562).
 		{`1:foo`, `C:`, `1:foo`, false},
+		{`::foo`, `C:`, `::foo`, false},
+		{`//srv/share/x`, `C:`, `//srv/share/x`, true},
+		{`\\.\COM1`, `C:`, `\\.\COM1`, true},
 	} {
 		got, abs := rootTarget(tc.t, tc.vol, true)
 		if got != tc.want || abs != tc.abs {

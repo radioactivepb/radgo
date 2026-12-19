@@ -215,6 +215,8 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			{n.Description != o.Description, uiaHelpTextPropertyID, pStr(n.Description)},
 			{n.States&Disabled != o.States&Disabled, uiaIsEnabledPropertyID, pBool(n.States&Disabled == 0)},
 			{n.States&Offscreen != o.States&Offscreen, uiaIsOffscreenPropertyID, pBool(n.States&Offscreen != 0)},
+			{n.States&Invalid != o.States&Invalid, uiaIsDataValidForFormPropertyID, pBool(n.States&Invalid == 0)},
+			{n.States&Busy != o.States&Busy, uiaAriaPropertiesPropertyID, pStr(ariaProperties(n))},
 			{patternsOf(n).has(uiToggle) && toggleState(n) != toggleState(o), uiaToggleToggleStatePropertyID, pI4(toggleState(n))},
 			{patternsOf(n).has(uiExpandCollapse) && expandState(n) != expandState(o), uiaExpandCollapseExpandCollapseStatePropertyID, pI4(expandState(n))},
 			{n.Value != nil && o.Value != nil && !sameFloat(n.Value.Now, o.Value.Now), uiaRangeValueValuePropertyID, propNow(n.Value)},

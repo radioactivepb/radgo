@@ -69,6 +69,19 @@ func (a *Adapter) Active() bool { return a.u.Active() }
 // previous tree are raised while UIA clients listen.
 func (a *Adapter) Update(win uint32, t *Tree) { a.u.Update(win, t) }
 
+// Announce asks screen readers to say text, without moving the focus:
+// a status change such as "3 files copied". p says whether it waits for
+// what is being read (Polite) or interrupts it (Assertive). Text is
+// trimmed of space and cut to 1024 bytes; empty text is ignored, as is
+// everything while no UI Automation client listens.
+//
+// It raises a UI Automation notification (kind ActionCompleted; Polite
+// as MostRecent, Assertive as ImportantMostRecent) on window win's
+// root element, which Narrator and NVDA read. A window that is not
+// known is ignored, and so is everything before Windows 10 1709, which
+// has no notifications. Any goroutine may call it.
+func (a *Adapter) Announce(win uint32, text string, p Politeness) { a.u.Announce(win, text, p) }
+
 // Remove forgets window win; its elements tell clients they are gone.
 // No OnRequest for it starts after Remove returns. A win that is not
 // known is ignored. Do not call it from OnRequest or OnActive (see

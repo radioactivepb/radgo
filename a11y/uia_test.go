@@ -323,8 +323,13 @@ LiveSetting_Assertive 2
 OrientationType_None 0
 OrientationType_Horizontal 1
 OrientationType_Vertical 2
+NotificationKind_ActionCompleted 2
 NotificationKind_Other 4
+NotificationProcessing_ImportantMostRecent 1
 NotificationProcessing_All 2
+NotificationProcessing_MostRecent 3
+UIA_AriaPropertiesPropertyId 30102
+UIA_IsDataValidForFormPropertyId 30103
 VT_EMPTY 0
 VT_I4 3
 VT_R8 5
@@ -418,7 +423,12 @@ var ourIDs = map[string]int64{
 	"OrientationType_None": orientationNone, "OrientationType_Horizontal": orientationHorizontal,
 	"OrientationType_Vertical": orientationVertical,
 	"NotificationKind_Other":   notificationKindOther, "NotificationProcessing_All": notificationProcessingAll,
-	"VT_EMPTY": vtEmpty, "VT_I4": vtI4, "VT_R8": vtR8, "VT_BSTR": vtBSTR, "VT_BOOL": vtBool, "VT_UNKNOWN": vtUnknown,
+	"NotificationKind_ActionCompleted":           notificationKindActionCompleted,
+	"NotificationProcessing_ImportantMostRecent": notificationProcessingImportantMostRecent,
+	"NotificationProcessing_MostRecent":          notificationProcessingMostRecent,
+	"UIA_AriaPropertiesPropertyId":               uiaAriaPropertiesPropertyID,
+	"UIA_IsDataValidForFormPropertyId":           uiaIsDataValidForFormPropertyID,
+	"VT_EMPTY":                                   vtEmpty, "VT_I4": vtI4, "VT_R8": vtR8, "VT_BSTR": vtBSTR, "VT_BOOL": vtBool, "VT_UNKNOWN": vtUnknown,
 }
 
 func TestUIAIdentifiersGolden(t *testing.T) {

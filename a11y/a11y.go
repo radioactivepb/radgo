@@ -82,7 +82,14 @@
 // Invalid adds "invalid entry" to the help text, as NSAccessibility has
 // no invalid property; Busy shows only on a progress bar (an
 // indeterminate one). The macOS mapping is untested with VoiceOver (it
-// is built and vetted only). Elsewhere Announce does nothing.
+// is built and vetted only). On Windows, Announce raises a UI
+// Automation notification on the window (Polite as MostRecent,
+// Assertive as ImportantMostRecent; nothing before Windows 10 1709),
+// Invalid sets IsDataValidForForm to false, and Busy sets the
+// AriaProperties string to "busy=true" (and hides a progress bar's
+// value, as on macOS); this is tested against the package's fake UI
+// Automation, not yet with Narrator or NVDA. Elsewhere Announce does
+// nothing.
 //
 // # When to use it
 //

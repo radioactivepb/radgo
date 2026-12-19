@@ -48,9 +48,6 @@ const seekDefaultStep = 5 * time.Second
 // set; its value is the position in seconds and reads as "1:23 / 4:56".
 //
 // Make one with NewSeekBar; a SeekBar literal is not focusable.
-//
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop or with a screen reader.
 type SeekBar struct {
 	Base
 	// OnSeek, if set, is called with the position the user picked: on
@@ -455,9 +452,6 @@ func (s *SeekBar) AccessRequest(key int, r a11y.Request) bool {
 // where the slider reads the volume as a percentage.
 //
 // Make one with NewVolumeControl; the zero VolumeControl is not usable.
-//
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop or with a screen reader.
 type VolumeControl struct {
 	Base
 	// OnChange, if set, is called when the user changes the volume or
@@ -592,9 +586,6 @@ func (v *VolumeControl) Arrange() { v.row.SetRect(v.Bounds()) }
 //
 // Make one with NewTransportControls; the zero TransportControls is not
 // usable.
-//
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop or with a screen reader.
 type TransportControls struct {
 	Base
 	// OnPlayPause, if set, is called when the user presses the middle

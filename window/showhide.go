@@ -22,9 +22,6 @@ package window
 // maximized or fullscreen state); X11 withdraws the window (ICCCM
 // 4.1.4) and remembers its _NET_WM_STATE; Windows uses SW_HIDE; macOS
 // uses orderOut:.
-//
-// Experimental: new in 2.1; checked on Wayland and X11 against test
-// servers only, and untested on real Windows and macOS.
 func (w *Window) Hide() {
 	if w.closed || w.parent != nil || w.hidden || w.be == nil {
 		return
@@ -43,8 +40,6 @@ func (w *Window) Hide() {
 // the compositor to configure the window again, as NewWindow does, and
 // a ResizeEvent follows, so the next frame is drawn in full. Show does
 // nothing for a visible or closed window or a popup.
-//
-// Experimental: as for Hide.
 func (w *Window) Show() {
 	if w.closed || w.parent != nil || !w.hidden || w.be == nil {
 		return
@@ -84,8 +79,6 @@ func (w *Window) Visible() bool { return !w.closed && !w.hidden }
 // the app is in the foreground or was allowed to take it; token is not
 // used); macOS calls activateIgnoringOtherApps: and
 // makeKeyAndOrderFront: (token is not used).
-//
-// Experimental: as for Hide.
 func (w *Window) Activate(token string) bool {
 	if w.closed || w.parent != nil || w.be == nil {
 		return false
@@ -101,8 +94,6 @@ func (w *Window) Activate(token string) bool {
 // Windows (HWND_TOPMOST) and macOS (NSFloatingWindowLevel) can; Wayland
 // has no protocol for it and returns false. It also returns false for a
 // closed window or a popup.
-//
-// Experimental: as for Hide.
 func (w *Window) SetKeepAbove(on bool) bool {
 	if w.closed || w.parent != nil || w.be == nil {
 		return false

@@ -14,10 +14,6 @@ import (
 // Close when done. Update, Remove and Close may be called from any one
 // goroutine at a time (the UI goroutine in widget); Active from any.
 // Trees passed to Update belong to the adapter afterwards.
-//
-// The Windows adapter is Experimental until its hand tests on Windows
-// pass (radui-go issue #51): Narrator and NVDA, and Accessibility
-// Insights or Inspect.
 type Adapter struct {
 	u *uiaAdapter
 }

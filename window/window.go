@@ -82,11 +82,6 @@ type Options struct {
 	// view with a transparent, titleless title bar, keeps the
 	// traffic-light buttons and moves the window only from the drag
 	// areas. It is ignored for popups.
-	//
-	// Experimental: new in 2.1; checked on Wayland against a fake
-	// compositor and on X11 against Xvfb (no window manager, so moves
-	// and resizes are only seen as requests); Windows, macOS, real
-	// compositors and window managers are untested.
 	CustomTitleBar bool
 	// NoTouchEmulation stops touch and pen input from also being
 	// reported as pointer and button events (see TouchEvent and

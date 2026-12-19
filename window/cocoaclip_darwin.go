@@ -20,8 +20,9 @@ import (
 // sharing the item with the other types. Reading maps the types back;
 // file URLs of every item make the text/uri-list. A picture offered only
 // as TIFF (public.tiff, as some older apps copy) is listed as image/tiff
-// and not converted to PNG: radlib has no TIFF decoder yet
-// (radon/radlib-go#342). Data over 64 MiB is refused.
+// and not converted to PNG (radlib's image/tiff could decode it; the
+// conversion is not done, as the package doc says). Data over 64 MiB is
+// refused.
 
 // pasteboardType is the pasteboard type for a MIME type, "" for none.
 func pasteboardType(mime string) string {

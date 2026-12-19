@@ -235,15 +235,11 @@ type Root struct {
 	// before; the state they report (Tabs.Selected, Expander.Expanded)
 	// changes at once either way. Root.Tween is the helper for an app's
 	// own animations.
-	//
-	// Experimental (2.1): may change in a minor release.
 	Transitions bool
 	// ReduceMotion keeps animation to a minimum whatever the desktop
 	// says: an app's own "Reduce motion" setting. The desktop's request
 	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
 	// is set, and whether or not FollowSystem is on. See ReducedMotion.
-	//
-	// Experimental (2.1): may change in a minor release.
 	ReduceMotion bool
 	reducedLast  bool // ReducedMotion at the last Frame
 
@@ -386,8 +382,6 @@ type Root struct {
 	// after presenting it: for profilers and debugging tools such as
 	// widget/inspect. A tool that sets it keeps the old value and calls
 	// it too. Frames of popup windows are not reported.
-	//
-	// Experimental: new in 2.1.
 	OnFrame func(FrameInfo)
 
 	// keepWindow, if set, is told of each resize and state change of the
@@ -920,8 +914,6 @@ func (r *Root) focusScope() Widget {
 // and empty ones, with each radio group one stop (its checked radio, or
 // the focused one, or its first). Debugging tools such as
 // widget/inspect show it.
-//
-// Experimental: new in 2.1.
 func (r *Root) FocusOrder() []Widget {
 	scope := r.focusScope()
 	if scope == nil {
@@ -1858,8 +1850,6 @@ func (r *Root) Frame() error {
 }
 
 // FrameInfo describes a frame the Root painted (Root.OnFrame).
-//
-// Experimental: new in 2.1.
 type FrameInfo struct {
 	// Start is when Frame began, and Duration how long it took up to
 	// presenting: posted functions, timers, animations, layout,

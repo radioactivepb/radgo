@@ -4,8 +4,6 @@ import "git.radon.win/radon/radui-go/v2/a11y"
 
 // WidgetInfo is what a debugging tool shows about a widget beyond its
 // exported fields (Inspect).
-//
-// Experimental: new in 2.1.
 type WidgetInfo struct {
 	// Constraints are those of the widget's last Measure and Measured
 	// what it returned. MeasureValid is false when the widget was not
@@ -27,8 +25,6 @@ type WidgetInfo struct {
 // building it does not disturb the Root's AccessTree. It matches the
 // node AccessTree gives w except that a11y.Offscreen is never set:
 // Inspect does not look at the clips of w's ancestors.
-//
-// Experimental: new in 2.1.
 func Inspect(w Widget) WidgetInfo {
 	b := w.WidgetBase()
 	info := WidgetInfo{Constraints: b.mcC, Measured: b.mcS, MeasureValid: b.mcOK}

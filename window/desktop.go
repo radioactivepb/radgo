@@ -45,9 +45,7 @@ type AppearanceEvent struct {
 	// it. Elsewhere it is "Animation effects" turned off in
 	// Windows' accessibility settings (SPI_GETCLIENTAREAANIMATION), and
 	// macOS's "Reduce motion". widget.Root honours it (see
-	// Root.ReducedMotion). Experimental (2.1); untested on a real
-	// desktop: reading it, and its change events, have not been run on
-	// GNOME, KDE, Windows or macOS yet.
+	// Root.ReducedMotion).
 	ReduceMotion bool
 }
 

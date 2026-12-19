@@ -28,10 +28,6 @@ import (
 // the back button is named by the Root's Strings.Back.
 //
 // Make one with NewPageStack; the zero PageStack is not usable.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop; its look may still change.
 type PageStack struct {
 	Base
 	// OnBack, if set, is called after the user goes back, with the page

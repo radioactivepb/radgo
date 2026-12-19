@@ -36,11 +36,6 @@ import (
 //
 // Switching keeps the row at the view's top and redraws every row, as
 // Refresh does.
-//
-// Experimental: variable heights are new in 2.1 and have been tested
-// only in the package's tests (offscreen, with the test fonts), not
-// yet in an application on a desktop; details of where the view lands
-// may still change.
 func (l *List) SetVariableHeight(on bool) {
 	if on == (l.vh != nil) {
 		return

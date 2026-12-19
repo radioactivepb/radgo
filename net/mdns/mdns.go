@@ -32,6 +32,21 @@
 // messages, records, TXT strings, addresses and browsed instances are
 // counted and bounded.
 //
+// Unicast replies (RFC 6762 11): a query that asks for one (the QU bit)
+// or comes from a port other than 5353 (a legacy one-shot querier) gets
+// a unicast reply only when its source is on a local link: loopback,
+// link-local, or inside an address prefix of the responder's interfaces
+// (any of them: the receiving interface of a datagram is not known).
+// Otherwise a QU query is answered by multicast and a legacy query is
+// dropped. With Options.PacketConn the only prefix is that of the conn's
+// local address, when it is one of the host's addresses. Replies to
+// legacy queries repeat the ID and question, have TTLs of at most 10
+// seconds and fit 512 bytes (TC set when records were left out).
+// Messages are split to fit a 1500-byte MTU, a Browse query's known
+// answers over several messages with the TC bit (RFC 6762 7.2), and the
+// sockets send with TTL (hop limit) 255. Answers received are not
+// checked for an on-link source.
+//
 // Not supported yet: service subtypes, conflict detection after a
 // service or host name is announced, and sending multicast on each of
 // several selected interfaces (with more than one, it leaves through the
@@ -54,6 +69,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 )
@@ -80,6 +96,7 @@ type Responder struct {
 	probes     map[string]*probe      // names being probed, lower-cased
 	hostClaims map[string]*hostClaim  // host names being probed, lower-cased
 	ifs        []net.Interface
+	link       *linkCheck
 	conns      []conn
 	wg         sync.WaitGroup
 	done       chan struct{}
@@ -109,9 +126,11 @@ func NewResponderWith(opt *Options) (*Responder, error) {
 		conns:      conns,
 		done:       make(chan struct{}),
 	}
+	var pc net.PacketConn
 	if opt != nil {
-		r.ifs = opt.Interfaces
+		r.ifs, pc = opt.Interfaces, opt.PacketConn
 	}
+	r.link = newLinkCheck(r.ifs, pc)
 	for _, c := range conns {
 		r.wg.Add(1)
 		go r.serve(c)
@@ -120,11 +139,18 @@ func NewResponderWith(opt *Options) (*Responder, error) {
 }
 
 // Register makes the responder answer for name (for example
-// "1f2e3d4c-....local") with addrs, and announces it once.
+// "1f2e3d4c-....local") with addrs, and announces it once. A name that
+// registered services use as their host then belongs to the caller:
+// unregistering those services leaves it, and Unregister removes it.
 func (r *Responder) Register(name string, addrs ...netip.Addr) {
 	name = canonical(name)
 	r.mu.Lock()
 	r.names[name] = append([]netip.Addr(nil), addrs...)
+	for _, s := range r.services {
+		if s.hostKey == name {
+			s.ownHost, s.sharedHost = false, false
+		}
+	}
 	r.mu.Unlock()
 	if b := r.answer(0, []question{{name: name, qtype: typeANY}}, nil); b != nil {
 		r.sendGroup(b)
@@ -144,6 +170,13 @@ func (r *Responder) sendGroup(b []byte) {
 	}
 }
 
+// sendGroupAll multicasts the messages of buildPackets.
+func (r *Responder) sendGroupAll(ps [][]byte) {
+	for _, b := range ps {
+		r.sendGroup(b)
+	}
+}
+
 // addrRecords returns the A and AAAA records for name.
 func addrRecords(name string, addrs []netip.Addr, ttlv uint32) []rr {
 	var out []rr
@@ -159,12 +192,23 @@ func addrRecords(name string, addrs []netip.Addr, ttlv uint32) []rr {
 	return out
 }
 
-// answer builds a response to qs, or nil if none of them are ours. known
-// holds the known answers that came with the query (RFC 6762 7.1).
+// answer builds a response to qs in one message, or nil if none of them
+// are ours. known holds the known answers that came with the query (RFC
+// 6762 7.1).
 func (r *Responder) answer(id uint16, qs []question, known []record) []byte {
+	ans, extra := r.answerRecords(qs, known)
+	if len(ans) == 0 {
+		return nil
+	}
+	return buildMessage(id, true, nil, ans, nil, extra)
+}
+
+// answerRecords returns the answers and additional records for qs; no
+// answers if none of them are ours.
+func (r *Responder) answerRecords(qs []question, known []record) (ans, extra []rr) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var ans, add []rr
+	var add []rr
 	seen := map[string]bool{}
 	put := func(list *[]rr, x rr) {
 		if k := x.key() + string(x.rdata); !seen[k] {
@@ -213,10 +257,10 @@ func (r *Responder) answer(id uint16, qs []question, known []record) []byte {
 		}
 	}
 	if len(ans) == 0 {
-		return nil
+		return nil, nil
 	}
 	// Leave out additional records that are already answers.
-	extra := add[:0]
+	extra = add[:0]
 	for _, x := range add {
 		dup := false
 		for _, a := range ans {
@@ -229,7 +273,7 @@ func (r *Responder) answer(id uint16, qs []question, known []record) []byte {
 			extra = append(extra, x)
 		}
 	}
-	return buildMessage(id, true, nil, ans, nil, extra)
+	return ans, extra
 }
 
 // suppressed reports whether a known answer already holds x with at least
@@ -260,9 +304,18 @@ func (r *Responder) serve(c conn) {
 			continue
 		}
 		legacy := from.Port() != Port
-		id := uint16(0)
-		if legacy {
-			id = m.id
+		qu := false
+		for _, q := range m.questions {
+			qu = qu || q.qu
+		}
+		// RFC 6762 11: a unicast reply only to a source on the local
+		// link. Off the link, a QU query gets its answer by multicast
+		// and a legacy query none, so the responder neither tells a
+		// remote host what it serves nor reflects large replies at a
+		// spoofed address (#555).
+		onLink := (legacy || qu) && r.link.onLink(from.Addr())
+		if legacy && !onLink {
+			continue
 		}
 		var known []record
 		for _, k := range m.answers {
@@ -270,38 +323,47 @@ func (r *Responder) serve(c conn) {
 				known = append(known, k)
 			}
 		}
-		resp := r.answer(id, m.questions, known)
-		if resp == nil {
+		ans, extra := r.answerRecords(m.questions, known)
+		if len(ans) == 0 {
 			continue
 		}
 		if legacy {
-			// RFC 6762 6.7: one-shot queriers get a unicast reply that
-			// repeats the question.
-			resp = withQuestions(resp, m.questions)
-			c.sendTo(resp, from)
+			// RFC 6762 6.7: one-shot queriers get a conventional
+			// unicast reply that repeats the ID and question, with
+			// TTLs of at most 10 s, cut to 512 bytes with TC set.
+			c.sendTo(legacyReply(m.id, m.questions, ans, extra), from)
 			continue
 		}
-		qu := false
-		for _, q := range m.questions {
-			qu = qu || q.qu
-		}
-		if qu {
-			c.sendTo(resp, from)
-		} else {
-			c.sendGroup(resp)
+		for _, b := range buildPackets(0, true, nil, ans, nil, extra) {
+			if onLink {
+				c.sendTo(b, from)
+			} else {
+				c.sendGroup(b)
+			}
 		}
 	}
 }
 
-func withQuestions(resp []byte, qs []question) []byte {
-	out := append([]byte(nil), resp[:12]...)
-	binary.BigEndian.PutUint16(out[4:], uint16(len(qs)))
-	for _, q := range qs {
-		out = appendName(out, q.name)
-		out = binary.BigEndian.AppendUint16(out, q.qtype)
-		out = binary.BigEndian.AppendUint16(out, classIN)
+// legacyReply builds the reply to a legacy unicast query.
+func legacyReply(id uint16, qs []question, ans, extra []rr) []byte {
+	qs = slices.Clone(qs)
+	for i := range qs {
+		qs[i].qu = false
 	}
-	return append(out, resp[12:]...)
+	capTTL := func(list []rr) []rr {
+		out := make([]rr, len(list))
+		for i, x := range list {
+			x.ttl = min(x.ttl, legacyTTL)
+			x.flush = false
+			out[i] = x
+		}
+		return out
+	}
+	b, cut := buildLimited(maxLegacy, id, true, qs, capTTL(ans), nil, capTTL(extra))
+	if cut {
+		b[2] |= flagTC
+	}
+	return b
 }
 
 // Close sends goodbye packets for the registered services and stops the
@@ -324,7 +386,7 @@ func (r *Responder) Close() error {
 		close(r.done)
 		r.mu.Unlock()
 		if len(bye) > 0 {
-			r.sendGroup(buildMessage(0, true, nil, bye))
+			r.sendGroupAll(buildPackets(0, true, nil, bye))
 		}
 		closeConns(r.conns)
 	})

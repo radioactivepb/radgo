@@ -28,20 +28,26 @@ type dnssdNet struct {
 }
 
 type dnssdPkt struct {
-	b    []byte
-	from *net.UDPAddr
+	b     []byte
+	from  *net.UDPAddr
+	mcast bool // sent to the group, not to this member
 }
 
 type dnssdConn struct {
-	n      *dnssdNet
-	addr   *net.UDPAddr
-	in     chan dnssdPkt
-	closed chan struct{}
-	once   sync.Once
+	n    *dnssdNet
+	addr *net.UDPAddr
+	// prefixes, when set, are the local link's prefixes the Responder
+	// sees for this conn (linkPrefixer).
+	prefixes []netip.Prefix
+	in       chan dnssdPkt
+	closed   chan struct{}
+	once     sync.Once
 }
 
-func (n *dnssdNet) join(ip string) *dnssdConn {
-	c := &dnssdConn{n: n, addr: &net.UDPAddr{IP: net.ParseIP(ip), Port: Port}, in: make(chan dnssdPkt, 256), closed: make(chan struct{})}
+func (n *dnssdNet) join(ip string) *dnssdConn { return n.joinPort(ip, Port) }
+
+func (n *dnssdNet) joinPort(ip string, port int) *dnssdConn {
+	c := &dnssdConn{n: n, addr: &net.UDPAddr{IP: net.ParseIP(ip), Port: port}, in: make(chan dnssdPkt, 256), closed: make(chan struct{})}
 	n.mu.Lock()
 	n.conns = append(n.conns, c)
 	n.mu.Unlock()
@@ -74,7 +80,7 @@ func (c *dnssdConn) WriteTo(b []byte, to net.Addr) (int, error) {
 	for _, d := range conns {
 		if ua.IP.IsMulticast() || (ua.IP.Equal(d.addr.IP) && ua.Port == d.addr.Port) {
 			select {
-			case d.in <- dnssdPkt{append([]byte(nil), b...), c.addr}:
+			case d.in <- dnssdPkt{append([]byte(nil), b...), c.addr, ua.IP.IsMulticast()}:
 			default: // full: lost, as UDP would
 			}
 		}
@@ -87,6 +93,7 @@ func (c *dnssdConn) Close() error {
 	return nil
 }
 func (c *dnssdConn) LocalAddr() net.Addr              { return c.addr }
+func (c *dnssdConn) linkPrefixes() []netip.Prefix     { return c.prefixes }
 func (c *dnssdConn) SetDeadline(time.Time) error      { return nil }
 func (c *dnssdConn) SetReadDeadline(time.Time) error  { return nil }
 func (c *dnssdConn) SetWriteDeadline(time.Time) error { return nil }

@@ -29,7 +29,10 @@ type Options struct {
 	// "udp6"), and replies come from ReadFrom, whose addresses must be
 	// *net.UDPAddr. The package closes it when the Responder is closed or
 	// the Browse or ResolveService call ends. Use it for tests or a custom
-	// transport.
+	// transport. A Responder on it sends unicast replies only to
+	// loopback and link-local sources, and to the subnet of the conn's
+	// local address when that is one of the host's addresses; other QU
+	// queries are answered by multicast, other legacy queries dropped.
 	PacketConn net.PacketConn
 }
 
@@ -148,6 +151,7 @@ func listenMulticast(v6 bool, ifs []net.Interface) (*net.UDPConn, error) {
 	if len(ifs) == 1 {
 		setMulticastInterface(c, last, v6)
 	}
+	setHopLimits(c, v6)
 	return c, nil
 }
 

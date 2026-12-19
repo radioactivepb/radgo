@@ -77,8 +77,9 @@ func (l *List) VariableHeight() bool { return l.vh != nil }
 // their rows, and what is on screen stays still: rows inserted above
 // the view, or at its top row, go out of sight above it (scroll to them
 // to show them), as when a chat loads older messages. The selection
-// keeps its rows, so OnSelect is not called. It ends a reorder drag
-// without moving anything. at is clamped to the rows; n <= 0 does
+// keeps its rows, so OnSelect is not called. An open inline rename and
+// a drag of the list's own rows (OnDragStart) follow their rows too. It
+// ends a reorder drag without moving anything. at is clamped to the rows; n <= 0 does
 // nothing.
 func (l *List) InsertRows(at, n int) {
 	if n <= 0 {
@@ -118,8 +119,10 @@ func (l *List) InsertRows(at, n int) {
 // selection without a call to OnSelect, and a cursor on them goes to
 // the row after them (or the new last row). What is on screen stays
 // still where it can: the rows below a removed block that held the
-// view's top take its place. It ends a reorder drag without moving
-// anything. Rows outside the list are ignored.
+// view's top take its place. An open inline rename follows its row, or
+// ends without OnRename when its row is removed; a drag of the list's
+// own rows (OnDragStart) follows its rows and leaves out removed ones.
+// It ends a reorder drag without moving anything. Rows outside the list are ignored.
 func (l *List) RemoveRows(at, n int) {
 	if at < 0 {
 		n += at
@@ -193,6 +196,35 @@ func (l *List) remapRows(shift func(int) int, gone func(int) bool) {
 	l.rows = rows
 	l.hoverRow = -1 // the next pointer move finds it
 	l.textCache = nil
+	if t := l.table; t != nil {
+		t.cells = nil // its cell layouts are keyed by the old row indices (#310)
+	}
+	// Other state that names a row (#308). A slow-click rename waiting
+	// on a row is called off, as the pressed row is.
+	l.rename.cancelSlow()
+	if out := l.dnd.outRows; out != nil {
+		// A drag of the list's own rows reorders the rows it took
+		// where they are now; with all of them gone it goes on, but no
+		// longer reorders (as after SetCount).
+		moved := make([]int, 0, len(out))
+		for _, i := range out {
+			if gone == nil || !gone(i) {
+				moved = append(moved, shift(i))
+			}
+		}
+		l.dnd.outRows = nil
+		if len(moved) > 0 {
+			l.dnd.outRows = moved
+		}
+	}
+	if l.rename.field != nil {
+		if gone != nil && gone(l.rename.row) {
+			l.EndEdit(false) // its row is gone: nothing to commit to
+		} else {
+			l.rename.row = shift(l.rename.row)
+			l.Relayout() // Arrange puts the editor on its row
+		}
+	}
 }
 
 // RefreshRow redraws row i after its data changed: it rebinds its Row
@@ -204,6 +236,13 @@ func (l *List) RefreshRow(i int) {
 		return
 	}
 	delete(l.textCache, i)
+	if t := l.table; t != nil {
+		for k := range t.cells {
+			if k[0] == i {
+				delete(t.cells, k) // #310
+			}
+		}
+	}
 	if l.vh != nil {
 		l.vh.staleRow(i)
 	}

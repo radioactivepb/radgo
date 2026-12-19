@@ -90,7 +90,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.List = *l
 	t.List.s.owner = &t.Base
 	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
-	t.List.s.onScroll = t.List.syncRows
+	t.List.s.onScroll = t.List.scrolled // as NewList sets it (#309)
 	t.PaintRow = t.paintRow
 	t.labelHook = func(i int) string { return t.rowLabel(t.flat[i].node) }
 	t.editBoxHook = t.editBox

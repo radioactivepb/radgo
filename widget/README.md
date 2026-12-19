@@ -12404,7 +12404,7 @@ Event handles an input event for the List and reports whether it used it (Widget
 func (l *List) InsertRows(at, n int)
 ```
 
-InsertRows tells the list that n rows were inserted into the model before row at (0 for the top, Count() for the end), and adds them. Selected rows, the cursor and the Row widgets after at move with their rows, and what is on screen stays still: rows inserted above the view, or at its top row, go out of sight above it (scroll to them to show them), as when a chat loads older messages. The selection keeps its rows, so OnSelect is not called. It ends a reorder drag without moving anything. at is clamped to the rows; n \<= 0 does nothing.
+InsertRows tells the list that n rows were inserted into the model before row at (0 for the top, Count() for the end), and adds them. Selected rows, the cursor and the Row widgets after at move with their rows, and what is on screen stays still: rows inserted above the view, or at its top row, go out of sight above it (scroll to them to show them), as when a chat loads older messages. The selection keeps its rows, so OnSelect is not called. An open inline rename and a drag of the list's own rows (OnDragStart) follow their rows too. It ends a reorder drag without moving anything. at is clamped to the rows; n \<= 0 does nothing.
 
 <a name="List.Intercepts"></a>
 ### func (\*List) Intercepts
@@ -12503,7 +12503,7 @@ RefreshRow redraws row i after its data changed: it rebinds its Row widget (Row 
 func (l *List) RemoveRows(at, n int)
 ```
 
-RemoveRows tells the list that the n rows from row at were removed from the model, and drops them. Selected rows, the cursor and the Row widgets after them move with their rows; the removed rows leave the selection without a call to OnSelect, and a cursor on them goes to the row after them (or the new last row). What is on screen stays still where it can: the rows below a removed block that held the view's top take its place. It ends a reorder drag without moving anything. Rows outside the list are ignored.
+RemoveRows tells the list that the n rows from row at were removed from the model, and drops them. Selected rows, the cursor and the Row widgets after them move with their rows; the removed rows leave the selection without a call to OnSelect, and a cursor on them goes to the row after them (or the new last row). What is on screen stays still where it can: the rows below a removed block that held the view's top take its place. An open inline rename follows its row, or ends without OnRename when its row is removed; a drag of the list's own rows (OnDragStart) follows its rows and leaves out removed ones. It ends a reorder drag without moving anything. Rows outside the list are ignored.
 
 <a name="List.ScrollToEnd"></a>
 ### func (\*List) ScrollToEnd
@@ -19474,7 +19474,7 @@ Event handles an input event for the Table and reports whether it used it (Widge
 func (t *Table) List() *List
 ```
 
-List returns the rows: use it for the selection, OnSelect, OnActivate, Multi, SetCount and scrolling.
+List returns the rows: use it for the selection, OnSelect, OnActivate, Multi, SetCount and scrolling. Its SetCount, InsertRows, RemoveRows and RefreshRow redraw the cells they change; after other changes to the data call Table.Refresh.
 
 <a name="Table.Measure"></a>
 ### func (\*Table) Measure

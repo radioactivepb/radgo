@@ -225,11 +225,16 @@ type rootSet struct {
 	// first turn that ends with no window open (endIfQuitAsked), unless
 	// a window's OnClose refuses first (Root.closeRefused).
 	quitAsked bool
-	onReopen  func(window.ReopenEvent) // the App's reopen; nil in RunWith's set
+	// refused: a window's OnClose refused while this turn's events were
+	// handled, so a QuitEvent later in the same turn is called off too
+	// (whatever order a backend queues them in). Cleared at the start of
+	// each turn.
+	refused  bool
+	onReopen func(window.ReopenEvent) // the App's reopen; nil in RunWith's set
 }
 
 // endIfQuitAsked ends the loop after a window.QuitEvent once every
-// window has closed (each got its CloseEvent just before it). The ask
+// window has closed (each gets its CloseEvent just after it). The ask
 // stays while windows are still open, so CloseEvents that come in a
 // later turn still end the app; a window whose OnClose refused calls
 // the quit off (Root.closeRefused), so the app keeps running.

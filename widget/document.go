@@ -95,8 +95,13 @@ type DocumentController struct {
 	undo     *undo.Stack
 	unsub    func()
 	confirm  *Dialog // the "Save changes?" dialog while it shows
-	then     func()  // what runs once confirm is answered
-	quiet    bool    // ignore the undo stack's changes (Clear on load)
+	// pending: a ConfirmClose is under way, from its question (or a
+	// Save As it waits for) until its save ends; then is what runs at
+	// the end, the latest request.
+	pending  bool
+	then     func()
+	savingAs int  // SaveAs file dialogs open
+	quiet    bool // ignore the undo stack's changes (Clear on load)
 	actions  []*Action
 }
 
@@ -293,48 +298,57 @@ func (q *recentQueue) run() {
 // at once when it is not modified; otherwise after asking "Save
 // changes?", when the user saves (and the save succeeds) or chooses
 // Don't Save. When the user cancels, or the save fails or is
-// cancelled, then is not called. While the question shows, another
-// ConfirmClose does not ask again but replaces then: the latest
-// request (closing the window after an Open, say) is the one that runs.
+// cancelled, then is not called. While a ConfirmClose is under way,
+// from its question until its save ends, another one does not ask
+// again but replaces then: the latest request (closing the window
+// after an Open, say) is the one that runs. A ConfirmClose that comes
+// while a SaveAs's file dialog is open asks nothing and waits for that
+// save instead, as if the user had chosen Save.
 func (c *DocumentController) ConfirmClose(then func()) {
+	if c.pending && c.confirm != nil && (c.confirm.layer == nil || !c.root.hasLayer(c.confirm.layer)) {
+		// The question went away unanswered (Root.Pop, say): the
+		// sequence it began is over, as if cancelled; ask again.
+		c.endPending(false)
+	}
+	if c.pending {
+		c.then = then
+		return
+	}
 	if !c.modified {
 		if then != nil {
 			then()
 		}
 		return
 	}
-	c.then = then
-	if c.confirm != nil {
-		return
+	c.then, c.pending = then, true
+	if c.savingAs > 0 {
+		return // that Save As ends it (endPending)
 	}
 	str := c.root.Strings()
 	d := NewDialog(str.SaveChanges, NewParagraph(str.UnsavedChangesLost))
 	c.confirm = d
-	// answered ends the question and returns what is to run after it.
-	answered := func() func() {
-		c.confirm = nil
-		then := c.then
-		c.then = nil
-		return then
-	}
-	run := func(then func()) {
-		if then != nil {
-			then()
-		}
-	}
-	d.AddButton(str.DontSave, ButtonDanger, func() bool { then := answered(); d.Close(); run(then); return false })
-	d.AddCancelButton("", func() { answered() })
+	d.AddButton(str.DontSave, ButtonDanger, func() bool { d.Close(); c.endPending(true); return false })
+	d.AddCancelButton("", func() { c.endPending(false) })
 	d.AddButton(str.Save, ButtonPrimary, func() bool {
-		then := answered()
+		c.confirm = nil // the question is gone; the sequence waits for the save
 		d.Close()
-		c.Save(func(ok bool) {
-			if ok {
-				run(then)
-			}
-		})
+		c.Save(c.endPending)
 		return false
 	})
 	c.root.ShowDialog(d)
+}
+
+// endPending ends the ConfirmClose under way, running its latest then
+// when ok.
+func (c *DocumentController) endPending(ok bool) {
+	if !c.pending {
+		return
+	}
+	then := c.then
+	c.confirm, c.then, c.pending = nil, nil, false
+	if ok && then != nil {
+		then()
+	}
 }
 
 // MayClose is for Root.OnClose: it reports true when the document is
@@ -441,19 +455,25 @@ func (c *DocumentController) SaveAs(done func(ok bool)) {
 	} else if fd.Name = c.opt.SaveName; fd.Name == "" {
 		fd.Name = c.root.Strings().Untitled
 	}
+	c.savingAs++
 	c.root.ShowFileDialog(fd, func(e window.FileDialogEvent) {
+		c.savingAs--
+		ok := false
 		if e.Err != nil || len(e.Paths) == 0 {
 			c.dialogError(c.root.Strings().CouldNotSave, e.Err)
 			if done != nil {
 				done(false)
 			}
-			return
+		} else {
+			ok = c.save(e.Paths[0], done)
 		}
-		c.save(e.Paths[0], done)
+		if c.pending && c.confirm == nil && c.savingAs == 0 {
+			c.endPending(ok) // a ConfirmClose waited for this save
+		}
 	})
 }
 
-func (c *DocumentController) save(path string, done func(bool)) {
+func (c *DocumentController) save(path string, done func(bool)) bool {
 	err := c.opt.Save(path)
 	if err != nil {
 		str := c.root.Strings()
@@ -464,6 +484,7 @@ func (c *DocumentController) save(path string, done func(bool)) {
 	if done != nil {
 		done(err == nil)
 	}
+	return err == nil
 }
 
 // dialogError reports a file dialog's failure other than the user

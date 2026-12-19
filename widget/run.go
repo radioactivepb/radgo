@@ -129,6 +129,9 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 				timeout = d
 			}
 		}
+		// A refusal from OnTick or Step (after the last turn's events)
+		// must not call off this turn's QuitEvent.
+		s.refused = false
 		for ev := range app.PollTimeout(timeout) {
 			if e, ok := ev.(retiredWake); ok {
 				e.r.frameClosed() // a closed window's root that s let go of
@@ -136,7 +139,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 			}
 			switch e := ev.(type) {
 			case window.QuitEvent:
-				s.quitAsked = true
+				s.quitAsked = !s.refused // a refusal in this turn already called it off
 			case window.ReopenEvent:
 				if s.onReopen != nil {
 					s.onReopen(e)

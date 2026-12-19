@@ -1658,7 +1658,8 @@ func (r *Root) Layout() {
 // taken out of the Root, or hidden (itself or through an ancestor),
 // takes its areas back, so the strip it covered is ordinary window
 // content again; a hidden bar gives them again once it is shown and
-// arranged.
+// arranged. A bar moved to another Root leaves this window with no
+// areas but keeps its own, which are that Root's now (#336).
 func (r *Root) publishTitleBar() {
 	t := r.titleBar
 	if t == nil {
@@ -1666,6 +1667,10 @@ func (r *Root) publishTitleBar() {
 	}
 	if t.Root() != r {
 		r.titleBar = nil
+		if t.Root() != nil {
+			r.clearTitleBarAreas()
+			return
+		}
 		r.dropTitleBarAreas(t)
 		return
 	}
@@ -1676,12 +1681,18 @@ func (r *Root) publishTitleBar() {
 	t.publishAreas()
 }
 
-// dropTitleBarAreas takes t's title bar areas off the Root's window.
+// dropTitleBarAreas takes t's title bar areas off the Root's window and
+// forgets them. Only for a bar that belongs to no other Root.
 func (r *Root) dropTitleBarAreas(t *TitleBar) {
 	if t.areas == nil {
 		return // taken back already
 	}
 	t.areas = nil
+	r.clearTitleBarAreas()
+}
+
+// clearTitleBarAreas leaves the Root's window with no title bar areas.
+func (r *Root) clearTitleBarAreas() {
 	if w := r.Window(); w != nil && w.CustomTitleBar() {
 		w.SetTitleBarAreas()
 	}

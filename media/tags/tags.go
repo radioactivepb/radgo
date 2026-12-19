@@ -288,6 +288,7 @@ const (
 	kRGAlbumPeak = "rgalbumpeak"
 	kR128Track   = "r128track"
 	kR128Album   = "r128album"
+	kTDAT        = "tdat" // ID3v2.3 TDAT, merged into kDate
 )
 
 func (p *part) add(key, v string) {
@@ -313,6 +314,7 @@ type state struct {
 	parts    []*part // in priority order
 	fields   []Field
 	duration time.Duration
+	lay      *layout // set only by the write pass
 }
 
 func newState(r io.ReaderAt, size int64, opt *Options) *state {

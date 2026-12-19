@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radlib-go/v2/media/tags"
 ```
 
-Package tags reads the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
+Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
 
 Read sniffs the container and reads every tag it carries:
 
@@ -32,22 +32,39 @@ if c := t.Cover(); c != nil {
 }
 ```
 
+### Writing
+
+WriteFile and Write store a Tags back into MP3 files (ID3v2, plus any APEv2 and ID3v1 tags already there), FLAC files (Vorbis comments and PICTURE blocks) and files that carry only ID3v2 or APEv2 tags. The usual pattern is read, change, write:
+
+```
+t, err := tags.ReadFile("song.flac", &tags.Options{SkipPictures: true})
+if err != nil {
+	return err
+}
+t.Title = "New title"
+err = tags.WriteFile("song.flac", t, &tags.WriteOptions{KeepPictures: true})
+```
+
+The summary fields are what is written: reading the file back gives them again. Raw values in Fields that the summary does not cover (MusicBrainz IDs, lyrics) are kept, as are ID3v2 frames, FLAC blocks and APEv2 items the package does not read. A tag that still fits in the space of the old one and its padding is rewritten in place; otherwise WriteFile writes a new copy of the file with sys/atomicfile. The audio is never changed.
+
 ### Untrusted input
 
 Files are untrusted. Read loads only tag data, never audio, and counts every byte it loads (and every byte zlib\-compressed ID3v2 frames and base64 pictures decode to) against Options.MaxBytes; Options.MaxFields and Options.MaxPictures bound the counts, and nesting (Matroska SimpleTag, MP4 boxes) has a fixed depth. Over a limit Read returns ErrTooLarge. A damaged tag or frame that cannot be parsed is skipped, so one bad frame does not hide the rest; a file whose container cannot be parsed at all gives ErrFormat.
 
 ### Not supported
 
-Writing tags; ID3v2 tags appended at the end of a file (ID3v2.4 footer), encrypted ID3v2 frames and compressed ID3v2.2 tags (skipped); RIFF WAVE and AIFF files; QuickTime "©xyz" user data outside ilst; Matroska tags of chapters, editions or attachments (only whole\-file, album and track level tags are read); ReplayGain in the LAME header or the ID3v2 RVA2 frame. Opus R128\_TRACK\_GAIN and R128\_ALBUM\_GAIN are converted to ReplayGain (\+5 dB) when no REPLAYGAIN\_ value is present; the Opus header's output gain is not applied.
+Writing tags to Ogg, MP4 and Matroska files; ID3v2 tags appended at the end of a file (ID3v2.4 footer), encrypted ID3v2 frames and compressed ID3v2.2 tags (skipped); RIFF WAVE and AIFF files; QuickTime "©xyz" user data outside ilst; Matroska tags of chapters, editions or attachments (only whole\-file, album and track level tags are read); ReplayGain in the LAME header or the ID3v2 RVA2 frame. Opus R128\_TRACK\_GAIN and R128\_ALBUM\_GAIN are converted to ReplayGain (\+5 dB) when no REPLAYGAIN\_ value is present; the Opus header's output gain is not applied.
 
 ### Status
 
-Experimental: new in 2.1. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Read only; the API may still change.
+Experimental: new in 2.1. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Writing is checked by reading the result back with this package (and fuzzed); files it writes have not yet been checked with other taggers or players. The API may still change.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func Write(w io.Writer, r io.ReaderAt, size int64, t \*Tags, opt \*WriteOptions) error](<#Write>)
+- [func WriteFile(name string, t \*Tags, opt \*WriteOptions) error](<#WriteFile>)
 - [type Field](<#Field>)
 - [type Options](<#Options>)
 - [type Picture](<#Picture>)
@@ -59,6 +76,7 @@ Experimental: new in 2.1. Checked against files written by FFmpeg 6.1 (ID3v2.3, 
   - [func ReadFile(name string, opt \*Options) (\*Tags, error)](<#ReadFile>)
   - [func (t \*Tags) Cover() \*Picture](<#Tags.Cover>)
   - [func (t \*Tags) Get(key string) (string, bool)](<#Tags.Get>)
+- [type WriteOptions](<#WriteOptions>)
 
 
 ## Constants
@@ -103,6 +121,12 @@ const (
 )
 ```
 
+<a name="DefaultPadding"></a>DefaultPadding is the default for WriteOptions.Padding: 4 KiB.
+
+```go
+const DefaultPadding = 4096
+```
+
 ## Variables
 
 <a name="ErrFormat"></a>Errors Read returns, possibly wrapped.
@@ -121,6 +145,127 @@ var (
     ErrUnknownFormat = errs.Kind("tags: unrecognized file format", media.ErrUnsupported)
 )
 ```
+
+<a name="ErrWriteUnsupported"></a>Errors Write and WriteFile return, besides those of Read.
+
+```go
+var (
+    // ErrWriteUnsupported means tags cannot be written to the file's
+    // format (see the package doc). It matches media.ErrUnsupported and
+    // errors.ErrUnsupported.
+    ErrWriteUnsupported = errs.Kind("tags: writing tags to this format is not supported", media.ErrUnsupported)
+    // ErrInvalid means a value in the Tags cannot be stored: text that is
+    // not valid UTF-8 or holds a NUL, a field key the tag format does not
+    // allow, a number out of range, or a picture or tag over the
+    // format's size limit.
+    ErrInvalid = errors.New("tags: invalid tag value")
+)
+```
+
+<a name="Write"></a>
+## func Write
+
+```go
+func Write(w io.Writer, r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) error
+```
+
+Write writes a copy of the size\-byte file r to w with its tags set from t. Reading the result gives back t's summary fields (Title to ReplayGain; Year from Date, or Date from Year when only Year was changed) and, unless WriteOptions.KeepPictures is set, its Pictures.
+
+Which tags are written depends on the format:
+
+- MP3: an ID3v2 tag, added if missing, in the file's version when it is 2.3 or 2.4, else 2.4. APEv2 and ID3v1 tags the file already has are updated to match, so no stale value shows through; none is added.
+- FLAC: the Vorbis comments and PICTURE blocks. An ID3v2 tag in front of the stream is updated to match too.
+- Other files Read knows only by their tags: the ID3v2, APEv2 and ID3v1 tags they have; at least one of the first two.
+
+Ogg, MP4 and Matroska files give ErrWriteUnsupported.
+
+The raw values in t.Fields carry over: each tag gets the values whose Field.Source is that tag (any ID3v2 version counts for ID3v2), and the main tag (ID3v2, Vorbis comments, or APEv2 when there is no ID3v2) also gets those with an empty Source, so a caller adds a value with a key in that tag's own naming (see Field.Key). Where a summary field differs from what those raw values give, the raw values behind it are replaced by the summary value under the tag's usual key (TIT2, TITLE, Title); unchanged ones keep their keys and their separate values. So, to change a file's tags and keep the rest, pass the Tags Read returned, with summary fields changed; to drop a raw value, remove it from Fields. Data the summary and Fields do not cover is kept: other ID3v2 frames (except those marked to be discarded when the tag changes, and all of them when an ID3v2.2 tag is upgraded), other FLAC metadata blocks, binary APEv2 items. The Vorbis vendor string is kept. ReplayGain is written as REPLAYGAIN\_ values, gains rounded to 0.01 dB and peaks to 6 decimals.
+
+Each format's own limits apply: ID3v2.3 has one value per frame, so several are joined with "; "; ID3v1 truncates to 30 bytes; APEv2 has one picture per type and only front, back and other cover types. Pictures without a MIME type get a sniffed one. Summary text is trimmed of surrounding white space, as Read does, and an ID3v2 genre that is only a number reads back as the ID3v1 genre of that number.
+
+Write returns the errors Read does for a file it cannot parse, ErrWriteUnsupported, ErrInvalid (wrapped) for a value in t it cannot store, or an error from r or w. Nothing is written to w before the new tags are built, but after an error from r or w, w holds part of the file.
+
+<a name="WriteFile"></a>
+## func WriteFile
+
+```go
+func WriteFile(name string, t *Tags, opt *WriteOptions) error
+```
+
+WriteFile writes t to the tags of the named file; see Write for what is written.
+
+When every changed tag keeps its size (it fits in the space the old tag and its padding took, with at most 1 MiB or Padding to spare, or is a fixed\-size ID3v1 tag), WriteFile overwrites the tags in place and syncs the file; the audio is never moved or touched. Otherwise, or with WriteOptions.Atomic, it writes the whole file anew next to it and renames it over the old one with sys/atomicfile, so after a crash the file is either all old or all new. Before anything is written the whole result is built, so an error from parsing the file or from a value in t leaves the file as it was. An in\-place write is one write per changed tag: a crash or I/O error during it can leave a damaged tag (never damaged audio); use Atomic where that matters more than speed.
+
+WriteFile is not safe against another process writing the file at the same time. The name must be a regular file the caller may write; for the atomic replace its folder must be writable too.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/media/tags"
+)
+
+func main() {
+	// Work on a copy: WriteFile changes the file.
+	dir, err := os.MkdirTemp("", "tags-example")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.RemoveAll(dir)
+	name := filepath.Join(dir, "song.flac")
+	data, err := os.ReadFile("testdata/t.flac")
+	if err == nil {
+		err = os.WriteFile(name, data, 0o644)
+	}
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	// Read without pictures, change, write back keeping the pictures.
+	t, err := tags.ReadFile(name, &tags.Options{SkipPictures: true})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	t.Title = "New Title"
+	t.Track = 4
+	t.Fields = append(t.Fields, tags.Field{Key: "MUSICBRAINZ_TRACKID", Value: "0d7d6a14-1c49-4c2a-9b7e-6d6c2b1d5f00"})
+	if err := tags.WriteFile(name, t, &tags.WriteOptions{KeepPictures: true}); err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	t, err = tags.ReadFile(name, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	id, _ := t.Get("musicbrainz_trackid")
+	fmt.Println(t.Title, t.Track, t.TrackTotal, len(t.Pictures))
+	fmt.Println(id)
+}
+```
+
+#### Output
+
+```
+New Title 4 12 1
+0d7d6a14-1c49-4c2a-9b7e-6d6c2b1d5f00
+```
+
+</p>
+</details>
 
 <a name="Field"></a>
 ## type Field
@@ -447,5 +592,31 @@ func (t *Tags) Get(key string) (string, bool)
 ```
 
 Get returns the first value in t.Fields whose key matches key, ignoring ASCII case, and whether there is one.
+
+<a name="WriteOptions"></a>
+## type WriteOptions
+
+WriteOptions configure Write and WriteFile. A nil \*WriteOptions means all defaults.
+
+```go
+type WriteOptions struct {
+    // KeepPictures leaves the pictures in the file as they are and
+    // ignores Tags.Pictures, for callers that read with
+    // Options.SkipPictures. Without it, the file's pictures are replaced
+    // by Tags.Pictures, so an empty Pictures removes them.
+    KeepPictures bool
+    // Padding is the free space, in bytes, left in a tag that has to
+    // grow (or is new), so that later edits fit in place. Zero means
+    // DefaultPadding; a negative value means none. At most 16 MiB.
+    Padding int
+    // Atomic makes WriteFile always write a new copy of the file and
+    // rename it over the old one, as sys/atomicfile does, even when the
+    // new tags fit in place.
+    Atomic bool
+    // Limits bounds what is loaded from the existing file, as for Read.
+    // Its SkipPictures is ignored. Nil means the defaults.
+    Limits *Options
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

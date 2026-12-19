@@ -133,6 +133,7 @@ type Layer struct {
 	// Overlay layers take pointer input but leave the keyboard where it
 	// is: Tab and Escape keep working on the layers below. Toasts and
 	// floating tool panels use it. They are drawn inside the window.
+	// Pushing one leaves an open tooltip open.
 	Overlay bool
 
 	// passive layers (tooltips) never take input
@@ -632,7 +633,12 @@ func (r *Root) Push(l *Layer) {
 		l.Widget.WidgetBase().Invalidate()
 	}
 	if !l.passive {
-		r.hideTooltip()
+		// An overlay layer (a toast, the inspector) leaves an open
+		// tooltip alone: it does not take the keyboard, and a pointer
+		// it now covers is handled by updateHover like any move.
+		if !l.Overlay {
+			r.hideTooltip()
+		}
 		r.updateHover()
 	}
 }

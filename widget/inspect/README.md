@@ -20,7 +20,7 @@ While shown, the overlay
 - shows a panel with that widget's type, place in the tree, window rectangle, the constraints of its last Measure and what it returned, its Tab stop, and its accessibility node (role, name, description, states, value), as widget.Inspect gives them;
 - flashes the areas each frame repainted (Root.OnFrame), and shows the last frame's time and the average and worst of the last 60.
 
-The overlay takes no input: the pointer and keyboard reach the app as before. Frames that only redraw the overlay itself are left out of the flashes and the frame times. It follows the pointer by polling Root.Pointer every 50 ms while shown, so it costs nothing while hidden. It is drawn inside the window: layers the Root shows as native popup windows (menus, on platforms with popups) are outlined where they would be in the window, if at all.
+The overlay takes no input: the pointer and keyboard reach the app as before. Frames that only redraw the overlay itself are left out of the flashes and the frame times. A change of the focus or the Tab order redraws the badges over the whole window, so the frame that follows it counts as the overlay's own and is left out too, even when the app repainted something in it. It follows the pointer by polling Root.Pointer every 50 ms while shown, so it costs nothing while hidden. It is drawn inside the window: layers the Root shows as native popup windows (menus, on platforms with popups) are outlined where they would be in the window, if at all.
 
 ### Status
 
@@ -59,6 +59,8 @@ func Attach(r *widget.Root, o *Options) *Inspector
 ```
 
 Attach installs an Inspector on r, hidden: it chains r.OnKey for its key and r.OnFrame for the frame times, calling the functions that were set before. A nil o is the default Options.
+
+The key reaches the inspector only through Root.OnKey, so only when no widget took it first: a focused widget that handles Ctrl\+Shift\+I itself keeps the key, and Show or a different Options.Key is the way around that.
 
 <details><summary>Example</summary>
 <p>

@@ -98,3 +98,16 @@ func TestOnFrameReportsPaint(t *testing.T) {
 		t.Errorf("frame %+v, label %v", f, lr)
 	}
 }
+
+// A busy container has a group node in AccessTree, and Inspect says so.
+func TestInspectBusyContainer(t *testing.T) {
+	col := Column(NewLabel("x"))
+	newTestRoot(t, 400, 300, col)
+	if info := Inspect(col); info.Access.Role != a11y.RoleNone {
+		t.Fatalf("idle container role %v", info.Access.Role)
+	}
+	col.SetAccessBusy(true)
+	if info := Inspect(col); info.Access.Role != a11y.RoleGroup || info.Access.States&a11y.Busy == 0 {
+		t.Errorf("busy container %v %v", info.Access.Role, info.Access.States)
+	}
+}

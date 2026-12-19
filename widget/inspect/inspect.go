@@ -22,7 +22,10 @@
 //
 // The overlay takes no input: the pointer and keyboard reach the app as
 // before. Frames that only redraw the overlay itself are left out of the
-// flashes and the frame times. It follows the pointer by polling
+// flashes and the frame times. A change of the focus or the Tab order
+// redraws the badges over the whole window, so the frame that follows
+// it counts as the overlay's own and is left out too, even when the app
+// repainted something in it. It follows the pointer by polling
 // Root.Pointer every 50 ms while shown, so it costs nothing while
 // hidden. It is drawn inside the window: layers the Root shows as
 // native popup windows (menus, on platforms with popups) are outlined
@@ -102,6 +105,11 @@ var everything = gfx.Rect{X: -1e9, Y: -1e9, W: 2e9, H: 2e9}
 // Attach installs an Inspector on r, hidden: it chains r.OnKey for its
 // key and r.OnFrame for the frame times, calling the functions that
 // were set before. A nil o is the default Options.
+//
+// The key reaches the inspector only through Root.OnKey, so only when
+// no widget took it first: a focused widget that handles Ctrl+Shift+I
+// itself keeps the key, and Show or a different Options.Key is the way
+// around that.
 func Attach(r *widget.Root, o *Options) *Inspector {
 	in := &Inspector{root: r, key: window.KeyI, mods: window.ModPrimary | window.ModShift, flashFor: defaultFlash, attached: true}
 	if o != nil {

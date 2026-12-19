@@ -267,3 +267,25 @@ func TestInspectorCovered(t *testing.T) {
 		t.Error("covered by nothing")
 	}
 }
+
+// A tooltip shown while the overlay is up stays: the poll that puts the
+// overlay back on top of it must not close it.
+func TestInspectorKeepsTooltip(t *testing.T) {
+	a := newInspectApp(t)
+	r := a.h.Root()
+	a.save.Tooltip = "Save the file"
+	in := Attach(r, nil)
+	in.Show()
+	c := inspectCenter(a.save)
+	a.h.Move(c.X, c.Y)
+	a.h.Advance(time.Second)
+	ls := r.Layers()
+	if len(ls) != 2 || ls[1] != in.layer {
+		t.Fatalf("want the tooltip under the overlay, got %d layers", len(ls))
+	}
+	tip := ls[0]
+	a.h.Advance(10 * pollEvery)
+	if ls := r.Layers(); len(ls) != 2 || ls[0] != tip || ls[1] != in.layer {
+		t.Errorf("tooltip gone after polls: %d layers", len(ls))
+	}
+}

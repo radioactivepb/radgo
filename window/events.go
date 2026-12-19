@@ -282,7 +282,8 @@ const (
 // Has reports whether all of m2 are in m.
 func (m Mods) Has(m2 Mods) bool { return m&m2 == m2 }
 
-// Cursor is a standard pointer shape.
+// Cursor is a pointer shape: one of the standard shapes below, or a
+// picture made with App.NewCursor.
 type Cursor uint8
 
 // Cursor values.

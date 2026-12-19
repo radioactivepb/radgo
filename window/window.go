@@ -77,8 +77,15 @@ type App struct {
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
-	pmu      sync.Mutex // guards posted
-	posted   []Event
+	// cursors are the images of NewCursor's cursors. Backends read
+	// them through customCursor on their own threads (the Win32 UI
+	// thread in WM_SETCURSOR), so cmu guards cursors; nextCursor is
+	// where NewCursor looks for a free value first.
+	cmu        sync.Mutex
+	cursors    map[Cursor]*cursorImage
+	nextCursor Cursor
+	pmu        sync.Mutex // guards posted
+	posted     []Event
 }
 
 // NewApp connects to the window system. A connection error is reported by
@@ -282,6 +289,7 @@ type Window struct {
 
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen
+	cursor     Cursor     // set with SetCursor
 }
 
 // Size returns the window's content size in logical units.
@@ -328,9 +336,12 @@ func (w *Window) SetTitle(t string) {
 	w.be.setTitle(t)
 }
 
-// SetCursor changes the pointer image while it is over the window.
+// SetCursor changes the pointer image while it is over the window: a
+// standard Cursor, or one made with App.NewCursor (a cursor released
+// with App.ReleaseCursor shows as CursorDefault).
 func (w *Window) SetCursor(c Cursor) {
 	if !w.closed {
+		w.cursor = c
 		w.be.setCursor(c)
 	}
 }

@@ -136,6 +136,7 @@ type winBackend struct {
 	msgWin  win32.HWND // message-only: wake-ups, clipboard owner, settings
 	windows []*winWindow
 	cursors map[Cursor]win32.HCURSOR
+	custom  map[winCursorKey]win32.HCURSOR // custom cursors by scale (winpointerlock_windows.go)
 	primary string
 	desk    *winDesktop
 
@@ -241,6 +242,7 @@ func (b *winBackend) close() {
 	for len(b.windows) > 0 {
 		b.windows[0].close()
 	}
+	b.freeCustomCursors()
 	b.cancelDrag()
 	win32.DestroyWindow(b.msgWin)
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
@@ -341,6 +343,7 @@ type winWindow struct {
 	interval  time.Duration
 
 	cursor    Cursor
+	plock     winLock // pointer lock (winpointerlock_windows.go)
 	inContent bool
 	held      []Button
 	lastX     float64
@@ -447,6 +450,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 	b, w := ww.b, ww.w
 	if r, ok := ww.pointerInput(msg, wp, lp); ok { // touch, pen and pinch (winpointer_windows.go)
 		return r, true
+	}
+	if ww.lockInput(msg, lp) { // pointer lock (winpointerlock_windows.go)
+		return 0, true
 	}
 	if r, done := ww.imeMessage(h, msg, wp, lp); done {
 		return r, true
@@ -763,8 +769,16 @@ func (ww *winWindow) minimize() { win32.ShowWindow(ww.hwnd, win32.SW_MINIMIZE) }
 
 func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	b := ww.b
-	if ww.cursor == CursorHidden {
+	if ww.cursor == CursorHidden || ww.plock.on {
 		return 0
+	}
+	if ww.cursor.isCustom() {
+		if c := b.customCursor(ww); c != 0 {
+			return c
+		}
+		if c, ok := b.cursors[CursorDefault]; ok {
+			return c // released, or the cursor could not be made
+		}
 	}
 	if c, ok := b.cursors[ww.cursor]; ok {
 		return c
@@ -909,6 +923,7 @@ func (ww *winWindow) pending() bool { return ww.frameWait }
 
 func (ww *winWindow) close() {
 	b := ww.b
+	ww.dropLock()
 	b.dropCaret(ww)
 	if b.focus == ww {
 		b.focus = nil

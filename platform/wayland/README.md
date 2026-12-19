@@ -193,6 +193,10 @@ func main() {
 - [type Keyboard](<#Keyboard>)
   - [func (k \*Keyboard) Dispatch(op uint16, m \*Decoder) error](<#Keyboard.Dispatch>)
   - [func (k \*Keyboard) Release() error](<#Keyboard.Release>)
+- [type LockedPointer](<#LockedPointer>)
+  - [func (l \*LockedPointer) Destroy() error](<#LockedPointer.Destroy>)
+  - [func (l \*LockedPointer) Dispatch(op uint16, m \*Decoder) error](<#LockedPointer.Dispatch>)
+  - [func (l \*LockedPointer) SetCursorPositionHint(x, y Fixed) error](<#LockedPointer.SetCursorPositionHint>)
 - [type Object](<#Object>)
 - [type Output](<#Output>)
   - [func (o \*Output) Dispatch(op uint16, m \*Decoder) error](<#Output.Dispatch>)
@@ -206,6 +210,10 @@ func main() {
   - [func (p \*Pointer) Release() error](<#Pointer.Release>)
   - [func (p \*Pointer) SetCursor(serial uint32, s \*Surface, hotX, hotY int32) error](<#Pointer.SetCursor>)
   - [func (p \*Pointer) SetCursorImage(serial uint32, s \*Surface, img \*ShmImage, scale int32, hot image.Point) error](<#Pointer.SetCursorImage>)
+- [type PointerConstraints](<#PointerConstraints>)
+  - [func (c \*PointerConstraints) Destroy() error](<#PointerConstraints.Destroy>)
+  - [func (\*PointerConstraints) Dispatch(uint16, \*Decoder) error](<#PointerConstraints.Dispatch>)
+  - [func (c \*PointerConstraints) LockPointer(s \*Surface, p \*Pointer, lifetime uint32) (\*LockedPointer, error)](<#PointerConstraints.LockPointer>)
 - [type PointerGestures](<#PointerGestures>)
   - [func (\*PointerGestures) Dispatch(uint16, \*Decoder) error](<#PointerGestures.Dispatch>)
   - [func (g \*PointerGestures) GetHoldGesture(p \*Pointer) (\*HoldGesture, error)](<#PointerGestures.GetHoldGesture>)
@@ -261,6 +269,13 @@ func main() {
   - [func (r \*Registry) Bind(g Global, v uint32, p \*Proxy, obj Object) error](<#Registry.Bind>)
   - [func (r \*Registry) Dispatch(op uint16, m \*Decoder) error](<#Registry.Dispatch>)
   - [func (r \*Registry) Find(iface string) (Global, bool)](<#Registry.Find>)
+- [type RelativePointer](<#RelativePointer>)
+  - [func (r \*RelativePointer) Destroy() error](<#RelativePointer.Destroy>)
+  - [func (r \*RelativePointer) Dispatch(op uint16, m \*Decoder) error](<#RelativePointer.Dispatch>)
+- [type RelativePointerManager](<#RelativePointerManager>)
+  - [func (m \*RelativePointerManager) Destroy() error](<#RelativePointerManager.Destroy>)
+  - [func (\*RelativePointerManager) Dispatch(uint16, \*Decoder) error](<#RelativePointerManager.Dispatch>)
+  - [func (m \*RelativePointerManager) GetRelativePointer(p \*Pointer) (\*RelativePointer, error)](<#RelativePointerManager.GetRelativePointer>)
 - [type Seat](<#Seat>)
   - [func (s \*Seat) Dispatch(op uint16, m \*Decoder) error](<#Seat.Dispatch>)
   - [func (s \*Seat) GetKeyboard() (\*Keyboard, error)](<#Seat.GetKeyboard>)
@@ -389,6 +404,19 @@ func main() {
 
 
 ## Constants
+
+<a name="LifetimeOneshot"></a>Constraint lifetimes for PointerConstraints.LockPointer.
+
+```go
+const (
+    // LifetimeOneshot: once the constraint has been deactivated it is
+    // dead, and the object should be destroyed.
+    LifetimeOneshot = 1
+    // LifetimePersistent: the compositor may activate the constraint
+    // again, as when the surface regains focus.
+    LifetimePersistent = 2
+)
+```
 
 <a name="FormatARGB8888"></a>Shm formats.
 
@@ -1711,6 +1739,48 @@ func (k *Keyboard) Release() error
 
 Release destroys the keyboard object (v3\+); events still on their way are dropped.
 
+<a name="LockedPointer"></a>
+## type LockedPointer
+
+LockedPointer is zwp\_locked\_pointer\_v1, a pointer lock.
+
+```go
+type LockedPointer struct {
+    Proxy
+    // OnLocked says the lock is active: the pointer does not move and
+    // wl_pointer sends no motion. OnUnlocked says it is no longer;
+    // with LifetimeOneshot the object is then dead.
+    OnLocked, OnUnlocked func()
+}
+```
+
+<a name="LockedPointer.Destroy"></a>
+### func (\*LockedPointer) Destroy
+
+```go
+func (l *LockedPointer) Destroy() error
+```
+
+Destroy destroys the lock, ending it if it is active.
+
+<a name="LockedPointer.Dispatch"></a>
+### func (\*LockedPointer) Dispatch
+
+```go
+func (l *LockedPointer) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the LockedPointer (Object).
+
+<a name="LockedPointer.SetCursorPositionHint"></a>
+### func (\*LockedPointer) SetCursorPositionHint
+
+```go
+func (l *LockedPointer) SetCursorPositionHint(x, y Fixed) error
+```
+
+SetCursorPositionHint says where the cursor should appear when the lock ends, in surface\-local coordinates. It takes effect with the surface's next commit.
+
 <a name="Object"></a>
 ## type Object
 
@@ -1894,6 +1964,42 @@ if err != nil {
 }
 err = pointer.SetCursorImage(enterSerial, cursorSurface, img, int32(n), frame.Hotspot)
 ```
+
+<a name="PointerConstraints"></a>
+## type PointerConstraints
+
+PointerConstraints is zwp\_pointer\_constraints\_v1.
+
+```go
+type PointerConstraints struct{ Proxy }
+```
+
+<a name="PointerConstraints.Destroy"></a>
+### func (\*PointerConstraints) Destroy
+
+```go
+func (c *PointerConstraints) Destroy() error
+```
+
+Destroy destroys the global.
+
+<a name="PointerConstraints.Dispatch"></a>
+### func (\*PointerConstraints) Dispatch
+
+```go
+func (*PointerConstraints) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the PointerConstraints (Object); it has no events.
+
+<a name="PointerConstraints.LockPointer"></a>
+### func (\*PointerConstraints) LockPointer
+
+```go
+func (c *PointerConstraints) LockPointer(s *Surface, p *Pointer, lifetime uint32) (*LockedPointer, error)
+```
+
+LockPointer asks to lock p in place over surface s, with no region (the whole surface) and lifetime LifetimeOneshot or LifetimePersistent. The compositor activates the lock when it sees fit, usually while the pointer is over s and s has the keyboard focus; LockedPointer.OnLocked says when. A surface may have only one constraint at a time: destroy the old one first.
 
 <a name="PointerGestures"></a>
 ## type PointerGestures
@@ -2503,6 +2609,76 @@ func (r *Registry) Find(iface string) (Global, bool)
 ```
 
 Find returns the first global with the given interface name.
+
+<a name="RelativePointer"></a>
+## type RelativePointer
+
+RelativePointer is zwp\_relative\_pointer\_v1: pointer motion as deltas, which keep coming when the pointer is locked or at a screen edge.
+
+```go
+type RelativePointer struct {
+    Proxy
+    // OnRelativeMotion gives the motion in surface-local units: dx and
+    // dy as the cursor would move (accelerated), and dxUnaccel and
+    // dyUnaccel without acceleration. usec is a time stamp in
+    // microseconds with an undefined base.
+    OnRelativeMotion func(usec uint64, dx, dy, dxUnaccel, dyUnaccel Fixed)
+}
+```
+
+<a name="RelativePointer.Destroy"></a>
+### func (\*RelativePointer) Destroy
+
+```go
+func (r *RelativePointer) Destroy() error
+```
+
+Destroy destroys the relative pointer.
+
+<a name="RelativePointer.Dispatch"></a>
+### func (\*RelativePointer) Dispatch
+
+```go
+func (r *RelativePointer) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the RelativePointer (Object). A short event calls no handler; Conn reports the decoding error.
+
+<a name="RelativePointerManager"></a>
+## type RelativePointerManager
+
+RelativePointerManager is zwp\_relative\_pointer\_manager\_v1.
+
+```go
+type RelativePointerManager struct{ Proxy }
+```
+
+<a name="RelativePointerManager.Destroy"></a>
+### func (\*RelativePointerManager) Destroy
+
+```go
+func (m *RelativePointerManager) Destroy() error
+```
+
+Destroy destroys the manager.
+
+<a name="RelativePointerManager.Dispatch"></a>
+### func (\*RelativePointerManager) Dispatch
+
+```go
+func (*RelativePointerManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the RelativePointerManager (Object); it has no events.
+
+<a name="RelativePointerManager.GetRelativePointer"></a>
+### func (\*RelativePointerManager) GetRelativePointer
+
+```go
+func (m *RelativePointerManager) GetRelativePointer(p *Pointer) (*RelativePointer, error)
+```
+
+GetRelativePointer creates the relative pointer object for a pointer.
 
 <a name="Seat"></a>
 ## type Seat

@@ -1658,15 +1658,48 @@ func (r *Root) Layout() {
 }
 
 // publishTitleBar has the Root's TitleBar, if it is still in the
-// Root, give the window its areas with the layers now over it.
+// Root, give the window its areas with the layers now over it. A bar
+// taken out of the Root, or hidden (itself or through an ancestor),
+// takes its areas back, so the strip it covered is ordinary window
+// content again; a hidden bar gives them again once it is shown and
+// arranged.
 func (r *Root) publishTitleBar() {
-	if t := r.titleBar; t != nil {
-		if t.Root() != r {
-			r.titleBar = nil
-			return
-		}
-		t.publishAreas()
+	t := r.titleBar
+	if t == nil {
+		return
 	}
+	if t.Root() != r {
+		r.titleBar = nil
+		r.dropTitleBarAreas(t)
+		return
+	}
+	if !shownInTree(t) {
+		r.dropTitleBarAreas(t)
+		return
+	}
+	t.publishAreas()
+}
+
+// dropTitleBarAreas takes t's title bar areas off the Root's window.
+func (r *Root) dropTitleBarAreas(t *TitleBar) {
+	if t.areas == nil {
+		return // taken back already
+	}
+	t.areas = nil
+	if w := r.Window(); w != nil && w.CustomTitleBar() {
+		w.SetTitleBarAreas()
+	}
+}
+
+// shownInTree reports whether neither w nor any of its ancestors is
+// hidden.
+func shownInTree(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if w.WidgetBase().hidden {
+			return false
+		}
+	}
+	return true
 }
 
 func arrangeTree(w Widget) {

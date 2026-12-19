@@ -337,33 +337,58 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	return true
 }
 
+// fits reports whether replacing text[a:b] with s keeps the text within
+// the max length: the result is no longer than maxLen, or no longer than
+// the text already is (SetText is not limited, and an edit that does not
+// lengthen an over-long text is let through).
+func (ed *editor) fits(a, b int, s string) bool {
+	if ed.maxLen <= 0 {
+		return true
+	}
+	old := utf8.RuneCountInString(ed.text)
+	n := old - utf8.RuneCountInString(ed.text[a:b]) + utf8.RuneCountInString(s)
+	return n <= ed.maxLen || n <= old
+}
+
 // replaceKeep replaces text[a:b] with s as one undo step, leaving the
 // caret and anchor where they were (shifted when after the edit). It
-// edits a read-only editor too.
-func (ed *editor) replaceKeep(a, b int, s string) {
+// edits a read-only editor too. An edit that does not fit the max
+// length is refused whole, never cut (a program's span rewrite cut at
+// its end would delete the user's text): it reports false and changes
+// nothing. It also reports false when nothing changes.
+func (ed *editor) replaceKeep(a, b int, s string) bool {
 	a, b = ed.snap(min(a, b)), ed.snap(max(a, b))
+	if !ed.fits(a, b, s) {
+		return false
+	}
 	c, an := ed.caret, ed.anchor
+	before := len(ed.text)
+	var ins int // bytes that went in, measured, not asked
 	shift := func(i int) int {
 		switch {
 		case i >= b:
-			return i + len(s) - (b - a)
+			return i + ins - (b - a)
 		case i > a:
-			return a + min(i-a, len(s))
+			return a + min(i-a, ins)
 		}
 		return i
 	}
 	// A program's edit, as SetText is: it applies to a read-only editor too.
-	ro := ed.readOnly
-	ed.readOnly = false
+	// fits has checked the limit: replace must not cut s (an edit that
+	// does not lengthen an over-long text would otherwise lose s).
+	ro, ml := ed.readOnly, ed.maxLen
+	ed.readOnly, ed.maxLen = false, 0
 	ok := ed.replace(a, b, s, kindNone)
-	ed.readOnly = ro
+	ed.readOnly, ed.maxLen = ro, ml
 	if !ok {
-		return // nothing changed: caret, anchor and undo stay as they were
+		return false // nothing changed: caret, anchor and undo stay as they were
 	}
+	ins = len(ed.text) - before + (b - a)
 	ed.caret, ed.anchor = ed.snap(shift(c)), ed.snap(shift(an))
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
 	}
+	return true
 }
 
 func (ed *editor) insert(s string, kind int) {

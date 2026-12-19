@@ -437,7 +437,9 @@ func (f *FindBar) findWrap(from int, back bool) (int, int, bool) {
 
 // Replace replaces the selected match with the replacement and selects
 // the next match; when the selection is not a match it only selects the
-// next one. It does nothing on a read-only target.
+// next one. It does nothing on a read-only target, nor when the
+// replacement would pass a TextArea's SetMaxLength (the match stays
+// selected).
 func (f *FindBar) Replace() {
 	if f.re == nil || !f.target.editable() {
 		return
@@ -445,7 +447,9 @@ func (f *FindBar) Replace() {
 	a, b := f.target.selection()
 	if s, e, ok := f.target.find(f.re, a, false); ok && s == a && e == b {
 		with := f.expandMatch(s, e)
-		f.target.replace(s, e, with)
+		if !f.target.replace(s, e, with) {
+			return // refused (a TextArea's MaxLength): the match stays selected
+		}
 		if s2, e2, ok := f.findWrap(s+len(with), false); ok {
 			f.target.show(s2, e2)
 			f.origin = s2
@@ -458,7 +462,8 @@ func (f *FindBar) Replace() {
 
 // ReplaceAll replaces every match with the replacement, as one undo
 // step, and returns how many it replaced. It does nothing on a
-// read-only target.
+// read-only target, nor on a TextArea whose SetMaxLength the result
+// would pass (it then replaces none and returns 0).
 func (f *FindBar) ReplaceAll() int {
 	if f.re == nil || !f.target.editable() {
 		return 0
@@ -822,7 +827,7 @@ type findTarget interface {
 	// show selects [start, end) and scrolls it into view.
 	show(start, end int)
 	editable() bool
-	replace(start, end int, s string)
+	replace(start, end int, s string) bool // false when refused (MaxLength)
 	replaceAll(re *regexp.Regexp, repl string) int
 	// mark highlights every match of re, and the match cur (bytes
 	// [cur[0], cur[1]) of the text) more strongly; nil clears.
@@ -911,12 +916,12 @@ func (t codeFind) lines(from int, f func(int, []byte) bool) {
 func (t codeFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
 	return t.c.Find(re, from, back)
 }
-func (t codeFind) length() int                { return t.c.buf.Len() }
-func (t codeFind) text(a, b int) string       { return t.c.slice(a, b) }
-func (t codeFind) selection() (int, int)      { return t.c.Selection() }
-func (t codeFind) show(s, e int)              { t.c.Select(s, e) }
-func (t codeFind) editable() bool             { return !t.c.readOnly }
-func (t codeFind) replace(s, e int, r string) { t.c.Replace(s, e, r) }
+func (t codeFind) length() int                     { return t.c.buf.Len() }
+func (t codeFind) text(a, b int) string            { return t.c.slice(a, b) }
+func (t codeFind) selection() (int, int)           { return t.c.Selection() }
+func (t codeFind) show(s, e int)                   { t.c.Select(s, e) }
+func (t codeFind) editable() bool                  { return !t.c.readOnly }
+func (t codeFind) replace(s, e int, r string) bool { t.c.Replace(s, e, r); return true }
 func (t codeFind) replaceAll(re *regexp.Regexp, repl string) int {
 	return t.c.ReplaceAll(re, repl)
 }
@@ -959,10 +964,16 @@ func (t *areaFind) text(a, b int) string {
 func (t *areaFind) selection() (int, int) {
 	return t.a.Selection()
 }
-func (t *areaFind) show(s, e int)              { t.a.Select(s, e) }
-func (t *areaFind) editable() bool             { return !t.a.ed.readOnly }
-func (t *areaFind) replace(s, e int, r string) { t.a.Replace(s, e, r) }
-func (t *areaFind) widget() Widget             { return t.a }
+func (t *areaFind) show(s, e int)  { t.a.Select(s, e) }
+func (t *areaFind) editable() bool { return !t.a.ed.readOnly }
+func (t *areaFind) replace(s, e int, r string) bool {
+	if !t.a.cmdFits(s, e, r) {
+		return false // MaxLength refuses it
+	}
+	t.a.Replace(s, e, r)
+	return true
+}
+func (t *areaFind) widget() Widget { return t.a }
 
 // replaceAll replaces the span from the first match to the end of the
 // last at once, so it is one undo step.
@@ -989,9 +1000,10 @@ func (t *areaFind) replaceAll(re *regexp.Regexp, repl string) int {
 		}
 		return true
 	})
-	if n > 0 {
-		t.a.Replace(first, last, string(out))
+	if n == 0 || !t.a.cmdFits(first, last, string(out)) {
+		return 0 // nothing matched, or MaxLength refuses the whole edit
 	}
+	t.a.Replace(first, last, string(out))
 	return n
 }
 
@@ -1159,7 +1171,7 @@ func revealText(rt *RichText, a int) {
 }
 
 func (t *docFind) editable() bool                        { return false }
-func (t *docFind) replace(int, int, string)              {}
+func (t *docFind) replace(int, int, string) bool         { return false }
 func (t *docFind) replaceAll(*regexp.Regexp, string) int { return 0 }
 func (t *docFind) widget() Widget {
 	if t.w != nil {

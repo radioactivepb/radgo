@@ -28,15 +28,19 @@ func ExampleTextField_SetClearButton() {
 }
 
 // A PIN field takes up to four digits: Filter drops anything else the
-// user types or pastes, and the length limit also cuts what Replace
-// puts in.
+// user types or pastes, and the length limit cuts a paste. A program's
+// Replace that would pass the limit is refused whole, never cut.
 func ExampleTextField_SetMaxLength() {
 	pin := widget.NewTextField("PIN")
 	pin.Filter = unicode.IsDigit
 	pin.SetMaxLength(4)
-	pin.Replace(0, 0, "123456")
+	pin.Replace(0, 0, "123456") // too long: refused, the text stays empty
+	fmt.Printf("%q\n", pin.Text())
+	pin.Replace(0, 0, "1234")
 	fmt.Println(pin.Text(), pin.MaxLength())
-	// Output: 1234 4
+	// Output:
+	// ""
+	// 1234 4
 }
 
 // A chat composer starts one line tall, grows with its text up to five

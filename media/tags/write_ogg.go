@@ -171,8 +171,11 @@ func (w *writer) ogg() ([]edit, *oggRenum, error) {
 			return nil, nil, fmt.Errorf("%w: Vorbis comment or setup header missing", ErrFormat)
 		}
 	case media.CodecFLAC:
-		for _, b := range pk[1:] {
-			if len(b) < 4 {
+		// Block type 127 is invalid; a first byte of 0xFF is an audio
+		// frame taken for a block when the count is not given, and
+		// the last block must say it is.
+		for i, b := range pk[1:] {
+			if len(b) < 4 || b[0]&0x7F == 127 || i == len(pk)-2 && b[0]&0x80 == 0 {
 				return nil, nil, fmt.Errorf("%w: FLAC metadata block in Ogg", ErrFormat)
 			}
 		}
@@ -206,8 +209,18 @@ func (w *writer) ogg() ([]edit, *oggRenum, error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		// Binary data after the comments whose first byte has its low
+		// bit set is to be kept (RFC 7845 section 5.2); then there is
+		// no room for padding. Other data there is dropped.
+		var trailer []byte
+		if end := vorbisCommentsEnd(pk[1][8:]); end >= 0 && end < len(pk[1])-8 && pk[1][8+end]&1 != 0 {
+			trailer, canPad = pk[1][8+end:], false
+		}
 		build = func(pad int64) [][]byte {
 			b := append([]byte("OpusTags"), vc...)
+			if trailer != nil {
+				return [][]byte{append(b, trailer...)}
+			}
 			return [][]byte{append(b, make([]byte, max(pad, 0))...)}
 		}
 	case media.CodecVorbis:
@@ -363,6 +376,42 @@ func (w *writer) oggFLACCount(ol *oggLayout, n int) (*edit, error) {
 		return nil, err
 	}
 	return &edit{off: bos.pos, n: bos.n, data: buf.Bytes()}, nil
+}
+
+// vorbisCommentsEnd is the length of the Vorbis comment block at the
+// start of b (vendor string and comments, without a framing bit), or -1
+// if it does not fit in b.
+func vorbisCommentsEnd(b []byte) int {
+	p := int64(0)
+	next := func() int64 { // a length, or -1
+		if int64(len(b))-p < 4 {
+			return -1
+		}
+		n := int64(binary.LittleEndian.Uint32(b[p:]))
+		p += 4
+		return n
+	}
+	field := func() bool {
+		n := next()
+		if n < 0 || n > int64(len(b))-p {
+			return false
+		}
+		p += n
+		return true
+	}
+	if !field() {
+		return -1
+	}
+	count := next()
+	for ; count > 0; count-- {
+		if !field() {
+			return -1
+		}
+	}
+	if count < 0 {
+		return -1
+	}
+	return int(p)
 }
 
 // flacBlockBytes is a FLAC metadata block, header and body.

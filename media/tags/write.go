@@ -77,9 +77,11 @@ type WriteOptions struct {
 // whole result is built, so an error from parsing the file or from a
 // value in t leaves the file as it was. An in-place write is one write
 // per changed tag: a crash or I/O error during it can leave a damaged
-// tag (never damaged audio); use Atomic where that matters more than
-// speed. When the new tags are the same bytes as the old ones, nothing
-// is written and the file's modification time does not change.
+// tag (never damaged audio data, but an MP4 moov box rewritten in place
+// can be left damaged: see the package doc); use Atomic where that
+// matters more than speed. When the new tags are the same bytes as the
+// old ones, nothing is written and the file's modification time does
+// not change.
 //
 // WriteFile is not safe against another process writing the file at the
 // same time. The name must be a regular file the caller may write; for

@@ -136,7 +136,13 @@ func (s *state) readOgg() error {
 			preskip = int64(binary.LittleEndian.Uint16(head[10:]))
 		}
 		if len(packets) > 1 && bytes.HasPrefix(packets[1], []byte("OpusTags")) {
-			if err := s.vorbisComments(p, packets[1][8:]); err != nil {
+			// Data after the comments is binary (RFC 7845 section
+			// 5.2), not more comments.
+			b := packets[1][8:]
+			if end := vorbisCommentsEnd(b); end >= 0 {
+				b = b[:end]
+			}
+			if err := s.vorbisComments(p, b); err != nil {
 				return err
 			}
 		}

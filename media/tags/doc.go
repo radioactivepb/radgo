@@ -62,6 +62,15 @@
 // takes more or fewer pages, and MP4 chunk offsets move with the media
 // data.
 //
+// Two details of the in-place path: when the MP4 tags outgrow their
+// space but a free box right after moov can take up the difference,
+// the whole moov box (which also indexes the media data) is rewritten
+// in place with the free box shortened, so a crash during that write
+// can leave the file unplayable, not just its tags damaged; use
+// WriteOptions.Atomic where that matters. In an OpusTags header, binary
+// data after the comments is kept when its first byte has the low bit
+// set (RFC 7845 section 5.2) and dropped otherwise, as padding is.
+//
 // # Untrusted input
 //
 // Files are untrusted. Read loads only tag data, never audio, and counts

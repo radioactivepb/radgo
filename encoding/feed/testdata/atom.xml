@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://blog.example.org/" xml:lang="en">
+  <title type="html">Example &lt;em&gt;Blog&lt;/em&gt;</title>
+  <subtitle>Notes and things</subtitle>
+  <id>urn:uuid:60a76c80-d399-11d9-b93C-0003939e0af6</id>
+  <link href="/"/>
+  <link rel="self" href="/atom.xml"/>
+  <link rel="next" href="/atom.xml?page=2"/>
+  <updated>2026-12-17T18:30:02Z</updated>
+  <author><name>Ann Writer</name><email>ann@example.org</email><uri>/about</uri></author>
+  <icon>/favicon.ico</icon>
+  <logo>/logo.png</logo>
+  <rights>CC BY 4.0</rights>
+  <generator uri="https://example.org/gen" version="1.0">Gen</generator>
+  <category term="go" label="Go"/>
+  <entry>
+    <title>Atom-Powered Robots Run Amok</title>
+    <link href="posts/robots"/>
+    <link rel="enclosure" href="media/robots.mp4" type="video/mp4" length="1234" title="Video"/>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a</id>
+    <published>2026-12-16T10:00:00+01:00</published>
+    <updated>2026-12-17T08:00:00.5-05:00</updated>
+    <summary>Some text &amp; more.</summary>
+    <content type="xhtml" xml:base="posts/"><div xmlns="http://www.w3.org/1999/xhtml"><p>Hello <img src="robot.png" alt="r"/><br/>world &amp; <a href="x">co</a>.</p></div></content>
+    <category term="robots"/>
+  </entry>
+  <entry>
+    <title>Second</title>
+    <link rel="alternate" type="text/html" href="https://elsewhere.example.net/2"/>
+    <id>tag:example.org,2026:2</id>
+    <updated>2026-12-01T00:00:00Z</updated>
+    <author><name>Guest</name></author>
+    <content type="html">&lt;p&gt;Escaped &lt;b&gt;HTML&lt;/b&gt;&lt;/p&gt;</content>
+  </entry>
+</feed>

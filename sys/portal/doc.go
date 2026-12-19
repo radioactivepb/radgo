@@ -2,9 +2,10 @@
 // (org.freedesktop.portal.Desktop on the session bus), the desktop's own
 // services for sandboxed and ordinary programs alike: native file open
 // and save dialogs, the appearance settings (dark mode, accent colour,
-// contrast), opening URIs in the user's preferred application, and
-// global shortcuts. Portal.Bus gives the connection for interfaces this
-// package doesn't wrap.
+// contrast), opening URIs in the user's preferred application, showing
+// a file in its folder (OpenDirectory), and global shortcuts.
+// Portal.Bus gives the connection for interfaces this package doesn't
+// wrap.
 //
 // Connect once and share the Portal:
 //
@@ -26,7 +27,8 @@
 // Experimental: nothing here has run against xdg-desktop-portal itself or
 // a real desktop backend. This package's tests use a fake portal on a
 // private bus and cover Settings, the FileChooser calls (OpenFile,
-// OpenFolder, SaveFile), OpenURI, Inhibit and the unavailable case.
+// OpenFolder, SaveFile), OpenURI, OpenDirectory, Inhibit and the
+// unavailable case.
 // GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and
 // sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver
 // have no tests.

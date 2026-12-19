@@ -40,7 +40,7 @@ const DefaultAvatarSize = 32
 // when that size or the window's scale changes) and cropped to a
 // circle, centred, filling it. SetImage takes an already decoded image:
 // decode and size limits are the caller's, as for Image. Loading the
-// image in the background is #227's async Image, not part of Avatar.
+// image in the background is [AsyncImage], not part of Avatar.
 //
 // The circle keeps its size, centred, when its container stretches it,
 // and shrinks to fit a smaller rectangle. In a right-to-left layout the

@@ -1496,6 +1496,15 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (p \*TimePicker) Text() string](<#TimePicker.Text>)
   - [func (p \*TimePicker) ThemeChanged()](<#TimePicker.ThemeChanged>)
   - [func (p \*TimePicker) Time() time.Time](<#TimePicker.Time>)
+- [type TitleBar](<#TitleBar>)
+  - [func NewTitleBar(items ...Widget) \*TitleBar](<#NewTitleBar>)
+  - [func (t \*TitleBar) Access(c \*AccessContext)](<#TitleBar.Access>)
+  - [func (t \*TitleBar) Add(items ...Widget)](<#TitleBar.Add>)
+  - [func (t \*TitleBar) Arrange()](<#TitleBar.Arrange>)
+  - [func (t \*TitleBar) Items() []Widget](<#TitleBar.Items>)
+  - [func (t \*TitleBar) Measure(c Constraints) Size](<#TitleBar.Measure>)
+  - [func (t \*TitleBar) Paint(p \*Painter)](<#TitleBar.Paint>)
+  - [func (t \*TitleBar) SetChildren(items ...Widget)](<#TitleBar.SetChildren>)
 - [type Toast](<#Toast>)
 - [type Tokens](<#Tokens>)
   - [func (tk Tokens) Clamped() Tokens](<#Tokens.Clamped>)
@@ -18284,6 +18293,11 @@ type Strings struct {
     // Banner and a FindBar. Cancel is also a TaskView's Cancel button.
     Close string // "Close"
 
+    // A TitleBar's window buttons (Close is its close button).
+    Minimize string // "Minimize"
+    Maximize string // "Maximize"
+    Restore  string // "Restore"
+
     // More is the accessible name of a Toolbar's overflow button and of
     // a Breadcrumb's more button (when its MoreLabel is empty).
     More string // "More"
@@ -21707,6 +21721,142 @@ func (p *TimePicker) Time() time.Time
 ```
 
 Time returns the time.
+
+<a name="TitleBar"></a>
+## type TitleBar
+
+TitleBar is a title bar the app draws itself, for a window opened with window.Options.CustomTitleBar (AppOptions.Window or Run's options): a row that holds the app's own items (a title Label, tabs, a search field, account buttons) and the window's minimize, maximize and close buttons, in the platform's order and on its side. Put it at the top of the window's content:
+
+```
+bar := widget.NewTitleBar(widget.NewLabel("Notes"), widget.NewSpacer(), search)
+root.SetContent(widget.Column(bar, body))
+```
+
+Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11).
+
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons.
+
+It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
+
+Experimental: new in 2.1; as window.Options.CustomTitleBar, untested on Windows, macOS and real compositors and window managers.
+
+```go
+type TitleBar struct {
+    Flex
+    // Divider draws a line along the bottom edge. NewTitleBar turns it
+    // on.
+    Divider bool
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A notes app with its own title bar: the app's name, a search field in the middle and, on Windows and Linux, the window buttons at the right end. Dragging the name or the empty space moves the window.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+func main() {
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Notes", Width: 800, Height: 500, CustomTitleBar: true},
+	}, func(root *widget.Root) widget.Widget {
+		search := widget.NewSearchField("Search notes", func(q string) {})
+		search.MaxW = 320
+		bar := widget.NewTitleBar(widget.NewLabel("Notes"), widget.NewSpacer(), search, widget.NewSpacer())
+		body := widget.NewTextArea()
+		body.Grow = 1
+		return widget.Column(bar, body)
+	})
+	if err != nil {
+		log.Print(err) // no display, or no UI font
+	}
+}
+```
+
+</p>
+</details>
+
+<a name="NewTitleBar"></a>
+### func NewTitleBar
+
+```go
+func NewTitleBar(items ...Widget) *TitleBar
+```
+
+NewTitleBar returns a title bar holding items.
+
+<a name="TitleBar.Access"></a>
+### func (\*TitleBar) Access
+
+```go
+func (t *TitleBar) Access(c *AccessContext)
+```
+
+Access describes the bar to assistive technology as a toolbar.
+
+<a name="TitleBar.Add"></a>
+### func (\*TitleBar) Add
+
+```go
+func (t *TitleBar) Add(items ...Widget)
+```
+
+Add appends items before the window buttons.
+
+<a name="TitleBar.Arrange"></a>
+### func (\*TitleBar) Arrange
+
+```go
+func (t *TitleBar) Arrange()
+```
+
+Arrange places the items and buttons (Widget) and gives the window the bar's title bar areas.
+
+<a name="TitleBar.Items"></a>
+### func (\*TitleBar) Items
+
+```go
+func (t *TitleBar) Items() []Widget
+```
+
+Items returns the bar's items, without the window buttons.
+
+<a name="TitleBar.Measure"></a>
+### func (\*TitleBar) Measure
+
+```go
+func (t *TitleBar) Measure(c Constraints) Size
+```
+
+Measure returns the size the bar wants (Widget), after checking which window buttons it needs.
+
+<a name="TitleBar.Paint"></a>
+### func (\*TitleBar) Paint
+
+```go
+func (t *TitleBar) Paint(p *Painter)
+```
+
+Paint fills the background and draws the divider.
+
+<a name="TitleBar.SetChildren"></a>
+### func (\*TitleBar) SetChildren
+
+```go
+func (t *TitleBar) SetChildren(items ...Widget)
+```
+
+SetChildren replaces the bar's items, keeping the window buttons.
 
 <a name="Toast"></a>
 ## type Toast

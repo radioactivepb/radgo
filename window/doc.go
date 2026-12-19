@@ -77,6 +77,18 @@
 // X11 against Xvfb only, and untested on Windows, macOS, other
 // compositors and window managers.
 //
+// # Custom title bars
+//
+// Options.CustomTitleBar opens a window without the system's title bar,
+// keeping its resize borders and shadow, for apps that draw their own
+// (tabs, a search field or account controls beside the window
+// buttons). SetTitleBarAreas tells the window which parts of the
+// content move it (TitleBarDrag), which are the app's controls, and
+// which is its maximize button (Snap Layouts on Windows 11), and
+// SystemButtons where macOS keeps its traffic lights. Package widget's
+// TitleBar does all of this. Experimental: checked on Wayland against a
+// fake compositor and on X11 against Xvfb only.
+//
 // # Clipboard
 //
 // SetClipboard and Clipboard copy and paste text. SetClipboardData puts

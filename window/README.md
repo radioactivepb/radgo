@@ -695,7 +695,7 @@ PrimarySelection returns the primary selection's text.
 func (a *App) ReleaseCursor(c Cursor)
 ```
 
-ReleaseCursor frees a cursor made by NewCursor. Windows showing it go back to CursorDefault, and its value may be handed out again by a later NewCursor, so drop every copy of it. Standard cursors and values NewCursor did not return are ignored.
+ReleaseCursor frees a cursor made by NewCursor. Windows showing it go back to CursorDefault, and its value may be handed out again by a later NewCursor (after the other free values have been), so drop every copy of it. Standard cursors and values NewCursor did not return are ignored.
 
 Experimental: as for NewCursor.
 
@@ -2477,7 +2477,7 @@ func (w *Window) LockPointer() bool
 
 LockPointer asks to lock the pointer to the window: the cursor is hidden and stays where it is, and motion comes as RelativeMotionEvents instead of PointerEvents, without the edges of the window or screen stopping it. This is for endless drags: orbiting and panning a 3D or CAD view, dragging a value up or down without limit, mouse look. Buttons and the wheel are reported as usual, at the position where the lock began.
 
-A PointerLockEvent with Locked true says when the lock holds, which may be later: Wayland compositors lock only while the pointer is over the window and the window is focused. The lock ends with UnlockPointer, when the window loses the keyboard focus, is hidden or closes, or when the platform ends it; a PointerLockEvent with Locked false says so, and the app must call LockPointer again to lock anew. The cursor then shows again where it was hidden. Apps should end a drag lock on the button release and leave the user a way out, such as Escape.
+A PointerLockEvent with Locked true says when the lock holds, which may be later: Wayland compositors lock only while the pointer is over the window and the window is focused. The lock ends with UnlockPointer, when the window loses the keyboard focus, is hidden or closes, or when the platform ends it; a PointerLockEvent with Locked false says so, and the app must call LockPointer again to lock anew. The cursor then shows again where it was hidden. The lock begins wherever the pointer is, which on X11 and Windows may be outside the window (it has the keyboard focus, not the pointer): buttons are then reported at that point outside the content, and the cursor shows there again afterwards. Apps lock on a press in the window, where this does not arise. Apps should end a drag lock on the button release and leave the user a way out, such as Escape.
 
 It returns false when the request could not be made: a closed, hidden or popup window, a window without the keyboard focus (X11, Windows and macOS), a Wayland compositor without pointer\-constraints\-unstable\-v1 and relative\-pointer\-unstable\-v1, or a popup grab (an open menu) on X11. Calling it while the lock holds or is pending returns true and changes nothing.
 

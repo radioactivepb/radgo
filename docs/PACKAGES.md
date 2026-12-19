@@ -15,6 +15,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`text`](../text) | rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. |
 | [`widget`](../widget) | radui-go's retained widget toolkit: a tree of widgets laid out with flex-style rows and columns, themed (light and dark), and driven by the same explicit poll loop as package window. |
 | [`widget/icon`](../widget/icon) | a set of line icons for widget.Button.Icon, widget.MenuItem.Icon, toolbars and search fields. |
+| [`widget/inspect`](../widget/inspect) | is a debugging overlay for a radui window, for app developers working on layout, focus, accessibility and repaint cost. |
 | [`widget/pdfexport`](../widget/pdfexport) | prints radui widget trees to PDF: a Markdown document, a report, a form, anything built from widgets. |
 | [`widget/spellcheck`](../widget/spellcheck) | marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them). |
 | [`widget/syntax`](../widget/syntax) | colours text in radui widgets with TextMate grammars and VS Code colour themes, using radlib-go's text/highlight: the same grammars and themes VS Code, Sublime Text and GitHub use, so any language with a grammar can be highlighted. |

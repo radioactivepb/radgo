@@ -133,6 +133,7 @@ type Layer struct {
 	// Overlay layers take pointer input but leave the keyboard where it
 	// is: Tab and Escape keep working on the layers below. Toasts and
 	// floating tool panels use it. They are drawn inside the window.
+	// Pushing one leaves an open tooltip open.
 	Overlay bool
 
 	// passive layers (tooltips) never take input
@@ -381,6 +382,13 @@ type Root struct {
 	// events (the loop's wake-ups and the accessibility events an
 	// Access posts) never reach it.
 	OnEvent func(window.Event)
+	// OnFrame, if set, is told of each frame Frame paints in the window,
+	// after presenting it: for profilers and debugging tools such as
+	// widget/inspect. A tool that sets it keeps the old value and calls
+	// it too. Frames of popup windows are not reported.
+	//
+	// Experimental: new in 2.1.
+	OnFrame func(FrameInfo)
 
 	// keepWindow, if set, is told of each resize and state change of the
 	// host window (StateKeeper.Window).
@@ -677,7 +685,12 @@ func (r *Root) Push(l *Layer) {
 		l.Widget.WidgetBase().Invalidate()
 	}
 	if !l.passive {
-		r.hideTooltip()
+		// An overlay layer (a toast, the inspector) leaves an open
+		// tooltip alone: it does not take the keyboard, and a pointer
+		// it now covers is handled by updateHover like any move.
+		if !l.Overlay {
+			r.hideTooltip()
+		}
 		r.updateHover()
 	}
 }
@@ -901,14 +914,18 @@ func (r *Root) focusScope() Widget {
 	return r.content
 }
 
-// moveFocus moves focus to the next (or previous) focusable widget in
-// tree order within the top layer. Widgets with no area (a collapsed
-// split pane) are skipped, and a radio group is one stop: its checked
-// radio, or its first when none is checked. Arrow keys move inside it.
-func (r *Root) moveFocus(back bool) bool {
+// FocusOrder returns the widgets Tab moves the keyboard focus through,
+// in order: the focusable widgets of the top layer that takes the
+// keyboard (or of the content) in tree order, skipping hidden, disabled
+// and empty ones, with each radio group one stop (its checked radio, or
+// the focused one, or its first). Debugging tools such as
+// widget/inspect show it.
+//
+// Experimental: new in 2.1.
+func (r *Root) FocusOrder() []Widget {
 	scope := r.focusScope()
 	if scope == nil {
-		return false
+		return nil
 	}
 	if r.needLayout {
 		r.Layout() // a layer pushed just now has no size yet
@@ -924,7 +941,19 @@ func (r *Root) moveFocus(back bool) bool {
 		}
 		return true
 	})
-	order = radioStops(order, r.focus)
+	return radioStops(order, r.focus)
+}
+
+// moveFocus moves focus to the next (or previous) focusable widget in
+// tree order within the top layer. Widgets with no area (a collapsed
+// split pane) are skipped, and a radio group is one stop: its checked
+// radio, or its first when none is checked. Arrow keys move inside it.
+func (r *Root) moveFocus(back bool) bool {
+	scope := r.focusScope()
+	if scope == nil {
+		return false
+	}
+	order := r.FocusOrder()
 	if len(order) == 0 {
 		return false
 	}
@@ -1676,6 +1705,7 @@ func (r *Root) followAnchors() {
 // window, or of a popup window. The frame has been painted by then, and
 // the Root is still usable; Run stops at the first such error.
 func (r *Root) Frame() error {
+	start := time.Now()
 	r.flushCommits()
 	r.syncFollow()
 	if red := r.ReducedMotion(); red != r.reducedLast {
@@ -1777,15 +1807,37 @@ func (r *Root) Frame() error {
 	r.lastRegion, r.lastRects = paint.bounds(), paint
 	r.dirty = false
 	r.damaged = nil
+	var err error
 	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
 		// In the host's pixels; changed itself stays in hist.
 		rs := make([]gfx.Rect, len(changed))
 		for i, c := range changed {
 			rs[i] = r.toHost(c)
 		}
-		return d.PresentDamage(rs...)
+		err = d.PresentDamage(rs...)
+	} else {
+		err = r.host.Present()
 	}
-	return r.host.Present()
+	if r.OnFrame != nil {
+		r.OnFrame(FrameInfo{Start: start, Duration: time.Since(start), Painted: append([]gfx.Rect(nil), dmg...)})
+	}
+	return err
+}
+
+// FrameInfo describes a frame the Root painted (Root.OnFrame).
+//
+// Experimental: new in 2.1.
+type FrameInfo struct {
+	// Start is when Frame began, and Duration how long it took up to
+	// presenting: posted functions, timers, animations, layout,
+	// painting and the host's Present.
+	Start    time.Time
+	Duration time.Duration
+	// Painted is what changed in the window and was painted again, in
+	// window coordinates (logical pixels). Parts repainted only because
+	// the host's buffer was older than the last frame, and areas a
+	// scroll moved by copying, are not in it.
+	Painted []gfx.Rect
 }
 
 // AgedHost hosts report how old their framebuffer's contents are

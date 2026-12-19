@@ -704,6 +704,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type FocusEvent](<#FocusEvent>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
+- [type FrameInfo](<#FrameInfo>)
 - [type GestureEvent](<#GestureEvent>)
 - [type Grid](<#Grid>)
   - [func Form(pairs ...any) \*Grid](<#Form>)
@@ -1040,6 +1041,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Dragging() \*Drag](<#Root.Dragging>)
   - [func (r \*Root) DropTarget() Widget](<#Root.DropTarget>)
   - [func (r \*Root) Focus() Widget](<#Root.Focus>)
+  - [func (r \*Root) FocusOrder() []Widget](<#Root.FocusOrder>)
   - [func (r \*Root) Frame() error](<#Root.Frame>)
   - [func (r \*Root) Go(ctx context.Context, fn TaskFunc, opt \*TaskOptions) \*Task](<#Root.Go>)
   - [func (r \*Root) Handle(ev window.Event)](<#Root.Handle>)
@@ -1577,6 +1579,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (v \*VolumeControl) SetVolume(vol float64)](<#VolumeControl.SetVolume>)
   - [func (v \*VolumeControl) Volume() float64](<#VolumeControl.Volume>)
 - [type Widget](<#Widget>)
+- [type WidgetInfo](<#WidgetInfo>)
+  - [func Inspect(w Widget) WidgetInfo](<#Inspect>)
 - [type Wizard](<#Wizard>)
   - [func NewWizard(pages ...WizardPage) \*Wizard](<#NewWizard>)
   - [func (w \*Wizard) Access(c \*AccessContext)](<#Wizard.Access>)
@@ -10136,6 +10140,28 @@ type FrameCopier interface {
 }
 ```
 
+<a name="FrameInfo"></a>
+## type FrameInfo
+
+FrameInfo describes a frame the Root painted (Root.OnFrame).
+
+Experimental: new in 2.1.
+
+```go
+type FrameInfo struct {
+    // Start is when Frame began, and Duration how long it took up to
+    // presenting: posted functions, timers, animations, layout,
+    // painting and the host's Present.
+    Start    time.Time
+    Duration time.Duration
+    // Painted is what changed in the window and was painted again, in
+    // window coordinates (logical pixels). Parts repainted only because
+    // the host's buffer was older than the last frame, and areas a
+    // scroll moved by copying, are not in it.
+    Painted []gfx.Rect
+}
+```
+
 <a name="GestureEvent"></a>
 ## type GestureEvent
 
@@ -11999,6 +12025,7 @@ type Layer struct {
     // Overlay layers take pointer input but leave the keyboard where it
     // is: Tab and Escape keep working on the layers below. Toasts and
     // floating tool panels use it. They are drawn inside the window.
+    // Pushing one leaves an open tooltip open.
     Overlay bool
     // contains filtered or unexported fields
 }
@@ -14784,6 +14811,13 @@ type Root struct {
     // events (the loop's wake-ups and the accessibility events an
     // Access posts) never reach it.
     OnEvent func(window.Event)
+    // OnFrame, if set, is told of each frame Frame paints in the window,
+    // after presenting it: for profilers and debugging tools such as
+    // widget/inspect. A tool that sets it keeps the old value and calls
+    // it too. Frames of popup windows are not reported.
+    //
+    // Experimental: new in 2.1.
+    OnFrame func(FrameInfo)
     // contains filtered or unexported fields
 }
 ```
@@ -15104,6 +15138,17 @@ func (r *Root) Focus() Widget
 ```
 
 Focus returns the focused widget, or nil.
+
+<a name="Root.FocusOrder"></a>
+### func (\*Root) FocusOrder
+
+```go
+func (r *Root) FocusOrder() []Widget
+```
+
+FocusOrder returns the widgets Tab moves the keyboard focus through, in order: the focusable widgets of the top layer that takes the keyboard (or of the content) in tree order, skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or the focused one, or its first). Debugging tools such as widget/inspect show it.
+
+Experimental: new in 2.1.
 
 <a name="Root.Frame"></a>
 ### func (\*Root) Frame
@@ -23387,6 +23432,42 @@ type Widget interface {
     Event(e Event) bool
 }
 ```
+
+<a name="WidgetInfo"></a>
+## type WidgetInfo
+
+WidgetInfo is what a debugging tool shows about a widget beyond its exported fields (Inspect).
+
+Experimental: new in 2.1.
+
+```go
+type WidgetInfo struct {
+    // Constraints are those of the widget's last Measure and Measured
+    // what it returned. MeasureValid is false when the widget was not
+    // measured since it or a child last asked for layout (Relayout).
+    Constraints  Constraints
+    Measured     Size
+    MeasureValid bool
+    // Access is the widget's own accessibility node, as Root.AccessTree
+    // builds it but with ID 0, no children and bounds in window
+    // coordinates. Its role is a11y.RoleNone when the widget has no
+    // node of its own (most containers). Virtual holds the nodes of the
+    // parts that are not widgets (menu items, list rows).
+    Access  a11y.Node
+    Virtual []a11y.Node
+}
+```
+
+<a name="Inspect"></a>
+### func Inspect
+
+```go
+func Inspect(w Widget) WidgetInfo
+```
+
+Inspect describes w for a debugging tool such as widget/inspect. Its accessibility node is only filled in while w is in a Root's tree, and building it does not disturb the Root's AccessTree. It matches the node AccessTree gives w except that a11y.Offscreen is never set: Inspect does not look at the clips of w's ancestors.
+
+Experimental: new in 2.1.
 
 <a name="Wizard"></a>
 ## type Wizard

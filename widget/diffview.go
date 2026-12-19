@@ -169,12 +169,15 @@ type diffHunk struct {
 type diffShown struct {
 	op           diff.Op
 	oldNo, newNo int
-	text         string // the line as given, with its line end
-	shown        string // without the line end, cut to DiffMaxLineBytes
-	words        [][2]int
-	wholeChange  bool // a replaced line with no words in common: tint it all
-	pair         int  // the index of the line it replaced or was replaced by, or -1
-	wordsDone    bool // words and wholeChange are known (lineWords)
+	// oldIdx and newIdx are the line's 0-based index in oldText and
+	// newText, the texts the stylers are told, or -1 for none.
+	oldIdx, newIdx int
+	text           string // the line as given, with its line end
+	shown          string // without the line end, cut to DiffMaxLineBytes
+	words          [][2]int
+	wholeChange    bool // a replaced line with no words in common: tint it all
+	pair           int  // the index of the line it replaced or was replaced by, or -1
+	wordsDone      bool // words and wholeChange are known (lineWords)
 }
 
 // diffKey names a line: its hunk and index there.
@@ -221,43 +224,19 @@ func (d *DiffView) SetTexts(oldText, newText string, opt *diff.UnifiedOptions) e
 	if err != nil {
 		return err
 	}
-	d.set(fp, oldText, newText)
+	d.set(fp, oldText, newText, false)
 	return nil
 }
 
 // SetPatch shows the hunks of fp, a patch of one file such as an entry
 // of diff.Parse's Patch.Files; nil shows nothing. The view keeps fp and
 // does not modify it; do not change it while it is shown. The stylers
-// are given each version rebuilt from the hunks, with blank lines for
-// the lines the patch leaves out. The selection is cleared and the view
-// scrolls to the top.
+// are given each version rebuilt from the hunks' lines only, with one
+// blank line where the patch leaves lines out (before a hunk that does
+// not follow on from the previous one), so the texts are no longer than
+// the patch. The selection is cleared and the view scrolls to the top.
 func (d *DiffView) SetPatch(fp *diff.FilePatch) {
-	var o, n strings.Builder
-	if fp != nil {
-		oi, ni := 1, 1 // next line number to write
-		for _, h := range fp.Hunks {
-			nl := h.Numbered()
-			for _, l := range nl {
-				if l.OldLine > 0 {
-					for ; oi < l.OldLine; oi++ {
-						o.WriteByte('\n')
-					}
-					o.WriteString(lineBody(l.Text))
-					o.WriteByte('\n')
-					oi++
-				}
-				if l.NewLine > 0 {
-					for ; ni < l.NewLine; ni++ {
-						n.WriteByte('\n')
-					}
-					n.WriteString(lineBody(l.Text))
-					n.WriteByte('\n')
-					ni++
-				}
-			}
-		}
-	}
-	d.set(fp, o.String(), n.String())
+	d.set(fp, "", "", true)
 }
 
 // lineBody returns line without its line end.
@@ -266,24 +245,50 @@ func lineBody(s string) string {
 	return strings.TrimSuffix(s, "\r")
 }
 
-func (d *DiffView) set(fp *diff.FilePatch, oldText, newText string) {
+// set shows fp. With patch false oldText and newText are the whole
+// texts fp was made from, and a line's index in them is its number
+// minus one. With patch true they are rebuilt from fp's hunk lines
+// (see SetPatch) and each line keeps its index in the rebuilt text, so
+// the texts stay as small as the patch whatever its line numbers.
+func (d *DiffView) set(fp *diff.FilePatch, oldText, newText string, patch bool) {
 	d.fp = fp
-	d.oldText, d.newText = oldText, newText
-	if d.oldSty != nil {
-		resetText(d.oldSty, oldText)
-	}
-	if d.newSty != nil {
-		resetText(d.newSty, newText)
-	}
 	d.hunks = nil
 	d.base = d.base[:0]
 	d.maxCols = 0
 	tw := d.tabWidth()
+	var o, n strings.Builder
+	oi, ni := 0, 0       // patch: lines written to o and n
+	oNext, nNext := 1, 1 // patch: the line number that follows on
 	if fp != nil {
 		for hi, h := range fp.Hunks {
 			dh := diffHunk{header: hunkHeader(h)}
 			for _, l := range h.Numbered() {
-				sh := diffShown{op: l.Op, oldNo: l.OldLine, newNo: l.NewLine, text: l.Text, shown: shownLine(l.Text), pair: -1}
+				sh := diffShown{op: l.Op, oldNo: l.OldLine, newNo: l.NewLine, text: l.Text, shown: shownLine(l.Text), pair: -1, oldIdx: -1, newIdx: -1}
+				switch {
+				case !patch:
+					sh.oldIdx, sh.newIdx = l.OldLine-1, l.NewLine-1
+				default:
+					if l.OldLine > 0 {
+						if l.OldLine != oNext {
+							o.WriteByte('\n') // lines left out
+							oi++
+						}
+						o.WriteString(lineBody(l.Text))
+						o.WriteByte('\n')
+						sh.oldIdx, oNext = oi, l.OldLine+1
+						oi++
+					}
+					if l.NewLine > 0 {
+						if l.NewLine != nNext {
+							n.WriteByte('\n')
+							ni++
+						}
+						n.WriteString(lineBody(l.Text))
+						n.WriteByte('\n')
+						sh.newIdx, nNext = ni, l.NewLine+1
+						ni++
+					}
+				}
 				dh.lines = append(dh.lines, sh)
 				d.maxCols = max(d.maxCols, columns(sh.shown, tw))
 			}
@@ -295,6 +300,16 @@ func (d *DiffView) set(fp *diff.FilePatch, oldText, newText string) {
 			d.hunks = append(d.hunks, dh)
 			d.pairLines(hi)
 		}
+	}
+	if patch {
+		oldText, newText = o.String(), n.String()
+	}
+	d.oldText, d.newText = oldText, newText
+	if d.oldSty != nil {
+		resetText(d.oldSty, oldText)
+	}
+	if d.newSty != nil {
+		resetText(d.newSty, newText)
 	}
 	clear(d.sel)
 	d.hasAnc = false
@@ -932,9 +947,9 @@ func (d *DiffView) lineRow(k diffKey) *codeRow {
 	}
 	l := d.hunks[k.h].lines[k.i]
 	var sty TextStyler
-	ln := l.newNo - 1
+	ln := l.newIdx
 	if l.op == diff.Delete {
-		sty, ln = d.oldSty, l.oldNo-1
+		sty, ln = d.oldSty, l.oldIdx
 	} else {
 		sty = d.newSty
 	}
@@ -1289,8 +1304,8 @@ func (d *DiffView) lastShownLines() [2]int {
 		for _, x := range [2]int{r.a, r.b} {
 			if x >= 0 {
 				l := d.hunks[r.hunk].lines[x]
-				out[0] = max(out[0], l.oldNo-1)
-				out[1] = max(out[1], l.newNo-1)
+				out[0] = max(out[0], l.oldIdx)
+				out[1] = max(out[1], l.newIdx)
 			}
 		}
 	}

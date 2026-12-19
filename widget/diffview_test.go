@@ -428,11 +428,12 @@ func TestDiffViewSetPatchStylers(t *testing.T) {
 	o, n := &diffViewStyler{}, &diffViewStyler{}
 	d.SetStylers(o, n)
 	d.SetPatch(p.Files[0])
-	// Each version rebuilt with the hunk's lines at their numbers.
-	if want := strings.Repeat("\n", 9) + "a\nb\nc\n"; o.text != want {
+	// Each version rebuilt from the hunk's lines, one blank line for
+	// the nine lines left out before it.
+	if want := "\na\nb\nc\n"; o.text != want {
 		t.Fatalf("old text = %q", o.text)
 	}
-	if want := strings.Repeat("\n", 9) + "a\nB\nc\n"; n.text != want {
+	if want := "\na\nB\nc\n"; n.text != want {
 		t.Fatalf("new text = %q", n.text)
 	}
 	if h := d.hunks[0].header; h != "@@ -10,3 +10,3 @@ func f()" {
@@ -440,7 +441,7 @@ func TestDiffViewSetPatchStylers(t *testing.T) {
 	}
 	r, host := newTestRoot(t, 500, 200, d)
 	r.Paint(host.Framebuffer())
-	if o.asked[10] != "b" || n.asked[10] != "B" || n.asked[9] != "a" {
+	if o.asked[2] != "b" || n.asked[2] != "B" || n.asked[1] != "a" {
 		t.Fatalf("asked old %v new %v", o.asked, n.asked)
 	}
 	d.SetSideBySide(true)
@@ -453,6 +454,55 @@ func TestDiffViewSetPatchStylers(t *testing.T) {
 	}
 	r.Layout()
 	r.Paint(host.Framebuffer())
+}
+
+// TestDiffPatchAlloc: the texts SetPatch builds for the stylers are as
+// small as the patch, whatever its line numbers (#317).
+func TestDiffPatchAlloc(t *testing.T) {
+	src := "--- a/f\n+++ b/f\n@@ -50000000 +50000000 @@\n-a\n+b\n"
+	p, err := diff.Parse([]byte(src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewDiffView()
+	d.SetPatch(p.Files[0])
+	if n := len(d.oldText) + len(d.newText); n > 1<<20 {
+		t.Fatalf("SetPatch keeps %d bytes for a %d byte patch", n, len(src))
+	}
+}
+
+// TestDiffViewSetPatchIndexes: with several hunks, lines that follow on
+// across hunks are not split, gaps become one blank line, and every
+// line is styled by its index in the rebuilt text (#317).
+func TestDiffViewSetPatchIndexes(t *testing.T) {
+	src := "--- a/f\n+++ b/f\n" +
+		"@@ -1,2 +1,2 @@\n x\n-y\n+Y\n" +
+		"@@ -3,1 +3,2 @@\n z\n+n\n" + // follows on: no blank line
+		"@@ -1000000,2 +1001,1 @@\n p\n-q\n"
+	p, err := diff.Parse([]byte(src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := NewDiffView()
+	o, n := &diffViewStyler{}, &diffViewStyler{}
+	d.SetStylers(o, n)
+	d.SetPatch(p.Files[0])
+	if want := "x\ny\nz\n\np\nq\n"; o.text != want {
+		t.Fatalf("old text = %q", o.text)
+	}
+	if want := "x\nY\nz\nn\n\np\n"; n.text != want {
+		t.Fatalf("new text = %q", n.text)
+	}
+	r, host := newTestRoot(t, 500, 400, d)
+	r.Paint(host.Framebuffer())
+	wantO := map[int]string{1: "y", 5: "q"}
+	wantN := map[int]string{0: "x", 1: "Y", 2: "z", 3: "n", 5: "p"}
+	if !reflect.DeepEqual(o.asked, wantO) || !reflect.DeepEqual(n.asked, wantN) {
+		t.Fatalf("asked old %v new %v", o.asked, n.asked)
+	}
+	if got := d.lastShownLines(); got != [2]int{5, 5} {
+		t.Fatalf("lastShownLines = %v", got)
+	}
 }
 
 func TestDiffViewLongLine(t *testing.T) {

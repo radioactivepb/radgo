@@ -8,9 +8,20 @@ import "git.radon.win/radon/radlib-go/v2/net/ssh"
 
 Package ssh is an SSH\-2 client (RFC 4251\-4254) with the algorithms current OpenSSH servers use, built only on the standard library.
 
+### Forwarding and jump hosts
+
+Client.Dial opens a TCP (or Unix socket) connection from the server ("ssh \-L"), Client.Listen asks the server to forward connections back ("ssh \-R"), and Client.DialClient reaches another SSH server through this one ("ssh \-J"). For a dynamic forward ("ssh \-D"), serve SOCKS5 with net/socks:
+
+```
+srv := &socks.Server{Dial: client.Dial}
+go srv.Serve(ln)
+```
+
+LoadConfig reads \~/.ssh/config (Host, HostName, User, Port, IdentityFile, ProxyJump, Include), and DialHost connects to a host through its ProxyJump chain as "ssh host" would.
+
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages"). Forwarding, DialClient, the config reader and DialHost are new in 2.1 and tested against an in\-process server only, not yet against OpenSSH.
 
 <details><summary>Example</summary>
 <p>
@@ -107,17 +118,27 @@ func main() {
   - [func (ch \*Channel) WriteContext(ctx context.Context, p []byte) (int, error)](<#Channel.WriteContext>)
 - [type Client](<#Client>)
   - [func Dial(ctx context.Context, network, addr string, cfg \*ClientConfig) (\*Client, error)](<#Dial>)
+  - [func DialHost(ctx context.Context, conf \*Config, host string, clientConfig func(HostConfig) (\*ClientConfig, error)) (\*Client, error)](<#DialHost>)
   - [func NewClient(conn net.Conn, addr string, cfg \*ClientConfig) (\*Client, error)](<#NewClient>)
   - [func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg \*ClientConfig) (\*Client, error)](<#NewClientContext>)
   - [func (c \*Client) Close() error](<#Client.Close>)
+  - [func (c \*Client) Dial(ctx context.Context, network, addr string) (net.Conn, error)](<#Client.Dial>)
+  - [func (c \*Client) DialClient(ctx context.Context, addr string, cfg \*ClientConfig) (\*Client, error)](<#Client.DialClient>)
   - [func (c \*Client) HostKey() []byte](<#Client.HostKey>)
   - [func (c \*Client) Info() HandshakeInfo](<#Client.Info>)
+  - [func (c \*Client) Listen(ctx context.Context, network, addr string) (net.Listener, error)](<#Client.Listen>)
   - [func (c \*Client) OpenSession() (\*Channel, error)](<#Client.OpenSession>)
   - [func (c \*Client) OpenSessionContext(ctx context.Context) (\*Channel, error)](<#Client.OpenSessionContext>)
 - [type ClientConfig](<#ClientConfig>)
+- [type Config](<#Config>)
+  - [func LoadConfig(path string) (\*Config, error)](<#LoadConfig>)
+  - [func ParseConfig(r io.Reader) (\*Config, error)](<#ParseConfig>)
+  - [func (c \*Config) Lookup(host string) HostConfig](<#Config.Lookup>)
 - [type DisconnectError](<#DisconnectError>)
   - [func (e \*DisconnectError) Error() string](<#DisconnectError.Error>)
 - [type HandshakeInfo](<#HandshakeInfo>)
+- [type HostConfig](<#HostConfig>)
+  - [func (h HostConfig) Addr() string](<#HostConfig.Addr>)
 - [type KeyMismatchError](<#KeyMismatchError>)
   - [func (e \*KeyMismatchError) Error() string](<#KeyMismatchError.Error>)
 - [type KeyUnknownError](<#KeyUnknownError>)
@@ -348,7 +369,7 @@ PublicKeysCallback authenticates with keys obtained lazily (e.g. from an agent).
 <a name="Channel"></a>
 ## type Channel
 
-Channel is a session channel.
+Channel is a session channel, or the channel under a forwarded connection (see Client.Dial and Client.Listen).
 
 ```go
 type Channel struct {
@@ -495,6 +516,76 @@ func Dial(ctx context.Context, network, addr string, cfg *ClientConfig) (*Client
 
 Dial connects to addr on the named network (such as "tcp") and calls NewClientContext with addr as the host name for host key checking. ctx bounds the connection and the handshake and authentication, not the Client afterwards. On error the connection is closed.
 
+<a name="DialHost"></a>
+### func DialHost
+
+```go
+func DialHost(ctx context.Context, conf *Config, host string, clientConfig func(HostConfig) (*ClientConfig, error)) (*Client, error)
+```
+
+DialHost connects to host as "ssh host" would with conf: it looks up HostName, Port, User and ProxyJump in conf, and goes through the jump hosts first, each looked up in conf as well (the first jump host's own ProxyJump is followed too, up to 8 hops). clientConfig is called for each hop with its HostConfig and returns the ClientConfig to use: the user (HostConfig.User, or the local user when ""), the keys from IdentityFiles and the host key check. ctx bounds the whole dial. Closing the returned Client also closes the jump\-host connections.
+
+<details><summary>Example</summary>
+<p>
+
+Connect to a host from \~/.ssh/config, through its ProxyJump hosts.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/ssh"
+)
+
+func main() {
+	home, _ := os.UserHomeDir()
+	conf, err := ssh.LoadConfig(filepath.Join(home, ".ssh", "config"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	kh, err := ssh.LoadKnownHosts(filepath.Join(home, ".ssh", "known_hosts"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	client, err := ssh.DialHost(ctx, conf, "prod-db", func(h ssh.HostConfig) (*ssh.ClientConfig, error) {
+		var signers []ssh.Signer
+		for _, f := range h.IdentityFiles {
+			pem, err := os.ReadFile(f)
+			if err != nil {
+				continue
+			}
+			if s, err := ssh.ParsePrivateKey(pem, nil); err == nil {
+				signers = append(signers, s)
+			}
+		}
+		user := h.User
+		if user == "" {
+			user = os.Getenv("USER")
+		}
+		return &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{ssh.PublicKeys(signers...)}, HostKeyCallback: kh.HostKeyCallback()}, nil
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+	fmt.Println(client.Info().ServerVersion)
+}
+```
+
+</p>
+</details>
+
 <a name="NewClient"></a>
 ### func NewClient
 
@@ -526,6 +617,79 @@ Close sends DISCONNECT and closes the connection. It returns nil when the connec
 
 Close does not wait for a write that is stalled (a peer that stopped reading): DISCONNECT is skipped while another write is in progress and is given one second otherwise, and closing the connection then makes the stalled write fail.
 
+A Client from DialHost also closes the jump\-host Clients it was reached through.
+
+<a name="Client.Dial"></a>
+### func (\*Client) Dial
+
+```go
+func (c *Client) Dial(ctx context.Context, network, addr string) (net.Conn, error)
+```
+
+Dial opens a connection to addr from the server, as "ssh \-L" does (RFC 4254 7.2 "direct\-tcpip"). network is "tcp", "tcp4" or "tcp6" (the server picks the address family; addr's host is resolved by the server), or "unix" for a socket path on the server ("direct\-streamlocal@openssh.com", OpenSSH 6.7 and later). ctx bounds the wait for the server's answer; it does not apply to the connection afterwards.
+
+The returned net.Conn carries the data over the SSH connection. Its deadlines work as for a TCP connection, CloseWrite sends EOF, and it fails when the Client does. Closing it does not close the Client.
+
+<details><summary>Example</summary>
+<p>
+
+Reach a database that only the server can see, as "ssh \-L" does.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/net/ssh"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	kh, err := ssh.LoadKnownHosts(filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	client, err := ssh.Dial(ctx, "tcp", "bastion.example.com:22", &ssh.ClientConfig{
+		User:            "me",
+		Auth:            []ssh.AuthMethod{ssh.Password("secret")},
+		HostKeyCallback: kh.HostKeyCallback(),
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer client.Close()
+	conn, err := client.Dial(ctx, "tcp", "db.internal:5432")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer conn.Close()
+	// Use conn like any TCP connection, for example with a database
+	// driver's dialer hook.
+	fmt.Fprintf(conn, "hello\n")
+}
+```
+
+</p>
+</details>
+
+<a name="Client.DialClient"></a>
+### func (\*Client) DialClient
+
+```go
+func (c *Client) DialClient(ctx context.Context, addr string, cfg *ClientConfig) (*Client, error)
+```
+
+DialClient connects to the SSH server at addr ("host:port") through c, as "ssh \-J" (ProxyJump) does, and runs the handshake and authentication with cfg over that connection; addr is the host name for host key checking. ctx bounds the dial, the handshake and the authentication. Closing the returned Client does not close c, and the returned Client fails when c does.
+
 <a name="Client.HostKey"></a>
 ### func (\*Client) HostKey
 
@@ -533,7 +697,7 @@ Close does not wait for a write that is stalled (a peer that stopped reading): D
 func (c *Client) HostKey() []byte
 ```
 
-HostKey returns the server's host key blob.
+HostKey returns the server's host key blob. It is the same for the whole connection (a re\-key with another host key fails), and the slice must not be modified.
 
 <a name="Client.Info"></a>
 ### func (\*Client) Info
@@ -542,7 +706,78 @@ HostKey returns the server's host key blob.
 func (c *Client) Info() HandshakeInfo
 ```
 
-Info returns the negotiated algorithms.
+Info returns the negotiated algorithms: those of the latest key exchange, so the result can change when the connection is re\-keyed. It is safe to call from any goroutine.
+
+<a name="Client.Listen"></a>
+### func (\*Client) Listen
+
+```go
+func (c *Client) Listen(ctx context.Context, network, addr string) (net.Listener, error)
+```
+
+Listen asks the server to listen on addr ("host:port") and forward the connections it accepts, as "ssh \-R" does (RFC 4254 7.1 "tcpip\-forward"). network must be "tcp", "tcp4" or "tcp6"; the server decides which addresses it binds, and its GatewayPorts setting may limit a non\-loopback host. Port 0 lets the server pick a port, which Addr then reports. ctx bounds the wait for the server's answer.
+
+Accept returns the forwarded connections; its RemoteAddr is the originator the server reports. Close cancels the forward and closes the connections not yet accepted. Up to 64 connections wait for Accept, each taking at most 64 KiB of data from the server until then; the server is told to refuse more.
+
+<details><summary>Example</summary>
+<p>
+
+Forward port 8080 on the server back to a local web server ("ssh \-R"), and serve a SOCKS5 proxy through the server ("ssh \-D").
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+
+	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radlib-go/v2/net/ssh"
+)
+
+func main() {
+	var client *ssh.Client // connected as in the Dial example
+	ctx := context.Background()
+	ln, err := client.Listen(ctx, "tcp", "localhost:8080")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			remote, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer remote.Close()
+				local, err := net.Dial("tcp", "127.0.0.1:3000")
+				if err != nil {
+					return
+				}
+				defer local.Close()
+				go io.Copy(local, remote)
+				io.Copy(remote, local)
+			}()
+		}
+	}()
+
+	socksLn, err := net.Listen("tcp", "127.0.0.1:1080")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer socksLn.Close()
+	srv := &socks.Server{Dial: client.Dial}
+	srv.Serve(socksLn)
+}
+```
+
+</p>
+</details>
 
 <a name="Client.OpenSession"></a>
 ### func (\*Client) OpenSession
@@ -585,6 +820,46 @@ type ClientConfig struct {
 }
 ```
 
+<a name="Config"></a>
+## type Config
+
+Config is a parsed OpenSSH client configuration file (ssh\_config(5), usually \~/.ssh/config). Look a host up with Lookup, or connect to it with DialHost.
+
+Only Host blocks and the keywords HostName, User, Port, IdentityFile, ProxyJump and Include are used; other keywords are skipped, and so are Match blocks (as if they never match). As in OpenSSH, the first value found for a keyword wins, except IdentityFile, which adds up. An Include inside a Host block applies only to that block's hosts, and the lines after it go on in that block.
+
+```go
+type Config struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="LoadConfig"></a>
+### func LoadConfig
+
+```go
+func LoadConfig(path string) (*Config, error)
+```
+
+LoadConfig reads the configuration file at path and the files its Include lines name. Relative Include paths are taken from the folder of path (OpenSSH takes them from \~/.ssh for the user's file), and "\~" is the home folder. A missing included file is skipped, as in OpenSSH.
+
+<a name="ParseConfig"></a>
+### func ParseConfig
+
+```go
+func ParseConfig(r io.Reader) (*Config, error)
+```
+
+ParseConfig reads a configuration from r. Include lines are skipped, since there is no file to resolve them against; LoadConfig follows them.
+
+<a name="Config.Lookup"></a>
+### func (\*Config) Lookup
+
+```go
+func (c *Config) Lookup(host string) HostConfig
+```
+
+Lookup returns the configuration for host, the name as typed after "ssh". Host patterns are matched case\-insensitively, with \* and ? and "\!" negation. A nil Config gives the defaults.
+
 <a name="DisconnectError"></a>
 ## type DisconnectError
 
@@ -617,6 +892,37 @@ type HandshakeInfo struct {
     ServerVersion                                  string
 }
 ```
+
+<a name="HostConfig"></a>
+## type HostConfig
+
+HostConfig is the configuration for one host, as Lookup resolves it.
+
+```go
+type HostConfig struct {
+    Host     string // the name looked up
+    HostName string // the real host name; Host when not set
+    User     string // "" when not set: the caller picks (usually the local user)
+    Port     int    // 22 when not set
+
+    // IdentityFiles are the private key files to try, in order, with "~"
+    // and the %d, %h, %p, %r, %u and %% tokens expanded.
+    IdentityFiles []string
+
+    // ProxyJump is the comma-separated list of jump hosts
+    // ("[user@]host[:port]"), or "" for a direct connection.
+    ProxyJump string
+}
+```
+
+<a name="HostConfig.Addr"></a>
+### func (HostConfig) Addr
+
+```go
+func (h HostConfig) Addr() string
+```
+
+Addr returns HostName and Port as "host:port".
 
 <a name="KeyMismatchError"></a>
 ## type KeyMismatchError

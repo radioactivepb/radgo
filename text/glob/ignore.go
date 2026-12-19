@@ -413,9 +413,10 @@ func (ig *Ignore) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 	return ig.walk(fsys, root, fn)
 }
 
-// QuoteIgnore returns an ignore-file line that matches exactly the path
-// p (relative to the ignore file's directory, slash-separated) and, if
-// isDir is true, only when p is a directory. The line is anchored with
+// QuoteIgnore returns an ignore-file line that matches the path p exactly,
+// unless p has a line break (see below). p is relative to the ignore
+// file's directory and slash-separated. If isDir is true, the line
+// matches only when p is a directory. The line is anchored with
 // a leading '/', has '*', '?', '[', '\' escaped and trailing spaces
 // escaped, and ends in '/' when isDir is true. A leading '#' or '!'
 // needs no escape after the anchoring '/'. Note that a line matching a

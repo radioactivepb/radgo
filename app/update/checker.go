@@ -123,7 +123,10 @@ type Checker struct {
 // the first time) and calls save, if not nil, with the new State after
 // every change. save must not call the Checker. For the rollback after
 // failed starts to work, save must have written the state when it
-// returns.
+// returns: with app/settings, call Store.Save after Store.Update (or
+// open the store with a negative SaveDelay), since Update alone saves
+// only after SaveDelay and a new version that crashes sooner would
+// never be counted. See the Checker example.
 func NewChecker(u *Updater, st State, save func(State) error) *Checker {
 	return &Checker{u: u, st: st, save: save, now: time.Now}
 }

@@ -390,6 +390,9 @@ func closeWindows(pid int) {
 // process that started at p.Start. The open handle keeps the PID from
 // being reused between the check and the action.
 func sendSignal(p Process, force bool) error {
+	if p.PID <= 0 { // the System Idle Process, or no process
+		return nil
+	}
 	h, err := openProcess(p.PID, processTerminate|processQueryLimitedInformation)
 	if err != nil {
 		if errors.Is(err, errorInvalidParameter) {
@@ -416,6 +419,9 @@ func sendSignal(p Process, force bool) error {
 }
 
 func signalCheck(p Process) error {
+	if p.PID <= 0 {
+		return fmt.Errorf("proc: signal %d: %w", p.PID, ErrNotFound)
+	}
 	h, err := openProcess(p.PID, processTerminate)
 	if err != nil {
 		if errors.Is(err, errorInvalidParameter) {
@@ -505,6 +511,10 @@ func (g *Group) jobPIDs() map[int]bool {
 	}
 	return nil
 }
+
+// reaped needs nothing on Windows: members come from the job object,
+// not from an ID that can be reused.
+func (g *Group) reaped() {}
 
 func (g *Group) members(list []Process) []Process {
 	in := g.jobPIDs()

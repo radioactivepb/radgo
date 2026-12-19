@@ -900,7 +900,9 @@ Tests never reach the desktop session. Every package whose tests can
 reach D-Bus runs them under `internal/testutil.IsolatedMain` (no
 session or system bus, display, accessibility bus or IBus daemon of the
 user's; `RADUI_E2E` keeps `DISPLAY` and `WAYLAND_DISPLAY` for the
-end-to-end tests), and tests that need a bus start a private one with
+end-to-end tests, a relative `WAYLAND_DISPLAY` turned into the socket's
+path in the old `XDG_RUNTIME_DIR`; tests that behave differently under
+sway ask the process behind that socket which compositor it is), and tests that need a bus start a private one with
 `testutil.StartBus`, which activates no services. A guard test in
 `internal/testutil` checks both.
 

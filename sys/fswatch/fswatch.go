@@ -363,7 +363,7 @@ func (w *Watcher) adopt(dir string) {
 	if w.be.add(dir) != nil {
 		return
 	}
-	entries, err := os.ReadDir(dir)
+	entries, err := readDir(dir)
 	if err != nil {
 		return
 	}

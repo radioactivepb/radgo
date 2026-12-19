@@ -114,6 +114,12 @@ func isolatedEnv(dir string) map[string]string {
 		// running daemon through an address file under it
 		// (ibus/bus/<machine-id>-<host>-<display>).
 		"XDG_CONFIG_HOME": filepath.Join(dir, "config"),
+		// Data folders too, so no test (a DocumentController adding to
+		// the recent-files list, say) writes the user's own files, as
+		// radlib sys/recent's tests do.
+		"XDG_DATA_HOME": filepath.Join(dir, "data"),
+		"APPDATA":       filepath.Join(dir, "data"),
+		"LOCALAPPDATA":  filepath.Join(dir, "data"),
 	}
 	for _, k := range sessionUnset {
 		if os.Getenv(E2EEnv) != "" && displayVars[k] {

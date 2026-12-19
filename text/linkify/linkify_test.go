@@ -116,13 +116,34 @@ func linkifyCheck(t *testing.T, s string, o *Options) {
 		if l.Start < prev || l.End <= l.Start || l.End > len(s) {
 			t.Fatalf("Find(%q, %+v): bad range %d..%d after %d", s, o, l.Start, l.End, prev)
 		}
-		if utf8.ValidString(s) && (!utf8.ValidString(s[l.Start:l.End])) {
-			t.Fatalf("Find(%q, %+v): range %d..%d splits a rune", s, o, l.Start, l.End)
+		if utf8.ValidString(s) && (!utf8.ValidString(s[l.Start:l.End]) || !utf8.ValidString(l.URL) ||
+			!utf8.RuneStart(s[l.Start]) || l.End < len(s) && !utf8.RuneStart(s[l.End])) {
+			t.Fatalf("Find(%q, %+v): link %d..%d (URL %q) splits a rune", s, o, l.Start, l.End, l.URL)
 		}
 		if l.Kind < URL || l.Kind > Email || l.URL == "" {
 			t.Fatalf("Find(%q, %+v): bad link %+v", s, o, l)
 		}
 		prev = l.End
+	}
+}
+
+// TestFindMidRune checks that a bare domain never starts inside a UTF-8
+// rune (#556): the start after "_" is a lead byte that is not a
+// boundary, and its continuation byte must not be a candidate at all.
+func TestFindMidRune(t *testing.T) {
+	cases := map[string]string{
+		"a_é.com":          "",
+		"see a_日本語.jp now": "",
+		"x_ü.de":           "",
+		"see é.com now":    "é.com=https://é.com",
+		"(日本語.jp)":         "日本語.jp=https://日本語.jp",
+	}
+	o := &Options{BareDomains: true}
+	for s, want := range cases {
+		linkifyCheck(t, s, o)
+		if got := linkifyShow(s, o); got != want {
+			t.Errorf("Find(%q) = %q, want %q", s, got, want)
+		}
 	}
 }
 
@@ -134,6 +155,7 @@ func FuzzFind(f *testing.F) {
 		"www.x.org/a)))", "xmpp:a@b.c/d@e.f.", "mailto:a@b.cd",
 		"https://[::1]/", "例え.jp/パス。", "www._www._www._", "a@b@c.d",
 		"http://http://x.y", "www.a.co&amp;", "\xff\xfewww.a.b",
+		"a_é.com", "see a_日本語.jp now", "x_ü.de",
 	} {
 		f.Add(s)
 	}

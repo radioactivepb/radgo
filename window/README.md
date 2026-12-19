@@ -259,6 +259,7 @@ func main() {
   - [func (w \*Window) NewPopup(o PopupOptions) (\*Window, error)](<#Window.NewPopup>)
   - [func (w \*Window) Parent() \*Window](<#Window.Parent>)
   - [func (w \*Window) PointerLocked() bool](<#Window.PointerLocked>)
+  - [func (w \*Window) PortalHandle() string](<#Window.PortalHandle>)
   - [func (w \*Window) Position() (x, y int)](<#Window.Position>)
   - [func (w \*Window) Present() error](<#Window.Present>)
   - [func (w \*Window) PresentDamage(rs ...gfx.Rect) error](<#Window.PresentDamage>)
@@ -2752,6 +2753,17 @@ func (w *Window) PointerLocked() bool
 ```
 
 PointerLocked reports whether the window's pointer lock holds now (between the PointerLockEvents that say it began and ended).
+
+<a name="Window.PortalHandle"></a>
+### func (\*Window) PortalHandle
+
+```go
+func (w *Window) PortalHandle() string
+```
+
+PortalHandle names the window to the XDG desktop portal, as the parent window of a portal dialog (radlib's sys/portal takes it as parent): "x11:" and the window id in hexadecimal on X11, "wayland:" and an xdg\-foreign handle on Wayland. For a popup it names the top\-level window. It is "" on Windows and macOS, once the window is closed, for a hidden window on Wayland, and when the compositor can't export windows; a portal opens its dialog on its own then.
+
+Call it on the UI goroutine. On Wayland the first call exports the window and waits for the compositor's answer; later calls return the same handle, which stays valid while the window is open.
 
 <a name="Window.Position"></a>
 ### func (\*Window) Position

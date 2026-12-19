@@ -34,7 +34,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"sort"
 	"strings"
 
@@ -42,7 +41,7 @@ import (
 	"git.radon.win/radon/radui-go/v2/gfx"
 	"git.radon.win/radon/radui-go/v2/gfx/pdfcanvas"
 	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radui-go/v2/widget/internal/pagelayout"
 )
 
 // Options configure Write. The zero value prints on A4 with 54 pt
@@ -115,18 +114,8 @@ func Write(w io.Writer, content widget.Widget, opt *Options) error {
 	cw, ch := areaW/o.Scale, areaH/o.Scale // content area in widget units
 
 	// Lay the content out at the page width and its natural height.
-	h := &host{w: int(math.Floor(cw)), h: 1, scale: o.Scale * o.Resolution}
-	root := widget.NewRoot(h, th)
-	root.FollowSystem = false
-	root.NativePopups = false
-	root.SetContent(content)
-	root.Layout()
-	size := widget.MeasureChild(content, widget.Constraints{MinW: float64(h.w), MaxW: float64(h.w), MaxH: widget.Inf})
-	h.h = max(1, int(math.Ceil(size.H)))
-	root.Layout()
-	total := float64(h.h)
-
-	breaks := pageBreaks(content, total, ch)
+	pg := pagelayout.Lay(content, th, cw, ch, o.Scale*o.Resolution)
+	breaks := pg.Breaks
 	pw := pdf.NewWriter(w, &pdf.WriterOptions{Info: o.Info})
 	doc := pdfcanvas.NewDocument(pw)
 	k := o.Scale * o.Resolution
@@ -138,7 +127,7 @@ func Write(w io.Writer, content widget.Widget, opt *Options) error {
 		c := doc.NewCanvas(page, &pdfcanvas.Options{Resolution: o.Resolution,
 			Origin: gfx.Point{X: o.Margin, Y: o.Margin}, Width: areaW, Height: areaH})
 		c.SetTransform(gfx.Translate(0, -top).Then(gfx.Scale(k, k)))
-		root.PaintContent(c, gfx.Rect{X: 0, Y: top, W: float64(h.w), H: bottom - top})
+		pg.Root.PaintContent(c, pg.View(i))
 		links(page, content, top, bottom, o)
 	}
 	if !o.NoOutline {
@@ -153,106 +142,6 @@ func Write(w io.Writer, content widget.Widget, opt *Options) error {
 		}
 	}
 	return pw.Close()
-}
-
-// leaf is a widget pages must not cut through, except at its inner
-// breaks (between lines of text).
-type leaf struct {
-	top, bottom float64
-	inner       []float64
-	heading     bool
-}
-
-// pageBreaks returns the page boundaries, from 0 to total, for pages
-// pageH high.
-func pageBreaks(content widget.Widget, total, pageH float64) []float64 {
-	var leaves []leaf
-	widget.Walk(content, func(w widget.Widget) bool {
-		b := w.WidgetBase()
-		if b.Hidden() {
-			return false
-		}
-		r := b.WindowRect()
-		if len(b.Children()) > 0 && !isText(w) {
-			return true
-		}
-		lf := leaf{top: r.Y, bottom: r.Y + r.H}
-		if t, ok := w.(*widget.RichText); ok {
-			// Keep at least two lines together on each side of a break
-			// (no widows or orphans).
-			if lb := t.LineBreaks(); len(lb) >= 3 {
-				for _, y := range lb[1 : len(lb)-1] {
-					lf.inner = append(lf.inner, r.Y+y)
-				}
-			}
-			lf.heading = t.HeadingLevel > 0
-		}
-		leaves = append(leaves, lf)
-		return false
-	})
-	// Candidates: the edges of leaves and their inner breaks.
-	var cands []float64
-	for _, l := range leaves {
-		cands = append(cands, l.top, l.bottom)
-		cands = append(cands, l.inner...)
-	}
-	sort.Float64s(cands)
-	safe := func(y float64) bool {
-		for _, l := range leaves {
-			if l.top < y-0.5 && y+0.5 < l.bottom {
-				in := false
-				for _, v := range l.inner {
-					if math.Abs(v-y) < 0.5 {
-						in = true
-						break
-					}
-				}
-				if !in {
-					return false
-				}
-			}
-		}
-		return true
-	}
-	// headingAbove reports a heading ending just above y, which should
-	// not be left at the bottom of a page.
-	headingAbove := func(y float64) (float64, bool) {
-		best, ok := 0.0, false
-		for _, l := range leaves {
-			if l.heading && l.bottom <= y+0.5 && y-l.bottom < 24 && (!ok || l.top > best) {
-				best, ok = l.top, true
-			}
-		}
-		return best, ok
-	}
-	breaks := []float64{0}
-	top := 0.0
-	for total-top > pageH+0.5 {
-		limit := top + pageH
-		best := -1.0
-		i := sort.SearchFloat64s(cands, limit+0.001) - 1
-		for ; i >= 0 && cands[i] > top+1; i-- {
-			if safe(cands[i]) {
-				best = cands[i]
-				break
-			}
-		}
-		if best < 0 {
-			best = limit // a single thing taller than a page: cut it
-		} else if hy, ok := headingAbove(best); ok && hy > top+pageH*0.3 {
-			best = hy
-		}
-		breaks = append(breaks, best)
-		top = best
-	}
-	return append(breaks, total)
-}
-
-// isText reports widgets drawn as one block of text even when they have
-// children.
-func isText(w widget.Widget) bool {
-	_, ok := w.(*widget.RichText)
-	return ok
 }
 
 // links adds link annotations for the RichText links on the page.
@@ -360,22 +249,3 @@ func number(pw *pdf.Writer, page *pdf.Canvas, n, pages int, o Options) {
 	page.SetFillColor(gfx.RGB(120, 120, 120))
 	page.Text(f, size, (o.Size.Width-wd)/2, y, s)
 }
-
-// host is the offscreen window the content is laid out in.
-type host struct {
-	w, h  int
-	scale float64
-	fb    *gfx.Surface
-}
-
-func (h *host) Size() (int, int) { return h.w, h.h }
-func (h *host) Scale() float64   { return h.scale }
-func (h *host) Framebuffer() *gfx.Surface {
-	if h.fb == nil {
-		h.fb = gfx.NewSurface(1, 1)
-	}
-	return h.fb
-}
-func (h *host) Present() error          { return nil }
-func (h *host) FramePending() bool      { return false }
-func (h *host) SetCursor(window.Cursor) {}

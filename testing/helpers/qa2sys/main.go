@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,7 +69,7 @@ func main() {
 	case "keyring":
 		doKeyring()
 	case "keyring-leftovers":
-		doKeyringLeftovers()
+		doKeyringLeftovers(args)
 	default:
 		if f := extra[cmd]; f != nil {
 			f(args)
@@ -298,7 +299,14 @@ func doKeyring() {
 // doKeyringLeftovers lists items that a smoke run could have left behind:
 // this helper's own item and the items of the keyring tests (TestLive and
 // TestKeychain name their services radlib-test-... and radlib-keyring-test-...).
-func doKeyringLeftovers() {
+// With -since UNIX (seconds), test items made before that moment are old
+// leftovers from an earlier run: they are listed as "old:" and do not fail
+// the check. -delete-old removes those old items.
+func doKeyringLeftovers(args []string) {
+	fs := flag.NewFlagSet("keyring-leftovers", flag.ExitOnError)
+	since := fs.Int64("since", 0, "unix seconds: test items made before this are old leftovers")
+	delOld := fs.Bool("delete-old", false, "remove the old leftovers")
+	fs.Parse(args)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	kr, err := keyring.Open(ctx, nil)
@@ -314,17 +322,57 @@ func doKeyringLeftovers() {
 		result("NOTRUN", "listing all items failed: %v", err)
 		return
 	}
-	n := 0
+	n, old := 0, 0
+	oldSvcs := map[string]bool{}
 	for _, it := range items {
 		svc := it.Attributes["service"]
-		if svc == krService || strings.HasPrefix(svc, "radlib-test-") || strings.HasPrefix(svc, "radlib-keyring-test-") {
-			fmt.Printf("leftover: service=%q label=%q\n", svc, it.Label)
-			n++
+		if svc != krService && !strings.HasPrefix(svc, "radlib-test-") && !strings.HasPrefix(svc, "radlib-keyring-test-") {
+			continue
+		}
+		made := itemMade(it, svc)
+		if *since > 0 && !made.IsZero() && made.Unix() < *since {
+			fmt.Printf("old: service=%q label=%q made %s\n", svc, it.Label, made.Local().Format("2006-01-02 15:04"))
+			old++
+			oldSvcs[svc] = true
+			continue
+		}
+		fmt.Printf("leftover: service=%q label=%q\n", svc, it.Label)
+		n++
+	}
+	if *delOld {
+		for svc := range oldSvcs {
+			if _, err := kr.Delete(ctx, map[string]string{"service": svc}); err != nil {
+				fmt.Printf("delete %q: %v\n", svc, err)
+				n++
+			} else {
+				fmt.Printf("deleted old: service=%q\n", svc)
+			}
+		}
+	}
+	oldNote := ""
+	if old > 0 {
+		oldNote = fmt.Sprintf("; %d old test item(s) from an earlier run (not this one)", old)
+		if *delOld {
+			oldNote += ", removed"
 		}
 	}
 	if n > 0 {
-		result("FAIL", "%d test item(s) left in the keyring (listed above)", n)
+		result("FAIL", "%d test item(s) left in the keyring (listed above)%s", n, oldNote)
 		return
 	}
-	result("PASS", "no test items among %d keyring items", len(items))
+	result("PASS", "no test items left by this run among %d keyring items%s", len(items), oldNote)
+}
+
+// itemMade is when a keyring item was made: its Created time, or else
+// the UnixNano stamp TestLive puts at the end of its service name.
+func itemMade(it keyring.Item, svc string) time.Time {
+	if !it.Created.IsZero() {
+		return it.Created
+	}
+	if i := strings.LastIndexByte(svc, '-'); i >= 0 {
+		if ns, err := strconv.ParseInt(svc[i+1:], 10, 64); err == nil && ns > 1e18 {
+			return time.Unix(0, ns)
+		}
+	}
+	return time.Time{}
 }

@@ -156,7 +156,7 @@
 // edge of their title and submenus open to the left (a Layer's Side is
 // mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes,
 // Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
-// SplitButton arrows, SearchField, SpinBox, ProgressBar, Breadcrumb,
+// SplitButton arrows, SearchField, SpinBox, ComboBox, ProgressBar, Breadcrumb,
 // Chip, Badge, SegmentedControl, Avatar's status dot, NavView's
 // sidebar, PageStack's back arrow and Wizard's steps are mirrored
 // too. Scroll bars are at the left, and a
@@ -166,9 +166,11 @@
 // right to left there. List rows, Table columns, Tree indents and
 // GridView rows start at the right (Left expands a Tree node), a
 // Slider's Min is at the right (pin a media position to DirLTR; SeekBar
-// and TransportControls pin themselves), and Calendar and DatePicker
-// follow the layout direction, not the locale. A ZoomView's picture is
-// not mirrored; its Home and End go to the start and end corners. A SpinBox with
+// and TransportControls pin themselves), and Calendar, DatePicker and
+// TimePicker follow the layout direction, not the locale (a
+// TimePicker's fields follow the locale's order and digits). A
+// ZoomView's picture is not mirrored; its Home and End go to the start
+// and end corners. A SpinBox with
 // LocaleFormat set shows and reads numbers in the locale's digits,
 // separators and sign placement (SpinBox.Locale or the Root's locale),
 // still accepting plain ASCII input. Pictures and icons move
@@ -334,7 +336,8 @@
 // Slider.BindValue, SpinBox.BindValue, TextField.BindText,
 // TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem,
 // SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected,
-// Calendar.BindSelected, DatePicker.BindSelected, ColorPicker.BindColor,
+// Calendar.BindSelected, DatePicker.BindSelected, TimePicker.BindTime,
+// ComboBox.BindText, ColorPicker.BindColor,
 // ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition,
 // VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying,
 // Action.BindChecked, ListOf.BindItems, and Label.BindText one way),

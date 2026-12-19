@@ -1,6 +1,9 @@
 package window
 
-import "git.radon.win/radon/radui-go/v2/gfx"
+import (
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/screenpos"
+)
 
 // Top-level window position on the desktop.
 //
@@ -59,25 +62,67 @@ func (w *Window) ScreenPosition() (x, y int, ok bool) {
 // fullscreen or minimized, coordinates beyond ±16384, and on Wayland,
 // where window placement is up to the compositor alone.
 //
+// On Windows, monitors of different scales have logical Bounds that can
+// overlap or leave gaps; x, y is converted with the scale of the monitor
+// the window is on now when that monitor's Bounds hold it, else with the
+// first monitor's whose Bounds do.
+//
 // Package widget's StateKeeper uses it to put a window back where it
-// was; most apps should leave window placement to the desktop.
+// was, naming the monitor; most apps should leave window placement to
+// the desktop.
 //
 // Experimental: see ScreenPosition.
 func (w *Window) SetScreenPosition(x, y int) bool {
-	if w.closed || w.parent != nil || w.hidden || w.be == nil {
+	sp := w.screenPositionerFor(x, y)
+	return sp != nil && sp.setScreenPosition(x, y)
+}
+
+// setScreenPositionOn is SetScreenPosition for a position meant to be on
+// monitor m (one of App.Monitors). On Windows, where each monitor's
+// Bounds are its device pixels divided by its own scale, the logical
+// rectangles of monitors with different scales can overlap or leave
+// gaps, so x, y alone may name a point on the wrong monitor; m says
+// which scale to convert with. Elsewhere it is SetScreenPosition.
+// Package widget's StateKeeper calls it through internal/screenpos.
+func (w *Window) setScreenPositionOn(x, y int, m Monitor) bool {
+	sp := w.screenPositionerFor(x, y)
+	if sp == nil {
 		return false
 	}
-	if st := w.state; st.Maximized || st.Fullscreen || st.Minimized {
-		return false
-	}
-	if x < -maxScreenCoord || x > maxScreenCoord || y < -maxScreenCoord || y > maxScreenCoord {
-		return false
-	}
-	sp, has := w.be.(screenPositioner)
-	if !has {
-		return false
+	if mp, ok := sp.(monitorPositioner); ok {
+		return mp.setScreenPositionOn(x, y, m)
 	}
 	return sp.setScreenPosition(x, y)
+}
+
+// screenPositionerFor returns w's backend as a screenPositioner when
+// SetScreenPosition may move w to x, y, else nil.
+func (w *Window) screenPositionerFor(x, y int) screenPositioner {
+	if w.closed || w.parent != nil || w.hidden || w.be == nil {
+		return nil
+	}
+	if st := w.state; st.Maximized || st.Fullscreen || st.Minimized {
+		return nil
+	}
+	if x < -maxScreenCoord || x > maxScreenCoord || y < -maxScreenCoord || y > maxScreenCoord {
+		return nil
+	}
+	sp, _ := w.be.(screenPositioner)
+	return sp
+}
+
+// monitorPositioner is a screenPositioner whose logical coordinates
+// depend on the monitor they are on (Windows).
+type monitorPositioner interface {
+	setScreenPositionOn(x, y int, m Monitor) bool
+}
+
+func init() {
+	screenpos.SetOn = func(w, m any, x, y int) bool {
+		win, ok := w.(*Window)
+		mon, ok2 := m.(Monitor)
+		return ok && ok2 && win.setScreenPositionOn(x, y, mon)
+	}
 }
 
 // rectHolds reports whether x, y lies in r, its right and bottom edges

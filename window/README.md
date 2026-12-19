@@ -2619,7 +2619,9 @@ func (w *Window) SetScreenPosition(x, y int) bool
 
 SetScreenPosition asks for the top left of a top\-level window's frame to move to x, y in the coordinates ScreenPosition uses. It is a request: the window manager may place the window elsewhere or keep it on screen. It returns false, doing nothing, for a popup (see Reposition), a closed or hidden window, a window that is maximized, fullscreen or minimized, coordinates beyond ±16384, and on Wayland, where window placement is up to the compositor alone.
 
-Package widget's StateKeeper uses it to put a window back where it was; most apps should leave window placement to the desktop.
+On Windows, monitors of different scales have logical Bounds that can overlap or leave gaps; x, y is converted with the scale of the monitor the window is on now when that monitor's Bounds hold it, else with the first monitor's whose Bounds do.
+
+Package widget's StateKeeper uses it to put a window back where it was, naming the monitor; most apps should leave window placement to the desktop.
 
 Experimental: see ScreenPosition.
 

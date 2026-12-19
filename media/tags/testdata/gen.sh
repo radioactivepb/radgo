@@ -25,6 +25,9 @@ meta t.oga ffmpeg -loglevel error -y $SRC -c:a flac
 meta t.opus ffmpeg -loglevel error -y $SRC48 -c:a libopus -b:a 16k
 meta t.m4a ffmpeg -loglevel error -y $SRC -i cover.png -map 0:a -map 1 -c:a aac -b:a 32k -ac 1 -c:v png \
 	-disposition:v attached_pic
+# moov ahead of mdat, as for streaming.
+ffmpeg -loglevel error -y $SRC -c:a aac -b:a 32k -ac 1 -movflags +faststart -metadata title=Fast \
+	-metadata artist=Artist -metadata track=2/9 fast.m4a
 meta t.mka ffmpeg -loglevel error -y $SRC48 -c:a libopus -b:a 16k -attach cover.png \
 	-metadata:s:t mimetype=image/png -metadata:s:t filename=cover.png
 # The reference values the tests compare against.

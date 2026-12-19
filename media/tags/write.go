@@ -148,15 +148,35 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 //     through; none is added.
 //   - FLAC: the Vorbis comments and PICTURE blocks. An ID3v2 tag in
 //     front of the stream is updated to match too.
+//   - Ogg Vorbis, Opus and FLAC (the stream Read uses): the comment
+//     header, re-paged with the header packets after it. Pictures go
+//     into METADATA_BLOCK_PICTURE comments (Vorbis, Opus) or PICTURE
+//     packets (FLAC); the Vorbis setup header and other FLAC blocks
+//     are kept. When the header takes a different number of pages,
+//     the stream's later pages are renumbered and their CRCs
+//     rewritten; other streams' pages are not touched. Padding is the
+//     zero bytes after the Opus comments or a FLAC PADDING packet;
+//     Vorbis has none. A stream whose comment header shares a page
+//     with other data gives ErrWriteUnsupported.
+//   - MP4 and M4A: the moov/udta/meta/ilst items, added if missing,
+//     with a free box after ilst as padding. When moov changes size, a
+//     free box right after it takes up the change if it can; otherwise
+//     the chunk offsets (stco, co64) of every track are moved with the
+//     media data. Items Read made no Field of are kept as they are; a
+//     "covr" item holds the pictures, which lose their Type and
+//     Description. The whole moov box is loaded, counted against
+//     WriteOptions.Limits. Fragmented files (moof, mvex) give
+//     ErrWriteUnsupported, as does a chunk offset that would pass
+//     4 GiB in an stco box.
 //   - Other files Read knows only by their tags: the ID3v2, APEv2 and
 //     ID3v1 tags they have; at least one of the first two.
 //
-// Ogg, MP4 and Matroska files give ErrWriteUnsupported.
+// Matroska files give ErrWriteUnsupported.
 //
 // The raw values in t.Fields carry over: each tag gets the values whose
 // Field.Source is that tag (any ID3v2 version counts for ID3v2), and
-// the main tag (ID3v2, Vorbis comments, or APEv2 when there is no
-// ID3v2) also gets those with an empty Source, so a caller adds a
+// the main tag (ID3v2, Vorbis comments, MP4 ilst, or APEv2 when there
+// is no ID3v2) also gets those with an empty Source, so a caller adds a
 // value with a key in that tag's own naming (see Field.Key). Where a
 // summary field differs from what those raw values give, the raw values
 // behind it are replaced by the summary value under the tag's usual
@@ -168,7 +188,11 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 // discarded when the tag changes, and all of them when an ID3v2.2 tag
 // is upgraded), other FLAC metadata blocks, binary APEv2 items. The
 // Vorbis vendor string is kept. ReplayGain is written as REPLAYGAIN_
-// values, gains rounded to 0.01 dB and peaks to 6 decimals.
+// values (MP4: "----:com.apple.iTunes:REPLAYGAIN_" items), gains
+// rounded to 0.01 dB and peaks to 6 decimals. MP4 keys are the item
+// types as Read gives them ("©nam", "trkn", "----:mean:name"); the
+// integer items Read gives as numbers (tmpo, cpil and the like) are
+// written back as integers, other values as UTF-8 text.
 //
 // Each format's own limits apply. ID3v2.3 has one value per frame, so
 // several are joined with "; ". Its date frames hold a year (TYER), a
@@ -211,6 +235,8 @@ func Write(w io.Writer, r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) e
 type layout struct {
 	id3         *id3Layout
 	flac        *flacLayout
+	ogg         *oggLayout
+	mp4         *mp4Layout
 	ape         *apeLayout
 	v1          int64 // offset of the ID3v1 tag, -1 if none
 	vendor      string
@@ -271,9 +297,14 @@ type edit struct {
 type plan struct {
 	size  int64
 	edits []edit
+	// renum, if set, renumbers the Ogg pages after the last edit.
+	renum *oggRenum
 }
 
 func (p *plan) inPlace() bool {
+	if p.renum != nil {
+		return false
+	}
 	for _, e := range p.edits {
 		if int64(len(e.data)) != e.n {
 			return false
@@ -299,18 +330,8 @@ func (p *plan) unchanged(r io.ReaderAt) (bool, error) {
 
 func (p *plan) writeTo(w io.Writer, r io.ReaderAt) error {
 	var pos int64
-	cp := func(end int64) error {
-		if end <= pos {
-			return nil
-		}
-		n, err := io.Copy(w, io.NewSectionReader(r, pos, end-pos))
-		if err == nil && n != end-pos {
-			err = fmt.Errorf("%w: file shorter than its size", ErrFormat)
-		}
-		return err
-	}
 	for _, e := range p.edits {
-		if err := cp(e.off); err != nil {
+		if err := copyRange(w, r, pos, e.off); err != nil {
 			return err
 		}
 		if _, err := w.Write(e.data); err != nil {
@@ -318,7 +339,25 @@ func (p *plan) writeTo(w io.Writer, r io.ReaderAt) error {
 		}
 		pos = e.off + e.n
 	}
-	return cp(p.size)
+	if p.renum != nil {
+		if err := copyRange(w, r, pos, p.renum.from); err != nil {
+			return err
+		}
+		return p.renum.copy(w, r, p.size)
+	}
+	return copyRange(w, r, pos, p.size)
+}
+
+// copyRange copies r[from:to) to w.
+func copyRange(w io.Writer, r io.ReaderAt, from, to int64) error {
+	if to <= from {
+		return nil
+	}
+	n, err := io.Copy(w, io.NewSectionReader(r, from, to-from))
+	if err == nil && n != to-from {
+		err = fmt.Errorf("%w: file shorter than its size", ErrFormat)
+	}
+	return err
 }
 
 // writer builds the new tags of one file.
@@ -383,7 +422,7 @@ func makePlan(r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) (*plan, err
 		return nil, fmt.Errorf("%w: ID3v2 tag with frames that cannot be parsed", ErrFormat)
 	case lay.ape != nil && !lay.ape.clean:
 		return nil, fmt.Errorf("%w: APEv2 tag with items that cannot be parsed", ErrFormat)
-	case s.format == FormatFLAC && lay.vorbisBad:
+	case (s.format == FormatFLAC || s.format == FormatOgg) && lay.vorbisBad:
 		return nil, fmt.Errorf("%w: Vorbis comments that cannot be parsed", ErrFormat)
 	}
 	switch s.format {
@@ -398,6 +437,21 @@ func makePlan(r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) (*plan, err
 			}
 		}
 		if err := add(w.flac()); err != nil {
+			return nil, err
+		}
+	case FormatOgg:
+		edits, renum, err := w.ogg()
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range edits {
+			if err := add(e, nil); err != nil {
+				return nil, err
+			}
+		}
+		pl.renum = renum
+	case FormatMP4:
+		if err := add(w.mp4()); err != nil {
 			return nil, err
 		}
 	case "":

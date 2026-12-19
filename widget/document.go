@@ -78,6 +78,9 @@ type DocumentOptions struct {
 // SingleInstance) and, on macOS, from an assoc.Receiver polled in
 // AppOptions.OnTick: pass them to HandleArgs or OpenPath.
 //
+// The window shows the modified state only in its title; the macOS
+// close button's edited dot is not set.
+//
 // Use it on the UI goroutine. Make one with NewDocumentController; the
 // zero DocumentController is not usable.
 type DocumentController struct {

@@ -74,7 +74,8 @@ const findRefreshDelay = 150 * time.Millisecond
 // at each step; it stops at FindCountLimit. Counting and Find read a
 // CodeEditor's text a line at a time without copying it, so a bar over
 // a 10 MB file stays usable while typing (see CodeEditor.Find); the
-// other targets are searched as one string.
+// other targets are searched as one string. The count is a plain label:
+// it is not announced to screen readers when it changes.
 //
 // Make one with NewFindBar; the zero FindBar is not usable.
 type FindBar struct {

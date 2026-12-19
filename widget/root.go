@@ -491,6 +491,7 @@ func (r *Root) Close() {
 func (r *Root) closeRefused() {
 	if r.app != nil {
 		r.app.set.quitAsked = false
+		r.app.set.refused = true
 	}
 }
 

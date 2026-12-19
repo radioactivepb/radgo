@@ -136,7 +136,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 			}
 			switch e := ev.(type) {
 			case window.QuitEvent:
-				s.quitAsked = true
+				s.quitAsked = !s.refused // a refusal in this turn already called it off
 			case window.ReopenEvent:
 				if s.onReopen != nil {
 					s.onReopen(e)

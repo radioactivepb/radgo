@@ -10,6 +10,21 @@ Package updateprompt is the ready\-made user interface for updates found by radl
 
 It is a separate package so that widget does not depend on app/update.
 
+With an update.Checker, which keeps its State in the program's settings, Watch runs the scheduled checks and offers what they find, the user's Skip and Later go to the Checker, Install keeps the previous copy for a rollback, and WhatsNew shows the installed release's notes after the restart:
+
+```
+trial := checker.State().Trial // before Start, which may clear it
+if errors.Is(checker.Start(), update.ErrRolledBack) {
+	update.Restart() // into the previous version
+}
+// ... on the UI goroutine, once the window is up:
+checker.Healthy()
+updateprompt.WhatsNew(root, trial, updater.Version, nil)
+updateprompt.Watch(ctx, root, checker, nil, nil)
+```
+
+Without a Checker, check with Updater.Check and offer the release with New:
+
 ```
 rel, err := updater.Check(ctx) // off the UI goroutine
 // ... then on the UI goroutine (Root.Post):
@@ -23,13 +38,13 @@ if err == nil && rel != nil && rel.Version != settings.SkippedVersion {
 
 The Flow moves through the States Available, Downloading, Ready and Failed, and to Dismissed when the user picks Skip or Later. Install downloads, verifies and applies the release with Release.Install (through Root.Go, so the window stays responsive and the download is cancelled when the window closes); Restart then calls update.Restart, which replaces the process. Close files and single\-instance locks first: set Options.Restart to do that and then call update.Restart.
 
-Checking on a schedule and remembering a skipped version are the app's: Flow reports the choice through OnSkip and OnLater.
+The user's choices are reported to Options.Checker and through OnSkip and OnLater only when the user makes them (a button, Escape, the banner's close button); the Flow's Skip and Later methods, called by the program, dismiss the flow without reporting.
 
-All methods and callbacks run on the UI goroutine.
+All methods and callbacks run on the UI goroutine, except Watch's checks.
 
 ### Status
 
-Experimental: new in 2.1, the API may change before it is marked stable. The flow is tested with a stand\-in for Release.Install; the real download, the swap and Restart are app/update's and are not exercised here. Screen reader output for the dialogs and the banner is Dialog's and Banner's.
+Experimental: new in 2.1, the API may change before it is marked stable. The flow is tested with a stand\-in for Release.Install, and Watch and Checker.Install with a manifest and release served from memory into a temporary directory; Restart and the real network are app/update's and are not exercised here, nor on real Windows or macOS machines. Screen reader output for the dialogs and the banner is Dialog's and Banner's.
 
 <details><summary>Example</summary>
 <p>
@@ -85,6 +100,8 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
+- [func Watch(ctx context.Context, root \*widget.Root, c \*update.Checker, opt \*Options, show func(\*Flow))](<#Watch>)
+- [func WhatsNew(root \*widget.Root, trial update.Trial, running string, opt \*Options) bool](<#WhatsNew>)
 - [type Flow](<#Flow>)
   - [func New(root \*widget.Root, rel \*update.Release, opt \*Options) \*Flow](<#New>)
   - [func (f \*Flow) Banner() \*widget.Banner](<#Flow.Banner>)
@@ -111,6 +128,90 @@ func main() {
 ```go
 const DefaultNotesHeight = 240
 ```
+
+<a name="Watch"></a>
+## func Watch
+
+```go
+func Watch(ctx context.Context, root *widget.Root, c *update.Checker, opt *Options, show func(*Flow))
+```
+
+Watch runs c's scheduled checks (Checker.Run) on a new goroutine until ctx is done, and offers each release that Checker.ShouldOffer allows: on root's goroutine it makes a Flow with opt, with Options.Checker set to c, and passes it to show. A nil show means Flow.ShowDialog; to offer releases in a banner instead, show can put f.Banner() in the layout. A nil opt means the zero Options.
+
+While a flow from Watch is not Dismissed, a newer release found by a check is not offered; a later check offers it. Nothing is offered once root's window has closed; cancel ctx then to stop the checks.
+
+Watch sets c.OnRelease; c.OnError, if set, gets the failed checks, on Run's goroutine. Call Watch on the UI goroutine, once per Checker, after Checker.Start.
+
+<details><summary>Example</summary>
+<p>
+
+With an update.Checker: scheduled checks, Skip and Later remembered in the program's settings, the previous version kept until the new one works, and "What's new" after the restart.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/app/update"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/updateprompt"
+)
+
+func main() {
+	var saved update.State // from the program's settings (app/settings)
+	u := &update.Updater{
+		ManifestURL: "https://example.com/notes/latest.json",
+		PublicKey:   "RWQ...", // minisign -P value
+		Version:     "1.3.2",
+	}
+	c := update.NewChecker(u, saved, func(st update.State) error {
+		saved = st
+		return nil // write the settings here, before returning
+	})
+	c.MaxStarts = 3
+	c.OnError = func(err error) { log.Print(err) }
+	trial := c.State().Trial // before Start, which may clear it
+	if errors.Is(c.Start(), update.ErrRolledBack) {
+		update.Restart() // into the previous version
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop() // ends the checks when the app quits
+	widget.RunApp(ctx, nil, func(root *widget.Root) widget.Widget {
+		root.Post(func() {
+			c.Healthy() // the window is up: keep this version
+			updateprompt.WhatsNew(root, trial, u.Version, nil)
+			updateprompt.Watch(ctx, root, c, nil, nil)
+		})
+		return widget.NewTextArea()
+	})
+}
+```
+
+</p>
+</details>
+
+<a name="WhatsNew"></a>
+## func WhatsNew
+
+```go
+func WhatsNew(root *widget.Root, trial update.Trial, running string, opt *Options) bool
+```
+
+WhatsNew shows trial's release notes in a "What's new in version X" dialog, after the restart into an update installed by Checker.Install, and reports whether it showed it. It shows nothing unless trial is the update that runs now, starting for the first time: its Version is running (update.Compare), its Starts is 0 and it has Notes.
+
+Read trial from Checker.State before Checker.Start, which counts the start or, with MaxStarts 0, clears the trial:
+
+```
+trial := checker.State().Trial
+checker.Start()
+// ... on the UI goroutine:
+updateprompt.WhatsNew(root, trial, updater.Version, nil)
+```
+
+Of opt only Strings and NotesHeight are used; a nil opt means the zero Options. Call WhatsNew on the UI goroutine.
 
 <a name="Flow"></a>
 ## type Flow
@@ -212,7 +313,7 @@ Install starts the download and install, in state Available or Failed (where it 
 func (f *Flow) Later()
 ```
 
-Later dismisses the flow and calls OnLater. While Downloading it cancels the download first. An update already installed (Ready) stays installed and takes effect at the next start.
+Later dismisses the flow, as the Later button does, but without reporting it: the user's Later calls Checker.Later and OnLater, Later does not. While Downloading it cancels the download first. An update already installed (Ready) stays installed and takes effect at the next start.
 
 <a name="Flow.Message"></a>
 ### func (\*Flow) Message
@@ -257,7 +358,7 @@ ShowDialog shows the flow as dialogs, one per state: the offer with the release 
 func (f *Flow) Skip()
 ```
 
-Skip dismisses the flow and calls OnSkip with the release's version. It does nothing while Downloading or once Dismissed.
+Skip dismisses the flow, as "Skip this version" does, but without reporting it: the user's Skip calls Checker.Skip and OnSkip, Skip does not. It does nothing while Downloading or once Dismissed.
 
 <a name="Flow.State"></a>
 ### func (\*Flow) State
@@ -275,19 +376,28 @@ Options configures New. A nil \*Options means the zero Options.
 
 ```go
 type Options struct {
+    // Checker, if set, gets the user's choices: "Skip this version"
+    // calls Checker.Skip and Later (or closing the prompt) calls
+    // Checker.Later, before OnSkip and OnLater. When Install is nil,
+    // the release is installed with Checker.Install, which keeps the
+    // previous version for a rollback and records the trial.
+    Checker *update.Checker
+
     // OnSkip is called with the release's version when the user picks
-    // "Skip this version". The app should remember it and not offer
-    // that version again.
+    // "Skip this version". Without a Checker the app should remember it
+    // and not offer that version again. Flow.Skip does not call it.
     OnSkip func(version string)
-    // OnLater is called when the user picks Later or closes the prompt
-    // without installing.
+    // OnLater is called when the user picks Later, Close or Escape, or
+    // closes the banner, without installing. Flow.Later does not call
+    // it.
     OnLater func()
     // OnState is called after every change of state.
     OnState func(State)
 
     // Install downloads and installs the release, calling progress as
     // bytes arrive (total 0 or less when unknown). It runs off the UI
-    // goroutine. Nil means the release's Install method.
+    // goroutine. Nil means Checker.Install when Checker is set, else
+    // the release's Install method.
     Install func(ctx context.Context, progress func(done, total int64)) error
     // Restart restarts the program into the installed update and
     // returns only on failure. Nil means update.Restart. Set it to
@@ -364,6 +474,7 @@ type Strings struct {
     ReadyTitle    string // "Update ready"
     FailedTitle   string // "Update failed"
     ReleaseNotes  string // "Release notes"
+    WhatsNew      string // "What's new in version %s"
 }
 ```
 

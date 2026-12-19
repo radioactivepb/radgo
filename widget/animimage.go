@@ -104,6 +104,9 @@ type imageAnim struct {
 // occluded where the desktop stops frames), the animation stops on its
 // current frame without keeping the loop awake, and goes on from there
 // the next time the Image is painted. SetPaused stops it on purpose.
+// It also stays on its current frame while motion is reduced
+// (Root.ReducedMotion: the desktop's or the app's setting), and goes
+// on when it no longer is.
 //
 // The Image reads a's frames while it plays; a must not change
 // afterwards. SetImage or another SetAnimation ends it. A single-frame
@@ -192,6 +195,15 @@ func (im *Image) paintedAnim() {
 	if a == nil || r == nil || im.paused || a.done {
 		return
 	}
+	if r.ReducedMotion() {
+		// The frame stays; the Root repaints everything when motion
+		// is no longer reduced, which starts it again.
+		if a.cancel != nil {
+			a.cancel()
+			a.cancel = nil
+		}
+		return
+	}
 	a.painted = true
 	if a.cancel != nil && a.root == r {
 		return
@@ -213,7 +225,7 @@ func (im *Image) schedule(r *Root, a *imageAnim) {
 // tick shows the next frame if the Image was painted since the last.
 func (im *Image) tick(r *Root, a *imageAnim) {
 	a.cancel = nil
-	if im.play != a || im.Root() != r || im.paused || !a.painted {
+	if im.play != a || im.Root() != r || im.paused || !a.painted || r.ReducedMotion() {
 		return // ended, moved, paused, or not on screen: Paint resumes
 	}
 	canvas, d, ok := a.c.Next()

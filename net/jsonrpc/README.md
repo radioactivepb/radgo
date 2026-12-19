@@ -492,7 +492,8 @@ type Request struct {
     // Method is the method name.
     Method string
     // Params is the raw "params" member: a JSON array or object, or nil
-    // when the request had none. The handler may keep it.
+    // when the request had none or sent "params": null. The handler may
+    // keep it.
     Params json.RawMessage
     // ID is the raw request ID (a JSON string, number or null), or nil
     // for a notification.

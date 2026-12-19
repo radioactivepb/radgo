@@ -1717,6 +1717,8 @@ Options configure a new window. Sizes are in logical units, which the window's S
 
 The zero Options make a 640 by 480 window with no title and no size limits.
 
+Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical.
+
 ```go
 type Options struct {
     // Title is the window's title; it can be changed with SetTitle.
@@ -2952,7 +2954,7 @@ func main() {
 func (w *Window) SetMaxSize(width, height int) error
 ```
 
-SetMaxSize sets the largest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MaxWidth and MaxHeight. Errors are as for SetSize.
+SetMaxSize sets the largest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MaxWidth and MaxHeight, and is capped at 16384 as they are. Errors are as for SetSize.
 
 <a name="Window.SetMaximized"></a>
 ### func (\*Window) SetMaximized
@@ -2983,7 +2985,7 @@ Call SetMenu again to change the menus, also to enable, disable, check or unchec
 func (w *Window) SetMinSize(width, height int) error
 ```
 
-SetMinSize sets the smallest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MinWidth and MinHeight. A window smaller than the new limit is not resized by this call on every platform; call SetSize too. Errors are as for SetSize.
+SetMinSize sets the smallest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MinWidth and MinHeight, and is capped at 16384 as they are. A window smaller than the new limit is not resized by this call on every platform; call SetSize too. Errors are as for SetSize.
 
 <a name="Window.SetPrimarySelection"></a>
 ### func (\*Window) SetPrimarySelection
@@ -3016,7 +3018,7 @@ Experimental: see ScreenPosition.
 func (w *Window) SetSize(width, height int) error
 ```
 
-SetSize asks for the window's content to be width by height logical units, clamped to its size limits (Options and SetMinSize/SetMaxSize) and to at least 1. It is a request: while the window is maximized, fullscreen or tiled the window manager keeps the size it chose (on Wayland the request is dropped then, as xdg\-shell requires), and it may refuse at any time. A ResizeEvent reports the size the window got.
+SetSize asks for the window's content to be width by height logical units, clamped to its size limits (Options and SetMinSize/SetMaxSize), to at least 1 and to at most 16384 (see Options for Wayland's smaller device\-pixel limit). It is a request: while the window is maximized, fullscreen or tiled the window manager keeps the size it chose (on Wayland the request is dropped then, as xdg\-shell requires), and it may refuse at any time. A ResizeEvent reports the size the window got.
 
 It fails for a closed window or a popup (use Reposition), and where there is no backend.
 

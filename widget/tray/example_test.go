@@ -78,3 +78,29 @@ func ExampleNotifyEvents() {
 	}
 	_ = run
 }
+
+// An unread count on the app's icon, and a request for attention on
+// the window when a message arrives while the user is elsewhere.
+func ExampleNewBadge() {
+	run := func(r *widget.Root) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		b, err := tray.NewBadge(ctx, r, &tray.BadgeOptions{DesktopID: "org.example.Chat"})
+		if err != nil {
+			log.Print(err) // nothing to show it on: carry on without
+			return
+		}
+		r.OnClose = func() bool {
+			b.Close()
+			return true
+		}
+		onUnread := func(n int) {
+			b.SetCount(n)
+			if w := r.Window(); w != nil && n > 0 && !r.WindowFocused() {
+				w.RequestAttention()
+			}
+		}
+		onUnread(3)
+	}
+	_ = run
+}

@@ -1,8 +1,9 @@
 // Package tray is opt-in glue between a radui app and radlib's system
-// tray (sys/tray) and desktop notifications (sys/notify): the tray's
-// menu is made of widget.MenuItem values, including items that show a
-// widget.Action, and every callback runs on the UI goroutine, so it may
-// touch widgets, Actions and the Root like any other event handler.
+// tray (sys/tray), desktop notifications (sys/notify) and the app
+// icon's badge (sys/launcher): the tray's menu is made of
+// widget.MenuItem values, including items that show a widget.Action,
+// and every callback runs on the UI goroutine, so it may touch widgets,
+// Actions and the Root like any other event handler.
 //
 //	t, err := tray.New(ctx, root, &tray.Options{
 //		ID:         "org.example.Chat",
@@ -23,7 +24,8 @@
 //	}
 //
 // It is a separate package so that widget does not import sys/tray
-// (DECISIONS 2026-12-13): only apps that show a tray icon link it.
+// or sys/launcher (DECISIONS 2026-12-13): only apps that show a tray
+// icon or a badge link them.
 //
 // # The menu
 //
@@ -54,6 +56,22 @@
 // goroutine. Notifier.Send waits for the notification server, so call it
 // off the UI goroutine (Root.Go, or a goroutine of your own).
 //
+// # Badge
+//
+// NewBadge shows a count, a progress bar and an urgent flag on the
+// app's own icon in the dock, task bar or launcher (radlib's
+// sys/launcher): the Unity LauncherEntry signal on Linux (KDE Plasma,
+// Ubuntu's dock, Dash to Dock, Plank), the task bar button of the
+// Root's window on Windows, the dock tile on macOS. It needs no tray.
+// To ask for attention on one window, window.Window.RequestAttention
+// marks that window instead.
+//
+//	b, err := tray.NewBadge(ctx, root, &tray.BadgeOptions{DesktopID: "org.example.Chat"})
+//	if err == nil {
+//		defer b.Close()
+//		b.SetCount(unread)
+//	}
+//
 // # Threads
 //
 // Call New, the Tray's methods and Close on the UI goroutine: on macOS
@@ -68,9 +86,10 @@
 // stable. Tested on Linux against a fake StatusNotifierWatcher and
 // menu host on a private D-Bus bus and with a stand-in tray; the
 // macOS and Windows paths are radlib's tray backends, which have not
-// run on a real Mac or Windows machine with this package. Badge counts
-// and progress on the dock or taskbar icon, and asking for the user's
-// attention on a window, are not part of this package yet.
+// run on a real Mac or Windows machine with this package. Badge is
+// tested on Linux against a listener on a private bus; its Windows and
+// macOS paths are radlib's sys/launcher backends, which are built and
+// vetted but have not run on either.
 package tray
 
 import (

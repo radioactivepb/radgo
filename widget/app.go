@@ -69,8 +69,6 @@ type AppOptions struct {
 	// shown and raised with the message's activation token
 	// (Window.Activate). Where app/instance
 	// cannot lock (Windows, for now), the app runs without it.
-	//
-	// Experimental: new in 2.1.
 	SingleInstance bool
 	// OnOpen receives what a later launch sent (SingleInstance), on the
 	// UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
@@ -80,8 +78,6 @@ type AppOptions struct {
 	// window; a nil
 	// OnOpen raises it for every message. After it returns the sender
 	// gets an empty reply, unless OnOpen answered with m.Reply.
-	//
-	// Experimental: new in 2.1.
 	OnOpen func(r *Root, m *instance.Message) (raise bool)
 
 	// LastWindow says whether RunApp returns when the app's last
@@ -91,9 +87,6 @@ type AppOptions struct {
 	// with a tray icon does. An app that keeps running ends with
 	// App.Quit, ctx, or Quit in the macOS app menu once every window
 	// has closed (see window.QuitEvent).
-	//
-	// Experimental: new in 2.1. The macOS behaviour has not yet run on
-	// a Mac.
 	LastWindow LastWindowPolicy
 	// OnReopen is called on the UI goroutine when the user asks the
 	// running app to come forward: on macOS, a click on its Dock icon
@@ -103,15 +96,11 @@ type AppOptions struct {
 	// and raise the active one (App.Active), or, when no window is
 	// open, open a new one as RunApp opened the first, with Window and
 	// build. Other platforms do not report reopens.
-	//
-	// Experimental: new in 2.1. Not yet run on a Mac.
 	OnReopen func(a *App, visible bool)
 }
 
 // LastWindowPolicy is what RunApp does when the last window closes; see
 // AppOptions.LastWindow.
-//
-// Experimental: new in 2.1.
 type LastWindowPolicy uint8
 
 // LastWindowPolicy values.

@@ -50,11 +50,6 @@ const DefaultAvatarSize = 32
 //
 // The zero Avatar is usable: an empty circle of DefaultAvatarSize until
 // SetName or SetImage gives it something to show.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with the test fonts), not yet with a screen reader or in
-// an application on a desktop; its look may still change. Loading the
-// image in the background is #227's async Image, not part of Avatar.
 type Avatar struct {
 	Base
 	// Size is the diameter in logical pixels; 0 or less means

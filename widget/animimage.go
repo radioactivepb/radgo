@@ -42,9 +42,6 @@ type AnimationOptions struct {
 //
 // It does not touch the widget tree, so it may run on any goroutine
 // (decode in the background, then call SetAnimation through Root.Post).
-//
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop.
 func DecodeAnimation(data []byte, opt *AnimationOptions) (*anim.Animation, error) {
 	maxBytes := int64(DefaultMaxAnimationBytes)
 	if opt != nil && opt.MaxBytes > 0 {
@@ -111,9 +108,6 @@ type imageAnim struct {
 // The Image reads a's frames while it plays; a must not change
 // afterwards. SetImage or another SetAnimation ends it. A single-frame
 // animation is shown as a still picture.
-//
-// Status: experimental (2.1). Tested with an offscreen Root only, not
-// yet on a real desktop.
 func (im *Image) SetAnimation(a *anim.Animation) {
 	im.stopAnim()
 	if a == nil || len(a.Frames) == 0 || a.Width <= 0 || a.Height <= 0 {

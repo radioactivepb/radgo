@@ -29,10 +29,6 @@ import (
 // A drag that comes from another application is a Drag too, with no
 // Source and no Items: Mimes says what it offers, and at the drop Files,
 // Text and Data hold what was dropped.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with a fake host); handing the drag to the desktop has
-// not been tried on a real desktop yet.
 type Drag struct {
 	// Source is the widget the drag started from (for a Tree, the Tree);
 	// nil for a drag from another application.

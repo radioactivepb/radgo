@@ -238,8 +238,6 @@ func (it *MenuItem) syncAction() {
 // tray glue in widget/tray does, before each look at its menu. Other
 // items are left as they are; nil items are skipped. Call it on the UI
 // goroutine.
-//
-// Experimental: new in 2.1.
 func SyncMenuItems(items []*MenuItem) { syncActionItems(items) }
 
 // syncActionItems is syncAction for items and their submenus.

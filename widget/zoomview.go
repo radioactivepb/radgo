@@ -68,9 +68,6 @@ const (
 // setting the value zooms about the centre.
 //
 // Make one with NewZoomView. Use it from the UI goroutine.
-//
-// Status: experimental (new in 2.1). Tested with an offscreen Root only;
-// pinch and touch are untested on a real desktop.
 type ZoomView struct {
 	Base
 	// MinZoom and MaxZoom bound the zoom. A MinZoom of 0 means the zoom

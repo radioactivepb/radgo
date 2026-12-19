@@ -80,11 +80,6 @@ type DocumentOptions struct {
 //
 // Use it on the UI goroutine. Make one with NewDocumentController; the
 // zero DocumentController is not usable.
-//
-// Experimental: new in 2.1 and tested only in the package's tests
-// (offscreen, with a fake file dialog), not yet in an application on a
-// desktop. The window shows the modified state only in its title; the
-// macOS close button's edited dot is not set yet.
 type DocumentController struct {
 	// OnChange, if set, is called after the path or the modified state
 	// changes, however it changed (to update a TabBar or a status bar).

@@ -41,13 +41,14 @@ type editor struct {
 	mono     bool
 	readOnly bool
 	maxLen   int
+	// programEdit marks the next replace as a program's edit (replaceKeep):
+	// it applies to a read-only editor and is not cut to maxLen. replace
+	// clears it on entry, so OnChange and bound subscribers, which replace
+	// runs, see the real readOnly and maxLen, and a nested edit is checked.
+	programEdit bool
 	// filter points at the owner's Filter field: when it holds a func,
 	// only runes it accepts are typed, pasted, dropped or committed.
 	filter *func(rune) bool
-	// programEdit marks the next replace as a program's edit (replaceKeep):
-	// it applies to a read-only editor. replace clears it on entry, so
-	// OnChange, which replace runs, sees the real readOnly.
-	programEdit bool
 
 	lay     *paraLayout
 	pcache  paraCache
@@ -289,7 +290,7 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	if ed.readOnly && !prog {
 		return false
 	}
-	if ed.maxLen > 0 {
+	if ed.maxLen > 0 && !prog {
 		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
 		if room <= 0 {
 			s = ""
@@ -382,10 +383,10 @@ func (ed *editor) replaceKeep(a, b int, s string) bool {
 	// A program's edit, as SetText is: it applies to a read-only editor too.
 	// fits has checked the limit: replace must not cut s (an edit that
 	// does not lengthen an over-long text would otherwise lose s).
-	ro, ml := ed.readOnly, ed.maxLen
-	ed.readOnly, ed.maxLen = false, 0
+	// The flag, not readOnly/maxLen, so the callbacks replace runs see the
+	// real fields and setters called from them are kept (#334).
+	ed.programEdit = true
 	ok := ed.replace(a, b, s, kindNone)
-	ed.readOnly, ed.maxLen = ro, ml
 	if !ok {
 		return false // nothing changed: caret, anchor and undo stay as they were
 	}

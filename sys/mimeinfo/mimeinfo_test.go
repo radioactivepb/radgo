@@ -332,7 +332,7 @@ func TestPriority(t *testing.T) {
 	if got := db.TypeOf("a.golang", nil); got != "text/x-go" {
 		t.Errorf("a.golang = %q", got)
 	}
-	if got := db.TypeOf("", []byte("\x89PNG")); got != "application/octet-stream" {
+	if got := db.TypeOf("", []byte("\x89PNG\r\n\x1a\n")); got != "application/octet-stream" {
 		t.Errorf("NOMAGIC: = %q", got)
 	}
 	if got := db.TypeOf("", []byte("PNGX")); got != "image/png" {
@@ -378,14 +378,14 @@ func TestLooksText(t *testing.T) {
 		"hello\n\t":    true,
 		"caf\xc3\xa9":  true,
 		"caf\xc3":      true, // cut sequence at the end
-		"caf\xc3x":     false,
+		"caf\xc3x":     true, // as GIO: bytes >= 0x80 are text,
 		"a\x00b":       false,
 		"esc\x1b[0m":   false,
-		"\xff\xfe":     false,
+		"\xff\xfe":     true,
 		"del\x7f":      false,
 		"back\bspace":  true,
 		"\xe2\x82":     true,
-		"x\xe2\x82abc": false,
+		"x\xe2\x82abc": true,
 	} {
 		if got := looksText([]byte(s)); got != want {
 			t.Errorf("looksText(%q) = %v", s, got)
@@ -509,5 +509,21 @@ func TestMagicUnknownLineChildren(t *testing.T) {
 	}
 	if n := len(secs[0].rules[0].children); n != 0 {
 		t.Errorf("rule A has %d children; want 0", n)
+	}
+}
+
+// TestTypeOfLegacyText: GIO (GLib 2.80, looks_like_text) calls text in a
+// legacy encoding, or UTF-8 with a stray byte, text/plain (#551).
+func TestTypeOfLegacyText(t *testing.T) {
+	var db DB
+	for name, b := range map[string][]byte{
+		"latin1":    []byte("caf\xe9 au lait\n"),
+		"shift-jis": []byte("\x93\xfa\x96\x7b\x8c\xea\n"),
+		"cp1252":    []byte("price: 5\x80 \x96 ok\n"),
+		"one stray": []byte("valid utf-8 \xc3\xa9 then a stray \xff byte\n"),
+	} {
+		if got := db.TypeOf("", b); got != "text/plain" {
+			t.Errorf("%s: TypeOf = %q, GIO says text/plain", name, got)
+		}
 	}
 }

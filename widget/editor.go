@@ -44,6 +44,10 @@ type editor struct {
 	// filter points at the owner's Filter field: when it holds a func,
 	// only runes it accepts are typed, pasted, dropped or committed.
 	filter *func(rune) bool
+	// programEdit marks the next replace as a program's edit (replaceKeep):
+	// it applies to a read-only editor. replace clears it on entry, so
+	// OnChange, which replace runs, sees the real readOnly.
+	programEdit bool
 
 	lay     *paraLayout
 	pcache  paraCache
@@ -280,7 +284,9 @@ func (ed *editor) changed() {
 // replace replaces text[a:b] with s, recording undo. It reports whether
 // the text was edited: not when the editor is read-only or nothing changes.
 func (ed *editor) replace(a, b int, s string, kind int) bool {
-	if ed.readOnly {
+	prog := ed.programEdit
+	ed.programEdit = false
+	if ed.readOnly && !prog {
 		return false
 	}
 	if ed.maxLen > 0 {

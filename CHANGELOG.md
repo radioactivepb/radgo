@@ -25,6 +25,7 @@ All notable changes to radui-go. Full notes for each release are in `release/vX.
 - Tests: under `IsolatedMain` with the end-to-end tests opted in, a relative `WAYLAND_DISPLAY` is joined to the runtime directory as a Unix path, so the `internal/testutil` session tests pass on Windows, where it had backslashes (#323).
 - Tests: under `-v`, `IsolatedMain` and `IsolatedRun` print the exit code of `m.Run` and any error removing their runtime directory to stderr, so a test binary that dies after its last test can be told from one that failed (diagnostic for #324; the windows/386 `window` failure itself is not fixed).
 - Notes app: after Quit, each shutdown step that does not save files is bounded to 3 seconds; one that overruns is named in the log and the process ends, so Notes no longer stays alive after Quit from the macOS menu-bar icon. `RADUI_NOTES_DEBUG_QUIT=1` logs the steps and, on an overrun, the goroutine stacks. The step that hung on the Mac is not yet known (#326).
+- `widget`: during `TextField.Replace` / `TextArea.Replace` on a read-only field, `OnChange` no longer runs with the field made writable, and `SetReadOnly` called from `OnChange` is kept; it was undone when Replace finished (#334).
 
 ## v2.0.0 (2026-12-18)
 

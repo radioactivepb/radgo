@@ -90,6 +90,12 @@ type Base struct {
 
 	dir Direction // DirInherit: the parent's
 
+	// fade and shift are a transition's (anim.go): the widget and its
+	// subtree are painted at opacity 1-fade (nothing at 1), moved by
+	// shift. Hit testing does not see them.
+	fade  float64
+	shift gfx.Point
+
 	aid uint32 // accessibility id, from the root
 	// formLabel is the text Form put beside the widget, which names it
 	// when Label does not.
@@ -543,6 +549,7 @@ func (b *Base) Invalidate() {
 		return
 	}
 	r := b.WindowRect()
+	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
 	if overflows(b.self) {
 		r = r.Inset(-overflowMargin)
 	}

@@ -160,7 +160,11 @@ func TestTagsWriteOggRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			back := tagsMust(tagsRead(t, out, nil))
-			tagsWriteCheck(t, back, tg)
+			want := *tg
+			if name == "t.opus" {
+				want.ReplayGain.TrackPeak = 0 // Opus has no peaks (#573)
+			}
+			tagsWriteCheck(t, back, &want)
 			if !tagsWritePicsEqual(back.Pictures, tg.Pictures) {
 				t.Errorf("%d pictures", len(back.Pictures))
 			}

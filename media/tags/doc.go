@@ -91,8 +91,9 @@
 // Matroska tags of chapters, editions or attachments (only whole-file,
 // album and track level tags are read); ReplayGain in the LAME header or
 // the ID3v2 RVA2 frame. Opus R128_TRACK_GAIN and R128_ALBUM_GAIN are
-// converted to ReplayGain (+5 dB) when no REPLAYGAIN_ value is present;
-// the Opus header's output gain is not applied.
+// converted to ReplayGain (+5 dB) when no REPLAYGAIN_ value is present,
+// and Write converts a changed gain back (see Write); the Opus header's
+// output gain is not applied either way.
 //
 // # Status
 //

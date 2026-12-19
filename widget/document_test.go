@@ -498,3 +498,113 @@ func TestDocumentCloseRemovesStringsHook(t *testing.T) {
 	}
 	_ = doc
 }
+
+// A close request while the Save As of the "Save changes?" question is
+// open asks nothing more: the close sequence is single-flight and the
+// latest request runs once the save ends (#314).
+func TestDocumentSecondCloseDuringSaveAs(t *testing.T) {
+	dir := t.TempDir()
+	r, h, doc, app := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	r.OnClose = doc.MayClose
+	app.text = "x"
+	doc.SetModified(true)
+	r.Close()
+	documentDialogButton(t, r, "Save")
+	if len(h.dialogs) != 1 || len(r.Layers()) != 0 {
+		t.Fatalf("setup: file dialogs %d layers %d", len(h.dialogs), len(r.Layers()))
+	}
+	r.Close() // again, while the file dialog is open
+	if len(r.Layers()) != 0 {
+		t.Fatal("a second Save changes? while the Save As is open")
+	}
+	if h.closed {
+		t.Fatal("closed before the save")
+	}
+	p := filepath.Join(dir, "a.txt")
+	documentAnswer(r, h, p)
+	if !h.closed || len(app.saves) != 1 || app.saves[0] != p || doc.Modified() || len(r.Layers()) != 0 {
+		t.Errorf("closed %v saves %v modified %v layers %d", h.closed, app.saves, doc.Modified(), len(r.Layers()))
+	}
+}
+
+// The latest request replaces an OpenPath waiting on the question's
+// Save As, and no question is left over for a saved document (#314).
+func TestDocumentCloseReplacesOpenDuringSaveAs(t *testing.T) {
+	dir := t.TempDir()
+	r, h, doc, app := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	r.OnClose = doc.MayClose
+	app.text = "x"
+	doc.SetModified(true)
+	doc.OpenPath(filepath.Join(dir, "other.txt"))
+	documentDialogButton(t, r, "Save") // file dialog open; then = load(other)
+	r.Close()                          // replaces then
+	if len(r.Layers()) != 0 {
+		t.Fatal("a second Save changes? while the Save As is open")
+	}
+	documentAnswer(r, h, filepath.Join(dir, "a.txt"))
+	if doc.Modified() || !h.closed || len(app.loads) != 0 || len(r.Layers()) != 0 {
+		t.Errorf("modified %v closed %v loads %v layers %d", doc.Modified(), h.closed, app.loads, len(r.Layers()))
+	}
+}
+
+// A cancelled Save As ends the close sequence without running it; the
+// next close asks again. A close while the user's own Save As is open
+// waits for it instead of asking (#314).
+func TestDocumentCloseDuringSaveAsCancelled(t *testing.T) {
+	dir := t.TempDir()
+	r, h, doc, app := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	r.OnClose = doc.MayClose
+	app.text = "x"
+	doc.SetModified(true)
+	r.Close()
+	documentDialogButton(t, r, "Save")
+	r.Close()
+	documentAnswer(r, h) // cancelled
+	if h.closed || len(r.Layers()) != 0 || !doc.Modified() {
+		t.Fatalf("after cancel: closed %v layers %d modified %v", h.closed, len(r.Layers()), doc.Modified())
+	}
+	r.Close()
+	if !documentLayerHas(r, "Save changes?") {
+		t.Fatal("the next close did not ask")
+	}
+	documentDialogButton(t, r, "Cancel")
+	// The user's own Save As, then a close: no question, closes once saved.
+	saved := 0
+	doc.SaveAs(func(ok bool) {
+		if ok {
+			saved++
+		}
+	})
+	r.Close()
+	if len(r.Layers()) != 0 {
+		t.Fatal("Save changes? while the user's Save As is open")
+	}
+	documentAnswer(r, h, filepath.Join(dir, "b.txt"))
+	if saved != 1 || !h.closed || doc.Modified() || len(app.saves) != 1 {
+		t.Errorf("saved %d closed %v modified %v saves %v", saved, h.closed, doc.Modified(), app.saves)
+	}
+}
+
+// A "Save changes?" removed without an answer (Root.Pop, as an app that
+// clears its layers does) does not leave the close sequence stuck: the
+// next close asks again (#314).
+func TestDocumentCloseAfterQuestionPopped(t *testing.T) {
+	r, h, doc, app := documentSetup(t, func(o *DocumentOptions) { o.NoSystemRecent = true })
+	r.OnClose = doc.MayClose
+	app.text = "x"
+	doc.SetModified(true)
+	r.Close()
+	ls := r.Layers()
+	if len(ls) != 1 {
+		t.Fatalf("setup: layers %d", len(ls))
+	}
+	r.Pop(ls[0])
+	r.Close()
+	if len(r.Layers()) != 1 {
+		t.Fatalf("the second close asked nothing (layers %d)", len(r.Layers()))
+	}
+	documentDialogButton(t, r, "Don't Save")
+	if !h.closed {
+		t.Error("not closed after Don't Save")
+	}
+}

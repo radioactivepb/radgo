@@ -8566,7 +8566,7 @@ Close detaches the controller from its Root: the Root stops calling it when Stri
 func (c *DocumentController) ConfirmClose(then func())
 ```
 
-ConfirmClose runs then once the document may be replaced or closed: at once when it is not modified; otherwise after asking "Save changes?", when the user saves (and the save succeeds) or chooses Don't Save. When the user cancels, or the save fails or is cancelled, then is not called. While the question shows, another ConfirmClose does not ask again but replaces then: the latest request (closing the window after an Open, say) is the one that runs.
+ConfirmClose runs then once the document may be replaced or closed: at once when it is not modified; otherwise after asking "Save changes?", when the user saves (and the save succeeds) or chooses Don't Save. When the user cancels, or the save fails or is cancelled, then is not called. While a ConfirmClose is under way, from its question until its save ends, another one does not ask again but replaces then: the latest request (closing the window after an Open, say) is the one that runs. A ConfirmClose that comes while a SaveAs's file dialog is open asks nothing and waits for that save instead, as if the user had chosen Save.
 
 <a name="DocumentController.HandleArgs"></a>
 ### func (\*DocumentController) HandleArgs

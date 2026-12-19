@@ -19247,7 +19247,7 @@ Cancel asks the task to stop: it cancels the context its TaskFunc got. It may be
 func (t *Task) Done() <-chan struct{}
 ```
 
-Done returns a channel that is closed once the TaskFunc has returned. It may be used from any goroutine; OnDone runs later, on the UI goroutine.
+Done returns a channel that is closed once the TaskFunc has returned and the task's end is queued for the UI goroutine (the next frame runs it). It may be used from any goroutine; OnDone runs later, on the UI goroutine.
 
 <a name="Task.Err"></a>
 ### func (\*Task) Err

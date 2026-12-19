@@ -84,7 +84,8 @@ var ownBuses sync.Map // address -> struct{}
 // started), and DISPLAY, WAYLAND_DISPLAY, WAYLAND_SOCKET, the D-Bus
 // starter variables, AT_SPI_BUS_ADDRESS, IBUS_ADDRESS and
 // IBUS_ADDRESS_FILE are unset (the display variables stay when E2EEnv
-// is set). It uses tb.Setenv, so the test must not
+// is set, a relative WAYLAND_DISPLAY made absolute in the old runtime
+// directory). It uses tb.Setenv, so the test must not
 // be parallel. It returns the runtime directory.
 func IsolateSession(tb testing.TB) string {
 	tb.Helper()
@@ -120,6 +121,12 @@ func isolatedEnv(dir string) map[string]string {
 			continue
 		}
 		env[k] = ""
+	}
+	// A relative WAYLAND_DISPLAY names a socket in the runtime directory
+	// this replaces: keep pointing at the compositor the person started
+	// (#288).
+	if wd, rt := os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"); os.Getenv(E2EEnv) != "" && wd != "" && !filepath.IsAbs(wd) && rt != "" {
+		env["WAYLAND_DISPLAY"] = filepath.Join(rt, wd)
 	}
 	return env
 }

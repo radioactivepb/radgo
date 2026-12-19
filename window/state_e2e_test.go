@@ -3,9 +3,10 @@
 package window
 
 import (
-	"os"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radui-go/v2/internal/wltest"
 )
 
 // TestStateE2E asks a real compositor for fullscreen and maximized and
@@ -58,7 +59,7 @@ func TestStateE2E(t *testing.T) {
 	w.SetFullscreen(false)
 	wait("leaving fullscreen", func(s WindowState) bool { return !s.Fullscreen })
 
-	if os.Getenv("WAYLAND_DISPLAY") != "wayland-1" { // sway tiles; it ignores maximize
+	if !wltest.IsSway() { // sway tiles; it ignores maximize
 		w.SetMaximized(true)
 		wait("maximized", func(s WindowState) bool { return s.Maximized })
 		w.SetMaximized(false)

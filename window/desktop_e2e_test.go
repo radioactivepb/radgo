@@ -10,6 +10,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/v2/sys/dbus"
 	"git.radon.win/radon/radui-go/v2/internal/testutil"
+	"git.radon.win/radon/radui-go/v2/internal/wltest"
 )
 
 // TestDesktopE2E runs the app against a fake desktop portal on a private
@@ -135,7 +136,7 @@ func TestDesktopE2E(t *testing.T) {
 		t.Errorf("dialog event %+v", fev)
 	}
 	parent := <-parents
-	if os.Getenv("WAYLAND_DISPLAY") == "wayland-1" && !strings.HasPrefix(parent, "wayland:") {
+	if wltest.IsSway() && !strings.HasPrefix(parent, "wayland:") {
 		t.Errorf("parent %q", parent)
 	}
 	id = w.ShowFileDialog(FileDialog{Mode: SaveFile, Title: "cancel"})

@@ -191,7 +191,12 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 // is upgraded), other FLAC metadata blocks, binary APEv2 items. The
 // Vorbis vendor string is kept. ReplayGain is written as REPLAYGAIN_
 // values (MP4: "----:com.apple.iTunes:REPLAYGAIN_" items), gains
-// rounded to 0.01 dB and peaks to 6 decimals. MP4 keys are the item
+// rounded to 0.01 dB and peaks to 6 decimals; except in Opus, where, as
+// RFC 7845 section 5.2.1 asks, a changed gain is written as
+// R128_TRACK_GAIN or R128_ALBUM_GAIN (gain - 5 dB in 1/256 dB, the
+// inverse of what Read does; ErrInvalid outside -128 to +128 dB) and
+// any REPLAYGAIN_ value for it is removed, and TrackPeak and AlbumPeak
+// are not written (a peak comment the file has is kept). MP4 keys are the item
 // types as Read gives them ("©nam", "trkn", "----:mean:name"); the
 // integer items Read gives as numbers (tmpo, cpil and the like) are
 // written back as integers, other values as UTF-8 text.
@@ -670,6 +675,12 @@ type family struct {
 	keyOK func(key string) bool
 	// name is the tag format, for errors.
 	name string
+	// check, when not nil, checks that group g of the target can be
+	// stored, before it is emitted.
+	check func(g int, tgt *Tags) error
+	// ignore, when not nil, reports groups the format does not store:
+	// the caller's value is ignored and the file's raw values kept.
+	ignore func(g int) bool
 }
 
 // fields returns the raw values to write to a tag of family fam: the
@@ -707,8 +718,13 @@ func (w *writer) fields(fam *family, main bool) ([]Field, error) {
 	drop := map[string]bool{}
 	var add []Field
 	for g := range nGroups {
-		if same(g, sim, w.tgt) {
+		if same(g, sim, w.tgt) || fam.ignore != nil && fam.ignore(g) {
 			continue
+		}
+		if fam.check != nil {
+			if err := fam.check(g, w.tgt); err != nil {
+				return nil, err
+			}
 		}
 		for _, k := range groupKeys[g] {
 			drop[k] = true

@@ -3,6 +3,8 @@ package tags
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 )
 
@@ -13,8 +15,10 @@ const maxFLACBlock = 1<<24 - 1
 // had none.
 const defaultVendor = "radlib-go media/tags"
 
-// vorbisFamily is the Vorbis comment naming.
-func vorbisFamily() *family {
+// vorbisFamily is the Vorbis comment naming. For Opus (RFC 7845
+// section 5.2.1) gains are written as R128_TRACK_GAIN and
+// R128_ALBUM_GAIN and peaks not at all, never as REPLAYGAIN_ comments.
+func vorbisFamily(opus bool) *family {
 	names := [gDate + 1]string{gTitle: "TITLE", gArtist: "ARTIST", gAlbum: "ALBUM", gAlbumArtist: "ALBUMARTIST",
 		gComposer: "COMPOSER", gGenre: "GENRE", gComment: "COMMENT", gDate: "DATE"}
 	nums := func(g int, n, total int) []Field {
@@ -31,7 +35,7 @@ func vorbisFamily() *family {
 		}
 		return out
 	}
-	return &family{
+	fam := &family{
 		has: func(src string) bool { return src == SourceVorbis },
 		canon: func(key, val string) (string, string) {
 			return vorbisKeys[strings.ToUpper(key)], val
@@ -40,13 +44,52 @@ func vorbisFamily() *family {
 		keyOK: vorbisKeyOK,
 		name:  " Vorbis comment",
 	}
+	if opus {
+		emit := fam.emit
+		fam.emit = func(g int, t *Tags) []Field {
+			rg := &t.ReplayGain
+			switch {
+			case g == gTrackGain && rg.HasTrack:
+				return []Field{{Key: "R128_TRACK_GAIN", Value: strconv.Itoa(opusGain(rg.TrackGain))}}
+			case g == gAlbumGain && rg.HasAlbum:
+				return []Field{{Key: "R128_ALBUM_GAIN", Value: strconv.Itoa(opusGain(rg.AlbumGain))}}
+			case g == gTrackGain || g == gAlbumGain:
+				return nil
+			}
+			return emit(g, t)
+		}
+		fam.check = func(g int, t *Tags) error {
+			rg := &t.ReplayGain
+			for _, c := range []struct {
+				g   int
+				on  bool
+				val float64
+			}{{gTrackGain, rg.HasTrack, rg.TrackGain}, {gAlbumGain, rg.HasAlbum, rg.AlbumGain}} {
+				if g == c.g && c.on {
+					if q := math.Round((c.val - 5) * 256); q < math.MinInt16 || q > math.MaxInt16 {
+						return fmt.Errorf("%w: ReplayGain %v dB out of the Opus R128 range", ErrInvalid, c.val)
+					}
+				}
+			}
+			return nil
+		}
+		// Opus has no peak values; the file's own are kept as they are.
+		fam.ignore = func(g int) bool { return g == gTrackPeak || g == gAlbumPeak }
+	}
+	return fam
 }
+
+// opusGain converts a ReplayGain gain (relative to -18 LUFS) to an Opus
+// R128 gain: Q7.8 dB relative to -23 LUFS, the inverse of r128. The
+// caller has checked the range (family.check).
+func opusGain(g float64) int { return int(math.Round((g - 5) * 256)) }
 
 // vorbisBlock encodes a Vorbis comment block (no framing bit). With
 // pics, the pictures to write are added as METADATA_BLOCK_PICTURE
-// comments, as Ogg Vorbis and Opus store them.
-func (w *writer) vorbisBlock(main, pics bool) ([]byte, error) {
-	fields, err := w.fields(vorbisFamily(), main)
+// comments, as Ogg Vorbis and Opus store them. opus selects the Opus
+// rules for ReplayGain (see vorbisFamily).
+func (w *writer) vorbisBlock(main, pics, opus bool) ([]byte, error) {
+	fields, err := w.fields(vorbisFamily(opus), main)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +191,7 @@ func (w *writer) flac() (edit, error) {
 			return edit{}, err
 		}
 	}
-	vc, err := w.vorbisBlock(true, false)
+	vc, err := w.vorbisBlock(true, false, false)
 	if err != nil {
 		return edit{}, err
 	}

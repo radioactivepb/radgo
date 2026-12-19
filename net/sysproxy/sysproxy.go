@@ -42,6 +42,12 @@
 // settings and the portal on every request. There is no change
 // notification.
 //
+// The URL a PAC script sees (through the portal or WinHTTP) is cut down
+// as browsers do since 2016 (CVE-2016-5134): for https and wss requests
+// only "scheme://host[:port]/", so the path and query that TLS protects
+// never reach a script fetched from the network; for other schemes the
+// URL without user info and fragment, as PAC scripts expect.
+//
 // This package has no JavaScript engine. When the settings name a PAC
 // script or WPAD that nothing here can evaluate (a KDE or GNOME session
 // without the portal, or macOS), requests go out as if no proxy were set and
@@ -340,9 +346,17 @@ func wildcard(pattern, s string) bool {
 	return len(parts) == 1 && s == "" || len(parts) > 1 && strings.HasSuffix(s, last)
 }
 
-// requestURL is the URL handed to a desktop look-up: no user info, no
-// fragment.
+// requestURL is the URL handed to a desktop look-up (and so to a PAC
+// script's FindProxyForURL): never user info or fragment, and for https
+// and wss only "scheme://host[:port]/", as Chrome and Firefox do, since
+// the path and query are secret to TLS and a PAC script can leak them
+// (#554).
 func requestURL(u *url.URL) string {
+	switch strings.ToLower(u.Scheme) {
+	case "https", "wss":
+		c := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/"}
+		return c.String()
+	}
 	c := *u
 	c.User = nil
 	c.Fragment, c.RawFragment = "", ""

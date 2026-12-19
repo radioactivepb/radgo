@@ -129,12 +129,12 @@ func TestSysproxyPortal(t *testing.T) {
 	if p, err := r.Proxy(req); err != nil || sysproxyStr(p) != "http://corp-proxy:3128" {
 		t.Errorf("proxy %s %v", sysproxyStr(p), err)
 	}
-	req, _ = http.NewRequest("GET", "https://direct.example/", nil)
+	req, _ = http.NewRequest("GET", "https://direct.example/reset/SECRET?access_token=SECRET", nil)
 	if p, _ := r.Proxy(req); p != nil {
 		t.Errorf("direct: %s", sysproxyStr(p))
 	}
 	mu.Lock()
-	if len(asked) != 2 || asked[0] != "http://site.example/x?q" {
+	if len(asked) != 2 || asked[0] != "http://site.example/x?q" || asked[1] != "https://direct.example/" {
 		t.Errorf("asked %q", asked)
 	}
 	mu.Unlock()

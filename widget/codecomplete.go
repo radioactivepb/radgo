@@ -48,7 +48,7 @@ type CompletionItem struct {
 	Filter string
 	// HasRange says the item replaces bytes [Start, End) of the text as
 	// it was when the completions were asked for, End moving on with
-	// what is typed after. Without it, or when the range does not hold
+	// what is typed at the caret after Complete asked. Without it, or when the range does not hold
 	// the offset asked at, the item replaces the word before the caret
 	// (letters, digits and underscores).
 	HasRange   bool
@@ -111,6 +111,9 @@ func (c *CodeEditor) Complete() {
 		return
 	}
 	p := c.caret.Offset()
+	// An asynchronous answer (ShowCompletions later) finds here how far
+	// text typed at the caret since has moved the ask's offset.
+	c.compAsk = codeAsk{off: p, mark: p, ok: true}
 	if items := c.OnComplete(p); items != nil {
 		c.ShowCompletions(p, items)
 	}
@@ -151,14 +154,19 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	}
 	cp.items, cp.word, cp.query, cp.hits = items, c.wordStart(offset), "", nil
 	cp.starts, cp.ends = make([]int, len(items)), make([]int, len(items))
+	grown := 0 // bytes inserted at offset since Complete asked there
+	if a := c.compAsk; a.ok && a.off == offset {
+		grown = a.mark - offset
+	}
 	for i, it := range items {
 		cp.starts[i] = -1
 		if it.HasRange && it.Start <= offset && it.End >= offset && it.Start >= 0 {
 			// End is in the text as it was at the ask: past offset it
-			// has moved on by what was typed since (p-offset bytes).
+			// has moved on by what was inserted at the ask's caret since
+			// (the caret may also have moved on without typing).
 			end := it.End
-			if end > offset {
-				end = min(end, c.buf.Len()-(p-offset)) + p - offset
+			if end > offset && grown > 0 {
+				end = min(end, c.buf.Len()-grown) + grown
 			}
 			cp.starts[i] = c.runeOff(c.clampOff(it.Start))
 			cp.ends[i] = c.runeOff(c.clampOff(end))
@@ -226,8 +234,18 @@ func (c *CodeEditor) focusLost() {
 	})
 }
 
+// codeAsk is where Complete last asked OnComplete, and a marker that
+// started there and moves with insertions at it.
+type codeAsk struct {
+	off, mark int
+	ok        bool
+}
+
 // adjustCompletions moves the list's offsets through a change.
 func (c *CodeEditor) adjustCompletions(ch buffer.Change) {
+	if c.compAsk.ok {
+		c.compAsk.mark = codeAdjust(c.compAsk.mark, ch, true)
+	}
 	cp := c.comp
 	if cp == nil {
 		return

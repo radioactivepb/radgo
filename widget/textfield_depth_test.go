@@ -372,3 +372,110 @@ func TestDepthClearUndoAndHover(t *testing.T) {
 		t.Errorf("undo after clear: %q", f.Text())
 	}
 }
+
+// A press on the clear button that a touch pan cancels is forgotten: a
+// later mouse drag from the text that ends over the cross selects text
+// and does not empty the field (#319).
+func TestClearButtonAfterTouchPan(t *testing.T) {
+	f := NewTextField("")
+	f.SetClearButton(true)
+	f.SetText("hello world")
+	col := Column(f)
+	for i := 0; i < 40; i++ {
+		col.Add(NewLabel("row"))
+	}
+	sv := NewScrollView(col)
+	r, _ := newTestRoot(t, 300, 200, sv)
+	cr := f.clearRect()
+	bx, by := f.Rect().X+cr.X+cr.W/2, f.Rect().Y+cr.Y+cr.H/2
+	fg := &fingers{r: r}
+	fg.down_(1, bx, by) // a finger goes down on the cross and pans the page
+	for d := 5.0; d <= 60; d += 5 {
+		fg.move(1, bx, by-d)
+	}
+	fg.up(1, bx, by-60)
+	sv.ScrollTo(gfx.Point{})
+	r.Layout()
+	if f.btnDown != noButton {
+		t.Errorf("btnDown is still %v after the press was cancelled", f.btnDown)
+	}
+	// later: a mouse drag from the text that ends over the cross
+	move(r, 20, by)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 20, Y: by})
+	move(r, bx, by)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: bx, Y: by})
+	if f.Text() != "hello world" {
+		t.Fatalf("the drag emptied the field: %q", f.Text())
+	}
+}
+
+// The clear button needs the release on the same button: a press on the
+// cross released over the text leaves the text alone (#319).
+func TestClearButtonReleaseElsewhere(t *testing.T) {
+	f := NewTextField("")
+	f.SetClearButton(true)
+	f.SetText("hello")
+	r, _ := newTestRoot(t, 400, 300, Column(f).WithAlign(AlignStart))
+	wr := f.WindowRect()
+	c := depthCentre(f.clearRect())
+	bx, by := wr.X+c.X, wr.Y+c.Y
+	move(r, bx, by)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: bx, Y: by})
+	move(r, wr.X+10, by)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: wr.X + 10, Y: by})
+	if f.Text() != "hello" {
+		t.Fatalf("a press on the cross released elsewhere cleared the field: %q", f.Text())
+	}
+	if f.btnDown != noButton {
+		t.Errorf("btnDown is %v after the release", f.btnDown)
+	}
+}
+
+// A press on the clear or reveal button is dropped when the field is
+// hidden or disabled while it is held, so a release after it comes back
+// does not run the button (#319).
+func TestFieldButtonCancelledWhileHeld(t *testing.T) {
+	for _, how := range []string{"hidden", "disabled"} {
+		f := NewPasswordField("")
+		f.SetRevealButton(true)
+		f.SetClearButton(true)
+		f.SetText("secret")
+		r, _ := newTestRoot(t, 400, 300, Column(f).WithAlign(AlignStart))
+		for _, b := range []fieldButton{clearButton, revealButton} {
+			var rc gfx.Rect
+			bs, n := f.buttons()
+			for k := range n {
+				if bs[k] == b {
+					rc = f.buttonRect(k)
+				}
+			}
+			if rc.Empty() {
+				t.Fatalf("%s: button %v not shown", how, b)
+			}
+			wr := f.WindowRect()
+			bx, by := wr.X+rc.X+rc.W/2, wr.Y+rc.Y+rc.H/2
+			move(r, bx, by)
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: bx, Y: by})
+			if f.btnDown != b {
+				t.Fatalf("%s: press on %v not taken", how, b)
+			}
+			if how == "hidden" {
+				f.SetHidden(true)
+				r.Layout()
+				f.SetHidden(false)
+			} else {
+				f.SetDisabled(true)
+				r.Layout()
+				f.SetDisabled(false)
+			}
+			r.Layout()
+			if f.btnDown != noButton {
+				t.Errorf("%s: btnDown is still %v", how, f.btnDown)
+			}
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: bx, Y: by})
+			if f.Text() != "secret" || f.ed.revealed {
+				t.Errorf("%s: release after the cancel ran %v: text %q revealed %v", how, b, f.Text(), f.ed.revealed)
+			}
+		}
+	}
+}

@@ -277,7 +277,6 @@ func IsolatedRun(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "testutil:", err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
 	for k, v := range isolatedEnv(dir) {
 		if v == "" {
 			os.Unsetenv(k)
@@ -285,5 +284,19 @@ func IsolatedRun(m *testing.M) int {
 			os.Setenv(k, v)
 		}
 	}
-	return m.Run()
+	code := m.Run()
+	// Under -v, say that the tests returned and how the teardown went:
+	// go test prints no exit status when the binary wrote output, so a
+	// binary that dies after its last test shows only FAIL (#324). These
+	// lines tell a death inside m.Run (neither printed) from one in the
+	// teardown or at exit.
+	err = os.RemoveAll(dir)
+	if testing.Verbose() {
+		fmt.Fprintf(os.Stderr, "testutil: m.Run returned %d\n", code)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "testutil: removing the runtime directory:", err)
+		}
+		fmt.Fprintf(os.Stderr, "testutil: exiting with %d\n", code)
+	}
+	return code
 }

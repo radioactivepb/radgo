@@ -52,6 +52,7 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 		b = b[n:]
 		key, val, ok := strings.Cut(kv, "=")
 		if !ok {
+			bad() // Write would drop it
 			continue
 		}
 		uk := strings.ToUpper(key)
@@ -87,6 +88,11 @@ func (s *state) vorbisComments(p *part, b []byte) error {
 		if k := vorbisKeys[uk]; k != "" {
 			p.add(k, val)
 		}
+	}
+	if len(b) > 0 {
+		// Bytes past the count: more comments than it says (only FLAC
+		// is rewritten; an Ogg packet's framing bit lands here too).
+		bad()
 	}
 	if !s.opt.SkipPictures {
 		for _, c := range coverData {

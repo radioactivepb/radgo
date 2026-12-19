@@ -624,6 +624,35 @@ func TestTagsWriteDateYear(t *testing.T) {
 	}
 }
 
+// TestTagsWriteYearOnly writes a fresh Tags with only the file's year:
+// that year is the date. Clearing both Date and Year removes the date.
+func TestTagsWriteYearOnly(t *testing.T) {
+	for _, name := range []string{"v23.mp3", "v24.mp3", "t.flac"} {
+		t.Run(name, func(t *testing.T) {
+			file := tagsFile(t, name)
+			if tg := tagsMust(tagsRead(t, file, nil)); tg.Year != 2019 {
+				t.Fatalf("year %d", tg.Year)
+			}
+			out, err := tagsWrite(t, file, &Tags{Title: "n", Year: 2019}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back := tagsMust(tagsRead(t, out, nil))
+			if back.Date != "2019" || back.Year != 2019 {
+				t.Errorf("year only: date %q year %d", back.Date, back.Year)
+			}
+			back.Date, back.Year = "", 0
+			out, err = tagsWrite(t, out, back, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b := tagsMust(tagsRead(t, out, nil)); b.Date != "" || b.Year != 0 {
+				t.Errorf("cleared: date %q year %d", b.Date, b.Year)
+			}
+		})
+	}
+}
+
 // TestTagsWritePartialTag refuses to rewrite a tag Read had to stop
 // parsing in, which would lose the frames, items or comments after the
 // damage.
@@ -638,6 +667,10 @@ func TestTagsWritePartialTag(t *testing.T) {
 	binary.LittleEndian.PutUint32(ape[32+15:], 0xFFFF) // the second item's size
 	vc := tagsVorbisComments("TITLE=x", "ARTIST=y")
 	binary.LittleEndian.PutUint32(vc[4+4+4+4+7:], 0xFFFF) // the second comment's size
+	vcLow := tagsVorbisComments("TITLE=x", "ARTIST=y")
+	binary.LittleEndian.PutUint32(vcLow[4+4:], 1) // one comment counted, two present
+	apeLow := tagsAPE([][3]string{{"Title", "T", ""}, {"Album", "A", ""}})
+	binary.LittleEndian.PutUint32(apeLow[len(apeLow)-32+16:], 1) // footer: one item counted, two present
 	for _, c := range []struct {
 		name string
 		file []byte
@@ -648,6 +681,9 @@ func TestTagsWritePartialTag(t *testing.T) {
 		{"ape item", slices.Concat(audio, ape)},
 		{"vorbis comment", tagsWriteFLAC(t, vc)},
 		{"vorbis vendor", tagsWriteFLAC(t, []byte{0xFF, 0, 0, 0, 1, 2, 3, 4, 5})},
+		{"vorbis comment without =", tagsWriteFLAC(t, tagsVorbisComments("TITLE=x", "junk"))},
+		{"vorbis count low", tagsWriteFLAC(t, vcLow)},
+		{"ape count low", slices.Concat(audio, apeLow)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tg, err := tagsRead(t, c.file, nil)
@@ -921,6 +957,23 @@ func TestTagsWriteUSLT(t *testing.T) {
 	}
 	if v, ok := tagsMust(tagsRead(t, out, nil)).Get("USLT:verse 1"); !ok || v != "la la" {
 		t.Errorf("read back: %q %v", v, ok)
+	}
+}
+
+// TestTagsWriteUSLTLanguages keeps the language of each of two lyrics
+// frames with the same descriptor and text.
+func TestTagsWriteUSLTLanguages(t *testing.T) {
+	eng := tagsID3Frame(4, "USLT", 0, []byte("\x03engv\x00la la"))
+	deu := tagsID3Frame(4, "USLT", 0, []byte("\x03deuv\x00la la"))
+	file := slices.Concat(tagsID3Tag(4, 0, tagsID3Frame(4, "TIT2", 0, []byte("\x03x")), eng, deu), tagsMP3Audio(t))
+	tg := tagsMust(tagsRead(t, file, nil))
+	tg.Title = "y"
+	out, err := tagsWrite(t, file, tg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, eng) || !bytes.Contains(out, deu) {
+		t.Error("USLT language changed")
 	}
 }
 

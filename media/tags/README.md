@@ -169,7 +169,7 @@ var (
 func Write(w io.Writer, r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) error
 ```
 
-Write writes a copy of the size\-byte file r to w with its tags set from t. Reading the result gives back t's summary fields (Title to ReplayGain) and, unless pictures are kept (see WriteOptions.KeepPictures), its Pictures. Date and Year are compared with the file's: when Date differs, it is written and Year follows from it; when only Year differs (or Date was cleared and Year set to a new year), Date becomes that year.
+Write writes a copy of the size\-byte file r to w with its tags set from t. Reading the result gives back t's summary fields (Title to ReplayGain) and, unless pictures are kept (see WriteOptions.KeepPictures), its Pictures. Date and Year are compared with the file's: when Date differs, it is written and Year follows from it; when only Year differs, Date becomes that year. An empty Date with a Year above 0 always means that year; to remove the date, clear both Date and Year.
 
 Which tags are written depends on the format:
 

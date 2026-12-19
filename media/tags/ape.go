@@ -66,7 +66,7 @@ func (s *state) readAPE(end int64) (int64, error) {
 		}
 	}
 	if s.lay != nil {
-		s.lay.ape.clean = i == count
+		s.lay.ape.clean = i == count && len(items) == 0 // no item past the count
 	}
 	return start, nil
 }

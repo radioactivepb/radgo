@@ -781,7 +781,14 @@ func raiseProperty(o *comObject, id int32, val propValue) hresult {
 // processing All) on o, or returns UIA_E_NOTSUPPORTED where the system
 // has none.
 func raiseNotification(o *comObject, text string) hresult {
-	t, a := newBSTR(text), newBSTR(alertActivity)
+	return raiseNotificationAs(o, text, notificationKindOther, notificationProcessingAll, alertActivity)
+}
+
+// raiseNotificationAs raises a notification of the given kind and
+// processing on o (UiaRaiseNotificationEvent), or returns
+// UIA_E_NOTSUPPORTED where the system has none (before Windows 10 1709).
+func raiseNotificationAs(o *comObject, text string, kind, processing int32, activity string) hresult {
+	t, a := newBSTR(text), newBSTR(activity)
 	defer freeBSTR(t)
 	defer freeBSTR(a)
 	if t == 0 || a == 0 {
@@ -789,7 +796,7 @@ func raiseNotification(o *comObject, text string) hresult {
 	}
 	p := o.ptr(uiSimple)
 	return callOut("UiaRaiseNotificationEvent", func(s uiaOS) hresult {
-		return s.raiseNotificationEvent(p, notificationKindOther, notificationProcessingAll, t, a)
+		return s.raiseNotificationEvent(p, kind, processing, t, a)
 	})
 }
 

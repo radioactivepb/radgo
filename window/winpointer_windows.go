@@ -59,7 +59,8 @@ const (
 	penMaskTiltX    = 4
 	penMaskTiltY    = 8
 
-	imdtTouchpad = 8 // INPUT_MESSAGE_DEVICE_TYPE
+	imdtUnavailable = 0    // INPUT_MESSAGE_DEVICE_TYPE (winuser.h)
+	imdtTouchpad    = 0x10 // IMDT_TOUCHPAD; 8 is IMDT_PEN (#301)
 
 	pinchTimer   = 0x188 // a WM_TIMER id beside modalTimer
 	winPinchIdle = 150   // milliseconds
@@ -310,13 +311,22 @@ func (ww *winWindow) wheelPinch(wp, lp uintptr) bool {
 // anything else that is not a touchpad, true when it cannot tell.
 func wheelFromTouchpad() bool {
 	if procGetCurrentInputMessageSource.Find() != nil {
-		return true // before Windows 8
+		return sourceMayBeTouchpad(false, false, 0) // before Windows 8
 	}
 	var src struct{ deviceType, originID uint32 } // INPUT_MESSAGE_SOURCE
-	if r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&src))); r == 0 {
+	r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&src)))
+	return sourceMayBeTouchpad(true, r != 0, src.deviceType)
+}
+
+// sourceMayBeTouchpad is wheelFromTouchpad's decision: found is whether
+// GetCurrentInputMessageSource exists, ok whether it succeeded, and
+// deviceType what it reported. Only a touchpad, or a source Windows
+// cannot name, may be a pinch.
+func sourceMayBeTouchpad(found, ok bool, deviceType uint32) bool {
+	if !found || !ok {
 		return true
 	}
-	return src.deviceType == 0 || src.deviceType == imdtTouchpad // IMDT_UNAVAILABLE: unknown
+	return deviceType == imdtUnavailable || deviceType == imdtTouchpad
 }
 
 // wheelScale is the zoom for a wheel delta in 120ths of a notch: five

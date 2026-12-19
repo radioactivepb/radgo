@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -1085,5 +1086,122 @@ func TestUIAIndexFold(t *testing.T) {
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("1 MB search took %v", d)
+	}
+}
+
+// TestRangeCompareDeadlock: two threads comparing a with b and b with a
+// never hold both ranges' locks, so they cannot deadlock (#305).
+func TestRangeCompareDeadlock(t *testing.T) {
+	r := newRig(t)
+	tr := testTree()
+	tr.Nodes[7].Text.Value = "hello world"
+	tr.Nodes[7].Text.Lines = nil
+	r.ad.Update(1, tr)
+	r.flush()
+	root := r.root(rigHWND)
+	tp := r.pattern(r.element(root, 7), uiaTextPatternID)
+	mk := func() uintptr {
+		out := testMem.alloc(ptrSize)
+		if hr := hresult(comCall(tp, 7, out)); hr != sOK { // get_DocumentRange
+			t.Fatalf("DocumentRange: %#x", hr)
+		}
+		return r.keep(readWord(out))
+	}
+	a, b := mk(), mk()
+	n := 200000
+	if testing.Short() {
+		n = 50000
+	}
+	var wg sync.WaitGroup
+	done := make(chan struct{})
+	for k, p := range [][2]uintptr{{a, b}, {b, a}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out := testMem.alloc(4)
+			sb := testMem.alloc(4)
+			for range n {
+				switch k {
+				case 0:
+					comCall(p[0], 5, textEndpointStart, p[1], textEndpointEnd, out) // CompareEndpoints
+				default:
+					comCall(p[0], 4, p[1], sb) // Compare
+				}
+				comCall(p[0], 5, textEndpointEnd, p[1], textEndpointStart, out)
+			}
+		}()
+	}
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(60 * time.Second):
+		t.Fatal("CompareEndpoints(a, b) and CompareEndpoints(b, a) on two threads never returned: deadlock")
+	}
+}
+
+// TestUIAAnnounce: Announce raises an ActionCompleted notification on
+// the window's root, MostRecent for Polite and ImportantMostRecent for
+// Assertive; empty text, unknown windows and no listener raise none
+// (#299).
+func TestUIAAnnounce(t *testing.T) {
+	r := newRig(t)
+	r.ad.Update(1, testTree())
+	r.flush()
+	r.u.notes, r.u.noteHow = nil, nil
+	r.ad.Announce(1, "  Saved ", Polite)
+	r.ad.Announce(1, "Disk full", Assertive)
+	r.ad.Announce(1, "   ", Polite)
+	r.ad.Announce(9, "nowhere", Polite)
+	r.u.quiet = true
+	r.ad.Announce(1, "unheard", Polite)
+	r.u.quiet = false
+	r.flush()
+	if !slices.Equal(r.u.notes, []string{"Saved", "Disk full"}) {
+		t.Errorf("notifications %q", r.u.notes)
+	}
+	want := []string{
+		fmt.Sprint(notificationKindActionCompleted, " ", notificationProcessingMostRecent, " ", announceActivity),
+		fmt.Sprint(notificationKindActionCompleted, " ", notificationProcessingImportantMostRecent, " ", announceActivity),
+	}
+	if !slices.Equal(r.u.noteHow, want) {
+		t.Errorf("notification kinds %q, want %q", r.u.noteHow, want)
+	}
+	r.ad.Close()
+	r.ad.Announce(1, "after close", Polite)
+}
+
+// TestUIAInvalidBusy: Invalid is served as IsDataValidForForm false and
+// Busy as AriaProperties "busy=true", with property events when they
+// change (#299).
+func TestUIAInvalidBusy(t *testing.T) {
+	n := &Node{ID: 2, Role: RoleTextField, Name: "Email"}
+	if v := property(n, uiaIsDataValidForFormPropertyID, false, ""); v != pBool(true) {
+		t.Errorf("valid field: IsDataValidForForm %+v", v)
+	}
+	if v := property(n, uiaAriaPropertiesPropertyID, false, ""); v != (propValue{}) {
+		t.Errorf("idle field: AriaProperties %+v", v)
+	}
+	n.States |= Invalid | Busy
+	if v := property(n, uiaIsDataValidForFormPropertyID, false, ""); v != pBool(false) {
+		t.Errorf("invalid field: IsDataValidForForm %+v", v)
+	}
+	if v := property(n, uiaAriaPropertiesPropertyID, false, ""); v != pStr("busy=true") {
+		t.Errorf("busy field: AriaProperties %+v", v)
+	}
+
+	r := newRig(t)
+	t1 := testTree()
+	r.ad.Update(1, t1)
+	r.flush()
+	r.element(r.root(rigHWND), 5) // a client has seen it
+	r.u.props = nil
+	r.ad.Update(1, change(t1, func(n Node) Node { n.States |= Invalid | Busy; return n }, 5))
+	r.flush()
+	want := []string{
+		fmt.Sprint(uiaIsDataValidForFormPropertyID, " false"),
+		fmt.Sprint(uiaAriaPropertiesPropertyID, ` "busy=true"`),
+	}
+	if !slices.Equal(r.u.props, want) {
+		t.Errorf("property events %q, want %q", r.u.props, want)
 	}
 }

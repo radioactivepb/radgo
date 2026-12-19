@@ -56,3 +56,27 @@ func TestWheelScale(t *testing.T) {
 
 // neg returns -v as a two's complement uint32, as Win32 stores INT32.
 func neg(v int32) uint32 { return uint32(-v) }
+
+// TestSourceMayBeTouchpad pins INPUT_MESSAGE_DEVICE_TYPE: only
+// IMDT_TOUCHPAD (0x10) and IMDT_UNAVAILABLE (0) may be a pinch; a mouse
+// (2) or a pen (8) never is (#301).
+func TestSourceMayBeTouchpad(t *testing.T) {
+	for _, c := range []struct {
+		found, ok bool
+		dev       uint32
+		want      bool
+	}{
+		{false, false, 0, true},
+		{true, false, 2, true},
+		{true, true, 0, true},
+		{true, true, 1, false},
+		{true, true, 2, false},
+		{true, true, 4, false},
+		{true, true, 8, false},
+		{true, true, 0x10, true},
+	} {
+		if got := sourceMayBeTouchpad(c.found, c.ok, c.dev); got != c.want {
+			t.Errorf("found %v ok %v device %#x: %v, want %v", c.found, c.ok, c.dev, got, c.want)
+		}
+	}
+}

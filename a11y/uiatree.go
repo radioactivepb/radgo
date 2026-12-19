@@ -400,8 +400,24 @@ func property(n *Node, id int32, focused bool, toolkit string) propValue {
 		if n.Role == RoleAlert {
 			return pI4(liveSettingAssertive)
 		}
+	case uiaIsDataValidForFormPropertyID:
+		return pBool(n.States&Invalid == 0)
+	case uiaAriaPropertiesPropertyID:
+		if s := ariaProperties(n); s != "" {
+			return pStr(s)
+		}
 	}
 	return propValue{}
+}
+
+// ariaProperties is a node's UIA AriaProperties string: "busy=true"
+// while it is Busy, else "". UIA has no busy property of its own; NVDA
+// and other clients read ARIA states from this one.
+func ariaProperties(n *Node) string {
+	if n.States&Busy != 0 {
+		return "busy=true"
+	}
+	return ""
 }
 
 // screenMap converts between window logical units and physical screen

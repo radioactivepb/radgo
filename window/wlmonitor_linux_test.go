@@ -172,3 +172,13 @@ func TestX11WorkArea(t *testing.T) {
 		t.Error("empty area")
 	}
 }
+
+// TestX11WorkAreaDesk: a huge _NET_CURRENT_DESKTOP falls back to the
+// first desktop instead of overflowing 4*desk on 32-bit (#304).
+func TestX11WorkAreaDesk(t *testing.T) {
+	for _, desk := range []int{0x20000000, 0x3fffffff, 0x40000000, -1, 1 << 30, int(^uint(0) >> 1)} {
+		if r, ok := x11WorkArea([]uint32{0, 0, 10, 10}, desk); !ok || r.W != 10 {
+			t.Errorf("desk %#x: %+v %v", desk, r, ok)
+		}
+	}
+}

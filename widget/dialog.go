@@ -382,13 +382,14 @@ func (d *Dropdown) open() {
 				if d.Validate != nil {
 					d.SetError(d.Validate(i))
 				}
-				d.bound.edited(i)
-				if d.changeHook != nil {
-					d.changeHook(i)
-				}
-				if d.OnChange != nil {
-					d.OnChange(i)
-				}
+				d.bound.report(i, d.Selected, func(i int) {
+					if d.changeHook != nil {
+						d.changeHook(i)
+					}
+					if d.OnChange != nil {
+						d.OnChange(i)
+					}
+				})
 			}
 		}}
 	}

@@ -640,12 +640,13 @@ func (c *Calendar) pick(day time.Time) {
 	}
 	c.sel = day
 	c.Invalidate()
-	c.bound.edited(day)
 	// Picking the chosen day again calls OnChange too, so that a date
 	// picker closes its popover.
-	if c.OnChange != nil {
-		c.OnChange(day)
-	}
+	c.bound.report(day, c.Selected, func(day time.Time) {
+		if c.OnChange != nil {
+			c.OnChange(day)
+		}
+	})
 }
 
 func (c *Calendar) step(months int) {

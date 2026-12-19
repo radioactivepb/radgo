@@ -93,10 +93,11 @@ func (t *Tabs) BindSelected(v *Value[int]) (unbind func()) {
 func (t *Tabs) change(i int) {
 	if i != t.sel && i >= 0 && i < len(t.children) {
 		t.Select(i)
-		t.bound.edited(i)
-		if t.OnChange != nil {
-			t.OnChange(i)
-		}
+		t.bound.report(i, t.Selected, func(i int) {
+			if t.OnChange != nil {
+				t.OnChange(i)
+			}
+		})
 	}
 }
 

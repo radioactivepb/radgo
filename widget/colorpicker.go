@@ -161,10 +161,11 @@ func (p *ColorPicker) setHSV(h colorspace.HSV, notify bool) {
 		p.showHex()
 	}
 	if notify && p.Color() != old {
-		p.bound.edited(p.Color())
-	}
-	if notify && p.OnChange != nil && p.Color() != old {
-		p.OnChange(p.Color())
+		p.bound.report(p.Color(), p.Color, func(c gfx.Color) {
+			if p.OnChange != nil {
+				p.OnChange(c)
+			}
+		})
 	}
 }
 
@@ -724,10 +725,11 @@ func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) *ColorButton {
 	b := &ColorButton{OnChange: onChange}
 	b.picker = NewColorPicker(c, func(c gfx.Color) {
 		b.Invalidate()
-		b.bound.edited(c)
-		if b.OnChange != nil {
-			b.OnChange(c)
-		}
+		b.bound.report(c, b.Color, func(c gfx.Color) {
+			if b.OnChange != nil {
+				b.OnChange(c)
+			}
+		})
 	})
 	b.SetFocusable(true)
 	b.OnClick = b.Open

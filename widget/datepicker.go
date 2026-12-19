@@ -113,10 +113,11 @@ func (d *DatePicker) picked(day time.Time) {
 		d.close()
 	}
 	d.Relayout()
-	d.bound.edited(day)
-	if d.OnChange != nil {
-		d.OnChange(day)
-	}
+	d.bound.report(day, d.Selected, func(day time.Time) {
+		if d.OnChange != nil {
+			d.OnChange(day)
+		}
+	})
 }
 
 // Text returns the text the picker shows: the formatted date, or the

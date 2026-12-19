@@ -199,10 +199,11 @@ func NewCheckbox(label string, onChange func(bool)) *Checkbox {
 }
 
 func (c *Checkbox) notify() {
-	c.bound.edited(c.checked)
-	if c.OnChange != nil {
-		c.OnChange(c.checked)
-	}
+	c.bound.report(c.checked, c.Checked, func(on bool) {
+		if c.OnChange != nil {
+			c.OnChange(on)
+		}
+	})
 }
 
 // Checked reports the state.
@@ -243,10 +244,11 @@ func NewSwitch(label string, onChange func(bool)) *Switch {
 	s.init(kindSwitch, label)
 	s.onClick = func() {
 		s.SetOn(!s.checked)
-		s.bound.edited(s.checked)
-		if s.OnChange != nil {
-			s.OnChange(s.checked)
-		}
+		s.bound.report(s.checked, s.On, func(on bool) {
+			if s.OnChange != nil {
+				s.OnChange(on)
+			}
+		})
 	}
 	return s
 }
@@ -343,10 +345,11 @@ func (g *RadioGroup) NewRadio(label string) *Radio {
 	r.onClick = func() {
 		if g.selected != r.index {
 			g.Select(r.index)
-			g.bound.edited(r.index)
-			if g.OnChange != nil {
-				g.OnChange(r.index)
-			}
+			g.bound.report(r.index, g.Selected, func(i int) {
+				if g.OnChange != nil {
+					g.OnChange(i)
+				}
+			})
 		}
 	}
 	r.checked = r.index == g.selected

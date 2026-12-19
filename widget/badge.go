@@ -557,10 +557,11 @@ func (c *Chip) activate() {
 	}
 	if c.Selectable {
 		c.SetSelected(!c.selected)
-		c.bound.edited(c.selected)
-		if c.OnSelect != nil {
-			c.OnSelect(c.selected)
-		}
+		c.bound.report(c.selected, c.Selected, func(on bool) {
+			if c.OnSelect != nil {
+				c.OnSelect(on)
+			}
+		})
 	}
 	if c.OnClick != nil {
 		c.OnClick()

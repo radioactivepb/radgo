@@ -42,7 +42,11 @@
 // nothing, and if the first font is not drawn as PDF text (a colour
 // font, say) the cluster's text is missing.
 // Glyphs not drawn as PDF text (colour emoji, fonts that forbid
-// embedding, rotated or non-solid text) carry no text at all.
+// embedding, rotated or non-solid text) carry no text at all. Glyphs of
+// fonts doc/pdf cannot embed yet (CFF2 outlines, a variable font's
+// instance) are drawn as vector paths, and their text is written over
+// them in an invisible font, so it copies but its glyph shapes are not
+// in the file as a font.
 // Each use of a glyph keeps its own text (doc/pdf gives a glyph drawn
 // with different texts a code for each), so a letter or mark that is
 // part of a cluster in one place and alone in another copies correctly
@@ -51,6 +55,7 @@ package pdfcanvas
 
 import (
 	"crypto/sha256"
+	"errors"
 	"image"
 	"image/color"
 	"math"
@@ -79,9 +84,14 @@ type Options struct {
 // embedded fonts and images. Make one per pdf.Writer. It holds a small
 // record per embedded image, not the images.
 type Document struct {
-	w      *pdf.Writer
-	fonts  map[*text.Font]*pdf.Font
-	bad    map[*text.Font]bool // not embeddable: drawn as outlines
+	w     *pdf.Writer
+	fonts map[*text.Font]*pdf.Font
+	bad   map[*text.Font]bool // not embeddable: drawn the usual way
+	// paths are the fonts doc/pdf cannot embed yet (CFF2 outlines, a
+	// variable font's instance) but whose glyphs DrawGlyphs draws as
+	// paths under invisible text in blank (#320).
+	paths  map[*text.Font]bool
+	blank  *pdf.Font // blankSfnt, once embedded; see textFont
 	images map[imageKey]*pdf.Image
 }
 
@@ -116,7 +126,7 @@ func keyOf(s *gfx.Surface) (k imageKey, ok bool) {
 // NewDocument returns a Document drawing with w.
 func NewDocument(w *pdf.Writer) *Document {
 	return &Document{w: w, fonts: map[*text.Font]*pdf.Font{}, bad: map[*text.Font]bool{},
-		images: map[imageKey]*pdf.Image{}}
+		paths: map[*text.Font]bool{}, images: map[imageKey]*pdf.Image{}}
 }
 
 // Writer returns the PDF writer the Document draws with. Close it, not the
@@ -127,16 +137,40 @@ func (d *Document) font(f *text.Font) *pdf.Font {
 	if pf := d.fonts[f]; pf != nil {
 		return pf
 	}
-	if d.bad[f] || f.IsColor() {
+	if d.bad[f] || d.paths[f] || f.IsColor() {
 		return nil
 	}
 	pf, err := d.w.AddFont(f.Sfnt())
 	if err != nil {
-		d.bad[f] = true
+		// doc/pdf cannot subset CFF2 outlines, such as Fedora's Noto
+		// Sans CJK, or write a variable font's instance; it says so with
+		// errors.ErrUnsupported. Their outlines are drawn as paths
+		// instead, and their text kept (#320). Other refusals (a license
+		// that forbids embedding) keep the bitmaps with no text.
+		if errors.Is(err, errors.ErrUnsupported) && f.Sfnt().HasOutlines() {
+			d.paths[f] = true
+		} else {
+			d.bad[f] = true
+		}
 		return nil
 	}
 	d.fonts[f] = pf
 	return pf
+}
+
+// textFont returns the blank font embedded for the text of glyphs drawn
+// as paths, or nil if it cannot be embedded.
+func (d *Document) textFont() *pdf.Font {
+	if d.blank == nil {
+		sf, err := blankSfnt()
+		if err != nil {
+			return nil
+		}
+		if d.blank, err = d.w.AddFont(sf); err != nil {
+			d.blank = nil
+		}
+	}
+	return d.blank
 }
 
 // Canvas is a gfx.Canvas drawing on one PDF page. It also implements
@@ -600,6 +634,9 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 	tf := run.Glyphs[0].Font
 	pf := c.doc.font(tf)
 	if pf == nil {
+		if c.doc.paths[tf] {
+			return c.drawGlyphPaths(run, texts, x, y, col)
+		}
 		return false
 	}
 	upem := float64(tf.Sfnt().UnitsPerEm())
@@ -613,6 +650,35 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 	o := m.Apply(gfx.Point{X: x, Y: y})
 	c.page.SetFillColor(c.color(col))
 	c.page.Glyphs(pf, run.Size*m.A, o.X, o.Y, gs)
+	return true
+}
+
+// drawGlyphPaths draws a run of one font that doc/pdf cannot embed as
+// vector paths, filled with col, and writes its text over them in the
+// blank font, whose glyph draws nothing: the page looks as it would with
+// the font embedded, and copy, search and screen readers get the text,
+// at the glyphs' places (#320). It returns false, so that the run is
+// drawn the usual way, only if the blank font cannot be embedded.
+func (c *Canvas) drawGlyphPaths(run text.Run, texts []string, x, y float64, col gfx.Color) bool {
+	bf := c.doc.textFont()
+	if bf == nil {
+		return false
+	}
+	for _, g := range run.Glyphs {
+		if p := text.GlyphPath(g, run.Size, x+g.X, y+g.Y); !p.Empty() {
+			c.Fill(p, col)
+		}
+	}
+	k := blankUnitsPerEm / run.Size // pixels to the blank font's units
+	gs := make([]pdf.Glyph, len(run.Glyphs))
+	pen := 0.0
+	for i, g := range run.Glyphs {
+		gs[i] = pdf.Glyph{XAdvance: g.Advance * k, XOffset: (g.X - pen) * k, YOffset: -g.Y * k, Text: texts[i]}
+		pen += g.Advance
+	}
+	m := c.emit()
+	o := m.Apply(gfx.Point{X: x, Y: y})
+	c.page.Glyphs(bf, run.Size*m.A, o.X, o.Y, gs)
 	return true
 }
 

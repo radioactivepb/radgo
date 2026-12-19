@@ -264,12 +264,17 @@ func TestLastWindowQuitRefusedBeforeQuitEvent(t *testing.T) {
 	a := lastWindowApp(t, app)
 	one, _ := a.OpenWindow(window.Options{}, func(*Root) Widget { return nil })
 	one.OnClose = func() bool { return false } // unsaved document, Cancel
+	one.OnEvent = func(e window.Event) {
+		if _, ok := e.(closeAskEvent); ok {
+			one.Close()
+		}
+	}
 	ended := 0
 	lastWindowRun(t, a, app, func(n int) bool {
 		switch n {
 		case 1:
-			one.Close()                  // the CloseEvent: refused
-			app.Post(window.QuitEvent{}) // then the QuitEvent
+			app.Post(closeAskEvent{})    // in the next turn: refused
+			app.Post(window.QuitEvent{}) // then, in the same turn, the QuitEvent
 		case 2, 3:
 		case 4:
 			one.host.(*closableHost).closed.Store(true) // closed by hand much later
@@ -283,5 +288,38 @@ func TestLastWindowQuitRefusedBeforeQuitEvent(t *testing.T) {
 	})
 	if ended != 8 {
 		t.Errorf("the app quit by itself when the window closed (turn %d reached, want 8)", ended)
+	}
+}
+
+// closeAskEvent asks a Root to close from inside a turn's events, as a
+// backend's CloseEvent does.
+type closeAskEvent struct{}
+
+func (closeAskEvent) Target() *window.Window { return nil }
+
+// A refusal outside the event turn (OnTick, Step) does not call off a
+// QuitEvent of the next turn (#313): the flag lasts one turn.
+func TestLastWindowRefusalDoesNotSwallowNextQuit(t *testing.T) {
+	app := newFakeApp()
+	a := lastWindowApp(t, app)
+	one, _ := a.OpenWindow(window.Options{}, func(*Root) Widget { return nil })
+	one.OnClose = func() bool { return false }
+	ended := 0
+	lastWindowRun(t, a, app, func(n int) bool {
+		switch n {
+		case 1:
+			one.Close() // refused, from OnTick
+			one.host.(*closableHost).closed.Store(true)
+			app.Post(window.QuitEvent{}) // the next turn's quit
+		case 2, 3, 4, 5:
+		case 6:
+			ended = n
+			a.Quit()
+			return true
+		}
+		return false
+	})
+	if ended != 0 {
+		t.Errorf("the QuitEvent after a refusal in an earlier turn was swallowed (turn %d reached)", ended)
 	}
 }

@@ -141,7 +141,8 @@ func (w *Window) Toplevel() *Window {
 
 // Position returns the top left of a popup, margin included, in the
 // content coordinates of its top-level window. It is 0, 0 for a
-// top-level window.
+// top-level window; ScreenPosition is a top-level window's place on the
+// desktop.
 func (w *Window) Position() (x, y int) { return w.x, w.y }
 
 // Margin returns a popup's shadow margin.

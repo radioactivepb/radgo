@@ -1652,6 +1652,12 @@ const (
     MaxSavedColumn     = 1 << 15 // logical pixels
     MaxSavedPane       = 1 << 15 // logical pixels, or a Fill pane's share
     MaxSavedTreeNodes  = 4096
+    // MaxSavedWindowPos bounds a saved window position's coordinates,
+    // in logical pixels either side of 0; MaxSavedMonitorName bounds a
+    // saved monitor name, in bytes. Beyond either, the position is
+    // ignored.
+    MaxSavedWindowPos   = 1 << 14
+    MaxSavedMonitorName = 256
 )
 ```
 
@@ -16015,7 +16021,7 @@ type SavedTable struct {
 <a name="SavedWindow"></a>
 ## type SavedWindow
 
-SavedWindow is a top\-level window's placement. The window's position and monitor are not kept: radui has no way to place a top\-level window yet, and Wayland lets no app do it.
+SavedWindow is a top\-level window's placement. The position and monitor are kept on X11, Windows and macOS; Wayland lets no app learn or choose where its window is, so there Positioned stays false and the compositor places the window.
 
 ```go
 type SavedWindow struct {
@@ -16028,6 +16034,15 @@ type SavedWindow struct {
     // Maximized and Fullscreen are the window's state.
     Maximized  bool `toml:"maximized"`
     Fullscreen bool `toml:"fullscreen"`
+    // Positioned says X, Y and Monitor are known. X and Y are the top
+    // left of the window's frame in desktop coordinates
+    // (window.Window.ScreenPosition) while it was last normal; Monitor
+    // is the name of the monitor it was on (window.Monitor.Name), which
+    // may be empty. State saved before radui 2.1 has none of them.
+    Positioned bool   `toml:"positioned,omitempty"`
+    X          int    `toml:"x,omitempty"`
+    Y          int    `toml:"y,omitempty"`
+    Monitor    string `toml:"monitor,omitempty"`
 }
 ```
 
@@ -16038,7 +16053,7 @@ type SavedWindow struct {
 func (s SavedWindow) Apply(o *window.Options)
 ```
 
-Apply sets o's Width and Height to the saved size, so the window opens at it, when the size is known and within MaxSavedWindowSide. Use it on the Options passed to window.App.NewWindow or AppOptions.Window, then StateKeeper.Window once the Root exists.
+Apply sets o's Width and Height to the saved size, so the window opens at it, when the size is known and within MaxSavedWindowSide. Use it on the Options passed to window.App.NewWindow or AppOptions.Window, then StateKeeper.Window once the Root exists, which also restores the position: Options has no position, so the window opens where the window manager puts it and is then moved.
 
 <a name="Scheme"></a>
 ## type Scheme
@@ -18188,7 +18203,7 @@ Tabs restores the page t showed, if any, and keeps it under key. OnChange is not
 func (k *StateKeeper) Window(r *Root)
 ```
 
-Window restores the saved placement to r's window and follows its size and state from then on. The saved size is applied when it differs from the window's (use SavedWindow.Apply as well, so the window opens at it), shrunk to fit the work area of the window's monitor where that is known; then the window is maximized or made fullscreen as saved. Each is a request the window manager may refuse. It does nothing when r's host is not a \*window.Window. A second call replaces the first.
+Window restores the saved placement to r's window and follows its size and state from then on. The saved size is applied when it differs from the window's (use SavedWindow.Apply as well, so the window opens at it), shrunk to fit the work area of the window's monitor where that is known. Where the platform can place windows (X11, Windows and macOS; not Wayland) the saved position is restored too, on the saved monitor when it is still connected, and moved as little as needed to keep the window inside a monitor's work area (see SavedWindow); a position on no current monitor is dropped. Then the window is maximized or made fullscreen as saved, on the monitor it was moved to. Each is a request the window manager may refuse. It does nothing when r's host is not a \*window.Window. A second call replaces the first.
 
 <a name="StatusBar"></a>
 ## type StatusBar

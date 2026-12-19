@@ -43,8 +43,11 @@
 // compositors without xdg-toplevel-icon-v1). App.Monitors lists the
 // displays with their bounds, work area, scale and refresh rate,
 // Window.Monitor says which one a window is on, and a MonitorEvent
-// reports changes. Wayland apps cannot place their windows, so there is
-// no SetPosition.
+// reports changes. ScreenPosition and SetScreenPosition read and move a
+// top-level window's frame in the same desktop coordinates on X11,
+// Windows and macOS (Position is a popup's place in its parent).
+// Wayland apps can neither learn nor choose where their windows are, so
+// there both report false and the compositor places the window.
 //
 // # Show, hide, activate and keep-above
 //

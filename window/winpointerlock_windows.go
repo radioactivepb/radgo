@@ -135,6 +135,9 @@ func (ww *winWindow) rawInput(lp uintptr) {
 	var buf [64]byte
 	n := uint32(len(buf))
 	r, _, _ := procGetRawInputData.Call(lp, ridInput, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), uintptr(rawHeaderSize))
+	if int32(r) <= 0 { // (UINT)-1 on failure
+		return
+	}
 	dx, dy, ok := parseRawMouse(buf[:min(int(int32(r)), len(buf))])
 	if ok && (dx != 0 || dy != 0) {
 		s := ww.w.scale
@@ -198,8 +201,11 @@ func (h winWin) lockPointer() (ok bool) {
 	h.call(func() { ok = h.ww.lockPointer() })
 	return ok
 }
-func (h winWin) unlockPointer()      { h.call(h.ww.unlockPointer) }
-func (h winWin) pointerLocked() bool { return h.ww.pointerLocked() }
+func (h winWin) unlockPointer() { h.call(h.ww.unlockPointer) }
+func (h winWin) pointerLocked() (ok bool) {
+	h.call(func() { ok = h.ww.pointerLocked() })
+	return ok
+}
 
 var (
 	_ pointerLocker  = winWin{}

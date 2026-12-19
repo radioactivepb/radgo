@@ -61,8 +61,10 @@ func TestNewCursorChecks(t *testing.T) {
 		}
 		cs = append(cs, c)
 	}
-	if len(cs) != 127 || cs[len(cs)-1] != 254 {
-		t.Fatalf("%d cursors, last %d; want 127, last 254", len(cs), cs[len(cs)-1])
+	// Round-robin: c (128) was released, so the values go on from 129
+	// and come back to 128 last.
+	if len(cs) != 127 || cs[0] != c+1 || cs[len(cs)-2] != 254 || cs[len(cs)-1] != c {
+		t.Fatalf("%d cursors, first %d, last %d; want 127, 129 to 254 then 128", len(cs), cs[0], cs[len(cs)-1])
 	}
 	a.ReleaseCursor(cs[10])
 	if c, err := a.NewCursor(img, image.Point{}); err != nil || c != cs[10] {
@@ -71,6 +73,22 @@ func TestNewCursorChecks(t *testing.T) {
 	a.Close()
 	if _, err := a.NewCursor(img, image.Point{}); err == nil {
 		t.Error("NewCursor after Close: no error")
+	}
+}
+
+// A cursor made right after one is released gets a new value, so a
+// holder that caches the last cursor it set (widget.Root) sets it.
+func TestNewCursorRoundRobin(t *testing.T) {
+	a, _ := newFakeApp()
+	img := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	c1, err := a.NewCursor(img, image.Point{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.ReleaseCursor(c1)
+	c2, err := a.NewCursor(img, image.Point{})
+	if err != nil || c2 == c1 {
+		t.Errorf("after releasing %d: %d, %v; want another value", c1, c2, err)
 	}
 }
 

@@ -72,7 +72,12 @@ type pointerLocker interface {
 // UnlockPointer, when the window loses the keyboard focus, is hidden or
 // closes, or when the platform ends it; a PointerLockEvent with Locked
 // false says so, and the app must call LockPointer again to lock anew.
-// The cursor then shows again where it was hidden. Apps should end a
+// The cursor then shows again where it was hidden. The lock begins
+// wherever the pointer is, which on X11 and Windows may be outside the
+// window (it has the keyboard focus, not the pointer): buttons are then
+// reported at that point outside the content, and the cursor shows
+// there again afterwards. Apps lock on a press in the window, where
+// this does not arise. Apps should end a
 // drag lock on the button release and leave the user a way out, such as
 // Escape.
 //
@@ -212,16 +217,30 @@ func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error) {
 	if hot.X < 0 || hot.Y < 0 || hot.X >= r.Dx() || hot.Y >= r.Dy() {
 		return 0, errCursorHot
 	}
-	for c := cursorCustomFirst; c <= cursorCustomLast; c++ {
+	cp := image.NewNRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(cp, cp.Rect, img, r.Min, draw.Src)
+	a.cmu.Lock()
+	defer a.cmu.Unlock()
+	// Values are handed out round-robin from the last one, not lowest
+	// first, so a cursor made right after another was released gets a
+	// new value: holders that cache the cursor they last set (package
+	// widget's Root) would otherwise take the new cursor for the old
+	// one and not set it.
+	const n = int(cursorCustomLast-cursorCustomFirst) + 1
+	start := int(max(a.nextCursor, cursorCustomFirst) - cursorCustomFirst)
+	for i := range n {
+		c := cursorCustomFirst + Cursor((start+i)%n)
 		if _, used := a.cursors[c]; used {
 			continue
 		}
-		cp := image.NewNRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
-		draw.Draw(cp, cp.Rect, img, r.Min, draw.Src)
 		if a.cursors == nil {
 			a.cursors = map[Cursor]*cursorImage{}
 		}
 		a.cursors[c] = &cursorImage{cp, hot}
+		a.nextCursor = c + 1
+		if a.nextCursor > cursorCustomLast {
+			a.nextCursor = cursorCustomFirst
+		}
 		return c, nil
 	}
 	return 0, errCursorCount
@@ -229,12 +248,13 @@ func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error) {
 
 // ReleaseCursor frees a cursor made by NewCursor. Windows showing it go
 // back to CursorDefault, and its value may be handed out again by a
-// later NewCursor, so drop every copy of it. Standard cursors and
+// later NewCursor (after the other free values have been), so drop
+// every copy of it. Standard cursors and
 // values NewCursor did not return are ignored.
 //
 // Experimental: as for NewCursor.
 func (a *App) ReleaseCursor(c Cursor) {
-	if _, ok := a.cursors[c]; !ok {
+	if _, ok := a.customCursor(c); !ok {
 		return
 	}
 	for _, w := range a.windows {
@@ -242,15 +262,20 @@ func (a *App) ReleaseCursor(c Cursor) {
 			w.SetCursor(CursorDefault)
 		}
 	}
+	a.cmu.Lock()
 	delete(a.cursors, c)
+	a.cmu.Unlock()
 	if cr, ok := a.be.(cursorReleaser); ok && !a.closed {
 		cr.releaseCursor(c)
 	}
 }
 
 // customCursor returns the picture of custom cursor c; ok is false for
-// a standard cursor or one released.
+// a standard cursor or one released. Backends may call it from any
+// thread; the picture is never changed once made.
 func (a *App) customCursor(c Cursor) (ci *cursorImage, ok bool) {
+	a.cmu.Lock()
+	defer a.cmu.Unlock()
 	ci, ok = a.cursors[c]
 	return ci, ok
 }

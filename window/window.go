@@ -77,9 +77,15 @@ type App struct {
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
-	cursors  map[Cursor]*cursorImage // from NewCursor
-	pmu      sync.Mutex              // guards posted
-	posted   []Event
+	// cursors are the images of NewCursor's cursors. Backends read
+	// them through customCursor on their own threads (the Win32 UI
+	// thread in WM_SETCURSOR), so cmu guards cursors; nextCursor is
+	// where NewCursor looks for a free value first.
+	cmu        sync.Mutex
+	cursors    map[Cursor]*cursorImage
+	nextCursor Cursor
+	pmu        sync.Mutex // guards posted
+	posted     []Event
 }
 
 // NewApp connects to the window system. A connection error is reported by

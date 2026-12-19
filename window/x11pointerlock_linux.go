@@ -34,6 +34,7 @@ type x11LockState struct {
 	home     [2]int // where the lock began, window pixels
 	last     [2]int // the pointer at the latest motion event
 	warpSeq  uint64 // the latest WarpPointer request
+	warpTo   [2]int // where it put the pointer (the middle then; a resize may move the middle since)
 	warping  bool   // no event made after it has come yet
 	seq      uint64 // sequence number of the event being dispatched
 	render   *x11.Render
@@ -121,7 +122,7 @@ func (b *x11Backend) lockWarp(ww *x11Window) {
 	c := lockCenter(ww)
 	seq, err := b.c.WarpPointer(ww.id, int16(c[0]), int16(c[1]))
 	if err == nil {
-		b.plock.warpSeq, b.plock.warping = seq, true
+		b.plock.warpSeq, b.plock.warpTo, b.plock.warping = seq, c, true
 		b.c.Flush()
 	}
 }
@@ -138,7 +139,7 @@ func (b *x11Backend) lockMotion(ww *x11Window, ie x11.InputEvent) bool {
 	}
 	ref := l.last
 	if l.warping && l.seq >= l.warpSeq {
-		ref, l.warping = lockCenter(ww), false
+		ref, l.warping = l.warpTo, false
 	}
 	p := [2]int{int(ie.X), int(ie.Y)}
 	l.last = p

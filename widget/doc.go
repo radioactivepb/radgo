@@ -366,6 +366,10 @@
 // Value.PostSet, which goes through Root.Post and keeps only the latest
 // of the updates waiting.
 //
+// docs/mvvm.md in the radui-go repository shows a simple MVVM built
+// on these pieces (Values in a view-model, widgets bound to them,
+// Actions as commands), with the runnable program examples/mvvm.
+//
 // # Animation
 //
 // Root.Animate calls a function every displayed frame; Root.Tween is

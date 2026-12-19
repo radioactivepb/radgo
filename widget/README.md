@@ -4896,6 +4896,10 @@ type Breadcrumb struct {
     // MoreLabel names the more button for assistive technologies; ""
     // means "More".
     MoreLabel string
+    // EditLabel names the text field (Edit) for assistive
+    // technologies; "" takes the bar's own name (Label, or the label a
+    // Form gave it), else Strings.Location ("Location").
+    EditLabel string
     // contains filtered or unexported fields
 }
 ```
@@ -8781,9 +8785,11 @@ type Drag struct {
     // Source is the widget the drag started from (for a Tree, the Tree);
     // nil for a drag from another application.
     Source Widget
-    // Items is what is dragged, for targets in this process: the views
-    // set the dragged indices ([]int: rows or tiles) when OnDragStart
-    // leaves it nil; set it to your own values (the nodes, the tracks).
+    // Items is what is dragged, for targets in this process. When
+    // OnDragStart leaves it nil the views set it: List and GridView to
+    // the dragged indices ([]int: rows or tiles), ListOf to the dragged
+    // items ([]T) and Tree (so TreeTable) to the dragged nodes ([]N).
+    // Set it to your own values (the tracks, the files) otherwise.
     Items any
     // Count is how many items are dragged, shown on the drag image when
     // over 1; the views set it.
@@ -18534,6 +18540,11 @@ type Strings struct {
     Second    string // "Second"
     DayPeriod string // "AM/PM"
 
+    // Location is the accessible name of an editable Breadcrumb's text
+    // field when neither Breadcrumb.EditLabel nor the bar's own name
+    // gives one.
+    Location string // "Location"
+
     // An Avatar's accessible description, by status.
     StatusOnline  string // "Online"
     StatusAway    string // "Away"
@@ -19375,6 +19386,8 @@ func (t *Table) ColumnMenuItems() []*MenuItem
 ```
 
 ColumnMenuItems returns a check item per column, by title, that shows or hides it: the menu ColumnMenu opens. Columns without a title are left out. The item of the only shown column, and of NoHide columns, is disabled. Choosing an item calls OnColumnsChange.
+
+The items may be kept, in a View menu say: choosing one reads the column as it is then, and refreshes the check marks and disabled state of every item of the same call. A change made another way (ShowColumn, the header's own menu) shows in kept items at the next choice of one of them; build the items again when the menu opens to have it at once.
 
 <a name="Table.ColumnOrder"></a>
 ### func (\*Table) ColumnOrder
@@ -22585,7 +22598,7 @@ Keyboard: as List, plus Right expands (or moves to the first child) and Left col
 
 In a right\-to\-left layout (Base.Direction) rows are indented from the right, the expander arrow of a closed node points left, and Left expands while Right collapses.
 
-Rows drag and take drops as a List's do (OnDragStart, OnDragOver, OnDrop, with row indices; Node names a row's node). A closed node opens when a drag rests on it, the drop line between rows is indented to the depth the drop goes in, and DropPlace says which node's children a drop between rows goes among.
+Rows drag and take drops as a List's do (OnDragStart, OnDragOver, OnDrop, with row indices; Node names a row's node). A drag of its rows carries the dragged nodes, a []N, as Drag.Items when OnDragStart leaves Items nil: rows move during a drag, so the row indices given to OnDragStart are good only there. A closed node opens when a drag rests on it, the drop line between rows is indented to the depth the drop goes in, and DropPlace says which node's children a drop between rows goes among.
 
 With Checkable set each row has a check box after its arrow, for choosing parts of the hierarchy (components to install, folders to back up). Checking a node checks everything inside it, loaded or not; a node shows mixed (CheckMixed) while only some of what is inside it is checked, and checked or unchecked once all its children agree. A click on the box or Space toggles it (a mixed node becomes checked); CheckedNodes reads the result. Checks are kept by node, so each node should appear once in the hierarchy. A check remembers the node's ancestors as they were when it was made: after nodes with checks below them move or go away, call ClearChecks (and check again) so that no row shows mixed for a node that is no longer there.
 

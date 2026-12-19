@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/v2/sys/dirs"
 )
@@ -187,27 +186,19 @@ func fallback(head []byte) string {
 	return octetStream
 }
 
-// looksText reports whether b reads as text: not empty, valid UTF-8 up
-// to a sequence the end may have cut, and no control characters other
-// than backspace and white space.
+// looksText reports whether b reads as text the way GIO's
+// looks_like_text does: not empty, and no ASCII control characters other
+// than backspace and white space. Bytes of 0x80 and above count as text,
+// so text in a legacy encoding (Latin-1, Shift-JIS) or UTF-8 with a stray
+// byte is text/plain, as in GIO (#551).
 func looksText(b []byte) bool {
 	if len(b) == 0 {
 		return false
 	}
-	for i := 0; i < len(b); {
-		c := b[i]
-		if c < utf8.RuneSelf {
-			if (c < 0x20 && c != '\b' && c != '\t' && c != '\n' && c != '\v' && c != '\f' && c != '\r') || c == 0x7f {
-				return false
-			}
-			i++
-			continue
+	for _, c := range b {
+		if (c < 0x20 && c != '\b' && c != '\t' && c != '\n' && c != '\v' && c != '\f' && c != '\r') || c == 0x7f {
+			return false
 		}
-		r, n := utf8.DecodeRune(b[i:])
-		if r == utf8.RuneError && n <= 1 {
-			return len(b)-i < utf8.UTFMax && !utf8.FullRune(b[i:])
-		}
-		i += n
 	}
 	return true
 }

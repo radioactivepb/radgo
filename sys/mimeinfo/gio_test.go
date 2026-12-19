@@ -34,6 +34,10 @@ func TestGIO(t *testing.T) {
 	elf := "\x7fELF\x02\x01\x01\x00" + strings.Repeat("\x00", 8) + "\x02\x00\x3e\x00"
 	files := map[string]string{
 		"main.go":         "package main\n",
+		"noext-latin1":    "caf\xe9 au lait\n", // #551: GIO counts bytes >= 0x80 as text
+		"X.SDP":           "caf\xe9 au lait\n",
+		"latin1.spx":      "caf\xe9 au lait\n",
+		"noext-sjis":      "\x93\xfa\x96\x7b\x8c\xea\n",
 		"a.c":             "int x;\n",
 		"a.C":             "int x;\n",
 		"a.h":             "int x;\n",

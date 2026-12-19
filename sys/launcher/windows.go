@@ -45,10 +45,14 @@ const (
 
 // taskbar shows the state on a window's task bar button. COM calls run
 // on a thread of its own, in a single-threaded apartment that owns the
-// ITaskbarList3; reqs carries calls to it.
+// ITaskbarList3; reqs carries calls to it, and wake (an auto-reset
+// event) tells the thread to look at reqs. The thread waits with
+// MsgWaitForMultipleObjectsEx and dispatches its window messages, as an
+// STA thread must for COM's own hidden window.
 type taskbar struct {
 	hwnd win32.HWND
 	reqs chan func()
+	wake win32.Handle
 	done chan struct{}
 	list uintptr // ITaskbarList3*, used on the thread only
 }
@@ -60,21 +64,31 @@ func newBackend(ctx context.Context, o *Options) (backend, error) {
 	if procCoCreateInst.Find() != nil {
 		return nil, ErrUnavailable
 	}
-	t := &taskbar{hwnd: win32.HWND(o.Window), reqs: make(chan func()), done: make(chan struct{})}
+	wake, err := win32.CreateEvent(false, false)
+	if err != nil {
+		return nil, errors.Join(ErrUnavailable, err)
+	}
+	t := &taskbar{hwnd: win32.HWND(o.Window), reqs: make(chan func(), 1), wake: wake, done: make(chan struct{})}
 	started := make(chan error, 1)
 	go t.loop(started)
 	select {
 	case err := <-started:
 		if err != nil {
+			<-t.done
+			win32.CloseHandle(wake)
 			return nil, err
 		}
 		return t, nil
 	case <-ctx.Done():
-		// The thread still starts; let it finish and go.
+		// The thread still starts; let it finish and go, showing
+		// nothing and clearing nothing.
 		go func() {
 			if <-started == nil {
-				t.close()
+				t.stop()
+				return
 			}
+			<-t.done
+			win32.CloseHandle(wake)
 		}()
 		return nil, ctx.Err()
 	}
@@ -123,15 +137,48 @@ func (t *taskbar) loop(started chan<- error) {
 		return
 	}
 	started <- nil
-	for f := range t.reqs {
-		f()
+	var m win32.Msg
+	for {
+		// MWMO_INPUTAVAILABLE: also wake for messages already in the
+		// queue that an earlier PeekMessage saw but left.
+		if _, err := win32.MsgWaitForMultipleObjectsEx([]win32.Handle{t.wake}, win32.INFINITE,
+			win32.QS_ALLINPUT, win32.MWMO_INPUTAVAILABLE); err != nil {
+			// Not expected; serve requests without pumping rather
+			// than spin.
+			for f := range t.reqs {
+				f()
+			}
+			return
+		}
+		for win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
+			win32.TranslateMessage(&m)
+			win32.DispatchMessage(&m)
+		}
+	drain:
+		for {
+			select {
+			case f, ok := <-t.reqs:
+				if !ok {
+					return
+				}
+				f()
+			default:
+				break drain
+			}
+		}
 	}
+}
+
+// send hands f to the COM thread.
+func (t *taskbar) send(f func()) {
+	t.reqs <- f
+	win32.SetEvent(t.wake)
 }
 
 // do runs f on the COM thread and returns its error.
 func (t *taskbar) do(f func() error) error {
 	ch := make(chan error, 1)
-	t.reqs <- func() { ch <- f() }
+	t.send(func() { ch <- f() })
 	return <-ch
 }
 
@@ -192,9 +239,22 @@ func hrErr(what string, hr win32.HRESULT) error {
 	return nil
 }
 
-func (t *taskbar) close() error {
-	err := t.apply(initialState(), fieldAll)
-	close(t.reqs)
-	<-t.done
+// close clears only the fields st set, so that closing an Entry that
+// never asked for attention does not stop a flash that, say,
+// Window.RequestAttention started on the same window.
+func (t *taskbar) close(st state) error {
+	var err error
+	if what := st.set(); what != 0 {
+		err = t.apply(initialState(), what)
+	}
+	t.stop()
 	return err
+}
+
+// stop ends the COM thread and frees what it used.
+func (t *taskbar) stop() {
+	close(t.reqs)
+	win32.SetEvent(t.wake)
+	<-t.done
+	win32.CloseHandle(t.wake)
 }

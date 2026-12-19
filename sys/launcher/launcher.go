@@ -44,8 +44,9 @@
 // On macOS, the Entry uses the application's dock tile: SetCount sets
 // its badge label, SetProgress draws a progress bar over the
 // application's icon, and SetUrgent bounces the icon once
-// (requestUserAttention: with NSInformationalRequest) until the
-// application is activated. Options are not used.
+// (requestUserAttention: with NSInformationalRequest); the request
+// stays, and the dock icon marked, until the application is activated
+// or SetUrgent(false) withdraws it. Options are not used.
 //
 // # Status
 //
@@ -98,10 +99,10 @@ type Entry struct {
 
 // backend is one platform's way of showing the state. apply shows st,
 // in which what changed (or was set again); close clears what the
-// backend shows and frees it.
+// backend shows, st being the state shown last, and frees it.
 type backend interface {
 	apply(st state, what field) error
-	close() error
+	close(st state) error
 }
 
 // field names the part of the state a setter changed.
@@ -170,7 +171,9 @@ func (e *Entry) set(what field, f func(*state)) error {
 }
 
 // Close takes the count, the progress bar and the urgent flag away and
-// releases the Entry. Closing a closed Entry does nothing.
+// releases the Entry. On Windows and macOS it clears only what the
+// Entry set, so a flash or attention request started elsewhere on the
+// same window stays. Closing a closed Entry does nothing.
 func (e *Entry) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -178,7 +181,7 @@ func (e *Entry) Close() error {
 		return nil
 	}
 	e.closed = true
-	return e.be.close()
+	return e.be.close(e.st)
 }
 
 // state is what an Entry shows.
@@ -189,6 +192,25 @@ type state struct {
 }
 
 func initialState() state { return state{progress: -1} }
+
+// set returns the fields of st that differ from initialState: what
+// Close has to clear. A field the Entry never set is left alone, so
+// that closing it does not stop, say, a flash another part of the
+// program started on the same window.
+func (st state) set() field {
+	var f field
+	init := initialState()
+	if st.count != init.count {
+		f |= fieldCount
+	}
+	if st.progress != init.progress {
+		f |= fieldProgress
+	}
+	if st.urgent != init.urgent {
+		f |= fieldUrgent
+	}
+	return f
+}
 
 // clampCount maps SetCount's argument to the shown count: 0 (none) for
 // n <= 0.

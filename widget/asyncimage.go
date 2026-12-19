@@ -191,7 +191,7 @@ func (a *AsyncImage) want() {
 		s, err := c.Load(ctx, src, w, h)
 		got = s
 		return err
-	}, &TaskOptions{Name: "Loading image", OnDone: func(err error) {
+	}, &TaskOptions{Name: stringsOf(a).LoadingImage, OnDone: func(err error) {
 		if a.task != t {
 			return // cancelled, or replaced by a newer load
 		}

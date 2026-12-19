@@ -2,9 +2,9 @@ package widget
 
 import (
 	"context"
-	"fmt"
 	"sync"
 
+	"git.radon.win/radon/radlib-go/v2/intl/message"
 	"git.radon.win/radon/radui-go/v2/a11y"
 	"git.radon.win/radon/radui-go/v2/window"
 )
@@ -327,12 +327,16 @@ func (v *TaskView) has(t *Task) bool {
 func (v *TaskView) Tasks() []*Task { return append([]*Task(nil), v.tasks...) }
 
 // stringsChanged labels the Cancel button from the Root's Strings,
-// unless the app has changed its text (CancelButton).
+// unless the app has changed its text (CancelButton), and shows the
+// status again, since "3 tasks" comes from them too.
 func (v *TaskView) stringsChanged() {
 	if s := stringsOf(v).Cancel; v.cancel.Text() == v.cancelText && s != v.cancelText {
 		v.cancel.SetText(s)
 		v.cancelText = s
 	}
+	p := v.Progress()
+	v.label.SetText(p.Status)
+	v.bar.SetLabel(p.Status)
 }
 
 // Cancel cancels every running task shown; the Cancel button calls it.
@@ -388,7 +392,7 @@ func (v *TaskView) Progress() TaskProgress {
 	case v.Text != nil:
 		p.Status = v.Text(running)
 	default:
-		p.Status = fmt.Sprintf("%d tasks", len(running))
+		p.Status = formatString(v, func(s *Strings) string { return s.TasksRunning }, message.Args{"count": len(running)})
 	}
 	return p
 }

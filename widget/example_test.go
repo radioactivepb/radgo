@@ -397,16 +397,30 @@ func ExampleBanner_SetClosable() {
 // English.
 func ExampleRoot_SetStrings() {
 	var root *widget.Root // the window's root
-	german := widget.Strings{
-		Cancel: "Abbrechen", Close: "Schließen",
-		Undo: "Rückgängig", Redo: "Wiederholen", Cut: "Ausschneiden",
-		Copy: "Kopieren", Paste: "Einfügen", SelectAll: "Alles auswählen",
+	// radui has no Catalan table: the app brings its own. Fields left
+	// empty stay in the locale's table, here English.
+	catalan := widget.Strings{
+		Cancel: "Cancel·la", Close: "Tanca",
+		Undo: "Desfés", Redo: "Refés", Cut: "Retalla",
+		Copy: "Copia", Paste: "Enganxa", SelectAll: "Selecciona-ho tot",
 	}
-	if root != nil && root.Locale().Language == "de" {
-		root.SetStrings(german)
+	if root != nil && root.Locale().Language == "ca" {
+		root.SetStrings(catalan)
 	}
 	fmt.Println(root.Strings().Cancel) // a nil Root gives English
 	// Output: Cancel
+}
+
+// radui's own table for a locale, as a Root with that Locale shows it.
+// The count fields are MessageFormat patterns.
+func ExampleStringsFor() {
+	de, _ := locale.Parse("de-AT")
+	s := widget.StringsFor(de)
+	fmt.Println(s.Undo, "/", s.SelectAll)
+	fmt.Println(s.FindPosition)
+	// Output:
+	// Rückgängig / Alles auswählen
+	// {current, number} von {total, number}{more}
 }
 
 // An app that keeps its translations in an intl/message catalog fills

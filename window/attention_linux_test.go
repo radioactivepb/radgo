@@ -12,7 +12,8 @@ import (
 
 // TestAttentionX11Fake checks that RequestAttention sends the root a
 // _NET_WM_STATE client message that adds _NET_WM_STATE_DEMANDS_ATTENTION
-// (EWMH: action 1, source 1 for an application).
+// (EWMH: action 1, source 1 for an application) and sets the ICCCM
+// UrgencyHint, which FocusIn clears.
 func TestAttentionX11Fake(t *testing.T) {
 	const opSendEvent = 25
 	s, a, b := x11Fake(t, x11test.Options{})
@@ -43,6 +44,39 @@ func TestAttentionX11Fake(t *testing.T) {
 	if u(12) != 1 || u(16) != at.netWMStateDemandsAttention || u(20) != 0 || u(24) != 1 {
 		t.Errorf("data %d %d %d %d, want 1 %d 0 1", u(12), u(16), u(20), u(24), at.netWMStateDemandsAttention)
 	}
+
+	// The ICCCM UrgencyHint in WM_HINTS, cleared again on FocusIn.
+	if flags := attentionWMHints(t, s); len(flags) != 1 || flags[0] != wmHintsUrgency {
+		t.Fatalf("WM_HINTS flags %#x, want one with UrgencyHint", flags)
+	}
+	var focus [32]byte
+	focus[0], focus[1] = x11.EvFocusIn, 3 // NotifyNonlinear, mode Normal
+	binary.LittleEndian.PutUint32(focus[4:], ww.id)
+	x11Watchdog(t, s, func() {
+		b.dispatch([][]byte{focus[:]})
+		b.c.Sync()
+	})
+	if flags := attentionWMHints(t, s); len(flags) != 2 || flags[1] != 0 || ww.urgent {
+		t.Errorf("WM_HINTS flags %#x after FocusIn (urgent %v), want UrgencyHint then 0", flags, ww.urgent)
+	}
+}
+
+// attentionWMHints returns the flags of every WM_HINTS ChangeProperty.
+func attentionWMHints(t *testing.T, s *x11test.Server) []uint32 {
+	t.Helper()
+	const opChangeProperty = 18
+	var flags []uint32
+	for _, r := range showHideX11Reqs(s, opChangeProperty) {
+		d := r.Data
+		if binary.LittleEndian.Uint32(d[8:]) != x11.AtomWMHints {
+			continue
+		}
+		if typ, n := binary.LittleEndian.Uint32(d[12:]), binary.LittleEndian.Uint32(d[20:]); typ != x11.AtomWMHints || d[16] != 32 || n != 9 {
+			t.Errorf("WM_HINTS type %d format %d, %d items; want WM_HINTS, 32, 9", typ, d[16], n)
+		}
+		flags = append(flags, binary.LittleEndian.Uint32(d[24:]))
+	}
+	return flags
 }
 
 // TestAttentionWayland checks that RequestAttention asks for an
@@ -61,6 +95,7 @@ func TestAttentionWayland(t *testing.T) {
 	}
 	ww := w.be.(*wlWindow)
 	showHideFrame(t, w)
+	ww.b.kbFocus = ww // a focused surface the token must not name
 	if !w.RequestAttention() {
 		t.Fatal("RequestAttention = false")
 	}
@@ -77,6 +112,48 @@ func TestAttentionWayland(t *testing.T) {
 	}
 	if n := showHideCount(s, "xdg_activation_token_v1", 1); n != 1 { // set_app_id
 		t.Errorf("%d set_app_id, want 1", n)
+	}
+}
+
+// TestAttentionWaylandThenActivate checks that Activate("") while a
+// RequestAttention token is on its way asks again, naming the input
+// (here the focused surface), and activates only with the new token.
+func TestAttentionWaylandThenActivate(t *testing.T) {
+	s := showHideWlFake(t, true)
+	a := NewApp()
+	if a.Err() != nil {
+		t.Fatal(a.Err())
+	}
+	defer a.Close()
+	w, err := a.NewWindow(Options{AppID: "org.example.Attention"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ww := w.be.(*wlWindow)
+	showHideFrame(t, w)
+	ww.b.kbFocus = ww
+	// No dispatch between the two: the first token is still pending.
+	if !w.RequestAttention() || !w.Activate("") {
+		t.Fatal("RequestAttention or Activate(\"\") = false")
+	}
+	if !w.RequestAttention() { // a pending token with input is good enough
+		t.Fatal("second RequestAttention = false")
+	}
+	wlPump(t, a, "activation", func() bool { toks, _ := showHideActivations(s); return len(toks) >= 1 })
+	if err := ww.b.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	if toks, _ := showHideActivations(s); len(toks) != 1 {
+		t.Errorf("%d activations %q, want 1", len(toks), toks)
+	}
+	if n := showHideCount(s, "xdg_activation_v1", 1); n != 2 { // get_activation_token
+		t.Errorf("%d tokens asked for, want 2", n)
+	}
+	if n := showHideCount(s, "xdg_activation_token_v1", 2); n != 1 { // set_surface
+		t.Errorf("%d set_surface, want 1 (the Activate token's)", n)
+	}
+	if n := showHideCount(s, "xdg_activation_token_v1", 4); n != 2 { // destroy
+		t.Errorf("%d token destroys, want 2", n)
 	}
 }
 

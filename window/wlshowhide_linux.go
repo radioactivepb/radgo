@@ -100,11 +100,17 @@ func (ww *wlWindow) requestAttention() bool {
 
 // requestToken asks the compositor for an activation token, with the
 // latest input event's serial and the focused surface when withInput
-// is set, and activates the window with it when it comes.
+// is set, and activates the window with it when it comes. A request
+// with input replaces a pending one without (RequestAttention, then
+// Activate("")), whose token would only mark the window urgent.
 func (ww *wlWindow) requestToken(withInput bool) bool {
 	b := ww.b
 	if ww.tokenReq != nil {
-		return true // one is on its way
+		if ww.tokenInput || !withInput {
+			return true // one as good is on its way
+		}
+		ww.tokenReq.Destroy()
+		ww.tokenReq = nil
 	}
 	t, err := b.activation.GetActivationToken()
 	if err != nil {
@@ -121,7 +127,7 @@ func (ww *wlWindow) requestToken(withInput bool) bool {
 	if ww.appID != "" {
 		t.SetAppID(ww.appID)
 	}
-	ww.tokenReq = t
+	ww.tokenReq, ww.tokenInput = t, withInput
 	t.OnDone = func(tok string) {
 		ww.tokenReq = nil
 		t.Destroy()

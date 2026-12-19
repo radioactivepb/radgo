@@ -89,6 +89,7 @@ func itemExt(c *ctx, it *Item, n *node) {
 	seen := false
 	var author, summary string
 	var thumb *Image
+	var encURLs map[string]struct{} // it.Enclosures' URLs, made on first media:content
 	var media func(m *node)
 	media = func(m *node) {
 		for _, k := range m.elems() {
@@ -101,11 +102,16 @@ func itemExt(c *ctx, it *Item, n *node) {
 			case "content":
 				if u := k.attr("url"); u != "" {
 					u = c.url(k, u)
-					dup := false
-					for _, en := range it.Enclosures {
-						dup = dup || en.URL == u
+					// A set, not a scan of it.Enclosures: one item
+					// with n media:content was n² (#552).
+					if encURLs == nil {
+						encURLs = make(map[string]struct{}, len(it.Enclosures)+1)
+						for _, en := range it.Enclosures {
+							encURLs[en.URL] = struct{}{}
+						}
 					}
-					if !dup {
+					if _, dup := encURLs[u]; !dup {
+						encURLs[u] = struct{}{}
 						it.Enclosures = append(it.Enclosures, Enclosure{
 							URL: u, Type: k.attr("type"), Length: atoi64(k.attr("fileSize")),
 							Duration: parseDuration(k.attr("duration")),

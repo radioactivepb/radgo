@@ -478,7 +478,9 @@ func (l *List) Event(e Event) bool {
 		case PointerDown:
 			i := l.rowAt(e.Pos)
 			if i < 0 {
-				return true
+				// A right press goes on to the Root, which opens
+				// Base.ContextMenu (#289).
+				return e.Button != window.ButtonRight
 			}
 			l.pressRow, l.pressY, l.pressMods = -1, e.Pos.Y+l.s.off.Y, e.Mods
 			if e.Button == window.ButtonLeft && l.Reorderable {
@@ -495,7 +497,10 @@ func (l *List) Event(e Event) bool {
 			if e.Clicks == 2 && e.Button == window.ButtonLeft {
 				l.activate(i)
 			}
-			return true
+			// Picked above, a right press goes on to the Root, which
+			// opens Base.ContextMenu on the List or a widget around it
+			// (a Table, a Tree) (#289).
+			return e.Button != window.ButtonRight
 		case PointerUp:
 			if l.dragging {
 				l.finishDrag(true)

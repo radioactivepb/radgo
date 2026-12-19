@@ -523,6 +523,27 @@ func TestSysproxyGVDBLimits(t *testing.T) {
 			t.Errorf("depth %d: found %v", c.n, ok)
 		}
 	}
+	// A chain past the limit leaves its shallow ancestors valid, even when
+	// the deep child is stored first (the walk starts there).
+	{
+		n := gvdbMaxDepth + 3
+		items := make([]gvdbItem, n)
+		items[0] = gvdbItem{"leaf", 1, 'v', gnomeS("x")}
+		for i := 1; i < n; i++ {
+			items[i] = gvdbItem{"k/", i + 1, 'L', nil}
+		}
+		items[n-1].parent = -1
+		tbl, ok := gvdbOpen(gvdbChain(items))
+		if !ok {
+			t.Fatal("open over-deep chain")
+		}
+		if !tbl.has(strings.Repeat("k/", gvdbMaxDepth)) {
+			t.Error("valid ancestor at gvdbMaxDepth left out")
+		}
+		if tbl.has(strings.Repeat("k/", gvdbMaxDepth+1)) {
+			t.Error("item past gvdbMaxDepth indexed")
+		}
+	}
 	// A name longer than gvdbMaxName is left out.
 	long := strings.Repeat("x", gvdbMaxName+1)
 	tbl, ok := gvdbOpen(gvdbChain([]gvdbItem{{long, -1, 'v', gnomeS("x")}, {long[1:], -1, 'v', gnomeS("y")}}))

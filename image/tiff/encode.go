@@ -29,8 +29,9 @@ const stripTarget = 64 << 10
 // Encode writes m as a single-page, little-endian baseline TIFF with
 // strips. The layout follows m's type: *image.Gray and *image.Gray16 as
 // BlackIsZero grey; *image.Paletted as a palette image (at most 256
-// colours); *image.CMYK as CMYK; *image.RGBA64 and *image.NRGBA64 as
-// 16-bit RGB; every other image as 8-bit RGB. Alpha is written only when
+// colours, all opaque; else as RGB with alpha); *image.CMYK as CMYK;
+// *image.RGBA64 and *image.NRGBA64 as 16-bit RGB; every other image as
+// 8-bit RGB. Alpha is written only when
 // some pixel is not opaque: as unassociated alpha for NRGBA and NRGBA64
 // and for images converted through color.NRGBAModel, as associated alpha
 // for RGBA and RGBA64. The file must stay under 4 GiB (ErrTooLarge).
@@ -199,7 +200,9 @@ func newEncoding(m image.Image) encoding {
 			}
 		}}
 	case *image.Paletted:
-		if len(m.Palette) > 0 && len(m.Palette) <= 256 {
+		// A TIFF palette has no alpha: a palette with a colour that is
+		// not opaque is written as RGBA below.
+		if len(m.Palette) > 0 && len(m.Palette) <= 256 && opaquePalette(m.Palette) {
 			cm := make([]uint16, 3*256)
 			for i, c := range m.Palette {
 				r, g, bl, _ := c.RGBA()
@@ -346,4 +349,14 @@ func (t *tagWriter) bytes(off int64) []byte {
 	}
 	head = binary.LittleEndian.AppendUint32(head, 0)
 	return append(head, tail...)
+}
+
+// opaquePalette reports whether every colour of p is opaque.
+func opaquePalette(p color.Palette) bool {
+	for _, c := range p {
+		if _, _, _, a := c.RGBA(); a != 0xffff {
+			return false
+		}
+	}
+	return true
 }

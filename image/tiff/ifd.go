@@ -11,26 +11,59 @@ import (
 // Decoder holds limits. The zero value is ready to use. A Decoder is not
 // changed by its methods and may be used from many goroutines.
 type Decoder struct {
-	// MaxPixels bounds width times height of each page decoded. Zero or
-	// less means DefaultMaxPixels.
-	MaxPixels int64
-	// MaxPages bounds the IFD chain Open reads. Zero or less means
-	// DefaultMaxPages.
+	// MaxPixels bounds width times height of each page decoded, and
+	// with it the work and memory of one page (see the package doc,
+	// "Limits"). Zero means DefaultMaxPixels. A negative value means no
+	// limit (beyond the pixels whose RGBA64 bytes an int can count), for
+	// trusted input only: a file of a few hundred bytes can then declare
+	// a page large enough to exhaust memory. Larger values are clamped
+	// to that same count.
+	MaxPixels int
+	// MaxPages bounds the IFD chain Open reads. Zero means
+	// DefaultMaxPages. A negative value means no limit (the chain is
+	// still bounded by the file's size).
 	MaxPages int
 }
 
+// noLimitPixels is the pixel limit for a negative MaxPixels: the most
+// pixels whose RGBA64 bytes (8 per pixel) an int can count, so the image
+// and buffer sizes derived from it fit an int on 32-bit platforms.
+const noLimitPixels = math.MaxInt / 8
+
 func (d *Decoder) maxPixels() int64 {
-	if d == nil || d.MaxPixels <= 0 {
+	switch {
+	case d == nil || d.MaxPixels == 0:
 		return DefaultMaxPixels
+	case d.MaxPixels < 0:
+		return noLimitPixels
 	}
-	return d.MaxPixels
+	return int64(min(d.MaxPixels, noLimitPixels))
 }
 
 func (d *Decoder) maxPages() int {
-	if d == nil || d.MaxPages <= 0 {
+	switch {
+	case d == nil || d.MaxPages == 0:
 		return DefaultMaxPages
+	case d.MaxPages < 0:
+		return math.MaxInt
 	}
 	return d.MaxPages
+}
+
+// satMul returns a*b for a, b >= 0, or math.MaxInt64 when that overflows.
+func satMul(a, b int64) int64 {
+	if a != 0 && b > math.MaxInt64/a {
+		return math.MaxInt64
+	}
+	return a * b
+}
+
+// satAdd returns a+b for a, b >= 0, or math.MaxInt64 when that overflows.
+func satAdd(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 // File is an open TIFF file: its pages, read by Open, and the reader
@@ -75,8 +108,15 @@ func (f *File) readAt(off, n int64) ([]byte, error) {
 	if off < 0 || n < 0 || off > f.size || n > f.size-off {
 		return nil, formatErr("%d bytes at %d past the end of the file", n, off)
 	}
+	if n > math.MaxInt {
+		return nil, fmt.Errorf("%w: %d bytes at %d", ErrTooLarge, n, off)
+	}
 	b := make([]byte, n)
-	if _, err := f.r.ReadAt(b, off); err != nil && !(err == io.EOF && n > 0) {
+	if m, err := f.r.ReadAt(b, off); int64(m) < n {
+		// The reader is shorter than the size Open was given.
+		if err == nil || err == io.EOF {
+			return nil, fmt.Errorf("%w: %d bytes at %d: %w", ErrFormat, n, off, io.ErrUnexpectedEOF)
+		}
 		return nil, fmt.Errorf("tiff: %w", err)
 	}
 	return b, nil

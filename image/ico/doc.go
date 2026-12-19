@@ -34,9 +34,13 @@
 // # Limits
 //
 //   - [DefaultMaxEntries]: at most 4096 directory entries (64 KiB of
-//     directory); more is ErrTooLarge, not a cut list.
+//     directory); more is ErrTooLarge, not a cut list. [Decoder].MaxEntries
+//     changes it (zero is the default, a negative value no limit).
 //   - [DefaultMaxPixels]: one decoded entry at most 2^24 pixels, checked
-//     on the DIB header or the PNG header before pixels are allocated.
+//     on the DIB header or the PNG header before pixels are allocated;
+//     [Decoder].MaxPixels or [DecodeMax] change it (zero is the default,
+//     a negative value no limit). A DIB entry whose header disagrees with
+//     the directory's size is ErrFormat before its pixels are allocated.
 //   - [Decode] and [DecodeMax] read the directory, then only the chosen
 //     entry: one of more than 4*MaxPixels + 1 MiB bytes, or starting more
 //     than 64 MiB into the stream, is refused with ErrTooLarge first.

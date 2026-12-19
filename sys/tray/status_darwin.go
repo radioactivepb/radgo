@@ -8,7 +8,6 @@ import (
 	"errors"
 	"image"
 	"image/png"
-	"strings"
 	"sync"
 
 	"git.radon.win/radon/radlib-go/v2/sys/objc"
@@ -192,7 +191,7 @@ func (t *Tray) buildMenu(items []*MenuItem, next *int) objc.ID {
 		tag := *next
 		t.items[tag] = c
 		t.parents[tag] = copies
-		label := strings.ReplaceAll(c.Label, "_", "")
+		label := plainLabel(c.Label)
 		mi := objc.Class("NSMenuItem").Send("alloc").Send("initWithTitle:action:keyEquivalent:",
 			objc.String(label), t.sink.Sel(), objc.String("")).Send("autorelease")
 		mi.Send("setTarget:", t.sink.ID())

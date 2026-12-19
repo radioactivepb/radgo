@@ -198,6 +198,7 @@ func (ww *wlWindow) keepSetSize() bool {
 }
 
 func (ww *wlWindow) setSize(width, height int) error {
+	width, height = ww.fitScale(width, height, ww.w.scale) // #330
 	if ww.hidden {
 		// Kept for Show, whose first configure usually leaves the
 		// size to the client.

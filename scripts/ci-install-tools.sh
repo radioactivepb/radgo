@@ -44,6 +44,18 @@ Linux)
 	# app/cli's completion script tests (bash, zsh, fish, pwsh) run only
 	# with RADGO_SHELL_TESTS=1, and skip a shell that is missing.
 	[ -n "${GITHUB_ENV:-}" ] && echo "RADGO_SHELL_TESTS=1" >>"$GITHUB_ENV"
+	# net/mailmsg reads its messages back with Python's email package, and
+	# net/mailsubmit sends through aiosmtpd (radgo #18). Pinned, and
+	# installed for the system Python: the tests run it with -I, which
+	# leaves out the user's site-packages.
+	if command -v python3 >/dev/null; then
+		[ -n "${GITHUB_ENV:-}" ] && echo "RADLIB_MAILMSG_PYTHON=1" >>"$GITHUB_ENV"
+		sudo python3 -m pip install -q --break-system-packages aiosmtpd==1.4.6 >/dev/null 2>&1 ||
+			sudo python3 -m pip install -q aiosmtpd==1.4.6 >/dev/null 2>&1 || warn "pip install aiosmtpd failed"
+		if python3 -I -c "import aiosmtpd" 2>/dev/null; then
+			[ -n "${GITHUB_ENV:-}" ] && echo "RADLIB_SMTP_AIOSMTPD=1" >>"$GITHUB_ENV"
+		fi
+	fi
 	if [ "$(uname -m)" = x86_64 ]; then
 		sudo dpkg --add-architecture i386 && sudo apt-get update -qq &&
 			sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libc6:i386 >/dev/null 2>&1 ||

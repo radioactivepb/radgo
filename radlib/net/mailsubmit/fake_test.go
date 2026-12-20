@@ -26,6 +26,8 @@ var (
 	certOnce sync.Once
 	srvTLS   *tls.Config
 	certPool *x509.CertPool
+	certDER  []byte
+	certKey  *ecdsa.PrivateKey
 )
 
 // testCert returns a server TLS configuration for 127.0.0.1 and
@@ -51,6 +53,7 @@ func testCert(t *testing.T) (*tls.Config, *x509.CertPool) {
 		if err != nil {
 			panic(err)
 		}
+		certDER, certKey = der, key
 		cert, _ := x509.ParseCertificate(der)
 		certPool = x509.NewCertPool()
 		certPool.AddCert(cert)

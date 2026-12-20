@@ -295,7 +295,9 @@ Windows; check them, note what you see, but they already have issues:
   not apply.
 - Drag and drop does not work yet (#52): check 25 is expected to do nothing.
 - Narrator and other screen readers: the UI Automation provider (#51) is in 0.3
-  (branch `v0.3`); its checks are in issue #51. On 0.2.x, skip screen-reader checks.
+  (branch `v0.3`), with native popups served from their own windows and drag and drop
+  of HTML, images and RTF (radgo #36). Its checks are `radui/a11y/NARRATOR_CHECKLIST.md`
+  and the 0.3 smoke kit. On 0.2.x, skip screen-reader checks.
 - The IME candidate window may not sit at the caret (#50; the branch is in section 7):
   note where it appears.
 

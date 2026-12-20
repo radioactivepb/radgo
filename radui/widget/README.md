@@ -9733,7 +9733,7 @@ type FindBar struct {
 func NewFindBar(target, content Widget) *FindBar
 ```
 
-NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, else NewFindBar panics.
+NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, or an Experimental \*terminal.Output or \*terminal.View (package widget/terminal), else NewFindBar panics. Over a terminal.View the bar also opens on Primary\+Shift\+F, since the view sends Primary\+F to its program.
 
 <details><summary>Example</summary>
 <p>

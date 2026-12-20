@@ -335,7 +335,7 @@ Delete removes p; a collection is removed with all its members. cond may be nil.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error)
 ```
 
-Do sends req with the Client's credentials \(where the credential rule allows\), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is resolved against the endpoint. A redirect is followed when its request can be sent again \(no body, or req.GetBody set\) and it does not go from https to http; otherwise the 3xx response is returned. A 303 is followed only for GET and HEAD. ctx bounds the whole exchange, body included.
+Do sends req with the Client's credentials \(where the credential rule allows\), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is resolved against the endpoint. A redirect is followed when its request can be sent again \(no body, or req.GetBody set\) and it does not go from https to http; otherwise the 3xx response is returned. A 303 is followed only for GET and HEAD, and a Location whose path has an encoded "/" or dot segment is not followed. ctx bounds the whole exchange, body included.
 
 <a name="Client.Endpoint"></a>
 ### func \(\*Client\) Endpoint

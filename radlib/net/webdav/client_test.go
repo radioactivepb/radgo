@@ -175,6 +175,8 @@ func TestRedirects(t *testing.T) {
 			http.Redirect(w, r, "/b", http.StatusSeeOther)
 		case "/loop":
 			http.Redirect(w, r, "/loop", http.StatusFound)
+		case "/slash":
+			http.Redirect(w, r, "/x%2Fy/", http.StatusMovedPermanently)
 		case "/put":
 			http.Redirect(w, r, "/put2", http.StatusTemporaryRedirect)
 		case "/put2":
@@ -202,6 +204,17 @@ func TestRedirects(t *testing.T) {
 	}
 	if _, err := c.Stat(ctx, "/loop"); err == nil || !strings.Contains(err.Error(), "redirects") {
 		t.Errorf("loop: %v", err)
+	}
+	if _, err := c.Stat(ctx, "/slash"); !errors.As(err, &se) || se.StatusCode != 301 {
+		t.Errorf("redirect to an encoded slash followed: %v", err)
+	}
+	for _, bad := range []string{"https://dav.example.com/a%2Fb/", "https://dav.example.com/a/%2e%2e/b"} {
+		if err := c.Delete(ctx, bad, nil); err == nil {
+			t.Errorf("full URL %q accepted", bad)
+		}
+		if _, err := New(bad, nil); err == nil {
+			t.Errorf("endpoint %q accepted", bad)
+		}
 	}
 	if etag, err := c.Put(ctx, "/put", strings.NewReader("data"), nil); err != nil || etag != `"p2"` {
 		t.Errorf("replayable put: %q %v", etag, err)

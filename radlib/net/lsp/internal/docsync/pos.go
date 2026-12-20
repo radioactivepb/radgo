@@ -204,3 +204,9 @@ func countLoneCR(s buffer.Snapshot, start, end int) int {
 	}
 	return n
 }
+
+// TextOf returns the converter for s, finding out itself whether s holds
+// a lone CR.
+func TextOf(s buffer.Snapshot) *Text {
+	return NewText(s, countLoneCR(s, 0, s.Len()) > 0)
+}

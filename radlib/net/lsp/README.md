@@ -27,13 +27,17 @@ defer c.Shutdown(context.Background())
 
 Client methods are safe for concurrent use. Every message to the server goes through one queue, in the order the calls were made, so a request never overtakes the document change made before it. Messages from the server are handled one at a time, in arrival order, on the client's dispatch goroutine: the Options callbacks run there and must not block for long. Only Options.OnApplyEdit may wait (for the UI to apply an edit); nothing in the client waits for the UI otherwise.
 
+### Edits
+
+Answers that change text (Rename, Format, FormatRange, code actions and the server's own workspace/applyEdit) give ranges in the text of one document version. Document.Apply moves them to the current text and makes them one undo step; it refuses, with ErrContentModified, when the text they replace changed in the meantime. ApplyFile edits a file that no Document holds.
+
 ### Limits
 
 The server is untrusted. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
 
 Positions are UTF\-16 only: the client offers no other encoding, and every server supports it.
 
-Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, didChangeWatchedFiles, dynamic registration (requests for it are accepted and ignored), snippets in completions, resource operations in workspace edits (create, rename and delete files), and semantic token deltas and ranges. Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
+Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, didChangeWatchedFiles, dynamic registration (requests for it are accepted and ignored), snippets in completions, resource operations in workspace edits (create, rename and delete files), and semantic tokens. Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
 
 ### Status
 
@@ -43,6 +47,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func ApplyFile(path string, edits []TextEdit) error](<#ApplyFile>)
 - [type Client](<#Client>)
   - [func NewClient(ctx context.Context, rwc io.ReadWriteCloser, opt \*Options) (\*Client, error)](<#NewClient>)
   - [func Start(ctx context.Context, cmd \*exec.Cmd, opt \*Options) (\*Client, error)](<#Start>)
@@ -58,6 +63,9 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (c \*Client) SetSettings(ctx context.Context, settings any) error](<#Client.SetSettings>)
   - [func (c \*Client) Shutdown(ctx context.Context) error](<#Client.Shutdown>)
   - [func (c \*Client) Stderr() []byte](<#Client.Stderr>)
+- [type CodeAction](<#CodeAction>)
+  - [func (a CodeAction) MarshalJSON() ([]byte, error)](<#CodeAction.MarshalJSON>)
+  - [func (a \*CodeAction) UnmarshalJSON(b []byte) error](<#CodeAction.UnmarshalJSON>)
 - [type Command](<#Command>)
 - [type CompletionContext](<#CompletionContext>)
 - [type CompletionItem](<#CompletionItem>)
@@ -70,16 +78,24 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type DiagnosticSeverity](<#DiagnosticSeverity>)
 - [type DiagnosticTag](<#DiagnosticTag>)
 - [type Document](<#Document>)
+  - [func (d \*Document) Apply(from int32, edits []TextEdit) error](<#Document.Apply>)
   - [func (d \*Document) Close() error](<#Document.Close>)
+  - [func (d \*Document) CodeActions(start, end int, diags []Diagnostic, only []string) \*Pending[[]CodeAction]](<#Document.CodeActions>)
   - [func (d \*Document) Completion(off int, cc CompletionContext) \*Pending[\*CompletionList]](<#Document.Completion>)
   - [func (d \*Document) Declaration(off int) \*Pending[[]Location]](<#Document.Declaration>)
   - [func (d \*Document) Definition(off int) \*Pending[[]Location]](<#Document.Definition>)
+  - [func (d \*Document) Format(fo FormattingOptions) \*Pending[[]TextEdit]](<#Document.Format>)
+  - [func (d \*Document) FormatRange(start, end int, fo FormattingOptions) \*Pending[[]TextEdit]](<#Document.FormatRange>)
   - [func (d \*Document) Hover(off int) \*Pending[\*Hover]](<#Document.Hover>)
   - [func (d \*Document) Implementation(off int) \*Pending[[]Location]](<#Document.Implementation>)
   - [func (d \*Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok bool)](<#Document.MapOffset>)
+  - [func (d \*Document) PrepareRename(off int) \*Pending[\*PrepareRename]](<#Document.PrepareRename>)
   - [func (d \*Document) References(off int, withDecl bool) \*Pending[[]Location]](<#Document.References>)
+  - [func (d \*Document) Rename(off int, newName string) \*Pending[\*WorkspaceEdit]](<#Document.Rename>)
+  - [func (d \*Document) ResolveCodeAction(a \*CodeAction) \*Pending[\*CodeAction]](<#Document.ResolveCodeAction>)
   - [func (d \*Document) ResolveCompletion(it \*CompletionItem) \*Pending[\*CompletionItem]](<#Document.ResolveCompletion>)
   - [func (d \*Document) Saved(includeText bool)](<#Document.Saved>)
+  - [func (d \*Document) ServerVersion() int32](<#Document.ServerVersion>)
   - [func (d \*Document) SignatureHelp(off int, sc SignatureHelpContext) \*Pending[\*SignatureHelp]](<#Document.SignatureHelp>)
   - [func (d \*Document) TypeDefinition(off int) \*Pending[[]Location]](<#Document.TypeDefinition>)
   - [func (d \*Document) URI() URI](<#Document.URI>)
@@ -87,6 +103,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type DocumentOptions](<#DocumentOptions>)
 - [type ExitError](<#ExitError>)
   - [func (e \*ExitError) Error() string](<#ExitError.Error>)
+- [type FormattingOptions](<#FormattingOptions>)
 - [type Hover](<#Hover>)
 - [type InitError](<#InitError>)
   - [func (e \*InitError) Error() string](<#InitError.Error>)
@@ -106,6 +123,8 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (p \*Pending[T]) Version() int32](<#Pending[T].Version>)
   - [func (p \*Pending[T]) Wait(ctx context.Context) (T, error)](<#Pending[T].Wait>)
 - [type Position](<#Position>)
+- [type PrepareRename](<#PrepareRename>)
+  - [func (p \*PrepareRename) UnmarshalJSON(b []byte) error](<#PrepareRename.UnmarshalJSON>)
 - [type Progress](<#Progress>)
 - [type Range](<#Range>)
 - [type ServerCapabilities](<#ServerCapabilities>)
@@ -142,6 +161,12 @@ const (
 )
 ```
 
+<a name="DefaultMaxFileSize"></a>DefaultMaxFileSize is the largest file ApplyFile edits.
+
+```go
+const DefaultMaxFileSize = 64 << 20
+```
+
 ## Variables
 
 <a name="ErrClosed"></a>
@@ -167,6 +192,17 @@ var (
     ErrTooLarge = fmt.Errorf("lsp: %w", jsonrpc.ErrTooLarge)
 )
 ```
+
+<a name="ApplyFile"></a>
+## func ApplyFile
+
+```go
+func ApplyFile(path string, edits []TextEdit) error
+```
+
+ApplyFile applies edits to the file at path, which no Document holds, and writes it back atomically (sys/atomicfile). It refuses what is not a regular file, and files over DefaultMaxFileSize with an error wrapping ErrTooLarge. A file has no version, so the caller decides whether to trust that it has not changed since the server read it.
+
+The path in a workspace edit comes from the server, which is not trusted: check that it is inside the workspace (after following symbolic links) before calling ApplyFile.
 
 <a name="Client"></a>
 ## type Client
@@ -353,6 +389,46 @@ func (c *Client) Stderr() []byte
 ```
 
 Stderr returns a copy of the kept tail of the server's standard error (nil for NewClient).
+
+<a name="CodeAction"></a>
+## type CodeAction
+
+CodeAction is a fix or refactoring the server offers. Either Edit or Command, or both, says what it does; when both are nil and the server resolves actions, ResolveCodeAction fills in Edit.
+
+```go
+type CodeAction struct {
+    Title string `json:"title"`
+    // Kind is a dotted kind such as "quickfix" or
+    // "source.organizeImports"; empty for a bare command.
+    Kind        string       `json:"kind,omitempty"`
+    Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+    IsPreferred bool         `json:"isPreferred,omitempty"`
+    // Disabled, if not empty, is why the action cannot be used now.
+    Disabled string          `json:"-"`
+    Edit     *WorkspaceEdit  `json:"edit,omitempty"`
+    Command  *Command        `json:"command,omitempty"`
+    Data     json.RawMessage `json:"data,omitempty"`
+    // contains filtered or unexported fields
+}
+```
+
+<a name="CodeAction.MarshalJSON"></a>
+### func (CodeAction) MarshalJSON
+
+```go
+func (a CodeAction) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON sends the action as it was received, for resolve.
+
+<a name="CodeAction.UnmarshalJSON"></a>
+### func (\*CodeAction) UnmarshalJSON
+
+```go
+func (a *CodeAction) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON accepts a CodeAction or a bare Command. An action whose edit creates, renames or deletes files comes with Disabled set.
 
 <a name="Command"></a>
 ## type Command
@@ -552,6 +628,15 @@ type Document struct {
 }
 ```
 
+<a name="Document.Apply"></a>
+### func (\*Document) Apply
+
+```go
+func (d *Document) Apply(from int32, edits []TextEdit) error
+```
+
+Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change elsewhere since from does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
+
 <a name="Document.Close"></a>
 ### func (\*Document) Close
 
@@ -560,6 +645,15 @@ func (d *Document) Close() error
 ```
 
 Close stops following the buffer and sends didClose. Requests made before it still get their answers.
+
+<a name="Document.CodeActions"></a>
+### func (\*Document) CodeActions
+
+```go
+func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string) *Pending[[]CodeAction]
+```
+
+CodeActions asks for the fixes and refactorings for the text from byte offset start to end (textDocument/codeAction). diags are the diagnostics there, as OnDiagnostics gave them; only, if not empty, limits the kinds (such as "quickfix"). Edits in the answer for this document without a version refer to the text of the Pending's Version.
 
 <a name="Document.Completion"></a>
 ### func (\*Document) Completion
@@ -588,6 +682,24 @@ func (d *Document) Definition(off int) *Pending[[]Location]
 
 Definition asks where the symbol at byte offset off is defined (textDocument/definition). Declaration, TypeDefinition and Implementation ask the matching questions.
 
+<a name="Document.Format"></a>
+### func (\*Document) Format
+
+```go
+func (d *Document) Format(fo FormattingOptions) *Pending[[]TextEdit]
+```
+
+Format asks for the edits that format the whole document (textDocument/formatting). They refer to the text of the Pending's Version; pass them to Apply with it.
+
+<a name="Document.FormatRange"></a>
+### func (\*Document) FormatRange
+
+```go
+func (d *Document) FormatRange(start, end int, fo FormattingOptions) *Pending[[]TextEdit]
+```
+
+FormatRange asks for the edits that format the text from byte offset start to end (textDocument/rangeFormatting).
+
 <a name="Document.Hover"></a>
 ### func (\*Document) Hover
 
@@ -615,6 +727,15 @@ func (d *Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok b
 
 MapOffset moves off, a byte offset in the text of version from, to the buffer's current text, as a buffer.Mark with the given bias would have moved. ok is false when from is older than the kept history (Options.MaxHistory) or newer than the current version.
 
+<a name="Document.PrepareRename"></a>
+### func (\*Document) PrepareRename
+
+```go
+func (d *Document) PrepareRename(off int) *Pending[*PrepareRename]
+```
+
+PrepareRename asks whether the symbol at byte offset off can be renamed (textDocument/prepareRename). A nil answer with a nil error means it cannot. When the server does not support it, the answer is a PrepareRename with DefaultBehavior set, so the caller can go on.
+
 <a name="Document.References"></a>
 ### func (\*Document) References
 
@@ -623,6 +744,24 @@ func (d *Document) References(off int, withDecl bool) *Pending[[]Location]
 ```
 
 References asks for the references to the symbol at off (textDocument/references); withDecl includes its declaration.
+
+<a name="Document.Rename"></a>
+### func (\*Document) Rename
+
+```go
+func (d *Document) Rename(off int, newName string) *Pending[*WorkspaceEdit]
+```
+
+Rename asks for the edits that rename the symbol at byte offset off to newName (textDocument/rename). The edits for this document without a version in the answer's Versions refer to the text of the Pending's Version; pass them to Apply with it.
+
+<a name="Document.ResolveCodeAction"></a>
+### func (\*Document) ResolveCodeAction
+
+```go
+func (d *Document) ResolveCodeAction(a *CodeAction) *Pending[*CodeAction]
+```
+
+ResolveCodeAction asks for the rest of an action (codeAction/resolve), usually its Edit, whose edits then refer to the text of the Pending's Version. An action that has an Edit already, or a server that does not resolve actions, gives a copy of a back, and the Pending's Version is that of the code action request. a is not used after the call returns.
 
 <a name="Document.ResolveCompletion"></a>
 ### func (\*Document) ResolveCompletion
@@ -641,6 +780,15 @@ func (d *Document) Saved(includeText bool)
 ```
 
 Saved sends didSave, if the server wants it, after the document was saved. The text goes with it when the server asked for it or includeText is true.
+
+<a name="Document.ServerVersion"></a>
+### func (\*Document) ServerVersion
+
+```go
+func (d *Document) ServerVersion() int32
+```
+
+ServerVersion returns the version of the text last sent to the server. An edit the server sends on its own (workspace/applyEdit) without a version refers to the text the server has: this version, unless the server made the edit before the latest changes reached it.
 
 <a name="Document.SignatureHelp"></a>
 ### func (\*Document) SignatureHelp
@@ -692,9 +840,6 @@ type DocumentOptions struct {
     // zero, when that text is no longer kept (Options.MaxHistory); use
     // Document.MapOffset to move Spans to the current text.
     OnDiagnostics func(version int32, ok bool, diags []Diagnostic)
-    // OnSemanticTokensRefresh runs on the dispatch goroutine when the
-    // server asks for fresh semantic tokens.
-    OnSemanticTokensRefresh func()
 }
 ```
 
@@ -721,6 +866,21 @@ func (e *ExitError) Error() string
 ```
 
 
+
+<a name="FormattingOptions"></a>
+## type FormattingOptions
+
+FormattingOptions says how to format.
+
+```go
+type FormattingOptions struct {
+    TabSize                int  `json:"tabSize"`
+    InsertSpaces           bool `json:"insertSpaces"`
+    TrimTrailingWhitespace bool `json:"trimTrailingWhitespace,omitempty"`
+    InsertFinalNewline     bool `json:"insertFinalNewline,omitempty"`
+    TrimFinalNewlines      bool `json:"trimFinalNewlines,omitempty"`
+}
+```
 
 <a name="Hover"></a>
 ## type Hover
@@ -1003,6 +1163,35 @@ type Position struct {
 }
 ```
 
+<a name="PrepareRename"></a>
+## type PrepareRename
+
+PrepareRename is the answer to a prepare\-rename request: the text a rename at that place would change.
+
+```go
+type PrepareRename struct {
+    // Range and Span (byte offsets in the request's version) are the
+    // text to rename. HasSpan is false when the server leaves that to
+    // the client (DefaultBehavior), which then takes the word at the
+    // place asked about.
+    Range   Range
+    Span    Span
+    HasSpan bool
+    // Placeholder, if not empty, is the text to offer as the new name.
+    Placeholder     string
+    DefaultBehavior bool
+}
+```
+
+<a name="PrepareRename.UnmarshalJSON"></a>
+### func (\*PrepareRename) UnmarshalJSON
+
+```go
+func (p *PrepareRename) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON accepts a Range, \{range, placeholder\} or \{defaultBehavior\}.
+
 <a name="Progress"></a>
 ## type Progress
 
@@ -1069,9 +1258,6 @@ type ServerCapabilities struct {
     CodeActionKinds           []string
     CodeActionResolve         bool
     ExecuteCommands           []string
-    SemanticTokens            bool
-    SemanticTokenTypes        []string
-    SemanticTokenModifiers    []string
     WorkspaceFoldersSupported bool
 
     Raw json.RawMessage

@@ -274,7 +274,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 func main() {
@@ -311,7 +311,7 @@ import (
 	"errors"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 func main() {
@@ -487,7 +487,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 func main() {
@@ -528,7 +528,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 func main() {

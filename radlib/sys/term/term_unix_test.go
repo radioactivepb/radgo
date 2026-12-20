@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 // helperEnv makes the test binary act as a child program on a pty

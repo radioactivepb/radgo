@@ -6,7 +6,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/bmp"
+	"git.radon.win/radon/radgo/radlib/image/bmp"
 )
 
 // Encode an image and read it back through image.Decode, which finds the

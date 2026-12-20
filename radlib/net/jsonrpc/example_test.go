@@ -8,7 +8,7 @@ import (
 	"io"
 	"net"
 
-	"git.radon.win/radon/radlib-go/v2/net/jsonrpc"
+	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 )
 
 // Two connected peers, each answering requests from the other. A real

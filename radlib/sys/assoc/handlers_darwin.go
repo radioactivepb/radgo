@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 const lsRolesAll = 0xFFFFFFFF // kLSRolesAll

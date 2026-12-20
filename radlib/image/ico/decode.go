@@ -13,7 +13,7 @@ import (
 	"math"
 	"slices"
 
-	"git.radon.win/radon/radlib-go/v2/image/bmp"
+	"git.radon.win/radon/radgo/radlib/image/bmp"
 )
 
 func init() {

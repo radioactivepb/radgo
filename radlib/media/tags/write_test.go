@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // tagsWrite writes t to the file b and returns the new file.

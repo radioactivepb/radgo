@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // TestMain points HOME and XDG_DATA_HOME at a folder that does not exist,

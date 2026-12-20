@@ -3,8 +3,8 @@ package term_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 // A pty stands in for a terminal here; a program passes os.Stdout.

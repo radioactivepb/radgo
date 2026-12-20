@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 var getfsstatSym = sync.OnceValues(func() (uintptr, error) {

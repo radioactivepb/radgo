@@ -75,12 +75,24 @@ type LazyStyler interface {
 // keeps its own copy of the text, fed by the editor's changes, so a
 // highlighted file is held in memory twice.
 //
-// Not supported: code folding, a minimap, language-server features
-// (completion, diagnostics, go to definition), multiple cursors, soft
-// wrapping, and right-to-left lines beyond what the text layout does on
-// its own (each line is laid out left to right). In a right-to-left
-// layout the gutter stays at the left; the vertical scroll bar is at the
-// left edge too, and the gutter starts clear of it.
+// What a language-server client, a debugger or version control shows
+// goes through hooks; the editor speaks no protocol itself. Gutter
+// marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show
+// breakpoints, diagnostics and change bars; decorations
+// (SetDecorations) underline or colour ranges and fill whole lines;
+// both follow edits and show their tips when the pointer rests on
+// them. OnComplete and ShowCompletions show a completion list, which
+// can be filled later by an asynchronous server. The bracket next to the
+// caret and its match are boxed (MatchingBracket), and GoToLine and
+// ShowGoToLine move to a line. Offsets convert to a language server's
+// UTF-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits.
+//
+// Not supported: code folding, a minimap, go to definition, hover
+// documentation beyond tips, multiple cursors, soft wrapping, and
+// right-to-left lines beyond what the text layout does on its own (each
+// line is laid out left to right). In a right-to-left layout the gutter
+// stays at the left; the vertical scroll bar is at the left edge too,
+// and the gutter starts clear of it.
 //
 // A line longer than a few kilobytes (minified code, a data URL) is laid
 // out in chunks of one to four kilobytes, cut where the content says so
@@ -128,6 +140,12 @@ type CodeEditor struct {
 	// NoAutoIndent makes Enter insert a bare line break, without the
 	// current line's indentation.
 	NoAutoIndent bool
+	// ContinueLists makes Enter on a Markdown list item or block quote
+	// line ("- ", "1. ", "- [ ] ", "> ") start the next item, numbered
+	// one more and with its task box unticked; Enter on an empty item
+	// ends the list, taking its marker off. It looks at the caret's line
+	// only, so a list-like line inside a fenced code block continues too.
+	ContinueLists bool
 	// Lines is the preferred height in lines; zero means 20.
 	Lines int
 	// OnChange, if set, is called after every change to the text made
@@ -144,11 +162,41 @@ type CodeEditor struct {
 	// OnScroll, if set, is called with the new offset whenever the text
 	// scrolls.
 	OnScroll func(offset gfx.Point)
+	// MarkerColumn adds a column at the left of the gutter for the
+	// breakpoints and diagnostics of SetGutterMarks, where a press calls
+	// OnGutterClick.
+	MarkerColumn bool
+	// OnGutterClick, if set, is called with the zero-based line and the
+	// button when a button is pressed in the marker column (MarkerColumn),
+	// such as to toggle a breakpoint.
+	OnGutterClick func(line int, button window.Button)
+	// NoBracketMatch turns off the box drawn around the bracket next to
+	// the caret and the one that matches it (MatchingBracket).
+	NoBracketMatch bool
+	// OnComplete, if set, returns the completions at offset, the caret.
+	// Ctrl+Space asks for them, as does typing one of the characters of
+	// CompleteOn or, with AutoComplete, the first letter of a word. See
+	// CompletionItem and ShowCompletions, which shows completions that
+	// come later, such as from a language server.
+	OnComplete func(offset int) []CompletionItem
+	// CompleteOn holds the characters that ask OnComplete for
+	// completions after they are typed, such as "." (a language
+	// server's trigger characters).
+	CompleteOn string
+	// AutoComplete asks OnComplete for completions as a word is begun:
+	// when a letter, digit or underscore is typed after a character that
+	// is none of those.
+	AutoComplete bool
+	// OnCompleted, if set, is called after a completion was chosen and
+	// inserted, such as to apply a language server's additional edits
+	// (an import) or resolve the item.
+	OnCompleted func(item CompletionItem)
 
 	buf           *buffer.Buffer
 	caret, anchor *buffer.Mark
 	pending       []buffer.Change
 	styler        TextStyler
+	findMarks     TextStyler // a FindBar's matches, layered over styler
 	readOnly      bool
 
 	s         scrollState
@@ -198,6 +246,17 @@ type CodeEditor struct {
 	accText string
 	accVer  uint64
 	accOK   bool
+
+	// Gutter marks and decorations by set (codemarks.go), the last
+	// MatchingBracket answer, the tip under the pointer, the go-to-line
+	// field's close function and the completion list (codecomplete.go).
+	markSets []*codeMarkSet
+	decoSets []*codeDecoSet
+	brk      codeBracketCache
+	tipText  string
+	goClose  func()
+	comp     *codeComp
+	compAsk  codeAsk // where Complete last asked (ShowCompletions)
 }
 
 // codeRow is one line laid out for display.
@@ -239,6 +298,7 @@ func NewCodeEditor() *CodeEditor {
 	c.s.v, c.s.h = true, true
 	c.s.area = c.scrollArea
 	c.s.onScroll = func() {
+		c.placeCompletions()
 		if c.OnScroll != nil {
 			c.OnScroll(c.s.off)
 		}
@@ -263,7 +323,9 @@ func (c *CodeEditor) Text() string { return c.slice(0, c.buf.Len()) }
 func (c *CodeEditor) SetText(s string) {
 	c.preedit, c.held = "", ""
 	c.maxCols = 0 // flush measures the new text
+	c.CloseCompletions()
 	c.buf.SetText([]byte(s))
+	c.clearMarks()
 	c.buf.ClearHistory()
 	c.caret.Set(0)
 	c.anchor.Set(0)
@@ -620,6 +682,8 @@ var codeTabByte = []byte{'\t'}
 // watch records a change to the buffer, whoever made it.
 func (c *CodeEditor) watch(ch buffer.Change) {
 	c.pending = append(c.pending, ch)
+	c.adjustMarks(ch)
+	c.adjustCompletions(ch)
 	if c.dragUnit > 1 {
 		// The offsets of the double- or triple-clicked word (dragWord)
 		// are of the old text, and may now be inside a character. A drag
@@ -692,7 +756,7 @@ func (c *CodeEditor) lineEdited(ln, lo, hi, delta int) {
 		return // laid out whole when it comes into view
 	}
 	var styles []TextStyle
-	if c.styler != nil {
+	if c.styler != nil || c.findMarks != nil || len(c.decoSets) > 0 {
 		st, lazy := c.lineStyles(ln, c.lineText(ln))
 		if lazy {
 			return
@@ -839,6 +903,9 @@ func leading(s string) string { return s[:len(s)-len(strings.TrimLeft(s, " \t"))
 
 // enter breaks the line at the caret, keeping the indentation.
 func (c *CodeEditor) enter() {
+	if c.ContinueLists && continueList(c) {
+		return
+	}
 	nl := c.newline()
 	if c.NoAutoIndent {
 		c.buf.Seal()
@@ -1073,10 +1140,7 @@ func (c *CodeEditor) pad() float64 { return c.Theme().Padding * 0.5 }
 // included. Right to left it takes in the vertical scroll bar's strip
 // at the left edge, so the bar never covers a line number.
 func (c *CodeEditor) gutterW() float64 {
-	lead := 0.0
-	if c.s.rtl() {
-		lead = barWide + barGap
-	}
+	lead := c.markerX() + c.markerW()
 	if c.HideLineNumbers {
 		return lead + 1
 	}
@@ -1264,13 +1328,14 @@ func (c *CodeEditor) row(i int) *codeRow {
 // or reports that the line is to show plain for now (lazy) as a
 // LazyStyler has not got that far.
 func (c *CodeEditor) lineStyles(i int, src string) (styles []TextStyle, lazy bool) {
-	if c.styler == nil {
-		return nil, false
+	if c.styler != nil {
+		if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
+			lazy = true
+		} else {
+			styles = c.styler.StyleLine(i, src)
+		}
 	}
-	if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
-		return nil, true
-	}
-	return c.styler.StyleLine(i, src), false
+	return withFindMarks(c.findMarks, i, src, c.decoStyles(i, src, styles)), lazy
 }
 
 // codeExpandTabs replaces each tab in s with spaces up to the next tab
@@ -1452,7 +1517,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 	}
 
 	// Gutter.
-	if !c.HideLineNumbers {
+	if !c.HideLineNumbers || c.MarkerColumn {
 		p.Fill(gfx.Rect{X: 0, Y: 0, W: gw - 1, H: r.H}, Mix(t.Field, t.Window, 0.5))
 		p.Fill(gfx.Rect{X: gw - 1, Y: 0, W: 1, H: r.H}, t.Border)
 	}
@@ -1467,10 +1532,18 @@ func (c *CodeEditor) Paint(p *Painter) {
 			sel = Mix(t.Selection, t.Field, 0.45)
 		}
 	}
+	bands := c.lineBands(first, last)
+	bo, bc, bok := 0, 0, false
+	if !c.NoBracketMatch {
+		bo, bc, bok = c.MatchingBracket()
+	}
 	for ln := first; ln <= last; ln++ {
 		y := oy + float64(ln)*lh
 		row := c.row(ln)
 		lazyShown = lazyShown || row.lazy
+		if bands != nil && bands[ln-first].A != 0 {
+			p.Fill(gfx.Rect{X: gw, Y: y, W: r.W - gw, H: lh}, bands[ln-first])
+		}
 		if ln == caretLine && !c.HideCurrentLine && sa == sb {
 			p.Fill(gfx.Rect{X: gw, Y: y, W: r.W - gw, H: lh}, t.Text.WithAlpha(14))
 		}
@@ -1483,6 +1556,13 @@ func (c *CodeEditor) Paint(p *Painter) {
 			}
 			if x1 > x0 {
 				p.Fill(gfx.Rect{X: ox + x0, Y: y, W: x1 - x0, H: lh}, sel)
+			}
+		}
+		if bok {
+			for _, b := range [2]int{bo, bc} {
+				if c.buf.LineOf(b) == ln {
+					c.paintBracket(p, row, ln, b, ox, y)
+				}
 			}
 		}
 		ty := y + (lh-row.height())/2
@@ -1512,14 +1592,21 @@ func (c *CodeEditor) Paint(p *Painter) {
 	}
 	p.Restore()
 
-	// Line numbers, right-aligned, drawn digit by digit from cached
-	// layouts.
+	// Gutter marks, then line numbers, right-aligned, drawn digit by
+	// digit from cached layouts.
+	marks := c.gutterMarks(t, first, last)
+	if marks != nil {
+		c.paintGutterMarks(p, marks, oy+float64(first)*lh)
+	}
 	if !c.HideLineNumbers {
 		cw := c.cellW()
 		for ln := first; ln <= last; ln++ {
 			nc := t.TextMuted
 			if ln == caretLine {
 				nc = t.Text
+			}
+			if marks != nil && !c.MarkerColumn && marks[ln-first].icon != 0 {
+				nc = marks[ln-first].iconCol
 			}
 			s := strconv.Itoa(ln + 1)
 			x := gw - 1 - cw - float64(len(s))*cw
@@ -1609,12 +1696,21 @@ func (c *CodeEditor) Event(e Event) bool {
 	c.flush()
 	used := c.event(e)
 	c.selMoved()
+	c.checkCompletions()
 	return used
 }
 
 func (c *CodeEditor) event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
+		switch {
+		case e.Kind == PointerMove && !c.pressed:
+			c.hoverTip(e.Pos)
+		case e.Kind == PointerLeave:
+			c.tipText = ""
+		case e.Kind == PointerDown:
+			c.CloseCompletions()
+		}
 		if c.s.event(e) {
 			return true
 		}
@@ -1628,6 +1724,9 @@ func (c *CodeEditor) event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if c.completionKey(e) {
+			return true
+		}
 		if c.key(e) {
 			c.sync(true)
 			return true
@@ -1644,9 +1743,13 @@ func (c *CodeEditor) event(e Event) bool {
 			c.insert(c.lineBreaks(s))
 		}
 		c.sync(true)
+		c.typedForCompletion(s)
 		return true
 	case *FocusEvent:
 		c.resetBlink()
+		if !e.Focused {
+			c.focusLost()
+		}
 	}
 	return false
 }
@@ -1779,6 +1882,9 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 	at := func() int { return c.offsetAt(e.Pos) }
 	switch e.Kind {
 	case PointerDown:
+		if e.Pos.X < c.gutterW() && c.gutterClick(e) {
+			return true
+		}
 		if e.Pos.X < c.gutterW() && !c.HideLineNumbers && e.Button == window.ButtonLeft {
 			// A click on a line number selects the line.
 			ln := c.lineAtY(e.Pos.Y)
@@ -1878,16 +1984,17 @@ func (c *CodeEditor) EditMenu() []*MenuItem {
 	sel := c.hasSelection()
 	ro := c.readOnly
 	r := c.root
+	str := r.Strings()
 	after := func(f func()) func() { return func() { f(); c.sync(true) } }
 	return []*MenuItem{
-		{Label: "Undo", Shortcut: "Primary+Z", Disabled: !c.CanUndo(), Action: after(c.Undo)},
-		{Label: "Redo", Shortcut: "Primary+Shift+Z", Disabled: !c.CanRedo(), Action: after(c.Redo)},
+		{Label: str.Undo, Shortcut: "Primary+Z", Disabled: !c.CanUndo(), Action: after(c.Undo)},
+		{Label: str.Redo, Shortcut: "Primary+Shift+Z", Disabled: !c.CanRedo(), Action: after(c.Redo)},
 		Sep(),
-		{Label: "Cut", Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: after(c.Cut)},
-		{Label: "Copy", Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: c.Copy},
-		{Label: "Paste", Shortcut: "Primary+V", Disabled: ro || r == nil, Action: after(c.Paste)},
+		{Label: str.Cut, Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: after(c.Cut)},
+		{Label: str.Copy, Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: c.Copy},
+		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: after(c.Paste)},
 		Sep(),
-		{Label: "Select All", Shortcut: "Primary+A", Action: c.SelectAll},
+		{Label: str.SelectAll, Shortcut: "Primary+A", Action: c.SelectAll},
 	}
 }
 

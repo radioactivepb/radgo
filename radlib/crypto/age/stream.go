@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
+	"git.radon.win/radon/radgo/radlib/crypto/chacha20poly1305"
 )
 
 // STREAM (age spec, "Payload"): 64 KiB plaintext chunks, each sealed

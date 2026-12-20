@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // FuzzSanitize checks that every output is a fixed point (it re-parses

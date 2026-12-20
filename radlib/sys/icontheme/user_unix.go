@@ -5,7 +5,7 @@ package icontheme
 import (
 	"context"
 
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 // UserTheme returns the name of the icon theme the user chose in the

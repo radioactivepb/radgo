@@ -3,7 +3,7 @@ package emoji_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 )
 
 // A picker shows each group as a tab and each subgroup as a section,

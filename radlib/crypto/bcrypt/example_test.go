@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/bcrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/bcrypt"
 )
 
 func Example() {

@@ -3,7 +3,7 @@
 # editorconfig
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/editorconfig"
+import "git.radon.win/radon/radgo/radlib/text/editorconfig"
 ```
 
 Package editorconfig finds the .editorconfig files that apply to a file and returns its EditorConfig settings (https://editorconfig.org): indent style and size, tab width, end of line, charset, trimming of trailing white space, final newline and maximum line length.
@@ -115,7 +115,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/editorconfig"
+	"git.radon.win/radon/radgo/radlib/text/editorconfig"
 )
 
 func main() {
@@ -207,7 +207,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/editorconfig"
+	"git.radon.win/radon/radgo/radlib/text/editorconfig"
 )
 
 func main() {
@@ -262,7 +262,7 @@ import (
 	"fmt"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/text/editorconfig"
+	"git.radon.win/radon/radgo/radlib/text/editorconfig"
 )
 
 func main() {

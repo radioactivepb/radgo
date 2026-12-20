@@ -11,9 +11,9 @@ import (
 	_ "image/png"  // registered for Make
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/image/exif"
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
-	"git.radon.win/radon/radlib-go/v2/image/meta"
+	"git.radon.win/radon/radgo/radlib/image/exif"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/meta"
 )
 
 // Limits on what Make reads.

@@ -355,7 +355,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/textenc"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 func main() {
@@ -632,7 +632,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/textenc"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 func main() {

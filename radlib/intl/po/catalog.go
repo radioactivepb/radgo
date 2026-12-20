@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/message"
-	"git.radon.win/radon/radlib-go/v2/intl/plural"
+	"git.radon.win/radon/radgo/radlib/intl/message"
+	"git.radon.win/radon/radgo/radlib/intl/plural"
 )
 
 // DefaultPluralArg is the argument a plural entry's message counts by

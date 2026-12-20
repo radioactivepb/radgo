@@ -1,7 +1,7 @@
 package markdown
 
 import (
-	"git.radon.win/radon/radlib-go/v2/internal/autolink"
+	"git.radon.win/radon/radgo/radlib/internal/autolink"
 )
 
 // autolinkTree finds GFM extended autolinks (www., http://, https://,

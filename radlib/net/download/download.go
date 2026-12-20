@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/retry"
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
-	"git.radon.win/radon/radlib-go/v2/sys/flock"
-	"git.radon.win/radon/radlib-go/v2/web/sri"
+	"git.radon.win/radon/radgo/radlib/net/retry"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
+	"git.radon.win/radon/radgo/radlib/web/sri"
 )
 
 // Defaults for Options.

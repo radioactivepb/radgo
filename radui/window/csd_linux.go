@@ -59,7 +59,7 @@ func (ww *wlWindow) marginW() int {
 }
 
 func (ww *wlWindow) titleH() int {
-	if !ww.csd || ww.fullscreen {
+	if !ww.csd || ww.fullscreen || ww.w.customTitle {
 		return 0
 	}
 	return decoTitle
@@ -71,6 +71,9 @@ func (ww *wlWindow) hit(x, y float64) (decoPart, uint32) {
 	m, t := float64(ww.marginW()), float64(ww.titleH())
 	gw, gh := float64(ww.w.width), float64(ww.w.height)+t
 	if x >= m && x < m+gw && y >= m+t && y < m+gh {
+		if ww.w.titleBarPart(x-m, y-m-t) == TitleBarDrag {
+			return partTitle, 0 // the app's own title bar (Options.CustomTitleBar)
+		}
 		return partContent, 0
 	}
 	if x >= m && x < m+gw && y >= m && y < m+t {

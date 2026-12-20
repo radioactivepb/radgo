@@ -48,7 +48,7 @@
 //		"strings"
 //		"time"
 //
-//		"git.radon.win/radon/radlib-go/v2/storage/lru"
+//		"git.radon.win/radon/radgo/radlib/storage/lru"
 //	)
 //
 //	func main() {

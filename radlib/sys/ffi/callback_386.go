@@ -2,7 +2,7 @@
 
 package ffi
 
-import "git.radon.win/radon/radlib-go/v2/internal/errs"
+import "git.radon.win/radon/radgo/radlib/internal/errs"
 
 // No callback entry points on 386: a cdecl function returning float or
 // double leaves it in x87 st0, and one returning a struct pops the

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/fontconfig"
 )
 
 // desktopTimeout bounds the one-time read of the desktop's settings.

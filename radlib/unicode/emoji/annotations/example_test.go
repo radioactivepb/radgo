@@ -3,8 +3,8 @@ package annotations_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji/annotations"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji/annotations"
 )
 
 func ExampleLoad() {

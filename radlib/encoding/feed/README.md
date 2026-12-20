@@ -3,7 +3,7 @@
 # feed
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/feed"
+import "git.radon.win/radon/radgo/radlib/encoding/feed"
 ```
 
 Package feed reads web feeds — RSS 0.9x and 2.0, RSS 1.0 (RDF), Atom 1.0 and JSON Feed 1.0 and 1.1 — into one Feed and Item model, with the podcast extensions apps need, and reads and writes OPML 2.0 subscription lists.
@@ -127,7 +127,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/feed"
+	"git.radon.win/radon/radgo/radlib/encoding/feed"
 )
 
 func main() {
@@ -265,7 +265,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/feed"
+	"git.radon.win/radon/radgo/radlib/encoding/feed"
 )
 
 func main() {
@@ -451,7 +451,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/feed"
+	"git.radon.win/radon/radgo/radlib/encoding/feed"
 )
 
 func main() {
@@ -511,7 +511,7 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/feed"
+	"git.radon.win/radon/radgo/radlib/encoding/feed"
 )
 
 func main() {

@@ -33,6 +33,109 @@
 //		w.Present()
 //	}
 //
+// # Size, icon and monitors
+//
+// SetSize asks for a new content size and SetMinSize and SetMaxSize
+// change the limits from Options; the window manager has the last word,
+// and a ResizeEvent reports the size the window got. SetIcon sets the
+// window's icon from images of several sizes (the Dock icon on macOS,
+// which has no per-window icon; ErrIconUnsupported on Wayland
+// compositors without xdg-toplevel-icon-v1). App.Monitors lists the
+// displays with their bounds, work area, scale and refresh rate,
+// Window.Monitor says which one a window is on, and a MonitorEvent
+// reports changes. ScreenPosition and SetScreenPosition read and move a
+// top-level window's frame in the same desktop coordinates on X11,
+// Windows and macOS (Position is a popup's place in its parent).
+// Wayland apps can neither learn nor choose where their windows are, so
+// there both report false and the compositor places the window. These
+// are experimental: SetSize, SetMinSize, SetMaxSize, SetIcon and the
+// monitor calls are checked on Wayland against a fake compositor and on
+// X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11
+// (Xvfb without a window manager) only; the Windows and macOS code is
+// built and vetted but untested on real machines, as are real
+// compositors and window managers.
+//
+// # Show, hide, activate and keep-above
+//
+// Hide takes a window off the screen without closing it (an app that
+// closes to the tray calls it from its close handler) and Show brings
+// it back; Visible reports which. Activate shows, restores and raises a
+// window and asks for the keyboard focus, with the activation token a
+// later launch of the app forwarded (package widget's RunApp does this
+// for AppOptions.SingleInstance) or "" for the app's own input.
+// SetKeepAbove keeps a window above others where the platform can (not
+// on Wayland, which has no protocol for it). These are experimental:
+// they are checked on Wayland (headless sway and Weston, and a fake
+// compositor) and X11 (Xvfb without a window manager, and a fake
+// server), so the window managers' side of X11 activation and
+// keep-above, and the Windows and macOS code, are untested.
+//
+// RequestAttention marks a window as wanting the user's attention
+// without taking the focus: a highlighted task bar entry, a flashing
+// task bar button, a bouncing dock icon. Experimental too: X11
+// (_NET_WM_STATE_DEMANDS_ATTENTION) and Wayland (an xdg-activation-v1
+// token with no input serial) are checked against a fake server and
+// compositor only; the Windows (FlashWindowEx) and macOS
+// (requestUserAttention:) code is built and vetted but untested.
+//
+// # Pointer lock and custom cursors
+//
+// LockPointer hides the cursor and keeps it in place while motion comes
+// as RelativeMotionEvents, for endless drags (orbiting a 3D view,
+// dragging a value without limit); PointerLockEvents say when the lock
+// takes effect and ends (on UnlockPointer or when the window loses the
+// focus). App.NewCursor makes a Cursor from an image with a hot spot,
+// such as a brush outline sized to the brush, for SetCursor or package
+// widget's Cursorer; ReleaseCursor frees it. Both are experimental:
+// checked on Wayland against a fake compositor and headless sway and on
+// X11 against Xvfb only, and untested on Windows, macOS, other
+// compositors and window managers.
+//
+// # Custom title bars
+//
+// Options.CustomTitleBar opens a window without the system's title bar,
+// keeping its resize borders and shadow, for apps that draw their own
+// (tabs, a search field or account controls beside the window
+// buttons). SetTitleBarAreas tells the window which parts of the
+// content move it (TitleBarDrag), which are the app's controls, and
+// which is its maximize button (Snap Layouts on Windows 11), and
+// SystemButtons where macOS keeps its traffic lights. Package widget's
+// TitleBar does all of this. Experimental: checked on Wayland against a
+// fake compositor and on X11 against Xvfb only.
+//
+// # Clipboard
+//
+// SetClipboard and Clipboard copy and paste text. SetClipboardData puts
+// one item on the clipboard in several types at once, keyed by MIME
+// type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and
+// ClipboardTypes and ClipboardData read what another app copied: a
+// screenshot, rich text from a browser, files from the file manager.
+// Each backend maps the MIME types to its own formats (Wayland and X11
+// use them as they are; Windows uses CF_UNICODETEXT, "HTML Format",
+// CF_HDROP and PNG or CF_DIBV5; macOS uses NSPasteboard types). Reads
+// are capped at 64 MiB. The primary selection stays text only. On
+// macOS a picture another app offers only as TIFF (public.tiff) is
+// listed as image/tiff, not converted to PNG. The rich clipboard is
+// experimental: checked on Wayland against a fake compositor and on X11
+// against Xvfb; on Windows the format conversions ("HTML Format",
+// CF_HDROP, CF_DIBV5) are unit-tested, and the Win32 and NSPasteboard
+// calls are built and vetted only, untested on real machines.
+//
+// # Touch, pens and gestures
+//
+// TouchEvents report each finger on a touchscreen, PenEvents a stylus
+// (pressure, tilt, the barrel button and the eraser) and GestureEvents
+// a touchpad pinch. Unless Options.NoTouchEmulation is set the first
+// finger, and a pen's tip, are also reported as the mouse pointer with
+// the left button, so a tap is a click; package widget adds panning,
+// two-finger pinches and long-press right clicks on top. App.TouchInput
+// says whether the backend reports touches: X11 does not (it has no
+// XInput 2.2 touch; the X server's own pointer emulation is what X11
+// users get). This is experimental: Wayland is checked against a fake
+// compositor only (no touchscreen, tablet or touchpad), and the Windows
+// (WM_POINTER, the precision-touchpad pinch as Control and the wheel)
+// and macOS (tablet and magnify events) code is built and vetted only.
+//
 // # Keyboard shortcuts
 //
 // ParseShortcut reads shortcut strings such as "Primary+S", where
@@ -65,11 +168,19 @@
 // drawing while the user resizes or moves a window. Windows,
 // keyboard and text input, the mouse and wheel, per-monitor DPI,
 // cursors, the clipboard, maximize, minimize and fullscreen, the
-// desktop's dark mode and accent colour, and file dialogs work. Not yet:
-// NewPopup returns ErrNoPopups (package widget then draws menus and
-// tooltips inside the window), drag and drop (StartDrag reports false
-// and nothing is dropped), inline input method composition (the input
-// method shows its own composition window and commits arrive as
-// TextEvents), and a primary selection (it is kept inside the app).
+// desktop's dark mode and accent colour, and file dialogs work. Popups
+// are layered windows owned by their parent that never take the
+// keyboard; a grabbing popup is dismissed when its window loses
+// activation, and every popup when its top-level window moves or resizes.
+// Input methods (IMM32) compose inline at the caret, as on Wayland and
+// macOS, only in windows that called EnableTextInput and never in
+// password fields; this is untested on real Windows. Not yet: a primary
+// selection (it is kept inside the app).
+// Drag and drop uses OLE (dnd_windows.go; untested on real Windows):
+// files and web links arrive as text/uri-list and text as
+// text/plain;charset=utf-8, and StartDrag drags text, files and links
+// out. A drop is always offered as a copy (files as a link where the
+// source allows no copy): Ctrl and Shift do not change the effect or the
+// cursor. Drop data is refused when it decodes to more than 64 MiB.
 // PLAN.md "Windows backend" has the details.
 package window

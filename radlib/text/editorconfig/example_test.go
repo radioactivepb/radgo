@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/text/editorconfig"
+	"git.radon.win/radon/radgo/radlib/text/editorconfig"
 )
 
 func ExampleFindFS() {

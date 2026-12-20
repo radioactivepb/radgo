@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 // Report is what was kept of one run that crashed. The program shows it,

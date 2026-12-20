@@ -8,7 +8,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/age"
+	"git.radon.win/radon/radgo/radlib/crypto/age"
 )
 
 // Encrypt to a public key and decrypt with the matching secret key.

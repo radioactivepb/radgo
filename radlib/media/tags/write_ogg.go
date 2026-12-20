@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 // maxOggHeaderPages bounds the pages the write pass records for the

@@ -198,10 +198,11 @@ type DragEndEvent struct {
 }
 
 // IMEEvent is an update from an input method (IBus, Fcitx, the macOS
-// text system): delete DeleteBefore and DeleteAfter bytes around the
-// caret, insert Commit at it, then show Preedit, uncommitted, at the
-// caret. Only windows that called EnableTextInput get them; typed text
-// the input method does not handle still arrives as TextEvent.
+// text system, IMM32 on Windows): delete DeleteBefore and DeleteAfter
+// bytes around the caret, insert Commit at it, then show Preedit,
+// uncommitted, at the caret. Only windows that called EnableTextInput
+// get them; typed text the input method does not handle still arrives
+// as TextEvent.
 type IMEEvent struct {
 	// Window is the window the event concerns. Preedit is the
 	// uncommitted text to show (empty to end composition), Commit the
@@ -281,7 +282,8 @@ const (
 // Has reports whether all of m2 are in m.
 func (m Mods) Has(m2 Mods) bool { return m&m2 == m2 }
 
-// Cursor is a standard pointer shape.
+// Cursor is a pointer shape: one of the standard shapes below, or a
+// picture made with App.NewCursor.
 type Cursor uint8
 
 // Cursor values.

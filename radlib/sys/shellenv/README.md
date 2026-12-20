@@ -3,7 +3,7 @@
 # shellenv
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/shellenv"
+import "git.radon.win/radon/radgo/radlib/sys/shellenv"
 ```
 
 Package shellenv reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal.
@@ -95,7 +95,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"git.radon.win/radon/radlib-go/v2/sys/shellenv"
+	"git.radon.win/radon/radgo/radlib/sys/shellenv"
 )
 
 func main() {
@@ -146,7 +146,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/shellenv"
+	"git.radon.win/radon/radgo/radlib/sys/shellenv"
 )
 
 func main() {
@@ -185,7 +185,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"git.radon.win/radon/radlib-go/v2/sys/shellenv"
+	"git.radon.win/radon/radgo/radlib/sys/shellenv"
 )
 
 func main() {

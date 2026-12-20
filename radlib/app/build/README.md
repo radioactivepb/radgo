@@ -1508,7 +1508,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
+	"git.radon.win/radon/radgo/radlib/app/build"
 )
 
 func main() {

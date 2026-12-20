@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // wmRun wakes the window's thread to run queued functions.

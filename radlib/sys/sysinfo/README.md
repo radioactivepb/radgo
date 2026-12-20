@@ -3,7 +3,7 @@
 # sysinfo
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/sysinfo"
+import "git.radon.win/radon/radgo/radlib/sys/sysinfo"
 ```
 
 Package sysinfo reports system\-wide statistics and the identity of the operating system and machine: what an About dialog, a crash report, a status widget or a system monitor shows.
@@ -177,7 +177,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/sysinfo"
+	"git.radon.win/radon/radgo/radlib/sys/sysinfo"
 )
 
 func main() {
@@ -216,7 +216,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/sysinfo"
+	"git.radon.win/radon/radgo/radlib/sys/sysinfo"
 )
 
 func main() {
@@ -347,7 +347,7 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/sysinfo"
+	"git.radon.win/radon/radgo/radlib/sys/sysinfo"
 )
 
 func main() {
@@ -463,7 +463,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/sysinfo"
+	"git.radon.win/radon/radgo/radlib/sys/sysinfo"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # icontheme
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/icontheme"
+import "git.radon.win/radon/radgo/radlib/sys/icontheme"
 ```
 
 Package icontheme finds icons by name in the desktop's icon theme, as the freedesktop.org Icon Theme Specification describes: "folder", "text\-x\-go" or "audio\-volume\-muted\-symbolic" becomes a PNG, SVG or XPM file for a size and scale, from the user's theme, the themes it inherits from, and hicolor.
@@ -46,7 +46,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/icontheme"
+	"git.radon.win/radon/radgo/radlib/sys/icontheme"
 )
 
 func main() {
@@ -180,7 +180,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/icontheme"
+	"git.radon.win/radon/radgo/radlib/sys/icontheme"
 )
 
 func main() {
@@ -235,7 +235,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/icontheme"
+	"git.radon.win/radon/radgo/radlib/sys/icontheme"
 )
 
 func main() {

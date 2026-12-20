@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
 // A Unit says what Text compares: the pieces (tokens) a text is cut into

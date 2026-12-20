@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/flock"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
 
 func logfileOpen(t *testing.T, opt *FileOptions) (*File, string) {

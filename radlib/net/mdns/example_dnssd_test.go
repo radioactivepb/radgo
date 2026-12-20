@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/mdns"
+	"git.radon.win/radon/radgo/radlib/net/mdns"
 )
 
 // Publish a service on the local link; Close says goodbye.

@@ -7,7 +7,7 @@ import (
 	"io"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/internal/jsonscan"
+	"git.radon.win/radon/radgo/radlib/encoding/internal/jsonscan"
 )
 
 // errNoReader is returned by the methods of a Decoder not made by NewDecoder.

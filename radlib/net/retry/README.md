@@ -3,7 +3,7 @@
 # retry
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/retry"
+import "git.radon.win/radon/radgo/radlib/net/retry"
 ```
 
 Package retry retries failing operations with exponential backoff and limits the rate of requests or bytes with a token bucket.
@@ -147,7 +147,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/retry"
+	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
 func main() {
@@ -197,7 +197,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/net/retry"
+	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
 func main() {
@@ -274,7 +274,7 @@ import (
 	"net/http/httptest"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/retry"
+	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
 func main() {
@@ -346,7 +346,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/retry"
+	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
 func main() {
@@ -468,7 +468,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/retry"
+	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
 func main() {

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 // readOgg reads the comment header of the first Opus, Vorbis or FLAC

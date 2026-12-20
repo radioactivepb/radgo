@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/download"
-	"git.radon.win/radon/radlib-go/v2/net/retry"
-	"git.radon.win/radon/radlib-go/v2/web/sri"
+	"git.radon.win/radon/radgo/radlib/net/download"
+	"git.radon.win/radon/radgo/radlib/net/retry"
+	"git.radon.win/radon/radgo/radlib/web/sri"
 )
 
 // A server on loopback stands in for the real one.

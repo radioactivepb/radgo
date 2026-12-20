@@ -3,7 +3,7 @@
 # bmp
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/bmp"
+import "git.radon.win/radon/radgo/radlib/image/bmp"
 ```
 
 Package bmp decodes and encodes Windows and OS/2 bitmap files (BMP) and headerless device\-independent bitmaps (DIBs, as found inside ICO and CUR files and on the Windows clipboard as CF\_DIB and CF\_DIBV5), the way Chromium and Firefox display them.
@@ -62,7 +62,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/bmp"
+	"git.radon.win/radon/radgo/radlib/image/bmp"
 )
 
 func main() {
@@ -337,7 +337,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/bmp"
+	"git.radon.win/radon/radgo/radlib/image/bmp"
 )
 
 func main() {
@@ -488,7 +488,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/bmp"
+	"git.radon.win/radon/radgo/radlib/image/bmp"
 )
 
 func main() {
@@ -533,7 +533,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/bmp"
+	"git.radon.win/radon/radgo/radlib/image/bmp"
 )
 
 func main() {

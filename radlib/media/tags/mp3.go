@@ -3,7 +3,7 @@ package tags
 import (
 	"encoding/binary"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // mp3Frame is a parsed MPEG audio frame header.

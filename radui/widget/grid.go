@@ -157,6 +157,14 @@ func (g *Grid) Arrange() {
 	rtl := len(cells) > 0 && g.rtl()
 	y := inner.Y
 	for r, rh := range g.rowH {
+		// band is the height the row's cells centre in: the row's
+		// height, less the room a field keeps for a validation message
+		// under its box, so a Form's label stays beside the box.
+		band := 0.0
+		for c := 0; c < cols && r*cols+c < len(cells); c++ {
+			i := r*cols + c
+			band = max(band, g.sizes[i].H-measuredUnder(cells[i]))
+		}
 		x := inner.X
 		for c := 0; c < cols; c++ {
 			i := r*cols + c
@@ -167,7 +175,7 @@ func (g *Grid) Arrange() {
 			s := g.sizes[i]
 			cell := gfx.Rect{X: x, Y: y, W: g.colW[c], H: rh}
 			h := s.H
-			off := (rh - h) / 2
+			off := max(0, min(rh-h, (band-h+measuredUnder(cells[i]))/2))
 			switch b.AlignSelf {
 			case AlignStart:
 				off = 0

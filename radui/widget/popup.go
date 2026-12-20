@@ -115,15 +115,20 @@ func (r *Root) popupParent(l *Layer) (parent popupWindow, topGrab bool) {
 // layoutPopup opens or updates l's popup for content size s and places
 // the layer's widget where the popup ended up. It returns false when
 // the layer has to be drawn inside the window instead.
+//
+// The popup window's sizes and places are in the host's logical pixels,
+// the Root's times the UI scale.
 func (r *Root) layoutPopup(l *Layer, s Size) bool {
-	w, h := int(math.Ceil(s.W)), int(math.Ceil(s.H))
+	z := r.zoom()
+	w, h := int(math.Ceil(s.W*z)), int(math.Ceil(s.H*z))
+	anchor := r.toHost(l.anchor())
 	if l.win != nil && l.win.Closed() {
 		r.popupClosed(l.win)
 		l.win = nil
 	}
 	side := l.side()
 	if l.win != nil && (w != l.pw || h != l.ph || side != l.pside) {
-		if !l.win.Reposition(l.anchor(), side, w, h) {
+		if !l.win.Reposition(anchor, side, w, h) {
 			l.win.Close()
 			r.popupClosed(l.win)
 			l.win = nil
@@ -134,8 +139,8 @@ func (r *Root) layoutPopup(l *Layer, s Size) bool {
 		parent, canGrab := r.popupParent(l)
 		grab := canGrab && !l.passive && l.Dismiss != nil
 		win, err := r.newPopup(parent, window.PopupOptions{
-			Anchor: l.anchor(), Side: side, Width: w, Height: h,
-			Margin: popupMargin, Grab: grab, Passive: l.passive,
+			Anchor: anchor, Side: side, Width: w, Height: h,
+			Margin: int(math.Ceil(popupMargin * z)), Grab: grab, Passive: l.passive,
 		})
 		if err != nil {
 			l.native = false
@@ -144,15 +149,15 @@ func (r *Root) layoutPopup(l *Layer, s Size) bool {
 		l.win, l.grab, l.pw, l.ph, l.pside, l.pdirty = win, grab, w, h, side, true
 	}
 	x, y := l.win.Position()
-	m := float64(l.win.Margin())
-	l.origin = gfx.Point{X: float64(x), Y: float64(y)}
+	m := float64(l.win.Margin()) / z
+	l.origin = gfx.Point{X: float64(x) / z, Y: float64(y) / z}
 	// The desktop may make the popup smaller than asked, to fit it on
 	// the screen (Wayland's resize constraint adjustment, the screen cap
 	// on macOS). The widget then gets the smaller size; a menu scrolls
 	// (issue #56).
 	if pw, ph := l.win.Size(); pw > 0 && ph > 0 {
-		s.W = min(s.W, max(1, float64(pw)-2*m))
-		s.H = min(s.H, max(1, float64(ph)-2*m))
+		s.W = min(s.W, max(1, float64(pw)/z-2*m))
+		s.H = min(s.H, max(1, float64(ph)/z-2*m))
 	}
 	l.Widget.WidgetBase().SetRect(gfx.Rect{X: l.origin.X + m, Y: l.origin.Y + m, W: s.W, H: s.H})
 	return true
@@ -239,10 +244,11 @@ func (r *Root) popupFocused() bool {
 // paintPopup paints layer l's popup onto c, which is the popup's size
 // times its scale.
 func (r *Root) paintPopup(l *Layer, c gfx.Canvas) {
-	s := l.win.Scale()
+	z := r.zoom()
+	s := l.win.Scale() * z
 	pw, ph := l.win.Size()
-	view := gfx.Rect{X: l.origin.X, Y: l.origin.Y, W: float64(pw), H: float64(ph)}
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: s, shadows: &r.shadows}
+	view := gfx.Rect{X: l.origin.X, Y: l.origin.Y, W: float64(pw) / z, H: float64(ph) / z}
+	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: s, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Identity)

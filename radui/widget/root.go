@@ -133,10 +133,14 @@ type Layer struct {
 	// Overlay layers take pointer input but leave the keyboard where it
 	// is: Tab and Escape keep working on the layers below. Toasts and
 	// floating tool panels use it. They are drawn inside the window.
+	// Pushing one leaves an open tooltip open.
 	Overlay bool
 
 	// passive layers (tooltips) never take input
 	passive bool
+	// follow, if set, gives the Anchor again each frame, so the layer
+	// moves with the widget it hangs from (a scrolled text field).
+	follow func() gfx.Rect
 
 	// Shown in a popup window:
 	native  bool             // asked for one
@@ -168,8 +172,9 @@ type Layer struct {
 // paragraph is the whole set of rules.
 type Root struct {
 	// FollowSystem makes the root switch between the built-in light and
-	// dark palettes, and take the desktop's accent colour, as the
-	// desktop's appearance settings say (window.AppearanceEvent). It is
+	// dark palettes, and take the desktop's accent colour and text size
+	// (as part of the UI scale, see SetUIScale), as the desktop's
+	// appearance settings say (window.AppearanceEvent). It is
 	// on by default; turn it off to choose the theme yourself. Turning
 	// it back on applies the desktop's current settings at the next
 	// Frame, not only at the desktop's next change; SetFollowSystem
@@ -187,12 +192,33 @@ type Root struct {
 	// system: only light and dark follow the desktop. Set it when the
 	// accent is part of the app's brand or the user chose it.
 	KeepAccent bool
-	sysAccent  bool                   // the theme's accent is the desktop's
-	following  bool                   // FollowSystem as the root last acted on it
-	look       window.AppearanceEvent // the latest the root was handed
-	hasLook    bool
-	sysColor   gfx.Color // the desktop accent the root applied
-	ownAccent  gfx.Color // the app's accent token from before
+	// FollowTextScale makes the desktop's text size setting
+	// (window.AppearanceEvent.TextScale) part of the UI scale while
+	// FollowSystem is on: the whole interface zooms with it. It is off
+	// by default, as GTK and Windows apps scale their text, not their
+	// whole UI, with that setting; only the user's SetUIScale counts
+	// then. See SetUIScale.
+	FollowTextScale bool
+	// ZoomKeys makes Primary+Plus (also Primary+= and the keypad plus),
+	// Primary+Minus and Primary+0 call ZoomIn, ZoomOut and ResetZoom,
+	// when no widget, OnKey or menu shortcut took the key first. It is
+	// off by default, so the keys stay free for apps that use them;
+	// apps with a View menu can instead give its Zoom items these
+	// shortcuts.
+	ZoomKeys bool
+	// OnUIScaleChange, if set, is called after the user's UI scale
+	// changed, by SetUIScale, ZoomIn, ZoomOut, ResetZoom or ZoomKeys,
+	// with the new value: the place to remember it for the next run.
+	// A change of the desktop's text size does not call it.
+	OnUIScaleChange func(f float64)
+	uiScale         float64                // SetUIScale's; 0 means 1
+	deskScale       float64                // the desktop's text scale followed; 0 means 1
+	sysAccent       bool                   // the theme's accent is the desktop's
+	following       bool                   // FollowSystem as the root last acted on it
+	look            window.AppearanceEvent // the latest the root was handed
+	hasLook         bool
+	sysColor        gfx.Color // the desktop accent the root applied
+	ownAccent       gfx.Color // the app's accent token from before
 	// OnThemeChange, if set, is called after the theme changed, by
 	// SetTheme or by following the desktop: the place to switch colours
 	// the widgets do not take from the theme (a syntax theme, a chart's
@@ -203,11 +229,26 @@ type Root struct {
 	// them. It is on by default; turn it off to draw them inside the
 	// window.
 	NativePopups bool
+	// Transitions plays the built-in transitions: Tabs fade between
+	// pages, an Expander slides open and closed, and toasts slide in.
+	// It is off by default, so a change shows in the next frame as
+	// before; the state they report (Tabs.Selected, Expander.Expanded)
+	// changes at once either way. Root.Tween is the helper for an app's
+	// own animations.
+	Transitions bool
+	// ReduceMotion keeps animation to a minimum whatever the desktop
+	// says: an app's own "Reduce motion" setting. The desktop's request
+	// (window.AppearanceEvent.ReduceMotion) applies whether or not this
+	// is set, and whether or not FollowSystem is on. See ReducedMotion.
+	ReduceMotion bool
+	reducedLast  bool // ReducedMotion at the last Frame
 
 	host      Host
 	toasts    *toastStack
 	postMu    sync.Mutex
 	posted    []func()
+	tasks     []*Task      // started by Go, not finished; UI goroutine
+	tasksOff  bool         // the window closed: Go starts tasks cancelled
 	newPopup  popupFactory // nil where the host has no popups
 	ptrWin    *window.Window
 	mainFocus bool
@@ -215,6 +256,9 @@ type Root struct {
 	text      *text.Renderer
 	content   Widget
 	layers    []*Layer
+	// titleBar is the TitleBar that last gave the window its title bar
+	// areas; it adds the layers over it after each layout and Pop.
+	titleBar *TitleBar
 
 	needLayout bool
 	dirty      bool
@@ -231,6 +275,7 @@ type Root struct {
 	lastW     int
 	lastH     int
 	lastScale float64
+	lastZoom  float64
 
 	focus     Widget
 	hover     []Widget // pointer chain, outermost first
@@ -242,10 +287,11 @@ type Root struct {
 	mods      window.Mods
 	cursor    window.Cursor
 	lastClick struct {
-		at     time.Time
-		pos    gfx.Point
-		button window.Button
-		count  int
+		at      time.Time
+		pos     gfx.Point
+		button  window.Button
+		count   int
+		presses uint64 // every press so far, to tell whether one came since
 	}
 
 	pressLayers int // layers open when the buttons went down
@@ -254,10 +300,11 @@ type Root struct {
 	// gets their release (issue #88), so closing it ends the press.
 	pressWin popupWindow
 	shifts   []shift
+	touch    rootTouch // touch pans, pinches and long presses (touch.go)
 
 	timers  []*timer
 	timerID int
-	anims   []*anim
+	anims   []*animator
 	// clock gives the time for timers, animations and Deadline; nil
 	// means time.Now. Tests set it to step frames at a fixed rate, so
 	// what they count does not depend on how fast the machine runs.
@@ -268,7 +315,10 @@ type Root struct {
 	tipFor   Widget
 
 	clipboard string // used when the host has no clipboard
-	primary   string
+	// clipData is SetClipboardData's data when the host has no
+	// clipboard (clipboard holds its text); nil after SetClipboard.
+	clipData map[string][]byte
+	primary  string
 
 	tiSent    bool
 	tiLast    window.TextInputSpec
@@ -290,6 +340,7 @@ type Root struct {
 	accEpoch    uint64   // bumped to rebuild everything
 	accBuild    uint64
 	accWinFocus bool
+	accZoom     float64 // the UI scale the last tree was built at
 	accChanged  []uint64
 	accRemoved  []uint64
 	accVanished []Widget
@@ -300,14 +351,23 @@ type Root struct {
 	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
 	lastRects   region   // what the last frame repainted
 
+	// announced holds the Announce calls that the next Step(nil) passes
+	// to acc.
+	announced []announcement
+
 	dropMimes  []string
 	dropTarget Widget
 	dropMime   string
+	drag       *Drag // the drag running inside the window (BeginDrag)
+	over       *Drag // a drag through the desktop over the window
 
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
+	acts  actionState     // registered actions and the buttons showing actions (action.go)
 
 	// OnKey sees key events no widget consumed. Return true to stop
-	// the default handling (menu bar shortcuts, then Tab moves focus,
+	// the default handling (menu bar shortcuts, then the shortcuts of
+	// actions registered with AddActions, then Tab moves focus, the
+	// Menu key and Shift+F10 open the focused widget's context menu,
 	// Escape dismisses a layer).
 	OnKey func(e *KeyEvent) bool
 	// OnClose is called when the user asks to close the window; return
@@ -318,9 +378,28 @@ type Root struct {
 	// events (the loop's wake-ups and the accessibility events an
 	// Access posts) never reach it.
 	OnEvent func(window.Event)
+	// OnFrame, if set, is told of each frame Frame paints in the window,
+	// after presenting it: for profilers and debugging tools such as
+	// widget/inspect. A tool that sets it keeps the old value and calls
+	// it too. Frames of popup windows are not reported.
+	OnFrame func(FrameInfo)
+
+	// keepWindow, if set, is told of each resize and state change of the
+	// host window (StateKeeper.Window).
+	keepWindow func(resize bool)
 
 	locale *locale.Tag // nil until asked: the environment's
-	dir    Direction   // SetDirection; DirInherit means DirLTR
+	// localeSet is true once SetLocale (or the App's) gave the locale:
+	// built-in text then follows it rather than LC_MESSAGES.
+	localeSet bool
+	textTag   *locale.Tag // the environment's LC_MESSAGES locale; nil until asked
+	app       *App        // the App that serves the root, nil for NewRoot's
+	retired   bool        // its App's loop has let go of it; guarded by postMu
+	strings   *Strings    // SetStrings as given; nil means none
+	strTab    *Strings    // Strings' result: strings over the locale's table; nil until asked
+	// stringsHooks run after SetStrings (a DocumentController's title).
+	stringsHooks []stringsHook
+	dir          Direction // SetDirection; DirInherit means DirLTR
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be
@@ -333,6 +412,7 @@ func NewRoot(h Host, t *Theme) *Root {
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 	}
+	r.seedDeskScale()
 	return r
 }
 
@@ -393,16 +473,29 @@ func (r *Root) Close() {
 		return
 	}
 	if r.OnClose != nil && !r.OnClose() {
+		r.closeRefused()
 		return
 	}
 	r.closeHost()
+}
+
+// closeRefused notes that OnClose kept the window open: a Quit from the
+// macOS app menu (window.QuitEvent) still waiting for the windows to
+// close is called off, as AppKit does when a window refuses.
+func (r *Root) closeRefused() {
+	if r.app != nil {
+		r.app.set.quitAsked = false
+		r.app.set.refused = true
+	}
 }
 
 // closeHost closes the Root's window (or a Host with a Close method)
 // and takes the Root out of its Access.
 func (r *Root) closeHost() {
 	if c, ok := r.host.(interface{ Close() }); ok {
+		r.cancelTasks()
 		c.Close()
+		r.endDragClosed()
 	}
 	if r.acc != nil {
 		r.acc.remove(r)
@@ -445,6 +538,14 @@ func (r *Root) relayoutAll() {
 // Locale returns the locale widgets use for dates, numbers and names,
 // such as the month names and week layout of a Calendar. It defaults to
 // the environment's (LC_ALL, LC_TIME or LANG, see locale.FromEnv).
+//
+// Built-in text (Strings) has its own default: the environment's
+// messages locale (the LANGUAGE list, then LC_ALL, LC_MESSAGES or LANG,
+// as gettext reads them), so a desktop set to English messages with
+// another language's dates keeps English text. Once SetLocale is called
+// both follow its locale. On Windows and macOS these variables are
+// usually unset, so both default to en-US there: an app that wants the
+// user's language calls SetLocale for now.
 func (r *Root) Locale() locale.Tag {
 	if r.locale == nil {
 		t := locale.FromEnv("LC_TIME")
@@ -453,10 +554,25 @@ func (r *Root) Locale() locale.Tag {
 	return *r.locale
 }
 
-// SetLocale changes the locale and lays everything out again.
+// SetLocale changes the locale, for dates and numbers and for built-in
+// text (see Strings), and lays everything out again.
 func (r *Root) SetLocale(t locale.Tag) {
-	r.locale = &t
-	r.relayoutAll()
+	r.locale, r.localeSet = &t, true
+	r.strTab = nil
+	r.notifyStrings()
+}
+
+// textLocale is the locale of built-in text: SetLocale's once it was
+// called, else the environment's messages locale (see Locale).
+func (r *Root) textLocale() locale.Tag {
+	if r.localeSet {
+		return r.Locale()
+	}
+	if r.textTag == nil {
+		t := locale.FromEnv("LC_MESSAGES")
+		r.textTag = &t
+	}
+	return *r.textTag
 }
 
 // Content returns the widget tree set by SetContent, or nil.
@@ -480,10 +596,19 @@ func (r *Root) SetContent(w Widget) {
 	r.damageAll()
 }
 
+// windowRect is the window's content area in the Root's logical pixels:
+// the host's size divided by the UI scale.
 func (r *Root) windowRect() gfx.Rect {
 	w, h := r.host.Size()
-	return gfx.Rect{W: float64(w), H: float64(h)}
+	z := r.zoom()
+	return gfx.Rect{W: float64(w) / z, H: float64(h) / z}
 }
+
+// fullRect is windowRect grown to whole device pixels: what a frame
+// paints. Under a UI scale the window's logical size times the scale
+// can fall a rounding error short of the framebuffer's last row or
+// column, which must still be painted.
+func (r *Root) fullRect() gfx.Rect { return alignOut(r.windowRect(), r.scale()) }
 
 func (r *Root) damage(rect gfx.Rect) {
 	if r.blurModal() >= 0 {
@@ -497,7 +622,7 @@ func (r *Root) damage(rect gfx.Rect) {
 
 // damageAll repaints the whole window.
 func (r *Root) damageAll() {
-	r.damaged = region{r.windowRect()}
+	r.damaged = region{r.fullRect()}
 	r.dirty = true
 	r.backdropOK = false
 }
@@ -519,7 +644,7 @@ func (r *Root) damageFrom(top Widget, rect gfx.Rect) {
 }
 
 // Invalidate repaints the whole window.
-func (r *Root) Invalidate() { r.damage(r.windowRect()) }
+func (r *Root) Invalidate() { r.damage(r.fullRect()) }
 
 // --- layers ---
 
@@ -556,7 +681,12 @@ func (r *Root) Push(l *Layer) {
 		l.Widget.WidgetBase().Invalidate()
 	}
 	if !l.passive {
-		r.hideTooltip()
+		// An overlay layer (a toast, the inspector) leaves an open
+		// tooltip alone: it does not take the keyboard, and a pointer
+		// it now covers is handled by updateHover like any move.
+		if !l.Overlay {
+			r.hideTooltip()
+		}
 		r.updateHover()
 	}
 }
@@ -609,6 +739,7 @@ func (r *Root) Pop(l *Layer) {
 		r.setFocus(p)
 	}
 	l.prevFocus, l.cleared = nil, false
+	r.publishTitleBar()
 	r.updateHover()
 }
 
@@ -709,6 +840,21 @@ func canFocus(w Widget, r *Root) bool {
 	return true
 }
 
+// focusKeeper is a widget a click on which leaves the keyboard focus
+// where it is (a TextField's suggestion list).
+type focusKeeper interface{ keepsFocus() bool }
+
+// keepsFocus reports whether w or an ancestor is a focusKeeper that
+// keeps the focus.
+func keepsFocus(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if k, ok := w.(focusKeeper); ok && k.keepsFocus() {
+			return true
+		}
+	}
+	return false
+}
+
 // inMenuBar reports whether w is a menu bar or inside one.
 func inMenuBar(w Widget) bool {
 	for ; w != nil; w = w.WidgetBase().parent {
@@ -764,14 +910,16 @@ func (r *Root) focusScope() Widget {
 	return r.content
 }
 
-// moveFocus moves focus to the next (or previous) focusable widget in
-// tree order within the top layer. Widgets with no area (a collapsed
-// split pane) are skipped, and a radio group is one stop: its checked
-// radio, or its first when none is checked. Arrow keys move inside it.
-func (r *Root) moveFocus(back bool) bool {
+// FocusOrder returns the widgets Tab moves the keyboard focus through,
+// in order: the focusable widgets of the top layer that takes the
+// keyboard (or of the content) in tree order, skipping hidden, disabled
+// and empty ones, with each radio group one stop (its checked radio, or
+// the focused one, or its first). Debugging tools such as
+// widget/inspect show it.
+func (r *Root) FocusOrder() []Widget {
 	scope := r.focusScope()
 	if scope == nil {
-		return false
+		return nil
 	}
 	if r.needLayout {
 		r.Layout() // a layer pushed just now has no size yet
@@ -787,7 +935,19 @@ func (r *Root) moveFocus(back bool) bool {
 		}
 		return true
 	})
-	order = radioStops(order, r.focus)
+	return radioStops(order, r.focus)
+}
+
+// moveFocus moves focus to the next (or previous) focusable widget in
+// tree order within the top layer. Widgets with no area (a collapsed
+// split pane) are skipped, and a radio group is one stop: its checked
+// radio, or its first when none is checked. Arrow keys move inside it.
+func (r *Root) moveFocus(back bool) bool {
+	scope := r.focusScope()
+	if scope == nil {
+		return false
+	}
+	order := r.FocusOrder()
 	if len(order) == 0 {
 		return false
 	}
@@ -874,6 +1034,10 @@ func (r *Root) forget(w Widget) {
 	if r.tipFor == w {
 		r.hideTooltip()
 	}
+	if r.dropTarget == w {
+		r.dropTarget = nil // gone: nothing to tell it
+	}
+	r.touchForget(w)
 	for i, h := range r.hover {
 		if h == w {
 			r.hover = r.hover[:i]
@@ -920,7 +1084,7 @@ func (r *Root) SetClipboard(s string) {
 		c.SetClipboard(s)
 		return
 	}
-	r.clipboard = s
+	r.clipboard, r.clipData = s, nil
 }
 
 // Clipboard returns the clipboard's text, or "" when it holds none.
@@ -955,7 +1119,7 @@ func (r *Root) PrimarySelection() string {
 // StartDrag starts dragging data, MIME type to contents, out of the
 // window; call it from a PointerMove while a button is held. It reports
 // whether the drag began: false when the host takes no part in drag and
-// drop (not a Dragger, or a platform without it, such as Windows).
+// drop (not a Dragger, or a platform without it).
 func (r *Root) StartDrag(data map[string][]byte) bool {
 	d, ok := r.host.(Dragger)
 	if !ok || !d.StartDrag(data) {
@@ -976,38 +1140,91 @@ func (r *Root) StartDrag(data map[string][]byte) bool {
 func (r *Root) DropTarget() Widget { return r.dropTarget }
 
 func (r *Root) drop(e window.DropEvent) {
-	p := gfx.Point{X: e.X, Y: e.Y}
+	p := r.fromHost(e.X, e.Y, gfx.Point{})
+	r.pointer = p
 	switch e.Kind {
 	case window.DropEnter:
 		r.dropMimes = e.Mimes
-		fallthrough
-	case window.DropMove:
-		var target Widget
-		mime := ""
-		for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
-			if dt, ok := w.(DropTarget); ok && !w.WidgetBase().Disabled() {
-				if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
-					target, mime = w, m
-					break
-				}
-			}
+		r.over = nil
+		if slices.Contains(e.Mimes, dragMime) {
+			r.over = sessionDrag(nil) // ours, back from the desktop
 		}
-		r.setDropTarget(target, mime)
+		if r.over == nil {
+			r.over = &Drag{mimes: e.Mimes, mime: pickDropMime(e.Mimes)}
+		}
+		r.dropMove(p)
+	case window.DropMove:
+		r.dropMove(p)
 	case window.DropLeave:
 		r.setDropTarget(nil, "")
-		r.dropMimes = nil
+		r.dropMimes, r.over = nil, nil
 	case window.DropDrop:
-		t := r.dropTarget
+		t, d := r.dropTarget, r.over
 		r.setDropTarget(nil, "")
-		r.dropMimes = nil
-		if dt, ok := t.(DropTarget); ok && t.WidgetBase().root == r {
+		r.dropMimes, r.over = nil, nil
+		if t == nil || t.WidgetBase().root != r {
+			return
+		}
+		if dt, ok := t.(DragTarget); ok && d != nil {
+			if d.Source != nil {
+				// Ours: the data names its session. The desktop may
+				// have reported the drag's end already.
+				if e.Mime != dragMime || string(e.Data) != d.sessionID() {
+					return
+				}
+				d.dropped, d.done = true, d.action
+			} else {
+				if e.Mime == dragMime {
+					return // not the type it was offered in
+				}
+				d.fill(e.Mime, e.Data)
+			}
+			dt.DragDrop(d, t.WidgetBase().ToLocal(p), d.action)
+			return
+		}
+		if dt, ok := t.(DropTarget); ok {
 			dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
 		}
 	}
 }
 
+// dropMove finds the target under p, in window coordinates, of a drag
+// through the desktop.
+func (r *Root) dropMove(p gfx.Point) {
+	var target Widget
+	mime := ""
+	if r.over != nil {
+		r.over.copyKey = r.mods.Has(dragCopyMod)
+		r.over.pos = p
+	}
+	for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
+		if w.WidgetBase().Disabled() {
+			continue
+		}
+		if dt, ok := w.(DropTarget); ok {
+			if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
+				target, mime = w, m
+				break
+			}
+		}
+		if dt, ok := w.(DragTarget); ok && r.over != nil && (r.over.Source != nil || r.over.mime != "") {
+			if a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p)); a != window.DragNone {
+				target, mime, r.over.action = w, r.over.mime, a
+				if r.over.Source != nil {
+					mime = dragMime
+				}
+				break
+			}
+		}
+	}
+	r.setDropTarget(target, mime)
+}
+
 func (r *Root) setDropTarget(w Widget, mime string) {
 	if w != r.dropTarget {
+		if dt, ok := r.dropTarget.(DragTarget); ok && r.over != nil && r.dropTarget.WidgetBase().root == r {
+			dt.DragLeave(r.over)
+		}
 		if r.dropTarget != nil {
 			r.dropTarget.WidgetBase().Invalidate()
 		}
@@ -1136,6 +1353,9 @@ func (r *Root) syncTextInput() {
 		return
 	}
 	spec := c.TextInputSpec()
+	if z := r.zoom(); z != 1 {
+		spec.CaretX, spec.CaretY, spec.CaretW, spec.CaretH = spec.CaretX*z, spec.CaretY*z, spec.CaretW*z, spec.CaretH*z
+	}
 	if r.tiSent && spec == r.tiLast {
 		return
 	}
@@ -1161,10 +1381,31 @@ func (r *Root) syncTextInput() {
 func (r *Root) Post(fn func()) {
 	r.postMu.Lock()
 	r.posted = append(r.posted, fn)
+	retired := r.retired
 	r.postMu.Unlock()
-	if w, ok := r.host.(*window.Window); ok {
-		w.App().Post(wakeEvent{})
+	var wake func(window.Event)
+	switch h := r.host.(type) {
+	case *window.Window:
+		wake = h.App().Post
+	case loopHost:
+		wake = h.postLoop
 	}
+	if wake != nil {
+		if retired {
+			wake(retiredWake{r}) // the loop runs fn without Step
+		} else {
+			wake(wakeEvent{})
+		}
+	}
+}
+
+// loopHost is a Host, other than a *window.Window, that a loop serves
+// and that can close: the tests' stand-in for a window, so that the
+// paths for a closed window's Root run without a display.
+type loopHost interface {
+	Host
+	hostClosed() bool
+	postLoop(window.Event)
 }
 
 // wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
@@ -1192,7 +1433,7 @@ type timer struct {
 	dead bool
 }
 
-type anim struct {
+type animator struct {
 	fn   func(now time.Time) bool
 	dead bool
 }
@@ -1213,7 +1454,7 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
 // frames, so an animation ends, without another call, when the Root's
 // window closes.
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
-	a := &anim{fn: fn}
+	a := &animator{fn: fn}
 	r.anims = append(r.anims, a) // Deadline asks for a frame
 	return func() { a.dead = true }
 }
@@ -1245,18 +1486,25 @@ func (r *Root) Deadline() time.Duration {
 // hostClosed reports whether the Root's host is a window that has
 // closed. Any other host has no closed state the Root can see.
 func (r *Root) hostClosed() bool {
-	w, ok := r.host.(*window.Window)
-	return ok && w != nil && w.Closed()
+	switch h := r.host.(type) {
+	case *window.Window:
+		return h != nil && h.Closed()
+	case loopHost:
+		return h.hostClosed()
+	}
+	return false
 }
 
 // frameClosed is the frame of a Root whose window has closed, however
-// it closed (Root.Close, Window.Close, App.Close): it delivers what was
-// already handed over (queued commits and posted functions) and drops
+// it closed (Root.Close, Window.Close, App.Close): it ends the Root's
+// drag (endDragClosed), delivers what was already handed over (queued
+// commits and posted functions) and drops
 // the work that only a frame serves (timers, animations, layout and
 // paint), so the Root asks the loop for nothing more and lets go of the
 // closures. Issue #261: without this a closed Root kept Deadline at 0
 // for good, and Run spun.
 func (r *Root) frameClosed() {
+	r.endDragClosed()
 	r.flushCommits()
 	r.runPosted()
 	r.flushCommits() // what a posted function queued
@@ -1334,7 +1582,28 @@ func (r *Root) Layout() {
 		r.damageAll()
 		r.dirty = true
 	}
-	if s := r.host.Scale(); s != r.lastScale {
+	if r.lastZoom == 0 {
+		r.seedDeskScale()
+	}
+	if z := r.zoom(); z != r.lastZoom {
+		// The UI scale changed: the window holds a different logical
+		// size, popups a different size in their window's units, and
+		// every accessibility node has other bounds.
+		if r.lastZoom > 0 {
+			// The pointer stays where it is on screen.
+			k := r.lastZoom / z
+			r.pointer = gfx.Point{X: r.pointer.X * k, Y: r.pointer.Y * k}
+		}
+		r.lastZoom = z
+		r.needLayout = true
+		r.accEpoch++
+		for _, l := range r.layers {
+			if l.win != nil {
+				l.pw, l.pdirty = -1, true
+			}
+		}
+	}
+	if s := r.scale(); s != r.lastScale {
 		r.lastScale = s
 		r.damageAll()
 		r.dirty = true
@@ -1342,45 +1611,102 @@ func (r *Root) Layout() {
 	if !r.needLayout {
 		return
 	}
-	r.needLayout = false
 	// Widgets that move or resize damage their old and new areas in
 	// SetRect, and Relayout damages the widget that asked, so a
 	// relayout needs no full repaint.
-	full := Size{float64(w), float64(h)}
-	if c := r.content; c != nil {
-		MeasureChild(c, Tight(full))
-		c.WidgetBase().SetRect(gfx.Rect{W: full.W, H: full.H})
-		arrangeTree(c)
-	}
-	for _, l := range r.layers {
-		lw := l.Widget
-		if l.native {
-			s := MeasureChild(lw, Loose(Size{max(full.W, maxPopup), max(full.H, maxPopup)}))
-			if r.layoutPopup(l, s) {
-				arrangeTree(lw)
-				continue
-			}
-		}
-		s := MeasureChild(lw, Loose(full))
-		var pos gfx.Point
-		if l.Place != nil {
-			pos = l.Place(s, full)
-		} else if l.Center {
-			pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
-		} else {
-			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.side(), s.W, s.H, gfx.Rect{W: full.W, H: full.H})
-		}
-		pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
-		pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))
-		lw.WidgetBase().SetRect(gfx.Rect{X: pos.X, Y: pos.Y, W: s.W, H: s.H})
-		arrangeTree(lw)
-	}
-	if r.needLayout {
-		// Arrange asked for another pass (a list added rows); do it once.
+	wr := r.windowRect()
+	full := Size{wr.W, wr.H}
+	// Arrange may ask for another pass (a list added rows): do one
+	// more, and leave what is asked after that to the next Frame.
+	for pass := 0; pass < 2 && r.needLayout; pass++ {
 		r.needLayout = false
-		r.Layout()
+		if c := r.content; c != nil {
+			MeasureChild(c, Tight(full))
+			c.WidgetBase().SetRect(gfx.Rect{W: full.W, H: full.H})
+			arrangeTree(c)
+		}
+		for _, l := range r.layers {
+			lw := l.Widget
+			if l.native {
+				s := MeasureChild(lw, Loose(Size{max(full.W, maxPopup), max(full.H, maxPopup)}))
+				if r.layoutPopup(l, s) {
+					arrangeTree(lw)
+					continue
+				}
+			}
+			s := MeasureChild(lw, Loose(full))
+			var pos gfx.Point
+			if l.Place != nil {
+				pos = l.Place(s, full)
+			} else if l.Center {
+				pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
+			} else {
+				pos.X, pos.Y = window.PlacePopup(l.anchor(), l.side(), s.W, s.H, gfx.Rect{W: full.W, H: full.H})
+			}
+			pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
+			pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))
+			lw.WidgetBase().SetRect(gfx.Rect{X: pos.X, Y: pos.Y, W: s.W, H: s.H})
+			arrangeTree(lw)
+		}
 	}
+	r.publishTitleBar()
 	r.updateHover()
+}
+
+// publishTitleBar has the Root's TitleBar, if it is still in the
+// Root, give the window its areas with the layers now over it. A bar
+// taken out of the Root, or hidden (itself or through an ancestor),
+// takes its areas back, so the strip it covered is ordinary window
+// content again; a hidden bar gives them again once it is shown and
+// arranged. A bar moved to another Root leaves this window with no
+// areas but keeps its own, which are that Root's now (#336).
+func (r *Root) publishTitleBar() {
+	t := r.titleBar
+	if t == nil {
+		return
+	}
+	if t.Root() != r {
+		r.titleBar = nil
+		if t.Root() != nil {
+			r.clearTitleBarAreas()
+			return
+		}
+		r.dropTitleBarAreas(t)
+		return
+	}
+	if !shownInTree(t) {
+		r.dropTitleBarAreas(t)
+		return
+	}
+	t.publishAreas()
+}
+
+// dropTitleBarAreas takes t's title bar areas off the Root's window and
+// forgets them. Only for a bar that belongs to no other Root.
+func (r *Root) dropTitleBarAreas(t *TitleBar) {
+	if t.areas == nil {
+		return // taken back already
+	}
+	t.areas = nil
+	r.clearTitleBarAreas()
+}
+
+// clearTitleBarAreas leaves the Root's window with no title bar areas.
+func (r *Root) clearTitleBarAreas() {
+	if w := r.Window(); w != nil && w.CustomTitleBar() {
+		w.SetTitleBarAreas()
+	}
+}
+
+// shownInTree reports whether neither w nor any of its ancestors is
+// hidden.
+func shownInTree(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if w.WidgetBase().hidden {
+			return false
+		}
+	}
+	return true
 }
 
 func arrangeTree(w Widget) {
@@ -1394,6 +1720,23 @@ func arrangeTree(w Widget) {
 	}
 }
 
+// followAnchors moves the layers whose anchor follows a widget
+// (Layer.follow) to where it is now, and asks for a layout if any moved.
+func (r *Root) followAnchors() {
+	for _, l := range r.layers {
+		if l.follow == nil {
+			continue
+		}
+		if a := l.follow(); a != l.Anchor {
+			l.Anchor = a
+			if l.win != nil {
+				l.pw = -1 // reposition the popup window
+			}
+			r.needLayout, r.dirty = true, true
+		}
+	}
+}
+
 // Frame runs due timers and animations, lays out, and paints and
 // presents a frame if anything changed and the window is ready for one.
 // Call it on the UI goroutine once per loop iteration.
@@ -1402,11 +1745,19 @@ func arrangeTree(w Widget) {
 // window, or of a popup window. The frame has been painted by then, and
 // the Root is still usable; Run stops at the first such error.
 func (r *Root) Frame() error {
+	start := time.Now()
 	r.flushCommits()
 	r.syncFollow()
+	if red := r.ReducedMotion(); red != r.reducedLast {
+		// Paint everything once: animated Images pause or go on when
+		// painted.
+		r.reducedLast = red
+		r.damageAll()
+	}
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.syncActions()
 	r.syncMenu()
 	pending := r.host.FramePending()
 	if !pending {
@@ -1418,6 +1769,7 @@ func (r *Root) Frame() error {
 	// is still asked for after that goes to the next Frame (Deadline).
 	for i := 0; i < 3; i++ {
 		r.Layout()
+		r.followAnchors()
 		if !r.needLayout {
 			break
 		}
@@ -1430,8 +1782,8 @@ func (r *Root) Frame() error {
 		return nil
 	}
 	fb := r.host.Framebuffer()
-	full := r.windowRect()
-	scale := r.host.Scale()
+	full := r.fullRect()
+	scale := r.scale()
 	var dmg region
 	for _, d := range r.damaged.clip(full) {
 		dmg = dmg.add(alignOut(d, scale))
@@ -1495,10 +1847,35 @@ func (r *Root) Frame() error {
 	r.lastRegion, r.lastRects = paint.bounds(), paint
 	r.dirty = false
 	r.damaged = nil
+	var err error
 	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
-		return d.PresentDamage(changed...)
+		// In the host's pixels; changed itself stays in hist.
+		rs := make([]gfx.Rect, len(changed))
+		for i, c := range changed {
+			rs[i] = r.toHost(c)
+		}
+		err = d.PresentDamage(rs...)
+	} else {
+		err = r.host.Present()
 	}
-	return r.host.Present()
+	if r.OnFrame != nil {
+		r.OnFrame(FrameInfo{Start: start, Duration: time.Since(start), Painted: append([]gfx.Rect(nil), dmg...)})
+	}
+	return err
+}
+
+// FrameInfo describes a frame the Root painted (Root.OnFrame).
+type FrameInfo struct {
+	// Start is when Frame began, and Duration how long it took up to
+	// presenting: posted functions, timers, animations, layout,
+	// painting and the host's Present.
+	Start    time.Time
+	Duration time.Duration
+	// Painted is what changed in the window and was painted again, in
+	// window coordinates (logical pixels). Parts repainted only because
+	// the host's buffer was older than the last frame, and areas a
+	// scroll moved by copying, are not in it.
+	Painted []gfx.Rect
 }
 
 // AgedHost hosts report how old their framebuffer's contents are
@@ -1533,7 +1910,7 @@ func (r *Root) Paint(c gfx.Canvas) {
 	r.paint(c)
 }
 
-func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.windowRect()) }
+func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.fullRect()) }
 
 // PaintContent paints the part of the content widget inside view
 // (logical units) onto c under c's current transform: no window
@@ -1545,7 +1922,9 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 	if r.content == nil {
 		return
 	}
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: r.host.Scale(), shadows: &r.shadows}
+	// r.scale(), as the tree was laid out (and its scroll offsets
+	// aligned) at the zoomed scale.
+	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: r.scale(), shadows: &r.shadows}
 	c.Save()
 	c.ClipRect(view)
 	paintTree(p, r.content, view)
@@ -1555,6 +1934,7 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 // paintRegion repaints the part of the window inside region (logical
 // units, aligned to device pixels).
 func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
+	defer r.paintDragImage(c, region)
 	m := r.blurModal()
 	if m < 0 {
 		r.paintLayers(c, region, 0, len(r.layers), true)
@@ -1567,12 +1947,12 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 		if r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
 			r.backdrop = gfx.NewSurface(w, h)
 		}
-		r.paintLayers(r.backdrop, r.windowRect(), 0, m, true)
-		sigma := r.theme.ScrimBlur * r.host.Scale()
+		r.paintLayers(r.backdrop, r.fullRect(), 0, m, true)
+		sigma := r.theme.ScrimBlur * r.scale()
 		r.backdrop.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(sigma)})
 		r.backdropOK = true
 	}
-	scale := r.host.Scale()
+	scale := r.scale()
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
@@ -1583,12 +1963,20 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	r.paintLayers(c, region, m, len(r.layers), false)
 }
 
+// textRenderer returns the Root's text renderer set up as the theme
+// asks (Theme.NoTextGamma, NoStemDarkening). The glyph cache keys on the
+// settings, so switching them needs no flush.
+func (r *Root) textRenderer() *text.Renderer {
+	r.text.NoGamma, r.text.NoStemDarkening = r.theme.NoTextGamma, r.theme.NoStemDarkening
+	return r.text
+}
+
 // paintLayers paints the part of the window inside region (logical
 // units, aligned to device pixels): the content when withContent is
 // set, then layers[from:to] (those drawn in the window).
 func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withContent bool) {
-	scale := r.host.Scale()
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale, shadows: &r.shadows}
+	scale := r.scale()
+	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
@@ -1605,7 +1993,7 @@ func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withCont
 			continue // painted in its popup
 		}
 		if l.Modal {
-			p.Fill(r.windowRect(), r.theme.Scrim)
+			p.Fill(r.fullRect(), r.theme.Scrim)
 		}
 		paintTree(p, l.Widget, view)
 	}
@@ -1654,8 +2042,19 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 		p.dir = b.Direction()
 		defer func() { p.dir = saved }()
 	}
-	p.Translate(b.rect.X, b.rect.Y)
-	local := gfx.Rect{X: clip.X - b.rect.X, Y: clip.Y - b.rect.Y, W: clip.W, H: clip.H}
+	p.Translate(b.rect.X+b.shift.X, b.rect.Y+b.shift.Y)
+	local := gfx.Rect{X: clip.X - b.rect.X - b.shift.X, Y: clip.Y - b.rect.Y - b.shift.Y, W: clip.W, H: clip.H}
+	if b.fade > 0 {
+		// A transition's fade: the subtree is drawn into a layer that
+		// is blended in at 1-fade. The layer is popped by the Restore
+		// below.
+		if b.fade >= 1 {
+			p.Restore()
+			return
+		}
+		p.Canvas.SaveLayer(1-b.fade, gfx.SrcOver)
+		defer p.Restore()
+	}
 	w.Paint(p)
 	if b.clip {
 		p.Clip(b.Bounds())
@@ -1707,7 +2106,8 @@ func (r *Root) Handle(ev window.Event) {
 	r.hold()
 	defer r.release()
 	// Events from the root's popups are handled like the window's own,
-	// with positions moved into window coordinates.
+	// with positions moved into window coordinates. Positions are in
+	// the host's logical pixels, turned into the Root's (fromHost).
 	var from *Layer
 	var off gfx.Point
 	if h, ok := r.host.(*window.Window); ok && ev.Target() != nil && ev.Target() != h {
@@ -1719,12 +2119,18 @@ func (r *Root) Handle(ev window.Event) {
 		}
 		off = from.origin
 	}
+	if r.touchFilter(ev, off) {
+		return
+	}
 	switch e := ev.(type) {
 	case window.ResizeEvent, window.ScaleEvent, window.MoveEvent:
 		if from != nil {
 			from.pdirty = true
 			r.needLayout = true
 			return
+		}
+		if _, ok := ev.(window.ResizeEvent); ok && r.keepWindow != nil {
+			r.keepWindow(true)
 		}
 		r.Layout()
 	case window.CloseEvent:
@@ -1751,6 +2157,7 @@ func (r *Root) Handle(ev window.Event) {
 		}
 		if !focused {
 			r.mods = 0
+			r.cancelDrag()
 		}
 	case window.PointerEvent:
 		r.mods = e.Mods
@@ -1762,13 +2169,20 @@ func (r *Root) Handle(ev window.Event) {
 			r.ptrWin = e.Window
 			r.cursor = 255 // set it on the new surface
 		}
-		r.pointerMoved(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Kind)
+		r.pointerMoved(r.fromHost(e.X, e.Y, off), e.Kind)
 	case window.ButtonEvent:
 		r.mods = e.Mods
-		r.buttonOn(from, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
+		r.buttonOn(from, r.fromHost(e.X, e.Y, off), e.Button, e.Pressed)
 	case window.ScrollEvent:
 		r.mods = e.Mods
-		r.scroll(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
+		d := gfx.Point{X: e.DX, Y: e.DY}
+		if z := r.zoom(); e.Precise && z != 1 {
+			// A touchpad's pixels are the host's: divided by the zoom
+			// the content moves 1:1 under the fingers. Wheel notches
+			// scroll by lines, which are zoomed already.
+			d = gfx.Point{X: d.X / z, Y: d.Y / z}
+		}
+		r.scroll(r.fromHost(e.X, e.Y, off), d, e.Precise)
 	case window.KeyEvent:
 		r.mods = e.Mods
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
@@ -1776,6 +2190,10 @@ func (r *Root) Handle(ev window.Event) {
 		r.textInput(e.Text)
 	case window.DropEvent:
 		r.drop(e)
+	case window.DragEndEvent:
+		if !r.dragEnded(e) && r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
 	case window.IMEEvent:
 		// While text input is off (after endComposition, until the next
 		// Frame enables it for the new field) an update can only belong
@@ -1789,9 +2207,11 @@ func (r *Root) Handle(ev window.Event) {
 		}
 	case window.AppearanceEvent:
 		r.look, r.hasLook = e, true
-		r.following = r.FollowSystem
 		if r.FollowSystem {
+			r.following = true
 			r.followAppearance(e)
+		} else {
+			r.syncFollow() // drops a followed text scale
 		}
 	case window.MenuEvent:
 		if !r.menuChosen(e) && r.OnEvent != nil {
@@ -1804,7 +2224,20 @@ func (r *Root) Handle(ev window.Event) {
 		} else if r.OnEvent != nil {
 			r.OnEvent(e)
 		}
-	case wakeEvent, accessReady, accessRefresh, accessRequest:
+	case window.StateEvent:
+		if from == nil && r.keepWindow != nil {
+			r.keepWindow(false)
+		}
+		if from == nil && r.titleBar != nil {
+			// The maximize button turns into Restore and back
+			// (TitleBar.syncMaximize), even when the size stays.
+			r.needLayout = true
+			r.dirty = true
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+	case wakeEvent, accessReady, accessRefresh, accessRequest, retiredWake:
 		// radui's own events: Step acts on them, the app never sees them.
 	default:
 		if r.OnEvent != nil {
@@ -1823,22 +2256,27 @@ func (r *Root) syncFollow() {
 		return
 	}
 	r.following = r.FollowSystem
-	if !r.FollowSystem {
-		return
-	}
-	look, ok := r.look, r.hasLook
-	if !ok {
-		if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
-			look, ok = w.App().Appearance(), true
+	if r.FollowSystem {
+		look, ok := r.look, r.hasLook
+		if !ok {
+			if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
+				look, ok = w.App().Appearance(), true
+			}
+		}
+		if ok {
+			r.followAppearance(look)
 		}
 	}
-	if ok {
-		r.followAppearance(look)
+	// A followed text scale counts again, or no longer does.
+	if r.lastZoom > 0 && r.zoom() != r.lastZoom {
+		r.zoomChanged()
 	}
 }
 
-// followAppearance applies the desktop's scheme and accent colour.
+// followAppearance applies the desktop's scheme, accent colour and text
+// scale.
 func (r *Root) followAppearance(e window.AppearanceEvent) {
+	r.setDeskScale(e.TextScale)
 	s := r.theme.Scheme
 	switch e.Scheme {
 	case window.PreferDark:
@@ -1935,6 +2373,9 @@ func hitWidget(w Widget, p gfx.Point) Widget {
 		if !h.HitTest(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
 			return nil
 		}
+	}
+	if h, ok := w.(boxHitter); ok && !h.hitBox(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
+		return nil
 	}
 	if ic, ok := w.(Interceptor); ok && ic.Intercepts(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
 		return w
@@ -2048,6 +2489,13 @@ func (r *Root) CursorChanged() { r.cursor = 255; r.updateCursor() }
 
 func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
 	r.pointer = p
+	if d := r.drag; d != nil && !d.out {
+		if kind == window.PointerLeave {
+			p = gfx.Point{X: -1, Y: -1} // out of the window
+		}
+		r.dragMove(p)
+		return
+	}
 	switch kind {
 	case window.PointerLeave:
 		r.inWindow = false
@@ -2104,10 +2552,20 @@ func (r *Root) popupClosed(w popupWindow) {
 func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	r.pointer = p
 	r.hideTooltip()
+	if d := r.drag; d != nil && !d.out {
+		// Other buttons are ignored; the last release drops.
+		if pressed {
+			r.buttons++
+		} else if r.buttons--; r.buttons <= 0 {
+			r.buttons = 0
+			r.dragRelease(p)
+		}
+		return
+	}
 	if pressed {
 		r.buttons++
 		lc := &r.lastClick
-		now := time.Now()
+		now := r.now()
 		if lc.button == btn && now.Sub(lc.at) < 450*time.Millisecond &&
 			absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
 			lc.count++
@@ -2115,6 +2573,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 			lc.count = 1
 		}
 		lc.at, lc.pos, lc.button = now, p, btn
+		lc.presses++
 		if r.buttons == 1 {
 			r.pressLayers = len(r.layers)
 		}
@@ -2137,7 +2596,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		// A click on a part of a layer that cannot take focus clears the
 		// focus, but through setFocus: it is not the app clearing it on
 		// purpose, so Pop of the layer still restores the saved focus.
-		if (f != nil || target != nil) && !inMenuBar(target) {
+		if (f != nil || target != nil) && !inMenuBar(target) && !keepsFocus(target) {
 			if f != nil {
 				r.SetFocus(f)
 			} else {
@@ -2296,6 +2755,9 @@ func absf(v float64) float64 {
 func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 	r.pointer = p
 	r.hideTooltip()
+	if d := r.drag; d != nil && !d.out {
+		defer r.refreshDrag() // what is under the pointer moved
+	}
 	target := r.capture
 	if target == nil {
 		target = r.hitTest(p)
@@ -2306,6 +2768,16 @@ func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 func (r *Root) key(e *KeyEvent) {
 	if e.Pressed {
 		r.hideTooltip()
+	}
+	if d := r.drag; d != nil && !d.out {
+		// Keys steer the drag: Escape cancels it, the copy key
+		// switches between move and copy.
+		if e.Pressed && e.Key == window.KeyEscape {
+			r.cancelDrag()
+		} else {
+			r.dragMove(d.pos)
+		}
+		return
 	}
 	for w := r.focus; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {
@@ -2321,9 +2793,18 @@ func (r *Root) key(e *KeyEvent) {
 	if !r.modalOpen() && menuShortcut(r.content, e) {
 		return
 	}
+	if r.actionShortcut(e) {
+		return
+	}
+	if r.zoomKey(e) {
+		return
+	}
 	switch {
 	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
 		r.moveFocus(e.Mods.Has(window.ModShift))
+	case e.Key == window.KeyMenu && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0,
+		e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == window.ModShift:
+		r.keyContextMenu()
 	case e.Key == window.KeyEscape:
 		// The top layer that takes the keyboard; never one below a
 		// modal layer.
@@ -2340,6 +2821,40 @@ func (r *Root) key(e *KeyEvent) {
 				return
 			}
 		}
+	}
+}
+
+// keyContextMenu opens the context menu of the focused widget, or of
+// the nearest ancestor that has one, as a right click on it would: the
+// Menu key and Shift+F10 do this when no widget took the key. The menu
+// hangs from the caret of a text widget, else from the focused widget's
+// top left.
+func (r *Root) keyContextMenu() {
+	f := r.focus
+	if f == nil {
+		return
+	}
+	for w := f; w != nil; w = w.WidgetBase().parent {
+		cm := w.WidgetBase().ContextMenu
+		if cm == nil {
+			continue
+		}
+		if w.WidgetBase().Disabled() {
+			return
+		}
+		items := cm()
+		if len(items) == 0 {
+			return
+		}
+		wr := f.WidgetBase().WindowRect()
+		anchor := gfx.Rect{X: wr.X, Y: wr.Y, H: wr.H}
+		if c, ok := f.(interface{ CaretRect() gfx.Rect }); ok {
+			if cr := c.CaretRect(); cr.H > 0 {
+				anchor = cr
+			}
+		}
+		r.popupMenu(w, items, anchor, window.PopupBelow, nil)
+		return
 	}
 }
 

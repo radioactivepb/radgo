@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 // Save data that is already in memory.

@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/msgpack"
+	"git.radon.win/radon/radgo/radlib/encoding/msgpack"
 )
 
 type Reading struct {

@@ -7,7 +7,7 @@ import (
 	"time"
 	_ "time/tzdata" // so the example runs the same on every machine
 
-	"git.radon.win/radon/radlib-go/v2/app/cron"
+	"git.radon.win/radon/radgo/radlib/app/cron"
 )
 
 // The next runs of a weekday schedule.

@@ -242,7 +242,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+	"git.radon.win/radon/radgo/radlib/encoding/ics"
 )
 
 func main() {
@@ -837,7 +837,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+	"git.radon.win/radon/radgo/radlib/encoding/ics"
 )
 
 func main() {
@@ -927,7 +927,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+	"git.radon.win/radon/radgo/radlib/encoding/ics"
 )
 
 func main() {

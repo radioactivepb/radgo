@@ -3,7 +3,7 @@
 # settings
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/app/settings"
+import "git.radon.win/radon/radgo/radlib/app/settings"
 ```
 
 Package settings keeps an application's settings in a Go struct and in a TOML file in the user's configuration folder: typed, layered, saved safely, and kept in step with the file when it changes outside the program.
@@ -76,8 +76,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/app/settings"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/app/settings"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 type Prefs struct {
@@ -278,8 +278,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/app/settings"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/app/settings"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 type Prefs struct {
@@ -423,8 +423,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/app/settings"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/app/settings"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 type Prefs struct {

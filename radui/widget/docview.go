@@ -143,6 +143,8 @@ type DocView struct {
 	// taskEdit runs before OnTask; MarkdownView edits its source here,
 	// so an application's OnTask does not replace that.
 	taskEdit func(item *Block, checked bool)
+	// findHook, if set, is told when the blocks change (a FindBar).
+	findHook func()
 
 	listLevel int // lists being built around the current one, for bullets
 
@@ -284,6 +286,9 @@ func (d *DocView) finish(top []docTop) {
 	d.SetChildren(kids...)
 	d.kinds = kinds
 	d.applySpacing()
+	if d.findHook != nil {
+		d.findHook()
+	}
 }
 
 func (d *DocView) buildAll(bs []Block) ([]Widget, []BlockKind) {
@@ -889,7 +894,7 @@ func (d *DocView) list(b *Block) Widget {
 		case it.Task:
 			cb := NewCheckbox("", nil)
 			cb.SetChecked(it.Checked)
-			cb.Label = "Done"
+			cb.Label = stringsOf(d).Done
 			cb.OnChange = func(v bool) {
 				it := e.b // the widget may now show a later, equal block
 				it.Checked = v
@@ -1237,6 +1242,13 @@ type docItem struct {
 	marker, body  Widget
 	digits        int
 	ordered, task bool
+}
+
+// stringsChanged names a task's checkbox from the Root's Strings.
+func (it *docItem) stringsChanged() {
+	if cb, ok := it.marker.(*Checkbox); ok && it.task {
+		cb.Label = stringsOf(it).Done
+	}
 }
 
 func (it *docItem) markerW() float64 {

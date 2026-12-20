@@ -179,7 +179,8 @@ type RichText struct {
 	press  int // span pressed, for link clicks
 	drag   bool
 
-	onAttach func() // DocView: runs when the paragraph joins a Root's tree
+	onAttach func()   // DocView: runs when the paragraph joins a Root's tree
+	marks    [][2]int // a FindBar's matches in Text, filled with Theme.Highlight
 }
 
 // attachHook runs onAttach; see attach.
@@ -202,6 +203,7 @@ func (t *RichText) SetSpans(spans ...Span) {
 	t.spans = spans
 	t.lay, t.pics = nil, nil
 	t.anchor, t.caret, t.hover = 0, 0, -1
+	t.marks = nil
 	t.Relayout()
 }
 
@@ -337,33 +339,18 @@ func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
 func (t *RichText) Paint(p *Painter) {
 	th := p.Theme
 	l := t.layoutFor(t.rect.W)
+	if len(t.marks) > 0 {
+		hl := matchBackground(th)
+		for _, m := range t.marks {
+			fillTextRange(p, l, m[0], m[1], hl)
+		}
+	}
 	if a, b := t.Selection(); a < b {
 		sel := th.Selection
 		if !t.focused {
 			sel = Mix(th.Selection, th.Window, 0.4)
 		}
-		for k := range l.Lines {
-			ln := &l.Lines[k]
-			lo, hi := max(a, ln.Start), min(b, ln.End)
-			if lo >= hi {
-				continue
-			}
-			xs := l.LineCarets(k)
-			top, bot := ln.Y-ln.Ascent, ln.Y+ln.Descent
-			// Fill each selected cluster: right-to-left runs make the
-			// selection several pieces.
-			prev := math.NaN()
-			for i := lo; i <= min(hi, ln.Start+len(xs)-1); i++ {
-				x := xs[i-ln.Start]
-				if math.IsNaN(x) {
-					continue
-				}
-				if !math.IsNaN(prev) && i > lo {
-					p.Fill(gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}, sel)
-				}
-				prev = x
-			}
-		}
+		fillTextRange(p, l, a, b, sel)
 	}
 	color := th.Text
 	if t.Disabled() {
@@ -371,6 +358,31 @@ func (t *RichText) Paint(p *Painter) {
 	}
 	p.Text.DrawRich(p.Canvas, l, 0, 0, color)
 	t.paintPictures(p, l)
+}
+
+// fillTextRange fills behind bytes [a, b) of l's text, a piece per
+// cluster, as right-to-left runs make a range several pieces.
+func fillTextRange(p *Painter, l *text.RichLayout, a, b int, c gfx.Color) {
+	for k := range l.Lines {
+		ln := &l.Lines[k]
+		lo, hi := max(a, ln.Start), min(b, ln.End)
+		if lo >= hi {
+			continue
+		}
+		xs := l.LineCarets(k)
+		top, bot := ln.Y-ln.Ascent, ln.Y+ln.Descent
+		prev := math.NaN()
+		for i := lo; i <= min(hi, ln.Start+len(xs)-1); i++ {
+			x := xs[i-ln.Start]
+			if math.IsNaN(x) {
+				continue
+			}
+			if !math.IsNaN(prev) && i > lo {
+				p.Fill(gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}, c)
+			}
+			prev = x
+		}
+	}
 }
 
 // paintPictures draws the shown pictures in their boxes, tinted with
@@ -522,9 +534,7 @@ func (t *RichText) Event(e Event) bool {
 				t.Select(0, len(t.Text()))
 				return true
 			case window.KeyC:
-				if s := t.SelectedText(); s != "" {
-					t.Root().SetClipboard(s)
-				}
+				t.copySelection()
 				return true
 			}
 		}

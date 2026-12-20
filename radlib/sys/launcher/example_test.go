@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/launcher"
+	"git.radon.win/radon/radgo/radlib/sys/launcher"
 )
 
 // An unread count on a chat program's icon. hwnd is the main window's

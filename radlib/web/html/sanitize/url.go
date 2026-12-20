@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 // cleanURL checks one URL attribute value (entities already decoded by

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"iter"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 // Query selects records by primary key or by one index, in key order. The

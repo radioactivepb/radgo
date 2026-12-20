@@ -3,7 +3,7 @@
 # tiff
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/tiff"
+import "git.radon.win/radon/radgo/radlib/image/tiff"
 ```
 
 Package tiff reads and writes TIFF images (TIFF 6.0 baseline plus the common extensions): every page of a file, strips and tiles, the usual compressions, and 1\- to 16\-bit samples.
@@ -59,7 +59,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/tiff"
+	"git.radon.win/radon/radgo/radlib/image/tiff"
 )
 
 func main() {
@@ -247,7 +247,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/tiff"
+	"git.radon.win/radon/radgo/radlib/image/tiff"
 )
 
 func main() {
@@ -293,7 +293,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/tiff"
+	"git.radon.win/radon/radgo/radlib/image/tiff"
 )
 
 func main() {

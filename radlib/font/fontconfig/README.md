@@ -3,7 +3,7 @@
 # fontconfig
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/font/fontconfig"
+import "git.radon.win/radon/radgo/radlib/font/fontconfig"
 ```
 
 Package fontconfig reads a Linux user's font settings without cgo, without libfontconfig and without running fc\-match: fontconfig's configuration files (fonts.conf and the files it includes) and the desktop's own font settings (GNOME through the settings portal, KDE from kdeglobals). It answers the questions a font matcher needs: which directories hold fonts, which families a name such as "serif" or "sans\-serif" stands for (for a language), which font files the user rejected, how text should be rendered (antialiasing, hinting, subpixel order, LCD filter, dpi), and which UI and monospace fonts the desktop's settings app chose.
@@ -156,7 +156,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/fontconfig"
 )
 
 func main() {
@@ -252,7 +252,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/fontconfig"
 )
 
 func main() {
@@ -337,7 +337,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/fontconfig"
 )
 
 func main() {

@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/media/tags"
+	"git.radon.win/radon/radgo/radlib/media/tags"
 )
 
 func ExampleReadFile() {

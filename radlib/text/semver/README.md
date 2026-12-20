@@ -3,7 +3,7 @@
 # semver
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/semver"
+import "git.radon.win/radon/radgo/radlib/text/semver"
 ```
 
 Package semver parses, compares, formats and increments Semantic Versioning 2.0.0 version numbers (https://semver.org/spec/v2.0.0.html) and matches them against npm\-style version ranges such as "^1.2.3".
@@ -22,7 +22,7 @@ Use it when the version strings you handle are, or are meant to be, semantic ver
 ### Quick start
 
 ```
-import "git.radon.win/radon/radlib-go/v2/text/semver"
+import "git.radon.win/radon/radgo/radlib/text/semver"
 
 v, err := semver.Parse("1.4.0-rc.1+build.7")
 if err != nil {
@@ -115,7 +115,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -291,7 +291,7 @@ import (
 	"fmt"
 	"slices"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -336,7 +336,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -710,7 +710,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -777,7 +777,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -932,7 +932,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -968,7 +968,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -1015,7 +1015,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {
@@ -1105,7 +1105,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 func main() {

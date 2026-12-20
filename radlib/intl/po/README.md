@@ -3,7 +3,7 @@
 # po
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/intl/po"
+import "git.radon.win/radon/radgo/radlib/intl/po"
 ```
 
 Package po reads and writes GNU gettext catalogs: PO files, the text format translators and platforms such as Weblate work in, and the compiled MO files, and loads them into intl/message catalogs.
@@ -39,8 +39,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/message"
-	"git.radon.win/radon/radlib-go/v2/intl/po"
+	"git.radon.win/radon/radgo/radlib/intl/message"
+	"git.radon.win/radon/radgo/radlib/intl/po"
 )
 
 const examplePO = `msgid ""
@@ -350,7 +350,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/po"
+	"git.radon.win/radon/radgo/radlib/intl/po"
 )
 
 func main() {
@@ -483,7 +483,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/po"
+	"git.radon.win/radon/radgo/radlib/intl/po"
 )
 
 func main() {

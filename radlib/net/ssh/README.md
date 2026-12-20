@@ -540,7 +540,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 func main() {
@@ -645,7 +645,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 func main() {
@@ -733,8 +733,8 @@ import (
 	"io"
 	"net"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 func main() {

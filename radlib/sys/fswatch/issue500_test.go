@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // Tests for #500: Watcher.Ignore, Options.Debounce and Watcher.Suppress.

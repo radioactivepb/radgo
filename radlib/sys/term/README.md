@@ -3,7 +3,7 @@
 # term
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/term"
+import "git.radon.win/radon/radgo/radlib/sys/term"
 ```
 
 Package term controls the terminal a command\-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape\-sequence processing in the Windows console, how many colours to use, and reading a password without echo. It uses only the syscall package: no cgo and no golang.org/x/sys.
@@ -130,7 +130,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 func main() {
@@ -185,7 +185,7 @@ import (
 	"os"
 	"os/signal"
 
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 func main() {
@@ -241,7 +241,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 func main() {
@@ -295,7 +295,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 func main() {
@@ -378,7 +378,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 func main() {
@@ -438,8 +438,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 func main() {

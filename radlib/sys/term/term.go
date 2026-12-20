@@ -5,8 +5,8 @@ import (
 	"errors"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 // Errors returned by this package. Errors from the system are returned

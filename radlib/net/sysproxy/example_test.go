@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/sysproxy"
+	"git.radon.win/radon/radgo/radlib/net/sysproxy"
 )
 
 // An HTTP client that goes through the desktop's proxy.

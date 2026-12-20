@@ -47,7 +47,11 @@ func shortcutText(s string) string {
 // their submenus) whose Shortcut matches e.
 func runShortcut(items []*MenuItem, e *KeyEvent) bool {
 	for _, it := range items {
-		if it == nil || it.Separator || it.Disabled {
+		if it == nil {
+			continue
+		}
+		it.syncAction()
+		if it.Separator || it.Disabled {
 			continue
 		}
 		if len(it.Submenu) > 0 {

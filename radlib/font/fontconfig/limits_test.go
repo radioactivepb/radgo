@@ -11,7 +11,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // These tests are the review's proofs of concept (2.1 review 2, #347):

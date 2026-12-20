@@ -9,7 +9,7 @@ import (
 	"image"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // shellCallback is the message the icon's events arrive as.

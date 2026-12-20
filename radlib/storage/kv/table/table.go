@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 // Errors returned by collections, possibly wrapped; test with errors.Is.

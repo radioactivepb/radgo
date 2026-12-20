@@ -3,7 +3,7 @@
 # msgpack
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/msgpack"
+import "git.radon.win/radon/radgo/radlib/encoding/msgpack"
 ```
 
 Package msgpack reads and writes MessagePack, the compact binary serialization format specified at https://github.com/msgpack/msgpack/blob/master/spec.md (all formats, extension types and the timestamp extension).
@@ -124,7 +124,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/msgpack"
+	"git.radon.win/radon/radgo/radlib/encoding/msgpack"
 )
 
 type Reading struct {
@@ -173,7 +173,7 @@ import (
 	"log"
 	"reflect"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/msgpack"
+	"git.radon.win/radon/radgo/radlib/encoding/msgpack"
 )
 
 // Point is an application extension type 1: two int16 coordinates.
@@ -423,7 +423,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/msgpack"
+	"git.radon.win/radon/radgo/radlib/encoding/msgpack"
 )
 
 func main() {
@@ -499,7 +499,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/msgpack"
+	"git.radon.win/radon/radgo/radlib/encoding/msgpack"
 )
 
 func main() {
@@ -608,7 +608,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/msgpack"
+	"git.radon.win/radon/radgo/radlib/encoding/msgpack"
 )
 
 func main() {

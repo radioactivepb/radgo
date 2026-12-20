@@ -249,7 +249,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/icc"
+	"git.radon.win/radon/radgo/radlib/image/icc"
 )
 
 func main() {

@@ -7,6 +7,8 @@
 // HTML. An app that draws everything itself (a game, a canvas) needs only
 // package window and gfx; to render without a window, give a Root an
 // offscreen Host (see Host) or print with package widget/pdfexport.
+// To test an app's widgets without a display, use package
+// widget/widgettest.
 //
 // # Quick start
 //
@@ -36,9 +38,60 @@
 //		)
 //	})
 //
+// The App that RunApp runs (Root.App) opens more windows in the same
+// loop, with the same theme, locale and accessibility connection
+// (App.OpenWindow), lists them (App.Roots, App.Active) and quits
+// (App.Quit); RunApp returns when the last window has closed.
+// Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway
+// headless), untested on Windows and macOS.
+//
+// For an app's navigation shell, NavView is a sidebar of destinations
+// (icons, labels, badges, sections) that shows each one's page and
+// collapses to icons or a drawer when narrow; PageStack pushes and pops
+// drill-down pages under a back button and title; Wizard leads through
+// steps with Back, Next and Finish, full-window or in a dialog
+// (Root.ShowWizard).
+//
+// A document-based app (an editor, notes, an image editor) hands its
+// file side to a DocumentController: the file path and modified state
+// in the window title, "Save changes?" before the document is replaced
+// or the window closes (Root.OnClose = doc.MayClose), Open and Save As
+// through the desktop's file dialogs, recent-files lists, and files
+// opened from a second launch.
+//
 // A CommandPalette (Root.ShowCommandPalette) is a searchable list of
 // commands for "run any command"; MenuBar.Commands builds its commands
 // from the app's menus.
+//
+// An Action is one command (Save, Undo, Word Wrap) with a label, icon,
+// shortcuts and enabled and checked state, kept in one place and shown
+// in several: Action.MenuItem in a MenuBar or context menu,
+// Action.ToolButton in a Toolbar, Action.SplitButton for a default
+// command with alternatives in a menu (as MenuButton opens a menu of
+// items), ActionCommands in a CommandPalette.
+// Each follows the action, so SetEnabled(false) greys the command out
+// everywhere at the next frame. Root.AddActions makes actions'
+// shortcuts work in the whole window, also for commands that are in
+// no menu, and UpdateUndo keeps Undo and Redo actions in step with an
+// undo stack:
+//
+//	save := widget.NewAction("file.save", "Save", doSave)
+//	save.SetShortcuts("Primary+S") // Command-S on macOS, Ctrl+S elsewhere
+//	root.AddActions(save)
+//	bar := widget.NewMenuBar().AddMenu("File", save.MenuItem())
+//	tools := widget.NewToolbar(save.ToolButton())
+//
+// Actions are new in 2.1 and tested headless; in the macOS menu bar and
+// with real screen readers they are not yet tried on a machine.
+//
+// A Keymap makes actions' shortcuts user-editable: a ShortcutEditor
+// records new shortcuts, marks shortcuts two actions share and resets
+// them to the defaults, and Keymap.State and Restore keep the user's
+// changes as a SavedKeymap, plain data for the app's settings (see
+// ExampleKeymap). Recorded shortcuts use Primary for Command on macOS
+// and Control elsewhere. Status: experimental, new in 2.1, tested
+// headless; recording has not been tried on a real desktop (an input
+// method or the macOS menu bar may take some key presses first).
 //
 // # Writing widgets
 //
@@ -62,7 +115,9 @@
 // SetFocus(nil)) and that widget can still take it; layers closed out
 // of order pass their saved focus up to the layer above. Escape calls Dismiss
 // on the top layer that takes the keyboard, and goes no further down
-// than a modal layer. Hiding or disabling the focused widget, or a
+// than a modal layer. The Menu key and Shift+F10 open the context menu
+// (Base.ContextMenu) of the focused widget or its nearest ancestor that
+// has one, at the caret in a text widget. Hiding or disabling the focused widget, or a
 // container around it, moves the focus to the nearest ancestor that
 // can take it (a Tabs whose page was hidden), or clears it.
 //
@@ -99,16 +154,23 @@
 // screen. Tab keeps moving focus in tree order, which is reading order.
 // The menu bar's titles start at the right, menus hang from the right
 // edge of their title and submenus open to the left (a Layer's Side is
-// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
-// Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox
-// and ProgressBar are mirrored too. Scroll bars are at the left, and a
+// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes,
+// Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and
+// SplitButton arrows, SearchField, SpinBox, ComboBox, ProgressBar, Breadcrumb,
+// Chip, Badge, SegmentedControl, Avatar's status dot, NavView's
+// sidebar, PageStack's back arrow and Wizard's steps are mirrored
+// too. Scroll bars are at the left, and a
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the
 // right; text with no letters (numbers, an empty field) is laid out
-// right to left there. List rows, Table columns and Tree indents start
-// at the right (Left expands a Tree node), a Slider's Min is at the
-// right (pin a media position to DirLTR), and Calendar and DatePicker
-// follow the layout direction, not the locale. A SpinBox with
+// right to left there. List rows, Table columns, Tree indents and
+// GridView rows start at the right (Left expands a Tree node), a
+// Slider's Min is at the right (pin a media position to DirLTR; SeekBar
+// and TransportControls pin themselves), and Calendar, DatePicker and
+// TimePicker follow the layout direction, not the locale (a
+// TimePicker's fields follow the locale's order and digits). A
+// ZoomView's picture is not mirrored; its Home and End go to the start
+// and end corners. A SpinBox with
 // LocaleFormat set shows and reads numbers in the locale's digits,
 // separators and sign placement (SpinBox.Locale or the Root's locale),
 // still accepting plain ASCII input. Pictures and icons move
@@ -118,6 +180,104 @@
 // tells a PaintRow or an Icon which way the widget it paints runs.
 // Text is not mirrored: the order of characters within a string comes
 // from the Unicode bidirectional algorithm.
+//
+// # Forms and validation
+//
+// TextField, SpinBox and Dropdown check their own values: set Validate
+// (on the text, the number or the chosen index) and the field shows an
+// error under its box, with the box's border in the theme's Danger
+// colour, when the user leaves the field after an edit (a text field)
+// or changes the value (a spin box or dropdown). While a message shows,
+// every change validates again, so a value put right clears it at once.
+// A FieldWarning shows in the Warning colour and keeps the value valid.
+// SetError shows an error only the app knows (a name the server says is
+// taken). ValidateAll checks every field of a form or dialog, shows each
+// one's message, focuses the first invalid one and returns its error:
+// a dialog's confirm button returns ValidateAll(d) == nil to stay open
+// until all is well. Valid reports a field's state, for an app that
+// enables its own buttons. The message is one line, cut short with an
+// ellipsis when the field is narrower; the field grows by its height
+// while it shows (in a Form the labels stay centred on the boxes, in
+// a Row they centre on box and message). Screen readers get the
+// message as the start of the field's accessible description; that has
+// been checked in the tree AccessTree builds, not yet with Orca,
+// VoiceOver or Narrator.
+//
+// # Drag and drop
+//
+// List, Table, Tree and GridView drag their selected rows or tiles
+// (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt:
+// onto an item, such as a folder or a playlist, or into the gap between
+// two), and a TabBar takes drops onto its tabs. A Drag carries the
+// items as Go values between the widgets of the app, with a drag image
+// that follows the pointer; it moves unless the copy key (Control,
+// Option on macOS) is held. Lists and grids scroll while a drag hovers
+// near their edges, and a closed Tree node or a TabBar tab opens when a
+// drag rests on it. When the pointer leaves the window the drag goes to
+// the desktop with Drag.Files (text/uri-list) and Drag.Text, so files
+// can be dragged out to a file manager; files dropped from other apps
+// arrive as a Drag with no Source. Root.BeginDrag and DragTarget let
+// widgets of your own take part. TextField and TextArea take a drag's
+// Text or Files, from this app or another, through DropTarget, the
+// lower-level interface. This is
+// new in 2.1 and Experimental: tested offscreen, not yet on a desktop.
+//
+// # Zoom
+//
+// Root.SetUIScale zooms the whole interface, as a browser does: 1.25
+// makes text, controls, icons, borders and gaps a quarter larger, and a
+// quarter less fits in the window. It is a factor on top of the
+// window's HiDPI scale. An app that sets FollowTextScale also has it
+// multiplied, while FollowSystem is on, by the desktop's text size
+// setting (window.AppearanceEvent.TextScale: GNOME's text scaling
+// factor, Windows' "Text size"); by default that setting does not zoom
+// the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual
+// 50 to 300 percent; ZoomKeys binds them to Primary+Plus, Minus and 0,
+// or a View menu can (see the Root.ZoomIn example). Widgets need do
+// nothing: the Root lays the tree out in the window's size divided by
+// the scale and paints at the window's scale times it, so their
+// logical pixels simply get larger. The Root does not remember the
+// scale; save it from OnUIScaleChange. Following the desktop's text
+// size has not been run on a real GNOME or Windows desktop.
+//
+// # Remembering window and layout state
+//
+// A StateKeeper restores a SavedState (window size, maximized and
+// fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table
+// column widths, sorting and shown columns, the shown Tabs page,
+// expanded Tree nodes) and captures it again, for the app to keep
+// between launches, typically as a field of its settings struct in
+// radlib's app/settings (see ExampleStateKeeper). Widgets are opted in
+// one by one under names the app picks. The window's position is not
+// kept (radui cannot place a top-level window, and Wayland lets no app
+// do it). Status: the widget part is tested; the window part is tested
+// against a stand-in window only, not yet on a real desktop.
+//
+// # Table cells and columns
+//
+// A Table draws plain text cells unless Table.PaintCell draws them:
+// TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover
+// a file's icon and name, a check box, a progress bar and a status
+// badge. Table.OnCellClick reports clicks on Clickable columns (and
+// Space), and columns can be hidden by the app (TableColumn.Hidden,
+// Table.ShowColumn) or by the user from a header menu
+// (Table.ColumnMenu). Status: Experimental, tested in this package
+// only, not yet in a real app or on a real desktop.
+//
+// # Built-in text
+//
+// The text radui itself shows (dialog buttons, the editors' context
+// menus, accessibility names such as a Calendar's "Next month") comes
+// from the Root's Strings table, chosen by the environment's messages
+// locale (LANGUAGE, LC_ALL, LC_MESSAGES, LANG) or, once the app calls
+// Root.SetLocale, by that locale: radui ships tables for German,
+// Spanish, French, Italian, Japanese, Dutch, Polish, Portuguese,
+// Russian and Simplified Chinese (StringsFor), and English for the
+// rest. Counts ("3 of 12", "5 matches") are MessageFormat patterns with
+// the language's plural forms and digits. Root.SetStrings overrides any
+// part of the table, such as to add a language. On Windows and macOS
+// those variables are usually unset, so the text is English there until
+// the app calls SetLocale with the user's language.
 //
 // # The event loop
 //
@@ -153,11 +313,88 @@
 // callback), hand work back with Root.Post, which runs a function on the
 // UI goroutine at the Root's next Frame and wakes the loop, or post an
 // event of your own with window.App.Post, which reaches Root.OnEvent.
-// These two, and Access.Err, are the only calls that are safe from other
-// goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
+// These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are
+// the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
 // Slow work (loading a file, highlighting a large document) belongs on
 // another goroutine, with the result posted back: while a callback runs,
-// the window does not repaint.
+// the window does not repaint. Root.Go does that for you: it runs a
+// function on its own goroutine with a context that closing the window
+// cancels, delivers its progress reports and its end on the UI
+// goroutine, and a TaskView shows one or more such tasks with a progress
+// bar and a Cancel button. For pictures, AsyncImage loads in the
+// background with Root.Go, from an ImageCache (whose methods are also
+// safe from any goroutine) that downsamples and keeps them.
+//
+// # Data binding
+//
+// Experimental, new in 2.1: a Value is an observable value (Get, Set,
+// Subscribe), and binding keeps widgets and Values in step both ways,
+// so one settings struct of Values can drive a form and the rest of
+// the app:
+//
+//	dark := widget.NewValue(false)
+//	sw := widget.NewSwitch("Dark mode", nil)
+//	unbind := sw.BindOn(dark) // the switch shows dark; toggling it sets dark
+//	dark.Subscribe(func(on bool) { applyTheme(on) })
+//	defer unbind()
+//
+// The input widgets bind their main value with a Bind... method
+// (Checkbox.BindChecked, Switch.BindOn, RadioGroup.BindSelected,
+// Slider.BindValue, SpinBox.BindValue, TextField.BindText,
+// TextArea.BindText, Dropdown.BindSelected, DropdownOf.BindSelectedItem,
+// SegmentedControl.BindSelected, Tabs.BindSelected, NavView.BindSelected,
+// Calendar.BindSelected, DatePicker.BindSelected, TimePicker.BindTime,
+// ComboBox.BindText, ColorPicker.BindColor,
+// ColorButton.BindColor, Chip.BindSelected, SeekBar.BindPosition,
+// VolumeControl.BindVolume and BindMuted, TransportControls.BindPlaying,
+// Action.BindChecked, ListOf.BindItems, and Label.BindText one way),
+// which leaves the widget's On... callback to the app. Anything else
+// with an On... callback and a setter binds through the function Bind.
+// Every input widget's On... callback is called for the user's edits;
+// its doc says whether the program's setters call it too (most do not;
+// TextField.SetText does). While a widget is bound, change the Value,
+// not the widget: a setter that does not report (Checkbox.SetChecked)
+// leaves the Value stale, and a later Set of its old value does nothing.
+//
+// The rules that keep this predictable, also for a view-model package
+// built on top: a binding shows the Value at once and after each
+// change; a user edit sets the Value before the widget's On...
+// callback runs, and that callback is then called once with what the
+// widget shows after the Value's subscribers ran (not at all when they
+// put the old value back); a subscriber or binding is never told of a
+// change it made itself, and edits a setter reports while a binding
+// applies a value are ignored (but a change an On... callback then
+// makes with the widget's setter is an edit), so bindings do not echo
+// or loop; every binding and
+// subscription ends with the function it returns (nothing ends it when
+// a widget leaves the tree); and there is no global state. Values, like
+// widgets, belong to the UI goroutine: other goroutines change one with
+// Value.PostSet, which goes through Root.Post and keeps only the latest
+// of the updates waiting.
+//
+// docs/mvvm.md in the radui-go repository shows a simple MVVM built
+// on these pieces (Values in a view-model, widgets bound to them,
+// Actions as commands), with the runnable program examples/mvvm.
+//
+// # Animation
+//
+// Root.Animate calls a function every displayed frame; Root.Tween is
+// the timed form on top of it: it calls a function with the eased
+// progress, from 0 to exactly 1, over a duration. Easing curves are
+// Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's
+// cubic-bezier); Lerp, LerpRect and Mix move a number, a rectangle
+// and a colour part of the way. Setting Root.Transitions (off by
+// default) plays the built-in transitions: Tabs fade the new page in,
+// an Expander slides open and closed, and toasts slide in. They change
+// only what is drawn: Tabs.Selected, Expander.Expanded and what is
+// hidden for focus and accessibility change at once (except that a
+// closing Expander's content stays until the slide ends). When the
+// desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion),
+// or the app sets Root.ReduceMotion, Root.ReducedMotion reports it:
+// Tween and the transitions jump to their end, scroll views jump
+// instead of gliding, and animated Images hold their frame; apps check
+// it for their own Animate calls. Experimental (2.1): tested offscreen
+// only, not yet on a real desktop.
 //
 // # Zero values
 //
@@ -165,15 +402,15 @@
 // most keep internal state that the constructor sets up, such as
 // focusability, scroll state and selection, and their zero value is not
 // usable. The exceptions are said in their docs: Base, Flex, Stack,
-// Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar
-// and Spinner work as zero values (or struct literals), with the zero
-// fields meaning what their docs say.
+// Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage,
+// ProgressBar, Spinner, Badge and Avatar work as zero values (or struct
+// literals), with the zero fields meaning what their docs say.
 //
 // The zero Root and the zero Theme are not usable: use NewRoot, and
 // NewTheme or NewThemeFonts.
 //
 // Plain data types are made as literals, and their zero fields mean the
-// default: Layer, MenuItem, Toast, Span, Block, TableColumn, TextStyle,
+// default: Layer, MenuItem, Toast, Span, Block, TableColumn, Pane, TextStyle,
 // Tokens, Insets, Size and Constraints. A zero Tokens is the built-in
 // look.
 //

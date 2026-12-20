@@ -17,11 +17,11 @@ import (
 	"strings"
 	"syscall"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
-	"git.radon.win/radon/radlib-go/v2/sys/mimeinfo"
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/mimeinfo"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 // The MIME database lookups, so tests can use a database of their own.

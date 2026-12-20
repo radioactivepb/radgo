@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
-	"git.radon.win/radon/radlib-go/v2/storage/kv/table"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv/table"
 )
 
 const tableCrashEnv = "RADLIB_TABLE_CRASH_DB"

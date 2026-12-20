@@ -3,7 +3,7 @@
 # age
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/crypto/age"
+import "git.radon.win/radon/radgo/radlib/crypto/age"
 ```
 
 Package age encrypts and decrypts files in the age v1 format (C2SP age, https://age-encryption.org/v1), readable and writable by the age and rage tools: to X25519 public keys ("age1...") or with a passphrase (scrypt), in binary or ASCII\-armored form.
@@ -50,7 +50,7 @@ import (
 	"io"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/age"
+	"git.radon.win/radon/radgo/radlib/crypto/age"
 )
 
 func main() {
@@ -270,7 +270,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/age"
+	"git.radon.win/radon/radgo/radlib/crypto/age"
 )
 
 func main() {
@@ -391,7 +391,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/age"
+	"git.radon.win/radon/radgo/radlib/crypto/age"
 )
 
 func main() {

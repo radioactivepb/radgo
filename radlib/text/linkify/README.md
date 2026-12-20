@@ -3,7 +3,7 @@
 # linkify
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/linkify"
+import "git.radon.win/radon/radgo/radlib/text/linkify"
 ```
 
 Package linkify finds the URLs, e\-mail addresses and domain names in plain text, so that a chat view, terminal, log viewer or notes app can make them clickable. It returns byte ranges into the text and the URL each range links to; it does not change the text.
@@ -55,7 +55,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/linkify"
+	"git.radon.win/radon/radgo/radlib/text/linkify"
 )
 
 func main() {
@@ -164,7 +164,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/linkify"
+	"git.radon.win/radon/radgo/radlib/text/linkify"
 )
 
 func main() {
@@ -197,7 +197,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/linkify"
+	"git.radon.win/radon/radgo/radlib/text/linkify"
 )
 
 func main() {

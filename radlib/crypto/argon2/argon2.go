@@ -7,7 +7,7 @@ import (
 	"math/bits"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/blake2b"
+	"git.radon.win/radon/radgo/radlib/crypto/blake2b"
 )
 
 // Version is the Argon2 version this package implements (1.3, RFC 9106).

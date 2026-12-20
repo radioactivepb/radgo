@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/scrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/scrypt"
 )
 
 const scryptLabel = "age-encryption.org/v1/scrypt"

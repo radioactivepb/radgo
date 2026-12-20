@@ -3,7 +3,7 @@
 # jsonc
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/jsonc"
+import "git.radon.win/radon/radgo/radlib/encoding/jsonc"
 ```
 
 Package jsonc reads JSON with comments and trailing commas (JSONC), the dialect of VS Code settings, tsconfig.json, devcontainer.json and many other configuration files that people edit by hand.
@@ -98,7 +98,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/jsonc"
+	"git.radon.win/radon/radgo/radlib/encoding/jsonc"
 )
 
 // Settings mirrors a few VS Code settings.
@@ -227,7 +227,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/jsonc"
+	"git.radon.win/radon/radgo/radlib/encoding/jsonc"
 )
 
 func main() {
@@ -348,7 +348,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/jsonc"
+	"git.radon.win/radon/radgo/radlib/encoding/jsonc"
 )
 
 func main() {
@@ -450,7 +450,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/jsonc"
+	"git.radon.win/radon/radgo/radlib/encoding/jsonc"
 )
 
 func main() {
@@ -577,7 +577,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/jsonc"
+	"git.radon.win/radon/radgo/radlib/encoding/jsonc"
 )
 
 func main() {
@@ -673,7 +673,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/jsonc"
+	"git.radon.win/radon/radgo/radlib/encoding/jsonc"
 )
 
 func main() {

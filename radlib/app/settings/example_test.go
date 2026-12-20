@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/app/settings"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/app/settings"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 type Prefs struct {

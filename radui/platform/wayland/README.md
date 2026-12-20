@@ -120,6 +120,7 @@ func main() {
   - [func (c \*CursorShapeManager) Destroy() error](<#CursorShapeManager.Destroy>)
   - [func (\*CursorShapeManager) Dispatch(uint16, \*Decoder) error](<#CursorShapeManager.Dispatch>)
   - [func (c \*CursorShapeManager) GetPointer(p \*Pointer) (\*CursorShapeDevice, error)](<#CursorShapeManager.GetPointer>)
+  - [func (c \*CursorShapeManager) GetTabletTool(t \*TabletTool) (\*CursorShapeDevice, error)](<#CursorShapeManager.GetTabletTool>)
 - [type DataDevice](<#DataDevice>)
   - [func (d \*DataDevice) Dispatch(op uint16, m \*Decoder) error](<#DataDevice.Dispatch>)
   - [func (d \*DataDevice) Release() error](<#DataDevice.Release>)
@@ -186,19 +187,39 @@ func main() {
   - [func (\*FractionalScaleManager) Dispatch(uint16, \*Decoder) error](<#FractionalScaleManager.Dispatch>)
   - [func (f \*FractionalScaleManager) GetFractionalScale(s \*Surface) (\*FractionalScale, error)](<#FractionalScaleManager.GetFractionalScale>)
 - [type Global](<#Global>)
+- [type HoldGesture](<#HoldGesture>)
+  - [func (g \*HoldGesture) Destroy() error](<#HoldGesture.Destroy>)
+  - [func (g \*HoldGesture) Dispatch(op uint16, m \*Decoder) error](<#HoldGesture.Dispatch>)
 - [type Keyboard](<#Keyboard>)
   - [func (k \*Keyboard) Dispatch(op uint16, m \*Decoder) error](<#Keyboard.Dispatch>)
   - [func (k \*Keyboard) Release() error](<#Keyboard.Release>)
+- [type LockedPointer](<#LockedPointer>)
+  - [func (l \*LockedPointer) Destroy() error](<#LockedPointer.Destroy>)
+  - [func (l \*LockedPointer) Dispatch(op uint16, m \*Decoder) error](<#LockedPointer.Dispatch>)
+  - [func (l \*LockedPointer) SetCursorPositionHint(x, y Fixed) error](<#LockedPointer.SetCursorPositionHint>)
 - [type Object](<#Object>)
 - [type Output](<#Output>)
   - [func (o \*Output) Dispatch(op uint16, m \*Decoder) error](<#Output.Dispatch>)
   - [func (o \*Output) Release() error](<#Output.Release>)
 - [type OutputInfo](<#OutputInfo>)
+- [type PinchGesture](<#PinchGesture>)
+  - [func (g \*PinchGesture) Destroy() error](<#PinchGesture.Destroy>)
+  - [func (g \*PinchGesture) Dispatch(op uint16, m \*Decoder) error](<#PinchGesture.Dispatch>)
 - [type Pointer](<#Pointer>)
   - [func (p \*Pointer) Dispatch(op uint16, m \*Decoder) error](<#Pointer.Dispatch>)
   - [func (p \*Pointer) Release() error](<#Pointer.Release>)
   - [func (p \*Pointer) SetCursor(serial uint32, s \*Surface, hotX, hotY int32) error](<#Pointer.SetCursor>)
   - [func (p \*Pointer) SetCursorImage(serial uint32, s \*Surface, img \*ShmImage, scale int32, hot image.Point) error](<#Pointer.SetCursorImage>)
+- [type PointerConstraints](<#PointerConstraints>)
+  - [func (c \*PointerConstraints) Destroy() error](<#PointerConstraints.Destroy>)
+  - [func (\*PointerConstraints) Dispatch(uint16, \*Decoder) error](<#PointerConstraints.Dispatch>)
+  - [func (c \*PointerConstraints) LockPointer(s \*Surface, p \*Pointer, lifetime uint32) (\*LockedPointer, error)](<#PointerConstraints.LockPointer>)
+- [type PointerGestures](<#PointerGestures>)
+  - [func (\*PointerGestures) Dispatch(uint16, \*Decoder) error](<#PointerGestures.Dispatch>)
+  - [func (g \*PointerGestures) GetHoldGesture(p \*Pointer) (\*HoldGesture, error)](<#PointerGestures.GetHoldGesture>)
+  - [func (g \*PointerGestures) GetPinchGesture(p \*Pointer) (\*PinchGesture, error)](<#PointerGestures.GetPinchGesture>)
+  - [func (g \*PointerGestures) GetSwipeGesture(p \*Pointer) (\*SwipeGesture, error)](<#PointerGestures.GetSwipeGesture>)
+  - [func (g \*PointerGestures) Release() error](<#PointerGestures.Release>)
 - [type Popup](<#Popup>)
   - [func (p \*Popup) Destroy() error](<#Popup.Destroy>)
   - [func (p \*Popup) Dispatch(op uint16, m \*Decoder) error](<#Popup.Dispatch>)
@@ -248,6 +269,13 @@ func main() {
   - [func (r \*Registry) Bind(g Global, v uint32, p \*Proxy, obj Object) error](<#Registry.Bind>)
   - [func (r \*Registry) Dispatch(op uint16, m \*Decoder) error](<#Registry.Dispatch>)
   - [func (r \*Registry) Find(iface string) (Global, bool)](<#Registry.Find>)
+- [type RelativePointer](<#RelativePointer>)
+  - [func (r \*RelativePointer) Destroy() error](<#RelativePointer.Destroy>)
+  - [func (r \*RelativePointer) Dispatch(op uint16, m \*Decoder) error](<#RelativePointer.Dispatch>)
+- [type RelativePointerManager](<#RelativePointerManager>)
+  - [func (m \*RelativePointerManager) Destroy() error](<#RelativePointerManager.Destroy>)
+  - [func (\*RelativePointerManager) Dispatch(uint16, \*Decoder) error](<#RelativePointerManager.Dispatch>)
+  - [func (m \*RelativePointerManager) GetRelativePointer(p \*Pointer) (\*RelativePointer, error)](<#RelativePointerManager.GetRelativePointer>)
 - [type Seat](<#Seat>)
   - [func (s \*Seat) Dispatch(op uint16, m \*Decoder) error](<#Seat.Dispatch>)
   - [func (s \*Seat) GetKeyboard() (\*Keyboard, error)](<#Seat.GetKeyboard>)
@@ -275,6 +303,26 @@ func main() {
   - [func (s \*Surface) Frame() (\*Callback, error)](<#Surface.Frame>)
   - [func (s \*Surface) SetBufferScale(scale int32) error](<#Surface.SetBufferScale>)
   - [func (s \*Surface) SetInputRegion(r \*Region) error](<#Surface.SetInputRegion>)
+- [type SwipeGesture](<#SwipeGesture>)
+  - [func (g \*SwipeGesture) Destroy() error](<#SwipeGesture.Destroy>)
+  - [func (g \*SwipeGesture) Dispatch(op uint16, m \*Decoder) error](<#SwipeGesture.Dispatch>)
+- [type Tablet](<#Tablet>)
+  - [func (t \*Tablet) Destroy() error](<#Tablet.Destroy>)
+  - [func (t \*Tablet) Dispatch(op uint16, m \*Decoder) error](<#Tablet.Dispatch>)
+- [type TabletManager](<#TabletManager>)
+  - [func (t \*TabletManager) Destroy() error](<#TabletManager.Destroy>)
+  - [func (\*TabletManager) Dispatch(uint16, \*Decoder) error](<#TabletManager.Dispatch>)
+  - [func (t \*TabletManager) GetTabletSeat(s \*Seat) (\*TabletSeat, error)](<#TabletManager.GetTabletSeat>)
+- [type TabletPad](<#TabletPad>)
+  - [func (p \*TabletPad) Destroy() error](<#TabletPad.Destroy>)
+  - [func (\*TabletPad) Dispatch(uint16, \*Decoder) error](<#TabletPad.Dispatch>)
+- [type TabletSeat](<#TabletSeat>)
+  - [func (s \*TabletSeat) Destroy() error](<#TabletSeat.Destroy>)
+  - [func (s \*TabletSeat) Dispatch(op uint16, m \*Decoder) error](<#TabletSeat.Dispatch>)
+- [type TabletTool](<#TabletTool>)
+  - [func (t \*TabletTool) Destroy() error](<#TabletTool.Destroy>)
+  - [func (t \*TabletTool) Dispatch(op uint16, m \*Decoder) error](<#TabletTool.Dispatch>)
+  - [func (t \*TabletTool) SetCursor(serial uint32, s \*Surface, hotX, hotY int32) error](<#TabletTool.SetCursor>)
 - [type TextInput](<#TextInput>)
   - [func (t \*TextInput) Commit() error](<#TextInput.Commit>)
   - [func (t \*TextInput) Commits() uint32](<#TextInput.Commits>)
@@ -311,6 +359,16 @@ func main() {
   - [func (d \*ToplevelDecoration) Dispatch(op uint16, m \*Decoder) error](<#ToplevelDecoration.Dispatch>)
   - [func (d \*ToplevelDecoration) SetMode(mode uint32) error](<#ToplevelDecoration.SetMode>)
   - [func (d \*ToplevelDecoration) UnsetMode() error](<#ToplevelDecoration.UnsetMode>)
+- [type ToplevelIcon](<#ToplevelIcon>)
+  - [func (i \*ToplevelIcon) AddBuffer(b \*Buffer, scale int32) error](<#ToplevelIcon.AddBuffer>)
+  - [func (i \*ToplevelIcon) Destroy() error](<#ToplevelIcon.Destroy>)
+  - [func (\*ToplevelIcon) Dispatch(uint16, \*Decoder) error](<#ToplevelIcon.Dispatch>)
+  - [func (i \*ToplevelIcon) SetName(name string) error](<#ToplevelIcon.SetName>)
+- [type ToplevelIconManager](<#ToplevelIconManager>)
+  - [func (m \*ToplevelIconManager) CreateIcon() (\*ToplevelIcon, error)](<#ToplevelIconManager.CreateIcon>)
+  - [func (m \*ToplevelIconManager) Destroy() error](<#ToplevelIconManager.Destroy>)
+  - [func (m \*ToplevelIconManager) Dispatch(op uint16, d \*Decoder) error](<#ToplevelIconManager.Dispatch>)
+  - [func (m \*ToplevelIconManager) SetIcon(t \*Toplevel, icon \*ToplevelIcon) error](<#ToplevelIconManager.SetIcon>)
 - [type Touch](<#Touch>)
   - [func (t \*Touch) Dispatch(op uint16, m \*Decoder) error](<#Touch.Dispatch>)
   - [func (t \*Touch) Release() error](<#Touch.Release>)
@@ -328,6 +386,14 @@ func main() {
   - [func (w \*WmBase) Destroy() error](<#WmBase.Destroy>)
   - [func (w \*WmBase) Dispatch(op uint16, m \*Decoder) error](<#WmBase.Dispatch>)
   - [func (w \*WmBase) GetXdgSurface(s \*Surface) (\*XdgSurface, error)](<#WmBase.GetXdgSurface>)
+- [type XdgOutput](<#XdgOutput>)
+  - [func (x \*XdgOutput) Destroy() error](<#XdgOutput.Destroy>)
+  - [func (x \*XdgOutput) Dispatch(op uint16, m \*Decoder) error](<#XdgOutput.Dispatch>)
+- [type XdgOutputInfo](<#XdgOutputInfo>)
+- [type XdgOutputManager](<#XdgOutputManager>)
+  - [func (m \*XdgOutputManager) Destroy() error](<#XdgOutputManager.Destroy>)
+  - [func (\*XdgOutputManager) Dispatch(uint16, \*Decoder) error](<#XdgOutputManager.Dispatch>)
+  - [func (m \*XdgOutputManager) GetXdgOutput(o \*Output) (\*XdgOutput, error)](<#XdgOutputManager.GetXdgOutput>)
 - [type XdgSurface](<#XdgSurface>)
   - [func (x \*XdgSurface) AckConfigure(serial uint32) error](<#XdgSurface.AckConfigure>)
   - [func (x \*XdgSurface) Destroy() error](<#XdgSurface.Destroy>)
@@ -338,6 +404,19 @@ func main() {
 
 
 ## Constants
+
+<a name="LifetimeOneshot"></a>Constraint lifetimes for PointerConstraints.LockPointer.
+
+```go
+const (
+    // LifetimeOneshot: once the constraint has been deactivated it is
+    // dead, and the object should be destroyed.
+    LifetimeOneshot = 1
+    // LifetimePersistent: the compositor may activate the constraint
+    // again, as when the surface regains focus.
+    LifetimePersistent = 2
+)
+```
 
 <a name="FormatARGB8888"></a>Shm formats.
 
@@ -514,6 +593,44 @@ const (
     AdjustFlipY   = 8
     AdjustResizeX = 16
     AdjustResizeY = 32
+)
+```
+
+<a name="ToolPen"></a>Tablet tool types (TabletTool.Type), Linux input event codes.
+
+```go
+const (
+    ToolPen      = 0x140
+    ToolEraser   = 0x141
+    ToolBrush    = 0x142
+    ToolPencil   = 0x143
+    ToolAirbrush = 0x144
+    ToolFinger   = 0x145
+    ToolMouse    = 0x146
+    ToolLens     = 0x147
+)
+```
+
+<a name="ToolCapTilt"></a>Tablet tool capabilities (TabletTool.OnCapability).
+
+```go
+const (
+    ToolCapTilt     = 1
+    ToolCapPressure = 2
+    ToolCapDistance = 3
+    ToolCapRotation = 4
+    ToolCapSlider   = 5
+    ToolCapWheel    = 6
+)
+```
+
+<a name="BtnStylus"></a>Linux input event codes for the buttons on a pen (TabletTool.OnButton).
+
+```go
+const (
+    BtnStylus  = 0x14b
+    BtnStylus2 = 0x14c
+    BtnStylus3 = 0x149
 )
 ```
 
@@ -827,6 +944,15 @@ func (c *CursorShapeManager) GetPointer(p *Pointer) (*CursorShapeDevice, error)
 ```
 
 GetPointer creates a cursor shape device for a pointer.
+
+<a name="CursorShapeManager.GetTabletTool"></a>
+### func (\*CursorShapeManager) GetTabletTool
+
+```go
+func (c *CursorShapeManager) GetTabletTool(t *TabletTool) (*CursorShapeDevice, error)
+```
+
+GetTabletTool creates the cursor shape object for a tablet tool, so the compositor draws a named cursor for the tool over the client's surfaces (SetShape with the serial of the tool's latest proximity\-in).
 
 <a name="DataDevice"></a>
 ## type DataDevice
@@ -1539,6 +1665,40 @@ type Global struct {
 }
 ```
 
+<a name="HoldGesture"></a>
+## type HoldGesture
+
+HoldGesture is zwp\_pointer\_gesture\_hold\_v1 (v3): fingers resting on a touchpad.
+
+```go
+type HoldGesture struct {
+    Proxy
+    // OnBegin starts a hold of fingers fingers over surface.
+    OnBegin func(serial, time, surface, fingers uint32)
+    // OnEnd ends the hold; cancelled is nonzero when the fingers moved
+    // or another gesture began.
+    OnEnd func(serial, time uint32, cancelled int32)
+}
+```
+
+<a name="HoldGesture.Destroy"></a>
+### func (\*HoldGesture) Destroy
+
+```go
+func (g *HoldGesture) Destroy() error
+```
+
+Destroy destroys the gesture object.
+
+<a name="HoldGesture.Dispatch"></a>
+### func (\*HoldGesture) Dispatch
+
+```go
+func (g *HoldGesture) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the HoldGesture (Object). A short event calls no handler; Conn reports the decoding error.
+
 <a name="Keyboard"></a>
 ## type Keyboard
 
@@ -1578,6 +1738,48 @@ func (k *Keyboard) Release() error
 ```
 
 Release destroys the keyboard object (v3\+); events still on their way are dropped.
+
+<a name="LockedPointer"></a>
+## type LockedPointer
+
+LockedPointer is zwp\_locked\_pointer\_v1, a pointer lock.
+
+```go
+type LockedPointer struct {
+    Proxy
+    // OnLocked says the lock is active: the pointer does not move and
+    // wl_pointer sends no motion. OnUnlocked says it is no longer;
+    // with LifetimeOneshot the object is then dead.
+    OnLocked, OnUnlocked func()
+}
+```
+
+<a name="LockedPointer.Destroy"></a>
+### func (\*LockedPointer) Destroy
+
+```go
+func (l *LockedPointer) Destroy() error
+```
+
+Destroy destroys the lock, ending it if it is active.
+
+<a name="LockedPointer.Dispatch"></a>
+### func (\*LockedPointer) Dispatch
+
+```go
+func (l *LockedPointer) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the LockedPointer (Object).
+
+<a name="LockedPointer.SetCursorPositionHint"></a>
+### func (\*LockedPointer) SetCursorPositionHint
+
+```go
+func (l *LockedPointer) SetCursorPositionHint(x, y Fixed) error
+```
+
+SetCursorPositionHint says where the cursor should appear when the lock ends, in surface\-local coordinates. It takes effect with the surface's next commit.
 
 <a name="Object"></a>
 ## type Object
@@ -1644,6 +1846,43 @@ type OutputInfo struct {
     Name, Description         string
 }
 ```
+
+<a name="PinchGesture"></a>
+## type PinchGesture
+
+PinchGesture is zwp\_pointer\_gesture\_pinch\_v1: two or more fingers pinching or turning on a touchpad.
+
+```go
+type PinchGesture struct {
+    Proxy
+    // OnBegin starts a pinch of fingers fingers over surface.
+    OnBegin func(serial, time, surface, fingers uint32)
+    // OnUpdate gives the centre's motion since the last event (dx, dy,
+    // surface-local), the scale relative to the start (1 at the start)
+    // and the rotation since the last event in degrees clockwise.
+    OnUpdate func(time uint32, dx, dy, scale, rotation Fixed)
+    // OnEnd ends the pinch; cancelled is nonzero when it was cancelled.
+    OnEnd func(serial, time uint32, cancelled int32)
+}
+```
+
+<a name="PinchGesture.Destroy"></a>
+### func (\*PinchGesture) Destroy
+
+```go
+func (g *PinchGesture) Destroy() error
+```
+
+Destroy destroys the gesture object.
+
+<a name="PinchGesture.Dispatch"></a>
+### func (\*PinchGesture) Dispatch
+
+```go
+func (g *PinchGesture) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the PinchGesture (Object). A short event calls no handler; Conn reports the decoding error.
 
 <a name="Pointer"></a>
 ## type Pointer
@@ -1725,6 +1964,96 @@ if err != nil {
 }
 err = pointer.SetCursorImage(enterSerial, cursorSurface, img, int32(n), frame.Hotspot)
 ```
+
+<a name="PointerConstraints"></a>
+## type PointerConstraints
+
+PointerConstraints is zwp\_pointer\_constraints\_v1.
+
+```go
+type PointerConstraints struct{ Proxy }
+```
+
+<a name="PointerConstraints.Destroy"></a>
+### func (\*PointerConstraints) Destroy
+
+```go
+func (c *PointerConstraints) Destroy() error
+```
+
+Destroy destroys the global.
+
+<a name="PointerConstraints.Dispatch"></a>
+### func (\*PointerConstraints) Dispatch
+
+```go
+func (*PointerConstraints) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the PointerConstraints (Object); it has no events.
+
+<a name="PointerConstraints.LockPointer"></a>
+### func (\*PointerConstraints) LockPointer
+
+```go
+func (c *PointerConstraints) LockPointer(s *Surface, p *Pointer, lifetime uint32) (*LockedPointer, error)
+```
+
+LockPointer asks to lock p in place over surface s, with no region (the whole surface) and lifetime LifetimeOneshot or LifetimePersistent. The compositor activates the lock when it sees fit, usually while the pointer is over s and s has the keyboard focus; LockedPointer.OnLocked says when. A surface may have only one constraint at a time: destroy the old one first.
+
+<a name="PointerGestures"></a>
+## type PointerGestures
+
+PointerGestures is zwp\_pointer\_gestures\_v1.
+
+```go
+type PointerGestures struct{ Proxy }
+```
+
+<a name="PointerGestures.Dispatch"></a>
+### func (\*PointerGestures) Dispatch
+
+```go
+func (*PointerGestures) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the PointerGestures (Object); it has no events.
+
+<a name="PointerGestures.GetHoldGesture"></a>
+### func (\*PointerGestures) GetHoldGesture
+
+```go
+func (g *PointerGestures) GetHoldGesture(p *Pointer) (*HoldGesture, error)
+```
+
+GetHoldGesture creates the hold gesture object for a pointer (v3\+). Before v3 it returns nil and no error.
+
+<a name="PointerGestures.GetPinchGesture"></a>
+### func (\*PointerGestures) GetPinchGesture
+
+```go
+func (g *PointerGestures) GetPinchGesture(p *Pointer) (*PinchGesture, error)
+```
+
+GetPinchGesture creates the pinch gesture object for a pointer.
+
+<a name="PointerGestures.GetSwipeGesture"></a>
+### func (\*PointerGestures) GetSwipeGesture
+
+```go
+func (g *PointerGestures) GetSwipeGesture(p *Pointer) (*SwipeGesture, error)
+```
+
+GetSwipeGesture creates the swipe gesture object for a pointer.
+
+<a name="PointerGestures.Release"></a>
+### func (\*PointerGestures) Release
+
+```go
+func (g *PointerGestures) Release() error
+```
+
+Release destroys the global (v2\+); before v2 it does nothing.
 
 <a name="Popup"></a>
 ## type Popup
@@ -2281,6 +2610,76 @@ func (r *Registry) Find(iface string) (Global, bool)
 
 Find returns the first global with the given interface name.
 
+<a name="RelativePointer"></a>
+## type RelativePointer
+
+RelativePointer is zwp\_relative\_pointer\_v1: pointer motion as deltas, which keep coming when the pointer is locked or at a screen edge.
+
+```go
+type RelativePointer struct {
+    Proxy
+    // OnRelativeMotion gives the motion in surface-local units: dx and
+    // dy as the cursor would move (accelerated), and dxUnaccel and
+    // dyUnaccel without acceleration. usec is a time stamp in
+    // microseconds with an undefined base.
+    OnRelativeMotion func(usec uint64, dx, dy, dxUnaccel, dyUnaccel Fixed)
+}
+```
+
+<a name="RelativePointer.Destroy"></a>
+### func (\*RelativePointer) Destroy
+
+```go
+func (r *RelativePointer) Destroy() error
+```
+
+Destroy destroys the relative pointer.
+
+<a name="RelativePointer.Dispatch"></a>
+### func (\*RelativePointer) Dispatch
+
+```go
+func (r *RelativePointer) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the RelativePointer (Object). A short event calls no handler; Conn reports the decoding error.
+
+<a name="RelativePointerManager"></a>
+## type RelativePointerManager
+
+RelativePointerManager is zwp\_relative\_pointer\_manager\_v1.
+
+```go
+type RelativePointerManager struct{ Proxy }
+```
+
+<a name="RelativePointerManager.Destroy"></a>
+### func (\*RelativePointerManager) Destroy
+
+```go
+func (m *RelativePointerManager) Destroy() error
+```
+
+Destroy destroys the manager.
+
+<a name="RelativePointerManager.Dispatch"></a>
+### func (\*RelativePointerManager) Dispatch
+
+```go
+func (*RelativePointerManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the RelativePointerManager (Object); it has no events.
+
+<a name="RelativePointerManager.GetRelativePointer"></a>
+### func (\*RelativePointerManager) GetRelativePointer
+
+```go
+func (m *RelativePointerManager) GetRelativePointer(p *Pointer) (*RelativePointer, error)
+```
+
+GetRelativePointer creates the relative pointer object for a pointer.
+
 <a name="Seat"></a>
 ## type Seat
 
@@ -2591,6 +2990,244 @@ func (s *Surface) SetInputRegion(r *Region) error
 ```
 
 SetInputRegion sets where the surface takes pointer and touch input. nil means everywhere (the default); an empty region means nowhere. The region is copied, so it may be destroyed right away.
+
+<a name="SwipeGesture"></a>
+## type SwipeGesture
+
+SwipeGesture is zwp\_pointer\_gesture\_swipe\_v1: three or more fingers moving together on a touchpad.
+
+```go
+type SwipeGesture struct {
+    Proxy
+    // OnBegin starts a swipe of fingers fingers over surface (an
+    // object id).
+    OnBegin func(serial, time, surface, fingers uint32)
+    // OnUpdate moves the fingers' centre by dx, dy surface-local units.
+    OnUpdate func(time uint32, dx, dy Fixed)
+    // OnEnd ends the swipe; cancelled is nonzero when it was cancelled.
+    OnEnd func(serial, time uint32, cancelled int32)
+}
+```
+
+<a name="SwipeGesture.Destroy"></a>
+### func (\*SwipeGesture) Destroy
+
+```go
+func (g *SwipeGesture) Destroy() error
+```
+
+Destroy destroys the gesture object.
+
+<a name="SwipeGesture.Dispatch"></a>
+### func (\*SwipeGesture) Dispatch
+
+```go
+func (g *SwipeGesture) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the SwipeGesture (Object). A short event calls no handler; Conn reports the decoding error.
+
+<a name="Tablet"></a>
+## type Tablet
+
+Tablet is zwp\_tablet\_v2: one drawing tablet (or pen screen).
+
+```go
+type Tablet struct {
+    Proxy
+    Name     string
+    VID, PID uint32
+    // OnDone ends the tablet's description (Name, VID and PID).
+    OnDone func()
+    // OnRemoved says the tablet was unplugged; destroy it.
+    OnRemoved func()
+}
+```
+
+<a name="Tablet.Destroy"></a>
+### func (\*Tablet) Destroy
+
+```go
+func (t *Tablet) Destroy() error
+```
+
+Destroy destroys the tablet object.
+
+<a name="Tablet.Dispatch"></a>
+### func (\*Tablet) Dispatch
+
+```go
+func (t *Tablet) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the Tablet (Object).
+
+<a name="TabletManager"></a>
+## type TabletManager
+
+TabletManager is zwp\_tablet\_manager\_v2.
+
+```go
+type TabletManager struct{ Proxy }
+```
+
+<a name="TabletManager.Destroy"></a>
+### func (\*TabletManager) Destroy
+
+```go
+func (t *TabletManager) Destroy() error
+```
+
+Destroy destroys the manager.
+
+<a name="TabletManager.Dispatch"></a>
+### func (\*TabletManager) Dispatch
+
+```go
+func (*TabletManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the TabletManager (Object); it has no events.
+
+<a name="TabletManager.GetTabletSeat"></a>
+### func (\*TabletManager) GetTabletSeat
+
+```go
+func (t *TabletManager) GetTabletSeat(s *Seat) (*TabletSeat, error)
+```
+
+GetTabletSeat creates the tablet seat for a seat. Set its handlers before the next dispatch: the compositor announces the tablets and tools it already knows right away.
+
+<a name="TabletPad"></a>
+## type TabletPad
+
+TabletPad is zwp\_tablet\_pad\_v2. No events are decoded: radui does not use pads.
+
+```go
+type TabletPad struct{ Proxy }
+```
+
+<a name="TabletPad.Destroy"></a>
+### func (\*TabletPad) Destroy
+
+```go
+func (p *TabletPad) Destroy() error
+```
+
+Destroy destroys the pad object.
+
+<a name="TabletPad.Dispatch"></a>
+### func (\*TabletPad) Dispatch
+
+```go
+func (*TabletPad) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the TabletPad (Object); it decodes none.
+
+<a name="TabletSeat"></a>
+## type TabletSeat
+
+TabletSeat is zwp\_tablet\_seat\_v2: the tablets, tools and pads of a seat.
+
+```go
+type TabletSeat struct {
+    Proxy
+    // OnTabletAdded introduces a tablet; its description follows on
+    // the tablet, ending with its OnDone.
+    OnTabletAdded func(t *Tablet)
+    // OnToolAdded introduces a tool (a pen, an eraser, a puck); its
+    // description follows on the tool, ending with its OnDone.
+    OnToolAdded func(t *TabletTool)
+    // OnPadAdded introduces a pad and returns true to keep it. When it
+    // is nil or returns false the pad is destroyed at once, and its
+    // events are dropped.
+    OnPadAdded func(p *TabletPad) bool
+}
+```
+
+<a name="TabletSeat.Destroy"></a>
+### func (\*TabletSeat) Destroy
+
+```go
+func (s *TabletSeat) Destroy() error
+```
+
+Destroy destroys the tablet seat.
+
+<a name="TabletSeat.Dispatch"></a>
+### func (\*TabletSeat) Dispatch
+
+```go
+func (s *TabletSeat) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the TabletSeat (Object).
+
+<a name="TabletTool"></a>
+## type TabletTool
+
+TabletTool is zwp\_tablet\_tool\_v2: a pen, eraser or other tool used on the seat's tablets. Its events between two OnFrame calls happen together. Positions are surface\-local.
+
+```go
+type TabletTool struct {
+    Proxy
+    // Type is the tool's type (ToolPen, ToolEraser, ...), set before
+    // OnDone.
+    Type uint32
+    // OnCapability adds a capability (ToolCapTilt, ...) to the
+    // description, which ends with OnDone.
+    OnCapability func(c uint32)
+    OnDone       func()
+    // OnRemoved says the tool is gone for good; destroy it.
+    OnRemoved func()
+    // OnProximityIn: the tool came within range of tablet (an object
+    // id) over surface (an object id).
+    OnProximityIn  func(serial, tablet, surface uint32)
+    OnProximityOut func()
+    // OnDown and OnUp: the tip touched or left the tablet.
+    OnDown func(serial uint32)
+    OnUp   func()
+    // OnMotion moves the tool to x, y.
+    OnMotion func(x, y Fixed)
+    // OnPressure gives the pressure, 0 to 65535.
+    OnPressure func(pressure uint32)
+    // OnTilt gives the tilt in degrees, positive toward +x and +y.
+    OnTilt func(x, y Fixed)
+    // OnButton reports a button on the tool (BtnStylus, ...), state 1
+    // pressed.
+    OnButton func(serial, button, state uint32)
+    // OnFrame ends a group of events.
+    OnFrame func(time uint32)
+}
+```
+
+<a name="TabletTool.Destroy"></a>
+### func (\*TabletTool) Destroy
+
+```go
+func (t *TabletTool) Destroy() error
+```
+
+Destroy destroys the tool object.
+
+<a name="TabletTool.Dispatch"></a>
+### func (\*TabletTool) Dispatch
+
+```go
+func (t *TabletTool) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the TabletTool (Object). A short event calls no handler; Conn reports the decoding error.
+
+<a name="TabletTool.SetCursor"></a>
+### func (\*TabletTool) SetCursor
+
+```go
+func (t *TabletTool) SetCursor(serial uint32, s *Surface, hotX, hotY int32) error
+```
+
+SetCursor sets the cursor shown for the tool over the client's surfaces, or hides it when s is nil; serial is the latest proximity\-in's.
 
 <a name="TextInput"></a>
 ## type TextInput
@@ -2946,6 +3583,106 @@ func (d *ToplevelDecoration) UnsetMode() error
 
 UnsetMode lets the compositor choose.
 
+<a name="ToplevelIcon"></a>
+## type ToplevelIcon
+
+ToplevelIcon is xdg\_toplevel\_icon\_v1.
+
+```go
+type ToplevelIcon struct{ Proxy }
+```
+
+<a name="ToplevelIcon.AddBuffer"></a>
+### func (\*ToplevelIcon) AddBuffer
+
+```go
+func (i *ToplevelIcon) AddBuffer(b *Buffer, scale int32) error
+```
+
+AddBuffer adds pixels for one size and scale. b must be a square wl\_shm buffer, kept alive and unchanged while the icon exists.
+
+<a name="ToplevelIcon.Destroy"></a>
+### func (\*ToplevelIcon) Destroy
+
+```go
+func (i *ToplevelIcon) Destroy() error
+```
+
+Destroy destroys the icon. A toplevel it was set on keeps it.
+
+<a name="ToplevelIcon.Dispatch"></a>
+### func (\*ToplevelIcon) Dispatch
+
+```go
+func (*ToplevelIcon) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the ToplevelIcon (Object); it has none.
+
+<a name="ToplevelIcon.SetName"></a>
+### func (\*ToplevelIcon) SetName
+
+```go
+func (i *ToplevelIcon) SetName(name string) error
+```
+
+SetName sets an XDG icon theme name; the compositor falls back to the buffers if it can't resolve it. A name too long for one request is refused with an error and not sent.
+
+<a name="ToplevelIconManager"></a>
+## type ToplevelIconManager
+
+ToplevelIconManager is xdg\_toplevel\_icon\_manager\_v1: it sets a toplevel's icon from pixel buffers or an icon name, so the title bar and task switcher show it without an installed desktop file.
+
+```go
+type ToplevelIconManager struct {
+    Proxy
+    // Sizes lists the icon sizes the compositor prefers, in surface-local
+    // units, from the latest icon_size events. It may stay empty.
+    Sizes []int32
+    // OnIconSize reports one preferred size; OnDone follows the last one.
+    OnIconSize func(size int32)
+    // OnDone ends a list of sizes (possibly empty).
+    OnDone func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="ToplevelIconManager.CreateIcon"></a>
+### func (\*ToplevelIconManager) CreateIcon
+
+```go
+func (m *ToplevelIconManager) CreateIcon() (*ToplevelIcon, error)
+```
+
+CreateIcon creates an empty icon. Give it buffers and/or a name, then pass it to SetIcon.
+
+<a name="ToplevelIconManager.Destroy"></a>
+### func (\*ToplevelIconManager) Destroy
+
+```go
+func (m *ToplevelIconManager) Destroy() error
+```
+
+Destroy destroys the manager. Icons already set stay.
+
+<a name="ToplevelIconManager.Dispatch"></a>
+### func (\*ToplevelIconManager) Dispatch
+
+```go
+func (m *ToplevelIconManager) Dispatch(op uint16, d *Decoder) error
+```
+
+Dispatch decodes event op for the ToplevelIconManager (Object).
+
+<a name="ToplevelIconManager.SetIcon"></a>
+### func (\*ToplevelIconManager) SetIcon
+
+```go
+func (m *ToplevelIconManager) SetIcon(t *Toplevel, icon *ToplevelIcon) error
+```
+
+SetIcon sets t's icon from the next commit of t's surface. A nil icon resets it to the default. After this the icon is immutable and can be destroyed without t losing it.
+
 <a name="Touch"></a>
 ## type Touch
 
@@ -3117,6 +3854,92 @@ func (w *WmBase) GetXdgSurface(s *Surface) (*XdgSurface, error)
 ```
 
 GetXdgSurface assigns the xdg\_surface role to s.
+
+<a name="XdgOutput"></a>
+## type XdgOutput
+
+XdgOutput is zxdg\_output\_v1. Its events are atomic with the wl\_output's done (version 3), or with its own done (versions 1 and 2), at which point Info holds them. Bind the manager at version 3 and read Info in the Output's OnDone; with versions 1 and 2, Info is complete in OnDone here.
+
+```go
+type XdgOutput struct {
+    Proxy
+    // Info is the latest geometry: every event updates it at once, so
+    // with version 3 it is complete when the wl_output's done arrives.
+    Info XdgOutputInfo
+    // OnDone is called on the (deprecated) done event of versions 1 and 2.
+    OnDone func()
+}
+```
+
+<a name="XdgOutput.Destroy"></a>
+### func (\*XdgOutput) Destroy
+
+```go
+func (x *XdgOutput) Destroy() error
+```
+
+Destroy destroys the xdg\_output.
+
+<a name="XdgOutput.Dispatch"></a>
+### func (\*XdgOutput) Dispatch
+
+```go
+func (x *XdgOutput) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the XdgOutput (Object).
+
+<a name="XdgOutputInfo"></a>
+## type XdgOutputInfo
+
+XdgOutputInfo is an output's logical geometry and names.
+
+```go
+type XdgOutputInfo struct {
+    // X, Y, Width and Height are the output's area in the compositor's
+    // logical space.
+    X, Y, Width, Height int32
+    // Name and Description (version 2 and later; with version 3 the
+    // compositor may send them on wl_output only).
+    Name, Description string
+}
+```
+
+<a name="XdgOutputManager"></a>
+## type XdgOutputManager
+
+XdgOutputManager is zxdg\_output\_manager\_v1: it describes outputs in the compositor's logical space (position and size after scale and transform), which wl\_output does not.
+
+```go
+type XdgOutputManager struct{ Proxy }
+```
+
+<a name="XdgOutputManager.Destroy"></a>
+### func (\*XdgOutputManager) Destroy
+
+```go
+func (m *XdgOutputManager) Destroy() error
+```
+
+Destroy destroys the manager; outputs already made stay.
+
+<a name="XdgOutputManager.Dispatch"></a>
+### func (\*XdgOutputManager) Dispatch
+
+```go
+func (*XdgOutputManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the XdgOutputManager (Object); it has none.
+
+<a name="XdgOutputManager.GetXdgOutput"></a>
+### func (\*XdgOutputManager) GetXdgOutput
+
+```go
+func (m *XdgOutputManager) GetXdgOutput(o *Output) (*XdgOutput, error)
+```
+
+GetXdgOutput makes the xdg\_output of o.
 
 <a name="XdgSurface"></a>
 ## type XdgSurface

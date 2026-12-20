@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/internal/jsonscan"
+	"git.radon.win/radon/radgo/radlib/encoding/internal/jsonscan"
 )
 
 // Default limits, used when the corresponding [Options] field is zero or

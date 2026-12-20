@@ -114,6 +114,9 @@ func (m *menuState) chosen(sender darwin.ID) bool {
 			b.app.push(MenuEvent{Window: m.owner, ID: r.id})
 		}
 	case actQuit:
+		// The ask first: an OnClose that refuses then comes after it
+		// and calls the quit off.
+		b.app.push(QuitEvent{})
 		for _, cw := range b.windows {
 			b.app.push(CloseEvent{cw.w})
 		}

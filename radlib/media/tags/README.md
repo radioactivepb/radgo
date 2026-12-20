@@ -3,7 +3,7 @@
 # tags
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/media/tags"
+import "git.radon.win/radon/radgo/radlib/media/tags"
 ```
 
 Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
@@ -217,7 +217,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/media/tags"
+	"git.radon.win/radon/radgo/radlib/media/tags"
 )
 
 func main() {
@@ -475,7 +475,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/media/tags"
+	"git.radon.win/radon/radgo/radlib/media/tags"
 )
 
 func main() {
@@ -523,7 +523,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/media/tags"
+	"git.radon.win/radon/radgo/radlib/media/tags"
 )
 
 func main() {
@@ -571,7 +571,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/media/tags"
+	"git.radon.win/radon/radgo/radlib/media/tags"
 )
 
 func main() {

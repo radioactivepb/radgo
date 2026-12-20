@@ -360,7 +360,7 @@ Two different questions are kept apart:
 | Invoke (10000) | `IInvokeProvider` `54fcb24b-e18e-47a2-b4d3-eccbe77599a2` | `Invoke()` | node offers `Click` and the role is not served by Toggle or SelectionItem instead (see 6.1) | `DoAction Click`. Returns at once, as the method's contract requires. |
 | Toggle (10015) | `IToggleProvider` `56d00bd0-c4f4-433c-a836-1a52a57e0892` | `Toggle()`, `get_ToggleState(ToggleState*)` | `Checkable`, or role CheckBox, CheckMenuItem, ToggleButton | `DoAction Click`; state On for `Checked` or `Pressed`, Indeterminate for `Mixed`, else Off |
 | Value (10002) | `IValueProvider` `c7935180-6fb3-4201-b174-7df73adbf64a` | `SetValue(LPCWSTR)`, `get_Value(BSTR*)`, `get_IsReadOnly(BOOL*)` | `Text != nil`, and always for `RolePassword` | `SetText`; value is `Text.Value`; read-only unless `Editable` and not `ReadOnly`. Password: see below |
-| RangeValue (10003) | `IRangeValueProvider` `36dc7aef-33e6-4691-afe1-2be7274b3d33` | `SetValue(double)`, `get_Value(double*)`, `get_IsReadOnly(BOOL*)`, `get_Maximum(double*)`, `get_Minimum(double*)`, `get_LargeChange(double*)`, `get_SmallChange(double*)` | `Value != nil` and not `Busy` | `SetValue`; SmallChange is `Step`, LargeChange is `max(Step, (Max-Min)/10)`; read-only for ProgressBar or `ReadOnly` or `Disabled` |
+| RangeValue (10003) | `IRangeValueProvider` `36dc7aef-33e6-4691-afe1-2be7274b3d33` | `SetValue(double)`, `get_Value(double*)`, `get_IsReadOnly(BOOL*)`, `get_Maximum(double*)`, `get_Minimum(double*)`, `get_LargeChange(double*)`, `get_SmallChange(double*)` | `Value != nil` and not (`Busy` and ProgressBar) | `SetValue`; SmallChange is `Step`, LargeChange is `max(Step, (Max-Min)/10)`; read-only for ProgressBar or `ReadOnly` or `Disabled` |
 | ExpandCollapse (10005) | `IExpandCollapseProvider` `d847d3a5-cab0-4a98-8c32-ecb45c59ad24` | `Expand()`, `Collapse()`, `get_ExpandCollapseState(ExpandCollapseState*)` | `Expandable` or `Expanded` or `HasPopup` | `DoAction Expand`/`Collapse` when offered; else `Click` when the state must flip (expander header, combo box, color button); else `ShowMenu` for `HasPopup` |
 | SelectionItem (10010) | `ISelectionItemProvider` `2acad808-b2d4-452d-a407-91ff1ad167b2` | `Select()`, `AddToSelection()`, `RemoveFromSelection()`, `get_IsSelected(BOOL*)`, `get_SelectionContainer(IRawElementProviderSimple**)` | `Selectable`, or role RadioButton, Tab | `Select`: `DoAction Click` when not selected. `AddToSelection`/`RemoveFromSelection`: `Click` when the state differs and the container is `MultiSelect`, else `UIA_E_INVALIDOPERATION`. Radio: selected is `Checked`. Container: nearest ancestor that serves Selection. |
 | Selection (10001) | `ISelectionProvider` `fb8b03af-3bdf-48d4-bd36-1a65793be168` | `GetSelection(SAFEARRAY**)`, `get_CanSelectMultiple(BOOL*)`, `get_IsSelectionRequired(BOOL*)` | role List, Tree, TabList, Table | selected descendants that name this node as container; `MultiSelect`; required is true for TabList only |
@@ -1883,8 +1883,11 @@ Decided by the lead after the slice reviews (#51 comments 5919 and 5920,
    own HWNDs while their nodes stay in the parent window's tree. Keyboard
    use works (focus events name the element). Mouse and touch exploration
    over a popup will hit the popup's HWND, which has no provider, so the
-   item under the pointer is not read. Fix later by having the popup's
-   HWND answer with a root that delegates to the owning tree.
+   item under the pointer is not read, and each open popup shows in the
+   desktop tree as an extra empty window. Fix after #49 and #51 are
+   merged by having the popup's HWND answer WM_GETOBJECT with a host
+   provider that reports the popup as a fragment of the owner's root
+   (review 2, U2; known gap in README until then).
 5. **NVDA and MSAA.** NVDA uses UIA for a window when it finds a
    server-side provider; some older tools use only MSAA. With unfiltered
    forwarding (section 3.3) UIA can answer them from our provider, but

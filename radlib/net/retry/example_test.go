@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/retry"
+	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
 func ExampleDo() {

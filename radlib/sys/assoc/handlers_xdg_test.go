@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // handlersSandbox is sandbox with a tiny MIME tree: every text/ type is

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func ExampleSlices() {

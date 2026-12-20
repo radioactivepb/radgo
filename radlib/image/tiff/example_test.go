@@ -6,7 +6,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/tiff"
+	"git.radon.win/radon/radgo/radlib/image/tiff"
 )
 
 // Write an image as an LZW-compressed TIFF and read it back.

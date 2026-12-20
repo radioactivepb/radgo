@@ -2,10 +2,15 @@ package a11y
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf16"
 	"unsafe"
 )
 
@@ -318,8 +323,13 @@ LiveSetting_Assertive 2
 OrientationType_None 0
 OrientationType_Horizontal 1
 OrientationType_Vertical 2
+NotificationKind_ActionCompleted 2
 NotificationKind_Other 4
+NotificationProcessing_ImportantMostRecent 1
 NotificationProcessing_All 2
+NotificationProcessing_MostRecent 3
+UIA_AriaPropertiesPropertyId 30102
+UIA_IsDataValidForFormPropertyId 30103
 VT_EMPTY 0
 VT_I4 3
 VT_R8 5
@@ -413,7 +423,12 @@ var ourIDs = map[string]int64{
 	"OrientationType_None": orientationNone, "OrientationType_Horizontal": orientationHorizontal,
 	"OrientationType_Vertical": orientationVertical,
 	"NotificationKind_Other":   notificationKindOther, "NotificationProcessing_All": notificationProcessingAll,
-	"VT_EMPTY": vtEmpty, "VT_I4": vtI4, "VT_R8": vtR8, "VT_BSTR": vtBSTR, "VT_BOOL": vtBool, "VT_UNKNOWN": vtUnknown,
+	"NotificationKind_ActionCompleted":           notificationKindActionCompleted,
+	"NotificationProcessing_ImportantMostRecent": notificationProcessingImportantMostRecent,
+	"NotificationProcessing_MostRecent":          notificationProcessingMostRecent,
+	"UIA_AriaPropertiesPropertyId":               uiaAriaPropertiesPropertyID,
+	"UIA_IsDataValidForFormPropertyId":           uiaIsDataValidForFormPropertyID,
+	"VT_EMPTY":                                   vtEmpty, "VT_I4": vtI4, "VT_R8": vtR8, "VT_BSTR": vtBSTR, "VT_BOOL": vtBool, "VT_UNKNOWN": vtUnknown,
 }
 
 func TestUIAIdentifiersGolden(t *testing.T) {
@@ -554,10 +569,14 @@ func FuzzUIAWords386(f *testing.F) {
 // so a new role cannot be forgotten (12.1 item 4, for the part slice 2
 // owns).
 func TestUIARolePatterns(t *testing.T) {
-	if len(rolePatterns) != int(RoleTerminal)+1 {
-		t.Errorf("rolePatterns has %d rows, roles go to %d", len(rolePatterns), RoleTerminal)
+	// The roles are counted from the source of a11y.go, not from a
+	// constant named here, so a role added after the last one known
+	// today fails the test too (#51 review 5920, nit 3).
+	n := countRoles(t)
+	if len(rolePatterns) != n {
+		t.Errorf("rolePatterns has %d rows, a11y.go declares %d roles", len(rolePatterns), n)
 	}
-	if s := ifacesOf(RoleTerminal+1, false); s != setOf(uiSimple, uiFragment) {
+	if s := ifacesOf(Role(n), false); s != setOf(uiSimple, uiFragment) {
 		t.Errorf("unknown role serves %b, want Simple and Fragment only", s)
 	}
 	if ifacesOf(RoleTerminal, false) != ifacesOf(RoleTextArea, false) {
@@ -574,4 +593,134 @@ func TestUIARolePatterns(t *testing.T) {
 			t.Errorf("role %d lists a non-pattern interface", r)
 		}
 	}
+}
+
+// countRoles counts the constants of type Role declared in a11y.go: the
+// const block whose first constant has type Role, iota-numbered.
+func countRoles(t *testing.T) int {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "a11y.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.CONST || len(g.Specs) == 0 {
+			continue
+		}
+		first := g.Specs[0].(*ast.ValueSpec)
+		if id, ok := first.Type.(*ast.Ident); !ok || id.Name != "Role" {
+			continue
+		}
+		n := 0
+		for _, sp := range g.Specs {
+			vs := sp.(*ast.ValueSpec)
+			if vs.Type != nil && vs.Type.(*ast.Ident).Name != "Role" || len(vs.Values) > 0 && sp != first {
+				t.Fatalf("the Role block of a11y.go has a constant this count does not understand: %s", vs.Names[0].Name)
+			}
+			n += len(vs.Names)
+		}
+		return n
+	}
+	t.Fatal("no Role const block in a11y.go")
+	return 0
+}
+
+// FuzzUIAVariantIn: a VARIANT passed by value comes from the client. On
+// 386 its four stack words decode to exactly those 16 bytes; on 64-bit
+// the pointer form copies the caller's 24 bytes; a NULL pointer is
+// refused (#51 review 5920, nit 5).
+func FuzzUIAVariantIn(f *testing.F) {
+	f.Add(uint32(vtI4), uint32(0), uint32(0xFFFFFFF9), uint32(0), false)
+	f.Add(uint32(vtBSTR), uint32(0xdeadbeef), uint32(0x1000), uint32(0x2000), true)
+	ps := comIfaces[uiTextRange].methods[7].ps // FindAttribute(id, VARIANT, backward, out)
+	f.Fuzz(func(t *testing.T, w0, w1, w2, w3 uint32, null bool) {
+		c := callArgs{abi386, ps, []uintptr{7, uintptr(w0), uintptr(w1), uintptr(w2), uintptr(w3), 1, 0xC0}}
+		v, ok := c.variantIn(1)
+		raw := *(*[4]uint32)(unsafe.Pointer(&v))
+		if !ok || raw != [4]uint32{w0, w1, w2, w3} || c.word(2) != 1 || c.out(3) != 0xC0 {
+			t.Fatalf("386 VARIANT words %x decode to %x %v", []uint32{w0, w1, w2, w3}, raw, ok)
+		}
+		if ptrSize != 8 {
+			return
+		}
+		src := (*variant)(ptrAt(testMem.alloc(unsafe.Sizeof(variant{}))))
+		*(*[6]uint32)(unsafe.Pointer(src)) = [6]uint32{w0, w1, w2, w3, w0 ^ w3, w1 ^ w2}
+		p := uintptr(unsafe.Pointer(src))
+		if null {
+			p = 0
+		}
+		c = callArgs{abiAMD64, ps, []uintptr{7, p, 1, 0xC0}}
+		v, ok = c.variantIn(1)
+		if null != !ok || ok && v != *src {
+			t.Fatalf("64-bit VARIANT at %#x: %+v %v, want %+v", p, v, ok, *src)
+		}
+	})
+}
+
+// FuzzUIABSTR: a BSTR's length prefix is trusted and capped; whatever
+// the units, a round trip through the provider's decoder gives back the
+// string they encode, and a length over the cap is refused.
+func FuzzUIABSTR(f *testing.F) {
+	f.Add([]byte("h\x00i\x00"), 4)
+	f.Add([]byte{0x3d, 0xd8, 0x00, 0xde}, 1) // a surrogate pair, cap below it
+	f.Add([]byte{0x00, 0xd8}, 9)             // a lone surrogate
+	f.Fuzz(func(t *testing.T, b []byte, limit int) {
+		if limit < 0 || limit > 1<<16 || len(b) > 1<<16 {
+			return
+		}
+		units := make([]uint16, len(b)/2)
+		for k := range units {
+			units[k] = uint16(b[2*k]) | uint16(b[2*k+1])<<8
+		}
+		m := testMem.alloc(4 + uintptr(len(units))*2 + 2)
+		*(*uint32)(ptrAt(m)) = uint32(len(units) * 2)
+		copy(unsafe.Slice((*uint16)(ptrAt(m+4)), len(units)), units)
+		s, ok := bstrString(m+4, limit)
+		if len(units) > limit {
+			if ok {
+				t.Fatalf("%d units passed a cap of %d", len(units), limit)
+			}
+			return
+		}
+		if !ok || s != string(utf16.Decode(units)) {
+			t.Fatalf("BSTR %x decodes to %q %v", units, s, ok)
+		}
+	})
+}
+
+// FuzzUIAWSTR: an LPCWSTR is read up to its terminator, never past the
+// cap, and refused when no terminator comes within the cap.
+func FuzzUIAWSTR(f *testing.F) {
+	f.Add([]byte("a\x00b\x00\x00\x00"), 8)
+	f.Add([]byte{0x41, 0x00}, 0)
+	f.Fuzz(func(t *testing.T, b []byte, limit int) {
+		if limit < 0 || limit > 1<<16 || len(b) > 1<<16 {
+			return
+		}
+		units := make([]uint16, len(b)/2)
+		for k := range units {
+			units[k] = uint16(b[2*k]) | uint16(b[2*k+1])<<8
+		}
+		// Memory after the units is a terminator only past the cap, so a
+		// read beyond limit+1 units would find it and pass wrongly.
+		m := testMem.alloc(uintptr(len(units)+limit+2) * 2)
+		buf := unsafe.Slice((*uint16)(ptrAt(m)), len(units)+limit+2)
+		for k := range buf {
+			buf[k] = 'x'
+		}
+		copy(buf, units)
+		buf[len(buf)-1] = 0
+		s, ok := wstrString(m, limit)
+		end := slices.Index(buf, 0)
+		if end > limit {
+			if ok {
+				t.Fatalf("string of %d units passed a cap of %d", end, limit)
+			}
+			return
+		}
+		if !ok || s != string(utf16.Decode(buf[:end])) {
+			t.Fatalf("LPCWSTR %x decodes to %q %v", buf[:end], s, ok)
+		}
+	})
 }

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/image/ico"
+	"git.radon.win/radon/radgo/radlib/image/ico"
 )
 
 // WinResources are the resources [Builder.Exe] embeds in the programs

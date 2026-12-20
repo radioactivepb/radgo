@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/thumbnail"
+	"git.radon.win/radon/radgo/radlib/sys/thumbnail"
 )
 
 // A file manager shows a thumbnail for each picture, from the shared

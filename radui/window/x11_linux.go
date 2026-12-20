@@ -40,6 +40,8 @@ type x11Atoms struct {
 	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
 	netWMState, netWMStateMaxH, netWMStateMaxV, netWMStateFullscreen,
 	netWMStateHidden, wmChangeState, netWMPid uint32
+	netActiveWindow, netWMStateAbove uint32 // x11showhide_linux.go
+	netWMStateDemandsAttention       uint32 // x11showhide_linux.go
 }
 
 type x11Backend struct {
@@ -66,6 +68,9 @@ type x11Backend struct {
 	kbFocus    *x11Window
 	keysDown   []uint8 // keycodes pressed while focused
 	state      uint16  // modifier state of the latest input event
+	// userTime is the server time of the latest key or button press,
+	// for _NET_ACTIVE_WINDOW (x11showhide_linux.go).
+	userTime uint32
 
 	// Pointer.
 	ptrFocus *x11Window
@@ -84,6 +89,7 @@ type x11Backend struct {
 	cursorFontName string // "cursor"; tests set a missing one
 	noCursorFont   bool   // OpenFont of the cursor font failed
 	cursors        map[Cursor]uint32
+	plock          x11LockState // pointer lock and custom cursors (x11pointerlock_linux.go)
 
 	// Popups, in the order they were opened.
 	popups   []*x11Window
@@ -96,15 +102,21 @@ type x11Backend struct {
 	// Monitors (x11monitor_linux.go). rr is nil without RandR 1.2;
 	// monitors is never empty; rootW and rootH are the root window's
 	// size; monDirty means the monitors must be read again.
-	rr           *x11.RandR
-	monitors     []x11.Monitor
-	rootW, rootH int
-	monDirty     bool
+	rr               *x11.RandR
+	monitors         []x11.Monitor
+	rootW, rootH     int
+	monDirty         bool
+	atomNames        map[uint32]string // monitor name atoms read so far
+	atomIcon         uint32            // _NET_WM_ICON, once interned
+	atomFrameExtents uint32            // _NET_FRAME_EXTENTS, once interned
 
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.
 	sel  *x11.Selections
 	clip x11Clip
+	// richClip is the data of SetClipboardData beyond text, nil after
+	// SetClipboard (x11clipdata_linux.go).
+	richClip *x11ClipData
 	// dnd is XDND drag and drop (x11dnd_linux.go); off without sel.
 	dnd x11Dnd
 	// ime is the input method connection and its state (x11ime_linux.go).
@@ -114,6 +126,7 @@ type x11Backend struct {
 type x11Window struct {
 	b     *x11Backend
 	w     *Window
+	tbar  x11TitleBar // Options.CustomTitleBar (x11titlebar_linux.go)
 	id    uint32
 	gc    uint32
 	depth uint8
@@ -155,6 +168,13 @@ type x11Window struct {
 	maximized bool
 	fullscr   bool
 	hidden    bool
+
+	// Hide and Show (x11showhide_linux.go): withdrawn while hidden,
+	// keptState the _NET_WM_STATE atoms at Hide, above SetKeepAbove's.
+	withdrawn bool
+	keptState []uint32
+	urgent    bool // WM_HINTS has UrgencyHint set
+	above     bool
 
 	tiSpec *TextInputSpec // the focused field, from EnableTextInput
 }
@@ -239,11 +259,12 @@ func (b *x11Backend) init() error {
 	}
 	as, err := c.InternAtoms("WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_NAME", "UTF8_STRING",
 		"_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_FULLSCREEN",
-		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID")
+		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID", "_NET_ACTIVE_WINDOW", "_NET_WM_STATE_ABOVE",
+		"_NET_WM_STATE_DEMANDS_ATTENTION")
 	if err != nil {
 		return err
 	}
-	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11]}
+	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11], as[12], as[13], as[14]}
 	b.detectable = c.EnableDetectableAutoRepeat()
 	if err := b.loadKeymap(); err != nil {
 		return err
@@ -344,7 +365,7 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 		b.dropExpired()
 		b.pace()
 		b.app.takePosted()
-		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}
 		if timeout > 0 && !time.Now().Before(deadline) {
@@ -401,6 +422,7 @@ func (b *x11Backend) wake() { b.c.Wake() }
 
 func (b *x11Backend) close() {
 	b.imeClose()
+	b.closePointerLock()
 	for _, cur := range b.cursors {
 		b.c.FreeCursor(cur)
 	}
@@ -425,6 +447,9 @@ func (b *x11Backend) selections() x11Selection {
 // setClipboard takes the clipboard or the primary selection; like the
 // Wayland backend, it keeps the text inside the app when it can't.
 func (b *x11Backend) setClipboard(primary bool, text string) {
+	if !primary {
+		b.richClip = nil
+	}
 	b.clip.set(b.selections(), primary, text)
 }
 
@@ -556,6 +581,9 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		c.ChangeProperty(id, x11.AtomWMClientMachine, x11.AtomString, 8, []byte(h))
 	}
 	ww.sendSizeHints()
+	if o.CustomTitleBar {
+		ww.setNoDecorations()
+	}
 	if err := c.MapWindow(id); err != nil {
 		return nil, err
 	}
@@ -614,6 +642,10 @@ func latin1(s string) []byte {
 
 func (ww *x11Window) sendState(on bool, a1, a2 uint32) {
 	b := ww.b
+	if ww.withdrawn {
+		ww.keepState(on, a1, a2) // the window manager ignores a withdrawn window
+		return
+	}
 	action := uint32(0)
 	if on {
 		action = 1
@@ -968,10 +1000,25 @@ var x11CursorGlyphs = [...]uint16{
 }
 
 func (b *x11Backend) applyCursor(ww *x11Window) {
-	cur, ok := b.cursors[ww.cursor]
-	if !ok {
-		cur = b.makeCursor(ww.cursor)
-		b.cursors[ww.cursor] = cur
+	c := ww.cursor
+	if rc, ok := ww.titleBarCursor(); ok {
+		c = rc // the custom title bar's resize band
+	}
+	if b.plock.ww == ww {
+		c = CursorHidden // the pointer lock wins over the title bar
+	}
+	var cur uint32
+	if c.isCustom() {
+		if cur = b.customCursor(c); cur == 0 {
+			c = CursorDefault // released, or no RENDER
+		}
+	}
+	if cur == 0 {
+		var ok bool
+		if cur, ok = b.cursors[c]; !ok {
+			cur = b.makeCursor(c)
+			b.cursors[c] = cur
+		}
 	}
 	b.c.ChangeWindowAttributes(ww.id, x11.Values{{Bit: x11.CWCursor, Val: cur}})
 }
@@ -1040,6 +1087,7 @@ func (ww *x11Window) close() {
 	if ww.pop != nil {
 		ww.closePopup()
 	}
+	b.dropLock(ww)
 	if ww.frameWait && !ww.fenceDone {
 		b.c.Forget(ww.fence)
 	}
@@ -1060,6 +1108,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 	for i := 0; i < len(evs); i++ {
 		ev := evs[i]
 		code := x11.Code(ev)
+		b.plock.seq = b.c.EventSeq(ev)
 		if b.sel != nil && b.sel.Handle(ev) {
 			continue
 		}
@@ -1102,6 +1151,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ie := x11.DecodeInput(ev)
 			b.state = ie.State
 			pressed := code == x11.EvKeyPress
+			if pressed {
+				b.userTime = ie.Time
+			}
 			repeat := false
 			if !pressed && !b.detectable && i+1 < len(evs) && x11.Code(evs[i+1]) == x11.EvKeyPress {
 				// Without XKB's detectable auto-repeat, a repeat comes as a
@@ -1126,6 +1178,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			b.state = ie.State
 			ww.motion(ie)
 		case x11.EvEnterNotify:
+			if b.plock.ww == ww {
+				continue // the hidden pointer crossing the edge before a warp
+			}
 			ie := x11.DecodeInput(ev)
 			b.state = ie.State
 			ww.inside = true
@@ -1139,6 +1194,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			x, y := ww.pos(ie)
 			b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
 		case x11.EvLeaveNotify:
+			if b.plock.ww == ww {
+				continue
+			}
 			ie := x11.DecodeInput(ev)
 			ww.inside = false
 			x, y := ww.pos(ie)
@@ -1162,6 +1220,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
 				continue
 			}
+			if ww.urgent { // ICCCM: the client clears its UrgencyHint
+				ww.setUrgencyHint(false)
+			}
 			if b.kbFocus != ww {
 				b.kbFocus = ww
 				ww.w.focused = true
@@ -1174,6 +1235,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 			if b.kbFocus == ww {
+				ww.unlockPointer() // the lock ends with the focus
 				b.imeFocusOut(ww)
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.keyLocal(ww, kc, b.state, false, false)
@@ -1196,7 +1258,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ww.geomDirty = true
 			ww.topMoved()
 		case x11.EvPropertyNotify:
-			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState {
+			// A withdrawn window's _NET_WM_STATE is deleted by the
+			// window manager and set again by Show: no state change.
+			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState && !ww.withdrawn {
 				ww.readState()
 			}
 		case x11.EvClientMessage:
@@ -1347,6 +1411,9 @@ func x11ParentsFirst(wins []*x11Window) {
 func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
 	s := ww.w.scale
 	x, y := int(ie.X), int(ie.Y)
+	if lx, ly, ok := ww.b.lockPos(ww); ok {
+		x, y = lx, ly
+	}
 	if p := ww.pop; p != nil {
 		x, y = x+p.offX, y+p.offY
 	}
@@ -1354,12 +1421,22 @@ func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
 }
 
 func (ww *x11Window) motion(ie x11.InputEvent) {
+	if ww.b.lockMotion(ww, ie) {
+		return
+	}
 	x, y := ww.pos(ie)
+	ww.titleBarHover(x, y)
 	ww.b.app.push(PointerEvent{ww.w, PointerMove, x, y, ww.b.keys.mods(ie.State)})
 }
 
 func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	b := ww.b
+	if pressed && ww.titleBarPress(ie) || !pressed && ww.swallowRelease(ie) {
+		return
+	}
+	if pressed {
+		b.userTime = ie.Time
+	}
 	x, y := ww.pos(ie)
 	mods := b.keys.mods(ie.State)
 	var btn Button

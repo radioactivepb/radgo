@@ -3,7 +3,7 @@
 # proc
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/proc"
+import "git.radon.win/radon/radgo/radlib/sys/proc"
 ```
 
 Package proc lists the system's processes and controls trees of them: what a system monitor shows, what a terminal emulator asks before it closes a tab ("a program is still running") or opens a new one in the shell's folder, and what an IDE's Run and Stop buttons or a service supervisor need to end a program together with everything it started.
@@ -159,7 +159,7 @@ import (
 	"os/exec"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/proc"
+	"git.radon.win/radon/radgo/radlib/sys/proc"
 )
 
 func main() {
@@ -311,7 +311,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/proc"
+	"git.radon.win/radon/radgo/radlib/sys/proc"
 )
 
 func main() {
@@ -372,7 +372,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/proc"
+	"git.radon.win/radon/radgo/radlib/sys/proc"
 )
 
 func main() {

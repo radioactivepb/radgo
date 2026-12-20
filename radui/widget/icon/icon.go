@@ -20,7 +20,9 @@
 // In a right-to-left layout (widget.Base.SetDirection) the icons that
 // point along the reading direction are mirrored: Back, Forward, Undo
 // and Redo (see widget.DirectionalIcon). All others, ChevronLeft and
-// ChevronRight included, are drawn the same in both directions.
+// ChevronRight included, are drawn the same in both directions; the
+// media icons (Play, SkipPrevious, SkipNext) are never mirrored, as
+// media controls are not on any platform.
 //
 // Icons are drawn, not bitmaps, so there is nothing to load and nothing
 // to free. They do not cover every need: for a brand logo or a file-type
@@ -80,6 +82,14 @@ var (
 	Sun          = wrap(icons.Sun)          // light theme
 	Moon         = wrap(icons.Moon)         // dark theme
 	Sidebar      = wrap(icons.Sidebar)      // window with a side panel: toggle the sidebar
+	Play         = wrap(icons.Play)         // filled triangle pointing right
+	Pause        = wrap(icons.Pause)        // two bars
+	Stop         = wrap(icons.Stop)         // filled square
+	SkipPrevious = wrap(icons.SkipPrevious) // triangle pointing left at a bar: previous track
+	SkipNext     = wrap(icons.SkipNext)     // triangle pointing right at a bar: next track
+	Volume       = wrap(icons.Volume)       // speaker with two sound waves
+	VolumeLow    = wrap(icons.VolumeLow)    // speaker with one sound wave
+	VolumeMute   = wrap(icons.VolumeMute)   // speaker with a cross: muted
 )
 
 // Icons that point along the reading direction: mirrored in a

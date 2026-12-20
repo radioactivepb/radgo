@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
 )
 
 // iconthemeFiles writes files (relative path to content) under root.

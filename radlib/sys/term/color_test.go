@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/terminfo"
+	"git.radon.win/radon/radgo/radlib/encoding/terminfo"
 )
 
 // entry parses a compiled entry from encoding/terminfo's test data.

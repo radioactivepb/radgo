@@ -3,7 +3,7 @@
 # volume
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/volume"
+import "git.radon.win/radon/radgo/radlib/sys/volume"
 ```
 
 Package volume lists the mounted file systems (volumes), reports how much space a path has left, mounts, unmounts and ejects removable drives, and tells a program when volumes come and go: for a file manager's sidebar, a downloader that checks for room before it starts, backup and media\-import tools, and installers.
@@ -152,7 +152,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/volume"
+	"git.radon.win/radon/radgo/radlib/sys/volume"
 )
 
 func main() {
@@ -237,7 +237,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/volume"
+	"git.radon.win/radon/radgo/radlib/sys/volume"
 )
 
 func main() {
@@ -311,7 +311,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/volume"
+	"git.radon.win/radon/radgo/radlib/sys/volume"
 )
 
 func main() {
@@ -398,7 +398,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/volume"
+	"git.radon.win/radon/radgo/radlib/sys/volume"
 )
 
 func main() {

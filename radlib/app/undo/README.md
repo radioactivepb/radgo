@@ -3,7 +3,7 @@
 # undo
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/app/undo"
+import "git.radon.win/radon/radgo/radlib/app/undo"
 ```
 
 Package undo keeps an undo and redo history for an app's documents: the Edit menu's Undo and Redo for a drawing, an image, a file manager's moves and renames, a settings page or any table or tree editor. It has no UI code; a UI binds its menu items and toolbar buttons to it.
@@ -48,7 +48,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/app/undo"
+	"git.radon.win/radon/radgo/radlib/app/undo"
 )
 
 // typing appends text to a string; consecutive typing merges into one step.
@@ -286,7 +286,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/app/undo"
+	"git.radon.win/radon/radgo/radlib/app/undo"
 )
 
 // doc is a tiny document: a list of names.
@@ -442,7 +442,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/app/undo"
+	"git.radon.win/radon/radgo/radlib/app/undo"
 )
 
 func main() {

@@ -93,7 +93,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // MaxArgBytes is the most bytes of a process's command line that List

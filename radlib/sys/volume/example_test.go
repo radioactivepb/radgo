@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/volume"
+	"git.radon.win/radon/radgo/radlib/sys/volume"
 )
 
 // A downloader checks for room before it starts.

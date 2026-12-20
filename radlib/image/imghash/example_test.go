@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/image/imghash"
+	"git.radon.win/radon/radgo/radlib/image/imghash"
 )
 
 // scene draws a sky gradient, a sun and green hills.

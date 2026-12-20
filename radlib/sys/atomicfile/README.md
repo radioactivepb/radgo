@@ -3,7 +3,7 @@
 # atomicfile
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+import "git.radon.win/radon/radgo/radlib/sys/atomicfile"
 ```
 
 Package atomicfile replaces a file's contents so that a crash, a power cut or a full disk never leaves it empty or half written: readers see either the whole old file or the whole new one.
@@ -104,7 +104,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 func main() {
@@ -169,7 +169,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 func main() {
@@ -294,7 +294,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 func main() {

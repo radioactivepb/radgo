@@ -525,7 +525,7 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 func main() {
@@ -668,7 +668,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 // savedPrintSetup keeps the user's print choices between prints.

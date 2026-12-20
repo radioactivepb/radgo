@@ -4,7 +4,7 @@ import (
 	"errors"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // DefaultMaxPixels is the largest width times height of one page a

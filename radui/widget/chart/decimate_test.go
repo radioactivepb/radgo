@@ -112,7 +112,7 @@ func TestDecimateMatchesFullDraw(t *testing.T) {
 	fx := func(x float64) float64 { return x / 20000 * w }
 	fy := func(v float64) float64 { return h - (v-lo)/(hi-lo)*h }
 	for _, scale := range []float64{1, 2} {
-		var d decimator
+		d := decimator{exact: true} // simplify has its own test
 		runs := d.runs(s, 0, s.Len(), fx, fy, scale)
 		n := 0
 		for _, r := range runs {
@@ -261,6 +261,62 @@ func TestClipFarLines(t *testing.T) {
 		d := math.Abs(dx*(ca.Y-p.Y)-dy*(ca.X-p.X)) / math.Hypot(dx, dy)
 		if tol := max(1e-3, 8*r2*0x1p-52); d > tol {
 			t.Fatalf("line through %v from %v to %v: clipped %v %v is %v away (tolerance %v)", p, a, b, ca, cb, d, tol)
+		}
+	}
+}
+
+// segDist is the distance from r to segment p-q.
+func segDist(r, p, q gfx.Point) float64 {
+	dx, dy := q.X-p.X, q.Y-p.Y
+	l2 := dx*dx + dy*dy
+	if l2 == 0 {
+		return math.Hypot(r.X-p.X, r.Y-p.Y)
+	}
+	t := max(0, min(1, ((r.X-p.X)*dx+(r.Y-p.Y)*dy)/l2))
+	return math.Hypot(r.X-p.X-t*dx, r.Y-p.Y-t*dy)
+}
+
+// TestSimplify checks that every point simplify leaves out is within
+// the tolerance of the line between the kept points around it, that
+// ends are kept, and that a smooth curve loses most of its points.
+func TestSimplify(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 8))
+	for _, kind := range []string{"sine", "walk", "steps"} {
+		var run []gfx.Point
+		y := 0.0
+		for i := range 3000 {
+			switch kind {
+			case "sine":
+				y = 100 * math.Sin(float64(i)/300)
+			case "walk":
+				y += rng.NormFloat64()
+			case "steps":
+				y = float64(i / 100 * 10)
+			}
+			run = append(run, gfx.Point{X: float64(i) / 4, Y: y})
+		}
+		orig := append([]gfx.Point(nil), run...)
+		var d decimator
+		const tol = 0.1
+		out := d.simplify(run, tol)
+		if out[0] != orig[0] || out[len(out)-1] != orig[len(orig)-1] {
+			t.Fatalf("%s: ends not kept", kind)
+		}
+		k := 0
+		for _, p := range orig {
+			for k < len(out)-1 && out[k+1].X <= p.X {
+				k++
+			}
+			if p == out[k] {
+				continue
+			}
+			if dd := segDist(p, out[k], out[min(k+1, len(out)-1)]); dd > tol+1e-9 {
+				t.Fatalf("%s: point %v is %v from the line", kind, p, dd)
+			}
+		}
+		t.Logf("%s: %d of %d points kept", kind, len(out), len(orig))
+		if kind != "walk" && len(out) > len(orig)/10 {
+			t.Errorf("%s: %d of %d points kept", kind, len(out), len(orig))
 		}
 	}
 }

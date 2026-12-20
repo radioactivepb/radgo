@@ -24,8 +24,9 @@ func (o *tipOwner) Event(e widget.Event) bool {
 	pe, ok := e.(*widget.PointerEvent)
 	if ok && pe.Kind == widget.PointerLeave {
 		// The Root hides a tip when the pointer moves onto another
-		// widget, but not onto a parent's gap: charts hide it here.
-		hideTip(o)
+		// widget, but not onto a parent's gap: charts hide it, after
+		// the event (hiding it changes the hovered widgets).
+		o.Root().Post(func() { hideTip(o) })
 	}
 	if ok && pe.Kind == widget.PointerMove {
 		wr := o.WindowRect()

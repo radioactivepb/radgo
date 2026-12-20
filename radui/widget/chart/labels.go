@@ -23,7 +23,8 @@ type labeler struct {
 // digits.
 type numKey struct {
 	compact bool
-	digits  int // fraction digits, or significant digits when compact
+	digits  int  // fraction digits, or significant digits when compact
+	trim    bool // no trailing fraction zeros: digits is the most
 }
 
 // setLocale switches to locale tag, dropping the formatters when it
@@ -97,8 +98,8 @@ func (l *labeler) number(a *Axis, v, step, big float64) string {
 }
 
 // value formats a single data value v (a tooltip or spoken value) on
-// axis a, whose ticks are step apart in unit: one more digit than the
-// labels, and on a time axis the time with the date when ticks are a
+// axis a, whose ticks are step apart in unit: up to one more fraction
+// digit than the labels, without trailing zeros, and on a time axis the time with the date when ticks are a
 // day or more apart.
 func (l *labeler) value(a *Axis, v, step float64, unit timeUnit) string {
 	if a != nil && a.Time {
@@ -118,7 +119,7 @@ func (l *labeler) value(a *Axis, v, step float64, unit timeUnit) string {
 	if !finite(v) {
 		return "-"
 	}
-	k := numKey{digits: min(20, fracDigits(step/10))}
+	k := numKey{digits: min(20, fracDigits(step/10)), trim: true}
 	if math.Abs(v) >= compactFrom {
 		k = numKey{compact: true, digits: 3}
 	}
@@ -133,6 +134,9 @@ func (l *labeler) defaultFormatter(k numKey) *number.Formatter {
 		return f
 	}
 	o := number.Options{MinimumFractionDigits: number.Int(k.digits), MaximumFractionDigits: number.Int(k.digits)}
+	if k.trim {
+		o.MinimumFractionDigits = number.Int(0)
+	}
 	if k.compact {
 		o = number.Options{Notation: "compact", MaximumSignificantDigits: number.Int(k.digits)}
 	}

@@ -340,6 +340,8 @@ func TestMalformedReplies(t *testing.T) {
 		{"long line", "250 " + strings.Repeat("x", 200) + "\r\n", 100, ErrTooLarge},
 		{"many lines", strings.Repeat("250-\r\n", 100) + "250 \r\n", 1000, ErrTooLarge},
 		{"closed", "250-a\r\n", 0, io.ErrUnexpectedEOF},
+		{"control separator", "250-a\r\n250\x1bX\r\n250 more\r\n", 0, ErrProtocol},
+		{"NUL separator", "250\x00x\r\n", 0, ErrProtocol},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			addr := serve(t, func(s *sconn) {
@@ -637,6 +639,10 @@ func TestInvalidArgs(t *testing.T) {
 		{"josé@example.com", []string{"b@example.com"}, nil, ErrInvalidArg},
 		{"a@example.com", []string{"b@x\u200d.example"}, nil, ErrInvalidArg},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{Size: -1}, ErrInvalidArg},
+		{"a@example.com", []string{"vic\u0085tim@example.com"}, &SendOptions{UTF8: true}, ErrInvalidArg},
+		{"a@example.com", []string{"b@evil\u202eexample.com"}, &SendOptions{UTF8: true}, ErrInvalidArg},
+		{"a\u00a0b@example.com", []string{"b@example.com"}, &SendOptions{UTF8: true}, ErrInvalidArg},
+		{"a@example.com", []string{"b@x\u200d.example"}, &SendOptions{UTF8: true}, ErrInvalidArg},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{UTF8: true}, ErrUTF8Unsupported},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{UTF8: true}, errors.ErrUnsupported},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{Body8BitMIME: true}, errors.ErrUnsupported},
@@ -789,4 +795,43 @@ func TestCancelDuringRSET(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 	errIs(t, c.Noop(ctx), context.DeadlineExceeded)
+}
+
+func TestReplyControlCharacters(t *testing.T) {
+	addr := serve(t, func(s *sconn) {
+		s.raw("554 \x1b]0;pwned\x07\x1b[2J bye\u0085\r\n")
+		s.eof()
+	})
+	var log logger
+	_, err := Dial(ctxT(t), addr, &Options{TLS: NoTLS, OnReply: log.hook("")})
+	var re *ReplyError
+	if !errors.As(err, &re) || strings.ContainsAny(err.Error(), "\x1b\x07\u0085") || strings.ContainsAny(log.String(), "\x1b\x07") {
+		t.Fatalf("Dial: %q, log %q", err, log.String())
+	}
+}
+
+func TestUTF8DomainCanonical(t *testing.T) {
+	for in, want := range map[string]string{
+		"b@evil\uff0eexample.com": "b@evil.example.com",
+		"b@BÜCHER.example":        "b@bücher.example",
+	} {
+		got, err := envelopeAddr(in, true, false)
+		if err != nil || got != want {
+			t.Errorf("envelopeAddr(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+}
+
+func TestNoTLSPrefersCRAMMD5(t *testing.T) {
+	addr := serve(t, func(s *sconn) {
+		s.greet("AUTH PLAIN LOGIN CRAM-MD5")
+		s.expect("AUTH CRAM-MD5")
+		s.send("334 " + b64("<1@x>"))
+		s.line()
+		s.send("235 ok")
+		s.eof()
+	})
+	c, err := Dial(ctxT(t), addr, &Options{TLS: NoTLS, Credentials: &sasl.Credentials{Username: "u", Password: "p"}})
+	must(t, err)
+	c.Close()
 }

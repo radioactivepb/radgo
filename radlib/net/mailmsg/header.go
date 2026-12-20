@@ -167,18 +167,38 @@ func encodeWord(s string, n int, b bool) (word, rest string) {
 	return w.String(), s[i:]
 }
 
-// checkText refuses invalid UTF-8 and control characters other than tab
-// in a header value or display name.
+// checkText refuses invalid UTF-8, control characters other than tab
+// (C0, DEL and C1, such as U+0085) and the line and paragraph
+// separators U+2028 and U+2029 in a header value or display name.
 func checkText(s string) bool {
 	if !utf8.ValidString(s) {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c < ' ' && c != '\t' || c == 0x7f {
+	for _, r := range s {
+		if r != '\t' && unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
 			return false
 		}
 	}
 	return true
+}
+
+// checkFilename is checkText plus no bidi embedding, override or
+// isolate characters (U+202A to U+202E, U+2066 to U+2069), which can
+// make a name show as another ("invoice\u202Efdp.exe" shows as
+// "invoiceexe.pdf").
+func checkFilename(s string) bool {
+	return checkText(s) && !hasBidiControl(s)
+}
+
+// hasBidiControl reports whether s has a bidi embedding, override or
+// isolate character (U+202A to U+202E, U+2066 to U+2069).
+func hasBidiControl(s string) bool {
+	for _, r := range s {
+		if 0x202a <= r && r <= 0x202e || 0x2066 <= r && r <= 0x2069 {
+			return true
+		}
+	}
+	return false
 }
 
 func isASCII(s string) bool {
@@ -198,9 +218,14 @@ func (f *field) unstructured(v string, encodeLong bool) {
 	if v == "" {
 		return
 	}
-	plain := isASCII(v) && (!encodeLong || !strings.Contains(v, "=?"))
+	// Extra fields may be structured (a URL in List-Unsubscribe), so for
+	// them only text with both "=?" and "?=" counts as looking encoded.
+	looksEncoded := strings.Contains(v, "=?") && (encodeLong || strings.Contains(v, "?="))
+	plain := isASCII(v) && !looksEncoded
 	if plain && encodeLong {
-		for _, w := range strings.Fields(v) {
+		// Each piece between fold points must fit a line; pieces joined
+		// by double spaces or tabs cannot be folded apart.
+		for _, w := range splitFoldable(v) {
 			if len(w) > lineWidth-1 {
 				plain = false
 				break
@@ -259,8 +284,8 @@ func checkAddress(a *mail.Address) (address, error) {
 	if a == nil {
 		return address{}, fmt.Errorf("%w: nil address", ErrInvalidAddress)
 	}
-	if !checkText(a.Name) {
-		return address{}, fmt.Errorf("%w: control character or invalid UTF-8 in name %q", ErrInvalidAddress, a.Name)
+	if !checkText(a.Name) || hasBidiControl(a.Name) {
+		return address{}, fmt.Errorf("%w: control character, bidi control or invalid UTF-8 in name %q", ErrInvalidAddress, a.Name)
 	}
 	s := a.Address
 	at := strings.LastIndexByte(s, '@')
@@ -405,7 +430,10 @@ func tokenChar(c byte) bool {
 // ("filename*0*=utf-8”...", "filename*1*=...") of at most about 70
 // characters each.
 func filenameParams(attr, name string) []string {
-	if isASCII(name) && checkText(name) && !strings.ContainsRune(name, '\t') {
+	// A name with "=?" goes in RFC 2231 form: mail programs decode RFC
+	// 2047 words in a quoted filename, which would let ASCII text carry
+	// any character.
+	if isASCII(name) && checkText(name) && !strings.ContainsRune(name, '\t') && !strings.Contains(name, "=?") {
 		p := attr + "=" + quote(name)
 		if len(p) <= lineWidth-1 {
 			return []string{p}

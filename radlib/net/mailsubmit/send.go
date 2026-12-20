@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/idna"
@@ -39,8 +40,9 @@ const pipelineBatch = 64
 // Send sends one message, read from msg, from the reverse path from to
 // the recipients to, as one SMTP transaction. Addresses are given
 // without angle brackets; from may be "" (the null reverse path, for
-// bounces). A non-ASCII domain is converted to its ASCII form unless
-// opt.UTF8 is set.
+// bounces). A non-ASCII domain is checked with IDNA and converted to its
+// ASCII form, or with opt.UTF8 to its canonical Unicode form; an ASCII
+// domain (including "xn--" labels) is sent as given.
 //
 // Send is all or nothing: if the server refuses the sender, the
 // transaction ends with a *[ReplyError]; if it refuses any recipient,
@@ -110,7 +112,27 @@ func envelopeAddr(a string, utf8ok, allowEmpty bool) (string, error) {
 	if at := strings.LastIndexByte(a, '@'); at >= 0 {
 		local, domain = a[:at], a[at+1:]
 	}
+	for _, r := range a {
+		// Unicode controls (such as U+0085, a line break to some
+		// servers), format characters (bidi overrides) and spaces.
+		if r >= utf8.RuneSelf && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Z)) {
+			return "", fmt.Errorf("%w: address %q has %U", ErrInvalidArg, a, r)
+		}
+	}
 	if utf8ok {
+		// Keep the domain's Unicode form, in its canonical form (UTS #46
+		// maps fullwidth letters and dots and drops ignored characters),
+		// so the server gets the domain that was checked.
+		if !isASCII(domain) {
+			d, err := idna.Lookup.ToASCII(domain)
+			if err == nil {
+				d, err = idna.Lookup.ToUnicode(d)
+			}
+			if err != nil {
+				return "", fmt.Errorf("%w: address %q: %v", ErrInvalidArg, a, err)
+			}
+			return local + "@" + d, nil
+		}
 		return a, nil
 	}
 	if !isASCII(local) {
@@ -233,6 +255,11 @@ func (c *Client) commands(cmds []string) ([]reply, error) {
 		for len(cmds) > 0 {
 			n := min(len(cmds), pipelineBatch)
 			var b strings.Builder
+			for _, l := range cmds[:n] {
+				if strings.ContainsAny(l, "\r\n\x00") {
+					return nil, keep{fmt.Errorf("%w: CR, LF or NUL in a command", ErrInvalidArg)}
+				}
+			}
 			for _, l := range cmds[:n] {
 				c.show(l)
 				b.WriteString(l + "\r\n")

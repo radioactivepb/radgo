@@ -51,7 +51,12 @@
 // anything that could change the header's structure: CR, LF and other
 // control characters in names, subjects and header values, invalid
 // UTF-8, addresses that net/mail does not parse back to the same address,
-// and extra fields that would replace one the Message sets. Bcc
+// and extra fields that would replace one the Message sets. It also
+// refuses bidi override, embedding and isolate characters in names,
+// subjects, header values and file names, and controls, format
+// characters and spaces in local parts, which can make text or an
+// address show as another; and text that looks like an RFC 2047 word is
+// encoded, so a reader does not decode it into something else. Bcc
 // addresses are never written to the header. Multipart boundaries are
 // random for each write. No X-Mailer or User-Agent field is added, and
 // the Message-ID is random, so a message does not reveal the program or

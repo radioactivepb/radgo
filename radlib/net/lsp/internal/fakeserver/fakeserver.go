@@ -10,6 +10,7 @@ import (
 	"io"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 )
@@ -34,6 +35,7 @@ type Server struct {
 	cond *sync.Cond
 	msgs []Msg
 	h    map[string]Handler
+	docs *docs
 }
 
 // New serves on rwc. caps is the capabilities object as JSON text.
@@ -129,4 +131,92 @@ func (s *Server) Wait(method string, count int, timeout time.Duration) (m Msg, o
 		}
 		s.cond.Wait()
 	}
+}
+
+// docs keeps the text of open documents as the server sees them.
+type docs struct {
+	mu   sync.Mutex
+	text map[string][]uint16
+	ver  map[string]int32
+}
+
+// TrackDocs makes the server keep the text of open documents from
+// didOpen and didChange, applying changes as LSP says (UTF-16 positions,
+// LF, CRLF and CR line ends). Read it with Text.
+func (s *Server) TrackDocs() {
+	d := &docs{text: map[string][]uint16{}, ver: map[string]int32{}}
+	s.docs = d
+	type item struct {
+		URI     string `json:"uri"`
+		Text    string `json:"text"`
+		Version int32  `json:"version"`
+	}
+	s.Handle("textDocument/didOpen", func(_ context.Context, p json.RawMessage) (any, error) {
+		var o struct{ TextDocument item }
+		json.Unmarshal(p, &o)
+		d.mu.Lock()
+		d.text[o.TextDocument.URI] = utf16.Encode([]rune(o.TextDocument.Text))
+		d.ver[o.TextDocument.URI] = o.TextDocument.Version
+		d.mu.Unlock()
+		return nil, nil
+	})
+	s.Handle("textDocument/didChange", func(_ context.Context, p json.RawMessage) (any, error) {
+		var o struct {
+			TextDocument   item
+			ContentChanges []struct {
+				Range *struct {
+					Start, End struct{ Line, Character int }
+				}
+				Text string
+			}
+		}
+		json.Unmarshal(p, &o)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		u := o.TextDocument.URI
+		t := d.text[u]
+		for _, c := range o.ContentChanges {
+			nt := utf16.Encode([]rune(c.Text))
+			if c.Range == nil {
+				t = nt
+				continue
+			}
+			a := index(t, c.Range.Start.Line, c.Range.Start.Character)
+			b := index(t, c.Range.End.Line, c.Range.End.Character)
+			t = append(append(append([]uint16(nil), t[:a]...), nt...), t[b:]...)
+		}
+		d.text[u] = t
+		d.ver[u] = o.TextDocument.Version
+		return nil, nil
+	})
+}
+
+// Text returns the server's copy of a document and its version.
+func (s *Server) Text(uri string) (string, int32) {
+	d := s.docs
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return string(utf16.Decode(d.text[uri])), d.ver[uri]
+}
+
+// index finds a position in UTF-16 text.
+func index(t []uint16, line, char int) int {
+	i := 0
+	for l := 0; l < line; l++ {
+		for i < len(t) && t[i] != '\n' && t[i] != '\r' {
+			i++
+		}
+		if i == len(t) {
+			return len(t)
+		}
+		if t[i] == '\r' && i+1 < len(t) && t[i+1] == '\n' {
+			i++
+		}
+		i++
+	}
+	end := i
+	for end < len(t) && t[end] != '\n' && t[end] != '\r' {
+		end++
+	}
+	return min(i+char, end)
 }

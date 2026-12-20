@@ -155,7 +155,7 @@ func TestRichEditsInvariants(t *testing.T) {
 				// Drop U+FFFC as the editor does; keep pictures whole.
 				old := text
 				text = old[:a] + s + old[b:]
-				d.changed(text, a, b, s, ins)
+				d.changed(text, a, b, old[a:b], s, ins)
 			case 2:
 				d.toggle(text, a, b, TextFormat(1<<r.IntN(4)))
 			case 3:
@@ -182,4 +182,61 @@ func FuzzRichMarkdown(f *testing.F) {
 			t.Errorf("%q:\nfirst  %q\nsecond %q", src, md, md2)
 		}
 	})
+}
+
+// TestRichReviewS3 pins the slice 3 review cases.
+func TestRichReviewS3(t *testing.T) {
+	// A format across paragraphs keeps a later run.
+	text := "ab\ncd ef"
+	d := &richDoc{paras: make([]ParagraphFormat, 2)}
+	d.runs = []richRun{{start: 6, end: 8, f: FormatItalic}}
+	d.toggle(text, 0, 5, FormatBold)
+	if r, ok := d.runAt(6); !ok || r.f != FormatItalic {
+		t.Errorf("italic lost: %+v", d.runs)
+	}
+	checkRich(t, text, d)
+	for _, tc := range []struct{ in, want string }{
+		{"3. c\n4. d\n", "3. c\n4. d\n"},
+		{"[a](/u \"tip\") ![p](i.png \"t\")\n", "[a](/u \"tip\") ![p](i.png \"t\")\n"},
+		{"```\na\n```\n\n```\nb\n```\n", "```\na\n```\n\n```\nb\n```\n"},
+		{"> a\n\n> b\n", "> a\n\n> b\n"},
+		{"[a <b>x</b> c](/u)\n", "[a <b>x</b> c](/u)\n"},
+		{"**a  \nb**\n", "**a\\\nb**\n"},
+		{"-\n  - b\n", "- + b\n"},
+	} {
+		md, md2 := richRT(t, tc.in)
+		if md != tc.want || md2 != md {
+			t.Errorf("%q: got %q then %q, want %q", tc.in, md, md2, tc.want)
+		}
+	}
+	// A trailing hard break is not written as a backslash.
+	text, d, _ = richFromMarkdown("hello\n", nil)
+	text += "\u2028"
+	d.changed(text, 5, 5, "", "\u2028", richRun{})
+	if md := d.markdown(text); md != "hello\n" {
+		t.Errorf("trailing break: %q", md)
+	}
+	// Deleting a whole heading leaves the next paragraph plain.
+	text, d, _ = richFromMarkdown("# Title\n\nbody\n", nil)
+	old := text
+	text = old[len("Title\n"):]
+	d.changed(text, 0, len("Title\n"), old[:len("Title\n")], "", richRun{})
+	if d.paras[0].Kind != BlockParagraph {
+		t.Errorf("body became %v", d.paras[0].Kind)
+	}
+	// A picture in a paragraph made code writes its text.
+	text, d, _ = richFromMarkdown("see ![p](a.png)\n", nil)
+	d.setParas(text, 0, 0, func(f *ParagraphFormat) { f.Kind = BlockCode })
+	if md := d.markdown(text); strings.Contains(md, "\uFFFC") || !strings.Contains(md, "see p") {
+		t.Errorf("code with picture: %q", md)
+	}
+	// An edited source block keeps resolving references.
+	text, d, _ = richFromMarkdown("| a |\n|---|\n| [x][r] |\n\n[r]: /u\n", nil)
+	i := strings.Index(text, "[x]")
+	old = text
+	text = old[:i] + "y" + old[i:]
+	d.changed(text, i, i, "", "y", richRun{})
+	if md := d.markdown(text); !strings.Contains(md, "[x](/u)") {
+		t.Errorf("edited table lost its reference: %q", md)
+	}
 }

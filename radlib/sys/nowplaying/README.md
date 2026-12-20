@@ -348,7 +348,9 @@ type Options struct {
     OnSetPosition func(position time.Duration)
     // OnShuffle and OnLoop are the system changing shuffle and repeat.
     // The Session takes the new value (as SetShuffle and SetLoop do)
-    // after the callback returns.
+    // after the callback returns. On Linux the desktop shows the new
+    // value at once, before the callback runs; if the request is
+    // dropped (a full queue), the Session shows its own value again.
     OnShuffle func(on bool)
     OnLoop    func(l Loop)
     // OnRaise asks the program to show and focus its window. Linux and
@@ -387,7 +389,7 @@ Errors: ErrInUse when a Session is open in this process, ErrUnavailable (wrappin
 func (s *Session) Close() error
 ```
 
-Close removes the session from the system's media controls and stops the callbacks: none starts after Close returns, though one that is running may still be. After Close a new Session can be opened. Calling Close again does nothing.
+Close removes the session from the system's media controls and stops the callbacks. Close does not wait for them: a callback that is running, or about to start, when Close is called may still run after Close returns; commands that come later are dropped. After Close a new Session can be opened. Calling Close again does nothing.
 
 <a name="Session.Seeked"></a>
 ### func (\*Session) Seeked
@@ -491,9 +493,9 @@ SetLoop reports the repeat mode. It returns ErrInvalidValue for a Loop that is n
 func (s *Session) SetMetadata(m Metadata) error
 ```
 
-SetMetadata replaces the current track's description and moves the position to 0. The zero Metadata means no track. The Session keeps m's slices: do not change them afterwards.
+SetMetadata replaces the current track's description and moves the position to 0. The zero Metadata means no track. The Session keeps m's slices: do not change them afterwards. Text that is not valid UTF\-8 has its bad bytes replaced with U\+FFFD, and NUL bytes are dropped, since the system's strings cannot hold them.
 
-It returns ErrInvalidValue for an unknown Kind, a negative Length or TrackNumber, or an ArtURL that is not file://, http:// or https://, and then changes nothing.
+It returns ErrInvalidValue for an unknown Kind, a negative Length or TrackNumber, or an ArtURL that is not a valid UTF\-8 file://, http:// or https:// URL, and then changes nothing.
 
 <a name="Session.SetPosition"></a>
 ### func (\*Session) SetPosition

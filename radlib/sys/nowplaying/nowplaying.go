@@ -207,7 +207,9 @@ type Options struct {
 	OnSetPosition func(position time.Duration)
 	// OnShuffle and OnLoop are the system changing shuffle and repeat.
 	// The Session takes the new value (as SetShuffle and SetLoop do)
-	// after the callback returns.
+	// after the callback returns. On Linux the desktop shows the new
+	// value at once, before the callback runs; if the request is
+	// dropped (a full queue), the Session shows its own value again.
 	OnShuffle func(on bool)
 	OnLoop    func(l Loop)
 	// OnRaise asks the program to show and focus its window. Linux and

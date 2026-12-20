@@ -74,10 +74,20 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 		}
 	}
 	if o.OnShuffle != nil {
-		mo.OnShuffle = func(on bool) { s.command(command{kind: cmdShuffle, on: on}) }
+		// sys/mpris shows the new value at once; a dropped request
+		// puts the Session's back.
+		mo.OnShuffle = func(on bool) {
+			if !s.command(command{kind: cmdShuffle, on: on}) {
+				go s.reapply(chShuffle)
+			}
+		}
 	}
 	if o.OnLoop != nil {
-		mo.OnLoop = func(l mpris.Loop) { s.command(command{kind: cmdLoop, loop: fromMPRISLoop(l)}) }
+		mo.OnLoop = func(l mpris.Loop) {
+			if !s.command(command{kind: cmdLoop, loop: fromMPRISLoop(l)}) {
+				go s.reapply(chLoop)
+			}
+		}
 	}
 
 	bus, err := dbus.SessionClientContext(ctx)
@@ -98,7 +108,13 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 		}
 		return nil, fmt.Errorf("nowplaying: %w", err)
 	}
-	return &mprisBackend{bus: bus, p: p}, nil
+	mb := &mprisBackend{bus: bus, p: p}
+	st := s.initial()
+	if err := mb.apply(&st, chCaps); err != nil {
+		mb.close()
+		return nil, err
+	}
+	return mb, nil
 }
 
 // programName returns the executable's name made valid as an MPRIS
@@ -136,12 +152,15 @@ func mprisName(s string) string {
 func (m *mprisBackend) apply(st *snapshot, ch change) error {
 	var errs []error
 	if ch&chCaps != 0 {
+		// The commands the Session offers, so the desktop shows no
+		// control that the Session would drop (a seek bar for a track
+		// without a length, say).
 		errs = append(errs,
-			m.p.SetCanGoNext(st.can.next),
-			m.p.SetCanGoPrevious(st.can.previous),
-			m.p.SetCanPlay(st.can.play),
-			m.p.SetCanPause(st.can.pause),
-			m.p.SetCanSeek(st.can.seek))
+			m.p.SetCanGoNext(st.caps.next),
+			m.p.SetCanGoPrevious(st.caps.previous),
+			m.p.SetCanPlay(st.caps.play),
+			m.p.SetCanPause(st.caps.pause),
+			m.p.SetCanSeek(st.caps.seek))
 	}
 	if ch&chMeta != 0 {
 		errs = append(errs, m.setMetadata(st))

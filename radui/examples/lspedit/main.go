@@ -41,24 +41,6 @@ func greet(name string, times int) {
 	}
 }
 
-// findServer looks for a server on the shell's PATH, then where
-// "go install" puts programs.
-func findServer(ctx context.Context, name string) (string, error) {
-	if p, err := shellenv.LookPath(ctx, name); err == nil {
-		return p, nil
-	}
-	if out, err := exec.CommandContext(ctx, "go", "env", "GOPATH").Output(); err == nil {
-		p := filepath.Join(strings.TrimSpace(string(out)), "bin", name)
-		if filepath.Separator == '\\' {
-			p += ".exe"
-		}
-		if _, err := os.Stat(p); err == nil {
-			return p, nil
-		}
-	}
-	return "", fmt.Errorf("%s is not installed", name)
-}
-
 func main() {
 	greet("Ada", 2)
 	var unused int
@@ -76,6 +58,24 @@ func server(path string) (cmd, lang string, ok bool) {
 		return "clangd", "cpp", true
 	}
 	return "", "", false
+}
+
+// findServer looks for a server on the shell's PATH, then where
+// "go install" puts programs.
+func findServer(ctx context.Context, name string) (string, error) {
+	if p, err := shellenv.LookPath(ctx, name); err == nil {
+		return p, nil
+	}
+	if out, err := exec.CommandContext(ctx, "go", "env", "GOPATH").Output(); err == nil {
+		p := filepath.Join(strings.TrimSpace(string(out)), "bin", name)
+		if filepath.Separator == '\\' {
+			p += ".exe"
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s is not installed", name)
 }
 
 func main() {

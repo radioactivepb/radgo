@@ -70,7 +70,7 @@ func TestAddressBooks(t *testing.T) {
 		t.Errorf("again: %v", err)
 	}
 	s.SetProp("/addressbooks/me/friends/", xml.Name{Space: "urn:ietf:params:xml:ns:carddav", Local: "supported-address-data"},
-		`<CR:address-data-type content-type="text/vcard" version="3.0"/><CR:address-data-type content-type="text/vcard" version="4.0"/>`)
+		`<CR:address-data-type content-type="text/vcard"/><CR:address-data-type content-type="application/vcard+json" version="4.0"/><CR:address-data-type version="3.0"/><CR:address-data-type content-type="TEXT/VCARD" version="4.0"/>`)
 	s.Mkcol("/addressbooks/me/global/", xmlBook)
 	s.SetReadOnly("/addressbooks/me/global/", true)
 	bs, err := c.AddressBooks(ctx, homes[0])
@@ -177,4 +177,3 @@ func TestSync(t *testing.T) {
 		t.Errorf("%+v %v", res2, err)
 	}
 }
-

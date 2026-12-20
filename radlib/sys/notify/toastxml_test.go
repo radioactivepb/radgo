@@ -316,19 +316,20 @@ func TestToastTag(t *testing.T) {
 }
 
 func TestToastLogo(t *testing.T) {
-	for name, want := range map[string]bool{
-		"b.PNG": true, "b.jpg": true, "b.jpeg": true, "b.ico": true, "b.svg": false, "b": false,
+	for name, want := range map[string][2]bool{ // toastLogo, registryIcon
+		"b.PNG": {true, true}, "b.jpg": {true, false}, "b.jpeg": {true, false}, "b.gif": {true, false},
+		"b.ico": {false, true}, "b.svg": {false, false}, "b": {false, false},
 	} {
 		abs, err := filepath.Abs(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if toastLogo(abs) != want {
-			t.Errorf("%q: %v", abs, !want)
+		if toastLogo(abs) != want[0] || registryIcon(abs) != want[1] {
+			t.Errorf("%q: %v %v", abs, toastLogo(abs), registryIcon(abs))
 		}
 	}
-	for _, icon := range []string{"mail-unread", "pic.png", ""} {
-		if toastLogo(icon) {
+	for _, icon := range []string{"mail-unread", "pic.png", "pic.ico", ""} {
+		if toastLogo(icon) || registryIcon(icon) {
 			t.Errorf("%q accepted", icon)
 		}
 	}

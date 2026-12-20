@@ -72,6 +72,14 @@ const (
 	dismissedTimeout = 2 // TimedOut
 )
 
+// NotificationSetting values. DisabledForApplication (1), ForUser (2)
+// and ByGroupPolicy (3) are the user's or the administrator's choice:
+// the backend is still used, and Windows shows nothing.
+const (
+	settingEnabled            = 0
+	settingDisabledByManifest = 4
+)
+
 // toastPriorityHigh is ToastNotificationPriority.High.
 const toastPriorityHigh = 1
 
@@ -135,8 +143,9 @@ var toastEventSlots = [3]int{slotAddActivated, slotAddDismissed, slotAddFailed}
 
 // openWinRT registers o.DesktopEntry as an AppUserModelID and starts the
 // toast backend for it. It fails, wrapping ErrUnavailable, when the ID is
-// not usable, WinRT does not start, or the user turned the app's
-// notifications off.
+// not usable, WinRT does not start, or Windows refuses the registration.
+// It does not fail when the user or an administrator turned the app's
+// notifications off: falling back to the balloon would get round that.
 func openWinRT(ctx context.Context, o Options, emit func(Event)) (*winrt, error) {
 	id := o.DesktopEntry
 	if !validAppID(id) {
@@ -147,7 +156,7 @@ func openWinRT(ctx context.Context, o Options, emit func(Event)) (*winrt, error)
 		name = id
 	}
 	icon := ""
-	if toastLogo(o.AppIcon) {
+	if registryIcon(o.AppIcon) {
 		icon = o.AppIcon
 	}
 	if err := registerAppID(id, name, icon); err != nil {
@@ -164,8 +173,9 @@ func openWinRT(ctx context.Context, o Options, emit func(Event)) (*winrt, error)
 	defer cancel()
 	var setting int32
 	err = th.Run(actx, func() error { return b.openOn(&setting) })
-	if err == nil && setting != 0 {
-		err = fmt.Errorf("notify: notifications are turned off for %s (setting %d): %w", id, setting, ErrUnavailable)
+	if err == nil && setting == settingDisabledByManifest {
+		// Windows does not take the registration: toasts would not show.
+		err = fmt.Errorf("notify: Windows does not accept %s as a toast app: %w", id, ErrUnavailable)
 	}
 	if err != nil {
 		// openOn may still be running if actx ended: release what it
@@ -194,8 +204,10 @@ func (b *winrt) openOn(setting *int32) error {
 	if hr := wincom.Call(statics, slotCreateNotifierWithID, uintptr(app), uintptr(unsafe.Pointer(&b.notifier))); hr < 0 {
 		return fmt.Errorf("notify: CreateToastNotifier: %w: %w", ErrUnavailable, hr)
 	}
+	// The setting can fail to read for an unpackaged app; that is not a
+	// reason to think toasts will not show.
 	if hr := wincom.Call(b.notifier, slotGetSetting, uintptr(unsafe.Pointer(setting))); hr < 0 {
-		return fmt.Errorf("notify: toast setting: %w: %w", ErrUnavailable, hr)
+		*setting = settingEnabled
 	}
 	statics2, err := wincom.QueryInterface(statics, &iidToastManagerStatics2)
 	if err != nil {
@@ -289,18 +301,28 @@ func (b *winrt) sendOn(e *toastEntry, doc string, timeout time.Duration, critica
 		b.releaseEntryOn(e)
 		return err
 	}
+	// A toast with the same ID, tag and group is replaced in place:
+	// forget the old one before Show, so that an event Windows raises
+	// for it meanwhile is not reported, and without removing it from
+	// Notification Center (it is the new one now).
+	b.mu.Lock()
+	old := b.live[e.id]
+	oldOpen := old != nil && !old.reported
+	if old != nil {
+		b.dropLocked(old, false)
+	}
+	b.mu.Unlock()
 	if hr := wincom.Call(b.notifier, slotShow, e.obj); hr < 0 {
 		b.releaseEntryOn(e)
+		b.cleanOn()
+		if oldOpen {
+			// It is no longer tracked; say so.
+			b.emit(Event{ID: e.id, Closed: true, Reason: ClosedUnknown})
+		}
 		return fmt.Errorf("notify: showing the toast: %w", hr)
 	}
 	b.mu.Lock()
-	// A toast with the same ID, tag and group was replaced in place:
-	// forget the old one without removing it from Notification Center
-	// (it is the new one now) and without reporting it closed.
-	if old := b.live[e.id]; old != nil && old != e {
-		b.dropLocked(old, false)
-	}
-	if !e.done {
+	if !e.done && !b.closed {
 		b.live[e.id] = e
 	}
 	b.mu.Unlock()
@@ -398,8 +420,9 @@ func (b *winrt) expireOn(obj uintptr, t time.Time) {
 	if b.values == 0 {
 		return
 	}
-	// A DateTime counts 100 ns intervals since 1601-01-01 UTC.
-	ticks := t.UnixNano()/100 + 116444736000000000
+	// A DateTime counts 100 ns intervals since 1601-01-01 UTC. (Not
+	// UnixNano, which overflows after the year 2262.)
+	ticks := t.Unix()*10000000 + int64(t.Nanosecond())/100 + 116444736000000000
 	var ref uintptr
 	var hr win32.HRESULT
 	if unsafe.Sizeof(uintptr(0)) == 8 {

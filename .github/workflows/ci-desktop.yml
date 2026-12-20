@@ -265,12 +265,37 @@ jobs:
           # reads these, since artifact downloads need a host the lead may not reach.
           { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+      - name: Windows end-to-end (RADUI_E2E=1)
+        # Real windows, popups, OLE and UI Automation on the runner's
+        # desktop (radgo #36). The tests skip with a reason when the
+        # session has no interactive desktop.
+        if: always() && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          RADUI_E2E: "1"
+        # -p 1: one test binary at a time, so no other test's window
+        # takes activation from a popup under test.
+        run: |
+          rc=0
+          go test -json -p 1 -count=1 -timeout 10m -run '^Test(UIAGateA0|UIAAdapterE2E|Win[A-Za-z0-9]*E2E)$' \
+            ./radui/window ./radui/a11y ./radui/widget > "$RUNNER_TEMP/e2e.json" || rc=$?
+          # The test output and build errors (build-output events), as -v shows them.
+          { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output' | tr -d '\r'
+          scripts/gotest-summary.sh "$RUNNER_TEMP/e2e.json" "${{ matrix.name }} e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: test-${{ matrix.name }}
-          path: ${{ runner.temp }}/test.json
+          path: |
+            ${{ runner.temp }}/test.json
+            ${{ runner.temp }}/e2e.json
           retention-days: 7
       - name: tests left no files behind (radlib-go #172)
         if: always() && steps.test.outcome != 'skipped'

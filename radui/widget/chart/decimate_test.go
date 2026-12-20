@@ -168,6 +168,15 @@ func TestDecimateSmall(t *testing.T) {
 	if r := runs[0]; r[0].Y != 10 || r[1].Y != 80 || r[2].Y != 30 {
 		t.Errorf("column points %v", r)
 	}
+	// A spike far off the plot keeps the line going, at the guard.
+	sp := NewSeries("spike", nil)
+	for i, v := range []float64{1, 1e12, 2} {
+		sp.Append(float64(i), v)
+	}
+	runs = d.runs(sp, 0, sp.Len(), id, id, 1)
+	if len(runs) != 1 || len(runs[0]) != 3 || runs[0][1].Y != guard {
+		t.Errorf("spike runs %v", runs)
+	}
 	if runs := d.runs(s, 3, 3, id, id, 1); len(runs) != 0 {
 		t.Errorf("empty range %v", runs)
 	}

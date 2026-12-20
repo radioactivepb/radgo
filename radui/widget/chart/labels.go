@@ -63,6 +63,11 @@ func sigDigits(big, step float64) int {
 	return max(2, min(21, d))
 }
 
+// maxCustom bounds the formatters kept for Axis.Number values. Each
+// set axis has its own copy, so an app that sets axes again and again
+// would otherwise grow the cache without end.
+const maxCustom = 8
+
 // compactFrom is where default labels switch to compact notation.
 const compactFrom = 10_000
 
@@ -92,10 +97,20 @@ func (l *labeler) number(a *Axis, v, step, big float64) string {
 }
 
 // value formats a single data value v (a tooltip or spoken value) on
-// axis a, whose ticks are step apart: one more digit than the labels.
-func (l *labeler) value(a *Axis, v, step float64) string {
+// axis a, whose ticks are step apart in unit: one more digit than the
+// labels, and on a time axis the time with the date when ticks are a
+// day or more apart.
+func (l *labeler) value(a *Axis, v, step float64, unit timeUnit) string {
 	if a != nil && a.Time {
-		return l.time(a, v, unitSecond)
+		switch {
+		case unit >= unitMonth:
+			unit = unitDate
+		case unit >= unitDay:
+			unit = unitDateTime
+		default:
+			unit = unitSecond
+		}
+		return l.time(a, v, unit)
 	}
 	if a != nil && (a.Format != nil || a.Number != nil) {
 		return l.number(a, v, step, 0)
@@ -135,6 +150,9 @@ func (l *labeler) defaultFormatter(k numKey) *number.Formatter {
 func (l *labeler) customFormatter(o *number.Options) *number.Formatter {
 	if f, ok := l.custom[o]; ok {
 		return f
+	}
+	if len(l.custom) >= maxCustom {
+		l.custom = nil // axes set again and again: old copies are gone
 	}
 	f, err := number.New(l.tag, *o)
 	if err != nil {
@@ -184,6 +202,10 @@ func (l *labeler) dateFormatter(unit timeUnit) *datetime.Formatter {
 		o.Month, o.Day = "short", "numeric"
 	case unitMonth:
 		o.Month, o.Year = "short", "numeric"
+	case unitDateTime:
+		o.Month, o.Day, o.Hour, o.Minute = "short", "numeric", "numeric", "2-digit"
+	case unitDate:
+		o.Year, o.Month, o.Day = "numeric", "short", "numeric"
 	default:
 		o.Year = "numeric"
 	}

@@ -27,8 +27,9 @@ type column struct {
 
 // runs returns the polylines of points [i0, i1) of s, mapped to plot
 // coordinates by fx and fy, at scale device pixels per logical pixel.
-// A point whose y is not finite ends a run; so does one that maps
-// outside ±1e6 logical pixels. The result is valid until the next call.
+// A point whose y is not finite ends a run; one that maps beyond ±guard
+// logical pixels is moved to the guard. The result is valid until the
+// next call.
 func (d *decimator) runs(s *Series, i0, i1 int, fx, fy func(float64) float64, scale float64) [][]gfx.Point {
 	d.pts, d.ends = d.pts[:0], d.ends[:0]
 	if scale <= 0 {
@@ -64,10 +65,13 @@ func (d *decimator) runs(s *Series, i0, i1 int, fx, fy func(float64) float64, sc
 	for i := i0; i < i1; i++ {
 		x, y := s.At(i)
 		px, py := fx(x), fy(y)
-		if !finite(py) || !finite(px) || math.Abs(px) > 1e6 || math.Abs(py) > 1e6 {
+		if !finite(py) || !finite(px) {
 			end()
 			continue
 		}
+		// A spike far off the plot is drawn to a point well outside
+		// it, so its lines leave the plot instead of vanishing.
+		px, py = max(-guard, min(guard, px)), max(-guard, min(guard, py))
 		p := gfx.Point{X: px, Y: py}
 		col := math.Floor(px * scale)
 		if c.n > 0 && col != c.col {
@@ -95,5 +99,9 @@ func (d *decimator) runs(s *Series, i0, i1 int, fx, fy func(float64) float64, sc
 	}
 	return out
 }
+
+// guard bounds plot coordinates, in logical pixels, so the rasterizer
+// never sees huge values.
+const guard = 1e6
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

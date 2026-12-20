@@ -69,7 +69,7 @@ the rest.
 
 | Area | Packages | Start here when |
 |---|---|---|
-| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/updateprompt`, `widget/inspect`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/updateprompt`, `widget/inspect`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
@@ -115,6 +115,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, completion with imports, hover text, signature help, go to definition, find references, rename, formatting and quick fixes. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
 | `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
+| `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux; untested on macOS and Windows desktops. |
 | `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. Windows and macOS return `ErrUnavailable` for now. |
 | `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
 | `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
@@ -780,6 +781,7 @@ go run ./examples/wlsolid              # bare Wayland window without the window 
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
 go run ./examples/lspedit file.go      # a code editor with gopls or clangd (widget/lspedit)
+go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is

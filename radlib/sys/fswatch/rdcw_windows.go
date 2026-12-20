@@ -659,41 +659,38 @@ func (b *rdcw) failLocked(h *dirHandle, bt *batch) *batch {
 }
 
 // failDeleted fails the own handles of the batch's roots that are being
-// deleted. Without POSIX delete semantics (FAT, exFAT, SMB, older
-// Windows builds) a deleted directory stays, and cannot be listed
-// (ERROR_ACCESS_DENIED), until its last handle closes, and its parent's
-// batch can come before the directory's own failed read. Failing the
-// handle now, as that read would, lets the delete finish before the
-// rescan, which then reports the removal instead of an error.
+// deleted, the batch's own handle included. Without POSIX delete
+// semantics (FAT, exFAT, SMB, older Windows builds) a deleted directory
+// stays, and cannot be listed (ERROR_ACCESS_DENIED), until its last
+// handle closes, and the rescan can come before the handle's own failed
+// read. Failing the handle now, as that read would, lets the delete
+// finish before the rescan, which then reports the removal instead of an
+// error. The handle itself says whether a delete is pending, so a folder
+// the user may not read the attributes of is not taken for one.
 func (b *rdcw) failDeleted(bt *batch) *batch {
-	own := func(r string) *dirHandle {
-		if h := b.rootOf[r]; h != nil && h != bt.h && h.hk.dir == r && !h.closing {
-			return h
-		}
-		return nil
-	}
-	var cands []string
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	for r := range bt.roots {
-		if own(r) != nil {
-			cands = append(cands, r)
-		}
-	}
-	b.mu.Unlock()
-	for _, r := range cands {
-		if _, err := os.Lstat(r); !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+		h := b.rootOf[r]
+		if h == nil || h.hk.dir != r || h.closing || !deletePending(h.h) {
 			continue
 		}
-		b.mu.Lock()
-		if h := own(r); h != nil {
-			// failLocked clears bt.h, so process opens handles again
-			// for the batch's roots still there (attach keeps the ones
-			// that have one).
-			bt = b.failLocked(h, bt)
-		}
-		b.mu.Unlock()
+		// failLocked clears bt.h, so process opens handles again for the
+		// batch's roots still there (attach keeps the ones that have
+		// one).
+		bt = b.failLocked(h, bt)
 	}
 	return bt
+}
+
+// deletePending reports whether the file or directory open as h is being
+// deleted (FILE_STANDARD_INFO.DeletePending, which needs no access
+// rights).
+func deletePending(h syscall.Handle) bool {
+	var info fileStandardInfo
+	ok, _, _ := procGetFileInformationByHandleEx.Call(uintptr(h), fileStandardInfoClass,
+		uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
+	return ok != 0 && info.deletePending != 0
 }
 
 // isRoot reports whether p is a root of the scanner. It is called with

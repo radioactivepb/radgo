@@ -69,7 +69,7 @@ the rest.
 
 | Area | Packages | Start here when |
 |---|---|---|
-| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/updateprompt`, `widget/inspect`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/updateprompt`, `widget/inspect`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
@@ -101,7 +101,7 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** `platform/darwin` and `platform/wayland/staging` are the only Experimental packages: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 0.2.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** `platform/darwin`, `platform/wayland/staging` and `widget/lspedit` (new in 0.3) are the only Experimental packages: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 0.2.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -113,6 +113,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
+| `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, completion with imports, hover text, signature help, go to definition, find references, rename, formatting and quick fixes. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
 | `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
 | `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. Windows and macOS return `ErrUnavailable` for now. |
 | `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |

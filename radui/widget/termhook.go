@@ -8,10 +8,17 @@ import (
 )
 
 // The hooks package widget/terminal uses (radgo #43): the shared scroll
-// bar, and FindBar targets registered from outside this package.
+// bar, the scale a Root paints at, and FindBar targets registered from
+// outside this package.
 func init() {
 	termhook.NewScrollBar = func(owner any) termhook.ScrollBar {
 		return &hookScroll{s: scrollState{owner: owner.(*Base), v: true}}
+	}
+	termhook.Scale = func(root any) float64 {
+		if r, ok := root.(*Root); ok && r != nil && r.host != nil {
+			return r.scale()
+		}
+		return 1
 	}
 }
 

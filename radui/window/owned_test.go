@@ -150,6 +150,32 @@ func TestModalHeldInputForgotten(t *testing.T) {
 	}
 }
 
+// TestModalIMECommit checks that a composition shown to the app before
+// a modal window opened still ends (X11 commits it when the owner loses
+// the focus), while its updates and new compositions are held back
+// (hunt C-2).
+func TestModalIMECommit(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	a.push(IMEEvent{Window: owner, Preedit: "ka", CursorBegin: 2, CursorEnd: 2})
+	if n := len(pollAll(a)); n != 1 {
+		t.Fatalf("before the dialog: %d events, want 1", n)
+	}
+	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
+		t.Fatal(err)
+	}
+	commit := IMEEvent{Window: owner, Commit: "か", CursorBegin: -1, CursorEnd: -1}
+	a.push(IMEEvent{Window: owner, Preedit: "kan", CursorBegin: 3, CursorEnd: 3}) // an update: held
+	a.push(commit)                                                                // the end: passes
+	a.push(IMEEvent{Window: owner, Commit: "x"})                                  // no composition shown: held
+	a.push(IMEEvent{Window: owner, Preedit: "s"})                                 // a new one: held
+	a.push(IMEEvent{Window: owner})                                               // its end: held
+	got := pollAll(a)
+	if len(got) != 1 || !reflect.DeepEqual(got[0], commit) {
+		t.Errorf("got %#v, want only %#v", got, commit)
+	}
+}
+
 // TestModalInputFilter checks that a modal window holds back the
 // owner's input and its popups', lets the ends of earlier presses
 // through, and raises the modal window on a press.

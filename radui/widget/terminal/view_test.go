@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -505,5 +506,42 @@ func TestOutputWriteOrder(t *testing.T) {
 	}
 	if o.Following() {
 		t.Fatal("Shift+wheel did not scroll")
+	}
+}
+
+// TestViewZoomSameGrid checks that a zoom that changes the cells'
+// device pixels but not the columns and rows still tells the program
+// the new pixel sizes (in-band resize report). Under loose constraints
+// a View measures 20 columns by 4 rows at any zoom.
+func TestViewZoomSameGrid(t *testing.T) {
+	v := NewView(nil)
+	v.Grow = 0
+	th, _ := widgettest.Theme(widget.Dark)
+	h := widgettest.New(t, widget.Row(widget.Column(v, widget.NewSpacer()), widget.NewSpacer()),
+		&widgettest.Options{Width: 800, Height: 600, Theme: th})
+	p := newPipeRW()
+	v.Attach(p)
+	t.Cleanup(func() { v.Close() })
+	h.Frame()
+	c := v.c
+	cols, rows := c.cols, c.rows
+	feed(t, h, p, v, "\x1b[?2048h")
+	report := func() string {
+		return fmt.Sprintf("\x1b[48;%d;%d;%d;%dt", rows, cols, rows*c.cellPx[1], cols*c.cellPx[0])
+	}
+	if want, got := report(), p.take(t, len(report())); got != want {
+		t.Fatalf("report on 2048h %q, want %q", got, want)
+	}
+	px1 := c.cellPx
+	h.Root().SetUIScale(2)
+	h.Frame()
+	if c.cols != cols || c.rows != rows {
+		t.Fatalf("grid %dx%d at zoom 2, want %dx%d", c.cols, c.rows, cols, rows)
+	}
+	if c.cellPx == px1 {
+		t.Fatalf("cell pixels %v unchanged at zoom 2", c.cellPx)
+	}
+	if want, got := report(), p.take(t, len(report())); got != want {
+		t.Errorf("report at zoom 2 %q, want %q", got, want)
 	}
 }

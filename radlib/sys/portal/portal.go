@@ -30,6 +30,12 @@ var (
 	// ErrClosed is returned by calls on a closed Portal, and by calls in
 	// progress when Close runs.
 	ErrClosed = errors.New("portal: closed")
+	// ErrFailed is returned when the portal ends a request with response
+	// code 2 ("ended in some other way"), or with a code the portal
+	// documentation does not define. Desktops answer that way when they
+	// refuse a request, for example a screenshot the user did not
+	// allow, as well as when the request fails.
+	ErrFailed = errors.New("portal: request refused or failed")
 )
 
 // Error is a D-Bus error the portal answered with.
@@ -272,7 +278,7 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 		case 1:
 			return nil, ErrCancelled
 		}
-		return nil, errors.New("portal: request failed")
+		return nil, ErrFailed
 	case <-ctx.Done():
 		forget()
 		p.bus.CallNoReply(busName, handle, ifRequest, "Close", "")

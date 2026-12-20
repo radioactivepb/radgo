@@ -1,5 +1,7 @@
 # radui-go
 
+Versions: radgo 0.2.x = RadLib/RadUI 2.0.x; see ../MIGRATING.md.
+
 **RadUI** is a Go UI toolkit built on [RadLib](https://git.radon.win/radon/radlib-go), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
 
 **Promises**

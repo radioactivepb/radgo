@@ -7,7 +7,7 @@ Read in this order:
 2. [DECISIONS.md](DECISIONS.md): Josh's standing rules first, then every decision, dated.
 3. [PLAN.md](PLAN.md): the open work by version.
 4. [TEAM.md](TEAM.md): roles.
-5. The Forgejo issues and milestones of radon/radgo: the to-do tracker. [docs/issue-map.md](docs/issue-map.md) maps old issue numbers to radgo issues.
+5. The Forgejo issues and milestones of radon/radgo: the to-do tracker. [docs/issue-map.md](docs/issue-map.md) maps each issue that was open at the cutover to its radgo number; closed issues stay in the old trackers.
 6. `archive/`, when you need history or the detail behind a fix.
 
 ## 1. What radgo is
@@ -72,7 +72,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### Other open items
 
-- The old radui bench job needed token write access to push results to its `bench-data` branch, and Josh had not granted it. Check how the radgo bench job stores its results before relying on it.
+- The bench job (`.forgejo/workflows/bench.yml`) keeps its baseline on a `bench-data` branch and needs the workflow token to have write access to push it. On the old repos Josh had not granted that yet; check it on radgo. If `bench-data` is gone, the next weekly run starts a new baseline.
 - Known gaps noted on the 0.3 issues: WinRT toasts, DocView pinch, X11 touch.
 - Reports still only in the project folder `/mnt/project-files/reviews/` and not in the repo: `deep-hunt-2026-12-18/`, `bug-dive-2026-12-18/`, `bughunt2-2.1-2026-12-19/`, `bughunt3-2.1-2026-12-19/`, `feature-dive-2026-12-18/`, `feature-runthrough-2026-12-18/`, `triage-2.1-2026-12-18/`, `secret-scan-2026-12-20/`. Archive them into `archive/reviews/` at the next handoff.
 
@@ -130,7 +130,7 @@ Run from the repo root; everything is one module.
 | `LICENSE`, `NOTICE`, `LICENSES/` | MIT; the Hunspell and libhyphen ports are MPL-2.0 per file. |
 | `testing/` | Smoke kits, runners (`testing/runners/README.md`), helpers and `reports/`. Moved from radlib-go `testing/`. |
 | `scripts/`, `.forgejo/` | Repo scripts (`scripts/radgo-rewrite.sh` rewrites old import paths) and CI. |
-| [docs/issue-map.md](docs/issue-map.md) | Old issue number to radgo issue number. |
+| [docs/issue-map.md](docs/issue-map.md) | Old issue number to radgo issue number, for the issues open at the cutover. |
 | `archive/` | Old plans and decision logs (`PLAN-*`, `DECISIONS-*`), old hand-offs (`handoff/radlib/`, `handoff/radui/`) and old reviews (`reviews/radlib/`, `reviews/radui/`). `reviews/radlib/archive-2026-12-18/` holds the 2.0 Fable and Opus hunt reports, the 2.1 reviews, worker notes and Josh's 1.3 and 2.0 smoke reports; its README.md lists the contents. On `v0.3` there is also the Dec 19 archive (2.1 feature review, Opus bug hunt, parked list), at `radlib/reviews/archive-2026-12-19/` until it is moved under `archive/reviews/radlib/`. |
 
 ## 8. RadLib and RadUI differences

@@ -1,8 +1,6 @@
 package terminal
 
 import (
-	"runtime"
-
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -88,9 +86,6 @@ func encodeKey(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, 
 		mods.Alt = false // Option types characters on macOS
 	}
 	text := typesText(code)
-	if text && runtime.GOOS == "windows" && mods.Ctrl && mods.Alt {
-		return nil, false // AltGr: Windows reports it as Ctrl+Alt; its TextEvent types the character
-	}
 	_, keypad := keypadSym[e.Key]
 	if text && !keypad && !mods.Ctrl && !mods.Alt && !mods.Super && m.KeyFlags&vt.KeyAllAsEscapes == 0 {
 		return nil, false // plain typing: the TextEvent has the layout's character

@@ -325,7 +325,7 @@ order), and shows layers above the content (menus, dialogs, tooltips).
 Menus, submenus, dropdown lists and tooltips open in popup windows, so
 they can extend past the window's edges and flip where the screen ends;
 `Root.NativePopups = false` draws them inside the window instead, as
-happens anyway where the platform has no popups (Windows, for now). A
+happens anyway where the platform has no popups. A
 press that opens a menu can drag to an item and release to pick it.
 A `MenuItem.Shortcut` such as `"Primary+S"` binds Command-S on macOS and
 Control-S elsewhere, and the menu shows it the platform's way ("⌘S",
@@ -815,15 +815,18 @@ useful under a headless compositor.
   clipboard, window states, dark mode and accent colour, and file
   dialogs work. Popups (menus, dropdown lists, tooltips) are native
   layered windows that may extend past the window; they are untested on
-  real Windows (issue #49). Drag and drop (OLE: files, text and web links,
-  in and out) is untested on real Windows (issue #52). Input methods
+  real Windows (issue #49). Drag and drop (OLE) takes and offers the
+  same types as the clipboard (files, links, text, HTML, PNG, RTF and
+  MIME-named formats) and shows Explorer's drag image; it is untested on
+  real Windows (issues #52, #36). Not yet: virtual files dropped from a
+  mail app or a zip folder, and a drag image for drags out. Input methods
   compose inline at the caret in windows that called `EnableTextInput`
   (IMM32, issue #50), untested on real Windows. There is no primary
   selection outside the app. Accessibility (UI Automation) is
-  experimental; with native popups (#49), pointing at an item of an
-  open menu (Narrator mouse mode, Inspect hover) does not find it and
-  each open popup shows as an extra empty window in the UIA tree, while
-  keyboard use of menus works. Content is redrawn during a live resize or move
+  experimental and has not met Narrator or NVDA yet
+  (a11y/NARRATOR_CHECKLIST.md); native popups are served from their own
+  windows (#36), checked against a fake UI Automation and a real UI
+  Automation client only. Content is redrawn during a live resize or move
   (the windows run on their own UI thread); this has not yet been run on
   real Windows. PLAN.md "Windows backend" has
   the plan.

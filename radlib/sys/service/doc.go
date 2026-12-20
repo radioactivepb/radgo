@@ -95,9 +95,23 @@
 // ErrNeedsElevation.
 //
 // macOS writes a launchd agent (~/Library/LaunchAgents, User) or daemon
-// (/Library/LaunchDaemons, System) and drives it with /bin/launchctl. Run
+// (/Library/LaunchDaemons, System, root:wheel 0644) and drives it with
+// /bin/launchctl, run by path with an argument list. Install only writes
+// the plist: launchd loads it at the next login or boot, or at Start,
+// which bootstraps the job into gui/<uid> (user/<uid> without a GUI
+// session) or system and kickstarts it. A job that is already loaded
+// keeps its old definition until Stop and Start. Stop unloads the job
+// (launchctl bootout), as a KeepAlive job that is only killed comes
+// straight back. launchd cannot restart on failure without also starting
+// the job at load, so a StartManual job is not restarted. Query reads
+// "launchctl list", which shows the jobs of the caller's own session:
+// for System scope it needs root (ErrNeedsElevation), and over ssh an
+// agent loaded in the GUI session may show as Stopped. As root, User scope
+// returns ErrUnsupported. stdout and stderr go to Config.LogPath. Run
 // handles signals only; launchd has no readiness protocol. Config.Listen
-// returns ErrUnsupported.
+// returns ErrUnsupported. macOS 13 and later show a "Background Items
+// Added" notice and list the job under Login Items, where the user can
+// switch it off; Start then fails with launchctl's message.
 //
 // Windows uses the Service Control Manager for System scope. User scope
 // returns ErrUnsupported: use sys/autostart. Install creates a

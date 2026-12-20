@@ -43,7 +43,11 @@ func socketsFrom(pidVar, fdsVar, namesVar string, pid int) ([]Socket, error) {
 	socks := make([]Socket, 0, n)
 	for i := 0; i < n; i++ {
 		fd := listenFDsStart + i
-		if _, _, e := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_SETFD, syscall.FD_CLOEXEC); e != 0 {
+		if e := setCloexec(fd); e != 0 {
+			// The rest must not leak into child processes either.
+			for j := fd + 1; j < listenFDsStart+n; j++ {
+				setCloexec(j)
+			}
 			for _, s := range socks {
 				s.File.Close()
 			}
@@ -56,4 +60,9 @@ func socketsFrom(pidVar, fdsVar, namesVar string, pid int) ([]Socket, error) {
 		socks = append(socks, Socket{Name: name, File: os.NewFile(uintptr(fd), name)})
 	}
 	return socks, nil
+}
+
+func setCloexec(fd int) syscall.Errno {
+	_, _, e := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_SETFD, syscall.FD_CLOEXEC)
+	return e
 }

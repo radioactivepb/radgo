@@ -89,3 +89,20 @@ func TestCheckPathSafe(t *testing.T) {
 		t.Errorf("link in a temp folder: %v", err)
 	}
 }
+
+func TestCheckDirSafe(t *testing.T) {
+	sys := systemProgram(t)
+	if err := checkWalk(filepath.Dir(sys), false, true); err != nil {
+		t.Errorf("checkWalk(%s, dir) = %v", filepath.Dir(sys), err)
+	}
+	if err := checkWalk(sys, false, true); err == nil {
+		t.Errorf("checkWalk(%s, dir) = nil for a file", sys)
+	}
+	tmp := t.TempDir()
+	if err := os.Chmod(tmp, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWalk(tmp, false, true); !errors.Is(err, ErrUnsafeExec) {
+		t.Errorf("checkWalk(%s, dir) = %v", tmp, err)
+	}
+}

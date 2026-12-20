@@ -23,13 +23,13 @@ type serviceStatusProcess struct {
 
 // serviceTableEntry is SERVICE_TABLE_ENTRYW.
 type serviceTableEntry struct {
-	ServiceName uintptr // *uint16
+	ServiceName *uint16
 	ServiceProc uintptr
 }
 
 // serviceDescription is SERVICE_DESCRIPTIONW.
 type serviceDescription struct {
-	Description uintptr // *uint16
+	Description *uint16
 }
 
 // scAction is SC_ACTION.
@@ -41,10 +41,10 @@ type scAction struct {
 // serviceFailureActions is SERVICE_FAILURE_ACTIONSW.
 type serviceFailureActions struct {
 	ResetPeriod uint32 // seconds
-	RebootMsg   uintptr
-	Command     uintptr
+	RebootMsg   *uint16
+	Command     *uint16
 	Actions     uint32
-	SAActions   uintptr // *scAction
+	SAActions   *scAction
 }
 
 // serviceFailureActionsFlag is SERVICE_FAILURE_ACTIONS_FLAG.

@@ -90,7 +90,8 @@ type Config struct {
 	// 2048 bytes, no control characters.
 	Description string
 	// Exec is the program and its first arguments. Empty means this
-	// executable (the AppImage inside an AppImage). Exec[0] must be an
+	// executable (for User scope, the AppImage inside an AppImage; a
+	// System service from an AppImage needs Exec set). Exec[0] must be an
 	// absolute path, and should be the program itself: the System scope
 	// check looks at Exec[0] only, not at a script an interpreter runs.
 	Exec []string
@@ -139,7 +140,10 @@ type Config struct {
 	// to, an absolute path. Empty means ~/Library/Logs/<Name>.log (User)
 	// or /Library/Logs/<Name>.log (System), or no log for a System
 	// service with an Account (launchd opens the file as that account,
-	// so give a path it can write). macOS only, ignored elsewhere.
+	// so give a path it can write). For a System service without an
+	// Account, launchd opens it as root, so its folder must pass the same
+	// check as the program (see AllowWritableExec). macOS only, ignored
+	// elsewhere.
 	LogPath string
 	// Systemd holds extra "Key=value" lines for the [Service] section,
 	// such as "WatchdogSec=30". Each is checked for line breaks and
@@ -154,12 +158,13 @@ type Config struct {
 	// elsewhere.
 	Systemd []string
 	// Launchd holds extra plist keys merged into the job ("Nice": 5).
-	// Keys the package sets itself, and Program and BundleProgram, are
-	// refused. macOS only, ignored elsewhere.
+	// Keys the package sets itself, Program, BundleProgram and
+	// RootDirectory are refused. macOS only, ignored elsewhere.
 	Launchd map[string]any
 	// AllowWritableExec turns off the System-scope check that the program
-	// and its folders can be changed only by root or administrators. For
-	// tests and development: it lets other users run code as root.
+	// and its folders (and on macOS the LogPath folder) can be changed
+	// only by root or administrators. For tests and development: it lets
+	// other users run code as root.
 	AllowWritableExec bool
 }
 

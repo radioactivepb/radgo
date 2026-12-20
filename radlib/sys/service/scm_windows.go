@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -59,14 +60,6 @@ func scmErr(op string, err error) error {
 }
 
 func utf16p(s string) (*uint16, error) { return syscall.UTF16PtrFromString(s) }
-
-func optp(s string) (uintptr, error) {
-	if s == "" {
-		return 0, nil
-	}
-	p, err := utf16p(s)
-	return uintptr(unsafe.Pointer(p)), err
-}
 
 type scHandle uintptr
 
@@ -202,8 +195,11 @@ func setDescription(s scHandle, desc string) error {
 	if err != nil {
 		return err
 	}
-	d := serviceDescription{Description: uintptr(unsafe.Pointer(dp))}
-	r, _, e := procChangeServiceConfig2.Call(uintptr(s), serviceConfigDescription, uintptr(unsafe.Pointer(&d)))
+	// Pointer fields, not uintptr: the SCM reads them during the call,
+	// so the GC must see them.
+	d := &serviceDescription{Description: dp}
+	r, _, e := procChangeServiceConfig2.Call(uintptr(s), serviceConfigDescription, uintptr(unsafe.Pointer(d)))
+	runtime.KeepAlive(d)
 	if r == 0 {
 		return scmErr("setting the description", e)
 	}
@@ -213,8 +209,8 @@ func setDescription(s scHandle, desc string) error {
 // setFailureActions makes the SCM restart the service after a failure,
 // including a stop with a non-zero exit code, or not at all.
 func setFailureActions(s scHandle, c *Config) error {
-	actions := [3]scAction{}
-	fa := serviceFailureActions{SAActions: uintptr(unsafe.Pointer(&actions[0]))} // Actions 0: delete
+	actions := new([3]scAction)
+	fa := &serviceFailureActions{SAActions: &actions[0]} // Actions 0: delete
 	flag := serviceFailureActionsFlag{}
 	if c.Restart != RestartNever {
 		delay := uint32(c.RestartDelay / time.Millisecond)
@@ -225,7 +221,9 @@ func setFailureActions(s scHandle, c *Config) error {
 		fa.Actions = uint32(len(actions))
 		flag.FailureActionsOnNonCrashFailures = 1
 	}
-	r, _, e := procChangeServiceConfig2.Call(uintptr(s), serviceConfigFailureActions, uintptr(unsafe.Pointer(&fa)))
+	r, _, e := procChangeServiceConfig2.Call(uintptr(s), serviceConfigFailureActions, uintptr(unsafe.Pointer(fa)))
+	runtime.KeepAlive(fa)
+	runtime.KeepAlive(actions)
 	if r == 0 {
 		return scmErr("setting failure actions", e)
 	}
@@ -240,7 +238,11 @@ func setFailureActions(s scHandle, c *Config) error {
 // unless another program registered it.
 func registerEventSource(name string) error {
 	key := eventLogKey + name
-	if regKeyExists(win32.HKEY_LOCAL_MACHINE, key) {
+	exists, err := regKeyExists(win32.HKEY_LOCAL_MACHINE, key)
+	if err != nil {
+		return nil // a key this package cannot read is not its own: leave it
+	}
+	if exists {
 		if _, err := regString(win32.HKEY_LOCAL_MACHINE, key, winMarkerValue); err != nil {
 			return nil // someone else's source: log through it, change nothing
 		}
@@ -610,11 +612,12 @@ func regSetValue(root win32.HKEY, key, name string, typ uint32, data []byte) err
 		return syscall.Errno(r)
 	}
 	defer procRegCloseKey.Call(uintptr(h))
-	var dp uintptr
+	var dp *byte
 	if len(data) > 0 {
-		dp = uintptr(unsafe.Pointer(&data[0]))
+		dp = &data[0]
 	}
-	r, _, _ = procRegSetValueExW.Call(uintptr(h), uintptr(unsafe.Pointer(np)), 0, uintptr(typ), dp, uintptr(len(data)))
+	r, _, _ = procRegSetValueExW.Call(uintptr(h), uintptr(unsafe.Pointer(np)), 0, uintptr(typ), uintptr(unsafe.Pointer(dp)), uintptr(len(data)))
+	runtime.KeepAlive(data)
 	if r != 0 {
 		return syscall.Errno(r)
 	}
@@ -660,19 +663,25 @@ func regDeleteValue(root win32.HKEY, key, name string) error {
 	return nil
 }
 
-func regKeyExists(root win32.HKEY, key string) bool {
+// regKeyExists reports whether key exists. Any failure other than "not
+// found" (such as a key whose ACL shuts out administrators) is an error,
+// so a caller does not treat someone else's key as absent.
+func regKeyExists(root win32.HKEY, key string) (bool, error) {
 	kp, err := utf16p(key)
 	if err != nil {
-		return false
+		return false, err
 	}
 	const keyQueryValue = 0x0001
 	var h win32.HKEY
 	r, _, _ := procRegOpenKeyExW.Call(uintptr(root), uintptr(unsafe.Pointer(kp)), 0, keyQueryValue|keyWow6464, uintptr(unsafe.Pointer(&h)))
-	if r != 0 {
-		return false
+	switch r {
+	case 0:
+		procRegCloseKey.Call(uintptr(h))
+		return true, nil
+	case errFileNotFound:
+		return false, nil
 	}
-	procRegCloseKey.Call(uintptr(h))
-	return true
+	return false, syscall.Errno(r)
 }
 
 func regDeleteTree(root win32.HKEY, key string) error {

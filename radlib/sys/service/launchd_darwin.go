@@ -162,6 +162,13 @@ func install(ctx context.Context, c *Config) error {
 		if err := checkExecSafe(c.Exec[0]); err != nil {
 			return err
 		}
+		// launchd opens a root daemon's log as root and follows links:
+		// a folder others can change would let them aim it at any file.
+		if c.LogPath != "" && c.Account == "" {
+			if err := checkDirSafe(filepath.Dir(c.LogPath)); err != nil {
+				return fmt.Errorf("service: LogPath: %w", err)
+			}
+		}
 	}
 	path, err := plistPath(c.Scope, c.Name)
 	if err != nil {

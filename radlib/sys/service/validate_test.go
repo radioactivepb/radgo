@@ -131,6 +131,7 @@ func TestValidate(t *testing.T) {
 		{"systemd stdout file", "linux", func(c *Config) { c.Systemd = []string{"StandardOutput=file:/etc/shadow"} }, "Systemd[0]"},
 		{"systemd stdout journal", "linux", func(c *Config) { c.Systemd = []string{"StandardOutput=journal+console"} }, ""},
 		{"launchd program", "linux", func(c *Config) { c.Launchd = map[string]any{"Program": "/tmp/x"} }, `Launchd["Program"]`},
+		{"launchd root", "darwin", func(c *Config) { c.Launchd = map[string]any{"RootDirectory": "/Users/a/jail"} }, `Launchd["RootDirectory"]`},
 		{"launchd empty key", "linux", func(c *Config) { c.Launchd = map[string]any{"": 1} }, `Launchd[""]`},
 	}
 	for _, tt := range tests {
@@ -181,11 +182,14 @@ func TestPrepareCopiesAndFills(t *testing.T) {
 func TestSelfExecutableAppImage(t *testing.T) {
 	t.Setenv("APPIMAGE", "/home/u/Apps/Sync.AppImage")
 	t.Setenv("APPDIR", "/tmp/.mount_x")
-	if p, _ := selfExecutable(); p != "/home/u/Apps/Sync.AppImage" {
+	if p, _ := selfExecutable(User); p != "/home/u/Apps/Sync.AppImage" {
 		t.Errorf("selfExecutable = %q", p)
 	}
+	if p, _ := selfExecutable(System); p == "/home/u/Apps/Sync.AppImage" {
+		t.Error("APPIMAGE used for System scope")
+	}
 	t.Setenv("APPDIR", "")
-	if p, _ := selfExecutable(); p == "/home/u/Apps/Sync.AppImage" {
+	if p, _ := selfExecutable(User); p == "/home/u/Apps/Sync.AppImage" {
 		t.Error("APPIMAGE used without APPDIR")
 	}
 }

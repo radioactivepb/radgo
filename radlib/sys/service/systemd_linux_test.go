@@ -300,7 +300,7 @@ func TestSystemdSocket(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "sock.socket")); !os.IsNotExist(err) {
 		t.Errorf("socket unit left: %v", err)
 	}
-	if got := f.takeCalls(); got != "StopUnit sock.socket, Disable sock.socket, Reload, Disable sock.service" {
+	if got := f.takeCalls(); got != "Reload, StopUnit sock.socket, Disable sock.socket, Disable sock.service" {
 		t.Errorf("reinstall calls: %s", got)
 	}
 	c.Listen = []Listen{{Network: "unix", Address: "/run/user/1/sock"}}

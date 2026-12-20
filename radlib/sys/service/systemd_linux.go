@@ -175,12 +175,14 @@ func install(ctx context.Context, c *Config) error {
 	} else if err := os.Remove(sockPath); err == nil {
 		hadSocket = true // a socket unit from an earlier Install
 	}
-	if hadSocket {
-		m.stopUnit(ctx, sock)
-		m.disable(ctx, sock)
-	}
 	if err := m.reload(ctx); err != nil {
 		return err
+	}
+	if hadSocket {
+		// After the reload, so the service no longer requires the
+		// socket and does not stop with it.
+		m.stopUnit(ctx, sock)
+		m.disable(ctx, sock)
 	}
 	var enable, disable []string
 	if c.Start == StartAuto {

@@ -126,17 +126,23 @@ func run(server, user, to, mode, mech string, verbose bool) error {
 // password reads the password without echo from a terminal, else as the
 // first line of stdin.
 func password() (string, error) {
+	var pw string
 	if term.IsTerminal(os.Stdin) {
 		fmt.Fprint(os.Stderr, "Password: ")
 		b, err := term.ReadPassword(os.Stdin)
 		fmt.Fprintln(os.Stderr)
-		return string(b), err
+		if err != nil {
+			return "", err
+		}
+		pw = string(b)
+	} else {
+		l, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		pw = strings.TrimRight(l, "\r\n")
 	}
-	l, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil && l == "" {
-		return "", errors.New("no password on stdin")
+	if pw == "" {
+		return "", errors.New("no password given")
 	}
-	return strings.TrimRight(l, "\r\n"), nil
+	return pw, nil
 }
 
 // square returns a size×size PNG of one colour.

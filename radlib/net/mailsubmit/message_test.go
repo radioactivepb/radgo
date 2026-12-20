@@ -2,6 +2,7 @@ package mailsubmit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/mail"
@@ -184,5 +185,36 @@ func TestSendMessagePartError(t *testing.T) {
 func TestSendMailDialError(t *testing.T) {
 	if err := SendMail(ctxT(t), "", nil, testMessage()); !errors.Is(err, ErrInvalidArg) {
 		t.Errorf("SendMail: %v", err)
+	}
+}
+
+// stuckReader blocks until its channel closes.
+type stuckReader chan struct{}
+
+func (s stuckReader) Read([]byte) (int, error) { <-s; return 0, io.EOF }
+func (s stuckReader) Close() error             { return nil }
+
+func TestSendMessageStuckPart(t *testing.T) {
+	stuck := make(stuckReader)
+	defer close(stuck)
+	addr := serve(t, func(s *sconn) {
+		s.greet()
+		s.eof()
+	})
+	ctx := ctxT(t)
+	c, err := Dial(ctx, addr, &Options{TLS: NoTLS})
+	must(t, err)
+	defer c.Close()
+	m := &mailmsg.Message{
+		From:        &mail.Address{Address: "a@example.com"},
+		To:          []*mail.Address{{Address: "b@example.com"}},
+		Attachments: []*mailmsg.Part{{Filename: "x", Open: func() (io.ReadCloser, error) { return stuck, nil }}},
+	}
+	sctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	errIs(t, c.SendMessage(sctx, m), context.DeadlineExceeded)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("SendMessage took %v", d)
 	}
 }

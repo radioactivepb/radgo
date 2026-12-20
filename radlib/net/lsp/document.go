@@ -194,7 +194,7 @@ func spanOf(t *docsync.Text, r Range) Span {
 // Pending is a request a Document made, queued in order after the
 // document's earlier changes. Its methods are safe for concurrent use.
 type Pending[T any] struct {
-	version int32
+	version atomic.Int32
 	done    chan struct{}
 	once    sync.Once
 	res     T
@@ -203,7 +203,9 @@ type Pending[T any] struct {
 }
 
 func newPending[T any](v int32) *Pending[T] {
-	return &Pending[T]{version: v, done: make(chan struct{}), cancel: func() {}}
+	p := &Pending[T]{done: make(chan struct{}), cancel: func() {}}
+	p.version.Store(v)
+	return p
 }
 
 // failed returns a Pending that is already done with err.
@@ -243,19 +245,25 @@ func (p *Pending[T]) Cancel() {
 	p.finish(*new(T), ErrCancelled)
 }
 
-// Version returns the document version the request was made at: the
-// Spans of its answer are byte offsets in that version's text.
-func (p *Pending[T]) Version() int32 { return p.version }
+// Version returns the document version whose text the answer's Spans
+// refer to. It is the version the request was made at, unless the
+// server had already been sent a newer text when the request went out
+// (the client sends whole texts to a server that falls behind or wants
+// them): then the request's offsets were moved to that text, as a
+// buffer.Mark with bias After moves, and Version is the newer version.
+// Read it once Done is closed.
+func (p *Pending[T]) Version() int32 { return p.version.Load() }
 
 // request queues a request about the document at its current version.
-// params is sent as is; decode turns the raw answer into a T, given the
-// text of the request's version.
-func request[T any](d *Document, method string, params any, decode func(raw json.RawMessage, t *docsync.Text) (T, error)) *Pending[T] {
+// params builds the request's parameters on the writer goroutine; its
+// argument at turns a byte offset in the text of the request's version
+// into a position in the text the server has. decode turns the raw
+// answer into a T, given the text that answer's positions refer to.
+func request[T any](d *Document, method string, params func(at func(off int) Position) any, decode func(raw json.RawMessage, t *docsync.Text) (T, error)) *Pending[T] {
 	v := d.sync.Version()
 	if d.closed.Load() {
 		return failed[T](v, ErrClosed)
 	}
-	t, _ := d.textAt(v)
 	c := d.c
 	ctx, cancel := context.WithCancel(c.baseCtx)
 	p := newPending[T](v)
@@ -265,14 +273,34 @@ func request[T any](d *Document, method string, params any, decode func(raw json
 			p.finish(*new(T), ErrCancelled)
 			return
 		}
-		if !d.none && d.sync.Sent() != v {
-			// The changes were folded into a newer text (a server that
-			// fell behind): positions no longer fit.
+		w := v
+		if !d.none {
+			// Usually v; newer when changes were folded into a whole text.
+			w = max(v, d.sync.Sent())
+		}
+		t, ok := d.textAt(w)
+		lost := !ok
+		at := func(off int) Position {
+			if w != v {
+				var ok bool
+				if off, ok = d.sync.MapOffsetTo(v, w, off, buffer.After); !ok {
+					lost = true
+				}
+			}
+			if t == nil {
+				return Position{}
+			}
+			return Position(t.Pos(off))
+		}
+		ps := params(at)
+		if lost {
+			// The text the offsets refer to is no longer kept.
 			p.finish(*new(T), ErrContentModified)
 			return
 		}
+		p.version.Store(w)
 		var raw json.RawMessage
-		jp, err := conn.Start(ctx, method, params, &raw)
+		jp, err := conn.Start(ctx, method, ps, &raw)
 		if err != nil {
 			cancel()
 			p.finish(*new(T), mapErr(err))
@@ -301,17 +329,16 @@ func request[T any](d *Document, method string, params any, decode func(raw json
 	return p
 }
 
-// position returns the document position of byte offset off in the
-// current text, for a request.
-func (d *Document) position(off int) (Position, *docsync.Text) {
-	t, _ := d.textAt(d.sync.Version())
-	return Position(t.Pos(off)), t
-}
-
-// docParams is TextDocumentPositionParams for off.
-func (d *Document) docParams(off int) map[string]any {
-	p, _ := d.position(off)
-	return map[string]any{"textDocument": map[string]any{"uri": d.uri}, "position": p}
+// posParams returns a params function for TextDocumentPositionParams at
+// byte offset off, plus the given extra fields.
+func (d *Document) posParams(off int, extra map[string]any) func(at func(int) Position) any {
+	return func(at func(int) Position) any {
+		p := map[string]any{"textDocument": map[string]any{"uri": d.uri}, "position": at(off)}
+		for k, v := range extra {
+			p[k] = v
+		}
+		return p
+	}
 }
 
 // docDiagnostics hands diagnostics to an open document; it reports

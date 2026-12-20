@@ -631,7 +631,7 @@ References asks for the references to the symbol at off (textDocument/references
 func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionItem]
 ```
 
-ResolveCompletion asks for the rest of an item (completionItem/resolve), such as its documentation and additionalTextEdits (an import). When the server does not resolve items, the item comes back as it is. Spans refer to the version the resolve was asked at.
+ResolveCompletion asks for the rest of an item (completionItem/resolve), such as its documentation and additionalTextEdits (an import). The answer is a new item: it keeps the original's TextEdit, InsertText, InsertTextFormat and Span, which refer to the text of the completion request, and its AdditionalTextEdits' ranges refer to the text of the Pending's Version. When the server does not resolve items, a copy of the item comes back as it is. it is not used after the call returns.
 
 <a name="Document.Saved"></a>
 ### func (\*Document) Saved
@@ -978,7 +978,7 @@ Done returns a channel that is closed when Wait would not block.
 func (p *Pending[T]) Version() int32
 ```
 
-Version returns the document version the request was made at: the Spans of its answer are byte offsets in that version's text.
+Version returns the document version whose text the answer's Spans refer to. It is the version the request was made at, unless the server had already been sent a newer text when the request went out (the client sends whole texts to a server that falls behind or wants them): then the request's offsets were moved to that text, as a buffer.Mark with bias After moves, and Version is the newer version. Read it once Done is closed.
 
 <a name="Pending[T].Wait"></a>
 ### func (\*Pending[T]) Wait

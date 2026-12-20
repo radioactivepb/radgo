@@ -202,6 +202,19 @@ func runModel(t *testing.T, seed, stream uint64) {
 			if ok && got != m.m.Offset() {
 				t.Fatalf("seed %d: MapOffset(%d, %d) = %d, mark at %d", seed, m.version, m.off, got, m.m.Offset())
 			}
+			if !ok {
+				continue
+			}
+			// Mapping through a version in between gives the same offset.
+			mid := m.version + (d.Version()-m.version)/2
+			o1, ok1 := d.MapOffsetTo(m.version, mid, m.off, m.m.Bias())
+			o2, ok2 := d.MapOffset(mid, o1, m.m.Bias())
+			if !ok1 || !ok2 || o2 != got {
+				t.Fatalf("seed %d: MapOffsetTo(%d, %d, %d) = %d %v, then %d %v; want %d", seed, m.version, mid, m.off, o1, ok1, o2, ok2, got)
+			}
+			if _, ok := d.MapOffsetTo(m.version, m.version-1, m.off, m.m.Bias()); ok {
+				t.Fatalf("seed %d: MapOffsetTo backwards is ok", seed)
+			}
 		}
 	}
 }

@@ -30,9 +30,7 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 	if !d.c.caps.Completion {
 		return unsupported[*CompletionList](d, "completion")
 	}
-	p := d.docParams(off)
-	p["context"] = cc
-	return request(d, "textDocument/completion", p, func(raw json.RawMessage, t *docsync.Text) (*CompletionList, error) {
+	return request(d, "textDocument/completion", d.posParams(off, map[string]any{"context": cc}), func(raw json.RawMessage, t *docsync.Text) (*CompletionList, error) {
 		var l CompletionList
 		var items []json.RawMessage
 		if json.Unmarshal(raw, &items) != nil {
@@ -102,17 +100,25 @@ func (it *CompletionItem) span(t *docsync.Text) {
 }
 
 // ResolveCompletion asks for the rest of an item (completionItem/resolve),
-// such as its documentation and additionalTextEdits (an import). When the
-// server does not resolve items, the item comes back as it is. Spans
-// refer to the version the resolve was asked at.
+// such as its documentation and additionalTextEdits (an import). The
+// answer is a new item: it keeps the original's TextEdit, InsertText,
+// InsertTextFormat and Span, which refer to the text of the completion
+// request, and its AdditionalTextEdits' ranges refer to the text of the
+// Pending's Version. When the server does not resolve items, a copy of
+// the item comes back as it is. it is not used after the call returns.
 func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionItem] {
+	orig := *it
 	if !d.c.caps.CompletionResolve {
 		p := newPending[*CompletionItem](d.Version())
-		cp := *it
-		p.finish(&cp, nil)
+		p.finish(&orig, nil)
 		return p
 	}
-	return request(d, "completionItem/resolve", it, func(raw json.RawMessage, t *docsync.Text) (*CompletionItem, error) {
+	body, err := json.Marshal(orig)
+	if err != nil {
+		return failed[*CompletionItem](d.Version(), err)
+	}
+	params := func(func(int) Position) any { return json.RawMessage(body) }
+	return request(d, "completionItem/resolve", params, func(raw json.RawMessage, t *docsync.Text) (*CompletionItem, error) {
 		var r CompletionItem
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err
@@ -120,7 +126,8 @@ func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionIte
 		if err := d.tooMany(len(r.AdditionalTextEdits)); err != nil {
 			return nil, err
 		}
-		r.span(t)
+		r.TextEdit, r.Span, r.HasSpan = orig.TextEdit, orig.Span, orig.HasSpan
+		r.InsertText, r.InsertTextFormat = orig.InsertText, orig.InsertTextFormat
 		return &r, nil
 	})
 }
@@ -131,7 +138,7 @@ func (d *Document) Hover(off int) *Pending[*Hover] {
 	if !d.c.caps.Hover {
 		return unsupported[*Hover](d, "hover")
 	}
-	return request(d, "textDocument/hover", d.docParams(off), func(raw json.RawMessage, t *docsync.Text) (*Hover, error) {
+	return request(d, "textDocument/hover", d.posParams(off, nil), func(raw json.RawMessage, t *docsync.Text) (*Hover, error) {
 		var h Hover
 		if err := json.Unmarshal(raw, &h); err != nil {
 			return nil, err
@@ -152,9 +159,7 @@ func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*Sig
 	if !d.c.caps.SignatureHelp {
 		return unsupported[*SignatureHelp](d, "signature help")
 	}
-	p := d.docParams(off)
-	p["context"] = sc
-	return request(d, "textDocument/signatureHelp", p, func(raw json.RawMessage, _ *docsync.Text) (*SignatureHelp, error) {
+	return request(d, "textDocument/signatureHelp", d.posParams(off, map[string]any{"context": sc}), func(raw json.RawMessage, _ *docsync.Text) (*SignatureHelp, error) {
 		var h SignatureHelp
 		if err := json.Unmarshal(raw, &h); err != nil {
 			return nil, err
@@ -174,36 +179,35 @@ func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*Sig
 // (textDocument/definition). Declaration, TypeDefinition and
 // Implementation ask the matching questions.
 func (d *Document) Definition(off int) *Pending[[]Location] {
-	return d.locations("textDocument/definition", d.c.caps.Definition, "definition", d.docParams(off))
+	return d.locations("textDocument/definition", d.c.caps.Definition, "definition", d.posParams(off, nil))
 }
 
 // Declaration asks where the symbol at off is declared.
 func (d *Document) Declaration(off int) *Pending[[]Location] {
-	return d.locations("textDocument/declaration", d.c.caps.Declaration, "declaration", d.docParams(off))
+	return d.locations("textDocument/declaration", d.c.caps.Declaration, "declaration", d.posParams(off, nil))
 }
 
 // TypeDefinition asks where the type of the symbol at off is defined.
 func (d *Document) TypeDefinition(off int) *Pending[[]Location] {
-	return d.locations("textDocument/typeDefinition", d.c.caps.TypeDefinition, "type definition", d.docParams(off))
+	return d.locations("textDocument/typeDefinition", d.c.caps.TypeDefinition, "type definition", d.posParams(off, nil))
 }
 
 // Implementation asks where the interface or method at off is
 // implemented.
 func (d *Document) Implementation(off int) *Pending[[]Location] {
-	return d.locations("textDocument/implementation", d.c.caps.Implementation, "implementation", d.docParams(off))
+	return d.locations("textDocument/implementation", d.c.caps.Implementation, "implementation", d.posParams(off, nil))
 }
 
 // References asks for the references to the symbol at off
 // (textDocument/references); withDecl includes its declaration.
 func (d *Document) References(off int, withDecl bool) *Pending[[]Location] {
-	p := d.docParams(off)
-	p["context"] = map[string]bool{"includeDeclaration": withDecl}
+	p := d.posParams(off, map[string]any{"context": map[string]bool{"includeDeclaration": withDecl}})
 	return d.locations("textDocument/references", d.c.caps.References, "references", p)
 }
 
 // locations runs a request whose answer is Location, Location[] or
 // LocationLink[]. Locations in this document get Spans.
-func (d *Document) locations(method string, ok bool, what string, params map[string]any) *Pending[[]Location] {
+func (d *Document) locations(method string, ok bool, what string, params func(func(int) Position) any) *Pending[[]Location] {
 	if !ok {
 		return unsupported[[]Location](d, what)
 	}

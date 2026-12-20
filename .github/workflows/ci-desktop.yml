@@ -280,8 +280,10 @@ jobs:
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test(UIAGateA0|UIAAdapterE2E|Win[A-Za-z0-9]*E2E)$' \
             ./radui/window ./radui/a11y ./radui/widget > "$RUNNER_TEMP/e2e.json" || rc=$?
-          { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }   # build errors
-          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } | jq -rj 'select(.Action=="output") | .Output' | tr -d '\r'
+          # The test output and build errors (build-output events), as -v shows them.
+          { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
+          { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
+            jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output' | tr -d '\r'
           scripts/gotest-summary.sh "$RUNNER_TEMP/e2e.json" "${{ matrix.name }} e2e" | tee -a "$GITHUB_STEP_SUMMARY"
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u

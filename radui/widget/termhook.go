@@ -1,0 +1,67 @@
+package widget
+
+import (
+	"regexp"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
+)
+
+// The hooks package widget/terminal uses (radgo #43): the shared scroll
+// bar, and FindBar targets registered from outside this package.
+func init() {
+	termhook.NewScrollBar = func(owner any) termhook.ScrollBar {
+		return &hookScroll{s: scrollState{owner: owner.(*Base), v: true}}
+	}
+}
+
+// hookScroll is a termhook.ScrollBar over a vertical scrollState.
+type hookScroll struct{ s scrollState }
+
+func (h *hookScroll) SetSizes(content, view float64) {
+	h.s.content = Size{W: 0, H: max(content, 0)}
+	h.s.view = Size{W: 0, H: max(view, 0)}
+	h.s.clampNow()
+}
+func (h *hookScroll) Offset() float64          { return h.s.off.Y }
+func (h *hookScroll) Max() float64             { return h.s.max().Y }
+func (h *hookScroll) SetOffset(y float64) bool { return h.s.setOffset(gfx.Point{Y: y}) }
+func (h *hookScroll) ScrollBy(dy float64, smooth bool) bool {
+	return h.s.scrollBy(gfx.Point{Y: dy}, smooth)
+}
+func (h *hookScroll) Event(e any) bool {
+	pe, ok := e.(*PointerEvent)
+	return ok && h.s.event(pe)
+}
+func (h *hookScroll) Over(x, y float64) bool { return h.s.barAt(gfx.Point{X: x, Y: y}) != 0 }
+func (h *hookScroll) Paint(p any)            { h.s.paintBars(p.(*Painter)) }
+func (h *hookScroll) OnScroll(f func())      { h.s.onScroll = f }
+
+// hookFind is the findTarget of a registered termhook.FindTarget. Such
+// targets are read only.
+type hookFind struct{ t termhook.FindTarget }
+
+func (h hookFind) lines(from int, f func(int, []byte) bool) { h.t.Lines(from, f) }
+func (h hookFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
+	return findInLines(h, re, from, back)
+}
+func (h hookFind) length() int                           { return h.t.Length() }
+func (h hookFind) text(a, b int) string                  { return h.t.Text(a, b) }
+func (h hookFind) selection() (int, int)                 { return h.t.Selection() }
+func (h hookFind) show(s, e int)                         { h.t.Show(s, e) }
+func (h hookFind) editable() bool                        { return false }
+func (h hookFind) replace(int, int, string) bool         { return false }
+func (h hookFind) replaceAll(*regexp.Regexp, string) int { return 0 }
+func (h hookFind) mark(re *regexp.Regexp, cur [2]int)    { h.t.Mark(re, cur) }
+func (h hookFind) watch(f func()) func()                 { return h.t.Watch(f) }
+func (h hookFind) widget() Widget                        { w, _ := h.t.Widget().(Widget); return w }
+
+// hookTarget returns the registered target for w, if any.
+func hookTarget(w Widget) findTarget {
+	for _, f := range termhook.FindTargets {
+		if t, ok := f(w); ok && t != nil {
+			return hookFind{t}
+		}
+	}
+	return nil
+}

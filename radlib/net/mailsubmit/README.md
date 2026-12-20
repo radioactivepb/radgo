@@ -181,7 +181,7 @@ var (
 <a name="Client"></a>
 ## type Client
 
-Client is a connection to a submission server, ready to send. Its methods may be called from any goroutine but run one at a time. After a network error, a malformed reply, or a ctx that ended in the middle of a command, the Client is unusable and every call returns that error. A refused command (\*ReplyError, \*RecipientError) or a refused argument (ErrInvalidArg) leaves it usable. Close may be called at any time from any goroutine; a call in progress then returns ErrClosed.
+Client is a connection to a submission server, ready to send. Its methods may be called from any goroutine but run one at a time. After a network error, a malformed reply, or a ctx that ended in the middle of a command, the Client is unusable and every call returns that error. A refused command (\*ReplyError, \*RecipientError) or a refused argument (ErrInvalidArg) leaves it usable. Close may be called at any time from any goroutine; a call waiting on the network then returns ErrClosed.
 
 ```go
 type Client struct {
@@ -205,7 +205,7 @@ Dial connects to the submission server at addr ("host:port", or "host" for Defau
 func (c *Client) Close() error
 ```
 
-Close closes the connection at once, without QUIT. It may be called at any time from any goroutine; a call in progress returns ErrClosed. Calls after the first return nil.
+Close closes the connection at once, without QUIT. It may be called at any time from any goroutine; a call waiting on the network returns ErrClosed. Calls after the first return nil.
 
 <a name="Client.Extension"></a>
 ### func (\*Client) Extension
@@ -266,6 +266,8 @@ Send is all or nothing: if the server refuses the sender, the transaction ends w
 The message's line ends are made CRLF (a bare LF or CR becomes CRLF, so no line can end the data early) and lines starting with "." are doubled (dot\-stuffing). A line over 998 bytes fails with ErrLineTooLong, and an error reading msg is returned wrapped; both close the connection in the middle of the data, so the server delivers nothing, and the Client is unusable afterwards. A message the server refuses after the data is a \*ReplyError for "DATA".
 
 Addresses with a control character, space, '\<' or '\>', and a non\-ASCII local part without opt.UTF8, fail with ErrInvalidArg before anything is sent.
+
+msg is read on the calling goroutine. ctx and Close stop a Send that waits on the network, but not one blocked in msg's Read: give a reader that returns when ctx ends.
 
 <a name="Client.TLSConnectionState"></a>
 ### func (\*Client) TLSConnectionState

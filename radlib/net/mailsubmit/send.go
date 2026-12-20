@@ -60,6 +60,10 @@ const pipelineBatch = 64
 // Addresses with a control character, space, '<' or '>', and a
 // non-ASCII local part without opt.UTF8, fail with ErrInvalidArg before
 // anything is sent.
+//
+// msg is read on the calling goroutine. ctx and Close stop a Send that
+// waits on the network, but not one blocked in msg's Read: give a reader
+// that returns when ctx ends.
 func (c *Client) Send(ctx context.Context, from string, to []string, msg io.Reader, opt *SendOptions) error {
 	var o SendOptions
 	if opt != nil {
@@ -85,7 +89,7 @@ func (c *Client) Send(ctx context.Context, from string, to []string, msg io.Read
 	if err != nil {
 		return err
 	}
-	err = c.send1(from, to, rcpts, msg, &o)
+	err = c.send1(ctx, from, to, rcpts, msg, &o)
 	end(&err)
 	return err
 }
@@ -132,7 +136,7 @@ func isASCII(s string) bool {
 }
 
 // send1 runs one transaction. Called with c.mu held.
-func (c *Client) send1(from string, to, rcpts []string, msg io.Reader, o *SendOptions) error {
+func (c *Client) send1(ctx context.Context, from string, to, rcpts []string, msg io.Reader, o *SendOptions) error {
 	mail := "MAIL FROM:<" + from + ">"
 	if o.UTF8 {
 		if _, ok := c.ext["SMTPUTF8"]; !ok {
@@ -191,13 +195,15 @@ func (c *Client) send1(from string, to, rcpts []string, msg io.Reader, o *SendOp
 	bw := bufio.NewWriterSize(c.conn, 8192)
 	dw := &dotWriter{w: bw, bol: true}
 	if _, err := io.Copy(dw, msg); err != nil {
-		if errors.Is(err, ErrLineTooLong) || dw.werr != nil {
-			return err
+		if !errors.Is(err, ErrLineTooLong) && dw.werr == nil {
+			err = fmt.Errorf("mailsubmit: reading the message: %w", err)
 		}
-		return fmt.Errorf("mailsubmit: reading the message: %w", err)
+		// The data cannot be ended without delivering a partial
+		// message: drop the connection, whatever the error wraps.
+		return c.failData(ctx, err)
 	}
 	if err := dw.Close(); err != nil {
-		return err
+		return c.failData(ctx, err)
 	}
 	r, err := c.readReply()
 	if err != nil {
@@ -207,6 +213,16 @@ func (c *Client) send1(from string, to, rcpts []string, msg io.Reader, o *SendOp
 		return r.err("DATA")
 	}
 	return nil
+}
+
+// failData makes the Client unusable after an error in the data and
+// returns it, or the ctx error when ctx ended.
+func (c *Client) failData(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); cerr != nil {
+		err = fmt.Errorf("mailsubmit: %w", cerr)
+	}
+	c.fail(err)
+	return err
 }
 
 // commands sends cmds and returns their replies: all at once in batches
@@ -248,11 +264,14 @@ func (c *Client) commands(cmds []string) ([]reply, error) {
 	return replies, nil
 }
 
-// abort resets the transaction after a refusal and returns err, or the
-// error of RSET when the connection failed.
+// abort resets the transaction after a refusal and returns err. When
+// RSET fails (a server often closes after a refusal) the Client is
+// unusable, and the error joins the refusal and the failure, so callers
+// still see the refusal's code.
 func (c *Client) abort(err error) error {
 	if _, rerr := c.cmd("RSET"); rerr != nil {
-		return rerr
+		c.fail(rerr)
+		return errors.Join(err, rerr)
 	}
 	return err
 }

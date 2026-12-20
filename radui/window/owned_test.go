@@ -174,7 +174,7 @@ func TestModalInputFilter(t *testing.T) {
 		KeyEvent{Window: owner, Code: 31, Pressed: true},
 		KeyEvent{Window: owner, Code: 31}, // its press was held back
 		TextEvent{Window: owner, Text: "x"},
-		PointerEvent{Window: popup, Kind: PointerMove},
+		ScrollEvent{Window: popup, DY: 1},
 		ScrollEvent{Window: owner, DY: 1},
 		ButtonEvent{Window: popup, Button: ButtonRight, Pressed: true},
 		ButtonEvent{Window: popup, Button: ButtonRight},
@@ -284,5 +284,28 @@ func TestModalNestedAndModeless(t *testing.T) {
 	}
 	if n := len(d1.be.(*fakeWindow).activated); n != 0 {
 		t.Errorf("outer dialog activated %d times, want 0", n)
+	}
+}
+
+// TestModalHeldPressEndsOnPopup checks that a press on a window whose
+// release goes to its popup (an X11 menu grab) is not remembered: the
+// window's motion is held back once a modal window opens.
+func TestModalHeldPressEndsOnPopup(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	popup, _ := owner.NewPopup(PopupOptions{Width: 10, Height: 10})
+	a.push(ButtonEvent{Window: owner, Button: ButtonLeft, Pressed: true})
+	a.push(ButtonEvent{Window: popup, Button: ButtonLeft})
+	pollAll(a)
+	if owner.held.buttons != 0 {
+		t.Errorf("held buttons %b after the release on the popup", owner.held.buttons)
+	}
+	popup.Close()
+	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.push(PointerEvent{Window: owner, Kind: PointerMove})
+	if got := pollAll(a); len(got) != 0 {
+		t.Errorf("got %#v, want the motion held back", got)
 	}
 }

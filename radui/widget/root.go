@@ -2963,8 +2963,12 @@ func (r *Root) accessStamp() uint64 {
 	return s + 2 // never 0, which means "not sent"
 }
 
-// modalOpen reports whether a modal layer is showing.
+// modalOpen reports whether a modal layer or a dialog window
+// (ShowDialogWindow) is showing.
 func (r *Root) modalOpen() bool {
+	if len(r.dialogRoots) > 0 {
+		return true
+	}
 	for _, l := range r.layers {
 		if l.Modal {
 			return true

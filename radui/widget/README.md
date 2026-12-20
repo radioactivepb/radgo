@@ -15152,6 +15152,8 @@ Go runs fn on a new goroutine and returns its Task. The context fn gets is done 
 
 Callbacks run only while the Root's loop runs: once the window has closed and the loop stopped, they are not called, but fn is still cancelled and Done still closes when it returns. A goroutine is left behind only while fn ignores its context. A panic in fn is not recovered: like any goroutine's, it ends the program.
 
+On the Root of a dialog window (ShowDialogWindow), Go runs the task on the Root that showed the dialog, as for a dialog shown in the window: it outlives the dialog and is among that Root's Tasks.
+
 Call Go on the UI goroutine. A nil ctx means context.Background().
 
 <details><summary>Example</summary>

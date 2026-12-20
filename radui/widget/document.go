@@ -305,7 +305,7 @@ func (q *recentQueue) run() {
 // while a SaveAs's file dialog is open asks nothing and waits for that
 // save instead, as if the user had chosen Save.
 func (c *DocumentController) ConfirmClose(then func()) {
-	if c.pending && c.confirm != nil && (c.confirm.layer == nil || !c.root.hasLayer(c.confirm.layer)) {
+	if c.pending && c.confirm != nil && !c.confirm.showingIn(c.root) {
 		// The question went away unanswered (Root.Pop, say): the
 		// sequence it began is over, as if cancelled; ask again.
 		c.endPending(false)

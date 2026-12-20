@@ -251,13 +251,21 @@ func (s *rootSet) endIfQuitAsked() {
 	s.quit = true
 }
 
-// rootOf returns the Root of w's top-level window or, for a window no
-// Root owns (a dialog window), of the nearest window in its Owner chain
-// that one does.
+// rootOf returns the Root of w's top-level window or, for a dialog
+// window (ShowDialogWindow, nested ones too), of the Root that drives
+// it; nil for a window no Root drives, such as an owned window the app
+// opened itself.
 func (s *rootSet) rootOf(w *window.Window) *Root {
-	for o := w.Toplevel(); o != nil; o = o.Owner() {
+	t := w.Toplevel()
+	if r := s.byWin[t]; r != nil {
+		return r
+	}
+	for o := t.Owner(); o != nil; o = o.Owner() {
 		if r := s.byWin[o]; r != nil {
-			return r
+			if r.dialogRootFor(t) != nil {
+				return r
+			}
+			return nil // a window the app opened itself
 		}
 	}
 	return nil

@@ -161,7 +161,12 @@ jobs:
           go test "${args[@]}" ./... > "$RUNNER_TEMP/test.json"
       - name: summary
         if: always() && steps.test.outcome != 'skipped'
-        run: scripts/gotest-summary.sh "$RUNNER_TEMP/test.json" "${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          scripts/gotest-summary.sh "$RUNNER_TEMP/test.json" "${{ matrix.name }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          # One FAILED-TEST line per failure in the job log: scripts/ci-status.sh
+          # reads these, since artifact downloads need a host the lead may not reach.
+          { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | sort -u
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4

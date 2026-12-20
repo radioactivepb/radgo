@@ -219,8 +219,9 @@ func shuffledCJK(n int) []rune {
 }
 
 // Large classes compile in O(n log n): from n/8 to n code points the
-// compile time may grow at most as n^1.6 (testutil.CheckGrowth; growth,
-// not time, so a slow or busy machine does not fail it). Each built its
+// compile time may grow at most as n^1.6, or n^1.8 under -race (see
+// linearGrowth). testutil.CheckGrowth measures growth, not time, so a
+// slow or busy machine does not fail it. Each built its
 // ranges in O(n^2 log n) before (security R2: a 300 KB class took
 // 10.8 s, a 200 KB \q class 27.6 s), exponent 2 or more.
 func TestLargeClassCompileScales(t *testing.T) {
@@ -261,7 +262,7 @@ func TestLargeClassCompileScales(t *testing.T) {
 	full := build(n)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, n/8, n, 1.6, func(m int) func() {
+			testutil.CheckGrowth(t, n/8, n, linearGrowth(), func(m int) func() {
 				pat := c.pat(build(m), m)
 				if _, err := compile(pat, c.flags, c.onig); err != nil {
 					t.Fatal(err)

@@ -192,6 +192,22 @@ func TestLiteralCompareIsCharged(t *testing.T) {
 	}
 }
 
+// linearGrowth is the testutil.CheckGrowth bound for compile work that
+// is linear or n log n, from n to 8n: 1.6, or 1.8 under the race
+// detector. The race detector's cost grows with heap and stack size, and
+// on loaded CI runners linear compiles measured exponents up to 1.67
+// under -race, though they stay under 1.45 without it (#51). The fastest
+// of up to 15 runs is used, so this is not noise that more runs remove.
+// A quadratic regression still fails: with the first-set memo turned off
+// (R7), nested alternations measured 1.95 to 2.02 under -race and 2.04
+// to 2.07 without it.
+func linearGrowth() float64 {
+	if testutil.RaceEnabled {
+		return 1.8
+	}
+	return 1.6
+}
+
 // Compiling is linear in nesting depth (security R7: a right-nested
 // alternation 1900 deep took 1.5 s and 733 MB, as the first set of each
 // level was computed again at every level above it).
@@ -206,7 +222,7 @@ func TestNestedAlternationCompileScales(t *testing.T) {
 		{"lookahead", func(d int) string { return strings.Repeat("a|(?=", d) + "a" + strings.Repeat(")", d) }},
 	} {
 		t.Run(shape.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, 200, 1600, 1.6, func(d int) func() {
+			testutil.CheckGrowth(t, 200, 1600, linearGrowth(), func(d int) func() {
 				pat := shape.pat(d)
 				return func() {
 					if _, err := Compile(pat, ""); err != nil {

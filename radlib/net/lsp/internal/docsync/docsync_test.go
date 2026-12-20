@@ -1,0 +1,277 @@
+package docsync
+
+import (
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+)
+
+// server is a reference LSP server's copy of a document: UTF-16 text,
+// changed by content changes as the protocol says.
+type server struct{ text []uint16 }
+
+// encode is what a server receives for b: encoding/json sends each
+// invalid UTF-8 byte as U+FFFD.
+func encode(b []byte) []uint16 {
+	var rs []rune
+	for len(b) > 0 {
+		r, n := utf8.DecodeRune(b)
+		rs = append(rs, r)
+		b = b[n:]
+	}
+	return utf16.Encode(rs)
+}
+
+// index finds p in the server's text: lines end at LF, CRLF or CR, and a
+// character past the line's content means its end.
+func (s *server) index(p Position) int {
+	t := s.text
+	i := 0
+	for l := uint32(0); l < p.Line; l++ {
+		for i < len(t) && t[i] != '\n' && t[i] != '\r' {
+			i++
+		}
+		if i == len(t) {
+			return len(t)
+		}
+		if t[i] == '\r' && i+1 < len(t) && t[i+1] == '\n' {
+			i++
+		}
+		i++
+	}
+	end := i
+	for end < len(t) && t[end] != '\n' && t[end] != '\r' {
+		end++
+	}
+	return min(i+int(p.Character), end)
+}
+
+func (s *server) apply(cs []Change) {
+	for _, c := range cs {
+		nt := encode([]byte(c.Text))
+		if c.Range == nil {
+			s.text = nt
+			continue
+		}
+		a, b := s.index(c.Range.Start), s.index(c.Range.End)
+		if b < a {
+			panic("range ends before it starts")
+		}
+		s.text = slices.Concat(s.text[:a], nt, s.text[b:])
+	}
+}
+
+var pieces = []string{"a", "b", "z", " ", "\n", "\r", "\r\n", "é", "日", "😀", "\xff", "\t", "\xe2", "\x82\xac", "€"}
+
+func randText(r *rand.Rand, n int) []byte {
+	var b []byte
+	for range n {
+		b = append(b, pieces[r.IntN(len(pieces))]...)
+	}
+	return b
+}
+
+// boundary returns a random offset of b's text at a character start.
+func boundary(r *rand.Rand, b *buffer.Buffer) int {
+	off := r.IntN(b.Len() + 1)
+	if r.IntN(5) == 0 {
+		return off // inside a character now and then
+	}
+	for off > 0 && off < b.Len() && !utf8.RuneStart(b.ByteAt(off)) {
+		off--
+	}
+	return off
+}
+
+// The server's copy always equals the buffer, over random edits, groups,
+// undo, redo and SetText, with and without lone CRs, whenever changes
+// are sent; and MapOffset agrees with a buffer mark.
+func TestModel(t *testing.T) {
+	for seed := uint64(0); seed < 300; seed++ {
+		runModel(t, seed, 7)
+	}
+}
+
+// FuzzSync runs the model with fuzzed seeds.
+func FuzzSync(f *testing.F) {
+	f.Add(uint64(1), uint64(2))
+	f.Add(uint64(15), uint64(7))
+	f.Fuzz(func(t *testing.T, seed, stream uint64) { runModel(t, seed, stream) })
+}
+
+func runModel(t *testing.T, seed, stream uint64) {
+	t.Helper()
+	{
+		r := rand.New(rand.NewPCG(seed, stream))
+		b := buffer.New(randText(r, r.IntN(20)))
+		b.MergeTyping = seed%2 == 0
+		d := New(b.Snapshot(), 1, Options{Full: seed%17 == 0, MaxHistory: 40, MaxPending: 30 + int(seed%50)})
+		b.WatchEdits(func(cs []buffer.Change) { d.Edit(cs, b.Snapshot()) })
+		srv := &server{text: encode(b.Bytes())}
+		type mark struct {
+			m       *buffer.Mark
+			version int32
+			off     int
+		}
+		var marks []mark
+		for i := range 200 {
+			switch op := r.IntN(14); {
+			case op < 5:
+				b.Insert(boundary(r, b), randText(r, 1+r.IntN(3)))
+			case op < 7 && b.Len() > 0:
+				x, y := boundary(r, b), boundary(r, b)
+				b.Delete(min(x, y), max(x, y)-min(x, y))
+			case op < 8:
+				x, y := boundary(r, b), boundary(r, b)
+				b.Replace(min(x, y), max(x, y)-min(x, y), randText(r, r.IntN(3)))
+			case op < 9:
+				var es []buffer.Edit
+				pos := 0
+				for range 1 + r.IntN(4) {
+					if pos > b.Len() {
+						break
+					}
+					x := pos + r.IntN(b.Len()-pos+1)
+					for x < b.Len() && !utf8.RuneStart(b.ByteAt(x)) {
+						x++
+					}
+					y := x + r.IntN(min(4, b.Len()-x)+1)
+					for y < b.Len() && !utf8.RuneStart(b.ByteAt(y)) {
+						y++
+					}
+					es = append(es, buffer.Edit{Off: x, Len: y - x, Text: randText(r, r.IntN(3))})
+					pos = y + 1
+				}
+				r.Shuffle(len(es), func(i, j int) { es[i], es[j] = es[j], es[i] })
+				if err := b.Apply(es); err != nil {
+					t.Fatal(err)
+				}
+			case op < 10:
+				b.Undo()
+			case op < 11:
+				b.Redo()
+			case op < 12:
+				b.Group(func() {
+					for range 1 + r.IntN(3) {
+						b.Insert(boundary(r, b), randText(r, 1))
+						if b.Len() > 0 && r.IntN(2) == 0 {
+							x := boundary(r, b)
+							y := x
+							if x < b.Len() {
+								_, n := utf8.DecodeRune(b.Slice(x, min(x+4, b.Len())))
+								y = x + n
+							}
+							b.Delete(x, y-x)
+						}
+					}
+				})
+			case op < 13:
+				if r.IntN(10) == 0 {
+					b.SetText(randText(r, r.IntN(10)))
+				} else {
+					off := boundary(r, b)
+					marks = append(marks, mark{b.NewMark(off, buffer.Bias(r.IntN(2))), d.Version(), off})
+				}
+			default:
+				if v, cs, ok := d.Take(d.Version() - int32(r.IntN(3))); ok {
+					srv.apply(cs)
+					if want, _ := d.At(v); want == nil || !slices.Equal(srv.text, encode(want.Snapshot().Bytes())) {
+						t.Fatalf("seed %d op %d: server has %q at version %d", seed, i, string(utf16.Decode(srv.text)), v)
+					}
+				}
+			}
+		}
+		if _, cs, ok := d.Take(d.Version()); ok {
+			srv.apply(cs)
+		}
+		if !slices.Equal(srv.text, encode(b.Bytes())) {
+			t.Fatalf("seed %d: server has %q, buffer %q", seed, string(utf16.Decode(srv.text)), b.Bytes())
+		}
+		if d.Sent() != d.Version() {
+			t.Fatalf("seed %d: sent %d, version %d", seed, d.Sent(), d.Version())
+		}
+		for _, m := range marks {
+			got, ok := d.MapOffset(m.version, m.off, m.m.Bias())
+			if ok != (d.Version()-m.version <= 40) {
+				t.Fatalf("seed %d: MapOffset from %d at %d: ok %v", seed, m.version, d.Version(), ok)
+			}
+			if ok && got != m.m.Offset() {
+				t.Fatalf("seed %d: MapOffset(%d, %d) = %d, mark at %d", seed, m.version, m.off, got, m.m.Offset())
+			}
+		}
+	}
+}
+
+func TestPositions(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		off  int
+		pos  Position
+	}{
+		{"ab\ncd", 4, Position{1, 1}},
+		{"a😀b", 5, Position{0, 3}},    // the emoji is two UTF-16 units
+		{"a\xffb", 2, Position{0, 2}}, // an invalid byte is one
+		{"ab\r\ncd", 2, Position{0, 2}},
+		{"ab\r\ncd", 3, Position{0, 2}}, // inside the line break: end of the line
+		{"ab\r\ncd", 4, Position{1, 0}},
+		{"ab\rcd\ref", 4, Position{1, 1}}, // lone CRs end lines
+		{"ab\rcd\ref", 7, Position{2, 1}},
+		{"é", 2, Position{0, 1}},
+	} {
+		b := buffer.NewString(c.text)
+		s := b.Snapshot()
+		tx := NewText(s, countLoneCR(s, 0, s.Len()) > 0)
+		if got := tx.Pos(c.off); got != c.pos {
+			t.Errorf("Pos(%q, %d) = %v, want %v", c.text, c.off, got, c.pos)
+		}
+		back := tx.Offset(c.pos)
+		want := c.off
+		if c.text == "ab\r\ncd" && c.off == 3 {
+			want = 2
+		}
+		if back != want {
+			t.Errorf("Offset(%q, %v) = %d, want %d", c.text, c.pos, back, want)
+		}
+	}
+	tx := NewText(buffer.NewString("ab\r\ncd\n😀").Snapshot(), false)
+	for _, c := range []struct {
+		p   Position
+		off int
+	}{
+		{Position{0, 99}, 2}, // past the content: before the CR
+		{Position{9, 0}, 11}, // past the last line: the end
+		{Position{2, 1}, 7},  // inside the surrogate pair: its start
+		{Position{2, 2}, 11}, //
+		{Position{1, 2}, 6},  //
+	} {
+		if got := tx.Offset(c.p); got != c.off {
+			t.Errorf("Offset(%v) = %d, want %d", c.p, got, c.off)
+		}
+	}
+}
+
+// Folded changes stand for the versions before them, and Take after a
+// fold returns a version newer than asked for.
+func TestFold(t *testing.T) {
+	b := buffer.NewString("")
+	d := New(b.Snapshot(), 1, Options{MaxPending: 3})
+	b.WatchEdits(func(cs []buffer.Change) { d.Edit(cs, b.Snapshot()) })
+	for range 5 {
+		b.InsertString(b.Len(), "x")
+	}
+	v, cs, ok := d.Take(2)
+	if !ok || v != 5 || len(cs) != 1 || cs[0].Range != nil || cs[0].Text != "xxxx" {
+		t.Fatalf("Take = %d %+v %v", v, cs, ok)
+	}
+	v, cs, ok = d.Take(6)
+	if !ok || v != 6 || len(cs) != 1 || cs[0].Range == nil || cs[0].Text != "x" {
+		t.Fatalf("second Take = %d %+v %v", v, cs, ok)
+	}
+	if _, _, ok := d.Take(6); ok {
+		t.Error("third Take found changes")
+	}
+}

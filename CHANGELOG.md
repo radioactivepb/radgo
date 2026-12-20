@@ -45,6 +45,7 @@ Branch `v0.3` (the old v2.1 line).
 - window: owned and modal windows (#38, Experimental): `Options.Owner` and `Options.Modal`, `Window.Owner`, `Window.Modal` and `ErrBadOwner`. An owned window closes and hides with its owner, and a modal one holds back its owner's input. Native hints on every platform: Wayland `xdg_toplevel.set_parent` and xdg-dialog-v1, X11 `WM_TRANSIENT_FOR` and the dialog type and modal state, Windows an owner HWND with the owner disabled while modal, macOS a child window. Not yet checked on real desktops.
 - widget: dialogs in windows of their own (#38, Experimental): `Root.ShowDialogWindow`, `Dialog.Window` and `ErrNoDialogWindow`, and `Root.DialogWindows` to show every dialog (Alert, Confirm, Prompt, wizards, DocumentController) that way. A dialog window can be moved off the main window and be bigger than it. In-window dialogs stay the default. Where no window can open (offscreen hosts, fullscreen windows), the dialog shows in the window as before.
 - a11y: a modal window root is served as a dialog: AT-SPI role dialog, UI Automation IsDialog, macOS subrole AXDialog (#38).
+- widget: a dialog window no longer grows past its monitor's work area when its content is taller (the button row went off-screen on Wayland and macOS), and no longer sets its old height back each frame after the user resizes it: it keeps a minimum size instead, and asks for a taller window only when the content grows.
 
 ## Unreleased (0.2.1)
 

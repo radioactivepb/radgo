@@ -611,8 +611,11 @@ PathStatus is one failure inside a 207 Multi\-Status answer.
 ```go
 type PathStatus struct {
     // Path is the member the status is for, in the form Resource.Path
-    // uses.
+    // uses. It is empty when the href could not be used (see the
+    // package doc on hrefs); Href then says what the server sent.
     Path string
+    // Href is the member's href as the server sent it.
+    Href string
     // Prop is the property the status is for (PROPPATCH); zero for a
     // whole member.
     Prop xml.Name

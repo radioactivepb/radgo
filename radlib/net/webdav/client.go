@@ -348,7 +348,7 @@ func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
 
 // plainPath reports whether u's resolved path has no "." or ".."
 // segment and no NUL, and its decoded path has as many segments as its
-// escaped one. Every URL the Client uses (endpoint, full-URL references,
+// escaped one (RawPath as parsed, when set). Every URL the Client uses (endpoint, full-URL references,
 // redirect targets, hrefs) passes rawSegmentsOK first; this is a second
 // line of defence.
 func plainPath(u *url.URL) bool {
@@ -356,7 +356,11 @@ func plainPath(u *url.URL) bool {
 		return false
 	}
 	segs := strings.Split(u.Path, "/")
-	if len(segs) != strings.Count(u.EscapedPath(), "/")+1 {
+	esc := u.RawPath // as parsed, even when EscapedPath would ignore it
+	if esc == "" {
+		esc = u.EscapedPath()
+	}
+	if len(segs) != strings.Count(esc, "/")+1 {
 		return false
 	}
 	for _, s := range segs {
@@ -391,7 +395,20 @@ func rawSegmentsOK(href string) bool {
 			p = ""
 		}
 	}
-	for _, seg := range strings.Split(p, "/") {
+	segs := strings.Split(p, "/")
+	dots, empty := false, false
+	for i, seg := range segs {
+		if seg == "." || seg == ".." {
+			dots = true
+		}
+		if seg == "" && i > 0 && i < len(segs)-1 {
+			empty = true
+		}
+		if dots && empty {
+			// "a//../b": RFC 3986 and net/url disagree on the result,
+			// so it is not used. Servers do not send such hrefs.
+			return false
+		}
 		if !strings.ContainsRune(seg, '%') {
 			continue
 		}
@@ -494,6 +511,9 @@ func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, e
 			return resp, nil
 		}
 		next := req.URL.ResolveReference(lu)
+		if !plainPath(next) {
+			return resp, nil
+		}
 		if next.Scheme != "http" && next.Scheme != "https" || next.Host == "" || next.User != nil {
 			return resp, nil
 		}

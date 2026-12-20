@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -157,8 +158,11 @@ func statusSentinels(method string, code int, cond xml.Name, sync bool) []error 
 // PathStatus is one failure inside a 207 Multi-Status answer.
 type PathStatus struct {
 	// Path is the member the status is for, in the form Resource.Path
-	// uses.
+	// uses. It is empty when the href could not be used (see the
+	// package doc on hrefs); Href then says what the server sent.
 	Path string
+	// Href is the member's href as the server sent it.
+	Href string
 	// Prop is the property the status is for (PROPPATCH); zero for a
 	// whole member.
 	Prop xml.Name
@@ -192,7 +196,11 @@ func (e *MultiStatusError) Error() string {
 			break
 		}
 		b.WriteString("; ")
-		b.WriteString(f.Path)
+		if f.Path != "" {
+			b.WriteString(f.Path)
+		} else {
+			b.WriteString(strconv.Quote(f.Href))
+		}
 		if f.Prop.Local != "" {
 			b.WriteString(" " + condString(f.Prop))
 		}

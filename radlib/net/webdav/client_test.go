@@ -498,6 +498,12 @@ func TestMultiStatusError(t *testing.T) {
 	if !errors.Is(err, ErrLocked) || errors.Is(err, ErrNotFound) {
 		t.Error("Is mapping")
 	}
+	bad := strings.Replace(body, "http://www.example.com/container/resource3", "/container/%2e%2e/secret", 1)
+	c = newTest(t, "http://www.example.com/", multistatus207(bad), nil, nil)
+	err = c.Delete(ctx, "/container/", nil)
+	if !errors.As(err, &me) || len(me.Failed) != 1 || me.Failed[0].Path != "" || me.Failed[0].Href != "/container/%2e%2e/secret" {
+		t.Fatalf("rejected href: %v", err)
+	}
 }
 
 func TestPropPatch(t *testing.T) {

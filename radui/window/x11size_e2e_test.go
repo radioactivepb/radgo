@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // TestX11SizeIconMonitorsE2E checks SetSize, SetMaxSize, SetIcon and

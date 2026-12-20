@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // TestX11OwnedE2E opens a modal owned window on Xvfb and reads its

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 )
 
 // needX11E2E skips t unless RADUI_E2E and DISPLAY are set, and pins the

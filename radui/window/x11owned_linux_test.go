@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
-	"git.radon.win/radon/radgo/radui/internal/x11/x11test"
+	"git.radon.win/radon/radgo/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11/x11test"
 )
 
 // x11PropSets returns, in order, the ChangeProperty (18) requests on

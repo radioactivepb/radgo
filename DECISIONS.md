@@ -77,6 +77,7 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 - [both] 2026-12-20, lead (cutover plan, following Josh's version decision): long-lived branches are `main` (the 0.2.x line, fixes only) and `v0.3` (the old v2.1 line). 0.3 work branches are `v0.3-<issue>-<slug>`, merged back with `--no-ff`. Old tags are kept in radgo as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - [both] 2026-12-20, lead (cutover plan): radgo issue numbers are new. Old references such as "radlib #570" or "radui #334" stay valid as references to the old repos; [docs/issue-map.md](docs/issue-map.md) maps each issue still open at the cutover to its radgo issue.
 - [both] 2026-12-20, lead (record): the GitHub mirror CI is paused. Its state is on branches `legacy/radlib/v2.0.1-ci-tools` and `legacy/radui/v2.0.1-ci-all-branches`; the push mirrors are still configured on the old repos.
+- [both] 2026-12-20, lead (record, under Josh's advance approval of Dec 20 2:21 AM CT): radgo went live: `main` and `v0.3` created, default branch `main`, Forgejo push mirror to github.com/radioactivepb/radgo turned on (GitHub CI runs on every branch), the two `legacy/*/v2.0.1-ci-*` branches turned into tags of the same names under `legacy/<repo>/branch/`, v0.2.1 tagged, and the push mirrors of radlib-go and radui-go removed.
 
 ### 2026-12-19
 

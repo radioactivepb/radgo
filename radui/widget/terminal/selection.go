@@ -1,0 +1,186 @@
+package terminal
+
+import (
+	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// Selection units: characters, words (double-click) and lines
+// (triple-click).
+const (
+	selChars = iota
+	selWords
+	selLines
+)
+
+// selection is the selected text. a is the anchor and b the moving end,
+// both column boundaries (Col from 0 to cols) on stable lines, so the
+// selection stays on its text while output arrives. wa and wb are the
+// word or line the selection started on, kept whole while dragging.
+type selection struct {
+	on     bool
+	block  bool
+	unit   int
+	a, b   vt.Pos
+	wa, wb vt.Pos
+}
+
+// ordered returns the selection's start and end boundaries.
+func (s *selection) ordered() (lo, hi vt.Pos) {
+	if s.b.Less(s.a) {
+		return s.b, s.a
+	}
+	return s.a, s.b
+}
+
+// empty reports whether nothing is selected.
+func (s *selection) empty() bool { return !s.on || s.a == s.b }
+
+// dropGone clears a selection whose text left the history.
+func (s *selection) dropGone(first int64) {
+	if s.on {
+		if lo, _ := s.ordered(); lo.Line < first {
+			*s = selection{}
+		}
+	}
+}
+
+// contains reports whether the cell at line ln, column col is selected.
+func (s *selection) contains(ln int64, col int) bool {
+	if s.empty() {
+		return false
+	}
+	lo, hi := s.ordered()
+	if ln < lo.Line || ln > hi.Line {
+		return false
+	}
+	if s.block {
+		a, b := min(s.a.Col, s.b.Col), max(s.a.Col, s.b.Col)
+		return col >= a && col < b
+	}
+	if ln == lo.Line && col < lo.Col {
+		return false
+	}
+	if ln == hi.Line && col >= hi.Col {
+		return false
+	}
+	return true
+}
+
+// startSel starts a selection at widget point p.
+func (c *core) startSel(p gfx.Point, clicks int, mods window.Mods) {
+	cell, edge := c.cellAt(p)
+	c.sel = selection{on: true, block: mods.Has(window.ModAlt)}
+	switch {
+	case clicks == 2:
+		c.sel.unit = selWords
+		c.sel.wa, c.sel.wb = c.wordAround(cell)
+	case clicks >= 3:
+		c.sel.unit = selLines
+		c.sel.wa, c.sel.wb = c.lineAround(cell.Line)
+	default:
+		at := vt.Pos{Line: cell.Line, Col: edge}
+		c.sel.wa, c.sel.wb = at, at
+	}
+	c.sel.a, c.sel.b = c.sel.wa, c.sel.wb
+	c.base.Invalidate()
+}
+
+// extendSel moves the selection's end to widget point p.
+func (c *core) extendSel(p gfx.Point) {
+	if !c.sel.on {
+		return
+	}
+	cell, edge := c.cellAt(p)
+	var a, b vt.Pos
+	switch c.sel.unit {
+	case selWords:
+		a, b = c.wordAround(cell)
+	case selLines:
+		a, b = c.lineAround(cell.Line)
+	default:
+		a = vt.Pos{Line: cell.Line, Col: edge}
+		b = a
+	}
+	// Keep the unit the selection started on whole.
+	if a.Less(c.sel.wa) {
+		c.sel.a, c.sel.b = c.sel.wb, a
+	} else {
+		c.sel.a, c.sel.b = c.sel.wa, b
+	}
+	c.base.Invalidate()
+}
+
+// wordAround returns the boundaries of the word at cell p, or of the
+// cell alone when it is not in a word.
+func (c *core) wordAround(p vt.Pos) (vt.Pos, vt.Pos) {
+	if !c.scr.IsWordAt(p) {
+		return p, vt.Pos{Line: p.Line, Col: p.Col + 1}
+	}
+	a, b := c.scr.WordAt(p)
+	b.Col++
+	return a, b
+}
+
+// lineAround returns the boundaries of the logical line (rows joined
+// by soft wraps) holding line ln.
+func (c *core) lineAround(ln int64) (vt.Pos, vt.Pos) {
+	a, b := ln, ln
+	first, last := c.scr.FirstLine(), c.scr.LastLine()
+	for a > first && wrapped(c.scr.AbsLine(a-1)) {
+		a--
+	}
+	for b < last && wrapped(c.scr.AbsLine(b)) {
+		b++
+	}
+	return vt.Pos{Line: a}, vt.Pos{Line: b, Col: c.cols}
+}
+
+func wrapped(l []vt.Cell) bool { return len(l) > 0 && l[len(l)-1].Wrapped }
+
+// selectedText is the selection as plain text: soft-wrapped rows are
+// joined, hard line ends become "\n" and trailing blanks are dropped.
+func (c *core) selectedText() string {
+	if c.sel.empty() {
+		return ""
+	}
+	lo, hi := c.sel.ordered()
+	if c.sel.block {
+		a, b := min(c.sel.a.Col, c.sel.b.Col), max(c.sel.a.Col, c.sel.b.Col)
+		if a == b {
+			return ""
+		}
+		return c.scr.RectText(vt.Pos{Line: lo.Line, Col: a}, vt.Pos{Line: hi.Line, Col: b - 1})
+	}
+	end := vt.Pos{Line: hi.Line, Col: hi.Col - 1}
+	if hi.Col == 0 {
+		// Ends at the start of a line: the line break before it.
+		if hi.Line == lo.Line {
+			return ""
+		}
+		end = vt.Pos{Line: hi.Line - 1, Col: c.cols - 1}
+		s := c.scr.Text(lo, end)
+		if !wrapped(c.scr.AbsLine(hi.Line - 1)) {
+			s += "\n"
+		}
+		return s
+	}
+	return c.scr.Text(lo, end)
+}
+
+// selectAll selects the whole history and screen.
+func (c *core) selectAll() {
+	c.sel = selection{on: true, a: vt.Pos{Line: c.scr.FirstLine()}, b: vt.Pos{Line: c.scr.LastLine(), Col: c.cols}}
+	c.sel.wa, c.sel.wb = c.sel.a, c.sel.b
+	c.base.Invalidate()
+	c.selectionDone()
+}
+
+// clearSel removes the selection.
+func (c *core) clearSel() {
+	if c.sel.on {
+		c.sel = selection{}
+		c.base.Invalidate()
+	}
+}

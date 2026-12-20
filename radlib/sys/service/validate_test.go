@@ -60,6 +60,11 @@ func TestValidate(t *testing.T) {
 		{"exec windows unc", "windows", func(c *Config) { c.Exec = []string{`\\server\share\a.exe`} }, ""},
 		{"exec windows relative", "windows", func(c *Config) { c.Exec = []string{`a.exe`} }, "Exec[0]"},
 		{"exec windows quote", "windows", func(c *Config) { c.Exec = []string{`C:\a".exe`} }, "Exec[0]"},
+		{"arg percent windows", "windows", func(c *Config) {
+			c.Exec = []string{`C:\a.exe`}
+			c.Args = []string{"%ProgramFiles%"}
+		}, "Args[0]"},
+		{"arg percent linux", "linux", func(c *Config) { c.Args = []string{"100%"} }, ""},
 		{"exec unix on windows", "windows", func(c *Config) { c.Exec = []string{"/usr/bin/a"} }, "Exec[0]"},
 		{"arg tab", "linux", func(c *Config) { c.Args = []string{"a\tb"} }, "Args[0]"},
 		{"too many args", "linux", func(c *Config) { c.Args = make([]string, 256) }, "Args"},

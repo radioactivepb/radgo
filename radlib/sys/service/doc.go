@@ -60,8 +60,13 @@
 //   - Linux and macOS: the program file and every folder above it are
 //     owned by root and cannot be written by group or others (macOS also
 //     allows the admin group). Otherwise ErrUnsafeExec.
-//   - Windows: the program is under Program Files or the Windows folder,
-//     read from the registry, not the environment. Otherwise ErrUnsafeExec.
+//   - Windows: the program is under Program Files (read from the
+//     registry, not the environment), and it and every folder above it
+//     up to Program Files are owned by SYSTEM, Administrators or
+//     TrustedInstaller, are not links or junctions, and have no access
+//     entry that lets other users change them.
+//     Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the
+//     SCM would expand.
 //   - Every string written into a unit, plist or registry value is checked
 //     for line breaks and control characters, and command words are
 //     quoted, so no field can add a directive or expand a specifier.
@@ -95,8 +100,21 @@
 // returns ErrUnsupported.
 //
 // Windows uses the Service Control Manager for System scope. User scope
-// returns ErrUnsupported: use sys/autostart. Run talks to the SCM
-// dispatcher; NewLogHandler writes to the Application event log.
+// returns ErrUnsupported: use sys/autostart. Install creates a
+// SERVICE_WIN32_OWN_PROCESS service with the program path always quoted,
+// marks its registry key, sets the description, Environment and
+// recovery actions (restart after RestartDelay, also after a non-zero
+// exit), and registers the name as an Application event log source.
+// The System scope check accepts only programs under Program Files (the
+// folders the registry names, in its 64-bit view), with the access
+// checks above: third-party services belong there, and the Windows
+// folder has folders any user can write. An event log source of the
+// same name that another program registered is used but not changed.
+// The SCM has no working folder setting: Run changes to
+// Config.WorkingDir, so programs that do not call Run start in System32.
+// Run talks to the SCM dispatcher when services.exe started the process
+// (it reports a failed main as a service-specific exit code, so recovery
+// actions run); NewLogHandler writes to the Application event log.
 //
 // Other systems return ErrUnsupported from Install and friends; Run and
 // NewLogHandler still work there, as a plain program.

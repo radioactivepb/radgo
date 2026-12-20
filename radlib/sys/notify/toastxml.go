@@ -54,14 +54,29 @@ func toastTag(id string) string {
 }
 
 // toastLogo reports whether an Icon can be the toast's logo: an
-// absolute path to a .png, .jpg or .ico file.
+// absolute path to a .png, .jpg, .jpeg or .gif file, the image types
+// toasts take.
 func toastLogo(icon string) bool {
-	if !filepath.IsAbs(icon) {
+	return absWithExt(icon, ".png", ".jpg", ".jpeg", ".gif")
+}
+
+// registryIcon reports whether AppIcon can be the registered app's
+// IconUri: an absolute path to a .png or .ico file.
+func registryIcon(icon string) bool {
+	return absWithExt(icon, ".png", ".ico")
+}
+
+// absWithExt reports whether path is absolute and has one of exts,
+// ignoring case.
+func absWithExt(path string, exts ...string) bool {
+	if !filepath.IsAbs(path) {
 		return false
 	}
-	switch strings.ToLower(filepath.Ext(icon)) {
-	case ".png", ".jpg", ".jpeg", ".ico":
-		return true
+	ext := strings.ToLower(filepath.Ext(path))
+	for _, e := range exts {
+		if ext == e {
+			return true
+		}
 	}
 	return false
 }

@@ -36,14 +36,14 @@ Experimental: the freedesktop.org and portal backends have been tested against a
 
 ### Windows
 
-With Options.Backend empty, New picks the WinRT backend when Options.DesktopEntry is set, WinRT starts, and the user has not turned notifications off for the app. Otherwise it picks the Balloon backend. Backend: WinRT asks for toasts by name: New then fails without DesktopEntry, and fails wrapping ErrUnavailable when toasts cannot be shown. Backend: Balloon always gives the balloon.
+With Options.Backend empty, New picks the WinRT backend when Options.DesktopEntry is set, WinRT starts, and Windows accepts the registration below. Otherwise it picks the Balloon backend. Backend: WinRT asks for toasts by name: New then fails without DesktopEntry, and fails wrapping ErrUnavailable when toasts cannot be shown. Backend: Balloon always gives the balloon. When the user (or an administrator) has turned notifications off for the app, New still picks WinRT, and Windows shows nothing: a balloon would get round the user's choice.
 
 The WinRT backend shows real toasts (Windows.UI.Notifications). Windows shows them only for a registered AppUserModelID, so New uses DesktopEntry as the ID and writes it under HKEY\_CURRENT\_USER\\Software\\Classes\\AppUserModelId\\\<DesktopEntry\>, with DisplayName set to AppName (or the ID) and IconUri set to AppIcon when that is an absolute path to a .png or .ico file. It writes only values that are missing or different. That key also makes Windows list the app under Settings \> System \> Notifications. Uninstallers remove it with Unregister. The ID may hold 1 to 128 ASCII letters, digits, '.', '\-' and '\_', as desktop file IDs do. New does not call SetCurrentProcessExplicitAppUserModelID, so the program's windows group in the taskbar as before.
 
 How a Notification maps to a toast:
 
 - Title and Body are the toast's two lines of text, cut to 128 and 1024 UTF\-16 units.
-- Image, or else an Icon that is an absolute path to a .png, .jpg or .ico file, shows at the toast's left. Image is written as a PNG (fitted to 256×256 pixels) to a temporary folder, which Close removes. Icon theme names are not used.
+- Image, or else an Icon that is an absolute path to a .png, .jpg, .jpeg or .gif file, shows at the toast's left. Image is written as a PNG (fitted to 256×256 pixels) to a temporary folder, which Close removes. Icon theme names and .ico files are not used.
 - Actions become up to 5 buttons (Windows shows no more); further ones are not shown. An Action with the ID DefaultAction is not a button. A click on the toast's body arrives as DefaultAction. A click arrives as the action, then a close with ClosedDismissed.
 - Critical urgency keeps the popup up longer (about 25 seconds) and gives the toast high priority. A negative Timeout also keeps the popup up longer. Low urgency, or Silent, plays no sound. Sound and Category are not used.
 - A positive Timeout is the toast's expiration time: Windows removes it from Notification Center then. How long the popup shows is up to Windows and the user's settings.
@@ -277,7 +277,7 @@ type Notification struct {
     Body  string // plain text; some servers render a little markup
 
     // Icon is an icon theme name ("mail-unread") or an absolute file
-    // path (on Windows, a .png, .jpg or .ico file for toasts and only an
+    // path (on Windows, a .png, .jpg or .gif file for toasts and only an
     // .ico file for balloons). Image, if set, is shown
     // instead, as a picture such as a
     // contact's photo or an album cover.

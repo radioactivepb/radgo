@@ -152,6 +152,18 @@ func clipSegment(a, b gfx.Point) (gfx.Point, gfx.Point, bool) {
 	}
 	a, b = c(a), c(b)
 	size := func(p gfx.Point) float64 { return max(math.Abs(p.X), math.Abs(p.Y)) }
+	if oa, ob := outcode(a), outcode(b); oa != 0 && ob != 0 && oa&ob == 0 {
+		// Both ends far out: measured from either, a cut is only as
+		// good as the far end's precision allows, which can move the
+		// line by more than the plot. Split at the point nearest the
+		// origin (the plot) when that is inside, so that each cut is
+		// measured from there.
+		if m, ok := nearestOrigin(a, b, max(size(a), size(b))); ok && outcode(m) == 0 {
+			a, _, oka := clipSegment(a, m)
+			_, b, okb := clipSegment(m, b)
+			return a, b, oka && okb
+		}
+	}
 	cut := false
 	for range 8 {
 		oa, ob := outcode(a), outcode(b)
@@ -169,6 +181,22 @@ func clipSegment(a, b gfx.Point) (gfx.Point, gfx.Point, bool) {
 		}
 	}
 	return a, b, false
+}
+
+// nearestOrigin returns the point of segment a-b nearest (0, 0). The
+// segment is first scaled by 1/s (its largest coordinate) so that the
+// products cannot overflow.
+func nearestOrigin(a, b gfx.Point, s float64) (gfx.Point, bool) {
+	if !(s > 0) {
+		return gfx.Point{}, false
+	}
+	ax, ay, dx, dy := a.X/s, a.Y/s, b.X/s-a.X/s, b.Y/s-a.Y/s
+	dd := dx*dx + dy*dy
+	if !(dd > 0) {
+		return gfx.Point{}, false
+	}
+	t := max(0, min(1, -(ax*dx+ay*dy)/dd))
+	return gfx.Point{X: a.X + t*(b.X-a.X), Y: a.Y + t*(b.Y-a.Y)}, true
 }
 
 // Outcode bits: which sides of the guard box a point is beyond.

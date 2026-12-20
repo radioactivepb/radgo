@@ -64,7 +64,8 @@
 // # Status
 //
 // Experimental: new in 0.3. Checked by reading the output back with
-// net/mail, mime/multipart and mime.WordDecoder; how mail programs show
+// net/mail, mime/multipart and mime.WordDecoder, and with Python's email
+// package (no defects; see radlib/internal/interop); how mail programs show
 // the result (the RFC 2047 name parameter, inline images in Outlook) is
 // on the 0.3 smoke list and not yet checked.
 package mailmsg

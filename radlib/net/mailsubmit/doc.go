@@ -70,8 +70,9 @@
 // # Status
 //
 // Experimental: new in 0.3. Tested against an in-process fake server
-// only; the real-server checks (STARTTLS and implicit TLS with a
-// password account, run with the internal/mailsmoke tool) are on the
-// 0.3 smoke list. XOAUTH2 and OAUTHBEARER
-// have not been tested against a real server.
+// and against aiosmtpd 1.4.6 (STARTTLS, implicit TLS, AUTH PLAIN and
+// LOGIN, SMTPUTF8; see radlib/internal/interop). The checks against a
+// real provider (run with the internal/mailsmoke tool) are on the 0.3
+// smoke list. XOAUTH2 and OAUTHBEARER have not been tested against a
+// real server.
 package mailsubmit

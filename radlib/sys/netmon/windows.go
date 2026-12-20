@@ -49,23 +49,31 @@ func openSource(ctx context.Context) (source, error) {
 		return nil
 	})
 	if err != nil {
+		// close runs on th after the function above, if that still
+		// runs, and releases what it made.
 		s.close()
 		return pollSource{}, nil
 	}
 	return s, nil
 }
 
-// nlmSource reads the Network List Manager. Its objects live on th.
+// nlmSource reads the Network List Manager. Its objects live on th, and
+// nlm and cost are used only by functions th runs, one at a time.
 type nlmSource struct {
 	th   *wincom.Thread
-	nlm  uintptr // INetworkListManager
+	nlm  uintptr // INetworkListManager; 0 once released
 	cost uintptr // INetworkCostManager, or 0
 	once sync.Once
 }
 
 func (s *nlmSource) status(ctx context.Context) (Status, error) {
-	var st Status
+	// The result comes back through a channel, not a shared variable:
+	// when ctx ends first, the function may still run afterwards.
+	res := make(chan Status, 1)
 	err := s.th.Run(ctx, func() error {
+		if s.nlm == 0 {
+			return wincom.ErrClosed
+		}
 		var conn, cost uint32
 		if hr := wincom.Call(s.nlm, slotGetConnectivity, uintptr(unsafe.Pointer(&conn))); hr < 0 {
 			return hr
@@ -75,10 +83,13 @@ func (s *nlmSource) status(ctx context.Context) (Status, error) {
 				cost = 0
 			}
 		}
-		st = nlmStatus(conn, cost)
+		res <- nlmStatus(conn, cost)
 		return nil
 	})
-	return st, err
+	if err != nil {
+		return Status{}, err
+	}
+	return <-res, nil
 }
 
 // watch asks for IP interface changes (NotifyIpInterfaceChange). Its
@@ -90,9 +101,12 @@ func (s *nlmSource) watch(changed func()) (func(), error) {
 
 func (s *nlmSource) close() {
 	s.once.Do(func() {
+		// Runs after any status function already queued, and makes
+		// those queued later fail instead of calling a released object.
 		s.th.Run(context.Background(), func() error {
 			wincom.Release(s.cost)
 			wincom.Release(s.nlm)
+			s.cost, s.nlm = 0, 0
 			return nil
 		})
 		s.th.Close()

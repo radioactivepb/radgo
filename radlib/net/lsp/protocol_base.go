@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 )
 
 // Position is a place in a document as LSP counts it: a zero-based line
@@ -93,7 +94,12 @@ func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error {
 			return ErrUnsupported // create, rename or delete
 		}
 		u := d.TextDocument.URI
-		w.Changes[u] = append(w.Changes[u], d.Edits...)
+		if _, twice := w.Changes[u]; twice {
+			// Later entries refer to the text after earlier ones, which
+			// one list of edits cannot say.
+			return errors.New("lsp: a workspace edit names one document twice")
+		}
+		w.Changes[u] = append([]TextEdit{}, d.Edits...)
 		if d.TextDocument.Version != nil {
 			if w.Versions == nil {
 				w.Versions = map[URI]int32{}

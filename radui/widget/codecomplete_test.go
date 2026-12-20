@@ -39,7 +39,7 @@ func TestCodeEditorCompletionTrigger(t *testing.T) {
 	var done []CompletionItem
 	c.OnCompleted = func(it CompletionItem) { done = append(done, it) }
 	typeText(r, "fmt")
-	if c.comp != nil || len(asked) != 0 {
+	if c.comp != nil || len(asked) != 0 || c.CompletionsShown() {
 		t.Fatal("asked without AutoComplete")
 	}
 	typeText(r, ".")
@@ -48,7 +48,7 @@ func TestCodeEditorCompletionTrigger(t *testing.T) {
 	}
 	r.Frame()
 	r.Paint(h.Framebuffer())
-	if c.comp.layer == nil || !r.hasLayer(c.comp.layer) {
+	if c.comp.layer == nil || !r.hasLayer(c.comp.layer) || !c.CompletionsShown() {
 		t.Fatal("list not pushed")
 	}
 	if r.Focus() != Widget(c) {

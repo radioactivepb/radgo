@@ -130,6 +130,11 @@ func (t *Text) Offset(p Position) int {
 		return t.s.Len()
 	}
 	st, end := t.lineBounds(int(p.Line))
+	// A UTF-16 unit takes at most 3 bytes of UTF-8: read only as much of
+	// the line as p.Character can reach.
+	if reach := 3*int64(p.Character) + 4; reach < int64(end-st) {
+		end = st + int(reach)
+	}
 	line := t.s.Slice(st, end)
 	col, i := uint32(0), 0
 	for i < len(line) && col < p.Character {

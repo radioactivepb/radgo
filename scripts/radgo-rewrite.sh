@@ -6,18 +6,23 @@
 #
 # Usage: scripts/radgo-rewrite.sh [dir]   (default: the current directory)
 # Run it in radgo on any branch carried over from the old repos, or in an app
-# that imported radlib-go/radui-go (then run: go get git.radon.win/radon/radgo@latest && go mod tidy).
+# that imported radlib-go/radui-go. In an app it first drops the old require
+# lines from go.mod; afterwards run: go get git.radon.win/radon/radgo@latest && go mod tidy
 # Historical text (reviews/, release/ notes, CHANGELOG, DECISIONS, PLAN) keeps the old paths.
 set -euo pipefail
 dir=${1:-.}
 cd "$dir"
+# go.mod: drop the old requires (a rewritten require line would be invalid).
+if [ -f go.mod ] && grep -Eq 'git\.radon\.win/radon/(radlib|radui)-go/v2' go.mod; then
+	go mod edit -droprequire=git.radon.win/radon/radlib-go/v2 -droprequire=git.radon.win/radon/radui-go/v2
+fi
 files() {
 	if git rev-parse --git-dir >/dev/null 2>&1; then
 		git grep -l -I -E 'git\.radon\.win/radon/(radlib|radui)-go/v2' -- . \
 			':!*/reviews/*' ':!reviews/*' ':!*/release/*' ':!release/*' ':!archive/*' \
-			':!*CHANGELOG.md' ':!*DECISIONS.md' ':!*PLAN.md' ':!*/testing/reports/*' ':!scripts/radgo-rewrite.sh' || true
+			':!*CHANGELOG.md' ':!*DECISIONS.md' ':!*PLAN.md' ':!*/testing/reports/*' ':!scripts/radgo-rewrite.sh' ':!go.mod' ':!*/go.mod' ':!go.sum' ':!*/go.sum' || true
 	else
-		grep -rlI -E 'git\.radon\.win/radon/(radlib|radui)-go/v2' . --exclude-dir=.git || true
+		grep -rlI -E 'git\.radon\.win/radon/(radlib|radui)-go/v2' . --exclude-dir=.git --exclude=go.mod --exclude=go.sum || true
 	fi
 }
 files | while IFS= read -r f; do

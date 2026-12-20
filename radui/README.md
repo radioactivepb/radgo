@@ -35,8 +35,8 @@ have not been run on a Mac yet, and its accessibility adapter
 Windows support is **experimental** too: it builds and vets for amd64,
 arm64 and 386 and has had little time on real Windows; popups, drag and
 drop and accessibility are missing there (see Known gaps).
-[PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up;
-[DECISIONS.md](DECISIONS.md) records the decisions made and why.
+[PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
+[DECISIONS.md](../DECISIONS.md) records the decisions made and why.
 
 ```
 go get git.radon.win/radon/radgo/radui
@@ -49,7 +49,7 @@ public proxy, and git needs credentials for git.radon.win:
 go env -w GOPRIVATE=git.radon.win
 ```
 
-API conventions for this repository and radlib-go are in [API.md](API.md).
+API conventions for radgo (RadLib and RadUI) are in [API.md](../API.md).
 
 ## Requirements
 
@@ -100,7 +100,7 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** `platform/darwin` and `platform/wayland/staging` are the only Experimental packages: they are outside the v2 compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](API.md), "Stability and experimental packages"). Every other package is **Stable**: from v2.0.0 it changes only in compatible ways until v3. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** `platform/darwin` and `platform/wayland/staging` are the only Experimental packages: they are outside the v2 compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from v2.0.0 it changes only in compatible ways until v3. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -950,7 +950,7 @@ libxkbcommon. Neither is needed to build or test.
   listed in [api-breaks.txt](api-breaks.txt). Check with radlib-go's
   checker from a radlib-go clone next to this one (CI runs the same):
   `go run ./internal/apicompat -dir ../radui-go -only-breaks`.
-- Update [PLAN.md](PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
+- Update [PLAN.md](../PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
   sections are the current state.
 
 ## Support and security

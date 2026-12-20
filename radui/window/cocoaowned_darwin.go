@@ -11,7 +11,11 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // it with addChildWindow:ordered: (NSWindowAbove), as popups are, so it
 // stays above the owner and moves with it. It is taken off the owner
 // (removeChildWindow:) before it is hidden or closed and attached again
-// when shown. It never joins the owner's tab group. Modality is the
+// when shown. It never joins the owner's tab group, and has no zoom or
+// full-screen button. While a modal window is attached, its owner's
+// zoom button is disabled too (a child window does not follow its
+// owner into a full-screen Space reliably); the View menu's full-screen
+// command still works, a known gap. Modality is the
 // shared input filter only: runModalForWindow: would block the loop,
 // and AppKit cannot call back into Go. A sheet (beginSheet:) is not
 // used: it is fixed to the owner's title bar.
@@ -46,26 +50,62 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 	cw.owner = ow
 	const tabbingDisallowed = 2 // NSWindowTabbingModeDisallowed
 	cw.win.Send("setTabbingMode:", int64(tabbingDisallowed))
+	const fullScreenNone = 1 << 9 // NSWindowCollectionBehaviorFullScreenNone
+	cw.win.Send("setCollectionBehavior:", uint64(fullScreenNone))
+	if zoom := cw.win.Send("standardWindowButton:", int64(2)); zoom != 0 { // NSWindowZoomButton
+		zoom.Send("setEnabled:", false)
+	}
 	of, df := ow.win.SendRect("frame"), cw.win.SendRect("frame")
-	cw.win.Send("setFrameOrigin:", darwin.Point{
-		X: of.Origin.X + (of.Size.W-df.Size.W)/2,
-		Y: of.Origin.Y + (of.Size.H-df.Size.H)/2,
-	})
+	x := of.Origin.X + (of.Size.W-df.Size.W)/2
+	y := of.Origin.Y + (of.Size.H-df.Size.H)/2
+	if scr := ow.win.Send("screen"); scr != 0 { // keep it on the owner's screen
+		vf := scr.SendRect("visibleFrame")
+		x = max(min(x, vf.Origin.X+vf.Size.W-df.Size.W), vf.Origin.X)
+		y = max(min(y, vf.Origin.Y+vf.Size.H-df.Size.H), vf.Origin.Y)
+	}
+	cw.win.Send("setFrameOrigin:", darwin.Point{X: x, Y: y})
 	cw.attachToOwner()
 	return true
 }
 
 // attachToOwner makes the window its owner's child window again.
 func (cw *cocoaWindow) attachToOwner() {
-	if ow := cw.owner; ow != nil && !ow.w.closed {
-		ow.win.Send("addChildWindow:ordered:", cw.win, int64(1)) // NSWindowAbove
+	ow := cw.owner
+	if ow == nil || ow.w.closed || cw.attached {
+		return
+	}
+	ow.win.Send("addChildWindow:ordered:", cw.win, int64(1)) // NSWindowAbove
+	cw.attached = true
+	if cw.w.modal {
+		if ow.modals++; ow.modals == 1 {
+			ow.setZoomEnabled(false)
+		}
 	}
 }
 
 // detachFromOwner takes the window off its owner, before it is hidden
 // or closed.
 func (cw *cocoaWindow) detachFromOwner() {
-	if ow := cw.owner; ow != nil {
-		ow.win.Send("removeChildWindow:", cw.win)
+	ow := cw.owner
+	if ow == nil || !cw.attached {
+		return
+	}
+	ow.win.Send("removeChildWindow:", cw.win)
+	cw.attached = false
+	if cw.w.modal {
+		if ow.modals--; ow.modals == 0 && !ow.w.closed {
+			ow.setZoomEnabled(true)
+		}
+	}
+}
+
+// setZoomEnabled turns the window's zoom (full-screen) button on or
+// off; an owned window's stays off.
+func (cw *cocoaWindow) setZoomEnabled(on bool) {
+	if cw.owner != nil {
+		on = false
+	}
+	if zoom := cw.win.Send("standardWindowButton:", int64(2)); zoom != 0 {
+		zoom.Send("setEnabled:", on)
 	}
 }

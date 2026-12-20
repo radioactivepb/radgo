@@ -292,6 +292,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		if seq != b.compSeq {
 			return // a later ask replaced this one
 		}
+		b.compCancel = nil
 		b.incomplete = false
 		if err != nil || l == nil {
 			return
@@ -347,8 +348,9 @@ func (b *Binding) typed(text string) {
 	if b.doc == nil {
 		return
 	}
-	if !b.ed.CompletionsShown() {
-		b.incomplete = false // the list closed: Escape, or the caret left
+	if !b.ed.CompletionsShown() && b.compCancel == nil {
+		// The list closed (Escape, or the caret left) and no ask waits.
+		b.incomplete = false
 	}
 	if b.incomplete && text != "" && wordText(text) {
 		b.ed.Complete()

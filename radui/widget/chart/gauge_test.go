@@ -128,6 +128,9 @@ func TestGaugeMovesRoots(t *testing.T) {
 	h1.Advance(50 * time.Millisecond)
 	h1.Root().SetContent(widget.NewLabel("x"))
 	h2 := widgettest.New(t, g, nil)
+	if g.shown != 100 {
+		t.Errorf("shown %v after moving roots mid-ease", g.shown)
+	}
 	g.SetValue(30)
 	h2.Advance(400 * time.Millisecond)
 	if g.shown != 30 {

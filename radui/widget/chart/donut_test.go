@@ -61,6 +61,19 @@ func TestDonutFolding(t *testing.T) {
 	if math.IsInf(d.total, 0) || d.share(math.MaxFloat64) != 0.5 {
 		t.Errorf("huge values: total %v, share %v", d.total, d.share(math.MaxFloat64))
 	}
+	// Twenty huge slices: 7 kept at 5% each, Other 65%.
+	var huge []Slice
+	for i := range 20 {
+		huge = append(huge, Slice{Label: fmt.Sprint(i), Value: 1e308})
+	}
+	d.SetSlices(huge...)
+	sum := 0.0
+	for i := range d.shown {
+		sum += d.shareOf(i)
+	}
+	if math.Abs(d.shareOf(0)-0.05) > 1e-9 || math.Abs(d.shareOf(7)-0.65) > 1e-9 || math.Abs(sum-1) > 1e-9 {
+		t.Errorf("huge shares %v, Other %v, sum %v", d.shareOf(0), d.shareOf(7), sum)
+	}
 }
 
 func labels(s []Slice) string {

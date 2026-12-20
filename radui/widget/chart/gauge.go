@@ -234,6 +234,16 @@ func (g *Gauge) stopAnim() {
 	}
 }
 
+// Attached finishes an ease that was running on a Root the gauge has
+// left (widget.Attacher): that Root may no longer draw frames.
+func (g *Gauge) Attached() {
+	if g.stop != nil && g.animRoot != g.Root() {
+		g.stopAnim()
+		g.shown = g.value
+		g.Invalidate()
+	}
+}
+
 // Measure returns the natural size, 120 by 120, within c.
 func (g *Gauge) Measure(c widget.Constraints) widget.Size {
 	return c.Clamp(widget.Size{W: 120, H: 120})

@@ -143,7 +143,7 @@ type heldInput struct {
 	touches []int    // TouchEvent.ID values down
 	pen     bool     // the pen's tip is down
 	gesture bool     // a gesture has begun
-	drop    bool     // a drag has come over the window
+	drop    bool     // a drag has come over the window (each window's own)
 }
 
 func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
@@ -153,8 +153,8 @@ func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
 // events too, except the ends of presses the app was given before (a
 // button or key release, a touch lifted or cancelled, the pen's tip
 // lifted, a gesture ending), the rest of a drag that came over the
-// window before, and leave events; a held-back press raises the modal
-// window.
+// window before (its drop, not its moves), and leave events; a
+// held-back press raises the modal window.
 // Events about no window, window events (close, resize, focus and the
 // like) and the app's own events always go through.
 func (a *App) admit(e Event) bool {
@@ -271,21 +271,21 @@ func (a *App) admit(e Event) bool {
 		return true
 	case DropEvent:
 		// A drag that came over the window before the modal window
-		// opened goes on to its end: the app may have accepted it, and
-		// the source is told so when it is dropped.
+		// opened ends as the app left it: the app may have accepted it,
+		// and the source is told so when it is dropped. Its moves are
+		// held back, so what accepted it stays the target. The record
+		// is the window's own, so a popup's goes with it.
+		d := &t.held.drop
 		switch ev.Kind {
 		case DropEnter:
-			if m != nil {
-				return false
-			}
-			h.drop = true
-			return true
+			*d = m == nil
+			return m == nil
 		case DropLeave, DropDrop:
-			was := h.drop
-			h.drop = false
+			was := *d
+			*d = false
 			return m == nil || was || ev.Kind == DropLeave
 		}
-		return m == nil || h.drop
+		return m == nil
 	case MenuEvent:
 		return m == nil // the owner's menus, still in the menu bar
 	case TextEvent, ScrollEvent, IMEEvent, RelativeMotionEvent:

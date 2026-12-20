@@ -563,7 +563,7 @@ Paint draws the screen, the cursor and the input method's preedit.
 func (v *View) Paste(s string)
 ```
 
-Paste sends s as a paste: line breaks become carriage returns, and when the program asked for bracketed paste it is wrapped in ESC [200\~ and ESC [201\~ with any ESC [201\~ inside removed, so a paste cannot end the bracket early.
+Paste sends s as a paste: line breaks become carriage returns, control characters other than tab are removed (so a paste cannot carry escape sequences or end bracketed paste early), and when the program asked for bracketed paste it is wrapped in ESC [200\~ and ESC [201\~.
 
 <a name="View.Screen"></a>
 ### func (\*View) Screen

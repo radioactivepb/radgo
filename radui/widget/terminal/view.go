@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/sys/pty"
@@ -21,6 +22,10 @@ import (
 
 // maxTitle bounds the title passed to OnTitle, in bytes.
 const maxTitle = 256
+
+// exitGrace is how long output may still be read after a started
+// program exits.
+const exitGrace = 300 * time.Millisecond
 
 // maxInput bounds the input (keys, pastes, replies) waiting to be
 // written to the program; past it more is dropped.
@@ -76,18 +81,22 @@ type View struct {
 	c *core
 	q *inbox
 
-	rw    io.ReadWriteCloser
-	ptyF  *os.File
-	cmd   *exec.Cmd
-	out   *sender
-	ended bool // the reader is done (under q.mu)
-	exitd bool // OnExit has run
+	rw     io.ReadWriteCloser
+	ptyF   *os.File
+	cmd    *exec.Cmd
+	waited chan error // the command's Wait result, after Start
+	out    *sender
+	ended  bool // the reader is done (under q.mu)
+	exitd  bool // OnExit has run
 
 	title    string
-	dropText bool   // drop the next TextEvent: its key was encoded
-	preedit  string // the input method's text being composed
-	mouseBtn int    // the button held for mouse reports, -1 none
-	lastCell [2]int // the last cell a motion report was sent for
+	dropText bool    // drop the next TextEvent: its key was encoded
+	preedit  string  // the input method's text being composed
+	mouseBtn int     // the button held for mouse reports, -1 none
+	wheelAcc float64 // touchpad scrolling not yet a whole line
+	clipData string  // the last OSC 52 text decided in this write
+	clipOK   bool    // and the decision
+	lastCell [2]int  // the last cell a motion report was sent for
 }
 
 // NewView returns a View with no program. opt may be nil.
@@ -150,6 +159,19 @@ func (v *View) Attach(rw io.ReadWriteCloser) {
 func (v *View) connect(rw io.ReadWriteCloser) {
 	v.rw = rw
 	v.out = newSender(rw)
+	if v.cmd != nil {
+		// The program's exit ends the stream even when a process it
+		// left behind keeps the terminal open: what is left to read
+		// gets a moment, then the reader stops.
+		v.waited = make(chan error, 1)
+		go func() {
+			err := v.cmd.Wait()
+			v.waited <- err
+			if f, ok := rw.(*os.File); ok {
+				f.SetReadDeadline(time.Now().Add(exitGrace))
+			}
+		}()
+	}
 	go v.read()
 }
 
@@ -170,11 +192,12 @@ func (v *View) read() {
 			break
 		}
 	}
-	if errors.Is(err, io.EOF) || errors.Is(err, syscall.EIO) || errors.Is(err, os.ErrClosed) {
+	if errors.Is(err, io.EOF) || errors.Is(err, syscall.EIO) || errors.Is(err, os.ErrClosed) ||
+		errors.Is(err, os.ErrDeadlineExceeded) {
 		err = nil
 	}
-	if v.cmd != nil {
-		if werr := v.cmd.Wait(); werr != nil {
+	if v.waited != nil {
+		if werr := <-v.waited; werr != nil {
 			err = werr
 		}
 	}
@@ -221,24 +244,38 @@ func (v *View) Send(p []byte) {
 	}
 }
 
-// Paste sends s as a paste: line breaks become carriage returns, and
-// when the program asked for bracketed paste it is wrapped in
-// ESC [200~ and ESC [201~ with any ESC [201~ inside removed, so a paste
-// cannot end the bracket early.
+// Paste sends s as a paste: line breaks become carriage returns,
+// control characters other than tab are removed (so a paste cannot
+// carry escape sequences or end bracketed paste early), and when the
+// program asked for bracketed paste it is wrapped in ESC [200~ and
+// ESC [201~.
 func (v *View) Paste(s string) {
 	if s == "" {
 		return
 	}
 	s = strings.ReplaceAll(s, "\r\n", "\r")
 	s = strings.ReplaceAll(s, "\n", "\r")
+	s = pasteSafe(s)
 	if v.c.scr.Modes().BracketedPaste {
-		for strings.Contains(s, "\x1b[201~") {
-			s = strings.ReplaceAll(s, "\x1b[201~", "")
-		}
 		s = "\x1b[200~" + s + "\x1b[201~"
 	}
 	v.input()
 	v.Send([]byte(s))
+}
+
+// pasteSafe removes the control characters other than tab and carriage
+// return (C0, DEL and C1), as xterm does by default, so pasted text
+// cannot carry keys or escape sequences.
+func pasteSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\r' {
+			return r
+		}
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // SelectedText returns the selected text, or "".
@@ -272,8 +309,10 @@ func (v *View) resized(cols, rows int) {
 // afterWrite passes on what the program asked for.
 func (v *View) afterWrite() {
 	s := v.c.scr
+	v.clipData, v.clipOK = "", false
 	if t := s.Title(); t != v.title {
 		v.title = t
+		t = strings.ToValidUTF8(t, "\uFFFD")
 		if len(t) > maxTitle {
 			t = t[:maxTitle]
 			for !utf8.ValidString(t) {
@@ -300,7 +339,11 @@ func (v *View) clipboard(req vt.ClipboardRequest) {
 		return
 	}
 	text := string(req.Data)
-	if !v.OnClipboard(text) {
+	// One request for both selections (OSC 52 ; cp) asks once.
+	if v.clipData == "" || text != v.clipData {
+		v.clipData, v.clipOK = text, v.OnClipboard(text)
+	}
+	if !v.clipOK {
 		return
 	}
 	r := v.Root()

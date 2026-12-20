@@ -68,6 +68,10 @@ type core struct {
 	stopFeed func()
 	watch    func() // the FindBar's watch, called after the text changes
 
+	ver       uint64  // changes with the text
+	tmap      textMap // the text for find, for ver
+	sendsKeys bool    // the widget sends Primary+F to a program
+
 	// onResize is called after the grid changes size.
 	onResize func(cols, rows int)
 }
@@ -296,13 +300,13 @@ func (c *core) syncBar() {
 		if c.top.Line < first {
 			c.top.Line, c.frac = first, 0
 		}
-		off := float64(c.top.Line-first)*c.ch + c.frac
-		if off >= c.bar.Max()-0.5 {
-			c.setFollow(true)
-		} else {
-			c.bar.SetOffset(off)
-			return
-		}
+		// Not following stays put even at the end (a scroll lock);
+		// the user scrolling to the end follows again.
+		off := math.Min(float64(c.top.Line-first)*c.ch+c.frac, c.bar.Max())
+		c.bar.SetOffset(off)
+		c.top = vt.Pos{Line: first + int64(math.Floor(off/c.ch+1e-6))}
+		c.frac = off - float64(c.top.Line-first)*c.ch
+		return
 	}
 	c.bar.SetOffset(c.bar.Max())
 	c.frac = 0
@@ -320,9 +324,9 @@ func (c *core) userScrolled() {
 		return
 	}
 	c.setFollow(false)
-	i := math.Floor(off / c.ch)
+	i := math.Floor(off/c.ch + 1e-6)
 	c.top = vt.Pos{Line: c.scr.FirstLine() + int64(i)}
-	c.frac = off - i*c.ch
+	c.frac = max(0, off-i*c.ch)
 	c.base.Invalidate()
 }
 
@@ -347,9 +351,37 @@ func (c *core) setFollow(on bool) {
 	}
 }
 
+// reveal scrolls stable line ln into view, near the middle when it
+// was out of view.
+func (c *core) reveal(ln int64) {
+	first := c.firstShown()
+	if ln >= first && ln < first+int64(c.rows) {
+		return
+	}
+	c.setFollow(false)
+	c.top = vt.Pos{Line: max(c.scr.FirstLine(), ln-int64(c.rows)/2)}
+	c.frac = 0
+	c.syncBar()
+	c.base.Invalidate()
+}
+
 // scrollLines scrolls by n lines (negative: back into the history).
 func (c *core) scrollLines(n int) {
-	c.bar.SetOffset(c.bar.Offset() + float64(n)*c.ch)
+	off := c.bar.Offset() + float64(n)*c.ch
+	if n > 0 && off >= c.bar.Max()-0.5 {
+		c.setFollow(true) // at the end, even when the offset cannot move
+		return
+	}
+	c.bar.SetOffset(off)
+}
+
+// wheel scrolls for a wheel or touchpad event; scrolling down at the end
+// follows again.
+func (c *core) wheel(e *widget.PointerEvent) bool {
+	if e.Scroll.Y > 0 && c.bar.Offset() >= c.bar.Max()-0.5 {
+		c.setFollow(true)
+	}
+	return c.bar.Event(e)
 }
 
 // write feeds p to the screen at once.
@@ -372,6 +404,7 @@ func (c *core) wrote() {
 
 // changed tells the FindBar the text changed.
 func (c *core) changed() {
+	c.ver++
 	if c.watch != nil {
 		c.watch()
 	}
@@ -498,6 +531,14 @@ func (c *core) setHover(p gfx.Point, mods window.Mods) {
 		if r := c.base.Root(); r != nil {
 			r.CursorChanged()
 		}
+	}
+}
+
+// hoverFromRoot updates the hovered link from the pointer's position
+// and the modifiers held, after a modifier key went down or up.
+func (c *core) hoverFromRoot() {
+	if r := c.base.Root(); r != nil {
+		c.setHover(c.base.ToLocal(r.Pointer()), r.Mods())
 	}
 }
 

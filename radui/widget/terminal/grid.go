@@ -51,6 +51,7 @@ func (c *core) paint(p *widget.Painter, showCursor, focused bool) {
 		ps.fg, ps.bg = ps.bg, ps.fg
 	}
 	ps.thick = math.Max(1/c.mScale, math.Round(c.ch/16*c.mScale)/c.mScale)
+	c.updateMarks()
 	sz := c.base.Size()
 	p.Fill(gfx.Rect{W: sz.W, H: sz.H}, ps.bg)
 	first := c.firstShown()

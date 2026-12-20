@@ -41,7 +41,19 @@ type rdcw struct {
 	failed  map[handleKey]int          // directory -> failed reads in a row
 	index   map[string]map[string]bool // lower-case path -> roots in rootOf or polled
 	dirID   map[string]fileID          // directory root -> its identity when attached
+
+	// wrote holds, for a file that was reported written though its
+	// listing had not changed, the size and time it was reported at.
+	// Only process uses it, on the loop's goroutine.
+	wrote map[string]stamp
 }
+
+// stamp is a file's size and last-write time.
+type stamp struct{ size, mtime int64 }
+
+// maxWrote bounds rdcw.wrote; past it the map is cleared, which can only
+// let one more Write through for a file.
+const maxWrote = 4096
 
 type handleKey struct {
 	dir       string
@@ -81,13 +93,13 @@ const (
 	fileReadAttributes    = 0x0080 // FILE_READ_ATTRIBUTES
 	fileStandardInfoClass = 1      // FileStandardInfo
 
+	// The attributes stay in the filter for the read-only attribute
+	// (Chmod). A change of the creation time is not asked for: the
+	// listing does not show it, so it could only be a false Write.
 	notifyFilter = syscall.FILE_NOTIFY_CHANGE_FILE_NAME | syscall.FILE_NOTIFY_CHANGE_DIR_NAME |
 		syscall.FILE_NOTIFY_CHANGE_ATTRIBUTES | syscall.FILE_NOTIFY_CHANGE_SIZE |
-		syscall.FILE_NOTIFY_CHANGE_LAST_WRITE | syscall.FILE_NOTIFY_CHANGE_CREATION
+		syscall.FILE_NOTIFY_CHANGE_LAST_WRITE
 
-	errorInvalidFunction  syscall.Errno = 1
-	errorNotSupported     syscall.Errno = 50
-	errorInvalidParameter syscall.Errno = 87
 	errorOperationAborted syscall.Errno = 995
 	errorNotifyEnumDir    syscall.Errno = 1022
 	waitTimeout           syscall.Errno = 258
@@ -115,6 +127,7 @@ func newNative(w *Watcher) (backend, error) {
 		failed:  map[handleKey]int{},
 		index:   map[string]map[string]bool{},
 		dirID:   map[string]fileID{},
+		wrote:   map[string]stamp{},
 	}
 	b.scanner.left = b.dirsLeft
 	w.wg.Add(1)
@@ -128,14 +141,6 @@ func lastError(err error) error {
 		return syscall.EINVAL
 	}
 	return err
-}
-
-// unwatchable reports whether opening or reading a directory handle failed
-// because the file system cannot notify (some network and virtual drives):
-// such a root is polled.
-func unwatchable(err error) bool {
-	return errors.Is(err, errorInvalidFunction) || errors.Is(err, errorNotSupported) ||
-		errors.Is(err, errorInvalidParameter)
 }
 
 func (b *rdcw) isRecursiveRoot(p string) bool {
@@ -170,6 +175,13 @@ func (b *rdcw) add(path string) error {
 // recursive root takes over the roots below it from the handles they had,
 // so that no handle stays open below it: that would stop the user
 // renaming the directories in between.
+//
+// A root that needs a handle of its own on a removable drive, or whose
+// handle cannot be opened for any reason, is polled instead: the scanner
+// could list it, and the 0.2 backend polled every root. Opening fails
+// on a file system that cannot notify (some network and virtual drives),
+// and on a directory the user may not list, such as the parent of a
+// file root that can only be read. It returns only ErrClosed.
 func (b *rdcw) attach(path string, dir, recursive bool) error {
 	id := fileID{}
 	if dir {
@@ -199,13 +211,14 @@ func (b *rdcw) attach(path string, dir, recursive bool) error {
 	}
 	h := b.byDir[hk]
 	if h == nil {
+		if onRemovable(hk.dir) {
+			b.setPolledLocked(path)
+			return nil
+		}
 		var err error
 		if h, err = b.open(hk); err != nil {
-			if unwatchable(err) {
-				b.setPolledLocked(path)
-				return nil
-			}
-			return &os.PathError{Op: "fswatch watch", Path: hk.dir, Err: err}
+			b.setPolledLocked(path)
+			return nil
 		}
 	}
 	b.setRootLocked(path, h)
@@ -304,10 +317,18 @@ func (b *rdcw) covering(path string) *dirHandle {
 	}
 }
 
+// openFault, when set by a test, makes open fail with its error.
+var openFault func(dir string) error
+
 // open opens a directory handle, ties it to the port and queues its first
 // read. b.mu is held.
 func (b *rdcw) open(hk handleKey) (*dirHandle, error) {
-	p, err := syscall.UTF16PtrFromString(hk.dir)
+	if openFault != nil {
+		if err := openFault(hk.dir); err != nil {
+			return nil, err
+		}
+	}
+	p, err := syscall.UTF16PtrFromString(longPath(hk.dir))
 	if err != nil {
 		return nil, err
 	}
@@ -751,12 +772,15 @@ func (b *rdcw) process(bt *batch) {
 	for _, r := range order {
 		for _, ev := range b.scanner.rescan(r) {
 			seen[ev.Name] = true
+			delete(b.wrote, ev.Name) // the listing caught up
 		}
 	}
 	// NTFS updates the size in a directory entry lazily while the writer
 	// keeps the file open, so a write can leave the listing unchanged. A
 	// FILE_ACTION_MODIFIED for a file the rescan reported nothing for is
-	// still a Write.
+	// still a Write, if the file's own size or last-write time moved:
+	// Windows sends the same record for a change of other attributes
+	// (hidden, archive), and often two records for one save.
 	for _, p := range bt.modified {
 		b.mu.Lock()
 		names := b.rootsLocked(p)
@@ -765,8 +789,11 @@ func (b *rdcw) process(bt *batch) {
 			names = []string{p}
 		}
 		for _, name := range names {
-			if !seen[name] && b.isFile(name) {
-				seen[name] = true
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if e, ok := b.fileEntry(name); ok && b.wroteSince(name, stamp{e.size, e.mtime}) {
 				b.w.emit(Event{Name: name, Op: Write})
 			}
 		}
@@ -779,19 +806,15 @@ func (b *rdcw) process(bt *batch) {
 			rt := b.scanner.roots[r]
 			b.scanner.mu.Unlock()
 			if rt != nil {
-				if err := b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)); err != nil && !errors.Is(err, ErrClosed) {
-					b.mu.Lock()
-					b.setPolledLocked(r)
-					b.mu.Unlock()
-				}
+				b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)) // fails only when closed
 			}
 		}
 	}
 }
 
-// isFile reports whether p is a file in the scanner's latest listing: a
-// watched file, or a file entry of a watched directory.
-func (b *rdcw) isFile(p string) bool {
+// fileEntry returns p's entry in the scanner's latest listing, if p is a
+// file there: a watched file, or a file entry of a watched directory.
+func (b *rdcw) fileEntry(p string) (entry, bool) {
 	b.mu.Lock()
 	roots := b.rootsLocked(p)
 	b.mu.Unlock()
@@ -799,14 +822,41 @@ func (b *rdcw) isFile(p string) bool {
 	defer b.scanner.mu.Unlock()
 	for _, rp := range roots {
 		if r := b.scanner.roots[rp]; r != nil {
-			return !r.dir
+			e, ok := r.snap[""]
+			return e, ok && !r.dir
 		}
 	}
 	if r := b.scanner.roots[filepath.Dir(p)]; r != nil && r.dir {
 		e, ok := r.snap[filepath.Base(p)]
-		return ok && !e.dir
+		return e, ok && !e.dir
 	}
-	return false
+	return entry{}, false
+}
+
+// wroteSince reports whether the file at p has another size or
+// last-write time than when it was last reported written without its
+// listing changing, or, if it was not, than listed, and remembers the
+// current ones. os.Lstat reads them from the file itself
+// (GetFileAttributesEx), not from its directory entry. Called on the
+// loop's goroutine only.
+func (b *rdcw) wroteSince(p string, listed stamp) bool {
+	info, err := os.Lstat(p)
+	if err != nil {
+		return false // gone: its rescan reports it
+	}
+	cur := stamp{info.Size(), info.ModTime().UnixNano()}
+	ref, ok := b.wrote[p]
+	if !ok {
+		ref = listed
+	}
+	if cur == ref {
+		return false
+	}
+	if len(b.wrote) >= maxWrote {
+		clear(b.wrote)
+	}
+	b.wrote[p] = cur
+	return true
 }
 
 // poll rescans the roots Windows cannot watch.

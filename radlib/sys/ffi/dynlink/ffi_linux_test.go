@@ -14,10 +14,10 @@ import (
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
-	"git.radon.win/radon/radlib-go/v2/sys/ffi/internal/dl"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	_ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
+	"git.radon.win/radon/radgo/radlib/sys/ffi/internal/dl"
 )
 
 func libc(t testing.TB) ffi.Library {

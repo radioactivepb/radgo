@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/deadline"
+	"git.radon.win/radon/radgo/radlib/internal/deadline"
 )
 
 // Conn carries datagrams over the agent's selected candidate pair. Each

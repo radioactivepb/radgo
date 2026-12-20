@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // Issue 215: a grabbing popup opened from a click (a Dropdown opens on the

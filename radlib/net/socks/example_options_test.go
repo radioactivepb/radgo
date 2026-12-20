@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/socks"
 )
 
 // Pick the protocol with the URL scheme; user info enables RFC 1929 login.

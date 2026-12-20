@@ -3,7 +3,7 @@
 # oauth2
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/auth/oauth2"
+import "git.radon.win/radon/radgo/radlib/auth/oauth2"
 ```
 
 Package oauth2 is an OAuth 2.0 client (RFC 6749) for apps and services: the authorization code grant with PKCE (RFC 7636), refresh tokens, client credentials, the device authorization grant (RFC 8628) for TVs and CLIs, a loopback redirect listener for desktop apps (RFC 8252), token revocation (RFC 7009), introspection (RFC 7662) and authorization server metadata (RFC 8414).
@@ -224,7 +224,7 @@ package main
 import (
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
+	"git.radon.win/radon/radgo/radlib/auth/oauth2"
 )
 
 func main() {
@@ -329,7 +329,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
+	"git.radon.win/radon/radgo/radlib/auth/oauth2"
 )
 
 func main() {

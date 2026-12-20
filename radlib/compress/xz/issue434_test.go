@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radgo/radlib/compress/bcj"
 )
 
 // Issue #434: Reader.Read looped while the block reader returned (0, nil),

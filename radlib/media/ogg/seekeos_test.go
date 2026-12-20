@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // opusFile writes n 20 ms Opus packets, 0.1 s pages, whose bytes 1 and

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/ocsp"
+	"git.radon.win/radon/radgo/radlib/crypto/ocsp"
 )
 
 func cert(file string) *x509.Certificate {

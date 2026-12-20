@@ -3,9 +3,9 @@ package widget
 import (
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/image/colorspace"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radlib/image/colorspace"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // Tokens are the design decisions a Theme is made from: a few seed

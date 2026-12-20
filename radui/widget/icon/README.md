@@ -3,7 +3,7 @@
 # icon
 
 ```go
-import "git.radon.win/radon/radui-go/v2/widget/icon"
+import "git.radon.win/radon/radgo/radui/widget/icon"
 ```
 
 Package icon is a set of line icons for widget.Button.Icon, widget.MenuItem.Icon, toolbars and search fields.
@@ -112,8 +112,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 func main() {
@@ -161,7 +161,7 @@ import (
 	"fmt"
 	"slices"
 
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 func main() {

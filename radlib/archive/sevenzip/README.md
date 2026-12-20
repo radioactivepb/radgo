@@ -3,7 +3,7 @@
 # sevenzip
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/archive/sevenzip"
+import "git.radon.win/radon/radgo/radlib/archive/sevenzip"
 ```
 
 Package sevenzip reads and writes 7z archives.
@@ -36,7 +36,7 @@ import (
 	"strings"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/archive/sevenzip"
+	"git.radon.win/radon/radgo/radlib/archive/sevenzip"
 )
 
 func main() {
@@ -334,7 +334,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/archive/sevenzip"
+	"git.radon.win/radon/radgo/radlib/archive/sevenzip"
 )
 
 func main() {

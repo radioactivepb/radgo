@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // refSet is a plain model of charSet over a small universe.

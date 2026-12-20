@@ -4,9 +4,9 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 func codeAccessNode(t *testing.T, r *Root) *a11y.Node {

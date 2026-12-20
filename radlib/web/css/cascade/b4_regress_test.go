@@ -2,13 +2,13 @@ package cascade
 
 import (
 	"fmt"
-	"git.radon.win/radon/radlib-go/v2/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
 	"runtime"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // The var() memo (substituteWith) keys on the address of each custom

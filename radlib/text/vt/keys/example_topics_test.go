@@ -3,7 +3,7 @@ package keys_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/vt/keys"
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
 
 // Arrow keys change with the terminal's application-cursor mode.

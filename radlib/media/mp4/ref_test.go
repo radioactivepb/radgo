@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media/matroska"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
 )
 
 // TestFFprobe compares packets with ffprobe on files written by ffmpeg

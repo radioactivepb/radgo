@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // Measure a paragraph wrapped to a fixed width, for sizing a label before

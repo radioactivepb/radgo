@@ -5,7 +5,7 @@ package window
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // A Framebuffer still held when its window closes must draw nothing, not

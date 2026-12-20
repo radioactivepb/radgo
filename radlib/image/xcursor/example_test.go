@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/xcursor"
+	"git.radon.win/radon/radgo/radlib/image/xcursor"
 )
 
 // Load the user's arrow cursor at the size for a scale-2 output.

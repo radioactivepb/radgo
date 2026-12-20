@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 // taskBoxes returns the task boxes under w, in order.

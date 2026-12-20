@@ -3,7 +3,7 @@
 # bzip2
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/compress/bzip2"
+import "git.radon.win/radon/radgo/radlib/compress/bzip2"
 ```
 
 Package bzip2 implements a bzip2 encoder. The standard library's compress/bzip2 decodes bzip2 but cannot write it.
@@ -38,7 +38,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radgo/radlib/compress/bzip2"
 )
 
 func main() {
@@ -99,7 +99,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radgo/radlib/compress/bzip2"
 )
 
 func main() {

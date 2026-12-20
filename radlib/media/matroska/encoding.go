@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // TrackError is returned by Reader.ReadPacket in place of the frames of

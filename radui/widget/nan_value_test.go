@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Radui-go issue #177: an a11y SetValue of NaN was stored in

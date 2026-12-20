@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/font/internal/varstore"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // Table-level fuzz targets: the input replaces one layout table of the

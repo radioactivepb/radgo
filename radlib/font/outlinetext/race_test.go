@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // raceTexts are several lines of plotted text, so one Recognize call feeds

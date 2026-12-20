@@ -3,7 +3,7 @@ package fontset
 import (
 	"errors"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // Limits bound the resources untrusted input (web fonts and style

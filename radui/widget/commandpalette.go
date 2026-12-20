@@ -1,13 +1,13 @@
 package widget
 
 import (
-	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/text/fuzzy"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Command is one entry of a CommandPalette.

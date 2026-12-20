@@ -3,7 +3,7 @@ package number_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/number"
 )
 
 // FormatRange renders a span the way a UI shows a price range.

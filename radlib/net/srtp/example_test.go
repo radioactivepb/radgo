@@ -3,7 +3,7 @@ package srtp_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/srtp"
+	"git.radon.win/radon/radgo/radlib/net/srtp"
 )
 
 // Protect an RTP packet on one side and recover it on the other. With

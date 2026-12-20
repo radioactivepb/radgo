@@ -26,7 +26,7 @@ import (
 	"io"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/net/url"
+	"git.radon.win/radon/radgo/radlib/net/url"
 )
 
 // Blob is the data behind a blob URL.

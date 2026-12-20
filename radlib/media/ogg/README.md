@@ -3,7 +3,7 @@
 # ogg
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/media/ogg"
+import "git.radon.win/radon/radgo/radlib/media/ogg"
 ```
 
 Package ogg reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings.
@@ -285,8 +285,8 @@ import (
 	"io"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 func main() {
@@ -433,8 +433,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 func main() {

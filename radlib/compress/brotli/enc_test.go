@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func encInputs(t testing.TB) map[string][]byte {

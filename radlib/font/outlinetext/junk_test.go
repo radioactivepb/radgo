@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // junkPolys returns n random filled polygons of 3 to 9 corners, 2 to 8

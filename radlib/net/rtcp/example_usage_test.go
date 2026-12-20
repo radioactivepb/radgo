@@ -3,7 +3,7 @@ package rtcp_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/rtcp"
+	"git.radon.win/radon/radgo/radlib/net/rtcp"
 )
 
 // A RetransmitBuffer keeps the most recent packets so that a NACK can be

@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/lz4"
+	"git.radon.win/radon/radgo/radlib/compress/lz4"
 )
 
 // Frames are what the lz4 command reads and writes.

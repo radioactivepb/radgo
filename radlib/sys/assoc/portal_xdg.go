@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 func openPortal(ctx context.Context, target string) error {

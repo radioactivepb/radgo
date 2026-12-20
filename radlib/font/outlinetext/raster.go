@@ -3,7 +3,7 @@ package outlinetext
 import (
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // bitmap is a small binary raster. Pixel (i, j) covers

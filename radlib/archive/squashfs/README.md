@@ -3,7 +3,7 @@
 # squashfs
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/archive/squashfs"
+import "git.radon.win/radon/radgo/radlib/archive/squashfs"
 ```
 
 Package squashfs writes SquashFS 4.0 file system images, the format of AppImages, Snap packages and many live and embedded systems. Images follow the on\-disk format the Linux kernel, squashfuse and the AppImage runtime read; the tests check them with unsquashfs.
@@ -53,7 +53,7 @@ import (
 	"log"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
+	"git.radon.win/radon/radgo/radlib/archive/squashfs"
 )
 
 // memFile is an in-memory io.WriteSeeker, since bytes.Buffer cannot seek.
@@ -118,7 +118,7 @@ import (
 	"io"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
+	"git.radon.win/radon/radgo/radlib/archive/squashfs"
 )
 
 // memFile is an in-memory io.WriteSeeker, since bytes.Buffer cannot seek.
@@ -184,7 +184,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
+	"git.radon.win/radon/radgo/radlib/archive/squashfs"
 )
 
 func main() {
@@ -254,7 +254,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/archive/squashfs"
+	"git.radon.win/radon/radgo/radlib/archive/squashfs"
 )
 
 // memFile is an in-memory io.WriteSeeker, since bytes.Buffer cannot seek.

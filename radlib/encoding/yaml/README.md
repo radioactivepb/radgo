@@ -3,7 +3,7 @@
 # yaml
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/yaml"
+import "git.radon.win/radon/radgo/radlib/encoding/yaml"
 ```
 
 Package yaml reads and writes YAML 1.2.
@@ -31,7 +31,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/yaml"
+	"git.radon.win/radon/radgo/radlib/encoding/yaml"
 )
 
 func main() {
@@ -335,7 +335,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/yaml"
+	"git.radon.win/radon/radgo/radlib/encoding/yaml"
 )
 
 func main() {

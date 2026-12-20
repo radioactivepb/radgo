@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radgo/radlib/compress/bcj"
 )
 
 // The Delta filter stores each byte as the difference from the byte dist

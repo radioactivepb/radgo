@@ -6,10 +6,10 @@ import (
 	"net/url"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/css/media"
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // DocumentSheets returns the author style sheets of an HTML document,

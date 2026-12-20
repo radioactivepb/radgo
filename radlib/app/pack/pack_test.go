@@ -12,8 +12,8 @@ import (
 	"runtime"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/plist"
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/encoding/plist"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 func pngOf(t *testing.T, size int) []byte {

@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/internal/testutil"
-	"git.radon.win/radon/radui-go/v2/platform/darwin"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // AppKit only runs on the main thread: TestMain keeps it (package

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radlib-go/v2/font/sysfont"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
 )
 
 // SystemFonts loads the platform's default sans-serif UI font closest to

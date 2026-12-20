@@ -6,7 +6,7 @@ import (
 	"net"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/net/doh"
+	"git.radon.win/radon/radgo/radlib/net/doh"
 )
 
 func Example() {

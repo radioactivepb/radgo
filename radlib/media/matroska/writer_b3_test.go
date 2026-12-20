@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 func readAllPackets(t *testing.T, b []byte) []media.Packet {

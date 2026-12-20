@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // TestSequenceHeaderFieldNames: the v0.5.1 names TransferCharacteris and

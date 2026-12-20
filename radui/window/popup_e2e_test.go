@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/internal/wltest"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/wltest"
 )
 
 // TestPopupE2E opens popups on a real compositor: one that fits, one

@@ -3,7 +3,7 @@ package window
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // A Surface emptied before its memory is freed (#158) must draw nothing,

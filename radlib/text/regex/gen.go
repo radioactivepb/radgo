@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/internal/rtable"
-	"git.radon.win/radon/radlib-go/v2/internal/ucd"
+	"git.radon.win/radon/radgo/radlib/internal/rtable"
+	"git.radon.win/radon/radgo/radlib/internal/ucd"
 )
 
 // Binary properties ECMAScript supports (table-binary-unicode-properties).

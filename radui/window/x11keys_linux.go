@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 )
 
 // x11Keymap turns X11 core key events into keysyms, following the rules

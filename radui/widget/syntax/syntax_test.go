@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/internal/testfont/testtheme"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // A tiny grammar: "#" comments, double-quoted strings and the keyword

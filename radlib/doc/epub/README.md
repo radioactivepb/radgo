@@ -3,7 +3,7 @@
 # epub
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/doc/epub"
+import "git.radon.win/radon/radgo/radlib/doc/epub"
 ```
 
 Package epub reads and writes EPUB e\-books (EPUB 2 and 3).
@@ -56,7 +56,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/epub"
+	"git.radon.win/radon/radgo/radlib/doc/epub"
 )
 
 func main() {
@@ -228,7 +228,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/epub"
+	"git.radon.win/radon/radgo/radlib/doc/epub"
 )
 
 func main() {

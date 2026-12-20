@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )
 
 // A sequence that the next key does not continue is cancelled, and the

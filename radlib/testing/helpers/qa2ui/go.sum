@@ -1,4 +1,4 @@
-git.radon.win/radon/radlib-go/v2 v2.0.0 h1:A8NdEa2ueqHO/d+Ezlzua8q1Q4ueaR+5V2IgEIMHwrQ=
-git.radon.win/radon/radlib-go/v2 v2.0.0/go.mod h1:4EVzLymMnis46fqYk3V1n4hJAOogjMdyQC68aa7mm2Q=
-git.radon.win/radon/radui-go/v2 v2.0.1-0.20261218190641-983f7ebeea86 h1:5PRY+Hcpo55E7tG1O7Sho/mOUJ/6ncNzi1wUnX7Y6oo=
-git.radon.win/radon/radui-go/v2 v2.0.1-0.20261218190641-983f7ebeea86/go.mod h1:wCEhfvk1hCv0maBBhPFAtw+AHcTAoOD93S9pmz/ihwY=
+git.radon.win/radon/radgo/radlib v2.0.0 h1:A8NdEa2ueqHO/d+Ezlzua8q1Q4ueaR+5V2IgEIMHwrQ=
+git.radon.win/radon/radgo/radlib v2.0.0/go.mod h1:4EVzLymMnis46fqYk3V1n4hJAOogjMdyQC68aa7mm2Q=
+git.radon.win/radon/radgo/radui v2.0.1-0.20261218190641-983f7ebeea86 h1:5PRY+Hcpo55E7tG1O7Sho/mOUJ/6ncNzi1wUnX7Y6oo=
+git.radon.win/radon/radgo/radui v2.0.1-0.20261218190641-983f7ebeea86/go.mod h1:wCEhfvk1hCv0maBBhPFAtw+AHcTAoOD93S9pmz/ihwY=

@@ -3,7 +3,7 @@
 # keyring
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/keyring"
+import "git.radon.win/radon/radgo/radlib/sys/keyring"
 ```
 
 Package keyring stores secrets in the desktop's keyring through the freedesktop.org Secret Service API (GNOME Keyring, KWallet, KeePassXC and others), over D\-Bus.
@@ -50,7 +50,7 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+	"git.radon.win/radon/radgo/radlib/sys/keyring"
 )
 
 func main() {
@@ -250,7 +250,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+	"git.radon.win/radon/radgo/radlib/sys/keyring"
 )
 
 func main() {
@@ -308,7 +308,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+	"git.radon.win/radon/radgo/radlib/sys/keyring"
 )
 
 func main() {
@@ -374,7 +374,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+	"git.radon.win/radon/radgo/radlib/sys/keyring"
 )
 
 func main() {

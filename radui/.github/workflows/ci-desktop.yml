@@ -7,7 +7,7 @@
 # stay in .forgejo/workflows/ci.yml. Fix on Forgejo, never on GitHub.
 # Plan: project file plans/github-mirror-ci-plan-2026-12-18.md.
 #
-# radlib-go: radui-go requires git.radon.win/radon/radlib-go/v2, a private
+# radlib-go: radui-go requires git.radon.win/radon/radgo/radlib, a private
 # module. Rather than give GitHub a Forgejo token, each job checks out the
 # radlib-go GitHub mirror (same owner) at the version go.mod pins and puts
 # both in a go.work, so the tests build against exactly the pinned radlib.
@@ -116,7 +116,7 @@ jobs:
           cache-dependency-path: radui-go/go.sum
       - name: radlib-go at the pinned version, in a go.work
         run: |
-          ver=$(go mod edit -json | jq -r '.Require[] | select(.Path=="git.radon.win/radon/radlib-go/v2") | .Version')
+          ver=$(go mod edit -json | jq -r '.Require[] | select(.Path=="git.radon.win/radon/radgo/radlib") | .Version')
           # A pseudo-version ends in a 12-hex commit; anything else is a tag.
           if [[ $ver =~ -([0-9a-f]{12})$ ]]; then ref=${BASH_REMATCH[1]}; else ref=$ver; fi
           echo "radlib-go/v2 $ver -> $ref"

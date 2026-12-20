@@ -8,7 +8,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/net/sftp"
+	"git.radon.win/radon/radgo/radlib/net/sftp"
 )
 
 // Attrs report the file type in the mode bits.

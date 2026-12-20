@@ -3,7 +3,7 @@
 # ffi
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/ffi"
+import "git.radon.win/radon/radgo/radlib/sys/ffi"
 ```
 
 Package ffi calls C functions in system libraries from pure Go, without cgo. On macOS, Go binaries already link libSystem dynamically, so dlopen and dlsym can be imported with //go:cgo\_import\_dynamic, and calls run on the system stack through the runtime's libc call path (syscall.syscall6).
@@ -37,7 +37,7 @@ On linux/arm64 calls follow the generic AAPCS64 (not Apple's variant): x0\-x7 an
 On Linux (amd64, arm64 and 386) the package has the darwin API plus Frame.Errno, Int64 and Int64Result, which pass and read 64\-bit integers the same way on both, but it needs a dynamic loader, which a static Go binary does not have: a program that calls C must also link package sys/ffi/dynlink, with
 
 ```
-import _ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+import _ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 ```
 
 Until then Open and Call fail with ErrNoLoader, and the program stays a static, cgo\-free binary. Only GPU programs are meant to link dynlink; see its documentation for what it does to the binary. Calls run through runtime.cgocall, so a C call that blocks hands its P to another thread.
@@ -60,7 +60,7 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 func main() {
@@ -133,7 +133,7 @@ const RTLD_DEFAULT = Library(0)
 <a name="ErrNoLoader"></a>ErrNoLoader is returned when sys/ffi/dynlink is not linked in.
 
 ```go
-var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink\"")
+var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radgo/radlib/sys/ffi/dynlink\"")
 ```
 
 <a name="CString"></a>
@@ -185,7 +185,7 @@ import (
 	"log"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 func main() {
@@ -410,7 +410,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 func main() {

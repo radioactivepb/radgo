@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/gifanim"
+	"git.radon.win/radon/radgo/radlib/image/gifanim"
 )
 
 // DecodeAll returns full-size frames ready for anim.Compositor, with the

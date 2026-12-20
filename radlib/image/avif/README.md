@@ -3,7 +3,7 @@
 # avif
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/avif"
+import "git.radon.win/radon/radgo/radlib/image/avif"
 ```
 
 Package avif decodes AVIF images: still images (including grids, alpha, premultiplied alpha and the clap/irot/imir transforms) and image sequences (animated AVIF), with ICC, EXIF and XMP metadata.
@@ -15,7 +15,7 @@ Not supported: gain maps (tmap; the base image is decoded), sample transforms (s
 ### Quick start
 
 ```
-import _ "git.radon.win/radon/radlib-go/v2/image/avif" // registers "avif"
+import _ "git.radon.win/radon/radgo/radlib/image/avif" // registers "avif"
 
 img, format, err := image.Decode(f)
 if err != nil {
@@ -42,7 +42,7 @@ import (
 	"image"
 	"os"
 
-	_ "git.radon.win/radon/radlib-go/v2/image/avif"
+	_ "git.radon.win/radon/radgo/radlib/image/avif"
 )
 
 func main() {
@@ -139,7 +139,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/avif"
+	"git.radon.win/radon/radgo/radlib/image/avif"
 )
 
 func main() {

@@ -3,7 +3,7 @@ package dnsmsg_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/dnsmsg"
+	"git.radon.win/radon/radgo/radlib/net/dnsmsg"
 )
 
 // QueryEDNS adds an OPT record whose padding rounds the query up to a

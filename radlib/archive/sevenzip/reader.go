@@ -15,10 +15,10 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bcj"
-	"git.radon.win/radon/radlib-go/v2/compress/deflate64"
-	"git.radon.win/radon/radlib-go/v2/compress/lzma"
-	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
+	"git.radon.win/radon/radgo/radlib/compress/bcj"
+	"git.radon.win/radon/radgo/radlib/compress/deflate64"
+	"git.radon.win/radon/radgo/radlib/compress/lzma"
+	"git.radon.win/radon/radgo/radlib/compress/ppmd"
 )
 
 // File is one entry of an archive.

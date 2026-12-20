@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/notify"
+	"git.radon.win/radon/radgo/radlib/sys/notify"
 )
 
 // Show a notification with a button and wait for the user's answer.

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Parity is the parity bit sent after each character's data bits.

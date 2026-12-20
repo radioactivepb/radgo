@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	_ "git.radon.win/radon/radlib-go/v2/image/webp"
-	"git.radon.win/radon/radui-go/v2/text"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	_ "git.radon.win/radon/radgo/radlib/image/webp"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func textOpts(w float64) text.Options { return text.Options{MaxWidth: w, Truncate: true} }

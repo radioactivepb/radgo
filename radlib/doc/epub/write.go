@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/doc/markdown"
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
 )
 
 // Metadata describes a book being written.

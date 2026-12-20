@@ -3,7 +3,7 @@
 # sysfont
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/font/sysfont"
+import "git.radon.win/radon/radgo/radlib/font/sysfont"
 ```
 
 Package sysfont finds the fonts installed on the system: it scans the platform's font directories, reads each font's names and style without loading its glyphs, and matches requests by family, weight and slant. Index finds the fonts that contain a character, for fallback.
@@ -25,7 +25,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/font/sysfont"
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
 )
 
 func main() {
@@ -153,7 +153,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/font/sysfont"
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
 )
 
 func main() {

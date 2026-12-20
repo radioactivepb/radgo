@@ -4,8 +4,8 @@ import (
 	"sort"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 // General categories, numbered as in HarfBuzz.

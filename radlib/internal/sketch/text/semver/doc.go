@@ -31,7 +31,7 @@
 //
 // # Quick start
 //
-//	import "git.radon.win/radon/radlib-go/v2/internal/sketch/text/semver"
+//	import "git.radon.win/radon/radgo/radlib/internal/sketch/text/semver"
 //
 //	v, err := semver.Parse("1.4.0-rc.1+build.7")
 //	if err != nil {

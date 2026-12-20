@@ -3,8 +3,8 @@ package themes_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
 )
 
 func Example() {

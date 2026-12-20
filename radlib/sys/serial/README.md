@@ -3,7 +3,7 @@
 # serial
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/serial"
+import "git.radon.win/radon/radgo/radlib/sys/serial"
 ```
 
 Package serial opens serial ports (RS\-232, USB serial adapters, RS\-485 converters) and lists the ones a machine has.
@@ -133,7 +133,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/serial"
+	"git.radon.win/radon/radgo/radlib/sys/serial"
 )
 
 func main() {
@@ -272,7 +272,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/serial"
+	"git.radon.win/radon/radgo/radlib/sys/serial"
 )
 
 func main() {
@@ -425,7 +425,7 @@ package main
 import (
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/serial"
+	"git.radon.win/radon/radgo/radlib/sys/serial"
 )
 
 func main() {

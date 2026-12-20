@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 // TestDefaultMaxSteps checks that DefaultMaxSteps is the budget Match

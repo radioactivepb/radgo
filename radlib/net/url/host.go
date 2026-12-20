@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/net/idna"
+	"git.radon.win/radon/radgo/radlib/net/idna"
 )
 
 // HostKind identifies the kind of a Host.

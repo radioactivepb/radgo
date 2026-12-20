@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/turn"
+	"git.radon.win/radon/radgo/radlib/net/turn"
 )
 
 // Use TURN over TLS (port 5349 by default) and tell bad credentials apart.

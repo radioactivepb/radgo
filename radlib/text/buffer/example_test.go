@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
 func Example() {

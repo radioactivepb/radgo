@@ -3,7 +3,7 @@
 # ssh
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/ssh"
+import "git.radon.win/radon/radgo/radlib/net/ssh"
 ```
 
 Package ssh is an SSH\-2 client (RFC 4251\-4254) with the algorithms current OpenSSH servers use, built only on the standard library.
@@ -26,7 +26,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 func main() {
@@ -195,7 +195,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 func main() {

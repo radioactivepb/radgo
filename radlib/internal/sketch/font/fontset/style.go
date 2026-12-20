@@ -3,7 +3,7 @@ package fontset
 import (
 	"errors"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 // Errors from the CSS value parsers in this package.

@@ -7,9 +7,9 @@ import (
 	"hash/crc32"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bcj"
-	"git.radon.win/radon/radlib-go/v2/compress/lzma"
-	"git.radon.win/radon/radlib-go/v2/internal/lzmaopt"
+	"git.radon.win/radon/radgo/radlib/compress/bcj"
+	"git.radon.win/radon/radgo/radlib/compress/lzma"
+	"git.radon.win/radon/radgo/radlib/internal/lzmaopt"
 )
 
 // WriterOptions configure a Writer. The zero value gives level 6 with a

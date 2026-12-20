@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/web/layout/internal/fontset"
-	"git.radon.win/radon/radlib-go/v2/text/hyphen"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/web/layout/internal/fontset"
+	"git.radon.win/radon/radgo/radlib/text/hyphen"
 )
 
 // Config configures a [Tree]. Fonts and Computer are required; the zero

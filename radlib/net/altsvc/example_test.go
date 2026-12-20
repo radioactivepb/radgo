@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/altsvc"
+	"git.radon.win/radon/radgo/radlib/net/altsvc"
 )
 
 // An Alt-Svc response header advertises HTTP/3; the Cache remembers it

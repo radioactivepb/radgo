@@ -3,7 +3,7 @@
 # stun
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/stun"
+import "git.radon.win/radon/radgo/radlib/net/stun"
 ```
 
 Package stun encodes and decodes STUN messages (RFC 8489) and provides a small Binding client. It covers the attributes ICE (RFC 8445) and TURN (RFC 8656) need: XOR\-MAPPED\-ADDRESS, USERNAME, MESSAGE\-INTEGRITY and MESSAGE\-INTEGRITY\-SHA256, FINGERPRINT, ERROR\-CODE, REALM, NONCE, PRIORITY, USE\-CANDIDATE, ICE\-CONTROLLED/CONTROLLING and the TURN attributes.
@@ -171,7 +171,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/stun"
+	"git.radon.win/radon/radgo/radlib/net/stun"
 )
 
 func main() {
@@ -334,7 +334,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/stun"
+	"git.radon.win/radon/radgo/radlib/net/stun"
 )
 
 func main() {

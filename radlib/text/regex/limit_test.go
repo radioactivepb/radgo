@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // catastrophic is a pattern whose match over n 'a's and a '!' takes about

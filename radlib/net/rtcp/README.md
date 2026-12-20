@@ -3,7 +3,7 @@
 # rtcp
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/rtcp"
+import "git.radon.win/radon/radgo/radlib/net/rtcp"
 ```
 
 Package rtcp implements the RTP Control Protocol (RFC 3550) and the feedback messages real\-time media uses: sender and receiver reports, SDES, BYE, generic NACK (RFC 4585), PLI and FIR (RFC 5104), REMB and transport\-wide congestion control feedback (draft\-holmer\-rmcat\-transport\-wide\-cc\-extensions).
@@ -39,7 +39,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/rtcp"
+	"git.radon.win/radon/radgo/radlib/net/rtcp"
 )
 
 func main() {
@@ -666,7 +666,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/rtcp"
+	"git.radon.win/radon/radgo/radlib/net/rtcp"
 )
 
 func main() {

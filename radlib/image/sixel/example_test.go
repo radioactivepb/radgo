@@ -3,7 +3,7 @@ package sixel_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/sixel"
+	"git.radon.win/radon/radgo/radlib/image/sixel"
 )
 
 // Decode reads the sixel data of a DCS sequence (after "ESC P q"): here a

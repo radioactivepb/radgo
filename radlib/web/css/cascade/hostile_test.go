@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // styleAll styles every element of a document and returns the time and

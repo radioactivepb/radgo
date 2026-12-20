@@ -6,8 +6,8 @@
 // right-to-left scripts and need to know which way each piece runs and
 // in what order the pieces appear on a line. It does not shape glyphs,
 // choose fonts or break lines: break lines with
-// [git.radon.win/radon/radlib-go/v2/unicode/linebreak], shape each visual run
-// with [git.radon.win/radon/radlib-go/v2/font/shape], and pass each line's byte
+// [git.radon.win/radon/radgo/radlib/unicode/linebreak], shape each visual run
+// with [git.radon.win/radon/radgo/radlib/font/shape], and pass each line's byte
 // range to [Result.VisualRuns]. For left-to-right-only text there is
 // nothing to do; [Result.IsMixed] tells you cheaply.
 //
@@ -64,7 +64,7 @@
 package bidi
 
 import (
-	"git.radon.win/radon/radlib-go/v2/internal/utf8g"
+	"git.radon.win/radon/radgo/radlib/internal/utf8g"
 )
 
 // Text is the input type of [Resolve]: a string or a byte slice holding

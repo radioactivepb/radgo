@@ -3,7 +3,7 @@
 # pty
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/pty"
+import "git.radon.win/radon/radgo/radlib/sys/pty"
 ```
 
 Package pty opens pseudo\-terminals and starts programs on them, as a terminal emulator does for its shell. It uses only the syscall package: no cgo.
@@ -47,7 +47,7 @@ import (
 	"os"
 	"os/exec"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 func main() {
@@ -135,7 +135,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 func main() {
@@ -185,7 +185,7 @@ import (
 	"log"
 	"os/exec"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 func main() {

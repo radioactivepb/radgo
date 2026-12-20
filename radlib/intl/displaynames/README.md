@@ -3,7 +3,7 @@
 # displaynames
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/intl/displaynames"
+import "git.radon.win/radon/radgo/radlib/intl/displaynames"
 ```
 
 Package displaynames returns localized names of languages, regions, scripts, currencies, calendars and date\-time fields as ECMA\-402 Intl.DisplayNames does in V8 (Node, Chrome): ICU's LocaleDisplayNames name composition ("Chinese (Traditional, Hong Kong SAR China)"), its dialect names ("Canadian French"), short forms and substitution, over CLDR 48.2 data.
@@ -23,7 +23,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/displaynames"
+	"git.radon.win/radon/radgo/radlib/intl/displaynames"
 )
 
 func main() {
@@ -107,7 +107,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/displaynames"
+	"git.radon.win/radon/radgo/radlib/intl/displaynames"
 )
 
 func main() {
@@ -163,7 +163,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/displaynames"
+	"git.radon.win/radon/radgo/radlib/intl/displaynames"
 )
 
 func main() {

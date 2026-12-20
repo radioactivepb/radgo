@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"regexp"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
 // Search in a CodeEditor (radui-go issue #115): Find and ReplaceAll

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/ocsp"
+	"git.radon.win/radon/radgo/radlib/crypto/ocsp"
 )
 
 // A response is only accepted for the certificate it was issued about.

@@ -1,6 +1,6 @@
 package widget
 
-import "git.radon.win/radon/radui-go/v2/text"
+import "git.radon.win/radon/radgo/radui/text"
 
 // tooltip is the bubble Root shows for Base.Tooltip.
 type tooltip struct {

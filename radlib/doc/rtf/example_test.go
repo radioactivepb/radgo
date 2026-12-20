@@ -5,7 +5,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/rtf"
+	"git.radon.win/radon/radgo/radlib/doc/rtf"
 )
 
 func ExampleRead() {

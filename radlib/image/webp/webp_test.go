@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radgo/radlib/image/anim"
 )
 
 // testdata holds files from libwebp-test-data (BSD licence) and a few made

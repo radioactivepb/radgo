@@ -3,7 +3,7 @@ package media_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // Kind names a track's type in logs and error messages.

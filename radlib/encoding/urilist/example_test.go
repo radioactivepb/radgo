@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/urilist"
+	"git.radon.win/radon/radgo/radlib/encoding/urilist"
 )
 
 func Example() {

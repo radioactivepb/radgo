@@ -5,7 +5,7 @@ import (
 	"image"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radgo/radlib/image/anim"
 )
 
 const sketch = "incremental: API sketch, not implemented"

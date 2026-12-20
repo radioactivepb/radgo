@@ -3,7 +3,7 @@ package norm_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 // Normalize before comparing or storing user text, so that an accented e

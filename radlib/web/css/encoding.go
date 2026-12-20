@@ -3,7 +3,7 @@ package css
 import (
 	"bytes"
 
-	"git.radon.win/radon/radlib-go/v2/text/textenc"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 // DecodeStylesheet decodes a stylesheet's bytes (CSS Syntax 3.2). A

@@ -7,7 +7,7 @@
 //   - decryption of traditional PKWARE ("ZipCrypto") and WinZip AES
 //     entries, and writing AES-256 entries;
 //   - safe extraction to a directory, through package
-//     [git.radon.win/radon/radlib-go/v2/archive/extract].
+//     [git.radon.win/radon/radgo/radlib/archive/extract].
 //
 // Use Open instead of (*zip.File).Open so that encrypted entries and LZMA
 // streams without an end marker work.
@@ -39,13 +39,13 @@ import (
 	"io"
 	"sync"
 
-	bzenc "git.radon.win/radon/radlib-go/v2/compress/bzip2"
-	"git.radon.win/radon/radlib-go/v2/compress/deflate64"
-	"git.radon.win/radon/radlib-go/v2/compress/lzma"
-	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
-	"git.radon.win/radon/radlib-go/v2/compress/xz"
-	"git.radon.win/radon/radlib-go/v2/compress/zstd"
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	bzenc "git.radon.win/radon/radgo/radlib/compress/bzip2"
+	"git.radon.win/radon/radgo/radlib/compress/deflate64"
+	"git.radon.win/radon/radgo/radlib/compress/lzma"
+	"git.radon.win/radon/radgo/radlib/compress/ppmd"
+	"git.radon.win/radon/radgo/radlib/compress/xz"
+	"git.radon.win/radon/radgo/radlib/compress/zstd"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Compression methods beyond zip.Store and zip.Deflate.

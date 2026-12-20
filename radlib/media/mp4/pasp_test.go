@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // paspStsd returns an stsd payload for a 640x360 AV1 track whose pasp box

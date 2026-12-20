@@ -3,12 +3,12 @@
 # drawing
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/cad/drawing"
+import "git.radon.win/radon/radgo/radlib/cad/drawing"
 ```
 
 Package drawing is a neutral 2D CAD drawing model: entities (lines, polylines with bulges, arcs, circles, ellipses, splines, single\-line text and solid hatches) with their layer, colour and line style, plus the layer, linetype and text style tables they refer to.
 
-Use it to build a drawing in memory and hand it to a writer, such as [git.radon.win/radon/radlib\\\-go/v2/cad/dxf.Write](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/cad/dxf/#Write>), or to inspect what [git.radon.win/radon/radlib\\\-go/v2/cad/dxf.Read](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/cad/dxf/#Read>) returns. It is plain data with a few helpers. It does not render, measure, transform or validate geometry, and it does not read or write files. Do not use it as a general vector graphics model. To draw pictures on screen or into an image, use image/gfx (paths, fills, transforms, rasterisation), or image/svg to read and render SVG. To turn raw geometry, such as PDF paths, into clean lines, arcs and polylines first, use cad/cleanup.
+Use it to build a drawing in memory and hand it to a writer, such as [git.radon.win/radon/radlib\\\-go/v2/cad/dxf.Write](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/cad/dxf/#Write>), or to inspect what [git.radon.win/radon/radlib\\\-go/v2/cad/dxf.Read](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/cad/dxf/#Read>) returns. It is plain data with a few helpers. It does not render, measure, transform or validate geometry, and it does not read or write files. Do not use it as a general vector graphics model. To draw pictures on screen or into an image, use image/gfx (paths, fills, transforms, rasterisation), or image/svg to read and render SVG. To turn raw geometry, such as PDF paths, into clean lines, arcs and polylines first, use cad/cleanup.
 
 ### Conventions
 
@@ -59,7 +59,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -93,7 +93,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -129,7 +129,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -171,8 +171,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
-	"git.radon.win/radon/radlib-go/v2/cad/dxf"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/dxf"
 )
 
 func main() {
@@ -301,7 +301,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -338,7 +338,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -388,7 +388,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -429,7 +429,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -527,7 +527,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -565,7 +565,7 @@ import (
 	"fmt"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -632,7 +632,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -841,7 +841,7 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -1042,7 +1042,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {
@@ -1181,7 +1181,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func main() {

@@ -5,8 +5,8 @@ package staging_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
-	"git.radon.win/radon/radui-go/v2/platform/wayland/staging"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland/staging"
 )
 
 // Ask the compositor to draw attention to a surface with

@@ -3,7 +3,7 @@
 # mp4
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/media/mp4"
+import "git.radon.win/radon/radgo/radlib/media/mp4"
 ```
 
 Package mp4 reads and writes MP4 files (ISO/IEC 14496\-12 ISOBMFF and 14496\-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions.
@@ -85,8 +85,8 @@ import (
 	"io"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/mp4"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/mp4"
 )
 
 func main() {
@@ -159,8 +159,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/mp4"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/mp4"
 )
 
 func main() {
@@ -258,8 +258,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/mp4"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/mp4"
 )
 
 func main() {

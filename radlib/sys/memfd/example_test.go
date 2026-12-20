@@ -5,7 +5,7 @@ package memfd_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/memfd"
+	"git.radon.win/radon/radgo/radlib/sys/memfd"
 )
 
 // A memory file is shared memory with a file descriptor: Wayland clients

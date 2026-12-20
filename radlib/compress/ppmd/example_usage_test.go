@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
+	"git.radon.win/radon/radgo/radlib/compress/ppmd"
 )
 
 // PPMd variant I is the method of ZIP entries (method 98). EncodeI and

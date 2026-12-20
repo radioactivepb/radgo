@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
 )
 
 func Example() {

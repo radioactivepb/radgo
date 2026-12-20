@@ -3,7 +3,7 @@
 # ini
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/ini"
+import "git.radon.win/radon/radgo/radlib/encoding/ini"
 ```
 
 Package ini reads and writes INI files.
@@ -27,7 +27,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ini"
+	"git.radon.win/radon/radgo/radlib/encoding/ini"
 )
 
 const conf = `; global keys come before any section
@@ -182,7 +182,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ini"
+	"git.radon.win/radon/radgo/radlib/encoding/ini"
 )
 
 const conf = `; global keys come before any section

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/text"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func down(r *Root, x, y float64) {

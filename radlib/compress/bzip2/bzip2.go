@@ -26,7 +26,7 @@ import (
 	"io"
 	"runtime"
 
-	"git.radon.win/radon/radlib-go/v2/compress/internal/sais"
+	"git.radon.win/radon/radgo/radlib/compress/internal/sais"
 )
 
 const (

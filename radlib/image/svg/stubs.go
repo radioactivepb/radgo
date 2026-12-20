@@ -1,7 +1,7 @@
 package svg
 
 import (
-	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
 
 // text resolves a <text> element (not yet implemented).

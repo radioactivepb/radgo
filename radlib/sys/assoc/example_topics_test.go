@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 // Find out which program opens a MIME type, without changing anything.

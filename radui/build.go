@@ -15,11 +15,11 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
-	"git.radon.win/radon/radlib-go/v2/app/pack"
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/app/build"
+	"git.radon.win/radon/radgo/radlib/app/pack"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 
-	"git.radon.win/radon/radui-go/v2/apps/notes/brand"
+	"git.radon.win/radon/radgo/radui/apps/notes/brand"
 )
 
 func main() {
@@ -41,7 +41,7 @@ It is built on radui-go and radlib-go, in pure Go.`,
 			Category:   "public.app-category.productivity",
 			Copyright:  "radon.win",
 			Developer:  "radon.win",
-			Homepage:   "https://git.radon.win/radon/radui-go/v2",
+			Homepage:   "https://git.radon.win/radon/radgo/radui",
 		},
 		Main:  "./apps/notes",
 		Icon:  brand.Icon,

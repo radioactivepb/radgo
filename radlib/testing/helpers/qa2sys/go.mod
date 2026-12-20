@@ -6,6 +6,6 @@ module radtest.invalid/qa2sys
 
 go 1.24
 
-require git.radon.win/radon/radlib-go/v2 v2.0.0
+require git.radon.win/radon/radgo/radlib v2.0.0
 
-replace git.radon.win/radon/radlib-go/v2 => ../../..
+replace git.radon.win/radon/radgo/radlib => ../../..

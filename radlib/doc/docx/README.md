@@ -3,7 +3,7 @@
 # docx
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/doc/docx"
+import "git.radon.win/radon/radgo/radlib/doc/docx"
 ```
 
 Package docx reads and writes Word documents (.docx, Office Open XML WordprocessingML) and converts them to and from Markdown.
@@ -52,7 +52,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/docx"
 )
 
 func main() {
@@ -208,7 +208,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/docx"
 )
 
 func main() {
@@ -269,7 +269,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/docx"
 )
 
 func main() {
@@ -329,7 +329,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/docx"
 )
 
 func main() {
@@ -586,7 +586,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/docx"
 )
 
 func main() {

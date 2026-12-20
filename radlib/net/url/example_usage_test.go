@@ -3,7 +3,7 @@ package url_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/url"
+	"git.radon.win/radon/radgo/radlib/net/url"
 )
 
 // Resolve parses a reference against a base URL, as a browser does for

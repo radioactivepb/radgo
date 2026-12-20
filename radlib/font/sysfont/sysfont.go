@@ -21,7 +21,7 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // Font is one installed font face.

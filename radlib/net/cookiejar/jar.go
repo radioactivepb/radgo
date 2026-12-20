@@ -36,8 +36,8 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/psl"
-	rurl "git.radon.win/radon/radlib-go/v2/net/url"
+	"git.radon.win/radon/radgo/radlib/net/psl"
+	rurl "git.radon.win/radon/radgo/radlib/net/url"
 )
 
 // Cookie is a stored cookie.

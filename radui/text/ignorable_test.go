@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/internal/testfont"
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radui/internal/testfont"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // TestCaretAtIgnorable: the caret before a default-ignorable

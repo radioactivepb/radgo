@@ -4,8 +4,8 @@ import (
 	"container/list"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Renderer draws shaped text onto a gfx.Canvas, rasterizing each glyph

@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Radui-go issue #176: an input method delete count near the int limit

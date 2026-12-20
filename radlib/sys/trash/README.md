@@ -3,7 +3,7 @@
 # trash
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/trash"
+import "git.radon.win/radon/radgo/radlib/sys/trash"
 ```
 
 Package trash moves files and folders to the system's trash (the Trash on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user can restore them, instead of deleting them with os.Remove.
@@ -85,7 +85,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/trash"
+	"git.radon.win/radon/radgo/radlib/sys/trash"
 )
 
 func main() {
@@ -119,7 +119,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/trash"
+	"git.radon.win/radon/radgo/radlib/sys/trash"
 )
 
 func main() {
@@ -149,7 +149,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/trash"
+	"git.radon.win/radon/radgo/radlib/sys/trash"
 )
 
 func main() {

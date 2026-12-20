@@ -5,7 +5,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/mpris"
+	"git.radon.win/radon/radgo/radlib/sys/mpris"
 )
 
 // A player that the desktop's media keys and media controls can drive.

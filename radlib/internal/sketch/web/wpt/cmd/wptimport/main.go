@@ -7,15 +7,15 @@
 //
 // Usage:
 //
-//	go run git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/cmd/wptimport \
+//	go run git.radon.win/radon/radgo/radlib/internal/sketch/web/wpt/cmd/wptimport \
 //	    -wpt ~/src/wpt -manifest ~/src/wpt/MANIFEST.json \
 //	    -out testdata/wpt [-exclude path]... [-extract name]... path...
 //
-//	go run git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/cmd/wptimport \
+//	go run git.radon.win/radon/radgo/radlib/internal/sketch/web/wpt/cmd/wptimport \
 //	    -wpt ~/src/wpt -manifest ~/src/wpt/MANIFEST.json \
 //	    -out testdata/wpt -repin
 //
-//	go run git.radon.win/radon/radlib-go/v2/internal/sketch/web/wpt/cmd/wptimport \
+//	go run git.radon.win/radon/radgo/radlib/internal/sketch/web/wpt/cmd/wptimport \
 //	    -out testdata/wpt -check
 //
 // -wpt is a clean git checkout of web-platform-tests at the commit to pin

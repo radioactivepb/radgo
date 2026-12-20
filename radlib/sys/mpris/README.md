@@ -3,7 +3,7 @@
 # mpris
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/mpris"
+import "git.radon.win/radon/radgo/radlib/sys/mpris"
 ```
 
 Package mpris makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command\-line tools such as playerctl. It implements the player side of MPRIS 2.2, the Media Player Remote Interfacing Specification (https://specifications.freedesktop.org/mpris-spec/2.2/), on the D\-Bus session bus with sys/dbus.
@@ -54,7 +54,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/mpris"
+	"git.radon.win/radon/radgo/radlib/sys/mpris"
 )
 
 func main() {
@@ -357,7 +357,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/mpris"
+	"git.radon.win/radon/radgo/radlib/sys/mpris"
 )
 
 func main() {

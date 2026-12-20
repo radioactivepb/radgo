@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // DOC-5: a positive tolerance far below the radius makes 1-tol/r round to 1,

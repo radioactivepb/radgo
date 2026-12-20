@@ -11,9 +11,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 var monkeyValid = []string{"a", "b", " ", "\n", "\t", "é", "世界", "😀", "👨‍👩‍👧", "e\u0301", "אב", "مرحبا", "abc def", "\r\n", "x", ".", "(", ")", "{", "}", "\"", "0", "\u200d", "\u2028", "🇩🇪", "ｆ", "    ", "word ", "longwordlongwordlongword"}

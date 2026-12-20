@@ -3,7 +3,7 @@ package gfx_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // radui's gfx is radlib-go's image/gfx under the same names; see that

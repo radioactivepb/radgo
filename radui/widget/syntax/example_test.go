@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/syntax"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/syntax"
 )
 
 // A Markdown editor with highlighting, and a preview whose code blocks

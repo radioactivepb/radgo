@@ -3,7 +3,7 @@
 # media
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/media"
+import "git.radon.win/radon/radgo/radlib/media"
 ```
 
 Package media holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder.
@@ -34,7 +34,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 func main() {
@@ -194,7 +194,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 func main() {

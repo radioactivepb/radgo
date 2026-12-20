@@ -3,7 +3,7 @@
 # pdf
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/doc/pdf"
+import "git.radon.win/radon/radgo/radlib/doc/pdf"
 ```
 
 Package pdf reads and writes PDF files. It reads their objects, pages, metadata and text, and writes new documents with text, vector graphics, images, links and outlines.
@@ -109,7 +109,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 func main() {
@@ -543,9 +543,9 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radlib-go/v2/font/shape"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/shape"
 )
 
 // readBack opens a written PDF and prints its pages' text.
@@ -1208,7 +1208,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 func main() {
@@ -1262,7 +1262,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 func main() {
@@ -1411,7 +1411,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 func main() {
@@ -1584,7 +1584,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 func main() {
@@ -1870,7 +1870,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 // readBack opens a written PDF and prints its pages' text.
@@ -1947,7 +1947,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 func main() {
@@ -2009,7 +2009,7 @@ import (
 	"image"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 func main() {
@@ -2075,7 +2075,7 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 // readBack opens a written PDF and prints its pages' text.
@@ -2142,7 +2142,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 // readBack opens a written PDF and prints its pages' text.

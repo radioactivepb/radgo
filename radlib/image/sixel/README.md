@@ -3,7 +3,7 @@
 # sixel
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/sixel"
+import "git.radon.win/radon/radgo/radlib/image/sixel"
 ```
 
 Package sixel decodes DEC sixel graphics, the bitmap format terminals such as xterm, foot, WezTerm and the VT340 accept inside a DCS string.
@@ -30,7 +30,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/sixel"
+	"git.radon.win/radon/radgo/radlib/image/sixel"
 )
 
 func main() {
@@ -94,7 +94,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/sixel"
+	"git.radon.win/radon/radgo/radlib/image/sixel"
 )
 
 func main() {
@@ -136,7 +136,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/sixel"
+	"git.radon.win/radon/radgo/radlib/image/sixel"
 )
 
 func main() {

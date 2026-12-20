@@ -8,7 +8,7 @@ import (
 	"io"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/compress/lzma"
+	"git.radon.win/radon/radgo/radlib/compress/lzma"
 )
 
 // issue432File is an xz file of data whose one block declares the LZMA2

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/ppmd"
+	"git.radon.win/radon/radgo/radlib/compress/ppmd"
 )
 
 // PPMd variant H (7-Zip's PPMd): the order, memory size and decoded

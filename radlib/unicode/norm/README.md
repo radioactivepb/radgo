@@ -3,7 +3,7 @@
 # norm
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/unicode/norm"
+import "git.radon.win/radon/radgo/radlib/unicode/norm"
 ```
 
 Package norm implements the Unicode normalization forms NFC, NFD, NFKC and NFKD (UAX \#15).
@@ -14,7 +14,7 @@ The same visible text can be stored as different code point sequences: "é" is e
 - [NFD](<#NFC>) (decomposed) when processing accents separately.
 - [NFKC](<#NFC>) and [NFKD](<#NFC>) also fold compatibility variants (the "ﬁ" ligature to "fi", full\-width "Ａ" to "A", "①" to "1"). They change meaning and lose formatting: use them for search keys and identifiers, never to rewrite a user's document.
 
-Normalization is not case folding: "A" and "a" stay different (fold case with [strings.ToLower](<https://pkg.go.dev/strings/#ToLower>) or a collator first). It is not enough to secure identifiers either: for IDNA host names use [git.radon.win/radon/radlib\\\-go/v2/net/idna](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/net/idna/>), which normalizes as part of its own mapping.
+Normalization is not case folding: "A" and "a" stay different (fold case with [strings.ToLower](<https://pkg.go.dev/strings/#ToLower>) or a collator first). It is not enough to secure identifiers either: for IDNA host names use [git.radon.win/radon/radlib\\\-go/v2/net/idna](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/net/idna/>), which normalizes as part of its own mapping.
 
 ### Quick start
 
@@ -50,7 +50,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 func main() {
@@ -127,7 +127,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 func main() {
@@ -172,7 +172,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 func main() {
@@ -249,7 +249,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 func main() {
@@ -306,7 +306,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 func main() {
@@ -343,7 +343,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 func main() {

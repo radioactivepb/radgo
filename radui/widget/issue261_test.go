@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // issue261Run is the case of issue #261 on app: two windows with a Root

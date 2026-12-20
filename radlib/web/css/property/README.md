@@ -3,7 +3,7 @@
 # property
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/css/property"
+import "git.radon.win/radon/radgo/radlib/web/css/property"
 ```
 
 Package property knows the CSS properties: their value grammars, initial values, inheritance and shorthand longhands, and checks declarations against them.
@@ -214,8 +214,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/css/property"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css/property"
 )
 
 func main() {
@@ -304,7 +304,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/property"
+	"git.radon.win/radon/radgo/radlib/web/css/property"
 )
 
 func main() {
@@ -378,8 +378,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/css/property"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css/property"
 )
 
 func main() {
@@ -449,8 +449,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/css/property"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css/property"
 )
 
 func main() {

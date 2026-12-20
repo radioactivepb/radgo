@@ -1,7 +1,7 @@
 package csp
 
 import (
-	"git.radon.win/radon/radlib-go/v2/net/url"
+	"git.radon.win/radon/radgo/radlib/net/url"
 )
 
 // Verdict is the result of a check.

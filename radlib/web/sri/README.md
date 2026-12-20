@@ -3,7 +3,7 @@
 # sri
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/sri"
+import "git.radon.win/radon/radgo/radlib/web/sri"
 ```
 
 Package sri implements Subresource Integrity (W3C SRI): parsing integrity metadata such as "sha384\-oqVu...", checking fetched bytes against it, and computing it for a file.
@@ -33,7 +33,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/sri"
+	"git.radon.win/radon/radgo/radlib/web/sri"
 )
 
 func main() {
@@ -193,7 +193,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/sri"
+	"git.radon.win/radon/radgo/radlib/web/sri"
 )
 
 func main() {

@@ -8,7 +8,7 @@ import (
 	"sort"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/video/av1"
+	"git.radon.win/radon/radgo/radlib/video/av1"
 )
 
 // A small AVIF writer for tests: it wraps AV1 streams from

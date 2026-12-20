@@ -1,6 +1,6 @@
 package dom
 
-import "git.radon.win/radon/radlib-go/v2/web/css/selector"
+import "git.radon.win/radon/radgo/radlib/web/css/selector"
 
 // SelectorElement adapts an element to [selector.Element], for the
 // cascade and for querySelector. It is a one-pointer struct, so storing

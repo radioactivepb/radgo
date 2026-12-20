@@ -5,7 +5,7 @@
 // builds and reads as it will once web/layout switches to font/fontset.
 //
 // When web/layout switches, it imports
-// "git.radon.win/radon/radlib-go/v2/internal/sketch/font/fontset" instead and this directory
+// "git.radon.win/radon/radgo/radlib/internal/sketch/font/fontset" instead and this directory
 // is deleted; no layout signature changes. Do not use it for anything
 // else: every type here is empty and every method panics.
 //

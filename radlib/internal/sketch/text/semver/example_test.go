@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/text/semver"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/text/semver"
 )
 
 // The examples have no "// Output:" lines while the package is a sketch;

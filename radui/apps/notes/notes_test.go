@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/internal/testfont/testtheme"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func writeFiles(t *testing.T, dir string, files map[string]string) {

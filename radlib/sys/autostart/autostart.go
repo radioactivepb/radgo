@@ -25,7 +25,7 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // App describes the program to start at login.

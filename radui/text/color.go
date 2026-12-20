@@ -7,9 +7,9 @@ import (
 	"image/png"
 	"math"
 
-	fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	fontcolor "git.radon.win/radon/radgo/radlib/font/color"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Colour glyphs (emoji) come from radlib-go font/color: COLR versions 0

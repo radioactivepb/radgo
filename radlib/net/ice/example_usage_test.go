@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/ice"
+	"git.radon.win/radon/radgo/radlib/net/ice"
 )
 
 // ParseCandidate reads a candidate line from signalling, such as one

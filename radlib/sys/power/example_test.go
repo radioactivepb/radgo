@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/power"
+	"git.radon.win/radon/radgo/radlib/sys/power"
 )
 
 // Show the battery state.

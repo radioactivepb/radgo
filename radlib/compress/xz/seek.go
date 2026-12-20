@@ -11,7 +11,7 @@ import (
 	"math"
 	"slices"
 
-	"git.radon.win/radon/radlib-go/v2/compress/internal/seekable"
+	"git.radon.win/radon/radgo/radlib/compress/internal/seekable"
 )
 
 // SeekableReader gives random access to an .xz file through the index

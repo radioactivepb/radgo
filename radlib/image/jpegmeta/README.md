@@ -3,7 +3,7 @@
 # jpegmeta
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/jpegmeta"
+import "git.radon.win/radon/radgo/radlib/image/jpegmeta"
 ```
 
 Package jpegmeta reads the metadata of a JPEG file that the standard library's image/jpeg does not expose: the frame type (baseline, progressive, arithmetic), the embedded ICC profile (reassembled from its APP2 chunks), EXIF and XMP (APP1), the EXIF orientation, JFIF density and the Adobe APP14 color transform. Pixel decoding is left to image/jpeg, which handles baseline and progressive Huffman JPEGs.
@@ -34,7 +34,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/jpegmeta"
+	"git.radon.win/radon/radgo/radlib/image/jpegmeta"
 )
 
 func main() {
@@ -175,7 +175,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/jpegmeta"
+	"git.radon.win/radon/radgo/radlib/image/jpegmeta"
 )
 
 func main() {

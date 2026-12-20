@@ -3,7 +3,7 @@
 # update
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/app/update"
+import "git.radon.win/radon/radgo/radlib/app/update"
 ```
 
 Package update keeps a desktop program up to date from a signed release manifest: it checks for a newer version, downloads it (or a small binary patch against the installed version), verifies it, and swaps it in atomically.
@@ -53,7 +53,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/app/update"
+	"git.radon.win/radon/radgo/radlib/app/update"
 )
 
 func main() {
@@ -199,8 +199,8 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/update"
-	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/app/update"
+	"git.radon.win/radon/radgo/radlib/crypto/minisign"
 )
 
 func main() {

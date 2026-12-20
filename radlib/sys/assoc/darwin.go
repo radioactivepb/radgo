@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 func loadLS() error {

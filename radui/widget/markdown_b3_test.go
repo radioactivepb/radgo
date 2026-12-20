@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/doc/markdown"
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
 )
 
 func blocksDepth(bs []Block) int {

@@ -3,7 +3,7 @@
 # fts
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/fts"
+import "git.radon.win/radon/radgo/radlib/text/fts"
 ```
 
 Package fts is a full\-text search index: add documents with named fields, search them with the query syntax people type into search boxes, get results ranked by relevance, and highlight what matched.
@@ -57,7 +57,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radgo/radlib/text/fts"
 )
 
 func main() {
@@ -251,7 +251,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radgo/radlib/text/fts"
 )
 
 func main() {
@@ -332,7 +332,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radgo/radlib/text/fts"
 )
 
 func main() {
@@ -416,7 +416,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radgo/radlib/text/fts"
 )
 
 func main() {
@@ -462,7 +462,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radgo/radlib/text/fts"
 )
 
 func main() {
@@ -542,7 +542,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radgo/radlib/text/fts"
 )
 
 func main() {

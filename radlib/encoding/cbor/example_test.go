@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
+	"git.radon.win/radon/radgo/radlib/encoding/cbor"
 )
 
 type Reading struct {

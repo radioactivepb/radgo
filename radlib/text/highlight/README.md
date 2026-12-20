@@ -3,7 +3,7 @@
 # highlight
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/highlight"
+import "git.radon.win/radon/radgo/radlib/text/highlight"
 ```
 
 Package highlight is a syntax highlighter for TextMate grammars and VS Code colour themes: the same grammars (.tmLanguage.json or XML .tmLanguage) and themes (.json or .tmTheme) that VS Code, Sublime Text, Shiki and GitHub's Linguist use, so any language with a grammar works.
@@ -64,7 +64,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 func mustRead(name string) []byte {
@@ -202,7 +202,7 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 func mustRead(name string) []byte {
@@ -322,7 +322,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 func mustRead(name string) []byte {
@@ -404,8 +404,8 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 func mustRead(name string) []byte {
@@ -600,7 +600,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 func mustRead(name string) []byte {

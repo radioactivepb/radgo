@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/web/fetch"
+	"git.radon.win/radon/radgo/radlib/web/fetch"
 )
 
 // ParseAllowList and ParseMaxAge read the CORS headers of a preflight

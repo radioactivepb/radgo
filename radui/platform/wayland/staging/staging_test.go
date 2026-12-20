@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
-	"git.radon.win/radon/radui-go/v2/platform/wayland/staging"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland/staging"
 )
 
 // wirePair is a client Display and the raw server end of its socket.

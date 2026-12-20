@@ -5,9 +5,9 @@ import (
 	"os"
 	"sync"
 
-	fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radlib-go/v2/font/shape"
+	fontcolor "git.radon.win/radon/radgo/radlib/font/color"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/shape"
 )
 
 // Font is a parsed font file. It is immutable and safe to share between

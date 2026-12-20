@@ -4,9 +4,9 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/markdown"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // MarkdownBlocks converts a document parsed by radlib-go's doc/markdown

@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/doh"
+	"git.radon.win/radon/radgo/radlib/net/doh"
 )
 
 // Look up addresses and tell a missing name from a network failure.

@@ -3,7 +3,7 @@ package media
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 // A List is a media query list: "screen and (min-width: 40em), print".

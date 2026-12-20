@@ -5,8 +5,8 @@ import (
 	"log"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
-	"git.radon.win/radon/radlib-go/v2/auth/oidc"
+	"git.radon.win/radon/radgo/radlib/auth/oauth2"
+	"git.radon.win/radon/radgo/radlib/auth/oidc"
 )
 
 func Example() {

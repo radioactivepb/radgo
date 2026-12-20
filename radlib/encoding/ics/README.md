@@ -3,7 +3,7 @@
 # ics
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/ics"
+import "git.radon.win/radon/radgo/radlib/encoding/ics"
 ```
 
 Package ics reads and writes iCalendar files (RFC 5545), the .ics format of calendar invitations, exports and subscriptions.
@@ -243,7 +243,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+	"git.radon.win/radon/radgo/radlib/encoding/ics"
 )
 
 func main() {
@@ -371,7 +371,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+	"git.radon.win/radon/radgo/radlib/encoding/ics"
 )
 
 func main() {

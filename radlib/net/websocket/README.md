@@ -3,7 +3,7 @@
 # websocket
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/websocket"
+import "git.radon.win/radon/radgo/radlib/net/websocket"
 ```
 
 Package websocket implements WebSocket (RFC 6455) with permessage\-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). The client's opening handshake goes through a net/http RoundTripper, so proxies, TLS and dialing are whatever that transport does.
@@ -40,7 +40,7 @@ import (
 	"net/http/httptest"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/net/websocket"
+	"git.radon.win/radon/radgo/radlib/net/websocket"
 )
 
 func main() {
@@ -180,7 +180,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/websocket"
+	"git.radon.win/radon/radgo/radlib/net/websocket"
 )
 
 func main() {

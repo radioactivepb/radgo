@@ -5,8 +5,8 @@ package window
 import (
 	"math"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/platform/darwin"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
 // macOS popups are borderless child windows. AppKit does not place them,

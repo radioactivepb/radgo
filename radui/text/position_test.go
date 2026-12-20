@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // os2 returns an OS/2 table prefix with the given subscript and

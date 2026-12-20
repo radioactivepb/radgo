@@ -3,7 +3,7 @@
 # widget
 
 ```go
-import "git.radon.win/radon/radui-go/v2/widget"
+import "git.radon.win/radon/radgo/radui/widget"
 ```
 
 Package widget is radui\-go's retained widget toolkit: a tree of widgets laid out with flex\-style rows and columns, themed (light and dark), and driven by the same explicit poll loop as package window.
@@ -1017,7 +1017,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -1057,7 +1057,7 @@ PlatformShortcut is deprecated: write "Primary\+S" instead, as in the MenuBar.Sh
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -1109,8 +1109,8 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func main() {
@@ -1167,8 +1167,8 @@ import (
 	"os"
 	"os/signal"
 
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func main() {
@@ -1275,9 +1275,9 @@ import (
 	"errors"
 	"log"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func main() {
@@ -1320,8 +1320,8 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func main() {
@@ -2025,8 +2025,8 @@ import (
 	"image"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radlib/web/html"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -2332,7 +2332,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -2518,7 +2518,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -2668,7 +2668,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -2844,7 +2844,7 @@ import (
 	"regexp"
 	"strings"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -3797,7 +3797,7 @@ A dialog whose buttons close it themselves: no variable declared before the butt
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -3927,8 +3927,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -4045,8 +4045,8 @@ DocView renders blocks from any markup, here built by hand.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -4299,7 +4299,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -4410,8 +4410,8 @@ An expander whose header carries an add button.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 func main() {
@@ -4832,9 +4832,9 @@ Any function with the Icon signature is an icon: here a filled dot, used for an 
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 func main() {
@@ -5387,7 +5387,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -5702,7 +5702,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -5784,7 +5784,7 @@ package main
 import (
 	"regexp"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -5954,8 +5954,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func main() {
@@ -7168,7 +7168,7 @@ A View menu's "Use the desktop's colours" item, and the light and dark items tha
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -7267,8 +7267,8 @@ A toast with an Undo action, shown after deleting something.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 func main() {
@@ -7338,8 +7338,8 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func main() {
@@ -8438,7 +8438,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -8682,7 +8682,7 @@ A table with two columns; cell supplies the text for each row.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -9322,7 +9322,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -9987,8 +9987,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -10135,7 +10135,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -10189,7 +10189,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {
@@ -10251,8 +10251,8 @@ A toolbar of icon buttons with a search field pushed to the right.
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 func main() {
@@ -10509,7 +10509,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func main() {

@@ -3,13 +3,13 @@
 # dynlink
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+import "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 ```
 
 Package dynlink gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1. Link it with a blank import from GPU code only:
 
 ```
-import _ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+import _ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 ```
 
 EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications. It stays outside the v2 compatibility promise because the fake\-cgo shim relies on Go runtime internals that Go does not support. The conditions it is built and tested under are listed in "Requirements and testing" below.
@@ -63,8 +63,8 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	_ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 )
 
 func main() {
@@ -104,8 +104,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	_ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 )
 
 func main() {

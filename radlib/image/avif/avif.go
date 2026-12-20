@@ -15,7 +15,7 @@
 //
 // # Quick start
 //
-//	import _ "git.radon.win/radon/radlib-go/v2/image/avif" // registers "avif"
+//	import _ "git.radon.win/radon/radgo/radlib/image/avif" // registers "avif"
 //
 //	img, format, err := image.Decode(f)
 //	if err != nil {
@@ -37,8 +37,8 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/image/anim"
-	"git.radon.win/radon/radlib-go/v2/video/av1"
+	"git.radon.win/radon/radgo/radlib/image/anim"
+	"git.radon.win/radon/radgo/radlib/video/av1"
 )
 
 // DefaultMaxPixels bounds an image's area when Decoder.MaxPixels is zero:

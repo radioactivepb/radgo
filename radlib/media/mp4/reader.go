@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // Default limits on what a Reader loads into memory, used when the

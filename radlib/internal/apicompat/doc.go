@@ -130,7 +130,7 @@
 //
 // PACKAGE is the import path below the module root ("." for the root
 // package). It never contains the module path or its major-version suffix:
-// "web/sri", not "git.radon.win/radon/radlib-go/v2/web/sri", so a line
+// "web/sri", not "git.radon.win/radon/radgo/radlib/web/sri", so a line
 // written for v1 keeps matching in v2. IDENTIFIER is the exported name, Type.Method or Type.Field for
 // a member, "-" for a removed package; several may be joined with " and "
 // or ", ". The separators are ": " twice, then " — " (em dash with spaces);

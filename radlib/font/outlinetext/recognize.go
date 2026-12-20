@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/font/sysfont"
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // Poly is one filled path (even-odd rule, one or more rings) in drawing

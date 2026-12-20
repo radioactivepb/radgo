@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radgo/radlib/compress/bzip2"
 )
 
 // The standard library reads bzip2; this package writes it.

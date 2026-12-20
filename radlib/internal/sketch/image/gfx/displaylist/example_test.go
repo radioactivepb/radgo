@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/image/gfx/displaylist"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/image/gfx/displaylist"
 )
 
 // Record a list, apply it to a scene, replay it on the CPU oracle and

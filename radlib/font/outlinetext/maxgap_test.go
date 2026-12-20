@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func recognizeTexts(t *testing.T, o Options, polys []Poly) []string {

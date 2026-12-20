@@ -43,8 +43,8 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/blake2b"
-	"git.radon.win/radon/radlib-go/v2/crypto/scrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/blake2b"
+	"git.radon.win/radon/radgo/radlib/crypto/scrypt"
 )
 
 // Errors.

@@ -3,7 +3,7 @@
 # grammars
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+import "git.radon.win/radon/radgo/radlib/text/highlight/grammars"
 ```
 
 Package grammars bundles TextMate grammars for common languages, ready to use with text/highlight: Markdown, Go, JSON, JavaScript, JSX, TypeScript, TSX, Python, Rust, shell, YAML, TOML, HTML, CSS, C and diff.
@@ -36,9 +36,9 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
 )
 
 func main() {
@@ -102,7 +102,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
 )
 
 func main() {
@@ -159,7 +159,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
 )
 
 func main() {
@@ -234,7 +234,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
 )
 
 func main() {

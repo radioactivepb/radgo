@@ -3,7 +3,7 @@
 # gfx
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/gfx"
+import "git.radon.win/radon/radgo/radlib/image/gfx"
 ```
 
 Package gfx is a CPU rasterizer that draws into a 32\-bit framebuffer.
@@ -29,7 +29,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
 func main() {
@@ -449,7 +449,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
 func main() {
@@ -1133,7 +1133,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
 func main() {
@@ -1404,7 +1404,7 @@ import (
 	"fmt"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
 func main() {

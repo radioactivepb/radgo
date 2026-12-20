@@ -6,12 +6,12 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
-	"git.radon.win/radon/radlib-go/v2/text/spell"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
-	"git.radon.win/radon/radui-go/v2/widget/spellcheck"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/text/spell"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget/spellcheck"
 )
 
 // spelling is the editor's spell checker and the user's own words.

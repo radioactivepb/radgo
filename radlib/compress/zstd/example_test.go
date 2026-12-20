@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/zstd"
+	"git.radon.win/radon/radgo/radlib/compress/zstd"
 )
 
 func Example() {

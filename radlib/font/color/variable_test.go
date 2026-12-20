@@ -10,7 +10,7 @@ import (
 
 	stdcolor "image/color"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // TestVariableGolden compares paint calls and extents at instances of

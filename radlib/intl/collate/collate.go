@@ -32,7 +32,7 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
 )
 
 // Options are the Intl.Collator options. Empty strings and nil pointers

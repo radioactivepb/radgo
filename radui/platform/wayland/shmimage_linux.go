@@ -8,7 +8,7 @@ import (
 	"image"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/sys/memfd"
+	"git.radon.win/radon/radgo/radlib/sys/memfd"
 )
 
 // ShmImage is a still image in a wl_shm buffer of its own, in

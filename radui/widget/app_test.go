@@ -8,9 +8,9 @@ import (
 	"runtime"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/internal/testutil"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func showing(r *Root, d *Dialog) bool {

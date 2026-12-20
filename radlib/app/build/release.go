@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/crypto/minisign"
 )
 
 // files returns the regular files among the outputs of steps, sorted.

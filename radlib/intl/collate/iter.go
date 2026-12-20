@@ -1,6 +1,6 @@
 package collate
 
-import "git.radon.win/radon/radlib-go/v2/unicode/norm"
+import "git.radon.win/radon/radgo/radlib/unicode/norm"
 
 // table is the mapping data a collator uses: tailored mappings, with the
 // root table behind them.

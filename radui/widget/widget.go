@@ -3,8 +3,8 @@ package widget
 import (
 	"slices"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Widget is a node of the tree. Embed Base to get the tree links and

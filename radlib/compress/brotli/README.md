@@ -3,7 +3,7 @@
 # brotli
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/compress/brotli"
+import "git.radon.win/radon/radgo/radlib/compress/brotli"
 ```
 
 Package brotli implements a Brotli encoder and decoder (RFC 7932) using only the Go standard library.
@@ -34,7 +34,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/brotli"
+	"git.radon.win/radon/radgo/radlib/compress/brotli"
 )
 
 func main() {
@@ -179,7 +179,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/compress/brotli"
+	"git.radon.win/radon/radgo/radlib/compress/brotli"
 )
 
 func main() {

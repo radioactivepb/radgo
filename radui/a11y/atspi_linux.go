@@ -18,9 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 const (

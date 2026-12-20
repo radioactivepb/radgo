@@ -3,7 +3,7 @@
 # idle
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/idle"
+import "git.radon.win/radon/radgo/radlib/sys/idle"
 ```
 
 Package idle reports how long the user has been away from the keyboard and mouse, and whether the screen is locked: for "away" presence in chat programs, pausing work while nobody watches, or locking a password manager with the screen.
@@ -62,7 +62,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/idle"
+	"git.radon.win/radon/radgo/radlib/sys/idle"
 )
 
 func main() {
@@ -100,7 +100,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/idle"
+	"git.radon.win/radon/radgo/radlib/sys/idle"
 )
 
 func main() {
@@ -139,7 +139,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/idle"
+	"git.radon.win/radon/radgo/radlib/sys/idle"
 )
 
 func main() {

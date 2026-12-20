@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Keyboard navigation and focus order, driven by synthetic key events.

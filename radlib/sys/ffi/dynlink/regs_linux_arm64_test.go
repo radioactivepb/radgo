@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // recorder64 is what the AArch64 recorder stores: d0-d7, x0-x8 and the

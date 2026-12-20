@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/net/qpack"
+	"git.radon.win/radon/radgo/radlib/net/qpack"
 )
 
 // TestB4InterimResponsesCapped: a server cannot grow client memory without

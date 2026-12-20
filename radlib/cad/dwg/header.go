@@ -1,6 +1,6 @@
 package dwg
 
-import "git.radon.win/radon/radlib-go/v2/cad/drawing"
+import "git.radon.win/radon/radgo/radlib/cad/drawing"
 
 // headerVars are the values of the header that depend on the drawing.
 type headerVars struct {

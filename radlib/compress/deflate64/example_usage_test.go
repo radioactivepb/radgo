@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/compress/deflate64"
+	"git.radon.win/radon/radgo/radlib/compress/deflate64"
 )
 
 // NewReader decodes a Deflate64 stream as it is read, such as a ZIP

@@ -3,7 +3,7 @@
 # pkcs8
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/crypto/pkcs8"
+import "git.radon.win/radon/radgo/radlib/crypto/pkcs8"
 ```
 
 Package pkcs8 decrypts password\-protected private keys: PKCS\#8 "ENCRYPTED PRIVATE KEY" (PBES2 with PBKDF2 and AES\-CBC or 3DES\-CBC) and legacy OpenSSL PEM encryption (Proc\-Type: 4,ENCRYPTED).
@@ -36,7 +36,7 @@ import (
 	"encoding/pem"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/pkcs8"
+	"git.radon.win/radon/radgo/radlib/crypto/pkcs8"
 )
 
 // Made with: openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -passout pass:s3cret

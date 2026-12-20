@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Issue #78: a bitmap colour glyph's PNG was decoded on every draw that

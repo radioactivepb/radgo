@@ -2,7 +2,7 @@
 
 package window
 
-import "git.radon.win/radon/radui-go/v2/platform/darwin"
+import "git.radon.win/radon/radgo/radui/platform/darwin"
 
 // menuState keeps the main menu (the system menu bar while the app is
 // active): the application menu, the standard Edit and Window menus and

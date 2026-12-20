@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/keyring"
+	"git.radon.win/radon/radgo/radlib/sys/keyring"
 )
 
 // Save, read and delete a password by service and user name.

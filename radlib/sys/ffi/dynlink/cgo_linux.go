@@ -16,7 +16,7 @@ import "C"
 import (
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi/internal/dl"
+	"git.radon.win/radon/radgo/radlib/sys/ffi/internal/dl"
 )
 
 // With CGO_ENABLED=1, real cgo provides the loader and the runtime hooks

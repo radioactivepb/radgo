@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/doc/internal/opc"
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // Formula is a cell formula without the leading "=", such as

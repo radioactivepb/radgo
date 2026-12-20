@@ -3,7 +3,7 @@
 # patterns
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
+import "git.radon.win/radon/radgo/radlib/text/hyphen/patterns"
 ```
 
 Package patterns bundles the TeX hyphenation patterns of 77 languages (the hyph\-utf8 collection that TeX Live ships), so an application can hyphenate without depending on what dictionaries are installed:
@@ -51,7 +51,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
+	"git.radon.win/radon/radgo/radlib/text/hyphen/patterns"
 )
 
 func main() {
@@ -97,7 +97,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
+	"git.radon.win/radon/radgo/radlib/text/hyphen/patterns"
 )
 
 func main() {

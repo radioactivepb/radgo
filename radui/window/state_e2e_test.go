@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/internal/wltest"
+	"git.radon.win/radon/radgo/radui/internal/wltest"
 )
 
 // TestStateE2E asks a real compositor for fullscreen and maximized and

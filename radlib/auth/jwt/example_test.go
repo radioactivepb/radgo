@@ -8,8 +8,8 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
-	"git.radon.win/radon/radlib-go/v2/auth/jwt"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jwt"
 )
 
 type sessionClaims struct {

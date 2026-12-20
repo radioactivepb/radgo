@@ -5,8 +5,8 @@ import (
 	stdcolor "image/color"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/color"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/color"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // printer is a Painter that prints the operations of a colour glyph. A

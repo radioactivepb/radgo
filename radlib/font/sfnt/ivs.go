@@ -1,6 +1,6 @@
 package sfnt
 
-import "git.radon.win/radon/radlib-go/v2/font/internal/varstore"
+import "git.radon.win/radon/radgo/radlib/font/internal/varstore"
 
 // Delta-set index maps and the HVAR and MVAR tables, built on the item
 // variation store (font/internal/varstore). Everything reads lazily

@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 var issue221ID = regexp.MustCompile(`/ID \[<[0-9A-F]+> <[0-9A-F]+>\]`)

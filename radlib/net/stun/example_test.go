@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/stun"
+	"git.radon.win/radon/radgo/radlib/net/stun"
 )
 
 // Discover the public address of this host as a STUN server sees it.

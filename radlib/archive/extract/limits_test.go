@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/archive/sevenzip"
+	"git.radon.win/radon/radgo/radlib/archive/sevenzip"
 )
 
 // manyEntries streams a tar of n empty files without holding it in memory.

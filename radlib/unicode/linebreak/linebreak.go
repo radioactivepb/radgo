@@ -6,9 +6,9 @@
 // closing parenthesis. Use it to wrap paragraphs: measure each segment and
 // put as many as fit on a line. It does not measure text or choose where to
 // wrap: measure with your font, or with
-// [git.radon.win/radon/radlib-go/v2/unicode/width] for terminal columns. For
+// [git.radon.win/radon/radgo/radlib/unicode/width] for terminal columns. For
 // cursor movement or counting user-perceived characters use
-// [git.radon.win/radon/radlib-go/v2/unicode/segment] (grapheme clusters, words,
+// [git.radon.win/radon/radgo/radlib/unicode/segment] (grapheme clusters, words,
 // sentences) instead; a line break opportunity is not a word boundary.
 //
 // # Quick start
@@ -60,7 +60,7 @@ package linebreak
 import (
 	"iter"
 
-	"git.radon.win/radon/radlib-go/v2/internal/utf8g"
+	"git.radon.win/radon/radgo/radlib/internal/utf8g"
 )
 
 // Text is the input type of the functions here: a string or a byte slice

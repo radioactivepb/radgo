@@ -3,7 +3,7 @@
 # fswatch
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/fswatch"
+import "git.radon.win/radon/radgo/radlib/sys/fswatch"
 ```
 
 Package fswatch reports changes to files and directories.
@@ -57,7 +57,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+	"git.radon.win/radon/radgo/radlib/sys/fswatch"
 )
 
 func main() {
@@ -189,7 +189,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+	"git.radon.win/radon/radgo/radlib/sys/fswatch"
 )
 
 func main() {

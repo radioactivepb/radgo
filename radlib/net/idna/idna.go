@@ -15,9 +15,9 @@ package idna
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/net/punycode"
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/net/punycode"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 const (

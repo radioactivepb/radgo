@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+	"git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 )
 
 // TestGoVersion fails loudly on a Go release the shim has not been

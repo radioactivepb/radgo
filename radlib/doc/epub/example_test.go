@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/epub"
+	"git.radon.win/radon/radgo/radlib/doc/epub"
 )
 
 func Example() {

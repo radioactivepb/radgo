@@ -3,7 +3,7 @@
 # http3
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/http3"
+import "git.radon.win/radon/radgo/radlib/net/http3"
 ```
 
 Package http3 is an HTTP/3 client (RFC 9114) over radlib\-go/net/quic. [ClientConn](<#ClientConn>) sends header fields in the order given and returns them in the order received; [Transport](<#Transport>), which takes an http.Header (a map), sends them sorted by name.
@@ -46,7 +46,7 @@ import (
 	"io"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/net/http3"
+	"git.radon.win/radon/radgo/radlib/net/http3"
 )
 
 func main() {
@@ -146,7 +146,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/http3"
+	"git.radon.win/radon/radgo/radlib/net/http3"
 )
 
 func main() {
@@ -214,7 +214,7 @@ import (
 	"io"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/net/http3"
+	"git.radon.win/radon/radgo/radlib/net/http3"
 )
 
 func main() {
@@ -485,7 +485,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/net/http3"
+	"git.radon.win/radon/radgo/radlib/net/http3"
 )
 
 func main() {

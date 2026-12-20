@@ -3,7 +3,7 @@
 # hotkey
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/hotkey"
+import "git.radon.win/radon/radgo/radlib/sys/hotkey"
 ```
 
 Package hotkey registers global keyboard shortcuts: keys that reach the program even while another program has the keyboard focus, such as a push\-to\-talk key or a "show the quick\-entry window" key.
@@ -38,7 +38,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/hotkey"
+	"git.radon.win/radon/radgo/radlib/sys/hotkey"
 )
 
 func main() {
@@ -176,7 +176,7 @@ import (
 	"errors"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/hotkey"
+	"git.radon.win/radon/radgo/radlib/sys/hotkey"
 )
 
 func main() {
@@ -235,7 +235,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/hotkey"
+	"git.radon.win/radon/radgo/radlib/sys/hotkey"
 )
 
 func main() {

@@ -3,8 +3,8 @@ package widget
 import (
 	"image"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget/internal/icons"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget/internal/icons"
 )
 
 // An Icon draws a small picture filling r in colour c. Buttons, menu

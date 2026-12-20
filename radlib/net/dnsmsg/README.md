@@ -3,7 +3,7 @@
 # dnsmsg
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/dnsmsg"
+import "git.radon.win/radon/radgo/radlib/net/dnsmsg"
 ```
 
 Package dnsmsg builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS\-over\-HTTPS (RFC 8484).
@@ -35,7 +35,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/dnsmsg"
+	"git.radon.win/radon/radgo/radlib/net/dnsmsg"
 )
 
 func main() {
@@ -151,7 +151,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/dnsmsg"
+	"git.radon.win/radon/radgo/radlib/net/dnsmsg"
 )
 
 func main() {

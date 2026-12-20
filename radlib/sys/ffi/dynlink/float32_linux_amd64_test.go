@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // recorder is a C function, in hand-assembled x86-64 machine code, that

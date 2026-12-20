@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // A DropdownOf is chosen and read by value; the keyboard and the

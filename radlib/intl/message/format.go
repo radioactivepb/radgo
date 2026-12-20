@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
-	"git.radon.win/radon/radlib-go/v2/intl/datetime"
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
-	"git.radon.win/radon/radlib-go/v2/intl/number"
-	"git.radon.win/radon/radlib-go/v2/intl/plural"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/intl/datetime"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/plural"
 )
 
 // Args are the values of a message's arguments by name. Numbered arguments

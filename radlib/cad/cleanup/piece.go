@@ -3,7 +3,7 @@ package cleanup
 import (
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // Kind is the kind of a [Piece]. The zero value is [KindLine].

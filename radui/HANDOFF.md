@@ -40,7 +40,7 @@ Read in this order:
 - **Fixes land on main first** (small `fix/...` branches off main, merged with `--no-ff`), then main is merged forward into v2.1 (`git merge --no-ff origin/main`).
 - No other long-lived branches. The old `v2` branch, the merged 2.1 work branches and radui's old `desk/*` branches are deleted (Dec 18). The bench job's `bench-data` branch holds only results, not code; if it is gone, the next weekly bench run starts a new baseline (see `.forgejo/workflows/bench.yml`). Delete every short-lived branch on the server as soon as it is merged, because server storage is low.
 - **1.x is over:** v1.3.0 (Dec 16) was the last 1.x release, and there is **no 1.x support after 2.0.0** (Josh, Dec 17: everything that uses these libraries migrates to v2).
-- radui pins radlib by version or pseudo-version: main pins a radlib v2.0.x tag, v2.1 pins a radlib v2.1 commit. After a radlib change, re-pin radui with `GOFLAGS=-mod=mod go get git.radon.win/radon/radlib-go/v2@<sha or tag> && go mod tidy`, then run `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
+- radui pins radlib by version or pseudo-version: main pins a radlib v2.0.x tag, v2.1 pins a radlib v2.1 commit. After a radlib change, re-pin radui with `GOFLAGS=-mod=mod go get git.radon.win/radon/radgo/radlib@<sha or tag> && go mod tidy`, then run `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
 
 ## 4. Where things stand: 2.0.0
 

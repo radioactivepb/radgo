@@ -6,7 +6,7 @@ import (
 	"image/png"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/image/qr"
+	"git.radon.win/radon/radgo/radlib/image/qr"
 )
 
 func Example() {

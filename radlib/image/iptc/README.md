@@ -3,7 +3,7 @@
 # iptc
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/iptc"
+import "git.radon.win/radon/radgo/radlib/image/iptc"
 ```
 
 Package iptc reads and writes IPTC\-IIM metadata, the record format news agencies defined and Photoshop embeds in JPEG and TIFF files: titles, captions, keywords, bylines, copyright notices and locations.
@@ -33,7 +33,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/iptc"
+	"git.radon.win/radon/radgo/radlib/image/iptc"
 )
 
 func main() {
@@ -209,7 +209,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/image/iptc"
+	"git.radon.win/radon/radgo/radlib/image/iptc"
 )
 
 func main() {

@@ -3,7 +3,7 @@ package widget
 import (
 	"regexp"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // MatchStyler is a TextStyler that marks every match of a pattern, as

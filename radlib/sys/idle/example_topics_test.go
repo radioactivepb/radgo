@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/idle"
+	"git.radon.win/radon/radgo/radlib/sys/idle"
 )
 
 // How long since the last keyboard or mouse input.

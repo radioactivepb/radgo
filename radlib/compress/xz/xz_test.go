@@ -13,7 +13,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radgo/radlib/compress/bcj"
 )
 
 func rawFor(f string) []byte {

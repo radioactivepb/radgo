@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/ppmdopt"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/ppmdopt"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // testdata/o8m64k.ppmd is the packed stream of a 7-Zip 23.01 archive made

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // TestCalibrationFiles writes the files for the black-box check in

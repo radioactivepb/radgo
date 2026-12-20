@@ -3,7 +3,7 @@ package darwin_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/darwin"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
 // Make an NSString from a Go string and ask it for its length.

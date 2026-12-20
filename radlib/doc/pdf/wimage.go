@@ -9,7 +9,7 @@ import (
 	"math"
 	"math/bits"
 
-	"git.radon.win/radon/radlib-go/v2/image/jpegmeta"
+	"git.radon.win/radon/radgo/radlib/image/jpegmeta"
 )
 
 // Image is an image stored in a PDF being written, ready to be drawn on

@@ -3,7 +3,7 @@
 # dirs
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/dirs"
+import "git.radon.win/radon/radgo/radlib/sys/dirs"
 ```
 
 Package dirs finds the standard places for an application's files and the user's own folders.
@@ -42,7 +42,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 func main() {
@@ -343,7 +343,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 func main() {

@@ -8,7 +8,7 @@ import (
 	"log"
 	"os/exec"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 // Run a command in a pseudo-terminal and read what it prints.

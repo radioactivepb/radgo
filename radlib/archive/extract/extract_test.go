@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/compress/xz"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/compress/xz"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 type entry struct {

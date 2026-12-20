@@ -5,7 +5,7 @@ package window
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // A password field detaches the window's input context, so no IME or

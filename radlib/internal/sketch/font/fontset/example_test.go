@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/shape"
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/font/fontset"
-	"git.radon.win/radon/radlib-go/v2/web/css/cascade"
+	"git.radon.win/radon/radgo/radlib/font/shape"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/font/fontset"
+	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
 
 // The examples have no Output lines yet because the package is a sketch

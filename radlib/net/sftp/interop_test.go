@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/sftp"
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/sftp"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 // keyDir is the directory internal/interop/sshd.py wrote its keys to.

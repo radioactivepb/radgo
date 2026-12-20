@@ -13,8 +13,8 @@ import (
 	"reflect"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Version is a DWG file version, named by the six-byte version ID at the

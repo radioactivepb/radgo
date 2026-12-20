@@ -3,7 +3,7 @@ package notify
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // TestMain cuts the tests off from the user's desktop session: no

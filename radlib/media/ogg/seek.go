@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // findDurations reads the last pages of the file to find each track's

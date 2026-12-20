@@ -3,7 +3,7 @@
 # sqlite
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/sqlite"
+import "git.radon.win/radon/radgo/radlib/encoding/sqlite"
 ```
 
 Package sqlite reads SQLite database files without SQLite.
@@ -56,7 +56,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/sqlite"
+	"git.radon.win/radon/radgo/radlib/encoding/sqlite"
 )
 
 func main() {
@@ -220,7 +220,7 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/sqlite"
+	"git.radon.win/radon/radgo/radlib/encoding/sqlite"
 )
 
 func main() {

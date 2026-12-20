@@ -3,7 +3,7 @@
 # spellcheck
 
 ```go
-import "git.radon.win/radon/radui-go/v2/widget/spellcheck"
+import "git.radon.win/radon/radgo/radui/widget/spellcheck"
 ```
 
 Package spellcheck marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib\-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them).
@@ -36,9 +36,9 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/spell"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/spellcheck"
+	"git.radon.win/radon/radgo/radlib/text/spell"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/spellcheck"
 )
 
 func main() {
@@ -220,8 +220,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/spell"
-	"git.radon.win/radon/radui-go/v2/widget/spellcheck"
+	"git.radon.win/radon/radgo/radlib/text/spell"
+	"git.radon.win/radon/radgo/radui/widget/spellcheck"
 )
 
 func main() {

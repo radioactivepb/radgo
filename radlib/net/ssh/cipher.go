@@ -13,7 +13,7 @@ import (
 	"hash"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
+	"git.radon.win/radon/radgo/radlib/crypto/chacha20poly1305"
 )
 
 const maxPacket = 256 * 1024

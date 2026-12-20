@@ -5,7 +5,7 @@ import (
 	"sort"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // blankUnitsPerEm is the em of the blank font, in font units.

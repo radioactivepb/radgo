@@ -39,7 +39,7 @@ import (
 	"context"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // State is what a battery is doing.

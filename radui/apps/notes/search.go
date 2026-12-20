@@ -4,8 +4,8 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/doc/markdown"
-	"git.radon.win/radon/radlib-go/v2/text/fts"
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+	"git.radon.win/radon/radgo/radlib/text/fts"
 )
 
 // Index is the notes' full-text index: radlib-go's text/fts over each

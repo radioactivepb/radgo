@@ -3,7 +3,7 @@ package websocket_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/websocket"
+	"git.radon.win/radon/radgo/radlib/net/websocket"
 )
 
 // AcceptKey computes the Sec-WebSocket-Accept value that a server returns

@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
-	"git.radon.win/radon/radlib-go/v2/unicode/width"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	"git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
 // The cursor-movement helpers work within a line and step over a line

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/plist"
+	"git.radon.win/radon/radgo/radlib/encoding/plist"
 )
 
 // Write a minimal Info.plist and read it back.

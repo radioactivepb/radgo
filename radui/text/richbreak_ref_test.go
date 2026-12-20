@@ -3,7 +3,7 @@ package text
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/linebreak"
+	"git.radon.win/radon/radgo/radlib/unicode/linebreak"
 )
 
 // oldRichBreakLines is LayoutRich's line breaker before radui-go issue

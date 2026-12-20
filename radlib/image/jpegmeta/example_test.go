@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/jpegmeta"
+	"git.radon.win/radon/radgo/radlib/image/jpegmeta"
 )
 
 // Parse reads a JPEG's headers (size, colour model, ICC, EXIF,

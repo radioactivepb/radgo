@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/trash"
+	"git.radon.win/radon/radgo/radlib/sys/trash"
 )
 
 func ExampleMove() {

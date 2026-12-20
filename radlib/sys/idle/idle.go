@@ -31,7 +31,7 @@ import (
 	"errors"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // ErrUnsupported is returned when no source of idle time or lock state

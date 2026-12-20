@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/hotkey"
+	"git.radon.win/radon/radgo/radlib/sys/hotkey"
 )
 
 // A push-to-talk key that works while other programs have focus.

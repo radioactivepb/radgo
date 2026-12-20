@@ -3,7 +3,7 @@
 # intern
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/intern"
+import "git.radon.win/radon/radgo/radlib/text/intern"
 ```
 
 Package intern interns strings as small integers. It is not the Atom feed format (RFC 4287); it was named text/atom before v2.0.0. Parsers use it to turn names (tags, attributes, properties, identifiers) into Atoms that compare with == and index arrays, with no allocation when a name is already known.
@@ -34,7 +34,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/intern"
+	"git.radon.win/radon/radgo/radlib/text/intern"
 )
 
 func main() {
@@ -128,7 +128,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/intern"
+	"git.radon.win/radon/radgo/radlib/text/intern"
 )
 
 func main() {

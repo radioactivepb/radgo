@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 func testFonts(t testing.TB) (dejavu, inter *Font) {

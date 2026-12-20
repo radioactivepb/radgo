@@ -3,9 +3,9 @@ package syntax_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
-	"git.radon.win/radon/radui-go/v2/widget/syntax"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
+	"git.radon.win/radon/radgo/radui/widget/syntax"
 )
 
 // HasScope tells whether a byte offset is inside a given kind of token, so

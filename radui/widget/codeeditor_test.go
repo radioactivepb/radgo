@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func newTestCode(t testing.TB, src string) (*CodeEditor, *Root, *testHost) {

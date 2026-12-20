@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // fixedHandles are the handles of the objects every file has.

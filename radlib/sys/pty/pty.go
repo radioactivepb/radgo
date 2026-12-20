@@ -46,7 +46,7 @@ import (
 	"os"
 	"os/exec"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Winsize is a terminal's size: struct winsize, the argument of

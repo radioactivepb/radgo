@@ -6,7 +6,7 @@ import (
 	"io"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/compress/zstd"
+	"git.radon.win/radon/radgo/radlib/compress/zstd"
 )
 
 // The constructors return the concrete *Reader, so methods can be added

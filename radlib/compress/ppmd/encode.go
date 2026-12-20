@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/internal/ppmdopt"
+	"git.radon.win/radon/radgo/radlib/internal/ppmdopt"
 )
 
 type rangeEncoder struct {

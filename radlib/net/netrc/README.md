@@ -3,7 +3,7 @@
 # netrc
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/netrc"
+import "git.radon.win/radon/radgo/radlib/net/netrc"
 ```
 
 Package netrc finds login credentials in .netrc files, the format of ftp(1), curl, wget and Git's credential helpers.
@@ -99,7 +99,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/netrc"
+	"git.radon.win/radon/radgo/radlib/net/netrc"
 )
 
 func main() {
@@ -132,7 +132,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/netrc"
+	"git.radon.win/radon/radgo/radlib/net/netrc"
 )
 
 func main() {
@@ -161,7 +161,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/netrc"
+	"git.radon.win/radon/radgo/radlib/net/netrc"
 )
 
 func main() {
@@ -205,7 +205,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/net/netrc"
+	"git.radon.win/radon/radgo/radlib/net/netrc"
 )
 
 func main() {

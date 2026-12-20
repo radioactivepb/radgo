@@ -3,7 +3,7 @@
 # bcj
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/compress/bcj"
+import "git.radon.win/radon/radgo/radlib/compress/bcj"
 ```
 
 Package bcj implements the branch/call/jump (BCJ) filters of xz and 7z, which make machine code compress better by turning relative branch targets into absolute ones, and the Delta filter for sampled data.
@@ -38,7 +38,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radgo/radlib/compress/bcj"
 )
 
 func main() {
@@ -182,7 +182,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bcj"
+	"git.radon.win/radon/radgo/radlib/compress/bcj"
 )
 
 func main() {

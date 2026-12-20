@@ -1,6 +1,6 @@
 package shape
 
-import "git.radon.win/radon/radlib-go/v2/unicode/segment"
+import "git.radon.win/radon/radgo/radlib/unicode/segment"
 
 // The OpenType shaping pipeline, after HarfBuzz's hb-ot-shape.cc.
 

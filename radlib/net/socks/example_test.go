@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/socks"
 )
 
 // Route an http.Client through a SOCKS5 proxy that resolves names.

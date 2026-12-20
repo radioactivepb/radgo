@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
 )
 
 // Parse's documented errors: a bad signature or tag matches

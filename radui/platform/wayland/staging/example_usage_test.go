@@ -5,7 +5,7 @@ package staging_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/staging"
+	"git.radon.win/radon/radgo/radui/platform/wayland/staging"
 )
 
 // The compositor announces the icon sizes it prefers with icon_size

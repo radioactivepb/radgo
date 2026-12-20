@@ -3,7 +3,7 @@
 # sasl
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/auth/sasl"
+import "git.radon.win/radon/radgo/radlib/auth/sasl"
 ```
 
 Package sasl implements the client side of the SASL mechanisms (RFC 4422) that mail and chat servers offer: PLAIN, LOGIN, CRAM\-MD5, XOAUTH2 and OAUTHBEARER.
@@ -44,7 +44,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/auth/sasl"
 )
 
 func main() {
@@ -165,7 +165,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/auth/sasl"
 )
 
 func main() {
@@ -202,7 +202,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/auth/sasl"
 )
 
 func main() {
@@ -240,7 +240,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/auth/sasl"
 )
 
 func main() {

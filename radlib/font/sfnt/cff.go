@@ -6,7 +6,7 @@ import (
 	"sort"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
+	"git.radon.win/radon/radgo/radlib/font/internal/varstore"
 )
 
 // cffFont holds the parsed parts of a CFF table needed to draw glyphs.

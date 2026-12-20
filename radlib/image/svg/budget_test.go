@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // Issue #380: a pattern tile of 2^32 x 2^32 user units wrapped the int

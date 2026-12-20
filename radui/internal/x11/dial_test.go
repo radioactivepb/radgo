@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/internal/peercred"
+	"git.radon.win/radon/radgo/radui/internal/peercred"
 )
 
 const testCookie = "0123456789abcdef" // 16 bytes, as MIT-MAGIC-COOKIE-1

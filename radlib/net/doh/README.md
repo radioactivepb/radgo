@@ -3,7 +3,7 @@
 # doh
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/doh"
+import "git.radon.win/radon/radgo/radlib/net/doh"
 ```
 
 Package doh is a DNS\-over\-HTTPS stub resolver (RFC 8484). It looks up addresses and HTTPS/SVCB records (RFC 9460, for HTTP/3 hints and Encrypted Client Hello keys), caches answers by TTL, and can stand in for the system resolver through a \*net.Resolver so that net/http and every other net user resolve over HTTPS.
@@ -26,7 +26,7 @@ import (
 	"net"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/net/doh"
+	"git.radon.win/radon/radgo/radlib/net/doh"
 )
 
 func main() {
@@ -159,7 +159,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/net/doh"
+	"git.radon.win/radon/radgo/radlib/net/doh"
 )
 
 func main() {
@@ -200,7 +200,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/doh"
+	"git.radon.win/radon/radgo/radlib/net/doh"
 )
 
 func main() {
@@ -243,7 +243,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/net/doh"
+	"git.radon.win/radon/radgo/radlib/net/doh"
 )
 
 func main() {

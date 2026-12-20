@@ -3,7 +3,7 @@
 # ocsp
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/crypto/ocsp"
+import "git.radon.win/radon/radgo/radlib/crypto/ocsp"
 ```
 
 Package ocsp parses and verifies OCSP responses (RFC 6960), such as the ones a TLS server staples to its handshake.
@@ -45,7 +45,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/ocsp"
+	"git.radon.win/radon/radgo/radlib/crypto/ocsp"
 )
 
 func cert(file string) *x509.Certificate {

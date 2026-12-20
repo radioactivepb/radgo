@@ -3,7 +3,7 @@ package vt
 import (
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 // A cell holds one rune, or a grapheme cluster: a base character followed

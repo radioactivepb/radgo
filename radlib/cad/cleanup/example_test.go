@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/cad/cleanup"
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/cleanup"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 func ExampleArcsFromSegments() {

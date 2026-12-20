@@ -13,8 +13,8 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/sys/memfd"
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radlib/sys/memfd"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 func main() {

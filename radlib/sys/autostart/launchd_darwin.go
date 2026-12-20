@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/plist"
+	"git.radon.win/radon/radgo/radlib/encoding/plist"
 )
 
 type agent struct {

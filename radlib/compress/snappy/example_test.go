@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/compress/snappy"
+	"git.radon.win/radon/radgo/radlib/compress/snappy"
 )
 
 // Blocks are the raw format (as in LevelDB and Parquet).

@@ -3,7 +3,7 @@
 # keys
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/vt/keys"
+import "git.radon.win/radon/radgo/radlib/text/vt/keys"
 ```
 
 Package keys turns Linux evdev keycodes into the bytes a terminal sends to the program running in it. It assumes a US QWERTY layout until real xkb keymap support lands.
@@ -25,7 +25,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/vt/keys"
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
 
 func main() {
@@ -255,7 +255,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/vt/keys"
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
 
 func main() {
@@ -307,7 +307,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/vt/keys"
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
 
 func main() {
@@ -357,7 +357,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/vt/keys"
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
 
 func main() {

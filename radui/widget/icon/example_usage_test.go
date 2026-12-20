@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 // Names lists every icon, so a settings screen can offer them as a picker.

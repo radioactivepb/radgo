@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/image/exif"
-	"git.radon.win/radon/radlib-go/v2/image/iptc"
-	"git.radon.win/radon/radlib-go/v2/image/xmp"
+	"git.radon.win/radon/radgo/radlib/image/exif"
+	"git.radon.win/radon/radgo/radlib/image/iptc"
+	"git.radon.win/radon/radgo/radlib/image/xmp"
 )
 
 // Summary is the metadata people look at, merged from EXIF, XMP and

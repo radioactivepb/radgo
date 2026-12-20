@@ -1,0 +1,81 @@
+// Package lineedit reads a line from a terminal with editing, history
+// and completion, as GNU readline does. When the input is not a terminal, or [Options.Plain] is
+// set, it reads plain lines.
+//
+// Create an [Editor] with [New] and call [Editor.ReadLine] in a loop. The
+// terminal is in raw mode only while ReadLine runs, and it is restored
+// however ReadLine ends: Enter, Ctrl+C ([ErrInterrupted]), Ctrl+D on an
+// empty line or the end of input (io.EOF), [Editor.Close] ([ErrClosed])
+// or the end of the context. Keys typed ahead are kept for the next
+// ReadLine, except after Ctrl+C, which drops them as a terminal does.
+//
+// # Keys
+//
+// Left, Right, Home, End, Ctrl+A, Ctrl+E, Ctrl+B and Ctrl+F move the
+// cursor; Alt+B, Alt+F, Ctrl+Left and Ctrl+Right move by word (UAX 29).
+// Backspace, Ctrl+H, Delete and Ctrl+D delete one character. Ctrl+W
+// deletes the word before the cursor up to a space, Alt+Backspace the
+// word before it, and Alt+D the word after it. Ctrl+K deletes to the end
+// of the line and Ctrl+U to its start. Ctrl+Y puts back the last text
+// deleted. Ctrl+T swaps two characters, Ctrl+_ undoes, and Ctrl+L clears
+// the screen. Up, Down, Ctrl+P and Ctrl+N move between rows of multiline
+// text, and through the history from the first or last row. Alt+Enter
+// inserts a newline. Ctrl+Z suspends the program on Unix.
+//
+// The cursor moves by grapheme cluster, so an emoji sequence or a letter
+// with combining marks is one character.
+//
+// # History and completion
+//
+// Set [Options.History] to a [History] from [NewHistory] or, to keep it
+// in a file, [OpenHistory]. Each line entered is added. Ctrl+R searches
+// it backward as you type and Ctrl+S forward; Ctrl+R or Ctrl+S again
+// finds the next match, Backspace shortens the search, Enter takes the
+// match and runs it, Esc or another key takes it for editing, and
+// Ctrl+G goes back to the text from before the search.
+//
+// Set [Options.Complete] for Tab completion. One candidate is inserted
+// with a space after it (unless [Completion].NoSpace is set); several
+// insert the prefix they share, and a second Tab lists them, with their
+// descriptions, above the prompt. The REPL example shows completion
+// through [git.radon.win/radon/radgo/radlib/app/cli], the same as the
+// shell completion scripts.
+//
+// # Multiline input and paste
+//
+// Text that is wider than the terminal wraps. [Options.NeedMore] lets a
+// REPL ask for more lines: while it returns true, Enter inserts a newline
+// and later lines show [Options.ContinuationPrompt]. Pasted text is
+// inserted as it is (bracketed paste), without running keys: a newline in
+// it does not end the line, CR LF becomes LF, a tab becomes a space, and
+// other controls are dropped. A paste waits for its end marker, so no
+// part of it runs as keys; if none comes for ten seconds, the text so
+// far is shown, and from then on Ctrl+C pressed on its own ends the
+// paste.
+//
+// # Output while reading
+//
+// [Editor.Writer] gives a writer whose output appears above the prompt
+// while ReadLine runs, and goes straight to the output otherwise. Use it
+// for log lines from other goroutines.
+//
+// # Width model
+//
+// Terminals do not agree on the width of emoji sequences. On its first
+// ReadLine, the editor asks the terminal whether it supports mode 2027
+// (grapheme clustering) and turns it on while reading if it does;
+// otherwise it counts widths per code point, as most terminals do. See
+// [git.radon.win/radon/radgo/radlib/text/ansi].
+//
+// # Limits
+//
+// A line holds at most [Options.MaxLine] bytes ([DefaultMaxLine] if
+// zero). Typing or pasting past that is ignored; a plain line that is too
+// long gives [ErrTooLarge].
+//
+// # Status
+//
+// Experimental: new in 0.3 (radgo #15). Tested through a pseudo-terminal
+// and the [git.radon.win/radon/radgo/radlib/text/vt] screen on Linux and
+// macOS. The Windows console path builds but has not yet been run.
+package lineedit

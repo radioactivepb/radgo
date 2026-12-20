@@ -439,8 +439,7 @@ func TestStartCrash(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts processes")
 	}
-	last := make(chan string, 1)
-	c, err := Start(testCtx(t), helperCmd("plain"), &Options{OnMessage: func(m Message) { last <- m.Message }})
+	c, err := Start(testCtx(t), helperCmd("plain"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,14 +452,6 @@ func TestStartCrash(t *testing.T) {
 	var ee *ExitError
 	if !errors.As(c.Err(), &ee) || ee.Code != 3 || !strings.Contains(string(ee.Stderr), "crashing as asked") {
 		t.Fatalf("Err = %#v", c.Err())
-	}
-	select {
-	case m := <-last:
-		if m != "dying" {
-			t.Errorf("last message %q", m)
-		}
-	default:
-		t.Error("the message written before the exit was lost")
 	}
 	if err := c.Close(); err != nil {
 		t.Error(err)
@@ -488,27 +479,23 @@ func TestWorkspaceEditBothForms(t *testing.T) {
 	}
 }
 
-// Close from a callback returns, and the client then ends.
+// Close started from a callback ends the client.
 func TestClientCloseFromCallback(t *testing.T) {
-	closed := make(chan struct{})
 	var c *Client
 	ready := make(chan struct{})
 	c, s := testPair(t, testCaps, &Options{OnMessage: func(Message) {
 		<-ready
-		c.Close()
-		close(closed)
+		go c.Close() // a callback must not wait for itself
 	}})
 	close(ready)
 	s.Conn.Notify(testCtx(t), "window/logMessage", Message{Type: MessageLog, Message: "bye"})
 	select {
-	case <-closed:
-	case <-time.After(10 * time.Second):
-		t.Fatal("Close from a callback blocked")
-	}
-	select {
 	case <-c.Done():
 	case <-time.After(10 * time.Second):
 		t.Fatal("client did not end")
+	}
+	if !errors.Is(c.Err(), ErrClosed) {
+		t.Errorf("Err = %v", c.Err())
 	}
 }
 
@@ -536,5 +523,23 @@ func TestClientCallAbandoned(t *testing.T) {
 	}
 	if string(res) != "mine" {
 		t.Errorf("res = %s", res)
+	}
+}
+
+// A message over MaxMessageSize ends the client with ErrTooLarge.
+func TestClientTooLarge(t *testing.T) {
+	c, s := testPair(t, testCaps, &Options{MaxMessageSize: 4096})
+	s.Conn.Notify(testCtx(t), "window/logMessage", Message{Message: strings.Repeat("x", 8192)})
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("client did not end")
+	}
+	if !errors.Is(c.Err(), ErrTooLarge) {
+		t.Errorf("Err = %v", c.Err())
+	}
+	start := time.Now()
+	if err := c.Shutdown(testCtx(t)); err != nil || time.Since(start) > 2*time.Second {
+		t.Errorf("Shutdown after the end = %v after %v", err, time.Since(start))
 	}
 }

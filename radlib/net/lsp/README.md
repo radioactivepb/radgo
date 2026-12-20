@@ -231,7 +231,7 @@ Capabilities returns what the server said it supports. Do not modify it.
 func (c *Client) Close() error
 ```
 
-Close stops the server by force at once, with everything it started, and waits for that. Close and Shutdown may be called from the Options callbacks, so they do not wait for a running callback to return: Done is closed once it has.
+Close stops the server by force at once, with everything it started, and waits until the client has ended (Done). Close and Shutdown wait for a running callback to return, so a callback must not call them itself: it can start a goroutine that does.
 
 <a name="Client.Done"></a>
 ### func (\*Client) Done

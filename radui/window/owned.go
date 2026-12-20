@@ -111,6 +111,16 @@ func (w *Window) raiseModal() {
 	}
 }
 
+// forgetHeld drops what heldInput remembers for w and its popups, as
+// when the window is hidden in the middle of a press: no release for it
+// will come.
+func (w *Window) forgetHeld() {
+	w.held = heldInput{}
+	for _, c := range w.children {
+		c.forgetHeld()
+	}
+}
+
 // heldInput is what a window has been given and not yet seen end:
 // mouse buttons, keys, touch points, the pen's tip and a gesture. While
 // a modal window holds back the window's input, the ends of these still
@@ -204,6 +214,7 @@ func (a *App) admit(e Event) bool {
 			h.pen = false
 			return m == nil || was
 		case PenLeave:
+			h.pen = false
 			return true
 		}
 		return m == nil || h.pen
@@ -222,9 +233,20 @@ func (a *App) admit(e Event) bool {
 		}
 		return m == nil || h.gesture
 	case PointerEvent:
+		if ev.Kind == PointerLeave {
+			// Backends report held buttons released before the
+			// leave; forget any they could not.
+			h.buttons = 0
+			return true
+		}
 		// Motion goes on while a button pressed before is held (a
 		// drag), so the release finds the pointer where it is.
-		return m == nil || ev.Kind == PointerLeave || h.buttons != 0
+		return m == nil || h.buttons != 0
+	case FocusEvent:
+		if !ev.Focused {
+			h.keys = nil // released before the focus went, or lost
+		}
+		return true
 	case DropEvent:
 		return m == nil || ev.Kind == DropLeave
 	case TextEvent, ScrollEvent, IMEEvent, RelativeMotionEvent:

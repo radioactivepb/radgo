@@ -165,9 +165,11 @@ func (im importer) ImportFrom(path, srcDir string, _ types.ImportMode) (*types.P
 	// dependency type (radlib-go/image/gfx.Rect in a v1 tree,
 	// radlib-go/v2/image/gfx.Rect in a v2 tree) is the same type on
 	// both sides.
+	// An -oldpath mapping renames the package first (the old releases'
+	// paths become radgo paths).
 	cpath := path
 	if ok {
-		cpath = canonIn(m.Path, path)
+		cpath = im.t.typePath(m.Path, path)
 	}
 	l := im.w.load(im, cpath, dir, goVersion, module)
 	if l.err != nil {
@@ -263,10 +265,11 @@ func loadAPI(w *world, t *tree) (map[string]*pkgAPI, error) {
 	}
 	apis := map[string]*pkgAPI{}
 	for _, rel := range dirs {
-		path := t.canon(t.Root.Path)
+		path := t.Root.Path
 		if rel != "" {
 			path += "/" + rel
 		}
+		path = t.typePath(t.Root.Path, path)
 		if isInternal(path) {
 			continue
 		}

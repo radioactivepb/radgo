@@ -149,8 +149,46 @@ type tree struct {
 	mod   *goMod
 	res   *resolver
 
+	// subs are modules whose source is inside Root.Dir: the old releases
+	// an -oldsub tree is assembled from. They are part of the tree's API.
+	subs []module
+	// pathMap renames import paths of this tree to the paths the other
+	// tree uses (-oldpath, and the implied mappings of -oldsub).
+	pathMap []pathMapping
+
 	mu   sync.Mutex
 	deps map[string]*depResult // module path -> resolution (cached, errors included)
+}
+
+// pathMapping maps import path Old, and every path below it, to New.
+type pathMapping struct {
+	Old, New string
+}
+
+// mapPath applies the longest pathMap entry that covers p. ok is false
+// when none does.
+func (t *tree) mapPath(p string) (string, bool) {
+	best := -1
+	for i, m := range t.pathMap {
+		if hasPathPrefix(p, m.Old) && (best < 0 || len(m.Old) > len(t.pathMap[best].Old)) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return p, false
+	}
+	m := t.pathMap[best]
+	return m.New + p[len(m.Old):], true
+}
+
+// typePath returns the path a package of module modPath is type-checked
+// and reported under: importPath renamed by the tree's pathMap if an entry
+// covers it, else importPath with modPath's major-version suffix dropped.
+func (t *tree) typePath(modPath, importPath string) string {
+	if p, ok := t.mapPath(importPath); ok {
+		return p
+	}
+	return canonIn(modPath, importPath)
 }
 
 type depResult struct {
@@ -179,6 +217,15 @@ func newTree(label, dir string, res *resolver) (*tree, error) {
 func (t *tree) lookup(importPath string) (m module, ok bool, err error) {
 	if hasPathPrefix(importPath, t.Root.Path) {
 		return t.Root, true, nil
+	}
+	sub := -1
+	for i, m := range t.subs {
+		if hasPathPrefix(importPath, m.Path) && (sub < 0 || len(m.Path) > len(t.subs[sub].Path)) {
+			sub = i
+		}
+	}
+	if sub >= 0 {
+		return t.subs[sub], true, nil
 	}
 	best := ""
 	for p := range t.mod.Require {
@@ -218,13 +265,6 @@ func majorBase(p string) string {
 		}
 	}
 	return p[:i]
-}
-
-// canon returns the canonical import path of a package of the tree's root
-// module: the module's major-version suffix is dropped, so the same package
-// has the same path in a v1 tree and a v2 tree. Other paths are unchanged.
-func (t *tree) canon(importPath string) string {
-	return canonIn(t.Root.Path, importPath)
 }
 
 // canonIn returns importPath, a package of the module at modPath, with
@@ -371,6 +411,15 @@ func (r *resolver) archive(top, prefix, ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if err := extract(top, prefix, ref, d); err != nil {
+		return "", err
+	}
+	return filepath.Join(d, filepath.FromSlash(prefix)), nil
+}
+
+// extract writes the files of ref (below prefix, if not "") of the git
+// repository top into the directory d, keeping their paths.
+func extract(top, prefix, ref, d string) error {
 	args := []string{"archive", "--format=tar", ref}
 	if prefix != "" {
 		args = append(args, "--", prefix)
@@ -381,20 +430,20 @@ func (r *resolver) archive(top, prefix, ref string) (string, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return err
 	}
 	xerr := untar(out, d)
 	io.Copy(io.Discard, out)
 	if err := cmd.Wait(); err != nil {
-		return "", fmt.Errorf("git archive %s: %v: %s", ref, err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("git archive %s: %v: %s", ref, err, strings.TrimSpace(stderr.String()))
 	}
 	if xerr != nil {
-		return "", fmt.Errorf("extracting git archive %s: %w", ref, xerr)
+		return fmt.Errorf("extracting git archive %s: %w", ref, xerr)
 	}
-	return filepath.Join(d, filepath.FromSlash(prefix)), nil
+	return nil
 }
 
 // untar extracts regular files and directories of a tar stream into dir.

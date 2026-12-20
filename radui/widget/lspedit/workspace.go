@@ -1,0 +1,291 @@
+package lspedit
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/net/lsp"
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+// Status is the state of a Workspace's server.
+type Status int
+
+// The states a Workspace reports through WorkspaceOptions.OnStatus.
+const (
+	StatusStarting   Status = iota // the server is starting
+	StatusReady                    // the server is running
+	StatusCrashed                  // the server stopped or failed to start; detail has why
+	StatusRestarting               // the server starts again after a pause
+	StatusStopped                  // the server stopped for good: Close, or too many crashes
+)
+
+// String returns the status in words, such as "ready".
+func (s Status) String() string {
+	switch s {
+	case StatusStarting:
+		return "starting"
+	case StatusReady:
+		return "ready"
+	case StatusCrashed:
+		return "crashed"
+	case StatusRestarting:
+		return "restarting"
+	case StatusStopped:
+		return "stopped"
+	}
+	return fmt.Sprintf("Status(%d)", int(s))
+}
+
+// Restart policy: at most restartMax restarts in restartWindow, the
+// first after restartDelay, each next one twice as late.
+const (
+	restartMax    = 3
+	restartWindow = 3 * time.Minute
+	restartDelay  = time.Second
+)
+
+// WorkspaceOptions configures a Workspace. The zero value (or nil) is
+// valid.
+type WorkspaceOptions struct {
+	// OnStatus, if set, is told on the UI goroutine when the server's
+	// state changes. detail is the reason for StatusCrashed (an error,
+	// and the end of the server's standard error) and StatusStopped.
+	OnStatus func(s Status, detail string)
+	// EditFolders are the folders in which rename, code actions and the
+	// server's own edits (workspace/applyEdit) may change files that no
+	// editor holds; they replace each Binding's Options.EditFolders.
+	// Nil refuses every file that is not open.
+	EditFolders []string
+}
+
+// Workspace owns one language server for a set of editors. It starts the
+// server, opens each attached editor's document with it, applies the
+// server's own edits (workspace/applyEdit), and starts the server again
+// after a crash, at most 3 times in 3 minutes, 1, 2 and 4 seconds
+// later, opening every document again. Its methods must be called on
+// the UI goroutine.
+type Workspace struct {
+	r     *widget.Root
+	start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error)
+	opt   WorkspaceOptions
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	c        *lsp.Client // nil while the server is not running
+	bindings []*Binding
+	crashes  []time.Time
+	gen      int // counts starts, to drop a start that was overtaken
+	closed   bool
+	closing  chan struct{} // closed by Close, before it waits for the server
+	timer    func()
+}
+
+// NewWorkspace starts a server with start, off the UI goroutine. start
+// gets the Options the workspace needs (OnApplyEdit), fills in its own
+// fields, such as RootURI and ClientName, and returns lsp.Start (or
+// lsp.NewClient) with them. It is called again for each restart.
+func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace {
+	w := &Workspace{r: r, start: start, closing: make(chan struct{})}
+	if opt != nil {
+		w.opt = *opt
+	}
+	w.ctx, w.cancel = context.WithCancel(context.Background())
+	w.launch()
+	return w
+}
+
+// Client returns the running server's client, or nil.
+func (w *Workspace) Client() *lsp.Client { return w.c }
+
+func (w *Workspace) status(s Status, detail string) {
+	if w.opt.OnStatus != nil {
+		w.opt.OnStatus(s, detail)
+	}
+}
+
+// launch starts the server.
+func (w *Workspace) launch() {
+	w.timer = nil
+	if w.closed {
+		return
+	}
+	w.gen++
+	gen := w.gen
+	w.status(StatusStarting, "")
+	opt := &lsp.Options{OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
+		return w.applyEdit(ctx, gen, e)
+	}}
+	go func() {
+		c, err := w.start(w.ctx, opt)
+		w.r.Post(func() {
+			if w.closed || gen != w.gen {
+				if c != nil {
+					go c.Close()
+				}
+				return
+			}
+			if err != nil {
+				w.crashed("the server did not start: " + err.Error())
+				return
+			}
+			w.c = c
+			for _, b := range w.bindings {
+				if err := b.open(c); err != nil {
+					b.toast("The language server cannot open the file: " + errText(err))
+				}
+			}
+			w.status(StatusReady, "")
+			go func() {
+				<-c.Done()
+				w.r.Post(func() {
+					if w.c == c {
+						w.died(c)
+					}
+				})
+			}()
+		})
+	}()
+}
+
+// died handles a server that stopped on its own.
+func (w *Workspace) died(c *lsp.Client) {
+	w.c = nil
+	for _, b := range w.bindings {
+		b.lost()
+	}
+	detail := "the server stopped"
+	if err := c.Err(); err != nil && !errors.Is(err, lsp.ErrClosed) {
+		detail = err.Error()
+	}
+	if tail := tail(c.Stderr(), 2000); tail != "" {
+		detail += "\n" + tail
+	}
+	w.crashed(detail)
+}
+
+// crashed reports a crash and restarts the server, unless it crashed too
+// often.
+func (w *Workspace) crashed(detail string) {
+	w.status(StatusCrashed, detail)
+	now := time.Now()
+	kept := w.crashes[:0]
+	for _, t := range w.crashes {
+		if now.Sub(t) < restartWindow {
+			kept = append(kept, t)
+		}
+	}
+	w.crashes = append(kept, now)
+	n := len(w.crashes)
+	if n > restartMax {
+		w.status(StatusStopped, fmt.Sprintf("the server stopped %d times in %v", n, restartWindow))
+		return
+	}
+	w.status(StatusRestarting, "")
+	w.timer = w.r.After(restartDelay<<(n-1), w.launch)
+}
+
+// Attach binds ed, whose buffer holds the document uri, to the
+// workspace's server, as the function Attach does. While the server is
+// not running the binding waits, and it opens the document when the
+// server starts.
+func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string, opt *Options) (*Binding, error) {
+	if w.closed {
+		return nil, lsp.ErrClosed
+	}
+	key := fileKey(uri)
+	for _, o := range w.bindings {
+		if fileKey(o.uri) == key {
+			return nil, fmt.Errorf("lspedit: %s is already attached", uri)
+		}
+	}
+	b := newBinding(w.r, ed, uri, languageID, opt)
+	b.ws = w
+	if w.c != nil {
+		if err := b.open(w.c); err != nil {
+			b.cancel()
+			return nil, err
+		}
+	}
+	w.bindings = append(w.bindings, b)
+	b.hook()
+	return b, nil
+}
+
+// remove forgets a detached binding.
+func (w *Workspace) remove(b *Binding) {
+	for i, x := range w.bindings {
+		if x == b {
+			w.bindings = append(w.bindings[:i], w.bindings[i+1:]...)
+			return
+		}
+	}
+}
+
+// applyEdit answers workspace/applyEdit from the server of start gen:
+// it applies the edit on the UI goroutine and waits for that.
+func (w *Workspace) applyEdit(ctx context.Context, gen int, e *lsp.WorkspaceEdit) error {
+	done := make(chan error, 1)
+	var run func()
+	run = func() {
+		switch {
+		case w.closed || gen != w.gen:
+			done <- lsp.ErrClosed // a server that is gone or going
+		case w.c == nil && ctx.Err() == nil:
+			w.r.Post(run) // the server is still starting: after it is ready
+		default:
+			done <- applyEdit(e, w.c, nil, 0, w.bindings, w.opt.EditFolders)
+		}
+	}
+	w.r.Post(run)
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-w.closing:
+		return lsp.ErrClosed
+	}
+}
+
+// Close stops the server (shutdown and exit, then by force after
+// lsp.Options.ShutdownTimeout or when ctx ends) and detaches every
+// binding. It blocks until the server has stopped.
+func (w *Workspace) Close(ctx context.Context) error {
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+	close(w.closing)
+	if w.timer != nil {
+		w.timer()
+	}
+	for _, b := range append([]*Binding(nil), w.bindings...) {
+		b.Detach()
+	}
+	c := w.c
+	w.c = nil
+	var err error
+	if c != nil {
+		err = c.Shutdown(ctx)
+	}
+	w.cancel()
+	w.status(StatusStopped, "")
+	return err
+}
+
+// tail returns about the last n bytes of b, from a line start, trimmed.
+func tail(b []byte, n int) string {
+	if len(b) > n {
+		b = b[len(b)-n:]
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			b = b[i+1:]
+		}
+	}
+	return strings.TrimSpace(strings.ToValidUTF8(string(b), "\uFFFD"))
+}

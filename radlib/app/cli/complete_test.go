@@ -234,14 +234,18 @@ func TestShellBash(t *testing.T) {
 	dir, env := shellEnv(t, "bash")
 	// eval, not source <(...): bash 3.2's source cannot read a pipe.
 	script := `eval "$(clitest completion bash)" || exit 1
-show() { COMP_WORDS=("$@"); COMP_CWORD=$(( $# - 1 )); COMPREPLY=(); _clitest_cli_complete; printf '[%s]' "${COMPREPLY[@]}"; echo; }
-show clitest re
-show clitest open ''
-show clitest --color=al
-show clitest --color = n
-show clitest -v open --f
-show clitest open col : ''
-show clitest cd My
+# show <line> <words...>: the words as bash splits the line.
+show() { COMP_LINE=$1; COMP_POINT=${#1}; shift; COMP_WORDS=("$@"); COMP_CWORD=$(( $# - 1 )); COMPREPLY=(); _clitest_cli_complete; printf '[%s]' "${COMPREPLY[@]}"; echo; }
+show 'clitest re' clitest re
+show 'clitest open ' clitest open ''
+show 'clitest --color=al' clitest --color = al
+show 'clitest --color=' clitest --color = ''
+show 'clitest -v open --f' clitest -v open --f
+show 'clitest open col:' clitest open col : ''
+show 'clitest open :' clitest open : ''
+show 'clitest open :80' clitest open : 80
+show 'clitest open col::' clitest open col :: ''
+show 'clitest cd My' clitest cd My
 `
 	if err := os.Mkdir(filepath.Join(dir, "My Docs"), 0o755); err != nil {
 		t.Fatal(err)
@@ -249,10 +253,13 @@ show clitest cd My
 	out := runShell(t, dir, env, "bash", "--norc", "--noprofile", "-c", script)
 	want := `[remote]
 [a\ b.txt][\$\(touch\ canary\)][\` + "`" + `touch\ canary\` + "`" + `][it\'s][semi\;colon][col:on][$'x\342\200\231;touch canary;\342\200\231b'][:8080]
-[--color=always]
-[never]
+[always]
+[auto][always][never]
 [--format]
 [on]
+[8080]
+[8080]
+[]
 [My\ Docs]
 `
 	if out != want {

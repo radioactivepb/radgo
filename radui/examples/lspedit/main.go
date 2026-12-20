@@ -41,6 +41,24 @@ func greet(name string, times int) {
 	}
 }
 
+// findServer looks for a server on the shell's PATH, then where
+// "go install" puts programs.
+func findServer(ctx context.Context, name string) (string, error) {
+	if p, err := shellenv.LookPath(ctx, name); err == nil {
+		return p, nil
+	}
+	if out, err := exec.CommandContext(ctx, "go", "env", "GOPATH").Output(); err == nil {
+		p := filepath.Join(strings.TrimSpace(string(out)), "bin", name)
+		if filepath.Separator == '\\' {
+			p += ".exe"
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s is not installed", name)
+}
+
 func main() {
 	greet("Ada", 2)
 	var unused int
@@ -76,7 +94,12 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	// Servers name files by their real path (on macOS /var is
+	// /private/var), so open the document under that name too.
 	path, err := filepath.Abs(path)
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -104,9 +127,9 @@ func main() {
 
 		dir := filepath.Dir(path)
 		start := func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error) {
-			exe, err := shellenv.LookPath(ctx, name)
+			exe, err := findServer(ctx, name)
 			if err != nil {
-				return nil, fmt.Errorf("%s is not installed", name)
+				return nil, err
 			}
 			cmd := exec.Command(exe)
 			cmd.Dir = dir
@@ -147,14 +170,16 @@ func main() {
 		})
 		save.SetShortcuts("Primary+S")
 		r.AddActions(save)
+		r.OnClose = func() bool {
+			// Stop the server while the loop still runs.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ws.Close(ctx)
+			cancel()
+			return true
+		}
 		ed.Focus()
 		return widget.Column(widget.Grow(ed, 1), status)
 	})
-	if ws != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		ws.Close(ctx)
-		cancel()
-	}
 	if err != nil {
 		log.Fatal(err)
 	}

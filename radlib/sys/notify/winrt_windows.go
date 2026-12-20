@@ -204,8 +204,9 @@ func (b *winrt) openOn(setting *int32) error {
 	if hr := wincom.Call(statics, slotCreateNotifierWithID, uintptr(app), uintptr(unsafe.Pointer(&b.notifier))); hr < 0 {
 		return fmt.Errorf("notify: CreateToastNotifier: %w: %w", ErrUnavailable, hr)
 	}
-	// The setting can fail to read for an unpackaged app; that is not a
-	// reason to think toasts will not show.
+	// The setting can fail to read for an unpackaged app whose toasts
+	// still show (toolkits ignore the failure), so a failure counts as
+	// Enabled. The real-machine smoke (T1) checks that toasts then show.
 	if hr := wincom.Call(b.notifier, slotGetSetting, uintptr(unsafe.Pointer(setting))); hr < 0 {
 		*setting = settingEnabled
 	}
@@ -307,17 +308,14 @@ func (b *winrt) sendOn(e *toastEntry, doc string, timeout time.Duration, critica
 	// Notification Center (it is the new one now).
 	b.mu.Lock()
 	old := b.live[e.id]
-	oldOpen := old != nil && !old.reported
 	if old != nil {
 		b.dropLocked(old, false)
 	}
 	b.mu.Unlock()
 	if hr := wincom.Call(b.notifier, slotShow, e.obj); hr < 0 {
 		b.releaseEntryOn(e)
-		b.cleanOn()
-		if oldOpen {
-			// It is no longer tracked; say so.
-			b.emit(Event{ID: e.id, Closed: true, Reason: ClosedUnknown})
+		if old != nil {
+			b.restore(old)
 		}
 		return fmt.Errorf("notify: showing the toast: %w", hr)
 	}
@@ -516,6 +514,24 @@ func (b *winrt) dropLocked(e *toastEntry, forget bool) {
 	}
 	b.kept = slices.DeleteFunc(b.kept, func(k *toastEntry) bool { return k == e })
 	b.dead = append(b.dead, e)
+}
+
+// restore undoes dropLocked for old, which a toast that failed to show
+// was to replace. It runs on th, so old is not released yet. Events
+// Windows raised for old meanwhile are lost.
+func (b *winrt) restore(old *toastEntry) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.Index(b.dead, old)
+	if i < 0 || b.closed || b.live[old.id] != nil {
+		return
+	}
+	b.dead = slices.Delete(b.dead, i, i+1)
+	old.done, old.forget = false, false
+	b.live[old.id] = old
+	if old.reported {
+		b.kept = append(b.kept, old)
+	}
 }
 
 // end finishes e after an event: it reports action, if any, then the

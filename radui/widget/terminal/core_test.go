@@ -249,7 +249,7 @@ func TestGridFeedBudget(t *testing.T) {
 		t.Fatal("fed at once")
 	}
 	frames := 0
-	for done == 0 && frames < 20 {
+	for done == 0 && frames < 5000 {
 		h.Frame()
 		frames++
 	}

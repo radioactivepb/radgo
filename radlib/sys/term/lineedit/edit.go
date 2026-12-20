@@ -221,10 +221,10 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			e.mu.Unlock()
 		case <-timer:
 			dec.Flush(emit)
-			// A paste ends after a quiet gap: short for one carried over
-			// from the last ReadLine, long for a live one, so a paste whose
-			// end marker never comes cannot hold the keyboard for good.
-			if quiet := time.Since(lastInput); stalePaste && quiet >= pasteWait || quiet >= livePasteWait {
+			// Only a paste carried over from the last ReadLine ends after a
+			// quiet gap. A live one waits for its end marker: ending it
+			// early would run the rest of the paste as keys.
+			if stalePaste && time.Since(lastInput) >= pasteWait {
 				dec.EndPaste(emit)
 			}
 		case <-ctx.Done():

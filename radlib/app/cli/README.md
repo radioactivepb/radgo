@@ -539,7 +539,7 @@ type UsageError struct {
 func (e *UsageError) Error() string
 ```
 
-
+Error gives the command path and the error. Controls in the text (from an argument the error quotes) are escaped, so printing it cannot drive the terminal. Unwrap gives the raw error.
 
 <a name="UsageError.Unwrap"></a>
 ### func (\*UsageError) Unwrap

@@ -10,6 +10,17 @@
 set -uo pipefail
 warn() { echo "::warning::$*"; }
 
+# gopls for radlib/net/lsp's interop tests, into $(go env GOPATH)/bin,
+# where they look for it. Pinned so a gopls release cannot break CI.
+# First, so it holds even if the step timeout ends the installs below.
+# clangd comes from apt and MSYS2 below; macOS runs without it (Homebrew
+# has it only in the large llvm formula).
+if command -v go >/dev/null; then
+	go install golang.org/x/tools/gopls@v0.25.0 >/dev/null 2>&1 || warn "go install gopls failed"
+else
+	warn "no go on PATH: gopls not installed"
+fi
+
 case "$(uname -s)" in
 Linux)
 	# Ubuntu runners. libc6:i386 gives /lib/ld-linux.so.2 for sys/ffi/dynlink's
@@ -86,13 +97,4 @@ MINGW* | MSYS* | CYGWIN*)
 	;;
 *) warn "ci-install-tools.sh: nothing to do on $(uname -s)" ;;
 esac
-# gopls for radlib/net/lsp's interop tests, into $(go env GOPATH)/bin,
-# where they look for it. Pinned so a gopls release cannot break CI.
-# clangd comes from apt and MSYS2 above; macOS runs without it (Homebrew
-# has it only in the large llvm formula).
-if command -v go >/dev/null; then
-	go install golang.org/x/tools/gopls@v0.25.0 >/dev/null 2>&1 || warn "go install gopls failed"
-else
-	warn "no go on PATH: gopls not installed"
-fi
 exit 0

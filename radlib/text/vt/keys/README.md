@@ -583,6 +583,9 @@ type Input struct {
     Rune rune
     // Mods are the modifiers held, as far as the bytes tell.
     Mods Mods
+    // Pasted reports a bracketed paste, whose text is Paste (it may be
+    // empty).
+    Pasted bool
     // Paste is the text of a bracketed paste.
     Paste string
     // Truncated reports that the paste was longer than MaxPaste and the

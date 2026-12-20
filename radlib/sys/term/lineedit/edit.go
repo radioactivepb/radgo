@@ -69,12 +69,19 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	dec := &e.carry.dec
 	queue := e.carry.queue
 	e.carry.queue = nil
-	emit := func(in keys.Input) { queue = append(queue, in) }
-	// A paste carried over from the last ReadLine may never see its end
-	// marker (another program read it): end it after a quiet pasteWait.
-	stalePaste := dec.InPaste()
+	// A paste open now came from input read before this ReadLine. It may
+	// never see its end marker (another program read it), so it ends
+	// after a quiet pasteWait. A paste that starts later is live and
+	// waits for its marker.
+	stalePaste := false
+	emit := func(in keys.Input) {
+		if in.Pasted {
+			stalePaste = false
+		}
+		queue = append(queue, in)
+	}
 	dec.Feed(e.carry.leftover, emit)
-	stalePaste = stalePaste && dec.InPaste()
+	stalePaste = dec.InPaste()
 	e.carry.leftover = nil
 	defer func() {
 		e.carry.queue = queue
@@ -163,7 +170,6 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			lastInput = time.Now()
 			if len(c.data) > 0 {
 				dec.Feed(c.data, emit)
-				stalePaste = stalePaste && dec.InPaste()
 			}
 			if c.err != nil {
 				dec.Flush(emit)
@@ -197,7 +203,6 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			if stalePaste && time.Since(lastInput) >= pasteWait {
 				dec.EndPaste(emit)
 			}
-			stalePaste = stalePaste && dec.InPaste()
 		case <-ctx.Done():
 			// The reader may see rctx end first and keep its data as
 			// leftover instead of sending it, so watch ctx here too.
@@ -363,7 +368,7 @@ func (e *Editor) key(in keys.Input) (line string, done bool, err error) {
 	switch {
 	case in.Reply != nil:
 		return "", false, nil
-	case in.Paste != "" || in.Truncated:
+	case in.Pasted:
 		e.insert(in.Paste, false)
 		if in.Truncated {
 			e.bell()

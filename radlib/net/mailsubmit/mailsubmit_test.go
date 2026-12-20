@@ -765,3 +765,28 @@ func TestReaderErrorWrapsReplyError(t *testing.T) {
 		t.Error("Client usable after an aborted DATA")
 	}
 }
+
+func TestCancelDuringRSET(t *testing.T) {
+	release := make(chan struct{})
+	addr := serve(t, func(s *sconn) {
+		s.greet("PIPELINING")
+		s.expect("MAIL FROM:<a@example.com>")
+		s.expect("RCPT TO:<b@example.com>")
+		s.send("250 ok", "550 no")
+		s.expect("RSET")
+		<-release // no answer
+	})
+	ctx := ctxT(t)
+	c, err := Dial(ctx, addr, &Options{TLS: NoTLS})
+	must(t, err)
+	defer c.Close()
+	sctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	err = c.Send(sctx, "a@example.com", []string{"b@example.com"}, strings.NewReader("x"), nil)
+	close(release)
+	var re *RecipientError
+	if !errors.As(err, &re) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Send: %v", err)
+	}
+	errIs(t, c.Noop(ctx), context.DeadlineExceeded)
+}

@@ -654,11 +654,24 @@ func (c *Client) check(ctx context.Context, errp *error) {
 	case errors.As(err, &re), errors.As(err, &rcpt):
 		return
 	}
-	if cerr := ctx.Err(); cerr != nil {
+	if cerr := ctxErr(ctx); cerr != nil {
 		err = fmt.Errorf("mailsubmit: %w", cerr)
 		*errp = err
 	}
 	c.fail(err)
+}
+
+// ctxErr returns ctx's error, or DeadlineExceeded when its deadline has
+// passed: the connection's deadline, set from it, can fire before ctx
+// itself reports the end.
+func ctxErr(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if dl, ok := ctx.Deadline(); ok && !time.Now().Before(dl) {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // fail makes the Client unusable with err. Called with c.mu held.

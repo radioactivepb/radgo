@@ -272,8 +272,12 @@ func (w displayWriter) Write(p []byte) (int, error) {
 			if k := bytes.LastIndexByte(d.partial, 0x1b); k >= 0 && cut-k < 64 {
 				cut = k
 			}
-			for cut > 0 && cut < len(d.partial) && !utf8.RuneStart(d.partial[cut]) {
-				cut--
+			rs := cut
+			for rs > 0 && cut-rs < utf8.UTFMax && !utf8.RuneStart(d.partial[rs-1]) {
+				rs--
+			}
+			if rs > 0 && !utf8.FullRune(d.partial[rs-1 : cut]) {
+				cut = rs - 1 // the last rune is unfinished
 			}
 			if err = d.region.WriteAbove(d.partial[:cut]); err == nil {
 				d.partial = append(d.partial[:0], d.partial[cut:]...)

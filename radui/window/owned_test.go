@@ -1,0 +1,288 @@
+package window
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+)
+
+// pollAll returns the events Poll hands out now.
+func pollAll(a *App) []Event {
+	var evs []Event
+	for e := range a.PollTimeout(0) {
+		evs = append(evs, e)
+	}
+	return evs
+}
+
+func TestOwnerChecks(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := a.NewWindow(Options{Owner: owner, Modal: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Owner() != owner || !d.Modal() || d.Parent() != nil || d.Toplevel() != d {
+		t.Errorf("Owner %p Modal %v Parent %p Toplevel %p", d.Owner(), d.Modal(), d.Parent(), d.Toplevel())
+	}
+	if owner.Owner() != nil || owner.Modal() {
+		t.Error("an ordinary window has an owner or is modal")
+	}
+	plain, _ := a.NewWindow(Options{Modal: true})
+	if plain.Modal() {
+		t.Error("Modal without Owner is not ignored")
+	}
+
+	popup, err := owner.NewPopup(PopupOptions{Width: 10, Height: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := newFakeApp()
+	other, _ := b.NewWindow(Options{})
+	hidden, _ := a.NewWindow(Options{})
+	hidden.Hide()
+	closed, _ := a.NewWindow(Options{})
+	closed.Close()
+	for name, ow := range map[string]*Window{"popup": popup, "other app": other, "hidden": hidden, "closed": closed} {
+		n := len(a.windows)
+		if w, err := a.NewWindow(Options{Owner: ow}); !errors.Is(err, ErrBadOwner) || w != nil {
+			t.Errorf("%s owner: %v, %v; want ErrBadOwner", name, w, err)
+		}
+		if len(a.windows) != n {
+			t.Errorf("%s owner: a window was added", name)
+		}
+	}
+}
+
+func TestOwnedCloseWithOwner(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	d1, _ := a.NewWindow(Options{Owner: owner})
+	d2, _ := a.NewWindow(Options{Owner: owner, Modal: true})
+	nested, _ := a.NewWindow(Options{Owner: d2, Modal: true})
+	d1.Close()
+	if len(owner.owned) != 1 || owner.owned[0] != d2 || len(d2.owned) != 1 {
+		t.Errorf("owned after closing d1: %v", owner.owned)
+	}
+	owner.Close()
+	for _, w := range []*Window{d2, nested} {
+		if !w.Closed() || !w.be.(*fakeWindow).closed {
+			t.Errorf("%p not closed with its owner", w)
+		}
+	}
+	if len(a.windows) != 0 || a.Running() {
+		t.Errorf("windows left: %v", a.windows)
+	}
+	for _, e := range pollAll(a) {
+		if _, ok := e.(CloseEvent); ok {
+			t.Errorf("CloseEvent for %p", e.Target())
+		}
+	}
+}
+
+func TestOwnedHideShowWithOwner(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	d, _ := a.NewWindow(Options{Owner: owner, Modal: true})
+	byApp, _ := a.NewWindow(Options{Owner: owner})
+	byApp.Hide()
+	owner.Hide()
+	if d.Visible() || owner.Visible() {
+		t.Fatal("owned window still visible after its owner's Hide")
+	}
+	if got := d.be.(*fakeWindow).shown; len(got) != 1 || got[0] {
+		t.Errorf("dialog hide/show calls %v, want [false]", got)
+	}
+	// Show and Activate on the owned window wait for the owner.
+	d.Show()
+	if d.Visible() || d.Activate("") {
+		t.Error("owned window shown while its owner is hidden")
+	}
+	owner.Show()
+	if !d.Visible() {
+		t.Error("owned window not shown with its owner")
+	}
+	if got := d.be.(*fakeWindow).shown; len(got) != 2 || !got[1] {
+		t.Errorf("dialog hide/show calls %v, want [false true]", got)
+	}
+	if byApp.Visible() {
+		t.Error("a window the app hid came back with its owner")
+	}
+
+	// Hidden with its owner, then hidden by the app: it stays hidden.
+	owner.Hide()
+	d.Hide()
+	owner.Show()
+	if d.Visible() {
+		t.Error("a window the app hid while its owner was hidden came back with it")
+	}
+}
+
+// TestModalHeldInputForgotten checks that presses whose ends will not
+// come (the window hid, the focus left) are forgotten, so
+// they do not let input past a modal window later.
+func TestModalHeldInputForgotten(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	a.push(ButtonEvent{Window: owner, Button: ButtonLeft, Pressed: true})
+	a.push(KeyEvent{Window: owner, Code: 5, Pressed: true})
+	pollAll(a)
+	owner.Hide()
+	owner.Show()
+	a.push(KeyEvent{Window: owner, Code: 6, Pressed: true})
+	pollAll(a)
+	a.push(FocusEvent{Window: owner})
+	pollAll(a)
+	if h := owner.held; h.buttons != 0 || len(h.keys) != 0 || len(h.touches) != 0 || h.pen || h.gesture {
+		t.Errorf("held input remembered: %+v", owner.held)
+	}
+	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.push(PointerEvent{Window: owner, Kind: PointerMove})
+	a.push(ButtonEvent{Window: owner, Button: ButtonLeft})
+	a.push(KeyEvent{Window: owner, Code: 5})
+	if got := pollAll(a); len(got) != 0 {
+		t.Errorf("got %#v, want everything held back", got)
+	}
+}
+
+// TestModalInputFilter checks that a modal window holds back the
+// owner's input and its popups', lets the ends of earlier presses
+// through, and raises the modal window on a press.
+func TestModalInputFilter(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	popup, _ := owner.NewPopup(PopupOptions{Width: 10, Height: 10})
+	other, _ := a.NewWindow(Options{})
+
+	// Pressed before the dialog opens: button 1, key 30, touch 7, pen.
+	a.push(ButtonEvent{Window: owner, Button: ButtonLeft, Pressed: true})
+	a.push(KeyEvent{Window: owner, Code: 30, Pressed: true})
+	a.push(TouchEvent{Window: owner, ID: 7, Kind: TouchDown})
+	a.push(PenEvent{Window: owner, Kind: PenDown})
+	if n := len(pollAll(a)); n != 4 {
+		t.Fatalf("before the dialog: %d events, want 4", n)
+	}
+
+	d, _ := a.NewWindow(Options{Owner: owner, Modal: true})
+	fd := d.be.(*fakeWindow)
+	held := []Event{
+		KeyEvent{Window: owner, Code: 31, Pressed: true},
+		KeyEvent{Window: owner, Code: 31}, // its press was held back
+		TextEvent{Window: owner, Text: "x"},
+		PointerEvent{Window: popup, Kind: PointerMove},
+		ScrollEvent{Window: owner, DY: 1},
+		ButtonEvent{Window: popup, Button: ButtonRight, Pressed: true},
+		ButtonEvent{Window: popup, Button: ButtonRight},
+		TouchEvent{Window: owner, ID: 8, Kind: TouchDown},
+		TouchEvent{Window: owner, ID: 8, Kind: TouchUp},
+		DropEvent{Window: owner, Kind: DropEnter},
+		GestureEvent{Window: owner, Kind: GesturePinchBegin},
+		GestureEvent{Window: owner, Kind: GesturePinchEnd},
+		IMEEvent{Window: owner},
+	}
+	passed := []Event{
+		ButtonEvent{Window: owner, Button: ButtonLeft},
+		KeyEvent{Window: owner, Code: 30},
+		TouchEvent{Window: owner, ID: 7, Kind: TouchUp},
+		PenEvent{Window: owner, Kind: PenUp},
+		PointerEvent{Window: owner, Kind: PointerLeave},
+		DropEvent{Window: owner, Kind: DropLeave},
+		ResizeEvent{Window: owner, Width: 1, Height: 1},
+		FocusEvent{Window: owner},
+		CloseEvent{owner},
+		KeyEvent{Window: other, Code: 40, Pressed: true},
+		KeyEvent{Window: d, Code: 41, Pressed: true},
+		postedEvent{},
+	}
+	for _, e := range held {
+		a.push(e)
+	}
+	for _, e := range passed {
+		a.push(e)
+	}
+	got := pollAll(a)
+	if len(got) != len(passed) {
+		t.Fatalf("got %d events %#v, want %#v", len(got), got, passed)
+	}
+	for i := range got {
+		if !reflect.DeepEqual(got[i], passed[i]) {
+			t.Errorf("event %d = %#v, want %#v", i, got[i], passed[i])
+		}
+	}
+	// Two presses were held back (popup's right button, touch 8): each
+	// raised the dialog.
+	if len(fd.activated) != 2 {
+		t.Errorf("dialog activated %d times, want 2", len(fd.activated))
+	}
+
+	// Hidden, the dialog holds nothing back; closed neither.
+	d.Hide()
+	a.push(KeyEvent{Window: owner, Code: 32, Pressed: true})
+	if n := len(pollAll(a)); n != 1 {
+		t.Errorf("with the dialog hidden: %d events, want 1", n)
+	}
+	d.Show()
+	a.push(KeyEvent{Window: owner, Code: 33, Pressed: true})
+	if n := len(pollAll(a)); n != 0 {
+		t.Errorf("with the dialog shown again: %d events, want 0", n)
+	}
+	d.Close()
+	a.push(KeyEvent{Window: owner, Code: 34, Pressed: true})
+	if n := len(pollAll(a)); n != 1 {
+		t.Errorf("after the dialog closed: %d events, want 1", n)
+	}
+}
+
+// TestModalFilterAtDelivery checks that the filter applies when each
+// event is handed out: input queued before a dialog opens, but handed
+// out after, is held back.
+func TestModalFilterAtDelivery(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	a.push(KeyEvent{Window: owner, Code: 1, Pressed: true})
+	a.push(KeyEvent{Window: owner, Code: 2, Pressed: true})
+	var got []Event
+	for e := range a.PollTimeout(0) {
+		got = append(got, e)
+		if len(got) == 1 {
+			if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(got) != 1 {
+		t.Errorf("got %d events, want 1 (the second held back)", len(got))
+	}
+}
+
+func TestModalNestedAndModeless(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	modeless, _ := a.NewWindow(Options{Owner: owner})
+	a.push(KeyEvent{Window: owner, Code: 1, Pressed: true})
+	if n := len(pollAll(a)); n != 1 {
+		t.Errorf("a modeless owned window held back input (%d events)", n)
+	}
+	d1, _ := a.NewWindow(Options{Owner: owner, Modal: true})
+	d2, _ := a.NewWindow(Options{Owner: d1, Modal: true})
+	a.push(ButtonEvent{Window: owner, Button: ButtonLeft, Pressed: true})
+	a.push(ButtonEvent{Window: d1, Button: ButtonLeft, Pressed: true})
+	a.push(ButtonEvent{Window: d2, Button: ButtonLeft, Pressed: true})
+	a.push(ButtonEvent{Window: modeless, Button: ButtonLeft, Pressed: true})
+	got := pollAll(a)
+	if len(got) != 2 || got[0].Target() != d2 || got[1].Target() != modeless {
+		t.Errorf("nested: got %#v, want d2's and the modeless window's presses", got)
+	}
+	// Both held-back presses raised the innermost dialog.
+	if n := len(d2.be.(*fakeWindow).activated); n != 2 {
+		t.Errorf("innermost dialog activated %d times, want 2", n)
+	}
+	if n := len(d1.be.(*fakeWindow).activated); n != 0 {
+		t.Errorf("outer dialog activated %d times, want 0", n)
+	}
+}

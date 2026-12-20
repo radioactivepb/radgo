@@ -60,7 +60,7 @@ Config.AllowWritableExec turns the program check off for tests.
 
 ### Platforms
 
-Linux needs systemd: User scope writes \~/.config/systemd/user/\<Name\>.service, System scope /etc/systemd/system/\<Name\>.service, and both talk to systemd over D\-Bus. Other init systems, and Flatpak or Snap sandboxes, get ErrUnsupported. Run speaks sd\_notify; InheritedSockets reads systemd socket activation; NewLogHandler writes to journald.
+Linux needs systemd: User scope writes \~/.config/systemd/user/\<Name\>.service, System scope /etc/systemd/system/\<Name\>.service, and both talk to systemd over D\-Bus (the session bus, or \$XDG\_RUNTIME\_DIR/bus, for the user manager; the system bus for the system manager). Other init systems, and Flatpak or Snap sandboxes, get ErrUnsupported. The unit is Type=exec, or Type=notify with Config.Notify; StartAuto enables it for default.target (User) or multi\-user.target (System). Config.Listen writes \<Name\>.socket, which Install enables and starts; all its sockets share one name. A user service runs only while the user is logged in (no lingering). As root, User scope returns ErrUnsupported: use System. Run speaks sd\_notify; InheritedSockets reads systemd socket activation; NewLogHandler writes to journald. On a denied call (polkit is never asked to prompt) the error is ErrNeedsElevation.
 
 macOS writes a launchd agent (\~/Library/LaunchAgents, User) or daemon (/Library/LaunchDaemons, System) and drives it with /bin/launchctl. Run handles signals only; launchd has no readiness protocol. Config.Listen returns ErrUnsupported.
 
@@ -243,7 +243,8 @@ type Config struct {
     Description string
     // Exec is the program and its first arguments. Empty means this
     // executable (the AppImage inside an AppImage). Exec[0] must be an
-    // absolute path.
+    // absolute path, and should be the program itself: the System scope
+    // check looks at Exec[0] only, not at a script an interpreter runs.
     Exec []string
     // Args are appended to Exec.
     Args []string
@@ -374,7 +375,8 @@ type Listen struct {
     // Empty means Config.Name. Same characters as Config.Name.
     Name string
     // Network is "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6", "unix" or
-    // "unixgram".
+    // "unixgram". With no host, "tcp" and "udp" listen on both address
+    // families, the 4 and 6 forms on one only.
     Network string
     // Address is "127.0.0.1:8080", ":8080" or "[::1]:8080" for the IP
     // networks, and an absolute socket path or "@name" (abstract) for the

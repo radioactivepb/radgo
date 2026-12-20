@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
@@ -164,14 +165,13 @@ func install(ctx context.Context, c *Config) error {
 			return fileErr(err)
 		}
 	}
-	opt := &atomicfile.Options{Perm: 0o644}
-	if err := atomicfile.WriteFile(svcPath, []byte(serviceUnit(c)), opt); err != nil {
-		return fileErr(err)
+	if err := writeUnit(svcPath, serviceUnit(c), c.Scope); err != nil {
+		return err
 	}
 	svc, sock := c.Name+".service", c.Name+".socket"
 	if len(c.Listen) > 0 {
-		if err := atomicfile.WriteFile(sockPath, []byte(socketUnit(c)), opt); err != nil {
-			return fileErr(err)
+		if err := writeUnit(sockPath, socketUnit(c), c.Scope); err != nil {
+			return err
 		}
 	}
 	if err := m.reload(ctx); err != nil {
@@ -244,6 +244,24 @@ func install(ctx context.Context, c *Config) error {
 	return nil
 }
 
+// writeUnit replaces a unit file. atomicfile keeps an existing file's
+// owner and mode, so they are set again: a System unit that others could
+// change would run their commands as root.
+func writeUnit(path, text string, scope Scope) error {
+	if err := atomicfile.WriteFile(path, []byte(text), &atomicfile.Options{Perm: 0o644}); err != nil {
+		return fileErr(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		return fileErr(err)
+	}
+	if scope == System && os.Geteuid() == 0 {
+		if err := os.Chown(path, 0, 0); err != nil {
+			return fileErr(err)
+		}
+	}
+	return nil
+}
+
 func isInactive(props map[string]any) bool {
 	s, _ := props["ActiveState"].(string)
 	return s == "inactive" || s == "failed" || s == ""
@@ -275,6 +293,15 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	}
 	if sockPresent && !sockOwn {
 		return fmt.Errorf("%w: %s", ErrExists, sockPath)
+	}
+	// Polkit may let a user stop and disable the service without root,
+	// but not remove its files: fail before changing anything.
+	const wOK = 2
+	if err := syscall.Access(dir, wOK); err != nil {
+		if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EROFS) {
+			err = fmt.Errorf("%w: %s: %w", fs.ErrPermission, dir, err)
+		}
+		return fileErr(err)
 	}
 	m, err := connectSystemd(ctx, scope, name)
 	if err != nil {
@@ -453,16 +480,33 @@ func connectSystemd(ctx context.Context, scope Scope, name string) (*systemd, er
 		c, err = userBus(ctx)
 	}
 	if err != nil {
-		if errors.Is(err, ErrUnsupported) {
+		switch {
+		case errors.Is(err, ErrUnsupported):
 			return nil, err
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case noBus(err):
+			return nil, fmt.Errorf("%w (no %s bus: %w)", ErrUnsupported, scope, err)
 		}
-		return nil, fmt.Errorf("%w (cannot reach the %s service manager: %v)", ErrUnsupported, scope, err)
+		// Anything else (no rights, a timeout, a bus restarting) is not
+		// a sign that systemd is missing.
+		return nil, fmt.Errorf("service: cannot reach the %s service manager: %w", scope, err)
 	}
 	m := &systemd{c: c, name: name, jobs: map[string]string{}, wake: make(chan struct{}, 1)}
 	vs, err := c.Call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", sdName)
 	if err != nil || len(vs) != 1 {
 		c.Close()
-		return nil, fmt.Errorf("%w (no %s service manager on the bus: %v)", ErrUnsupported, scope, err)
+		var ce *dbus.CallError
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case errors.As(err, &ce) && ce.Name == "org.freedesktop.DBus.Error.NameHasNoOwner":
+			return nil, fmt.Errorf("%w (no %s service manager on the bus)", ErrUnsupported, scope)
+		}
+		if err == nil {
+			err = errors.New("unexpected reply")
+		}
+		return nil, fmt.Errorf("service: finding the %s service manager: %w", scope, err)
 	}
 	m.dest, _ = vs[0].(string)
 	if _, err := c.Subscribe(ctx, dbus.Match{Sender: sdName, Path: sdPath, Iface: sdManager, Member: "JobRemoved"}, m.jobRemoved); err != nil {
@@ -493,6 +537,11 @@ func userBus(ctx context.Context) (*dbus.Client, error) {
 		return nil, err
 	}
 	return dbus.NewClient(conn), nil
+}
+
+// noBus reports a connect error that means no bus listens there.
+func noBus(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
 func (m *systemd) close() { m.c.Close() }

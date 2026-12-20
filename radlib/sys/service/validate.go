@@ -387,6 +387,7 @@ var launchdReserved = map[string]bool{
 	"GroupName": true, "StandardOutPath": true, "StandardErrorPath": true,
 	"StandardInPath": true, "AssociatedBundleIdentifiers": true,
 	"Disabled": true, "inetdCompatibility": true,
+	"RootDirectory": true, // launchd would run another file than Exec[0]
 }
 
 // prepare copies c, fills Exec with this executable when it is empty, and
@@ -405,7 +406,7 @@ func prepare(c Config, goos string) (Config, error) {
 		c.Launchd = m
 	}
 	if len(c.Exec) == 0 {
-		exe, err := selfExecutable()
+		exe, err := selfExecutable(c.Scope)
 		if err != nil {
 			return c, cfgErr("Exec", "empty, and this executable is not known: "+err.Error())
 		}
@@ -417,10 +418,12 @@ func prepare(c Config, goos string) (Config, error) {
 	return c, validate(&c, goos)
 }
 
-// selfExecutable returns this program's path: the AppImage inside an
-// AppImage, else os.Executable.
-func selfExecutable() (string, error) {
-	if ai := os.Getenv("APPIMAGE"); ai != "" && os.Getenv("APPDIR") != "" && strings.HasPrefix(ai, "/") {
+// selfExecutable returns this program's path: for User scope the
+// AppImage inside an AppImage, else os.Executable. A System install does
+// not trust APPIMAGE, which whoever started the elevated installer may
+// have set.
+func selfExecutable(scope Scope) (string, error) {
+	if ai := os.Getenv("APPIMAGE"); scope == User && ai != "" && os.Getenv("APPDIR") != "" && strings.HasPrefix(ai, "/") {
 		return ai, nil
 	}
 	return os.Executable()

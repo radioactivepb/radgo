@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"syscall"
@@ -25,17 +26,32 @@ const maxSymlinks = 40
 // owned by root and not writable by group or others. Otherwise it
 // returns an error wrapping ErrUnsafeExec that names the first unsafe
 // item.
+//
+// On macOS it also reads the access control lists of those items, which
+// the mode bits do not show, and refuses an entry that lets anyone but
+// root or the admin group change one.
 func checkExecSafe(path string) error {
-	return checkPathSafe(path, runtime.GOOS == "darwin")
+	return checkWalk(path, runtime.GOOS == "darwin", false)
+}
+
+// checkDirSafe is checkExecSafe for a folder, such as the one a root
+// daemon's log file is created in.
+func checkDirSafe(path string) error {
+	return checkWalk(path, runtime.GOOS == "darwin", true)
 }
 
 func checkPathSafe(path string, allowAdmin bool) error {
+	return checkWalk(path, allowAdmin, false)
+}
+
+func checkWalk(path string, allowAdmin, dir bool) error {
 	if !strings.HasPrefix(path, "/") {
 		return fmt.Errorf("%w: %s is not an absolute path", ErrUnsafeExec, path)
 	}
 	if err := checkItemSafe("/", allowAdmin); err != nil {
 		return err
 	}
+	items := []string{"/"} // for the ACL check on macOS
 	// todo holds the components still to walk; cur is a resolved folder
 	// whose own chain has been checked.
 	todo := splitPath(path)
@@ -76,15 +92,37 @@ func checkPathSafe(path string, allowAdmin bool) error {
 		if err := checkInfoSafe(next, fi, allowAdmin); err != nil {
 			return err
 		}
+		items = append(items, next)
 		if !fi.IsDir() && !onlyDots(todo) {
 			return fmt.Errorf("service: checking the program: %s is not a folder", next)
 		}
 		cur = next
 	}
-	if fi, err := os.Lstat(cur); err != nil || !fi.Mode().IsRegular() {
+	fi, err := os.Lstat(cur)
+	switch {
+	case err != nil:
+		return fmt.Errorf("service: checking the program: %w", err)
+	case dir && !fi.IsDir():
+		return fmt.Errorf("service: checking the program: %s is not a folder", path)
+	case !dir && !fi.Mode().IsRegular():
 		return fmt.Errorf("service: checking the program: %s is not a regular file", path)
 	}
+	if runtime.GOOS == "darwin" {
+		return checkDarwinACLs(items, allowAdmin)
+	}
 	return nil
+}
+
+// checkDarwinACLs reads the macOS access control lists of items with
+// ls, which needs no cgo, and refuses an entry that lets others change
+// one. A failure to read them is an error too.
+func checkDarwinACLs(items []string, allowAdmin bool) error {
+	args := append([]string{"-ldeq", "--"}, items...)
+	out, err := exec.Command("/bin/ls", args...).Output()
+	if err != nil {
+		return fmt.Errorf("%w: cannot read the access control lists of %s: %v", ErrUnsafeExec, items[len(items)-1], err)
+	}
+	return aclLinesSafe(string(out), allowAdmin)
 }
 
 func onlyDots(s []string) bool {

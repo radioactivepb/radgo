@@ -59,7 +59,9 @@
 //   - Exec[0] is an absolute path and is never looked up in PATH.
 //   - Linux and macOS: the program file and every folder above it are
 //     owned by root and cannot be written by group or others (macOS also
-//     allows the admin group). Otherwise ErrUnsafeExec.
+//     allows the admin group, and refuses access control list entries
+//     that let anyone else change them; a root daemon's LogPath folder
+//     is checked the same way). Otherwise ErrUnsafeExec.
 //   - Windows: the program is under Program Files (read from the
 //     registry, not the environment), and it and every folder above it
 //     up to Program Files are owned by SYSTEM, Administrators or

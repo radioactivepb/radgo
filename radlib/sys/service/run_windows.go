@@ -86,7 +86,7 @@ func run(main func(context.Context, *Notifier) error, o *RunOptions) error {
 		defer runtime.UnlockOSThread()
 		empty := new([1]uint16)
 		table := new([2]serviceTableEntry)
-		table[0] = serviceTableEntry{ServiceName: uintptr(unsafe.Pointer(&empty[0])), ServiceProc: serviceMainCB}
+		table[0] = serviceTableEntry{ServiceName: &empty[0], ServiceProc: serviceMainCB}
 		r, _, err := procStartServiceCtrlDispatcherW.Call(uintptr(unsafe.Pointer(&table[0])))
 		runtime.KeepAlive(empty)
 		runtime.KeepAlive(table)

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
@@ -409,9 +410,23 @@ func TestSystemdSystemScope(t *testing.T) {
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(filepath.Join(systemUnitDir, "sys.service"))
+	unit := filepath.Join(systemUnitDir, "sys.service")
+	b, _ := os.ReadFile(unit)
 	if !strings.Contains(string(b), "User=nobody\n") || !strings.Contains(string(b), "WantedBy=multi-user.target\n") {
 		t.Errorf("system unit:\n%s", b)
+	}
+	// A reinstall resets a unit file that others could change.
+	os.Chmod(unit, 0o666)
+	if os.Geteuid() == 0 {
+		os.Chown(unit, 1000, 1000)
+	}
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(unit); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("unit mode after reinstall: %v %v", fi.Mode(), err)
+	} else if st := fi.Sys().(*syscall.Stat_t); os.Geteuid() == 0 && st.Uid != 0 {
+		t.Errorf("unit owner after reinstall: %d", st.Uid)
 	}
 	f.mu.Lock()
 	f.deny = true
@@ -445,6 +460,19 @@ func TestSystemdUnsupported(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Query with no session bus = %v", err)
+	}
+	// A runtime folder with no bus socket in it: no user manager.
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Query with no bus socket = %v", err)
+	}
+	// A cancelled ctx is reported as such, not as a missing systemd.
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "bus"))
+	if _, err := Query(cctx, User, "x"); errors.Is(err, ErrUnsupported) || !errors.Is(err, context.Canceled) {
+		t.Errorf("Query with a cancelled ctx = %v", err)
 	}
 }
 

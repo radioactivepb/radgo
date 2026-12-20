@@ -57,7 +57,8 @@ var (
 	// use, or not the one in Options.Mechanism.
 	ErrAuthUnavailable = errors.New("mailsubmit: no usable authentication mechanism")
 	// ErrInsecureAuth is returned by Dial when credentials are set, TLS
-	// is NoTLS, the host is not loopback and AllowInsecureAuth is false.
+	// is NoTLS, the connection is not to a loopback address through the
+	// default dialer, and AllowInsecureAuth is false.
 	ErrInsecureAuth = errors.New("mailsubmit: refusing to authenticate without TLS")
 	// ErrUTF8Unsupported is returned by Send when SendOptions.UTF8 is
 	// set and the server does not offer SMTPUTF8 (RFC 6531). It matches
@@ -152,8 +153,8 @@ const (
 	// ImplicitTLS starts TLS at once (RFC 8314, usually port 465).
 	ImplicitTLS
 	// NoTLS is plain text. Credentials are then refused with
-	// ErrInsecureAuth unless the host is loopback or AllowInsecureAuth
-	// is set.
+	// ErrInsecureAuth unless the default dialer reached a loopback
+	// address or AllowInsecureAuth is set.
 	NoTLS
 )
 
@@ -179,7 +180,7 @@ type Options struct {
 	// Mechanism forces a SASL mechanism, such as "PLAIN" or "XOAUTH2";
 	// the server must offer it. Empty means the first the server offers
 	// of OAUTHBEARER and XOAUTH2 when there is a token, else of PLAIN,
-	// LOGIN and CRAM-MD5.
+	// LOGIN and CRAM-MD5 (with NoTLS, CRAM-MD5 first).
 	Mechanism string
 	// AllowInsecureAuth allows authentication over a plain-text
 	// connection (NoTLS) to a host that is not loopback. False refuses
@@ -399,18 +400,18 @@ func (c *Client) setup(ctx context.Context, customDial bool) error {
 	if o.Credentials == nil && o.TokenSource == nil {
 		return nil
 	}
-	if o.TLS == NoTLS && !o.AllowInsecureAuth && (customDial || !isLoopback(c.host)) {
+	if o.TLS == NoTLS && !o.AllowInsecureAuth && (customDial || !isLoopback(c.conn.RemoteAddr())) {
 		return ErrInsecureAuth
 	}
 	return c.auth(ctx)
 }
 
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+// isLoopback reports whether the connection's peer is a loopback
+// address: the address connected to, not the name, which a resolver
+// could send elsewhere.
+func isLoopback(a net.Addr) bool {
+	ta, ok := a.(*net.TCPAddr)
+	return ok && ta.IP.IsLoopback()
 }
 
 // handshake runs a TLS client handshake over the connection.
@@ -488,9 +489,13 @@ func (c *Client) auth(ctx context.Context) error {
 	mech := strings.ToUpper(o.Mechanism)
 	if mech == "" {
 		var prefs []string
-		if cr.Token != "" {
+		switch {
+		case cr.Token != "":
 			prefs = []string{sasl.OAuthBearer, sasl.XOAuth2}
-		} else {
+		case o.TLS == NoTLS:
+			// No TLS: CRAM-MD5 does not send the password itself.
+			prefs = []string{sasl.CRAMMD5, sasl.Plain, sasl.Login}
+		default:
 			prefs = []string{sasl.Plain, sasl.Login, sasl.CRAMMD5}
 		}
 		for _, m := range prefs {
@@ -576,13 +581,14 @@ func decodeChallenge(s string) ([]byte, error) {
 	return b, nil
 }
 
-// printable replaces control characters (C0, DEL and C1) with spaces,
-// so server text is safe to show.
+// printable replaces control characters (C0, DEL and C1), format
+// characters (bidi overrides, zero-width marks) and the line and
+// paragraph separators with spaces, so server text is safe to show.
 func printable(s string) string {
 	for i := 0; i < len(s); i++ {
 		if c := s[i]; c < ' ' || c >= 0x7f {
 			return strings.Map(func(r rune) rune {
-				if unicode.IsControl(r) {
+				if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 					return ' '
 				}
 				return r

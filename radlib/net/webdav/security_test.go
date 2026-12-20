@@ -67,9 +67,11 @@ func TestDoEdges(t *testing.T) {
 	if _, err := c.Do(ctx, req); err == nil {
 		t.Error("scheme-relative URL followed")
 	}
-	req, _ = http.NewRequest("GET", "a%2Fb", nil)
-	if _, err := c.Do(ctx, req); err == nil {
-		t.Error("relative URL with an encoded slash sent")
+	for _, bad := range []string{"a%2Fb", "a%2Fb{", "a%2F%2e%2e/x|"} {
+		req, _ = http.NewRequest("GET", bad, nil)
+		if _, err := c.Do(ctx, req); err == nil {
+			t.Errorf("relative URL %q sent", bad)
+		}
 	}
 	req, _ = http.NewRequest("GET", "sub/../a%20b", nil)
 	resp, err = c.Do(ctx, req)

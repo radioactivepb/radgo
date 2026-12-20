@@ -509,7 +509,12 @@ func isHex(c byte) bool {
 // bounds the whole exchange, body included.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	if !req.URL.IsAbs() {
-		if req.URL.Host != "" || req.URL.Opaque != "" || !rawSegmentsOK(req.URL.EscapedPath()) {
+		raw := req.URL.RawPath // as parsed, even when EscapedPath would ignore it
+		if raw == "" {
+			raw = req.URL.EscapedPath()
+		}
+		if req.URL.Host != "" || req.URL.Opaque != "" || !rawSegmentsOK(raw) ||
+			strings.Count(raw, "/") != strings.Count(req.URL.Path, "/") {
 			// "//host/x" would leave the endpoint, and an encoded "/"
 			// would name another resource once the path is rebuilt.
 			return nil, fmt.Errorf("webdav: %q: a relative URL must be a path without an encoded \"/\" or dot segment", req.URL.String())

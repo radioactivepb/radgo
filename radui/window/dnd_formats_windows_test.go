@@ -215,7 +215,8 @@ func TestWindowsDropFormats(t *testing.T) {
 			t.Errorf("%s: no DropDrop (effect %d)", m, eff)
 		case got.Mime != m:
 			t.Errorf("%s: dropped as %q", m, got.Mime)
-		case !bytes.Equal(bytes.TrimRight(got.Data, "\x00"), wantData):
+		case !bytes.Equal(got.Data, wantData) && !(m == testMime && bytes.HasPrefix(got.Data, wantData)):
+			// A binary type keeps the whole block, which Windows may round up.
 			t.Errorf("%s: data %q, want %q", m, got.Data, wantData)
 		}
 	}
@@ -271,7 +272,7 @@ func TestWindowsDragOutFormats(t *testing.T) {
 		if !slices.Contains(offered, m) {
 			t.Errorf("%s not offered", m)
 		}
-		if !bytes.Equal(bytes.TrimRight(got[m], "\x00"), want) {
+		if !bytes.Equal(got[m], want) && !(m == testMime && bytes.HasPrefix(got[m], want)) {
 			t.Errorf("%s read back as %q, want %q", m, got[m], want)
 		}
 	}

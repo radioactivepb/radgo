@@ -64,6 +64,8 @@ const (
 	enumRelease          = 2 // IEnumFORMATETC
 	enumNext             = 3
 	streamRead           = 3 // IStream (ISequentialStream::Read)
+	streamSeek           = 5
+	streamSeekSet        = 0 // STREAM_SEEK_SET
 )
 
 // comGUID is a GUID as COM lays it out.
@@ -109,6 +111,13 @@ const (
 // maxDropFormats bounds how many formats of a drag source are looked
 // at: a hostile source could list formats without end.
 const maxDropFormats = 256
+
+// A stream is read streamChunk bytes at a time, in at most
+// maxStreamReads reads: four times what a full 64 MiB stream needs.
+const (
+	streamChunk    = 64 << 10
+	maxStreamReads = 4 * maxDropMem / streamChunk
+)
 
 // hglobalFormat is the FORMATETC for a clipboard format in global memory.
 func hglobalFormat(cf uint16) formatEtc {

@@ -24,7 +24,10 @@ import (
 //	any other MIME type       the registered format of that name
 //
 // A registered format whose name is not shaped like a MIME type is not
-// offered (Windows apps register many private formats).
+// offered (Windows apps register many private formats). A type is
+// offered only from formats it can be read from; a format can still
+// fail to decode when dropped (a bitmap in a depth dibDecode does not
+// take), and the drop then ends with DropLeave.
 
 // Standard clipboard formats (winuser.h).
 const (
@@ -66,7 +69,9 @@ type winData struct {
 // standard format.
 func formatMime(id uint16, name string) string {
 	switch id {
-	case cfUnicodeText, cfText, cfOEMText:
+	case cfUnicodeText, cfText:
+		// Not CF_OEMTEXT: Windows makes CF_UNICODETEXT from it on the
+		// clipboard, and a drop is not read from it.
 		return MimeText
 	case cfHDrop:
 		return MimeURIList
@@ -86,7 +91,9 @@ func formatMime(id uint16, name string) string {
 	case fmtURLW, fmtURLA:
 		return MimeURIList
 	}
-	if !mimeShaped(name) {
+	if !mimeShaped(name) || textAliases[name] {
+		// Text is read only from CF_UNICODETEXT and CF_TEXT, so a
+		// registered "text/plain" is not offered as text.
 		return ""
 	}
 	return name
@@ -196,6 +203,12 @@ func decodeFormat(f winFmt, mem []byte, ansi func([]byte) string) ([]byte, bool)
 	case fmtRTF:
 		// RTF is 7-bit text; global memory is often longer than the
 		// data, padded with NULs.
+		return bytes.Clone(cString(mem)), true
+	}
+	if strings.HasPrefix(f.name, "text/") {
+		// As RTF: text ends at its first NUL, which also drops the
+		// padding of a rounded-up block. Other types keep every byte
+		// of the block, as Windows gives no other length.
 		return bytes.Clone(cString(mem)), true
 	}
 	return bytes.Clone(mem), true

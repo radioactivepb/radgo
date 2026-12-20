@@ -39,7 +39,7 @@ func TestCodeEditorCompletionTrigger(t *testing.T) {
 	var done []CompletionItem
 	c.OnCompleted = func(it CompletionItem) { done = append(done, it) }
 	typeText(r, "fmt")
-	if c.comp != nil || len(asked) != 0 {
+	if c.comp != nil || len(asked) != 0 || c.CompletionsShown() {
 		t.Fatal("asked without AutoComplete")
 	}
 	typeText(r, ".")
@@ -48,7 +48,7 @@ func TestCodeEditorCompletionTrigger(t *testing.T) {
 	}
 	r.Frame()
 	r.Paint(h.Framebuffer())
-	if c.comp.layer == nil || !r.hasLayer(c.comp.layer) {
+	if c.comp.layer == nil || !r.hasLayer(c.comp.layer) || !c.CompletionsShown() {
 		t.Fatal("list not pushed")
 	}
 	if r.Focus() != Widget(c) {
@@ -269,5 +269,186 @@ func TestCodeEditorCompletionAsyncRangeEnd(t *testing.T) {
 	press(r, window.KeyEnter, 0)
 	if c.Text() != "foxtrot bar" {
 		t.Errorf("after Right: got %q, want %q", c.Text(), "foxtrot bar")
+	}
+}
+
+// Text deleted between the ask and an asynchronous answer moves the item
+// range back (#49): Forward Delete, and Backspace then Right.
+func TestCodeEditorCompletionAsyncDelete(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	c.OnComplete = func(int) []CompletionItem { return nil } // answers later
+	items := []CompletionItem{{Label: "foxtrot", HasRange: true, Start: 0, End: 3}}
+	for _, keys := range [][]window.Key{
+		{window.KeyDelete},
+		{window.KeyBackspace, window.KeyRight},
+	} {
+		c.SetText("foo bar")
+		c.caret.Set(2)
+		c.anchor.Set(2)
+		c.Complete()
+		for _, k := range keys {
+			press(r, k, 0)
+		}
+		c.ShowCompletions(2, items)
+		if c.comp == nil {
+			t.Fatalf("%v: list not shown", keys)
+		}
+		press(r, window.KeyEnter, 0)
+		if c.Text() != "foxtrot bar" {
+			t.Errorf("%v: got %q, want %q", keys, c.Text(), "foxtrot bar")
+		}
+	}
+
+	// More edits than are kept: the range is dropped and the item
+	// replaces the word before the caret.
+	c.SetText("foo bar")
+	c.caret.Set(2)
+	c.anchor.Set(2)
+	c.Complete()
+	for range codeAskChanges/2 + 1 {
+		typeText(r, "o")
+		press(r, window.KeyBackspace, 0)
+	}
+	c.ShowCompletions(2, items)
+	if c.comp == nil {
+		t.Fatal("list not shown after many edits")
+	}
+	if s := c.comp.starts[0]; s >= 0 {
+		t.Errorf("range kept after %d edits: start %d", codeAskChanges+2, s)
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "foxtroto bar" {
+		t.Errorf("after many edits: got %q, want %q", c.Text(), "foxtroto bar")
+	}
+}
+
+// Backspace alone moves the ask's offset back with the caret, and the
+// answer still shows and fits (#49 review).
+func TestCodeEditorCompletionAsyncBackspace(t *testing.T) {
+	c, r, _ := newTestCode(t, "foo bar")
+	c.OnComplete = func(int) []CompletionItem { return nil }
+	items := []CompletionItem{{Label: "foxtrot", HasRange: true, Start: 0, End: 3}}
+	c.caret.Set(2)
+	c.anchor.Set(2)
+	c.Complete()
+	press(r, window.KeyBackspace, 0)
+	c.ShowCompletions(2, items)
+	if c.comp == nil {
+		t.Fatal("list not shown after Backspace")
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "foxtrot bar" {
+		t.Errorf("got %q, want %q", c.Text(), "foxtrot bar")
+	}
+}
+
+// An edit that replaces text around the ask (SetText) drops the answer;
+// one that replaces text across an item's end drops that item's range.
+func TestCodeEditorCompletionAsyncReplaced(t *testing.T) {
+	c, r, _ := newTestCode(t, "foo bar")
+	c.OnComplete = func(int) []CompletionItem { return nil }
+	items := []CompletionItem{{Label: "foxtrot", HasRange: true, Start: 0, End: 3}}
+	c.caret.Set(2)
+	c.anchor.Set(2)
+	c.Complete()
+	c.SetText("hello world")
+	c.caret.Set(2)
+	c.anchor.Set(2)
+	c.ShowCompletions(2, items)
+	if c.comp != nil {
+		t.Fatal("answer shown after SetText")
+	}
+
+	c.SetText("foo bar")
+	c.caret.Set(1)
+	c.anchor.Set(1)
+	c.Complete()
+	c.Replace(2, 5, "XY") // "foXYar": replaces across End (3)
+	c.ShowCompletions(1, items)
+	if c.comp == nil {
+		t.Fatal("list not shown")
+	}
+	if s := c.comp.starts[0]; s >= 0 {
+		t.Errorf("range kept across a replace: start %d end %d", s, c.comp.ends[0])
+	}
+	press(r, window.KeyEscape, 0)
+
+	// A paste over the word ending at the ask, and SetText with the ask
+	// at the end of the text, drop the answer too.
+	for _, edit := range []func(){
+		func() { c.Replace(4, 7, "qux") },
+		func() { c.SetText("hello world"); c.caret.Set(11); c.anchor.Set(11) },
+	} {
+		c.SetText("foo bar")
+		c.caret.Set(7)
+		c.anchor.Set(7)
+		c.Complete()
+		edit()
+		c.ShowCompletions(7, []CompletionItem{{Label: "barn", HasRange: true, Start: 4, End: 7}})
+		if c.comp != nil {
+			t.Errorf("answer shown after the word was replaced: %q", c.Text())
+			c.CloseCompletions()
+		}
+	}
+
+	// SetText drops an answer asked at 0, and deleting the whole word
+	// (Ctrl+Backspace) drops an item's range: it replaces the new word.
+	c.SetText("")
+	c.Complete()
+	c.SetText("package main")
+	c.ShowCompletions(0, []CompletionItem{{Label: "package"}})
+	if c.comp != nil {
+		t.Error("answer asked at 0 shown after SetText")
+		c.CloseCompletions()
+	}
+	c.SetText("foo bar")
+	c.caret.Set(7)
+	c.anchor.Set(7)
+	c.Complete()
+	c.Replace(4, 7, "")
+	typeText(r, "ba")
+	c.ShowCompletions(7, []CompletionItem{{Label: "barn", HasRange: true, Start: 4, End: 7}})
+	if c.comp == nil || c.comp.starts[0] >= 0 {
+		t.Fatalf("range kept after its word was deleted: %v", c.comp)
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "foo barn" {
+		t.Errorf("after deleting the word: got %q, want %q", c.Text(), "foo barn")
+	}
+
+	// Replacing the start of the range keeps the range's start.
+	c.SetText("foo bar")
+	c.caret.Set(3)
+	c.anchor.Set(3)
+	c.Complete()
+	c.Replace(0, 2, "fa") // "fao bar"
+	c.ShowCompletions(3, []CompletionItem{{Label: "fao", HasRange: true, Start: 0, End: 3}})
+	if c.comp == nil || c.comp.starts[0] != 0 || c.comp.ends[0] != 3 {
+		t.Fatalf("range after replacing its start: %v", c.comp)
+	}
+	press(r, window.KeyEscape, 0)
+}
+
+// A list asked again (an incomplete list) through Complete is in the
+// text of the new ask and is not moved through the edits before it.
+func TestCodeEditorCompletionAsyncRequery(t *testing.T) {
+	c, r, _ := newTestCode(t, "foo bar")
+	c.OnComplete = func(int) []CompletionItem { return nil }
+	c.caret.Set(3)
+	c.anchor.Set(3)
+	c.Complete()
+	c.Replace(0, 0, "x ") // "x foo bar", caret 5
+	c.ShowCompletions(3, []CompletionItem{{Label: "foobar", HasRange: true, Start: 0, End: 3}})
+	if c.comp == nil || c.comp.starts[0] != 2 || c.comp.ends[0] != 5 {
+		t.Fatalf("first answer: comp %v", c.comp)
+	}
+	c.Complete() // an incomplete list asked again, at the caret
+	c.ShowCompletions(5, []CompletionItem{{Label: "foobar", HasRange: true, Start: 2, End: 5}})
+	if c.comp == nil || c.comp.starts[0] != 2 || c.comp.ends[0] != 5 {
+		t.Fatalf("second answer moved: %v %v", c.comp.starts, c.comp.ends)
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "x foobar bar" {
+		t.Errorf("got %q, want %q", c.Text(), "x foobar bar")
 	}
 }

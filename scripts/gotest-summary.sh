@@ -48,7 +48,8 @@ jq -r 'select(.Action=="fail" and .Test!=null) | "\(.Package)\t\(.Test)"' <<<"$j
 # error lines, then each running test's own output from its first crash
 # line (test2json puts a crash's trace, "unexpected fault address",
 # "fatal error: fault" or "Exception 0xc0000005", under the test that
-# was running), and the end of the package's own output.
+# was running), and the end of the package's own output. The pattern
+# reaches awk through the environment: -v would process its backslashes.
 crash_re='^(panic: |fatal error: |unexpected fault address|Exception 0x|\[signal |SIGSEGV|SIGBUS)'
 while read -r pkg; do
 	[ -n "$pkg" ] || continue
@@ -70,7 +71,7 @@ while read -r pkg; do
 	out=$( { jq -j --arg p "$pkg" --arg re "$crash_re" 'select(.Package==$p and .Action=="output" and (.Output | test($re + "|race detected|^WARNING: DATA RACE"))) | .Output' <<<"$json" | head -n 10
 		for t in $(head -n 3 <<<"$running"); do
 			tout=$(jq -j --arg p "$pkg" --arg t "$t" 'select(.Package==$p and .Test==$t and .Action=="output") | .Output' <<<"$json")
-			crash=$(awk -v re="$crash_re" '!s && $0 ~ re {s=1} s' <<<"$tout")
+			crash=$(re=$crash_re awk '!s && $0 ~ ENVIRON["re"] {s=1} s' <<<"$tout")
 			if [ -z "$crash" ]; then
 				printf -- '--- %s (still running), the end of its output:\n' "$t"
 				tail -n 30 <<<"$tout"

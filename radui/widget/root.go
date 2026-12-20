@@ -9,6 +9,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/intl/locale"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -358,12 +359,14 @@ type Root struct {
 	accChanged  []uint64
 	accRemoved  []uint64
 	accVanished []Widget
-	paints      uint64   // frames painted, so Run knows when to refresh the accessibility tree
-	acc         *Access  // the Access the root was added to, or nil
-	accessWin   uint32   // this root's window number in acc
-	accSent     uint64   // accessStamp of the tree last sent to acc, 0 for none
-	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
-	lastRects   region   // what the last frame repainted
+	accPopups   []a11ypopup.Popup // the native popups of the last tree
+	accPopSent  []a11ypopup.Popup // the popups last given to a11ypopup.Set
+	paints      uint64            // frames painted, so Run knows when to refresh the accessibility tree
+	acc         *Access           // the Access the root was added to, or nil
+	accessWin   uint32            // this root's window number in acc
+	accSent     uint64            // accessStamp of the tree last sent to acc, 0 for none
+	lastRegion  gfx.Rect          // box around what the last frame repainted, for tests
+	lastRects   region            // what the last frame repainted
 
 	// announced holds the Announce calls that the next Step(nil) passes
 	// to acc.

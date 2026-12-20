@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 )
 
 // Accessible widgets describe themselves to assistive technologies.
@@ -134,7 +135,13 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 		tops = append(tops, l.Widget)
 	}
 	for _, w := range tops {
-		if f := r.accessWalk(t, win, w, gfx.Point{}, view, false); f != 0 && t.Focus == 0 {
+		// A layer in a popup window is visible where that window is,
+		// which may reach past the top-level window (radgo #36).
+		clip := view
+		if l := r.nativeLayer(w); l != nil && l.win != nil && !l.win.Closed() {
+			clip = r.popupView(l)
+		}
+		if f := r.accessWalk(t, win, w, gfx.Point{}, clip, false); f != 0 && t.Focus == 0 {
 			t.Focus = f
 		}
 	}
@@ -148,6 +155,7 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 		r.accessDrop(t, w)
 	}
 	r.zoomAccess(t)
+	r.accPopups = r.accessPopups()
 	if !full {
 		t.Changed = slices.Clone(r.accChanged)
 		// A node removed in one place and made in another is changed.
@@ -1177,4 +1185,29 @@ func (p *CommandPalette) Access(c *AccessContext) {
 	if p.Label != "" {
 		c.Node.Name = p.Label
 	}
+}
+
+// accessPopups lists the layers of the last tree that are shown in
+// native popup windows, for the Windows adapter, which serves each one
+// from its own window (internal/a11ypopup). A layer is listed when its
+// window has a native handle and its widget gave the tree one top node;
+// otherwise it stays in the top-level window's part of the tree.
+func (r *Root) accessPopups() []a11ypopup.Popup {
+	var out []a11ypopup.Popup
+	for _, l := range r.layers {
+		if !l.native || l.win == nil || l.win.Closed() {
+			continue
+		}
+		nw, ok := l.win.(interface{ Native() uintptr })
+		if !ok || nw.Native() == 0 {
+			continue
+		}
+		b := l.Widget.WidgetBase()
+		if b.hidden || b.acc == nil || b.acc.seen != r.accBuild || len(b.acc.top) != 1 {
+			continue
+		}
+		x, y := l.win.Position()
+		out = append(out, a11ypopup.Popup{Node: b.acc.top[0], Native: nw.Native(), X: float64(x), Y: float64(y)})
+	}
+	return out
 }

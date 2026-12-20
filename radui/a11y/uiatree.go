@@ -7,9 +7,11 @@ package a11y
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 )
 
 // maxDepth bounds every walk of a tree, so a cycle or a very deep tree
@@ -22,6 +24,77 @@ const maxDepth = 1000
 type uiaSnap struct {
 	tree   *Tree
 	parent map[uint64]uint64 // exposed node -> exposed parent; the root has none
+
+	// The tree's native popup windows (internal/a11ypopup, radgo #36),
+	// nil without any: the popup window that serves each node of a
+	// popup's subtree, and each popup's top node and place. A popup
+	// window is a fragment root of its own; the top-level window's
+	// fragment is every node not in frag.
+	frag map[uint64]uintptr
+	pops map[uintptr]uiaPopup
+}
+
+// uiaPopup is one popup window of a snapshot: its top node, and where
+// its client area starts in the tree's coordinates.
+type uiaPopup struct {
+	top  uint64
+	x, y float64
+}
+
+// setPopups records the popups whose top node is an exposed node of s,
+// other than the root. A popup whose top node is already in another
+// popup's subtree, or whose window is listed twice, is left out: its
+// nodes stay where they are.
+func (s *uiaSnap) setPopups(ps []a11ypopup.Popup) {
+	for _, p := range ps {
+		if p.Native == 0 || p.Node == s.tree.Root || s.node(p.Node) == nil || s.frag[p.Node] != 0 {
+			continue
+		}
+		if _, dup := s.pops[p.Native]; dup {
+			continue
+		}
+		if s.frag == nil {
+			s.frag, s.pops = map[uint64]uintptr{}, map[uintptr]uiaPopup{}
+		}
+		s.pops[p.Native] = uiaPopup{top: p.Node, x: p.X, y: p.Y}
+		stack := []uint64{p.Node}
+		for len(stack) > 0 {
+			id := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if s.frag[id] != 0 {
+				continue
+			}
+			s.frag[id] = p.Native
+			stack = append(stack, s.exposedChildren(id)...)
+		}
+	}
+}
+
+// fragOf is the window whose fragment node id is in: its popup window,
+// or top, the top-level window.
+func (s *uiaSnap) fragOf(id uint64, top uintptr) uintptr {
+	if h := s.frag[id]; h != 0 {
+		return h
+	}
+	return top
+}
+
+// isPopupTop reports whether id is the top node of a popup window, which
+// its popup's root object serves.
+func (s *uiaSnap) isPopupTop(id uint64) bool {
+	h := s.frag[id]
+	return h != 0 && s.pops[h].top == id
+}
+
+// fragChildren is exposedChildren without the children in another
+// fragment: the top nodes of popups, under the window's root.
+func (s *uiaSnap) fragChildren(id uint64) []uint64 {
+	cs := s.exposedChildren(id)
+	if s.frag == nil {
+		return cs
+	}
+	f := s.frag[id]
+	return slices.DeleteFunc(cs, func(c uint64) bool { return s.frag[c] != f })
 }
 
 // newSnap builds the snapshot of t. Only nodes reachable from the root
@@ -107,7 +180,7 @@ func (s *uiaSnap) sibling(id uint64, d int) uint64 {
 	if !ok {
 		return 0
 	}
-	cs := s.exposedChildren(p)
+	cs := s.fragChildren(p)
 	for i, c := range cs {
 		if c == id {
 			if j := i + d; j >= 0 && j < len(cs) {
@@ -121,7 +194,8 @@ func (s *uiaSnap) sibling(id uint64, d int) uint64 {
 
 // hit finds the deepest exposed node at the point (window coordinates)
 // in the subtree of id, or 0 when the point is outside id. The last
-// child is on top, as on Linux.
+// child is on top, as on Linux. Popups are not entered from the window's
+// root: their own roots hit-test them.
 func (s *uiaSnap) hit(id uint64, x, y float64) uint64 {
 	in := func(n *Node) bool {
 		b := n.Bounds
@@ -133,7 +207,7 @@ func (s *uiaSnap) hit(id uint64, x, y float64) uint64 {
 	}
 	for depth := 0; depth < maxDepth; depth++ {
 		var next uint64
-		cs := s.exposedChildren(id)
+		cs := s.fragChildren(id)
 		for i := len(cs) - 1; i >= 0; i-- {
 			if c := s.tree.Nodes[cs[i]]; c != nil && in(c) {
 				next = cs[i]

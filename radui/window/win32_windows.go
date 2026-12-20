@@ -114,9 +114,18 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	}
 	if mh != nil {
 		watchPopups(mh, msg, wp) // popup_windows.go
-		if ww, ok := mh.(*winWindow); ok && ww.popup == nil {
-			// Top-level windows only: UI Automation (uiahook_win.go).
-			if r, done := uiaHook(uintptr(h), msg, wp, lp); done {
+		// Top-level windows and popups (registered as their popupProc):
+		// UI Automation (uiahook_win.go). A popup the adapter was told
+		// about is a fragment root of its own (radgo #36).
+		var hooked, popup bool
+		switch mh.(type) {
+		case *winWindow:
+			hooked = true
+		case *popupProc:
+			hooked, popup = true, true
+		}
+		if hooked {
+			if r, done := uiaHookFor(uintptr(h), msg, wp, lp, popup); done {
 				return r
 			}
 		}

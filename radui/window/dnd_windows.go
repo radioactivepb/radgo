@@ -71,7 +71,10 @@ var (
 // The registered clipboard formats of a link drag (shlobj.h
 // CFSTR_INETURLW and CFSTR_INETURLA), set by oleInit; 0 when they could
 // not be registered.
-var cfURLW, cfURLA uint16
+var (
+	cfURLOnce      sync.Once
+	cfURLW, cfURLA uint16
+)
 
 // registerFormat returns the clipboard format registered under name, or
 // 0.
@@ -218,10 +221,12 @@ func comCall(obj uintptr, slot int, args ...uintptr) uint32 {
 // drop can be used.
 func oleInit() bool {
 	initDnDCallbacks()
-	if cfURLW == 0 {
+	// Once per process: two Apps' UI threads run oleInit at the same
+	// time (a data race found by TestWindowsTwoAppsCreate under -race).
+	cfURLOnce.Do(func() {
 		cfURLW = registerFormat("UniformResourceLocatorW")
 		cfURLA = registerFormat("UniformResourceLocator")
-	}
+	})
 	hr, _, _ := procOleInitialize.Call(0)
 	// S_OK and S_FALSE (already initialised) both need OleUninitialize;
 	// RPC_E_CHANGED_MODE (a multithreaded apartment) and failures don't.

@@ -160,9 +160,11 @@
 // A watch is polled every 500 ms instead, as in 0.2, when its directory
 // handle cannot be opened: on a file system that cannot notify (some
 // network and virtual drives), or on a folder the user may not list
-// (the parent of a file root that can only be read). Opening it is
-// tried again every 10 seconds. Paths longer than MAX_PATH are opened
-// in the \\?\ form, so they need no system setting.
+// (the parent of a file root that can only be read). Except on a file
+// system that cannot notify, opening it is tried again after 10
+// seconds, then at doubling intervals up to 5 minutes. Paths longer
+// than MAX_PATH are opened in the \\?\ form, so they need no system
+// setting.
 //
 // An open directory handle also stops the user ejecting the drive it is
 // on ("This device is currently in use"). So a watch on a drive Windows

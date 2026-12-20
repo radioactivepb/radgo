@@ -68,5 +68,5 @@ Run these from your app's module root.
 ## Notes
 
 - Tags of the old repos are kept in radgo as `legacy/radlib-go/vX` and `legacy/radui-go/vX`. They are not module versions of radgo; use them only to look at old code.
-- Old issue references ("radlib #570", "radui #334") mean the radlib-go and radui-go trackers. [docs/issue-map.md](docs/issue-map.md) gives the radgo issue for each issue that was still open at the cutover; closed issues stay in the old trackers.
+- Old issue references ("radlib #570", "radui #334") mean the radlib-go and radui-go trackers. [docs/issue-map.md](docs/issue-map.md) is a predicted map until the issue migration runs at cutover. Then it gives the radgo issue for each issue that was still open at the cutover; closed issues stay in the old trackers.
 - Release notes for 2.0.0 and earlier are in `release/archive/radlib/` and `release/archive/radui/`; [CHANGELOG.md](CHANGELOG.md) covers every version.

@@ -12,7 +12,7 @@ Everything finished (the 0.x and 1.x history of both libraries, 2.0 hardening, r
 | v2.1.0 | v0.3.0 | `v0.3` |
 | v2.2.0 | v0.4.0 | not cut yet |
 
-Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each open one. Sizes: S under 1k lines, M 1-5k, L 5-20k.
+Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each open one; it is a predicted map until the issue migration runs at cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
 ## Documentation gate (merge gate, copied verbatim from the old radui-go PLAN.md)
 
@@ -34,9 +34,9 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 ## 0.2.x (branch `main`, bug fixes only)
 
-- **v0.2.1** (old v2.0.1) is the first radgo tag. It ships right after the cutover with no re-smoke (Josh, Dec 20). It contains the fixes on main since v2.0.0: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 #325 #326 #334.
+- **v0.2.1** (old v2.0.1) is the first radgo tag. It ships right after the cutover with no re-smoke (Josh, Dec 20). It contains the fixes on main since v2.0.0: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 #325 #326 #330 #334.
 - Still open on the v0.2.1 milestone, marked untested on real machines in the release notes, and kept open after the tag: radlib #563 (fswatch on Windows, sharing violation during a rename), radlib #564 (fswatch kqueue on macOS, moved directory keeps its old path), radui #322 (no Windows fallback fonts for CJK), radui #324 (Windows 386 window test binary exits with failure), radui #326 (Notes on macOS keeps running after Quit from the menu-bar icon). When Josh runs his machines, check failures as test assumptions first.
-- 2.0 smoke runs not done yet: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. Josh runs them when he chooses; fixes go out as 0.2.x on his yes. The kit is `testing/v2.0.0-smoke-tests.md` (see [testing/](testing/)).
+- 2.0 smoke runs not done yet: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. Josh runs them when he chooses; fixes go out as 0.2.x on his yes. The 2.0 kit and runners are history and test the old repos. A future run uses a copy of `testing/v2.0.1-smoke-tests.md` and its runners (`run-smoke-2.0.1.*`) renamed for the version under test (see [testing/](testing/)).
 - Later 0.2.x fixes: small `fix/...` branches off `main`, gates in [HANDOFF.md](HANDOFF.md) section 6, merged with `--no-ff`, then `main` merged forward into `v0.3`.
 
 ## 0.3 (branch `v0.3`, old 2.1.0)

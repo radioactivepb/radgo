@@ -206,7 +206,9 @@ func (h *History) Add(line string) error {
 // file when it has grown past twice Max. Called with h.mu held.
 func (h *History) appendFile(line string) error {
 	for range 10 {
-		f, err := os.OpenFile(h.path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+		// Not O_APPEND: on Windows that rules out Truncate. Writes seek
+		// to the end under the exclusive lock instead.
+		f, err := os.OpenFile(h.path, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
 			return err
 		}
@@ -242,6 +244,9 @@ func (h *History) appendLocked(f *os.File, line string) error {
 			rec = "\n" + rec
 		}
 	}
+	if _, err := f.Seek(0, io.SeekEnd); err != nil {
+		return err
+	}
 	if _, err := f.WriteString(rec); err != nil {
 		return err
 	}
@@ -269,6 +274,9 @@ func (h *History) appendLocked(f *os.File, line string) error {
 		// Windows will not replace a file this program holds open (and
 		// locked), so rewrite it in place, still under the lock.
 		if err := f.Truncate(0); err != nil {
+			return err
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
 		if _, err := f.WriteString(b.String()); err != nil {

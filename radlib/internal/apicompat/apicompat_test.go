@@ -242,10 +242,10 @@ func TestParseAllowLine(t *testing.T) {
 	}
 }
 
-// TestRealAllowlist parses radlib-go's own api-breaks.txt and checks the
-// split into API and behaviour-only lines.
+// TestRealAllowlist parses radgo's own api-breaks.txt (at the module root,
+// three levels up) and checks the split into API and behaviour-only lines.
 func TestRealAllowlist(t *testing.T) {
-	path := filepath.Join("..", "..", allowFile)
+	path := filepath.Join("..", "..", "..", allowFile)
 	es, err := readAllowlist(path, false)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +259,10 @@ func TestRealAllowlist(t *testing.T) {
 		}
 		// The behaviour lines of the file as of v0.5.0 work: every API line
 		// of app/build names one of the 13 identifiers the checker reports.
-		if e.Package == "app/build" && e.API {
+		if !strings.HasPrefix(e.Package, "radlib/") && !strings.HasPrefix(e.Package, "radui/") && e.Package != "radui" {
+			t.Errorf("line %d: package %q is not under radlib/ or radui/", e.Line, e.Package)
+		}
+		if e.Package == "radlib/app/build" && e.API {
 			switch e.Idents[0] {
 			case "Task", "Exe", "Builder.Exe", "Builder.AppImage", "Builder.Flatpak", "Builder.MacApp",
 				"Builder.Archive", "Builder.Default", "Builder.Group", "Builder.Checksums", "Builder.Sign",

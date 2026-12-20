@@ -50,7 +50,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var (
 		dir        string
-		oldRef     = fs.String("old", "", "old git `ref` (default: latest v* tag reachable from HEAD)")
+		oldRef     = fs.String("old", "", "old git `ref` (default: highest vX.Y.Z tag reachable from HEAD)")
 		newRef     = fs.String("new", "", "new git `ref` (default: the working tree)")
 		platsFlag  = fs.String("platforms", "", "comma-separated GOOS/GOARCH `list` (default linux/amd64,linux/386,darwin/arm64,windows/amd64)")
 		allowPath  = fs.String("allow", "", "allowlist `file` (default <dir>/api-breaks.txt, optional)")
@@ -58,12 +58,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		jsonOut    = fs.Bool("json", false, "write the report as JSON")
 		verbose    = fs.Bool("v", false, "log where trees and dependencies come from to stderr")
 		modSrc     = modSrcFlag{}
+		oldPaths   pathMapFlag
+		oldSubs    oldSubFlag
 	)
 	fs.StringVar(&dir, "dir", ".", "module `directory` to check")
 	fs.StringVar(&dir, "C", ".", "same as -dir")
 	fs.Var(modSrc, "modsrc", "`module=dir`: take a required module from this git repository (repeatable)")
+	fs.Var(&oldPaths, "oldpath", "`old=new`: compare old-tree import path old (and paths below it) as new (repeatable)")
+	fs.Var(&oldSubs, "oldsub", "`dir=ref`: build the old tree from ref's whole tree in folder dir, its module path mapped to <module>/dir (repeatable; replaces -old)")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: apicompat [-dir module] [-old ref] [-new ref] [flags]")
+		fmt.Fprintln(stderr, "usage: apicompat [-dir module] [-old ref | -oldsub dir=ref ...] [-new ref] [flags]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -101,10 +105,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(fmt.Errorf("%s is not in a git work tree: %v", dir, err))
 	}
-	if *oldRef == "" {
-		*oldRef, err = git(dir, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD")
+	if len(oldSubs) > 0 && *oldRef != "" {
+		return fail(errors.New("-old and -oldsub cannot be used together"))
+	}
+	if *oldRef == "" && len(oldSubs) == 0 {
+		*oldRef, err = latestTag(dir)
 		if err != nil {
-			return fail(fmt.Errorf("no -old given and no v* tag reachable from HEAD: %v", err))
+			return fail(fmt.Errorf("no -old given: %v", err))
 		}
 	}
 
@@ -127,15 +134,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		res.modSrc[p] = d
 	}
 
-	oldDir, err := res.archive(top, prefix, *oldRef)
-	if err != nil {
-		return fail(err)
-	}
-	oldLabel := refLabel(top, *oldRef)
-	oldT, err := newTree(oldLabel, oldDir, res)
-	if err != nil {
-		return fail(fmt.Errorf("old tree %s: %v", oldLabel, err))
-	}
 	newDir, newLabel := dir, "working tree"
 	if *newRef != "" {
 		if newDir, err = res.archive(top, prefix, *newRef); err != nil {
@@ -146,6 +144,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 	newT, err := newTree(newLabel, newDir, res)
 	if err != nil {
 		return fail(fmt.Errorf("new tree %s: %v", newLabel, err))
+	}
+	var oldT *tree
+	if len(oldSubs) > 0 {
+		if oldT, err = assembleOld(res, top, newT.Root.Path, oldSubs, oldPaths); err != nil {
+			return fail(fmt.Errorf("old tree: %v", err))
+		}
+	} else {
+		oldDir, err := res.archive(top, prefix, *oldRef)
+		if err != nil {
+			return fail(err)
+		}
+		oldLabel := refLabel(top, *oldRef)
+		if oldT, err = newTree(oldLabel, oldDir, res); err != nil {
+			return fail(fmt.Errorf("old tree %s: %v", oldLabel, err))
+		}
+		oldT.pathMap = oldPaths
+		for _, m := range oldPaths {
+			logf("old tree: import path %s is compared as %s", m.Old, m.New)
+		}
 	}
 	if oldT.Root.Path != newT.Root.Path {
 		if majorBase(oldT.Root.Path) == majorBase(newT.Root.Path) {

@@ -1,8 +1,8 @@
-# radui-go
+# RadUI
 
 Versions: radgo 0.2.x = RadLib/RadUI 2.0.x; see ../MIGRATING.md.
 
-**RadUI** is a Go UI toolkit built on [RadLib](https://git.radon.win/radon/radlib-go), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
+**RadUI** is a Go UI toolkit built on [RadLib](../radlib/README.md), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
 
 **Promises**
 
@@ -20,7 +20,7 @@ RadLib and RadUI aim to be the solid ground an app is built on, not the app's ar
 
 A native UI toolkit for Go, written from scratch: windows and input, a CPU
 rasterizer, text, and a retained widget toolkit. It uses only the Go standard library and
-[radlib-go](https://git.radon.win/radon/radlib-go), and every build is
+[RadLib](../radlib/README.md), and every build is
 `CGO_ENABLED=0`.
 
 Nothing in it is specific to one application. It is layered so an app can
@@ -938,26 +938,25 @@ The xkb golden files are made by
 `platform/wayland/xkb/testdata/golden/gen_golden.py`, which needs
 libxkbcommon. Neither is needed to build or test.
 
-## Working on radui-go
+## Working on RadUI
 
 - Run `gofmt`, `go vet ./...`, `GOOS=darwin go vet ./...` and
   `go test ./...` before pushing. `-race` needs cgo and is not used.
-- Fixes go on a branch off `main` (the 2.0.x line), 2.1 work on a branch
-  off `v2.1`; see HANDOFF.md section 3.
-- New general-purpose code goes in radlib-go, then bump the radlib-go
-  version in `go.mod`.
+- radgo is one module. New general-purpose code goes in `radlib/`; there is
+  no `go.mod` bump or re-pin.
 - An exported API change that breaks code built against the last tag is
-  listed in [api-breaks.txt](api-breaks.txt). Check with radlib-go's
-  checker from a radlib-go clone next to this one (CI runs the same):
-  `go run ./internal/apicompat -dir ../radui-go -only-breaks`.
+  listed in [api-breaks.txt](../api-breaks.txt). Check from the repo root
+  (CI runs the same): `go run ./radlib/internal/apicompat -only-breaks`.
+- Fixes go on a branch off `main` (the 0.2.x line). 0.3 work goes on a branch
+  off `v0.3`, named `v0.3-<issue>-<slug>`; see HANDOFF.md section 3 and the gates in section 6.
 - Update [PLAN.md](../PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
   sections are the current state.
 
 ## Support and security
 
-- [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions.
-- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+- [SUPPORT.md](../SUPPORT.md): supported Go versions, platforms and versions.
+- [SECURITY.md](../SECURITY.md): how to report a vulnerability privately.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](../LICENSE).

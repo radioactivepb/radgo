@@ -139,41 +139,75 @@ func (d *decimator) clip(out [][]gfx.Point, run []gfx.Point) [][]gfx.Point {
 	return out
 }
 
-// clipSegment cuts segment a-b to the guard box (Liang-Barsky), and
-// reports false when none of it is inside. Coordinates beyond ±1e200
-// are first brought to it, so differences stay finite.
+// clipSegment cuts segment a-b to the guard box (Cohen-Sutherland),
+// and reports false when none of it, or only a point, is inside. Each
+// cut is measured from the other end, the nearer one first, so that a
+// line from inside the plot to a point at 1e300 keeps its direction.
+// Coordinates beyond ±1e300 are first brought to it, so differences
+// stay finite.
 func clipSegment(a, b gfx.Point) (gfx.Point, gfx.Point, bool) {
-	const far = 1e200
-	c := func(v float64) float64 { return max(-far, min(far, v)) }
-	a, b = gfx.Point{X: c(a.X), Y: c(a.Y)}, gfx.Point{X: c(b.X), Y: c(b.Y)}
-	dx, dy := b.X-a.X, b.Y-a.Y
-	t0, t1 := 0.0, 1.0
-	for _, e := range [4][2]float64{{-dx, a.X + guard}, {dx, guard - a.X}, {-dy, a.Y + guard}, {dy, guard - a.Y}} {
-		p, q := e[0], e[1]
-		if p == 0 {
-			if q < 0 {
-				return a, b, false
-			}
-			continue
+	const far = 1e300
+	c := func(p gfx.Point) gfx.Point {
+		return gfx.Point{X: max(-far, min(far, p.X)), Y: max(-far, min(far, p.Y))}
+	}
+	a, b = c(a), c(b)
+	size := func(p gfx.Point) float64 { return max(math.Abs(p.X), math.Abs(p.Y)) }
+	cut := false
+	for range 8 {
+		oa, ob := outcode(a), outcode(b)
+		if oa|ob == 0 {
+			return a, b, !cut || a != b
 		}
-		r := q / p
-		if p < 0 {
-			t0 = max(t0, r)
-		} else {
-			t1 = min(t1, r)
-		}
-		if t0 > t1 {
+		if oa&ob != 0 {
 			return a, b, false
 		}
+		cut = true
+		if oa == 0 || ob != 0 && size(b) > size(a) {
+			b = toEdge(b, a, ob)
+		} else {
+			a = toEdge(a, b, oa)
+		}
 	}
-	na, nb := a, b
-	if t0 > 0 {
-		na = gfx.Point{X: a.X + t0*dx, Y: a.Y + t0*dy}
+	return a, b, false
+}
+
+// Outcode bits: which sides of the guard box a point is beyond.
+const (
+	outLeft = 1 << iota
+	outRight
+	outTop
+	outBottom
+)
+
+func outcode(p gfx.Point) int {
+	c := 0
+	if p.X < -guard {
+		c |= outLeft
+	} else if p.X > guard {
+		c |= outRight
 	}
-	if t1 < 1 {
-		nb = gfx.Point{X: a.X + t1*dx, Y: a.Y + t1*dy}
+	if p.Y < -guard {
+		c |= outTop
+	} else if p.Y > guard {
+		c |= outBottom
 	}
-	return na, nb, true
+	return c
+}
+
+// toEdge moves p, which is beyond the sides in code, along the line
+// from q to one of those sides. The fraction of the way is taken first
+// and then scaled, so neither step overflows.
+func toEdge(p, q gfx.Point, code int) gfx.Point {
+	switch {
+	case code&outTop != 0:
+		return gfx.Point{X: q.X + (-guard-q.Y)/(p.Y-q.Y)*(p.X-q.X), Y: -guard}
+	case code&outBottom != 0:
+		return gfx.Point{X: q.X + (guard-q.Y)/(p.Y-q.Y)*(p.X-q.X), Y: guard}
+	case code&outLeft != 0:
+		return gfx.Point{X: -guard, Y: q.Y + (-guard-q.X)/(p.X-q.X)*(p.Y-q.Y)}
+	default:
+		return gfx.Point{X: guard, Y: q.Y + (guard-q.X)/(p.X-q.X)*(p.Y-q.Y)}
+	}
 }
 
 // guard bounds plot coordinates, in logical pixels, so the rasterizer

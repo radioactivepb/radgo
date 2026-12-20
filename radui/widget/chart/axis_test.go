@@ -34,6 +34,8 @@ func TestNumTicks(t *testing.T) {
 		{0.1, 0.3, 3, true, "0.1 0.3 [0.1 0.2 0.3]"}, {0.1, 0.7, 4, true, "0 0.75 [0 0.25 0.5 0.75]"},
 		{1, 1 + 1e-15, 3, true, "0.9 1.1 [0.9 1 1.1]"},
 		{0.05, 0.95, 2, false, "0.05 0.95 [0.5]"},
+		{-3, 7, 2, true, "-10 10 [-10 0 10]"},
+		{0, 0, 2, false, "-1 1 [-1 0 1]"},
 		{0.05, 0.95, 3, false, "0.05 0.95 [0.25 0.5 0.75]"},
 		{0.3, 0.45, 2, false, "0.3 0.45 [0.3 0.4]"}, {0.31, 0.45, 2, false, "0.31 0.45 [0.4]"},
 	} {
@@ -55,7 +57,7 @@ func checkTicksN(t *testing.T, what string, tk ticks, n int) {
 	if !finite(tk.lo) || !finite(tk.hi) || tk.lo > tk.hi {
 		t.Fatalf("%s: range %v to %v", what, tk.lo, tk.hi)
 	}
-	if len(tk.vals) > max(2, min(n, maxTicks)) {
+	if len(tk.vals) > max(3, min(n, maxTicks)) {
 		t.Fatalf("%s: %d ticks for %d", what, len(tk.vals), n)
 	}
 	for i, v := range tk.vals {

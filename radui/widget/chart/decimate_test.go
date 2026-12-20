@@ -178,19 +178,56 @@ func TestDecimateSmall(t *testing.T) {
 	if len(runs) != 2 || len(runs[0]) != 2 || len(runs[1]) != 2 || runs[0][1].Y != guard || runs[1][0].Y != guard {
 		t.Errorf("spike runs %v", runs)
 	}
-	// The cut keeps the line's direction: (0, 0) to (1e7, 1e9) leaves
-	// the guard box at (1e4, 1e6).
-	a, b, ok := clipSegment(gfx.Point{}, gfx.Point{X: 1e7, Y: 1e9})
-	if !ok || a != (gfx.Point{}) || math.Abs(b.X-1e4) > 1e-6 || b.Y != guard {
-		t.Errorf("clipSegment = %v %v %v", a, b, ok)
+	// The cut keeps the line's direction, also from very far away.
+	for _, c := range []struct {
+		a, b, wa, wb gfx.Point
+		ok           bool
+	}{
+		{gfx.Point{}, gfx.Point{X: 1e7, Y: 1e9}, gfx.Point{}, gfx.Point{X: 1e4, Y: guard}, true},
+		{gfx.Point{X: 2, Y: -1e300}, gfx.Point{X: 3}, gfx.Point{X: 3 - 1e-294*1e6, Y: -guard}, gfx.Point{X: 3}, true},
+		{gfx.Point{X: 5, Y: 1e300}, gfx.Point{X: 6, Y: -1e300}, gfx.Point{X: 5.5, Y: guard}, gfx.Point{X: 5.5, Y: -guard}, true},
+		{gfx.Point{X: -math.MaxFloat64}, gfx.Point{X: math.MaxFloat64}, gfx.Point{X: -guard}, gfx.Point{X: guard}, true},
+		{gfx.Point{X: 2e6}, gfx.Point{X: 3e6, Y: 5}, gfx.Point{}, gfx.Point{}, false},
+		{gfx.Point{X: 2e6, Y: 2e6}, gfx.Point{X: 2e6, Y: -2e6}, gfx.Point{}, gfx.Point{}, false},
+		{gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, true},
+	} {
+		a, b, ok := clipSegment(c.a, c.b)
+		near := func(p, q gfx.Point) bool { return math.Abs(p.X-q.X) < 1e-6 && math.Abs(p.Y-q.Y) < 1e-6 }
+		if ok != c.ok || ok && (!near(a, c.wa) || !near(b, c.wb)) {
+			t.Errorf("clipSegment(%v, %v) = %v %v %v, want %v %v %v", c.a, c.b, a, b, ok, c.wa, c.wb, c.ok)
+		}
 	}
-	if _, _, ok := clipSegment(gfx.Point{X: 2e6, Y: 0}, gfx.Point{X: 3e6, Y: 5}); ok {
-		t.Error("segment outside the box kept")
+	// A spike through the whole plot keeps its lines.
+	sp2 := NewSeries("spikes", nil)
+	for i, v := range []float64{0, 1e300, -1e300, 0} {
+		sp2.Append(float64(i), v)
 	}
-	if _, _, ok := clipSegment(gfx.Point{X: -math.MaxFloat64, Y: 0}, gfx.Point{X: math.MaxFloat64, Y: 0}); !ok {
-		t.Error("huge segment through the box dropped")
+	runs = d.runs(sp2, 0, sp2.Len(), id, id, 1)
+	if len(runs) != 3 || len(runs[1]) != 2 || math.Abs(runs[1][0].X-15) > 1e-6 || runs[1][0].Y != guard || runs[1][1].Y != -guard {
+		t.Errorf("spikes %v", runs)
 	}
 	if runs := d.runs(s, 3, 3, id, id, 1); len(runs) != 0 {
 		t.Errorf("empty range %v", runs)
 	}
+}
+
+func FuzzClipSegment(f *testing.F) {
+	f.Add(0.0, 0.0, 1e7, 1e9)
+	f.Add(5.0, 1e300, 6.0, -1e300)
+	f.Fuzz(func(t *testing.T, ax, ay, bx, by float64) {
+		for _, v := range []float64{ax, ay, bx, by} {
+			if !finite(v) {
+				return // runs never passes these
+			}
+		}
+		a, b, ok := clipSegment(gfx.Point{X: ax, Y: ay}, gfx.Point{X: bx, Y: by})
+		if !ok {
+			return
+		}
+		for _, p := range []gfx.Point{a, b} {
+			if !finite(p.X) || !finite(p.Y) || math.Abs(p.X) > guard*(1+1e-9) || math.Abs(p.Y) > guard*(1+1e-9) {
+				t.Fatalf("clipSegment(%v,%v %v,%v) = %v %v", ax, ay, bx, by, a, b)
+			}
+		}
+	})
 }

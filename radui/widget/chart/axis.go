@@ -142,7 +142,8 @@ func sanitize(lo, hi float64) (float64, float64) {
 	return lo, hi
 }
 
-// numTicks places at most n (2 to 12) numeric ticks over lo to hi.
+// numTicks places at most n (2 to 12) numeric ticks over lo to hi, or
+// 3 when a rounded range spans zero.
 // When round is set the range widens to whole steps; otherwise the
 // range is kept and the ticks are the multiples of the step inside it.
 // A range of zero width (or too narrow for float64 to step through)
@@ -158,6 +159,9 @@ func numTicks(lo, hi float64, n int, round bool) ticks {
 		}
 		lo, hi = sanitize(c-d, c+d)
 		round = true
+	}
+	if round && lo < 0 && hi > 0 {
+		n = max(n, 3) // rounded around zero there are always lo, 0 and hi
 	}
 	// Halves keep the span finite for ranges near ±MaxFloat64.
 	step := niceStep((hi/2 - lo/2) * 2 / float64(n-1))
@@ -186,7 +190,7 @@ func numTicks(lo, hi float64, n int, round bool) ticks {
 		t = s
 	}
 	if len(t.vals) > n {
-		t.vals = t.vals[:n] // a range rounded around zero keeps 3
+		t.vals = t.vals[:n]
 	}
 	return t
 }

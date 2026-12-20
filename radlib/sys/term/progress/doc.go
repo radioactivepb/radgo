@@ -22,9 +22,9 @@
 // short.
 //
 // The live area starts on the cursor's line: end text written to Out
-// before [New] with a line break, or it is replaced. Text written to
-// Writer without a line break (a prompt, or a status rewritten with
-// carriage returns) shows below the bars until its line break comes.
+// before [New] with a line break, or it is replaced. [Display.Writer] is
+// for whole lines: text without a line break waits for one (or for
+// Close, or 4 KiB). Do not prompt for input while a live display runs.
 //
 // A live display draws only what fits: bars wider than the terminal are
 // cut, and when there are more bars than rows, the rest are counted on

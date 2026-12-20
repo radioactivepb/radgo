@@ -22,7 +22,7 @@ d.Close()
 
 On a terminal (Mode Auto or Live) the bars sit at the bottom of the screen and redraw every Interval. A bar that is done leaves the live area and stays above it as a finished line. Lines written to [Display.Writer](<#Display.Writer>) also appear above the bars. When the output is not a terminal (Mode Plain, or Auto with a pipe or file), each bar prints a line at most every PlainInterval and one when it ends, so logs stay short.
 
-The live area starts on the cursor's line: end text written to Out before [New](<#New>) with a line break, or it is replaced. Text written to Writer without a line break (a prompt, or a status rewritten with carriage returns) shows below the bars until its line break comes.
+The live area starts on the cursor's line: end text written to Out before [New](<#New>) with a line break, or it is replaced. [Display.Writer](<#Display.Writer>) is for whole lines: text without a line break waits for one (or for Close, or 4 KiB). Do not prompt for input while a live display runs.
 
 A live display draws only what fits: bars wider than the terminal are cut, and when there are more bars than rows, the rest are counted on one line. It follows resizes. The cursor is not hidden unless [Options](<#Options>).HideCursor is set.
 

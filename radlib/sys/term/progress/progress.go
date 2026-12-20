@@ -254,9 +254,8 @@ func (w displayWriter) Write(p []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.region != nil && !d.closed {
-		// Whole lines go above the bars. The rest (a prompt, or a status
-		// that a subprocess rewrites with CR) is shown below the bars
-		// until its line break comes.
+		// Only whole lines go above the bars; the rest waits for its
+		// line break, Close, or maxPartial bytes.
 		n := len(p)
 		var err error
 		if i := bytes.LastIndexByte(p, '\n'); i >= 0 {
@@ -266,17 +265,13 @@ func (w displayWriter) Write(p []byte) (int, error) {
 			err = d.region.WriteAbove(line)
 		}
 		d.partial = append(d.partial, p...)
-		if j := bytes.LastIndexByte(d.partial, '\r'); j >= 0 {
-			d.partial = append(d.partial[:0], d.partial[j+1:]...)
-		}
-		if len(d.partial) > maxPartial {
+		if len(d.partial) > maxPartial && err == nil {
 			err = d.region.WriteAbove(d.partial)
-			d.partial = d.partial[:0]
+			d.partial = nil
 		}
 		if len(d.partial) == 0 {
 			d.partial = nil
 		}
-		d.draw()
 		if err != nil {
 			return 0, err
 		}
@@ -490,10 +485,6 @@ func (d *Display) lines(fit bool) []string {
 	}
 	if more > 0 {
 		rows = append(rows, fmt.Sprintf("%s and %d more", d.tail(), more))
-	}
-	if fit && len(d.partial) > 0 {
-		// Writer text with no line break yet; the cursor ends after it.
-		rows = append(rows, ansi.Truncate(oneLineSGR(string(d.partial)), cols-1, d.tail(), ansi.Runes))
 	}
 	return rows
 }

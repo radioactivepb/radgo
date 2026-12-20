@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"net/url"
-	"path/filepath"
 	"strings"
 )
 
@@ -29,7 +28,7 @@ type ScreenshotOptions struct {
 }
 
 // Screenshot asks the desktop for a screenshot (Screenshot portal) and
-// returns the absolute, cleaned path of the image file the desktop wrote,
+// returns the absolute path of the image file the desktop wrote,
 // usually a PNG. parent identifies the window the dialog belongs to, as
 // FileOptions.Parent does; empty means none.
 //
@@ -57,10 +56,12 @@ func (p *Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOpti
 }
 
 // localPath turns a local file: URI (file:///p or file://localhost/p)
-// into its cleaned path. Anything else is an error: a URI naming
-// another host, an opaque one (file:p), one with user info, a query or
-// a fragment (all would name a file other than the path), or a path
-// with a NUL byte.
+// into its path. Anything else is an error: a URI naming another host,
+// an opaque one (file:p), one with user info, a query or a fragment
+// (all would name a file other than the path), a path with a NUL byte,
+// an encoded slash or a "." or ".." segment. The path is not cleaned:
+// folding ".." by text can name another file than the kernel would
+// when a folder on the way is a symbolic link.
 func localPath(uri string) (string, error) {
 	if uri == "" {
 		return "", errors.New("portal: screenshot returned no uri")
@@ -68,14 +69,26 @@ func localPath(uri string) (string, error) {
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "file" || u.Opaque != "" || (u.Host != "" && u.Host != "localhost") ||
 		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(uri, "#") ||
-		!strings.HasPrefix(u.Path, "/") || strings.ContainsRune(u.Path, 0) {
+		!strings.HasPrefix(u.Path, "/") || strings.ContainsRune(u.Path, 0) ||
+		strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") || dotSegment(u.Path) {
 		const max = 200 // the text comes from another process
 		if len(uri) > max {
 			uri = uri[:max] + "..."
 		}
 		return "", fmt.Errorf("portal: screenshot returned a non-file URI: %q", uri)
 	}
-	return filepath.Clean(u.Path), nil
+	return u.Path, nil
+}
+
+// dotSegment reports whether the slash-separated path p has a "." or
+// ".." segment.
+func dotSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // PickColor lets the user pick the colour of one pixel on the screen

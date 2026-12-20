@@ -86,8 +86,9 @@
 // # REPLs
 //
 // [Split] cuts a line into words with shell-like quoting, so a loop of
-// line reading, Split and Run gives a REPL on the same tree the program
-// uses for os.Args.
+// line reading, Split and Run gives a REPL with the same commands the
+// program uses for os.Args. Build the tree again for each line: a
+// flag.FlagSet keeps the values set by the last line.
 //
 // # Status
 //

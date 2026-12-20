@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -264,7 +265,16 @@ func (h *History) appendLocked(f *os.File, line string) error {
 		b.WriteString(encodeHistory(e))
 		b.WriteByte('\n')
 	}
-	if err := atomicfile.WriteFile(h.path, []byte(b.String()), &atomicfile.Options{Perm: 0o600}); err != nil {
+	if runtime.GOOS == "windows" {
+		// Windows will not replace a file this program holds open (and
+		// locked), so rewrite it in place, still under the lock.
+		if err := f.Truncate(0); err != nil {
+			return err
+		}
+		if _, err := f.WriteString(b.String()); err != nil {
+			return err
+		}
+	} else if err := atomicfile.WriteFile(h.path, []byte(b.String()), &atomicfile.Options{Perm: 0o600}); err != nil {
 		return err
 	}
 	h.added = len(entries)

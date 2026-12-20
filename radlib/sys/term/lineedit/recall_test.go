@@ -51,7 +51,7 @@ func TestSearch(t *testing.T) {
 	s.typeWait("\x12", "`gi': git status")
 	s.typeWait("\x12", "(failed reverse-i-search)`gi': git status")
 	s.typeWait("\x13", "(i-search)`gi': git commit")
-	s.typeWait("\x7f", "(i-search)`g': git status")
+	s.typeWait("\x08", "(i-search)`g': git status") // ^H, as PuTTY sends
 	s.tm.Type("\x1b[C\r") // Right leaves the search with the match
 	if r := s.result(ch); r.line != "git status" {
 		t.Errorf("got %q", r.line)

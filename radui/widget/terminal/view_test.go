@@ -468,3 +468,42 @@ func TestViewExitWithChildLeft(t *testing.T) {
 		t.Fatalf("exited %v with %v after %v", exited, exitErr, time.Since(start))
 	}
 }
+
+// TestViewKittyAllKeysLayout checks that under kitty's "all keys as
+// escapes" a printable key carries the character the layout typed.
+func TestViewKittyAllKeysLayout(t *testing.T) {
+	v, h, p := newViewH(t)
+	feed(t, h, p, v, "\x1b[>24u") // all keys as escapes + associated text
+	h.Send(window.KeyEvent{Key: window.Key2, Pressed: true})
+	h.Send(window.TextEvent{Text: "é"})
+	h.Send(window.KeyEvent{Key: window.Key2, Pressed: false})
+	got := p.take(t, 6)
+	if !strings.HasPrefix(got, "\x1b[233;;233u") {
+		t.Fatalf("AZERTY é sent %q", got)
+	}
+}
+
+// TestOutputWriteOrder checks Write keeps its place after writer output
+// still being shown, and Shift+wheel scrolls the history.
+func TestOutputWriteOrder(t *testing.T) {
+	o, h := newOutputH(t, nil, 400, 200)
+	o.c.enqueue([]byte(strings.Repeat("x", 2*feedBudget)+"\r\nfirst\r\n"), nil)
+	o.WriteString("second\n")
+	for i := 0; i < 5000 && len(o.c.queue) > 0; i++ {
+		h.Frame()
+	}
+	if txt := o.Text(); !strings.HasSuffix(txt, "first\nsecond") {
+		t.Fatalf("order: %q", txt[len(txt)-20:])
+	}
+	for range 50 {
+		o.WriteString("line\n")
+	}
+	h.Send(window.ScrollEvent{X: 100, Y: 100, DY: -1, Mods: window.ModShift})
+	for range 30 {
+		h.Advance(16 * time.Millisecond)
+		h.Frame()
+	}
+	if o.Following() {
+		t.Fatal("Shift+wheel did not scroll")
+	}
+}

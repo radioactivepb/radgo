@@ -397,7 +397,7 @@ func property(n *Node, id int32, focused bool, toolkit string) propValue {
 			return pI4(int32(n.Level))
 		}
 	case uiaIsDialogPropertyID:
-		return pBool(n.Role == RoleDialog)
+		return pBool(n.Role == RoleDialog || dialogWindow(n))
 	case uiaLiveSettingPropertyID:
 		if n.Role == RoleAlert {
 			return pI4(liveSettingAssertive)

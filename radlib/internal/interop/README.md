@@ -1,13 +1,13 @@
 # Interop test servers
 
 The Go code in this module depends on nothing but the standard library.
-These two Python scripts are development tools only: they stand up real
+These Python scripts are development tools only: they stand up real
 servers, written by other people, so the clients here can be checked
 against an independent implementation. Nothing imports or builds them, and
 the tests that use them skip unless the environment variables are set.
 
     python3 -m venv /tmp/venv
-    /tmp/venv/bin/pip install asyncssh bcrypt aioquic
+    /tmp/venv/bin/pip install asyncssh bcrypt aioquic radicale wsgidav cheroot
 
 ## SSH and SFTP
 
@@ -38,6 +38,21 @@ re-key after that many bytes:
 makes the sender's congestion controller back off; expect a 5 MB download
 to need more than the test's 60 second budget once jitter passes a few
 milliseconds.
+
+## WebDAV, CalDAV and CardDAV
+
+    /tmp/venv/bin/python internal/interop/dav.py /tmp/davdata 5232 8080 &
+    WEBDAV_TEST_URL=http://127.0.0.1:8080/ WEBDAV_TEST_USER=me WEBDAV_TEST_PASS=pw go test -run TestInterop -v ./net/webdav
+    CALDAV_TEST_URL=http://127.0.0.1:5232/ CALDAV_TEST_USER=me CALDAV_TEST_PASS=pw go test -run TestInterop -v ./net/webdav/caldav
+    CARDDAV_TEST_URL=http://127.0.0.1:5232/ CARDDAV_TEST_USER=me CARDDAV_TEST_PASS=pw go test -run TestInterop -v ./net/webdav/carddav
+
+`dav.py` runs Radicale (CalDAV and CardDAV; GPL-3.0, a tool here, never
+vendored) on the first port and WsgiDAV (WebDAV class 1 and 2 with dead
+properties and locks; MIT) on the second, both with user `me` and
+password `pw`, keeping their data under the folder given. Each test works
+in its own `radgo-interop-<time>` collection and deletes it. The same
+tests run against any other server through the same variables; use an
+account where a scratch collection is harmless.
 
 ## pion/ (WebRTC reference peer)
 

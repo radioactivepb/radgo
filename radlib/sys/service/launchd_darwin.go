@@ -220,13 +220,19 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	}
 	dom := domain(ctx, scope)
 	if !present {
-		// A job of that name loaded from another plist is not ours.
-		if ok, err := loaded(ctx, dom, name); err != nil {
+		// A job of that name loaded from another plist is not ours; one
+		// loaded from our removed plist is unloaded.
+		out, _, err := runLaunchctl(ctx, "print", dom+"/"+name)
+		var le *launchctlError
+		switch {
+		case errors.As(err, &le) && notFound(le.code):
+			return ErrNotInstalled
+		case err != nil:
 			return err
-		} else if ok {
+		case printedPath(string(out)) != path:
 			return fmt.Errorf("%w: job %s/%s", ErrExists, dom, name)
 		}
-		return ErrNotInstalled
+		return bootout(ctx, dom, name)
 	}
 	if !own {
 		return fmt.Errorf("%w: %s", ErrExists, path)

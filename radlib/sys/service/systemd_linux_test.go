@@ -393,6 +393,18 @@ func TestSystemdForeignUnit(t *testing.T) {
 	if err := Uninstall(ctx, User, "nothing"); !errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("Uninstall of no unit = %v", err)
 	}
+	// A unit still loaded from our own path after its file went (an
+	// earlier Uninstall whose reload failed) is cleaned up.
+	f.mu.Lock()
+	f.unit("gone.service").vendor = filepath.Join(dir, "gone.service")
+	f.mu.Unlock()
+	f.takeCalls()
+	if err := Uninstall(ctx, User, "gone"); err != nil {
+		t.Fatalf("Uninstall of a leftover unit = %v", err)
+	}
+	if got := f.takeCalls(); !strings.Contains(got, "StopUnit gone.service") || !strings.Contains(got, "Reload") {
+		t.Errorf("leftover Uninstall calls: %s", got)
+	}
 }
 
 func TestSystemdSystemScope(t *testing.T) {

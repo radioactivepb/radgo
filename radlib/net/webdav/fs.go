@@ -56,7 +56,9 @@ func (f *FS) Close() error {
 }
 
 func (f *FS) ref(op, name string) (string, error) {
-	if !fs.ValidPath(name) {
+	// A backslash is refused too: servers on Windows may read it as "/",
+	// and "..\\x" would then leave the root.
+	if !fs.ValidPath(name) || strings.ContainsRune(name, '\\') {
 		return "", &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
 	}
 	if f.ctx.Err() != nil {
@@ -239,7 +241,13 @@ func (f *FS) Open(name string) (fs.File, error) {
 	if strings.HasPrefix(etag, "W/") {
 		etag = "" // If-Match never matches a weak ETag
 	}
-	return &file{fs: f, name: name, ref: r.Path, etag: etag, size: r.Length, info: info}, nil
+	// Read from the reference for name, not from the href the server
+	// answered with, so a file is always read from under the root.
+	ref, err := f.ref("open", name)
+	if err != nil {
+		return nil, err
+	}
+	return &file{fs: f, name: name, ref: ref, etag: etag, size: r.Length, info: info}, nil
 }
 
 type dir struct {

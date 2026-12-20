@@ -66,8 +66,8 @@
 // Requests to any other URL, including redirects, carry no credentials:
 // those fields are removed even from a request given to Do. A redirect
 // from https to http is never followed. New refuses credentials over
-// plain http to a host other than loopback with ErrInsecureAuth unless
-// Options.AllowInsecureAuth is set.
+// plain http to a host other than "localhost" or a loopback IP with
+// ErrInsecureAuth unless Options.AllowInsecureAuth is set.
 //
 // Members of an answer whose href is on an origin that would not get the
 // credentials are dropped from results, so a server cannot point the

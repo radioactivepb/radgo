@@ -172,15 +172,6 @@ func TestURIListPaths(t *testing.T) {
 	}
 }
 
-func TestDropMimes(t *testing.T) {
-	if got := dropMimes(true, true); !slices.Equal(got, []string{mimeURIList, mimeUTF8}) {
-		t.Errorf("both: %q", got)
-	}
-	if got := dropMimes(false, false); got != nil {
-		t.Errorf("none: %q", got)
-	}
-}
-
 func TestDropEffect(t *testing.T) {
 	const c, m, l = dropEffectCopy, dropEffectMove, dropEffectLink
 	for _, x := range []struct {

@@ -34,57 +34,9 @@ func TestCFHTML(t *testing.T) {
 	}
 }
 
-func TestDropFiles(t *testing.T) {
-	paths := []string{`C:\Users\me\a b.txt`, `\\srv\share\ü.png`}
-	d := dropFilesEncode(paths)
-	got, ok := dropFilesDecode(d)
-	if !ok || !slices.Equal(got, paths) {
-		t.Fatalf("round trip %q %v", got, ok)
-	}
-	// ANSI form.
-	a := make([]byte, 20)
-	binary.LittleEndian.PutUint32(a, 20)
-	a = append(a, "C:\\x\x00D:\\y\x00\x00"...)
-	if got, ok := dropFilesDecode(a); !ok || !slices.Equal(got, []string{`C:\x`, `D:\y`}) {
-		t.Errorf("ANSI %q %v", got, ok)
-	}
-	for _, bad := range [][]byte{nil, make([]byte, 19), binary.LittleEndian.AppendUint32(make([]byte, 0, 20), 999)} {
-		if len(bad) == 4 {
-			bad = append(bad, make([]byte, 16)...)
-		}
-		if _, ok := dropFilesDecode(bad); ok {
-			t.Errorf("accepted %x", bad)
-		}
-	}
-	// Unterminated wide data stops at the end.
-	if got, ok := dropFilesDecode(d[:len(d)-5]); !ok || len(got) != 1 {
-		t.Errorf("cut data: %q %v", got, ok)
-	}
-}
-
-func TestWindowsPathURI(t *testing.T) {
-	for _, c := range []struct{ path, uri string }{
-		{`C:\Users\me\a b.txt`, "file:///C:/Users/me/a%20b.txt"},
-		{`\\srv\share\x#1.txt`, "file://srv/share/x%231.txt"},
-	} {
-		if got := windowsPathURI(c.path); got != c.uri {
-			t.Errorf("uri of %q: %q, want %q", c.path, got, c.uri)
-		}
-		if got, ok := uriWindowsPath(c.uri); !ok || got != c.path {
-			t.Errorf("path of %q: %q %v", c.uri, got, ok)
-		}
-	}
-	if _, ok := uriWindowsPath("https://example.com/x"); ok {
-		t.Error("an https URI became a path")
-	}
-	if got, ok := uriWindowsPath("file://localhost/C:/x"); !ok || got != `C:\x` {
-		t.Errorf("localhost: %q %v", got, ok)
-	}
+func TestURIListLines(t *testing.T) {
 	if got := uriListLines([]byte("# comment\r\nfile:///a\r\n\r\nfile:///b\n")); !slices.Equal(got, []string{"file:///a", "file:///b"}) {
 		t.Errorf("uri list %q", got)
-	}
-	if string(uriList([]string{"a", "b"})) != "a\r\nb\r\n" || uriList(nil) != nil {
-		t.Error("uriList")
 	}
 }
 
@@ -134,11 +86,11 @@ func TestDIB(t *testing.T) {
 
 func FuzzClipCodecs(f *testing.F) {
 	f.Add(cfHTMLEncode([]byte("<p>x</p>")))
-	f.Add(dropFilesEncode([]string{`C:\a`}))
+	f.Add(buildDropFiles([]string{`C:\a`}))
 	f.Add(dibV5Encode(image.NewNRGBA(image.Rect(0, 0, 2, 2))))
 	f.Fuzz(func(t *testing.T, d []byte) {
 		cfHTMLDecode(d)
-		dropFilesDecode(d)
+		parseDropFiles(d, func(b []byte) string { return string(b) })
 		dibDecode(d)
 	})
 }

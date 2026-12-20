@@ -19,6 +19,9 @@ type Input struct {
 	Rune rune
 	// Mods are the modifiers held, as far as the bytes tell.
 	Mods Mods
+	// Pasted reports a bracketed paste, whose text is Paste (it may be
+	// empty).
+	Pasted bool
 	// Paste is the text of a bracketed paste.
 	Paste string
 	// Truncated reports that the paste was longer than MaxPaste and the
@@ -79,6 +82,21 @@ type Decoder struct {
 // Pending reports whether an incomplete sequence, character or paste is
 // buffered.
 func (d *Decoder) Pending() bool { return len(d.buf) > 0 || d.inPaste || d.discard || d.discardS }
+
+// InPaste reports whether a bracketed paste has started and not yet ended.
+func (d *Decoder) InPaste() bool { return d.inPaste }
+
+// EndPaste ends a paste in progress whose end marker will not come, for
+// example after a long quiet gap: it emits the text received so far as
+// one paste. Bytes held because they may start the end marker are
+// dropped. It does nothing when no paste is in progress.
+func (d *Decoder) EndPaste(emit func(Input)) {
+	if !d.inPaste {
+		return
+	}
+	emit(Input{Pasted: true, Paste: string(d.paste), Truncated: d.truncated})
+	d.inPaste, d.paste, d.truncated, d.buf = false, nil, false, nil
+}
 
 // Feed decodes p, calling emit for each complete input.
 func (d *Decoder) Feed(p []byte, emit func(Input)) {
@@ -442,7 +460,7 @@ func (d *Decoder) pasteStep(p []byte, emit func(Input), final bool) int {
 	}
 	d.paste = append(d.paste, take...)
 	if i >= 0 {
-		emit(Input{Paste: string(d.paste), Truncated: d.truncated})
+		emit(Input{Pasted: true, Paste: string(d.paste), Truncated: d.truncated})
 		d.inPaste, d.paste, d.truncated = false, nil, false
 	}
 	return used

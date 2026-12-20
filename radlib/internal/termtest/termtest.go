@@ -23,6 +23,8 @@ type Term struct {
 	screen   *vt.Screen
 	done     chan struct{}
 	t        testing.TB
+	drop     func([]byte) bool
+	raw      []byte // all output, for failure messages
 }
 
 // New opens a pty of cols by rows cells with a screen to match. opt may
@@ -43,7 +45,11 @@ func New(t testing.TB, cols, rows int, opt *vt.Options) *Term {
 		o = *opt
 	}
 	tm := &Term{PTM: ptm, TTY: tty, done: make(chan struct{}), t: t}
-	o.OnReply = func(b []byte) { ptm.Write(b) }
+	o.OnReply = func(b []byte) {
+		if tm.drop == nil || !tm.drop(b) {
+			ptm.Write(b)
+		}
+	}
 	tm.screen = vt.NewScreen(cols, rows, &o)
 	go func() {
 		defer close(tm.done)
@@ -52,6 +58,9 @@ func New(t testing.TB, cols, rows int, opt *vt.Options) *Term {
 			n, err := ptm.Read(buf)
 			if n > 0 {
 				tm.mu.Lock()
+				if len(tm.raw) < 1<<20 {
+					tm.raw = append(tm.raw, buf[:n]...)
+				}
 				tm.screen.Write(buf[:n])
 				tm.mu.Unlock()
 			}
@@ -66,6 +75,15 @@ func New(t testing.TB, cols, rows int, opt *vt.Options) *Term {
 		<-tm.done
 	})
 	return tm
+}
+
+// DropReplies makes the screen keep the answers for which f returns
+// true, as a terminal that does not know a query would. Call it before
+// the program queries.
+func (tm *Term) DropReplies(f func([]byte) bool) {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	tm.drop = f
 }
 
 // Type writes s as if typed on the keyboard.
@@ -93,6 +111,14 @@ func (tm *Term) Lines() []string {
 }
 
 func (tm *Term) size() (int, int) { return tm.screen.Size() }
+
+// Raw returns the program's output so far (up to 1 MiB), for failure
+// messages.
+func (tm *Term) Raw() []byte {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	return append([]byte(nil), tm.raw...)
+}
 
 // Cursor returns the screen's cursor cell.
 func (tm *Term) Cursor() (x, y int) {

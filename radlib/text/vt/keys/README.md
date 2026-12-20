@@ -65,8 +65,10 @@ func main() {
 - [func USRune(key uint32) rune](<#USRune>)
 - [func USText(key uint32, shift bool) string](<#USText>)
 - [type Decoder](<#Decoder>)
+  - [func (d \*Decoder) EndPaste(emit func(Input))](<#Decoder.EndPaste>)
   - [func (d \*Decoder) Feed(p []byte, emit func(Input))](<#Decoder.Feed>)
   - [func (d \*Decoder) Flush(emit func(Input))](<#Decoder.Flush>)
+  - [func (d \*Decoder) InPaste() bool](<#Decoder.InPaste>)
   - [func (d \*Decoder) Pending() bool](<#Decoder.Pending>)
 - [type Event](<#Event>)
 - [type Input](<#Input>)
@@ -503,6 +505,15 @@ type Decoder struct {
 }
 ```
 
+<a name="Decoder.EndPaste"></a>
+### func (\*Decoder) EndPaste
+
+```go
+func (d *Decoder) EndPaste(emit func(Input))
+```
+
+EndPaste ends a paste in progress whose end marker will not come, for example after a long quiet gap: it emits the text received so far as one paste. Bytes held because they may start the end marker are dropped. It does nothing when no paste is in progress.
+
 <a name="Decoder.Feed"></a>
 ### func (\*Decoder) Feed
 
@@ -520,6 +531,15 @@ func (d *Decoder) Flush(emit func(Input))
 ```
 
 Flush decodes what is pending as if no more bytes will follow it: an ESC alone becomes KeyEsc, ESC and one character become Alt with that character, and an incomplete sequence or character is dropped or replaced with U\+FFFD. A paste in progress stays pending.
+
+<a name="Decoder.InPaste"></a>
+### func (\*Decoder) InPaste
+
+```go
+func (d *Decoder) InPaste() bool
+```
+
+InPaste reports whether a bracketed paste has started and not yet ended.
 
 <a name="Decoder.Pending"></a>
 ### func (\*Decoder) Pending
@@ -563,6 +583,9 @@ type Input struct {
     Rune rune
     // Mods are the modifiers held, as far as the bytes tell.
     Mods Mods
+    // Pasted reports a bracketed paste, whose text is Paste (it may be
+    // empty).
+    Pasted bool
     // Paste is the text of a bracketed paste.
     Paste string
     // Truncated reports that the paste was longer than MaxPaste and the

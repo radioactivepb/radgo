@@ -164,48 +164,84 @@ func numTicks(lo, hi float64, n int, round bool) ticks {
 	if math.IsInf(step, 0) || step <= 0 {
 		step = math.MaxFloat64
 	}
-	var t ticks
+	t := placeTicks(lo, hi, step, round)
 	for range 16 {
-		t = ticks{lo: lo, hi: hi, step: step}
-		first := math.Ceil(lo/step-1e-9) * step
-		if round {
-			t.lo = math.Floor(lo/step+1e-9) * step
-			t.hi = math.Ceil(hi/step-1e-9) * step
-			if !finite(t.lo) {
-				t.lo = lo
-			}
-			if !finite(t.hi) {
-				t.hi = hi
-			}
-			t.lo, t.hi = tidy(t.lo), tidy(t.hi)
-			first = t.lo
-		}
-		if !finite(first) {
-			first = t.lo
-		}
-		t.vals = t.vals[:0]
-		for i := 0; i <= n+2; i++ {
-			v := first + float64(i)*step
-			if math.Abs(v) < step*1e-9 {
-				v = 0 // no -0 or 1e-17 for zero
-			}
-			v = tidy(v)
-			if !finite(v) || v > t.hi+step*1e-9 || len(t.vals) > 0 && v <= t.vals[len(t.vals)-1] {
-				break
-			}
-			if v >= t.lo-step*1e-9 {
-				t.vals = append(t.vals, min(max(v, t.lo), t.hi))
-			}
-		}
 		if len(t.vals) <= n || step == math.MaxFloat64 {
 			break
 		}
 		step = niceStep(step * 1.01)
+		t = placeTicks(lo, hi, step, round)
 	}
-	if len(t.vals) > n {
-		t.vals = t.vals[:n]
+	// A kept range narrower than the step may hold one tick or none
+	// (0.05 to 0.95 with a step of 1): smaller steps until two fit.
+	for range 4 {
+		if round || len(t.vals) >= 2 {
+			break
+		}
+		s := placeTicks(lo, hi, prevNice(t.step), round)
+		if len(s.vals) > maxTicks || s.step >= t.step {
+			break
+		}
+		t = s
 	}
 	return t
+}
+
+// placeTicks places ticks step apart over lo to hi (see numTicks), at
+// most maxTicks of them.
+func placeTicks(lo, hi, step float64, round bool) ticks {
+	t := ticks{lo: lo, hi: hi, step: step}
+	first := math.Ceil(lo/step-1e-9) * step
+	if round {
+		t.lo = math.Floor(lo/step+1e-9) * step
+		t.hi = math.Ceil(hi/step-1e-9) * step
+		if !finite(t.lo) {
+			t.lo = lo
+		}
+		if !finite(t.hi) {
+			t.hi = hi
+		}
+		t.lo, t.hi = tidy(t.lo), tidy(t.hi)
+		first = t.lo
+	}
+	if !finite(first) {
+		first = t.lo
+	}
+	for i := 0; i <= maxTicks+2; i++ {
+		v := first + float64(i)*step
+		if math.Abs(v) < step*1e-9 {
+			v = 0 // no -0 or 1e-17 for zero
+		}
+		v = tidy(v)
+		if !finite(v) || v > t.hi+step*1e-9 || len(t.vals) > 0 && v <= t.vals[len(t.vals)-1] {
+			break
+		}
+		if v >= t.lo-step*1e-9 {
+			t.vals = append(t.vals, min(max(v, t.lo), t.hi))
+		}
+	}
+	if len(t.vals) > maxTicks {
+		t.vals = t.vals[:maxTicks]
+	}
+	return t
+}
+
+// prevNice returns the nice step below step: 5 → 2.5 → 2 → 1 → 0.5.
+func prevNice(step float64) float64 {
+	p := math.Pow(10, math.Floor(math.Log10(step)))
+	if p == 0 || !finite(p) {
+		return step / 2
+	}
+	switch m := step / p; {
+	case m > 4.9:
+		return 2.5 * p
+	case m > 2.4:
+		return 2 * p
+	case m > 1.9:
+		return p
+	default:
+		return p / 2
+	}
 }
 
 // tidy rounds v to 15 significant digits, so that 3 × 0.1 is 0.3.
@@ -232,6 +268,9 @@ const (
 	unitWeek
 	unitMonth
 	unitYear
+	// Not tick units: how values are shown on time axes with long steps.
+	unitDateTime // month, day, hour and minute
+	unitDate     // year, month and day
 )
 
 // timeStep is one calendar step.

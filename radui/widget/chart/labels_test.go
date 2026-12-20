@@ -51,14 +51,22 @@ func TestLabelsOptions(t *testing.T) {
 	if got := l.time(&Axis{Time: true, Format: f.Format}, 3, unitDay); got != "<3>" {
 		t.Errorf("time Format %q", got)
 	}
-	if got := l.value(&Axis{}, 1.2345, 0.5); got != "1.23" {
+	if got := l.value(&Axis{}, 1.2345, 0.5, unitNone); got != "1.23" {
 		t.Errorf("value %q", got)
 	}
-	if got := l.value(&Axis{}, 123456, 50000); got != "123K" {
+	if got := l.value(&Axis{}, 123456, 50000, unitNone); got != "123K" {
 		t.Errorf("value compact %q", got)
 	}
 	if got := l.number(&Axis{}, nan(), 1, 1); got != "-" {
 		t.Errorf("NaN %q", got)
+	}
+	// Axes set again and again do not grow the cache without end.
+	for range 100 {
+		a := (&Axis{Number: &number.Options{Style: "percent"}}).copied()
+		l.number(&a, 0.5, 0.1, 1)
+	}
+	if len(l.custom) > maxCustom {
+		t.Errorf("%d custom formatters kept", len(l.custom))
 	}
 	// A locale change drops the cache.
 	l.setLocale("de-DE")
@@ -90,6 +98,17 @@ func TestLabelsTime(t *testing.T) {
 		if s := fmt.Sprintf("%q", got); s != c.want {
 			t.Errorf("%s: %s\n want %s", c.tag, s, c.want)
 		}
+	}
+	// Tooltip values on a time axis carry the date when ticks are days
+	// or longer apart.
+	var lv labeler
+	lv.setLocale("en-US")
+	var vals []string
+	for _, u := range []timeUnit{unitMinute, unitDay, unitMonth} {
+		vals = append(vals, lv.value(a, x, 86400, u))
+	}
+	if s := fmt.Sprintf("%q", vals); s != `["2:05:09\u202fPM" "Mar 8, 2:05\u202fPM" "Mar 8, 2026"]` {
+		t.Errorf("values %s", s)
 	}
 	// Out of range: a number.
 	var l labeler

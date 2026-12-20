@@ -170,9 +170,7 @@ func FuzzValue(f *testing.F) {
 func TestValuesOverBus(t *testing.T) {
 	startBus(t)
 	a, b := dial(t), dial(t)
-	if err := b.AddMatch("type='signal',interface='win.radon.V'"); err != nil {
-		t.Fatal(err)
-	}
+	addMatch(t, b, "type='signal',interface='win.radon.V'")
 	var sig strings.Builder
 	var vals []any
 	for _, c := range roundTrips {

@@ -183,12 +183,16 @@ func clipSegment(a, b gfx.Point) (gfx.Point, gfx.Point, bool) {
 	return a, b, false
 }
 
-// nearestOrigin returns the point of segment a-b nearest (0, 0). The
-// segment is first scaled by 1/s (its largest coordinate) so that the
-// products cannot overflow.
+// nearestOrigin returns the point of segment a-b nearest (0, 0),
+// measured from the end nearer the origin so that a short way along a
+// long segment is not lost to rounding. The segment is first scaled by
+// 1/s (its largest coordinate) so that the products cannot overflow.
 func nearestOrigin(a, b gfx.Point, s float64) (gfx.Point, bool) {
 	if !(s > 0) {
 		return gfx.Point{}, false
+	}
+	if max(math.Abs(a.X), math.Abs(a.Y)) > max(math.Abs(b.X), math.Abs(b.Y)) {
+		a, b = b, a
 	}
 	ax, ay, dx, dy := a.X/s, a.Y/s, b.X/s-a.X/s, b.Y/s-a.Y/s
 	dd := dx*dx + dy*dy

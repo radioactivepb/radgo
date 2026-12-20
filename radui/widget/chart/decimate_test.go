@@ -190,6 +190,8 @@ func TestDecimateSmall(t *testing.T) {
 		{gfx.Point{X: -1e300, Y: 1e300}, gfx.Point{X: 1e300, Y: -1e300}, gfx.Point{X: -guard, Y: guard}, gfx.Point{X: guard, Y: -guard}, true},
 		{gfx.Point{X: -1e17, Y: 1e17 + 50}, gfx.Point{X: 1e17, Y: -1e17 + 50}, gfx.Point{X: -guard + 48, Y: guard}, gfx.Point{X: guard, Y: -guard + 48}, true},
 		{gfx.Point{X: 2e6}, gfx.Point{X: 3e6, Y: 5}, gfx.Point{}, gfx.Point{}, false},
+		// Ends of very different size: y = -x + 1000 through the plot.
+		{gfx.Point{X: -1e250, Y: 1e250 + 1000}, gfx.Point{X: 3e9, Y: -3e9 + 1000}, gfx.Point{X: -guard + 1000, Y: guard}, gfx.Point{X: guard, Y: -guard + 1000}, true},
 		{gfx.Point{X: 2e6, Y: 2e6}, gfx.Point{X: 2e6, Y: -2e6}, gfx.Point{}, gfx.Point{}, false},
 		{gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, true},
 	} {
@@ -232,4 +234,33 @@ func FuzzClipSegment(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestClipFarLines clips lines through a point near the plot whose
+// ends are far out, one up to 1e297 away, and checks that the clipped
+// line still passes that point, within what the nearer end's precision
+// allows.
+func TestClipFarLines(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	for range 5000 {
+		p := gfx.Point{X: rng.Float64()*2000 - 1000, Y: rng.Float64()*2000 - 1000}
+		sin, cos := math.Sincos(rng.Float64() * 2 * math.Pi)
+		r1 := math.Pow(10, 7+rng.Float64()*290)
+		r2 := math.Pow(10, 7+rng.Float64()*10)
+		a := gfx.Point{X: p.X + r1*cos, Y: p.Y + r1*sin}
+		b := gfx.Point{X: p.X - r2*cos, Y: p.Y - r2*sin}
+		if rng.IntN(2) == 0 {
+			a, b = b, a
+		}
+		ca, cb, ok := clipSegment(a, b)
+		if !ok {
+			t.Fatalf("line through %v from %v to %v dropped", p, a, b)
+		}
+		// Distance from p to the clipped line.
+		dx, dy := cb.X-ca.X, cb.Y-ca.Y
+		d := math.Abs(dx*(ca.Y-p.Y)-dy*(ca.X-p.X)) / math.Hypot(dx, dy)
+		if tol := max(1e-3, 8*r2*0x1p-52); d > tol {
+			t.Fatalf("line through %v from %v to %v: clipped %v %v is %v away (tolerance %v)", p, a, b, ca, cb, d, tol)
+		}
+	}
 }

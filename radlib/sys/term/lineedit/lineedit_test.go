@@ -181,6 +181,33 @@ func TestGraphemes(t *testing.T) {
 	}
 }
 
+// TestQueryCutShort checks that a width model query cut short by ctx is
+// asked again by the next ReadLine: it was marked done before the wait,
+// so the editor kept counting per code point on a terminal that
+// clusters graphemes.
+func TestQueryCutShort(t *testing.T) {
+	s := newSession(t, 40, 6, nil, false)
+	s.tm.DropReplies(func([]byte) bool { return true })
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := s.read(ctx)
+	s.tm.WaitFor(wait, "query sent", func([]string) bool { return strings.Contains(string(s.tm.Raw()), "\x1b[c") })
+	cancel()
+	if r := s.result(ch); !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("first ReadLine: %q, %v", r.line, r.err)
+	}
+	s.tm.DropReplies(nil)
+	ch = s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	family := "\U0001F468\u200D\U0001F469\u200D\U0001F467"
+	s.tm.Type("a" + family + "b")
+	s.tm.WaitText(wait, "b")
+	s.waitCursor(2+1+2+1, -1) // prompt, a, family as one cluster, b
+	s.tm.Type("\r")
+	if r := s.result(ch); r.line != "a"+family+"b" {
+		t.Errorf("second ReadLine: %q, %v", r.line, r.err)
+	}
+}
+
 func TestWrapAndResize(t *testing.T) {
 	s := newSession(t, 20, 8, nil, false)
 	ch := s.read(context.Background())

@@ -283,7 +283,6 @@ func (e *Editor) endWith(ctx context.Context, err error) (string, error) {
 // mode, without e.mu. Input that is not an answer goes to emit. It
 // returns the width model to use.
 func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(keys.Input)) ansi.Model {
-	e.carry.queried = true
 	e.mu.Lock()
 	io.WriteString(e.out, "\x1b[?2027$p\x1b[c")
 	e.mu.Unlock()
@@ -309,6 +308,10 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 			break
 		}
 	}
+	// Done when DA1 came or queryWait passed. When ctx ended first (or
+	// Close), the next ReadLine asks again; answers that come late are
+	// replies, which no key handles.
+	e.carry.queried = gotDA || ctx.Err() == nil
 	switch state {
 	case 1, 3:
 		return ansi.Clusters

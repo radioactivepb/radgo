@@ -66,10 +66,20 @@ func TestWaylandOwnedDialog(t *testing.T) {
 		t.Fatal(err)
 	}
 	dTop := ownedTop(s)
+	sync := func() {
+		if err := a.be.(*wlBackend).conn.Roundtrip(); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	// set_parent (xdg_toplevel op 1) names the owner's toplevel, before
-	// the first commit; get_xdg_dialog names the dialog's toplevel and
-	// set_modal follows.
+	// The owner has no buffer yet, so it is no parent: set_parent
+	// (xdg_toplevel op 1) waits for its first frame, then names it.
+	sync()
+	if i := reqIndex(s, dTop, 1); i >= 0 {
+		t.Error("set_parent sent before the owner mapped")
+	}
+	showHideFrame(t, owner)
+	sync()
 	parents := 0
 	for _, r := range s.requests("xdg_toplevel") {
 		if r.id == dTop && r.op == 1 {
@@ -94,11 +104,6 @@ func TestWaylandOwnedDialog(t *testing.T) {
 	// The owner's Hide hides the dialog, destroying its xdg_dialog_v1
 	// before its toplevel; Show makes both again with the new parent.
 	owner.Hide()
-	sync := func() {
-		if err := a.be.(*wlBackend).conn.Roundtrip(); err != nil {
-			t.Fatal(err)
-		}
-	}
 	sync()
 	if d.Visible() {
 		t.Error("dialog visible after its owner's Hide")
@@ -111,6 +116,12 @@ func TestWaylandOwnedDialog(t *testing.T) {
 		t.Fatal("dialog not shown with its owner")
 	}
 	newDTop := ownedTop(s)
+	sync()
+	if i := reqIndex(s, newDTop, 1); i >= 0 {
+		t.Error("after Show: set_parent sent before the owner mapped again")
+	}
+	showHideFrame(t, owner)
+	sync()
 	var newOwnerTop uint32
 	for _, r := range s.requests("xdg_toplevel") {
 		if r.id == newDTop && r.op == 1 {
@@ -153,6 +164,7 @@ func TestWaylandOwnedWithoutDialogProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	ownerTop := ownedTop(s)
+	showHideFrame(t, owner) // mapped: set_parent goes with the dialog's toplevel
 	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
 		t.Fatal(err)
 	}

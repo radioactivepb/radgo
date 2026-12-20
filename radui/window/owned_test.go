@@ -111,6 +111,45 @@ func TestOwnedHideShowWithOwner(t *testing.T) {
 	if byApp.Visible() {
 		t.Error("a window the app hid came back with its owner")
 	}
+
+	// Hidden with its owner, then hidden by the app: it stays hidden.
+	owner.Hide()
+	d.Hide()
+	owner.Show()
+	if d.Visible() {
+		t.Error("a window the app hid while its owner was hidden came back with it")
+	}
+}
+
+// TestModalHeldInputForgotten checks that presses whose ends will not
+// come (the window hid, the pointer or focus left) are forgotten, so
+// they do not let input past a modal window later.
+func TestModalHeldInputForgotten(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	a.push(ButtonEvent{Window: owner, Button: ButtonLeft, Pressed: true})
+	a.push(KeyEvent{Window: owner, Code: 5, Pressed: true})
+	pollAll(a)
+	owner.Hide()
+	owner.Show()
+	a.push(ButtonEvent{Window: owner, Button: ButtonMiddle, Pressed: true})
+	a.push(KeyEvent{Window: owner, Code: 6, Pressed: true})
+	pollAll(a)
+	a.push(PointerEvent{Window: owner, Kind: PointerLeave})
+	a.push(FocusEvent{Window: owner})
+	pollAll(a)
+	if h := owner.held; h.buttons != 0 || len(h.keys) != 0 || len(h.touches) != 0 || h.pen || h.gesture {
+		t.Errorf("held input remembered: %+v", owner.held)
+	}
+	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.push(PointerEvent{Window: owner, Kind: PointerMove})
+	a.push(ButtonEvent{Window: owner, Button: ButtonLeft})
+	a.push(KeyEvent{Window: owner, Code: 5})
+	if got := pollAll(a); len(got) != 0 {
+		t.Errorf("got %#v, want everything held back", got)
+	}
 }
 
 // TestModalInputFilter checks that a modal window holds back the

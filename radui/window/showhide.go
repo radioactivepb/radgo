@@ -27,10 +27,15 @@ package window
 // with it. Show on an owned window whose owner is hidden does nothing
 // until the owner is shown.
 func (w *Window) Hide() {
-	if w.closed || w.parent != nil || w.hidden || w.be == nil {
+	if w.closed || w.parent != nil || w.be == nil {
+		return
+	}
+	if w.hidden {
+		w.hiddenByOwner = false // the app wants it hidden: it stays so
 		return
 	}
 	w.hideOwned()
+	w.forgetHeld()
 	for len(w.children) > 0 { // topmost first
 		w.children[len(w.children)-1].Close()
 	}

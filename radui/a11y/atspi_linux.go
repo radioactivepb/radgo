@@ -617,6 +617,15 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			}
 			a.emit(path, evWindow, member, "", 0, 0, dbus.Variant{Sig: "s", Value: n.Name})
 		}
+		if dialogWindow(n) != dialogWindow(o) {
+			// The Modal state turns a window root into a dialog and back.
+			on := int32(0)
+			if n.States&Modal != 0 {
+				on = 1
+			}
+			a.emit(path, evObject, "StateChanged", "modal", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+			a.emit(path, evObject, "PropertyChange", "accessible-role", 0, 0, dbus.Variant{Sig: "u", Value: atspiRole(target{win: win, n: n})})
+		}
 		for _, se := range stateEvents {
 			if n.States&se.s == o.States&se.s {
 				continue

@@ -261,6 +261,7 @@ func (a *Adapter) release(win uint32, w *axWindow) {
 		// The window, not nil: nil would say nothing in the app has
 		// focus. The window owns the view, so it is not retained.
 		a.replies.release(uintptr(view), uintptr(view.Send("window")))
+		a.syncDialog(w, nil) // back to a standard window
 	}
 	w.kids, w.focus = nil, 0
 	for id, e := range w.elems {

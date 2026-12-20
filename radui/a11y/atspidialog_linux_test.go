@@ -52,6 +52,30 @@ func TestModalWindowRootIsDialog(t *testing.T) {
 		t.Errorf("modal window role name %v, want dialog", v)
 	}
 
+	// Turning Modal on for a plain window root changes its role: a
+	// modal StateChanged and an accessible-role PropertyChange follow.
+	plain := sampleTree("OK", "", 2)
+	plain.Nodes[1].States |= Modal
+	a.Update(1, plain)
+	var sawModal, sawRole bool
+	for deadline := time.After(5 * time.Second); !sawModal || !sawRole; {
+		select {
+		case m := <-cl.sig:
+			vs, _ := m.Values()
+			if m.Path != nodePath(1, 1) || len(vs) < 2 {
+				continue
+			}
+			switch {
+			case m.Member == "StateChanged" && vs[0] == "modal" && vs[1] == int32(1):
+				sawModal = true
+			case m.Member == "PropertyChange" && vs[0] == "accessible-role":
+				sawRole = true
+			}
+		case <-deadline:
+			t.Fatalf("modal %v, role change %v", sawModal, sawRole)
+		}
+	}
+
 	next := sampleTree("Delete", "", 2)
 	next.Nodes[1].Name = "Delete file?"
 	next.Nodes[1].States = Modal | Active

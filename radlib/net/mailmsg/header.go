@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/idna"
@@ -271,13 +272,16 @@ func checkAddress(a *mail.Address) (address, error) {
 		// RFC 5321 section 4.5.3.1.
 		return address{}, fmt.Errorf("%w: %q is too long", ErrInvalidAddress, s)
 	}
-	for i := 0; i < len(local); i++ {
-		// Only dot-atom characters (and UTF-8): a local part that needs
-		// quoting for any other reason is almost always a mistake, such
-		// as a joined list "a@b.example,c@d.example" or an address
-		// already quoted, and would reach another mailbox.
-		if c := local[i]; c < utf8.RuneSelf && c != '.' && !atext(c) {
-			return address{}, fmt.Errorf("%w: %q in the local part of %q", ErrInvalidAddress, c, s)
+	for _, r := range local {
+		// Only dot-atom characters and visible UTF-8: a local part that
+		// needs quoting for any other reason is almost always a mistake,
+		// such as a joined list "a@b.example,c@d.example" or an address
+		// already quoted, and would reach another mailbox. Unicode
+		// controls, format characters (such as U+202E, which reverses
+		// how the rest shows) and spaces are refused as well.
+		if r < utf8.RuneSelf && r != '.' && !atext(byte(r)) ||
+			r >= utf8.RuneSelf && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Z)) {
+			return address{}, fmt.Errorf("%w: %q in the local part of %q", ErrInvalidAddress, r, s)
 		}
 	}
 	for i := 0; i < len(domain); i++ {

@@ -162,6 +162,8 @@ func TestEncodeKey(t *testing.T) {
 		{window.KeyEscape, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[27u", false},
 		{window.KeyA, window.ModCtrl | window.ModShift, vt.Modes{ModifyOtherKeys: 2}, "\x1b[27;6;65~", true},
 		{window.KeyKP5, 0, vt.Modes{AppKeypad: true}, "\x1bOu", true},
+		{window.KeyA, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "", false},
+		{window.KeyA, window.ModCtrl, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[97;5u", true},
 	}
 	for _, c := range cases {
 		out, drop := encodeKey(&widget.KeyEvent{Key: c.key, Mods: c.mods, Pressed: true}, c.modes, false)
@@ -195,7 +197,7 @@ func TestViewTyping(t *testing.T) {
 		t.Fatalf("paste %q", got)
 	}
 	feed(t, h, p, v, "\x1b[?2004h\x1b[?1004h")
-	v.Paste("x\x1b[201~\x1b[2\x1b[201~01~y")
+	v.Paste("x\x1b[201~\x1b[2\x1b[201~01~y\x03")
 	if got := p.take(t, 14); got != "\x1b[200~x\x1b[2y\x1b[201~" && !strings.HasSuffix(got, "y\x1b[201~") {
 		t.Fatalf("bracketed paste %q", got)
 	} else if strings.Count(got, "\x1b[201~") != 1 {
@@ -405,4 +407,64 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b)
+}
+
+// TestViewReviewCases covers S4 review findings: a release after the
+// program stopped taking the mouse, touchpad steps adding up, a title
+// with invalid UTF-8, and a paste's control characters.
+func TestViewReviewCases(t *testing.T) {
+	v, h, p := newViewH(t)
+	var title string
+	v.OnTitle = func(s string) { title = s }
+	feed(t, h, p, v, "\x1b[?1000h\x1b[?1006h")
+	r := v.c.cellRect(v.c.scr.LastLine()-int64(v.c.rows)+1, 0)
+	h.MouseDown(window.ButtonLeft, r.X+1, r.Y+1)
+	if got := p.take(t, 9); got != "\x1b[<0;1;1M" {
+		t.Fatalf("press %q", got)
+	}
+	feed(t, h, p, v, "\x1b[?1000l")
+	h.MouseUp(window.ButtonLeft, r.X+1, r.Y+1)
+	if got := p.take(t, 0); got != "" {
+		t.Fatalf("release after mouse off sent %q", got)
+	}
+	feed(t, h, p, v, "\x1b[?1000h")
+	for range 10 {
+		h.Send(window.ScrollEvent{X: r.X + 1, Y: r.Y + 1, DY: 0.2, Precise: true})
+	}
+	if got := p.take(t, 9); strings.Count(got, "\x1b[<65;") != 1 {
+		t.Fatalf("ten small touchpad steps sent %q", got)
+	}
+	feed(t, h, p, v, "\x1b]2;\xff"+strings.Repeat("a", 300)+"\x07")
+	if !strings.HasPrefix(title, "\uFFFDaaa") || len(title) > maxTitle {
+		t.Fatalf("title %q", title)
+	}
+	if got := pasteSafe("a\x1b[A\x15b\tc\u009bd\r"); got != "a[Ab\tcd\r" {
+		t.Fatalf("pasteSafe %q", got)
+	}
+}
+
+// TestViewExitWithChildLeft checks OnExit follows the program's exit
+// even when a process it started keeps the terminal open.
+func TestViewExitWithChildLeft(t *testing.T) {
+	needPty(t)
+	v := NewView(nil)
+	th, _ := widgettest.Theme(widget.Light)
+	h := widgettest.New(t, v, &widgettest.Options{Width: 300, Height: 200, Theme: th})
+	h.Frame()
+	var exitErr error
+	exited := false
+	v.OnExit = func(err error) { exitErr, exited = err, true }
+	if err := v.Start(exec.Command("/bin/sh", "-c", "sleep 30 & exit 4")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { v.Close() })
+	start := time.Now()
+	for time.Since(start) < 10*time.Second && !exited {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	ee, ok := exitErr.(*exec.ExitError)
+	if !exited || !ok || ee.ExitCode() != 4 {
+		t.Fatalf("exited %v with %v after %v", exited, exitErr, time.Since(start))
+	}
 }

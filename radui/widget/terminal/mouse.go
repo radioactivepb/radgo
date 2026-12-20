@@ -42,6 +42,9 @@ func mouseMods(m window.Mods) int {
 // report sends one mouse report for the cell under e.
 func (v *View) report(e *widget.PointerEvent, code int, press bool) {
 	m := v.c.scr.Modes()
+	if m.Mouse == vt.MouseOff {
+		return // the program stopped taking the mouse meanwhile
+	}
 	if m.Mouse == vt.MousePress {
 		if !press || code&keys.MouseMotion != 0 {
 			return // X10 mode: presses only, without modifiers
@@ -111,7 +114,7 @@ func (v *View) pointer(e *widget.PointerEvent) bool {
 			}
 			return true
 		case widget.PointerScroll:
-			n := wheelLines(e)
+			n := v.wheelLines(e)
 			code := keys.MouseWheelDown
 			if n < 0 {
 				code, n = keys.MouseWheelUp, -n
@@ -124,7 +127,7 @@ func (v *View) pointer(e *widget.PointerEvent) bool {
 		}
 	}
 	if e.Kind == widget.PointerScroll && m.AltScreen && m.AltScroll && v.rw != nil && !e.Mods.Has(window.ModShift) {
-		n := wheelLines(e)
+		n := v.wheelLines(e)
 		seq := "\x1b[B"
 		if m.AppCursor {
 			seq = "\x1bOB"
@@ -155,17 +158,22 @@ func (v *View) pointer(e *widget.PointerEvent) bool {
 }
 
 // wheelLines is how many lines a wheel event moves, negative for up:
-// three a notch, as most terminals do.
-func wheelLines(e *widget.PointerEvent) int {
-	d := e.Scroll.Y * 3
-	if e.Precise {
-		d = e.Scroll.Y / 2
+// three a notch, as most terminals do. A touchpad's small steps add up
+// until they make a line.
+func (v *View) wheelLines(e *widget.PointerEvent) int {
+	if !e.Precise {
+		v.wheelAcc = 0
+		d := e.Scroll.Y * 3
+		switch {
+		case d > 0:
+			return max(1, int(math.Round(d)))
+		case d < 0:
+			return min(-1, int(math.Round(d)))
+		}
+		return 0
 	}
-	switch {
-	case d > 0:
-		return max(1, int(math.Round(d)))
-	case d < 0:
-		return min(-1, int(math.Round(d)))
-	}
-	return 0
+	v.wheelAcc += e.Scroll.Y / 2
+	n := int(v.wheelAcc + math.Copysign(1e-9, v.wheelAcc)) // toward zero
+	v.wheelAcc -= float64(n)
+	return n
 }

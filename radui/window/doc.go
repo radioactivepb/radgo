@@ -85,9 +85,10 @@
 // out of the task bar, and it closes, hides and shows with its owner.
 // With Options.Modal the owner (and its popups) gets no input while the
 // owned window is open and shown: Poll holds the owner's pointer, key,
-// text, scroll, touch, pen, gesture and drop events back, lets through
-// the ends of presses it delivered before (so a widget pressed when the
-// dialog opened is let go), and a press on the owner raises the modal
+// text, scroll, touch, pen, gesture, drop and menu events back, lets
+// through the ends of presses it delivered before (so a widget pressed
+// when the dialog opened is let go) and the rest of a drag that came
+// over the owner before, and a press on the owner raises the modal
 // window. Window events (close, resize, focus) still come. Package
 // widget's Root.ShowDialogWindow is built on this.
 //

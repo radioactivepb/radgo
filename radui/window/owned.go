@@ -143,15 +143,18 @@ type heldInput struct {
 	touches []int    // TouchEvent.ID values down
 	pen     bool     // the pen's tip is down
 	gesture bool     // a gesture has begun
+	drop    bool     // a drag has come over the window
 }
 
 func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
 
 // admit reports whether e goes to the app. Input events for a window
-// whose top-level window has a modal window open are held back, except
-// the ends of presses the app was given before (a button or key
-// release, a touch lifted or cancelled, the pen's tip lifted, a gesture
-// ending) and leave events; a held-back press raises the modal window.
+// whose top-level window has a modal window open are held back, menu
+// events too, except the ends of presses the app was given before (a
+// button or key release, a touch lifted or cancelled, the pen's tip
+// lifted, a gesture ending), the rest of a drag that came over the
+// window before, and leave events; a held-back press raises the modal
+// window.
 // Events about no window, window events (close, resize, focus and the
 // like) and the app's own events always go through.
 func (a *App) admit(e Event) bool {
@@ -267,7 +270,24 @@ func (a *App) admit(e Event) bool {
 		}
 		return true
 	case DropEvent:
-		return m == nil || ev.Kind == DropLeave
+		// A drag that came over the window before the modal window
+		// opened goes on to its end: the app may have accepted it, and
+		// the source is told so when it is dropped.
+		switch ev.Kind {
+		case DropEnter:
+			if m != nil {
+				return false
+			}
+			h.drop = true
+			return true
+		case DropLeave, DropDrop:
+			was := h.drop
+			h.drop = false
+			return m == nil || was || ev.Kind == DropLeave
+		}
+		return m == nil || h.drop
+	case MenuEvent:
+		return m == nil // the owner's menus, still in the menu bar
 	case TextEvent, ScrollEvent, IMEEvent, RelativeMotionEvent:
 		return m == nil
 	}

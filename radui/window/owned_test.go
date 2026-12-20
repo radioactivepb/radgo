@@ -334,3 +334,30 @@ func TestModalHeldPopupCases(t *testing.T) {
 		t.Errorf("got %#v, want only the key's release", got)
 	}
 }
+
+// TestModalMenuAndDrop checks that a modal window holds back the
+// owner's menu events, and lets a drag that came over the owner before
+// it opened go on to its drop.
+func TestModalMenuAndDrop(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	a.push(DropEvent{Window: owner, Kind: DropEnter})
+	pollAll(a)
+	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
+		t.Fatal(err)
+	}
+	pass := []Event{
+		DropEvent{Window: owner, Kind: DropMove},
+		DropEvent{Window: owner, Kind: DropDrop},
+	}
+	for _, e := range pass {
+		a.push(e)
+	}
+	a.push(MenuEvent{Window: owner, ID: 1})
+	a.push(DropEvent{Window: owner, Kind: DropEnter})
+	a.push(DropEvent{Window: owner, Kind: DropMove})
+	a.push(DropEvent{Window: owner, Kind: DropDrop})
+	if got := pollAll(a); !reflect.DeepEqual(got, pass) {
+		t.Errorf("got %#v, want %#v", got, pass)
+	}
+}

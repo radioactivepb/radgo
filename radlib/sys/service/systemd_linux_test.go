@@ -394,15 +394,16 @@ func TestSystemdForeignUnit(t *testing.T) {
 		t.Fatalf("Uninstall of no unit = %v", err)
 	}
 	// A unit still loaded from our own path after its file went (an
-	// earlier Uninstall whose reload failed) is cleaned up.
+	// earlier Uninstall whose reload failed): reloaded, never stopped,
+	// since nothing proves it ours.
 	f.mu.Lock()
 	f.unit("gone.service").vendor = filepath.Join(dir, "gone.service")
 	f.mu.Unlock()
 	f.takeCalls()
-	if err := Uninstall(ctx, User, "gone"); err != nil {
+	if err := Uninstall(ctx, User, "gone"); !errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("Uninstall of a leftover unit = %v", err)
 	}
-	if got := f.takeCalls(); !strings.Contains(got, "StopUnit gone.service") || !strings.Contains(got, "Reload") {
+	if got := f.takeCalls(); got != "Reload" {
 		t.Errorf("leftover Uninstall calls: %s", got)
 	}
 }
@@ -508,5 +509,26 @@ func TestInfoFrom(t *testing.T) {
 	in = infoFrom(map[string]any{"ActiveState": "activating"}, map[string]any{"MainPID": uint32(9), "ExecMainCode": int32(2)})
 	if in != (Info{State: Starting, PID: 9}) {
 		t.Errorf("infoFrom = %+v", in)
+	}
+}
+
+func TestInDir(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path, dir string
+		want      bool
+	}{
+		{filepath.Join(link, "a.service"), link, true},
+		{filepath.Join(real, "a.service"), link, true},
+		{filepath.Join(real, "b.service"), link, false},
+		{"/usr/lib/systemd/system/a.service", link, false},
+	} {
+		if got := inDir(c.path, c.dir, "a.service"); got != c.want {
+			t.Errorf("inDir(%s, %s) = %v", c.path, c.dir, got)
+		}
 	}
 }

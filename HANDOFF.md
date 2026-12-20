@@ -142,6 +142,7 @@ Failure lines print whole in bright red.
 - **apicompat:** run `go run ./internal/apicompat -only-breaks` in radlib. For radui, run the same tool from a radlib checkout with `-dir ../radui-go`. The allowlist is `api-breaks.txt`.
 - Test the combined merge before pushing. CI is in `.forgejo/workflows/` and runs as root without CAP_SYS_ADMIN.
 - **GitHub mirror CI** (since Dec 20): Forgejo push-mirrors both repos to the public `github.com/radioactivepb/radlib-go` and `radui-go` on every push (all branches and tags). `.github/workflows/ci-desktop.yml` runs on every branch: Linux amd64/arm64 (-race) and 386, macOS arm64/Intel, Windows amd64/386/arm64, with the interop tools installed in the job (`scripts/ci-install-tools.sh`). Forgejo keeps the quick Linux gates; its -race job now runs only on dispatch. Read both sides with `RADON_GH_TOKEN=... scripts/ci-status.sh <commit>` (radlib-go; `-r radui-go` for radui). Never push to GitHub by hand; fix on Forgejo.
+- **GitHub CI state at the Dec 20 ~1 AM CT halt (repo merge into radgo):** this branch (`v2.0.1-ci-all-branches`) is NOT merged to main; it adds the every-branch trigger, Linux jobs and Forgejo -race on dispatch. Its last run was green on all 9 jobs. radlib's matching branch `v2.0.1-ci-tools` holds the rest (tool installs, test fixes) and the full state note. Push mirrors stay configured.
 - **Worker hygiene:**
   - Give each worker its own `git worktree` and its own GOTMPDIR.
   - **Never `git stash`.** A shared stash once broke a branch.

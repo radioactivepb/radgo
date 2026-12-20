@@ -12,7 +12,7 @@ A Profile selects the UTS \#46 options. Lookup suits general use and WHATWG matc
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

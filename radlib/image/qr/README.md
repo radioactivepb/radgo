@@ -32,7 +32,7 @@ Not supported: Micro QR, rMQR, structured append (the parts are read one at a ti
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

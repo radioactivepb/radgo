@@ -29,7 +29,7 @@ The EBML layer (ElementReader, ElementWriter) is exported for other EBML\-based 
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

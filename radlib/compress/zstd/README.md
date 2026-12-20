@@ -54,7 +54,7 @@ EncodeDCZ and DecodeDCZ implement the "dcz" coding of RFC 9842: a 40\-byte heade
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

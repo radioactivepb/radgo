@@ -14,7 +14,7 @@
 //
 // # Status
 //
-// Stable: inside the v2 compatibility promise (API.md, "Stability and
+// Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages").
 package blake2b
 

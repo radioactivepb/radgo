@@ -18,7 +18,7 @@ A Reader decodes in a goroutine of its own; read it to the end or Close it.
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

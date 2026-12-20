@@ -21,7 +21,7 @@ LoadConfig reads \~/.ssh/config (Host, HostName, User, Port, IdentityFile, Proxy
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages"). Forwarding, DialClient, the config reader and DialHost are new in 2.1 and tested against an in\-process server only, not yet against OpenSSH.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Forwarding, DialClient, the config reader and DialHost are new in 0.3 and tested against an in\-process server only, not yet against OpenSSH.
 
 <details><summary>Example</summary>
 <p>

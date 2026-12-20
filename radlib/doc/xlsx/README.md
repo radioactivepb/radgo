@@ -38,7 +38,7 @@ Not supported: charts, pivot tables, images, comments, conditional formatting, d
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

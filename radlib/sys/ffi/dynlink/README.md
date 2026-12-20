@@ -12,7 +12,7 @@ Package dynlink gives a Linux program a dynamic loader so that package sys/ffi c
 import _ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 ```
 
-EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications. It stays outside the v2 compatibility promise because the fake\-cgo shim relies on Go runtime internals that Go does not support. The conditions it is built and tested under are listed in "Requirements and testing" below.
+EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications. It stays outside the compatibility promise because the fake\-cgo shim relies on Go runtime internals that Go does not support. The conditions it is built and tested under are listed in "Requirements and testing" below.
 
 Status: experimental, linux/amd64, linux/arm64 and linux/386. Accepted by the lead PM on 2026\-12\-08 on four conditions (radlib PLAN.md, Browser readiness 7): it lives only inside sys/ffi; a cgo variant exists; Go versions are pinned; only GPU binaries are affected.
 

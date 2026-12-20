@@ -72,7 +72,7 @@ The kqueue backend passes the full test suite on macOS 27 (arm64); on the BSDs i
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 2.1) work on the events of any backend, but have been run only on Linux, with inotify and with polling; on macOS, the BSDs and Windows they are untested.
 

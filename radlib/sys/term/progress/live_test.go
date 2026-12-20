@@ -140,3 +140,19 @@ func TestLiveCloseAll(t *testing.T) {
 		return strings.HasPrefix(l[0], "bar3") && strings.HasPrefix(l[2], "bar5") && !strings.Contains(strings.Join(l, ""), "more")
 	})
 }
+
+func TestLivePartialCap(t *testing.T) {
+	d, tm := liveDisplay(t, 40, 6)
+	d.Bar("bar", 10, nil)
+	data := []byte(strings.Repeat("é", 2600)) // 5200 bytes, no line break
+	for len(data) > 0 {
+		n := min(999, len(data))
+		d.Writer().Write(data[:n])
+		data = data[n:]
+	}
+	d.Close()
+	tm.WaitText(wait, "bar")
+	if strings.ContainsRune(string(tm.Raw()), '\uFFFD') || strings.Contains(strings.Join(tm.Lines(), ""), "\uFFFD") {
+		t.Error("a rune was cut")
+	}
+}

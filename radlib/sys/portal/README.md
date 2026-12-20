@@ -797,7 +797,7 @@ func main() {
 func (p *Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOptions) (path string, err error)
 ```
 
-Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute, cleaned path of the image file the desktop wrote, usually a PNG. parent identifies the window the dialog belongs to, as FileOptions.Parent does; empty means none.
+Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute path of the image file the desktop wrote, usually a PNG. parent identifies the window the dialog belongs to, as FileOptions.Parent does; empty means none.
 
 The file belongs to the desktop: some desktops write it into the user's Pictures folder, others into a temporary folder. Screenshot does not open, read or delete it. Treat its contents as untrusted input (another process wrote it): check its size before decoding.
 

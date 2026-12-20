@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/sys/term/lineedit"
 
 Package lineedit reads a line from a terminal with editing, as GNU readline does. When the input is not a terminal, or [Options.Plain] is set, it reads plain lines.
 
-Create an [Editor](<#Editor>) with [New](<#New>) and call [Editor.ReadLine](<#Editor.ReadLine>) in a loop. The terminal is in raw mode only while ReadLine runs, and it is restored however ReadLine ends: Enter, Ctrl\+C ([ErrInterrupted](<#ErrInterrupted>)), Ctrl\+D on an empty line or the end of input (io.EOF), [Editor.Close](<#Editor.Close>) ([ErrClosed](<#ErrInterrupted>)) or the end of the context.
+Create an [Editor](<#Editor>) with [New](<#New>) and call [Editor.ReadLine](<#Editor.ReadLine>) in a loop. The terminal is in raw mode only while ReadLine runs, and it is restored however ReadLine ends: Enter, Ctrl\+C ([ErrInterrupted](<#ErrInterrupted>)), Ctrl\+D on an empty line or the end of input (io.EOF), [Editor.Close](<#Editor.Close>) ([ErrClosed](<#ErrInterrupted>)) or the end of the context. Keys typed ahead are kept for the next ReadLine, except after Ctrl\+C, which drops them as a terminal does.
 
 ### Keys
 

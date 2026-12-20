@@ -265,3 +265,23 @@ func TestDecodeDiscardEsc(t *testing.T) {
 		t.Errorf("Esc during a dropped OSC: %+v", got)
 	}
 }
+
+func TestDecodeEndPaste(t *testing.T) {
+	var d Decoder
+	var got []Input
+	emit := func(in Input) { got = append(got, in) }
+	d.Feed([]byte("\x1b[200~ab\x1b[20"), emit)
+	if !d.InPaste() || len(got) != 0 {
+		t.Fatalf("InPaste %v, got %v", d.InPaste(), got)
+	}
+	d.EndPaste(emit)
+	if d.InPaste() || d.Pending() || len(got) != 1 || got[0].Paste != "ab\x1b[20" {
+		t.Fatalf("after EndPaste: InPaste %v, Pending %v, got %+v", d.InPaste(), d.Pending(), got)
+	}
+	got = nil
+	d.Feed([]byte("x"), emit)
+	d.EndPaste(emit) // no paste: nothing
+	if len(got) != 1 || got[0].Rune != 'x' {
+		t.Errorf("then: %+v", got)
+	}
+}

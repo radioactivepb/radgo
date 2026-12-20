@@ -268,14 +268,66 @@ func TestTypeAhead(t *testing.T) {
 	}
 }
 
+func TestInterruptDropsTypeAhead(t *testing.T) {
+	s := newSession(t, 30, 6, nil, false)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("abc\x03y\r")
+	if r := s.result(ch); !errors.Is(r.err, ErrInterrupted) {
+		t.Fatalf("Ctrl+C: %q, %v", r.line, r.err)
+	}
+	ch = s.read(context.Background())
+	time.Sleep(50 * time.Millisecond)
+	s.tm.Type("z\r")
+	if r := s.result(ch); r.line != "z" {
+		t.Errorf("after Ctrl+C: %q, %v", r.line, r.err)
+	}
+}
+
+func TestStalePaste(t *testing.T) {
+	s := newSession(t, 30, 6, nil, false)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	ch := s.read(ctx)
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("\x1b[200~par")
+	if r := s.result(ch); !errors.Is(r.err, context.DeadlineExceeded) {
+		t.Fatalf("timeout: %v", r.err)
+	}
+	// The end marker never comes: the paste ends after pasteWait.
+	ch = s.read(context.Background())
+	s.tm.WaitText(wait, "> par")
+	s.tm.Type("x\r")
+	if r := s.result(ch); r.line != "parx" {
+		t.Errorf("got %q, %v", r.line, r.err)
+	}
+}
+
+func TestWriterDuringQuery(t *testing.T) {
+	s := newSession(t, 30, 8, nil, false)
+	// No DA1 answer: the first ReadLine waits queryWait for it.
+	s.tm.DropReplies(func(b []byte) bool { return strings.HasSuffix(string(b), "c") })
+	ch := s.read(context.Background())
+	time.Sleep(50 * time.Millisecond)
+	fmt.Fprintf(s.e.Writer(), "log a\nlog b\n")
+	s.tm.WaitText(wait, ">")
+	l := s.tm.Lines()
+	if l[0] != "log a" || l[1] != "log b" {
+		t.Errorf("screen:\n%s", strings.Join(l, "\n"))
+	}
+	s.tm.Type("\r")
+	s.result(ch)
+}
+
 func TestReadLimitedBoundary(t *testing.T) {
 	// The input ends exactly at a buffer-full boundary, with no line break.
 	r := bufio.NewReaderSize(strings.NewReader(strings.Repeat("a", 32)), 16)
-	if _, err := readLimited(r, 10); err != ErrTooLarge {
-		t.Errorf("got %v, want ErrTooLarge", err)
+	if _, err, next := readLimited(r, 10); err != ErrTooLarge || next != io.EOF {
+		t.Errorf("got %v, %v; want ErrTooLarge, io.EOF", err, next)
 	}
-	if _, err := readLimited(r, 10); err != io.EOF {
-		t.Errorf("then %v, want io.EOF", err)
+	r = bufio.NewReader(strings.NewReader("abc"))
+	if s, err, next := readLimited(r, 10); s != "abc" || err != nil || next != io.EOF {
+		t.Errorf("last line: %q, %v, %v", s, err, next)
 	}
 }
 

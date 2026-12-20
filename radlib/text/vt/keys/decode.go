@@ -80,6 +80,21 @@ type Decoder struct {
 // buffered.
 func (d *Decoder) Pending() bool { return len(d.buf) > 0 || d.inPaste || d.discard || d.discardS }
 
+// InPaste reports whether a bracketed paste has started and not yet ended.
+func (d *Decoder) InPaste() bool { return d.inPaste }
+
+// EndPaste ends a paste in progress whose end marker will not come, for
+// example after a long quiet gap: it emits the text received so far as
+// one paste. It does nothing when no paste is in progress.
+func (d *Decoder) EndPaste(emit func(Input)) {
+	if !d.inPaste {
+		return
+	}
+	d.pasteStep(d.buf, func(Input) {}, true)
+	emit(Input{Paste: string(d.paste), Truncated: d.truncated})
+	d.inPaste, d.paste, d.truncated, d.buf = false, nil, false, nil
+}
+
 // Feed decodes p, calling emit for each complete input.
 func (d *Decoder) Feed(p []byte, emit func(Input)) {
 	if len(p) == 0 {

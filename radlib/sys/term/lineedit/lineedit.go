@@ -2,6 +2,7 @@ package lineedit
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -33,6 +34,10 @@ const escWait = 50 * time.Millisecond
 // queryWait is the longest wait for the terminal's answer to the width
 // model query.
 const queryWait = 200 * time.Millisecond
+
+// pasteWait is how long a paste carried over from the last ReadLine may
+// wait for more input before it is taken as ended.
+const pasteWait = time.Second
 
 // Options configure an [Editor]. A nil *Options means the zero value.
 type Options struct {
@@ -66,6 +71,7 @@ type Editor struct {
 	mu      sync.Mutex // guards what follows and all writes to out
 	prompt  string
 	reading bool
+	raw     bool // the terminal is in raw mode (output needs CR LF)
 	region  *live.Region
 	buf     buffer
 	model   ansi.Model
@@ -139,6 +145,14 @@ func (w editorWriter) Write(p []byte) (int, error) {
 	defer e.mu.Unlock()
 	if e.reading && e.region != nil {
 		if err := e.region.WriteAbove(p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
+	if e.raw {
+		// Raw mode, but no region yet (the width query): a newline
+		// would not return the carriage.
+		if _, err := e.out.Write(bytes.ReplaceAll(p, []byte("\n"), []byte("\r\n"))); err != nil {
 			return 0, err
 		}
 		return len(p), nil

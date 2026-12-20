@@ -53,6 +53,15 @@ type Options struct {
 	// Enter inserts a line break instead of ending the line (for REPL
 	// statements that go on).
 	NeedMore func(text string) bool
+	// History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
+	// Ctrl+R and Ctrl+S. Each line entered is added to it.
+	History *History
+	// Complete, when set, is called on Tab with the text and the cursor's
+	// byte offset. It returns candidates that replace text[start:cursor].
+	// One candidate is inserted; several insert their common prefix, and
+	// a second Tab lists them above the prompt. It runs on ReadLine's
+	// goroutine and may use Writer.
+	Complete func(text string, cursor int) (start int, c []Completion)
 	// MaxLine is the longest line in bytes; 0 means DefaultMaxLine.
 	// Typing or pasting past it is refused with a bell; in plain mode a
 	// longer line is an ErrTooLarge.

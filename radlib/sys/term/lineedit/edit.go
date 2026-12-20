@@ -22,6 +22,12 @@ type editState struct {
 	typing bool   // the last change was typed text (undo groups it)
 	kill   string // Ctrl+Y inserts it
 	saved  *term.State
+
+	hist    []string     // the history when ReadLine began
+	hidx    int          // the entry shown; len(hist) for the new text
+	hsaved  string       // the new text, while an entry is shown
+	search  *searchState // a Ctrl+R or Ctrl+S search, or nil
+	lastTab bool         // the last key was Tab
 }
 
 // carry is what one ReadLine leaves for the next: input typed ahead and
@@ -54,6 +60,10 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	e.mu.Unlock()
 	term.EnableVT(e.out)
 	e.edit = editState{saved: saved}
+	if e.opt.History != nil {
+		e.edit.hist = e.opt.History.Entries()
+		e.edit.hidx = len(e.edit.hist)
+	}
 	defer func() {
 		e.mu.Lock()
 		term.Restore(e.in, e.edit.saved)
@@ -277,6 +287,9 @@ func (e *Editor) render() {
 	m := e.model
 	cols := e.region.Cols()
 	before, last := e.promptLines()
+	if e.edit.search != nil {
+		last = e.searchPrompt()
+	}
 	cont := e.opt.ContinuationPrompt
 	if cont == "" {
 		cont = strings.Repeat(" ", ansi.Width(last, m))
@@ -365,9 +378,16 @@ func (e *Editor) accept(suffix string) {
 // ReadLine returns line and err.
 func (e *Editor) key(in keys.Input) (line string, done bool, err error) {
 	b := &e.buf
-	switch {
-	case in.Reply != nil:
+	if in.Reply != nil {
 		return "", false, nil
+	}
+	tab := in.Key == keys.KeyTab && in.Mods == (keys.Mods{})
+	defer func() { e.edit.lastTab = tab }()
+	if e.edit.search != nil && e.searchKey(in) {
+		e.render()
+		return "", false, nil
+	}
+	switch {
 	case in.Pasted:
 		e.insert(in.Paste, false)
 		if in.Truncated {
@@ -410,6 +430,9 @@ func (e *Editor) specialKey(in keys.Input) (string, bool, error) {
 			return "", false, nil
 		}
 		e.accept("")
+		if e.opt.History != nil {
+			e.opt.History.Add(b.text) // an error only loses the file copy
+		}
 		return b.text, true, nil
 	case keys.KeyBackspace:
 		if in.Mods.Alt {
@@ -436,11 +459,15 @@ func (e *Editor) specialKey(in keys.Input) (string, bool, error) {
 	case keys.KeyEnd:
 		b.pos = b.lineEnd(b.pos)
 	case keys.KeyUp:
-		e.vertical(-1)
+		e.upDown(-1)
 	case keys.KeyDown:
-		e.vertical(1)
+		e.upDown(1)
 	case keys.KeyTab:
-		e.bell()
+		if e.opt.Complete == nil || in.Mods != (keys.Mods{}) {
+			e.bell()
+		} else {
+			e.complete()
+		}
 	}
 	return "", false, nil
 }
@@ -485,9 +512,13 @@ func (e *Editor) ctrlKey(r rune) (string, bool, error) {
 		io.WriteString(e.out, "\x1b[H\x1b[2J")
 		e.region = live.New(e.out, e.region.Cols(), e.model)
 	case 'p':
-		e.vertical(-1)
+		e.upDown(-1)
 	case 'n':
-		e.vertical(1)
+		e.upDown(1)
+	case 'r', 's':
+		if e.opt.History != nil {
+			e.startSearch(r == 'r')
+		}
 	case 'j':
 		return e.specialKey(keys.Input{Key: keys.KeyEnter})
 	case 'c':

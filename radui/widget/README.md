@@ -93,6 +93,8 @@ Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's
 
 The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests only; real desktops are untested (see window's "Owned and modal windows").
 
+Known gaps: GNOME by default attaches a modal dialog to its owner, so there it cannot be moved off the window. On Wayland the desktop decides which window gets the focus when the dialog closes. On macOS the View menu's full\-screen command still acts on the owner while a dialog window is open.
+
 ### Remembering window and layout state
 
 A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table column widths, sorting and shown columns, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
@@ -15681,6 +15683,36 @@ ShowDialogWindow shows d in a window of its own, owned by r's window and modal t
 It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
 
 Experimental: dialog windows are new in 0.3 and untested on real desktops; see "Dialog windows" in the package doc.
+
+<details><summary>Example</summary>
+<p>
+
+A dialog in a window of its own, which the user can move off the main window. Where no window can open (an offscreen Root, or an error from the window package), it shows in the window instead. Setting root.DialogWindows does the same for every dialog, the built\-in ones included.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var root *widget.Root // the window's Root
+	name := widget.NewTextField("Name")
+	d := widget.NewDialog("Rename", name)
+	d.AddButton("Rename", widget.ButtonPrimary, func() bool {
+		// Use name.Text() here.
+		return true
+	})
+	d.AddCancelButton("", nil)
+	if err := root.ShowDialogWindow(d); err != nil {
+		root.ShowDialog(d)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Root.ShowFileDialog"></a>
 ### func (\*Root) ShowFileDialog

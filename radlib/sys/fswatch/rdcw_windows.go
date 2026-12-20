@@ -668,17 +668,42 @@ func (b *rdcw) failLocked(h *dirHandle, bt *batch) *batch {
 // error. The handle itself says whether a delete is pending, so a folder
 // the user may not read the attributes of is not taken for one.
 func (b *rdcw) failDeleted(bt *batch) *batch {
+	// The queries can be slow on a network share: make them on
+	// duplicates of the handles, without b.mu, so a handle closed
+	// meanwhile is never used.
+	type cand struct {
+		root string
+		h    *dirHandle
+		dup  syscall.Handle
+	}
+	var cands []cand
+	self, _ := syscall.GetCurrentProcess()
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	for r := range bt.roots {
 		h := b.rootOf[r]
-		if h == nil || h.hk.dir != r || h.closing || !deletePending(h.h) {
+		if h == nil || h.hk.dir != r || h.closing {
 			continue
 		}
-		// failLocked clears bt.h, so process opens handles again for the
-		// batch's roots still there (attach keeps the ones that have
-		// one).
-		bt = b.failLocked(h, bt)
+		var dup syscall.Handle
+		if syscall.DuplicateHandle(self, h.h, self, &dup, 0, false, syscall.DUPLICATE_SAME_ACCESS) == nil {
+			cands = append(cands, cand{r, h, dup})
+		}
+	}
+	b.mu.Unlock()
+	for _, c := range cands {
+		pending := deletePending(c.dup)
+		syscall.CloseHandle(c.dup)
+		if !pending {
+			continue
+		}
+		b.mu.Lock()
+		if b.rootOf[c.root] == c.h && !c.h.closing {
+			// failLocked clears bt.h, so process opens handles again for
+			// the batch's roots still there (attach keeps the ones that
+			// have one).
+			bt = b.failLocked(c.h, bt)
+		}
+		b.mu.Unlock()
 	}
 	return bt
 }

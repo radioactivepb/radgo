@@ -133,7 +133,11 @@ func TestPutGetCheck(t *testing.T) {
 		nil,
 		{Name: "VEVENT"},
 		ics.New("x"),
-		func() *ics.Component { k := event("a", "x", time.Now(), ""); k.Add(&ics.Property{Name: "METHOD", Value: "REQUEST"}); return k }(),
+		func() *ics.Component {
+			k := event("a", "x", time.Now(), "")
+			k.Add(&ics.Property{Name: "METHOD", Value: "REQUEST"})
+			return k
+		}(),
 		func() *ics.Component {
 			k := event("a", "x", time.Now(), "")
 			k.AddComponent(event("b", "y", time.Now(), "").Sub("VEVENT"))

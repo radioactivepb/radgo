@@ -40,7 +40,7 @@ const (
 // custom title bar the window's top is the content's top.
 func (ww *winWindow) adjustRect(r *win32.Rect, dpi uint32) {
 	top := r.Top
-	_ = win32.AdjustWindowRectExForDpi(r, ww.style, false, 0, dpi)
+	_ = win32.AdjustWindowRectExForDpi(r, ww.style, false, ww.exStyle, dpi)
 	if ww.opts.CustomTitleBar {
 		r.Top = top
 	}

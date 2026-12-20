@@ -329,6 +329,10 @@ type winWindow struct {
 	hwnd  win32.HWND
 	style uint32
 	opts  Options
+	// exStyle is the extended style, own the owned-window state
+	// (win32owned_windows.go).
+	exStyle uint32
+	own     winOwned
 
 	// framebuffer: a DIB section selected into a memory DC
 	dib       win32.HBITMAP
@@ -375,13 +379,18 @@ type winWindow struct {
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
-	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, interval: time.Second / 60}
+	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, interval: time.Second / 60}
 	scale := float64(win32.GetDpiForSystem()) / 96
+	owner, ownerDPI := ww.ownedSetup(o)
+	if ownerDPI > 0 {
+		scale = float64(ownerDPI) / 96 // created on the owner's monitor
+	}
 	r := win32.Rect{Right: int32(scaled(o.Width, scale)), Bottom: int32(scaled(o.Height, scale))}
 	ww.adjustRect(&r, uint32(scale*96))
+	x, y := ww.ownedPlace(r.Width(), r.Height())
 	h, err := createWindow(ww, func(tok uintptr) (win32.HWND, error) {
-		return win32.CreateWindowEx(win32.WS_EX_APPWINDOW, className, o.Title, ww.style,
-			win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, r.Width(), r.Height(), 0, 0, b.inst, tok)
+		return win32.CreateWindowEx(ww.exStyle, className, o.Title, ww.style,
+			x, y, r.Width(), r.Height(), owner, 0, b.inst, tok)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("window: CreateWindowEx: %w", err)
@@ -405,6 +414,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	}
 	win32.ShowWindow(h, win32.SW_SHOWNORMAL)
 	win32.UpdateWindow(h)
+	ww.holdOwner()
 	w.width, w.height = 0, 0 // so sync reports the first size
 	ww.sync()
 	w.frameReady = true
@@ -957,6 +967,7 @@ func (ww *winWindow) close() {
 		win32.DeleteDC(ww.memDC)
 		ww.memDC = 0
 	}
+	ww.releaseOwner() // before the window goes, so the owner is activated
 	if !ww.destroyed {
 		ww.revokeDrop()
 		ww.destroyed = true

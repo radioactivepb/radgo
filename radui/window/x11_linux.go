@@ -94,6 +94,7 @@ type x11Backend struct {
 	// Popups, in the order they were opened.
 	popups   []*x11Window
 	patoms   x11PopupAtoms
+	oatoms   x11OwnedAtoms // owned windows (x11owned_linux.go)
 	argbCmap uint32
 	grabber  *x11Window // the popup holding the grab
 	ptrGrab  bool       // it holds the pointer
@@ -536,9 +537,6 @@ func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
 
 func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	c := b.c
-	if o.Owner != nil {
-		return nil, errNoOwned // not yet on this backend (#38)
-	}
 	id, err := c.NewID()
 	if err != nil {
 		return nil, err
@@ -563,7 +561,11 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if b.cmap != 0 {
 		vals = append(vals, struct{ Bit, Val uint32 }{x11.CWColormap, b.cmap})
 	}
-	if err := c.CreateWindow(id, b.scr.Root, 0, 0, uint16(clampPx(ww.pxW)), uint16(clampPx(ww.pxH)),
+	var x0, y0 int
+	if o.Owner != nil {
+		x0, y0, _ = b.ownedOrigin(o.Owner, ww.pxW, ww.pxH)
+	}
+	if err := c.CreateWindow(id, b.scr.Root, int16(x0), int16(y0), uint16(clampPx(ww.pxW)), uint16(clampPx(ww.pxH)),
 		b.visual.Depth, b.visual.ID, vals); err != nil {
 		return nil, err
 	}
@@ -586,6 +588,9 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	ww.sendSizeHints()
 	if o.CustomTitleBar {
 		ww.setNoDecorations()
+	}
+	if o.Owner != nil {
+		ww.setOwned(o.Owner, w.modal)
 	}
 	if err := c.MapWindow(id); err != nil {
 		return nil, err

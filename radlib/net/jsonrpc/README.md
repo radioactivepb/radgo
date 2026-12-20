@@ -13,7 +13,7 @@ A Conn is symmetric: both ends may send requests and notifications and both may 
 - HeaderFraming (the default): each message is preceded by a Content\-Length header block, as in the Language Server Protocol.
 - LineFraming: one message per line, as most local daemons and plugin hosts use.
 
-Conn supports calls (Call), notifications (Notify), batches in both directions (Batch, and incoming batch arrays), cancellation through ctx, and optionally a cancel notification such as LSP's "\$/cancelRequest" (Options.CancelMethod).
+Conn supports calls (Call), calls answered later (Start, which returns once the request is written), notifications (Notify), batches in both directions (Batch, and incoming batch arrays), cancellation through ctx, and optionally a cancel notification such as LSP's "\$/cancelRequest" (Options.CancelMethod).
 
 A minimal client and server over a pipe to a child process:
 
@@ -131,6 +131,7 @@ jsonrpc: method not found (code -32601)
   - [func (c \*Conn) Done() \<\-chan struct\{\}](<#Conn.Done>)
   - [func (c \*Conn) Err() error](<#Conn.Err>)
   - [func (c \*Conn) Notify(ctx context.Context, method string, params any) error](<#Conn.Notify>)
+  - [func (c \*Conn) Start(ctx context.Context, method string, params, result any) (\*Pending, error)](<#Conn.Start>)
 - [type Error](<#Error>)
   - [func (e \*Error) Error() string](<#Error.Error>)
 - [type Framing](<#Framing>)
@@ -138,6 +139,9 @@ jsonrpc: method not found (code -32601)
 - [type HandlerFunc](<#HandlerFunc>)
   - [func (f HandlerFunc) Handle(ctx context.Context, req \*Request) (any, error)](<#HandlerFunc.Handle>)
 - [type Options](<#Options>)
+- [type Pending](<#Pending>)
+  - [func (p \*Pending) Done() \<\-chan struct\{\}](<#Pending.Done>)
+  - [func (p \*Pending) Wait() error](<#Pending.Wait>)
 - [type Request](<#Request>)
   - [func (r \*Request) Conn() \*Conn](<#Request.Conn>)
   - [func (r \*Request) IsNotification() bool](<#Request.IsNotification>)
@@ -344,6 +348,19 @@ func (c *Conn) Notify(ctx context.Context, method string, params any) error
 
 Notify sends a notification. params is as for Call. It returns nil once the message is written, an error wrapping ctx.Err() if ctx is done before its write starts (also while it waits behind another write), or an error wrapping ErrClosed. Once the write has started, ctx is no longer watched; see Call for a stream that does not take the bytes.
 
+<a name="Conn.Start"></a>
+### func (\*Conn) Start
+
+```go
+func (c *Conn) Start(ctx context.Context, method string, params, result any) (*Pending, error)
+```
+
+Start sends a request and returns once it is written, without waiting for the response. Requests and notifications sent one after another from one goroutine reach the peer in that order, so a caller can send a notification and then a request that depends on it, and wait for the answer later or not at all.
+
+params and result are as for Call. result is written by the connection when the response arrives: read it only after Wait returns nil (or Done is closed).
+
+ctx governs the whole call. Start returns an error wrapping ctx.Err() when ctx is done before the write starts, and an error wrapping ErrClosed when the connection has ended. When ctx ends after the write but before the response, Wait returns an error wrapping ctx.Err() and Options.CancelMethod, if set, is sent. A write that has started blocks Start as it blocks Call.
+
 <a name="Error"></a>
 ## type Error
 
@@ -481,6 +498,35 @@ type Options struct {
     CancelMethod string
 }
 ```
+
+<a name="Pending"></a>
+## type Pending
+
+Pending is a request sent with Start that waits for its response. Its methods are safe for concurrent use.
+
+```go
+type Pending struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Pending.Done"></a>
+### func (\*Pending) Done
+
+```go
+func (p *Pending) Done() <-chan struct{}
+```
+
+Done returns a channel that is closed when Wait would not block.
+
+<a name="Pending.Wait"></a>
+### func (\*Pending) Wait
+
+```go
+func (p *Pending) Wait() error
+```
+
+Wait blocks until the response arrives, the ctx given to Start ends or the connection ends, and returns what Call would have returned: nil, the peer's \*Error, an error decoding the result, an error wrapping ctx.Err(), or an error wrapping ErrClosed. Every call returns the same error.
 
 <a name="Request"></a>
 ## type Request

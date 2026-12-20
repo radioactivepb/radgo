@@ -423,7 +423,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) CanUndo() bool](<#CodeEditor.CanUndo>)
   - [func (c \*CodeEditor) CaretRect() gfx.Rect](<#CodeEditor.CaretRect>)
   - [func (c \*CodeEditor) CloseCompletions()](<#CodeEditor.CloseCompletions>)
+  - [func (c \*CodeEditor) CloseInfo(name string)](<#CodeEditor.CloseInfo>)
   - [func (c \*CodeEditor) Complete()](<#CodeEditor.Complete>)
+  - [func (c \*CodeEditor) CompletionsShown() bool](<#CodeEditor.CompletionsShown>)
   - [func (c \*CodeEditor) Copy()](<#CodeEditor.Copy>)
   - [func (c \*CodeEditor) Cursor() window.Cursor](<#CodeEditor.Cursor>)
   - [func (c \*CodeEditor) Cut()](<#CodeEditor.Cut>)
@@ -436,11 +438,14 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) GutterMarks(set string) []GutterMark](<#CodeEditor.GutterMarks>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
+  - [func (c \*CodeEditor) InfoShown(name string) bool](<#CodeEditor.InfoShown>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
   - [func (c \*CodeEditor) Offset() gfx.Point](<#CodeEditor.Offset>)
+  - [func (c \*CodeEditor) OffsetAt(p gfx.Point) int](<#CodeEditor.OffsetAt>)
+  - [func (c \*CodeEditor) OffsetRect(off int) gfx.Rect](<#CodeEditor.OffsetRect>)
   - [func (c \*CodeEditor) OutdentLines()](<#CodeEditor.OutdentLines>)
   - [func (c \*CodeEditor) Overflows() bool](<#CodeEditor.Overflows>)
   - [func (c \*CodeEditor) Paint(p \*Painter)](<#CodeEditor.Paint>)
@@ -462,6 +467,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
   - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
   - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
+  - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool)](<#CodeEditor.ShowInfo>)
   - [func (c \*CodeEditor) Styler() TextStyler](<#CodeEditor.Styler>)
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
@@ -5906,9 +5912,9 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
-Not supported: code folding, a minimap, go to definition, hover documentation beyond tips, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
+Not supported: code folding, a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
 
@@ -5985,6 +5991,29 @@ type CodeEditor struct {
     // inserted, such as to apply a language server's additional edits
     // (an import) or resolve the item.
     OnCompleted func(item CompletionItem)
+    // OnRest, if set, is called with the offset of the character under
+    // the pointer when the pointer rests over the text for the tip delay
+    // (600 ms), such as to ask a language server for hover text and show
+    // it with ShowInfo. Not over the gutter, past the end of a line or
+    // while a button is held.
+    //
+    // Experimental: new in 0.3.
+    OnRest func(offset int)
+    // OnTyped, if set, is called after the user typed text at the caret:
+    // keys and input-method commits, not paste, drop or a program's
+    // edits. A language-server client asks for signature help on its
+    // trigger characters here.
+    //
+    // Experimental: new in 0.3.
+    OnTyped func(text string)
+    // OnTextClick, if set, sees a press of the primary button over the
+    // text, with the offset nearest the pointer and the modifiers, before
+    // the editor does; returning true consumes it. A language-server
+    // client goes to a definition on Ctrl+click (Command+click on macOS)
+    // here.
+    //
+    // Experimental: new in 0.3.
+    OnTextClick func(offset int, mods window.Mods) bool
     // contains filtered or unexported fields
 }
 ```
@@ -6116,6 +6145,17 @@ func (c *CodeEditor) CloseCompletions()
 
 CloseCompletions closes the completion list, if it shows.
 
+<a name="CodeEditor.CloseInfo"></a>
+### func (\*CodeEditor) CloseInfo
+
+```go
+func (c *CodeEditor) CloseInfo(name string)
+```
+
+CloseInfo closes the info of the given name, if it shows.
+
+Experimental: new in 0.3.
+
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
 
@@ -6124,6 +6164,17 @@ func (c *CodeEditor) Complete()
 ```
 
 Complete asks OnComplete for the completions at the caret and shows them, as Ctrl\+Space does. It does nothing without OnComplete, in a read\-only editor or with text selected.
+
+<a name="CodeEditor.CompletionsShown"></a>
+### func (\*CodeEditor) CompletionsShown
+
+```go
+func (c *CodeEditor) CompletionsShown() bool
+```
+
+CompletionsShown reports whether the completion list shows.
+
+Experimental: new in 0.3.
 
 <a name="CodeEditor.Copy"></a>
 ### func (\*CodeEditor) Copy
@@ -6286,6 +6337,17 @@ func (c *CodeEditor) IndentLines()
 
 IndentLines adds one indent level (a tab with UseTabs, else TabWidth spaces) to every non\-blank line the selection touches, as TextArea.IndentLines does.
 
+<a name="CodeEditor.InfoShown"></a>
+### func (\*CodeEditor) InfoShown
+
+```go
+func (c *CodeEditor) InfoShown(name string) bool
+```
+
+InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
+
+Experimental: new in 0.3.
+
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
 
@@ -6330,6 +6392,28 @@ func (c *CodeEditor) Offset() gfx.Point
 ```
 
 Offset returns how far the text is scrolled, in logical pixels.
+
+<a name="CodeEditor.OffsetAt"></a>
+### func (\*CodeEditor) OffsetAt
+
+```go
+func (c *CodeEditor) OffsetAt(p gfx.Point) int
+```
+
+OffsetAt returns the text offset nearest p, a point in the editor's coordinates (as PointerEvent.Pos gives them).
+
+Experimental: new in 0.3.
+
+<a name="CodeEditor.OffsetRect"></a>
+### func (\*CodeEditor) OffsetRect
+
+```go
+func (c *CodeEditor) OffsetRect(off int) gfx.Rect
+```
+
+OffsetRect returns the rectangle of the character at off, in window coordinates, one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
+
+Experimental: new in 0.3.
 
 <a name="CodeEditor.OutdentLines"></a>
 ### func (\*CodeEditor) OutdentLines
@@ -6596,7 +6680,7 @@ SetText replaces the text, puts the caret at the start, scrolls to the top and c
 func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
 ```
 
-ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), and again to replace a list the server marked incomplete.
+ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), with the offset OnComplete was given. The editor moves that offset and the item ranges through the edits made since the last ask. A client drops answers to earlier asks, and calls Complete again to replace a list the server marked incomplete.
 
 The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, or what was typed since is not a word. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. Items past the 5000th are dropped.
 
@@ -6654,6 +6738,17 @@ func (c *CodeEditor) ShowGoToLine()
 ```
 
 ShowGoToLine opens a small field at the top of the editor that asks for a line number, as the gutter shows it, or line:column; Enter goes there (GoToLine), Escape or a click elsewhere closes the field. Its name and placeholder are the Root's Strings.GoToLine and GoToLinePlaceholder. Bind it to a key or menu item of the application's (Ctrl\+G in many editors, where a FindBar does not use it for the next match). It does nothing while the editor is not in a Root or the field is already open.
+
+<a name="CodeEditor.ShowInfo"></a>
+### func (\*CodeEditor) ShowInfo
+
+```go
+func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool)
+```
+
+ShowInfo shows w in a small layer above the text at offset (below it when above is false, or where there is no room above), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (hover true), shown for the text under a resting pointer (OnRest), also closes when the pointer moves away from where it rested and does not go onto the info, and it takes pointer input (to scroll or select its text); other infos, such as a signature shown while typing, never take input. A hover info that comes after the pointer moved on (an answer from a slow server) is not shown; a caller that asks a server drops answers to an earlier OnRest itself.
+
+Experimental: new in 0.3.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7332,7 +7427,7 @@ SetQuery sets the text in the search field and refreshes the results.
 <a name="CompletionItem"></a>
 ## type CompletionItem
 
-CompletionItem is one completion offered by a CodeEditor's OnComplete or ShowCompletions. Its fields map onto a language server's CompletionItem: Label, Detail, insertText (Text), filterText (Filter) and textEdit's range (HasRange, Start and End, converted to byte offsets with Buffer().Snapshot().OffsetUnits and buffer.UTF16).
+CompletionItem is one completion offered by a CodeEditor's OnComplete or ShowCompletions. Its fields map onto a language server's CompletionItem: Label, Detail, insertText (Text), filterText (Filter) and textEdit's range (HasRange, Start and End, converted to byte offsets with buffer.UTF16 and the OffsetUnits of the Snapshot taken when OnComplete was called, as the range is in that text).
 
 ```go
 type CompletionItem struct {
@@ -7349,8 +7444,9 @@ type CompletionItem struct {
     // Label.
     Filter string
     // HasRange says the item replaces bytes [Start, End) of the text as
-    // it was when the completions were asked for, End moving on with
-    // what is typed at the caret after Complete asked. Without it, or
+    // it was when the completions were asked for. The editor moves the
+    // range through the edits made since, End moving on with what is
+    // typed at the caret after Complete asked. Without it, or
     // when the range does not hold the offset asked at, the item
     // replaces the word before the caret (letters, digits and
     // underscores).

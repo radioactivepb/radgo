@@ -50,6 +50,8 @@ type Buffer struct {
 	marks    []*Mark
 	watchers []watcher
 	nextID   int
+	editWs   []editWatcher
+	batch    []Change // changes of the edit call in progress, for editWs
 }
 
 // A Change describes one edit: Removed bytes at Off were replaced by
@@ -97,6 +99,11 @@ type step struct {
 type watcher struct {
 	id int
 	f  func(Change)
+}
+
+type editWatcher struct {
+	id int
+	f  func([]Change)
 }
 
 // New returns a buffer holding text. The buffer takes ownership of text:
@@ -315,14 +322,32 @@ func (b *Buffer) applied(cs []Change) {
 			m.adjust(c)
 		}
 	}
-	if len(b.watchers) == 0 {
+	if len(b.editWs) > 0 {
+		b.batch = append(b.batch, cs...)
+	}
+	if len(b.watchers) > 0 {
+		ws := slices.Clone(b.watchers)
+		for _, c := range cs {
+			for _, w := range ws {
+				w.f(c)
+			}
+		}
+	}
+	if b.depth == 0 {
+		b.flushEdits()
+	}
+}
+
+// flushEdits tells the edit watchers about the changes of the edit call
+// that just ended.
+func (b *Buffer) flushEdits() {
+	if len(b.batch) == 0 {
 		return
 	}
-	ws := slices.Clone(b.watchers)
-	for _, c := range cs {
-		for _, w := range ws {
-			w.f(c)
-		}
+	cs := b.batch
+	b.batch = nil
+	for _, w := range slices.Clone(b.editWs) {
+		w.f(cs)
 	}
 }
 
@@ -351,6 +376,7 @@ func (b *Buffer) EndGroup() {
 		b.push(*g)
 		b.sealed = true
 	}
+	b.flushEdits()
 }
 
 // Group runs f with a group open, so its edits form one undo step.
@@ -431,6 +457,28 @@ func (b *Buffer) Watch(f func(Change)) (cancel func()) {
 	b.watchers = append(b.watchers, watcher{id, f})
 	return func() {
 		b.watchers = slices.DeleteFunc(b.watchers, func(w watcher) bool { return w.id == id })
+	}
+}
+
+// WatchEdits registers f to be called once per edit call (Insert,
+// Delete, Replace, SetText, Apply, Undo, Redo, or the end of the
+// outermost group), with all of that call's changes in the order made,
+// each relative to the text after the ones before it, after all of them
+// are made: Snapshot then holds the text after the last. A language
+// server client uses it to send one batch of changes per edit. f must
+// not edit the buffer, and must not keep cs. The returned function
+// unregisters f.
+//
+// Experimental: new in 0.3.
+func (b *Buffer) WatchEdits(f func(cs []Change)) (cancel func()) {
+	b.nextID++
+	id := b.nextID
+	b.editWs = append(b.editWs, editWatcher{id, f})
+	return func() {
+		b.editWs = slices.DeleteFunc(b.editWs, func(w editWatcher) bool { return w.id == id })
+		if len(b.editWs) == 0 {
+			b.batch = nil
+		}
 	}
 }
 

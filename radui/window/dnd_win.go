@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf16"
 )
@@ -55,10 +56,16 @@ const (
 
 // IDataObject method slots (objidl.h).
 const (
-	dataObjRelease      = 2
-	dataObjGetData      = 3
-	dataObjQueryGetData = 5
-	dataObjSetData      = 7
+	dataObjRelease       = 2
+	dataObjGetData       = 3
+	dataObjQueryGetData  = 5
+	dataObjSetData       = 7
+	dataObjEnumFormatEtc = 8
+	enumRelease          = 2 // IEnumFORMATETC
+	enumNext             = 3
+	streamRead           = 3 // IStream (ISequentialStream::Read)
+	streamSeek           = 5
+	streamSeekSet        = 0 // STREAM_SEEK_SET
 )
 
 // comGUID is a GUID as COM lays it out.
@@ -97,6 +104,19 @@ type stgMedium struct {
 const (
 	dvAspectContent = 1
 	tymedHGlobal    = 1
+	tymedIStream    = 4
+	dataDirGet      = 1 // DATADIR_GET
+)
+
+// maxDropFormats bounds how many formats of a drag source are looked
+// at: a hostile source could list formats without end.
+const maxDropFormats = 256
+
+// A stream is read streamChunk bytes at a time, in at most
+// maxStreamReads reads: four times what a full 64 MiB stream needs.
+const (
+	streamChunk    = 64 << 10
+	maxStreamReads = 4 * maxDropMem / streamChunk
 )
 
 // hglobalFormat is the FORMATETC for a clipboard format in global memory.
@@ -378,18 +398,6 @@ func fileURIPath(uri string) (string, bool) {
 
 func isASCIILetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
 
-// dropMimes lists what a drag offers, files first.
-func dropMimes(files, text bool) []string {
-	var m []string
-	if files {
-		m = append(m, mimeURIList)
-	}
-	if text {
-		m = append(m, mimeUTF8)
-	}
-	return m
-}
-
 // dropEffect is the DROPEFFECT a target answers when the app accepted
 // the type mime ("" for nothing) and the source allows the effects in
 // allowed. The app is not told which effect it got, so it must never be
@@ -433,6 +441,21 @@ func dragAction(hr, effect uint32) DragAction {
 // dragTextMimes are the types a drag's text may come in, best first (the
 // ones widget.TextField takes).
 var dragTextMimes = []string{mimeUTF8, "text/plain", "UTF8_STRING", "TEXT", "STRING"}
+
+// dragRichTypes is the types of a drag out that go in the formats the
+// clipboard writes them as (writeFormats): all but text and
+// text/uri-list, which dragSourceData handles. Sorted, for a stable
+// order.
+func dragRichTypes(data map[string][]byte) []string {
+	var out []string
+	for m := range data {
+		if m != mimeURIList && !slices.Contains(dragTextMimes, m) && len(writeFormats(m, nil)) > 0 {
+			out = append(out, m)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // dragSourceData picks what a drag out of the app carries on Windows:
 // text for CF_UNICODETEXT, file paths for CF_HDROP, and else the first

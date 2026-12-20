@@ -24,10 +24,15 @@ import (
 // off for that App: nothing is dropped and StartDrag reports false.
 //
 // Drop target: each window (popups too) registers an IDropTarget. A drag
-// is offered as text/uri-list (CF_HDROP, files) and
-// text/plain;charset=utf-8 (CF_UNICODETEXT, or CF_TEXT from sources
-// that offer only ANSI text); a drag with neither never
-// reaches the app and shows the no-drop cursor. OLE wants the effect
+// is offered as the MIME types of the formats the source lists
+// (IDataObject::EnumFormatEtc, at most maxDropFormats), mapped through
+// the table in winformats.go: text/uri-list (CF_HDROP files, or a link),
+// text/plain;charset=utf-8, text/html, image/png, text/rtf and
+// registered formats named by a MIME type. A drag with none of them
+// never reaches the app and shows the no-drop cursor. Only the accepted
+// type is read, in Drop, from global memory or a stream, at most
+// maxDropMem bytes. An IDropTargetHelper shows the source's drag image
+// (Explorer's) over the window, as over Explorer's own. OLE wants the effect
 // from DragEnter and DragOver at once, while the app says what it takes
 // in AcceptDrop after it has seen the event, so the target pushes the
 // DropEnter or DropMove and, when the app is waiting in Poll, lets it run
@@ -40,7 +45,8 @@ import (
 //
 // Drag source: StartDrag builds a shell data object (SHCreateDataObject,
 // which takes any format through SetData) with CF_UNICODETEXT and
-// CF_HDROP from the app's text and text/uri-list. DoDragDrop runs a modal
+// CF_HDROP from the app's text and text/uri-list, and every other type
+// in the formats the clipboard writes it as (writeFormats). DoDragDrop runs a modal
 // loop until the drop, so it does not run inside StartDrag: it starts
 // when the app next waits in Poll (pump), and while it runs a timer on the
 // source window lets the app draw, as during a live resize (modalTick).
@@ -63,17 +69,10 @@ var (
 	procReleaseStgMedium    = ole32DnD.Proc("ReleaseStgMedium")
 	procCoTaskMemAlloc      = ole32DnD.Proc("CoTaskMemAlloc")
 	procCoTaskMemFree       = ole32DnD.Proc("CoTaskMemFree")
+	procCoCreateInstance    = ole32DnD.Proc("CoCreateInstance")
 	procSHCreateDataObject  = win32.NewDLL("shell32.dll").Proc("SHCreateDataObject")
 	procMultiByteToWideChar = win32.NewDLL("kernel32.dll").Proc("MultiByteToWideChar")
 	// procRegisterClipboardFormatW is in winclip_windows.go.
-)
-
-// The registered clipboard formats of a link drag (shlobj.h
-// CFSTR_INETURLW and CFSTR_INETURLA), set by oleInit; 0 when they could
-// not be registered.
-var (
-	cfURLOnce      sync.Once
-	cfURLW, cfURLA uint16
 )
 
 // registerFormat returns the clipboard format registered under name, or
@@ -221,12 +220,6 @@ func comCall(obj uintptr, slot int, args ...uintptr) uint32 {
 // drop can be used.
 func oleInit() bool {
 	initDnDCallbacks()
-	// Once per process: two Apps' UI threads run oleInit at the same
-	// time (a data race found by TestWindowsTwoAppsCreate under -race).
-	cfURLOnce.Do(func() {
-		cfURLW = registerFormat("UniformResourceLocatorW")
-		cfURLA = registerFormat("UniformResourceLocator")
-	})
 	hr, _, _ := procOleInitialize.Call(0)
 	// S_OK and S_FALSE (already initialised) both need OleUninitialize;
 	// RPC_E_CHANGED_MODE (a multithreaded apartment) and failures don't.
@@ -258,6 +251,7 @@ func (b *winBackend) oleDone() {
 	}
 	if b.ole {
 		b.ole = false
+		b.releaseDropHelper()
 		oleUninit()
 	}
 	if b.com {
@@ -276,6 +270,7 @@ type dropTarget struct {
 	mimes    []string // what it offers
 	accepted string   // what the app takes, "" for nothing
 	x, y     float64
+	helperIn bool // the drop helper was told of a drag over the window
 }
 
 // registerDrop makes the window a drop target.
@@ -305,6 +300,7 @@ func (ww *winWindow) revokeDrop() {
 	}
 	ww.drop = nil
 	t.active = false
+	t.helperLeave()
 	procRevokeDragDrop.Call(uintptr(ww.hwnd))
 	comRelease(t.obj) // OLE keeps the object alive while it still holds it
 }
@@ -354,12 +350,12 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	ww := t.ww
-	t.mimes = dropMimes(dataHas(data, win32.CF_HDROP) || dataHas(data, cfURLW) || dataHas(data, cfURLA),
-		dataHas(data, win32.CF_UNICODETEXT) || dataHas(data, win32.CF_TEXT))
+	t.mimes = dropTypes(offeredFormats(data))
 	t.accepted = ""
 	t.active = len(t.mimes) > 0
 	if !t.active {
 		*eff = dropEffectNone
+		t.helperEnter(data, x, y, *eff)
 		return hrOK
 	}
 	t.x, t.y = t.at(x, y)
@@ -375,6 +371,7 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	*eff = t.effect(*eff)
+	t.helperEnter(data, x, y, *eff)
 	return hrOK
 }
 
@@ -386,6 +383,9 @@ func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
 	t := targetOf(this)
 	if t == nil || !t.active {
 		*eff = dropEffectNone
+		if t != nil {
+			t.helperOver(x, y, *eff)
+		}
 		return hrOK
 	}
 	if nx, ny := t.at(x, y); nx != t.x || ny != t.y {
@@ -401,11 +401,17 @@ func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
 		}
 	}
 	*eff = t.effect(*eff)
+	t.helperOver(x, y, *eff)
 	return hrOK
 }
 
 func targetLeave(this uintptr) uintptr {
-	if t := targetOf(this); t != nil && t.active {
+	t := targetOf(this)
+	if t == nil {
+		return hrOK
+	}
+	t.helperLeave()
+	if t.active {
 		t.active = false
 		t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropLeave, X: t.x, Y: t.y})
 	}
@@ -420,12 +426,16 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 	t := targetOf(this)
 	if t == nil || !t.active {
 		*eff = dropEffectNone
+		if t != nil {
+			t.helperDrop(data, x, y, *eff)
+		}
 		return hrOK
 	}
 	t.x, t.y = t.at(x, y)
 	allowed := *eff
 	*eff = t.effect(allowed)
 	t.active = false
+	t.helperDrop(data, x, y, *eff)
 	ww := t.ww
 	if *eff != dropEffectNone && data != 0 {
 		if b, ok := readDrop(data, t.accepted); ok {
@@ -464,82 +474,144 @@ func dataHas(data uintptr, cf uint16) bool {
 	return comCall(data, dataObjQueryGetData, uintptr(unsafe.Pointer(&fe))) == hrOK
 }
 
-// readDrop reads the accepted type from a dropped data object. Text is
-// CF_UNICODETEXT, or CF_TEXT (ANSI code page) from sources that offer
-// only that. A text/uri-list is the files of CF_HDROP or, from a link
-// drag, the one URL of UniformResourceLocatorW (or its ANSI form).
-func readDrop(data uintptr, mime string) ([]byte, bool) {
-	if mime == mimeURIList {
-		if b, ok := readDropURL(data); ok {
-			return b, true
-		}
-		return readHGlobal(data, win32.CF_HDROP, func(mem []byte) ([]byte, bool) {
-			names, err := parseDropFiles(mem, ansiString)
-			if err != nil || len(names) == 0 {
-				return nil, false
-			}
-			list, ok := dropFilesURIList(names)
-			if !ok {
-				return nil, false
-			}
-			return []byte(list), true
-		})
+// offeredFormats lists the formats a data object offers in global
+// memory or a stream, at most maxDropFormats of them. A source whose
+// EnumFormatEtc fails, or lists nothing with a MIME type, is asked for
+// the formats of the table instead (dataHas), as some delay-rendering
+// sources answer QueryGetData for formats they do not enumerate.
+func offeredFormats(data uintptr) []winFmt {
+	if f := enumFormats(data); len(offeredTypes(f)) > 0 {
+		return f
 	}
-	if b, ok := readHGlobal(data, win32.CF_UNICODETEXT, func(mem []byte) ([]byte, bool) {
-		return dropText(utf16Text(mem))
-	}); ok {
-		return b, true
-	}
-	return readHGlobal(data, win32.CF_TEXT, func(mem []byte) ([]byte, bool) {
-		return dropText(ansiString(cString(mem)))
-	})
+	return probeFormats(data)
 }
 
-// readDropURL reads a link drag's URL as a one-line text/uri-list, when
-// the data object has no files (Explorer offers both for a .url file).
-func readDropURL(data uintptr) ([]byte, bool) {
-	if dataHas(data, win32.CF_HDROP) {
-		return nil, false
+// enumFormats lists a data object's formats with EnumFormatEtc.
+func enumFormats(data uintptr) []winFmt {
+	var enum uintptr
+	if hr := comCall(data, dataObjEnumFormatEtc, dataDirGet, uintptr(unsafe.Pointer(&enum))); int32(hr) < 0 || enum == 0 {
+		return nil
 	}
-	asURIList := func(text string) ([]byte, bool) {
-		u, ok := dropURL(text)
-		if !ok {
-			return nil, false
+	defer comCall(enum, enumRelease)
+	var out []winFmt
+	for range maxDropFormats {
+		fe := new(formatEtc)
+		var n uint32
+		if hr := comCall(enum, enumNext, 1, uintptr(unsafe.Pointer(fe)), uintptr(unsafe.Pointer(&n))); hr != hrOK || n != 1 {
+			break
 		}
-		return []byte(dropURIList([]string{u})), true
+		if fe.ptd != 0 {
+			procCoTaskMemFree.Call(fe.ptd) // the caller frees a target device
+		}
+		if fe.aspect != dvAspectContent || fe.tymed&(tymedHGlobal|tymedIStream) == 0 {
+			continue
+		}
+		out = append(out, winFmt{id: fe.cfFormat, name: clipFormatName(uint32(fe.cfFormat))})
 	}
-	if dataHas(data, cfURLW) {
-		return readHGlobal(data, cfURLW, func(mem []byte) ([]byte, bool) { return asURIList(utf16Text(mem)) })
+	return out
+}
+
+// probeFormats asks a data object for each format of the table.
+func probeFormats(data uintptr) []winFmt {
+	var out []winFmt
+	for _, m := range []string{MimeURIList, MimeText, MimeHTML, MimePNG, mimeRTF} {
+		for _, f := range readFormats(m) {
+			if id := winFormatID(f); dataHas(data, uint16(id)) {
+				out = append(out, winFmt{id: uint16(id), name: f.name})
+			}
+		}
 	}
-	if dataHas(data, cfURLA) {
-		return readHGlobal(data, cfURLA, func(mem []byte) ([]byte, bool) { return asURIList(ansiString(cString(mem))) })
+	return out
+}
+
+// readDrop reads the accepted type from a dropped data object, from the
+// first of its formats (readFormats) that the source gives and that
+// decodes.
+func readDrop(data uintptr, mime string) ([]byte, bool) {
+	for _, f := range readFormats(mime) {
+		id := winFormatID(f)
+		if id == 0 {
+			continue
+		}
+		if b, ok := readMedium(data, uint16(id), func(mem []byte) ([]byte, bool) {
+			return decodeFormat(f, mem, ansiString)
+		}); ok {
+			return b, true
+		}
 	}
 	return nil, false
 }
 
-// readHGlobal gets format cf from a data object in global memory and
-// hands the locked memory to parse.
-func readHGlobal(data uintptr, cf uint16, parse func([]byte) ([]byte, bool)) ([]byte, bool) {
+// readMedium gets format cf from a data object, in global memory or a
+// stream, and hands at most maxDropMem bytes of it to parse; a larger
+// block or stream is refused, not cut.
+func readMedium(data uintptr, cf uint16, parse func([]byte) ([]byte, bool)) ([]byte, bool) {
 	fe := hglobalFormat(cf)
+	fe.tymed = tymedHGlobal | tymedIStream
 	m := new(stgMedium)
 	if hr := comCall(data, dataObjGetData, uintptr(unsafe.Pointer(&fe)), uintptr(unsafe.Pointer(m))); int32(hr) < 0 {
 		return nil, false
 	}
 	defer procReleaseStgMedium.Call(uintptr(unsafe.Pointer(m)))
-	if m.tymed != tymedHGlobal || m.handle == 0 {
+	if m.handle == 0 {
 		return nil, false
 	}
-	h := win32.Handle(m.handle)
-	n, ok := dropMemLen(win32.GlobalSize(h))
-	if !ok {
-		return nil, false // a panic in unsafe.Slice would end the process
+	switch m.tymed {
+	case tymedIStream:
+		b, ok := readStream(m.handle)
+		if !ok {
+			return nil, false
+		}
+		return parse(b)
+	case tymedHGlobal:
+		h := win32.Handle(m.handle)
+		n, ok := dropMemLen(win32.GlobalSize(h))
+		if !ok {
+			return nil, false // a panic in unsafe.Slice would end the process
+		}
+		p, err := win32.GlobalLock(h)
+		if err != nil {
+			return nil, false
+		}
+		defer win32.GlobalUnlock(h)
+		return parse(unsafe.Slice((*byte)(p), n))
 	}
-	p, err := win32.GlobalLock(h)
-	if err != nil {
-		return nil, false
+	return nil, false
+}
+
+// readStream reads an IStream from its start to its end, and false
+// when it holds more than maxDropMem bytes, a read fails, or
+// it takes more than maxStreamReads reads (a hostile source handing
+// out a byte at a time would hold the UI thread for minutes).
+func readStream(stream uintptr) ([]byte, bool) {
+	// A data object may hand out one stream to every reader, wherever
+	// the last one left it. Seek's 64-bit offset (0) goes by value: two
+	// stack words on 386, one register elsewhere.
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		comCall(stream, streamSeek, 0, 0, streamSeekSet, 0)
+	} else {
+		comCall(stream, streamSeek, 0, streamSeekSet, 0)
 	}
-	defer win32.GlobalUnlock(h)
-	return parse(unsafe.Slice((*byte)(p), n))
+	var out []byte
+	buf := make([]byte, streamChunk)
+	for range maxStreamReads {
+		var n uint32
+		hr := comCall(stream, streamRead, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)))
+		if int32(hr) < 0 || n > uint32(len(buf)) {
+			return nil, false
+		}
+		if len(out)+int(n) > maxDropMem {
+			return nil, false
+		}
+		out = append(out, buf[:n]...)
+		if hr != hrOK || n == 0 { // S_FALSE or nothing read: the end
+			if out == nil {
+				out = []byte{} // empty, as an empty global block reads
+			}
+			return out, true
+		}
+	}
+	return nil, false
 }
 
 // ansiString decodes text in the ANSI code page (CP_ACP).
@@ -586,7 +658,8 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 		return false // DoDragDrop would drop at once
 	}
 	offer := dragSourceData(data)
-	if offer.allowed == 0 {
+	rich := dragRichTypes(data)
+	if offer.allowed == 0 && len(rich) == 0 {
 		return false
 	}
 	var obj uintptr
@@ -604,14 +677,28 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	if ok && len(offer.paths) > 0 {
 		ok = setHGlobal(obj, win32.CF_HDROP, buildDropFiles(offer.paths))
 	}
-	if ok && offer.url != "" && cfURLW != 0 {
-		ok = setHGlobal(obj, cfURLW, utf16Bytes(offer.url))
+	if ok && offer.url != "" {
+		if cf := registerFormat(fmtURLW); cf != 0 {
+			ok = setHGlobal(obj, cf, utf16Bytes(offer.url))
+		}
 	}
-	if !ok {
+	wroteRich := false
+	for _, m := range rich {
+		for _, fd := range writeFormats(m, data[m]) {
+			if cf := winFormatID(fd.f); ok && cf != 0 && setHGlobal(obj, uint16(cf), fd.data) {
+				wroteRich = true
+			}
+		}
+	}
+	allowed := offer.allowed
+	if allowed == 0 && wroteRich {
+		allowed = dropEffectCopy
+	}
+	if !ok || allowed == 0 {
 		comCall(obj, dataObjRelease)
 		return false
 	}
-	b.drag = &winDrag{ww: ww, data: obj, allowed: offer.allowed, buttons: buttons}
+	b.drag = &winDrag{ww: ww, data: obj, allowed: allowed, buttons: buttons}
 	return true
 }
 
@@ -691,3 +778,85 @@ func sourceQueryContinue(this, escape, keyState uintptr) uintptr {
 }
 
 func sourceGiveFeedback(this, effect uintptr) uintptr { return hrDragDropSDefaultCursors }
+
+// --- drop helper ---
+
+// The drop helper (IDropTargetHelper, CLSID_DragDropHelper) draws the
+// drag image a shell source such as Explorer attaches to its data
+// object over our window, as over Explorer's own. One per backend,
+// made on the first drag; without it drops work the same, with no
+// image.
+var (
+	clsidDragDropHelper  = comGUID{0x4657278A, 0x411B, 0x11D2, [8]byte{0x83, 0x9A, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0xD0}}
+	iidIDropTargetHelper = comGUID{0x4657278B, 0x411B, 0x11D2, [8]byte{0x83, 0x9A, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0xD0}}
+)
+
+// IDropTargetHelper's methods after IUnknown's.
+const (
+	helperRelease   = 2
+	helperDragEnter = 3
+	helperDragLeave = 4
+	helperDragOver  = 5
+	helperDrop      = 6
+)
+
+const clsctxInprocServer = 1
+
+// dropHelper returns the backend's drop helper, making it the first
+// time; 0 when there is none.
+func (b *winBackend) dropHelper() uintptr {
+	if !b.dropHelperTried {
+		b.dropHelperTried = true
+		var obj uintptr
+		if procCoCreateInstance.Find() == nil {
+			hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidDragDropHelper)), 0, clsctxInprocServer,
+				uintptr(unsafe.Pointer(&iidIDropTargetHelper)), uintptr(unsafe.Pointer(&obj)))
+			if int32(hr) >= 0 {
+				b.dropHelperObj = obj
+			}
+		}
+	}
+	return b.dropHelperObj
+}
+
+// releaseDropHelper releases the drop helper, before OLE is
+// uninitialised.
+func (b *winBackend) releaseDropHelper() {
+	if h := b.dropHelperObj; h != 0 {
+		b.dropHelperObj = 0
+		comCall(h, helperRelease)
+	}
+}
+
+// helperEnter tells the drop helper a drag entered the window.
+func (t *dropTarget) helperEnter(data uintptr, x, y int32, effect uint32) {
+	h := t.ww.b.dropHelper()
+	if h == 0 || data == 0 || t.helperIn {
+		return
+	}
+	pt := &win32.Point{X: x, Y: y}
+	comCall(h, helperDragEnter, uintptr(t.ww.hwnd), data, uintptr(unsafe.Pointer(pt)), uintptr(effect))
+	t.helperIn = true
+}
+
+func (t *dropTarget) helperOver(x, y int32, effect uint32) {
+	if h := t.ww.b.dropHelperObj; h != 0 && t.helperIn {
+		pt := &win32.Point{X: x, Y: y}
+		comCall(h, helperDragOver, uintptr(unsafe.Pointer(pt)), uintptr(effect))
+	}
+}
+
+func (t *dropTarget) helperLeave() {
+	if h := t.ww.b.dropHelperObj; h != 0 && t.helperIn {
+		t.helperIn = false
+		comCall(h, helperDragLeave)
+	}
+}
+
+func (t *dropTarget) helperDrop(data uintptr, x, y int32, effect uint32) {
+	if h := t.ww.b.dropHelperObj; h != 0 && t.helperIn {
+		t.helperIn = false
+		pt := &win32.Point{X: x, Y: y}
+		comCall(h, helperDrop, data, uintptr(unsafe.Pointer(pt)), uintptr(effect))
+	}
+}

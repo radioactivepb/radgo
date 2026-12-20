@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -238,5 +239,99 @@ func TestStripSnippet(t *testing.T) {
 		if got := stripSnippet(in); got != want {
 			t.Errorf("stripSnippet(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestDocumentFullSyncRequest checks that a request made at a version the
+// server never sees on its own (its change was folded into a newer whole
+// text) is moved to the newer text instead of failing.
+func TestDocumentFullSyncRequest(t *testing.T) {
+	c, s := testPair(t, strings.Replace(testCaps, `"change": 2`, `"change": 1`, 1), nil)
+	s.TrackDocs()
+	b := buffer.NewString("abc def\n")
+	d, err := c.Open(docURI, "go", b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	c.enqueue(func(*jsonrpc.Conn) { <-gate }) // hold the writer
+	b.InsertString(0, "x")                    // v2
+	ph := d.Hover(5)                          // "d" of def at v2
+	b.InsertString(0, "yy")                   // v3: folds v2 into the whole text of v3
+	s.Handle("textDocument/hover", func(_ context.Context, p json.RawMessage) (any, error) {
+		var x struct{ Position Position }
+		json.Unmarshal(p, &x)
+		if x.Position != (Position{0, 7}) {
+			return nil, fmt.Errorf("position %+v", x.Position)
+		}
+		return map[string]any{"contents": "def", "range": Range{Position{0, 7}, Position{0, 10}}}, nil
+	})
+	close(gate)
+	h, err := ph.Wait(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ph.Version() != 3 || h.Span != (Span{7, 10}) {
+		t.Fatalf("version %d span %+v", ph.Version(), h.Span)
+	}
+	syncServer(t, c)
+	if got, v := s.Text(string(docURI)); got != b.String() || v != 3 {
+		t.Fatalf("server has %q v%d", got, v)
+	}
+}
+
+// TestResolveKeepsEdit checks that a resolved item keeps the edit range
+// the list gave it, and that the caller's item is not used after the call.
+func TestResolveKeepsEdit(t *testing.T) {
+	c, s, d, _ := openDoc(t, "fmt.Pr\n", nil, nil)
+	s.Handle("textDocument/completion", func(context.Context, json.RawMessage) (any, error) {
+		return map[string]any{"items": []any{map[string]any{"label": "Println"}},
+			"itemDefaults": map[string]any{"editRange": Range{Position{0, 4}, Position{0, 6}}}}, nil
+	})
+	l, err := d.Completion(6, CompletionContext{TriggerKind: TriggerInvoked}).Wait(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := l.Items[0]
+	if !it.HasSpan || it.Span != (Span{4, 6}) {
+		t.Fatalf("item %+v", it)
+	}
+	s.Handle("completionItem/resolve", func(_ context.Context, p json.RawMessage) (any, error) {
+		var x map[string]any
+		json.Unmarshal(p, &x)
+		x["detail"] = "func(a ...any)"
+		return x, nil
+	})
+	pr := d.ResolveCompletion(&it)
+	it.Label = "changed" // the call copied the item
+	r, err := pr.Wait(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Label != "Println" || r.Detail != "func(a ...any)" || !r.HasSpan || r.Span != (Span{4, 6}) || r.Text() != "Println" {
+		t.Fatalf("resolved %+v", r)
+	}
+	_ = c
+}
+
+func TestMarkupContentForms(t *testing.T) {
+	for in, want := range map[string]string{
+		`"plain"`:                             "plain",
+		`{"kind":"markdown","value":"*m*"}`:   "*m*",
+		`{"language":"go","value":"x"}`:       "```go\nx\n```",
+		`["a",{"language":"go","value":"x"}]`: "a\n\n```go\nx\n```",
+	} {
+		var m MarkupContent
+		if err := json.Unmarshal([]byte(in), &m); err != nil || m.Value != want {
+			t.Errorf("%s: %q %v", in, m.Value, err)
+		}
+	}
+	var m MarkupContent
+	if err := json.Unmarshal([]byte(`[["a"]]`), &m); err == nil {
+		t.Error("nested list accepted")
+	}
+	deep := strings.Repeat("${1:", 100000) + "x" + strings.Repeat("}", 100000)
+	if got := stripSnippet(deep); !strings.Contains(got, "x") {
+		t.Errorf("deep snippet lost its text")
 	}
 }

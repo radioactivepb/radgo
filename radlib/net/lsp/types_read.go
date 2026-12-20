@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -27,6 +28,9 @@ func (m *MarkupContent) UnmarshalJSON(b []byte) error {
 	if json.Unmarshal(b, &list) == nil {
 		var parts []string
 		for _, x := range list {
+			if len(x) > 0 && x[0] == '[' {
+				return errors.New("lsp: a list inside a list of MarkedStrings")
+			}
 			var p MarkupContent
 			if err := p.UnmarshalJSON(x); err != nil {
 				return err
@@ -183,13 +187,18 @@ func (it *CompletionItem) Text() string {
 	return s
 }
 
+// maxSnippetDepth bounds how deep placeholders nest in a snippet; deeper
+// ones stay as written.
+const maxSnippetDepth = 16
+
 // stripSnippet removes snippet syntax: tab stops go, placeholders keep
 // their default text, choices their first choice, and \$ \} \\ escapes
 // become the plain character.
 func stripSnippet(s string) string {
 	var b strings.Builder
-	var walk func(s string, inside bool) int
-	walk = func(s string, inside bool) int {
+	var walk func(s string, depth int) int
+	walk = func(s string, depth int) int {
+		inside := depth > 0
 		i := 0
 		for i < len(s) {
 			c := s[i]
@@ -210,8 +219,8 @@ func stripSnippet(s string) string {
 					j++
 				}
 				switch {
-				case j < len(s) && s[j] == ':':
-					i = j + 1 + walk(s[j+1:], true)
+				case j < len(s) && s[j] == ':' && depth < maxSnippetDepth:
+					i = j + 1 + walk(s[j+1:], depth+1)
 				case j < len(s) && s[j] == '|':
 					end := strings.IndexByte(s[j+1:], '|')
 					if end < 0 {
@@ -237,7 +246,7 @@ func stripSnippet(s string) string {
 		}
 		return i
 	}
-	walk(s, false)
+	walk(s, 0)
 	return b.String()
 }
 

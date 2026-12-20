@@ -3,6 +3,7 @@ package widget
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -149,9 +150,7 @@ func (e *RichEditor) pasteImage(mime string, data []byte) {
 // to paste. Markdown a RichEditor copied goes in as it is; other
 // Markdown goes through safeMarkdown.
 func (e *RichEditor) pasteMarkdown(md string) bool {
-	if !ownCopy(md) {
-		md = safeMarkdown(md, e.doc.opt)
-	}
+	md = safeMarkdown(md, e.doc.opt, ownCopy(md))
 	s, d, _ := richFromMarkdown(md, e.doc.opt)
 	if s == "" && len(d.paras) == 1 {
 		return false
@@ -173,10 +172,13 @@ func ownCopy(md string) bool {
 	return md != "" && md == richCopied.md
 }
 
-// safeMarkdown returns pasted Markdown without raw HTML, and with links
-// and pictures to unsafe addresses (see safeHref) turned into their
-// text, so nothing pasted keeps them, kept source included.
-func safeMarkdown(md string, opt *markdown.Options) string {
+// safeMarkdown returns pasted Markdown without raw HTML, with links to
+// unsafe addresses (see safeHref) and pictures from other than http,
+// https or a relative path (safeImageSrc) turned into their text, so
+// nothing pasted keeps them, kept source included. Markdown a
+// RichEditor copied (own) keeps its raw HTML and links to other
+// schemes (an app's own), losing only scripts, data and files.
+func safeMarkdown(md string, opt *markdown.Options, own bool) string {
 	doc := markdown.Parse([]byte(cleanInput(md)), opt)
 	var walk func(n *markdown.Node)
 	walk = func(n *markdown.Node) {
@@ -184,9 +186,13 @@ func safeMarkdown(md string, opt *markdown.Options) string {
 			next := c.Next
 			switch c.Kind {
 			case markdown.HTMLBlock, markdown.HTMLInline:
-				c.Unlink()
+				if !own {
+					c.Unlink()
+				}
 			case markdown.Link, markdown.Image:
-				if !safeHref(c.Destination) && !(c.Kind == markdown.Link && c.Destination == "") {
+				ok := c.Kind == markdown.Link && (c.Destination == "" || safeHref(c.Destination) || own && !badScheme(c.Destination)) ||
+					c.Kind == markdown.Image && safeImageSrc(c.Destination)
+				if !ok {
 					walk(c)
 					for k := c.FirstChild; k != nil; {
 						kn := k.Next
@@ -286,7 +292,7 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 		for _, r := range runs {
 			r.start += at
 			r.end += at
-			e.doc.addRun(r)
+			e.doc.runs = append(e.doc.runs, r) // normalize sorts them in
 		}
 		p0 := richParaOf(t, at)
 		for k, f := range paras {
@@ -429,6 +435,45 @@ func (e *RichEditor) applyLink(a, b int, old, label, addr string, fixed bool) {
 	}
 	e.Select(a, b)
 	e.SetLink(target)
+}
+
+// badScheme reports a link to a script, data or a local file.
+func badScheme(h string) bool {
+	u, err := url.Parse(strings.TrimSpace(h))
+	if err != nil {
+		return true
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "javascript", "vbscript", "data", "file":
+		return true
+	}
+	return false
+}
+
+// safeImageSrc reports a pasted picture source a loader may be given
+// without asking: http or https, or a path relative to the document
+// that does not climb out of it (no leading '/' or '\\', no "..", no
+// drive letter).
+func safeImageSrc(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || s == "" || strings.ContainsAny(s, "\\") {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		return u.Host != ""
+	case "":
+		if strings.HasPrefix(s, "/") || u.Host != "" {
+			return false
+		}
+		for _, seg := range strings.Split(u.Path, "/") {
+			if seg == ".." {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // pruneAll drops emphasis and paragraphs left empty anywhere in n.

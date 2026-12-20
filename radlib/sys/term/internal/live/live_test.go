@@ -83,3 +83,26 @@ func TestRegionResizeReflow(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeCut(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want int
+	}{
+		{"abc", 3},
+		{"abc\xc3", 3},
+		{"abc\xe6\x97", 3},
+		{"ab\x1b[3", 2},
+		{"ab\x1b[31mcd", 9},
+		{"ab\x1b", 2},
+		{"ab\x1b]8;;https://example.com/" + strings.Repeat("p", 100), 2},
+		{"ab\x1b]8;;u\x1b\\cd", 12},
+		{"ab\x1b]0;t\x1b", 2},
+		{"ab\x1b]0;t\x07cd", 10},
+		{"\x1b[", 2}, // nothing safe: cut anyway
+	} {
+		if got := SafeCut([]byte(tc.in)); got != tc.want {
+			t.Errorf("SafeCut(%q) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}

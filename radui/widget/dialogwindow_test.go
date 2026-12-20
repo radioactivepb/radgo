@@ -258,8 +258,22 @@ func TestDialogWindowReviewCases(t *testing.T) {
 	if cancelled != 1 || d.child != nil {
 		t.Errorf("Escape with a toast showing: cancelled %d, still showing %v", cancelled, d.child != nil)
 	}
+	if ran {
+		t.Error("a function posted to the dialog's Root ran inside the handler that closed it")
+	}
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
 	if !ran {
-		t.Error("a function posted to the dialog's Root did not run when it closed")
+		t.Error("a function posted to the dialog's Root did not run after it closed")
+	}
+	// Posted after it closed: a loop of the app's own hands the wake to
+	// Step, which runs it.
+	late := false
+	c.Post(func() { late = true })
+	r.Step(retiredWake{c})
+	if !late {
+		t.Error("a function posted to a closed dialog's Root did not run on its retiredWake")
 	}
 	if c.acc != nil {
 		t.Error("the closed dialog's Root is still in the Access")

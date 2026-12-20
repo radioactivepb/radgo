@@ -39,6 +39,23 @@ func readUntil(t *testing.T, c *Conn, what string, ok func(*Message) bool) *Mess
 	}
 }
 
+// addMatch adds rule on c and waits until the bus has it. AddMatch
+// expects no reply, so it returns before the bus has read it; a round
+// trip on the same connection makes sure it has. Without it a signal
+// sent at once from another connection can reach the bus first and be
+// dropped: TestValuesOverBus timed out that way on the macOS runner.
+func addMatch(t *testing.T, c *Conn, rule string) {
+	t.Helper()
+	if err := c.AddMatch(rule); err != nil {
+		t.Fatal(err)
+	}
+	ping, err := c.Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetId", "", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, c, "GetId", func(m *Message) bool { return m.ReplySerial == ping })
+}
+
 func dial(t *testing.T) *Conn {
 	t.Helper()
 	c, err := Dial()
@@ -230,12 +247,7 @@ func TestCallReplySignal(t *testing.T) {
 	}
 
 	// Signals arrive once matched, with their arguments.
-	if err := client.AddMatch("type='signal',interface='" + iface + "'"); err != nil {
-		t.Fatal(err)
-	}
-	// AddMatch has no reply; a round trip makes sure the bus has it.
-	ping, _ := client.Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetId", "", nil, false)
-	readUntil(t, client, "GetId", func(m *Message) bool { return m.ReplySerial == ping })
+	addMatch(t, client, "type='signal',interface='"+iface+"'")
 	if err := server.Emit(path, iface, "Changed", "si", func(m *Msg) { m.Str("key"); m.U32(uint32(0xffffffff)) }); err != nil {
 		t.Fatal(err)
 	}

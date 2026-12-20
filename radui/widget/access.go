@@ -120,6 +120,9 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	if r.winFocus {
 		win.States |= a11y.Active
 	}
+	if r.dlg != nil {
+		win.States |= a11y.Modal // a dialog window: served as a dialog
+	}
 	t.Nodes[win.ID] = win
 	r.accChanged = append(r.accChanged, win.ID)
 	view := r.windowRect()

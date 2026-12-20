@@ -154,7 +154,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 				}
 				continue
 			}
-			if r := s.byWin[w.Toplevel()]; r != nil { // popups belong to their window's root
+			if r := s.rootOf(w); r != nil { // popups and dialog windows belong to their window's root
 				if e, ok := ev.(window.FocusEvent); ok && e.Focused && e.Window == w {
 					s.active = r
 				}
@@ -231,23 +231,37 @@ func (r *Root) Step(ev window.Event) error {
 		if r.acc != nil {
 			r.acc.sync(r)
 		}
-		return nil
+		if r.hostClosed() {
+			r.closeDialogRoots()
+		}
+		return r.stepDialogRoots()
 	}
 	switch e := ev.(type) {
-	case wakeEvent, accessReady, retiredWake:
+	case retiredWake:
+		// Run handles these itself; a loop of the app's own hands them
+		// to Step: a closed dialog window's Root has no Step(nil) left.
+		e.r.frameClosed()
+		return nil
+	case wakeEvent, accessReady:
 		return nil // only wakes the loop; Step(nil) does the work
 	case accessRefresh:
 		if e.a == r.acc {
 			r.accSent = 0 // someone new listens: send the whole tree
 		}
+		r.stepDialogEvent(ev)
 		return nil
 	case accessRequest:
 		if e.a == r.acc && r.acc != nil && e.r.Window == r.accessWin {
 			r.HandleAccess(e.r)
+		} else {
+			r.stepDialogEvent(ev)
 		}
 		return nil
 	}
 	if t := ev.Target(); t != nil {
+		if c := r.dialogRootFor(t); c != nil {
+			return c.Step(ev) // a dialog window's (dialogwindow.go)
+		}
 		w, ok := r.host.(*window.Window)
 		if ok && t.Toplevel() != w {
 			return nil // another window's

@@ -251,6 +251,18 @@ func (s *rootSet) endIfQuitAsked() {
 	s.quit = true
 }
 
+// rootOf returns the Root of w's top-level window or, for a window no
+// Root owns (a dialog window), of the nearest window in its Owner chain
+// that one does.
+func (s *rootSet) rootOf(w *window.Window) *Root {
+	for o := w.Toplevel(); o != nil; o = o.Owner() {
+		if r := s.byWin[o]; r != nil {
+			return r
+		}
+	}
+	return nil
+}
+
 func newRootSet(roots []*Root) *rootSet {
 	s := &rootSet{byWin: map[*window.Window]*Root{}}
 	for _, r := range roots {

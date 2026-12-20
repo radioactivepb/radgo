@@ -262,6 +262,9 @@ func names(o *opts, ns []string) string {
 
 func flagRow(o *opts, g *flagGroup) row {
 	typ, usage := flag.UnquoteUsage(g.f)
+	if c, ok := origin(g.f).Value.(*Choice); ok && typ == "value" {
+		typ = strings.Join(c.choices, "|")
+	}
 	left := names(o, g.names)
 	if typ != "" {
 		left += " " + typ

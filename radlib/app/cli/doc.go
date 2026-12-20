@@ -73,6 +73,16 @@
 // Exec, 2 for a usage error, 130 when the program was interrupted
 // (SIGINT, Ctrl+C), on every system.
 //
+// # Shell completion
+//
+// [Script] writes a completion script for bash, zsh, fish or PowerShell,
+// and [CompletionCommand] is a ready "completion <shell>" command that
+// prints it. The scripts call the program back on each Tab as
+// "<name> __complete <words...> <current word>", which [Run] answers from
+// the tree through [Complete]: command names, flag names, flag values
+// from a value's [Completer] (such as [Choice]), and positional arguments
+// from [Command].Complete. Exec is never run for completion.
+//
 // # REPLs
 //
 // [Split] cuts a line into words with shell-like quoting, so a loop of
@@ -81,6 +91,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (radgo #16). Shell completion is not written
-// yet. Help output may change.
+// Experimental: new in 0.3 (radgo #16). The completion scripts were run
+// on Linux with bash 5.2, zsh 5.9 (with stub completion functions),
+// fish 3.7 and PowerShell 7.4; bash 3.2, Windows PowerShell 5.1 and the
+// shells on macOS and Windows are untested. Help output may change.
 package cli

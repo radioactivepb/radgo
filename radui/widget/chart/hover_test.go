@@ -223,6 +223,24 @@ func TestLineChartRehoverQuiet(t *testing.T) {
 	if calls-n > 2 {
 		t.Errorf("OnHover called %d times after one append", calls-n)
 	}
+
+	// A full series drops its oldest point: the same x has a new index,
+	// and OnHover hears of it.
+	f := NewSeries("F", &SeriesOptions{Capacity: 5})
+	for i := range 5 {
+		f.Append(float64(i), 1)
+	}
+	c2 := NewLineChart(f)
+	var got *Hover
+	c2.OnHover = func(hv *Hover) { got = hv }
+	h2 := harness(t, c2, 400, 240, widget.Light, 1)
+	h2.Find(a11y.RoleImage, "").Focus()
+	h2.Press(window.KeyEnd, 0)
+	f.Append(5, 1)
+	h2.Frame()
+	if got == nil || got.X != 4 || got.Points[0].Index != 3 {
+		t.Errorf("after the oldest point went: %+v", got)
+	}
 }
 
 // A chart that leaves its tree with a hover and comes back has none.

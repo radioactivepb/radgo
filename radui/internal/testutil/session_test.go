@@ -354,8 +354,10 @@ func moduleRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for {
+		// One module holds radlib and radui: the scan covers only this
+		// package's own subtree, radui/.
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
+			return filepath.Join(dir, "radui")
 		}
 		up := filepath.Dir(dir)
 		if up == dir {

@@ -158,6 +158,13 @@ func TestWinFormatRoundTrip(t *testing.T) {
 	if writeFormats("", []byte("x")) != nil || readFormats("a\x00b") != nil {
 		t.Error("an impossible name got formats")
 	}
+	// The table's own names get no raw copy: it would replace the
+	// converted data under the same format.
+	for _, n := range []string{fmtHTML, fmtPNG, fmtRTF, fmtURLW, fmtURLA} {
+		if writeFormats(n, []byte("x")) != nil || readFormats(n) != nil {
+			t.Errorf("%q got raw formats", n)
+		}
+	}
 	if !mimeShaped("text/html; charset=utf-8") || mimeShaped("text /html") || mimeShaped("text/html;\x01") {
 		t.Error("mimeShaped and parameters")
 	}

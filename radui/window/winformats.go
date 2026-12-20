@@ -124,8 +124,14 @@ func mimeShaped(name string) bool {
 
 // clipName reports whether name can be a registered format's name for
 // the clipboard, which takes any type an app names (as it did before
-// the table), MIME-shaped or not ("Csv", "XML Spreadsheet").
+// the table), MIME-shaped or not ("Csv", "XML Spreadsheet"). The
+// table's own format names are refused: those formats are written only
+// with the table's conversions.
 func clipName(name string) bool {
+	switch name {
+	case fmtHTML, fmtPNG, fmtRTF, fmtURLW, fmtURLA:
+		return false
+	}
 	return name != "" && len(name) <= maxClipboardMime && !strings.ContainsAny(name, "\x00\r\n")
 }
 

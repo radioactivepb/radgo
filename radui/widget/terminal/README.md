@@ -370,7 +370,7 @@ ThemeChanged follows the theme's colours and fonts.
 func (o *Output) Write(p []byte) (int, error)
 ```
 
-Write feeds p to the screen at once. It is for the UI goroutine; from another goroutine use Writer. It never fails.
+Write feeds p to the screen: at once, or after the output from writers the screen has taken but not yet shown, so it keeps its place after that. It is for the UI goroutine; from another goroutine use Writer. It never fails.
 
 <a name="Output.WriteString"></a>
 ### func (\*Output) WriteString
@@ -438,7 +438,9 @@ type View struct {
     // it or exited (EOF, or EIO from a pty), or Close was called. err is
     // the error that ended it, nil for a normal end; after Start it is
     // the error from the command's Wait (an *exec.ExitError for a
-    // non-zero exit).
+    // non-zero exit). The View has closed the stream by then. After
+    // Start, the program's exit ends the stream within a moment even
+    // when a process it left running keeps the terminal open.
     OnExit func(err error)
     // OnClipboard is called when the program asks to set the clipboard
     // or the primary selection (OSC 52). Return true to allow it. Nil

@@ -33,6 +33,8 @@ func (h *hookScroll) SetOffset(y float64) bool {
 	return h.s.setOffset(gfx.Point{Y: y})
 }
 
+func (h *hookScroll) Move(y float64) bool { return h.s.setOffset(gfx.Point{Y: y}) }
+
 func (h *hookScroll) ScrollBy(dy float64, smooth bool) bool {
 	return h.s.scrollBy(gfx.Point{Y: dy}, smooth)
 }

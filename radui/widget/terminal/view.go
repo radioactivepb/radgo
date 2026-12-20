@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/sys/pty"
@@ -72,7 +73,9 @@ type View struct {
 	// it or exited (EOF, or EIO from a pty), or Close was called. err is
 	// the error that ended it, nil for a normal end; after Start it is
 	// the error from the command's Wait (an *exec.ExitError for a
-	// non-zero exit).
+	// non-zero exit). The View has closed the stream by then. After
+	// Start, the program's exit ends the stream within a moment even
+	// when a process it left running keeps the terminal open.
 	OnExit func(err error)
 	// OnClipboard is called when the program asks to set the clipboard
 	// or the primary selection (OSC 52). Return true to allow it. Nil
@@ -102,7 +105,13 @@ type View struct {
 	// Ctrl+Alt, and then the character is what the user typed.
 	altGr []byte
 	// exitAt is set (UnixNano) once a started program has exited.
-	exitAt   atomic.Int64
+	exitAt  atomic.Int64
+	blocked time.Duration // reader time spent waiting on the screen after exitAt
+	closed  bool          // the stream is closed (UI goroutine)
+	// kitty is a printable key press held under kitty's "all keys as
+	// escapes" until its TextEvent says what the layout typed.
+	kitty    *keys.Key
+	kittyFlg uint8
 	lastCell [2]int // the last cell a motion report was sent for
 }
 
@@ -175,7 +184,11 @@ func (v *View) connect(rw io.ReadWriteCloser) {
 			err := v.cmd.Wait()
 			v.exitAt.Store(time.Now().UnixNano())
 			v.waited <- err
-			v.graceDeadline()
+			if runtime.GOOS != "windows" {
+				if f, ok := rw.(*os.File); ok {
+					f.SetReadDeadline(time.Now().Add(exitGrace))
+				}
+			}
 		}()
 	}
 	go v.read()
@@ -186,11 +199,12 @@ func (v *View) connect(rw io.ReadWriteCloser) {
 // output does not count. Windows needs none: ConPTY ends the stream when
 // the program exits.
 func (v *View) graceDeadline() {
-	if runtime.GOOS == "windows" || v.exitAt.Load() == 0 {
+	at := v.exitAt.Load()
+	if runtime.GOOS == "windows" || at == 0 {
 		return
 	}
 	if f, ok := v.rw.(*os.File); ok {
-		f.SetReadDeadline(time.Now().Add(exitGrace))
+		f.SetReadDeadline(time.Unix(0, at).Add(exitGrace + v.blocked))
 	}
 }
 
@@ -204,7 +218,12 @@ func (v *View) read() {
 		v.graceDeadline()
 		n, err = v.rw.Read(buf)
 		if n > 0 {
-			if _, ok := v.q.put(buf[:n], func() bool { return v.ended }); !ok {
+			t0 := time.Now()
+			_, ok := v.q.put(buf[:n], func() bool { return v.ended })
+			if v.exitAt.Load() != 0 {
+				v.blocked += time.Since(t0)
+			}
+			if !ok {
 				break
 			}
 		}
@@ -231,6 +250,10 @@ func (v *View) exited(err error) {
 	}
 	v.exitd = true
 	v.out.close()
+	if !v.closed {
+		v.closed = true
+		v.rw.Close() // the reader is done; free the pty
+	}
 	if v.OnExit != nil {
 		v.OnExit(err)
 	}
@@ -240,9 +263,10 @@ func (v *View) exited(err error) {
 // follows once the reader has stopped. It returns the error from closing
 // the stream.
 func (v *View) Close() error {
-	if v.rw == nil {
+	if v.rw == nil || v.closed {
 		return nil
 	}
+	v.closed = true
 	v.q.mu.Lock()
 	v.ended = true
 	v.q.mu.Unlock()
@@ -469,6 +493,10 @@ func (v *View) Event(e widget.Event) bool {
 			return true
 		}
 		v.altGr = nil // AltGr typed a character: send that
+		if v.kitty != nil {
+			v.flushKitty(e.Text)
+			return true
+		}
 		if e.Text == "" {
 			return false
 		}
@@ -500,6 +528,26 @@ func isModKey(k window.Key) bool {
 	return false
 }
 
+// flushKitty sends a held kitty key press with the text the layout
+// typed (text, "" when no TextEvent came), and its code from that text
+// when it is one character.
+func (v *View) flushKitty(text string) {
+	k := v.kitty
+	if k == nil {
+		return
+	}
+	v.kitty = nil
+	if text != "" {
+		k.Text = text
+		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError {
+			k.Code = unicode.ToLower(r)
+		}
+	}
+	if b, ok := keys.EncodeKitty(*k, v.kittyFlg); ok {
+		v.Send(b)
+	}
+}
+
 // flushAltGr sends a Ctrl+Alt key that typed no character after all.
 func (v *View) flushAltGr() {
 	if v.altGr != nil {
@@ -512,6 +560,7 @@ func (v *View) flushAltGr() {
 // key handles a key press.
 func (v *View) key(e *widget.KeyEvent) bool {
 	v.flushAltGr()
+	v.flushKitty("")
 	v.dropText = false
 	if isModKey(e.Key) {
 		v.c.hoverFromRoot()
@@ -541,7 +590,26 @@ func (v *View) key(e *widget.KeyEvent) bool {
 	case isMac && e.Mods.Has(window.ModSuper):
 		return false // the app's shortcuts
 	}
-	out, drop := encodeKey(e, v.c.scr.Modes(), isMac && e.Mods.Has(window.ModAlt))
+	m := v.c.scr.Modes()
+	if code := evdevOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && typesText(code) &&
+		!e.Mods.Has(window.ModCtrl) && !(e.Mods.Has(window.ModAlt) && !isMac) && !e.Mods.Has(window.ModSuper) {
+		// The layout's character comes with the TextEvent: hold the
+		// press until then (or until the key's release).
+		mods := keyMods(e.Mods)
+		if isMac {
+			mods.Alt = false
+		}
+		k := keys.KittyKey(code, mods)
+		k.Shifted, k.Base = 0, 0
+		if e.Repeat {
+			k.Event = keys.Repeat
+		}
+		v.kitty, v.kittyFlg = &k, m.KeyFlags
+		v.input()
+		v.c.clearSel()
+		return true
+	}
+	out, drop := encodeKey(e, m, isMac && e.Mods.Has(window.ModAlt))
 	if out == nil && !drop {
 		// Plain typing comes as a TextEvent; anything else sends
 		// nothing but is still the program's key.
@@ -561,6 +629,7 @@ func (v *View) key(e *widget.KeyEvent) bool {
 // keyRelease sends releases when the kitty protocol asked for them.
 func (v *View) keyRelease(e *widget.KeyEvent) bool {
 	v.flushAltGr()
+	v.flushKitty("")
 	m := v.c.scr.Modes()
 	if m.KeyFlags&vt.KeyEventTypes == 0 {
 		return false

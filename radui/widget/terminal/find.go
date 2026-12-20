@@ -209,15 +209,21 @@ func (c *core) updateMarks() {
 	fm.ok, fm.ver, fm.at = true, c.ver, time.Now()
 	fm.spans = fm.spans[:0]
 	m := c.textMap()
-	for _, loc := range fm.re.FindAllIndex(m.text, maxMarks) {
-		if loc[0] == loc[1] {
-			continue
+	// Line by line, as the FindBar matches, so ^ and $ mean the same.
+	f := finder{c: c}
+	f.Lines(0, func(ls int, line []byte) bool {
+		for _, loc := range fm.re.FindAllIndex(line, -1) {
+			if loc[0] == loc[1] {
+				continue
+			}
+			a, b := ls+loc[0], ls+loc[1]
+			fm.spans = append(fm.spans, markSpan{
+				a: c.posAt(m, a), b: c.posAt(m, b),
+				cur: a == fm.cur[0] && b == fm.cur[1],
+			})
 		}
-		fm.spans = append(fm.spans, markSpan{
-			a: c.posAt(m, loc[0]), b: c.posAt(m, loc[1]),
-			cur: loc[0] == fm.cur[0] && loc[1] == fm.cur[1],
-		})
-	}
+		return len(fm.spans) < maxMarks
+	})
 }
 
 // finder is the FindBar's view of a terminal widget.

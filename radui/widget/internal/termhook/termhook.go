@@ -63,6 +63,10 @@ type ScrollBar interface {
 	// reports whether it moved. It repaints the owner and ends a wheel
 	// glide there.
 	SetOffset(y float64) bool
+	// Move moves to y like SetOffset, but leaves a running wheel glide
+	// heading where it was: for an owner keeping its view in step with
+	// its content.
+	Move(y float64) bool
 	// ScrollBy scrolls by dy, gliding when smooth.
 	ScrollBy(dy float64, smooth bool) bool
 	// Event handles a *widget.PointerEvent in the owner's coordinates:

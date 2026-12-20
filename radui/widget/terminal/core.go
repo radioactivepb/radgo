@@ -305,12 +305,12 @@ func (c *core) syncBar() {
 		// Not following stays put even at the end (a scroll lock);
 		// the user scrolling to the end follows again.
 		off := math.Min(float64(c.top.Line-first)*c.ch+c.frac, c.bar.Max())
-		c.bar.SetOffset(off)
+		c.bar.Move(off)
 		c.top = vt.Pos{Line: first + int64(math.Floor(off/c.ch+1e-6))}
 		c.frac = off - float64(c.top.Line-first)*c.ch
 		return
 	}
-	c.bar.SetOffset(c.bar.Max())
+	c.bar.Move(c.bar.Max())
 	c.frac = 0
 }
 
@@ -383,7 +383,9 @@ func (c *core) wheel(e *widget.PointerEvent) bool {
 	if e.Scroll.Y > 0 && c.bar.Offset() >= c.bar.Max()-0.5 {
 		c.setFollow(true)
 	}
-	return c.bar.Event(e)
+	v := *e
+	v.Mods &^= window.ModShift // the bar would scroll sideways
+	return c.bar.Event(&v)
 }
 
 // write feeds p to the screen at once.
@@ -580,6 +582,9 @@ func (c *core) pointer(e *widget.PointerEvent) bool {
 			return true
 		}
 	}
+	if e.Kind == widget.PointerScroll {
+		return c.wheel(e)
+	}
 	if c.bar.Event(e) {
 		return true
 	}
@@ -588,8 +593,6 @@ func (c *core) pointer(e *widget.PointerEvent) bool {
 		c.setHover(e.Pos, e.Mods)
 	case widget.PointerLeave:
 		c.setHover(e.Pos, 0)
-	case widget.PointerScroll:
-		return false
 	case widget.PointerDown:
 		if e.Button != window.ButtonLeft {
 			return false

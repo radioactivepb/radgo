@@ -57,10 +57,16 @@ func onlcr(p []byte) []byte {
 	return bytes.ReplaceAll(p, []byte{'\n'}, []byte{'\r', '\n'})
 }
 
-// Write feeds p to the screen at once. It is for the UI goroutine;
-// from another goroutine use Writer. It never fails.
+// Write feeds p to the screen: at once, or after the output from
+// writers the screen has taken but not yet shown, so it keeps its place
+// after that. It is for the UI goroutine; from another goroutine use
+// Writer. It never fails.
 func (o *Output) Write(p []byte) (int, error) {
-	o.c.write(onlcr(p))
+	if len(o.c.queue) > 0 {
+		o.c.enqueue(onlcr(bytes.Clone(p)), nil)
+	} else {
+		o.c.write(onlcr(p))
+	}
 	return len(p), nil
 }
 
@@ -118,7 +124,7 @@ func (o *Output) ThemeChanged() { o.c.metrics() }
 // writers is shown after it.
 func (o *Output) Clear() {
 	o.c.clearSel()
-	o.c.write([]byte("\x1b[0m\x1b[H\x1b[2J\x1b[3J"))
+	o.Write([]byte("\x1b[0m\x1b[H\x1b[2J\x1b[3J"))
 	o.c.setFollow(true)
 }
 

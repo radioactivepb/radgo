@@ -94,6 +94,9 @@ func (b *Binding) references(off int) {
 
 // rename asks for a new name for the symbol at off and renames it.
 func (b *Binding) rename(off int) {
+	// off is in this version's text; the answer's version may be newer
+	// (Pending.Version), so off is mapped from this one.
+	asked := b.doc.Version()
 	p := b.doc.PrepareRename(off)
 	wait(b, p, func(pr *lsp.PrepareRename, err error) {
 		if err != nil {
@@ -105,7 +108,7 @@ func (b *Binding) rename(off int) {
 			return
 		}
 		snap := b.ed.Buffer().Snapshot()
-		at, ok := b.doc.MapOffset(p.Version(), off, buffer.Before)
+		at, ok := b.doc.MapOffset(asked, off, buffer.Before)
 		if !ok {
 			return
 		}

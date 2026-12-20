@@ -475,10 +475,19 @@ func errText(err error) string {
 
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(s, "\n")
-	if len(s) > 300 {
-		s = s[:300] + "…"
+	return cutText(s, 300)
+}
+
+// cutText cuts s to at most n bytes and adds "…" when it was longer.
+// The cut is at a rune start, so no UTF-8 character is split.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
 }
 
 func wordText(s string) bool {

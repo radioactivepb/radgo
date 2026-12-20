@@ -36,6 +36,7 @@ type editState struct {
 type carry struct {
 	queried  bool         // the width model query was done
 	turnOn   bool         // the editor turns mode 2027 on while reading
+	state    int          // the terminal's mode 2027 answer, 0 if none yet
 	leftover []byte       // input read but not yet decoded
 	dec      keys.Decoder // holds a partial sequence
 	queue    []keys.Input // keys decoded but not yet used
@@ -167,6 +168,10 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		e.carry.leftover = <-readDone
 		e.mu.Lock()
 		e.reading = false
+		if t := e.partial.Take(); t != nil {
+			// The line is done: held Writer text goes below it.
+			e.region.WriteAbove(t)
+		}
 		mode := "\x1b[?2004l"
 		if e.carry.turnOn {
 			mode += "\x1b[?2027l"
@@ -279,13 +284,11 @@ func (e *Editor) endWith(ctx context.Context, err error) (string, error) {
 // mode, without e.mu. Input that is not an answer goes to emit. It
 // returns the width model to use.
 func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(keys.Input)) ansi.Model {
-	e.carry.queried = true
 	e.mu.Lock()
 	io.WriteString(e.out, "\x1b[?2027$p\x1b[c")
 	e.mu.Unlock()
 	deadline := time.Now().Add(queryWait)
 	gotDA := false
-	state := 0
 	buf := make([]byte, 256)
 	for !gotDA {
 		qctx, cancel := context.WithDeadline(ctx, deadline)
@@ -296,7 +299,7 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 			case in.Reply == nil:
 				emit(in)
 			case strings.HasPrefix(r, "\x1b[?2027;") && strings.HasSuffix(r, "$y"):
-				state = int(r[len("\x1b[?2027;")] - '0')
+				e.carry.state = int(r[len("\x1b[?2027;")] - '0')
 			case strings.HasPrefix(r, "\x1b[?") && strings.HasSuffix(r, "c"):
 				gotDA = true
 			}
@@ -305,7 +308,12 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 			break
 		}
 	}
-	switch state {
+	// Done when DA1 came or queryWait passed. When ctx ended first (or
+	// Close), the next ReadLine asks again; answers that come late are
+	// replies, which no key handles. A 2027 answer is kept in carry: the
+	// DA1 that ends the next query may be this one's, come late.
+	e.carry.queried = gotDA || ctx.Err() == nil
+	switch e.carry.state {
 	case 1, 3:
 		return ansi.Clusters
 	case 2:
@@ -461,7 +469,16 @@ func (e *Editor) specialKey(in keys.Input) (string, bool, error) {
 	word := in.Mods.Ctrl || in.Mods.Alt
 	switch in.Key {
 	case keys.KeyEnter, keys.KeyKPEnter:
-		if in.Mods.Alt || in.Mods.Shift || e.opt.NeedMore != nil && e.opt.NeedMore(b.text) {
+		more := in.Mods.Alt || in.Mods.Shift
+		if !more && e.opt.NeedMore != nil {
+			// Not under e.mu, as in complete: NeedMore may use Writer
+			// and SetPrompt. Only this goroutine changes the buffer.
+			text := b.text
+			e.mu.Unlock()
+			more = e.opt.NeedMore(text)
+			e.mu.Lock()
+		}
+		if more {
 			e.insert("\n", false)
 			return "", false, nil
 		}

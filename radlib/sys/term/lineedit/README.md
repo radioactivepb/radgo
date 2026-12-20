@@ -28,7 +28,7 @@ Text that is wider than the terminal wraps. [Options.NeedMore] lets a REPL ask f
 
 ### Output while reading
 
-[Editor.Writer](<#Editor.Writer>) gives a writer whose output appears above the prompt while ReadLine runs, and goes straight to the output otherwise. Use it for log lines from other goroutines.
+[Editor.Writer](<#Editor.Writer>) gives a writer whose output appears above the prompt while ReadLine runs, and goes straight to the output otherwise. Use it for log lines from other goroutines. While ReadLine runs it shows whole lines, as [git.radon.win/radon/radgo/radlib/sys/term/progress](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/sys/term/progress/>) does: text without a line break waits for one (or for ReadLine to end, or 4 KiB), so a line written in pieces stays one line.
 
 ### Width model
 
@@ -263,7 +263,7 @@ SetPrompt changes the prompt; a running ReadLine shows it at once.
 func (e *Editor) Writer() io.Writer
 ```
 
-Writer returns a writer whose output appears above the prompt while ReadLine runs, and goes straight to the terminal otherwise. It is safe for concurrent use; give it to loggers and background tasks.
+Writer returns a writer whose output appears above the prompt while ReadLine runs, and goes straight to the terminal otherwise. While ReadLine runs it shows whole lines: text without a line break waits for one (or for ReadLine to end, or 4 KiB). It is safe for concurrent use; give it to loggers and background tasks.
 
 <a name="History"></a>
 ## type History
@@ -358,7 +358,8 @@ type Options struct {
     ContinuationPrompt string
     // NeedMore, when set, is called on Enter: while it returns true,
     // Enter inserts a line break instead of ending the line (for REPL
-    // statements that go on).
+    // statements that go on). It runs on ReadLine's goroutine and may
+    // use Writer and SetPrompt.
     NeedMore func(text string) bool
     // History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
     // Ctrl+R and Ctrl+S. Each line typed is added to it (in plain mode

@@ -251,6 +251,11 @@ show 'clitest cd My' clitest cd My
 	if err := os.Mkdir(filepath.Join(dir, "My Docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// printf %q quotes by locale: in a UTF-8 locale bash leaves ’ as it
+	// is and backslash-quotes the rest, in C it writes $'...'. Pin C so
+	// the exact quoting below holds on any machine; CI runners default
+	// to C.UTF-8 or en_US.UTF-8. TestShellBashUTF8 covers UTF-8.
+	env = append(env, "LC_ALL=C")
 	out := runShell(t, dir, env, "bash", "--norc", "--noprofile", "-c", script)
 	want := `[remote]
 [a\ b.txt][\$\(touch\ canary\)][\` + "`" + `touch\ canary\` + "`" + `][it\'s][semi\;colon][col:on][$'x\342\200\231;touch canary;\342\200\231b'][:8080]
@@ -265,6 +270,30 @@ show 'clitest cd My' clitest cd My
 `
 	if out != want {
 		t.Errorf("bash:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// TestShellBashUTF8 checks the bash script in a UTF-8 locale, where
+// printf %q quotes differently (and differently in bash 3.2 and 5): each
+// candidate, read back the way the shell reads the command line, must
+// give the program's value, and none may run as a command.
+func TestShellBashUTF8(t *testing.T) {
+	dir, env := shellEnv(t, "bash")
+	loc := "C.UTF-8"
+	if runtime.GOOS == "darwin" {
+		loc = "en_US.UTF-8"
+	}
+	env = append(env, "LC_ALL="+loc)
+	script := `eval "$(clitest completion bash)" || exit 1
+COMP_LINE='clitest open '; COMP_POINT=${#COMP_LINE}; COMP_WORDS=(clitest open ''); COMP_CWORD=2; COMPREPLY=()
+_clitest_cli_complete
+for w in "${COMPREPLY[@]}"; do eval "v=$w"; printf '[%s]' "$v"; done
+echo
+`
+	out := runShell(t, dir, env, "bash", "--norc", "--noprofile", "-c", script)
+	want := "[a b.txt][$(touch canary)][`touch canary`][it's][semi;colon][col:on][x’;touch canary;’b][:8080]\n"
+	if out != want {
+		t.Errorf("bash in %s:\n%s\nwant:\n%s", loc, out, want)
 	}
 }
 

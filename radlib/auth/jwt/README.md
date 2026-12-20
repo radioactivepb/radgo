@@ -262,7 +262,7 @@ MarshalJSON implements json.Marshaler.
 func (d *NumericDate) UnmarshalJSON(b []byte) error
 ```
 
-UnmarshalJSON implements json.Unmarshaler.
+UnmarshalJSON implements json.Unmarshaler. It accepts only a JSON number, as RFC 7519 section 2 requires: a number written as a JSON string ("exp":"4102444800") is refused.
 
 <a name="Parser"></a>
 ## type Parser

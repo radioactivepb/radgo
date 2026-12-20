@@ -533,7 +533,7 @@ Close does not wait for a write that is stalled (a peer that stopped reading): D
 func (c *Client) HostKey() []byte
 ```
 
-HostKey returns the server's host key blob.
+HostKey returns the server's host key blob. It is the same for the whole connection (a re\-key with another host key fails), and the slice must not be modified.
 
 <a name="Client.Info"></a>
 ### func (\*Client) Info
@@ -542,7 +542,7 @@ HostKey returns the server's host key blob.
 func (c *Client) Info() HandshakeInfo
 ```
 
-Info returns the negotiated algorithms.
+Info returns the negotiated algorithms: those of the latest key exchange, so the result can change when the connection is re\-keyed. It is safe to call from any goroutine.
 
 <a name="Client.OpenSession"></a>
 ### func (\*Client) OpenSession

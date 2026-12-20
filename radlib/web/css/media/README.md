@@ -10,7 +10,7 @@ Package media parses, evaluates and serializes CSS media queries (Media Queries 
 
 [Parse](<#Parse>) never fails: as in browsers, each query that does not parse becomes "not all" and the rest of the list still works. The result is a plain tree of [Query](<#Query>), [Condition](<#Condition>) and [Feature](<#Feature>) values that String serializes the way CSSOM's mediaText does.
 
-Evaluation takes an [Env](<#Env>) describing the viewport, the device and the user's preferences; [Screen](<#Screen>) gives a typical desktop window. Range syntax ("400px \< width \<= 800px"), min\-/max\- prefixes, calc() and relative units in values, and three\-valued logic for unknown features all follow the specification. [Env.Custom](<#Env>) lets an application answer features of its own, or override built\-in ones.
+Evaluation takes an [Env](<#Env>) describing the viewport, the device and the user's preferences; [Screen](<#Screen>) gives a typical desktop window. Range syntax ("400px \< width \<= 800px"), min\-/max\- prefixes, calc() and relative units in values, and three\-valued logic for unknown features all follow the specification. [Env.Custom] lets an application answer features of its own, or override built\-in ones.
 
 ```
 l := media.Parse("screen and (min-width: 40em), print")

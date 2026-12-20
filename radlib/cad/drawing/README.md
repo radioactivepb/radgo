@@ -8,13 +8,13 @@ import "git.radon.win/radon/radgo/radlib/cad/drawing"
 
 Package drawing is a neutral 2D CAD drawing model: entities (lines, polylines with bulges, arcs, circles, ellipses, splines, single\-line text and solid hatches) with their layer, colour and line style, plus the layer, linetype and text style tables they refer to.
 
-Use it to build a drawing in memory and hand it to a writer, such as [git.radon.win/radon/radlib\\\-go/v2/cad/dxf.Write](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/cad/dxf/#Write>), or to inspect what [git.radon.win/radon/radlib\\\-go/v2/cad/dxf.Read](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/cad/dxf/#Read>) returns. It is plain data with a few helpers. It does not render, measure, transform or validate geometry, and it does not read or write files. Do not use it as a general vector graphics model. To draw pictures on screen or into an image, use image/gfx (paths, fills, transforms, rasterisation), or image/svg to read and render SVG. To turn raw geometry, such as PDF paths, into clean lines, arcs and polylines first, use cad/cleanup.
+Use it to build a drawing in memory and hand it to a writer, such as [git.radon.win/radon/radgo/radlib/cad/dxf.Write](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/cad/dxf/#Write>), or to inspect what [git.radon.win/radon/radgo/radlib/cad/dxf.Read](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/cad/dxf/#Read>) returns. It is plain data with a few helpers. It does not render, measure, transform or validate geometry, and it does not read or write files. Do not use it as a general vector graphics model. To draw pictures on screen or into an image, use image/gfx (paths, fills, transforms, rasterisation), or image/svg to read and render SVG. To turn raw geometry, such as PDF paths, into clean lines, arcs and polylines first, use cad/cleanup.
 
 ### Conventions
 
 The model follows DXF and DWG, so cad/dxf stores it without conversion:
 
-- Coordinates and lengths are in drawing units, which [Drawing.Units](<#Drawing>) names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
+- Coordinates and lengths are in drawing units, which [Drawing.Units] names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
 - Arc, text rotation and oblique angles are in degrees, counter\-clockwise from \+X. Ellipse parameters are in radians.
 - A polyline bulge is tan(sweep/4) of the arc to the next vertex: positive counter\-clockwise, zero straight, 1 a half circle. [BulgeArc](<#BulgeArc>) converts one segment to centre, radius and angles.
 - Text alignment uses the DXF TEXT group 72/73 values ([HAlign](<#HAlign>), [VAlign](<#VAlign>)).

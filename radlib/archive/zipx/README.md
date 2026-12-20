@@ -10,7 +10,7 @@ Package zipx extends the standard library's archive/zip, which reads and writes 
 
 - the other compression methods in common use: Deflate64 (9), bzip2 (12), LZMA (14), Zstandard (93), xz (95) and PPMd (98) for reading, and bzip2, LZMA, Zstandard, xz and PPMd for writing;
 - decryption of traditional PKWARE ("ZipCrypto") and WinZip AES entries, and writing AES\-256 entries;
-- safe extraction to a directory, through package [git.radon.win/radon/radlib\\\-go/v2/archive/extract](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/archive/extract/>).
+- safe extraction to a directory, through package [git.radon.win/radon/radgo/radlib/archive/extract](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/archive/extract/>).
 
 Use Open instead of (\*zip.File).Open so that encrypted entries and LZMA streams without an end marker work.
 

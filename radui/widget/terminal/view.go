@@ -131,6 +131,7 @@ func NewView(opt *Options) *View {
 	v.c.sendsKeys = true
 	v.q = newInbox(v.c, maxPending(opt), nil)
 	v.c.onResize = v.resized
+	v.c.onPixels = v.pixelsChanged
 	v.c.afterWrite = v.afterWrite
 	v.c.scr.SetClipboardHandler(v.clipboard)
 	v.SetLabel("Terminal")
@@ -351,6 +352,15 @@ func (v *View) winsize() pty.Winsize {
 		Col: uint16(v.c.cols), Row: uint16(v.c.rows),
 		Xpixel: px(float64(v.c.cols) * v.c.cw * s), Ypixel: px(float64(v.c.rows) * v.c.ch * s),
 	}
+}
+
+// pixelsChanged tells the program the grid's new size in pixels when
+// a zoom changed the cells' device pixels but not the columns and rows.
+func (v *View) pixelsChanged() {
+	if v.ptyF != nil && !v.exitd {
+		pty.SetSize(v.ptyF, v.winsize())
+	}
+	v.c.scr.ReportSize()
 }
 
 func (v *View) resized(cols, rows int) {

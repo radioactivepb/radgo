@@ -214,7 +214,8 @@ type Options struct {
 // of a command, the Client is unusable and every call returns that
 // error. A refused command (*ReplyError, *RecipientError) or a refused
 // argument (ErrInvalidArg) leaves it usable. Close may be called at any
-// time from any goroutine; a call in progress then returns ErrClosed.
+// time from any goroutine; a call waiting on the network then returns
+// ErrClosed.
 type Client struct {
 	opt      Options
 	host     string
@@ -601,9 +602,22 @@ func (c *Client) begin(ctx context.Context) (end func(*error), err error) {
 	raw := c.conn
 	dl, _ := ctx.Deadline()
 	raw.SetDeadline(dl)
-	stop := context.AfterFunc(ctx, func() { raw.SetDeadline(time.Unix(1, 0)) })
+	// The callback may still run after stop returns false; done keeps a
+	// late one from cutting short a later call.
+	var cbmu sync.Mutex
+	done := false
+	stop := context.AfterFunc(ctx, func() {
+		cbmu.Lock()
+		defer cbmu.Unlock()
+		if !done {
+			raw.SetDeadline(time.Unix(1, 0))
+		}
+	})
 	return func(errp *error) {
 		stop()
+		cbmu.Lock()
+		done = true
+		cbmu.Unlock()
 		if c.isClosed() {
 			c.err = ErrClosed
 			if *errp != nil {
@@ -670,7 +684,8 @@ func (c *Client) usable() error {
 }
 
 // Close closes the connection at once, without QUIT. It may be called
-// at any time from any goroutine; a call in progress returns ErrClosed.
+// at any time from any goroutine; a call waiting on the network returns
+// ErrClosed.
 // Calls after the first return nil.
 func (c *Client) Close() error {
 	c.cmu.Lock()
@@ -796,14 +811,14 @@ func (c *Client) show(line string) {
 	shown := line
 	verb, rest, _ := strings.Cut(line, " ")
 	switch {
+	case c.inAuth && !strings.HasPrefix(line, "AUTH "):
+		shown = "****"
 	case strings.EqualFold(verb, "AUTH"):
 		mech, _, hasIR := strings.Cut(rest, " ")
 		shown = verb + " " + mech
 		if hasIR {
 			shown += " ****"
 		}
-	case c.inAuth:
-		shown = "****"
 	}
 	c.opt.OnCommand(shown)
 }

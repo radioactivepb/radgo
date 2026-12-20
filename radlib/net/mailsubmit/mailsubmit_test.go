@@ -719,3 +719,49 @@ func TestReplyErrorString(t *testing.T) {
 		t.Errorf("%q", e.Error())
 	}
 }
+
+func TestRefusalThenClose(t *testing.T) {
+	addr := serve(t, func(s *sconn) {
+		s.greet("PIPELINING")
+		s.expect("MAIL FROM:<a@example.com>")
+		s.expect("RCPT TO:<b@example.com>")
+		s.send("250 ok", "550 5.1.1 no such user")
+		s.c.Close() // before RSET
+	})
+	ctx := ctxT(t)
+	c, err := Dial(ctx, addr, &Options{TLS: NoTLS})
+	must(t, err)
+	defer c.Close()
+	err = c.Send(ctx, "a@example.com", []string{"b@example.com"}, strings.NewReader("x"), nil)
+	var re *RecipientError
+	if !errors.As(err, &re) || re.Replies[0].Code != 550 {
+		t.Fatalf("Send: %v", err)
+	}
+	if err := c.Noop(ctx); err == nil {
+		t.Error("Client usable after the connection broke")
+	}
+}
+
+func TestReaderErrorWrapsReplyError(t *testing.T) {
+	addr := serve(t, func(s *sconn) {
+		s.greet("PIPELINING")
+		s.expect("MAIL FROM:<a@example.com>")
+		s.expect("RCPT TO:<b@example.com>")
+		s.send("250 ok", "250 ok")
+		s.expect("DATA")
+		s.send("354 go")
+		if rest := s.eof(); strings.Contains(rest, "\r\n.\r\n") {
+			s.fail("data ended: %q", rest)
+		}
+	})
+	ctx := ctxT(t)
+	c, err := Dial(ctx, addr, &Options{TLS: NoTLS})
+	must(t, err)
+	defer c.Close()
+	upstream := &ReplyError{Command: "RCPT", Code: 550}
+	r := io.MultiReader(strings.NewReader("partial\r\n"), errReader{upstream})
+	errIs(t, c.Send(ctx, "a@example.com", []string{"b@example.com"}, r, nil), upstream)
+	if err := c.Noop(ctx); err == nil {
+		t.Error("Client usable after an aborted DATA")
+	}
+}

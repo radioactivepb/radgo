@@ -135,8 +135,12 @@ func (t *tipContent) lineHeight() float64 {
 // showTip shows content's rows in owner's tooltip bubble at window
 // point at.
 func showTip(owner widget.Widget, content *tipContent, at gfx.Point) {
-	charthook.ShowTip(owner, content, at)
+	charthook.ShowTip(owner, content, content.text(), at)
 }
+
+// tipShown reports whether owner's tooltip bubble is up; the Root
+// closes it on a press, a scroll or a key.
+func tipShown(owner widget.Widget) bool { return charthook.Shown(owner) }
 
 // hideTip hides owner's tooltip bubble if it shows one.
 func hideTip(owner widget.Widget) { charthook.HideTip(owner) }

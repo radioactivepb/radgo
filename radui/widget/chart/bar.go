@@ -419,9 +419,10 @@ func (b *BarChart) barAt(pos gfx.Point) (int, int) {
 }
 
 // hoverBar shows the tooltip of bar (s, c) and tells OnHover; a
-// keyboard step is also spoken.
+// keyboard step is also spoken. A pointer move within the bar already
+// hovered does nothing while the tooltip is up.
 func (b *BarChart) hoverBar(s, c int, keyboard bool, at gfx.Point) {
-	if s == b.hs && c == b.hc && keyboard == b.kb && !keyboard {
+	if s == b.hs && c == b.hc && !b.kb && !keyboard && tipShown(b) {
 		return
 	}
 	b.hs, b.hc, b.kb = s, c, keyboard
@@ -433,7 +434,10 @@ func (b *BarChart) hoverBar(s, c int, keyboard bool, at gfx.Point) {
 	r := b.rects[s][c]
 	pt := gfx.Point{X: wr.X + at.X, Y: wr.Y + at.Y}
 	if keyboard {
-		pt = gfx.Point{X: wr.X + r.X + r.W/2, Y: wr.Y + r.Y}
+		// The bar's end, kept on the plot: a bar past a Fixed range
+		// runs off it.
+		pl := b.fr.plot
+		pt = gfx.Point{X: wr.X + min(max(r.X+r.W/2, pl.X), pl.X+pl.W), Y: wr.Y + min(max(r.Y, pl.Y), pl.Y+pl.H)}
 	}
 	b.tip.set(rows)
 	showTip(b, &b.tip, pt)

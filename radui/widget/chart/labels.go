@@ -134,7 +134,8 @@ func (l *labeler) value(a *Axis, v, step float64, unit timeUnit) string {
 	}
 	k := numKey{digits: min(20, fracDigits(step/10)), trim: true}
 	if math.Abs(v) >= compactFrom {
-		k = numKey{compact: true, digits: 3}
+		// One digit more than the labels need, as above.
+		k = numKey{compact: true, digits: max(3, sigDigits(math.Abs(v), step/10))}
 	}
 	if f := l.defaultFormatter(k); f != nil {
 		return f.Format(v)

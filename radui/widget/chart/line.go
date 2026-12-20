@@ -87,7 +87,11 @@ type LineChart struct {
 	xs    [2]float64
 	ys    [2]float64
 	hover *Hover
-	ptrY  float64 // window y of the pointer while hovering
+	ptrY  float64   // window y of the pointer while hovering
+	ptr   gfx.Point // the pointer in widget coordinates while hovering
+	// refresh is set while a hover update after a series change is
+	// posted.
+	refresh bool
 }
 
 // NewLineChart returns a chart of series. More can be added with Add.
@@ -215,12 +219,42 @@ func (c *LineChart) Attached() {
 // the chart does not keep it.
 func (c *LineChart) watch(s *Series) func() {
 	return s.watch(func() {
-		if c.Root() == nil {
+		r := c.Root()
+		if r == nil {
 			c.unwatch()
 			return
 		}
 		c.Invalidate()
+		if c.hover != nil && !c.refresh {
+			c.refresh = true
+			r.Post(c.rehover)
+		}
 	})
+}
+
+// rehover updates the hover after the series changed: the point under
+// the pointer, or the same x for a keyboard step while it is still
+// shown. A keyboard step whose x scrolled out of view is cleared.
+func (c *LineChart) rehover() {
+	c.refresh = false
+	h := c.hover
+	if h == nil || c.Root() == nil {
+		return
+	}
+	c.layout()
+	if !h.Keyboard {
+		if x, ok := c.nearestX(c.ptr); ok {
+			c.show(x, false, false)
+		} else {
+			c.clearHover()
+		}
+		return
+	}
+	if h.X < c.xs[0] || h.X > c.xs[1] {
+		c.clearHover()
+		return
+	}
+	c.show(h.X, true, false)
 }
 
 func (c *LineChart) unwatch() {
@@ -408,11 +442,24 @@ func (c *LineChart) shown(s *Series) (int, int) {
 // pointerAt hovers the point nearest pos (widget coordinates), or
 // clears the hover when pos is outside the plot.
 func (c *LineChart) pointerAt(pos gfx.Point) {
+	c.ptr = pos
+	x, ok := c.nearestX(pos)
+	if !ok {
+		c.clearHover()
+		return
+	}
+	c.ptrY = c.WindowRect().Y + pos.Y
+	c.hoverAt(x, false)
+}
+
+// nearestX returns the x of the point shown nearest pos (widget
+// coordinates); false when pos is outside the plot or no point is
+// shown.
+func (c *LineChart) nearestX(pos gfx.Point) (float64, bool) {
 	f := &c.fr
 	pr := f.plot
 	if pos.X < pr.X || pos.X > pr.X+pr.W || pos.Y < pr.Y || pos.Y > pr.Y+pr.H || len(c.vis) != len(c.series) {
-		c.clearHover()
-		return
+		return 0, false
 	}
 	v := f.xValue(pos.X)
 	best, bestD := math.NaN(), math.Inf(1)
@@ -427,20 +474,22 @@ func (c *LineChart) pointerAt(pos gfx.Point) {
 			best, bestD = x, d
 		}
 	}
-	if math.IsNaN(best) {
-		c.clearHover()
-		return
-	}
-	c.ptrY = c.WindowRect().Y + pos.Y
-	c.hoverAt(best, false)
+	return best, !math.IsNaN(best)
 }
 
 // hoverAt moves the crosshair to x, shows the tooltip and tells
-// OnHover; a keyboard step is also spoken.
+// OnHover; a keyboard step is also spoken. A pointer move to the x
+// already hovered does nothing while the tooltip is up.
 func (c *LineChart) hoverAt(x float64, keyboard bool) {
-	if h := c.hover; h != nil && h.X == x && h.Keyboard == keyboard && !keyboard {
+	if h := c.hover; h != nil && h.X == x && !h.Keyboard && !keyboard && (c.noTip || tipShown(c)) {
 		return
 	}
+	c.show(x, keyboard, keyboard)
+}
+
+// show hovers x: the crosshair, the tooltip and OnHover, and when
+// speak is set the spoken text.
+func (c *LineChart) show(x float64, keyboard, speak bool) {
 	f := &c.fr
 	h := &Hover{X: x, Keyboard: keyboard}
 	for _, s := range c.series {
@@ -461,19 +510,20 @@ func (c *LineChart) hoverAt(x float64, keyboard bool) {
 	wr := c.WindowRect()
 	at := gfx.Point{X: wr.X + f.xAt(x), Y: c.ptrY}
 	if keyboard {
-		at.Y = wr.Y + f.plot.Y + f.plot.H/2
+		y := f.plot.Y + f.plot.H/2
 		for _, hp := range h.Points {
 			if finite(hp.Y) {
-				at.Y = wr.Y + f.yAt(hp.Y)
+				y = min(max(f.yAt(hp.Y), f.plot.Y), f.plot.Y+f.plot.H)
 				break
 			}
 		}
+		at.Y = wr.Y + y
 	}
 	if !c.noTip {
 		c.tip.set(rows)
 		showTip(c, &c.tip, at)
 	}
-	if keyboard {
+	if speak {
 		c.sp.announce(c, joinRows(rows))
 	}
 	if c.OnHover != nil {

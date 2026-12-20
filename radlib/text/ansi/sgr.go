@@ -26,8 +26,10 @@ const maxExtra = 16
 // in extra, or -1.
 func extraGroup(n int) int {
 	switch {
-	case n >= 11 && n <= 20:
+	case n >= 11 && n <= 19:
 		return 10
+	case n == 20: // Fraktur, ended by 23 with italic
+		return 23
 	case n == 26:
 		return 50
 	case n == 51 || n == 52:
@@ -144,6 +146,7 @@ func (st *state) sgr(params string) {
 			st.on[1], st.on[2] = false, false
 		case n == 23:
 			st.on[3] = false
+			st.dropGroup(23)
 		case n == 24:
 			st.on[4], st.ul = false, ""
 		case n == 25:
@@ -194,25 +197,24 @@ func (st *state) sgr(params string) {
 				st.ulc = v
 			}
 		case n == 10 || n == 50 || n == 54 || n == 65 || n == 75:
-			kept := st.extra[:0]
-			for _, e := range st.extra {
-				if extraGroup(atoi(e)) != n {
-					kept = append(kept, e)
-				}
-			}
-			st.extra = kept
+			st.dropGroup(n)
 		case extraGroup(n) >= 0:
-			if !slices.Contains(st.extra, head) {
-				if len(st.extra) < maxExtra {
-					st.extra = append(slices.Clip(st.extra), head)
-				} else {
-					st.more = true
-				}
+			// Codes of one group replace each other.
+			st.dropGroup(extraGroup(n))
+			if len(st.extra) < maxExtra {
+				st.extra = append(st.extra, head)
+			} else {
+				st.more = true
 			}
 		case n > 0:
 			st.more = true // a code we do not know: reset to be safe
 		}
 	}
+}
+
+// dropGroup removes the extra codes that code off turns off.
+func (st *state) dropGroup(off int) {
+	st.extra = slices.DeleteFunc(st.extra, func(e string) bool { return extraGroup(atoi(e)) == off })
 }
 
 // atoi reads a decimal SGR parameter; empty is 0, and too long a number

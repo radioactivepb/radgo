@@ -2,10 +2,11 @@
 // two git revisions and fails when one would break code that compiles
 // against the older revision.
 //
-// It exists for the versioning policy of radlib-go and radui-go (API.md,
-// "Compatibility and deprecation"): before a release, every incompatible
-// change since the last tag must either be undone or be listed, with its
-// reason, in the module's api-breaks.txt. It uses only the standard
+// It exists for the versioning policy of radgo (git.radon.win/radon/radgo,
+// which holds radlib/ and radui/; API.md, "Compatibility and
+// deprecation"): before a release, every incompatible change since the
+// last tag must either be undone or be listed, with its reason, in
+// api-breaks.txt at the module root. It uses only the standard
 // library (go/parser, go/types, go/build, and git and go through os/exec).
 //
 // # When to use it
@@ -15,25 +16,47 @@
 // a release is compatible: it sees declarations, not behaviour (a changed
 // zero value or error is invisible to it), and it has the gaps listed
 // below. It is not a general-purpose tool for other people's modules; it
-// is tuned to how radlib-go and radui-go are laid out.
+// is tuned to how radgo (and before it radlib-go and radui-go) is laid out.
 //
 // # Usage
 //
-// From the radlib-go repository root:
+// Normal use, from the radgo repository root (this is what CI runs; the
+// old ref is the highest vX.Y.Z tag reachable from HEAD, v0.2.1 or later):
 //
-//	go run ./internal/apicompat                 # latest v* tag vs working tree
-//	go run ./internal/apicompat -old v0.4.0 -new origin/main
-//	go run ./internal/apicompat -dir ../radui-go
-//	go run ./internal/apicompat -dir ../radui-go -old v0.3.0 -new origin/main
+//	go run ./radlib/internal/apicompat -only-breaks
+//	go run ./radlib/internal/apicompat -old v0.2.1 -new origin/main
+//
+// Against the last releases before the merge (radlib-go and radui-go
+// v2.0.0, which is radgo 0.2.0), until v0.2.1 is tagged:
+//
+//	go run ./radlib/internal/apicompat -only-breaks \
+//	    -oldsub radlib=legacy/radlib-go/v2.0.0 \
+//	    -oldsub radui=legacy/radui-go/v2.0.0
 //
 // The old tree is extracted with git archive into a temporary directory;
-// the new tree is the working tree of -dir unless -new names a ref. For
-// radui-go, the radlib-go version each tree's go.mod requires is taken, in
+// the new tree is the working tree of -dir unless -new names a ref.
+//
+// With -oldsub the old tree is assembled instead: each dir=ref puts ref's
+// whole tree (a module with its go.mod at the top of the ref) into folder
+// dir of a temporary module whose path is the new tree's module path.
+// Each folder's own module path is then mapped to <module>/dir, for its
+// packages and for imports of them: git.radon.win/radon/radlib-go/v2/web/sri
+// is compared as git.radon.win/radon/radgo/radlib/web/sri, so the module
+// move is not reported, and a radlib type in a radui signature is the same
+// type on both sides. -oldpath old=new adds a mapping of its own (also
+// with a plain -old tree, for a module that only changed its path) and
+// replaces the one -oldsub implies for the same old path. The assembled
+// module requires what the folders' modules required, minus those
+// modules themselves.
+//
+// For a tree that requires another module (radui-go required radlib-go),
+// the version each tree's go.mod requires is taken, in
 // order, from a replace directive, the module cache (GOMODCACHE), the git
 // repository containing the current directory or a -modsrc repository (the
 // tag, or a pseudo-version's commit, is extracted with git archive), and
 // last from go mod download, which needs the network. So running it from
-// a radlib-go clone that has the required commits works offline.
+// a clone that has the required commits works offline. radgo itself
+// requires nothing.
 //
 // Every package is type-checked once per platform with CGO_ENABLED=0 for
 // linux/amd64, linux/386, darwin/arm64 and windows/amd64, and a change
@@ -44,7 +67,14 @@
 // # Flags
 //
 //	-dir dir        module root to check (default "."; -C is the same)
-//	-old ref        old git ref (default: the latest v* tag reachable from HEAD)
+//	-old ref        old git ref (default: the highest tag named vX.Y.Z,
+//	                semver order, reachable from HEAD; tags with other
+//	                names, such as legacy/radlib-go/v2.0.0, are ignored)
+//	-oldsub dir=ref build the old tree from ref's whole tree in folder dir
+//	                (below the module root), its module path mapped to
+//	                <module>/dir; repeatable; not with -old
+//	-oldpath o=n    compare old-tree import path o, and paths below it, as
+//	                n; repeatable
 //	-new ref        new git ref (default: the working tree)
 //	-platforms l    comma-separated GOOS/GOARCH list (default as above)
 //	-allow file     allowlist (default <dir>/api-breaks.txt; a missing default
@@ -102,10 +132,11 @@
 //
 // # Package status
 //
-// TestPackageStatus (status.go) fails when a public library package of
-// this module has no status line in its package doc: a line starting
+// TestPackageStatus (status.go) fails when a public library package under
+// radlib/ has no status line in its package doc: a line starting
 // "Stable:" or "Experimental:" (API.md, "Stability and experimental
 // packages"; radlib #97). It runs with go test, not with this command.
+// radui/ is not checked yet: radui-go never had the rule.
 //
 // # Major version module paths
 //
@@ -130,8 +161,7 @@
 //
 // PACKAGE is the import path below the module root ("." for the root
 // package). It never contains the module path or its major-version suffix:
-// "web/sri", not "git.radon.win/radon/radgo/radlib/web/sri", so a line
-// written for v1 keeps matching in v2. IDENTIFIER is the exported name, Type.Method or Type.Field for
+// "radlib/web/sri", not "git.radon.win/radon/radgo/radlib/web/sri". IDENTIFIER is the exported name, Type.Method or Type.Field for
 // a member, "-" for a removed package; several may be joined with " and "
 // or ", ". The separators are ": " twice, then " — " (em dash with spaces);
 // VERSION looks like v0.5.0. Blank lines and lines starting with "#" are

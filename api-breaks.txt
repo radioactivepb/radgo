@@ -1,0 +1,42 @@
+# Deliberate API breaks of git.radon.win/radon/radgo, read by the apicompat
+# checker (radlib/internal/apicompat; see "Allowlist" in its doc.go).
+# One break per line, against the previous release:
+#   PACKAGE: IDENTIFIER: CHANGE — VERSION — REASON
+# PACKAGE is the import path below the module root (radlib/web/sri,
+# radui/widget; radui is radui-go's old root package), IDENTIFIER the
+# exported name (Type.Method for methods), VERSION the first release with
+# the break. Lines starting with # and blank lines are ignored. The CHANGE
+# wording decides whether a line allows an API break.
+#
+# Check against the latest v0.x.y tag from the module root (CI does the same):
+#   go run ./radlib/internal/apicompat -only-breaks
+# It must report 0 failing before a release is tagged.
+#
+# The lines below were radlib-go's and radui-go's api-breaks.txt at v2.0.0
+# (old 2.0.0 = radgo 0.2.0), with PACKAGE moved under radlib/ or radui/. They
+# list the breaks of v2.0.0 against v1.0.1; VERSION keeps the old v2.0.0.
+# Until v0.2.1 is tagged, check against that release with:
+#   go run ./radlib/internal/apicompat -only-breaks \
+#     -oldsub radlib=legacy/radlib-go/v2.0.0 -oldsub radui=legacy/radui-go/v2.0.0
+# Those v2.0.0 lines match no break there and are reported as unused.
+
+# radlib (was radlib-go)
+radlib/sys/notify: New: takes (context.Context, *Options) instead of (Options) (nil options mean all defaults; ctx bounds the D-Bus setup calls) — v2.0.0 — API.md constructors take ctx first and *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
+radlib/sys/tray: New: takes (context.Context, *Options) instead of (Options) (nil options mean all defaults; ctx bounds the D-Bus registration calls) — v2.0.0 — API.md constructors take ctx first and *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
+radlib/text/atom: -: package removed, renamed to text/intern (same API; import "git.radon.win/radon/radlib-go/v2/text/intern") — v2.0.0 — the name suggested the Atom feed format (RFC 4287), not string interning (issue #195)
+radlib/sys/keyring: RecommendedCallTimeout: renamed DefaultCallTimeout (same value, 25 s; now the bound a zero CallTimeout gives) — v2.0.0 — API.md: Default… names what zero gives; zero CallTimeout now means this default (#222)
+radlib/sys/notify: RecommendedCallTimeout: renamed DefaultCallTimeout (same value, 25 s; now the bound a zero CallTimeout gives) — v2.0.0 — API.md: Default… names what zero gives; zero CallTimeout now means this default (#222)
+radlib/sys/keyring: Options.CallTimeout: zero (and nil Options) now means DefaultCallTimeout (25 s per request to the service) instead of no bound; negative means no bound; a deadline on the caller's ctx still replaces it; the wait for an unlock or create prompt stays bounded only by ctx — v2.0.0 — keyring.Open(ctx, nil) with context.Background() hung on a stuck service (radfeed #196); API.md: zero is the default and defaults are safe (#222)
+radlib/sys/notify: Options.CallTimeout: zero (and nil Options) now means DefaultCallTimeout (25 s) for Send, Withdraw and Capabilities instead of no bound (New keeps 1.x's 5 s bound on each backend attempt); negative means no bound; a deadline on the caller's ctx still replaces it — v2.0.0 — same as sys/keyring, kept the same in both packages (#222)
+radlib/sys/fswatch: Watcher.Remove: on a recursive root it also ends the watches of paths given to Add below the root and of recursive roots below it, and it goes by what is watched, not by what is on disk — v2.0.0 — a directory renamed below the root stayed watched under its old name after Remove (#523)
+radlib/app/build: Step.Inputs: an input that is also the exact name of an existing file or directory (such as "icon [large].png") now includes it as well as what the pattern matches, and only what the caller wrote is a pattern (the project root is never matched) — v2.0.0 — a project path with "[", "*" or "?" emptied every step's inputs, so cached steps stayed up to date for changed files (#522)
+radlib/text/highlight: Grammar.TokenizeLine, Grammar.Tokenize and WriteHTML: a line over DefaultMaxLineLength (20,000) bytes is one token with the scopes open at its start (written in one style) and leaves the state unchanged, as the Highlighter already did — v2.0.0 — tokenizing one line is quadratic in its length for many grammars; 200 KB of minified JavaScript took 30 s (#524)
+radlib/auth/jose: Encrypt: an empty, non-nil EncryptOptions.AAD now means no AAD (no "aad" member, compact serialization allowed) instead of authenticating protected + "." — v2.0.0 — RFC 7516 section 7.2.1; the serialized token left out "aad":"" and failed to decrypt (#531)
+
+# radui (was radui-go)
+radui/widget: Tree.Label: field removed (use Tree.RowLabel for node names; Tree.Label is now Base.Label, the tree's accessible name, settable with SetLabel) — v2.0.0 — the deprecated func(N) string field hid Base.Label, so tree.Label = "Feeds" did not compile (issue #97)
+radui: -: now requires git.radon.win/radon/radlib-go/v2 instead of radlib-go v1; the radlib types in the API (gfx aliases, markdown.Node, html.Node, buffer.Buffer, locale.Tag, sfnt) are radlib-go/v2 types, so apps import radlib-go/v2 beside radui-go/v2 — v2.0.0 — two radlib copies in one app would have types that do not match (#119)
+radui/widget: Grid.Grow: renamed ColGrow (same []float64 column weights); grid.Grow is now Base.Grow, the grid's flex share like every widget's — v2.0.0 — the []float64 field hid Base.Grow, so grid.Grow = 1 did not compile (#120, same defect as #97)
+radui/widget: NewDialog: takes (title string, body Widget) instead of (title string, body Widget, buttons ...*Button); buttons come only from Dialog.AddButton and AddCancelButton, which close the dialog — v2.0.0 — buttons passed to NewDialog did not close it, so NewDialog("T", body, NewButton("OK", nil)) was a modal nothing could close (radfeed #95, #121)
+radui/platform/wayland: ContentHintHidden: value changed from 0x80 to 0x40 (now the protocol's hidden_text) — v2.0.0 — the two constants had each other's values, so a password field asked the compositor for the wrong hint (#208)
+radui/platform/wayland: ContentHintSensitive: value changed from 0x40 to 0x80 (now the protocol's sensitive_data) — v2.0.0 — same swap as ContentHintHidden (#208)

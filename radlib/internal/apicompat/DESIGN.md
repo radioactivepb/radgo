@@ -1,6 +1,6 @@
 # internal/apicompat: design notes
 
-The package doc (doc.go, `go doc ./internal/apicompat`) is the manual:
+The package doc (doc.go, `go doc ./radlib/internal/apicompat`) is the manual:
 usage, flags, exit codes, allowlist format, experimental rule and known
 gaps. This file records the choices behind it (2026-12-09).
 
@@ -37,7 +37,7 @@ gaps. This file records the choices behind it (2026-12-09).
   git repository from the fixture and checks exit codes. No network.
 - Major version module paths (2026-12-13): the root module's trailing /vN
   (N >= 2) is stripped from the path each package is type-checked under
-  (tree.canon), so every downstream comparison (package keys, typeKey,
+  (canonIn, through tree.typePath), so every downstream comparison (package keys, typeKey,
   allowlist matching, reports) sees one path for a package in v1 and v2.
   Allowlist PACKAGE is module-relative, so v2 lines are written exactly
   like v1 lines (`web/sri: Foo: removed ...`), never with the module path
@@ -49,3 +49,17 @@ gaps. This file records the choices behind it (2026-12-09).
   without that module's /vN (canonIn). Cost: a tree requiring both m and
   m/v2 would see one path for both; no tree here does.
   testdata/depmajor is the module pair.
+- radgo (2026-12-20): radlib-go and radui-go became one module,
+  git.radon.win/radon/radgo, with the old trees in radlib/ and radui/ and
+  versions restarting at v0.2.1. The last releases exist only as
+  legacy/radlib-go/v2.0.0 and legacy/radui-go/v2.0.0. -oldsub dir=ref
+  assembles the old tree from those refs into folders of one temporary
+  module with the new module path (the folders' go.mod files are removed,
+  so packageDirs does not skip them as nested modules) and maps each old
+  module path to <module>/dir (tree.pathMap, applied before the
+  major-version rule in tree.typePath). Imports between the old modules
+  resolve to the folders through tree.subs. -oldpath adds or overrides a
+  mapping. The default -old is the highest vX.Y.Z tag reachable from HEAD
+  (semver order), so legacy/... tags are never picked. One allowlist at
+  the module root, PACKAGE relative to it (radlib/..., radui/...).
+  testdata/oldsub is the fixture (TestOldSub builds the git repository).

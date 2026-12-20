@@ -187,15 +187,18 @@ func checkText(s string) bool {
 // make a name show as another ("invoice\u202Efdp.exe" shows as
 // "invoiceexe.pdf").
 func checkFilename(s string) bool {
-	if !checkText(s) {
-		return false
-	}
+	return checkText(s) && !hasBidiControl(s)
+}
+
+// hasBidiControl reports whether s has a bidi embedding, override or
+// isolate character (U+202A to U+202E, U+2066 to U+2069).
+func hasBidiControl(s string) bool {
 	for _, r := range s {
 		if 0x202a <= r && r <= 0x202e || 0x2066 <= r && r <= 0x2069 {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 func isASCII(s string) bool {
@@ -281,8 +284,8 @@ func checkAddress(a *mail.Address) (address, error) {
 	if a == nil {
 		return address{}, fmt.Errorf("%w: nil address", ErrInvalidAddress)
 	}
-	if !checkText(a.Name) {
-		return address{}, fmt.Errorf("%w: control character or invalid UTF-8 in name %q", ErrInvalidAddress, a.Name)
+	if !checkText(a.Name) || hasBidiControl(a.Name) {
+		return address{}, fmt.Errorf("%w: control character, bidi control or invalid UTF-8 in name %q", ErrInvalidAddress, a.Name)
 	}
 	s := a.Address
 	at := strings.LastIndexByte(s, '@')
@@ -427,7 +430,10 @@ func tokenChar(c byte) bool {
 // ("filename*0*=utf-8”...", "filename*1*=...") of at most about 70
 // characters each.
 func filenameParams(attr, name string) []string {
-	if isASCII(name) && checkText(name) && !strings.ContainsRune(name, '\t') {
+	// A name with "=?" goes in RFC 2231 form: mail programs decode RFC
+	// 2047 words in a quoted filename, which would let ASCII text carry
+	// any character.
+	if isASCII(name) && checkText(name) && !strings.ContainsRune(name, '\t') && !strings.Contains(name, "=?") {
 		p := attr + "=" + quote(name)
 		if len(p) <= lineWidth-1 {
 			return []string{p}

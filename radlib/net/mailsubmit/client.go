@@ -868,11 +868,11 @@ func (c *Client) readLine(max int) (string, error) {
 			}
 			return "", fmt.Errorf("mailsubmit: %w", err)
 		}
-		// Control characters (terminal escapes from a hostile server)
-		// become spaces, so replies are safe to log and print.
-		line := printable(strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"))
+		line := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
 		if c.opt.OnReply != nil {
-			c.opt.OnReply(line)
+			// Control characters (terminal escapes from a hostile
+			// server) become spaces, so replies are safe to log.
+			c.opt.OnReply(printable(line))
 		}
 		return line, nil
 	}
@@ -902,7 +902,8 @@ func (c *Client) readReply() (reply, error) {
 		r.Code = code
 		text := ""
 		if len(l) > 4 {
-			text = l[4:]
+			// Checked raw above; made safe to show here.
+			text = printable(l[4:])
 		}
 		if c.enhanced {
 			if enh, rest, ok := enhancedCode(text, code); ok {

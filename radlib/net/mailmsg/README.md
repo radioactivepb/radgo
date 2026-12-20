@@ -72,8 +72,9 @@ var (
     // ErrInvalidHeader is returned for a header field name or value that
     // cannot be written safely: a control character (CR and LF included,
     // so a value cannot add a field of its own; also C1 controls, U+2028
-    // and U+2029, and in file names the bidi override, embedding and
-    // isolate characters), invalid UTF-8, a name
+    // and U+2029, the bidi overrides U+202D and U+202E in the Subject,
+    // and all bidi override, embedding and isolate characters in file
+    // names), invalid UTF-8, a name
     // the Message sets itself, a malformed ID or content type, or a line
     // over 998 characters that cannot be folded.
     ErrInvalidHeader = errors.New("mailmsg: invalid header field")

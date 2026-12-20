@@ -433,6 +433,17 @@ func TestFolding(t *testing.T) {
 	if got := h.Get("List-Unsubscribe"); got != "<https://example.com/u?a=?1>" {
 		t.Errorf("List-Unsubscribe = %q", got)
 	}
+	// A file name that looks encoded goes in RFC 2231 form, so readers
+	// do not decode it.
+	m = base()
+	m.Attachments = []*Part{{Filename: "=?utf-8?q?invoice=E2=80=AEfdp.exe?=", Data: []byte("x")}}
+	raw = write(t, m)
+	if strings.Contains(string(raw), `filename="=?`) {
+		t.Errorf("encoded-looking file name written quoted:\n%s", raw)
+	}
+	if _, leaves := parse(t, raw); leaves[1].filename != m.Attachments[0].Filename {
+		t.Errorf("file name reads as %q", leaves[1].filename)
+	}
 	// An extra field with a word over 998 characters cannot be written.
 	m = base()
 	m.Header = textproto.MIMEHeader{"X-Long": {strings.Repeat("z", 1000)}}
@@ -505,6 +516,8 @@ func TestInvalid(t *testing.T) {
 		{"NEL in file name", func(m *Message) { m.Attachments = []*Part{{Filename: "a\u0085b.txt"}} }, ErrInvalidHeader},
 		{"CSI in subject", func(m *Message) { m.Subject = "a\u009b2Jb" }, ErrInvalidHeader},
 		{"line separator in name", func(m *Message) { m.From.Name = "a\u2028b" }, ErrInvalidAddress},
+		{"RLO in name", func(m *Message) { m.From.Name = "support@bank.example\u202e" }, ErrInvalidAddress},
+		{"RLO in subject", func(m *Message) { m.Subject = "invoice \u202efdp.exe" }, ErrInvalidHeader},
 	} {
 		m := base()
 		tc.mod(m)

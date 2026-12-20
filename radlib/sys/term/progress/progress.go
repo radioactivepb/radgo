@@ -39,6 +39,10 @@ const (
 	Bytes
 )
 
+// maxPartial is the most Writer text kept while it waits for a line
+// break; more is written as a line.
+const maxPartial = 4096
+
 // sampleGap is the shortest time between two rate samples.
 const sampleGap = 100 * time.Millisecond
 
@@ -250,22 +254,33 @@ func (w displayWriter) Write(p []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.region != nil && !d.closed {
-		// Only whole lines go above the bars; the rest waits for its
-		// line break (or Close).
-		i := bytes.LastIndexByte(p, '\n')
-		if i < 0 {
-			d.partial = append(d.partial, p...)
-			return len(p), nil
+		// Whole lines go above the bars. The rest (a prompt, or a status
+		// that a subprocess rewrites with CR) is shown below the bars
+		// until its line break comes.
+		n := len(p)
+		var err error
+		if i := bytes.LastIndexByte(p, '\n'); i >= 0 {
+			line := append(d.partial, p[:i+1]...)
+			d.partial = nil
+			p = p[i+1:]
+			err = d.region.WriteAbove(line)
 		}
-		line := append(d.partial, p[:i+1]...)
-		d.partial = append([]byte(nil), p[i+1:]...)
+		d.partial = append(d.partial, p...)
+		if j := bytes.LastIndexByte(d.partial, '\r'); j >= 0 {
+			d.partial = append(d.partial[:0], d.partial[j+1:]...)
+		}
+		if len(d.partial) > maxPartial {
+			err = d.region.WriteAbove(d.partial)
+			d.partial = d.partial[:0]
+		}
 		if len(d.partial) == 0 {
 			d.partial = nil
 		}
-		if err := d.region.WriteAbove(line); err != nil {
+		d.draw()
+		if err != nil {
 			return 0, err
 		}
-		return len(p), nil
+		return n, nil
 	}
 	return d.out.Write(p)
 }
@@ -299,7 +314,7 @@ func (d *Display) Close() error {
 		err = d.region.Clear()
 	}
 	if d.partial != nil {
-		rows = append([]string{string(d.partial)}, rows...)
+		rows = append(rows, string(d.partial))
 		d.partial = nil
 	}
 	if len(rows) > 0 && err == nil {
@@ -475,6 +490,10 @@ func (d *Display) lines(fit bool) []string {
 	}
 	if more > 0 {
 		rows = append(rows, fmt.Sprintf("%s and %d more", d.tail(), more))
+	}
+	if fit && len(d.partial) > 0 {
+		// Writer text with no line break yet; the cursor ends after it.
+		rows = append(rows, ansi.Truncate(oneLineSGR(string(d.partial)), cols-1, d.tail(), ansi.Runes))
 	}
 	return rows
 }

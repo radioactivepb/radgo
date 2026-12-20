@@ -56,26 +56,21 @@ type reasonContext struct {
 }
 
 // wakeTracker turns WM_POWERBROADCAST's resume messages into one
-// Resumed per wake: Windows sends PBT_APMRESUMEAUTOMATIC on every wake
-// and PBT_APMRESUMESUSPEND as well when a user woke it. Windows does not
-// always send PBT_APMSUSPEND first (a hibernate on critical battery,
-// Modern Standby), so a resume message also counts as a new wake when the
-// last one came more than resumePair ago.
-type wakeTracker struct {
-	resumed bool
-	at      time.Time
-}
-
-// resumePair is how far apart the two resume messages of one wake may be.
-const resumePair = 30 * time.Second
+// Resumed per wake. Windows sends PBT_APMRESUMEAUTOMATIC on every wake,
+// first, and PBT_APMRESUMESUSPEND as well, possibly minutes later, when
+// it sees the user. So every automatic resume is a wake (also one with no
+// PBT_APMSUSPEND before it, as after a hibernate on critical battery),
+// and a resume-suspend message is one only when no resume came since the
+// last suspend.
+type wakeTracker struct{ resumed bool }
 
 // suspend records PBT_APMSUSPEND; Sleeping is always sent.
 func (w *wakeTracker) suspend() { w.resumed = false }
 
-// resume records a resume message at now and reports whether it is the
-// first of this wake.
-func (w *wakeTracker) resume(now time.Time) bool {
-	first := !w.resumed || now.Sub(w.at) > resumePair
-	w.resumed, w.at = true, now
+// resume records a resume message (automatic is PBT_APMRESUMEAUTOMATIC)
+// and reports whether it starts a wake.
+func (w *wakeTracker) resume(automatic bool) bool {
+	first := automatic || !w.resumed
+	w.resumed = true
 	return first
 }

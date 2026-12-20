@@ -54,23 +54,27 @@ func TestWindowsLayouts(t *testing.T) {
 
 func TestWakeTracker(t *testing.T) {
 	var w wakeTracker
-	t0 := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	if !w.resume(t0) {
-		t.Error("a resume with no suspend seen was not reported")
-	}
-	if w.resume(t0.Add(time.Second)) {
-		t.Error("the second resume message of a wake was reported")
-	}
+	// A user wake: automatic, then resume-suspend.
 	w.suspend()
-	if !w.resume(t0.Add(time.Hour)) {
-		t.Error("the first resume after a suspend was not reported")
+	if !w.resume(true) {
+		t.Error("PBT_APMRESUMEAUTOMATIC after a suspend was not reported")
 	}
-	if w.resume(t0.Add(time.Hour + 2*time.Second)) {
+	if w.resume(false) {
 		t.Error("PBT_APMRESUMESUSPEND after PBT_APMRESUMEAUTOMATIC was reported")
+	}
+	// A wake timer, and the user minutes later: still one wake.
+	w.suspend()
+	if !w.resume(true) || w.resume(false) {
+		t.Error("a timer wake followed by user activity was not one wake")
 	}
 	// A wake with no PBT_APMSUSPEND before it (critical-battery
 	// hibernate) is still a wake.
-	if !w.resume(t0.Add(3 * time.Hour)) {
-		t.Error("a later wake without a suspend message was not reported")
+	if !w.resume(true) {
+		t.Error("a wake without a suspend message was not reported")
+	}
+	// A resume-suspend alone after a suspend counts.
+	w.suspend()
+	if !w.resume(false) {
+		t.Error("a lone PBT_APMRESUMESUSPEND was not reported")
 	}
 }

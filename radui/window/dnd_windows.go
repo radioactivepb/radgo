@@ -580,7 +580,7 @@ func readMedium(data uintptr, cf uint16, parse func([]byte) ([]byte, bool)) ([]b
 }
 
 // readStream reads an IStream from its start to its end, and false
-// when it is empty, holds more than maxDropMem bytes, a read fails, or
+// when it holds more than maxDropMem bytes, a read fails, or
 // it takes more than maxStreamReads reads (a hostile source handing
 // out a byte at a time would hold the UI thread for minutes).
 func readStream(stream uintptr) ([]byte, bool) {
@@ -605,7 +605,10 @@ func readStream(stream uintptr) ([]byte, bool) {
 		}
 		out = append(out, buf[:n]...)
 		if hr != hrOK || n == 0 { // S_FALSE or nothing read: the end
-			return out, len(out) > 0
+			if out == nil {
+				out = []byte{} // empty, as an empty global block reads
+			}
+			return out, true
 		}
 	}
 	return nil, false

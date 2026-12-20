@@ -235,6 +235,28 @@ func TestWriterAbove(t *testing.T) {
 	}
 }
 
+// TestWriterPartialLine checks that Writer holds text without a line
+// break until its break, or until ReadLine ends, as progress does.
+func TestWriterPartialLine(t *testing.T) {
+	s := newSession(t, 30, 6, nil, false)
+	ch := s.read(context.Background())
+	s.typeWait("abc", "> abc")
+	w := s.e.Writer()
+	fmt.Fprint(w, "part one, ")
+	fmt.Fprint(w, "part two\n")
+	fmt.Fprint(w, "tail")
+	s.tm.WaitText(wait, "part two")
+	s.tm.Type("\r")
+	if r := s.result(ch); r.line != "abc" {
+		t.Errorf("got %q", r.line)
+	}
+	s.tm.WaitText(wait, "tail")
+	l := s.tm.Lines()
+	if l[0] != "part one, part two" || l[1] != "> abc" || l[2] != "tail" {
+		t.Errorf("screen:\n%s", strings.Join(l, "\n"))
+	}
+}
+
 func TestNeedMore(t *testing.T) {
 	opt := &Options{Prompt: "> ", ContinuationPrompt: ". ", NeedMore: func(s string) bool { return strings.HasSuffix(s, "\\") }}
 	s := newSession(t, 30, 6, opt, false)

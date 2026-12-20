@@ -90,6 +90,7 @@ type Editor struct {
 	reading bool
 	raw     bool // the terminal is in raw mode (output needs CR LF)
 	region  *live.Region
+	partial live.Partial // Writer text after its last line break
 	buf     buffer
 	model   ansi.Model
 	closed  bool
@@ -151,8 +152,10 @@ func (e *Editor) SetPrompt(p string) {
 }
 
 // Writer returns a writer whose output appears above the prompt while
-// ReadLine runs, and goes straight to the terminal otherwise. It is safe
-// for concurrent use; give it to loggers and background tasks.
+// ReadLine runs, and goes straight to the terminal otherwise. While
+// ReadLine runs it shows whole lines: text without a line break waits
+// for one (or for ReadLine to end, or 4 KiB). It is safe for concurrent
+// use; give it to loggers and background tasks.
 func (e *Editor) Writer() io.Writer { return editorWriter{e} }
 
 type editorWriter struct{ e *Editor }
@@ -162,7 +165,9 @@ func (w editorWriter) Write(p []byte) (int, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.reading && e.region != nil {
-		if err := e.region.WriteAbove(p); err != nil {
+		// WriteAbove ends each call with a line break: hold the text
+		// after the last one until the rest of its line comes.
+		if err := e.partial.Write(e.region, p); err != nil {
 			return 0, err
 		}
 		return len(p), nil

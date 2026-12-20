@@ -167,6 +167,10 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		e.carry.leftover = <-readDone
 		e.mu.Lock()
 		e.reading = false
+		if t := e.partial.Take(); t != nil {
+			// The line is done: held Writer text goes below it.
+			e.region.WriteAbove(t)
+		}
 		mode := "\x1b[?2004l"
 		if e.carry.turnOn {
 			mode += "\x1b[?2027l"

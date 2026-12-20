@@ -71,7 +71,9 @@ var (
     ErrInvalidAddress = errors.New("mailmsg: invalid address")
     // ErrInvalidHeader is returned for a header field name or value that
     // cannot be written safely: a control character (CR and LF included,
-    // so a value cannot add a field of its own), invalid UTF-8, a name
+    // so a value cannot add a field of its own; also C1 controls, U+2028
+    // and U+2029, and in file names the bidi override, embedding and
+    // isolate characters), invalid UTF-8, a name
     // the Message sets itself, a malformed ID or content type, or a line
     // over 998 characters that cannot be folded.
     ErrInvalidHeader = errors.New("mailmsg: invalid header field")
@@ -120,7 +122,8 @@ type Message struct {
 
     // Subject is the subject line, UTF-8. Empty means no Subject field.
     Subject string
-    // Date is the date field. Zero means the time of each WriteTo.
+    // Date is the date field, written in its own time zone. Zero means
+    // the time of each WriteTo, in UTC.
     Date time.Time
     // MessageID is the Message-ID, without angle brackets, such as one
     // from GenerateID. Empty means a new random ID on each WriteTo, at

@@ -35,7 +35,7 @@ Not supported: delivery on port 25 (MX lookup, MTA\-STS, DANE), DSN (RFC 3461), 
 
 ### Security
 
-Credentials are only sent over TLS, or in plain text to a loopback host (with the default dialer) or when [Options.AllowInsecureAuth] is set. TLS certificates are checked with crypto/tls's defaults against the system roots. After STARTTLS, any data the server sent along with its reply is refused (it arrived before TLS, so an attacker could have added it), and EHLO is asked again over TLS. Addresses and the EHLO name with control characters, spaces, '\<' or '\>' are refused, so an argument cannot add a command or parameter. The message data has its line ends made CRLF and its leading dots doubled, so a bare LF or CR in it cannot end the data early (the "SMTP smuggling" class of December 2023). Server replies are bounded by [Options.MaxReplySize] and must be well\-formed; a malformed one makes the Client unusable. [Options.OnCommand] shows AUTH data as "\*\*\*\*"; the error of a refused AUTH has no secrets in it, only the server's text.
+Credentials are only sent over TLS, or in plain text to a loopback address (reached with the default dialer) or when [Options.AllowInsecureAuth] is set; without TLS, CRAM\-MD5 is preferred when the server offers it. TLS certificates are checked with crypto/tls's defaults against the system roots. After STARTTLS, any data the server sent along with its reply is refused (it arrived before TLS, so an attacker could have added it), and EHLO is asked again over TLS. Addresses and the EHLO name with control characters, spaces, '\<' or '\>' are refused, so an argument cannot add a command or parameter. The message data has its line ends made CRLF and its leading dots doubled, so a bare LF or CR in it cannot end the data early (the "SMTP smuggling" class of December 2023). Server replies are bounded by [Options.MaxReplySize] and must be well\-formed; a malformed one makes the Client unusable. [Options.OnCommand] shows AUTH data as "\*\*\*\*"; the error of a refused AUTH has no secrets in it, only the server's text.
 
 The EHLO name is "localhost" by default, so the machine's name and address are not sent to the provider.
 
@@ -164,7 +164,8 @@ var (
     // use, or not the one in Options.Mechanism.
     ErrAuthUnavailable = errors.New("mailsubmit: no usable authentication mechanism")
     // ErrInsecureAuth is returned by Dial when credentials are set, TLS
-    // is NoTLS, the host is not loopback and AllowInsecureAuth is false.
+    // is NoTLS, the connection is not to a loopback address through the
+    // default dialer, and AllowInsecureAuth is false.
     ErrInsecureAuth = errors.New("mailsubmit: refusing to authenticate without TLS")
     // ErrUTF8Unsupported is returned by Send when SendOptions.UTF8 is
     // set and the server does not offer SMTPUTF8 (RFC 6531). It matches
@@ -372,7 +373,7 @@ type Options struct {
     // Mechanism forces a SASL mechanism, such as "PLAIN" or "XOAUTH2";
     // the server must offer it. Empty means the first the server offers
     // of OAUTHBEARER and XOAUTH2 when there is a token, else of PLAIN,
-    // LOGIN and CRAM-MD5.
+    // LOGIN and CRAM-MD5 (with NoTLS, CRAM-MD5 first).
     Mechanism string
     // AllowInsecureAuth allows authentication over a plain-text
     // connection (NoTLS) to a host that is not loopback. False refuses
@@ -652,8 +653,8 @@ const (
     // ImplicitTLS starts TLS at once (RFC 8314, usually port 465).
     ImplicitTLS
     // NoTLS is plain text. Credentials are then refused with
-    // ErrInsecureAuth unless the host is loopback or AllowInsecureAuth
-    // is set.
+    // ErrInsecureAuth unless the default dialer reached a loopback
+    // address or AllowInsecureAuth is set.
     NoTLS
 )
 ```

@@ -167,14 +167,31 @@ func encodeWord(s string, n int, b bool) (word, rest string) {
 	return w.String(), s[i:]
 }
 
-// checkText refuses invalid UTF-8 and control characters other than tab
-// in a header value or display name.
+// checkText refuses invalid UTF-8, control characters other than tab
+// (C0, DEL and C1, such as U+0085) and the line and paragraph
+// separators U+2028 and U+2029 in a header value or display name.
 func checkText(s string) bool {
 	if !utf8.ValidString(s) {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c < ' ' && c != '\t' || c == 0x7f {
+	for _, r := range s {
+		if r != '\t' && unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
+			return false
+		}
+	}
+	return true
+}
+
+// checkFilename is checkText plus no bidi embedding, override or
+// isolate characters (U+202A to U+202E, U+2066 to U+2069), which can
+// make a name show as another ("invoice\u202Efdp.exe" shows as
+// "invoiceexe.pdf").
+func checkFilename(s string) bool {
+	if !checkText(s) {
+		return false
+	}
+	for _, r := range s {
+		if 0x202a <= r && r <= 0x202e || 0x2066 <= r && r <= 0x2069 {
 			return false
 		}
 	}
@@ -198,7 +215,10 @@ func (f *field) unstructured(v string, encodeLong bool) {
 	if v == "" {
 		return
 	}
-	plain := isASCII(v) && (!encodeLong || !strings.Contains(v, "=?"))
+	// Extra fields may be structured (a URL in List-Unsubscribe), so for
+	// them only text with both "=?" and "?=" counts as looking encoded.
+	looksEncoded := strings.Contains(v, "=?") && (encodeLong || strings.Contains(v, "?="))
+	plain := isASCII(v) && !looksEncoded
 	if plain && encodeLong {
 		// Each piece between fold points must fit a line; pieces joined
 		// by double spaces or tabs cannot be folded apart.

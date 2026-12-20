@@ -59,11 +59,12 @@ with one port that requires STARTTLS and one with implicit TLS, AUTH
 PLAIN and LOGIN for one user, and SMTPUTF8; the test starts it itself
 with its own certificate.
 
-    /tmp/venv/bin/pip install aiosmtpd==1.4.6
+    /tmp/venv/bin/pip install --require-hashes -r internal/interop/requirements-mail.txt
     RADLIB_MAILMSG_PYTHON=1 RADLIB_PYTHON=/tmp/venv/bin/python go test -run TestPythonInterop -v ./net/mailmsg
     RADLIB_SMTP_AIOSMTPD=1 RADLIB_PYTHON=/tmp/venv/bin/python go test -run TestAiosmtpdInterop -v ./net/mailsubmit
 
 RADLIB_PYTHON defaults to python3. aiosmtpd does not offer PIPELINING or
 ENHANCEDSTATUSCODES, so those are checked by the fake server in the
-package tests only. CI's GitHub Linux runner sets both variables
+package tests only. CI's GitHub Linux runner installs aiosmtpd in a venv
+from requirements-mail.txt (pinned with hashes) and sets the variables
 (scripts/ci-install-tools.sh).

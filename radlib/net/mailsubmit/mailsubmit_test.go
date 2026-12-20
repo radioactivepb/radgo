@@ -637,6 +637,10 @@ func TestInvalidArgs(t *testing.T) {
 		{"josé@example.com", []string{"b@example.com"}, nil, ErrInvalidArg},
 		{"a@example.com", []string{"b@x\u200d.example"}, nil, ErrInvalidArg},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{Size: -1}, ErrInvalidArg},
+		{"a@example.com", []string{"vic\u0085tim@example.com"}, &SendOptions{UTF8: true}, ErrInvalidArg},
+		{"a@example.com", []string{"b@evil\u202eexample.com"}, &SendOptions{UTF8: true}, ErrInvalidArg},
+		{"a\u00a0b@example.com", []string{"b@example.com"}, &SendOptions{UTF8: true}, ErrInvalidArg},
+		{"a@example.com", []string{"b@x\u200d.example"}, &SendOptions{UTF8: true}, ErrInvalidArg},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{UTF8: true}, ErrUTF8Unsupported},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{UTF8: true}, errors.ErrUnsupported},
 		{"a@example.com", []string{"b@example.com"}, &SendOptions{Body8BitMIME: true}, errors.ErrUnsupported},
@@ -802,4 +806,18 @@ func TestReplyControlCharacters(t *testing.T) {
 	if !errors.As(err, &re) || strings.ContainsAny(err.Error(), "\x1b\x07\u0085") || strings.ContainsAny(log.String(), "\x1b\x07") {
 		t.Fatalf("Dial: %q, log %q", err, log.String())
 	}
+}
+
+func TestNoTLSPrefersCRAMMD5(t *testing.T) {
+	addr := serve(t, func(s *sconn) {
+		s.greet("AUTH PLAIN LOGIN CRAM-MD5")
+		s.expect("AUTH CRAM-MD5")
+		s.send("334 " + b64("<1@x>"))
+		s.line()
+		s.send("235 ok")
+		s.eof()
+	})
+	c, err := Dial(ctxT(t), addr, &Options{TLS: NoTLS, Credentials: &sasl.Credentials{Username: "u", Password: "p"}})
+	must(t, err)
+	c.Close()
 }

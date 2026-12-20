@@ -421,6 +421,18 @@ func TestFolding(t *testing.T) {
 			}
 		}
 	}
+	// An extra field that looks encoded is encoded; a URL with only one
+	// of the markers is left alone.
+	m = base()
+	m.Header = textproto.MIMEHeader{"X-From": {"=?utf-8?b?c3VwcG9ydEBiYW5rLmV4YW1wbGU=?="},
+		"List-Unsubscribe": {"<https://example.com/u?a=?1>"}}
+	h, _ = parse(t, write(t, m))
+	if got := decodeHeader(t, h.Get("X-From")); got != m.Header.Get("X-From") {
+		t.Errorf("X-From reads as %q", got)
+	}
+	if got := h.Get("List-Unsubscribe"); got != "<https://example.com/u?a=?1>" {
+		t.Errorf("List-Unsubscribe = %q", got)
+	}
 	// An extra field with a word over 998 characters cannot be written.
 	m = base()
 	m.Header = textproto.MIMEHeader{"X-Long": {strings.Repeat("z", 1000)}}
@@ -488,6 +500,11 @@ func TestInvalid(t *testing.T) {
 			m.Attachments = []*Part{{Header: textproto.MIMEHeader{"Content-Disposition": {"inline"}}}}
 		}, ErrInvalidHeader},
 		{"nil part", func(m *Message) { m.Attachments = []*Part{nil} }, ErrInvalidHeader},
+		{"RLO in file name", func(m *Message) { m.Attachments = []*Part{{Filename: "invoice\u202efdp.exe"}} }, ErrInvalidHeader},
+		{"isolate in file name", func(m *Message) { m.Attachments = []*Part{{Filename: "a\u2067b.txt"}} }, ErrInvalidHeader},
+		{"NEL in file name", func(m *Message) { m.Attachments = []*Part{{Filename: "a\u0085b.txt"}} }, ErrInvalidHeader},
+		{"CSI in subject", func(m *Message) { m.Subject = "a\u009b2Jb" }, ErrInvalidHeader},
+		{"line separator in name", func(m *Message) { m.From.Name = "a\u2028b" }, ErrInvalidAddress},
 	} {
 		m := base()
 		tc.mod(m)

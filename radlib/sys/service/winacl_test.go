@@ -65,6 +65,14 @@ func TestACLWriters(t *testing.T) {
 	if err != nil || strings.Join(got, ",") != users+",S-1-5-11" {
 		t.Fatalf("Users Modify: %v, %v", got, err)
 	}
+	// An allow type the check does not know is refused.
+	if _, err := aclWriters(aclOf(ace(t, aceAccessAllowedCompound, 0, read, users))); err == nil {
+		t.Error("compound ACE accepted")
+	}
+	// Write attributes is a write right.
+	if got, _ := aclWriters(aclOf(ace(t, aceAccessAllowed, 0, 0x100, users))); len(got) != 1 {
+		t.Error("FILE_WRITE_ATTRIBUTES not counted")
+	}
 	for _, bad := range [][]byte{nil, {2, 0, 200, 0, 1, 0, 0, 0}, aclOf(ace(t, 0, 0, modify, users)[:6])} {
 		if _, err := aclWriters(bad); err == nil {
 			t.Errorf("aclWriters(%v) = nil error", bad)

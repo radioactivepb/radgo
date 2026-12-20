@@ -18,3 +18,6 @@ func (r *Reader) Read(ctx context.Context, p []byte) (int, error) { return 0, Er
 
 // Close does nothing.
 func (r *Reader) Close() error { return nil }
+
+// Discard does nothing on this system.
+func (r *Reader) Discard() {}

@@ -12,12 +12,13 @@ import (
 )
 
 var (
-	kernel32                   = win32.NewDLL("kernel32.dll")
-	procWaitForMultipleObjects = kernel32.Proc("WaitForMultipleObjects")
-	procPeekConsoleInputW      = kernel32.Proc("PeekConsoleInputW")
-	procReadConsoleInputW      = kernel32.Proc("ReadConsoleInputW")
-	procGetConsoleMode         = kernel32.Proc("GetConsoleMode")
-	procReadConsoleW           = kernel32.Proc("ReadConsoleW")
+	kernel32                    = win32.NewDLL("kernel32.dll")
+	procWaitForMultipleObjects  = kernel32.Proc("WaitForMultipleObjects")
+	procPeekConsoleInputW       = kernel32.Proc("PeekConsoleInputW")
+	procReadConsoleInputW       = kernel32.Proc("ReadConsoleInputW")
+	procGetConsoleMode          = kernel32.Proc("GetConsoleMode")
+	procReadConsoleW            = kernel32.Proc("ReadConsoleW")
+	procFlushConsoleInputBuffer = kernel32.Proc("FlushConsoleInputBuffer")
 )
 
 const (
@@ -173,4 +174,14 @@ func (r *Reader) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return win32.CloseHandle(r.ev)
+}
+
+// Discard drops input that the console has received and Read has not
+// returned. Do not call it while a Read runs.
+func (r *Reader) Discard() {
+	if r.closed.Load() {
+		return
+	}
+	r.left, r.hi = nil, 0
+	procFlushConsoleInputBuffer.Call(uintptr(r.h))
 }

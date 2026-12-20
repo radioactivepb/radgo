@@ -275,7 +275,7 @@ func TestDecodeEndPaste(t *testing.T) {
 		t.Fatalf("InPaste %v, got %v", d.InPaste(), got)
 	}
 	d.EndPaste(emit)
-	if d.InPaste() || d.Pending() || len(got) != 1 || got[0].Paste != "ab\x1b[20" {
+	if d.InPaste() || d.Pending() || len(got) != 1 || got[0].Paste != "ab" {
 		t.Fatalf("after EndPaste: InPaste %v, Pending %v, got %+v", d.InPaste(), d.Pending(), got)
 	}
 	got = nil

@@ -3,28 +3,46 @@ package widget
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
 // fakeDialogHost is a dialog window for tests: an offscreen host that
-// records its title, size requests and Close.
+// records its title, size and minimum size requests and Close.
 type fakeDialogHost struct {
 	*testHost
 	owner  Host
 	title  string
 	closed bool
 	sizes  [][2]int
+	mins   [][2]int
 }
 
 func (h *fakeDialogHost) SetSize(w, hh int) error {
 	h.sizes = append(h.sizes, [2]int{w, hh})
 	h.w, h.h = w, hh
 	return nil
+}
+func (h *fakeDialogHost) SetMinSize(w, hh int) error {
+	h.mins = append(h.mins, [2]int{w, hh})
+	return nil
+}
+
+// monitorTestHost is a test host on a monitor with the given work
+// area (monitorHost).
+type monitorTestHost struct {
+	*testHost
+	work gfx.Rect
+}
+
+func (h *monitorTestHost) Monitor() (window.Monitor, bool) {
+	return window.Monitor{Bounds: h.work, WorkArea: h.work, Scale: 1}, true
 }
 func (h *fakeDialogHost) Close()       { h.closed = true }
 func (h *fakeDialogHost) Closed() bool { return h.closed }
@@ -462,4 +480,87 @@ func TestDialogWindowFeatureReview(t *testing.T) {
 			t.Errorf("a second ConfirmClose asked again: %d windows, first closed %v, ran %d", len(*made), len(*made) > 0 && (*made)[0].closed, ran)
 		}
 	})
+}
+
+// TestDialogWindowGrowCapped: content taller than the work area opens
+// the window at the work area's height and never asks for more, and
+// asks for nothing again frame after frame (hunt C-1).
+func TestDialogWindowGrowCapped(t *testing.T) {
+	owner := &monitorTestHost{testHost: newTestHost(400, 300), work: gfx.Rect{W: 1200, H: 400}}
+	r := NewRoot(owner, testTheme(t, Light))
+	r.SetContent(NewLabel("main"))
+	f, made := dialogFactory(nil)
+	r.newDialogHost = f
+	long := strings.Repeat("A long line of release notes that wraps. ", 400)
+	d := NewDialog("Notes", NewParagraph(long))
+	d.AddButton("OK", ButtonPrimary, nil)
+	if err := r.ShowDialogWindow(d); err != nil {
+		t.Fatal(err)
+	}
+	h := (*made)[0]
+	if _, hh := h.Size(); hh > 400 {
+		t.Fatalf("opened %d high, over the 400 work area", hh)
+	}
+	for range 3 {
+		if err := r.Step(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range h.sizes {
+		if s[1] > 400 {
+			t.Errorf("SetSize %v, over the 400 work area", s)
+		}
+	}
+	if len(h.sizes) > 0 {
+		t.Errorf("SetSize calls %v, want none: the window already has the capped height", h.sizes)
+	}
+	if len(h.mins) != 1 || h.mins[0][1] != 400 || h.mins[0][0] != 320 {
+		t.Errorf("SetMinSize calls %v, want one of [320 400]", h.mins)
+	}
+}
+
+// TestDialogWindowUserResize: a resize by the user is not undone each
+// frame; the window's minimum size keeps it tall enough, and the window
+// still grows once when the content does (hunt C-1).
+func TestDialogWindowUserResize(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	f, made := dialogFactory(nil)
+	r.newDialogHost = f
+	extra := NewLabel("A validation message")
+	extra.SetHidden(true)
+	d := NewDialog("Name", Column(NewLabel("Enter a name"), extra))
+	d.AddButton("OK", ButtonPrimary, nil)
+	if err := r.ShowDialogWindow(d); err != nil {
+		t.Fatal(err)
+	}
+	h := (*made)[0]
+	w0, h0 := h.Size()
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.sizes) != 0 || len(h.mins) != 1 || h.mins[0][1] != h0 {
+		t.Fatalf("first frame: SetSize %v, SetMinSize %v, want only a minimum of %d", h.sizes, h.mins, h0)
+	}
+	// The user makes it taller, then shorter (a window manager that
+	// does not enforce the minimum): neither is undone.
+	for _, uh := range []int{h0 + 100, h0 / 2} {
+		h.w, h.h = w0, uh
+		if err := r.Step(nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.sizes) != 0 || len(h.mins) != 1 {
+			t.Fatalf("user resize to %d undone: SetSize %v, SetMinSize %v", uh, h.sizes, h.mins)
+		}
+	}
+	// The content grows: the minimum follows and the window grows once.
+	h.w, h.h = w0, h0
+	extra.SetHidden(false)
+	for range 3 {
+		if err := r.Step(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(h.mins) != 2 || h.mins[1][1] <= h0 || len(h.sizes) != 1 || h.sizes[0] != [2]int{w0, h.mins[1][1]} {
+		t.Errorf("content grew: SetSize %v, SetMinSize %v", h.sizes, h.mins)
+	}
 }

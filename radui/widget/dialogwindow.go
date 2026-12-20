@@ -30,6 +30,7 @@ var ErrNoDialogWindow = errors.New("widget: dialog windows need a window.Window 
 type dialogWinHost interface {
 	Host
 	SetSize(width, height int) error
+	SetMinSize(width, height int) error
 	Close()
 	Closed() bool
 }
@@ -52,12 +53,13 @@ func windowDialogs(owner Host, title string, width, height int) (dialogWinHost, 
 }
 
 // dialogRoot is the state of a Root that shows a dialog in a window of
-// its own: the owner Root, the dialog, and the owner's locale last
-// copied.
+// its own: the owner Root, the dialog, the owner's locale last copied,
+// and the window's minimum height last set (growDialogWindow).
 type dialogRoot struct {
 	owner  *Root
 	d      *Dialog
 	locale *locale.Tag
+	minH   int
 }
 
 // Window returns the dialog's own window while it shows in one
@@ -82,6 +84,11 @@ func (d *Dialog) showingIn(r *Root) bool {
 // ShowDialogWindow shows d in a window of its own, owned by r's window
 // and modal to it, sized to d's content (at least 320 logical pixels
 // wide, at most the owner's monitor work area), titled with d's title.
+// The user can resize the window, but not below the height d's content
+// needs (up to the work area's). When the content grows (a Prompt
+// showing a validation message), the window grows with it, again up to
+// the work area's height; content taller than that is cut off at the
+// bottom, as dialogs do not scroll.
 // d gets its own Root, driven by r's Step, with r's theme, locale,
 // Strings, UI scale and direction; r's window gets no input until d
 // closes. Escape and the window's close button run OnCancel (a close
@@ -308,15 +315,29 @@ func (r *Root) closeDialogRoots() {
 // units of r's host: d's natural size at r's UI scale, at least 320 by
 // d's height and at most the owner's monitor work area.
 func (r *Root) dialogWindowSize(d *Dialog) (w, h int) {
-	maxW, maxH := 4096.0, 4096.0
-	if ow, ok := r.host.(*window.Window); ok {
-		if m, ok := ow.Monitor(); ok && m.WorkArea.W > 0 && m.WorkArea.H > 0 {
-			maxW, maxH = m.WorkArea.W, m.WorkArea.H
-		}
-	}
+	maxW, maxH := workArea(r.host)
 	z := r.zoom()
 	s := d.Measure(Constraints{MaxW: maxW / z, MaxH: maxH / z})
 	return int(math.Ceil(min(s.W*z, maxW))), int(math.Ceil(min(s.H*z, maxH)))
+}
+
+// monitorHost is a host that knows which monitor it is on;
+// *window.Window is one.
+type monitorHost interface {
+	Monitor() (window.Monitor, bool)
+}
+
+// workArea returns the size of the work area of the monitor that the
+// first of hosts that knows is on, or 4096 by 4096.
+func workArea(hosts ...Host) (w, h float64) {
+	for _, h := range hosts {
+		if mh, ok := h.(monitorHost); ok {
+			if m, ok := mh.Monitor(); ok && m.WorkArea.W > 0 && m.WorkArea.H > 0 {
+				return m.WorkArea.W, m.WorkArea.H
+			}
+		}
+	}
+	return 4096, 4096
 }
 
 // sizingHost is the host of a dialog's Root until its window opens: it
@@ -395,21 +416,37 @@ func (r *Root) stepDialogRoots() error {
 	return nil
 }
 
-// growDialogWindow asks for a taller window when the dialog's content
-// no longer fits its height (a Prompt showing a validation message). It
-// never shrinks the window.
+// growDialogWindow keeps the window's minimum height at the height the
+// dialog's content needs, capped at the work area's height, and asks
+// for a taller window once when the content no longer fits (a Prompt
+// showing a validation message). It asks only when that height
+// changes, so a window manager that clamps the size is not asked again
+// each frame, and the window manager keeps the user's resizes above
+// the minimum. It never shrinks the window.
 func (c *Root) growDialogWindow() {
 	h, ok := c.host.(dialogWinHost)
 	if !ok || c.content == nil {
 		return
 	}
 	hw, hh := h.Size()
+	_, maxH := workArea(c.host, c.dlg.owner.host) // the dialog may have moved to another monitor
 	z := c.zoom()
-	s := c.content.Measure(Constraints{MaxW: float64(hw) / z, MaxH: 4096})
-	if need := int(math.Ceil(s.H * z)); need > hh {
+	s := c.content.Measure(Constraints{MaxW: float64(hw) / z, MaxH: maxH / z})
+	need := max(1, int(math.Ceil(min(s.H*z, maxH))))
+	if need == c.dlg.minH {
+		return
+	}
+	c.dlg.minH = need
+	_ = h.SetMinSize(min(int(math.Ceil(dialogMinW*z)), hw), need)
+	if need > hh {
 		_ = h.SetSize(hw, need)
 	}
 }
+
+// dialogMinW is the narrowest a dialog window can be resized to, in
+// the dialog's logical pixels (times its UI scale for the window), as
+// Dialog.Measure's minimum width; a narrower window keeps its width.
+const dialogMinW = 320
 
 // dialogRootFor returns the dialog Root among r's whose window is t's
 // top-level window or owns it, or nil.

@@ -490,7 +490,7 @@ USText is the text key, an evdev code, types on a US layout, shifted or not, or 
 
 Decoder turns the bytes a terminal sends into [Input](<#Input>) values: UTF\-8 text, C0 controls (Ctrl\+letter), ESC\-prefixed Alt, CSI and SS3 keys with xterm modifiers, kitty's CSI u form, bracketed paste and replies to queries. It keeps an incomplete sequence between calls to Feed, so input may be split anywhere. An ESC alone is ambiguous (Esc, or the start of a sequence): it stays pending until more bytes come or the reader calls Flush after a quiet gap (50 ms is usual).
 
-Mouse reports and focus events are dropped. A cursor position report for row 1 reads as F3 with modifiers, as the bytes are the same.
+Mouse reports and focus events are dropped. A cursor position report for row 1 reads as F3 with modifiers, as the bytes are the same. An OSC, DCS or APC longer than MaxInputSequence (such as a large OSC 52 clipboard reply) is dropped up to its BEL or ST, or up to the next ESC, even across quiet gaps, so none of it is read as typing; keys that send no ESC typed before its end are dropped with it.
 
 The zero value is ready to use. A Decoder is not safe for concurrent use.
 

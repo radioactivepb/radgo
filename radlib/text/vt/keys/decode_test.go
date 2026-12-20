@@ -216,19 +216,31 @@ func TestDecodeDiscardEnds(t *testing.T) {
 	var d Decoder
 	var got []Input
 	emit := func(in Input) { got = append(got, in) }
+	// ST split by a quiet gap: nothing leaks.
 	d.Feed([]byte(osc+"\x1b"), emit)
+	if !d.Pending() {
+		t.Error("not Pending while dropping a reply")
+	}
 	d.Flush(emit)
-	d.Feed([]byte("\\hello"), emit)
+	d.Feed([]byte("\\hi"), emit)
 	d.Flush(emit)
-	if len(got) == 0 || got[len(got)-1].Rune != 'o' {
+	if !reflect.DeepEqual(got, []Input{{Rune: 'h'}, {Rune: 'i'}}) {
 		t.Errorf("after a split ST: %+v", got)
 	}
+	// The payload keeps being dropped across a quiet gap.
 	got = nil
 	var d2 Decoder
 	d2.Feed([]byte(osc), emit)
+	d2.Flush(emit)
+	d2.Feed([]byte("qA\r"), emit)
+	d2.Flush(emit)
+	if len(got) != 0 {
+		t.Errorf("payload after a gap read as typing: %+v", got)
+	}
+	// A new sequence ends the drop and is decoded.
 	d2.Feed([]byte("\x1b[A"), emit)
 	d2.Flush(emit)
-	if !reflect.DeepEqual(got, []Input{{Key: KeyUp}}) {
+	if !reflect.DeepEqual(got, []Input{{Key: KeyUp}}) || d2.Pending() {
 		t.Errorf("sequence after a dropped OSC: %+v", got)
 	}
 }

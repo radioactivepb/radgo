@@ -54,15 +54,26 @@ func (e *Editor) ctxErr(ctx context.Context) error {
 }
 
 func (e *Editor) plainLoop() {
+	var next error // the end of input or error that follows a too-long line
 	for range e.want {
-		s, err := readLimited(e.br, e.maxLine())
+		if next != nil {
+			e.lines <- plainLine{"", next}
+			next = nil
+			continue
+		}
+		var s string
+		var err error
+		s, err, next = readLimited(e.br, e.maxLine())
 		e.lines <- plainLine{s, err}
 	}
 }
 
 // readLimited reads a line of at most max bytes, without its line
 // break. A longer line is read to its end and dropped with ErrTooLarge.
-func readLimited(r *bufio.Reader, max int) (string, error) {
+// If the input then ended or failed, that error is returned as next, for
+// the following call to report: a terminal's Ctrl+D is not seen twice,
+// as bufio.Reader reports an error once.
+func readLimited(r *bufio.Reader, max int) (s string, err, next error) {
 	var line []byte
 	tooLong := false
 	for {
@@ -77,12 +88,12 @@ func readLimited(r *bufio.Reader, max int) (string, error) {
 			continue
 		}
 		if tooLong {
-			// The next call reports the end of input or the error.
-			return "", ErrTooLarge
+			return "", ErrTooLarge, err
 		}
 		if err != nil && len(line) == 0 {
-			return "", err
+			return "", err, nil
 		}
-		return string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))), nil
+		// A last line without a line break: err (if any) comes next.
+		return string(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))), nil, err
 	}
 }

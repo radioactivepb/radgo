@@ -42,15 +42,24 @@ type chunk struct {
 }
 
 // readEdit is ReadLine on a terminal.
-func (e *Editor) readEdit(ctx context.Context) (string, error) {
+func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
+	e.mu.Lock()
 	saved, err := term.MakeRaw(e.in)
 	if err != nil {
+		e.mu.Unlock()
 		e.plain = true
 		return e.readPlain(ctx)
 	}
+	e.raw = true
+	e.mu.Unlock()
 	term.EnableVT(e.out)
 	e.edit = editState{saved: saved}
-	defer func() { term.Restore(e.in, e.edit.saved) }()
+	defer func() {
+		e.mu.Lock()
+		term.Restore(e.in, e.edit.saved)
+		e.raw = false
+		e.mu.Unlock()
+	}()
 
 	cols := 80
 	if ws, err := term.Size(e.out); err == nil && ws.Col > 0 {
@@ -63,7 +72,18 @@ func (e *Editor) readEdit(ctx context.Context) (string, error) {
 	emit := func(in keys.Input) { queue = append(queue, in) }
 	dec.Feed(e.carry.leftover, emit)
 	e.carry.leftover = nil
-	defer func() { e.carry.queue = queue }()
+	defer func() {
+		e.carry.queue = queue
+		if errors.Is(err, ErrInterrupted) {
+			// Ctrl+C drops type-ahead, as the terminal's own Ctrl+C does.
+			e.carry.queue, e.carry.leftover = nil, nil
+			*dec = keys.Decoder{}
+		}
+	}()
+	// A paste carried over from the last ReadLine may never see its end
+	// marker (another program read it): end it after a quiet pasteWait.
+	stalePaste := dec.InPaste()
+	lastInput := time.Now()
 
 	if !e.carry.queried {
 		// Not under e.mu: the wait must not hold up Writer or Close.
@@ -137,6 +157,7 @@ func (e *Editor) readEdit(ctx context.Context) (string, error) {
 		}
 		select {
 		case c := <-chunks:
+			lastInput = time.Now()
 			if len(c.data) > 0 {
 				dec.Feed(c.data, emit)
 			}
@@ -169,6 +190,10 @@ func (e *Editor) readEdit(ctx context.Context) (string, error) {
 			e.mu.Unlock()
 		case <-timer:
 			dec.Flush(emit)
+			if stalePaste && time.Since(lastInput) >= pasteWait {
+				dec.EndPaste(emit)
+			}
+			stalePaste = stalePaste && dec.InPaste()
 		case <-ctx.Done():
 			// The reader may see rctx end first and keep its data as
 			// leftover instead of sending it, so watch ctx here too.

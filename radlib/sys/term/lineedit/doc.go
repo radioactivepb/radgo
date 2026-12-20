@@ -6,7 +6,8 @@
 // terminal is in raw mode only while ReadLine runs, and it is restored
 // however ReadLine ends: Enter, Ctrl+C ([ErrInterrupted]), Ctrl+D on an
 // empty line or the end of input (io.EOF), [Editor.Close] ([ErrClosed])
-// or the end of the context.
+// or the end of the context. Keys typed ahead are kept for the next
+// ReadLine, except after Ctrl+C, which drops them as a terminal does.
 //
 // # Keys
 //

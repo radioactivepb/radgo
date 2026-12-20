@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -316,13 +317,37 @@ func start(c *exec.Cmd, o Options) (ptm *os.File, err error) {
 	return cli, nil
 }
 
+// closeGrace is how long the started program has, after its controller
+// is closed, to end by itself before it is terminated.
+var closeGrace = 5 * time.Second
+
+// child is the started process's handle, kept open until it has exited
+// so that the input relay can still terminate it.
+type child struct {
+	mu     sync.Mutex
+	h      syscall.Handle // 0 once closed
+	exited chan struct{}
+}
+
+// terminate ends the process unless it has already exited.
+func (c *child) terminate() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.h != 0 {
+		syscall.TerminateProcess(c.h, 1)
+	}
+}
+
 // relay starts the goroutines that join the caller's controller to the
 // pseudo console:
 //
 //   - input: what the caller writes to cli arrives on srv and is copied
 //     to the console's input. It ends when the caller closes cli (or srv
-//     is closed), and then closes the pseudo console, which ends the
-//     programs attached to it, as a hangup does on Unix.
+//     is closed), and then closes the pseudo console, which sends the
+//     programs attached to it CTRL_CLOSE_EVENT. A started program that
+//     has not exited closeGrace later is terminated (exit code 1), so
+//     that closing the controller always ends it, as a hangup does on
+//     Unix (lead's ruling on radgo #56: cmd.exe /k ignores the close).
 //   - output: the console's output is copied to srv, for the caller to
 //     read from cli. It ends when conhost exits and then closes srv, so
 //     the caller reads what is left and then io.EOF. If the caller has
@@ -331,13 +356,19 @@ func start(c *exec.Cmd, o Options) (ptm *os.File, err error) {
 //     closed, since conhost would otherwise keep it open and reads
 //     would never end.
 func relay(cli, srv, in, out *os.File, p *conpty, proc syscall.Handle) {
+	ch := &child{h: proc, exited: make(chan struct{})}
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		io.Copy(in, srv)
 		in.Close()
+		// Armed before ClosePseudoConsole, which can block until
+		// conhost ends.
+		kill := time.AfterFunc(closeGrace, ch.terminate)
 		p.close()
+		<-ch.exited
+		kill.Stop()
 	}()
 	go func() {
 		defer wg.Done()
@@ -350,7 +381,11 @@ func relay(cli, srv, in, out *os.File, p *conpty, proc syscall.Handle) {
 	go func() {
 		defer wg.Done()
 		syscall.WaitForSingleObject(proc, syscall.INFINITE)
+		ch.mu.Lock()
 		syscall.CloseHandle(proc)
+		ch.h = 0
+		ch.mu.Unlock()
+		close(ch.exited)
 		p.close()
 	}()
 	go func() {

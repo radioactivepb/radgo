@@ -139,7 +139,8 @@ func (s *Server) SetProp(path string, name xml.Name, value string) {
 }
 
 // SetReadOnly marks a resource read-only in current-user-privilege-set
-// and refuses writes into it with 403.
+// and refuses writes to it and into it (PUT, DELETE, PROPPATCH, MKCOL,
+// COPY and MOVE) with 403.
 func (s *Server) SetReadOnly(path string, ro bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -409,7 +410,7 @@ func (s *Server) prop(p string, n *node, name xml.Name) (string, bool) {
 	case dav("supportedlock"):
 		return "<D:lockentry><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockentry>", true
 	case dav("lockdiscovery"):
-		if l := s.locks[p]; l != nil {
+		if l := s.covering(p); l != nil {
 			return l.discovery(s), true
 		}
 		return "", true
@@ -533,6 +534,10 @@ func (s *Server) proppatch(w http.ResponseWriter, r *http.Request, p string, bod
 		return
 	}
 	p = s.key(p)
+	if n.readOnly {
+		davError(w, http.StatusForbidden, dav("need-privileges"))
+		return
+	}
 	if !s.lockOK(w, r, p) {
 		return
 	}
@@ -653,7 +658,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, p string, body []by
 		davError(w, http.StatusForbidden, dav("need-privileges"))
 		return
 	}
-	if !s.preconditions(w, r, n) || !s.lockOK(w, r, p) {
+	if !s.preconditions(w, r, n) || !s.lockOK(w, r, p) || (n == nil && !s.bindOK(w, r, p)) {
 		return
 	}
 	for _, t := range parent.types {
@@ -696,7 +701,7 @@ func (s *Server) delete(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	p = s.key(p)
-	if !s.preconditions(w, r, n) || !s.lockOK(w, r, p) {
+	if !s.preconditions(w, r, n) || !s.subtreeOK(w, r, p) || !s.bindOK(w, r, p) {
 		return
 	}
 	if s.nodes[parentOf(p)] != nil && s.nodes[parentOf(p)].readOnly {
@@ -716,6 +721,13 @@ func (s *Server) mkcol(w http.ResponseWriter, r *http.Request, p string, body []
 	parent := s.nodes[parentOf(p)]
 	if parent == nil || !parent.coll {
 		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if parent.readOnly {
+		davError(w, http.StatusForbidden, dav("need-privileges"))
+		return
+	}
+	if !s.bindOK(w, r, p) {
 		return
 	}
 	n := &node{coll: true, mod: time.Now().UTC(), dead: map[xml.Name][]byte{}}
@@ -767,18 +779,26 @@ func (s *Server) copyMove(w http.ResponseWriter, r *http.Request, p string) {
 	} else {
 		dst = strings.TrimSuffix(dst, "/")
 	}
-	if dst == p || strings.HasPrefix(dst, p) && n.coll {
-		w.WriteHeader(http.StatusForbidden)
+	if dst == p || strings.HasPrefix(dst, p) && n.coll || strings.HasPrefix(p, dirPath(dst)) {
+		w.WriteHeader(http.StatusForbidden) // onto itself, a member or an ancestor
 		return
 	}
 	if !s.preconditions(w, r, n) {
 		return
 	}
-	if r.Method == "MOVE" && !s.lockOK(w, r, p) {
+	if r.Method == "MOVE" && (!s.subtreeOK(w, r, p) || !s.bindOK(w, r, p)) {
 		return
 	}
-	if parent := s.nodes[parentOf(dst)]; parent == nil || !parent.coll {
+	parent := s.nodes[parentOf(dst)]
+	if parent == nil || !parent.coll {
 		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if parent.readOnly || (r.Method == "MOVE" && s.nodes[parentOf(p)] != nil && s.nodes[parentOf(p)].readOnly) {
+		davError(w, http.StatusForbidden, dav("need-privileges"))
+		return
+	}
+	if !s.bindOK(w, r, dst) {
 		return
 	}
 	existed := s.find(dst) != nil
@@ -787,7 +807,7 @@ func (s *Server) copyMove(w http.ResponseWriter, r *http.Request, p string) {
 			w.WriteHeader(http.StatusPreconditionFailed)
 			return
 		}
-		if !s.lockOK(w, r, s.key(dst)) {
+		if !s.subtreeOK(w, r, s.key(dst)) {
 			return
 		}
 		s.remove(s.key(dst))

@@ -15,7 +15,11 @@ happened, and, if you can, a small program or input that shows it.
 
 ## Scope
 
-In scope: the packages in this module and their documented behaviour. Typical examples: memory-safety or resource-exhaustion problems in decoders and parsers (compress, archive, image, font, doc, media, video, net, web and similar) reached with untrusted input, flaws in crypto, auth and net packages, path traversal in archive extraction, and unsafe use of `sys/ffi`.
+In scope: the packages in this module (radlib/ and radui/) and their documented behaviour.
+
+Typical RadLib examples: memory-safety or resource-exhaustion problems in decoders and parsers (compress, archive, image, font, doc, media, video, net, web and similar) reached with untrusted input, flaws in crypto, auth and net packages, path traversal in archive extraction, and unsafe use of `sys/ffi`.
+
+Typical RadUI examples: memory-safety or resource-exhaustion problems when a widget or platform backend handles untrusted input (text, markdown, images, syntax highlighting, clipboard, drag and drop, IME, accessibility trees), flaws in the Wayland, X11, Windows and macOS platform code, and unsafe use of system calls and FFI.
 
 Out of scope: bugs that are not security problems (open a normal issue),
 vulnerabilities in the Go toolchain or the standard library (report them to
@@ -38,8 +42,8 @@ This is a small project run by one owner, so these are goals, not guarantees.
 
 | Version | Security fixes |
 | --- | --- |
-| 2.x (latest minor) | yes |
-| 1.x | no: 1.x is not supported after 2.0.0 (v1.3.0 was the last 1.x release; Josh, 2026-12-17). Move to v2. |
+| radgo 0.x (latest minor) | yes |
+| legacy radlib-go and radui-go 2.x and 1.x | no: the old repos are archived. 2.0.0 is radgo 0.2.0 and 2.0.1 is radgo 0.2.1. Move to radgo. |
 | older | no |
 
 See [SUPPORT.md](SUPPORT.md) for Go versions and platforms.

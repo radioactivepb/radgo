@@ -120,8 +120,11 @@ type FindBar struct {
 // NewFindBar returns a closed find bar over target, shown above
 // content; nil content means target itself. content's Grow is raised to
 // at least 1, so it fills the FindBar. target must be a
-// *CodeEditor, *TextArea, *DocView or *MarkdownView, else NewFindBar
-// panics.
+// *CodeEditor, *TextArea, *DocView or *MarkdownView, or an
+// Experimental *terminal.Output or *terminal.View (package
+// widget/terminal), else NewFindBar panics. Over a terminal.View the
+// bar also opens on Primary+Shift+F, since the view sends Primary+F to
+// its program.
 func NewFindBar(target, content Widget) *FindBar {
 	f := &FindBar{target: newFindTarget(target)}
 	if f.target == nil {
@@ -677,7 +680,8 @@ func (f *FindBar) Event(e Event) bool {
 		alt = window.ModPrimary | window.ModAlt
 	}
 	switch {
-	case k.Shortcut(window.ModPrimary, window.KeyF):
+	case k.Shortcut(window.ModPrimary, window.KeyF),
+		f.shiftF() && k.Shortcut(window.ModPrimary|window.ModShift, window.KeyF):
 		f.Open()
 	case k.Shortcut(window.ModPrimary|window.ModAlt, window.KeyF),
 		!macKeys && k.Shortcut(window.ModPrimary, window.KeyH):
@@ -698,6 +702,13 @@ func (f *FindBar) Event(e Event) bool {
 		return false
 	}
 	return true
+}
+
+// shiftF reports whether Primary+Shift+F also opens the bar: for a
+// target that passes Primary+F on to a program (a terminal).
+func (f *FindBar) shiftF() bool {
+	h, ok := f.target.(hookFind)
+	return ok && h.t.SendsPrimaryF()
 }
 
 // findGap is an empty space as wide as like, lining the replacement
@@ -848,7 +859,7 @@ func newFindTarget(w Widget) findTarget {
 	case *MarkdownView:
 		return &docFind{d: &t.DocView, w: t}
 	}
-	return nil
+	return hookTarget(w)
 }
 
 // findInLines is find for targets without a faster way: it reads every

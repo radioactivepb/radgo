@@ -136,6 +136,20 @@ type toastEntry struct {
 	reported bool // its close was reported; it may still be in Notification Center
 	done     bool // no more events; waiting in b.dead
 	forget   bool // remove it from Notification Center when released
+
+	// replacing is set while a toast that is to replace this one is
+	// being shown; missed holds the first event that came meanwhile, so
+	// restore can report it if the replacement fails.
+	replacing bool
+	missed    *missedEvent
+}
+
+// missedEvent is an event end or timedOut saw during a replacement.
+type missedEvent struct {
+	action  string
+	reason  CloseReason
+	forget  bool
+	timeout bool // the popup timed out (timedOut, not end)
 }
 
 // The add_ slots of the three events, in toastEntry.tokens order.
@@ -310,6 +324,7 @@ func (b *winrt) sendOn(e *toastEntry, doc string, timeout time.Duration, critica
 	old := b.live[e.id]
 	if old != nil {
 		b.dropLocked(old, false)
+		old.replacing = true
 	}
 	b.mu.Unlock()
 	if hr := wincom.Call(b.notifier, slotShow, e.obj); hr < 0 {
@@ -320,6 +335,9 @@ func (b *winrt) sendOn(e *toastEntry, doc string, timeout time.Duration, critica
 		return fmt.Errorf("notify: showing the toast: %w", hr)
 	}
 	b.mu.Lock()
+	if old != nil {
+		old.replacing, old.missed = false, nil
+	}
 	if !e.done && !b.closed {
 		b.live[e.id] = e
 	}
@@ -521,16 +539,40 @@ func (b *winrt) dropLocked(e *toastEntry, forget bool) {
 // Windows raised for old meanwhile are lost.
 func (b *winrt) restore(old *toastEntry) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	m := old.missed
+	old.replacing, old.missed = false, nil
 	i := slices.Index(b.dead, old)
 	if i < 0 || b.closed || b.live[old.id] != nil {
+		b.mu.Unlock()
+		return
+	}
+	if m != nil && m.timeout && old.transient {
+		m = &missedEvent{reason: ClosedExpired, forget: true}
+	}
+	if m != nil && !m.timeout {
+		// It ended meanwhile: leave it finished and report it now.
+		old.forget = m.forget
+		report := !old.reported
+		b.mu.Unlock()
+		if m.action != "" {
+			b.emit(Event{ID: old.id, Action: m.action})
+		}
+		if report {
+			b.emit(Event{ID: old.id, Closed: true, Reason: m.reason})
+		}
 		return
 	}
 	b.dead = slices.Delete(b.dead, i, i+1)
 	old.done, old.forget = false, false
 	b.live[old.id] = old
-	if old.reported {
+	expired := m != nil && !old.reported
+	if old.reported || expired {
+		old.reported = true
 		b.kept = append(b.kept, old)
+	}
+	b.mu.Unlock()
+	if expired {
+		b.emit(Event{ID: old.id, Closed: true, Reason: ClosedExpired})
 	}
 }
 
@@ -538,6 +580,9 @@ func (b *winrt) restore(old *toastEntry) {
 // close with reason unless one was reported already.
 func (b *winrt) end(e *toastEntry, action string, reason CloseReason, forget bool) {
 	b.mu.Lock()
+	if e.replacing && e.missed == nil {
+		e.missed = &missedEvent{action: action, reason: reason, forget: forget}
+	}
 	if e.done || b.closed {
 		b.mu.Unlock()
 		return
@@ -563,6 +608,9 @@ func (b *winrt) timedOut(e *toastEntry) {
 		return
 	}
 	b.mu.Lock()
+	if e.replacing && e.missed == nil {
+		e.missed = &missedEvent{timeout: true}
+	}
 	if e.done || e.reported || b.closed {
 		b.mu.Unlock()
 		return

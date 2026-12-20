@@ -62,6 +62,23 @@ func TestServiceUnitGolden(t *testing.T) {
 	golden(t, "full.socket", socketUnit(&f))
 	both := Config{Name: "b", Exec: []string{"/b"}, Listen: []Listen{{Network: "tcp", Address: ":8080"}, {Network: "udp", Address: "[::1]:53"}}}
 	golden(t, "both.socket", socketUnit(&both))
+	for _, tt := range []struct {
+		l    Listen
+		want string
+	}{
+		{Listen{Network: "tcp6", Address: "[::]:80"}, "any6"},
+		{Listen{Network: "tcp6", Address: ":80"}, "any6"},
+		{Listen{Network: "tcp", Address: "[::]:80"}, "any"},
+		{Listen{Network: "udp", Address: ":80"}, "any"},
+		{Listen{Network: "udp4", Address: ":80"}, "any4"},
+		{Listen{Network: "tcp4", Address: "0.0.0.0:80"}, ""},
+		{Listen{Network: "tcp6", Address: "[::1]:80"}, ""},
+		{Listen{Network: "unix", Address: "/a:b"}, ""},
+	} {
+		if got := listenFamily(tt.l); got != tt.want {
+			t.Errorf("listenFamily(%v) = %q, want %q", tt.l, got, tt.want)
+		}
+	}
 }
 
 func TestUnitMarker(t *testing.T) {
@@ -88,7 +105,7 @@ func TestCheckUnitConfig(t *testing.T) {
 	if err := checkUnitConfig(&c); err == nil {
 		t.Error("two Listen names accepted")
 	}
-	c = Config{Name: "x", Exec: []string{"/x"}, Listen: []Listen{{Network: "tcp6", Address: ":1"}, {Network: "udp", Address: ":2"}}}
+	c = Config{Name: "x", Exec: []string{"/x"}, Listen: []Listen{{Network: "tcp6", Address: ":1"}, {Network: "udp", Address: "[::]:2"}}}
 	if err := checkUnitConfig(&c); err == nil {
 		t.Error("IPv6-only and dual-stack bare ports in one unit accepted")
 	}

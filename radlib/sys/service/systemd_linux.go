@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
@@ -63,19 +62,16 @@ func unitDir(scope Scope) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if os.Geteuid() == 0 {
-		// Root writing into another user's folder (sudo -E) could be led
-		// through links that user plants; root's own user units only.
-		for p := d; p != "/" && p != "."; p = filepath.Dir(p) {
-			if fi, err := os.Lstat(p); err == nil {
-				if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
-					return "", fmt.Errorf("%w (User scope as root in a folder owned by user %d)", ErrUnsupported, st.Uid)
-				}
-			}
-		}
+	if os.Geteuid() == 0 && !allowRootUserScope {
+		// Root writing into a folder another user can change (sudo -E)
+		// could be led through links that user plants.
+		return "", fmt.Errorf("%w (User scope as root; use System)", ErrUnsupported)
 	}
 	return d, nil
 }
+
+// allowRootUserScope lets tests, which may run as root, use User scope.
+var allowRootUserScope = false
 
 // readOwnUnit reads a unit file: present says it exists, own that it
 // carries the marker.
@@ -94,6 +90,17 @@ func readOwnUnit(path string) (present, own bool, err error) {
 		return true, false, fileErr(err)
 	}
 	return true, hasUnitMarker(b), nil
+}
+
+// sameFile reports whether a and b name the same existing file (the
+// manager may spell the user's home another way, /var/home for /home).
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }
 
 // fileErr maps a permission error to ErrNeedsElevation.
@@ -143,8 +150,10 @@ func install(ctx context.Context, c *Config) error {
 		if err != nil {
 			return err
 		}
-		if frag, _ := props["FragmentPath"].(string); frag != "" && frag != own {
-			return fmt.Errorf("%w: %s", ErrExists, frag)
+		if frag, _ := props["FragmentPath"].(string); frag != "" && frag != own && !sameFile(frag, own) {
+			if _, err := os.Stat(frag); err == nil {
+				return fmt.Errorf("%w: %s", ErrExists, frag)
+			}
 		}
 	}
 
@@ -198,12 +207,22 @@ func install(ctx context.Context, c *Config) error {
 		// addresses, but systemd refuses to restart a socket whose
 		// service runs: then the socket keeps its old addresses until
 		// the service stops.
-		method := "RestartUnit"
-		props, err := m.unitProps(ctx, svc, sdUnit)
+		// systemd also refuses to start a socket while its service
+		// runs; the service unit requires the socket, so the next Start
+		// brings it up.
+		svcProps, err := m.unitProps(ctx, svc, sdUnit)
 		if err != nil {
 			return err
 		}
-		if s, _ := props["ActiveState"].(string); s != "inactive" && s != "failed" && s != "" {
+		sockProps, err := m.unitProps(ctx, sock, sdUnit)
+		if err != nil {
+			return err
+		}
+		if !isInactive(svcProps) {
+			return nil
+		}
+		method := "RestartUnit"
+		if !isInactive(sockProps) {
 			method = "StartUnit"
 		}
 		if err := m.runJob(ctx, method, sock); err != nil {
@@ -211,6 +230,11 @@ func install(ctx context.Context, c *Config) error {
 		}
 	}
 	return nil
+}
+
+func isInactive(props map[string]any) bool {
+	s, _ := props["ActiveState"].(string)
+	return s == "inactive" || s == "failed" || s == ""
 }
 
 func uninstall(ctx context.Context, scope Scope, name string) error {

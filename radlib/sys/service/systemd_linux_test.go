@@ -190,7 +190,11 @@ func (f *fakeSystemd) takeCalls() string {
 func systemdTest(t *testing.T, env string) *fakeSystemd {
 	t.Helper()
 	old := [3]string{systemdRunDir, systemUnitDir, flatpakInfo}
-	t.Cleanup(func() { systemdRunDir, systemUnitDir, flatpakInfo = old[0], old[1], old[2] })
+	t.Cleanup(func() {
+		systemdRunDir, systemUnitDir, flatpakInfo = old[0], old[1], old[2]
+		allowRootUserScope = false
+	})
+	allowRootUserScope = true
 	systemdRunDir = t.TempDir()
 	systemUnitDir = t.TempDir()
 	flatpakInfo = filepath.Join(t.TempDir(), "none")
@@ -307,12 +311,25 @@ func TestSystemdSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.takeCalls()
-	// With the service running, the socket is started, not restarted.
+	// With the service running, systemd refuses socket jobs: none is
+	// sent.
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); strings.Contains(got, "Unit sock.socket") {
+		t.Errorf("reinstall while running: %s", got)
+	}
+	// Stopped, with the socket listening: started (a no-op), not
+	// restarted.
+	if err := Stop(ctx, User, "sock"); err != nil {
+		t.Fatal(err)
+	}
+	f.takeCalls()
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.takeCalls(); !strings.HasSuffix(got, "StartUnit sock.socket") {
-		t.Errorf("reinstall while running: %s", got)
+		t.Errorf("reinstall with the socket up: %s", got)
 	}
 	if err := Uninstall(ctx, User, "sock"); err != nil {
 		t.Fatal(err)
@@ -351,8 +368,10 @@ func TestSystemdForeignUnit(t *testing.T) {
 		t.Fatalf("Install over a linked unit = %v", err)
 	}
 	// A vendor unit of the same name would be shadowed.
+	vendor := filepath.Join(t.TempDir(), "vendor.service")
+	os.WriteFile(vendor, []byte("[Service]\n"), 0o644)
 	f.mu.Lock()
-	f.unit("vendor.service").vendor = "/usr/lib/systemd/user/vendor.service"
+	f.unit("vendor.service").vendor = vendor
 	f.mu.Unlock()
 	if err := Install(ctx, Config{Name: "vendor", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrExists) {
 		t.Fatalf("Install over a vendor unit = %v", err)
@@ -411,6 +430,17 @@ func TestSystemdUnsupported(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Query with no session bus = %v", err)
+	}
+}
+
+func TestSystemdRootUserScope(t *testing.T) {
+	systemdTest(t, testutil.SessionBusEnv)
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	allowRootUserScope = false
+	if err := Install(context.Background(), Config{Name: "x", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("User Install as root = %v, want ErrUnsupported", err)
 	}
 }
 

@@ -112,9 +112,9 @@ func (c *CodeEditor) Complete() {
 		return
 	}
 	p := c.caret.Offset()
-	// An asynchronous answer (ShowCompletions later) finds here how far
-	// text typed at the caret since has moved the ask's offset.
-	c.compAsk = codeAsk{off: p, mark: p, ok: true}
+	// An asynchronous answer (ShowCompletions later) maps its item
+	// ranges through the edits recorded here since (#316, #49).
+	c.compAsk = codeAsk{off: p, ok: true}
 	if items := c.OnComplete(p); items != nil {
 		c.ShowCompletions(p, items)
 	}
@@ -155,22 +155,26 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	}
 	cp.items, cp.word, cp.query, cp.hits = items, c.wordStart(offset), "", nil
 	cp.starts, cp.ends = make([]int, len(items)), make([]int, len(items))
-	grown := 0 // bytes inserted at offset since Complete asked there
-	if a := c.compAsk; a.ok && a.off == offset {
-		grown = a.mark - offset
-	}
+	// Item ranges are in the text as it was when Complete asked at
+	// offset: move them through the edits made since. Too many edits to
+	// follow drop the ranges, and items then replace the word.
+	a := c.compAsk
+	since := a.ok && a.off == offset
 	for i, it := range items {
 		cp.starts[i] = -1
-		if it.HasRange && it.Start <= offset && it.End >= offset && it.Start >= 0 {
-			// End is in the text as it was at the ask: past offset it
-			// has moved on by what was inserted at the ask's caret since
-			// (the caret may also have moved on without typing).
-			end := it.End
-			if end > offset && grown > 0 {
-				end = min(end, c.buf.Len()-grown) + grown
+		if it.HasRange && it.Start <= offset && it.End >= offset && it.Start >= 0 && !(since && a.lost) {
+			start, end := it.Start, it.End
+			// End past offset takes in text typed at the caret since;
+			// End at offset stays before it, as Start does.
+			after := end > offset
+			if since {
+				for _, ch := range a.changes {
+					start = codeAdjust(start, ch, false)
+					end = codeAdjust(end, ch, after)
+				}
 			}
-			cp.starts[i] = c.runeOff(c.clampOff(it.Start))
-			cp.ends[i] = c.runeOff(c.clampOff(end))
+			cp.starts[i] = c.runeOff(c.clampOff(start))
+			cp.ends[i] = c.runeOff(c.clampOff(max(start, end)))
 		}
 	}
 	c.comp = cp
@@ -235,17 +239,27 @@ func (c *CodeEditor) focusLost() {
 	})
 }
 
-// codeAsk is where Complete last asked OnComplete, and a marker that
-// started there and moves with insertions at it.
+// codeAskChanges is how many buffer changes after an ask are kept to
+// map an asynchronous answer's item ranges; past it they are dropped.
+const codeAskChanges = 64
+
+// codeAsk is where Complete last asked OnComplete, and the buffer
+// changes made since, in order (#49).
 type codeAsk struct {
-	off, mark int
-	ok        bool
+	off     int
+	ok      bool
+	lost    bool // more than codeAskChanges changes were made
+	changes []buffer.Change
 }
 
 // adjustCompletions moves the list's offsets through a change.
 func (c *CodeEditor) adjustCompletions(ch buffer.Change) {
-	if c.compAsk.ok {
-		c.compAsk.mark = codeAdjust(c.compAsk.mark, ch, true)
+	if a := &c.compAsk; a.ok && !a.lost {
+		if len(a.changes) == codeAskChanges {
+			a.lost, a.changes = true, nil
+		} else {
+			a.changes = append(a.changes, ch)
+		}
 	}
 	cp := c.comp
 	if cp == nil {

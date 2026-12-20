@@ -271,3 +271,53 @@ func TestCodeEditorCompletionAsyncRangeEnd(t *testing.T) {
 		t.Errorf("after Right: got %q, want %q", c.Text(), "foxtrot bar")
 	}
 }
+
+// Text deleted between the ask and an asynchronous answer moves the item
+// range back (#49): Forward Delete, and Backspace then Right.
+func TestCodeEditorCompletionAsyncDelete(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	c.OnComplete = func(int) []CompletionItem { return nil } // answers later
+	items := []CompletionItem{{Label: "foxtrot", HasRange: true, Start: 0, End: 3}}
+	for _, keys := range [][]window.Key{
+		{window.KeyDelete},
+		{window.KeyBackspace, window.KeyRight},
+	} {
+		c.SetText("foo bar")
+		c.caret.Set(2)
+		c.anchor.Set(2)
+		c.Complete()
+		for _, k := range keys {
+			press(r, k, 0)
+		}
+		c.ShowCompletions(2, items)
+		if c.comp == nil {
+			t.Fatalf("%v: list not shown", keys)
+		}
+		press(r, window.KeyEnter, 0)
+		if c.Text() != "foxtrot bar" {
+			t.Errorf("%v: got %q, want %q", keys, c.Text(), "foxtrot bar")
+		}
+	}
+
+	// More edits than are kept: the range is dropped and the item
+	// replaces the word before the caret.
+	c.SetText("foo bar")
+	c.caret.Set(2)
+	c.anchor.Set(2)
+	c.Complete()
+	for range codeAskChanges/2 + 1 {
+		typeText(r, "o")
+		press(r, window.KeyBackspace, 0)
+	}
+	c.ShowCompletions(2, items)
+	if c.comp == nil {
+		t.Fatal("list not shown after many edits")
+	}
+	if s := c.comp.starts[0]; s >= 0 {
+		t.Errorf("range kept after %d edits: start %d", codeAskChanges+2, s)
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "foxtroto bar" {
+		t.Errorf("after many edits: got %q, want %q", c.Text(), "foxtroto bar")
+	}
+}

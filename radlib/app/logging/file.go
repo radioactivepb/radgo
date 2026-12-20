@@ -124,10 +124,20 @@ func (l *File) open() error {
 		l.f.Close()
 		l.f = nil
 	}
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, l.opt.Perm)
-	created := err == nil
-	if errors.Is(err, fs.ErrExist) {
-		f, err = os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND, 0)
+	var f *os.File
+	var err error
+	created := false
+	// Another File may rename the log away between the two opens: then
+	// try creating it again.
+	for range 10 {
+		f, err = openAppend(l.path, true, l.opt.Perm)
+		created = err == nil
+		if errors.Is(err, fs.ErrExist) {
+			f, err = openAppend(l.path, false, 0)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
 	}
 	if err != nil {
 		return err

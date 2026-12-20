@@ -17,7 +17,7 @@ Linux)
 	sudo apt-get update -qq || warn "apt-get update failed"
 	pkgs=(7zip xz-utils zstd lz4 bzip2 poppler-utils pandoc libimage-exiftool-perl ffmpeg
 		mkvtoolnix minisign bsdiff openssl squashfs-tools desktop-file-utils xdg-utils
-		libsecret-tools dbus appstream ncurses-bin python3)
+		libsecret-tools dbus appstream ncurses-bin python3 clangd)
 	for p in "${pkgs[@]}"; do
 		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$p" >/dev/null 2>&1 || warn "apt-get install $p failed"
 	done
@@ -70,7 +70,7 @@ MINGW* | MSYS* | CYGWIN*)
 	else
 		env=ucrt64 pre=mingw-w64-ucrt-x86_64
 	fi
-	for p in 7zip xz zstd lz4 bzip2 poppler openssl ffmpeg minisign; do
+	for p in 7zip xz zstd lz4 bzip2 poppler openssl ffmpeg minisign clang-tools-extra; do
 		"$msys/usr/bin/pacman.exe" -S --noconfirm --needed "$pre-$p" >/dev/null 2>&1 || warn "pacman $pre-$p failed"
 	done
 	cygpath -w "$msys/$env/bin" >>"$GITHUB_PATH"
@@ -86,4 +86,13 @@ MINGW* | MSYS* | CYGWIN*)
 	;;
 *) warn "ci-install-tools.sh: nothing to do on $(uname -s)" ;;
 esac
+# gopls for radlib/net/lsp's interop tests, into $(go env GOPATH)/bin,
+# where they look for it. Pinned so a gopls release cannot break CI.
+# clangd comes from apt and MSYS2 above; macOS runs without it (Homebrew
+# has it only in the large llvm formula).
+if command -v go >/dev/null; then
+	go install golang.org/x/tools/gopls@v0.25.0 >/dev/null 2>&1 || warn "go install gopls failed"
+else
+	warn "no go on PATH: gopls not installed"
+fi
 exit 0

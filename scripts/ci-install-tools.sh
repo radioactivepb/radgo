@@ -1,16 +1,32 @@
 #!/usr/bin/env bash
 # Installs the outside tools radlib-go's interop tests drive, on the GitHub
-# macOS and Windows runners (.github/workflows/ci-desktop.yml). A test whose
+# Linux, macOS and Windows runners (.github/workflows/ci-desktop.yml). A test whose
 # tool is missing skips, so a package that fails to install is a warning,
 # not an error: the job log and the skip count say what didn't run.
-# Linux-only tools (unsquashfs, secret-tool, gdbus, appstreamcli, ...) and
-# LibreOffice (soffice) are left out.
-# Usage: scripts/ci-install-tools.sh            (macOS: Homebrew)
+# LibreOffice (soffice) is left out everywhere, and the Linux-only tools
+# (unsquashfs, secret-tool, appstreamcli, ...) are installed on Linux only.
+# Usage: scripts/ci-install-tools.sh            (Linux: apt; macOS: Homebrew)
 #        scripts/ci-install-tools.sh <msys2-dir> (Windows: MSYS2 + Chocolatey)
 set -uo pipefail
 warn() { echo "::warning::$*"; }
 
 case "$(uname -s)" in
+Linux)
+	# Ubuntu runners. libc6:i386 gives /lib/ld-linux.so.2 for sys/ffi/dynlink's
+	# 386 tests (amd64 runner only; the arm64 image has no i386 packages).
+	sudo apt-get update -qq || warn "apt-get update failed"
+	pkgs=(p7zip-full xz-utils zstd lz4 bzip2 poppler-utils pandoc libimage-exiftool-perl ffmpeg
+		mkvtoolnix minisign bsdiff openssl squashfs-tools desktop-file-utils xdg-utils
+		libsecret-tools dbus appstream ncurses-bin python3)
+	for p in "${pkgs[@]}"; do
+		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$p" >/dev/null 2>&1 || warn "apt-get install $p failed"
+	done
+	if [ "$(uname -m)" = x86_64 ]; then
+		sudo dpkg --add-architecture i386 && sudo apt-get update -qq &&
+			sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libc6:i386 >/dev/null 2>&1 ||
+			warn "libc6:i386 failed"
+	fi
+	;;
 Darwin)
 	export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
 	for f in sevenzip p7zip xz zstd lz4 bzip2 poppler pandoc exiftool ffmpeg mkvtoolnix minisign bsdiff openssl@3; do
@@ -31,19 +47,15 @@ MINGW* | MSYS* | CYGWIN*)
 	for p in 7zip xz zstd lz4 bzip2 poppler openssl ffmpeg minisign; do
 		"$msys/usr/bin/pacman.exe" -S --noconfirm --needed "$pre-$p" >/dev/null 2>&1 || warn "pacman $pre-$p failed"
 	done
-	# MSYS-side packages (plain msys2 environment).
-	for p in perl-Image-ExifTool; do
-		"$msys/usr/bin/pacman.exe" -S --noconfirm --needed "$p" >/dev/null 2>&1 || warn "pacman $p failed"
-	done
 	cygpath -w "$msys/$env/bin" >>"$GITHUB_PATH"
 	if command -v choco >/dev/null; then
-		for p in pandoc mkvtoolnix; do
+		for p in pandoc mkvtoolnix exiftool; do
 			choco install -y --no-progress "$p" >/dev/null 2>&1 || warn "choco install $p failed"
 		done
 		echo 'C:\Program Files\MKVToolNix' >>"$GITHUB_PATH"
 		echo 'C:\Program Files\Pandoc' >>"$GITHUB_PATH"
 	else
-		warn "no choco on this image: pandoc, mkvtoolnix not installed"
+		warn "no choco on this image: pandoc, mkvtoolnix, exiftool not installed"
 	fi
 	;;
 *) warn "ci-install-tools.sh: nothing to do on $(uname -s)" ;;

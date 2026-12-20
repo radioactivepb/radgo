@@ -169,8 +169,9 @@ type AddressBook struct {
     // MaxResourceSize is the largest card the server accepts, in bytes;
     // zero when not stated.
     MaxResourceSize int64
-    // Versions are the vCard versions the server stores, such as "3.0"
-    // and "4.0", from supported-address-data; nil when not stated.
+    // Versions are the text/vcard versions the server stores, such as
+    // "3.0" and "4.0", from supported-address-data (an entry without a
+    // version means 3.0); nil when not stated.
     Versions []string
 }
 ```

@@ -56,6 +56,8 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -167,8 +169,9 @@ type AddressBook struct {
 	// MaxResourceSize is the largest card the server accepts, in bytes;
 	// zero when not stated.
 	MaxResourceSize int64
-	// Versions are the vCard versions the server stores, such as "3.0"
-	// and "4.0", from supported-address-data; nil when not stated.
+	// Versions are the text/vcard versions the server stores, such as
+	// "3.0" and "4.0", from supported-address-data (an entry without a
+	// version means 3.0); nil when not stated.
 	Versions []string
 }
 
@@ -206,14 +209,24 @@ func (c *Client) AddressBooks(ctx context.Context, home string) ([]*AddressBook,
 			}
 			if p.Decode(&v) == nil {
 				for _, t := range v.Types {
-					if t.Version != "" {
-						b.Versions = append(b.Versions, t.Version)
+					// RFC 6352 section 10.3.1: the defaults are
+					// text/vcard and version 3.0.
+					ct, ver := strings.TrimSpace(t.ContentType), strings.TrimSpace(t.Version)
+					if ct == "" {
+						ct = "text/vcard"
+					}
+					if ver == "" {
+						ver = "3.0"
+					}
+					if strings.EqualFold(ct, "text/vcard") && !slices.Contains(b.Versions, ver) {
+						b.Versions = append(b.Versions, ver)
 					}
 				}
 			}
 		}
 		out = append(out, b)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
 }
 

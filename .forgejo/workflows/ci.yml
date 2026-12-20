@@ -133,7 +133,9 @@ jobs:
         run: go run ./internal/apicompat -dir ../radui-go -only-breaks
 
   test:
-    if: github.event_name != 'schedule'
+    # The per-push -race runs moved to GitHub (linux-amd64, linux-arm64 in
+    # .github/workflows/ci-desktop.yml, Josh Dec 20): this one runs on dispatch.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # Same limits as radlib-go (#143). go test's 20-minute -timeout is per
     # package binary: when one package hangs or is far slower than the rest,

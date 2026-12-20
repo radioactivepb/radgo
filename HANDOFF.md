@@ -107,6 +107,7 @@ Failure lines print whole in bright red.
 - DECISIONS.md changes that set policy need Josh's yes.
 - Forgejo issues and milestones are THE tracker, so keep them current. Other app teams file issues there too.
 - Keep HANDOFF.md pushed as you go, so work can stop at any time.
+- **Every real bug the GitHub mirror CI finds gets a Forgejo issue** (Josh, Dec 20), on a milestone like any other bug. Runner-only test problems get a test fix or a clearly explained skip.
 
 **Halt.** "Halt and prepare for handoff" means: stop as soon as a stopping point is reached, push everything, update this file, DECISIONS.md and the tracker, and archive outside-repo notes into `reviews/archive-<YYYY-MM-DD>/`.
 
@@ -140,6 +141,7 @@ Failure lines print whole in bright red.
 - `go test -short ./...` passes. `CGO_ENABLED=1 go test -race` passes on touched packages. `GOARCH=386 go test -short` passes on touched packages. The radui widget race run takes about 7 minutes, so use `-timeout 30m`.
 - **apicompat:** run `go run ./internal/apicompat -only-breaks` in radlib. For radui, run the same tool from a radlib checkout with `-dir ../radui-go`. The allowlist is `api-breaks.txt`.
 - Test the combined merge before pushing. CI is in `.forgejo/workflows/` and runs as root without CAP_SYS_ADMIN.
+- **GitHub mirror CI** (since Dec 20): Forgejo push-mirrors both repos to the public `github.com/radioactivepb/radlib-go` and `radui-go` on every push (all branches and tags). `.github/workflows/ci-desktop.yml` runs on every branch: Linux amd64/arm64 (-race) and 386, macOS arm64/Intel, Windows amd64/386/arm64, with the interop tools installed in the job (`scripts/ci-install-tools.sh`). Forgejo keeps the quick Linux gates; its -race job now runs only on dispatch. Read both sides with `RADON_GH_TOKEN=... scripts/ci-status.sh <commit>` (radlib-go; `-r radui-go` for radui). Never push to GitHub by hand; fix on Forgejo.
 - **Worker hygiene:**
   - Give each worker its own `git worktree` and its own GOTMPDIR.
   - **Never `git stash`.** A shared stash once broke a branch.

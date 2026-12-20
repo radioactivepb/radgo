@@ -1,10 +1,13 @@
-# macOS and Windows tests on GitHub-hosted runners.
+# Linux, macOS and Windows tests on GitHub-hosted runners.
 #
 # This repository's home is git.radon.win (Forgejo). Forgejo push-mirrors
 # it one way to GitHub, and this workflow runs only there: Forgejo reads
 # .forgejo/workflows/ and ignores .github/ while that directory exists.
-# Linux gates (gofmt, vet, -race, 386, apicompat, govulncheck, ffi-live)
-# stay in .forgejo/workflows/ci.yml. Fix on Forgejo, never on GitHub.
+# Since Dec 20 the full Linux test runs (amd64 and arm64 with -race, 386
+# -short) are here too, and Forgejo's own -race job runs only on dispatch.
+# The quick Linux gates (gofmt, vet, CGO-free build, apicompat, govulncheck,
+# ffi-live, X11) stay in .forgejo/workflows/ci.yml. Fix on Forgejo, never on
+# GitHub. Any real bug these runs find is filed as a Forgejo issue.
 # Plan: project file plans/github-mirror-ci-plan-2026-12-18.md.
 #
 # radlib-go: radui-go requires git.radon.win/radon/radlib-go/v2, a private
@@ -71,6 +74,9 @@ jobs:
           MAC_ON_PUSH: ${{ !github.event.repository.private || startsWith(github.ref, 'refs/heads/ci/') }}
         run: |
           all='[
+            {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false},
+            {"name":"linux-arm64","os":"ubuntu-24.04-arm","goarch":"arm64","race":true,"short":false,"mac":false},
+            {"name":"linux-386","os":"ubuntu-24.04","goarch":"386","race":false,"short":true,"mac":false},
             {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true},
             {"name":"mac-amd64","os":"macos-15-intel","goarch":"amd64","race":false,"short":true,"mac":true},
             {"name":"win-amd64","os":"windows-2025","goarch":"amd64","race":true,"short":false,"mac":false},

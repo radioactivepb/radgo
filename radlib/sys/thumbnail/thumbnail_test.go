@@ -92,10 +92,8 @@ func TestThumbnailFileURI(t *testing.T) {
 
 func TestThumbnailDefaultDir(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
-	home := "/home/me"
-	if runtime.GOOS == "windows" {
-		home = `C:\Users\me`
-	}
+	// Each goos takes its own kind of absolute home, whatever the host.
+	homes := map[string]string{"darwin": "/Users/me", "windows": `C:\Users\me`}
 	c, err := newCache(nil, dirs.New("linux", env(map[string]string{"XDG_CACHE_HOME": "/tmp/xc"}), "/home/me", nil, 1000), "linux")
 	if err != nil || filepath.ToSlash(c.Dir()) != "/tmp/xc/thumbnails" {
 		t.Errorf("linux: %v, %v", c, err)
@@ -104,11 +102,11 @@ func TestThumbnailDefaultDir(t *testing.T) {
 		t.Errorf("no home: %v", err)
 	}
 	for _, goos := range []string{"darwin", "windows"} {
-		if _, err := newCache(nil, dirs.New(goos, nil, home, nil, 1000), goos); !errors.Is(err, ErrNoApp) {
+		if _, err := newCache(nil, dirs.New(goos, nil, homes[goos], nil, 1000), goos); !errors.Is(err, ErrNoApp) {
 			t.Errorf("%s without App: %v", goos, err)
 		}
 	}
-	c, err = newCache(&Options{App: "viewer"}, dirs.New("darwin", nil, home, nil, 1000), "darwin")
+	c, err = newCache(&Options{App: "viewer"}, dirs.New("darwin", nil, homes["darwin"], nil, 1000), "darwin")
 	if err != nil || !strings.HasSuffix(filepath.ToSlash(c.Dir()), "/Library/Caches/viewer/thumbnails") {
 		t.Errorf("darwin: %v, %v", c, err)
 	}

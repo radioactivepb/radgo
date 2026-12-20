@@ -167,8 +167,10 @@ func TestDaemonPeerUIDOnConn(t *testing.T) {
 	if seen == nil {
 		t.Fatal("peer uid not read from the D-Bus connection")
 	}
-	if _, err := seen.PeerUID(); !errors.Is(err, net.ErrClosed) {
-		t.Errorf("refused connection still open: PeerUID err = %v", err)
+	// A write shows the close on every system; PeerUID would not outside
+	// Linux, where it reports errors.ErrUnsupported before anything else.
+	if err := seen.Emit("/test", "org.radgo.Test", "Probe", "", nil); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("refused connection still open: Emit err = %v", err)
 	}
 	if calls := d.Calls(); len(calls) != 0 {
 		t.Errorf("refused daemon got calls %+v", calls)

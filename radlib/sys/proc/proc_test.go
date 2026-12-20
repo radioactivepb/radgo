@@ -196,8 +196,10 @@ func TestProcListSelf(t *testing.T) {
 	if me.PPID != os.Getppid() {
 		t.Errorf("PPID = %d, want %d", me.PPID, os.Getppid())
 	}
+	// The system may give the path with symlinks resolved (macOS:
+	// /private/var/... for $TMPDIR under /var), os.Executable as run.
 	exe, _ := os.Executable()
-	if me.Exe != exe {
+	if me.Exe != exe && !procSameFile(me.Exe, exe) {
 		t.Errorf("Exe = %q, want %q", me.Exe, exe)
 	}
 	if len(me.Args) != len(os.Args) || me.Args[len(me.Args)-1] != os.Args[len(os.Args)-1] {
@@ -591,4 +593,11 @@ func TestProcTreeSignalsGroup(t *testing.T) {
 	if !reflect.DeepEqual(calls, []bool{false, true}) {
 		t.Errorf("group signals = %v, want [false true]", calls)
 	}
+}
+
+// procSameFile reports whether paths a and b name the same file.
+func procSameFile(a, b string) bool {
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
 }

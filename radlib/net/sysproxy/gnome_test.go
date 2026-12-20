@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -227,7 +228,12 @@ func TestSysproxyDconfProfileAndLocks(t *testing.T) {
 		t.Errorf("removed: %+v", g)
 	}
 
-	// Where the profile is found.
+	// Where the profile is found. dconf is read only on Unix
+	// (desktop_unix.go), and these are Unix paths: on Windows "/rt" is
+	// not absolute.
+	if runtime.GOOS == "windows" {
+		t.Skip("dconf profile lookup uses Unix absolute paths; dconf is not read on Windows")
+	}
 	gnomeWrite(t, filepath.Join(root, "etc/dconf/profile/custom"), []byte("file-db:/f/db\n"), t0)
 	gnomeWrite(t, filepath.Join(root, "run/dconf/user/42"), []byte("system-db:mandatory\n"), t0)
 	gnomeWrite(t, filepath.Join(root, "rt/dconf.profile"), []byte("system-db:runtime\n"), t0)

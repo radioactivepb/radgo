@@ -157,7 +157,7 @@ func TestLastWindowReopen(t *testing.T) {
 func TestLastWindowInstanceOpens(t *testing.T) {
 	o := appInstanceDir(t)
 	const id = "win.radon.radui.TestLastWindowInstanceOpens"
-	inst, err := instance.Lock(id, o)
+	inst, err := instanceLock(t, id, o)
 	if err != nil {
 		t.Fatal(err)
 	}

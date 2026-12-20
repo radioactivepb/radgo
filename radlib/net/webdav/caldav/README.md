@@ -162,6 +162,12 @@ const DefaultMultigetBatch = 100
 var ErrInvalidObject = errors.New("caldav: not a valid calendar object resource")
 ```
 
+<a name="ErrNoData"></a>ErrNoData is wrapped by Object.Err when Sync could not read a changed object.
+
+```go
+var ErrNoData = errors.New("caldav: server returned no calendar data")
+```
+
 <a name="Check"></a>
 ## func Check
 
@@ -311,7 +317,7 @@ Query returns the objects in calendar cal that match q, with their data. q may b
 func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, error)
 ```
 
-Sync returns the changes to calendar cal since token \("" for all objects\): sync\-collection for the changed hrefs, repeated while the server truncates, then calendar\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. See the package doc for the other errors to expect.
+Sync returns the changes to calendar cal since token \("" for all objects\): sync\-collection for the changed hrefs, repeated while the server truncates, then calendar\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed object that the multiget answers 404 Not Found for is in Removed; one it does not return at all, or returns without calendar data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
 
 <a name="Client.WebDAV"></a>
 ### func \(\*Client\) WebDAV
@@ -358,7 +364,8 @@ type Object struct {
     ETag string
     // Data is the VCALENDAR; nil when Err is set.
     Data *ics.Component
-    // Err is set when the server's calendar data could not be parsed.
+    // Err is set when the server's calendar data could not be parsed, or
+    // (from Sync only) when the server did not return it.
     Err error
 }
 ```

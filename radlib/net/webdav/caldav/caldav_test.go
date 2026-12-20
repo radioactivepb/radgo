@@ -279,3 +279,47 @@ func TestSync(t *testing.T) {
 		t.Errorf("expired: %v", err)
 	}
 }
+
+// A changed object that the multiget then answers 404 for is removed; one
+// it leaves out is reported changed with ErrNoData, never as removed.
+func TestSyncMultigetGaps(t *testing.T) {
+	s := davtest.New()
+	s.Mkcol("/calendars/me/c/", xmlCal)
+	day := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	c := newClient(t, s, nil, nil)
+	for i := 0; i < 3; i++ {
+		c.Put(ctx, fmt.Sprintf("/calendars/me/c/e%d.ics", i), event(fmt.Sprintf("e%d", i), "x", day, ""), nil)
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), "calendar-multiget") {
+			del := httptest.NewRequest("DELETE", "https://dav.example.com/calendars/me/c/e0.ics", nil)
+			s.ServeHTTP(httptest.NewRecorder(), del)
+			b = []byte(strings.Replace(string(b), "<D:href>/calendars/me/c/e1.ics</D:href>", "", 1))
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(b)))
+		s.ServeHTTP(w, r)
+	})
+	c = newClient(t, h, nil, nil)
+	res, err := c.Sync(ctx, "/calendars/me/c/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(res.Removed) != "[/calendars/me/c/e0.ics]" {
+		t.Errorf("removed %v", res.Removed)
+	}
+	var ok, missing int
+	for _, o := range res.Changed {
+		switch {
+		case o.Path == "/calendars/me/c/e2.ics" && o.Err == nil && o.Data != nil:
+			ok++
+		case o.Path == "/calendars/me/c/e1.ics" && errors.Is(o.Err, ErrNoData) && o.Data == nil:
+			missing++
+		default:
+			t.Errorf("changed %+v", o)
+		}
+	}
+	if ok != 1 || missing != 1 {
+		t.Errorf("changed %+v", res.Changed)
+	}
+}

@@ -149,6 +149,12 @@ const DefaultMultigetBatch = 100
 var ErrInvalidObject = errors.New("carddav: not a valid address object resource")
 ```
 
+<a name="ErrNoData"></a>ErrNoData is wrapped by Object.Err when Sync could not read a changed card.
+
+```go
+var ErrNoData = errors.New("carddav: server returned no card data")
+```
+
 <a name="AddressBook"></a>
 ## type AddressBook
 
@@ -284,7 +290,7 @@ Query returns the cards in address book book that match q, with their data. q ma
 func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, error)
 ```
 
-Sync returns the changes to address book book since token \("" for all cards\): sync\-collection for the changed hrefs, repeated while the server truncates, then addressbook\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. See the package doc for the other errors to expect.
+Sync returns the changes to address book book since token \("" for all cards\): sync\-collection for the changed hrefs, repeated while the server truncates, then addressbook\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed card that the multiget answers 404 Not Found for is in Removed; one it does not return at all, or returns without card data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
 
 <a name="Client.WebDAV"></a>
 ### func \(\*Client\) WebDAV
@@ -329,7 +335,8 @@ type Object struct {
     ETag string
     // Card is the vCard; nil when Err is set.
     Card *vcard.Card
-    // Err is set when the server's card data could not be parsed.
+    // Err is set when the server's card data could not be parsed, or
+    // (from Sync only) when the server did not return it.
     Err error
 }
 ```

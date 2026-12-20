@@ -399,7 +399,7 @@ Endpoint returns a copy of the endpoint URL, with its final "/".
 func (c *Client) FS(root string) *FS
 ```
 
-FS returns a read\-only fs.FS rooted at collection root \(a reference, as for List\). It does no I/O.
+FS returns a read\-only fs.FS rooted at collection root \(a reference, as for List\). An empty root is the endpoint itself. It does no I/O.
 
 <details><summary>Example</summary>
 <p>
@@ -508,7 +508,7 @@ List returns the members of the collection p with the standard properties \(as S
 func (c *Client) Lock(ctx context.Context, p string, opt *LockOptions) (*Lock, error)
 ```
 
-Lock takes an exclusive write lock on p \(RFC 4918 section 9.10\). A p that does not exist yet is created empty by most servers. Other clients then get ErrLocked when they write p without the token. Refresh the lock with RefreshLock before Timeout runs out, and release it with Unlock. opt may be nil.
+Lock takes an exclusive write lock on p \(RFC 4918 section 9.10\). A p that does not exist yet is created empty by most servers. Other clients then get ErrLocked when they write p without the token. Refresh the lock with RefreshLock before Timeout runs out, and release it with Unlock. When the answer has a Lock\-Token header but a body that cannot be read, the Lock is still returned, with Timeout 0, so the token is not lost. opt may be nil.
 
 <a name="Client.Mkcol"></a>
 ### func \(\*Client\) Mkcol
@@ -969,8 +969,10 @@ type Options struct {
     // MaxResponseSize is the most bytes of one XML response body. Zero
     // means DefaultMaxResponseSize; a negative value means no limit.
     MaxResponseSize int64
-    // MaxResponses is the most DAV:response elements in one multistatus.
-    // Zero means DefaultMaxResponses; a negative value means no limit.
+    // MaxResponses is the most DAV:response elements in one multistatus,
+    // and also the most DAV:href elements in it and the most failed
+    // entries a MultiStatusError holds. Zero means DefaultMaxResponses; a
+    // negative value means no limit.
     MaxResponses int
     // MaxPropSize is the most bytes of one property value. Zero means
     // DefaultMaxPropSize; a negative value means no limit.

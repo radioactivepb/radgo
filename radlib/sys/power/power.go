@@ -226,11 +226,15 @@ type wakeState struct {
 func (w *wakeState) sleeping() { w.announced, w.jumpSent = false, false }
 
 // resumed records the system's resume message and reports whether to
-// send Resumed.
+// send Resumed. After a jump was sent for this wake the message is that
+// wake, so the next jump is not taken for it.
 func (w *wakeState) resumed() bool {
-	send := !w.jumpSent
-	w.announced, w.jumpSent = true, false
-	return send
+	if w.jumpSent {
+		w.jumpSent = false
+		return false
+	}
+	w.announced = true
+	return true
 }
 
 // jumped records a jump of the wall clock past the monotonic clock and

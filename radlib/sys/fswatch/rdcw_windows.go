@@ -38,13 +38,14 @@ type rdcw struct {
 	byDir   map[handleKey]*dirHandle   // open handles
 	rootOf  map[string]*dirHandle      // scanner root -> the handle serving it
 	polled  map[string]bool            // roots Windows cannot watch: polled
+	reopen  map[string]time.Time       // polled roots whose handle failed to open -> next try
 	failed  map[handleKey]int          // directory -> failed reads in a row
 	index   map[string]map[string]bool // lower-case path -> roots in rootOf or polled
 	dirID   map[string]fileID          // directory root -> its identity when attached
 
-	// wrote holds, for a file that was reported written though its
-	// listing had not changed, the size and time it was reported at.
-	// Only process uses it, on the loop's goroutine.
+	// wrote holds, for a file reported written or created, its own
+	// size and last-write time when it was reported, which can be ahead
+	// of its listing. Only process uses it, on the loop's goroutine.
 	wrote map[string]stamp
 }
 
@@ -124,6 +125,7 @@ func newNative(w *Watcher) (backend, error) {
 		byDir:   map[handleKey]*dirHandle{},
 		rootOf:  map[string]*dirHandle{},
 		polled:  map[string]bool{},
+		reopen:  map[string]time.Time{},
 		failed:  map[handleKey]int{},
 		index:   map[string]map[string]bool{},
 		dirID:   map[string]fileID{},
@@ -181,7 +183,9 @@ func (b *rdcw) add(path string) error {
 // could list it, and the 0.2 backend polled every root. Opening fails
 // on a file system that cannot notify (some network and virtual drives),
 // and on a directory the user may not list, such as the parent of a
-// file root that can only be read. It returns only ErrClosed.
+// file root that can only be read; it can also fail for a moment (a
+// virus scanner holding the directory), so the poll loop tries again
+// every reopenAfter. It returns only ErrClosed.
 func (b *rdcw) attach(path string, dir, recursive bool) error {
 	id := fileID{}
 	if dir {
@@ -218,6 +222,7 @@ func (b *rdcw) attach(path string, dir, recursive bool) error {
 		var err error
 		if h, err = b.open(hk); err != nil {
 			b.setPolledLocked(path)
+			b.reopen[path] = time.Now().Add(reopenAfter)
 			return nil
 		}
 	}
@@ -256,6 +261,7 @@ func (b *rdcw) setRootLocked(r string, h *dirHandle) {
 		}
 	}
 	delete(b.polled, r)
+	delete(b.reopen, r)
 	h.roots[r] = true
 	b.rootOf[r] = h
 	b.indexLocked(r, true)
@@ -404,6 +410,7 @@ func (b *rdcw) detach(onlyGone bool, roots ...string) {
 		}
 		b.indexLocked(r, false)
 		delete(b.polled, r)
+		delete(b.reopen, r)
 		delete(b.dirID, r)
 		h := b.rootOf[r]
 		if h == nil {
@@ -772,7 +779,7 @@ func (b *rdcw) process(bt *batch) {
 	for _, r := range order {
 		for _, ev := range b.scanner.rescan(r) {
 			seen[ev.Name] = true
-			delete(b.wrote, ev.Name) // the listing caught up
+			b.rememberStamp(ev)
 		}
 	}
 	// NTFS updates the size in a directory entry lazily while the writer
@@ -833,10 +840,26 @@ func (b *rdcw) fileEntry(p string) (entry, bool) {
 	return entry{}, false
 }
 
+// rememberStamp keeps, for a file the rescan reported written or created,
+// its current size and last-write time, which can be ahead of its
+// listing: a later modified record of the same save is then no Write.
+// Called on the loop's goroutine only.
+func (b *rdcw) rememberStamp(ev Event) {
+	delete(b.wrote, ev.Name)
+	if ev.IsDir || !ev.Op.Has(Write) && !ev.Op.Has(Create) {
+		return
+	}
+	if info, err := os.Lstat(ev.Name); err == nil && !info.IsDir() {
+		if len(b.wrote) >= maxWrote {
+			clear(b.wrote)
+		}
+		b.wrote[ev.Name] = stamp{info.Size(), info.ModTime().UnixNano()}
+	}
+}
+
 // wroteSince reports whether the file at p has another size or
-// last-write time than when it was last reported written without its
-// listing changing, or, if it was not, than listed, and remembers the
-// current ones. os.Lstat reads them from the file itself
+// last-write time than when it was last reported written or created,
+// or, if it was not, than listed, and remembers the current ones. os.Lstat reads them from the file itself
 // (GetFileAttributesEx), not from its directory entry. Called on the
 // loop's goroutine only.
 func (b *rdcw) wroteSince(p string, listed stamp) bool {
@@ -872,6 +895,51 @@ func (b *rdcw) poll() {
 		b.scanner.rescan(r)
 	}
 	b.prune()
+	b.retryOpen()
+}
+
+// reopenAfter is how long a root whose handle could not be opened is
+// polled before opening it is tried again. A variable for tests.
+var reopenAfter = 10 * time.Second
+
+// retryOpen tries again to open a handle for the roots attach polled
+// because opening failed, once their time has come. A root that gets
+// one is rescanned at once, so that nothing changed between its last
+// poll and the open is missed. Called on the loop's goroutine.
+func (b *rdcw) retryOpen() {
+	now := time.Now()
+	b.mu.Lock()
+	var due []string
+	for r, t := range b.reopen {
+		if !now.Before(t) {
+			due = append(due, r)
+		}
+	}
+	b.mu.Unlock()
+	sort.Strings(due)
+	for _, r := range due {
+		b.scanner.mu.Lock()
+		rt := b.scanner.roots[r]
+		b.scanner.mu.Unlock()
+		b.mu.Lock()
+		if rt == nil || !b.polled[r] || b.closed {
+			delete(b.reopen, r)
+			b.mu.Unlock()
+			continue
+		}
+		delete(b.polled, r) // else attach keeps polling it
+		b.mu.Unlock()
+		b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)) // polls it again on failure
+		b.mu.Lock()
+		native := b.rootOf[r] != nil
+		if !native && !b.polled[r] && !b.closed && b.isRoot(r) {
+			b.setPolledLocked(r) // attach found nothing to do: keep polling
+		}
+		b.mu.Unlock()
+		if native {
+			b.scanner.rescan(r)
+		}
+	}
 }
 
 // shutdown closes every handle, waits (briefly) for the cancelled reads

@@ -110,6 +110,41 @@ func TestRDCWOpenFailurePolls(t *testing.T) {
 	waitFor(t, w, func(e Event) bool { return e.Name == f && e.Op.Has(Create) })
 }
 
+// TestRDCWReopens: a root polled because its handle failed to open gets
+// one when opening works again, and changes in between are reported.
+func TestRDCWReopens(t *testing.T) {
+	dir := t.TempDir()
+	var fail atomic.Bool
+	fail.Store(true)
+	openFault = func(string) error {
+		if fail.Load() {
+			return syscall.Errno(32) // ERROR_SHARING_VIOLATION
+		}
+		return nil
+	}
+	oldAfter := reopenAfter
+	reopenAfter = 0
+	t.Cleanup(func() { openFault, reopenAfter = nil, oldAfter })
+	w := newW(t, nil)
+	if err := w.Add(dir); err != nil {
+		t.Fatal(err)
+	}
+	if p, h := polledRoots(w); p != 1 || h != 0 {
+		t.Fatalf("%d roots polled, %d handles; want 1 and 0", p, h)
+	}
+	fail.Store(false)
+	f := filepath.Join(dir, "f")
+	os.WriteFile(f, nil, 0o644)
+	waitFor(t, w, func(e Event) bool { return e.Name == f && e.Op.Has(Create) })
+	drain(t, w, settle(w)+fallbackPollInterval)
+	if p, h := polledRoots(w); p != 0 || h != 1 {
+		t.Errorf("after opening works again: %d roots polled, %d handles; want 0 and 1", p, h)
+	}
+	g := filepath.Join(dir, "g")
+	os.WriteFile(g, nil, 0o644)
+	waitFor(t, w, func(e Event) bool { return e.Name == g && e.Op.Has(Create) })
+}
+
 // TestRDCWRemovablePolls: a root on a removable drive holds no handle,
 // so the drive can be ejected (A-3).
 func TestRDCWRemovablePolls(t *testing.T) {

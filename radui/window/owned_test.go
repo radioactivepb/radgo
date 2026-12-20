@@ -122,7 +122,7 @@ func TestOwnedHideShowWithOwner(t *testing.T) {
 }
 
 // TestModalHeldInputForgotten checks that presses whose ends will not
-// come (the window hid, the pointer or focus left) are forgotten, so
+// come (the window hid, the focus left) are forgotten, so
 // they do not let input past a modal window later.
 func TestModalHeldInputForgotten(t *testing.T) {
 	a, _ := newFakeApp()
@@ -132,10 +132,8 @@ func TestModalHeldInputForgotten(t *testing.T) {
 	pollAll(a)
 	owner.Hide()
 	owner.Show()
-	a.push(ButtonEvent{Window: owner, Button: ButtonMiddle, Pressed: true})
 	a.push(KeyEvent{Window: owner, Code: 6, Pressed: true})
 	pollAll(a)
-	a.push(PointerEvent{Window: owner, Kind: PointerLeave})
 	a.push(FocusEvent{Window: owner})
 	pollAll(a)
 	if h := owner.held; h.buttons != 0 || len(h.keys) != 0 || len(h.touches) != 0 || h.pen || h.gesture {

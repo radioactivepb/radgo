@@ -45,7 +45,7 @@ Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the
 <details><summary>Example (Repl)</summary>
 <p>
 
-A REPL: each line is split into words and run on the same command tree a program uses for its arguments, and Tab completes through it.
+A REPL: each line is split into words and run on the commands a program uses for its arguments, and Tab completes through them. The tree is built again for each line, as a flag.FlagSet keeps the values the last line set.
 
 ```go
 package main
@@ -64,15 +64,17 @@ import (
 )
 
 func main() {
-	greet := &cli.Command{
-		Name:  "greet",
-		Short: "say hello",
-		Exec: func(ctx context.Context, args []string) error {
-			fmt.Println("hello", strings.Join(args, " "))
-			return nil
-		},
+	newRoot := func() *cli.Command {
+		greet := &cli.Command{
+			Name:  "greet",
+			Short: "say hello",
+			Exec: func(ctx context.Context, args []string) error {
+				fmt.Println("hello", strings.Join(args, " "))
+				return nil
+			},
+		}
+		return &cli.Command{Name: "demo", Commands: []*cli.Command{greet}}
 	}
-	root := &cli.Command{Name: "demo", Commands: []*cli.Command{greet}}
 
 	// The history may hold secrets: keep it in the user's own folder.
 	hist := lineedit.NewHistory(nil)
@@ -92,7 +94,7 @@ func main() {
 			if err != nil {
 				return 0, nil
 			}
-			cs, dir := cli.Complete(ctx, root, append(words, text[start:cursor]), nil)
+			cs, dir := cli.Complete(ctx, newRoot(), append(words, text[start:cursor]), nil)
 			out := make([]lineedit.Completion, len(cs))
 			for i, c := range cs {
 				out[i] = lineedit.Completion{Value: c.Value, Description: c.Description, NoSpace: dir&cli.NoSpace != 0}
@@ -125,7 +127,7 @@ func main() {
 		if len(args) == 0 {
 			continue
 		}
-		if err := cli.Run(ctx, root, args, &cli.Options{Stdout: ed.Writer(), Stderr: ed.Writer()}); err != nil {
+		if err := cli.Run(ctx, newRoot(), args, &cli.Options{Stdout: ed.Writer(), Stderr: ed.Writer()}); err != nil {
 			fmt.Println(err)
 		}
 	}

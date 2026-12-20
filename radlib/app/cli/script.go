@@ -276,7 +276,10 @@ $__IDENT_cli_complete = {
 		if ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $words += 'w' + $e.Value } else { $words += 'w' + $e.Extent.Text }
 	}
 	$words += 'w' + $wordToComplete
-	$out = @(& $prog @words 2>$null)
+	# Read the program's UTF-8 output as UTF-8, not the OEM code page.
+	$enc = $null
+	try { $enc = [Console]::OutputEncoding; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}
+	try { $out = @(& $prog @words 2>$null) } finally { if ($enc) { try { [Console]::OutputEncoding = $enc } catch {} } }
 	if ($out.Count -lt 2) { return }
 	# The last line is the directive; the lines before are candidates.
 	foreach ($line in $out[0..($out.Count - 2)]) {

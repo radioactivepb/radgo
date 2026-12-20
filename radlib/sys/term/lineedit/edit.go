@@ -56,9 +56,15 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		e.plain = true
 		return e.readPlain(ctx)
 	}
+	if term.EnableVT(e.out) != nil {
+		// A console without escape sequences: read plain lines.
+		term.Restore(e.in, saved)
+		e.mu.Unlock()
+		e.plain = true
+		return e.readPlain(ctx)
+	}
 	e.raw = true
 	e.mu.Unlock()
-	term.EnableVT(e.out)
 	e.edit = editState{saved: saved}
 	if e.opt.History != nil {
 		// Entries from a shared file may hold controls or be too long.

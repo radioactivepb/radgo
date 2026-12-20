@@ -48,7 +48,7 @@ Exit codes from Main: 0 on success and for help, 1 for an error from Exec, 2 for
 
 ### REPLs
 
-[Split](<#Split>) cuts a line into words with shell\-like quoting, so a loop of line reading, Split and Run gives a REPL on the same tree the program uses for os.Args.
+[Split](<#Split>) cuts a line into words with shell\-like quoting, so a loop of line reading, Split and Run gives a REPL with the same commands the program uses for os.Args. Build the tree again for each line: a flag.FlagSet keeps the values set by the last line.
 
 ### Status
 

@@ -158,3 +158,29 @@ func TestLivePartialCap(t *testing.T) {
 		t.Errorf("a rune was cut at %d: %q", i, raw[max(0, i-40):min(len(raw), i+40)])
 	}
 }
+
+func TestLiveWriteDuringClose(t *testing.T) {
+	for range 20 {
+		d, tm := liveDisplay(t, 40, 8)
+		b := d.Bar("bar", 10, nil)
+		tm.WaitText(wait, "bar")
+		done := make(chan struct{})
+		go func() {
+			for i := range 50 {
+				fmt.Fprintf(d.Writer(), "log %d\n", i)
+			}
+			close(done)
+		}()
+		d.Close()
+		<-done
+		b.Add(1)
+		tm.WaitFor(wait, "no line glued to a bar", func(l []string) bool {
+			for _, r := range l {
+				if strings.Contains(r, "bar") && strings.Contains(r, "log") {
+					return false
+				}
+			}
+			return true
+		})
+	}
+}

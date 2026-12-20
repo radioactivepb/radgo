@@ -205,10 +205,12 @@ func decodeFormat(f winFmt, mem []byte, ansi func([]byte) string) ([]byte, bool)
 		// data, padded with NULs.
 		return bytes.Clone(cString(mem)), true
 	}
-	if strings.HasPrefix(f.name, "text/") {
-		// As RTF: text ends at its first NUL, which also drops the
-		// padding of a rounded-up block. Other types keep every byte
-		// of the block, as Windows gives no other length.
+	switch f.name {
+	case MimeHTML, MimeURIList, mimeRTF:
+		// 8-bit text, as RTF: it ends at its first NUL, which also
+		// drops the padding of a rounded-up block. Other types keep
+		// every byte of the block, as Windows gives no other length
+		// (and some text/* formats, like Firefox's, are UTF-16).
 		return bytes.Clone(cString(mem)), true
 	}
 	return bytes.Clone(mem), true

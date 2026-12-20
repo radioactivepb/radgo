@@ -169,7 +169,9 @@ func TestDecodeFormat(t *testing.T) {
 		{winFmt{name: fmtRTF}, []byte("{\\rtf1}\x00\x00\x00"), "{\\rtf1}", true},
 		{winFmt{id: cfHDrop}, []byte{1, 2, 3}, "", false},
 		{winFmt{id: cfDIB}, []byte("short"), "", false},
-		{winFmt{name: "text/x-a"}, []byte("raw\x00pad"), "raw", true},
+		{winFmt{name: MimeHTML}, []byte("<p>\x00pad"), "<p>", true},
+		{winFmt{name: MimeURIList}, []byte("file:///C:/x\r\n\x00\x00"), "file:///C:/x\r\n", true},
+		{winFmt{name: "text/x-moz-url"}, []byte("h\x00t\x00"), "h\x00t\x00", true},
 		{winFmt{name: "application/x-a"}, []byte("raw\x00"), "raw\x00", true},
 	} {
 		got, ok := decodeFormat(c.f, c.mem, ansi)

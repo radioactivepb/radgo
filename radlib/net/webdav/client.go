@@ -322,6 +322,9 @@ func (c *Client) refOf(u *url.URL) string {
 // false when the href cannot be read or is on an origin the Client does
 // not trust.
 func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
+	if !rawSegmentsOK(href) {
+		return nil, false
+	}
 	h, err := url.Parse(href)
 	if err != nil {
 		h, err = url.Parse(escapeHref(href))
@@ -340,19 +343,56 @@ func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
 	return u, true
 }
 
-// plainPath reports whether u's decoded path splits into the same
-// segments as its escaped path and has no "." or ".." segment or NUL, so
-// the decoded path, escaped again by url, names the same resource.
+// plainPath reports whether u's resolved path has no "." or ".."
+// segment and no NUL.
 func plainPath(u *url.URL) bool {
 	if strings.ContainsRune(u.Path, 0) {
 		return false
 	}
-	segs := strings.Split(u.Path, "/")
-	if len(segs) != strings.Count(u.EscapedPath(), "/")+1 {
-		return false
-	}
-	for _, s := range segs {
+	for _, s := range strings.Split(u.Path, "/") {
 		if s == "." || s == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// rawSegmentsOK checks the path of an href as the server wrote it: no
+// segment may decode to something holding "/" or NUL, or to "." or ".."
+// when it was written escaped (such as "%2e%2e"). Such an href would
+// name a different resource once its decoded path is escaped again.
+func rawSegmentsOK(href string) bool {
+	p := href
+	if i := strings.IndexAny(p, "?#"); i >= 0 {
+		p = p[:i]
+	}
+	if i := strings.Index(p, "://"); i >= 0 && !strings.Contains(p[:i], "/") {
+		p = p[i+3:]
+		if j := strings.IndexByte(p, '/'); j >= 0 {
+			p = p[j:]
+		} else {
+			p = ""
+		}
+	} else if strings.HasPrefix(p, "//") {
+		p = p[2:]
+		if j := strings.IndexByte(p, '/'); j >= 0 {
+			p = p[j:]
+		} else {
+			p = ""
+		}
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if !strings.ContainsRune(seg, '%') {
+			continue
+		}
+		d, err := url.PathUnescape(seg)
+		if err != nil {
+			d, err = url.PathUnescape(escapeHref(seg))
+			if err != nil {
+				return false
+			}
+		}
+		if strings.ContainsAny(d, "/\x00") || d == "." || d == ".." {
 			return false
 		}
 	}

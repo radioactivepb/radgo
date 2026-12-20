@@ -45,7 +45,7 @@ func FuzzErrorBody(f *testing.F) {
 }
 
 func FuzzHref(f *testing.F) {
-	for _, s := range []string{"/a b", "%zz", "https://p1.example.com/x", "//evil.example.org/", "../../x", "/%2F/", "javascript:x", "?q#f"} {
+	for _, s := range []string{"/a b", "%zz", "https://p1.example.com/x", "//evil.example.org/", "../../x", "/%2F/", "javascript:x", "?q#f", "/dav/é%2Fsecret", "/dav/é/%2e%2e/b", "/a b%2Fc"} {
 		f.Add(s)
 	}
 	c, _ := New("https://dav.example.com/dir/", nil)
@@ -65,6 +65,9 @@ func FuzzHref(f *testing.F) {
 		}
 		if !c.trusted(v) {
 			t.Fatalf("%q: ref %q goes to untrusted %s", href, ref, v)
+		}
+		if v.Host != u.Host || v.Path != u.Path {
+			t.Fatalf("%q: resolved to %s but its ref %q goes to %s", href, u, ref, v)
 		}
 	})
 }

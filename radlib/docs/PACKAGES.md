@@ -134,6 +134,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/ice`](../net/ice) | implements Interactive Connectivity Establishment (RFC 8445) for UDP, with trickle ICE (RFC 8838), mDNS host candidates (draft-ietf-mmusic-mdns-ice-candidates) and consent freshness (RFC 7675). |
 | [`net/idna`](../net/idna) | implements Unicode IDNA Compatibility Processing (UTS #46): conversion of internationalized domain names to and from their ASCII (Punycode) form. |
 | [`net/jsonrpc`](../net/jsonrpc) | implements JSON-RPC 2.0 (https://www.jsonrpc.org/specification) over any byte stream: a pipe to a child process, a Unix socket, a TCP connection or a net.Conn from a plugin host. |
+| [`net/lsp`](../net/lsp) | is a Language Server Protocol 3.17 client: it starts a language server such as gopls or clangd, keeps it told about the open documents, and asks it for diagnostics, completion, hover text and the other features of a code editor. |
 | [`net/mdns`](../net/mdns) | implements Multicast DNS (RFC 6762) and DNS-based service discovery (DNS-SD, RFC 6763) on top of it. |
 | [`net/mimesniff`](../net/mimesniff) | implements the WHATWG MIME Sniffing Standard: parsing and serializing MIME types, and determining the computed MIME type of a resource from its supplied Content-Type and its first bytes. |
 | [`net/netrc`](../net/netrc) | finds login credentials in .netrc files, the format of ftp(1), curl, wget and Git's credential helpers. |

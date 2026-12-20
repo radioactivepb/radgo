@@ -1,0 +1,250 @@
+package lsp
+
+import (
+	"encoding/json"
+)
+
+// TextDocumentSyncKind is how the server wants document changes sent.
+type TextDocumentSyncKind int
+
+// Sync kinds.
+const (
+	SyncNone        TextDocumentSyncKind = 0
+	SyncFull        TextDocumentSyncKind = 1
+	SyncIncremental TextDocumentSyncKind = 2
+)
+
+// ServerCapabilities is the part of the server's initialize answer the
+// client uses. Raw holds the whole capabilities object for the rest.
+type ServerCapabilities struct {
+	PositionEncoding string
+	// OpenClose says the server wants didOpen and didClose.
+	OpenClose bool
+	// Change is how document changes are sent.
+	Change TextDocumentSyncKind
+	// Save says the server wants didSave; SaveText that it wants the
+	// text with it.
+	Save, SaveText bool
+
+	Completion                bool
+	CompletionTriggers        []string
+	CompletionResolve         bool
+	Hover                     bool
+	SignatureHelp             bool
+	SignatureTriggers         []string
+	SignatureRetriggers       []string
+	Definition                bool
+	Declaration               bool
+	TypeDefinition            bool
+	Implementation            bool
+	References                bool
+	Rename                    bool
+	PrepareRename             bool
+	Formatting                bool
+	RangeFormatting           bool
+	CodeAction                bool
+	CodeActionKinds           []string
+	CodeActionResolve         bool
+	ExecuteCommands           []string
+	SemanticTokens            bool
+	SemanticTokenTypes        []string
+	SemanticTokenModifiers    []string
+	WorkspaceFoldersSupported bool
+
+	Raw json.RawMessage
+}
+
+// provider is a capability that is a boolean or an options object; any
+// object (even empty) means true.
+type provider struct {
+	on  bool
+	raw json.RawMessage
+}
+
+func (p *provider) UnmarshalJSON(b []byte) error {
+	if isNull(b) {
+		return nil
+	}
+	var v bool
+	if json.Unmarshal(b, &v) == nil {
+		p.on = v
+		return nil
+	}
+	p.on, p.raw = true, append(json.RawMessage(nil), b...)
+	return nil
+}
+
+// decode fills v from the options object, if there is one.
+func (p provider) decode(v any) {
+	if p.raw != nil {
+		json.Unmarshal(p.raw, v) // a malformed options object is ignored
+	}
+}
+
+// field decodes m[key] into a T; ok is false when it is missing, null or
+// does not decode.
+func field[T any](m map[string]json.RawMessage, key string) (v T, ok bool) {
+	raw, found := m[key]
+	if !found || isNull(raw) {
+		return v, false
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		var zero T
+		return zero, false
+	}
+	return v, true
+}
+
+// decodeCapabilities reads the capabilities object of an initialize
+// result. Unknown or malformed parts are left at their zero values.
+func decodeCapabilities(raw json.RawMessage) *ServerCapabilities {
+	var m map[string]json.RawMessage
+	json.Unmarshal(raw, &m) // not an object: no capabilities
+	c := &ServerCapabilities{Raw: raw, PositionEncoding: "utf-16"}
+	if e, ok := field[string](m, "positionEncoding"); ok && e != "" {
+		c.PositionEncoding = e
+	}
+	if kind, ok := field[int](m, "textDocumentSync"); ok {
+		c.OpenClose, c.Change = kind != 0, TextDocumentSyncKind(kind)
+	} else if s, ok := field[struct {
+		OpenClose bool     `json:"openClose"`
+		Change    int      `json:"change"`
+		Save      provider `json:"save"`
+	}](m, "textDocumentSync"); ok {
+		c.OpenClose, c.Change, c.Save = s.OpenClose, TextDocumentSyncKind(s.Change), s.Save.on
+		var o struct {
+			IncludeText bool `json:"includeText"`
+		}
+		s.Save.decode(&o)
+		c.SaveText = o.IncludeText
+	}
+	if c.Change < SyncNone || c.Change > SyncIncremental {
+		c.Change = SyncFull
+	}
+	if p, ok := field[struct {
+		TriggerCharacters []string `json:"triggerCharacters"`
+		ResolveProvider   bool     `json:"resolveProvider"`
+	}](m, "completionProvider"); ok {
+		c.Completion, c.CompletionTriggers, c.CompletionResolve = true, p.TriggerCharacters, p.ResolveProvider
+	}
+	if p, ok := field[struct {
+		TriggerCharacters   []string `json:"triggerCharacters"`
+		RetriggerCharacters []string `json:"retriggerCharacters"`
+	}](m, "signatureHelpProvider"); ok {
+		c.SignatureHelp, c.SignatureTriggers, c.SignatureRetriggers = true, p.TriggerCharacters, p.RetriggerCharacters
+	}
+	on := func(key string) provider {
+		p, _ := field[provider](m, key)
+		return p
+	}
+	c.Hover = on("hoverProvider").on
+	c.Definition = on("definitionProvider").on
+	c.Declaration = on("declarationProvider").on
+	c.TypeDefinition = on("typeDefinitionProvider").on
+	c.Implementation = on("implementationProvider").on
+	c.References = on("referencesProvider").on
+	rename := on("renameProvider")
+	c.Rename = rename.on
+	var ro struct {
+		PrepareProvider bool `json:"prepareProvider"`
+	}
+	rename.decode(&ro)
+	c.PrepareRename = ro.PrepareProvider
+	c.Formatting = on("documentFormattingProvider").on
+	c.RangeFormatting = on("documentRangeFormattingProvider").on
+	ca := on("codeActionProvider")
+	c.CodeAction = ca.on
+	var co struct {
+		CodeActionKinds []string `json:"codeActionKinds"`
+		ResolveProvider bool     `json:"resolveProvider"`
+	}
+	ca.decode(&co)
+	c.CodeActionKinds, c.CodeActionResolve = co.CodeActionKinds, co.ResolveProvider
+	if p, ok := field[struct {
+		Commands []string `json:"commands"`
+	}](m, "executeCommandProvider"); ok {
+		c.ExecuteCommands = p.Commands
+	}
+	if p, ok := field[struct {
+		Legend struct {
+			TokenTypes     []string `json:"tokenTypes"`
+			TokenModifiers []string `json:"tokenModifiers"`
+		} `json:"legend"`
+		Full provider `json:"full"`
+	}](m, "semanticTokensProvider"); ok && p.Full.on {
+		c.SemanticTokens = true
+		c.SemanticTokenTypes, c.SemanticTokenModifiers = p.Legend.TokenTypes, p.Legend.TokenModifiers
+	}
+	if ws, ok := field[struct {
+		WorkspaceFolders struct {
+			Supported bool `json:"supported"`
+		} `json:"workspaceFolders"`
+	}](m, "workspace"); ok {
+		c.WorkspaceFoldersSupported = ws.WorkspaceFolders.Supported
+	}
+	return c
+}
+
+// clientCapabilities is what the client tells the server it supports
+// (LSP 3.17). Positions are UTF-16 only; completion has no snippets;
+// workspace edits have no resource operations; nothing is dynamically
+// registered.
+const clientCapabilities = `{
+ "general": {"positionEncodings": ["utf-16"]},
+ "workspace": {
+  "applyEdit": true,
+  "workspaceEdit": {"documentChanges": true, "resourceOperations": [], "failureHandling": "abort"},
+  "didChangeConfiguration": {},
+  "executeCommand": {},
+  "workspaceFolders": true,
+  "configuration": true,
+  "semanticTokens": {"refreshSupport": true}
+ },
+ "textDocument": {
+  "synchronization": {"didSave": true},
+  "completion": {
+   "completionItem": {
+    "snippetSupport": false,
+    "documentationFormat": ["markdown", "plaintext"],
+    "deprecatedSupport": true,
+    "labelDetailsSupport": true,
+    "resolveSupport": {"properties": ["additionalTextEdits", "documentation", "detail"]}
+   },
+   "contextSupport": true
+  },
+  "hover": {"contentFormat": ["markdown", "plaintext"]},
+  "signatureHelp": {
+   "signatureInformation": {
+    "documentationFormat": ["markdown", "plaintext"],
+    "parameterInformation": {"labelOffsetSupport": true},
+    "activeParameterSupport": true
+   },
+   "contextSupport": true
+  },
+  "declaration": {"linkSupport": true},
+  "definition": {"linkSupport": true},
+  "typeDefinition": {"linkSupport": true},
+  "implementation": {"linkSupport": true},
+  "references": {},
+  "codeAction": {
+   "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"]}},
+   "isPreferredSupport": true,
+   "disabledSupport": true,
+   "dataSupport": true,
+   "resolveSupport": {"properties": ["edit"]}
+  },
+  "formatting": {},
+  "rangeFormatting": {},
+  "rename": {"prepareSupport": true},
+  "publishDiagnostics": {"versionSupport": true, "tagSupport": {"valueSet": [1, 2]}},
+  "semanticTokens": {
+   "requests": {"full": true},
+   "tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"],
+   "tokenModifiers": ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"],
+   "formats": ["relative"],
+   "overlappingTokenSupport": false,
+   "multilineTokenSupport": false
+  }
+ },
+ "window": {"workDoneProgress": true, "showDocument": {"support": false}}
+}`

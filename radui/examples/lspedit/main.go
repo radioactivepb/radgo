@@ -66,7 +66,11 @@ func findServer(ctx context.Context, name string) (string, error) {
 	if p, err := shellenv.LookPath(ctx, name); err == nil {
 		return p, nil
 	}
-	if out, err := exec.CommandContext(ctx, "go", "env", "GOPATH").Output(); err == nil {
+	goExe, err := shellenv.LookPath(ctx, "go")
+	if err != nil {
+		goExe = "go"
+	}
+	if out, err := exec.CommandContext(ctx, goExe, "env", "GOPATH").Output(); err == nil {
 		p := filepath.Join(strings.TrimSpace(string(out)), "bin", name)
 		if filepath.Separator == '\\' {
 			p += ".exe"
@@ -180,6 +184,13 @@ func main() {
 		ed.Focus()
 		return widget.Column(widget.Grow(ed, 1), status)
 	})
+	if ws != nil {
+		// When the app ended without asking the window (Quit, an
+		// error), stop the server here. It does nothing after OnClose.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ws.Close(ctx)
+		cancel()
+	}
 	if err != nil {
 		log.Fatal(err)
 	}

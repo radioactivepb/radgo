@@ -269,8 +269,9 @@ func (w displayWriter) Write(p []byte) (int, error) {
 		if len(d.partial) > maxPartial {
 			cut := safeCut(d.partial)
 			if werr := d.region.WriteAbove(d.partial[:cut]); werr != nil {
-				// Drop the held text rather than let it grow.
-				cut, err = len(d.partial), werr
+				// Drop what could not be written rather than let it grow;
+				// keep the unfinished tail, at most ansi.MaxSequence.
+				err = werr
 			}
 			d.partial = append(d.partial[:0], d.partial[cut:]...)
 		}

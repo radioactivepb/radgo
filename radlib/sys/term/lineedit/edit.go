@@ -1,6 +1,7 @@
 package lineedit
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -627,6 +628,9 @@ func onlyCtrlC(p []byte) bool {
 		}
 	}
 	d.Feed(p, check)
+	if d.InPaste() || bytes.Contains(p, []byte("\x1b[20")) {
+		return false // a paste marker: not only Ctrl+C
+	}
 	d.Flush(check)
 	return ok && n > 0
 }

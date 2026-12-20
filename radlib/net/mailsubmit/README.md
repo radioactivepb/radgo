@@ -315,7 +315,7 @@ Reset sends RSET, which ends any mail transaction in progress.
 func (c *Client) Send(ctx context.Context, from string, to []string, msg io.Reader, opt *SendOptions) error
 ```
 
-Send sends one message, read from msg, from the reverse path from to the recipients to, as one SMTP transaction. Addresses are given without angle brackets; from may be "" (the null reverse path, for bounces). A non\-ASCII domain is converted to its ASCII form unless opt.UTF8 is set.
+Send sends one message, read from msg, from the reverse path from to the recipients to, as one SMTP transaction. Addresses are given without angle brackets; from may be "" (the null reverse path, for bounces). A non\-ASCII domain is checked with IDNA and converted to its ASCII form, or with opt.UTF8 to its canonical Unicode form; an ASCII domain (including "xn\-\-" labels) is sent as given.
 
 Send is all or nothing: if the server refuses the sender, the transaction ends with a \*[ReplyError](<#ReplyError>); if it refuses any recipient, the transaction is reset and Send returns a \*[RecipientError](<#RecipientError>) that lists each refused recipient with its reply. Nothing is sent in either case. With PIPELINING, MAIL and the RCPT commands go together and DATA follows once all are accepted.
 

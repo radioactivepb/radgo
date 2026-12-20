@@ -40,8 +40,9 @@ const pipelineBatch = 64
 // Send sends one message, read from msg, from the reverse path from to
 // the recipients to, as one SMTP transaction. Addresses are given
 // without angle brackets; from may be "" (the null reverse path, for
-// bounces). A non-ASCII domain is converted to its ASCII form unless
-// opt.UTF8 is set.
+// bounces). A non-ASCII domain is checked with IDNA and converted to its
+// ASCII form, or with opt.UTF8 to its canonical Unicode form; an ASCII
+// domain (including "xn--" labels) is sent as given.
 //
 // Send is all or nothing: if the server refuses the sender, the
 // transaction ends with a *[ReplyError]; if it refuses any recipient,

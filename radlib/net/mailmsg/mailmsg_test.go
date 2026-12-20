@@ -518,6 +518,11 @@ func TestInvalid(t *testing.T) {
 		{"line separator in name", func(m *Message) { m.From.Name = "a\u2028b" }, ErrInvalidAddress},
 		{"RLO in name", func(m *Message) { m.From.Name = "support@bank.example\u202e" }, ErrInvalidAddress},
 		{"RLO in subject", func(m *Message) { m.Subject = "invoice \u202efdp.exe" }, ErrInvalidHeader},
+		{"RLE in subject", func(m *Message) { m.Subject = "Pay \u202b100 USD to Bob\u202c" }, ErrInvalidHeader},
+		{"RLO in extra field", func(m *Message) { m.Header = textproto.MIMEHeader{"Organization": {"Acme \u202ecod.knaB"}} }, ErrInvalidHeader},
+		{"encoded name parameter", func(m *Message) {
+			m.Attachments = []*Part{{ContentType: `application/octet-stream; name="=?utf-8?q?invoice=E2=80=AEfdp.exe?="`}}
+		}, ErrInvalidHeader},
 	} {
 		m := base()
 		tc.mod(m)

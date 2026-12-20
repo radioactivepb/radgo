@@ -33,9 +33,9 @@ var (
 	// ErrInvalidHeader is returned for a header field name or value that
 	// cannot be written safely: a control character (CR and LF included,
 	// so a value cannot add a field of its own; also C1 controls, U+2028
-	// and U+2029, the bidi overrides U+202D and U+202E in the Subject,
-	// and all bidi override, embedding and isolate characters in file
-	// names), invalid UTF-8, a name
+	// and U+2029, and the bidi override, embedding and isolate
+	// characters U+202A to U+202E and U+2066 to U+2069, which can make
+	// text show as other text), invalid UTF-8, a name
 	// the Message sets itself, a malformed ID or content type, or a line
 	// over 998 characters that cannot be folded.
 	ErrInvalidHeader = errors.New("mailmsg: invalid header field")
@@ -306,8 +306,8 @@ func extraFields(h textproto.MIMEHeader, refuse func(canon string) bool) (string
 			return "", fmt.Errorf("%w: %s is set by the package", ErrInvalidHeader, k)
 		}
 		for _, v := range h[k] {
-			if !checkText(v) {
-				return "", fmt.Errorf("%w: %s: control character or invalid UTF-8", ErrInvalidHeader, k)
+			if !checkText(v) || hasBidiControl(v) {
+				return "", fmt.Errorf("%w: %s: control character, bidi control or invalid UTF-8", ErrInvalidHeader, k)
 			}
 			f := newField(k)
 			f.unstructured(v, false)
@@ -381,8 +381,8 @@ func (m *Message) header(c *checked) (string, error) {
 		b.WriteString(s)
 	}
 	if m.Subject != "" {
-		if !checkText(m.Subject) || strings.ContainsAny(m.Subject, "\u202d\u202e") {
-			return "", fmt.Errorf("%w: Subject: control character, bidi override or invalid UTF-8", ErrInvalidHeader)
+		if !checkText(m.Subject) || hasBidiControl(m.Subject) {
+			return "", fmt.Errorf("%w: Subject: control character, bidi control or invalid UTF-8", ErrInvalidHeader)
 		}
 		f := newField("Subject")
 		f.unstructured(m.Subject, true)
@@ -510,7 +510,10 @@ func partNode(p *Part, inline bool) (*node, error) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		v := params[k]
-		if !isASCII(v) || !checkText(v) {
+		// ASCII only, and nothing that looks like an RFC 2047 word,
+		// which mail programs would decode (a "name" could then carry
+		// any character); set Filename for a non-ASCII name.
+		if !isASCII(v) || !checkText(v) || strings.Contains(v, "=?") {
 			return nil, fmt.Errorf("%w: content type parameter %s", ErrInvalidHeader, k)
 		}
 		ctf.glue(";")

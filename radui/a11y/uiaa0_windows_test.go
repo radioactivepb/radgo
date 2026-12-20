@@ -53,6 +53,8 @@ var (
 	procA0CoInitializeEx         = a0Ole32.Proc("CoInitializeEx")
 	procA0CoUninitialize         = a0Ole32.Proc("CoUninitialize")
 	procA0CoCreateInstance       = a0Ole32.Proc("CoCreateInstance")
+	procA0WindowFromPoint        = a0User32.Proc("WindowFromPoint")
+	procA0GetAncestor            = a0User32.Proc("GetAncestor")
 
 	clsidCUIAutomation                = guid{0xff48dba4, 0x60ef, 0x4201, [8]byte{0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e}}
 	iidIUIAutomation                  = guid{0x30cbe57d, 0xd9d0, 0x452a, [8]byte{0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee}}
@@ -605,6 +607,24 @@ func a0ElementFromPoint(auto uintptr, x, y int32) (uintptr, hresult) {
 	return outCall(auto, slotAutomationElementFromPoint, uintptr(uint64(uint32(x))|uint64(uint32(y))<<32))
 }
 
+// a0TopWindowAt is the top-level window at screen point (x, y)
+// (WindowFromPoint, then GetAncestor GA_ROOT). The POINT is passed as
+// a0ElementFromPoint passes it.
+func a0TopWindowAt(x, y int32) uintptr {
+	var h uintptr
+	if ptrSize == 4 {
+		h, _, _ = procA0WindowFromPoint.Call(uintptr(x), uintptr(y))
+	} else {
+		h, _, _ = procA0WindowFromPoint.Call(uintptr(uint64(uint32(x)) | uint64(uint32(y))<<32))
+	}
+	if h == 0 {
+		return 0
+	}
+	const gaRoot = 2
+	r, _, _ := procA0GetAncestor.Call(h, gaRoot)
+	return r
+}
+
 type a0Msg struct {
 	step string
 	err  string
@@ -700,7 +720,13 @@ func TestUIAGateA0(t *testing.T) {
 		}
 	}
 	if len(pts) == 0 {
-		t.Error("ElementProviderFromPoint never reached the provider")
+		if top := a0TopWindowAt(px, py); top != p.hwnd {
+			// GitHub's Windows arm64 runners have a window over the
+			// test window: UIA asks that window instead.
+			t.Logf("ElementProviderFromPoint never reached the provider: window %#x is at (%d, %d)", top, px, py)
+		} else {
+			t.Error("ElementProviderFromPoint never reached the provider")
+		}
 	}
 	for _, pt := range pts {
 		if pt != [2]float64{float64(px), float64(py)} {

@@ -132,7 +132,13 @@ func TestWinUIAPopupE2E(t *testing.T) {
 	}; !slices.Equal(res.items, want) {
 		t.Errorf("popup children %q, want %q", res.items, want)
 	}
-	if want := []string{fmt.Sprintf("%q (control type %d)", "E2E OK", uiaButtonControlTypeID)}; !slices.Equal(res.window, want) {
-		t.Errorf("window children %q, want %q (the menu is in its own window)", res.window, want)
+	// The window's children: the menu once, as UIA lists the window's
+	// owned popup window itself (not again from the window's fragment),
+	// and the button, in any order.
+	if want := []string{
+		fmt.Sprintf("%q (control type %d)", "E2E OK", uiaButtonControlTypeID),
+		fmt.Sprintf("%q (control type %d)", "E2E menu", uiaMenuControlTypeID),
+	}; !slices.Equal(slices.Sorted(slices.Values(withoutTitleBar(res.window))), want) {
+		t.Errorf("window children %q, want %q", res.window, want)
 	}
 }

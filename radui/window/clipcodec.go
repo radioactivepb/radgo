@@ -7,16 +7,18 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"net/url"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 )
 
 // Clipboard formats of Windows, kept free of Win32 calls so they are
-// tested on every platform: the "HTML Format" header (CF_HTML), the
-// DROPFILES list of CF_HDROP and device-independent bitmaps (CF_DIB,
-// CF_DIBV5). Every decoder bounds what it reads by its input.
+// tested on every platform: the "HTML Format" header (CF_HTML) and
+// device-independent bitmaps (CF_DIB, CF_DIBV5). The DROPFILES list of
+// CF_HDROP and file URIs are in dnd_win.go, the table of formats in
+// winformats.go. Every decoder bounds what it reads by its input.
+
+// maxCFHTMLHeader bounds the part of CF_HTML data read as its header.
+const maxCFHTMLHeader = 4 << 10
 
 // cfHTMLEncode wraps an HTML fragment in CF_HTML's header, whose byte
 // offsets (of the whole document and of the fragment, in the UTF-8
@@ -42,19 +44,31 @@ func cfHTMLEncode(fragment []byte) []byte {
 // offsets.
 func cfHTMLDecode(d []byte) ([]byte, bool) {
 	d, _, _ = bytes.Cut(d, []byte{0}) // the data may be NUL-terminated
-	// The header is the lines before the first '<'.
-	head := d
-	if i := bytes.IndexByte(d, '<'); i >= 0 {
-		head = d[:i]
+	// The header is the lines before the first '<', within its first
+	// maxCFHTMLHeader bytes (it is about 200): a hostile drag source or
+	// clipboard owner may send megabytes of header lines. Only the four
+	// offsets are kept.
+	head := d[:min(len(d), maxCFHTMLHeader)]
+	if i := bytes.IndexByte(head, '<'); i >= 0 {
+		head = head[:i]
 	}
 	off := map[string]int{}
-	for _, line := range strings.Split(string(head), "\n") {
-		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
+	for len(head) > 0 {
+		line := head
+		if i := bytes.IndexByte(head, '\n'); i >= 0 {
+			line, head = head[:i], head[i+1:]
+		} else {
+			head = nil
+		}
+		k, v, ok := strings.Cut(strings.TrimSpace(string(line)), ":")
 		if !ok {
 			continue
 		}
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			off[k] = n
+		switch k {
+		case "StartHTML", "EndHTML", "StartFragment", "EndFragment":
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				off[k] = n
+			}
 		}
 	}
 	for _, p := range [][2]string{{"StartFragment", "EndFragment"}, {"StartHTML", "EndHTML"}} {
@@ -67,93 +81,6 @@ func cfHTMLDecode(d []byte) ([]byte, bool) {
 	return nil, false
 }
 
-// dropFilesHeader is sizeof(DROPFILES): pFiles, pt.x, pt.y, fNC, fWide.
-const dropFilesHeader = 20
-
-// dropFilesEncode makes CF_HDROP data: a DROPFILES header and the paths
-// as UTF-16, each NUL-terminated, then one more NUL.
-func dropFilesEncode(paths []string) []byte {
-	b := make([]byte, dropFilesHeader, dropFilesHeader+64*len(paths))
-	binary.LittleEndian.PutUint32(b[0:], dropFilesHeader)
-	binary.LittleEndian.PutUint32(b[16:], 1) // fWide
-	for _, p := range paths {
-		for _, u := range utf16.Encode([]rune(p)) {
-			b = binary.LittleEndian.AppendUint16(b, u)
-		}
-		b = binary.LittleEndian.AppendUint16(b, 0)
-	}
-	return binary.LittleEndian.AppendUint16(b, 0)
-}
-
-// dropFilesDecode reads the paths of CF_HDROP data, wide or ANSI (read
-// as Latin-1). ok is false for data too short for its header.
-func dropFilesDecode(d []byte) ([]string, bool) {
-	if len(d) < dropFilesHeader {
-		return nil, false
-	}
-	start := binary.LittleEndian.Uint32(d)
-	wide := binary.LittleEndian.Uint32(d[16:]) != 0
-	if start < dropFilesHeader || uint64(start) > uint64(len(d)) {
-		return nil, false
-	}
-	d = d[start:]
-	var out []string
-	if wide {
-		var cur []uint16
-		for i := 0; i+1 < len(d); i += 2 {
-			u := binary.LittleEndian.Uint16(d[i:])
-			if u != 0 {
-				cur = append(cur, u)
-				continue
-			}
-			if len(cur) == 0 {
-				break // the closing double NUL
-			}
-			out = append(out, string(utf16.Decode(cur)))
-			cur = cur[:0]
-		}
-		return out, true
-	}
-	for _, p := range bytes.Split(d, []byte{0}) {
-		if len(p) == 0 {
-			break
-		}
-		r := make([]rune, len(p))
-		for i, c := range p {
-			r[i] = rune(c)
-		}
-		out = append(out, string(r))
-	}
-	return out, true
-}
-
-// windowsPathURI turns a Windows path into a file URI: C:\a b\c.txt is
-// file:///C:/a%20b/c.txt, \\server\share\x is file://server/share/x.
-func windowsPathURI(p string) string {
-	p = strings.ReplaceAll(p, `\`, "/")
-	u := url.URL{Scheme: "file"}
-	if host, rest, ok := strings.Cut(strings.TrimPrefix(p, "//"), "/"); strings.HasPrefix(p, "//") && ok {
-		u.Host, u.Path = host, "/"+rest
-	} else {
-		u.Path = "/" + strings.TrimPrefix(p, "/")
-	}
-	return u.String()
-}
-
-// uriWindowsPath turns a file URI into a Windows path; ok is false for
-// other URIs.
-func uriWindowsPath(s string) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(s))
-	if err != nil || !strings.EqualFold(u.Scheme, "file") || u.Path == "" {
-		return "", false
-	}
-	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
-		return `\\` + u.Host + strings.ReplaceAll(u.Path, "/", `\`), true
-	}
-	p := strings.TrimPrefix(u.Path, "/")
-	return strings.ReplaceAll(p, "/", `\`), true
-}
-
 // uriListLines returns the URIs of a text/uri-list, without comments.
 func uriListLines(d []byte) []string {
 	var out []string
@@ -164,14 +91,6 @@ func uriListLines(d []byte) []string {
 		}
 	}
 	return out
-}
-
-// uriList joins URIs into a text/uri-list.
-func uriList(uris []string) []byte {
-	if len(uris) == 0 {
-		return nil
-	}
-	return []byte(strings.Join(uris, "\r\n") + "\r\n")
 }
 
 // DIB header sizes and compressions.

@@ -137,18 +137,36 @@ func TestUIAAdapterE2E(t *testing.T) {
 		fmt.Sprintf("%q (control type %d)", "E2E OK", uiaButtonControlTypeID),
 		fmt.Sprintf("%q (control type %d)", "E2E box", uiaCheckBoxControlTypeID),
 	}
-	if !slices.Equal(res.names, want) {
-		t.Errorf("children %q, want %q", res.names, want)
+	if got := withoutTitleBar(res.names); !slices.Equal(got, want) {
+		t.Errorf("children %q, want %q", got, want)
 	}
-	select {
-	case r := <-reqs:
-		if r.Node != 2 || r.Kind != DoAction || r.Action != Click {
-			t.Errorf("request %+v, want a click on node 2", r)
+	// Invoke may come after other requests (a focus request was seen on
+	// GitHub's runners): wait for the click.
+	timeout := time.After(5 * time.Second)
+	for clicked := false; !clicked; {
+		select {
+		case r := <-reqs:
+			if r.Node == 2 && r.Kind == DoAction && r.Action == Click {
+				clicked = true
+			} else {
+				t.Logf("request before the click: %+v", r)
+			}
+		case <-timeout:
+			t.Error("Invoke delivered no click on node 2")
+			clicked = true
 		}
-	case <-time.After(5 * time.Second):
-		t.Error("Invoke delivered no request")
 	}
 	if !ad.Active() {
 		t.Error("not active after a client asked")
 	}
+}
+
+// titleBar is how a client lists the title bar that UIA's own provider
+// for the window's frame adds to its raw-view children, when the window
+// has a caption.
+var titleBar = fmt.Sprintf("%q (control type %d)", "", 50037)
+
+// withoutTitleBar is a list of children without the frame's title bar.
+func withoutTitleBar(names []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == titleBar })
 }

@@ -142,7 +142,8 @@
 // screenshot, rich text from a browser, files from the file manager.
 // Each backend maps the MIME types to its own formats (Wayland and X11
 // use them as they are; Windows uses CF_UNICODETEXT, "HTML Format",
-// CF_HDROP and PNG or CF_DIBV5; macOS uses NSPasteboard types). Reads
+// CF_HDROP, PNG or CF_DIBV5 and "Rich Text Format"; macOS uses
+// NSPasteboard types). Reads
 // are capped at 64 MiB. The primary selection stays text only. On
 // macOS a picture another app offers only as TIFF (public.tiff) is
 // listed as image/tiff, not converted to PNG. The rich clipboard is
@@ -206,11 +207,18 @@
 // macOS, only in windows that called EnableTextInput and never in
 // password fields; this is untested on real Windows. Not yet: a primary
 // selection (it is kept inside the app).
-// Drag and drop uses OLE (dnd_windows.go; untested on real Windows):
-// files and web links arrive as text/uri-list and text as
-// text/plain;charset=utf-8, and StartDrag drags text, files and links
-// out. A drop is always offered as a copy (files as a link where the
+// Drag and drop uses OLE (dnd_windows.go; untested on real Windows). A
+// drop lists every type the source offers that maps to a MIME type,
+// through the same table as the clipboard: files and web links as
+// text/uri-list, text as text/plain;charset=utf-8, text/html, image/png,
+// text/rtf ("Rich Text Format") and formats registered under a MIME
+// type's name. Only the accepted type is read. StartDrag drags text,
+// files and links out, and every other type in the formats
+// SetClipboardData writes it as. Explorer's drag image shows over the
+// window. A drop is always offered as a copy (files as a link where the
 // source allows no copy): Ctrl and Shift do not change the effect or the
 // cursor. Drop data is refused when it decodes to more than 64 MiB.
+// Not yet: virtual files (attachments dragged from a mail app) and a
+// drag image for drags out.
 // PLAN.md "Windows backend" has the details.
 package window

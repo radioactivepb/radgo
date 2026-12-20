@@ -2,9 +2,11 @@ package widget
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -184,7 +186,7 @@ func (a *Access) Add(r *Root) {
 		r.acc.remove(r)
 	}
 	a.nextWin++
-	r.acc, r.accessWin, r.accSent = a, a.nextWin, 0
+	r.acc, r.accessWin, r.accSent, r.accPopSent = a, a.nextWin, 0, nil
 	a.byWin[r.accessWin] = r
 }
 
@@ -250,7 +252,7 @@ func (a *Access) remove(r *Root) {
 		ad.Remove(r.accessWin)
 	}
 	delete(a.byWin, r.accessWin)
-	r.acc, r.accessWin, r.accSent = nil, 0, 0
+	r.acc, r.accessWin, r.accSent, r.accPopSent = nil, 0, 0, nil
 }
 
 // sync sends r's tree when it changed and someone listens, and takes r
@@ -272,7 +274,13 @@ func (a *Access) sync(r *Root) {
 		if w != nil {
 			title = w.Title()
 		}
-		ad.Update(r.accessWin, r.AccessTree(title))
+		t := r.AccessTree(title)
+		if a11ypopup.Set != nil && !slices.Equal(r.accPopups, r.accPopSent) {
+			// Before the tree, which the adapter applies them with.
+			a11ypopup.Set(ad, r.accessWin, r.accPopups)
+			r.accPopSent = slices.Clone(r.accPopups)
+		}
+		ad.Update(r.accessWin, t)
 		r.accSent = s
 	}
 	// After the tree, so that an announcement of what changed follows

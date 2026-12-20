@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,8 +16,9 @@ import (
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
-// dndSection shows drag and drop: a zone that takes files, links and
-// text from other apps, and chips that drag text, a file or a link out
+// dndSection shows drag and drop: a zone that lists the types a drag
+// offers and takes files, links, HTML, images, RTF and text from other
+// apps, and chips that drag text, a file, a link, HTML or an image out
 // of the app.
 func dndSection(say func(string)) widget.Widget {
 	zone := newDropZone(say)
@@ -31,10 +36,20 @@ func dndSection(say func(string)) widget.Widget {
 	link := newDragChip("Drag a link out", func() map[string][]byte {
 		return map[string][]byte{"text/uri-list": []byte("https://example.com/\r\n")}
 	}, say)
+	html := newDragChip("Drag HTML out", func() map[string][]byte {
+		return map[string][]byte{
+			"text/html":                []byte("<p>Hello from <b>radui</b></p>"),
+			"text/plain;charset=utf-8": []byte("Hello from radui"),
+		}
+	}, say)
+	img := newDragChip("Drag an image out", func() map[string][]byte {
+		return map[string][]byte{"image/png": dragImage()}
+	}, say)
 	return widget.Column(
 		widget.NewHeading("Drag and drop"),
 		zone,
 		widget.Row(text, file, link),
+		widget.Row(html, img),
 	).WithAlign(widget.AlignStretch)
 }
 
@@ -47,16 +62,35 @@ func fileURI(p string) string {
 	return (&url.URL{Scheme: "file", Path: p}).String()
 }
 
-// dropZone takes files (as a list) and text, and highlights while a drag
-// it would take is over it.
+// dragImage is a small PNG: a blue square with a white diagonal.
+func dragImage() []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, 32, 32))
+	for y := range 32 {
+		for x := range 32 {
+			c := color.NRGBA{R: 40, G: 90, B: 200, A: 255}
+			if x == y {
+				c = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+			}
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, img)
+	return b.Bytes()
+}
+
+// dropZone lists the types a drag offers, takes files (as a list),
+// HTML, images, RTF and text, and highlights while a drag it would take
+// is over it.
 type dropZone struct {
 	widget.Base
-	label *widget.Label
-	say   func(string)
+	label   *widget.Label
+	say     func(string)
+	offered string // the types of the drag over the zone, as last said
 }
 
 func newDropZone(say func(string)) *dropZone {
-	z := &dropZone{label: widget.NewLabel("Drop files, links or text here"), say: say}
+	z := &dropZone{label: widget.NewLabel("Drop files, links, HTML, images or text here"), say: say}
 	z.SetChildren(z.label)
 	return z
 }
@@ -83,9 +117,16 @@ func (z *dropZone) Paint(pt *widget.Painter) {
 
 func (z *dropZone) Event(widget.Event) bool { return false }
 
-// AcceptDrop takes a file list first, then text.
+// AcceptDrop shows the offered types and takes the richest it knows:
+// an image, then HTML, a file or link list, RTF and text. A browser
+// offers an image with its link and HTML, and selected text as HTML.
 func (z *dropZone) AcceptDrop(mimes []string, _ gfx.Point) string {
-	for _, want := range []string{"text/uri-list", "text/plain;charset=utf-8", "text/plain"} {
+	if o := strings.Join(mimes, ", "); o != z.offered {
+		z.offered = o
+		z.label.SetText("Offered: " + o)
+		z.Invalidate()
+	}
+	for _, want := range []string{"image/png", "text/html", "text/uri-list", "text/rtf", "text/plain;charset=utf-8", "text/plain"} {
 		for _, m := range mimes {
 			if m == want {
 				return m
@@ -96,10 +137,20 @@ func (z *dropZone) AcceptDrop(mimes []string, _ gfx.Point) string {
 }
 
 func (z *dropZone) Drop(mime string, data []byte, _ gfx.Point) {
+	z.offered = ""
 	s := strings.TrimSpace(string(data))
-	if mime == "text/uri-list" {
+	switch mime {
+	case "text/uri-list":
 		n := len(strings.Fields(s))
 		s = fmt.Sprintf("%d file(s) or link(s):\n%s", n, s)
+	case "image/png":
+		if c, err := png.DecodeConfig(bytes.NewReader(data)); err == nil {
+			s = fmt.Sprintf("A PNG image, %d x %d pixels, %d bytes", c.Width, c.Height, len(data))
+		} else {
+			s = fmt.Sprintf("image/png that does not decode (%d bytes): %v", len(data), err)
+		}
+	case "text/html", "text/rtf":
+		s = mime + ":\n" + s
 	}
 	if len(s) > 400 {
 		s = s[:400] + "…"

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -95,6 +96,37 @@ func TestGridMetrics(t *testing.T) {
 	}
 	if cols, rows := c.scr.Size(); cols != c.cols || rows != c.rows {
 		t.Fatalf("screen %dx%d, grid %dx%d", cols, rows, c.cols, c.rows)
+	}
+}
+
+// TestGridMetricsUIScale checks that cells are whole device pixels at
+// the scale the Root paints at, its UI scale included, and that the
+// pixel sizes given to programs are device pixels (hunt C-3).
+func TestGridMetricsUIScale(t *testing.T) {
+	th, _ := widgettest.Theme(widget.Light)
+	for _, host := range []float64{1, 1.25, 2} {
+		for _, zoom := range []float64{0.9, 1.1, 1.25} {
+			v := NewView(nil)
+			h := widgettest.New(t, v, &widgettest.Options{Width: 500, Height: 300, Scale: host, Theme: th})
+			h.Root().SetUIScale(zoom)
+			h.Frame()
+			c, s := v.c, host*zoom
+			if math.Abs(c.mScale-s) > 1e-9 {
+				t.Fatalf("host %v, zoom %v: metrics at scale %v, want %v", host, zoom, c.mScale, s)
+			}
+			for _, d := range []float64{c.cw * s, c.ch * s, c.ascent * s} {
+				if math.Abs(d-math.Round(d)) > 1e-9 {
+					t.Errorf("host %v, zoom %v: cell %vx%v (ascent %v) is not whole device pixels", host, zoom, c.cw, c.ch, c.ascent)
+					break
+				}
+			}
+			ws := v.winsize()
+			cw, ch := int(math.Round(c.cw*s)), int(math.Round(c.ch*s))
+			if int(ws.Xpixel) != c.cols*cw || int(ws.Ypixel) != c.rows*ch {
+				t.Errorf("host %v, zoom %v: winsize %dx%d pixels, want %dx%d", host, zoom, ws.Xpixel, ws.Ypixel, c.cols*cw, c.rows*ch)
+			}
+			v.Close()
+		}
 	}
 }
 

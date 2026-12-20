@@ -343,15 +343,15 @@ func TestModalMenuAndDrop(t *testing.T) {
 	owner, _ := a.NewWindow(Options{})
 	popup, _ := owner.NewPopup(PopupOptions{Width: 10, Height: 10})
 	a.push(DropEvent{Window: popup, Kind: DropEnter})
-	a.push(DropEvent{Window: owner, Kind: DropEnter})
+	a.push(DropEvent{Window: owner, Kind: DropEnter, X: 5, Y: 6})
 	pollAll(a)
 	popup.Close() // during its drag: no leave comes
 	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
 		t.Fatal(err)
 	}
-	a.push(DropEvent{Window: owner, Kind: DropMove})
-	pass := []Event{DropEvent{Window: owner, Kind: DropDrop}}
-	a.push(pass[0])
+	a.push(DropEvent{Window: owner, Kind: DropMove, X: 50, Y: 60})
+	a.push(DropEvent{Window: owner, Kind: DropDrop, X: 70, Y: 80})
+	pass := []Event{DropEvent{Window: owner, Kind: DropDrop, X: 5, Y: 6}}
 	a.push(MenuEvent{Window: owner, ID: 1})
 	a.push(DropEvent{Window: owner, Kind: DropEnter})
 	a.push(DropEvent{Window: owner, Kind: DropMove})

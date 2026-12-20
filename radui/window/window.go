@@ -249,7 +249,8 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 	a.queue = nil
 	return func(yield func(Event) bool) {
 		for i, e := range evs {
-			if !a.admit(e) { // held back by a modal window (owned.go)
+			e, ok := a.admit(e)
+			if !ok { // held back by a modal window (owned.go)
 				continue
 			}
 			if !yield(e) {

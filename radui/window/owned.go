@@ -144,20 +144,44 @@ type heldInput struct {
 	pen     bool     // the pen's tip is down
 	gesture bool     // a gesture has begun
 	drop    bool     // a drag has come over the window (each window's own)
+	dropX   float64  // where the app last saw it
+	dropY   float64
 }
 
 func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
 
-// admit reports whether e goes to the app. Input events for a window
+// admit returns the event to give the app for e, and whether it goes
+// to the app at all. Input events for a window
 // whose top-level window has a modal window open are held back, menu
 // events too, except the ends of presses the app was given before (a
 // button or key release, a touch lifted or cancelled, the pen's tip
 // lifted, a gesture ending), the rest of a drag that came over the
-// window before (its drop, not its moves), and leave events; a
-// held-back press raises the modal window.
+// window before (its drop, at the place of the last move the app was
+// given, not its moves), and leave events; a held-back press raises
+// the modal window.
 // Events about no window, window events (close, resize, focus and the
 // like) and the app's own events always go through.
-func (a *App) admit(e Event) bool {
+func (a *App) admit(e Event) (Event, bool) {
+	ok := a.admitted(e)
+	if d, isDrop := e.(DropEvent); ok && isDrop && d.Window != nil && !d.Window.closed {
+		h := &d.Window.held
+		switch d.Kind {
+		case DropEnter, DropMove:
+			h.dropX, h.dropY = d.X, d.Y
+		case DropDrop:
+			if len(d.Window.Toplevel().owned) > 0 && d.Window.modalBlocker() != nil {
+				// Its moves were held back: it drops where the app
+				// last saw it, on what accepted it there.
+				d.X, d.Y = h.dropX, h.dropY
+				e = d
+			}
+		}
+	}
+	return e, ok
+}
+
+// admitted is admit's verdict.
+func (a *App) admitted(e Event) bool {
 	t := e.Target()
 	if t == nil || t.closed {
 		return true
@@ -273,7 +297,8 @@ func (a *App) admit(e Event) bool {
 		// A drag that came over the window before the modal window
 		// opened ends as the app left it: the app may have accepted it,
 		// and the source is told so when it is dropped. Its moves are
-		// held back, so what accepted it stays the target. The record
+		// held back, so what accepted it stays the target, and the drop
+		// comes where the app last saw the drag (admit). The record
 		// is the window's own, so a popup's goes with it.
 		d := &t.held.drop
 		switch ev.Kind {

@@ -9,11 +9,21 @@ import "git.radon.win/radon/radgo/radui/internal/winhook"
 // a11y/UIA_DESIGN.md, section 3. Kept free of Win32 so it is tested on
 // every platform; globalProc (win32_windows.go) calls it.
 func uiaHook(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
+	return uiaHookFor(hwnd, msg, wp, lp, false)
+}
+
+// uiaHookFor is uiaHook for a top-level or (popup) a popup window,
+// which the hook is told about with winhook.Popup.
+func uiaHookFor(hwnd uintptr, msg uint32, wp, lp uintptr, popup bool) (uintptr, bool) {
+	flag := uint32(0)
+	if popup {
+		flag = winhook.Popup
+	}
 	switch msg {
 	case winhook.WM_GETOBJECT:
-		return winhook.Call(hwnd, msg, wp, lp)
+		return winhook.Call(hwnd, msg|flag, wp, lp)
 	case winhook.WM_DESTROY:
-		winhook.Call(hwnd, msg, wp, lp) // the window still handles it
+		winhook.Call(hwnd, msg|flag, wp, lp) // the window still handles it
 	}
 	return 0, false
 }

@@ -22,6 +22,11 @@ const (
 	WM_GETOBJECT = 0x003D
 )
 
+// Popup is set in the message package window passes for a popup
+// window, so the hook serves a popup only when it was told about it
+// (internal/a11ypopup) and leaves it to DefWindowProc otherwise.
+const Popup uint32 = 1 << 31
+
 // Hook is called by package window, on the window's UI thread, for
 // WM_GETOBJECT and WM_DESTROY of a top-level or popup window. handled false
 // means the window procedure carries on as if there were no hook. For

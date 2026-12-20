@@ -1,6 +1,7 @@
 package a11y
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"unsafe"
@@ -58,6 +59,20 @@ func (r *uiaRig) hitAt(root uintptr, x, y float64) uintptr {
 	return r.keep(readWord(out))
 }
 
+// popupRoot asks for popup window hwnd's root as UIA does, through the
+// hook with winhook.Popup set as package window sets it.
+func (r *uiaRig) popupRoot(hwnd uintptr) uintptr {
+	r.t.Helper()
+	if _, ok := r.hook(hwnd, winhook.WM_GETOBJECT|winhook.Popup, 0, lParamRoot()); !ok {
+		r.t.Fatal("WM_GETOBJECT of the popup not handled")
+	}
+	r.u.mu.Lock()
+	p := r.u.roots[hwnd]
+	r.u.mu.Unlock()
+	clientAddRef(p)
+	return r.keep(p)
+}
+
 func (r *uiaRig) children(p uintptr) []uint64 {
 	var ids []uint64
 	for c := r.nav(p, navFirstChild); c != 0; c = r.nav(c, navNextSibling) {
@@ -84,7 +99,7 @@ func TestUIAPopupFragments(t *testing.T) {
 	}
 
 	// The popup's root is the menu, with its items under it.
-	proot := r.root(popHWND)
+	proot := r.popupRoot(popHWND)
 	if v, _ := prop(proot, uiaControlTypePropertyID); v != int32(uiaMenuControlTypeID) {
 		t.Errorf("popup root control type %v, want the menu's", v)
 	}
@@ -164,7 +179,7 @@ func TestUIAPopupFragments(t *testing.T) {
 	if _, hr := prop(cut2, uiaNamePropertyID); hr != uiaEElementNotAvailable {
 		t.Errorf("Cut's window element answers %#x after moving into a popup", hr)
 	}
-	proot = r.root(popHWND)
+	proot = r.popupRoot(popHWND)
 	cut = r.nav(proot, navFirstChild)
 	ok := r.nav(root, navFirstChild)
 	r.hook(popHWND, winhook.WM_DESTROY, 0, 0)
@@ -174,6 +189,71 @@ func TestUIAPopupFragments(t *testing.T) {
 	}
 	if v, hr := prop(ok, uiaNamePropertyID); hr != sOK || v != "OK" {
 		t.Errorf("OK answers %v %#x after the popup window was destroyed", v, hr)
+	}
+	// The gone window is not served again, though widget has not named
+	// its popups since: its handle may be reused.
+	r.ad.Update(1, popupTree())
+	r.flush()
+	if _, ok := r.hook(popHWND, winhook.WM_GETOBJECT|winhook.Popup, 0, lParamRoot()); ok {
+		t.Error("the destroyed popup window is served after the next Update")
+	}
+	if got := r.children(root); !slices.Equal(got, []uint64{2, 20}) {
+		t.Errorf("window root's children %v after the popup window went, want [2 20]", got)
+	}
+}
+
+// TestUIAPopupHook: a popup window nobody named is left to
+// DefWindowProc; a top-level window whose handle a popup had gets a
+// window root.
+func TestUIAPopupHook(t *testing.T) {
+	r := newRig(t)
+	t.Cleanup(func() { r.hook(popHWND, winhook.WM_DESTROY|winhook.Popup, 0, 0) })
+	r.ad.Update(1, popupTree())
+	r.flush()
+	if _, ok := r.hook(popHWND, winhook.WM_GETOBJECT|winhook.Popup, 0, lParamRoot()); ok {
+		t.Error("an unnamed popup window was served")
+	}
+	r.ad.setPopups(1, popMenu)
+	r.ad.Update(1, popupTree())
+	r.flush()
+	if v, _ := prop(r.popupRoot(popHWND), uiaControlTypePropertyID); v != int32(uiaMenuControlTypeID) {
+		t.Errorf("popup root control type %v", v)
+	}
+	// Window 2 gets the popup's handle (Windows reused it): its root
+	// is a window root, not the menu.
+	r.ad.o.Native = func(win uint32) uintptr {
+		if win == 2 {
+			return popHWND
+		}
+		return 0x1000 + uintptr(win)
+	}
+	r.ad.Update(2, testTree())
+	r.flush()
+	if v, _ := prop(r.root(popHWND), uiaNamePropertyID); v != "App" {
+		t.Errorf("window 2's root answers name %v, want its tree's", v)
+	}
+}
+
+// TestUIAPopupPropertyEvents: an item of a menu in a popup that a client
+// has seen raises its property events, and so does the popup's root.
+func TestUIAPopupPropertyEvents(t *testing.T) {
+	r := newRig(t)
+	t.Cleanup(func() { r.hook(popHWND, winhook.WM_DESTROY|winhook.Popup, 0, 0) })
+	r.ad.setPopups(1, popMenu)
+	t1 := popupTree()
+	r.ad.Update(1, t1)
+	r.flush()
+	proot := r.popupRoot(popHWND)
+	r.nav(proot, navFirstChild) // a client has seen Cut
+	r.u.events, r.u.structs, r.u.props = nil, nil, nil
+	t2 := change(t1, func(n Node) Node { n.Name += "!"; return n }, 20, 21)
+	r.ad.Update(1, t2)
+	r.flush()
+	want := []string{fmt.Sprint(uiaNamePropertyID, ` "Edit!"`), fmt.Sprint(uiaNamePropertyID, ` "Cut!"`)}
+	for _, w := range want {
+		if !slices.Contains(r.u.props, w) {
+			t.Errorf("property events %q lack %q", r.u.props, w)
+		}
 	}
 }
 

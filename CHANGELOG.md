@@ -39,6 +39,8 @@ The old v2.1 line (radgo 0.3, branch `v0.3`). Version numbers inside these items
 
 Moved to one module `git.radon.win/radon/radgo`. RadLib imports are now `git.radon.win/radon/radgo/radlib/...` and RadUI imports are `git.radon.win/radon/radgo/radui/...`. There is no `/v2` suffix.
 
+**Untested on real machines:** no re-smoke was run for 0.2.1 (Josh, Dec 20, 2026). The fixes #563, #564 (RadLib) and #322, #324, #326 (RadUI) are not confirmed on real machines and their issues stay open. See [release/v0.2.1-notes.md](release/v0.2.1-notes.md).
+
 ### RadLib
 
 - `storage/kv`: a file written by kv 2.1 opens again: 2.0.x reads the 16-byte catalog entry of a bucket that used `NextSequence` (root page and sequence) and keeps the sequence when it rewrites the entry, so the file goes back to 2.1 intact (#538).

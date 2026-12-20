@@ -162,7 +162,8 @@ func TestWriter7Zip(t *testing.T) {
 			switch {
 			case e.mode.IsDir():
 			case e.mode&fs.ModeSymlink != 0:
-				if l, _ := os.Readlink(fp); l != string(e.data) {
+				// 7z on Windows writes the target with backslashes.
+				if l, _ := os.Readlink(fp); filepath.ToSlash(l) != string(e.data) {
 					t.Fatalf("%s %s: link %q", name, e.name, l)
 				}
 			default:
@@ -170,7 +171,10 @@ func TestWriter7Zip(t *testing.T) {
 				if !bytes.Equal(b, e.data) {
 					t.Fatalf("%s %s: content differs", name, e.name)
 				}
-				if !fi.ModTime().Equal(mtime) {
+				// p7zip on macOS sets times through utimes (microseconds), so
+				// the 100 ns part is lost there; the archive's own time is
+				// checked exactly in TestWriterRoundTrip.
+				if d := fi.ModTime().Sub(mtime).Abs(); d >= time.Microsecond {
 					t.Fatalf("%s %s: mtime %v", name, e.name, fi.ModTime())
 				}
 				if runtime.GOOS != "windows" && fi.Mode().Perm() != e.mode.Perm() { // no Unix modes on Windows

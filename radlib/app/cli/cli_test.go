@@ -510,3 +510,30 @@ func TestLiteralAfterTerminator(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobalFunc(t *testing.T) {
+	var exc []string
+	tree := func() *Command {
+		global := flag.NewFlagSet("", flag.ContinueOnError)
+		global.Func("exclude", "skip a pattern", func(s string) error { exc = append(exc, s); return nil })
+		sub := flag.NewFlagSet("", flag.ContinueOnError)
+		sub.Bool("x", false, "")
+		return &Command{Global: global, Commands: []*Command{{Name: "sub", Flags: sub, Exec: func(context.Context, []string) error { return nil }}}}
+	}
+	env := map[string]string{"APP_EXCLUDE": "*.o"}
+	var b bytes.Buffer
+	o := &Options{Name: "app", EnvPrefix: "APP", Getenv: func(k string) string { return env[k] }, Stdout: &b, Stderr: io.Discard}
+	for _, tt := range []struct {
+		args string
+		want []string
+	}{{"sub --exclude x", []string{"x"}}, {"sub", []string{"*.o"}}, {"--exclude y sub", []string{"y"}}} {
+		exc = nil
+		if err := Run(context.Background(), tree(), strings.Fields(tt.args), o); err != nil || !reflect.DeepEqual(exc, tt.want) {
+			t.Errorf("%q: err %v exclude %q, want %q", tt.args, err, exc, tt.want)
+		}
+	}
+	Run(context.Background(), tree(), strings.Fields("sub --help"), o)
+	if n := strings.Count(b.String(), "--exclude"); n != 1 {
+		t.Errorf("--exclude listed %d times:\n%s", n, b.String())
+	}
+}

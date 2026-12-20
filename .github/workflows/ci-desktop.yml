@@ -132,7 +132,7 @@ jobs:
           # One FAILED-TEST line per failure in the job log: scripts/ci-status.sh
           # reads these, since artifact downloads need a host the lead may not reach.
           { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
-            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | sort -u
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4

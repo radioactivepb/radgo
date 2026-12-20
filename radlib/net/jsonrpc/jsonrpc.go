@@ -12,7 +12,8 @@
 //   - LineFraming: one message per line, as most local daemons and
 //     plugin hosts use.
 //
-// Conn supports calls (Call), notifications (Notify), batches in both
+// Conn supports calls (Call), calls answered later (Start, which returns
+// once the request is written), notifications (Notify), batches in both
 // directions (Batch, and incoming batch arrays), cancellation through
 // ctx, and optionally a cancel notification such as LSP's
 // "$/cancelRequest" (Options.CancelMethod).

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"strings"
-	"sync"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -33,14 +32,7 @@ type Output struct {
 	OnFollow func(following bool)
 
 	c *core
-
-	mu      sync.Mutex
-	cond    *sync.Cond
-	root    *widget.Root // set on attach, read by writers
-	inbox   []byte       // written by writers, not yet taken
-	posted  bool         // a take is posted
-	pending int          // bytes of writers not yet on the screen
-	max     int
+	q *inbox
 }
 
 // NewOutput returns an empty Output. opt may be nil.
@@ -52,11 +44,7 @@ func NewOutput(opt *Options) *Output {
 			o.OnFollow(on)
 		}
 	}
-	o.max = DefaultMaxPending
-	if opt != nil && opt.MaxPending > 0 {
-		o.max = opt.MaxPending
-	}
-	o.cond = sync.NewCond(&o.mu)
+	o.q = newInbox(o.c, maxPending(opt), onlcr)
 	o.SetLabel("Output")
 	return o
 }
@@ -97,75 +85,30 @@ func (o *Output) Writer() io.WriteCloser { return &outWriter{o: o} }
 // outWriter is a writer of an Output.
 type outWriter struct {
 	o      *Output
-	closed bool // under o.mu
+	closed bool // under o.q.mu
 }
 
 func (w *outWriter) Write(p []byte) (int, error) {
-	o := w.o
-	n := 0
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	for n < len(p) {
-		for !w.closed && o.pending > 0 && o.pending >= o.max {
-			o.cond.Wait()
-		}
-		if w.closed {
-			return n, ErrClosed
-		}
-		k := min(len(p)-n, o.max-o.pending)
-		o.inbox = append(o.inbox, p[n:n+k]...)
-		o.pending += k
-		n += k
-		o.wake()
+	n, ok := w.o.q.put(p, func() bool { return w.closed })
+	if !ok {
+		return n, ErrClosed
 	}
 	return n, nil
 }
 
 func (w *outWriter) Close() error {
-	w.o.mu.Lock()
+	w.o.q.mu.Lock()
 	w.closed = true
-	w.o.cond.Broadcast()
-	w.o.mu.Unlock()
+	w.o.q.mu.Unlock()
+	w.o.q.broadcast()
 	return nil
-}
-
-// wake posts a take of the inbox to the UI goroutine. o.mu is held.
-func (o *Output) wake() {
-	if o.posted || o.root == nil || len(o.inbox) == 0 {
-		return
-	}
-	o.posted = true
-	o.root.Post(o.take)
-}
-
-// take moves the writers' bytes to the feed queue. UI goroutine.
-func (o *Output) take() {
-	o.mu.Lock()
-	b := o.inbox
-	o.inbox = nil
-	o.posted = false
-	o.mu.Unlock()
-	if len(b) == 0 {
-		return
-	}
-	n := len(b)
-	o.c.enqueue(onlcr(b), func() {
-		o.mu.Lock()
-		o.pending -= n
-		o.cond.Broadcast()
-		o.mu.Unlock()
-	})
 }
 
 // Attached starts showing output that writers queued before the
 // Output was in a window.
 func (o *Output) Attached() {
 	o.c.attached()
-	o.mu.Lock()
-	o.root = o.Root()
-	o.posted = false
-	o.mu.Unlock()
-	o.take()
+	o.q.attached(o.Root())
 }
 
 // ThemeChanged follows the theme's colours and fonts.

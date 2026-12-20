@@ -112,3 +112,11 @@ func rgb24(c gfx.Color) uint32 { return uint32(c.R)<<16 | uint32(c.G)<<8 | uint3
 
 // fromRGB24 is 0xRRGGBB as an opaque colour.
 func fromRGB24(v uint32) gfx.Color { return gfx.RGB(uint8(v>>16), uint8(v>>8), uint8(v)) }
+
+// maxPending is opt's MaxPending or its default.
+func maxPending(opt *Options) int {
+	if opt != nil && opt.MaxPending > 0 {
+		return opt.MaxPending
+	}
+	return DefaultMaxPending
+}

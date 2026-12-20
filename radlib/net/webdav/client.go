@@ -1,0 +1,493 @@
+package webdav
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/net/psl"
+)
+
+// Defaults for the limits in Options.
+const (
+	// DefaultMaxResponseSize is the default limit on the bytes of one XML
+	// response body: 64 MiB.
+	DefaultMaxResponseSize = 64 << 20
+	// DefaultMaxResponses is the default limit on DAV:response elements
+	// in one multistatus.
+	DefaultMaxResponses = 100000
+	// DefaultMaxPropSize is the default limit on the bytes of one
+	// property value: 16 MiB.
+	DefaultMaxPropSize = 16 << 20
+	// DefaultMaxDepth is the default limit on XML nesting.
+	DefaultMaxDepth = 64
+	// DefaultMaxRedirects is the default limit on redirects followed for
+	// one request.
+	DefaultMaxRedirects = 10
+	// DefaultFSTimeout is how long an FS call waits for response headers
+	// by default.
+	DefaultFSTimeout = 60 * time.Second
+)
+
+// Options configures a Client. A nil *Options means all defaults.
+type Options struct {
+	// Client sends the requests. Nil means http.DefaultClient. New copies
+	// it; its CheckRedirect is not used, because the Client follows
+	// redirects itself (net/http turns a redirected PROPFIND into a GET).
+	// Its Transport may add authentication of its own, such as an
+	// auth/oauth2.Transport for a bearer token.
+	Client *http.Client
+	// Username and Password are sent with HTTP Basic authentication on
+	// every request the credential rule allows (see the package doc).
+	// An empty Username means no Basic authentication.
+	Username, Password string
+	// AllowInsecureAuth allows credentials over plain http to a host
+	// other than loopback. False means New returns ErrInsecureAuth for
+	// such an endpoint.
+	AllowInsecureAuth bool
+	// Header holds extra fields for every request, such as User-Agent.
+	// Authorization, Cookie and Proxy-Authorization here are credentials:
+	// they follow the same rule as Username and Password. Nil means none.
+	Header http.Header
+	// MaxResponseSize is the most bytes of one XML response body. Zero
+	// means DefaultMaxResponseSize; a negative value means no limit.
+	MaxResponseSize int64
+	// MaxResponses is the most DAV:response elements in one multistatus.
+	// Zero means DefaultMaxResponses; a negative value means no limit.
+	MaxResponses int
+	// MaxPropSize is the most bytes of one property value. Zero means
+	// DefaultMaxPropSize; a negative value means no limit.
+	MaxPropSize int
+	// MaxDepth is the deepest XML nesting read. Zero means
+	// DefaultMaxDepth; a negative value means no limit.
+	MaxDepth int
+	// MaxRedirects is the most redirects followed for one request. Zero
+	// means DefaultMaxRedirects; a negative value means redirects are not
+	// followed (the 3xx comes back as a *StatusError).
+	MaxRedirects int
+	// FSTimeout is how long each FS call waits for response headers.
+	// Reading a file's body is not timed. Zero means DefaultFSTimeout; a
+	// negative value means no timeout.
+	FSTimeout time.Duration
+}
+
+// Client talks to one WebDAV server. Create it with New. It is safe for
+// concurrent use and holds no connections of its own (they belong to
+// the http.Client), so it needs no Close.
+type Client struct {
+	hc           http.Client
+	endpoint     *url.URL
+	user, pass   string
+	header       http.Header // non-credential fields
+	credHeader   http.Header // credential fields from Options.Header
+	lim          limits
+	maxRedirects int
+	fsTimeout    time.Duration
+	insecureOK   bool
+}
+
+// New returns a Client for the collection at endpoint, an http or https
+// URL such as "https://cloud.example.com/remote.php/dav/files/me/". A
+// missing final "/" is added. New does no I/O.
+//
+// It returns an error wrapping ErrInsecureAuth when credentials
+// (Username, or a credential field in Header) would go over plain http
+// to a host other than loopback and AllowInsecureAuth is false.
+func New(endpoint string, opt *Options) (*Client, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("webdav: endpoint: %w", err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("webdav: endpoint %q is not an http or https URL", endpoint)
+	}
+	if u.User != nil {
+		return nil, errors.New("webdav: endpoint must not hold credentials; use Options.Username and Password")
+	}
+	u.Fragment, u.RawFragment, u.RawQuery = "", "", ""
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	if !strings.HasSuffix(u.Path, "/") {
+		u.Path += "/"
+		if u.RawPath != "" {
+			u.RawPath += "/"
+		}
+	}
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	c := &Client{endpoint: u, user: o.Username, pass: o.Password, insecureOK: o.AllowInsecureAuth}
+	if o.Client != nil {
+		c.hc = *o.Client
+	} else {
+		c.hc = *http.DefaultClient
+	}
+	c.hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.header = http.Header{}
+	c.credHeader = http.Header{}
+	for k, v := range o.Header {
+		k = http.CanonicalHeaderKey(k)
+		if isCredentialHeader(k) {
+			c.credHeader[k] = append([]string(nil), v...)
+		} else {
+			c.header[k] = append([]string(nil), v...)
+		}
+	}
+	c.lim = limits{
+		body:      pick64(o.MaxResponseSize, DefaultMaxResponseSize),
+		responses: pick(o.MaxResponses, DefaultMaxResponses),
+		prop:      pick(o.MaxPropSize, DefaultMaxPropSize),
+		depth:     pick(o.MaxDepth, DefaultMaxDepth),
+	}
+	c.maxRedirects = pick(o.MaxRedirects, DefaultMaxRedirects)
+	c.fsTimeout = o.FSTimeout
+	if c.fsTimeout == 0 {
+		c.fsTimeout = DefaultFSTimeout
+	}
+	if (c.user != "" || len(c.credHeader) > 0) && u.Scheme == "http" && !isLoopback(u.Hostname()) && !o.AllowInsecureAuth {
+		return nil, fmt.Errorf("%w: %s", ErrInsecureAuth, u.Redacted())
+	}
+	return c, nil
+}
+
+func pick(v, def int) int {
+	if v == 0 {
+		return def
+	}
+	if v < 0 {
+		return -1
+	}
+	return v
+}
+
+func pick64(v, def int64) int64 {
+	if v == 0 {
+		return def
+	}
+	if v < 0 {
+		return -1
+	}
+	return v
+}
+
+func isCredentialHeader(k string) bool {
+	return k == "Authorization" || k == "Cookie" || k == "Proxy-Authorization"
+}
+
+func isLoopback(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// Endpoint returns a copy of the endpoint URL, with its final "/".
+func (c *Client) Endpoint() *url.URL {
+	u := *c.endpoint
+	return &u
+}
+
+// port returns u's port, or the scheme's default.
+func port(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+func hostOf(u *url.URL) string {
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && hostOf(a) == hostOf(b) && port(a) == port(b)
+}
+
+// trusted reports whether u may receive the Client's credentials: the
+// endpoint's origin, or an https URL on the same port whose host has the
+// endpoint's registrable domain (net/psl, private suffixes included),
+// when the endpoint is https too. IP addresses match only their own
+// origin.
+func (c *Client) trusted(u *url.URL) bool {
+	if sameOrigin(u, c.endpoint) {
+		return true
+	}
+	if !strings.EqualFold(u.Scheme, "https") || c.endpoint.Scheme != "https" || port(u) != port(c.endpoint) {
+		return false
+	}
+	h1, h2 := hostOf(u), hostOf(c.endpoint)
+	if h1 == "" || net.ParseIP(h1) != nil || net.ParseIP(h2) != nil {
+		return false
+	}
+	r1, err := psl.RegistrableDomain(h1)
+	if err != nil || r1 == "" {
+		return false
+	}
+	r2, err := psl.RegistrableDomain(h2)
+	if err != nil || r2 == "" {
+		return false
+	}
+	return r1 == r2
+}
+
+// url resolves a reference: a full http(s) URL is used as it is; an
+// absolute path is on the endpoint's origin; anything else is relative to
+// the endpoint. Path segments are escaped with url.PathEscape.
+func (c *Client) url(ref string) (*url.URL, error) {
+	if strings.HasPrefix(ref, "http://") || strings.HasPrefix(ref, "https://") ||
+		strings.HasPrefix(ref, "HTTP://") || strings.HasPrefix(ref, "HTTPS://") {
+		u, err := url.Parse(ref)
+		if err != nil {
+			return nil, fmt.Errorf("webdav: %q: %w", ref, err)
+		}
+		if u.Host == "" || u.User != nil {
+			return nil, fmt.Errorf("webdav: %q: not a usable URL", ref)
+		}
+		u.Fragment, u.RawFragment = "", ""
+		return u, nil
+	}
+	if strings.ContainsRune(ref, 0) {
+		return nil, fmt.Errorf("webdav: %q: NUL in path", ref)
+	}
+	p := ref
+	if !strings.HasPrefix(p, "/") {
+		p = c.endpoint.Path + p
+	}
+	// Remove dot segments (RFC 3986 section 5.2.4) on the decoded
+	// segments, then escape each one. The URL is built field by field, so
+	// a path such as "//host" or "a:b" can never become a host or scheme.
+	segs := strings.Split(p, "/")[1:]
+	out := make([]string, 0, len(segs))
+	for i, s := range segs {
+		last := i == len(segs)-1
+		switch s {
+		case ".":
+			if last {
+				out = append(out, "")
+			}
+		case "..":
+			if len(out) > 0 {
+				out = out[:len(out)-1]
+			}
+			if last {
+				out = append(out, "")
+			}
+		default:
+			out = append(out, s)
+		}
+	}
+	esc := make([]string, len(out))
+	for i, s := range out {
+		esc[i] = url.PathEscape(s)
+	}
+	u := *c.endpoint
+	u.Path = "/" + strings.Join(out, "/")
+	u.RawPath = "/" + strings.Join(esc, "/")
+	if u.RawPath == u.Path {
+		u.RawPath = ""
+	}
+	return &u, nil
+}
+
+// refOf returns the reference form of u: its decoded path on the
+// endpoint's origin, otherwise the URL.
+func (c *Client) refOf(u *url.URL) string {
+	if sameOrigin(u, c.endpoint) {
+		if u.Path == "" {
+			return "/"
+		}
+		return u.Path
+	}
+	v := *u
+	v.RawQuery, v.Fragment, v.RawFragment = "", "", ""
+	return v.String()
+}
+
+// resolveHref resolves an href from a response against base. It returns
+// false when the href cannot be read or is on an origin the Client does
+// not trust.
+func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
+	h, err := url.Parse(href)
+	if err != nil {
+		h, err = url.Parse(escapeHref(href))
+		if err != nil {
+			return nil, false
+		}
+	}
+	u := base.ResolveReference(h)
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, false
+	}
+	if u.User != nil || strings.ContainsRune(u.Path, 0) || !c.trusted(u) {
+		return nil, false
+	}
+	u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
+	return u, true
+}
+
+// escapeHref percent-escapes bytes that RFC 3986 does not allow in a
+// reference, and '%' not followed by two hex digits, so servers that send
+// raw hrefs still parse.
+func escapeHref(s string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := c > 0x20 && c < 0x7f && !strings.ContainsRune(`"<>\^`+"`{|}", rune(c))
+		if c == '%' {
+			ok = i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2])
+		}
+		if ok {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+// Do sends req with the Client's credentials (where the credential rule
+// allows), Options.Header fields and redirect handling, and returns the
+// response whatever its status; the caller closes its body. A relative
+// req.URL is resolved against the endpoint. A redirect is followed when
+// its request can be sent again (no body, or req.GetBody set) and it does
+// not go from https to http; otherwise the 3xx response is returned. ctx
+// bounds the whole exchange, body included.
+func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
+	if !req.URL.IsAbs() {
+		u := c.endpoint.ResolveReference(req.URL)
+		r2 := req.Clone(ctx)
+		r2.URL = u
+		r2.Host = ""
+		req = r2
+	}
+	return c.send(ctx, req)
+}
+
+func isRedirect(code int) bool {
+	switch code {
+	case 301, 302, 303, 307, 308:
+		return true
+	}
+	return false
+}
+
+// send runs one request and follows redirects.
+func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, error) {
+	for hops := 0; ; hops++ {
+		out := req.Clone(ctx)
+		if hops > 0 && req.GetBody != nil {
+			b, err := req.GetBody()
+			if err != nil {
+				return nil, fmt.Errorf("webdav: %s %s: replaying body: %w", req.Method, req.URL.Redacted(), err)
+			}
+			out.Body = b
+		}
+		if err := c.authorize(out); err != nil {
+			return nil, err
+		}
+		resp, err := c.hc.Do(out)
+		if err != nil {
+			return nil, err
+		}
+		if !isRedirect(resp.StatusCode) || c.maxRedirects < 0 {
+			return resp, nil
+		}
+		loc := resp.Header.Get("Location")
+		if loc == "" {
+			return resp, nil
+		}
+		lu, err := url.Parse(loc)
+		if err != nil {
+			return resp, nil
+		}
+		next := req.URL.ResolveReference(lu)
+		if next.Scheme != "http" && next.Scheme != "https" || next.Host == "" || next.User != nil {
+			return resp, nil
+		}
+		if req.URL.Scheme == "https" && next.Scheme == "http" {
+			return resp, nil // never downgrade
+		}
+		method := req.Method
+		keepBody := true
+		if resp.StatusCode == 303 && method != http.MethodHead {
+			method, keepBody = http.MethodGet, false
+		}
+		if keepBody && req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+			return resp, nil // a streamed body cannot be sent again
+		}
+		if hops >= c.maxRedirects {
+			drain(resp)
+			return nil, fmt.Errorf("webdav: %s %s: more than %d redirects", req.Method, req.URL.Redacted(), c.maxRedirects)
+		}
+		drain(resp)
+		nr := req.Clone(ctx)
+		nr.Method = method
+		nr.URL = next
+		nr.Host = ""
+		if !keepBody {
+			nr.Body, nr.GetBody, nr.ContentLength = nil, nil, 0
+			nr.Header.Del("Content-Type")
+			nr.Header.Del("Content-Length")
+			nr.Header.Del("Depth")
+		}
+		req = nr
+	}
+}
+
+func drain(resp *http.Response) {
+	io.CopyN(io.Discard, resp.Body, 64<<10)
+	resp.Body.Close()
+}
+
+// authorize adds headers and credentials to a request about to be sent.
+// Credential fields the caller set on the request itself are removed
+// when the URL is not trusted.
+func (c *Client) authorize(r *http.Request) error {
+	for k, v := range c.header {
+		if _, ok := r.Header[k]; !ok {
+			r.Header[k] = v
+		}
+	}
+	if !c.trusted(r.URL) {
+		for k := range r.Header {
+			if isCredentialHeader(k) {
+				r.Header.Del(k)
+			}
+		}
+		return nil
+	}
+	if (c.user != "" || len(c.credHeader) > 0) && r.URL.Scheme == "http" && !isLoopback(r.URL.Hostname()) && !c.insecureOK {
+		return fmt.Errorf("%w: %s", ErrInsecureAuth, r.URL.Redacted())
+	}
+	for k, v := range c.credHeader {
+		if _, ok := r.Header[k]; !ok {
+			r.Header[k] = v
+		}
+	}
+	if c.user != "" && r.Header.Get("Authorization") == "" {
+		r.SetBasicAuth(c.user, c.pass)
+	}
+	return nil
+}

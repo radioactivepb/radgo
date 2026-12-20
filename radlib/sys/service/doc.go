@@ -95,8 +95,19 @@
 // returns ErrUnsupported.
 //
 // Windows uses the Service Control Manager for System scope. User scope
-// returns ErrUnsupported: use sys/autostart. Run talks to the SCM
-// dispatcher; NewLogHandler writes to the Application event log.
+// returns ErrUnsupported: use sys/autostart. Install creates a
+// SERVICE_WIN32_OWN_PROCESS service with the program path always quoted,
+// marks its registry key, sets the description, Environment and
+// recovery actions (restart after RestartDelay, also after a non-zero
+// exit), and registers the name as an Application event log source.
+// The System scope check accepts only programs under Program Files (the
+// folders the registry names, in its 64-bit view): third-party services
+// belong there, and the Windows folder has folders any user can write.
+// The SCM has no working folder setting: Run changes to
+// Config.WorkingDir, so programs that do not call Run start in System32.
+// Run talks to the SCM dispatcher when services.exe started the process
+// (it reports a failed main as a service-specific exit code, so recovery
+// actions run); NewLogHandler writes to the Application event log.
 //
 // Other systems return ErrUnsupported from Install and friends; Run and
 // NewLogHandler still work there, as a plain program.

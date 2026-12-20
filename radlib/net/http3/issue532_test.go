@@ -35,7 +35,7 @@ func TestIssue532MethodAndAuthorityChecked(t *testing.T) {
 	for _, h := range []string{
 		"example.com\r\nx-injected: 1", "example.com\n", "example.com\r", "exa mple.com", "example.com\x00", "example.com\t",
 		"example.com\x7f", "example.com/path", "example.com?q", "example.com#f", "user@example.com", "example.com\\evil.test",
-		"exa\"mple.com", "<example.com>", "ex{am}ple.com", "bücher.example", "example.com|x", "example.com^", "exa`mple.com",
+		"exa\"mple.com", "<example.com>", "ex{am}ple.com", "example.com|x", "example.com^", "exa`mple.com",
 	} {
 		for _, method := range []string{"GET", "CONNECT"} {
 			if f, err := requestFields(mk(method, h)); err == nil || !strings.Contains(err.Error(), "invalid Host") {

@@ -1,0 +1,44 @@
+{
+  "comment": "Inputs written for radlib-go text/glob from gitignore(5), DESIGN.md and the package documentation; no git, rsync or bash test data. main.go records what git and bash answer for them in ../oracle.json.",
+  "patterns": [
+    "", "a", "abc", "a/b", "*", "?", "??", "*.go", "a*", "*a", "a*b", "a*b*c", "*/*", "a/*", "*/b", "a/*/b",
+    "**", "***", "**/b", "**/a/b", "a/**", "a/**/b", "a/**/b/**/c", "**/*.go", "src/**/*.go", "a**", "**a", "a**b",
+    "**.go", "a/**b", "a/b**", "**/", "a/**/", "x/**", "/a", "/**/a", "a/", "a//b", "**\\/b", "a\\/**", "\\**/x",
+    "\\*", "\\?", "\\[a]", "a\\b", "\\a", "[a]", "[ab]", "[a-c]", "[!a]", "[^a]", "[]]", "[]a]", "[]-a]", "[!]]",
+    "[a-]", "[-a]", "[a-c-e]", "[--0]", "[\\]]", "[\\-a]", "[z-a]", "[[:digit:]]", "[[:alpha:]x]", "[![:space:]]",
+    "[[:upper:]]", "[[:lower:]]", "[[:punct:]]", "[[:xdigit:]]", "[[:alnum:]]", "[[:blank:]]", "[[:cntrl:]]",
+    "[[:graph:]]", "[[:print:]]", "[[:foo:]]", "[[:]", "[[:digit]", "[[:digit:]", "[a", "a[", "a\\", "[/]", "a[/]b",
+    "[.]a", ".*", "*.*", ".?", "[a-z]*.txt", "*[0-9]", "a?c", "a?/c", "?/?", "*/", "*/**", "**/*", "**/**",
+    "a/**/**/b", "*a*", "*a*a*a*a*b", "a*a*a*a*a*a*a*a*b", "**/**/**/x", "{a,b}", "a{b,c}", "é", "?é", "*é", "[é]",
+    "Ab", "[A-C]x", "[B]x", "*.TXT", "a b", " a", "a ", "#a", "!a", "foo/bar/baz", "foo/*/baz", "foo/**/baz"
+  ],
+  "names": [
+    "", "a", "b", "c", "ab", "abc", "abd", "aXb", "aXbYc", "acb", "a/b", "a/c", "a/b/c", "a/x/b", "a/x/y/b", "a/b/b",
+    "b/a", "x/a", "x/a/b", "a/", "a//b", "/a", ".a", "a.go", "x.go", "src/x.go", "src/a/b/y.go", "src/.h/z.go",
+    ".go", "x/.go", "x/", "x/a", "x/a/b", "x/b/c", "]", "-", "0", "9", "e", "d", "f", "z", "A", "B", "Ab", "aB", "bx",
+    "Bx", "Cx", "x", " ", "\t", "*", "?", "[", "[a]", "\\", "a\\b", "ab\\", "{a,b}", "{a}", "aa", "aaaaaaaaaaaaaaaab",
+    "aaaaaaaaaaaaaaaa", "é", "aé", "éa", "a.TXT", "a.txt", "file.txt", "1.txt", "x9", "a/b/c/d", "a/b/x/c", "foo/bar/baz",
+    "foo/x/bar/baz", "foo/x/baz", "foo/baz", "a b", " a", "a ", "#a", "!a", ".", "..", "a/.b", "a/.b/c", "b/c", "a/b/"
+  ],
+  "ignoreCases": [
+    {"name": "basic", "files": {".gitignore": "*.o\n/build/\n!keep.o\n"}, "paths": ["x.o", "keep.o", "src/keep.o", "src/a.o", "build/", "build/a.txt", "src/build/", "src/build/x", "a.c"]},
+    {"name": "nested precedence", "files": {".gitignore": "*.log\n", "sub/.gitignore": "!important.log\n*.tmp\n", "sub/deep/.gitignore": "important.log\n"}, "paths": ["a.log", "sub/important.log", "sub/x.log", "sub/x.tmp", "x.tmp", "sub/deep/important.log", "sub/deep/x.log", "sub/deep/"]},
+    {"name": "no re-include under excluded dir", "files": {".gitignore": "dir/\n!dir/keep\n!dir/sub/\n"}, "paths": ["dir/", "dir/keep", "dir/sub/", "dir/sub/x", "other/dir/", "other/dir/keep"]},
+    {"name": "re-include with dir/*", "files": {".gitignore": "/dir/*\n!/dir/keep\n"}, "paths": ["dir/", "dir/keep", "dir/x", "dir/keep/y", "a/dir/x"]},
+    {"name": "dir only", "files": {".gitignore": "foo/\nbar\n"}, "paths": ["foo/", "foo", "a/foo/", "a/foo", "foo/x", "bar", "bar/", "bar/x", "a/bar"]},
+    {"name": "anchoring", "files": {".gitignore": "/root\ndoc/frotz\nfrotz/\n/a/**/z\n**/m/n\n"}, "paths": ["root", "x/root", "doc/frotz", "a/doc/frotz", "frotz/", "a/frotz/", "a/z", "a/b/c/z", "b/a/z", "m/n", "x/y/m/n", "x/m/n/o"]},
+    {"name": "stars", "files": {".gitignore": "abc/**\n**/foo\na/**/b\n***/d\nx**y\n"}, "paths": ["abc", "abc/", "abc/x", "abc/x/y", "foo", "a/b/foo", "a/b", "a/x/y/b", "d", "e/f/d", "xy", "xzzy", "x/y"]},
+    {"name": "escapes and spaces", "files": {".gitignore": "\\#hash\n\\!bang\ntrail\\ \nsp  \nback\\\\ \n tab\tx\n#comment\n\n"}, "paths": ["#hash", "!bang", "trail ", "trail", "sp", "sp  ", "back\\", "back\\ ", " tab\tx", "comment", "#comment"]},
+    {"name": "crlf and bom", "files": {".gitignore": "\ufeffbom\r\ncr\r\n"}, "paths": ["bom", "cr", "cr\r"]},
+    {"name": "malformed", "files": {".gitignore": "a[b\nc\\\n[[:nope:]]x\nok\n"}, "paths": ["a[b", "ab", "c\\", "c", "nx", "ok"]},
+    {"name": "negation order", "files": {".gitignore": "*.txt\n!a.txt\na.txt\n!b.txt\n"}, "paths": ["a.txt", "b.txt", "c.txt", "d/b.txt"]},
+    {"name": "bytes", "files": {".gitignore": "?a\n[é]x\n*é\n"}, "paths": ["ba", "éa", "x", "éx", "aé", "é"]},
+    {"name": "case", "files": {".gitignore": "Readme\n*.TXT\n[A-C]x\n/Dir/\n"}, "paths": ["Readme", "README", "readme", "a.txt", "a.TXT", "bx", "Bx", "dir/", "Dir/", "DIR/x"]},
+    {"name": "only slash and bang", "files": {".gitignore": "/\n!\n!/\n"}, "paths": ["a", "b/", "b/c"]}
+  ],
+  "braces": [
+    "a", "{a,b}", "x{a,b}y", "a{b,c}d{e,f}", "{a,{b,c}}", "{{a,b},c}", "x{,y}", "{,}", "{a}", "{}", "}{", "a}b", "a,b",
+    "{a,b}}", "{a{b,c}}", "{a,b}{c,d}{e,f}", "{a,b{c,d}e}f", "x{a,,b}", "{*,?}", "{a\\,b,c}", "\\{a,b}", "{a,b\\}",
+    "a/{b,c}/d", "{a,b}/{c,d}", "{{a}}", "{a,{b}}", "{,{,}}", "{a}{b,c}"
+  ]
+}

@@ -30,7 +30,7 @@ What linking it means:
 - No \-race for GPU binaries in v1: the race detector needs cgo on Linux. sys/ffi itself can be race\-tested with CGO\_ENABLED=1.
 - Go versions are pinned: the shim depends on runtime internals that Go keeps reachable for github.com/ebitengine/purego but does not support. A Go release without a verified entry in versions.go fails the version test, and Go 1.28 or later fails to compile, unless built with \-tags ffi\_unverified\_go (used by rc\-check.sh).
 - On 386 the binary needs the i386 loader /lib/ld\-linux.so.2 (Debian/ Ubuntu: libc6:i386), and \-buildmode=pie does not link with CGO\_ENABLED=0 (Go needs external linking for a 386 PIE); the default exe mode works. The package's own 386 tests build only with \-tags dynlink386; internal/run386 runs them, or skips with a reason when the loader is missing.
-- Callbacks from C into Go are not supported.
+- Callbacks from C into Go: sys/ffi's NewCallback (EXPERIMENTAL) works with fake cgo and real cgo alike. It hands each call to a goroutine instead of running Go on the C thread, so it adds no dependence on runtime internals.
 - Signals that land on threads C created (driver threads) are handled through the runtime's extra M, as with cgo; nothing masks signals.
 
 Packages that do not link dynlink stay static and cgo\-free; deps\_test.go checks that nothing else in radlib\-go imports it.
@@ -88,6 +88,60 @@ func main() {
 
 ```
 5
+```
+
+</p>
+</details>
+
+<details><summary>Example (Callback)</summary>
+<p>
+
+Sort with libc's qsort and a comparator written in Go. The comparator runs on a goroutine while qsort's thread waits for its answer.
+
+```go
+package main
+
+import (
+	"fmt"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+)
+
+func main() {
+	libc, err := ffi.Open("libc.so.6", ffi.RTLD_NOW)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	// int cmp(const void *a, const void *b)
+	cmp, err := ffi.NewCallback(func(a *ffi.CallbackArgs) {
+		x := *(*int32)(a.Ptr(0))
+		y := *(*int32)(a.Ptr(1))
+		a.R0 = uintptr(int64(x - y)) // int result: low 32 bits
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer cmp.Free()
+
+	v := []int32{5, 3, 9, 1, 7}
+	var f ffi.Frame
+	f.Ptr(unsafe.Pointer(&v[0])).Int(uintptr(len(v))).Int(4).Int(cmp.Addr())
+	if err := f.Call(libc.MustSym("qsort")); err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(v, cmp.Err())
+}
+```
+
+#### Output
+
+```
+[1 3 5 7 9] <nil>
 ```
 
 </p>

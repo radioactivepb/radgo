@@ -1,0 +1,238 @@
+package proc
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+)
+
+// libproc and sysctl constants from <sys/proc_info.h> and <sys/sysctl.h>.
+const (
+	procPidTaskAllInfo     = 2
+	procPidTBSDInfo        = 3
+	procPidVnodePathInfo   = 9
+	sizeofBSDInfo          = 136
+	sizeofTaskInfo         = 96
+	sizeofTaskAllInfo      = sizeofBSDInfo + sizeofTaskInfo
+	sizeofVnodePathInfo    = 2352
+	offsetCdirPath         = 152 // vnode_info_path.vip_path in pvi_cdir
+	procPidPathInfoMaxSize = 4096
+	ctlKern                = 1
+	kernArgMax             = 8
+	kernProcArgs2          = 49
+	szomb                  = 5 // pbi_status of a zombie
+)
+
+// libc holds the libSystem functions, loaded once.
+var libc = sync.OnceValues(func() (*libcFuncs, error) {
+	l, err := ffi.Open("/usr/lib/libSystem.B.dylib", ffi.RTLD_LAZY)
+	if err != nil {
+		return nil, fmt.Errorf("proc: %w", err)
+	}
+	f := &libcFuncs{}
+	for _, s := range []struct {
+		p    *uintptr
+		name string
+	}{
+		{&f.listAllPids, "proc_listallpids"},
+		{&f.pidInfo, "proc_pidinfo"},
+		{&f.pidPath, "proc_pidpath"},
+		{&f.sysctl, "sysctl"},
+		{&f.timebase, "mach_timebase_info"},
+	} {
+		if *s.p, err = l.Sym(s.name); err != nil {
+			return nil, fmt.Errorf("proc: %w", err)
+		}
+	}
+	var tb [2]uint32 // numer, denom
+	ffi.Call(f.timebase, uintptr(unsafe.Pointer(&tb[0])))
+	f.numer, f.denom = uint64(tb[0]), uint64(tb[1])
+	if f.numer == 0 || f.denom == 0 {
+		f.numer, f.denom = 1, 1
+	}
+	return f, nil
+})
+
+type libcFuncs struct {
+	listAllPids, pidInfo, pidPath, sysctl, timebase uintptr
+	numer, denom                                    uint64
+}
+
+func list(ctx context.Context) ([]Process, error) {
+	f, err := libc()
+	if err != nil {
+		return nil, err
+	}
+	n := int(int32(ffi.Call(f.listAllPids, 0, 0)))
+	if n <= 0 {
+		return nil, errors.New("proc: list: proc_listallpids failed")
+	}
+	pids := make([]int32, n+64)
+	n = int(int32(ffi.Call(f.listAllPids, uintptr(unsafe.Pointer(&pids[0])), uintptr(len(pids)*4))))
+	if n <= 0 {
+		return nil, errors.New("proc: list: proc_listallpids failed")
+	}
+	if n > len(pids) {
+		n = len(pids)
+	}
+	users := userNames{}
+	out := make([]Process, 0, n)
+	for _, pid := range pids[:n] {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("proc: list: %w", err)
+		}
+		if p, err := read(f, int(pid), users); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func find(pid int) (Process, error) {
+	f, err := libc()
+	if err != nil {
+		return Process{}, err
+	}
+	return read(f, pid, userNames{})
+}
+
+// read reads one process. proc_pidinfo for another user's task info
+// needs root, so it falls back to the BSD info alone, then to the PID
+// alone for a process that exists but refuses even that.
+func read(f *libcFuncs, pid int, users userNames) (Process, error) {
+	var buf [sizeofTaskAllInfo]byte
+	r := int32(ffi.Call(f.pidInfo, uintptr(pid), procPidTaskAllInfo, 0, uintptr(unsafe.Pointer(&buf[0])), sizeofTaskAllInfo))
+	haveTask := r == sizeofTaskAllInfo
+	if !haveTask {
+		r = int32(ffi.Call(f.pidInfo, uintptr(pid), procPidTBSDInfo, 0, uintptr(unsafe.Pointer(&buf[0])), sizeofBSDInfo))
+		if r != sizeofBSDInfo {
+			// kill(0, 0) and kill(-n, 0) address process groups, not pid.
+			if pid > 0 {
+				if err := syscall.Kill(pid, 0); err == nil || errors.Is(err, syscall.EPERM) {
+					return Process{PID: pid, UID: -1}, nil
+				}
+			}
+			return Process{}, fmt.Errorf("proc: %d: %w", pid, ErrNotFound)
+		}
+	}
+	le := binary.LittleEndian // both macOS architectures
+	u32 := func(off int) uint32 { return le.Uint32(buf[off:]) }
+	u64 := func(off int) uint64 { return le.Uint64(buf[off:]) }
+	p := Process{
+		PID:    int(u32(12)),
+		PPID:   int(u32(16)),
+		UID:    int(u32(20)),
+		PGID:   int(u32(100)),
+		Zombie: u32(4) == szomb,
+		Start:  time.Unix(int64(u64(120)), int64(u64(128))*1000),
+	}
+	p.User = users.name(p.UID)
+	p.Name = cstr(buf[64:96])
+	if p.Name == "" {
+		p.Name = cstr(buf[48:64])
+	}
+	if haveTask {
+		t := sizeofBSDInfo
+		p.RSS = u64(t + 8)
+		abs := u64(t+16) + u64(t+24) // pti_total_user + pti_total_system
+		p.CPU = time.Duration(abs/f.denom*f.numer + abs%f.denom*f.numer/f.denom)
+	}
+	var path [procPidPathInfoMaxSize]byte
+	if n := int32(ffi.Call(f.pidPath, uintptr(pid), uintptr(unsafe.Pointer(&path[0])), procPidPathInfoMaxSize)); n > 0 {
+		p.Exe = cstr(path[:n])
+	}
+	p.Args, p.ArgsTruncated = procArgs(f, pid)
+	return p, nil
+}
+
+func cstr(b []byte) string {
+	for i, c := range b {
+		if c == 0 {
+			return string(b[:i])
+		}
+	}
+	return string(b)
+}
+
+// procArgs reads a process's arguments with sysctl KERN_PROCARGS2.
+func procArgs(f *libcFuncs, pid int) ([]string, bool) {
+	argMax := int32(0)
+	mib := [3]int32{ctlKern, kernArgMax}
+	size := uintptr(4)
+	if ffi.Call(f.sysctl, uintptr(unsafe.Pointer(&mib[0])), 2, uintptr(unsafe.Pointer(&argMax)), uintptr(unsafe.Pointer(&size)), 0, 0) != 0 || argMax <= 0 {
+		return nil, false
+	}
+	if argMax > 4<<20 {
+		argMax = 4 << 20
+	}
+	buf := make([]byte, argMax)
+	mib = [3]int32{ctlKern, kernProcArgs2, int32(pid)}
+	size = uintptr(len(buf))
+	if int32(ffi.Call(f.sysctl, uintptr(unsafe.Pointer(&mib[0])), 3, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, 0)) != 0 {
+		return nil, false
+	}
+	if size > uintptr(len(buf)) {
+		size = uintptr(len(buf))
+	}
+	_, args, trunc, ok := parseProcArgs(buf[:size], MaxArgBytes, true)
+	if !ok {
+		return nil, false
+	}
+	return args, trunc
+}
+
+func cwd(pid int) (string, error) {
+	f, err := libc()
+	if err != nil {
+		return "", err
+	}
+	buf := make([]byte, sizeofVnodePathInfo)
+	r := int32(ffi.Call(f.pidInfo, uintptr(pid), procPidVnodePathInfo, 0, uintptr(unsafe.Pointer(&buf[0])), sizeofVnodePathInfo))
+	if r != sizeofVnodePathInfo {
+		if err := syscall.Kill(pid, 0); err != nil && !errors.Is(err, syscall.EPERM) {
+			return "", fmt.Errorf("proc: cwd %d: %w", pid, ErrNotFound)
+		}
+		return "", fmt.Errorf("proc: cwd %d: %w", pid, fs.ErrPermission)
+	}
+	return cstr(buf[offsetCdirPath : offsetCdirPath+1024]), nil
+}
+
+// sendSignal sends SIGTERM or SIGKILL to p if it is still the process that
+// started at p.Start. macOS has no pidfd, so a small window remains
+// between the check and the signal.
+func sendSignal(p Process, force bool) error {
+	if p.PID <= 0 { // kill(0) and kill(-n) signal whole process groups
+		return nil
+	}
+	sig := syscall.SIGTERM
+	if force {
+		sig = syscall.SIGKILL
+	}
+	q, err := find(p.PID)
+	if err != nil || !sameStart(p, q) {
+		return nil
+	}
+	return sigErr(p.PID, syscall.Kill(p.PID, sig))
+}
+
+func sigErr(pid int, err error) error {
+	if err == nil || errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return fmt.Errorf("proc: signal %d: %w", pid, err)
+}
+
+func signalCheck(p Process) error {
+	if p.PID <= 0 {
+		return fmt.Errorf("proc: signal %d: %w", p.PID, ErrNotFound)
+	}
+	return sigErr(p.PID, syscall.Kill(p.PID, 0))
+}

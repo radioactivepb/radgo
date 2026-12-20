@@ -22,8 +22,8 @@
 // its result by default (ResultLimit), since every match holds two ints
 // for each group.
 //
-// Only ExecUTF16 and AppendExecUTF16 report a stopped match, as
-// ErrBacktrackLimit or ErrStackLimit. The *String helpers (MatchString,
+// Only ExecUTF16, AppendExecUTF16 and AppendExecUTF16Steps report a
+// stopped match, as ErrBacktrackLimit or ErrStackLimit. The *String helpers (MatchString,
 // FindString..., FindAllStringSubmatchIndex) report it as no match, so
 // a hostile pattern or input can turn a match into a silent non-match:
 // do not use them as an allow or deny filter on untrusted data (a deny
@@ -343,7 +343,8 @@ func (m *Match) Named(name string) (int, int) {
 // 65,536 groups; FindStringIndex and MatchString copy only the span of
 // the whole match.
 // Every other matching method runs through the same matcher and has the
-// same bounds, but only ExecUTF16 and AppendExecUTF16 report the error.
+// same bounds, but only ExecUTF16, AppendExecUTF16 and
+// AppendExecUTF16Steps report the error.
 //
 // To match without allocating, use AppendExecUTF16.
 func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (*Match, error) {
@@ -386,6 +387,38 @@ func (re *Regexp) AppendExecUTF16(dst []int, input []uint16, lastIndex int) ([]i
 		dst = append(dst, caps...)
 	})
 	return dst, err
+}
+
+// AppendExecUTF16Steps is AppendExecUTF16 that also returns the work the
+// search did, in steps (the unit of BacktrackLimit), and, when maxSteps
+// is positive, stops the search after maxSteps steps: it then returns
+// dst unchanged and ErrBacktrackLimit, as past SearchLimit. maxSteps
+// adds to BacktrackLimit and SearchLimit (or their defaults), and the
+// lower bound wins; zero or a negative value adds none.
+//
+// It is for a caller that shares one budget among many searches, such as
+// a tokenizer that bounds the time of a line: pass what is left of the
+// budget as maxSteps and subtract the steps returned. A search that
+// maxSteps stopped reports more steps than maxSteps, so the remainder
+// then drops below zero; one that BacktrackLimit stopped (one attempt
+// over its bound) reports the steps it used. The steps returned are counted as for the limits:
+// failed attempts at the positions a \G expression cannot match cost
+// none.
+func (re *Regexp) AppendExecUTF16Steps(dst []int, input []uint16, lastIndex, maxSteps int) ([]int, int, error) {
+	if !re.flags.Global && !re.flags.Sticky || lastIndex < 0 {
+		lastIndex = 0
+	}
+	if len(input) > 1<<31-2 {
+		return dst, 0, ErrStackLimit
+	}
+	attempt, search := re.limits(len(input))
+	if maxSteps > 0 && (search <= 0 || maxSteps < search) {
+		search = maxSteps
+	}
+	_, steps, err := re.exec(input, lastIndex, attempt, search, func(caps []int) {
+		dst = append(dst, caps...)
+	})
+	return dst, steps, err
 }
 
 // exec is ExecUTF16 with the budgets given (zero means unlimited). On a

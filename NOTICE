@@ -26,6 +26,17 @@ Package map
   radlib/text/vt      kitty graphics protocol spec, rowcolumn-diacritics.txt
                (list of 297 code points only, no code)
                https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
+  crypto/argon2, crypto/bcrypt  test vectors only (tests, not built
+               into binaries): Go x/crypto  BSD-3-Clause; Openwall
+               crypt_blowfish  public domain (section 13)
+  crypto/age   C2SP CCTV age test vectors only (tests, not built into
+               binaries)  0BSD / CC0 / Unlicense, no notice required
+  text/editorconfig  EditorConfig glob translation (editorconfig-vim
+               core, editorconfig-core-py); core tests in testdata
+               (tests only)  BSD-2-Clause; Python fnmatch.py
+               PSF License (section 14)
+  unicode/emoji  gemoji 4.1.0 shortcodes (data/emoji.txt.gz)  MIT
+               (section 15)
 
 
 1. HarfBuzz (radlib/font/shape, radlib/font/sfnt, radlib/font/internal/varstore, radlib/font/color)
@@ -188,8 +199,10 @@ Copyright notices from the AFM Notice fields:
 
 5. Unicode Character Database and CLDR (radlib/font/shape, radlib/unicode/*, radlib/intl/*)
 ----------------------------------------------------------------------
-radlib/font/shape/tables.go, radlib/unicode/{bidi,linebreak,norm,segment,width}/tables.go
-and radlib/intl/* are generated from the Unicode Character Database (UCD 18.0.0,
+font/shape/tables.go, unicode/{bidi,linebreak,norm,segment,width}/tables.go,
+unicode/emoji's tables.go and data (emoji-test.txt, emoji-data.txt and
+CLDR 48.2's emoji annotations, also in unicode/emoji/annotations/data)
+and intl/* are generated from the Unicode Character Database (UCD 18.0.0,
 via internal/ucd/fetch.sh) and from CLDR; the lists of locales ICU ships
 and which of them hold list and number data (radlib/intl/displaynames,
 radlib/intl/internal/cldrdata/data/icu.txt) come from ICU 78.1's locale sources
@@ -389,139 +402,178 @@ using CLDR data. ICU is licensed under the Unicode License V3, the same
 licence as the data in section 5; the notice in section 5 applies to this
 code as well and must be kept with copies of it.
 
-Part 2: radui
-=============
 
-The sections below are numbered U1 to U5 so they do not clash with part 1.
-radui itself is licensed under the MIT License, see LICENSE. This part
-records the protocol definitions the Wayland packages are written from.
+13. Password hash test vectors (crypto/argon2, crypto/bcrypt; tests only)
+-------------------------------------------------------------------------
+crypto/argon2/vectors_test.go copies the table of reference argon2 CLI
+outputs from golang.org/x/crypto/argon2/argon2_test.go (v0.62.0), and
+crypto/bcrypt/bcrypt_test.go copies two hashes from
+golang.org/x/crypto/bcrypt/bcrypt_test.go. No x/crypto code is used; the
+implementations follow RFC 9106 and the bcrypt paper. The copied data is
+under the x/crypto licence:
 
-No protocol XML file is shipped, generated from or copied into this
-module. radui/platform/wayland and radui/platform/wayland/staging are written by hand
-(this module has no binding generator); from each XML file they take
-only what a client needs to interoperate: interface, request, event and
-enum names, opcodes, argument order and types, nullability and enum
-values. Doc comments are our own words. The notices are recorded here so
-the sources and their licences are known.
+    Copyright 2009 The Go Authors.
 
-Package map
------------
-  radui/platform/wayland          wayland.xml (Wayland core)       MIT (Expat)
-  radui/platform/wayland          wayland-protocols, see U2         MIT (Expat), one HPND
-  radui/platform/wayland/staging  wayland-protocols staging, see U3 MIT (Expat)
-  radui/platform/wayland/staging  plasma-wayland-protocols blur.xml LGPL-2.1-or-later
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
 
+       * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+       * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimer
+    in the documentation and/or other materials provided with the
+    distribution.
+       * Neither the name of Google LLC nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
 
-U1. Wayland core protocol (radui/platform/wayland)
--------------------------------------------
-protocol/wayland.xml from https://gitlab.freedesktop.org/wayland/wayland
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-Copyright © 2008-2011 Kristian Høgsberg
-Copyright © 2010-2011 Intel Corporation
-Copyright © 2012-2013 Collabora, Ltd.
-
-Licensed under the MIT "Expat" License (text in section U5).
-
-
-U2. wayland-protocols (radui/platform/wayland)
----------------------------------------
-From https://gitlab.freedesktop.org/wayland/wayland-protocols:
-  stable/xdg-shell/xdg-shell.xml
-    Copyright © 2008-2013 Kristian Høgsberg, © 2013 Rafael Antognolli,
-    © 2013 Jasper St. Pierre, © 2010-2013 Intel Corporation,
-    © 2015-2017 Samsung Electronics Co., Ltd, © 2015-2017 Red Hat Inc.
-  stable/viewporter/viewporter.xml
-    Copyright © 2013-2016 Collabora, Ltd.
-  staging/fractional-scale/fractional-scale-v1.xml
-    Copyright © 2022 Kenny Levinsen
-  staging/cursor-shape/cursor-shape-v1.xml
-    Copyright 2018 The Chromium Authors, 2023 Simon Ser
-  unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
-    Copyright © 2018 Simon Ser
-  unstable/primary-selection/primary-selection-unstable-v1.xml
-    Copyright © 2015, 2016 Red Hat
-  unstable/xdg-foreign/xdg-foreign-unstable-v2.xml
-    Copyright © 2015-2016 Red Hat Inc.
-  unstable/text-input/text-input-unstable-v3.xml
-    Copyright © 2012, 2013 Intel Corporation, © 2015, 2016 Jan Arne
-    Petersen, © 2017, 2018 Red Hat, Inc., © 2018 Purism SPC
-
-All are under the MIT "Expat" License (section U5) except
-text-input-unstable-v3.xml, which is under this permission notice (HPND):
-
-    Permission to use, copy, modify, distribute, and sell this
-    software and its documentation for any purpose is hereby granted
-    without fee, provided that the above copyright notice appear in
-    all copies and that both that copyright notice and this permission
-    notice appear in supporting documentation, and that the name of
-    the copyright holders not be used in advertising or publicity
-    pertaining to distribution of the software without specific,
-    written prior permission.  The copyright holders make no
-    representations about the suitability of this software for any
-    purpose.  It is provided "as is" without express or implied
-    warranty.
-
-    THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS
-    SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-    FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
-    SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
-    AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-    THIS SOFTWARE.
+crypto/bcrypt/bcrypt_test.go also uses test vectors from Openwall's
+crypt_blowfish (wrapper.c), https://www.openwall.com/crypt/, written by
+Solar Designer and placed in the public domain. The RFC 9106 vectors are
+from the RFC itself.
 
 
-U3. wayland-protocols staging (radui/platform/wayland/staging)
--------------------------------------------------------
-From https://gitlab.freedesktop.org/wayland/wayland-protocols, checked
-against the copy vendored in the wayland-protocols 0.32.13 crate
-(crates.io), because gitlab.freedesktop.org was not reachable from the
-build machine:
-  staging/xdg-activation/xdg-activation-v1.xml
-    Copyright © 2020 Aleix Pol Gonzalez, © 2020 Carlos Garnacho
-  staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml
-    Copyright © 2023-2024 Matthias Klumpp, © 2024 David Edmundson
-  staging/ext-background-effect/ext-background-effect-v1.xml
-    Copyright (C) 2015 Martin Gräßlin, (C) 2015 Marco Martin,
-    (C) 2020 Vlad Zahorodnii, (C) 2024 Xaver Hugl
-  staging/xdg-session-management/xdg-session-management-v1.xml
-    Copyright 2018 Mike Blumenkrantz, 2018 Samsung Electronics Co., Ltd,
-    2018 Red Hat Inc.
+14. EditorConfig (text/editorconfig)
+------------------------------------
+text/editorconfig/glob.go (translate, the brace scan, the numeric range check)
+follows the glob translation of the EditorConfig core in editorconfig-vim
+(autoload/editorconfig_core/fnmatch.vim, as shipped with Vim 9.1), itself
+ported from editorconfig-core-py's fnmatch.py, which is based on the
+fnmatch.py module of Python 2.6; the section header rule in parse.go
+follows the same core's ini.vim. The differences from that core are
+listed in glob.go and in the package documentation.
 
-All are under the MIT "Expat" License (section U5).
+fnmatch.vim and ini.vim carry this notice:
+
+    Copyright (c) 2012-2019 EditorConfig Team
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+    IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+    TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+    TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+text/editorconfig/testdata/core-test holds unchanged files of
+editorconfig-core-test (commit 895b3a65, tests only, not built into
+binaries) with their LICENSE.txt, which reads the same but for its first
+line:
+
+    Copyright (c) 2011-2018 EditorConfig Team
+
+The Python parts are under the PSF License (as editorconfig-vim's
+LICENSE.PSF gives it). Summary of changes, as its clause 3 asks: the
+pattern translation was reworked by the EditorConfig Team for
+EditorConfig globs ("**", "{a,b}", "{n..m}", paths), then rewritten in
+Go for this package; text/editorconfig/glob.go lists what it does.
+
+    Copyright (c) 2001-2010 Python Software Foundation; All Rights Reserved
+
+    PSF LICENSE AGREEMENT FOR PYTHON 2.6.9
+
+    1. This LICENSE AGREEMENT is between the Python Software Foundation
+    (``PSF''), and the Individual or Organization (``Licensee'') accessing and
+    otherwise using Python 2.6.9 software in source or binary form and its
+    associated documentation.
+
+    2. Subject to the terms and conditions of this License Agreement, PSF
+    hereby grants Licensee a nonexclusive, royalty-free, world-wide
+    license to reproduce, analyze, test, perform and/or display publicly,
+    prepare derivative works, distribute, and otherwise use Python 2.6.9
+    alone or in any derivative version, provided, however, that PSF's
+    License Agreement and PSF's notice of copyright, i.e., ``Copyright (c)
+    2001-2010 Python Software Foundation; All Rights Reserved'' are
+    retained in Python 2.6.9 alone or in any derivative version prepared
+    by Licensee.
+
+    3. In the event Licensee prepares a derivative work that is based on
+    or incorporates Python 2.6.9 or any part thereof, and wants to make
+    the derivative work available to others as provided herein, then
+    Licensee hereby agrees to include in any such work a brief summary of
+    the changes made to Python 2.6.9.
+
+    4. PSF is making Python 2.6.9 available to Licensee on an ``AS IS''
+    basis. PSF MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED.
+    BY WAY OF EXAMPLE, BUT NOT LIMITATION, PSF MAKES NO AND DISCLAIMS ANY
+    REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS FOR ANY
+    PARTICULAR PURPOSE OR THAT THE USE OF PYTHON 2.6.9 WILL NOT INFRINGE
+    ANY THIRD PARTY RIGHTS.
+
+    5. PSF SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF PYTHON
+    2.6.9 FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS AS
+    A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING PYTHON 2.6.9,
+    OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
+
+    6. This License Agreement will automatically terminate upon a material
+    breach of its terms and conditions.
+
+    7. Nothing in this License Agreement shall be deemed to create any
+    relationship of agency, partnership, or joint venture between PSF and
+    Licensee. This License Agreement does not grant permission to use PSF
+    trademarks or trade name in a trademark sense to endorse or promote
+    products or services of Licensee, or any third party.
+
+    8. By copying, installing or otherwise using Python 2.6.9, Licensee
+    agrees to be bound by the terms and conditions of this License
+    Agreement.
 
 
-U4. KDE plasma-wayland-protocols blur.xml (radui/platform/wayland/staging)
--------------------------------------------------------------------
-src/protocols/blur.xml from https://invent.kde.org/libraries/plasma-wayland-protocols
-(checked against KDE's GitHub mirror, github.com/KDE/plasma-wayland-protocols)
+15. gemoji (unicode/emoji)
+--------------------------
+The shortcodes in unicode/emoji/data/emoji.txt.gz (the aliases such as
+"smile" and "+1") come from GitHub's gemoji 4.1.0, db/emoji.json
+(https://github.com/github/gemoji, tag v4.1.0, commit
+5476a66d2794e0d1551b1f96e449afc72e9f7bec). Only the emoji-to-alias mapping
+is used. gemoji is licensed under the MIT License:
 
-SPDX-FileCopyrightText: 2015 Martin Gräßlin
-SPDX-FileCopyrightText: 2015 Marco Martin
-SPDX-License-Identifier: LGPL-2.1-or-later
+    Copyright (c) 2019 GitHub, Inc.
 
-Only the interface definition (two interfaces, five requests, no events)
-is used, to interoperate with KWin; no text of the file is copied. The
-LGPL text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
+    Permission is hereby granted, free of charge, to any person
+    obtaining a copy of this software and associated documentation
+    files (the "Software"), to deal in the Software without
+    restriction, including without limitation the rights to use,
+    copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following
+    conditions:
 
+    The above copyright notice and this permission notice shall be
+    included in all copies or substantial portions of the Software.
 
-U5. MIT "Expat" License (as used by Wayland and wayland-protocols)
------------------------------------------------------------------
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of this software and associated documentation files (the "Software"),
-to deal in the Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Software, and to permit persons to whom the
-Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice (including the next
-paragraph) shall be included in all copies or substantial portions of the
-Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
-THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+    OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+    HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+    WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+    OTHER DEALINGS IN THE SOFTWARE.

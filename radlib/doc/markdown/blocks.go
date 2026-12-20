@@ -186,7 +186,9 @@ func Parse(src []byte, opt *Options) *Node {
 }
 
 // ErrTooLarge is wrapped by the error ParseErr returns when a document
-// reached Options.MaxNodes or Options.MaxPaddedCells.
+// reached Options.MaxNodes or Options.MaxPaddedCells, and by the error
+// of FromHTML and FromHTMLNode for input or output over
+// FromHTMLOptions.MaxBytes.
 var ErrTooLarge = errors.New("markdown: document too large")
 
 // ParseErr is Parse with an error. It returns the same tree as Parse,

@@ -1,0 +1,361 @@
+package tray
+
+// The Windows backend's logic: the notification area icon's state, the
+// menu and the handling of the icon's callback messages. It builds on
+// every platform so it can be tested with a fake shell; shell_windows.go
+// connects it to Shell_NotifyIcon and the Win32 menu calls.
+
+import (
+	"image"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/v2/sys/win32"
+)
+
+// shellCallback is the message the icon's events arrive as.
+const shellCallback = win32.WM_APP + 0x3A2
+
+// shellIconID is the uID of the tray's one icon on its own window.
+const shellIconID = 1
+
+// shellAPI is what the Windows backend needs from the system; tests
+// fake it.
+type shellAPI interface {
+	notifyIcon(msg uint32, nid *win32.NotifyIconData) error
+	// imageIcon makes a notification area icon from img.
+	imageIcon(img image.Image) (win32.HICON, error)
+	// namedIcon loads an icon resource of the program by name; an
+	// empty or unknown name gives the program's own icon or the
+	// system's application icon.
+	namedIcon(name string) win32.HICON
+	destroyIcon(win32.HICON)
+	// popup shows the menu at the screen point x, y and returns the
+	// chosen entry's ID, 0 when dismissed.
+	popup(menu []shellEntry, x, y int32) uint32
+}
+
+// shellEntry is one Win32 menu item to show.
+type shellEntry struct {
+	id    uint32 // 0 for separators and submenus
+	label string // with & mnemonics
+	flags uint32 // MF_*
+	radio bool   // checked with a radio bullet (CheckMenuRadioItem)
+	sub   []shellEntry
+}
+
+// shellTray is the Windows backend's state. All of it is used on the
+// window's thread only.
+type shellTray struct {
+	api        shellAPI
+	hwnd       win32.HWND
+	taskbarMsg uint32
+	o          Options
+	added      bool
+	closed     bool
+
+	icon, attention win32.HICON
+
+	items   map[uint32]*MenuItem   // menu ID -> the tray's copy
+	parents map[uint32][]*MenuItem // menu ID -> the copy's siblings
+	ids     map[*MenuItem]uint32   // the copy -> its menu ID
+	// nextID keeps counting across SetMenu, so a choice from a menu
+	// that was replaced while it showed finds no item (#339).
+	nextID uint32
+}
+
+func (t *shellTray) tip() string {
+	switch {
+	case t.o.Tooltip != "":
+		return t.o.Tooltip
+	case t.o.Title != "":
+		return t.o.Title
+	}
+	return t.o.ID
+}
+
+func (t *shellTray) nid(flags uint32) *win32.NotifyIconData {
+	n := &win32.NotifyIconData{Wnd: t.hwnd, ID: shellIconID, Flags: flags}
+	return n
+}
+
+// fill sets everything the icon shows.
+func (t *shellTray) fill() *win32.NotifyIconData {
+	n := t.nid(win32.NIF_MESSAGE | win32.NIF_ICON | win32.NIF_TIP | win32.NIF_SHOWTIP | win32.NIF_STATE)
+	n.CallbackMessage = shellCallback
+	n.Icon = t.icon
+	if t.o.Status == NeedsAttention && t.attention != 0 {
+		n.Icon = t.attention
+	}
+	n.SetTip(t.tip())
+	n.StateMask = win32.NIS_HIDDEN
+	if t.o.Status == Passive {
+		n.State = win32.NIS_HIDDEN
+	}
+	return n
+}
+
+// loadIcons (re)creates the icon handles from the options, at the
+// current icon size.
+func (t *shellTray) loadIcons() {
+	t.freeIcons()
+	t.icon = t.makeIcon(t.o.Image, t.o.Icon)
+	if t.o.AttentionImage != nil || t.o.AttentionIcon != "" {
+		t.attention = t.makeIcon(t.o.AttentionImage, t.o.AttentionIcon)
+	}
+}
+
+func (t *shellTray) makeIcon(img image.Image, name string) win32.HICON {
+	if img != nil {
+		if h, err := t.api.imageIcon(img); err == nil {
+			return h
+		}
+	}
+	return t.api.namedIcon(name)
+}
+
+func (t *shellTray) freeIcons() {
+	for _, h := range []win32.HICON{t.icon, t.attention} {
+		if h != 0 {
+			t.api.destroyIcon(h)
+		}
+	}
+	t.icon, t.attention = 0, 0
+}
+
+// add puts the icon in the notification area.
+func (t *shellTray) add() error {
+	if t.icon == 0 {
+		t.loadIcons()
+	}
+	if err := t.api.notifyIcon(win32.NIM_ADD, t.fill()); err != nil {
+		return err
+	}
+	t.added = true
+	v := t.nid(0)
+	v.TimeoutOrVersion = win32.NOTIFYICON_VERSION_4
+	return t.api.notifyIcon(win32.NIM_SETVERSION, v)
+}
+
+// update shows the current options.
+func (t *shellTray) update() {
+	if t.added && !t.closed {
+		_ = t.api.notifyIcon(win32.NIM_MODIFY, t.fill())
+	}
+}
+
+// remove takes the icon away and frees it.
+func (t *shellTray) remove() {
+	if t.closed {
+		return
+	}
+	t.closed = true
+	if t.added {
+		_ = t.api.notifyIcon(win32.NIM_DELETE, t.nid(0))
+		t.added = false
+	}
+	t.freeIcons()
+}
+
+func (t *shellTray) setIcons(f func()) {
+	f()
+	t.loadIcons()
+	t.update()
+}
+
+func (t *shellTray) setMenu(items []*MenuItem) {
+	t.items = map[uint32]*MenuItem{}
+	t.parents = map[uint32][]*MenuItem{}
+	t.ids = map[*MenuItem]uint32{}
+	t.o.Menu = t.number(items)
+}
+
+// number gives every item of the copied tree a new ID.
+func (t *shellTray) number(items []*MenuItem) []*MenuItem {
+	for _, it := range items {
+		if it.Separator {
+			continue
+		}
+		t.nextID++
+		if t.nextID == 0 { // never 0, which means "dismissed"
+			t.nextID++
+		}
+		t.items[t.nextID] = it
+		t.parents[t.nextID] = items
+		t.ids[it] = t.nextID
+		t.number(it.Submenu)
+	}
+	return items
+}
+
+// copyMenu deep-copies a menu, dropping nil items, so later changes by
+// the program do not reach the tray's thread.
+func copyMenu(items []*MenuItem) []*MenuItem {
+	var out []*MenuItem
+	for _, it := range items {
+		if it == nil {
+			continue
+		}
+		c := *it
+		c.Submenu = copyMenu(it.Submenu)
+		out = append(out, &c)
+	}
+	return out
+}
+
+// entries builds the Win32 menu from the tray's copies.
+func (t *shellTray) entries(items []*MenuItem) []shellEntry {
+	var out []shellEntry
+	for _, it := range items {
+		if it.Hidden {
+			continue
+		}
+		if it.Separator {
+			if len(out) > 0 && out[len(out)-1].flags&win32.MF_SEPARATOR == 0 {
+				out = append(out, shellEntry{flags: win32.MF_SEPARATOR})
+			}
+			continue
+		}
+		e := shellEntry{label: mnemonic(it.Label)}
+		if it.Disabled {
+			e.flags |= win32.MF_GRAYED
+		}
+		if len(it.Submenu) > 0 {
+			e.flags |= win32.MF_POPUP
+			e.sub = t.entries(it.Submenu)
+		} else {
+			e.id = t.ids[it]
+			switch {
+			case it.Check == Checkbox && it.Checked:
+				e.flags |= win32.MF_CHECKED
+			case it.Check == Radio && it.Checked:
+				e.radio = true
+			}
+		}
+		out = append(out, e)
+	}
+	if n := len(out); n > 0 && out[n-1].flags&win32.MF_SEPARATOR != 0 {
+		out = out[:n-1]
+	}
+	return out
+}
+
+// mnemonic turns the portable "_Open" mnemonic mark into Win32's
+// "&Open": "__" is a literal underscore and "&" is doubled.
+func mnemonic(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '&':
+			b.WriteString("&&")
+		case '_':
+			if i+1 < len(s) && s[i+1] == '_' {
+				b.WriteByte('_')
+				i++
+			} else if i+1 < len(s) {
+				b.WriteByte('&')
+			}
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// handle processes a window message; it reports false for messages it
+// leaves to DefWindowProc.
+func (t *shellTray) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
+	if t.closed {
+		return 0, false
+	}
+	if msg == t.taskbarMsg && t.taskbarMsg != 0 {
+		// Explorer restarted: the icon is gone. The DPI may have
+		// changed too, so the icons are made again.
+		t.added = false
+		t.loadIcons()
+		_ = t.add()
+		return 0, false
+	}
+	if msg != shellCallback {
+		return 0, false
+	}
+	x, y := win32.XLParam(wp), win32.YLParam(wp) // NOTIFYICON_VERSION_4 anchor
+	switch uint32(win32.LOWORD(lp)) {
+	case win32.NIN_SELECT, win32.NIN_KEYSELECT:
+		if t.o.OnActivate != nil {
+			t.o.OnActivate()
+		} else {
+			t.showMenu(x, y)
+		}
+	case win32.WM_CONTEXTMENU:
+		if len(t.entries(t.o.Menu)) > 0 {
+			t.showMenu(x, y)
+		} else if t.o.OnActivate != nil {
+			t.o.OnActivate()
+		}
+	case win32.WM_MBUTTONUP:
+		if t.o.OnSecondaryActivate != nil {
+			t.o.OnSecondaryActivate()
+		}
+	}
+	return 0, true
+}
+
+func (t *shellTray) showMenu(x, y int32) {
+	m := t.entries(t.o.Menu)
+	if len(m) == 0 {
+		return
+	}
+	id := t.api.popup(m, x, y)
+	if id != 0 && !t.closed {
+		t.click(id)
+	}
+}
+
+// click flips checks and runs the callbacks of item id.
+func (t *shellTray) click(id uint32) {
+	it := t.items[id]
+	if it == nil || it.Disabled {
+		return
+	}
+	type toggled struct {
+		f  func(bool)
+		on bool
+	}
+	var toggles []toggled
+	switch it.Check {
+	case Checkbox:
+		it.Checked = !it.Checked
+		toggles = append(toggles, toggled{it.OnToggle, it.Checked})
+	case Radio:
+		if !it.Checked {
+			sibs := t.parents[id]
+			i := 0
+			for sibs[i] != it {
+				i++
+			}
+			lo, hi := i, i
+			for lo > 0 && sibs[lo-1].Check == Radio {
+				lo--
+			}
+			for hi+1 < len(sibs) && sibs[hi+1].Check == Radio {
+				hi++
+			}
+			for _, s := range sibs[lo : hi+1] {
+				if s.Checked {
+					s.Checked = false
+					toggles = append(toggles, toggled{s.OnToggle, false})
+				}
+			}
+			it.Checked = true
+			toggles = append(toggles, toggled{it.OnToggle, true})
+		}
+	}
+	for _, tg := range toggles {
+		if tg.f != nil {
+			tg.f(tg.on)
+		}
+	}
+	if it.OnClick != nil {
+		it.OnClick()
+	}
+}

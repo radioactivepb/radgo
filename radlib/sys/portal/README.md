@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/sys/portal"
 ```
 
-Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
+Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, showing a file in its folder (OpenDirectory), printing (PreparePrint and Print), and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
 
 Connect once and share the Portal:
 
@@ -24,7 +24,7 @@ The package exists only on Unix; on other systems it is empty. Guard its use wit
 
 ### Status
 
-Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, Inhibit and the unavailable case. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
+Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, OpenDirectory, Inhibit, PreparePrint and Print (including the document's file descriptor reaching the portal) and the unavailable case. Print's use with a real portal is untested: which document formats a desktop's print backend accepts (PDF is the one to expect), and the exact settings and page\-setup keys it returns, follow the portal documentation and GTK's print settings, not a run against xdg\-desktop\-portal. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
 
 <details><summary>Example</summary>
 <p>
@@ -100,11 +100,14 @@ func main() {
   - [func (p \*Portal) HighContrast(ctx context.Context) (bool, error)](<#Portal.HighContrast>)
   - [func (p \*Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error)](<#Portal.Inhibit>)
   - [func (p \*Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)](<#Portal.NetworkStatus>)
+  - [func (p \*Portal) OpenDirectory(ctx context.Context, parent string, f \*os.File) error](<#Portal.OpenDirectory>)
   - [func (p \*Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (\*FileResult, error)](<#Portal.OpenFile>)
   - [func (p \*Portal) OpenFolder(ctx context.Context, o FileOptions) (\*FileResult, error)](<#Portal.OpenFolder>)
   - [func (p \*Portal) OpenLocalFile(ctx context.Context, parent string, f \*os.File, ask bool) error](<#Portal.OpenLocalFile>)
   - [func (p \*Portal) OpenURI(ctx context.Context, parent, uri string, ask bool) error](<#Portal.OpenURI>)
   - [func (p \*Portal) PowerSaver(ctx context.Context) (bool, error)](<#Portal.PowerSaver>)
+  - [func (p \*Portal) PreparePrint(ctx context.Context, parent, title string, opt \*PrintOptions) (\*PrintSetup, error)](<#Portal.PreparePrint>)
+  - [func (p \*Portal) Print(ctx context.Context, parent, title string, doc \*os.File, opt \*PrintOptions) error](<#Portal.Print>)
   - [func (p \*Portal) RequestBackground(ctx context.Context, o BackgroundOptions) (background, autostart bool, err error)](<#Portal.RequestBackground>)
   - [func (p \*Portal) SaveFile(ctx context.Context, o FileOptions, name, file string) (\*FileResult, error)](<#Portal.SaveFile>)
   - [func (p \*Portal) SetBackgroundStatus(ctx context.Context, message string) error](<#Portal.SetBackgroundStatus>)
@@ -114,6 +117,8 @@ func main() {
   - [func (p \*Portal) WatchColorScheme(f func(ColorScheme)) (stop func())](<#Portal.WatchColorScheme>)
   - [func (p \*Portal) WatchNetwork(f func()) (stop func(), err error)](<#Portal.WatchNetwork>)
   - [func (p \*Portal) WatchPowerSaver(f func(on bool)) (stop func(), err error)](<#Portal.WatchPowerSaver>)
+- [type PrintOptions](<#PrintOptions>)
+- [type PrintSetup](<#PrintSetup>)
 - [type Session](<#Session>)
   - [func (s \*Session) Close() error](<#Session.Close>)
 - [type Shortcut](<#Shortcut>)
@@ -497,6 +502,56 @@ func (p *Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)
 
 NetworkStatus returns the network's state.
 
+<a name="Portal.OpenDirectory"></a>
+### func (\*Portal) OpenDirectory
+
+```go
+func (p *Portal) OpenDirectory(ctx context.Context, parent string, f *os.File) error
+```
+
+OpenDirectory shows the folder holding the open file f in the file manager, with f selected where the file manager supports it (as a "Show in folder" command does); f may also be a folder, which is then shown in its parent. Like OpenLocalFile it passes the open file, so it works from inside a sandbox. It needs version 3 of the OpenURI portal.
+
+<details><summary>Example</summary>
+<p>
+
+Show a file in its folder from inside a sandbox, with it selected where the file manager supports that.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+)
+
+func main() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	f, err := os.Open("/home/me/Downloads/report.pdf")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer f.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := p.OpenDirectory(ctx, "", f); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Portal.OpenFile"></a>
 ### func (\*Portal) OpenFile
 
@@ -578,6 +633,86 @@ func (p *Portal) PowerSaver(ctx context.Context) (bool, error)
 ```
 
 PowerSaver reports whether the system's power saver (low power) mode is on.
+
+<a name="Portal.PreparePrint"></a>
+### func (\*Portal) PreparePrint
+
+```go
+func (p *Portal) PreparePrint(ctx context.Context, parent, title string, opt *PrintOptions) (*PrintSetup, error)
+```
+
+PreparePrint shows the print dialog, for the user to choose a printer, settings and page setup before the application lays out its pages. title is the dialog's title; parent identifies the window, as FileOptions.Parent does. It returns ErrCancelled when the user closes the dialog. Pass the result's Token to Print to print with it.
+
+<a name="Portal.Print"></a>
+### func (\*Portal) Print
+
+```go
+func (p *Portal) Print(ctx context.Context, parent, title string, doc *os.File, opt *PrintOptions) error
+```
+
+Print prints the document doc, an open file the portal reads (a PDF is what desktops accept), passing the file itself so it works from inside a sandbox. With opt.Token from PreparePrint it prints with that setup; with none the portal shows its print dialog first. title names the print job; parent identifies the window, as FileOptions.Parent does. It returns when the job has been handed to the desktop, or ErrCancelled when the user closes the dialog.
+
+The portal reads doc from its current offset, which it shares with the caller (the descriptor itself is passed): seek doc to the start before printing a file just written, or one printed before. Print does not close doc. It needs a bus that can pass file descriptors, as a Unix\-socket session bus can.
+
+<details><summary>Example</summary>
+<p>
+
+Print a PDF the application made: ask for the printer and page setup first (starting from last time's choices), lay out the pages to fit it, then hand the file to the desktop.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"git.radon.win/radon/radlib-go/v2/sys/portal"
+)
+
+// savedPrintSetup keeps the user's print choices between prints.
+var savedPrintSetup *portal.PrintSetup
+
+func main() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	ctx := context.Background()
+
+	opt := &portal.PrintOptions{}
+	if last := savedPrintSetup; last != nil {
+		opt.Settings, opt.PageSetup = last.Settings, last.PageSetup
+	}
+	setup, err := p.PreparePrint(ctx, "", "Print report", opt)
+	if err == portal.ErrCancelled {
+		return
+	}
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	width, _ := setup.PageSetup["Width"].(float64) // millimetres
+	fmt.Println("laying out for a page", width, "mm wide")
+
+	doc, err := os.Open("/tmp/report.pdf") // made for that page size
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer doc.Close()
+	if err := p.Print(ctx, "", "report.pdf", doc, &portal.PrintOptions{Token: setup.Token}); err != nil && err != portal.ErrCancelled {
+		log.Print(err)
+	}
+	savedPrintSetup = setup
+}
+```
+
+</p>
+</details>
 
 <a name="Portal.RequestBackground"></a>
 ### func (\*Portal) RequestBackground
@@ -697,6 +832,56 @@ func (p *Portal) WatchPowerSaver(f func(on bool)) (stop func(), err error)
 ```
 
 WatchPowerSaver calls f with the new state whenever power saver mode turns on or off.
+
+<a name="PrintOptions"></a>
+## type PrintOptions
+
+PrintOptions configures PreparePrint and Print. Every field may be left zero, and a nil \*PrintOptions is the same as a zero one.
+
+```go
+type PrintOptions struct {
+    // NotModal: don't block the parent window while a dialog is open.
+    NotModal bool
+    // AcceptLabel is the print dialog's accept button label, with an
+    // optional _mnemonic (PreparePrint; Print portal version 2).
+    AcceptLabel string
+    // Settings and PageSetup are the print dialog's starting values
+    // (PreparePrint only), usually a previous PrintSetup's maps passed
+    // back unchanged; nil for the desktop's defaults. They are sent as
+    // they are, so values must be types D-Bus can carry (see
+    // dbus.SignatureOf): the strings and float64s the portal sends are.
+    Settings  map[string]any
+    PageSetup map[string]any
+    // Token is PrintSetup.Token from PreparePrint (Print only): the
+    // portal then prints with that setup without asking again. Zero
+    // makes the portal show its print dialog first.
+    Token uint32
+}
+```
+
+<a name="PrintSetup"></a>
+## type PrintSetup
+
+PrintSetup is what the user chose in the print dialog. Keep it to print with (Token) and to start the next dialog from (Settings and PageSetup in PrintOptions).
+
+```go
+type PrintSetup struct {
+    // Settings are the print settings as the portal gave them: string
+    // values under keys such as "printer", "n-copies", "orientation",
+    // "paper-format", "duplex", "page-ranges" and "output-uri" (GTK's
+    // print settings keys).
+    Settings map[string]any
+    // PageSetup is the page setup as the portal gave it: "Width",
+    // "Height" and "MarginTop", "MarginBottom", "MarginLeft",
+    // "MarginRight" as float64 millimetres, "Orientation" ("portrait",
+    // "landscape", "reverse_portrait" or "reverse_landscape"), and the
+    // paper's "PPDName", "Name" and "DisplayName" as strings. It may be
+    // empty.
+    PageSetup map[string]any
+    // Token lets Print use this setup without showing the dialog again.
+    Token uint32
+}
+```
 
 <a name="Session"></a>
 ## type Session

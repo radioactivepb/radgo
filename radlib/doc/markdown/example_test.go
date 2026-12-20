@@ -109,3 +109,31 @@ func ExampleParseErr() {
 	// shown in part: markdown: document too large: more than 8 nodes (Options.MaxNodes)
 	// <p><em>a</em> **b** [c](d) e</p>
 }
+
+func ExampleFromHTML() {
+	clip := []byte(`<h2>Notes</h2><p>Some <b>bold</b> text, a <a href="https://example.com">link</a>
+and 2*3 = 6.</p><ul><li>one</li><li>two</li></ul>`)
+	md, err := markdown.FromHTML(clip, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	os.Stdout.Write(md)
+	// Output:
+	// ## Notes
+	//
+	// Some **bold** text, a [link](https://example.com) and 2\*3 = 6.
+	//
+	// - one
+	// - two
+}
+
+func ExampleFromHTMLOptions() {
+	// KeepUnknown keeps tags Markdown has no syntax for; CommonMark
+	// output writes <del> text without strikethrough.
+	opt := &markdown.FromHTMLOptions{Syntax: &markdown.CommonMark, KeepUnknown: true}
+	md, _ := markdown.FromHTML([]byte(`<p>H<sub>2</sub>O is <del>not</del> water</p>`), opt)
+	os.Stdout.Write(md)
+	// Output:
+	// H<sub>2</sub>O is <del>not</del> water
+}

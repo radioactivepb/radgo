@@ -1,6 +1,7 @@
 package win32
 
 import (
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -28,6 +29,7 @@ func TestStructSizes(t *testing.T) {
 		{"MINMAXINFO", unsafe.Sizeof(MinMaxInfo{}), 40},
 		{"TRACKMOUSEEVENT", unsafe.Sizeof(TrackMouseEvent{}), pick(16, 24)},
 		{"WINDOWPLACEMENT", unsafe.Sizeof(WindowPlacement{}), 44},
+		{"FLASHWINFO", unsafe.Sizeof(FlashWInfo{}), pick(20, 32)},
 		{"MONITORINFO", unsafe.Sizeof(MonitorInfo{}), 40},
 		{"PAINTSTRUCT", unsafe.Sizeof(PaintStruct{}), pick(64, 72)},
 		{"BLENDFUNCTION", unsafe.Sizeof(BlendFunction{}), 4},
@@ -35,6 +37,9 @@ func TestStructSizes(t *testing.T) {
 		{"CANDIDATEFORM", unsafe.Sizeof(CandidateForm{}), 32},
 		{"OPENFILENAMEW", unsafe.Sizeof(OpenFileName{}), pick(88, 152)},
 		{"BROWSEINFOW", unsafe.Sizeof(BrowseInfo{}), pick(32, 64)},
+		{"GUID", unsafe.Sizeof(GUID{}), 16},
+		{"NOTIFYICONDATAW", unsafe.Sizeof(NotifyIconData{}), pick(956, 976)},
+		{"ICONINFO", unsafe.Sizeof(IconInfo{}), pick(20, 32)},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
@@ -43,6 +48,15 @@ func TestStructSizes(t *testing.T) {
 	}
 	if o := unsafe.Offsetof(Msg{}.Pt); o != pick(20, 36) {
 		t.Errorf("MSG.pt at %d", o)
+	}
+	if o := unsafe.Offsetof(NotifyIconData{}.Tip); o != pick(24, 40) {
+		t.Errorf("NOTIFYICONDATAW.szTip at %d", o)
+	}
+	if o := unsafe.Offsetof(NotifyIconData{}.TimeoutOrVersion); o != pick(800, 816) {
+		t.Errorf("NOTIFYICONDATAW.uVersion at %d", o)
+	}
+	if o := unsafe.Offsetof(NotifyIconData{}.BalloonIcon); o != pick(952, 968) {
+		t.Errorf("NOTIFYICONDATAW.hBalloonIcon at %d", o)
 	}
 	if o := unsafe.Offsetof(OpenFileName{}.FlagsEx); o != pick(84, 148) {
 		t.Errorf("OPENFILENAMEW.FlagsEx at %d", o)
@@ -76,5 +90,33 @@ func TestUTF16z(t *testing.T) {
 	}
 	if _, err := utf16z("evil.exe\x00.txt"); err != errNUL {
 		t.Fatalf("NUL accepted: %v", err)
+	}
+}
+
+func TestPutUTF16(t *testing.T) {
+	var d [5]uint16
+	for i := range d {
+		d[i] = 0xAAAA
+	}
+	if !PutUTF16(d[:], "ab") || d != [5]uint16{'a', 'b', 0, 0, 0} {
+		t.Fatalf("%x", d)
+	}
+	// Four units of room: "abc" and then a pair that does not fit whole.
+	if PutUTF16(d[:], "abc\U0001F600") || d != [5]uint16{'a', 'b', 'c', 0, 0} {
+		t.Fatalf("pair split: %x", d)
+	}
+	if !PutUTF16(d[:], "a\U0001F600") || d != [5]uint16{'a', 0xD83D, 0xDE00, 0, 0} {
+		t.Fatalf("pair: %x", d)
+	}
+	if PutUTF16(d[:], "ab\x00cd") || d != [5]uint16{'a', 'b', 0, 0, 0} {
+		t.Fatalf("NUL: %x", d)
+	}
+	if !PutUTF16(d[:], "abcd") || PutUTF16(d[:], "abcde") || d[4] != 0 {
+		t.Fatalf("full: %x", d)
+	}
+	var n NotifyIconData
+	n.SetTip(strings.Repeat("x", 200))
+	if n.Tip[126] != 'x' || n.Tip[127] != 0 {
+		t.Fatal("SetTip")
 	}
 }

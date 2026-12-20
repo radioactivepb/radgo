@@ -1,21 +1,66 @@
-// Package mdns implements the address part of Multicast DNS (RFC 6762):
-// a Responder that answers A and AAAA queries for names it owns, and
-// Resolve, which looks a ".local" name up on the local link.
+// Package mdns implements Multicast DNS (RFC 6762) and DNS-based service
+// discovery (DNS-SD, RFC 6763) on top of it.
 //
-// WebRTC uses this to hide host addresses behind random names
+// Addresses: a Responder answers A and AAAA queries for the names
+// registered with Register, and Resolve looks a ".local" name up on the
+// local link. WebRTC uses this to hide host addresses behind random names
 // (draft-ietf-mmusic-mdns-ice-candidates): an ICE agent registers
 // "<uuid>.local" for its address and signals the name instead of the IP.
 //
-// The Responder shares UDP port 5353 with other mDNS software on the host
-// (SO_REUSEADDR/SO_REUSEPORT). Service discovery (DNS-SD) is not part of
-// this package yet.
+// Services: Responder.RegisterService probes for a service instance name,
+// renames it on a conflict ("Name (2)"), announces it and says goodbye on
+// UnregisterService or Close. Browse streams the instances of a service
+// type as they appear and leave, and ResolveService returns one
+// instance's host, port, TXT strings and addresses:
+//
+//	r, _ := mdns.NewResponder()
+//	defer r.Close()
+//	svc, _ := r.RegisterService(ctx, mdns.Service{Instance: "My Notes", Service: "_notes._tcp", Port: 8080})
+//
+//	events, _ := mdns.Browse(ctx, "_notes._tcp", nil)
+//	for ev := range events {
+//		if !ev.Removed {
+//			s, err := mdns.ResolveService(ctx, ev.Instance, ev.Service, nil)
+//			...
+//		}
+//	}
+//
+// Options picks the interfaces and address families, or a custom
+// net.PacketConn (for tests). The Responder, Browse and ResolveService
+// share UDP port 5353 with other mDNS software on the host
+// (SO_REUSEADDR/SO_REUSEPORT). Network input is treated as hostile:
+// messages, records, TXT strings, addresses and browsed instances are
+// counted and bounded.
+//
+// Unicast replies (RFC 6762 11): a query that asks for one (the QU bit)
+// or comes from a port other than 5353 (a legacy one-shot querier) gets
+// a unicast reply only when its source is on a local link: loopback,
+// link-local, or inside an address prefix of the responder's interfaces
+// (any of them: the receiving interface of a datagram is not known).
+// Otherwise a QU query is answered by multicast and a legacy query is
+// dropped. With Options.PacketConn the only prefix is that of the conn's
+// local address, when it is one of the host's addresses. Replies to
+// legacy queries repeat the ID and question, have TTLs of at most 10
+// seconds and fit 512 bytes (TC set when records were left out).
+// Messages are split to fit a 1500-byte MTU, a Browse query's known
+// answers over several messages with the TC bit (RFC 6762 7.2), and the
+// sockets send with TTL (hop limit) 255. Answers received are not
+// checked for an on-link source.
+//
+// Not supported yet: service subtypes, conflict detection after a
+// service or host name is announced, and sending multicast on each of
+// several selected interfaces (with more than one, it leaves through the
+// interface the operating system picks).
 //
 // # Status
 //
 // Experimental: one of the WebRTC building blocks, parked before the
 // stack was finished (there is no SCTP or peer connection yet), so the
-// API may change when it is. Not yet checked against another mDNS
-// implementation (Avahi, Bonjour).
+// API may change when it is. DNS-SD is new in 2.1 and tested only against
+// itself on an in-memory link, not yet against another mDNS
+// implementation (Avahi, Bonjour) or on a real network. Multicast sockets
+// work on Linux and the BSDs (macOS untested); on Windows, joining the
+// group is not implemented, so only Options.PacketConn works there.
 package mdns
 
 import (
@@ -24,7 +69,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 )
@@ -38,224 +83,77 @@ var (
 	GroupIPv6 = netip.MustParseAddrPort("[ff02::fb]:5353")
 )
 
-const (
-	typeA      = 1
-	typeAAAA   = 28
-	typeANY    = 255
-	classIN    = 1
-	cacheFlush = 0x8000
-	unicastQ   = 0x8000
-	ttl        = 120
-)
-
 // ErrNotFound is returned by Resolve when nobody answered before the
 // context's deadline passed.
 var ErrNotFound = errors.New("mdns: name not found")
 
-// question is one parsed question.
-type question struct {
-	name  string
-	qtype uint16
-	qu    bool
-}
-
-type record struct {
-	name  string
-	rtype uint16
-	data  []byte
-}
-
-// message is the subset of DNS this package needs.
-type message struct {
-	id        uint16
-	response  bool
-	questions []question
-	answers   []record
-}
-
-var errMalformed = errors.New("mdns: malformed message")
-
-func parse(b []byte) (*message, error) {
-	if len(b) < 12 {
-		return nil, errMalformed
-	}
-	m := &message{id: binary.BigEndian.Uint16(b), response: b[2]&0x80 != 0}
-	qd := int(binary.BigEndian.Uint16(b[4:]))
-	an := int(binary.BigEndian.Uint16(b[6:])) + int(binary.BigEndian.Uint16(b[8:])) + int(binary.BigEndian.Uint16(b[10:]))
-	if qd > 64 || an > 256 {
-		return nil, errMalformed
-	}
-	off := 12
-	for i := 0; i < qd; i++ {
-		name, n, err := readName(b, off)
-		if err != nil {
-			return nil, err
-		}
-		off = n
-		if off+4 > len(b) {
-			return nil, errMalformed
-		}
-		cls := binary.BigEndian.Uint16(b[off+2:])
-		m.questions = append(m.questions, question{name, binary.BigEndian.Uint16(b[off:]), cls&unicastQ != 0})
-		off += 4
-	}
-	for i := 0; i < an; i++ {
-		name, n, err := readName(b, off)
-		if err != nil {
-			return nil, err
-		}
-		off = n
-		if off+10 > len(b) {
-			return nil, errMalformed
-		}
-		rt := binary.BigEndian.Uint16(b[off:])
-		rdlen := int(binary.BigEndian.Uint16(b[off+8:]))
-		off += 10
-		if off+rdlen > len(b) {
-			return nil, errMalformed
-		}
-		m.answers = append(m.answers, record{name, rt, b[off : off+rdlen]})
-		off += rdlen
-	}
-	return m, nil
-}
-
-// readName reads a possibly compressed name and returns it lower-cased
-// without the trailing dot.
-func readName(b []byte, off int) (string, int, error) {
-	var sb strings.Builder
-	end := -1
-	for jumps := 0; ; {
-		if off >= len(b) {
-			return "", 0, errMalformed
-		}
-		l := int(b[off])
-		switch {
-		case l == 0:
-			if end < 0 {
-				end = off + 1
-			}
-			return strings.ToLower(sb.String()), end, nil
-		case l&0xc0 == 0xc0:
-			if off+1 >= len(b) || jumps > 16 {
-				return "", 0, errMalformed
-			}
-			if end < 0 {
-				end = off + 2
-			}
-			off = int(binary.BigEndian.Uint16(b[off:]) & 0x3fff)
-			jumps++
-		case l&0xc0 != 0:
-			return "", 0, errMalformed
-		default:
-			if off+1+l > len(b) || sb.Len()+l > 255 {
-				return "", 0, errMalformed
-			}
-			if sb.Len() > 0 {
-				sb.WriteByte('.')
-			}
-			sb.Write(b[off+1 : off+1+l])
-			off += 1 + l
-		}
-	}
-}
-
-func appendName(b []byte, name string) []byte {
-	for _, label := range strings.Split(strings.TrimSuffix(name, "."), ".") {
-		if label == "" || len(label) > 63 {
-			continue
-		}
-		b = append(b, byte(len(label)))
-		b = append(b, label...)
-	}
-	return append(b, 0)
-}
-
-func canonical(name string) string {
-	return strings.ToLower(strings.TrimSuffix(name, "."))
-}
-
-// listenMulticast joins the mDNS group on every multicast-capable
-// interface and returns the socket.
-func listenMulticast(v6 bool) (*net.UDPConn, error) {
-	network, group := "udp4", GroupIPv4
-	if v6 {
-		network, group = "udp6", GroupIPv6
-	}
-	lc := net.ListenConfig{Control: reuseControl}
-	pc, err := lc.ListenPacket(context.Background(), network, net.JoinHostPort(anyAddr(v6), "5353"))
-	if err != nil {
-		return nil, err
-	}
-	c := pc.(*net.UDPConn)
-	ifs, _ := net.Interfaces()
-	joined := 0
-	for i := range ifs {
-		ifi := &ifs[i]
-		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagMulticast == 0 {
-			continue
-		}
-		if joinGroup(c, ifi, group.Addr(), v6) == nil {
-			joined++
-		}
-	}
-	if joined == 0 {
-		c.Close()
-		return nil, errors.New("mdns: could not join the multicast group on any interface")
-	}
-	return c, nil
-}
-
-func anyAddr(v6 bool) string {
-	if v6 {
-		return "::"
-	}
-	return "0.0.0.0"
-}
-
-// Responder answers A/AAAA queries for registered names.
+// Responder answers queries for the host names and DNS-SD services
+// registered with it.
 type Responder struct {
-	mu    sync.Mutex
-	names map[string][]netip.Addr
-	conns []*net.UDPConn
-	wg    sync.WaitGroup
+	mu         sync.Mutex
+	names      map[string][]netip.Addr
+	services   map[string]*regService // by lower-cased full instance name
+	probes     map[string]*probe      // names being probed, lower-cased
+	hostClaims map[string]*hostClaim  // host names being probed, lower-cased
+	ifs        []net.Interface
+	link       *linkCheck
+	conns      []conn
+	wg         sync.WaitGroup
+	done       chan struct{}
+	closed     sync.Once
 }
 
 // NewResponder starts a responder on the IPv4 and (when available) IPv6
-// groups. It fails only when neither family works.
+// groups. It fails only when neither family works. It is
+// NewResponderWith(nil).
 func NewResponder() (*Responder, error) {
-	r := &Responder{names: make(map[string][]netip.Addr)}
-	var firstErr error
-	for _, v6 := range []bool{false, true} {
-		c, err := listenMulticast(v6)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		r.conns = append(r.conns, c)
-		r.wg.Add(1)
-		go r.serve(c, v6)
+	return NewResponderWith(nil)
+}
+
+// NewResponderWith starts a responder with the interfaces, address
+// families or transport that opt names; nil opt means every interface,
+// IPv4 and IPv6. It fails only when no socket works.
+func NewResponderWith(opt *Options) (*Responder, error) {
+	conns, err := openConns(opt)
+	if err != nil {
+		return nil, err
 	}
-	if len(r.conns) == 0 {
-		return nil, firstErr
+	r := &Responder{
+		names:      make(map[string][]netip.Addr),
+		services:   make(map[string]*regService),
+		probes:     make(map[string]*probe),
+		hostClaims: make(map[string]*hostClaim),
+		conns:      conns,
+		done:       make(chan struct{}),
+	}
+	var pc net.PacketConn
+	if opt != nil {
+		r.ifs, pc = opt.Interfaces, opt.PacketConn
+	}
+	r.link = newLinkCheck(r.ifs, pc)
+	for _, c := range conns {
+		r.wg.Add(1)
+		go r.serve(c)
 	}
 	return r, nil
 }
 
 // Register makes the responder answer for name (for example
-// "1f2e3d4c-....local") with addrs, and announces it once.
+// "1f2e3d4c-....local") with addrs, and announces it once. A name that
+// registered services use as their host then belongs to the caller:
+// unregistering those services leaves it, and Unregister removes it.
 func (r *Responder) Register(name string, addrs ...netip.Addr) {
 	name = canonical(name)
 	r.mu.Lock()
 	r.names[name] = append([]netip.Addr(nil), addrs...)
-	r.mu.Unlock()
-	for _, c := range r.conns {
-		v6 := c.LocalAddr().(*net.UDPAddr).IP.To4() == nil
-		if b := r.answer(0, []question{{name: name, qtype: typeANY}}); b != nil {
-			c.WriteToUDPAddrPort(b, group(v6))
+	for _, s := range r.services {
+		if s.hostKey == name {
+			s.ownHost, s.sharedHost = false, false
 		}
+	}
+	r.mu.Unlock()
+	if b := r.answer(0, []question{{name: name, qtype: typeANY}}, nil); b != nil {
+		r.sendGroup(b)
 	}
 }
 
@@ -266,113 +164,232 @@ func (r *Responder) Unregister(name string) {
 	r.mu.Unlock()
 }
 
-func group(v6 bool) netip.AddrPort {
-	if v6 {
-		return GroupIPv6
+func (r *Responder) sendGroup(b []byte) {
+	for _, c := range r.conns {
+		c.sendGroup(b)
 	}
-	return GroupIPv4
 }
 
-// answer builds a response to qs, or nil if none of them are ours.
-func (r *Responder) answer(id uint16, qs []question) []byte {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	b := make([]byte, 12, 512)
-	binary.BigEndian.PutUint16(b, id)
-	b[2] = 0x84 // response, authoritative
-	n := 0
-	for _, q := range qs {
-		addrs, ok := r.names[q.name]
-		if !ok {
-			continue
-		}
-		for _, a := range addrs {
-			rt := uint16(typeA)
-			if a.Is6() && !a.Is4In6() {
-				rt = typeAAAA
-			}
-			if q.qtype != typeANY && q.qtype != rt {
-				continue
-			}
-			b = appendName(b, q.name)
-			b = binary.BigEndian.AppendUint16(b, rt)
-			b = binary.BigEndian.AppendUint16(b, classIN|cacheFlush)
-			b = binary.BigEndian.AppendUint32(b, ttl)
-			if rt == typeA {
-				a4 := a.Unmap().As4()
-				b = binary.BigEndian.AppendUint16(b, 4)
-				b = append(b, a4[:]...)
-			} else {
-				a16 := a.As16()
-				b = binary.BigEndian.AppendUint16(b, 16)
-				b = append(b, a16[:]...)
-			}
-			n++
+// sendGroupAll multicasts the messages of buildPackets.
+func (r *Responder) sendGroupAll(ps [][]byte) {
+	for _, b := range ps {
+		r.sendGroup(b)
+	}
+}
+
+// addrRecords returns the A and AAAA records for name.
+func addrRecords(name string, addrs []netip.Addr, ttlv uint32) []rr {
+	var out []rr
+	for _, a := range addrs {
+		if a.Is6() && !a.Is4In6() {
+			a16 := a.As16()
+			out = append(out, rr{name: name, rtype: typeAAAA, flush: true, ttl: ttlv, rdata: a16[:]})
+		} else {
+			a4 := a.Unmap().As4()
+			out = append(out, rr{name: name, rtype: typeA, flush: true, ttl: ttlv, rdata: a4[:]})
 		}
 	}
-	if n == 0 {
+	return out
+}
+
+// answer builds a response to qs in one message, or nil if none of them
+// are ours. known holds the known answers that came with the query (RFC
+// 6762 7.1).
+func (r *Responder) answer(id uint16, qs []question, known []record) []byte {
+	ans, extra := r.answerRecords(qs, known)
+	if len(ans) == 0 {
 		return nil
 	}
-	binary.BigEndian.PutUint16(b[6:], uint16(n))
-	return b
+	return buildMessage(id, true, nil, ans, nil, extra)
 }
 
-func (r *Responder) serve(c *net.UDPConn, v6 bool) {
+// answerRecords returns the answers and additional records for qs; no
+// answers if none of them are ours.
+func (r *Responder) answerRecords(qs []question, known []record) (ans, extra []rr) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var add []rr
+	seen := map[string]bool{}
+	put := func(list *[]rr, x rr) {
+		if k := x.key() + string(x.rdata); !seen[k] {
+			seen[k] = true
+			*list = append(*list, x)
+		}
+	}
+	match := func(qt, rt uint16) bool { return qt == typeANY || qt == rt }
+	for _, q := range qs {
+		if addrs, ok := r.names[q.name]; ok {
+			for _, x := range addrRecords(q.name, addrs, ttl) {
+				if match(q.qtype, x.rtype) {
+					put(&ans, x)
+				}
+			}
+		}
+		if match(q.qtype, typePTR) {
+			for _, s := range r.services {
+				if q.name == s.meta {
+					put(&ans, s.metaRecord(serviceTTL))
+				}
+				if q.name == s.typeKey {
+					ptr := s.ptrRecord(serviceTTL)
+					if suppressed(known, ptr) {
+						continue
+					}
+					put(&ans, ptr)
+					put(&add, s.srvRecord(ttl))
+					put(&add, s.txtRecord(serviceTTL))
+					for _, x := range addrRecords(s.svc.Host, r.names[s.hostKey], ttl) {
+						put(&add, x)
+					}
+				}
+			}
+		}
+		if s, ok := r.services[q.name]; ok {
+			if match(q.qtype, typeSRV) {
+				put(&ans, s.srvRecord(ttl))
+				for _, x := range addrRecords(s.svc.Host, r.names[s.hostKey], ttl) {
+					put(&add, x)
+				}
+			}
+			if match(q.qtype, typeTXT) {
+				put(&ans, s.txtRecord(serviceTTL))
+			}
+		}
+	}
+	if len(ans) == 0 {
+		return nil, nil
+	}
+	// Leave out additional records that are already answers.
+	extra = add[:0]
+	for _, x := range add {
+		dup := false
+		for _, a := range ans {
+			if a.key() == x.key() && string(a.rdata) == string(x.rdata) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			extra = append(extra, x)
+		}
+	}
+	return ans, extra
+}
+
+// suppressed reports whether a known answer already holds x with at least
+// half its TTL left (RFC 6762 7.1).
+func suppressed(known []record, x rr) bool {
+	for _, k := range known {
+		if k.rtype == x.rtype && k.name == asciiLower(x.name) && k.ttl >= x.ttl/2 && sameRData(k, x) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Responder) serve(c conn) {
 	defer r.wg.Done()
 	buf := make([]byte, 9000)
 	for {
-		n, from, err := c.ReadFromUDPAddrPort(buf)
+		n, from, err := c.read(buf)
 		if err != nil {
 			return
 		}
 		m, err := parse(buf[:n])
-		if err != nil || m.response || len(m.questions) == 0 {
+		if err != nil {
+			continue
+		}
+		r.checkProbes(m)
+		if m.response || len(m.questions) == 0 {
 			continue
 		}
 		legacy := from.Port() != Port
-		id := uint16(0)
-		if legacy {
-			id = m.id
-		}
-		resp := r.answer(id, m.questions)
-		if resp == nil {
-			continue
-		}
-		if legacy {
-			// RFC 6762 6.7: one-shot queriers get a unicast reply that
-			// repeats the question.
-			resp = withQuestions(resp, m.questions)
-			c.WriteToUDPAddrPort(resp, from)
-			continue
-		}
 		qu := false
 		for _, q := range m.questions {
 			qu = qu || q.qu
 		}
-		if qu {
-			c.WriteToUDPAddrPort(resp, from)
-		} else {
-			c.WriteToUDPAddrPort(resp, group(v6))
+		// RFC 6762 11: a unicast reply only to a source on the local
+		// link. Off the link, a QU query gets its answer by multicast
+		// and a legacy query none, so the responder neither tells a
+		// remote host what it serves nor reflects large replies at a
+		// spoofed address (#555).
+		onLink := (legacy || qu) && r.link.onLink(from.Addr())
+		if legacy && !onLink {
+			continue
+		}
+		var known []record
+		for _, k := range m.answers {
+			if k.sect == sectAnswer {
+				known = append(known, k)
+			}
+		}
+		ans, extra := r.answerRecords(m.questions, known)
+		if len(ans) == 0 {
+			continue
+		}
+		if legacy {
+			// RFC 6762 6.7: one-shot queriers get a conventional
+			// unicast reply that repeats the ID and question, with
+			// TTLs of at most 10 s, cut to 512 bytes with TC set.
+			c.sendTo(legacyReply(m.id, m.questions, ans, extra), from)
+			continue
+		}
+		for _, b := range buildPackets(0, true, nil, ans, nil, extra) {
+			if onLink {
+				c.sendTo(b, from)
+			} else {
+				c.sendGroup(b)
+			}
 		}
 	}
 }
 
-func withQuestions(resp []byte, qs []question) []byte {
-	out := append([]byte(nil), resp[:12]...)
-	binary.BigEndian.PutUint16(out[4:], uint16(len(qs)))
-	for _, q := range qs {
-		out = appendName(out, q.name)
-		out = binary.BigEndian.AppendUint16(out, q.qtype)
-		out = binary.BigEndian.AppendUint16(out, classIN)
+// legacyReply builds the reply to a legacy unicast query.
+func legacyReply(id uint16, qs []question, ans, extra []rr) []byte {
+	qs = slices.Clone(qs)
+	for i := range qs {
+		qs[i].qu = false
 	}
-	return append(out, resp[12:]...)
+	capTTL := func(list []rr) []rr {
+		out := make([]rr, len(list))
+		for i, x := range list {
+			x.ttl = min(x.ttl, legacyTTL)
+			x.flush = false
+			out[i] = x
+		}
+		return out
+	}
+	b, cut := buildLimited(maxLegacy, id, true, qs, capTTL(ans), nil, capTTL(extra))
+	if cut {
+		b[2] |= flagTC
+	}
+	return b
 }
 
-// Close stops the responder.
+// Close sends goodbye packets for the registered services and stops the
+// responder.
 func (r *Responder) Close() error {
-	for _, c := range r.conns {
-		c.Close()
-	}
+	r.closed.Do(func() {
+		r.mu.Lock()
+		// Each host's addresses once, whichever of the services using
+		// them published them.
+		var bye []rr
+		hosts := make(map[string]bool)
+		for _, s := range r.services {
+			bye = append(bye, s.serviceGoodbye()...)
+			if (s.ownHost || s.sharedHost) && !hosts[s.hostKey] {
+				hosts[s.hostKey] = true
+				bye = append(bye, s.hostGoodbye(r)...)
+			}
+		}
+		// Under r.mu, so track sees it before wg.Wait below.
+		close(r.done)
+		r.mu.Unlock()
+		if len(bye) > 0 {
+			r.sendGroupAll(buildPackets(0, true, nil, bye))
+		}
+		closeConns(r.conns)
+	})
 	r.wg.Wait()
 	return nil
 }

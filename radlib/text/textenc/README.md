@@ -21,6 +21,15 @@ r := enc.NewReader(body) // an io.Reader of UTF-8
 xmlDec.CharsetReader = textenc.CharsetReader
 ```
 
+For text of unknown origin, such as a file opened in an editor, Detect guesses the encoding (byte order mark, UTF\-8, UTF\-16, or a legacy encoding by statistics), tells binary data from text and counts the line endings, so the file can be saved back the way it came:
+
+```
+d := textenc.Detect(data, nil)
+if d.Binary { ... }
+text := d.Encoding.DecodeString(data[d.BOM:])
+newline := d.LineEndings.Most() // LF, CRLF or CR
+```
+
 Encoding values are immutable and safe for concurrent use; a Decoder is for one goroutine at a time.
 
 ### Status
@@ -61,6 +70,7 @@ hi UTF-16LE
 
 ## Index
 
+- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func CharsetReader(label string, r io.Reader) (io.Reader, error)](<#CharsetReader>)
 - [func UTF8Decode(b []byte) string](<#UTF8Decode>)
@@ -68,6 +78,9 @@ hi UTF-16LE
 - [type Decoder](<#Decoder>)
   - [func (d \*Decoder) Decode(dst, src []byte, final bool) []byte](<#Decoder.Decode>)
   - [func (d \*Decoder) Err() error](<#Decoder.Err>)
+- [type DetectOptions](<#DetectOptions>)
+- [type Detection](<#Detection>)
+  - [func Detect(b []byte, opt \*DetectOptions) Detection](<#Detect>)
 - [type Encoding](<#Encoding>)
   - [func All() []\*Encoding](<#All>)
   - [func BOMSniff(b []byte) (\*Encoding, int)](<#BOMSniff>)
@@ -84,9 +97,23 @@ hi UTF-16LE
   - [func (e \*Encoding) OutputEncoding() \*Encoding](<#Encoding.OutputEncoding>)
   - [func (e \*Encoding) String() string](<#Encoding.String>)
 - [type ErrorMode](<#ErrorMode>)
+- [type LineEnding](<#LineEnding>)
+  - [func (l LineEnding) String() string](<#LineEnding.String>)
+- [type LineEndingCounts](<#LineEndingCounts>)
+  - [func CountLineEndings(b []byte, e \*Encoding) LineEndingCounts](<#CountLineEndings>)
+  - [func (c LineEndingCounts) Kind() LineEnding](<#LineEndingCounts.Kind>)
+  - [func (c LineEndingCounts) Most() LineEnding](<#LineEndingCounts.Most>)
 - [type UnencodableError](<#UnencodableError>)
   - [func (e \*UnencodableError) Error() string](<#UnencodableError.Error>)
 
+
+## Constants
+
+<a name="DefaultMaxDetectBytes"></a>DefaultMaxDetectBytes is how many bytes Detect examines for its UTF\-16, binary and legacy\-encoding checks when DetectOptions.MaxBytes is zero.
+
+```go
+const DefaultMaxDetectBytes = 64 << 10
+```
 
 ## Variables
 
@@ -242,6 +269,108 @@ func main() {
 
 ```
 "café ok ": textenc: malformed input
+```
+
+</p>
+</details>
+
+<a name="DetectOptions"></a>
+## type DetectOptions
+
+DetectOptions adjust Detect. A nil \*DetectOptions means the defaults.
+
+```go
+type DetectOptions struct {
+    // MaxBytes bounds the work of the UTF-16, binary and legacy-encoding
+    // checks: they look at the first MaxBytes bytes (UTF-16 and binary)
+    // or at up to MaxBytes bytes of the lines that hold non-ASCII bytes
+    // (legacy encodings). Zero or less means DefaultMaxDetectBytes. The
+    // byte order mark, UTF-8 and line-ending checks always read all of
+    // the input; they are linear and do not allocate.
+    MaxBytes int
+    // Prefer is a legacy encoding to favour when the text fits it about
+    // as well as the best guess, such as the legacy encoding of the
+    // user's locale. It has an effect only when it is one of the
+    // encodings Detect guesses among (see Detect). nil for none.
+    Prefer *Encoding
+}
+```
+
+<a name="Detection"></a>
+## type Detection
+
+Detection is the result of Detect.
+
+```go
+type Detection struct {
+    // Encoding is the detected encoding, or nil when Binary is set.
+    Encoding *Encoding
+    // Confidence is an estimate, from 0 to 1, that decoding the input
+    // with Encoding gives the text its author wrote. Input that is
+    // empty or plain ASCII, or that starts with a byte order mark, has
+    // confidence 1. When Binary is set it is the confidence that the
+    // input is not text.
+    Confidence float64
+    // BOM is the length in bytes of the byte order mark at the start of
+    // the input, or 0. Decode input[BOM:] with Encoding, or the whole
+    // input with Decode.
+    BOM int
+    // Binary reports that the input does not look like text: it holds
+    // NUL bytes (outside UTF-16) or many other control bytes.
+    Binary bool
+    // LineEndings counts the line breaks in the whole input, read in
+    // Encoding (see CountLineEndings).
+    LineEndings LineEndingCounts
+}
+```
+
+<a name="Detect"></a>
+### func Detect
+
+```go
+func Detect(b []byte, opt *DetectOptions) Detection
+```
+
+Detect guesses the encoding of b, text of unknown origin such as a file opened in an editor, and counts its line endings. It checks, in order:
+
+1. a byte order mark (UTF\-8, UTF\-16LE, UTF\-16BE): confidence 1. The UTF\-32LE mark (FF FE 00 00) is not taken as UTF\-16LE: UTF\-32 is not in the Encoding Standard, so such input is reported Binary.
+2. UTF\-16 without a byte order mark, when the text has NUL bytes in the high half of most ASCII\-range code units (letters, digits, spaces, line breaks) and decodes to text in one or two scripts. UTF\-16 text with no ASCII\-range characters at all is not found.
+3. binary data: a NUL byte, or more than 1% control bytes other than tab, line feed, vertical tab, form feed, carriage return and escape. Encoding is then nil.
+4. plain ASCII (or empty input): UTF\-8, confidence 1. ASCII with ISO\-2022\-JP escape sequences that decode cleanly: ISO\-2022\-JP.
+5. strict UTF\-8 (an incomplete sequence at the very end is allowed, so b may be the start of a longer file): UTF\-8, with confidence 0.9 for one multi\-byte character, rising to 0.9999 for four or more. ASCII followed only by an incomplete sequence, such as "abc\\xC3", gets 0.5: it is as likely cut UTF\-8 as one legacy character.
+6. otherwise a statistical guess among the legacy encodings windows\-1252, ISO\-8859\-15, windows\-1250, ISO\-8859\-2, windows\-1257, windows\-1254, windows\-1251, KOI8\-R, KOI8\-U, IBM866, windows\-1253, ISO\-8859\-7, windows\-1255, windows\-1256, windows\-874, Shift\_JIS, EUC\-JP, GBK, gb18030, Big5 and EUC\-KR. Each is scored on how plausible the decoded text is for the languages written in it (which letters appear and how often, whether scripts and letter case change inside words, control characters and rare symbols, and for the CJK encodings how much of the text falls in the frequently used part of the character set), in the manner of chardetng and ICU's detector but with hand\-written models. windows\-1252 wins ties. Confidence is the guess's share of the scores' softmax, so it grows with the length of the text.
+
+Detect never fails: text it cannot place gets a low confidence. It examines a bounded part of b (see DetectOptions.MaxBytes) for steps 2, 3 and 6, so its cost is linear in len(b) with a small constant. opt may be nil.
+
+The guesses and confidence values are heuristic and may improve between releases: the same input can get a better guess or a different confidence from a later version. The legacy\-encoding models are hand\-written, and were checked against the Vim tutors and Vim message catalogs (1,603 samples of 59 bytes to 3.3 KB in 29 languages, re\-encoded into 17 legacy encodings; the tutors were also used to tune the weights), where 11 samples, all under 400 bytes, decoded wrongly (charset\_normalizer 3.5.1 got 423 wrong on the same files), and against the hand\-written samples in the tests, the only check for Hebrew, Arabic and Thai.
+
+<details><summary>Example</summary>
+<p>
+
+Opening a file of unknown origin: detect the encoding and the line endings, so that the text can be saved back the same way.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
+)
+
+func main() {
+	data := []byte("Le caf\xe9 \xe9tait ferm\xe9, alors nous sommes all\xe9s \xe0 la biblioth\xe8que.\r\n")
+	d := textenc.Detect(data, nil)
+	fmt.Println(d.Encoding, d.Binary, d.LineEndings.Kind())
+	fmt.Println(d.Encoding.DecodeString(data[d.BOM:]))
+}
+```
+
+#### Output
+
+```
+windows-1252 false CRLF
+Le café était fermé, alors nous sommes allés à la bibliothèque.
 ```
 
 </p>
@@ -450,6 +579,103 @@ const (
     HTML
 )
 ```
+
+<a name="LineEnding"></a>
+## type LineEnding
+
+LineEnding is a kind of line break.
+
+```go
+type LineEnding int
+```
+
+<a name="NoLineEnding"></a>The line endings.
+
+```go
+const (
+    NoLineEnding     LineEnding = iota // no line break
+    LF                                 // "\n", as on Linux and macOS
+    CRLF                               // "\r\n", as on Windows
+    CR                                 // "\r" alone, as on classic Mac OS
+    MixedLineEndings                   // more than one of LF, CRLF and CR
+)
+```
+
+<a name="LineEnding.String"></a>
+### func (LineEnding) String
+
+```go
+func (l LineEnding) String() string
+```
+
+String returns "none", "LF", "CRLF", "CR" or "mixed".
+
+<a name="LineEndingCounts"></a>
+## type LineEndingCounts
+
+LineEndingCounts counts each kind of line break in a text. A CR followed by LF counts once, as CRLF. Other line separators (U\+0085, U\+2028) are not counted.
+
+```go
+type LineEndingCounts struct {
+    LF, CRLF, CR int
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A file whose line endings were mixed by two editors.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/text/textenc"
+)
+
+func main() {
+	c := textenc.CountLineEndings([]byte("one\r\ntwo\r\nthree\nfour\r\n"), textenc.UTF8)
+	fmt.Println(c.Kind(), c.Most(), c.CRLF, c.LF)
+}
+```
+
+#### Output
+
+```
+mixed CRLF 3 1
+```
+
+</p>
+</details>
+
+<a name="CountLineEndings"></a>
+### func CountLineEndings
+
+```go
+func CountLineEndings(b []byte, e *Encoding) LineEndingCounts
+```
+
+CountLineEndings counts the line breaks in b, which is text in e without its byte order mark. For UTF\-16LE and UTF\-16BE it counts 16\-bit code units (a trailing odd byte is ignored); for every other encoding, including nil, it counts bytes, since every other encoding of the standard writes CR and LF as the single bytes 0x0D and 0x0A, which no multi\-byte sequence contains. A CR at the very end of b counts as CR even if b was cut just before an LF.
+
+<a name="LineEndingCounts.Kind"></a>
+### func (LineEndingCounts) Kind
+
+```go
+func (c LineEndingCounts) Kind() LineEnding
+```
+
+Kind returns NoLineEnding when there is no line break, the one kind used when there is only one, and MixedLineEndings otherwise.
+
+<a name="LineEndingCounts.Most"></a>
+### func (LineEndingCounts) Most
+
+```go
+func (c LineEndingCounts) Most() LineEnding
+```
+
+Most returns the most common line ending, preferring LF, then CRLF, then CR on a tie; NoLineEnding when there is none. An editor that keeps a file's line endings writes new lines with it.
 
 <a name="UnencodableError"></a>
 ## type UnencodableError

@@ -46,7 +46,9 @@ A Highlighter keeps the tokens of a text/buffer Buffer current as it is edited. 
 
 ### Limits
 
-Lines longer than DefaultMaxLineLength bytes are not tokenized, by TokenizeLine, Tokenize, WriteHTML and the Highlighter alike, and come back as one token with the scopes open at the start of the line (the grammar's root scope on the first line), as VS Code does; the state carries over to the next line unchanged. Only the Highlighter can change the limit (Highlighter.MaxLineLength; negative for none, for trusted text). The limit is there because the time to tokenize one line grows with the square of its length for many grammars: a rule's lookahead may read to the end of the line for every token (200 KB of minified JavaScript on one line took 30 s). A line under the limit takes well under a second for ordinary code and up to a few seconds for text written to be slow, so bound the size of untrusted text as well. Each regular expression search is bounded, so a pathological grammar pattern makes a token plain rather than stalling; Registry.Errors lists patterns that failed to compile.
+Lines longer than DefaultMaxLineLength bytes are not tokenized, by TokenizeLine, Tokenize, WriteHTML and the Highlighter alike, and come back as one token with the scopes open at the start of the line (the grammar's root scope on the first line), as VS Code does; the state carries over to the next line unchanged. Only the Highlighter can change the limit (Highlighter.MaxLineLength; negative for none, for trusted text). The limit is there because the time to tokenize one line grows with the square of its length for many grammars: a rule's lookahead may read to the end of the line for every token (200 KB of minified JavaScript on one line took 30 s). A line under the limit takes well under a second for ordinary code; text written to be slow is stopped by the step budget below.
+
+The regular expression searches of one line also share a budget of DefaultMaxLineSteps steps, about 0.5 to 1.5 s of tokenizing: when a line under the length limit still runs out of it, the rest of that line is one token with the scopes open at that point and the state carries over unchanged, as for an over\-long line. A Highlighter with a negative MaxLineLength turns both limits off. Each regular expression search is bounded too, so a pathological grammar pattern makes a token plain rather than stalling; Registry.Errors lists patterns that failed to compile.
 
 ### Status
 
@@ -161,6 +163,12 @@ func main() {
 
 ```go
 const DefaultMaxLineLength = 20000
+```
+
+<a name="DefaultMaxLineSteps"></a>DefaultMaxLineSteps is the work, in text/regex steps (see regex.Regexp.BacktrackLimit), that the regular expression searches of one line may take together in TokenizeLine, Tokenize, WriteHTML and a Highlighter. Past it the rest of the line is one token with the scopes open at that point, and the state carries over unchanged (see Grammar.TokenizeLine). It is about 0.5 to 1.5 s of tokenizing, twice regex.DefaultSearchLimit; without it a 20 KB CSS line of "/\*" took 2.5 s, as a rule's lookahead read to the end of the line for every token. The most any line of 2 million lines of Go, Markdown, YAML, JavaScript, CSS, HTML and other source took was 9.2 million steps, for a 5 KB line of a Go table of numbers; such a line takes about 18 million steps at any length up to DefaultMaxLineLength, as each of the Go grammar's assignment lookaheads stops at its own search limit. Only a Highlighter with a negative MaxLineLength turns it off.
+
+```go
+const DefaultMaxLineSteps = 1 << 25
 ```
 
 ## Variables
@@ -312,6 +320,8 @@ TokenizeLine tokenizes one line (without its line terminator) that follows state
 
 A line longer than DefaultMaxLineLength bytes is not tokenized: it comes back as one token with the scopes open at its start (the grammar's scope name after a nil state), and the state returned is prev. Tokenizing is quadratic in the line length for many grammars, so one long line (minified code) would otherwise stall the caller. A Highlighter with a negative MaxLineLength tokenizes lines of any length, for trusted text.
 
+The regular expression searches of a line share a budget of DefaultMaxLineSteps steps, which ordinary source lines stay far below but a grammar rule whose lookahead reads to the end of the line for every token can reach well under the length limit. When the budget runs out, the rest of the line is one token with the scopes open at that point, and the state returned is prev, as for an over\-long line.
+
 <details><summary>Example</summary>
 <p>
 
@@ -387,7 +397,8 @@ type Highlighter struct {
     // not tokenized. Zero means DefaultMaxLineLength. A negative value
     // means no limit, for trusted text only: one long line, such as
     // minified code, can then take seconds or more to tokenize on the
-    // buffer's goroutine.
+    // buffer's goroutine. A negative value also turns off the
+    // DefaultMaxLineSteps budget of each line.
     MaxLineLength int
     // contains filtered or unexported fields
 }

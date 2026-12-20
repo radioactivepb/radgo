@@ -51,7 +51,10 @@
 //     default exe mode works. The package's own 386 tests build only with
 //     -tags dynlink386; internal/run386 runs them, or skips with a reason
 //     when the loader is missing.
-//   - Callbacks from C into Go are not supported.
+//   - Callbacks from C into Go: sys/ffi's NewCallback (EXPERIMENTAL)
+//     works with fake cgo and real cgo alike. It hands each call to a
+//     goroutine instead of running Go on the C thread, so it adds no
+//     dependence on runtime internals.
 //   - Signals that land on threads C created (driver threads) are
 //     handled through the runtime's extra M, as with cgo; nothing masks
 //     signals.

@@ -15,12 +15,17 @@ Linux)
 	# Ubuntu runners. libc6:i386 gives /lib/ld-linux.so.2 for sys/ffi/dynlink's
 	# 386 tests (amd64 runner only; the arm64 image has no i386 packages).
 	sudo apt-get update -qq || warn "apt-get update failed"
-	pkgs=(p7zip-full xz-utils zstd lz4 bzip2 poppler-utils pandoc libimage-exiftool-perl ffmpeg
+	pkgs=(7zip xz-utils zstd lz4 bzip2 poppler-utils pandoc libimage-exiftool-perl ffmpeg
 		mkvtoolnix minisign bsdiff openssl squashfs-tools desktop-file-utils xdg-utils
 		libsecret-tools dbus appstream ncurses-bin python3)
 	for p in "${pkgs[@]}"; do
 		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$p" >/dev/null 2>&1 || warn "apt-get install $p failed"
 	done
+	# p7zip 16.02 can't read every method the writer uses; the 7zip package
+	# (7-Zip 23+) installs 7zz, and may not provide a 7z name.
+	if command -v 7zz >/dev/null && { ! command -v 7z >/dev/null || 7z 2>&1 | head -3 | grep -q p7zip; }; then
+		sudo ln -sf "$(command -v 7zz)" /usr/local/bin/7z
+	fi
 	if [ "$(uname -m)" = x86_64 ]; then
 		sudo dpkg --add-architecture i386 && sudo apt-get update -qq &&
 			sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libc6:i386 >/dev/null 2>&1 ||

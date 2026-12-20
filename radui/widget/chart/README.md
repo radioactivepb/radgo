@@ -42,6 +42,25 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
 - [func TimeX\(t time.Time\) float64](<#TimeX>)
 - [func XTime\(x float64\) time.Time](<#XTime>)
 - [type Axis](<#Axis>)
+- [type BarChart](<#BarChart>)
+  - [func NewBarChart\(categories \[\]string, series ...BarSeries\) \*BarChart](<#NewBarChart>)
+  - [func \(b \*BarChart\) Access\(ac \*widget.AccessContext\)](<#BarChart.Access>)
+  - [func \(b \*BarChart\) CopyText\(\) string](<#BarChart.CopyText>)
+  - [func \(b \*BarChart\) Event\(e widget.Event\) bool](<#BarChart.Event>)
+  - [func \(b \*BarChart\) Measure\(c widget.Constraints\) widget.Size](<#BarChart.Measure>)
+  - [func \(b \*BarChart\) Paint\(p \*widget.Painter\)](<#BarChart.Paint>)
+  - [func \(b \*BarChart\) SetData\(categories \[\]string, series ...BarSeries\)](<#BarChart.SetData>)
+  - [func \(b \*BarChart\) SetDescription\(text string\)](<#BarChart.SetDescription>)
+  - [func \(b \*BarChart\) SetHorizontal\(on bool\)](<#BarChart.SetHorizontal>)
+  - [func \(b \*BarChart\) SetLegend\(l Legend\)](<#BarChart.SetLegend>)
+  - [func \(b \*BarChart\) SetPalette\(p \*Palette\)](<#BarChart.SetPalette>)
+  - [func \(b \*BarChart\) SetStacked\(on bool\)](<#BarChart.SetStacked>)
+  - [func \(b \*BarChart\) SetValue\(series, category int, v float64\)](<#BarChart.SetValue>)
+  - [func \(b \*BarChart\) SetValueAxis\(a Axis\)](<#BarChart.SetValueAxis>)
+  - [func \(b \*BarChart\) Summary\(\) string](<#BarChart.Summary>)
+  - [func \(b \*BarChart\) Value\(series, category int\) float64](<#BarChart.Value>)
+  - [func \(b \*BarChart\) ValueAxis\(\) Axis](<#BarChart.ValueAxis>)
+- [type BarSeries](<#BarSeries>)
 - [type Hover](<#Hover>)
 - [type HoverPoint](<#HoverPoint>)
 - [type Legend](<#Legend>)
@@ -214,6 +233,235 @@ type Axis struct {
     // Hidden leaves out the axis line, ticks, labels and title. The
     // range still applies.
     Hidden bool
+}
+```
+
+<a name="BarChart"></a>
+## type BarChart
+
+BarChart draws bars for categories: one bar per series in each category, side by side, or stacked into one bar \(positive values up from zero, negative ones down\). Bars are vertical, or horizontal with SetHorizontal. The value axis always includes 0. Its natural size is 400 by 240 logical pixels.
+
+Category labels that do not fit are thinned \(every second one, every third, ...\) and cut with an ellipsis. Hovering a bar shows a tooltip with its category, series and value. The chart is focusable: Left and Right \(Up and Down for horizontal bars\) step through the bars, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" \(CopyText\). To screen readers the chart is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
+
+Use NewBarChart. Use it from the UI goroutine.
+
+```go
+type BarChart struct {
+    widget.Base
+    // OnHover, if set, is called with the series and category of the
+    // bar hovered or stepped to, and with -1, -1 when hovering ends.
+    OnHover func(series, category int)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A weekly bar chart, stacked, with a live update of one bar.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget/chart"
+)
+
+func main() {
+	b := chart.NewBarChart([]string{"Mon", "Tue", "Wed"},
+		chart.BarSeries{Name: "Done", Values: []float64{5, 8, 2}},
+		chart.BarSeries{Name: "Failed", Values: []float64{1, 0, 3}},
+	)
+	b.SetLabel("Jobs this week")
+	b.SetStacked(true)
+	b.SetValue(0, 2, 4) // Wednesday: one more job done
+	fmt.Print(b.CopyText())
+}
+```
+
+#### Output
+
+```
+category	Done	Failed
+Mon	5	1
+Tue	8	0
+Wed	4	3
+```
+
+</p>
+</details>
+
+<a name="NewBarChart"></a>
+### func NewBarChart
+
+```go
+func NewBarChart(categories []string, series ...BarSeries) *BarChart
+```
+
+NewBarChart returns a chart of categories and series, copied.
+
+<a name="BarChart.Access"></a>
+### func \(\*BarChart\) Access
+
+```go
+func (b *BarChart) Access(ac *widget.AccessContext)
+```
+
+Access describes the chart as an image \(widget.Accessible\).
+
+<a name="BarChart.CopyText"></a>
+### func \(\*BarChart\) CopyText
+
+```go
+func (b *BarChart) CopyText() string
+```
+
+CopyText returns the data as tab\-separated text, as "Copy data" puts it on the clipboard: a header row with "category" and the series names, then a row per category, with an empty field for a bar with no value. Numbers are in Go's shortest form \('g'\), not the locale's.
+
+<a name="BarChart.Event"></a>
+### func \(\*BarChart\) Event
+
+```go
+func (b *BarChart) Event(e widget.Event) bool
+```
+
+Event handles hovering, the arrow keys, and losing the pointer or the focus.
+
+<a name="BarChart.Measure"></a>
+### func \(\*BarChart\) Measure
+
+```go
+func (b *BarChart) Measure(c widget.Constraints) widget.Size
+```
+
+Measure returns the natural size, 400 by 240, within c.
+
+<a name="BarChart.Paint"></a>
+### func \(\*BarChart\) Paint
+
+```go
+func (b *BarChart) Paint(p *widget.Painter)
+```
+
+Paint draws the grid, the bars and the axes.
+
+<a name="BarChart.SetData"></a>
+### func \(\*BarChart\) SetData
+
+```go
+func (b *BarChart) SetData(categories []string, series ...BarSeries)
+```
+
+SetData replaces the categories and series with copies.
+
+<a name="BarChart.SetDescription"></a>
+### func \(\*BarChart\) SetDescription
+
+```go
+func (b *BarChart) SetDescription(text string)
+```
+
+SetDescription sets what screen readers read as the chart's description. Empty, the default, means a generated summary in English \(see Summary\).
+
+<a name="BarChart.SetHorizontal"></a>
+### func \(\*BarChart\) SetHorizontal
+
+```go
+func (b *BarChart) SetHorizontal(on bool)
+```
+
+SetHorizontal says whether bars run sideways, with the categories down the side.
+
+<a name="BarChart.SetLegend"></a>
+### func \(\*BarChart\) SetLegend
+
+```go
+func (b *BarChart) SetLegend(l Legend)
+```
+
+SetLegend says where the legend goes. The default is LegendAuto.
+
+<a name="BarChart.SetPalette"></a>
+### func \(\*BarChart\) SetPalette
+
+```go
+func (b *BarChart) SetPalette(p *Palette)
+```
+
+SetPalette sets the colours of series without a colour of their own. Nil, the default, means LightPalette or DarkPalette by the theme's scheme. p is copied.
+
+<a name="BarChart.SetStacked"></a>
+### func \(\*BarChart\) SetStacked
+
+```go
+func (b *BarChart) SetStacked(on bool)
+```
+
+SetStacked says whether to stack each category's bars into one.
+
+<a name="BarChart.SetValue"></a>
+### func \(\*BarChart\) SetValue
+
+```go
+func (b *BarChart) SetValue(series, category int, v float64)
+```
+
+SetValue changes the value of one bar, for live updates. It panics if series or category is out of range.
+
+<a name="BarChart.SetValueAxis"></a>
+### func \(\*BarChart\) SetValueAxis
+
+```go
+func (b *BarChart) SetValueAxis(a Axis)
+```
+
+SetValueAxis sets the value axis. a is copied; its Time field is ignored, and its range always includes 0.
+
+<a name="BarChart.Summary"></a>
+### func \(\*BarChart\) Summary
+
+```go
+func (b *BarChart) Summary() string
+```
+
+Summary returns the generated description: "Bar chart, 12 categories, 2 series. Sales: highest Mar, 88; lowest Jan, 12. ...", with the value axis's number format. It is English; SetDescription replaces it.
+
+<a name="BarChart.Value"></a>
+### func \(\*BarChart\) Value
+
+```go
+func (b *BarChart) Value(series, category int) float64
+```
+
+Value returns the value of one bar: NaN when it has none. It panics if series or category is out of range.
+
+<a name="BarChart.ValueAxis"></a>
+### func \(\*BarChart\) ValueAxis
+
+```go
+func (b *BarChart) ValueAxis() Axis
+```
+
+ValueAxis returns the value axis.
+
+<a name="BarSeries"></a>
+## type BarSeries
+
+BarSeries is one series of a BarChart: a value per category.
+
+```go
+type BarSeries struct {
+    // Name is shown in the legend and tooltips.
+    Name string
+    // Color is the bars' colour. Zero means the palette colour of the
+    // series' position (the ninth and later: the theme's TextMuted).
+    Color gfx.Color
+    // Values has one value per category, in category order. A NaN or
+    // infinite value, or a missing one (Values shorter than the
+    // categories), means no bar.
+    Values []float64
 }
 ```
 

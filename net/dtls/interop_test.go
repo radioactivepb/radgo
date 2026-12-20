@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -239,6 +240,12 @@ func reverse(s string) string {
 }
 
 func TestOpenSSLServer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// s_server on Windows reads its console stdin through a pipe badly
+		// (SSL_write: bad length) and the handshake never finishes (#578).
+		// TestOpenSSLClient still covers interop there.
+		t.Skip("openssl s_server stdin handling on Windows (#578)")
+	}
 	cert, key := opensslCerts(t)
 	l, _ := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	port := l.LocalAddr().(*net.UDPAddr).Port

@@ -108,7 +108,9 @@ jobs:
         run: go run ./internal/apicompat -only-breaks
 
   test:
-    if: github.event_name != 'schedule'
+    # The per-push -race runs moved to GitHub (linux-amd64, linux-arm64 in
+    # .github/workflows/ci-desktop.yml, Josh Dec 20): this one runs on dispatch.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # With four -race jobs running at once on the runners, one run took 57
     # minutes and compress/lzma alone hit the 45-minute limit (#143). The

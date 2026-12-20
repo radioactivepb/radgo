@@ -54,10 +54,12 @@
 // window is served from that window, as a fragment root of its own whose
 // element is the menu or list: pointing at an open menu finds its items,
 // and its bounds follow the popup's monitor and scale. This is tested
-// against the package's fake UI Automation. A test with a real UI
-// Automation client (TestWinUIAPopupE2E, RADUI_E2E=1) and
-// NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, have not run
-// on Windows yet.
+// against the package's fake UI Automation, and with a real UI
+// Automation client (TestWinUIAPopupE2E and the other RADUI_E2E=1 tests)
+// on the GitHub Windows runners (amd64, 386 and arm64) on every push.
+// Those runners have no screen reader and no real user input:
+// NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, has not run
+// yet.
 //
 // # Opening and the context
 //

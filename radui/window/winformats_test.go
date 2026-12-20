@@ -231,3 +231,38 @@ func FuzzDecodeFormat(f *testing.F) {
 		formatMime(id, name)
 	})
 }
+
+// TestPNGCapped: a DIB decodes to a PNG no longer than the drop bound
+// (bug hunt 0.3 phase 3, D-1). Noisy pixels make the PNG a little longer
+// than the DIB, so a DIB just under maxDropMem decoded past it before.
+// The bound is the encoder's argument, so a small image shows it.
+func TestPNGCapped(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	x := uint32(1)
+	for i := range img.Pix {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		img.Pix[i] = byte(x)
+	}
+	dib := dibV5Encode(img)
+	full, ok := pngCapped(img, len(dib)*2)
+	if !ok {
+		t.Fatal("PNG refused under a generous bound")
+	}
+	if got, ok := pngCapped(img, len(full)); !ok || !bytes.Equal(got, full) {
+		t.Errorf("PNG of exactly the bound: %v, %d bytes", ok, len(got))
+	}
+	if got, ok := pngCapped(img, len(full)-1); ok {
+		t.Errorf("PNG one byte over the bound accepted (%d bytes)", len(got))
+	}
+	// decodeFormat uses it: the DIB still round-trips as a PNG.
+	got, ok := decodeFormat(winFmt{id: cfDIBV5}, dib, latin1Text)
+	if !ok || !bytes.Equal(got, full) {
+		t.Fatalf("decodeFormat(CF_DIBV5): %v, %d bytes, want %d", ok, len(got), len(full))
+	}
+	back, err := png.Decode(bytes.NewReader(got))
+	if err != nil || back.Bounds() != img.Bounds() {
+		t.Errorf("PNG does not decode: %v", err)
+	}
+}

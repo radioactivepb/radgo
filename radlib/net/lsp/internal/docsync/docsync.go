@@ -203,16 +203,32 @@ func (d *Doc) find(v int32) (batch, bool) {
 func (d *Doc) MapOffset(from int32, off int, bias buffer.Bias) (int, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.mapOffset(from, d.cur.version, off, bias)
+}
+
+// MapOffsetTo moves off from the text of version from to the text of the
+// later version to. ok is false when from is not kept, or to is older
+// than from or newer than the current version.
+func (d *Doc) MapOffsetTo(from, to int32, off int, bias buffer.Bias) (int, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.mapOffset(from, to, off, bias)
+}
+
+func (d *Doc) mapOffset(from, to int32, off int, bias buffer.Bias) (int, bool) {
+	if to < from || to > d.cur.version {
+		return 0, false
+	}
 	if from == d.cur.version {
 		return max(0, min(off, d.cur.after.Len())), true
 	}
 	h := d.history
-	if len(h) == 0 || from < h[0].version || from > d.cur.version {
+	if len(h) == 0 || from < h[0].version {
 		return 0, false
 	}
 	i := int(from - h[0].version)
 	off = max(0, min(off, h[i].after.Len()))
-	for j := i + 1; j <= len(h); j++ {
+	for j := i + 1; j <= int(to-h[0].version); j++ {
 		b := d.cur
 		if j < len(h) {
 			b = h[j]

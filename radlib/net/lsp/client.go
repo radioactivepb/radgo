@@ -82,6 +82,8 @@ type Options struct {
 	MaxItems int
 	// MaxHistory is how many versions of each document are kept to move
 	// an older answer's offsets to the current text (Document.MapOffset).
+	// A request whose changes were folded into a newer whole text, more
+	// than MaxHistory versions later, fails with ErrContentModified.
 	// Zero means DefaultMaxHistory.
 	MaxHistory int
 }
@@ -108,7 +110,8 @@ type Client struct {
 	queue   []func(*jsonrpc.Conn)
 	closed  bool // no more messages are taken
 	err     error
-	writing chan struct{} // closed when the writer has returned
+	docs    map[URI]*Document // open documents by normalized URI
+	writing chan struct{}     // closed when the writer has returned
 
 	monitorDone chan struct{}
 	done        chan struct{}
@@ -131,6 +134,7 @@ func newClient(rwc io.ReadWriteCloser, opt *Options, p process, stderr *tail) *C
 		proc:        p,
 		stderr:      stderr,
 		kill:        make(chan struct{}),
+		docs:        map[URI]*Document{},
 		writing:     make(chan struct{}),
 		monitorDone: make(chan struct{}),
 		done:        make(chan struct{}),

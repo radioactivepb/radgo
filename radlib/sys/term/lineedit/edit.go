@@ -1,6 +1,7 @@
 package lineedit
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -117,6 +118,7 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	}()
 	lastInput := time.Now()
 	stalled := false // a live paste has been quiet for livePasteWait
+	flushed := false // and its text was shown, with no input since
 
 	if !e.carry.queried {
 		// Not under e.mu: the wait must not hold up Writer or Close.
@@ -191,16 +193,25 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		select {
 		case c := <-chunks:
 			lastInput = time.Now()
-			if stalled && dec.InPaste() && string(c.data) == "\x03" {
-				// Ctrl+C alone after a paste stalled: the way out of a
-				// paste whose end marker was lost.
-				dec.EndPaste(emit)
-				emit(keys.Input{Rune: 'c', Mods: keys.Mods{Ctrl: true}})
-				c.data = nil
+			if stalled && dec.InPaste() {
+				// Ctrl+C at the end of a read, after the paste stalled: the
+				// way out of a paste whose end marker was lost.
+				for _, cc := range []string{"\x03", "\x1b[99;5u"} {
+					if d, ok := bytes.CutSuffix(c.data, []byte(cc)); ok {
+						dec.Feed(d, emit)
+						dec.EndPaste(emit)
+						emit(keys.Input{Rune: 'c', Mods: keys.Mods{Ctrl: true}})
+						c.data = nil
+						break
+					}
+				}
 			}
-			stalled = false
+			flushed = false
 			if len(c.data) > 0 {
 				dec.Feed(c.data, emit)
+			}
+			if !dec.InPaste() {
+				stalled = false
 			}
 			if c.err != nil {
 				dec.Flush(emit)
@@ -239,9 +250,9 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			switch {
 			case stalePaste && dec.InPaste() && quiet >= pasteWait:
 				dec.EndPaste(emit)
-			case !stalled && dec.InPaste() && quiet >= livePasteWait:
+			case !flushed && dec.InPaste() && quiet >= livePasteWait:
 				dec.FlushPaste(emit)
-				stalled = true
+				stalled, flushed = true, true
 			}
 		case <-ctx.Done():
 			// The reader may see rctx end first and keep its data as

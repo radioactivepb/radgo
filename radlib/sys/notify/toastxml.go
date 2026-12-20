@@ -53,23 +53,29 @@ func toastTag(id string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// toastLogo reports whether an Icon can be the toast's logo: an
-// absolute path to a .png, .jpg, .jpeg or .gif file, the image types
-// toasts take.
+// toastLogo reports whether an Icon can be the toast's logo: a local
+// path (see localPath) to a .png, .jpg, .jpeg or .gif file, the image
+// types toasts take.
 func toastLogo(icon string) bool {
-	return absWithExt(icon, ".png", ".jpg", ".jpeg", ".gif")
+	return localPath(icon, ".png", ".jpg", ".jpeg", ".gif")
 }
 
 // registryIcon reports whether AppIcon can be the registered app's
-// IconUri: an absolute path to a .png or .ico file.
+// IconUri: a local path to a .png or .ico file.
 func registryIcon(icon string) bool {
-	return absWithExt(icon, ".png", ".ico")
+	return localPath(icon, ".png", ".ico")
 }
 
-// absWithExt reports whether path is absolute and has one of exts,
-// ignoring case.
-func absWithExt(path string, exts ...string) bool {
-	if !filepath.IsAbs(path) {
+// localPath reports whether path is a Windows path on a drive letter
+// ("C:\..."), with one of exts, ignoring case. UNC and device paths
+// (\\host\share, \\?\, \\.\) are refused: Windows would open them to
+// draw the picture, and a share on another host would get the user's
+// credentials.
+func localPath(path string, exts ...string) bool {
+	if len(path) < 3 || path[1] != ':' || (path[2] != '\\' && path[2] != '/') {
+		return false
+	}
+	if c := path[0] | 0x20; c < 'a' || c > 'z' {
 		return false
 	}
 	ext := strings.ToLower(filepath.Ext(path))

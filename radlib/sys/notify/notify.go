@@ -71,8 +71,8 @@
 // DesktopEntry as the ID and writes it under
 // HKEY_CURRENT_USER\Software\Classes\AppUserModelId\<DesktopEntry>, with
 // DisplayName set to AppName (or the ID) and IconUri set to AppIcon when
-// that is an absolute path to a .png or .ico file. It writes only values
-// that are missing or different. That key also makes Windows list the
+// that is a path on a drive letter to a .png or .ico file. It writes only
+// values that are missing or different. That key also makes Windows list the
 // app under Settings > System > Notifications. Uninstallers remove it
 // with Unregister. The ID may hold 1 to 128 ASCII letters, digits, '.',
 // '-' and '_', as desktop file IDs do. New does not call
@@ -83,10 +83,12 @@
 //
 //   - Title and Body are the toast's two lines of text, cut to 128 and
 //     1024 UTF-16 units.
-//   - Image, or else an Icon that is an absolute path to a .png, .jpg,
-//     .jpeg or .gif file, shows at the toast's left. Image is written
-//     as a PNG (fitted to 256×256 pixels) to a temporary folder, which
-//     Close removes. Icon theme names and .ico files are not used.
+//   - Image, or else an Icon that is a path on a drive letter
+//     ("C:\...") to a .png, .jpg, .jpeg or .gif file, shows at the
+//     toast's left. Image is written as a PNG (fitted to 256×256
+//     pixels) to a temporary folder, which Close removes. Icon theme
+//     names, .ico files and network (UNC) paths are not used: Windows
+//     would send the user's credentials to the host of a UNC path.
 //   - Actions become up to 5 buttons (Windows shows no more); further
 //     ones are not shown. An Action with the ID DefaultAction is not a
 //     button. A click on the toast's body arrives as DefaultAction.

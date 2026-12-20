@@ -118,9 +118,15 @@ func doFswatch(args []string) {
 }
 
 // startedMarker is the file "qa2sys autostart started" writes at login
-// and "qa2sys autostart check" reads and removes.
+// and "qa2sys autostart check" reads and removes. It is in the user's own
+// cache folder, not the shared temporary folder, where another user
+// could plant it.
 func startedMarker() string {
-	return filepath.Join(os.TempDir(), "qa2sys-autostart-started.txt")
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "qa2sys-autostart-started.txt")
 }
 
 // doAutostart turns qa2sys's login entry on and off.

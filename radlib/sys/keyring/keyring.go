@@ -68,10 +68,11 @@
 // (some service sessions) gives ErrUnavailable. Because the target name
 // joins service and username with ":", service "a" with username "b:c"
 // and service "a:b" with username "c" share one credential; the stored
-// user name tells them apart when reading, but setting one replaces the
-// other. The Credential Manager compares target names without regard to
-// case, so "service" and "username" match that way too on Windows:
-// setting ("MyApp", "Ada") replaces ("myapp", "ada").
+// user name tells them apart when reading, and setting one while the
+// other exists fails instead of replacing it. The Credential Manager
+// compares target names without regard to case, so "service" and
+// "username" match that way too on Windows: setting ("MyApp", "Ada")
+// replaces ("myapp", "ada").
 //
 // Elsewhere, Open returns ErrUnavailable where there is no Secret
 // Service.

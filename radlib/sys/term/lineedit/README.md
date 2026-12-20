@@ -6,15 +6,21 @@
 import "git.radon.win/radon/radgo/radlib/sys/term/lineedit"
 ```
 
-Package lineedit reads a line from a terminal with editing, as GNU readline does. When the input is not a terminal, or [Options.Plain] is set, it reads plain lines.
+Package lineedit reads a line from a terminal with editing, history and completion, as GNU readline does. When the input is not a terminal, or [Options.Plain] is set, it reads plain lines.
 
 Create an [Editor](<#Editor>) with [New](<#New>) and call [Editor.ReadLine](<#Editor.ReadLine>) in a loop. The terminal is in raw mode only while ReadLine runs, and it is restored however ReadLine ends: Enter, Ctrl\+C ([ErrInterrupted](<#ErrInterrupted>)), Ctrl\+D on an empty line or the end of input (io.EOF), [Editor.Close](<#Editor.Close>) ([ErrClosed](<#ErrInterrupted>)) or the end of the context. Keys typed ahead are kept for the next ReadLine, except after Ctrl\+C, which drops them as a terminal does.
 
 ### Keys
 
-Left, Right, Home, End, Ctrl\+A, Ctrl\+E, Ctrl\+B and Ctrl\+F move the cursor; Alt\+B, Alt\+F, Ctrl\+Left and Ctrl\+Right move by word (UAX 29). Backspace, Ctrl\+H, Delete and Ctrl\+D delete one character. Ctrl\+W deletes the word before the cursor up to a space, Alt\+Backspace the word before it, and Alt\+D the word after it. Ctrl\+K deletes to the end of the line and Ctrl\+U to its start. Ctrl\+Y puts back the last text deleted. Ctrl\+T swaps two characters, Ctrl\+\_ undoes, and Ctrl\+L clears the screen. Up, Down, Ctrl\+P and Ctrl\+N move between rows of multiline text. Alt\+Enter inserts a newline. Ctrl\+Z suspends the program on Unix.
+Left, Right, Home, End, Ctrl\+A, Ctrl\+E, Ctrl\+B and Ctrl\+F move the cursor; Alt\+B, Alt\+F, Ctrl\+Left and Ctrl\+Right move by word (UAX 29). Backspace, Ctrl\+H, Delete and Ctrl\+D delete one character. Ctrl\+W deletes the word before the cursor up to a space, Alt\+Backspace the word before it, and Alt\+D the word after it. Ctrl\+K deletes to the end of the line and Ctrl\+U to its start. Ctrl\+Y puts back the last text deleted. Ctrl\+T swaps two characters, Ctrl\+\_ undoes, and Ctrl\+L clears the screen. Up, Down, Ctrl\+P and Ctrl\+N move between rows of multiline text, and through the history from the first or last row. Alt\+Enter inserts a newline. Ctrl\+Z suspends the program on Unix.
 
 The cursor moves by grapheme cluster, so an emoji sequence or a letter with combining marks is one character.
+
+### History and completion
+
+Set [Options.History] to a [History](<#History>) from [NewHistory](<#NewHistory>) or, to keep it in a file, [OpenHistory](<#OpenHistory>). Each line entered is added. Ctrl\+R searches it backward as you type and Ctrl\+S forward; Ctrl\+R or Ctrl\+S again finds the next match, Backspace shortens the search, Enter takes the match and runs it, Esc or another key takes it for editing, and Ctrl\+G goes back to the text from before the search.
+
+Set [Options.Complete] for Tab completion. One candidate is inserted with a space after it (unless [Completion](<#Completion>).NoSpace is set); several insert the prefix they share, and a second Tab lists them, with their descriptions, above the prompt. The REPL example shows completion through [git.radon.win/radon/radgo/radlib/app/cli](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/app/cli/>), the same as the shell completion scripts.
 
 ### Multiline input and paste
 
@@ -36,20 +42,130 @@ A line holds at most [Options.MaxLine] bytes ([DefaultMaxLine](<#DefaultMaxLine>
 
 Experimental: new in 0.3 (radgo \#15). Tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen on Linux and macOS. The Windows console path builds but has not yet been run.
 
+<details><summary>Example (Repl)</summary>
+<p>
+
+A REPL: each line is split into words and run on the same command tree a program uses for its arguments, and Tab completes through it.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/app/cli"
+	"git.radon.win/radon/radgo/radlib/sys/term/lineedit"
+)
+
+func main() {
+	greet := &cli.Command{
+		Name:  "greet",
+		Short: "say hello",
+		Exec: func(ctx context.Context, args []string) error {
+			fmt.Println("hello", strings.Join(args, " "))
+			return nil
+		},
+	}
+	root := &cli.Command{Name: "demo", Commands: []*cli.Command{greet}}
+
+	hist, err := lineedit.OpenHistory(filepath.Join(os.TempDir(), "demo_history"), nil)
+	if err != nil {
+		hist = lineedit.NewHistory(nil)
+	}
+	defer hist.Close()
+	ctx := context.Background()
+	ed, err := lineedit.New(&lineedit.Options{
+		Prompt:  "demo> ",
+		History: hist,
+		Complete: func(text string, cursor int) (int, []lineedit.Completion) {
+			start := strings.LastIndexAny(text[:cursor], " \t") + 1
+			words, err := cli.Split(text[:start])
+			if err != nil {
+				return 0, nil
+			}
+			cs, dir := cli.Complete(ctx, root, append(words, text[start:cursor]), nil)
+			out := make([]lineedit.Completion, len(cs))
+			for i, c := range cs {
+				out[i] = lineedit.Completion{Value: c.Value, Description: c.Description, NoSpace: dir&cli.NoSpace != 0}
+			}
+			return start, out
+		},
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer ed.Close()
+	for {
+		line, err := ed.ReadLine(ctx)
+		if errors.Is(err, lineedit.ErrInterrupted) {
+			continue
+		}
+		if err == io.EOF {
+			return
+		}
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		args, err := cli.Split(line)
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		if len(args) == 0 {
+			continue
+		}
+		if err := cli.Run(ctx, root, args, &cli.Options{Stdout: ed.Writer(), Stderr: ed.Writer()}); err != nil {
+			fmt.Println(err)
+		}
+	}
+}
+```
+
+</p>
+</details>
+
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [type Completion](<#Completion>)
 - [type Editor](<#Editor>)
   - [func New(opt \*Options) (\*Editor, error)](<#New>)
   - [func (e \*Editor) Close() error](<#Editor.Close>)
   - [func (e \*Editor) ReadLine(ctx context.Context) (string, error)](<#Editor.ReadLine>)
   - [func (e \*Editor) SetPrompt(p string)](<#Editor.SetPrompt>)
   - [func (e \*Editor) Writer() io.Writer](<#Editor.Writer>)
+- [type History](<#History>)
+  - [func NewHistory(opt \*HistoryOptions) \*History](<#NewHistory>)
+  - [func OpenHistory(path string, opt \*HistoryOptions) (\*History, error)](<#OpenHistory>)
+  - [func (h \*History) Add(line string) error](<#History.Add>)
+  - [func (h \*History) Close() error](<#History.Close>)
+  - [func (h \*History) Entries() []string](<#History.Entries>)
+- [type HistoryOptions](<#HistoryOptions>)
 - [type Options](<#Options>)
 
 
 ## Constants
+
+<a name="DefaultMaxHistory"></a>DefaultMaxHistory is the number of entries kept when HistoryOptions.Max is 0.
+
+```go
+const DefaultMaxHistory = 1000
+```
+
+<a name="DefaultMaxHistoryLine"></a>DefaultMaxHistoryLine is the longest entry, in bytes, when HistoryOptions.MaxLine is 0.
+
+```go
+const DefaultMaxHistoryLine = 64 << 10
+```
 
 <a name="DefaultMaxLine"></a>DefaultMaxLine is the longest line, in bytes, when Options.MaxLine is 0.
 
@@ -67,6 +183,25 @@ var (
     ErrTooLarge    = errors.New("lineedit: line too long")
     ErrClosed      = errors.New("lineedit: editor closed")
 )
+```
+
+<a name="Completion"></a>
+## type Completion
+
+Completion is one candidate from Options.Complete.
+
+Experimental: new in 0.3.
+
+```go
+type Completion struct {
+    // Value replaces the text from start to the cursor.
+    Value string
+    // Description is shown next to Value when candidates are listed.
+    Description string
+    // NoSpace: do not add a space after Value when it is the only
+    // candidate (for a directory or a "--flag=").
+    NoSpace bool
+}
 ```
 
 <a name="Editor"></a>
@@ -125,6 +260,82 @@ func (e *Editor) Writer() io.Writer
 
 Writer returns a writer whose output appears above the prompt while ReadLine runs, and goes straight to the terminal otherwise. It is safe for concurrent use; give it to loggers and background tasks.
 
+<a name="History"></a>
+## type History
+
+History is the list of lines entered before, which Up, Down, Ctrl\+R and Ctrl\+S search. It may be kept in a file. It is safe for concurrent use.
+
+Experimental: new in 0.3.
+
+```go
+type History struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewHistory"></a>
+### func NewHistory
+
+```go
+func NewHistory(opt *HistoryOptions) *History
+```
+
+NewHistory returns an empty history kept in memory.
+
+<a name="OpenHistory"></a>
+### func OpenHistory
+
+```go
+func OpenHistory(path string, opt *HistoryOptions) (*History, error)
+```
+
+OpenHistory loads the history file at path, which need not exist yet, and returns a History that appends each [History.Add](<#History.Add>) to it.
+
+The file holds one entry per line; a line break in an entry is written as backslash n and a backslash as two backslashes. It is created with permission 0600, as it may hold secrets typed at the prompt. OpenHistory keeps the last Max entries and skips entries longer than MaxLine. Several programs may share one file, as shells do: each Add is one append under a lock, and the file is cut back to Max entries (atomically) when it grows past twice that.
+
+<a name="History.Add"></a>
+### func (\*History) Add
+
+```go
+func (h *History) Add(line string) error
+```
+
+Add adds line as the newest entry and appends it to the file. It skips an empty line, a line longer than MaxLine and a repeat of the newest entry. An error from the file leaves the entry added in memory.
+
+<a name="History.Close"></a>
+### func (\*History) Close
+
+```go
+func (h *History) Close() error
+```
+
+Close stops writing to the file. Later Adds change only the history in memory. It never fails; the error is for io.Closer.
+
+<a name="History.Entries"></a>
+### func (\*History) Entries
+
+```go
+func (h *History) Entries() []string
+```
+
+Entries returns a copy of the entries, oldest first.
+
+<a name="HistoryOptions"></a>
+## type HistoryOptions
+
+HistoryOptions configure a [History](<#History>). A nil \*HistoryOptions means the zero value.
+
+```go
+type HistoryOptions struct {
+    // Max is the number of entries kept; 0 means DefaultMaxHistory.
+    Max int
+    // MaxLine is the longest entry in bytes; 0 means
+    // DefaultMaxHistoryLine. Longer lines are not added, and longer
+    // entries in a file are skipped.
+    MaxLine int
+}
+```
+
 <a name="Options"></a>
 ## type Options
 
@@ -144,6 +355,15 @@ type Options struct {
     // Enter inserts a line break instead of ending the line (for REPL
     // statements that go on).
     NeedMore func(text string) bool
+    // History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
+    // Ctrl+R and Ctrl+S. Each line entered is added to it.
+    History *History
+    // Complete, when set, is called on Tab with the text and the cursor's
+    // byte offset. It returns candidates that replace text[start:cursor].
+    // One candidate is inserted; several insert their common prefix, and
+    // a second Tab lists them above the prompt. It runs on ReadLine's
+    // goroutine and may use Writer.
+    Complete func(text string, cursor int) (start int, c []Completion)
     // MaxLine is the longest line in bytes; 0 means DefaultMaxLine.
     // Typing or pasting past it is refused with a bell; in plain mode a
     // longer line is an ErrTooLarge.

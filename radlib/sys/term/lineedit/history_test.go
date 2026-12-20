@@ -1,0 +1,154 @@
+package lineedit
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestHistoryMemory(t *testing.T) {
+	h := NewHistory(&HistoryOptions{Max: 3, MaxLine: 5})
+	for _, l := range []string{"a", "", "b", "b", "toolong", "c", "d"} {
+		h.Add(l)
+	}
+	if got := h.Entries(); !reflect.DeepEqual(got, []string{"b", "c", "d"}) {
+		t.Errorf("entries %q", got)
+	}
+}
+
+func TestHistoryFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hist")
+	h, err := OpenHistory(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	odd := []string{"one", "two\nlines", `back\slash`, `\n literal`, "tab\there", "trailing\\"}
+	for _, l := range odd {
+		if err := h.Add(l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.Close()
+	h.Add("after close")
+	h2, err := OpenHistory(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h2.Entries(); !reflect.DeepEqual(got, odd) {
+		t.Errorf("round trip:\n got %q\nwant %q", got, odd)
+	}
+	if runtime.GOOS != "windows" {
+		fi, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o600 {
+			t.Errorf("mode %v", fi.Mode())
+		}
+	}
+}
+
+func TestHistoryShared(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hist")
+	opt := &HistoryOptions{Max: 5}
+	a, err := OpenHistory(path, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := OpenHistory(path, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i := range 23 {
+		h := a
+		if i%2 == 1 {
+			h = b
+		}
+		l := strings.Repeat("x", i+1)
+		if err := h.Add(l); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, l)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "\n"); n > 2*5+1 || n < 5 {
+		t.Errorf("file has %d lines, want it trimmed to 5..11", n)
+	}
+	c, err := OpenHistory(path, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Entries(); !reflect.DeepEqual(got, want[len(want)-5:]) {
+		t.Errorf("shared file:\n got %q\nwant %q", got, want[len(want)-5:])
+	}
+}
+
+func TestHistorySkipsLong(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hist")
+	content := "a\n" + strings.Repeat("y", 300) + "\n" + strings.Repeat(`\\`, 60) + "\nb\n\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := OpenHistory(path, &HistoryOptions{MaxLine: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a", strings.Repeat(`\`, 60), "b"}
+	if got := h.Entries(); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func FuzzOpenHistory(f *testing.F) {
+	f.Add([]byte("a\nb\\nc\n\\\\\n"), 3, 10)
+	f.Add([]byte("\\"), 1, 1)
+	f.Add([]byte("x\r\ny\n\x00\n"), 2, 4)
+	f.Fuzz(func(t *testing.T, data []byte, max, maxLine int) {
+		max, maxLine = 1+int(uint(max)%20), 1+int(uint(maxLine)%50)
+		path := filepath.Join(t.TempDir(), "hist")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		opt := &HistoryOptions{Max: max, MaxLine: maxLine}
+		h, err := OpenHistory(path, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := h.Entries()
+		if len(got) > max {
+			t.Fatalf("%d entries, max %d", len(got), max)
+		}
+		for _, e := range got {
+			if e == "" || len(e) > maxLine {
+				t.Fatalf("entry %q", e)
+			}
+		}
+		// Entries written back read the same.
+		path2 := filepath.Join(t.TempDir(), "hist2")
+		h2, err := OpenHistory(path2, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, e := range got {
+			h2.Add(e)
+			if len(want) == 0 || want[len(want)-1] != e {
+				want = append(want, e)
+			}
+		}
+		h3, err := OpenHistory(path2, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := h3.Entries(); len(want) > 0 && !reflect.DeepEqual(g, want) {
+			t.Fatalf("round trip: %q, want %q", g, want)
+		}
+	})
+}

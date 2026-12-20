@@ -1,5 +1,5 @@
-// Package lineedit reads a line from a terminal with editing, as GNU
-// readline does. When the input is not a terminal, or [Options.Plain] is
+// Package lineedit reads a line from a terminal with editing, history
+// and completion, as GNU readline does. When the input is not a terminal, or [Options.Plain] is
 // set, it reads plain lines.
 //
 // Create an [Editor] with [New] and call [Editor.ReadLine] in a loop. The
@@ -19,10 +19,27 @@
 // of the line and Ctrl+U to its start. Ctrl+Y puts back the last text
 // deleted. Ctrl+T swaps two characters, Ctrl+_ undoes, and Ctrl+L clears
 // the screen. Up, Down, Ctrl+P and Ctrl+N move between rows of multiline
-// text. Alt+Enter inserts a newline. Ctrl+Z suspends the program on Unix.
+// text, and through the history from the first or last row. Alt+Enter
+// inserts a newline. Ctrl+Z suspends the program on Unix.
 //
 // The cursor moves by grapheme cluster, so an emoji sequence or a letter
 // with combining marks is one character.
+//
+// # History and completion
+//
+// Set [Options.History] to a [History] from [NewHistory] or, to keep it
+// in a file, [OpenHistory]. Each line entered is added. Ctrl+R searches
+// it backward as you type and Ctrl+S forward; Ctrl+R or Ctrl+S again
+// finds the next match, Backspace shortens the search, Enter takes the
+// match and runs it, Esc or another key takes it for editing, and
+// Ctrl+G goes back to the text from before the search.
+//
+// Set [Options.Complete] for Tab completion. One candidate is inserted
+// with a space after it (unless [Completion].NoSpace is set); several
+// insert the prefix they share, and a second Tab lists them, with their
+// descriptions, above the prompt. The REPL example shows completion
+// through [git.radon.win/radon/radgo/radlib/app/cli], the same as the
+// shell completion scripts.
 //
 // # Multiline input and paste
 //

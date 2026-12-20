@@ -513,6 +513,12 @@ func TestRedact(t *testing.T) {
 		{"/", "linux", "/x", "/x"},
 		{"", "linux", "/home/alice", "/home/USER"},
 	} {
+		// newRedactor cleans home with the host's filepath, so Unix homes
+		// only make sense on a Unix host; the Windows case works anywhere
+		// since Unix filepath leaves backslashes alone.
+		if runtime.GOOS == "windows" && c.goos != "windows" {
+			continue
+		}
 		if got := newRedactor(c.home, c.goos, extra)(c.in); got != c.want {
 			t.Errorf("%s %s %q = %q, want %q", c.home, c.goos, c.in, got, c.want)
 		}

@@ -104,43 +104,52 @@ To load it in every new shell, add that line to the shell's startup file (~/.bas
 const bashScript = `# bash completion for NAME (radgo app/cli). Load with: source <(NAME completion bash)
 # or, in bash 3.2 (macOS /bin/bash): eval "$(NAME completion bash)"
 _IDENT_cli_complete() {
-	local cword=$COMP_CWORD cur=${COMP_WORDS[COMP_CWORD]} i w prev= out line pre c d directive=0
+	local cword=$COMP_CWORD cur=${COMP_WORDS[COMP_CWORD]} i w prev= out body line pre c d directive
 	local -a args cands
 	args=()
 	cands=()
-	# Join "--flag" "=" "value" back into one word, as the program sees it.
+	# Join words that COMP_WORDBREAKS split at '=' or ':' back into one,
+	# as the program sees them ("--flag" "=" "value", "host" ":" "port").
 	for ((i = 1; i <= cword; i++)); do
 		w=${COMP_WORDS[i]}
-		if [[ ${#args[@]} -gt 0 && ( $w == "=" || $prev == "=" ) ]]; then
+		if [[ ${#args[@]} -gt 0 && ( $w == "=" || $w == ":" || $prev == "=" || $prev == ":" ) ]]; then
 			args[${#args[@]}-1]="${args[${#args[@]}-1]}$w"
 		else
 			args[${#args[@]}]=$w
 		fi
 		prev=$w
 	done
-	if [[ $cur == "=" ]]; then
+	if [[ $cur == "=" || $cur == ":" ]]; then
 		cur=
 	fi
 	pre=${args[${#args[@]}-1]}
 	pre=${pre%"$cur"}
 	out=$("${COMP_WORDS[0]}" __complete "${args[@]}" 2>/dev/null) || return 0
-	while IFS= read -r line; do
-		case $line in
-		'') ;;
-		:*) directive=${line#:} ;;
-		*)
+	# The last line is the directive; the lines before are candidates.
+	directive=${out##*$'\n'}
+	directive=${directive#:}
+	[[ $directive == *[!0-9]* || -z $directive ]] && directive=0
+	body=
+	[[ $out == *$'\n'* ]] && body=${out%$'\n'*}
+	if [[ -n $body ]]; then
+		while IFS= read -r line; do
 			c=${line%%$'\t'*}
 			c=${c#"$pre"}
 			printf -v c '%q' "$c"
 			cands[${#cands[@]}]=$c
-			;;
-		esac
-	done <<<"$out"
+		done <<<"$body"
+	fi
 	COMPREPLY=()
 	if (( directive & 8 )); then
-		while IFS= read -r d; do
-			[[ -n $d ]] && COMPREPLY[${#COMPREPLY[@]}]=$d
-		done <<<"$(compgen -d -- "$cur")"
+		if compopt -o filenames 2>/dev/null; then
+			while IFS= read -r d; do
+				[[ -n $d ]] && COMPREPLY[${#COMPREPLY[@]}]=$d
+			done <<<"$(compgen -d -- "$cur")"
+		else
+			while IFS= read -r d; do
+				[[ -n $d ]] && printf -v d '%q' "$d" && COMPREPLY[${#COMPREPLY[@]}]=$d
+			done <<<"$(compgen -d -- "$cur")"
+		fi
 		return 0
 	fi
 	if (( directive & 4 )); then
@@ -161,31 +170,33 @@ complete -o default -F _IDENT_cli_complete NAME
 const zshScript = `#compdef NAME
 # zsh completion for NAME (radgo app/cli). Load with: source <(NAME completion zsh)
 _IDENT_cli_complete() {
-	local -a args descs
-	local out line value directive=0
+	local -a args lines descs
+	local out line value directive
 	args=("${(@Q)words[2,CURRENT]}")
 	out=$("${(Q)words[1]}" __complete "${args[@]}" 2>/dev/null) || return 1
-	for line in "${(@f)out}"; do
-		case $line in
-		'') ;;
-		:*) directive=${line#:} ;;
-		*)
-			value=${line%%$'\t'*}
-			value=${value//:/\\:}
-			if [[ $line == *$'\t'* ]]; then
-				descs+=("$value:${line#*$'\t'}")
-			else
-				descs+=("$value")
-			fi
-			;;
-		esac
+	# The last line is the directive; the lines before are candidates.
+	lines=("${(@f)out}")
+	directive=${lines[-1]#:}
+	[[ $directive == <-> ]] || directive=0
+	lines=("${(@)lines[1,-2]}")
+	for line in "${lines[@]}"; do
+		[[ -z $line ]] && continue
+		value=${line%%$'\t'*}
+		value=${value//:/\\:}
+		if [[ $line == *$'\t'* ]]; then
+			descs+=("$value:${line#*$'\t'}")
+		else
+			descs+=("$value")
+		fi
 	done
-	if (( directive & 8 )); then
-		_files -/
-		return
-	fi
-	if (( directive & 4 )); then
-		_files
+	if (( directive & 12 )) || (( ! ${#descs} && ! (directive & 2) )); then
+		# File names: in --flag=value complete only the value.
+		[[ $PREFIX == -*=* ]] && compset -P '*='
+		if (( directive & 8 )); then
+			_files -/
+		else
+			_files
+		fi
 		return
 	fi
 	if (( ${#descs} )); then
@@ -194,8 +205,6 @@ _IDENT_cli_complete() {
 		else
 			_describe -t values 'values' descs
 		fi
-	elif (( ! (directive & 2) )); then
-		_files
 	fi
 }
 if (( $+functions[compdef] )); then
@@ -204,30 +213,41 @@ fi
 `
 
 const fishScript = `# fish completion for NAME (radgo app/cli). Load with: NAME completion fish | source
+function __IDENT_cli_files
+	# File names; in --flag=value complete only the value.
+	set -l cur $argv[2]
+	set -l pre ''
+	if string match -q -- '-*=*' $cur
+		set pre (string replace -r '=.*' '=' -- $cur)
+		set cur (string replace -r '^[^=]*=' '' -- $cur)
+	end
+	if test $argv[1] = dirs
+		for p in (__fish_complete_directories $cur)
+			printf '%s%s\n' $pre $p
+		end
+	else
+		for p in (__fish_complete_path $cur)
+			printf '%s%s\n' $pre $p
+		end
+	end
+end
 function __IDENT_cli_complete
 	set -l words (commandline -opc)
 	set -l cur (commandline -ct)
-	set -l directive 0
-	set -l cands
-	for line in ($words[1] __complete $words[2..-1] $cur 2>/dev/null)
-		if string match -q -- ':*' $line
-			set directive (string sub -s 2 -- $line)
-		else
-			set -a cands $line
-		end
-	end
+	set -l lines ($words[1] __complete $words[2..-1] $cur 2>/dev/null)
+	test (count $lines) -gt 0; or return
+	# The last line is the directive; the lines before are candidates.
+	set -l directive (string sub -s 2 -- $lines[-1])
+	string match -qr '^[0-9]+$' -- $directive; or set directive 0
+	set -e lines[-1]
 	if test (math "floor($directive / 8) % 2") -ne 0
-		__fish_complete_directories $cur
-		return
-	end
-	if test (math "floor($directive / 4) % 2") -ne 0
-		__fish_complete_path $cur
-		return
-	end
-	if test (count $cands) -gt 0
-		printf '%s\n' $cands
+		__IDENT_cli_files dirs $cur
+	else if test (math "floor($directive / 4) % 2") -ne 0
+		__IDENT_cli_files files $cur
+	else if test (count $lines) -gt 0
+		printf '%s\n' $lines
 	else if test (math "floor($directive / 2) % 2") -eq 0
-		__fish_complete_path $cur
+		__IDENT_cli_files files $cur
 	end
 end
 complete -c NAME -f -a '(__IDENT_cli_complete)'
@@ -248,16 +268,19 @@ $__IDENT_cli_complete = {
 		if ($e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $words += 'w' + $e.Value } else { $words += 'w' + $e.Extent.Text }
 	}
 	$words += 'w' + $wordToComplete
-	$out = & $prog @words 2>$null
-	$directive = 0
-	foreach ($line in $out) {
-		if ($line.StartsWith(':')) { $directive = [int]$line.Substring(1); continue }
+	$out = @(& $prog @words 2>$null)
+	if ($out.Count -lt 2) { return }
+	# The last line is the directive; the lines before are candidates.
+	foreach ($line in $out[0..($out.Count - 2)]) {
 		$parts = $line.Split([char]9, 2)
 		$value = $parts[0]
 		$desc = $value
 		if ($parts.Count -gt 1 -and $parts[1] -ne '') { $desc = $parts[1] }
 		$text = $value
-		if ($value -match '[\s''"` + "`" + `$(){}@;,&|<>#]') { $text = "'" + $value.Replace("'", "''") + "'" }
+		if ($value -notmatch '^[\w./:=+,-]+$') {
+			# Single quotes, with every kind of single quote doubled.
+			$text = "'" + [regex]::Replace($value, "['\u2018\u2019\u201A\u201B]", '$0$0') + "'"
+		}
 		[System.Management.Automation.CompletionResult]::new($text, $value, 'ParameterValue', $desc)
 	}
 }

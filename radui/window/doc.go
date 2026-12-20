@@ -93,10 +93,16 @@
 //
 // Per platform: Wayland sets the owner as the xdg_toplevel's parent and,
 // where the compositor has xdg-dialog-v1, marks the window a dialog and
-// modal (the compositor places it); X11, Windows and macOS do not have
-// owned windows yet, and NewWindow returns an error matching
-// errors.ErrUnsupported there. Experimental: checked on Wayland against
-// a fake compositor only.
+// modal (the compositor places it); X11 sets WM_TRANSIENT_FOR, the
+// dialog window type and, when modal, _NET_WM_STATE_MODAL, and creates
+// the window centered over its owner; Windows creates it owned by the
+// owner's HWND with a dialog frame, off the task bar and centered over
+// the owner, and disables the owner while a modal window is shown.
+// macOS does not have owned windows yet, and NewWindow returns an error
+// matching errors.ErrUnsupported there. Experimental: checked on
+// Wayland against a fake compositor, on X11 against a fake server and
+// Xvfb without a window manager, and on Windows by tests built for the
+// GitHub runners; real desktops are untested.
 //
 // # Pointer lock and custom cursors
 //

@@ -260,6 +260,12 @@
 // window tests only; real desktops are untested (see window's "Owned and
 // modal windows").
 //
+// Known gaps: GNOME by default attaches a modal dialog to its owner, so
+// there it cannot be moved off the window. On Wayland the desktop decides
+// which window gets the focus when the dialog closes. On macOS the View
+// menu's full-screen command still acts on the owner while a dialog
+// window is open.
+//
 // # Remembering window and layout state
 //
 // A StateKeeper restores a SavedState (window size, maximized and

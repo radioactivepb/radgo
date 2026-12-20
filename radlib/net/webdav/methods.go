@@ -362,12 +362,12 @@ func (c *Client) writeMulti(ctx context.Context, method, ref, depth string, body
 	base := resp.Request.URL
 	for _, r := range ms.responses {
 		for _, h := range r.hrefs {
-			path := h
+			path := ""
 			if u, ok := c.resolveHref(base, h); ok {
 				path = c.refOf(u)
 			}
 			if r.status != 0 && r.status/100 != 2 {
-				me.Failed = append(me.Failed, PathStatus{Path: path, StatusCode: r.status, Condition: r.cond, Description: r.desc})
+				me.Failed = append(me.Failed, PathStatus{Path: path, Href: h, StatusCode: r.status, Condition: r.cond, Description: r.desc})
 			}
 			for i, pr := range r.props {
 				if pr.Status != 0 && pr.Status/100 != 2 {
@@ -378,7 +378,7 @@ func (c *Client) writeMulti(ctx context.Context, method, ref, depth string, body
 					if desc == "" {
 						desc = r.desc
 					}
-					me.Failed = append(me.Failed, PathStatus{Path: path, Prop: pr.Name, StatusCode: pr.Status, Condition: cond, Description: desc})
+					me.Failed = append(me.Failed, PathStatus{Path: path, Href: h, Prop: pr.Name, StatusCode: pr.Status, Condition: cond, Description: desc})
 				}
 			}
 		}

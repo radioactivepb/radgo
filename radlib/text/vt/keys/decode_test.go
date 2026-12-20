@@ -197,7 +197,7 @@ func TestDecodeReviewCases(t *testing.T) {
 	d.Flush(emit)
 	d.Feed([]byte("1~x"), emit)
 	d.Flush(emit)
-	if !reflect.DeepEqual(got, []Input{{Paste: "hello"}, {Rune: 'x'}}) {
+	if !reflect.DeepEqual(got, []Input{{Pasted: true, Paste: "hello"}, {Rune: 'x'}}) {
 		t.Errorf("paste across a flush: %+v", got)
 	}
 	// An over-long OSC reply is dropped whole; nothing of it is typing.
@@ -249,7 +249,7 @@ func TestDecodeDiscardEsc(t *testing.T) {
 	var got []Input
 	emit := func(in Input) { got = append(got, in) }
 	var d Decoder
-	d.Feed([]byte("\x1b[" + strings.Repeat(";", 300)), emit)
+	d.Feed([]byte("\x1b["+strings.Repeat(";", 300)), emit)
 	d.Flush(emit)
 	d.Feed([]byte("\x1b[A"), emit)
 	if !reflect.DeepEqual(got, []Input{{Key: KeyUp}}) {
@@ -275,7 +275,7 @@ func TestDecodeEndPaste(t *testing.T) {
 		t.Fatalf("InPaste %v, got %v", d.InPaste(), got)
 	}
 	d.EndPaste(emit)
-	if d.InPaste() || d.Pending() || len(got) != 1 || got[0].Paste != "ab" {
+	if d.InPaste() || d.Pending() || len(got) != 1 || !got[0].Pasted || got[0].Paste != "ab" {
 		t.Fatalf("after EndPaste: InPaste %v, Pending %v, got %+v", d.InPaste(), d.Pending(), got)
 	}
 	got = nil

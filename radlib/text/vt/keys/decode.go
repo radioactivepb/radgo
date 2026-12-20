@@ -19,6 +19,9 @@ type Input struct {
 	Rune rune
 	// Mods are the modifiers held, as far as the bytes tell.
 	Mods Mods
+	// Pasted reports a bracketed paste, whose text is Paste (it may be
+	// empty).
+	Pasted bool
 	// Paste is the text of a bracketed paste.
 	Paste string
 	// Truncated reports that the paste was longer than MaxPaste and the
@@ -91,7 +94,7 @@ func (d *Decoder) EndPaste(emit func(Input)) {
 	if !d.inPaste {
 		return
 	}
-	emit(Input{Paste: string(d.paste), Truncated: d.truncated})
+	emit(Input{Pasted: true, Paste: string(d.paste), Truncated: d.truncated})
 	d.inPaste, d.paste, d.truncated, d.buf = false, nil, false, nil
 }
 
@@ -457,7 +460,7 @@ func (d *Decoder) pasteStep(p []byte, emit func(Input), final bool) int {
 	}
 	d.paste = append(d.paste, take...)
 	if i >= 0 {
-		emit(Input{Paste: string(d.paste), Truncated: d.truncated})
+		emit(Input{Pasted: true, Paste: string(d.paste), Truncated: d.truncated})
 		d.inPaste, d.paste, d.truncated = false, nil, false
 	}
 	return used

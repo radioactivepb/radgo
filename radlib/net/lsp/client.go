@@ -82,6 +82,8 @@ type Options struct {
 	MaxItems int
 	// MaxHistory is how many versions of each document are kept to move
 	// an older answer's offsets to the current text (Document.MapOffset).
+	// A request whose changes were folded into a newer whole text, more
+	// than MaxHistory versions later, fails with ErrContentModified.
 	// Zero means DefaultMaxHistory.
 	MaxHistory int
 }

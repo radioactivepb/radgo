@@ -22,9 +22,9 @@ const idCostly = true
 // idOf opens path without any access rights, sharing everything (so it never
 // stops another program renaming or deleting the file), and reads its
 // identity. It is the same open os.SameFile does. A file that cannot be
-// opened has no identity.
+// opened has no identity. A long path is opened through longPath.
 func idOf(path string, _ fs.FileInfo) fileID {
-	p, err := syscall.UTF16PtrFromString(path)
+	p, err := syscall.UTF16PtrFromString(longPath(path))
 	if err != nil {
 		return fileID{}
 	}

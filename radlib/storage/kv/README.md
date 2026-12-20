@@ -500,7 +500,7 @@ Check verifies the whole file: every page's checksum, key order, that each page 
 func (db *DB) Close() error
 ```
 
-Close waits for an open write transaction to end, then closes the file. It does not wait for read transactions. After Close, every call on the DB or on its transactions, buckets and cursors that reads or changes data returns ErrClosed (Rollback too, though it still ends the transaction), as does a second Close. A read running in another goroutine when Close is called either completes normally or returns ErrClosed.
+Close waits for an open write transaction to end, then closes the file. It does not wait for read transactions, only for a read of the file one of them has in progress \(a page, or a backup's chunk of 64 pages\). After Close, every call on the DB or on its transactions, buckets and cursors that reads or changes data returns ErrClosed (Rollback too, though it still ends the transaction), as does a second Close. A read running in another goroutine when Close is called either completes normally or returns ErrClosed.
 
 <a name="DB.CompactTo"></a>
 ### func (\*DB) CompactTo

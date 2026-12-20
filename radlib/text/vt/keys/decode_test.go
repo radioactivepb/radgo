@@ -244,3 +244,24 @@ func TestDecodeDiscardEnds(t *testing.T) {
 		t.Errorf("sequence after a dropped OSC: %+v", got)
 	}
 }
+
+func TestDecodeDiscardEsc(t *testing.T) {
+	var got []Input
+	emit := func(in Input) { got = append(got, in) }
+	var d Decoder
+	d.Feed([]byte("\x1b[" + strings.Repeat(";", 300)), emit)
+	d.Flush(emit)
+	d.Feed([]byte("\x1b[A"), emit)
+	if !reflect.DeepEqual(got, []Input{{Key: KeyUp}}) {
+		t.Errorf("Up after a dropped CSI: %+v", got)
+	}
+	got = nil
+	var d2 Decoder
+	d2.Feed([]byte("\x1b]52;c;"+strings.Repeat("A", 300)+"\x1b"), emit)
+	d2.Flush(emit)
+	d2.Flush(emit)
+	d2.Feed([]byte("x"), emit)
+	if !reflect.DeepEqual(got, []Input{{Key: KeyEsc}, {Rune: 'x'}}) || d2.Pending() {
+		t.Errorf("Esc during a dropped OSC: %+v", got)
+	}
+}

@@ -56,7 +56,9 @@ const (
 // OSC, DCS or APC longer than MaxInputSequence (such as a large OSC 52
 // clipboard reply) is dropped up to its BEL or ST, or up to the next
 // ESC, even across quiet gaps, so none of it is read as typing; keys
-// that send no ESC typed before its end are dropped with it.
+// that send no ESC typed before its end are dropped with it. An ESC
+// alone in that state is the Esc key after a second quiet gap. An
+// over-long CSI is dropped up to its final byte, the next ESC or a gap.
 //
 // The zero value is ready to use. A Decoder is not safe for concurrent
 // use.
@@ -71,6 +73,7 @@ type Decoder struct {
 	truncated bool
 	discard   bool // dropping an over-long CSI up to its final byte
 	discardS  bool // dropping an over-long OSC, DCS or APC up to BEL or ST
+	heldESC   bool // a Flush has seen a lone ESC while discardS
 }
 
 // Pending reports whether an incomplete sequence, character or paste is
@@ -79,6 +82,7 @@ func (d *Decoder) Pending() bool { return len(d.buf) > 0 || d.inPaste || d.disca
 
 // Feed decodes p, calling emit for each complete input.
 func (d *Decoder) Feed(p []byte, emit func(Input)) {
+	d.heldESC = false
 	if len(d.buf) > 0 {
 		p = append(d.buf, p...)
 		d.buf = nil
@@ -101,8 +105,17 @@ func (d *Decoder) Flush(emit func(Input)) {
 	if d.inPaste {
 		return // d.buf may hold the start of the end marker
 	}
+	d.discard = false // a quiet gap ends a dropped over-long CSI
 	if d.discardS && len(d.buf) == 1 {
-		return // maybe the first half of the ST that ends a dropped reply
+		// Maybe the first half of the ST that ends a dropped reply: wait
+		// one more gap, then take it as the Esc key.
+		if !d.heldESC {
+			d.heldESC = true
+			return
+		}
+		d.discardS, d.heldESC, d.buf = false, false, nil
+		emit(Input{Key: KeyEsc})
+		return
 	}
 	p := d.buf
 	d.buf = nil
@@ -154,7 +167,13 @@ func (d *Decoder) step(p []byte, emit func(Input), final bool) int {
 	}
 	if d.discard {
 		for i, c := range p {
-			if c >= 0x40 && c <= 0x7e {
+			switch {
+			case c == 0x1b && i == 0:
+				d.discard = false
+				return d.escape(p, emit, final) // a new sequence
+			case c == 0x1b:
+				return i
+			case c >= 0x40 && c <= 0x7e:
 				d.discard = false
 				return i + 1
 			}

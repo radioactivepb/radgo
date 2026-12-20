@@ -317,8 +317,11 @@ func main() {
 		panic(err)
 	}
 
+	// The new version has another size: the polling backend (Windows)
+	// misses a change that keeps both size and modification time, and
+	// both writes can fall within one tick of the file system clock.
 	tmp := filepath.Join(dir, ".note.md.swp")
-	os.WriteFile(tmp, []byte("v2"), 0o644)
+	os.WriteFile(tmp, []byte("version 2"), 0o644)
 	os.Rename(tmp, note)
 	next(w, dir)
 }

@@ -151,7 +151,7 @@ func TestLoadXDGConfigHome(t *testing.T) {
 func TestLoadEnvFile(t *testing.T) {
 	fsys := fstest.MapFS{
 		"cfg/fonts.conf":  conf(`<include>extra.conf</include>`),
-		"cfg/extra.conf":  conf(`<dir>/e</dir>`),
+		"cfg/extra.conf":  rconf(`<dir>/e</dir>`),
 		"other/main.conf": rconf(`<dir>/o</dir>`),
 	}
 	c, err := Load(&Options{FS: fsys, Getenv: env(map[string]string{"FONTCONFIG_PATH": root + "/cfg"})})

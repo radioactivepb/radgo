@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // backupDump returns every bucket's contents and sequence.
@@ -464,7 +465,14 @@ func TestBackupConcurrentWriters(t *testing.T) {
 		}(int64(w))
 	}
 	dir := t.TempDir()
+	lastTx := db.Stats().TxID
 	for i := 0; i < rounds; i++ {
+		// Wait for a writer to commit since the last copy, so the copies
+		// really run alongside writes even on a slow or busy runner, where
+		// the copies could otherwise all finish first (radgo #53).
+		for deadline := time.Now().Add(10 * time.Second); db.Stats().TxID == lastTx && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
 		var err error
 		path := filepath.Join(dir, fmt.Sprintf("copy%d.db", i))
 		if i%2 == 0 {
@@ -476,7 +484,7 @@ func TestBackupConcurrentWriters(t *testing.T) {
 			stop.Store(true)
 			t.Fatal(err)
 		}
-		_ = db.Stats()
+		lastTx = db.Stats().TxID
 	}
 	stop.Store(true)
 	wg.Wait()

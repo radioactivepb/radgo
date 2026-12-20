@@ -1735,8 +1735,8 @@ func (c *CodeEditor) Event(e Event) bool {
 	}
 	scrolled := c.s.off
 	used := c.event(e)
-	if c.s.off != scrolled {
-		c.closeInfos(false)
+	if _, ok := e.(*PointerEvent); ok && c.s.off != scrolled {
+		c.closeInfos(false) // the user scrolled (typing that scrolls keeps them)
 	}
 	c.selMoved()
 	c.checkCompletions()
@@ -1759,6 +1759,10 @@ func (c *CodeEditor) event(e Event) bool {
 		}
 		if e.Kind == PointerScroll || c.Theme() == nil {
 			return false
+		}
+		if e.Kind == PointerDown && e.Button == window.ButtonLeft && e.Clicks <= 1 && c.OnTextClick != nil &&
+			e.Pos.X >= c.gutterW() && c.OnTextClick(c.offsetAt(e.Pos), e.Mods) {
+			return true // consumed: the caret and the view stay
 		}
 		if c.pointer(e) {
 			if e.Kind != PointerUp {
@@ -1958,9 +1962,6 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 			return e.Button == window.ButtonMiddle
 		}
 		i := at()
-		if c.OnTextClick != nil && e.Clicks <= 1 && c.OnTextClick(i, e.Mods) {
-			return true
-		}
 		switch {
 		case e.Clicks == 2:
 			a, b := c.wordAt(i)

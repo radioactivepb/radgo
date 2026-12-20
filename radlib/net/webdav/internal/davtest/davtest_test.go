@@ -168,6 +168,11 @@ func TestLockCoverage(t *testing.T) {
 	if r := do(t, s, "COPY", "/files/d/", "", "Destination", "/files/"); r.StatusCode != 403 {
 		t.Errorf("copy onto ancestor %d", r.StatusCode)
 	}
+	s.Put("/files/ro.txt", []byte("r"), "")
+	s.SetReadOnly("/files/ro.txt", true)
+	if r := do(t, s, "DELETE", "/files/ro.txt", "", "If", "(<"+strings.Trim(r.Header.Get("Lock-Token"), "<>")+">)"); r.StatusCode != 403 {
+		t.Errorf("delete read-only %d", r.StatusCode)
+	}
 	s.SetReadOnly("/calendars/me/", true)
 	if r := do(t, s, "MKCALENDAR", "/calendars/me/x/", ""); r.StatusCode != 403 {
 		t.Errorf("mkcalendar in read-only %d", r.StatusCode)

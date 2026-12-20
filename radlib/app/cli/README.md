@@ -42,13 +42,17 @@ With [Options](<#Options>).EnvPrefix "MYAPP", a flag named output\-dir that is n
 
 Exit codes from Main: 0 on success and for help, 1 for an error from Exec, 2 for a usage error, 130 when the program was interrupted (SIGINT, Ctrl\+C), on every system.
 
+### Shell completion
+
+[Script](<#Script>) writes a completion script for bash, zsh, fish or PowerShell, and [CompletionCommand](<#CompletionCommand>) is a ready "completion \<shell\>" command that prints it. The scripts call the program back on each Tab as "\<name\> \_\_complete \<words...\> \<current word\>", which [Run](<#Run>) answers from the tree through [Complete](<#Complete>): command names, flag names, flag values from a value's [Completer](<#Completer>) (such as [Choice](<#Choice>)), and positional arguments from [Command](<#Command>).Complete. Exec is never run for completion.
+
 ### REPLs
 
 [Split](<#Split>) cuts a line into words with shell\-like quoting, so a loop of line reading, Split and Run gives a REPL on the same tree the program uses for os.Args.
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#16). Shell completion is not written yet. Help output may change.
+Experimental: new in 0.3 (radgo \#16). The completion scripts were run on Linux with bash 5.2, zsh 5.9 (with stub completion functions), fish 3.7 and PowerShell 7.4; bash 3.2, Windows PowerShell 5.1 and the shells on macOS and Windows are untested. Help output may change.
 
 <details><summary>Example</summary>
 <p>
@@ -111,15 +115,29 @@ build [./cmd] to file verbose: true
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func Complete(ctx context.Context, root \*Command, args []string, opt \*Options) ([]Completion, Directive)](<#Complete>)
 - [func ExactArgs(n int) func([]string) error](<#ExactArgs>)
 - [func Help(w io.Writer, cmd \*Command, opt \*Options) error](<#Help>)
 - [func Main(root \*Command, opt \*Options)](<#Main>)
 - [func NoArgs(args []string) error](<#NoArgs>)
 - [func RangeArgs(min, max int) func([]string) error](<#RangeArgs>)
 - [func Run(ctx context.Context, root \*Command, args []string, opt \*Options) error](<#Run>)
+- [func Script(w io.Writer, sh Shell, name string) error](<#Script>)
 - [func Split(line string) ([]string, error)](<#Split>)
+- [type Choice](<#Choice>)
+  - [func NewChoice(def string, choices ...string) \*Choice](<#NewChoice>)
+  - [func (c \*Choice) Choices() []string](<#Choice.Choices>)
+  - [func (c \*Choice) Complete(prefix string) []Completion](<#Choice.Complete>)
+  - [func (c \*Choice) Get() any](<#Choice.Get>)
+  - [func (c \*Choice) Set(s string) error](<#Choice.Set>)
+  - [func (c \*Choice) String() string](<#Choice.String>)
 - [type Command](<#Command>)
+  - [func CompletionCommand() \*Command](<#CompletionCommand>)
+- [type Completer](<#Completer>)
+- [type Completion](<#Completion>)
+- [type Directive](<#Directive>)
 - [type Options](<#Options>)
+- [type Shell](<#Shell>)
 - [type Syntax](<#Syntax>)
 - [type UsageError](<#UsageError>)
   - [func (e \*UsageError) Error() string](<#UsageError.Error>)
@@ -150,6 +168,15 @@ var (
     ErrTooManyWords = errors.New("cli: too many words")
 )
 ```
+
+<a name="Complete"></a>
+## func Complete
+
+```go
+func Complete(ctx context.Context, root *Command, args []string, opt *Options) ([]Completion, Directive)
+```
+
+Complete returns the candidates for the last word of args, which is the word being completed ("" for a new word); the words before it are the arguments typed so far, without the program name. It follows the tree as Run does, with the same flag syntax, but sets no flag and runs no Exec: flag values come from a value's [Completer](<#Completer>) and positional arguments from the command's Complete function. Candidates holding a newline or a tab are left out.
 
 <a name="ExactArgs"></a>
 ## func ExactArgs
@@ -203,7 +230,18 @@ RangeArgs accepts min to max positional arguments; max \< 0 means no upper limit
 func Run(ctx context.Context, root *Command, args []string, opt *Options) error
 ```
 
-Run runs the command of root's tree that args name. args do not include the program name. It returns Exec's error, [flag.ErrHelp](<https://pkg.go.dev/flag/#ErrHelp>) after printing help, or a [\\\*UsageError](<#UsageError>) after printing it. See the package doc for what Run changes in the flag sets.
+Run runs the command of root's tree that args name. args do not include the program name. When args[0] is "\_\_complete" it answers a completion script instead (see [Script](<#Script>)). It returns Exec's error, [flag.ErrHelp](<https://pkg.go.dev/flag/#ErrHelp>) after printing help, or a [\\\*UsageError](<#UsageError>) after printing it. See the package doc for what Run changes in the flag sets.
+
+<a name="Script"></a>
+## func Script
+
+```go
+func Script(w io.Writer, sh Shell, name string) error
+```
+
+Script writes the completion script for the program called name to w. The script calls the program back as "name \_\_complete \<words\>" on each Tab ([Run](<#Run>) answers it) and reads the candidates into arrays: it never evaluates them, so a candidate or file name such as \$(rm \-rf \~) is only text. name must match [A\-Za\-z0\-9.\_\+\-]\+.
+
+What each shell honours: bash 3.2 and later (macOS /bin/bash) lists candidates and falls back to file names; NoSpace and NoFiles need bash 4 (compopt). zsh shows descriptions and honours every directive. fish shows descriptions; it decides spaces itself. PowerShell 5.1 and 7 register both name and name.exe; with no candidates PowerShell offers paths, whatever the directive. Words are passed to the program as the shell holds them: bash passes quotes as typed.
 
 <a name="Split"></a>
 ## func Split
@@ -246,6 +284,71 @@ true
 </p>
 </details>
 
+<a name="Choice"></a>
+## type Choice
+
+Choice is a flag.Value that accepts one of a fixed set of strings, and completes them. Use it with FlagSet.Var.
+
+```go
+type Choice struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewChoice"></a>
+### func NewChoice
+
+```go
+func NewChoice(def string, choices ...string) *Choice
+```
+
+NewChoice returns a Choice set to def that accepts choices.
+
+<a name="Choice.Choices"></a>
+### func (\*Choice) Choices
+
+```go
+func (c *Choice) Choices() []string
+```
+
+Choices returns the accepted values.
+
+<a name="Choice.Complete"></a>
+### func (\*Choice) Complete
+
+```go
+func (c *Choice) Complete(prefix string) []Completion
+```
+
+Complete returns the choices that start with prefix.
+
+<a name="Choice.Get"></a>
+### func (\*Choice) Get
+
+```go
+func (c *Choice) Get() any
+```
+
+Get returns the value as a string.
+
+<a name="Choice.Set"></a>
+### func (\*Choice) Set
+
+```go
+func (c *Choice) Set(s string) error
+```
+
+Set sets the value, or returns an error naming the choices.
+
+<a name="Choice.String"></a>
+### func (\*Choice) String
+
+```go
+func (c *Choice) String() string
+```
+
+String returns the value.
+
 <a name="Command"></a>
 ## type Command
 
@@ -280,9 +383,70 @@ type Command struct {
     // Exec runs the command with its positional arguments. A command
     // without Exec needs a subcommand.
     Exec func(ctx context.Context, args []string) error
+    // Complete returns candidates for the positional argument being
+    // typed, given the positional arguments before it and the prefix
+    // typed so far. nil offers file names. It must not have side effects:
+    // the shell calls it on every Tab.
+    Complete func(ctx context.Context, args []string, prefix string) ([]Completion, Directive)
     // Hidden leaves the command out of help and suggestions.
     Hidden bool
 }
+```
+
+<a name="CompletionCommand"></a>
+### func CompletionCommand
+
+```go
+func CompletionCommand() *Command
+```
+
+CompletionCommand returns a "completion" command that prints the script for the shell given as its argument. Add it to the root's Commands.
+
+<a name="Completer"></a>
+## type Completer
+
+Completer is an optional interface of a flag.Value: Complete returns the values that start with prefix. A flag whose value has it gets those candidates and no file names.
+
+```go
+type Completer interface {
+    Complete(prefix string) []Completion
+}
+```
+
+<a name="Completion"></a>
+## type Completion
+
+Completion is one candidate for the word being completed.
+
+```go
+type Completion struct {
+    Value       string
+    Description string // one line; may be empty
+}
+```
+
+<a name="Directive"></a>
+## type Directive
+
+Directive tells the shell what to do besides offering the candidates.
+
+```go
+type Directive uint
+```
+
+<a name="NoSpace"></a>
+
+```go
+const (
+    // NoSpace: do not add a space after the completed word.
+    NoSpace Directive = 1 << iota
+    // NoFiles: do not offer file names when there are no candidates.
+    NoFiles
+    // FilesOnly: offer file names instead of candidates.
+    FilesOnly
+    // DirsOnly: offer directory names instead of candidates.
+    DirsOnly
+)
 ```
 
 <a name="Options"></a>
@@ -309,6 +473,26 @@ type Options struct {
     // Getenv reads environment variables; nil means os.Getenv.
     Getenv func(string) string
 }
+```
+
+<a name="Shell"></a>
+## type Shell
+
+Shell names a shell that [Script](<#Script>) writes completion for.
+
+```go
+type Shell string
+```
+
+<a name="Bash"></a>The shells Script supports.
+
+```go
+const (
+    Bash       Shell = "bash"
+    Zsh        Shell = "zsh"
+    Fish       Shell = "fish"
+    PowerShell Shell = "powershell"
+)
 ```
 
 <a name="Syntax"></a>

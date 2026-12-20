@@ -17,7 +17,7 @@ Linux)
 	sudo apt-get update -qq || warn "apt-get update failed"
 	pkgs=(7zip xz-utils zstd lz4 bzip2 poppler-utils pandoc libimage-exiftool-perl ffmpeg
 		mkvtoolnix minisign bsdiff openssl squashfs-tools desktop-file-utils xdg-utils
-		libsecret-tools dbus appstream ncurses-bin python3)
+		libsecret-tools dbus appstream ncurses-bin python3 zsh fish)
 	for p in "${pkgs[@]}"; do
 		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$p" >/dev/null 2>&1 || warn "apt-get install $p failed"
 	done
@@ -26,6 +26,9 @@ Linux)
 	if command -v 7zz >/dev/null && { ! command -v 7z >/dev/null || 7z 2>&1 | head -3 | grep -q p7zip; }; then
 		sudo ln -sf "$(command -v 7zz)" /usr/local/bin/7z
 	fi
+	# app/cli's completion script tests (bash, zsh, fish, pwsh) run only
+	# with RADGO_SHELL_TESTS=1, and skip a shell that is missing.
+	[ -n "${GITHUB_ENV:-}" ] && echo "RADGO_SHELL_TESTS=1" >>"$GITHUB_ENV"
 	if [ "$(uname -m)" = x86_64 ]; then
 		sudo dpkg --add-architecture i386 && sudo apt-get update -qq &&
 			sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libc6:i386 >/dev/null 2>&1 ||
@@ -38,6 +41,8 @@ Darwin)
 	# it holds even if the workflow's step timeout ends the installs.
 	echo "$(brew --prefix openssl@3)/bin" >>"$GITHUB_PATH"
 	echo "$(brew --prefix bzip2)/bin" >>"$GITHUB_PATH"
+	# app/cli's completion script tests: zsh and /bin/bash 3.2 are there.
+	echo "RADGO_SHELL_TESTS=1" >>"$GITHUB_ENV"
 	# Each formula gets brew_limit seconds. Without a bottle for the
 	# runner (Intel Macs), brew builds from source; on macos-15-intel that
 	# ran past the job's 60 minutes (Dec 20). On timeout the whole process

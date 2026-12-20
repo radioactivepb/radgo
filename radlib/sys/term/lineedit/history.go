@@ -14,6 +14,10 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
 
+// trimInPlace rewrites the history file in place: Windows will not
+// replace a file this program holds open. A variable for tests.
+var trimInPlace = runtime.GOOS == "windows"
+
 // DefaultMaxHistory is the number of entries kept when
 // HistoryOptions.Max is 0.
 const DefaultMaxHistory = 1000
@@ -270,7 +274,7 @@ func (h *History) appendLocked(f *os.File, line string) error {
 		b.WriteString(encodeHistory(e))
 		b.WriteByte('\n')
 	}
-	if runtime.GOOS == "windows" {
+	if trimInPlace {
 		// Windows will not replace a file this program holds open (and
 		// locked), so rewrite it in place, still under the lock.
 		// Write first, then cut the old tail: a crash in between loses

@@ -10,8 +10,6 @@ import (
 // handle answers the server's requests and notifications. The connection
 // runs it for one message at a time, in arrival order.
 func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) {
-	c.dispatching.Add(1)
-	defer c.dispatching.Add(-1)
 	switch req.Method {
 	case "textDocument/publishDiagnostics":
 		c.publishDiagnostics(req.Params)

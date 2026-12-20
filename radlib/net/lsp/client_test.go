@@ -32,7 +32,8 @@ func TestMain(m *testing.M) {
 func helperServer(mode string) {
 	s := fakeserver.New(stdrw{}, testCaps)
 	s.OnExit = func() { os.Exit(0) }
-	s.Handle("crash", func(context.Context, json.RawMessage) (any, error) {
+	s.Handle("crash", func(ctx context.Context, _ json.RawMessage) (any, error) {
+		s.Conn.Notify(ctx, "window/showMessage", Message{Type: MessageError, Message: "dying"})
 		fmt.Fprintln(os.Stderr, "fake server: crashing as asked")
 		os.Exit(3)
 		return nil, nil
@@ -438,7 +439,8 @@ func TestStartCrash(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts processes")
 	}
-	c, err := Start(testCtx(t), helperCmd("plain"), nil)
+	last := make(chan string, 1)
+	c, err := Start(testCtx(t), helperCmd("plain"), &Options{OnMessage: func(m Message) { last <- m.Message }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,6 +453,14 @@ func TestStartCrash(t *testing.T) {
 	var ee *ExitError
 	if !errors.As(c.Err(), &ee) || ee.Code != 3 || !strings.Contains(string(ee.Stderr), "crashing as asked") {
 		t.Fatalf("Err = %#v", c.Err())
+	}
+	select {
+	case m := <-last:
+		if m != "dying" {
+			t.Errorf("last message %q", m)
+		}
+	default:
+		t.Error("the message written before the exit was lost")
 	}
 	if err := c.Close(); err != nil {
 		t.Error(err)

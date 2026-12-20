@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/net/mailsubmit"
 
 Package mailsubmit is an SMTP client for message submission (RFC 6409): it connects to a mail provider on port 587 (STARTTLS, RFC 3207) or 465 (implicit TLS, RFC 8314), authenticates with SASL (RFC 4954) through auth/sasl, and sends messages. It is for apps that send mail through an account, such as a "Send feedback" button or a crash report; it is not for delivery to recipients' own servers on port 25.
 
-[Dial](<#Dial>) connects, sets up TLS and logs in; the [Client](<#Client>) it returns sends any number of messages with [Client.Send](<#Client.Send>), which takes the envelope and the raw message:
+[Dial](<#Dial>) connects, sets up TLS and logs in; the [Client](<#Client>) it returns sends any number of messages. [Client.SendMessage](<#Client.SendMessage>) sends a message built with net/mailmsg to its envelope (Bcc included), and [SendMail](<#SendMail>) does Dial, SendMessage and Quit in one call. [Client.Send](<#Client.Send>) takes the envelope and a raw message:
 
 ```
 c, err := mailsubmit.Dial(ctx, "smtp.example.com", &mailsubmit.Options{
@@ -41,7 +41,7 @@ The EHLO name is "localhost" by default, so the machine's name and address are n
 
 ### Status
 
-Experimental: new in 0.3. Tested against an in\-process fake server only; the real\-server checks (STARTTLS and implicit TLS with a password account) are on the 0.3 smoke list. XOAUTH2 and OAUTHBEARER have not been tested against a real server.
+Experimental: new in 0.3. Tested against an in\-process fake server only; the real\-server checks (STARTTLS and implicit TLS with a password account, run with the internal/mailsmoke tool) are on the 0.3 smoke list. XOAUTH2 and OAUTHBEARER have not been tested against a real server.
 
 <details><summary>Example</summary>
 <p>
@@ -94,6 +94,7 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func SendMail(ctx context.Context, addr string, opt \*Options, m \*mailmsg.Message) error](<#SendMail>)
 - [type Client](<#Client>)
   - [func Dial(ctx context.Context, addr string, opt \*Options) (\*Client, error)](<#Dial>)
   - [func (c \*Client) Close() error](<#Client.Close>)
@@ -103,6 +104,7 @@ func main() {
   - [func (c \*Client) Quit(ctx context.Context) error](<#Client.Quit>)
   - [func (c \*Client) Reset(ctx context.Context) error](<#Client.Reset>)
   - [func (c \*Client) Send(ctx context.Context, from string, to []string, msg io.Reader, opt \*SendOptions) error](<#Client.Send>)
+  - [func (c \*Client) SendMessage(ctx context.Context, m \*mailmsg.Message) error](<#Client.SendMessage>)
   - [func (c \*Client) TLSConnectionState() (tls.ConnectionState, bool)](<#Client.TLSConnectionState>)
 - [type Options](<#Options>)
 - [type RecipientError](<#RecipientError>)
@@ -177,6 +179,59 @@ var (
     ErrClosed = errors.New("mailsubmit: client closed")
 )
 ```
+
+<a name="SendMail"></a>
+## func SendMail
+
+```go
+func SendMail(ctx context.Context, addr string, opt *Options, m *mailmsg.Message) error
+```
+
+SendMail dials addr with opt, sends m with SendMessage and quits: the one\-call path for a "Send feedback" button. ctx bounds all of it. The connection is closed whatever happens; an error from QUIT after the message was accepted is returned only when nothing else failed.
+
+<details><summary>Example</summary>
+<p>
+
+Send a feedback message with a crash report attached, in one call.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"net/mail"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/net/mailmsg"
+	"git.radon.win/radon/radgo/radlib/net/mailsubmit"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	report := []byte("panic: runtime error: index out of range\n...") // e.g. from app/crash
+	m := &mailmsg.Message{
+		From:    &mail.Address{Name: "Notes app", Address: "me@example.com"},
+		To:      []*mail.Address{{Address: "feedback@example.org"}},
+		Subject: "Crash report",
+		Text:    "The app crashed while saving. The report is attached.",
+		Attachments: []*mailmsg.Part{
+			{Filename: "crash.txt", ContentType: "text/plain; charset=utf-8", Data: report},
+		},
+	}
+	err := mailsubmit.SendMail(ctx, "smtp.example.com:465", &mailsubmit.Options{
+		Credentials: &sasl.Credentials{Username: "me@example.com", Password: "app password"},
+	}, m)
+	if err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Client"></a>
 ## type Client
@@ -268,6 +323,17 @@ The message's line ends are made CRLF (a bare LF or CR becomes CRLF, so no line 
 Addresses with a control character, space, '\<' or '\>', and a non\-ASCII local part without opt.UTF8, fail with ErrInvalidArg before anything is sent.
 
 msg is read on the calling goroutine. ctx and Close stop a Send that waits on the network, but not one blocked in msg's Read: give a reader that returns when ctx ends.
+
+<a name="Client.SendMessage"></a>
+### func (\*Client) SendMessage
+
+```go
+func (c *Client) SendMessage(ctx context.Context, m *mailmsg.Message) error
+```
+
+SendMessage sends m to the addresses of its envelope (To, Cc and Bcc; see mailmsg.Message.Envelope), from its Sender or From, with SMTPUTF8 when m.NeedsSMTPUTF8 reports it. The message is written straight into the data as m.WriteTo makes it, without a copy in memory.
+
+An m that WriteTo refuses (a mailmsg error such as mailmsg.ErrInvalidHeader) fails before anything is sent, and the Client stays usable. A part's Open or Read error comes during the data, so it closes the connection as any error reading the message does (see Send). Otherwise errors are those of Send; a server without SMTPUTF8 for a message that needs it gives ErrUTF8Unsupported.
 
 <a name="Client.TLSConnectionState"></a>
 ### func (\*Client) TLSConnectionState

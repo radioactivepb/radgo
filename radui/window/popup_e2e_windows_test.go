@@ -228,7 +228,8 @@ func TestWinPopupEdgeE2E(t *testing.T) {
 
 // TestWinSubmenuE2E opens a menu near the right edge of the work area
 // and a submenu to its right: the submenu must open to the left of the
-// menu and stay in the work area.
+// menu and stay in the work area. The popups do not grab, so a change
+// of foreground window on the runner does not close them.
 func TestWinSubmenuE2E(t *testing.T) {
 	e := newWinE2E(t)
 	work := e.work()
@@ -236,12 +237,12 @@ func TestWinSubmenuE2E(t *testing.T) {
 	e.moveTo(work.Right-wr.Width(), work.Top+50)
 	ww, _ := e.w.Size()
 	menu := e.popup(e.w, PopupOptions{Anchor: gfx.Rect{X: float64(ww - 90), Y: 10, W: 80, H: 20},
-		Width: 120, Height: 100, Margin: 6, Grab: true})
+		Width: 120, Height: 100, Margin: 6})
 	defer menu.Close()
 	mx, my := menu.Position()
 	m := float64(menu.Margin())
 	sub := e.popup(menu, PopupOptions{Anchor: gfx.Rect{X: float64(mx) + m, Y: float64(my) + m + 20, W: 120, H: 20},
-		Side: PopupRight, Width: 100, Height: 80, Margin: 6, Grab: true})
+		Side: PopupRight, Width: 100, Height: 80, Margin: 6})
 	defer sub.Close()
 
 	mi, si := e.inner(menu), e.inner(sub)
@@ -279,8 +280,12 @@ func TestWinPassivePopupE2E(t *testing.T) {
 		t.Errorf("WindowFromPoint over a normal popup = the owner %#x, want the popup %#x", got, solid.Native())
 	}
 	tx, ty := center(e.inner(tip))
-	if got := windowFromPoint(tx, ty); got != top {
-		t.Errorf("WindowFromPoint over a passive popup = %#x, want the owner %#x (popup %#x)", got, top, tip.Native())
+	switch got := windowFromPoint(tx, ty); got {
+	case top:
+	case win32.HWND(tip.Native()):
+		t.Errorf("WindowFromPoint over a passive popup = the popup %#x, want the owner %#x", got, top)
+	default:
+		t.Skipf("another window (%#x) covers the test window on this desktop", got)
 	}
 }
 

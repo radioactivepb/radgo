@@ -6,8 +6,10 @@
 // report; it is not for delivery to recipients' own servers on port 25.
 //
 // [Dial] connects, sets up TLS and logs in; the [Client] it returns
-// sends any number of messages with [Client.Send], which takes the
-// envelope and the raw message:
+// sends any number of messages. [Client.SendMessage] sends a message
+// built with net/mailmsg to its envelope (Bcc included), and [SendMail]
+// does Dial, SendMessage and Quit in one call. [Client.Send] takes the
+// envelope and a raw message:
 //
 //	c, err := mailsubmit.Dial(ctx, "smtp.example.com", &mailsubmit.Options{
 //		Credentials: &sasl.Credentials{Username: "me@example.com", Password: pw},
@@ -69,6 +71,7 @@
 //
 // Experimental: new in 0.3. Tested against an in-process fake server
 // only; the real-server checks (STARTTLS and implicit TLS with a
-// password account) are on the 0.3 smoke list. XOAUTH2 and OAUTHBEARER
+// password account, run with the internal/mailsmoke tool) are on the
+// 0.3 smoke list. XOAUTH2 and OAUTHBEARER
 // have not been tested against a real server.
 package mailsubmit

@@ -37,6 +37,12 @@
 // widget. A sampler on another goroutine hands values over with
 // widget.Root.Post.
 //
+// A chart watches its series while it has a Root. A Root that is never
+// taken down, such as the one widget/pdfexport lays the content out in,
+// keeps such a chart, and repaints it, for as long as the series lives.
+// To export charts over live data, draw them over copies of the series
+// (SetPoints).
+//
 // # Words
 //
 // The few words charts make up themselves (the spoken summary, the

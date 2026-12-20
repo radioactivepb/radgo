@@ -3,7 +3,7 @@
 // goroutine count (sampled once a second, the last 60 seconds), a row
 // of sparklines of the same series, a weekly bar chart, a gauge driven
 // by a slider, and a donut. A switch flips light and dark, and Export
-// PDF writes the dashboard to a PDF file in the temporary directory
+// PDF writes the dashboard to a new PDF file in the temporary directory
 // through widget/pdfexport.
 //
 //	go run ./radui/examples/charts
@@ -15,7 +15,6 @@ import (
 	"context"
 	"log"
 	"os"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -127,6 +126,27 @@ func newData() *data {
 	}
 }
 
+// snapshot returns a copy of d with the series as they are now. The
+// PDF export draws charts over it: a chart watches its series for as
+// long as it has a Root, and the Root pdfexport makes is never taken
+// down, so charts over the live series would stay in memory and be
+// repainted at every sample.
+func (d *data) snapshot() *data {
+	c := newData()
+	c.load = d.load
+	for _, p := range [][2]*chart.Series{{d.heap, c.heap}, {d.routines, c.routines}, {d.gcs, c.gcs}} {
+		n := p[0].Len()
+		xs, ys := make([]float64, n), make([]float64, n)
+		for i := range n {
+			xs[i], ys[i] = p[0].At(i)
+		}
+		if err := p[1].SetPoints(xs, ys); err != nil {
+			panic(err) // the live series are in order
+		}
+	}
+	return c
+}
+
 func main() {
 	d := newData()
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
@@ -142,10 +162,11 @@ func main() {
 			r.SetTheme(r.Theme().WithScheme(s))
 		})
 		export := widget.NewButton("Export PDF", func() {
-			path := filepath.Join(os.TempDir(), "radgo-charts.pdf")
-			f, err := os.Create(path)
+			f, err := os.CreateTemp("", "radgo-charts-*.pdf")
+			path := ""
 			if err == nil {
-				err = pdfexport.Write(f, dashboard(d, false), &pdfexport.Options{
+				path = f.Name()
+				err = pdfexport.Write(f, dashboard(d.snapshot(), false), &pdfexport.Options{
 					Theme: r.Theme().WithScheme(widget.Light),
 					Info:  pdf.Info{Title: "radgo charts"},
 				})

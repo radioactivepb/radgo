@@ -262,7 +262,7 @@ func (s *rootSet) rootOf(w *window.Window) *Root {
 	}
 	for o := t.Owner(); o != nil; o = o.Owner() {
 		if r := s.byWin[o]; r != nil {
-			if r.dialogRootFor(t) != nil {
+			if r.drivesDialogWindow(t) {
 				return r
 			}
 			return nil // a window the app opened itself

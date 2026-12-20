@@ -299,10 +299,11 @@ func (w *Wizard) enter(i int) {
 	}
 }
 
-// startWork runs the current page's Work, or waits for a Root.
+// startWork runs the current page's Work, or waits for a Root (also
+// while a dialog window measures the wizard: startPending).
 func (w *Wizard) startWork() {
 	r := w.Root()
-	if r == nil {
+	if r == nil || r.sizing() {
 		w.pending = true
 		w.sync()
 		return

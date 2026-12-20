@@ -390,6 +390,20 @@ func TestDialogWindowFeatureReview(t *testing.T) {
 			t.Errorf("the first page's Work after the fallback: busy %v, failed %v, ran to the end %v", w.Busy(), w.failed, worked.Load())
 		}
 	})
+	t.Run("no work when the window cannot open", func(t *testing.T) {
+		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+		f, _ := dialogFactory(errors.New("no window"))
+		r.newDialogHost = f
+		w := NewWizard(WizardPage{Title: "Scan", Content: NewLabel("Scanning"),
+			Work: func(ctx context.Context, report func(TaskProgress)) error { return nil }})
+		d := NewDialog("Import", w)
+		if err := r.ShowDialogWindow(d); err == nil {
+			t.Fatal("ShowDialogWindow did not fail")
+		}
+		if len(r.Tasks()) != 0 {
+			t.Errorf("%d tasks started for a dialog that is not shown", len(r.Tasks()))
+		}
+	})
 	t.Run("dialog shown from a closing dialog stays", func(t *testing.T) {
 		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
 		f, made := dialogFactory(nil)

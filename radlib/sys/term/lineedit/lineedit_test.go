@@ -181,6 +181,75 @@ func TestGraphemes(t *testing.T) {
 	}
 }
 
+// TestQueryCutShort checks that a width model query cut short by ctx is
+// asked again by the next ReadLine: it was marked done before the wait,
+// so the editor kept counting per code point on a terminal that
+// clusters graphemes.
+func TestQueryCutShort(t *testing.T) {
+	s := newSession(t, 40, 6, nil, false)
+	s.tm.DropReplies(func([]byte) bool { return true })
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := s.read(ctx)
+	s.tm.WaitFor(wait, "query sent", func([]string) bool { return strings.Contains(string(s.tm.Raw()), "\x1b[c") })
+	cancel()
+	if r := s.result(ch); !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("first ReadLine: %q, %v", r.line, r.err)
+	}
+	s.tm.DropReplies(nil)
+	ch = s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	family := "\U0001F468\u200D\U0001F469\u200D\U0001F467"
+	s.tm.Type("a" + family + "b")
+	s.tm.WaitText(wait, "b")
+	s.waitCursor(2+1+2+1, -1) // prompt, a, family as one cluster, b
+	s.tm.Type("\r")
+	if r := s.result(ch); r.line != "a"+family+"b" {
+		t.Errorf("second ReadLine: %q, %v", r.line, r.err)
+	}
+}
+
+// TestQueryLateDA checks a query cut short between the terminal's mode
+// 2027 answer and its DA1 answer: the DA1 that comes late, during the
+// next ReadLine's query, must not stand for the answers it has lost.
+func TestQueryLateDA(t *testing.T) {
+	s := newSession(t, 40, 6, nil, false)
+	da := make(chan []byte, 1)
+	s.tm.DropReplies(func(b []byte) bool {
+		if strings.HasSuffix(string(b), "c") {
+			da <- append([]byte(nil), b...)
+			return true
+		}
+		return false
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := s.read(ctx)
+	var late []byte
+	select {
+	case late = <-da:
+	case <-time.After(wait):
+		t.Fatal("no DA1 query")
+	}
+	time.Sleep(50 * time.Millisecond) // the 2027 answer is read
+	cancel()
+	if r := s.result(ch); !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("first ReadLine: %q, %v", r.line, r.err)
+	}
+	// The second query's 2027 answer is lost; the first one's DA1 comes
+	// before the second one's.
+	s.tm.DropReplies(func(b []byte) bool { return strings.HasSuffix(string(b), "$y") })
+	if _, err := s.tm.PTM.Write(late); err != nil {
+		t.Fatal(err)
+	}
+	ch = s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	family := "\U0001F468\u200D\U0001F469\u200D\U0001F467"
+	s.tm.Type("a" + family + "b")
+	s.tm.WaitText(wait, "b")
+	s.waitCursor(2+1+2+1, -1) // prompt, a, family as one cluster, b
+	s.tm.Type("\r")
+	s.result(ch)
+}
+
 func TestWrapAndResize(t *testing.T) {
 	s := newSession(t, 20, 8, nil, false)
 	ch := s.read(context.Background())
@@ -235,11 +304,57 @@ func TestWriterAbove(t *testing.T) {
 	}
 }
 
+// TestWriterPartialLine checks that Writer holds text without a line
+// break until its break, or until ReadLine ends, as progress does.
+func TestWriterPartialLine(t *testing.T) {
+	s := newSession(t, 30, 6, nil, false)
+	ch := s.read(context.Background())
+	s.typeWait("abc", "> abc")
+	w := s.e.Writer()
+	fmt.Fprint(w, "part one, ")
+	fmt.Fprint(w, "part two\n")
+	fmt.Fprint(w, "tail")
+	s.tm.WaitText(wait, "part two")
+	s.tm.Type("\r")
+	if r := s.result(ch); r.line != "abc" {
+		t.Errorf("got %q", r.line)
+	}
+	s.tm.WaitText(wait, "tail")
+	l := s.tm.Lines()
+	if l[0] != "part one, part two" || l[1] != "> abc" || l[2] != "tail" {
+		t.Errorf("screen:\n%s", strings.Join(l, "\n"))
+	}
+}
+
 func TestNeedMore(t *testing.T) {
 	opt := &Options{Prompt: "> ", ContinuationPrompt: ". ", NeedMore: func(s string) bool { return strings.HasSuffix(s, "\\") }}
 	s := newSession(t, 30, 6, opt, false)
 	ch := s.read(context.Background())
 	s.typeWait("a\\\rb", ". b")
+	s.tm.Type("\r")
+	if r := s.result(ch); r.line != "a\\\nb" {
+		t.Errorf("got %q", r.line)
+	}
+}
+
+// TestNeedMoreUsesEditor checks that NeedMore may use Writer and
+// SetPrompt: it once ran with the editor's lock held, and deadlocked.
+func TestNeedMoreUsesEditor(t *testing.T) {
+	var e *Editor
+	opt := &Options{Prompt: "> ", ContinuationPrompt: ". ", NeedMore: func(s string) bool {
+		fmt.Fprintf(e.Writer(), "checking %q\n", s)
+		more := strings.HasSuffix(s, "\\")
+		if more {
+			e.SetPrompt(">> ")
+		}
+		return more
+	}}
+	s := newSession(t, 40, 8, opt, false)
+	e = s.e
+	ch := s.read(context.Background())
+	s.typeWait("a\\\r", `checking "a\\"`)
+	s.typeWait("b", ". b")
+	s.tm.WaitText(wait, ">> a")
 	s.tm.Type("\r")
 	if r := s.result(ch); r.line != "a\\\nb" {
 		t.Errorf("got %q", r.line)

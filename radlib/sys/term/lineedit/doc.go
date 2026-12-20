@@ -57,7 +57,10 @@
 //
 // [Editor.Writer] gives a writer whose output appears above the prompt
 // while ReadLine runs, and goes straight to the output otherwise. Use it
-// for log lines from other goroutines.
+// for log lines from other goroutines. While ReadLine runs it shows
+// whole lines, as [git.radon.win/radon/radgo/radlib/sys/term/progress]
+// does: text without a line break waits for one (or for ReadLine to end,
+// or 4 KiB), so a line written in pieces stays one line.
 //
 // # Width model
 //

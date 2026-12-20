@@ -1,7 +1,6 @@
 package progress
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/sys/term"
 	"git.radon.win/radon/radgo/radlib/sys/term/internal/live"
@@ -39,10 +37,6 @@ const (
 	// Bytes is bytes, shown in KiB, MiB and so on, with a rate.
 	Bytes
 )
-
-// maxPartial is the most Writer text kept while it waits for a line
-// break; more is written as a line.
-const maxPartial = 4096
 
 // sampleGap is the shortest time between two rate samples.
 const sampleGap = 100 * time.Millisecond
@@ -98,8 +92,8 @@ type Display struct {
 	region  *live.Region
 	rows    int // terminal rows; 0 if unknown
 	frame   int
-	drawn   bool   // the region shows rows
-	partial []byte // Writer output after its last line break
+	drawn   bool         // the region shows rows
+	partial live.Partial // Writer output after its last line break
 	closed  bool
 	closing bool // Close runs
 	stop    context.CancelFunc
@@ -257,28 +251,9 @@ func (w displayWriter) Write(p []byte) (int, error) {
 	defer d.mu.Unlock()
 	if d.region != nil && !d.closed {
 		// Only whole lines go above the bars; the rest waits for its
-		// line break, Close, or maxPartial bytes.
+		// line break, Close, or live.MaxPartial bytes.
 		n := len(p)
-		var err error
-		if i := bytes.LastIndexByte(p, '\n'); i >= 0 {
-			line := append(d.partial, p[:i+1]...)
-			d.partial = nil
-			p = p[i+1:]
-			err = d.region.WriteAbove(line)
-		}
-		d.partial = append(d.partial, p...)
-		if len(d.partial) > maxPartial {
-			cut := safeCut(d.partial)
-			if werr := d.region.WriteAbove(d.partial[:cut]); werr != nil {
-				// Drop what could not be written rather than let it grow;
-				// keep the unfinished tail, at most ansi.MaxSequence.
-				err = werr
-			}
-			d.partial = append(d.partial[:0], d.partial[cut:]...)
-		}
-		if len(d.partial) == 0 {
-			d.partial = nil
-		}
+		err := d.partial.Write(d.region, p)
 		return n, err
 	}
 	return d.out.Write(p)
@@ -315,9 +290,8 @@ func (d *Display) Close() error {
 	if d.drawn {
 		err = d.region.Clear()
 	}
-	if d.partial != nil {
-		rows = append([]string{string(d.partial)}, rows...)
-		d.partial = nil
+	if t := d.partial.Take(); t != nil {
+		rows = append([]string{string(t)}, rows...)
 	}
 	if len(rows) > 0 && err == nil {
 		err = d.region.WriteAbove([]byte(strings.Join(rows, "\n")))
@@ -527,40 +501,4 @@ func oneLineSGR(s string) string {
 		b.WriteString("\x1b[m")
 	}
 	return b.String()
-}
-
-// safeCut is where to cut held text so that no rune or escape sequence
-// is split: before an unfinished string sequence (OSC, DCS, APC, PM,
-// SOS), CSI or rune at the end. A sequence longer than ansi.MaxSequence
-// is not one, and is cut anyway.
-func safeCut(p []byte) int {
-	cut := len(p)
-	// The last string sequence start; unfinished if no BEL or ST follows.
-	for k := len(p) - 2; k >= 0 && len(p)-k <= ansi.MaxSequence; k-- {
-		if p[k] == 0x1b && strings.IndexByte("]P_^X", p[k+1]) >= 0 {
-			if bytes.IndexByte(p[k:], 0x07) < 0 && !bytes.Contains(p[k+2:], []byte("\x1b\\")) {
-				cut = k
-			}
-			break
-		}
-	}
-	// A CSI or other sequence at the end: ESC dropped by Strip alone
-	// means it is unfinished.
-	if k := bytes.LastIndexByte(p[:cut], 0x1b); k >= 0 && cut-k <= 64 {
-		tail := string(p[k:cut])
-		if ansi.Strip(tail) == tail[1:] && len(tail) > 1 && strings.IndexByte("]P_^X", tail[1]) < 0 || len(tail) == 1 {
-			cut = k
-		}
-	}
-	rs := cut
-	for rs > 0 && cut-rs < utf8.UTFMax && !utf8.RuneStart(p[rs-1]) {
-		rs--
-	}
-	if rs > 0 && !utf8.FullRune(p[rs-1:cut]) {
-		cut = rs - 1
-	}
-	if cut == 0 {
-		return len(p)
-	}
-	return cut
 }

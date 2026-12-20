@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 	"git.radon.win/radon/radgo/radlib/net/lsp"
@@ -55,7 +56,17 @@ func (f *fake) methods() []string {
 // newFake starts a fake server and a client for it with opt.
 func newFake(t *testing.T, opt *lsp.Options) (*lsp.Client, *fake) {
 	t.Helper()
+	return newFakeConn(t, opt, testCaps, nil)
+}
+
+// newFakeConn is newFake with the server's capabilities, and the
+// client's end of the connection passed through wrap when it is set.
+func newFakeConn(t *testing.T, opt *lsp.Options, caps string, wrap func(net.Conn) net.Conn) (*lsp.Client, *fake) {
+	t.Helper()
 	p1, p2 := net.Pipe()
+	if wrap != nil {
+		p1 = wrap(p1)
+	}
 	f := &fake{h: map[string]func(json.RawMessage) (any, error){}}
 	f.conn = jsonrpc.New(p2, &jsonrpc.Options{MaxConcurrent: 1, CancelMethod: "$/cancelRequest",
 		Handler: jsonrpc.HandlerFunc(func(ctx context.Context, req *jsonrpc.Request) (any, error) {
@@ -67,7 +78,7 @@ func newFake(t *testing.T, opt *lsp.Options) (*lsp.Client, *fake) {
 			case h != nil:
 				return h(req.Params)
 			case req.Method == "initialize":
-				return map[string]any{"capabilities": json.RawMessage(testCaps)}, nil
+				return map[string]any{"capabilities": json.RawMessage(caps)}, nil
 			case req.IsNotification(), req.Method == "shutdown":
 				return nil, nil
 			}
@@ -218,6 +229,105 @@ func TestRenameFormatDefinition(t *testing.T) {
 	until(t, h, "definition", func() bool { s, e := ed.Selection(); return s == 15 && e == 20 || s == 20 && e == 15 })
 }
 
+// gatedConn holds the client's writes while its gate is shut, as a
+// server that is slow to read would.
+type gatedConn struct {
+	net.Conn
+	mu      sync.Mutex
+	gate    chan struct{} // nil: open
+	blocked chan struct{} // gets a value when a write waits
+}
+
+func (g *gatedConn) Write(p []byte) (int, error) {
+	g.mu.Lock()
+	gate := g.gate
+	g.mu.Unlock()
+	if gate != nil {
+		select {
+		case g.blocked <- struct{}{}:
+		default:
+		}
+		<-gate
+	}
+	return g.Conn.Write(p)
+}
+
+func (g *gatedConn) shut() {
+	g.mu.Lock()
+	g.gate = make(chan struct{})
+	g.mu.Unlock()
+}
+
+func (g *gatedConn) open() {
+	g.mu.Lock()
+	close(g.gate)
+	g.gate = nil
+	g.mu.Unlock()
+}
+
+// TestRenameAfterFold checks that Rename takes the symbol at the caret
+// when the client folded queued changes into a newer whole text before
+// the request went out, so its answer's version is newer than the one
+// asked at. The caret was mapped as if it were in that newer text.
+func TestRenameAfterFold(t *testing.T) {
+	ed := widget.NewCodeEditor()
+	ed.SetText("var abc = 1\nvar xyz = abc\n")
+	h := widgettest.New(t, ed, nil)
+	ed.Focus()
+	h.Frame()
+	g := &gatedConn{blocked: make(chan struct{}, 1)}
+	caps := strings.Replace(testCaps, `"change": 2`, `"change": 1`, 1)
+	c, f := newFakeConn(t, nil, caps, func(c net.Conn) net.Conn { g.Conn = c; return g })
+	b, err := Attach(h.Root(), ed, c, testURI, "go", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Detach)
+	f.handle("textDocument/prepareRename", func(json.RawMessage) (any, error) {
+		return map[string]any{"defaultBehavior": true}, nil
+	})
+	renamed := make(chan lsp.Position, 1)
+	f.handle("textDocument/rename", func(p json.RawMessage) (any, error) {
+		var o struct{ Position lsp.Position }
+		json.Unmarshal(p, &o)
+		renamed <- o.Position
+		return map[string]any{"changes": map[lsp.URI]any{}}, nil
+	})
+	buf := ed.Buffer()
+	// Hold the writer in the didChange of one edit; the next edits wait
+	// in the queue and, the server taking whole texts, fold into one.
+	g.shut()
+	buf.InsertString(buf.Len(), "\n")
+	select {
+	case <-g.blocked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the client did not write")
+	}
+	buf.InsertString(buf.Len(), "\n")
+	ed.Select(17, 17)    // in xyz
+	b.Actions()[2].Run() // Rename, asked at this version
+	buf.InsertString(0, "// c\n")
+	g.open()
+	until(t, h, "rename prompt", func() bool { return treeHas(h, "New name") })
+	offered := false
+	for _, n := range h.Tree().Nodes {
+		offered = offered || n.Text != nil && n.Text.Value == "xyz"
+	}
+	if !offered {
+		t.Error("the prompt does not offer xyz")
+	}
+	h.Type("count")
+	h.Press(window.KeyEnter, 0)
+	select {
+	case p := <-renamed:
+		if p != (lsp.Position{Line: 2, Character: 5}) {
+			t.Errorf("rename asked at %+v, want line 2 character 5", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no rename request")
+	}
+}
+
 func TestDetachRestoresHooks(t *testing.T) {
 	ed := widget.NewCodeEditor()
 	called := false
@@ -365,5 +475,24 @@ func TestLocalPathRefusesRemote(t *testing.T) {
 	}
 	if p, err := localPath(lsp.FileURI(filepath.Join(t.TempDir(), "a.go"))); err != nil || p == "" {
 		t.Errorf("local path refused: %v", err)
+	}
+}
+
+// TestCutText checks that long toasts and hover text are cut at a rune
+// start, not inside a UTF-8 character.
+func TestCutText(t *testing.T) {
+	long := strings.Repeat("a", 299) + strings.Repeat("é", 10)
+	if s := firstLine(long); !utf8.ValidString(s) || s != strings.Repeat("a", 299)+"…" {
+		t.Errorf("firstLine: %q", s)
+	}
+	if s := cutText("ab日本", 4); s != "ab…" {
+		t.Errorf("cutText: %q", s)
+	}
+	if s := cutText("ab日本", 8); s != "ab日本" {
+		t.Errorf("cutText, short enough: %q", s)
+	}
+	src := strings.Repeat("x", maxInfoText-1) + "日本"
+	if b := newInfo(src); !utf8.ValidString(b.view.Markdown()) {
+		t.Error("newInfo: text cut inside a character")
 	}
 }

@@ -187,3 +187,26 @@ func FuzzDecoder(f *testing.F) {
 		}
 	})
 }
+
+func TestDecodeReviewCases(t *testing.T) {
+	// A quiet gap inside the paste end marker does not end or break it.
+	var d Decoder
+	var got []Input
+	emit := func(in Input) { got = append(got, in) }
+	d.Feed([]byte("\x1b[200~hello\x1b[20"), emit)
+	d.Flush(emit)
+	d.Feed([]byte("1~x"), emit)
+	d.Flush(emit)
+	if !reflect.DeepEqual(got, []Input{{Paste: "hello"}, {Rune: 'x'}}) {
+		t.Errorf("paste across a flush: %+v", got)
+	}
+	// An over-long OSC reply is dropped whole; nothing of it is typing.
+	long := "\x1b]52;c;" + strings.Repeat("A", 300) + "\r\x1b\\z"
+	if got := decodeAll(&Decoder{}, []byte(long)); !reflect.DeepEqual(got, []Input{{Rune: 'z'}}) {
+		t.Errorf("long OSC: %+v", got)
+	}
+	// Alt+] followed by typing, then a quiet gap.
+	if got := decodeAll(&Decoder{}, []byte("\x1b]ab")); !reflect.DeepEqual(got, []Input{{Rune: ']', Mods: Mods{Alt: true}}, {Rune: 'a'}, {Rune: 'b'}}) {
+		t.Errorf("Alt+]: %+v", got)
+	}
+}

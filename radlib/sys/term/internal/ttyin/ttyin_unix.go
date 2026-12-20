@@ -4,6 +4,7 @@ package ttyin
 
 import (
 	"context"
+	"io"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -40,7 +41,15 @@ func New(f *os.File) (*Reader, error) {
 	return &Reader{f: f, fd: fd, pr: p[0], pw: p[1]}, nil
 }
 
-func (r *Reader) wake() { syscall.Write(r.pw, []byte{0}) }
+// wake is run by context.AfterFunc, possibly after Read returned: it
+// writes only while the pipe is open.
+func (r *Reader) wake() {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.closed.Load() {
+		syscall.Write(r.pw, []byte{0})
+	}
+}
 
 func fdSet(s *syscall.FdSet, fd int) {
 	bits := int(unsafe.Sizeof(s.Bits[0])) * 8
@@ -94,6 +103,9 @@ func (r *Reader) Read(ctx context.Context, p []byte) (int, error) {
 				if n < 0 {
 					n = 0
 				}
+				if n == 0 && err == nil && len(p) > 0 {
+					err = io.EOF // hung up
+				}
 				return n, err
 			}
 		}
@@ -106,7 +118,7 @@ func (r *Reader) Close() error {
 	if r.closed.Swap(true) {
 		return nil
 	}
-	r.wake()
+	syscall.Write(r.pw, []byte{0})
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	syscall.Close(r.pr)

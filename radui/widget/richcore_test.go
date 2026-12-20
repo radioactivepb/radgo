@@ -140,3 +140,66 @@ func TestRichHookPreedit(t *testing.T) {
 		t.Errorf("caret %v, line start %v: preedit not inside the indented paragraph", cr.X, x0)
 	}
 }
+
+func TestRichKeyApart(t *testing.T) {
+	a := richKey("foo", &richPara{key: "a"})
+	for _, k := range []string{
+		paraKey("\x00rfoo", nil), paraKey("foo", nil),
+		richKey("b\x00c", &richPara{key: "a"}), richKey("c", &richPara{key: "a\x00b"}),
+		richKey("foo", &richPara{key: "a", indent: 1}),
+	} {
+		if k == a {
+			t.Errorf("key %q collides", k)
+		}
+	}
+	if richKey("c", &richPara{key: "a\x00b"}) == richKey("b\x00c", &richPara{key: "a"}) {
+		t.Error("key and text not kept apart")
+	}
+}
+
+func TestRichSpansFallback(t *testing.T) {
+	a := NewTextArea()
+	newTestRoot(t, 300, 200, a)
+	f := a.ed.face()
+	// No spans for an empty paragraph: a line with height.
+	if sp := richSpans("", nil, f); len(sp) != 1 || sp[0].Style.Face != f {
+		t.Errorf("empty: %+v", sp)
+	}
+	// Spans that do not spell the paragraph (a model behind the preedit).
+	if sp := richSpans("abc", []text.Span{{Text: "ab"}}, f); len(sp) != 1 || sp[0].Text != "abc" {
+		t.Errorf("mismatch: %+v", sp)
+	}
+	// Spans without a face get the base face.
+	if sp := richSpans("ab", []text.Span{{Text: "a"}, {Text: "b"}}, f); sp[0].Style.Face != f {
+		t.Errorf("no face: %+v", sp)
+	}
+	a.ed.rich = &richHook{
+		para:    func(int, string) *richPara { return &richPara{} },
+		changed: func(int, int, string) {}, state: func() any { return nil }, restore: func(any) {},
+	}
+	a.SetText("\nx")
+	l := a.ed.layout(300)
+	if _, top, bot := l.Caret(0); bot-top < 5 {
+		t.Errorf("empty rich paragraph caret height %v", bot-top)
+	}
+}
+
+func TestRichHookVerticalAcrossSpace(t *testing.T) {
+	a := NewTextArea()
+	r, _ := newTestRoot(t, 300, 200, a)
+	f := &fakeRich{above: 12}
+	a.ed.rich = f.hook(&a.ed)
+	a.SetText("one\ntwo\nthree")
+	a.Focus()
+	r.Layout()
+	a.Select(len("one\nt"), len("one\nt"))
+	press(r, window.KeyUp, 0)
+	if _, c := a.Selection(); c > len("one") {
+		t.Errorf("up from paragraph 2 went to %d", c)
+	}
+	press(r, window.KeyDown, 0)
+	press(r, window.KeyDown, 0)
+	if _, c := a.Selection(); c < len("one\ntwo\n") {
+		t.Errorf("down twice went to %d", c)
+	}
+}

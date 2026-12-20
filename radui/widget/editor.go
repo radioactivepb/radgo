@@ -326,14 +326,7 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 		if room <= 0 {
 			s = ""
 		} else if utf8.RuneCountInString(s) > room {
-			n := 0
-			for i := range s {
-				if n == room {
-					s = s[:i]
-					break
-				}
-				n++
-			}
+			s = cutGraphemes(s, room)
 		}
 	}
 	if a == b && s == "" {
@@ -379,6 +372,26 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	ed.lastKind, ed.coalesce = kind, now
 	ed.changed()
 	return true
+}
+
+// cutGraphemes returns the longest start of s that has at most room
+// code points and ends at a grapheme cluster boundary, so a cut never
+// leaves part of an emoji sequence, a flag or a letter with its marks.
+func cutGraphemes(s string, room int) string {
+	n, end := 0, 0
+	for end < len(s) {
+		k := segment.FirstGrapheme(s[end:])
+		if k <= 0 {
+			break
+		}
+		c := utf8.RuneCountInString(s[end : end+k])
+		if n+c > room {
+			break
+		}
+		n += c
+		end += k
+	}
+	return s[:end]
 }
 
 // fits reports whether replacing text[a:b] with s keeps the text within

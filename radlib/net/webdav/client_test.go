@@ -177,6 +177,17 @@ func TestCredentialsFollowRule(t *testing.T) {
 	if r, _ := s.last(); len(r.Header["authorization"]) != 0 || len(r.Header["COOKIE"]) != 0 {
 		t.Fatalf("Do sent a non-canonical credential header: %v", r.Header)
 	}
+	// On a trusted host the caller's own Authorization wins, in any case.
+	req, _ = http.NewRequest("GET", "https://dav.example.com/x", nil)
+	req.Header["authorization"] = []string{"Bearer mine"}
+	resp, err = c.Do(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if r, _ := s.last(); fmt.Sprint(r.Header.Values("Authorization")) != "[Bearer mine]" || len(r.Header["authorization"]) != 0 {
+		t.Fatalf("trusted host: %v", r.Header)
+	}
 }
 
 func TestRedirects(t *testing.T) {

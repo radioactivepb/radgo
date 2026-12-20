@@ -4,6 +4,7 @@ package lineedit
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -199,7 +200,7 @@ func newPlainSession(t *testing.T, h *History) *session {
 	return &session{t, tm, e}
 }
 
-func TestLivePasteCut(t *testing.T) {
+func TestLivePasteStalls(t *testing.T) {
 	old := livePasteWait
 	livePasteWait = 300 * time.Millisecond
 	defer func() { livePasteWait = old }()
@@ -207,12 +208,21 @@ func TestLivePasteCut(t *testing.T) {
 	ch := s.read(context.Background())
 	s.tm.WaitText(wait, ">")
 	s.tm.Type("\x1b[200~ab")
-	s.tm.WaitText(wait, "> ab")
-	s.tm.Type("c\x04\rd") // the rest of the paste: its keys must not act
+	s.tm.WaitText(wait, "> ab") // shown after the stall
+	s.tm.Type("c\x04\rd")       // still the paste: its keys do not act
 	s.tm.WaitText(wait, "  d")
-	time.Sleep(1200 * time.Millisecond) // quiet: Enter works again
-	s.tm.Type("\r")
+	s.tm.Type("\x1b[201~\r")
 	if r := s.result(ch); r.line != "abc\nd" {
 		t.Errorf("got %q, %v", r.line, r.err)
+	}
+
+	// Ctrl+C alone ends a stalled paste.
+	ch = s.read(context.Background())
+	s.waitPromptRow(2)
+	s.tm.Type("\x1b[200~xy")
+	s.tm.WaitText(wait, "> xy")
+	s.tm.Type("\x03")
+	if r := s.result(ch); !errors.Is(r.err, ErrInterrupted) {
+		t.Errorf("Ctrl+C: %q, %v", r.line, r.err)
 	}
 }

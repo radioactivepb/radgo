@@ -40,7 +40,7 @@ const queryWait = 200 * time.Millisecond
 const pasteWait = time.Second
 
 // livePasteWait is how long a paste in progress may wait for more input
-// before it is ended. A variable for tests.
+// before its text so far is shown. A variable for tests.
 var livePasteWait = 10 * time.Second
 
 // Options configure an [Editor]. A nil *Options means the zero value.

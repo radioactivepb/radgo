@@ -48,9 +48,9 @@
 // and later lines show [Options.ContinuationPrompt]. Pasted text is
 // inserted as it is (bracketed paste), without running keys: a newline in
 // it does not end the line, CR LF becomes LF, a tab becomes a space, and
-// other controls are dropped. A paste whose end marker never comes ends
-// after ten quiet seconds; input that follows within a second of the
-// last is still taken as pasted text, so the rest cannot run as keys.
+// other controls are dropped. A paste waits for its end marker, so no
+// part of it runs as keys; if none comes for ten seconds, the text so
+// far is shown, and Ctrl+C alone ends the paste.
 //
 // # Output while reading
 //

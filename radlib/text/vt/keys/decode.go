@@ -98,6 +98,18 @@ func (d *Decoder) EndPaste(emit func(Input)) {
 	d.inPaste, d.paste, d.truncated, d.buf = false, nil, false, nil
 }
 
+// FlushPaste emits the text of a paste in progress received so far, as
+// one paste, and goes on with the paste: later text up to the end
+// marker comes as another paste. Use it to show a paste that stalls.
+// It does nothing when no paste is in progress or no text is waiting.
+func (d *Decoder) FlushPaste(emit func(Input)) {
+	if !d.inPaste || len(d.paste) == 0 {
+		return
+	}
+	emit(Input{Pasted: true, Paste: string(d.paste), Truncated: d.truncated})
+	d.paste, d.truncated = nil, false
+}
+
 // Feed decodes p, calling emit for each complete input.
 func (d *Decoder) Feed(p []byte, emit func(Input)) {
 	if len(p) == 0 {

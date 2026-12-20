@@ -403,3 +403,53 @@ func TestTreeRowDisclose(t *testing.T) {
 		ad.Remove(1)
 	})
 }
+
+// TestDialogWindowSubrole checks that a window whose tree root has the
+// Modal state gets the AXDialog subrole and the modal flag on its
+// NSWindow, and the standard subrole back when the state goes.
+func TestDialogWindowSubrole(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "dialog", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pump(app, 200*time.Millisecond)
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
+			Native: func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		tree := func(s a11y.State) *a11y.Tree {
+			return &a11y.Tree{Root: 1, Nodes: map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "Delete file?", States: s},
+			}}
+		}
+		nsw := darwin.ID(w.Native()).Send("window")
+		ad.Update(1, tree(a11y.Modal|a11y.Active))
+		if got := nsw.Send("accessibilitySubrole").GoString(); got != "AXDialog" {
+			t.Errorf("modal window subrole %q, want AXDialog", got)
+		}
+		if !nsw.SendBool("isAccessibilityModal") {
+			t.Error("modal window not accessibility-modal")
+		}
+		ad.Update(1, tree(a11y.Active))
+		if got := nsw.Send("accessibilitySubrole").GoString(); got != "AXStandardWindow" {
+			t.Errorf("plain window subrole %q, want AXStandardWindow", got)
+		}
+	})
+}

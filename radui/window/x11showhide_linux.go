@@ -46,6 +46,7 @@ func (ww *x11Window) show() {
 	if ww.above {
 		st = append(st, b.atoms.netWMStateAbove)
 	}
+	st = ww.keepModal(st)
 	ww.keptState = nil
 	// A withdrawn window's _NET_WM_STATE is the client's to set (EWMH).
 	if len(st) > 0 {

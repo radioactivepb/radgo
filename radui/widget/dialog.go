@@ -17,6 +17,11 @@ const DefaultDialogWidth = 560
 type Dialog struct {
 	Base
 	layer *Layer
+	// child is the Root of the dialog's own window while it shows in one
+	// (dialogwindow.go); inWindow is set while it does, or is measured
+	// for one.
+	child    *Root
+	inWindow bool
 	// OnCancel runs when the dialog is dismissed with Escape. Nil makes
 	// Escape do nothing.
 	OnCancel func()
@@ -126,6 +131,10 @@ func (d *Dialog) AddCancelButton(label string, fn func()) *Button {
 // widget that had it before ShowDialog, if that is still shown. It does
 // not call OnCancel, and does nothing if the dialog is not showing.
 func (d *Dialog) Close() {
+	if d.child != nil {
+		d.closeWindow(true)
+		return
+	}
 	r := d.Root()
 	if d.layer == nil || r == nil {
 		return
@@ -141,6 +150,10 @@ func (d *Dialog) Measure(c Constraints) Size {
 	if w <= 0 {
 		w = DefaultDialogWidth
 	}
+	if d.inWindow { // the window is the panel: no margin around it
+		s := MeasureChild(d.children[0], Constraints{MaxW: min(c.MaxW, w), MaxH: c.MaxH})
+		return c.Clamp(Size{max(s.W, 320), s.H})
+	}
 	s := MeasureChild(d.children[0], Constraints{MaxW: min(c.MaxW-40, w), MaxH: c.MaxH - 40})
 	return c.Clamp(Size{max(s.W, 320), s.H})
 }
@@ -152,6 +165,10 @@ func (d *Dialog) Overflows() bool { return true }
 func (d *Dialog) Paint(p *Painter) {
 	t := p.Theme
 	r := d.Bounds()
+	if d.inWindow { // a plain surface: the window has the frame and shadow
+		p.Fill(r, t.Surface)
+		return
+	}
 	p.Shadow(r, 10, 18, t.Shadow)
 	p.FillRound(r, 10, t.Surface)
 	p.StrokeRound(r, 10, 1, t.Border)
@@ -177,8 +194,18 @@ func (d *Dialog) Event(e Event) bool {
 // ShowDialog shows d centered over the content and focuses its first
 // focusable widget (the default button if none comes first). Showing
 // a dialog that is already showing in r does nothing; one showing in
-// another window is closed there first.
+// another window is closed there first. With DialogWindows on, it
+// shows d in a window of its own (ShowDialogWindow) where it can.
 func (r *Root) ShowDialog(d *Dialog) {
+	if d.child != nil {
+		if d.child.dlg.owner == r {
+			return
+		}
+		d.Close() // its window belongs to another Root
+	}
+	if r.wantsDialogWindow() && r.ShowDialogWindow(d) == nil {
+		return
+	}
 	if d.layer != nil {
 		// A second layer would orphan the first, modal and impossible
 		// to close (#204).

@@ -76,3 +76,34 @@ func ExampleBarChart() {
 	// Tue	8	0
 	// Wed	4	3
 }
+
+// A gauge with levels that change its colour and add a word.
+func ExampleGauge() {
+	g := chart.NewGauge(0, 100, 42)
+	g.SetLabel("CPU")
+	g.SetThresholds([]chart.Threshold{
+		{From: 70, Level: chart.LevelWarning, Label: "Busy"},
+		{From: 90, Level: chart.LevelDanger, Label: "High"},
+	})
+	g.SetValue(95) // red, with "High" under the value
+	fmt.Println(g.Value())
+	// Output: 95
+}
+
+// A donut folds slices past MaxSlices into "Other".
+func ExampleDonut() {
+	d := chart.NewDonut(
+		chart.Slice{Label: "Rent", Value: 1200},
+		chart.Slice{Label: "Food", Value: 450},
+		chart.Slice{Label: "Travel", Value: 150},
+	)
+	d.SetLabel("Spending")
+	d.SetCenterText("$1,800")
+	for _, s := range d.Shown() {
+		fmt.Println(s.Label, s.Value)
+	}
+	// Output:
+	// Rent 1200
+	// Food 450
+	// Travel 150
+}

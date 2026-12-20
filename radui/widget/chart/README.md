@@ -61,9 +61,41 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
   - [func \(b \*BarChart\) Value\(series, category int\) float64](<#BarChart.Value>)
   - [func \(b \*BarChart\) ValueAxis\(\) Axis](<#BarChart.ValueAxis>)
 - [type BarSeries](<#BarSeries>)
+- [type Donut](<#Donut>)
+  - [func NewDonut\(slices ...Slice\) \*Donut](<#NewDonut>)
+  - [func \(d \*Donut\) Access\(ac \*widget.AccessContext\)](<#Donut.Access>)
+  - [func \(d \*Donut\) CopyText\(\) string](<#Donut.CopyText>)
+  - [func \(d \*Donut\) Event\(e widget.Event\) bool](<#Donut.Event>)
+  - [func \(d \*Donut\) Measure\(c widget.Constraints\) widget.Size](<#Donut.Measure>)
+  - [func \(d \*Donut\) Paint\(p \*widget.Painter\)](<#Donut.Paint>)
+  - [func \(d \*Donut\) SetCenterText\(s string\)](<#Donut.SetCenterText>)
+  - [func \(d \*Donut\) SetDescription\(text string\)](<#Donut.SetDescription>)
+  - [func \(d \*Donut\) SetNumber\(o \*number.Options\)](<#Donut.SetNumber>)
+  - [func \(d \*Donut\) SetOtherLabel\(s string\)](<#Donut.SetOtherLabel>)
+  - [func \(d \*Donut\) SetPalette\(p \*Palette\)](<#Donut.SetPalette>)
+  - [func \(d \*Donut\) SetSlices\(slices ...Slice\)](<#Donut.SetSlices>)
+  - [func \(d \*Donut\) Shown\(\) \[\]Slice](<#Donut.Shown>)
+  - [func \(d \*Donut\) Summary\(\) string](<#Donut.Summary>)
+- [type Gauge](<#Gauge>)
+  - [func NewGauge\(min, max, value float64\) \*Gauge](<#NewGauge>)
+  - [func \(g \*Gauge\) Access\(ac \*widget.AccessContext\)](<#Gauge.Access>)
+  - [func \(g \*Gauge\) Attached\(\)](<#Gauge.Attached>)
+  - [func \(g \*Gauge\) BindValue\(v \*widget.Value\[float64\]\) \(unbind func\(\)\)](<#Gauge.BindValue>)
+  - [func \(g \*Gauge\) Measure\(c widget.Constraints\) widget.Size](<#Gauge.Measure>)
+  - [func \(g \*Gauge\) Paint\(p \*widget.Painter\)](<#Gauge.Paint>)
+  - [func \(g \*Gauge\) Range\(\) \(min, max float64\)](<#Gauge.Range>)
+  - [func \(g \*Gauge\) SetFormat\(f func\(v float64\) string\)](<#Gauge.SetFormat>)
+  - [func \(g \*Gauge\) SetNumber\(o \*number.Options\)](<#Gauge.SetNumber>)
+  - [func \(g \*Gauge\) SetRange\(min, max float64\)](<#Gauge.SetRange>)
+  - [func \(g \*Gauge\) SetStyle\(s GaugeStyle\)](<#Gauge.SetStyle>)
+  - [func \(g \*Gauge\) SetThresholds\(t \[\]Threshold\)](<#Gauge.SetThresholds>)
+  - [func \(g \*Gauge\) SetValue\(v float64\)](<#Gauge.SetValue>)
+  - [func \(g \*Gauge\) Value\(\) float64](<#Gauge.Value>)
+- [type GaugeStyle](<#GaugeStyle>)
 - [type Hover](<#Hover>)
 - [type HoverPoint](<#HoverPoint>)
 - [type Legend](<#Legend>)
+- [type Level](<#Level>)
 - [type LineChart](<#LineChart>)
   - [func NewLineChart\(series ...\*Series\) \*LineChart](<#NewLineChart>)
   - [func \(c \*LineChart\) Access\(ac \*widget.AccessContext\)](<#LineChart.Access>)
@@ -99,6 +131,7 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
   - [func \(s \*Series\) SetName\(name string\)](<#Series.SetName>)
   - [func \(s \*Series\) SetPoints\(xs, ys \[\]float64\) error](<#Series.SetPoints>)
 - [type SeriesOptions](<#SeriesOptions>)
+- [type Slice](<#Slice>)
 - [type Sparkline](<#Sparkline>)
   - [func NewSparkline\(s \*Series\) \*Sparkline](<#NewSparkline>)
   - [func \(l \*Sparkline\) Access\(ac \*widget.AccessContext\)](<#Sparkline.Access>)
@@ -112,6 +145,7 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
   - [func \(l \*Sparkline\) SetRange\(min, max float64\)](<#Sparkline.SetRange>)
   - [func \(l \*Sparkline\) SetSeries\(s \*Series\)](<#Sparkline.SetSeries>)
   - [func \(l \*Sparkline\) SetSpan\(x float64\)](<#Sparkline.SetSpan>)
+- [type Threshold](<#Threshold>)
 
 
 ## Constants
@@ -127,6 +161,12 @@ const (
     // SeriesOptions.Capacity is cut to it. It is 16 MiB of points.
     MaxCapacity = 1 << 20
 )
+```
+
+<a name="MaxSlices"></a>MaxSlices is the most slices a Donut shows. With more, the largest MaxSlices\-1 are shown and the rest are folded into one "Other" slice.
+
+```go
+const MaxSlices = 8
 ```
 
 ## Variables
@@ -465,6 +505,386 @@ type BarSeries struct {
 }
 ```
 
+<a name="Donut"></a>
+## type Donut
+
+Donut shows parts of a whole as a ring, with a legend beside it \(or under it when the donut is taller than wide\) and optional text in the middle. Slices are drawn clockwise from the top, in the order given, with a 2 pixel gap between them. Its natural size is 280 by 160 logical pixels.
+
+Hovering a slice shows its label, value and share. The donut is focusable: Left and Right step through the slices, Home and End go to the first and last, Escape clears; each step shows the tooltip and is spoken. The context menu has "Copy data" \(CopyText\). To screen readers it is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary.
+
+Use NewDonut. Use it from the UI goroutine.
+
+```go
+type Donut struct {
+    widget.Base
+    // OnHover, if set, is called with the index of the slice hovered or
+    // stepped to among the slices shown (Shown), and with -1 when
+    // hovering ends.
+    OnHover func(slice int)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A donut folds slices past MaxSlices into "Other".
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget/chart"
+)
+
+func main() {
+	d := chart.NewDonut(
+		chart.Slice{Label: "Rent", Value: 1200},
+		chart.Slice{Label: "Food", Value: 450},
+		chart.Slice{Label: "Travel", Value: 150},
+	)
+	d.SetLabel("Spending")
+	d.SetCenterText("$1,800")
+	for _, s := range d.Shown() {
+		fmt.Println(s.Label, s.Value)
+	}
+}
+```
+
+#### Output
+
+```
+Rent 1200
+Food 450
+Travel 150
+```
+
+</p>
+</details>
+
+<a name="NewDonut"></a>
+### func NewDonut
+
+```go
+func NewDonut(slices ...Slice) *Donut
+```
+
+NewDonut returns a donut of slices, copied.
+
+<a name="Donut.Access"></a>
+### func \(\*Donut\) Access
+
+```go
+func (d *Donut) Access(ac *widget.AccessContext)
+```
+
+Access describes the donut as an image \(widget.Accessible\).
+
+<a name="Donut.CopyText"></a>
+### func \(\*Donut\) CopyText
+
+```go
+func (d *Donut) CopyText() string
+```
+
+CopyText returns the slices as tab\-separated text, as "Copy data" puts it on the clipboard: a header row "label", "value", then every slice given that has a positive finite value, unfolded, in order. Numbers are in Go's shortest form \('g'\).
+
+<a name="Donut.Event"></a>
+### func \(\*Donut\) Event
+
+```go
+func (d *Donut) Event(e widget.Event) bool
+```
+
+Event handles hovering, the arrow keys, and losing the pointer or the focus.
+
+<a name="Donut.Measure"></a>
+### func \(\*Donut\) Measure
+
+```go
+func (d *Donut) Measure(c widget.Constraints) widget.Size
+```
+
+Measure returns the natural size, 280 by 160, within c.
+
+<a name="Donut.Paint"></a>
+### func \(\*Donut\) Paint
+
+```go
+func (d *Donut) Paint(p *widget.Painter)
+```
+
+Paint draws the ring, the centre text and the legend.
+
+<a name="Donut.SetCenterText"></a>
+### func \(\*Donut\) SetCenterText
+
+```go
+func (d *Donut) SetCenterText(s string)
+```
+
+SetCenterText sets the text in the middle of the ring, such as the total. Empty, the default, means none.
+
+<a name="Donut.SetDescription"></a>
+### func \(\*Donut\) SetDescription
+
+```go
+func (d *Donut) SetDescription(text string)
+```
+
+SetDescription sets what screen readers read as the description. Empty, the default, means a generated summary in English \(Summary\).
+
+<a name="Donut.SetNumber"></a>
+### func \(\*Donut\) SetNumber
+
+```go
+func (d *Donut) SetNumber(o *number.Options)
+```
+
+SetNumber sets how values are shown in the legend, tooltips and speech, with intl/number in the Root's locale. o is copied. Nil, the default, means each slice's share of the total as a percent.
+
+<a name="Donut.SetOtherLabel"></a>
+### func \(\*Donut\) SetOtherLabel
+
+```go
+func (d *Donut) SetOtherLabel(s string)
+```
+
+SetOtherLabel sets the label of the folded slice. Empty, the default, means "Other".
+
+<a name="Donut.SetPalette"></a>
+### func \(\*Donut\) SetPalette
+
+```go
+func (d *Donut) SetPalette(p *Palette)
+```
+
+SetPalette sets the colours of slices without a colour of their own. Nil, the default, means LightPalette or DarkPalette by the theme's scheme. p is copied.
+
+<a name="Donut.SetSlices"></a>
+### func \(\*Donut\) SetSlices
+
+```go
+func (d *Donut) SetSlices(slices ...Slice)
+```
+
+SetSlices replaces the slices with copies.
+
+<a name="Donut.Shown"></a>
+### func \(\*Donut\) Shown
+
+```go
+func (d *Donut) Shown() []Slice
+```
+
+Shown returns the slices drawn: those with a positive finite value, in order, with any past MaxSlices\-1 folded into a last "Other" slice \(the largest are kept\). The slice is a copy.
+
+<a name="Donut.Summary"></a>
+### func \(\*Donut\) Summary
+
+```go
+func (d *Donut) Summary() string
+```
+
+Summary returns the generated description: "Donut chart, 3 slices. Rent: 50%. Food: 30%. Other: 20%." It is English; SetDescription replaces it.
+
+<a name="Gauge"></a>
+## type Gauge
+
+Gauge shows one value on a range as a dial or ring, with the value as text in the middle and the word of the threshold reached under it. A change of value eases over 200 ms, or jumps when the Root asks for reduced motion. Its natural size is 120 by 120 logical pixels; it keeps its shape round in any size.
+
+It is not focusable. To screen readers it is a progress bar with the range and value \(as a ProgressBar reads\), the value's text, and the threshold's word as its description.
+
+Use NewGauge. Use it from the UI goroutine.
+
+```go
+type Gauge struct {
+    widget.Base
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A gauge with levels that change its colour and add a word.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget/chart"
+)
+
+func main() {
+	g := chart.NewGauge(0, 100, 42)
+	g.SetLabel("CPU")
+	g.SetThresholds([]chart.Threshold{
+		{From: 70, Level: chart.LevelWarning, Label: "Busy"},
+		{From: 90, Level: chart.LevelDanger, Label: "High"},
+	})
+	g.SetValue(95) // red, with "High" under the value
+	fmt.Println(g.Value())
+}
+```
+
+#### Output
+
+```
+95
+```
+
+</p>
+</details>
+
+<a name="NewGauge"></a>
+### func NewGauge
+
+```go
+func NewGauge(min, max, value float64) *Gauge
+```
+
+NewGauge returns a gauge over min to max showing value. It panics if min \>= max or either is not finite.
+
+<a name="Gauge.Access"></a>
+### func \(\*Gauge\) Access
+
+```go
+func (g *Gauge) Access(ac *widget.AccessContext)
+```
+
+Access describes the gauge as a progress bar \(widget.Accessible\).
+
+<a name="Gauge.Attached"></a>
+### func \(\*Gauge\) Attached
+
+```go
+func (g *Gauge) Attached()
+```
+
+Attached finishes an ease that was running on a Root the gauge has left \(widget.Attacher\): that Root may no longer draw frames.
+
+<a name="Gauge.BindValue"></a>
+### func \(\*Gauge\) BindValue
+
+```go
+func (g *Gauge) BindValue(v *widget.Value[float64]) (unbind func())
+```
+
+BindValue shows v's value now and after each change, until unbind is called. The gauge does not change v.
+
+<a name="Gauge.Measure"></a>
+### func \(\*Gauge\) Measure
+
+```go
+func (g *Gauge) Measure(c widget.Constraints) widget.Size
+```
+
+Measure returns the natural size, 120 by 120, within c.
+
+<a name="Gauge.Paint"></a>
+### func \(\*Gauge\) Paint
+
+```go
+func (g *Gauge) Paint(p *widget.Painter)
+```
+
+Paint draws the track, the filled part, the value and the word.
+
+<a name="Gauge.Range"></a>
+### func \(\*Gauge\) Range
+
+```go
+func (g *Gauge) Range() (min, max float64)
+```
+
+Range returns the gauge's range.
+
+<a name="Gauge.SetFormat"></a>
+### func \(\*Gauge\) SetFormat
+
+```go
+func (g *Gauge) SetFormat(f func(v float64) string)
+```
+
+SetFormat sets a function that makes the value text, in place of SetNumber's format. Nil removes it.
+
+<a name="Gauge.SetNumber"></a>
+### func \(\*Gauge\) SetNumber
+
+```go
+func (g *Gauge) SetNumber(o *number.Options)
+```
+
+SetNumber sets how the value text is formatted, with intl/number in the Root's locale. o is copied. Nil, the default, means decimal with up to 1 fraction digit.
+
+<a name="Gauge.SetRange"></a>
+### func \(\*Gauge\) SetRange
+
+```go
+func (g *Gauge) SetRange(min, max float64)
+```
+
+SetRange changes the range and clamps the value to it. It panics if min \>= max or either is not finite.
+
+<a name="Gauge.SetStyle"></a>
+### func \(\*Gauge\) SetStyle
+
+```go
+func (g *Gauge) SetStyle(s GaugeStyle)
+```
+
+SetStyle sets the shape. The default is GaugeArc.
+
+<a name="Gauge.SetThresholds"></a>
+### func \(\*Gauge\) SetThresholds
+
+```go
+func (g *Gauge) SetThresholds(t []Threshold)
+```
+
+SetThresholds sets the levels, copied and sorted by From. Below the lowest threshold the level is LevelNormal with no word.
+
+<a name="Gauge.SetValue"></a>
+### func \(\*Gauge\) SetValue
+
+```go
+func (g *Gauge) SetValue(v float64)
+```
+
+SetValue changes the value, clamped to the range. NaN shows "\-" and no fill. The arc eases to it.
+
+<a name="Gauge.Value"></a>
+### func \(\*Gauge\) Value
+
+```go
+func (g *Gauge) Value() float64
+```
+
+Value returns the value shown, after clamping \(NaN for none\).
+
+<a name="GaugeStyle"></a>
+## type GaugeStyle
+
+GaugeStyle picks a Gauge's shape.
+
+```go
+type GaugeStyle uint8
+```
+
+<a name="GaugeArc"></a>GaugeStyle values.
+
+```go
+const (
+    GaugeArc  GaugeStyle = iota // a 270 degree dial open at the bottom
+    GaugeRing                   // a full ring starting at the top, like a progress donut
+)
+```
+
 <a name="Hover"></a>
 ## type Hover
 
@@ -513,6 +933,26 @@ const (
     LegendNone                 // no legend
     LegendTop                  // above the plot
     LegendBottom               // below the plot
+)
+```
+
+<a name="Level"></a>
+## type Level
+
+Level is how a value reads against thresholds. Each level has a colour and may have a word \(Threshold.Label\), so the state never rests on colour alone.
+
+```go
+type Level uint8
+```
+
+<a name="LevelNormal"></a>Level values.
+
+```go
+const (
+    LevelNormal  Level = iota // the theme's Accent
+    LevelGood                 // the theme's Success
+    LevelWarning              // the theme's Warning
+    LevelDanger               // the theme's Danger
 )
 ```
 
@@ -949,6 +1389,25 @@ type SeriesOptions struct {
 }
 ```
 
+<a name="Slice"></a>
+## type Slice
+
+Slice is one part of a Donut.
+
+```go
+type Slice struct {
+    // Label names the slice in the legend, tooltips and speech.
+    Label string
+    // Value is the slice's size. A value that is not positive and
+    // finite leaves the slice out.
+    Value float64
+    // Color is the slice's colour. Zero means the palette colour of its
+    // position among the slices shown; "Other" is the theme's
+    // TextMuted.
+    Color gfx.Color
+}
+```
+
 <a name="Sparkline"></a>
 ## type Sparkline
 
@@ -1094,5 +1553,18 @@ func (l *Sparkline) SetSpan(x float64)
 ```
 
 SetSpan shows only the newest x units of the series \(seconds for times\), as Axis.Span does. Zero, the default, shows all points.
+
+<a name="Threshold"></a>
+## type Threshold
+
+Threshold switches a Gauge to Level from value From up \(inclusive\). Label is shown under the value and spoken, for example "High"; empty means no word.
+
+```go
+type Threshold struct {
+    From  float64
+    Level Level
+    Label string
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

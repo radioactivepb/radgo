@@ -244,20 +244,33 @@ func (ad *uiaAdapter) adapterThread() {
 // bindRoot finds or makes the root of hwnd in roots and returns it with
 // a reference for the caller.
 func bindRoot(hwnd uintptr) *comObject {
+	r, _ := bindWindowRoot(hwnd, false)
+	return r
+}
+
+// bindWindowRoot is bindRoot for a top-level window when replace is
+// set: a popup window's root left under a handle Windows reused is
+// taken out of roots and returned in stale with the map's reference.
+func bindWindowRoot(hwnd uintptr, replace bool) (r *comObject, stale []*comObject) {
 	rootsMu.Lock()
 	defer rootsMu.Unlock()
-	r := roots[hwnd]
+	r = roots[hwnd]
+	if r != nil && replace && r.impl.(*uiaNode).popup != 0 {
+		stale = append(stale, r)
+		delete(roots, hwnd)
+		r = nil
+	}
 	if r == nil {
 		r = newRoot(elemKey{hwnd: hwnd, role: RoleWindow}, &uiaNode{root: true})
 		if r == nil {
-			return nil
+			return nil, stale
 		}
 		roots[hwnd] = r
 	}
 	if !r.addRef() {
-		return nil
+		return nil, stale
 	}
-	return r
+	return r, stale
 }
 
 // maxPopups bounds the popup windows one window's tree is served from.
@@ -304,16 +317,17 @@ func bindPopupRoot(hwnd uintptr, top uint64, role Role) (r *comObject, stale []*
 	return r, stale
 }
 
-// unbindRoots takes popup roots out of roots where they are still
-// bound, and returns the map's references, to be retired.
-func unbindRoots(rs []*comObject) (refs []*comObject) {
+// unbindRoots takes popup roots of record w out of roots where they are
+// still bound to w (an Update for a new HWND may have bound them to a
+// new record), and returns the map's references, to be retired.
+func unbindRoots(w *uiaWin, rs []*comObject) (refs []*comObject) {
 	if len(rs) == 0 {
 		return nil
 	}
 	rootsMu.Lock()
 	defer rootsMu.Unlock()
 	for _, r := range rs {
-		if roots[r.key.hwnd] == r {
+		if roots[r.key.hwnd] == r && r.impl.(*uiaNode).rec.Load() == w {
 			delete(roots, r.key.hwnd)
 			refs = append(refs, r)
 		}
@@ -340,10 +354,17 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	ad.mu.Lock()
 	snap.setPopups(ad.popups[win])
 	ad.mu.Unlock()
-	// The popup windows' roots, found or made before ad.mu (rootsMu
-	// comes first); each with a reference for the record.
+	// The window's root, then the popup windows' roots, found or made
+	// before ad.mu (rootsMu comes first); each with a reference for the
+	// record. stale collects roots taken out of roots, to be retired.
+	r, stale := bindWindowRoot(hwnd, true)
+	if r == nil {
+		if len(stale) > 0 {
+			ad.post(func() bool { retireWindow(nil, stale); return false })
+		}
+		return // out of memory
+	}
 	var popRoots map[uintptr]*comObject
-	var stale []*comObject // roots of popup windows replaced in roots
 	for h, p := range snap.pops {
 		pr, old := bindPopupRoot(h, p.top, snap.tree.Nodes[p.top].Role)
 		stale = append(stale, old...)
@@ -354,10 +375,6 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 			popRoots = map[uintptr]*comObject{}
 		}
 		popRoots[h] = pr
-	}
-	r := bindRoot(hwnd)
-	if r == nil {
-		return // out of memory
 	}
 
 	var (
@@ -414,8 +431,11 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	for k, o := range rec.elems {
 		// The root and popup tops are never elements, and an element
 		// whose node moved to another window's fragment is made again.
+		// An element under a popup root that was replaced (the popup
+		// window now serves another node) goes with its old root.
 		if n := snap.node(k.id); n == nil || n.Role != k.role || k.id == t.Root ||
-			snap.isPopupTop(k.id) || snap.fragOf(k.id, hwnd) != k.hwnd {
+			snap.isPopupTop(k.id) || snap.fragOf(k.id, hwnd) != k.hwnd ||
+			(k.hwnd != hwnd && o.root != popRoots[k.hwnd]) {
 			delete(rec.elems, k)
 			gone = append(gone, o)
 		}
@@ -425,7 +445,7 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	}
 	ad.mu.Unlock()
 
-	stale = append(stale, unbindRoots(unbound)...)
+	stale = append(stale, unbindRoots(rec, unbound)...)
 	var oldElems, oldRoots [][]*comObject
 	for _, w := range oldRecs {
 		e, rr := ad.detach(w)
@@ -499,7 +519,7 @@ func (ad *uiaAdapter) detach(w *uiaWin) (elems []*comObject, rootRefs []*comObje
 	w.popRoots = nil
 	ad.mu.Unlock()
 	rootRefs = append(rootRefs, pops...)
-	rootRefs = append(rootRefs, unbindRoots(pops)...)
+	rootRefs = append(rootRefs, unbindRoots(w, pops)...)
 	if r == nil {
 		return elems, rootRefs
 	}
@@ -682,6 +702,11 @@ func popupDestroyed(w *uiaWin, hwnd uintptr, r *comObject) {
 		delete(w.popRoots, hwnd)
 		refs = append(refs, r)
 	}
+	// Until widget names its popups again, an Update must not make a
+	// root for the gone window, whose handle Windows may reuse.
+	if ps := ad.popups[w.win]; len(ps) > 0 {
+		ad.popups[w.win] = slices.DeleteFunc(slices.Clone(ps), func(p a11ypopup.Popup) bool { return p.Native == hwnd })
+	}
 	ad.mu.Unlock()
 	ad.post(func() bool {
 		retireAll(elems)
@@ -692,7 +717,19 @@ func popupDestroyed(w *uiaWin, hwnd uintptr, r *comObject) {
 	})
 }
 
-var uiaHookFuncs = hookFuncs{root: hookRoot, asked: hookAsked, destroyed: hookDestroyed}
+var uiaHookFuncs = hookFuncs{root: hookRoot, popupRoot: hookPopupRoot, asked: hookAsked, destroyed: hookDestroyed}
+
+// hookPopupRoot is hookRoot for a popup window: the root an Update
+// made for it, with a reference for the hook, or nil.
+func hookPopupRoot(hwnd uintptr) *comObject {
+	rootsMu.Lock()
+	defer rootsMu.Unlock()
+	r := roots[hwnd]
+	if r == nil || r.impl.(*uiaNode).popup == 0 || !r.addRef() {
+		return nil
+	}
+	return r
+}
 
 // --- lookups used by provider methods ---
 

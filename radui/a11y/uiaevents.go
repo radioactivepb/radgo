@@ -62,7 +62,15 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 		if w.elems == nil {
 			return nil
 		}
-		o := w.elems[elemKey{hwnd: w.hwnd, id: id, role: r}]
+		h := s.fragOf(id, w.hwnd)
+		if h != w.hwnd && s.pops[h].top == id {
+			// A popup's top node: its root, when it serves that role.
+			if o := w.popRoots[h]; o != nil && o.key.role == r && o.addRef() {
+				return o
+			}
+			return nil
+		}
+		o := w.elems[elemKey{hwnd: h, id: id, role: r}]
 		if o == nil || !o.addRef() {
 			return nil
 		}

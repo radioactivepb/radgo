@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // FS is a read-only fs.FS view of a collection, for code that takes an
@@ -166,7 +168,9 @@ func (f *FS) ReadDir(name string) ([]fs.DirEntry, error) {
 		p := trimSlash(r.Path)
 		i := strings.LastIndexByte(p, '/')
 		n := p[i+1:]
-		if n == "" || n == "." || n == ".." || strings.ContainsRune(n, 0) || p[:i] != dir {
+		// Names an FS cannot open again, or whose control characters
+		// would reach a terminal through error messages, are left out.
+		if n == "" || n == "." || n == ".." || strings.IndexFunc(n, isControl) >= 0 || strings.ContainsRune(n, '\\') || p[:i] != dir {
 			continue
 		}
 		out = append(out, fs.FileInfoToDirEntry(named{r.Info(), n}))
@@ -217,7 +221,7 @@ func (f *FS) ReadFile(name string) ([]byte, error) {
 
 // Sub returns the FS rooted at dir. It shares f's Close.
 func (f *FS) Sub(dir string) (fs.FS, error) {
-	if !fs.ValidPath(dir) {
+	if !fs.ValidPath(dir) || strings.ContainsRune(dir, '\\') {
 		return nil, &fs.PathError{Op: "sub", Path: dir, Err: fs.ErrInvalid}
 	}
 	if dir == "." {
@@ -492,3 +496,7 @@ func (fl *file) Close() error {
 	fl.closeBody()
 	return nil
 }
+
+// isControl reports a C0 or C1 control character, DEL, or an invalid
+// UTF-8 byte (which ranging over a string gives as U+FFFD).
+func isControl(r rune) bool { return unicode.IsControl(r) || r == utf8.RuneError }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/auth/oauth2"
 )
@@ -66,6 +67,10 @@ func TestDoEdges(t *testing.T) {
 	if _, err := c.Do(ctx, req); err == nil {
 		t.Error("scheme-relative URL followed")
 	}
+	req, _ = http.NewRequest("GET", "a%2Fb", nil)
+	if _, err := c.Do(ctx, req); err == nil {
+		t.Error("relative URL with an encoded slash sent")
+	}
 	req, _ = http.NewRequest("GET", "sub/../a%20b", nil)
 	resp, err = c.Do(ctx, req)
 	if err != nil {
@@ -107,6 +112,9 @@ func TestFSAndStatEscapes(t *testing.T) {
 		if _, err := fsys.Open(name); !errors.Is(err, fs.ErrInvalid) {
 			t.Errorf("Open(%q): %v", name, err)
 		}
+		if _, err := fsys.Sub(name); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("Sub(%q): %v", name, err)
+		}
 	}
 	if len(s.reqs) != 0 {
 		t.Errorf("%d requests sent", len(s.reqs))
@@ -120,11 +128,12 @@ func TestFSAndStatEscapes(t *testing.T) {
 func TestErrorPrintable(t *testing.T) {
 	e := &MultiStatusError{Method: "DELETE", Path: "x/", Failed: []PathStatus{
 		{Path: "/x/\x1b]0;pwned\a", StatusCode: 423},
+		{Path: "/x/\x9b[2J", StatusCode: 423},
 		{Path: "/x/b", Prop: xml.Name{Space: "\x1b[2J", Local: "p"}, StatusCode: 403},
 	}}
 	se := &StatusError{Method: "GET", Path: "/a\u202e", StatusCode: 404, Condition: xml.Name{Local: "c\x07"}}
 	for _, msg := range []string{e.Error(), se.Error()} {
-		if strings.IndexFunc(msg, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		if !utf8.ValidString(msg) || strings.IndexFunc(msg, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 			t.Errorf("%q", msg)
 		}
 	}

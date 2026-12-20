@@ -64,9 +64,9 @@ type Options struct {
 	MaxResponseSize int64
 	// MaxResponses is the most DAV:response elements in one multistatus,
 	// and also the most DAV:href elements in it and the most failed
-	// entries a MultiStatusError holds; a multistatus may hold ten times
-	// as many properties. Zero means DefaultMaxResponses; a negative
-	// value means no limit.
+	// entries a MultiStatusError holds. A multistatus may hold ten times
+	// as many properties, and at least a million. Zero means
+	// DefaultMaxResponses; a negative value means no limit.
 	MaxResponses int
 	// MaxPropSize is the most bytes of one property value. Zero means
 	// DefaultMaxPropSize; a negative value means no limit.
@@ -509,9 +509,10 @@ func isHex(c byte) bool {
 // bounds the whole exchange, body included.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	if !req.URL.IsAbs() {
-		if req.URL.Host != "" || req.URL.Opaque != "" {
-			// "//host/x": a scheme-relative URL would leave the endpoint.
-			return nil, fmt.Errorf("webdav: %q: a relative URL must be a path", req.URL.String())
+		if req.URL.Host != "" || req.URL.Opaque != "" || !rawSegmentsOK(req.URL.EscapedPath()) {
+			// "//host/x" would leave the endpoint, and an encoded "/"
+			// would name another resource once the path is rebuilt.
+			return nil, fmt.Errorf("webdav: %q: a relative URL must be a path without an encoded \"/\" or dot segment", req.URL.String())
 		}
 		u, err := c.url(req.URL.Path)
 		if err != nil {

@@ -974,9 +974,9 @@ type Options struct {
     MaxResponseSize int64
     // MaxResponses is the most DAV:response elements in one multistatus,
     // and also the most DAV:href elements in it and the most failed
-    // entries a MultiStatusError holds; a multistatus may hold ten times
-    // as many properties. Zero means DefaultMaxResponses; a negative
-    // value means no limit.
+    // entries a MultiStatusError holds. A multistatus may hold ten times
+    // as many properties, and at least a million. Zero means
+    // DefaultMaxResponses; a negative value means no limit.
     MaxResponses int
     // MaxPropSize is the most bytes of one property value. Zero means
     // DefaultMaxPropSize; a negative value means no limit.

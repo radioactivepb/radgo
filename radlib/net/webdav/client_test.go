@@ -688,6 +688,9 @@ func TestMkcol(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
+	old := minPropLimit
+	minPropLimit = 0
+	t.Cleanup(func() { minPropLimit = old })
 	many := `<D:multistatus xmlns:D="DAV:">` + strings.Repeat(`<D:response><D:href>/a</D:href><D:status>HTTP/1.1 200 OK</D:status></D:response>`, 5) + `</D:multistatus>`
 	hrefs := `<D:multistatus xmlns:D="DAV:"><D:response>` + strings.Repeat(`<D:href>/a</D:href>`, 5) + `<D:status>HTTP/1.1 200 OK</D:status></D:response></D:multistatus>`
 	props := `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a</D:href><D:propstat><D:prop>` + strings.Repeat(`<a/>`, 41) + `</D:prop></D:propstat></D:response></D:multistatus>`

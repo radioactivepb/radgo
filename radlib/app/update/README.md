@@ -232,7 +232,7 @@ PreviousPath returns where the previous version is kept next to target: a hidden
 func Restart() error
 ```
 
-Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first (exec keeps the process ID, and descriptors without close\-on\-exec stay open).
+Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first (exec keeps the process ID, and descriptors without close\-on\-exec stay open). From an AppImage it starts the AppImage file again, as Target names it.
 
 <a name="SignManifest"></a>
 ## func SignManifest
@@ -304,6 +304,8 @@ func Target() (string, error)
 ```
 
 Target returns what an update replaces for the running program: the AppImage file when running from one (\$APPIMAGE), the enclosing .app bundle on macOS, or the executable itself, with symlinks resolved.
+
+\$APPIMAGE counts only when it belongs to this process: the executable lies inside \$APPDIR, \$APPDIR is a mount point and \$APPIMAGE is a regular file. A program started from an AppImage terminal or launcher inherits that launcher's \$APPIMAGE, which Target ignores \(radgo \#74\).
 
 <a name="Asset"></a>
 ## type Asset

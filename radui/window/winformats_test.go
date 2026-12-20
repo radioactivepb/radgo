@@ -25,7 +25,7 @@ func TestFormatMime(t *testing.T) {
 	}{
 		{cfUnicodeText, "", MimeText},
 		{cfText, "", MimeText},
-		{cfOEMText, "", MimeText},
+		{cfOEMText, "", ""},
 		{cfHDrop, "", MimeURIList},
 		{cfDIB, "", MimePNG},
 		{cfDIBV5, "", MimePNG},
@@ -37,7 +37,8 @@ func TestFormatMime(t *testing.T) {
 		{0xC004, fmtURLW, MimeURIList},
 		{0xC005, fmtURLA, MimeURIList},
 		{0xC006, "application/x-thing", "application/x-thing"},
-		{0xC007, "text/plain;charset=utf-8", MimeText},
+		{0xC007, "text/plain;charset=utf-8", ""},
+		{0xC011, "text/plain", ""},
 		{0xC008, "Shell IDList Array", ""},
 		{0xC009, "FileGroupDescriptorW", ""},
 		{0xC00A, "a/b/c", ""},
@@ -168,7 +169,8 @@ func TestDecodeFormat(t *testing.T) {
 		{winFmt{name: fmtRTF}, []byte("{\\rtf1}\x00\x00\x00"), "{\\rtf1}", true},
 		{winFmt{id: cfHDrop}, []byte{1, 2, 3}, "", false},
 		{winFmt{id: cfDIB}, []byte("short"), "", false},
-		{winFmt{name: "text/x-a"}, []byte("raw\x00"), "raw\x00", true},
+		{winFmt{name: "text/x-a"}, []byte("raw\x00pad"), "raw", true},
+		{winFmt{name: "application/x-a"}, []byte("raw\x00"), "raw\x00", true},
 	} {
 		got, ok := decodeFormat(c.f, c.mem, ansi)
 		if ok != c.ok || string(got) != c.want {

@@ -476,12 +476,21 @@ func dataHas(data uintptr, cf uint16) bool {
 
 // offeredFormats lists the formats a data object offers in global
 // memory or a stream, at most maxDropFormats of them. A source whose
-// EnumFormatEtc fails is asked for the formats of the table instead
-// (dataHas).
+// EnumFormatEtc fails, or lists nothing with a MIME type, is asked for
+// the formats of the table instead (dataHas), as some delay-rendering
+// sources answer QueryGetData for formats they do not enumerate.
 func offeredFormats(data uintptr) []winFmt {
+	if f := enumFormats(data); len(offeredTypes(f)) > 0 {
+		return f
+	}
+	return probeFormats(data)
+}
+
+// enumFormats lists a data object's formats with EnumFormatEtc.
+func enumFormats(data uintptr) []winFmt {
 	var enum uintptr
 	if hr := comCall(data, dataObjEnumFormatEtc, dataDirGet, uintptr(unsafe.Pointer(&enum))); int32(hr) < 0 || enum == 0 {
-		return probeFormats(data)
+		return nil
 	}
 	defer comCall(enum, enumRelease)
 	var out []winFmt
@@ -570,14 +579,22 @@ func readMedium(data uintptr, cf uint16, parse func([]byte) ([]byte, bool)) ([]b
 	return nil, false
 }
 
-// readStream reads an IStream from where it stands to its end, and
-// false when it holds more than maxDropMem bytes or a read fails. A
-// stream from GetData is at its start; Seek is not called because its
-// 64-bit offset goes by value, two stack words on 386.
+// readStream reads an IStream from its start to its end, and false
+// when it is empty, holds more than maxDropMem bytes, a read fails, or
+// it takes more than maxStreamReads reads (a hostile source handing
+// out a byte at a time would hold the UI thread for minutes).
 func readStream(stream uintptr) ([]byte, bool) {
+	// A data object may hand out one stream to every reader, wherever
+	// the last one left it. Seek's 64-bit offset (0) goes by value: two
+	// stack words on 386, one register elsewhere.
+	if unsafe.Sizeof(uintptr(0)) == 4 {
+		comCall(stream, streamSeek, 0, 0, streamSeekSet, 0)
+	} else {
+		comCall(stream, streamSeek, 0, streamSeekSet, 0)
+	}
 	var out []byte
-	buf := make([]byte, 64<<10)
-	for {
+	buf := make([]byte, streamChunk)
+	for range maxStreamReads {
 		var n uint32
 		hr := comCall(stream, streamRead, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)))
 		if int32(hr) < 0 || n > uint32(len(buf)) {
@@ -587,10 +604,11 @@ func readStream(stream uintptr) ([]byte, bool) {
 			return nil, false
 		}
 		out = append(out, buf[:n]...)
-		if hr != hrOK || n == 0 {
-			return out, true // S_FALSE: the end
+		if hr != hrOK || n == 0 { // S_FALSE or nothing read: the end
+			return out, len(out) > 0
 		}
 	}
+	return nil, false
 }
 
 // ansiString decodes text in the ANSI code page (CP_ACP).

@@ -262,10 +262,7 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	if err != nil {
 		return err
 	}
-	if !present {
-		return notOurs(ctx, scope, name, dir)
-	}
-	if !own {
+	if present && !own {
 		return fmt.Errorf("%w: %s", ErrExists, svcPath)
 	}
 	sockPresent, sockOwn, err := readOwnUnit(sockPath)
@@ -275,6 +272,12 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	if sockPresent && !sockOwn {
 		return fmt.Errorf("%w: %s", ErrExists, sockPath)
 	}
+	if !present && !sockPresent {
+		return notOurs(ctx, scope, name, dir)
+	}
+	// From here each unit in units has its file, with our marker. Without
+	// the service file only our socket is removed: nothing proves a
+	// service still loaded under that name ours.
 	// Polkit may let a user stop and disable the service without root,
 	// but not remove its files: fail before changing anything.
 	const wOK = 2
@@ -289,9 +292,12 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 		return err
 	}
 	defer m.close()
-	units := []string{name + ".service"}
+	var units []string
 	if sockPresent {
-		units = append([]string{name + ".socket"}, units...) // socket first, so no connection restarts the service
+		units = append(units, name+".socket") // socket first, so no connection restarts the service
+	}
+	if present {
+		units = append(units, name+".service")
 	}
 	for _, u := range units {
 		if err := m.runJob(ctx, "StopUnit", u); err != nil {
@@ -315,14 +321,14 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	return nil
 }
 
-// notOurs is Uninstall's answer when our unit file in dir is missing.
-// Uninstall stops and disables the units before it removes their files,
-// so a unit still loaded from that path is left from an Uninstall whose
-// final reload failed: notOurs reloads (as any "systemctl daemon-reload"
-// would) and returns ErrNotInstalled. Without the file there is no
-// marker to prove the unit ours, so it is not stopped. A unit of that
-// name loaded from somewhere else (a vendor unit, or one in another
-// folder) gives ErrExists.
+// notOurs is Uninstall's answer when neither of our unit files is in
+// dir. Without a file there is no marker to prove a loaded unit ours, so
+// nothing is stopped. A unit loaded from our removed file that has
+// stopped (Uninstall stops before it removes files, so one whose final
+// reload failed) is forgotten with a reload, as "systemctl daemon-reload"
+// would, and the answer is ErrNotInstalled. A unit that still runs, or
+// one loaded from somewhere else (a vendor unit, or one in another
+// folder), gives ErrExists.
 func notOurs(ctx context.Context, scope Scope, name, dir string) error {
 	m, err := connectSystemd(ctx, scope, name)
 	if err != nil {
@@ -333,11 +339,13 @@ func notOurs(ctx context.Context, scope Scope, name, dir string) error {
 	if err != nil {
 		return err
 	}
-	if !unitLoaded(props) {
-		return ErrNotInstalled
-	}
 	frag, _ := props["FragmentPath"].(string)
-	if frag != "" && inDir(frag, dir, name+".service") {
+	switch {
+	case !isInactive(props):
+		return fmt.Errorf("%w: %s.service is running, from a unit file that is not this package's or no longer exists (%s)", ErrExists, name, frag)
+	case !unitLoaded(props):
+		return ErrNotInstalled
+	case frag != "" && inDir(frag, dir, name+".service"):
 		if _, err := os.Lstat(frag); errors.Is(err, fs.ErrNotExist) {
 			if err := m.reload(ctx); err != nil {
 				return err
@@ -395,8 +403,8 @@ func startStop(ctx context.Context, scope Scope, name string, up bool) error {
 	if err != nil {
 		return err
 	}
-	if !unitLoaded(props) {
-		return ErrNotInstalled
+	if !unitLoaded(props) && (up || isInactive(props)) {
+		return ErrNotInstalled // a unit that runs without its file can still be stopped
 	}
 	if up {
 		return m.runJob(ctx, "StartUnit", name+".service")

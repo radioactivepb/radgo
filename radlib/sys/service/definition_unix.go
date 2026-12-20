@@ -4,37 +4,55 @@ package service
 
 import (
 	"os"
-	"syscall"
-
-	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
+	"path/filepath"
 )
 
-// writeDefinition replaces a unit file or plist. atomicfile keeps an
-// existing file's owner and mode, so an old file that others could
-// change (not owned by root for a System definition, or writable by
-// group or others) is removed first: fixing it after the rename would
-// leave a window in which they can still open or chmod it. The new file is then set to 0644 (launchd
-// also ignores a daemon plist that others can write).
-func writeDefinition(path string, data []byte, scope Scope) error {
-	if fi, err := os.Lstat(path); err == nil {
-		st, _ := fi.Sys().(*syscall.Stat_t)
-		foreignOwner := scope == System && os.Geteuid() == 0 && (st == nil || st.Uid != 0)
-		if foreignOwner || fi.Mode().Perm()&0o022 != 0 {
-			if err := os.Remove(path); err != nil {
-				return fileErr(err)
-			}
-		}
-	}
-	if err := atomicfile.WriteFile(path, data, &atomicfile.Options{Perm: 0o644}); err != nil {
+// chownSystem gives a new System definition to root. Tests that run as a
+// normal user replace it.
+var chownSystem = func(f *os.File) error { return f.Chown(0, 0) }
+
+// writeDefinition replaces a unit file or plist atomically. The new file
+// is written to a temporary file in the same folder, given owner root
+// (System scope) and mode 0644 there, and then renamed over the old one,
+// so no other user can open or change it at any point, whoever owned the
+// old file. launchd also ignores a daemon plist that others can write.
+// The caller has refused a symbolic link at path.
+func writeDefinition(path string, data []byte, scope Scope) (err error) {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp*")
+	if err != nil {
 		return fileErr(err)
 	}
-	if scope == System && os.Geteuid() == 0 {
-		if err := os.Chown(path, 0, 0); err != nil {
+	tmp := f.Name()
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(tmp)
+		}
+	}()
+	if scope == System {
+		if err := chownSystem(f); err != nil {
 			return fileErr(err)
 		}
 	}
-	if err := os.Chmod(path, 0o644); err != nil {
+	if err := f.Chmod(0o644); err != nil {
 		return fileErr(err)
+	}
+	if _, err := f.Write(data); err != nil {
+		return fileErr(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fileErr(err)
+	}
+	if err := f.Close(); err != nil {
+		return fileErr(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fileErr(err)
+	}
+	if d, err := os.Open(dir); err == nil {
+		d.Sync() // the rename on disk; best effort
+		d.Close()
 	}
 	return nil
 }

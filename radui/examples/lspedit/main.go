@@ -60,6 +60,36 @@ func server(path string) (cmd, lang string, ok bool) {
 	return "", "", false
 }
 
+// projectRoot returns the nearest folder at or above dir that holds a
+// go.mod, compile_commands.json or .git, or else dir.
+func projectRoot(dir string) string {
+	for d := dir; ; {
+		for _, m := range []string{"go.mod", "compile_commands.json", ".git"} {
+			if _, err := os.Stat(filepath.Join(d, m)); err == nil {
+				return d
+			}
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return dir
+		}
+		d = up
+	}
+}
+
+// editFolders is root, unless root is the home folder or a file system
+// root: then server edits may change no file that is not open.
+func editFolders(root string) []string {
+	home, _ := os.UserHomeDir()
+	if h, err := filepath.EvalSymlinks(home); err == nil {
+		home = h // root is a real path too
+	}
+	if root == home || filepath.Dir(root) == root {
+		return nil
+	}
+	return []string{root}
+}
+
 // findServer looks for a server on the shell's PATH, then where
 // "go install" puts programs.
 func findServer(ctx context.Context, name string) (string, error) {
@@ -129,7 +159,7 @@ func main() {
 		status := widget.NewStatusBar()
 		say := func(s string) { status.SetText(name + ": " + s) }
 
-		dir := filepath.Dir(path)
+		dir := projectRoot(filepath.Dir(path))
 		start := func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error) {
 			exe, err := findServer(ctx, name)
 			if err != nil {
@@ -149,7 +179,8 @@ func main() {
 					say(s.String())
 				}
 			},
-			EditFolders: []string{dir},
+			// Server edits may change other files of the project only.
+			EditFolders: editFolders(dir),
 		})
 		b, err := ws.Attach(ed, lsp.FileURI(path), lang, &lspedit.Options{
 			OnOpenLocation: func(loc lsp.Location) {

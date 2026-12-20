@@ -139,7 +139,7 @@ func TestCodeEditorShowInfo(t *testing.T) {
 	c.ShowInfo("sig", 12, NewLabel("f(a int)"), true, false)
 	c.ShowInfo("sig", 12, NewLabel("f(a int, b int)"), true, false) // replaces
 	tick(0)
-	if layers() != 1 || !inStack("sig") {
+	if layers() != 1 || !inStack("sig") || !c.InfoShown("sig") || c.InfoShown("x") {
 		t.Fatalf("infos %d", layers())
 	}
 	in := c.infos[0]
@@ -154,7 +154,7 @@ func TestCodeEditorShowInfo(t *testing.T) {
 	}
 	// Escape closes every info; a second Escape is the editor's.
 	press(r, window.KeyEscape, 0)
-	if layers() != 0 || slices.Contains(r.layers, in.layer) {
+	if layers() != 0 || slices.Contains(r.layers, in.layer) || c.InfoShown("sig") {
 		t.Fatal("Escape left the info")
 	}
 	// A click and focus loss close infos too; CloseInfo closes one.

@@ -417,6 +417,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) CloseCompletions()](<#CodeEditor.CloseCompletions>)
   - [func (c \*CodeEditor) CloseInfo(name string)](<#CodeEditor.CloseInfo>)
   - [func (c \*CodeEditor) Complete()](<#CodeEditor.Complete>)
+  - [func (c \*CodeEditor) CompletionsShown() bool](<#CodeEditor.CompletionsShown>)
   - [func (c \*CodeEditor) Copy()](<#CodeEditor.Copy>)
   - [func (c \*CodeEditor) Cursor() window.Cursor](<#CodeEditor.Cursor>)
   - [func (c \*CodeEditor) Cut()](<#CodeEditor.Cut>)
@@ -429,6 +430,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) GutterMarks(set string) []GutterMark](<#CodeEditor.GutterMarks>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
+  - [func (c \*CodeEditor) InfoShown(name string) bool](<#CodeEditor.InfoShown>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
@@ -6147,6 +6149,17 @@ func (c *CodeEditor) Complete()
 
 Complete asks OnComplete for the completions at the caret and shows them, as Ctrl\+Space does. It does nothing without OnComplete, in a read\-only editor or with text selected.
 
+<a name="CodeEditor.CompletionsShown"></a>
+### func (\*CodeEditor) CompletionsShown
+
+```go
+func (c *CodeEditor) CompletionsShown() bool
+```
+
+CompletionsShown reports whether the completion list shows.
+
+Experimental: new in 0.3.
+
 <a name="CodeEditor.Copy"></a>
 ### func (\*CodeEditor) Copy
 
@@ -6307,6 +6320,17 @@ func (c *CodeEditor) IndentLines()
 ```
 
 IndentLines adds one indent level (a tab with UseTabs, else TabWidth spaces) to every non\-blank line the selection touches, as TextArea.IndentLines does.
+
+<a name="CodeEditor.InfoShown"></a>
+### func (\*CodeEditor) InfoShown
+
+```go
+func (c *CodeEditor) InfoShown(name string) bool
+```
+
+InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
+
+Experimental: new in 0.3.
 
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink

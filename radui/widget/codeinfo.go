@@ -223,6 +223,15 @@ func (c *CodeEditor) CloseInfo(name string) {
 	}
 }
 
+// InfoShown reports whether the info of the given name shows: the
+// editor closes infos on its own (Escape, scrolling, a click), so a
+// caller that refreshes one asks here first.
+//
+// Experimental: new in 0.3.
+func (c *CodeEditor) InfoShown(name string) bool {
+	return slices.ContainsFunc(c.infos, func(in *codeInfo) bool { return in.name == name })
+}
+
 // dropInfoOf closes in if it still shows.
 func (c *CodeEditor) dropInfoOf(in *codeInfo) {
 	if i := slices.Index(c.infos, in); i >= 0 {

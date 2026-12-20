@@ -3,9 +3,9 @@ package lsp
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"io"
 	"os"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
@@ -156,7 +156,7 @@ func ApplyFile(path string, edits []TextEdit) error {
 	} else if !fi.Mode().IsRegular() {
 		return fmt.Errorf("lsp: %s: %w", path, atomicfile.ErrNotRegular)
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, openFlags, 0)
 	if err != nil {
 		return err
 	}

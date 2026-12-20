@@ -38,7 +38,7 @@ type rdcw struct {
 	byDir   map[handleKey]*dirHandle   // open handles
 	rootOf  map[string]*dirHandle      // scanner root -> the handle serving it
 	polled  map[string]bool            // roots Windows cannot watch: polled
-	reopen  map[string]time.Time       // polled roots whose handle failed to open -> next try
+	reopen  map[string]retry           // polled roots whose handle failed to open
 	failed  map[handleKey]int          // directory -> failed reads in a row
 	index   map[string]map[string]bool // lower-case path -> roots in rootOf or polled
 	dirID   map[string]fileID          // directory root -> its identity when attached
@@ -101,6 +101,9 @@ const (
 		syscall.FILE_NOTIFY_CHANGE_ATTRIBUTES | syscall.FILE_NOTIFY_CHANGE_SIZE |
 		syscall.FILE_NOTIFY_CHANGE_LAST_WRITE
 
+	errorInvalidFunction  syscall.Errno = 1
+	errorNotSupported     syscall.Errno = 50
+	errorInvalidParameter syscall.Errno = 87
 	errorOperationAborted syscall.Errno = 995
 	errorNotifyEnumDir    syscall.Errno = 1022
 	waitTimeout           syscall.Errno = 258
@@ -125,7 +128,7 @@ func newNative(w *Watcher) (backend, error) {
 		byDir:   map[handleKey]*dirHandle{},
 		rootOf:  map[string]*dirHandle{},
 		polled:  map[string]bool{},
-		reopen:  map[string]time.Time{},
+		reopen:  map[string]retry{},
 		failed:  map[handleKey]int{},
 		index:   map[string]map[string]bool{},
 		dirID:   map[string]fileID{},
@@ -183,9 +186,10 @@ func (b *rdcw) add(path string) error {
 // could list it, and the 0.2 backend polled every root. Opening fails
 // on a file system that cannot notify (some network and virtual drives),
 // and on a directory the user may not list, such as the parent of a
-// file root that can only be read; it can also fail for a moment (a
-// virus scanner holding the directory), so the poll loop tries again
-// every reopenAfter. It returns only ErrClosed.
+// file root that can only be read. Except on a file system that cannot
+// notify, opening is tried again later (retryOpen), since it can also
+// fail for a moment (a virus scanner holding the directory). It returns
+// only ErrClosed.
 func (b *rdcw) attach(path string, dir, recursive bool) error {
 	id := fileID{}
 	if dir {
@@ -217,12 +221,17 @@ func (b *rdcw) attach(path string, dir, recursive bool) error {
 	if h == nil {
 		if onRemovable(hk.dir) {
 			b.setPolledLocked(path)
+			delete(b.reopen, path)
 			return nil
 		}
 		var err error
 		if h, err = b.open(hk); err != nil {
 			b.setPolledLocked(path)
-			b.reopen[path] = time.Now().Add(reopenAfter)
+			if cannotNotify(err) {
+				delete(b.reopen, path)
+			} else {
+				b.scheduleLocked(path)
+			}
 			return nil
 		}
 	}
@@ -321,6 +330,14 @@ func (b *rdcw) covering(path string) *dirHandle {
 			return nil
 		}
 	}
+}
+
+// cannotNotify reports whether opening or reading a directory handle
+// failed because the file system cannot notify (some network and
+// virtual drives), which trying again does not change.
+func cannotNotify(err error) bool {
+	return errors.Is(err, errorInvalidFunction) || errors.Is(err, errorNotSupported) ||
+		errors.Is(err, errorInvalidParameter)
 }
 
 // openFault, when set by a test, makes open fail with its error.
@@ -899,30 +916,80 @@ func (b *rdcw) poll() {
 }
 
 // reopenAfter is how long a root whose handle could not be opened is
-// polled before opening it is tried again. A variable for tests.
-var reopenAfter = 10 * time.Second
+// polled before opening it is tried again; the wait doubles after each
+// failed try, up to reopenMax. Variables for tests.
+var (
+	reopenAfter = 10 * time.Second
+	reopenMax   = 5 * time.Minute
+)
+
+// retry is when to try opening a polled root's handle again, and how
+// long the last wait was.
+type retry struct {
+	at   time.Time
+	wait time.Duration
+}
+
+// scheduleLocked sets when to try opening root r's handle again: after
+// reopenAfter the first time, then twice the last wait. b.mu is held.
+func (b *rdcw) scheduleLocked(r string) {
+	wait := reopenAfter
+	if prev, ok := b.reopen[r]; ok {
+		wait = min(max(2*prev.wait, reopenAfter), reopenMax)
+	}
+	b.reopen[r] = retry{at: time.Now().Add(wait), wait: wait}
+}
 
 // retryOpen tries again to open a handle for the roots attach polled
-// because opening failed, once their time has come. A root that gets
-// one is rescanned at once, so that nothing changed between its last
-// poll and the open is missed. Called on the loop's goroutine.
+// because opening failed, once their time has come. It tries each
+// directory once, without b.mu and without retryTransient's pauses,
+// and attaches only the roots whose directory opened, so a root that
+// keeps failing costs one open per try. A root that gets a handle is
+// rescanned at once, so that nothing changed between its last poll and
+// the open is missed. Called on the loop's goroutine.
 func (b *rdcw) retryOpen() {
 	now := time.Now()
 	b.mu.Lock()
 	var due []string
 	for r, t := range b.reopen {
-		if !now.Before(t) {
+		if !now.Before(t.at) {
 			due = append(due, r)
 		}
 	}
 	b.mu.Unlock()
 	sort.Strings(due)
+	opens := map[string]bool{} // directory -> it opened, for this round
 	for _, r := range due {
 		b.scanner.mu.Lock()
 		rt := b.scanner.roots[r]
 		b.scanner.mu.Unlock()
+		if rt == nil {
+			continue // prune drops it
+		}
+		dir := r
+		if !rt.dir {
+			dir = filepath.Dir(r)
+		}
 		b.mu.Lock()
-		if rt == nil || !b.polled[r] || b.closed {
+		covered := b.covering(r) != nil || b.byDir[handleKey{dir: dir}] != nil
+		b.mu.Unlock()
+		if !covered {
+			ok, tried := opens[dir]
+			if !tried {
+				ok = canOpen(dir)
+				opens[dir] = ok
+			}
+			if !ok {
+				b.mu.Lock()
+				if _, ok := b.reopen[r]; ok {
+					b.scheduleLocked(r)
+				}
+				b.mu.Unlock()
+				continue
+			}
+		}
+		b.mu.Lock()
+		if !b.polled[r] || b.closed {
 			delete(b.reopen, r)
 			b.mu.Unlock()
 			continue
@@ -932,14 +999,36 @@ func (b *rdcw) retryOpen() {
 		b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)) // polls it again on failure
 		b.mu.Lock()
 		native := b.rootOf[r] != nil
-		if !native && !b.polled[r] && !b.closed && b.isRoot(r) {
-			b.setPolledLocked(r) // attach found nothing to do: keep polling
+		if !native && !b.polled[r] && !b.closed {
+			b.setPolledLocked(r) // attach did nothing (closing): keep the state whole
 		}
+		gone := !b.isRoot(r) // removed while attaching
 		b.mu.Unlock()
-		if native {
+		if gone {
+			b.detach(true, r)
+		} else if native {
 			b.scanner.rescan(r)
 		}
 	}
+}
+
+// canOpen reports whether the directory opens now, in one try.
+func canOpen(dir string) bool {
+	if openFault != nil && openFault(dir) != nil {
+		return false
+	}
+	p, err := syscall.UTF16PtrFromString(longPath(dir))
+	if err != nil {
+		return false
+	}
+	h, err := syscall.CreateFile(p, fileListDirectory,
+		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
+		nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return false
+	}
+	syscall.CloseHandle(h)
+	return true
 }
 
 // shutdown closes every handle, waits (briefly) for the cancelled reads

@@ -236,21 +236,29 @@ func (c *Client) Stat(ctx context.Context, p string) (*Resource, error) {
 		return nil, err
 	}
 	self := trimSlash(c.refOf(base))
+	var found *Resource
 	for _, r := range rs {
 		if trimSlash(r.Path) == self {
-			return r, nil
+			found = r
+			break
 		}
 	}
-	if len(rs) == 1 {
-		return rs[0], nil
+	if found == nil && len(rs) == 1 {
+		found = rs[0]
+	}
+	if found != nil {
+		if found.Status != 0 && found.Status/100 != 2 {
+			return nil, &StatusError{Method: "PROPFIND", Path: p, StatusCode: found.Status}
+		}
+		return found, nil
 	}
 	return nil, fmt.Errorf("webdav: PROPFIND %s: %w: no entry for the resource itself", p, ErrBadResponse)
 }
 
 // List returns the members of the collection p with the standard
 // properties (as Stat), using PROPFIND with Depth 1. The collection
-// itself is left out, whatever form of its href the server used. The
-// result is sorted by Path.
+// itself is left out, whatever form of its href the server used, and so
+// are members whose own status is not 2xx. The result is sorted by Path.
 func (c *Client) List(ctx context.Context, p string) ([]*Resource, error) {
 	ms, base, err := c.multi(ctx, "PROPFIND", p, "1", propfindBody(stdProps), nil)
 	if err != nil {
@@ -263,7 +271,7 @@ func (c *Client) List(ctx context.Context, p string) ([]*Resource, error) {
 	self := trimSlash(c.refOf(base))
 	out := rs[:0]
 	for _, r := range rs {
-		if trimSlash(r.Path) != self {
+		if trimSlash(r.Path) != self && (r.Status == 0 || r.Status/100 == 2) {
 			out = append(out, r)
 		}
 	}
@@ -361,9 +369,16 @@ func (c *Client) writeMulti(ctx context.Context, method, ref, depth string, body
 			if r.status != 0 && r.status/100 != 2 {
 				me.Failed = append(me.Failed, PathStatus{Path: path, StatusCode: r.status, Condition: r.cond, Description: r.desc})
 			}
-			for _, pr := range r.props {
-				if pr.Status/100 != 2 {
-					me.Failed = append(me.Failed, PathStatus{Path: path, Prop: pr.Name, StatusCode: pr.Status, Condition: r.cond, Description: r.desc})
+			for i, pr := range r.props {
+				if pr.Status != 0 && pr.Status/100 != 2 {
+					cond, desc := r.pcond[i], r.pdesc[i]
+					if cond.Local == "" {
+						cond = r.cond
+					}
+					if desc == "" {
+						desc = r.desc
+					}
+					me.Failed = append(me.Failed, PathStatus{Path: path, Prop: pr.Name, StatusCode: pr.Status, Condition: cond, Description: desc})
 				}
 			}
 		}

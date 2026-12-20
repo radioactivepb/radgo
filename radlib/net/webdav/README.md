@@ -30,7 +30,7 @@ if errors.Is(err, webdav.ErrPreconditionFailed) {
 
 Methods take a reference: a path relative to the endpoint \("Notes/todo.md"\), an absolute path on the endpoint's server \("/remote.php/dav/files/me/Notes/todo.md"\) or a full URL. Paths are plain text; each segment is escaped on the way out, so "a b\#1.txt" is a valid name. Resource.Path is a reference in the same form \(the decoded absolute path, or the full URL when the resource is on another host\), so it can be passed back. Collections end in "/".
 
-Hrefs in answers are resolved against the URL that answered, percent\-decoded and compared with and without a final "/". Raw hrefs that are not valid URLs \(unescaped spaces\) are escaped first.
+Hrefs in answers are resolved against the URL that answered, percent\-decoded and compared with and without a final "/". Raw hrefs that are not valid URLs \(unescaped spaces\) are escaped first. An href whose decoded path would not name the same resource again \(a "." or ".." segment, or "/" or NUL inside a segment, such as "%2e%2e" or "a%2Fb"\) is dropped from results.
 
 ### Authentication and where credentials go
 
@@ -335,7 +335,7 @@ Delete removes p; a collection is removed with all its members. cond may be nil.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error)
 ```
 
-Do sends req with the Client's credentials \(where the credential rule allows\), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is resolved against the endpoint. A redirect is followed when its request can be sent again \(no body, or req.GetBody set\) and it does not go from https to http; otherwise the 3xx response is returned. ctx bounds the whole exchange, body included.
+Do sends req with the Client's credentials \(where the credential rule allows\), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is resolved against the endpoint. A redirect is followed when its request can be sent again \(no body, or req.GetBody set\) and it does not go from https to http; otherwise the 3xx response is returned. A 303 is followed only for GET and HEAD. ctx bounds the whole exchange, body included.
 
 <a name="Client.Endpoint"></a>
 ### func \(\*Client\) Endpoint
@@ -371,7 +371,7 @@ GetRange reads n bytes of p from byte offset off \(n \<= 0: to the end\) with a 
 func (c *Client) List(ctx context.Context, p string) ([]*Resource, error)
 ```
 
-List returns the members of the collection p with the standard properties \(as Stat\), using PROPFIND with Depth 1. The collection itself is left out, whatever form of its href the server used. The result is sorted by Path.
+List returns the members of the collection p with the standard properties \(as Stat\), using PROPFIND with Depth 1. The collection itself is left out, whatever form of its href the server used, and so are members whose own status is not 2xx. The result is sorted by Path.
 
 <a name="Client.Mkcol"></a>
 ### func \(\*Client\) Mkcol

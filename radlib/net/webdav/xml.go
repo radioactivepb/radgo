@@ -241,6 +241,8 @@ type msResponse struct {
 	hrefs  []string
 	status int // the response's own status; 0 when it has propstats
 	props  []Prop
+	pcond  []xml.Name // per property: its propstat's DAV:error condition
+	pdesc  []string   // per property: its propstat's responsedescription
 	cond   xml.Name
 	desc   string
 }
@@ -318,11 +320,15 @@ func readResponse(t *tokens, lim *limits) (msResponse, error) {
 				}
 				r.status = parseStatusLine(s)
 			case isDAV(v.Name, "propstat"):
-				props, err := readPropstat(t, lim)
+				props, cond, desc, err := readPropstat(t, lim)
 				if err != nil {
 					return r, err
 				}
 				r.props = append(r.props, props...)
+				for range props {
+					r.pcond = append(r.pcond, cond)
+					r.pdesc = append(r.pdesc, desc)
+				}
 			case isDAV(v.Name, "error"):
 				if r.cond, err = t.firstChild(); err != nil {
 					return r, err
@@ -331,6 +337,7 @@ func readResponse(t *tokens, lim *limits) (msResponse, error) {
 				if r.desc, err = t.text(lim.prop); err != nil {
 					return r, err
 				}
+				r.desc = strings.TrimSpace(r.desc)
 			default:
 				if err := t.skip(); err != nil {
 					return r, err
@@ -345,49 +352,57 @@ func readResponse(t *tokens, lim *limits) (msResponse, error) {
 	}
 }
 
-func readPropstat(t *tokens, lim *limits) ([]Prop, error) {
-	var props []Prop
+func readPropstat(t *tokens, lim *limits) (props []Prop, cond xml.Name, desc string, err error) {
 	status := 0
 	for {
 		tok, err := t.next()
 		if err != nil {
-			return nil, err
+			return nil, cond, desc, err
 		}
 		switch v := tok.(type) {
 		case xml.StartElement:
 			switch {
 			case isDAV(v.Name, "prop"):
-				for {
+				for done := false; !done; {
 					tok, err := t.next()
 					if err != nil {
-						return nil, err
+						return nil, cond, desc, err
 					}
-					if s, ok := tok.(xml.StartElement); ok {
+					switch s := tok.(type) {
+					case xml.StartElement:
 						val, err := t.inner(lim.prop)
 						if err != nil {
-							return nil, err
+							return nil, cond, desc, err
 						}
 						props = append(props, Prop{Name: s.Name, Value: val})
-					} else if _, ok := tok.(xml.EndElement); ok {
-						break
+					case xml.EndElement:
+						done = true
 					}
 				}
 			case isDAV(v.Name, "status"):
 				s, err := t.text(lim.prop)
 				if err != nil {
-					return nil, err
+					return nil, cond, desc, err
 				}
 				status = parseStatusLine(s)
+			case isDAV(v.Name, "error"):
+				if cond, err = t.firstChild(); err != nil {
+					return nil, cond, desc, err
+				}
+			case isDAV(v.Name, "responsedescription"):
+				if desc, err = t.text(lim.prop); err != nil {
+					return nil, cond, desc, err
+				}
 			default:
 				if err := t.skip(); err != nil {
-					return nil, err
+					return nil, cond, desc, err
 				}
 			}
 		case xml.EndElement:
 			for i := range props {
 				props[i].Status = status
 			}
-			return props, nil
+			return props, cond, strings.TrimSpace(desc), nil
 		}
 	}
 }

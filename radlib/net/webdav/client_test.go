@@ -110,7 +110,7 @@ func TestCredentialsFollowRule(t *testing.T) {
 				return
 			}
 		}
-		multistatus207(`<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>` + r.URL.Path + `</D:href><D:propstat><D:prop><D:getetag>"1"</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`)(w, r)
+		multistatus207(`<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>`+r.URL.Path+`</D:href><D:propstat><D:prop><D:getetag>"1"</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`)(w, r)
 	}
 	c := newTest(t, "https://dav.example.com/", h, &s, &Options{
 		Username: "me", Password: "pw",
@@ -185,7 +185,7 @@ func TestRedirects(t *testing.T) {
 		}
 	}
 	c := newTest(t, "https://dav.example.com/", h, &s, &Options{MaxRedirects: 3})
-	req, _ := http.NewRequest("PROPFIND", "/a", strings.NewReader("<x/>"))
+	req, _ := http.NewRequest("GET", "/a", nil)
 	resp, err := c.Do(ctx, req)
 	if err != nil {
 		t.Fatal(err)
@@ -194,6 +194,11 @@ func TestRedirects(t *testing.T) {
 	resp.Body.Close()
 	if string(b) != "GET" {
 		t.Errorf("303 gave %q", b)
+	}
+	// A 303 to DELETE is not followed as a GET whose 200 looks like success.
+	var se *StatusError
+	if err := c.Delete(ctx, "/a", nil); !errors.As(err, &se) || se.StatusCode != 303 {
+		t.Errorf("303 delete: %v", err)
 	}
 	if _, err := c.Stat(ctx, "/loop"); err == nil || !strings.Contains(err.Error(), "redirects") {
 		t.Errorf("loop: %v", err)
@@ -207,7 +212,6 @@ func TestRedirects(t *testing.T) {
 	}
 	// A streamed body cannot be replayed: the 307 comes back.
 	_, err = c.Put(ctx, "/put", io.MultiReader(strings.NewReader("data")), nil)
-	var se *StatusError
 	if !errors.As(err, &se) || se.StatusCode != 307 {
 		t.Errorf("streamed put: %v", err)
 	}
@@ -742,5 +746,48 @@ func TestPropValueSelfContained(t *testing.T) {
 	}
 	if p.Text() != "t&u<v>" {
 		t.Errorf("text %q", p.Text())
+	}
+}
+
+func TestDotAndSlashHrefsDropped(t *testing.T) {
+	body := `<D:multistatus xmlns:D="DAV:">
+<D:response><D:href>/dav/me/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+<D:response><D:href>/dav/me/%2e%2e/%2e%2e/other</D:href><D:propstat><D:prop/><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+<D:response><D:href>/dav/me/a%2Fb</D:href><D:propstat><D:prop/><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+<D:response><D:href>/dav/me/ok</D:href><D:propstat><D:prop/><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+<D:response><D:href>/dav/me/gone</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>
+</D:multistatus>`
+	c := newTest(t, "https://dav.example.com/dav/me/", multistatus207(body), nil, nil)
+	rs, err := c.List(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || rs[0].Path != "/dav/me/ok" {
+		t.Errorf("%v", rs)
+	}
+}
+
+func TestStatNotFoundIn207(t *testing.T) {
+	body := `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/missing</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response></D:multistatus>`
+	c := newTest(t, "https://dav.example.com/", multistatus207(body), nil, nil)
+	if _, err := c.Stat(ctx, "/missing"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestPropstatCondition(t *testing.T) {
+	body := `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a</D:href>
+<D:propstat><D:prop><D:getetag/></D:prop><D:status>HTTP/1.1 403 Forbidden</D:status><D:error><D:cannot-modify-protected-property/></D:error><D:responsedescription> protected </D:responsedescription></D:propstat>
+<D:propstat><D:prop><D:displayname/></D:prop></D:propstat>
+</D:response></D:multistatus>`
+	c := newTest(t, "https://dav.example.com/", multistatus207(body), nil, nil)
+	err := c.PropPatch(ctx, "/a", []Prop{TextProp(xml.Name{Space: NS, Local: "getetag"}, "x"), TextProp(xml.Name{Space: NS, Local: "displayname"}, "y")}, nil)
+	var me *MultiStatusError
+	if !errors.As(err, &me) || len(me.Failed) != 1 {
+		t.Fatalf("%v", err)
+	}
+	f := me.Failed[0]
+	if f.Condition.Local != "cannot-modify-protected-property" || f.Description != "protected" || !errors.Is(err, ErrForbidden) {
+		t.Errorf("%+v", f)
 	}
 }

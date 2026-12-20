@@ -32,7 +32,7 @@ func root() *cli.Command {
 		Short: "Try the command-line tools of radlib",
 		Long:  "clidemo shows app/cli commands and completion, and the sys/term/lineedit line editor.",
 	}
-	r.Commands = []*cli.Command{greetCmd(), openCmd(), fetchCmd(), replCmd(r), cli.CompletionCommand()}
+	r.Commands = []*cli.Command{greetCmd(), openCmd(), fetchCmd(), replCmd(), cli.CompletionCommand()}
 	return r
 }
 
@@ -139,7 +139,7 @@ func openCmd() *cli.Command {
 	}
 }
 
-func replCmd(root *cli.Command) *cli.Command {
+func replCmd() *cli.Command {
 	fs := flag.NewFlagSet("repl", flag.ContinueOnError)
 	timeout := fs.Duration("timeout", 0, "end when no line is entered in this time (0: never)")
 	logEvery := fs.Duration("log", 0, "print a log line this often, to show output above the prompt")
@@ -151,12 +151,14 @@ func replCmd(root *cli.Command) *cli.Command {
 		Flags: fs,
 		Args:  cli.NoArgs,
 		Exec: func(ctx context.Context, args []string) error {
-			return repl(ctx, root, *timeout, *logEvery, *plain)
+			return repl(ctx, *timeout, *logEvery, *plain)
 		},
 	}
 }
 
-func repl(ctx context.Context, root *cli.Command, timeout, logEvery time.Duration, plain bool) error {
+// repl runs lines on a new command tree each time: a flag.FlagSet keeps
+// the values the last line set.
+func repl(ctx context.Context, timeout, logEvery time.Duration, plain bool) error {
 	hist := lineedit.NewHistory(nil)
 	if dir, err := os.UserCacheDir(); err == nil {
 		if h, err := lineedit.OpenHistory(filepath.Join(dir, "clidemo_history"), nil); err == nil {
@@ -168,7 +170,7 @@ func repl(ctx context.Context, root *cli.Command, timeout, logEvery time.Duratio
 		Prompt:   "\x1b[1mclidemo>\x1b[m ",
 		History:  hist,
 		Plain:    plain,
-		Complete: completer(ctx, root),
+		Complete: completer(ctx),
 	})
 	if err != nil {
 		return err
@@ -226,7 +228,7 @@ func repl(ctx context.Context, root *cli.Command, timeout, logEvery time.Duratio
 			fmt.Fprintln(ed.Writer(), "clidemo: already in the repl")
 			continue
 		}
-		if err := cli.Run(ctx, root, args, opt); err != nil && !errors.As(err, new(*cli.UsageError)) {
+		if err := cli.Run(ctx, root(), args, opt); err != nil && !errors.As(err, new(*cli.UsageError)) {
 			fmt.Fprintln(ed.Writer(), "clidemo:", err)
 		}
 	}
@@ -234,7 +236,7 @@ func repl(ctx context.Context, root *cli.Command, timeout, logEvery time.Duratio
 
 // completer completes a REPL line through the command tree, as the
 // shell scripts do.
-func completer(ctx context.Context, root *cli.Command) func(string, int) (int, []lineedit.Completion) {
+func completer(ctx context.Context) func(string, int) (int, []lineedit.Completion) {
 	return func(text string, cursor int) (int, []lineedit.Completion) {
 		start := strings.LastIndexAny(text[:cursor], " \t") + 1
 		words, err := cli.Split(text[:start])
@@ -242,7 +244,7 @@ func completer(ctx context.Context, root *cli.Command) func(string, int) (int, [
 			return 0, nil
 		}
 		cur := text[start:cursor]
-		cs, dir := cli.Complete(ctx, root, append(words, cur), nil)
+		cs, dir := cli.Complete(ctx, root(), append(words, cur), nil)
 		if dir&(cli.FilesOnly|cli.DirsOnly) != 0 || len(cs) == 0 && dir&cli.NoFiles == 0 && len(words) > 0 {
 			fs := files(cur, dir&cli.DirsOnly != 0)
 			for i := range fs {

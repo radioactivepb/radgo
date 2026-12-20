@@ -6,12 +6,17 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
+
+// trimInPlace rewrites the history file in place: Windows will not
+// replace a file this program holds open. A variable for tests.
+var trimInPlace = runtime.GOOS == "windows"
 
 // DefaultMaxHistory is the number of entries kept when
 // HistoryOptions.Max is 0.
@@ -205,7 +210,9 @@ func (h *History) Add(line string) error {
 // file when it has grown past twice Max. Called with h.mu held.
 func (h *History) appendFile(line string) error {
 	for range 10 {
-		f, err := os.OpenFile(h.path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+		// Not O_APPEND: on Windows that rules out Truncate. Writes seek
+		// to the end under the exclusive lock instead.
+		f, err := os.OpenFile(h.path, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
 			return err
 		}
@@ -241,6 +248,9 @@ func (h *History) appendLocked(f *os.File, line string) error {
 			rec = "\n" + rec
 		}
 	}
+	if _, err := f.Seek(0, io.SeekEnd); err != nil {
+		return err
+	}
 	if _, err := f.WriteString(rec); err != nil {
 		return err
 	}
@@ -264,7 +274,18 @@ func (h *History) appendLocked(f *os.File, line string) error {
 		b.WriteString(encodeHistory(e))
 		b.WriteByte('\n')
 	}
-	if err := atomicfile.WriteFile(h.path, []byte(b.String()), &atomicfile.Options{Perm: 0o600}); err != nil {
+	if trimInPlace {
+		// Windows will not replace a file this program holds open (and
+		// locked), so rewrite it in place, still under the lock.
+		// Write first, then cut the old tail: a crash in between loses
+		// at most part of the file, never all of it.
+		if _, err := f.WriteAt([]byte(b.String()), 0); err != nil {
+			return err
+		}
+		if err := f.Truncate(int64(b.Len())); err != nil {
+			return err
+		}
+	} else if err := atomicfile.WriteFile(h.path, []byte(b.String()), &atomicfile.Options{Perm: 0o600}); err != nil {
 		return err
 	}
 	h.added = len(entries)

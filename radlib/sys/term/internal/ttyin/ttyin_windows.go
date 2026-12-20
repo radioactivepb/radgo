@@ -26,6 +26,7 @@ const (
 	waitFailed  = 0xFFFFFFFF
 	infinite    = 0xFFFFFFFF
 	keyEvent    = 0x0001
+	vkMenu      = 0x12 // VK_MENU, the Alt key
 )
 
 // inputRecord is INPUT_RECORD: an event type and a 16-byte union.
@@ -35,16 +36,18 @@ type inputRecord struct {
 	event     [16]byte
 }
 
-// keyDownWithChar reports whether rec is a key press that types a
+// keyDownWithChar reports whether rec is a key event that types a
 // character (KEY_EVENT_RECORD: bKeyDown, wRepeatCount, wVirtualKeyCode,
-// wVirtualScanCode, uChar).
+// wVirtualScanCode, uChar): a key press, or the release of Alt that
+// carries an Alt+Numpad character.
 func (rec *inputRecord) keyDownWithChar() bool {
 	if rec.eventType != keyEvent {
 		return false
 	}
 	down := *(*int32)(unsafe.Pointer(&rec.event[0]))
+	vk := *(*uint16)(unsafe.Pointer(&rec.event[6]))
 	ch := *(*uint16)(unsafe.Pointer(&rec.event[10]))
-	return down != 0 && ch != 0
+	return ch != 0 && (down != 0 || vk == vkMenu)
 }
 
 // Reader reads from a console. Read and Close may be called from

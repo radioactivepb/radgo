@@ -115,8 +115,8 @@ func (e *Editor) searchKey(in keys.Input) bool {
 		e.find(from)
 	case in.Key == 0 && in.Mods.Ctrl && !in.Mods.Alt && in.Rune == 'g':
 		e.endSearch(false)
-	case in.Key == keys.KeyBackspace && !in.Mods.Alt && !in.Mods.Ctrl ||
-		in.Key == 0 && in.Mods.Ctrl && in.Rune == 'h':
+	case in.Key == keys.KeyBackspace && !in.Mods.Alt ||
+		in.Key == 0 && in.Mods.Ctrl && in.Rune == 'h': // ^H decodes as Ctrl+Backspace
 		if s.query == "" {
 			return true
 		}

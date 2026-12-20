@@ -101,6 +101,7 @@ type Display struct {
 	drawn   bool   // the region shows rows
 	partial []byte // Writer output after its last line break
 	closed  bool
+	closing bool // Close runs
 	stop    context.CancelFunc
 	done    chan struct{}
 }
@@ -288,16 +289,19 @@ func (w displayWriter) Write(p []byte) (int, error) {
 // ignored.
 func (d *Display) Close() error {
 	d.mu.Lock()
-	if d.closed {
+	if d.closed || d.closing {
 		d.mu.Unlock()
 		return nil
 	}
-	d.closed = true
+	// Until the end of Close, Writer output and bar changes still go
+	// through the live region, so nothing lands on the bar rows.
+	d.closing = true
 	d.mu.Unlock()
 	d.stop()
 	<-d.done
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.closed = true
 	if !d.live {
 		for _, b := range d.bars {
 			d.plainLine(b) // bars not ended; ended ones printed already

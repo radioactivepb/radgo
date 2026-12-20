@@ -68,7 +68,7 @@ func TestDonutFolding(t *testing.T) {
 		mixed = append(mixed, Slice{Label: fmt.Sprint(i), Value: 1e308})
 	}
 	d.SetSlices(mixed...)
-	if n := len(d.shown); n != 8 || d.shown[7].Label != "Other" || d.shown[7].Value != 2e-300 || math.Abs(d.shareOf(6)-1.0/7) > 1e-9 {
+	if n := len(d.shown); n != 8 || d.shown[7].Label != "Rest" || d.shown[7].Value != 2e-300 || math.Abs(d.shareOf(6)-1.0/7) > 1e-9 {
 		t.Errorf("mixed: %v, share of the last kept %v", d.shown, d.shareOf(6))
 	}
 	// Twenty huge slices: 7 kept at 5% each, Other 65%.

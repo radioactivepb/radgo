@@ -16,7 +16,7 @@ Axes reads a variable font's fvar axes, and Instance returns the font at chosen 
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

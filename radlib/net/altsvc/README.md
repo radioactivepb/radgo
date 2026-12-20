@@ -20,7 +20,7 @@ for _, e := range c.Lookup("https://example.com:443", "h3", time.Now()) {
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

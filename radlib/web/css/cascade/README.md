@@ -56,7 +56,7 @@ Not implemented yet: @container, @scope and @starting\-style rules (they are rep
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

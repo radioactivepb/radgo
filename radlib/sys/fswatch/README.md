@@ -43,7 +43,7 @@ The kqueue backend passes the full test suite on macOS 27 (arm64); on the BSDs i
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

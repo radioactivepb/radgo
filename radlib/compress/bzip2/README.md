@@ -21,7 +21,7 @@ A Writer is for use by one goroutine at a time. It compresses blocks on goroutin
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

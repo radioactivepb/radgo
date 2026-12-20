@@ -22,7 +22,7 @@ Markdown highlighting covers fenced code in every bundled language. To add gramm
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

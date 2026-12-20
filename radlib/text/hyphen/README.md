@@ -32,7 +32,7 @@ The files of this package ported from libhyphen (engine.go, load.go and dict.go)
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

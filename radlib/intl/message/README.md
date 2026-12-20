@@ -34,7 +34,7 @@ A Catalog holds the messages of an application by locale and key (added from map
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

@@ -25,7 +25,7 @@ Conn.PeerUID, which checks that a bus belongs to the current user, works on Linu
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

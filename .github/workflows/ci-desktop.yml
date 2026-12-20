@@ -1,15 +1,25 @@
-# macOS and Windows tests on GitHub-hosted runners.
+# NOT ACTIVE. The GitHub push mirror is paused since radlib-go and radui-go
+# moved into radgo (Dec 2026). Nothing pushes radgo to GitHub, so this file
+# runs nowhere until the mirror resumes. Forgejo ignores .github/ while
+# .forgejo/workflows/ exists. When the mirror resumes, check the runner
+# labels, the Go version step and the path list below before relying on it.
+#
+# macOS and Windows tests on GitHub-hosted runners, for both trees of the
+# radgo module (radlib/ and radui/) from one checkout.
 #
 # This repository's home is git.radon.win (Forgejo). Forgejo push-mirrors
-# it one way to GitHub, and this workflow runs only there: Forgejo reads
-# .forgejo/workflows/ and ignores .github/ while that directory exists.
-# Linux gates (gofmt, vet, -race, 386, apicompat, govulncheck, ffi-live)
-# stay in .forgejo/workflows/ci.yml. Fix on Forgejo, never on GitHub.
-# Plan: project file plans/github-mirror-ci-plan-2026-12-18.md.
+# it one way to GitHub, and this workflow runs only there. Linux gates
+# (gofmt, vet, -race, 386, apicompat, govulncheck, ffi-live, desktop
+# cross-builds, X11) stay in .forgejo/workflows/ci.yml. Fix on Forgejo,
+# never on GitHub. Plan: project file plans/github-mirror-ci-plan-2026-12-18.md.
+#
+# RadLib is in the same checkout, so the old radlib-go mirror checkout, the
+# go.work and the RADLIB_MIRROR_TOKEN secret are gone.
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
 # Each job writes its failed tests to the run summary and uploads the raw
-# `go test -json` stream as an artifact.
+# `go test -json` stream as an artifact. Each matrix entry tests both trees
+# (./radlib/... and ./radui/...) in one `go test` run.
 #
 # Cost: in a private repository macOS minutes cost about six times Windows
 # minutes, so the macOS jobs run on pushes only when the repository is
@@ -19,21 +29,34 @@
 name: ci-desktop
 on:
   push:
-    branches: [main, "v2.*", "ci/**"]
+    branches: [main, "v0.*", "ci/**"]
     # Same list as .forgejo/workflows/ci.yml: prose no build or test reads.
     paths-ignore:
       - "*.md"
-      - "release/**.md"
-      - "team/**.md"
-      - "api-review/**"
-      - "**/DESIGN*.md"
-      - "**/PROVENANCE.md"
-      - "**/SOURCES.md"
-      - "**/PICKUP.md"
-      - "internal/interop/README.md"
       - LICENSE
       - "LICENSES/**"
       - NOTICE
+      - "radlib/*.md"
+      - "radlib/release/**.md"
+      - "radlib/team/**.md"
+      - "radlib/api-review/**"
+      - "radlib/**/DESIGN*.md"
+      - "radlib/**/PROVENANCE.md"
+      - "radlib/**/SOURCES.md"
+      - "radlib/**/PICKUP.md"
+      - "radlib/internal/interop/README.md"
+      - radlib/LICENSE
+      - "radlib/LICENSES/**"
+      - radlib/NOTICE
+      - "radui/*.md"
+      - "radui/release/**.md"
+      - "radui/**/DESIGN*.md"
+      - "radui/**/*_SKETCH.md"
+      - "radui/a11y/VOICEOVER_CHECKLIST.md"
+      - "radui/platform/wayland/xkb/gen.md"
+      - "radui/apps/notes/README.md"
+      - "radui/apps/notes/docs/**"
+      - radui/LICENSE
   schedule:
     - cron: "23 8 * * *" # 08:23 UTC, about 2-3 AM Central: macOS + Windows
   workflow_dispatch:
@@ -84,7 +107,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Each old repository had 30 minutes for its own tree; this runs both.
+    timeout-minutes: 45
     steps:
       - name: keep LF line endings
         run: git config --global core.autocrlf false
@@ -95,6 +119,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ steps.gover.outputs.go }}
+          # radgo has no go.sum (no requirements); key the cache on go.mod.
+          cache-dependency-path: go.mod
       - name: environment
         env:
           GOARCH: ${{ matrix.goarch }}
@@ -123,8 +149,8 @@ jobs:
               export CGO_ENABLED=1
             fi
           fi
-          echo "go test ${args[*]} ./...  (CGO_ENABLED=$CGO_ENABLED)"
-          go test "${args[@]}" ./... > "$RUNNER_TEMP/test.json"
+          echo "go test ${args[*]} ./radlib/... ./radui/...  (CGO_ENABLED=$CGO_ENABLED)"
+          go test "${args[@]}" ./radlib/... ./radui/... > "$RUNNER_TEMP/test.json"
       - name: summary
         if: always() && steps.test.outcome != 'skipped'
         run: |
@@ -140,7 +166,7 @@ jobs:
           name: test-${{ matrix.name }}
           path: ${{ runner.temp }}/test.json
           retention-days: 7
-      - name: tests left no files behind (#172)
+      - name: tests left no files behind (radlib-go #172)
         if: always() && steps.test.outcome != 'skipped'
         run: |
           out=$(git status --porcelain)

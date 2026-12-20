@@ -1,4 +1,8 @@
 # Compiled test binaries (go test -c, -cpuprofile and similar leave them behind).
 *.test
 # Tokenizer test data is JSON, not a binary: keep it tracked.
-!web/html/testdata/**/*.test
+!radlib/web/html/testdata/**/*.test
+
+# RadUI's build.go (run from radui/) writes these; see radui/build.go.
+/radui/dist/
+/radui/.build-cache/

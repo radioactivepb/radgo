@@ -1,0 +1,457 @@
+# Release gates for radgo (one Go module, git.radon.win/radon/radgo, with
+# two trees: radlib/ and radui/), on every push to main, v0.* and cutover/**
+# and every pull request: gofmt, CGO_ENABLED=0 build, cross-platform vet,
+# go test -race, 386 tests, the API compatibility check and govulncheck.
+# RadLib adds the live sys/ffi tests; RadUI adds the eight-target desktop
+# build (radui-go #53) and the X11 end-to-end tests. govulncheck also runs
+# weekly, alone, so new advisories show up between pushes.
+#
+# These jobs came from radlib-go's and radui-go's own ci.yml (radlib-go
+# #28, radui-go #15) with the same steps and limits; each now runs on
+# ./radlib/... or ./radui/... of one checkout. RadLib is in the same
+# checkout, so RadUI no longer clones radlib-go and needs no
+# RADON_GIT_TOKEN secret: every job uses only the workflow's own token,
+# which reads this repository.
+#
+# Self-contained like radterm's test.yml: a pinned Go image and shell steps,
+# no JavaScript actions, so it works whatever images the runner has. Needs
+# Actions enabled on the repository and a runner with the ubuntu-latest
+# label; change `runs-on` if the runner uses another label. The runner runs
+# jobs as root without CAP_SYS_ADMIN.
+#
+# Which jobs run. Forgejo filters paths per workflow, not per job, so:
+#   1. paths-ignore below skips a push or pull request that touches only
+#      documentation: no run at all.
+#   2. The first job, `changes`, diffs this commit against the one before
+#      it (push: github.event.before; pull request: the base branch tip)
+#      and runs scripts/ci-changes.sh, which outputs radlib=true|false and
+#      radui=true|false. The other jobs test those outputs in `if:`.
+#      - a change under radui/ only runs the RadUI jobs;
+#      - a change under radlib/ runs both trees (RadUI builds on RadLib);
+#      - anything else (go.mod, this file, scripts/, ...) runs both;
+#      - docs are left out the same way as in step 1.
+#      Both are true for workflow_dispatch, for the first push of a new
+#      branch (no "before" commit) and whenever the old commit cannot be
+#      fetched (a force push), so in doubt everything runs. A pull request
+#      is compared with the base branch tip, not the merge base, so commits
+#      that landed on the base since the branch was cut can add jobs, never
+#      remove them.
+#   The apicompat and govulncheck jobs cover the whole module and run when
+#   either tree changed.
+name: ci
+on:
+  # Changes that touch only documentation do not run the gates (radlib-go
+  # #143: the shared runners are the bottleneck, and a docs fix should not
+  # queue behind 25 minutes of -race). Each pattern is prose or a picture
+  # that no build or test reads (RadUI has no go:embed; its tests read only
+  # files under testdata/ and gfx/alias.go; radui/apps/notes/README.md and
+  # radui/apps/notes/docs/ are packaged by build.go, which CI does not run).
+  # Deliberately not ignored: radlib/api-breaks.txt and radui/api-breaks.txt
+  # (read by apicompat) and every file under a testdata directory (golden
+  # files such as radlib/doc/docx/testdata/*.md; radui's
+  # platform/wayland/xkb fuzz test reads all of its testdata/), which is why
+  # there is no plain "**.md". Do not add a "!pattern": in paths-ignore,
+  # Forgejo treats "!x" as "ignore every file that does not match x", which
+  # would skip CI for code changes. Keep the push and pull_request lists the
+  # same (no YAML anchors: not every Actions parser resolves them), and keep
+  # them in step with scripts/ci-changes.sh. The DESIGN*, PROVENANCE,
+  # SOURCES, PICKUP and *_SKETCH patterns match under testdata too, so do
+  # not give a golden or test file one of those names. "*" does not cross
+  # "/": "radlib/*.md" is only the top of radlib/. .github/ holds only the
+  # paused GitHub mirror workflow, which Forgejo never runs.
+  push:
+    branches: [main, "v0.*", "cutover/**"]
+    paths-ignore:
+      - "*.md"
+      - LICENSE
+      - "LICENSES/**"
+      - NOTICE
+      - ".github/**"
+      - "radlib/*.md"
+      - "radlib/release/**.md"
+      - "radlib/team/**.md"
+      - "radlib/api-review/**"
+      - "radlib/**/DESIGN*.md"
+      - "radlib/**/PROVENANCE.md"
+      - "radlib/**/SOURCES.md"
+      - "radlib/**/PICKUP.md"
+      - "radlib/internal/interop/README.md"
+      - radlib/LICENSE
+      - "radlib/LICENSES/**"
+      - radlib/NOTICE
+      - "radui/*.md"
+      - "radui/release/**.md"
+      - "radui/**/DESIGN*.md"
+      - "radui/**/*_SKETCH.md"
+      - "radui/a11y/VOICEOVER_CHECKLIST.md"
+      - "radui/platform/wayland/xkb/gen.md"
+      - "radui/apps/notes/README.md"
+      - "radui/apps/notes/docs/**"
+      - radui/LICENSE
+  pull_request:
+    paths-ignore:
+      - "*.md"
+      - LICENSE
+      - "LICENSES/**"
+      - NOTICE
+      - ".github/**"
+      - "radlib/*.md"
+      - "radlib/release/**.md"
+      - "radlib/team/**.md"
+      - "radlib/api-review/**"
+      - "radlib/**/DESIGN*.md"
+      - "radlib/**/PROVENANCE.md"
+      - "radlib/**/SOURCES.md"
+      - "radlib/**/PICKUP.md"
+      - "radlib/internal/interop/README.md"
+      - radlib/LICENSE
+      - "radlib/LICENSES/**"
+      - radlib/NOTICE
+      - "radui/*.md"
+      - "radui/release/**.md"
+      - "radui/**/DESIGN*.md"
+      - "radui/**/*_SKETCH.md"
+      - "radui/a11y/VOICEOVER_CHECKLIST.md"
+      - "radui/platform/wayland/xkb/gen.md"
+      - "radui/apps/notes/README.md"
+      - "radui/apps/notes/docs/**"
+      - radui/LICENSE
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC: govulncheck only
+  workflow_dispatch:
+
+env:
+  # Keep in step with the toolchain line in go.mod (radlib-go #27).
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  # Which trees this change needs (see the header). Outputs "true" or
+  # "false"; the weekly schedule and workflow_dispatch get both "true".
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container:
+      image: golang:1.26.12-bookworm
+    outputs:
+      radlib: ${{ steps.trees.outputs.radlib }}
+      radui: ${{ steps.trees.outputs.radui }}
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: which trees changed
+        id: trees
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$EVENT" in
+          push) old=$BEFORE ;;
+          pull_request) old=$BASE ;;
+          *) old= ;;
+          esac
+          # A new branch has an all-zero "before"; a force push may name a
+          # commit the server no longer has. Either way, run everything.
+          # Two depth-1 commits are enough: git diff compares their trees.
+          if [ -n "$old" ] && [ -n "${old//0/}" ] &&
+            git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "$old"; then
+            echo "comparing $old..${{ github.sha }}"
+            git diff --name-only --no-renames "$old" HEAD | scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "event $EVENT, no commit to compare with: run every tree"
+            printf 'radlib=true\nradui=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # ---------------------------------------------------------------- RadLib
+
+  radlib-checks:
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radlib == 'true'
+    runs-on: ubuntu-latest
+    # The 386 tests stop at 20 minutes and the job at 25 (radlib-go #143).
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: environment
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN
+      - name: gofmt
+        run: |
+          out=$(gofmt -l $(git ls-files 'radlib/*.go' | grep -v '/testdata/'))
+          if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
+      - name: build (CGO_ENABLED=0)
+        run: CGO_ENABLED=0 go build ./radlib/...
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+        run: |
+          set -e
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+            echo "== go vet $p"
+            GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radlib/...
+          done
+      - name: 32-bit glibc (sys/ffi/dynlink's 386 tests need /lib/ld-linux.so.2)
+        # libc6:i386 (multiarch) installs /lib/ld-linux.so.2; libc6-i386 does
+        # not on every release (Ubuntu 24.04's has only /usr/lib32/ld-linux.so.2).
+        run: |
+          set -e
+          dpkg --add-architecture i386
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libc6:i386 >/dev/null
+          test -e /lib/ld-linux.so.2
+      - name: go test -short (linux/386; 32-bit is required for 1.0)
+        # Without the variable a missing loader skips the dynlink tests.
+        env:
+          RADLIB_REQUIRE_386_GLIBC: "1"
+        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./radlib/...
+
+  radlib-test:
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radlib == 'true'
+    runs-on: ubuntu-latest
+    # With four -race jobs running at once on the runners, one run took 57
+    # minutes and compress/lzma alone hit the 45-minute limit (radlib-go
+    # #143). The heaviest tests now use smaller inputs under -race
+    # (testutil.RaceEnabled), so the job is held to 25 minutes. go test's
+    # 20-minute -timeout is per package binary: when one package hangs or is
+    # far slower than the rest, it fires first, fails that package and
+    # prints every goroutine's stack. When the whole run is uniformly slow
+    # (an overloaded runner host), the 25-minute job kill can fire first
+    # instead, with no stacks. These limits assume at most one or two -race
+    # jobs on a runner host at a time.
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm # has gcc, which -race needs
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: go test -race
+        # -timeout is per package binary. A package past it is a hang or a
+        # test that needs a smaller race input (radlib-go #143), not a
+        # reason to raise the limit.
+        run: CGO_ENABLED=1 go test -race -timeout 20m ./radlib/...
+
+  # Live sys/ffi tests on linux/amd64 with Mesa's software drivers
+  # (radlib-go #119): libc, libm, lavapipe Vulkan and llvmpipe EGL/GLES 2,
+  # with fake cgo and real cgo. RADLIB_FFI_LIVE=require turns a missing
+  # EGL or Vulkan driver into a failure instead of a skip. The llvmpipe
+  # and lavapipe drivers and the Vulkan loader are named explicitly, as
+  # --no-install-recommends may leave them out on bookworm.
+  radlib-ffi-live:
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radlib == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: golang:1.26.12-bookworm
+    env:
+      RADLIB_FFI_LIVE: require
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: install Mesa (EGL, GLES 2, lavapipe)
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
+      - name: sys/ffi live tests (fake cgo)
+        run: CGO_ENABLED=0 go test -count=1 -v ./radlib/sys/ffi/...
+      - name: sys/ffi live tests (real cgo)
+        run: CGO_ENABLED=1 go test -count=1 ./radlib/sys/ffi/...
+
+  # ----------------------------------------------------------------- RadUI
+
+  radui-checks:
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radui == 'true'
+    runs-on: ubuntu-latest
+    # The 386 tests stop at 20 minutes and the job at 25 (radlib-go #143).
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: environment
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN
+      - name: gofmt
+        run: |
+          out=$(gofmt -l $(git ls-files 'radui/*.go' | grep -v '/testdata/'))
+          if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
+      - name: build (CGO_ENABLED=0)
+        run: CGO_ENABLED=0 go build ./radui/...
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+        run: |
+          set -e
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+            echo "== go vet $p"
+            GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radui/...
+          done
+      - name: go test -short (linux/386; 32-bit is required for 1.0)
+        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./radui/...
+
+  radui-test:
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radui == 'true'
+    runs-on: ubuntu-latest
+    # Same limits as radlib-test (radlib-go #143). go test's 20-minute
+    # -timeout is per package binary: when one package hangs or is far
+    # slower than the rest, it fires first, fails that package and prints
+    # every goroutine's stack. When the whole run is uniformly slow (an
+    # overloaded runner host), the 25-minute job kill can fire first
+    # instead, with no stacks.
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm # has gcc, which -race needs
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: go test -race
+        # -timeout is per package binary. A package past it is a hang or a
+        # test that needs a smaller race input, not a reason to raise the
+        # limit.
+        run: CGO_ENABLED=1 go test -race -timeout 20m ./radui/...
+
+  radui-desktop:
+    # radui-go #53: every desktop target builds and vets on every push.
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: build + vet every desktop target (CGO_ENABLED=0)
+        # go vet type-checks test files too, so tests are covered on every
+        # target; the test job runs them natively. Building ./radui/...
+        # also compiles the RadLib packages RadUI imports.
+        run: |
+          fail=0
+          for p in linux/amd64 linux/arm64 linux/386 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 windows/386; do
+            export GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0
+            for step in "go build ./radui/..." "go vet ./radui/..."; do
+              if $step; then echo "OK   $p $step"; else echo "FAIL $p $step"; fail=1; fi
+            done
+          done
+          exit $fail
+
+  # X11 end-to-end tests (radui/window and radui/internal/x11) against a real
+  # X server, Xvfb, as radui/DECISIONS.md asks: they skip without RADUI_E2E=1
+  # and DISPLAY, so no other job runs them. -noreset keeps the server up when
+  # a test's last client leaves; the RandR tests lock each other out
+  # (x11.LockE2E), so the two packages may run together. Wayland e2e needs a
+  # compositor and is not run here. X11 support is best effort
+  # (radui/SUPPORT.md): this is the headless Xvfb half of what is tested.
+  radui-x11-e2e:
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.radui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: install Xvfb
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends xvfb xauth
+      - name: X11 e2e tests under Xvfb
+        env:
+          RADUI_E2E: "1"
+          DISPLAY: ":99"
+        run: |
+          Xvfb :99 -noreset -screen 0 1280x1024x24 &
+          for i in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
+          test -S /tmp/.X11-unix/X99
+          CGO_ENABLED=0 go test -count=1 -timeout 15m -run 'X11|RandR' ./radui/window ./radui/internal/x11/...
+
+  # ---------------------------------------------------------- whole module
+
+  # API compatibility of the whole module against the last release tag.
+  # One run covers radlib/ and radui/ (it used to run once per repository,
+  # with -dir ../radui-go for RadUI). Needs full history and tags.
+  # The baseline flags (which ref to compare with, while radgo has no v0.*
+  # tag yet, and the api-breaks.txt allowlists) are set by the apicompat
+  # slice of the radgo cutover, which is changing radlib/internal/apicompat.
+  # Until that lands this step fails with "no v* tag reachable from HEAD".
+  apicompat:
+    needs: changes
+    if: github.event_name != 'schedule' && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout (full history and tags, for apicompat)
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --tags origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: apicompat (against the last v* tag)
+        run: go run ./radlib/internal/apicompat -only-breaks
+
+  # One govulncheck for the whole module (it was one per repository).
+  # Runs weekly on the schedule too, where `changes` says both trees.
+  govulncheck:
+    needs: changes
+    if: needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: govulncheck
+        # Pinned: x/vuln v1.10.0 needs go >= 1.26.0; bump it with the image.
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

@@ -64,8 +64,8 @@ var (
     // ErrInvalidAddress is returned for an address that does not parse,
     // has a domain that IDNA refuses, is longer than RFC 5321 allows (64
     // bytes for the local part, 254 in all), or has a local part with
-    // characters other than letters, digits, non-ASCII UTF-8 and
-    // !#$%&'*+-/=?^_`{|}~. (so no space, quote, comma or "@": give
+    // characters other than letters, digits, visible non-ASCII UTF-8
+    // and !#$%&'*+-/=?^_`{|}~. (so no space, quote, comma or "@": give
     // addresses unquoted, one per mail.Address), and for a display name
     // with a control character or invalid UTF-8.
     ErrInvalidAddress = errors.New("mailmsg: invalid address")

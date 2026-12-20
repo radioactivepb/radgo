@@ -526,7 +526,32 @@ func TestRenderMarkdownReview(t *testing.T) {
 		t.Errorf("footnote sections:\n%s", out)
 	}
 	html := string(ToHTML([]byte(out), &CommonMark))
-	if !strings.Contains(html, "x\n<!-- -->\ny") {
+	if !strings.Contains(html, "x&#10;\ny") {
 		t.Errorf("code in footnote lost its blank line:\n%s", html)
+	}
+	// Definitions apart, and one inside a comment with a blank line.
+	text := func(s string) *Node { return &Node{Kind: Text, Literal: s} }
+	d := &Node{Kind: Document}
+	p := &Node{Kind: Paragraph}
+	p.AppendChild(text("a"))
+	p.AppendChild(&Node{Kind: FootnoteReference, Label: "1", Index: 1})
+	p.AppendChild(&Node{Kind: FootnoteReference, Label: "2", Index: 2})
+	d.AppendChild(p)
+	f1 := &Node{Kind: FootnoteDefinition, Label: "1", Index: 1}
+	f1.AppendChild(&Node{Kind: HTMLBlock, Literal: "<!--\na\n\nb\n-->"})
+	d.AppendChild(f1)
+	p2 := &Node{Kind: Paragraph}
+	p2.AppendChild(text("between"))
+	d.AppendChild(p2)
+	f2 := &Node{Kind: FootnoteDefinition, Label: "2", Index: 2}
+	f2.AppendChild(&Node{Kind: Paragraph})
+	f2.FirstChild.AppendChild(text("two"))
+	d.AppendChild(f2)
+	out = renderMD(t, d, &CommonMark)
+	if strings.Count(out, "<section") != 1 || !strings.Contains(out, "b\n-->") || strings.Index(out, "between") > strings.Index(out, "<section") {
+		t.Errorf("footnotes apart:\n%s", out)
+	}
+	if html := string(ToHTML([]byte(out), &CommonMark)); strings.Contains(html, "<p>b\n") || strings.Count(html, "<li") != 2 {
+		t.Errorf("footnotes apart read as:\n%s", html)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -134,7 +135,12 @@ func TestRoute(t *testing.T) {
 		j(top, "conf"):         true, // a watched file
 		j(top, "a", "b", "fr"): true, // a watched file below
 	}
-	isRoot := func(p string) bool { return roots[p] }
+	isRoot := func(p string) []string {
+		if roots[p] {
+			return []string{p}
+		}
+		return nil
+	}
 	sorted := func(s []string) []string { slices.Sort(s); return s }
 	for _, tc := range []struct {
 		name      string
@@ -151,7 +157,8 @@ func TestRoute(t *testing.T) {
 		{"inside an ignored directory", true, j(top, "a", "node_modules", "x", "y.js"), []string{j(top, "a")}, false},
 		{"under a short name", true, j(top, "PROGRA~1", "x"), nil, true},
 		{"short name in the middle", true, j(top, "a", "LONGDI~2.TXT", "x"), nil, true},
-		{"short name last", true, j(top, "a", "LONGNA~1.TXT"), []string{j(top, "a")}, false},
+		{"short name last", true, j(top, "a", "LONGNA~1.TXT"), nil, true},
+		{"short name, not recursive", false, j(top, "LONGNA~1.TXT"), nil, true},
 		{"not recursive: nothing below", false, j(top, "x", "y"), nil, false},
 		{"not recursive: entry", false, j(top, "x"), []string{top}, false},
 	} {
@@ -162,12 +169,32 @@ func TestRoute(t *testing.T) {
 	}
 	// A handle on a directory that is not a root (it serves a watched
 	// file) reports other entries: nothing to rescan.
-	only := func(p string) bool { return p == j(top, "conf") }
+	only := func(p string) []string {
+		if p == j(top, "conf") {
+			return []string{p}
+		}
+		return nil
+	}
 	if got, all := route(top, false, j(top, "other"), only); len(got) != 0 || all {
 		t.Errorf("other entry of a file's directory: %v, %v", got, all)
 	}
+	// Roots are found however lookup compares names: here without case.
+	fold := func(p string) []string {
+		if strings.EqualFold(p, j(top, "Settings.json")) {
+			return []string{j(top, "Settings.json")}
+		}
+		return nil
+	}
+	if got, _ := route(top, false, j(top, "settings.json"), fold); !slices.Equal(got, []string{j(top, "Settings.json")}) {
+		t.Errorf("root in another case: %v", got)
+	}
 	// The walk up stops at the handle's directory.
-	outer := func(p string) bool { return p == filepath.Dir(top) }
+	outer := func(p string) []string {
+		if p == filepath.Dir(top) {
+			return []string{p}
+		}
+		return nil
+	}
 	if got, all := route(top, true, j(top, "x", "y", "z"), outer); len(got) != 0 || all {
 		t.Errorf("walk left the handle's directory: %v, %v", got, all)
 	}

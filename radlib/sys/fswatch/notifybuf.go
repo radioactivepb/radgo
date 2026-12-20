@@ -68,45 +68,43 @@ func parseNotify(buf []byte) (recs []notifyRecord, ok bool) {
 
 // route returns the roots to rescan for a change to the entry at full,
 // reported by the handle on dir (watching its subtree when recursive).
-// isRoot tells whether a path is a root of the scanner. The root that
-// holds the entry is rescanned (its parent), and the entry itself when it
-// is a root. Below a recursive handle the entry's parent may not be a
-// root (it lies in a directory that is not watched, such as an ignored
-// one): the nearest root above it is rescanned instead, which costs one
-// listing and reports nothing it should not. A name with an 8.3 short
-// name in it ("PROGRA~1") cannot be matched with the roots, which have
-// long names, so all is true: rescan every root of the handle.
-func route(dir string, recursive bool, full string, isRoot func(string) bool) (roots []string, all bool) {
-	if isRoot(full) {
-		roots = append(roots, full)
+// roots returns the scanner's roots whose path is p, compared as Windows
+// compares names (without regard to case), so that a root given to Add
+// as "Settings.json" matches the "settings.json" a notification names.
+//
+// The root that holds the entry is rescanned (its parent), and the entry
+// itself when it is a root. Below a recursive handle the entry's parent
+// may not be a root (it lies in a directory that is not watched, such as
+// an ignored one): the nearest root above it is rescanned instead, which
+// costs one listing and reports nothing it should not. A name with an 8.3
+// short name in it ("PROGRA~1") cannot be matched with the roots, which
+// have long names, so all is true: rescan every root of the handle.
+func route(dir string, recursive bool, full string, roots func(string) []string) (out []string, all bool) {
+	if below(full, dir) {
+		rel := strings.TrimLeft(full[len(dir):], `\/`)
+		for _, e := range strings.FieldsFunc(rel, func(r rune) bool { return r == '\\' || r == '/' }) {
+			if isShortName(e) {
+				return nil, true
+			}
+		}
 	}
+	out = append(out, roots(full)...)
 	parent := filepath.Dir(full)
-	if isRoot(parent) {
-		return append(roots, parent), false
+	if rs := roots(parent); len(rs) > 0 {
+		return append(out, rs...), false
 	}
 	if !recursive || !below(full, dir) {
-		return roots, false
+		return out, false
 	}
-	rel := full[len(dir):]
-	rel = strings.TrimLeft(rel, `\/`)
-	elems := strings.FieldsFunc(rel, func(r rune) bool { return r == '\\' || r == '/' })
-	for _, e := range elems[:max(len(elems)-1, 0)] {
-		if isShortName(e) {
-			return roots, true
-		}
-	}
-	for d := filepath.Dir(parent); ; d = filepath.Dir(d) {
-		if d != dir && !below(d, dir) {
-			break
-		}
-		if isRoot(d) {
-			return append(roots, d), false
+	for d := filepath.Dir(parent); d == dir || below(d, dir); d = filepath.Dir(d) {
+		if rs := roots(d); len(rs) > 0 {
+			return append(out, rs...), false
 		}
 		if d == dir {
 			break
 		}
 	}
-	return roots, false
+	return out, false
 }
 
 // isShortName reports whether a name looks like an 8.3 short name that

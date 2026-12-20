@@ -51,7 +51,7 @@ A System service runs as root or LocalSystem from boot. Install checks:
 
 - Exec[0] is an absolute path and is never looked up in PATH.
 - Linux and macOS: the program file and every folder above it are owned by root and cannot be written by group or others (macOS also allows the admin group). Otherwise ErrUnsafeExec.
-- Windows: the program is under Program Files (read from the registry, not the environment), and it and every folder above it up to Program Files are owned by SYSTEM, Administrators or TrustedInstaller, are not links or junctions, and have no access entry that lets other users change them. Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the SCM would expand.
+- Windows: the program is under Program Files (read from the registry, not the environment), and it and every folder above it up to Program Files are owned by SYSTEM, Administrators or TrustedInstaller, are not links or junctions, and have no access entry that lets other users change them. Files an installer made with UAC turned off belong to the user who ran it and are refused until their owner is Administrators. Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the SCM would expand.
 - Every string written into a unit, plist or registry value is checked for line breaks and control characters, and command words are quoted, so no field can add a directive or expand a specifier.
 - The environment is only Config.Env; nothing is copied from the installing process.
 - Windows accounts that need a password are refused, so the package never handles a credential.

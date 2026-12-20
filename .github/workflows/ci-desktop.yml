@@ -299,23 +299,30 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: |
+          pkg=git.radon.win/radon/radgo/radlib/sys/service
           bin="$RUNNER_TEMP/service-e2e.test"
+          out="$RUNNER_TEMP/service-e2e.json"
           [ "$RUNNER_OS" = Windows ] && bin="$bin.exe"
           go test -c -o "$bin" ./radlib/sys/service
+          : > "$out"
           rc=0
+          # run [sudo] REGEXP: the test binary's output, as go test -json.
+          run() {
+            local pre=()
+            if [ "$1" = sudo ]; then pre=(sudo env); shift; fi
+            "${pre[@]}" RADLIB_SERVICE_E2E=1 "$bin" -test.v=test2json -test.count=1 -test.timeout=5m -test.run "$1" 2>&1 |
+              go tool test2json -t -p "$pkg" >> "$out" || rc=1
+          }
           case "$RUNNER_OS" in
-          Linux)
-            sudo RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2ELinux(System|Socket)$' || rc=$?
-            RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2ELinuxUser$' || rc=$?
-            ;;
-          macOS)
-            sudo RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2EDarwin' || rc=$?
-            ;;
-          Windows)
-            RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2EWindows$' || rc=$?
-            ;;
+          Linux) run sudo '^TestE2ELinux(System|Socket)$'; run '^TestE2ELinuxUser$' ;;
+          macOS) run sudo '^TestE2EDarwin' ;;
+          Windows) run '^TestE2EWindows$' ;;
           esac
           rm -f "$bin"
+          jq -rj 'select(.Action=="output") | .Output' "$out" | tr -d '\r'
+          scripts/gotest-summary.sh "$out" "${{ matrix.name }} service e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' "$out" | tr -d '\r' | sort -u
+          if jq -e 'select(.Action=="fail")' "$out" > /dev/null; then rc=1; fi
           exit $rc
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'

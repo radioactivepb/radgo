@@ -443,13 +443,13 @@ func dragAction(hr, effect uint32) DragAction {
 var dragTextMimes = []string{mimeUTF8, "text/plain", "UTF8_STRING", "TEXT", "STRING"}
 
 // dragRichTypes is the types of a drag out that go in the formats the
-// clipboard writes them as (writeFormats): all but text and
-// text/uri-list, which dragSourceData handles. Sorted, for a stable
+// clipboard writes them as (writeFormats): all MIME-shaped types but
+// text and text/uri-list, which dragSourceData handles. Sorted, for a stable
 // order.
 func dragRichTypes(data map[string][]byte) []string {
 	var out []string
 	for m := range data {
-		if m != mimeURIList && !slices.Contains(dragTextMimes, m) && len(writeFormats(m, nil)) > 0 {
+		if m != mimeURIList && !slices.Contains(dragTextMimes, m) && mimeShaped(m) {
 			out = append(out, m)
 		}
 	}

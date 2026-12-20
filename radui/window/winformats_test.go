@@ -45,6 +45,7 @@ func TestFormatMime(t *testing.T) {
 		{0xC00B, "/x", ""},
 		{0xC00C, "x/", ""},
 		{0xC00D, "text/a b", ""},
+		{0xC012, "text/x; charset=utf-8", "text/x; charset=utf-8"},
 		{0xC00E, "text/x\x00", ""},
 		{0xC00F, "text/" + strings.Repeat("x", maxClipboardMime), ""},
 		{0xC010, "", ""},
@@ -147,8 +148,25 @@ func TestWinFormatRoundTrip(t *testing.T) {
 	if out := writeFormats(MimePNG, []byte("not a png")); len(out) != 1 || out[0].f.name != fmtPNG {
 		t.Errorf("broken PNG formats %+v", out)
 	}
-	if writeFormats("not a mime", []byte("x")) != nil || readFormats("not a mime") != nil {
-		t.Error("a non-MIME name got formats")
+	// The clipboard takes any name an app gives, as before the table.
+	if w := writeFormats("XML Spreadsheet", []byte("x")); len(w) != 1 || w[0].f.name != "XML Spreadsheet" {
+		t.Errorf("a non-MIME name is written as %+v", w)
+	}
+	if r := readFormats("Csv"); len(r) != 1 || r[0].name != "Csv" {
+		t.Errorf("a non-MIME name is read from %+v", r)
+	}
+	if writeFormats("", []byte("x")) != nil || readFormats("a\x00b") != nil {
+		t.Error("an impossible name got formats")
+	}
+	// The table's own names get no raw copy: it would replace the
+	// converted data under the same format.
+	for _, n := range []string{fmtHTML, fmtPNG, fmtRTF, fmtURLW, fmtURLA} {
+		if writeFormats(n, []byte("x")) != nil || readFormats(n) != nil {
+			t.Errorf("%q got raw formats", n)
+		}
+	}
+	if !mimeShaped("text/html; charset=utf-8") || mimeShaped("text /html") || mimeShaped("text/html;\x01") {
+		t.Error("mimeShaped and parameters")
 	}
 }
 

@@ -100,20 +100,39 @@ func formatMime(id uint16, name string) string {
 }
 
 // mimeShaped reports whether a registered format's name looks like a
-// MIME type: type/subtype with optional parameters, printable ASCII
-// without spaces, at most maxClipboardMime bytes.
+// MIME type: type/subtype in printable ASCII without spaces, then
+// optional parameters (where spaces may follow a ';'), at most
+// maxClipboardMime bytes.
 func mimeShaped(name string) bool {
 	if len(name) > maxClipboardMime {
 		return false
 	}
-	for i := 0; i < len(name); i++ {
-		if c := name[i]; c <= ' ' || c >= 0x7f {
+	typ, params, _ := strings.Cut(name, ";")
+	for i := 0; i < len(typ); i++ {
+		if c := typ[i]; c <= ' ' || c >= 0x7f {
 			return false
 		}
 	}
-	typ, _, _ := strings.Cut(name, ";")
+	for i := 0; i < len(params); i++ {
+		if c := params[i]; c < ' ' || c >= 0x7f {
+			return false
+		}
+	}
 	major, minor, ok := strings.Cut(typ, "/")
 	return ok && major != "" && minor != "" && !strings.Contains(minor, "/")
+}
+
+// clipName reports whether name can be a registered format's name for
+// the clipboard, which takes any type an app names (as it did before
+// the table), MIME-shaped or not ("Csv", "XML Spreadsheet"). The
+// table's own format names are refused: those formats are written only
+// with the table's conversions.
+func clipName(name string) bool {
+	switch name {
+	case fmtHTML, fmtPNG, fmtRTF, fmtURLW, fmtURLA:
+		return false
+	}
+	return name != "" && len(name) <= maxClipboardMime && !strings.ContainsAny(name, "\x00\r\n")
 }
 
 // offeredTypes is the MIME types of the offered formats, without
@@ -151,7 +170,7 @@ func readFormats(mime string) []winFmt {
 	case mimeRTF:
 		return []winFmt{{name: fmtRTF}, {name: mimeRTF}}
 	}
-	if !mimeShaped(mime) {
+	if !clipName(mime) {
 		return nil
 	}
 	return []winFmt{{name: mime}}
@@ -241,7 +260,7 @@ func writeFormats(mime string, d []byte) []winData {
 	case mimeRTF:
 		return []winData{{winFmt{name: fmtRTF}, d}}
 	}
-	if !mimeShaped(mime) {
+	if !clipName(mime) {
 		return nil
 	}
 	return []winData{{winFmt{name: mime}, d}}

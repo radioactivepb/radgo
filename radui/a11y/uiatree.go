@@ -70,6 +70,28 @@ func (s *uiaSnap) setPopups(ps []a11ypopup.Popup) {
 	}
 }
 
+// dropPopup takes popup window h out of s: its nodes are served in the
+// fragment of the node its top hangs from. Only the snapshot's builder
+// calls it, before the snapshot is published.
+func (s *uiaSnap) dropPopup(h uintptr) {
+	p, ok := s.pops[h]
+	if !ok {
+		return
+	}
+	delete(s.pops, h)
+	to := s.frag[s.parent[p.top]] // 0: the top-level window's
+	for id, f := range s.frag {
+		if f != h {
+			continue
+		}
+		if to == 0 {
+			delete(s.frag, id)
+		} else {
+			s.frag[id] = to
+		}
+	}
+}
+
 // fragOf is the window whose fragment node id is in: its popup window,
 // or top, the top-level window.
 func (s *uiaSnap) fragOf(id uint64, top uintptr) uintptr {

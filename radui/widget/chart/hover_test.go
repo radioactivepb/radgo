@@ -278,6 +278,28 @@ func TestLineChartHoverAfterReattach(t *testing.T) {
 	if c.hover != nil || last != nil || c.tip.Root() != nil {
 		t.Errorf("hover %+v, OnHover %+v, tip shown %v after re-adding", c.hover, last, c.tip.Root() != nil)
 	}
+
+	// An update posted to a Root that never runs it does not stop the
+	// next ones.
+	h.Press(window.KeyEnd, 0)
+	c.refresh = true // as if posted to a Root that went away
+	box.SetChildren()
+	h.Frame()
+	box.SetChildren(c)
+	h.Frame()
+	h.Find(a11y.RoleImage, "").Focus()
+	h.Press(window.KeyEnd, 0)
+	s.Append(21, 1)
+	h.Frame()
+	if c.hover == nil || c.refresh {
+		t.Fatalf("hover %+v, refresh %v", c.hover, c.refresh)
+	}
+	c.SetXAxis(Axis{Span: 0.5})
+	s.Append(22, 1) // the step at 21 scrolls out
+	h.Frame()
+	if c.hover != nil {
+		t.Errorf("hover %+v not updated after re-adding", c.hover)
+	}
 }
 
 // A step whose point went ends even when another series still has

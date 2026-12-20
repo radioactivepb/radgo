@@ -201,7 +201,7 @@ func TestActionMenuItem(t *testing.T) {
 		t.Errorf("menu not measured again")
 	}
 	tr := r.AccessTree("t")
-	if n := find(tr, a11y.RoleCheckMenuItem, "Word Wrap"); n == nil || n.States&a11y.Disabled == 0 || n.Description != "Ctrl+W" {
+	if n := find(tr, a11y.RoleCheckMenuItem, "Word Wrap"); n == nil || n.States&a11y.Disabled == 0 || n.Description != window.MustParseShortcut("Ctrl+W").String() { // "⌃W" on macOS
 		t.Errorf("a11y node %+v", n)
 	}
 	// Disabled: choosing it does nothing.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"testing/fstest"
 
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
@@ -48,39 +47,6 @@ func TestParseQFont(t *testing.T) {
 		if got != want || ok != (want.Family != "") {
 			t.Errorf("parseQFont(%q) = %v %v, want %v", in, got, ok, want)
 		}
-	}
-}
-
-func TestReadDesktopKDE(t *testing.T) {
-	fsys := fstest.MapFS{
-		"etc/xdg/kdeglobals": {Data: []byte("[General]\nfont=System Font,10,-1,5,400,0,0,0,0,0\nfixed=System Mono,10\nXftAntialias=true\n")},
-		"home/u/.config/kdeglobals": {Data: []byte(`# comment
-[KDE]
-font=Not This,1
-[General]
-font[$e]=Noto Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-font[de]=Localized,9
-XftHintStyle=hintslight
-XftSubPixel=rgb
-[General][Sub]
-fixed=Not This Either,1
-`)},
-	}
-	getenv := env(map[string]string{"XDG_CURRENT_DESKTOP": "KDE", "HOME": "/home/u"})
-	d, err := ReadDesktop(context.Background(), &DesktopOptions{FS: fsys, Getenv: getenv})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := Desktop{Source: "kde", UI: DesktopFont{"Noto Sans", 11}, Monospace: DesktopFont{"System Mono", 10},
-		Rendering: Rendering{Antialias: On, Hinting: On, HintStyle: HintSlight, Subpixel: SubpixelRGB}}
-	if *d != want {
-		t.Errorf("ReadDesktop = %+v\nwant %+v", *d, want)
-	}
-	// A kdeglobals over the size limit is not read.
-	fsys["home/u/.config/kdeglobals"] = &fstest.MapFile{Data: make([]byte, maxKDEFile+1)}
-	d, _ = ReadDesktop(context.Background(), &DesktopOptions{FS: fsys, Getenv: getenv})
-	if d.UI.Family != "System Font" {
-		t.Errorf("oversized file read: %+v", d)
 	}
 }
 

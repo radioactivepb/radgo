@@ -9,8 +9,12 @@ import (
 // Refresh (SetExpanded, SetRoots) keeps a large selection in time
 // linear in the rows, not rows x selected rows (#259).
 func TestIssue259TreeRefreshLinear(t *testing.T) {
-	// The fastest of a few expands of one node with all n rows selected.
-	expand := func(n int) time.Duration {
+	// The fastest of a few timings of reps collapse-and-expand cycles of
+	// one node with all n rows selected. The small tree is timed over as
+	// many cycles as the large one has times its rows, so both timings
+	// cover the same number of rows and are long enough for a coarse
+	// clock (on the Windows runner one expand of the small tree read 0s).
+	cycles := func(n, reps int) time.Duration {
 		roots := make([]int, n)
 		for i := range roots {
 			roots[i] = i
@@ -28,9 +32,11 @@ func TestIssue259TreeRefreshLinear(t *testing.T) {
 		}
 		best := time.Duration(1 << 62)
 		for run := 0; run < 5; run++ {
-			tr.SetExpanded(0, false)
 			start := time.Now()
-			tr.SetExpanded(0, true)
+			for range reps {
+				tr.SetExpanded(0, false)
+				tr.SetExpanded(0, true)
+			}
 			best = min(best, time.Since(start))
 		}
 		if got := len(tr.Selected()); got != n {
@@ -38,14 +44,15 @@ func TestIssue259TreeRefreshLinear(t *testing.T) {
 		}
 		return best
 	}
-	// 32 times the rows: 32 times the work if it is linear (30 to 45
-	// are measured, as the larger maps miss the cache), 1024 times if
-	// it is quadratic. The limit is far from both.
+	// 32 times the rows: the same time as 32 cycles of the small tree if
+	// it is linear (1 to 2 times that is measured, as the larger maps
+	// miss the cache), 32 times that if it is quadratic. The limit is far
+	// from both.
 	const small, factor = 1250, 32
-	a, b := expand(small), expand(small*factor)
-	t.Logf("%d rows: %v, %d rows: %v", small, a, small*factor, b)
-	if b > 8*factor*max(a, 50*time.Microsecond) {
-		t.Errorf("expanding a node with %d rows selected took %v, and %v with %d: more than linear", small, a, b, small*factor)
+	a, b := cycles(small, factor), cycles(small*factor, 1)
+	t.Logf("%d cycles with %d rows: %v, 1 cycle with %d rows: %v", factor, small, a, small*factor, b)
+	if b > 8*max(a, 2*time.Millisecond) {
+		t.Errorf("%d cycles with %d rows selected took %v, and 1 with %d: %v; more than linear", factor, small, a, small*factor, b)
 	}
 }
 

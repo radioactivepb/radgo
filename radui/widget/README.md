@@ -4886,7 +4886,7 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"git.radon.win/radon/radgo/radui/widget"
@@ -4901,7 +4901,7 @@ func main() {
 	bar := widget.NewBreadcrumb(segments()...)
 	bar.SetIcon(0, icon.Folder)
 	open := func(d string) {
-		dir = filepath.Clean(d)
+		dir = path.Clean(d) // slash paths, as the segments are
 		bar.SetSegments(segments()...)
 		bar.SetIcon(0, icon.Folder)
 	}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -254,6 +255,11 @@ func TestIconthemeSearchPathOrder(t *testing.T) {
 }
 
 func TestIconthemeSearchPathEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// XDG_DATA_DIRS is a colon-separated list, which cannot hold a
+		// drive letter, and "/a" is not absolute on Windows.
+		t.Skip("XDG_DATA_DIRS holds Unix absolute paths only")
+	}
 	env := map[string]string{"HOME": "/home/u", "XDG_DATA_DIRS": "/a:rel::/b"}
 	got := searchPath(func(k string) string { return env[k] })
 	want := []string{"/home/u/.local/share/icons", "/home/u/.icons", "/a/icons", "/b/icons", "/usr/share/pixmaps"}

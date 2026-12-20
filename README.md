@@ -1,5 +1,21 @@
 # radui-go
 
+**RadUI** is a Go UI toolkit built on [RadLib](https://git.radon.win/radon/radlib-go), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
+
+**Promises**
+
+- **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
+- **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The one exception is a package marked Experimental, which says so in its docs and may change in a minor release.
+- **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
+- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI's macOS and Windows support is still marked experimental (details below).
+- **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.
+- **Few dependencies.** RadUI uses only the Go standard library and RadLib. Builds stay small, auditable and reproducible.
+- **MIT licensed.**
+
+**Design: primitives, not a framework**
+
+RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
+
 A native UI toolkit for Go, written from scratch: windows and input, a CPU
 rasterizer, text, and a retained widget toolkit. It uses only the Go standard library and
 [radlib-go](https://git.radon.win/radon/radlib-go), and every build is

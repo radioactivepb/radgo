@@ -15,6 +15,10 @@
 //	on, err := autostart.Enabled("org.example.App")
 //	err = autostart.Disable(ctx, "org.example.App")
 //
+// autostart opens a program once at login, with no supervision. For a
+// background process that the system restarts, stops and reports on, use
+// sys/service.
+//
 // # Windows
 //
 // The Run value holds the command line: the program, quoted when it holds

@@ -258,11 +258,34 @@ func (c *LineChart) rehover() {
 			c.clearHover()
 			return
 		}
-	} else if x < c.xs[0] || x > c.xs[1] {
-		c.clearHover()
-		return
+	} else {
+		// The step's x scrolled out of view, or its points went (the
+		// oldest of a full series): end it. Otherwise keep to a point
+		// that is still there (SetPoints may have moved them).
+		first, ok := c.edgeX(true)
+		if !ok || x < c.xs[0] || x > c.xs[1] || x < first {
+			c.clearHover()
+			return
+		}
+		x = c.nearestValue(x)
 	}
 	c.update(x, h.Keyboard, false, true)
+}
+
+// nearestValue returns the x of the point shown nearest x in value,
+// over all series; x itself when no point is shown.
+func (c *LineChart) nearestValue(x float64) float64 {
+	best, bestD := x, math.Inf(1)
+	for _, s := range c.series {
+		i0, i1 := c.shown(s)
+		if j := s.nearestIn(x, i0, i1); j >= 0 {
+			px, _ := s.At(j)
+			if d := math.Abs(px - x); d < bestD {
+				best, bestD = px, d
+			}
+		}
+	}
+	return best
 }
 
 // dropHover forgets the hover of a chart that has no Root (it left its

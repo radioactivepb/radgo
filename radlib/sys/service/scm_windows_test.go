@@ -84,6 +84,15 @@ func TestE2EWindows(t *testing.T) {
 	if err := os.WriteFile(prog, b, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// With UAC off (as on the GitHub runners) new files belong to the
+	// user, not to Administrators, and the inherited CREATOR OWNER entry
+	// gives that user full access: hand both to Administrators, as an
+	// elevated installer's files are.
+	for _, args := range [][]string{{dir, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"}, {dir, "/reset", "/T", "/C", "/Q"}} {
+		if out, err := exec.Command("icacls", args...).CombinedOutput(); err != nil {
+			t.Fatalf("icacls %v: %v\n%s", args, err, out)
+		}
+	}
 	const name = "org.radgo.e2e"
 	c := Config{Name: name, DisplayName: "radgo e2e", Description: "radgo sys/service end-to-end test",
 		Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System}

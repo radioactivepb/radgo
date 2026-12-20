@@ -64,7 +64,9 @@
 //     registry, not the environment), and it and every folder above it
 //     up to Program Files are owned by SYSTEM, Administrators or
 //     TrustedInstaller, are not links or junctions, and have no access
-//     entry that lets other users change them.
+//     entry that lets other users change them. Files an installer made
+//     with UAC turned off belong to the user who ran it and are refused
+//     until their owner is Administrators.
 //     Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the
 //     SCM would expand.
 //   - Every string written into a unit, plist or registry value is checked

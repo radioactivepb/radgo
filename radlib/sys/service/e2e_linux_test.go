@@ -61,7 +61,9 @@ func TestE2ELinuxSystem(t *testing.T) {
 	}
 	t.Cleanup(func() { Uninstall(ctx, System, name) })
 	unit := filepath.Join("/etc/systemd/system", name+".service")
-	if out, err := exec.Command("systemd-analyze", "verify", "--man=no", unit).CombinedOutput(); err != nil || len(strings.TrimSpace(string(out))) > 0 {
+	// Warnings about other units in the image are not ours: fail on the
+	// exit status or on a line that names this unit.
+	if out, err := exec.Command("systemd-analyze", "verify", "--man=no", unit).CombinedOutput(); err != nil || strings.Contains(string(out), name) {
 		t.Errorf("systemd-analyze verify: %v\n%s", err, out)
 	}
 	if err := Start(ctx, System, name); err != nil {

@@ -21,9 +21,7 @@ type infoBox struct {
 }
 
 func newInfo(src string) *infoBox {
-	if len(src) > maxInfoText {
-		src = src[:maxInfoText] + "…"
-	}
+	src = cutText(src, maxInfoText)
 	b := &infoBox{view: widget.NewMarkdownView(src)}
 	b.SetChildren(b.view)
 	return b

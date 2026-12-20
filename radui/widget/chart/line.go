@@ -209,6 +209,8 @@ func (c *LineChart) changed() {
 // change (widget.Attacher).
 func (c *LineChart) Attached() {
 	c.dropHover() // from before the chart left its last tree
+	// An update posted to an old Root may never run.
+	c.refresh, c.inRehover, c.dirty = false, false, false
 	c.unwatch()
 	c.cancels = make([]func(), 0, len(c.series))
 	for _, s := range c.series {

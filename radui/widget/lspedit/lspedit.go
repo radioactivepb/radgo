@@ -60,8 +60,11 @@ type Binding struct {
 	diagVer int32            // the version their Spans refer to
 
 	compSeq, hoverSeq, sigSeq int
-	incomplete                bool // the last list asked for more on typing
-	lists                     int  // completion answers shown, for tests
+	// The requests a newer one replaces, cancelled when it is made, so a
+	// server that never answers cannot pile them up.
+	compCancel, hoverCancel, sigCancel func()
+	incomplete                         bool // the last list asked for more on typing
+	lists                              int  // completion answers shown, for tests
 
 	saved   savedHooks
 	actions []*widget.Action
@@ -284,6 +287,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 	b.compSeq++
 	seq, asked := b.compSeq, b.doc.Version()
 	p := b.doc.Completion(off, cc)
+	replace(&b.compCancel, p.Cancel)
 	wait(b, p, func(l *lsp.CompletionList, err error) {
 		if seq != b.compSeq {
 			return // a later ask replaced this one
@@ -372,6 +376,7 @@ func (b *Binding) signature(sc lsp.SignatureHelpContext) {
 	b.sigSeq++
 	seq := b.sigSeq
 	p := b.doc.SignatureHelp(caret, sc)
+	replace(&b.sigCancel, p.Cancel)
 	wait(b, p, func(h *lsp.SignatureHelp, err error) {
 		if seq != b.sigSeq {
 			return
@@ -410,7 +415,9 @@ func (b *Binding) rest(off int) {
 		show(nil)
 		return
 	}
-	wait(b, b.doc.Hover(off), func(h *lsp.Hover, err error) {
+	ph := b.doc.Hover(off)
+	replace(&b.hoverCancel, ph.Cancel)
+	wait(b, ph, func(h *lsp.Hover, err error) {
 		if seq != b.hoverSeq {
 			return // the pointer rested somewhere else since
 		}
@@ -429,6 +436,14 @@ func (b *Binding) textClick(off int, mods window.Mods) bool {
 	}
 	b.definition(off)
 	return true
+}
+
+// replace cancels the request in *slot and keeps cancel in its place.
+func replace(slot *func(), cancel func()) {
+	if *slot != nil {
+		(*slot)()
+	}
+	*slot = cancel
 }
 
 // toast shows a short message.

@@ -356,3 +356,14 @@ func TestApplyEditFiles(t *testing.T) {
 		t.Error("a null edit applied")
 	}
 }
+
+func TestLocalPathRefusesRemote(t *testing.T) {
+	for _, u := range []lsp.URI{"file://host/share/a.go", "file:////host/share/a.go", "file:///%5C%5Chost%5Cshare%5Ca.go", "FILE://host/x"} {
+		if _, err := localPath(u); err == nil {
+			t.Errorf("%s accepted", u)
+		}
+	}
+	if p, err := localPath(lsp.FileURI(filepath.Join(t.TempDir(), "a.go"))); err != nil || p == "" {
+		t.Errorf("local path refused: %v", err)
+	}
+}

@@ -244,7 +244,7 @@ func (b *Binding) applyWorkspaceEdit(we *lsp.WorkspaceEdit, v int32, what string
 // file compare equal: the cleaned path with symbolic links followed, or
 // the normalized URI when it is not a file.
 func fileKey(u lsp.URI) string {
-	p, err := u.Path()
+	p, err := localPath(u)
 	if err != nil {
 		return string(u.Normalize())
 	}
@@ -253,6 +253,28 @@ func fileKey(u lsp.URI) string {
 		p = r
 	}
 	return "file:" + p
+}
+
+// errRemote is a URI that names another host or a network path.
+var errRemote = errors.New("the file is not on this computer")
+
+// localPath returns the path of a file URI on this computer. URIs that
+// name a host or come out as a network (UNC) or device path are refused
+// before anything touches the disk: on Windows, looking at such a path
+// connects to the host.
+func localPath(u lsp.URI) (string, error) {
+	s := string(u)
+	if len(s) >= 7 && strings.EqualFold(s[:7], "file://") && !strings.HasPrefix(s[7:], "/") {
+		return "", errRemote
+	}
+	p, err := u.Path()
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, "//") || strings.HasPrefix(p, `/\`) || strings.HasPrefix(p, `\/`) {
+		return "", errRemote
+	}
+	return p, nil
 }
 
 // applyEdit applies a workspace edit: to the documents open with c
@@ -323,9 +345,9 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 		if held[key] || key == ownKey {
 			return fmt.Errorf("not applied, because %s is open but its server is not running", u)
 		}
-		path, err := u.Path()
+		path, err := localPath(u)
 		if err == nil {
-			err = allowed(path, folders)
+			path, err = allowed(path, folders)
 		}
 		if err != nil {
 			return fmt.Errorf("not applied, because it changes %s: %w", u, err)
@@ -359,12 +381,15 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 // errNotAllowed is a file outside Options.EditFolders.
 var errNotAllowed = errors.New("the file is not open and not in a folder edits may change")
 
-// allowed reports whether path is inside one of folders, after
-// following symbolic links.
-func allowed(path string, folders []string) error {
+// allowed checks that path is inside one of folders, after following
+// symbolic links, and returns the real path, which is what gets written.
+// A link changed between this check and the write can still redirect
+// it; the server alone cannot do that, only a program that can change
+// the workspace.
+func allowed(path string, folders []string) (string, error) {
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, dir := range folders {
 		d, err := filepath.EvalSymlinks(dir)
@@ -373,8 +398,8 @@ func allowed(path string, folders []string) error {
 		}
 		rel, err := filepath.Rel(d, real)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel) {
-			return nil
+			return real, nil
 		}
 	}
-	return fmt.Errorf("%w", errNotAllowed)
+	return "", errNotAllowed
 }

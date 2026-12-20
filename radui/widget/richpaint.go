@@ -414,7 +414,9 @@ func (e *RichEditor) backspace() bool {
 // focus; change them with SetShortcuts. On Windows, which reads AltGr
 // as Ctrl+Alt, shortcuts with Ctrl+Alt are left to typing, so the
 // heading and paragraph keys work there only from a menu or a toolbar
-// that runs them; SetShortcuts can give them other keys.
+// that runs them; SetShortcuts can give them other keys. A tool button
+// (Action.ToolButton) takes the keyboard when clicked: wrap OnRun to
+// give it back with Focus, as examples/composer does.
 func (e *RichEditor) FormatActions() []*Action {
 	if e.acts != nil {
 		return e.acts

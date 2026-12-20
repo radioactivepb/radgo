@@ -57,9 +57,15 @@ func newView() *view {
 	v.history.LoadImage = v.picture
 	var tools []widget.Widget
 	for _, a := range ed.FormatActions() {
-		if a.Icon() != nil {
-			tools = append(tools, a.ToolButton())
+		if a.Icon() == nil {
+			continue
 		}
+		if a.ID() != "format.link" { // Link opens a popover that takes the keyboard
+			// A click on a tool button takes the keyboard: give it back.
+			run := a.OnRun
+			a.OnRun = func() { run(); ed.Focus() }
+		}
+		tools = append(tools, a.ToolButton())
 	}
 	send := widget.NewButton("Send", v.send)
 	v.root = widget.Column(

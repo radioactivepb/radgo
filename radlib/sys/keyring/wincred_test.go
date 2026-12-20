@@ -62,6 +62,9 @@ func TestCredTarget(t *testing.T) {
 	if _, ok := splitTarget("WindowsLive:target=virtualapp/didlogical", "02abc"); ok {
 		t.Error("a credential in another layout was taken for ours")
 	}
+	if svc, ok := splitTarget("MyApp:Ada", "ada"); !ok || svc != "MyApp" {
+		t.Errorf("splitTarget with a user name in another case = %q, %v", svc, ok)
+	}
 	if _, ok := splitTarget("myapp", "myapp"); ok {
 		t.Error("target equal to the user name split")
 	}
@@ -103,6 +106,7 @@ func TestMatchCred(t *testing.T) {
 		{"myapp:x:ada", "ada", "myapp:x", "", true, false, "myapp:x", true},
 		// Case does not matter, as in the Credential Manager.
 		{"MyApp:Ada", "Ada", "myapp", "ada", true, true, "MyApp", true},
+		{"MyApp:Ada", "ada", "myapp", "ada", true, true, "MyApp", true},
 		// Not our layout.
 		{"myapp", "ada", "myapp", "", true, false, "", false},
 	} {

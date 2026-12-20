@@ -142,17 +142,17 @@ func TestRichHookPreedit(t *testing.T) {
 }
 
 func TestRichKeyApart(t *testing.T) {
-	a := richKey("foo", &richPara{key: "a"})
+	a := richKey("foo", &richPara{key: "a"}, false)
 	for _, k := range []string{
 		paraKey("\x00rfoo", nil), paraKey("foo", nil),
-		richKey("b\x00c", &richPara{key: "a"}), richKey("c", &richPara{key: "a\x00b"}),
-		richKey("foo", &richPara{key: "a", indent: 1}),
+		richKey("b\x00c", &richPara{key: "a"}, false), richKey("c", &richPara{key: "a\x00b"}, false),
+		richKey("foo", &richPara{key: "a", indent: 1}, false), richKey("foo", &richPara{key: "a"}, true),
 	} {
 		if k == a {
 			t.Errorf("key %q collides", k)
 		}
 	}
-	if richKey("c", &richPara{key: "a\x00b"}) == richKey("b\x00c", &richPara{key: "a"}) {
+	if richKey("c", &richPara{key: "a\x00b"}, false) == richKey("b\x00c", &richPara{key: "a"}, false) {
 		t.Error("key and text not kept apart")
 	}
 }
@@ -162,15 +162,15 @@ func TestRichSpansFallback(t *testing.T) {
 	newTestRoot(t, 300, 200, a)
 	f := a.ed.face()
 	// No spans for an empty paragraph: a line with height.
-	if sp := richSpans("", nil, f); len(sp) != 1 || sp[0].Style.Face != f {
+	if sp, _ := richSpans("", nil, f); len(sp) != 1 || sp[0].Style.Face != f {
 		t.Errorf("empty: %+v", sp)
 	}
 	// Spans that do not spell the paragraph (a model behind the preedit).
-	if sp := richSpans("abc", []text.Span{{Text: "ab"}}, f); len(sp) != 1 || sp[0].Text != "abc" {
+	if sp, fell := richSpans("abc", []text.Span{{Text: "ab"}}, f); !fell || len(sp) != 1 || sp[0].Text != "abc" {
 		t.Errorf("mismatch: %+v", sp)
 	}
 	// Spans without a face get the base face.
-	if sp := richSpans("ab", []text.Span{{Text: "a"}, {Text: "b"}}, f); sp[0].Style.Face != f {
+	if sp, _ := richSpans("ab", []text.Span{{Text: "a"}, {Text: "b"}}, f); sp[0].Style.Face != f {
 		t.Errorf("no face: %+v", sp)
 	}
 	a.ed.rich = &richHook{

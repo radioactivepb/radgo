@@ -296,8 +296,15 @@ func checkListen(f string, l Listen) error {
 	if err != nil {
 		return cfgErr(f+".Address", "not host:port")
 	}
-	if host != "" && net.ParseIP(host) == nil {
+	ip := net.ParseIP(host)
+	if host != "" && ip == nil {
 		return cfgErr(f+".Address", "host must be an IP address or empty")
+	}
+	if ip != nil {
+		v4 := ip.To4() != nil
+		if (v4 && strings.HasSuffix(l.Network, "6")) || (!v4 && strings.HasSuffix(l.Network, "4")) {
+			return cfgErr(f+".Address", "address family does not match "+l.Network)
+		}
 	}
 	if strings.Contains(host, "%") {
 		return cfgErr(f+".Address", "zoned addresses are not supported")

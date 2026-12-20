@@ -1,0 +1,457 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
+)
+
+// fakeSystemd serves the part of org.freedesktop.systemd1 the package
+// uses, on a private bus.
+type fakeSystemd struct {
+	c *dbus.Client
+
+	mu      sync.Mutex
+	calls   []string
+	units   map[string]*fakeUnit
+	nextJob int
+	deny    bool   // answer every Manager call with AccessDenied
+	fail    string // job result for StartUnit, "" means "done"
+}
+
+type fakeUnit struct {
+	active  string
+	file    string // UnitFileState
+	pid     uint32
+	code    int32
+	status  int32
+	present bool
+	frag    string // FragmentPath
+	vendor  string // a unit file elsewhere, as in /usr/lib/systemd
+}
+
+func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
+	t.Helper()
+	testutil.StartBus(t, env)
+	var c *dbus.Client
+	var err error
+	if env == testutil.SystemBusEnv {
+		c, err = dbus.SystemClient()
+	} else {
+		c, err = dbus.SessionClient()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	f := &fakeSystemd{c: c, units: map[string]*fakeUnit{}}
+	m := func(in, out string, fn func(args []any) ([]any, error)) dbus.Method {
+		return dbus.Method{In: in, Out: out, Call: func(_ *dbus.Message, args []any) ([]any, error) {
+			f.mu.Lock()
+			deny := f.deny
+			f.mu.Unlock()
+			if deny {
+				return nil, &dbus.CallError{Name: "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired", Message: "Interactive authentication required."}
+			}
+			return fn(args)
+		}}
+	}
+	job := func(name, unit string, apply func(u *fakeUnit)) ([]any, error) {
+		f.mu.Lock()
+		f.calls = append(f.calls, name+" "+unit)
+		u := f.unit(unit)
+		f.nextJob++
+		path := "/org/freedesktop/systemd1/job/" + strconv.Itoa(f.nextJob)
+		result := "done"
+		if name == "StartUnit" && f.fail != "" {
+			result = f.fail
+		} else {
+			apply(u)
+		}
+		id := uint32(f.nextJob)
+		f.mu.Unlock()
+		go c.Emit(sdPath, sdManager, "JobRemoved", "uoss", id, path, unit, result)
+		return []any{path}, nil
+	}
+	f.c.Export(sdPath, sdManager, &dbus.Interface{Methods: map[string]dbus.Method{
+		"Subscribe":       m("", "", func([]any) ([]any, error) { return nil, nil }),
+		"Reload":          m("", "", func([]any) ([]any, error) { f.log("Reload"); return nil, nil }),
+		"ResetFailedUnit": m("s", "", func(a []any) ([]any, error) { f.log("ResetFailedUnit " + a[0].(string)); return nil, nil }),
+		"EnableUnitFiles": m("asbb", "ba(sss)", func(a []any) ([]any, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			for _, u := range a[0].([]string) {
+				f.calls = append(f.calls, "Enable "+u)
+				f.unit(u).file = "enabled"
+			}
+			return []any{true, []any{}}, nil
+		}),
+		"DisableUnitFiles": m("asb", "a(sss)", func(a []any) ([]any, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			for _, u := range a[0].([]string) {
+				f.calls = append(f.calls, "Disable "+u)
+				f.unit(u).file = "disabled"
+			}
+			return []any{[]any{}}, nil
+		}),
+		"StartUnit": m("ss", "o", func(a []any) ([]any, error) {
+			return job("StartUnit", a[0].(string), func(u *fakeUnit) { u.active, u.pid = "active", 4242 })
+		}),
+		"RestartUnit": m("ss", "o", func(a []any) ([]any, error) {
+			return job("RestartUnit", a[0].(string), func(u *fakeUnit) { u.active = "active" })
+		}),
+		"StopUnit": m("ss", "o", func(a []any) ([]any, error) {
+			return job("StopUnit", a[0].(string), func(u *fakeUnit) { u.active, u.pid, u.code, u.status = "inactive", 0, 1, 0 })
+		}),
+		"LoadUnit": m("s", "o", func(a []any) ([]any, error) {
+			name := a[0].(string)
+			p := "/org/freedesktop/systemd1/unit/" + strings.NewReplacer(".", "_2e", "-", "_2d").Replace(name)
+			f.mu.Lock()
+			f.unit(name)
+			f.mu.Unlock()
+			prop := func(sig string, get func(u *fakeUnit) any) dbus.Prop {
+				return dbus.Prop{Sig: sig, Get: func() any {
+					f.mu.Lock()
+					defer f.mu.Unlock()
+					return get(f.unit(name))
+				}}
+			}
+			f.c.Export(p, sdUnit, &dbus.Interface{Props: map[string]dbus.Prop{
+				"LoadState": prop("s", func(u *fakeUnit) any {
+					if u.present {
+						return "loaded"
+					}
+					return "not-found"
+				}),
+				"ActiveState":   prop("s", func(u *fakeUnit) any { return u.active }),
+				"FragmentPath":  prop("s", func(u *fakeUnit) any { return u.frag }),
+				"UnitFileState": prop("s", func(u *fakeUnit) any { return u.file }),
+			}})
+			f.c.Export(p, sdService, &dbus.Interface{Props: map[string]dbus.Prop{
+				"MainPID":        prop("u", func(u *fakeUnit) any { return u.pid }),
+				"ExecMainCode":   prop("i", func(u *fakeUnit) any { return u.code }),
+				"ExecMainStatus": prop("i", func(u *fakeUnit) any { return u.status }),
+			}})
+			return []any{p}, nil
+		}),
+	}})
+	if _, err := c.RequestName(context.Background(), sdName, 0); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// unit returns the unit's state; a unit is present when its file exists
+// in one of the test unit folders. f.mu must be held.
+func (f *fakeSystemd) unit(name string) *fakeUnit {
+	u := f.units[name]
+	if u == nil {
+		u = &fakeUnit{active: "inactive", file: "disabled"}
+		f.units[name] = u
+	}
+	d, _ := userUnitDirEnv()
+	u.present, u.frag = false, u.vendor
+	for _, p := range []string{filepath.Join(systemUnitDir, name), filepath.Join(d, name)} {
+		if _, err := os.Stat(p); err == nil {
+			u.present, u.frag = true, p
+		}
+	}
+	if u.vendor != "" {
+		u.present = true
+	}
+	return u
+}
+
+func (f *fakeSystemd) log(s string) {
+	f.mu.Lock()
+	f.calls = append(f.calls, s)
+	f.mu.Unlock()
+}
+
+func (f *fakeSystemd) takeCalls() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := strings.Join(f.calls, ", ")
+	f.calls = nil
+	return s
+}
+
+// systemdTest points the package at temporary unit folders and a fake
+// manager.
+func systemdTest(t *testing.T, env string) *fakeSystemd {
+	t.Helper()
+	old := [3]string{systemdRunDir, systemUnitDir, flatpakInfo}
+	t.Cleanup(func() {
+		systemdRunDir, systemUnitDir, flatpakInfo = old[0], old[1], old[2]
+		allowRootUserScope = false
+	})
+	allowRootUserScope = true
+	systemdRunDir = t.TempDir()
+	systemUnitDir = t.TempDir()
+	flatpakInfo = filepath.Join(t.TempDir(), "none")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("SNAP", "")
+	return startFakeSystemd(t, env)
+}
+
+func TestSystemdUserLifecycle(t *testing.T) {
+	f := systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	const name = "org.radgo.test"
+	if info, err := Query(ctx, User, name); err != nil || info.State != NotInstalled {
+		t.Fatalf("Query before Install = %+v, %v", info, err)
+	}
+	if err := Start(ctx, User, name); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("Start before Install = %v", err)
+	}
+	if err := Uninstall(ctx, User, name); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("Uninstall before Install = %v", err)
+	}
+	f.takeCalls()
+	c := Config{Name: name, Exec: []string{"/usr/bin/true"}, Args: []string{"run"}, Notify: true}
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); got != "Reload, Enable "+name+".service" {
+		t.Errorf("Install calls: %s", got)
+	}
+	dir, _ := userUnitDirEnv()
+	b, err := os.ReadFile(filepath.Join(dir, name+".service"))
+	if err != nil || !hasUnitMarker(b) || !strings.Contains(string(b), "Type=notify\n") {
+		t.Fatalf("unit file: %v\n%s", err, b)
+	}
+	if err := Start(ctx, User, name); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Query(ctx, User, name)
+	if err != nil || info != (Info{State: Running, PID: 4242, AutoStart: true}) {
+		t.Fatalf("Query after Start = %+v, %v", info, err)
+	}
+	if err := Stop(ctx, User, name); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = Query(ctx, User, name)
+	if info != (Info{State: Stopped, AutoStart: true, ExitKnown: true}) {
+		t.Fatalf("Query after Stop = %+v", info)
+	}
+	f.takeCalls()
+	// Installing again as manual start disables the unit.
+	c.Start = StartManual
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); got != "Reload, Disable "+name+".service" {
+		t.Errorf("reinstall calls: %s", got)
+	}
+	if err := Uninstall(ctx, User, name); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); !strings.HasPrefix(got, "StopUnit "+name+".service, Disable "+name+".service, Reload") {
+		t.Errorf("Uninstall calls: %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, name+".service")); !os.IsNotExist(err) {
+		t.Errorf("unit file left: %v", err)
+	}
+}
+
+func TestSystemdStartFails(t *testing.T) {
+	f := systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	if err := Install(ctx, Config{Name: "x", Exec: []string{"/usr/bin/true"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.fail = "failed"
+	f.mu.Unlock()
+	if err := Start(ctx, User, "x"); err == nil || !strings.Contains(err.Error(), "job failed") {
+		t.Fatalf("Start = %v, want the job result", err)
+	}
+}
+
+func TestSystemdSocket(t *testing.T) {
+	f := systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	c := Config{Name: "sock", Exec: []string{"/usr/bin/true"}, Start: StartManual,
+		Listen: []Listen{{Network: "tcp", Address: "127.0.0.1:47811"}}}
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); got != "Reload, Disable sock.service, Enable sock.socket, RestartUnit sock.socket" {
+		t.Errorf("Install calls: %s", got)
+	}
+	dir, _ := userUnitDirEnv()
+	if b, err := os.ReadFile(filepath.Join(dir, "sock.socket")); err != nil || !strings.Contains(string(b), "ListenStream=127.0.0.1:47811\n") {
+		t.Fatalf("socket unit: %v\n%s", err, b)
+	}
+	// Installing without Listen removes the socket unit.
+	c.Listen = nil
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sock.socket")); !os.IsNotExist(err) {
+		t.Errorf("socket unit left: %v", err)
+	}
+	if got := f.takeCalls(); got != "Reload, StopUnit sock.socket, Disable sock.socket, Disable sock.service" {
+		t.Errorf("reinstall calls: %s", got)
+	}
+	c.Listen = []Listen{{Network: "unix", Address: "/run/user/1/sock"}}
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := Start(ctx, User, "sock"); err != nil {
+		t.Fatal(err)
+	}
+	f.takeCalls()
+	// With the service running, systemd refuses socket jobs: none is
+	// sent.
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); strings.Contains(got, "Unit sock.socket") {
+		t.Errorf("reinstall while running: %s", got)
+	}
+	// Stopped, with the socket listening: started (a no-op), not
+	// restarted.
+	if err := Stop(ctx, User, "sock"); err != nil {
+		t.Fatal(err)
+	}
+	f.takeCalls()
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); !strings.HasSuffix(got, "StartUnit sock.socket") {
+		t.Errorf("reinstall with the socket up: %s", got)
+	}
+	if err := Uninstall(ctx, User, "sock"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); !strings.HasPrefix(got, "StopUnit sock.socket, StopUnit sock.service, Disable sock.socket, Disable sock.service, Reload") {
+		t.Errorf("Uninstall calls: %s", got)
+	}
+}
+
+func TestSystemdForeignUnit(t *testing.T) {
+	f := systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	dir, _ := userUnitDirEnv()
+	os.MkdirAll(dir, 0o755)
+	p := filepath.Join(dir, "mine.service")
+	os.WriteFile(p, []byte("[Service]\nExecStart=/bin/true\n"), 0o644)
+	if err := Install(ctx, Config{Name: "mine", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrExists) {
+		t.Fatalf("Install over a foreign unit = %v", err)
+	}
+	if err := Uninstall(ctx, User, "mine"); !errors.Is(err, ErrExists) {
+		t.Fatalf("Uninstall of a foreign unit = %v", err)
+	}
+	// A masked unit (a link to /dev/null) is foreign too.
+	os.Symlink("/dev/null", filepath.Join(dir, "masked.service"))
+	if err := Install(ctx, Config{Name: "masked", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrExists) {
+		t.Fatalf("Install over a masked unit = %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "[Service]\nExecStart=/bin/true\n" {
+		t.Error("foreign unit changed")
+	}
+	// A link to a file with the marker is not ours either.
+	own := filepath.Join(t.TempDir(), "linked.service")
+	os.WriteFile(own, []byte(unitMarker+"\n"), 0o644)
+	os.Symlink(own, filepath.Join(dir, "linked.service"))
+	if err := Install(ctx, Config{Name: "linked", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrExists) {
+		t.Fatalf("Install over a linked unit = %v", err)
+	}
+	// A vendor unit of the same name would be shadowed.
+	vendor := filepath.Join(t.TempDir(), "vendor.service")
+	os.WriteFile(vendor, []byte("[Service]\n"), 0o644)
+	f.mu.Lock()
+	f.unit("vendor.service").vendor = vendor
+	f.mu.Unlock()
+	if err := Install(ctx, Config{Name: "vendor", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrExists) {
+		t.Fatalf("Install over a vendor unit = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "vendor.service")); err == nil {
+		t.Error("unit written over a vendor unit")
+	}
+}
+
+func TestSystemdSystemScope(t *testing.T) {
+	f := systemdTest(t, testutil.SystemBusEnv)
+	ctx := context.Background()
+	exe := filepath.Join(t.TempDir(), "prog")
+	os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755)
+	c := Config{Name: "sys", Scope: System, Exec: []string{exe}, Account: "nobody"}
+	if err := Install(ctx, c); !errors.Is(err, ErrUnsafeExec) {
+		t.Fatalf("Install of a program in a temp folder = %v, want ErrUnsafeExec", err)
+	}
+	c.AllowWritableExec = true
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(systemUnitDir, "sys.service"))
+	if !strings.Contains(string(b), "User=nobody\n") || !strings.Contains(string(b), "WantedBy=multi-user.target\n") {
+		t.Errorf("system unit:\n%s", b)
+	}
+	f.mu.Lock()
+	f.deny = true
+	f.mu.Unlock()
+	for name, err := range map[string]error{
+		"Start":     Start(ctx, System, "sys"),
+		"Stop":      Stop(ctx, System, "sys"),
+		"Uninstall": Uninstall(ctx, System, "sys"),
+		"Install":   Install(ctx, c),
+	} {
+		if !errors.Is(err, ErrNeedsElevation) || !errors.Is(err, os.ErrPermission) {
+			t.Errorf("%s when denied = %v, want ErrNeedsElevation", name, err)
+		}
+	}
+}
+
+func TestSystemdUnsupported(t *testing.T) {
+	systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	systemdRunDir = filepath.Join(t.TempDir(), "none")
+	if err := Install(ctx, Config{Name: "x", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Install without systemd = %v", err)
+	}
+	systemdRunDir = t.TempDir()
+	t.Setenv("SNAP", "/snap/x/1")
+	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Query in a Snap = %v", err)
+	}
+	t.Setenv("SNAP", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Query with no session bus = %v", err)
+	}
+}
+
+func TestSystemdRootUserScope(t *testing.T) {
+	systemdTest(t, testutil.SessionBusEnv)
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	allowRootUserScope = false
+	if err := Install(context.Background(), Config{Name: "x", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("User Install as root = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestInfoFrom(t *testing.T) {
+	in := infoFrom(map[string]any{"ActiveState": "failed", "UnitFileState": "enabled-runtime"},
+		map[string]any{"MainPID": uint32(9), "ExecMainCode": int32(1), "ExecMainStatus": int32(3)})
+	if in != (Info{State: Failed, AutoStart: true, ExitCode: 3, ExitKnown: true}) {
+		t.Errorf("infoFrom = %+v", in)
+	}
+	in = infoFrom(map[string]any{"ActiveState": "activating"}, map[string]any{"MainPID": uint32(9), "ExecMainCode": int32(2)})
+	if in != (Info{State: Starting, PID: 9}) {
+		t.Errorf("infoFrom = %+v", in)
+	}
+}

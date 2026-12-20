@@ -196,6 +196,7 @@ true
   - [func \(c \*Client\) Report\(ctx context.Context, p string, d Depth, body \[\]byte\) \(\[\]\*Resource, error\)](<#Client.Report>)
   - [func \(c \*Client\) Stat\(ctx context.Context, p string\) \(\*Resource, error\)](<#Client.Stat>)
   - [func \(c \*Client\) Sync\(ctx context.Context, p, token string, opt \*SyncOptions\) \(\*SyncResult, error\)](<#Client.Sync>)
+  - [func \(c \*Client\) URL\(ref string\) \(\*url.URL, error\)](<#Client.URL>)
   - [func \(c \*Client\) Unlock\(ctx context.Context, l \*Lock\) error](<#Client.Unlock>)
 - [type Conditions](<#Conditions>)
 - [type CopyOptions](<#CopyOptions>)
@@ -701,6 +702,15 @@ no sync-collection: compare ETags from List instead
 
 </p>
 </details>
+
+<a name="Client.URL"></a>
+### func \(\*Client\) URL
+
+```go
+func (c *Client) URL(ref string) (*url.URL, error)
+```
+
+URL returns the URL that the reference ref resolves to, with the same rules as every method \(see the package doc on paths\). It is for building request bodies that name resources, such as the hrefs of a multiget.
 
 <a name="Client.Unlock"></a>
 ### func \(\*Client\) Unlock

@@ -110,6 +110,9 @@ func TestTruncate(t *testing.T) {
 		{"hello", 0, "…", Runes, ""},
 		{"hello", 2, "...", Runes, ".."},
 		{"\x1b[1m\x1b[4mabc", 2, "", Runes, "\x1b[1m\x1b[4mab" + reset},
+		{"\x1b[51mframed", 3, "", Runes, "\x1b[51mfra" + reset},
+		{"\x1b[77mx y", 1, "", Runes, "\x1b[77mx" + reset},
+		{"\u263a\u263axyz", 2, "\uFE0F.", Clusters, "\uFE0F."}, // the tail joins the last kept cluster
 	}
 	for _, tt := range tests {
 		got := Truncate(tt.s, tt.cells, tt.tail, tt.m)
@@ -165,7 +168,12 @@ func TestSGRState(t *testing.T) {
 		{"\x1b[38:2::1:2:3m\x1b[48;5;7m", "\x1b[38:2::1:2:3;48;5;7m"},
 		{"\x1b[31m\x1b[39m", ""},
 		{"\x1b[7;53m\x1b[0m", ""},
-		{"\x1b[38;5m", "\x1b[38;5m"}, // short: takes what is there
+		{"\x1b[38;5m", ""},                // incomplete: ignored
+		{"\x1b[38;5m\x1b[44m", "\x1b[44m"}, // and does not take the next code
+		{"\x1b[38;2;1;2m", ""},
+		{"\x1b[51;12m", "\x1b[51;12m"},
+		{"\x1b[51;12m\x1b[54m", "\x1b[12m"},
+		{"\x1b[51;12;10;54m", ""},
 		{"\x1b[>4;2m", ""},           // modifyOtherKeys, not SGR
 		{"\x1b[99999m", ""},
 	}
@@ -208,9 +216,10 @@ func checkWrapped(t *testing.T, s string, cells int, m Model) {
 func FuzzAnsi(f *testing.F) {
 	for _, s := range []string{"", "hello world", red + "日本 " + family + reset, link + "x y" + linkEnd,
 		"a\n\nb", "\x1b]0;\x1b[31m", "\x1b[31", "e\u0301 " + flagUS} {
-		f.Add(s, 5)
+		f.Add(s, 5, "…")
 	}
-	f.Fuzz(func(t *testing.T, s string, cells int) {
+	f.Add("\u263a\u263axyz", 2, "\uFE0F.")
+	f.Fuzz(func(t *testing.T, s string, cells int, tail string) {
 		cells %= 40
 		for _, m := range []Model{Runes, Clusters} {
 			p := Strip(s)
@@ -220,7 +229,7 @@ func FuzzAnsi(f *testing.F) {
 			if Width(s, m) != Width(p, m) {
 				t.Fatalf("Width differs after Strip on %q", s)
 			}
-			tr := Truncate(s, cells, "…", m)
+			tr := Truncate(s, cells, tail, m)
 			if w := Width(tr, m); w > max(cells, 0) {
 				t.Fatalf("Truncate(%q, %d) = %q, width %d", s, cells, tr, w)
 			}

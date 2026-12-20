@@ -175,15 +175,36 @@ func Truncate(s string, cells int, tail string, m Model) string {
 	}
 	budget := cells - tw
 	l := newLayout(s)
-	cut, used := 0, 0
+	var cuts []int // plain offsets after each kept cluster
+	used := 0
 	for g := range segment.Graphemes(l.plain) {
 		w := clusterWidth(g, m)
 		if used+w > budget {
 			break
 		}
 		used += w
-		cut += len(g)
+		prev := 0
+		if len(cuts) > 0 {
+			prev = cuts[len(cuts)-1]
+		}
+		cuts = append(cuts, prev+len(g))
 	}
+	for k := len(cuts); ; k-- {
+		cut := 0
+		if k > 0 {
+			cut = cuts[k-1]
+		}
+		r := truncated(s, l, cut, tail)
+		// The tail can join the last kept cluster (a VS16 or ZWJ at its
+		// start) and make it wider: then keep one cluster less.
+		if k == 0 || Width(r, m) <= cells {
+			return r
+		}
+	}
+}
+
+// truncated returns s cut after cut bytes of its plain text, with tail.
+func truncated(s string, l layout, cut int, tail string) string {
 	end := 0 // keep the sequences before the last kept byte only
 	if cut > 0 {
 		end = l.at[cut-1] + 1

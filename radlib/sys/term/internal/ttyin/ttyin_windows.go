@@ -5,6 +5,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"unicode/utf16"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -16,6 +17,7 @@ var (
 	procPeekConsoleInputW      = kernel32.Proc("PeekConsoleInputW")
 	procReadConsoleInputW      = kernel32.Proc("ReadConsoleInputW")
 	procGetConsoleMode         = kernel32.Proc("GetConsoleMode")
+	procReadConsoleW           = kernel32.Proc("ReadConsoleW")
 )
 
 const (
@@ -52,6 +54,8 @@ type Reader struct {
 	ev     win32.Handle
 	closed atomic.Bool
 	mu     sync.RWMutex
+	left   []byte // UTF-8 read from the console that did not fit in p
+	hi     uint16 // a high surrogate waiting for its pair
 }
 
 // New returns a Reader for f, which must be a console input handle.
@@ -68,7 +72,45 @@ func New(f *os.File) (*Reader, error) {
 	return &Reader{f: f, h: h, ev: ev}, nil
 }
 
-func (r *Reader) wake() { win32.SetEvent(r.ev) }
+// wake is run by context.AfterFunc, possibly after Read returned: it
+// signals only while the event is open.
+func (r *Reader) wake() {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.closed.Load() {
+		win32.SetEvent(r.ev)
+	}
+}
+
+// readConsole reads characters with ReadConsoleW itself: os.File.Read
+// would keep bytes that do not fit in p where the next wait cannot see
+// them, and would turn Ctrl+Z into end of file.
+func (r *Reader) readConsole(p []byte) (int, error) {
+	for {
+		if len(r.left) > 0 {
+			n := copy(p, r.left)
+			r.left = r.left[n:]
+			return n, nil
+		}
+		var buf [512]uint16
+		var n uint32
+		if ok, _, err := procReadConsoleW.Call(uintptr(r.h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)), 0); ok == 0 {
+			return 0, err
+		}
+		u := buf[:n]
+		if r.hi != 0 {
+			u = append([]uint16{r.hi}, u...)
+			r.hi = 0
+		}
+		if k := len(u); k > 0 && u[k-1] >= 0xD800 && u[k-1] < 0xDC00 {
+			r.hi, u = u[k-1], u[:k-1]
+		}
+		r.left = []byte(string(utf16.Decode(u)))
+		if n == 0 {
+			return 0, nil
+		}
+	}
+}
 
 // Read reads into p once a key that types a character is waiting. It
 // returns ctx.Err() when ctx ends first and ErrClosed after Close. Other
@@ -76,6 +118,9 @@ func (r *Reader) wake() { win32.SetEvent(r.ev) }
 func (r *Reader) Read(ctx context.Context, p []byte) (int, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	if len(r.left) > 0 && !r.closed.Load() {
+		return r.readConsole(p)
+	}
 	for {
 		if r.closed.Load() {
 			return 0, ErrClosed
@@ -107,7 +152,10 @@ func (r *Reader) Read(ctx context.Context, p []byte) (int, error) {
 			if skip > 0 {
 				procReadConsoleInputW.Call(uintptr(r.h), uintptr(unsafe.Pointer(&recs[0])), uintptr(skip), uintptr(unsafe.Pointer(&n)))
 			}
-			return r.f.Read(p)
+			if n, err := r.readConsole(p); n > 0 || err != nil {
+				return n, err
+			}
+			continue
 		}
 		if n > 0 {
 			procReadConsoleInputW.Call(uintptr(r.h), uintptr(unsafe.Pointer(&recs[0])), uintptr(n), uintptr(unsafe.Pointer(&n)))
@@ -121,7 +169,7 @@ func (r *Reader) Close() error {
 	if r.closed.Swap(true) {
 		return nil
 	}
-	r.wake()
+	win32.SetEvent(r.ev)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return win32.CloseHandle(r.ev)

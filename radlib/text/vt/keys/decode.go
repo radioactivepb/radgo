@@ -66,6 +66,7 @@ type Decoder struct {
 	paste     []byte
 	truncated bool
 	discard   bool // dropping an over-long CSI up to its final byte
+	discardS  bool // dropping an over-long OSC, DCS or APC up to BEL or ST
 }
 
 // Pending reports whether an incomplete sequence, character or paste is
@@ -93,6 +94,9 @@ func (d *Decoder) Feed(p []byte, emit func(Input)) {
 // character, and an incomplete sequence or character is dropped or
 // replaced with U+FFFD. A paste in progress stays pending.
 func (d *Decoder) Flush(emit func(Input)) {
+	if d.inPaste {
+		return // d.buf may hold the start of the end marker
+	}
 	p := d.buf
 	d.buf = nil
 	for len(p) > 0 {
@@ -116,6 +120,27 @@ func (d *Decoder) maxPaste() int {
 func (d *Decoder) step(p []byte, emit func(Input), final bool) int {
 	if d.inPaste {
 		return d.pasteStep(p, emit, final)
+	}
+	if d.discardS {
+		for i := 0; i < len(p); i++ {
+			switch {
+			case p[i] == 0x07:
+				d.discardS = false
+				return i + 1
+			case p[i] == 0x1b && i+1 < len(p):
+				d.discardS = false
+				if p[i+1] == '\\' {
+					return i + 2
+				}
+				return max(i, 1) // another sequence starts here
+			case p[i] == 0x1b:
+				if i == 0 && !final {
+					return 0
+				}
+				return max(i, 1)
+			}
+		}
+		return len(p)
 	}
 	if d.discard {
 		for i, c := range p {
@@ -206,8 +231,17 @@ func (d *Decoder) escape(p []byte, emit func(Input), final bool) int {
 				return i + 2
 			}
 		}
-		if len(p) >= MaxInputSequence || final {
-			return min(len(p), MaxInputSequence) // dropped
+		if len(p) >= MaxInputSequence {
+			// Too long for a reply we want: drop it up to its end, so
+			// none of it is read as typing.
+			d.discardS = true
+			return MaxInputSequence
+		}
+		if final {
+			// No end came: it was Alt with ], P or _, and what follows
+			// was typed.
+			emit(Input{Rune: rune(p[1]), Mods: Mods{Alt: true}})
+			return 2
 		}
 		return 0
 	case 0x1b:

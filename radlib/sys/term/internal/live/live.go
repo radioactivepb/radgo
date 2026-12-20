@@ -133,7 +133,7 @@ func (r *Region) Done() error {
 // of earlier output just above the region.
 func (r *Region) Resize(cols int) {
 	cols = max(cols, 1)
-	if cols < r.cols {
+	if cols != r.cols {
 		up := 0
 		for i := 0; i < r.crow && i < len(r.rows); i++ {
 			up += max(1, (ansi.Width(r.rows[i], r.model)+cols-1)/cols)

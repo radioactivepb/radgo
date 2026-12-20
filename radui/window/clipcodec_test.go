@@ -32,6 +32,17 @@ func TestCFHTML(t *testing.T) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
+	// Only the header's first maxCFHTMLHeader bytes are read: offsets
+	// after a flood of other lines are not found.
+	flood := bytes.Repeat([]byte("X-Pad:1\r\n"), 1<<20)
+	late := append(slices.Clone(flood), "StartHTML:0\r\nEndHTML:5\r\n<p>"...)
+	if _, ok := cfHTMLDecode(late); ok {
+		t.Error("offsets found past the header limit")
+	}
+	early := append([]byte("StartHTML:0\r\nEndHTML:5\r\n"), flood...)
+	if got, ok := cfHTMLDecode(early); !ok || string(got) != "Start" {
+		t.Errorf("offsets before the padding: %q %v", got, ok)
+	}
 }
 
 func TestURIListLines(t *testing.T) {

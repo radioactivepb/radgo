@@ -17,6 +17,9 @@ import (
 // CF_HDROP and file URIs are in dnd_win.go, the table of formats in
 // winformats.go. Every decoder bounds what it reads by its input.
 
+// maxCFHTMLHeader bounds the part of CF_HTML data read as its header.
+const maxCFHTMLHeader = 4 << 10
+
 // cfHTMLEncode wraps an HTML fragment in CF_HTML's header, whose byte
 // offsets (of the whole document and of the fragment, in the UTF-8
 // data) every reader uses.
@@ -41,19 +44,31 @@ func cfHTMLEncode(fragment []byte) []byte {
 // offsets.
 func cfHTMLDecode(d []byte) ([]byte, bool) {
 	d, _, _ = bytes.Cut(d, []byte{0}) // the data may be NUL-terminated
-	// The header is the lines before the first '<'.
-	head := d
-	if i := bytes.IndexByte(d, '<'); i >= 0 {
-		head = d[:i]
+	// The header is the lines before the first '<', within its first
+	// maxCFHTMLHeader bytes (it is about 200): a hostile drag source or
+	// clipboard owner may send megabytes of header lines. Only the four
+	// offsets are kept.
+	head := d[:min(len(d), maxCFHTMLHeader)]
+	if i := bytes.IndexByte(head, '<'); i >= 0 {
+		head = head[:i]
 	}
 	off := map[string]int{}
-	for _, line := range strings.Split(string(head), "\n") {
-		k, v, ok := strings.Cut(strings.TrimSpace(line), ":")
+	for len(head) > 0 {
+		line := head
+		if i := bytes.IndexByte(head, '\n'); i >= 0 {
+			line, head = head[:i], head[i+1:]
+		} else {
+			head = nil
+		}
+		k, v, ok := strings.Cut(strings.TrimSpace(string(line)), ":")
 		if !ok {
 			continue
 		}
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			off[k] = n
+		switch k {
+		case "StartHTML", "EndHTML", "StartFragment", "EndFragment":
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+				off[k] = n
+			}
 		}
 	}
 	for _, p := range [][2]string{{"StartFragment", "EndFragment"}, {"StartHTML", "EndHTML"}} {

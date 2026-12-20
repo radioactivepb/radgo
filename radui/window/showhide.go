@@ -22,15 +22,21 @@ package window
 // maximized or fullscreen state); X11 withdraws the window (ICCCM
 // 4.1.4) and remembers its _NET_WM_STATE; Windows uses SW_HIDE; macOS
 // uses orderOut:.
+//
+// Windows it owns (Options.Owner) are hidden with it and shown again
+// with it. Show on an owned window whose owner is hidden does nothing
+// until the owner is shown.
 func (w *Window) Hide() {
 	if w.closed || w.parent != nil || w.hidden || w.be == nil {
 		return
 	}
+	w.hideOwned()
 	for len(w.children) > 0 { // topmost first
 		w.children[len(w.children)-1].Close()
 	}
 	w.UnlockPointer()
 	w.hidden = true
+	w.hiddenByOwner = false
 	w.be.hide()
 }
 
@@ -44,9 +50,14 @@ func (w *Window) Show() {
 	if w.closed || w.parent != nil || !w.hidden || w.be == nil {
 		return
 	}
+	if w.owner != nil && w.owner.hidden {
+		w.hiddenByOwner = true // it comes back with its owner
+		return
+	}
 	w.hidden = false
 	w.be.show()
 	w.frameReady = true
+	w.showOwned()
 }
 
 // Visible reports whether the window is open and not hidden with Hide.
@@ -84,6 +95,9 @@ func (w *Window) Activate(token string) bool {
 		return false
 	}
 	w.Show()
+	if w.hidden { // owned, and its owner is hidden
+		return false
+	}
 	return w.be.activate(token)
 }
 

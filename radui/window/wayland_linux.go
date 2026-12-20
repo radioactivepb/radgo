@@ -45,6 +45,7 @@ type wlBackend struct {
 	ready      bool
 	iconMgr    *wayland.ToplevelIconManager // xdg-toplevel-icon-v1, or nil
 	activation *staging.Activation          // xdg-activation-v1, or nil
+	dialogMgr  *staging.WmDialog            // xdg-dialog-v1, or nil
 	dataMgr    *wayland.DataDeviceManager
 	primaryMgr *wayland.PrimarySelectionManager
 	clip       wlClipboard
@@ -153,6 +154,9 @@ func newWayland(a *App) (*wlBackend, error) {
 	}
 	if xa := (&staging.Activation{}); bind("xdg_activation_v1", 1, &xa.Proxy, xa) {
 		b.activation = xa
+	}
+	if dm := (&staging.WmDialog{}); bind("xdg_wm_dialog_v1", 1, &dm.Proxy, dm) {
+		b.dialogMgr = dm
 	}
 	for _, g := range sortedGlobals(b.reg.Globals) {
 		if g.Interface == "wl_output" {
@@ -360,6 +364,10 @@ type wlWindow struct {
 	tokenReq          *staging.ActivationToken
 	tokenInput        bool // tokenReq names the latest input
 
+	// dialog is the xdg_dialog_v1 of an owned window's toplevel, nil
+	// without an owner or xdg-dialog-v1 (and while hidden).
+	dialog *staging.Dialog
+
 	// Popups.
 	popup          *wayland.Popup
 	parent         *wlWindow
@@ -441,6 +449,7 @@ func (ww *wlWindow) makeToplevel(title string) error {
 	}
 	ww.sendMinSize()
 	ww.sendMaxSize()
+	ww.sendOwner()
 	if b.decoMgr != nil {
 		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
 			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
@@ -779,6 +788,10 @@ func (ww *wlWindow) close() {
 	}
 	if ww.deco != nil {
 		ww.deco.Destroy()
+	}
+	if ww.dialog != nil {
+		ww.dialog.Destroy() // before its toplevel
+		ww.dialog = nil
 	}
 	if ww.viewport != nil {
 		ww.viewport.Destroy()
@@ -1333,4 +1346,28 @@ func (ww *wlWindow) exportHandle() string {
 		return ""
 	}
 	return "wayland:" + ww.exported.Handle
+}
+
+// sendOwner gives an owned window's new toplevel its owner as parent
+// and, with xdg-dialog-v1, marks it a dialog, modal when asked. An
+// owner that is hidden has no toplevel; the window is then shown again
+// only after its owner (Window.Show), which sends this again.
+func (ww *wlWindow) sendOwner() {
+	ow := ww.w.owner
+	if ow == nil {
+		return
+	}
+	if o, ok := ow.be.(*wlWindow); ok && o.top != nil {
+		ww.top.SetParent(o.top)
+	}
+	if dm := ww.b.dialogMgr; dm != nil {
+		d, err := dm.GetDialog(ww.top)
+		if err != nil {
+			return
+		}
+		ww.dialog = d
+		if ww.w.modal {
+			d.SetModal()
+		}
+	}
 }

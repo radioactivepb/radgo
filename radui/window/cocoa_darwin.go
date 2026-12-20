@@ -605,6 +605,9 @@ type cocoaWindow struct {
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
+	if o.Owner != nil {
+		return nil, errNoOwned // not yet on this backend (#38)
+	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	const styleTitled, styleClosable, styleMiniaturizable, styleResizable = 1, 2, 4, 8

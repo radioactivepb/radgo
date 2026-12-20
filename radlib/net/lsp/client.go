@@ -423,23 +423,21 @@ func (c *Client) Shutdown(ctx context.Context) error {
 }
 
 // Close stops the server by force at once, with everything it started,
-// and waits for that. Close and Shutdown may be called from the Options
-// callbacks, so they do not wait for a running callback to return: Done
-// is closed once it has.
+// and waits until the client has ended (Done). Close and Shutdown wait
+// for a running callback to return, so a callback must not call them
+// itself: it can start a goroutine that does.
 func (c *Client) Close() error {
 	c.stopping.Store(true)
 	c.stopTaking()
 	c.stopNow()
-	<-c.monitorDone
-	c.setErr(ErrClosed)
+	<-c.done
 	return nil
 }
 
 // wait waits until the server has been stopped.
 func (c *Client) wait(ctx context.Context) error {
 	select {
-	case <-c.monitorDone:
-		c.setErr(ErrClosed)
+	case <-c.done:
 		return nil
 	case <-ctx.Done():
 		c.stopNow()
@@ -509,7 +507,9 @@ func (c *Client) monitor() {
 	p := c.proc
 	select {
 	case <-p.done():
-		// Read what the server wrote before it exited.
+		// Read what the server wrote before it exited (a response still
+		// in the pipe). A notification read just before the end may
+		// still be dropped: the connection ends at the end of input.
 		t := time.NewTimer(c.opt.ShutdownTimeout)
 		select {
 		case <-c.readEnd.ended:
@@ -564,6 +564,13 @@ type readEnd struct {
 	io.ReadWriteCloser
 	once  sync.Once
 	ended chan struct{}
+}
+
+// Close notes the end too: the connection closes the stream when it ends
+// for any reason, also without a failed Read (a framing error).
+func (r *readEnd) Close() error {
+	r.once.Do(func() { close(r.ended) })
+	return r.ReadWriteCloser.Close()
 }
 
 func (r *readEnd) Read(p []byte) (int, error) {

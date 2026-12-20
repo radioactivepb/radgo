@@ -14,5 +14,10 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv("SERVICE_TEST_CHILD"); mode != "" {
 		os.Exit(testChild(mode))
 	}
+	if os.Getenv("RADLIB_SERVICE_E2E") == "1" {
+		// End-to-end tests talk to the real service manager; run them
+		// alone, with -run E2E.
+		os.Exit(m.Run())
+	}
 	testutil.IsolatedMain(m)
 }

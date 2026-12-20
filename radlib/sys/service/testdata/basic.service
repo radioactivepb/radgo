@@ -1,0 +1,12 @@
+# Written by radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service). Install replaces this file.
+[Unit]
+Description=org.example.Basic
+
+[Service]
+Type=exec
+ExecStart="/usr/bin/basic"
+Restart=on-failure
+RestartSec=5000ms
+
+[Install]
+WantedBy=default.target

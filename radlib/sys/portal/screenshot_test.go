@@ -172,14 +172,21 @@ func TestPickColor(t *testing.T) {
 
 func TestLocalPath(t *testing.T) {
 	for uri, want := range map[string]string{
-		"file:///home/a/b.png":           "/home/a/b.png",
-		"file://localhost/tmp/x%20y.png": "/tmp/x y.png",
-		"file://other/tmp/x.png":         "",
-		"file:x.png":                     "",
-		"file:///tmp/a%00b":              "",
-		"":                               "",
-		"/tmp/x.png":                     "",
-		"smb://host/x.png":               "",
+		"file:///home/a/b.png":            "/home/a/b.png",
+		"file://localhost/tmp/x%20y.png":  "/tmp/x y.png",
+		"file://other/tmp/x.png":          "",
+		"file:x.png":                      "",
+		"file:///tmp/a%00b":               "",
+		"":                                "",
+		"/tmp/x.png":                      "",
+		"smb://host/x.png":                "",
+		"file:///tmp/a.png#x":             "",
+		"file:///tmp/a.png#":              "",
+		"file:///tmp/a.png?x=1":           "",
+		"file:///tmp/a.png?":              "",
+		"file://user@localhost/tmp/a.png": "",
+		"file:///tmp/../home/u/x.png":     "/home/u/x.png",
+		"file:///tmp//a/./b.png":          "/tmp/a/b.png",
 	} {
 		got, err := localPath(uri)
 		if (err == nil) != (want != "") || got != want {

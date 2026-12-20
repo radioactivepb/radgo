@@ -244,3 +244,23 @@ func FuzzAnsi(f *testing.F) {
 		}
 	})
 }
+
+func TestCut(t *testing.T) {
+	tests := []struct {
+		s     string
+		cells int
+		want  []string
+	}{
+		{"", 3, []string{""}},
+		{"abcdefg", 3, []string{"abc", "def", "g"}},
+		{"abc", 3, []string{"abc"}},
+		{red + "ab" + reset + "cd", 2, []string{red + "ab" + reset, "cd"}},
+		{"a日本", 2, []string{"a", "日", "本"}},
+		{"hello world", 0, []string{"hello world"}},
+	}
+	for _, tt := range tests {
+		if got := Cut(tt.s, tt.cells, Runes); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Cut(%q, %d) = %q, want %q", tt.s, tt.cells, got, tt.want)
+		}
+	}
+}

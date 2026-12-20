@@ -344,3 +344,32 @@ func plan(plain string, cells int, m Model) []span {
 	}
 	return spans
 }
+
+// Cut splits s into pieces of at most cells cells in model m, between
+// grapheme clusters, the way a terminal wraps a long line (not at word
+// boundaries). Escape sequences stay in the piece where they appear and
+// styling is not closed or repeated: the pieces are meant to be written
+// one after another, as rows. Newlines are not treated specially. A
+// cluster wider than cells takes a piece of its own; cells < 1 means no
+// limit. Empty s gives one empty piece.
+func Cut(s string, cells int, m Model) []string {
+	if cells < 1 {
+		return []string{s}
+	}
+	var out []string
+	var b strings.Builder
+	used := 0
+	split(s, func(t string, _ int) {
+		for g := range segment.Graphemes(t) {
+			w := clusterWidth(g, m)
+			if used > 0 && used+w > cells {
+				out = append(out, b.String())
+				b.Reset()
+				used = 0
+			}
+			b.WriteString(g)
+			used += w
+		}
+	}, func(q string, _ int) { b.WriteString(q) })
+	return append(out, b.String())
+}

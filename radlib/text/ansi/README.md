@@ -64,6 +64,7 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
+- [func Cut(s string, cells int, m Model) []string](<#Cut>)
 - [func Strip(s string) string](<#Strip>)
 - [func Truncate(s string, cells int, tail string, m Model) string](<#Truncate>)
 - [func Width(s string, m Model) int](<#Width>)
@@ -78,6 +79,15 @@ func main() {
 ```go
 const MaxSequence = 4096
 ```
+
+<a name="Cut"></a>
+## func Cut
+
+```go
+func Cut(s string, cells int, m Model) []string
+```
+
+Cut splits s into pieces of at most cells cells in model m, between grapheme clusters, the way a terminal wraps a long line (not at word boundaries). Escape sequences stay in the piece where they appear and styling is not closed or repeated: the pieces are meant to be written one after another, as rows. Newlines are not treated specially. A cluster wider than cells takes a piece of its own; cells \< 1 means no limit. Empty s gives one empty piece.
 
 <a name="Strip"></a>
 ## func Strip

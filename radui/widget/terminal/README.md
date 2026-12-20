@@ -28,6 +28,26 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Options](<#Options>)
+- [type Output](<#Output>)
+  - [func NewOutput(opt \*Options) \*Output](<#NewOutput>)
+  - [func (o \*Output) Access(ac \*widget.AccessContext)](<#Output.Access>)
+  - [func (o \*Output) Arrange()](<#Output.Arrange>)
+  - [func (o \*Output) Attached()](<#Output.Attached>)
+  - [func (o \*Output) Clear()](<#Output.Clear>)
+  - [func (o \*Output) Copy()](<#Output.Copy>)
+  - [func (o \*Output) Cursor() window.Cursor](<#Output.Cursor>)
+  - [func (o \*Output) Event(e widget.Event) bool](<#Output.Event>)
+  - [func (o \*Output) Following() bool](<#Output.Following>)
+  - [func (o \*Output) Measure(c widget.Constraints) widget.Size](<#Output.Measure>)
+  - [func (o \*Output) Paint(p \*widget.Painter)](<#Output.Paint>)
+  - [func (o \*Output) SelectAll()](<#Output.SelectAll>)
+  - [func (o \*Output) SelectedText() string](<#Output.SelectedText>)
+  - [func (o \*Output) SetFollowing(on bool)](<#Output.SetFollowing>)
+  - [func (o \*Output) Text() string](<#Output.Text>)
+  - [func (o \*Output) ThemeChanged()](<#Output.ThemeChanged>)
+  - [func (o \*Output) Write(p []byte) (int, error)](<#Output.Write>)
+  - [func (o \*Output) WriteString(s string) (int, error)](<#Output.WriteString>)
+  - [func (o \*Output) Writer() io.WriteCloser](<#Output.Writer>)
 - [type Palette](<#Palette>)
 
 
@@ -116,6 +136,234 @@ type Options struct {
     OnLink func(uri string)
 }
 ```
+
+<a name="Output"></a>
+## type Output
+
+Output is a read\-only view of ANSI\-coloured output, such as a build log or the output of a command run without a pseudo\-terminal. Line feeds also return the carriage (as a terminal's ONLCR setting does), so such output lines up. It follows new output while scrolled to the end; scrolling up stops following until the user scrolls back to the end.
+
+Feed it with Write on the UI goroutine, or with a Writer from any goroutine (cmd.Stdout, cmd.Stderr). Queries in the output are not answered: nothing reads the answers.
+
+Keys: Primary\+C copies the selection, Primary\+A selects everything, Page Up, Page Down, the arrows, Home and End scroll. A widget.FindBar over an Output searches the history and the screen.
+
+Make one with NewOutput; the zero Output is not usable.
+
+```go
+type Output struct {
+    widget.Base
+    // OnFollow is called when following starts or stops.
+    OnFollow func(following bool)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewOutput"></a>
+### func NewOutput
+
+```go
+func NewOutput(opt *Options) *Output
+```
+
+NewOutput returns an empty Output. opt may be nil.
+
+<details><summary>Example</summary>
+<p>
+
+An Output shows a command's coloured output as it runs, with a find bar over it.
+
+```go
+package main
+
+import (
+	"os/exec"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/terminal"
+)
+
+func main() {
+	out := terminal.NewOutput(nil)
+	view := widget.NewFindBar(out, nil) // put view in the window
+	_ = view
+
+	run := func() {
+		cmd := exec.Command("go", "build", "./...")
+		w := out.Writer()
+		cmd.Stdout, cmd.Stderr = w, w
+		go func() {
+			err := cmd.Run()
+			w.Close()
+			_ = err // report it on the UI goroutine with Root.Post
+		}()
+	}
+	_ = run
+}
+```
+
+</p>
+</details>
+
+<a name="Output.Access"></a>
+### func (\*Output) Access
+
+```go
+func (o *Output) Access(ac *widget.AccessContext)
+```
+
+Access describes the Output as a read\-only terminal: its visible rows, one line per row.
+
+<a name="Output.Arrange"></a>
+### func (\*Output) Arrange
+
+```go
+func (o *Output) Arrange()
+```
+
+Arrange fits the grid to the Output's size.
+
+<a name="Output.Attached"></a>
+### func (\*Output) Attached
+
+```go
+func (o *Output) Attached()
+```
+
+Attached starts showing output that writers queued before the Output was in a window.
+
+<a name="Output.Clear"></a>
+### func (\*Output) Clear
+
+```go
+func (o *Output) Clear()
+```
+
+Clear empties the screen and the history. Output still queued from writers is shown after it.
+
+<a name="Output.Copy"></a>
+### func (\*Output) Copy
+
+```go
+func (o *Output) Copy()
+```
+
+Copy puts the selected text on the clipboard. It does nothing when nothing is selected.
+
+<a name="Output.Cursor"></a>
+### func (\*Output) Cursor
+
+```go
+func (o *Output) Cursor() window.Cursor
+```
+
+Cursor is an I\-beam over text, a hand over a link with Primary held.
+
+<a name="Output.Event"></a>
+### func (\*Output) Event
+
+```go
+func (o *Output) Event(e widget.Event) bool
+```
+
+Event handles the mouse and the keys named in the type's doc.
+
+<a name="Output.Following"></a>
+### func (\*Output) Following
+
+```go
+func (o *Output) Following() bool
+```
+
+Following reports whether the Output follows new output.
+
+<a name="Output.Measure"></a>
+### func (\*Output) Measure
+
+```go
+func (o *Output) Measure(c widget.Constraints) widget.Size
+```
+
+Measure takes the space it is given, at least a few cells.
+
+<a name="Output.Paint"></a>
+### func (\*Output) Paint
+
+```go
+func (o *Output) Paint(p *widget.Painter)
+```
+
+Paint draws the text.
+
+<a name="Output.SelectAll"></a>
+### func (\*Output) SelectAll
+
+```go
+func (o *Output) SelectAll()
+```
+
+SelectAll selects all the text.
+
+<a name="Output.SelectedText"></a>
+### func (\*Output) SelectedText
+
+```go
+func (o *Output) SelectedText() string
+```
+
+SelectedText returns the selected text, or "".
+
+<a name="Output.SetFollowing"></a>
+### func (\*Output) SetFollowing
+
+```go
+func (o *Output) SetFollowing(on bool)
+```
+
+SetFollowing starts following, which scrolls to the end, or stops.
+
+<a name="Output.Text"></a>
+### func (\*Output) Text
+
+```go
+func (o *Output) Text() string
+```
+
+Text returns all the text, history first, as plain text: soft\-wrapped rows joined, trailing blanks and empty last lines dropped.
+
+<a name="Output.ThemeChanged"></a>
+### func (\*Output) ThemeChanged
+
+```go
+func (o *Output) ThemeChanged()
+```
+
+ThemeChanged follows the theme's colours and fonts.
+
+<a name="Output.Write"></a>
+### func (\*Output) Write
+
+```go
+func (o *Output) Write(p []byte) (int, error)
+```
+
+Write feeds p to the screen at once. It is for the UI goroutine; from another goroutine use Writer. It never fails.
+
+<a name="Output.WriteString"></a>
+### func (\*Output) WriteString
+
+```go
+func (o *Output) WriteString(s string) (int, error)
+```
+
+WriteString is Write for a string.
+
+<a name="Output.Writer"></a>
+### func (\*Output) Writer
+
+```go
+func (o *Output) Writer() io.WriteCloser
+```
+
+Writer returns a writer for any goroutine but the UI goroutine, such as a command's Stdout and Stderr. Writes are copied and shown over the next frames. Together the Output's writers queue at most Options.MaxPending bytes (DefaultMaxPending); past that, Write blocks until the view has taken some, so a fast producer cannot grow memory without bound. Never write to it on the UI goroutine: it would wait on itself. Close ends the writer; Write then returns ErrClosed, and a Write blocked on the queue returns at once. Output from writers is shown only while the Output is in a window: if the window closes, Close the writers so that blocked writes return.
 
 <a name="Palette"></a>
 ## type Palette

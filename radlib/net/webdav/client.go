@@ -309,6 +309,12 @@ func (c *Client) url(ref string) (*url.URL, error) {
 	return &u, nil
 }
 
+// URL returns the URL that the reference ref resolves to, with the same
+// rules as every method (see the package doc on paths). It is for
+// building request bodies that name resources, such as the hrefs of a
+// multiget.
+func (c *Client) URL(ref string) (*url.URL, error) { return c.url(ref) }
+
 // refOf returns the reference form of u: its decoded path on the
 // endpoint's origin, otherwise the URL.
 func (c *Client) refOf(u *url.URL) string {

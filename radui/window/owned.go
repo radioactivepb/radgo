@@ -234,9 +234,9 @@ func (a *App) admit(e Event) bool {
 		return m == nil || h.gesture
 	case PointerEvent:
 		if ev.Kind == PointerLeave {
-			// Backends report held buttons released before the
-			// leave; forget any they could not.
-			h.buttons = 0
+			// Not a reason to forget held buttons: touch and pen
+			// emulation sends a leave while a mouse button can still
+			// be down, and its release follows (ButtonEvent's promise).
 			return true
 		}
 		// Motion goes on while a button pressed before is held (a

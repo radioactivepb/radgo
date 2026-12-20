@@ -288,6 +288,35 @@ jobs:
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
           exit $rc
+      - name: service end-to-end (RADLIB_SERVICE_E2E=1)
+        # radlib/sys/service against the real service manager (radgo #14):
+        # systemd system units and socket activation on Linux, launchd
+        # daemons on macOS (both with sudo), the SCM on Windows (the
+        # runner is an administrator). Each test removes what it installed.
+        if: always() && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          bin="$RUNNER_TEMP/service-e2e.test"
+          [ "$RUNNER_OS" = Windows ] && bin="$bin.exe"
+          go test -c -o "$bin" ./radlib/sys/service
+          rc=0
+          case "$RUNNER_OS" in
+          Linux)
+            sudo RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2ELinux(System|Socket)$' || rc=$?
+            RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2ELinuxUser$' || rc=$?
+            ;;
+          macOS)
+            sudo RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2EDarwin' || rc=$?
+            ;;
+          Windows)
+            RADLIB_SERVICE_E2E=1 "$bin" -test.v -test.count=1 -test.timeout=5m -test.run '^TestE2EWindows$' || rc=$?
+            ;;
+          esac
+          rm -f "$bin"
+          exit $rc
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4

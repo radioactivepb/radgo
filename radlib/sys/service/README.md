@@ -72,6 +72,137 @@ Other systems return ErrUnsupported from Install and friends; Run and NewLogHand
 
 Experimental: not yet run on real machines; macOS socket activation and Windows user services are not supported.
 
+<details><summary>Example (Install)</summary>
+<p>
+
+Installing the program itself as a user service and starting it. A System service needs root or an administrator: run this from a helper started with those rights, and give it a program in a folder only they can change.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	ctx := context.Background()
+	err := service.Install(ctx, service.Config{
+		Name:        "org.example.SyncD",
+		Description: "Keeps Example folders in sync",
+		Args:        []string{"--service"},
+		Notify:      true, // the program calls service.Run
+	})
+	switch {
+	case errors.Is(err, service.ErrUnsupported):
+		log.Print("no background services here; falling back to sys/autostart")
+		return
+	case errors.Is(err, service.ErrExists):
+		log.Print("another program uses that name")
+		return
+	case err != nil:
+		log.Fatal(err)
+	}
+	if err := service.Start(ctx, service.User, "org.example.SyncD"); err != nil {
+		log.Fatal(err)
+	}
+	info, err := service.Query(ctx, service.User, "org.example.SyncD")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(info.State, info.PID)
+}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Run)</summary>
+<p>
+
+A service body: Run cancels ctx when the manager asks the service to stop (or on Ctrl\+C when started by hand), and reports ready once the work can start.
+
+```go
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	err := service.Run(func(ctx context.Context, n *service.Notifier) error {
+		slog.SetDefault(slog.New(service.NewLogHandler("org.example.SyncD", nil)))
+		slog.Info("syncing", "folders", 3)
+		n.Status("syncing 3 folders")
+		<-ctx.Done() // the real work goes here
+		return nil
+	}, &service.RunOptions{OnReload: func() { slog.Info("reloading settings") }})
+	if err != nil {
+		os.Exit(1) // so the manager sees a failure
+	}
+}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Socket Activation)</summary>
+<p>
+
+Socket activation on systemd: Install with Listen writes a .socket unit; systemd starts the service on the first connection and passes the socket, which InheritedSockets returns.
+
+```go
+package main
+
+import (
+	"io"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	// When installing:
+	_ = service.Config{
+		Name:   "org.example.Echo",
+		Start:  service.StartManual,
+		Listen: []service.Listen{{Network: "tcp", Address: "127.0.0.1:47811"}},
+	}
+	// In the service:
+	socks, err := service.InheritedSockets()
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, s := range socks {
+		l, err := s.Listener()
+		if err != nil {
+			log.Fatal(err)
+		}
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				io.Copy(c, c)
+				c.Close()
+			}
+		}()
+	}
+}
+```
+
+</p>
+</details>
+
 ## Index
 
 - [Constants](<#constants>)
@@ -181,6 +312,30 @@ NewLogHandler returns a slog.Handler for the service named name.
 Under systemd (it started the process, or stderr goes to the journal) it writes to journald in the native protocol: the message, a priority from the level, SYSLOG\_IDENTIFIER=name, the source position, and each attribute as a field. Field names are the attribute key in upper case with groups joined by '\_' (the attribute user\_id in group myapp becomes MYAPP\_USER\_ID); characters other than letters, digits and '\_' become '\_', names are cut to 64 bytes, never start with '\_' or a digit, and names the handler sets itself get the prefix ATTR\_.
 
 Under the Windows SCM it writes to the Application event log with name as the source (Install registers it). Otherwise it returns opt.Fallback. The handler is safe for concurrent use; write errors are returned from Handle.
+
+<details><summary>Example</summary>
+<p>
+
+Logging to journald or the Windows Event Log under a service manager, and to stderr otherwise. Attributes become journald fields (MYAPP\_USER below).
+
+```go
+package main
+
+import (
+	"log/slog"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	h := service.NewLogHandler("org.example.SyncD", &service.LogOptions{Level: slog.LevelDebug})
+	logger := slog.New(h).WithGroup("myapp")
+	logger.Info("signed in", "user", "ada")
+}
+```
+
+</p>
+</details>
 
 <a name="Run"></a>
 ## func Run

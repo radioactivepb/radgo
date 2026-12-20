@@ -247,7 +247,11 @@ func (c *Client) Stat(ctx context.Context, p string) (*Resource, error) {
 		}
 	}
 	if found == nil && len(rs) == 1 {
-		found = rs[0]
+		// A lone entry under another spelling of the same path is the
+		// resource; one on another origin is not.
+		if u, err := c.url(rs[0].Path); err == nil && sameOrigin(u, base) {
+			found = rs[0]
+		}
 	}
 	if found != nil {
 		if found.Status != 0 && found.Status/100 != 2 {

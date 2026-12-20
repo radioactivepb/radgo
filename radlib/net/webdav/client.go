@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/net/idna"
 	"git.radon.win/radon/radgo/radlib/net/psl"
 )
 
@@ -54,14 +55,18 @@ type Options struct {
 	// Header holds extra fields for every request, such as User-Agent.
 	// Authorization, Cookie and Proxy-Authorization here are credentials:
 	// they follow the same rule as Username and Password. Nil means none.
+	// They all go to the WebDAV server: for an https endpoint a proxy
+	// never sees Proxy-Authorization set here, so put proxy credentials
+	// in the Transport (its Proxy URL or ProxyConnectHeader) instead.
 	Header http.Header
 	// MaxResponseSize is the most bytes of one XML response body. Zero
 	// means DefaultMaxResponseSize; a negative value means no limit.
 	MaxResponseSize int64
 	// MaxResponses is the most DAV:response elements in one multistatus,
 	// and also the most DAV:href elements in it and the most failed
-	// entries a MultiStatusError holds. Zero means DefaultMaxResponses; a
-	// negative value means no limit.
+	// entries a MultiStatusError holds. A multistatus may hold ten times
+	// as many properties, and at least a million. Zero means
+	// DefaultMaxResponses; a negative value means no limit.
 	MaxResponses int
 	// MaxPropSize is the most bytes of one property value. Zero means
 	// DefaultMaxPropSize; a negative value means no limit.
@@ -120,6 +125,18 @@ func New(endpoint string, opt *Options) (*Client, error) {
 	u.Fragment, u.RawFragment, u.RawQuery = "", "", ""
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
+	if h := u.Hostname(); !isASCII(h) {
+		// Servers write their own absolute hrefs in the ASCII (Punycode)
+		// form; compare origins in that form.
+		a, err := idna.Lookup.ToASCII(h)
+		if err != nil {
+			return nil, fmt.Errorf("webdav: endpoint %q: %w", endpoint, err)
+		}
+		if p := u.Port(); p != "" {
+			a = net.JoinHostPort(a, p)
+		}
+		u.Host = a
+	}
 	if u.Path == "" {
 		u.Path = "/"
 	}
@@ -194,13 +211,25 @@ func isCredentialHeader(k string) bool {
 	return k == "Authorization" || k == "Cookie" || k == "Proxy-Authorization"
 }
 
+// isLoopback reports whether host is "localhost" or a loopback IP
+// literal: the names net/http never sends through a proxy. Other names
+// that may resolve to loopback, such as "x.localhost", do not count.
 func isLoopback(host string) bool {
-	h := strings.TrimSuffix(strings.ToLower(host), ".")
-	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+	h := strings.ToLower(host)
+	if h == "localhost" {
 		return true
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // Endpoint returns a copy of the endpoint URL, with its final "/".
@@ -469,7 +498,10 @@ func isHex(c byte) bool {
 // Do sends req with the Client's credentials (where the credential rule
 // allows), Options.Header fields and redirect handling, and returns the
 // response whatever its status; the caller closes its body. A relative
-// req.URL is resolved against the endpoint. A redirect is followed when
+// req.URL is a path, resolved against the endpoint as for any other
+// method (a scheme-relative "//host/x" is refused). To build a request
+// for a Resource.Path, which is decoded, use the URL from Client.URL. A
+// redirect is followed when
 // its request can be sent again (no body, or req.GetBody set) and it does
 // not go from https to http; otherwise the 3xx response is returned. A
 // 303 is followed only for GET and HEAD, and a Location whose path has an
@@ -477,7 +509,21 @@ func isHex(c byte) bool {
 // bounds the whole exchange, body included.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	if !req.URL.IsAbs() {
-		u := c.endpoint.ResolveReference(req.URL)
+		raw := req.URL.RawPath // as parsed, even when EscapedPath would ignore it
+		if raw == "" {
+			raw = req.URL.EscapedPath()
+		}
+		if req.URL.Host != "" || req.URL.Opaque != "" || !rawSegmentsOK(raw) ||
+			strings.Count(raw, "/") != strings.Count(req.URL.Path, "/") {
+			// "//host/x" would leave the endpoint, and an encoded "/"
+			// would name another resource once the path is rebuilt.
+			return nil, fmt.Errorf("webdav: %q: a relative URL must be a path without an encoded \"/\" or dot segment", req.URL.String())
+		}
+		u, err := c.url(req.URL.Path)
+		if err != nil {
+			return nil, err
+		}
+		u.RawQuery = req.URL.RawQuery
 		r2 := req.Clone(ctx)
 		r2.URL = u
 		r2.Host = ""
@@ -498,6 +544,9 @@ func isRedirect(code int) bool {
 func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, error) {
 	for hops := 0; ; hops++ {
 		out := req.Clone(ctx)
+		if out.Header == nil {
+			out.Header = http.Header{}
+		}
 		if hops > 0 && req.GetBody != nil {
 			b, err := req.GetBody()
 			if err != nil {
@@ -555,6 +604,10 @@ func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, e
 		nr.Method = method
 		nr.URL = next
 		nr.Host = ""
+		// Keep the redirect chain readable, as net/http does, so a
+		// Transport such as auth/oauth2's can see where the request has
+		// been.
+		nr.Response = resp
 		if !keepBody {
 			nr.Body, nr.GetBody, nr.ContentLength = nil, nil, 0
 			nr.Header.Del("Content-Type")

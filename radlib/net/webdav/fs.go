@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // FS is a read-only fs.FS view of a collection, for code that takes an
@@ -56,7 +58,9 @@ func (f *FS) Close() error {
 }
 
 func (f *FS) ref(op, name string) (string, error) {
-	if !fs.ValidPath(name) {
+	// A backslash is refused too: servers on Windows may read it as "/",
+	// and "..\\x" would then leave the root.
+	if !fs.ValidPath(name) || strings.ContainsRune(name, '\\') {
 		return "", &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
 	}
 	if f.ctx.Err() != nil {
@@ -164,7 +168,10 @@ func (f *FS) ReadDir(name string) ([]fs.DirEntry, error) {
 		p := trimSlash(r.Path)
 		i := strings.LastIndexByte(p, '/')
 		n := p[i+1:]
-		if n == "" || n == "." || n == ".." || strings.ContainsRune(n, 0) || p[:i] != dir {
+		// Names an FS cannot open again, or with controls or bidi
+		// overrides, which would reach a terminal through error messages
+		// or show reordered, are left out.
+		if n == "" || n == "." || n == ".." || strings.IndexFunc(n, isUnsafe) >= 0 || strings.ContainsRune(n, '\\') || p[:i] != dir {
 			continue
 		}
 		out = append(out, fs.FileInfoToDirEntry(named{r.Info(), n}))
@@ -215,7 +222,7 @@ func (f *FS) ReadFile(name string) ([]byte, error) {
 
 // Sub returns the FS rooted at dir. It shares f's Close.
 func (f *FS) Sub(dir string) (fs.FS, error) {
-	if !fs.ValidPath(dir) {
+	if !fs.ValidPath(dir) || strings.ContainsRune(dir, '\\') {
 		return nil, &fs.PathError{Op: "sub", Path: dir, Err: fs.ErrInvalid}
 	}
 	if dir == "." {
@@ -239,7 +246,13 @@ func (f *FS) Open(name string) (fs.File, error) {
 	if strings.HasPrefix(etag, "W/") {
 		etag = "" // If-Match never matches a weak ETag
 	}
-	return &file{fs: f, name: name, ref: r.Path, etag: etag, size: r.Length, info: info}, nil
+	// Read from the reference for name, not from the href the server
+	// answered with, so a file is always read from under the root.
+	ref, err := f.ref("open", name)
+	if err != nil {
+		return nil, err
+	}
+	return &file{fs: f, name: name, ref: ref, etag: etag, size: r.Length, info: info}, nil
 }
 
 type dir struct {
@@ -483,4 +496,21 @@ func (fl *file) Close() error {
 	fl.closed = true
 	fl.closeBody()
 	return nil
+}
+
+// isUnsafe reports a control character (C0, C1, DEL), a line or
+// paragraph separator, a bidi control such as U+202E that reorders text
+// on screen, or an invalid UTF-8 byte
+// (which ranging over a string gives as U+FFFD).
+func isUnsafe(r rune) bool {
+	switch {
+	case unicode.IsControl(r), r == utf8.RuneError:
+		return true
+	case r == 0x2028, r == 0x2029: // line and paragraph separators
+		return true
+	case r == 0x061C, r == 0x200E, r == 0x200F,
+		r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+		return true
+	}
+	return false
 }

@@ -43,7 +43,7 @@ Options.Username and Password are sent with HTTP Basic authentication up front. 
 - the endpoint's origin \(scheme, host and port\), and
 - an https URL on the same port whose host has the same registrable domain as the endpoint \(net/psl, private suffixes included, so a.github.io and b.github.io differ\), when the endpoint is https too. iCloud needs this: the principal on caldav.icloud.com names a home set on pNN\-caldav.icloud.com. IP addresses match only their own origin.
 
-Requests to any other URL, including redirects, carry no credentials: those fields are removed even from a request given to Do. A redirect from https to http is never followed. New refuses credentials over plain http to a host other than loopback with ErrInsecureAuth unless Options.AllowInsecureAuth is set.
+Requests to any other URL, including redirects, carry no credentials: those fields are removed even from a request given to Do. A redirect from https to http is never followed. New refuses credentials over plain http to a host other than "localhost" or a loopback IP with ErrInsecureAuth unless Options.AllowInsecureAuth is set.
 
 Members of an answer whose href is on an origin that would not get the credentials are dropped from results, so a server cannot point the Client at a third party.
 
@@ -381,7 +381,7 @@ Delete removes p; a collection is removed with all its members. cond may be nil.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error)
 ```
 
-Do sends req with the Client's credentials \(where the credential rule allows\), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is resolved against the endpoint. A redirect is followed when its request can be sent again \(no body, or req.GetBody set\) and it does not go from https to http; otherwise the 3xx response is returned. A 303 is followed only for GET and HEAD, and a Location whose path has an encoded "/" or dot segment is not followed. ctx bounds the whole exchange, body included.
+Do sends req with the Client's credentials \(where the credential rule allows\), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is a path, resolved against the endpoint as for any other method \(a scheme\-relative "//host/x" is refused\). To build a request for a Resource.Path, which is decoded, use the URL from Client.URL. A redirect is followed when its request can be sent again \(no body, or req.GetBody set\) and it does not go from https to http; otherwise the 3xx response is returned. A 303 is followed only for GET and HEAD, and a Location whose path has an encoded "/" or dot segment is not followed. ctx bounds the whole exchange, body included.
 
 <a name="Client.Endpoint"></a>
 ### func \(\*Client\) Endpoint
@@ -965,14 +965,18 @@ type Options struct {
     // Header holds extra fields for every request, such as User-Agent.
     // Authorization, Cookie and Proxy-Authorization here are credentials:
     // they follow the same rule as Username and Password. Nil means none.
+    // They all go to the WebDAV server: for an https endpoint a proxy
+    // never sees Proxy-Authorization set here, so put proxy credentials
+    // in the Transport (its Proxy URL or ProxyConnectHeader) instead.
     Header http.Header
     // MaxResponseSize is the most bytes of one XML response body. Zero
     // means DefaultMaxResponseSize; a negative value means no limit.
     MaxResponseSize int64
     // MaxResponses is the most DAV:response elements in one multistatus,
     // and also the most DAV:href elements in it and the most failed
-    // entries a MultiStatusError holds. Zero means DefaultMaxResponses; a
-    // negative value means no limit.
+    // entries a MultiStatusError holds. A multistatus may hold ten times
+    // as many properties, and at least a million. Zero means
+    // DefaultMaxResponses; a negative value means no limit.
     MaxResponses int
     // MaxPropSize is the most bytes of one property value. Zero means
     // DefaultMaxPropSize; a negative value means no limit.

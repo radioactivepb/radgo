@@ -1,0 +1,302 @@
+package lineedit
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/text/ansi"
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
+)
+
+// Completion is one candidate from Options.Complete.
+//
+// Experimental: new in 0.3.
+type Completion struct {
+	// Value replaces the text from start to the cursor.
+	Value string
+	// Description is shown next to Value when candidates are listed.
+	Description string
+	// NoSpace: do not add a space after Value when it is the only
+	// candidate (for a directory or a "--flag=").
+	NoSpace bool
+}
+
+// maxListed is the most candidates a second Tab lists.
+const maxListed = 200
+
+// searchState is a Ctrl+R or Ctrl+S search in progress.
+type searchState struct {
+	query  string
+	idx    int // the matching entry, or len(hist) for none yet
+	back   bool
+	failed bool
+	orig   buffer // the text before the search, for Ctrl+G
+}
+
+// histMove moves through the history: dir -1 is older, 1 is newer.
+// Called with e.mu held.
+func (e *Editor) histMove(dir int) {
+	h := e.edit.hist
+	i := e.edit.hidx + dir
+	if i < 0 || i > len(h) {
+		e.bell()
+		return
+	}
+	if e.edit.hidx == len(h) {
+		e.edit.hsaved = e.buf.text
+	}
+	e.edit.hidx = i
+	text := e.edit.hsaved
+	if i < len(h) {
+		text = h[i]
+	}
+	e.change(false)
+	e.buf = buffer{text: text, pos: len(text)}
+}
+
+// upDown moves between rows of multiline text, and through the history
+// from the first or last row.
+func (e *Editor) upDown(dir int) {
+	b := &e.buf
+	if dir < 0 && b.lineStart(b.pos) == 0 || dir > 0 && b.lineEnd(b.pos) == len(b.text) {
+		if e.opt.History != nil {
+			e.histMove(dir)
+		}
+		return
+	}
+	e.vertical(dir)
+}
+
+// startSearch begins an incremental search. Called with e.mu held.
+func (e *Editor) startSearch(back bool) {
+	e.edit.search = &searchState{idx: len(e.edit.hist), back: back, orig: e.buf}
+}
+
+// find looks for the query from entry from on, in the search's
+// direction, and shows the match.
+func (e *Editor) find(from int) {
+	s := e.edit.search
+	h := e.edit.hist
+	step := 1
+	if s.back {
+		step = -1
+	}
+	for i := from; i >= 0 && i < len(h); i += step {
+		if j := strings.Index(h[i], s.query); j >= 0 {
+			s.idx, s.failed = i, false
+			e.buf = buffer{text: h[i], pos: j}
+			return
+		}
+	}
+	s.failed = true
+	e.bell()
+}
+
+// searchKey handles a key during a search. It reports whether the key
+// was used; if not, the search has ended and the key is handled as
+// usual.
+func (e *Editor) searchKey(in keys.Input) bool {
+	s := e.edit.search
+	h := e.edit.hist
+	switch {
+	case in.Key == 0 && in.Mods.Ctrl && !in.Mods.Alt && (in.Rune == 'r' || in.Rune == 's'):
+		s.back = in.Rune == 'r'
+		from := s.idx - 1
+		if !s.back {
+			from = s.idx + 1
+		}
+		if s.query == "" {
+			return true
+		}
+		if s.idx >= len(h) {
+			from = len(h) - 1
+		}
+		e.find(from)
+	case in.Key == 0 && in.Mods.Ctrl && !in.Mods.Alt && in.Rune == 'g':
+		e.endSearch(false)
+	case in.Key == keys.KeyBackspace && !in.Mods.Alt && !in.Mods.Ctrl ||
+		in.Key == 0 && in.Mods.Ctrl && in.Rune == 'h':
+		if s.query == "" {
+			return true
+		}
+		_, n := utf8.DecodeLastRuneInString(s.query)
+		s.query = s.query[:len(s.query)-n]
+		s.idx = len(h)
+		if s.query == "" {
+			e.buf = s.orig
+			s.failed = false
+			return true
+		}
+		e.find(e.searchStart())
+	case in.Key == keys.KeyEsc && in.Mods == (keys.Mods{}):
+		e.endSearch(true)
+	case in.Key == 0 && !in.Mods.Ctrl && !in.Mods.Alt && in.Reply == nil && !in.Pasted && in.Rune >= 0x20:
+		s.query += string(in.Rune)
+		from := s.idx
+		if from >= len(h) {
+			from = e.searchStart()
+		}
+		e.find(from)
+	default:
+		e.endSearch(true)
+		return false
+	}
+	return true
+}
+
+// endSearch ends the search, keeping the match or going back to the
+// text from before it. A kept match becomes the history position, and
+// undo goes back to the text from before the search.
+func (e *Editor) endSearch(keep bool) {
+	s := e.edit.search
+	e.edit.search = nil
+	if !keep || s.idx >= len(e.edit.hist) || e.buf.text == s.orig.text {
+		e.buf = s.orig
+		return
+	}
+	if e.edit.hidx == len(e.edit.hist) {
+		e.edit.hsaved = s.orig.text
+	}
+	e.edit.hidx = s.idx
+	e.edit.undo = append(e.edit.undo, s.orig)
+	e.edit.typing = false
+}
+
+func (e *Editor) searchStart() int {
+	if e.edit.search.back {
+		return len(e.edit.hist) - 1
+	}
+	return 0
+}
+
+// searchPrompt is the editing line's prompt during a search.
+func (e *Editor) searchPrompt() string {
+	s := e.edit.search
+	p := "reverse-i-search"
+	if !s.back {
+		p = "i-search"
+	}
+	if s.failed {
+		p = "failed " + p
+	}
+	return fmt.Sprintf("(%s)`%s': ", p, oneLine(s.query))
+}
+
+// complete handles Tab. Called with e.mu held; it releases it while
+// Options.Complete runs, so that the callback may use Writer.
+func (e *Editor) complete() {
+	b := &e.buf
+	text, pos := b.text, b.pos
+	e.mu.Unlock()
+	start, cs := e.opt.Complete(text, pos)
+	e.mu.Lock()
+	if start < 0 || start > pos || len(cs) == 0 {
+		e.bell()
+		return
+	}
+	word := text[start:pos]
+	if len(cs) == 1 {
+		v := oneLine(cs[0].Value)
+		if !cs[0].NoSpace {
+			v += " "
+		}
+		e.replaceWord(start, v)
+		return
+	}
+	prefix := oneLine(cs[0].Value)
+	for _, c := range cs[1:] {
+		v := oneLine(c.Value)
+		n := 0
+		for n < len(prefix) && n < len(v) && prefix[n] == v[n] {
+			n++
+		}
+		prefix = prefix[:n]
+	}
+	for len(prefix) > 0 && !utf8.ValidString(prefix) {
+		prefix = prefix[:len(prefix)-1]
+	}
+	if len(prefix) > len(word) {
+		// Never shorter than the word: a completer may match loosely.
+		e.replaceWord(start, prefix)
+		return
+	}
+	if !e.edit.lastTab {
+		e.bell()
+		return
+	}
+	e.listCompletions(cs)
+}
+
+// replaceWord replaces the text from start to the cursor with v.
+func (e *Editor) replaceWord(start int, v string) {
+	b := &e.buf
+	if room := e.maxLine() - (len(b.text) - (b.pos - start)); len(v) > room {
+		e.bell()
+		return
+	}
+	e.change(false)
+	b.replace(start, b.pos, v)
+}
+
+// listCompletions shows the candidates above the prompt.
+func (e *Editor) listCompletions(cs []Completion) {
+	cols := e.region.Cols()
+	m := e.model
+	more := 0
+	if len(cs) > maxListed {
+		cs, more = cs[:maxListed], len(cs)-maxListed
+	}
+	vals := make([]string, len(cs))
+	descs := make([]string, len(cs))
+	vw, described := 0, false
+	for i, c := range cs {
+		vals[i] = oneLine(c.Value)
+		descs[i] = oneLine(c.Description)
+		vw = max(vw, ansi.Width(vals[i], m))
+		described = described || descs[i] != ""
+	}
+	var b strings.Builder
+	if described {
+		vw = min(vw, cols/2)
+		for i := range vals {
+			v := ansi.Truncate(vals[i], vw, "", m)
+			line := v
+			if descs[i] != "" {
+				line += strings.Repeat(" ", vw-ansi.Width(v, m)) + "  " + descs[i]
+			}
+			b.WriteString(ansi.Truncate(line, cols-1, "…", m))
+			b.WriteByte('\n')
+		}
+	} else {
+		cw := min(vw+2, cols)
+		ncol := max(1, cols/cw)
+		rows := (len(vals) + ncol - 1) / ncol
+		for r := range rows {
+			var line strings.Builder
+			for c := range ncol {
+				i := c*rows + r
+				if i >= len(vals) {
+					break
+				}
+				v := ansi.Truncate(vals[i], cw-2, "…", m)
+				line.WriteString(v)
+				if (c+1)*rows+r < len(vals) {
+					line.WriteString(strings.Repeat(" ", cw-ansi.Width(v, m)))
+				}
+			}
+			b.WriteString(line.String())
+			b.WriteByte('\n')
+		}
+	}
+	if more > 0 {
+		fmt.Fprintf(&b, "(%d more)\n", more)
+	}
+	e.region.WriteAbove([]byte(b.String()))
+}
+
+// oneLine makes s safe to show on one line: escape sequences and
+// controls are dropped and line breaks become spaces.
+func oneLine(s string) string {
+	return strings.ReplaceAll(clean(ansi.Strip(s)), "\n", " ")
+}

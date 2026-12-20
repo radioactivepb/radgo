@@ -172,10 +172,18 @@ func (d *Dialog) cancel() {
 }
 
 // closeWindow closes the window d shows in and lets go of its Root.
-func (d *Dialog) closeWindow() {
+// With keep (Dialog.Close), the dialogs shown over d move to the Root
+// that showed d, as dialog layers stay when one beneath them closes: a
+// button's fn may show one and return true (AddButton). Without it (the
+// owner closing) they close with d.
+func (d *Dialog) closeWindow(keep bool) {
 	c := d.child
 	if c == nil {
 		return
+	}
+	var over []shownOver
+	if keep {
+		over = c.takeShownOver()
 	}
 	d.child, d.inWindow = nil, false
 	c.closeDialogRoots()
@@ -197,6 +205,53 @@ func (d *Dialog) closeWindow() {
 		// that closed the dialog: posted functions and commits run
 		// after handlers, as always.
 		o.retiring = append(o.retiring, c)
+		o.showAgain(over)
+	}
+}
+
+// shownOver is a dialog that showed over another one, and those that
+// showed over it.
+type shownOver struct {
+	d    *Dialog
+	win  bool // in a window
+	over []shownOver
+}
+
+// takeShownOver closes the dialogs shown over c's dialog (its dialog
+// layers, and its dialog windows with what shows over them) and returns
+// them, oldest first, for showAgain.
+func (c *Root) takeShownOver() []shownOver {
+	var out []shownOver
+	for _, l := range slices.Clone(c.layers) {
+		if d, ok := l.Widget.(*Dialog); ok && d.layer == l {
+			d.Close()
+			out = append(out, shownOver{d: d})
+		}
+	}
+	for _, x := range slices.Clone(c.dialogRoots) {
+		d := x.dlg.d
+		if d.child != x {
+			continue
+		}
+		over := x.takeShownOver()
+		d.closeWindow(false)
+		out = append(out, shownOver{d: d, win: true, over: over})
+	}
+	return out
+}
+
+// showAgain shows the dialogs of list in r, as they showed before
+// (window or layer) where it can, and what showed over each over it.
+func (r *Root) showAgain(list []shownOver) {
+	for _, s := range list {
+		if !s.win || r.ShowDialogWindow(s.d) != nil {
+			r.ShowDialog(s.d)
+		}
+		to := r
+		if s.d.child != nil {
+			to = s.d.child
+		}
+		to.showAgain(s.over)
 	}
 }
 
@@ -221,7 +276,7 @@ func (r *Root) closeDialogRoots() {
 	for len(r.dialogRoots) > 0 {
 		c := r.dialogRoots[len(r.dialogRoots)-1]
 		if c.dlg.d.child == c {
-			c.dlg.d.closeWindow()
+			c.dlg.d.closeWindow(false)
 		} else {
 			r.dialogRoots = r.dialogRoots[:len(r.dialogRoots)-1]
 		}
@@ -306,7 +361,7 @@ func (r *Root) stepDialogRoots() error {
 		d := c.dlg.d
 		if c.hostClosed() {
 			if d.child == c {
-				d.closeWindow()
+				d.closeWindow(false)
 			}
 			continue
 		}

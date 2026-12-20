@@ -49,6 +49,14 @@ func TestDialogWindowOnX11(t *testing.T) {
 	if set.rootOf(dw) != r {
 		t.Error("the run loop's root set does not route the dialog window to its owner's Root")
 	}
+	tool, err := app.NewWindow(window.Options{Title: "tool", Width: 100, Height: 80, Owner: w})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.rootOf(tool) != nil {
+		t.Error("an owned window the app opened itself is routed to the owner's Root")
+	}
+	tool.Close()
 	if err := r.Step(nil); err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package widget
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -312,4 +313,118 @@ func TestDialogWindowWizardWork(t *testing.T) {
 	if w.Busy() {
 		t.Error("the first page's Work never finished in the dialog window")
 	}
+}
+
+func TestDialogWindowFeatureReview(t *testing.T) {
+	t.Run("modal for menus", func(t *testing.T) {
+		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+		f, _ := dialogFactory(nil)
+		r.newDialogHost = f
+		d := NewDialog("D", NewLabel("B"))
+		if err := r.ShowDialogWindow(d); err != nil {
+			t.Fatal(err)
+		}
+		if !r.modalOpen() {
+			t.Error("modalOpen false while a dialog window is open")
+		}
+		d.Close()
+		if r.modalOpen() {
+			t.Error("modalOpen true after the dialog window closed")
+		}
+	})
+	t.Run("tasks go to the owner", func(t *testing.T) {
+		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+		f, _ := dialogFactory(nil)
+		r.newDialogHost = f
+		d := NewDialog("D", NewLabel("B"))
+		if err := r.ShowDialogWindow(d); err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		task := d.Root().Go(context.Background(), func(ctx context.Context, _ func(TaskProgress)) error {
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}, nil)
+		if len(r.Tasks()) != 1 || r.Tasks()[0] != task {
+			t.Fatal("a task started in a dialog window is not among the owner's Tasks")
+		}
+		d.Close()
+		if err := r.Step(nil); err != nil {
+			t.Fatal(err)
+		}
+		close(release)
+		<-task.Done()
+		if task.Err() != nil {
+			t.Errorf("closing the dialog cancelled its task: %v", task.Err())
+		}
+	})
+	t.Run("wizard work after fallback", func(t *testing.T) {
+		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+		f, _ := dialogFactory(errors.New("no window"))
+		r.newDialogHost = f
+		r.DialogWindows = true
+		var worked atomic.Bool
+		w := NewWizard(WizardPage{Title: "Scan", Content: NewLabel("Scanning"),
+			Work: func(ctx context.Context, report func(TaskProgress)) error {
+				time.Sleep(20 * time.Millisecond)
+				if ctx.Err() == nil {
+					worked.Store(true)
+				}
+				return ctx.Err()
+			}})
+		d := r.ShowWizard("Import", w)
+		if d.child != nil || d.layer == nil {
+			t.Fatal("the wizard did not fall back to a layer")
+		}
+		for i := 0; i < 200 && w.Busy(); i++ {
+			time.Sleep(5 * time.Millisecond)
+			if err := r.Step(nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if w.Busy() || w.failed || !worked.Load() {
+			t.Errorf("the first page's Work after the fallback: busy %v, failed %v, ran to the end %v", w.Busy(), w.failed, worked.Load())
+		}
+	})
+	t.Run("dialog shown from a closing dialog stays", func(t *testing.T) {
+		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+		f, made := dialogFactory(nil)
+		r.newDialogHost = f
+		r.DialogWindows = true
+		d := NewDialog("Delete", NewLabel("Sure?"))
+		var alert *Dialog
+		del := d.AddButton("Delete", ButtonPrimary, func() bool {
+			alert = d.Root().Alert("Deleted", "It is gone.", nil)
+			return true
+		})
+		r.ShowDialog(d)
+		del.Click()
+		if d.child != nil {
+			t.Error("the dialog did not close")
+		}
+		if alert == nil || alert.child == nil || alert.child.dlg.owner != r {
+			t.Fatal("the alert shown by the button is not showing over the owner")
+		}
+		if got := (*made)[len(*made)-1]; got.owner != r.host || got.closed {
+			t.Errorf("the alert's window: owner is the main window %v, closed %v", got.owner == r.host, got.closed)
+		}
+	})
+	t.Run("ConfirmClose while asking", func(t *testing.T) {
+		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+		f, made := dialogFactory(nil)
+		r.newDialogHost = f
+		r.DialogWindows = true
+		c := NewDocumentController(r, &DocumentOptions{Load: func(string) error { return nil }, Save: func(string) error { return nil }})
+		c.SetModified(true)
+		ran := 0
+		c.ConfirmClose(func() { ran++ })
+		c.ConfirmClose(func() { ran += 10 })
+		if len(*made) != 1 || (*made)[0].closed || ran != 0 {
+			t.Errorf("a second ConfirmClose asked again: %d windows, first closed %v, ran %d", len(*made), len(*made) > 0 && (*made)[0].closed, ran)
+		}
+	})
 }

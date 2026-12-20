@@ -111,16 +111,14 @@ func (w *Window) raiseModal() {
 // when the window is hidden in the middle of a press: no release for it
 // will come.
 func (w *Window) forgetHeld() {
-	w.held = heldInput{}
-	for _, c := range w.children {
-		c.forgetHeld()
-	}
+	w.Toplevel().held = heldInput{}
 }
 
-// heldInput is what a window has been given and not yet seen end:
-// mouse buttons, keys, touch points, the pen's tip and a gesture. While
-// a modal window holds back the window's input, the ends of these still
-// come through, so a widget pressed before the dialog opened is let go.
+// heldInput is what a top-level window and its popups have been given
+// and not yet seen end: mouse buttons, keys, touch points, the pen's
+// tip and a gesture. While a modal window holds back the window's
+// input, the ends of these still come through, so a widget pressed
+// before the dialog opened is let go.
 type heldInput struct {
 	buttons uint64   // bit per Button
 	keys    []uint32 // KeyEvent.Code values pressed
@@ -143,7 +141,10 @@ func (a *App) admit(e Event) bool {
 	if t == nil || t.closed {
 		return true
 	}
-	h := &t.held
+	// One record for the top-level window and its popups: a press on
+	// the window may end on a popup that took the pointer (an X11 menu
+	// grab), and that release ends the press.
+	h := &t.Toplevel().held
 	var m *Window
 	if len(t.Toplevel().owned) > 0 {
 		m = t.modalBlocker()

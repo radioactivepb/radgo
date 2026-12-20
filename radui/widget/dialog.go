@@ -132,7 +132,7 @@ func (d *Dialog) AddCancelButton(label string, fn func()) *Button {
 // not call OnCancel, and does nothing if the dialog is not showing.
 func (d *Dialog) Close() {
 	if d.child != nil {
-		d.closeWindow()
+		d.closeWindow(true)
 		return
 	}
 	r := d.Root()

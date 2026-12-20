@@ -62,7 +62,6 @@ type Binding struct {
 	compSeq, hoverSeq, sigSeq int
 	incomplete                bool // the last list asked for more on typing
 	lists                     int  // completion answers shown, for tests
-	sigShown                  bool
 
 	saved   savedHooks
 	actions []*widget.Action
@@ -171,6 +170,9 @@ func (b *Binding) Detach() {
 
 // lost forgets the document after its server stopped (Workspace).
 func (b *Binding) lost() {
+	if b.doc != nil {
+		b.doc.Close() // stops following the buffer
+	}
 	b.doc, b.c = nil, nil
 	b.diags = nil
 	b.ed.SetGutterMarks(MarkSet, nil)
@@ -276,7 +278,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 	snap := b.ed.Buffer().Snapshot()
 	if r, n := snap.RuneBefore(off); n > 0 && slices.Contains(b.c.Capabilities().CompletionTriggers, string(r)) {
 		cc = lsp.CompletionContext{TriggerKind: lsp.TriggerCharacter, TriggerCharacter: string(r)}
-	} else if b.incomplete {
+	} else if b.incomplete && b.ed.CompletionsShown() {
 		cc.TriggerKind = lsp.TriggerIncomplete
 	}
 	b.compSeq++
@@ -341,6 +343,9 @@ func (b *Binding) typed(text string) {
 	if b.doc == nil {
 		return
 	}
+	if !b.ed.CompletionsShown() {
+		b.incomplete = false // the list closed: Escape, or the caret left
+	}
 	if b.incomplete && text != "" && wordText(text) {
 		b.ed.Complete()
 	}
@@ -350,12 +355,13 @@ func (b *Binding) typed(text string) {
 	}
 	r, _ := utf8.DecodeLastRuneInString(text)
 	ch := string(r)
+	shown := b.ed.InfoShown(SigInfo) // the editor closes it on Escape and more
 	switch {
 	case slices.Contains(caps.SignatureTriggers, ch):
-		b.signature(lsp.SignatureHelpContext{TriggerKind: lsp.SignatureTriggerChar, TriggerCharacter: ch, IsRetrigger: b.sigShown})
-	case b.sigShown && slices.Contains(caps.SignatureRetriggers, ch):
+		b.signature(lsp.SignatureHelpContext{TriggerKind: lsp.SignatureTriggerChar, TriggerCharacter: ch, IsRetrigger: shown})
+	case shown && slices.Contains(caps.SignatureRetriggers, ch):
 		b.signature(lsp.SignatureHelpContext{TriggerKind: lsp.SignatureTriggerChar, TriggerCharacter: ch, IsRetrigger: true})
-	case b.sigShown:
+	case shown:
 		b.signature(lsp.SignatureHelpContext{TriggerKind: lsp.SignatureContentChange, IsRetrigger: true})
 	}
 }
@@ -372,12 +378,10 @@ func (b *Binding) signature(sc lsp.SignatureHelpContext) {
 		}
 		if err != nil || h == nil {
 			b.ed.CloseInfo(SigInfo)
-			b.sigShown = false
 			return
 		}
 		_, now := b.ed.Selection()
 		b.ed.ShowInfo(SigInfo, now, newInfo(signatureMarkdown(h)), true, false)
-		b.sigShown = true
 	})
 }
 

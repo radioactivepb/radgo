@@ -298,3 +298,12 @@ func TestEditRequests(t *testing.T) {
 	}
 	_ = c
 }
+
+func TestWorkspaceEditTwice(t *testing.T) {
+	var w WorkspaceEdit
+	in := `{"documentChanges": [{"textDocument": {"uri": "file:///a", "version": 1}, "edits": []},
+		{"textDocument": {"uri": "file:///a", "version": 1}, "edits": []}]}`
+	if err := json.Unmarshal([]byte(in), &w); err == nil {
+		t.Error("a document named twice was accepted")
+	}
+}

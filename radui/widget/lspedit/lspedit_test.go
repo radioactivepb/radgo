@@ -304,7 +304,7 @@ func TestSignatureHelpAndQuickFix(t *testing.T) {
 	at := strings.Index(ed.Text(), "f }") + 1
 	ed.Select(at, at)
 	h.Type("(")
-	until(t, h, "signature help", func() bool { return treeHas(h, "a int") && b.sigShown })
+	until(t, h, "signature help", func() bool { return treeHas(h, "a int") && ed.InfoShown(SigInfo) })
 	b.Actions()[4].Run() // Quick Fix
 	until(t, h, "quick fix menu", func() bool { return treeHas(h, "Add a comment") })
 	h.Press(window.KeyDown, 0)
@@ -336,20 +336,20 @@ func TestApplyEditFiles(t *testing.T) {
 	}
 	read := func(p string) string { s, _ := os.ReadFile(p); return string(s) }
 	// No folders: refused.
-	if err := applyEdit(mk(lsp.FileURI(in)), b.c, b, 1, nil, nil); err == nil || read(in) != "one\n" {
+	if err := applyEdit(mk(lsp.FileURI(in)), b.c, b, 1, nil, nil, nil); err == nil || read(in) != "one\n" {
 		t.Fatalf("no folders: %v %q", err, read(in))
 	}
 	// One file named twice: refused, nothing written.
 	alias := lsp.URI(string(lsp.FileURI(dir)) + "/./x.txt")
-	if err := applyEdit(mk(lsp.FileURI(in), alias), b.c, b, 1, nil, []string{dir}); err == nil || read(in) != "one\n" {
+	if err := applyEdit(mk(lsp.FileURI(in), alias), b.c, b, 1, nil, nil, []string{dir}); err == nil || read(in) != "one\n" {
 		t.Fatalf("alias: %v %q", err, read(in))
 	}
 	// A file outside the folders refuses the whole edit.
-	if err := applyEdit(mk(lsp.FileURI(in), lsp.FileURI(out)), b.c, b, 1, nil, []string{dir}); err == nil || read(in) != "one\n" || read(out) != "two\n" {
+	if err := applyEdit(mk(lsp.FileURI(in), lsp.FileURI(out)), b.c, b, 1, nil, nil, []string{dir}); err == nil || read(in) != "one\n" || read(out) != "two\n" {
 		t.Fatalf("outside: %v", err)
 	}
 	// Inside, with the open document too.
-	if err := applyEdit(mk(lsp.FileURI(in), testURI), b.c, b, b.doc.Version(), nil, []string{dir}); err != nil || read(in) != "ONE\n" || ed.Text() != "ONEkage a\n" {
+	if err := applyEdit(mk(lsp.FileURI(in), testURI), b.c, b, b.doc.Version(), nil, nil, []string{dir}); err != nil || read(in) != "ONE\n" || ed.Text() != "ONEkage a\n" {
 		t.Fatalf("inside: %v %q %q", err, read(in), ed.Text())
 	}
 	if b.applyWorkspaceEdit(nil, 1, "Rename") {

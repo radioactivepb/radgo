@@ -233,7 +233,7 @@ func (b *Binding) applyWorkspaceEdit(we *lsp.WorkspaceEdit, v int32, what string
 	if b.ws != nil {
 		folders, others = b.ws.opt.EditFolders, b.ws.bindings
 	}
-	err := applyEdit(we, b.c, b, v, others, folders)
+	err := applyEdit(we, b.c, b, v, nil, others, folders)
 	if err != nil {
 		b.toast(what + ": " + errText(err))
 	}
@@ -257,13 +257,14 @@ func fileKey(u lsp.URI) string {
 
 // applyEdit applies a workspace edit: to the documents open with c
 // (own's edits without a version refer to version v; other documents'
-// to the version last sent), and to files inside folders. Every edit is
+// to sent's version, else the version last sent now), and to files
+// inside folders. Every edit is
 // checked before any is made: a file outside folders, a file that an
 // editor holds while its server is not running, a file named twice, or
 // edits that no longer fit an open document refuse the whole edit.
 // Files are written before documents change; a failure while writing
 // files can still leave some of them changed.
-func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, bound []*Binding, folders []string) error {
+func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent map[*lsp.Document]int32, bound []*Binding, folders []string) error {
 	type target struct {
 		key  string
 		doc  *lsp.Document
@@ -309,7 +310,9 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, boun
 			case key == ownKey:
 				fv = v
 			default:
-				fv = d.ServerVersion()
+				if fv, ok = sent[d]; !ok {
+					fv = d.ServerVersion()
+				}
 			}
 			if err := d.CanApply(fv, es); err != nil {
 				return fmt.Errorf("not applied to %s: %w", u, err)

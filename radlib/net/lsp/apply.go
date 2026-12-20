@@ -3,9 +3,9 @@ package lsp
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"io"
 	"os"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"

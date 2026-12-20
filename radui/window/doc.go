@@ -87,9 +87,10 @@
 // owned window is open and shown: Poll holds the owner's pointer, key,
 // text, scroll, touch, pen, gesture, drop and menu events back, lets
 // through the ends of presses it delivered before (so a widget pressed
-// when the dialog opened is let go) and the drop of a drag that came
-// over the owner before, and a press on the owner raises the modal
-// window. Window events (close, resize, focus) still come. Package
+// when the dialog opened is let go), the end of a composition whose
+// preedit it delivered before (its commit, so the text is not lost)
+// and the drop of a drag that came over the owner before, and a press
+// on the owner raises the modal window. Window events (close, resize, focus) still come. Package
 // widget's Root.ShowDialogWindow is built on this.
 //
 // Per platform: Wayland sets the owner as the xdg_toplevel's parent and,

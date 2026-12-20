@@ -81,6 +81,9 @@ func projectRoot(dir string) string {
 // root: then server edits may change no file that is not open.
 func editFolders(root string) []string {
 	home, _ := os.UserHomeDir()
+	if h, err := filepath.EvalSymlinks(home); err == nil {
+		home = h // root is a real path too
+	}
 	if root == home || filepath.Dir(root) == root {
 		return nil
 	}

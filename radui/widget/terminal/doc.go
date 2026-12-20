@@ -6,8 +6,10 @@
 //     output while scrolled to the end, and stops following while the
 //     user reads the history.
 //   - View, an interactive terminal connected to a program on a
-//     pseudo-terminal (package sys/pty) or any stream. (Not yet in this
-//     version of the package.)
+//     pseudo-terminal (package sys/pty) or any stream: keys, text,
+//     input methods, pastes (bracketed when asked) and mouse reports go
+//     to the program, and its queries are answered from the widget's
+//     palette and size.
 //
 // Both draw the screen's cells on a grid of one monospace font, with
 // truecolor and 256 colours, bold, faint, italic (drawn upright unless the
@@ -27,7 +29,18 @@
 // another machine. Package vt bounds what parsing can cost. On top of
 // that the widgets never open a link themselves (OnLink decides), keep
 // vt's FileMedia off, and feed output to the screen in chunks of a
-// bounded size each frame, so a flood cannot freeze the window.
+// bounded size each frame, so a flood cannot freeze the window. A View
+// lets a program set the clipboard only through View.OnClipboard and
+// never lets it read the clipboard, passes the title on cut to 256
+// bytes, removes ESC [201~ from pastes so a paste cannot end bracketed
+// paste early, and bounds the input waiting to be written.
+//
+// # Platforms
+//
+// View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (its
+// tests run once on a Mac), ConPTY on Windows (run only on CI runners,
+// with an open bug, radgo #56). Attach takes any stream, so a View works
+// without a pty too (an ssh session, a serial port).
 //
 // # Status
 //

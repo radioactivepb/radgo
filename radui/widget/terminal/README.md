@@ -9,7 +9,7 @@ import "git.radon.win/radon/radgo/radui/widget/terminal"
 Package terminal shows a terminal screen (package text/vt) in a radui window. It has two widgets:
 
 - Output, a read\-only view of ANSI\-coloured output, such as a build log or a command run without a pseudo\-terminal. It follows new output while scrolled to the end, and stops following while the user reads the history.
-- View, an interactive terminal connected to a program on a pseudo\-terminal (package sys/pty) or any stream. (Not yet in this version of the package.)
+- View, an interactive terminal connected to a program on a pseudo\-terminal (package sys/pty) or any stream: keys, text, input methods, pastes (bracketed when asked) and mouse reports go to the program, and its queries are answered from the widget's palette and size.
 
 Both draw the screen's cells on a grid of one monospace font, with truecolor and 256 colours, bold, faint, italic (drawn upright unless the font list has an italic), the underline styles and colours, strikethrough, overline, inverse and hidden text, wide characters and grapheme clusters. Both have a scroll bar over the history, selection with the mouse (double\-click for a word, triple\-click for a line, Alt and drag for a block), copy, OSC 8 links opened by Primary\+click through Options.OnLink, and search with a widget.FindBar.
 
@@ -17,7 +17,11 @@ Images (kitty graphics, sixel) are not drawn; their cells show as blanks. Box\-d
 
 ### Security
 
-Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window.
+Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
+
+### Platforms
+
+View.Start uses sys/pty: /dev/ptmx on Linux (tested) and macOS (its tests run once on a Mac), ConPTY on Windows (run only on CI runners, with an open bug, radgo \#56). Attach takes any stream, so a View works without a pty too (an ssh session, a serial port).
 
 ### Status
 
@@ -49,6 +53,27 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
   - [func (o \*Output) WriteString(s string) (int, error)](<#Output.WriteString>)
   - [func (o \*Output) Writer() io.WriteCloser](<#Output.Writer>)
 - [type Palette](<#Palette>)
+- [type View](<#View>)
+  - [func NewView(opt \*Options) \*View](<#NewView>)
+  - [func (v \*View) Access(ac \*widget.AccessContext)](<#View.Access>)
+  - [func (v \*View) Arrange()](<#View.Arrange>)
+  - [func (v \*View) Attach(rw io.ReadWriteCloser)](<#View.Attach>)
+  - [func (v \*View) Attached()](<#View.Attached>)
+  - [func (v \*View) Close() error](<#View.Close>)
+  - [func (v \*View) Copy()](<#View.Copy>)
+  - [func (v \*View) Cursor() window.Cursor](<#View.Cursor>)
+  - [func (v \*View) Event(e widget.Event) bool](<#View.Event>)
+  - [func (v \*View) IME(e window.IMEEvent)](<#View.IME>)
+  - [func (v \*View) Measure(c widget.Constraints) widget.Size](<#View.Measure>)
+  - [func (v \*View) Paint(p \*widget.Painter)](<#View.Paint>)
+  - [func (v \*View) Paste(s string)](<#View.Paste>)
+  - [func (v \*View) Screen() \*vt.Screen](<#View.Screen>)
+  - [func (v \*View) SelectedText() string](<#View.SelectedText>)
+  - [func (v \*View) Send(p []byte)](<#View.Send>)
+  - [func (v \*View) Size() (cols, rows int)](<#View.Size>)
+  - [func (v \*View) Start(cmd \*exec.Cmd) error](<#View.Start>)
+  - [func (v \*View) TextInputSpec() window.TextInputSpec](<#View.TextInputSpec>)
+  - [func (v \*View) ThemeChanged()](<#View.ThemeChanged>)
 
 
 ## Constants
@@ -383,5 +408,224 @@ type Palette struct {
     ANSI [16]gfx.Color
 }
 ```
+
+<a name="View"></a>
+## type View
+
+View is an interactive terminal: it draws a program's screen, sends it the keys, text, pastes and mouse input it receives, and answers its queries. Connect it to a program with Start (a new pseudo\-terminal) or Attach (any stream).
+
+Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V copy and paste (Command\+C and Command\+V on macOS), Shift\+Page Up and Shift\+Page Down scroll the history, Primary\+Shift\+F is left for a widget.FindBar around the View, and on macOS other Command shortcuts are left to the app. While the program takes the mouse, Shift\+drag still selects. The middle button pastes the primary selection where there is one. On macOS, Option types characters (as Terminal.app's default does); there is no "Option as Alt" setting.
+
+Keys are encoded through package vt/keys from the logical key: a layout whose letters are not Latin may send nothing for Ctrl\+letter on macOS and Windows. Kitty's "report alternate keys" is not sent.
+
+Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine.
+
+```go
+type View struct {
+    widget.Base
+    // OnTitle is called when the program sets the window title (at
+    // most 256 bytes are passed).
+    OnTitle func(title string)
+    // OnBell is called when the program rings the bell.
+    OnBell func()
+    // OnNotify is called when the program asks for a desktop
+    // notification (OSC 9, 99, 777). Its text is untrusted.
+    OnNotify func(n vt.Notification)
+    // OnResize is called after the grid changes size. A pty from
+    // Start is resized by the View itself.
+    OnResize func(cols, rows int)
+    // OnExit is called once the stream has ended: the program closed
+    // it or exited (EOF, or EIO from a pty), or Close was called. err is
+    // the error that ended it, nil for a normal end; after Start it is
+    // the error from the command's Wait (an *exec.ExitError for a
+    // non-zero exit).
+    OnExit func(err error)
+    // OnClipboard is called when the program asks to set the clipboard
+    // or the primary selection (OSC 52). Return true to allow it. Nil
+    // refuses. A program can never read the clipboard.
+    OnClipboard func(text string) bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewView"></a>
+### func NewView
+
+```go
+func NewView(opt *Options) *View
+```
+
+NewView returns a View with no program. opt may be nil.
+
+<a name="View.Access"></a>
+### func (\*View) Access
+
+```go
+func (v *View) Access(ac *widget.AccessContext)
+```
+
+Access describes the View as an editable terminal: its visible rows, one line per row, with the caret at the cursor.
+
+<a name="View.Arrange"></a>
+### func (\*View) Arrange
+
+```go
+func (v *View) Arrange()
+```
+
+Arrange fits the grid, and the program's terminal, to the View's size.
+
+<a name="View.Attach"></a>
+### func (\*View) Attach
+
+```go
+func (v *View) Attach(rw io.ReadWriteCloser)
+```
+
+Attach connects any stream: the View reads rw on a goroutine of its own and writes input and replies to it from another. The caller sends size changes (OnResize) itself. Attach panics if the View is already connected.
+
+<a name="View.Attached"></a>
+### func (\*View) Attached
+
+```go
+func (v *View) Attached()
+```
+
+Attached starts showing output that arrived before the View was in a window.
+
+<a name="View.Close"></a>
+### func (\*View) Close
+
+```go
+func (v *View) Close() error
+```
+
+Close closes the stream, and for Start kills the program; OnExit follows once the reader has stopped. It returns the error from closing the stream.
+
+<a name="View.Copy"></a>
+### func (\*View) Copy
+
+```go
+func (v *View) Copy()
+```
+
+Copy puts the selected text on the clipboard.
+
+<a name="View.Cursor"></a>
+### func (\*View) Cursor
+
+```go
+func (v *View) Cursor() window.Cursor
+```
+
+Cursor is an I\-beam over text, a hand over a link with Primary held, and the arrow while the program takes the mouse.
+
+<a name="View.Event"></a>
+### func (\*View) Event
+
+```go
+func (v *View) Event(e widget.Event) bool
+```
+
+Event sends keys, text and the mouse to the program, after the View's own shortcuts.
+
+<a name="View.IME"></a>
+### func (\*View) IME
+
+```go
+func (v *View) IME(e window.IMEEvent)
+```
+
+IME shows the input method's preedit at the cursor and sends what it commits.
+
+<a name="View.Measure"></a>
+### func (\*View) Measure
+
+```go
+func (v *View) Measure(c widget.Constraints) widget.Size
+```
+
+Measure takes the space it is given, at least a few cells.
+
+<a name="View.Paint"></a>
+### func (\*View) Paint
+
+```go
+func (v *View) Paint(p *widget.Painter)
+```
+
+Paint draws the screen, the cursor and the input method's preedit.
+
+<a name="View.Paste"></a>
+### func (\*View) Paste
+
+```go
+func (v *View) Paste(s string)
+```
+
+Paste sends s as a paste: line breaks become carriage returns, and when the program asked for bracketed paste it is wrapped in ESC [200\~ and ESC [201\~ with any ESC [201\~ inside removed, so a paste cannot end the bracket early.
+
+<a name="View.Screen"></a>
+### func (\*View) Screen
+
+```go
+func (v *View) Screen() *vt.Screen
+```
+
+Screen returns the screen model, for what the View does not wrap (prompt marks, user variables, the working directory). Use it on the UI goroutine only, and do not Write to it or Resize it.
+
+<a name="View.SelectedText"></a>
+### func (\*View) SelectedText
+
+```go
+func (v *View) SelectedText() string
+```
+
+SelectedText returns the selected text, or "".
+
+<a name="View.Send"></a>
+### func (\*View) Send
+
+```go
+func (v *View) Send(p []byte)
+```
+
+Send writes raw bytes to the program. It never blocks: a goroutine writes them, and past 4 MiB waiting, more is dropped. Nothing is sent before Start or Attach.
+
+<a name="View.Size"></a>
+### func (\*View) Size
+
+```go
+func (v *View) Size() (cols, rows int)
+```
+
+Size returns the grid's columns and rows.
+
+<a name="View.Start"></a>
+### func (\*View) Start
+
+```go
+func (v *View) Start(cmd *exec.Cmd) error
+```
+
+Start runs cmd on a new pseudo\-terminal (package sys/pty) of the View's size and connects it; the View keeps the pty's size in step with its own. If cmd.Env is nil it is the process's environment; TERM=xterm\-256color and COLORTERM=truecolor are set either way. Errors from sys/pty are returned as they are (pty.ErrUnsupported where there is no pty). Start, like Attach, connects one stream per View.
+
+<a name="View.TextInputSpec"></a>
+### func (\*View) TextInputSpec
+
+```go
+func (v *View) TextInputSpec() window.TextInputSpec
+```
+
+TextInputSpec puts the input method's window at the cursor.
+
+<a name="View.ThemeChanged"></a>
+### func (\*View) ThemeChanged
+
+```go
+func (v *View) ThemeChanged()
+```
+
+ThemeChanged follows the theme's colours and fonts, and tells a program that asked (mode 2031) when it turns dark or light.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

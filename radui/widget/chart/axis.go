@@ -173,16 +173,20 @@ func numTicks(lo, hi float64, n int, round bool) ticks {
 		t = placeTicks(lo, hi, step, round)
 	}
 	// A kept range narrower than the step may hold one tick or none
-	// (0.05 to 0.95 with a step of 1): smaller steps until two fit.
+	// (0.05 to 0.95 with a step of 1): smaller steps while they keep
+	// to n ticks, until two fit.
 	for range 4 {
 		if round || len(t.vals) >= 2 {
 			break
 		}
 		s := placeTicks(lo, hi, prevNice(t.step), round)
-		if len(s.vals) > maxTicks || s.step >= t.step {
+		if len(s.vals) > n || s.step >= t.step {
 			break
 		}
 		t = s
+	}
+	if len(t.vals) > n {
+		t.vals = t.vals[:n] // a range rounded around zero keeps 3
 	}
 	return t
 }

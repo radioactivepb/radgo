@@ -114,6 +114,24 @@ func (w *Window) forgetHeld() {
 	w.Toplevel().held = heldInput{}
 }
 
+// popupGone forgets the buttons pressed on a closing popup: their
+// releases will not come (a Wayland popup that closes on a press).
+func (w *Window) popupGone() {
+	if w.parent != nil && w.pressedHere != 0 {
+		w.Toplevel().held.buttons &^= w.pressedHere
+		w.pressedHere = 0
+	}
+}
+
+// releasedOnPopups clears bit from the presses recorded on w's popups:
+// a button's release ends its press wherever it began.
+func (w *Window) releasedOnPopups(bit uint64) {
+	for _, c := range w.children {
+		c.pressedHere &^= bit
+		c.releasedOnPopups(bit)
+	}
+}
+
 // heldInput is what a top-level window and its popups have been given
 // and not yet seen end: mouse buttons, keys, touch points, the pen's
 // tip and a gesture. While a modal window holds back the window's
@@ -158,10 +176,14 @@ func (a *App) admit(e Event) bool {
 				return false
 			}
 			h.buttons |= bit
+			if t.parent != nil {
+				t.pressedHere |= bit
+			}
 			return true
 		}
 		was := h.buttons&bit != 0
 		h.buttons &^= bit
+		t.Toplevel().releasedOnPopups(bit)
 		return m == nil || was
 	case KeyEvent:
 		i := slices.Index(h.keys, ev.Code)
@@ -240,7 +262,7 @@ func (a *App) admit(e Event) bool {
 		// drag), so the release finds the pointer where it is.
 		return m == nil || h.buttons != 0
 	case FocusEvent:
-		if !ev.Focused {
+		if !ev.Focused && t.parent == nil {
 			h.keys = nil // released before the focus went, or lost
 		}
 		return true

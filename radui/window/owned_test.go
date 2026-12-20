@@ -309,3 +309,28 @@ func TestModalHeldPressEndsOnPopup(t *testing.T) {
 		t.Errorf("got %#v, want the motion held back", got)
 	}
 }
+
+// TestModalHeldPopupCases checks that a popup losing the focus keeps
+// the keys held on its window, and that a press on a popup that closes
+// before its release is forgotten.
+func TestModalHeldPopupCases(t *testing.T) {
+	a, _ := newFakeApp()
+	owner, _ := a.NewWindow(Options{})
+	popup, _ := owner.NewPopup(PopupOptions{Width: 10, Height: 10})
+	a.push(KeyEvent{Window: owner, Code: 50, Pressed: true})
+	a.push(ButtonEvent{Window: popup, Button: ButtonLeft, Pressed: true})
+	a.push(FocusEvent{Window: popup})
+	pollAll(a)
+	popup.Close()
+	if len(owner.held.keys) != 1 || owner.held.buttons != 0 {
+		t.Errorf("held after the popup went: keys %v, buttons %b", owner.held.keys, owner.held.buttons)
+	}
+	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.push(PointerEvent{Window: owner, Kind: PointerMove})
+	a.push(KeyEvent{Window: owner, Code: 50})
+	if got := pollAll(a); len(got) != 1 {
+		t.Errorf("got %#v, want only the key's release", got)
+	}
+}

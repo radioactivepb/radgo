@@ -368,12 +368,15 @@ type Window struct {
 
 	// Owned windows (owned.go): the window's Options.Owner and Modal,
 	// the open windows it owns (oldest first), whether its owner's Hide
-	// hid it, and the input the app has been given and not seen end.
+	// hid it, and the input the app has been given and not seen end
+	// (a top-level window's, for it and its popups; on a popup, the
+	// buttons pressed on it).
 	owner         *Window
 	modal         bool
 	owned         []*Window
 	hiddenByOwner bool
 	held          heldInput
+	pressedHere   uint64
 
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen
@@ -638,6 +641,7 @@ func (w *Window) Close() {
 	}
 	w.closed = true
 	w.leaveOwner()
+	w.popupGone()
 	if p := w.parent; p != nil {
 		for i, c := range p.children {
 			if c == w {

@@ -111,8 +111,9 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	}
 	d.Close() // showing elsewhere
 	// The dialog's Root is made first, on a host that draws nothing, so
-	// the dialog is measured where it will live (attaching may start
-	// work, such as a wizard page's) and the window opens at its size.
+	// the dialog is measured where it will live and the window opens at
+	// its size. Work that attaching would start (a wizard page's) waits
+	// for the window (sizing, startPending).
 	c := NewRoot(sizingHost{}, r.theme)
 	c.FollowSystem, c.following = false, false // the owner's theme rules
 	c.dlg = &dialogRoot{owner: r, d: d}
@@ -140,6 +141,7 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 		c.newPopup = windowPopups
 	}
 	c.seedDeskScale()
+	startPending(d)
 	c.needLayout, c.dirty = true, true
 	c.damageAll()
 	c.OnKey = func(e *KeyEvent) bool {
@@ -162,6 +164,25 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 		c.SetFocus(d.Default)
 	}
 	return nil
+}
+
+// sizing reports whether r only measures a dialog before its window
+// opens (ShowDialogWindow). Work waits for the window then, so that
+// nothing runs when it cannot open.
+func (r *Root) sizing() bool {
+	_, ok := r.host.(sizingHost)
+	return ok
+}
+
+// startPending starts what waited in w's subtree while it was measured
+// (sizing): a wizard page's Work.
+func startPending(w Widget) {
+	if wz, ok := w.(*Wizard); ok {
+		wz.attachHook()
+	}
+	for _, c := range w.WidgetBase().children {
+		startPending(c)
+	}
 }
 
 // cancel runs OnCancel, the dialog's Escape and close button.
@@ -404,6 +425,17 @@ func (r *Root) dialogRootFor(t *window.Window) *Root {
 		}
 	}
 	return nil
+}
+
+// drivesDialogWindow reports whether t is the window of one of r's
+// dialog Roots, nested ones included.
+func (r *Root) drivesDialogWindow(t *window.Window) bool {
+	for _, c := range r.dialogRoots {
+		if cw, ok := c.host.(*window.Window); ok && cw == t || c.drivesDialogWindow(t) {
+			return true
+		}
+	}
+	return false
 }
 
 // dialogDeadline returns the soonest Deadline of r's dialog Roots, or

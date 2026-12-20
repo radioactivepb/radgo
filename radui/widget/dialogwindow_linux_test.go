@@ -57,6 +57,14 @@ func TestDialogWindowOnX11(t *testing.T) {
 		t.Error("an owned window the app opened itself is routed to the owner's Root")
 	}
 	tool.Close()
+	picker, err := app.NewWindow(window.Options{Title: "picker", Width: 100, Height: 80, Owner: dw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.rootOf(picker) != nil {
+		t.Error("a window the app opened, owned by a dialog window, is routed to a Root")
+	}
+	picker.Close()
 	if err := r.Step(nil); err != nil {
 		t.Fatal(err)
 	}

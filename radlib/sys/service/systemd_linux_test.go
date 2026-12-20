@@ -562,20 +562,26 @@ func TestSystemdUninstallLeftovers(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "half.socket")); !os.IsNotExist(err) {
 		t.Errorf("socket unit left: %v", err)
 	}
-	// The same with the service still running: reported.
+	// A vendor service of that name keeps its enable links.
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	os.Remove(filepath.Join(dir, "half.service"))
+	vendor := filepath.Join(t.TempDir(), "half.service")
+	os.WriteFile(vendor, []byte("[Service]\n"), 0o644)
 	f.mu.Lock()
-	f.unit("half.service").active = "active"
+	f.unit("half.service").vendor = vendor
 	f.mu.Unlock()
-	if err := Uninstall(ctx, User, "half"); !errors.Is(err, ErrExists) {
-		t.Fatalf("Uninstall with only the socket, service running = %v", err)
+	f.takeCalls()
+	if err := Uninstall(ctx, User, "half"); err != nil {
+		t.Fatalf("Uninstall with only the socket, vendor service = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "half.socket")); !os.IsNotExist(err) {
-		t.Errorf("socket unit left: %v", err)
+	if got := f.takeCalls(); strings.Contains(got, "Disable half.service") {
+		t.Errorf("vendor service disabled: %s", got)
 	}
+	f.mu.Lock()
+	f.unit("half.service").vendor = ""
+	f.mu.Unlock()
 	// A socket that listens without its file: reported, not stopped.
 	f.mu.Lock()
 	f.unit("half.service").active = "inactive"

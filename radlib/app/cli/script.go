@@ -104,24 +104,32 @@ To load it in every new shell, add that line to the shell's startup file (~/.bas
 const bashScript = `# bash completion for NAME (radgo app/cli). Load with: source <(NAME completion bash)
 # or, in bash 3.2 (macOS /bin/bash): eval "$(NAME completion bash)"
 _IDENT_cli_complete() {
-	local cword=$COMP_CWORD cur=${COMP_WORDS[COMP_CWORD]} i w prev= out body line pre c d directive
+	local cword=$COMP_CWORD cur=${COMP_WORDS[COMP_CWORD]} i w out body line pre c d directive
+	local text=${COMP_LINE:0:COMP_POINT} pos=0 joined
 	local -a args cands
 	args=()
 	cands=()
-	# Join words that COMP_WORDBREAKS split at '=' or ':' back into one,
-	# as the program sees them ("--flag" "=" "value", "host" ":" "port").
-	for ((i = 1; i <= cword; i++)); do
+	# COMP_WORDBREAKS splits "--flag=value" and "host:port" into several
+	# words. Join the words that touch in the command line back into one,
+	# as the program sees them.
+	for ((i = 0; i <= cword; i++)); do
 		w=${COMP_WORDS[i]}
-		if [[ ${#args[@]} -gt 0 && ( $w == "=" || $w == ":" || $prev == "=" || $prev == ":" ) ]]; then
+		joined=1
+		while [[ $pos -lt ${#text} && ${text:pos:1} == [[:space:]] ]]; do
+			pos=$((pos + 1))
+			joined=0
+		done
+		pos=$((pos + ${#w}))
+		if [[ $i -eq 0 ]]; then
+			continue
+		fi
+		if [[ $i -gt 1 && $joined -eq 1 ]]; then
 			args[${#args[@]}-1]="${args[${#args[@]}-1]}$w"
 		else
 			args[${#args[@]}]=$w
 		fi
-		prev=$w
 	done
-	if [[ $cur == "=" || $cur == ":" ]]; then
-		cur=
-	fi
+	# Candidates are for the whole joined word; bash replaces only cur.
 	pre=${args[${#args[@]}-1]}
 	pre=${pre%"$cur"}
 	out=$("${COMP_WORDS[0]}" __complete "${args[@]}" 2>/dev/null) || return 0
@@ -191,7 +199,7 @@ _IDENT_cli_complete() {
 	done
 	if (( directive & 12 )) || (( ! ${#descs} && ! (directive & 2) )); then
 		# File names: in --flag=value complete only the value.
-		[[ $PREFIX == -*=* ]] && compset -P '*='
+		[[ $PREFIX == -*=* ]] && compset -P 1 '*='
 		if (( directive & 8 )); then
 			_files -/
 		else
@@ -277,7 +285,7 @@ $__IDENT_cli_complete = {
 		$desc = $value
 		if ($parts.Count -gt 1 -and $parts[1] -ne '') { $desc = $parts[1] }
 		$text = $value
-		if ($value -notmatch '^[\w./:=+,-]+$') {
+		if ($value -notmatch '^[\w./:=+-]+$') {
 			# Single quotes, with every kind of single quote doubled.
 			$text = "'" + [regex]::Replace($value, "['\u2018\u2019\u201A\u201B]", '$0$0') + "'"
 		}

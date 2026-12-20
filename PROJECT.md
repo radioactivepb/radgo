@@ -1,6 +1,6 @@
 # Project rules
 
-These rules are permanent: they apply to radlib-go and radui-go now and in later versions. Both repos have the same file. The dated decisions behind each rule are in DECISIONS.md, and day-to-day state is in HANDOFF.md.
+These rules are permanent: they apply to radgo (RadLib and RadUI) now and in later versions. The two old repos carried the same file. The dated decisions behind each rule are in DECISIONS.md, and day-to-day state is in HANDOFF.md.
 
 - **32-bit and 64-bit** (Josh, 2026-12-11 5:43 PM CT, reversing the 64-bit-only rule of earlier that day: "there is 32 bit stuff we need for ffi"). 386 and other 32-bit targets are supported. `GOARCH=386` build and `go test -short` must pass for 1.0 and every later release; CI and the release checks include them.
 - **Desktop only until 2.0** (Josh, 2026-12-11). A distant stretch goal is a Go application framework built on radlib and radui. Nobody builds toward it now. Where it costs nothing, API choices keep that option open.

@@ -97,7 +97,7 @@ const (
 
 ## Variables
 
-<a name="ErrUnsupported"></a>Errors returned by [NewClient](<#NewClient>) and Client.Next.
+<a name="ErrUnsupported"></a>Errors returned by [NewClient](<#NewClient>) and [Client.Next].
 
 ```go
 var (

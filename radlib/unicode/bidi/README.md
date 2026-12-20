@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/unicode/bidi"
 
 Package bidi implements the Unicode Bidirectional Algorithm (UAX \#9): it resolves embedding levels for mixed left\-to\-right and right\-to\-left text and reorders lines for display.
 
-Use it when you draw text that may contain Hebrew, Arabic or other right\-to\-left scripts and need to know which way each piece runs and in what order the pieces appear on a line. It does not shape glyphs, choose fonts or break lines: break lines with [git.radon.win/radon/radlib\\\-go/v2/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/>), shape each visual run with [git.radon.win/radon/radlib\\\-go/v2/font/shape](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/font/shape/>), and pass each line's byte range to [Result.VisualRuns](<#Result.VisualRuns>). For left\-to\-right\-only text there is nothing to do; [Result.IsMixed](<#Result.IsMixed>) tells you cheaply.
+Use it when you draw text that may contain Hebrew, Arabic or other right\-to\-left scripts and need to know which way each piece runs and in what order the pieces appear on a line. It does not shape glyphs, choose fonts or break lines: break lines with [git.radon.win/radon/radgo/radlib/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/>), shape each visual run with [git.radon.win/radon/radgo/radlib/font/shape](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/font/shape/>), and pass each line's byte range to [Result.VisualRuns](<#Result.VisualRuns>). For left\-to\-right\-only text there is nothing to do; [Result.IsMixed](<#Result.IsMixed>) tells you cheaply.
 
 ### Quick start
 
@@ -32,7 +32,7 @@ for _, p := range res.Paragraphs() {
 
 [Resolve](<#Resolve>) accepts a string or []byte of UTF\-8. Two kinds of index are used, and each method says which it takes:
 
-- byte offsets into the text: [Paragraph.Start](<#Paragraph>), [Paragraph.End](<#Paragraph>), [Run.Start](<#Run>), [Run.End](<#Run>), [Result.Offset](<#Result.Offset>) results and the arguments of [Result.VisualRuns](<#Result.VisualRuns>);
+- byte offsets into the text: [Paragraph.Start], [Paragraph.End], [Run.Start], [Run.End], [Result.Offset](<#Result.Offset>) results and the arguments of [Result.VisualRuns](<#Result.VisualRuns>);
 - code point indices (0 to [Result.Len](<#Result.Len>)): the arguments of [Result.Level](<#Result.Level>), [Result.Offset](<#Result.Offset>) and [Result.LineLevels](<#Result.LineLevels>).
 
 Invalid UTF\-8 is not an error: each invalid byte counts as one code point of class [ON](<#L>) (other neutral), as U\+FFFD would.

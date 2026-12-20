@@ -95,6 +95,8 @@ func New(key []byte) (cipher.AEAD, error)
 
 New returns a ChaCha20\-Poly1305 AEAD for a 32\-byte key.
 
+Seal panics if the plaintext is longer than 256 GiB \- 64 bytes (2^38\-64), the most one nonce can encrypt, and Open panics if the ciphertext is longer than that plus the tag, as golang.org/x/crypto/chacha20poly1305 does. Both panic if the nonce is not NonceSize bytes.
+
 <a name="Poly1305"></a>
 ## func Poly1305
 
@@ -112,6 +114,8 @@ func XORKeyStream(dst, src, key, nonce []byte, counter uint32)
 ```
 
 XORKeyStream XORs src with the ChaCha20 keystream for key, nonce and the initial block counter, writing to dst (which may alias src).
+
+It panics if the key or the nonce has the wrong length, and if src needs keystream past block 2^32\-1: the block counter has 32 bits (RFC 8439), and going on from block 0 would use the same keystream twice. So counter plus the number of 64\-byte blocks of src may be at most 2^32, as in golang.org/x/crypto/chacha20. Nothing is written then.
 
 <details><summary>Example</summary>
 <p>

@@ -1,4 +1,0 @@
-# package benchmark-regexp (see bench.sh)
-./widget BenchmarkCodeEditor
-./widget BenchmarkRootPaint
-./widget/syntax BenchmarkCodeEditorBigHighlight

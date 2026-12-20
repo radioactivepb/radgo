@@ -1,12 +1,15 @@
-# Benchmarks: a fixed set (scripts/bench-set.txt, run by scripts/bench.sh,
-# which also runs locally) on every push to main and v2.1, and weekly.
+# Benchmarks: a fixed set for both trees (scripts/bench-set.txt, run by
+# scripts/bench.sh, which also runs locally) on every push to main and
+# v0.*, and weekly. One job runs the RadLib and the RadUI benchmarks one
+# after the other, so they never compete for the runner with each other.
 #
 # Baseline: the results of the last weekly run, kept as bench-linux-amd64.txt
 # on the `bench-data` branch of this repository (a branch holding only
-# results, one commit per stored baseline; delete the branch to start over). Pushes compare with
-# it and never change it, so slow drift cannot slip in one small step at a
-# time: the baseline moves only on the weekly run, when it passes, and when
-# there is none yet.
+# results, one commit per stored baseline; delete the branch to start over).
+# radgo started it fresh: the old radlib-go and radui-go results are not
+# carried over. Pushes compare with it and never change it, so slow drift
+# cannot slip in one small step at a time: the baseline moves only on the
+# weekly run, when it passes, and when there is none yet.
 #
 # Failing or warning: the job FAILS when time/op is slower than the baseline
 # by more than 25% (BENCH_THRESHOLD). benchstat shows a delta only when it is
@@ -15,16 +18,23 @@
 # in practice. If the runner turns out too noisy, set BENCH_FAIL: "0" to turn
 # the failure into a warning; the table is still in the log.
 #
-# Never runs on pull requests. Pushing the baseline needs the token to have
-# write access to this repository (RADON_GIT_TOKEN); without it the job warns and still compares.
+# Never runs on pull requests. Pushing the baseline needs the workflow token
+# to have write access to this repository; without it the job warns and
+# still compares.
 name: bench
 on:
   push:
-    branches: [main, v2.1]
+    branches: [main, "v0.*"]
     paths-ignore:
       - "*.md"
-      - "release/**.md"
       - LICENSE
+      - ".github/**"
+      - "radlib/*.md"
+      - "radlib/release/**.md"
+      - radlib/LICENSE
+      - "radui/*.md"
+      - "radui/release/**.md"
+      - radui/LICENSE
   schedule:
     - cron: "43 4 * * 0" # Sundays 04:43 UTC
   workflow_dispatch:
@@ -32,22 +42,21 @@ on:
 env:
   GOTOOLCHAIN: local
   GOFLAGS: -buildvcs=false
-  GOPRIVATE: git.radon.win
   BENCH_FAIL: "1"
   BENCH_THRESHOLD: "25"
 
 jobs:
   bench:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Each old repository's bench job had 45 minutes; this one runs both sets.
+    timeout-minutes: 90
     container:
       image: golang:1.26.12-bookworm
     steps:
       - name: checkout
         env:
-          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+          GIT_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
           git config --global --add safe.directory '*'
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
           export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
@@ -55,10 +64,9 @@ jobs:
           git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
           git fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
-          go mod download
       - name: baseline (bench-data branch)
         env:
-          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+          GIT_TOKEN: ${{ github.token }}
         run: |
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
           export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
@@ -78,7 +86,7 @@ jobs:
       - name: store the new baseline (weekly run, or when there is none)
         if: success()
         env:
-          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+          GIT_TOKEN: ${{ github.token }}
         run: |
           set -e
           if [ "${{ github.event_name }}" = push ] && [ -f /tmp/baseline.txt ]; then exit 0; fi

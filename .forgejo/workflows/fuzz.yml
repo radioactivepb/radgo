@@ -1,13 +1,15 @@
-# Long-haul fuzzing: every Fuzz target in the module runs for FUZZTIME
-# (scripts/fuzz-all.sh, which also runs locally). Nightly and on demand;
-# never on pull requests, so it cannot hold up a merge or run code from a
-# fork with the repository's secrets.
+# Long-haul fuzzing: every Fuzz target in radgo runs for FUZZTIME
+# (scripts/fuzz-all.sh, which also runs locally). One job per tree, so each
+# keeps the time limit it had in its old repository and the two can run
+# side by side. Nightly and on demand; never on pull requests, so it cannot
+# hold up a merge or run code from a fork with the repository's secrets.
 #
 # Corpus: seeds and crashers live in <pkg>/testdata/fuzz (Go's default),
 # in the repository. A crash fails the job and the new crasher files are
-# uploaded as the "fuzz-crashers" artifact (and the failing input is in the
-# log). After fixing the bug, commit the file as a regression seed.
-# Coverage-guided corpus growth stays in GOCACHE and is not kept between runs.
+# uploaded as the "fuzz-crashers-radlib" or "fuzz-crashers-radui" artifact
+# (and the failing input is in the log). After fixing the bug, commit the
+# file as a regression seed. Coverage-guided corpus growth stays in GOCACHE
+# and is not kept between runs.
 #
 # Needs the same runner as ci.yml. The upload step uses upload-artifact@v3
 # (the Forgejo-compatible version), which runs on Node: the job installs
@@ -25,14 +27,18 @@ on:
 env:
   GOTOOLCHAIN: local
   GOFLAGS: -buildvcs=false
-  GOPRIVATE: git.radon.win
 
 jobs:
   fuzz:
+    name: fuzz-${{ matrix.tree }}
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [radlib, radui]
     runs-on: ubuntu-latest
-    # 3 minutes per target; the job stops at 5 hours. Count the targets with
-    # `grep -r "^func Fuzz" --include=*_test.go . | wc -l` and raise both
-    # (or lower FUZZTIME) when they grow.
+    # FUZZTIME per target; the job stops at 5 hours. Count a tree's targets
+    # with `grep -r "^func Fuzz" --include=*_test.go radlib | wc -l` (or
+    # radui) and raise the limit (or lower FUZZTIME) when they grow.
     timeout-minutes: 300
     container:
       image: golang:1.26.12-bookworm
@@ -41,9 +47,8 @@ jobs:
     steps:
       - name: checkout
         env:
-          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+          GIT_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
           git config --global --add safe.directory '*'
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
           export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
@@ -51,9 +56,8 @@ jobs:
           git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
           git fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
-          go mod download
       - name: fuzz every target
-        run: scripts/fuzz-all.sh -t "$FUZZTIME" -o fuzz-crashers
+        run: scripts/fuzz-all.sh -t "$FUZZTIME" -o fuzz-crashers "./${{ matrix.tree }}/..."
       - name: install nodejs (for the upload action)
         if: failure()
         run: apt-get update -q && apt-get install -y -q --no-install-recommends nodejs
@@ -61,6 +65,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v3
         with:
-          name: fuzz-crashers
+          name: fuzz-crashers-${{ matrix.tree }}
           path: fuzz-crashers/
           if-no-files-found: ignore

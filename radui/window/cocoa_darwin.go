@@ -589,6 +589,7 @@ type cocoaWindow struct {
 	held      []Button
 
 	parent    *cocoaWindow // of a popup
+	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
 	grab      bool
 	dismissed bool
 
@@ -605,15 +606,12 @@ type cocoaWindow struct {
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
-	if o.Owner != nil {
-		return nil, errNoOwned // not yet on this backend (#38)
-	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	const styleTitled, styleClosable, styleMiniaturizable, styleResizable = 1, 2, 4, 8
 	rect := darwin.Rect{Size: darwin.Size{W: float64(o.Width), H: float64(o.Height)}}
 	win := darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:",
-		rect, uint64(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint64(2), false)
+		rect, ownedStyleMask(o, styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint64(2), false)
 	if win == 0 {
 		return nil, errors.New("window: NSWindow init failed")
 	}
@@ -658,7 +656,9 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 			cw.interval = time.Second / time.Duration(fps)
 		}
 	}
-	win.Send("center")
+	if !cw.attachOwned(o) { // cocoaowned_darwin.go
+		win.Send("center")
+	}
 	win.Send("makeKeyAndOrderFront:", darwin.ID(0))
 	b.windows = append(b.windows, cw)
 	w.width, w.height = 0, 0 // so sync reports the first size
@@ -1123,6 +1123,7 @@ func (cw *cocoaWindow) close() {
 	if cw.parent != nil {
 		cw.parent.win.Send("removeChildWindow:", cw.win)
 	}
+	cw.detachFromOwner()
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
 	cw.win.Release()

@@ -95,8 +95,7 @@ type Options struct {
 	// over Owner (the compositor places it on Wayland). It closes with
 	// Owner and hides and shows with it, without a CloseEvent. Nil
 	// means an ordinary top-level window. NewWindow returns ErrBadOwner
-	// for an owner it cannot take, and an error matching
-	// errors.ErrUnsupported on a platform without owned windows.
+	// for an owner it cannot take.
 	//
 	// Experimental: owned windows are new in 0.3; see "Owned and modal
 	// windows" in the package doc.

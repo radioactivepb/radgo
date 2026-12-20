@@ -7,18 +7,19 @@ import (
 	"testing"
 )
 
-// TestPackageStatus fails when a public library package of this module
+// TestPackageStatus fails when a public library package under radlib/
 // has no status line in its package doc (radlib #97, API.md "Stability and
-// experimental packages").
+// experimental packages"). radui/ is not checked: radui-go never had the
+// rule, and its packages have no status lines yet.
 func TestPackageStatus(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", ".."))
+	modRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		t.Fatalf("module root not found at %s: %v", root, err)
+	if _, err := os.Stat(filepath.Join(modRoot, "go.mod")); err != nil {
+		t.Fatalf("module root not found at %s: %v", modRoot, err)
 	}
-	problems, err := checkStatus(root)
+	problems, err := checkStatus(filepath.Join(modRoot, "radlib"))
 	if err != nil {
 		t.Fatal(err)
 	}

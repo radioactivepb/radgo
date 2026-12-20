@@ -187,6 +187,8 @@ func TestDecimateSmall(t *testing.T) {
 		{gfx.Point{X: 2, Y: -1e300}, gfx.Point{X: 3}, gfx.Point{X: 3 - 1e-294*1e6, Y: -guard}, gfx.Point{X: 3}, true},
 		{gfx.Point{X: 5, Y: 1e300}, gfx.Point{X: 6, Y: -1e300}, gfx.Point{X: 5.5, Y: guard}, gfx.Point{X: 5.5, Y: -guard}, true},
 		{gfx.Point{X: -math.MaxFloat64}, gfx.Point{X: math.MaxFloat64}, gfx.Point{X: -guard}, gfx.Point{X: guard}, true},
+		{gfx.Point{X: -1e300, Y: 1e300}, gfx.Point{X: 1e300, Y: -1e300}, gfx.Point{X: -guard, Y: guard}, gfx.Point{X: guard, Y: -guard}, true},
+		{gfx.Point{X: -1e17, Y: 1e17 + 50}, gfx.Point{X: 1e17, Y: -1e17 + 50}, gfx.Point{X: -guard + 48, Y: guard}, gfx.Point{X: guard, Y: -guard + 48}, true},
 		{gfx.Point{X: 2e6}, gfx.Point{X: 3e6, Y: 5}, gfx.Point{}, gfx.Point{}, false},
 		{gfx.Point{X: 2e6, Y: 2e6}, gfx.Point{X: 2e6, Y: -2e6}, gfx.Point{}, gfx.Point{}, false},
 		{gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, gfx.Point{X: 1, Y: 1}, true},

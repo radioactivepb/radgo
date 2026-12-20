@@ -424,7 +424,10 @@ jobs:
   # The baseline flags (which ref to compare with, while radgo has no v0.*
   # tag yet, and the api-breaks.txt allowlists) are set by the apicompat
   # slice of the radgo cutover, which is changing radlib/internal/apicompat.
-  # Until that lands this step fails with "no v* tag reachable from HEAD".
+  # Until that lands, and until radgo's first tag (v0.2.1) exists, this step
+  # fails with "no v* tag reachable from HEAD". That slice documents an
+  # interim run against the legacy/radlib-go and legacy/radui-go v2.0.0
+  # tags (-oldsub flags) in radlib/internal/apicompat/doc.go.
   apicompat:
     needs: changes
     if: github.event_name != 'schedule' && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')

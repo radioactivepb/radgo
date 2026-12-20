@@ -93,7 +93,12 @@ type UsageError struct {
 	Err error
 }
 
-func (e *UsageError) Error() string { return strings.Join(e.Path, " ") + ": " + e.Err.Error() }
+// Error gives the command path and the error. Controls in the text
+// (from an argument the error quotes) are escaped,
+// so printing it cannot drive the terminal. Unwrap gives the raw error.
+func (e *UsageError) Error() string {
+	return strings.Join(e.Path, " ") + ": " + escapeControls(e.Err.Error())
+}
 
 // Unwrap returns e.Err.
 func (e *UsageError) Unwrap() error { return e.Err }
@@ -171,6 +176,9 @@ func fill(o *Options, root *Command) *opts {
 	if r.name == "" && root != nil {
 		r.name = root.Name
 	}
+	// os.Args[0] is the caller's to choose: it must not drive the
+	// terminal from help and error messages.
+	r.name = escapeControls(r.name)
 	return &r
 }
 
@@ -222,6 +230,12 @@ func run(ctx context.Context, root *Command, args []string, opt *Options) int {
 		return 130
 	}
 	o := fill(opt, root)
-	fmt.Fprintf(o.Stderr, "%s: %v\n", o.name, err)
+	// Escaped line by line: a multi-line error keeps its lines, indented
+	// so that text from an argument cannot pass for a line of its own.
+	lines := strings.Split(err.Error(), "\n")
+	for i := range lines {
+		lines[i] = escapeControls(lines[i])
+	}
+	fmt.Fprintf(o.Stderr, "%s: %s\n", o.name, strings.Join(lines, "\n  "))
 	return 1
 }

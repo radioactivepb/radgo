@@ -4,8 +4,10 @@ package lineedit
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/termtest"
 )
@@ -52,7 +54,7 @@ func TestSearch(t *testing.T) {
 	s.typeWait("\x12", "(failed reverse-i-search)`gi': git status")
 	s.typeWait("\x13", "(i-search)`gi': git commit")
 	s.typeWait("\x08", "(i-search)`g': git status") // ^H, as PuTTY sends
-	s.tm.Type("\x1b[C\r") // Right leaves the search with the match
+	s.tm.Type("\x1b[C\r")                           // Right leaves the search with the match
 	if r := s.result(ch); r.line != "git status" {
 		t.Errorf("got %q", r.line)
 	}
@@ -196,4 +198,35 @@ func newPlainSession(t *testing.T, h *History) *session {
 	}
 	t.Cleanup(func() { e.Close() })
 	return &session{t, tm, e}
+}
+
+func TestLivePasteStalls(t *testing.T) {
+	old := livePasteWait
+	livePasteWait = 300 * time.Millisecond
+	defer func() { livePasteWait = old }()
+	s := newSession(t, 40, 6, nil, false)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("\x1b[200~ab")
+	s.tm.WaitText(wait, "> ab") // shown after the stall
+	s.tm.Type("c\x04\rd")       // still the paste: its keys do not act
+	s.tm.WaitText(wait, "  d")
+	s.tm.Type("\x1b[201~\r")
+	if r := s.result(ch); r.line != "abc\nd" {
+		t.Errorf("got %q, %v", r.line, r.err)
+	}
+
+	// Ctrl+C alone ends a stalled paste.
+	ch = s.read(context.Background())
+	s.waitPromptRow(2)
+	s.tm.Type("\x1b[200~xy")
+	s.tm.WaitText(wait, "> xy")
+	s.tm.Type("\r") // swallowed by the paste; the stall still counts
+	time.Sleep(50 * time.Millisecond)
+	s.tm.Type("q")
+	time.Sleep(50 * time.Millisecond)
+	s.tm.Type("\x03")
+	if r := s.result(ch); !errors.Is(r.err, ErrInterrupted) {
+		t.Errorf("Ctrl+C: %q, %v", r.line, r.err)
+	}
 }

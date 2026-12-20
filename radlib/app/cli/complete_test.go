@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"os"
@@ -335,5 +336,41 @@ foreach ($line in @('clitest re', 'clitest open ', '` + last + `')) {
 	want := "remote\n--\n'a b.txt'\n'$(touch canary)'\n'`touch canary`'\n'it''s'\n'semi;colon'\ncol:on\n'x’’;touch canary;’’b'\n:8080\n--\n--color=never\n--\n"
 	if out != want {
 		t.Errorf("pwsh:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestCleanControls(t *testing.T) {
+	got := clean([]Completion{
+		{Value: "ok", Description: "plain\x1b]0;t\x07 \x1b[31mred\x1b[m\x07"},
+		{Value: "bad\x1b[2J"},
+		{Value: "c1\u009b"},
+		{Value: "inv\xff"},
+		{Value: "del\x7f"},
+	})
+	if len(got) != 1 || got[0].Value != "ok" || got[0].Description != "plain red" {
+		t.Errorf("got %q", got)
+	}
+	if e := escapeControls("flag provided but not defined: -\x1b]0;x\x07\xff"); e != `flag provided but not defined: -\x1b]0;x\a\xff` {
+		t.Errorf("escapeControls: %q", e)
+	}
+}
+
+func TestUsageErrorEscaped(t *testing.T) {
+	e := &UsageError{Path: []string{"p"}, Err: errors.New("bad -\x1b[2J")}
+	if got := e.Error(); got != `p: bad -\x1b[2J` {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestRunErrorEscaped(t *testing.T) {
+	var errb bytes.Buffer
+	root := &Command{Name: "p", Exec: func(context.Context, []string) error {
+		return errors.New("open \x1b[2J: no\nsecond line")
+	}}
+	if code := run(context.Background(), root, nil, &Options{Name: "p\x1b]0;x\x07", Stderr: &errb}); code != 1 {
+		t.Fatalf("code %d", code)
+	}
+	if got := errb.String(); got != "p\\x1b]0;x\\a: open \\x1b[2J: no\n  second line\n" {
+		t.Errorf("got %q", got)
 	}
 }

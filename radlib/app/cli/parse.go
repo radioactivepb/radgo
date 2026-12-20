@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // resolved is the result of parsing: the command to run, its positional
@@ -159,6 +160,26 @@ func resolve(root *Command, args []string, o *opts) (*resolved, error) {
 // helpOpts gives Help what it needs to know about the command's place.
 func helpOpts(o *opts, r *resolved) *helpCtx {
 	return &helpCtx{o: o, names: r.names(o), path: r.path}
+}
+
+// escapeControls writes controls and invalid bytes as Go escapes.
+func escapeControls(s string) string {
+	if strings.IndexFunc(s, isControl) < 0 && utf8.ValidString(s) {
+		return s
+	}
+	var b strings.Builder
+	for i, r := range s {
+		switch {
+		case r == utf8.RuneError && !strings.HasPrefix(s[i:], "\uFFFD"):
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case isControl(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func usage(o *opts, r *resolved, err error) error {

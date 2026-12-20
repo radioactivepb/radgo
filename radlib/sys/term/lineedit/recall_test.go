@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/termtest"
 )
@@ -196,4 +197,22 @@ func newPlainSession(t *testing.T, h *History) *session {
 	}
 	t.Cleanup(func() { e.Close() })
 	return &session{t, tm, e}
+}
+
+func TestLivePasteCut(t *testing.T) {
+	old := livePasteWait
+	livePasteWait = 300 * time.Millisecond
+	defer func() { livePasteWait = old }()
+	s := newSession(t, 40, 6, nil, false)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("\x1b[200~ab")
+	s.tm.WaitText(wait, "> ab")
+	s.tm.Type("c\rd") // the rest of the paste: Enter must not run it
+	s.tm.WaitText(wait, "  d")
+	time.Sleep(1200 * time.Millisecond) // quiet: Enter works again
+	s.tm.Type("\r")
+	if r := s.result(ch); r.line != "abc\nd" {
+		t.Errorf("got %q, %v", r.line, r.err)
+	}
 }

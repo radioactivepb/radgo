@@ -174,7 +174,7 @@ func TestHistoryNoFinalNewline(t *testing.T) {
 
 func TestHistoryTrimInPlace(t *testing.T) {
 	old := trimInPlace
-	trimInPlace = !old
+	trimInPlace = true
 	defer func() { trimInPlace = old }()
 	TestHistoryShared(t)
 }

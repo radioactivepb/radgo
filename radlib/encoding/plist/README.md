@@ -28,7 +28,7 @@ In XML, an \<integer\> is decimal, or hexadecimal with a 0x prefix, with an opti
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

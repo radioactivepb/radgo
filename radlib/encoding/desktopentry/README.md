@@ -26,7 +26,7 @@ Group names, keys and locales cannot be escaped. WriteTo leaves out a group or k
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

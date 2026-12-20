@@ -133,7 +133,7 @@
 //
 // # Status
 //
-// Stable: inside the v2 compatibility promise (API.md, "Stability and
+// Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages").
 //
 // Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 2.1) work on the

@@ -29,7 +29,7 @@ On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\S
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 The Windows registration (RegisterContext, UnregisterContext, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 2.1) is not yet checked on a real machine: the list of registry changes is tested on every system, but the registry calls themselves have only been compiled and vetted, not run on Windows. It is on the 2.1 smoke list.
 

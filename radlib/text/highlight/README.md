@@ -52,7 +52,7 @@ The regular expression searches of one line also share a budget of DefaultMaxLin
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

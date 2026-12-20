@@ -38,7 +38,7 @@ ES256K, Ed448 and X448 are not supported: the standard library has no secp256k1 
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example (Encrypt)</summary>
 <p>

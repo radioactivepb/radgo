@@ -23,7 +23,7 @@ sort.Slice(words, func(i, j int) bool { return c.Compare(words[i], words[j]) < 0
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

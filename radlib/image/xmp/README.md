@@ -21,7 +21,7 @@ A Packet can be changed with Set and Delete and written back with Marshal; locat
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

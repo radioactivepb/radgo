@@ -14,7 +14,7 @@ Writer implements media.Muxer. Given an io.WriteSeeker it writes a progressive f
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

@@ -12,7 +12,7 @@ WOFF 1.0 tables are zlib streams (compress/zlib). WOFF 2.0 uses Brotli (radlib\-
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

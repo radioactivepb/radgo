@@ -102,6 +102,12 @@ func TestBarChartSetValue(t *testing.T) {
 	if b.fr.side.lo != 0 || b.fr.side.hi != 30 {
 		t.Errorf("fixed range %v to %v", b.fr.side.lo, b.fr.side.hi)
 	}
+	// A fixed range that Axis ignores stays ignored.
+	b.SetValueAxis(Axis{Fixed: true, Min: 10, Max: 5})
+	h.Frame()
+	if b.fr.side.hi < 19 {
+		t.Errorf("bad fixed range used: %v to %v", b.fr.side.lo, b.fr.side.hi)
+	}
 	// A bar past a fixed top is not hovered over the legend.
 	b.SetValueAxis(Axis{Fixed: true, Min: 0, Max: 5})
 	h.Frame()

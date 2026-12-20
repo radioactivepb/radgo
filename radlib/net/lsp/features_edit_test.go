@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
@@ -109,6 +110,21 @@ func TestApplyConflictAndSplit(t *testing.T) {
 	if b.String() != "one\n2\nthree\nfour\n" || m.Offset() != strings.Index(b.String(), "four")+2 {
 		t.Fatalf("split: %q, mark %d", b.String(), m.Offset())
 	}
+	// A whole-text edit still applies after a change on a line it
+	// leaves alone.
+	from = d.Version()
+	b.InsertString(b.Len(), "five\n")
+	whole = []TextEdit{{Range: Range{Position{0, 0}, Position{4, 0}}, NewText: "ONE\n2\nthree\nfour\n"}}
+	if err := d.Apply(from, whole); err != nil || b.String() != "ONE\n2\nthree\nfour\nfive\n" {
+		t.Fatalf("split after a change: %v %q", err, b.String())
+	}
+	// Inside a group that changed the text, Apply refuses.
+	b.BeginGroup()
+	b.InsertString(0, "x")
+	if err := d.Apply(d.Version(), []TextEdit{{NewText: "y"}}); err == nil {
+		t.Error("Apply inside a group")
+	}
+	b.EndGroup()
 	if err := d.Apply(d.Version(), []TextEdit{{Range: Range{Position{0, 3}, Position{0, 1}}}}); err == nil {
 		t.Error("backwards range applied")
 	}
@@ -131,6 +147,9 @@ func TestApplyFile(t *testing.T) {
 	}
 	if err := ApplyFile(filepath.Join(t.TempDir(), "missing"), nil); err == nil {
 		t.Error("missing file: no error")
+	}
+	if err := ApplyFile(t.TempDir(), nil); !errors.Is(err, atomicfile.ErrNotRegular) {
+		t.Errorf("folder: %v", err)
 	}
 }
 
@@ -202,6 +221,9 @@ func TestEditRequests(t *testing.T) {
 			}
 		}
 		json.Unmarshal(p, &o)
+		if strings.Contains(string(p), `"diagnostics":[]`) {
+			return []any{}, nil
+		}
 		if len(o.Context.Diagnostics) != 1 || fmt.Sprint(o.Context.Only) != "[quickfix]" {
 			return nil, fmt.Errorf("context %s", p)
 		}
@@ -239,6 +261,12 @@ func TestEditRequests(t *testing.T) {
 	pr0 := d.ResolveCodeAction(&as[0])
 	if r, err := pr0.Wait(testCtx(t)); err != nil || r.Title != "fix" || pr0.Version() != pa.Version() {
 		t.Errorf("resolve of a full action: %+v %v version %d", r, err, pr0.Version())
+	}
+	if as, err := d.CodeActions(0, 0, nil, nil).Wait(testCtx(t)); err != nil || len(as) != 0 {
+		t.Errorf("no diagnostics: %v %v", as, err)
+	}
+	if r, err := d.ResolveCodeAction(&as[1]).Wait(testCtx(t)); err != nil || r.Command == nil {
+		t.Errorf("resolve of a bare command: %+v %v", r, err)
 	}
 	r3, err := d.ResolveCodeAction(&as[3]).Wait(testCtx(t))
 	if err != nil || r3.Edit == nil || len(r3.Edit.Changes[docURI]) != 1 {

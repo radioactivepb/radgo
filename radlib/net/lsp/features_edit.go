@@ -103,10 +103,7 @@ func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string
 	if !d.c.caps.CodeAction {
 		return unsupported[[]CodeAction](d, "code actions")
 	}
-	if diags == nil {
-		diags = []Diagnostic{}
-	}
-	diags = append([]Diagnostic(nil), diags...)
+	diags = append([]Diagnostic{}, diags...) // never null: the field is required
 	only = append([]string(nil), only...)
 	params := func(at func(int) Position) any {
 		ctx := map[string]any{"diagnostics": diags, "triggerKind": 1}
@@ -149,7 +146,7 @@ func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string
 // that of the code action request. a is not used after the call returns.
 func (d *Document) ResolveCodeAction(a *CodeAction) *Pending[*CodeAction] {
 	orig := *a
-	if !d.c.caps.CodeActionResolve || orig.Edit != nil || orig.Disabled != "" {
+	if !d.c.caps.CodeActionResolve || orig.Edit != nil || orig.Disabled != "" || orig.bare {
 		v := orig.version
 		if v == 0 {
 			v = d.Version()

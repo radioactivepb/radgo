@@ -60,14 +60,16 @@ radui_doc() {
 }
 
 # $1 is a path outside radlib/ and radui/. .github/ holds only the paused
-# GitHub mirror workflow, which Forgejo never runs.
+# GitHub mirror workflow, which Forgejo never runs. archive/ holds old
+# reviews, notes and logs (radlib/archive is a Go package; this is not it).
 root_doc() {
 	case $1 in
 	*/*) ;;
 	*.md) return 0 ;;
 	esac
 	case $1 in
-	LICENSE | LICENSES/* | NOTICE | .github/*) return 0 ;;
+	LICENSE | LICENSES/* | NOTICE | .github/* | archive/*) return 0 ;;
+	release/*.md | team/*.md) return 0 ;;
 	esac
 	return 1
 }

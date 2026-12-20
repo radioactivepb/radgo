@@ -601,7 +601,12 @@ func (b *rdcw) complete(key uintptr, n uint32, ioErr error) *batch {
 	bt := &batch{h: h, roots: map[string]bool{}}
 	if ioErr == nil && n > 0 {
 		delete(b.failed, h.hk)
-		recs, _ := parseNotify(unsafe.Slice((*byte)(unsafe.Pointer(&h.buf[0])), notifyBufSize)[:min(n, notifyBufSize)])
+		recs, ok := parseNotify(unsafe.Slice((*byte)(unsafe.Pointer(&h.buf[0])), notifyBufSize)[:min(n, notifyBufSize)])
+		if !ok {
+			// A record did not fit: what it and those after it named is
+			// unknown, so compare everything, as for an overflow.
+			bt.all = true
+		}
 		for _, rec := range recs {
 			full := filepath.Join(h.hk.dir, syscall.UTF16ToString(rec.name))
 			if rec.action == fileActionModified {
@@ -653,6 +658,44 @@ func (b *rdcw) failLocked(h *dirHandle, bt *batch) *batch {
 	return bt
 }
 
+// failDeleted fails the own handles of the batch's roots that are being
+// deleted. Without POSIX delete semantics (FAT, exFAT, SMB, older
+// Windows builds) a deleted directory stays, and cannot be listed
+// (ERROR_ACCESS_DENIED), until its last handle closes, and its parent's
+// batch can come before the directory's own failed read. Failing the
+// handle now, as that read would, lets the delete finish before the
+// rescan, which then reports the removal instead of an error.
+func (b *rdcw) failDeleted(bt *batch) *batch {
+	own := func(r string) *dirHandle {
+		if h := b.rootOf[r]; h != nil && h != bt.h && h.hk.dir == r && !h.closing {
+			return h
+		}
+		return nil
+	}
+	var cands []string
+	b.mu.Lock()
+	for r := range bt.roots {
+		if own(r) != nil {
+			cands = append(cands, r)
+		}
+	}
+	b.mu.Unlock()
+	for _, r := range cands {
+		if _, err := os.Lstat(r); !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+			continue
+		}
+		b.mu.Lock()
+		if h := own(r); h != nil {
+			// failLocked clears bt.h, so process opens handles again
+			// for the batch's roots still there (attach keeps the ones
+			// that have one).
+			bt = b.failLocked(h, bt)
+		}
+		b.mu.Unlock()
+	}
+	return bt
+}
+
 // isRoot reports whether p is a root of the scanner. It is called with
 // b.mu held and takes only the scanner's lock.
 func (b *rdcw) isRoot(p string) bool {
@@ -671,6 +714,7 @@ func (b *rdcw) process(bt *batch) {
 		}
 		b.mu.Unlock()
 	}
+	bt = b.failDeleted(bt)
 	order := make([]string, 0, len(bt.roots))
 	for r := range bt.roots {
 		order = append(order, r)

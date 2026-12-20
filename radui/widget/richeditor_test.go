@@ -496,3 +496,107 @@ func TestRichEditorRandom(t *testing.T) {
 		}
 	}
 }
+
+// TestRichEditorReviewS4 covers the slice 4 review's findings.
+func TestRichEditorReviewS4(t *testing.T) {
+	e, r := richEditorRoot(t, "")
+	paste := func(md string) {
+		r.SetClipboardData(map[string][]byte{window.MimeText: []byte(md), mimeMarkdown: []byte(md)})
+		e.Paste()
+		richCheck(t, e)
+	}
+	// Unsafe addresses go, in kept source and raw HTML too.
+	paste("| a |\n| - |\n| [x](javascript:alert(1)) |\n\n<a href=\"javascript:y\">z</a> <b>w</b>\n\n![i](file:///etc/passwd) [ok](https://ok.org) <javascript:q>\n")
+	md := e.Markdown()
+	if strings.Contains(md, "](javascript") || strings.Contains(md, "file:") || strings.Contains(md, "<") || !strings.Contains(md, "[ok](https://ok.org)") {
+		t.Errorf("unsafe paste kept: %q", md)
+	}
+	// A table pasted inside a paragraph stands on its own.
+	e.SetMarkdown("abcd")
+	e.Select(2, 2)
+	paste("| h |\n| - |\n| 1 |\n")
+	if got := e.Markdown(); got != "ab\n\n| h |\n| --- |\n| 1 |\n\ncd\n" && got != "ab\n\n| h |\n| - |\n| 1 |\n\ncd\n" {
+		t.Errorf("table pasted inside a paragraph: %q", got)
+	}
+	// Plain paragraphs pasted inside a list item keep the item around them.
+	e.SetMarkdown("- abcd")
+	e.Select(2, 2)
+	paste("x\n\ny")
+	if got := e.Markdown(); got != "- abx\n\nycd\n" && got != "- abx\n- ycd\n" {
+		t.Errorf("paragraphs into an item: %q", got)
+	}
+	if f := e.doc.paras[len(e.doc.paras)-1]; f.Kind != BlockItem {
+		t.Errorf("text after the paste lost its item: %+v", f)
+	}
+	// A word pasted into an empty item keeps the bullet.
+	e.SetMarkdown("- a\n-")
+	e.Select(len(e.Text()), len(e.Text()))
+	paste("word")
+	if got := e.Markdown(); got != "- a\n- word\n" {
+		t.Errorf("paste into an empty item: %q", got)
+	}
+	// No formats typed into code.
+	e.SetMarkdown("```\nx\n```")
+	e.Select(1, 1)
+	e.ToggleFormat(FormatBold)
+	typeText(r, "y")
+	if got := e.Markdown(); got != "```\nxy\n```\n" {
+		t.Errorf("bold typed into code: %q", got)
+	}
+	// Enter cut by the max length keeps the heading.
+	e.SetMarkdown("a\n\n# head")
+	e.SetMaxLength(3) // shorter than the text: nothing can go in
+	e.Select(len(e.Text())-1, len(e.Text()))
+	press(r, window.KeyEnter, 0)
+	if f := e.doc.paras[len(e.doc.paras)-1]; f.Kind != BlockHeading {
+		t.Errorf("Enter at the max length dropped the heading: %q", e.Markdown())
+	}
+	e.SetMaxLength(0)
+	// Read-only: no format changes from the program's commands either.
+	e.SetMarkdown("abc")
+	e.SetReadOnly(true)
+	e.SelectAll()
+	e.ToggleFormat(FormatBold)
+	e.SetParagraphFormat(ParagraphFormat{Kind: BlockHeading, Level: 1})
+	if got := e.Markdown(); got != "abc\n" {
+		t.Errorf("read-only changed: %q", got)
+	}
+	if e.FormatActions()[0].Enabled() {
+		t.Errorf("actions enabled while read-only")
+	}
+	e.SetReadOnly(false)
+	if !e.FormatActions()[0].Enabled() {
+		t.Errorf("actions disabled after read-only ends")
+	}
+	// HTML that converts to nothing falls through to the picture.
+	got := false
+	e.OnPasteImage = func(string, []byte) (InlineImage, bool) { got = true; return InlineImage{Src: "p"}, true }
+	r.SetClipboardData(map[string][]byte{"text/html": []byte("<svg><circle/></svg>"), "image/png": []byte("x")})
+	e.Paste()
+	if !got {
+		t.Errorf("empty HTML did not fall through to the picture")
+	}
+	// The link editor does nothing once the text changed under it.
+	e.SetMarkdown("some words here")
+	e.Select(5, 10)
+	e.ShowLinkEditor()
+	e.SetMarkdown("hi")
+	r.Handle(window.KeyEvent{Key: window.KeyEnter, Pressed: true})
+	if got := e.Markdown(); got != "hi\n" {
+		t.Errorf("stale link editor edited: %q", got)
+	}
+	// A growing editor grows when a format alone changes the height.
+	g := NewRichEditor(nil)
+	g.Lines, g.MaxLines = 1, 8
+	r.SetContent(Column(g))
+	r.Layout()
+	g.SetMarkdown("a\n\nb")
+	r.Layout()
+	h0 := g.Bounds().H
+	g.SelectAll()
+	g.SetParagraphFormat(ParagraphFormat{Kind: BlockHeading, Level: 1})
+	r.Layout()
+	if g.Bounds().H <= h0 {
+		t.Errorf("height %v after headings, %v before", g.Bounds().H, h0)
+	}
+}

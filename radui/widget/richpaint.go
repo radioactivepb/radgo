@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"runtime"
 	"strconv"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -132,7 +133,7 @@ func (e *RichEditor) paintPictures(p *Painter, l *paraLayout, k int, x, y float6
 		if sp.Style.Inline == nil {
 			continue
 		}
-		at := box.start + box.rich.SpanStart(i)
+		at := e.area.ed.fromDisplay(box.start + box.rich.SpanStart(i))
 		r, ok := e.doc.runAt(at)
 		rect, ok2 := box.rich.InlineRect(i)
 		if !ok || !ok2 || r.img == nil || rect.Empty() {
@@ -210,8 +211,10 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 	shift := m.Has(window.ModShift)
 	plain := m &^ window.ModShift
 	we := window.KeyEvent{Key: ev.Key, Code: ev.Code, Pressed: ev.Pressed, Repeat: ev.Repeat, Mods: ev.Mods}
+	// Windows reads AltGr as Ctrl+Alt: those keys type characters.
+	altGr := runtime.GOOS == "windows" && m.Has(window.ModCtrl) && m.Has(window.ModAlt)
 	for _, a := range e.FormatActions() {
-		if !a.Enabled() {
+		if !a.Enabled() || altGr {
 			continue
 		}
 		for _, sc := range a.keys {
@@ -317,6 +320,9 @@ func (e *RichEditor) enter() {
 	atEnd := b == pb
 	ed.programEdit = false
 	e.post = func(t string, at int, s string) {
+		if s != "\n" {
+			return // cut at the max length
+		}
 		n := richParaOf(t, at+len(s))
 		if n >= len(e.doc.paras) || n == 0 {
 			return
@@ -378,7 +384,10 @@ func (e *RichEditor) backspace() bool {
 // "format.numberedList", "format.bulletedList", "format.checklist",
 // "format.quote" and "format.codeBlock". All but Link are checkable and
 // follow the selection. The shortcuts work while the editor has the
-// focus; change them with SetShortcuts.
+// focus; change them with SetShortcuts. On Windows, which reads AltGr
+// as Ctrl+Alt, shortcuts with Ctrl+Alt are left to typing, so the
+// heading and paragraph keys work there only from a menu or a toolbar
+// that runs them; SetShortcuts can give them other keys.
 func (e *RichEditor) FormatActions() []*Action {
 	if e.acts != nil {
 		return e.acts

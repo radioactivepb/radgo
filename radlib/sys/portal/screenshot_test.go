@@ -189,6 +189,9 @@ func TestLocalPath(t *testing.T) {
 		"file:///tmp/a/./b.png":                  "",
 		"file:///tmp/a%2F..%2F..%2Fetc%2Fpasswd": "",
 		"file:///tmp/a%2fb.png":                  "",
+		"file:///tmp/a%2Fb{c}.png":               "",
+		"file:///tmp/a%2Fb|.png":                 "",
+		"file:///tmp/b{c} d.png":                 "/tmp/b{c} d.png",
 		"file:///tmp/..":                         "",
 		"file:///tmp/x..y/.z.png":                "/tmp/x..y/.z.png",
 	} {

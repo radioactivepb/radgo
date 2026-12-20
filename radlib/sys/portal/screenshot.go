@@ -70,7 +70,7 @@ func localPath(uri string) (string, error) {
 	if err != nil || u.Scheme != "file" || u.Opaque != "" || (u.Host != "" && u.Host != "localhost") ||
 		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(uri, "#") ||
 		!strings.HasPrefix(u.Path, "/") || strings.ContainsRune(u.Path, 0) ||
-		strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") || dotSegment(u.Path) {
+		strings.Contains(strings.ToLower(uri), "%2f") || dotSegment(u.Path) {
 		const max = 200 // the text comes from another process
 		if len(uri) > max {
 			uri = uri[:max] + "..."

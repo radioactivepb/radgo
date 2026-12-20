@@ -27,13 +27,19 @@ func (d *Document) ServerVersion() int32 { return d.sync.Sent() }
 // changed since from, nothing is applied and the error wraps
 // ErrContentModified. A single edit that replaces most of the text, as
 // some formatters send, is first split into the lines that really change
-// (text/diff), so marks and the cursor in unchanged lines stay put.
+// (text/diff), so marks and the cursor in unchanged lines stay put, and
+// a change elsewhere since from does not stop it. Apply fails inside a
+// buffer group (BeginGroup) that has changed the text, because the
+// document learns of those changes only when the group ends.
 func (d *Document) Apply(from int32, edits []TextEdit) error {
 	if d.closed.Load() {
 		return ErrClosed
 	}
 	if len(edits) == 0 {
 		return nil
+	}
+	if d.b.Snapshot().Version() != d.sync.Snapshot().Version() {
+		return fmt.Errorf("lsp: Apply inside a buffer group that changed the text")
 	}
 	t, ok := d.textAt(from)
 	if !ok {
@@ -43,6 +49,9 @@ func (d *Document) Apply(from int32, edits []TextEdit) error {
 	if err != nil {
 		return err
 	}
+	if len(bes) == 1 {
+		bes = splitEdit(t.Snapshot(), bes[0])
+	}
 	for i := range bes {
 		e := &bes[i]
 		s, end, ok := d.sync.MapRange(from, e.Off, e.Off+e.Len)
@@ -50,9 +59,6 @@ func (d *Document) Apply(from int32, edits []TextEdit) error {
 			return fmt.Errorf("%w: the text changed where an edit goes", ErrContentModified)
 		}
 		e.Off, e.Len = s, end-s
-	}
-	if len(bes) == 1 {
-		bes = splitEdit(d.b.Snapshot(), bes[0])
 	}
 	return d.b.Apply(bes)
 }
@@ -102,14 +108,27 @@ func splitEdit(s buffer.Snapshot, e buffer.Edit) []buffer.Edit {
 }
 
 // ApplyFile applies edits to the file at path, which no Document holds,
-// and writes it back atomically (sys/atomicfile). It refuses files over
-// DefaultMaxFileSize with an error wrapping ErrTooLarge. A file has no
-// version, so the caller decides whether to trust that it has not
-// changed since the server read it.
+// and writes it back atomically (sys/atomicfile). It refuses what is not
+// a regular file, and files over DefaultMaxFileSize with an error
+// wrapping ErrTooLarge. A file has no version, so the caller decides
+// whether to trust that it has not changed since the server read it.
+//
+// The path in a workspace edit comes from the server, which is not
+// trusted: check that it is inside the workspace (after following
+// symbolic links) before calling ApplyFile.
 func ApplyFile(path string, edits []TextEdit) error {
+	if fi, err := os.Stat(path); err != nil {
+		return err
+	} else if !fi.Mode().IsRegular() {
+		return fmt.Errorf("lsp: %s: %w", path, atomicfile.ErrNotRegular)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		f.Close()
+		return fmt.Errorf("lsp: %s: %w", path, atomicfile.ErrNotRegular)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, DefaultMaxFileSize+1))
 	f.Close()

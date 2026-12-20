@@ -70,6 +70,7 @@ type CodeAction struct {
 
 	raw     json.RawMessage // as received, sent back to resolve it
 	version int32           // of the code action request
+	bare    bool            // a bare Command, which is not resolved
 }
 
 // UnmarshalJSON accepts a CodeAction or a bare Command. An action whose
@@ -86,7 +87,7 @@ func (a *CodeAction) UnmarshalJSON(b []byte) error {
 		if err := json.Unmarshal(b, &c); err != nil {
 			return err
 		}
-		*a = CodeAction{Title: c.Title, Command: &c}
+		*a = CodeAction{Title: c.Title, Command: &c, bare: true}
 		return nil
 	}
 	type plain CodeAction

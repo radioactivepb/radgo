@@ -200,7 +200,9 @@ var (
 func ApplyFile(path string, edits []TextEdit) error
 ```
 
-ApplyFile applies edits to the file at path, which no Document holds, and writes it back atomically (sys/atomicfile). It refuses files over DefaultMaxFileSize with an error wrapping ErrTooLarge. A file has no version, so the caller decides whether to trust that it has not changed since the server read it.
+ApplyFile applies edits to the file at path, which no Document holds, and writes it back atomically (sys/atomicfile). It refuses what is not a regular file, and files over DefaultMaxFileSize with an error wrapping ErrTooLarge. A file has no version, so the caller decides whether to trust that it has not changed since the server read it.
+
+The path in a workspace edit comes from the server, which is not trusted: check that it is inside the workspace (after following symbolic links) before calling ApplyFile.
 
 <a name="Client"></a>
 ## type Client
@@ -633,7 +635,7 @@ type Document struct {
 func (d *Document) Apply(from int32, edits []TextEdit) error
 ```
 
-Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put.
+Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change elsewhere since from does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
 
 <a name="Document.Close"></a>
 ### func (\*Document) Close

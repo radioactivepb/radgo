@@ -46,13 +46,15 @@ func credTarget(service, account string) string {
 
 // splitTarget returns the service of a credential whose target is
 // credTarget(service, user). ok is false for a credential in some other
-// layout (one whose target does not end in ":" + user).
+// layout (one whose target does not end in ":" + user). The user name is
+// matched without regard to case: a CredWriteW that replaces a credential
+// may keep the old target's case while storing the new user name.
 func splitTarget(target, user string) (service string, ok bool) {
-	suffix := ":" + user
-	if !strings.HasSuffix(target, suffix) {
+	n := len(target) - len(user) - 1
+	if n < 0 || target[n] != ':' || !strings.EqualFold(target[n+1:], user) {
 		return "", false
 	}
-	return target[:len(target)-len(suffix)], true
+	return target[:n], true
 }
 
 // enumFilter is the CredEnumerateW filter for a search: the credentials

@@ -590,6 +590,8 @@ type cocoaWindow struct {
 
 	parent    *cocoaWindow // of a popup
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
+	attached  bool         // a child window of owner now
+	modals    int          // attached modal windows this one owns
 	grab      bool
 	dismissed bool
 

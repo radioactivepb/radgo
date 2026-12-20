@@ -51,6 +51,12 @@ func TestCocoaOwnedE2E(t *testing.T) {
 		if dw.SendUint("styleMask")&4 != 0 {
 			t.Error("dialog has a miniaturize button")
 		}
+		zoomOn := func(win darwin.ID) bool {
+			return win.Send("standardWindowButton:", int64(2)).SendBool("isEnabled")
+		}
+		if zoomOn(dw) || zoomOn(ow) {
+			t.Errorf("zoom buttons enabled: dialog %v, owner %v; want both off while modal", zoomOn(dw), zoomOn(ow))
+		}
 		of, df := ow.SendRect("frame"), dw.SendRect("frame")
 		cx, cy := of.Origin.X+of.Size.W/2, of.Origin.Y+of.Size.H/2
 		if dx, dy := df.Origin.X+df.Size.W/2, df.Origin.Y+df.Size.H/2; abs64(dx-cx) > 1 || abs64(dy-cy) > 1 {
@@ -59,6 +65,9 @@ func TestCocoaOwnedE2E(t *testing.T) {
 		d.Hide()
 		if isChild() {
 			t.Error("hidden dialog is still a child window")
+		}
+		if !zoomOn(ow) {
+			t.Error("owner's zoom button still off with the dialog hidden")
 		}
 		d.Show()
 		if !isChild() {

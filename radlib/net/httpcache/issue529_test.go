@@ -47,9 +47,9 @@ func TestIssue529MustRevalidateBeatsStaleExtensions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var hits atomic.Int32
-			now := time.Now()
+			clk := &clock{base: time.Now()}
 			tr := &Transport{
-				Now: func() time.Time { return now },
+				Now: clk.now,
 				Base: rt456(func(req *http.Request) (*http.Response, error) {
 					if hits.Add(1) == 1 {
 						return resp456(req, 200, map[string]string{"Cache-Control": tc.cc, "ETag": `"v1"`}, "balance: 100"), nil
@@ -74,7 +74,7 @@ func TestIssue529MustRevalidateBeatsStaleExtensions(t *testing.T) {
 			if _, body, err := get(); err != nil || body != "balance: 100" {
 				t.Fatalf("first request: %q, %v", body, err)
 			}
-			now = now.Add(10 * time.Second) // stale, inside both windows
+			clk.advance(10 * time.Second) // stale, inside both windows
 			resp, body, err := get()
 			if hits.Load() != 2 {
 				t.Fatalf("%d requests reached the origin before the answer, want 2 (validate first)", hits.Load())
@@ -106,9 +106,12 @@ func TestIssue529StaleExtensionsStillWork(t *testing.T) {
 		{"max-age=1, stale-if-error=600", "radlib; hit; detail=stale-if-error"},
 	} {
 		var hits atomic.Int32
-		now := time.Now()
+		// The stale-while-revalidate case starts a background
+		// revalidation that reads the clock while the loop advances it,
+		// so the clock must be safe for concurrent use.
+		clk := &clock{base: time.Now()}
 		tr := &Transport{
-			Now: func() time.Time { return now },
+			Now: clk.now,
 			Base: rt456(func(req *http.Request) (*http.Response, error) {
 				if hits.Add(1) == 1 {
 					return resp456(req, 200, map[string]string{"Cache-Control": tc.cc, "ETag": `"v1"`}, "balance: 100"), nil
@@ -127,7 +130,7 @@ func TestIssue529StaleExtensionsStillWork(t *testing.T) {
 			if i == 1 && (string(b) != "balance: 100" || resp.Header.Get("Cache-Status") != tc.want) {
 				t.Errorf("%s: got %q (Cache-Status %q), want the stored response (%q)", tc.cc, b, resp.Header.Get("Cache-Status"), tc.want)
 			}
-			now = now.Add(10 * time.Second)
+			clk.advance(10 * time.Second)
 		}
 		tr.Close()
 	}

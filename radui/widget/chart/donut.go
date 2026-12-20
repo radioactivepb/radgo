@@ -59,21 +59,22 @@ type Donut struct {
 	palette *Palette
 	desc    string
 
-	shown   []Slice // after leaving out and folding
-	folded  bool    // the last slice shown is "Other"
-	total   float64 // of the values shown, times scale
-	scale   float64
-	lab     labeler
-	tip     tipContent
-	sp      speaker
-	path    gfx.Path
-	cx, cy  float64 // ring centre and radii, from the last paint
-	ro, ri  float64
-	legend  []placedText
-	swatch  []gfx.Rect
-	hover   int
-	kb      bool
-	painted bool
+	shown       []Slice // after leaving out and folding
+	folded      bool    // the last slice shown is "Other"
+	total       float64 // of the values shown, times scale
+	scale       float64
+	otherScaled float64 // the folded slice's value times scale
+	lab         labeler
+	tip         tipContent
+	sp          speaker
+	path        gfx.Path
+	cx, cy      float64 // ring centre and radii, from the last paint
+	ro, ri      float64
+	legend      []placedText
+	swatch      []gfx.Rect
+	hover       int
+	kb          bool
+	painted     bool
 }
 
 // NewDonut returns a donut of slices, copied.
@@ -160,11 +161,21 @@ func (d *Donut) fold() {
 			keep[i] = true
 		}
 	}
-	other := 0.0
+	// Shares are taken of values scaled by the largest, so that huge
+	// values cannot add up past MaxFloat64.
+	big := 0.0
+	for _, i := range valid {
+		big = max(big, d.slices[i].Value)
+	}
+	d.scale = 1
+	if big > 1e300 {
+		d.scale = 1 / big
+	}
+	other := 0.0 // scaled
 	for _, i := range valid {
 		s := d.slices[i]
 		if d.folded && !keep[i] {
-			other = min(other+s.Value, math.MaxFloat64)
+			other += s.Value * d.scale
 			continue
 		}
 		d.shown = append(d.shown, s)
@@ -174,22 +185,17 @@ func (d *Donut) fold() {
 		if label == "" {
 			label = "Other"
 		}
-		d.shown = append(d.shown, Slice{Label: label, Value: other})
+		// Shown values are in the caller's units; one past MaxFloat64
+		// is shown as MaxFloat64, but its share is kept in otherScaled.
+		d.shown = append(d.shown, Slice{Label: label, Value: min(other/d.scale, math.MaxFloat64)})
 	}
-	// Shares are taken of values scaled by the largest, so that huge
-	// values cannot add up past MaxFloat64.
-	big := 0.0
-	for _, s := range d.slices {
-		if s.Value > 0 && finite(s.Value) {
-			big = max(big, s.Value)
+	d.otherScaled = other
+	for i, s := range d.shown {
+		if d.folded && i == len(d.shown)-1 {
+			d.total += other
+		} else {
+			d.total += s.Value * d.scale
 		}
-	}
-	d.scale = 1
-	if big > 1e300 {
-		d.scale = 1 / big
-	}
-	for _, s := range d.shown {
-		d.total += s.Value * d.scale
 	}
 }
 
@@ -207,20 +213,23 @@ func (d *Donut) colorOf(i int, pal *Palette, muted gfx.Color) gfx.Color {
 	return muted
 }
 
-// valueText is a slice's value as the legend and tooltips show it.
-func (d *Donut) valueText(v float64) string {
+// valueText is slice i's value as the legend and tooltips show it:
+// its share, or its value in SetNumber's format.
+func (d *Donut) valueText(i int) string {
+	return d.formatValue(i, d.num)
+}
+
+// formatValue formats slice i's value with o, or its share as a
+// percent when o is nil.
+func (d *Donut) formatValue(i int, o *number.Options) string {
+	v := d.shown[i].Value
 	tag := "en-US"
 	if r := d.Root(); r != nil {
 		tag = r.Locale().String()
 	}
 	d.lab.setLocale(tag)
-	o := d.num
-	share := false
 	if o == nil {
-		o, share = &donutPercent, true
-	}
-	if share {
-		v = d.share(v)
+		o, v = &donutPercent, d.shareOf(i)
 	}
 	if f := d.lab.customFormatter(o); f != nil {
 		return f.Format(v)
@@ -234,6 +243,14 @@ func (d *Donut) share(v float64) float64 {
 		return 0
 	}
 	return v * d.scale / d.total
+}
+
+// shareOf is slice i's part of the total shown, 0 to 1.
+func (d *Donut) shareOf(i int) float64 {
+	if d.folded && i == len(d.shown)-1 && d.total > 0 {
+		return d.otherScaled / d.total
+	}
+	return d.share(d.shown[i].Value)
 }
 
 // donutPercent is the default value format. Not modified.
@@ -255,7 +272,7 @@ func (d *Donut) layout() {
 	lines := make([]*text.Layout, len(d.shown))
 	lw := 0.0
 	for i, s := range d.shown {
-		lines[i] = f.Layout(s.Label+"  "+d.valueText(s.Value), text.Options{MaxWidth: max(1, sz.W/2), Truncate: true})
+		lines[i] = f.Layout(s.Label+"  "+d.valueText(i), text.Options{MaxWidth: max(1, sz.W/2), Truncate: true})
 		lw = max(lw, lines[i].Width)
 	}
 	legendW := legendSw + 4 + lw
@@ -295,9 +312,9 @@ func (d *Donut) layout() {
 func (d *Donut) sliceAngles(i int) (a0, a1 float64) {
 	acc := 0.0
 	for j := range i {
-		acc += d.share(d.shown[j].Value)
+		acc += d.shareOf(j)
 	}
-	frac := d.share(d.shown[i].Value)
+	frac := d.shareOf(i)
 	a0 = -math.Pi/2 + acc*2*math.Pi
 	a1 = a0 + frac*2*math.Pi
 	if len(d.shown) > 1 {
@@ -389,8 +406,8 @@ func (d *Donut) sliceAt(pos gfx.Point) int {
 		a += 2 * math.Pi
 	}
 	acc := 0.0
-	for i, s := range d.shown {
-		acc += d.share(s.Value) * 2 * math.Pi
+	for i := range d.shown {
+		acc += d.shareOf(i) * 2 * math.Pi
 		if a <= acc {
 			return i
 		}
@@ -436,13 +453,9 @@ func (d *Donut) Event(e widget.Event) bool {
 // sliceText is "Label: value" for slice i, with the share when values
 // are not shown as shares.
 func (d *Donut) sliceText(i int) string {
-	s := d.shown[i]
-	t := s.Label + ": " + d.valueText(s.Value)
+	t := d.shown[i].Label + ": " + d.valueText(i)
 	if d.num != nil {
-		num := d.num
-		d.num = nil
-		t += " (" + d.valueText(s.Value) + ")"
-		d.num = num
+		t += " (" + d.formatValue(i, nil) + ")"
 	}
 	return t
 }

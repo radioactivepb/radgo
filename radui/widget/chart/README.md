@@ -79,6 +79,7 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
 - [type Gauge](<#Gauge>)
   - [func NewGauge\(min, max, value float64\) \*Gauge](<#NewGauge>)
   - [func \(g \*Gauge\) Access\(ac \*widget.AccessContext\)](<#Gauge.Access>)
+  - [func \(g \*Gauge\) Attached\(\)](<#Gauge.Attached>)
   - [func \(g \*Gauge\) BindValue\(v \*widget.Value\[float64\]\) \(unbind func\(\)\)](<#Gauge.BindValue>)
   - [func \(g \*Gauge\) Measure\(c widget.Constraints\) widget.Size](<#Gauge.Measure>)
   - [func \(g \*Gauge\) Paint\(p \*widget.Painter\)](<#Gauge.Paint>)
@@ -757,6 +758,15 @@ func (g *Gauge) Access(ac *widget.AccessContext)
 ```
 
 Access describes the gauge as a progress bar \(widget.Accessible\).
+
+<a name="Gauge.Attached"></a>
+### func \(\*Gauge\) Attached
+
+```go
+func (g *Gauge) Attached()
+```
+
+Attached finishes an ease that was running on a Root the gauge has left \(widget.Attacher\): that Root may no longer draw frames.
 
 <a name="Gauge.BindValue"></a>
 ### func \(\*Gauge\) BindValue

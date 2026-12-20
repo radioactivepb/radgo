@@ -240,3 +240,40 @@ func TestRichReviewS3(t *testing.T) {
 		t.Errorf("edited table lost its reference: %q", md)
 	}
 }
+
+// TestRichReviewS3b pins the second slice 3 review's cases.
+func TestRichReviewS3b(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"> intro\n>\n> ```\n> x\n> ```\n", "> intro\n>\n> ```\n> x\n> ```\n"},
+		{"[![logo](l.png \"Logo\")](https://x \"Home\")\n", "[![logo](l.png \"Logo\")](https://x \"Home\")\n"},
+	} {
+		md, md2 := richRT(t, tc.in)
+		if md != tc.want || md2 != md {
+			t.Errorf("%q: got %q then %q, want %q", tc.in, md, md2, tc.want)
+		}
+	}
+	edit := func(src, at, ins string) string {
+		text, d, _ := richFromMarkdown(src, nil)
+		i := strings.Index(text, at)
+		old := text
+		text = old[:i] + ins + old[i:]
+		d.changed(text, i, i, "", ins, richRun{})
+		return d.markdown(text)
+	}
+	// Indented blocks are not taken for reference definitions.
+	if md := edit("    x := 1\n\n| a |\n|---|\n| b |\n", "| b", "z"); strings.Count(md, "x := 1") != 1 {
+		t.Errorf("indented code repeated: %q", md)
+	}
+	// An unclosed fence in edited source does not take the definitions.
+	if md := edit("[d]: https://x\n\n| a |\n|---|\n", "| a", "```go\n"); strings.Contains(md, "[d]:") {
+		t.Errorf("definition taken into code: %q", md)
+	}
+	// Deleting the first item keeps the list's start.
+	text, d, _ := richFromMarkdown("5. a\n6. b\n", nil)
+	old := text
+	text = old[2:]
+	d.changed(text, 0, 2, old[:2], "", richRun{})
+	if md := d.markdown(text); md != "5. b\n" {
+		t.Errorf("list start after deleting the first item: %q", md)
+	}
+}

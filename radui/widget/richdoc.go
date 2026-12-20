@@ -63,9 +63,10 @@ type ParagraphFormat struct {
 
 	// src groups the paragraphs of one kept-source block.
 	src int
-	// first marks the first paragraph of a code block or quote read
-	// from Markdown, so two in a row stay apart.
-	first bool
+	// first marks the first line of a code block and qfirst the first
+	// paragraph of a quote read from Markdown, so two in a row stay
+	// apart.
+	first, qfirst bool
 	// start is the number an ordered list read from Markdown starts at,
 	// on its first item; 0 means 1.
 	start int
@@ -106,14 +107,15 @@ type richRun struct {
 	link       any          // a link's target, or nil
 	img        *InlineImage // a picture: the text is U+FFFC
 	alt        string       // a picture's alternative text
-	title      string       // a link's or picture's title, from Markdown
+	title      string       // a link's title, from Markdown
+	imgTitle   string       // a picture's title, from Markdown
 	raw        bool         // raw HTML or a footnote reference, written as it is
 }
 
 // same reports whether r and o look and act the same, so they can
 // merge when they touch. Pictures never merge.
 func (r richRun) same(o richRun) bool {
-	return r.f == o.f && r.raw == o.raw && r.img == nil && o.img == nil && linkEq(r.link, o.link) && r.title == o.title
+	return r.f == o.f && r.raw == o.raw && r.img == nil && o.img == nil && linkEq(r.link, o.link) && r.title == o.title && r.imgTitle == o.imgTitle
 }
 
 // plain reports a run that formats nothing.
@@ -214,14 +216,21 @@ func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 	if pa < len(d.paras) {
 		keep := d.paras[pa]
 		if removed > 0 && strings.HasSuffix(del, "\n") && (a == 0 || text[a-1] == '\n') && pa+removed < len(d.paras) {
+			gone := d.paras[pa]
 			keep = d.paras[pa+removed]
+			// It takes over where a list, code block or quote starts.
+			if gone.start > 0 && keep.start == 0 {
+				keep.start = gone.start
+			}
+			keep.first = keep.first || gone.first
+			keep.qfirst = keep.qfirst || gone.qfirst
 		}
 		tail := append([]ParagraphFormat(nil), d.paras[min(len(d.paras), pa+1+removed):]...)
 		d.paras = d.paras[:pa+1]
 		d.paras[pa] = keep
 		for k := 0; k < added; k++ {
 			n := keep
-			n.Checked, n.first, n.start = false, false, 0
+			n.Checked, n.first, n.qfirst, n.start = false, false, false, 0
 			n.Source, n.src = false, 0
 			if keep.Source {
 				n = keep

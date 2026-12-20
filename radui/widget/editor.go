@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -666,6 +667,24 @@ func (ed *editor) vertical(dir int, extend bool) {
 	x, top, bottom := l.Caret(ed.toDisplay(ed.caret))
 	if !ed.hasPrefer {
 		ed.preferX, ed.hasPrefer = x, true
+	}
+	if ed.rich != nil {
+		// Rich paragraphs have space between them, where a probe just
+		// above or below the line would land in the same paragraph:
+		// step to the next line by its index instead.
+		lines := l.Lines()
+		cur := l.lineAt(ed.toDisplay(ed.caret))
+		k := sort.Search(len(lines), func(k int) bool { return lines[k].Start > cur.Start }) - 1
+		k += dir
+		switch {
+		case k < 0:
+			ed.moveKeep(0, extend)
+		case k >= len(lines):
+			ed.moveKeep(len(ed.text), extend)
+		default:
+			ed.moveKeep(ed.fromDisplay(l.Index(ed.preferX, lines[k].Y)), extend)
+		}
+		return
 	}
 	var y float64
 	if dir < 0 {

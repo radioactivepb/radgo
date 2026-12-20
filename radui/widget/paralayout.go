@@ -147,6 +147,47 @@ type richPara struct {
 	indent, above float64
 }
 
+// richKey encodes a rich paragraph for the cache, apart from every
+// plain and styled key (see paraKey): "\x00r", then the indent, then
+// the key and the text, each after its length.
+func richKey(para string, rp *richPara) string {
+	b := make([]byte, 0, len(para)+len(rp.key)+32)
+	b = append(b, 0, 'r')
+	b = strconv.AppendFloat(b, rp.indent, 'g', -1, 64)
+	b = append(b, ',')
+	b = strconv.AppendInt(b, int64(len(rp.key)), 10)
+	b = append(b, ':')
+	b = append(b, rp.key...)
+	b = strconv.AppendInt(b, int64(len(para)), 10)
+	b = append(b, ':')
+	b = append(b, para...)
+	return string(b)
+}
+
+// richSpans returns spans to lay paragraph para out with: the hook's,
+// when their text is para's (an inline box's span holding U+FFFC) and
+// one of them has a face, so lines have a height; otherwise para in the
+// base face f, so offsets always match the editor's text.
+func richSpans(para string, spans []text.Span, f *text.Face) []text.Span {
+	n, faced := 0, false
+	for _, sp := range spans {
+		if n+len(sp.Text) > len(para) || para[n:n+len(sp.Text)] != sp.Text ||
+			sp.Style.Inline != nil && sp.Text != text.ObjectReplacement {
+			return []text.Span{{Text: para, Style: text.Style{Face: f}}}
+		}
+		n += len(sp.Text)
+		faced = faced || sp.Style.Face != nil
+	}
+	if n != len(para) || len(spans) == 0 {
+		return []text.Span{{Text: para, Style: text.Style{Face: f}}}
+	}
+	if !faced {
+		spans = append([]text.Span(nil), spans...)
+		spans[0].Style.Face = f
+	}
+	return spans
+}
+
 // layout lays s out, reusing cached paragraphs. Cached layouts are
 // dropped when the face or options change, and paragraphs not in s are
 // forgotten. st, if not nil, styles the paragraphs.
@@ -177,7 +218,7 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 		}
 		key := paraKey(para, styles)
 		if rp != nil {
-			key = "\x01" + strconv.FormatFloat(rp.indent, 'g', -1, 64) + "\x00" + rp.key + "\x00" + para
+			key = richKey(para, rp)
 		}
 		e, ok := next[key]
 		if !ok {
@@ -191,7 +232,7 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 					if po.MaxWidth > 0 {
 						po.MaxWidth = max(1, po.MaxWidth-rp.indent)
 					}
-					e.rich = text.LayoutRich(rp.spans, po)
+					e.rich = text.LayoutRich(richSpans(para, rp.spans, f), po)
 					e.lay = e.rich.Layout
 				} else if len(styles) > 0 {
 					spans, marks := styledSpans(para, styles, f, st.faceFor)

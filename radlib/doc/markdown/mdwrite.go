@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -21,6 +22,72 @@ func writeMarkdown(doc *Node, syn *Options, maxBytes int) ([]byte, error) {
 	return w.buf, nil
 }
 
+// writeAll writes any tree Parse can make (RenderMarkdown): it keeps
+// list markers, writes soft breaks, footnotes and setext headings, and
+// never changes doc.
+func writeAll(doc *Node, syn *Options) ([]byte, error) {
+	w := &mdWriter{syn: *syn, max: -1, full: true, marks: map[*Node]listMarks{}}
+	if !syn.Footnotes {
+		// Without the extension, the footnote definitions are written
+		// at the end, wherever they stand.
+		w.notes = []*Node{}
+		var all []*Node
+		numbered := false
+		doc.Walk(func(n *Node, entering bool) bool {
+			if entering && n.Kind == FootnoteDefinition {
+				all = append(all, n)
+				numbered = numbered || n.Index > 0
+			}
+			return true
+		})
+		// Parse numbers the referenced definitions (Index) and leaves
+		// a second one with the same label unnumbered: list those in
+		// Index order. A tree built in code without numbers keeps its
+		// order.
+		w.noteNum = map[string]int{}
+		for _, d := range all {
+			if numbered && d.Index == 0 {
+				continue
+			}
+			if _, dup := w.noteNum[d.Label]; dup {
+				continue
+			}
+			w.notes = append(w.notes, d)
+			w.noteNum[d.Label] = 0
+		}
+		if numbered {
+			sort.SliceStable(w.notes, func(i, j int) bool { return w.notes[i].Index < w.notes[j].Index })
+		}
+		for i, d := range w.notes {
+			w.noteNum[d.Label] = i + 1
+		}
+	}
+	w.blocks(doc, false)
+	if len(w.notes) > 0 && w.err == nil {
+		// The definitions, in order, as an ordered list after a
+		// thematic break (which also keeps the list apart from one
+		// before it).
+		if len(w.buf) > 0 {
+			w.blank()
+		}
+		w.line("___")
+		for i, d := range w.notes {
+			w.blank()
+			marker := strconv.Itoa(i+1) + "."
+			w.push(marker+" ", strings.Repeat(" ", len(marker)+1))
+			if !hasBlocks(w, d) {
+				w.line("")
+			}
+			w.blocks(d, false)
+			w.pop()
+		}
+	}
+	if w.err != nil {
+		return nil, w.err
+	}
+	return w.buf, nil
+}
+
 type mdWriter struct {
 	buf    []byte
 	syn    Options
@@ -30,7 +97,23 @@ type mdWriter struct {
 	// lead is written after the prefix of the next line: a task item's
 	// "[ ] ".
 	lead string
+	// closeQuote is set while writing a block that another follows
+	// with no blank line between them (a tight list item).
+	closeQuote bool
+	// full is set for RenderMarkdown: every node kind Parse makes, list
+	// markers kept, the tree left unchanged.
+	full bool
+	// notes, when not nil, holds the footnote definitions written at
+	// the end (Footnotes off), and noteNum their numbers by label.
+	notes   []*Node
+	noteNum map[string]int
+	// marks holds the markers chosen for each list written (full mode,
+	// where the tree's ListData is not changed).
+	marks map[*Node]listMarks
 }
+
+// listMarks is the bullet character and delimiter a list is written with.
+type listMarks struct{ bullet, delim byte }
 
 // prefixEntry is a container's line prefix: first for its first line
 // (a list marker), rest for the others.
@@ -84,10 +167,16 @@ func (w *mdWriter) pop() { w.prefix = w.prefix[:len(w.prefix)-1] }
 // blocks writes the children of n, with a blank line between them
 // unless tight.
 func (w *mdWriter) blocks(n *Node, tight bool) {
+	wrote := false
 	for b := n.FirstChild; b != nil && w.err == nil; b = b.Next {
-		if b.Prev != nil && !tight {
+		if w.notes != nil && b.Kind == FootnoteDefinition {
+			continue // written at the end (writeAll)
+		}
+		if wrote && !tight {
 			w.blank()
 		}
+		wrote = true
+		w.closeQuote = tight && b.Next != nil
 		w.block(b)
 	}
 }
@@ -99,29 +188,105 @@ func (w *mdWriter) block(b *Node) {
 			w.line(l)
 		}
 	case Heading:
+		if w.full && b.Level <= 2 && hasBreak(b) {
+			// Only a setext heading spans lines.
+			for _, l := range strings.Split(w.inlines(b, false), "\n") {
+				w.line(l)
+			}
+			w.line(map[int]string{1: "===", 2: "---"}[b.Level])
+			return
+		}
 		s := strings.Repeat("#", b.Level)
 		if c := w.inlines(b, false); c != "" {
 			s += " " + escapeClosingHashes(c)
 		}
 		w.line(s)
 	case ThematicBreak:
-		w.line("***")
+		if w.full {
+			// "* ***" in a "*" item would be a thematic break alone.
+			w.line("___")
+		} else {
+			w.line("***")
+		}
 	case CodeBlock:
 		w.codeBlock(b)
 	case HTMLBlock:
-		w.line(b.Literal)
-	case BlockQuote:
-		w.push("> ", "> ")
-		if b.FirstChild == nil {
+		if !w.full {
+			w.line(b.Literal)
+			return
+		}
+		for _, l := range strings.Split(strings.TrimSuffix(b.Literal, "\n"), "\n") {
+			w.line(l)
+		}
+	case FootnoteDefinition:
+		w.push("[^"+b.Label+"]: ", "    ")
+		if !hasBlocks(w, b) {
 			w.line("")
 		}
 		w.blocks(b, false)
 		w.pop()
+	case BlockQuote:
+		closeQuote := w.full && w.closeQuote
+		w.push("> ", "> ")
+		if !hasBlocks(w, b) {
+			w.line("")
+		}
+		w.blocks(b, false)
+		if closeQuote {
+			// A blank quote line ends the quote's paragraph, so the
+			// block after it is not read as a lazy continuation.
+			w.line("")
+		}
+		w.pop()
 	case List:
 		w.list(b)
 	case Table:
+		if w.full && !w.syn.Tables {
+			w.rawHTML(b)
+			return
+		}
 		w.table(b)
 	}
+}
+
+// rawHTML writes block b as an HTML block, for a node the syntax has no
+// form for.
+func (w *mdWriter) rawHTML(b *Node) {
+	r := &htmlRenderer{opt: w.syn}
+	r.render(b)
+	w.htmlLines(r.buf.String())
+}
+
+// htmlLines writes HTML, a table RenderHTML wrote, as the lines of an
+// HTML block. Table cells hold no line endings, so it has no blank line
+// that would end the block.
+func (w *mdWriter) htmlLines(h string) {
+	for _, l := range strings.Split(strings.TrimRight(h, "\n"), "\n") {
+		w.line(l)
+	}
+}
+
+// hasBlocks reports whether container n has a block w writes where it
+// stands (not a footnote definition moved to the end).
+func hasBlocks(w *mdWriter, n *Node) bool {
+	for c := n.FirstChild; c != nil; c = c.Next {
+		if w.notes == nil || c.Kind != FootnoteDefinition {
+			return true
+		}
+	}
+	return false
+}
+
+// hasBreak reports whether heading h has a soft or hard line break.
+func hasBreak(h *Node) bool {
+	found := false
+	h.Walk(func(n *Node, entering bool) bool {
+		if n.Kind == SoftBreak || n.Kind == LineBreak {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // escapeClosingHashes escapes a run of "#" ending heading content that
@@ -144,7 +309,15 @@ func (w *mdWriter) codeBlock(b *Node) {
 	}
 	n := max(3, longestRun(b.Literal, ch)+1)
 	fence := strings.Repeat(string(ch), n)
-	w.line(fence + escapeInfo(b.Info))
+	info := escapeInfo(b.Info)
+	if w.full {
+		info = refEdges(info)
+		if info != "" && info[0] == ch {
+			// "~~~~x" would be a longer fence.
+			info = `\` + info
+		}
+	}
+	w.line(fence + info)
 	lit := strings.TrimSuffix(b.Literal, "\n")
 	if b.Literal != "" {
 		for _, l := range strings.Split(lit, "\n") {
@@ -167,6 +340,20 @@ func escapeInfo(s string) string {
 	return sb.String()
 }
 
+// refEdges writes white space at the start and end of s, which an info
+// string would lose, and line endings, as character references.
+func refEdges(s string) string {
+	s = strings.NewReplacer("\n", "&#10;", "\r", "&#13;").Replace(s)
+	lead, trail := "", ""
+	if s != "" && (s[0] == ' ' || s[0] == '\t') {
+		lead, s = wsRef(s[0]), s[1:]
+	}
+	if s != "" && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
+		trail, s = wsRef(s[len(s)-1]), s[:len(s)-1]
+	}
+	return lead + s + trail
+}
+
 func longestRun(s string, c byte) int {
 	best, cur := 0, 0
 	for i := 0; i < len(s); i++ {
@@ -181,6 +368,10 @@ func longestRun(s string, c byte) int {
 }
 
 func (w *mdWriter) list(l *Node) {
+	if w.full {
+		w.fullList(l)
+		return
+	}
 	ld := l.List
 	// A list right after another of the same type takes the other
 	// marker, so the two do not join.
@@ -203,6 +394,40 @@ func (w *mdWriter) list(l *Node) {
 	} else {
 		ld.BulletChar = 0
 	}
+	w.items(l, bullet, delim)
+}
+
+// fullList picks list l's markers in full mode: its own, unless they
+// would join it to the list before it or, as the first block of an
+// item, make a thematic break with the item's marker.
+func (w *mdWriter) fullList(l *Node) {
+	ld := l.List
+	bullet, delim := ld.BulletChar, ld.Delimiter
+	if bullet != '-' && bullet != '+' && bullet != '*' {
+		bullet = '-'
+	}
+	if delim != '.' && delim != ')' {
+		delim = '.'
+	}
+	var avoid listMarks
+	if p := l.Prev; p != nil && p.Kind == List && p.List.Ordered == ld.Ordered {
+		avoid = w.marks[p]
+	} else if p := l.Parent; l.Prev == nil && p != nil && p.Kind == Item && p.Parent != nil {
+		avoid = w.marks[p.Parent]
+	}
+	if bullet == avoid.bullet {
+		bullet = map[byte]byte{'-': '+', '+': '*', '*': '-'}[bullet]
+	}
+	if ld.Ordered && delim == avoid.delim && l.Prev != nil {
+		delim = map[byte]byte{'.': ')', ')': '.'}[delim]
+	}
+	w.marks[l] = listMarks{bullet, delim}
+	w.items(l, bullet, delim)
+}
+
+// items writes the items of list l with the given markers.
+func (w *mdWriter) items(l *Node, bullet, delim byte) {
+	ld := l.List
 	num := ld.Start
 	for it := l.FirstChild; it != nil && w.err == nil; it = it.Next {
 		if it.Prev != nil && !ld.Tight {
@@ -216,14 +441,19 @@ func (w *mdWriter) list(l *Node) {
 			}
 		}
 		w.push(marker+" ", strings.Repeat(" ", len(marker)+1))
-		if it.Task {
+		if it.Task && w.full && !w.syn.TaskLists {
+			w.lead = `<input type="checkbox" disabled="" /> `
+			if it.Checked {
+				w.lead = `<input type="checkbox" checked="" disabled="" /> `
+			}
+		} else if it.Task {
 			if it.Checked {
 				w.lead = "[x] "
 			} else {
 				w.lead = "[ ] "
 			}
 		}
-		if it.FirstChild == nil {
+		if !hasBlocks(w, it) {
 			w.line("")
 		}
 		w.blocks(it, ld.Tight)
@@ -275,21 +505,101 @@ type inlineWriter struct {
 	paragraph bool // writing a paragraph
 	table     bool // in a table cell: escape every "|"
 	linkOpen  bool // the next character follows a link's "[": escape "^"
+	// wsStart is set (full mode) while the next character starts a
+	// line, heading or cell, where a space or tab would be dropped.
+	wsStart bool
+	// oneLine is set for an ATX heading or a table cell: a soft break
+	// is written as a space.
+	oneLine bool
+	// fellBack is set when emphasis was written as raw HTML.
+	fellBack bool
+	// edge marks Text nodes at the edge of emphasis (markEdge).
+	edge map[*Node]int
+	// reuse lets emphasis use a delimiter character open emphasis or
+	// the previous sibling uses; underFirst tries "_" before "*".
+	reuse, underFirst bool
+}
+
+// lineEnd reports whether the content after inline c ends a line, a
+// heading or a cell, where trailing spaces would be dropped (or read
+// as a hard break).
+func lineEnd(c *Node) bool {
+	if x := nextReal(c); x != nil {
+		return x.Kind == SoftBreak || x.Kind == LineBreak
+	}
+	return c.Parent != nil && c.Parent.Kind.IsBlock()
 }
 
 // inlines renders the inline children of n. Lines are separated by
 // "\n"; a line break is written as a backslash ending the line.
 func (w *mdWriter) inlines(n *Node, table bool) string {
-	iw := &inlineWriter{w: w, lineStart: n.Kind == Paragraph, paragraph: n.Kind == Paragraph, table: table}
+	start := n.Kind == Paragraph || w.full && n.Kind == Heading && n.Level <= 2 && hasBreak(n)
+	iw := &inlineWriter{w: w, lineStart: start, paragraph: n.Kind == Paragraph, table: table, wsStart: w.full}
+	iw.oneLine = table || n.Kind == Heading && !start
 	iw.children(n, 0)
-	return iw.sb.String()
+	out := iw.sb.String()
+	if w.full && iw.fellBack && !table && (n.Kind == Paragraph || n.Kind == Heading && !start) {
+		// Emphasis was written as HTML because no delimiter character
+		// was free. Markdown can often still delimit it with a
+		// character already in use (CommonMark's rule of 3): try that,
+		// and keep it if it parses back to the same inlines.
+		for _, under := range []bool{false, true} {
+			bold := &inlineWriter{w: w, lineStart: start, paragraph: iw.paragraph, wsStart: true, oneLine: iw.oneLine, reuse: true, underFirst: under}
+			bold.children(n, 0)
+			try := bold.sb.String()
+			src := try
+			if n.Kind == Heading {
+				src = "# " + escapeClosingHashes(try)
+			}
+			syn := w.syn
+			syn.MaxNodes = -1
+			if back := Parse([]byte(src), &syn).FirstChild; back != nil && back.Next == nil &&
+				(back.Kind == Paragraph) == (n.Kind == Paragraph) && sameInlines(back, n) {
+				out = try
+				break
+			}
+		}
+	}
+	return out
+}
+
+// sameInlines reports whether the inline content of a and b is the
+// same for RenderMarkdown's promise: kinds, text (adjacent Text nodes
+// merged), destinations, titles and labels.
+func sameInlines(a, b *Node) bool {
+	x, y := a.FirstChild, b.FirstChild
+	for x != nil && y != nil {
+		if x.Kind != y.Kind {
+			return false
+		}
+		if x.Kind == Text {
+			var sx, sy strings.Builder
+			for ; x.Next != nil && x.Next.Kind == Text; x = x.Next {
+				sx.WriteString(x.Literal)
+			}
+			for ; y.Next != nil && y.Next.Kind == Text; y = y.Next {
+				sy.WriteString(y.Literal)
+			}
+			sx.WriteString(x.Literal)
+			sy.WriteString(y.Literal)
+			if sx.String() != sy.String() {
+				return false
+			}
+		} else if x.Literal != y.Literal || x.Destination != y.Destination || x.Title != y.Title ||
+			x.Label != y.Label || !sameInlines(x, y) {
+			return false
+		}
+		x, y = x.Next, y.Next
+	}
+	return x == nil && y == nil
 }
 
 // Delimiter characters in use by open emphasis, as a bit set.
 const (
-	delimStar  = 1 << iota // *
-	delimUnder             // _
-	delimTilde             // ~
+	delimStar   = 1 << iota // *
+	delimUnder              // _
+	delimTilde              // ~~
+	delimTilde1             // ~ (full mode only)
 )
 
 // children renders the children of n. open holds the delimiter
@@ -297,29 +607,197 @@ const (
 func (iw *inlineWriter) children(n *Node, open int) {
 	prevClose := 0 // delimiter character the previous sibling ended with
 	for c := n.FirstChild; c != nil; c = c.Next {
+		if c.Kind == Text && c.Literal == "" {
+			// Parse leaves empty Text nodes; they write nothing and must
+			// not change the delimiters chosen around them.
+			continue
+		}
 		used := 0
 		if c.Kind != Text {
 			iw.linkOpen = false
 		}
 		switch c.Kind {
 		case Text:
-			iw.text(c.Literal, c.Next != nil)
+			if iw.w.full {
+				if p := prevReal(c); p != nil && p.Kind == FootnoteReference && c.Literal[0] == ':' {
+					// "[^1]:" at a line's start is a definition.
+					iw.sb.WriteByte('\\')
+				}
+				iw.fullText(c)
+			} else {
+				iw.text(c.Literal, c.Next != nil)
+			}
 		case LineBreak:
+			if iw.oneLine && iw.w.full {
+				iw.sb.WriteByte(' ')
+				break
+			}
 			iw.sb.WriteString("\\\n")
 			iw.lineStart = true
+			iw.wsStart = iw.w.full
+			if iw.w.full {
+				prevClose = 0
+			}
+			continue
+		case SoftBreak:
+			iw.softBreak()
+			prevClose = 0
 			continue
 		case Code:
 			iw.code(c.Literal)
 		case HTMLInline:
-			iw.sb.WriteString(c.Literal)
-		case Emph, Strong, Strikethrough:
+			if iw.w.full && iw.lineStart && iw.sb.Len() > 0 && opensHTMLBlock(c.Literal) {
+				// Indented by four, a continuation line cannot start
+				// an HTML block.
+				iw.sb.WriteString("    ")
+			}
+			if iw.w.full {
+				iw.sb.WriteString(iw.cellPipes(c.Literal))
+			} else {
+				iw.sb.WriteString(c.Literal)
+			}
+		case FootnoteReference:
+			if iw.w.syn.Footnotes {
+				iw.sb.WriteString(iw.cellPipes("[^" + c.Label + "]"))
+			} else {
+				// The number of the note in the list at the end.
+				var b bytes.Buffer
+				if n := iw.w.noteNum[c.Label]; n > 0 {
+					b.WriteString(strconv.Itoa(n))
+				} else {
+					escapeHTML(&b, c.Label)
+				}
+				iw.sb.WriteString("<sup>" + iw.cellPipes(b.String()) + "</sup>")
+			}
+		case Strikethrough:
+			if iw.w.full && !iw.w.syn.Strikethrough {
+				iw.sb.WriteString("<del>")
+				iw.wsStart = false
+				iw.children(c, open)
+				iw.sb.WriteString("</del>")
+				break
+			}
+			used = iw.emphasis(c, open, prevClose)
+		case Emph, Strong:
 			used = iw.emphasis(c, open, prevClose)
 		case Link, Image:
 			iw.link(c)
 		}
 		iw.lineStart = false
+		iw.wsStart = false
 		prevClose = used
 	}
+}
+
+// softBreak ends the line; the next line continues the paragraph.
+func (iw *inlineWriter) softBreak() {
+	if iw.oneLine {
+		// An ATX heading or a table cell is one line.
+		iw.sb.WriteByte(' ')
+		return
+	}
+	if iw.lineStart {
+		// An empty line would end the paragraph: a soft break at the
+		// start of a line has no Markdown form and is dropped.
+		return
+	}
+	iw.sb.WriteByte('\n')
+	iw.lineStart = true
+	iw.wsStart = true
+}
+
+// fullText writes Text c in full mode: a space or tab that would be
+// dropped at a line's start or end is written as a character reference,
+// as are line endings (text() writes them so).
+func (iw *inlineWriter) fullText(c *Node) {
+	s := c.Literal
+	if s == "" {
+		return
+	}
+	edge := iw.edge[c]
+	if r, size := utf8.DecodeRuneInString(s); edge&1 != 0 && runeClass(r) == classSpace {
+		iw.sb.WriteString("&#" + strconv.Itoa(int(r)) + ";")
+		s = s[size:]
+		iw.lineStart = false
+	} else if iw.wsStart && (s[0] == ' ' || s[0] == '\t') {
+		iw.sb.WriteString(wsRef(s[0]))
+		s = s[1:]
+		iw.lineStart = false
+	}
+	iw.wsStart = false
+	var tail string
+	if r, size := utf8.DecodeLastRuneInString(s); s != "" && edge&2 != 0 && runeClass(r) == classSpace {
+		tail = "&#" + strconv.Itoa(int(r)) + ";"
+		s = s[:len(s)-size]
+	} else if lineEnd(c) && s != "" && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
+		tail = wsRef(s[len(s)-1])
+		s = s[:len(s)-1]
+	}
+	iw.text(s, tail != "" || c.Next != nil)
+	iw.sb.WriteString(tail)
+}
+
+// markEdge records that Text t starts (bit 1) or ends (bit 2) the
+// content of emphasis, where white space is written as a reference.
+func (iw *inlineWriter) markEdge(t *Node, bit int) {
+	if iw.edge == nil {
+		iw.edge = map[*Node]int{}
+	}
+	iw.edge[t] |= bit
+}
+
+func wsRef(c byte) string {
+	if c == '\t' {
+		return "&#9;"
+	}
+	return "&#32;"
+}
+
+// opensHTMLBlock reports whether a line starting with s could start an
+// HTML block that interrupts a paragraph (types 1 to 6).
+func opensHTMLBlock(s string) bool {
+	for t := 1; t <= 6; t++ {
+		if htmlBlockOpen[t].MatchString(s) || htmlBlockOpen[t].MatchString(s+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// empty reports an empty Text node, which writes nothing.
+func empty(n *Node) bool { return n.Kind == Text && n.Literal == "" }
+
+// prevReal, nextReal, firstReal and lastReal skip empty Text nodes.
+func prevReal(n *Node) *Node {
+	p := n.Prev
+	for p != nil && empty(p) {
+		p = p.Prev
+	}
+	return p
+}
+
+func nextReal(n *Node) *Node {
+	x := n.Next
+	for x != nil && empty(x) {
+		x = x.Next
+	}
+	return x
+}
+
+func firstReal(n *Node) *Node {
+	c := n.FirstChild
+	for c != nil && empty(c) {
+		c = c.Next
+	}
+	return c
+}
+
+func lastReal(n *Node) *Node {
+	c := n.LastChild
+	for c != nil && empty(c) {
+		c = c.Prev
+	}
+	return c
 }
 
 // Character classes for CommonMark's flanking rules.
@@ -391,31 +869,59 @@ func rightFlanking(before, after int) bool {
 // when there is none. It returns the character used (0 for HTML).
 func (iw *inlineWriter) emphasis(n *Node, open, prevClose int) int {
 	before, after := outside(n), outside(n)
-	if n.Prev != nil {
-		before = lastClass(n.Prev)
+	if p := prevReal(n); p != nil {
+		before = lastClass(p)
 	}
-	if n.Next != nil {
-		after = firstClass(n.Next)
+	if x := nextReal(n); x != nil {
+		after = firstClass(x)
 	}
-	first, last := firstClass(n.FirstChild), lastClass(n.LastChild)
+	first, last := firstClass(firstReal(n)), lastClass(lastReal(n))
+	if iw.w.full {
+		// White space at the edge of the content is written as a
+		// character reference, which reads as punctuation here.
+		if fr := firstReal(n); fr.Kind == Text && first == classSpace {
+			iw.markEdge(fr, 1)
+			first = classPunct
+		}
+		if lr := lastReal(n); lr.Kind == Text && last == classSpace {
+			iw.markEdge(lr, 2)
+			last = classPunct
+		}
+	}
 	openL, openR := leftFlanking(before, first), rightFlanking(before, first)
 	closeL, closeR := leftFlanking(last, after), rightFlanking(last, after)
 	cands := []int{delimStar, delimUnder}
+	if iw.underFirst {
+		cands = []int{delimUnder, delimStar}
+	}
 	if n.Kind == Strikethrough {
 		cands = []int{delimTilde}
+		if iw.w.full {
+			// "~x~" works too. Tilde runs of different lengths next to
+			// each other join into one run that matches neither, and
+			// at a line's start three tildes open a code fence.
+			cands = []int{delimTilde, delimTilde1}
+			fr, lr := firstReal(n), lastReal(n)
+			if prevClose&(delimTilde|delimTilde1) != 0 || fr.Kind == Strikethrough || lr.Kind == Strikethrough {
+				cands = nil
+			}
+		}
 	}
 	for _, d := range cands {
-		if (open|prevClose)&d != 0 {
+		if (open|prevClose)&d != 0 && !iw.reuse {
 			continue
 		}
-		ok := openL && closeR
+		// In reuse mode the caller checks the result by parsing it,
+		// so a run such as "***" that the flanking model here does not
+		// cover may be tried.
+		ok := openL && closeR || iw.reuse && d == delimStar
 		if d == delimUnder {
 			ok = ok && (!openR || before == classPunct) && (!closeL || after == classPunct)
 		}
 		if !ok {
 			continue
 		}
-		del := map[int]string{delimStar: "*", delimUnder: "_", delimTilde: "~~"}[d]
+		del := map[int]string{delimStar: "*", delimUnder: "_", delimTilde: "~~", delimTilde1: "~"}[d]
 		if n.Kind == Strong {
 			del += del
 		}
@@ -425,6 +931,7 @@ func (iw *inlineWriter) emphasis(n *Node, open, prevClose int) int {
 		iw.sb.WriteString(del)
 		return d
 	}
+	iw.fellBack = true
 	tag := map[Kind]string{Emph: "em", Strong: "strong", Strikethrough: "del"}[n.Kind]
 	iw.sb.WriteString("<" + tag + ">")
 	iw.lineStart = false
@@ -437,6 +944,11 @@ func (iw *inlineWriter) emphasis(n *Node, open, prevClose int) int {
 func (iw *inlineWriter) code(lit string) {
 	if iw.table {
 		lit = strings.ReplaceAll(lit, "|", `\|`)
+	}
+	if iw.w.full {
+		// A line ending inside a code span reads as a space, and the
+		// next line could start a block.
+		lit = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(lit)
 	}
 	fence := strings.Repeat("`", longestRun(lit, '`')+1)
 	pad := lit[0] == '`' || lit[len(lit)-1] == '`' ||
@@ -454,6 +966,14 @@ func (iw *inlineWriter) code(lit string) {
 
 // link writes a Link or an Image.
 func (iw *inlineWriter) link(n *Node) {
+	if iw.w.full {
+		if a := autolinkForm(n); a != "" {
+			// A table cell turns "\|" back into "|" before its inlines
+			// are read.
+			iw.sb.WriteString(iw.cellPipes(a))
+			return
+		}
+	}
 	if n.Kind == Image {
 		iw.sb.WriteByte('!')
 	}
@@ -495,6 +1015,40 @@ func (iw *inlineWriter) link(n *Node) {
 	iw.sb.WriteByte(')')
 }
 
+// cellPipes escapes "|" in s inside a table cell, where it would end
+// the cell; the table reads "\|" as "|" before parsing the cell.
+func (iw *inlineWriter) cellPipes(s string) string {
+	if !iw.table {
+		return s
+	}
+	return strings.ReplaceAll(s, "|", `\|`)
+}
+
+// autolinkForm returns link n written as an autolink ("<https://x>",
+// "<a@b.c>"), or "" when it has none: it needs no title and its text
+// must be its destination (without "mailto:" for an e-mail address).
+func autolinkForm(n *Node) string {
+	if n.Kind != Link || n.Title != "" {
+		return ""
+	}
+	c := firstReal(n)
+	if c == nil || c.Kind != Text || nextReal(c) != nil {
+		return ""
+	}
+	form := "<" + c.Literal + ">"
+	switch n.Destination {
+	case c.Literal:
+		if reAutolink.FindString(form) == form {
+			return form
+		}
+	case "mailto:" + c.Literal:
+		if m := reEmailAuto.FindString(form); m == form {
+			return form
+		}
+	}
+	return ""
+}
+
 // dest writes a link destination, in angle brackets when it has spaces
 // or control characters.
 func (iw *inlineWriter) dest(d string) {
@@ -519,6 +1073,11 @@ func (iw *inlineWriter) dest(d string) {
 func (iw *inlineWriter) escapeAttr(s, special string) {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
+		if iw.w.full && (c == '\n' || c == '\r') {
+			// A line ending would let the next line start a block.
+			iw.sb.WriteString(map[byte]string{'\n': "&#10;", '\r': "&#13;"}[c])
+			continue
+		}
 		if strings.IndexByte(special, c) >= 0 || c == '|' && iw.table || c == '&' && entityAt(s[i:]) {
 			iw.sb.WriteByte('\\')
 		}
@@ -629,6 +1188,15 @@ func (iw *inlineWriter) text(s string, more bool) {
 			esc = syn.Strikethrough
 		case '|':
 			esc = iw.table
+		case '"', '\'':
+			esc = syn.Smart && iw.w.full
+		case '-', '.':
+			esc = syn.Smart && iw.w.full && (i+1 < len(s) && s[i+1] == c || i > 0 && s[i-1] == c)
+		case '\r', '\n':
+			if iw.w.full {
+				b.WriteString(map[byte]string{'\n': "&#10;", '\r': "&#13;"}[c])
+				continue
+			}
 		}
 		if esc {
 			b.WriteByte('\\')

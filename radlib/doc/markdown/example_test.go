@@ -137,3 +137,20 @@ func ExampleFromHTMLOptions() {
 	// Output:
 	// H<sub>2</sub>O is <del>not</del> water
 }
+
+func ExampleRenderMarkdown() {
+	// Build or change a tree, then write it back as Markdown.
+	doc := markdown.Parse([]byte("Title\n=====\n\n* one\n* two\n\n[link][r]\n\n[r]: https://example.com\n"), nil)
+	item := doc.FirstChild.Next.FirstChild
+	item.FirstChild.FirstChild.Literal = "first"
+	if err := markdown.RenderMarkdown(os.Stdout, doc, nil); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// # Title
+	//
+	// * first
+	// * two
+	//
+	// [link](https://example.com)
+}

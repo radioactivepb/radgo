@@ -1,0 +1,99 @@
+// Package service runs a program as a background service under the
+// platform's service manager, and installs, removes, starts, stops and
+// queries services.
+//
+// It has two sides. The run side is used inside the service process: Run
+// gives the program a context that is cancelled when the manager asks it
+// to stop, and a Notifier to report readiness, status text, watchdog pings
+// and longer start or stop times. NewLogHandler returns a slog.Handler that
+// writes to the manager's log. The manage side (Install, Uninstall, Start,
+// Stop, Query) writes and drives service definitions.
+//
+// Use sys/autostart instead to open an interactive program once at login:
+// it has no supervision, restart, stop or status. On macOS both write to
+// ~/Library/LaunchAgents, so give the service its own name, such as the
+// app ID plus a suffix ("org.example.Sync.agent").
+//
+// # Run side
+//
+//	func main() {
+//		err := service.Run(func(ctx context.Context, n *service.Notifier) error {
+//			slog.SetDefault(slog.New(service.NewLogHandler("org.example.SyncD", nil)))
+//			return serve(ctx) // returns when ctx is cancelled
+//		}, nil)
+//		if err != nil {
+//			os.Exit(1)
+//		}
+//	}
+//
+// Run also works when the program is started by hand: Ctrl+C then cancels
+// the context, so one binary serves both.
+//
+// # Manage side
+//
+//	err := service.Install(ctx, service.Config{
+//		Name:        "org.example.SyncD",
+//		Description: "Keeps Example folders in sync",
+//		Args:        []string{"--service"},
+//	})
+//	err = service.Start(ctx, service.User, "org.example.SyncD")
+//	info, err := service.Query(ctx, service.User, "org.example.SyncD")
+//	err = service.Uninstall(ctx, service.User, "org.example.SyncD")
+//
+// The package never asks for rights it does not have. It never prompts,
+// never runs pkexec, sudo or UAC, and never asks polkit for interactive
+// authorization. A call that needs root or an administrator returns
+// ErrNeedsElevation. Getting the rights is the job of a separate helper
+// process (see sys/elevate when it exists); that helper should build the
+// Config from constants in the program, not from data it was sent.
+//
+// It only overwrites or removes a service definition that carries its own
+// marker (a comment line in a systemd unit, an XML comment in a launchd
+// plist, a registry value under the Windows service key). Any other
+// definition with the same name makes Install return ErrExists.
+//
+// # System scope safety rules
+//
+// A System service runs as root or LocalSystem from boot. Install checks:
+//
+//   - Exec[0] is an absolute path and is never looked up in PATH.
+//   - Linux and macOS: the program file and every folder above it are
+//     owned by root and cannot be written by group or others (macOS also
+//     allows the admin group). Otherwise ErrUnsafeExec.
+//   - Windows: the program is under Program Files or the Windows folder,
+//     read from the registry, not the environment. Otherwise ErrUnsafeExec.
+//   - Every string written into a unit, plist or registry value is checked
+//     for line breaks and control characters, and command words are
+//     quoted, so no field can add a directive or expand a specifier.
+//   - The environment is only Config.Env; nothing is copied from the
+//     installing process.
+//   - Windows accounts that need a password are refused, so the package
+//     never handles a credential.
+//
+// Config.AllowWritableExec turns the program check off for tests.
+//
+// # Platforms
+//
+// Linux needs systemd: User scope writes ~/.config/systemd/user/<Name>.service,
+// System scope /etc/systemd/system/<Name>.service, and both talk to
+// systemd over D-Bus. Other init systems, and Flatpak or Snap sandboxes,
+// get ErrUnsupported. Run speaks sd_notify; InheritedSockets reads
+// systemd socket activation; NewLogHandler writes to journald.
+//
+// macOS writes a launchd agent (~/Library/LaunchAgents, User) or daemon
+// (/Library/LaunchDaemons, System) and drives it with /bin/launchctl. Run
+// handles signals only; launchd has no readiness protocol. Config.Listen
+// returns ErrUnsupported.
+//
+// Windows uses the Service Control Manager for System scope. User scope
+// returns ErrUnsupported: use sys/autostart. Run talks to the SCM
+// dispatcher; NewLogHandler writes to the Application event log.
+//
+// Other systems return ErrUnsupported from Install and friends; Run and
+// NewLogHandler still work there, as a plain program.
+//
+// # Status
+//
+// Experimental: not yet run on real machines; macOS socket activation and
+// Windows user services are not supported.
+package service

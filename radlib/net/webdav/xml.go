@@ -263,7 +263,7 @@ func parseMultistatus(r io.Reader, lim *limits) (*multistatus, error) {
 		return nil, fmt.Errorf("%w: root element is %s, not DAV:multistatus", ErrBadResponse, condString(root.Name))
 	}
 	ms := &multistatus{}
-	nhref := 0 // hrefs in all responses, limited like responses
+	var n msCount
 	for {
 		tok, err := t.next()
 		if err != nil {
@@ -276,7 +276,7 @@ func parseMultistatus(r io.Reader, lim *limits) (*multistatus, error) {
 				if lim.responses >= 0 && len(ms.responses) >= lim.responses {
 					return nil, fmt.Errorf("%w: more than %d responses", ErrTooLarge, lim.responses)
 				}
-				resp, err := readResponse(t, lim, &nhref)
+				resp, err := readResponse(t, lim, &n)
 				if err != nil {
 					return nil, err
 				}
@@ -298,10 +298,26 @@ func parseMultistatus(r io.Reader, lim *limits) (*multistatus, error) {
 	}
 }
 
-// readResponse reads one DAV:response. nhref counts the hrefs read so
-// far in the multistatus: each one becomes a Resource or a PathStatus,
-// so they share the responses limit.
-func readResponse(t *tokens, lim *limits, nhref *int) (msResponse, error) {
+// msCount counts what was read so far in one multistatus. Each href
+// becomes a Resource or a PathStatus, so hrefs share the responses limit;
+// properties have propLimit.
+type msCount struct{ hrefs, props int }
+
+// propLimit is the most properties in one multistatus, or -1: ten per
+// response, and never fewer than a million, so a small MaxResponses does
+// not refuse wide listings.
+func (lim *limits) propLimit() int {
+	if lim.responses < 0 {
+		return -1
+	}
+	return max(10*lim.responses, minPropLimit)
+}
+
+// minPropLimit is the least propLimit; a variable for tests.
+var minPropLimit = 1000000
+
+// readResponse reads one DAV:response.
+func readResponse(t *tokens, lim *limits, n *msCount) (msResponse, error) {
 	var r msResponse
 	for {
 		tok, err := t.next()
@@ -312,10 +328,10 @@ func readResponse(t *tokens, lim *limits, nhref *int) (msResponse, error) {
 		case xml.StartElement:
 			switch {
 			case isDAV(v.Name, "href"):
-				if lim.responses >= 0 && *nhref >= lim.responses {
+				if lim.responses >= 0 && n.hrefs >= lim.responses {
 					return r, fmt.Errorf("%w: more than %d hrefs", ErrTooLarge, lim.responses)
 				}
-				*nhref++
+				n.hrefs++
 				s, err := t.text(lim.prop)
 				if err != nil {
 					return r, err
@@ -328,7 +344,7 @@ func readResponse(t *tokens, lim *limits, nhref *int) (msResponse, error) {
 				}
 				r.status = parseStatusLine(s)
 			case isDAV(v.Name, "propstat"):
-				props, cond, desc, err := readPropstat(t, lim)
+				props, cond, desc, err := readPropstat(t, lim, n)
 				if err != nil {
 					return r, err
 				}
@@ -360,7 +376,8 @@ func readResponse(t *tokens, lim *limits, nhref *int) (msResponse, error) {
 	}
 }
 
-func readPropstat(t *tokens, lim *limits) (props []Prop, cond xml.Name, desc string, err error) {
+func readPropstat(t *tokens, lim *limits, n *msCount) (props []Prop, cond xml.Name, desc string, err error) {
+	maxProps := lim.propLimit()
 	status := 0
 	for {
 		tok, err := t.next()
@@ -378,6 +395,10 @@ func readPropstat(t *tokens, lim *limits) (props []Prop, cond xml.Name, desc str
 					}
 					switch s := tok.(type) {
 					case xml.StartElement:
+						if maxProps >= 0 && n.props >= maxProps {
+							return nil, cond, desc, fmt.Errorf("%w: more than %d properties", ErrTooLarge, maxProps)
+						}
+						n.props++
 						val, err := t.inner(lim.prop)
 						if err != nil {
 							return nil, cond, desc, err

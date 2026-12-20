@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Errors that methods return, wrapped or inside a *StatusError, for the
@@ -84,7 +86,7 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	s := fmt.Sprintf("webdav: %s %s: %d %s", e.Method, e.Path, e.StatusCode, http.StatusText(e.StatusCode))
+	s := fmt.Sprintf("webdav: %s %s: %d %s", e.Method, printable(e.Path), e.StatusCode, http.StatusText(e.StatusCode))
 	if e.Condition.Local != "" {
 		s += " (" + condString(e.Condition) + ")"
 	}
@@ -93,12 +95,22 @@ func (e *StatusError) Error() string {
 
 func condString(n xml.Name) string {
 	if n.Space == "DAV:" {
-		return "DAV:" + n.Local
+		return printable("DAV:" + n.Local)
 	}
 	if n.Space == "" {
-		return n.Local
+		return printable(n.Local)
 	}
-	return "{" + n.Space + "}" + n.Local
+	return printable("{" + n.Space + "}" + n.Local)
+}
+
+// printable returns s, quoted when it holds a character that is not
+// printable, so text from a server cannot send control sequences to a
+// terminal that shows the error.
+func printable(s string) string {
+	if !utf8.ValidString(s) || strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // Is reports whether target is the sentinel for e's status and
@@ -189,7 +201,7 @@ type MultiStatusError struct {
 
 func (e *MultiStatusError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "webdav: %s %s: %d failed", e.Method, e.Path, len(e.Failed))
+	fmt.Fprintf(&b, "webdav: %s %s: %d failed", e.Method, printable(e.Path), len(e.Failed))
 	for i, f := range e.Failed {
 		if i == 3 {
 			b.WriteString("; ...")
@@ -197,7 +209,7 @@ func (e *MultiStatusError) Error() string {
 		}
 		b.WriteString("; ")
 		if f.Path != "" {
-			b.WriteString(f.Path)
+			b.WriteString(printable(f.Path))
 		} else {
 			b.WriteString(strconv.Quote(f.Href))
 		}

@@ -57,7 +57,9 @@ func TaskbarCreated() uint32 { return taskbar }
 // message goes to DefWindowProc. callback is the message number the
 // window's notification area icons report to; it and TaskbarCreated
 // are let through from lower-integrity processes, so an elevated
-// program still hears from Explorer.
+// program still hears from Explorer. A window with no icons (sys/idle,
+// sys/power and sys/hotkey use it for session, power and hotkey
+// messages) passes 0.
 func Start(callback uint32, handler func(msg uint32, wp, lp uintptr) (uintptr, bool)) (*Window, error) {
 	classOnce.Do(register)
 	if classErr != nil {
@@ -122,7 +124,9 @@ func (w *Window) loop(callback uint32, started chan<- error) {
 	windowsMu.Unlock()
 	// An elevated program still hears from a normal Explorer.
 	_ = win32.ChangeWindowMessageFilterEx(hwnd, taskbar, win32.MSGFLT_ALLOW)
-	_ = win32.ChangeWindowMessageFilterEx(hwnd, callback, win32.MSGFLT_ALLOW)
+	if callback != 0 {
+		_ = win32.ChangeWindowMessageFilterEx(hwnd, callback, win32.MSGFLT_ALLOW)
+	}
 	started <- nil
 	var m win32.Msg
 	for {

@@ -6,7 +6,7 @@ import (
 )
 
 // native is a platform keyring that is not the Secret Service (the macOS
-// Keychain). openNative, set per platform, returns nil where there is none.
+// Keychain, the Windows Credential Manager). openNative, set per platform, returns nil where there is none.
 type native interface {
 	set(label, service, account string, secret []byte) error
 	search(service, account string, hasService, hasAccount bool) ([]Item, error)

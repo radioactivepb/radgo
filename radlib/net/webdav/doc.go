@@ -37,6 +37,18 @@
 // ".." segment, or "/" or NUL inside a segment, such as "%2e%2e" or
 // "a%2Fb") is dropped from results.
 //
+// # Sync, locks, discovery and the fs.FS view
+//
+// Sync reads the changes to a collection since a token (RFC 6578). A
+// server that cannot do that returns ErrNotDAV: compare the collection's
+// CS:getctag, and the members' ETags from List, instead. Lock,
+// RefreshLock and Unlock hold an exclusive write lock; pass Lock.Token
+// in Conditions.LockToken to write. Quota reads RFC 4331 quota and
+// CurrentUserPrincipal the RFC 5397 principal. DiscoverService finds a
+// CalDAV or CardDAV server from an email address (RFC 6764). Client.FS
+// gives a read-only fs.FS whose files support io.Seeker and io.ReaderAt
+// through Range requests.
+//
 // # Authentication and where credentials go
 //
 // Options.Username and Password are sent with HTTP Basic authentication

@@ -75,6 +75,8 @@ type Options struct {
 	// Reading a file's body is not timed. Zero means DefaultFSTimeout; a
 	// negative value means no timeout.
 	FSTimeout time.Duration
+
+	resolver resolver // tests: DNS for DiscoverService
 }
 
 // Client talks to one WebDAV server. Create it with New. It is safe for

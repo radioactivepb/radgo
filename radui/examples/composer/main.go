@@ -84,6 +84,10 @@ func (v *view) picture(src any) image.Image {
 	if !ok {
 		return nil
 	}
+	// Check the size before decoding: a small file can claim a huge one.
+	if c, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil || c.Width*c.Height > 32<<20 {
+		return nil
+	}
 	im, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil

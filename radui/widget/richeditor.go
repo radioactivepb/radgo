@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"sort"
 	"strings"
 	"sync"
 
@@ -674,6 +675,22 @@ func (e *RichEditor) formatRanges(a, b int, fn func(x, y int)) {
 	}
 }
 
+// applyText changes the runs of [a, b) outside code blocks and kept
+// source with fn, in one pass over the model.
+func (e *RichEditor) applyText(a, b int, fn func(r *richRun)) {
+	t := e.Text()
+	e.bounds(0) // fills e.starts for t
+	e.doc.apply(t, a, b, func(r *richRun) {
+		p := sort.SearchInts(e.starts, r.start+1) - 1
+		if p >= 0 && p < len(e.doc.paras) && banded(e.doc.paras[p]) {
+			return
+		}
+		fn(r)
+	})
+	// A gap run across paragraphs may reach into code.
+	e.doc.stripCode(t, richParaOf(t, a), richParaOf(t, b))
+}
+
 // Format returns the formats all of the selection has, or the typing
 // format at a bare caret, for toolbar buttons.
 func (e *RichEditor) Format() TextFormat {
@@ -734,18 +751,15 @@ func (e *RichEditor) ToggleFormat(f TextFormat) {
 		e.typing, e.typingAt = &r, a
 	} else {
 		before := e.doc.state()
-		t := e.Text()
-		e.formatRanges(a, b, func(x, y int) {
-			e.doc.apply(t, x, y, func(r *richRun) {
-				if r.img != nil || r.raw {
-					return
-				}
-				if on {
-					r.f |= f
-				} else {
-					r.f &^= f
-				}
-			})
+		e.applyText(a, b, func(r *richRun) {
+			if r.img != nil || r.raw {
+				return
+			}
+			if on {
+				r.f |= f
+			} else {
+				r.f &^= f
+			}
 		})
 		e.area.ed.stateStep(before)
 	}
@@ -805,8 +819,7 @@ func (e *RichEditor) SetLink(target any) {
 		a, b = la, lb
 	}
 	before := e.doc.state()
-	t := e.Text()
-	e.formatRanges(a, b, func(x, y int) { e.doc.setLink(t, x, y, target) })
+	e.applyText(a, b, func(r *richRun) { r.link, r.title = target, "" })
 	e.area.ed.stateStep(before)
 }
 

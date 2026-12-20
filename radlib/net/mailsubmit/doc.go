@@ -50,8 +50,9 @@
 // # Security
 //
 // Credentials are only sent over TLS, or in plain text to a loopback
-// host (with the default dialer) or when [Options.AllowInsecureAuth] is
-// set. TLS certificates are checked with crypto/tls's defaults against
+// address (reached with the default dialer) or when
+// [Options.AllowInsecureAuth] is set; without TLS, CRAM-MD5 is preferred
+// when the server offers it. TLS certificates are checked with crypto/tls's defaults against
 // the system roots. After STARTTLS, any data the server sent along with
 // its reply is refused (it arrived before TLS, so an attacker could have
 // added it), and EHLO is asked again over TLS. Addresses and the EHLO

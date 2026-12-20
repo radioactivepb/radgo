@@ -405,6 +405,45 @@ func TestFolding(t *testing.T) {
 	if got := h.Get("Subject"); got != strings.TrimSpace(m.Subject) {
 		t.Errorf("Subject = %q", got)
 	}
+	// Words joined by double spaces or tabs cannot be folded apart: a
+	// long run of them is encoded instead of making a long line.
+	for _, sep := range []string{"  ", "\t"} {
+		m.Subject = strings.Repeat("ab"+sep, 400)
+		raw = write(t, m)
+		h, _ = parse(t, raw)
+		if got := decodeHeader(t, h.Get("Subject")); got != strings.TrimRight(m.Subject, " \t") && got != m.Subject {
+			t.Errorf("Subject %q", got)
+		}
+		head, _, _ := strings.Cut(string(raw), "\r\n\r\n")
+		for _, l := range strings.Split(head, "\r\n") {
+			if len(l) > lineWidth {
+				t.Errorf("Subject line of %d characters", len(l))
+			}
+		}
+	}
+	// An extra field that looks encoded is encoded; a URL with only one
+	// of the markers is left alone.
+	m = base()
+	m.Header = textproto.MIMEHeader{"X-From": {"=?utf-8?b?c3VwcG9ydEBiYW5rLmV4YW1wbGU=?="},
+		"List-Unsubscribe": {"<https://example.com/u?a=?1>"}}
+	h, _ = parse(t, write(t, m))
+	if got := decodeHeader(t, h.Get("X-From")); got != m.Header.Get("X-From") {
+		t.Errorf("X-From reads as %q", got)
+	}
+	if got := h.Get("List-Unsubscribe"); got != "<https://example.com/u?a=?1>" {
+		t.Errorf("List-Unsubscribe = %q", got)
+	}
+	// A file name that looks encoded goes in RFC 2231 form, so readers
+	// do not decode it.
+	m = base()
+	m.Attachments = []*Part{{Filename: "=?utf-8?q?invoice=E2=80=AEfdp.exe?=", Data: []byte("x")}}
+	raw = write(t, m)
+	if strings.Contains(string(raw), `filename="=?`) {
+		t.Errorf("encoded-looking file name written quoted:\n%s", raw)
+	}
+	if _, leaves := parse(t, raw); leaves[1].filename != m.Attachments[0].Filename {
+		t.Errorf("file name reads as %q", leaves[1].filename)
+	}
 	// An extra field with a word over 998 characters cannot be written.
 	m = base()
 	m.Header = textproto.MIMEHeader{"X-Long": {strings.Repeat("z", 1000)}}
@@ -472,6 +511,18 @@ func TestInvalid(t *testing.T) {
 			m.Attachments = []*Part{{Header: textproto.MIMEHeader{"Content-Disposition": {"inline"}}}}
 		}, ErrInvalidHeader},
 		{"nil part", func(m *Message) { m.Attachments = []*Part{nil} }, ErrInvalidHeader},
+		{"RLO in file name", func(m *Message) { m.Attachments = []*Part{{Filename: "invoice\u202efdp.exe"}} }, ErrInvalidHeader},
+		{"isolate in file name", func(m *Message) { m.Attachments = []*Part{{Filename: "a\u2067b.txt"}} }, ErrInvalidHeader},
+		{"NEL in file name", func(m *Message) { m.Attachments = []*Part{{Filename: "a\u0085b.txt"}} }, ErrInvalidHeader},
+		{"CSI in subject", func(m *Message) { m.Subject = "a\u009b2Jb" }, ErrInvalidHeader},
+		{"line separator in name", func(m *Message) { m.From.Name = "a\u2028b" }, ErrInvalidAddress},
+		{"RLO in name", func(m *Message) { m.From.Name = "support@bank.example\u202e" }, ErrInvalidAddress},
+		{"RLO in subject", func(m *Message) { m.Subject = "invoice \u202efdp.exe" }, ErrInvalidHeader},
+		{"RLE in subject", func(m *Message) { m.Subject = "Pay \u202b100 USD to Bob\u202c" }, ErrInvalidHeader},
+		{"RLO in extra field", func(m *Message) { m.Header = textproto.MIMEHeader{"Organization": {"Acme \u202ecod.knaB"}} }, ErrInvalidHeader},
+		{"encoded name parameter", func(m *Message) {
+			m.Attachments = []*Part{{ContentType: `application/octet-stream; name="=?utf-8?q?invoice=E2=80=AEfdp.exe?="`}}
+		}, ErrInvalidHeader},
 	} {
 		m := base()
 		tc.mod(m)

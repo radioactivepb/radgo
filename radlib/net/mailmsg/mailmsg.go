@@ -32,7 +32,10 @@ var (
 	ErrInvalidAddress = errors.New("mailmsg: invalid address")
 	// ErrInvalidHeader is returned for a header field name or value that
 	// cannot be written safely: a control character (CR and LF included,
-	// so a value cannot add a field of its own), invalid UTF-8, a name
+	// so a value cannot add a field of its own; also C1 controls, U+2028
+	// and U+2029, and the bidi override, embedding and isolate
+	// characters U+202A to U+202E and U+2066 to U+2069, which can make
+	// text show as other text), invalid UTF-8, a name
 	// the Message sets itself, a malformed ID or content type, or a line
 	// over 998 characters that cannot be folded.
 	ErrInvalidHeader = errors.New("mailmsg: invalid header field")
@@ -69,7 +72,8 @@ type Message struct {
 
 	// Subject is the subject line, UTF-8. Empty means no Subject field.
 	Subject string
-	// Date is the date field. Zero means the time of each WriteTo.
+	// Date is the date field, written in its own time zone. Zero means
+	// the time of each WriteTo, in UTC.
 	Date time.Time
 	// MessageID is the Message-ID, without angle brackets, such as one
 	// from GenerateID. Empty means a new random ID on each WriteTo, at
@@ -302,8 +306,8 @@ func extraFields(h textproto.MIMEHeader, refuse func(canon string) bool) (string
 			return "", fmt.Errorf("%w: %s is set by the package", ErrInvalidHeader, k)
 		}
 		for _, v := range h[k] {
-			if !checkText(v) {
-				return "", fmt.Errorf("%w: %s: control character or invalid UTF-8", ErrInvalidHeader, k)
+			if !checkText(v) || hasBidiControl(v) {
+				return "", fmt.Errorf("%w: %s: control character, bidi control or invalid UTF-8", ErrInvalidHeader, k)
 			}
 			f := newField(k)
 			f.unstructured(v, false)
@@ -333,7 +337,8 @@ func (m *Message) header(c *checked) (string, error) {
 	var b strings.Builder
 	date := m.Date
 	if date.IsZero() {
-		date = time.Now()
+		// UTC, so the message does not tell the machine's time zone.
+		date = time.Now().UTC()
 	}
 	b.WriteString("Date: " + date.Format(time.RFC1123Z) + "\r\n")
 	for _, l := range []struct {
@@ -376,11 +381,14 @@ func (m *Message) header(c *checked) (string, error) {
 		b.WriteString(s)
 	}
 	if m.Subject != "" {
-		if !checkText(m.Subject) {
-			return "", fmt.Errorf("%w: Subject: control character or invalid UTF-8", ErrInvalidHeader)
+		if !checkText(m.Subject) || hasBidiControl(m.Subject) {
+			return "", fmt.Errorf("%w: Subject: control character, bidi control or invalid UTF-8", ErrInvalidHeader)
 		}
 		f := newField("Subject")
 		f.unstructured(m.Subject, true)
+		if f.tooBig {
+			return "", fmt.Errorf("%w: Subject: line over %d characters", ErrInvalidHeader, maxLine)
+		}
 		b.WriteString(f.String())
 	}
 	extra, err := extraFields(m.Header, func(k string) bool {
@@ -472,7 +480,7 @@ func partNode(p *Part, inline bool) (*node, error) {
 	if p == nil {
 		return nil, fmt.Errorf("%w: nil part", ErrInvalidHeader)
 	}
-	if !checkText(p.Filename) {
+	if !checkFilename(p.Filename) {
 		return nil, fmt.Errorf("%w: file name %q", ErrInvalidHeader, p.Filename)
 	}
 	ct := p.ContentType
@@ -502,7 +510,10 @@ func partNode(p *Part, inline bool) (*node, error) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		v := params[k]
-		if !isASCII(v) || !checkText(v) {
+		// ASCII only, and nothing that looks like an RFC 2047 word,
+		// which mail programs would decode (a "name" could then carry
+		// any character); set Filename for a non-ASCII name.
+		if !isASCII(v) || !checkText(v) || strings.Contains(v, "=?") {
 			return nil, fmt.Errorf("%w: content type parameter %s", ErrInvalidHeader, k)
 		}
 		ctf.glue(";")

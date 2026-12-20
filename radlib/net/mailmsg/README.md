@@ -35,7 +35,7 @@ Not supported: message/\* and multipart/\* parts (a forwarded message as an atta
 
 ### Security
 
-The header is built from the Message's fields, so the package refuses anything that could change the header's structure: CR, LF and other control characters in names, subjects and header values, invalid UTF\-8, addresses that net/mail does not parse back to the same address, and extra fields that would replace one the Message sets. Bcc addresses are never written to the header. Multipart boundaries are random for each write. No X\-Mailer or User\-Agent field is added, and the Message\-ID is random, so a message does not reveal the program or machine that made it.
+The header is built from the Message's fields, so the package refuses anything that could change the header's structure: CR, LF and other control characters in names, subjects and header values, invalid UTF\-8, addresses that net/mail does not parse back to the same address, and extra fields that would replace one the Message sets. It also refuses bidi override, embedding and isolate characters in names, subjects, header values and file names, and controls, format characters and spaces in local parts, which can make text or an address show as another; and text that looks like an RFC 2047 word is encoded, so a reader does not decode it into something else. Bcc addresses are never written to the header. Multipart boundaries are random for each write. No X\-Mailer or User\-Agent field is added, and the Message\-ID is random, so a message does not reveal the program or machine that made it.
 
 A non\-ASCII local part ("josé@example.com") cannot be encoded and is written in UTF\-8 (RFC 6532); [Message.NeedsSMTPUTF8](<#Message.NeedsSMTPUTF8>) reports it, and only a server with SMTPUTF8 accepts such a message.
 
@@ -71,7 +71,10 @@ var (
     ErrInvalidAddress = errors.New("mailmsg: invalid address")
     // ErrInvalidHeader is returned for a header field name or value that
     // cannot be written safely: a control character (CR and LF included,
-    // so a value cannot add a field of its own), invalid UTF-8, a name
+    // so a value cannot add a field of its own; also C1 controls, U+2028
+    // and U+2029, and the bidi override, embedding and isolate
+    // characters U+202A to U+202E and U+2066 to U+2069, which can make
+    // text show as other text), invalid UTF-8, a name
     // the Message sets itself, a malformed ID or content type, or a line
     // over 998 characters that cannot be folded.
     ErrInvalidHeader = errors.New("mailmsg: invalid header field")
@@ -120,7 +123,8 @@ type Message struct {
 
     // Subject is the subject line, UTF-8. Empty means no Subject field.
     Subject string
-    // Date is the date field. Zero means the time of each WriteTo.
+    // Date is the date field, written in its own time zone. Zero means
+    // the time of each WriteTo, in UTC.
     Date time.Time
     // MessageID is the Message-ID, without angle brackets, such as one
     // from GenerateID. Empty means a new random ID on each WriteTo, at

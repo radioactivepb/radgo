@@ -27,28 +27,35 @@ func writeMarkdown(doc *Node, syn *Options, maxBytes int) ([]byte, error) {
 func writeAll(doc *Node, syn *Options) ([]byte, error) {
 	w := &mdWriter{syn: *syn, max: -1, full: true, marks: map[*Node]listMarks{}}
 	if !syn.Footnotes {
-		// Without the extension, every footnote definition goes in one
-		// HTML footnote section at the end, as RenderHTML writes them.
+		// Without the extension, the footnote definitions are written
+		// at the end, wherever they stand.
 		w.notes = []*Node{}
 		doc.Walk(func(n *Node, entering bool) bool {
 			if entering && n.Kind == FootnoteDefinition {
 				w.notes = append(w.notes, n)
-				return false
 			}
 			return true
 		})
 	}
 	w.blocks(doc, false)
 	if len(w.notes) > 0 && w.err == nil {
-		r := &htmlRenderer{opt: w.syn}
-		for _, d := range w.notes {
-			r.render(d)
-		}
-		r.buf.WriteString("</ol>\n</section>\n")
+		// The definitions, in order, as an ordered list after a
+		// thematic break (which also keeps the list apart from one
+		// before it).
 		if len(w.buf) > 0 {
 			w.blank()
 		}
-		w.htmlLines(r.buf.String())
+		w.line("___")
+		for i, d := range w.notes {
+			w.blank()
+			marker := strconv.Itoa(i+1) + "."
+			w.push(marker+" ", strings.Repeat(" ", len(marker)+1))
+			if !hasBlocks(w, d) {
+				w.line("")
+			}
+			w.blocks(d, false)
+			w.pop()
+		}
 	}
 	if w.err != nil {
 		return nil, w.err
@@ -187,7 +194,7 @@ func (w *mdWriter) block(b *Node) {
 		}
 	case FootnoteDefinition:
 		w.push("[^"+b.Label+"]: ", "    ")
-		if b.FirstChild == nil {
+		if !hasBlocks(w, b) {
 			w.line("")
 		}
 		w.blocks(b, false)
@@ -195,7 +202,7 @@ func (w *mdWriter) block(b *Node) {
 	case BlockQuote:
 		closeQuote := w.full && w.closeQuote
 		w.push("> ", "> ")
-		if b.FirstChild == nil {
+		if !hasBlocks(w, b) {
 			w.line("")
 		}
 		w.blocks(b, false)
@@ -224,22 +231,24 @@ func (w *mdWriter) rawHTML(b *Node) {
 	w.htmlLines(r.buf.String())
 }
 
-// htmlLines writes HTML as the lines of an HTML block. A blank line
-// would end the block, so the line ending before it is written as
-// "&#10;", which a browser reads as the same line ending in <pre> and
-// text (and which stays unseen in a comment).
+// htmlLines writes HTML, a table RenderHTML wrote, as the lines of an
+// HTML block. Table cells hold no line endings, so it has no blank line
+// that would end the block.
 func (w *mdWriter) htmlLines(h string) {
-	var out []string
 	for _, l := range strings.Split(strings.TrimRight(h, "\n"), "\n") {
-		if strings.TrimSpace(l) == "" && len(out) > 0 {
-			out[len(out)-1] += l + "&#10;"
-			continue
-		}
-		out = append(out, l)
-	}
-	for _, l := range out {
 		w.line(l)
 	}
+}
+
+// hasBlocks reports whether container n has a block w writes where it
+// stands (not a footnote definition moved to the end).
+func hasBlocks(w *mdWriter, n *Node) bool {
+	for c := n.FirstChild; c != nil; c = c.Next {
+		if w.notes == nil || c.Kind != FootnoteDefinition {
+			return true
+		}
+	}
+	return false
 }
 
 // hasBreak reports whether heading h has a soft or hard line break.
@@ -418,7 +427,7 @@ func (w *mdWriter) items(l *Node, bullet, delim byte) {
 				w.lead = "[ ] "
 			}
 		}
-		if it.FirstChild == nil {
+		if !hasBlocks(w, it) {
 			w.line("")
 		}
 		w.blocks(it, ld.Tight)

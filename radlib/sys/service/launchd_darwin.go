@@ -136,11 +136,20 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// loaded reports whether the job is loaded in dom.
-func loaded(ctx context.Context, dom, name string) bool {
+// loaded reports whether the job is loaded in dom. Only launchctl's "no
+// such job" answers mean false; other failures are errors.
+func loaded(ctx context.Context, dom, name string) (bool, error) {
 	_, _, err := runLaunchctl(ctx, "print", dom+"/"+name)
-	return err == nil
+	var le *launchctlError
+	if errors.As(err, &le) && notFound(le.code) {
+		return false, nil
+	}
+	return err == nil, err
 }
+
+// notFound reports launchctl's exit codes for a job that is not loaded:
+// ESRCH (3) and 113 ("Could not find service").
+func notFound(code int) bool { return code == 3 || code == 113 }
 
 func install(ctx context.Context, c *Config) error {
 	if len(c.Listen) > 0 {
@@ -220,23 +229,28 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 // bootout unloads the job, which stops it; a job that is not loaded is
 // fine.
 func bootout(ctx context.Context, dom, name string) error {
-	if !loaded(ctx, dom, name) {
-		return nil
+	if ok, err := loaded(ctx, dom, name); err != nil || !ok {
+		return err
 	}
 	_, _, err := runLaunchctl(ctx, "bootout", dom+"/"+name)
 	var le *launchctlError
-	if errors.As(err, &le) && (le.code == 3 || le.code == 113) { // ESRCH, or "could not find service"
+	// Not loaded any more is done; EINPROGRESS (36) and EIO (5) come
+	// back while the job is still exiting: wait below.
+	if errors.As(err, &le) && (notFound(le.code) || le.code == 36 || le.code == 5) {
 		err = nil
 	}
 	if err != nil {
 		return err
 	}
-	for loaded(ctx, dom, name) {
+	for {
+		ok, err := loaded(ctx, dom, name)
+		if err != nil || !ok {
+			return err
+		}
 		if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
 			return err
 		}
 	}
-	return nil
 }
 
 func start(ctx context.Context, scope Scope, name string) error {
@@ -251,11 +265,20 @@ func start(ctx context.Context, scope Scope, name string) error {
 		return ErrNotInstalled
 	}
 	dom := domain(ctx, scope)
-	if !loaded(ctx, dom, name) {
+	ok, err := loaded(ctx, dom, name)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		_, _, err := runLaunchctl(ctx, "bootstrap", dom, path)
 		var le *launchctlError
-		if errors.As(err, &le) && le.code == 37 { // EALREADY: loaded meanwhile
-			err = nil
+		if errors.As(err, &le) && (le.code == 37 || le.code == 5) {
+			// EALREADY, or EIO, which macOS also gives for a job that is
+			// already loaded, and for one the user switched off in Login
+			// Items: only the first is fine.
+			if now, lerr := loaded(ctx, dom, name); lerr == nil && now {
+				err = nil
+			}
 		}
 		if err != nil {
 			return err
@@ -264,18 +287,24 @@ func start(ctx context.Context, scope Scope, name string) error {
 	if _, _, err := runLaunchctl(ctx, "kickstart", dom+"/"+name); err != nil {
 		return err
 	}
-	for {
+	// kickstart has started the program. Wait a little for it to show as
+	// running or to fail; a program that ends at once still started.
+	for i := 0; i < 20; i++ {
 		info, err := query(ctx, scope, name)
 		if err != nil {
 			return err
 		}
-		if info.State == Running {
+		switch info.State {
+		case Running:
 			return nil
+		case Failed:
+			return fmt.Errorf("service: %s exited with status %d", name, info.ExitCode)
 		}
 		if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
 			return err
 		}
 	}
+	return nil
 }
 
 func stop(ctx context.Context, scope Scope, name string) error {
@@ -320,7 +349,11 @@ func query(ctx context.Context, scope Scope, name string) (Info, error) {
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		if !loaded(ctx, domain(ctx, scope), name) {
+		ok, err := loaded(ctx, domain(ctx, scope), name)
+		if err != nil {
+			return Info{}, err
+		}
+		if !ok {
 			return Info{State: NotInstalled}, nil
 		}
 	case err != nil:

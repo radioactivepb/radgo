@@ -168,9 +168,10 @@ func (f *FS) ReadDir(name string) ([]fs.DirEntry, error) {
 		p := trimSlash(r.Path)
 		i := strings.LastIndexByte(p, '/')
 		n := p[i+1:]
-		// Names an FS cannot open again, or whose control characters
-		// would reach a terminal through error messages, are left out.
-		if n == "" || n == "." || n == ".." || strings.IndexFunc(n, isControl) >= 0 || strings.ContainsRune(n, '\\') || p[:i] != dir {
+		// Names an FS cannot open again, or with controls or bidi
+		// overrides, which would reach a terminal through error messages
+		// or show reordered, are left out.
+		if n == "" || n == "." || n == ".." || strings.IndexFunc(n, isUnsafe) >= 0 || strings.ContainsRune(n, '\\') || p[:i] != dir {
 			continue
 		}
 		out = append(out, fs.FileInfoToDirEntry(named{r.Info(), n}))
@@ -497,6 +498,16 @@ func (fl *file) Close() error {
 	return nil
 }
 
-// isControl reports a C0 or C1 control character, DEL, or an invalid
-// UTF-8 byte (which ranging over a string gives as U+FFFD).
-func isControl(r rune) bool { return unicode.IsControl(r) || r == utf8.RuneError }
+// isUnsafe reports a control character (C0, C1, DEL), a bidi control
+// such as U+202E that reorders text on screen, or an invalid UTF-8 byte
+// (which ranging over a string gives as U+FFFD).
+func isUnsafe(r rune) bool {
+	switch {
+	case unicode.IsControl(r), r == utf8.RuneError:
+		return true
+	case r == 0x061C, r == 0x200E, r == 0x200F,
+		r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+		return true
+	}
+	return false
+}

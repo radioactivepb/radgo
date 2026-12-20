@@ -61,9 +61,10 @@
 //     owned by root and cannot be written by group or others (macOS also
 //     allows the admin group). Otherwise ErrUnsafeExec.
 //   - Windows: the program is under Program Files (read from the
-//     registry, not the environment), and neither it nor a folder above
-//     it is a link or junction or has an access entry that lets users
-//     other than SYSTEM, Administrators or TrustedInstaller change it.
+//     registry, not the environment), and it and every folder above it
+//     up to Program Files are owned by SYSTEM, Administrators or
+//     TrustedInstaller, are not links or junctions, and have no access
+//     entry that lets other users change them.
 //     Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the
 //     SCM would expand.
 //   - Every string written into a unit, plist or registry value is checked

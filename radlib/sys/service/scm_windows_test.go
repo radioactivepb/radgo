@@ -47,8 +47,9 @@ func TestWindowsExecSafe(t *testing.T) {
 	if err != nil {
 		t.Skip("no ProgramFilesDir:", err)
 	}
-	if err := checkWinExecSafe(pf + `\App\app.exe`); err != nil {
-		t.Errorf("checkWinExecSafe(Program Files) = %v", err)
+	// A missing program is refused; the e2e test installs a real one.
+	if err := checkWinExecSafe(pf + `\radgo-does-not-exist\app.exe`); err == nil {
+		t.Error("checkWinExecSafe(missing program) = nil")
 	}
 }
 

@@ -14,9 +14,10 @@ import (
 
 // winWriteMask holds the rights that let a holder change a file or put
 // another file in a folder: write and append data (add file and add
-// subfolder on folders), delete child, delete, write DAC and owner, and
-// the generic write and all rights.
-const winWriteMask = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+// subfolder on folders), write extended attributes and attributes (which
+// can clear read-only or set a reparse point), delete child, delete,
+// write DAC and owner, and the generic write and all rights.
+const winWriteMask = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
 
 // winTrustedSIDs may change system files.
 var winTrustedSIDs = map[string]bool{
@@ -27,19 +28,32 @@ var winTrustedSIDs = map[string]bool{
 }
 
 const (
-	aceAccessAllowed       = 0x0
-	aceAccessAllowedObject = 0x5
-	aceAccessAllowedCB     = 0x9
-	aceInheritOnly         = 0x8
+	aceAccessAllowed         = 0x0
+	aceAccessAllowedCompound = 0x4
+	aceAccessAllowedObject   = 0x5
+	aceAccessAllowedCB       = 0x9
+	aceAccessAllowedCBObject = 0xB
+	aceInheritOnly           = 0x8
 )
+
+// aceIgnored are entry types that grant nothing: deny, audit, alarm,
+// mandatory label, resource attribute, scoped policy, trust label and
+// access filter entries.
+var aceIgnored = map[byte]bool{
+	0x1: true, 0x2: true, 0x3: true, 0x6: true, 0x7: true, 0x8: true, 0xA: true,
+	0xC: true, 0xD: true, 0xE: true, 0xF: true, 0x10: true, 0x11: true,
+	0x12: true, 0x13: true, 0x14: true, 0x15: true,
+}
+
+var errUnknownACE = errors.New("service: ACL holds an entry type this check does not know")
 
 var errBadACL = errors.New("service: malformed ACL")
 
 // aclWriters returns the SIDs that an access-allowed entry of the ACL
 // acl (an ACL structure as Windows lays it out) lets change the object,
 // other than the trusted ones. Inherit-only entries do not apply to the
-// object itself and are skipped. Deny entries are ignored, so the
-// answer errs on the side of refusing.
+// object itself and are skipped. Deny entries are ignored and unknown
+// allow types are an error, so the answer errs on the side of refusing.
 func aclWriters(acl []byte) ([]string, error) {
 	if len(acl) < 8 {
 		return nil, errBadACL
@@ -73,7 +87,7 @@ func aclWriters(acl []byte) ([]string, error) {
 				return nil, errBadACL
 			}
 			sid = ace[8:]
-		case aceAccessAllowedObject:
+		case aceAccessAllowedObject, aceAccessAllowedCBObject:
 			// Object ACEs carry flags and up to two GUIDs before the SID.
 			if len(ace) < 12 {
 				return nil, errBadACL
@@ -91,7 +105,10 @@ func aclWriters(acl []byte) ([]string, error) {
 			}
 			sid = ace[p:]
 		default:
-			continue
+			if aceIgnored[typ] {
+				continue
+			}
+			return nil, errUnknownACE // compound or unknown: refuse
 		}
 		mask := binary.LittleEndian.Uint32(ace[4:])
 		if mask&winWriteMask == 0 {

@@ -384,7 +384,9 @@ func TestSystemdForeignUnit(t *testing.T) {
 func TestSystemdSystemScope(t *testing.T) {
 	f := systemdTest(t, testutil.SystemBusEnv)
 	ctx := context.Background()
-	exe := filepath.Join(t.TempDir(), "prog")
+	tmp := t.TempDir()
+	os.Chmod(tmp, 0o777) // writable by all, whoever runs the test
+	exe := filepath.Join(tmp, "prog")
 	os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755)
 	c := Config{Name: "sys", Scope: System, Exec: []string{exe}, Account: "nobody"}
 	if err := Install(ctx, c); !errors.Is(err, ErrUnsafeExec) {

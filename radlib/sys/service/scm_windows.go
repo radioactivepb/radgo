@@ -363,6 +363,9 @@ func stopAndWait(ctx context.Context, s scHandle) error {
 		if ss.CurrentState == serviceStopPending || ss.CurrentState == serviceStopped {
 			break
 		}
+		if ss.CurrentState != serviceStartPending {
+			return scmErr("ControlService", e) // running, but does not take stop
+		}
 		if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
 			return err
 		}
@@ -515,9 +518,13 @@ func checkWinItem(p string) error {
 	if attrs&fileAttributeReparsePoint != 0 {
 		return fmt.Errorf("%w: %s is a link or junction", ErrUnsafeExec, p)
 	}
-	acl, err := fileDACL(p)
+	acl, owner, err := fileSecurity(p)
 	if err != nil {
 		return fmt.Errorf("service: checking the program: %s: %w", p, err)
+	}
+	// The owner may always rewrite the DACL.
+	if o, err := sidString(owner); err != nil || !winTrustedSIDs[o] || o == "S-1-3-0" {
+		return fmt.Errorf("%w: %s is owned by %s, not SYSTEM, Administrators or TrustedInstaller", ErrUnsafeExec, p, o)
 	}
 	if acl == nil {
 		return fmt.Errorf("%w: %s has no access control list", ErrUnsafeExec, p)
@@ -532,29 +539,33 @@ func checkWinItem(p string) error {
 	return nil
 }
 
-// fileDACL returns a copy of the file's DACL, or nil for a NULL DACL
-// (everyone has full access).
-func fileDACL(p string) ([]byte, error) {
+// fileSecurity returns copies of the file's DACL (nil for a NULL DACL,
+// which gives everyone full access) and owner SID.
+func fileSecurity(p string) (dacl, owner []byte, err error) {
 	pp, err := utf16p(p)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	const seFileObject, daclSecurityInformation = 1, 4
-	var dacl *byte // points into the security descriptor, not Go memory
+	const seFileObject = 1
+	const ownerSecurityInformation, daclSecurityInformation = 1, 4
+	var d, o *byte // point into the security descriptor, not Go memory
 	var sd uintptr
-	r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(pp)), seFileObject, daclSecurityInformation,
-		0, 0, uintptr(unsafe.Pointer(&dacl)), 0, uintptr(unsafe.Pointer(&sd)))
+	r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(pp)), seFileObject,
+		ownerSecurityInformation|daclSecurityInformation,
+		uintptr(unsafe.Pointer(&o)), 0, uintptr(unsafe.Pointer(&d)), 0, uintptr(unsafe.Pointer(&sd)))
 	if r != 0 {
-		return nil, syscall.Errno(r)
+		return nil, nil, syscall.Errno(r)
 	}
 	defer procLocalFree.Call(sd)
-	if dacl == nil {
-		return nil, nil
+	if o != nil {
+		n := 8 + 4*int(*(*byte)(unsafe.Add(unsafe.Pointer(o), 1))) // SID.SubAuthorityCount
+		owner = append([]byte(nil), unsafe.Slice(o, n)...)
 	}
-	size := *(*uint16)(unsafe.Add(unsafe.Pointer(dacl), 2)) // ACL.AclSize
-	out := make([]byte, size)
-	copy(out, unsafe.Slice(dacl, size))
-	return out, nil
+	if d != nil {
+		size := *(*uint16)(unsafe.Add(unsafe.Pointer(d), 2)) // ACL.AclSize
+		dacl = append([]byte(nil), unsafe.Slice(d, size)...)
+	}
+	return dacl, owner, nil
 }
 
 // Registry helpers. win32 has REG_SZ and DWORD reads and REG_SZ writes;

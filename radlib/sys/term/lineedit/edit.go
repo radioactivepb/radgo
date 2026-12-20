@@ -61,7 +61,12 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	term.EnableVT(e.out)
 	e.edit = editState{saved: saved}
 	if e.opt.History != nil {
-		e.edit.hist = e.opt.History.Entries()
+		// Entries from a shared file may hold controls or be too long.
+		for _, h := range e.opt.History.Entries() {
+			if h = clean(h); h != "" && len(h) <= e.maxLine() {
+				e.edit.hist = append(e.edit.hist, h)
+			}
+		}
 		e.edit.hidx = len(e.edit.hist)
 	}
 	defer func() {
@@ -430,9 +435,6 @@ func (e *Editor) specialKey(in keys.Input) (string, bool, error) {
 			return "", false, nil
 		}
 		e.accept("")
-		if e.opt.History != nil {
-			e.opt.History.Add(b.text) // an error only loses the file copy
-		}
 		return b.text, true, nil
 	case keys.KeyBackspace:
 		if in.Mods.Alt {

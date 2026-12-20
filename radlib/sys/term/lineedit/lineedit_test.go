@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -386,7 +387,8 @@ func TestPlain(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer out.Close()
-	e, _ := New(&Options{In: r, Out: out, Prompt: "? ", MaxLine: 10})
+	h := NewHistory(nil)
+	e, _ := New(&Options{In: r, Out: out, Prompt: "? ", MaxLine: 10, History: h})
 	go func() {
 		io.WriteString(w, "one\r\n"+strings.Repeat("x", 20)+"\ntwo\nlast")
 		w.Close()
@@ -397,6 +399,9 @@ func TestPlain(t *testing.T) {
 		if l != want.line || !errors.Is(err, want.err) {
 			t.Errorf("got %q, %v; want %q, %v", l, err, want.line, want.err)
 		}
+	}
+	if got := h.Entries(); !reflect.DeepEqual(got, []string{"one", "two", "last"}) {
+		t.Errorf("history %q", got)
 	}
 	b, _ := os.ReadFile(out.Name())
 	if string(b) != strings.Repeat("? ", 5) {

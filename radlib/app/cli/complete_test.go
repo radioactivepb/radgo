@@ -370,7 +370,7 @@ func TestRunErrorEscaped(t *testing.T) {
 	if code := run(context.Background(), root, nil, &Options{Name: "p\x1b]0;x\x07", Stderr: &errb}); code != 1 {
 		t.Fatalf("code %d", code)
 	}
-	if got := errb.String(); got != "p\\x1b]0;x\\a: open \\x1b[2J: no\nsecond line\n" {
+	if got := errb.String(); got != "p\\x1b]0;x\\a: open \\x1b[2J: no\n  second line\n" {
 		t.Errorf("got %q", got)
 	}
 }

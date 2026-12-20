@@ -230,11 +230,12 @@ func run(ctx context.Context, root *Command, args []string, opt *Options) int {
 		return 130
 	}
 	o := fill(opt, root)
-	// Escaped line by line: a multi-line error keeps its lines.
+	// Escaped line by line: a multi-line error keeps its lines, indented
+	// so that text from an argument cannot pass for a line of its own.
 	lines := strings.Split(err.Error(), "\n")
 	for i := range lines {
 		lines[i] = escapeControls(lines[i])
 	}
-	fmt.Fprintf(o.Stderr, "%s: %s\n", o.name, strings.Join(lines, "\n"))
+	fmt.Fprintf(o.Stderr, "%s: %s\n", o.name, strings.Join(lines, "\n  "))
 	return 1
 }

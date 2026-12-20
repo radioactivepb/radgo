@@ -208,7 +208,7 @@ func TestLivePasteCut(t *testing.T) {
 	s.tm.WaitText(wait, ">")
 	s.tm.Type("\x1b[200~ab")
 	s.tm.WaitText(wait, "> ab")
-	s.tm.Type("c\rd") // the rest of the paste: Enter must not run it
+	s.tm.Type("c\x04\rd") // the rest of the paste: its keys must not act
 	s.tm.WaitText(wait, "  d")
 	time.Sleep(1200 * time.Millisecond) // quiet: Enter works again
 	s.tm.Type("\r")

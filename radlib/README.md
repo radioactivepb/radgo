@@ -1,8 +1,8 @@
-# radlib-go
+# RadLib
 
 Versions: radgo 0.2.x = RadLib/RadUI 2.0.x; see ../MIGRATING.md.
 
-**RadLib** is a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. [RadUI](https://git.radon.win/radon/radui-go) is a Go UI toolkit built on RadLib and shares its ideas.
+**RadLib** is a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. [RadUI](../radui/README.md) is a Go UI toolkit built on RadLib and shares its ideas.
 
 **Promises**
 
@@ -45,7 +45,7 @@ These hold for every package and are checked before each push.
 - **No cgo.** Everything builds with `CGO_ENABLED=0`.
 - **No external dependencies.** `go.mod` has no `require` lines.
 - **General purpose only.** Code specific to one program lives in that
-  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  program. [RadUI](../radui/README.md) (the UI toolkit)
   and niton (the browser engines) import this module; nothing here knows
   about them.
 - **Hostile input is expected.** Parsers and decoders return errors on
@@ -1291,25 +1291,29 @@ cd intl/number && go run gen.go -cldr /tmp/cldr
 Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
 `intl/*/testdata` regenerate the reference corpora (`node node_datetime.js`).
 
-## Working on radlib-go
+## Working on RadLib
 
 - Put a new package under the domain it belongs to. Add a domain directory
   only when nothing fits.
-- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- Keep to the rules at the top: standard library and radgo only, no cgo.
 - A package that implements a standard ships that standard's test suite in
   its `testdata` and passes all of it.
 - Anything that reads untrusted bytes gets a fuzz target and a look at how
   it behaves on a megabyte of the worst input you can think of.
 - Before pushing: `gofmt`, `go vet ./...`, `GOARCH=arm64 go vet ./...`,
-  `GOOS=darwin go vet ./...` and `go test ./...`. Fixes go on a branch
-  off `main` (the 2.0.x line), 2.1 work on a branch off `v2.1`; see
-  HANDOFF.md section 3.
+  `GOOS=darwin go vet ./...` and `go test ./...`. radgo is one module, so
+  there is no `go.mod` bump or re-pin between RadLib and RadUI.
+- An exported API change that breaks code built against the last tag is
+  listed in [api-breaks.txt](../api-breaks.txt). Check from the repo root
+  (CI runs the same): `go run ./radlib/internal/apicompat -only-breaks`.
+- Fixes go on a branch off `main` (the 0.2.x line). 0.3 work goes on a branch
+  off `v0.3`, named `v0.3-<issue>-<slug>`; see HANDOFF.md section 3 and the gates in section 6.
 
 ## Support and security
 
-- [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions.
-- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+- [SUPPORT.md](../SUPPORT.md): supported Go versions, platforms and versions.
+- [SECURITY.md](../SECURITY.md): how to report a vulnerability privately.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE).
+MIT, see [LICENSE](../LICENSE). Third-party notices are in [NOTICE](../NOTICE).

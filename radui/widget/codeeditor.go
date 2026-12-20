@@ -324,6 +324,7 @@ func (c *CodeEditor) SetText(s string) {
 	c.preedit, c.held = "", ""
 	c.maxCols = 0 // flush measures the new text
 	c.CloseCompletions()
+	c.compAsk.reset = true // an answer to an earlier ask is for other text
 	c.buf.SetText([]byte(s))
 	c.clearMarks()
 	c.buf.ClearHistory()

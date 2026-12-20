@@ -391,6 +391,31 @@ func TestCodeEditorCompletionAsyncReplaced(t *testing.T) {
 		}
 	}
 
+	// SetText drops an answer asked at 0, and deleting the whole word
+	// (Ctrl+Backspace) drops an item's range: it replaces the new word.
+	c.SetText("")
+	c.Complete()
+	c.SetText("package main")
+	c.ShowCompletions(0, []CompletionItem{{Label: "package"}})
+	if c.comp != nil {
+		t.Error("answer asked at 0 shown after SetText")
+		c.CloseCompletions()
+	}
+	c.SetText("foo bar")
+	c.caret.Set(7)
+	c.anchor.Set(7)
+	c.Complete()
+	c.Replace(4, 7, "")
+	typeText(r, "ba")
+	c.ShowCompletions(7, []CompletionItem{{Label: "barn", HasRange: true, Start: 4, End: 7}})
+	if c.comp == nil || c.comp.starts[0] >= 0 {
+		t.Fatalf("range kept after its word was deleted: %v", c.comp)
+	}
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "foo barn" {
+		t.Errorf("after deleting the word: got %q, want %q", c.Text(), "foo barn")
+	}
+
 	// Replacing the start of the range keeps the range's start.
 	c.SetText("foo bar")
 	c.caret.Set(3)

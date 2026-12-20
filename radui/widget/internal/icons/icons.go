@@ -254,6 +254,51 @@ func List(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
 	k.circle(4.5, 6, 1.4).circle(4.5, 12, 1.4).circle(4.5, 18, 1.4).fill()
 }
 
+// sweep adds an arc around (cx, cy) of radius rad from angle a0 to a1
+// in degrees (y down, so increasing angles turn clockwise), as line
+// segments, so it may turn either way.
+func (k *pen) sweep(cx, cy, rad, a0, a1 float64, start bool) *pen {
+	const n = 24
+	for i := 0; i <= n; i++ {
+		a := (a0 + (a1-a0)*float64(i)/n) * math.Pi / 180
+		x, y := cx+rad*math.Cos(a), cy+rad*math.Sin(a)
+		if i == 0 && start {
+			k.moveTo(x, y)
+		} else {
+			k.lineTo(x, y)
+		}
+	}
+	return k
+}
+
+func Strikethrough(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.sweep(12, 8.25, 3.75, -20, -270, true).sweep(12, 15.75, 3.75, -90, 160, false)
+	k.poly(4, 12, 20, 12).stroke()
+}
+
+func NumberedList(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(11, 6, 20, 6).poly(11, 12, 20, 12).poly(11, 18, 20, 18)
+	k.poly(3.5, 4.5, 5.5, 3.5, 5.5, 8.5)
+	k.poly(3.5, 10.3, 4.4, 9.5, 6, 9.5, 6.8, 10.3, 6.8, 11.2, 3.5, 14.5, 7, 14.5)
+	k.poly(3.5, 15.5, 6.8, 15.5, 5, 17.8, 6.8, 18.6, 6.8, 19.7, 6, 20.5, 3.5, 20.5)
+	k.stroke()
+}
+
+func Checklist(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.rrect(2.5, 3.5, 6, 6, 1.2).rrect(2.5, 14.5, 6, 6, 1.2)
+	k.poly(4, 6.6, 5.2, 7.9, 7.2, 5.2)
+	k.poly(12, 6.5, 21, 6.5).poly(12, 17.5, 21, 17.5).stroke()
+}
+
+func Quote(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.circle(7.5, 10, 2.6).circle(15.5, 10, 2.6).fill()
+	k.poly(10, 10.5, 9.4, 14, 6.5, 17.5).poly(18, 10.5, 17.4, 14, 14.5, 17.5).stroke()
+}
+
 func Code(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
 	newPen(c, r, col).poly(8, 6, 2.5, 12, 8, 18).poly(16, 6, 21.5, 12, 16, 18).stroke()
 }
@@ -456,7 +501,8 @@ var All = []struct {
 	{"undo", Undo}, {"redo", Redo},
 	{"file", File}, {"file-text", FileText}, {"new-file", NewFile}, {"folder", Folder},
 	{"download", Download}, {"upload", Upload},
-	{"bold", Bold}, {"italic", Italic}, {"heading", Heading}, {"list", List},
+	{"bold", Bold}, {"italic", Italic}, {"strikethrough", Strikethrough}, {"heading", Heading},
+	{"list", List}, {"numbered-list", NumberedList}, {"checklist", Checklist}, {"quote", Quote},
 	{"code", Code}, {"link", Link}, {"image", Image},
 	{"info", Info}, {"warning", Warning}, {"error", Error},
 	{"eye", Eye}, {"star", Star}, {"tag", Tag}, {"clock", Clock},

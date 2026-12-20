@@ -556,11 +556,37 @@ func TestSystemdUninstallLeftovers(t *testing.T) {
 	if err := Uninstall(ctx, User, "half"); err != nil {
 		t.Fatalf("Uninstall with only the socket = %v", err)
 	}
-	if got := f.takeCalls(); got != "StopUnit half.socket, Disable half.socket, Reload, ResetFailedUnit half.socket" {
+	if got := f.takeCalls(); got != "StopUnit half.socket, Disable half.socket, Disable half.service, Reload, ResetFailedUnit half.socket" {
 		t.Errorf("socket-only Uninstall calls: %s", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "half.socket")); !os.IsNotExist(err) {
 		t.Errorf("socket unit left: %v", err)
+	}
+	// The same with the service still running: reported.
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(dir, "half.service"))
+	f.mu.Lock()
+	f.unit("half.service").active = "active"
+	f.mu.Unlock()
+	if err := Uninstall(ctx, User, "half"); !errors.Is(err, ErrExists) {
+		t.Fatalf("Uninstall with only the socket, service running = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "half.socket")); !os.IsNotExist(err) {
+		t.Errorf("socket unit left: %v", err)
+	}
+	// A socket that listens without its file: reported, not stopped.
+	f.mu.Lock()
+	f.unit("half.service").active = "inactive"
+	f.unit("lone.socket").active = "active"
+	f.mu.Unlock()
+	f.takeCalls()
+	if err := Uninstall(ctx, User, "lone"); !errors.Is(err, ErrExists) {
+		t.Fatalf("Uninstall with a listening orphan socket = %v", err)
+	}
+	if got := f.takeCalls(); strings.Contains(got, "StopUnit") {
+		t.Errorf("orphan socket stopped: %s", got)
 	}
 	// A unit that runs without any file: not ours to stop, but Stop can.
 	f.mu.Lock()

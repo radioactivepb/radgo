@@ -307,6 +307,11 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	if err := m.disable(ctx, units...); err != nil {
 		return err
 	}
+	if !present {
+		// Enable links to the removed service file are in folders this
+		// package writes; systemd may refuse without the file.
+		m.disable(ctx, name+".service")
+	}
 	for _, p := range []string{sockPath, svcPath} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fileErr(err)
@@ -318,45 +323,61 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	for _, u := range units {
 		m.call(ctx, "ResetFailedUnit", "s", u) // only clears a failed state
 	}
+	if !present {
+		props, err := m.unitProps(ctx, name+".service", sdUnit)
+		if err != nil {
+			return err
+		}
+		if !isInactive(props) {
+			return fmt.Errorf("%w: the socket was removed, but %s.service still runs without its unit file", ErrExists, name)
+		}
+	}
 	return nil
 }
 
 // notOurs is Uninstall's answer when neither of our unit files is in
-// dir. Without a file there is no marker to prove a loaded unit ours, so
-// nothing is stopped. A unit loaded from our removed file that has
-// stopped (Uninstall stops before it removes files, so one whose final
-// reload failed) is forgotten with a reload, as "systemctl daemon-reload"
-// would, and the answer is ErrNotInstalled. A unit that still runs, or
-// one loaded from somewhere else (a vendor unit, or one in another
-// folder), gives ErrExists.
+// dir. Without a file there is no marker to prove a loaded unit (service
+// or socket) ours, so nothing is stopped. A stopped unit loaded from our
+// removed file (Uninstall stops before it removes files, so one whose
+// final reload failed) is forgotten with a reload, as "systemctl
+// daemon-reload" would, and the answer is ErrNotInstalled. A unit that
+// still runs, or one loaded from somewhere else (a vendor unit, or one
+// in another folder), gives ErrExists.
 func notOurs(ctx context.Context, scope Scope, name, dir string) error {
 	m, err := connectSystemd(ctx, scope, name)
 	if err != nil {
 		return err
 	}
 	defer m.close()
-	props, err := m.unitProps(ctx, name+".service", sdUnit)
-	if err != nil {
-		return err
-	}
-	frag, _ := props["FragmentPath"].(string)
-	switch {
-	case !isInactive(props):
-		return fmt.Errorf("%w: %s.service is running, from a unit file that is not this package's or no longer exists (%s)", ErrExists, name, frag)
-	case !unitLoaded(props):
-		return ErrNotInstalled
-	case frag != "" && inDir(frag, dir, name+".service"):
-		if _, err := os.Lstat(frag); errors.Is(err, fs.ErrNotExist) {
-			if err := m.reload(ctx); err != nil {
-				return err
+	leftover := false
+	for _, u := range []string{name + ".service", name + ".socket"} {
+		props, err := m.unitProps(ctx, u, sdUnit)
+		if err != nil {
+			return err
+		}
+		frag, _ := props["FragmentPath"].(string)
+		switch {
+		case !isInactive(props):
+			return fmt.Errorf("%w: %s is running, from a unit file that is not this package's or no longer exists (%s)", ErrExists, u, frag)
+		case !unitLoaded(props):
+			continue
+		case frag != "" && inDir(frag, dir, u):
+			if _, err := os.Lstat(frag); errors.Is(err, fs.ErrNotExist) {
+				leftover = true
+				continue
 			}
-			return ErrNotInstalled
+		}
+		if frag != "" {
+			return fmt.Errorf("%w: %s", ErrExists, frag)
+		}
+		return fmt.Errorf("%w: unit %s", ErrExists, u)
+	}
+	if leftover {
+		if err := m.reload(ctx); err != nil {
+			return err
 		}
 	}
-	if frag != "" {
-		return fmt.Errorf("%w: %s", ErrExists, frag)
-	}
-	return fmt.Errorf("%w: unit %s.service", ErrExists, name)
+	return ErrNotInstalled
 }
 
 // inDir reports whether path names file in dir, allowing for links in

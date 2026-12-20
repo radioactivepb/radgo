@@ -121,6 +121,7 @@ func TestValidate(t *testing.T) {
 		{"systemd execstartpre", "linux", func(c *Config) { c.Systemd = []string{"ExecStartPre=/tmp/x"} }, "Systemd[0]"},
 		{"systemd user", "linux", func(c *Config) { c.Systemd = []string{"User=root"} }, "Systemd[0]"},
 		{"systemd envfile", "linux", func(c *Config) { c.Systemd = []string{"EnvironmentFile=/tmp/e"} }, "Systemd[0]"},
+		{"systemd continuation", "linux", func(c *Config) { c.Systemd = []string{`Nice=5\\`} }, "Systemd[0]"},
 		{"systemd bind", "linux", func(c *Config) { c.Systemd = []string{"BindReadOnlyPaths=/home/u/x:/usr/bin/syncd"} }, "Systemd[0]"},
 		{"systemd stdout file", "linux", func(c *Config) { c.Systemd = []string{"StandardOutput=file:/etc/shadow"} }, "Systemd[0]"},
 		{"systemd stdout journal", "linux", func(c *Config) { c.Systemd = []string{"StandardOutput=journal+console"} }, ""},

@@ -121,7 +121,7 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 			m.block(c, f, 0)
 		}
 		if start < len(m.d.paras) {
-			m.d.paras[start].first = true
+			m.d.paras[start].qfirst = true
 		}
 	case markdown.List:
 		for it := b.FirstChild; it != nil; it = it.Next {
@@ -151,9 +151,13 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 // link reference definitions (and footnote definitions Parse moved),
 // kept so an edited source block parsed alone still resolves them.
 func refLines(src string, tree *markdown.Node) string {
+	// A block covers whole lines: its Start can be past the line's
+	// indentation.
 	covered := make([]bool, len(src)+1)
 	for b := tree.FirstChild; b != nil; b = b.Next {
-		for i := max(0, b.Start); i < min(b.End, len(src)); i++ {
+		from := max(0, min(b.Start, len(src)))
+		from = strings.LastIndexByte(src[:from], '\n') + 1
+		for i := from; i < min(b.End, len(src)); i++ {
 			covered[i] = true
 		}
 	}
@@ -221,7 +225,7 @@ func (m *mdIn) inlines(n *markdown.Node, run richRun) {
 			r := run
 			r.f = 0
 			r.img = &InlineImage{Src: c.Destination}
-			r.alt, r.title = c.Text(), c.Title
+			r.alt, r.imgTitle = c.Text(), c.Title
 			r.start = m.sb.Len()
 			m.sb.WriteString("\uFFFC")
 			r.end = m.sb.Len()
@@ -320,7 +324,7 @@ func (t *mdOut) build() {
 			p = q
 			continue
 		}
-		if f.Quote != (t.quote != nil) || f.Quote && f.first {
+		if f.Quote != (t.quote != nil) || f.Quote && f.qfirst {
 			t.stack = nil
 			t.quote = nil
 			if f.Quote {
@@ -335,7 +339,7 @@ func (t *mdOut) build() {
 			for q < len(t.d.paras) {
 				g := t.d.paras[q]
 				if g.Kind != BlockCode || g.Source || g.Quote != f.Quote || g.Continue != f.Continue || g.Indent != f.Indent || g.Lang != f.Lang ||
-					q > p && (g.first || g.Quote && g.first) {
+					q > p && (g.first || g.qfirst) {
 					break
 				}
 				qa, qb := bounds(q)
@@ -437,7 +441,8 @@ func (t *mdOut) source(id int, s string) {
 	}
 	// The document's reference definitions go along, so its links
 	// still resolve; they make no blocks.
-	back := markdown.Parse([]byte(s+"\n\n"+t.d.refs), t.d.opt)
+	// Before s, so a block s leaves open cannot take them in.
+	back := markdown.Parse([]byte(t.d.refs+"\n"+s), t.d.opt)
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
 		t.doc.AppendChild(b)
@@ -603,7 +608,7 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 			leaf = &markdown.Node{Kind: markdown.LineBreak}
 		case p.r.img != nil:
 			if src, ok := p.r.img.Src.(string); ok {
-				leaf = &markdown.Node{Kind: markdown.Image, Destination: src, Title: p.r.title}
+				leaf = &markdown.Node{Kind: markdown.Image, Destination: src, Title: p.r.imgTitle}
 				if p.r.alt != "" {
 					leaf.AppendChild(&markdown.Node{Kind: markdown.Text, Literal: p.r.alt})
 				}

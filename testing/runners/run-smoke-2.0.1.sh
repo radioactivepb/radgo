@@ -155,7 +155,7 @@ fi
 
 item_title() {
   case "$1" in
-    M1|F1) echo "Short tests, both repos" ;;
+    M1|F1) echo "Short tests, radlib and radui" ;;
     M2) echo "sys/pty on macOS" ;;
     M6) echo "sys/keyring in the login Keychain" ;;
     M7) echo "Notes app: window at once, menu-bar icon, New Note, Quit" ;;
@@ -947,7 +947,7 @@ plat_pkgs() {
   rm -f "$BASE/tmp/pl-here" "$BASE/tmp/pl-ci"
 }
 
-# race_plat: go test -race -short (cgo on) on plat_pkgs of both repos; adds to res/notes.
+# race_plat: go test -race -short (cgo on) on plat_pkgs of radlib and radui; adds to res/notes.
 race_plat() {
   local repo pk n
   for repo in "$LIB" "$UI"; do

@@ -660,3 +660,64 @@ func TestRichEditorReviewS4b(t *testing.T) {
 	}
 	richCheck(t, e)
 }
+
+// TestRichEditorFeatureReview covers the whole-feature review's findings.
+func TestRichEditorFeatureReview(t *testing.T) {
+	e, r := richEditorRoot(t, "")
+	rt := func(md string) {
+		t.Helper()
+		e.SetMarkdown(md)
+		out := e.Markdown()
+		f := NewRichEditor(nil)
+		f.SetMarkdown(out)
+		if got := f.Markdown(); got != out {
+			t.Errorf("%q: %q reads back as %q", md, out, got)
+		}
+	}
+	// Nested lists that cannot follow a tight item's line.
+	e.SetMarkdown("- a")
+	e.Select(len(e.Text()), len(e.Text()))
+	press(r, window.KeyEnter, 0)
+	press(r, window.KeyTab, 0)
+	out := e.Markdown()
+	if f := NewRichEditor(nil); f.SetMarkdown(out) == nil && f.doc.paras[0].Kind != BlockItem {
+		t.Errorf("empty nested item: %q reads back as %q", out, f.Markdown())
+	}
+	rt("- a\n\n  5. b\n")
+	// An empty task item keeps its box over a nested list.
+	e.SetMarkdown("- [x] \n  - y")
+	e.SetParagraphFormat(ParagraphFormat{Kind: BlockItem, Task: true, Checked: true})
+	out = e.Markdown()
+	f := NewRichEditor(nil)
+	f.SetMarkdown(out)
+	if !f.doc.paras[0].Task || f.doc.paras[len(f.doc.paras)-1].Task {
+		t.Errorf("empty task item: %q reads back with %+v", out, f.doc.paras)
+	}
+	// Pasted picture sources.
+	for src, ok := range map[string]bool{"https://x.org/a.png": true, "a/b.png": true, "/etc/passwd": false,
+		"//host/x.png": false, `\\host\s\a.png`: false, "../a.png": false, "C:/a.png": false, "mailto:x": false} {
+		if safeImageSrc(src) != ok {
+			t.Errorf("safeImageSrc(%q) = %v", src, !ok)
+		}
+	}
+	// A copy from a viewer holding unsafe links loses them on paste.
+	v := NewRichEditor(nil)
+	r.SetContent(v)
+	r.Layout()
+	v.SetMarkdown("[open](file:///C:/x.exe) [js](javascript:x) [app](myapp://1) <b>b</b>")
+	v.SelectAll()
+	v.Copy()
+	v.SetMarkdown("")
+	v.Paste()
+	if got := v.Markdown(); strings.Contains(got, "file:") || strings.Contains(got, "javascript:") || !strings.Contains(got, "myapp://1") {
+		t.Errorf("own copy kept unsafe links or lost the app's: %q", got)
+	}
+	// A big selection formats in one pass.
+	big := strings.Repeat("para\n\n```\ncode\n```\n\n", 5000)
+	v.SetMarkdown(big)
+	v.SelectAll()
+	v.ToggleFormat(FormatBold)
+	v.SetLink("https://x.org")
+	v.SetParagraphFormat(ParagraphFormat{Kind: BlockItem})
+	richCheck(t, v)
+}

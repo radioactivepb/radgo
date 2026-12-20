@@ -497,14 +497,27 @@ func (d *richDoc) setParas(text string, pa, pb int, fn func(f *ParagraphFormat))
 			f.Source = false // a format turns kept source into plain text
 		}
 		d.paras[p] = f
-		if f.Kind == BlockCode {
-			// Code has no inline formats.
-			a, b := paraBounds(text, p)
-			d.apply(text, a, b, func(r *richRun) {
-				if r.img == nil && !r.raw {
-					r.f, r.link = 0, nil
-				}
-			})
+	}
+	d.stripCode(text, pa, pb)
+}
+
+// stripCode takes the inline formats and links off the runs in code and
+// kept-source paragraphs pa to pb, which have none, in one pass over the
+// runs with a paragraph counter beside it, and normalizes.
+func (d *richDoc) stripCode(text string, pa, pb int) {
+	p, pos := 0, 0
+	for i := range d.runs {
+		r := &d.runs[i]
+		for p < len(d.paras) {
+			k := strings.IndexByte(text[pos:], '\n')
+			if k < 0 || pos+k >= r.start {
+				break
+			}
+			pos += k + 1
+			p++
+		}
+		if p >= pa && p <= pb && p < len(d.paras) && (d.paras[p].Kind == BlockCode || d.paras[p].Source) && r.img == nil && !r.raw {
+			r.f, r.link = 0, nil
 		}
 	}
 	d.normalize(text)

@@ -273,6 +273,14 @@ func (d *richDoc) tree(text string) *markdown.Node {
 	doc := &markdown.Node{Kind: markdown.Document}
 	t := &mdOut{d: d, text: text, doc: doc}
 	t.build()
+	// A quote whose paragraphs were all blank has no Markdown form.
+	for c := doc.FirstChild; c != nil; {
+		next := c.Next
+		if c.Kind == markdown.BlockQuote && c.FirstChild == nil {
+			c.Unlink()
+		}
+		c = next
+	}
 	return doc
 }
 
@@ -402,6 +410,12 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 			start = f.start - 1
 		}
 		l := &markdown.Node{Kind: markdown.List, List: &markdown.ListData{Ordered: f.Ordered, Start: start, Tight: true, BulletChar: '-', Delimiter: '.'}}
+		if depth > 0 && (a == b || f.Ordered && start != 1) {
+			// A nested list starting with an empty item, or numbered
+			// from other than 1, cannot follow a paragraph line in a
+			// tight list: it would make a heading or run on.
+			t.stack[depth-1].list.List.Tight = false
+		}
 		if depth == 0 {
 			t.container().AppendChild(l)
 		} else {
@@ -410,6 +424,11 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 		t.stack = append(t.stack, mdLevel{list: l})
 	}
 	it := &markdown.Node{Kind: markdown.Item, Task: f.Task, Checked: f.Checked}
+	if a == b && f.Task {
+		// A task box needs a paragraph to sit before; without one it
+		// would land on a nested item's line.
+		it.AppendChild(&markdown.Node{Kind: markdown.Paragraph})
+	}
 	if a < b {
 		p := &markdown.Node{Kind: markdown.Paragraph}
 		t.inlines(p, a, b)

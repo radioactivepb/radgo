@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Regression tests for the 2.0 confirming review, pass 4 (#384, #385).
+// Regression tests for the 0.2.0 confirming review, pass 4 (#384, #385).
 
 // #384: hyperlink() used an index found in strings.ToUpper(instr) on
 // instr; upper-casing can lengthen a string, so Read panicked.

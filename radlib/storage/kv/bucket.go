@@ -13,7 +13,7 @@ type Bucket struct {
 	tx      *Tx
 	name    string
 	root    pgid
-	seq     uint64 // sequence from a 2.1 catalog entry, kept on rewrite (#538)
+	seq     uint64 // sequence from a 0.3 catalog entry, kept on rewrite (#538)
 	dirty   bool
 	deleted bool
 }
@@ -42,11 +42,11 @@ func (tx *Tx) catalogGet(name string) (pgid, uint64, bool, error) {
 }
 
 // A catalog entry is the bucket's root page, followed by its sequence when
-// that is not zero: 8 or 16 bytes, little-endian. 2.0.x has no API for the
-// sequence, but kv 2.1 writes one (Bucket.NextSequence), so 2.0.x reads the
+// that is not zero: 8 or 16 bytes, little-endian. 0.2.x has no API for the
+// sequence, but kv 0.3 writes one (Bucket.NextSequence), so 0.2.x reads the
 // 16-byte form and writes the sequence back unchanged when it rewrites the
-// entry, so a file goes back to 2.1 with its sequences intact (#538). The
-// format must stay identical to v2.1's decodeCatalog and encodeCatalog.
+// entry, so a file goes back to 0.3 with its sequences intact (#538). The
+// format must stay identical to v0.3's decodeCatalog and encodeCatalog.
 func decodeCatalog(name string, b []byte) (pgid, uint64, error) {
 	switch len(b) {
 	case 8:

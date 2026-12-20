@@ -424,7 +424,7 @@ func ui3Run(t *testing.T, seed int64, steps int) (failure string) {
 }
 
 // TestMonkeyRich sends random events and model changes to rich text,
-// document views and the other widgets of the final 2.0 review (#194-#204).
+// document views and the other widgets of the final 0.2.0 review (#194-#204).
 // Nothing may panic. RADUI_MONKEY_FIRST sets the first seed.
 func TestMonkeyRich(t *testing.T) {
 	seeds := monkeySeeds(40, 6)

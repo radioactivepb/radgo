@@ -115,7 +115,8 @@ type Config struct {
 	Env []string
 	// WorkingDir is the service's working directory, an absolute path.
 	// Empty means the manager's default (/ for systemd and launchd,
-	// System32 on Windows).
+	// System32 on Windows). On Windows it reaches only programs that call
+	// Run.
 	WorkingDir string
 	// Account runs a System service as another account. Empty means root
 	// (Linux, macOS) or LocalSystem (Windows). Linux and macOS: a user

@@ -308,9 +308,17 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 		return err
 	}
 	if !present {
-		// Enable links to the removed service file are in folders this
-		// package writes; systemd may refuse without the file.
-		m.disable(ctx, name+".service")
+		// Enable links to our removed service file are in folders this
+		// package writes; systemd may refuse without the file. A service
+		// of that name from another file is left enabled.
+		props, err := m.unitProps(ctx, name+".service", sdUnit)
+		if err != nil {
+			return err
+		}
+		frag, _ := props["FragmentPath"].(string)
+		if !unitLoaded(props) || inDir(frag, dir, name+".service") {
+			m.disable(ctx, name+".service")
+		}
 	}
 	for _, p := range []string{sockPath, svcPath} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -322,15 +330,6 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	}
 	for _, u := range units {
 		m.call(ctx, "ResetFailedUnit", "s", u) // only clears a failed state
-	}
-	if !present {
-		props, err := m.unitProps(ctx, name+".service", sdUnit)
-		if err != nil {
-			return err
-		}
-		if !isInactive(props) {
-			return fmt.Errorf("%w: the socket was removed, but %s.service still runs without its unit file", ErrExists, name)
-		}
 	}
 	return nil
 }

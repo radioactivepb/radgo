@@ -25,7 +25,9 @@ type fakeTerm struct {
 
 func (f *fakeTerm) Measure(c Constraints) Size { return Size{W: c.MaxW, H: c.MaxH} }
 func (f *fakeTerm) Event(e Event) bool {
-	if k, ok := e.(*KeyEvent); ok && k.Pressed && f.sendsF && k.Shortcut(window.ModPrimary, window.KeyF) {
+	// Like a terminal, take every Primary key but Primary+Shift+F.
+	if k, ok := e.(*KeyEvent); ok && k.Pressed && f.sendsF && k.Mods.Has(window.ModPrimary) &&
+		!k.Shortcut(window.ModPrimary|window.ModShift, window.KeyF) {
 		f.sawPrimary++
 		return true // the program gets it
 	}
@@ -182,6 +184,18 @@ func TestHookScrollBar(t *testing.T) {
 		t.Fatalf("wheel moved to %v, want 48", o.bar.Offset())
 	}
 	// The bar shows at the right edge and drags.
+	// SetOffset during a glide ends the glide there.
+	r.Handle(window.ScrollEvent{X: 100, Y: 100, DY: 2})
+	*now = now.Add(16 * time.Millisecond)
+	r.Frame()
+	o.bar.SetOffset(10)
+	for range 30 {
+		*now = now.Add(16 * time.Millisecond)
+		r.Frame()
+	}
+	if o.bar.Offset() != 10 {
+		t.Fatalf("glide pulled SetOffset(10) to %v", o.bar.Offset())
+	}
 	if !o.bar.Over(296, 10) || o.bar.Over(100, 10) {
 		t.Fatal("Over")
 	}

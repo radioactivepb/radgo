@@ -23,9 +23,16 @@ func (h *hookScroll) SetSizes(content, view float64) {
 	h.s.view = Size{W: 0, H: max(view, 0)}
 	h.s.clampNow()
 }
-func (h *hookScroll) Offset() float64          { return h.s.off.Y }
-func (h *hookScroll) Max() float64             { return h.s.max().Y }
-func (h *hookScroll) SetOffset(y float64) bool { return h.s.setOffset(gfx.Point{Y: y}) }
+func (h *hookScroll) Offset() float64 { return h.s.off.Y }
+func (h *hookScroll) Max() float64    { return h.s.max().Y }
+
+// SetOffset also retargets a running wheel glide, so the glide does not
+// pull the offset back.
+func (h *hookScroll) SetOffset(y float64) bool {
+	h.s.target = h.s.snap(gfx.Point{Y: y})
+	return h.s.setOffset(gfx.Point{Y: y})
+}
+
 func (h *hookScroll) ScrollBy(dy float64, smooth bool) bool {
 	return h.s.scrollBy(gfx.Point{Y: dy}, smooth)
 }

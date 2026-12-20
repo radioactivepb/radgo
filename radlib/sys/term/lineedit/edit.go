@@ -461,7 +461,16 @@ func (e *Editor) specialKey(in keys.Input) (string, bool, error) {
 	word := in.Mods.Ctrl || in.Mods.Alt
 	switch in.Key {
 	case keys.KeyEnter, keys.KeyKPEnter:
-		if in.Mods.Alt || in.Mods.Shift || e.opt.NeedMore != nil && e.opt.NeedMore(b.text) {
+		more := in.Mods.Alt || in.Mods.Shift
+		if !more && e.opt.NeedMore != nil {
+			// Not under e.mu, as in complete: NeedMore may use Writer
+			// and SetPrompt. Only this goroutine changes the buffer.
+			text := b.text
+			e.mu.Unlock()
+			more = e.opt.NeedMore(text)
+			e.mu.Lock()
+		}
+		if more {
 			e.insert("\n", false)
 			return "", false, nil
 		}

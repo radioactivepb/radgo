@@ -119,6 +119,22 @@ func TestGaugeEaseAndReducedMotion(t *testing.T) {
 	}
 }
 
+// TestGaugeMovesRoots leaves a Root during an ease and joins another:
+// the next change still shows.
+func TestGaugeMovesRoots(t *testing.T) {
+	g := NewGauge(0, 100, 0)
+	h1 := widgettest.New(t, g, nil)
+	g.SetValue(100)
+	h1.Advance(50 * time.Millisecond)
+	h1.Root().SetContent(widget.NewLabel("x"))
+	h2 := widgettest.New(t, g, nil)
+	g.SetValue(30)
+	h2.Advance(400 * time.Millisecond)
+	if g.shown != 30 {
+		t.Errorf("shown %v after moving roots", g.shown)
+	}
+}
+
 func TestGaugeBindValue(t *testing.T) {
 	g := NewGauge(0, 10, 0)
 	v := widget.NewValue(3.0)

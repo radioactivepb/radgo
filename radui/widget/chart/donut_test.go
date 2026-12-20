@@ -58,8 +58,8 @@ func TestDonutFolding(t *testing.T) {
 		t.Errorf("other label %q", got)
 	}
 	d.SetSlices(Slice{Label: "big", Value: math.MaxFloat64}, Slice{Label: "big2", Value: math.MaxFloat64})
-	if math.IsInf(d.total, 0) {
-		t.Error("total overflowed")
+	if math.IsInf(d.total, 0) || d.share(math.MaxFloat64) != 0.5 {
+		t.Errorf("huge values: total %v, share %v", d.total, d.share(math.MaxFloat64))
 	}
 }
 
@@ -118,6 +118,9 @@ func TestDonutHoverKeysAndText(t *testing.T) {
 	if s := NewDonut().Summary(); s != "Donut chart, no data." {
 		t.Errorf("empty %q", s)
 	}
+	// Fewer slices before a paint: hit tests use the new ones.
+	d.SetSlices(Slice{Label: "One", Value: 1})
+	h.Move(d.legend[0].x+2, d.legend[0].y+2)
 	h.Root().SetContent(NewDonut())
 	h.Frame()
 }

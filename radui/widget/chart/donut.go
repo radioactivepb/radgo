@@ -61,7 +61,8 @@ type Donut struct {
 
 	shown   []Slice // after leaving out and folding
 	folded  bool    // the last slice shown is "Other"
-	total   float64
+	total   float64 // of the values shown, times scale
+	scale   float64
 	lab     labeler
 	tip     tipContent
 	sp      speaker
@@ -94,6 +95,7 @@ func NewDonut(slices ...Slice) *Donut {
 func (d *Donut) SetSlices(slices ...Slice) {
 	d.slices = append([]Slice(nil), slices...)
 	d.fold()
+	d.painted = false // laid out again before the next hit test
 	d.clearHover()
 	d.Invalidate()
 }
@@ -104,7 +106,7 @@ func (d *Donut) SetCenterText(s string) { d.center = s; d.Invalidate() }
 
 // SetOtherLabel sets the label of the folded slice. Empty, the
 // default, means "Other".
-func (d *Donut) SetOtherLabel(s string) { d.other = s; d.fold(); d.Invalidate() }
+func (d *Donut) SetOtherLabel(s string) { d.other = s; d.fold(); d.painted = false; d.Invalidate() }
 
 // SetNumber sets how values are shown in the legend, tooltips and
 // speech, with intl/number in the Root's locale. o is copied. Nil, the
@@ -162,7 +164,7 @@ func (d *Donut) fold() {
 	for _, i := range valid {
 		s := d.slices[i]
 		if d.folded && !keep[i] {
-			other += s.Value
+			other = min(other+s.Value, math.MaxFloat64)
 			continue
 		}
 		d.shown = append(d.shown, s)
@@ -174,11 +176,20 @@ func (d *Donut) fold() {
 		}
 		d.shown = append(d.shown, Slice{Label: label, Value: other})
 	}
-	for _, s := range d.shown {
-		d.total += s.Value
+	// Shares are taken of values scaled by the largest, so that huge
+	// values cannot add up past MaxFloat64.
+	big := 0.0
+	for _, s := range d.slices {
+		if s.Value > 0 && finite(s.Value) {
+			big = max(big, s.Value)
+		}
 	}
-	if math.IsInf(d.total, 0) { // finite values that add up past MaxFloat64
-		d.total = math.MaxFloat64
+	d.scale = 1
+	if big > 1e300 {
+		d.scale = 1 / big
+	}
+	for _, s := range d.shown {
+		d.total += s.Value * d.scale
 	}
 }
 
@@ -209,12 +220,20 @@ func (d *Donut) valueText(v float64) string {
 		o, share = &donutPercent, true
 	}
 	if share {
-		v = v / d.total
+		v = d.share(v)
 	}
 	if f := d.lab.customFormatter(o); f != nil {
 		return f.Format(v)
 	}
 	return strconv.FormatFloat(v, 'g', 4, 64)
+}
+
+// share is v's part of the total shown, 0 to 1.
+func (d *Donut) share(v float64) float64 {
+	if !(d.total > 0) {
+		return 0
+	}
+	return v * d.scale / d.total
 }
 
 // donutPercent is the default value format. Not modified.
@@ -276,9 +295,9 @@ func (d *Donut) layout() {
 func (d *Donut) sliceAngles(i int) (a0, a1 float64) {
 	acc := 0.0
 	for j := range i {
-		acc += d.shown[j].Value / d.total
+		acc += d.share(d.shown[j].Value)
 	}
-	frac := d.shown[i].Value / d.total
+	frac := d.share(d.shown[i].Value)
 	a0 = -math.Pi/2 + acc*2*math.Pi
 	a1 = a0 + frac*2*math.Pi
 	if len(d.shown) > 1 {
@@ -336,10 +355,23 @@ func (d *Donut) Paint(p *widget.Painter) {
 	}
 }
 
+// ready lays the donut out if its slices changed since the last
+// paint, so hit tests and keys see the slices shown. It reports false
+// when it cannot (no Root yet).
+func (d *Donut) ready() bool {
+	if !d.painted {
+		if d.Root() == nil || d.Theme() == nil {
+			return false
+		}
+		d.layout()
+	}
+	return len(d.legend) == len(d.shown)
+}
+
 // sliceAt returns the slice under pos (on the ring or its legend
 // line), or -1.
 func (d *Donut) sliceAt(pos gfx.Point) int {
-	if !d.painted || d.total <= 0 {
+	if !d.ready() || d.total <= 0 {
 		return -1
 	}
 	for i, l := range d.legend {
@@ -358,7 +390,7 @@ func (d *Donut) sliceAt(pos gfx.Point) int {
 	}
 	acc := 0.0
 	for i, s := range d.shown {
-		acc += s.Value / d.total * 2 * math.Pi
+		acc += d.share(s.Value) * 2 * math.Pi
 		if a <= acc {
 			return i
 		}
@@ -456,7 +488,7 @@ func (d *Donut) clearHover() {
 
 func (d *Donut) key(k window.Key, mods window.Mods) bool {
 	n := len(d.shown)
-	if mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0 || n == 0 || !d.painted {
+	if mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0 || n == 0 || !d.ready() {
 		return false
 	}
 	to := -1

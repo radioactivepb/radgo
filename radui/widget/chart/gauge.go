@@ -82,11 +82,12 @@ type Gauge struct {
 	num      *number.Options
 	format   func(float64) string
 
-	stop    func() // running animation
-	from    float64
-	started time.Time
-	lab     labeler
-	path    gfx.Path
+	stop     func() // running animation
+	animRoot *widget.Root
+	from     float64
+	started  time.Time
+	lab      labeler
+	path     gfx.Path
 }
 
 // NewGauge returns a gauge over min to max showing value. It panics if
@@ -204,9 +205,11 @@ func (g *Gauge) animate() {
 	}
 	g.from = g.shown
 	g.started = time.Time{}
-	if g.stop != nil {
+	if g.stop != nil && g.animRoot == r {
 		return // the running animation picks up the new target
 	}
+	g.stopAnim() // one on a Root the gauge has left would never run
+	g.animRoot = r
 	g.stop = r.Animate(func(now time.Time) bool {
 		if g.started.IsZero() {
 			g.started = now

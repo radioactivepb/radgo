@@ -49,3 +49,21 @@ library never imports it. Build and run:
     RADLIB_PION=/tmp/pionpeer go test ./net/...
 
 Tests that need it skip when RADLIB_PION is unset.
+
+## Mail: Python's email package and aiosmtpd (radgo #18)
+
+`reademl.py` reads `.eml` files with Python's `email` package (the
+standard library, `policy.default`) and prints the decoded subject,
+addresses, file names and part bodies as JSON. `smtpd.py` runs aiosmtpd
+with one port that requires STARTTLS and one with implicit TLS, AUTH
+PLAIN and LOGIN for one user, and SMTPUTF8; the test starts it itself
+with its own certificate.
+
+    /tmp/venv/bin/pip install aiosmtpd==1.4.6
+    RADLIB_MAILMSG_PYTHON=1 RADLIB_PYTHON=/tmp/venv/bin/python go test -run TestPythonInterop -v ./net/mailmsg
+    RADLIB_SMTP_AIOSMTPD=1 RADLIB_PYTHON=/tmp/venv/bin/python go test -run TestAiosmtpdInterop -v ./net/mailsubmit
+
+RADLIB_PYTHON defaults to python3. aiosmtpd does not offer PIPELINING or
+ENHANCEDSTATUSCODES, so those are checked by the fake server in the
+package tests only. CI's GitHub Linux runner sets both variables
+(scripts/ci-install-tools.sh).

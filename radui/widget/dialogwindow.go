@@ -210,6 +210,8 @@ func (r *Root) retireDialogs() {
 		r.retiring = r.retiring[1:]
 		c.retire()
 		c.frameClosed()
+		r.retiring = append(r.retiring, c.retiring...) // its own dialogs'
+		c.retiring = nil
 	}
 }
 

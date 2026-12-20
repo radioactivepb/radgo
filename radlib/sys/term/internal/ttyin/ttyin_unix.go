@@ -125,3 +125,12 @@ func (r *Reader) Close() error {
 	syscall.Close(r.pw)
 	return nil
 }
+
+// Discard drops input that the terminal has received and Read has not
+// returned. Do not call it while a Read runs.
+func (r *Reader) Discard() {
+	if r.closed.Load() {
+		return
+	}
+	flushInput(r.fd)
+}

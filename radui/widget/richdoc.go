@@ -63,6 +63,12 @@ type ParagraphFormat struct {
 
 	// src groups the paragraphs of one kept-source block.
 	src int
+	// first marks the first paragraph of a code block or quote read
+	// from Markdown, so two in a row stay apart.
+	first bool
+	// start is the number an ordered list read from Markdown starts at,
+	// on its first item; 0 means 1.
+	start int
 }
 
 // normal returns f with the fields its Kind does not use cleared.
@@ -100,13 +106,14 @@ type richRun struct {
 	link       any          // a link's target, or nil
 	img        *InlineImage // a picture: the text is U+FFFC
 	alt        string       // a picture's alternative text
+	title      string       // a link's or picture's title, from Markdown
 	raw        bool         // raw HTML or a footnote reference, written as it is
 }
 
 // same reports whether r and o look and act the same, so they can
 // merge when they touch. Pictures never merge.
 func (r richRun) same(o richRun) bool {
-	return r.f == o.f && r.raw == o.raw && r.img == nil && o.img == nil && linkEq(r.link, o.link)
+	return r.f == o.f && r.raw == o.raw && r.img == nil && o.img == nil && linkEq(r.link, o.link) && r.title == o.title
 }
 
 // plain reports a run that formats nothing.
@@ -140,9 +147,10 @@ type richDoc struct {
 	srcs  map[int]*richSrc
 	srcN  int
 	// orig is the Markdown last read, whose blocks kept source points
-	// into, and opt the syntax it is read and written with.
-	orig string
-	opt  *markdown.Options
+	// into, refs its link reference definitions, and opt the syntax it
+	// is read and written with.
+	orig, refs string
+	opt        *markdown.Options
 }
 
 // richState is a snapshot of a richDoc for undo.
@@ -192,7 +200,11 @@ func richParaOf(text string, i int) int { return strings.Count(text[:i], "\n") }
 // cut, and s gets format ins (split at its line breaks). Paragraphs
 // joined by a deleted '\n' keep the first one's format; paragraphs made
 // by an inserted '\n' take the format of the one split (unticked).
-func (d *richDoc) changed(text string, a, b int, s string, ins richRun) {
+//
+// del is the text deleted. When it ends with a line break and starts at
+// a paragraph's start, the paragraph was deleted whole: the one after
+// it keeps its own format.
+func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 	delta := len(s) - (b - a)
 	// Paragraphs: the model still has the old text's; the line breaks
 	// the edit removed are the difference.
@@ -201,11 +213,15 @@ func (d *richDoc) changed(text string, a, b int, s string, ins richRun) {
 	removed := max(0, len(d.paras)-(strings.Count(text, "\n")+1-added))
 	if pa < len(d.paras) {
 		keep := d.paras[pa]
+		if removed > 0 && strings.HasSuffix(del, "\n") && (a == 0 || text[a-1] == '\n') && pa+removed < len(d.paras) {
+			keep = d.paras[pa+removed]
+		}
 		tail := append([]ParagraphFormat(nil), d.paras[min(len(d.paras), pa+1+removed):]...)
 		d.paras = d.paras[:pa+1]
+		d.paras[pa] = keep
 		for k := 0; k < added; k++ {
 			n := keep
-			n.Checked = false
+			n.Checked, n.first, n.start = false, false, 0
 			n.Source, n.src = false, 0
 			if keep.Source {
 				n = keep
@@ -283,7 +299,8 @@ func (d *richDoc) normalize(text string) {
 	}
 	d.paras = d.paras[:np]
 	sort.SliceStable(d.runs, func(i, j int) bool { return d.runs[i].start < d.runs[j].start })
-	out := d.runs[:0]
+	// A new slice: a run across line breaks becomes several.
+	out := make([]richRun, 0, len(d.runs))
 	last := 0
 	for _, r := range d.runs {
 		r.start, r.end = max(r.start, last), min(r.end, len(text))
@@ -435,9 +452,7 @@ func (d *richDoc) toggle(text string, a, b int, f TextFormat) {
 // setLink links [a, b) to target; nil removes links.
 func (d *richDoc) setLink(text string, a, b int, target any) {
 	d.apply(text, a, b, func(r *richRun) {
-		if !r.raw {
-			r.link = target
-		}
+		r.link, r.title = target, ""
 	})
 }
 

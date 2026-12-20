@@ -31,6 +31,7 @@ func richFromMarkdown(src string, opt *markdown.Options) (string, *richDoc, erro
 	}
 	text := m.sb.String()
 	m.d.orig = src
+	m.d.refs = refLines(src, tree)
 	m.d.opt = opt
 	m.d.normalize(text)
 	return text, m.d, err
@@ -59,7 +60,7 @@ func richFits(b *markdown.Node, depth int) bool {
 		}
 		for it := b.FirstChild; it != nil; it = it.Next {
 			c := it.FirstChild
-			if c != nil && c.Kind != markdown.Paragraph {
+			if c != nil && c.Kind != markdown.Paragraph && c.Kind != markdown.List {
 				return false
 			}
 			for ; c != nil; c = c.Next {
@@ -106,21 +107,29 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 		m.para(f)
 		m.inlines(b, richRun{})
 	case markdown.CodeBlock:
-		f.Kind, f.Lang = BlockCode, firstWord(b.Info)
+		f.Kind, f.Lang, f.first = BlockCode, firstWord(b.Info), true
 		lit := strings.TrimSuffix(b.Literal, "\n")
 		for _, l := range strings.Split(lit, "\n") {
 			m.para(f)
 			m.sb.WriteString(strings.ReplaceAll(l, "\u2028", " "))
+			f.first = false
 		}
 	case markdown.BlockQuote:
 		f.Quote = true
+		start := len(m.d.paras)
 		for c := b.FirstChild; c != nil; c = c.Next {
 			m.block(c, f, 0)
+		}
+		if start < len(m.d.paras) {
+			m.d.paras[start].first = true
 		}
 	case markdown.List:
 		for it := b.FirstChild; it != nil; it = it.Next {
 			itf := ParagraphFormat{Kind: BlockItem, Indent: depth, Quote: f.Quote,
 				Ordered: b.List.Ordered, Task: it.Task, Checked: it.Checked}
+			if it == b.FirstChild && b.List.Ordered && b.List.Start != 1 {
+				itf.start = b.List.Start + 1 // 0 means none
+			}
 			c := it.FirstChild
 			m.para(itf)
 			if c != nil && c.Kind == markdown.Paragraph {
@@ -136,6 +145,32 @@ func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
 			}
 		}
 	}
+}
+
+// refLines returns the source lines no top-level block covers: the
+// link reference definitions (and footnote definitions Parse moved),
+// kept so an edited source block parsed alone still resolves them.
+func refLines(src string, tree *markdown.Node) string {
+	covered := make([]bool, len(src)+1)
+	for b := tree.FirstChild; b != nil; b = b.Next {
+		for i := max(0, b.Start); i < min(b.End, len(src)); i++ {
+			covered[i] = true
+		}
+	}
+	var sb strings.Builder
+	for i := 0; i < len(src); {
+		j := strings.IndexByte(src[i:], '\n')
+		end := len(src)
+		if j >= 0 {
+			end = i + j
+		}
+		if !covered[i] && strings.TrimSpace(src[i:end]) != "" {
+			sb.WriteString(src[i:end])
+			sb.WriteByte('\n')
+		}
+		i = end + 1
+	}
+	return sb.String()
 }
 
 // firstWord returns an info string's first word, the language.
@@ -179,14 +214,14 @@ func (m *mdIn) inlines(n *markdown.Node, run richRun) {
 		case markdown.Link:
 			r := run
 			if r.link == nil {
-				r.link = c.Destination
+				r.link, r.title = c.Destination, c.Title
 			}
 			m.inlines(c, r)
 		case markdown.Image:
 			r := run
 			r.f = 0
 			r.img = &InlineImage{Src: c.Destination}
-			r.alt = c.Text()
+			r.alt, r.title = c.Text(), c.Title
 			r.start = m.sb.Len()
 			m.sb.WriteString("\uFFFC")
 			r.end = m.sb.Len()
@@ -220,7 +255,7 @@ func (m *mdIn) text(s string, run richRun) {
 func (m *mdIn) raw(s string, run richRun) {
 	s = strings.NewReplacer("\n", " ", "\r", " ", "\uFFFC", "").Replace(s)
 	r := run
-	r.f, r.raw = 0, true
+	r.raw = true
 	r.start = m.sb.Len()
 	m.sb.WriteString(s)
 	r.end = m.sb.Len()
@@ -243,7 +278,7 @@ type mdOut struct {
 	doc   *markdown.Node
 	quote *markdown.Node
 	stack []mdLevel
-	orig  *markdown.Node // the original document, parsed when needed
+	orig  []*markdown.Node // the original document's blocks, parsed when needed
 }
 
 type mdLevel struct{ list, item *markdown.Node }
@@ -285,7 +320,7 @@ func (t *mdOut) build() {
 			p = q
 			continue
 		}
-		if f.Quote != (t.quote != nil) {
+		if f.Quote != (t.quote != nil) || f.Quote && f.first {
 			t.stack = nil
 			t.quote = nil
 			if f.Quote {
@@ -299,11 +334,13 @@ func (t *mdOut) build() {
 			var lines []string
 			for q < len(t.d.paras) {
 				g := t.d.paras[q]
-				if g.Kind != BlockCode || g.Source || g.Quote != f.Quote || g.Continue != f.Continue || g.Indent != f.Indent || g.Lang != f.Lang {
+				if g.Kind != BlockCode || g.Source || g.Quote != f.Quote || g.Continue != f.Continue || g.Indent != f.Indent || g.Lang != f.Lang ||
+					q > p && (g.first || g.Quote && g.first) {
 					break
 				}
 				qa, qb := bounds(q)
-				lines = append(lines, t.text[qa:qb])
+				// Code holds no pictures: their text stands in.
+				lines = append(lines, t.d.plainText(t.text, qa, qb))
 				q++
 			}
 			cb := &markdown.Node{Kind: markdown.CodeBlock, Fenced: true, Info: f.Lang, Literal: strings.Join(lines, "\n") + "\n"}
@@ -356,7 +393,11 @@ func (t *mdOut) item(f ParagraphFormat, a, b int) {
 		t.stack = t.stack[:depth]
 	}
 	if len(t.stack) == depth {
-		l := &markdown.Node{Kind: markdown.List, List: &markdown.ListData{Ordered: f.Ordered, Start: 1, Tight: true, BulletChar: '-', Delimiter: '.'}}
+		start := 1
+		if f.start > 0 {
+			start = f.start - 1
+		}
+		l := &markdown.Node{Kind: markdown.List, List: &markdown.ListData{Ordered: f.Ordered, Start: start, Tight: true, BulletChar: '-', Delimiter: '.'}}
 		if depth == 0 {
 			t.container().AppendChild(l)
 		} else {
@@ -382,21 +423,21 @@ func (t *mdOut) source(id int, s string) {
 	src := t.d.srcs[id]
 	if src != nil && src.text == s && t.d.orig != "" {
 		if t.orig == nil {
-			t.orig = markdown.Parse([]byte(t.d.orig), t.d.opt)
+			// Parsed once per tree: each kept block is taken from it.
+			for b := markdown.Parse([]byte(t.d.orig), t.d.opt).FirstChild; b != nil; b = b.Next {
+				t.orig = append(t.orig, b)
+			}
 		}
-		b := t.orig.FirstChild
-		for k := 0; b != nil && k < src.index; k++ {
-			b = b.Next
-		}
-		if b != nil {
+		if src.index < len(t.orig) && t.orig[src.index].Parent != nil {
+			b := t.orig[src.index]
 			b.Unlink()
-			// Unlinking shifts the blocks after it: count them again.
-			t.orig = nil
 			t.doc.AppendChild(b)
 			return
 		}
 	}
-	back := markdown.Parse([]byte(s), t.d.opt)
+	// The document's reference definitions go along, so its links
+	// still resolve; they make no blocks.
+	back := markdown.Parse([]byte(s+"\n\n"+t.d.refs), t.d.opt)
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
 		t.doc.AppendChild(b)
@@ -407,8 +448,9 @@ func (t *mdOut) source(id int, s string) {
 // inlines adds the inline content of text[a:b] to n.
 func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 	type piece struct {
-		a, b int
-		r    richRun
+		a, b  int
+		r     richRun
+		keepF TextFormat // a hard break: the formats around it
 	}
 	var ps []piece
 	pos := a
@@ -417,13 +459,13 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 		for x < y {
 			k := strings.Index(t.text[x:y], "\u2028")
 			if k < 0 {
-				ps = append(ps, piece{x, y, r})
+				ps = append(ps, piece{a: x, b: y, r: r})
 				return
 			}
 			if k > 0 {
-				ps = append(ps, piece{x, x + k, r})
+				ps = append(ps, piece{a: x, b: x + k, r: r})
 			}
-			ps = append(ps, piece{x + k, x + k + len("\u2028"), richRun{f: 0xff}})
+			ps = append(ps, piece{a: x + k, b: x + k + len("\u2028"), r: richRun{f: 0xff}})
 			x += k + len("\u2028")
 		}
 	}
@@ -451,11 +493,44 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 			return w // a line break
 		}
 		_, isStr := r.link.(string)
-		w[wLink] = isStr && !r.raw
-		w[wStrike] = r.f&FormatStrikethrough != 0 && r.img == nil && !r.raw
-		w[wStrong] = r.f&FormatBold != 0 && r.img == nil && !r.raw
-		w[wEmph] = r.f&FormatItalic != 0 && r.img == nil && !r.raw
+		w[wLink] = isStr
+		w[wStrike] = r.f&FormatStrikethrough != 0 && r.img == nil
+		w[wStrong] = r.f&FormatBold != 0 && r.img == nil
+		w[wEmph] = r.f&FormatItalic != 0 && r.img == nil
 		return w
+	}
+	isBreak := func(r richRun) bool { return r.f == 0xff && !r.raw && r.img == nil }
+	// A hard break at the start or end of a block has no Markdown form
+	// (a backslash there is text).
+	for len(ps) > 0 && isBreak(ps[0].r) {
+		ps = ps[1:]
+	}
+	for len(ps) > 0 && isBreak(ps[len(ps)-1].r) {
+		ps = ps[:len(ps)-1]
+	}
+	// A hard break inside a link or emphasis stays inside it: it takes
+	// the wrappers both its neighbours want.
+	for i := range ps {
+		if !isBreak(ps[i].r) {
+			continue
+		}
+		prev, next := ps[i-1].r, richRun{}
+		for j := i + 1; j < len(ps); j++ {
+			if !isBreak(ps[j].r) {
+				next = ps[j].r
+				break
+			}
+		}
+		br := richRun{f: 0xff}
+		if linkEq(prev.link, next.link) {
+			br.link = prev.link
+		}
+		br.f = 0xff
+		ps[i].r = br
+		ps[i].keepF = prev.f & next.f &^ FormatCode
+		if prev.img != nil || next.img != nil {
+			ps[i].keepF = 0
+		}
 	}
 	type open struct {
 		w    int
@@ -471,6 +546,10 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 	}
 	for i, p := range ps {
 		w := wants(p.r)
+		if isBreak(p.r) {
+			_, isStr := p.r.link.(string)
+			w = [wN]bool{wLink: isStr, wStrike: p.keepF&FormatStrikethrough != 0, wStrong: p.keepF&FormatBold != 0, wEmph: p.keepF&FormatItalic != 0}
+		}
 		// Close what this piece does not want.
 		keep := 0
 		for keep < len(stack) {
@@ -512,7 +591,7 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 			kind := map[int]markdown.Kind{wLink: markdown.Link, wStrike: markdown.Strikethrough, wStrong: markdown.Strong, wEmph: markdown.Emph}[k]
 			nd := &markdown.Node{Kind: kind}
 			if k == wLink {
-				nd.Destination = p.r.link.(string)
+				nd.Destination, nd.Title = p.r.link.(string), p.r.title
 			}
 			top().AppendChild(nd)
 			stack = append(stack, open{w: k, link: p.r.link, node: nd})
@@ -520,11 +599,11 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 		s := t.text[p.a:p.b]
 		var leaf *markdown.Node
 		switch {
-		case p.r.f == 0xff && !p.r.raw && p.r.img == nil:
+		case isBreak(p.r):
 			leaf = &markdown.Node{Kind: markdown.LineBreak}
 		case p.r.img != nil:
 			if src, ok := p.r.img.Src.(string); ok {
-				leaf = &markdown.Node{Kind: markdown.Image, Destination: src}
+				leaf = &markdown.Node{Kind: markdown.Image, Destination: src, Title: p.r.title}
 				if p.r.alt != "" {
 					leaf.AppendChild(&markdown.Node{Kind: markdown.Text, Literal: p.r.alt})
 				}

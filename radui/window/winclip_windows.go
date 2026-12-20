@@ -5,7 +5,6 @@ package window
 import (
 	"bytes"
 	"cmp"
-	"image/png"
 	"maps"
 	"slices"
 	"strings"
@@ -16,18 +15,14 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
-// The rich clipboard on Windows. Each MIME type becomes the format other
-// Windows programs read:
-//
-//	MimeText     CF_UNICODETEXT
-//	MimeHTML     "HTML Format" (CF_HTML, with its offset header)
-//	MimeURIList  CF_HDROP for the file:// URIs, and "text/uri-list" as is
-//	MimePNG      "PNG" (the bytes as given) and CF_DIBV5 (decoded)
-//	others       a format registered under the MIME type's name
-//
-// and reading maps them back: MimePNG from "PNG", else from CF_DIBV5 or
-// CF_DIB converted to PNG. Every handle is read only up to maxClipboardData
-// bytes (GlobalSize), larger ones are refused.
+// The rich clipboard on Windows. Each MIME type becomes the formats
+// other Windows programs read, and reading maps them back, through the
+// table in winformats.go that drag and drop uses too: text as
+// CF_UNICODETEXT, HTML as "HTML Format" (CF_HTML), file URIs as CF_HDROP
+// plus "text/uri-list" as is, PNG as "PNG" plus CF_DIBV5 (read back from
+// CF_DIBV5 or CF_DIB too), RTF as "Rich Text Format", and other types as
+// a format registered under the type's name. Every handle is read only
+// up to maxClipboardData bytes (GlobalSize), larger ones are refused.
 
 var (
 	user32c                      = win32.NewDLL("user32.dll")
@@ -36,20 +31,13 @@ var (
 	procGetClipboardFormatNameW  = user32c.Proc("GetClipboardFormatNameW")
 )
 
-const (
-	cfOEMText = 7
-	cfDIB     = 8
-	cfDIBV5   = 17
-)
-
-// clipFormat returns the id of a registered format, 0 on failure.
-func clipFormat(name string) uint32 {
-	p, err := syscall.UTF16PtrFromString(name)
-	if err != nil {
-		return 0
+// winFormatID returns the id of a clipboard format, registering a
+// named one; 0 on failure.
+func winFormatID(f winFmt) uint32 {
+	if f.id != 0 {
+		return uint32(f.id)
 	}
-	r, _, _ := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(p)))
-	return uint32(r)
+	return uint32(registerFormat(f.name))
 }
 
 // clipFormatName is a registered format's name, "" for a standard one.
@@ -117,11 +105,6 @@ func getClip(f uint32) ([]byte, bool) {
 	return bytes.Clone(unsafe.Slice((*byte)(p), n)), true
 }
 
-func utf16z(s string) []byte {
-	u, _ := syscall.UTF16FromString(strings.ReplaceAll(s, "\x00", ""))
-	return unsafe.Slice((*byte)(unsafe.Pointer(&u[0])), 2*len(u))
-}
-
 func (b *winBackend) setClipboardData(data map[string][]byte) error {
 	if err := b.openClipboard(); err != nil {
 		return err
@@ -131,11 +114,6 @@ func (b *winBackend) setClipboardData(data map[string][]byte) error {
 		return err
 	}
 	var bad []string
-	put := func(m string, f uint32, d []byte) {
-		if f == 0 || putClip(f, d) != nil {
-			bad = append(bad, m)
-		}
-	}
 	// The richest format first, then text: readers that honour the order
 	// take the first they understand.
 	rank := func(m string) int {
@@ -155,30 +133,15 @@ func (b *winBackend) setClipboardData(data map[string][]byte) error {
 		return cmp.Or(rank(a)-rank(b), strings.Compare(a, b))
 	})
 	for _, m := range keys {
-		d := data[m]
-		switch m {
-		case MimeText:
-			put(m, win32.CF_UNICODETEXT, utf16z(string(d)))
-		case MimeHTML:
-			put(m, clipFormat("HTML Format"), cfHTMLEncode(d))
-		case MimeURIList:
-			var paths []string
-			for _, u := range uriListLines(d) {
-				if p, ok := uriWindowsPath(u); ok {
-					paths = append(paths, p)
-				}
+		// The type is refused when none of its formats could be put.
+		wrote := false
+		for _, fd := range writeFormats(m, data[m]) {
+			if f := winFormatID(fd.f); f != 0 && putClip(f, fd.data) == nil {
+				wrote = true
 			}
-			if paths != nil {
-				put(m, win32.CF_HDROP, dropFilesEncode(paths))
-			}
-			put(m, clipFormat(MimeURIList), d)
-		case MimePNG:
-			put(m, clipFormat("PNG"), d)
-			if img, err := png.Decode(bytes.NewReader(d)); err == nil {
-				putClip(cfDIBV5, dibV5Encode(img))
-			}
-		default:
-			put(m, clipFormat(m), d)
+		}
+		if !wrote {
+			bad = append(bad, m)
 		}
 	}
 	if bad != nil {
@@ -192,32 +155,16 @@ func (b *winBackend) clipboardTypes() []string {
 		return nil
 	}
 	defer win32.CloseClipboard()
-	var names []string
+	var formats []winFmt
 	for f := uint32(0); ; {
 		r, _, _ := procEnumClipboardFormats.Call(uintptr(f))
 		if r == 0 {
 			break
 		}
 		f = uint32(r)
-		switch f {
-		case win32.CF_UNICODETEXT, win32.CF_TEXT, cfOEMText:
-			names = append(names, MimeText)
-		case win32.CF_HDROP:
-			names = append(names, MimeURIList)
-		case cfDIB, cfDIBV5:
-			names = append(names, MimePNG)
-		default:
-			switch n := clipFormatName(f); n {
-			case "HTML Format":
-				names = append(names, MimeHTML)
-			case "PNG":
-				names = append(names, MimePNG)
-			default:
-				names = append(names, n) // non-MIME names are dropped below
-			}
-		}
+		formats = append(formats, winFmt{id: uint16(f), name: clipFormatName(f)})
 	}
-	return normalTypes(names)
+	return offeredTypes(formats)
 }
 
 func (b *winBackend) clipboardData(mime string) ([]byte, bool) {
@@ -229,40 +176,14 @@ func (b *winBackend) clipboardData(mime string) ([]byte, bool) {
 		return nil, false
 	}
 	defer win32.CloseClipboard()
-	switch mime {
-	case MimeHTML:
-		if d, ok := getClip(clipFormat("HTML Format")); ok {
-			return cfHTMLDecode(d)
-		}
-	case MimeURIList:
-		if d, ok := getClip(win32.CF_HDROP); ok {
-			if paths, ok := dropFilesDecode(d); ok && len(paths) > 0 {
-				uris := make([]string, len(paths))
-				for i, p := range paths {
-					uris[i] = windowsPathURI(p)
-				}
-				return uriList(uris), true
+	for _, f := range readFormats(mime) {
+		if d, ok := getClip(winFormatID(f)); ok {
+			if out, ok := decodeFormat(f, d, ansiString); ok {
+				return out, true
 			}
 		}
-	case MimePNG:
-		if d, ok := getClip(clipFormat("PNG")); ok {
-			return d, true
-		}
-		for _, f := range []uint32{cfDIBV5, cfDIB} {
-			if d, ok := getClip(f); ok {
-				img, ok := dibDecode(d)
-				if !ok {
-					continue
-				}
-				var buf bytes.Buffer
-				if png.Encode(&buf, img) == nil {
-					return buf.Bytes(), true
-				}
-			}
-		}
-		return nil, false
 	}
-	return getClip(clipFormat(mime))
+	return nil, false
 }
 
 var _ clipboardBackend = (*winBackend)(nil)

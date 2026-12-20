@@ -1,10 +1,18 @@
 # Release gates for radgo (one Go module, git.radon.win/radon/radgo, with
 # two trees: radlib/ and radui/), on every push to main, v0.* and cutover/**
 # and every pull request: gofmt, CGO_ENABLED=0 build, cross-platform vet,
-# go test -race, 386 tests, the API compatibility check and govulncheck.
-# RadLib adds the live sys/ffi tests; RadUI adds the eight-target desktop
-# build (radui-go #53) and the X11 end-to-end tests. govulncheck also runs
-# weekly, alone, so new advisories show up between pushes.
+# 386 tests, the API compatibility check and govulncheck. RadLib adds the
+# live sys/ffi tests; RadUI adds the eight-target desktop build (radui-go
+# #53) and the X11 end-to-end tests. govulncheck also runs weekly, alone,
+# so new advisories show up between pushes.
+#
+# go test -race (radlib-test, radui-test) runs here only on a manual
+# dispatch (Josh, Dec 20). The per-push -race runs are on GitHub
+# (.github/workflows/ci-desktop.yml, linux-amd64 and linux-arm64, plus
+# macOS and Windows) through the push mirror, where runners are free and
+# do not queue behind each other; the shared Forgejo runners keep the
+# quick gates above on every push. scripts/ci-status.sh <commit> reads
+# both sides. Every real bug the GitHub runs find gets a Forgejo issue.
 #
 # These jobs came from radlib-go's and radui-go's own ci.yml (radlib-go
 # #28, radui-go #15) with the same steps and limits; each now runs on
@@ -46,8 +54,8 @@ on:
   # that no build or test reads (RadUI has no go:embed; its tests read only
   # files under testdata/ and gfx/alias.go; radui/apps/notes/README.md and
   # radui/apps/notes/docs/ are packaged by build.go, which CI does not run).
-  # Deliberately not ignored: radlib/api-breaks.txt and radui/api-breaks.txt
-  # (read by apicompat) and every file under a testdata directory (golden
+  # Deliberately not ignored: api-breaks.txt at the root (read by
+  # apicompat) and every file under a testdata directory (golden
   # files such as radlib/doc/docx/testdata/*.md; radui's
   # platform/wayland/xkb fuzz test reads all of its testdata/), which is why
   # there is no plain "**.md". Do not add a "!pattern": in paths-ignore,
@@ -57,8 +65,8 @@ on:
   # them in step with scripts/ci-changes.sh. The DESIGN*, PROVENANCE,
   # SOURCES, PICKUP and *_SKETCH patterns match under testdata too, so do
   # not give a golden or test file one of those names. "*" does not cross
-  # "/": "radlib/*.md" is only the top of radlib/. .github/ holds only the
-  # paused GitHub mirror workflow, which Forgejo never runs. archive/ at
+  # "/": "radlib/*.md" is only the top of radlib/. .github/ holds the
+  # GitHub mirror workflow, which Forgejo never runs. archive/ at
   # the root (not radlib/archive, a Go package) holds old reviews, notes
   # and logs that nothing builds or reads.
   push:
@@ -226,7 +234,8 @@ jobs:
 
   radlib-test:
     needs: changes
-    if: github.event_name != 'schedule' && needs.changes.outputs.radlib == 'true'
+    # Dispatch only: per-push -race runs on GitHub (see the header).
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.radlib == 'true'
     runs-on: ubuntu-latest
     # With four -race jobs running at once on the runners, one run took 57
     # minutes and compress/lzma alone hit the 45-minute limit (radlib-go
@@ -325,7 +334,8 @@ jobs:
 
   radui-test:
     needs: changes
-    if: github.event_name != 'schedule' && needs.changes.outputs.radui == 'true'
+    # Dispatch only: per-push -race runs on GitHub (see the header).
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.radui == 'true'
     runs-on: ubuntu-latest
     # Same limits as radlib-test (radlib-go #143). go test's 20-minute
     # -timeout is per package binary: when one package hangs or is far

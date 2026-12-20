@@ -11,11 +11,12 @@
 #   --start-at ID    start at item ID and skip every item before it in the run order
 #                    (a hands item such as M7 also skips all of part 1, the automatic tests)
 #
-# What is tested: radlib-go at the commit this script's own checkout is at (the start
-# block checks out origin/main), radui-go at origin/main as fetched at the start.
+# What is tested: radgo (one repo, one module: radlib/ and radui/) at origin/main as
+# fetched at the start, or at RADTEST_REF.
 #
 # Dev options (testing the script itself; Josh does not need these):
-#   RADTEST_SRC=<dir>          clone from <dir>/<repo> instead of https://git.radon.win/radon/<repo>.git
+#   RADTEST_SRC=<dir>          clone from this local radgo repo instead of https://git.radon.win/radon/radgo.git
+#   RADTEST_REF=<ref>          branch, tag or commit to test instead of main
 #   RADTEST_DIR=<dir>          work dir instead of ~/Downloads/radtest-2.0.1
 #   RADTEST_GOTOOLCHAIN=<tc>   instead of go1.26.12
 #
@@ -28,15 +29,17 @@
 # names the script made; functions are called through "item_$id".)
 
 KIT_NAME=v2.0.1-smoke-tests.md
-# The commits under test are not pinned: radlib-go is checked out at the
-# commit of this script's own checkout, radui-go at origin/main (see setup).
-RADLIB_COMMIT=""
+# The commit under test is not pinned: radgo is checked out at origin/main
+# (or RADTEST_REF) as fetched at the start (see setup).
+RADGO_REF="${RADTEST_REF:-main}"
+RADGO_URL="${RADTEST_SRC:-https://git.radon.win/radon/radgo.git}"
 
 BASE="${RADTEST_DIR:-$HOME/Downloads/radtest-2.0.1}"
 LOGDIR="$BASE/logs"
 BIN="$BASE/bin"
-LIB="$BASE/radlib-go"
-UI="$BASE/radui-go"
+REPO="$BASE/radgo"             # the one radgo checkout (one Go module at its root)
+LIB="$REPO/radlib"             # RadLib: go test ./sys/pty etc. run from here
+UI="$REPO/radui"               # RadUI
 KIT="$BASE/tmp/kit"            # copy of the kit (this file's ../), made before the checkouts move
 KIT_MD="$KIT/$KIT_NAME"
 HELPER_DIR=zz_radtest201        # where the helpers' source is copied into a checkout, for a moment
@@ -152,7 +155,7 @@ fi
 
 item_title() {
   case "$1" in
-    M1|F1) echo "Short tests, both repos" ;;
+    M1|F1) echo "Short tests, radlib and radui" ;;
     M2) echo "sys/pty on macOS" ;;
     M6) echo "sys/keyring in the login Keychain" ;;
     M7) echo "Notes app: window at once, menu-bar icon, New Note, Quit" ;;
@@ -233,7 +236,7 @@ DISPLAY_SCALE=""
 START_TS=$(date '+%Y-%m-%d %H:%M:%S')
 DATE_STAMP=$(date '+%Y-%m-%d')
 REPORT="$BASE/smoke-report-$REPORT_TAG-$DATE_STAMP.md"
-LIB_REV=""; UI_REV=""; LIB_MAIN=""; UI_REQ=""; GO_VERSION=""
+GO_REV=""; GO_VERSION=""
 TRASH_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"
 if [ "$OSNAME" = mac ]; then
   NOTES_REAL="$HOME/Library/Application Support/radui-notes"
@@ -434,22 +437,14 @@ setup() {
   fi
 
   # Copy the kit (this script's ../: the item texts and the helpers) before
-  # the checkouts move: this script may live in $LIB itself. The commit of
-  # the script's own checkout is the radlib-go commit under test.
-  local here self
+  # the checkout moves: this script may live in $REPO itself.
+  local here
   here=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
   if [ -z "$here" ] || [ ! -f "$here/$KIT_NAME" ] || [ ! -d "$here/helpers/qa2sys" ]; then
     echo "ERROR: cannot find $KIT_NAME and helpers/ next to this script's folder ($here)."
-    echo "Run the script from its place in a radlib-go checkout: bash radlib-go/testing/runners/run-smoke-2.0.1.sh"
+    echo "Run the script from its place in a radgo checkout: bash radgo/testing/runners/run-smoke-2.0.1.sh"
     exit 1
   fi
-  self=$(git -C "$here" rev-parse HEAD 2>/dev/null)
-  if [ -z "$self" ]; then
-    echo "ERROR: $here is not in a git checkout, so the radlib-go commit to test is unknown."
-    echo "Use the start block of $KIT_NAME: it clones radlib-go and checks out origin/main."
-    exit 1
-  fi
-  RADLIB_COMMIT=$self
   mkdir -p "$LOGDIR" "$BIN" "$BASE/tmp" || { echo "Cannot create $LOGDIR"; exit 1; }
   rm -rf "$KIT"; mkdir -p "$KIT"
   cp "$here/$KIT_NAME" "$KIT/" && cp -R "$here/helpers" "$KIT/helpers" || { echo "ERROR: cannot copy the kit to $KIT"; exit 1; }
@@ -464,37 +459,29 @@ setup() {
   GO_VERSION=$(go version 2>&1) || { echo "ERROR: 'go version' failed:"; echo "$GO_VERSION"; exit 1; }
   echo "$GO_VERSION"
 
-  sync_repo radlib-go "$RADLIB_COMMIT" || exit 1
-  sync_repo radui-go origin/main || exit 1
-  LIB_REV=$(git -C "$LIB" rev-parse HEAD)
-  UI_REV=$(git -C "$UI" rev-parse HEAD)
-  LIB_MAIN=$(git -C "$LIB" rev-parse -q --verify origin/main 2>/dev/null)
-  UI_REQ=$(grep -E '^[[:space:]]*(require[[:space:]]+)?git\.radon\.win/radon/radlib-go/v2[[:space:]]' "$UI/go.mod" | head -n 1 | sed -e 's/^[[:space:]]*//')
+  sync_repo || exit 1
+  GO_REV=$(git -C "$REPO" rev-parse HEAD)
   echo
-  echo "Commits under test:"
-  echo "  radlib-go $LIB_REV (this script's checkout)"
-  [ -n "$LIB_MAIN" ] && [ "$LIB_MAIN" != "$LIB_REV" ] && echo "  NOTE: radlib-go origin/main is $LIB_MAIN, not the script's commit."
-  echo "  radui-go  $UI_REV (origin/main)"
-  echo "  radui-go go.mod: ${UI_REQ:-no require line for radlib-go/v2 found}"
+  echo "Commit under test:"
+  echo "  radgo $GO_REV ($RADGO_REF)"
   GO_VERSION=$(go version 2>&1)
 }
 
-sync_repo() { # name ref: a full commit, or origin/main (read after the fetch)
-  local name="$1" ref="$2" url dir="$BASE/$1" commit
-  if [ -n "${RADTEST_SRC:-}" ]; then url="$RADTEST_SRC/$name"; else url="https://git.radon.win/radon/$name.git"; fi
+sync_repo() { # clone or fetch radgo once, then check out RADGO_REF (a branch, tag or commit)
+  local dir="$REPO" commit
   if [ -d "$dir/.git" ]; then
-    echo "Updating $name ..."
-    git -C "$dir" fetch -q origin || { echo "ERROR: git fetch failed for $name"; return 1; }
+    echo "Updating radgo ..."
+    git -C "$dir" fetch -q --tags origin || { echo "ERROR: git fetch failed for radgo"; return 1; }
   else
-    echo "Cloning $name ..."
-    git clone -q "$url" "$dir" || { echo "ERROR: git clone failed for $name (if it asks for a login, use your usual git credentials)"; return 1; }
+    echo "Cloning radgo ..."
+    git clone -q "$RADGO_URL" "$dir" || { echo "ERROR: git clone failed for radgo (if it asks for a login, use your usual git credentials)"; return 1; }
   fi
-  commit=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null)
-  [ -z "$commit" ] && { echo "ERROR: $name has no commit $ref (fetch it, or run the start block again)"; return 1; }
-  rm -rf "${dir:?}/$HELPER_DIR"
-  git -C "$dir" checkout -q --detach "$commit" || { echo "ERROR: cannot check out $commit in $name (local changes?)"; return 1; }
-  [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ] || { echo "ERROR: $name is at $(git -C "$dir" rev-parse HEAD), expected $commit"; return 1; }
-  if [ "$ref" = "$commit" ]; then echo "  $name at $commit"; else echo "  $name at $commit ($ref)"; fi
+  commit=$(git -C "$dir" rev-parse -q --verify "origin/$RADGO_REF^{commit}" 2>/dev/null || git -C "$dir" rev-parse -q --verify "$RADGO_REF^{commit}" 2>/dev/null)
+  [ -z "$commit" ] && { echo "ERROR: radgo has no branch, tag or commit $RADGO_REF (fetch it, or run the start block again)"; return 1; }
+  rm -rf "${LIB:?}/$HELPER_DIR" "${UI:?}/$HELPER_DIR"
+  git -C "$dir" checkout -q --detach "$commit" || { echo "ERROR: cannot check out $commit in radgo (local changes?)"; return 1; }
+  [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ] || { echo "ERROR: radgo is at $(git -C "$dir" rev-parse HEAD), expected $commit"; return 1; }
+  echo "  radgo at $commit ($RADGO_REF)"
 }
 
 # ---------- programs ----------
@@ -703,8 +690,8 @@ short_tests() { # id
   local id="$1" bad notes="" res=PASS repo f1="" f2=""
   begin_item "$id"
   [ "$OSNAME" = fedora ] && f1=$(mount | grep -i fuse | sort)
-  for repo in radlib-go radui-go; do
-    runlog "$BASE/$repo" go test -short -count=1 ./...
+  for repo in radlib radui; do
+    runlog "$REPO/$repo" go test -short -count=1 ./...
     bad=$(grep -cE 'FAIL|panic' "$STEP_OUT")
     if [ "$LAST_RC" -ne 0 ] || [ "$bad" -ne 0 ]; then
       res=FAIL; notes="$notes $repo: exit $LAST_RC, $bad FAIL/panic line(s)."
@@ -714,7 +701,7 @@ short_tests() { # id
     f2=$(mount | grep -i fuse | sort)
     if [ "$f1" != "$f2" ]; then res=FAIL; notes="$notes fuse mounts changed: $(diff <(echo "$f1") <(echo "$f2") | grep '^>' | tr '\n' ' ')"; fi
   fi
-  [ "$res" = PASS ] && notes="no FAIL/panic lines in either repo${f1:+; fuse mounts unchanged}"
+  [ "$res" = PASS ] && notes="no FAIL/panic lines in radlib or radui${f1:+; fuse mounts unchanged}"
   rec "$id" "$res" "$notes"
 }
 
@@ -960,7 +947,7 @@ plat_pkgs() {
   rm -f "$BASE/tmp/pl-here" "$BASE/tmp/pl-ci"
 }
 
-# race_plat: go test -race -short (cgo on) on plat_pkgs of both repos; adds to res/notes.
+# race_plat: go test -race -short (cgo on) on plat_pkgs of radlib and radui; adds to res/notes.
 race_plat() {
   local repo pk n
   for repo in "$LIB" "$UI"; do
@@ -1132,7 +1119,7 @@ item_MD1() {
 item_Z() {
   local id="$1" res=PASS notes="" repo s d c
   begin_item "$id"
-  for repo in "$LIB" "$UI"; do
+  for repo in "$REPO"; do
     # -uall lists files one by one, so a folder holding only .DS_Store
     # (the Finder writes them anywhere) is ignored too.
     s=$(git -C "$repo" status --porcelain --ignored -uall 2>&1 | grep -v -E '(^|[ /])\.DS_Store"?$')
@@ -1767,10 +1754,7 @@ write_report() {
     echo "- Run started: $START_TS (finished $(date '+%Y-%m-%d %H:%M:%S'))"
     echo "- Mode: ${MODE_LABEL}${ONLY:+, only $ONLY}"
     echo "- Go: $GO_VERSION (GOTOOLCHAIN=$GOTOOLCHAIN)"
-    echo "- radlib-go commit: ${LIB_REV:-unknown} (this script's checkout)"
-    [ -n "$LIB_MAIN" ] && [ "$LIB_MAIN" != "$LIB_REV" ] && echo "  - note: radlib-go origin/main was $LIB_MAIN at the start"
-    echo "- radui-go commit: ${UI_REV:-unknown} (origin/main at the start)"
-    echo "- radui-go go.mod: \`${UI_REQ:-unknown}\`"
+    echo "- radgo commit: ${GO_REV:-unknown} ($RADGO_REF)"
     echo "- Machine:"
     echo '```'
     machine_info

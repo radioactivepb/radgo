@@ -11,11 +11,12 @@
    -StartAt ID    start at item ID and skip every item before it in the run order
                   (a hands item such as W7 also skips all of part 1, the automatic tests)
 
- What is tested: radlib-go at the commit of the checkout this script lives in (the
- start block checks out origin/main), radui-go at origin/main after a fetch. Both
- full commits are printed at the start and written into the report.
+ What is tested: radgo (one repo, one Go module: radlib\ and radui\) at origin/main
+ after a fetch, or at $env:RADTEST_REF. The full commit is printed at the start and
+ written into the report.
 
- Dev options (testing the script itself): $env:RADTEST_SRC (clone from <dir>\<repo>),
+ Dev options (testing the script itself): $env:RADTEST_SRC (clone from this local radgo
+ repo), $env:RADTEST_REF (branch, tag or commit instead of main),
  $env:RADTEST_DIR (work dir instead of $HOME\Downloads\radtest-2.0.1), $env:RADTEST_GOTOOLCHAIN.
  This file is ASCII only (PowerShell 5.1 reads it in the ANSI code page).
 #>
@@ -33,20 +34,17 @@ $ErrorActionPreference = "Continue"
 
 if ($AutoOnly -and $ManualOnly) { Write-Host "-AutoOnly and -ManualOnly cannot be used together."; exit 2 }
 
-# The commits under test: no pins. radlib-go is tested at the commit of the
-# checkout this script lives in (the start block puts it at origin/main),
-# radui-go at origin/main as fetched at the start. Read here, before anything
-# moves: the script may live in the radlib-go checkout it then checks out.
-$RadlibCommit = ""
-try { $RadlibCommit = ((& git -C $PSScriptRoot rev-parse HEAD 2>$null) | Select-Object -First 1) } catch { }
-if ($RadlibCommit) { $RadlibCommit = "$RadlibCommit".Trim() }
-$RaduiCommit = "origin/main"
+# The commit under test: no pin. radgo is checked out at origin/main as fetched
+# at the start, or at $env:RADTEST_REF (a branch, tag or commit).
+$RadgoRef = if ($env:RADTEST_REF) { $env:RADTEST_REF } else { "main" }
+$RadgoUrl = if ($env:RADTEST_SRC) { $env:RADTEST_SRC } else { "https://git.radon.win/radon/radgo.git" }
 
 $Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "Downloads\radtest-2.0.1" }
 $LogDir = Join-Path $Base "logs"
 $Bin    = Join-Path $Base "bin"
-$Lib    = Join-Path $Base "radlib-go"
-$UI     = Join-Path $Base "radui-go"
+$Repo   = Join-Path $Base "radgo"
+$Lib    = Join-Path $Repo "radlib"
+$UI     = Join-Path $Repo "radui"
 $TmpDir = Join-Path $Base "tmp"
 $Kit    = Join-Path $TmpDir "kit"
 $KitMd  = Join-Path $Kit "v2.0.1-smoke-tests.md"
@@ -62,7 +60,7 @@ $OptionalIds = @("W3","W10","WC1","WC2","WC3")
 $LastId = "WZ"
 
 $Titles = @{
-    W1 = "Short tests, both repos"
+    W1 = "Short tests, radlib and radui"
     W2 = "sys/trash and the Recycle Bin"
     W3 = "sys/trash on a USB stick (optional)"
     W4 = "folder picker and COM"
@@ -74,7 +72,7 @@ $Titles = @{
     W8 = "#121 dialog buttons and focus"
     W9 = "#85 32-bit window tests; #185 archives keep the exec bit"
     W10 = "32-bit compress tests (optional)"
-    WP1 = "32-bit (386) tests of the Windows-only packages, both repos"
+    WP1 = "32-bit (386) tests of the Windows-only packages, radlib and radui"
     WP2 = "window e2e test on Win32 (RADUI_E2E)"
     WP3 = "system fonts: sysfont scan and pdfcanvas with RADUI_REQUIRE_FONTS"
     WD1 = "bug-dive: full sys/fswatch and app/build tests (radlib)"
@@ -127,9 +125,7 @@ function Get-WinArch {
 $WinArch = Get-WinArch
 $Report = Join-Path $Base "smoke-report-windows-$WinArch-$DateStamp.md"
 $script:GoVersion = ""
-$script:LibRev = "unknown"
-$script:UiRev = "unknown"
-$script:UiRequire = ""
+$script:GoRev = "unknown"
 $Interactive = (-not $AutoOnly) -and [Environment]::UserInteractive
 $script:AutoOnlyEff = (-not $Interactive)
 if ($ManualOnly -and $script:AutoOnlyEff) { Write-Host "-ManualOnly needs an interactive PowerShell window to ask you questions, and none is available."; exit 2 }
@@ -338,11 +334,11 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 }
 
 # Copy the kit (this script's ..\: the item texts and the helpers) before the
-# checkouts move: this script may live in the radlib-go checkout itself.
+# checkout moves: this script may live in the radgo checkout itself.
 $KitSrc = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path (Join-Path $KitSrc "v2.0.1-smoke-tests.md")) -or -not (Test-Path (Join-Path (Join-Path $KitSrc "helpers") "qa2sys"))) {
     Write-Host "ERROR: cannot find v2.0.1-smoke-tests.md and helpers\ in $KitSrc."
-    Write-Host "Run the script from its place in a radlib-go checkout: radlib-go\testing\runners\run-smoke-2.0.1.ps1"
+    Write-Host "Run the script from its place in a radgo checkout: radgo\testing\runners\run-smoke-2.0.1.ps1"
     exit 1
 }
 foreach ($d in @($LogDir, $Bin, $TmpDir)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
@@ -366,49 +362,34 @@ if ($script:GoHostArch) {
     if ($WinArch -eq "arm64" -and $script:GoHostArch -ne "arm64") { Write-Host "Note: this Go is the x64 build running under emulation. For a native test install the arm64 Go (winget install GoLang.Go picks it on arm64)." }
 }
 
-# SyncRepo NAME COMMIT: clone or fetch, then check out COMMIT (a full commit,
-# or origin/main) detached. Returns $true when the checkout is at COMMIT.
-function SyncRepo([string]$name, [string]$commit) {
-    $dir = Join-Path $Base $name
-    if ($env:RADTEST_SRC) { $url = Join-Path $env:RADTEST_SRC $name } else { $url = "https://git.radon.win/radon/$name.git" }
+# SyncRepo: clone or fetch radgo once, then check out $RadgoRef (a branch, tag
+# or commit) detached. Returns $true when the checkout is at that commit.
+function SyncRepo {
+    $dir = $Repo
     if (Test-Path (Join-Path $dir ".git")) {
-        Write-Host "Updating $name ..."
-        & git -C $dir fetch -q origin
-        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: git fetch failed for $name"; return $false }
+        Write-Host "Updating radgo ..."
+        & git -C $dir fetch -q --tags origin
+        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: git fetch failed for radgo"; return $false }
     } else {
-        Write-Host "Cloning $name ..."
-        & git clone -q $url $dir
-        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: git clone failed for $name (if it asks for a login, use your usual git credentials)"; return $false }
+        Write-Host "Cloning radgo ..."
+        & git clone -q $RadgoUrl $dir
+        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: git clone failed for radgo (if it asks for a login, use your usual git credentials)"; return $false }
     }
-    Remove-Item -Recurse -Force -LiteralPath (Join-Path $dir $HelperDir) -ErrorAction SilentlyContinue
-    $rp = @(& git -C $dir rev-parse -q --verify ($commit + "^{commit}") 2>$null)
-    $rc = $LASTEXITCODE
+    Remove-Item -Recurse -Force -LiteralPath (Join-Path $Lib $HelperDir), (Join-Path $UI $HelperDir) -ErrorAction SilentlyContinue
+    $rp = @(& git -C $dir rev-parse -q --verify ("origin/" + $RadgoRef + "^{commit}") 2>$null)
+    if (-not $rp.Count) { $rp = @(& git -C $dir rev-parse -q --verify ($RadgoRef + "^{commit}") 2>$null) }
     $want = $(if ($rp.Count) { "$($rp[0])".Trim() } else { "" })
-    if ($rc -ne 0 -or -not $want) { Write-Host "ERROR: $name has no commit $commit (fetch failed, or that commit is not on the server?)"; return $false }
+    if (-not $want) { Write-Host "ERROR: radgo has no branch, tag or commit $RadgoRef (fetch failed, or it is not on the server?)"; return $false }
     & git -C $dir checkout -q --detach $want
-    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: cannot check out $commit in $name (local changes?)"; return $false }
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: cannot check out $RadgoRef in radgo (local changes?)"; return $false }
     $full = "$((& git -C $dir rev-parse HEAD) | Select-Object -First 1)".Trim()
-    if ($full -ne $want) { Write-Host "ERROR: $name is at $full, expected $want ($commit)"; return $false }
-    Write-Host ("  {0} at {1} ({2})" -f $name, $full, $commit)
+    if ($full -ne $want) { Write-Host "ERROR: radgo is at $full, expected $want ($RadgoRef)"; return $false }
+    Write-Host ("  radgo at {0} ({1})" -f $full, $RadgoRef)
     return $true
 }
-if (-not $RadlibCommit) {
-    Write-Host "Note: cannot read the commit of this script's own checkout ($PSScriptRoot); testing radlib-go at origin/main instead."
-    $RadlibCommit = "origin/main"
-}
-if (-not (SyncRepo "radlib-go" $RadlibCommit)) { exit 1 }
-if (-not (SyncRepo "radui-go" $RaduiCommit)) { exit 1 }
-$script:LibRev = "$((& git -C $Lib rev-parse HEAD) | Select-Object -First 1)".Trim()
-$script:UiRev = "$((& git -C $UI rev-parse HEAD) | Select-Object -First 1)".Trim()
-# radui's go.mod line for radlib-go/v2: the radlib version radui itself asks for.
-$script:UiRequire = "(not found)"
-try {
-    $rq = @(Get-Content -LiteralPath (Join-Path $UI "go.mod") -ErrorAction Stop | Where-Object { $_ -match 'git\.radon\.win/radon/radlib-go/v2\s' } | Select-Object -First 1)
-    if ($rq.Count) { $script:UiRequire = $rq[0].Trim() }
-} catch { }
-Write-Host "radlib-go: $($script:LibRev)"
-Write-Host "radui-go:  $($script:UiRev)"
-Write-Host "radui-go go.mod: $($script:UiRequire)"
+if (-not (SyncRepo)) { exit 1 }
+$script:GoRev = "$((& git -C $Repo rev-parse HEAD) | Select-Object -First 1)".Trim()
+Write-Host "radgo: $($script:GoRev) ($RadgoRef)"
 $script:GoVersion = (& go version 2>&1 | ForEach-Object { "$_" }) -join " "
 
 # Need-Bin NAME: builds a program into $Bin once per run. The helpers' source is
@@ -509,7 +490,7 @@ function Item-W1 {
         $bad = CountMatch 'FAIL|panic'
         if ($script:LastRc -ne 0 -or $bad -ne 0) { $res = "FAIL"; $notes += " $(Split-Path $repo -Leaf): exit $($script:LastRc), $bad FAIL/panic line(s)." }
     }
-    if ($res -eq "PASS") { $notes = "no FAIL/panic lines in either repo" }
+    if ($res -eq "PASS") { $notes = "no FAIL/panic lines in radlib or radui" }
     Record $id $res $notes.Trim() $script:CurLog
 }
 
@@ -737,7 +718,7 @@ function Item-WD1 {
 function Item-WZ {
     $id = "WZ"; $res = "PASS"; $notes = @()
     BeginItem $id
-    foreach ($repo in @($Lib, $UI)) {
+    foreach ($repo in @($Repo)) {
         $s = @(& git -C $repo status --porcelain --ignored 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
         Log ("git status in " + $repo + ": " + $(if ($s.Count) { $s -join " " } else { "clean" }))
         if ($s.Count -ne 0) { $res = "FAIL"; $notes += "$(Split-Path $repo -Leaf) is not clean: $(($s | Select-Object -First 5) -join ' ')" }
@@ -1154,9 +1135,7 @@ function Write-Report {
         [void]$out.Add("- **Run not finished.** Running when this report was saved: $(if ($script:Running) { $script:Running } else { 'between items' }). If the run ended here, it stopped at that step; send this file and logs\ anyway.")
     }
     [void]$out.Add("- Go: $($script:GoVersion) (GOTOOLCHAIN=$($env:GOTOOLCHAIN))")
-    [void]$out.Add("- radlib-go commit: $($script:LibRev) (this script's own checkout: $RadlibCommit)")
-    [void]$out.Add("- radui-go commit: $($script:UiRev) ($RaduiCommit when the run started)")
-    [void]$out.Add("- radui-go go.mod: $($script:UiRequire)")
+    [void]$out.Add("- radgo commit: $($script:GoRev) ($RadgoRef)")
     [void]$out.Add("- Machine:")
     [void]$out.Add('```')
     if ($os) { [void]$out.Add("  $($os.Caption) $($os.Version) build $($os.BuildNumber)") }

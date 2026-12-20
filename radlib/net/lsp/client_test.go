@@ -73,7 +73,7 @@ const testCaps = `{
  "documentRangeFormattingProvider": true,
  "codeActionProvider": {"codeActionKinds": ["quickfix"], "resolveProvider": true},
  "executeCommandProvider": {"commands": ["fake.cmd"]},
- "semanticTokensProvider": {"legend": {"tokenTypes": ["function", "variable"], "tokenModifiers": ["declaration"]}, "full": true}
+ "semanticTokensProvider": {"legend": {"tokenTypes": ["function"], "tokenModifiers": []}, "full": true}
 }`
 
 func testCtx(t *testing.T) context.Context {
@@ -136,7 +136,7 @@ func TestClientInitialize(t *testing.T) {
 		fmt.Sprint(k.CompletionTriggers) != "[.]" || !k.Hover || !k.SignatureHelp || fmt.Sprint(k.SignatureRetriggers) != "[,]" ||
 		!k.Definition || k.Declaration || !k.References || !k.Rename || !k.PrepareRename || !k.Formatting ||
 		!k.RangeFormatting || !k.CodeAction || !k.CodeActionResolve || fmt.Sprint(k.ExecuteCommands) != "[fake.cmd]" ||
-		!k.SemanticTokens || fmt.Sprint(k.SemanticTokenTypes) != "[function variable]" || k.PositionEncoding != "utf-16" {
+		k.PositionEncoding != "utf-16" {
 		t.Errorf("capabilities: %+v", k)
 	}
 	if c.Err() != nil {

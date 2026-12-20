@@ -23,9 +23,6 @@ type DocumentOptions struct {
 	// zero, when that text is no longer kept (Options.MaxHistory); use
 	// Document.MapOffset to move Spans to the current text.
 	OnDiagnostics func(version int32, ok bool, diags []Diagnostic)
-	// OnSemanticTokensRefresh runs on the dispatch goroutine when the
-	// server asks for fresh semantic tokens.
-	OnSemanticTokensRefresh func()
 }
 
 // Document is one open text document whose text is a buffer.Buffer. The
@@ -352,19 +349,4 @@ func (c *Client) docDiagnostics(uri URI, version int32, ok bool, diags []Diagnos
 	}
 	d.diagnostics(version, ok, diags)
 	return true
-}
-
-// semanticTokensRefresh tells the open documents to ask for fresh tokens.
-func (c *Client) semanticTokensRefresh() {
-	c.mu.Lock()
-	var fs []func()
-	for _, d := range c.docs {
-		if d.opt.OnSemanticTokensRefresh != nil {
-			fs = append(fs, d.opt.OnSemanticTokensRefresh)
-		}
-	}
-	c.mu.Unlock()
-	for _, f := range fs {
-		f()
-	}
 }

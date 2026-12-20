@@ -63,10 +63,7 @@ func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) 
 		return f, nil
 	case "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability",
 		"workspace/diagnostic/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh",
-		"workspace/inlineValue/refresh", "workspace/foldingRange/refresh":
-		return nil, nil
-	case "workspace/semanticTokens/refresh":
-		c.semanticTokensRefresh()
+		"workspace/inlineValue/refresh", "workspace/foldingRange/refresh", "workspace/semanticTokens/refresh":
 		return nil, nil
 	case "window/showDocument":
 		return map[string]bool{"success": false}, nil

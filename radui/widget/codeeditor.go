@@ -86,9 +86,14 @@ type LazyStyler interface {
 // caret and its match are boxed (MatchingBracket), and GoToLine and
 // ShowGoToLine move to a line. Offsets convert to a language server's
 // UTF-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits.
+// OnRest, OnTyped and OnTextClick report where the pointer rests, what
+// was typed and modified clicks, ShowInfo shows hover text or a
+// signature next to the text, and OffsetAt and OffsetRect map between
+// points and offsets: widget/lspedit binds a language server through
+// them.
 //
-// Not supported: code folding, a minimap, go to definition, hover
-// documentation beyond tips, multiple cursors, soft wrapping, and
+// Not supported: code folding, a minimap, multiple cursors, soft
+// wrapping, and
 // right-to-left lines beyond what the text layout does on its own (each
 // line is laid out left to right). In a right-to-left layout the gutter
 // stays at the left; the vertical scroll bar is at the left edge too,
@@ -191,6 +196,29 @@ type CodeEditor struct {
 	// inserted, such as to apply a language server's additional edits
 	// (an import) or resolve the item.
 	OnCompleted func(item CompletionItem)
+	// OnRest, if set, is called with the offset of the character under
+	// the pointer when the pointer rests over the text for the tip delay
+	// (600 ms), such as to ask a language server for hover text and show
+	// it with ShowInfo. Not over the gutter, past the end of a line or
+	// while a button is held.
+	//
+	// Experimental: new in 0.3.
+	OnRest func(offset int)
+	// OnTyped, if set, is called after the user typed text at the caret:
+	// keys and input-method commits, not paste, drop or a program's
+	// edits. A language-server client asks for signature help on its
+	// trigger characters here.
+	//
+	// Experimental: new in 0.3.
+	OnTyped func(text string)
+	// OnTextClick, if set, sees a press of the primary button over the
+	// text, with the offset nearest the pointer and the modifiers, before
+	// the editor does; returning true consumes it. A language-server
+	// client goes to a definition on Ctrl+click (Command+click on macOS)
+	// here.
+	//
+	// Experimental: new in 0.3.
+	OnTextClick func(offset int, mods window.Mods) bool
 
 	buf           *buffer.Buffer
 	caret, anchor *buffer.Mark
@@ -257,6 +285,13 @@ type CodeEditor struct {
 	goClose  func()
 	comp     *codeComp
 	compAsk  codeAsk // where Complete last asked (ShowCompletions)
+
+	// The info boxes of ShowInfo, and the pointer's rest (OnRest)
+	// (codeinfo.go).
+	infos      []*codeInfo
+	restCancel func()
+	restAt     gfx.Point
+	resting    bool
 }
 
 // codeRow is one line laid out for display.
@@ -1695,7 +1730,14 @@ func (c *CodeEditor) styleLater() {
 // it used it (Widget).
 func (c *CodeEditor) Event(e Event) bool {
 	c.flush()
+	if c.infoEvent(e) {
+		return true
+	}
+	scrolled := c.s.off
 	used := c.event(e)
+	if c.s.off != scrolled {
+		c.closeInfos(false)
+	}
 	c.selMoved()
 	c.checkCompletions()
 	return used
@@ -1745,6 +1787,9 @@ func (c *CodeEditor) event(e Event) bool {
 		}
 		c.sync(true)
 		c.typedForCompletion(s)
+		if c.OnTyped != nil {
+			c.OnTyped(s)
+		}
 		return true
 	case *FocusEvent:
 		c.resetBlink()
@@ -1913,6 +1958,9 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 			return e.Button == window.ButtonMiddle
 		}
 		i := at()
+		if c.OnTextClick != nil && e.Clicks <= 1 && c.OnTextClick(i, e.Mods) {
+			return true
+		}
 		switch {
 		case e.Clicks == 2:
 			a, b := c.wordAt(i)
@@ -2080,6 +2128,9 @@ func (c *CodeEditor) IME(e window.IMEEvent) {
 	}
 	if e.Commit != "" {
 		c.insert(c.lineBreaks(e.Commit))
+		if c.OnTyped != nil {
+			defer c.OnTyped(e.Commit)
+		}
 	}
 	c.preedit = e.Preedit
 	c.preeditCursor = len(e.Preedit)

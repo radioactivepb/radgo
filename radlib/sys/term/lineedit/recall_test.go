@@ -6,6 +6,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/termtest"
 )
 
 func histSession(t *testing.T, entries ...string) *session {
@@ -168,4 +170,30 @@ func TestCompleteNeverShortens(t *testing.T) {
 	if r := s.result(ch); r.line != "fb" {
 		t.Errorf("got %q", r.line)
 	}
+}
+
+func TestPlainTTYHistory(t *testing.T) {
+	h := NewHistory(nil)
+	s := newPlainSession(t, h)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("typed\x1b[31m\r")
+	if r := s.result(ch); r.err != nil {
+		t.Fatal(r.err)
+	}
+	if got := h.Entries(); len(got) != 1 || got[0] != "typed[31m" {
+		t.Errorf("history %q", got)
+	}
+}
+
+func newPlainSession(t *testing.T, h *History) *session {
+	t.Helper()
+	t.Setenv("TERM", "xterm-256color")
+	tm := termtest.New(t, 40, 6, nil)
+	e, err := New(&Options{In: tm.TTY, Out: tm.TTY, Prompt: "> ", Plain: true, History: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close() })
+	return &session{t, tm, e}
 }

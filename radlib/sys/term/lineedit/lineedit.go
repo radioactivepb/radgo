@@ -54,8 +54,9 @@ type Options struct {
 	// statements that go on).
 	NeedMore func(text string) bool
 	// History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
-	// Ctrl+R and Ctrl+S. Each line entered is added to it, in plain mode
-	// too. Entries longer than MaxLine are not offered.
+	// Ctrl+R and Ctrl+S. Each line typed is added to it (in plain mode
+	// too, but not lines read from a pipe or file). Entries longer than
+	// MaxLine are not offered.
 	History *History
 	// Complete, when set, is called on Tab with the text and the cursor's
 	// byte offset. It returns candidates that replace text[start:cursor].
@@ -77,6 +78,7 @@ type Editor struct {
 	in, out *os.File
 	opt     Options
 	plain   bool
+	inTTY   bool // In is a terminal: lines are typed, not piped
 
 	mu      sync.Mutex // guards what follows and all writes to out
 	prompt  string
@@ -120,7 +122,8 @@ func New(opt *Options) (*Editor, error) {
 		e.opt.MaxLine = DefaultMaxLine
 	}
 	e.prompt = e.opt.Prompt
-	e.plain = e.opt.Plain || !term.IsTerminal(e.in) || !term.IsTerminal(e.out) || os.Getenv("TERM") == "dumb"
+	e.inTTY = term.IsTerminal(e.in)
+	e.plain = e.opt.Plain || !e.inTTY || !term.IsTerminal(e.out) || os.Getenv("TERM") == "dumb"
 	if !e.plain {
 		r, err := ttyin.New(e.in)
 		if err != nil {
@@ -211,9 +214,10 @@ func (e *Editor) ReadLine(ctx context.Context) (string, error) {
 	} else {
 		line, err = e.readEdit(ctx)
 	}
-	if err == nil && e.opt.History != nil {
-		// Not under e.mu: Add may wait for the file's lock.
-		e.opt.History.Add(line) // an error only loses the file copy
+	if err == nil && e.opt.History != nil && e.inTTY {
+		// Not under e.mu: Add may wait for the file's lock. Piped input
+		// is not history, as in shells; plain lines may hold controls.
+		e.opt.History.Add(clean(line)) // an error only loses the file copy
 	}
 	return line, err
 }

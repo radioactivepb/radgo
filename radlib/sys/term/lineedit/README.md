@@ -359,8 +359,9 @@ type Options struct {
     // statements that go on).
     NeedMore func(text string) bool
     // History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
-    // Ctrl+R and Ctrl+S. Each line entered is added to it, in plain mode
-    // too. Entries longer than MaxLine are not offered.
+    // Ctrl+R and Ctrl+S. Each line typed is added to it (in plain mode
+    // too, but not lines read from a pipe or file). Entries longer than
+    // MaxLine are not offered.
     History *History
     // Complete, when set, is called on Tab with the text and the cursor's
     // byte offset. It returns candidates that replace text[start:cursor].

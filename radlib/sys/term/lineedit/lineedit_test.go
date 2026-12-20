@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -400,8 +399,8 @@ func TestPlain(t *testing.T) {
 			t.Errorf("got %q, %v; want %q, %v", l, err, want.line, want.err)
 		}
 	}
-	if got := h.Entries(); !reflect.DeepEqual(got, []string{"one", "two", "last"}) {
-		t.Errorf("history %q", got)
+	if got := h.Entries(); len(got) != 0 {
+		t.Errorf("piped lines in the history: %q", got)
 	}
 	b, _ := os.ReadFile(out.Name())
 	if string(b) != strings.Repeat("? ", 5) {

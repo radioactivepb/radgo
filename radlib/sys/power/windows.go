@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/winshell"
@@ -154,7 +155,7 @@ func sleepEvents(context.Context) (<-chan bool, func()) {
 			wake.suspend()
 			send(true)
 		case pbtAPMResumeAutomatic, pbtAPMResumeSuspend:
-			if wake.resume() {
+			if wake.resume(time.Now()) {
 				send(false)
 			}
 		}

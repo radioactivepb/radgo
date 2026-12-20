@@ -27,9 +27,10 @@
 // requests with the reason as their text (powercfg /requests lists them),
 // and sleep, wake and status changes come as WM_POWERBROADCAST to a
 // hidden window, so Watch reads the status as soon as the power source,
-// the battery level or battery saver changes. Resumption is also detected
-// everywhere from the wall clock jumping ahead of the monotonic clock,
-// which stops while the system sleeps.
+// the battery level or battery saver changes. Elsewhere resumption is
+// also detected from the wall clock jumping ahead of the monotonic clock,
+// which stops while the system sleeps; on Windows Go's monotonic clock
+// keeps counting through sleep, so there only WM_POWERBROADCAST tells.
 //
 // # Status
 //
@@ -39,8 +40,7 @@
 // on a Mac; there sleep and wake are noticed by polling. The Windows
 // backend is new in 0.3 and untested on real machines; on systems with
 // Modern Standby, Windows may not send the suspend and resume messages,
-// and a standby that keeps the clock running is then not reported. On
-// other systems Read returns an empty Status with a nil error rather than
+// and such a sleep is then not reported. On other systems Read returns an empty Status with a nil error rather than
 // ErrUnsupported.
 package power
 

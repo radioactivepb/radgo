@@ -131,26 +131,34 @@ func (m *Manager) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 		if win32.GetAsyncKeyState(int32(k.vk)) < 0 { // the high bit: down
 			return 0, true // still down
 		}
+		// A release is never dropped (a push-to-talk key would stay
+		// on): with Events full, the timer keeps running and the next
+		// tick tries again.
+		if !m.send(Event{ID: k.id, Pressed: false, Time: time.Now()}) {
+			return 0, true
+		}
 		win32.KillTimer(m.w.HWND(), wp)
 		k.held = false
 		m.keys[wp] = k
-		m.send(Event{ID: k.id, Pressed: false, Time: time.Now()})
 		return 0, true
 	}
 	return 0, false
 }
 
 // send is non-blocking and done under m.mu, so Close cannot close the
-// channel between the check and the send.
-func (m *Manager) send(ev Event) {
+// channel between the check and the send. It reports false when Events
+// is full; after Close it reports true (there is nobody to tell).
+func (m *Manager) send(ev Event) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return
+		return true
 	}
 	select {
 	case m.events <- ev:
+		return true
 	default:
+		return false
 	}
 }
 

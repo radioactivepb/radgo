@@ -1,0 +1,518 @@
+package widget
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// mimeMarkdown is the clipboard type RichEditor copies and pastes
+// Markdown as.
+const mimeMarkdown = "text/markdown"
+
+// fragment returns text[a:b] with its own model, for copying. A part of
+// one paragraph copies as inline text, without the paragraph's format.
+func (e *RichEditor) fragment(a, b int) (string, *richDoc) {
+	t := e.Text()
+	pa, pb := richParaOf(t, a), richParaOf(t, b)
+	d := &richDoc{srcs: map[int]*richSrc{}, refs: e.doc.refs, opt: e.doc.opt}
+	d.paras = append([]ParagraphFormat(nil), e.doc.paras[pa:pb+1]...)
+	if x, y := e.bounds(pa); pa == pb && (a > x || b < y) {
+		d.paras[0] = ParagraphFormat{}
+	}
+	for _, r := range e.doc.runsIn(a, b) {
+		if r.img != nil && (r.start < a || r.end > b) {
+			continue
+		}
+		r.start, r.end = max(r.start, a)-a, min(r.end, b)-a
+		d.runs = append(d.runs, r)
+	}
+	sub := t[a:b]
+	d.normalize(sub)
+	return sub, d
+}
+
+// Copy puts the selection on the clipboard as Markdown (text/markdown),
+// HTML and plain text, as Primary+C does.
+func (e *RichEditor) Copy() {
+	r := e.Root()
+	a, b := e.Selection()
+	if r == nil || a == b {
+		return
+	}
+	s, d := e.fragment(a, b)
+	// A host that holds only text takes the plain text and says so.
+	_ = r.SetClipboardData(map[string][]byte{
+		window.MimeText: []byte(d.plainText(s, 0, len(s))),
+		mimeMarkdown:    []byte(d.markdown(s)),
+		"text/html":     []byte(d.html(s)),
+	})
+}
+
+// Cut moves the selection to the clipboard, as Primary+X does.
+func (e *RichEditor) Cut() {
+	a, b := e.Selection()
+	if e.ReadOnly() || a == b || e.Root() == nil {
+		return
+	}
+	e.Copy()
+	e.userEdit(a, b, "", nil, nil)
+}
+
+// Paste inserts the clipboard's content at the caret, as Primary+V
+// does: Markdown (text/markdown), else HTML, else a picture
+// (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside
+// a code block it pastes plain text.
+func (e *RichEditor) Paste() {
+	r := e.Root()
+	if r == nil || e.ReadOnly() {
+		return
+	}
+	a, _ := e.Selection()
+	if e.inCode(a) {
+		e.pasteText(r.Clipboard())
+		return
+	}
+	types := r.ClipboardTypes()
+	if slices.Contains(types, mimeMarkdown) {
+		if data, ok := r.ClipboardData(mimeMarkdown); ok {
+			e.pasteMarkdown(string(data))
+			return
+		}
+	}
+	if slices.Contains(types, "text/html") {
+		if data, ok := r.ClipboardData("text/html"); ok && e.pasteHTML(data) {
+			return
+		}
+	}
+	if e.OnPasteImage != nil {
+		for _, m := range types {
+			if strings.HasPrefix(m, "image/") {
+				if data, ok := r.ClipboardData(m); ok {
+					e.pasteImage(m, data)
+					return
+				}
+			}
+		}
+	}
+	s := r.Clipboard()
+	if e.PasteMarkdown {
+		e.pasteMarkdown(s)
+	} else {
+		e.pasteText(s)
+	}
+}
+
+// PasteText inserts the clipboard's text without formats, as
+// Primary+Shift+V does.
+func (e *RichEditor) PasteText() {
+	if r := e.Root(); r != nil && !e.ReadOnly() {
+		e.pasteText(r.Clipboard())
+	}
+}
+
+func (e *RichEditor) pasteText(s string) {
+	if s == "" {
+		return
+	}
+	e.area.ed.userInsert(cleanInput(s), kindNone)
+	e.area.sync(true)
+}
+
+func (e *RichEditor) pasteHTML(data []byte) bool {
+	md, err := markdown.FromHTML(data, &markdown.FromHTMLOptions{Syntax: e.doc.opt})
+	if err != nil {
+		return false
+	}
+	e.pasteMarkdown(string(md))
+	return true
+}
+
+func (e *RichEditor) pasteImage(mime string, data []byte) {
+	if e.OnPasteImage == nil {
+		return
+	}
+	if im, ok := e.OnPasteImage(mime, data); ok {
+		e.InsertImage("", im)
+	}
+}
+
+func (e *RichEditor) pasteMarkdown(md string) {
+	s, d, _ := richFromMarkdown(md, e.doc.opt)
+	e.insertDoc(s, d)
+}
+
+// userEdit replaces text[a:b] with s as the user, so read-only and the
+// max length apply, with format ins and post as edit takes them.
+func (e *RichEditor) userEdit(a, b int, s string, ins *richRun, post func(t string, at int, s string)) {
+	e.ins, e.post = ins, post
+	e.area.ed.replace(a, b, s, kindNone)
+	e.ins, e.post = nil, nil
+	e.area.sync(true)
+}
+
+// insertDoc pastes text s with model d over the selection: its formats,
+// links and pictures, and the formats of its paragraphs after the
+// first (and of the first too when it replaces a whole paragraph).
+// Links to unsafe addresses lose the link. Kept source stays source.
+func (e *RichEditor) insertDoc(s string, d *richDoc) {
+	a, b := e.Selection()
+	if e.inCode(a) {
+		e.pasteText(d.plainText(s, 0, len(s)))
+		return
+	}
+	for i := range d.runs {
+		if l, ok := d.runs[i].link.(string); ok && !safeHref(l) {
+			d.runs[i].link, d.runs[i].title = nil, ""
+		}
+	}
+	d.normalize(s)
+	ids := map[int]int{}
+	for i := range d.paras {
+		f := &d.paras[i]
+		if !f.Source {
+			continue
+		}
+		id, ok := ids[f.src]
+		if !ok {
+			e.doc.srcN++
+			id = e.doc.srcN
+			ids[f.src] = id
+		}
+		f.src = id // no entry in srcs: written by parsing its text
+	}
+	t := e.Text()
+	pa, pb := e.bounds(richParaOf(t, a))
+	whole := a == pa && b >= pb
+	e.userEdit(a, b, s, &richRun{}, func(t string, at int, ins string) {
+		if ins != s {
+			return // cut at the max length: the text goes in plain
+		}
+		for _, r := range d.runs {
+			r.start += at
+			r.end += at
+			e.doc.addRun(r)
+		}
+		p0 := richParaOf(t, at)
+		for k, f := range d.paras {
+			if (k > 0 || whole) && p0+k < len(e.doc.paras) {
+				e.doc.paras[p0+k] = f
+			}
+		}
+		e.doc.normalize(t)
+	})
+}
+
+// acceptDrop takes Markdown, HTML, pictures (with OnPasteImage) and
+// text.
+func (e *RichEditor) acceptDrop(mimes []string) string {
+	for _, want := range []string{mimeMarkdown, "text/html"} {
+		if slices.Contains(mimes, want) {
+			return want
+		}
+	}
+	if e.OnPasteImage != nil {
+		for _, m := range mimes {
+			if strings.HasPrefix(m, "image/") {
+				return m
+			}
+		}
+	}
+	return acceptText(mimes)
+}
+
+// drop inserts a drop at offset i.
+func (e *RichEditor) drop(mime string, data []byte, i int) {
+	e.area.ed.move(i, false)
+	switch {
+	case e.inCode(i):
+		e.pasteText(dropText(mime, data, "\n"))
+	case mime == mimeMarkdown:
+		e.pasteMarkdown(string(data))
+	case mime == "text/html":
+		if !e.pasteHTML(data) {
+			e.pasteText(string(data))
+		}
+	case strings.HasPrefix(mime, "image/"):
+		e.pasteImage(mime, data)
+	default:
+		e.pasteText(dropText(mime, data, "\n"))
+	}
+}
+
+// ShowLinkEditor opens a popover with Text and Address fields for the
+// link at the caret, or for the selection, as Primary+K does. Apply
+// sets the link (and the text, when changed); Remove Link takes it off.
+func (e *RichEditor) ShowLinkEditor() {
+	if e.ReadOnly() || e.Root() == nil {
+		return
+	}
+	a, b := e.Selection()
+	target, la, lb, ok := e.LinkAt(a)
+	if a == b && ok {
+		a, b = la, lb
+	}
+	if e.inCode(a) {
+		return
+	}
+	t := e.Text()
+	// Text holding pictures or several paragraphs keeps its text.
+	fixed := strings.ContainsAny(t[a:b], "\uFFFC\n")
+	label := oneLine(e.doc.plainText(t, a, b))
+	str := stringsOf(e)
+	tf := NewTextField(str.LinkText)
+	tf.SetText(label)
+	tf.SetReadOnly(fixed)
+	addr := ""
+	if s, ok := target.(string); ok {
+		addr = s
+	} else if target != nil {
+		addr = fmt.Sprint(target)
+	}
+	af := NewTextField(str.LinkAddress)
+	af.SetText(addr)
+	var close func()
+	apply := func() {
+		close()
+		e.applyLink(a, b, label, tf.Text(), af.Text(), fixed)
+	}
+	remove := func() {
+		close()
+		e.Select(a, b)
+		e.SetLink(nil)
+	}
+	tf.OnSubmit = func(string) { apply() }
+	af.OnSubmit = func(string) { apply() }
+	rm := NewButton(str.RemoveLink, remove)
+	rm.SetDisabled(!ok)
+	box := Column(NewLabel(str.LinkText), tf, NewLabel(str.LinkAddress), af, Row(rm, NewButton(str.ApplyLink, apply)))
+	close = e.area.ShowPopover(box, window.PopupBelow, nil)
+	if label == "" {
+		tf.Focus()
+	} else {
+		af.Focus()
+	}
+}
+
+// applyLink is the link editor's Apply: [a, b), which read old, gets
+// text label (unless fixed) linked to addr.
+func (e *RichEditor) applyLink(a, b int, old, label, addr string, fixed bool) {
+	addr = strings.TrimSpace(addr)
+	var target any
+	if addr != "" {
+		target = addr
+	}
+	label = oneLine(cleanInput(label))
+	if label == "" {
+		label = addr
+	}
+	if !fixed && (label != old || a == b) {
+		if label == "" {
+			return
+		}
+		e.last = e.Text()
+		ins := e.insFormat(a, b)
+		ins.link, ins.title = target, ""
+		e.userEdit(a, b, label, &ins, nil)
+		return
+	}
+	e.Select(a, b)
+	e.SetLink(target)
+}
+
+// richFromBlocks makes a model from DocView blocks.
+func richFromBlocks(bs []Block) (string, *richDoc) {
+	m := &blkIn{d: &richDoc{srcs: map[int]*richSrc{}}, first: true}
+	m.blocks(bs, ParagraphFormat{}, 0)
+	if m.first {
+		m.d.paras = append(m.d.paras, ParagraphFormat{})
+	}
+	t := m.sb.String()
+	m.d.normalize(t)
+	return t, m.d
+}
+
+type blkIn struct {
+	d      *richDoc
+	sb     strings.Builder
+	first  bool
+	qfirst bool // the next quoted paragraph starts a quote
+}
+
+func (m *blkIn) para(f ParagraphFormat) {
+	if !m.first {
+		m.sb.WriteByte('\n')
+	}
+	m.first = false
+	if f.Quote && m.qfirst {
+		f.qfirst, m.qfirst = true, false
+	}
+	m.d.paras = append(m.d.paras, f)
+}
+
+func (m *blkIn) blocks(bs []Block, f ParagraphFormat, depth int) {
+	for i := range bs {
+		b := &bs[i]
+		g := f
+		switch b.Kind {
+		case BlockHeading:
+			g.Kind, g.Level = BlockHeading, b.Level
+			m.para(g)
+			m.spans(b.Spans)
+		case BlockCode:
+			g.Kind, g.Lang, g.first = BlockCode, oneLine(cleanInput(b.Lang)), true
+			for _, line := range strings.Split(strings.TrimSuffix(cleanInput(b.Code), "\n"), "\n") {
+				m.para(g)
+				m.sb.WriteString(line)
+				g.first = false
+			}
+		case BlockQuote:
+			if !f.Quote {
+				m.qfirst = true
+			}
+			g.Quote = true
+			m.blocks(b.Children, g, depth)
+		case BlockList:
+			m.list(b, f, depth)
+		case BlockItem:
+			m.list(&Block{Kind: BlockList, Children: []Block{*b}}, f, depth)
+		case BlockImage:
+			m.para(g)
+			m.picture(joinSpans(b.Spans), &InlineImage{Src: b.Image}, b.Link)
+		case BlockTable, BlockRule:
+			m.source(b, g)
+		default:
+			m.para(g)
+			m.spans(b.Spans)
+		}
+	}
+}
+
+func (m *blkIn) list(b *Block, f ParagraphFormat, depth int) {
+	for k := range b.Children {
+		it := &b.Children[k]
+		g := f
+		g.Kind, g.Indent, g.Ordered, g.Continue = BlockItem, min(depth, MaxRichIndent-1), b.Ordered, false
+		g.Task, g.Checked = it.Task, it.Checked
+		if k == 0 && b.Ordered && b.Start > 1 {
+			g.start = b.Start + 1
+		}
+		kids := it.Children
+		if it.Kind != BlockItem {
+			kids = []Block{*it}
+		}
+		m.para(g)
+		if len(kids) > 0 && kids[0].Kind == BlockParagraph {
+			m.spans(kids[0].Spans)
+			kids = kids[1:]
+		}
+		c := f
+		c.Continue, c.Indent = true, g.Indent
+		for _, kb := range kids {
+			if kb.Kind == BlockList {
+				m.list(&kb, f, depth+1)
+				continue
+			}
+			m.blocks([]Block{kb}, c, depth)
+		}
+	}
+}
+
+func (m *blkIn) spans(ss []Span) {
+	for _, s := range ss {
+		if s.Image != nil {
+			im := *s.Image
+			m.picture(s.Text, &im, s.Link)
+			continue
+		}
+		txt := strings.ReplaceAll(cleanInput(s.Text), "\n", "\u2028")
+		if txt == "" {
+			continue
+		}
+		r := richRun{start: m.sb.Len(), link: s.Link}
+		switch s.Style {
+		case Bold:
+			r.f = FormatBold
+		case Italic:
+			r.f = FormatItalic
+		case BoldItalic:
+			r.f = FormatBold | FormatItalic
+		case Mono:
+			r.f = FormatCode
+		}
+		if s.Strikethrough {
+			r.f |= FormatStrikethrough
+		}
+		m.sb.WriteString(txt)
+		r.end = m.sb.Len()
+		m.d.runs = append(m.d.runs, r)
+	}
+}
+
+func (m *blkIn) picture(alt string, im *InlineImage, link any) {
+	start := m.sb.Len()
+	m.sb.WriteString(text.ObjectReplacement)
+	m.d.runs = append(m.d.runs, richRun{start: start, end: m.sb.Len(), img: im, alt: oneLine(cleanInput(alt)), link: link})
+}
+
+// source adds a table or rule as kept Markdown source.
+func (m *blkIn) source(b *Block, f ParagraphFormat) {
+	doc := &markdown.Node{Kind: markdown.Document}
+	if b.Kind == BlockRule {
+		doc.AppendChild(&markdown.Node{Kind: markdown.ThematicBreak})
+	} else {
+		tb := &markdown.Node{Kind: markdown.Table}
+		cols := 0
+		for _, row := range b.Rows {
+			cols = max(cols, len(row))
+		}
+		for c := 0; c < cols; c++ {
+			al := markdown.AlignNone
+			if c < len(b.Align) {
+				switch b.Align[c] {
+				case text.AlignLeft:
+					al = markdown.AlignLeft
+				case text.AlignCenter:
+					al = markdown.AlignCenter
+				case text.AlignRight:
+					al = markdown.AlignRight
+				}
+			}
+			tb.Align = append(tb.Align, al)
+		}
+		for _, row := range b.Rows {
+			tr := &markdown.Node{Kind: markdown.TableRow}
+			for c := 0; c < cols; c++ {
+				cell := &markdown.Node{Kind: markdown.TableCell, Align: tb.Align[c : c+1]}
+				if c < len(row) {
+					if s := oneLine(cleanInput(joinSpans(row[c].Spans))); s != "" {
+						cell.AppendChild(&markdown.Node{Kind: markdown.Text, Literal: s})
+					}
+				}
+				tr.AppendChild(cell)
+			}
+			tb.AppendChild(tr)
+		}
+		if cols == 0 {
+			return
+		}
+		doc.AppendChild(tb)
+	}
+	var buf bytes.Buffer
+	o := markdown.GFM
+	if err := markdown.RenderMarkdown(&buf, doc, &o); err != nil {
+		return
+	}
+	m.d.srcN++
+	f.Kind, f.Source, f.src = BlockParagraph, true, m.d.srcN
+	f.Continue = false
+	for _, line := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {
+		m.para(f)
+		m.sb.WriteString(line)
+	}
+}

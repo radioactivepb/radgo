@@ -290,6 +290,19 @@
 // (Table.ColumnMenu). Status: Experimental, tested in this package
 // only, not yet in a real app or on a real desktop.
 //
+// # Rich text editing
+//
+// RichEditor edits styled text for a mail or chat composer: bold, italic,
+// strikethrough and code, links and pictures, in paragraphs, headings,
+// lists, task lists, quotes and code blocks. It reads and writes Markdown
+// (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for
+// mail (HTML). FormatActions gives its commands as Actions with shortcuts,
+// for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the
+// clipboard; Paste takes them back in that order, then a picture
+// (OnPasteImage), then plain text. Markdown it cannot show as formats, such
+// as a table or raw HTML, is kept as source and written back unchanged. This
+// is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+//
 // # Built-in text
 //
 // The text radui itself shows (dialog buttons, the editors' context

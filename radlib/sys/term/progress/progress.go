@@ -1,0 +1,475 @@
+package progress
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term/internal/live"
+	"git.radon.win/radon/radgo/radlib/text/ansi"
+)
+
+// Mode chooses how a Display draws.
+type Mode int
+
+const (
+	// Auto is Live when the output is a terminal that takes escape
+	// sequences, and Plain otherwise.
+	Auto Mode = iota
+	// Live redraws the bars in place at the bottom of the terminal.
+	Live
+	// Plain prints a line for a bar now and then, and when it ends.
+	Plain
+)
+
+// Unit is what a bar counts.
+type Unit int
+
+const (
+	// Count is items: "12/40".
+	Count Unit = iota
+	// Bytes is bytes, shown in KiB, MiB and so on, with a rate.
+	Bytes
+)
+
+const (
+	defaultInterval      = 100 * time.Millisecond
+	defaultPlainInterval = 10 * time.Second
+)
+
+// Options configure a [Display]. A nil *Options means the zero value.
+type Options struct {
+	// Out is where the display draws; nil means os.Stderr. Live needs an
+	// *os.File that is a terminal.
+	Out io.Writer
+	// Mode is how to draw; Auto chooses.
+	Mode Mode
+	// Interval is how often a live display redraws; 0 means 100 ms.
+	Interval time.Duration
+	// PlainInterval is the shortest time between two plain lines for one
+	// bar; 0 means 10 s.
+	PlainInterval time.Duration
+	// ASCII draws bars and spinners with ASCII only. It is also chosen
+	// for TERM=linux and for a locale that is not UTF-8.
+	ASCII bool
+	// HideCursor hides the cursor while a live display runs. It is off
+	// by default: a program killed before Close would leave it hidden.
+	HideCursor bool
+}
+
+// BarOptions configure one bar. A nil *BarOptions means the zero value.
+type BarOptions struct {
+	// Unit is what the bar counts.
+	Unit Unit
+	// Remove drops the bar's line when it is done, instead of leaving
+	// it as a finished line.
+	Remove bool
+}
+
+// Display shows progress bars. Its methods and its bars' methods are
+// safe for concurrent use.
+type Display struct {
+	out           io.Writer
+	file          *os.File
+	live          bool
+	ascii         bool
+	hide          bool
+	interval      time.Duration
+	plainInterval time.Duration
+	now           func() time.Time
+
+	mu     sync.Mutex
+	bars   []*Bar
+	region *live.Region
+	rows   int // terminal rows; 0 if unknown
+	frame  int
+	closed bool
+	stop   context.CancelFunc
+	done   chan struct{}
+}
+
+// Bar is one line of a Display: a bar when its total is known, or a
+// spinner with a count when it is not.
+type Bar struct {
+	d      *Display
+	label  string
+	unit   Unit
+	remove bool
+
+	// Guarded by d.mu.
+	done, total int64
+	text        string
+	ended       bool
+	failed      string
+	start       time.Time
+	samples     []sample
+	lastPlain   time.Time
+}
+
+type sample struct {
+	t time.Time
+	n int64
+}
+
+// New starts a display. It starts one goroutine, which Close stops.
+func New(opt *Options) *Display {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	d := &Display{
+		out:           o.Out,
+		ascii:         o.ASCII || asciiOnly(),
+		hide:          o.HideCursor,
+		interval:      o.Interval,
+		plainInterval: o.PlainInterval,
+		now:           time.Now,
+		done:          make(chan struct{}),
+	}
+	if d.out == nil {
+		d.out = os.Stderr
+	}
+	if d.interval <= 0 {
+		d.interval = defaultInterval
+	}
+	if d.plainInterval <= 0 {
+		d.plainInterval = defaultPlainInterval
+	}
+	d.file, _ = d.out.(*os.File)
+	switch o.Mode {
+	case Live:
+		d.live = d.file != nil && term.IsTerminal(d.file) && term.EnableVT(d.file) == nil
+	case Auto:
+		d.live = d.file != nil && term.IsTerminal(d.file) && os.Getenv("TERM") != "dumb" && term.EnableVT(d.file) == nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	d.stop = cancel
+	if d.live {
+		cols := 80
+		if ws, err := term.Size(d.file); err == nil && ws.Col > 0 {
+			cols, d.rows = int(ws.Col), int(ws.Row)
+		}
+		d.region = live.New(d.out, cols, ansi.Runes)
+		if d.hide {
+			io.WriteString(d.out, "\x1b[?25l")
+		}
+		sizes, _ := term.WatchSize(ctx, d.file)
+		go d.loop(ctx, sizes)
+	} else {
+		close(d.done)
+	}
+	return d
+}
+
+// asciiOnly reports a terminal or locale that may lack the block and
+// braille characters.
+func asciiOnly() bool {
+	if os.Getenv("TERM") == "linux" {
+		return true
+	}
+	for _, v := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if s := os.Getenv(v); s != "" {
+			s = strings.ToLower(s)
+			return !strings.Contains(s, "utf-8") && !strings.Contains(s, "utf8")
+		}
+	}
+	return false // no locale set: Windows, or a default UTF-8 system
+}
+
+func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
+	defer close(d.done)
+	t := time.NewTicker(d.interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ws, ok := <-sizes:
+			if !ok {
+				sizes = nil
+				continue
+			}
+			if ws.Col == 0 {
+				continue
+			}
+			d.mu.Lock()
+			d.rows = int(ws.Row)
+			d.region.Resize(int(ws.Col))
+			d.draw()
+			d.mu.Unlock()
+		case <-t.C:
+			d.mu.Lock()
+			d.frame++
+			d.draw()
+			d.mu.Unlock()
+		}
+	}
+}
+
+// Bar adds a bar. A total below 0 means unknown: the bar is a spinner
+// with a count.
+func (d *Display) Bar(label string, total int64, opt *BarOptions) *Bar {
+	b := &Bar{d: d, label: oneLine(label), total: total}
+	if opt != nil {
+		b.unit, b.remove = opt.Unit, opt.Remove
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b.start = d.now()
+	if d.closed {
+		b.ended = true
+		return b
+	}
+	d.bars = append(d.bars, b)
+	return b
+}
+
+// Spinner adds a bar with an unknown total.
+func (d *Display) Spinner(label string) *Bar { return d.Bar(label, -1, nil) }
+
+// Writer returns a writer whose lines appear above the bars. It is safe
+// for concurrent use.
+func (d *Display) Writer() io.Writer { return displayWriter{d} }
+
+type displayWriter struct{ d *Display }
+
+func (w displayWriter) Write(p []byte) (int, error) {
+	d := w.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.region != nil && !d.closed {
+		if err := d.region.WriteAbove(p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
+	return d.out.Write(p)
+}
+
+// Close draws a last time and stops the display. Bars that are done
+// stay as lines, and so do bars that are not. Later changes to bars are
+// ignored.
+func (d *Display) Close() error {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return nil
+	}
+	d.closed = true
+	d.mu.Unlock()
+	d.stop()
+	<-d.done
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.live {
+		for _, b := range d.bars {
+			d.plainLine(b) // bars not ended; ended ones printed already
+		}
+		d.bars = nil
+		return nil
+	}
+	rows := d.lines()
+	d.bars = nil
+	err := d.region.Clear()
+	if len(rows) > 0 && err == nil {
+		err = d.region.WriteAbove([]byte(strings.Join(rows, "\n")))
+	}
+	if d.hide {
+		io.WriteString(d.out, "\x1b[?25h")
+	}
+	return err
+}
+
+// Add adds n to the bar's count.
+func (b *Bar) Add(n int64) {
+	d := b.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if b.ended {
+		return
+	}
+	b.done += n
+	d.changed(b)
+}
+
+// Set sets the count and the total. A total below 0 means unknown. Its
+// shape fits download and file copy progress callbacks.
+func (b *Bar) Set(done, total int64) {
+	d := b.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if b.ended {
+		return
+	}
+	b.done, b.total = done, total
+	d.changed(b)
+}
+
+// SetText sets text shown after the counts. It may hold SGR colour
+// codes; other controls are dropped.
+func (b *Bar) SetText(s string) {
+	d := b.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if b.ended {
+		return
+	}
+	b.text = oneLineSGR(s)
+}
+
+// Done ends the bar. It stays as a finished line unless
+// BarOptions.Remove is set.
+func (b *Bar) Done() { b.end("") }
+
+// Fail ends the bar with a message, shown in place of the counts.
+func (b *Bar) Fail(msg string) {
+	if msg == "" {
+		msg = "failed"
+	}
+	b.end(oneLine(msg))
+}
+
+func (b *Bar) end(failed string) {
+	d := b.d
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if b.ended {
+		return
+	}
+	b.ended, b.failed = true, failed
+	if d.closed {
+		return
+	}
+	// A finished bar leaves the live area for a line above it.
+	for i, x := range d.bars {
+		if x == b {
+			d.bars = append(d.bars[:i:i], d.bars[i+1:]...)
+			break
+		}
+	}
+	if b.remove && failed == "" {
+		if d.live {
+			d.draw()
+		}
+		return
+	}
+	if d.live {
+		// Clear first, so the region does not redraw the old rows below
+		// the finished line.
+		d.region.Clear()
+		d.region.WriteAbove([]byte(d.line(b, d.region.Cols())))
+		d.draw()
+	} else {
+		d.plainLine(b)
+	}
+}
+
+// Reader returns a reader that adds the bytes read from r to the bar.
+func (b *Bar) Reader(r io.Reader) io.Reader { return &barReader{r, b} }
+
+type barReader struct {
+	r io.Reader
+	b *Bar
+}
+
+func (r *barReader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if n > 0 {
+		r.b.Add(int64(n))
+	}
+	return n, err
+}
+
+// changed records a sample and prints a plain line when one is due.
+// Called with d.mu held.
+func (d *Display) changed(b *Bar) {
+	now := d.now()
+	b.samples = append(b.samples, sample{now, b.done})
+	// Keep about the last rateWindow of samples, and not too many.
+	cut := 0
+	for cut < len(b.samples)-2 && (now.Sub(b.samples[cut].t) > rateWindow || len(b.samples)-cut > 64) {
+		cut++
+	}
+	b.samples = b.samples[cut:]
+	if !d.live && !d.closed && now.Sub(b.lastPlain) >= d.plainInterval {
+		d.plainLine(b)
+	}
+}
+
+// plainLine prints the bar as one plain line. Called with d.mu held.
+func (d *Display) plainLine(b *Bar) {
+	b.lastPlain = d.now()
+	io.WriteString(d.out, ansi.Strip(d.line(b, 0))+"\n")
+}
+
+// draw redraws the live bars. Called with d.mu held.
+func (d *Display) draw() {
+	if d.closed || d.region == nil {
+		return
+	}
+	rows := d.lines()
+	if len(rows) == 0 {
+		d.region.Clear()
+		return
+	}
+	last := rows[len(rows)-1]
+	d.region.Draw(rows, len(rows)-1, ansi.Width(last, ansi.Runes))
+}
+
+// lines are the rows of the live bars, fitted to the terminal.
+func (d *Display) lines() []string {
+	cols := d.region.Cols()
+	bars := d.bars
+	more := 0
+	if room := d.rows - 1; d.rows > 0 && len(bars) > room {
+		keep := max(room-1, 0)
+		more, bars = len(bars)-keep, bars[:keep]
+	}
+	rows := make([]string, 0, len(bars)+1)
+	for _, b := range bars {
+		rows = append(rows, d.line(b, cols))
+	}
+	if more > 0 {
+		rows = append(rows, fmt.Sprintf("… and %d more", more))
+	}
+	return rows
+}
+
+// oneLine drops escape sequences and controls.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 {
+			if r == '\t' || r == '\n' {
+				return ' '
+			}
+			return -1
+		}
+		return r
+	}, ansi.Strip(s))
+}
+
+// sgr matches one SGR sequence.
+var sgr = regexp.MustCompile(`\x1b\[[0-9;:]{0,64}m`)
+
+// oneLineSGR drops controls and escape sequences other than SGR, and
+// resets the style at the end if it set one.
+func oneLineSGR(s string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range sgr.FindAllStringIndex(s, -1) {
+		b.WriteString(oneLine(s[last:m[0]]))
+		b.WriteString(s[m[0]:m[1]])
+		last = m[1]
+	}
+	b.WriteString(oneLine(s[last:]))
+	if last > 0 && !strings.HasSuffix(b.String(), "\x1b[m") && !strings.HasSuffix(b.String(), "\x1b[0m") {
+		b.WriteString("\x1b[m")
+	}
+	return b.String()
+}

@@ -19,6 +19,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/app/cli"
 	"git.radon.win/radon/radgo/radlib/sys/term/lineedit"
+	"git.radon.win/radon/radgo/radlib/sys/term/progress"
 )
 
 func main() {
@@ -31,7 +32,7 @@ func root() *cli.Command {
 		Short: "Try the command-line tools of radlib",
 		Long:  "clidemo shows app/cli commands and completion, and the sys/term/lineedit line editor.",
 	}
-	r.Commands = []*cli.Command{greetCmd(), openCmd(), replCmd(r), cli.CompletionCommand()}
+	r.Commands = []*cli.Command{greetCmd(), openCmd(), fetchCmd(), replCmd(r), cli.CompletionCommand()}
 	return r
 }
 
@@ -55,6 +56,62 @@ func greetCmd() *cli.Command {
 			return nil
 		},
 	}
+}
+
+func fetchCmd() *cli.Command {
+	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
+	fake := fs.Int("fake", 3, "how many fake downloads to show")
+	ascii := fs.Bool("ascii", false, "draw with ASCII only")
+	return &cli.Command{
+		Name:  "fetch",
+		Short: "Show progress bars for fake downloads",
+		Long:  "Show progress bars for fake downloads of different speeds. One of them has no known size and shows a spinner. On a pipe or file it prints a few plain lines instead.",
+		Flags: fs,
+		Args:  cli.NoArgs,
+		Exec: func(ctx context.Context, args []string) error {
+			return fetch(ctx, *fake, *ascii)
+		},
+	}
+}
+
+func fetch(ctx context.Context, n int, ascii bool) error {
+	d := progress.New(&progress.Options{ASCII: ascii})
+	defer d.Close()
+	done := make(chan struct{}, n)
+	for i := range n {
+		total := int64(8+4*i) << 20
+		label := fmt.Sprintf("file-%d.bin", i+1)
+		var b *progress.Bar
+		if i == 1 {
+			b = d.Bar(label, -1, &progress.BarOptions{Unit: progress.Bytes})
+		} else {
+			b = d.Bar(label, total, &progress.BarOptions{Unit: progress.Bytes})
+		}
+		go func() {
+			defer func() { done <- struct{}{} }()
+			step := int64(256+128*i) << 10
+			t := time.NewTicker(50 * time.Millisecond)
+			defer t.Stop()
+			for got := int64(0); got < total; got += step {
+				select {
+				case <-ctx.Done():
+					b.Fail("interrupted")
+					return
+				case <-t.C:
+				}
+				b.Add(min(step, total-got))
+				if got > total/2 {
+					b.SetText("\x1b[2mhalf way\x1b[m")
+				}
+			}
+			b.Done()
+			fmt.Fprintf(d.Writer(), "fetched %s\n", label)
+		}()
+	}
+	for range n {
+		<-done
+	}
+	return ctx.Err()
 }
 
 func openCmd() *cli.Command {

@@ -32,23 +32,60 @@ fi
 # Each failed test (leaf or parent, first 50): last 30 lines of its output.
 jq -r 'select(.Action=="fail" and .Test!=null) | "\(.Package)\t\(.Test)"' <<<"$json" | sort -u | head -n 50 |
 	while IFS=$'\t' read -r pkg test; do
-		out=$(jq -r --arg p "$pkg" --arg t "$test" \
+		out=$(jq -j --arg p "$pkg" --arg t "$test" \
 			'select(.Package==$p and .Test==$t and .Action=="output") | .Output' <<<"$json" | tail -n 30)
 		printf '<details><summary><code>%s</code> %s</summary>\n\n```\n%s\n```\n</details>\n\n' "$test" "$pkg" "$out"
 	done
-# A package that failed with no failed test hit the -timeout (the running
-# test gets no "fail" event) or crashed, or the race detector fired
-# outside a test: name the tests still running, and show the panic line
-# and the end of the package's own output.
+# A package that failed with no failed test either did not build, or hit
+# the -timeout (the running test gets no "fail" event), crashed, or the
+# race detector fired outside a test.
+#
+# A build failure (Go 1.24 and later) is a "fail" event with FailedBuild
+# naming the package that did not build, whose compiler messages come as
+# "build-output" events: show those.
+#
+# Otherwise name the tests still running and show the panic or fatal
+# error lines, then each running test's own output from its first crash
+# line (test2json puts a crash's trace, "unexpected fault address",
+# "fatal error: fault" or "Exception 0xc0000005", under the test that
+# was running), and the end of the package's own output. The pattern
+# reaches awk through the environment: -v would process its backslashes.
+crash_re='^(panic: |fatal error: |unexpected fault address|Exception 0x|\[signal |SIGSEGV|SIGBUS)'
 while read -r pkg; do
 	[ -n "$pkg" ] || continue
 	if jq -e --arg p "$pkg" 'select(.Package==$p and .Action=="fail" and .Test!=null)' <<<"$json" >/dev/null; then
 		continue
 	fi
+	failed_build=$(jq -r --arg p "$pkg" 'select(.Package==$p and .Action=="fail" and .Test==null and .FailedBuild!=null) | .FailedBuild' <<<"$json" | head -n 1 || true)
+	if [ -n "$failed_build" ]; then
+		out=$(jq -j --arg b "$failed_build" 'select(.Action=="build-output" and .ImportPath==$b) | .Output' <<<"$json" | head -n 40 || true)
+		if [ -z "$out" ]; then
+			out=$(jq -j 'select(.Action=="build-output") | .Output' <<<"$json" | head -n 40 || true)
+		fi
+		printf '<details><summary><code>%s</code> did not build (%s)</summary>\n\n```\n%s\n```\n</details>\n\n' \
+			"$pkg" "$failed_build" "$out"
+		continue
+	fi
 	running=$(jq -r --arg p "$pkg" 'select(.Package==$p and .Test!=null and (.Action=="run" or .Action=="pass" or .Action=="fail" or .Action=="skip")) | "\(.Action)\t\(.Test)"' <<<"$json" |
 		awk -F'\t' '$1=="run"{r[$2]=1; next} {delete r[$2]} END{for (t in r) print t}' | sort | head -n 20)
-	out=$( { jq -r --arg p "$pkg" 'select(.Package==$p and .Action=="output" and (.Output | test("^panic: |race detected|^WARNING: DATA RACE"))) | .Output' <<<"$json" | head -n 10
-		jq -r --arg p "$pkg" 'select(.Package==$p and .Action=="output" and .Test==null) | .Output' <<<"$json" | tail -n 30; } )
+	out=$( { jq -j --arg p "$pkg" --arg re "$crash_re" 'select(.Package==$p and .Action=="output" and (.Output | test($re + "|race detected|^WARNING: DATA RACE"))) | .Output' <<<"$json" | head -n 10
+		for t in $(head -n 3 <<<"$running"); do
+			tout=$(jq -j --arg p "$pkg" --arg t "$t" 'select(.Package==$p and .Test==$t and .Action=="output") | .Output' <<<"$json")
+			crash=$(re=$crash_re awk '!s && $0 ~ ENVIRON["re"] {s=1} s' <<<"$tout")
+			if [ -z "$crash" ]; then
+				printf -- '--- %s (still running), the end of its output:\n' "$t"
+				tail -n 30 <<<"$tout"
+				continue
+			fi
+			# The crash or timeout message, then the goroutines in the
+			# test's own function (a hang shows where it waits).
+			printf -- '--- %s (still running), its output from the crash:\n' "$t"
+			head -n 12 <<<"$crash"
+			printf -- '--- goroutines in %s:\n' "$t"
+			awk -v RS= -v ORS='\n\n' -v fn="${t%%/*}" '$0 ~ ("\\." fn "[.(]")' <<<"$crash" | head -n 40
+		done
+		echo "--- the package's own output (last 30 lines):"
+		jq -j --arg p "$pkg" 'select(.Package==$p and .Action=="output" and .Test==null) | .Output' <<<"$json" | tail -n 30; } )
 	printf '<details><summary><code>%s</code> failed with no failed test (timeout, crash or race outside a test)</summary>\n\nStill running: %s\n\n```\n%s\n```\n</details>\n\n' \
 		"$pkg" "$(echo $running)" "$out"
 done <<<"$pkgfail"

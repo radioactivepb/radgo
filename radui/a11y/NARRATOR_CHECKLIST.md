@@ -2,8 +2,10 @@
 
 The UI Automation adapter (`a11y/uia*.go`) has been tested against the
 package's fake UI Automation on every OS. Its tests with a real UI
-Automation client (`RADUI_E2E=1`, step 2) have not run on Windows yet.
-This is its first run with Narrator and NVDA. Every step is numbered: report a failure as "step 14 failed:
+Automation client (`RADUI_E2E=1`, step 2) run on the GitHub Windows
+runners (amd64, 386 and arm64) on every push and pass there; those
+runners have no screen reader and no real user input. This is its
+first run with Narrator and NVDA, and the first on a real desktop. Every step is numbered: report a failure as "step 14 failed:
 Narrator said ..., expected ...". Steps marked "y/n" need only a yes or
 no; the rest need a short note.
 

@@ -87,6 +87,12 @@ List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) a
 
 Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, controls, icons, borders and gaps a quarter larger, and a quarter less fits in the window. It is a factor on top of the window's HiDPI scale. An app that sets FollowTextScale also has it multiplied, while FollowSystem is on, by the desktop's text size setting (window.AppearanceEvent.TextScale: GNOME's text scaling factor, Windows' "Text size"); by default that setting does not zoom the UI, as GTK and Windows apps scale only their text with it. ZoomIn, ZoomOut and ResetZoom step through the usual 50 to 300 percent; ZoomKeys binds them to Primary\+Plus, Minus and 0, or a View menu can (see the Root.ZoomIn example). Widgets need do nothing: the Root lays the tree out in the window's size divided by the scale and paints at the window's scale times it, so their logical pixels simply get larger. The Root does not remember the scale; save it from OnUIScaleChange. Following the desktop's text size has not been run on a real GNOME or Windows desktop.
 
+### Dialog windows
+
+Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's window and modal to it, so it can be moved off the window and be bigger than it. Set Root.DialogWindows to make ShowDialog do so for every dialog, the built\-in ones (Alert, Confirm, Prompt, wizards, DocumentController, updateprompt) included; where a window cannot open (an offscreen host, a fullscreen window, an error from the window package), the dialog shows in the window as before. In-window dialogs stay the default.
+
+The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests only; real desktops are untested (see window's "Owned and modal windows").
+
 ### Remembering window and layout state
 
 A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table column widths, sorting and shown columns, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
@@ -553,6 +559,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*Dialog) Measure(c Constraints) Size](<#Dialog.Measure>)
   - [func (d \*Dialog) Overflows() bool](<#Dialog.Overflows>)
   - [func (d \*Dialog) Paint(p \*Painter)](<#Dialog.Paint>)
+  - [func (d \*Dialog) Window() \*window.Window](<#Dialog.Window>)
 - [type DiffAction](<#DiffAction>)
 - [type DiffLine](<#DiffLine>)
 - [type DiffView](<#DiffView>)
@@ -1081,6 +1088,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) SetUIScale(f float64)](<#Root.SetUIScale>)
   - [func (r \*Root) ShowCommandPalette(p \*CommandPalette)](<#Root.ShowCommandPalette>)
   - [func (r \*Root) ShowDialog(d \*Dialog)](<#Root.ShowDialog>)
+  - [func (r \*Root) ShowDialogWindow(d \*Dialog) error](<#Root.ShowDialogWindow>)
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
   - [func (r \*Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())](<#Root.ShowPopoverAt>)
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
@@ -1856,6 +1864,12 @@ var ErrAnimationFormat = errors.New("widget: not a GIF, PNG or WebP image")
 
 ```go
 var ErrImageSource = errors.New("widget: unsupported image source")
+```
+
+<a name="ErrNoDialogWindow"></a>ErrNoDialogWindow is ShowDialogWindow's error when the Root's host cannot open dialog windows: it is not a \*window.Window.
+
+```go
+var ErrNoDialogWindow = errors.New("widget: dialog windows need a window.Window host")
 ```
 
 <a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error HTMLBlocks returns when one of its limits cut the result short.
@@ -7759,6 +7773,15 @@ func (d *Dialog) Paint(p *Painter)
 ```
 
 Paint draws the Dialog (Widget).
+
+<a name="Dialog.Window"></a>
+### func (\*Dialog) Window
+
+```go
+func (d *Dialog) Window() *window.Window
+```
+
+Window returns the dialog's own window while it shows in one (ShowDialogWindow), else nil.
 
 <a name="DiffAction"></a>
 ## type DiffAction
@@ -14738,6 +14761,13 @@ type Root struct {
     // them. It is on by default; turn it off to draw them inside the
     // window.
     NativePopups bool
+    // DialogWindows makes ShowDialog, and so Alert, Confirm, Prompt,
+    // wizards, DocumentController and updateprompt, show dialogs in
+    // windows of their own (ShowDialogWindow) where it can, and as a
+    // layer in the window where it cannot: the host is not a window,
+    // the window is fullscreen, or the dialog's window does not open.
+    // The zero value keeps in-window dialogs. Experimental.
+    DialogWindows bool
     // Transitions plays the built-in transitions: Tabs fade between
     // pages, an Expander slides open and closed, and toasts slide in.
     // It is off by default, so a change shows in the next frame as
@@ -15637,7 +15667,20 @@ ShowCommandPalette shows p near the top of the window, centred, with the search 
 func (r *Root) ShowDialog(d *Dialog)
 ```
 
-ShowDialog shows d centered over the content and focuses its first focusable widget (the default button if none comes first). Showing a dialog that is already showing in r does nothing; one showing in another window is closed there first.
+ShowDialog shows d centered over the content and focuses its first focusable widget (the default button if none comes first). Showing a dialog that is already showing in r does nothing; one showing in another window is closed there first. With DialogWindows on, it shows d in a window of its own (ShowDialogWindow) where it can.
+
+<a name="Root.ShowDialogWindow"></a>
+### func (\*Root) ShowDialogWindow
+
+```go
+func (r *Root) ShowDialogWindow(d *Dialog) error
+```
+
+ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
+
+It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
+
+Experimental: dialog windows are new in 0.3 and untested on real desktops; see "Dialog windows" in the package doc.
 
 <a name="Root.ShowFileDialog"></a>
 ### func (\*Root) ShowFileDialog

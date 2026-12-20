@@ -1,0 +1,216 @@
+package widget
+
+import (
+	"errors"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// fakeDialogHost is a dialog window for tests: an offscreen host that
+// records its title, size requests and Close.
+type fakeDialogHost struct {
+	*testHost
+	owner  Host
+	title  string
+	closed bool
+	sizes  [][2]int
+}
+
+func (h *fakeDialogHost) SetSize(w, hh int) error {
+	h.sizes = append(h.sizes, [2]int{w, hh})
+	h.w, h.h = w, hh
+	return nil
+}
+func (h *fakeDialogHost) Close()       { h.closed = true }
+func (h *fakeDialogHost) Closed() bool { return h.closed }
+
+// dialogFactory returns a dialogWinFactory that makes fake dialog
+// windows and the list it puts them in; fail makes it fail instead.
+func dialogFactory(fail error) (dialogWinFactory, *[]*fakeDialogHost) {
+	var made []*fakeDialogHost
+	return func(owner Host, title string, w, h int) (dialogWinHost, error) {
+		if fail != nil {
+			return nil, fail
+		}
+		d := &fakeDialogHost{testHost: newTestHost(w, h), owner: owner, title: title}
+		made = append(made, d)
+		return d, nil
+	}, &made
+}
+
+func TestShowDialogWindowNoWindowHost(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	d := NewDialog("Title", NewLabel("Body"))
+	if err := r.ShowDialogWindow(d); !errors.Is(err, ErrNoDialogWindow) {
+		t.Errorf("ShowDialogWindow on an offscreen host: %v, want ErrNoDialogWindow", err)
+	}
+	r.DialogWindows = true
+	r.ShowDialog(d) // falls back to a layer
+	if d.layer == nil || d.child != nil {
+		t.Error("ShowDialog with DialogWindows on an offscreen host did not show a layer")
+	}
+}
+
+func TestShowDialogWindow(t *testing.T) {
+	r, _ := newTestRoot(t, 200, 100, NewLabel("main"))
+	f, made := dialogFactory(nil)
+	r.newDialogHost = f
+	cancelled := 0
+	d := NewDialog("Delete note?", NewParagraph("This cannot be undone. "+
+		"A longer body so the dialog is wider and taller than the small main window."))
+	d.AddCancelButton("", func() { cancelled++ })
+	ok := d.AddButton("Delete", ButtonPrimary, nil)
+	if err := r.ShowDialogWindow(d); err != nil {
+		t.Fatal(err)
+	}
+	if len(*made) != 1 {
+		t.Fatalf("%d windows made, want 1", len(*made))
+	}
+	h := (*made)[0]
+	if h.title != "Delete note?" || h.owner != r.host {
+		t.Errorf("window title %q owner %v", h.title, h.owner)
+	}
+	if w, hh := h.Size(); w < 320 || w <= 200 || hh <= 0 {
+		t.Errorf("window size %dx%d, want at least 320 wide (bigger than the 200x100 owner)", w, hh)
+	}
+	c := d.child
+	if c == nil || c.Content() != d || d.Root() != c || len(r.dialogRoots) != 1 {
+		t.Fatal("the dialog has no Root of its own")
+	}
+	if d.layer != nil || len(r.layers) != 0 {
+		t.Error("a dialog window also pushed a layer")
+	}
+	// Focus starts on the first focusable widget: the Cancel button.
+	if c.Focus() == nil {
+		t.Error("nothing focused in the dialog window")
+	}
+	// Showing it again in r does nothing.
+	if err := r.ShowDialogWindow(d); err != nil || len(*made) != 1 {
+		t.Errorf("showing again: %v, %d windows", err, len(*made))
+	}
+	r.ShowDialog(d)
+	if len(*made) != 1 || d.layer != nil {
+		t.Error("ShowDialog of a dialog showing in a window opened another")
+	}
+
+	// Escape cancels; the cancel button closes the window.
+	c.Handle(window.KeyEvent{Key: window.KeyEscape, Pressed: true})
+	if cancelled != 1 || d.child != nil || !h.closed || len(r.dialogRoots) != 0 {
+		t.Errorf("Escape: cancelled %d, child %v, closed %v, roots %d", cancelled, d.child, h.closed, len(r.dialogRoots))
+	}
+
+	// The close button runs OnCancel too, and is refused without one.
+	if err := r.ShowDialogWindow(d); err != nil {
+		t.Fatal(err)
+	}
+	if d.child.OnClose() {
+		t.Error("the window's close request was allowed: OnCancel closes it")
+	}
+	if cancelled != 2 || d.child != nil {
+		t.Errorf("close button: cancelled %d, still showing %v", cancelled, d.child != nil)
+	}
+	d.OnCancel = nil
+	if err := r.ShowDialogWindow(d); err != nil {
+		t.Fatal(err)
+	}
+	if d.child.OnClose() || d.child == nil {
+		t.Error("a close request with no OnCancel closed the dialog")
+	}
+	ok.Click()
+	if d.child != nil || len(r.dialogRoots) != 0 {
+		t.Error("the primary button did not close the dialog window")
+	}
+}
+
+func TestDialogWindowsSwitch(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	f, made := dialogFactory(nil)
+	r.newDialogHost = f
+	r.DialogWindows = true
+	var got []bool
+	cd := r.Confirm("Quit?", "Unsaved changes.", "", "", func(ok bool) { got = append(got, ok) })
+	if len(*made) != 1 || cd.child == nil || cd.layer != nil {
+		t.Fatalf("Confirm with DialogWindows: %d windows, layer %v", len(*made), cd.layer != nil)
+	}
+	cd.Default.Click()
+	if len(got) != 1 || !got[0] || cd.child != nil {
+		t.Errorf("confirm result %v, still showing %v", got, cd.child != nil)
+	}
+
+	// A window that does not open falls back to a layer.
+	r.newDialogHost, _ = dialogFactory(errors.New("no window"))
+	d := NewDialog("T", NewLabel("B"))
+	r.ShowDialog(d)
+	if d.layer == nil || d.child != nil {
+		t.Error("a failed dialog window did not fall back to a layer")
+	}
+	if err := r.ShowDialogWindow(NewDialog("T", NewLabel("B"))); err == nil || err.Error() != "no window" {
+		t.Errorf("ShowDialogWindow's error %v, want the factory's", err)
+	}
+}
+
+func TestDialogWindowOwnerAndNesting(t *testing.T) {
+	r, host := newTestRoot(t, 400, 300, NewLabel("main"))
+	f, made := dialogFactory(nil)
+	r.newDialogHost = f
+	r.DialogWindows = true
+	outer := NewDialog("Outer", NewLabel("B"))
+	cancels := 0
+	outer.OnCancel = func() { cancels++; outer.Close() }
+	r.ShowDialog(outer)
+	inner := NewDialog("Inner", NewLabel("C"))
+	inner.OnCancel = func() { cancels++ }
+	outer.Root().ShowDialog(inner) // from the outer dialog's callbacks
+	if len(*made) != 2 || (*made)[1].owner != (*made)[0] {
+		t.Fatalf("nested dialog window not owned by the outer one (%d windows)", len(*made))
+	}
+	// Theme, Strings and UI scale reach the dialog Roots each frame.
+	dark := testTheme(t, Dark)
+	r.SetTheme(dark)
+	r.SetStrings(Strings{OK: "Fine"})
+	r.SetUIScale(1.5)
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+	ic := inner.Root()
+	if ic.Theme() != dark || ic.Strings().OK != "Fine" || ic.UIScale() != 1.5 {
+		t.Errorf("nested dialog Root: theme %v, OK %q, scale %v", ic.Theme() == dark, ic.Strings().OK, ic.UIScale())
+	}
+	// The owner's window closing closes both, without OnCancel.
+	r.closeHost()
+	_ = host
+	if outer.child != nil || inner.child != nil || !(*made)[0].closed || !(*made)[1].closed || cancels != 0 {
+		t.Errorf("owner closed: outer %v inner %v, closed %v %v, cancels %d",
+			outer.child != nil, inner.child != nil, (*made)[0].closed, (*made)[1].closed, cancels)
+	}
+}
+
+func TestDialogWindowGrowsAndAccess(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	f, made := dialogFactory(nil)
+	r.newDialogHost = f
+	msg := NewLabel("")
+	d := NewDialog("Name", Column(NewTextField(""), msg))
+	d.AddCancelButton("", nil)
+	if err := r.ShowDialogWindow(d); err != nil {
+		t.Fatal(err)
+	}
+	h := (*made)[0]
+	_, h0 := h.Size()
+	msg.SetText("That name is taken.\nPick another one.\nA third line.")
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, h1 := h.Size(); h1 <= h0 {
+		t.Errorf("window height %d after the content grew, was %d", h1, h0)
+	}
+	tr := d.Root().AccessTree("Name")
+	if n := tr.Nodes[tr.Root]; n == nil || n.Role != a11y.RoleWindow || n.States&a11y.Modal == 0 {
+		t.Errorf("dialog window's tree root %+v, want a modal RoleWindow", n)
+	}
+	if tr := r.AccessTree("Main"); tr.Nodes[tr.Root].States&a11y.Modal != 0 {
+		t.Error("the owner's tree root is modal")
+	}
+}

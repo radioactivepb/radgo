@@ -6,6 +6,7 @@ Description=Sync 100%% of "files" \ for $USER (sockets)
 ListenStream=[::]:8080
 ListenStream=/run/sync.sock
 ListenDatagram=0.0.0.0:53
+BindIPv6Only=ipv6-only
 FileDescriptorName=web
 Service=org.example.SyncD.service
 

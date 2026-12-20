@@ -180,12 +180,21 @@ func TestDialogWindowOwnerAndNesting(t *testing.T) {
 	if ic.Theme() != dark || ic.Strings().OK != "Fine" || ic.UIScale() != 1.5 {
 		t.Errorf("nested dialog Root: theme %v, OK %q, scale %v", ic.Theme() == dark, ic.Strings().OK, ic.UIScale())
 	}
-	// The owner's window closing closes both, without OnCancel.
+	// The owner's window closing closes both, without OnCancel, and
+	// both Roots are retired: what is posted to them still runs.
+	innerRan := false
+	ic.Post(func() { innerRan = true })
 	r.closeHost()
 	_ = host
 	if outer.child != nil || inner.child != nil || !(*made)[0].closed || !(*made)[1].closed || cancels != 0 {
 		t.Errorf("owner closed: outer %v inner %v, closed %v %v, cancels %d",
 			outer.child != nil, inner.child != nil, (*made)[0].closed, (*made)[1].closed, cancels)
+	}
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+	if !innerRan || !ic.retired {
+		t.Errorf("nested dialog's Root: posted ran %v, retired %v", innerRan, ic.retired)
 	}
 }
 

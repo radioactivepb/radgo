@@ -1,8 +1,8 @@
-# radui-go
+# RadUI (radgo)
 
-Versions: radgo 0.2.x = RadLib/RadUI 2.0.x; see ../MIGRATING.md.
+Versions: radgo 0.3.x = RadLib/RadUI 2.1.x; see ../MIGRATING.md.
 
-**RadUI** is a Go UI toolkit built on [RadLib](https://git.radon.win/radon/radlib-go), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
+**RadUI** is a Go UI toolkit built on [RadLib](../radlib/README.md), a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. RadUI shares its ideas.
 
 **Promises**
 
@@ -16,11 +16,11 @@ Versions: radgo 0.2.x = RadLib/RadUI 2.0.x; see ../MIGRATING.md.
 
 **Design: primitives, not a framework**
 
-RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
+RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. RadUI's observable values and bindings (`widget.Value`, new in 2.1 and still Experimental), for example, make MVVM straightforward without requiring it, so MVC, a single state store or plain callbacks work just as well ([docs/mvvm.md](docs/mvvm.md)). Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
 
 A native UI toolkit for Go, written from scratch: windows and input, a CPU
 rasterizer, text, and a retained widget toolkit. It uses only the Go standard library and
-[radlib-go](https://git.radon.win/radon/radlib-go), and every build is
+[RadLib](../radlib/README.md), and every build is
 `CGO_ENABLED=0`.
 
 Nothing in it is specific to one application. It is layered so an app can
@@ -33,8 +33,9 @@ wlroots desktops. On sessions without Wayland, `window` falls back to a pure-Go 
 have not been run on a Mac yet, and its accessibility adapter
 (NSAccessibility) is tested in-process only, never with VoiceOver.
 Windows support is **experimental** too: it builds and vets for amd64,
-arm64 and 386 and has had little time on real Windows; popups, drag and
-drop and accessibility are missing there (see Known gaps).
+arm64 and 386 and has had little time on real Windows; native popups,
+drag and drop, inline input methods and accessibility (UI Automation)
+there are untested on real Windows (see Known gaps).
 [PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](../DECISIONS.md) records the decisions made and why.
 
@@ -68,7 +69,7 @@ the rest.
 
 | Area | Packages | Start here when |
 |---|---|---|
-| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/pdfexport` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. |
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/updateprompt`, `widget/inspect`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
@@ -112,8 +113,13 @@ short quick start; `go doc` on it is the reference.
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
+| `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
+| `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. Windows and macOS return `ErrUnavailable` for now. |
+| `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
+| `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
+| `widget/widgettest` | Experimental | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
-| `a11y` | Working on Linux; macOS experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process, not yet with VoiceOver); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
+| `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process, not yet with VoiceOver), and on Windows a UI Automation adapter (tested against a fake UI Automation core, not yet with Narrator or NVDA); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
 | `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-activation-v1, xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML; not yet run from radui against a compositor. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
@@ -200,6 +206,9 @@ How the loop behaves:
 | `PointerEvent` | Motion, enter and leave, in logical units relative to the content area. |
 | `ButtonEvent` | A mouse button press or release with its position. |
 | `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input. |
+| `TouchEvent` | A finger on a touchscreen went down, moved, up or was cancelled, with its `ID`. The first finger is also reported as the pointer and left button unless `Options.NoTouchEmulation` is set. |
+| `PenEvent` | A pen came into range, moved, touched, lifted or left, with `Pressure`, `TiltX`, `TiltY`, `Eraser` and `BarrelButton`; also reported as the pointer unless `NoTouchEmulation`. |
+| `GestureEvent` | A touchpad pinch (`Scale`, `Rotation`), swipe or hold. Package widget turns two touchscreen fingers into pinches itself. |
 | `ResizeEvent` | New content size, in logical units and in device pixels. |
 | `ScaleEvent` | New HiDPI scale. It may be fractional, such as 1.5. |
 | `FocusEvent` | Keyboard focus gained or lost. |
@@ -240,6 +249,22 @@ fullscreen, tiled, minimized on macOS). Each change arrives as a
 `StateEvent`, followed by a `ResizeEvent` when the size changes. The
 desktop may refuse: tiling compositors such as sway ignore maximize.
 Wayland has no way to read back "minimized".
+
+`Window.Hide` takes a window off the screen without closing it and
+`Show` brings it back, so an app can close to the tray:
+`root.OnClose = func() bool { root.Window().Hide(); return false }`.
+`Window.Activate(token)` shows, restores and raises a window and asks
+for the focus (xdg-activation on Wayland, `_NET_ACTIVE_WINDOW` on X11,
+`SetForegroundWindow` on Windows, `activateIgnoringOtherApps:` on
+macOS), and `SetKeepAbove` keeps it above other windows (not on
+Wayland). `Window.RequestAttention` marks a window as wanting the
+user's attention without taking the focus
+(`_NET_WM_STATE_DEMANDS_ATTENTION` on X11, an xdg-activation token
+with no input serial on Wayland, `FlashWindowEx` on Windows,
+`requestUserAttention:` on macOS). `widget.AppOptions.SingleInstance` keeps an app to one copy:
+a second launch hands its arguments to `OnOpen` in the first and the
+window is raised with the launch's activation token. All of this is
+experimental: Windows and macOS are untested.
 
 ### Popups
 
@@ -357,6 +382,13 @@ cal.PaintDay = func(p *widget.Painter, cell gfx.Rect, day time.Time, s widget.Da
 hue and opacity sliders, a field that takes any CSS colour, and optional
 swatches; `ColorButton` opens one in a popover. Colour models and CSS
 parsing come from `radlib-go/image/colorspace`.
+
+`SeekBar`, `VolumeControl` and `TransportControls` are a media player's
+control bar: a seek bar with elapsed and remaining time, a buffered band
+and the time under the pointer; a mute button with a volume slider; and
+Previous, Play or Pause, and Next buttons. They show and report state;
+the app drives its own player. Package `widget/icon` has the matching
+media icons.
 
 `RichText` is a wrapped paragraph of spans in several styles (bold,
 italic, monospace, sizes, colours, backgrounds, underline, strikethrough
@@ -745,6 +777,7 @@ go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
 go run ./examples/wlsolid              # bare Wayland window without the window package
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
+go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is
@@ -778,11 +811,17 @@ useful under a headless compositor.
 - **Windows.** Experimental, with little time on real Windows. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
-  dialogs work. Popups are not native yet (`NewPopup` returns
-  `ErrNoPopups`, so menus, dropdown lists and tooltips draw inside the
-  window), there is no drag and drop, the input method shows its own
-  composition window instead of inline preedit, there is no primary
-  selection outside the app and no accessibility. Content is redrawn during a live resize or move
+  dialogs work. Popups (menus, dropdown lists, tooltips) are native
+  layered windows that may extend past the window; they are untested on
+  real Windows (issue #49). Drag and drop (OLE: files, text and web links,
+  in and out) is untested on real Windows (issue #52). Input methods
+  compose inline at the caret in windows that called `EnableTextInput`
+  (IMM32, issue #50), untested on real Windows. There is no primary
+  selection outside the app. Accessibility (UI Automation) is
+  experimental; with native popups (#49), pointing at an item of an
+  open menu (Narrator mouse mode, Inspect hover) does not find it and
+  each open popup shows as an extra empty window in the UIA tree, while
+  keyboard use of menus works. Content is redrawn during a live resize or move
   (the windows run on their own UI thread); this has not yet been run on
   real Windows. PLAN.md "Windows backend" has
   the plan.
@@ -793,10 +832,21 @@ useful under a headless compositor.
   cost. Line breaking measures text in blocks, so a
   ligature or kern across a block edge can move a break by a fraction
   of a pixel; each line is then shaped whole.
-- **Fonts.** No CFF2, and variable fonts render their default
-  instance (COLR variations too). Colour glyphs ignore the text colour's
+- **Fonts.** Variable fonts (TrueType gvar and CFF2) are drawn at the
+  weight asked for; `text.Font.Instance` picks other axes (wdth, opsz,
+  slnt), and a named style from `Font.Sfnt().NamedInstances()` draws
+  through it. Between line-breaking blocks the width estimate kerns with
+  the default instance's pairs. Colour glyphs ignore the text colour's
   alpha, as CSS does, except where they use the text colour.
-- **Window.** No touch or tablet input. Dialogs are drawn inside the
+- **Window.** Touch, pen and touchpad gesture input (`TouchEvent`,
+  `PenEvent`, `GestureEvent`) are not delivered on X11, where the X
+  server moves the mouse pointer for them instead (`App.TouchInput`
+  says so); package widget does not zoom `DocView` by pinch yet (only a
+  `Zoomable` `Image`). Touch, pens and gestures are checked on Wayland
+  against a fake compositor only (no touchscreen, tablet or touchpad);
+  the Windows and macOS input code is built and vetted only. The rich
+  clipboard and window size, icon and monitor calls are untested on real
+  Windows and macOS (see the package doc). Dialogs are drawn inside the
   window rather than as separate windows. Popups on macOS are dismissed
   only when the app loses focus, not on a click in another of its
   windows.
@@ -836,14 +886,16 @@ useful under a headless compositor.
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
   set.
-- **Right to left.** Text is bidirectional and the `Calendar` grid
-  mirrors for right-to-left locales, but layouts (rows, forms, tabs) do
-  not mirror yet.
+- **Right to left.** Text is bidirectional, and layouts mirror in a
+  right-to-left subtree (`widget.DirRTL`; `Base.SetDirection` lists
+  what flips). `DocView` list markers still sit left of the item text.
 - **gfx.** Filters are the CSS shorthand functions plus a colour
   matrix; SVG's other filter primitives (lighting, turbulence,
   displacement, convolution) are not there.
-  Text has no gamma correction or stem darkening, so light text on a dark
-  background looks slightly thin.
+  Text gamma correction and stem darkening (text package, "Text
+  rendering") cover text in one colour drawn upright under 1024 device
+  pixels; gradient-filled, rotated and very large text is blended
+  without them.
 
 ## Testing
 
@@ -938,26 +990,27 @@ The xkb golden files are made by
 `platform/wayland/xkb/testdata/golden/gen_golden.py`, which needs
 libxkbcommon. Neither is needed to build or test.
 
-## Working on radui-go
+## Working on RadUI (radgo)
 
 - Run `gofmt`, `go vet ./...`, `GOOS=darwin go vet ./...` and
-  `go test ./...` before pushing. `-race` needs cgo and is not used.
-- Fixes go on a branch off `main` (the 2.0.x line), 2.1 work on a branch
-  off `v2.1`; see HANDOFF.md section 3.
-- New general-purpose code goes in radlib-go, then bump the radlib-go
-  version in `go.mod`.
+  `go test ./...` from the radgo root before pushing. `-race` needs cgo and
+  is not used.
+- Fixes go on a branch off `main` (the 0.2.x line). 0.3 work goes on a
+  branch off `v0.3` named `v0.3-<issue>-<slug>`; see
+  [HANDOFF.md](../HANDOFF.md) section 3.
+- New general-purpose code goes in `radlib/` in the same module. There is
+  no go.mod bump or re-pin.
 - An exported API change that breaks code built against the last tag is
-  listed in [api-breaks.txt](api-breaks.txt). Check with radlib-go's
-  checker from a radlib-go clone next to this one (CI runs the same):
-  `go run ./internal/apicompat -dir ../radui-go -only-breaks`.
+  listed in [api-breaks.txt](../api-breaks.txt). Check from the radgo root
+  with `go run ./radlib/internal/apicompat -only-breaks` (CI runs the same).
 - Update [PLAN.md](../PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
   sections are the current state.
 
 ## Support and security
 
-- [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions.
-- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+- [SUPPORT.md](../SUPPORT.md): supported Go versions, platforms and versions.
+- [SECURITY.md](../SECURITY.md): how to report a vulnerability privately.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](../LICENSE).

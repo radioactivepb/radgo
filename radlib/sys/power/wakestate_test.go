@@ -18,6 +18,7 @@ func TestWakeState(t *testing.T) {
 		{"message then jump", false, []step{{"sleep", false}, {"resume", true}, {"jump", false}}},
 		{"jump then message", false, []step{{"sleep", false}, {"jump", true}, {"resume", false}}},
 		{"jump only", false, []step{{"jump", true}, {"jump", true}}},
+		{"jump, message, then a wake without messages", false, []step{{"sleep", false}, {"jump", true}, {"resume", false}, {"jump", true}}},
 		{"two wakes", false, []step{{"sleep", false}, {"jump", true}, {"resume", false}, {"sleep", false}, {"resume", true}, {"jump", false}}},
 		{"windows clock step", true, []step{{"jump", false}}},
 		{"windows step before message", true, []step{{"sleep", false}, {"jump", false}, {"resume", true}}},

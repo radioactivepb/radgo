@@ -3,6 +3,7 @@ package widget
 import (
 	"testing"
 
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget/internal/charthook"
 	"git.radon.win/radon/radgo/radui/window"
@@ -20,7 +21,7 @@ func (o *liveOwner) Measure(c Constraints) Size { return c.Clamp(Size{300, 100})
 func (o *liveOwner) Event(e Event) bool {
 	if pe, ok := e.(*PointerEvent); ok && pe.Kind == PointerMove {
 		wr := o.WindowRect()
-		charthook.ShowTip(o, o.content, gfx.Point{X: wr.X + pe.Pos.X, Y: wr.Y + pe.Pos.Y})
+		charthook.ShowTip(o, o.content, "live text", gfx.Point{X: wr.X + pe.Pos.X, Y: wr.Y + pe.Pos.Y})
 		return true
 	}
 	return false
@@ -46,6 +47,18 @@ func TestChartHookLiveTip(t *testing.T) {
 	if liveTipContent(r) != a {
 		t.Fatal("no tip after a move")
 	}
+	if !charthook.Shown(o) || charthook.Shown(other) {
+		t.Errorf("Shown(owner) = %v, Shown(other) = %v", charthook.Shown(o), charthook.Shown(other))
+	}
+	named := false
+	for _, n := range r.AccessTree("").Nodes {
+		if n.Role == a11y.RoleTooltip && n.Name == "live text" {
+			named = true
+		}
+	}
+	if !named {
+		t.Error("tooltip node not named with the text")
+	}
 	r.Layout()
 	tw := r.tipLayer.Widget.WidgetBase().WindowRect()
 	if d := tw.X + tw.W/2 - (wr.X + 150); d > 1 || d < -1 || tw.Y+tw.H > wr.Y+50 {
@@ -69,6 +82,9 @@ func TestChartHookLiveTip(t *testing.T) {
 	click(r, wr.X+10, wr.Y+60)
 	if r.tipLayer != nil {
 		t.Error("tip still shown after a press")
+	}
+	if charthook.Shown(o) {
+		t.Error("Shown after a press")
 	}
 	move(r, wr.X+20, wr.Y+60)
 	if liveTipContent(r) != b {
@@ -105,6 +121,9 @@ func TestChartHookLiveTip(t *testing.T) {
 		t.Error("tip still shown after the owner left the tree")
 	}
 	// No Root: nothing happens.
-	charthook.ShowTip(&liveOwner{}, a, gfx.Point{})
+	charthook.ShowTip(&liveOwner{}, a, "", gfx.Point{})
 	charthook.HideTip(&liveOwner{})
+	if charthook.Shown(&liveOwner{}) {
+		t.Error("Shown without a Root")
+	}
 }

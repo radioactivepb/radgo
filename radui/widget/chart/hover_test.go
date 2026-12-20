@@ -1,0 +1,174 @@
+package chart
+
+import (
+	"math"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// After the Root closes a chart's tooltip (on a press), a move on the
+// same point brings it back.
+func TestTipBackAfterPress(t *testing.T) {
+	c := NewLineChart(wave("CPU", 10, 0, 30))
+	h := harness(t, c, 400, 240, widget.Light, 1)
+	x, y := c.fr.xAt(4)+1, c.fr.plot.Y+c.fr.plot.H/2
+	h.Move(x, y)
+	if c.tip.Root() == nil {
+		t.Fatal("no line tooltip")
+	}
+	h.Click(x, y)
+	if c.tip.Root() != nil {
+		t.Fatal("line tooltip still up after a press")
+	}
+	h.Move(x+1, y)
+	if c.tip.Root() == nil {
+		t.Error("line tooltip not back on the same point")
+	}
+
+	b := weekBars()
+	hb := harness(t, b, 400, 240, widget.Light, 1)
+	r := b.rects[0][1]
+	hb.Move(r.X+r.W/2, r.Y+r.H/2)
+	hb.Click(r.X+r.W/2, r.Y+r.H/2)
+	if b.tip.Root() != nil {
+		t.Fatal("bar tooltip still up after a press")
+	}
+	hb.Move(r.X+r.W/2+1, r.Y+r.H/2)
+	if b.tip.Root() == nil {
+		t.Error("bar tooltip not back on the same bar")
+	}
+
+	d := budget()
+	hd := harness(t, d, 280, 160, widget.Light, 1)
+	mid := (d.ro + d.ri) / 2
+	hd.Move(d.cx+5, d.cy-mid)
+	hd.Click(d.cx+5, d.cy-mid)
+	if d.tip.Root() != nil {
+		t.Fatal("donut tooltip still up after a press")
+	}
+	hd.Move(d.cx+6, d.cy-mid)
+	if d.tip.Root() == nil {
+		t.Error("donut tooltip not back on the same slice")
+	}
+}
+
+// The tooltip is the bubble's accessible name.
+func TestTipAccessName(t *testing.T) {
+	b := weekBars()
+	h := harness(t, b, 400, 240, widget.Light, 1)
+	r := b.rects[0][1]
+	h.Move(r.X+r.W/2, r.Y+r.H/2)
+	if e := h.Find(a11y.RoleTooltip, "Tue\nSales: 19"); !e.Exists() {
+		t.Error("no tooltip node named with its text")
+	}
+}
+
+// A keyboard step to a value far off a Fixed range keeps the tooltip
+// on the plot.
+func TestKeyTipOnPlot(t *testing.T) {
+	s := NewSeries("S", nil)
+	s.SetPoints([]float64{1, 2}, []float64{50, 1e300})
+	c := NewLineChart(s)
+	c.SetYAxis(Axis{Fixed: true, Min: 0, Max: 100})
+	h := harness(t, c, 400, 240, widget.Light, 1)
+	h.Find(a11y.RoleImage, "").Focus()
+	h.Press(window.KeyEnd, 0)
+	h.Frame()
+	if c.tip.Root() == nil {
+		t.Fatal("no tooltip")
+	}
+	if r := c.tip.WindowRect(); r.Y < 0 || r.Y > 240 {
+		t.Errorf("line tooltip at %v, off the window", r)
+	}
+
+	b := NewBarChart([]string{"A", "B"}, BarSeries{Name: "S", Values: []float64{5, 1e300}})
+	b.SetValueAxis(Axis{Fixed: true, Min: 0, Max: 10})
+	hb := harness(t, b, 400, 240, widget.Light, 1)
+	hb.Find(a11y.RoleImage, "").Focus()
+	hb.Press(window.KeyEnd, 0)
+	hb.Frame()
+	if r := b.tip.WindowRect(); b.tip.Root() == nil || r.Y < 0 || r.Y > 240 {
+		t.Errorf("bar tooltip at %v, off the window", r)
+	}
+}
+
+// Hovers follow live data: the pointer's point is read again, and a
+// keyboard step that scrolls out of view ends.
+func TestLineChartHoverFollowsData(t *testing.T) {
+	s := NewSeries("S", nil)
+	for i := range 11 {
+		s.Append(float64(i), float64(i))
+	}
+	c := NewLineChart(s)
+	c.SetXAxis(Axis{Span: 10})
+	var said []string
+	c.sp.say = func(v string) { said = append(said, v) }
+	h := harness(t, c, 400, 240, widget.Light, 1)
+	h.Find(a11y.RoleImage, "").Focus()
+	h.Press(window.KeyHome, 0)
+	if c.hover == nil || c.hover.X != 0 {
+		t.Fatalf("Home: %+v", c.hover)
+	}
+	n := len(said)
+	s.Append(11, 11)
+	h.Frame()
+	if c.hover != nil {
+		t.Errorf("keyboard hover kept after its x scrolled out: %+v", c.hover)
+	}
+	h.Press(window.KeyEnd, 0)
+	s.Append(12, 12)
+	h.Frame()
+	if c.hover == nil || c.hover.X != 11 || len(said) != n+1 {
+		t.Errorf("keyboard hover after an append: %+v, said %q", c.hover, said[n:])
+	}
+	h.Press(window.KeyEscape, 0)
+
+	// The pointer stays; the points move under it.
+	px, py := c.fr.xAt(12)-1, c.fr.plot.Y+10
+	h.Move(px, py)
+	if c.hover == nil || c.hover.X != 12 {
+		t.Fatalf("pointer hover %+v", c.hover)
+	}
+	for i := 13; i < 16; i++ {
+		s.Append(float64(i), float64(i)*100)
+		h.Frame()
+	}
+	if c.hover == nil || c.hover.X == 12 {
+		t.Errorf("pointer hover not updated: %+v", c.hover)
+	}
+	if txt := c.tip.text(); !strings.Contains(txt, "00") {
+		t.Errorf("tooltip not updated: %q", txt)
+	}
+}
+
+// Tooltip values of 10,000 and more keep the digits that tell points
+// apart.
+func TestLabelsLargeValues(t *testing.T) {
+	var l labeler
+	l.setLocale("en-US")
+	if a, b := l.value(&Axis{}, 100004, 2, unitNone), l.value(&Axis{}, 100006, 2, unitNone); a == b {
+		t.Errorf("100004 and 100006 both read %q", a)
+	}
+	if got := l.value(&Axis{}, 123456, 50000, unitNone); got != "123K" {
+		t.Errorf("value compact %q", got)
+	}
+}
+
+// A flat sparkline of large values still draws.
+func TestSparklineFlatLarge(t *testing.T) {
+	for _, v := range []float64{1e20, -1e300, math.MaxFloat64, 1.5e-323} {
+		s := NewSeries("S", nil)
+		s.Append(1e17, v)
+		s.Append(1e17, v)
+		l := NewSparkline(s)
+		harness(t, l, 80, 24, widget.Light, 1)
+		_, _, x0, x1, y0, y1, ok := l.view()
+		if !ok || !(x1/2-x0/2 > 0) || !(y1/2-y0/2 > 0) || !finite(y0) || !finite(y1) {
+			t.Errorf("%g: view x %g..%g y %g..%g ok %v", v, x0, x1, y0, y1, ok)
+		}
+	}
+}

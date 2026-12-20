@@ -461,8 +461,11 @@ func (d *Donut) sliceText(i int) string {
 	return t
 }
 
+// hoverSlice shows slice i's tooltip and tells OnHover; a keyboard
+// step is also spoken. A pointer move within the slice already hovered
+// does nothing while the tooltip is up.
 func (d *Donut) hoverSlice(i int, keyboard bool, at gfx.Point) {
-	if i == d.hover && keyboard == d.kb && !keyboard {
+	if i == d.hover && !d.kb && !keyboard && tipShown(d) {
 		return
 	}
 	d.hover, d.kb = i, keyboard

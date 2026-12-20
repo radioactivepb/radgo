@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"os"
@@ -351,5 +352,12 @@ func TestCleanControls(t *testing.T) {
 	}
 	if e := escapeControls("flag provided but not defined: -\x1b]0;x\x07\xff"); e != `flag provided but not defined: -\x1b]0;x\a\xff` {
 		t.Errorf("escapeControls: %q", e)
+	}
+}
+
+func TestUsageErrorEscaped(t *testing.T) {
+	e := &UsageError{Path: []string{"p"}, Err: errors.New("bad -\x1b[2J")}
+	if got := e.Error(); got != `p: bad -\x1b[2J` {
+		t.Errorf("got %q", got)
 	}
 }

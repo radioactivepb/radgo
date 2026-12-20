@@ -184,9 +184,7 @@ func escapeControls(s string) string {
 
 func usage(o *opts, r *resolved, err error) error {
 	e := &UsageError{Path: r.names(o), Err: err}
-	// The error may quote an argument (flag's messages use %s): show its
-	// controls escaped, so an argument cannot drive the terminal.
-	fmt.Fprintf(o.Stderr, "%s\nRun '%s --help' for usage.\n", escapeControls(e.Error()), strings.Join(e.Path, " "))
+	fmt.Fprintf(o.Stderr, "%s\nRun '%s --help' for usage.\n", e.Error(), strings.Join(e.Path, " "))
 	return e
 }
 

@@ -197,6 +197,7 @@ func TestLateCandidates(t *testing.T) {
 }
 
 func TestMDNSCandidates(t *testing.T) {
+	testutil.SkipIfNoLocalNetwork(t)
 	ca, cb := loopCfg(), loopCfg()
 	ca.MDNS, cb.MDNS = MDNSGather, MDNSGather
 	a, b := link(t, ca, cb)

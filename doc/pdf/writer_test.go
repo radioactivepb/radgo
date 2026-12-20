@@ -363,7 +363,8 @@ func TestWriterPoppler(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "sample.pdf")
 	os.WriteFile(path, writeSample(t, nil), 0o644)
-	out, err := exec.Command("pdftotext", path, "-").CombinedOutput()
+	// -enc UTF-8: on Windows pdftotext otherwise writes the console code page.
+	out, err := exec.Command("pdftotext", "-enc", "UTF-8", path, "-").CombinedOutput()
 	if err != nil {
 		t.Fatalf("pdftotext: %v\n%s", err, out)
 	}
@@ -375,6 +376,9 @@ func TestWriterPoppler(t *testing.T) {
 	if _, err := os.Stat(dejaVu); err == nil && !bytes.Contains(out, []byte("\u0416\u0438\u0437\u043d\u044c")) {
 		t.Errorf("pdftotext lacks the Cyrillic text:\n%s", out)
 	}
+	if _, err := exec.LookPath("pdffonts"); err != nil {
+		t.Skip("pdffonts not installed (some poppler builds ship only pdftotext)")
+	}
 	fonts, err := exec.Command("pdffonts", path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pdffonts: %v\n%s", err, fonts)
@@ -383,6 +387,9 @@ func TestWriterPoppler(t *testing.T) {
 		if strings.Contains(line, "Identity-H") && !strings.Contains(line, "yes yes yes") {
 			t.Errorf("embedded font not a subset with ToUnicode: %s", line)
 		}
+	}
+	if _, err := exec.LookPath("pdftoppm"); err != nil {
+		t.Skip("pdftoppm not installed")
 	}
 	if err := exec.Command("pdftoppm", "-r", "20", "-png", path, filepath.Join(t.TempDir(), "p")).Run(); err != nil {
 		t.Errorf("pdftoppm: %v", err)

@@ -293,9 +293,13 @@ Windows; check them, note what you see, but they already have issues:
 - Menus, dropdowns and tooltips are drawn inside the window and are cut off at its edge
   (#49; the branch is in the optional section 7). Check 18's "past the window edge" does
   not apply.
-- Drag and drop does not work yet (#52): check 25 is expected to do nothing.
+- On 0.2.x drag and drop does not work yet (#52): check 25 is expected to do nothing.
+  On 0.3 it works and carries HTML, images and RTF too (#52, radgo #36); the 0.3
+  smoke kit has its checks.
 - Narrator and other screen readers: the UI Automation provider (#51) is in 0.3
-  (branch `v0.3`); its checks are in issue #51. On 0.2.x, skip screen-reader checks.
+  (branch `v0.3`), with native popups served from their own windows (radgo #36). Its
+  checks are `radui/a11y/NARRATOR_CHECKLIST.md`
+  and the 0.3 smoke kit. On 0.2.x, skip screen-reader checks.
 - The IME candidate window may not sit at the caret (#50; the branch is in section 7):
   note where it appears.
 

@@ -14,7 +14,13 @@
 // or NetworkManager, which also know about captive portals and metered
 // connections; without them, from the routing table, watched through a
 // netlink socket. On macOS and the BSDs it comes from the interfaces'
-// addresses, watched through a routing socket.
+// addresses, watched through a routing socket. On Windows it comes from
+// the Network List Manager (connectivity, and the connection's cost for
+// Metered), checked again whenever an IP interface changes
+// (NotifyIpInterfaceChange) and every 30 seconds, which catches cost
+// changes; without the Network List Manager, from the interfaces every 30
+// seconds. Windows reports a local network with no internet as Local and
+// online, and never reports Portal.
 //
 // # Status
 //
@@ -22,7 +28,8 @@
 // NetworkManager and a fake NetworkMonitor portal on a private bus, not
 // against the real services. The routing-table fallback is tested
 // against /proc fixtures. The macOS and BSD routing-socket backend
-// compiles but has never run on a Mac.
+// compiles but has never run on a Mac. The Windows backend is new in 0.3
+// and untested on real machines.
 package netmon
 
 import (

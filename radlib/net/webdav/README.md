@@ -32,6 +32,10 @@ Methods take a reference: a path relative to the endpoint \("Notes/todo.md"\), a
 
 Hrefs in answers are resolved against the URL that answered, percent\-decoded and compared with and without a final "/". Raw hrefs that are not valid URLs \(unescaped spaces\) are escaped first. An href whose decoded path would not name the same resource again \(a "." or ".." segment, or "/" or NUL inside a segment, such as "%2e%2e" or "a%2Fb"\) is dropped from results.
 
+### Sync, locks, discovery and the fs.FS view
+
+Sync reads the changes to a collection since a token \(RFC 6578\). A server that cannot do that returns ErrNotDAV: compare the collection's CS:getctag, and the members' ETags from List, instead. Lock, RefreshLock and Unlock hold an exclusive write lock; pass Lock.Token in Conditions.LockToken to write. Quota reads RFC 4331 quota and CurrentUserPrincipal the RFC 5397 principal. DiscoverService finds a CalDAV or CardDAV server from an email address \(RFC 6764\). Client.FS gives a read\-only fs.FS whose files support io.Seeker and io.ReaderAt through Range requests.
+
 ### Authentication and where credentials go
 
 Options.Username and Password are sent with HTTP Basic authentication up front. Credentials \(Basic, and Authorization, Cookie or Proxy\-Authorization fields in Options.Header\) go only to:
@@ -169,25 +173,42 @@ true
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Client](<#Client>)
+  - [func DiscoverService\(ctx context.Context, service, input string, opt \*Options\) \(\*Client, error\)](<#DiscoverService>)
   - [func New\(endpoint string, opt \*Options\) \(\*Client, error\)](<#New>)
   - [func \(c \*Client\) Copy\(ctx context.Context, src, dst string, opt \*CopyOptions\) error](<#Client.Copy>)
+  - [func \(c \*Client\) CurrentUserPrincipal\(ctx context.Context\) \(string, error\)](<#Client.CurrentUserPrincipal>)
   - [func \(c \*Client\) Delete\(ctx context.Context, p string, cond \*Conditions\) error](<#Client.Delete>)
   - [func \(c \*Client\) Do\(ctx context.Context, req \*http.Request\) \(\*http.Response, error\)](<#Client.Do>)
   - [func \(c \*Client\) Endpoint\(\) \*url.URL](<#Client.Endpoint>)
+  - [func \(c \*Client\) FS\(root string\) \*FS](<#Client.FS>)
   - [func \(c \*Client\) Get\(ctx context.Context, p string\) \(io.ReadCloser, \*Resource, error\)](<#Client.Get>)
   - [func \(c \*Client\) GetRange\(ctx context.Context, p string, off, n int64, etag string\) \(io.ReadCloser, error\)](<#Client.GetRange>)
   - [func \(c \*Client\) List\(ctx context.Context, p string\) \(\[\]\*Resource, error\)](<#Client.List>)
+  - [func \(c \*Client\) Lock\(ctx context.Context, p string, opt \*LockOptions\) \(\*Lock, error\)](<#Client.Lock>)
   - [func \(c \*Client\) Mkcol\(ctx context.Context, p string, opt \*MkcolOptions\) error](<#Client.Mkcol>)
   - [func \(c \*Client\) Mkdir\(ctx context.Context, p string\) error](<#Client.Mkdir>)
   - [func \(c \*Client\) Move\(ctx context.Context, src, dst string, opt \*CopyOptions\) error](<#Client.Move>)
   - [func \(c \*Client\) PropFind\(ctx context.Context, p string, d Depth, props \[\]xml.Name\) \(\[\]\*Resource, error\)](<#Client.PropFind>)
   - [func \(c \*Client\) PropPatch\(ctx context.Context, p string, set \[\]Prop, remove \[\]xml.Name\) error](<#Client.PropPatch>)
   - [func \(c \*Client\) Put\(ctx context.Context, p string, body io.Reader, opt \*PutOptions\) \(string, error\)](<#Client.Put>)
+  - [func \(c \*Client\) Quota\(ctx context.Context, p string\) \(used, available int64, err error\)](<#Client.Quota>)
+  - [func \(c \*Client\) RefreshLock\(ctx context.Context, l \*Lock\) error](<#Client.RefreshLock>)
   - [func \(c \*Client\) Report\(ctx context.Context, p string, d Depth, body \[\]byte\) \(\[\]\*Resource, error\)](<#Client.Report>)
   - [func \(c \*Client\) Stat\(ctx context.Context, p string\) \(\*Resource, error\)](<#Client.Stat>)
+  - [func \(c \*Client\) Sync\(ctx context.Context, p, token string, opt \*SyncOptions\) \(\*SyncResult, error\)](<#Client.Sync>)
+  - [func \(c \*Client\) Unlock\(ctx context.Context, l \*Lock\) error](<#Client.Unlock>)
 - [type Conditions](<#Conditions>)
 - [type CopyOptions](<#CopyOptions>)
 - [type Depth](<#Depth>)
+- [type FS](<#FS>)
+  - [func \(f \*FS\) Close\(\) error](<#FS.Close>)
+  - [func \(f \*FS\) Open\(name string\) \(fs.File, error\)](<#FS.Open>)
+  - [func \(f \*FS\) ReadDir\(name string\) \(\[\]fs.DirEntry, error\)](<#FS.ReadDir>)
+  - [func \(f \*FS\) ReadFile\(name string\) \(\[\]byte, error\)](<#FS.ReadFile>)
+  - [func \(f \*FS\) Stat\(name string\) \(fs.FileInfo, error\)](<#FS.Stat>)
+  - [func \(f \*FS\) Sub\(dir string\) \(fs.FS, error\)](<#FS.Sub>)
+- [type Lock](<#Lock>)
+- [type LockOptions](<#LockOptions>)
 - [type MkcolOptions](<#MkcolOptions>)
 - [type MultiStatusError](<#MultiStatusError>)
   - [func \(e \*MultiStatusError\) Error\(\) string](<#MultiStatusError.Error>)
@@ -206,6 +227,8 @@ true
 - [type StatusError](<#StatusError>)
   - [func \(e \*StatusError\) Error\(\) string](<#StatusError.Error>)
   - [func \(e \*StatusError\) Is\(target error\) bool](<#StatusError.Is>)
+- [type SyncOptions](<#SyncOptions>)
+- [type SyncResult](<#SyncResult>)
 
 
 ## Constants
@@ -299,6 +322,19 @@ type Client struct {
 }
 ```
 
+<a name="DiscoverService"></a>
+### func DiscoverService
+
+```go
+func DiscoverService(ctx context.Context, service, input string, opt *Options) (*Client, error)
+```
+
+DiscoverService finds the CalDAV or CardDAV server for input \(RFC 6764\) and returns a Client whose endpoint is the server's context path, such as "https://cloud.example.com/remote.php/dav/". service is "caldav" or "carddav". input is a URL \(used as it is\), an email address or a domain.
+
+For an email address or domain it looks up the \_caldavs.\_tcp \(or \_carddavs.\_tcp\) SRV record and its TXT "path=" record, then tries https://\<domain\>/.well\-known/caldav. Each candidate is checked with a PROPFIND for DAV:current\-user\-principal; the first that answers with 207 wins, and its URL after redirects becomes the endpoint. opt configures the probing Client and the returned one.
+
+Only TLS is used: the plain \_caldav.\_tcp record is not. An SRV target whose registrable domain differs from the input's is skipped, because DNS answers are not authenticated and the credentials would go there \(RFC 6764 section 8\); pass the server's URL directly for a provider that hosts a custom domain. A well\-known redirect to another site is refused for the same reason.
+
 <a name="New"></a>
 ### func New
 
@@ -318,6 +354,15 @@ func (c *Client) Copy(ctx context.Context, src, dst string, opt *CopyOptions) er
 ```
 
 Copy copies src to dst, a collection with all its members unless opt.Shallow. opt may be nil. Failures on some members come back as a \*MultiStatusError.
+
+<a name="Client.CurrentUserPrincipal"></a>
+### func \(\*Client\) CurrentUserPrincipal
+
+```go
+func (c *Client) CurrentUserPrincipal(ctx context.Context) (string, error)
+```
+
+CurrentUserPrincipal returns the principal URL of the signed\-in user \(RFC 5397\), in the form of Resource.Path, from a PROPFIND on the endpoint. It returns an error matching ErrNotFound when the server does not report one.
 
 <a name="Client.Delete"></a>
 ### func \(\*Client\) Delete
@@ -346,6 +391,88 @@ func (c *Client) Endpoint() *url.URL
 
 Endpoint returns a copy of the endpoint URL, with its final "/".
 
+<a name="Client.FS"></a>
+### func \(\*Client\) FS
+
+```go
+func (c *Client) FS(root string) *FS
+```
+
+FS returns a read\-only fs.FS rooted at collection root \(a reference, as for List\). It does no I/O.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+
+	"git.radon.win/radon/radgo/radlib/net/webdav"
+)
+
+// exampleServer answers like a small WebDAV server holding /notes/todo.md.
+func exampleServer() *httptest.Server {
+	etag := `"v1"`
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "PROPFIND":
+			w.WriteHeader(207)
+			io.WriteString(w, `<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:">
+ <d:response><d:href>/notes/</d:href><d:propstat><d:prop>
+  <d:resourcetype><d:collection/></d:resourcetype></d:prop>
+  <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+ <d:response><d:href>/notes/todo.md</d:href><d:propstat><d:prop>
+  <d:resourcetype/><d:getcontentlength>11</d:getcontentlength>
+  <d:getetag>`+etag+`</d:getetag></d:prop>
+  <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+</d:multistatus>`)
+		case "PUT":
+			if m := r.Header.Get("If-Match"); m != "" && m != etag {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			etag = `"v2"`
+			w.Header().Set("ETag", etag)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+}
+
+func main() {
+	srv := exampleServer()
+	defer srv.Close()
+	c, _ := webdav.New(srv.URL+"/", nil)
+	fsys := c.FS("notes")
+	defer fsys.Close()
+	entries, err := fsys.ReadDir(".")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, e := range entries {
+		info, _ := e.Info()
+		fmt.Println(e.Name(), info.Size())
+	}
+}
+```
+
+#### Output
+
+```
+todo.md 11
+```
+
+</p>
+</details>
+
 <a name="Client.Get"></a>
 ### func \(\*Client\) Get
 
@@ -372,6 +499,15 @@ func (c *Client) List(ctx context.Context, p string) ([]*Resource, error)
 ```
 
 List returns the members of the collection p with the standard properties \(as Stat\), using PROPFIND with Depth 1. The collection itself is left out, whatever form of its href the server used, and so are members whose own status is not 2xx. The result is sorted by Path.
+
+<a name="Client.Lock"></a>
+### func \(\*Client\) Lock
+
+```go
+func (c *Client) Lock(ctx context.Context, p string, opt *LockOptions) (*Lock, error)
+```
+
+Lock takes an exclusive write lock on p \(RFC 4918 section 9.10\). A p that does not exist yet is created empty by most servers. Other clients then get ErrLocked when they write p without the token. Refresh the lock with RefreshLock before Timeout runs out, and release it with Unlock. opt may be nil.
 
 <a name="Client.Mkcol"></a>
 ### func \(\*Client\) Mkcol
@@ -427,6 +563,24 @@ func (c *Client) Put(ctx context.Context, p string, body io.Reader, opt *PutOpti
 
 Put uploads body to p, creating or replacing it. It returns the new ETag, or "" when the server sent none \(it may have changed the data; Stat or Get to learn the ETag\). A nil body uploads an empty resource. Put does not close body. When body is not one of the types PutOptions.Size names, a redirect cannot be followed and comes back as a \*StatusError.
 
+<a name="Client.Quota"></a>
+### func \(\*Client\) Quota
+
+```go
+func (c *Client) Quota(ctx context.Context, p string) (used, available int64, err error)
+```
+
+Quota returns the bytes used by and still available to collection p \(RFC 4331\), each \-1 when the server does not report it.
+
+<a name="Client.RefreshLock"></a>
+### func \(\*Client\) RefreshLock
+
+```go
+func (c *Client) RefreshLock(ctx context.Context, l *Lock) error
+```
+
+RefreshLock renews l before its timeout runs out, asking for the same timeout, and updates l.Timeout from the answer.
+
 <a name="Client.Report"></a>
 ### func \(\*Client\) Report
 
@@ -444,6 +598,118 @@ func (c *Client) Stat(ctx context.Context, p string) (*Resource, error)
 ```
 
 Stat returns the resource at p with the standard properties \(resourcetype, getcontentlength, getlastmodified, getetag, getcontenttype, displayname\), using PROPFIND with Depth 0.
+
+<a name="Client.Sync"></a>
+### func \(\*Client\) Sync
+
+```go
+func (c *Client) Sync(ctx context.Context, p, token string, opt *SyncOptions) (*SyncResult, error)
+```
+
+Sync asks for the changes to the members of collection p since token \(RFC 6578 sync\-collection, sync level 1\). An empty token asks for all members. Members on origins the Client does not trust are left out.
+
+It returns an error matching ErrSyncTokenInvalid when the server no longer accepts token \(403 or 409 with DAV:valid\-sync\-token, or 410\): throw the token away and sync again from "". A server without sync\-collection returns ErrNotDAV; then compare CS:getctag and list ETags with PropFind instead.
+
+<details><summary>Example</summary>
+<p>
+
+A sync loop: keep the token between runs; start over from "" when the server no longer accepts it.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+
+	"git.radon.win/radon/radgo/radlib/net/webdav"
+)
+
+// exampleServer answers like a small WebDAV server holding /notes/todo.md.
+func exampleServer() *httptest.Server {
+	etag := `"v1"`
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "PROPFIND":
+			w.WriteHeader(207)
+			io.WriteString(w, `<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:">
+ <d:response><d:href>/notes/</d:href><d:propstat><d:prop>
+  <d:resourcetype><d:collection/></d:resourcetype></d:prop>
+  <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+ <d:response><d:href>/notes/todo.md</d:href><d:propstat><d:prop>
+  <d:resourcetype/><d:getcontentlength>11</d:getcontentlength>
+  <d:getetag>`+etag+`</d:getetag></d:prop>
+  <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+</d:multistatus>`)
+		case "PUT":
+			if m := r.Header.Get("If-Match"); m != "" && m != etag {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			etag = `"v2"`
+			w.Header().Set("ETag", etag)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+}
+
+func main() {
+	srv := exampleServer()
+	defer srv.Close()
+	ctx := context.Background()
+	c, _ := webdav.New(srv.URL+"/notes/", nil)
+
+	token := "" // loaded from the app's state
+	for {
+		res, err := c.Sync(ctx, "", token, nil)
+		if errors.Is(err, webdav.ErrSyncTokenInvalid) {
+			token = ""
+			continue
+		}
+		if errors.Is(err, webdav.ErrNotDAV) {
+			fmt.Println("no sync-collection: compare ETags from List instead")
+			return
+		}
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		for _, r := range res.Changed {
+			fmt.Println("changed", r.Path)
+		}
+		for _, p := range res.Removed {
+			fmt.Println("removed", p)
+		}
+		token = res.Token
+		if !res.Truncated {
+			break
+		}
+	}
+}
+```
+
+#### Output
+
+```
+no sync-collection: compare ETags from List instead
+```
+
+</p>
+</details>
+
+<a name="Client.Unlock"></a>
+### func \(\*Client\) Unlock
+
+```go
+func (c *Client) Unlock(ctx context.Context, l *Lock) error
+```
+
+Unlock releases l.
 
 <a name="Conditions"></a>
 ## type Conditions
@@ -501,6 +767,116 @@ const (
     Depth1        Depth = 1
     DepthInfinity Depth = -1
 )
+```
+
+<a name="FS"></a>
+## type FS
+
+FS is a read\-only fs.FS view of a collection, for code that takes an fs.FS \(fs.WalkDir, template.ParseFS, archive/zip through Open's io.ReaderAt\). Create it with Client.FS. It is safe for concurrent use.
+
+fs.FS calls take no context, so each call waits at most Options.FSTimeout for response headers; reading a file's body is not timed. Close cancels every request in flight, and calls after it fail with fs.ErrClosed.
+
+Files have mode 0444 and directories fs.ModeDir|0555. Directory entries are sorted by name; members whose name holds "/" or NUL, or is "." or "..", and members that are not direct children, are skipped. Files opened with Open also implement io.Seeker and io.ReaderAt using Range requests with If\-Match on the ETag seen at Open \(when it is a strong ETag\), so a file that changes while it is read fails with ErrPreconditionFailed instead of mixing two versions. Servers without Range support still work: the data before the offset is read and dropped.
+
+```go
+type FS struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="FS.Close"></a>
+### func \(\*FS\) Close
+
+```go
+func (f *FS) Close() error
+```
+
+Close cancels every request in flight. Later calls, and reads of files already open, fail with fs.ErrClosed. Close always returns nil.
+
+<a name="FS.Open"></a>
+### func \(\*FS\) Open
+
+```go
+func (f *FS) Open(name string) (fs.File, error)
+```
+
+Open opens name. Directories are fs.ReadDirFile; files also implement io.Seeker and io.ReaderAt.
+
+<a name="FS.ReadDir"></a>
+### func \(\*FS\) ReadDir
+
+```go
+func (f *FS) ReadDir(name string) ([]fs.DirEntry, error)
+```
+
+ReadDir lists directory name, sorted by name.
+
+<a name="FS.ReadFile"></a>
+### func \(\*FS\) ReadFile
+
+```go
+func (f *FS) ReadFile(name string) ([]byte, error)
+```
+
+ReadFile reads the whole file name.
+
+<a name="FS.Stat"></a>
+### func \(\*FS\) Stat
+
+```go
+func (f *FS) Stat(name string) (fs.FileInfo, error)
+```
+
+Stat returns the FileInfo for name.
+
+<a name="FS.Sub"></a>
+### func \(\*FS\) Sub
+
+```go
+func (f *FS) Sub(dir string) (fs.FS, error)
+```
+
+Sub returns the FS rooted at dir. It shares f's Close.
+
+<a name="Lock"></a>
+## type Lock
+
+Lock is an exclusive write lock held on a resource.
+
+```go
+type Lock struct {
+    // Path is the locked resource, in the form of Resource.Path.
+    Path string
+    // Token is the lock token, such as "opaquelocktoken:..." or
+    // "urn:uuid:...", without angle brackets. Put it in
+    // Conditions.LockToken to write the locked resource.
+    Token string
+    // Timeout is how long the server keeps the lock without a refresh;
+    // -1 means infinite and 0 that the server did not say.
+    Timeout time.Duration
+    // Depth is Depth0, or DepthInfinity for a collection and all its
+    // members.
+    Depth Depth
+}
+```
+
+<a name="LockOptions"></a>
+## type LockOptions
+
+LockOptions are the optional parts of Lock.
+
+```go
+type LockOptions struct {
+    // Owner describes who holds the lock, as text (DAV:owner), shown to
+    // other users. Empty means none.
+    Owner string
+    // Timeout is the timeout to ask for. Zero means the server's default.
+    Timeout time.Duration
+    // Depth is Depth0 (the zero value) or DepthInfinity.
+    Depth Depth
+    // Cond are preconditions on the resource.
+    Cond Conditions
+}
 ```
 
 <a name="MkcolOptions"></a>
@@ -600,6 +976,7 @@ type Options struct {
     // Reading a file's body is not timed. Zero means DefaultFSTimeout; a
     // negative value means no timeout.
     FSTimeout time.Duration
+    // contains filtered or unexported fields
 }
 ```
 
@@ -803,5 +1180,41 @@ func (e *StatusError) Is(target error) bool
 ```
 
 Is reports whether target is the sentinel for e's status and condition.
+
+<a name="SyncOptions"></a>
+## type SyncOptions
+
+SyncOptions are the optional parts of Sync.
+
+```go
+type SyncOptions struct {
+    // Props are the properties to return for changed members. Nil means
+    // DAV:getetag only.
+    Props []xml.Name
+    // Limit asks the server for at most this many changes (DAV:limit);
+    // the server may return fewer and set Truncated. Zero means no limit.
+    Limit int
+}
+```
+
+<a name="SyncResult"></a>
+## type SyncResult
+
+SyncResult is one sync\-collection answer.
+
+```go
+type SyncResult struct {
+    // Token is the new sync token: keep it and pass it to the next Sync.
+    Token string
+    // Changed are the members created or changed since the old token,
+    // with the asked properties.
+    Changed []*Resource
+    // Removed are the Paths of members removed since the old token.
+    Removed []string
+    // Truncated reports that the server returned only part of the
+    // changes (507 on the collection itself): call Sync again with Token.
+    Truncated bool
+}
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

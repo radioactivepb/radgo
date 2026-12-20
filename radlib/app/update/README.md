@@ -34,7 +34,11 @@ Patches. An Asset may list patches from earlier versions in bsdiff (compress/bsd
 
 One key for several programs. The signature covers the manifest only, not its URL, so set Manifest.Name and Updater.Name when a key signs more than one program; otherwise a server could answer one program's check with another's (correctly signed) manifest.
 
+Policy. A Checker wraps an Updater with what every self\-updating program needs around Check and Install: checks on a schedule with jitter (Run), "skip this version" and "remind me later" (Skip, Later, ShouldOffer), and a trial for each installed update: the replaced version is kept next to the target until the new one calls Healthy, and Start rolls back to it if the new one keeps failing to start. Its State is a plain struct for the program's settings. The release notes are Manifest.Notes, and Trial.Notes after the restart.
+
 Limits: a version is offered only when it is newer than the running one (Compare), which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
+
+Testing: the tests run on Linux. The Windows swap and rollback (the running executable moved aside first) and the macOS .app bundle swap are exercised there through the move\-aside path and a bundle fixture, not on real Windows or macOS machines.
 
 ### Status
 
@@ -92,10 +96,26 @@ func main() {
 - [func HashFile(name string) (sum string, size int64, err error)](<#HashFile>)
 - [func MakePatch(format string, old, new []byte) ([]byte, error)](<#MakePatch>)
 - [func Managed() string](<#Managed>)
+- [func PreviousPath(target string) string](<#PreviousPath>)
 - [func Restart() error](<#Restart>)
 - [func SignManifest(m \*Manifest, key \*minisign.PrivateKey) (manifest, sig []byte, err error)](<#SignManifest>)
 - [func Target() (string, error)](<#Target>)
 - [type Asset](<#Asset>)
+- [type Checker](<#Checker>)
+  - [func NewChecker(u \*Updater, st State, save func(State) error) \*Checker](<#NewChecker>)
+  - [func (c \*Checker) Apply(rel \*Release) error](<#Checker.Apply>)
+  - [func (c \*Checker) Check(ctx context.Context) (\*Release, error)](<#Checker.Check>)
+  - [func (c \*Checker) Healthy() error](<#Checker.Healthy>)
+  - [func (c \*Checker) Install(ctx context.Context, rel \*Release, progress func(done, total int64)) error](<#Checker.Install>)
+  - [func (c \*Checker) Later()](<#Checker.Later>)
+  - [func (c \*Checker) Next() time.Time](<#Checker.Next>)
+  - [func (c \*Checker) Rollback() error](<#Checker.Rollback>)
+  - [func (c \*Checker) Run(ctx context.Context) error](<#Checker.Run>)
+  - [func (c \*Checker) ShouldOffer(rel \*Release) bool](<#Checker.ShouldOffer>)
+  - [func (c \*Checker) Skip(version string)](<#Checker.Skip>)
+  - [func (c \*Checker) Start() error](<#Checker.Start>)
+  - [func (c \*Checker) State() State](<#Checker.State>)
+  - [func (c \*Checker) Updater() \*Updater](<#Checker.Updater>)
 - [type Manifest](<#Manifest>)
 - [type Patch](<#Patch>)
 - [type Release](<#Release>)
@@ -104,11 +124,26 @@ func main() {
   - [func (r \*Release) Download(ctx context.Context, progress func(done, total int64)) error](<#Release.Download>)
   - [func (r \*Release) Install(ctx context.Context, progress func(done, total int64)) error](<#Release.Install>)
   - [func (r \*Release) Staged() string](<#Release.Staged>)
+- [type State](<#State>)
+- [type Trial](<#Trial>)
 - [type Updater](<#Updater>)
   - [func (u \*Updater) Check(ctx context.Context) (\*Release, error)](<#Updater.Check>)
 
 
 ## Constants
+
+<a name="DefaultInterval"></a>Defaults for Checker.
+
+```go
+const (
+    // DefaultInterval is the time between two scheduled checks.
+    DefaultInterval = 24 * time.Hour
+    // DefaultRetryInterval is the time before a failed check is retried.
+    DefaultRetryInterval = time.Hour
+    // DefaultRemindAfter is how long Later holds back a release.
+    DefaultRemindAfter = 24 * time.Hour
+)
+```
 
 <a name="Bsdiff"></a>Patch formats.
 
@@ -131,6 +166,18 @@ var (
     ErrChecksum  = errors.New("update: download does not match its checksum")
     ErrName      = errors.New("update: manifest is for a different program")
 )
+```
+
+<a name="ErrNoPrevious"></a>ErrNoPrevious is returned by Checker.Rollback when there is no previous version to go back to.
+
+```go
+var ErrNoPrevious = errors.New("update: no previous version to roll back to")
+```
+
+<a name="ErrRolledBack"></a>ErrRolledBack is returned by Checker.Start after it has put the previous version back because the new one did not reach Healthy. The program should restart (Restart) to run the previous version.
+
+```go
+var ErrRolledBack = errors.New("update: the new version did not start correctly and was rolled back")
 ```
 
 <a name="Compare"></a>
@@ -168,6 +215,15 @@ func Managed() string
 ```
 
 Managed reports whether the running program is installed by something that does its own updates, which Install then refuses: "flatpak" and "snap" are detected; otherwise it returns "". A program installed by a distribution package usually cannot write its own executable, so Install fails there with a permission error instead.
+
+<a name="PreviousPath"></a>
+## func PreviousPath
+
+```go
+func PreviousPath(target string) string
+```
+
+PreviousPath returns where the previous version is kept next to target: a hidden ".\<name\>.previous" in the same directory.
 
 <a name="Restart"></a>
 ## func Restart
@@ -274,6 +330,243 @@ type Asset struct {
 }
 ```
 
+<a name="Checker"></a>
+## type Checker
+
+Checker is the policy around an Updater: it checks on a schedule with jitter, remembers a skipped version and "remind me later", and keeps the previous version after an install until the new one is marked healthy, rolling back to it if the new one keeps failing to start.
+
+Make it with NewChecker and set the fields before calling any method. Its methods may be called from several goroutines.
+
+At start, call Start; once the program is known to work (its window is shown, its files opened), call Healthy. Then run the checks with Run, or call Check when the user asks. Offer only releases for which ShouldOffer is true, and install them with Install so that the previous version is kept and the trial recorded. Pass Skip and Later to the prompt that offers the release.
+
+```go
+type Checker struct {
+    // Interval is the time between scheduled checks; 0 means
+    // DefaultInterval.
+    Interval time.Duration
+    // Jitter is the most a random delay adds to each scheduled check,
+    // so that many copies of a program do not check at the same
+    // moment; 0 means Interval/10, negative means none.
+    Jitter time.Duration
+    // RetryInterval is the time before a failed check is retried, plus
+    // jitter; 0 means DefaultRetryInterval (at most Interval).
+    RetryInterval time.Duration
+    // RemindAfter is how long Later holds back offers; 0 means
+    // DefaultRemindAfter.
+    RemindAfter time.Duration
+    // MaxStarts is how many starts a newly installed version gets
+    // without a call to Healthy: the next Start rolls back to the
+    // previous version. 0 means no automatic rollback: Start then marks
+    // the new version healthy at its first start (Rollback still works
+    // until then).
+    MaxStarts int
+
+    // OnRelease is called by Run with each release that ShouldOffer
+    // allows, on Run's goroutine.
+    OnRelease func(*Release)
+    // OnError is called with the errors of scheduled checks (on Run's
+    // goroutine) and with errors saving the state in Skip and Later (on
+    // theirs).
+    OnError func(error)
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A Checker on a schedule, with its state kept in the program's settings (app/settings) and the rollback after failed starts. The save function must have written the state when it returns: Start counts the starts of a new version there, and a version that crashes before app/settings' delayed save (SaveDelay, half a second by default) would otherwise never be rolled back. So it calls Store.Save (opening the store with a negative SaveDelay works too).
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/v2/app/settings"
+	"git.radon.win/radon/radlib-go/v2/app/update"
+	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+)
+
+func main() {
+	type Settings struct {
+		Update update.State `toml:"update"`
+	}
+	app := dirs.Default().AppID("org.example.MyApp", "myapp")
+	store, err := settings.Open(app, Settings{}, nil)
+	if store == nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+	u := &update.Updater{
+		ManifestURL: "https://example.com/myapp/latest.json",
+		PublicKey:   "RWQf6LRCGA9i59SLOFxz6NxvASXDJeRtuZykwQepbDEGt87ig1BNpWaE",
+		Version:     "1.4.0",
+	}
+	c := update.NewChecker(u, store.Get().Update, func(st update.State) error {
+		if err := store.Update(func(s *Settings) { s.Update = st }); err != nil {
+			return err
+		}
+		return store.Save() // written before Start returns, not after SaveDelay
+	})
+	c.MaxStarts = 3
+	if err := c.Start(); errors.Is(err, update.ErrRolledBack) {
+		update.Restart() // into the previous version
+	}
+	if n := c.State().Trial.Notes; n != "" {
+		fmt.Println("What's new:", n)
+	}
+	// ... once the main window is up:
+	c.Healthy()
+
+	c.OnRelease = func(rel *update.Release) {
+		// Offer it, for example with radui's updateprompt, passing
+		// c.Skip and c.Later as OnSkip and OnLater and
+		// func(ctx, p) error { return c.Install(ctx, rel, p) } as Install.
+	}
+	c.OnError = func(err error) { log.Print(err) }
+	go c.Run(context.Background())
+}
+```
+
+</p>
+</details>
+
+<a name="NewChecker"></a>
+### func NewChecker
+
+```go
+func NewChecker(u *Updater, st State, save func(State) error) *Checker
+```
+
+NewChecker returns a Checker for u that starts from st (the zero State the first time) and calls save, if not nil, with the new State after every change. save must not call the Checker. For the rollback after failed starts to work, save must have written the state when it returns: with app/settings, call Store.Save after Store.Update (or open the store with a negative SaveDelay), since Update alone saves only after SaveDelay and a new version that crashes sooner would never be counted. See the Checker example.
+
+<a name="Checker.Apply"></a>
+### func (\*Checker) Apply
+
+```go
+func (c *Checker) Apply(rel *Release) error
+```
+
+Apply swaps a downloaded release into place like Release.Apply, but keeps the version it replaces at PreviousPath and records the trial in the State, for Start, Healthy and Rollback. If an earlier trial is still waiting for Healthy, its previous version, the last one known to work, is kept instead of the trial.
+
+The new trial is saved before the swap, so that a swap is never left without its trial. If the save fails, Apply changes nothing. If the swap fails, the earlier trial is put back (and saved). If the program stops between the save and the swap, or putting the earlier trial back cannot be saved, the saved trial names a version that is not running: the next Start forgets it and removes the previous copy, as when the program is replaced by other means, so the running version is then not watched for failed starts.
+
+<a name="Checker.Check"></a>
+### func (\*Checker) Check
+
+```go
+func (c *Checker) Check(ctx context.Context) (*Release, error)
+```
+
+Check fetches the manifest now, as Updater.Check does, and schedules the next check: Interval plus jitter from now, or RetryInterval plus jitter if the check failed. It returns the release even if it is skipped or held back by Later (a check the user asked for should show it); use ShouldOffer for scheduled checks. An error saving the state is returned only when the check itself succeeded.
+
+<a name="Checker.Healthy"></a>
+### func (\*Checker) Healthy
+
+```go
+func (c *Checker) Healthy() error
+```
+
+Healthy marks the running version as working: if it is the trial, the previous version is removed and the trial forgotten. Call it once the program has started correctly.
+
+<a name="Checker.Install"></a>
+### func (\*Checker) Install
+
+```go
+func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done, total int64)) error
+```
+
+Install downloads rel and applies it with Apply. progress is as for Release.Install.
+
+<a name="Checker.Later"></a>
+### func (\*Checker) Later
+
+```go
+func (c *Checker) Later()
+```
+
+Later holds back offers for RemindAfter. It fits radui's updateprompt.Options.OnLater. An error saving the state goes to OnError.
+
+<a name="Checker.Next"></a>
+### func (\*Checker) Next
+
+```go
+func (c *Checker) Next() time.Time
+```
+
+Next returns when Run checks next. A zero time means at once.
+
+<a name="Checker.Rollback"></a>
+### func (\*Checker) Rollback
+
+```go
+func (c *Checker) Rollback() error
+```
+
+Rollback puts the previous version kept by Apply back in place of the trial, marks the trial's version as skipped so that it is not offered again, and forgets the trial. The running program is not affected until it restarts (Restart). It returns ErrNoPrevious when there is no trial or its previous copy is gone, and an error wrapping ErrChecksum, leaving everything as it is, when the previous copy no longer matches its hash.
+
+<a name="Checker.Run"></a>
+### func (\*Checker) Run
+
+```go
+func (c *Checker) Run(ctx context.Context) error
+```
+
+Run checks on the schedule until ctx is done, calling OnRelease with each release ShouldOffer allows and OnError with failures; it returns ctx's error. The schedule follows the wall clock, so a check missed while the computer slept runs soon after it wakes; a next check further away than Interval plus Jitter (the clock was set back) runs at once. Start it on its own goroutine.
+
+<a name="Checker.ShouldOffer"></a>
+### func (\*Checker) ShouldOffer
+
+```go
+func (c *Checker) ShouldOffer(rel *Release) bool
+```
+
+ShouldOffer reports whether rel should be offered without the user asking: it is not nil, not the skipped version, not newer than or equal to an update already installed and awaiting restart or Healthy, and Later's time has passed.
+
+<a name="Checker.Skip"></a>
+### func (\*Checker) Skip
+
+```go
+func (c *Checker) Skip(version string)
+```
+
+Skip remembers version as skipped: ShouldOffer is false for it, but true again for a newer one. It fits radui's updateprompt.Options.OnSkip. An error saving the state goes to OnError.
+
+<a name="Checker.Start"></a>
+### func (\*Checker) Start
+
+```go
+func (c *Checker) Start() error
+```
+
+Start records a start of the running version (Updater.Version). Call it once, early in each start, before Healthy.
+
+When the running version is the trial and has already been started MaxStarts times without Healthy, Start rolls back to the previous version and returns ErrRolledBack (or the rollback's error): the program should then Restart. With MaxStarts 0 the trial is marked healthy instead. When the running version is not the trial (it was replaced by other means), the trial is forgotten and the previous copy removed. Start does nothing for a program a package manager updates.
+
+Only ErrRolledBack asks the program to restart; log any other error and go on. When the rollback finds no previous copy (ErrNoPrevious), Start forgets the trial and returns ErrNoPrevious that one time. When the previous copy no longer matches its hash (ErrChecksum), Start leaves the trial and the copy as they are and returns that error at each start, without rolling back, until Healthy clears the trial.
+
+<a name="Checker.State"></a>
+### func (\*Checker) State
+
+```go
+func (c *Checker) State() State
+```
+
+State returns the current state.
+
+<a name="Checker.Updater"></a>
+### func (\*Checker) Updater
+
+```go
+func (c *Checker) Updater() *Updater
+```
+
+Updater returns the Updater the Checker was made with.
+
 <a name="Manifest"></a>
 ## type Manifest
 
@@ -375,6 +668,51 @@ func (r *Release) Staged() string
 ```
 
 Staged returns the path of the downloaded update waiting for Apply, or "" if there is none.
+
+<a name="State"></a>
+## type State
+
+State is what a Checker remembers between runs. Keep it with the program's settings (it has json and toml tags, so it can be a field of an app/settings value) and pass it to NewChecker at start.
+
+```go
+type State struct {
+    // LastCheck is when the manifest was last fetched and verified.
+    LastCheck time.Time `json:"last_check,omitzero" toml:"last-check,omitzero"`
+    // NextCheck is when Run checks next; zero means at once.
+    NextCheck time.Time `json:"next_check,omitzero" toml:"next-check,omitzero"`
+    // Skipped is the version the user chose to skip. Newer versions are
+    // offered again.
+    Skipped string `json:"skipped,omitempty" toml:"skipped,omitempty"`
+    // RemindAt holds back offers until then (Later).
+    RemindAt time.Time `json:"remind_at,omitzero" toml:"remind-at,omitzero"`
+    // Trial is the update installed by Checker.Install or Apply until it
+    // is marked healthy or rolled back.
+    Trial Trial `json:"trial,omitzero" toml:"trial,omitzero"`
+}
+```
+
+<a name="Trial"></a>
+## type Trial
+
+Trial is an installed update that has not yet been marked healthy.
+
+```go
+type Trial struct {
+    // Version is the installed version.
+    Version string `json:"version,omitempty" toml:"version,omitempty"`
+    // From is the version it replaced, the one Rollback goes back to.
+    From string `json:"from,omitempty" toml:"from,omitempty"`
+    // Notes are the installed release's notes, for a "What's new" view
+    // after the restart.
+    Notes string `json:"notes,omitempty" toml:"notes,omitempty"`
+    // PreviousSHA256 is the hash of the kept previous version (its
+    // tree hash for a directory), checked before Rollback swaps it back.
+    PreviousSHA256 string `json:"previous_sha256,omitempty" toml:"previous-sha256,omitempty"`
+    // Starts counts the starts of Version (Checker.Start) without a call
+    // to Healthy.
+    Starts int `json:"starts,omitempty" toml:"starts,omitempty"`
+}
+```
 
 <a name="Updater"></a>
 ## type Updater

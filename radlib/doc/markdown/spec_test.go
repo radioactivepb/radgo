@@ -18,13 +18,18 @@ func readSpec(t *testing.T, name string) []specExample {
 	if err != nil {
 		t.Skip(err)
 	}
+	return readSpecData(string(data))
+}
+
+// readSpecData splits a spec file into its examples.
+func readSpecData(data string) []specExample {
 	var out []specExample
 	state := 0
 	var md, html strings.Builder
 	var ext, section string
 	n := 0
 	fence := strings.Repeat("`", 32)
-	for _, l := range strings.Split(string(data), "\n") {
+	for _, l := range strings.Split(data, "\n") {
 		switch state {
 		case 0:
 			if strings.HasPrefix(l, fence+" example") {

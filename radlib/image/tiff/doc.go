@@ -1,0 +1,93 @@
+// Package tiff reads and writes TIFF images (TIFF 6.0 baseline plus the
+// common extensions): every page of a file, strips and tiles, the usual
+// compressions, and 1- to 16-bit samples.
+//
+//	f, err := new(tiff.Decoder).Open(file, size) // an io.ReaderAt
+//	...
+//	for i := range f.Pages {
+//		img, err := f.Decode(i)
+//		...
+//	}
+//	err = tiff.Encode(w, img, &tiff.Options{Compression: tiff.CompressionLZW, Predictor: true})
+//
+// Importing the package registers it with the standard image package
+// under the name "tiff" (both byte orders), so image.Decode reads the
+// first page of a TIFF file.
+//
+// Decoded: strips and tiles; no compression, PackBits, LZW (with the
+// horizontal predictor), Deflate (8 and the old 32946) and JPEG
+// (compression 7, TIFF Technical Note 2, through the standard library's
+// image/jpeg); chunky and planar layouts; FillOrder 2; bilevel and grey
+// (WhiteIsZero or BlackIsZero; 1, 2, 4, 8, 16 bits), palette (1 to 8
+// bits), RGB and CMYK (8 or 16 bits), with associated or unassociated
+// alpha. The image type follows the page: *image.Gray (1 to 8 bits,
+// scaled), *image.Gray16, *image.Paletted, *image.RGBA (no alpha, or
+// associated alpha), *image.NRGBA (unassociated alpha, including grey
+// with alpha), *image.RGBA64 and *image.NRGBA64 for 16 bits, and
+// *image.CMYK (16-bit CMYK is rounded to 8 bits: the standard library has
+// no 16-bit CMYK type). JPEG pages give *image.Gray or *image.RGBA.
+//
+// Encoded ([Encode]): one page in strips, uncompressed, LZW or Deflate,
+// optionally with the predictor, in the layout of the image's type (see
+// Encode).
+//
+// Metadata: [File.ICC] and [File.XMP] read a page's ICC profile and XMP
+// packet when asked for (Open records only where they are). For EXIF,
+// pass the file's bytes to image/exif's Parse: a TIFF file is the TIFF
+// structure it reads, and IFD0's EXIF and GPS IFDs are found from there.
+// Colours are returned as stored; convert with image/icc and File.ICC.
+//
+// Not supported (ErrUnsupported): BigTIFF, old-style JPEG (compression
+// 6), CCITT fax compressions, old-style (pre-5.0) LZW, floating-point
+// and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar
+// JPEG, JPEG with other than 8-bit samples or 1, 3 or 4 of them, and
+// writing tiles, several pages, JPEG or PackBits.
+//
+// # Limits
+//
+//   - [DefaultMaxPixels]: each page at most 2^26 pixels, checked before
+//     its pixel buffer is allocated; [Decoder].MaxPixels changes it (zero
+//     is the default, a negative value no limit). Also bounded by it: one
+//     strip or tile (at most MaxPixels pixels, and its buffers at most 8
+//     bytes per MaxPixels pixel in all, the size of an RGBA64 page at the
+//     limit; a page whose single strip holds more than 8 bytes a pixel
+//     needs a larger MaxPixels), and the total decompression work for a
+//     page (at most 4 times the bytes of a page at the limit), so
+//     overhanging tiles cannot multiply the work. For JPEG pages the work
+//     counts each strip or tile's decoded samples as well as its stored
+//     bytes. Bounds derived from MaxPixels saturate instead of wrapping.
+//   - [DefaultMaxPages]: the IFD chain at most 1024 long; [Decoder].MaxPages
+//     changes it (a negative value: no limit). A chain that loops is
+//     ErrFormat.
+//   - At most 4096 entries per IFD and 2^20 strips or tiles per page.
+//   - Decompression stops at each strip or tile's expected size, so LZW,
+//     Deflate and PackBits bombs cannot expand past it; at most twice that
+//     size plus 4 KiB of stored data is read per strip or tile, and at
+//     most twice the page's decoded bytes plus the file's size for the
+//     whole page, so strips that share their data cannot multiply the
+//     reading (ErrTooLarge).
+//   - [Decode] and [DecodeConfig] given a plain io.Reader (not an
+//     io.ReaderAt and io.Seeker) read it into memory, at most
+//     8*DefaultMaxPixels + 16 MiB bytes; past that, ErrTooLarge. They
+//     buffer the whole stream even for DecodeConfig.
+//   - Open keeps no metadata values, so its memory does not grow with
+//     what the pages point at. File.ICC and File.XMP read at most 16 MiB
+//     (ErrTooLarge past that), into a new slice each call.
+//   - JPEGTables over 64 KiB are ErrTooLarge. The value is parsed once
+//     per page and only its DQT and DHT segments (at most about 2.7 KiB)
+//     go to image/jpeg with each strip or tile; the bytes image/jpeg
+//     parses count against the page's decompression work bound.
+//
+// # Concurrency
+//
+// A Decoder is not changed by its methods. A File may be used from many
+// goroutines when its io.ReaderAt may (an *os.File or *bytes.Reader may).
+// Returned images belong to the caller.
+//
+// # Status
+//
+// Experimental: new in 2.1.0 (#342). Checked against files written by
+// libtiff 4.5 through Pillow 13 and ImageMagick 6.9 (decoded by Pillow),
+// and Pillow reads every layout Encode writes; not yet against libtiff's
+// pics-3.8.0 set (DESIGN.md); awaiting its review pass.
+package tiff

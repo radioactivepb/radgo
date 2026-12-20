@@ -2,6 +2,13 @@
 // such as example://open/42) and file types, finds out which program
 // handles them, and opens URLs and files with their handlers.
 //
+// It also gives file managers, downloaders and other programs that show
+// files the two commands around them: an "Open with" menu (Handlers and
+// HandlersForFile list the programs for a type, default first; OpenWith
+// starts the chosen one) and "Show in folder" (Reveal opens the file
+// manager with the files selected: FileManager1.ShowItems over D-Bus on
+// Linux, NSWorkspace on macOS, SHOpenFolderAndSelectItems on Windows).
+//
 // On Linux and the BSDs it follows the freedesktop.org specifications: a
 // desktop entry in ~/.local/share/applications lists the types, a
 // shared-mime-info package defines new file types by extension, and
@@ -23,14 +30,38 @@
 // sorts them out, and app/instance hands them to a running instance).
 // On macOS they arrive as Apple events instead: see Receiver.
 //
-// On Windows only Open works (through the shell, as a double click in
-// Explorer does); RegisterContext, UnregisterContext, Default and
-// IsDefault return ErrUnsupported there for now.
+// On Windows RegisterContext writes per-user classes under
+// HKEY_CURRENT_USER\Software\Classes: a key with "URL Protocol" for each
+// scheme and a ProgID for each file type, listed under its extensions'
+// OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path
+// arrives as an argument, as on Linux, and Default returns a ProgID
+// ("org.example.App.ex", or the scheme for a URL protocol); Microsoft
+// advises ProgIDs of at most 39 characters, so keep App.ID short. A
+// scheme that names a shell class ("file", "http", "mailto", any name
+// ending in "file", ...) is refused on Windows. Windows keeps the choice
+// of default handler for the user: when IsDefault is false after
+// RegisterContext, ShowDefaultAppsSettings opens the page where the user
+// makes it.
 //
 // # Status
 //
 // Stable: inside the v2 compatibility promise (API.md, "Stability and
 // experimental packages").
+//
+// The Windows registration (RegisterContext, UnregisterContext, Default,
+// IsDefault and ShowDefaultAppsSettings on Windows, added in 2.1) is not
+// yet checked on a real machine: the list of registry changes is tested on
+// every system, but the registry calls themselves have only been compiled
+// and vetted, not run on Windows. It is on the 2.1 smoke list.
+//
+// Handlers, HandlersForFile, OpenWith and Reveal (added in 2.1) are not
+// yet checked on real desktops. On Linux they are tested against desktop
+// files and mimeapps.list in temporary folders, stand-in programs, and a
+// fake file manager on a private D-Bus; Reveal's portal step is tested
+// only when no portal answers, and no real file manager has been driven.
+// The macOS (Launch Services, open -b, NSWorkspace) and Windows
+// (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems)
+// code has only been compiled and vetted, not run.
 package assoc
 
 import (
@@ -52,12 +83,15 @@ type App struct {
 	// Linux, the bundle identifier on macOS.
 	ID string
 	// Name is shown in "Open with" lists (Linux, when Register writes the
-	// desktop file).
+	// desktop file) and names the URL schemes on Windows.
 	Name string
-	// Exec is the command to run (Linux). Empty means this executable;
-	// the URLs or files are appended (%U).
+	// Exec is the command to run (Linux, Windows). Empty means this
+	// executable; the URLs or files are appended (%U on Linux, one "%1"
+	// argument on Windows).
 	Exec []string
-	// Icon is an icon theme name or absolute path (Linux).
+	// Icon is an icon theme name or absolute path (Linux). On Windows an
+	// absolute .ico path is used; anything else means the program's own
+	// icon.
 	Icon string
 }
 
@@ -68,10 +102,13 @@ type FileType struct {
 	MIME string
 	// Patterns are glob patterns ("*.ex") that define the type when the
 	// system doesn't know it yet (Linux). Leave empty for known types.
+	// Windows uses the "*.ext" patterns as the type's extensions, and the
+	// MIME type's known extensions when there are none.
 	Patterns []string
 	// Description names the type for people ("Example document").
 	Description string
-	// Icon is an icon theme name for files of this type (Linux).
+	// Icon is an icon theme name for files of this type (Linux), or an
+	// absolute .ico path (Windows).
 	Icon string
 	// UTI is the type's Uniform Type Identifier on macOS
 	// ("public.png", "org.example.document").

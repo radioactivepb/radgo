@@ -45,24 +45,1310 @@ The module's minimum is Go 1.24 (the `go` line in go.mod), but build and release
 
 radgo restarted its version numbers in v0 and continues the RadLib and RadUI 2.x lines:
 
-| radgo | RadLib and RadUI |
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+**Experimental packages.** A package marked **Experimental** below (and
+`Experimental:` in its package doc) is outside the v2 compatibility
+promise. Experimental: may change in any release; packages graduate one at
+a time in a minor release (see [API.md](API.md), "Stability and
+experimental packages"). Every other package is **Stable**: inside the v2
+compatibility promise, so from v2.0.0 it changes only in compatible ways
+until v3. Each package doc says which in its `# Status` section.
+
+**API sketches** (designs with no working implementation) are not public
+packages. They live under `internal/sketch/`, at the path they will take
+when built (`internal/sketch/web/dom` becomes `web/dom`), with their
+DESIGN.md files: `container/btree`,
+`encoding/jsonpatch`, `encoding/jsonpointer`,
+`font/fontset`, `image/gfx/displaylist`,
+`image/incremental`, `net/httpencoding`,
+`script/js`, `script/js/parser`, `web/csp`, `web/dom`,
+`web/eventloop`, `web/layout`, `web/wpt` (with `web/wpt/server` and `web/wpt/cmd/wptimport`).
+
+### compress
+
+| Package | What it does |
 |---|---|
-| 0.2.0 (no tag) | 2.0.0 |
-| v0.2.1 (first radgo tag) | 2.0.1 |
-| 0.3.x | 2.1.x |
-| 0.4.x | 2.2.x |
+The standard library already has DEFLATE, zlib, gzip, LZW, bzip2 decoding,
+ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 
-The API is the same as RadLib and RadUI v2 apart from the import paths. Apps that used `radlib-go/v2` or `radui-go/v2` move with one command: see [MIGRATING.md](MIGRATING.md). The old tags are kept here as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli (RFC 7932), both ways. Encoder qualities 1-11: context modelling and the static dictionary from 5, a zopfli-style optimal parse with block splitting and clustered context maps at 10-11. `Flush` for streaming responses. |
+| `compress/zstd` | Zstandard (RFC 8878), both ways. Encoder levels 1-22 (libzstd's fast to btopt strategies, price-based optimal parse from 16), dictionaries (formatted and raw, `BuildDict` trains one from samples), dictionary-compressed HTTP (`dcz`, RFC 9842) helpers, a decoder window limit (`ReaderOptions.MaxWindow`, inclusive; `HTTPMaxWindow` for RFC 9659's 8 MiB), and the seekable format (`NewSeekableWriter`, `NewSeekableReader`). |
+| `compress/lz4` | LZ4 block and frame formats, both ways. Fast and LZ4HC-style (levels 2-12) encoders; frames with linked or independent blocks, checksums, skippable and legacy frames. |
+| `compress/snappy` | Snappy block format (Parquet, LevelDB) and the `sNaPpY` framing format, both ways. |
+| `compress/lzma` | LZMA and LZMA2, both ways: raw streams (7z, ZIP), the legacy `.lzma` file format and LZMA2 chunk streams. Price-based optimal parsing at levels 4-9, like xz's normal mode: level 6 is within 0.2% of xz -6's size. |
+| `compress/xz` | The `.xz` format, both ways: CRC32/CRC64/SHA-256 checks, multiple blocks and streams, BCJ and Delta filters. `NewSeekableReader` gives random access through the index (fast for multi-block files from `xz -T`, `--block-size` or `WriterOptions.BlockSize`). |
+| `compress/ppmd` | PPMd variant H with 7-Zip's range coder (7z method 030401) and variant I rev. 1 with the carry-less range coder (ZIP method 98, restart and cut-off restore), both ways. Byte-identical to 7-Zip's output. |
+| `compress/bzip2` | bzip2 encoder (decode with the standard library's `compress/bzip2`). SA-IS block sorting, parallel blocks, same size as `bzip2 -9`. |
+| `compress/bsdiff` | Binary patches in bsdiff 4's BSDIFF40 format, both ways (`Diff`, `Patch`); interchangeable with bsdiff(1)/bspatch(1). |
+| `compress/bcj` | The branch converters of xz and 7z (x86, ARM, ARM-Thumb, ARM64, RISC-V, PowerPC, SPARC, IA-64) and the Delta filter. |
+| `compress/deflate64` | Deflate64 decoder (ZIP method 9, written by 7-Zip and Windows for big files). |
 
-## Where to read next
+### archive
 
-- [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.
-- [radui/README.md](radui/README.md): every RadUI package, windows, widgets, drawing, text and platform status.
-- [MIGRATING.md](MIGRATING.md): moving an app from radlib-go and radui-go v2.
-- [API.md](API.md): API conventions and the stability policy.
-- [CHANGELOG.md](CHANGELOG.md): changes by version.
-- [HANDOFF.md](HANDOFF.md), [PLAN.md](PLAN.md), [DECISIONS.md](DECISIONS.md): for people working on radgo: the current state, open work and decisions.
-- [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions. [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+| Package | What it does |
+|---|---|
+| `archive/zipx` | Extends the standard library's `archive/zip`: Deflate64, bzip2, LZMA, Zstandard, xz and PPMd entries; ZipCrypto and WinZip AES decryption; bzip2/LZMA/Zstandard/xz/PPMd compressors and AES-256 encrypted entries for writing. |
+| `archive/sevenzip` | 7z, both ways. Reader: solid archives, encrypted files and headers (7zAES), LZMA, LZMA2, PPMd, Deflate, Deflate64, BZip2, Copy, BCJ, BCJ2, ARM, ARM-Thumb, ARM64, RISC-V, PowerPC, SPARC, IA-64 and Delta. Writer: solid, block-solid or non-solid archives with LZMA2, LZMA, PPMd, BZip2, Deflate or Copy, a branch-converter (BCJ, ARM64, RISC-V and the rest) or Delta filter, AES-256 for contents and names, Unix modes, symlinks and mtimes; `AddFS` adds a directory tree. |
+| `archive/squashfs` | Writes SquashFS 4.0 images (zstd or zlib, symlinks, any `fs.FS` or a directory, reproducible with a fixed time), checked with unsquashfs. AppImages are built on it. |
+| `archive/extract` | Safe extraction of ZIP, 7z, tar, and tar or single files under gzip, bzip2, xz, Zstandard or LZ4, detected from the content. Path and symlink checks through `os.Root`, size and file-count limits. |
+
+### hash
+
+| Package | What it does |
+|---|---|
+| `hash/xxhash` | XXH32, XXH64, XXH3 (64-bit) and XXH128, one-shot and as streaming `hash.Hash` digests. XXH3 runs at about 8 GB/s. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/argon2` | **Experimental.** Argon2id, Argon2i and Argon2d (RFC 9106): `IDKey` and `Key` as in `x/crypto/argon2`, and PHC-string password hashes (`Hash`, `Verify`, `NeedsRehash`) interchangeable with libargon2, libsodium and PHP. `Verify` bounds the memory, passes and lanes a stored hash may ask for. |
+| `crypto/bcrypt` | **Experimental.** bcrypt password hashes as in `x/crypto/bcrypt`: writes `$2b$`, reads `$2a$`/`$2b$`/`$2y$`; passwords over 72 bytes are an error, not cut; a stored hash's cost is capped at 16 unless raised. |
+| `crypto/blake2b` | BLAKE2b (RFC 7693), keyed or not, digest sizes 1 to 64, as `hash.Hash`; matches libsodium and `hashlib.blake2b`. |
+| `crypto/cose` | COSE (RFC 9052/9053): COSE_Key public keys (EC2, OKP, RSA) and COSE_Sign1 signing and verification with ES256/384/512, EdDSA, PS256/384/512 and RS256/384/512; raw or DER ECDSA signatures. |
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/minisign` | minisign signatures and keys (Ed25519): prehashed and legacy signatures with trusted comments, streaming verify, secret keys plain or password-encrypted. Interchangeable with the `minisign` CLI. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/scrypt` | scrypt (RFC 7914), same output as `x/crypto/scrypt`, OpenSSL and libsodium. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### auth
+
+Sign-in and token handling for apps and services. TLS, HTTP and the key
+types come from the standard library; these packages add the protocols.
+
+| Package | What it does |
+|---|---|
+| `auth/jose` | JSON Web Keys and Key Sets (thumbprints, x5c checks), JSON Web Signature (compact, JSON, detached, unencoded payloads) and JSON Web Encryption (RSA-OAEP, AES key wrap, AES-GCM key wrap, ECDH-ES on P-256/384/521 and X25519, PBES2, dir; AES-CBC-HMAC and AES-GCM content, DEFLATE). Verifiers must name the accepted algorithms; keys only work with algorithms of their type. |
+| `auth/jwt` | JSON Web Tokens (RFC 7519) with the RFC 8725 practices: struct claims with an embedded `jwt.Claims`, a `Parser` that checks issuer, audience, subject, `typ`, expiry, not-before and age with a leeway, and nested signed-then-encrypted tokens. |
+| `auth/oauth2` | **Experimental.** OAuth 2.0 client: authorization code with PKCE, refresh (thread-safe, with rotation callback), client credentials, the device grant for TVs and CLIs, a loopback redirect listener and one-call `AuthorizeLoopback` for desktop apps, revocation, introspection, server metadata. `Client` returns an `*http.Client` that adds and refreshes tokens. |
+| `auth/oidc` | **Experimental.** OpenID Connect relying party: discovery, a JWKS cache that follows key rotation (and rate-limits refetches), ID token checks (nonce, at_hash/c_hash, azp, max_age), UserInfo and logout URLs. |
+| `auth/sasl` | **Experimental.** Client side of the SASL mechanisms (RFC 4422) mail and chat servers offer: PLAIN, LOGIN, CRAM-MD5, XOAUTH2 and OAUTHBEARER, as a `Client` (Start/Next) the protocol code drives, plus `Choose` to pick one from the server's list. Contributed from gurl. |
+| `auth/webauthn` | WebAuthn Level 3 relying party for passkeys and security keys: options and responses in the browser's JSON form, attestation formats none, packed, fido-u2f, apple, android-key and tpm, optional attestation roots, sign-count clone detection, backup flags. |
+
+### net
+
+HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
+`crypto/tls`); the packages here add what it lacks and plug into it.
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries (with EDNS padding) and parses answers, including HTTPS/SVCB and TXT records and the SOA used for negative caching. |
+| `net/doh` | DNS-over-HTTPS resolver (RFC 8484) with a TTL cache, A/AAAA and HTTPS-record lookups (ALPN, port, address hints, ECH keys), and a `*net.Resolver` adapter so `net/http` resolves over HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. `Transport` is an `http.RoundTripper`, and `AltSvcTransport` upgrades origins to HTTP/3 when they advertise it and falls back when UDP is blocked. |
+| `net/altsvc` | Alt-Svc (RFC 7838) parsing and a per-origin cache with browser-style backoff for broken alternatives. |
+| `net/websocket` | WebSocket client and server (RFC 6455) with permessage-deflate (RFC 7692). `Dialer` handshakes over any `net/http` transport; `Upgrader` upgrades requests in any `net/http` handler (origin check, subprotocol choice, compression with or without context takeover). |
+| `net/socks` | **Experimental.** SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer (RFC 1928, username/password RFC 1929) from a `socks5h://user:pass@host:port` style proxy URL; `Dialer.DialContext` plugs into `net/http.Transport` and other dialers. A SOCKS5 `Server` (no authentication) for dynamic forwards. CONNECT only. Contributed from gurl. |
+| `net/sse` | Server-Sent Events: the `text/event-stream` parser exactly as the HTML Standard specifies, an EventSource-style `Client` that reconnects with `Last-Event-ID` and the server's retry delay, and a `Writer` for handlers. |
+| `net/cookiejar` | RFC 6265bis cookie jar: SameSite, `__Secure-`/`__Host-` prefixes, partitioned cookies (CHIPS), eviction limits, save and load. Implements `http.CookieJar`. |
+| `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. Its package doc has the HTTP client recipe for applications (with `net/cookiejar`). |
+| `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
+| `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format; local and remote port forwarding, jump hosts and `~/.ssh/config`. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ftp` | **Experimental.** FTP and FTPS client (RFC 959, 4217 explicit and implicit TLS, 2428 EPSV/EPRT, 3659 SIZE/MDTM/REST): `Dial` logs in, `Conn` retrieves (with resume), stores, appends, lists, renames, deletes and makes directories, passive or active, through any dialer (such as `net/socks`). Contributed from gurl. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+| `net/netrc` | **Experimental.** Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) with curl's rules: first matching machine, else default; quoted tokens; macro definitions skipped. Contributed from gurl. |
+| `net/retry` | **Experimental.** Exponential backoff with full jitter (`Do`, `Backoff`), Retry-After and transient HTTP status handling (`ResponseError`), and a token-bucket `Limiter` with `io.Reader`/`io.Writer` wrappers for bandwidth caps. |
+
+### net: WebRTC building blocks (experimental)
+
+These were parked before the stack was finished: there is no SCTP or
+peer connection yet, so they are **experimental** and their APIs may
+change.
+
+| Package | What it does | Checked against |
+|---|---|---|
+| `net/stun` | STUN messages and client (RFC 8489). | RFC 5769 vectors |
+| `net/turn` | TURN client (RFC 8656). | A Pion TURN server |
+| `net/ice` | ICE agent (RFC 8445). | A Pion ICE agent |
+| `net/dtls` | DTLS 1.2 for WebRTC. | Pion DTLS and OpenSSL; close review |
+| `net/srtp` | SRTP and SRTCP (RFC 3711, AEAD modes). | RFC 3711 vectors, Pion SRTP; close review |
+| `net/rtcp` | RTCP packets, NACK/RTX helpers, TWCC feedback, bandwidth estimation. | Pion RTCP |
+| `net/rtp` | RTP packets, payload formats, sample builder, jitter buffer. | Not yet checked against another implementation |
+| `net/mdns` | Multicast DNS and DNS-SD: a responder, `Resolve`, and service register, browse and resolve. | Not yet checked against another implementation |
+
+### web
+
+Parsers and helpers for the web platform's own formats, for browsers,
+crawlers, sanitizers and tools that read web pages.
+
+| Package | What it does |
+|---|---|
+| `web/html` | The WHATWG HTML parser: encoding sniffing (BOM, `<meta>` prescan, re-parse on a late `<meta>`), the tokenizer, tree construction with every insertion mode, SVG/MathML foreign content, templates, fragment parsing (innerHTML), and serialization. Tracks the late-2026 living standard, including processing instructions and the new `<select>` content model. |
+| `web/css` | The CSS Syntax 3 tokenizer and parser (December 2026 Editor's Draft, with CSS Nesting: mixed declarations and nested rules, nested-declarations rules), stylesheet byte decoding (BOM, protocol label, `@charset`), An+B, and a serializer whose output always parses back. Generic rules and declarations over component values; selectors and the cascade build on it. Values: math functions (calc(), min/max/clamp, round/mod/rem, trigonometry, exponentials) with typed arithmetic; CSS Color 4/5 colors in every space with `none`, color-mix(), relative colors, light-dark(), system colors, conversions and CSS gamut mapping. |
+| `web/css/selector` | Selectors Level 4 with CSS Nesting and Namespaces: parse to a plain AST (CSSOM serialization), match against any tree through a small `Element` interface, specificity for the cascade. `:is()`, `:where()`, `:not()`, `:has()`, `:nth-child(An+B of S)`, `:lang()`, `:dir()`, `&`, attribute flags. `QueryAll`/`Query` for web/html documents, with the HTML rules for case, quirks mode and form state (`:checked`, `:disabled`, `:placeholder-shown`, ...); a `Context` hook supplies `:hover`, `:focus` and custom pseudo-classes. |
+| `web/css/media` | Media Queries 4/5: parse (invalid queries become `not all`, as in browsers), serialize like CSSOM `mediaText`, and evaluate against an `Env` (viewport, device, user preferences such as `prefers-color-scheme`) with range syntax, calc() and relative units, and three-valued logic. `Env.Custom` answers features of your own. |
+| `web/css/property` | The CSS property table (about 770 properties: grammar, initial value, inheritance, shorthand longhands) generated from W3C webref, and a matcher for CSS value definition syntax that validates declarations (`Registry.Valid`) and expands shorthands into longhands (`Registry.Expand`). Registries layer, so applications can add properties and value types of their own. |
+| `web/css/cascade` | The CSS cascade: applies style sheets to any `selector.Element` tree. Origins and `!important`, cascade layers, specificity, inline styles and presentational hints, `initial`/`inherit`/`unset`/`revert`/`revert-layer` and `all`, inheritance, custom properties with `var()` (cycles, fallbacks, `@property` and `RegisterProperty`), shorthand expansion, logical properties by writing mode, `@media`/`@supports`/`@import`/`@namespace`, nesting and pseudo-elements. A `ComputeFunc` hook turns specified values into computed ones; `Style.Declarations` says where each value came from. `UserAgentSheets` gives the HTML Standard's default styles (generated from its Rendering section); `DocumentSheets` and `StyleDocument` handle HTML documents. |
+| `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
+| `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
+| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. For an HTTP client use `net/http` with `net/httpcache` and `net/cookiejar` (recipe in the `net/httpcache` package doc). |
+
+### intl
+
+ECMA-402 (`Intl`) formatting over CLDR 48.2 data, the version ICU 78 ships,
+so output matches what browsers and Node print. All 766 CLDR "full" locales
+are embedded (about 3 MB compressed across the packages).
+
+| Package | What it does |
+|---|---|
+| `intl/locale` | BCP 47 / Unicode locale identifiers: parse, canonicalize (aliases, likely subtags, `-u-` keywords), maximize and minimize, parent chains, ECMA-402 lookup matching against available locales, week conventions (first day, weekend, minimal days; `WeekInfo`, as `Intl.Locale` getWeekInfo), text direction (`IsRightToLeft`), and the user's locale from LANG and LC_* (`FromEnv`, `FromPOSIX`). |
+| `intl/plural` | CLDR plural rules: cardinal and ordinal categories, and plural ranges. |
+| `intl/number` | `Intl.NumberFormat`: decimal, percent, currency, unit, scientific, engineering and compact notation, every rounding and sign mode, numbering systems, `formatToParts`, `formatRange` and `formatRangeToParts` (ICU's collapsing and approximately rules, with V8's part sources), and exact formatting of big integers and decimal strings. |
+| `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |
+| `intl/displaynames` | `Intl.DisplayNames`: language names with dialect handling ("Canadian French", "Chinese (Traditional, Hong Kong SAR China)"), regions, scripts, currencies, calendars and date-time fields, in long, short and narrow styles, with `fallback: none` and ICU's deprecated-code replacement. |
+| `intl/duration` | `Intl.DurationFormat`: durations as "1 hr, 2 min and 3 sec" or digital "1:02:03.456" in long, short, narrow and digital styles, per-unit style and display options, fractional digits, built on `intl/number` and `intl/list`. |
+| `intl/reltime` | `Intl.RelativeTimeFormat`: "in 3 days", "yesterday", with `numeric: auto`. |
+| `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg`, `formatToParts`, and `formatRange`/`formatRangeToParts` (a port of ICU's DateIntervalFormat with V8's part sources). Zone rules come from Go's tz database. |
+| `intl/collate` | `Intl.Collator`: a port of ICU 78.3 collation (root table, rule parser, tailoring builder, CLDR locale tailorings and `-u-co` types such as `phonebk`, `pinyin`, `stroke`, `trad`), with every option (`usage`, `sensitivity`, `ignorePunctuation`, `numeric`, `caseFirst`, `collation`) and V8's `resolvedOptions`. `NewRules` builds a collator from ICU tailoring rule syntax. |
+| `intl/message` | ICU MessageFormat (v1, apostrophe mode DOUBLE_OPTIONAL): `{arg}`, number, date and time arguments (styles, `::` skeletons for numbers and dates, simple DecimalFormat patterns), plural with offset and `=N`, selectordinal, select, nested messages, `#`. `Formatter` per locale over `intl/plural`, `intl/number` and `intl/datetime`; `Catalog` and `Printer` for translated messages with locale fallback, JSON loading (embed.FS friendly) and a list of untranslated keys. Not supported: choice, spellout, ordinal, duration, MessageFormat 2. |
+
+### doc
+
+Document formats. Each package reads files from untrusted sources without
+panicking and is checked against the reference implementation named in
+[Testing](#testing).
+
+| Package | What it does |
+|---|---|
+| `doc/pdf` | PDF reader: objects, cross-reference tables and streams, object streams, incremental updates, repair of broken files, the standard security handler (RC4, AES-128, AES-256; user and owner passwords), stream filters, the page tree, annotation appearances and fonts (standard, built-in and custom encodings, the Adobe Glyph List, ToUnicode and embedded CMaps, CJK CMaps). `Page.Chars` gives positioned characters; `Page.Text` gives reading-order text with columns, paragraphs, right-to-left lines, ligatures and hyphenated words handled. PDF writer: pages drawn on a top-left canvas (paths, colours with alpha, transforms, clipping), standard fonts and embedded TrueType/OpenType subsets with ToUnicode (searchable, copyable text; shaped glyphs from `font/shape`), images (lossless with alpha, or JPEG as is), links, outlines and metadata. |
+| `doc/markdown` | CommonMark 0.31.2 and GitHub Flavored Markdown (tables, strikethrough, extended autolinks, task lists, footnotes, tag filter) to a syntax tree and HTML. Every node carries its source byte range and line, so editors and previews can map between text and output; the tree can be walked, edited and rendered by your own renderer. Options for smart punctuation, hard breaks and a safe mode for untrusted input. |
+| `doc/xlsx` | Excel workbooks. Reader: sheets, shared and inline strings, numbers, booleans, errors, formulas (shared formulas expanded with moved references), merged cells, the 1904 date system; rows streamed or read whole; `Cell.String` shows values as Excel does through their number formats (`FormatNumber`: placeholders, separators, percentages, fractions, scientific, sections and conditions, dates, times, elapsed times). Writer: sheets of Go values (text, numbers, bools, times, formulas, links) with styles (fonts, colours, fills, borders, alignment, number formats), merged cells, frozen panes, filters and column widths. |
+| `doc/docx` | Word documents. Reader: paragraphs and tables with formatting resolved through styles, headings, lists (level, kind, start number), hyperlinks and HYPERLINK fields, images, merged cells, footnotes and endnotes, drop caps, symbol fonts, tracked changes, document properties. Writer: headings with bookmarks, lists, character formatting, links, images, tables, notes, page breaks, page size. `Document.Text`, `Document.Markdown` and `FromMarkdown` convert to and from text and Markdown. |
+| `doc/epub` | E-books, EPUB 2 and 3. Reader: metadata (title, authors with roles, language, identifier, dates, subjects, cover), manifest, spine with reading direction, table of contents from the navigation document or NCX, text extraction from XHTML chapters, obfuscated fonts. Writer: EPUB 3 with an NCX for EPUB 2 readers, chapters from XHTML or Markdown, nested table of contents, cover, images and other files. |
+| `doc/odf` | OpenDocument text and spreadsheets (.odt, .ods, templates, flat .fodt/.fods). Text documents are read into `doc/docx`'s model (headings, formatting through styles, nested and numbered lists, links, tables with merged cells, images, footnotes and endnotes, sections, properties), so they convert to text, Markdown or DOCX. Spreadsheets give each cell's displayed text, typed value (numbers, dates, durations, booleans, currency) and formula, merged ranges and hidden sheets, with a cell budget against repeat-count bombs. |
+| `doc/rtf` | Rich Text Format reader into `doc/docx`'s model (so RTF converts to text, Markdown or DOCX): character formatting, headings from styles and outline levels, Word 97+ and Word 95/WordPad lists, tables with merged cells, hyperlinks, PNG/JPEG/EMF/WMF pictures, footnotes and endnotes, document info, and text in every Windows, DOS and East Asian code page RTF uses plus `\u` escapes. Tracked deletions and hidden text are left out. |
+
+### encoding
+
+Data formats the standard library's `encoding/` lacks, with the same
+`Marshal`/`Unmarshal` shape and struct tags as `encoding/json`.
+
+| Package | What it does |
+|---|---|
+| `encoding/yaml` | YAML 1.2: a port of libyaml's scanner and parser with 1.2's rules, `Node` trees with anchors, aliases, tags and positions, `Unmarshal` into structs and maps (merge keys, multi-document streams, UTF-16/32 input), `Marshal` in block style. Bounded against deep nesting, alias bombs and recursive aliases. |
+| `doc/pdf` | Page counts agree with MuPDF and PDFium on all 858 files of pdf.js's test corpus where those two agree (`TestCorpusPages`, `PDF_CORPUS`/`PDF_CORPUS_REF`). Text compared word by word with poppler's `pdftotext` on 77 real files (LibreOffice, pdfTeX, Google Docs, ReportLab, pdfkit): bag-of-words agreement 0.89, most differences being pdftotext's own reading-order choices. Encryption fixtures for every revision made with pikepdf (qpdf). Fuzzed: whole files, content streams, CMaps. Writer output read back by this reader and checked with poppler (`pdftotext`, `pdffonts`: embedded subsets with ToUnicode, `pdftoppm`), MuPDF, PDFium and pikepdf, with no warnings; image pixels round-trip exactly; fuzzed text drawing. |
+| `doc/markdown` | All 655 CommonMark 0.31.2 spec examples; the GFM spec (661 of 672: task-list HTML follows cmark-gfm, and a few nested-emphasis examples predate CommonMark 0.31's rules); cmark-gfm's extensions and regression tests. Differential run of 250,000 random inputs against commonmark.js 0.31.2: the only differences are commonmark.js quirks (it trims U+00A0, rejects tabs around link destinations, adds a newline after HTML blocks). cmark's pathological inputs each parse in under 0.4 s. Fuzzed with source-range and tree-link checks. |
+| `doc/xlsx` | Formatted cells compared with LibreOffice 24.2's CSV export "as shown": a grid of 41 number formats over 21 values, and all 4,299 value cells of 14 Apache POI test workbooks (`TestCorpusLibreOffice`, `XLSX_CORPUS`), agreeing on all but Chinese-numeral formats, with the documented Excel/LibreOffice differences (Excel's 1900 leap day, hashes for out-of-range dates, rounded seconds). Written workbooks read back here, load in openpyxl, and open in LibreOffice with formulas calculated. Fuzzed: whole files and format codes. |
+| `doc/docx` | Reader compared with pandoc 3.1 on 50 documents (pandoc's test suite and Apache POI's): every word agrees except image alt texts, which pandoc leaves out (`TestCorpusPandoc`, `DOCX_CORPUS`); Markdown goldens for four POI files match pandoc's lists, numbering restarts and notes. Written files read back here and load in python-docx, pandoc and LibreOffice (rendered to PDF and looked at). Markdown → DOCX → Markdown is stable. Fuzzed: whole files and Markdown input. |
+| `doc/epub` | Text compared with pandoc 3.1's on 16 IDPF EPUB 3 samples and pandoc-made EPUB 2/3 books: all of pandoc's words in 15 of the 18; the other three differ where pandoc keeps ruby readings, renders MathML as TeX or turns note references into footnotes. Written books read back here, in pandoc and in EbookLib, and every XML part passes xmllint. Fuzzed. |
+| `doc/odf` | Text agrees with `pandoc -f odt` on every word of 50 documents (the doc/docx corpus converted by LibreOffice 24.2; our reader also keeps tables of contents, which pandoc drops). Cells agree with LibreOffice's CSV export on all 58,038 cells of 13 spreadsheets (Apache POI files converted to ODS). A Markdown → DOCX → ODT/FODT round trip gives the same Markdown back. Fuzzed, plus repeat-count bomb tests. |
+| `doc/rtf` | Words compared with LibreOffice 24.2's text export: 10,029 of 10,137 on 50 RTF files (the doc/docx corpus converted by LibreOffice) and 1,579 of 1,582 on 21 Word-made Apache Tika test files. The rest are list labels and note numbers LibreOffice prints, deleted tracked changes it shows, soft hyphens, and nested-table text it drops. pandoc 3.1 agrees less (it mis-decodes code pages and drops field results). Markdown goldens, fuzzed, deep-nesting and many-run tests. |
+| `encoding/cbor` | CBOR (RFC 8949): deterministic encoding, `cbor` struct tags with `keyasint` and `toarray`, tags, bignums, times, `RawMessage`, indefinite-length input, a streaming `Decoder` and diagnostic notation. Strict by default: duplicate keys, invalid UTF-8 and deep nesting are rejected. |
+| `encoding/msgpack` | **Experimental.** MessagePack: `Marshal`/`Unmarshal` with `msgpack` struct tags (falling back to `json`; `omitempty`, `omitzero`, `keyasint`, `toarray`), the timestamp extension as `time.Time`, application extension types, `RawMessage`, old-spec raw strings, and a streaming `Encoder`/`Decoder`. Deterministic output; strict, bounded decoding (depth, lengths, allocation budget, duplicate keys, UTF-8). |
+| `encoding/jsonc` | **Experimental.** JSON with comments and trailing commas (VS Code's `settings.json`, `tsconfig.json`): `Standardize` blanks them out keeping every byte offset, so errors point into the original text; `Unmarshal`, `Valid` and a streaming `Decoder` on top of encoding/json, with depth, size and duplicate-key checks. |
+| `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
+| `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
+| `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
+| `encoding/plist` | Apple property lists, XML and binary (bplist00): `Marshal`/`Unmarshal` with `plist` struct tags, every value type including dates, data and NSKeyedArchiver UIDs. Bounded against reference cycles, deep nesting and object-count blow-ups. |
+| `encoding/desktopentry` | freedesktop.org desktop entry files (.desktop, mimeapps.list): lossless editing that keeps comments and order, localised keys with the specification's locale matching, list values, the typed `Entry` view with actions, and the Exec key's quoting (`SplitExec`, `QuoteExec`, `QuoteArgs` for literal arguments) and field codes (`Expand`). |
+| `encoding/urilist` | **Experimental.** text/uri-list (RFC 2483) for drag and drop and the clipboard, file URIs to and from local paths (RFC 8089, with Windows drive and UNC paths), and the file manager clipboard formats for cut and copy (`x-special/gnome-copied-files`, `application/x-kde-cutselection`) through `Files` and `ParseClipboard`. URI count bounded; fuzzed round trips. |
+| `encoding/vcard` | (**experimental**) vCard 2.1, 3.0 and 4.0 contacts (RFC 2426, RFC 6350, and the 2.1 that phones send over Bluetooth PBAP): a streaming `Decoder` that skips a malformed card and carries on, `Parse`, and `Card.WriteTo`. Keeps property order, groups and parameters; undoes folding, quoted-printable and any WHATWG `CHARSET`; `Text`, `Components`, `Values`, `Types` (with 2.1 bare types) and `Data` for base64 photos. Line, card, property, parameter, card-count and nesting limits (zero is the default, negative is no limit). |
+| `encoding/ics` | (**experimental**) iCalendar (RFC 5545): a streaming `Decoder` and `Parse` into a generic tree of `Component`s (VCALENDAR, VEVENT, VTODO, VTIMEZONE, VALARM, X- extensions kept) with `Property` and `Params`, and `Component.WriteTo`. Undoes folding (also inside a UTF-8 sequence) and RFC 6868 escapes; writes folded at 75 octets with parameter quoting; `Text`/`Values`/`EscapeText`, `Time` (DATE, UTC, floating and TZID through a resolver), `Duration`, and `TimeProperty`/`DurationProperty`. Size, line, property, parameter, component, depth and calendar limits. `Occurrences` expands RRULE, RDATE, EXDATE and RECURRENCE-ID overrides over a window (bounded work), with TZIDs from the calendar's VTIMEZONEs (`TimeZone`, `ZoneResolver`) or IANA; typed `Rule` (parse and format) and `Recurrence`. |
+| `encoding/terminfo` | **Experimental.** Compiled terminfo entries (term(5)) in both of ncurses' formats, classic 16-bit and the 32-bit one of ncurses 6.1+, with the extended (`tic -x`) section: `Parse` (strict, size-bounded, fuzzed; checked against ncurses 6.4 infocmp), and `Install` to put a terminal emulator's own entry where ncurses looks for it (atomic, stays inside the target directory). Not yet: capability names for the standard table, `$TERMINFO` lookup, compiling from source, tparm. Contributed from RadTerm. |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders; detection of an unknown text's encoding, line endings and binary data (new in 2.1). |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 18 properties and set operations. `CompileOniguruma` takes Oniguruma syntax (TextMate grammars, Ruby): atomic groups, possessive quantifiers, `\G`, `\g<name>` subexpression calls, POSIX brackets, nested classes. |
+| `text/intern` | String interning: names become small integers that compare with `==`. |
+| `text/buffer` | Editor text buffer: a persistent piece tree with O(log n) edits, undo/redo with groups and typing merge, multi-cursor `Apply`, marks that follow edits, change watchers with line deltas, O(1) snapshots for background readers, line/column and UTF-16 positions, grapheme and word cursor movement. |
+| `text/fuzzy` | (**experimental**) Fuzzy matching and ranking for pickers, command palettes, file finders and address bars: fzf v0.65.0's scoring (its v2 table algorithm, the greedy fallback, exact terms, the three schemes and its tie-breaks), smart case and smart accent folding, top-K `Rank`/`RankFunc`, byte-offset positions and grapheme-aligned highlight spans, `Pattern.Refines` for search as you type. Not yet: extended search syntax and `WithinDistance`. |
+| `text/vt`, `text/vt/keys` | **Experimental.** Terminal emulator core: an escape sequence parser and screen model covering what shells and TUI programs use (xterm modes and queries, scrollback with reflow, selection, search, OSC 8 links, OSC 133 shell integration, kitty graphics and sixel images, grapheme clusters through `unicode/segment` and `unicode/width`); `keys` encodes key presses and mouse reports, including the kitty keyboard protocol. `NewScreen(cols, rows, *Options)`; hostile output is bounded (parameters, strings, image bytes and counts; see the package doc's Security section) and reading images from files is off by default. Contributed from RadTerm. |
+| `text/fts` | Full-text search index for application search (notes, mail, documents): named fields, add/replace/remove by ID, a forgiving search-box query syntax (phrases, OR, exclusion, prefixes, typo-tolerant words, field filters), search-as-you-type, BM25 ranking with field weights, highlights and snippets, save/load with a checksum. Case, accent and width insensitive; CJK indexed per character; pluggable tokenizer. |
+| `text/highlight` | Syntax highlighting with TextMate grammars (`.tmLanguage.json`, `.tmLanguage`) and VS Code or `.tmTheme` colour themes, a port of vscode-textmate with VS Code's theme matching: embedded languages, injections, grammar lookup by file name or first line, `Theme.Spans`, `WriteHTML`, and a `Highlighter` that keeps a `text/buffer` highlighted incrementally as it is edited. |
+| `text/highlight/grammars`, `text/highlight/themes` | Bundled TextMate grammars (Markdown with fenced code, Go, JSON, JavaScript, JSX, TypeScript, TSX, Python, Rust, shell, YAML, TOML, HTML, CSS, C, diff; from VS Code and TextMate bundles, licenses included) with lookup by name, alias, file name, `#!` line and Markdown fence info string; bundled Dark+, Light+, GitHub and Solarized themes. |
+| `text/spell` | Spell checking with Hunspell dictionaries (`.aff`/`.dic`, as installed under `/usr/share/hunspell`), a port of Hunspell 1.7: affixes with continuation classes, compounding rules, BREAK, ICONV/OCONV, sharp s, Turkic i, complex prefixes, UTF-8 and 8-bit encodings. `Check`, `Suggest` (REP/MAP tables, keyboard and edit generators, word splits, n-gram and PHONE scoring, in Hunspell's order), `Misspellings` and `Words` for running text with byte offsets, `Add`/`AddWithAffix`/`Remove` for personal words, `Find`/`OpenLang`/`Languages` over the standard dictionary folders. UTF-8 in and out. No morphological analysis. The ported files are MPL-2.0 (see `NOTICE`). |
+| `text/hyphen` | Hyphenation with Liang patterns, a port of libhyphen 2.8 (the hyphenator of LibreOffice and Firefox): LibreOffice `hyph_*.dic` dictionaries with 8-bit encodings, compound levels and non-standard breaks ("Schiff-fahrt"), and TeX patterns plus exceptions (`ParseTeX`, `ParsePatterns`). `Hyphenate` gives byte offsets and replacements, `Hyphenated` inserts a hyphen or soft hyphens, `WithMin` sets letter minimums; `Find`/`OpenLang`/`Languages` over `/usr/share/hyphen` and LibreOffice installs (also on macOS). `text/hyphen/patterns` bundles 77 languages of TeX Live's hyph-utf8 patterns (permissive licences only, about 1.3 MB) with BCP 47 lookup. The files ported from libhyphen are MPL-2.0 (see `NOTICE`). |
+| `text/semver` | **Experimental.** Semantic Versioning 2.0.0: `Parse` (strict, or the NPM, NPMLoose and GoModule dialects), `Compare`, `CompareBuild`, `Sort`, `Inc` as npm does it, and npm ranges (`ParseRange`, `Contains`, `MaxSatisfying`) with node-semver 7.7's grammar and prerelease rule. Input length, identifier count and range size are bounded. |
+| `text/glob` | **Experimental.** Glob patterns for paths: `*`, `?`, brackets with POSIX classes, `**`, braces, matched by an automaton that never backtracks; `Glob` and `WalkDir` over an `fs.FS` that skip directories that cannot match; `Expand` as bash; and `Ignore`, which decides what `.gitignore` files ignore as git does (`Check` names the deciding rule). Pattern, brace and ignore-file limits. |
+| `text/diff` | **Experimental.** Line, word, grapheme, rune and byte diffs (Myers, linear space, with work limits) with git-style hunk alignment; unified diff output with git headers; a lenient patch parser and `Apply` with GNU patch's offset and fuzz rules and `.rej` output; hunks with old and new line numbers for unified and side-by-side views (`Hunk.Numbered`, `Hunk.SideBySide`). |
+| `text/ocr` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Reads printed text from images through an `Engine` interface. `Builtin` is a pure-Go recognizer, but no character model has been trained yet, so `NewBuiltin` returns `ErrModel`. `Windows` uses Windows.Media.Ocr through WinRT without cgo; it has not been run on Windows yet. `FindText` finds horizontal and vertical text blocks and lines for any engine, bounded by `Options.MaxWork` (tested on synthetic drawings only). Known issues: `Builtin` is unreachable until a model exists; ctx is not checked within a text line; `FindText` cannot tell which way vertical text reads; the licences of training fonts must be settled before any model is merged. |
+
+### unicode
+
+All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf`, CFF and CFF2 outlines (variable TrueType and CFF2 fonts at any instance), cmap, metrics, GPOS and `kern` kerning, names, collections. `Subset` writes a font with only the glyphs a document uses (TrueType and CFF, including CID-keyed), keeping glyph IDs; `SubsetRenumbered` renumbers them and inlines CFF subroutines for much smaller files (a CJK font: 5 MB to 2 KB for a line of text), for embedding in PDF. |
+| `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao, Hangul, Indic, Khmer, Myanmar and Universal (USE) shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
+| `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
+| `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant; `Preferred`, `SansSerif` and `Monospace` follow the user's Linux font settings (desktop UI and monospace font, fontconfig aliases and per-language order), `Dirs` and `Scan` add configured directories and drop rejected files; `Index` finds the installed fonts that contain a character (fallback without `fc-match`). |
+| `font/fontconfig` | **Experimental.** Reads fontconfig configuration without cgo or `fc-match`: `fonts.conf` with includes, conf.d and the user's `~/.config/fontconfig`, `<dir>`, aliases, `<match>` rules on family, language, weight, slant and rendering properties, `<selectfont>` globs. `Substitute` gives the family list for a name and language, `Rendering` the antialias, hinting, subpixel, LCD filter and dpi settings, `Rejected` the rejected files. `ReadDesktop` reads the desktop's fonts and rendering choice (GNOME through the settings portal, KDE `kdeglobals`). Files, bytes, include depth and rule work are bounded. |
+| `font/outlinetext` | (**experimental**) Reads text drawn as filled glyph outlines (PDF plots of CAD drawings) back into characters with position, size and angle, matching against the text's font, the installed Arial, or bundled Liberation Sans. `RecognizeContext` takes a deadline for untrusted pages; solid blobs (squares, dots, hatching) are rejected before templates are rasterised, and a template is tried only on shapes with its number of counters and a similar solidity (`Options.ShapeTol`, `MaxPairSolidity`, `NoHoleMatch`). |
+
+### cad (experimental)
+
+From RadTrace's PDF-to-CAD converter. They are **experimental**: checked
+against one plotted drawing and its AutoCAD original, generated PDFs and
+ezdxf, but not yet by AutoCAD itself in an automated test.
+
+| Package | What it does | Checked against |
+|---|---|---|
+| `cad/drawing` | Neutral 2D drawing model: lines, polylines with bulges, arcs, circles, ellipses, splines, text and solid hatches with layers, linetypes, text styles, AutoCAD colour indexes and lineweights. | ACI palette spot values from AutoCAD's table |
+| `cad/dxf` | ASCII DXF writer (R2000 to R2018) and reader for the same entities and tables, bounded for untrusted input. | ezdxf auditor (`DXF_EZDXF=1`), round trips through Read, fuzzed reader |
+| `cad/dwg` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. DWG writer (R2000) for the same entities and tables, and a reader (`Read`) for the files it writes, in the form cad/dxf's reader gives, bounded for untrusted input; clean-room from the ODA spec. | The spec's worked examples and R14 dumps; a strict form of the reader from the same spec and author (every CRC, section and handle); fuzzed round trips and fuzzed reading; DWG and DXF of one drawing read equal; not yet opened in AutoCAD (class records unverified; lineweights provisional: the codes stored on disk are placeholders until calibrated in AutoCAD, #15, planned for v1.1.0; the `drawing.Style` lineweight API will not change, but AutoCAD may show the weights wrong, so use DXF where lineweights matter) |
+| `cad/cleanup` | Turns raw vector paths into clean geometry: arcs and circles from flattened curves and Béziers, collinear and overlap merging, joining into chains, union of tiled fills, circle and ellipse fits. | One plotter PDF against its AutoCAD drawing (circles 101/101, lines 95%) |
+
+### math (experimental)
+
+| Package | What it does |
+|---|---|
+| `math/geom` | **Experimental.** 2D geometry in float64: `Point`, `Affine` (the PDF and canvas convention, converts to and from image/gfx and doc/pdf), `Rect`, `Segment` and `Line` with exact intersection kinds, `Polyline`, `Ring`, `Polygon` with holes, quadratic and cubic Béziers (tight bounds, flattening within a tolerance, length, nearest point, line intersection), elliptical arcs with SVG and DXF bulge conversion, exact `Orient2D` and `InCircle` predicates (Shewchuk filter, math/big fallback), point-in-polygon under four fill rules, convex hull, Douglas–Peucker and Visvalingam–Whyatt simplification with limits, and a generic `RTree` (R*-tree splits, STR bulk loading, overlap and nearest-first queries) for hit testing and viewport culling. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/avif` | AVIF decoder: still images, grids, alpha (including premultiplied and per-tile alpha), the clean aperture, rotation and mirror transforms, image sequences (animated AVIF with an alpha track, durations and loop count), ICC/EXIF/XMP. YUV to RGB is a port of libavif's built-in converter, so output matches libavif bit for bit. 10- and 12-bit images decode to `image.NRGBA64`. Registers with `image.Decode`. Gain maps and sample transforms are ignored (the base image is decoded). |
+| `image/bmp` | **Experimental.** BMP files and headerless DIBs (ICO entries, the Windows clipboard's CF_DIB/CF_DIBV5) as Chromium and Firefox show them: every header size, 1-32 bpp, RLE4/RLE8/RLE24, bit fields, top-down rows, V4/V5 colour spaces (`Info.Profile` for `image/icc`), progressive `DecodePrefix`; `Encode`/`EncodeDIB` write 24-bit or 32-bit V5 with alpha. Registers with `image.Decode`. Pixel and read limits. |
+| `image/ico` | **Experimental.** Windows ICO and CUR files: BMP and PNG entries, cursor hot spots, `Largest` and Chromium's favicon `Select` for a size and device pixel ratio; `Encode`/`EncodeCursor` write multi-size files (PNG for 256 px, BMP below). Registers with `image.Decode`. Entry and pixel limits. |
+| `image/tiff` | **Experimental.** TIFF 6.0 read and write: every page, strips and tiles, none/PackBits/LZW/Deflate/JPEG compression, the predictor, 1-16-bit grey, palette, RGB, CMYK, associated and unassociated alpha, planar layouts; ICC and XMP per page. `Encode` writes uncompressed, LZW or Deflate. Registers with `image.Decode`. Pixel, page, strip and decompression limits. |
+| `image/anim` | Animation model shared by the animated decoders (frames, disposal, blending) and a compositor that renders full canvases the way browsers do. |
+| `image/apng` | Animated PNG: frames, disposal, blending and colour chunks, decoded through the standard library's `image/png`. Falls back to the default image when the animation chunks are broken, as browsers do. |
+| `image/exif` | Reads EXIF tags (IFD0, Exif, GPS, Interop, thumbnail IFD) and rotates or mirrors an image for its Orientation tag. |
+| `image/gifanim` | Animated GIF into the `image/anim` model. Pixels come from the standard library's `image/gif`; this package adds the leniency Firefox shows (truncated files, frames past the screen, missing or short palettes, disposal 4). |
+| `image/gfx` | CPU 2D rasterizer (moved here from radui-go, which aliases it): a premultiplied BGRA `Surface` that is also a `draw.Image`; filled, stroked and dashed paths with analytic anti-aliasing; linear, radial, conic gradients and image patterns; clips, transforms, layers with group opacity and all W3C blend modes; masks, blurs, shadows and filters. Drawing goes through the `Canvas` interface so other renderers can be plugged in. |
+| `image/svg` | **Experimental.** SVG parser and renderer: CSS styling through `web/css/cascade` (`<style>`, presentation attributes), `use`/`symbol`/nested `svg`, shapes and path data, gradients, patterns, clip paths, masks, markers, `<image>` (PNG, JPEG, GIF, WebP, SVG), group opacity and blend modes. Builds a plain-data render tree you can inspect, edit or draw with any `gfx.Canvas`; `Rasterize` gives an image. Checked against the resvg test suite. Filters and text are still to come. |
+| `image/colorspace` | sRGB to and from HSV, HSL, HWB, OKLab/OKLCH and CIE Lab/LCH; CSS Color 4 parsing (hex, named, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`) and formatting; CSS gamut mapping; WCAG luminance and contrast. Parsing matches Bun's lightningcss on 2,800 in-gamut cases. |
+| `image/icc` | ICC colour profiles (v2 and v4): matrix/TRC, LUT-based and floating-point (`DToBx`) profiles of any colour space, all four rendering intents, black point compensation. A port of LittleCMS 2, so results agree with it. `ToSRGB` applies an embedded profile to a decoded image. |
+| `image/jpegmeta` | What `image/jpeg` does not report: progressive/arithmetic/12-bit frame type, the ICC profile (reassembled from its chunks), EXIF and Orientation, XMP, JFIF density and the Adobe transform. |
+| `image/meta` | Metadata of image files in one call: finds EXIF, XMP (with JPEG extended XMP), IPTC and ICC blocks in JPEG, PNG (including ImageMagick raw profiles), WebP, TIFF, HEIF/HEIC/AVIF and GIF, and merges them into a `Summary` (title, description, keywords, creators, copyright, rating, capture time with zone, GPS, camera, lens, exposure, orientation) by the Metadata Working Group's precedence. `Rewrite` replaces or removes blocks in JPEG, PNG and WebP without touching image data; `Strip` removes identifying metadata but keeps the colour profile and orientation. |
+| `image/qr` | QR codes, versions 1-40. `Encode` picks the shortest mix of numeric, alphanumeric and byte segments and the smallest version; `Encoder` sets level, version range, mask and ECI. Codes draw as images, SVG or terminal text. `Decode` finds and reads a code in a photo or screenshot (local thresholding, finder and alignment patterns, perspective correction, any rotation, inverted and mirrored codes, error correction, ECI character sets, Kanji); `DecodeGrid` reads already located modules. |
+| `image/docscan` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Cleans up a photo or scan of a paper document: finds the sheet and removes perspective (estimating its true aspect ratio), flattens uneven lighting, deskews, and separates ink from paper by comparing each pixel with the darkest pixel near it (or one global threshold). Tuned on synthetic photos of line drawings only; not yet checked on real phone photos. Known issues: `Process` takes no ctx, and peak memory is several times the pixel count (about 1 GB at the default limit). |
+| `image/vectorize` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Traces black-and-white line drawings into lines, circular arcs, circles and dots, with straightening, joining and corner closing. Tuned on electrical schematics only; dashed lines come out as separate dashes. Known issue: `Trace` takes no ctx; it is bounded by `MaxPixels` and `MaxShapes` (`ErrTooLarge`) and takes about 1.5 s near the default shape limit; joining stops after a comparison budget, leaving the rest unjoined. 1 px-wide arcs turning less than a quarter turn may come out as a line or with the radius a few px off; 1 px strokes are traced only when most of the ink is 1 px (measured stroke width under 1.5 px) and are lost in a drawing of mostly wider strokes; small thick arcs (a quarter turn of r ≤ 9 px, 3 px wide) come out as one line, or nothing at r 5; corners of a rectangle drawn as one closed loop are cut by a short diagonal; `Line` shapes carry `Center` {-0.5, -0.5}. |
+| `image/xmp` | XMP packets: RDF/XML parsed into properties with simple, structure, Bag, Seq and language-alternative values (attribute shorthand, `parseType="Resource"`, `rdf:value` qualifiers, `rdf:resource`); `Text`/`Strings`/`LangAlt` for the common shapes; `Set`/`Delete` and `Marshal` to write. Namespace constants for the common schemas. |
+| `image/iptc` | IPTC-IIM metadata (titles, captions, keywords, bylines, copyright, locations): data sets with character-set handling (UTF-8 marker, else UTF-8 or Windows-1252 as MWG recommends), editing, and Photoshop image resource blocks (JPEG APP13) in and out. |
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+| `image/xcursor` | **Experimental.** XCursor files (the cursor format of X11 and Wayland cursor themes): images at each nominal size, animation frames with delays, hotspots, and the frames nearest a wanted size. `Theme` finds a cursor by name on the XCursor search path, following index.theme `Inherits` and falling back to the `default` theme, like libXcursor. Bounded side, image count, pixel total and file size (`ErrTooLarge`). |
+| `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
+
+### video
+
+| Package | What it does |
+|---|---|
+| `video/av1` | AV1 decoder, a port of the AV1 specification's decoding process: every intra and inter tool (compound modes, warped and global motion, OBMC, intra block copy, palette, film grain), loop filter, CDEF, superres, loop restoration, reference scaling, 8/10/12-bit, 4:2:0/4:2:2/4:4:4 and monochrome, operating point selection. Takes the low-overhead bitstream (as in MP4, Matroska and AVIF) and returns the frames it shows. Output is bit-exact with dav1d. Large scale tile is not supported. |
+
+### media
+
+Containers for audio and video. Each reader implements `media.Demuxer`
+(tracks, then packets in file order with timestamps in the track's time
+base) and each writer `media.Muxer`, so code that moves packets between
+containers or into the codecs works the same for every format.
+
+| Package | What it does |
+|---|---|
+| `media` | Shared types: `Track`, `Packet`, codec names, the `Demuxer`/`Muxer`/`Seeker` interfaces, tick and `time.Duration` conversion. |
+| `auth/jose`, `auth/jwt` | Every RFC 7520 (JOSE cookbook) example, reproduced byte for byte where the output is deterministic and verified or decrypted otherwise; 216 algorithm and key pairs against jwcrypto 1.6.3 in both directions (`JOSE_PY` runs the reverse check); the RFC 7519 example token. Fuzzed. |
+| `auth/oidc`, `auth/oauth2` | The OIDC Core `at_hash`/`c_hash` examples; a fake provider covering discovery, key rotation, forged `kid` rate limiting, PKCE, the device grant, loopback redirects, refresh and revocation. No real-provider interop yet. |
+| `auth/webauthn` | Every test vector in WebAuthn Level 3 section 16 (none, packed self and x5c, fido-u2f, apple, android-key, tpm; Ed448 is reported unsupported), plus registration and login through a software authenticator, including clone detection. Fuzzed. |
+| `encoding/cbor` | RFC 8949 appendix A (encoding, decoding and diagnostic notation), with RFC 8949 well-formedness rules; round-trip fuzzing. |
+| `crypto/cose` | The cose-wg Sign1 examples, including the sign-pass and sign-fail sets. |
+| `crypto/argon2`, `crypto/bcrypt` | RFC 9106 test vectors for Argon2d, Argon2i and Argon2id; the reference argon2 CLI's vectors (from `x/crypto/argon2`); 44 hashes from PHP 8.3's `password_hash` (libargon2) and libsodium 1.0.18 with 1-4 lanes. bcrypt: the OpenBSD/Openwall crypt_blowfish vectors, `x/crypto/bcrypt`'s, 60 hashes from PHP's `crypt()` across `$2a$`/`$2b$`/`$2y$`, costs 4-6 and passwords of 0-72 random bytes; Blowfish against Eric Young's ECB vectors. Fuzzed hash parsers. |
+| `media/matroska` | Matroska and WebM (RFC 9559) both ways. Reader: SimpleBlocks and BlockGroups, Xiph/EBML/fixed lacing (frame durations from the codec when the file has none), header-stripping compression, DiscardPadding, live streams with unknown-size segments and clusters, any TimestampScale, colour and display size. `Seek` lands on the key frame before the target through the Cues, or by scanning cluster headers. Writer: WebM or Matroska by codec, Cues, SeekHead and duration on seekable output, live streaming (with `Flush`) on any `io.Writer`, Opus end trimming. The EBML element layer is exported. |
+| `media/mp4` | MP4/ISOBMFF and QuickTime both ways. Reader: progressive files (moov before or after mdat), fragmented MP4 (DASH, CMAF, MSE segments, also streamed from a plain `io.Reader`), edit lists, negative composition offsets, rotation, colour, H.264, H.265, AV1, VP8/VP9, AAC (with SBR rate), MP3, Opus (dOps to OpusHead) and FLAC (dfLa) sample entries; `Seek` to the sync sample before a time. Writer: progressive files with edit lists for encoder delay and B-frames, or fragmented output for streaming; rebuilds decode times for B-frame streams that only carry presentation times (from Matroska). |
+| `media/ogg` | Ogg (RFC 3533) both ways: page layer with resync and CRC checks, Opus (RFC 7845), Vorbis, FLAC and Theora mappings, exact packet timestamps and end trimming (matching ffprobe), duration from the last page, bisection seeking with pre-roll, chained files. Writer for Opus, Vorbis, FLAC and Theora tracks. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/pty` | Linux, macOS | **Experimental.** Pseudo-terminals: `Open` a pty pair, `Start` an `exec.Cmd` on one as a session leader with the pty as its controlling terminal (or not: `Options.NoCtty`), `SetSize`/`Size` and `ForegroundPgrp`. syscall only. Tested on Linux; the macOS backend (ptmx ioctls) builds but has not run on a Mac (so whether Close unblocks a pending Read there is unverified; on Linux it does). Other systems, Windows included (no ConPTY), return `ErrUnsupported`. Contributed from RadTerm. |
+| `sys/dbus` | Unix | D-Bus for the session and system buses. `Client` runs a reader goroutine: concurrent `Call`s, `Subscribe` to signals (following a well-known sender to its current owner), `Export` objects with methods, properties (`Get`/`GetAll`/`Set`, `PropertiesChanged`) and generated introspection, `RequestName`. File descriptors (type `h`) pass as `*os.File`. Values of any type map to a fixed table of Go types (no reflection); `Conn`, `Msg` and `Decoder` are the lower layer. |
+| `sys/portal` | Unix | **Experimental.** XDG desktop portal client: native file open/save/folder dialogs, appearance settings (dark mode, accent colour, contrast) with change notifications, OpenURI (URIs and local files by descriptor), GlobalShortcuts sessions, Background (run in background, autostart), Inhibit, NetworkMonitor and PowerProfileMonitor. `Bus` gives the connection for anything else. |
+| `sys/dirs` | All | Standard directories: the whole XDG Base Directory specification (config, data, state, cache, runtime, the XDG_*_DIRS search lists, rules for invalid values), user folders from `user-dirs.dirs` (Desktop, Documents, Downloads, ...), macOS and Windows equivalents, and per-application helpers that add the name and search the lists (`FindConfig`). Only what the standard library lacks; `os.UserConfigDir` and `os.UserCacheDir` agree with it. |
+| `sys/fswatch` | Unix, others by polling | Watches files and directories for create, write, remove, rename and chmod. inotify on Linux (exact events, rename pairs, overflow reported); on macOS and the BSDs kqueue wakes a listing comparison, which also runs on a timer as the polling backend anywhere. Recursive watches. The kqueue backend is tested on macOS; on the BSDs it only compiles. |
+| `sys/keyring` | Unix, macOS | Secret Service client (GNOME Keyring, KWallet, KeePassXC): store, find and delete secrets by attributes, with `SetPassword`/`GetPassword` compatible with go-keyring and Python keyring. Secrets cross the bus encrypted (dh-ietf1024-sha256-aes128-cbc-pkcs7, plain only as libsecret's fallback or never with `RequireEncryption`); unlock and create prompts with dismissal and context timeouts; prompt results are accepted only from the service. On macOS, `Open` uses the login Keychain's generic passwords through Security.framework over `sys/ffi` (attributes limited to service and username; tested on macOS 27). No Windows backend. |
+| `sys/ffi` | macOS, Linux amd64 and 386 (Linux experimental, needs `sys/ffi/dynlink`) | **Experimental.** Calls C functions in system libraries without cgo. `Stub` is a C function to install as Objective-C method implementations: it returns replies set ahead of time per selector and records calls (retaining or copying object arguments) for Go to read later, optionally calling a notify function such as one that posts an event to wake an AppKit loop; that covers protocols like NSTextInputClient without C calling into Go. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
+| `sys/ffi/dynlink` | Linux amd64 and 386 | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Dynamic loader hook so `sys/ffi` can call C on Linux (for libvulkan.so.1); import it from GPU binaries only. |
+| `sys/objc` | macOS | **Experimental.** Objective-C on top of `sys/ffi`: classes, selectors, `Send` with typed results (integers, BOOL, doubles, NSPoint/NSSize/NSRect), NSString/NSData/NSURL/NSArray helpers, autorelease pools, frameworks opened by name, C functions and globals (`CallFunc`, `Global`). Callback-free patterns: `Collector` (an NSMutableArray as the target or observer, `addObject:` as the selector, drained by the program) and `NoopBlock` for APIs that insist on a completion block. |
+| `sys/notify` | Linux/BSD, macOS, Windows | **Experimental.** Desktop notifications: title, body, icon or image, buttons, urgency, timeout, sound, category, replacing and withdrawing by ID, and an `Events` channel of clicks (with Wayland activation tokens) and closes. freedesktop.org Notifications (KDE, GNOME, dunst, mako), the Notification portal in Flatpak/Snap, UserNotifications in a macOS app bundle and AppleScript otherwise; on Windows a notification area balloon (shown as a toast on Windows 10 and 11; one at a time, no buttons, no AppUserModelID needed), not yet run on Windows. |
+| `sys/tray` | Linux/BSD, macOS, Windows | **Experimental.** System tray icon with a menu: StatusNotifierItem with a com.canonical.dbusmenu menu (submenus, checkboxes and radio groups that toggle themselves, icons, disabled and hidden items), theme icons or images, tooltip, attention state, activate/secondary/scroll callbacks, re-registration when the panel restarts; NSStatusItem on macOS (callbacks through `Poll` on the main thread); Shell_NotifyIconW on Windows (image or resource icons, tooltip, popup menu, re-added when Explorer restarts), not yet run on Windows. |
+| `sys/launcher` | Linux/BSD, macOS, Windows | **Experimental.** Count badge, progress bar and urgent flag on the app's own icon: the Unity LauncherEntry signal on the session bus (KDE Plasma, Ubuntu's dock, Dash to Dock, Plank), tested on a private bus; ITaskbarList3 progress and a drawn overlay icon plus `FlashWindowEx` on Windows, and the dock tile's badge, a drawn progress bar and `requestUserAttention:` on macOS, neither yet run. |
+| `sys/mpris` | Linux/BSD | **Experimental.** Media player remote control (MPRIS 2.2): media keys, GNOME/KDE media controls, lock screens and playerctl drive the program through `On…` callbacks (play, pause, next, previous, stop, seek, set position, open URI, volume, shuffle, repeat, raise, quit); setters report status, track metadata, position (`Seeked` signal), volume, shuffle and repeat. Capabilities follow the callbacks set. No TrackList or Playlists interfaces; rate fixed at 1. |
+| `sys/hotkey` | Linux/BSD, macOS | **Experimental.** Global shortcuts that work while another program has focus, written as "Ctrl+Alt+T": the GlobalShortcuts portal (the desktop may ask the user; `Bindings` says what was bound, `Configure` opens the settings), Carbon `RegisterEventHotKey` on macOS (events through `HandleEvent`). Press and release events. |
+| `sys/assoc` | Linux/BSD, macOS | URL schemes ("deep links") and file types: `RegisterContext` writes the desktop file, a shared-mime-info package for new extensions and the defaults in mimeapps.list (macOS: Launch Services); `Default`/`IsDefault` follow the mimeapps.list lookup order; `Open` opens a URL or file with its handler; `Targets` sorts launch arguments into URLs and files; `Receiver` collects macOS's get-URL and open-documents Apple events. |
+| `sys/autostart` | Linux/BSD, macOS | Start at login: XDG autostart entries (hiding system-wide ones per user), the Background portal in a sandbox, launchd agents on macOS. `Enable`, `Disable`, `Enabled`. |
+| `sys/fileop` | Linux, macOS, Windows | **Experimental.** File manager style `Copy`, `Move` and `Remove` of files and folder trees: totals counted first and progress per chunk (`OnProgress`), cancellation that removes the partly written file, a `Resolution` when the destination exists (replace or merge, keep both as "name (2).ext", skip, cancel, optionally for all), duplicates when copying into the same folder, rename with a copy-and-delete fallback across file systems that keeps symbolic links, refuses special files (`ErrNotMovable`) and removes sources only once everything is copied (`ErrSourceChanged` keeps an edited one), files written to a temporary name and renamed into place, a replaced item of another type kept until the new one is complete (inside a merge or under a remembered answer a type change keeps both instead, so nothing the user was not asked about is removed), and `UniqueName`. Tested on Linux; the Windows and macOS cross-device fallback is unchecked. |
+| `sys/atomicfile` | Linux, macOS, Windows | **Experimental.** Crash-safe file replacement: `WriteFile(path, data, opt)` and a streaming `Create` with `Commit`/`Abort` write a temporary file in the same folder, sync it, rename it over the target (MoveFileEx with write-through on Windows) and sync the folder; the old file's mode (and owner where allowed) is kept, symbolic links are followed, and `Options.Backup` keeps a `name~` copy. Tested on Linux; Windows and macOS compile-checked only. |
+| `sys/flock` | Linux/BSD, macOS, Windows | **Experimental.** Advisory cross-process file locks on an `*os.File`: `Exclusive` or `Shared`, `Lock`, `TryLock` (`ErrLocked`), `LockContext` that waits until a context ends, and `Unlock`; flock(2) on Unix, LockFileEx on Windows. Tested on Linux, including between processes; Windows and macOS compile-checked only. |
+| `sys/trash` | Linux/BSD, macOS, Windows | **Experimental.** `Move(ctx, path)` puts a file, folder or link in the Trash or Recycle Bin and never deletes: freedesktop.org Trash spec 1.0 (home trash, `$topdir/.Trash/$uid` and `.Trash-$uid`, exclusive `.trashinfo`, name collisions), `IFileOperation` with a check that refuses permanent deletion on Windows, `NSFileManager trashItemAtURL` on macOS; `ErrNoTrash` when the drive has none; inside Flatpak/Snap it goes through the `org.freedesktop.portal.Trash` portal (links not supported there). Tested on Linux (portal against a fake only); Windows and macOS compile-checked only. |
+| `sys/power` | Linux, macOS | **Experimental.** Battery state (per battery and combined, charging state, time estimates; peripheral batteries skipped) from sysfs or IOKit, power saver mode, `Inhibit` idle or sleep (portal, org.freedesktop.ScreenSaver, logind with its descriptor; IOKit assertions), and `Watch` for sleeping, resumed (logind, or the wall clock jumping past the monotonic clock) and changed events. |
+| `sys/netmon` | Linux, macOS/BSD | **Experimental.** Network state: online, connectivity (local, limited, captive portal, full) and metered, with a `Changes` channel. NetworkMonitor portal or NetworkManager, else the routing table watched over netlink; on macOS and the BSDs the interfaces, watched over a routing socket. |
+| `sys/idle` | Linux/BSD, macOS | **Experimental.** Time since the user's last input and screen lock state (Mutter IdleMonitor, org.freedesktop.ScreenSaver, logind; IOKit HIDIdleTime and the window server on macOS), and `Watch(threshold)` for idle/back and lock/unlock events. |
+| `sys/serial` | Linux, macOS, Windows | **Experimental.** Serial ports: `Open` with baud rate, data bits, parity, stop bits and RTS/CTS flow control; `Read` with a read timeout (`ErrTimeout`), DTR and RTS lines, CTS/DSR/RI/DCD status, break, drain and buffer flushes; `Ports` lists the machine's ports. termios through the runtime poller on Linux and macOS, overlapped Win32 comm I/O on Windows. Tested against pseudo-terminals on Linux and against real hardware on Windows (RS-232, 4800 7E1); the macOS backend has not run on a Mac yet. |
+| `sys/win32` | Windows | **Experimental.** Win32 API without cgo for windowing toolkits and desktop apps: windows, classes and the message loop (`NewWndProc`), input, per-monitor DPI, GDI DIB sections and layered windows, IMM32 input method contexts, DWM attributes, clipboard text, registry values, common file dialogs, notification area icons and popup menus. DLLs load from System32 only; missing functions return `ErrProcNotFound`. Types and constants build on every platform. Cross-compiled for amd64, arm64 and 386 and run under Wine 9; not yet checked on real Windows. |
+
+### app
+
+Building blocks for desktop applications.
+
+| Package | What it does |
+|---|---|
+| `app/build` | (**experimental**) A Makefile replacement written in Go: a `build.go` (`//go:build ignore`) describes a step graph and runs with `go run build.go [flags] [step...]`. `Builder.App` sets up a desktop program in one call (check, cross-builds, `.app`, AppImages, Flatpak manifest, archives, `SHA256SUMS`, optional signed Forgejo/Gitea release). Single `Step` type for custom steps: go build target matrix (`CGO_ENABLED=0`), test, vet per target, generate, gofmt, commands, packaging through `app/pack`, minisign. Version from `git describe`, dates from the last commit (reproducible); parallel runs (`-j`), content-hash cache, typed `-Dname=value` options, quiet output with live progress and logs only on failure, `-n` dry run, `-l` listing. |
+| `app/crash` | (**experimental**) Crash capture for GUI programs: `Init` copies the runtime's output for unrecovered panics and fatal errors in any goroutine to a per-run file in the state folder (`runtime/debug.SetCrashOutput`); on the next start `Pending` returns `Report`s with the stack, panic value (`crash.Go`), build info, version, OS/arch, uptime and the last log lines from a `slog.Handler` that keeps them on disk. Home folder paths redacted; no network code. A running second copy's file is left alone (flock / unshared handle). |
+| `app/instance` | Single instance per user: the first launch holds an flock and listens on a Unix socket in the runtime directory; later launches send their arguments, working directory and activation token (`Start` does it in one call) and can get a reply, which also makes a command-line remote control (`Call`). A crash never leaves a stale lock. |
+| `app/settings` | (**experimental**) Typed, persistent application settings: `Open[T]` loads a Go struct from defaults, system files, the user's TOML file and optional environment variables; `Update` saves only the changed keys after a short delay, atomically (`sys/atomicfile`) and under a `sys/flock` lock so two processes keep each other's changes; `OnChange` reports changes, including outside edits with `Options.Watch` (`sys/fswatch`); schema versions with a `Migrate` hook; a damaged file is kept as `.corrupt` and the defaults used. Tested on Linux; Windows and macOS compile-checked only. |
+| `app/update` | Auto-update from a minisign-signed JSON manifest: `Check` finds a newer version for this OS/arch, `Install` downloads it (or a bsdiff/zstd patch against the installed file, falling back to the full file), verifies SHA-256s (again at `Apply`, so a staged file changed after download is refused), and swaps the executable, AppImage or `.app` bundle in with a rename; legacy (non-prehashed) minisign signatures only with `AllowLegacySignature`; `Restart` execs the new one. Release side: `SignManifest`, `HashFile`, `MakePatch`. Refuses under Flatpak/Snap. |
+| `app/pack` | Packaging from any OS, from one `App` description: macOS `.app` bundles (`Info.plist` with URL schemes, document types and exported/imported UTIs from the same `assoc.Types` used on Linux, icon, resources, agent apps), universal Mach-O binaries (`Universal`, like `lipo -create`), `.icns` icons from PNGs, AppImages (AppDir + type 2 runtime + SquashFS, update information), Flatpak manifests for prebuilt binaries, and the desktop entry and AppStream metainfo they carry. |
+
+### script
+
+- `script/js/ast` (**experimental**): ECMAScript syntax tree, tokens, scopes and bindings,
+  WTF-8 helpers for strings with lone surrogates. The JavaScript engine
+  built on it is an API sketch only (see `internal/sketch/script/js/DESIGN.md` and PLAN.md).
+
+### storage
+
+| Package | What it does |
+|---|---|
+| `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, file locking (flock on Unix, LockFileEx on Windows), `Check` for the whole file. |
+| `storage/lru` | **Experimental.** In-memory caches: `Cache` (safe for concurrent use) and `Unlocked`, with LRU, ARC or S3-FIFO eviction, an optional cost bound (LRU), per-entry TTL, an `OnEvict` callback run outside the lock, and `GetOrLoad`, which loads each missing key once however many callers wait for it. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/sketch` holds the API sketches listed under
+[Packages](#packages). `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets. `AppendExecUTF16` is `ExecUTF16` that appends the group offsets
+to a slice you pass, so a loop over matches can reuse one slice and not
+allocate.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+Shaping turns a run of text (one script, one direction) into glyphs:
+
+```go
+sf, _ := sfnt.Parse(data)
+f := shape.NewFont(sf) // keep it: shaping plans are cached per font
+
+for _, g := range shape.ShapeString(f, "office", nil) {
+	// g.ID is the glyph, g.Cluster the byte offset of the text it came
+	// from; advances and offsets are in font units.
+	fmt.Println(g.ID, g.Cluster, g.XAdvance, g.XOffset, g.YOffset)
+}
+
+liga, _ := shape.ParseFeature("-liga") // HarfBuzz syntax: "kern[3:5]=0", "aalt=2"
+glyphs := shape.ShapeString(f, "مرحبا", &shape.Options{Features: []shape.Feature{liga}})
+```
+
+Script and direction are guessed from the text unless `Options` sets them;
+right-to-left runs come back in visual order, as from HarfBuzz.
+
+Colour glyphs (emoji, colour icon fonts) are painted through an interface
+that mirrors HarfBuzz's `hb_paint_funcs_t`; the renderer supplies the
+drawing:
+
+```go
+import fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
+
+cf := fontcolor.New(sf) // keep it with the sfnt.Font
+if cf.IsColorGlyph(g) {
+	opt := &fontcolor.PaintOptions{Palette: 0, Foreground: textColor, PPEM: 32}
+	cf.Paint(g, myPainter, opt)   // COLR first, then sbix/CBDT bitmaps
+	ext, _ := cf.Extents(g, opt)  // ink box in font units, y up
+	_ = ext
+}
+png := cf.PNG(g, 64) // raw PNG from the best bitmap strike, or nil
+```
+
+`Painter` gets transforms, glyph and rectangle clips, solid colours,
+gradients (with a `ColorLine` to read stops from), groups with a
+`CompositeMode`, and PNG `Image`s. `ReduceLinearAnchors` and
+`NormalizeColorLine` do the COLRv1 gradient geometry most renderers need.
+
+### Colour management
+
+```go
+img, info, _ := jpegmeta.Decode(f)
+img, err := icc.ToSRGB(img, info.ICC) // no-op when the file has no profile
+```
+
+`image/webp` and `image/apng` report their embedded profiles the same
+way. For other conversions, build a transform once and reuse it:
+
+```go
+src, _ := icc.Parse(profileBytes)
+t, _ := icc.NewTransform(src, icc.SRGB(), icc.Perceptual, icc.BlackPointCompensation)
+t.Bytes(dst, src8)    // packed 8-bit pixels (RGB, CMYK, grey...)
+t.Words(dst16, src16) // 16-bit
+t.Float(out, in)      // float64: device 0..1, Lab in real units, XYZ with Y=1
+rgb, _ := t.Image(img)  // any image.Image, rows spread over GOMAXPROCS
+```
+
+`Float` follows LittleCMS's floating-point path. `Bytes` and `Words`
+precompute tables (curves, and a 33³ or 17⁴ grid for LUT profiles); a
+matrix profile to sRGB runs at about 17 ns a pixel.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+
+// Serving: compress a response body, flushing as the handler does.
+bw, _ := brotli.NewWriter(w, &brotli.WriterOptions{Quality: 5})
+bw.Write(page)
+bw.Flush()
+bw.Close()
+
+// zstd with a dictionary trained on similar small payloads.
+raw, _ := zstd.BuildDict(samples, &zstd.DictOptions{Size: 16 << 10})
+dict, _ := zstd.ParseDict(raw) // raw is also the file zstd --train would write
+small, _ := zstd.Encode(msg, &zstd.WriterOptions{Level: 9, Dict: dict})
+back, _ := zstd.DecodeDict(small, dict)
+```
+
+### Compression and archives
+
+```go
+// .xz with an x86 branch filter, the way xz --x86 does it.
+w, _ := xz.NewWriter(out, &xz.WriterOptions{Level: 6, BCJ: bcj.X86})
+io.Copy(w, in)
+w.Close()
+
+// LZ4 frames the lz4 tool reads; level 9 is LZ4HC-style.
+frame, _ := lz4.Encode(data, &lz4.WriterOptions{Level: 9})
+
+// A ZIP entry encrypted with AES-256, then read back.
+zw := zip.NewWriter(f)
+ew, _ := zipx.CreateEncrypted(zw, &zip.FileHeader{Name: "secret.txt", Method: zip.Deflate}, "pa55")
+ew.Write(secret)
+ew.Close()
+zw.Close()
+rc, _ := zipx.Open(zr.File[0], "pa55") // also Deflate64, bzip2, LZMA, zstd, xz, PPMd
+
+// 7z, including solid and encrypted archives.
+r, _ := sevenzip.OpenReader("photos.7z", password)
+for _, f := range r.File {
+	rc, _ := f.Open() // in order: a solid folder is decoded once
+	_ = rc
+}
+
+// Write a 7z of a directory, encrypted with its file names hidden.
+out, _ := os.Create("backup.7z")
+zw, _ := sevenzip.NewWriter(out, &sevenzip.WriterOptions{Password: pw, EncryptHeader: true})
+zw.AddFS(os.DirFS("docs"))
+zw.Close()
+out.Close()
+
+// Random access into a big compressed file.
+f, _ := os.Open("dump.xz") // or a seekable .zst with zstd.NewSeekableReader
+fi, _ := f.Stat()
+sr, _ := xz.NewSeekableReader(f, fi.Size())
+sr.ReadAt(buf, 1<<30) // decodes only the block holding that offset
+
+// Unpack anything into a directory, refusing paths and links that escape.
+err := extract.File("out/", "download.tar.xz", &extract.Options{MaxBytes: 10 << 30})
+```
+
+### PDF text
+
+```go
+r, err := pdf.OpenFile("paper.pdf", &pdf.Options{Password: pw}) // Password only when encrypted
+if err != nil { ... }
+defer r.Close()
+fmt.Println(pdf.TextString(r.Info()["Title"]))
+for _, p := range r.Pages() {
+	text, _ := p.Text()   // reading order
+	chars, _ := p.Chars() // boxes for search highlights, in points from the top left
+	...
+}
+```
+
+### Markdown
+
+```go
+html := markdown.ToHTML(src, nil) // GFM; &markdown.CommonMark for plain
+
+doc := markdown.Parse(src, nil)
+doc.Walk(func(n *markdown.Node, entering bool) bool {
+	if entering && n.Kind == markdown.Heading {
+		fmt.Println(n.Level, n.Text(), n.Line) // outline; src[n.Start:n.End] is its source
+	}
+	return true
+})
+```
+
+### Spreadsheets
+
+```go
+wb, err := xlsx.OpenFile("report.xlsx", nil)
+if err != nil { ... }
+defer wb.Close()
+rows, _ := wb.Sheets[0].ReadAll() // [][]string as Excel shows them
+
+w := xlsx.NewWriter(f, nil)
+s, _ := w.NewSheet("Sales")
+s.WriteStyledRow(&xlsx.Style{Bold: true}, "Item", "Qty", "Price")
+s.WriteRow("Apple", 3, xlsx.Styled{Value: 0.5, Style: &xlsx.Style{NumFormat: "$0.00"}})
+s.WriteRow("Total", xlsx.Formula("SUM(B2:B2)"))
+err = w.Close()
+```
+
+### QR codes
+
+```go
+c, err := qr.Encode("https://example.com", qr.M)
+png.Encode(f, c.Image(8)) // or c.SVG(), or fmt.Print(c) in a terminal
+
+r, err := qr.Decode(photo) // any image.Image
+fmt.Println(r.Text)
+```
+
+### E-books
+
+```go
+b, err := epub.OpenFile("book.epub", nil)
+defer b.Close()
+text, _ := b.Text() // chapters in reading order; b.TOC, b.Cover, b.Items
+
+w := epub.NewWriter(f, &epub.Metadata{Title: "Notes"})
+w.AddMarkdown(src)
+err = w.Close()
+```
+
+### OpenDocument
+
+```go
+d, err := odf.ReadTextFile("letter.odt", nil) // a *docx.Document
+fmt.Print(d.Markdown(nil))
+
+ss, err := odf.ReadSpreadsheetFile("budget.ods", nil)
+rows := ss.Sheets[0].Strings() // as displayed
+```
+
+### RTF
+
+```go
+d, err := rtf.ReadFile("letter.rtf", nil) // a *docx.Document
+fmt.Print(d.Markdown(nil))                 // or d.Text(), d.Write(f)
+```
+
+### Word documents
+
+```go
+d, err := docx.ReadFile("letter.docx", nil)
+if err != nil { ... }
+fmt.Print(d.Markdown(nil)) // or d.Text()
+
+out := &docx.Document{Title: "Notes"}
+out.Add(docx.Heading(1, "Today"), docx.Para(docx.Text("Ship "), docx.Bold("v0.1")))
+err = out.Write(f)
+
+err = docx.FromMarkdown(src, nil).Write(f) // Markdown export
+```
+
+### PDF writing
+
+```go
+w := pdf.NewWriter(f, &pdf.WriterOptions{Info: pdf.Info{Title: "Notes"}})
+font, _ := w.LoadFont(ttf) // embedded as a subset; or w.StandardFont(pdf.Helvetica)
+page := w.NewPage(pdf.A4)  // points, origin top left
+page.Text(font, 12, 72, 72, "Hello")
+w.AddOutline("Hello", pdf.Dest{Page: page})
+err := w.Close()
+```
+
+### Search
+
+```go
+ix := fts.New(nil)
+ix.Add(path, fts.Field{Name: "title", Text: title}, fts.Field{Name: "body", Text: body})
+
+q := fts.ParseQuery(typed).PrefixLast(typed) // search as you type
+for _, h := range ix.Search(q, &fts.SearchOptions{Limit: 20, Weights: map[string]float64{"title": 3}}) {
+	snippet, marks := fts.Snippet(bodyOf(h.ID), ix.Highlight(q, "body", bodyOf(h.ID)), 120)
+	...
+}
+ix.WriteTo(f) // and ix.ReadFrom(f) on the next start
+```
+
+### Sign-in
+
+```go
+// Desktop app: system browser, loopback redirect, PKCE.
+p, _ := oidc.Discover(ctx, "https://accounts.example.com")
+cfg := p.OAuth2Config(clientID, "", "", "openid", "email")
+tok, err := cfg.AuthorizeLoopback(ctx, openBrowser)
+idt, err := p.Verifier(clientID).Verify(ctx, tok.IDToken)
+client := cfg.Client(ctx, tok) // refreshes the access token as needed
+
+// Your own tokens.
+token, _ := jwt.Sign(myClaims, jose.EdDSA, privKey, nil)
+_, err = (&jwt.Parser{Algorithms: []string{jose.EdDSA}, Key: pubKey, Audience: "app"}).Parse(token, &myClaims)
+
+// Passkeys: BeginRegistration/FinishRegistration and BeginLogin/FinishLogin
+// take and return the JSON the browser's WebAuthn API uses.
+rp := &webauthn.RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+opts, session, _ := rp.BeginLogin(nil)
+cred, err := rp.FinishLogin(session, body, lookupCredential)
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.SessionClientContext(ctx) // or dbus.SystemClientContext(ctx)
+defer bus.Close()
+// a{sv} is map[string]any; see dbus.Decoder.Value for the whole table.
+vs, err := bus.Call(ctx, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "GetCapabilities", "")
+caps := vs[0].([]string)
+
+stop, err := bus.Subscribe(ctx, dbus.Match{Sender: "org.freedesktop.login1",
+	Iface: "org.freedesktop.login1.Manager", Member: "PrepareForSleep"},
+	func(m *dbus.Message) { /* m.Values() */ })
+
+bus.Export("/org/example/App", "org.example.App", &dbus.Interface{
+	Methods: map[string]dbus.Method{"Ping": {In: "s", Out: "s",
+		Call: func(_ *dbus.Message, args []any) ([]any, error) { return args, nil }}},
+	Props: map[string]dbus.Prop{"Version": {Sig: "s", Get: func() any { return "1.0" }}},
+})
+bus.RequestName(ctx, "org.example.App", dbus.NameFlagDoNotQueue)
+```
+
+### Desktop portal
+
+```go
+p, err := portal.OpenContext(ctx) // errors wrap ErrUnavailable and the D-Bus error
+defer p.Close()
+dark, _ := p.ColorScheme(ctx) // portal.Dark, portal.Light or portal.NoPreference
+stop := p.WatchColorScheme(func(c portal.ColorScheme) { /* restyle */ })
+res, err := p.OpenFile(ctx, portal.FileOptions{
+	Title:   "Open image",
+	Filters: []portal.Filter{{Name: "Images", MIMEs: []string{"image/*"}}},
+}, false)
+if err == portal.ErrCancelled { /* the user closed the dialog */ }
+fmt.Println(res.Paths)
+```
+
+### Desktop integration
+
+```go
+// One instance; later launches hand over their arguments.
+inst, err := instance.Start("org.example.App", os.Args[1:])
+if errors.Is(err, instance.ErrRunning) {
+	os.Exit(0)
+}
+
+// Notifications with a button.
+n, _ := notify.New(ctx, &notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
+id, _ := n.Send(ctx, notify.Notification{Title: "Done", Body: "report.pdf is ready",
+	Actions: []notify.Action{{ID: "open", Label: "Open"}}})
+
+// A tray icon.
+t, _ := tray.New(ctx, &tray.Options{ID: "org.example.App", Icon: "mail-unread", Tooltip: "Example",
+	Menu: []*tray.MenuItem{{Label: "Quit", OnClick: quit}}})
+
+// A global shortcut, deep links, start at login.
+hk, _ := hotkey.Register(ctx, hotkey.Options{}, hotkey.Hotkey{ID: "show", Description: "Show", Keys: "Super+Shift+E"})
+assoc.RegisterContext(ctx, assoc.App{ID: "org.example.App", Name: "Example"}, assoc.Types{Schemes: []string{"example"}})
+autostart.Enable(ctx, autostart.App{ID: "org.example.App", Args: []string{"--minimized"}})
+
+// System state.
+st, _ := power.Read(ctx)          // st.OnBattery, st.Percent
+release, _ := power.Inhibit(ctx, power.InhibitIdle, "Playing a video")
+net, _ := netmon.Check(ctx)        // net.Online, net.Metered
+away, _ := idle.Time(ctx)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. It is bounded by default: each match
+  attempt gets `DefaultBacktrackLimit` steps and each search
+  `DefaultSearchLimit`, plus k per code unit of input, where k is the
+  pattern's size in instructions clamped to 64..1024; past them `ExecUTF16`
+  returns `ErrBacktrackLimit`. A positive `Regexp.BacktrackLimit` or
+  `Regexp.SearchLimit` replaces a budget and a negative one turns it off
+  (both negative, as a JavaScript engine needs, means unbounded). Before
+  v0.5.0 a zero limit meant no limit. The worst case is about 1 s plus
+  4 to 60 s per MB of hostile input, so set tighter limits where latency
+  matters. A step is a backtrack, a loop iteration, 4 instructions run, 8
+  characters scanned or compared, or 16 capture slots cleared or saved, so
+  that bound holds for patterns with tens of thousands of groups too.
+  `FindAllStringSubmatchIndex` stops (returning the matches so far) before
+  its result passes `Regexp.ResultLimit` ints, by default
+  `DefaultResultLimit` (4 Mi) plus, per code unit of input, the ints of one
+  match up to `DefaultMaxResultPerUnit` (256): every match holds two ints
+  per group, so a pattern with 65,536 groups would otherwise hold 1 MB per
+  match; patterns with up to 127 groups are never cut short.
+  The matcher is a bytecode machine
+  whose backtrack stack lives on the heap, so it never recurses: millions of
+  iterations of a repeated group such as `(?:a|b)*` work, as in V8. Past 16
+  million backtrack entries (256 MB) `ExecUTF16` returns `ErrStackLimit`.
+  Patterns nested more than 2000 deep, or compiling to more than 4 million
+  instructions, are syntax errors; so are patterns with more than
+  `DefaultMaxCaptureGroups` (65,536) capture groups or
+  `DefaultMaxBackreferences` (65,536) backreferences, and those wrap
+  `ErrTooLarge`. The `*String` helpers (`MatchString`,
+  `FindString...`) report either limit silently as "no match", so they are
+  unsafe as an allow or deny filter on untrusted patterns or input; use
+  `ExecUTF16` and treat its error as a failure.
+  `Regexp.SearchLimit` bounds the total work of one search across all start
+  positions; `text/highlight` sets it so a pathological grammar pattern on a
+  long line makes a token plain instead of stalling.
+- **`image/avif`** refuses images over `Decoder.MaxPixels` (default 2²⁵ pixels, enough for 8K) before allocating, and `DecodeAll` refuses animations whose frames add up to more than `MaxTotalPixels` (default 2²⁷, 512 MB as NRGBA): AV1 can repeat a whole frame in three bytes. Grid tiles share decoders, so a grid of many tiny tiles costs no more memory than its output.
+- **`font/woff`** refuses fonts whose decoded size is over the caller's
+  limit (default 256 MB) before allocating, and WOFF2 files whose declared
+  data is over 100 times the file size, as the reference decoder does.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`font/shape`** uses HarfBuzz's limits: output of at most
+  max(512 × input, 65,536) glyphs, an operation budget of 65,536 per input
+  glyph (at least 524,288), and lookups nested at most 64 deep. Past a limit
+  the result is whatever was shaped so far, never an error or a hang.
+  Lookups are parsed on first use, and parsing stops after 8 subtable
+  references per byte of the table (HarfBuzz's sanitizer budget), so lookups
+  that share one long subtable array cannot multiply the work.
+- **`font/color`** uses HarfBuzz's COLR limits: paint graphs nested at
+  most 64 deep, at most 16,384 paint edges and a budget of 2^24 per glyph
+  (a colour stop costs 16), with cycle detection on glyph and layer
+  references. Glyphs without a clip box are only painted if a first pass
+  shows they are bounded. At most 256 CBLC strikes and 8 `sbix` 'dupe'
+  hops are followed.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side. **`image/webp`**
+  refuses canvases or frames over `Decoder.MaxPixels` (default 2^26), and
+  `DecodeAll` refuses frames whose decoded bytes together exceed
+  `Decoder.MaxTotalBytes` (default 512 MiB), with `ErrTooLarge`; it checks
+  that a lossless stream can hold the prefix-code groups it declares before
+  allocating them.
+- **`image/apng`** and **`image/gifanim`** refuse canvases and frames over
+  `Decoder.MaxPixels` (default 2^26), and `DecodeAll` refuses frames whose
+  decoded bytes together exceed `Decoder.MaxTotalBytes` (default 512 MiB)
+  with `ErrTooLarge`. A malformed APNG animation still gives the default
+  image. **`image/exif`** keeps at most 4096
+  tags and 64 MiB of decoded values (as held in memory), and looks at no more than 65,536
+  directory entries; **`image/jpegmeta`** accepts ICC profiles up to
+  64 MB, and `Decode` refuses frames of more than 2^26 pixels
+  (`DecodeMax` takes another limit) before `image/jpeg` allocates them.
+- **`image/icc`** reads at most 100 tags, bounds every curve, CLUT and
+  text record by the tag's size before allocating, refuses CLUTs over 15
+  inputs, and stops black point detection after 4 nested profile links.
+  Segmented curves are searched by binary search; curves whose breakpoints
+  are out of order (which LittleCMS scans linearly) may have at most 64
+  segments.
+- **`compress/brotli`**, **`compress/zstd`**, **`compress/lzma`**,
+  **`compress/xz`**, **`compress/lz4`** and **`compress/deflate64`** do not
+  limit output size. `Decode` returns everything in memory; use
+  `NewReader` and stop reading when you have enough, or `archive/extract`
+  with `MaxBytes`. The LZMA decoder's dictionary grows with the output, so
+  a header claiming a 4 GiB dictionary allocates nothing up front.
+  **`compress/snappy`** rejects blocks whose header claims more than 22
+  times their input (the format's maximum expansion) before allocating.
+  **`compress/xz`**'s `NewSeekableReader` refuses files whose indexes list
+  more than `DefaultMaxBlocks` (1,048,576) blocks, or that hold more than
+  that many streams, with `ErrTooLarge` before reading the index
+  (`NewSeekableReaderOptions` sets another limit; negative means none).
+  Before v1.1.0 there was no limit.
+- **`encoding/toml`**'s `Decoder.Decode` reads at most `DefaultMaxBytes`
+  (32 MiB) and refuses longer input with `ErrTooLarge`
+  (`Decoder.SetMaxBytes` sets another limit; negative means none). Before
+  v1.1.0 it read without limit. `Parse` and `Unmarshal` take a byte slice
+  the caller already holds and are not limited.
+- **`crypto/pkcs12`** requires a MAC (`ErrNoMAC`; `DecodeOptions.AllowNoMAC`
+  opts out) and refuses key derivations over 10,000,000 iterations each or
+  2,000,000 for the whole file, and files with over 1024 bags
+  (`ErrTooLarge`; `DecodeOptions` changes the limits). PBMAC1 files are
+  rejected with `ErrUnsupported`.
+- **`archive/sevenzip`** bounds every header count by the header's size,
+  refuses headers declaring more than `DefaultMaxFiles` (262,144)
+  entries, spending more than 1 KiB of header structures per allowed
+  entry across files, names, folders, coders and streams (so at most
+  `MaxFiles` x 1 KiB plus twice `MaxHeaderSize`: 384 MiB at the
+  defaults, 192 MiB at `MaxFiles` 65,536), or unpacking to more
+  than `DefaultMaxHeaderSize` (64 MiB) with `ErrTooLarge` (set both with
+  `ReaderOptions`; `archive/extract` passes its `MaxFiles` down), caps
+  folders at 32 coders, and refuses AES key derivations above 2^24 rounds
+  (7-Zip uses 2^19).
+- **`archive/extract`** never writes outside the destination: it checks
+  names with `filepath.IsLocal`, creates files through `os.Root`, creates
+  symlinks only when asked and only if they stay inside (and are not
+  under another symlink), and copies hard-linked files rather than
+  linking them. Total size and entry count are limited by default
+  (`DefaultMaxBytes` 4 GiB, `DefaultMaxFiles` 65,536); zero options mean
+  the defaults and only a negative value turns a limit off.
+- **`sys/dbus`** reads messages whose body and header fields are each up
+  to 1 MiB (`Conn.MaxMessage`; a larger one is skipped and the
+  connection stays usable) and nests arrays, structs and variants at
+  most 64 deep together; at most 253 descriptors per message.
+- **`encoding/plist`** nests at most 512 deep, rejects reference cycles,
+  and stops binary lists that expand to more than 64 objects per input
+  byte (shared references).
+- **`app/instance`** accepts messages up to 16 MB.
+
+## Known gaps
+
+- `font/sfnt`: `Font.Instance` varies TrueType (gvar) and CFF2 outlines,
+  advances (HVAR, or gvar phantom points), side bearings, MVAR metrics and
+  `Style`, but kerning, VVAR and `Subset` stay at the default instance; a
+  font that declares more than 64 axes is treated as not variable. CFF2
+  fonts cannot be subset, so `doc/pdf` cannot embed them, and `doc/pdf`'s
+  `AddFont` refuses an instance other than the default one
+  (`ErrUnsupported`). WOFF and WOFF2
+  are unwrapped with `font/woff`.
+- `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no unsafe-to-break
+  flags. Variable fonts shape at an instance (`NewFont(sf.Instance(...))`),
+  but vertical advances (VVAR) stay at the default instance and the draft
+  FeatureVariations 1.1 lookup records are not read. Cross-stream `kern` subtables are
+  ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
+  Traditional Arabic) is missing.
+- `font/color`: no `SVG ` table. Bitmaps are PNG only: uncompressed EBDT-style
+  CBDT formats and `sbix` JPEG or TIFF are found but not painted, as in
+  HarfBuzz.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only (it forwards ports but cannot serve SSH).
+- `compress/deflate64` is a decoder only.
+- Brotli quality 11 output is within about 2% of the reference encoder's
+  (smaller on some inputs) at about the same speed; quality 10 is smaller
+  than the reference's quality 10 but about half as fast. Shared Brotli dictionaries (`dcb`) are not
+  supported; `dcz` (zstd) is.
+- zstd level 19 output is about 1.5% larger than libzstd's. The zstd
+  decoder runs at about 300 MB/s one-shot and 360-550 MB/s streaming on
+  source text (libzstd about 1100 MB/s).
+- The LZMA encoder runs at about 3 MB/s at level 6 (xz -6 about 3.2 MB/s
+  on the same input).
+- PPMd runs at about 10 MB/s at order 6 (7-Zip about 15 MB/s). ZIP PPMd's
+  "freeze" restore method is not supported (7-Zip does not support it
+  either), and a ZIP PPMd entry may ask for up to 256 MiB of model memory.
+- The 7z writer needs an `io.WriteSeeker`. It does not write BCJ2, and
+  non-solid archives allocate a new encoder per file (about 11 MB for
+  LZMA2 level 6), which is slow for many small files.
+- JPEG: the standard library's `image/jpeg` cannot decode arithmetic-coded
+  or 12-bit files; `image/jpegmeta` reports them.
+- `image/icc`: no named-colour profiles, no ICC v5. The 8-bit
+  path for LUT profiles interpolates a precomputed grid, so it can differ
+  from the exact result by a few levels (LittleCMS's own 8-bit path differs
+  by more).
+- `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
+  values resolve to `gregory`). There is no
+  `Intl.Segmenter` (use `unicode/segment`) yet.
+- `sys/ffi` cannot run Go code when C calls back; `Stub` covers callbacks whose answers can be set ahead of time.
+- `sys/portal` has been tested against fake portals on a private bus, not yet against xdg-desktop-portal itself; likewise `sys/notify`, `sys/tray`, `sys/mpris`, `sys/hotkey`, `sys/power`, `sys/netmon` and `sys/idle` against fake services (notification server, StatusNotifierWatcher and host, an MPRIS controller, GlobalShortcuts, logind, NetworkManager, ScreenSaver). Their macOS backends compile but have not run on a Mac yet (see PLAN.md).
+- `app/pack` writes `.app` bundles but does not code-sign or notarize them (use codesign and notarytool on a Mac); AppImages were checked with unsquashfs and a stand-in runtime but not yet run with the real runtime here (`APPIMAGE_RUNTIME=... go test ./app/pack` does), and Flatpak manifests have not been built with flatpak-builder yet. `app/update` swaps a `.app` directory with two renames rather than one atomic exchange, and patches only single-file assets.
+- macOS: notification clicks, sleep and lock notifications need a delegate or run loop observer, so `sys/notify` reports no events there and `sys/power`/`sys/idle` notice wake-ups and locks by polling. `sys/ffi.Stub` can provide the delegates later.
+- `sys/hotkey` on Linux needs the GlobalShortcuts portal (KDE Plasma 5.27+, GNOME 48+); there is no X11 grab fallback.
+
+[PLAN.md](PLAN.md) tracks what comes next.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=arm64 go vet ./... && GOOS=darwin go vet ./...
+GOARCH=386 go test -short ./...
+```
+
+Everything is checked on linux/amd64, tested with `GOARCH=386 go test -short`, and vetted for arm64 and darwin. 32-bit and 64-bit targets are supported.
+The 386 tests of `sys/ffi/dynlink` need 32-bit glibc with `/lib/ld-linux.so.2` (Debian/Ubuntu: `dpkg --add-architecture i386 && apt-get install libc6:i386`); without it they skip with that message.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 18 conformance files, zero failures: NormalizationTest (403,420 checks), GraphemeBreakTest (853 cases), WordBreakTest (1,944), SentenceBreakTest (512), LineBreakTest (19,346), BidiTest (770,241) and BidiCharacterTest (91,707). Fuzzed, with tests for invalid UTF-8 and empty input. |
+| `unicode/width` | No official conformance file exists for terminal widths. `Rune` is checked against every entry of EastAsianWidth.txt for Unicode 18 (357,226 code points: Wide and Fullwidth are 2 cells except seven Mn marks, nothing else is wider than 1); the rest is unit tests of the zero-width, emoji and cluster rules and a fuzz test. |
+| `sys/dbus` | dbus-daemon's own validation of every value type in one message; GLib's encodings (`gdbus emit`) decoded; fuzzed decode/re-encode. `Client` against a private dbus-daemon: calls, errors, nested calls from handlers, properties, introspection, signals from an impostor with the same interface ignored, descriptors both ways. |
+| `sys/notify`, `sys/tray`, `sys/hotkey`, `sys/power`, `sys/netmon`, `sys/idle` | Fake services on private session and system buses that check every argument the client sends (notification hints and image data, dbusmenu layouts, toggles and signals, GlobalShortcuts sessions and requests, logind inhibitor descriptors, NetworkManager and portal state) and drive the signals back. |
+| `sys/mpris` | A controller on a private dbus-daemon reads every property of both interfaces, calls every method (stale track IDs, negative and past-the-end positions, int64 extremes in Seek, unsupported URI schemes, callback errors), sets the writable properties with valid and invalid values, and checks each PropertiesChanged and Seeked signal; capabilities with and without callbacks; name rules, taken names, Unique, shared and closed buses. Track ID to object path mapping fuzzed for validity and injectivity. |
+| `sys/assoc`, `sys/autostart`, `encoding/desktopentry` | Generated files pass `desktop-file-validate`; `xdg-mime query default` agrees with `Default`; `update-mime-database` compiles the MIME packages. Desktop entry parsing fuzzed for stable round trips. |
+| `encoding/plist` | Python's `plistlib` reads what we write in both formats and we read what it writes back, for every value type (big unsigned integers, non-ASCII strings, dates, data, nesting); fuzzed decode/re-encode. |
+| `encoding/vcard` | The RFC 6350 section 8 example, an iPhone Contacts-style 3.0 export and a PBAP-style 2.1 phonebook (quoted-printable soft breaks, bare types, call history) in unit tests; limits tested; fuzzed for no panics and stable write/re-read round trips. Not yet checked against a reference implementation, hence experimental. |
+| `encoding/ics` | The RFC 5545 section 3.6.1 example and a hand-written planner export (VTIMEZONE, VALARM, VTODO, TZID, EXDATE, escaped text and parameters) in unit tests; limits tested; fuzzed for no panics and stable write/re-read round trips, and for DURATION format/parse. Recurrence: every RFC 5545 3.8.5.3 example, 400 random rules checked against python-dateutil (testdata), DST gaps and overlaps, VTIMEZONE against IANA zones to 2200, hostile-rule bounds; fuzzed. Not yet checked against libical or a corpus of real files, hence experimental. |
+| `app/instance` | Two real processes: the second hands over its arguments, directory and activation token and exits. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's own `indexes.json` (`testdata/`): every single-byte table, every pointer of Big5, EUC-KR, GB18030, JIS X 0208 and 0212 decoded through each encoding that uses it, the encoders' choice of pointer for every code point, and all of GB18030's four-byte ranges. Vectors for the standard's error handling, round trips of every code point an encoder accepts, byte-at-a-time streaming equal to whole-buffer decoding; fuzzed. Data is CC BY 4.0 (WHATWG); see `text/textenc/NOTICE`. |
+| `text/buffer` | Random edit, undo, redo, multi-edit and mark sequences against a byte-slice model with piece sizes from 3 bytes to 4 KiB, checking every read method, the tree's balance and totals, and old snapshots; fuzzed. |
+| `text/fuzzy` | Per-term scores, spans and positions equal fzf v0.65.0's `algo` package (v2, v1 and exact) on 164,552 pattern and candidate pairs in three schemes; `fzf --filter` result order equals `Rank` on 2,886 pattern, scheme and tie-break combinations, except one where fzf's own output depends on stale memory (`conformance_test.go`; regenerate with `testdata/fzfgen`). Pairs whose folding differs from fzf's (accent folding beyond Latin, title-case letters) are skipped and counted. Matching and spans fuzzed. |
+| `text/fts` | Scores equal SQLite FTS5's `bm25()` (unicode61, remove_diacritics 2) to 1e-9 on 61 queries over a generated corpus, before and after removing and re-adding documents and after a save/load round trip (`testdata/gen_fts5.py`). Query parser and loader fuzzed; every byte flip of a saved index is detected. 10,000 documents of 300 words search in 2-12 ms. |
+| `text/semver` | node-semver 7.7.2 on our own corpus plus seeded mutations (`testdata/node/gen.mjs`): 2,863 versions parsed in each dialect (358 with 16 or more digits skipped), comparisons, increments and 3,922 range and version pairs, no differences; golang.org/x/mod/semver v0.22.0 on the GoModule dialect; the specification's regular expression on a list of valid and invalid versions. Parsers fuzzed. |
+| `text/glob` | git 2.43.0 `check-ignore` on our own and random corpora: 43,639 pattern and name pairs (and the same rules through `Ignore`) and 1,677 paths in trees of `.gitignore` files, with the deciding rule; brace expansion against bash 5.2. No git test data is used (`testdata/NOTICE`). Fuzzed: braces against their expansions, `path.Match`, `Ignore`. |
+| `text/diff` | GNU diffutils 3.10 `diff -u --minimal` and git 2.43.0 `diff --no-index --minimal` on 2,000 random file pairs: the same edit distance always, byte-identical output in 97% (the rest place an insertion elsewhere in a run of equal lines); GNU patch 2.7.6 on 20,000 random patches with offsets, fuzz and rejects, and 10,000 more with `-R`: the same results, output and `.rej` files. 600 of these cases are kept as golden files, so `go test` needs neither tool. Parsers and apply fuzzed. |
+| `encoding/jsonc` | JSONTestSuite (every `y_`, `n_` and `i_` case, in strict mode against encoding/json) and the 52 parse cases of microsoft/node-jsonc-parser; offset preservation and the streaming decoder fuzzed against `Standardize`. |
+| `encoding/msgpack` | All 85 cases (233 encodings) of kawanet/msgpack-test-suite decoded, and re-encoded to the smallest listed encoding; struct mapping, limits, duplicate keys, streams; fuzzed round trips and stream-versus-buffer decoding. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. `CompileOniguruma`: the 15,000 regular expressions of the 260 grammars in npm tm-grammars, 116,000 searches on source lines (half of them matching, chained from each match end so `\G` is exercised) against vscode-oniguruma 2.0.1 (Oniguruma 6.9.8), no differences apart from two Oniguruma bugs listed in `onig_diff_test.go`; 2 patterns use unsupported syntax (`\K`, absent operators). |
+| `text/highlight` | Every sample file of the 260 grammars in npm tm-grammars (304 files, 44,290 lines in 242 grammars) tokenizes to the same tokens and scope stacks as vscode-textmate 9 with vscode-oniguruma; every token of those files styled by 10 themes from npm tm-themes (3.9 million characters) gets the same colours and font style as vscode-textmate's theme engine. The `Highlighter` is checked against full re-tokenizing after random edits; fuzzed. |
+| `text/spell` | Hunspell's own test suite (729 files; every word of its `.good` and `.wrong` lists, 1,453 words) checks and suggests exactly as libhunspell; 9,000 sampled and mutated words of the en_US, de_DE and ru_RU dictionaries give the same check results and 900 the same suggestion lists as libhunspell built without its time limits (`SPELL_NOLIMIT`, `testdata/oracle.cxx`). With Hunspell's real time limits, suggestions differ only where its clock cut a search short. Golden tests on two small dictionaries (UTF-8 and ISO 8859-1); fuzzed loading and suggesting. |
+| `text/hyphen` | libhyphen's test suite (41 tests) and the 51 LibreOffice dictionaries Pyphen bundles, against libhyphen itself (`HYPHEN_ORACLE`, `testdata/horacle.c`): 96,000 dictionary words plus 20,000 random strings per dictionary give identical hyphenated words, hyphen vectors and replacements. TeX patterns: all 88 hyph-utf8 files against a direct implementation of Liang's algorithm (`HYPHEN_TEX`), 0 differences. Golden tests on small dictionaries written for the tests; fuzzed loading of both formats. |
+| `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`. Compared and equal: 14,929 locale tags (7 tags with known CLDR/ICU data differences and 5 ICU `minimize` quirks are not compared, 22 `minimize` results are accepted as equivalent to ICU's), plural rules (all 15,041 CLDR samples select their own category, and 18,063 Node cases; the 81 `und` cases are skipped), 68,412 number formats (60 skipped) and 51,792 number ranges with parts and sources (54 skipped), 9,765 lists, 19,572 relative times, and for date/time 41,708 cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`) plus 96,353 range cases, where 7 and 3 cases with known ICU data patches are not compared. |
+| `intl/collate` | ICU's CollationTest (UCA root, both variable-weighting modes, every line), and 297,013 comparisons plus 2,587 `resolvedOptions` records from Node 22 over its 151 collation locales, random option sets and every valid `co` type (`testdata/node_collate.js`). |
+| `intl/message` | About 54,000 random patterns (nested plural, selectordinal and select, offsets, `=N`, `#`, apostrophe quoting, number styles) over ten locales, against npm `@messageformat/core`, with no differences; cases it rejects (plural keywords the locale lacks) and negative plural values (it uses the signed value, CLDR the absolute one) are skipped. Unit tests of every style, the catalog's fallback and the error cases; fuzzed. |
+| `encoding/toml` | Every test of toml-lang/toml-test for TOML 1.1 and 1.0 (218 and 208 valid, 502 and 509 invalid documents), with each valid document also encoded and parsed back; 100,000 mutated test files parsed by Python's `tomllib` (TOML 1.0) with the same accept/reject decision and values, except year 0000 and integers past int64, where `tomllib` is wrong. |
+| `encoding/yaml` | All 402 cases of yaml-test-suite (parser events, errors, values against `in.json`, and parse-write-parse equality), plus 60,000 mutated suite files compared with the npm `yaml` package (YAML 1.2 core schema): the same accept/reject decision and values except for the differences listed in `diff_test.go`, where npm yaml is lenient and this package follows the specification. |
+| `encoding/ini` | 90,000 mutated files parsed by Python's `configparser` (RawConfigParser, no interpolation) with the same accept/reject decision and values, except files with text after a `]` on a header line, which this package rejects; parse and marshal round trip fuzzed. |
+| `encoding/sqlite` | 460 random databases made by Python's SQLite 3.53 (page sizes 512 to 65536, UTF-8/16LE/16BE, auto-vacuum, overflow chains, WITHOUT ROWID, composite keys, generated columns, ADD COLUMN defaults, deletes, WAL files that were never checkpointed, copied from a live writer) whose every table and row, rowid, `Get` result and index entry count matches what SQLite reads; mutated and truncated copies of those files and hand-built corrupt trees (cycles, shared children, loops in overflow chains) all fail cleanly; fuzzed. |
+| `storage/kv` | Random operation sequences against a Go map (512 to 16384 byte pages, commits and rollbacks, reopen, every read path forward and backward); power failure injected at every I/O step of random commits with each unsynced write kept, lost or torn at a sector boundary, over many seeds, requiring the old or the new state and a clean `Check`; torn meta pages; snapshot isolation under concurrent writers; mutated and truncated files (with checksums repaired, so the structure checks run) and a fuzz target. |
+| `storage/lru` | Random operation sequences for each policy against a naive model of the same policy (LRU, ARC as in Megiddo and Modha's paper, S3-FIFO as in its Algorithm 1), with costs, TTLs, resizes and the evictions reported; fuzzed. `GetOrLoad` single flight, cancellation and invalidation; `-race` on concurrent use. Not yet compared with other implementations' traces. |
+| `sys/fswatch` | Every operation (create, write, chmod, rename pairs, remove, directories, a watched file, recursive watches, many watches, overflow of the kernel queue, goroutines after Close) against both the inotify and polling backends; random file operations whose event stream must replay to the final directory listing, on both. The same suite passes against kqueue on macOS 27 (arm64, also with -race); on freebsd, openbsd, netbsd and dragonfly kqueue only compiles. |
+| `sys/keyring` | Live against gnome-keyring 46 on a private bus, in encrypted and plain sessions: secrets of every length 0 to 70 with binary bytes, replace, search, delete, and items written here read by libsecret's `secret-tool` and the other way round. A fake service drives what a live keyring rarely does: collection creation and unlock prompts, dismissal, timeouts (the prompt is dismissed), forged `Completed` signals from another client, locked items, services without DH, degenerate DH keys, bad padding, a secret for another session, concurrent use. The session key is checked against HKDF written out with HMAC; every padding byte value is checked; decryption fuzzed. The macOS glue shared with Linux (attribute mapping, item-by-item delete, newest-wins Get) runs against an in-memory backend; on macOS 27 (arm64) `TestCFRoundTrip` and the `KEYRING_TEST_KEYCHAIN=1` round trip in the login keychain (41 items, binary secrets of length 0 to 40, replace, search, delete) pass. |
+| `sys/dirs` | The specification's rules for each variable (unset, empty, relative, trailing slash, `..`), the search lists, macOS ignoring XDG, Windows with and without its variables, no home directory, `user-dirs.dirs` as xdg-user-dirs parses it (quotes, escapes, `$HOME`, `$HOMEX`, comments, later lines overriding, disabled folders), agreement with `os.UserConfigDir` and `os.UserCacheDir`; fuzzed parser. |
+| `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
+| `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
+| `font/color` | HarfBuzz main's paint traces (`test/api/results-paint`, printed the way `test-paint.c` does): 27 of 29 identical, the other 2 are CFF2 fonts `font/sfnt` cannot open. HarfBuzz's synthetic CBDT tests (overlapping index records, 256+ strikes). Golden paint traces and extents from HarfBuzz on fontTools-built COLRv0/v1 and `sbix` fonts, in two palettes, with and without synthetic slant. Fuzzed COLR, CPAL, CBDT/CBLC and `sbix`. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. Subsets (both kinds) keep outlines and advances of the chosen glyphs identical and load in fontTools (`FONTTOOLS_PYTHON`); subsetting fuzzed. CFF2: every glyph of Noto Sans CJK JP (65,535 glyphs, converted to CFF2 by fontTools) matches its CFF original; a fontTools-built variable font matches HarfBuzz and fontTools at 8 weights, outlines and HVAR advances. |
+| `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
+| `image/bmp` | 15 files written by Pillow 13 and ImageMagick 6.9 (OS/2 and Windows headers, 1/4/8/16/24/32 bpp, RLE8, bit fields; `testdata/gen.py`), equal to Pillow's decode (16-bit bit fields to a small reader of Chromium's rounding rule in gen.py); hand-built headers for each browser rule (palette past the table, RLE skips, zero alpha, overlapping masks, icon AND masks, calibrated RGB); encode round trips; FuzzDecode. bmpsuite and the browser oracle are still to do. |
+| `image/ico` | Icons written by Pillow 13 and ImageMagick 6.9 with PNG and BMP entries (`testdata/gen.py`), every entry equal to Pillow's decode; Chromium's favicon scoring cases; ICO and CUR round trips; FuzzDecode. |
+| `image/tiff` | 22 files written by libtiff 4.5 through Pillow 13 and ImageMagick 6.9 (every compression, tiles, predictor, planar, FillOrder 2, 1-16-bit grey, palette, RGB, RGBA both alpha kinds, CMYK, big-endian, several pages; `testdata/gen.py`), equal to Pillow's decode (JPEG within 12 levels); every layout `Encode` writes read back by Pillow; LZW and PackBits unit tests (the TIFF 6.0 PackBits example); IFD loops, bombs and limits; FuzzDecode. |
+| `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
+| `image/exif`, `image/jpegmeta` | Orientation transforms against the pixel order Pillow's `exif_transpose` gives on a 3x2 image; progressive, CMYK and JFIF files written by Pillow 13.0.0; an ICC profile split over three APP2 segments, in and out of order, and inconsistent chunk sets refused. Hostile EXIF (self-pointing IFDs, shared values, pointer floods) and JPEG headers (65535 x 65535) stay within their limits. Fuzzed. |
+| `image/xmp`, `image/iptc` | Packets and APP13 segments written by exiftool 12.76 (multilingual titles, keywords, creator contact structure, MWG face regions, Latin-1 and UTF-8 IIM). XMP: our output read by exiftool gives the same tags as the original; Adobe-style shorthand forms covered. Both fuzzed with re-encode checks. |
+| `image/meta` | Files in six formats tagged by exiftool 12.76 (`testdata/gen.py`) read back to the values written; libavif's EXIF/XMP AVIF. Rewritten and stripped files decode with the standard decoders and pass `exiftool -validate`. Fuzzed: reading never panics, stripping never breaks an image that decoded. |
+| `image/qr` | Encoder output identical, mask choice included, to zxing-cpp 3.2 for 48 symbols up to version 29 (`testdata/gen_zxing.py`), and module for module to segno 1.6.6 with forced masks across all 40 versions. Decoder reads 494 of the 608 images (ZXing's six QR photo sets, each at four rotations, `QR_CORPUS`), where zxing-cpp reads 464; four of those photos are in testdata. Reed-Solomon decoding is checked with random errors up to capacity. Fuzzed: encode/decode round trips, grids and images. |
+| `image/icc` | LittleCMS master as a C harness (source in `testdata`): every pair of 63 profiles (the Compact-ICC set, 10 of which are committed in `testdata`, and the LittleCMS and Pillow test profiles) plus sRGB, in every intent with and without black point compensation: 22,326 transforms agree within 2×10⁻⁴ in `Float`, and both refuse the same 2,634. Floating-point tags: 100 profiles from a LittleCMS-based generator (`testdata/genfloat.c`: segmented curves with sampled and formula segments, matrices, float CLUTs of 1 to 5 inputs, every device space with XYZ and Lab PCS), every pair, 12,020 transforms within 2×10⁻⁴, the same 10,216 refused. Golden results for the committed profiles are in the unit tests. Pillow 13 (LittleCMS 2.19) on 8-bit images: within 1 level for matrix profiles. LittleCMS 2.19 has a black point bug fixed later on master (commit 6a5a890); this package follows master. Fuzzed. |
+| `media/matroska` | Files from ffmpeg (VP9+Opus, VP8+Vorbis, H.264 with B-frames+AAC, 60 ms Opus, FLAC+PCM, live WebM with unknown sizes) and mkvmerge (laced Vorbis, Opus, FLAC and PCM, a TimestampScale of 11111): every packet's track, size, key flag and timestamp equal to ffprobe's, and the same after a remux through `Writer`, which mkvinfo accepts (`RADLIB_MKV_REF=1`). Seeking with and without Cues. Fuzzed. |
+| `media/mp4` | Files from ffmpeg (H.264 with B-frames+AAC, faststart, fragmented with and without default-base-is-moof, CMAF one frame per fragment, Opus, FLAC, VP9, AV1, HEVC, QuickTime .mov, rotation) and MP4Box (rewritten and DASH single-file): every sample's size, key flag and presentation time equal to ffprobe's in both seekable and streaming reads; each remuxed through `Writer` as progressive and fragmented files, which ffprobe reads the same and ffmpeg decodes without a warning. Matroska H.264 with B-frames converts with exact presentation times. Fuzzed. |
+| `media/ogg` | Files from ffmpeg (libopus at 2.5 ms frames, VBR, 5.1; libvorbis mono and stereo; FLAC) and opusenc (10 and 60 ms frames): every packet's size, timestamp and duration equal to ffprobe's (`RADLIB_OGG_REF=1`). Write-read round trips, packets spanning many pages, seeking on a 60 s stream. Fuzzed. |
+| `video/av1` | Streams from libaom, rav1e and SVT-AV1 (via ffmpeg) covering every coding tool: lossless and lossy stills, intra block copy, palette, 8/10/12-bit, 4:2:0/4:2:2/4:4:4/monochrome, tiles, superres, loop restoration, compound (average, distance, wedge, difference), inter-intra, OBMC, local warp and rotzoom global motion, dual filter, skip mode, segmentation, resized references, film grain: every frame equal to dav1d's, on amd64 and 386 (`RADLIB_AV1_DIR` with `name.obu` and `name.yuv` pairs). Golden hashes of the committed streams are in the unit tests. Fuzzed. |
+| `image/avif` | libavif's tests/data (57 files) and 122 files built in the tests from the AV1 test streams (every supported matrix, both ranges, premultiplied and limited-range alpha, odd sizes, image sequences with alpha tracks): every frame equal to libavif built without libyuv, through the C harness in `testdata` (`RADLIB_AVIF_REF`, `RADLIB_AVIF_DIR`), and both reject the same invalid files. Transforms checked against `image/exif`'s orientations. Golden hashes in the unit tests. Fuzzed. |
+| `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes, plus libzstd streams made with trained and raw dictionaries. The reference decoders (python `brotli` 1.2, `zstandard` 0.26) decode everything the encoders write at every level, with and without dictionaries; pyzstd reads our seekable files and we read its. A decoder window limit (inclusive) refuses Window_Descriptor and Single_Segment frames just over it (8 MiB for HTTP) from the header, before allocating, and accepts those at or under it, also as the second frame of a stream. |
+| `compress/lzma`, `compress/xz`, `compress/bcj` | Streams from xz 5 at presets 0-9e, unusual lc/lp/pb, 4-8 KiB dictionaries, end markers, uncompressed LZMA2 chunks, every check type, multithreaded output, every BCJ filter and Delta+x86 chains; xz decodes everything the encoders write. RISC-V both ways against xz 5.8 on input dense with JAL and AUIPC pairs. |
+| `compress/lz4`, `compress/snappy` | Frames from the lz4 command (levels 1-12, linked blocks, checksums, legacy) and python-snappy blocks and streams; both tools decode our output. |
+| `compress/bzip2` | The standard library and bzip2(1) decode the output; SA-IS checked against a naive rotation sort. |
+| `compress/deflate64` | 7-Zip's Deflate64 at levels 1, 5 and 9 (including distances past 32 KiB), and the standard library's DEFLATE at every level. |
+| `compress/ppmd` | 7-Zip 23 archives at orders 2-32 and 64 KiB to 16 MiB of model memory (including runs where the model restarts): the encoder's output is byte-identical to 7-Zip's. Variant I: 15 ZIP entries from 7-Zip 23 (orders 2-16, 1-128 MiB, restart and cut-off, inputs up to 5 MB so both restore paths run many times) decode, and our encoder reproduces each byte for byte. Re-checked on a Mac against 7-Zip 26 (`TestCross7zFormat`, `TestCrossZipFormat`, run when 7-Zip is installed): 7z streams at orders 2-32 and 64 KiB-16 MiB, ZIP entries at orders 2-16 with restart and cut-off, all byte-identical. 7-Zip shrinks the model for small inputs and its encoder takes orders only up to 32. |
+| `archive/zipx`, `archive/sevenzip` | Archives from 7-Zip 23 (every 7z method and filter, BCJ2, AES with encrypted headers; ZIP Deflate64, BZip2, LZMA, PPMd, ZipCrypto, AES-128/256), Python's zipfile and Info-ZIP; `7z t` accepts the ZIPs we write. 7-Zip and py7zr extract every kind of 7z the writer makes, with modes, symlinks and mtimes intact. With 7-Zip installed, `TestCross7ZipArchives` and `TestCross7ZipZips` have it make fresh archives with every method, filter and encryption it offers (7-Zip 26: all 7z filters including RISC-V, multithreaded LZMA2 and BZip2; ZIP Deflate, Deflate64, BZip2, LZMA, PPMd and xz, each plain, ZipCrypto, AES-128 and AES-256) and read them, and `7z t` every ZIP method we write, plain and AES (Zstandard included). |
+| `hash/xxhash` | The reference library's XXH32/XXH64 digests for 219 inputs and seeds, and its XXH3/XXH128 digests for every length 0-261 and long inputs up to 1 MiB with three seeds, one-shot and streamed. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+| `net/websocket` | The Autobahn TestSuite (crossbario/autobahn-testsuite in Docker): the `Upgrader` passes every case of sections 1-10 and of the permessage-deflate sections 12 and 13 (`testdata/autobahn` has the driver and configs; run each 12.x/13.x group in its own container, because the suite's memory grows across cases). The client is also tested against Bun's uWebSockets. |
+| `net/sse` | Node's EventSource (undici) on 3,000 random streams (BOM, CR/LF/CRLF, invalid UTF-8, NUL in IDs, retry values, partial fields): identical events and IDs, except one stream where undici ignores an empty `id:` line that the spec says resets the ID. Fuzzed decode/encode round trip. |
+| `web/html` | html5lib-tests: all 7,042 tokenizer cases (4 with lone surrogates skipped) and all 82 encoding-sniffing cases; the 1,967 tree-construction cases web-platform-tests maintains (`html/syntax/parsing/resources`, including fragments and scripting on/off), every one passing; the `scripted_*.dat` files need a JavaScript engine and are skipped. Serialize-reparse round trips over the same documents. Fuzzed. Hostile input (100,000-level nesting, misnested formatting elements, Noah's Ark, 100,000 attributes, huge comments and DOCTYPEs) parses in linear time and memory: like browsers, the stack of open elements is limited (`Parser.MaxDepth`, default 512; deeper start tags are ignored). |
+| `web/css` | css-parsing-tests (tokens, component values, declarations, rules, block contents, stylesheets, stylesheet bytes, An+B), with the handful of cases that still expect the 2021 algorithms listed in the test. Serialize-reparse round trips fuzzed; hostile inputs (deep nesting, long rule-like runs) stay linear. Colors and math functions against Chrome 158: 8,381 color inputs (specified and computed serializations; Chrome's rec2020 curve and rounded a98-rgb matrices are listed as known differences, since CSS Color 4 now specifies otherwise), math results checked by hand against Chrome. Color parsing fuzzed for serialize-reparse stability. |
+| `web/css/selector` | Parsing, querySelectorAll results and selectorText against Chrome 158 on WPT's selector test document (its valid and invalid selectors) and two local fixtures with ~200 extra cases (`:has()`, nesting, forms, `:dir()`, quirks mode); the spec-over-Chrome differences are listed in the test. Fuzzed for serialize-reparse stability; descendant chains stay linear on deep trees. |
+| `web/css/media` | Parsing, `mediaText` serialization and evaluation against `matchMedia()` in Chrome 158 on 250 queries (`testdata/chrome.sh`); the features Chrome lacks and its two departures from MQ4 are listed in the test. Fuzzed for serialize-reparse stability. |
+| `web/sri` | The specification's examples and twelve integrity values checked against Chrome 158 (`testdata/chrome.py`); fuzzed. |
+| `web/origin` | All 427 cases with an `origin` in WPT's `urltestdata.json` (net/url's copy), each also through the IPC encoding and, for tuples, the Origin header; tables from the URL, HTML, Secure Contexts and Fetch Metadata specifications for same-origin, schemeful and schemeless same-site (PSL ICANN, private, wildcard and exception rules, IPs, IDN, trailing dots, public suffixes as hosts), sandboxing, about:blank inheritance, blob storage keys and Sec-Fetch-Site redirect chains; zero values checked to fail closed. `FromHeader`, `UnmarshalBinary` and the round trip fuzzed. |
+| `web/css/property` | WPT css/*/parsing valid/invalid cases (7,697 for known properties, `testdata/wpt.py`): 7,447 agree; the rest are prose-only rules and draft features, and the test fails if the count of disagreements grows. Shorthand expansion checked against Chrome (`testdata/expand.sh`): 953 of 961 cases agree. Unit tests for every grammar construct; matching bounded by a step budget and fuzzed. |
+| `web/css/cascade` | `getComputedStyle()` in Chrome 158 for 30 scenarios covering every feature and HTML's default styles (`testdata/cases.txt`, `testdata/chrome.sh`): 7,403 values agree; 14 known differences are listed in the test (Chrome reverts an important `revert-layer` to the user agent origin where the package follows the spec; values that need layout or Chrome's monospace size rule). Unit tests for sources, origins, hints, animations, imports, registration, logical mapping, the substitution size bound; fuzzed. |
+| `doc/markdown` | CommonMark spec 0.31.2 (all 655 examples), GFM spec 0.29-gfm (661 of 672; the 11 skipped are listed in the test: task list HTML and GitHub's collapsed nested `<strong>`), and cmark-gfm's `extensions.txt` and `regression.txt` (55 cases), all with zero failures. Source offsets and line numbers of blocks checked; cmark's pathological inputs must each finish within a second; fuzzed. |
+| `doc/docx` | Four Apache POI sample files read to Markdown goldens that were checked against `pandoc -t gfm` when made; Markdown to DOCX to Markdown round trips; writer round trips; a test that 500,000 runs read in linear time; fuzzed. A larger corpus is compared word for word with pandoc by `DOCX_CORPUS=dir` (needs pandoc, skipped otherwise). |
+| `doc/epub` | A pandoc-made EPUB 2 file and a book written here and read back; broken archives rejected; fuzzed. `EPUB_CORPUS=dir` compares each book's words with pandoc's (needs pandoc, skipped otherwise). |
+| `doc/odf` | `sample.odt` and `sample.fodt` as converted by LibreOffice 24.2 read to the expected Markdown and document properties; `formats.ods` (LibreOffice's conversion of doc/xlsx's `formats.xlsx`) read cell by cell against LibreOffice's own CSV of it; repeat-count bombs refused; fuzzed. `ODT_CORPUS` (pandoc) and `ODS_CORPUS` (LibreOffice CSV) compare larger sets when set. |
+| `doc/rtf` | Three files (a LibreOffice 24.2 export, Apache Tika's Word-written `testRTFVarious.rtf`, a hand-written code page file) read to Markdown goldens checked against LibreOffice's text export when made; unit tests for formatting, encodings, lists, tables, notes, pictures and malformed or deeply nested input; linear time on many formatting groups; fuzzed. `RTF_CORPUS=dir` compares words with pandoc or LibreOffice exports when set. |
+| `doc/xlsx` | `formats.xlsx` (made with openpyxl) formatted cell by cell against LibreOffice 24.2's CSV of it ("as shown"), 0 differences; Apache POI's shared-formula, inline-string and boolean files; reading and row budgets with hostile input; fuzzed. The writer's sample is opened in LibreOffice and its CSV compared when `soffice` is installed (skipped otherwise); `XLSX_CORPUS` compares a larger set. |
+| `auth/jose` | The IETF JOSE cookbook (RFC 7520 and the cookbook's curve25519 and RFC 7797 unencoded-payload cases), RFC 7638 thumbprints, RFC 8037 keys, RFC 3394 key wrap; tokens made by Python's `jwcrypto` (recorded in `testdata/jwcrypto.json`, generator `jwcrypto_gen.py`) verified and decrypted here; with `JOSE_PY` set to a Python with jwcrypto, our tokens are checked by it too. Every algorithm signs, verifies, encrypts and decrypts; algorithm confusion, bad keys and decryption limits tested; fuzzed. |
+| `auth/jwt` | The RFC 7519 section 3.1 example (signed with the RFC 7515 A.1 key); claim validation, nested tokens and malformed input as unit tests. No outside implementation was compared. |
+| `auth/webauthn` | The test vectors of WebAuthn Level 3 section 16 (registration and authentication for each listed algorithm, extracted by `testdata/extract.py`; the Ed448 case must report unsupported); a full register/sign-in flow; sessions without a challenge never match; authenticator data fuzzed. |
+| `encoding/cbor` | RFC 8949 appendix A (`cbor/test-vectors` `appendix_a.json`): decoded values, diagnostic notation and byte-exact re-encoding of the round-trip vectors (`f818` must be rejected); struct mapping, errors, floats, stream decoding; fuzzed round trips. |
+| `compress/bsdiff` | Round trips and corrupt or hostile patches (a control run that expands a million to one is refused); patches made here applied by `bspatch`, and `bsdiff` patches applied here, when both tools are installed (skipped otherwise); fuzzed. |
+| `archive/squashfs` | Images written with zstd and gzip are unpacked by `unsquashfs` and compared with the source tree (file contents, modes and symlink targets), including an image after a 12,345-byte prefix like an AppImage runtime, with a fixed mod time and reproducible output. Needs `unsquashfs` (skipped otherwise); the `fs.FS` writer test runs without it. |
+| `archive/extract` | Tar (plain, gzip, xz, with hard links and symlinks), zip, 7z (encrypted headers) and single compressed files extracted to the expected tree; paths and links that would leave the target directory refused (nine cases); size and file-count limits. Unit tests only, no outside tool. |
+| `app/build` | Graph order, parallelism, cancellation, cycles, options and the cache as unit tests; the go steps, archives, `SHA256SUMS` and AppImage/Flatpak/`.app` packaging run the real go command on a scratch module; signatures verify with `crypto/minisign`. Release upload runs against a fake server written from the Gitea/Forgejo API docs, not a live server. |
+| `app/pack` | AppDir, AppImage, Flatpak manifest, `.app` bundle, ICNS and universal Mach-O output: `desktop-file-validate`, `appstreamcli` and `unsquashfs` check the Linux output, Go's `debug/macho` opens the universal binary and Python's `plistlib` the `Info.plist`, each when installed (skipped otherwise). The AppImage runs with a real runtime only when `APPIMAGE_RUNTIME` is set. Flatpak manifests are not built with flatpak-builder, and nothing is signed or notarized. |
+| `net/hpack`, `net/qpack` | RFC 7541 Huffman and appendix C.4 request examples (shared dynamic table), RFC 9204 B.1; encode/decode round trips; list size limits; fuzzed. Not run against another implementation. |
+| `net/ntlm` | MS-NLMP section 4.2 vectors (NT/LM hashes, NTLMv2 proof string); the type 1 message equals curl's byte for byte; round trips and version selection; challenge parsing fuzzed. |
+| `net/cookiejar` | The http-state parser suite (abarth/http-state, the tests written with RFC 6265; the 214 of its 218 cases the suite does not disable, at a fixed 2011 clock), with the cases RFC 6265bis changed listed in the test; date parsing, partitioned cookies, `__Host-` and `__Secure-` rules, eviction and persistence; fuzzed. |
+| `net/dataurl` | web-platform-tests `fetch/data-urls/resources/data-urls.json` and `base64.json` (forgiving base64), run in full; fuzzed. |
+| `net/punycode`, `net/altsvc`, `net/bloburl` | Unit tests only: RFC 3492 section 7.1 samples and invalid input with a fuzzed round trip (punycode); RFC 7838 examples, parsing, formatting round trip and cache (altsvc); the blob store (bloburl). No outside implementation was compared. |
+| `net/dnsmsg`, `net/doh` | The RFC 8484 section 4.1 example query; compressed names, pointer loops and over-long names; fuzzed parser. DoH against an in-process HTTP server (lookups, cache expiry, EDNS padding, refusals); a live query only when `DOH_TEST_URL` is set. |
+| `net/httpcache` | RFC 9111 behaviour as unit tests (freshness, revalidation, Vary, heuristics, `no-cache`, `stale-while-revalidate`, `stale-if-error`, Age, partitions, unsafe-method invalidation, 304 handling, disk store with truncated files, exact Cache-Status on every path). Cache-Status (RFC 9211) is appended after the origin's and upstream caches' members, which are now visible and stored with the response; a 304's Cache-Status replaces the stored one. Tests cover multiple field lines, repeated hits, 304s and malformed values; `FuzzCutCacheStatus` and `FuzzCutCacheStatusLines` fuzz the member split. No other cache implementation was compared. |
+| `image/gfx` | All blend modes and the linear and radial gradients (every spread mode) against goldens drawn by cairo (`testdata/blend.py`, `gradients.py`); exact and antialiased fills, circle area, fill rules, clips, strokes, dashes, joins; shadows, blur and filters checked against expected values written in the tests; a fuzzer that draws hostile paths and parameters must not panic, hang or write outside the surface. |
+| `image/colorspace` | CSS colour parsing against Bun's `Bun.color` (lightningcss) on 3,410 generated inputs, 2,783 compared (colours outside sRGB are left out; see the test); gamut mapping, round trips and known values as unit tests; fuzzed. |
+| `image/anim` | One hand-computed compositing test (disposal modes and blend modes over four frames). The decoders that feed it are checked in the `image/apng`, `image/gifanim` and `image/webp` rows. |
+| `image/sixel` | Unit tests of the decoder (bands, colour registers in RGB and HLS, the default palette, repeat and carriage return, transparency, size limits); fuzzed. No outside decoder was compared. |
+| `image/xcursor` | Unit tests of the decoder (sizes, frames, hotspots, premultiplied clamping, every malformed-header and limit case, shared-chunk amplification) and of theme lookup (search path, Inherits order, cycles, depth limit, the `default` fallback) against temporary directories; fuzzed. Outside the tests, compared with libXcursor 1.2.0 through ctypes: all 59 Adwaita cursors at 17 sizes (frames, sizes, hotspots, delays, pixels) identical; theme lookups of 14 names in 5 themes identical; 1,500 mutated Adwaita files: every file both accept decodes the same, and Decode rejects more (a file whose unused sizes are damaged, which libXcursor never reads). |
+| `font/sysfont` | Directory discovery and a scan of a test font directory; a system scan only checks that a default sans font is found where fonts are installed. |
+| `font/fontconfig` | `Substitute` and the pattern rendering settings equal `fc-pattern -c` (fontconfig 2.15) on an Ubuntu 24.04 configuration of 41 files and 380 rules, for 17 family names in 18 languages; `sysfont.Match` over `Preferred` picks what `fc-match` picks for sans-serif, serif and monospace there. The settings portal and KDE reading are tested against a fake portal on a private bus and sample files, not a real GNOME or KDE session. Fuzzed. |
+| `text/highlight/grammars`, `text/highlight/themes` | Every bundled grammar tokenizes a sample line to the scope it must contain (the vscode-textmate comparison is in the `text/highlight` row); every theme loads, by name and title, and styles a keyword differently from plain text; very deep nesting is bounded. |
+| `text/hyphen/patterns` | All 77 bundled languages open; language tag matching; known hyphenations (en-US, en-GB, de, fr; nb is only opened). The engine is checked against libhyphen in the `text/hyphen` row. |
+| `text/intern`, `unicode/width` | Unit tests. `text/intern`: the table and concurrent use. `unicode/width`: runes, emoji properties, clusters and strings as listed cases, fuzzed; the widths were not compared with another implementation. |
+| `sys/portal`, `sys/memfd` | `sys/portal` against a fake portal on a private `dbus-daemon` (settings, file chooser, OpenURI, Inhibit, unavailable; skipped without dbus-daemon), not against xdg-desktop-portal itself. `sys/memfd`: create, share and resize on Linux. |
+| `sys/ffi`, `sys/objc` | Live calls (integers, floats, struct returns, stack arguments, error paths, stub layout and use as a method, Objective-C basics and a no-op block) that run only on macOS; the `sys/ffi` ones were run on macOS 27 on arm64, and the `sys/objc` ones have not yet been run on a Mac. Neither runs in this Linux environment. |
+| `font/outlinetext` | Recognition of text laid out from the bundled font (rotated, symbols, touching pairs), the context deadline, 1,000 squares read as nothing in milliseconds (`BenchmarkSquares1000`), the scorer against the v0.3.1 reference code, fuzzed. 2,000 random filled polygons read as at most 150 runs (`TestJunkShapes`; about 1,100 with the shape checks off), and short wiring labels (L1, CR4, #14...) read at 0° and 90° in Liberation Sans and, when installed, FreeSans (`TestShortLabels`). Text drawn in FreeSans, FreeSans Bold and DejaVu Sans gives at least as many exact lines and right characters with the fill prefilter, and with the hole and solidity checks, as without them (`OUTLINETEXT_CROSSFONT=1`; counts only, not each reading or size). Measured on one plotted wiring diagram against its AutoCAD drawing (see the package doc). Experimental. |
+| `math/geom` | Predicates against exact `big.Rat` evaluation on random, nearly collinear and nearly cocircular input from subnormal to near-overflow scales (and fuzzed); segment intersection kinds against an exact brute-force test (fuzzed); winding numbers against a ray-casting oracle on grid polygons; hull, simplification, Bézier and arc bounds, flattening, length, nearest point and line intersection against dense sampling and closed forms; arc transforms and SVG and bulge round trips; the R-tree against brute-force search under random inserts, deletes and bulk loads, with its invariants checked (fuzzed). Not yet compared with Shewchuk's predicates.c, Clipper2 or a CAD kernel. |
+| `cad/dxf`, `cad/cleanup`, `cad/drawing` | Unit tests (DXF round trip, write errors, read limits, text; MergeCollinear, arc fitting, ring union; the ACI palette and lineweights); fuzzed DXF reading. Written DXF files are audited with `ezdxf` only when `DXF_EZDXF=1`. Experimental packages. |
+| `cad/dwg` | Bit codes, CRCs and checksums against the ODA spec's worked examples and R14 dumps; every written file is parsed by a strict form of `Read`, written from the spec by the writer's author (sentinels, section CRCs, object map, each object's size, end bit and CRC, every handle reference) and read back to the drawing; round trips, limits (300,000 entities, long strings, NaN and Inf rejected), fuzzed write-read round trips; `Read` against cad/dxf's reader on the same drawings, every truncation and single-byte change of a file, limits, and two fuzz targets (raw bytes, and changed objects with fixed CRCs). `DWG_CALIBRATE=dir` writes the files for the AutoCAD check of the values the spec leaves open (PROVENANCE.md). Experimental. |
+| `media` | The package example only; formats are in the `media/matroska`, `media/mp4` and `media/ogg` rows. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli and zstd (decoding, with and without a window limit, and encoder round trips), zstd dictionaries,
+seekable xz and zstd, deflate64, lz4, snappy, lzma (and its encoder), xz,
+bzip2 (round trip), ppmd (decoding and round trip), 7z, webp,
+intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
+regex, textenc, norm, segment, linebreak, bidi, intl/collate (rules and
+comparison order), sse, html (parse, serialize, fragments), css (parse and serialize round trip), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files) and the kv file format.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd 18.0.0   # downloads UCD 18.0.0 from a pinned unicodetools commit
+cd unicode/norm && go run gen.go -ucd /tmp/ucd -version 18.0.0
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+CLDR data for the `intl` packages comes from the cldr-json release:
+
+```
+internal/cldr/fetch.sh /tmp/cldr        # CLDR 48.2 JSON, metaZones.xml, ICU zoneinfo64
+cd intl/number && go run gen.go -cldr /tmp/cldr
+```
+
+Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
+`intl/*/testdata` regenerate the reference corpora (`node node_datetime.js`).
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=arm64 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Fixes go on a branch
+  off `main` (the 2.0.x line), 2.1 work on a branch off `v2.1`; see
+  HANDOFF.md section 3.
+
+## Support and security
+
+- [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
 
 ## License
 

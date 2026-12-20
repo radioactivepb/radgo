@@ -36,7 +36,13 @@ err = db.View(func(tx *kv.Tx) error {
 
 The file is an array of pages (4096 bytes by default). Buckets are copy\-on\-write B\+trees: a write never changes a page that a committed version of the database uses, it writes new pages and, at commit, switches to them by writing one of two meta pages. Each meta page and each other page carries a CRC\-32C, so a torn or lost write is detected. A commit writes the new pages, syncs the file, writes the meta page (the one the previous commit did not use), and syncs again. A crash at any point leaves the previous meta page, and with it the previous version of the database, intact; the newer meta page wins only if it is complete and its checksum is right. If the meta page write or the sync after it fails, the commit may or may not be on disk, so the DB refuses further writes until it is closed and opened again (see Tx.Commit).
 
-Pages freed by a commit are reused after no read transaction can still see them, and the list of free pages is itself kept in the file. A read transaction that stays open for long keeps old pages from being reused, so the file grows while it is.
+Pages freed by a commit are reused after no read transaction can still see them, and the list of free pages is itself kept in the file. A read transaction that stays open for long keeps old pages from being reused, so the file grows while it is. The file never shrinks; Stats reports its free pages and DB.CompactTo writes a copy without them.
+
+### Ids, backups and compaction
+
+Bucket.NextSequence hands out auto\-increment ids, kept with the bucket. Tx.WriteTo writes the snapshot a transaction sees as a database file to any io.Writer, and DB.Backup writes one to a file, while writes go on. DB.CompactTo writes a copy with the same contents and no free pages; swap it in after Close. Backup and CompactTo write through a temporary file that is synced and renamed into place, so a crash never leaves a partial copy under the target name.
+
+A bucket that has used NextSequence is stored in a form kv before 2.0.1 does not read: such a file opens there and its other buckets work, but opening that bucket reports a CorruptError, DeleteBucket on it fails, and DB.Check fails for the whole file. Files whose buckets never used it are unchanged.
 
 The file is locked (flock on Unix, LockFileEx on Windows): one process may open it for writing, or several for reading (ReadOnly); Open fails at once with ErrLocked otherwise, and also when the same process already has it open. On js/wasm, wasip1, plan9, Solaris (but not illumos) and AIX the file is not locked, so the caller must make sure only one process opens it for writing.
 
@@ -132,8 +138,10 @@ carol
   - [func (b \*Bucket) Cursor() \*Cursor](<#Bucket.Cursor>)
   - [func (b \*Bucket) Delete(key []byte) error](<#Bucket.Delete>)
   - [func (b \*Bucket) Get(key []byte) ([]byte, bool, error)](<#Bucket.Get>)
+  - [func (b \*Bucket) NextSequence() (uint64, error)](<#Bucket.NextSequence>)
   - [func (b \*Bucket) Put(key, value []byte) error](<#Bucket.Put>)
   - [func (b \*Bucket) Scan(start, end []byte) iter.Seq2[[2][]byte, error]](<#Bucket.Scan>)
+  - [func (b \*Bucket) Sequence() uint64](<#Bucket.Sequence>)
 - [type CorruptError](<#CorruptError>)
   - [func (e \*CorruptError) Error() string](<#CorruptError.Error>)
 - [type Cursor](<#Cursor>)
@@ -144,12 +152,16 @@ carol
   - [func (c \*Cursor) Seek(key []byte) ([]byte, []byte, bool, error)](<#Cursor.Seek>)
 - [type DB](<#DB>)
   - [func Open(path string, o \*Options) (\*DB, error)](<#Open>)
+  - [func (db \*DB) Backup(path string) error](<#DB.Backup>)
   - [func (db \*DB) Begin(writable bool) (\*Tx, error)](<#DB.Begin>)
   - [func (db \*DB) Check() error](<#DB.Check>)
   - [func (db \*DB) Close() error](<#DB.Close>)
+  - [func (db \*DB) CompactTo(path string) error](<#DB.CompactTo>)
+  - [func (db \*DB) Stats() Stats](<#DB.Stats>)
   - [func (db \*DB) Update(fn func(\*Tx) error) (err error)](<#DB.Update>)
   - [func (db \*DB) View(fn func(\*Tx) error) error](<#DB.View>)
 - [type Options](<#Options>)
+- [type Stats](<#Stats>)
 - [type Tx](<#Tx>)
   - [func (tx \*Tx) Bucket(name string) (\*Bucket, error)](<#Tx.Bucket>)
   - [func (tx \*Tx) Buckets() ([]string, error)](<#Tx.Buckets>)
@@ -159,7 +171,9 @@ carol
   - [func (tx \*Tx) DeleteBucket(name string) error](<#Tx.DeleteBucket>)
   - [func (tx \*Tx) ID() uint64](<#Tx.ID>)
   - [func (tx \*Tx) Rollback() error](<#Tx.Rollback>)
+  - [func (tx \*Tx) Size() int64](<#Tx.Size>)
   - [func (tx \*Tx) Writable() bool](<#Tx.Writable>)
+  - [func (tx \*Tx) WriteTo(w io.Writer) (int64, error)](<#Tx.WriteTo>)
 
 
 ## Variables
@@ -222,6 +236,72 @@ func (b *Bucket) Get(key []byte) ([]byte, bool, error)
 
 Get returns a copy of the value for key.
 
+<a name="Bucket.NextSequence"></a>
+### func (\*Bucket) NextSequence
+
+```go
+func (b *Bucket) NextSequence() (uint64, error)
+```
+
+NextSequence returns the bucket's next sequence number: 1 the first time, then 2, 3 and so on, for use as an auto\-increment id. It needs a write transaction; the number is kept with the bucket when the transaction commits, so a rolled\-back transaction gives its numbers out again. Deleting the bucket resets the sequence.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/storage/kv"
+)
+
+func main() {
+	dir, _ := os.MkdirTemp("", "kv")
+	defer os.RemoveAll(dir)
+	db, err := kv.Open(filepath.Join(dir, "app.db"), nil)
+	if err != nil {
+		panic(err)
+	}
+	defer db.Close()
+
+	for _, title := range []string{"Pilot", "Second episode"} {
+		err := db.Update(func(tx *kv.Tx) error {
+			b, err := tx.CreateBucketIfNotExists("episodes")
+			if err != nil {
+				return err
+			}
+			id, err := b.NextSequence()
+			if err != nil {
+				return err
+			}
+			// Zero-padded ids sort in the order they were made.
+			key := fmt.Sprintf("%010d", id)
+			fmt.Println(key, title)
+			return b.Put([]byte(key), []byte(title))
+		})
+		if err != nil {
+			panic(err)
+		}
+	}
+}
+```
+
+#### Output
+
+```
+0000000001 Pilot
+0000000002 Second episode
+```
+
+</p>
+</details>
+
 <a name="Bucket.Put"></a>
 ### func (\*Bucket) Put
 
@@ -239,6 +319,15 @@ func (b *Bucket) Scan(start, end []byte) iter.Seq2[[2][]byte, error]
 ```
 
 Scan iterates over the keys from start (inclusive) to end (exclusive); a nil bound is open. The key and value are copies.
+
+<a name="Bucket.Sequence"></a>
+### func (\*Bucket) Sequence
+
+```go
+func (b *Bucket) Sequence() uint64
+```
+
+Sequence returns the last number NextSequence returned for the bucket, or 0 if it was never called.
 
 <a name="CorruptError"></a>
 ## type CorruptError
@@ -377,6 +466,15 @@ true
 </p>
 </details>
 
+<a name="DB.Backup"></a>
+### func (\*DB) Backup
+
+```go
+func (db *DB) Backup(path string) error
+```
+
+Backup writes a consistent copy of the database to the file at path, replacing it if it exists, while other transactions go on. It runs in a read transaction (see Tx.WriteTo), writes to a temporary file in the same directory, syncs it and renames it over path, so a crash leaves either the old file at path or the complete copy, never part of one. The copy is synced even when the DB was opened with NoSync. The file is created with mode 0600, as Open creates a database; an existing file at path is replaced, not rewritten, so its mode is not kept.
+
 <a name="DB.Begin"></a>
 ### func (\*DB) Begin
 
@@ -403,6 +501,116 @@ func (db *DB) Close() error
 ```
 
 Close waits for an open write transaction to end, then closes the file. It does not wait for read transactions. After Close, every call on the DB or on its transactions, buckets and cursors that reads or changes data returns ErrClosed (Rollback too, though it still ends the transaction), as does a second Close. A read running in another goroutine when Close is called either completes normally or returns ErrClosed.
+
+<a name="DB.CompactTo"></a>
+### func (\*DB) CompactTo
+
+```go
+func (db *DB) CompactTo(path string) error
+```
+
+CompactTo writes a compacted copy of the database to the file at path, replacing it if it exists: the same buckets, keys, values and bucket sequences in a new file with no free pages and with full tree pages, so it is no bigger, and after many deletes much smaller, than the database. Like Backup it runs in a read transaction, so writes go on but are not in the copy, and it writes through a temporary file renamed over path.
+
+The database file never shrinks on its own. To reclaim its free space, stop writing, call CompactTo, Close the DB, rename the copy over the database file and Open it again.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radlib-go/v2/storage/kv"
+)
+
+func main() {
+	dir, _ := os.MkdirTemp("", "kv")
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "app.db")
+	db, err := kv.Open(path, nil)
+	if err != nil {
+		panic(err)
+	}
+	// Fill a bucket, then delete most of it.
+	err = db.Update(func(tx *kv.Tx) error {
+		b, err := tx.CreateBucket("photos")
+		if err != nil {
+			return err
+		}
+		for i := range 5000 {
+			if err := b.Put(fmt.Appendf(nil, "photo%05d", i), make([]byte, 100)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	err = db.Update(func(tx *kv.Tx) error {
+		b, err := tx.Bucket("photos")
+		if err != nil {
+			return err
+		}
+		for i := 100; i < 5000; i++ {
+			if err := b.Delete(fmt.Appendf(nil, "photo%05d", i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	before := db.Stats()
+
+	// Back up the database as it is, then write a compacted copy, close
+	// the database and put the copy in its place.
+	if err := db.Backup(filepath.Join(dir, "app-backup.db")); err != nil {
+		panic(err)
+	}
+	if err := db.CompactTo(path + ".compact"); err != nil {
+		panic(err)
+	}
+	if err := db.Close(); err != nil {
+		panic(err)
+	}
+	if err := os.Rename(path+".compact", path); err != nil {
+		panic(err)
+	}
+	db, err = kv.Open(path, nil)
+	if err != nil {
+		panic(err)
+	}
+	defer db.Close()
+	after := db.Stats()
+	fmt.Println(after.Size < before.Size/10, after.FreePages)
+}
+```
+
+#### Output
+
+```
+true 0
+```
+
+</p>
+</details>
+
+<a name="DB.Stats"></a>
+### func (\*DB) Stats
+
+```go
+func (db *DB) Stats() Stats
+```
+
+Stats returns the database's page counts. It reads only memory and does not wait for a write transaction. The file does not shrink when pages are freed: (FreePages\+PendingPages\+FreeListPages)\*PageSize bytes are free space that new data reuses and that CompactTo leaves out.
 
 <a name="DB.Update"></a>
 ### func (\*DB) Update
@@ -439,6 +647,33 @@ type Options struct {
     NoSync bool
     // CachePages is the number of decoded pages kept in memory (default 1024).
     CachePages int
+}
+```
+
+<a name="Stats"></a>
+## type Stats
+
+Stats describes the database file and its free space.
+
+```go
+type Stats struct {
+    // PageSize is the size of a page in bytes.
+    PageSize int
+    // Pages is the number of pages the database uses, its two meta pages
+    // included; Size is the same in bytes.
+    Pages uint64
+    Size  int64
+    // FreePages are pages the next write transaction can reuse.
+    FreePages uint64
+    // PendingPages are pages freed by commits but still seen by an open read
+    // transaction; they become free when it ends.
+    PendingPages uint64
+    // FreeListPages are the pages that hold the list of free pages.
+    FreeListPages uint64
+    // TxID is the number of the last committed transaction.
+    TxID uint64
+    // ReadTxs is the number of open read transactions.
+    ReadTxs int
 }
 ```
 
@@ -525,6 +760,15 @@ func (tx *Tx) Rollback() error
 
 Rollback ends the transaction, discarding its changes. It returns ErrClosed if the transaction has already ended or the DB is closed (the transaction ends either way).
 
+<a name="Tx.Size"></a>
+### func (\*Tx) Size
+
+```go
+func (tx *Tx) Size() int64
+```
+
+Size returns the size in bytes of the database as the transaction sees it: the number of bytes WriteTo writes.
+
 <a name="Tx.Writable"></a>
 ### func (\*Tx) Writable
 
@@ -533,5 +777,14 @@ func (tx *Tx) Writable() bool
 ```
 
 Writable reports whether the transaction can modify the database.
+
+<a name="Tx.WriteTo"></a>
+### func (\*Tx) WriteTo
+
+```go
+func (tx *Tx) WriteTo(w io.Writer) (int64, error)
+```
+
+WriteTo writes a copy of the database as the transaction sees it to w: a complete database file of Size bytes that Open accepts. Other transactions, writes included, go on while it runs. Pages that are free in the transaction's snapshot are written as zeros, so deleted data is not copied; every other page is checked against its checksum and a damaged one stops the copy with a CorruptError. In a write transaction it writes the database as it was when the transaction began, without the transaction's own changes.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

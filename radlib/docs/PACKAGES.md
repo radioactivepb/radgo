@@ -5,8 +5,13 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | Package | Summary |
 |---|---|
 | [`app/build`](../app/build) | replaces a Makefile with an ordinary Go program. |
+| [`app/crash`](../app/crash) | keeps what a desktop program printed when it crashed and hands it back as a Report on the next start, so a GUI program that panics no longer just disappears. |
+| [`app/cron`](../app/cron) | parses cron schedules and runs jobs on them: the background work of services and desktop apps, such as nightly backups, hourly syncs, cleanups, reminders and scheduled downloads. |
 | [`app/instance`](../app/instance) | keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy. |
+| [`app/logging`](../app/logging) | gives log/slog two things it lacks: a log file that rotates itself, and a readable, coloured handler for terminals. |
 | [`app/pack`](../app/pack) | builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. |
+| [`app/settings`](../app/settings) | keeps an application's settings in a Go struct and in a TOML file in the user's configuration folder: typed, layered, saved safely, and kept in step with the file when it changes outside the program. |
+| [`app/undo`](../app/undo) | keeps an undo and redo history for an app's documents: the Edit menu's Undo and Redo for a drawing, an image, a file manager's moves and renames, a settings page or any table or tree editor. |
 | [`app/update`](../app/update) | keeps a desktop program up to date from a signed release manifest: it checks for a newer version, downloads it (or a small binary patch against the installed version), verifies it, and swaps it in atomically. |
 | [`archive/extract`](../archive/extract) | unpacks archives into a directory safely: ZIP (with the methods and encryption of archive/zipx), 7z, tar, and tar or single files compressed with gzip, bzip2, xz, Zstandard or LZ4. |
 | [`archive/sevenzip`](../archive/sevenzip) | reads and writes 7z archives. |
@@ -33,6 +38,9 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`compress/snappy`](../compress/snappy) | implements Google's Snappy compression: the block format and the framing format (https://github.com/google/snappy), compatible with the reference library and with python-snappy. |
 | [`compress/xz`](../compress/xz) | reads and writes the .xz file format (https://tukaani.org/xz/xz-file-format.txt): LZMA2 compression with optional BCJ and Delta filters, CRC32, CRC64 or SHA-256 integrity checks, multiple blocks and concatenated streams. |
 | [`compress/zstd`](../compress/zstd) | implements a Zstandard encoder and decoder (RFC 8878), including dictionaries, the seekable format and the dictionary-compressed HTTP coding (dcz), using only the Go standard library. |
+| [`crypto/age`](../crypto/age) | encrypts and decrypts files in the age v1 format (C2SP age, https://age-encryption.org/v1), readable and writable by the age and rage tools: to X25519 public keys ("age1...") or with a passphrase (scrypt), in binary or ASCII-armored form. |
+| [`crypto/argon2`](../crypto/argon2) | implements the Argon2 memory-hard password hash and key derivation function, version 1.3 (RFC 9106), and its PHC string format for storing password hashes. |
+| [`crypto/bcrypt`](../crypto/bcrypt) | implements the bcrypt password hash of Provos and Mazieres ("A Future-Adaptable Password Scheme", USENIX 1999), as in OpenBSD. |
 | [`crypto/blake2b`](../crypto/blake2b) | implements the BLAKE2b hash (RFC 7693), with optional keying (as a MAC) and any digest size from 1 to 64 bytes. |
 | [`crypto/chacha20poly1305`](../crypto/chacha20poly1305) | implements the ChaCha20 stream cipher and the ChaCha20-Poly1305 AEAD (RFC 8439) using only the Go standard library. |
 | [`crypto/cose`](../crypto/cose) | implements the parts of CBOR Object Signing and Encryption (RFC 9052, RFC 9053) that apps meet most: COSE_Key public keys (as WebAuthn, passkeys and CWTs carry them) and COSE_Sign1 signed messages. |
@@ -44,20 +52,24 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`crypto/scrypt`](../crypto/scrypt) | implements the scrypt key derivation function (RFC 7914). |
 | [`doc/docx`](../doc/docx) | reads and writes Word documents (.docx, Office Open XML WordprocessingML) and converts them to and from Markdown. |
 | [`doc/epub`](../doc/epub) | reads and writes EPUB e-books (EPUB 2 and 3). |
-| [`doc/markdown`](../doc/markdown) | parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML. |
+| [`doc/markdown`](../doc/markdown) | parses CommonMark and GitHub Flavored Markdown into a syntax tree and renders it as HTML; converts HTML to Markdown (FromHTML). |
 | [`doc/odf`](../doc/odf) | reads OpenDocument text documents and spreadsheets (.odt, .ods, their templates, and the flat XML .fodt and .fods), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office. |
 | [`doc/pdf`](../doc/pdf) | reads and writes PDF files. |
 | [`doc/rtf`](../doc/rtf) | reads Rich Text Format documents (.rtf), as written by Word, WordPad, LibreOffice, TextEdit and many other programs, into the doc/docx document model. |
 | [`doc/xlsx`](../doc/xlsx) | reads and writes Excel workbooks (.xlsx, Office Open XML SpreadsheetML). |
 | [`encoding/cbor`](../encoding/cbor) | implements CBOR, the Concise Binary Object Representation (RFC 8949), with the same Marshal/Unmarshal shape as encoding/json. |
 | [`encoding/desktopentry`](../encoding/desktopentry) | reads and writes freedesktop.org desktop entry files: the .desktop files that put programs in application menus, register URL schemes and file types, and start programs at login, and files in the same format such as mimeapps.list. |
+| [`encoding/feed`](../encoding/feed) | reads web feeds — RSS 0.9x and 2.0, RSS 1.0 (RDF), Atom 1.0 and JSON Feed 1.0 and 1.1 — into one Feed and Item model, with the podcast extensions apps need, and reads and writes OPML 2.0 subscription lists. |
 | [`encoding/ics`](../encoding/ics) | reads and writes iCalendar files (RFC 5545), the .ics format of calendar invitations, exports and subscriptions. |
 | [`encoding/ini`](../encoding/ini) | reads and writes INI files. |
+| [`encoding/jsonc`](../encoding/jsonc) | reads JSON with comments and trailing commas (JSONC), the dialect of VS Code settings, tsconfig.json, devcontainer.json and many other configuration files that people edit by hand. |
+| [`encoding/msgpack`](../encoding/msgpack) | reads and writes MessagePack, the compact binary serialization format specified at https://github.com/msgpack/msgpack/blob/master/spec.md (all formats, extension types and the timestamp extension). |
 | [`encoding/plist`](../encoding/plist) | reads and writes Apple property lists in the XML and binary (bplist00) formats: Info.plist files in app bundles, launchd job definitions, and preference files. |
 | [`encoding/sqlite`](../encoding/sqlite) | reads SQLite database files without SQLite. |
 | [`encoding/terminfo`](../encoding/terminfo) | reads compiled terminfo entries, the files that ncurses' tic writes and that programs look up by $TERM (term(5), "Storage format"): both the classic format with 16-bit numbers (magic 0432) and the format with 32-bit numbers that ncurses 6.1 and later write when a number does not fit in 16 bits (magic 01036), each with the extended section of user-defined capabilities that tic -x adds. |
 | [`encoding/toml`](../encoding/toml) | reads and writes TOML 1.1 and 1.0 documents. |
 | [`encoding/urilist`](../encoding/urilist) | reads and writes text/uri-list (RFC 2483, section 5), the format of dragged and copied files on Linux desktops, together with the clipboard formats file managers use to tell "cut" from "copy". |
+| [`encoding/uuid`](../encoding/uuid) | generates, parses and formats UUIDs (RFC 9562): random version 4, time-ordered version 7 and name-based version 5 (SHA-1). |
 | [`encoding/vcard`](../encoding/vcard) | reads and writes vCard contact files: versions 2.1 (the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP), 3.0 (RFC 2425 and RFC 2426) and 4.0 (RFC 6350). |
 | [`encoding/yaml`](../encoding/yaml) | reads and writes YAML 1.2. |
 | [`font/color`](../font/color) | reads the colour glyph tables of OpenType fonts: COLR (versions 0 and 1) with its CPAL palettes, CBDT/CBLC colour bitmaps and Apple's sbix bitmaps. |
@@ -70,18 +82,22 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`image/anim`](../image/anim) | holds the animation model shared by the animated image decoders (image/gifanim, image/apng, image/webp) and a compositor that turns a sequence of frames into full canvases. |
 | [`image/apng`](../image/apng) | decodes animated PNG (APNG) files on top of the standard library's image/png, which only returns the default image. |
 | [`image/avif`](../image/avif) | decodes AVIF images: still images (including grids, alpha, premultiplied alpha and the clap/irot/imir transforms) and image sequences (animated AVIF), with ICC, EXIF and XMP metadata. |
+| [`image/bmp`](../image/bmp) | decodes and encodes Windows and OS/2 bitmap files (BMP) and headerless device-independent bitmaps (DIBs, as found inside ICO and CUR files and on the Windows clipboard as CF_DIB and CF_DIBV5), the way Chromium and Firefox display them. |
 | [`image/colorspace`](../image/colorspace) | converts sRGB colours to and from the cylindrical and perceptual models colour pickers and CSS use (HSV, HSL, HWB, OKLab, OKLCH, CIE Lab and LCH), and parses and formats CSS colours (CSS Color Module Level 4: hex, named colours, rgb(), hsl(), hwb(), lab(), lch(), oklab(), oklch()). |
 | [`image/docscan`](../image/docscan) | turns a photo or scan of a paper document into a clean, flat, upright grayscale image and a black-and-white ink image, ready for vectorizing or text recognition. |
 | [`image/exif`](../image/exif) | reads EXIF metadata (the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the Orientation tag to an image, as browsers do for image-orientation: from-image. |
 | [`image/gfx`](../image/gfx) | is a CPU rasterizer that draws into a 32-bit framebuffer. |
 | [`image/gifanim`](../image/gifanim) | decodes animated GIFs into the shared animation model (image/anim) with the leniency browsers show. |
 | [`image/icc`](../image/icc) | reads ICC colour profiles (versions 2 and 4) and converts colours between them. |
+| [`image/ico`](../image/ico) | decodes and encodes Windows icon (ICO) and cursor (CUR) files: the directory, entries stored as BMP (DIB with AND mask) or PNG, cursor hot spots, and the choice of entry for a size and device pixel ratio. |
+| [`image/imghash`](../image/imghash) | computes small fingerprints of images: perceptual hashes for finding near-duplicates, BlurHash strings for compact placeholders, and dominant colours for palettes and accent colours. |
 | [`image/iptc`](../image/iptc) | reads and writes IPTC-IIM metadata, the record format news agencies defined and Photoshop embeds in JPEG and TIFF files: titles, captions, keywords, bylines, copyright notices and locations. |
 | [`image/jpegmeta`](../image/jpegmeta) | reads the metadata of a JPEG file that the standard library's image/jpeg does not expose: the frame type (baseline, progressive, arithmetic), the embedded ICC profile (reassembled from its APP2 chunks), EXIF and XMP (APP1), the EXIF orientation, JFIF density and the Adobe APP14 color transform. |
 | [`image/meta`](../image/meta) | finds the metadata in image files and reads it as one summary: title, description, keywords, creators, copyright, rating, capture time, GPS position, camera and exposure, merged from EXIF, XMP and IPTC the way the Metadata Working Group recommends. |
 | [`image/qr`](../image/qr) | encodes and decodes QR codes (ISO/IEC 18004, Model 2, versions 1 to 40). |
 | [`image/sixel`](../image/sixel) | decodes DEC sixel graphics, the bitmap format terminals such as xterm, foot, WezTerm and the VT340 accept inside a DCS string. |
 | [`image/svg`](../image/svg) | parses SVG images and renders them with image/gfx. |
+| [`image/tiff`](../image/tiff) | reads and writes TIFF images (TIFF 6.0 baseline plus the common extensions): every page of a file, strips and tiles, the usual compressions, and 1- to 16-bit samples. |
 | [`image/vectorize`](../image/vectorize) | turns black-and-white line drawings into geometry: straight lines, circular arcs, full circles and filled dots, each one a single shape rather than a staircase of short segments. |
 | [`image/webp`](../image/webp) | decodes WebP images: lossy (VP8), lossless (VP8L), alpha (ALPH), animation (ANIM/ANMF) and the ICC, EXIF and XMP metadata chunks. |
 | [`image/xcursor`](../image/xcursor) | reads XCursor files, the cursor format of X11 and Wayland cursor themes, and finds cursors in installed themes the way libXcursor does. |
@@ -95,17 +111,21 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`intl/message`](../intl/message) | formats ICU MessageFormat (version 1) patterns and keeps catalogs of translated messages. |
 | [`intl/number`](../intl/number) | formats numbers for a locale as ECMA-402 Intl.NumberFormat does, from CLDR 48.2 data: decimal, percent, currency and unit styles; standard, scientific, engineering and compact notation; every rounding and sign option; and formatToParts. |
 | [`intl/plural`](../intl/plural) | selects CLDR plural categories (UTS #35 Part 3 "Language Plural Rules"), cardinal and ordinal, from a number's decimal form, and resolves plural ranges. |
+| [`intl/po`](../intl/po) | reads and writes GNU gettext catalogs: PO files, the text format translators and platforms such as Weblate work in, and the compiled MO files, and loads them into intl/message catalogs. |
 | [`intl/reltime`](../intl/reltime) | formats relative times for a locale as ECMA-402 Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR 48.2 dateFields. |
+| [`math/geom`](../math/geom) | is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in-circle predicates, segment and curve intersection, point-in-polygon, area and centroid, convex hull, simplification, flattening) and an R-tree spatial index for hit testing and culling over many shapes. |
 | [`media`](../media) | holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
+| [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
 | [`net/altsvc`](../net/altsvc) | parses the Alt-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2. |
 | [`net/bloburl`](../net/bloburl) | is a blob URL store (W3C File API 8): it mints "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them. |
 | [`net/cookiejar`](../net/cookiejar) | is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set-Cookie parsing, the storage model with Secure/__Secure-/__Host- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk. |
 | [`net/dataurl`](../net/dataurl) | decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving-base64 (the Infra Standard's base64 used by data: URLs and atob). |
 | [`net/dnsmsg`](../net/dnsmsg) | builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484). |
 | [`net/doh`](../net/doh) | is a DNS-over-HTTPS stub resolver (RFC 8484). |
+| [`net/download`](../net/download) | fetches a URL into a local file over net/http, so that an interrupted download resumes where it stopped, a damaged one is never published, and the user sees how far it got. |
 | [`net/dtls`](../net/dtls) | implements DTLS 1.2 (RFC 6347) clients and servers on the standard library's cryptography, with the extensions WebRTC needs: use_srtp (RFC 5764) with keying material export (RFC 5705), extended master secret (RFC 7627, required by default), ALPN and mutual certificate authentication. |
 | [`net/ftp`](../net/ftp) | is an FTP and FTPS client (RFC 959, RFC 2228 and RFC 4217 for TLS, RFC 2428 for EPSV and EPRT, RFC 3659 for SIZE, MDTM and REST). |
 | [`net/hpack`](../net/hpack) | implements HPACK header compression for HTTP/2 (RFC 7541), plus the prefixed-integer and Huffman primitives that QPACK (RFC 9204) shares with it. |
@@ -113,7 +133,8 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/httpcache`](../net/httpcache) | is a private HTTP cache (RFC 9111) as an http.RoundTripper. |
 | [`net/ice`](../net/ice) | implements Interactive Connectivity Establishment (RFC 8445) for UDP, with trickle ICE (RFC 8838), mDNS host candidates (draft-ietf-mmusic-mdns-ice-candidates) and consent freshness (RFC 7675). |
 | [`net/idna`](../net/idna) | implements Unicode IDNA Compatibility Processing (UTS #46): conversion of internationalized domain names to and from their ASCII (Punycode) form. |
-| [`net/mdns`](../net/mdns) | implements the address part of Multicast DNS (RFC 6762): a Responder that answers A and AAAA queries for names it owns, and Resolve, which looks a ".local" name up on the local link. |
+| [`net/jsonrpc`](../net/jsonrpc) | implements JSON-RPC 2.0 (https://www.jsonrpc.org/specification) over any byte stream: a pipe to a child process, a Unix socket, a TCP connection or a net.Conn from a plugin host. |
+| [`net/mdns`](../net/mdns) | implements Multicast DNS (RFC 6762) and DNS-based service discovery (DNS-SD, RFC 6763) on top of it. |
 | [`net/mimesniff`](../net/mimesniff) | implements the WHATWG MIME Sniffing Standard: parsing and serializing MIME types, and determining the computed MIME type of a resource from its supplied Content-Type and its first bytes. |
 | [`net/netrc`](../net/netrc) | finds login credentials in .netrc files, the format of ftp(1), curl, wget and Git's credential helpers. |
 | [`net/ntlm`](../net/ntlm) | builds NTLM authentication messages (MS-NLMP): the NEGOTIATE message, and the AUTHENTICATE message in reply to a server CHALLENGE, using NTLMv2 when the server negotiates extended session security (as curl does) and NTLMv1 otherwise. |
@@ -121,58 +142,81 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/punycode`](../net/punycode) | implements Punycode (RFC 3492), the encoding used for internationalized domain name labels. |
 | [`net/qpack`](../net/qpack) | encodes and decodes HTTP/3 field sections (RFC 9204) using only the static table. |
 | [`net/quic`](../net/quic) | is a QUIC version 1 client (RFC 9000, 9001, 9002) built on the standard library's crypto/tls QUIC support. |
+| [`net/retry`](../net/retry) | retries failing operations with exponential backoff and limits the rate of requests or bytes with a token bucket. |
 | [`net/rtcp`](../net/rtcp) | implements the RTP Control Protocol (RFC 3550) and the feedback messages real-time media uses: sender and receiver reports, SDES, BYE, generic NACK (RFC 4585), PLI and FIR (RFC 5104), REMB and transport-wide congestion control feedback (draft-holmer-rmcat-transport-wide-cc-extensions). |
 | [`net/rtp`](../net/rtp) | implements RTP packets (RFC 3550) with header extensions (RFC 8285), payload formats for Opus (RFC 7587), VP8 (RFC 7741) and H.264 (RFC 6184), retransmission packets (RFC 4588), and the receive side helpers real-time media needs: sequence number unwrapping, a jitter buffer and a sample builder that turns packets back into frames. |
 | [`net/sftp`](../net/sftp) | is an SFTP version 3 client (draft-ietf-secsh-filexfer-02), the version OpenSSH implements, over any byte stream such as an SSH "sftp" subsystem channel. |
-| [`net/socks`](../net/socks) | is a SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer. |
+| [`net/socks`](../net/socks) | is a SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer, and a SOCKS5 server (Server) for CONNECT without authentication, such as a dynamic SSH forward. |
 | [`net/srtp`](../net/srtp) | implements the Secure Real-time Transport Protocol (RFC 3711) and its AES-GCM mode (RFC 7714) for RTP and RTCP: the AES_CM_128_HMAC_SHA1_80, AES_CM_128_HMAC_SHA1_32, AEAD_AES_128_GCM and AEAD_AES_256_GCM protection profiles used by WebRTC. |
 | [`net/sse`](../net/sse) | implements Server-Sent Events: the text/event-stream format and the EventSource processing model from the WHATWG HTML Standard (section 9.2). |
 | [`net/ssh`](../net/ssh) | is an SSH-2 client (RFC 4251-4254) with the algorithms current OpenSSH servers use, built only on the standard library. |
+| [`net/sysproxy`](../net/sysproxy) | picks the proxy for an HTTP request from the desktop's own proxy settings, for net/http.Transport.Proxy. |
 | [`net/stun`](../net/stun) | encodes and decodes STUN messages (RFC 8489) and provides a small Binding client. |
 | [`net/turn`](../net/turn) | is a TURN client (RFC 8656). |
 | [`net/url`](../net/url) | implements the WHATWG URL Standard: the URL parser, serializer and setters that web browsers use, plus application/x-www-form-urlencoded parsing (see Params). |
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
 | [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
+| [`storage/kv/table`](../storage/kv/table) | stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction. |
+| [`storage/lru`](../storage/lru) | provides generic, bounded, in-memory caches. |
 | [`sys/assoc`](../sys/assoc) | makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers. |
+| [`sys/atomicfile`](../sys/atomicfile) | replaces a file's contents so that a crash, a power cut or a full disk never leaves it empty or half written: readers see either the whole old file or the whole new one. |
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
 | [`sys/dbus`](../sys/dbus) | is a small D-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D-Bus type maps to). |
 | [`sys/dirs`](../sys/dirs) | finds the standard places for an application's files and the user's own folders. |
 | [`sys/ffi`](../sys/ffi) | calls C functions in system libraries from pure Go, without cgo. |
 | [`sys/ffi/dynlink`](../sys/ffi/dynlink) | gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1. |
 | [`sys/fileop`](../sys/fileop) | copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists. |
+| [`sys/flock`](../sys/flock) | takes advisory locks on files, shared between processes: a shared lock for readers, an exclusive lock for one writer. |
 | [`sys/fswatch`](../sys/fswatch) | reports changes to files and directories. |
 | [`sys/hotkey`](../sys/hotkey) | registers global keyboard shortcuts: keys that reach the program even while another program has the keyboard focus, such as a push-to-talk key or a "show the quick-entry window" key. |
+| [`sys/icontheme`](../sys/icontheme) | finds icons by name in the desktop's icon theme, as the freedesktop.org Icon Theme Specification describes: "folder", "text-x-go" or "audio-volume-muted-symbolic" becomes a PNG, SVG or XPM file for a size and scale, from the user's theme, the themes it inherits from, and hicolor. |
 | [`sys/idle`](../sys/idle) | reports how long the user has been away from the keyboard and mouse, and whether the screen is locked: for "away" presence in chat programs, pausing work while nobody watches, or locking a password manager with the screen. |
 | [`sys/keyring`](../sys/keyring) | stores secrets in the desktop's keyring through the freedesktop.org Secret Service API (GNOME Keyring, KWallet, KeePassXC and others), over D-Bus. |
+| [`sys/launcher`](../sys/launcher) | shows a count, a progress bar and an urgent flag on the application's own icon in the dock, task bar or launcher: the unread count of a mail or chat program, or the progress of a download or a long export. |
 | [`sys/memfd`](../sys/memfd) | creates anonymous, memory-backed files with memfd_create and maps them into the process. |
+| [`sys/mimeinfo`](../sys/mimeinfo) | tells what type of file a file is, as the desktop sees it: "text/x-go", "image/png" or "application/vnd.oasis.opendocument.text", with a description to show ("Go source code"), icon names for an icon theme, and the type tree ("application/x-shellscript" is a kind of "text/plain"). |
 | [`sys/mpris`](../sys/mpris) | makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command-line tools such as playerctl. |
 | [`sys/netmon`](../sys/netmon) | tells a program whether the network is up, whether the connection is metered (a phone hotspot, a capped plan), and when that changes, so it can pause syncing offline, avoid large downloads on metered links, and reconnect as soon as the network returns. |
 | [`sys/notify`](../sys/notify) | shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click. |
 | [`sys/objc`](../sys/objc) | calls Objective-C and the macOS frameworks from pure Go, without cgo, on top of sys/ffi. |
-| [`sys/portal`](../sys/portal) | is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, and global shortcuts. |
+| [`sys/portal`](../sys/portal) | is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, showing a file in its folder (OpenDirectory), printing (PreparePrint and Print), and global shortcuts. |
 | [`sys/power`](../sys/power) | reports the battery and power state, keeps the system awake while it matters, and tells a program when the system sleeps and wakes. |
+| [`sys/proc`](../sys/proc) | lists the system's processes (parent, name, executable, command line, user, start time, CPU and memory), reads a process's working directory, and ends a program together with everything it started: gracefully, then by force, through process groups on Linux and macOS and job objects on Windows. |
 | [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
+| [`sys/recent`](../sys/recent) | adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
+| [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
+| [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |
+| [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
+| [`sys/thumbnail`](../sys/thumbnail) | reads and writes the shared desktop thumbnail cache of the freedesktop.org Thumbnail Managing Standard, so a file manager, a photo viewer and a notes app reuse each other's thumbnails instead of making their own, and makes thumbnails of images. |
 | [`sys/trash`](../sys/trash) | moves files and folders to the system's trash (the Trash on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user can restore them, instead of deleting them with os.Remove. |
-| [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops, the menu bar's status items on macOS). |
+| [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |
+| [`sys/volume`](../sys/volume) | lists the mounted file systems (volumes), reports how much space a path has left, mounts, unmounts and ejects removable drives, and tells a program when volumes come and go: for a file manager's sidebar, a downloader that checks for room before it starts, backup and media-import tools, and installers. |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
+| [`text/diff`](../text/diff) | finds the differences between two versions of a text or of any sequence, writes them as a unified diff (the patch format of diff -u and git diff), reads such patches back, and applies them to a text, the way the patch tool does, even when the text has changed a little since the patch was made. |
+| [`text/editorconfig`](../text/editorconfig) | finds the .editorconfig files that apply to a file and returns its EditorConfig settings (https://editorconfig.org): indent style and size, tab width, end of line, charset, trimming of trailing white space, final newline and maximum line length. |
 | [`text/fts`](../text/fts) | is a full-text search index: add documents with named fields, search them with the query syntax people type into search boxes, get results ranked by relevance, and highlight what matched. |
 | [`text/fuzzy`](../text/fuzzy) | finds and ranks the strings that match what a person is typing, the way pickers, command palettes, file finders and address-bar completion do: typing "fbr" finds "FooBar.go" and "src/foo_bar.go", the best matches come first, and the matched characters can be highlighted. |
+| [`text/glob`](../text/glob) | matches file paths against glob patterns such as "src/**/*.go" or "*.{jpg,png}", finds the files in a directory tree that match one, and decides which paths of a tree are ignored by .gitignore files, the way git decides. |
 | [`text/highlight`](../text/highlight) | is a syntax highlighter for TextMate grammars and VS Code colour themes: the same grammars (.tmLanguage.json or XML .tmLanguage) and themes (.json or .tmTheme) that VS Code, Sublime Text, Shiki and GitHub's Linguist use, so any language with a grammar works. |
 | [`text/highlight/grammars`](../text/highlight/grammars) | bundles TextMate grammars for common languages, ready to use with text/highlight: Markdown, Go, JSON, JavaScript, JSX, TypeScript, TSX, Python, Rust, shell, YAML, TOML, HTML, CSS, C and diff. |
 | [`text/highlight/themes`](../text/highlight/themes) | bundles color themes for text/highlight: VS Code's Dark+ and Light+ (its default themes), GitHub Dark and Light, and Solarized Dark and Light. |
 | [`text/hyphen`](../text/hyphen) | finds the places where words may be hyphenated, using Liang's pattern algorithm: the same patterns and results as TeX, and as libhyphen, the hyphenation library of LibreOffice, Firefox and many other programs. |
 | [`text/hyphen/patterns`](../text/hyphen/patterns) | bundles the TeX hyphenation patterns of 77 languages (the hyph-utf8 collection that TeX Live ships), so an application can hyphenate without depending on what dictionaries are installed: |
 | [`text/intern`](../text/intern) | interns strings as small integers. |
+| [`text/linkify`](../text/linkify) | finds the URLs, e-mail addresses and domain names in plain text, so that a chat view, terminal, log viewer or notes app can make them clickable. |
 | [`text/ocr`](../text/ocr) | reads printed text from images. |
 | [`text/regex`](../text/regex) | implements ECMAScript (JavaScript) regular expressions: the RegExp pattern syntax and matching semantics of ECMA-262, including Annex B web-compatibility syntax, named groups (with duplicates in different alternatives), lookbehind, modifiers such as (?i:...), the u and v flags with Unicode 18 property escapes, set operations, \q{} string literals and the emoji properties of strings (\p{RGI_Emoji}). |
+| [`text/semver`](../text/semver) | parses, compares, formats and increments Semantic Versioning 2.0.0 version numbers (https://semver.org/spec/v2.0.0.html) and matches them against npm-style version ranges such as "^1.2.3". |
 | [`text/spell`](../text/spell) | is a spell checker that reads Hunspell dictionaries, the .aff/.dic pairs used by LibreOffice, Firefox, Chromium and most Linux desktops (package hunspell-en and friends install them under /usr/share/hunspell). |
 | [`text/textenc`](../text/textenc) | implements the WHATWG Encoding Standard: every encoding a web browser supports, looked up by label, with streaming decoders and encoders that behave exactly as the standard specifies (including its error handling and index data). |
 | [`text/vt`](../text/vt) | implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, kitty graphics and sixel images, and the kitty keyboard protocol's modes. |
 | [`text/vt/keys`](../text/vt/keys) | turns Linux evdev keycodes into the bytes a terminal sends to the program running in it. |
 | [`unicode/bidi`](../unicode/bidi) | implements the Unicode Bidirectional Algorithm (UAX #9): it resolves embedding levels for mixed left-to-right and right-to-left text and reorders lines for display. |
+| [`unicode/emoji`](../unicode/emoji) | holds the Unicode emoji data an emoji picker, a search box or ":shortcode:" completion needs: every recommended (RGI) emoji in CLDR order with its group and subgroup, its skin tone variants, its CLDR short name and keywords for search, the gemoji shortcodes, and the UTS #51 character properties. |
+| [`unicode/emoji/annotations`](../unicode/emoji/annotations) | holds CLDR's emoji names and search keywords for every CLDR locale that has them (about 160), for git.radon.win/radon/radlib-go/v2/unicode/emoji. |
 | [`unicode/linebreak`](../unicode/linebreak) | finds line break opportunities in UTF-8 text, following UAX #14 (Unicode Line Breaking Algorithm) with its default rules. |
 | [`unicode/norm`](../unicode/norm) | implements the Unicode normalization forms NFC, NFD, NFKC and NFKD (UAX #15). |
 | [`unicode/segment`](../unicode/segment) | finds grapheme cluster, word and sentence boundaries in UTF-8 text, following UAX #29 (Unicode Text Segmentation). |
@@ -185,5 +229,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`web/css/selector`](../web/css/selector) | parses and matches CSS selectors (Selectors Level 4, with CSS Nesting and CSS Namespaces), as browsers do for style rules and querySelectorAll. |
 | [`web/fetch`](../web/fetch) | is the request loader of a web browser: the WHATWG Fetch Standard's "fetch" and "main fetch" algorithms over Go's net/http. |
 | [`web/html`](../web/html) | parses HTML the way browsers do. |
+| [`web/html/sanitize`](../web/html/sanitize) | reduces untrusted HTML to an allow-list of elements, attributes and URL schemes, for apps that store, export, forward or show HTML they did not write: feed content and podcast show notes, chat messages with HTML bodies, mail previews, pasted rich text and Markdown with raw HTML. |
 | [`web/origin`](../web/origin) | is the web origin model of the HTML Standard (7.1 "Origin") and the URL Standard (4.7 "origin"): tuple and opaque origins, their serialization, same-origin and same-site comparison, schemeful sites, the Sec-Fetch-Site relation, and the origin rules for blob:, data:, about:blank, file: and sandboxed frames. |
+| [`web/pagemeta`](../web/pagemeta) | reads the metadata in a web page's head that link previews, bookmarks and feed readers need: the title, description, canonical URL and site name, Open Graph and Twitter Card images and videos, oEmbed discovery links, the page's icons (with the best size picked for a given pixel size) and its feeds (RSS, Atom and JSON Feed autodiscovery). |
 | [`web/sri`](../web/sri) | implements Subresource Integrity (W3C SRI): parsing integrity metadata such as "sha384-oqVu...", checking fetched bytes against it, and computing it for a file. |

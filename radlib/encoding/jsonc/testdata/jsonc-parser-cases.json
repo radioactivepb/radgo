@@ -1,0 +1,452 @@
+[
+ {
+  "input": "true",
+  "valid": true,
+  "value": true,
+  "options": {}
+ },
+ {
+  "input": "false",
+  "valid": true,
+  "value": false,
+  "options": {}
+ },
+ {
+  "input": "null",
+  "valid": true,
+  "value": null,
+  "options": {}
+ },
+ {
+  "input": "\"foo\"",
+  "valid": true,
+  "value": "foo",
+  "options": {}
+ },
+ {
+  "input": "\"\\\"-\\\\-\\/-\\b-\\f-\\n-\\r-\\t\"",
+  "valid": true,
+  "value": "\"-\\-/-\b-\f-\n-\r-\t",
+  "options": {}
+ },
+ {
+  "input": "\"\\u00DC\"",
+  "valid": true,
+  "value": "Ü",
+  "options": {}
+ },
+ {
+  "input": "9",
+  "valid": true,
+  "value": 9,
+  "options": {}
+ },
+ {
+  "input": "-9",
+  "valid": true,
+  "value": -9,
+  "options": {}
+ },
+ {
+  "input": "0.129",
+  "valid": true,
+  "value": 0.129,
+  "options": {}
+ },
+ {
+  "input": "23e3",
+  "valid": true,
+  "value": 23000,
+  "options": {}
+ },
+ {
+  "input": "1.2E+3",
+  "valid": true,
+  "value": 1200,
+  "options": {}
+ },
+ {
+  "input": "1.2E-3",
+  "valid": true,
+  "value": 0.0012,
+  "options": {}
+ },
+ {
+  "input": "1.2E-3 // comment",
+  "valid": true,
+  "value": 0.0012,
+  "options": {}
+ },
+ {
+  "input": "{}",
+  "valid": true,
+  "value": {},
+  "options": {}
+ },
+ {
+  "input": "{ \"foo\": true }",
+  "valid": true,
+  "value": {
+   "foo": true
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"bar\": 8, \"xoo\": \"foo\" }",
+  "valid": true,
+  "value": {
+   "bar": 8,
+   "xoo": "foo"
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"hello\": [], \"world\": {} }",
+  "valid": true,
+  "value": {
+   "hello": [],
+   "world": {}
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"a\": false, \"b\": true, \"c\": [ 7.4 ] }",
+  "valid": true,
+  "value": {
+   "a": false,
+   "b": true,
+   "c": [
+    7.4
+   ]
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"lineComment\": \"//\", \"blockComment\": [\"/*\", \"*/\"], \"brackets\": [ [\"{\", \"}\"], [\"[\", \"]\"], [\"(\", \")\"] ] }",
+  "valid": true,
+  "value": {
+   "lineComment": "//",
+   "blockComment": [
+    "/*",
+    "*/"
+   ],
+   "brackets": [
+    [
+     "{",
+     "}"
+    ],
+    [
+     "[",
+     "]"
+    ],
+    [
+     "(",
+     ")"
+    ]
+   ]
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"hello\": [], \"world\": {} }",
+  "valid": true,
+  "value": {
+   "hello": [],
+   "world": {}
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"hello\": { \"again\": { \"inside\": 5 }, \"world\": 1 }}",
+  "valid": true,
+  "value": {
+   "hello": {
+    "again": {
+     "inside": 5
+    },
+    "world": 1
+   }
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"foo\": /*hello*/true }",
+  "valid": true,
+  "value": {
+   "foo": true
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"\": true }",
+  "valid": true,
+  "value": {
+   "": true
+  },
+  "options": {}
+ },
+ {
+  "input": "[]",
+  "valid": true,
+  "value": [],
+  "options": {}
+ },
+ {
+  "input": "[ [],  [ [] ]]",
+  "valid": true,
+  "value": [
+   [],
+   [
+    []
+   ]
+  ],
+  "options": {}
+ },
+ {
+  "input": "[ 1, 2, 3 ]",
+  "valid": true,
+  "value": [
+   1,
+   2,
+   3
+  ],
+  "options": {}
+ },
+ {
+  "input": "[ { \"a\": null } ]",
+  "valid": true,
+  "value": [
+   {
+    "a": null
+   }
+  ],
+  "options": {}
+ },
+ {
+  "input": "{,}",
+  "valid": false,
+  "value": {},
+  "options": {}
+ },
+ {
+  "input": "{ \"foo\": true, }",
+  "valid": false,
+  "value": {
+   "foo": true
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"bar\": 8 \"xoo\": \"foo\" }",
+  "valid": false,
+  "value": {
+   "bar": 8,
+   "xoo": "foo"
+  },
+  "options": {}
+ },
+ {
+  "input": "{ ,\"bar\": 8 }",
+  "valid": false,
+  "value": {
+   "bar": 8
+  },
+  "options": {}
+ },
+ {
+  "input": "{ ,\"bar\": 8, \"foo\" }",
+  "valid": false,
+  "value": {
+   "bar": 8
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"bar\": 8, \"foo\": }",
+  "valid": false,
+  "value": {
+   "bar": 8
+  },
+  "options": {}
+ },
+ {
+  "input": "{ 8, \"foo\": 9 }",
+  "valid": false,
+  "value": {
+   "foo": 9
+  },
+  "options": {}
+ },
+ {
+  "input": "[,]",
+  "valid": false,
+  "value": [],
+  "options": {}
+ },
+ {
+  "input": "[ 1 2, 3 ]",
+  "valid": false,
+  "value": [
+   1,
+   2,
+   3
+  ],
+  "options": {}
+ },
+ {
+  "input": "[ ,1, 2, 3 ]",
+  "valid": false,
+  "value": [
+   1,
+   2,
+   3
+  ],
+  "options": {}
+ },
+ {
+  "input": "[ ,1, 2, 3, ]",
+  "valid": false,
+  "value": [
+   1,
+   2,
+   3
+  ],
+  "options": {}
+ },
+ {
+  "input": "",
+  "valid": false,
+  "value": null,
+  "options": {}
+ },
+ {
+  "input": "1,1",
+  "valid": false,
+  "value": 1,
+  "options": {}
+ },
+ {
+  "input": "[ 1, 2, null, \"foo\" ]",
+  "valid": true,
+  "value": [
+   1,
+   2,
+   null,
+   "foo"
+  ],
+  "options": {
+   "disallowComments": true
+  }
+ },
+ {
+  "input": "{ \"hello\": [], \"world\": {} }",
+  "valid": true,
+  "value": {
+   "hello": [],
+   "world": {}
+  },
+  "options": {
+   "disallowComments": true
+  }
+ },
+ {
+  "input": "{ \"foo\": /*comment*/ true }",
+  "valid": false,
+  "value": {
+   "foo": true
+  },
+  "options": {
+   "disallowComments": true
+  }
+ },
+ {
+  "input": "{ \"hello\": [], }",
+  "valid": true,
+  "value": {
+   "hello": []
+  },
+  "options": {
+   "allowTrailingComma": true
+  }
+ },
+ {
+  "input": "{ \"hello\": [] }",
+  "valid": true,
+  "value": {
+   "hello": []
+  },
+  "options": {
+   "allowTrailingComma": true
+  }
+ },
+ {
+  "input": "{ \"hello\": [], \"world\": {}, }",
+  "valid": true,
+  "value": {
+   "hello": [],
+   "world": {}
+  },
+  "options": {
+   "allowTrailingComma": true
+  }
+ },
+ {
+  "input": "{ \"hello\": [], \"world\": {} }",
+  "valid": true,
+  "value": {
+   "hello": [],
+   "world": {}
+  },
+  "options": {
+   "allowTrailingComma": true
+  }
+ },
+ {
+  "input": "[ 1, 2, ]",
+  "valid": true,
+  "value": [
+   1,
+   2
+  ],
+  "options": {
+   "allowTrailingComma": true
+  }
+ },
+ {
+  "input": "[ 1, 2 ]",
+  "valid": true,
+  "value": [
+   1,
+   2
+  ],
+  "options": {
+   "allowTrailingComma": true
+  }
+ },
+ {
+  "input": "{ \"hello\": [], }",
+  "valid": false,
+  "value": {
+   "hello": []
+  },
+  "options": {}
+ },
+ {
+  "input": "{ \"hello\": [], \"world\": {}, }",
+  "valid": false,
+  "value": {
+   "hello": [],
+   "world": {}
+  },
+  "options": {}
+ },
+ {
+  "input": "[ 1, 2, ]",
+  "valid": false,
+  "value": [
+   1,
+   2
+  ],
+  "options": {}
+ }
+]

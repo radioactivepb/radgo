@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<opml version="2.0">
+  <head>
+    <title>My subscriptions</title>
+    <dateCreated>Mon, 14 Dec 2026 10:00:00 GMT</dateCreated>
+    <ownerName>Caf&#233; Owner</ownerName>
+  </head>
+  <body>
+    <outline text="News">
+      <outline text="Example Blog" type="rss" xmlUrl="https://blog.example.org/atom.xml" htmlUrl="https://blog.example.org/"/>
+      <outline text="Café Radio" type="rss" xmlurl="/radio.xml" category="/Music"/>
+    </outline>
+    <outline text="Podcast" title="Example &amp; Friends" type="rss" xmlUrl="https://podcast.example.com/feed.xml"/>
+  </body>
+</opml>

@@ -1,0 +1,14 @@
+cctv/ holds the age test vectors of the C2SP CCTV project ("Community
+Cryptography Test Vectors"), copied unchanged from
+https://github.com/C2SP/CCTV/tree/main/age/testdata at commit
+b88c4b206254ac543df240097e0f1fcc6a664821 (module c2sp.org/CCTV/age
+v0.0.0-20261101064804-b88c4b206254, fetched from proxy.golang.org).
+They are used by tests only and are not built into binaries.
+
+Licence (from the CCTV age README): the vectors are available under the
+Zero-Clause BSD, CC0 1.0 or Unlicense licence, at your choice. The
+Zero-Clause BSD text is in cctv/LICENSE.
+
+To update: download a newer module zip of c2sp.org/CCTV/age from
+proxy.golang.org, replace cctv/* except LICENSE, update the commit above
+and run go test -run TestCCTV.

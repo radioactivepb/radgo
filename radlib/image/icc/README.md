@@ -82,6 +82,7 @@ sP3 [255 0 0 0 130 0]
 - [type Intent](<#Intent>)
   - [func (i Intent) String() string](<#Intent.String>)
 - [type Profile](<#Profile>)
+  - [func NewRGB(white, red, green, blue [2]float64, gamma [3]float64) (\*Profile, error)](<#NewRGB>)
   - [func Parse(b []byte) (\*Profile, error)](<#Parse>)
   - [func SRGB() \*Profile](<#SRGB>)
   - [func (p \*Profile) IsMatrixShaper() bool](<#Profile.IsMatrixShaper>)
@@ -225,6 +226,58 @@ type Profile struct {
     // contains filtered or unexported fields
 }
 ```
+
+<a name="NewRGB"></a>
+### func NewRGB
+
+```go
+func NewRGB(white, red, green, blue [2]float64, gamma [3]float64) (*Profile, error)
+```
+
+NewRGB returns a matrix/TRC display profile with the given white point and red, green and blue primaries (CIE 1931 x, y chromaticities) and a pure power\-law decoding exponent per channel (red, green, blue), as LittleCMS's cmsCreateRGBProfile with cmsBuildGamma curves makes. Image formats that describe their colour space this way use it: BMP calibrated RGB (image/bmp Info.Profile), PNG cHRM and gAMA.
+
+It returns an error when a value is not finite, a y is not positive, an exponent is not positive, or the primaries are collinear (no matrix exists).
+
+<details><summary>Example</summary>
+<p>
+
+A profile from chromaticities and gamma, as BMP and PNG files describe their colour space, converts pixels to sRGB.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/v2/image/icc"
+)
+
+func main() {
+	// Adobe RGB (1998) primaries, D65 white, gamma 563/256.
+	p, err := icc.NewRGB([2]float64{0.3127, 0.3290},
+		[2]float64{0.64, 0.33}, [2]float64{0.21, 0.71}, [2]float64{0.15, 0.06},
+		[3]float64{563.0 / 256, 563.0 / 256, 563.0 / 256})
+	if err != nil {
+		panic(err)
+	}
+	t, err := icc.NewTransform(p, icc.SRGB(), icc.Perceptual, 0)
+	if err != nil {
+		panic(err)
+	}
+	px := []byte{255, 255, 255}
+	t.Bytes(px, px)
+	fmt.Println(px)
+}
+```
+
+#### Output
+
+```
+[255 255 255]
+```
+
+</p>
+</details>
 
 <a name="Parse"></a>
 ### func Parse

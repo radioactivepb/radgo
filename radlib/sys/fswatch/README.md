@@ -31,7 +31,36 @@ Watching a directory reports its entries being created, written, removed, rename
 
 A rename within the watched tree is reported as an Op of Rename for the old name, followed by a Create for the new name with From set to the old name. A rename to somewhere not watched looks like Rename only, and from somewhere not watched like Create only.
 
-Editors and build tools often write a file as several operations (create a temporary file, write it, rename it over the target), and a single write can produce several Write events. Applications that want "the file changed" should wait for a short quiet period after the last event.
+Editors and build tools often write a file as several operations (create a temporary file, write it, rename it over the target), and a single write can produce several Write events. Applications that want "the file changed" can set Options.Debounce, which waits for a quiet period on each path and reports the burst as one event (see "Debouncing" below).
+
+### Ignoring paths
+
+Watcher.Ignore drops the events of paths that match a pattern, such as ".git", "node\_modules", "\*\~" or "build/\*\*". Patterns use '/' on every system and the syntax of path.Match ('\*', '?', '[...]' with '^' to negate, '\\' to escape), plus "\*\*" as a whole element, which matches any number of elements ("\*\*/x", "a/\*\*/b") and, at the end, everything inside ("x/\*\*"). They follow .gitignore's placement rules, without its '\!' negation:
+
+- A pattern without a '/' (other than a trailing one) matches a name at any depth: "\*.tmp", ".git", "node\_modules".
+- Any other pattern is matched against the whole path relative to the watched path the event is under (the closest path given to Add or AddRecursive that contains it): "build/\*\*", "/out", "docs/\*.pdf". A leading '/' only anchors.
+- A trailing '/' matches directories only: "cache/".
+- Inside a matching directory everything is ignored too: "node\_modules" ignores "node\_modules/x/y.js".
+
+Matching is case sensitive on every system. A path given to Add or AddRecursive is never ignored. AddRecursive does not watch directories whose whole contents are ignored ("node\_modules", ".git/\*\*"), which saves watches on large trees. When a file is renamed from an ignored name to one that is not, the Create of the new name has no From, as if it came from somewhere not watched.
+
+### Debouncing
+
+With Options.Debounce, events are held per path until that path has had no new event for the Debounce duration, then delivered merged:
+
+- writes and permission changes become one event (Op Write, Chmod or both);
+- a Create followed by writes is one Create;
+- a path created and then removed or renamed away within the burst is not reported at all;
+- a file removed (or renamed away) and created again is one Write, unless it was renamed there from a file that existed before the burst (see below);
+- a file written under another name and renamed over its final name (the "write a temporary file, then rename" save) is one Write for the final name, and nothing for the temporary name. That is also what a file created and renamed within the interval looks like, and a new file saved this way, which did not exist before, is reported as Write too: the backends cannot tell it from a replaced one.
+
+So a debounced Write can mean that the file at that path was replaced by another one: a reader that keeps the file open, such as one that tails a log, must reopen it on Write rather than keep reading the old file.
+
+A rename of a file that existed before the burst keeps its pair: Rename for the old name and Create with From for the new one, also when it went through other names in the burst (a to b to c gives Rename a and Create c from a; a to b and back to a is one Write for a). A directory that is replaced, or a file replaced by a directory or the other way round, is reported as the removal and the Create. Events for different paths are delivered in the order in which those paths became quiet. At most 16384 paths are held; past that, the longest\-held is delivered early. Close discards events still held.
+
+### Own writes
+
+An application that writes a file it watches (a save, a settings file) usually does not want to hear about it. Call Suppress with the path just before writing: the watcher drops every event for that path that arrives within the given duration. On polling backends the event arrives up to one interval after the write, so the duration should cover the interval. Suppress works on the names events carry, so it cannot know the temporary file of an atomic save: combine it with Debounce, which drops the temporary file's events, or with an Ignore pattern for its name.
 
 ### Differences between backends
 
@@ -44,6 +73,8 @@ The kqueue backend passes the full test suite on macOS 27 (arm64); on the BSDs i
 ### Status
 
 Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+
+Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 2.1) work on the events of any backend, but have been run only on Linux, with inotify and with polling; on macOS, the BSDs and Windows they are untested.
 
 <details><summary>Example</summary>
 <p>
@@ -110,7 +141,9 @@ note.md true
   - [func (w \*Watcher) Add(path string) error](<#Watcher.Add>)
   - [func (w \*Watcher) AddRecursive(path string) error](<#Watcher.AddRecursive>)
   - [func (w \*Watcher) Close() error](<#Watcher.Close>)
+  - [func (w \*Watcher) Ignore(patterns ...string) error](<#Watcher.Ignore>)
   - [func (w \*Watcher) Remove(path string) error](<#Watcher.Remove>)
+  - [func (w \*Watcher) Suppress(path string, d time.Duration)](<#Watcher.Suppress>)
 
 
 ## Variables
@@ -230,8 +263,75 @@ type Options struct {
     // PollInterval, when positive, makes the watcher compare listings on a
     // timer instead of using the operating system's notifications.
     PollInterval time.Duration
+
+    // Debounce, when positive, holds each path's events until the path
+    // has had no event for this long and delivers them merged; see
+    // "Debouncing" in the package doc. Zero delivers every event as it
+    // comes. A few hundred milliseconds suits most applications.
+    Debounce time.Duration
 }
 ```
+
+<details><summary>Example (Debounce)</summary>
+<p>
+
+An editor's save writes a temporary file and renames it over the target. With Debounce that is one Write for the target.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+)
+
+// next prints the first event, with the name relative to dir.
+func next(w *fswatch.Watcher, dir string) {
+	select {
+	case ev := <-w.Events:
+		rel, _ := filepath.Rel(dir, ev.Name)
+		fmt.Println(ev.Op, filepath.ToSlash(rel))
+	case err := <-w.Errors:
+		fmt.Println(err)
+	case <-time.After(5 * time.Second):
+		fmt.Println("timeout")
+	}
+}
+
+func main() {
+	dir, _ := os.MkdirTemp("", "watch")
+	defer os.RemoveAll(dir)
+	note := filepath.Join(dir, "note.md")
+	os.WriteFile(note, []byte("v1"), 0o644)
+
+	w, err := fswatch.New(&fswatch.Options{Debounce: 200 * time.Millisecond})
+	if err != nil {
+		panic(err)
+	}
+	defer w.Close()
+	if err := w.Add(dir); err != nil {
+		panic(err)
+	}
+
+	tmp := filepath.Join(dir, ".note.md.swp")
+	os.WriteFile(tmp, []byte("v2"), 0o644)
+	os.Rename(tmp, note)
+	next(w, dir)
+}
+```
+
+#### Output
+
+```
+WRITE note.md
+```
+
+</p>
+</details>
 
 <a name="Watcher"></a>
 ## type Watcher
@@ -282,6 +382,78 @@ func (w *Watcher) Close() error
 
 Close stops the watcher and closes Events and Errors.
 
+<a name="Watcher.Ignore"></a>
+### func (\*Watcher) Ignore
+
+```go
+func (w *Watcher) Ignore(patterns ...string) error
+```
+
+Ignore adds patterns of paths whose events are dropped; see "Ignoring paths" in the package doc. Call it before Add and AddRecursive: patterns apply to events from then on, and directories that AddRecursive watched before stay watched (their events are dropped). Patterns cannot be taken back. A malformed or empty pattern is an error wrapping path.ErrBadPattern, and then none of the patterns is added.
+
+<details><summary>Example</summary>
+<p>
+
+Ignore drops the events of version control data, dependencies and backup files, and AddRecursive does not watch the ignored directories.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+)
+
+// next prints the first event, with the name relative to dir.
+func next(w *fswatch.Watcher, dir string) {
+	select {
+	case ev := <-w.Events:
+		rel, _ := filepath.Rel(dir, ev.Name)
+		fmt.Println(ev.Op, filepath.ToSlash(rel))
+	case err := <-w.Errors:
+		fmt.Println(err)
+	case <-time.After(5 * time.Second):
+		fmt.Println("timeout")
+	}
+}
+
+func main() {
+	dir, _ := os.MkdirTemp("", "watch")
+	defer os.RemoveAll(dir)
+	os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
+
+	w, err := fswatch.New(nil)
+	if err != nil {
+		panic(err)
+	}
+	defer w.Close()
+	if err := w.Ignore(".git", "node_modules", "*~"); err != nil {
+		panic(err)
+	}
+	if err := w.AddRecursive(dir); err != nil {
+		panic(err)
+	}
+
+	os.WriteFile(filepath.Join(dir, ".git", "index"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go~"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("x"), 0o644)
+	next(w, dir)
+}
+```
+
+#### Output
+
+```
+CREATE main.go
+```
+
+</p>
+</details>
+
 <a name="Watcher.Remove"></a>
 ### func (\*Watcher) Remove
 
@@ -290,5 +462,74 @@ func (w *Watcher) Remove(path string) error
 ```
 
 Remove stops watching path and, for a recursive root, everything watched below it, including paths given to Add and recursive roots below it.
+
+<a name="Watcher.Suppress"></a>
+### func (\*Watcher) Suppress
+
+```go
+func (w *Watcher) Suppress(path string, d time.Duration)
+```
+
+Suppress drops the events for path that the watcher receives within d from now, so that an application does not react to its own write. Call it just before writing. path is compared with the Name of events after filepath.Clean, and also as an absolute path, so a relative and an absolute spelling of one path match; another path to the same file, such as a symbolic link, does not. A later call for the same path replaces the earlier one; d of zero or less ends the suppression. See "Own writes" in the package doc.
+
+<details><summary>Example</summary>
+<p>
+
+An application that saves a file it watches marks its own write, so it does not reload what it just wrote.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+)
+
+// next prints the first event, with the name relative to dir.
+func next(w *fswatch.Watcher, dir string) {
+	select {
+	case ev := <-w.Events:
+		rel, _ := filepath.Rel(dir, ev.Name)
+		fmt.Println(ev.Op, filepath.ToSlash(rel))
+	case err := <-w.Errors:
+		fmt.Println(err)
+	case <-time.After(5 * time.Second):
+		fmt.Println("timeout")
+	}
+}
+
+func main() {
+	dir, _ := os.MkdirTemp("", "watch")
+	defer os.RemoveAll(dir)
+	settings := filepath.Join(dir, "settings.json")
+
+	w, err := fswatch.New(nil)
+	if err != nil {
+		panic(err)
+	}
+	defer w.Close()
+	if err := w.Add(dir); err != nil {
+		panic(err)
+	}
+
+	w.Suppress(settings, 2*time.Second) // our own save
+	os.WriteFile(settings, []byte("{}"), 0o644)
+	os.WriteFile(filepath.Join(dir, "other.txt"), []byte("x"), 0o644) // someone else's
+	next(w, dir)
+}
+```
+
+#### Output
+
+```
+CREATE other.txt
+```
+
+</p>
+</details>
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

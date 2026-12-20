@@ -300,7 +300,7 @@ func TestSystemdSocket(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "sock.socket")); !os.IsNotExist(err) {
 		t.Errorf("socket unit left: %v", err)
 	}
-	if got := f.takeCalls(); got != "Reload, StopUnit sock.socket, Disable sock.socket, Disable sock.service" {
+	if got := f.takeCalls(); got != "Reload, StopUnit sock.socket, Disable sock.socket, Reload, Disable sock.service" {
 		t.Errorf("reinstall calls: %s", got)
 	}
 	c.Listen = []Listen{{Network: "unix", Address: "/run/user/1/sock"}}
@@ -324,7 +324,14 @@ func TestSystemdSocket(t *testing.T) {
 	if err := Stop(ctx, User, "sock"); err != nil {
 		t.Fatal(err)
 	}
-	f.takeCalls()
+	// The socket stops first, so no connection starts the service again.
+	if got := f.takeCalls(); got != "StopUnit sock.socket, StopUnit sock.service" {
+		t.Errorf("Stop calls: %s", got)
+	}
+	// The test manager has no Requires: bring the socket back by hand.
+	f.mu.Lock()
+	f.unit("sock.socket").active = "active"
+	f.mu.Unlock()
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -378,6 +385,12 @@ func TestSystemdForeignUnit(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "vendor.service")); err == nil {
 		t.Error("unit written over a vendor unit")
+	}
+	if err := Uninstall(ctx, User, "vendor"); !errors.Is(err, ErrExists) {
+		t.Fatalf("Uninstall of a vendor unit = %v", err)
+	}
+	if err := Uninstall(ctx, User, "nothing"); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("Uninstall of no unit = %v", err)
 	}
 }
 

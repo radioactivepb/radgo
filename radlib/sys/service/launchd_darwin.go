@@ -211,13 +211,20 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	if err != nil {
 		return err
 	}
+	dom := domain(ctx, scope)
 	if !present {
+		// A job of that name loaded from another plist is not ours.
+		if ok, err := loaded(ctx, dom, name); err != nil {
+			return err
+		} else if ok {
+			return fmt.Errorf("%w: job %s/%s", ErrExists, dom, name)
+		}
 		return ErrNotInstalled
 	}
 	if !own {
 		return fmt.Errorf("%w: %s", ErrExists, path)
 	}
-	if err := bootout(ctx, domain(ctx, scope), name); err != nil {
+	if err := bootout(ctx, dom, name); err != nil {
 		return err
 	}
 	if err := os.Remove(path); err != nil {

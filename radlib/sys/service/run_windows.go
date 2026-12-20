@@ -244,7 +244,7 @@ func serviceMain(argc uint32, argv uintptr) uintptr {
 	if !s.o.ManualReady {
 		n.Ready()
 	}
-	err := s.main(s.ctx, n)
+	err := stopResult(s.ctx, s.main(s.ctx, n))
 	close(done)
 	wg.Wait()
 

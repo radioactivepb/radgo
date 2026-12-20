@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"strings"
@@ -19,7 +20,14 @@ type RunOptions struct {
 	// call at a time; requests that arrive during a call are merged into
 	// one more call. Run reports reloading before it and ready after it
 	// to systemd. Nil means reload requests are not accepted (SIGHUP then
-	// keeps its default action).
+	// keeps its default action, which ends the program).
+	//
+	// Install does not set up a reload command, because it cannot know
+	// whether the program sets OnReload: "systemctl reload" says the unit
+	// cannot reload. Send the request directly instead: "systemctl kill
+	// -s HUP --kill-who=main <Name>" (add --user for User scope),
+	// "launchctl kill HUP <domain>/<Name>", or "sc control <Name>
+	// paramchange".
 	OnReload func()
 	// StopTimeout is how long Run tells the manager a stop may take.
 	// Zero means DefaultStopTimeout.
@@ -34,7 +42,9 @@ type RunOptions struct {
 // program that does not return.
 //
 // Run returns main's error after reporting it (on Windows as a
-// service-specific exit code, so recovery actions run). It does not call
+// service-specific exit code, so recovery actions run). After a stop
+// request, an error that wraps context.Canceled (such as ctx.Err()) is a
+// clean stop: Run reports and returns nil. It does not call
 // os.Exit: return a non-zero exit status from func main when it returns
 // an error, so systemd and launchd see a failure. Call Run once, early
 // in func main (the Windows SCM waits 30 s for it).
@@ -215,6 +225,16 @@ func runSignals(main func(context.Context, *Notifier) error, o *RunOptions, n *N
 	wg.Wait()
 	if ctx.Err() == nil {
 		n.beginStop(o.StopTimeout) // main returned by itself
+	}
+	return stopResult(ctx, err)
+}
+
+// stopResult is main's error, except that context.Canceled after a stop
+// request is a clean stop: a main that returns ctx.Err() is not a
+// failure.
+func stopResult(ctx context.Context, err error) error {
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
 	}
 	return err
 }

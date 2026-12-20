@@ -119,7 +119,11 @@ func TestGridFollowAndScroll(t *testing.T) {
 		t.Fatalf("second last row %q", got)
 	}
 	// Scroll back 5 lines.
+	before := c.firstShown()
 	c.scrollLines(-5)
+	if got := c.firstShown(); got != before-5 {
+		t.Fatalf("scrolled back 5 lines from %d to %d", before, got)
+	}
 	if c.follow || len(follows) != 1 || follows[0] {
 		t.Fatalf("follow %v, events %v", c.follow, follows)
 	}
@@ -202,6 +206,17 @@ func TestGridSelection(t *testing.T) {
 	h.Send(window.KeyEvent{Key: window.KeyLeftAlt, Pressed: false})
 	if got := c.selectedText(); got != "hello\nsecon" {
 		t.Fatalf("block selected %q", got)
+	}
+	// From past the end of a full line to the start of the next: just
+	// the line break.
+	c.write([]byte(strings.Repeat("Z", c.cols) + "\r\nnext\r\n"))
+	full := c.scr.LastLine() - int64(c.rows) + 1
+	for c.scr.AbsLine(full)[0].Rune != 'Z' {
+		full++
+	}
+	c.sel = selection{on: true, a: vt.Pos{Line: full, Col: c.cols}, b: vt.Pos{Line: full + 1}}
+	if got := c.selectedText(); got != "" && got != "\n" {
+		t.Fatalf("edge-to-start selection copied %q", got)
 	}
 	// History grows: the selection stays on its text.
 	c.selectAll()

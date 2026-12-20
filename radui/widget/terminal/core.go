@@ -319,10 +319,11 @@ func (c *core) userScrolled() {
 		c.setFollow(true)
 		return
 	}
+	c.setFollow(false)
 	i := math.Floor(off / c.ch)
 	c.top = vt.Pos{Line: c.scr.FirstLine() + int64(i)}
 	c.frac = off - i*c.ch
-	c.setFollow(false)
+	c.base.Invalidate()
 }
 
 // setFollow starts or stops following new output.
@@ -428,7 +429,12 @@ func (c *core) drain(budget int, d time.Duration) {
 // attached restarts feeding output queued before the widget was shown.
 func (c *core) attached() {
 	c.metrics()
-	if len(c.queue) > 0 && c.stopFeed == nil {
+	if c.stopFeed != nil {
+		// Feeding ran on a Root that may no longer run animations.
+		c.stopFeed()
+		c.stopFeed = nil
+	}
+	if len(c.queue) > 0 {
 		q := c.queue
 		c.queue = nil
 		for _, ch := range q {

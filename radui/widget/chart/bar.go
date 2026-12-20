@@ -219,8 +219,8 @@ func (b *BarChart) layout() {
 	}
 	lo, hi := b.valueRange()
 	va := b.valueAxis
-	if va.Fixed { // the range always includes 0
-		va.Min, va.Max = min(va.Min, 0), max(va.Max, 0)
+	if flo, fhi, ok := va.fixedRange(); ok { // the range always includes 0
+		va.Min, va.Max = min(flo, 0), max(fhi, 0)
 	}
 	values := axisSpec{axis: &va, lo: lo, hi: hi, round: true}
 	cats := axisSpec{cats: b.cats}
@@ -328,13 +328,14 @@ func (b *BarChart) Paint(p *widget.Painter) {
 	}
 	p.Restore()
 	// The zero line over the bars, inside the plot.
+	const slack = 0.5 // rounding of a zero at the plot's edge
 	if b.horizontal {
-		if x0 := f.xAt(0); x0 >= f.plot.X && x0 <= f.plot.X+f.plot.W {
-			x, w := hairline(x0, p.Scale)
+		if x0 := f.xAt(0); x0 >= f.plot.X-slack && x0 <= f.plot.X+f.plot.W+slack {
+			x, w := hairline(min(max(x0, f.plot.X), f.plot.X+f.plot.W), p.Scale)
 			p.Line(x, f.plot.Y, x, f.plot.Y+f.plot.H, w, th.BorderStrong)
 		}
-	} else if y0 := f.yAt(0); y0 >= f.plot.Y && y0 <= f.plot.Y+f.plot.H {
-		y, w := hairline(y0, p.Scale)
+	} else if y0 := f.yAt(0); y0 >= f.plot.Y-slack && y0 <= f.plot.Y+f.plot.H+slack {
+		y, w := hairline(min(max(y0, f.plot.Y), f.plot.Y+f.plot.H), p.Scale)
 		p.Line(f.plot.X, y, f.plot.X+f.plot.W, y, w, th.BorderStrong)
 	}
 	f.paintFront(p)
@@ -396,8 +397,11 @@ func (b *BarChart) ready() bool {
 // barAt returns the bar under pos, or -1, -1. Only the plot counts:
 // bars are clipped to it.
 func (b *BarChart) barAt(pos gfx.Point) (int, int) {
-	pr := b.fr.plot
-	if !b.ready() || pos.X < pr.X-1 || pos.X > pr.X+pr.W+1 || pos.Y < pr.Y-1 || pos.Y > pr.Y+pr.H+1 {
+	if !b.ready() {
+		return -1, -1
+	}
+	pr := b.fr.plot // after ready, which may move it
+	if pos.X < pr.X-1 || pos.X > pr.X+pr.W+1 || pos.Y < pr.Y-1 || pos.Y > pr.Y+pr.H+1 {
 		return -1, -1
 	}
 	for s := len(b.rects) - 1; s >= 0; s-- {

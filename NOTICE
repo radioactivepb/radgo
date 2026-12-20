@@ -26,7 +26,7 @@ Package map
   radlib/text/vt      kitty graphics protocol spec, rowcolumn-diacritics.txt
                (list of 297 code points only, no code)
                https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
-  radlib/crypto/argon2, crypto/bcrypt  test vectors only (tests, not built
+  radlib/crypto/argon2, radlib/crypto/bcrypt  test vectors only (tests, not built
                into binaries): Go x/crypto  BSD-3-Clause; Openwall
                crypt_blowfish  public domain (section 13)
   radlib/crypto/age   C2SP CCTV age test vectors only (tests, not built into

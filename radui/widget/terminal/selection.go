@@ -160,7 +160,10 @@ func (c *core) selectedText() string {
 			return ""
 		}
 		end = vt.Pos{Line: hi.Line - 1, Col: c.cols - 1}
-		s := c.scr.Text(lo, end)
+		var s string
+		if !end.Less(lo) {
+			s = c.scr.Text(lo, end)
+		}
 		if !wrapped(c.scr.AbsLine(hi.Line - 1)) {
 			s += "\n"
 		}

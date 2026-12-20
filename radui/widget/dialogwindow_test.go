@@ -1,8 +1,10 @@
 package widget
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/window"
@@ -212,5 +214,79 @@ func TestDialogWindowGrowsAndAccess(t *testing.T) {
 	}
 	if tr := r.AccessTree("Main"); tr.Nodes[tr.Root].States&a11y.Modal != 0 {
 		t.Error("the owner's tree root is modal")
+	}
+}
+
+// TestDialogWindowReviewCases: Escape still cancels with an overlay
+// (a toast) in the dialog; SetFocus on the owner with a widget of the
+// dialog focuses it in the dialog's Root and leaves the owner's focus;
+// functions posted to the dialog's Root run when it closes; a dialog
+// shown before its owner joined an Access joins it with the owner.
+func TestDialogWindowReviewCases(t *testing.T) {
+	field := NewTextField("")
+	r, _ := newTestRoot(t, 400, 300, field)
+	r.SetFocus(field)
+	f, _ := dialogFactory(nil)
+	r.newDialogHost = f
+	cancelled := 0
+	inner := NewTextField("")
+	d := NewDialog("T", inner)
+	d.AddCancelButton("", func() { cancelled++ })
+	if err := r.ShowDialogWindow(d); err != nil {
+		t.Fatal(err)
+	}
+	c := d.child
+
+	r.SetFocus(inner)
+	if c.Focus() != inner || r.Focus() != field {
+		t.Errorf("SetFocus through the owner: dialog focus %v, owner focus %v", c.Focus() == inner, r.Focus() == field)
+	}
+
+	acc := newAccess(func(window.Event) {})
+	acc.Add(r)
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.acc != acc {
+		t.Error("the dialog's Root did not join the Access its owner joined")
+	}
+
+	ran := false
+	c.Post(func() { ran = true })
+	c.ShowToast(Toast{Text: "Copied"})
+	c.Handle(window.KeyEvent{Key: window.KeyEscape, Pressed: true})
+	if cancelled != 1 || d.child != nil {
+		t.Errorf("Escape with a toast showing: cancelled %d, still showing %v", cancelled, d.child != nil)
+	}
+	if !ran {
+		t.Error("a function posted to the dialog's Root did not run when it closed")
+	}
+	if c.acc != nil {
+		t.Error("the closed dialog's Root is still in the Access")
+	}
+}
+
+// TestDialogWindowWizardWork: a wizard whose first page has Work, shown
+// in a dialog window, finishes that work in the dialog's Root (the
+// Root it was measured in is the one that runs it).
+func TestDialogWindowWizardWork(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	f, _ := dialogFactory(nil)
+	r.newDialogHost = f
+	r.DialogWindows = true
+	w := NewWizard(WizardPage{Title: "Scan", Content: NewLabel("Scanning"),
+		Work: func(ctx context.Context, report func(TaskProgress)) error { return nil }})
+	d := r.ShowWizard("Import", w)
+	if d.child == nil {
+		t.Fatal("the wizard did not open in a window")
+	}
+	for i := 0; i < 200 && w.Busy(); i++ {
+		time.Sleep(5 * time.Millisecond)
+		if err := r.Step(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.Busy() {
+		t.Error("the first page's Work never finished in the dialog window")
 	}
 }

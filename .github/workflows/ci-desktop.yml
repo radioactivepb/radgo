@@ -288,6 +288,42 @@ jobs:
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
           exit $rc
+      - name: service end-to-end (RADLIB_SERVICE_E2E=1)
+        # radlib/sys/service against the real service manager (radgo #14):
+        # systemd system units and socket activation on Linux, launchd
+        # daemons on macOS (both with sudo), the SCM on Windows (the
+        # runner is an administrator). Each test removes what it installed.
+        if: always() && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          pkg=git.radon.win/radon/radgo/radlib/sys/service
+          bin="$RUNNER_TEMP/service-e2e.test"
+          out="$RUNNER_TEMP/service-e2e.json"
+          [ "$RUNNER_OS" = Windows ] && bin="$bin.exe"
+          go test -c -o "$bin" ./radlib/sys/service
+          : > "$out"
+          rc=0
+          # run [sudo] REGEXP: the test binary's output, as go test -json.
+          run() {
+            local pre=()
+            if [ "$1" = sudo ]; then pre=(sudo env); shift; fi
+            "${pre[@]}" RADLIB_SERVICE_E2E=1 "$bin" -test.v=test2json -test.count=1 -test.timeout=5m -test.run "$1" 2>&1 |
+              go tool test2json -t -p "$pkg" >> "$out" || rc=1
+          }
+          case "$RUNNER_OS" in
+          Linux) run sudo '^TestE2ELinux(System|Socket)$'; run '^TestE2ELinuxUser$' ;;
+          macOS) run sudo '^TestE2EDarwin' ;;
+          Windows) run '^TestE2EWindows$' ;;
+          esac
+          rm -f "$bin"
+          jq -rj 'select(.Action=="output") | .Output' "$out" | tr -d '\r'
+          scripts/gotest-summary.sh "$out" "${{ matrix.name }} service e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' "$out" | tr -d '\r' | sort -u
+          if jq -e 'select(.Action=="fail")' "$out" > /dev/null; then rc=1; fi
+          exit $rc
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4

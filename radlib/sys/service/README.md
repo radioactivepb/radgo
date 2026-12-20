@@ -51,7 +51,7 @@ A System service runs as root or LocalSystem from boot. Install checks:
 
 - Exec[0] is an absolute path and is never looked up in PATH.
 - Linux and macOS: the program file and every folder above it are owned by root and cannot be written by group or others (macOS also allows the admin group). Otherwise ErrUnsafeExec.
-- Windows: the program is under Program Files (read from the registry, not the environment), and it and every folder above it up to Program Files are owned by SYSTEM, Administrators or TrustedInstaller, are not links or junctions, and have no access entry that lets other users change them. Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the SCM would expand.
+- Windows: the program is under Program Files (read from the registry, not the environment), and it and every folder above it up to Program Files are owned by SYSTEM, Administrators or TrustedInstaller, are not links or junctions, and have no access entry that lets other users change them. Files an installer made with UAC turned off belong to the user who ran it and are refused until their owner is Administrators. Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the SCM would expand.
 - Every string written into a unit, plist or registry value is checked for line breaks and control characters, and command words are quoted, so no field can add a directive or expand a specifier.
 - The environment is only Config.Env; nothing is copied from the installing process.
 - Windows accounts that need a password are refused, so the package never handles a credential.
@@ -71,6 +71,137 @@ Other systems return ErrUnsupported from Install and friends; Run and NewLogHand
 ### Status
 
 Experimental: not yet run on real machines; macOS socket activation and Windows user services are not supported.
+
+<details><summary>Example (Install)</summary>
+<p>
+
+Installing the program itself as a user service and starting it. A System service needs root or an administrator: run this from a helper started with those rights, and give it a program in a folder only they can change.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	ctx := context.Background()
+	err := service.Install(ctx, service.Config{
+		Name:        "org.example.SyncD",
+		Description: "Keeps Example folders in sync",
+		Args:        []string{"--service"},
+		Notify:      true, // the program calls service.Run
+	})
+	switch {
+	case errors.Is(err, service.ErrUnsupported):
+		log.Print("no background services here; falling back to sys/autostart")
+		return
+	case errors.Is(err, service.ErrExists):
+		log.Print("another program uses that name")
+		return
+	case err != nil:
+		log.Fatal(err)
+	}
+	if err := service.Start(ctx, service.User, "org.example.SyncD"); err != nil {
+		log.Fatal(err)
+	}
+	info, err := service.Query(ctx, service.User, "org.example.SyncD")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(info.State, info.PID)
+}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Run)</summary>
+<p>
+
+A service body: Run cancels ctx when the manager asks the service to stop (or on Ctrl\+C when started by hand), and reports ready once the work can start.
+
+```go
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	err := service.Run(func(ctx context.Context, n *service.Notifier) error {
+		slog.SetDefault(slog.New(service.NewLogHandler("org.example.SyncD", nil)))
+		slog.Info("syncing", "folders", 3)
+		n.Status("syncing 3 folders")
+		<-ctx.Done() // the real work goes here
+		return nil
+	}, &service.RunOptions{OnReload: func() { slog.Info("reloading settings") }})
+	if err != nil {
+		os.Exit(1) // so the manager sees a failure
+	}
+}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Socket Activation)</summary>
+<p>
+
+Socket activation on systemd: Install with Listen writes a .socket unit; systemd starts the service on the first connection and passes the socket, which InheritedSockets returns.
+
+```go
+package main
+
+import (
+	"io"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	// When installing:
+	_ = service.Config{
+		Name:   "org.example.Echo",
+		Start:  service.StartManual,
+		Listen: []service.Listen{{Network: "tcp", Address: "127.0.0.1:47811"}},
+	}
+	// In the service:
+	socks, err := service.InheritedSockets()
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, s := range socks {
+		l, err := s.Listener()
+		if err != nil {
+			log.Fatal(err)
+		}
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				io.Copy(c, c)
+				c.Close()
+			}
+		}()
+	}
+}
+```
+
+</p>
+</details>
 
 ## Index
 
@@ -181,6 +312,30 @@ NewLogHandler returns a slog.Handler for the service named name.
 Under systemd (it started the process, or stderr goes to the journal) it writes to journald in the native protocol: the message, a priority from the level, SYSLOG\_IDENTIFIER=name, the source position, and each attribute as a field. Field names are the attribute key in upper case with groups joined by '\_' (the attribute user\_id in group myapp becomes MYAPP\_USER\_ID); characters other than letters, digits and '\_' become '\_', names are cut to 64 bytes, never start with '\_' or a digit, and names the handler sets itself get the prefix ATTR\_.
 
 Under the Windows SCM it writes to the Application event log with name as the source (Install registers it). Otherwise it returns opt.Fallback. The handler is safe for concurrent use; write errors are returned from Handle.
+
+<details><summary>Example</summary>
+<p>
+
+Logging to journald or the Windows Event Log under a service manager, and to stderr otherwise. Attributes become journald fields (MYAPP\_USER below).
+
+```go
+package main
+
+import (
+	"log/slog"
+
+	"git.radon.win/radon/radgo/radlib/sys/service"
+)
+
+func main() {
+	h := service.NewLogHandler("org.example.SyncD", &service.LogOptions{Level: slog.LevelDebug})
+	logger := slog.New(h).WithGroup("myapp")
+	logger.Info("signed in", "user", "ada")
+}
+```
+
+</p>
+</details>
 
 <a name="Run"></a>
 ## func Run

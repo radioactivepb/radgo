@@ -20,6 +20,8 @@ on, err := autostart.Enabled("org.example.App")
 err = autostart.Disable(ctx, "org.example.App")
 ```
 
+autostart opens a program once at login, with no supervision. For a background process that the system restarts, stops and reports on, use sys/service.
+
 ### Windows
 
 The Run value holds the command line: the program, quoted when it holds a space, then the arguments quoted as syscall.EscapeArg quotes them. A command line over 260 characters is an error, as Windows does not run longer ones at login. Task Manager and Settings list the entry under Startup apps with the program's own name and icon (App.Name, Icon and Reason are not used). When the user turns the entry off there, Windows records it under Explorer\StartupApproved\Run: Enabled then reports false, Enable turns it back on (the user asked again, through the app), and Disable removes both values. Packaged (MSIX) apps and Startup folder shortcuts are not supported.

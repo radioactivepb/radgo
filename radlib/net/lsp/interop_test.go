@@ -156,6 +156,29 @@ func TestInteropGopls(t *testing.T) {
 	if err != nil || len(locs) == 0 || !strings.HasSuffix(string(locs[0].URI), "print.go") {
 		t.Errorf("definition %+v %v", locs, err)
 	}
+	// Rename main's local and format a badly spaced line.
+	b.InsertString(strings.Index(b.String(), "\tfmt.Println"), "\tmsg :=   \"x\"\n\t_ = msg\n")
+	off = strings.Index(b.String(), "msg")
+	pr := d.Rename(off, "text")
+	we, err := pr.Wait(ctx)
+	if err != nil || we == nil {
+		t.Fatalf("rename %+v %v", we, err)
+	}
+	from, ok := we.Versions[d.URI()]
+	if !ok {
+		from = pr.Version()
+	}
+	if err := d.Apply(from, we.Changes[d.URI()]); err != nil || strings.Contains(b.String(), "msg") || !strings.Contains(b.String(), "_ = text") {
+		t.Errorf("rename applied %v: %q", err, b.String())
+	}
+	pf := d.Format(FormattingOptions{TabSize: 4})
+	es, err := pf.Wait(ctx)
+	if err != nil {
+		t.Fatalf("format %v", err)
+	}
+	if err := d.Apply(pf.Version(), es); err != nil || !strings.Contains(b.String(), "text := \"x\"") {
+		t.Errorf("format applied %v: %q", err, b.String())
+	}
 	d.Close()
 }
 

@@ -46,9 +46,6 @@ type ServerCapabilities struct {
 	CodeActionKinds           []string
 	CodeActionResolve         bool
 	ExecuteCommands           []string
-	SemanticTokens            bool
-	SemanticTokenTypes        []string
-	SemanticTokenModifiers    []string
 	WorkspaceFoldersSupported bool
 
 	Raw json.RawMessage
@@ -165,16 +162,6 @@ func decodeCapabilities(raw json.RawMessage) *ServerCapabilities {
 	}](m, "executeCommandProvider"); ok {
 		c.ExecuteCommands = p.Commands
 	}
-	if p, ok := field[struct {
-		Legend struct {
-			TokenTypes     []string `json:"tokenTypes"`
-			TokenModifiers []string `json:"tokenModifiers"`
-		} `json:"legend"`
-		Full provider `json:"full"`
-	}](m, "semanticTokensProvider"); ok && p.Full.on {
-		c.SemanticTokens = true
-		c.SemanticTokenTypes, c.SemanticTokenModifiers = p.Legend.TokenTypes, p.Legend.TokenModifiers
-	}
 	if ws, ok := field[struct {
 		WorkspaceFolders struct {
 			Supported bool `json:"supported"`
@@ -197,8 +184,7 @@ const clientCapabilities = `{
   "didChangeConfiguration": {},
   "executeCommand": {},
   "workspaceFolders": true,
-  "configuration": true,
-  "semanticTokens": {"refreshSupport": true}
+  "configuration": true
  },
  "textDocument": {
   "synchronization": {"didSave": true},
@@ -236,15 +222,7 @@ const clientCapabilities = `{
   "formatting": {},
   "rangeFormatting": {},
   "rename": {"prepareSupport": true},
-  "publishDiagnostics": {"versionSupport": true, "tagSupport": {"valueSet": [1, 2]}},
-  "semanticTokens": {
-   "requests": {"full": true},
-   "tokenTypes": ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"],
-   "tokenModifiers": ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"],
-   "formats": ["relative"],
-   "overlappingTokenSupport": false,
-   "multilineTokenSupport": false
-  }
+  "publishDiagnostics": {"versionSupport": true, "tagSupport": {"valueSet": [1, 2]}}
  },
  "window": {"workDoneProgress": true, "showDocument": {"support": false}}
 }`

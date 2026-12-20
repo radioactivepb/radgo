@@ -210,3 +210,25 @@ func TestDecodeReviewCases(t *testing.T) {
 		t.Errorf("Alt+]: %+v", got)
 	}
 }
+
+func TestDecodeDiscardEnds(t *testing.T) {
+	osc := "\x1b]52;c;" + strings.Repeat("A", 300)
+	var d Decoder
+	var got []Input
+	emit := func(in Input) { got = append(got, in) }
+	d.Feed([]byte(osc+"\x1b"), emit)
+	d.Flush(emit)
+	d.Feed([]byte("\\hello"), emit)
+	d.Flush(emit)
+	if len(got) == 0 || got[len(got)-1].Rune != 'o' {
+		t.Errorf("after a split ST: %+v", got)
+	}
+	got = nil
+	var d2 Decoder
+	d2.Feed([]byte(osc), emit)
+	d2.Feed([]byte("\x1b[A"), emit)
+	d2.Flush(emit)
+	if !reflect.DeepEqual(got, []Input{{Key: KeyUp}}) {
+		t.Errorf("sequence after a dropped OSC: %+v", got)
+	}
+}

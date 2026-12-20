@@ -97,6 +97,8 @@ func (d *Decoder) Flush(emit func(Input)) {
 	if d.inPaste {
 		return // d.buf may hold the start of the end marker
 	}
+	// A quiet gap ends a dropped over-long sequence.
+	d.discard, d.discardS = false, false
 	p := d.buf
 	d.buf = nil
 	for len(p) > 0 {
@@ -132,12 +134,19 @@ func (d *Decoder) step(p []byte, emit func(Input), final bool) int {
 				if p[i+1] == '\\' {
 					return i + 2
 				}
-				return max(i, 1) // another sequence starts here
+				if i == 0 {
+					return d.escape(p, emit, final) // another sequence starts here
+				}
+				return i
 			case p[i] == 0x1b:
-				if i == 0 && !final {
+				if i > 0 {
+					return i
+				}
+				if !final {
 					return 0
 				}
-				return max(i, 1)
+				d.discardS = false // a quiet gap ends the dropped reply
+				return d.escape(p, emit, final)
 			}
 		}
 		return len(p)

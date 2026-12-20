@@ -317,6 +317,9 @@ func start(ctx context.Context, scope Scope, name string) error {
 		case serviceRunning:
 			return nil
 		case serviceStopped:
+			if st.Win32ExitCode == 0 {
+				return nil // it started, did its work and ended cleanly
+			}
 			return fmt.Errorf("service: %s stopped while starting (exit code %d)", name, exitCode(&st.serviceStatus))
 		}
 		if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {

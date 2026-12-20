@@ -31,7 +31,7 @@ func TestRunSignals(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Error("ctx not cancelled after SIGTERM")
 		}
-		return nil
+		return ctx.Err() // a clean stop: Run returns nil
 	}, o, n, []os.Signal{syscall.SIGTERM, syscall.SIGINT}, syscall.SIGHUP)
 	if err != nil {
 		t.Fatal(err)

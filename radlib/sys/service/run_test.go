@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -128,5 +129,28 @@ func TestReloadBeforeReadyAndAfterStop(t *testing.T) {
 	}
 	if got := r.list(); got != "ready,reloading,ready,stopping,extend 1s" {
 		t.Fatalf("calls = %s", got)
+	}
+}
+
+func TestStopResult(t *testing.T) {
+	live := context.Background()
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	other := errors.New("other")
+	wrapped := fmt.Errorf("serve: %w", context.Canceled)
+	for _, c := range []struct {
+		ctx  context.Context
+		err  error
+		want error
+	}{
+		{live, nil, nil},
+		{live, context.Canceled, context.Canceled},
+		{stopped, context.Canceled, nil},
+		{stopped, wrapped, nil},
+		{stopped, other, other},
+	} {
+		if got := stopResult(c.ctx, c.err); got != c.want {
+			t.Errorf("stopResult(%v, %v) = %v, want %v", c.ctx.Err(), c.err, got, c.want)
+		}
 	}
 }

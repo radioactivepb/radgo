@@ -45,7 +45,9 @@ func Start(ctx context.Context, scope Scope, name string) error {
 }
 
 // Stop stops the service and waits until it has stopped, or ctx ends.
-// Stopping a stopped service is not an error. On macOS this unloads the
+// Stopping a stopped service is not an error. On Linux it also stops the
+// socket of a service with Listen, so a connection does not start the
+// service again; Start starts both. On macOS this unloads the
 // job (launchctl bootout); it stays installed and loads again at the next
 // boot or login if it was installed with StartAuto. It returns
 // ErrNotInstalled when there is no such service.

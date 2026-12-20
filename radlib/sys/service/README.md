@@ -346,7 +346,7 @@ func Run(main func(ctx context.Context, n *Notifier) error, opt *RunOptions) err
 
 Run runs main as the service body. Under a service manager it reports to it (the SCM dispatcher on Windows, sd\_notify on systemd); started by hand it runs main directly. ctx is cancelled on a stop request, SIGTERM or SIGINT (Ctrl\+C, and Ctrl\+Break on Windows). After the first stop signal the default action is restored, so a second Ctrl\+C ends a program that does not return.
 
-Run returns main's error after reporting it (on Windows as a service\-specific exit code, so recovery actions run). It does not call os.Exit: return a non\-zero exit status from func main when it returns an error, so systemd and launchd see a failure. Call Run once, early in func main (the Windows SCM waits 30 s for it).
+Run returns main's error after reporting it (on Windows as a service\-specific exit code, so recovery actions run). After a stop request, an error that wraps context.Canceled (such as ctx.Err()) is a clean stop: Run reports and returns nil. It does not call os.Exit: return a non\-zero exit status from func main when it returns an error, so systemd and launchd see a failure. Call Run once, early in func main (the Windows SCM waits 30 s for it).
 
 On Linux Run removes NOTIFY\_SOCKET, WATCHDOG\_USEC and WATCHDOG\_PID from the environment, so child processes do not report in the service's name.
 
@@ -366,7 +366,7 @@ Start starts the service and waits until the manager reports it started or faile
 func Stop(ctx context.Context, scope Scope, name string) error
 ```
 
-Stop stops the service and waits until it has stopped, or ctx ends. Stopping a stopped service is not an error. On macOS this unloads the job (launchctl bootout); it stays installed and loads again at the next boot or login if it was installed with StartAuto. It returns ErrNotInstalled when there is no such service.
+Stop stops the service and waits until it has stopped, or ctx ends. Stopping a stopped service is not an error. On Linux it also stops the socket of a service with Listen, so a connection does not start the service again; Start starts both. On macOS this unloads the job (launchctl bootout); it stays installed and loads again at the next boot or login if it was installed with StartAuto. It returns ErrNotInstalled when there is no such service.
 
 <a name="Uninstall"></a>
 ## func Uninstall
@@ -664,7 +664,14 @@ type RunOptions struct {
     // call at a time; requests that arrive during a call are merged into
     // one more call. Run reports reloading before it and ready after it
     // to systemd. Nil means reload requests are not accepted (SIGHUP then
-    // keeps its default action).
+    // keeps its default action, which ends the program).
+    //
+    // Install does not set up a reload command, because it cannot know
+    // whether the program sets OnReload: "systemctl reload" says the unit
+    // cannot reload. Send the request directly instead: "systemctl kill
+    // -s HUP --kill-who=main <Name>" (add --user for User scope),
+    // "launchctl kill HUP <domain>/<Name>", or "sc control <Name>
+    // paramchange".
     OnReload func()
     // StopTimeout is how long Run tells the manager a stop may take.
     // Zero means DefaultStopTimeout.

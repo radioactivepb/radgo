@@ -129,6 +129,7 @@ func install(ctx context.Context, c *Config) error {
 	}
 	svcPath := filepath.Join(dir, c.Name+".service")
 	sockPath := filepath.Join(dir, c.Name+".socket")
+	oldSocket := false // a socket unit from an earlier Install
 	for _, p := range []string{svcPath, sockPath} {
 		present, own, err := readOwnUnit(p)
 		if err != nil {
@@ -137,6 +138,7 @@ func install(ctx context.Context, c *Config) error {
 		if present && !own {
 			return fmt.Errorf("%w: %s", ErrExists, p)
 		}
+		oldSocket = present && p == sockPath
 	}
 	m, err := connectSystemd(ctx, c.Scope, c.Name)
 	if err != nil {
@@ -167,22 +169,30 @@ func install(ctx context.Context, c *Config) error {
 		return fileErr(err)
 	}
 	svc, sock := c.Name+".service", c.Name+".socket"
-	hadSocket := false
 	if len(c.Listen) > 0 {
 		if err := atomicfile.WriteFile(sockPath, []byte(socketUnit(c)), opt); err != nil {
 			return fileErr(err)
 		}
-	} else if err := os.Remove(sockPath); err == nil {
-		hadSocket = true // a socket unit from an earlier Install
 	}
 	if err := m.reload(ctx); err != nil {
 		return err
 	}
-	if hadSocket {
-		// After the reload, so the service no longer requires the
-		// socket and does not stop with it.
-		m.stopUnit(ctx, sock)
-		m.disable(ctx, sock)
+	if len(c.Listen) == 0 && oldSocket {
+		// The reload above dropped the service's need for the socket,
+		// so stopping the socket leaves the service running. Stop and
+		// disable it while its file still exists, then remove it.
+		if err := m.runJob(ctx, "StopUnit", sock); err != nil {
+			return err
+		}
+		if err := m.disable(ctx, sock); err != nil {
+			return err
+		}
+		if err := os.Remove(sockPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fileErr(err)
+		}
+		if err := m.reload(ctx); err != nil {
+			return err
+		}
 	}
 	var enable, disable []string
 	if c.Start == StartAuto {
@@ -254,7 +264,7 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 		return err
 	}
 	if !present {
-		return ErrNotInstalled
+		return notOurs(ctx, scope, name)
 	}
 	if !own {
 		return fmt.Errorf("%w: %s", ErrExists, svcPath)
@@ -297,15 +307,46 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	return nil
 }
 
+// notOurs is Uninstall's answer when our unit file is missing:
+// ErrExists when systemd still has a unit of that name from somewhere
+// else (a vendor unit, or one in another folder), else ErrNotInstalled.
+func notOurs(ctx context.Context, scope Scope, name string) error {
+	m, err := connectSystemd(ctx, scope, name)
+	if err != nil {
+		return err
+	}
+	defer m.close()
+	props, err := m.unitProps(ctx, name+".service", sdUnit)
+	if err != nil {
+		return err
+	}
+	if unitLoaded(props) {
+		if frag, _ := props["FragmentPath"].(string); frag != "" {
+			return fmt.Errorf("%w: %s", ErrExists, frag)
+		}
+		return fmt.Errorf("%w: unit %s.service", ErrExists, name)
+	}
+	return ErrNotInstalled
+}
+
+// unitLoaded reports whether systemd has a unit by that name.
+func unitLoaded(props map[string]any) bool {
+	s, _ := props["LoadState"].(string)
+	return s != "not-found" && s != ""
+}
+
 func start(ctx context.Context, scope Scope, name string) error {
-	return startStop(ctx, scope, name, "StartUnit")
+	return startStop(ctx, scope, name, true)
 }
 
 func stop(ctx context.Context, scope Scope, name string) error {
-	return startStop(ctx, scope, name, "StopUnit")
+	return startStop(ctx, scope, name, false)
 }
 
-func startStop(ctx context.Context, scope Scope, name, method string) error {
+// startStop starts or stops <name>.service. A start also starts the
+// socket, which the service requires. A stop stops the socket first, so
+// a new connection does not start the service again.
+func startStop(ctx context.Context, scope Scope, name string, up bool) error {
 	if err := supported(); err != nil {
 		return err
 	}
@@ -318,10 +359,22 @@ func startStop(ctx context.Context, scope Scope, name, method string) error {
 	if err != nil {
 		return err
 	}
-	if s, _ := props["LoadState"].(string); s == "not-found" {
+	if !unitLoaded(props) {
 		return ErrNotInstalled
 	}
-	return m.runJob(ctx, method, name+".service")
+	if up {
+		return m.runJob(ctx, "StartUnit", name+".service")
+	}
+	sockProps, err := m.unitProps(ctx, name+".socket", sdUnit)
+	if err != nil {
+		return err
+	}
+	if unitLoaded(sockProps) {
+		if err := m.runJob(ctx, "StopUnit", name+".socket"); err != nil {
+			return err
+		}
+	}
+	return m.runJob(ctx, "StopUnit", name+".service")
 }
 
 func query(ctx context.Context, scope Scope, name string) (Info, error) {
@@ -502,10 +555,6 @@ func (m *systemd) enable(ctx context.Context, units ...string) error {
 func (m *systemd) disable(ctx context.Context, units ...string) error {
 	_, err := m.call(ctx, "DisableUnitFiles", "asb", units, false)
 	return err
-}
-
-func (m *systemd) stopUnit(ctx context.Context, unit string) error {
-	return m.runJob(ctx, "StopUnit", unit)
 }
 
 // runJob calls StartUnit, StopUnit or RestartUnit with mode "replace" and

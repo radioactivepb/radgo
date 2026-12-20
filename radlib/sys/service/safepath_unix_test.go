@@ -68,6 +68,11 @@ func TestCheckPathSafe(t *testing.T) {
 		}
 	}
 	tmp := t.TempDir()
+	// Writable by all, so the walk fails here even when root runs the
+	// test with TMPDIR in a root-only folder.
+	if err := os.Chmod(tmp, 0o777); err != nil {
+		t.Fatal(err)
+	}
 	prog := filepath.Join(tmp, "prog")
 	os.WriteFile(prog, []byte("x"), 0o755)
 	link := filepath.Join(tmp, "link")

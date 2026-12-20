@@ -56,19 +56,40 @@ func checkUnitConfig(c *Config) error {
 		if l.Name != "" && l.Name != name {
 			return cfgErr(f+".Name", "all Listen entries must have the same Name")
 		}
-		if strings.HasPrefix(l.Address, ":") {
-			switch l.Network {
-			case "tcp6", "udp6":
-				anyHost6 = true
-			case "tcp", "udp":
-				anyHostBoth = true
-			}
+		switch listenFamily(l) {
+		case "any6":
+			anyHost6 = true
+		case "any":
+			anyHostBoth = true
 		}
 		if anyHost6 && anyHostBoth {
 			return cfgErr(f+".Network", "an IPv6-only bare port and a both-families bare port cannot share a socket unit")
 		}
 	}
 	return nil
+}
+
+// listenFamily sorts an IP Listen with no host or the any address:
+// "any4" (tcp4, udp4), "any6" (tcp6, udp6: IPv6 only, as Go binds them)
+// or "any" (tcp, udp: both families). Other entries give "".
+func listenFamily(l Listen) string {
+	host := ""
+	switch l.Network {
+	case "unix", "unixgram":
+		return ""
+	}
+	if i := strings.LastIndexByte(l.Address, ':'); i >= 0 {
+		host = strings.Trim(l.Address[:i], "[]")
+	}
+	switch {
+	case host == "" && strings.HasSuffix(l.Network, "4"):
+		return "any4"
+	case (host == "" || host == "::") && strings.HasSuffix(l.Network, "6"):
+		return "any6"
+	case host == "" || host == "::":
+		return "any"
+	}
+	return ""
 }
 
 // serviceUnit returns the text of <Name>.service for c.
@@ -81,6 +102,10 @@ func serviceUnit(c *Config) string {
 		desc = c.Name
 	}
 	line("Description", unitText(desc))
+	if len(c.Listen) > 0 {
+		line("Requires", c.Name+".socket")
+		line("After", c.Name+".socket")
+	}
 	b.WriteString("\n[Service]\n")
 	if c.Notify {
 		line("Type", "notify")
@@ -138,16 +163,16 @@ func socketUnit(c *Config) string {
 	v6only := false
 	for _, l := range c.Listen {
 		addr := l.Address
-		if strings.HasPrefix(addr, ":") { // no host: the network says the family
-			switch l.Network {
-			case "tcp4", "udp4":
-				addr = "0.0.0.0" + addr
-			case "tcp6", "udp6":
+		switch listenFamily(l) {
+		case "any4":
+			addr = "0.0.0.0" + addr
+		case "any6":
+			if strings.HasPrefix(addr, ":") {
 				addr = "[::]" + addr
-				v6only = true
-			default:
-				addr = addr[1:] // a bare port: all addresses, both families
 			}
+			v6only = true
+		case "any":
+			addr = addr[strings.LastIndexByte(addr, ':')+1:] // a bare port: both families
 		}
 		line(listenNetworks[l.Network], addr)
 	}

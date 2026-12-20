@@ -83,7 +83,8 @@
 // default.target (User) or multi-user.target (System). Config.Listen
 // writes <Name>.socket, which Install enables and starts; all its
 // sockets share one name. A user service runs only while the user is
-// logged in (no lingering). Run speaks sd_notify; InheritedSockets reads
+// logged in (no lingering). As root, User scope returns ErrUnsupported:
+// use System. Run speaks sd_notify; InheritedSockets reads
 // systemd socket activation; NewLogHandler writes to journald. On a
 // denied call (polkit is never asked to prompt) the error is
 // ErrNeedsElevation.

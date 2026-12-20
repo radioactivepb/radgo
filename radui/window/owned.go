@@ -1,0 +1,256 @@
+package window
+
+import (
+	"errors"
+	"slices"
+)
+
+// Owned and modal windows (Options.Owner and Options.Modal).
+//
+// The shared part lives here: checking the owner, closing, hiding and
+// showing owned windows with their owner, and holding back the owner's
+// input while a modal window is open (App.admit, called from
+// PollTimeout as each event is handed to the app). Each backend adds
+// its own hints in its newWindow: the owner's handle, the dialog
+// window type and the modal state.
+
+// ErrBadOwner is returned by NewWindow when Options.Owner is closed,
+// hidden, a popup, or a window of another App.
+var ErrBadOwner = errors.New("window: owner must be an open, shown top-level window of the same app")
+
+// errNoOwned is a backend's error for Options.Owner where it has no
+// owned windows yet. It matches errors.ErrUnsupported.
+var errNoOwned error = unsupportedError("window: owned windows are not supported on this platform")
+
+// Owner returns the window this one belongs to (Options.Owner), or nil.
+// It is unrelated to Parent, which is a popup's window.
+func (w *Window) Owner() *Window { return w.owner }
+
+// Modal reports whether the window was opened with Options.Modal and
+// an Owner: while it is open and shown, its owner gets no input.
+func (w *Window) Modal() bool { return w.modal }
+
+// checkOwner reports ErrBadOwner when o.Owner cannot own a new window
+// of a.
+func (a *App) checkOwner(o Options) error {
+	ow := o.Owner
+	if ow == nil {
+		return nil
+	}
+	if ow.app != a || ow.closed || ow.hidden || ow.parent != nil {
+		return ErrBadOwner
+	}
+	return nil
+}
+
+// closeOwned closes the windows w owns, topmost (newest) first.
+func (w *Window) closeOwned() {
+	for len(w.owned) > 0 {
+		w.owned[len(w.owned)-1].Close()
+	}
+}
+
+// leaveOwner takes a closing window out of its owner's list.
+func (w *Window) leaveOwner() {
+	if ow := w.owner; ow != nil {
+		if i := slices.Index(ow.owned, w); i >= 0 {
+			ow.owned = slices.Delete(ow.owned, i, i+1)
+		}
+	}
+}
+
+// hideOwned hides the shown windows w owns, topmost first, marking
+// them to come back when w is shown again.
+func (w *Window) hideOwned() {
+	for i := len(w.owned) - 1; i >= 0; i-- {
+		ow := w.owned[i]
+		if !ow.hidden && !ow.closed {
+			ow.Hide()
+			ow.hiddenByOwner = true
+		}
+	}
+}
+
+// showOwned shows again, oldest first, the windows that hideOwned hid.
+func (w *Window) showOwned() {
+	for _, ow := range slices.Clone(w.owned) {
+		if ow.hiddenByOwner && !ow.closed {
+			ow.hiddenByOwner = false
+			ow.Show()
+		}
+	}
+}
+
+// modalBlocker returns the window that holds back w's input: the
+// topmost open, shown modal window owned by w's top-level window (or,
+// for a nested dialog, the one that holds back that window's input in
+// turn); nil when w takes input.
+func (w *Window) modalBlocker() *Window {
+	top := w.Toplevel()
+	for i := len(top.owned) - 1; i >= 0; i-- {
+		o := top.owned[i]
+		if o.modal && !o.closed && !o.hidden {
+			if inner := o.modalBlocker(); inner != nil {
+				return inner
+			}
+			return o
+		}
+	}
+	return nil
+}
+
+// raiseModal answers a press on a window that a modal window holds
+// back: it asks for the modal window to come to the front, or at least
+// to draw the user's eye.
+func (w *Window) raiseModal() {
+	if w.be == nil || w.closed || w.hidden {
+		return
+	}
+	if !w.be.activate("") {
+		w.be.requestAttention()
+	}
+}
+
+// forgetHeld drops what heldInput remembers for w and its popups, as
+// when the window is hidden in the middle of a press: no release for it
+// will come.
+func (w *Window) forgetHeld() {
+	w.held = heldInput{}
+	for _, c := range w.children {
+		c.forgetHeld()
+	}
+}
+
+// heldInput is what a window has been given and not yet seen end:
+// mouse buttons, keys, touch points, the pen's tip and a gesture. While
+// a modal window holds back the window's input, the ends of these still
+// come through, so a widget pressed before the dialog opened is let go.
+type heldInput struct {
+	buttons uint64   // bit per Button
+	keys    []uint32 // KeyEvent.Code values pressed
+	touches []int    // TouchEvent.ID values down
+	pen     bool     // the pen's tip is down
+	gesture bool     // a gesture has begun
+}
+
+func buttonBit(b Button) uint64 { return 1 << (uint(b) & 63) }
+
+// admit reports whether e goes to the app. Input events for a window
+// whose top-level window has a modal window open are held back, except
+// the ends of presses the app was given before (a button or key
+// release, a touch lifted or cancelled, the pen's tip lifted, a gesture
+// ending) and leave events; a held-back press raises the modal window.
+// Events about no window, window events (close, resize, focus and the
+// like) and the app's own events always go through.
+func (a *App) admit(e Event) bool {
+	t := e.Target()
+	if t == nil || t.closed {
+		return true
+	}
+	h := &t.held
+	var m *Window
+	if len(t.Toplevel().owned) > 0 {
+		m = t.modalBlocker()
+	}
+	switch ev := e.(type) {
+	case ButtonEvent:
+		bit := buttonBit(ev.Button)
+		if ev.Pressed {
+			if m != nil {
+				m.raiseModal()
+				return false
+			}
+			h.buttons |= bit
+			return true
+		}
+		was := h.buttons&bit != 0
+		h.buttons &^= bit
+		return m == nil || was
+	case KeyEvent:
+		i := slices.Index(h.keys, ev.Code)
+		if ev.Pressed {
+			if m != nil {
+				return false
+			}
+			if i < 0 {
+				h.keys = append(h.keys, ev.Code)
+			}
+			return true
+		}
+		if i >= 0 {
+			h.keys = slices.Delete(h.keys, i, i+1)
+		}
+		return m == nil || i >= 0
+	case TouchEvent:
+		i := slices.Index(h.touches, ev.ID)
+		switch ev.Kind {
+		case TouchDown:
+			if m != nil {
+				m.raiseModal()
+				return false
+			}
+			if i < 0 {
+				h.touches = append(h.touches, ev.ID)
+			}
+			return true
+		case TouchUp, TouchCancel:
+			if i >= 0 {
+				h.touches = slices.Delete(h.touches, i, i+1)
+			}
+			return m == nil || i >= 0
+		}
+		return m == nil || i >= 0 // a move of a touch begun before
+	case PenEvent:
+		switch ev.Kind {
+		case PenDown:
+			if m != nil {
+				m.raiseModal()
+				return false
+			}
+			h.pen = true
+			return true
+		case PenUp:
+			was := h.pen
+			h.pen = false
+			return m == nil || was
+		case PenLeave:
+			h.pen = false
+			return true
+		}
+		return m == nil || h.pen
+	case GestureEvent:
+		switch ev.Kind {
+		case GesturePinchBegin, GestureSwipeBegin, GestureHoldBegin:
+			if m != nil {
+				return false
+			}
+			h.gesture = true
+			return true
+		case GesturePinchEnd, GestureSwipeEnd, GestureHoldEnd:
+			was := h.gesture
+			h.gesture = false
+			return m == nil || was
+		}
+		return m == nil || h.gesture
+	case PointerEvent:
+		if ev.Kind == PointerLeave {
+			// Not a reason to forget held buttons: touch and pen
+			// emulation sends a leave while a mouse button can still
+			// be down, and its release follows (ButtonEvent's promise).
+			return true
+		}
+		// Motion goes on while a button pressed before is held (a
+		// drag), so the release finds the pointer where it is.
+		return m == nil || h.buttons != 0
+	case FocusEvent:
+		if !ev.Focused {
+			h.keys = nil // released before the focus went, or lost
+		}
+		return true
+	case DropEvent:
+		return m == nil || ev.Kind == DropLeave
+	case TextEvent, ScrollEvent, IMEEvent, RelativeMotionEvent:
+		return m == nil
+	}
+	return true
+}

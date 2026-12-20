@@ -78,6 +78,26 @@
 // compositor only; the Windows (FlashWindowEx) and macOS
 // (requestUserAttention:) code is built and vetted but untested.
 //
+// # Owned and modal windows
+//
+// Options.Owner opens a window that belongs to another top-level
+// window, as a dialog does: the desktop keeps it above its owner and
+// out of the task bar, and it closes, hides and shows with its owner.
+// With Options.Modal the owner (and its popups) gets no input while the
+// owned window is open and shown: Poll holds the owner's pointer, key,
+// text, scroll, touch, pen, gesture and drop events back, lets through
+// the ends of presses it delivered before (so a widget pressed when the
+// dialog opened is let go), and a press on the owner raises the modal
+// window. Window events (close, resize, focus) still come. Package
+// widget's Root.ShowDialogWindow is built on this.
+//
+// Per platform: Wayland sets the owner as the xdg_toplevel's parent and,
+// where the compositor has xdg-dialog-v1, marks the window a dialog and
+// modal (the compositor places it); X11, Windows and macOS do not have
+// owned windows yet, and NewWindow returns an error matching
+// errors.ErrUnsupported there. Experimental: checked on Wayland against
+// a fake compositor only.
+//
 // # Pointer lock and custom cursors
 //
 // LockPointer hides the cursor and keeps it in place while motion comes

@@ -536,6 +536,9 @@ func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
 
 func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	c := b.c
+	if o.Owner != nil {
+		return nil, errNoOwned // not yet on this backend (#38)
+	}
 	id, err := c.NewID()
 	if err != nil {
 		return nil, err

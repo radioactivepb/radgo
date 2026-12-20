@@ -18,6 +18,9 @@ import (
 type winApp struct{ b *winBackend }
 
 func (a winApp) newWindow(w *Window, o Options) (windowBackend, error) {
+	if o.Owner != nil {
+		return nil, errNoOwned // not yet on this backend (#38)
+	}
 	var ww *winWindow
 	var err error
 	a.b.ui.call(func() { ww, err = a.b.newWindow(w, o) })

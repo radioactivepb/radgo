@@ -683,6 +683,9 @@ build machine:
   staging/xdg-session-management/xdg-session-management-v1.xml
     Copyright 2018 Mike Blumenkrantz, 2018 Samsung Electronics Co., Ltd,
     2018 Red Hat Inc.
+  staging/xdg-dialog/xdg-dialog-v1.xml (checked against the copy in the
+  wayland-protocols 0.32.9 crate)
+    Copyright © 2023 Carlos Garnacho
 
 All are under the MIT "Expat" License (section U5).
 

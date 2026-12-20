@@ -1,7 +1,7 @@
 // Package staging has Wayland bindings for protocols that are still
 // settling: xdg-activation-v1, xdg-toplevel-icon-v1,
-// ext-background-effect-v1 and xdg-session-management-v1 from the
-// wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from
+// ext-background-effect-v1, xdg-session-management-v1 and xdg-dialog-v1
+// from the wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from
 // plasma-wayland-protocols. Each binding is at version 1.
 //
 // xdg-toplevel-icon-v1 has graduated: package wayland has the same

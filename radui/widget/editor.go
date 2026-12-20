@@ -1,0 +1,1091 @@
+package widget
+
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// editor is the text editing core of TextField and TextArea: the text,
+// caret and selection, undo history, the layout, and the key and pointer
+// bindings. Offsets are bytes into the text and always fall on grapheme
+// cluster boundaries.
+type editor struct {
+	owner     *Base
+	multiline bool
+	text      string
+	caret     int
+	anchor    int // other end of the selection; == caret when none
+	preferX   float64
+	hasPrefer bool
+
+	// IME composition shown at the caret, not yet part of the text.
+	preedit       string
+	preeditCursor int
+	// held is the preedit Root took when the composition ended (see
+	// holdPreedit), until Root delivers it as a commit. Replacing the
+	// text (SetText) clears it, so the commit is dropped.
+	held string
+
+	undo, redo []edit
+	coalesce   time.Time // typing within a moment merges into one undo step
+	lastKind   int
+
+	password bool
+	mono     bool
+	readOnly bool
+	maxLen   int
+	// programEdit marks the next replace as a program's edit (replaceKeep):
+	// it applies to a read-only editor. replace clears it on entry, so
+	// OnChange, which replace runs, sees the real readOnly.
+	programEdit bool
+
+	lay     *paraLayout
+	pcache  paraCache
+	layText string
+	layW    float64
+	layRTL  bool // laid out for a right-to-left owner
+	layOK   bool
+
+	blinkOn   bool
+	blinkStop func()
+	dragWord  [2]int // word or line selected by the double/triple click that started a drag
+	dragUnit  int    // 1 chars, 2 words, 3 lines
+
+	onChange func(string)
+	styler   TextStyler
+
+	indent string // inserted by Tab in a multiline editor; "" leaves Tab to focus traversal
+	tabEsc bool   // Escape was just pressed: the next Tab moves focus
+}
+
+type edit struct {
+	pos           int
+	del, ins      string
+	before, after [2]int // caret and anchor
+}
+
+const (
+	kindNone = iota
+	kindType
+	kindDelete
+)
+
+func (ed *editor) selection() (int, int) {
+	return min(ed.caret, ed.anchor), max(ed.caret, ed.anchor)
+}
+
+func (ed *editor) hasSelection() bool { return ed.caret != ed.anchor }
+
+func (ed *editor) selectedText() string {
+	a, b := ed.selection()
+	return ed.text[a:b]
+}
+
+// displayText is what is laid out: the text with the preedit at the
+// caret, masked for passwords.
+func (ed *editor) displayText() string {
+	s := ed.text
+	if ed.preedit != "" {
+		s = s[:ed.caret] + ed.preedit + s[ed.caret:]
+	}
+	if ed.password {
+		return strings.Repeat("•", utf8.RuneCountInString(s))
+	}
+	return s
+}
+
+// toDisplay maps a text offset to the displayed string.
+func (ed *editor) toDisplay(i int) int {
+	if ed.preedit != "" && i > ed.caret {
+		i += len(ed.preedit)
+	}
+	if ed.password {
+		var s string
+		if ed.preedit != "" && i > ed.caret {
+			s = ed.text[:ed.caret] + ed.preedit + ed.text[ed.caret:i-len(ed.preedit)]
+		} else {
+			s = ed.text[:min(i, len(ed.text))]
+		}
+		return utf8.RuneCountInString(s) * len("•")
+	}
+	return i
+}
+
+// preeditDisplay maps an offset in the preedit to how far it is past the
+// preedit's start in the displayed string: the same offset, or one bullet
+// for each rune before it in a password field.
+func (ed *editor) preeditDisplay(n int) int {
+	n = max(0, min(n, len(ed.preedit)))
+	if ed.password {
+		return utf8.RuneCountInString(ed.preedit[:n]) * len("•")
+	}
+	return n
+}
+
+// fromDisplay maps a displayed offset back to the text, snapping to a
+// grapheme boundary.
+func (ed *editor) fromDisplay(d int) int {
+	if ed.password {
+		n := d / len("•")
+		i := 0
+		for k := 0; k < n && i < len(ed.text); k++ {
+			_, sz := utf8.DecodeRuneInString(ed.text[i:])
+			i += sz
+		}
+		return ed.snap(i)
+	}
+	if ed.preedit != "" && d > ed.caret {
+		d = max(ed.caret, d-len(ed.preedit))
+	}
+	return ed.snap(min(d, len(ed.text)))
+}
+
+// snap moves i back to the start of the grapheme cluster holding it.
+func (ed *editor) snap(i int) int {
+	if i <= 0 {
+		return 0
+	}
+	if i >= len(ed.text) {
+		return len(ed.text)
+	}
+	// Walk clusters from a safe point: the start of the line.
+	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
+	p := start
+	for p < i {
+		n := segment.FirstGrapheme(ed.text[p:])
+		if p+n > i {
+			return p
+		}
+		p += n
+	}
+	return p
+}
+
+func (ed *editor) face() *text.Face {
+	t := ed.owner.Theme()
+	if t == nil {
+		return nil
+	}
+	if ed.mono {
+		return t.Face(Mono, 0)
+	}
+	return t.Body()
+}
+
+// layout returns the layout of the displayed text at width w (Inf for
+// one line).
+func (ed *editor) layout(w float64) *paraLayout {
+	s := ed.displayText()
+	rtl := ed.owner.rtl()
+	if ed.layOK && ed.lay != nil && ed.layText == s && ed.layW == w && ed.layRTL == rtl {
+		return ed.lay
+	}
+	ed.pcache.neutral = neutralLTR
+	if rtl {
+		// A field holds one value, often a number ("-5", a phone
+		// number): keep text with no letters left to right, as HTML's
+		// dir=auto does. A text area is running text whose number or
+		// empty lines belong to the right-to-left document.
+		ed.pcache.neutral = neutralRTLEmpty
+		if ed.multiline {
+			ed.pcache.neutral = neutralRTLAll
+		}
+	}
+	o := text.Options{Align: text.AlignLeft}
+	if ed.multiline && w < Inf {
+		o.MaxWidth = w
+		o.Align = text.AlignStart // right-to-left paragraphs sit at the right
+	}
+	ed.lay = ed.pcache.layout(ed.face(), s, o, ed.paraStyle())
+	ed.layText, ed.layW, ed.layOK, ed.layRTL = s, w, true, rtl
+	return ed.lay
+}
+
+// paraStyle returns the styling for the layout, or nil without a
+// styler. The paragraph being composed in (preedit) is left plain, as
+// its offsets do not match the text the styler knows.
+func (ed *editor) paraStyle() *paraStyle {
+	if ed.styler == nil || ed.password {
+		return nil
+	}
+	t := ed.owner.Theme()
+	composing := -1
+	if ed.preedit != "" {
+		composing = strings.Count(ed.text[:ed.caret], "\n")
+	}
+	return &paraStyle{
+		styles: func(i int, para string) []TextStyle {
+			if i == composing {
+				return nil
+			}
+			return ed.styler.StyleLine(i, para)
+		},
+		faceFor: func(bold, italic bool) *text.Face {
+			switch {
+			case ed.mono:
+				return t.Face(Mono, 0)
+			case bold && italic:
+				return t.Face(BoldItalic, 0)
+			case bold:
+				return t.Face(Bold, 0)
+			}
+			return t.Face(Italic, 0)
+		},
+	}
+}
+
+// textChanged tells the styler that text[a:b] became s.
+func (ed *editor) textChanged(a, b int, s string) {
+	if ed.dragUnit > 1 {
+		// The offsets of the double- or triple-clicked word are of the
+		// old text. A drag still held goes on by characters.
+		ed.dragUnit = 1
+	}
+	if ed.styler != nil {
+		ed.styler.TextChanged(a, b, s)
+	}
+}
+
+func (ed *editor) changed() {
+	ed.layOK = false
+	ed.hasPrefer = false
+	ed.owner.Invalidate()
+	ed.resetBlink()
+	if ed.onChange != nil {
+		ed.onChange(ed.text)
+	}
+}
+
+// replace replaces text[a:b] with s, recording undo. It reports whether
+// the text was edited: not when the editor is read-only or nothing changes.
+func (ed *editor) replace(a, b int, s string, kind int) bool {
+	prog := ed.programEdit
+	ed.programEdit = false
+	if ed.readOnly && !prog {
+		return false
+	}
+	if ed.maxLen > 0 {
+		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
+		if room <= 0 {
+			s = ""
+		} else if utf8.RuneCountInString(s) > room {
+			n := 0
+			for i := range s {
+				if n == room {
+					s = s[:i]
+					break
+				}
+				n++
+			}
+		}
+	}
+	if a == b && s == "" {
+		return false
+	}
+	e := edit{pos: a, del: ed.text[a:b], ins: s, before: [2]int{ed.caret, ed.anchor}}
+	ed.text = ed.text[:a] + s + ed.text[b:]
+	ed.textChanged(a, b, s)
+	ed.caret, ed.anchor = a+len(s), a+len(s)
+	e.after = [2]int{ed.caret, ed.anchor}
+	now := time.Now()
+	if n := len(ed.undo); n > 0 && kind != kindNone && kind == ed.lastKind && now.Sub(ed.coalesce) < time.Second {
+		// Merge with the previous step when it continues it.
+		p := &ed.undo[n-1]
+		switch {
+		case kind == kindType && p.pos+len(p.ins) == a && e.del == "" && !strings.ContainsAny(s, " \n"):
+			p.ins += s
+			p.after = e.after
+			ed.coalesce = now
+			ed.redo = ed.redo[:0]
+			ed.changed()
+			return true
+		case kind == kindDelete && e.ins == "" && p.ins == "" && b == p.pos:
+			p.pos, p.del = a, e.del+p.del
+			p.after = e.after
+			ed.coalesce = now
+			ed.redo = ed.redo[:0]
+			ed.changed()
+			return true
+		}
+	}
+	ed.undo = append(ed.undo, e)
+	if len(ed.undo) > 500 {
+		ed.undo = append(ed.undo[:0], ed.undo[len(ed.undo)-500:]...)
+	}
+	ed.redo = ed.redo[:0]
+	ed.lastKind, ed.coalesce = kind, now
+	ed.changed()
+	return true
+}
+
+// replaceKeep replaces text[a:b] with s as one undo step, leaving the
+// caret and anchor where they were (shifted when after the edit). It
+// edits a read-only editor too.
+func (ed *editor) replaceKeep(a, b int, s string) {
+	a, b = ed.snap(min(a, b)), ed.snap(max(a, b))
+	c, an := ed.caret, ed.anchor
+	shift := func(i int) int {
+		switch {
+		case i >= b:
+			return i + len(s) - (b - a)
+		case i > a:
+			return a + min(i-a, len(s))
+		}
+		return i
+	}
+	// A program's edit, as SetText is: it applies to a read-only editor too.
+	// The flag, not readOnly, so OnChange sees the real field and a
+	// SetReadOnly called from it is kept (#334).
+	ed.programEdit = true
+	ok := ed.replace(a, b, s, kindNone)
+	if !ok {
+		return // nothing changed: caret, anchor and undo stay as they were
+	}
+	ed.caret, ed.anchor = ed.snap(shift(c)), ed.snap(shift(an))
+	if n := len(ed.undo); n > 0 {
+		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
+	}
+}
+
+func (ed *editor) insert(s string, kind int) {
+	a, b := ed.selection()
+	ed.replace(a, b, s, kind)
+}
+
+func (ed *editor) doUndo(redo bool) {
+	from, to := &ed.undo, &ed.redo
+	if redo {
+		from, to = to, from
+	}
+	if len(*from) == 0 || ed.readOnly {
+		return
+	}
+	e := (*from)[len(*from)-1]
+	*from = (*from)[:len(*from)-1]
+	if !redo {
+		ed.text = ed.text[:e.pos] + e.del + ed.text[e.pos+len(e.ins):]
+		ed.textChanged(e.pos, e.pos+len(e.ins), e.del)
+		ed.caret, ed.anchor = e.before[0], e.before[1]
+	} else {
+		ed.text = ed.text[:e.pos] + e.ins + ed.text[e.pos+len(e.del):]
+		ed.textChanged(e.pos, e.pos+len(e.del), e.ins)
+		ed.caret, ed.anchor = e.after[0], e.after[1]
+	}
+	*to = append(*to, e)
+	ed.lastKind = kindNone
+	ed.changed()
+}
+
+// setText replaces everything and clears the history.
+// oneLine replaces every line break in s (CR LF, CR, LF, VT, FF, NEL,
+// U+2028 and U+2029: all that text.Layout breaks a line at) with one space, for a single-line field, whose layout would
+// otherwise break the line there.
+func oneLine(s string) string {
+	if !strings.ContainsAny(s, "\r\n\v\f\u0085\u2028\u2029") {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	return strings.NewReplacer("\r", " ", "\n", " ", "\v", " ", "\f", " ", "\u0085", " ", "\u2028", " ", "\u2029", " ").Replace(s)
+}
+
+func (ed *editor) setText(s string) {
+	if !ed.multiline {
+		s = oneLine(s)
+	}
+	old := len(ed.text)
+	ed.text = s
+	ed.textChanged(0, old, s)
+	ed.caret, ed.anchor = len(s), len(s)
+	ed.undo, ed.redo = nil, nil
+	ed.preedit, ed.held = "", ""
+	ed.changed()
+}
+
+// --- movement ---
+
+func (ed *editor) nextGrapheme(i int) int {
+	if i >= len(ed.text) {
+		return len(ed.text)
+	}
+	return i + segment.FirstGrapheme(ed.text[i:])
+}
+
+func (ed *editor) prevGrapheme(i int) int {
+	if i <= 0 {
+		return 0
+	}
+	return ed.snap(i - 1)
+}
+
+// wordBounds returns the word-like segment around i, or the segment at
+// i when it is not a word. A password is one word, so that the
+// selection does not show where its words are.
+func (ed *editor) wordAt(i int) (int, int) {
+	if ed.password {
+		return 0, len(ed.text)
+	}
+	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
+	p := start
+	for p < len(ed.text) {
+		n := segment.FirstWord(ed.text[p:])
+		if n == 0 {
+			break
+		}
+		if i < p+n || p+n == len(ed.text) {
+			return p, p + n
+		}
+		p += n
+	}
+	return i, i
+}
+
+// nextWord returns the end of the next word after i.
+func (ed *editor) nextWord(i int) int {
+	if ed.password {
+		return len(ed.text)
+	}
+	for i < len(ed.text) {
+		n := segment.FirstWord(ed.text[i:])
+		w := ed.text[i : i+n]
+		i += n
+		if segment.IsWordLike(w) {
+			return i
+		}
+	}
+	return len(ed.text)
+}
+
+// prevWord returns the start of the word before i.
+func (ed *editor) prevWord(i int) int {
+	if ed.password {
+		return 0
+	}
+	// Collect word starts from the line start (or a bounded window).
+	start := strings.LastIndexByte(ed.text[:i], '\n')
+	if start < 0 || i-start <= 1 {
+		start = max(0, start)
+		if i > 0 && start == i-1 {
+			return start // just after a newline: step over it
+		}
+	} else {
+		start++
+	}
+	best, p := start, start
+	for p < i {
+		n := segment.FirstWord(ed.text[p:])
+		if segment.IsWordLike(ed.text[p : p+n]) {
+			best = p
+		}
+		p += n
+	}
+	return best
+}
+
+func (ed *editor) lineStart(i int) int {
+	if l := ed.lay; l != nil && ed.layOK && !ed.password && ed.preedit == "" {
+		return l.lineAt(i).Start
+	}
+	return strings.LastIndexByte(ed.text[:i], '\n') + 1
+}
+
+func (ed *editor) lineEnd(i int) int {
+	if l := ed.lay; l != nil && ed.layOK && !ed.password && ed.preedit == "" {
+		{
+			ln := l.lineAt(i)
+			e := ln.End
+			switch {
+			case e > ln.Start && ed.text[e-1] == '\n':
+				e-- // before the line break
+			case e < len(ed.text):
+				// A soft wrap. The caret cannot sit after the last
+				// character without showing on the next line, so it goes
+				// before the white space the line hangs, or before the
+				// last cluster of a word broken in two.
+				t := strings.TrimRight(ed.text[ln.Start:e], " \t")
+				if ln.Start+len(t) < e {
+					e = ln.Start + len(t)
+				} else {
+					e = ed.prevGrapheme(e)
+				}
+			}
+			return max(e, min(i, e))
+		}
+	}
+	if j := strings.IndexByte(ed.text[i:], '\n'); j >= 0 {
+		return i + j
+	}
+	return len(ed.text)
+}
+
+func (ed *editor) move(to int, extend bool) {
+	to = max(0, min(to, len(ed.text)))
+	if ed.caret == to && (extend || ed.anchor == to) {
+		return
+	}
+	ed.caret = to
+	if !extend {
+		ed.anchor = to
+	}
+	ed.owner.Invalidate()
+	ed.resetBlink()
+}
+
+// vertical moves the caret a line up (-1) or down (+1).
+func (ed *editor) vertical(dir int, extend bool) {
+	l := ed.lay
+	if l == nil {
+		return
+	}
+	x, top, bottom := l.Caret(ed.toDisplay(ed.caret))
+	if !ed.hasPrefer {
+		ed.preferX, ed.hasPrefer = x, true
+	}
+	var y float64
+	if dir < 0 {
+		y = top - 2
+		if y < 0 {
+			ed.moveKeep(0, extend)
+			return
+		}
+	} else {
+		y = bottom + 2
+		if y > l.Height {
+			ed.moveKeep(len(ed.text), extend)
+			return
+		}
+	}
+	ed.moveKeep(ed.fromDisplay(l.Index(ed.preferX, y)), extend)
+}
+
+// moveKeep moves without forgetting the preferred column.
+func (ed *editor) moveKeep(to int, extend bool) {
+	px, has := ed.preferX, ed.hasPrefer
+	ed.move(to, extend)
+	ed.preferX, ed.hasPrefer = px, has
+}
+
+// --- blinking caret ---
+
+func (ed *editor) resetBlink() {
+	ed.blinkOn = true
+	if ed.blinkStop != nil {
+		ed.blinkStop()
+		ed.blinkStop = nil
+	}
+	r := ed.owner.root
+	if r == nil || !ed.owner.focused {
+		return
+	}
+	var tick func()
+	tick = func() {
+		if !ed.owner.focused || ed.owner.root != r {
+			ed.blinkStop = nil
+			return
+		}
+		ed.blinkOn = !ed.blinkOn
+		ed.owner.Invalidate()
+		ed.blinkStop = r.After(530*time.Millisecond, tick)
+	}
+	ed.blinkStop = r.After(530*time.Millisecond, tick)
+}
+
+// --- input ---
+
+// key handles a key press; lineH is the height of a line for paging.
+func (ed *editor) key(e *KeyEvent, pageH float64) bool {
+	if !e.Pressed {
+		return false
+	}
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	shift := m.Has(window.ModShift)
+	m &^= window.ModShift
+	word := m == ModWord
+	r := ed.owner.root
+	esc := ed.tabEsc
+	ed.tabEsc = e.Key == window.KeyEscape
+	switch {
+	case e.Key == window.KeyTab && m == 0 && ed.multiline && ed.indent != "" && !esc:
+		if ed.readOnly {
+			return false
+		}
+		ed.tabKey(shift)
+	case e.Key == window.KeyLeft && (m == 0 || word || (macKeys && m == window.ModSuper)):
+		switch {
+		case macKeys && m == window.ModSuper:
+			ed.move(ed.lineStart(ed.caret), shift)
+		case word:
+			ed.move(ed.prevWord(ed.caret), shift)
+		case ed.hasSelection() && !shift:
+			a, _ := ed.selection()
+			ed.move(a, false)
+		default:
+			ed.move(ed.prevGrapheme(ed.caret), shift)
+		}
+	case e.Key == window.KeyRight && (m == 0 || word || (macKeys && m == window.ModSuper)):
+		switch {
+		case macKeys && m == window.ModSuper:
+			ed.move(ed.lineEnd(ed.caret), shift)
+		case word:
+			ed.move(ed.nextWord(ed.caret), shift)
+		case ed.hasSelection() && !shift:
+			_, b := ed.selection()
+			ed.move(b, false)
+		default:
+			ed.move(ed.nextGrapheme(ed.caret), shift)
+		}
+	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && m == 0:
+		if !ed.multiline {
+			if e.Key == window.KeyUp {
+				ed.move(0, shift)
+			} else {
+				ed.move(len(ed.text), shift)
+			}
+			return true
+		}
+		dir := 1
+		if e.Key == window.KeyUp {
+			dir = -1
+		}
+		ed.vertical(dir, shift)
+	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && macKeys && m == window.ModSuper:
+		if e.Key == window.KeyUp {
+			ed.move(0, shift)
+		} else {
+			ed.move(len(ed.text), shift)
+		}
+	case (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) && m == 0 && ed.multiline:
+		dir := 1
+		if e.Key == window.KeyPageUp {
+			dir = -1
+		}
+		n := max(1, int(pageH/ed.face().Metrics().LineHeight())-1)
+		for i := 0; i < n; i++ {
+			ed.vertical(dir, shift)
+		}
+	case e.Key == window.KeyHome && m == 0:
+		ed.move(ed.lineStart(ed.caret), shift)
+	case e.Key == window.KeyEnd && m == 0:
+		ed.move(ed.lineEnd(ed.caret), shift)
+	case e.Key == window.KeyHome && m == ModCommand:
+		ed.move(0, shift)
+	case e.Key == window.KeyEnd && m == ModCommand:
+		ed.move(len(ed.text), shift)
+	case e.Key == window.KeyBackspace && (m == 0 || word):
+		if ed.hasSelection() {
+			ed.insert("", kindDelete)
+		} else if ed.caret > 0 {
+			from := ed.prevGrapheme(ed.caret)
+			if word {
+				from = ed.prevWord(ed.caret)
+			} else if c := ed.text[from:ed.caret]; len(c) > 1 {
+				// Backspace takes back the last character typed, not a
+				// whole cluster: "e" + combining accent loses the accent.
+				_, sz := utf8.DecodeLastRuneInString(c)
+				from = ed.caret - sz
+			}
+			ed.replace(from, ed.caret, "", kindDelete)
+		}
+	case e.Key == window.KeyDelete && (m == 0 || word):
+		if ed.hasSelection() {
+			ed.insert("", kindDelete)
+		} else if ed.caret < len(ed.text) {
+			to := ed.nextGrapheme(ed.caret)
+			if word {
+				to = ed.nextWord(ed.caret)
+			}
+			ed.replace(ed.caret, to, "", kindNone)
+		}
+	case e.Key == window.KeyA && m == ModCommand:
+		ed.anchor, ed.caret = 0, len(ed.text)
+		ed.owner.Invalidate()
+	case e.Key == window.KeyC && m == ModCommand, e.Key == window.KeyInsert && m == window.ModCtrl:
+		if ed.hasSelection() && !ed.password && r != nil {
+			r.SetClipboard(ed.selectedText())
+		}
+	case e.Key == window.KeyX && m == ModCommand:
+		if ed.hasSelection() && !ed.password && !ed.readOnly && r != nil {
+			r.SetClipboard(ed.selectedText())
+			ed.insert("", kindNone)
+		}
+	case e.Key == window.KeyV && m == ModCommand, e.Key == window.KeyInsert && m == 0 && shift:
+		if r != nil {
+			ed.paste(r.Clipboard())
+		}
+	case e.Key == window.KeyZ && m == ModCommand:
+		ed.doUndo(shift)
+	case e.Key == window.KeyY && m == ModCommand && !macKeys:
+		ed.doUndo(true)
+	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0 && ed.multiline && !shift:
+		ed.insert("\n", kindNone)
+	default:
+		return false
+	}
+	if shift || (e.Key == window.KeyA && m == ModCommand) {
+		ed.publishPrimary()
+	}
+	return true
+}
+
+// publishPrimary offers the selection as the primary selection.
+func (ed *editor) publishPrimary() {
+	if ed.hasSelection() && !ed.password && ed.owner.root != nil {
+		ed.owner.root.SetPrimarySelection(ed.selectedText())
+	}
+}
+
+func (ed *editor) paste(s string) {
+	if s == "" {
+		return
+	}
+	if ed.multiline {
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+	} else {
+		s = oneLine(s)
+	}
+	ed.insert(s, kindNone)
+}
+
+func (ed *editor) typed(s string) bool {
+	if ed.readOnly {
+		return false
+	}
+	if !ed.multiline && strings.ContainsAny(s, "\r\n") {
+		return false
+	}
+	ed.preedit, ed.held = "", ""
+	ed.insert(s, kindType)
+	return true
+}
+
+// pointer handles a press, drag or release at p in layout coordinates.
+func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
+	l := ed.lay
+	if l == nil {
+		return false
+	}
+	at := func() int { return ed.fromDisplay(l.Index(p.X, p.Y)) }
+	switch e.Kind {
+	case PointerDown:
+		if e.Button == window.ButtonRight {
+			// A right click outside the selection moves the caret there,
+			// so a context menu acts on the word clicked.
+			i := at()
+			if a, b := ed.selection(); i < a || i > b || a == b {
+				ed.move(i, false)
+			}
+			return false
+		}
+		if e.Button != window.ButtonLeft {
+			return e.Button == window.ButtonMiddle
+		}
+		i := at()
+		switch {
+		case e.Clicks == 2:
+			a, b := ed.wordAt(i)
+			ed.dragWord, ed.dragUnit = [2]int{a, b}, 2
+			ed.anchor, ed.caret = a, b
+		case e.Clicks >= 3:
+			a, b := ed.lineStart(i), ed.lineEnd(i)
+			if !ed.multiline {
+				a, b = 0, len(ed.text)
+			}
+			ed.dragWord, ed.dragUnit = [2]int{a, b}, 3
+			ed.anchor, ed.caret = a, b
+		default:
+			ed.dragUnit = 1
+			ed.move(i, e.Mods.Has(window.ModShift))
+		}
+		ed.hasPrefer = false
+		ed.owner.Invalidate()
+		ed.resetBlink()
+		return true
+	case PointerMove:
+		if !ed.owner.pressed || ed.dragUnit == 0 {
+			return false
+		}
+		i := at()
+		switch ed.dragUnit {
+		case 2, 3:
+			a, b := ed.wordAt(i)
+			if ed.dragUnit == 3 {
+				a, b = ed.lineStart(i), ed.lineEnd(i)
+			}
+			if i < ed.dragWord[0] {
+				ed.anchor, ed.caret = ed.dragWord[1], a
+			} else {
+				ed.anchor, ed.caret = ed.dragWord[0], max(b, ed.dragWord[1])
+			}
+			ed.owner.Invalidate()
+		default:
+			ed.move(i, true)
+		}
+		return true
+	case PointerUp:
+		if e.Button == window.ButtonMiddle && ed.owner.root != nil && !ed.readOnly {
+			ed.move(at(), false)
+			ed.paste(ed.owner.root.PrimarySelection())
+		}
+		ed.dragUnit = 0
+		ed.publishPrimary()
+		return true
+	}
+	return false
+}
+
+// paint draws the selection, text, preedit underline and caret with the
+// layout's top left at (x, y). Only the band [top, bottom) of layout
+// coordinates is drawn: the part in view.
+func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, bottom float64) {
+	t := p.Theme
+	l := ed.lay
+	if l == nil {
+		return
+	}
+	focused := ed.owner.focused && ed.owner.root != nil && ed.owner.root.WindowFocused()
+	if a, b := ed.selection(); a != b {
+		da, db := ed.toDisplay(a), ed.toDisplay(b)
+		sel := t.Selection
+		if !focused {
+			sel = t.SelectionInactive
+			if sel.A == 0 {
+				sel = Mix(t.Selection, t.Field, 0.45)
+			}
+		}
+		l.visible(top, bottom, func(pi int) {
+			for k := range l.paras[pi].lay.Lines {
+				ed.paintSelLine(p, l.line(pi, k), l.paras[pi].start, x, y, da, db, sel)
+			}
+		})
+	}
+	col := t.Text
+	if ed.owner.Disabled() {
+		col = t.TextDisabled
+	}
+	if ed.text == "" && ed.preedit == "" && placeholder != "" {
+		pl := ed.face().Layout(placeholder, text.Options{Align: text.AlignLeft})
+		px := x
+		if ed.owner.rtl() && (!ed.multiline || ed.layW < Inf) { // not an unwrapped TextArea, which starts at the left
+			px = x + l.Width - pl.Width // at the start, the right
+		}
+		p.DrawLayout(pl, px, y, t.TextMuted)
+	} else {
+		l.draw(p, x, y, col, top, bottom)
+	}
+	if ed.preedit != "" {
+		a := ed.toDisplay(ed.caret)
+		b := a + ed.preeditDisplay(len(ed.preedit))
+		x0, _, bot := l.Caret(a)
+		x1, _, _ := l.Caret(b)
+		p.Fill(gfx.Rect{X: x + min(x0, x1), Y: y + bot - 2, W: absf(x1 - x0), H: 1}, col)
+	}
+	if focused && ed.blinkOn && !ed.readOnly {
+		ci := ed.toDisplay(ed.caret)
+		if ed.preedit != "" {
+			ci += ed.preeditDisplay(ed.preeditCursor)
+		}
+		cx, top, bot := l.Caret(ci)
+		p.Fill(gfx.Rect{X: x + cx - 0.5, Y: y + top, W: 1.5, H: bot - top}, t.Text)
+	}
+}
+
+// caretRect returns the caret rectangle in layout coordinates.
+func (ed *editor) caretRect() gfx.Rect {
+	if ed.lay == nil {
+		return gfx.Rect{}
+	}
+	cx, top, bot := ed.lay.Caret(ed.toDisplay(ed.caret))
+	return gfx.Rect{X: cx, Y: top, W: 1, H: bot - top}
+}
+
+// spec describes the editor to the input method; (ox, oy) is the
+// layout's origin in window coordinates.
+func (ed *editor) spec(ox, oy float64) window.TextInputSpec {
+	cr := ed.caretRect()
+	sp := window.TextInputSpec{
+		CaretX: ox + cr.X, CaretY: oy + cr.Y, CaretW: max(1, cr.W), CaretH: cr.H,
+		Multiline: ed.multiline, Password: ed.password,
+	}
+	if !ed.password {
+		sp.Surrounding, sp.Cursor, sp.Anchor = ed.text, ed.caret, ed.anchor
+	}
+	return sp
+}
+
+// imeCount clamps an input method's delete count n to 0..room: a
+// negative count deletes nothing, and one past the text stops at its
+// end.
+func imeCount(n, room int) int { return max(0, min(n, room)) }
+
+// ime applies an input method update.
+func (ed *editor) ime(e window.IMEEvent) {
+	if ed.readOnly {
+		return
+	}
+	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
+		a, b := ed.selection()
+		// Clamp the counts before adding, so a huge or negative count
+		// cannot overflow (radui-go issue #176).
+		from, to := a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, len(ed.text)-b)
+		for from > 0 && from < len(ed.text) && !utf8.RuneStart(ed.text[from]) {
+			from--
+		}
+		for to < len(ed.text) && !utf8.RuneStart(ed.text[to]) {
+			to++
+		}
+		ed.replace(from, to, "", kindNone)
+	}
+	if e.Commit != "" {
+		s := e.Commit
+		if !ed.multiline {
+			s = oneLine(s)
+		}
+		ed.insert(s, kindType)
+	}
+	ed.preedit = e.Preedit
+	ed.preeditCursor = len(e.Preedit)
+	if e.CursorBegin >= 0 && e.CursorBegin <= len(e.Preedit) {
+		ed.preeditCursor = e.CursorBegin
+	}
+	ed.layOK = false
+	ed.owner.Invalidate()
+	ed.resetBlink()
+}
+
+// paintSelLine fills the selected part [da, db) of one line; base is
+// the offset of the line's paragraph, which glyph clusters count from.
+func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64, da, db int, sel gfx.Color) {
+	if ln.End <= da || ln.Start >= db {
+		return
+	}
+	for _, run := range ln.Runs {
+		for _, g := range run.Glyphs {
+			if c := base + g.Cluster; c >= da && c < db {
+				p.Fill(gfx.Rect{X: x + ln.X + run.X + g.X, Y: y + ln.Y - ln.Ascent, W: g.Advance, H: ln.Ascent + ln.Descent}, sel)
+			}
+		}
+	}
+	if t := ed.lay.Text; db > ln.End-1 && ln.End > ln.Start && ln.End <= len(t) && t[ln.End-1] == '\n' {
+		// The newline itself: a sliver at the line end, past any
+		// trailing white space (issue #83).
+		end := ln.X + ln.Width
+		if !ln.RTL {
+			end, _, _ = ed.lay.Caret(ln.End - 1)
+		}
+		p.Fill(gfx.Rect{X: x + end, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
+	}
+}
+
+// editMenu returns the standard editing commands for a context menu.
+func (ed *editor) editMenu(after func()) []*MenuItem {
+	r := ed.owner.root
+	sel := ed.hasSelection() && !ed.password
+	ro := ed.readOnly
+	run := func(f func()) func() {
+		return func() {
+			f()
+			if after != nil {
+				after()
+			}
+		}
+	}
+	return []*MenuItem{
+		{Label: "Undo", Shortcut: "Primary+Z", Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
+		{Label: "Redo", Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
+		Sep(),
+		{Label: "Cut", Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
+			r.SetClipboard(ed.selectedText())
+			ed.insert("", kindNone)
+		})},
+		{Label: "Copy", Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
+		{Label: "Paste", Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
+		Sep(),
+		{Label: "Select All", Shortcut: "Primary+A", Action: func() {
+			ed.anchor, ed.caret = 0, len(ed.text)
+			ed.owner.Invalidate()
+			ed.publishPrimary()
+		}},
+	}
+}
+
+// tabKey handles Tab (outdent false) or Shift+Tab (outdent true): a bare
+// caret gets the indent string, or loses one on outdent; a selection
+// spanning lines has every line indented or outdented.
+func (ed *editor) tabKey(outdent bool) {
+	a, b := ed.selection()
+	multi := strings.Contains(ed.text[a:b], "\n")
+	if !outdent && !multi {
+		ed.insert(ed.indent, kindNone)
+		return
+	}
+	start := strings.LastIndexByte(ed.text[:a], '\n') + 1
+	end := b
+	if b > a && ed.text[b-1] == '\n' {
+		end = b - 1 // a selection ending at a line start excludes that line
+	}
+	if i := strings.IndexByte(ed.text[end:], '\n'); i >= 0 {
+		end += i
+	} else {
+		end = len(ed.text)
+	}
+	var sb strings.Builder
+	for i, ln := range strings.Split(ed.text[start:end], "\n") {
+		if i > 0 {
+			sb.WriteByte('\n')
+		}
+		switch {
+		case !outdent:
+			if ln != "" {
+				sb.WriteString(ed.indent)
+			}
+			sb.WriteString(ln)
+		case strings.HasPrefix(ln, ed.indent):
+			sb.WriteString(ln[len(ed.indent):])
+		case strings.HasPrefix(ln, "\t"):
+			sb.WriteString(ln[1:])
+		default:
+			n := min(len(ed.indent), len(ln)-len(strings.TrimLeft(ln, " ")))
+			sb.WriteString(ln[n:])
+		}
+	}
+	out := sb.String()
+	if out == ed.text[start:end] {
+		return
+	}
+	ed.replace(start, end, out, kindNone)
+	ed.anchor, ed.caret = start, start+len(out)
+	if n := len(ed.undo); n > 0 {
+		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
+	}
+}
+
+// holdPreedit returns the preedit the editor shows and remembers it as
+// held, for Root.endComposition. The preedit stays on screen. With no
+// preedit shown it keeps the held one: a TextField clears its preedit
+// when it loses the focus, so a second focus loss in the same event
+// must not forget the commit still queued from the first (#62 review
+// 6157 S1).
+func (ed *editor) holdPreedit() string {
+	if ed.preedit != "" {
+		ed.held = ed.preedit
+	}
+	return ed.preedit
+}
+
+// heldIs reports whether pre is still the held preedit, and forgets it
+// if so. It is false once the text was replaced (SetText: a List row
+// bound to another row, a form cleared) or the user typed since the
+// composition ended: the field no longer shows that composition, so
+// committing it would insert text the user does not see there.
+func (ed *editor) heldIs(pre string) bool {
+	if pre == "" || ed.held != pre {
+		return false
+	}
+	ed.held = ""
+	return true
+}

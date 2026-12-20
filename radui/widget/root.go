@@ -1,0 +1,2423 @@
+package widget
+
+import (
+	"math"
+	"slices"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Host is what a Root draws into and reads its size from.
+// *window.Window implements it; tests and package widget/pdfexport use
+// offscreen ones. The Root also looks for the optional interfaces below
+// (Clipboarder, TextInputHost, AgedHost, ...) with type assertions.
+type Host interface {
+	// Size is the content size in logical pixels and Scale the device
+	// pixels per logical pixel. Framebuffer returns the surface to draw
+	// the next frame into, Size times Scale in device pixels, and
+	// Present shows it. FramePending reports that a presented frame is
+	// not yet on screen, so the Root waits before drawing another.
+	// SetCursor sets the pointer shape.
+	Size() (w, h int)
+	Scale() float64
+	Framebuffer() *gfx.Surface
+	Present() error
+	FramePending() bool
+	SetCursor(window.Cursor)
+}
+
+// Clipboarder is implemented by hosts with a system clipboard.
+type Clipboarder interface {
+	// SetClipboard puts text on the clipboard; Clipboard returns its
+	// text and whether it holds any.
+	SetClipboard(s string)
+	Clipboard() (string, bool)
+}
+
+// PrimarySelector is implemented by hosts with a primary selection (the
+// middle-click paste of Linux desktops).
+type PrimarySelector interface {
+	// SetPrimarySelection sets the primary selection; PrimarySelection
+	// returns it and whether there is one.
+	SetPrimarySelection(s string)
+	PrimarySelection() (string, bool)
+}
+
+// TextInputHost is implemented by hosts that talk to input methods.
+type TextInputHost interface {
+	// EnableTextInput turns the input method on for a field, or updates
+	// where it is; DisableTextInput turns it off.
+	EnableTextInput(window.TextInputSpec)
+	DisableTextInput()
+}
+
+// TextInputClient is implemented by widgets that edit text with an input
+// method: the Root enables the host's text input while one has focus.
+type TextInputClient interface {
+	// TextInputSpec describes the field; the caret is in window
+	// coordinates.
+	TextInputSpec() window.TextInputSpec
+	// IME applies an input method update.
+	IME(e window.IMEEvent)
+}
+
+// Dragger is implemented by hosts that take part in drag and drop.
+type Dragger interface {
+	// AcceptDrop tells the desktop which type a drop over the window
+	// would take ("" for none). StartDrag starts dragging data (MIME
+	// type to contents) out of the window and reports whether the drag
+	// began.
+	AcceptDrop(mime string)
+	StartDrag(data map[string][]byte) bool
+}
+
+// DropTarget is implemented by widgets that take dropped data.
+type DropTarget interface {
+	// AcceptDrop returns which of the offered types the widget would
+	// take at pos (its own coordinates), or "".
+	AcceptDrop(mimes []string, pos gfx.Point) string
+	// Drop delivers the data.
+	Drop(mime string, data []byte, pos gfx.Point)
+}
+
+// Layer is a widget shown above the content: a menu, a tooltip or a
+// dialog. Layers that are neither modal nor centered get a popup window
+// of their own when the host is a window.Window (see Root.NativePopups),
+// so they may extend past the window's edges.
+//
+// Push shows a layer and Pop removes it. Layers are usually made by
+// Root.ShowDialog, PopupMenu, ShowPopover and ShowToast; a Layer made by
+// hand needs only Widget, and its other zero fields mean a layer at the
+// window's top left that nothing dismisses.
+type Layer struct {
+	// Widget is what the layer shows, at its measured size.
+	Widget Widget
+	// Anchor is the rectangle the layer attaches to, in window
+	// coordinates, such as the button that opened it; Side says which
+	// side of it the layer goes. Where there is no room the layer flips
+	// to the other side, then slides to stay on screen (or inside the
+	// window, without a popup). A zero Anchor means the point Pos.
+	// In a right-to-left layer (its Widget's Direction, which it
+	// inherits from Owner) Side is mirrored (window.PopupSide.Mirror):
+	// PopupRight opens to the left, so submenus open toward the end of
+	// the row, and PopupBelow lines up right edges, so a menu bar's menu
+	// hangs from the right of its title.
+	Anchor gfx.Rect
+	Side   window.PopupSide
+	// Pos is the layer's top left in window coordinates when Anchor is
+	// zero. Ignored when Center is set.
+	Pos    gfx.Point
+	Center bool
+	// Modal layers dim what is below and keep input from it.
+	Modal bool
+	// Dismiss, if set, is called when a pointer press lands outside the
+	// layer (and outside any layer above it) or Escape is pressed while
+	// it is the topmost layer with a Dismiss. A press outside a Modal
+	// layer dismisses nothing. Dismiss usually pops the layer.
+	Dismiss func()
+	// Owner, if set, is the widget the layer belongs to, such as the
+	// button that opened it: the layer inherits its theme (Base.Theme).
+	Owner Widget
+	// Place, if set, positions the layer instead of Anchor, Pos and
+	// Center: it gets the layer's measured size and the window's size
+	// and returns the top left, in window coordinates. It runs on every
+	// layout, so the layer follows window resizes. Such a layer is
+	// always drawn inside the window, never in a popup window.
+	Place func(layer, window Size) gfx.Point
+	// Overlay layers take pointer input but leave the keyboard where it
+	// is: Tab and Escape keep working on the layers below. Toasts and
+	// floating tool panels use it. They are drawn inside the window.
+	Overlay bool
+
+	// passive layers (tooltips) never take input
+	passive bool
+
+	// Shown in a popup window:
+	native  bool             // asked for one
+	win     popupWindow      // the popup, once open
+	grab    bool             // it grabbed the pointer and keyboard
+	origin  gfx.Point        // its top left, margin included, in window coordinates
+	pw, ph  int              // its requested content size
+	pside   window.PopupSide // the side it was placed on
+	pdirty  bool             // its content needs painting
+	focused bool             // it has the keyboard
+
+	// prevFocus is the focused widget when the layer was pushed; Pop
+	// gives the keyboard back to it if the layer took it. Popping a
+	// layer below this one hands this one that layer's prevFocus when
+	// this one's points into it (or is nil).
+	prevFocus Widget
+	// cleared is set when SetFocus(nil) was called while this was the
+	// top layer taking the keyboard, and reset by focusing a widget: the
+	// focus was cleared on purpose, so Pop does not restore it.
+	cleared bool
+}
+
+// Root binds a widget tree to a window. Make one with NewRoot; the zero
+// Root is not usable. It is not safe for concurrent use: call it from
+// the goroutine that polls the window (Post hands work to it).
+//
+// The root owns keyboard focus: Tab order, layers taking and giving
+// back the focus, and Escape. The package doc's "Keyboard focus"
+// paragraph is the whole set of rules.
+type Root struct {
+	// FollowSystem makes the root switch between the built-in light and
+	// dark palettes, and take the desktop's accent colour, as the
+	// desktop's appearance settings say (window.AppearanceEvent). It is
+	// on by default; turn it off to choose the theme yourself. Turning
+	// it back on applies the desktop's current settings at the next
+	// Frame, not only at the desktop's next change; SetFollowSystem
+	// applies them at once.
+	//
+	// While it is on, the desktop wins over the app: whenever the
+	// desktop states a light or dark preference, it replaces the scheme
+	// of the theme given to NewRoot or SetTheme (the Scheme passed to
+	// NewTheme is then only the look until the desktop answers, and
+	// where it states no preference). To show a scheme of the app's or
+	// the user's choosing, turn FollowSystem off and SetTheme;
+	// turning it off keeps the theme as it is.
+	FollowSystem bool
+	// KeepAccent keeps the theme's own accent colour while following the
+	// system: only light and dark follow the desktop. Set it when the
+	// accent is part of the app's brand or the user chose it.
+	KeepAccent bool
+	sysAccent  bool                   // the theme's accent is the desktop's
+	following  bool                   // FollowSystem as the root last acted on it
+	look       window.AppearanceEvent // the latest the root was handed
+	hasLook    bool
+	sysColor   gfx.Color // the desktop accent the root applied
+	ownAccent  gfx.Color // the app's accent token from before
+	// OnThemeChange, if set, is called after the theme changed, by
+	// SetTheme or by following the desktop: the place to switch colours
+	// the widgets do not take from the theme (a syntax theme, a chart's
+	// palette).
+	OnThemeChange func(t *Theme)
+	// NativePopups shows menus, dropdown lists and tooltips in popup
+	// windows that may extend past the window, where the host supports
+	// them. It is on by default; turn it off to draw them inside the
+	// window.
+	NativePopups bool
+
+	host      Host
+	toasts    *toastStack
+	postMu    sync.Mutex
+	posted    []func()
+	newPopup  popupFactory // nil where the host has no popups
+	ptrWin    *window.Window
+	mainFocus bool
+	theme     *Theme
+	text      *text.Renderer
+	content   Widget
+	layers    []*Layer
+
+	needLayout bool
+	dirty      bool
+	damaged    region
+	// backdrop is the window below the top modal layer, blurred, while
+	// Theme.ScrimBlur is set; backdropOK says it is current.
+	backdrop   *gfx.Surface
+	backdropOK bool
+	// hist holds the damage of the last frames, newest first, for
+	// redrawing framebuffers that are older than the last frame.
+	hist      [3]region
+	shadows   shadowCache
+	histN     int
+	lastW     int
+	lastH     int
+	lastScale float64
+
+	focus     Widget
+	hover     []Widget // pointer chain, outermost first
+	capture   Widget
+	buttons   int
+	pointer   gfx.Point
+	inWindow  bool
+	winFocus  bool
+	mods      window.Mods
+	cursor    window.Cursor
+	lastClick struct {
+		at     time.Time
+		pos    gfx.Point
+		button window.Button
+		count  int
+	}
+
+	pressLayers int // layers open when the buttons went down
+	// pressWin is the popup the buttons went down on, nil for the
+	// window itself. A popup that closes while they are held never
+	// gets their release (issue #88), so closing it ends the press.
+	pressWin popupWindow
+	shifts   []shift
+
+	timers  []*timer
+	timerID int
+	anims   []*anim
+	// clock gives the time for timers, animations and Deadline; nil
+	// means time.Now. Tests set it to step frames at a fixed rate, so
+	// what they count does not depend on how fast the machine runs.
+	clock func() time.Time
+
+	tipTimer func()
+	tipLayer *Layer
+	tipFor   Widget
+
+	clipboard string // used when the host has no clipboard
+	primary   string
+
+	tiSent    bool
+	tiLast    window.TextInputSpec
+	tiPreedit string // the preedit last sent to the focused client
+
+	// commits holds the commits of compositions ended by a focus move or
+	// by the focused client leaving the tree, delivered when the
+	// outermost hold ends (see endComposition); batch counts the holds.
+	commits []func()
+	batch   int
+
+	dialogs map[int]func(window.FileDialogEvent)
+
+	nextAID       uint32
+	accessWidgets map[uint32]Widget
+	// The last accessibility tree and its build's bookkeeping.
+	accTree     *a11y.Tree
+	accTops     []Widget // the top-level widgets it walked
+	accEpoch    uint64   // bumped to rebuild everything
+	accBuild    uint64
+	accWinFocus bool
+	accChanged  []uint64
+	accRemoved  []uint64
+	accVanished []Widget
+	paints      uint64   // frames painted, so Run knows when to refresh the accessibility tree
+	acc         *Access  // the Access the root was added to, or nil
+	accessWin   uint32   // this root's window number in acc
+	accSent     uint64   // accessStamp of the tree last sent to acc, 0 for none
+	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
+	lastRects   region   // what the last frame repainted
+
+	dropMimes  []string
+	dropTarget Widget
+	dropMime   string
+
+	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
+
+	// OnKey sees key events no widget consumed. Return true to stop
+	// the default handling (menu bar shortcuts, then Tab moves focus,
+	// Escape dismisses a layer).
+	OnKey func(e *KeyEvent) bool
+	// OnClose is called when the user asks to close the window; return
+	// false to keep it open. Nil closes.
+	OnClose func() bool
+	// OnEvent receives the events the root has no use for, such as the
+	// app's own events sent with window.App.Post. radui's own internal
+	// events (the loop's wake-ups and the accessibility events an
+	// Access posts) never reach it.
+	OnEvent func(window.Event)
+
+	locale *locale.Tag // nil until asked: the environment's
+	dir    Direction   // SetDirection; DirInherit means DirLTR
+}
+
+// NewRoot returns a Root drawing into h with theme t; neither may be
+// nil. FollowSystem and NativePopups start on, so t's Scheme holds only
+// until the desktop states a light or dark preference (see
+// FollowSystem); call SetFollowSystem(false) to keep it.
+func NewRoot(h Host, t *Theme) *Root {
+	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, mainFocus: true,
+		FollowSystem: true, following: true, NativePopups: true}
+	if _, ok := h.(*window.Window); ok {
+		r.newPopup = windowPopups
+	}
+	return r
+}
+
+// SetFollowSystem turns FollowSystem on or off. Turning it on applies
+// the desktop's current appearance at once (the latest
+// window.AppearanceEvent the Root was handed, else the window App's
+// Appearance), so Theme returns the desktop's look when it returns and
+// OnThemeChange has been called if the theme changed. This holds when
+// FollowSystem was on already, too: a theme set with SetTheme since
+// gives way to the desktop's. Turning it off keeps the current theme;
+// call SetTheme after it to choose one. See FollowSystem for how the
+// desktop's scheme and the theme's combine.
+func (r *Root) SetFollowSystem(on bool) {
+	r.FollowSystem = on
+	if on {
+		r.following = false // apply again even if already on
+	}
+	r.syncFollow()
+}
+
+// Window returns the window the Root draws into, or nil when its Host
+// is not a *window.Window (an offscreen host). Window().App() is the
+// app it belongs to.
+func (r *Root) Window() *window.Window {
+	w, _ := r.host.(*window.Window)
+	return w
+}
+
+// Close asks to close the Root's window, as the window's close button
+// does: OnClose is asked first, and when it is nil or returns true the
+// window closes and the Root leaves its Access. Run returns once the
+// last window has closed, so in a one-window app Close is Quit. To
+// close without asking OnClose, call Window().Close(): a "Discard"
+// button in a dialog that OnClose shows to confirm must do that, as
+// Close would ask OnClose, and show the dialog, again:
+//
+//	root.OnClose = func() bool {
+//		if !unsaved {
+//			return true
+//		}
+//		d := widget.NewDialog("Unsaved changes", widget.NewLabel("Discard them?"))
+//		d.AddCancelButton("", nil)
+//		d.AddButton("Discard", widget.ButtonDanger, func() bool {
+//			root.Window().Close() // not root.Close
+//			return true
+//		})
+//		root.ShowDialog(d)
+//		return false // the dialog decides
+//	}
+//
+// On a Host that is not a *window.Window, Close calls the Host's Close
+// method, if it has one, when OnClose allows, and asks OnClose on every
+// call. On a window, Close does nothing once the window is closed.
+// Call it on the UI goroutine, from a callback such as a button's or a
+// menu item's.
+func (r *Root) Close() {
+	if w := r.Window(); w != nil && w.Closed() {
+		return
+	}
+	if r.OnClose != nil && !r.OnClose() {
+		return
+	}
+	r.closeHost()
+}
+
+// closeHost closes the Root's window (or a Host with a Close method)
+// and takes the Root out of its Access.
+func (r *Root) closeHost() {
+	if c, ok := r.host.(interface{ Close() }); ok {
+		c.Close()
+	}
+	if r.acc != nil {
+		r.acc.remove(r)
+	}
+}
+
+// Host returns the Host the Root was made with: the window, or an
+// offscreen host for tests and printing.
+func (r *Root) Host() Host { return r.host }
+
+// Theme returns the Root's current theme. It changes with SetTheme, and
+// with the desktop when FollowSystem is on.
+func (r *Root) Theme() *Theme { return r.theme }
+
+// SetTheme switches themes and repaints everything.
+func (r *Root) SetTheme(t *Theme) {
+	r.theme = t
+	r.relayoutAll()
+	if r.OnThemeChange != nil {
+		r.OnThemeChange(t)
+	}
+}
+
+func (r *Root) relayoutAll() {
+	r.accEpoch++ // the theme's names and states may differ
+	all := []Widget{}
+	if r.content != nil {
+		all = append(all, r.content)
+	}
+	for _, l := range r.layers {
+		all = append(all, l.Widget)
+	}
+	for _, w := range all {
+		themeChanged(w)
+	}
+	r.needLayout, r.dirty = true, true
+	r.damageAll()
+}
+
+// Locale returns the locale widgets use for dates, numbers and names,
+// such as the month names and week layout of a Calendar. It defaults to
+// the environment's (LC_ALL, LC_TIME or LANG, see locale.FromEnv).
+func (r *Root) Locale() locale.Tag {
+	if r.locale == nil {
+		t := locale.FromEnv("LC_TIME")
+		r.locale = &t
+	}
+	return *r.locale
+}
+
+// SetLocale changes the locale and lays everything out again.
+func (r *Root) SetLocale(t locale.Tag) {
+	r.locale = &t
+	r.relayoutAll()
+}
+
+// Content returns the widget tree set by SetContent, or nil.
+func (r *Root) Content() Widget { return r.content }
+
+// SetContent makes w the root of the widget tree, detaching the old one
+// (which the caller may reuse), and relayouts. A nil w leaves the window
+// empty.
+func (r *Root) SetContent(w Widget) {
+	r.hold()
+	defer r.release()
+	if r.content != nil {
+		detach(r.content, r)
+	}
+	r.content = w
+	if w != nil {
+		w.WidgetBase().parent = nil
+		attach(w, r)
+	}
+	r.needLayout, r.dirty = true, true
+	r.damageAll()
+}
+
+func (r *Root) windowRect() gfx.Rect {
+	w, h := r.host.Size()
+	return gfx.Rect{W: float64(w), H: float64(h)}
+}
+
+func (r *Root) damage(rect gfx.Rect) {
+	if r.blurModal() >= 0 {
+		// Behind a blurred scrim, a change spreads as far as the blur.
+		rect = rect.Inset(-math.Ceil(3*r.theme.ScrimBlur + 2))
+	}
+	r.damaged = r.damaged.add(rect)
+	r.dirty = true
+	r.backdropOK = false
+}
+
+// damageAll repaints the whole window.
+func (r *Root) damageAll() {
+	r.damaged = region{r.windowRect()}
+	r.dirty = true
+	r.backdropOK = false
+}
+
+// damageFrom records damage from a widget under top, a tree's root.
+// Damage within a layer above a blurred scrim leaves the blurred
+// backdrop as it is.
+func (r *Root) damageFrom(top Widget, rect gfx.Rect) {
+	if m := r.blurModal(); m >= 0 {
+		for _, l := range r.layers[m:] {
+			if l.Widget == top {
+				r.damaged = r.damaged.add(rect)
+				r.dirty = true
+				return
+			}
+		}
+	}
+	r.damage(rect)
+}
+
+// Invalidate repaints the whole window.
+func (r *Root) Invalidate() { r.damage(r.windowRect()) }
+
+// --- layers ---
+
+// Push shows l above the content and every layer already shown. The Root
+// takes l.Widget into its tree, and on a platform with popups opens it as
+// one when Root.NativePopups allows (see Layer). Pop removes it.
+//
+// A layer that takes the keyboard (not an Overlay, not a tooltip)
+// remembers the focused widget for Pop. A Modal layer also clears the
+// focus when it is on a widget below the layer, so keys cannot reach
+// what the layer covers; Tab then moves into the layer. Push does not
+// focus anything in the layer itself: call Focus on one of its widgets,
+// or let the user press Tab.
+func (r *Root) Push(l *Layer) {
+	if !l.passive && !l.Overlay {
+		l.prevFocus = r.focus
+	}
+	r.layers = append(r.layers, l)
+	lb := l.Widget.WidgetBase()
+	lb.parent, lb.owner = nil, l.Owner
+	attach(l.Widget, r)
+	l.native = r.wantsPopup(l)
+	l.pdirty = true
+	r.needLayout = true
+	if l.Modal {
+		r.damageAll() // the scrim
+		// Keys must not reach a widget below a modal layer.
+		if r.focus != nil && !r.inLayers(r.focus, len(r.layers)-1) {
+			r.setFocus(nil)
+		}
+	} else {
+		// A layer shown again at its old place keeps its rect, so
+		// SetRect would not damage it.
+		l.Widget.WidgetBase().Invalidate()
+	}
+	if !l.passive {
+		r.hideTooltip()
+		r.updateHover()
+	}
+}
+
+// Pop removes l and detaches its widget.
+//
+// The focus goes back to the widget that had it when l was pushed if
+// the focus was inside l, or is nil and was not cleared on purpose
+// (SetFocus(nil)) while l was the top layer taking the keyboard. That
+// widget must still be in the tree, visible, enabled and not below
+// another modal layer; otherwise the focus stays cleared. A focus
+// elsewhere, such as in a layer above l, is left alone.
+//
+// When l is not the top layer, the next keyboard-taking layer above it
+// takes over l's saved focus if its own pointed into l or was nil, so
+// closing layers out of order still ends on a widget that can have the
+// keyboard. Popping a layer that is not shown does nothing.
+func (r *Root) Pop(l *Layer) {
+	i := slices.Index(r.layers, l)
+	if i < 0 {
+		return
+	}
+	r.hold()
+	defer r.release()
+	if l.win != nil {
+		r.closePopup(l)
+	} else {
+		r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
+	}
+	if l.Modal {
+		r.damageAll()
+	}
+	// Ask before l leaves r.layers and its widgets leave the tree.
+	inL := func(w Widget) bool { return w != nil && r.inLayers(w, i) && !r.inLayers(w, i+1) }
+	focusIn := inL(r.focus)
+	for _, up := range r.layers[i+1:] {
+		if up.passive || up.Overlay {
+			continue
+		}
+		if up.prevFocus == nil || inL(up.prevFocus) {
+			up.prevFocus = l.prevFocus
+		}
+		break
+	}
+	r.layers = slices.Delete(r.layers, i, i+1)
+	detach(l.Widget, r)
+	r.dirty = true
+	if p := l.prevFocus; p != nil && (focusIn || (r.focus == nil && !l.cleared)) &&
+		canFocus(p, r) && r.inScope(p) {
+		r.setFocus(p)
+	}
+	l.prevFocus, l.cleared = nil, false
+	r.updateHover()
+}
+
+// Layers returns the layers, bottom first.
+func (r *Root) Layers() []*Layer { return r.layers }
+
+// --- focus ---
+
+// Focus returns the focused widget, or nil.
+func (r *Root) Focus() Widget { return r.focus }
+
+// SetFocus moves keyboard focus to w (nil clears it). If the field that
+// had the focus was composing with an input method, the composed text is
+// committed into it and its OnChange is called before SetFocus returns;
+// inside an event handler (see Handle) that happens when the handler
+// returns instead. Clearing the focus while a layer has the keyboard is
+// on purpose: Pop of that layer then leaves the focus cleared.
+func (r *Root) SetFocus(w Widget) {
+	if l := r.keyLayer(); l != nil {
+		l.cleared = w == nil
+	}
+	r.setFocus(w)
+}
+
+// keyLayer returns the top layer that takes the keyboard, or nil.
+func (r *Root) keyLayer() *Layer {
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		if l := r.layers[i]; !l.passive && !l.Overlay {
+			return l
+		}
+	}
+	return nil
+}
+
+// setFocus is SetFocus for the Root's own moves, which say nothing about
+// what the user wants.
+func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
+
+// setFocusReveal is setFocus; reveal says whether the scrolling ancestors
+// scroll to show w. A focus move the user did not ask for (a List
+// taking it from a row that scrolled away) passes false.
+func (r *Root) setFocusReveal(w Widget, reveal bool) {
+	if w == r.focus {
+		return
+	}
+	// The commit of old's composition runs user code (OnChange), so it
+	// is queued and delivered by release: once the focus has fully
+	// moved, and after the event or tree change this move is part of. A
+	// Focus call from OnChange is then an ordinary focus move. The
+	// deferred release also delivers it when a FocusEvent handler
+	// panics, so the text the user saw is not lost.
+	r.hold()
+	defer r.release()
+	if old := r.focus; old != nil {
+		r.endComposition(old)
+		r.focus = nil
+		old.WidgetBase().focused = false
+		old.Event(&FocusEvent{false})
+		old.WidgetBase().Invalidate()
+		// The focus-out handler ran user code (a SpinBox commits and
+		// calls OnChange) that may have moved the focus itself. That
+		// later, nested move wins: going on would leave two widgets
+		// focused (#210).
+		if r.focus != nil {
+			return
+		}
+	}
+	if w != nil && w.WidgetBase().root == r {
+		r.focus = w
+		w.WidgetBase().focused = true
+		w.Event(&FocusEvent{true})
+		w.WidgetBase().Invalidate()
+		// A focus-in handler that moved the focus on has unfocused w
+		// through the nested move; w is then not revealed.
+		reveal = reveal && r.focus == w
+		// Every scrolling ancestor, innermost first, so a field in a
+		// view nested in another shows.
+		for p := w.WidgetBase().parent; reveal && p != nil; p = p.WidgetBase().parent {
+			if s, ok := p.(scroller); ok {
+				s.ScrollIntoView(w)
+			}
+		}
+	}
+}
+
+// canFocus reports whether w can take the keyboard now: focusable,
+// in r's tree, and neither it nor an ancestor hidden or disabled.
+func canFocus(w Widget, r *Root) bool {
+	b := w.WidgetBase()
+	if !b.focusable || b.root != r || r == nil {
+		return false
+	}
+	for x := w; x != nil; x = x.WidgetBase().parent {
+		if xb := x.WidgetBase(); xb.hidden || xb.disabled {
+			return false
+		}
+	}
+	return true
+}
+
+// inMenuBar reports whether w is a menu bar or inside one.
+func inMenuBar(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if _, ok := w.(*MenuBar); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// commandMods reports whether e has Control, Alt or Super held. Widgets
+// whose keys take no such modifier leave those presses to the
+// application and the widgets around them (Ctrl+Page Down for Tabs).
+func commandMods(e *KeyEvent) bool {
+	return e.Mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0
+}
+
+// inLayers reports whether w is in layers[from:].
+func (r *Root) inLayers(w Widget, from int) bool {
+	c := chain(w)
+	if len(c) == 0 {
+		return false
+	}
+	for _, l := range r.layers[max(from, 0):] {
+		if l.Widget == c[0] {
+			return true
+		}
+	}
+	return false
+}
+
+// inScope reports whether w is at or above the top modal layer, where
+// keys may reach it.
+func (r *Root) inScope(w Widget) bool {
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		if r.layers[i].Modal {
+			return r.inLayers(w, i)
+		}
+	}
+	return true
+}
+
+// WindowFocused reports whether the window has keyboard focus; a focused
+// widget draws its caret or ring only then.
+func (r *Root) WindowFocused() bool { return r.winFocus }
+
+func (r *Root) focusScope() Widget {
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		if l := r.layers[i]; !l.passive && !l.Overlay {
+			return l.Widget
+		}
+	}
+	return r.content
+}
+
+// moveFocus moves focus to the next (or previous) focusable widget in
+// tree order within the top layer. Widgets with no area (a collapsed
+// split pane) are skipped, and a radio group is one stop: its checked
+// radio, or its first when none is checked. Arrow keys move inside it.
+func (r *Root) moveFocus(back bool) bool {
+	scope := r.focusScope()
+	if scope == nil {
+		return false
+	}
+	if r.needLayout {
+		r.Layout() // a layer pushed just now has no size yet
+	}
+	var order []Widget
+	Walk(scope, func(w Widget) bool {
+		b := w.WidgetBase()
+		if b.hidden || b.Disabled() || b.rect.Empty() {
+			return false
+		}
+		if b.focusable {
+			order = append(order, w)
+		}
+		return true
+	})
+	order = radioStops(order, r.focus)
+	if len(order) == 0 {
+		return false
+	}
+	i := -1
+	for k, w := range order {
+		if w == r.focus {
+			i = k
+		}
+	}
+	switch {
+	case i < 0 && back:
+		i = len(order) - 1
+	case i < 0:
+		i = 0
+	case back:
+		i = (i - 1 + len(order)) % len(order)
+	default:
+		i = (i + 1) % len(order)
+	}
+	r.SetFocus(order[i])
+	return true
+}
+
+// radioStops keeps one radio of each group in order: the focused one,
+// else the checked one, else the group's first.
+func radioStops(order []Widget, focus Widget) []Widget {
+	stop := map[*RadioGroup]*Radio{}
+	for _, w := range order {
+		rd, ok := w.(*Radio)
+		if !ok {
+			continue
+		}
+		cur, seen := stop[rd.group]
+		switch {
+		case !seen:
+			stop[rd.group] = rd
+		case Widget(cur) == focus:
+		case Widget(rd) == focus || (rd.checked && !cur.checked):
+			stop[rd.group] = rd
+		}
+	}
+	if len(stop) == 0 {
+		return order
+	}
+	out := order[:0:0]
+	for _, w := range order {
+		if rd, ok := w.(*Radio); ok && stop[rd.group] != rd {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// focusWithin reports whether the focused widget is w or one of its
+// descendants. A nil Root has no focus.
+func (r *Root) focusWithin(w Widget) bool {
+	if r == nil {
+		return false
+	}
+	for x := r.focus; x != nil; x = x.WidgetBase().parent {
+		if x == w {
+			return true
+		}
+	}
+	return false
+}
+
+// forget drops references to a widget leaving the tree.
+func (r *Root) forget(w Widget) {
+	if r.focus == w {
+		r.endComposition(w)
+		r.focus = nil
+	}
+	if r.capture == w {
+		// Tell it, as hiddenChanged does, so it drops a drag or a
+		// repeat of its own (#202). Under hold: a commit its handler
+		// queues is delivered after the tree change.
+		r.capture, r.buttons = nil, 0
+		r.hold()
+		w.Event(&PointerEvent{Kind: PointerCancel})
+		r.release()
+	}
+	if r.tipFor == w {
+		r.hideTooltip()
+	}
+	for i, h := range r.hover {
+		if h == w {
+			r.hover = r.hover[:i]
+			break
+		}
+	}
+	if b, ok := w.(*MenuBar); ok {
+		r.removeMenuBar(b)
+	}
+}
+
+func (r *Root) hiddenChanged(w Widget) {
+	r.hold()
+	defer r.release()
+	Walk(w, func(x Widget) bool {
+		if r.focus == x {
+			// To the nearest ancestor that can take it (the Tabs whose
+			// page was hidden), so the keyboard keeps working.
+			var to Widget
+			for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+				if canFocus(p, r) {
+					to = p
+					break
+				}
+			}
+			r.setFocus(to)
+		}
+		if r.capture == x {
+			x.Event(&PointerEvent{Kind: PointerCancel})
+			x.WidgetBase().pressed = false
+			r.capture, r.buttons = nil, 0
+		}
+		return true
+	})
+	r.updateHover()
+}
+
+// --- clipboard ---
+
+// SetClipboard puts text on the clipboard (the Root's own clipboard
+// when the host has none).
+func (r *Root) SetClipboard(s string) {
+	if c, ok := r.host.(Clipboarder); ok {
+		c.SetClipboard(s)
+		return
+	}
+	r.clipboard = s
+}
+
+// Clipboard returns the clipboard's text, or "" when it holds none.
+// Without a Clipboarder host the Root keeps a clipboard of its own.
+func (r *Root) Clipboard() string {
+	if c, ok := r.host.(Clipboarder); ok {
+		s, _ := c.Clipboard()
+		return s
+	}
+	return r.clipboard
+}
+
+// SetPrimarySelection sets the primary selection (selected text, pasted
+// with the middle button on Linux).
+func (r *Root) SetPrimarySelection(s string) {
+	if c, ok := r.host.(PrimarySelector); ok {
+		c.SetPrimarySelection(s)
+		return
+	}
+	r.primary = s
+}
+
+// PrimarySelection returns the primary selection.
+func (r *Root) PrimarySelection() string {
+	if c, ok := r.host.(PrimarySelector); ok {
+		s, _ := c.PrimarySelection()
+		return s
+	}
+	return r.primary
+}
+
+// StartDrag starts dragging data, MIME type to contents, out of the
+// window; call it from a PointerMove while a button is held. It reports
+// whether the drag began: false when the host takes no part in drag and
+// drop (not a Dragger, or a platform without it, such as Windows).
+func (r *Root) StartDrag(data map[string][]byte) bool {
+	d, ok := r.host.(Dragger)
+	if !ok || !d.StartDrag(data) {
+		return false
+	}
+	// The compositor now owns the pointer: end the capture.
+	if c := r.capture; c != nil {
+		c.Event(&PointerEvent{Kind: PointerCancel})
+		c.WidgetBase().pressed = false
+		c.WidgetBase().Invalidate()
+		r.capture, r.buttons = nil, 0
+	}
+	return true
+}
+
+// DropTarget returns the widget a drag is over that would take it, or
+// nil; widgets can use it to highlight themselves.
+func (r *Root) DropTarget() Widget { return r.dropTarget }
+
+func (r *Root) drop(e window.DropEvent) {
+	p := gfx.Point{X: e.X, Y: e.Y}
+	switch e.Kind {
+	case window.DropEnter:
+		r.dropMimes = e.Mimes
+		fallthrough
+	case window.DropMove:
+		var target Widget
+		mime := ""
+		for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
+			if dt, ok := w.(DropTarget); ok && !w.WidgetBase().Disabled() {
+				if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
+					target, mime = w, m
+					break
+				}
+			}
+		}
+		r.setDropTarget(target, mime)
+	case window.DropLeave:
+		r.setDropTarget(nil, "")
+		r.dropMimes = nil
+	case window.DropDrop:
+		t := r.dropTarget
+		r.setDropTarget(nil, "")
+		r.dropMimes = nil
+		if dt, ok := t.(DropTarget); ok && t.WidgetBase().root == r {
+			dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
+		}
+	}
+}
+
+func (r *Root) setDropTarget(w Widget, mime string) {
+	if w != r.dropTarget {
+		if r.dropTarget != nil {
+			r.dropTarget.WidgetBase().Invalidate()
+		}
+		r.dropTarget = w
+		if w != nil {
+			w.WidgetBase().Invalidate()
+		}
+	}
+	if mime != r.dropMime {
+		r.dropMime = mime
+		if d, ok := r.host.(Dragger); ok {
+			d.AcceptDrop(mime)
+		}
+	}
+}
+
+// preediter is implemented by the package's text fields, which know the
+// preedit they show. holdPreedit returns it and marks it as held;
+// commitHeld(pre) commits it into the field unless the field's text was
+// replaced since. endComposition falls back to the preedit the Root last
+// sent for other TextInputClients.
+type preediter interface {
+	holdPreedit() string
+	commitHeld(pre string)
+}
+
+// endComposition runs when w, the focused widget, loses the focus or
+// leaves the tree (#62). As a native edit control does, the composition
+// the field shows is committed into it, and the host is told to turn
+// text input off at once, which cancels the input method's composition
+// (macOS discardMarkedText, IMM32 CPS_CANCEL, text-input-v3 disable), so
+// the input method can't commit it again into the next field. The next
+// Frame enables text input for the new field.
+//
+// The commit runs user code (OnChange), which may move the focus or
+// change the tree, so it never runs here, where the Root is half
+// updated: endComposition only reads the preedit, turns text input off
+// and queues the commit. release delivers the queue when the outermost
+// hold ends: after the event being handled, the tree change, the layout
+// pass or the focus move.
+//
+// A queued commit is for the text the field showed when the composition
+// ended. If the field's text is replaced before delivery (SetText: a
+// recycled List row bound to another row inside the same event), the
+// commit is dropped rather than inserted into text it does not belong
+// to; TextField and TextArea check that in commitHeld. An outside
+// TextInputClient gets IME(IMEEvent{Commit: preedit}) unchecked.
+//
+// When the window loses the focus, syncTextInput turns text input off
+// but the field keeps showing its preedit; it is committed here at the
+// next focus change, as that is the text the user sees.
+func (r *Root) endComposition(w Widget) {
+	c, ok := w.(TextInputClient)
+	if !ok {
+		return
+	}
+	pre := r.tiPreedit
+	p, held := w.(preediter)
+	if held {
+		pre = p.holdPreedit()
+	}
+	r.tiPreedit = ""
+	if h, ok := r.host.(TextInputHost); ok && r.tiSent {
+		h.DisableTextInput()
+		r.tiSent = false
+	}
+	if pre == "" {
+		return
+	}
+	if held {
+		r.commits = append(r.commits, func() { p.commitHeld(pre) })
+	} else {
+		r.commits = append(r.commits, func() { c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}) })
+	}
+	// Every caller holds. Should one not, Deadline asks for a Frame
+	// while the queue is not empty, and Frame delivers it.
+}
+
+// hold marks the start of something during which user code must not run
+// from a composition commit: an event dispatch (Handle), a tree change
+// (SetContent, Pop, Add, Remove, a List swapping its rows), a layout
+// pass or a focus move. release marks its end, and delivers the commits
+// queued meanwhile when the outermost one ends. They nest, and release
+// is always deferred, so a panic leaves the count right. A nil Root (a
+// subtree not in a window) does nothing.
+func (r *Root) hold() {
+	if r != nil {
+		r.batch++
+	}
+}
+
+func (r *Root) release() {
+	if r == nil {
+		return
+	}
+	r.batch--
+	r.flushCommits()
+}
+
+// flushCommits delivers the queued commits, oldest first, unless a hold
+// is in progress. Each is removed before it runs, so a panic in OnChange
+// can't deliver it twice. Frame calls it too, as a safety net.
+func (r *Root) flushCommits() {
+	for r.batch == 0 && len(r.commits) > 0 {
+		deliver := r.commits[0]
+		r.commits = r.commits[1:]
+		if len(r.commits) == 0 {
+			r.commits = nil
+		}
+		deliver()
+	}
+}
+
+// syncTextInput tells the host about the focused text field, if any.
+func (r *Root) syncTextInput() {
+	h, ok := r.host.(TextInputHost)
+	if !ok {
+		return
+	}
+	c, ok := r.focus.(TextInputClient)
+	if !ok || !r.winFocus {
+		if r.tiSent {
+			h.DisableTextInput()
+			r.tiSent = false
+		}
+		return
+	}
+	spec := c.TextInputSpec()
+	if r.tiSent && spec == r.tiLast {
+		return
+	}
+	r.tiSent, r.tiLast = true, spec
+	h.EnableTextInput(spec)
+}
+
+// --- work from other goroutines ---
+
+// Post runs fn on the root's goroutine at its next Frame. Unlike the
+// Root's other methods it may be called from any goroutine, so file
+// watchers, network replies and tray or notification callbacks report
+// back through it; when the host is a window, Post wakes the loop.
+//
+// A goroutine cannot know that the user has just closed the window, so
+// fn still runs once the Root's window has closed, at the next Step(nil)
+// (Run's loop, while the app has another window open): fn can release
+// what the goroutine held and update what other windows share. Nothing
+// is drawn for a closed window, and timers and animations fn starts on
+// its Root are dropped. Nothing runs fn once the loop has ended, so
+// after the app's last window closes, functions posted and not yet run
+// never are.
+func (r *Root) Post(fn func()) {
+	r.postMu.Lock()
+	r.posted = append(r.posted, fn)
+	r.postMu.Unlock()
+	if w, ok := r.host.(*window.Window); ok {
+		w.App().Post(wakeEvent{})
+	}
+}
+
+// wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
+// frame.
+type wakeEvent struct{}
+
+// Target returns nil: a wake event belongs to no window.
+func (wakeEvent) Target() *window.Window { return nil }
+
+func (r *Root) runPosted() {
+	r.postMu.Lock()
+	fns := r.posted
+	r.posted = nil
+	r.postMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+// --- timers and animation ---
+
+type timer struct {
+	at   time.Time
+	fn   func()
+	dead bool
+}
+
+type anim struct {
+	fn   func(now time.Time) bool
+	dead bool
+}
+
+// After runs fn on the Root's goroutine once d has passed (from Frame,
+// or Run's loop). It returns a function that cancels it. A timer does
+// not outlive the Root's window: those still waiting when the window
+// has closed are dropped and never run.
+func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
+	t := &timer{at: r.now().Add(d), fn: fn}
+	r.timers = append(r.timers, t)
+	return func() { t.dead = true }
+}
+
+// Animate calls fn once per displayed frame, with the frame time, until
+// it returns false. fn should Invalidate what it changes. It returns a
+// function that stops the animation. A closed window displays no
+// frames, so an animation ends, without another call, when the Root's
+// window closes.
+func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
+	a := &anim{fn: fn}
+	r.anims = append(r.anims, a) // Deadline asks for a frame
+	return func() { a.dead = true }
+}
+
+// Deadline returns how long the loop may sleep before the Root needs
+// Frame again: 0 when there is work now, -1 when only input can create
+// work. It is -1 once the Root's window has closed: no Frame runs for
+// it any more, and Post wakes the loop itself.
+func (r *Root) Deadline() time.Duration {
+	if r.hostClosed() {
+		return -1
+	}
+	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0) && !r.host.FramePending() || r.popupWork() {
+		return 0
+	}
+	d := time.Duration(-1)
+	now := r.now()
+	for _, t := range r.timers {
+		if t.dead {
+			continue
+		}
+		if u := max(t.at.Sub(now), 0); d < 0 || u < d {
+			d = u
+		}
+	}
+	return d
+}
+
+// hostClosed reports whether the Root's host is a window that has
+// closed. Any other host has no closed state the Root can see.
+func (r *Root) hostClosed() bool {
+	w, ok := r.host.(*window.Window)
+	return ok && w != nil && w.Closed()
+}
+
+// frameClosed is the frame of a Root whose window has closed, however
+// it closed (Root.Close, Window.Close, App.Close): it delivers what was
+// already handed over (queued commits and posted functions) and drops
+// the work that only a frame serves (timers, animations, layout and
+// paint), so the Root asks the loop for nothing more and lets go of the
+// closures. Issue #261: without this a closed Root kept Deadline at 0
+// for good, and Run spun.
+func (r *Root) frameClosed() {
+	r.flushCommits()
+	r.runPosted()
+	r.flushCommits() // what a posted function queued
+	clear(r.timers)
+	clear(r.anims)
+	r.timers, r.anims = nil, nil
+	r.dirty, r.needLayout, r.damaged = false, false, nil
+}
+
+// now is the time for timers and animations: the clock tests set, or
+// time.Now.
+func (r *Root) now() time.Time {
+	if r.clock != nil {
+		return r.clock()
+	}
+	return time.Now()
+}
+
+func (r *Root) runTimers(now time.Time) {
+	if len(r.timers) == 0 {
+		return
+	}
+	due := []*timer{}
+	keep := r.timers[:0]
+	for _, t := range r.timers {
+		switch {
+		case t.dead:
+		case !now.Before(t.at):
+			due = append(due, t)
+		default:
+			keep = append(keep, t)
+		}
+	}
+	for i := len(keep); i < len(r.timers); i++ {
+		r.timers[i] = nil
+	}
+	r.timers = keep
+	for _, t := range due {
+		if !t.dead {
+			t.fn()
+		}
+	}
+}
+
+func (r *Root) runAnims(now time.Time) {
+	// Detach the list first: a callback may call Animate, and those
+	// animations must survive the pass.
+	list := r.anims
+	r.anims = nil
+	keep := list[:0]
+	for _, a := range list {
+		if !a.dead && a.fn(now) {
+			keep = append(keep, a)
+		}
+	}
+	for i := len(keep); i < len(list); i++ {
+		list[i] = nil
+	}
+	r.anims = append(keep, r.anims...)
+}
+
+// --- layout and paint ---
+
+// Layout measures and arranges the tree now if anything asked for it.
+// Frame calls it; call it yourself to read sizes before painting.
+func (r *Root) Layout() {
+	// A List that drops its focused row while arranging ends that row's
+	// composition; the commit (OnChange) waits until the pass is over.
+	r.hold()
+	defer r.release()
+	w, h := r.host.Size()
+	if w != r.lastW || h != r.lastH {
+		r.lastW, r.lastH = w, h
+		r.needLayout = true
+		r.damageAll()
+		r.dirty = true
+	}
+	if s := r.host.Scale(); s != r.lastScale {
+		r.lastScale = s
+		r.damageAll()
+		r.dirty = true
+	}
+	if !r.needLayout {
+		return
+	}
+	r.needLayout = false
+	// Widgets that move or resize damage their old and new areas in
+	// SetRect, and Relayout damages the widget that asked, so a
+	// relayout needs no full repaint.
+	full := Size{float64(w), float64(h)}
+	if c := r.content; c != nil {
+		MeasureChild(c, Tight(full))
+		c.WidgetBase().SetRect(gfx.Rect{W: full.W, H: full.H})
+		arrangeTree(c)
+	}
+	for _, l := range r.layers {
+		lw := l.Widget
+		if l.native {
+			s := MeasureChild(lw, Loose(Size{max(full.W, maxPopup), max(full.H, maxPopup)}))
+			if r.layoutPopup(l, s) {
+				arrangeTree(lw)
+				continue
+			}
+		}
+		s := MeasureChild(lw, Loose(full))
+		var pos gfx.Point
+		if l.Place != nil {
+			pos = l.Place(s, full)
+		} else if l.Center {
+			pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
+		} else {
+			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.side(), s.W, s.H, gfx.Rect{W: full.W, H: full.H})
+		}
+		pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
+		pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))
+		lw.WidgetBase().SetRect(gfx.Rect{X: pos.X, Y: pos.Y, W: s.W, H: s.H})
+		arrangeTree(lw)
+	}
+	if r.needLayout {
+		// Arrange asked for another pass (a list added rows); do it once.
+		r.needLayout = false
+		r.Layout()
+	}
+	r.updateHover()
+}
+
+func arrangeTree(w Widget) {
+	b := w.WidgetBase()
+	if b.hidden {
+		return
+	}
+	w.Arrange()
+	for _, c := range b.children {
+		arrangeTree(c)
+	}
+}
+
+// Frame runs due timers and animations, lays out, and paints and
+// presents a frame if anything changed and the window is ready for one.
+// Call it on the UI goroutine once per loop iteration.
+//
+// The error is the host's: a failed Present or PresentDamage of the
+// window, or of a popup window. The frame has been painted by then, and
+// the Root is still usable; Run stops at the first such error.
+func (r *Root) Frame() error {
+	r.flushCommits()
+	r.syncFollow()
+	now := r.now()
+	r.runPosted()
+	r.runTimers(now)
+	r.syncMenu()
+	pending := r.host.FramePending()
+	if !pending {
+		r.runAnims(now)
+	}
+	// Layout delivers the commit of a composition it ended (a List row
+	// dropped while composing) when it returns. Its OnChange may ask for
+	// another layout, done here so this frame paints the result; what
+	// is still asked for after that goes to the next Frame (Deadline).
+	for i := 0; i < 3; i++ {
+		r.Layout()
+		if !r.needLayout {
+			break
+		}
+	}
+	r.syncTextInput()
+	if err := r.framePopups(); err != nil {
+		return err
+	}
+	if !r.dirty || pending {
+		return nil
+	}
+	fb := r.host.Framebuffer()
+	full := r.windowRect()
+	scale := r.host.Scale()
+	var dmg region
+	for _, d := range r.damaged.clip(full) {
+		dmg = dmg.add(alignOut(d, scale))
+	}
+	dmg = dmg.clip(full)
+	age := 0
+	if a, ok := r.host.(AgedHost); ok {
+		age = a.FramebufferAge()
+	}
+	// The last frame's pixels: kept by the host, or still in the
+	// framebuffer when it is the one shown last.
+	var prev *gfx.Surface
+	if fc, ok := r.host.(FrameCopier); ok {
+		if prev = fc.PreviousFrame(); prev != nil && (prev.W != fb.W || prev.H != fb.H) {
+			prev = nil
+		}
+	}
+	if prev == nil && age == 1 {
+		prev = fb
+	}
+	blits, dmg, moved := r.planShifts(prev != nil, scale, dmg)
+	if len(dmg) == 0 && len(moved) == 0 {
+		dmg = region{full} // dirty without saying where: be safe
+	}
+	// What the framebuffer lacks: this frame's damage, plus that of the
+	// frames since it was last shown, which is copied from the last
+	// frame where the host keeps it and repainted otherwise.
+	paint := region{full}
+	var copies region
+	switch {
+	case age >= 1 && age-1 <= r.histN:
+		paint = append(region(nil), dmg...)
+		for i := 0; i < age-1; i++ {
+			if prev != nil && prev != fb {
+				copies = copies.addAll(r.hist[i])
+			} else {
+				paint = paint.addAll(r.hist[i])
+			}
+		}
+	case prev != nil && prev != fb:
+		copies, paint = region{full}, append(region(nil), dmg...)
+	default:
+		blits = nil // the copies would land in a buffer about to be repainted
+	}
+	for _, c := range copies {
+		c = alignOut(c, scale)
+		x, y := int(math.Round(c.X*scale)), int(math.Round(c.Y*scale))
+		fb.CopyFrom(prev, x, y, int(math.Round(c.W*scale)), int(math.Round(c.H*scale)), x, y)
+	}
+	for _, b := range blits {
+		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
+	}
+	for _, rect := range paint {
+		r.paintRegion(fb, rect)
+	}
+	changed := append(region(nil), dmg...).addAll(moved)
+	copy(r.hist[1:], r.hist[:])
+	r.hist[0] = changed
+	r.histN = min(r.histN+1, len(r.hist))
+	r.paints++
+	r.lastRegion, r.lastRects = paint.bounds(), paint
+	r.dirty = false
+	r.damaged = nil
+	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
+		return d.PresentDamage(changed...)
+	}
+	return r.host.Present()
+}
+
+// AgedHost hosts report how old their framebuffer's contents are
+// (window.Window.FramebufferAge), so the root can repaint only what
+// changed since.
+type AgedHost interface {
+	FramebufferAge() int
+}
+
+// DamagePresenter hosts present a frame with the parts that changed
+// (window.Window.PresentDamage): rs are in logical pixels, window
+// coordinates. The Root calls it instead of Present when less than the
+// whole window changed.
+type DamagePresenter interface {
+	PresentDamage(rs ...gfx.Rect) error
+}
+
+// alignOut grows r to whole device pixels.
+func alignOut(r gfx.Rect, scale float64) gfx.Rect {
+	if scale <= 0 || r.Empty() {
+		return r
+	}
+	x0, y0 := math.Floor(r.X*scale), math.Floor(r.Y*scale)
+	x1, y1 := math.Ceil((r.X+r.W)*scale), math.Ceil((r.Y+r.H)*scale)
+	return gfx.Rect{X: x0 / scale, Y: y0 / scale, W: (x1 - x0) / scale, H: (y1 - y0) / scale}
+}
+
+// Paint draws the whole tree onto c, which must be the window's size
+// times its scale. Frame uses it; tests and screenshots can too.
+func (r *Root) Paint(c gfx.Canvas) {
+	r.Layout()
+	r.paint(c)
+}
+
+func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.windowRect()) }
+
+// PaintContent paints the part of the content widget inside view
+// (logical units) onto c under c's current transform: no window
+// background, no layers, no change to the transform. It is for printing
+// and exporting, as package widget/pdfexport does: set c's transform to
+// place view, then call PaintContent for each page.
+func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
+	r.Layout()
+	if r.content == nil {
+		return
+	}
+	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: r.host.Scale(), shadows: &r.shadows}
+	c.Save()
+	c.ClipRect(view)
+	paintTree(p, r.content, view)
+	c.Restore()
+}
+
+// paintRegion repaints the part of the window inside region (logical
+// units, aligned to device pixels).
+func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
+	m := r.blurModal()
+	if m < 0 {
+		r.paintLayers(c, region, 0, len(r.layers), true)
+		return
+	}
+	// Below a blurred scrim: the cached blurred backdrop, then the modal
+	// layer and those above it.
+	w, h := c.Size()
+	if !r.backdropOK || r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
+		if r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
+			r.backdrop = gfx.NewSurface(w, h)
+		}
+		r.paintLayers(r.backdrop, r.windowRect(), 0, m, true)
+		sigma := r.theme.ScrimBlur * r.host.Scale()
+		r.backdrop.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(sigma)})
+		r.backdropOK = true
+	}
+	scale := r.host.Scale()
+	c.Save()
+	c.ResetClip()
+	c.SetTransform(gfx.Scale(scale, scale))
+	c.ClipRect(region)
+	c.SetTransform(gfx.Identity)
+	c.DrawImage(r.backdrop, gfx.Rect{W: float64(w), H: float64(h)})
+	c.Restore()
+	r.paintLayers(c, region, m, len(r.layers), false)
+}
+
+// paintLayers paints the part of the window inside region (logical
+// units, aligned to device pixels): the content when withContent is
+// set, then layers[from:to] (those drawn in the window).
+func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withContent bool) {
+	scale := r.host.Scale()
+	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale, shadows: &r.shadows}
+	c.Save()
+	c.ResetClip()
+	c.SetTransform(gfx.Scale(scale, scale))
+	c.ClipRect(region)
+	view := region
+	if withContent {
+		c.Clear(r.theme.Window)
+		if r.content != nil {
+			paintTree(p, r.content, view)
+		}
+	}
+	for _, l := range r.layers[from:to] {
+		if l.win != nil {
+			continue // painted in its popup
+		}
+		if l.Modal {
+			p.Fill(r.windowRect(), r.theme.Scrim)
+		}
+		paintTree(p, l.Widget, view)
+	}
+	c.Restore()
+}
+
+// blurModal returns the index of the top modal layer when the theme
+// blurs what is behind it, or -1.
+func (r *Root) blurModal() int {
+	if r.theme == nil || !(r.theme.ScrimBlur > 0) {
+		return -1
+	}
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		if l := r.layers[i]; l.Modal && l.win == nil {
+			return i
+		}
+	}
+	return -1
+}
+
+// paintTree paints w and its subtree. clip is the visible area in the
+// coordinates of w's parent.
+func paintTree(p *Painter, w Widget, clip gfx.Rect) {
+	b := w.WidgetBase()
+	if b.hidden || b.rect.Empty() {
+		return
+	}
+	// A widget, or one inside it, may draw up to overflowMargin outside
+	// its rectangle (a focus ring), so cull only beyond that: a region
+	// that holds a child's ring but not its parent's rectangle must still
+	// reach the child.
+	if b.rect.Inset(-overflowMargin).Intersect(clip).Empty() && !overflows(w) {
+		return
+	}
+	p.Save()
+	if b.themeFn != nil || (b.parent == nil && b.owner != nil) {
+		saved := p.Theme
+		p.Theme = b.Theme()
+		defer func() { p.Theme = saved }()
+	}
+	if b.dir != DirInherit || b.parent == nil {
+		// A direction of its own, or the top of a layer (which
+		// inherits from its owner or the Root); others inherit the
+		// direction being painted.
+		saved := p.dir
+		p.dir = b.Direction()
+		defer func() { p.dir = saved }()
+	}
+	p.Translate(b.rect.X, b.rect.Y)
+	local := gfx.Rect{X: clip.X - b.rect.X, Y: clip.Y - b.rect.Y, W: clip.W, H: clip.H}
+	w.Paint(p)
+	if b.clip {
+		p.Clip(b.Bounds())
+		local = local.Intersect(b.Bounds())
+	}
+	off := childOffset(w)
+	p.Translate(off.X, off.Y)
+	local.X -= off.X
+	local.Y -= off.Y
+	for _, c := range b.children {
+		paintTree(p, c, local)
+	}
+	if po, ok := w.(OverPainter); ok {
+		p.Translate(-off.X, -off.Y)
+		po.PaintOver(p)
+	}
+	p.Restore()
+}
+
+// overflows reports widgets that draw outside their rectangle (focus
+// rings, shadows) and must not be culled at its edge.
+func overflows(w Widget) bool {
+	o, ok := w.(Overflower)
+	return ok && o.Overflows()
+}
+
+// overflowMargin is how far an overflowing widget may draw outside its
+// rectangle (focus rings, shadows): damage around it grows by this.
+const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 30
+
+// --- input ---
+
+// Handle feeds a window event to the tree. When the root's host is a
+// *window.Window, events for other windows (not its popups) are
+// ignored; any other host cannot tell windows apart, so it gets every
+// event.
+//
+// If a field that was composing with an input method loses the focus
+// while the event is handled (a click, Tab, or a Focus or SetFocus call
+// from a handler), the composed text is committed into it and its
+// OnChange is called when Handle is about to return, after the
+// handler, not inside it. Outside Handle the commit is immediate.
+func (r *Root) Handle(ev window.Event) {
+	// A focus move during the event (a click, Tab) queues the old
+	// field's commit; it is delivered when the event has been handled,
+	// so its OnChange can't remove a widget the event is still on its
+	// way to (#62 review 6089 B2).
+	r.flushCommits()
+	r.hold()
+	defer r.release()
+	// Events from the root's popups are handled like the window's own,
+	// with positions moved into window coordinates.
+	var from *Layer
+	var off gfx.Point
+	if h, ok := r.host.(*window.Window); ok && ev.Target() != nil && ev.Target() != h {
+		if ev.Target().Toplevel() != h {
+			return
+		}
+		if from = r.layerOfWindow(ev.Target()); from == nil {
+			return // a popup already closed
+		}
+		off = from.origin
+	}
+	switch e := ev.(type) {
+	case window.ResizeEvent, window.ScaleEvent, window.MoveEvent:
+		if from != nil {
+			from.pdirty = true
+			r.needLayout = true
+			return
+		}
+		r.Layout()
+	case window.CloseEvent:
+		if from != nil { // the desktop dismissed the popup
+			if from.Dismiss != nil {
+				from.Dismiss()
+			} else {
+				r.Pop(from)
+			}
+		}
+	case window.FocusEvent:
+		if from != nil {
+			from.focused = e.Focused
+		} else {
+			r.mainFocus = e.Focused
+		}
+		focused := r.mainFocus || r.popupFocused()
+		if focused == r.winFocus {
+			return
+		}
+		r.winFocus = focused
+		if r.focus != nil {
+			r.focus.WidgetBase().Invalidate()
+		}
+		if !focused {
+			r.mods = 0
+		}
+	case window.PointerEvent:
+		r.mods = e.Mods
+		if e.Kind == window.PointerLeave {
+			if r.ptrWin != e.Window {
+				return // already entered another of our surfaces
+			}
+		} else if r.ptrWin != e.Window {
+			r.ptrWin = e.Window
+			r.cursor = 255 // set it on the new surface
+		}
+		r.pointerMoved(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Kind)
+	case window.ButtonEvent:
+		r.mods = e.Mods
+		r.buttonOn(from, gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
+	case window.ScrollEvent:
+		r.mods = e.Mods
+		r.scroll(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
+	case window.KeyEvent:
+		r.mods = e.Mods
+		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
+	case window.TextEvent:
+		r.textInput(e.Text)
+	case window.DropEvent:
+		r.drop(e)
+	case window.IMEEvent:
+		// While text input is off (after endComposition, until the next
+		// Frame enables it for the new field) an update can only belong
+		// to a composition already ended, so it is dropped.
+		if _, ok := r.host.(TextInputHost); ok && !r.tiSent {
+			break
+		}
+		if c, ok := r.focus.(TextInputClient); ok {
+			r.tiPreedit = e.Preedit
+			c.IME(e)
+		}
+	case window.AppearanceEvent:
+		r.look, r.hasLook = e, true
+		r.following = r.FollowSystem
+		if r.FollowSystem {
+			r.followAppearance(e)
+		}
+	case window.MenuEvent:
+		if !r.menuChosen(e) && r.OnEvent != nil {
+			r.OnEvent(e)
+		}
+	case window.FileDialogEvent:
+		if done := r.dialogs[e.ID]; done != nil {
+			delete(r.dialogs, e.ID)
+			done(e)
+		} else if r.OnEvent != nil {
+			r.OnEvent(e)
+		}
+	case wakeEvent, accessReady, accessRefresh, accessRequest:
+		// radui's own events: Step acts on them, the app never sees them.
+	default:
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+	}
+}
+
+// syncFollow applies the desktop's current appearance when FollowSystem
+// was turned back on since the root last looked (issue #83): the latest
+// AppearanceEvent the root was handed, else what the window's App
+// knows. Without either nothing is known yet, and the desktop's first
+// event applies it.
+func (r *Root) syncFollow() {
+	if r.FollowSystem == r.following {
+		return
+	}
+	r.following = r.FollowSystem
+	if !r.FollowSystem {
+		return
+	}
+	look, ok := r.look, r.hasLook
+	if !ok {
+		if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
+			look, ok = w.App().Appearance(), true
+		}
+	}
+	if ok {
+		r.followAppearance(look)
+	}
+}
+
+// followAppearance applies the desktop's scheme and accent colour.
+func (r *Root) followAppearance(e window.AppearanceEvent) {
+	s := r.theme.Scheme
+	switch e.Scheme {
+	case window.PreferDark:
+		s = Dark
+	case window.PreferLight:
+		s = Light
+	}
+	// The desktop's accent replaces the app's own while it reports one
+	// (unless KeepAccent); the app's comes back when it stops.
+	acc := r.theme.tokens.Accent
+	if r.sysAccent && acc != r.sysColor {
+		r.sysAccent = false // the app set a theme of its own since
+	}
+	switch {
+	case e.HasAccent && !r.KeepAccent:
+		if !r.sysAccent {
+			r.ownAccent, r.sysAccent = acc, true
+		}
+		acc = e.Accent
+		acc.A = 255
+		r.sysColor = acc
+	case r.sysAccent:
+		acc, r.sysAccent = r.ownAccent, false
+	}
+	t := r.theme.withSchemeAccent(s, acc)
+	if t.Palette != r.theme.Palette || t.Scheme != r.theme.Scheme {
+		r.SetTheme(t)
+	}
+}
+
+// FileDialoger is implemented by hosts that show native file dialogs:
+// ShowFileDialog shows one and returns an id, and the answer comes
+// later as a window.FileDialogEvent with that id, through Root.Handle.
+type FileDialoger interface {
+	ShowFileDialog(window.FileDialog) int
+}
+
+// ShowFileDialog shows the desktop's file dialog and calls done with the
+// answer, on the UI goroutine once Handle receives it (its Err is
+// window.ErrDialogCancelled if the user dismissed it, and
+// window.ErrNoFileDialogs where the desktop has no file dialog service).
+// When the host is not a FileDialoger, done is called at once with
+// window.ErrNoFileDialogs.
+func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent)) {
+	h, ok := r.host.(FileDialoger)
+	if !ok {
+		done(window.FileDialogEvent{Filter: -1, Err: window.ErrNoFileDialogs})
+		return
+	}
+	if r.dialogs == nil {
+		r.dialogs = map[int]func(window.FileDialogEvent){}
+	}
+	// Register before showing: on macOS the answer is queued before
+	// ShowFileDialog returns.
+	id := h.ShowFileDialog(d)
+	r.dialogs[id] = done
+}
+
+// Mods returns the modifier keys held at the last input event.
+func (r *Root) Mods() window.Mods { return r.mods }
+
+// Pointer returns the last pointer position in window coordinates.
+func (r *Root) Pointer() gfx.Point { return r.pointer }
+
+// hitTest returns the deepest widget under p (window coordinates) and
+// whether a layer blocked the search.
+func (r *Root) hitTest(p gfx.Point) Widget {
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		l := r.layers[i]
+		if l.passive {
+			continue
+		}
+		if w := hitWidget(l.Widget, p); w != nil {
+			return w
+		}
+		if l.Modal {
+			return nil
+		}
+	}
+	if r.content != nil {
+		return hitWidget(r.content, p)
+	}
+	return nil
+}
+
+// hitWidget returns the deepest visible widget containing p, given in
+// the coordinates of w's parent.
+func hitWidget(w Widget, p gfx.Point) Widget {
+	b := w.WidgetBase()
+	if b.hidden || !contains(b.rect, p) {
+		return nil
+	}
+	if h, ok := w.(HitTester); ok {
+		if !h.HitTest(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
+			return nil
+		}
+	}
+	if ic, ok := w.(Interceptor); ok && ic.Intercepts(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
+		return w
+	}
+	off := childOffset(w)
+	q := gfx.Point{X: p.X - b.rect.X - off.X, Y: p.Y - b.rect.Y - off.Y}
+	for i := len(b.children) - 1; i >= 0; i-- {
+		if c := hitWidget(b.children[i], q); c != nil {
+			return c
+		}
+	}
+	return w
+}
+
+func chain(w Widget) []Widget {
+	var out []Widget
+	for ; w != nil; w = w.WidgetBase().parent {
+		out = append(out, w)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+func (r *Root) pointerEvent(w Widget, e PointerEvent) bool {
+	e.Pos = w.WidgetBase().ToLocal(e.Pos)
+	if e.Mods == 0 {
+		e.Mods = r.mods
+	}
+	return w.Event(&e)
+}
+
+// bubble sends e (Pos in window coordinates) to w and its ancestors
+// until one consumes it, and returns that widget.
+func (r *Root) bubble(w Widget, e PointerEvent) Widget {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if w.WidgetBase().Disabled() {
+			continue
+		}
+		if r.pointerEvent(w, e) {
+			return w
+		}
+	}
+	return nil
+}
+
+// updateHover recomputes the hovered chain at the last pointer position
+// and sends Enter and Leave events.
+func (r *Root) updateHover() {
+	var target Widget
+	if r.inWindow && r.capture == nil {
+		target = r.hitTest(r.pointer)
+	} else if r.capture != nil {
+		return // hover is frozen during a capture
+	}
+	next := chain(target)
+	common := 0
+	for common < len(r.hover) && common < len(next) && r.hover[common] == next[common] {
+		common++
+	}
+	for i := len(r.hover) - 1; i >= common; i-- {
+		w := r.hover[i]
+		w.WidgetBase().hovered = false
+		r.pointerEvent(w, PointerEvent{Kind: PointerLeave, Pos: r.pointer})
+		invalidateHover(w)
+	}
+	for _, w := range next[common:] {
+		w.WidgetBase().hovered = true
+		r.pointerEvent(w, PointerEvent{Kind: PointerEnter, Pos: r.pointer})
+		invalidateHover(w)
+	}
+	r.hover = next
+	r.updateCursor()
+	if len(next) > common || len(r.hover) < common {
+		r.tooltipHover()
+	}
+}
+
+func invalidateHover(w Widget) {
+	if h, ok := w.(HoverPainter); ok && h.PaintsHover() {
+		w.WidgetBase().Invalidate()
+	}
+}
+
+func (r *Root) updateCursor() {
+	c := window.CursorDefault
+	ch := r.hover
+	if r.capture != nil {
+		ch = chain(r.capture)
+	}
+	for i := len(ch) - 1; i >= 0; i-- {
+		if cw, ok := ch[i].(Cursorer); ok && !ch[i].WidgetBase().Disabled() {
+			c = cw.Cursor()
+			break
+		}
+	}
+	if c != r.cursor {
+		r.cursor = c
+		if l := r.layerOfWindow(r.ptrWin); l != nil && r.ptrWin != nil {
+			l.win.SetCursor(c)
+		} else {
+			r.host.SetCursor(c)
+		}
+	}
+}
+
+// CursorChanged re-reads the cursor of the widgets under the pointer;
+// call it when a widget's Cursor method would now answer differently.
+func (r *Root) CursorChanged() { r.cursor = 255; r.updateCursor() }
+
+func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
+	r.pointer = p
+	switch kind {
+	case window.PointerLeave:
+		r.inWindow = false
+		r.hideTooltip()
+		r.updateHover()
+		return
+	case window.PointerEnter:
+		r.inWindow = true
+	}
+	r.inWindow = true
+	if r.capture != nil {
+		r.pointerEvent(r.capture, PointerEvent{Kind: PointerMove, Pos: p})
+		return
+	}
+	r.updateHover()
+	if len(r.hover) > 0 {
+		r.bubble(r.hover[len(r.hover)-1], PointerEvent{Kind: PointerMove, Pos: p})
+	}
+}
+
+// buttonOn is button for a press or release that arrived on layer
+// from's popup (nil: on the window itself).
+func (r *Root) buttonOn(from *Layer, p gfx.Point, btn window.Button, pressed bool) {
+	if pressed && r.buttons == 0 {
+		r.pressWin = nil
+		if from != nil {
+			r.pressWin = from.win
+		}
+	}
+	r.button(p, btn, pressed)
+}
+
+// popupClosed ends the press when w is the popup the buttons went down
+// on. The window system sends the release to the surface the press went
+// to, and that surface is gone: KWin, for one, does not move the pointer
+// focus while a button is held and drops the release, and the backends
+// drop events for closed popups too. Without this the Root would count
+// the button as held for good, keep the next press's capture after its
+// release, and send every later click to that one widget (issue #88).
+func (r *Root) popupClosed(w popupWindow) {
+	if w == nil || w != r.pressWin || r.buttons == 0 {
+		return
+	}
+	r.pressWin = nil
+	r.buttons = 0
+	if c := r.capture; c != nil {
+		r.capture = nil
+		c.Event(&PointerEvent{Kind: PointerCancel})
+		c.WidgetBase().pressed = false
+		c.WidgetBase().Invalidate()
+	}
+}
+
+func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
+	r.pointer = p
+	r.hideTooltip()
+	if pressed {
+		r.buttons++
+		lc := &r.lastClick
+		now := time.Now()
+		if lc.button == btn && now.Sub(lc.at) < 450*time.Millisecond &&
+			absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+			lc.count++
+		} else {
+			lc.count = 1
+		}
+		lc.at, lc.pos, lc.button = now, p, btn
+		if r.buttons == 1 {
+			r.pressLayers = len(r.layers)
+		}
+		if r.capture != nil {
+			r.pointerEvent(r.capture, PointerEvent{Kind: PointerDown, Pos: p, Button: btn, Clicks: lc.count})
+			return
+		}
+		target := r.hitTest(p)
+		if target == nil || !r.inLayerOf(target) {
+			if r.dismissOutside(target) {
+				return
+			}
+		}
+		// Focus follows the click to the nearest focusable widget,
+		// except on a menu bar: its menus give the focus back.
+		f := target
+		for f != nil && !f.WidgetBase().Focusable() {
+			f = f.WidgetBase().parent
+		}
+		// A click on a part of a layer that cannot take focus clears the
+		// focus, but through setFocus: it is not the app clearing it on
+		// purpose, so Pop of the layer still restores the saved focus.
+		if (f != nil || target != nil) && !inMenuBar(target) {
+			if f != nil {
+				r.SetFocus(f)
+			} else {
+				r.setFocus(nil)
+			}
+		}
+		got := r.bubble(target, PointerEvent{Kind: PointerDown, Pos: p, Button: btn, Clicks: lc.count})
+		if got == nil && btn == window.ButtonRight {
+			for w := target; w != nil; w = w.WidgetBase().parent {
+				if cm := w.WidgetBase().ContextMenu; cm != nil && !w.WidgetBase().Disabled() {
+					if items := cm(); len(items) > 0 {
+						r.popupMenu(w, items, gfx.Rect{X: p.X, Y: p.Y}, window.PopupBelow, nil)
+					}
+					return
+				}
+			}
+		}
+		// A press that closed the popup it went down on (popupClosed)
+		// is over: its release will not come.
+		if got != nil && r.buttons > 0 {
+			r.capture = got
+			got.WidgetBase().pressed = true
+			got.WidgetBase().Invalidate()
+		}
+		return
+	}
+	if r.buttons > 0 {
+		r.buttons--
+	}
+	if r.buttons == 0 && r.releaseInMenu(p, btn) {
+		return
+	}
+	if c := r.capture; c != nil {
+		if r.buttons == 0 {
+			r.capture = nil
+			c.WidgetBase().pressed = false
+			c.WidgetBase().Invalidate()
+		}
+		r.pointerEvent(c, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: r.lastClick.count})
+		if r.capture == nil {
+			r.updateHover()
+		}
+	}
+}
+
+// releaseInMenu lets a press that opened a menu pick an item by dragging
+// to it and releasing: the release goes to the menu under the pointer
+// when that menu was opened by the press and the pointer has moved.
+func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
+	lc := r.lastClick
+	if absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+		return false // a click: the menu stays open
+	}
+	target := r.hitTest(p)
+	c := chain(target)
+	if len(c) == 0 {
+		return false
+	}
+	for i := r.pressLayers; i < len(r.layers); i++ {
+		if r.layers[i].Widget == c[0] {
+			m, ok := c[0].(*menu)
+			if !ok {
+				return false
+			}
+			if cp := r.capture; cp != nil {
+				r.capture = nil
+				cp.WidgetBase().pressed = false
+				cp.WidgetBase().Invalidate()
+			}
+			r.pointerEvent(m, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: 1})
+			r.updateHover()
+			return true
+		}
+	}
+	return false
+}
+
+// inLayerOf reports whether w is inside the topmost layer that has a
+// Dismiss handler, or no such layer exists.
+func (r *Root) inLayerOf(w Widget) bool {
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		l := r.layers[i]
+		if l.Dismiss == nil || l.passive {
+			continue
+		}
+		top := chain(w)
+		return len(top) > 0 && top[0] == l.Widget
+	}
+	return true
+}
+
+// dismissOutside dismisses dismissable layers above the widget that was
+// clicked, and reports whether the click was used up doing so. A click
+// on a menu keeps its open submenus.
+func (r *Root) dismissOutside(target Widget) bool {
+	var targetTop Widget
+	if c := chain(target); len(c) > 0 {
+		targetTop = c[0]
+	}
+	// Dismiss handlers can pop other layers (a submenu's closes its whole
+	// menu), so decide from a copy and skip layers already gone.
+	layers := append([]*Layer(nil), r.layers...)
+	used := false
+	for i := len(layers) - 1; i >= 0; i-- {
+		l := layers[i]
+		if l.Widget == targetTop {
+			break
+		}
+		if l.Modal {
+			break // clicks on a dialog's backdrop do nothing
+		}
+		if targetTop != nil && r.ownedBy(l, targetTop) {
+			continue
+		}
+		if l.Dismiss != nil && !l.passive && r.hasLayer(l) {
+			l.Dismiss()
+			used = true
+		}
+	}
+	return used
+}
+
+// hasLayer reports whether l is still pushed.
+func (r *Root) hasLayer(l *Layer) bool {
+	for _, x := range r.layers {
+		if x == l {
+			return true
+		}
+	}
+	return false
+}
+
+// ownedBy reports whether l is a submenu of the menu top, directly or
+// through submenus between them.
+func (r *Root) ownedBy(l *Layer, top Widget) bool {
+	for depth := 0; l != nil && depth < 64; depth++ {
+		sub, ok := l.Widget.(*menu)
+		if !ok || sub.parent == nil {
+			return false
+		}
+		if Widget(sub.parent) == top {
+			return true
+		}
+		l = sub.parent.layer
+	}
+	return false
+}
+
+func absf(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
+	r.pointer = p
+	r.hideTooltip()
+	target := r.capture
+	if target == nil {
+		target = r.hitTest(p)
+	}
+	r.bubble(target, PointerEvent{Kind: PointerScroll, Pos: p, Scroll: d, Precise: precise})
+}
+
+func (r *Root) key(e *KeyEvent) {
+	if e.Pressed {
+		r.hideTooltip()
+	}
+	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+		if w.Event(e) {
+			return
+		}
+	}
+	if !e.Pressed {
+		return
+	}
+	if r.OnKey != nil && r.OnKey(e) {
+		return
+	}
+	if !r.modalOpen() && menuShortcut(r.content, e) {
+		return
+	}
+	switch {
+	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
+		r.moveFocus(e.Mods.Has(window.ModShift))
+	case e.Key == window.KeyEscape:
+		// The top layer that takes the keyboard; never one below a
+		// modal layer.
+		for i := len(r.layers) - 1; i >= 0; i-- {
+			l := r.layers[i]
+			if l.passive || l.Overlay {
+				continue
+			}
+			if l.Dismiss != nil {
+				l.Dismiss()
+				return
+			}
+			if l.Modal {
+				return
+			}
+		}
+	}
+}
+
+func (r *Root) textInput(s string) {
+	e := &TextEvent{Text: s}
+	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+		if w.Event(e) {
+			return
+		}
+	}
+}
+
+// --- tooltips ---
+
+func (r *Root) tooltipHover() {
+	var owner Widget
+	for i := len(r.hover) - 1; i >= 0; i-- {
+		if r.hover[i].WidgetBase().Tooltip != "" {
+			owner = r.hover[i]
+			break
+		}
+	}
+	if owner == r.tipFor {
+		return
+	}
+	r.hideTooltip()
+	if owner == nil {
+		return
+	}
+	r.tipFor = owner
+	r.tipTimer = r.After(600*time.Millisecond, func() {
+		r.tipTimer = nil
+		if r.tipFor != owner || owner.WidgetBase().root != r {
+			return
+		}
+		tip := newTooltip(owner.WidgetBase().Tooltip)
+		wr := owner.WidgetBase().WindowRect()
+		// Under the widget at the pointer, or above it near the bottom.
+		anchor := gfx.Rect{X: r.pointer.X, Y: wr.Y - 4, H: wr.H + 8}
+		r.tipLayer = &Layer{Widget: tip, Anchor: anchor, passive: true, Owner: owner}
+		r.Push(r.tipLayer)
+	})
+}
+
+func (r *Root) hideTooltip() {
+	if r.tipTimer != nil {
+		r.tipTimer()
+		r.tipTimer = nil
+	}
+	if r.tipLayer != nil {
+		l := r.tipLayer
+		r.tipLayer = nil
+		r.Pop(l)
+	}
+	r.tipFor = nil
+}
+
+// scroller is implemented by scrolling containers.
+type scroller interface {
+	Widget
+	ScrollIntoView(w Widget)
+}
+
+// accessStamp changes whenever the accessibility tree may have.
+func (r *Root) accessStamp() uint64 {
+	s := r.paints << 1
+	if r.winFocus {
+		s |= 1
+	}
+	return s + 2 // never 0, which means "not sent"
+}
+
+// modalOpen reports whether a modal layer is showing.
+func (r *Root) modalOpen() bool {
+	for _, l := range r.layers {
+		if l.Modal {
+			return true
+		}
+	}
+	return false
+}

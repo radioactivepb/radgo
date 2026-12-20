@@ -1,0 +1,353 @@
+package widget
+
+import (
+	"fmt"
+	"math/rand"
+	"runtime/debug"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+func TestWcoreAnimFromAnim(t *testing.T) {
+	r, _ := newTestRoot(t, 100, 100, NewLabel("x"))
+	started := false
+	ran := 0
+	r.Animate(func(now time.Time) bool {
+		if !started {
+			started = true
+			r.Animate(func(time.Time) bool { ran++; return ran < 3 })
+		}
+		return false
+	})
+	for i := 0; i < 5; i++ {
+		r.runAnims(time.Now())
+	}
+	if ran == 0 {
+		t.Fatalf("animation started from an animation callback never ran")
+	}
+}
+
+func TestWcoreListShrinkShift(t *testing.T) {
+	l := NewList(10, func(i int) string { return "r" })
+	l.Multi = true
+	newTestRoot(t, 200, 200, l)
+	l.Focus()
+	l.pick(9, 0, false)
+	l.SetCount(5)
+	press(l.root, window.KeyUp, window.ModShift)
+	t.Logf("selected %v count %d", l.Selected(), l.Count())
+	for _, i := range l.Selected() {
+		if i >= l.Count() {
+			t.Fatalf("selected row %d out of range (count %d)", i, l.Count())
+		}
+	}
+}
+
+func TestWcoreMenuEmptySubmenu(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 400, NewLabel("x"))
+	items := []*MenuItem{
+		{Label: "Recent", Submenu: []*MenuItem{}},
+		{Label: "Other", Submenu: []*MenuItem{{Label: "a"}}},
+	}
+	r.PopupMenu(items, gfx.Point{X: 10, Y: 10}, nil)
+	r.Layout()
+	m := r.layers[len(r.layers)-1].Widget.(*menu)
+	rowMid := func(i int) float64 { return (m.rowY[i] + m.rowY[i+1]) / 2 }
+	wr := m.WindowRect()
+	move(r, wr.X+20, wr.Y+rowMid(0))
+	r.Layout()
+	move(r, wr.X+20, wr.Y+rowMid(1))
+}
+
+func TestWcoreSplitCancel(t *testing.T) {
+	sv := NewSplitView(Horizontal, NewLabel("a"), NewLabel("b"))
+	r, _ := newTestRoot(t, 400, 200, sv)
+	x := sv.barRect().X + 3
+	move(r, x, 50)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: 50})
+	sv.handle.Event(&PointerEvent{Kind: PointerCancel})
+	r.capture = nil // as Root.StartDrag/popupClosed/SetHidden leave it
+	r.buttons = 0
+	before := sv.Ratio
+	move(r, x+2, 50) // no button held, still over the divider
+	if sv.Ratio != before {
+		t.Fatalf("divider moved from %v to %v with no button held", before, sv.Ratio)
+	}
+}
+
+// A Spinner in a List row, scrolled in by the wheel glide, never spins.
+func TestWcoreSpinnerRowDuringGlide(t *testing.T) {
+	l := NewList(1000, nil)
+	l.RowHeight = 30
+	l.Row = func(i int, reuse Widget) Widget { return NewSpinner() }
+	r, _ := newTestRoot(t, 300, 300, l)
+	now := time.Now()
+	r.clock = func() time.Time { return now }
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: 50, Y: 50})
+	r.Handle(window.ScrollEvent{DY: 5, X: 50, Y: 50})
+	for i := 0; i < 30; i++ {
+		now = now.Add(16 * time.Millisecond)
+		r.runAnims(now)
+	}
+	if l.s.off.Y == 0 {
+		t.Fatal("did not scroll")
+	}
+	idle, spinning := 0, 0
+	for _, w := range l.rows {
+		sp := w.(*Spinner)
+		if sp.stop == nil {
+			idle++
+		} else {
+			spinning++
+		}
+	}
+	t.Logf("offset %v, rows with a running animation handle: %d; anims registered: %d", l.s.off.Y, spinning, len(r.anims))
+	if len(r.anims) < spinning {
+		t.Fatalf("%d spinners think they animate but only %d animations are registered", spinning, len(r.anims))
+	}
+}
+
+// An assistive technology can click a widget covered by a modal dialog.
+func TestWcoreAccessBypassesModal(t *testing.T) {
+	clicked := 0
+	btn := NewButton("Delete", func() { clicked++ })
+	r, _ := newTestRoot(t, 600, 400, btn)
+	r.AccessTree("w")
+	var key uint32
+	for k, w := range r.accessWidgets {
+		if w == Widget(btn) {
+			key = k
+		}
+	}
+	d := NewDialog("Title", NewLabel("body"), NewButton("OK", nil))
+	r.ShowDialog(d)
+	r.Layout()
+	r.AccessTree("w")
+	for k, w := range r.accessWidgets {
+		if w == Widget(btn) {
+			key = k
+		}
+	}
+	r.HandleAccess(a11y.Request{Kind: a11y.DoAction, Action: a11y.Click, Node: uint64(key) << 32 /* key -1 -> low 32 bits 0? */})
+	t.Logf("clicked=%d (modal open: %v)", clicked, r.modalOpen())
+	if clicked != 0 {
+		t.Fatal("button under a modal dialog was clicked through the accessibility API")
+	}
+}
+
+func TestWcoreEmptySmoke(t *testing.T) {
+	keys := []window.Key{window.KeyHome, window.KeyEnd, window.KeyPageUp, window.KeyPageDown, window.KeyUp, window.KeyDown, window.KeyLeft, window.KeyRight, window.KeyEnter, window.KeySpace, window.KeyDelete, window.KeyA, window.KeyTab, window.KeyEscape}
+	mk := map[string]func() Widget{
+		"list":     func() Widget { return NewList(0, nil) },
+		"listrow":  func() Widget { l := NewList(0, nil); l.Row = func(i int, r Widget) Widget { return NewLabel("x") }; return l },
+		"tree":     func() Widget { return NewTree[int](nil, func(int) []int { return nil }, nil) },
+		"table":    func() Widget { return NewTable(nil, 0, func(r, c int) string { return "" }) },
+		"table0":   func() Widget { return NewTable([]TableColumn{{Title: "a"}}, 0, func(r, c int) string { return "" }) },
+		"tabbar":   func() Widget { return NewTabBar() },
+		"tabs":     func() Widget { return NewTabs() },
+		"dropdown": func() Widget { return NewDropdown(nil, 0, nil) },
+		"split":    func() Widget { return NewSplitView(Horizontal, NewLabel("a"), NewLabel("b")) },
+		"grid":     func() Widget { return NewGrid(0) },
+		"flex":     func() Widget { return &Flex{} },
+		"scroll":   func() Widget { return NewScrollView(&Flex{}) },
+		"cal":      func() Widget { return NewCalendar(time.Time{}, nil) },
+		"datepick": func() Widget { return NewDatePicker(time.Time{}, nil) },
+		"expander": func() Widget { return NewExpander("t", nil) },
+		"menubar":  func() Widget { return NewMenuBar() },
+		"menubar1": func() Widget { return NewMenuBar().AddMenu("File") },
+	}
+	for name, f := range mk {
+		for _, sz := range [][2]int{{0, 0}, {1, 1}, {300, 200}} {
+			func() {
+				defer func() {
+					if e := recover(); e != nil {
+						t.Errorf("%s %v: panic %v", name, sz, e)
+					}
+				}()
+				w := f()
+				r, _ := newTestRoot(t, sz[0], sz[1], w)
+				w.WidgetBase().Focus()
+				for _, k := range keys {
+					for _, m := range []window.Mods{0, window.ModShift, window.ModCtrl, window.ModAlt} {
+						press(r, k, m)
+					}
+				}
+				for _, p := range [][2]float64{{0, 0}, {5, 5}, {100, 10}, {299, 199}} {
+					click(r, p[0], p[1])
+					r.Handle(window.ScrollEvent{DY: 3, X: p[0], Y: p[1]})
+					r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: true, X: p[0], Y: p[1]})
+					r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: false, X: p[0], Y: p[1]})
+				}
+				r.Layout()
+				r.Frame()
+			}()
+		}
+	}
+}
+
+func TestWcoreFuzzModel(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	for iter := 0; iter < 300; iter++ {
+		n := rng.Intn(40)
+		l := NewList(n, func(i int) string { return fmt.Sprint(i) })
+		l.Multi = rng.Intn(2) == 0
+		l.Reorderable = rng.Intn(2) == 0
+		if rng.Intn(2) == 0 {
+			l.Row = func(i int, r Widget) Widget { return NewLabel(fmt.Sprint(i)) }
+		}
+		tr := NewTree[int]([]int{1, 2, 3}, func(n int) []int {
+			if n > 200 {
+				return nil
+			}
+			return []int{n * 10, n*10 + 1}
+		}, func(n int) string { return fmt.Sprint(n) })
+		tb := NewTable([]TableColumn{{Title: "a"}, {Title: "b", Width: 50}}, n, func(r, c int) string { return fmt.Sprint(r, c) })
+		tb.OnSort = func(int, bool) {}
+		tabs := NewTabBar()
+		root := NewSplitView(Horizontal, Column(l, tb), Column(tr, tabs))
+		r, _ := newTestRoot(t, 100+rng.Intn(500), 60+rng.Intn(400), root)
+		func() {
+			defer func() {
+				if e := recover(); e != nil {
+					t.Fatalf("iter %d: panic %v\n%s", iter, e, debug.Stack())
+				}
+			}()
+			for step := 0; step < 80; step++ {
+				switch rng.Intn(14) {
+				case 0:
+					l.SetCount(rng.Intn(60))
+				case 1:
+					tb.SetCount(rng.Intn(60))
+				case 2:
+					tr.SetExpanded(rng.Intn(30)+1, rng.Intn(2) == 0)
+				case 3:
+					tabs.Add("t")
+				case 4:
+					tabs.Remove(rng.Intn(5) - 1)
+				case 5:
+					press(r, []window.Key{window.KeyDown, window.KeyUp, window.KeyEnd, window.KeyHome, window.KeyPageDown, window.KeyRight, window.KeyLeft}[rng.Intn(7)], []window.Mods{0, window.ModShift, window.ModCtrl, window.ModAlt}[rng.Intn(4)])
+				case 6:
+					x, y := rng.Float64()*600, rng.Float64()*450
+					click(r, x, y)
+				case 7:
+					x, y := rng.Float64()*600, rng.Float64()*450
+					r.Handle(window.ScrollEvent{DY: rng.Float64()*10 - 5, X: x, Y: y})
+				case 8:
+					l.Select(rng.Intn(70) - 5)
+				case 9:
+					l.ScrollToRow(rng.Intn(80) - 5)
+				case 10:
+					tr.SetRoots([]int{rng.Intn(5) + 1, 7})
+				case 11:
+					r.Handle(window.ResizeEvent{})
+					r.host.(*testHost).w, r.host.(*testHost).h = 50+rng.Intn(500), 30+rng.Intn(400)
+				case 12:
+					x, y := rng.Float64()*600, rng.Float64()*450
+					move(r, x, y)
+					r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
+					move(r, x+rng.Float64()*100-50, y+rng.Float64()*100-50)
+					r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: y})
+				case 13:
+					now := time.Now().Add(time.Duration(step) * 30 * time.Millisecond)
+					r.runAnims(now)
+				}
+				r.Frame()
+			}
+		}()
+	}
+}
+
+func TestWcoreFuzzLayers(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	for iter := 0; iter < 300; iter++ {
+		var btns []*Button
+		for i := 0; i < 4; i++ {
+			btns = append(btns, NewButton(fmt.Sprint("b", i), nil))
+		}
+		content := Column(btns[0], btns[1], NewTextField("x"), btns[2], btns[3])
+		r, _ := newTestRoot(t, 400, 300, content)
+		var closers []func()
+		var dialogs []*Dialog
+		last := -1
+		func() {
+			defer func() {
+				if e := recover(); e != nil {
+					t.Fatalf("iter %d: panic %v\n%s", iter, e, debug.Stack())
+				}
+			}()
+			for step := 0; step < 60; step++ {
+				act := rng.Intn(11)
+				last = act
+				switch act {
+				case 0:
+					d := NewDialog("d", NewTextField(""), NewButton("ok", nil))
+					d.AddCancelButton("", nil)
+					dialogs = append(dialogs, d)
+					r.ShowDialog(d)
+				case 1:
+					if len(dialogs) > 0 {
+						i := rng.Intn(len(dialogs))
+						dialogs[i].Close()
+						dialogs = append(dialogs[:i], dialogs[i+1:]...)
+					}
+				case 2:
+					closers = append(closers, btns[rng.Intn(4)].ShowPopover(NewButton("p", nil), window.PopupBelow, nil))
+				case 3:
+					if len(closers) > 0 {
+						i := rng.Intn(len(closers))
+						closers[i]()
+						closers = append(closers[:i], closers[i+1:]...)
+					}
+				case 4:
+					closers = append(closers, r.PopupMenu([]*MenuItem{{Label: "a", Submenu: []*MenuItem{{Label: "s"}}}, {Label: "b"}}, gfx.Point{X: 20, Y: 20}, nil))
+				case 5:
+					btns[rng.Intn(4)].SetHidden(rng.Intn(2) == 0)
+				case 6:
+					btns[rng.Intn(4)].SetDisabled(rng.Intn(2) == 0)
+				case 7:
+					if !r.modalOpen() {
+						r.SetFocus(btns[rng.Intn(4)])
+					}
+				case 8:
+					press(r, window.KeyTab, 0)
+				case 9:
+					press(r, window.KeyEscape, 0)
+				case 10:
+					click(r, rng.Float64()*400, rng.Float64()*300)
+				}
+				r.Frame()
+				if f := r.focus; f != nil {
+					if f.WidgetBase().root != r {
+						t.Fatalf("iter %d step %d: focus %T not in tree", iter, step, f)
+					}
+					if !r.inScope(f) {
+						t.Fatalf("iter %d step %d action %d: focus %v outside modal scope (%d layers)", iter, step, last, f.WidgetBase().Label, len(r.layers))
+					}
+				}
+			}
+		}()
+	}
+}
+
+func TestWcoreTableCancel(t *testing.T) {
+	tb := NewTable([]TableColumn{{Title: "a", Width: 100}, {Title: "b", Width: 100}}, 3, func(r, c int) string { return "x" })
+	r, _ := newTestRoot(t, 400, 200, tb)
+	x := tb.endX(0)
+	move(r, x, 10)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: 10})
+	if tb.drag != 0 {
+		t.Fatalf("drag not started: %d", tb.drag)
+	}
+	tb.SetDisabled(true) // cancels the press (hiddenChanged -> PointerCancel)
+	tb.SetDisabled(false)
+	w := tb.Columns[0].Width
+	move(r, x+30, 10) // no button held
+	t.Logf("drag=%d width %v -> %v", tb.drag, w, tb.Columns[0].Width)
+	if tb.Columns[0].Width != w {
+		t.Fatal("column resized with no button held")
+	}
+}

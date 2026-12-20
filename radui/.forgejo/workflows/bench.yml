@@ -1,0 +1,94 @@
+# Benchmarks: a fixed set (scripts/bench-set.txt, run by scripts/bench.sh,
+# which also runs locally) on every push to main and v2.1, and weekly.
+#
+# Baseline: the results of the last weekly run, kept as bench-linux-amd64.txt
+# on the `bench-data` branch of this repository (a branch holding only
+# results, one commit per stored baseline; delete the branch to start over). Pushes compare with
+# it and never change it, so slow drift cannot slip in one small step at a
+# time: the baseline moves only on the weekly run, when it passes, and when
+# there is none yet.
+#
+# Failing or warning: the job FAILS when time/op is slower than the baseline
+# by more than 25% (BENCH_THRESHOLD). benchstat shows a delta only when it is
+# statistically significant (p < 0.05 over 8 runs per benchmark), so noise
+# does not trip it, and 25% is above what a shared runner's neighbours cause
+# in practice. If the runner turns out too noisy, set BENCH_FAIL: "0" to turn
+# the failure into a warning; the table is still in the log.
+#
+# Never runs on pull requests. Pushing the baseline needs the token to have
+# write access to this repository (RADON_GIT_TOKEN); without it the job warns and still compares.
+name: bench
+on:
+  push:
+    branches: [main, v2.1]
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - LICENSE
+  schedule:
+    - cron: "43 4 * * 0" # Sundays 04:43 UTC
+  workflow_dispatch:
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+  GOPRIVATE: git.radon.win
+  BENCH_FAIL: "1"
+  BENCH_THRESHOLD: "25"
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        env:
+          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: baseline (bench-data branch)
+        env:
+          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
+          if git fetch -q --depth 1 origin bench-data && git show FETCH_HEAD:bench-linux-amd64.txt > /tmp/baseline.txt; then
+            echo "baseline: $(grep -c '^Benchmark' /tmp/baseline.txt) samples"
+          else
+            rm -f /tmp/baseline.txt; echo "no baseline yet"
+          fi
+      - name: run benchmarks
+        run: scripts/bench.sh run /tmp/new.txt
+      - name: compare with the baseline
+        run: |
+          if [ ! -f /tmp/baseline.txt ]; then echo "no baseline to compare with"; exit 0; fi
+          if scripts/bench.sh compare /tmp/baseline.txt /tmp/new.txt; then exit 0; fi
+          if [ "$BENCH_FAIL" = 1 ]; then exit 1; fi
+          echo "::warning::benchmark regression (BENCH_FAIL=0: not failing)"
+      - name: store the new baseline (weekly run, or when there is none)
+        if: success()
+        env:
+          GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          set -e
+          if [ "${{ github.event_name }}" = push ] && [ -f /tmp/baseline.txt ]; then exit 0; fi
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
+          rm -rf /tmp/bd && git init -q /tmp/bd
+          cd /tmp/bd
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin bench-data; then git checkout -q -b bench-data FETCH_HEAD; else git checkout -q -b bench-data; fi
+          cp /tmp/new.txt bench-linux-amd64.txt
+          git add bench-linux-amd64.txt
+          git -c user.name=ci -c user.email=ci@invalid commit -q -m "benchmarks ${{ github.sha }}"
+          git push -q origin bench-data || echo "::warning::could not push the baseline (token needs write access)"

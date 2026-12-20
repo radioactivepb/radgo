@@ -1,0 +1,2 @@
+go test fuzz v1
+string("xkb_keymap { xkb_keycodes { <A> = 36; }; xkb_symbols { key <A> { symbols[Group2] = [ a, A ] }; }; };")

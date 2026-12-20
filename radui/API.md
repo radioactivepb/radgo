@@ -1,0 +1,239 @@
+# API style guide
+
+radlib-go and radui-go follow this guide; the same file is in both
+repositories. It describes what the best packages here already do, so
+new code matches them and older code can be brought in line. When a rule
+and a good reason disagree, follow the reason and say why in the doc
+comment.
+
+The aims, in order: an API that is hard to misuse and never breaks
+callers; easy defaults that still leave room for creativity (compose,
+restyle, extend, escape hatches); and the Go standard library's
+conventions everywhere. **If the standard library has it, use it**, and
+extend it through its own interfaces rather than beside them.
+
+## Packages and names
+
+- Packages live under a domain folder (`compress/zstd`, `net/quic`,
+  `doc/pdf`, `widget/syntax`), never at the top level. Names are short,
+  lower case, singular, and say what the package is (`pdf`, `spell`,
+  `syntax`), not `util` or `common`.
+- No stutter: `pdf.Writer`, `spell.Dictionary`, `syntax.New`, not
+  `pdf.PDFWriter` or `spell.NewSpellDictionary`.
+- Getters have no `Get`: `Text()` and `SetText(s)`; booleans read as
+  questions (`Enabled()`, `Has(id)`, `IsBlock()`). Protocol bindings may
+  mirror the protocol's own request names (`Seat.GetPointer` for
+  `wl_seat.get_pointer`).
+- Initialisms keep one case: `URL`, `ID`, `HTTP`, `JSON`, `newURLParser`.
+- Units are in the name or the doc comment, never left to guess:
+  `AutosaveMillis`, `time.Duration` for times, "in logical pixels",
+  "byte offset", "UTF-8 bytes, not runes".
+- Constants and sentinel errors are grouped and documented as a set.
+
+## Constructors and options
+
+- `New(required, args, opt *Options)`: the required inputs as
+  parameters, everything optional in an `Options` struct, **nil meaning
+  all defaults** (`cookiejar.New(nil)`, `fts.New(nil)`,
+  `pdf.NewWriter(w, nil)`, `pdfexport.Write(w, view, nil)`).
+- Each option field's doc says what its zero value means: "Zero means
+  512 MB", "Empty means the system language". Zero always means the
+  default; if zero must also be a real choice, add a separate flag
+  (`Tokens.Square` beside `Tokens.Radius`) rather than a sentinel such
+  as -1.
+- Defaults that callers may want to name are exported constants
+  (`DefaultMaxLineLength`, `apng.DefaultMaxPixels`).
+- A constructor copies the options it is given; changing the struct
+  afterwards does not change the object. Settings that may change later
+  are exported fields or setters on the object itself
+  (`Highlighter.MaxLineLength`, `Checker.Color`, `Root.FollowSystem`).
+- Functional options (`opts ...Option`) are not used; one options struct
+  is easier to read, document and extend. The exception is mirroring a
+  well-known API (`oauth2.AuthCodeOption`).
+- radui layout helpers may return their receiver for chaining
+  (`Column(...).WithGap(0).WithPadding(Pad(16))`), and generic helpers
+  may return their argument (`Grow(w, 1)`, `WithSize(w, 0, 200)`).
+- Callbacks are exported `On…` function fields (`OnChange`, `OnClose`),
+  nil meaning none, called on the goroutine documented for the type.
+- `Must…` variants exist only for inputs that are usually literals
+  (`regex.MustCompile`, `message.MustParse`), and panic with the error.
+
+## Zero values
+
+- Make the zero value useful when that is cheap: `Tokens{}` is the
+  built-in look, `Options{}` is the defaults, a zero `Span` is plain
+  text.
+- When it cannot be (internal maps, a parsed grammar), say "use New" in
+  the type's doc. Methods on a nil pointer are not part of the API
+  unless documented.
+
+## Errors
+
+- Messages start with the package name and a colon, are lower case and
+  have no final punctuation: `errors.New("pdf: decoded stream too
+  large")`. Wrapped errors add context the same way:
+  `fmt.Errorf("zip: %s: %w", name, err)`.
+- **Sentinels** (`var ErrNotFound = errors.New("spell: ...")`) are for
+  conditions callers branch on: not found, too large, unsupported,
+  closed. Derived conditions wrap the general one so both match:
+  `ErrDecodeBudget` wraps `ErrTooLarge`.
+- **Typed errors** (`*SyntaxError{Line, Col, Msg}`,
+  `*KeyMismatchError{Host}`) are for failures whose details callers
+  use. Return them as pointers; implement `Unwrap` when they carry a
+  cause.
+- Always wrap with `%w` so `errors.Is` and `errors.As` work; document
+  which sentinels and types a function can return.
+- Bad input never panics, hangs or exhausts memory: it returns an error.
+  Panics are for programmer errors that the doc comment names (an
+  out-of-range index, a nil required argument) and for `Must…`.
+- A function returns a usable value with a non-nil error only when the
+  doc says so (partial reads, `io.Reader` style).
+
+## Context
+
+- Anything that waits on the network, another process or a long
+  computation takes `ctx context.Context` as its first parameter and
+  returns promptly with an error wrapping `ctx.Err()` when it is
+  cancelled (`stun.Client.Do(ctx, ...)`, `doh.Resolve(ctx, name)`).
+- Contexts are never stored in structs. Types with a lifetime (a
+  connection, a watcher) have `Close`.
+- Pure in-memory parsing and encoding takes no context; it is bounded by
+  limits instead.
+
+## Limits and budgets
+
+Everything that reads untrusted input is bounded by default, so a small
+hostile file cannot take unbounded memory, time or stack.
+
+- Bound decoded size, pixel counts, element counts, nesting depth and
+  total work (a decode budget across a whole document, not only per
+  item: `pdf.Options.MaxDecodeTotal`).
+- Defaults are safe for untrusted input and generous for real files,
+  exported as `DefaultMax…` constants, overridable with an option field
+  where zero means the default (`MaxPixels`, `MaxStreamSize`).
+- Going over a limit returns an error wrapping the package's
+  `ErrTooLarge` (or a typed error naming the limit), never a panic.
+- Algorithms on untrusted input must not be quadratic (or worse) in the
+  input size; where a format makes that unavoidable, the work budget
+  covers it. Recursive descent has a depth limit.
+- Tightening a default limit for safety is not a breaking change; note
+  it in the README and PLAN.
+
+## I/O
+
+- Accept the smallest standard interface that works: `io.Reader`,
+  `io.Writer`, `io.ReaderAt` with a size for random access, `fs.FS` for
+  trees of files. Offer `[]byte` forms for small inputs
+  (`Parse(b []byte)`) and path conveniences (`Open(path)`,
+  `OpenFile(name, opt)`) on top, not instead.
+- Stream where the format allows; do not read a whole input into memory
+  unless the format needs it, and say so when it does.
+- Types holding resources implement `io.Closer`. Writers that buffer
+  have `Flush` or document that `Close` flushes.
+- Implement the standard library's interfaces instead of parallel ones:
+  `image.Decode` registration, `http.RoundTripper`, `http.CookieJar`,
+  `hash.Hash`, `io.WriterTo`, `encoding.TextMarshaler`, `fs.FS`,
+  `sort.Interface` where natural.
+- Say whether a function keeps (aliases) slices it is given or returns
+  slices that alias internal state (`dnsmsg.Parse` aliases its input;
+  copy before caching).
+
+## Concurrency
+
+- Every exported type's doc says how it may be used: "safe for
+  concurrent use", or "use from one goroutine" (radui: "from the UI
+  goroutine"; `Root.Post` hands work to it).
+- No mutable package-level state, no global registries that callers must
+  set up, no `init` side effects beyond registering with the standard
+  library (image formats). Exported package-level values (`LightPalette`,
+  `FlatpakPermissions`) are defaults to copy, documented as not to be
+  modified.
+- A package that starts goroutines documents them and stops them with
+  `Close` or the context; nothing outlives its owner silently.
+
+## Extensibility (radui and pluggable radlib APIs)
+
+- Prefer small interfaces at the point of use over large concrete
+  types, so callers can supply their own: `widget.Widget`,
+  `TextStyler`, `gfx.Canvas`, `text.GlyphDrawer`.
+- Optional capabilities are optional interfaces checked with a type
+  assertion (`ThemeChanger`, `Attacher`, `HoverPainter`,
+  `TextResetter`), so adding one never breaks existing implementations.
+- Built-in implementations use only exported API: a custom widget or
+  styler can do everything a built-in one does. Hooks that replace or
+  adjust a default (`DocView.Build`, `Highlighter.Style`,
+  `Checker.Ignore`) take the default's inputs and may fall back to it.
+- Look comes from the theme (`Theme`, `Tokens`, `Theme.Type`), never
+  from constants inside widgets, so restyling reaches everything.
+  Themes are values: copy, change, and set; never modify one in use.
+
+## Documentation
+
+This section is a merge gate: reviewers reject a branch whose public API is undocumented or whose use needs knowledge from outside its own docs. See "Documentation gate" at the top of PLAN.md for the full rule and the audit order.
+
+- Every package has a package comment: what it is for, what it
+  implements (with spec or reference versions), its main types, and a
+  short code sample.
+- Every exported identifier has a doc comment starting with its name
+  that says what it is, its units, what zero or nil means, the errors it
+  returns, whether it retains its arguments, and its concurrency rule
+  if that differs from the type's.
+- Each package has runnable `Example` functions for its main uses, with
+  `// Output:` where the output is deterministic (print strings with
+  thin or no-break spaces with `%q`).
+- The repository README lists every package with its status and keeps
+  usage sections current; PLAN.md records decisions, known gaps and
+  reviewer notes.
+- Test data records where it came from and its licence.
+
+## Testing
+
+- Test against a reference implementation where one exists (the C
+  library, a browser, the spec's test suite) and record how to
+  regenerate the expected data.
+- Fuzz every parser and decoder of untrusted input.
+- Default `go test ./...` is hermetic: no network, no services, no
+  installed tools required. Interop tests are gated by environment
+  variables and skip otherwise.
+- Check `GOOS=darwin`, `GOOS=windows`, linux/arm64 and `GOARCH=386` builds before
+  pushing; never use cgo.
+
+## Stability and experimental packages
+
+A gap in an API is acceptable; incorrect behaviour is not.
+
+- A package is **stable** when its behaviour has been checked against a
+  reference (a specification's test suite, another implementation, or
+  recorded vectors) and it has had a review pass. The README's testing
+  table says what it was checked against.
+- A package that is incomplete, or whose behaviour has not been checked
+  that way, is **experimental**. Its package doc carries a section
+
+      # Status
+
+      Experimental: <what is missing or unverified>.
+
+  and its README row says "experimental". Experimental packages may
+  change or be removed without the deprecation steps below, and other
+  packages here must not depend on one for anything they document as
+  working.
+- No experimental package is inside the v2 compatibility promise (Josh, 2026-12-11, radlib #33; the same rule as radlib-go). Experimental packages may change in any release; they graduate one at a time in a minor release by dropping their `Experimental:` line, and the release notes name them. Every other public package is stable: from v2.0.0 it changes only in compatible ways until v3. Commands (`apps/notes`, `examples/`) and `internal/` are not API.
+- What a package does not support is listed in its doc. Unsupported
+  input returns an error or is documented as skipped; it is never
+  silently handled wrongly.
+
+## Compatibility and deprecation
+
+From v2.0.0, callers' code must keep compiling and behaving the same
+for every stable package until v3:
+
+- Add rather than change. A new field, method, function or optional
+  interface is fine; a changed signature, a removed identifier or a new
+  meaning for an old one is not.
+- To replace an API, add the new one and mark the old one with a
+  paragraph `// Deprecated: use X instead.` in its doc comment. It
+  keeps working until v3 at least; the release notes mention the move.
+- Bug fixes may change behaviour that was wrong; note visible ones in
+  the release notes. Defaults that look different (a colour, a size) change only
+  when the change is the point, and are noted.
+- Zero values and nil options keep their meaning forever.

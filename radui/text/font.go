@@ -1,0 +1,163 @@
+package text
+
+import (
+	"fmt"
+	"os"
+	"sync"
+
+	fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radlib-go/v2/font/shape"
+)
+
+// Font is a parsed font file. It is immutable and safe to share between
+// faces, layouts and goroutines.
+type Font struct {
+	sf      *sfnt.Font
+	upem    float64
+	family  string
+	metrics sfnt.Metrics
+	script  scriptMetrics // superscript and subscript geometry
+
+	// Printable ASCII is most of what UI text shapes, so its glyphs,
+	// advances and kerning pairs are looked up once rather than through
+	// cmap, hmtx and GPOS coverage tables for every character.
+	ascii    [128]sfnt.GlyphID
+	asciiAdv [128]float64 // font units
+	kernOnce sync.Once
+	kernTab  []int16 // [(a-32)*95 + b-32] for printable a, b
+
+	shapeOnce sync.Once
+	shaper    *shape.Font // OpenType shaping plans, made on first use
+
+	col     *fontcolor.Font // colour glyphs, nil for a font without any
+	bitmaps bitmapCache     // decoded bitmap colour glyphs
+}
+
+// shapeFont returns the font's shaper.
+func (f *Font) shapeFont() *shape.Font {
+	f.shapeOnce.Do(func() { f.shaper = shape.NewFont(f.sf) })
+	return f.shaper
+}
+
+const asciiLo, asciiN = 32, 95
+
+// glyph maps r to a glyph.
+func (f *Font) glyph(r rune) sfnt.GlyphID {
+	if r >= 0 && r < 128 {
+		return f.ascii[r]
+	}
+	return f.sf.GlyphIndex(r)
+}
+
+// advance returns the advance of glyph id, which r maps to, in font units.
+func (f *Font) advance(r rune, id sfnt.GlyphID) float64 {
+	if r >= 0 && r < 128 && f.ascii[r] == id {
+		return f.asciiAdv[r]
+	}
+	a, _ := f.sf.GlyphAdvance(id)
+	return float64(a)
+}
+
+// kern returns the kerning between glyphs a and b, which ra and rb map
+// to, in font units.
+func (f *Font) kern(ra, rb rune, a, b sfnt.GlyphID) int {
+	if ra >= asciiLo && ra < asciiLo+asciiN && rb >= asciiLo && rb < asciiLo+asciiN &&
+		f.ascii[ra] == a && f.ascii[rb] == b {
+		f.kernOnce.Do(f.buildKern)
+		return int(f.kernTab[int(ra-asciiLo)*asciiN+int(rb-asciiLo)])
+	}
+	return f.sf.Kern(a, b)
+}
+
+func (f *Font) buildKern() {
+	t := make([]int16, asciiN*asciiN)
+	for i := 0; i < asciiN; i++ {
+		a := f.ascii[asciiLo+i]
+		if a == 0 {
+			continue
+		}
+		for j := 0; j < asciiN; j++ {
+			if b := f.ascii[asciiLo+j]; b != 0 {
+				t[i*asciiN+j] = int16(max(-32768, min(32767, f.sf.Kern(a, b))))
+			}
+		}
+	}
+	f.kernTab = t
+}
+
+// Parse parses a TrueType or OpenType font. For a collection it returns the
+// first font; use ParseCollection for the others. The font keeps b, which
+// must not be modified afterwards. It returns an error for data that is
+// not a TrueType or OpenType font.
+func Parse(b []byte) (*Font, error) {
+	sf, err := sfnt.Parse(b)
+	if err != nil {
+		return nil, err
+	}
+	return newFont(sf), nil
+}
+
+// ParseCollection parses font i of a collection (.ttc/.otc). A plain font
+// file is a collection of one. It returns an error for data that is not a
+// font or collection, or an i outside the collection. The font keeps b,
+// which must not be modified afterwards.
+func ParseCollection(b []byte, i int) (*Font, error) {
+	c, err := sfnt.ParseCollection(b)
+	if err != nil {
+		return nil, err
+	}
+	sf, err := c.Font(i)
+	if err != nil {
+		return nil, err
+	}
+	return newFont(sf), nil
+}
+
+// Open reads and parses font i of the file at path (0 for a plain font
+// file). It returns the file's read error, or a parse error that names the
+// path. The Font keeps the whole file in memory.
+func Open(path string, i int) (*Font, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := ParseCollection(b, i)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return f, nil
+}
+
+func newFont(sf *sfnt.Font) *Font {
+	upem := float64(sf.UnitsPerEm())
+	if upem <= 0 {
+		upem = 1000
+	}
+	fam := sf.Name(sfnt.NameTypographicFamily)
+	if fam == "" {
+		fam = sf.Name(sfnt.NameFamily)
+	}
+	f := &Font{sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
+	f.script = newScriptMetrics(sf.Table("OS/2"), upem)
+	if c := fontcolor.New(sf); c.HasBitmaps() {
+		f.col = c
+	} else if _, ok := c.HasCOLR(); ok {
+		f.col = c
+	}
+	for r := range f.ascii {
+		f.ascii[r] = sf.GlyphIndex(rune(r))
+		a, _ := sf.GlyphAdvance(f.ascii[r])
+		f.asciiAdv[r] = float64(a)
+	}
+	return f
+}
+
+// Sfnt returns the underlying font file.
+func (f *Font) Sfnt() *sfnt.Font { return f.sf }
+
+// Family returns the font's family name.
+func (f *Font) Family() string { return f.family }
+
+// Has reports whether the font maps r to a glyph.
+func (f *Font) Has(r rune) bool { return f.glyph(r) != 0 }

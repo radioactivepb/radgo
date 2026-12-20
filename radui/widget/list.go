@@ -1,0 +1,767 @@
+package widget
+
+import (
+	"math"
+	"sort"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// RowState describes a row for painting.
+type RowState struct {
+	// Selected and Hovered say whether the row is selected and under
+	// the pointer.
+	Selected bool
+	Hovered  bool
+	Cursor   bool // the keyboard cursor is on it and the list has focus
+}
+
+// List is a virtualized, scrolling list of equal-height rows: only the
+// rows on screen are painted or built, so it handles millions of rows.
+// Rows show Text(i) by default; set PaintRow to draw them yourself, or
+// Row to use widgets (built only for visible rows and recycled).
+//
+// Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift
+// extends a multiple selection, Ctrl (Command) + Space toggles a row and
+// Ctrl (Command) + A selects every row; Enter activates. Shift and Ctrl
+// selection need Multi.
+//
+// With Reorderable set, rows can be dragged to another place (all the
+// selected rows when a selected row is dragged), or moved with Alt+Up
+// and Alt+Down. The list does not own the data: it calls OnMove, the
+// application moves its rows (MoveRows does it for a slice), and the
+// list selects the rows at their new place.
+//
+// In a right-to-left layout (Base.Direction) the scroll bar is at the
+// left and the default rows align their text to the right; Row widgets
+// mirror themselves (a Row of them starts at the right), and a PaintRow
+// callback can ask Painter.Direction.
+//
+// Make one with NewList; the zero List is not usable.
+type List struct {
+	Base
+	s     scrollState
+	count int
+	// RowHeight is each row's height; 0 uses the theme's control height.
+	RowHeight float64
+	// Text returns row i's label for the default painter; nil leaves
+	// the rows blank.
+	Text func(i int) string
+	// PaintRow, if set, draws row i inside r (list content coordinates).
+	PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
+	// Row, if set, returns the widget for row i. reuse is a widget made
+	// earlier for another row (or nil): update and return it to recycle.
+	// The row that holds the keyboard focus is never passed as reuse.
+	Row func(i int, reuse Widget) Widget
+	// Multi allows selecting several rows.
+	Multi bool
+	// OnSelect is called when the selection changes; OnActivate on a
+	// double click or Enter.
+	OnSelect   func()
+	OnActivate func(i int)
+	// Reorderable lets the user move rows; see OnMove.
+	Reorderable bool
+	// OnMove is called when the user moves rows: rows are the indices
+	// moved, in order, and to is the gap they go to, from 0 (before the
+	// first row) to Count() (after the last), in indices from before
+	// the move. Apply it with MoveRows.
+	OnMove func(rows []int, to int)
+
+	// Unexported hooks for wrappers such as ListOf, called before the
+	// exported callbacks so those stay free for the application.
+	activateHook func(i int) bool          // reports whether it handled it
+	moveHook     func(rows []int, to int)  // the wrapper reorders its data
+	movedHook    func(rows []int, to int)  // runs after the selection follows the move
+	accessHook   func(i int, n *a11y.Node) // adds to row i's accessible node
+	leftPickOnly bool                      // only a left press picks (the wrapper runs a row on select)
+
+	selected  map[int]bool
+	cursor    int
+	anchor    int
+	hoverRow  int
+	rows      map[int]Widget // visible row widgets
+	spare     []Widget
+	textCache map[int]*text.Layout
+	cacheRTL  bool       // the direction textCache was laid out for
+	cacheFace *text.Face // the face textCache was laid out with (#219)
+	table     *Table     // the table whose rows these are, if any
+
+	// dragging rows to reorder them
+	pressRow  int     // row pressed, or -1
+	pressY    float64 // where, in content coordinates
+	pressMods window.Mods
+	dragging  bool
+	dragGap   int // the gap the rows would go to
+	dragPos   gfx.Point
+	stopAuto  func()
+}
+
+// NewList returns a list of n rows labeled by label.
+func NewList(n int, label func(i int) string) *List {
+	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1}
+	l.s.owner = &l.Base
+	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
+	l.s.v = true
+	l.s.onScroll = l.syncRows
+	l.SetFocusable(true)
+	l.SetClip(true)
+	return l
+}
+
+// Count returns the number of rows set by NewList or SetCount.
+func (l *List) Count() int { return l.count }
+
+// SetCount changes the number of rows (the model changed). Selections
+// past the end are dropped, without calling OnSelect, and visible rows
+// rebuilt. A change of the count ends a reorder drag without moving
+// anything, since the rows it was moving may be gone.
+func (l *List) SetCount(n int) {
+	if n = max(0, n); n != l.count {
+		// The pressed row named a row of the old model (#200).
+		l.finishDrag(false)
+		l.pressRow = -1
+	}
+	l.count = n
+	for i := range l.selected {
+		if i >= l.count {
+			delete(l.selected, i)
+		}
+	}
+	l.cursor = min(l.cursor, max(0, l.count-1))
+	l.anchor = min(l.anchor, max(0, l.count-1))
+	// Keep the scroll content in step so ScrollToRow before the next
+	// layout reveals against the new height (Arrange sets it again).
+	// After a shrink the offset may sit past the new maximum until then;
+	// Arrange re-clamps it, and every setOffset clamps too.
+	l.s.content.H = float64(l.count) * l.rowH()
+	l.Refresh()
+}
+
+// Refresh redraws rows and rebuilds row widgets after the data changed.
+func (l *List) Refresh() {
+	l.textCache = nil
+	for i, w := range l.rows {
+		delete(l.rows, i)
+		l.spare = append(l.spare, w)
+	}
+	l.Relayout()
+	l.Invalidate()
+}
+
+func (l *List) rowH() float64 {
+	if l.RowHeight > 0 {
+		return l.RowHeight
+	}
+	if t := l.Theme(); t != nil {
+		return t.ControlHeight - 2
+	}
+	return 28
+}
+
+// Selected returns the selected rows in order.
+func (l *List) Selected() []int {
+	out := make([]int, 0, len(l.selected))
+	for i := range l.selected {
+		out = append(out, i)
+	}
+	sort.Ints(out)
+	return out
+}
+
+// SelectedIndex returns the first selected row, or -1.
+func (l *List) SelectedIndex() int {
+	s := l.Selected()
+	if len(s) == 0 {
+		return -1
+	}
+	return s[0]
+}
+
+// IsSelected reports whether row i is selected.
+func (l *List) IsSelected(i int) bool { return l.selected[i] }
+
+// Select selects only row i and moves the cursor there, scrolling it
+// into view, without calling OnSelect. An i outside the rows (-1, say)
+// clears the selection.
+func (l *List) Select(i int) {
+	clear(l.selected)
+	if i >= 0 && i < l.count {
+		l.selected[i] = true
+		l.cursor, l.anchor = i, i
+		l.ScrollToRow(i)
+	}
+	l.Invalidate()
+}
+
+// ScrollToRow scrolls the least distance that shows row i completely, and stops any
+// scroll animation in progress. It does not select the row. A row
+// taller than the list shows its top. The offset is clamped to the
+// content.
+func (l *List) ScrollToRow(i int) {
+	h := l.rowH()
+	l.s.reveal(gfx.Rect{Y: float64(i) * h, W: 1, H: h})
+	l.syncRows()
+}
+
+// Measure returns the size the List wants within c (Widget).
+func (l *List) Measure(c Constraints) Size {
+	return c.Clamp(Size{max(c.MinW, 200), min(max(c.MinH, 8*l.rowH()), c.MaxH)})
+}
+
+// Arrange places the List's children in its bounds (Widget).
+func (l *List) Arrange() {
+	if l.rect.W != l.s.view.W {
+		l.textCache = nil // truncation depends on the width
+	}
+	l.s.view = l.Size()
+	l.s.content = Size{l.rect.W, float64(l.count) * l.rowH()}
+	l.s.clampNow()
+	l.syncRows()
+}
+
+// ChildOffset returns the offset, in logical pixels, that moves the row
+// widgets with the scroll position (Widget).
+func (l *List) ChildOffset() gfx.Point { return gfx.Point{X: 0, Y: -l.s.off.Y} }
+
+// visible returns the range of rows on screen.
+func (l *List) visible() (first, last int) {
+	h := l.rowH()
+	first = max(0, int(l.s.off.Y/h))
+	last = min(l.count, int(math.Ceil((l.s.off.Y+l.rect.H)/h)))
+	return
+}
+
+// takeSpare returns a spare row widget for Row to rebind, or nil. It
+// never returns the row that holds the keyboard focus (a row that just
+// left the visible range in this pass, not yet detached): rebinding it
+// would leave the focus, and the composition of an input method, on a
+// field that now shows another row (#62 review 6157 S2). That row stays
+// spare, so it is detached like any row that leaves; the Root then
+// moves the focus to the list (or clears it when the list can't take it)
+// and ends the composition, and its commit goes to the row the field was
+// bound to.
+func (l *List) takeSpare() Widget {
+	for k := len(l.spare) - 1; k >= 0; k-- {
+		w := l.spare[k]
+		if l.root.focusWithin(w) {
+			continue
+		}
+		l.spare = append(l.spare[:k], l.spare[k+1:]...)
+		return w
+	}
+	return nil
+}
+
+// syncRows builds, recycles and places row widgets for the visible rows.
+func (l *List) syncRows() {
+	if l.Row == nil {
+		return
+	}
+	// A row dropped while its field is composing queues a commit (see
+	// Root.endComposition). Outside an event or layout pass it is
+	// delivered when this call returns, before a later call can bind
+	// the spare field to another row.
+	r := l.root
+	r.hold()
+	defer r.release()
+	first, last := l.visible()
+	focusRow := -1 // the row that holds the focus and scrolls out
+	for i, w := range l.rows {
+		if i < first || i >= last {
+			if r != nil && r.focusWithin(w) {
+				focusRow = i
+			}
+			delete(l.rows, i)
+			l.spare = append(l.spare, w)
+		}
+	}
+	h := l.rowH()
+	kids := make([]Widget, 0, last-first)
+	for i := first; i < last; i++ {
+		w, ok := l.rows[i]
+		if !ok {
+			w = l.Row(i, l.takeSpare())
+			l.rows[i] = w
+		}
+		kids = append(kids, w)
+	}
+	// The row that holds the focus has scrolled out of view (takeSpare
+	// kept it unbound): the list takes the focus, so its arrow keys
+	// keep working, and its cursor goes to that row. The composition is
+	// committed into the row's field first (setFocus queues it). The
+	// outer widget takes it (a Tree embeds the List), and no ancestor
+	// scrolls: the user scrolled the list, not them.
+	if me := l.self; focusRow >= 0 && me != nil && canFocus(me, r) {
+		l.cursor, l.anchor = focusRow, focusRow
+		r.setFocusReveal(me, false)
+	}
+	changed := len(kids) != len(l.children)
+	for k := 0; !changed && k < len(kids); k++ {
+		changed = kids[k] != l.children[k]
+	}
+	if changed {
+		// Swap children without a relayout of the whole tree: only the
+		// list's own rows change.
+		for _, c := range l.children {
+			if !containsWidget(kids, c) {
+				l.detachChild(c)
+			}
+		}
+		old := l.children
+		l.children = kids
+		l.accessChanged()
+		for _, c := range kids {
+			if !containsWidget(old, c) {
+				l.attachChild(c)
+			}
+		}
+	}
+	for i := first; i < last; i++ {
+		w := l.rows[i]
+		w.WidgetBase().SetRect(gfx.Rect{Y: float64(i) * h, W: l.rect.W, H: h})
+		arrangeTree(w)
+	}
+}
+
+func (l *List) rowAt(p gfx.Point) int {
+	i := int((p.Y + l.s.off.Y) / l.rowH())
+	if p.Y < 0 || i < 0 || i >= l.count {
+		return -1
+	}
+	return i
+}
+
+// Paint draws the List (Widget).
+func (l *List) Paint(p *Painter) {
+	t := p.Theme
+	focused := l.focused && l.Root().WindowFocused()
+	p.FillRound(l.Bounds(), t.Radius, t.Field)
+	p.Save()
+	p.Clip(l.Bounds().Inset(1))
+	defer p.Restore()
+	first, last := l.visible()
+	h := l.rowH()
+	face := t.Body()
+	for i := first; i < last; i++ {
+		r := gfx.Rect{X: 0, Y: float64(i)*h - l.s.off.Y, W: l.rect.W, H: h}
+		st := RowState{Selected: l.selected[i], Hovered: i == l.hoverRow, Cursor: focused && i == l.cursor}
+		row := r.Inset(1)
+		switch {
+		case st.Selected && l.dragging:
+			p.FillRound(row, 3, Mix(t.Selection, t.Field, 0.65))
+		case st.Selected && focused:
+			p.FillRound(row, 3, t.Selection)
+		case st.Selected:
+			p.FillRound(row, 3, Mix(t.Selection, t.Field, 0.45))
+		case st.Hovered:
+			p.FillRound(row, 3, t.Hover)
+		}
+		if st.Cursor && l.Multi {
+			p.StrokeRound(row, 3, 1, t.Accent.WithAlpha(150))
+		}
+		if l.PaintRow != nil {
+			p.Save()
+			p.Translate(0, -l.s.off.Y)
+			l.PaintRow(p, i, gfx.Rect{Y: float64(i) * h, W: l.rect.W, H: h}, st)
+			p.Restore()
+			continue
+		}
+		if l.Row == nil && l.Text != nil {
+			lay := l.layoutRow(face, i)
+			col := t.Text
+			if st.Selected {
+				col = t.SelectionText
+			}
+			p.DrawLayout(lay, t.Padding, r.Y+(h-lay.Height)/2, col)
+		}
+	}
+}
+
+func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
+	// A theme change (font, size) gives a new face: drop the layouts
+	// made with the old one (#219).
+	if rtl := l.rtl(); l.textCache == nil || len(l.textCache) > 512 || rtl != l.cacheRTL || face != l.cacheFace {
+		l.textCache, l.cacheRTL, l.cacheFace = map[int]*text.Layout{}, rtl, face
+	}
+	if lay := l.textCache[i]; lay != nil {
+		return lay
+	}
+	lay := face.Layout(l.Text(i), text.Options{MaxWidth: max(1, l.rect.W-2*l.Theme().Padding), Truncate: true, Align: l.visualAlign(text.AlignStart)})
+	l.textCache[i] = lay
+	return lay
+}
+
+// PaintOver draws over the List's children (OverPainter).
+func (l *List) PaintOver(p *Painter) {
+	if l.dragging {
+		t := p.Theme
+		y := float64(l.dragGap)*l.rowH() - l.s.off.Y
+		y = clamp(y, 1, l.rect.H-1)
+		p.Fill(gfx.Rect{X: 4, Y: y - 1, W: l.rect.W - 8, H: 2}, t.Accent)
+		dot := 5.0 // at the start of the line
+		if l.rtl() {
+			dot = l.rect.W - 5
+		}
+		p.FillCircle(dot, y, 3, t.Accent)
+	}
+	l.s.paintBars(p)
+	p.StrokeRound(l.Bounds(), p.Theme.Radius, 1, p.Theme.Border)
+}
+
+// Overflows reports that the List draws outside its rectangle (Overflower).
+func (l *List) Overflows() bool { return false }
+
+// Intercepts reports whether the List takes a press at p from its children (Interceptor).
+func (l *List) Intercepts(p gfx.Point) bool { return l.s.barAt(p) != 0 || l.s.dragBar != 0 }
+
+func (l *List) notify() {
+	l.Invalidate()
+	if l.OnSelect != nil {
+		l.OnSelect()
+	}
+}
+
+// pick applies a click or key move to row i.
+func (l *List) pick(i int, mods window.Mods, toggle bool) {
+	if i < 0 || i >= l.count {
+		return
+	}
+	switch {
+	case l.Multi && mods.Has(window.ModShift):
+		clear(l.selected)
+		a, b := min(l.anchor, i), max(l.anchor, i)
+		b = min(b, l.count-1)
+		for k := a; k <= b; k++ {
+			l.selected[k] = true
+		}
+	case l.Multi && toggle:
+		if l.selected[i] {
+			delete(l.selected, i)
+		} else {
+			l.selected[i] = true
+		}
+		l.anchor = i
+	default:
+		clear(l.selected)
+		l.selected[i] = true
+		l.anchor = i
+	}
+	l.cursor = i
+	l.ScrollToRow(i)
+	l.notify()
+}
+
+// Event handles an input event for the List and reports whether it used it (Widget).
+func (l *List) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		if l.s.event(e) {
+			return true
+		}
+		switch e.Kind {
+		case PointerMove, PointerEnter:
+			if l.pressed && l.pressRow >= 0 {
+				l.dragTo(e.Pos)
+				return true
+			}
+			if i := l.rowAt(e.Pos); i != l.hoverRow {
+				l.hoverRow = i
+				l.Invalidate()
+			}
+		case PointerLeave:
+			l.hoverRow = -1
+			l.Invalidate()
+		case PointerDown:
+			i := l.rowAt(e.Pos)
+			if i < 0 {
+				// A right press goes on to the Root, which opens
+				// Base.ContextMenu (#289).
+				return e.Button != window.ButtonRight
+			}
+			l.pressRow, l.pressY, l.pressMods = -1, e.Pos.Y+l.s.off.Y, e.Mods
+			if e.Button == window.ButtonLeft && l.Reorderable {
+				l.pressRow = i
+			}
+			// A press on a row of a multiple selection may start a drag
+			// of all of them, so it picks only on release.
+			deferPick := l.Reorderable && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
+			// Another button picks an unselected row, for its context
+			// menu, unless picking a row runs it.
+			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
+				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
+			}
+			if e.Clicks == 2 && e.Button == window.ButtonLeft {
+				l.activate(i)
+			}
+			// Picked above, a right press goes on to the Root, which
+			// opens Base.ContextMenu on the List or a widget around it
+			// (a Table, a Tree) (#289).
+			return e.Button != window.ButtonRight
+		case PointerUp:
+			if l.dragging {
+				l.finishDrag(true)
+			} else if l.pressRow >= 0 && l.selected[l.pressRow] && len(l.selected) > 1 && l.pressMods&(window.ModShift|ModCommand) == 0 {
+				l.pick(l.pressRow, 0, false)
+			}
+			l.pressRow = -1
+			return true
+		case PointerCancel:
+			l.finishDrag(false)
+			l.pressRow = -1
+		}
+	case *KeyEvent:
+		if !e.Pressed || l.count == 0 {
+			return false
+		}
+		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		if l.dragging && e.Key == window.KeyEscape {
+			l.finishDrag(false)
+			return true
+		}
+		if l.Reorderable && m == window.ModAlt && (e.Key == window.KeyUp || e.Key == window.KeyDown) {
+			l.moveSelection(e.Key == window.KeyDown)
+			return true
+		}
+		if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
+			return false // next or previous tab (Tabs)
+		}
+		page := max(1, int(l.rect.H/l.rowH())-1)
+		next := -1
+		switch e.Key {
+		case window.KeyDown:
+			next = l.cursor + 1
+		case window.KeyUp:
+			next = l.cursor - 1
+		case window.KeyPageDown:
+			next = l.cursor + page
+		case window.KeyPageUp:
+			next = l.cursor - page
+		case window.KeyHome:
+			next = 0
+		case window.KeyEnd:
+			next = l.count - 1
+		case window.KeySpace:
+			if l.Multi && m.Has(ModCommand) {
+				l.pick(l.cursor, 0, true)
+				return true
+			}
+			return false
+		case window.KeyA:
+			if l.Multi && m == ModCommand {
+				for k := 0; k < l.count; k++ {
+					l.selected[k] = true
+				}
+				l.notify()
+				return true
+			}
+			return false
+		case window.KeyEnter, window.KeyKPEnter:
+			if l.cursor < l.count && l.activate(l.cursor) {
+				return true
+			}
+			return false
+		default:
+			return false
+		}
+		next = max(0, min(next, l.count-1))
+		if m.Has(ModCommand) && l.Multi {
+			l.cursor = next // move the cursor without selecting
+			l.ScrollToRow(next)
+			l.Invalidate()
+			return true
+		}
+		l.pick(next, m, false)
+		return true
+	case *FocusEvent:
+		l.Invalidate()
+	}
+	return false
+}
+
+// moved returns the rows a drag or Alt+arrow moves: the selection when
+// it holds row i, else row i alone.
+func (l *List) moved(i int) []int {
+	if l.selected[i] {
+		return l.Selected()
+	}
+	return []int{i}
+}
+
+// dragTo follows the pointer during a reorder drag.
+func (l *List) dragTo(pos gfx.Point) {
+	if !l.dragging {
+		if math.Abs(pos.Y+l.s.off.Y-l.pressY) < 5 {
+			return
+		}
+		l.dragging = true
+		if !l.selected[l.pressRow] {
+			l.pick(l.pressRow, 0, false)
+		}
+	}
+	l.dragPos = pos
+	h := l.rowH()
+	gap := int(math.Round((pos.Y + l.s.off.Y) / h))
+	gap = max(0, min(gap, l.count))
+	if gap != l.dragGap {
+		l.dragGap = gap
+	}
+	l.Invalidate()
+	// Scroll when the pointer is near or past the top or bottom edge.
+	edge := h
+	if (pos.Y < edge || pos.Y > l.rect.H-edge) && l.stopAuto == nil && l.Root() != nil {
+		last := time.Time{}
+		l.stopAuto = l.Root().Animate(func(now time.Time) bool {
+			if !l.dragging {
+				l.stopAuto = nil
+				return false
+			}
+			dt := 0.016
+			if !last.IsZero() {
+				dt = min(now.Sub(last).Seconds(), 0.1)
+			}
+			last = now
+			p := l.dragPos
+			var v float64
+			switch {
+			case p.Y < edge:
+				v = -(edge - p.Y) * 12
+			case p.Y > l.rect.H-edge:
+				v = (p.Y - (l.rect.H - edge)) * 12
+			default:
+				l.stopAuto = nil
+				return false
+			}
+			l.s.setOffset(gfx.Point{X: l.s.off.X, Y: l.s.off.Y + v*dt})
+			l.syncRows()
+			gap := int(math.Round((p.Y + l.s.off.Y) / h))
+			l.dragGap = max(0, min(gap, l.count))
+			l.Invalidate()
+			return true
+		})
+	}
+}
+
+// finishDrag ends a reorder drag, moving the rows if apply is set and
+// the gap is outside the dragged block.
+func (l *List) finishDrag(apply bool) {
+	if !l.dragging {
+		return
+	}
+	l.dragging = false
+	if l.stopAuto != nil {
+		l.stopAuto()
+		l.stopAuto = nil
+	}
+	l.Invalidate()
+	if apply && l.pressRow >= 0 {
+		l.move(l.moved(l.pressRow), l.dragGap)
+	}
+}
+
+// moveSelection moves the selected rows (or the cursor row) up or down
+// by one.
+func (l *List) moveSelection(down bool) {
+	rows := l.moved(l.cursor)
+	if len(rows) == 0 {
+		return
+	}
+	to := rows[0] - 1
+	if down {
+		to = rows[len(rows)-1] + 2
+	}
+	if to < 0 || to > l.count {
+		return
+	}
+	l.move(rows, to)
+}
+
+// activate calls the activate hook and OnActivate for row i and
+// reports whether either handled it.
+func (l *List) activate(i int) bool {
+	handled := false
+	if l.activateHook != nil {
+		handled = l.activateHook(i)
+	}
+	if l.OnActivate != nil {
+		l.OnActivate(i)
+		handled = true
+	}
+	return handled
+}
+
+// move reports a move to the application and selects the rows at their
+// new place.
+func (l *List) move(rows []int, to int) {
+	if len(rows) == 0 {
+		return
+	}
+	// A gap inside or at the edges of a contiguous block moves nothing.
+	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {
+		return
+	}
+	if l.moveHook != nil {
+		l.moveHook(rows, to)
+	}
+	if l.OnMove != nil {
+		l.OnMove(rows, to)
+	}
+	before := 0
+	for _, r := range rows {
+		if r < to {
+			before++
+		}
+	}
+	start := to - before
+	clear(l.selected)
+	for k := range rows {
+		l.selected[start+k] = true
+	}
+	l.cursor, l.anchor = start, start
+	l.ScrollToRow(start)
+	if l.movedHook != nil {
+		l.movedHook(rows, to)
+	}
+	l.Refresh()
+	l.notify()
+}
+
+// MoveRows applies a List move to s: the elements at rows (sorted,
+// distinct indices) go, in order, to the gap before the element that
+// was at index to (len(s) for the end). It reorders s in place and
+// returns it.
+//
+//	list.OnMove = func(rows []int, to int) { widget.MoveRows(items, rows, to) }
+func MoveRows[T any](s []T, rows []int, to int) []T {
+	if len(rows) == 0 {
+		return s
+	}
+	in := make(map[int]bool, len(rows))
+	moved := make([]T, 0, len(rows))
+	for _, r := range rows {
+		if r >= 0 && r < len(s) && !in[r] {
+			in[r] = true
+			moved = append(moved, s[r])
+		}
+	}
+	rest := make([]T, 0, len(s)-len(moved))
+	at := 0
+	for i, v := range s {
+		if i == to {
+			at = len(rest)
+		}
+		if !in[i] {
+			rest = append(rest, v)
+		}
+	}
+	if to >= len(s) {
+		at = len(rest)
+	}
+	n := copy(s, rest[:at])
+	n += copy(s[n:], moved)
+	copy(s[n:], rest[at:])
+	return s
+}

@@ -1,0 +1,420 @@
+package widget
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// SpinBox is a number field with step buttons. Type a number and press
+// Enter (or leave the field), click the arrows (hold to repeat), or use
+// Up/Down and Page Up/Down; the scroll wheel steps it while focused.
+// Text that is not a number goes back to the value. Make one with
+// NewSpinBox; the zero SpinBox has no field.
+//
+// By default the number is shown with ASCII digits and a point
+// ("1234.5"), and typed text may use a point or a comma as the decimal
+// separator. Set LocaleFormat to show and read it in the locale's
+// digits, separators and sign placement instead.
+type SpinBox struct {
+	Base
+	// Min and Max bound the value; Step is the arrows' step.
+	Min, Max float64
+	Step     float64 // 0 means 1
+	// Decimals is how many digits after the point it shows; values are
+	// rounded to it. NewSpinBox rounds its value with Decimals at 0, so
+	// set Decimals and then call SetValue to keep a fraction. Values
+	// round to at most 15 decimal places; a Decimals above 15 still shows
+	// that many digits but rounds as if it were 15.
+	Decimals int
+	// LocaleFormat shows the value the way the locale writes numbers
+	// (digits, decimal and grouping separators, minus sign and its
+	// placement, from intl/number) and reads typed text the same way.
+	// Plain ASCII input such as "1234.5" or "-3,5" is still accepted,
+	// except where it is also a valid grouped number: in a locale that
+	// groups with "." (de), "1.234" is read as 1234, not 1.234. Without
+	// a Root the locale comes from LC_ALL, LC_NUMERIC or LANG. The zero
+	// value keeps the ASCII display.
+	LocaleFormat bool
+	// Locale is the BCP 47 tag LocaleFormat uses (for example "de-DE" or
+	// "ar-EG"). Empty means the Root's locale; an invalid tag is ignored.
+	Locale string
+	// OnChange, if set, is called when the user changes the value.
+	OnChange func(v float64)
+
+	field   *TextField
+	value   float64
+	press   int // +1 or -1 while an arrow is held
+	hot     int // arrow under the pointer
+	repeat  func()
+	invalid bool
+	nf      *spinFmt
+}
+
+const spinButtons = 22 // width of the arrow column
+
+// NewSpinBox returns a spin box over [lo, hi] showing v.
+func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox {
+	s := &SpinBox{Min: lo, Max: hi, Step: step, OnChange: onChange}
+	s.field = NewTextField("")
+	s.field.spin = s
+	s.field.rightPad = spinButtons
+	s.field.keyHook = s.key
+	s.field.OnSubmit = func(string) { s.commit() }
+	s.field.focusHook = func(f bool) {
+		if !f {
+			s.commit()
+		}
+	}
+	s.Add(s.field)
+	s.value = s.clampValue(v)
+	s.show()
+	return s
+}
+
+// Value returns the value.
+func (s *SpinBox) Value() float64 { return s.value }
+
+// SetValue sets the value without calling OnChange.
+func (s *SpinBox) SetValue(v float64) {
+	s.value = s.clampValue(v)
+	s.show()
+}
+
+// Field returns the text field inside, for its label or tooltip.
+func (s *SpinBox) Field() *TextField { return s.field }
+
+func (s *SpinBox) step() float64 {
+	if s.Step > 0 {
+		return s.Step
+	}
+	return 1
+}
+
+func (s *SpinBox) clampValue(v float64) float64 {
+	if math.IsNaN(v) {
+		v = s.Min
+	}
+	lo, hi := min(s.Min, s.Max), max(s.Min, s.Max)
+	v = clamp(v, lo, hi)
+	// Round to Decimals places only where v*10^Decimals is finite: past
+	// that v has no fractional digits left to round. Decimals past 15
+	// add no float64 digits, so they are capped there (#220).
+	p := math.Pow(10, float64(min(max(0, s.Decimals), 15)))
+	if r := math.Round(v*p) / p; !math.IsInf(r, 0) && !math.IsNaN(r) {
+		v = clamp(r, lo, hi)
+	}
+	return v
+}
+
+func (s *SpinBox) format(v float64) string {
+	if s.LocaleFormat {
+		if f := s.localeFmt(); f != nil {
+			return f.format(v)
+		}
+	}
+	return strconv.FormatFloat(v, 'f', max(0, s.Decimals), 64)
+}
+
+func (s *SpinBox) show() {
+	s.invalid = false
+	if t := s.format(s.value); s.field.Text() != t {
+		s.field.ed.setText(t)
+	}
+	s.Invalidate()
+	s.field.accessChanged() // the field's node holds the value
+}
+
+func (s *SpinBox) change(v float64) {
+	v = s.clampValue(v)
+	changed := v != s.value
+	s.value = v
+	s.show()
+	if changed && s.OnChange != nil {
+		s.OnChange(v)
+	}
+}
+
+// commit parses what was typed; text that is not a number goes back to
+// the value.
+func (s *SpinBox) commit() {
+	if s.LocaleFormat {
+		if f := s.localeFmt(); f != nil {
+			if v, ok := f.parse(s.field.Text()); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
+				s.change(v)
+				return
+			}
+		}
+	}
+	t := strings.TrimSpace(strings.ReplaceAll(s.field.Text(), ",", "."))
+	v, err := strconv.ParseFloat(t, 64)
+	if err != nil || math.IsInf(v, 0) || math.IsNaN(v) { // ParseFloat takes "nan" (#198)
+		s.show()
+		return
+	}
+	s.change(v)
+}
+
+// ThemeChanged follows a change of the Root's locale (Widget).
+func (s *SpinBox) ThemeChanged() {
+	if s.LocaleFormat && s.field != nil {
+		old := s.nf
+		if f := s.localeFmt(); f != old && (old == nil || s.field.Text() == old.format(s.value)) {
+			s.show()
+		}
+	}
+}
+
+func (s *SpinBox) stepBy(n float64) {
+	s.commit()
+	s.change(s.value + n*s.step())
+	s.field.Select(0, len(s.field.Text()))
+}
+
+func (s *SpinBox) key(e *KeyEvent) bool {
+	if !e.Pressed || commandMods(e) {
+		return false
+	}
+	switch e.Key {
+	case window.KeyUp:
+		s.stepBy(1)
+	case window.KeyDown:
+		s.stepBy(-1)
+	case window.KeyPageUp:
+		s.stepBy(10)
+	case window.KeyPageDown:
+		s.stepBy(-10)
+	default:
+		return false
+	}
+	return true
+}
+
+// Measure returns the size the SpinBox wants within c (Widget).
+func (s *SpinBox) Measure(c Constraints) Size {
+	f := MeasureChild(s.field, c.Loosen())
+	return c.Clamp(Size{max(c.MinW, 110), f.H})
+}
+
+// Arrange places the SpinBox's children in its bounds (Widget).
+func (s *SpinBox) Arrange() { s.field.SetRect(s.Bounds()) }
+
+// arrows returns the up and down button rectangles.
+func (s *SpinBox) arrows() (up, down gfx.Rect) {
+	x := s.rect.W - spinButtons
+	if s.rtl() {
+		x = 0 // at the end, the left
+	}
+	h := s.rect.H / 2
+	return gfx.Rect{X: x, Y: 0, W: spinButtons, H: h}, gfx.Rect{X: x, Y: h, W: spinButtons, H: s.rect.H - h}
+}
+
+func (s *SpinBox) arrowAt(p gfx.Point) int {
+	up, down := s.arrows()
+	switch {
+	case contains(up, p):
+		return 1
+	case contains(down, p):
+		return -1
+	}
+	return 0
+}
+
+// Intercepts takes pointer events over the arrows from the field.
+func (s *SpinBox) Intercepts(p gfx.Point) bool { return s.press != 0 || s.arrowAt(p) != 0 }
+
+// PaintOver draws over the SpinBox's children (OverPainter).
+func (s *SpinBox) PaintOver(p *Painter) {
+	t := p.Theme
+	up, down := s.arrows()
+	dis := s.Disabled()
+	for _, a := range []struct {
+		r   gfx.Rect
+		dir int
+		n   int
+	}{{up, 3, 1}, {down, 1, -1}} {
+		r := a.r.Inset(2)
+		switch {
+		case dis:
+		case s.press == a.n:
+			p.FillRound(r, 3, t.ControlPress)
+		case s.hot == a.n:
+			p.FillRound(r, 3, t.ControlHover)
+		}
+		c := t.TextMuted
+		if dis || (a.n > 0 && s.value >= max(s.Min, s.Max)) || (a.n < 0 && s.value <= min(s.Min, s.Max)) {
+			c = t.TextDisabled
+		}
+		p.Chevron(r.X+r.W/2, r.Y+r.H/2, 8, a.dir, 1.5, c)
+	}
+	sep := up.X
+	if s.rtl() {
+		sep = up.X + up.W - 1
+	}
+	p.Fill(gfx.Rect{X: sep, Y: 5, W: 1, H: s.rect.H - 10}, t.Border)
+}
+
+func (s *SpinBox) stopRepeat() {
+	if s.repeat != nil {
+		s.repeat()
+		s.repeat = nil
+	}
+}
+
+func (s *SpinBox) startRepeat(delay time.Duration) {
+	r := s.Root()
+	if r == nil {
+		return
+	}
+	s.repeat = r.After(delay, func() {
+		if s.press == 0 {
+			return
+		}
+		s.stepBy(float64(s.press))
+		if s.press != 0 { // OnChange may have hidden or disabled it (#201)
+			s.startRepeat(60 * time.Millisecond)
+		}
+	})
+}
+
+// Event handles an input event for the SpinBox and reports whether it used it (Widget).
+func (s *SpinBox) Event(e Event) bool {
+	pe, ok := e.(*PointerEvent)
+	if !ok {
+		return false
+	}
+	switch pe.Kind {
+	case PointerMove, PointerEnter:
+		if a := s.arrowAt(pe.Pos); a != s.hot {
+			s.hot = a
+			s.Invalidate()
+		}
+		return s.press != 0
+	case PointerLeave:
+		if s.hot != 0 {
+			s.hot = 0
+			s.Invalidate()
+		}
+	case PointerDown:
+		a := s.arrowAt(pe.Pos)
+		if a == 0 || pe.Button != window.ButtonLeft {
+			return false
+		}
+		s.field.Focus()
+		s.press = a
+		s.stepBy(float64(a))
+		s.startRepeat(400 * time.Millisecond)
+		return true
+	case PointerUp, PointerCancel:
+		// PointerCancel: the capture ended without a release (hidden,
+		// disabled or removed); the repeat must stop (#201, #202).
+		if s.press != 0 {
+			s.press = 0
+			s.stopRepeat()
+			s.Invalidate()
+			return true
+		}
+	case PointerScroll:
+		if s.field.Focused() && pe.Scroll.Y != 0 {
+			if pe.Scroll.Y < 0 {
+				s.stepBy(1)
+			} else {
+				s.stepBy(-1)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// Spinner is a small spinning arc that says work is in progress. The
+// zero Spinner is usable but stopped, and draws nothing until
+// SetRunning(true); NewSpinner returns a running one.
+type Spinner struct {
+	Base
+	Size float64 // diameter in logical pixels; 0 means 20
+	// running says whether it spins (SetRunning); a stopped spinner
+	// draws nothing.
+	running bool
+	phase   float64
+	stop    func()
+}
+
+// NewSpinner returns a running spinner.
+func NewSpinner() *Spinner { return &Spinner{running: true} }
+
+// SetRunning starts or stops it.
+func (s *Spinner) SetRunning(on bool) {
+	if on != s.running {
+		s.running = on
+		s.Invalidate()
+		s.animate()
+	}
+}
+
+// Running reports whether it spins.
+func (s *Spinner) Running() bool { return s.running }
+
+// Attached starts the animation if the spinner is running.
+func (s *Spinner) Attached() { s.animate() }
+
+func (s *Spinner) animate() {
+	r := s.Root()
+	if !s.running || r == nil || s.stop != nil {
+		if !s.running && s.stop != nil {
+			s.stop()
+			s.stop = nil
+		}
+		return
+	}
+	var last float64
+	s.stop = r.Animate(func(now time.Time) bool {
+		if s.Root() != r || !s.running || s.Hidden() {
+			s.stop = nil
+			return false
+		}
+		t := float64(now.UnixNano()) / 1e9
+		if last != 0 {
+			s.phase = math.Mod(s.phase+(t-last)*1.2, 1)
+		}
+		last = t
+		s.Invalidate()
+		return true
+	})
+}
+
+func (s *Spinner) diameter() float64 {
+	if s.Size > 0 {
+		return s.Size
+	}
+	return 20
+}
+
+// Measure returns the size the Spinner wants within c (Widget).
+func (s *Spinner) Measure(c Constraints) Size {
+	d := s.diameter()
+	return c.Clamp(Size{d, d})
+}
+
+// Paint draws the Spinner (Widget).
+func (s *Spinner) Paint(p *Painter) {
+	if !s.running {
+		return
+	}
+	t := p.Theme
+	d := min(s.diameter(), s.rect.W, s.rect.H)
+	cx, cy := s.rect.W/2, s.rect.H/2
+	w := max(2, d/9)
+	r := d/2 - w/2
+	p.StrokeCircle(cx, cy, r+w/2, w, t.Border)
+	// The arc grows and shrinks as it turns.
+	start := s.phase * 2 * math.Pi
+	sweep := math.Pi * (0.6 + 0.5*math.Sin(s.phase*2*math.Pi))
+	var path gfx.Path
+	path.Arc(cx, cy, r, start, start+sweep)
+	p.Canvas.Stroke(&path, gfx.StrokeStyle{Width: w, Cap: gfx.RoundCap}, t.Accent)
+}

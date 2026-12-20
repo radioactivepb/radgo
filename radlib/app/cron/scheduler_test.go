@@ -129,6 +129,29 @@ func cronRecv(t *testing.T, ch <-chan time.Time) time.Time {
 	}
 }
 
+// cronIdle waits until no run of any job is in progress. OnError is
+// called on the run's goroutine before the run ends, so a test that
+// moves the clock as soon as OnError has reported must wait for this, or
+// the next run can find the last one still going and be dropped by
+// OverlapSkip (#52).
+func cronIdle(t *testing.T, s *Scheduler) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		busy := false
+		for _, e := range s.Entries() {
+			busy = busy || e.Running > 0
+		}
+		if !busy {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a run did not end")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func cronNone(t *testing.T, ch <-chan time.Time) {
 	t.Helper()
 	select {
@@ -410,6 +433,7 @@ func TestSchedulerPanic(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("no error")
 	}
+	cronIdle(t, s)
 	clk.step(t, time.Minute) // the scheduler is still running jobs
 	if got := cronRecv(t, runs); !got.Equal(cronAt(10, 2)) {
 		t.Errorf("run for %s", got)

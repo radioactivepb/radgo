@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"time"
 
@@ -41,11 +42,14 @@ func Start(ctx context.Context, cmd *exec.Cmd, opt *Options) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("lsp: start: %w", err)
 	}
-	stdout, err := cmd.StdoutPipe()
+	// Not StdoutPipe: Wait would close it when the server exits, maybe
+	// before its last messages are read.
+	stdout, stdoutW, err := os.Pipe()
 	if err != nil {
 		stdin.Close()
 		return nil, fmt.Errorf("lsp: start: %w", err)
 	}
+	cmd.Stdout = stdoutW
 	t := newTail(max)
 	cmd.Stderr = t
 	if cmd.WaitDelay == 0 {
@@ -55,15 +59,16 @@ func Start(ctx context.Context, cmd *exec.Cmd, opt *Options) (*Client, error) {
 	hideWindow(cmd)
 	var p process
 	g, err := proc.Start(cmd)
-	switch {
-	case err == nil:
-		p = &groupProc{g: g}
-	case errors.Is(err, proc.ErrUnsupported) && cmd.Process == nil:
-		if err := cmd.Start(); err != nil {
-			return nil, fmt.Errorf("lsp: start: %w", err)
+	if err != nil && errors.Is(err, proc.ErrUnsupported) && cmd.Process == nil {
+		err = cmd.Start()
+		if err == nil {
+			p = newCmdProc(cmd)
 		}
-		p = newCmdProc(cmd)
-	default:
+	} else if err == nil {
+		p = &groupProc{g: g}
+	}
+	stdoutW.Close() // the server holds its own copy
+	if err != nil {
 		stdin.Close()
 		stdout.Close()
 		return nil, fmt.Errorf("lsp: start: %w", err)

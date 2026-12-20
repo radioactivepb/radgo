@@ -70,8 +70,12 @@ func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*w = WorkspaceEdit{Changes: map[URI][]TextEdit{}}
-	for u, es := range raw.Changes {
-		w.Changes[u] = append(w.Changes[u], es...)
+	if raw.DocumentChanges == nil {
+		// documentChanges, when present, replaces changes (the client
+		// supports it).
+		for u, es := range raw.Changes {
+			w.Changes[u] = append(w.Changes[u], es...)
+		}
 	}
 	for _, dc := range raw.DocumentChanges {
 		var d struct {

@@ -62,7 +62,7 @@ func wideSmall() int {
 func TestWideCompileScales(t *testing.T) {
 	for _, shape := range widthShapes {
 		t.Run(shape.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, wideSmall(), 8*wideSmall(), 1.6, func(n int) func() {
+			testutil.CheckGrowth(t, wideSmall(), 8*wideSmall(), linearGrowth(), func(n int) func() {
 				pat := shape.pat(n)
 				return func() {
 					if _, err := Compile(pat, "u"); err != nil {
@@ -77,7 +77,7 @@ func TestWideCompileScales(t *testing.T) {
 func TestWideCompileScalesOniguruma(t *testing.T) {
 	for _, shape := range widthShapes {
 		t.Run(shape.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, wideSmall(), 8*wideSmall(), 1.6, func(n int) func() {
+			testutil.CheckGrowth(t, wideSmall(), 8*wideSmall(), linearGrowth(), func(n int) func() {
 				pat := shape.pat(n)
 				return func() {
 					if _, err := CompileOniguruma(pat, OnigOptions{}); err != nil {

@@ -5,6 +5,7 @@ package pty
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -100,14 +101,24 @@ func TestConPTYCloseEndsProgram(t *testing.T) {
 	if ws, err := Size(ptm); err != nil || ws.Col != 80 || ws.Row != 24 {
 		t.Errorf("default Size = %+v, %v; want 80x24", ws, err)
 	}
+	v, _ := consoles.Load(ptm)
 	ptm.Close()
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
 	select {
 	case <-done:
 	case <-time.After(conptyDeadline):
+		// Say whether the input relay saw the close and closed the
+		// pseudo console (then cmd.exe ignored CTRL_CLOSE_EVENT), or
+		// never got that far.
+		closed := "unknown"
+		if p, ok := v.(*conpty); ok {
+			p.mu.Lock()
+			closed = fmt.Sprint(p.hpc == 0)
+			p.mu.Unlock()
+		}
 		c.Process.Kill()
-		t.Fatal("program still running after the controller was closed")
+		t.Fatalf("program still running %v after the controller was closed (pseudo console closed: %s)", conptyDeadline, closed)
 	}
 }
 

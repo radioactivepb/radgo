@@ -300,16 +300,21 @@ func parseMultistatus(r io.Reader, lim *limits) (*multistatus, error) {
 
 // msCount counts what was read so far in one multistatus. Each href
 // becomes a Resource or a PathStatus, so hrefs share the responses limit;
-// properties may be ten times as many.
+// properties have propLimit.
 type msCount struct{ hrefs, props int }
 
-// propLimit is the most properties in one multistatus, or -1.
+// propLimit is the most properties in one multistatus, or -1: ten per
+// response, and never fewer than a million, so a small MaxResponses does
+// not refuse wide listings.
 func (lim *limits) propLimit() int {
 	if lim.responses < 0 {
 		return -1
 	}
-	return 10 * lim.responses
+	return max(10*lim.responses, minPropLimit)
 }
+
+// minPropLimit is the least propLimit; a variable for tests.
+var minPropLimit = 1000000
 
 // readResponse reads one DAV:response.
 func readResponse(t *tokens, lim *limits, n *msCount) (msResponse, error) {

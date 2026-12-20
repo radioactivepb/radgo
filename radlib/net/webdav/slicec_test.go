@@ -431,3 +431,18 @@ func TestFSEndpointRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Members whose names hold control characters are left out of ReadDir.
+func TestFSControlNames(t *testing.T) {
+	s := davtest.New()
+	s.Put("/files/ok.txt", []byte("1"), "text/plain")
+	s.Put("/files/\x1b]0;x\a", []byte("2"), "text/plain")
+	s.Put("/files/\u0085", []byte("3"), "text/plain")
+	c := davClient(t, s, "https://dav.example.com/files/", nil)
+	fsys := c.FS("")
+	defer fsys.Close()
+	es, err := fs.ReadDir(fsys, ".")
+	if err != nil || len(es) != 1 || es[0].Name() != "ok.txt" {
+		t.Fatalf("%v %v", es, err)
+	}
+}

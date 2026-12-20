@@ -1733,10 +1733,10 @@ func (c *CodeEditor) Event(e Event) bool {
 	if c.infoEvent(e) {
 		return true
 	}
-	scrolled := c.s.off
+	scrolled, ver := c.s.off, c.buf.Version()
 	used := c.event(e)
-	if _, ok := e.(*PointerEvent); ok && c.s.off != scrolled {
-		c.closeInfos(false) // the user scrolled (typing that scrolls keeps them)
+	if c.s.off != scrolled && c.buf.Version() == ver {
+		c.closeInfos(false) // scrolled, not by an edit (typing keeps them)
 	}
 	c.selMoved()
 	c.checkCompletions()

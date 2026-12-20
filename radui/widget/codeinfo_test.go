@@ -251,3 +251,23 @@ func TestCodeEditorInfoLifecycle(t *testing.T) {
 		t.Errorf("consumed click scrolled from %v to %v", before, c.Offset())
 	}
 }
+
+// Page Down scrolls and closes infos; typing that scrolls keeps them.
+func TestCodeEditorInfoKeyScroll(t *testing.T) {
+	c, r, _ := newTestCode(t, strings.Repeat("line\n", 300))
+	tick := codeClock(r)
+	c.ShowInfo("sig", 0, NewLabel("sig"), false, false)
+	press(r, window.KeyPageDown, 0)
+	tick(0)
+	if len(c.infos) != 0 {
+		t.Fatal("Page Down kept the info")
+	}
+	c.Select(c.Buffer().Len(), c.Buffer().Len())
+	c.ScrollTo(gfx.Point{})
+	tick(0)
+	c.ShowInfo("sig", 0, NewLabel("sig"), false, false)
+	typeText(r, "x") // reveals the caret at the end: scrolls
+	if len(c.infos) != 1 {
+		t.Fatal("typing that scrolled closed the info")
+	}
+}

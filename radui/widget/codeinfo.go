@@ -174,7 +174,8 @@ func (c *CodeEditor) restStop() {
 // it takes pointer input (to scroll or select its text); other infos,
 // such as a signature shown while typing, never take input. A hover info
 // that comes after the pointer moved on (an answer from a slow server)
-// is not shown.
+// is not shown; a caller that asks a server drops answers to an earlier
+// OnRest itself.
 //
 // Experimental: new in 0.3.
 func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool) {

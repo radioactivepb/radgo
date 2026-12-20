@@ -773,6 +773,10 @@ func (r *Root) Focus() Widget { return r.focus }
 // returns instead. Clearing the focus while a layer has the keyboard is
 // on purpose: Pop of that layer then leaves the focus cleared.
 func (r *Root) SetFocus(w Widget) {
+	if c := r.dialogRootOf(w); c != nil {
+		c.SetFocus(w) // a widget in one of r's dialog windows
+		return
+	}
 	if l := r.keyLayer(); l != nil {
 		l.cleared = w == nil
 	}
@@ -1397,9 +1401,10 @@ func (r *Root) Post(fn func()) {
 	r.postMu.Lock()
 	r.posted = append(r.posted, fn)
 	retired := r.retired
+	host := r.host // a dialog window's Root gets its host late (dialogwindow.go)
 	r.postMu.Unlock()
 	var wake func(window.Event)
-	switch h := r.host.(type) {
+	switch h := host.(type) {
 	case *window.Window:
 		wake = h.App().Post
 	case loopHost:

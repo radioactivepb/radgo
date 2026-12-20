@@ -104,19 +104,40 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	if r.newDialogHost == nil {
 		return ErrNoDialogWindow
 	}
-	w, h := r.dialogWindowSize(d)
-	host, err := r.newDialogHost(r.host, d.title, w, h)
-	if err != nil {
-		return err
-	}
 	d.Close() // showing elsewhere
-	c := NewRoot(host, r.theme)
+	// The dialog's Root is made first, on a host that draws nothing, so
+	// the dialog is measured where it will live (attaching may start
+	// work, such as a wizard page's) and the window opens at its size.
+	c := NewRoot(sizingHost{}, r.theme)
 	c.FollowSystem, c.following = false, false // the owner's theme rules
 	c.dlg = &dialogRoot{owner: r, d: d}
 	c.NativePopups, c.DialogWindows, c.newDialogHost = r.NativePopups, r.DialogWindows, r.newDialogHost
 	c.syncDialogRoot()
+	d.inWindow = true
+	c.SetContent(d)
+	w, h := r.dialogWindowSize(d)
+	host, err := r.newDialogHost(r.host, d.title, w, h)
+	if err != nil {
+		c.SetContent(nil)
+		d.inWindow = false
+		c.retireDialog()
+		return err
+	}
+	c.postMu.Lock() // Post reads the host from other goroutines
+	c.host = host
+	waiting := len(c.posted) > 0
+	c.postMu.Unlock()
+	if waiting { // posted on the sizing host, which woke nothing
+		c.Post(func() {})
+	}
+	if _, ok := host.(*window.Window); ok {
+		c.newPopup = windowPopups
+	}
+	c.seedDeskScale()
+	c.needLayout, c.dirty = true, true
+	c.damageAll()
 	c.OnKey = func(e *KeyEvent) bool {
-		if e.Pressed && e.Key == window.KeyEscape && len(c.layers) == 0 {
+		if e.Pressed && e.Key == window.KeyEscape && c.keyLayer() == nil {
 			d.cancel()
 			return true
 		}
@@ -126,12 +147,9 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 		d.cancel()
 		return false // OnCancel closes it, through Close
 	}
-	d.child, d.inWindow = c, true
-	c.SetContent(d)
+	d.child = c
 	r.dialogRoots = append(r.dialogRoots, c)
-	if r.acc != nil {
-		r.acc.Add(c)
-	}
+	c.syncDialogRoot() // joins r's Access
 	c.setFocus(nil)
 	c.moveFocus(false)
 	if c.focus == nil && d.Default != nil {
@@ -159,7 +177,6 @@ func (d *Dialog) closeWindow() {
 		o.dialogRoots = slices.DeleteFunc(o.dialogRoots, func(x *Root) bool { return x == c })
 	}
 	c.SetContent(nil)
-	c.cancelTasks()
 	if !c.hostClosed() {
 		if h, ok := c.host.(interface{ Close() }); ok {
 			h.Close()
@@ -168,6 +185,17 @@ func (d *Dialog) closeWindow() {
 	if c.acc != nil {
 		c.acc.remove(c)
 	}
+	c.retireDialog()
+}
+
+// retireDialog lets go of a dialog's Root that no Step will drive
+// again: its tasks are cancelled, and what was posted to it runs now
+// and, posted later (a cancelled task's OnDone), when the loop wakes
+// for it (retire, retiredWake), as for a closed window's Root.
+func (c *Root) retireDialog() {
+	c.cancelTasks()
+	c.retire()
+	c.frameClosed()
 }
 
 // closeDialogRoots closes the dialog windows r owns, newest first,
@@ -194,34 +222,12 @@ func (r *Root) dialogWindowSize(d *Dialog) (w, h int) {
 		}
 	}
 	z := r.zoom()
-	s := d.naturalSize(r, maxW/z, maxH/z)
+	s := d.Measure(Constraints{MaxW: maxW / z, MaxH: maxH / z})
 	return int(math.Ceil(min(s.W*z, maxW))), int(math.Ceil(min(s.H*z, maxH)))
 }
 
-// naturalSize measures d as it shows in a window, at most maxW by maxH
-// Root logical pixels, with r's theme and Strings. A dialog that shows
-// already is measured where it is; one that does not is measured in a
-// Root of its own on a host that draws nothing.
-func (d *Dialog) naturalSize(r *Root, maxW, maxH float64) Size {
-	was := d.inWindow
-	d.inWindow = true
-	defer func() { d.inWindow = was }()
-	c := Constraints{MaxW: maxW, MaxH: maxH}
-	if d.Root() != nil {
-		return d.Measure(c)
-	}
-	m := NewRoot(sizingHost{}, r.theme)
-	m.FollowSystem, m.following = false, false
-	m.dlg = &dialogRoot{owner: r, d: d}
-	m.syncDialogRoot()
-	m.SetContent(d)
-	s := d.Measure(c)
-	m.SetContent(nil)
-	return s
-}
-
-// sizingHost is the host of the Root that measures a dialog before its
-// window opens: it draws nothing.
+// sizingHost is the host of a dialog's Root until its window opens: it
+// draws nothing.
 type sizingHost struct{}
 
 // Size is the size of the host (Host): 1 by 1.
@@ -257,8 +263,16 @@ func (c *Root) syncDialogRoot() {
 		c.dlg.locale = o.locale
 		c.SetLocale(*o.locale)
 	}
-	if c.UIScale() != o.UIScale() {
-		c.SetUIScale(o.UIScale())
+	if z := o.zoom(); c.UIScale() != z { // the desktop's text size included
+		c.SetUIScale(z)
+	}
+	if c.acc != o.acc && !c.hostClosed() {
+		if c.acc != nil {
+			c.acc.remove(c)
+		}
+		if o.acc != nil {
+			o.acc.Add(c)
+		}
 	}
 	if c.dir != o.dir {
 		c.SetDirection(o.dir)
@@ -353,4 +367,20 @@ func (r *Root) stepDialogEvent(ev window.Event) {
 	for _, c := range slices.Clone(r.dialogRoots) {
 		c.Step(ev)
 	}
+}
+
+// dialogRootOf returns the Root of one of r's dialog windows (or of
+// theirs) that w belongs to, or nil: SetFocus on r with a widget of a
+// dialog shown in a window focuses it there, as it would in a layer.
+func (r *Root) dialogRootOf(w Widget) *Root {
+	if w == nil || len(r.dialogRoots) == 0 {
+		return nil
+	}
+	wr := w.WidgetBase().root
+	for c := wr; c != nil && c.dlg != nil; c = c.dlg.owner {
+		if c.dlg.owner == r {
+			return wr
+		}
+	}
+	return nil
 }

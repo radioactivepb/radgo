@@ -96,11 +96,12 @@ type Client struct {
 	info   ServerInfo
 	caps   *ServerCapabilities
 
-	stopping atomic.Bool   // Shutdown or Close was called: an exit is expected
-	kill     chan struct{} // closed to make the monitor stop the server
-	killOnce sync.Once
-	baseCtx  context.Context // ends when the client ends
-	cancel   context.CancelFunc
+	stopping    atomic.Bool   // Shutdown or Close was called: an exit is expected
+	dispatching atomic.Int32  // a server message is being handled
+	kill        chan struct{} // closed to make the monitor stop the server
+	killOnce    sync.Once
+	baseCtx     context.Context // ends when the client ends
+	cancel      context.CancelFunc
 
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -301,53 +302,72 @@ func (c *Client) writer() {
 	}
 }
 
-// start queues a request and returns a channel that receives its pending
-// call once it is written (or the error).
-func (c *Client) start(ctx context.Context, method string, params, result any) <-chan started {
-	ch := make(chan started, 1)
-	if !c.enqueue(func(conn *jsonrpc.Conn) {
-		p, err := conn.Start(ctx, method, params, result)
-		ch <- started{p, err}
-	}) {
-		ch <- started{nil, c.closedErr()}
-	}
-	return ch
+// op is a queued message that a caller may abandon before the writer
+// takes it, so that nothing touches the caller's params or result after
+// the caller gave up.
+type op struct {
+	state atomic.Int32 // opQueued, opTaken or opAbandoned
+	done  chan struct{}
 }
 
-type started struct {
-	p   *jsonrpc.Pending
-	err error
+const (
+	opQueued int32 = iota
+	opTaken
+	opAbandoned
+)
+
+// run queues f as a message and waits until it has run. When ctx ends
+// before the writer took it, it is dropped and run returns false.
+func (c *Client) run(ctx context.Context, f func(*jsonrpc.Conn)) (ran bool, err error) {
+	o := &op{done: make(chan struct{})}
+	if !c.enqueue(func(conn *jsonrpc.Conn) {
+		if o.state.CompareAndSwap(opQueued, opTaken) {
+			f(conn)
+			close(o.done)
+		}
+	}) {
+		return false, c.closedErr()
+	}
+	select {
+	case <-o.done:
+		return true, nil
+	case <-ctx.Done():
+		if o.state.CompareAndSwap(opQueued, opAbandoned) {
+			return false, mapErr(fmt.Errorf("lsp: %w", ctx.Err()))
+		}
+		<-o.done // the write has started: its own ctx check decides
+		return true, nil
+	}
 }
 
 // Call sends any request, in order after the messages sent before it,
 // and waits for the answer, which is decoded into result when it is not
-// nil. ctx ending cancels the request ($/cancelRequest).
+// nil. ctx ending cancels the request ($/cancelRequest). Once Call has
+// returned, the client no longer reads params or writes result.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
-	var s started
-	select {
-	case s = <-c.start(ctx, method, params, result):
-	case <-ctx.Done():
-		return mapErr(fmt.Errorf("lsp: %s: %w", method, ctx.Err()))
+	var p *jsonrpc.Pending
+	var serr error
+	if _, err := c.run(ctx, func(conn *jsonrpc.Conn) {
+		p, serr = conn.Start(ctx, method, params, result)
+	}); err != nil {
+		return err
 	}
-	if s.err != nil {
-		return mapErr(s.err)
+	if serr != nil {
+		return mapErr(serr)
 	}
-	return mapErr(s.p.Wait())
+	return mapErr(p.Wait())
 }
 
 // Notify sends any notification, in order after the messages sent before
-// it, and returns once it is written.
+// it, and returns once it is written. An error means it was not sent.
 func (c *Client) Notify(ctx context.Context, method string, params any) error {
-	ch := make(chan error, 1)
-	if !c.enqueue(func(conn *jsonrpc.Conn) { ch <- conn.Notify(ctx, method, params) }) {
-		return c.closedErr()
+	var nerr error
+	if _, err := c.run(ctx, func(conn *jsonrpc.Conn) {
+		nerr = conn.Notify(ctx, method, params)
+	}); err != nil {
+		return err
 	}
-	select {
-	case err := <-ch:
-		return mapErr(err)
-	case <-ctx.Done():
-		return mapErr(fmt.Errorf("lsp: %s: %w", method, ctx.Err()))
-	}
+	return mapErr(nerr)
 }
 
 // ExecuteCommand runs a server command (workspace/executeCommand) and
@@ -372,7 +392,7 @@ func (c *Client) SetSettings(ctx context.Context, settings any) error {
 // Shutdown stops the server politely: it sends shutdown and exit, waits
 // for the server to end, and stops it by force (with everything it
 // started) when Options.ShutdownTimeout passes first. It returns nil once
-// the client has ended, or an error wrapping ctx.Err() if ctx ends
+// the server has ended, or an error wrapping ctx.Err() if ctx ends
 // first; the server is then still stopped by force.
 func (c *Client) Shutdown(ctx context.Context) error {
 	if !c.stopping.CompareAndSwap(false, true) {
@@ -399,18 +419,30 @@ func (c *Client) Shutdown(ctx context.Context) error {
 }
 
 // Close stops the server by force at once, with everything it started,
-// and waits for that.
+// and waits for that. Close and Shutdown may be called from the Options
+// callbacks; Done is then closed after the callback returns.
 func (c *Client) Close() error {
 	c.stopping.Store(true)
 	c.stopTaking()
 	c.stopNow()
-	<-c.done
+	c.waitEnd()
 	return nil
 }
 
+// waitEnd waits until the server has been stopped and, unless a callback
+// is running (which may be the caller), until the client has ended.
+func (c *Client) waitEnd() {
+	<-c.monitorDone
+	if c.dispatching.Load() == 0 {
+		<-c.done
+	}
+}
+
+// wait waits until the server has been stopped.
 func (c *Client) wait(ctx context.Context) error {
 	select {
-	case <-c.done:
+	case <-c.monitorDone:
+		c.waitEnd()
 		return nil
 	case <-ctx.Done():
 		c.stopNow()

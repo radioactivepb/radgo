@@ -467,3 +467,64 @@ func TestStartErrors(t *testing.T) {
 		t.Error("Start of a missing program succeeded")
 	}
 }
+
+// documentChanges, when present, replaces changes.
+func TestWorkspaceEditBothForms(t *testing.T) {
+	var w WorkspaceEdit
+	err := json.Unmarshal([]byte(`{"changes": {"file:///a": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "newText": "x"}]},
+		"documentChanges": [{"textDocument": {"uri": "file:///a", "version": 3}, "edits": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "newText": "x"}]}]}`), &w)
+	if err != nil || len(w.Changes["file:///a"]) != 1 || w.Versions["file:///a"] != 3 {
+		t.Errorf("%+v %v", w, err)
+	}
+}
+
+// Close from a callback returns, and the client then ends.
+func TestClientCloseFromCallback(t *testing.T) {
+	closed := make(chan struct{})
+	var c *Client
+	ready := make(chan struct{})
+	c, s := testPair(t, testCaps, &Options{OnMessage: func(Message) {
+		<-ready
+		c.Close()
+		close(closed)
+	}})
+	close(ready)
+	s.Conn.Notify(testCtx(t), "window/logMessage", Message{Type: MessageLog, Message: "bye"})
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close from a callback blocked")
+	}
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("client did not end")
+	}
+}
+
+// A Call whose ctx ends while it waits behind a blocked write returns
+// without touching params or result afterwards.
+func TestClientCallAbandoned(t *testing.T) {
+	c, s := testPair(t, testCaps, nil)
+	block := make(chan struct{})
+	c.enqueue(func(*jsonrpc.Conn) { <-block }) // the writer is busy
+	ctx, cancel := context.WithTimeout(testCtx(t), 50*time.Millisecond)
+	defer cancel()
+	var res json.RawMessage
+	if err := c.Call(ctx, "late", map[string]int{}, &res); !errors.Is(err, ErrCancelled) {
+		t.Errorf("Call = %v", err)
+	}
+	res = json.RawMessage("mine") // the caller owns res again
+	close(block)
+	if err := c.Notify(testCtx(t), "after", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range s.Methods() {
+		if m == "late" {
+			t.Error("abandoned request was sent")
+		}
+	}
+	if string(res) != "mine" {
+		t.Errorf("res = %s", res)
+	}
+}

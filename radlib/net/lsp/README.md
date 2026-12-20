@@ -213,7 +213,7 @@ func main() {
 func (c *Client) Call(ctx context.Context, method string, params, result any) error
 ```
 
-Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request (\$/cancelRequest).
+Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request (\$/cancelRequest). Once Call has returned, the client no longer reads params or writes result.
 
 <a name="Client.Capabilities"></a>
 ### func (\*Client) Capabilities
@@ -231,7 +231,7 @@ Capabilities returns what the server said it supports. Do not modify it.
 func (c *Client) Close() error
 ```
 
-Close stops the server by force at once, with everything it started, and waits for that.
+Close stops the server by force at once, with everything it started, and waits for that. Close and Shutdown may be called from the Options callbacks; Done is then closed after the callback returns.
 
 <a name="Client.Done"></a>
 ### func (\*Client) Done
@@ -267,7 +267,7 @@ ExecuteCommand runs a server command (workspace/executeCommand) and returns its 
 func (c *Client) Notify(ctx context.Context, method string, params any) error
 ```
 
-Notify sends any notification, in order after the messages sent before it, and returns once it is written.
+Notify sends any notification, in order after the messages sent before it, and returns once it is written. An error means it was not sent.
 
 <a name="Client.Server"></a>
 ### func (\*Client) Server
@@ -294,7 +294,7 @@ SetSettings sends workspace/didChangeConfiguration with settings.
 func (c *Client) Shutdown(ctx context.Context) error
 ```
 
-Shutdown stops the server politely: it sends shutdown and exit, waits for the server to end, and stops it by force (with everything it started) when Options.ShutdownTimeout passes first. It returns nil once the client has ended, or an error wrapping ctx.Err() if ctx ends first; the server is then still stopped by force.
+Shutdown stops the server politely: it sends shutdown and exit, waits for the server to end, and stops it by force (with everything it started) when Options.ShutdownTimeout passes first. It returns nil once the server has ended, or an error wrapping ctx.Err() if ctx ends first; the server is then still stopped by force.
 
 <a name="Client.Stderr"></a>
 ### func (\*Client) Stderr

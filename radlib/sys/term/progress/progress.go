@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/sys/term"
 	"git.radon.win/radon/radgo/radlib/sys/term/internal/live"
@@ -266,8 +267,17 @@ func (w displayWriter) Write(p []byte) (int, error) {
 		}
 		d.partial = append(d.partial, p...)
 		if len(d.partial) > maxPartial && err == nil {
-			err = d.region.WriteAbove(d.partial)
-			d.partial = nil
+			// Cut before a rune or escape sequence that may be unfinished.
+			cut := len(d.partial)
+			if k := bytes.LastIndexByte(d.partial, 0x1b); k >= 0 && cut-k < 64 {
+				cut = k
+			}
+			for cut > 0 && cut < len(d.partial) && !utf8.RuneStart(d.partial[cut]) {
+				cut--
+			}
+			if err = d.region.WriteAbove(d.partial[:cut]); err == nil {
+				d.partial = append(d.partial[:0], d.partial[cut:]...)
+			}
 		}
 		if len(d.partial) == 0 {
 			d.partial = nil
@@ -309,7 +319,7 @@ func (d *Display) Close() error {
 		err = d.region.Clear()
 	}
 	if d.partial != nil {
-		rows = append(rows, string(d.partial))
+		rows = append([]string{string(d.partial)}, rows...)
 		d.partial = nil
 	}
 	if len(rows) > 0 && err == nil {

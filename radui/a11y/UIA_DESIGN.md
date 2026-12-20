@@ -560,6 +560,13 @@ shape. Cost: `Modal` has no UIA property (5.2). If gate B shows a screen
 reader needs `IsModal` to keep its cursor inside a dialog, serving a
 read-only `IWindowProvider` on `RoleDialog` is the additive fix.
 
+A dialog in a window of its own (radgo #38) is a tree whose root is
+`RoleWindow` with the `Modal` state. Its root answers `IsDialog` true;
+the Window pattern, `IsModal` included, stays the host provider's, as
+for every window root, since the native window is owned and its owner
+disabled while it is open. Whether Narrator reads that as modal is a
+smoke item for the real machine (Dec 20, 2026).
+
 ### 5.2 Property IDs served by `GetPropertyValue`
 
 Any other ID returns `VT_EMPTY` with `S_OK`, which tells UIA to use its

@@ -23,3 +23,24 @@ func TestUIADialogWindowRoot(t *testing.T) {
 		}
 	}
 }
+
+// TestUIADialogWindowRootProvider reads IsDialog through the root
+// element's GetPropertyValue, which answers only a few properties
+// itself and leaves the rest to the host provider.
+func TestUIADialogWindowRootProvider(t *testing.T) {
+	r := newRig(t)
+	tr := testTree()
+	tr.Nodes[tr.Root].States |= Modal
+	r.ad.Update(1, tr)
+	r.flush()
+	root := r.root(rigHWND)
+	if v, hr := prop(root, uiaIsDialogPropertyID); hr != sOK || v != true {
+		t.Errorf("modal window root IsDialog %v %#x, want true", v, hr)
+	}
+	tr = testTree()
+	r.ad.Update(1, tr)
+	r.flush()
+	if v, _ := prop(root, uiaIsDialogPropertyID); v != nil {
+		t.Errorf("plain window root IsDialog %v, want empty (the host answers)", v)
+	}
+}

@@ -134,9 +134,21 @@ func (t *tipContent) lineHeight() float64 {
 
 // showTip shows content's rows in owner's tooltip bubble at window
 // point at.
-func showTip(owner widget.Widget, content *tipContent, at gfx.Point) {
-	charthook.ShowTip(owner, content, at)
+//
+// named gives the bubble the rows' text as its accessible name. Keyboard
+// steps pass false: they are announced, and a named bubble would be read
+// again where the platform reads tooltips as they open (UIA).
+func showTip(owner widget.Widget, content *tipContent, at gfx.Point, named bool) {
+	name := ""
+	if named {
+		name = content.text()
+	}
+	charthook.ShowTip(owner, content, name, at)
 }
+
+// tipShown reports whether owner's tooltip bubble is up; the Root
+// closes it on a press, a scroll or a key.
+func tipShown(owner widget.Widget) bool { return charthook.Shown(owner) }
 
 // hideTip hides owner's tooltip bubble if it shows one.
 func hideTip(owner widget.Widget) { charthook.HideTip(owner) }

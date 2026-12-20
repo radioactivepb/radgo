@@ -913,7 +913,7 @@ HoverPoint is one series' point under the pointer or the keyboard cursor.
 ```go
 type HoverPoint struct {
     Series *Series
-    Index  int // into the series, counting from 0 at the oldest
+    Index  int // into the series, counting from 0 at the oldest; it moves as old points go
     X, Y   float64
 }
 ```

@@ -30,7 +30,7 @@ func (o *tipOwner) Event(e widget.Event) bool {
 	}
 	if ok && pe.Kind == widget.PointerMove {
 		wr := o.WindowRect()
-		showTip(o, &o.tip, gfx.Point{X: wr.X + pe.Pos.X, Y: wr.Y + pe.Pos.Y})
+		showTip(o, &o.tip, gfx.Point{X: wr.X + pe.Pos.X, Y: wr.Y + pe.Pos.Y}, true)
 		return true
 	}
 	return false

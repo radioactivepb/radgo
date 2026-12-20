@@ -86,10 +86,11 @@ func (r *Root) showLiveTip(owner Widget, s string, x float64) {
 // showLiveContent shows content, a widget that takes no input, in the
 // tooltip bubble at once, centred on window point at and above it
 // (below it where there is no room above), kept inside the window
-// sideways. Called again for the same owner it swaps the content and
-// moves the bubble. It goes the way of any tooltip, as showLiveTip's
-// does. widget/chart calls it through charthook.ShowTip.
-func (r *Root) showLiveContent(owner, content Widget, at gfx.Point) {
+// sideways. s is the content as text, the bubble's accessible name.
+// Called again for the same owner it swaps the content and moves the
+// bubble. It goes the way of any tooltip, as showLiveTip's does.
+// widget/chart calls it through charthook.ShowTip.
+func (r *Root) showLiveContent(owner, content Widget, s string, at gfx.Point) {
 	const gap = 12 // between the point and the bubble
 	if l := r.tipLayer; l != nil && r.tipFor == owner {
 		if tip, ok := l.Widget.(*tooltip); ok && tip.content != nil {
@@ -97,13 +98,14 @@ func (r *Root) showLiveContent(owner, content Widget, at gfx.Point) {
 				tip.content = content
 				tip.SetChildren(content)
 			}
+			tip.text = s
 			tip.at, tip.atY = at.X, at.Y
 			tip.Relayout()
 			return
 		}
 	}
 	r.hideTooltip()
-	tip := &tooltip{content: content, at: at.X, atY: at.Y}
+	tip := &tooltip{text: s, content: content, at: at.X, atY: at.Y}
 	tip.SetChildren(content)
 	r.tipFor = owner
 	r.tipLayer = &Layer{Widget: tip, passive: true, Owner: owner, Place: func(sz, win Size) gfx.Point {
@@ -115,6 +117,11 @@ func (r *Root) showLiveContent(owner, content Widget, at gfx.Point) {
 		return gfx.Point{X: x, Y: y}
 	}}
 	r.Push(r.tipLayer)
+}
+
+// liveTipShown reports whether owner's live tip is up.
+func (r *Root) liveTipShown(owner Widget) bool {
+	return r.tipLayer != nil && r.tipFor == owner
 }
 
 // hideLiveTip hides the tooltip bubble if owner shows it.

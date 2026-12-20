@@ -54,7 +54,9 @@ func timeoutHeader(d time.Duration) string {
 // that does not exist yet is created empty by most servers. Other
 // clients then get ErrLocked when they write p without the token. Refresh
 // the lock with RefreshLock before Timeout runs out, and release it with
-// Unlock. opt may be nil.
+// Unlock. When the answer has a Lock-Token header but a body that cannot
+// be read, the Lock is still returned, with Timeout 0, so the token is not
+// lost. opt may be nil.
 func (c *Client) Lock(ctx context.Context, p string, opt *LockOptions) (*Lock, error) {
 	var o LockOptions
 	if opt != nil {
@@ -110,15 +112,20 @@ func (c *Client) lockRequest(ctx context.Context, req *http.Request, p, want str
 	if want == "" {
 		tok = strings.Trim(strings.TrimSpace(resp.Header.Get("Lock-Token")), "<>")
 	}
-	b, err := io.ReadAll(&countReader{r: resp.Body, n: c.lim.body})
-	if err != nil {
-		return nil, fmt.Errorf("webdav: LOCK %s: %w", p, err)
-	}
-	locks, err := parseLockDiscovery(b, &c.lim)
-	if err != nil {
-		return nil, fmt.Errorf("webdav: LOCK %s: %w", p, err)
-	}
 	l := &Lock{Path: c.refOf(resp.Request.URL), Token: tok}
+	b, err := io.ReadAll(&countReader{r: resp.Body, n: c.lim.body})
+	var locks []activeLock
+	if err == nil {
+		locks, err = parseLockDiscovery(b, &c.lim)
+	}
+	if err != nil {
+		if tok != "" {
+			// The server holds the lock: keep its token so the caller can
+			// use and release it, with the timeout unknown.
+			return l, nil
+		}
+		return nil, fmt.Errorf("webdav: LOCK %s: %w", p, err)
+	}
 	for _, a := range locks {
 		if tok == "" && len(locks) == 1 {
 			l.Token = a.token

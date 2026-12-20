@@ -165,6 +165,29 @@ func TestCredentialsFollowRule(t *testing.T) {
 	if r, _ := s.last(); r.Header.Get("Authorization") != "" {
 		t.Fatal("Do sent Authorization to an untrusted host")
 	}
+	// Also when the caller set the key in another case.
+	req, _ = http.NewRequest("GET", "https://other.example.org/x", nil)
+	req.Header["authorization"] = []string{"Bearer secret"}
+	req.Header["COOKIE"] = []string{"sid=2"}
+	resp, err = c.Do(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if r, _ := s.last(); len(r.Header["authorization"]) != 0 || len(r.Header["COOKIE"]) != 0 {
+		t.Fatalf("Do sent a non-canonical credential header: %v", r.Header)
+	}
+	// On a trusted host the caller's own Authorization wins, in any case.
+	req, _ = http.NewRequest("GET", "https://dav.example.com/x", nil)
+	req.Header["authorization"] = []string{"Bearer mine"}
+	resp, err = c.Do(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if r, _ := s.last(); fmt.Sprint(r.Header.Values("Authorization")) != "[Bearer mine]" || len(r.Header["authorization"]) != 0 {
+		t.Fatalf("trusted host: %v", r.Header)
+	}
 }
 
 func TestRedirects(t *testing.T) {
@@ -663,6 +686,7 @@ func TestMkcol(t *testing.T) {
 
 func TestLimits(t *testing.T) {
 	many := `<D:multistatus xmlns:D="DAV:">` + strings.Repeat(`<D:response><D:href>/a</D:href><D:status>HTTP/1.1 200 OK</D:status></D:response>`, 5) + `</D:multistatus>`
+	hrefs := `<D:multistatus xmlns:D="DAV:"><D:response>` + strings.Repeat(`<D:href>/a</D:href>`, 5) + `<D:status>HTTP/1.1 200 OK</D:status></D:response></D:multistatus>`
 	deep := `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a</D:href><D:propstat><D:prop><x>` + strings.Repeat("<y>", 50) + strings.Repeat("</y>", 50) + `</x></D:prop></D:propstat></D:response></D:multistatus>`
 	big := `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a</D:href><D:propstat><D:prop><x>` + strings.Repeat("z", 2000) + `</x></D:prop></D:propstat></D:response></D:multistatus>`
 	cases := []struct {
@@ -670,6 +694,7 @@ func TestLimits(t *testing.T) {
 		opt  Options
 	}{
 		{many, Options{MaxResponses: 4}},
+		{hrefs, Options{MaxResponses: 4}},
 		{deep, Options{MaxDepth: 20}},
 		{big, Options{MaxPropSize: 1000}},
 		{big, Options{MaxResponseSize: 500}},
@@ -685,8 +710,19 @@ func TestLimits(t *testing.T) {
 			t.Errorf("case %d no limits: %v", i, err)
 		}
 	}
+	// Failed entries in a MultiStatusError are limited too.
+	failed := `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a</D:href><D:href>/b</D:href><D:propstat><D:prop><x/><y/><z/></D:prop><D:status>HTTP/1.1 403 Forbidden</D:status></D:propstat></D:response></D:multistatus>`
+	c := newTest(t, "https://dav.example.com/", multistatus207(failed), nil, &Options{MaxResponses: 4})
+	if err := c.PropPatch(ctx, "/a", nil, []xml.Name{{Local: "x"}}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("failed entries: %v", err)
+	}
+	c = newTest(t, "https://dav.example.com/", multistatus207(failed), nil, &Options{MaxResponses: 6})
+	var me *MultiStatusError
+	if err := c.PropPatch(ctx, "/a", nil, []xml.Name{{Local: "x"}}); !errors.As(err, &me) || len(me.Failed) != 6 {
+		t.Errorf("failed entries at limit: %v", err)
+	}
 	// Exactly at the size limit is fine.
-	c := newTest(t, "https://dav.example.com/", multistatus207(big), nil, &Options{MaxResponseSize: int64(len(big))})
+	c = newTest(t, "https://dav.example.com/", multistatus207(big), nil, &Options{MaxResponseSize: int64(len(big))})
 	if _, err := c.PropFind(ctx, "/", Depth1, nil); err != nil {
 		t.Errorf("at limit: %v", err)
 	}

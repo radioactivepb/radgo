@@ -1,0 +1,1044 @@
+package widget
+
+import (
+	"maps"
+	"math"
+	"slices"
+	"strings"
+
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
+)
+
+// Accessible widgets describe themselves to assistive technologies.
+// Widgets that don't (layout containers, spacers) are left out of the
+// accessibility tree and their children take their place.
+type Accessible interface {
+	Access(c *AccessContext)
+}
+
+// AccessActor widgets carry out assistive technologies' requests: key
+// is -1 for the widget itself, or the key of one of its virtual nodes.
+// It reports whether it handled the request.
+type AccessActor interface {
+	AccessRequest(key int, r a11y.Request) bool
+}
+
+// AccessContext is what Access fills in.
+type AccessContext struct {
+	// Node describes the widget. Its ID, bounds and children are set by
+	// the root; Base.Label, Base.Tooltip and the focus and enabled
+	// states are applied after Access returns.
+	Node *a11y.Node
+
+	root     *Root
+	origin   gfx.Point // the widget's top left in window coordinates
+	wid      uint64
+	virtual  []*a11y.Node
+	focusKey int // virtual node that has the focus when the widget does, or -1
+	// labelsChild says a child's node carries the widget's Label, Form
+	// label and Tooltip (a SpinBox's field), so the widget gets no node
+	// of its own for them and the name is not read twice.
+	labelsChild bool
+}
+
+// Virtual adds a child node for a part of the widget that is not a
+// widget itself (a menu item, a tab, a list row). key identifies it in
+// AccessRequest and must stay the same for the same part; bounds are in
+// the widget's coordinates. It returns the node to fill in.
+func (c *AccessContext) Virtual(key int, bounds gfx.Rect) *a11y.Node {
+	n := &a11y.Node{ID: c.wid | uint64(uint32(key+1)), Bounds: moved(bounds, c.origin.X, c.origin.Y)}
+	c.virtual = append(c.virtual, n)
+	return n
+}
+
+// FocusVirtual says that when the widget has the keyboard focus, the
+// virtual node key is what is focused (the hovered menu item, the
+// list's cursor row).
+func (c *AccessContext) FocusVirtual(key int) { c.focusKey = key }
+
+const accessWindowID = 1
+
+func (r *Root) accessIDOf(w Widget) uint64 {
+	b := w.WidgetBase()
+	if b.aid == 0 {
+		r.nextAID++
+		b.aid = r.nextAID
+	}
+	return uint64(b.aid) << 32
+}
+
+// accCache is what the last accessibility build made for a widget, so
+// that a later build can reuse the subtree of a widget that has not
+// changed instead of asking every widget again.
+type accCache struct {
+	epoch    uint64    // the root's epoch it was built in
+	seen     uint64    // the last build that walked or reused it
+	at       gfx.Point // its parent's child origin, in window coordinates
+	clip     gfx.Rect  // the visible area it was walked with
+	disabled bool      // an ancestor was disabled
+	ids      []uint64  // the nodes it made itself (its own and virtual)
+	top      []uint64  // what it added to its parent node's children
+	kids     []Widget  // the children it walked
+	focus    uint64    // the focused node in its subtree, or 0
+}
+
+// AccessTree describes the window's interface for assistive
+// technologies. title names the window.
+//
+// Builds after the first reuse the nodes of widgets that have not been
+// invalidated since, and the tree lists what changed from the one the
+// previous call returned (a11y.Tree.Prev), so that an adapter's work
+// follows the change, not the size of the interface.
+func (r *Root) AccessTree(title string) *a11y.Tree {
+	r.Layout()
+	prev := r.accTree
+	if prev != nil {
+		prev.Prev = nil // keep one tree back, not a chain
+	}
+	full := prev == nil || r.accWinFocus != r.winFocus
+	t := &a11y.Tree{Root: accessWindowID}
+	if full {
+		r.accEpoch++
+		t.Nodes = make(map[uint64]*a11y.Node, len(r.accessWidgets)+8)
+		r.accessWidgets = map[uint32]Widget{}
+	} else {
+		t.Nodes = maps.Clone(prev.Nodes)
+		t.Prev = prev
+	}
+	r.accBuild++
+	r.accWinFocus = r.winFocus
+	r.accChanged, r.accRemoved, r.accVanished = r.accChanged[:0], r.accRemoved[:0], r.accVanished[:0]
+
+	w, h := r.host.Size()
+	win := &a11y.Node{ID: accessWindowID, Role: a11y.RoleWindow, Name: title,
+		Bounds: gfx.Rect{W: float64(w), H: float64(h)}}
+	if r.winFocus {
+		win.States |= a11y.Active
+	}
+	t.Nodes[win.ID] = win
+	r.accChanged = append(r.accChanged, win.ID)
+	view := r.windowRect()
+	tops := r.accTops[:0:0]
+	if r.content != nil {
+		tops = append(tops, r.content)
+	}
+	for _, l := range r.layers {
+		tops = append(tops, l.Widget)
+	}
+	for _, w := range tops {
+		if f := r.accessWalk(t, win, w, gfx.Point{}, view, false); f != 0 && t.Focus == 0 {
+			t.Focus = f
+		}
+	}
+	for _, w := range r.accTops {
+		if !containsWidget(tops, w) {
+			r.accVanished = append(r.accVanished, w)
+		}
+	}
+	r.accTops = tops
+	for _, w := range r.accVanished {
+		r.accessDrop(t, w)
+	}
+	if !full {
+		t.Changed = slices.Clone(r.accChanged)
+		// A node removed in one place and made in another is changed.
+		for _, id := range r.accRemoved {
+			if t.Nodes[id] == nil {
+				t.Removed = append(t.Removed, id)
+			}
+		}
+	}
+	r.accTree = t
+	return t
+}
+
+// accessDrop forgets a widget that is no longer in the tree, and its
+// subtree, unless this build walked it somewhere else.
+func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
+	b := w.WidgetBase()
+	c := b.acc
+	if c == nil || c.seen == r.accBuild {
+		return
+	}
+	for _, id := range c.ids {
+		if n := t.Nodes[id]; n != nil {
+			delete(t.Nodes, id)
+			r.accRemoved = append(r.accRemoved, id)
+		}
+	}
+	if r.accessWidgets[b.aid] == w {
+		delete(r.accessWidgets, b.aid)
+	}
+	b.acc = nil
+	for _, k := range c.kids {
+		r.accessDrop(t, k)
+	}
+}
+
+// accessWalk adds w's subtree to t under parent and returns the focused
+// node in it, or 0. at is the child origin of w's parent in window
+// coordinates; clip is the visible area.
+func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Point, clip gfx.Rect, disabled bool) uint64 {
+	b := w.WidgetBase()
+	if b.hidden {
+		return 0
+	}
+	if c := b.acc; c != nil && !b.accDirty && c.epoch == r.accEpoch && c.at == at && c.clip == clip && c.disabled == disabled {
+		parent.Children = append(parent.Children, c.top...)
+		c.seen = r.accBuild
+		return c.focus
+	}
+	old := b.acc
+	nc := &accCache{epoch: r.accEpoch, seen: r.accBuild, at: at, clip: clip, disabled: disabled}
+	b.acc = nc
+	b.accDirty = false
+	start := len(parent.Children)
+
+	wr := moved(b.rect, at.X, at.Y)
+	disabled = disabled || b.disabled
+	id := r.accessIDOf(w)
+	r.accessWidgets[b.aid] = w
+	n := &a11y.Node{ID: id, Bounds: wr}
+	c := &AccessContext{Node: n, root: r, origin: gfx.Point{X: wr.X, Y: wr.Y}, wid: id, focusKey: -1}
+	if a, ok := w.(Accessible); ok {
+		a.Access(c)
+	}
+	if !c.labelsChild {
+		if b.Label == "" && b.formLabel != "" && n.Role != a11y.RoleNone {
+			formName(n, b.formLabel)
+		}
+		if b.Label != "" {
+			n.Name = b.Label
+			if n.Role == a11y.RoleNone {
+				n.Role = a11y.RoleGroup
+			}
+		}
+		// A tooltip that only repeats the name (an icon button's) would
+		// be read twice.
+		if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
+			n.Description = b.Tooltip
+		}
+	}
+	vis := wr.Intersect(clip)
+	off := vis.Empty()
+	states := a11y.State(0)
+	if disabled {
+		states |= a11y.Disabled
+	}
+	if off {
+		states |= a11y.Offscreen
+	}
+	focused := r.focus == w && r.winFocus
+	into := parent
+	if n.Role != a11y.RoleNone {
+		n.States |= states
+		if b.focusable && !disabled {
+			n.States |= a11y.Focusable
+		}
+		if focused && c.focusKey < 0 {
+			n.States |= a11y.Focused
+			nc.focus = n.ID
+		}
+		r.accessPut(t, n, nc)
+		parent.Children = append(parent.Children, n.ID)
+		into = n
+	}
+	for _, v := range c.virtual {
+		v.States |= states
+		if focused && v.ID == id|uint64(uint32(c.focusKey+1)) {
+			v.States |= a11y.Focused
+			nc.focus = v.ID
+		}
+		if v.Bounds.Intersect(clip).Empty() {
+			v.States |= a11y.Offscreen
+		}
+		r.accessPut(t, v, nc)
+		into.Children = append(into.Children, v.ID)
+	}
+	if b.clip {
+		clip = clip.Intersect(wr)
+	}
+	off2 := childOffset(w)
+	childAt := gfx.Point{X: wr.X + off2.X, Y: wr.Y + off2.Y}
+	for _, ch := range b.children {
+		if ch.WidgetBase().hidden {
+			continue
+		}
+		nc.kids = append(nc.kids, ch)
+		if f := r.accessWalk(t, into, ch, childAt, clip, disabled); f != 0 && nc.focus == 0 {
+			nc.focus = f
+		}
+	}
+	if n.Role != a11y.RoleNone {
+		nc.top = []uint64{n.ID}
+	} else {
+		nc.top = slices.Clone(parent.Children[start:])
+	}
+	if old != nil {
+		for _, id := range old.ids {
+			if !slices.Contains(nc.ids, id) {
+				delete(t.Nodes, id)
+				r.accRemoved = append(r.accRemoved, id)
+			}
+		}
+		if !slices.Equal(old.kids, nc.kids) {
+			now := make(map[Widget]bool, len(nc.kids))
+			for _, k := range nc.kids {
+				now[k] = true
+			}
+			for _, k := range old.kids {
+				if !now[k] {
+					r.accVanished = append(r.accVanished, k)
+				}
+			}
+		}
+	}
+	return nc.focus
+}
+
+// accessPut adds a node a widget made.
+func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
+	t.Nodes[n.ID] = n
+	nc.ids = append(nc.ids, n.ID)
+	r.accChanged = append(r.accChanged, n.ID)
+}
+
+// formName names node n by the label Form put beside its widget. A
+// field's own name is only its placeholder, a hint, so the label takes
+// its place and the hint becomes the description. Other widgets keep a
+// name of their own (a checkbox's text, a combo box's choice).
+func formName(n *a11y.Node, label string) {
+	switch n.Role {
+	case a11y.RoleTextField, a11y.RoleTextArea, a11y.RolePassword, a11y.RoleSpinButton:
+		if n.Description == "" {
+			n.Description = n.Name
+		}
+		n.Name = label
+	default:
+		if n.Name == "" {
+			n.Name = label
+		}
+	}
+}
+
+// HandleAccess carries out an assistive technology's request, as
+// returned by an a11y.Adapter's OnRequest, for a node of the tree
+// AccessTree last returned. Requests for a node that is gone, or for a
+// widget that is disabled or hidden, or inside one, or covered by a
+// modal layer, are ignored, as clicks and keys would be; nothing reports
+// that. Call it on the UI
+// goroutine (widget.Run posts requests there).
+func (r *Root) HandleAccess(req a11y.Request) {
+	w := r.accessWidgets[uint32(req.Node>>32)]
+	if w == nil || w.WidgetBase().root != r || !accessLive(w) || !r.inScope(w) {
+		return
+	}
+	key := int(uint32(req.Node)) - 1
+	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
+		return
+	}
+	if req.Kind == a11y.DoAction && req.Action == a11y.Focus && w.WidgetBase().Focusable() {
+		w.WidgetBase().Focus()
+	}
+}
+
+// accessLive reports whether w and its ancestors are shown and enabled.
+func accessLive(w Widget) bool {
+	for b := w.WidgetBase(); b != nil; {
+		if b.hidden || b.disabled {
+			return false
+		}
+		if b.parent == nil {
+			break
+		}
+		b = b.parent.WidgetBase()
+	}
+	return true
+}
+
+// --- the widgets ---
+
+// Access describes the Label to assistive technology (Accessible).
+func (l *Label) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleLabel
+	switch {
+	case l.Role >= TypeH1 && l.Role <= TypeH6:
+		c.Node.Role = a11y.RoleHeading
+		c.Node.Level = int(l.Role-TypeH1) + 1
+	case l.Role == TypeTitle, l.Style == Bold && l.FontSize < 0:
+		c.Node.Role = a11y.RoleHeading
+		c.Node.Level = 2
+	}
+	c.Node.Name = l.text
+}
+
+// Access describes the Button to assistive technology (Accessible).
+func (b *Button) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleButton
+	c.Node.Name = b.text
+	c.Node.Actions = []a11y.Action{a11y.Click}
+	if b.Kind == ButtonPrimary {
+		c.Node.States |= a11y.Default
+	}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the Button (AccessActor).
+func (b *Button) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !b.Disabled() {
+		if b.OnClick != nil {
+			b.OnClick()
+		}
+		return true
+	}
+	return false
+}
+
+// Access describes the Dropdown to assistive technology (Accessible):
+// a combo box named by its chosen option, expandable, and expanded while
+// its menu shows.
+func (d *Dropdown) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleComboBox
+	c.Node.Name = d.label()
+	c.Node.States |= a11y.HasPopup | a11y.Expandable
+	if d.menuOpen {
+		c.Node.States |= a11y.Expanded
+	}
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the Dropdown (AccessActor).
+func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !d.Disabled() {
+		d.open()
+		return true
+	}
+	return false
+}
+
+// Access describes the checkbox, radio button or switch to assistive
+// technology (Accessible).
+func (t *toggle) Access(c *AccessContext) {
+	switch t.kind {
+	case kindSwitch:
+		c.Node.Role = a11y.RoleToggleButton
+		if t.checked {
+			c.Node.States |= a11y.Pressed
+		}
+	case kindRadio:
+		c.Node.Role = a11y.RoleRadioButton
+	default:
+		c.Node.Role = a11y.RoleCheckBox
+	}
+	c.Node.Name = t.text
+	c.Node.States |= a11y.Checkable
+	if t.checked {
+		c.Node.States |= a11y.Checked
+	}
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+// AccessRequest carries out a click request on the toggle (AccessActor).
+func (t *toggle) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !t.Disabled() {
+		if t.onClick != nil {
+			t.onClick()
+		}
+		return true
+	}
+	return false
+}
+
+// Access describes the Slider to assistive technology (Accessible).
+func (s *Slider) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleSlider
+	c.Node.States |= a11y.Horizontal
+	c.Node.Value = &a11y.Value{Min: s.Min, Max: s.Max, Step: s.keyStep(), Now: s.value}
+	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the Slider (AccessActor).
+func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || s.Disabled() {
+		return false
+	}
+	switch {
+	case r.Kind == a11y.SetValue:
+		s.change(r.Number)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		s.change(s.value + s.keyStep())
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		s.change(s.value - s.keyStep())
+	default:
+		return false
+	}
+	return true
+}
+
+// Access describes the ProgressBar to assistive technology (Accessible).
+func (b *ProgressBar) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleProgressBar
+	if b.value < 0 {
+		c.Node.States |= a11y.Busy
+		return
+	}
+	c.Node.Value = &a11y.Value{Min: 0, Max: 1, Step: 0.01, Now: b.value}
+}
+
+// Access describes the Separator to assistive technology (Accessible).
+func (s *Separator) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleSeparator
+	if s.Axis == Horizontal {
+		c.Node.States |= a11y.Horizontal
+	} else {
+		c.Node.States |= a11y.Vertical
+	}
+}
+
+// Access describes the ScrollView to assistive technology (Accessible).
+func (s *ScrollView) Access(c *AccessContext) { c.Node.Role = a11y.RoleScrollView }
+
+// Access describes the Image to assistive technology (Accessible).
+func (i *Image) Access(c *AccessContext) { c.Node.Role = a11y.RoleImage }
+
+// Access describes the tooltip bubble to assistive technology (Accessible).
+func (t *tooltip) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTooltip
+	c.Node.Name = t.text
+}
+
+// Access describes the Dialog to assistive technology (Accessible).
+func (d *Dialog) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleDialog
+	c.Node.Name = d.title
+	if d.layer != nil && d.layer.Modal {
+		c.Node.States |= a11y.Modal
+	}
+}
+
+// editor accessibility, shared by TextField and TextArea.
+// origin is where the editor's layout starts, in the widget's
+// coordinates; ok is false when the text is not laid out.
+func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin gfx.Point, laidOut bool) {
+	n := c.Node
+	n.Role = role
+	n.Name = name
+	if ed.password {
+		n.Role = a11y.RolePassword
+		dots := strings.Repeat("•", len([]rune(ed.text)))
+		n.Text = &a11y.Text{Value: dots}
+		n.Text.Caret = len("•") * len([]rune(ed.text[:ed.caret]))
+		n.Text.SelStart, n.Text.SelEnd = n.Text.Caret, n.Text.Caret
+	} else {
+		a, b := ed.selection()
+		n.Text = &a11y.Text{Value: ed.text, Caret: ed.caret, SelStart: a, SelEnd: b}
+		if l := ed.lay; laidOut && ed.layOK && l != nil && ed.layText == ed.text {
+			wr := ed.owner.WindowRect()
+			ox, oy := wr.X+origin.X, wr.Y+origin.Y
+			for k, ln := range l.Lines() {
+				xs := l.LineCarets(k)
+				for i := range xs {
+					xs[i] += ox
+				}
+				n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
+					Start: ln.Start, End: l.LineEnd(k), X: xs,
+					Bounds: gfx.Rect{X: ox + ln.X, Y: oy + ln.Y - ln.Ascent, W: ln.Width, H: ln.Ascent + ln.Descent},
+				})
+			}
+		}
+	}
+	if ed.readOnly {
+		n.States |= a11y.ReadOnly
+	} else {
+		n.States |= a11y.Editable
+	}
+	if ed.multiline {
+		n.States |= a11y.Multiline
+	}
+}
+
+// accessRequest applies a text request; it reports whether the text
+// changed.
+func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
+	if ed.password && r.Kind != a11y.SetText {
+		return false, false
+	}
+	clampB := func(i int) int {
+		i = max(0, min(i, len(ed.text)))
+		for i > 0 && i < len(ed.text) && ed.text[i]&0xc0 == 0x80 {
+			i--
+		}
+		return i
+	}
+	switch r.Kind {
+	case a11y.SetSelection:
+		ed.anchor, ed.caret = clampB(r.Start), clampB(r.End)
+		ed.layOK = false
+		ed.owner.Invalidate()
+		return false, true
+	}
+	if ed.readOnly {
+		return false, true
+	}
+	str := r.Str
+	if !ed.multiline {
+		str = oneLine(str)
+	}
+	switch r.Kind {
+	case a11y.SetText:
+		ed.replace(0, len(ed.text), str, kindNone)
+	case a11y.InsertText:
+		p := clampB(r.Start)
+		ed.replace(p, p, str, kindNone)
+	case a11y.DeleteText:
+		a, b := clampB(r.Start), clampB(r.End)
+		if a > b {
+			a, b = b, a
+		}
+		ed.replace(a, b, "", kindNone)
+	default:
+		return false, false
+	}
+	return true, true
+}
+
+// Access describes the TextField to assistive technology (Accessible).
+// Its name is Placeholder unless Base.Label (or a Form label) gives
+// one. The root calls it while building AccessTree, on the UI
+// goroutine.
+//
+// The field of a SpinBox is the spin button itself: it is what takes
+// the focus, so it carries the value and the step actions too, and the
+// SpinBox's Label (or Form label) names it.
+func (f *TextField) Access(c *AccessContext) {
+	name := f.Placeholder
+	ok := f.Theme() != nil && !f.rect.Empty()
+	var x, y float64
+	if ok {
+		x, y = f.textOrigin()
+	}
+	f.ed.access(c, a11y.RoleTextField, name, gfx.Point{X: x, Y: y}, ok)
+	if f.accDesc != "" {
+		c.Node.Description = f.accDesc
+	}
+	if s := f.spin; s != nil {
+		s.accessValue(c)
+		// The spin box's own label or form label names it, and its
+		// tooltip describes it: the box adds no node of its own.
+		sb := &s.Base
+		if sb.Label != "" {
+			c.Node.Name = sb.Label
+		} else if sb.formLabel != "" {
+			c.Node.Name = sb.formLabel
+		}
+		if c.Node.Description == "" && sb.Tooltip != "" && sb.Tooltip != c.Node.Name {
+			c.Node.Description = sb.Tooltip
+		}
+	}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor).
+func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || f.Disabled() {
+		return false
+	}
+	if f.spin != nil && (r.Kind == a11y.SetValue || r.Kind == a11y.DoAction && (r.Action == a11y.Increment || r.Action == a11y.Decrement)) {
+		return f.spin.AccessRequest(-1, r)
+	}
+	changed, ok := f.ed.accessRequest(r)
+	if changed {
+		f.reveal() // the edit has already called OnChange
+	}
+	return ok
+}
+
+// Access describes the TextArea to assistive technology (Accessible).
+func (a *TextArea) Access(c *AccessContext) {
+	ok := a.Theme() != nil && !a.rect.Empty()
+	var x, y float64
+	if ok {
+		a.ed.layout(a.textWidth())
+		x, y = a.textOrigin()
+	}
+	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
+}
+
+// AccessRequest carries out an assistive technology request on part key of the TextArea (AccessActor).
+func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || a.Disabled() {
+		return false
+	}
+	changed, ok := a.ed.accessRequest(r)
+	if changed {
+		a.sync(true) // the edit has already called OnChange
+	}
+	return ok
+}
+
+// Access describes the List to assistive technology (Accessible). Rows drawn
+// by the list itself become virtual list items; rows that are widgets
+// are exposed as those widgets.
+func (l *List) Access(c *AccessContext) {
+	if t := l.table; t != nil {
+		// The rows of a table: the table node holds the header.
+		c.Node.Role = a11y.RoleNone
+		if l.Multi {
+			c.Node.States |= a11y.MultiSelect
+		}
+		l.accessRows(c, a11y.RoleTableRow, t.rowText, nil)
+		return
+	}
+	c.Node.Role = a11y.RoleList
+	if l.Multi {
+		c.Node.States |= a11y.MultiSelect
+	}
+	if l.Row != nil {
+		return
+	}
+	l.accessRows(c, a11y.RoleListItem, func(i int) string {
+		if l.Text != nil {
+			return l.Text(i)
+		}
+		return ""
+	}, l.accessHook)
+}
+
+func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
+	first, last := l.visible()
+	h := l.rowH()
+	for i := first; i < last; i++ {
+		n := c.Virtual(i, gfx.Rect{Y: float64(i)*h - l.s.off.Y, W: l.rect.W, H: h})
+		n.Role = role
+		n.Name = name(i)
+		n.States |= a11y.Selectable
+		if l.selected[i] {
+			n.States |= a11y.Selected
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+		if more != nil {
+			more(i, n)
+		}
+	}
+	if l.cursor >= first && l.cursor < last {
+		c.FocusVirtual(l.cursor)
+	}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the List (AccessActor).
+func (l *List) AccessRequest(key int, r a11y.Request) bool {
+	if key < 0 || key >= l.count || l.Disabled() {
+		return false
+	}
+	if r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
+		l.pick(key, 0, false)
+		return true
+	}
+	return false
+}
+
+// Access describes the Tree to assistive technology (Accessible).
+func (t *Tree[N]) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTree
+	t.accessRows(c, a11y.RoleTreeItem, func(i int) string {
+		if i < len(t.flat) {
+			return t.rowLabel(t.flat[i].node)
+		}
+		return ""
+	}, func(i int, n *a11y.Node) {
+		if i >= len(t.flat) {
+			return
+		}
+		row := t.flat[i]
+		n.Level = row.depth + 1
+		if row.kids {
+			n.States |= a11y.Expandable
+			if t.expanded[row.node] {
+				n.States |= a11y.Expanded
+				n.Actions = append(n.Actions, a11y.Collapse)
+			} else {
+				n.Actions = append(n.Actions, a11y.Expand)
+			}
+		}
+	})
+}
+
+// AccessRequest carries out an assistive technology request on part key of the Tree (AccessActor).
+func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
+	if key >= 0 && key < len(t.flat) && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
+		t.SetExpanded(t.flat[key].node, r.Action == a11y.Expand)
+		return true
+	}
+	return t.List.AccessRequest(key, r)
+}
+
+// Access describes the Tabs to assistive technology (Accessible).
+func (t *Tabs) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTabList
+	for i, title := range t.titles {
+		b := gfx.Rect{H: t.headerH()} // not laid out yet
+		if i+1 < len(t.tabX) {
+			b = t.tabHitRect(i)
+		}
+		n := c.Virtual(i, b)
+		n.Role = a11y.RoleTab
+		n.Name = title
+		n.States |= a11y.Selectable
+		if i == t.sel {
+			n.States |= a11y.Selected
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+	c.FocusVirtual(t.sel)
+}
+
+// AccessRequest carries out an assistive technology request on part key of the Tabs (AccessActor).
+func (t *Tabs) AccessRequest(key int, r a11y.Request) bool {
+	if key >= 0 && key < len(t.titles) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
+		t.change(key)
+		return true
+	}
+	return false
+}
+
+// Access describes the menu and its items, as virtual children, to assistive
+// technology (Accessible).
+func (m *menu) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleMenu
+	top, vh := m.view()
+	for i, it := range m.items {
+		var y0, y1 float64
+		if i+1 < len(m.rowY) {
+			y0, y1 = m.rowY[i], m.rowY[i+1]
+		}
+		// A scrolling menu shows its rows only between the arrow bands:
+		// report the part of a row shown there, and a row scrolled
+		// wholly out of it as offscreen (issue #56).
+		hidden := false
+		if v0, v1 := max(y0, top), min(y1, top+vh); m.scrolling && v1 > v0 {
+			y0, y1 = v0, v1
+		} else if m.scrolling {
+			hidden = true
+		}
+		n := c.Virtual(i, gfx.Rect{Y: y0, W: m.rect.W, H: y1 - y0})
+		if hidden {
+			n.States |= a11y.Offscreen
+		}
+		switch {
+		case it.Separator:
+			n.Role = a11y.RoleSeparator
+			continue
+		case it.Checked != nil:
+			n.Role = a11y.RoleCheckMenuItem
+			n.States |= a11y.Checkable
+			if *it.Checked {
+				n.States |= a11y.Checked
+			}
+		default:
+			n.Role = a11y.RoleMenuItem
+		}
+		n.Name = it.Label
+		if it.Shortcut != "" {
+			n.Description = shortcutText(it.Shortcut)
+		}
+		if it.Disabled {
+			n.States |= a11y.Disabled
+		}
+		if len(it.Submenu) > 0 {
+			n.States |= a11y.HasPopup
+		}
+		n.States |= a11y.Selectable
+		if i == m.hover {
+			n.States |= a11y.Selected
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+	if m.hover >= 0 {
+		c.FocusVirtual(m.hover)
+	}
+}
+
+// AccessRequest activates the menu item with index key on a click request
+// (AccessActor).
+func (m *menu) AccessRequest(key int, r a11y.Request) bool {
+	if key >= 0 && key < len(m.items) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
+		m.activate(key)
+		return true
+	}
+	return false
+}
+
+// Access describes the MenuBar to assistive technology (Accessible).
+func (b *MenuBar) Access(c *AccessContext) {
+	if b.native {
+		return // the system menu bar is described by the system
+	}
+	c.Node.Role = a11y.RoleMenuBar
+	for i, title := range b.titles {
+		var x0, x1 float64
+		if i+1 < len(b.x) {
+			x0, x1 = b.x[i], b.x[i+1]
+		} else if i < len(b.x) {
+			x0, x1 = b.x[i], b.rect.W
+		}
+		tr := gfx.Rect{X: x0, W: x1 - x0, H: b.rect.H}
+		if b.rtl() {
+			tr = mirrorX(tr, b.rect.W)
+		}
+		n := c.Virtual(i, tr)
+		n.Role = a11y.RoleMenuItem
+		n.Name = title
+		n.States |= a11y.HasPopup | a11y.Expandable
+		if i == b.open {
+			n.States |= a11y.Expanded
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the MenuBar (AccessActor).
+func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
+	if b.native {
+		return false
+	}
+	if key >= 0 && key < len(b.titles) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
+		b.openMenu(key)
+		return true
+	}
+	return false
+}
+
+func moved(r gfx.Rect, dx, dy float64) gfx.Rect { r.X += dx; r.Y += dy; return r }
+
+// Access describes the Table to assistive technology (Accessible).
+func (t *Table) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTable
+	h := t.headerH()
+	for i, col := range t.Columns {
+		if i >= len(t.widths) {
+			break
+		}
+		n := c.Virtual(i, t.colRect(i, h))
+		n.Role = a11y.RoleColumnHeader
+		n.Name = col.Title
+		if t.OnSort != nil {
+			n.Actions = []a11y.Action{a11y.Click}
+		}
+		if i == t.sortCol {
+			if t.sortAsc {
+				n.Description = "sorted ascending"
+			} else {
+				n.Description = "sorted descending"
+			}
+		}
+	}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the Table (AccessActor).
+func (t *Table) AccessRequest(key int, r a11y.Request) bool {
+	if key < 0 || key >= len(t.Columns) || t.OnSort == nil || t.Disabled() {
+		return false
+	}
+	if r.Kind == a11y.DoAction && r.Action == a11y.Click {
+		asc := key != t.sortCol || !t.sortAsc
+		t.sortCol, t.sortAsc = key, asc
+		t.Invalidate()
+		t.OnSort(key, asc)
+		return true
+	}
+	return false
+}
+
+// Access describes the divider as a split pane with a value between 0 and 1
+// (Accessible).
+func (h *splitHandle) Access(c *AccessContext) {
+	s := h.s
+	c.Node.Role = a11y.RoleSplitPane
+	if s.Axis == Horizontal {
+		c.Node.States |= a11y.Vertical // the divider line runs vertically
+	} else {
+		c.Node.States |= a11y.Horizontal
+	}
+	c.Node.Value = &a11y.Value{Min: 0, Max: 1, Step: 0.05, Now: s.Ratio}
+	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+// AccessRequest moves the divider on a value or increment/decrement request
+// (AccessActor). A value that is NaN is refused.
+func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
+	s := h.s
+	if key != -1 || h.Disabled() {
+		return false
+	}
+	room := s.length() - splitBar
+	switch {
+	case r.Kind == a11y.SetValue && math.IsNaN(r.Number):
+		return false // radui-go issue #177
+	case r.Kind == a11y.SetValue:
+		s.moveTo(r.Number * room)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		s.moveTo(s.barPos() + room*0.05)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		s.moveTo(s.barPos() - room*0.05)
+	default:
+		return false
+	}
+	return true
+}
+
+// Access describes the SpinBox to assistive technology (Accessible).
+// Its field, which takes the focus, is the spin button node, holding
+// the text, the value (Min, Max, the step and the shown text) and the
+// increment and decrement actions. The box itself adds no node: its
+// Base.Label (or Form label) names the spin button and its Base.Tooltip
+// describes it, so the name is read once. The root calls it while
+// building AccessTree, on the UI goroutine.
+func (s *SpinBox) Access(c *AccessContext) {
+	c.labelsChild = true
+	// The field's node shows the box's Label and Tooltip, so a change
+	// to them (SetLabel marks only the box and its ancestors) must
+	// rebuild the field's node too, or it keeps the old name.
+	s.field.accDirty = true
+}
+
+// accessValue makes the node a spin button over the box's value.
+func (s *SpinBox) accessValue(c *AccessContext) {
+	c.Node.Role = a11y.RoleSpinButton
+	c.Node.Value = &a11y.Value{Min: min(s.Min, s.Max), Max: max(s.Min, s.Max), Step: s.step(), Now: s.value, Text: s.format(s.value)}
+	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+// AccessRequest carries out an assistive technology request on part key of the SpinBox (AccessActor).
+func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || s.Disabled() {
+		return false
+	}
+	switch {
+	case r.Kind == a11y.SetValue:
+		s.change(r.Number)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		s.change(s.value + s.step())
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		s.change(s.value - s.step())
+	default:
+		return false
+	}
+	return true
+}
+
+// Access describes the Spinner to assistive technology (Accessible).
+func (s *Spinner) Access(c *AccessContext) {
+	if !s.running {
+		return
+	}
+	c.Node.Role = a11y.RoleProgressBar
+	c.Node.States |= a11y.Busy
+}
+
+// Access describes the CommandPalette to assistive technology (Accessible).
+func (p *CommandPalette) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleDialog
+	c.Node.Name = "Command palette"
+	if p.Label != "" {
+		c.Node.Name = p.Label
+	}
+}

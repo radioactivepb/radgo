@@ -1,0 +1,167 @@
+//go:build linux
+
+package window
+
+import (
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
+)
+
+type dndState struct {
+	offer    *wayland.DataOffer
+	serial   uint32
+	win      *wlWindow
+	accepted string
+	x, y     float64
+
+	src     *wayland.DataSource // our own drag, if any
+	srcWin  *wlWindow
+	srcDone bool
+}
+
+func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
+	d := &b.clip.dnd
+	pos := func(ww *wlWindow, x, y wayland.Fixed) (float64, float64) {
+		m, t := float64(ww.marginW()), float64(ww.titleH())
+		return x.Float() - m, y.Float() - m - t
+	}
+	dev.OnEnter = func(serial, surf uint32, x, y wayland.Fixed, o *wayland.DataOffer) {
+		ww := b.windows[surf]
+		if ww == nil || o == nil {
+			return
+		}
+		if d.offer != nil && d.offer != o && d.offer != b.clip.offer {
+			d.offer.Destroy()
+		}
+		d.offer, d.serial, d.win, d.accepted = o, serial, ww, ""
+		d.x, d.y = pos(ww, x, y)
+		o.Accept(serial, "")
+		b.app.push(DropEvent{Window: ww.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: append([]string(nil), o.Mimes...)})
+	}
+	dev.OnMotion = func(_ uint32, x, y wayland.Fixed) {
+		if d.win == nil {
+			return
+		}
+		d.x, d.y = pos(d.win, x, y)
+		b.app.push(DropEvent{Window: d.win.w, Kind: DropMove, X: d.x, Y: d.y})
+	}
+	dev.OnLeave = func() {
+		if d.win != nil {
+			b.app.push(DropEvent{Window: d.win.w, Kind: DropLeave, X: d.x, Y: d.y})
+		}
+		if d.offer != nil && d.offer != b.clip.offer {
+			d.offer.Destroy()
+		}
+		d.offer, d.win = nil, nil
+	}
+	dev.OnDrop = func() {
+		o, ww, mime := d.offer, d.win, d.accepted
+		d.offer, d.win = nil, nil
+		if o == nil || ww == nil {
+			return
+		}
+		if mime == "" {
+			b.app.push(DropEvent{Window: ww.w, Kind: DropLeave, X: d.x, Y: d.y})
+			o.Destroy()
+			return
+		}
+		data, err := b.receive(func(fd int) error { return o.Receive(mime, fd) })
+		if err != nil {
+			b.app.push(DropEvent{Window: ww.w, Kind: DropLeave, X: d.x, Y: d.y})
+		} else {
+			b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: d.x, Y: d.y, Mime: mime, Data: data})
+		}
+		o.Finish()
+		o.Destroy()
+	}
+}
+
+// dndClosed forgets ww's part in drag and drop when it closes (#162), as
+// the X11 and macOS backends do: a drag over it is dropped, so that no
+// DropEvent comes for the closed window, and the app's own drag out of
+// it is cancelled with no DragEndEvent. Destroying the source makes the
+// compositor cancel the drag.
+func (b *wlBackend) dndClosed(ww *wlWindow) {
+	d := &b.clip.dnd
+	if d.win == ww {
+		if d.offer != nil && d.offer != b.clip.offer {
+			d.offer.Destroy()
+		}
+		d.offer, d.win, d.accepted = nil, nil, ""
+	}
+	if d.srcWin == ww {
+		if d.src != nil {
+			d.src.Destroy()
+		}
+		d.src, d.srcWin = nil, nil
+	}
+}
+
+// acceptDrop tells the drag source which type the window would take.
+func (ww *wlWindow) acceptDrop(mime string) {
+	d := &ww.b.clip.dnd
+	if d.offer == nil || d.win != ww || d.accepted == mime {
+		return
+	}
+	d.accepted = mime
+	d.offer.Accept(d.serial, mime)
+	if mime != "" {
+		d.offer.SetActions(wayland.DndCopy|wayland.DndMove, wayland.DndCopy)
+	} else {
+		d.offer.SetActions(wayland.DndNone, wayland.DndNone)
+	}
+}
+
+// startDrag offers data from a drag that began with the last button
+// press in this window.
+func (ww *wlWindow) startDrag(data map[string][]byte) bool {
+	b := ww.b
+	if b.dataMgr == nil || b.clip.dev == nil || len(data) == 0 || b.pressSerial == 0 {
+		return false
+	}
+	d := &b.clip.dnd
+	if d.src != nil {
+		d.src.Destroy()
+	}
+	src, err := b.dataMgr.CreateDataSource()
+	if err != nil {
+		return false
+	}
+	for m := range data {
+		src.Offer(m)
+	}
+	src.SetActions(wayland.DndCopy | wayland.DndMove)
+	var action uint32
+	end := func(done bool) {
+		if d.src != src {
+			return
+		}
+		d.src = nil
+		src.Destroy()
+		a := DragNone
+		if done {
+			switch action {
+			case wayland.DndMove:
+				a = DragMove
+			default:
+				a = DragCopy
+			}
+		}
+		b.app.push(DragEndEvent{Window: ww.w, Action: a})
+	}
+	src.OnSend = func(mime string, fd int) { serve(fd, string(data[mime])) }
+	src.OnAction = func(a uint32) { action = a }
+	src.OnCancelled = func() { end(false) }
+	src.OnFinished = func() { end(true) }
+	src.OnDropped = func() {
+		if src.Version() < 3 {
+			end(true)
+		}
+	}
+	d.src, d.srcWin = src, ww
+	// The pointer grab ends with the drag; whatever the app thought was
+	// held is released from its point of view.
+	// start_drag needs the press serial: Mutter ignores any other without
+	// cancelling the source, and DragEndEvent would never come (#215).
+	b.clip.dev.StartDrag(src, ww.surface, nil, b.pressSerial)
+	return true
+}

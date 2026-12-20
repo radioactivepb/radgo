@@ -1,0 +1,1127 @@
+//go:build darwin
+
+package window
+
+import (
+	"errors"
+	"math"
+	"runtime"
+	"time"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
+)
+
+// AppKit must be driven from the process's main thread. Locking the
+// main goroutine to it here, before main runs, is the only reliable way;
+// NewApp must therefore be called from the main goroutine.
+func init() { runtime.LockOSThread() }
+
+func newBackend(a *App) (backend, error) { return cocoaOrNil(newCocoa(a)) }
+
+// cocoaOrNil keeps a nil concrete pointer out of the backend interface:
+// App.Close and App.Post ask "a.be != nil" before they call it, and a
+// nil *cocoaBackend in the interface is not nil (#265). It is what
+// x11OrNil and waylandOrNil are on Linux.
+func cocoaOrNil(b *cocoaBackend, err error) (backend, error) {
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// The macOS backend never lets C call back into Go. Instead it:
+//   - pulls events with -[NSApplication nextEventMatchingMask:...] and
+//     translates them before handing them to -sendEvent:;
+//   - polls each window's size, scale and key status after events;
+//   - points the close button and the menu items that need the app
+//     (Quit, Close and the app's own, menu_darwin.go) at an
+//     NSMutableArray with action addObject:, so a click appends the
+//     sender to the array, which wait inspects;
+//   - shows frames by setting an IOSurface as the content view's layer
+//     contents, and paces Present with a timer at the screen's refresh
+//     rate.
+//
+// Known limits: AppKit runs its own loop while a window is being moved
+// or live-resized, so content is not redrawn until the mouse goes up.
+// Input methods work only in windows that called EnableTextInput (see
+// ime_darwin.go); elsewhere dead keys work through UCKeyTranslate.
+type cocoaBackend struct {
+	app     *App
+	nsapp   darwin.ID
+	mode    darwin.ID // NSDefaultRunLoopMode
+	actions darwin.ID // NSMutableArray that action senders are added to
+	windows []*cocoaWindow
+	menus   menuState // the main menu (menu_darwin.go)
+
+	keys         darwin.KeyTranslator
+	flags        uint64
+	mods         Mods
+	keysDown     []uint16
+	kbFocus      *cocoaWindow
+	cursorHidden bool
+	primary      string
+	desk         *cocoaDesktop
+	dnd          dndState
+	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
+	wakeEv       darwin.ID   // retained: the wake event the stub posts
+	secure       secureInput // secure event input for password fields (ime_darwin.go)
+}
+
+func newCocoa(a *App) (*cocoaBackend, error) {
+	if err := darwin.Load(); err != nil {
+		return nil, err
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	b := &cocoaBackend{app: a}
+	b.nsapp = darwin.Class("NSApplication").Send("sharedApplication")
+	if b.nsapp == 0 {
+		return nil, errors.New("window: no NSApplication")
+	}
+	b.nsapp.Send("setActivationPolicy:", 0) // regular app: Dock icon and menu bar
+	b.mode = darwin.Global("NSDefaultRunLoopMode")
+	if b.mode == 0 {
+		b.mode = darwin.String("kCFRunLoopDefaultMode").Retain()
+	}
+	b.actions = darwin.Alloc("NSMutableArray")
+	b.secure = newSecureEventInput()
+	b.menus.init(b)
+	// AppKit calls the content view's stub methods (drag and drop, text
+	// from the Character Viewer) from inside nextEventMatchingMask, which
+	// keeps waiting afterwards; posting the wake event ends the wait so
+	// pollState turns the recorded calls into events straight away.
+	b.wakeEv = b.wakeEvent().Retain()
+	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
+	b.nsapp.Send("finishLaunching")
+	b.nsapp.Send("activateIgnoringOtherApps:", true)
+	return b, nil
+}
+
+// wake posts an application-defined event, which ends
+// nextEventMatchingMask's wait. postEvent:atStart: may be called from
+// any thread.
+func (b *cocoaBackend) wake() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	b.nsapp.Send("postEvent:atStart:", b.wakeEvent(), false)
+}
+
+// wakeEvent returns a new autoreleased application-defined event.
+func (b *cocoaBackend) wakeEvent() darwin.ID {
+	return darwin.Class("NSEvent").Send("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
+		uint64(evAppDefined), darwin.Point{}, uint64(0), 0.0, 0, darwin.ID(0), 0, 0, 0)
+}
+
+func (b *cocoaBackend) close() {
+	b.secure.set(false)
+	darwin.NotifyRecorded(0, "", 0)
+	if b.wakeEv != 0 {
+		b.wakeEv.Release()
+		b.wakeEv = 0
+	}
+	if b.lastMouse != 0 {
+		b.lastMouse.Release()
+		b.lastMouse = 0
+	}
+	b.menus.close()
+	b.actions.Release()
+}
+
+// --- the loop ---
+
+const (
+	evLeftDown     = 1
+	evLeftUp       = 2
+	evRightDown    = 3
+	evRightUp      = 4
+	evMouseMoved   = 5
+	evLeftDragged  = 6
+	evRightDragged = 7
+	evMouseEntered = 8
+	evMouseExited  = 9
+	evKeyDown      = 10
+	evKeyUp        = 11
+	evFlagsChanged = 12
+	evScrollWheel  = 22
+	evOtherDown    = 25
+	evOtherUp      = 26
+	evOtherDragged = 27
+	evAppDefined   = 15 // posted by wake
+)
+
+func (b *cocoaBackend) wait(timeout time.Duration) error {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	for {
+		pool := darwin.PoolPush()
+		// Wait for the first event, no longer than the timeout or the
+		// next frame a window is waiting for; then drain the queue.
+		limit := timeout
+		if timeout > 0 {
+			limit = max(time.Until(deadline), 0)
+		}
+		for _, cw := range b.windows {
+			if cw.frameWait {
+				if d := max(time.Until(cw.nextFrame), 0); limit < 0 || d < limit {
+					limit = d
+				}
+			}
+		}
+		date := darwin.Class("NSDate").Send("distantPast")
+		switch {
+		case limit < 0:
+			date = darwin.Class("NSDate").Send("distantFuture")
+		case limit > 0:
+			date = darwin.Class("NSDate").Send("dateWithTimeIntervalSinceNow:", limit.Seconds())
+		}
+		for {
+			ev := b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
+				^uint64(0), date, b.mode, true)
+			if ev == 0 {
+				break
+			}
+			b.handle(ev)
+			date = darwin.Class("NSDate").Send("distantPast")
+		}
+		b.pollState()
+		darwin.PoolPop(pool)
+		// App.Post's wake-up event only ends the wait if the posted
+		// events are queued, as the other backends do (#195).
+		b.app.takePosted()
+		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+			return nil
+		}
+		if timeout > 0 && !time.Now().Before(deadline) {
+			return nil
+		}
+	}
+}
+
+// pollState reports changes AppKit made without telling us: sizes,
+// scales, key window, frame timers and clicked close buttons or menus.
+func (b *cocoaBackend) pollState() {
+	now := time.Now()
+	var key *cocoaWindow
+	for _, cw := range b.windows {
+		cw.sync()
+		if cw.frameWait && !now.Before(cw.nextFrame) {
+			cw.frameWait = false
+			cw.w.frameReady = true
+		}
+		if cw.win.SendBool("isKeyWindow") {
+			key = cw
+		}
+	}
+	if key != b.kbFocus {
+		if old := b.kbFocus; old != nil {
+			for len(b.keysDown) > 0 {
+				b.keyEvent(old, b.keysDown[len(b.keysDown)-1], false, false, 0)
+			}
+			b.mods, b.flags = 0, 0
+			b.keys.Reset()
+			old.w.focused = false
+			b.app.push(FocusEvent{old.w, false})
+		}
+		b.kbFocus = key
+		if b.desk != nil {
+			b.desk.refresh() // appearance changes can't be observed without callbacks
+		}
+		if key != nil {
+			key.w.focused = true
+			b.app.push(FocusEvent{key.w, true})
+		}
+	}
+	b.updateSecureInput()
+	for _, cw := range b.windows {
+		cw.pollSources()
+	}
+	b.checkGrab()
+	b.drainStub()
+	n := int(b.actions.SendUint("count"))
+	for i := 0; i < n; i++ {
+		sender := b.actions.Send("objectAtIndex:", i)
+		if b.menus.chosen(sender) {
+			continue
+		}
+		for _, cw := range b.windows {
+			if sender == cw.closeBtn {
+				b.app.push(CloseEvent{cw.w})
+			}
+		}
+	}
+	if n > 0 {
+		b.actions.Send("removeAllObjects")
+	}
+	// After the senders: a menu built again forgets the old items.
+	b.menus.update()
+}
+
+// modalEnded brings the input state back in step after AppKit ran a
+// loop of its own that handle saw nothing of (a file panel's runModal).
+// That loop took the key-ups, the flags-changed and the mouse-ups of
+// whatever was held when it began: the Command and O of the shortcut
+// that opened the panel stayed in keysDown, and b.mods kept ModSuper, so
+// the next click was a Command-click and the next press of Command a
+// release (#262). pollState does not catch it: the key window is the
+// same before and after.
+//
+// Every key and button the app saw pressed is released, as when the key
+// window changes, and the modifiers are read from the system, since a
+// modifier may still be held. One that is has been reported released;
+// its real release then finds it not in keysDown and is not reported
+// again.
+func (b *cocoaBackend) modalEnded() {
+	if cw := b.kbFocus; cw != nil {
+		for len(b.keysDown) > 0 {
+			b.keyEvent(cw, b.keysDown[len(b.keysDown)-1], false, false, 0)
+		}
+	}
+	b.keysDown = b.keysDown[:0]
+	b.keys.Reset()
+	b.flags = darwin.Class("NSEvent").SendUint("modifierFlags") // the keys down now
+	b.mods = modsFromFlags(b.flags)
+	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
+	for _, cw := range b.windows {
+		if len(cw.held) == 0 {
+			continue
+		}
+		x, y, inside := cw.screenPos(sp)
+		for i := len(cw.held) - 1; i >= 0; i-- {
+			b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
+		}
+		cw.held = cw.held[:0]
+		if !inside && cw.inContent {
+			cw.leave()
+		}
+	}
+}
+
+func (b *cocoaBackend) windowFor(ns darwin.ID) *cocoaWindow {
+	if ns == 0 {
+		return nil
+	}
+	for _, cw := range b.windows {
+		if cw.win == ns {
+			return cw
+		}
+	}
+	return nil
+}
+
+func (b *cocoaBackend) handle(ev darwin.ID) {
+	typ := ev.SendUint("type")
+	if typ == evAppDefined {
+		return // only there to end the wait
+	}
+	cw := b.windowFor(ev.Send("window"))
+	switch typ {
+	case evKeyDown, evKeyUp:
+		b.flags = ev.SendUint("modifierFlags")
+		b.mods = modsFromFlags(b.flags)
+		// Command-W goes to the app, not the Close menu item, when the
+		// focused window asked for it (Options.HandleCloseKey). Only
+		// exactly Command: Shift-, Option- and Control-Command-W keep
+		// their menu meanings.
+		ownW := b.kbFocus != nil && b.kbFocus.ownCloseKey && b.mods&^(ModCapsLock|ModNumLock) == ModSuper &&
+			macKeys[uint16(ev.SendUint("keyCode"))] == KeyW
+		// Command keys go to the menu bar first, for the standard
+		// items (Hide, Quit, Minimize, Emoji & Symbols), except the app
+		// items' key equivalents: those are only shown there and arrive
+		// as KeyEvents, so the focused widget sees Command-C before an
+		// Edit menu's Copy item does (MenuItem.Shortcut). Without a key
+		// window there is no one to deliver them to, so the menu keeps
+		// them.
+		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
+			appKey := false
+			if b.kbFocus != nil {
+				code := uint16(ev.SendUint("keyCode"))
+				appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
+			}
+			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
+				return
+			}
+		}
+		if cw = b.kbFocus; cw == nil {
+			return
+		}
+		code := uint16(ev.SendUint("keyCode"))
+		repeat := typ == evKeyDown && ev.SendBool("isARepeat")
+		// Password fields bypass the input method (as NSSecureTextField
+		// does): the press is typed with the keyboard layout below.
+		if typ == evKeyDown && cw.text != nil && !cw.text.Password && b.flags&darwin.FlagCommand == 0 {
+			// The input method sees the press first. While it composes,
+			// the press is its own and the app gets IMEEvents instead.
+			composing, typed := b.imeKeyDown(cw, ev)
+			if composing {
+				return
+			}
+			if b.trackKey(code, true) {
+				b.keyEvent(cw, code, true, repeat, 0)
+				if typed != "" && printable(typed) && !funcKeyText(typed) {
+					b.app.push(TextEvent{cw.w, typed})
+				}
+			}
+			return
+		}
+		if !b.trackKey(code, typ == evKeyDown) {
+			return
+		}
+		b.keyEvent(cw, code, typ == evKeyDown, repeat, ev)
+		return // key events never go to sendEvent: nothing there wants them, and it beeps
+	case evFlagsChanged:
+		b.flagsChanged(ev)
+		return
+	case evLeftDown, evRightDown, evOtherDown, evLeftUp, evRightUp, evOtherUp:
+		if typ == evLeftDown {
+			b.setLastMouse(ev)
+		}
+		if cw != nil {
+			cw.mouseButton(ev, typ)
+		}
+	case evMouseMoved, evLeftDragged, evRightDragged, evOtherDragged, evMouseEntered:
+		if typ == evLeftDragged {
+			b.setLastMouse(ev)
+		}
+		if t := b.moveTarget(cw, ev); t != nil && t != cw {
+			t.mouseMovedTo(t.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation")))
+		} else if cw != nil {
+			cw.mouseMoved(ev)
+		}
+	case evMouseExited:
+		if cw != nil && cw.inContent && len(cw.held) == 0 {
+			cw.leave()
+		}
+	case evScrollWheel:
+		if cw != nil {
+			cw.scroll(ev)
+		}
+	}
+	b.nsapp.Send("sendEvent:", ev)
+}
+
+// setLastMouse keeps the event StartDrag will start a drag from.
+func (b *cocoaBackend) setLastMouse(ev darwin.ID) {
+	if b.lastMouse != 0 {
+		b.lastMouse.Release()
+	}
+	b.lastMouse = ev.Retain()
+}
+
+func modsFromFlags(f uint64) Mods {
+	var m Mods
+	if f&darwin.FlagShift != 0 {
+		m |= ModShift
+	}
+	if f&darwin.FlagControl != 0 {
+		m |= ModCtrl
+	}
+	if f&darwin.FlagOption != 0 {
+		m |= ModAlt
+	}
+	if f&darwin.FlagCommand != 0 {
+		m |= ModSuper
+	}
+	if f&darwin.FlagCapsLock != 0 {
+		m |= ModCapsLock
+	}
+	return m
+}
+
+func (b *cocoaBackend) trackKey(code uint16, pressed bool) bool {
+	for i, c := range b.keysDown {
+		if c == code {
+			if !pressed {
+				b.keysDown = append(b.keysDown[:i], b.keysDown[i+1:]...)
+			}
+			return true
+		}
+	}
+	if pressed {
+		b.keysDown = append(b.keysDown, code)
+		return true
+	}
+	return false
+}
+
+// keyEvent reports a key and, for presses, the text it types. ev may be
+// 0 for synthesized releases.
+func (b *cocoaBackend) keyEvent(cw *cocoaWindow, code uint16, pressed, repeat bool, ev darwin.ID) {
+	if !pressed {
+		b.trackKey(code, false)
+	}
+	key := macKey(code, b.keys.TranslatePlain(code))
+	b.app.push(KeyEvent{Window: cw.w, Key: key, Code: uint32(code), Pressed: pressed, Repeat: repeat, Mods: b.mods})
+	if !pressed || ev == 0 {
+		return
+	}
+	// Command and Control combinations are shortcuts, not text.
+	if b.flags&(darwin.FlagCommand|darwin.FlagControl) != 0 {
+		return
+	}
+	text, ok := b.keys.Translate(code, b.flags)
+	if !ok {
+		text = ev.Send("characters").GoString()
+	}
+	if text != "" && printable(text) && !funcKeyText(text) {
+		b.app.push(TextEvent{cw.w, text})
+	}
+}
+
+// funcKeyText reports AppKit's private-use characters for function and
+// arrow keys (U+F700 to U+F8FF).
+func funcKeyText(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return r >= 0xF700 && r <= 0xF8FF
+}
+
+func printable(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return false
+		}
+	}
+	return true
+}
+
+// flagsChanged turns a modifier key's NSFlagsChanged event into a press
+// or release.
+func (b *cocoaBackend) flagsChanged(ev darwin.ID) {
+	flags := ev.SendUint("modifierFlags")
+	code := uint16(ev.SendUint("keyCode"))
+	b.flags = flags
+	b.mods = modsFromFlags(flags)
+	cw := b.kbFocus
+	if cw == nil {
+		return
+	}
+	var bit uint64
+	switch code {
+	case 0x38, 0x3C:
+		bit = darwin.FlagShift
+	case 0x3B, 0x3E:
+		bit = darwin.FlagControl
+	case 0x3A, 0x3D:
+		bit = darwin.FlagOption
+	case 0x37, 0x36:
+		bit = darwin.FlagCommand
+	case 0x39:
+		// Caps Lock reports its lock state, not the key: send a tap.
+		b.keyEvent(cw, code, true, false, 0)
+		b.keyEvent(cw, code, false, false, 0)
+		return
+	default:
+		return
+	}
+	// The flag covers both keys of a pair, so a release of one while the
+	// other is held keeps the bit; track the key itself.
+	down := false
+	for _, c := range b.keysDown {
+		if c == code {
+			down = true
+		}
+	}
+	pressed := flags&bit != 0 && !down
+	if !pressed && !down {
+		return
+	}
+	if pressed {
+		b.trackKey(code, true)
+	}
+	b.keyEvent(cw, code, pressed, false, 0)
+}
+
+// --- windows ---
+
+type cocoaWindow struct {
+	b        *cocoaBackend
+	w        *Window
+	win      darwin.ID // NSWindow
+	view     darwin.ID // content NSView, layer-backed
+	layer    darwin.ID
+	closeBtn darwin.ID
+
+	ownCloseKey bool // Options.HandleCloseKey
+
+	surfaces []*darwin.Surface
+	frames   map[*darwin.Surface]uint64 // present count when each was last shown
+	presents uint64
+	age      int
+	cur      *darwin.Surface
+	curView  *gfx.Surface
+	// views holds the one gfx.Surface handed out for each IOSurface,
+	// so that it can be emptied before the IOSurface is released (#158).
+	views     map[*darwin.Surface]*gfx.Surface
+	shown     *darwin.Surface
+	frameWait bool
+	nextFrame time.Time
+	interval  time.Duration
+
+	cursor    Cursor
+	inContent bool
+	held      []Button
+
+	parent    *cocoaWindow // of a popup
+	grab      bool
+	dismissed bool
+
+	text   *TextInputSpec // input method support, when enabled
+	marked string         // the input method's uncommitted text
+	// sourceMemo is the input source to select again when a password
+	// field's Roman-only limit is lifted (passwordChanged).
+	sourceMemo inputSourceMemo
+}
+
+func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	const styleTitled, styleClosable, styleMiniaturizable, styleResizable = 1, 2, 4, 8
+	rect := darwin.Rect{Size: darwin.Size{W: float64(o.Width), H: float64(o.Height)}}
+	win := darwin.Class("NSWindow").Send("alloc").Send("initWithContentRect:styleMask:backing:defer:",
+		rect, uint64(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint64(2), false)
+	if win == 0 {
+		return nil, errors.New("window: NSWindow init failed")
+	}
+	cw := &cocoaWindow{b: b, w: w, win: win, interval: time.Second / 60, ownCloseKey: o.HandleCloseKey}
+	win.Send("setReleasedWhenClosed:", false)
+	win.Send("setTitle:", darwin.String(o.Title))
+	win.Send("setAcceptsMouseMovedEvents:", true)
+	if o.MinWidth > 0 || o.MinHeight > 0 {
+		win.Send("setContentMinSize:", darwin.Size{W: float64(max(o.MinWidth, 1)), H: float64(max(o.MinHeight, 1))})
+	}
+	if o.MaxWidth > 0 || o.MaxHeight > 0 {
+		mw, mh := float64(o.MaxWidth), float64(o.MaxHeight)
+		if mw <= 0 {
+			mw = math.MaxFloat32
+		}
+		if mh <= 0 {
+			mh = math.MaxFloat32
+		}
+		win.Send("setContentMaxSize:", darwin.Size{W: mw, H: mh})
+	}
+	cw.view = newContentView()
+	win.Send("setContentView:", cw.view)
+	win.Send("makeFirstResponder:", cw.view) // so input methods talk to it
+	registerDragTypes(cw.view)
+	cw.view.Send("setWantsLayer:", true)
+	cw.layer = cw.view.Send("layer")
+	// Keep stale frames pinned to the top left during live resize
+	// instead of stretching them.
+	cw.layer.Send("setContentsGravity:", darwin.String("topLeft"))
+	area := darwin.Class("NSTrackingArea").Send("alloc").Send("initWithRect:options:owner:userInfo:",
+		darwin.Rect{}, uint64(0x1|0x2|0x80|0x200), cw.view, darwin.ID(0)) // entered/exited, moved, always, in visible rect
+	cw.view.Send("addTrackingArea:", area)
+	area.Release()
+	cw.closeBtn = win.Send("standardWindowButton:", 0)
+	cw.closeBtn.Send("setTarget:", b.actions)
+	cw.closeBtn.Send("setAction:", darwin.Sel("addObject:"))
+	if scr := win.Send("screen"); scr != 0 && scr.SendBool("respondsToSelector:", darwin.Sel("maximumFramesPerSecond")) {
+		if fps := scr.SendUint("maximumFramesPerSecond"); fps >= 24 && fps <= 1000 {
+			cw.interval = time.Second / time.Duration(fps)
+		}
+	}
+	win.Send("center")
+	win.Send("makeKeyAndOrderFront:", darwin.ID(0))
+	b.windows = append(b.windows, cw)
+	w.width, w.height = 0, 0 // so sync reports the first size
+	cw.sync()
+	w.frameReady = true
+	return cw, nil
+}
+
+// sync reads the content size and backing scale and reports changes.
+func (cw *cocoaWindow) sync() {
+	w := cw.w
+	fr := cw.view.SendRect("frame")
+	nw, nh := max(1, int(math.Round(fr.Size.W))), max(1, int(math.Round(fr.Size.H)))
+	s := cw.win.SendFloat("backingScaleFactor")
+	if s <= 0 {
+		s = 1
+	}
+	if s != w.scale {
+		w.scale = s
+		cw.b.app.push(ScaleEvent{w, s})
+		w.width = -1 // force a ResizeEvent for the new framebuffer size
+	}
+	if nw != w.width || nh != w.height {
+		w.width, w.height = nw, nh
+		fw, fh := w.FramebufferSize()
+		cw.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
+		w.frameReady = true
+	}
+	const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
+	full := cw.win.SendUint("styleMask")&styleFullScreen != 0
+	w.setState(WindowState{
+		Maximized:  !full && cw.win.SendBool("isZoomed"),
+		Fullscreen: full,
+		Minimized:  cw.win.SendBool("isMiniaturized"),
+	})
+}
+
+func (cw *cocoaWindow) setMaximized(on bool) {
+	if cw.win.SendBool("isZoomed") != on {
+		cw.win.Send("zoom:", darwin.ID(0))
+	}
+	cw.sync()
+}
+
+func (cw *cocoaWindow) setFullscreen(on bool) {
+	const styleFullScreen = 1 << 14
+	if (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
+		cw.win.Send("toggleFullScreen:", darwin.ID(0))
+	}
+}
+
+func (cw *cocoaWindow) minimize() { cw.win.Send("miniaturize:", darwin.ID(0)) }
+
+// pos returns the event's location in content coordinates, top-left
+// origin, and whether it is inside the content.
+func (cw *cocoaWindow) pos(ev darwin.ID) (x, y float64, inside bool) {
+	loc := ev.SendPoint("locationInWindow")
+	p := cw.view.SendPoint("convertPoint:fromView:", loc, darwin.ID(0))
+	h := cw.view.SendRect("bounds").Size.H
+	x, y = p.X, h-p.Y
+	return x, y, x >= 0 && y >= 0 && x < float64(cw.w.width) && y < float64(cw.w.height)
+}
+
+func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
+	b := cw.b
+	x, y, inside := cw.pos(ev)
+	pressed := typ == evLeftDown || typ == evRightDown || typ == evOtherDown
+	var btn Button
+	switch typ {
+	case evLeftDown, evLeftUp:
+		btn = ButtonLeft
+		if b.flags&darwin.FlagControl != 0 && pressed {
+			btn = ButtonRight // Control-click is a right click on the Mac
+		}
+	case evRightDown, evRightUp:
+		btn = ButtonRight
+	default:
+		switch ev.SendUint("buttonNumber") {
+		case 2:
+			btn = ButtonMiddle
+		case 3:
+			btn = ButtonBack
+		case 4:
+			btn = ButtonForward
+		default:
+			btn = ButtonOther
+		}
+	}
+	if pressed {
+		if !inside {
+			return // the title bar or a resize edge: AppKit's
+		}
+		cw.held = append(cw.held, btn)
+		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})
+		return
+	}
+	// A release goes to the app only if it saw the press. Control-click
+	// was reported as right, so a left release that matches no held left
+	// press ends a held right press. The exact match is looked for first:
+	// with left and the real right button both held, the left release
+	// must not end the right press (#194).
+	i := heldRelease(cw.held, btn, typ == evLeftUp)
+	if i < 0 {
+		return
+	}
+	h := cw.held[i]
+	cw.held = append(cw.held[:i], cw.held[i+1:]...)
+	b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
+	if len(cw.held) == 0 && !inside && cw.inContent {
+		cw.leave()
+	}
+}
+
+// heldRelease returns the index in held of the press that a release of
+// btn ends, newest first, or -1. leftUp is a left mouse-up event, which
+// also ends a Control-click reported as a right press when no left press
+// is held.
+func heldRelease(held []Button, btn Button, leftUp bool) int {
+	for i := len(held) - 1; i >= 0; i-- {
+		if held[i] == btn {
+			return i
+		}
+	}
+	if btn == ButtonLeft && leftUp {
+		for i := len(held) - 1; i >= 0; i-- {
+			if held[i] == ButtonRight {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// moveTarget picks the window a pointer motion belongs to. AppKit
+// attributes motion to the window that owns the tracking (often the key
+// window, such as an open popup menu), not to the window under the
+// pointer, so motion that leaves a popup for its parent would otherwise
+// never reach the parent and a menu bar could not follow the pointer.
+// Motion with a button held stays with its window (a drag).
+func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
+	if cw != nil {
+		if len(cw.held) > 0 {
+			return cw
+		}
+		if _, _, inside := cw.pos(ev); inside {
+			return cw
+		}
+	}
+	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
+	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
+		w := b.windows[i]
+		if w == cw || len(w.held) > 0 {
+			continue
+		}
+		if _, _, inside := w.screenPos(sp); inside {
+			if cw != nil && cw.inContent {
+				cw.leave()
+			}
+			return w
+		}
+	}
+	return cw
+}
+
+// screenPos converts a point in screen coordinates (bottom-left origin)
+// to the window's content coordinates.
+func (cw *cocoaWindow) screenPos(sp darwin.Point) (x, y float64, inside bool) {
+	cr := cw.win.SendRect("contentRectForFrameRect:", cw.win.SendRect("frame"))
+	x, y = sp.X-cr.Origin.X, cr.Origin.Y+cr.Size.H-sp.Y
+	return x, y, x >= 0 && y >= 0 && x < float64(cw.w.width) && y < float64(cw.w.height)
+}
+
+func (cw *cocoaWindow) mouseMoved(ev darwin.ID) {
+	cw.mouseMovedTo(cw.pos(ev))
+}
+
+func (cw *cocoaWindow) mouseMovedTo(x, y float64, inside bool) {
+	b := cw.b
+	if len(cw.held) > 0 {
+		b.app.push(PointerEvent{cw.w, PointerMove, x, y, b.mods})
+		return
+	}
+	if inside {
+		kind := PointerMove
+		if !cw.inContent {
+			kind = PointerEnter
+			cw.inContent = true
+		}
+		b.app.push(PointerEvent{cw.w, kind, x, y, b.mods})
+		cw.applyCursor()
+	} else if cw.inContent {
+		cw.leave()
+	}
+}
+
+func (cw *cocoaWindow) leave() {
+	cw.inContent = false
+	cw.b.app.push(PointerEvent{cw.w, PointerLeave, 0, 0, cw.b.mods})
+	cw.b.showCursor(true)
+	darwin.Class("NSCursor").Send("arrowCursor").Send("set")
+}
+
+func (cw *cocoaWindow) scroll(ev darwin.ID) {
+	x, y, inside := cw.pos(ev)
+	if !inside && len(cw.held) == 0 {
+		return
+	}
+	dx, dy := ev.SendFloat("scrollingDeltaX"), ev.SendFloat("scrollingDeltaY")
+	precise := ev.SendBool("hasPreciseScrollingDeltas")
+	if precise {
+		dx, dy = dx/10, dy/10 // points to lines, matching the Wayland backend
+	}
+	if dx == 0 && dy == 0 {
+		return
+	}
+	// AppKit's deltas are content motion (positive y moves content down,
+	// which scrolls up); ours are scroll direction.
+	cw.b.app.push(ScrollEvent{cw.w, -dx, -dy, precise, x, y, cw.b.mods})
+}
+
+func (cw *cocoaWindow) applyCursor() {
+	b := cw.b
+	if cw.cursor == CursorHidden {
+		b.showCursor(false)
+		return
+	}
+	b.showCursor(true)
+	name := "arrowCursor"
+	switch cw.cursor {
+	case CursorText:
+		name = "IBeamCursor"
+	case CursorPointer:
+		name = "pointingHandCursor"
+	case CursorCrosshair:
+		name = "crosshairCursor"
+	case CursorMove:
+		name = "openHandCursor"
+	case CursorNotAllowed:
+		name = "operationNotAllowedCursor"
+	case CursorResizeEW:
+		name = "resizeLeftRightCursor"
+	case CursorResizeNS:
+		name = "resizeUpDownCursor"
+	case CursorResizeNESW:
+		name = "_windowResizeNorthEastSouthWestCursor"
+	case CursorResizeNWSE:
+		name = "_windowResizeNorthWestSouthEastCursor"
+	}
+	cls := darwin.Class("NSCursor")
+	if !cls.SendBool("respondsToSelector:", darwin.Sel(name)) {
+		name = "arrowCursor"
+	}
+	cls.Send(name).Send("set")
+}
+
+func (b *cocoaBackend) showCursor(show bool) {
+	if show == !b.cursorHidden {
+		return
+	}
+	b.cursorHidden = !show
+	if show {
+		darwin.Class("NSCursor").Send("unhide")
+	} else {
+		darwin.Class("NSCursor").Send("hide")
+	}
+}
+
+func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
+	if cw.cur != nil {
+		return cw.curView, nil
+	}
+	fw, fh := cw.w.FramebufferSize()
+	fw, fh = max(fw, 1), max(fh, 1)
+	keep := cw.surfaces[:0]
+	for _, s := range cw.surfaces {
+		if (s.W != fw || s.H != fh) && s != cw.shown && !s.InUse() {
+			delete(cw.frames, s)
+			cw.releaseView(s)
+			s.Release()
+			continue
+		}
+		keep = append(keep, s)
+	}
+	cw.surfaces = keep
+	var pick *darwin.Surface
+	for tries := 0; pick == nil; tries++ {
+		for _, s := range cw.surfaces {
+			if s.W == fw && s.H == fh && s != cw.shown && !s.InUse() {
+				pick = s
+				break
+			}
+		}
+		if pick == nil && len(cw.surfaces) < 3 {
+			s, err := darwin.NewSurface(fw, fh)
+			if err != nil {
+				return nil, err
+			}
+			cw.surfaces = append(cw.surfaces, s)
+			pick = s
+		}
+		if pick == nil {
+			if tries > 50 {
+				// The window server is holding every buffer; draw into
+				// the oldest rather than stall the app.
+				for _, s := range cw.surfaces {
+					if s != cw.shown {
+						pick = s
+						break
+					}
+				}
+				if pick == nil {
+					pick = cw.surfaces[0]
+				}
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	pix, err := pick.Lock()
+	if err != nil {
+		return nil, err
+	}
+	cw.cur = pick
+	v := gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
+	if old := cw.views[pick]; old != nil {
+		// Re-point the Surface the app may still hold from an earlier
+		// frame, so that releaseView can empty it.
+		old.Pix, old.Stride, old.W, old.H = v.Pix, v.Stride, v.W, v.H
+		old.ResetState()
+		v = old
+	} else {
+		if cw.views == nil {
+			cw.views = map[*darwin.Surface]*gfx.Surface{}
+		}
+		cw.views[pick] = v
+	}
+	cw.curView = v
+	cw.age = 0
+	if f := cw.frames[pick]; f != 0 {
+		cw.age = int(cw.presents + 1 - f)
+	}
+	return cw.curView, nil
+}
+
+// releaseView empties the Surface handed out for s before s is
+// released, so that a caller still holding it draws nothing instead of
+// writing to freed memory (#158).
+func (cw *cocoaWindow) releaseView(s *darwin.Surface) {
+	emptySurface(cw.views[s])
+	delete(cw.views, s)
+}
+
+// previousFrame is nil: the shown IOSurface may be in use by the window
+// server, so scrolled views redraw instead.
+func (cw *cocoaWindow) previousFrame() *gfx.Surface { return nil }
+
+func (cw *cocoaWindow) framebufferAge() int {
+	if cw.cur == nil {
+		return 0
+	}
+	return cw.age
+}
+
+// present shows the current surface. The layer always composites its
+// whole contents, so damage changes nothing here.
+func (cw *cocoaWindow) present(damage []gfx.Rect) error {
+	if _, err := cw.framebuffer(); err != nil {
+		return err
+	}
+	s := cw.cur
+	s.Unlock()
+	cw.cur, cw.curView = nil, nil
+	tx := darwin.Class("CATransaction")
+	tx.Send("begin")
+	tx.Send("setDisableActions:", true) // no cross-fade between frames
+	cw.layer.Send("setContentsScale:", cw.w.scale)
+	cw.layer.Send("setContents:", darwin.ID(s.Ref))
+	if s == cw.shown && cw.layer.SendBool("respondsToSelector:", darwin.Sel("setContentsChanged")) {
+		cw.layer.Send("setContentsChanged")
+	}
+	tx.Send("commit")
+	cw.shown = s
+	if cw.frames == nil {
+		cw.frames = map[*darwin.Surface]uint64{}
+	}
+	cw.presents++
+	cw.frames[s] = cw.presents
+	if !cw.frameWait {
+		cw.frameWait = true
+		cw.nextFrame = time.Now().Add(cw.interval)
+	}
+	return nil
+}
+
+func (cw *cocoaWindow) setTitle(t string) {
+	pool := darwin.PoolPush()
+	cw.win.Send("setTitle:", darwin.String(t))
+	darwin.PoolPop(pool)
+}
+
+func (cw *cocoaWindow) setCursor(c Cursor) {
+	cw.cursor = c
+	if cw.inContent {
+		cw.applyCursor()
+	}
+}
+
+func (cw *cocoaWindow) close() {
+	b := cw.b
+	b.menus.windowClosed(cw.w)
+	if b.kbFocus == cw {
+		b.kbFocus = nil
+		b.keysDown = b.keysDown[:0]
+	}
+	password := cw.text != nil && cw.text.Password
+	composing := cw.text != nil && cw.marked != ""
+	cw.text = nil // calls for this view are dropped from here on
+	if composing {
+		// The marked-text replies are shared by every view: clear them,
+		// or the other windows keep reporting this composition (#165).
+		cw.discardMarked()
+	}
+	if password {
+		// Lift the Roman-only limit while the view still exists,
+		// release secure input, and give the user back the input
+		// source the password field switched away from (#61) if this is
+		// the key window; a window closed in the background only
+		// forgets it (passwordChanged).
+		cw.passwordChanged(false)
+		cw.sourceMemo.check = "" // no poll for a closed window
+	}
+	b.updateSecureInput()
+	if cw.cur != nil {
+		cw.cur.Unlock()
+		cw.cur = nil
+	}
+	if b.dnd.win == cw {
+		b.dnd.win = nil
+	}
+	if b.dnd.srcWin == cw {
+		b.dnd.srcWin = nil
+	}
+	cw.layer.Send("setContents:", darwin.ID(0))
+	if cw.closeBtn != 0 {
+		cw.closeBtn.Send("setTarget:", darwin.ID(0))
+	}
+	if cw.parent != nil {
+		cw.parent.win.Send("removeChildWindow:", cw.win)
+	}
+	cw.win.Send("orderOut:", darwin.ID(0))
+	cw.win.Send("close")
+	cw.win.Release()
+	cw.view.Release()
+	for _, s := range cw.surfaces {
+		cw.releaseView(s)
+		s.Release()
+	}
+	cw.surfaces, cw.curView = nil, nil
+	for i, x := range b.windows {
+		if x == cw {
+			b.windows = append(b.windows[:i], b.windows[i+1:]...)
+			break
+		}
+	}
+}
+
+func (cw *cocoaWindow) pending() bool { return cw.frameWait }
+
+// --- clipboard ---
+
+func (b *cocoaBackend) setClipboard(primary bool, s string) {
+	if primary {
+		b.primary = s // macOS has no primary selection; keep it in the app
+		return
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	pb := darwin.Class("NSPasteboard").Send("generalPasteboard")
+	pb.Send("clearContents")
+	pb.Send("setString:forType:", darwin.String(s), darwin.Global("NSPasteboardTypeString"))
+}
+
+func (b *cocoaBackend) clipboard(primary bool) (string, bool) {
+	if primary {
+		return b.primary, b.primary != ""
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	pb := darwin.Class("NSPasteboard").Send("generalPasteboard")
+	str := pb.Send("stringForType:", darwin.Global("NSPasteboardTypeString"))
+	if str == 0 {
+		return "", false
+	}
+	return str.GoString(), true
+}
+
+func (cw *cocoaWindow) exportHandle() string { return "" }
+
+func (cw *cocoaWindow) native() uintptr { return uintptr(cw.view) }

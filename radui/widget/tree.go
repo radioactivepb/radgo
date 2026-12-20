@@ -1,0 +1,302 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Tree shows a hierarchy as an expandable, virtualized list. N is the
+// node type: anything comparable (a pointer, an ID, a path). The tree
+// asks for children only of expanded nodes, so huge or lazy hierarchies
+// are fine. The hierarchy may contain cycles (a node that is its own
+// ancestor): such a node is shown as a leaf where it repeats.
+//
+// Keyboard: as List, plus Right expands (or moves to the first child)
+// and Left collapses (or moves to the parent).
+//
+// In a right-to-left layout (Base.Direction) rows are indented from the
+// right, the expander arrow of a closed node points left, and Left
+// expands while Right collapses.
+//
+// Make one with NewTree; the zero Tree is not usable. Children must be
+// set.
+type Tree[N comparable] struct {
+	List
+	roots []N
+	// Children returns a node's children; it must be set. HasChildren,
+	// if set, answers without building them (for lazy loading).
+	// RowLabel names a node; nil leaves rows blank.
+	Children    func(N) []N
+	HasChildren func(N) bool
+	RowLabel    func(N) string
+	// OnExpand, if set, is called when a node is expanded or collapsed,
+	// by the user or by SetExpanded.
+	OnExpand func(n N, expanded bool)
+	// Icon, if set, returns the icon drawn before a node's label (nil
+	// for none), such as a folder or a file.
+	Icon func(N) Icon
+
+	expanded map[N]bool
+	flat     []treeRow[N]
+	indent   float64
+}
+
+type treeRow[N comparable] struct {
+	node   N
+	depth  int
+	parent int // row index of the parent, or -1
+	kids   bool
+}
+
+// NewTree returns a tree with the given top-level nodes.
+func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string) *Tree[N] {
+	t := &Tree[N]{roots: roots, Children: children, RowLabel: label, expanded: map[N]bool{}, indent: 18}
+	l := NewList(0, nil)
+	t.List = *l
+	t.List.s.owner = &t.Base
+	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
+	t.List.s.onScroll = t.List.syncRows
+	t.PaintRow = t.paintRow
+	t.flatten()
+	t.count = len(t.flat)
+	return t
+}
+
+// rowLabel names a node by RowLabel.
+func (t *Tree[N]) rowLabel(n N) string {
+	if t.RowLabel != nil {
+		return t.RowLabel(n)
+	}
+	return ""
+}
+
+// SelectNode selects n alone and scrolls it into view, reporting
+// whether it was found among the visible rows (expand its ancestors
+// first with SetExpanded). OnSelect is not called.
+func (t *Tree[N]) SelectNode(n N) bool {
+	for i, row := range t.flat {
+		if row.node == n {
+			t.Select(i)
+			t.ScrollToRow(i)
+			return true
+		}
+	}
+	return false
+}
+
+// SetRoots replaces the top-level nodes.
+func (t *Tree[N]) SetRoots(roots []N) {
+	t.roots = roots
+	t.Refresh()
+}
+
+// Refresh rebuilds the visible rows after the hierarchy changed,
+// keeping expansion and, where the nodes still exist, the selection.
+func (t *Tree[N]) Refresh() {
+	// The selected nodes as a set: looking every row up in a slice of
+	// them takes rows x selected steps, a second for each expand with
+	// 40,000 rows selected (#259).
+	sel := make(map[N]struct{}, len(t.selected))
+	for i := range t.selected {
+		if i >= 0 && i < len(t.flat) {
+			sel[t.flat[i].node] = struct{}{}
+		}
+	}
+	t.flatten()
+	clear(t.selected)
+	if len(sel) > 0 {
+		for i, r := range t.flat {
+			if _, ok := sel[r.node]; ok {
+				t.selected[i] = true
+			}
+		}
+	}
+	t.List.SetCount(len(t.flat))
+}
+
+func (t *Tree[N]) hasKids(n N) bool {
+	if t.HasChildren != nil {
+		return t.HasChildren(n)
+	}
+	return len(t.Children(n)) > 0
+}
+
+func (t *Tree[N]) flatten() {
+	t.flat = t.flat[:0]
+	// Walk with an explicit stack, not recursion, so a very deep
+	// hierarchy cannot overflow the goroutine stack. onPath holds the
+	// expanded ancestors of the current level: a node that is already
+	// one of its own ancestors (a cycle in the data, such as a symlink
+	// back to a parent folder) is shown as a leaf, not walked again
+	// (#218).
+	type level struct {
+		ns     []N
+		i      int
+		depth  int
+		parent int // row index of the node whose children ns are
+	}
+	onPath := map[N]bool{}
+	stack := []level{{ns: t.roots, parent: -1}}
+	for len(stack) > 0 {
+		top := &stack[len(stack)-1]
+		if top.i >= len(top.ns) {
+			if top.parent >= 0 {
+				delete(onPath, t.flat[top.parent].node)
+			}
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		n := top.ns[top.i]
+		top.i++
+		idx := len(t.flat)
+		cyclic := onPath[n]
+		t.flat = append(t.flat, treeRow[N]{node: n, depth: top.depth, parent: top.parent, kids: !cyclic && t.hasKids(n)})
+		if !cyclic && t.expanded[n] {
+			onPath[n] = true
+			stack = append(stack, level{ns: t.Children(n), depth: top.depth + 1, parent: idx})
+		}
+	}
+	// The row count goes through List.SetCount (Refresh, Attached), not
+	// set here: SetCount ends a reorder drag when the count changes,
+	// and would see no change if flatten had set it already (#209).
+}
+
+// Node returns the node shown on row i.
+func (t *Tree[N]) Node(i int) N { return t.flat[i].node }
+
+// SelectedNodes returns the selected nodes.
+func (t *Tree[N]) SelectedNodes() []N {
+	var out []N
+	for _, i := range t.Selected() {
+		if i < len(t.flat) {
+			out = append(out, t.flat[i].node)
+		}
+	}
+	return out
+}
+
+// Expanded reports whether n is expanded.
+func (t *Tree[N]) Expanded(n N) bool { return t.expanded[n] }
+
+// SetExpanded expands or collapses n, keeping the keyboard cursor on
+// the same node. Unlike most setters it calls OnExpand, when the state
+// changes.
+func (t *Tree[N]) SetExpanded(n N, open bool) {
+	if t.expanded[n] == open {
+		return
+	}
+	if open {
+		t.expanded[n] = true
+	} else {
+		delete(t.expanded, n)
+	}
+	// Keep the cursor on the same node.
+	var cur N
+	hasCur := t.cursor < len(t.flat)
+	if hasCur {
+		cur = t.flat[t.cursor].node
+	}
+	t.Refresh()
+	if hasCur {
+		for i, r := range t.flat {
+			if r.node == cur {
+				t.cursor, t.anchor = i, i
+			}
+		}
+	}
+	if t.OnExpand != nil {
+		t.OnExpand(n, open)
+	}
+}
+
+// Attached builds the rows once a theme is known.
+func (t *Tree[N]) Attached() {
+	t.flatten()
+	t.List.SetCount(len(t.flat))
+}
+
+// paintRow draws row i, laid out left to right from the indent and
+// mirrored within r in a right-to-left tree.
+func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
+	th := p.Theme
+	row := t.flat[i]
+	rtl := t.rtl()
+	m := func(g gfx.Rect) gfx.Rect {
+		if rtl {
+			g.X = 2*r.X + r.W - g.X - g.W
+		}
+		return g
+	}
+	x := th.Padding*0.5 + float64(row.depth)*t.indent
+	col := th.Text
+	if st.Selected {
+		col = th.SelectionText
+	}
+	if row.kids {
+		dir, cx := 0, r.X+x+7 // closed: toward the end
+		if rtl {
+			dir, cx = 2, 2*r.X+r.W-cx
+		}
+		if t.expanded[row.node] {
+			dir = 1
+		}
+		p.Chevron(cx, r.Y+r.H/2, 8, dir, 1.5, Mix(col, th.Field, 0.25))
+	}
+	x += 18
+	if t.Icon != nil {
+		if ic := t.Icon(row.node); ic != nil {
+			is := min(16, r.H-6)
+			ic(p, m(gfx.Rect{X: r.X + x, Y: r.Y + (r.H-is)/2, W: is, H: is}), Mix(col, th.Field, 0.15))
+			x += is + 6
+		}
+	}
+	box := m(gfx.Rect{X: r.X + x, W: max(1, r.W-x-4)})
+	lay := th.Body().Layout(t.rowLabel(row.node), text.Options{MaxWidth: box.W, Truncate: true, Align: t.visualAlign(text.AlignStart)})
+	p.DrawLayout(lay, box.X, r.Y+(r.H-lay.Height)/2, col)
+}
+
+// Event handles an input event for the Tree and reports whether it used it (Widget).
+func (t *Tree[N]) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		if e.Kind == PointerDown && e.Button == window.ButtonLeft && t.s.barAt(e.Pos) == 0 {
+			if i := t.rowAt(e.Pos); i >= 0 {
+				row := t.flat[i]
+				x0 := t.Theme().Padding*0.5 + float64(row.depth)*t.indent
+				px := e.Pos.X
+				if t.rtl() {
+					px = t.rect.W - px // the arrow, mirrored
+				}
+				if row.kids && (e.Clicks == 2 || (px >= x0 && px < x0+18)) {
+					if e.Clicks != 2 {
+						t.List.Event(e) // select it too
+					}
+					t.SetExpanded(row.node, !t.expanded[row.node])
+					return true
+				}
+			}
+		}
+	case *KeyEvent:
+		if e.Pressed && t.cursor < len(t.flat) && !commandMods(e) {
+			row := t.flat[t.cursor]
+			switch t.visualKey(e.Key) {
+			case window.KeyRight:
+				if row.kids && !t.expanded[row.node] {
+					t.SetExpanded(row.node, true)
+				} else if row.kids && t.cursor+1 < len(t.flat) {
+					t.pick(t.cursor+1, 0, false)
+				}
+				return true
+			case window.KeyLeft:
+				if row.kids && t.expanded[row.node] {
+					t.SetExpanded(row.node, false)
+				} else if row.parent >= 0 {
+					t.pick(row.parent, 0, false)
+				}
+				return true
+			}
+		}
+	}
+	return t.List.Event(e)
+}

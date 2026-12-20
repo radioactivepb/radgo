@@ -1,0 +1,262 @@
+# Release gates on every push to main and every pull request (issue #15):
+# gofmt, CGO_ENABLED=0 build, cross-platform vet, go test -race, the API
+# compatibility check (radlib-go's internal/apicompat run with -dir) against
+# the last v* tag, and govulncheck. The desktop job builds and vets all eight
+# desktop targets (issue #53). govulncheck also runs weekly, alone, so
+# new advisories show up between pushes.
+#
+# Needs a repository secret RADON_GIT_TOKEN (a git.radon.win token with read
+# access to radon/radlib-go): radlib-go is a private module, and the
+# workflow's own token only reaches this repository.
+#
+# The token is in the environment of one step per job only, the "fetch"
+# step: it checks out the code, clones radlib-go where needed and runs
+# `go mod download`. It reaches git through GIT_CONFIG_* variables of that
+# step's shell (an http.extraHeader for git.radon.win), so nothing is
+# written to git config or to disk. Later steps (build, vet, go test,
+# govulncheck) run code from the pull request or from the network, and
+# they see neither the token nor a credential helper: modules come from
+# the module cache filled by the fetch step.
+#
+# Self-contained like radterm's test.yml: a pinned Go image and shell steps,
+# no JavaScript actions. Needs Actions enabled on the repository and a runner
+# with the ubuntu-latest label; change `runs-on` if it uses another label.
+name: ci
+on:
+  # Changes that touch only documentation do not run the gates (radlib-go
+  # #143: the shared runners are the bottleneck, and a docs fix should not
+  # queue behind the -race job). Each pattern is prose or a picture that no
+  # build or test reads (no go:embed in this repository; tests read only
+  # files under testdata/ and gfx/alias.go). apps/notes/README.md and
+  # apps/notes/docs/ are packaged by build.go, which CI does not run.
+  # Deliberately not ignored: api-breaks.txt (read by apicompat) and every
+  # file under a testdata directory (platform/wayland/xkb's fuzz test reads
+  # all of its testdata/), which is why there is no plain "**.md". Do not
+  # add a "!pattern": in paths-ignore, Forgejo treats "!x" as "ignore every
+  # file that does not match x", which would skip CI for code changes. Keep
+  # the push and pull_request lists the same (no YAML anchors: not every
+  # Actions parser resolves them). The DESIGN*/*_SKETCH patterns match under
+  # testdata too, so do not give a test file one of those names.
+  push:
+    branches: [main, v2.1]
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - "**/DESIGN*.md"
+      - "**/*_SKETCH.md"
+      - "a11y/VOICEOVER_CHECKLIST.md"
+      - "platform/wayland/xkb/gen.md"
+      - "apps/notes/README.md"
+      - "apps/notes/docs/**"
+      - LICENSE
+  pull_request:
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - "**/DESIGN*.md"
+      - "**/*_SKETCH.md"
+      - "a11y/VOICEOVER_CHECKLIST.md"
+      - "platform/wayland/xkb/gen.md"
+      - "apps/notes/README.md"
+      - "apps/notes/docs/**"
+      - LICENSE
+  schedule:
+    - cron: "37 6 * * 1" # Mondays 06:37 UTC: govulncheck only
+  workflow_dispatch:
+
+env:
+  # Keep in step with the toolchain line in go.mod (issue #14).
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+  # git.radon.win modules bypass the proxy and checksum database; everything
+  # else (golang.org/x/vuln for govulncheck) still uses proxy.golang.org.
+  GOPRIVATE: git.radon.win
+
+jobs:
+  checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    # The 386 tests stop at 20 minutes and the job at 25 (radlib-go #143).
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: fetch (code, radlib-go module; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          # radui-go with full history and tags (for apicompat)
+          git init -q radui-go
+          git -C radui-go remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -C radui-go fetch -q --tags origin "${{ github.sha }}"
+          git -C radui-go checkout -q FETCH_HEAD
+          # radlib-go v2 branch, for internal/apicompat
+          git clone -q --branch v2 https://git.radon.win/radon/radlib-go.git radlib-go
+          (cd radui-go && go mod download)
+          # apicompat type-checks the last v* tag, whose go.mod may pin a
+          # different radlib-go module (v1 before 2.0); fetch it here, the
+          # only step with the token.
+          tag=$(git -C radui-go describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          if [ -n "$tag" ]; then
+            git -C radui-go show "$tag:go.mod" | awk '$1 == "require" {$1 = ""; $0 = $0} $1 ~ /^git.radon.win\/radon\/radlib-go/ {print $1"@"$2}' | while read -r m; do
+              (cd radui-go && go mod download "$m")
+            done
+          fi
+      - name: environment
+        working-directory: radui-go
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN GOPRIVATE
+      - name: gofmt
+        working-directory: radui-go
+        run: |
+          out=$(gofmt -l $(git ls-files '*.go' | grep -v '/testdata/'))
+          if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
+      - name: build (CGO_ENABLED=0)
+        working-directory: radui-go
+        run: CGO_ENABLED=0 go build ./...
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+        working-directory: radui-go
+        run: |
+          set -e
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+            echo "== go vet $p"
+            GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
+          done
+      - name: go test -short (linux/386; 32-bit is required for 1.0)
+        working-directory: radui-go
+        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./...
+      - name: apicompat (against the last v* tag)
+        working-directory: radlib-go
+        run: go run ./internal/apicompat -dir ../radui-go -only-breaks
+
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    # Same limits as radlib-go (#143). go test's 20-minute -timeout is per
+    # package binary: when one package hangs or is far slower than the rest,
+    # it fires first, fails that package and prints every goroutine's stack.
+    # When the whole run is uniformly slow (an overloaded runner host), the
+    # 25-minute job kill can fire first instead, with no stacks.
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm # has gcc, which -race needs
+    steps:
+      - name: fetch (code, radlib-go module; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: go test -race
+        # -timeout is per package binary. A package past it is a hang or a
+        # test that needs a smaller race input, not a reason to raise the
+        # limit.
+        run: CGO_ENABLED=1 go test -race -timeout 20m ./...
+
+  desktop:
+    # Issue #53: every desktop target builds and vets on every push.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: fetch (code, module download; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: build + vet every desktop target (CGO_ENABLED=0)
+        # go vet type-checks test files too, so tests are covered on every
+        # target; the test job runs them natively.
+        run: |
+          fail=0
+          for p in linux/amd64 linux/arm64 linux/386 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 windows/386; do
+            export GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0
+            for step in "go build ./..." "go vet ./..."; do
+              if $step; then echo "OK   $p $step"; else echo "FAIL $p $step"; fail=1; fi
+            done
+          done
+          exit $fail
+
+  # X11 end-to-end tests (window and internal/x11) against a real X server,
+  # Xvfb, as DECISIONS.md asks: they skip without RADUI_E2E=1 and DISPLAY, so
+  # no other job runs them. -noreset keeps the server up when a test's last
+  # client leaves; the RandR tests lock each other out (x11.LockE2E), so the
+  # two packages may run together. Wayland e2e needs a compositor and is not
+  # run here. X11 support is best effort (SUPPORT.md): this is the headless
+  # Xvfb half of what is tested.
+  x11-e2e:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: fetch (code, module download; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: install Xvfb
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends xvfb xauth
+      - name: X11 e2e tests under Xvfb
+        env:
+          RADUI_E2E: "1"
+          DISPLAY: ":99"
+        run: |
+          Xvfb :99 -noreset -screen 0 1280x1024x24 &
+          for i in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
+          test -S /tmp/.X11-unix/X99
+          CGO_ENABLED=0 go test -count=1 -timeout 15m -run 'X11|RandR' ./window ./internal/x11/...
+
+  govulncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: fetch (code, radlib-go module; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: govulncheck
+        # Pinned: x/vuln v1.10.0 needs go >= 1.26.0; bump it with the image.
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

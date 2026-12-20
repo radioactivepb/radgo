@@ -1,0 +1,74 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Event is any input a widget can receive: *PointerEvent, *KeyEvent,
+// *TextEvent or *FocusEvent. Events are pointers so that a handler can
+// see positions in its own coordinates as the event bubbles.
+type Event interface{ isEvent() }
+
+// PointerKind distinguishes pointer events.
+type PointerKind uint8
+
+const (
+	PointerMove   PointerKind = iota // the pointer moved over the widget (or anywhere, during a capture)
+	PointerEnter                     // the pointer came over the widget
+	PointerLeave                     // the pointer left the widget
+	PointerDown                      // a button went down
+	PointerUp                        // a button went up
+	PointerScroll                    // wheel or touchpad scroll; see Scroll
+	PointerCancel                    // a capture ended without a release (the widget was removed)
+)
+
+// PointerEvent is pointer input. Pos is in the receiving widget's
+// coordinates: (0, 0) is its top left corner.
+type PointerEvent struct {
+	// Kind says what happened and Pos where. Button is the button that
+	// went down or up (PointerDown and PointerUp), zero otherwise; Mods
+	// are the modifier keys held.
+	Kind    PointerKind
+	Pos     gfx.Point
+	Button  window.Button
+	Mods    window.Mods
+	Clicks  int       // 1 for a single click, 2 for a double click, ... (PointerDown and PointerUp)
+	Scroll  gfx.Point // lines to scroll, positive right and down (PointerScroll)
+	Precise bool      // Scroll came from a touchpad or other smooth source
+}
+
+// KeyEvent is a key press, repeat or release, sent to the focused widget
+// and then its ancestors until one handles it.
+type KeyEvent struct {
+	// Key is the logical key for the current keyboard layout (or
+	// window.KeyUnknown) and Code the platform's physical key code, as
+	// in window.KeyEvent. Pressed is false for a release; Repeat marks
+	// a press repeated while the key is held. Mods are the modifier keys
+	// held, Caps Lock and Num Lock included.
+	Key     window.Key
+	Code    uint32
+	Pressed bool
+	Repeat  bool
+	Mods    window.Mods
+}
+
+// TextEvent is typed text, sent like KeyEvent.
+type TextEvent struct{ Text string }
+
+// FocusEvent tells a widget it gained or lost keyboard focus. It does
+// not bubble.
+type FocusEvent struct{ Focused bool }
+
+func (*PointerEvent) isEvent() {}
+func (*KeyEvent) isEvent()     {}
+func (*TextEvent) isEvent()    {}
+func (*FocusEvent) isEvent()   {}
+
+// Shortcut reports whether e is a press (or repeat) of key with exactly
+// the modifiers mods, ignoring Caps Lock and Num Lock. Use window.ModPrimary for
+// the platform's primary shortcut modifier (ModCommand is deprecated).
+func (e *KeyEvent) Shortcut(mods window.Mods, key window.Key) bool {
+	const ignore = window.ModCapsLock | window.ModNumLock
+	return e.Pressed && e.Key == key && e.Mods&^ignore == mods
+}

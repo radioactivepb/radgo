@@ -1,0 +1,641 @@
+package window
+
+import (
+	"errors"
+	"fmt"
+	"iter"
+	"math"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+)
+
+// ErrUnsupported is returned on platforms without a backend.
+var ErrUnsupported error = unsupportedError("window: platform not supported")
+
+// unsupportedError is an error with fixed text (the v0.5.0 text of
+// ErrUnsupported) that also matches errors.ErrUnsupported under errors.Is.
+type unsupportedError string
+
+func (e unsupportedError) Error() string { return string(e) }
+
+// Is reports whether target is errors.ErrUnsupported.
+func (e unsupportedError) Is(target error) bool { return target == errors.ErrUnsupported }
+
+// Options configure a new window. Sizes are in logical units, which the
+// window's Scale converts to device pixels.
+//
+// The zero Options make a 640 by 480 window with no title and no size
+// limits.
+//
+// Width, Height and the size limits are capped at 16384 logical units.
+// On Wayland the window is also kept to at most 16384 device pixels on a
+// side, title bar and margins included, so its framebuffer fits the
+// compositor's shared memory size; at scale 2 that is about 8192 logical.
+type Options struct {
+	// Title is the window's title; it can be changed with SetTitle.
+	Title  string
+	Width  int // default 640
+	Height int // default 480
+	// AppID identifies the application to the desktop (Wayland app_id,
+	// used to match a .desktop file).
+	AppID               string
+	MinWidth, MinHeight int
+	MaxWidth, MaxHeight int // 0 means unlimited
+	// HandleCloseKey makes Command-W on macOS reach the app as an
+	// ordinary KeyEvent instead of closing the window through the Window
+	// menu, so an app with tabs or documents can close one of those first.
+	// The window then closes on Command-W only if the app calls Close; the
+	// Close menu item still works with the mouse. So when Command-W finds
+	// nothing left to close (the last tab or document), the app should
+	// close the window itself, or the key does nothing. Command-Q still sends a
+	// CloseEvent to every window. The key is matched by position (the
+	// key where W sits on a US layout), so on layouts such as AZERTY or
+	// Dvorak the layout's own W key still closes the window through the
+	// menu. It has no effect on other platforms, where no key closes a
+	// window by itself.
+	HandleCloseKey bool
+}
+
+// App owns the connection to the window system and every window opened
+// through it. Create one with NewApp, and use it from one goroutine; on
+// macOS that must be the main goroutine.
+type App struct {
+	be      backend
+	err     error
+	windows []*Window
+	queue   []Event
+	closed  bool
+	// pushed counts the events queued for the app, and handled those of
+	// them the app has dealt with: an event counts as handled when the
+	// app comes back to Poll after it was given it, so all it did in
+	// answer, drawing included, is done. The X11 input method glue holds
+	// a key until the app has handled the events queued before it (#47
+	// comment 6585 B1 and S1).
+	pushed, handled uint64
+
+	desk     desktop // nil where there are no desktop services
+	dialogID int
+	pmu      sync.Mutex // guards posted
+	posted   []Event
+}
+
+// NewApp connects to the window system. A connection error is reported by
+// Err and by the first NewWindow call, and Running then returns false.
+func NewApp() *App {
+	a := &App{}
+	a.be, a.err = newBackend(a)
+	if a.err == nil {
+		a.desk = newDesktop(a)
+	}
+	return a
+}
+
+// Err returns the first fatal error, such as a lost connection.
+func (a *App) Err() error { return a.err }
+
+// Running reports whether the app should keep looping: it has a working
+// connection and at least one open window.
+func (a *App) Running() bool {
+	if a.err != nil || a.closed {
+		return false
+	}
+	for _, w := range a.windows {
+		if w.parent == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// NewWindow opens a window of o's size (Width and Height in logical
+// units, 640 by 480 where not positive) and returns it. Call it on the
+// goroutine that called NewApp.
+//
+// It fails with the app's error when the app already has one (App.Err),
+// such as no connection to the compositor, with ErrUnsupported on a
+// platform without a backend, with an error after App.Close, or with
+// the backend's error when the desktop refuses the window. On failure
+// no window is made. The App owns the window until Close.
+func (a *App) NewWindow(o Options) (*Window, error) {
+	if a.err != nil {
+		return nil, a.err
+	}
+	if a.closed {
+		// The backend is gone: Windows' UI thread has stopped and would
+		// return no window at all (#161).
+		return nil, errAppClosed
+	}
+	if o.Width <= 0 {
+		o.Width = 640
+	}
+	if o.Height <= 0 {
+		o.Height = 480
+	}
+	o = capOptions(o)
+	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title}
+	wb, err := a.be.newWindow(w, o)
+	if err != nil {
+		return nil, err
+	}
+	w.be = wb
+	a.windows = append(a.windows, w)
+	return w, nil
+}
+
+// Poll returns the events that are ready. When nothing is pending it
+// waits until something happens: input, a window change, or a window
+// becoming ready for its next frame after Present. Use it as
+//
+//	for ev := range app.Poll() { ... }
+func (a *App) Poll() iter.Seq[Event] {
+	return a.PollTimeout(-1)
+}
+
+// PollTimeout is Poll with a limit on how long it waits; a negative
+// timeout waits indefinitely and zero never waits.
+func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
+	a.takePosted()
+	// The app is back: what it was given before is handled, and what
+	// is still queued is not.
+	a.handled = a.pushed - uint64(len(a.queue))
+	if a.err == nil && !a.closed && len(a.queue) == 0 && !a.frameDue() {
+		if err := a.be.wait(timeout); err != nil && a.err == nil {
+			a.err = err
+		}
+	} else if a.err == nil && !a.closed {
+		if err := a.be.wait(0); err != nil && a.err == nil {
+			a.err = err
+		}
+	}
+	a.takePosted()
+	for _, w := range a.windows {
+		w.frameReady = false
+	}
+	evs := a.queue
+	a.queue = nil
+	return func(yield func(Event) bool) {
+		for i, e := range evs {
+			if !yield(e) {
+				a.queue = append(evs[i+1:len(evs):len(evs)], a.queue...)
+				return
+			}
+		}
+	}
+}
+
+func (a *App) frameDue() bool {
+	for _, w := range a.windows {
+		if w.frameReady {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) push(e Event) {
+	a.queue = append(a.queue, e)
+	a.pushed++
+}
+
+// SetClipboard puts text on the system clipboard.
+func (a *App) SetClipboard(text string) {
+	if a.be != nil && a.err == nil {
+		a.be.setClipboard(false, text)
+	}
+}
+
+// Clipboard returns the clipboard's text, waiting briefly for the
+// application that owns it to send it. ok is false when the clipboard
+// holds no text, or the owner did not send it in time.
+//
+// The wait blocks the caller. On Wayland it lasts at most 2 seconds. On
+// X11 it ends 2 seconds after the owner's last answer and lasts at most
+// 10 seconds in all (only an owner that keeps sending reaches that; the
+// total leaves out waits for the X server's own replies);
+// meanwhile the backend keeps repainting exposed parts of the windows
+// from their last frames and answering the window manager's pings, and
+// input waits for the next Poll. PrimarySelection waits the same way.
+func (a *App) Clipboard() (text string, ok bool) {
+	if a.be == nil || a.err != nil {
+		return "", false
+	}
+	return a.be.clipboard(false)
+}
+
+// SetPrimarySelection sets the primary selection, the text pasted with
+// the middle button on Linux. Elsewhere it is kept inside the app.
+func (a *App) SetPrimarySelection(text string) {
+	if a.be != nil && a.err == nil {
+		a.be.setClipboard(true, text)
+	}
+}
+
+// PrimarySelection returns the primary selection's text.
+func (a *App) PrimarySelection() (text string, ok bool) {
+	if a.be == nil || a.err != nil {
+		return "", false
+	}
+	return a.be.clipboard(true)
+}
+
+// errAppClosed is NewWindow's error after App.Close.
+var errAppClosed = errors.New("window: app is closed")
+
+// Close closes every window and the connection.
+func (a *App) Close() {
+	for len(a.windows) > 0 {
+		a.windows[0].Close()
+	}
+	if a.desk != nil && !a.closed {
+		a.desk.close()
+	}
+	if a.be != nil && !a.closed {
+		a.be.close()
+	}
+	a.closed = true
+}
+
+// Window is a top-level or popup window with a CPU framebuffer. Use it
+// from the goroutine that owns its App.
+type Window struct {
+	app           *App
+	be            windowBackend
+	width, height int     // logical size
+	scale         float64 // device pixels per logical unit
+	title         string
+	focused       bool
+	closed        bool
+	state         WindowState
+	frameReady    bool
+
+	parent   *Window   // of a popup
+	children []*Window // open popups, oldest first
+	x, y     int       // popup position in the top-level's content
+	margin   int       // popup shadow margin
+}
+
+// Size returns the window's content size in logical units.
+func (w *Window) Size() (width, height int) { return w.width, w.height }
+
+// App returns the app the window belongs to.
+func (w *Window) App() *App { return w.app }
+
+// Scale returns how many device pixels make one logical unit. It may be
+// fractional, for example 1.25.
+func (w *Window) Scale() float64 { return w.scale }
+
+// FramebufferSize returns the content size in device pixels.
+func (w *Window) FramebufferSize() (width, height int) {
+	return scaled(w.width, w.scale), scaled(w.height, w.scale)
+}
+
+// maxWindowSide is the largest window side, and size limit, NewWindow
+// accepts, in logical units. Bigger sizes wrapped in the int32 sizes the
+// platforms take (#330).
+const maxWindowSide = 16384
+
+// capOptions caps o's sizes at maxWindowSide; a MaxWidth or MaxHeight of
+// 0 stays unlimited.
+func capOptions(o Options) Options {
+	o.Width, o.Height = min(o.Width, maxWindowSide), min(o.Height, maxWindowSide)
+	o.MinWidth, o.MinHeight = min(o.MinWidth, maxWindowSide), min(o.MinHeight, maxWindowSide)
+	o.MaxWidth, o.MaxHeight = min(o.MaxWidth, maxWindowSide), min(o.MaxHeight, maxWindowSide)
+	return o
+}
+
+// maxDeviceSide is the largest framebuffer side in device pixels on
+// Wayland: a 16384 by 16384 ARGB buffer is 1 GiB, well inside the int32
+// size of wl_shm.create_pool (#330).
+const maxDeviceSide = 16384
+
+// fitScale caps a logical content size so the whole buffer, the content
+// plus extraW and extraH logical units of decoration, is at most
+// maxDeviceSide device pixels on a side at scale s.
+func fitScale(w, h, extraW, extraH int, s float64) (int, int) {
+	lim := int(float64(maxDeviceSide) / max(s, 1e-3))
+	return max(1, min(w, lim-extraW)), max(1, min(h, lim-extraH))
+}
+
+// shmSize returns the byte size of a w by h ARGB buffer, or an error when
+// it is empty or does not fit in the int32 that wl_shm takes. It counts
+// in int64, so neither 386's int nor the int32 can wrap (#330).
+func shmSize(w, h int) (int, error) {
+	if w <= 0 || h <= 0 || int64(w) > math.MaxInt32 || int64(h) > math.MaxInt32/4 ||
+		int64(w) > math.MaxInt32/(4*int64(h)) {
+		return 0, fmt.Errorf("window: a %dx%d framebuffer is too big for shared memory", w, h)
+	}
+	return w * 4 * h, nil
+}
+
+func scaled(v int, s float64) int { return int(float64(v)*s + 0.5) }
+
+// logicalSize returns the logical size for px device pixels at scale s:
+// the nearest, made one bigger where its framebuffer (scaled) would fall
+// short of px, so the framebuffer always covers the whole area and no
+// strip along the right or bottom edge goes unpainted.
+func logicalSize(px int, s float64) int {
+	n := max(1, int(math.Round(float64(px)/s)))
+	if scaled(n, s) < px {
+		n++
+	}
+	return n
+}
+
+// Focused reports whether the window has keyboard focus.
+func (w *Window) Focused() bool { return w.focused }
+
+// Title returns the window title.
+func (w *Window) Title() string { return w.title }
+
+// SetTitle changes the window title.
+func (w *Window) SetTitle(t string) {
+	if w.closed {
+		return
+	}
+	w.title = t
+	w.be.setTitle(t)
+}
+
+// SetCursor changes the pointer image while it is over the window.
+func (w *Window) SetCursor(c Cursor) {
+	if !w.closed {
+		w.be.setCursor(c)
+	}
+}
+
+// Framebuffer returns the surface to draw the next frame into, sized in
+// device pixels (FramebufferSize). Its contents are an earlier frame, so
+// redraw everything you need. It stays valid until Present. A surface
+// still held when the window closes, or when a resize replaces its
+// memory, is emptied to 0x0 first, so drawing into it does nothing.
+func (w *Window) Framebuffer() *gfx.Surface {
+	if w.closed {
+		return gfx.NewSurface(0, 0)
+	}
+	fb, err := w.be.framebuffer()
+	if err != nil {
+		w.app.fail(err)
+		return gfx.NewSurface(0, 0)
+	}
+	return fb
+}
+
+// emptySurface makes s a 0x0 surface before the memory it aliases is
+// freed, so that a caller still holding it draws nothing instead of
+// writing to unmapped memory (#158). ResetState shrinks the clip to the
+// new empty bounds and drops saved states that held the old clip.
+func emptySurface(s *gfx.Surface) {
+	if s == nil {
+		return
+	}
+	s.Pix, s.Stride, s.W, s.H = nil, 0, 0, 0
+	s.ResetState()
+}
+
+// Present shows the framebuffer. The window becomes ready for another
+// frame when the compositor asks for one, which wakes Poll. The surface
+// from Framebuffer is not valid after this call; ask for it again.
+//
+// It returns the backend's error if the frame could not be handed to the
+// desktop; the same error is then reported by App.Err (which keeps the
+// first error) and the app stops running. On a closed window it does nothing and returns nil.
+func (w *Window) Present() error {
+	if w.closed {
+		return nil
+	}
+	if err := w.be.present(nil); err != nil {
+		w.app.fail(err)
+		return err
+	}
+	return nil
+}
+
+// PresentDamage is Present for a frame in which only the rectangles rs
+// (logical units, content coordinates) changed since the frame before.
+// The compositor then copies only those parts. The framebuffer must
+// still be complete: see FramebufferAge for what an older buffer needs
+// redrawn.
+//
+// Errors and the closed window are as for Present.
+func (w *Window) PresentDamage(rs ...gfx.Rect) error {
+	if w.closed {
+		return nil
+	}
+	if rs == nil {
+		rs = []gfx.Rect{} // nothing changed, which nil would not say
+	}
+	if err := w.be.present(rs); err != nil {
+		w.app.fail(err)
+		return err
+	}
+	return nil
+}
+
+// FramebufferAge says what the framebuffer holds, after Framebuffer: 1
+// is the frame presented last, 2 the one before it, and so on; 0 means
+// its contents are undefined (a new buffer, or after a resize). An app
+// that tracks what changed in each frame redraws only the changes of
+// the last age frames, as with EGL's buffer age.
+func (w *Window) FramebufferAge() int {
+	if w.closed {
+		return 0
+	}
+	return w.be.framebufferAge()
+}
+
+// PreviousFrame returns the pixels of the frame presented last, when the
+// platform keeps them and the framebuffer size has not changed since;
+// nil otherwise. It may be the framebuffer itself (FramebufferAge 1).
+// Copying from it instead of redrawing is how a scrolled view moves its
+// pixels. Read it only, and only until the next Present.
+func (w *Window) PreviousFrame() *gfx.Surface {
+	if w.closed {
+		return nil
+	}
+	return w.be.previousFrame()
+}
+
+// SetClipboard puts text on the clipboard (App.SetClipboard).
+func (w *Window) SetClipboard(text string) { w.app.SetClipboard(text) }
+
+// Clipboard returns the clipboard's text (App.Clipboard).
+func (w *Window) Clipboard() (string, bool) { return w.app.Clipboard() }
+
+// SetPrimarySelection sets the primary selection (App.SetPrimarySelection).
+func (w *Window) SetPrimarySelection(text string) { w.app.SetPrimarySelection(text) }
+
+// PrimarySelection returns the primary selection (App.PrimarySelection).
+func (w *Window) PrimarySelection() (string, bool) { return w.app.PrimarySelection() }
+
+// AcceptDrop tells the source of a drag over the window which offered
+// type the window would take ("" for none). Call it while handling
+// DropEnter or DropMove; it may change as the pointer moves.
+func (w *Window) AcceptDrop(mime string) {
+	if !w.closed {
+		w.be.acceptDrop(mime)
+	}
+}
+
+// StartDrag starts dragging data (by mime type) out of the window. Call
+// it while a pointer button that went down in the window is held, such as
+// from a PointerEvent after a press. It reports whether a drag started;
+// a DragEndEvent follows.
+func (w *Window) StartDrag(data map[string][]byte) bool {
+	return !w.closed && w.be.startDrag(data)
+}
+
+// EnableTextInput turns on input method support for the window while it
+// has keyboard focus and describes the focused field; call it again
+// when the caret or text changes. IMEEvents follow.
+//
+// With spec.Password set, macOS, Windows and X11 keep the input method
+// out (keys are typed with the keyboard layout and never reach it);
+// Wayland marks the field sensitive and leaves it to the compositor. On
+// X11 the input method is IBus or Fcitx5, reached over D-Bus the first
+// time a field is enabled; until then, and with neither running, keys
+// take the keyboard layout, dead keys and Compose.
+func (w *Window) EnableTextInput(spec TextInputSpec) {
+	if !w.closed {
+		w.be.textInput(&spec)
+	}
+}
+
+// DisableTextInput turns input method support off.
+func (w *Window) DisableTextInput() {
+	if !w.closed {
+		w.be.textInput(nil)
+	}
+}
+
+// FramePending reports whether a presented frame is still waiting for the
+// window system to ask for the next one. Drawing again before then only
+// replaces a frame nobody has seen yet; apps that redraw on demand can
+// skip work while it is true, and Poll wakes when it becomes false.
+func (w *Window) FramePending() bool {
+	return !w.closed && w.be.pending()
+}
+
+// Close closes the window. Running becomes false when the last one closes.
+func (w *Window) Close() {
+	if w.closed {
+		return
+	}
+	for len(w.children) > 0 { // topmost first
+		w.children[len(w.children)-1].Close()
+	}
+	w.closed = true
+	if p := w.parent; p != nil {
+		for i, c := range p.children {
+			if c == w {
+				p.children = append(p.children[:i:i], p.children[i+1:]...)
+				break
+			}
+		}
+	}
+	if w.app.desk != nil {
+		w.app.desk.windowClosed(w)
+	}
+	w.be.close()
+	ws := w.app.windows
+	for i, x := range ws {
+		if x == w {
+			w.app.windows = append(ws[:i:i], ws[i+1:]...)
+			break
+		}
+	}
+}
+
+// Closed reports whether Close was called.
+// State returns how the window manager is showing the window.
+func (w *Window) State() WindowState { return w.state }
+
+// SetMaximized asks the window manager to maximize or restore the
+// window. It may refuse; a StateEvent reports what happened.
+func (w *Window) SetMaximized(on bool) {
+	if !w.closed && w.parent == nil {
+		w.be.setMaximized(on)
+	}
+}
+
+// SetFullscreen asks for the window to fill its screen without
+// decorations, or to leave fullscreen. A StateEvent reports the result.
+func (w *Window) SetFullscreen(on bool) {
+	if !w.closed && w.parent == nil {
+		w.be.setFullscreen(on)
+	}
+}
+
+// Minimize asks for the window to be hidden to the dock or task bar.
+func (w *Window) Minimize() {
+	if !w.closed && w.parent == nil {
+		w.be.minimize()
+	}
+}
+
+// setState records a state the backend saw and reports a change.
+func (w *Window) setState(s WindowState) {
+	if s != w.state {
+		w.state = s
+		w.app.push(StateEvent{w, s})
+	}
+}
+
+// Native returns the platform's own handle for the window, for packages
+// that talk to the platform about it (package a11y on macOS): the
+// window's content NSView on macOS, its HWND on Windows, its window id
+// (XID) on X11, 0 on Wayland and once the window is closed. The handle belongs to the window; don't release it.
+func (w *Window) Native() uintptr {
+	if w.closed || w.be == nil {
+		return 0
+	}
+	return w.be.native()
+}
+
+// Closed reports whether the window has been closed and destroyed.
+func (w *Window) Closed() bool { return w.closed }
+
+func (a *App) fail(err error) {
+	if a.err == nil {
+		a.err = err
+	}
+}
+
+// backend is one platform's implementation.
+type backend interface {
+	newWindow(w *Window, o Options) (windowBackend, error)
+	// newPopup opens popup w over parent; ErrNoPopups where unsupported.
+	newPopup(w, parent *Window, o PopupOptions) (windowBackend, error)
+	setClipboard(primary bool, text string)
+	clipboard(primary bool) (string, bool)
+	// wait dispatches platform events, waiting up to timeout (negative:
+	// indefinitely) when nothing is pending.
+	wait(timeout time.Duration) error
+	// wake ends a wait early; it is called from any goroutine.
+	wake()
+	close()
+}
+
+type windowBackend interface {
+	framebuffer() (*gfx.Surface, error)
+	framebufferAge() int
+	previousFrame() *gfx.Surface
+	present(damage []gfx.Rect) error // nil: everything changed
+	setTitle(string)
+	setCursor(Cursor)
+	setMaximized(bool)
+	setFullscreen(bool)
+	minimize()
+	reposition(o PopupOptions) bool
+	pending() bool
+	acceptDrop(mime string)
+	textInput(spec *TextInputSpec) // nil disables
+	startDrag(data map[string][]byte) bool
+	// exportHandle identifies the window to other programs, such as the
+	// desktop portal, as "wayland:HANDLE"; "" when it can't.
+	exportHandle() string
+	// native is the platform's handle for the window, or 0.
+	native() uintptr
+	close()
+}

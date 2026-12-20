@@ -1,0 +1,198 @@
+// Package widget is radui-go's retained widget toolkit: a tree of
+// widgets laid out with flex-style rows and columns, themed (light and
+// dark), and driven by the same explicit poll loop as package window.
+//
+// Use it for desktop application windows: forms, lists, editors,
+// documents, dialogs and menus. It is not a web view and does not lay out
+// HTML. An app that draws everything itself (a game, a canvas) needs only
+// package window and gfx; to render without a window, give a Root an
+// offscreen Host (see Host) or print with package widget/pdfexport.
+//
+// # Quick start
+//
+// A Root binds a widget tree to a window. Feed it the window's events and
+// call Frame once per loop iteration; it lays out, paints and presents
+// only when something changed:
+//
+//	app := window.NewApp()
+//	w, _ := app.NewWindow(window.Options{Title: "hello"})
+//	th, _ := widget.NewTheme(widget.Light)
+//	root := widget.NewRoot(w, th)
+//	root.SetContent(widget.Column(
+//		widget.NewLabel("Hello"),
+//		widget.NewButton("Quit", func() { w.Close() }),
+//	))
+//	widget.Run(app, root)
+//
+// RunApp does those steps in one call for the common one-window app,
+// and returns their first error:
+//
+//	err := widget.RunApp(ctx, &widget.AppOptions{
+//		Window: window.Options{Title: "hello"},
+//	}, func(root *widget.Root) widget.Widget {
+//		return widget.Column(
+//			widget.NewLabel("Hello"),
+//			widget.NewButton("Quit", root.Close),
+//		)
+//	})
+//
+// A CommandPalette (Root.ShowCommandPalette) is a searchable list of
+// commands for "run any command"; MenuBar.Commands builds its commands
+// from the app's menus.
+//
+// # Writing widgets
+//
+// Widgets embed Base, which holds the tree links, the widget's rectangle
+// and its layout hints, and supplies defaults for the Widget methods. A
+// custom widget embeds Base and overrides what it needs: Measure and
+// Arrange for layout, Paint for drawing and Event for input. Sizes and
+// coordinates are logical pixels; the Painter applies the window's
+// scale. Each widget's rectangle is relative to its parent.
+//
+// Keyboard focus: one widget at a time has the keyboard (Root.Focus).
+// Tab and Shift+Tab move it through the focusable widgets of the top
+// layer that takes the keyboard, in tree order, skipping hidden,
+// disabled and zero-size ones. A RadioGroup is one Tab stop (its
+// checked radio, or its first when none is checked) and the arrow keys
+// move inside it. A click gives the focus to the nearest focusable
+// widget under the pointer, except on a menu bar, whose menus hand it
+// back. Root.Push remembers where the focus was, and a modal layer
+// takes it away from anything below; Root.Pop gives it back if the
+// layer had it (or nobody does and it was not cleared on purpose with
+// SetFocus(nil)) and that widget can still take it; layers closed out
+// of order pass their saved focus up to the layer above. Escape calls Dismiss
+// on the top layer that takes the keyboard, and goes no further down
+// than a modal layer. Hiding or disabling the focused widget, or a
+// container around it, moves the focus to the nearest ancestor that
+// can take it (a Tabs whose page was hidden), or clears it.
+//
+// Input methods: a TextField or TextArea that is composing (an
+// underlined preedit from an input method) when it loses the focus or
+// leaves the tree keeps the composed text, as a native control does: it
+// is committed into that field and the input method is reset. Inside an
+// event handler (an OnClick, OnChange or OnEvent called from
+// Root.Handle) the commit and its OnChange arrive when the handler
+// returns, not inside it, so right after b.Focus() the old field's Text
+// does not include the composed text yet. Outside an event (a timer, a
+// Post) they arrive before the call that moved the focus or changed the
+// tree returns. A List row that scrolls out of view while its field
+// holds the focus is never rebound to another row in the same pass: it
+// loses the focus and its composition goes to the row it showed. An app
+// that runs a nested event loop inside a handler gets no commit until
+// the handler returns.
+//
+// Nothing in the package is global: two Roots, or two apps, never share
+// state.
+//
+// # Right-to-left layout
+//
+// Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and
+// other right-to-left languages; LocaleDirection gives the direction
+// for a locale. The Root never mirrors by itself, so an app that is
+// not translated keeps its layout. Base.SetDirection sets a subtree's
+// direction, which its descendants and the popups it opens inherit: pin
+// a block of numbers or media controls to DirLTR inside a mirrored
+// window. Rows, Forms, Tabs, Stacks and Padding are laid out as the
+// mirror image of their left-to-right layout (Margin.Left and
+// Padding.Left act as the start side), labels align to the right, and
+// Left and Right in Tabs, Toolbars and radio groups follow what is on
+// screen. Tab keeps moving focus in tree order, which is reading order.
+// The menu bar's titles start at the right, menus hang from the right
+// edge of their title and submenus open to the left (a Layer's Side is
+// mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Expander,
+// Checkbox, Radio, Switch, Button icons, Dropdown, SearchField, SpinBox
+// and ProgressBar are mirrored too. Scroll bars are at the left, and a
+// ScrollView that scrolls sideways starts at the content's right edge.
+// TextField and TextArea put their start, caret and placeholder at the
+// right; text with no letters (numbers, an empty field) is laid out
+// right to left there. List rows, Table columns and Tree indents start
+// at the right (Left expands a Tree node), a Slider's Min is at the
+// right (pin a media position to DirLTR), and Calendar and DatePicker
+// follow the layout direction, not the locale. A SpinBox with
+// LocaleFormat set shows and reads numbers in the locale's digits,
+// separators and sign placement (SpinBox.Locale or the Root's locale),
+// still accepting plain ASCII input. Pictures and icons move
+// with the layout but are never flipped, except the ones that point
+// along the reading direction: DirectionalIcon makes one (package
+// widget/icon's Back, Forward, Undo and Redo), and Painter.Direction
+// tells a PaintRow or an Icon which way the widget it paints runs.
+// Text is not mirrored: the order of characters within a string comes
+// from the Unicode bidirectional algorithm.
+//
+// # The event loop
+//
+// widget.Run(app, root) is the whole loop: it handles events, draws
+// frames, sleeps until the next timer or animation, and connects to the
+// platform's accessibility service in the background. RunWith takes a
+// context and options (an existing Access, no accessibility, an OnTick
+// hook); it returns ctx.Err() when the context is done, leaving the
+// windows open. An app that must own its loop (to multiplex its own
+// channels, or embed radui in another loop) calls Root.Step for each
+// event and Root.Step(nil) once after each poll, sleeping until
+// Root.Deadline, and makes its roots accessible with StartAccess (or
+// OpenAccess, which waits) and Access.Add; whoever makes an Access
+// closes it. Everything here runs on the UI goroutine, the one that
+// created the window.App.
+//
+// # Threading
+//
+// Widgets, Roots and Themes are not safe for concurrent use. Create,
+// read and change them only on the UI goroutine: the one that polls the
+// window's App, which is the goroutine running Run (or your own loop of
+// Root.Step). On macOS that is the main goroutine, since
+// window.NewApp must be called from main; on Windows it is the goroutine
+// that called window.NewApp. NewApp does not lock that goroutine to an OS
+// thread: the windows live on a UI thread of their own.
+//
+// Every callback the package makes runs on that goroutine, from Handle
+// or Frame: the On... fields, hooks such as List.Text or DocView.Custom,
+// Layer.Dismiss, and the functions given to Root.After, Root.Animate and
+// Root.Post. A callback may change any widget directly.
+//
+// From any other goroutine (a file watcher, a network reply, a tray
+// callback), hand work back with Root.Post, which runs a function on the
+// UI goroutine at the Root's next Frame and wakes the loop, or post an
+// event of your own with window.App.Post, which reaches Root.OnEvent.
+// These two, and Access.Err, are the only calls that are safe from other
+// goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
+// Slow work (loading a file, highlighting a large document) belongs on
+// another goroutine, with the result posted back: while a callback runs,
+// the window does not repaint.
+//
+// # Zero values
+//
+// Make widgets with their New function (NewButton, NewList, Row, ...):
+// most keep internal state that the constructor sets up, such as
+// focusability, scroll state and selection, and their zero value is not
+// usable. The exceptions are said in their docs: Base, Flex, Stack,
+// Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar
+// and Spinner work as zero values (or struct literals), with the zero
+// fields meaning what their docs say.
+//
+// The zero Root and the zero Theme are not usable: use NewRoot, and
+// NewTheme or NewThemeFonts.
+//
+// Plain data types are made as literals, and their zero fields mean the
+// default: Layer, MenuItem, Toast, Span, Block, TableColumn, TextStyle,
+// Tokens, Insets, Size and Constraints. A zero Tokens is the built-in
+// look.
+//
+// A nil callback means nobody is listening: OnClick, OnChange and the
+// other On... fields, and the onChange and onClose arguments of the New
+// functions, may be nil, and nil ones are not called. Fields that supply
+// content say when they are required (Table.Cell and Tree.Children are);
+// optional ones say what nil does.
+//
+// # Errors
+//
+// Few calls return errors. NewTheme fails when no UI font is installed
+// (MustTheme panics then).
+// Root.Frame, and so Root.Step(nil), Run and RunWith, return the error
+// of presenting a frame; with a
+// window.Window host that error is fatal (the connection to the display
+// is gone) and window.App.Err reports it too. Run otherwise returns the
+// app's error once it stops. File dialogs answer through
+// window.FileDialogEvent.Err: window.ErrDialogCancelled when the user
+// dismissed the dialog, window.ErrNoFileDialogs where the desktop has no
+// file dialog service.
+package widget

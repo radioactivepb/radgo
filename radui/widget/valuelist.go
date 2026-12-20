@@ -1,0 +1,278 @@
+package widget
+
+import (
+	"fmt"
+	"slices"
+)
+
+// Choice is one option of a DropdownOf: the text shown for it and the
+// value it stands for. T's values must be comparable at run time too: a
+// T of interface type (such as any) holding a slice, map or func panics
+// when compared. Values that are not equal to themselves (a float NaN)
+// can never be found by value.
+type Choice[T comparable] struct {
+	Label string // shown in the dropdown and its menu
+	Value T      // what SelectedItem returns when this option is chosen
+}
+
+// DropdownOf is a Dropdown whose options carry values, so the
+// application reads and sets the choice by value instead of keeping its
+// own slices of labels and values side by side. It is a Dropdown in
+// every other way (keyboard, menu, accessibility: a combo box named by
+// the chosen option's label). SelectedItem, SelectItem and OnChange
+// work in values, with the same names as ListOf's; the embedded
+// Dropdown's index forms (Selected, Select and d.Dropdown.OnChange,
+// which is also called, with the index) still work. T has the same
+// run-time limits as for Choice. Make one with NewDropdownOf.
+type DropdownOf[T comparable] struct {
+	*Dropdown
+	// OnChange is called with the new value when the user picks another
+	// option, if set, before the embedded Dropdown's OnChange.
+	OnChange func(value T)
+
+	options []Choice[T]
+}
+
+// NewDropdownOf returns a dropdown of options with the option whose
+// Value is sel chosen (the first such option). A sel that no option has
+// shows no text until the user picks one, as an out-of-range index does
+// for NewDropdown. options is copied.
+func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *DropdownOf[T] {
+	d := &DropdownOf[T]{OnChange: onChange, options: slices.Clone(options)}
+	labels := make([]string, len(d.options))
+	for i, o := range d.options {
+		labels[i] = o.Label
+	}
+	d.Dropdown = NewDropdown(labels, d.indexOf(sel), nil)
+	d.Dropdown.changeHook = func(i int) {
+		if d.OnChange != nil && i >= 0 && i < len(d.options) {
+			d.OnChange(d.options[i].Value)
+		}
+	}
+	return d
+}
+
+func (d *DropdownOf[T]) indexOf(v T) int {
+	for i, o := range d.options {
+		if o.Value == v {
+			return i
+		}
+	}
+	return -1
+}
+
+// Options returns a copy of the dropdown's options.
+func (d *DropdownOf[T]) Options() []Choice[T] { return slices.Clone(d.options) }
+
+// SelectedItem returns the chosen option's value and true, or the zero
+// T and false when no option is chosen. The bool tells a chosen zero
+// value from none.
+func (d *DropdownOf[T]) SelectedItem() (T, bool) {
+	if i := d.Dropdown.Selected(); i >= 0 && i < len(d.options) {
+		return d.options[i].Value, true
+	}
+	var zero T
+	return zero, false
+}
+
+// SelectItem chooses the first option whose Value is v, without
+// calling OnChange, and reports whether there was one. When there is
+// none the dropdown shows no text and has no selection.
+func (d *DropdownOf[T]) SelectItem(v T) bool {
+	i := d.indexOf(v)
+	d.Select(i)
+	return i >= 0
+}
+
+// ListOf is a List of items of type T: rows show label(item), and the
+// selection is read and set as items, not indices. It owns its items,
+// so a reorderable ListOf moves them itself. It is a List in every
+// other way (virtualized rows, keyboard, Multi, PaintRow and Row, which
+// still get row indices: use Item). SelectedItem, SelectedItems,
+// SelectItem, OnActivate and OnMove work in items; the embedded List's
+// index forms (Selected, SelectedIndex, Select, l.List.OnActivate and
+// l.List.OnMove, which are also called, with indices) still work.
+// Change the rows only with SetItems: SetCount and Text belong to
+// ListOf. T has the same run-time limits as for Choice. Make one with
+// NewListOf.
+type ListOf[T comparable] struct {
+	*List
+	// OnActivate is called with the item on a double click or Enter, if
+	// set, before the embedded List's OnActivate.
+	OnActivate func(item T)
+	// OnMove is called with a copy of the items in their new order after
+	// the user moved rows of a Reorderable list, if set, after the
+	// embedded List's OnMove. ListOf has already reordered its items and
+	// the selection already follows the moved rows, so SelectedItem
+	// inside OnMove returns the moved item.
+	OnMove func(items []T)
+
+	items []T
+	label func(T) string
+}
+
+// NewListOf returns a list of items, each row labeled label(item); a
+// nil label uses fmt.Sprint. items is copied.
+func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
+	if label == nil {
+		label = func(v T) string { return fmt.Sprint(v) }
+	}
+	l := &ListOf[T]{items: slices.Clone(items), label: label}
+	l.List = NewList(len(l.items), func(i int) string {
+		if i < 0 || i >= len(l.items) {
+			return ""
+		}
+		return l.label(l.items[i])
+	})
+	l.List.activateHook = func(i int) bool {
+		if l.OnActivate == nil || i < 0 || i >= len(l.items) {
+			return false
+		}
+		l.OnActivate(l.items[i])
+		return true
+	}
+	l.List.moveHook = func(rows []int, to int) {
+		l.items = MoveRows(l.items, rows, to)
+	}
+	l.List.movedHook = func(rows []int, to int) {
+		if l.OnMove != nil {
+			l.OnMove(slices.Clone(l.items))
+		}
+	}
+	return l
+}
+
+// Items returns a copy of the list's items in row order.
+func (l *ListOf[T]) Items() []T { return slices.Clone(l.items) }
+
+// Item returns the item on row i, or the zero T when i is not one of
+// the items' rows (out of range, or the rows were changed with SetCount
+// instead of SetItems).
+func (l *ListOf[T]) Item(i int) T {
+	if i < 0 || i >= len(l.items) {
+		var zero T
+		return zero
+	}
+	return l.items[i]
+}
+
+// SetItems replaces the items (items is copied) and redraws the rows.
+// It is the way to change a ListOf's rows: the embedded List's SetCount
+// and Text belong to ListOf, and changing them leaves the rows out of
+// step with the items.
+//
+// The selection is kept by value: items that were selected stay
+// selected wherever they now are, and selected items that are gone are
+// dropped, without calling OnSelect. Equal items are told apart by
+// occurrence: if the k-th item equal to v was selected, the k-th item
+// equal to v in the new items is selected, if there is one. The cursor
+// stays on its item the same way, or else goes to the first item equal
+// to it, the first selected row, or row 0. So SetItems(l.Items())
+// changes nothing, and a list without Multi never ends up with more than
+// one selected row. Values that are not equal to themselves (a float
+// NaN) never match, so they lose their selection.
+func (l *ListOf[T]) SetItems(items []T) {
+	type occ struct {
+		v T
+		k int // the k-th item equal to v, from 0
+	}
+	// Where each old row stands among its equals.
+	old := make([]occ, len(l.items))
+	seen := make(map[T]int, len(l.items))
+	for i, v := range l.items {
+		old[i] = occ{v, seen[v]}
+		seen[v]++
+	}
+	at := func(i int) (occ, bool) {
+		if i >= 0 && i < len(old) {
+			return old[i], true
+		}
+		return occ{}, false
+	}
+	sel := make(map[occ]bool, len(l.List.selected))
+	for i := range l.List.selected {
+		if o, ok := at(i); ok {
+			sel[o] = true
+		}
+	}
+	cur, hasCur := at(l.List.cursor)
+	anc, hasAnc := at(l.List.anchor)
+
+	l.items = append([]T(nil), items...)
+	clear(l.List.selected)
+	clear(seen)
+	cursor, anchor, firstCur, firstSel := -1, -1, -1, -1
+	for i, v := range l.items {
+		o := occ{v, seen[v]}
+		seen[v]++
+		if sel[o] && (l.Multi || firstSel < 0) {
+			l.List.selected[i] = true
+			if firstSel < 0 {
+				firstSel = i
+			}
+		}
+		if hasCur && v == cur.v {
+			if firstCur < 0 {
+				firstCur = i
+			}
+			if o.k == cur.k {
+				cursor = i
+			}
+		}
+		if hasAnc && o == anc {
+			anchor = i
+		}
+	}
+	switch {
+	case cursor >= 0:
+	case firstCur >= 0:
+		cursor = firstCur
+	default:
+		cursor = max(firstSel, 0)
+	}
+	if anchor < 0 {
+		anchor = firstSel
+	}
+	if anchor < 0 {
+		anchor = cursor
+	}
+	l.List.cursor, l.List.anchor = cursor, anchor
+	l.List.SetCount(len(l.items))
+}
+
+// SelectedItem returns the first selected item and true, or the zero T
+// and false when no row is selected.
+func (l *ListOf[T]) SelectedItem() (T, bool) {
+	if i := l.SelectedIndex(); i >= 0 && i < len(l.items) {
+		return l.items[i], true
+	}
+	var zero T
+	return zero, false
+}
+
+// SelectedItems returns the selected items in row order.
+func (l *ListOf[T]) SelectedItems() []T {
+	rows := l.Selected()
+	out := make([]T, 0, len(rows))
+	for _, i := range rows {
+		if i < len(l.items) {
+			out = append(out, l.items[i])
+		}
+	}
+	return out
+}
+
+// SelectItem selects only the first row whose item is v, moving the
+// cursor there and scrolling it into view, without calling OnSelect,
+// and reports whether there was one. When there is none the selection
+// is cleared.
+func (l *ListOf[T]) SelectItem(v T) bool {
+	for i, it := range l.items {
+		if it == v {
+			l.Select(i)
+			return true
+		}
+	}
+	l.Select(-1)
+	return false
+}

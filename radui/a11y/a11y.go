@@ -1,0 +1,432 @@
+// Package a11y describes a user interface to assistive technologies such
+// as screen readers, and serves that description to the platform's
+// accessibility service: AT-SPI over D-Bus on Linux, NSAccessibility on
+// macOS. Elsewhere Open returns ErrUnsupported.
+//
+// The toolkit describes each window as a Tree of Nodes and hands a new
+// tree to the Adapter whenever it changes. The adapter answers the
+// assistive technology's questions from the latest tree on its own
+// goroutine, sends events for what changed between trees, and passes
+// the assistive technology's requests (press this button, move the
+// caret) back through a callback, which runs on the adapter's goroutine:
+// forward them to the UI goroutine (with window.App.Post, say).
+//
+// On macOS the adapter works with AppKit objects, so Update, Remove,
+// Active and Close must run on the main thread (the goroutine that
+// called window.NewApp), and Options.Native must give each window's
+// NSView (window.Window.Native). AppKit asks the elements the adapter
+// makes for what they show without calling into Go; requests come back
+// as calls recorded while the window package polls, and OnRequest runs
+// there, on the main thread. Open itself may run on any goroutine.
+// VoiceOver and Switch Control make Active true, as does the
+// environment variable RADUI_A11Y set to a true value (for Accessibility
+// Inspector). RADUI_A11Y is read when Open runs, on Linux and macOS, with
+// strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f,
+// F, false, FALSE, False, an empty value and anything else leave it off.
+// Known gaps on macOS: hit testing reaches only the top level of a
+// window (VoiceOver's cursor and keyboard navigation reach everything),
+// text has no per-line or per-character geometry, and assistive
+// technologies cannot set values, text or focus directly; they press,
+// increment and decrement. Expand and Collapse have no NSAccessibility
+// action of their own: a tree item that offers them takes VoiceOver's
+// disclosure command (VO-\), which sets the row's disclosed attribute,
+// and an expander's header is a disclosure triangle, which VoiceOver
+// presses. Other nodes' Expand and Collapse are not offered on macOS.
+// The disclosure command is untested on a Mac with VoiceOver (issue #9).
+//
+// # Opening and the context
+//
+// Open(ctx, opt) bounds only the opening with ctx, not the Adapter's
+// life. On Linux, opening dials the session bus, asks it for the
+// accessibility bus (which the desktop may take seconds to start),
+// dials that and registers the application; on macOS it only loads the
+// Objective-C runtime. If ctx is done before Open finishes, Open stops
+// waiting, undoes what it did (unregisters and closes the connections
+// it made) and returns an error wrapping ctx.Err(), so errors.Is(err,
+// context.Canceled) or errors.Is(err, context.DeadlineExceeded) holds;
+// that error never wraps ErrUnsupported, which keeps meaning "no
+// service here". A ctx already done makes every platform's Open return
+// that error at once, before doing anything. Once Open has returned an
+// Adapter, ctx no longer matters: cancelling it later does not close
+// the Adapter, which lives until Close.
+//
+// # When to use it
+//
+// Most apps never call Open: widget.Run, or widget.Access for an app's
+// own loop, connects and keeps the trees current. Use a11y directly when the
+// app draws its own interface with package window and gfx, and must
+// describe that interface to screen readers itself. It does not draw or
+// read input.
+//
+// # Quick start
+//
+//	ad, err := a11y.Open(ctx, &a11y.Options{AppName: "Sketch", OnRequest: func(r a11y.Request) {
+//		app.Post(myRequest{r}) // handle it on the UI goroutine
+//	},
+//		Native: nativeOf, // macOS only: func(win uint32) uintptr giving the window's NSView
+//	})
+//	if err != nil {
+//		return // ErrUnsupported, no accessibility bus, or ctx done: carry on without
+//	}
+//	defer ad.Close()
+//	ad.Update(1, &a11y.Tree{Root: 1, Nodes: map[uint64]*a11y.Node{
+//		1: {ID: 1, Role: a11y.RoleWindow, Name: "Sketch", Children: []uint64{2}},
+//		2: {ID: 2, Role: a11y.RoleButton, Name: "Clear", Actions: []a11y.Action{a11y.Click},
+//			Bounds: gfx.Rect{X: 10, Y: 10, W: 80, H: 30}},
+//	}})
+//
+// Bounds and other geometry are logical pixels in the window's content
+// area. Window numbers (win) are the app's own: any uint32 that names
+// one window for the adapter's lifetime.
+package a11y
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+)
+
+// ErrUnsupported is returned by Open where there is no accessibility
+// service to talk to.
+var ErrUnsupported error = unsupportedError("a11y: no accessibility service")
+
+// unsupportedError is an error with fixed text (the v0.5.0 text of
+// ErrUnsupported) that also matches errors.ErrUnsupported under errors.Is.
+type unsupportedError string
+
+func (e unsupportedError) Error() string { return string(e) }
+
+// Is reports whether target is errors.ErrUnsupported.
+func (e unsupportedError) Is(target error) bool { return target == errors.ErrUnsupported }
+
+// Role is what kind of thing a node is.
+type Role uint8
+
+// Role values.
+const (
+	RoleNone         Role = iota // not exposed; its children take its place
+	RoleWindow                   // a top-level window; the root of a Tree
+	RoleGroup                    // a generic container worth exposing
+	RoleLabel                    // static text
+	RoleHeading                  // a heading (Level gives its level)
+	RoleButton                   // a push button
+	RoleToggleButton             // a button that stays pressed (switch)
+	RoleCheckBox
+	RoleRadioButton
+	RoleTextField // single-line editable text
+	RoleTextArea  // multi-line editable text
+	RolePassword  // a password field; its text is never exposed
+	RoleSlider
+	RoleProgressBar
+	RoleList
+	RoleListItem
+	RoleTree
+	RoleTreeItem
+	RoleTabList
+	RoleTab
+	RoleTabPanel
+	RoleMenuBar
+	RoleMenu
+	RoleMenuItem
+	RoleCheckMenuItem
+	RoleSeparator
+	RoleDialog
+	RoleAlert // a passing message that is announced (a toast)
+	RoleComboBox
+	RoleScrollView
+	RoleImage
+	RoleTooltip
+	RoleStatusBar
+	RoleLink
+	RoleTable        // rows of cells under column headers
+	RoleTableRow     //
+	RoleTableCell    //
+	RoleColumnHeader // a table's column title
+	RoleSpinButton   // a number field with step buttons
+	RoleSplitPane    // the divider between two resizable panes
+	RoleToolBar      //
+	// RoleTerminal is a terminal emulator's screen: one node whose Text
+	// holds the text it shows (the visible rows, and scrollback if the
+	// app exposes it), one line per row, with the caret at the cursor.
+	// Set Focusable and Multiline, and Editable when typing goes to it.
+	// AT-SPI: terminal (60), as GNOME Terminal and other VTE terminals
+	// expose. macOS: AXTextArea (NSAccessibility has no terminal role),
+	// as Terminal.app exposes its screen. Windows (UIA): Edit with the
+	// Value (read-only) and Text patterns, like RoleTextArea (UIA has no
+	// terminal control type).
+	RoleTerminal
+)
+
+// State is a set of state flags.
+type State uint32
+
+// State values.
+const (
+	Focusable State = 1 << iota
+	Focused
+	Disabled
+	Checkable
+	Checked
+	Mixed // a checkbox that is neither checked nor unchecked
+	Selectable
+	Selected
+	Expandable
+	Expanded
+	Pressed
+	Editable
+	ReadOnly
+	Multiline
+	Modal
+	Default     // the default button of its window or dialog
+	HasPopup    // opens a menu or list
+	Busy        // an indeterminate progress bar
+	Active      // the window is the active one
+	Offscreen   // scrolled out of view
+	Horizontal  // a slider or separator's orientation
+	Vertical    //
+	MultiSelect // a list where several items can be selected
+)
+
+// Action is something an assistive technology can ask a node to do.
+type Action uint8
+
+// Action values.
+const (
+	Click Action = iota + 1 // press a button, toggle a checkbox, pick an item
+	Focus
+	Increment
+	Decrement
+	Expand
+	Collapse
+	ShowMenu
+)
+
+// String returns the action's name, as AT-SPI uses it.
+func (a Action) String() string {
+	switch a {
+	case Click:
+		return "click"
+	case Focus:
+		return "focus"
+	case Increment:
+		return "increment"
+	case Decrement:
+		return "decrement"
+	case Expand:
+		return "expand"
+	case Collapse:
+		return "collapse"
+	case ShowMenu:
+		return "showmenu"
+	}
+	return ""
+}
+
+// Value is the numeric value of a slider or progress bar.
+type Value struct {
+	// Min and Max bound the value, Step is its increment (0 for any),
+	// Now the current value.
+	Min, Max, Step, Now float64
+	Text                string // how the value reads, if not just the number
+}
+
+// Text is the content of a text field or area. Offsets are in bytes of
+// Value; the adapter converts them to what the platform counts.
+type Text struct {
+	// Value is the whole text and Caret the caret's byte offset in it.
+	Value            string
+	Caret            int
+	SelStart, SelEnd int // equal when nothing is selected
+	// Lines, if set, are the visual lines of the text as shown, soft
+	// wraps included, for character extents, hit testing and line
+	// navigation. They are in text order (by Start) and may be only
+	// the lines on screen.
+	Lines []TextLine
+}
+
+// TextLine is one visual line of a Text. Offsets are bytes of Value.
+type TextLine struct {
+	Start, End int      // the line's text, without its line break
+	Bounds     gfx.Rect // in the window's content area, logical units
+	// X holds the caret position (window coordinates) before each byte
+	// offset from Start to End, NaN where an offset is inside a
+	// grapheme cluster.
+	X []float64
+	// XStart, when greater than Start, is the byte offset X[0] is for:
+	// X then covers only offsets XStart to XStart+len(X)-1, such as the
+	// part in view of a very long line, while Start and End still give
+	// the whole line, so line reading stays whole. Offsets outside X
+	// have no position of their own: the adapter places one before X at
+	// Bounds.X and one after X at X's last position. Bounds is then the
+	// box of the part X covers. Zero (or Start) means X starts at
+	// Start.
+	XStart int
+}
+
+// Node is one element of the interface.
+type Node struct {
+	ID          uint64 // unique within the tree and stable across trees
+	Role        Role
+	Name        string
+	Description string
+	States      State
+	// Bounds is the node's rectangle in the window's content area, in
+	// logical units.
+	Bounds   gfx.Rect
+	Children []uint64
+	Actions  []Action
+	Value    *Value // sliders and progress bars
+	Text     *Text  // editable text (never set for RolePassword's content)
+	Level    int    // heading level, or tree item depth from 1
+}
+
+// Tree is one window's interface. Nodes holds every node by ID; Root is
+// the window's node.
+//
+// The adapter keeps a Tree given to Update and reads it from its own
+// goroutine, so a tree must not change once handed over: build a new
+// one (reusing unchanged *Nodes) for the next update.
+type Tree struct {
+	// Root is the window's node ID, Nodes every node by ID.
+	Root  uint64
+	Nodes map[uint64]*Node
+	Focus uint64 // the focused node, or 0
+
+	// Prev, if set, is the tree this one was made from: Changed lists
+	// the nodes added or different since (any node not listed is the
+	// same *Node in both trees) and Removed those gone. An adapter that
+	// was given Prev for the same window then updates in proportion to
+	// the change rather than to the tree.
+	Prev    *Tree
+	Changed []uint64
+	Removed []uint64
+}
+
+// RequestKind says what a Request asks for.
+type RequestKind uint8
+
+const (
+	DoAction     RequestKind = iota + 1 // perform Action
+	SetValue                            // set a Value to Number
+	SetText                             // replace the text with Str
+	InsertText                          // insert Str at Start
+	DeleteText                          // delete Start to End
+	SetSelection                        // select Start to End (a caret when equal)
+)
+
+// Request is an assistive technology's request for a node. Text offsets
+// are in bytes, as in Text.
+type Request struct {
+	// Window and Node name the node, Kind what is asked. Action is set
+	// for DoAction, Number for SetValue, Str for SetText and InsertText,
+	// Start and End for InsertText (Start), DeleteText and SetSelection.
+	Window     uint32
+	Node       uint64
+	Kind       RequestKind
+	Action     Action
+	Number     float64
+	Str        string
+	Start, End int
+}
+
+// Options configures Open. A nil *Options means the zero Options; Open
+// copies *Options, so the caller may change or reuse it afterwards.
+//
+// On Linux the zero Options work, with requests dropped. On macOS Open
+// fails with an error wrapping ErrUnsupported unless Native is set.
+type Options struct {
+	// AppName is the application's name as assistive technologies show
+	// it. Empty means the base name of os.Args[0].
+	AppName string
+	// Toolkit and Version describe the toolkit. Empty Toolkit means
+	// "radui"; empty Version means the radui-go module version from
+	// debug.ReadBuildInfo, or "" when unknown.
+	Toolkit string
+	Version string
+	// OnRequest receives requests (press, set text, focus...). It runs
+	// on the adapter's goroutine on Linux and on the main thread on
+	// macOS; forward to the UI goroutine (window.App.Post). Nil drops
+	// requests.
+	//
+	// On every platform, OnRequest and OnActive must not call the
+	// adapter's Close or Remove, and must not block waiting for the
+	// goroutine that calls Close or Remove: on some platforms those
+	// wait for a callback that is running, so either would deadlock.
+	// This is a portability rule; the Linux adapter tolerates Remove
+	// from a callback today, but a portable app must not rely on it.
+	// Hand the request to the UI goroutine and return, for example
+	// with window.App.Post, which does not block.
+	OnRequest func(Request)
+	// OnActive, if set, is called when assistive technologies start or
+	// stop listening. On Linux it runs on one of the adapter's
+	// goroutines, which may not be the one OnRequest runs on, and may
+	// run at the same time as OnRequest; on macOS it runs on the main
+	// thread, from inside Active. The rule for OnRequest applies: do
+	// not call Close or Remove from it, and do not block waiting for
+	// the goroutine that calls them.
+	OnActive func(active bool)
+	// Native returns the platform's handle for window win, as
+	// window.Window.Native does, or 0 if there is none. macOS needs it
+	// (the adapter attaches each window's elements to its NSView); it
+	// is ignored elsewhere. On macOS it is called from Update, Remove
+	// and Close, on the goroutine that calls them (the main thread).
+	Native func(win uint32) uintptr
+}
+
+// resolve returns a copy of *opt (the zero Options when opt is nil) with
+// the empty fields that have defaults filled in.
+func resolve(opt *Options) Options {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	if o.AppName == "" && len(os.Args) > 0 {
+		o.AppName = filepath.Base(os.Args[0])
+	}
+	if o.Toolkit == "" {
+		o.Toolkit = "radui"
+	}
+	if o.Version == "" {
+		o.Version = moduleVersion()
+	}
+	return o
+}
+
+// modulePath is the module whose version Options.Version defaults to.
+const modulePath = "git.radon.win/radon/radui-go/v2"
+
+// moduleVersion returns radui-go's version from the build information,
+// or "" when it is unknown (a development build, or no build info).
+func moduleVersion() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	v := ""
+	if bi.Main.Path == modulePath {
+		v = bi.Main.Version
+	}
+	for _, d := range bi.Deps {
+		if d.Path == modulePath {
+			v = d.Version
+			if d.Replace != nil {
+				v = d.Replace.Version
+			}
+		}
+	}
+	if v == "(devel)" {
+		return ""
+	}
+	return v
+}
+
+// cancelled is Open's error when ctx is done before it finishes. It
+// wraps ctx.Err(), never ErrUnsupported.
+func cancelled(ctx context.Context) error {
+	return fmt.Errorf("a11y: open: %w", ctx.Err())
+}

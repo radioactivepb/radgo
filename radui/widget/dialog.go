@@ -1,0 +1,367 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// DefaultDialogWidth is the content width cap, in logical pixels, of a
+// Dialog whose MaxWidth is zero.
+const DefaultDialogWidth = 560
+
+// Dialog is a modal panel above the window's content: a title, a body
+// and a row of buttons. Make one with NewDialog (the zero Dialog has no
+// content), add its buttons with AddButton and AddCancelButton, which
+// close it themselves, and show it with Root.ShowDialog. Root.Alert,
+// Confirm and Prompt build and show common dialogs.
+type Dialog struct {
+	Base
+	layer *Layer
+	// OnCancel runs when the dialog is dismissed with Escape. Nil makes
+	// Escape do nothing.
+	OnCancel func()
+	// Default is clicked by Enter when focus is not on another button.
+	// AddButton sets it to the first ButtonPrimary button added.
+	Default *Button
+	// MaxWidth is the widest the dialog's content may be, in
+	// logical pixels. Zero means DefaultDialogWidth. The dialog still
+	// shrinks to fit a smaller window.
+	MaxWidth float64
+	title    string
+	row      *Flex // the button row
+}
+
+// NewDialog builds a dialog with a title and a body and no buttons.
+// Add them with AddButton and AddCancelButton, which place them
+// right-aligned in the order added and close the dialog when clicked.
+//
+//	d := widget.NewDialog("Delete note?", widget.NewParagraph("This cannot be undone."))
+//	d.AddCancelButton("", nil)
+//	d.AddButton("Delete", widget.ButtonPrimary, func() bool { del(); return true })
+//	root.ShowDialog(d)
+func NewDialog(title string, body Widget) *Dialog {
+	d := &Dialog{title: title}
+	h := NewHeading(title)
+	d.row = Row(NewSpacer())
+	col := Column(h, body, d.row).WithPadding(Pad(20)).WithGap(16)
+	d.SetChildren(col)
+	return d
+}
+
+// AddButton adds a button of the given kind and label after the
+// dialog's other buttons and returns it. A click calls fn and then
+// closes the dialog when fn returns true; a nil fn just closes it, so
+// fn can return false to keep the dialog open (say, while a field is
+// invalid). fn runs while the dialog is still showing; it may show
+// another dialog and return true, and this one closes beneath it. When
+// kind is ButtonPrimary and the dialog has no Default yet, the button
+// becomes the Default that Enter clicks. It may be called before or
+// after ShowDialog. d must come from NewDialog: on the zero Dialog,
+// which has no button row, the button is returned but not added.
+func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button {
+	b := NewButton(label, func() {
+		if fn == nil || fn() {
+			d.Close()
+		}
+	})
+	b.Kind = kind
+	if d.row == nil {
+		return b // the zero Dialog: nowhere to put it
+	}
+	if kind == ButtonPrimary && d.Default == nil {
+		d.Default = b
+	}
+	d.row.Add(b)
+	return b
+}
+
+// AddCancelButton adds a button labelled label ("" means "Cancel") after
+// the dialog's other buttons and returns it. A click closes the dialog
+// and then calls fn, if set. When OnCancel is nil, it becomes the
+// button's click, so Escape cancels the same way. d must come from
+// NewDialog; on the zero Dialog the button is returned but not added,
+// and OnCancel is left alone.
+func (d *Dialog) AddCancelButton(label string, fn func()) *Button {
+	if label == "" {
+		label = "Cancel"
+	}
+	b := d.AddButton(label, ButtonNormal, func() bool {
+		d.Close()
+		if fn != nil {
+			fn()
+		}
+		return false // closed already, before fn, so fn may show another dialog
+	})
+	if d.OnCancel == nil && d.row != nil {
+		d.OnCancel = b.Click
+	}
+	return b
+}
+
+// Close removes the dialog and gives the keyboard focus back to the
+// widget that had it before ShowDialog, if that is still shown. It does
+// not call OnCancel, and does nothing if the dialog is not showing.
+func (d *Dialog) Close() {
+	r := d.Root()
+	if d.layer == nil || r == nil {
+		return
+	}
+	// Pop gives the keyboard back to where it was (Root.Pop).
+	r.Pop(d.layer)
+	d.layer = nil
+}
+
+// Measure returns the size the Dialog wants within c (Widget).
+func (d *Dialog) Measure(c Constraints) Size {
+	w := d.MaxWidth
+	if w <= 0 {
+		w = DefaultDialogWidth
+	}
+	s := MeasureChild(d.children[0], Constraints{MaxW: min(c.MaxW-40, w), MaxH: c.MaxH - 40})
+	return c.Clamp(Size{max(s.W, 320), s.H})
+}
+
+// Overflows reports that the Dialog draws outside its rectangle (Overflower).
+func (d *Dialog) Overflows() bool { return true }
+
+// Paint draws the Dialog (Widget).
+func (d *Dialog) Paint(p *Painter) {
+	t := p.Theme
+	r := d.Bounds()
+	p.Shadow(r, 10, 18, t.Shadow)
+	p.FillRound(r, 10, t.Surface)
+	p.StrokeRound(r, 10, 1, t.Border)
+}
+
+// Event handles an input event for the Dialog and reports whether it used it (Widget).
+func (d *Dialog) Event(e Event) bool {
+	switch e := e.(type) {
+	case *KeyEvent:
+		if !e.Pressed {
+			return false
+		}
+		if (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && d.Default != nil {
+			d.Default.Click()
+			return true
+		}
+	case *PointerEvent:
+		return true // clicks on the panel itself go nowhere else
+	}
+	return false
+}
+
+// ShowDialog shows d centered over the content and focuses its first
+// focusable widget (the default button if none comes first). Showing
+// a dialog that is already showing in r does nothing; one showing in
+// another window is closed there first.
+func (r *Root) ShowDialog(d *Dialog) {
+	if d.layer != nil {
+		// A second layer would orphan the first, modal and impossible
+		// to close (#204).
+		if o := d.Root(); o != nil && o.hasLayer(d.layer) {
+			if o == r {
+				return
+			}
+			d.Close()
+		}
+	}
+	d.layer = &Layer{Widget: d, Center: true, Modal: true}
+	d.layer.Dismiss = func() {
+		if d.OnCancel != nil {
+			d.OnCancel()
+		}
+	}
+	r.Push(d.layer)
+	r.setFocus(nil)
+	r.moveFocus(false)
+	if r.focus == nil && d.Default != nil {
+		r.SetFocus(d.Default)
+	}
+}
+
+// Prompt asks for a line of text, such as a new name: message (may be
+// empty) above a field holding initial, all selected. onResult gets
+// the text and true for the confirm button or Enter, or false when
+// cancelled. confirm labels the confirm button ("" for OK). The dialog
+// closes itself.
+func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog {
+	if confirm == "" {
+		confirm = "OK"
+	}
+	field := NewTextField("")
+	field.SetText(initial)
+	field.Select(0, len(initial))
+	var d *Dialog
+	// done runs after the dialog closed (AddCancelButton closes first;
+	// the confirm button closes here), so onResult may show another
+	// dialog.
+	done := func(v bool) {
+		d.Close()
+		if onResult != nil {
+			onResult(field.Text(), v)
+		}
+	}
+	body := Widget(field)
+	if message != "" {
+		body = Column(NewParagraph(message), field)
+	}
+	field.Label = title
+	d = NewDialog(title, body)
+	d.AddCancelButton("Cancel", func() { done(false) })
+	d.AddButton(confirm, ButtonPrimary, func() bool { done(true); return false })
+	r.ShowDialog(d)
+	r.SetFocus(field)
+	return d
+}
+
+// Alert shows a message with an OK button. OK and Escape close it and
+// call onOK, if set.
+func (r *Root) Alert(title, message string, onOK func()) *Dialog {
+	d := NewDialog(title, NewParagraph(message))
+	ok := d.AddButton("OK", ButtonPrimary, func() bool {
+		d.Close() // before onOK, so onOK may show another dialog
+		if onOK != nil {
+			onOK()
+		}
+		return false
+	})
+	d.OnCancel = ok.Click
+	r.ShowDialog(d)
+	return d
+}
+
+// Confirm asks a yes/no question; onResult, if set, gets true for the
+// confirm button and false for the cancel button or Escape. confirm and
+// cancel label the buttons ("" for OK and Cancel). The dialog closes
+// itself.
+func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog {
+	if confirm == "" {
+		confirm = "OK"
+	}
+	if cancel == "" {
+		cancel = "Cancel"
+	}
+	d := NewDialog(title, NewParagraph(message))
+	done := func(v bool) {
+		d.Close()
+		if onResult != nil {
+			onResult(v)
+		}
+	}
+	d.AddCancelButton(cancel, func() { done(false) })
+	d.AddButton(confirm, ButtonPrimary, func() bool { done(true); return false })
+	r.ShowDialog(d)
+	return d
+}
+
+// Dropdown shows the chosen option and opens a menu of all options when
+// clicked (or with Space, Enter, or Alt+Down). Make one with
+// NewDropdown. In a right-to-left layout (Base.Direction) the choice is
+// at the right and the arrow at the left.
+type Dropdown struct {
+	Button
+	options  []string
+	sel      int
+	OnChange func(index int) // the user picked another option, if set
+	menuOpen bool            // its menu is showing
+	// changeHook is told of a pick before OnChange (DropdownOf).
+	changeHook func(index int)
+}
+
+// NewDropdown returns a dropdown with option sel chosen; a sel outside
+// options shows no text until the user picks one.
+func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown {
+	d := &Dropdown{options: options, sel: sel, OnChange: onChange}
+	d.text = d.label()
+	d.SetFocusable(true)
+	d.OnClick = d.open
+	return d
+}
+
+func (d *Dropdown) label() string {
+	if d.sel >= 0 && d.sel < len(d.options) {
+		return d.options[d.sel]
+	}
+	return ""
+}
+
+// Selected returns the chosen index: the sel given to NewDropdown or
+// Select, or the user's pick. It is not checked against the options, so
+// it may be outside them (shown as no text).
+func (d *Dropdown) Selected() int { return d.sel }
+
+// Select chooses option i without calling OnChange; an i outside the
+// options shows no text.
+func (d *Dropdown) Select(i int) {
+	d.sel = i
+	d.SetText(d.label())
+}
+
+func (d *Dropdown) open() {
+	items := make([]*MenuItem, len(d.options))
+	for i, o := range d.options {
+		checked := i == d.sel
+		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() {
+			if i != d.sel {
+				d.Select(i)
+				if d.changeHook != nil {
+					d.changeHook(i)
+				}
+				if d.OnChange != nil {
+					d.OnChange(i)
+				}
+			}
+		}}
+	}
+	wr := d.WindowRect()
+	d.menuOpen = true
+	d.Invalidate()
+	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: wr.H + 4}, window.PopupBelow, func() {
+		d.menuOpen = false
+		d.Invalidate()
+	})
+}
+
+// Measure returns the size the Dropdown wants within c (Widget).
+func (d *Dropdown) Measure(c Constraints) Size {
+	th := d.Theme()
+	f := th.Body()
+	w := 0.0
+	for _, o := range d.options {
+		w = max(w, f.Advance(o))
+	}
+	return c.Clamp(Size{w + 2*th.Padding + 22, th.ControlHeight})
+}
+
+// Paint draws the Dropdown (Widget).
+func (d *Dropdown) Paint(p *Painter) {
+	th := p.Theme
+	saved := d.lay
+	d.lay = nil
+	text := d.text
+	d.text = ""
+	d.Button.Paint(p)
+	d.text = text
+	d.lay = saved
+	col := th.Text
+	if d.Disabled() {
+		col = th.TextDisabled
+	}
+	y := (d.rect.H - th.Body().Metrics().LineHeight()) / 2
+	tx, cx := th.Padding, d.rect.W-th.Padding-3
+	if d.rtl() {
+		// The choice at the right (the start), the arrow at the left.
+		tx, cx = d.rect.W-th.Padding-th.Body().Advance(d.text), th.Padding+3
+	}
+	p.DrawText(th.Body(), d.text, tx, y, col)
+	p.Chevron(cx, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
+}
+
+// Event handles an input event for the Dropdown and reports whether it used it (Widget).
+func (d *Dropdown) Event(e Event) bool {
+	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
+		d.open()
+		return true
+	}
+	return d.Button.Event(e)
+}

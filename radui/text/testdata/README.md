@@ -1,0 +1,24 @@
+# text test data
+
+Subsets made with `python3 -m fontTools.subset`, keeping only the `kern`
+layout feature:
+
+- `dejavu.ttf`: DejaVu Sans 2.37, ASCII, Latin-1, combining marks, Hebrew
+  letters, ellipsis. Bitstream Vera license plus public domain
+  ([LICENSE-dejavu.txt](LICENSE-dejavu.txt)).
+- `inter.otf`: Inter 4.0, ASCII, Latin-1, ellipsis. SIL Open Font License
+  1.1 ([LICENSE-inter.txt](LICENSE-inter.txt)).
+- `dejavu-shape.ttf`: DejaVu Sans 2.37, ASCII, Latin-1, combining marks,
+  pointed Hebrew and basic Arabic, keeping the `kern`, `liga`, `ccmp`,
+  `locl`, `calt`, `rlig`, `init`, `medi`, `fina`, `isol`, `mark` and `mkmk`
+  features, for the shaping tests. `shape.json` is HarfBuzz's output for
+  it, from `shape.py`.
+- `colr.ttf` and `bitmap.ttf`: small colour fonts made from scratch by
+  radlib-go's `font/color/testdata/gen.py` (COLR v0 and v1 with every
+  paint type; sbix PNG strikes). `color/*.png` are HarfBuzz's renderings
+  of them (`hb-view`, cairo), from `color.sh`.
+- `cjk-vf.ttc`: a collection of two copies of radlib-go's
+  `font/sfnt/testdata/cff2-vf.otf` (a CFF2 variable font made from
+  scratch for tests, mapping A, B and U+65E5), renamed "Noto Sans CJK JP"
+  and "Noto Sans CJK KR" to stand in for Fedora's `NotoSansCJK-VF.ttc`
+  (issue #89). Made by `cjk-vf.py`.

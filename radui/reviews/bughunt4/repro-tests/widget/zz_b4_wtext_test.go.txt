@@ -1,0 +1,126 @@
+package widget
+
+import (
+	"math/rand"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// wavyAll marks every 3-byte word "ab " wavy, as a spell checker marks
+// misspelled words.
+type wavyAll struct {
+	copyStyler
+	wavy bool
+}
+
+func (s *wavyAll) StyleLine(i int, line string) []TextStyle {
+	var st []TextStyle
+	for at := 0; at+2 <= len(line); at += 3 {
+		ts := TextStyle{Start: at, End: at + 2, Color: gfx.RGB(200, 0, 0)}
+		if s.wavy {
+			ts.Wavy = gfx.RGB(220, 0, 0)
+		}
+		st = append(st, ts)
+	}
+	return st
+}
+
+// TestB4WT_LongLineWavyPaint: drawLong (codelong.go:386-395) computes
+// r.caretAt for every wavy mark of a long line before culling, and each
+// caretAt rebuilds the chunk's caret table (Layout.Caret) and lays out
+// again any chunk whose layout trimChunks dropped. A repaint with
+// nothing changed costs seconds.
+func TestB4WT_LongLineWavyPaint(t *testing.T) {
+	for _, wavy := range []bool{false, true} {
+		for _, n := range []int{12000, 24000, 48000} {
+			c := NewCodeEditor()
+			c.SetText(strings.Repeat("ab ", n/3))
+			r, _ := newTestRoot(t, 600, 400, c)
+			c.SetStyler(&wavyAll{wavy: wavy})
+			r.Frame()
+			c.Invalidate()
+			start := time.Now()
+			r.Frame() // a repaint, nothing changed
+			d := time.Since(start)
+			t.Logf("wavy=%v %d-byte line: repaint %v", wavy, n, d)
+			if d > time.Second {
+				t.Errorf("wavy=%v %d-byte line: one repaint took %v", wavy, n, d)
+			}
+		}
+	}
+}
+
+func randNew(s int64) *rand.Rand { return rand.New(rand.NewSource(s)) }
+
+func TestB4WT_FindBackwardBig(t *testing.T) {
+	r := randNew(3)
+	src := randFindText(r, 400000)
+	c, _, _ := newTestCode(t, src)
+	for k := 0; k < 60; k++ {
+		p := c.snapOff(r.Intn(c.buf.Len() + 1))
+		c.Replace(p, p, []string{"foo", "\n", "o", "\r\n"}[r.Intn(4)])
+	}
+	text := c.Text()
+	for _, pat := range []string{`x=foo\(`, `日本 *é`, `^\r?$`, `bar$`} {
+		re := regexp.MustCompile(pat)
+		ms := refMatches(re, text)
+		for from := 0; from <= len(text); from += 1 + len(text)/150 {
+			want, wok := [2]int{}, false
+			for _, m := range ms {
+				if m[0] < from {
+					want, wok = m, true
+				}
+			}
+			s, e, ok := c.Find(re, from, true)
+			if ok != wok || ok && (s != want[0] || e != want[1]) {
+				t.Fatalf("%q: Find(%d, backward) = %d %d %v, want %v %v", pat, from, s, e, ok, want, wok)
+			}
+		}
+	}
+}
+
+// TestB4WT_ChunkCacheUnpainted: edits inside a long line lay out the
+// chunks around the edit (patchLong) and add them to c.chunks, which
+// only Paint trims. An editor that is not painted (a hidden tab, a
+// minimized window) but edited by the program grows the cache without
+// bound.
+func TestB4WT_ChunkCacheUnpainted(t *testing.T) {
+	c, _, _ := newTestCode(t, longLine(200000))
+	c.row(0)
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	for k := 0; k < 20000; k++ {
+		p := 1000 + (k*7919)%190000
+		c.Replace(p, p, "x")
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&m1)
+	t.Logf("after 20000 edits with no paint: %d chunks cached (row has %d), %d laid out, heap +%d MB",
+		len(c.chunks), len(c.rows[0].pieces), len(c.laidOut), (int64(m1.HeapAlloc)-int64(m0.HeapAlloc))>>20)
+	if len(c.chunks) > 4*len(c.rows[0].pieces)+codeChunkSlack {
+		t.Errorf("chunk cache holds %d chunks for a row of %d", len(c.chunks), len(c.rows[0].pieces))
+	}
+}
+// TestB4WT_CodeLineSeparators: CodeEditor splits lines only at "\n",
+// but a lone CR, U+2028, U+2029 or U+0085 inside a line makes the row's
+// layout two lines: the row is twice as tall as the line height (its
+// second half is painted over the next line) and carets after the
+// separator go back to x=0.
+func TestB4WT_CodeLineSeparators(t *testing.T) {
+	for _, sep := range []string{"\r", " ", " ", "\u0085"} {
+		c, _, _ := newTestCode(t, "ab"+sep+"cd\nxy")
+		r := c.row(0)
+		n := len("ab" + sep)
+		t.Logf("%q: layout lines=%d height=%v lineH=%v caretX(2)=%v caretX(%d)=%v",
+			sep, len(r.lay.Lines), r.lay.Height, c.lineH(), c.caretX(0, 2), n+1, c.caretX(0, n+1))
+		if len(r.lay.Lines) != 1 {
+			t.Errorf("%q: line 0 laid out as %d lines", sep, len(r.lay.Lines))
+		}
+	}
+}

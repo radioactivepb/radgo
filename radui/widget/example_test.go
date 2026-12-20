@@ -1,0 +1,337 @@
+package widget_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// MoveRows applies a reorderable list's OnMove to the slice behind it.
+func ExampleMoveRows() {
+	items := []string{"a", "b", "c", "d", "e"}
+	// The user dragged rows 0 and 2 ("a" and "c") to before row 4 ("e").
+	items = widget.MoveRows(items, []int{0, 2}, 4)
+	fmt.Println(items)
+	// Output: [b d a c e]
+}
+
+// A toolbar of icon buttons with a search field pushed to the right.
+func ExampleNewToolbar() {
+	newNote := func() {}
+	filter := func(query string) {}
+	toolbar := widget.NewToolbar(
+		widget.NewIconButton(icon.NewFile, "New note", newNote),
+		widget.NewSeparator(), // stands upright in a toolbar
+		widget.NewIconButton(icon.Bold, "Bold", func() {}),
+		widget.NewIconButton(icon.Italic, "Italic", func() {}),
+		widget.NewSpacer(),
+		widget.NewSearchField("Search notes", filter),
+	)
+	status := widget.NewStatusBar(widget.NewLabel("Ln 1, Col 1"))
+	status.SetText("Saved")
+	_ = widget.Column(toolbar, widget.Grow(widget.NewTextArea(), 1), status).WithGap(0)
+}
+
+// A window mirrored for a right-to-left language, with a phone number
+// kept left to right.
+func ExampleLocaleDirection() {
+	ar, _ := locale.Parse("ar-EG")
+	fmt.Println(widget.LocaleDirection(ar))
+
+	var root *widget.Root // the window's root
+	phone := widget.Row(widget.NewLabel("+20"), widget.NewLabel("2 1234 5678"))
+	phone.SetDirection(widget.DirLTR)
+	form := widget.Form("Name", widget.NewTextField(""), "Phone", phone)
+	if root != nil {
+		root.SetDirection(widget.LocaleDirection(ar))
+		root.SetContent(form)
+	}
+	// Output: rtl
+}
+
+// A toast with an Undo action, shown after deleting something.
+func ExampleRoot_ShowToast() {
+	var root *widget.Root // the window's root
+	restore := func() {}
+	show := func() {
+		root.ShowToast(widget.Toast{
+			Text:     "Note moved to the bin",
+			Icon:     icon.Delete,
+			Action:   "Undo",
+			OnAction: restore,
+		})
+	}
+	_ = show
+}
+
+// A dialog whose buttons close it themselves: no variable declared
+// before the buttons. Save keeps the dialog open while the name is
+// empty; Cancel and Escape close it.
+func ExampleDialog_AddButton() {
+	var root *widget.Root // the window's root
+	rename := func(name string) {}
+	show := func() {
+		field := widget.NewTextField("Name")
+		d := widget.NewDialog("Rename", field)
+		d.AddCancelButton("", nil)
+		d.AddButton("Save", widget.ButtonPrimary, func() bool {
+			if field.Text() == "" {
+				return false // keep the dialog open
+			}
+			rename(field.Text())
+			return true
+		})
+		root.ShowDialog(d)
+		root.SetFocus(field)
+	}
+	_ = show
+}
+
+// A View menu's "Use the desktop's colours" item, and the light and
+// dark items that turn it off and choose a scheme.
+func ExampleRoot_SetFollowSystem() {
+	var root *widget.Root // the window's root
+	// Turning it on applies the desktop's look at once.
+	followDesktop := func() { root.SetFollowSystem(true) }
+	choose := func(s widget.Scheme) {
+		root.SetFollowSystem(false) // or the desktop's next change undoes the choice
+		root.SetTheme(root.Theme().WithScheme(s))
+	}
+	_, _ = followDesktop, choose
+}
+
+// Any function with the Icon signature is an icon: here a filled dot,
+// used for an "unsaved changes" marker.
+func ExampleIcon() {
+	dot := widget.Icon(func(p *widget.Painter, r gfx.Rect, c gfx.Color) {
+		p.FillRound(r.Inset(r.W/4), r.W/4, c)
+	})
+	_ = widget.NewIconButton(dot, "Unsaved changes", nil)
+	_ = &widget.MenuItem{Label: "Delete", Icon: widget.TintIcon(icon.Delete, gfx.RGB(204, 46, 46))}
+}
+
+// An expander whose header carries an add button.
+func ExampleNewExpander() {
+	tags := widget.NewList(0, func(int) string { return "" })
+	x := widget.NewExpander("Tags", tags)
+	x.SetTrailing(widget.NewIconButton(icon.Add, "New tag", func() {}))
+	x.SetExpanded(true)
+}
+
+// A Markdown preview that writes ticked task boxes back to the source.
+func ExampleNewMarkdownView() {
+	src := "# Groceries\n\n- [ ] milk\n- [x] bread\n"
+	view := widget.NewMarkdownView(src)
+	view.OnEdit = func(newSrc string) {
+		src = newSrc // save the note
+	}
+	view.OnLink = func(target any) { fmt.Println("open", target) }
+	_ = widget.NewScrollView(view)
+	fmt.Println(len(view.Blocks()), "blocks")
+	// Output: 2 blocks
+}
+
+// DocView renders blocks from any markup, here built by hand.
+func ExampleNewDocView() {
+	d := widget.NewDocView(
+		widget.Block{Kind: widget.BlockHeading, Level: 2, Spans: []widget.Span{widget.Plain("Status")}},
+		widget.Block{Kind: widget.BlockParagraph, Spans: []widget.Span{widget.Plain("All "), widget.B("green"), widget.Plain(".")}},
+		widget.Block{Kind: widget.BlockCode, Lang: "sh", Code: "go test ./...\n"},
+	)
+	d.Highlight = func(code, lang string) []widget.Span {
+		return []widget.Span{{Text: code, Color: gfx.RGB(30, 130, 60)}}
+	}
+	d.Rebuild() // hooks that shape widgets apply on the next build
+}
+
+// Document tabs over one shared editor: the application keeps the
+// documents and shows the selected one.
+func ExampleNewTabBar() {
+	docs := []string{"Shopping", "Plan"}
+	tabs := widget.NewTabBar()
+	for _, d := range docs {
+		tabs.Add(d)
+	}
+	tabs.OnSelect = func(i int) { fmt.Println("show", docs[i]) }
+	tabs.OnClose = func(i int) {
+		docs = append(docs[:i], docs[i+1:]...)
+		tabs.Remove(i)
+	}
+	tabs.SetModified(1, true) // unsaved changes in "Plan"
+	tabs.OnClose(0)
+	fmt.Println(tabs.Len(), tabs.Title(tabs.Selected()), tabs.Modified(tabs.Selected()))
+	// Output: 1 Plan true
+}
+
+// Design tokens restyle every widget, in light and dark: a few seed
+// colours and sizes become the whole palette and all metrics.
+func ExampleTheme_WithTokens() {
+	theme := widget.NewThemeFonts(widget.Light, nil, nil, nil) // NewTheme loads the system fonts
+	brand := theme.WithTokens(widget.Tokens{
+		Accent:   gfx.RGB(0, 150, 136), // teal
+		Radius:   8,
+		Density:  -1, // compact
+		FontSize: 15,
+	})
+	fmt.Println(brand.Accent == gfx.RGB(0, 150, 136), brand.Radius, brand.ControlHeight, brand.TypeSize(widget.TypeTitle))
+
+	// The tokens survive a scheme switch: the dark palette is restyled too.
+	dark := brand.WithScheme(widget.Dark)
+	fmt.Println(dark.Accent == brand.Accent, dark.Window == widget.DarkPalette.Window, dark.Radius)
+	// Output:
+	// true 8 26 19.5
+	// true true 8
+}
+
+// The type scale sets the size and style of each kind of text; labels
+// pick a role and follow it.
+func ExampleTypeScale() {
+	theme := *widget.NewThemeFonts(widget.Light, nil, nil, nil)
+	theme.Type[widget.TypeTitle] = widget.TypeSpec{Scale: 1.6, Style: widget.Bold}
+	title := widget.NewHeading("Settings") // Role TypeTitle
+	note := widget.NewLabel("Changes apply at once")
+	note.Role = widget.TypeCaption
+	_, _ = title, note
+	fmt.Println(theme.TypeSize(widget.TypeTitle), theme.TypeSize(widget.TypeCaption))
+	// Output: 22.4 12
+}
+
+// Tokens load from (and save to) theme files: colours are CSS hex text,
+// and a file lists only the tokens it changes.
+func ExampleTokens_themeFile() {
+	file := `{"accent": "#009688", "neutral": "#967046", "radius": 8, "density": -1}`
+	var tk widget.Tokens
+	if err := json.Unmarshal([]byte(file), &tk); err != nil {
+		panic(err)
+	}
+	fmt.Println(tk.Accent, tk.Radius, tk.FontSize == 0)
+	// Then: root.SetTheme(theme.WithTokens(tk))
+
+	tk.Square = true
+	out, _ := json.Marshal(tk)
+	fmt.Println(string(out))
+	// Output:
+	// #009688 8 true
+	// {"accent":"#009688","neutral":"#967046","radius":8,"square":true,"density":-1}
+}
+
+// Clamped brings token values from a theme file or a slider into range:
+// sizes that can't be drawn mean "default", the rest are limited.
+func ExampleTokens_Clamped() {
+	tk := widget.Tokens{FontSize: 200, Radius: -3, Density: 5, TypeRatio: 0.8}.Clamped()
+	fmt.Println(tk.FontSize, tk.Radius, tk.Density, tk.TypeRatio)
+	// Output: 96 0 1 0
+}
+
+// A menu bar item's Shortcut binds the key: in a Root, a press that no
+// focused widget and no Root.OnKey used runs the item. MenuBar.Shortcut
+// is the same match, for menus shown some other way. "Primary" is
+// Command on macOS and Control elsewhere; the menu shows "⇧⌘S" or
+// "Ctrl+Shift+S".
+func ExampleMenuBar_Shortcut() {
+	bar := widget.NewMenuBar().AddMenu("File",
+		&widget.MenuItem{Label: "Save", Shortcut: "Primary+S", Action: func() { fmt.Println("save") }},
+		&widget.MenuItem{Label: "Save As…", Shortcut: "Primary+Shift+S", Action: func() { fmt.Println("save as") }},
+	)
+	bar.Shortcut(&widget.KeyEvent{Key: window.KeyS, Mods: window.ModPrimary | window.ModShift, Pressed: true})
+	fmt.Println(bar.Shortcut(&widget.KeyEvent{Key: window.KeyQ, Mods: window.ModPrimary, Pressed: true}))
+	// Output:
+	// save as
+	// false
+}
+
+// PlatformShortcut is deprecated: write "Primary+S" instead, as in the
+// MenuBar.Shortcut example.
+func ExamplePlatformShortcut() {
+	save := &widget.MenuItem{Label: "Save", Shortcut: widget.PlatformShortcut("Ctrl+S"), Action: func() {}}
+	_ = widget.NewMenuBar().AddMenu("File", save)
+}
+
+// A plain-text editor: no soft wrap, a status line that follows the
+// caret, and an Edit menu driven by the TextArea's methods.
+func ExampleTextArea_SetWrap() {
+	ed := widget.NewTextArea()
+	ed.SetWrap(false)
+	pos := widget.NewLabel("Ln 1, Col 1")
+	ed.OnSelect = func(start, _ int) {
+		line := strings.Count(ed.Text()[:start], "\n") + 1
+		col := start - strings.LastIndexByte(ed.Text()[:start], '\n')
+		pos.SetText(fmt.Sprintf("Ln %d, Col %d", line, col))
+	}
+	_ = widget.NewMenuBar().AddMenu("Edit",
+		&widget.MenuItem{Label: "Undo", Shortcut: "Primary+Z", Action: ed.Undo},
+		&widget.MenuItem{Label: "Select All", Shortcut: "Primary+A", Action: ed.SelectAll},
+	)
+	_ = widget.Column(widget.Grow(ed, 1), widget.NewStatusBar(pos))
+}
+
+// A find bar that highlights every match in the editor, on top of
+// whatever styler (syntax colours) the editor already has.
+func ExampleMatchStyler() {
+	ed := widget.NewTextArea()
+	ed.SetText("the cat sat on the mat")
+	matches := &widget.MatchStyler{}
+	ed.SetStyler(widget.CombineStylers(ed.Styler(), matches))
+	find := widget.NewTextField("Find")
+	find.OnChange = func(q string) {
+		matches.Pattern = nil
+		if q != "" {
+			matches.Pattern = regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
+		}
+		ed.Restyle()
+	}
+	_ = widget.Column(find, widget.Grow(ed, 1))
+}
+
+// A code editor: edits go to its text buffer, which is also the cheap
+// way to read a large text back (Pos, Line, WriteTo).
+func ExampleNewCodeEditor() {
+	code := widget.NewCodeEditor()
+	code.UseTabs = true
+	code.SetText("func main() {\n\tprintln(\"hi\")\n}\n")
+	code.OnSelect = func(start, end int) {
+		p := code.Buffer().Pos(end)
+		fmt.Printf("Ln %d, Col %d\n", p.Line+1, p.Col+1)
+	}
+	code.Select(15, 15)
+	fmt.Println(code.Buffer().LineCount(), string(code.Buffer().Line(1)))
+	// Output:
+	// Ln 2, Col 2
+	// 4 	println("hi")
+}
+
+// A find bar steps through the matches of what the user typed with
+// Find, wrapping at the end, and marks them all with a MatchStyler.
+func ExampleCodeEditor_Find() {
+	code := widget.NewCodeEditor()
+	code.SetText("let x = 1\nlet y = x + 1\n")
+	re := regexp.MustCompile(regexp.QuoteMeta("x"))
+	code.SetStyler(&widget.MatchStyler{Pattern: re})
+	next := func() {
+		_, from := code.Selection()
+		start, end, ok := code.Find(re, from, false)
+		if !ok { // wrap around
+			start, end, ok = code.Find(re, 0, false)
+		}
+		if ok {
+			code.Select(start, end)
+			fmt.Println("match at", code.Buffer().Pos(start))
+		}
+	}
+	next()
+	next()
+	next()
+	fmt.Println(code.ReplaceAll(re, "z"), "replaced:", strings.ReplaceAll(code.Text(), "\n", " | "))
+	// Output:
+	// match at {0 4}
+	// match at {1 8}
+	// match at {0 4}
+	// 2 replaced: let z = 1 | let y = z + 1 |
+}

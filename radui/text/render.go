@@ -1,0 +1,280 @@
+package text
+
+import (
+	"container/list"
+	"math"
+
+	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radui-go/v2/gfx"
+)
+
+// Renderer draws shaped text onto a gfx.Canvas, rasterizing each glyph
+// once per device size and subpixel offset and caching the result. A
+// Renderer is not safe for concurrent use; give each window or goroutine
+// its own.
+type Renderer struct {
+	// Budget caps the bytes of cached glyph masks (default 4 MiB). The
+	// least recently drawn glyphs are evicted first.
+	Budget int
+
+	cache map[glyphKey]*list.Element
+	lru   list.List // front is most recent; values are *cacheEntry
+	bytes int
+	out   sfnt.Outline
+	path  gfx.Path
+}
+
+type glyphKey struct {
+	font *Font
+	id   sfnt.GlyphID
+	size uint32 // device em size in 1/64 px
+	sub  uint8  // horizontal subpixel offset in quarter pixels
+	fg   uint32 // text colour, for colour glyphs that use it
+}
+
+type cacheEntry struct {
+	key  glyphKey
+	mask *gfx.Mask   // nil for blank glyphs
+	col  *colorEntry // colour glyphs
+}
+
+// subpixelMax is the largest device size that gets subpixel positioning;
+// bigger glyphs snap to whole pixels, where the difference is invisible.
+const subpixelMax = 48
+
+// NewRenderer returns a Renderer with an empty cache.
+func NewRenderer() *Renderer {
+	return &Renderer{Budget: 4 << 20, cache: make(map[glyphKey]*list.Element)}
+}
+
+// DrawLayout draws l with its top left corner at (x, y).
+func (r *Renderer) DrawLayout(c gfx.Canvas, l *Layout, x, y float64, paint gfx.Paint) {
+	for _, ln := range l.Lines {
+		for _, run := range ln.Runs {
+			r.drawRun(c, run, l.Text, x+ln.X+run.X, y+ln.Y, paint)
+		}
+	}
+}
+
+// GlyphDrawer is implemented by canvases that draw text as text rather
+// than as pixels, such as a PDF or SVG writer, so it stays sharp,
+// searchable and copyable. The Renderer offers each run to DrawGlyphs
+// before rasterizing it; returning false (a colour font, a transform
+// the canvas cannot express) falls back to the usual drawing.
+type GlyphDrawer interface {
+	// DrawGlyphs draws run with its pen starting at (x, y) on the
+	// baseline, in user coordinates. src is the text the run's byte
+	// offsets (Run.Start, Glyph.Cluster) index, or "" when unknown.
+	DrawGlyphs(run Run, src string, x, y float64, paint gfx.Paint) bool
+}
+
+func (r *Renderer) drawRun(c gfx.Canvas, run Run, src string, x, y float64, paint gfx.Paint) {
+	if gd, ok := c.(GlyphDrawer); ok && gd.DrawGlyphs(run, src, x, y, paint) {
+		return
+	}
+	r.drawRunPixels(c, run, x, y, paint)
+}
+
+// DrawString lays s out on one line with f and draws it with the start of
+// its baseline at (x, y).
+func (r *Renderer) DrawString(c gfx.Canvas, f *Face, s string, x, y float64, paint gfx.Paint) {
+	l := f.Layout(s, Options{Align: AlignLeft})
+	r.DrawLayout(c, l, x, y-l.Lines[0].Y, paint)
+}
+
+// DrawRun draws a shaped run with its pen starting at (x, y) on the
+// baseline.
+func (r *Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint) {
+	r.drawRun(c, run, "", x, y, paint)
+}
+
+func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint) {
+	if r.cache == nil {
+		r.cache = make(map[glyphKey]*list.Element)
+	}
+	m := c.Transform()
+	scale := m.A
+	fg, _ := paint.(gfx.Color)
+	if fg == (gfx.Color{}) {
+		fg = gfx.RGB(0, 0, 0)
+	}
+	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
+		// Rotated, skewed, mirrored or huge text: fill outlines directly.
+		for _, g := range run.Glyphs {
+			if g.Font.isColorGlyph(g.ID) && g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
+				continue
+			}
+			r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
+		}
+		return
+	}
+	size := uint32(math.Round(run.Size * scale * 64))
+	if size == 0 {
+		return
+	}
+	for _, g := range run.Glyphs {
+		p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
+		qx, qy := snapUnit(p.X), snapUnit(p.Y)
+		px, py := math.Floor(qx), math.Floor(qy+0.5)
+		var sub uint8
+		if size <= subpixelMax*64 {
+			q := math.Floor((qx-px)*4 + 0.5)
+			if q == 4 {
+				px++
+				q = 0
+			}
+			sub = uint8(q)
+		} else {
+			px = math.Floor(qx + 0.5)
+		}
+		if g.Font.isColorGlyph(g.ID) {
+			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24}
+			e := r.entry(k, fg)
+			switch {
+			case e.col == nil:
+				// Too big to cache: paint it in place, or its outline
+				// if it is over the colour budget.
+				if !g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
+					r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
+				}
+			case e.col.plain:
+				if e.mask != nil {
+					c.DrawMask(e.mask, int(px), int(py), paint)
+				}
+			case e.col.img != nil:
+				img := e.col.img
+				c.Save()
+				c.SetTransform(gfx.Identity)
+				c.DrawImage(img, gfx.Rect{X: px + float64(e.col.x), Y: py + float64(e.col.y), W: float64(img.W), H: float64(img.H)})
+				c.Restore()
+			}
+			continue
+		}
+		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0}, fg).mask
+		if mask != nil {
+			c.DrawMask(mask, int(px), int(py), paint)
+		}
+	}
+}
+
+// snapUnit rounds a device coordinate to 1/256 pixel before it is split
+// into a whole pixel and a subpixel offset. Without it a position that
+// is mathematically a tie (y.5 for the baseline, a quarter-pixel step
+// for x) falls either way with the last bits of float error, which
+// depend on the order the offsets were added in: the same text could
+// land a pixel apart at two scroll positions a whole number of pixels
+// apart, so a scrolled copy of it no longer matched a repaint (#87).
+// Ties then round up (floor of v+0.5), the same on both sides of zero,
+// so moving text by whole pixels moves its pixels by exactly as much.
+func snapUnit(v float64) float64 { return math.Round(v*256) / 256 }
+
+// entry returns the cached glyph for k, rasterizing it on a miss. A
+// colour glyph too big to cache comes back with col nil.
+func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
+	if e, ok := r.cache[k]; ok {
+		r.lru.MoveToFront(e)
+		return e.Value.(*cacheEntry)
+	}
+	ent := &cacheEntry{key: k}
+	if k.font.isColorGlyph(k.id) {
+		col, ok := colorGlyph(k, fg)
+		if !ok {
+			return ent
+		}
+		ent.col = col
+		if col.plain { // over the colour budget: the outline's mask
+			scale := float64(k.size) / 64 / k.font.upem
+			r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
+			ent.mask = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+		}
+	} else {
+		scale := float64(k.size) / 64 / k.font.upem
+		r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
+		ent.mask = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+	}
+	r.cache[k] = r.lru.PushFront(ent)
+	r.bytes += entrySize(ent)
+	budget := r.Budget
+	if budget <= 0 {
+		budget = 4 << 20
+	}
+	for r.bytes > budget && r.lru.Len() > 1 {
+		old := r.lru.Back()
+		oe := old.Value.(*cacheEntry)
+		r.lru.Remove(old)
+		delete(r.cache, oe.key)
+		r.bytes -= entrySize(oe)
+	}
+	return ent
+}
+
+func entrySize(e *cacheEntry) int {
+	n := 64 // map and list overhead, roughly
+	if e.mask != nil {
+		n += len(e.mask.Pix)
+	}
+	if e.col != nil && e.col.img != nil {
+		n += len(e.col.img.Pix)
+	}
+	return n
+}
+
+// CacheSize returns the number of cached glyphs and their bytes.
+func (r *Renderer) CacheSize() (glyphs, bytes int) { return r.lru.Len(), r.bytes }
+
+// buildPath loads a glyph outline into r.path, scaled to pixels with y
+// down and offset by (dx, dy).
+func (r *Renderer) buildPath(f *Font, id sfnt.GlyphID, scale, dx, dy float64) {
+	r.path.Reset()
+	r.out.Segments = r.out.Segments[:0]
+	if f.sf.LoadGlyph(id, &r.out) != nil {
+		return
+	}
+	pt := func(p sfnt.Point) (float64, float64) {
+		return float64(p.X)*scale + dx, -float64(p.Y)*scale + dy
+	}
+	open := false
+	for _, s := range r.out.Segments {
+		switch s.Op {
+		case sfnt.MoveTo:
+			if open {
+				r.path.Close()
+			}
+			x, y := pt(s.Args[0])
+			r.path.MoveTo(x, y)
+			open = true
+		case sfnt.LineTo:
+			x, y := pt(s.Args[0])
+			r.path.LineTo(x, y)
+		case sfnt.QuadTo:
+			cx, cy := pt(s.Args[0])
+			x, y := pt(s.Args[1])
+			r.path.QuadTo(cx, cy, x, y)
+		case sfnt.CubicTo:
+			ax, ay := pt(s.Args[0])
+			bx, by := pt(s.Args[1])
+			x, y := pt(s.Args[2])
+			r.path.CubicTo(ax, ay, bx, by, x, y)
+		}
+	}
+	if open {
+		r.path.Close()
+	}
+}
+
+// fillGlyph fills a glyph outline in user space through the canvas
+// transform.
+func (r *Renderer) fillGlyph(c gfx.Canvas, g Glyph, size, x, y float64, paint gfx.Paint) {
+	r.buildPath(g.Font, g.ID, size/g.Font.upem, x, y)
+	if !r.path.Empty() {
+		c.Fill(&r.path, paint)
+	}
+}
+
+// GlyphPath returns the outline of g at the given em size, with its pen at
+// (x, y) on the baseline, in logical pixels with y down.
+func GlyphPath(g Glyph, size, x, y float64) *gfx.Path {
+	var r Renderer
+	r.buildPath(g.Font, g.ID, size/g.Font.upem, x, y)
+	return &r.path
+}

@@ -1,0 +1,188 @@
+package widget
+
+import "git.radon.win/radon/radui-go/v2/gfx"
+
+// Grid lays its children out in rows of Cols cells, filled row by row.
+// Each column is as wide as its widest child and each row as tall as its
+// tallest; ColGrow shares spare width between the columns. Children fill
+// their cell's width and sit in its height by AlignSelf (centered by
+// default). Hidden children take no cell.
+//
+// The zero Grid is usable: one column, with the theme's spacing.
+//
+// In a right-to-left subtree (see Base.SetDirection) the layout is the
+// mirror image of the left-to-right one: the first column is at the
+// right, so a Form shows its labels on the right of their fields.
+type Grid struct {
+	Base
+	// Cols is the number of columns; less than 1 means 1.
+	Cols           int
+	ColGap, RowGap float64 // 0 means the theme's spacing
+	// ColGrow weights each column's share of spare width; missing
+	// entries are 0. (Grow, from Base, is the grid's own share of its
+	// parent's spare space, as on every widget.)
+	ColGrow []float64
+	Padding Insets
+
+	sizes []Size
+	colW  []float64
+	rowH  []float64
+}
+
+// NewGrid returns a grid of cols columns.
+func NewGrid(cols int, children ...Widget) *Grid {
+	g := &Grid{Cols: max(1, cols)}
+	g.Add(children...)
+	return g
+}
+
+// Form returns a two-column grid of labels and fields: pass a label and
+// its widget, then the next pair. Strings become labels, which also
+// name the widget after them for screen readers unless its Label does
+// (a field's placeholder then becomes its description; a widget with
+// text of its own, such as a checkbox, keeps it). An empty string names
+// nothing. Arguments of other types are ignored. The field column takes
+// the spare width.
+func Form(pairs ...any) *Grid {
+	g := NewGrid(2)
+	g.ColGrow = []float64{0, 1}
+	label := ""
+	for _, p := range pairs {
+		switch v := p.(type) {
+		case string:
+			g.Add(NewLabel(v))
+			label = v
+		case Widget:
+			// The label names the field for screen readers.
+			if b := v.WidgetBase(); label != "" && b.formLabel == "" {
+				b.formLabel = label
+			}
+			g.Add(v)
+			label = ""
+		}
+	}
+	return g
+}
+
+func (g *Grid) gaps() (float64, float64) {
+	cg, rg := g.ColGap, g.RowGap
+	if t := g.Theme(); t != nil {
+		if cg == 0 {
+			cg = t.Spacing
+		}
+		if rg == 0 {
+			rg = t.Spacing
+		}
+	}
+	return cg, rg
+}
+
+func (g *Grid) cells() []Widget {
+	out := make([]Widget, 0, len(g.children))
+	for _, c := range g.children {
+		if !c.WidgetBase().hidden {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// measureCells fills sizes, colW and rowH for children measured within
+// width w.
+func (g *Grid) measureCells(w, h float64) []Widget {
+	cols := max(1, g.Cols)
+	cells := g.cells()
+	rows := (len(cells) + cols - 1) / cols
+	g.sizes = g.sizes[:0]
+	g.colW = append(g.colW[:0], make([]float64, cols)...)
+	g.rowH = append(g.rowH[:0], make([]float64, rows)...)
+	for i, c := range cells {
+		b := c.WidgetBase()
+		s := MeasureChild(c, Loose(Size{w, h}))
+		s.W += b.Margin.H()
+		s.H += b.Margin.V()
+		g.sizes = append(g.sizes, s)
+		g.colW[i%cols] = max(g.colW[i%cols], s.W)
+		g.rowH[i/cols] = max(g.rowH[i/cols], s.H)
+	}
+	return cells
+}
+
+// Measure returns the size the Grid wants within c (Widget).
+func (g *Grid) Measure(c Constraints) Size {
+	cg, rg := g.gaps()
+	inner := g.Padding.Shrink(gfx.Rect{W: c.MaxW, H: c.MaxH})
+	g.measureCells(inner.W, inner.H)
+	var s Size
+	for i, w := range g.colW {
+		s.W += w
+		if i > 0 {
+			s.W += cg
+		}
+	}
+	for i, h := range g.rowH {
+		s.H += h
+		if i > 0 {
+			s.H += rg
+		}
+	}
+	s.W += g.Padding.H()
+	s.H += g.Padding.V()
+	return c.Clamp(s)
+}
+
+// Arrange places the Grid's children in its bounds (Widget).
+func (g *Grid) Arrange() {
+	cg, rg := g.gaps()
+	inner := g.Padding.Shrink(g.Bounds())
+	cells := g.measureCells(inner.W, inner.H)
+	cols := max(1, g.Cols)
+	used, weight := 0.0, 0.0
+	for i, w := range g.colW {
+		used += w
+		if i > 0 {
+			used += cg
+		}
+		if i < len(g.ColGrow) && g.ColGrow[i] > 0 {
+			weight += g.ColGrow[i]
+		}
+	}
+	if spare := inner.W - used; spare > 0 && weight > 0 {
+		for i := range g.colW {
+			if i < len(g.ColGrow) && g.ColGrow[i] > 0 {
+				g.colW[i] += spare * g.ColGrow[i] / weight
+			}
+		}
+	}
+	rtl := len(cells) > 0 && g.rtl()
+	y := inner.Y
+	for r, rh := range g.rowH {
+		x := inner.X
+		for c := 0; c < cols; c++ {
+			i := r*cols + c
+			if i >= len(cells) {
+				break
+			}
+			b := cells[i].WidgetBase()
+			s := g.sizes[i]
+			cell := gfx.Rect{X: x, Y: y, W: g.colW[c], H: rh}
+			h := s.H
+			off := (rh - h) / 2
+			switch b.AlignSelf {
+			case AlignStart:
+				off = 0
+			case AlignEnd:
+				off = rh - h
+			case AlignStretch:
+				off, h = 0, rh
+			}
+			cr := b.Margin.Shrink(gfx.Rect{X: cell.X, Y: cell.Y + off, W: cell.W, H: h})
+			if rtl {
+				cr = mirrorX(cr, g.rect.W)
+			}
+			b.SetRect(cr)
+			x += g.colW[c] + cg
+		}
+		y += rh + rg
+	}
+}

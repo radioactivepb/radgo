@@ -1,0 +1,112 @@
+3 closed bug | widget: partial repaint differs from full repaint at fractional and integer scales
+4 closed feature | deps: pin radlib-go v0.5.1 once tagged
+5 closed feature | a11y/widget: Open(ctx, *Options), widget.Run options (RunWith), Root.Step(ev)
+6 closed bug | platform/darwin: doc says 'Experimental, with ...' which apicompat does not recognise
+7 closed bug,needs-josh | a11y: two macOS Adapters share the global accessibilityFocusedUIElement stub reply
+8 closed bug | platform/darwin: class_darwin.go leaks the class pair if addMethods fails
+9 closed bug,needs-josh | a11y (macOS): Expand/Collapse actions missing and the gap is undocumented
+10 closed bug | widget: Pop re-focuses after the user cleared focus and loses focus when modals close out of order
+11 closed bug | window, a11y: ErrUnsupported sentinels should wrap errors.ErrUnsupported
+12 closed feature | apicompat: add radui api-breaks.txt for v1.0.0
+13 closed bug | apps/notes/brand: run the documentation gate
+14 closed security | build: build and release with Go 1.26.12 or later
+15 closed feature,needs-josh | ci: .forgejo/workflows/ci.yml with release gates
+16 closed bug | gfx/pdfcanvas: image cache keyed by *gfx.Surface pointer is stale-prone
+17 closed feature | window: Primary+ shortcut token
+18 open needs-josh | platform/windows: check the Windows backend on a real machine
+19 closed needs-josh | platform/darwin: RadPad real-Mac checks (menus, submenu click, Cmd+W on last tab, VoiceOver)
+20 open needs-josh | window: HiDPI keys on real KDE at 125%/150% and on Windows and macOS
+21 closed needs-josh | a11y: VoiceOver announcements and spin button value on a real Mac
+22 closed feature | widget: later widgets
+23 closed bug | widget: popover and popup-menu close restore saved focus unconditionally
+24 closed bug | a11y (macOS): after an Adapter closes, its views keep answering and retaining the last focused element
+25 closed  | Add MIT LICENSE (Copyright (c) 2026 Joshua Casady)
+26 closed  | window: macOS shortcut labels use key names instead of Apple glyphs
+27 closed feature | widget: mirrored layouts (rows, forms, tabs) for right-to-left locales
+28 closed feature | widget: code editor widget on radlib text/buffer
+29 closed feature | text: superscript in text layout (footnote refs)
+30 closed feature | platform/wayland: wl_touch bindings
+31 closed feature | platform/wayland: exported destructor for externally defined proxies
+32 closed feature | platform/wayland: Encoder method for a nullable string
+33 closed feature | platform/wayland: child objects created outside the package should inherit their parent's version
+34 closed feature | platform/wayland: xdg_activation_v1, xdg_toplevel_icon_v1, ext_background_effect_v1, org_kde_kwin_blur, xdg_se
+35 closed feature | XCursor theme loader (fallback when cursor-shape-v1 is missing)
+36 closed feature | a11y: RoleTerminal (AT-SPI role 60)
+37 closed feature | text: export the COLR/bitmap colour-glyph painter onto gfx
+38 closed bug | platform/wayland/xkb: 40 keysym-to-character mappings lost in the generated table
+40 open feature | Coordination: RadTerm team PRs for radui-go gaps
+47 open feature | linux: X11 backend (radui does not start on X11-only sessions)
+48 closed bug | windows: app stops drawing while a window is resized or moved
+49 open feature | windows: native popup windows (menus, tooltips, combo lists)
+50 open bug | windows: IME candidate window placement
+51 open feature | windows: accessibility (UI Automation provider)
+52 open feature | windows: drag and drop
+53 closed feature | ci: cross-build every desktop target, 64-bit and 32-bit
+54 open feature | desktop smoke example and real-machine checklist for Josh
+55 closed bug | window (Wayland): a context menu (popup with a point anchor) disconnects the app
+56 closed bug | widget/window: menus taller than the screen are cut off; no scrolling or resize
+57 closed bug | widget: List.ScrollToRow right after SetCount does not reach the new rows
+58 closed bug | x11: SHM completion/fence follow-ups from the #47 review
+59 closed bug | xkb: KeysymFromRune prefers approximate/legacy keysyms after PR 39
+60 closed bug | x11: clipboard follow-ups from the slice 2 review
+61 open bug,needs-josh,security | macos: input method can compose and learn passwords (TextInputSpec.Password ignored)
+62 closed bug | widget: live IME composition carries over to the next field on focus change
+63 closed bug | tests: never leave files behind (audit every radui test)
+64 closed feature | platform/wayland: events for a destroyed object are dropped without taking their file descriptors
+65 closed feature | platform/wayland: DataOffer has no callback for offer and action events
+68 closed bug | widget: Tree panics when its scroll offset changes (End key, SelectNode after expand)
+69 closed bug,security | x11: any client can zero our event mask on the root window via a SelectionRequest naming root
+70 closed bug | x11: TestPopupPointAnchorE2E fails on the X11 backend (point popup off by one pixel)
+71 closed bug | widget: focused List row scrolled out of view leaves no focus (follow-ups from #62)
+72 closed bug | x11: popup position rounds a negative half away from zero near the parent's left/top edge
+73 closed bug | x11: after a failed ShmPutImage the lost frame area stays stale until a full present
+74 closed bug | x11: rect popup anchors with fractional edges land one unit apart from Wayland
+75 closed bug | x11: RandR e2e tests collide when ./window and ./internal/x11 run in parallel on one Xvfb
+76 open  | x11: remaining low follow-ups (N2 profile, N22 flood test flakiness, N23 buttons 8/9)
+77 closed bug,security | T1 text: hostile COLR v1 font costs minutes of CPU and GiBs of memory per glyph
+78 closed bug,security | T2 text: bitmap colour glyphs decode a PNG up to 4096x4096 on every uncached draw
+79 closed bug,security | X1 x11: DISPLAY=:N falls back to abstract and TCP sockets and sends the Xauthority cookie
+80 closed bug,security | I1 ibus: peer behind the IBus address is not checked to be the same user
+81 open bug,security | D1 macOS: RADUI_COCOA_DEBUG prints inserted text even in password fields
+82 closed bug | Tests fail on macOS: notes shortcut list, status bar float compare, paragraph layout height
+83 closed bug | macOS smoke: spaces/tabs in Text area appear only after the next character; Follow desktop doesn't reapply the
+84 closed bug | Add .gitattributes and fix Windows-only test failures
+85 open bug | window: test binary crashes with 0xc0000409 on windows/386
+86 closed bug | windows: app stays frozen for a few seconds after cancelling the file dialog
+87 closed bug | Linux desktop-session test failures (AT-SPI, IBus, float compares, scroll blit)
+88 closed bug | linux: after Tab navigation, mouse clicks and menus stop working
+89 closed bug | linux: CJK text shows as boxes inside the app (font fallback)
+90 closed bug | linux: file dialog takes very long to open
+91 closed  | widget.DocView / radlib-go web/html: no HTML-to-Blocks conversion
+92 closed  | widget.Span / widget.BlockImage: images are block-only
+93 closed  | widget.DocView.LoadImage: synchronous, with no way to load in the background
+94 open  | widget.MenuBar: draws inside the window on macOS; app menus can't join the native menu bar
+95 closed  | widget.Dialog: buttons don't close it, so every dialog needs a forward-declared variable
+96 closed  | widget.Root: no way to close or quit from the Root
+97 closed  | widget.Tree.Label: the deprecated field hides Base.Label (accessible name)
+98 closed  | widget: value-based Dropdown and List (no parallel index/label/value slices)
+99 closed  | widget: a theme constructor that cannot fail
+100 closed  | widget: one-call app startup
+101 closed  | widget.Root: SetFollowSystem that applies at once; document scheme vs follow precedence
+102 closed bug | Tests start the stock session dbus-daemon and can activate real desktop services
+103 closed  | widget: paraLayout should use the per-line gap of the faces on adjacent lines
+104 closed  | docs: UIA_DESIGN.md 9.2 is out of date now that window owns a COM apartment
+105 closed  | text: create per-weight font instances only for fonts that actually vary
+106 closed  | text: LayoutRich is quadratic on long unbreakable words (hostile HTML/feed text can freeze the UI)
+107 closed  | a11y: AT-SPI bus connection has no peer-uid check
+108 closed  | widget: inline images in Span (remainder of #92)
+109 open  | apps/notes: tray menu does nothing on macOS (never calls tray.Poll)
+110 closed  | text: Layout/LayoutRich panic on invalid UTF-8 (presentation uses RuneLen of U+FFFD)
+111 closed  | widget: MarkdownBlocks merges same-style spans by string concatenation (quadratic on hostile input)
+112 closed  | text: measurer breaks can differ from segment-by-segment shaping next to RTL text (fractions of a pixel)
+113 closed  | widget.TextArea: SetWrap(false) leaves a 1px stripe when scrolling with the horizontal bar showing
+114 closed  | widget.CodeEditor: very long single lines are O(line) per keystroke and caret move
+115 open feature | widget.CodeEditor: fast editing of very long lines and big files
+116 open idea | Idea: multiple cursors in widget.CodeEditor
+117 closed idea | Idea: drag to reorder in widget.List and widget.TabBar
+118 closed idea | Idea: widget.CommandPalette (searchable action list)
+119 closed  | v2: radui-go/v2 imports radlib-go/v2
+120 closed  | v2: rename Grid.Grow to Grid.ColGrow
+121 closed  | v2: NewDialog(title, body) drops the buttons... parameter
+122 open  | Docs: overview, examples and getting-started for every package
+123 closed idea | Idea: SpinBox locale-aware number display and input

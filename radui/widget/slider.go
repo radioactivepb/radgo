@@ -1,0 +1,324 @@
+package widget
+
+import (
+	"math"
+	"time"
+
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
+)
+
+// Slider picks a number in [Min, Max] by dragging a knob along a track,
+// or with the arrow keys, Page Up/Down, Home and End. Make one with
+// NewSlider; a Slider literal is not focusable.
+//
+// In a right-to-left layout (Base.Direction) Min is at the right, as
+// GTK, Qt, Windows, Material and Apple's guidelines all do, and Left
+// raises the value; Up and Page Up always raise it. Pin a slider that
+// stands for time going by, such as a media position, to DirLTR with
+// SetDirection: those are not mirrored on any platform.
+type Slider struct {
+	Base
+	// Min and Max are the ends of the range (Max may be below Min).
+	// SetValue clamps to them; changing them does not move the value
+	// until it is next set.
+	Min, Max float64
+	// Step rounds values to multiples of Step from Min; 0 is continuous.
+	// Right, Up and Page Up move the value toward Max, also when Max is
+	// below Min.
+	Step     float64
+	value    float64
+	OnChange func(v float64) // the user changed the value, if set
+	dragOff  float64
+}
+
+// NewSlider returns a horizontal slider.
+func NewSlider(lo, hi, v float64, onChange func(float64)) *Slider {
+	s := &Slider{Min: lo, Max: hi, OnChange: onChange}
+	s.value = s.clampValue(v)
+	s.SetFocusable(true)
+	return s
+}
+
+// Value returns the value.
+func (s *Slider) Value() float64 { return s.value }
+
+// SetValue sets the value without calling OnChange.
+func (s *Slider) SetValue(v float64) {
+	v = s.clampValue(v)
+	if v != s.value {
+		s.value = v
+		s.Invalidate()
+	}
+}
+
+func (s *Slider) clampValue(v float64) float64 {
+	if math.IsNaN(v) {
+		v = s.Min
+	}
+	if s.Step > 0 {
+		v = s.Min + math.Round((v-s.Min)/s.Step)*s.Step
+	}
+	return clamp(v, min(s.Min, s.Max), max(s.Min, s.Max))
+}
+
+func (s *Slider) change(v float64) {
+	v = s.clampValue(v)
+	if v != s.value {
+		s.value = v
+		s.Invalidate()
+		if s.OnChange != nil {
+			s.OnChange(v)
+		}
+	}
+}
+
+const knobR = 8
+
+// Measure returns the size the Slider wants within c (Widget).
+func (s *Slider) Measure(c Constraints) Size {
+	return c.Clamp(Size{max(c.MinW, 120), s.Theme().ControlHeight - 6})
+}
+
+func (s *Slider) frac() float64 {
+	if s.Max == s.Min {
+		return 0
+	}
+	return (s.value - s.Min) / (s.Max - s.Min)
+}
+
+func (s *Slider) knobX() float64 {
+	x := knobR + s.frac()*(s.rect.W-2*knobR)
+	if s.rtl() {
+		return s.rect.W - x
+	}
+	return x
+}
+
+// Overflows reports that the Slider draws outside its rectangle (Overflower).
+func (s *Slider) Overflows() bool { return true }
+
+// Paint draws the Slider (Widget).
+func (s *Slider) Paint(p *Painter) {
+	t := p.Theme
+	cy := s.rect.H / 2
+	track := gfx.Rect{X: knobR, Y: cy - 2, W: s.rect.W - 2*knobR, H: 4}
+	p.FillRound(track, 2, t.BorderStrong)
+	accent := t.Accent
+	if s.Disabled() {
+		accent = Mix(t.Accent, t.Window, 0.55)
+	}
+	kx := s.knobX()
+	fill := gfx.Rect{X: track.X, Y: track.Y, W: kx - track.X, H: 4} // from Min to the knob
+	if s.rtl() {
+		fill = gfx.Rect{X: kx, Y: track.Y, W: track.X + track.W - kx, H: 4}
+	}
+	p.FillRound(fill, 2, accent)
+	p.FillCircle(kx, cy+1, knobR, t.Shadow.WithAlpha(t.Shadow.A/2))
+	p.FillCircle(kx, cy, knobR, t.Control)
+	p.StrokeCircle(kx, cy, knobR, 1, t.BorderStrong)
+	if s.pressed || s.hovered {
+		p.FillCircle(kx, cy, knobR-4, accent)
+	}
+	if s.focused && s.Root().WindowFocused() {
+		p.StrokeCircle(kx, cy, knobR+t.FocusWidth, t.FocusWidth, t.Accent.WithAlpha(170))
+	}
+}
+
+func (s *Slider) valueAt(x float64) float64 {
+	w := s.rect.W - 2*knobR
+	if w <= 0 {
+		return s.Min
+	}
+	f := clamp((x-knobR)/w, 0, 1)
+	if s.rtl() {
+		f = 1 - f
+	}
+	return s.Min + f*(s.Max-s.Min)
+}
+
+// Event handles an input event for the Slider and reports whether it used it (Widget).
+func (s *Slider) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerDown:
+			if e.Button != window.ButtonLeft {
+				return false
+			}
+			kx := s.knobX()
+			if math.Abs(e.Pos.X-kx) <= knobR {
+				s.dragOff = e.Pos.X - kx // grab the knob where it was hit
+			} else {
+				s.dragOff = 0
+				s.change(s.valueAt(e.Pos.X))
+			}
+			return true
+		case PointerMove:
+			if s.pressed {
+				s.change(s.valueAt(e.Pos.X - s.dragOff))
+				return true
+			}
+		case PointerUp:
+			return true
+		case PointerScroll:
+			if s.focused {
+				s.change(s.value - e.Scroll.Y*s.keyStep())
+				return true
+			}
+		}
+	case *KeyEvent:
+		if !e.Pressed || commandMods(e) {
+			return false
+		}
+		st := s.keyStep()
+		switch s.visualKey(e.Key) {
+		case window.KeyRight, window.KeyUp:
+			s.change(s.value + st)
+		case window.KeyLeft, window.KeyDown:
+			s.change(s.value - st)
+		case window.KeyPageUp:
+			s.change(s.value + 10*st)
+		case window.KeyPageDown:
+			s.change(s.value - 10*st)
+		case window.KeyHome:
+			s.change(s.Min)
+		case window.KeyEnd:
+			s.change(s.Max)
+		default:
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+func (s *Slider) keyStep() float64 {
+	if s.Step > 0 {
+		// Toward Max, like the unstepped step below, also when Max is
+		// below Min (#197).
+		return math.Copysign(s.Step, s.Max-s.Min)
+	}
+	return (s.Max - s.Min) / 100
+}
+
+// ProgressBar shows how much of a task is done. The zero ProgressBar
+// is usable and shows 0. In a right-to-left layout (Base.Direction) it
+// fills from the right.
+type ProgressBar struct {
+	Base
+	value float64 // 0..1, or negative for indeterminate
+	phase float64
+	stop  func()
+}
+
+// NewProgressBar returns a bar at v, clamped to 0 to 1.
+func NewProgressBar(v float64) *ProgressBar {
+	return &ProgressBar{value: clamp(v, 0, 1)}
+}
+
+// SetValue sets the fraction done; a negative value makes the bar
+// indeterminate (animated).
+func (b *ProgressBar) SetValue(v float64) {
+	if v < 0 {
+		v = -1
+	} else {
+		v = clamp(v, 0, 1)
+	}
+	if v == b.value {
+		return
+	}
+	b.value = v
+	b.Invalidate()
+	b.animate()
+}
+
+// Value returns the fraction done, or -1 when indeterminate.
+func (b *ProgressBar) Value() float64 { return b.value }
+
+// Attached starts the indeterminate animation if needed.
+func (b *ProgressBar) Attached() { b.animate() }
+
+func (b *ProgressBar) animate() {
+	r := b.Root()
+	if b.value >= 0 || r == nil || b.stop != nil {
+		if b.value >= 0 && b.stop != nil {
+			b.stop()
+			b.stop = nil
+		}
+		return
+	}
+	var last float64
+	b.stop = r.Animate(func(now time.Time) bool {
+		if b.Root() != r || b.value >= 0 {
+			b.stop = nil
+			return false
+		}
+		t := float64(now.UnixNano()) / 1e9
+		if last != 0 {
+			b.phase = math.Mod(b.phase+(t-last)*0.8, 1)
+		}
+		last = t
+		b.Invalidate()
+		return true
+	})
+}
+
+// Measure returns the size the ProgressBar wants within c (Widget).
+func (b *ProgressBar) Measure(c Constraints) Size {
+	return c.Clamp(Size{max(c.MinW, 120), 6})
+}
+
+// Paint draws the ProgressBar (Widget).
+func (b *ProgressBar) Paint(p *Painter) {
+	t := p.Theme
+	r := b.Bounds()
+	r.Y, r.H = (r.H-6)/2, 6
+	p.FillRound(r, 3, t.Border)
+	// Right to left the bar fills from the right.
+	mx := func(g gfx.Rect) gfx.Rect {
+		if b.rtl() {
+			return mirrorX(g, r.X*2+r.W)
+		}
+		return g
+	}
+	if b.value >= 0 {
+		p.FillRound(mx(gfx.Rect{X: r.X, Y: r.Y, W: r.W * b.value, H: r.H}), 3, t.Accent)
+		return
+	}
+	w := r.W * 0.3
+	x := -w + b.phase*(r.W+w)
+	seg := gfx.Rect{X: max(x, 0), Y: r.Y, W: min(x+w, r.W) - max(x, 0), H: r.H}
+	p.FillRound(mx(seg), 3, t.Accent)
+}
+
+// Separator is a thin line between groups of widgets. The zero
+// Separator is usable: a horizontal line.
+type Separator struct {
+	Base
+	Axis Axis // Horizontal draws a horizontal line (use in columns)
+}
+
+// NewSeparator returns a horizontal separator.
+func NewSeparator() *Separator { return &Separator{} }
+
+// Measure returns the size the Separator wants within c (Widget).
+func (s *Separator) Measure(c Constraints) Size {
+	if s.Axis == Horizontal {
+		return c.Clamp(Size{0, 9})
+	}
+	return c.Clamp(Size{9, 0})
+}
+
+// Paint draws the Separator (Widget).
+func (s *Separator) Paint(p *Painter) {
+	t := p.Theme
+	if s.Axis == Horizontal {
+		p.Fill(gfx.Rect{X: 0, Y: math.Floor(s.rect.H / 2), W: s.rect.W, H: 1}, t.Border)
+	} else {
+		p.Fill(gfx.Rect{X: math.Floor(s.rect.W / 2), Y: 0, W: 1, H: s.rect.H}, t.Border)
+	}
+}
+
+// PaintsHover reports that the widget paints its hover state.
+func (s *Slider) PaintsHover() bool { return true }

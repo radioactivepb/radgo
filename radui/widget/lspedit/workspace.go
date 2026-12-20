@@ -251,10 +251,14 @@ func (w *Workspace) applyEdit(ctx context.Context, gen int, c *lsp.Client, e *ls
 	var run func()
 	run = func() {
 		switch {
-		case w.closed || gen != w.gen:
+		case ctx.Err() != nil:
+			done <- ctx.Err() // cancelled, or the server stopped: not applied
+		case w.closed || gen != w.gen || c != nil && w.c != nil && w.c != c:
 			done <- lsp.ErrClosed // a server that is gone or going
-		case w.c == nil && ctx.Err() == nil:
-			w.r.Post(run) // the server is still starting: after it is ready
+		case w.c == nil:
+			// The server is still starting: look again shortly, without
+			// keeping the UI busy.
+			w.r.After(50*time.Millisecond, run)
 		default:
 			done <- applyEdit(e, w.c, nil, 0, sent, w.bindings, w.opt.EditFolders)
 		}

@@ -1,6 +1,6 @@
 # Archive: radlib-go DECISIONS.md before the Dec 15, 2026 decision round
 
-Frozen on Dec 20, 2026 (CT), when radlib-go and radui-go became one module, radgo. This is the part of radlib-go's DECISIONS.md above the heading "Decisions of 2026-12-15", copied verbatim from the old `v2.1` branch (commit d9ced614; the old `main` copy is the same text up to that heading). Everything from that heading on is in [../DECISIONS.md](../DECISIONS.md), merged with radui-go's log and tagged [radlib]. Rules that still stand are restated, with their dates, in the "Standing rules" section there. Issue numbers here are radlib-go issue numbers; [../docs/issue-map.md](../docs/issue-map.md) maps them to radgo issues. Relative links below point to files as they were in radlib-go and may not resolve here.
+Frozen on Dec 20, 2026 (CT), when radlib-go and radui-go became one module, radgo. This is the part of radlib-go's DECISIONS.md above the heading "Decisions of 2026-12-15", copied verbatim from the old `v2.1` branch (commit d9ced614; the old `main` copy is the same text up to that heading). Everything from that heading on is in [../DECISIONS.md](../DECISIONS.md), merged with radui-go's log and tagged [radlib]. Rules that still stand are restated, with their dates, in the "Standing rules" section there. Issue numbers here are radlib-go issue numbers; [../docs/issue-map.md](../docs/issue-map.md) maps the ones still open at the cutover to radgo issues. Relative links below point to files as they were in radlib-go and may not resolve here.
 
 ---
 

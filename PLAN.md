@@ -12,7 +12,7 @@ Everything finished (the 0.x and 1.x history of both libraries, 2.0 hardening, r
 | v2.1.0 | v0.3.0 | `v0.3` |
 | v2.2.0 | v0.4.0 | not cut yet |
 
-Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each. Sizes: S under 1k lines, M 1-5k, L 5-20k.
+Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each open one. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
 ## Documentation gate (merge gate, copied verbatim from the old radui-go PLAN.md)
 

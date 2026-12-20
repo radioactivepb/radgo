@@ -1,5 +1,7 @@
 # radlib-go
 
+Versions: radgo 0.2.x = RadLib/RadUI 2.0.x; see ../MIGRATING.md.
+
 **RadLib** is a Go library that extends the standard library in directions that favor building all sorts of applications: formats, networking, crypto, system integration, text and media. [RadUI](https://git.radon.win/radon/radui-go) is a Go UI toolkit built on RadLib and shares its ideas.
 
 **Promises**

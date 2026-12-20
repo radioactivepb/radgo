@@ -6,7 +6,7 @@ How this file is built (Dec 20, 2026, at the radgo cutover):
 - "Standing rules" collects Josh's rules that still hold, one line each, with the date and where it was recorded. Where no dated source exists the line says so.
 - "Dated log" holds every decision from the Dec 15, 2026 decision round on, from both old repos, newest day first. Within a day, radlib-go entries come first, then radui-go entries, each in its old order. Each entry is tagged **[radlib]** (radlib-go's DECISIONS.md only), **[radui]** (radui-go's only) or **[both]** (the same line was in both files). Entries are copied verbatim from the old `v2.1` branches, which hold every line of the old `main` copies plus the 2.1 decisions.
 - Earlier entries are verbatim in [archive/DECISIONS-radlib-pre-0.2.md](archive/DECISIONS-radlib-pre-0.2.md) and [archive/DECISIONS-radui-pre-0.2.md](archive/DECISIONS-radui-pre-0.2.md).
-- Version numbers and branch names in old entries are the old ones: 2.0.x = radgo 0.2.x, 2.1 = 0.3, 2.2 = 0.4; branch `v2.1` is now `v0.3`. Issue numbers in old entries are old-repo numbers (radlib-go or radui-go, as tagged); [docs/issue-map.md](docs/issue-map.md) maps them to radgo issues. Paths in old entries are relative to the old repo root (`internal/apicompat` is now `radlib/internal/apicompat`).
+- Version numbers and branch names in old entries are the old ones: 2.0.x = radgo 0.2.x, 2.1 = 0.3, 2.2 = 0.4; branch `v2.1` is now `v0.3`. Issue numbers in old entries are old-repo numbers (radlib-go or radui-go, as tagged); [docs/issue-map.md](docs/issue-map.md) maps the ones still open at the cutover to radgo issues. Paths in old entries are relative to the old repo root (`internal/apicompat` is now `radlib/internal/apicompat`).
 
 ## Standing rules
 
@@ -75,7 +75,7 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 - [both] 2026-12-20, Josh (relayed by the lead): the two repos' process docs become one root set (README, HANDOFF, PLAN, DECISIONS, API, CHANGELOG and the rest); stale and historical content moves to `archive/` instead of being deleted.
 - [both] 2026-12-20, Josh (relayed by the lead in the cutover brief): the old repos radlib-go and radui-go stay untouched and readable. Nobody pushes, tags or writes to them, and they get no archive flag or pointer commit until Josh says so.
 - [both] 2026-12-20, lead (cutover plan, following Josh's version decision): long-lived branches are `main` (the 0.2.x line, fixes only) and `v0.3` (the old v2.1 line). 0.3 work branches are `v0.3-<issue>-<slug>`, merged back with `--no-ff`. Old tags are kept in radgo as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
-- [both] 2026-12-20, lead (cutover plan): radgo issue numbers are new. Old references such as "radlib #570" or "radui #334" stay valid as references to the old repos; [docs/issue-map.md](docs/issue-map.md) maps each old issue to its radgo issue.
+- [both] 2026-12-20, lead (cutover plan): radgo issue numbers are new. Old references such as "radlib #570" or "radui #334" stay valid as references to the old repos; [docs/issue-map.md](docs/issue-map.md) maps each issue still open at the cutover to its radgo issue.
 - [both] 2026-12-20, lead (record): the GitHub mirror CI is paused. Its state is on branches `legacy/radlib/v2.0.1-ci-tools` and `legacy/radui/v2.0.1-ci-all-branches`; the push mirrors are still configured on the old repos.
 
 ### 2026-12-19

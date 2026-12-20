@@ -34,8 +34,9 @@ var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 // be escaped; emphasis that Markdown cannot delimit is written as raw
 // <em>, <strong> or <del> tags. Nodes the syntax cannot express are
 // written as raw HTML: strikethrough without opt.Strikethrough, tables
-// without opt.Tables, task marks without opt.TaskLists, and footnotes
-// without opt.Footnotes. A footnote definition no reference points to
+// without opt.Tables, task marks without opt.TaskLists, and footnote
+// references without opt.Footnotes, whose definitions are then written
+// at the end, after a thematic break, as an ordered list. A footnote definition no reference points to
 // is dropped when the output is parsed.
 //
 // Some trees have no Markdown form, so they come back different. Parse

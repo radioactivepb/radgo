@@ -240,7 +240,7 @@ func setFailureActions(s scHandle, c *Config) error {
 // unless another program registered it.
 func registerEventSource(name string) error {
 	key := eventLogKey + name
-	if _, err := regString(win32.HKEY_LOCAL_MACHINE, key, "EventMessageFile"); err == nil {
+	if regKeyExists(win32.HKEY_LOCAL_MACHINE, key) {
 		if _, err := regString(win32.HKEY_LOCAL_MACHINE, key, winMarkerValue); err != nil {
 			return nil // someone else's source: log through it, change nothing
 		}
@@ -342,13 +342,29 @@ func stop(ctx context.Context, scope Scope, name string) error {
 	return stopAndWait(ctx, s)
 }
 
-// stopAndWait asks the service to stop and waits until it has.
+// stopAndWait asks the service to stop and waits until it has. A service
+// still starting cannot take the request yet (it accepts stop once
+// running), so the request is repeated until it is taken.
 func stopAndWait(ctx context.Context, s scHandle) error {
-	var st serviceStatus
-	r, _, e := procControlService.Call(uintptr(s), serviceControlStop, uintptr(unsafe.Pointer(&st)))
-	if r == 0 && !errors.Is(e, syscall.Errno(errServiceNotActive)) {
-		if !errors.Is(e, syscall.Errno(1061)) { // ERROR_SERVICE_CANNOT_ACCEPT_CTRL: already stopping
+	for {
+		var st serviceStatus
+		r, _, e := procControlService.Call(uintptr(s), serviceControlStop, uintptr(unsafe.Pointer(&st)))
+		if r != 0 || errors.Is(e, syscall.Errno(errServiceNotActive)) {
+			break
+		}
+		const errServiceCannotAcceptCtrl = 1061
+		if !errors.Is(e, syscall.Errno(errServiceCannotAcceptCtrl)) {
 			return scmErr("ControlService", e)
+		}
+		ss, err := queryStatus(s)
+		if err != nil {
+			return err
+		}
+		if ss.CurrentState == serviceStopPending || ss.CurrentState == serviceStopped {
+			break
+		}
+		if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
+			return err
 		}
 	}
 	for {
@@ -466,10 +482,79 @@ func checkWinExecSafe(p string) error {
 			roots = append(roots, s)
 		}
 	}
-	if winPathUnder(p, roots) {
-		return nil
+	root := winRootOf(p, roots)
+	if root == "" {
+		return fmt.Errorf("%w: %s is not under Program Files (%s)", ErrUnsafeExec, p, strings.Join(roots, ", "))
 	}
-	return fmt.Errorf("%w: %s is not under Program Files (%s)", ErrUnsafeExec, p, strings.Join(roots, ", "))
+	// Installers sometimes give users write access to their folder, so
+	// the file and every folder up to the root are checked: no reparse
+	// point (a junction or link could lead anywhere) and no entry that
+	// lets other users change it.
+	for cur := p; ; {
+		if err := checkWinItem(cur); err != nil {
+			return err
+		}
+		if len(cur) <= len(root) {
+			return nil
+		}
+		cur = cur[:strings.LastIndexByte(cur, '\\')]
+	}
+}
+
+var (
+	procGetNamedSecurityInfoW = advapi32.Proc("GetNamedSecurityInfoW")
+	procLocalFree             = kernel32.Proc("LocalFree")
+)
+
+func checkWinItem(p string) error {
+	attrs, err := syscall.GetFileAttributes(syscall.StringToUTF16Ptr(p))
+	if err != nil {
+		return fmt.Errorf("service: checking the program: %s: %w", p, err)
+	}
+	const fileAttributeReparsePoint = 0x400
+	if attrs&fileAttributeReparsePoint != 0 {
+		return fmt.Errorf("%w: %s is a link or junction", ErrUnsafeExec, p)
+	}
+	acl, err := fileDACL(p)
+	if err != nil {
+		return fmt.Errorf("service: checking the program: %s: %w", p, err)
+	}
+	if acl == nil {
+		return fmt.Errorf("%w: %s has no access control list", ErrUnsafeExec, p)
+	}
+	writers, err := aclWriters(acl)
+	if err != nil {
+		return fmt.Errorf("service: checking the program: %s: %w", p, err)
+	}
+	if len(writers) > 0 {
+		return fmt.Errorf("%w: %s can be changed by %s", ErrUnsafeExec, p, strings.Join(writers, ", "))
+	}
+	return nil
+}
+
+// fileDACL returns a copy of the file's DACL, or nil for a NULL DACL
+// (everyone has full access).
+func fileDACL(p string) ([]byte, error) {
+	pp, err := utf16p(p)
+	if err != nil {
+		return nil, err
+	}
+	const seFileObject, daclSecurityInformation = 1, 4
+	var dacl *byte // points into the security descriptor, not Go memory
+	var sd uintptr
+	r, _, _ := procGetNamedSecurityInfoW.Call(uintptr(unsafe.Pointer(pp)), seFileObject, daclSecurityInformation,
+		0, 0, uintptr(unsafe.Pointer(&dacl)), 0, uintptr(unsafe.Pointer(&sd)))
+	if r != 0 {
+		return nil, syscall.Errno(r)
+	}
+	defer procLocalFree.Call(sd)
+	if dacl == nil {
+		return nil, nil
+	}
+	size := *(*uint16)(unsafe.Add(unsafe.Pointer(dacl), 2)) // ACL.AclSize
+	out := make([]byte, size)
+	copy(out, unsafe.Slice(dacl, size))
+	return out, nil
 }
 
 // Registry helpers. win32 has REG_SZ and DWORD reads and REG_SZ writes;
@@ -559,6 +644,21 @@ func regDeleteValue(root win32.HKEY, key, name string) error {
 		return syscall.Errno(r)
 	}
 	return nil
+}
+
+func regKeyExists(root win32.HKEY, key string) bool {
+	kp, err := utf16p(key)
+	if err != nil {
+		return false
+	}
+	const keyQueryValue = 0x0001
+	var h win32.HKEY
+	r, _, _ := procRegOpenKeyExW.Call(uintptr(root), uintptr(unsafe.Pointer(kp)), 0, keyQueryValue|keyWow6464, uintptr(unsafe.Pointer(&h)))
+	if r != 0 {
+		return false
+	}
+	procRegCloseKey.Call(uintptr(h))
+	return true
 }
 
 func regDeleteTree(root win32.HKEY, key string) error {

@@ -440,6 +440,7 @@ func TestFSControlNames(t *testing.T) {
 	s.Put("/files/\u0085", []byte("3"), "text/plain")
 	s.Put("/files/txt.\u202eexe", []byte("4"), "text/plain")
 	s.Put("/files/a\u00a0b", []byte("5"), "text/plain")
+	s.Put("/files/x\u2028y", []byte("6"), "text/plain")
 	c := davClient(t, s, "https://dav.example.com/files/", nil)
 	fsys := c.FS("")
 	defer fsys.Close()

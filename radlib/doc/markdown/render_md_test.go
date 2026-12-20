@@ -499,3 +499,34 @@ func TestRenderMarkdownLinear(t *testing.T) {
 		})
 	}
 }
+
+// TestRenderMarkdownReview pins cases from the slice 1 review.
+func TestRenderMarkdownReview(t *testing.T) {
+	// FromHTML keeps its own output: no delimiter reuse there.
+	md, err := FromHTML([]byte("<p><em>a<strong>b<em>c</em></strong></em></p>"), nil)
+	if err != nil || string(md) != "*a<strong>b<em>c</em></strong>*\n" {
+		t.Errorf("FromHTML nested emphasis = %q, %v", md, err)
+	}
+	// "|" in raw HTML, a footnote label and an autolink in a link in a
+	// table cell.
+	for _, src := range []string{
+		"| a |\n|-|\n| <a title=\"\\|\"> |\n",
+		"| [^x\\|y] |\n|-|\n| b |\n\n[^x|y]: n\n",
+		"| [<https://a/\\|b>](y) |\n|-|\n| c |\n",
+	} {
+		if d := checkRoundTrip(t, src, &GFM); d != "" {
+			t.Errorf("%q: %s", src, d)
+		}
+	}
+	// Footnotes without the extension: one closed section, and a blank
+	// line in a code block kept.
+	doc := Parse([]byte("a[^1] b[^2]\n\n[^1]: n\n[^2]: ```\n    x\n\n    y\n    ```\n"), &GFM)
+	out := renderMD(t, doc, &CommonMark)
+	if strings.Count(out, "<section") != 1 || strings.Count(out, "</section>") != 1 {
+		t.Errorf("footnote sections:\n%s", out)
+	}
+	html := string(ToHTML([]byte(out), &CommonMark))
+	if !strings.Contains(html, "x\n<!-- -->\ny") {
+		t.Errorf("code in footnote lost its blank line:\n%s", html)
+	}
+}

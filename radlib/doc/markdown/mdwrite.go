@@ -156,7 +156,16 @@ func (w *mdWriter) block(b *Node) {
 		}
 	case FootnoteDefinition:
 		if !w.syn.Footnotes {
-			w.rawHTML(b)
+			// All definitions in a row go in one footnote section.
+			if b.Prev != nil && b.Prev.Kind == FootnoteDefinition {
+				return
+			}
+			r := &htmlRenderer{opt: w.syn}
+			for d := b; d != nil && d.Kind == FootnoteDefinition; d = d.Next {
+				r.render(d)
+			}
+			r.buf.WriteString("</ol>\n</section>\n")
+			w.htmlLines(r.buf.String())
 			return
 		}
 		w.push("[^"+b.Label+"]: ", "    ")
@@ -192,15 +201,20 @@ func (w *mdWriter) block(b *Node) {
 // rawHTML writes block b as an HTML block, for a node the syntax has no
 // form for.
 func (w *mdWriter) rawHTML(b *Node) {
-	var buf bytes.Buffer
 	r := &htmlRenderer{opt: w.syn}
 	r.render(b)
-	buf.Write(bytes.TrimRight(r.buf.Bytes(), "\n"))
-	for _, l := range strings.Split(buf.String(), "\n") {
-		// A blank line would end the HTML block.
-		if strings.TrimSpace(l) != "" {
-			w.line(l)
+	w.htmlLines(r.buf.String())
+}
+
+// htmlLines writes HTML as the lines of an HTML block. A blank line
+// would end the block, so it is written as an empty comment, which
+// shows as nothing even inside <pre>.
+func (w *mdWriter) htmlLines(h string) {
+	for _, l := range strings.Split(strings.TrimRight(h, "\n"), "\n") {
+		if strings.TrimSpace(l) == "" {
+			l = "<!-- -->"
 		}
+		w.line(l)
 	}
 }
 
@@ -465,7 +479,7 @@ func (w *mdWriter) inlines(n *Node, table bool) string {
 	iw.oneLine = table || n.Kind == Heading && !start
 	iw.children(n, 0)
 	out := iw.sb.String()
-	if iw.fellBack && !table && (n.Kind == Paragraph || n.Kind == Heading && !start) {
+	if w.full && iw.fellBack && !table && (n.Kind == Paragraph || n.Kind == Heading && !start) {
 		// Emphasis was written as HTML because no delimiter character
 		// was free. Markdown can often still delimit it with a
 		// character already in use (CommonMark's rule of 3): try that,
@@ -578,10 +592,14 @@ func (iw *inlineWriter) children(n *Node, open int) {
 				// an HTML block.
 				iw.sb.WriteString("    ")
 			}
-			iw.sb.WriteString(c.Literal)
+			if iw.w.full {
+				iw.sb.WriteString(iw.cellPipes(c.Literal))
+			} else {
+				iw.sb.WriteString(c.Literal)
+			}
 		case FootnoteReference:
 			if iw.w.syn.Footnotes {
-				iw.sb.WriteString("[^" + c.Label + "]")
+				iw.sb.WriteString(iw.cellPipes("[^" + c.Label + "]"))
 			} else {
 				iw.sb.WriteString(fmt.Sprintf(`<sup class="footnote-ref"><a href="#fn-%s">%d</a></sup>`, footnoteID(c.Label), c.Index))
 			}
@@ -883,8 +901,10 @@ func (iw *inlineWriter) code(lit string) {
 // link writes a Link or an Image.
 func (iw *inlineWriter) link(n *Node) {
 	if iw.w.full {
-		if a := autolinkForm(n); a != "" && !(iw.table && strings.IndexByte(a, '|') >= 0) {
-			iw.sb.WriteString(a)
+		if a := autolinkForm(n); a != "" {
+			// A table cell turns "\|" back into "|" before its inlines
+			// are read.
+			iw.sb.WriteString(iw.cellPipes(a))
 			return
 		}
 	}
@@ -927,6 +947,15 @@ func (iw *inlineWriter) link(n *Node) {
 		iw.sb.WriteByte('"')
 	}
 	iw.sb.WriteByte(')')
+}
+
+// cellPipes escapes "|" in s inside a table cell, where it would end
+// the cell; the table reads "\|" as "|" before parsing the cell.
+func (iw *inlineWriter) cellPipes(s string) string {
+	if !iw.table {
+		return s
+	}
+	return strings.ReplaceAll(s, "|", `\|`)
 }
 
 // autolinkForm returns link n written as an autolink ("<https://x>",

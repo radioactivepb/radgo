@@ -263,6 +263,14 @@ Parsing the output with the same opt gives a tree equal to doc in node kinds, te
 
 Exceptions, as for FromHTML: with opt.Autolinks, text that looks like a web or e\-mail address becomes a link when parsed, as its text cannot be escaped; emphasis that Markdown cannot delimit is written as raw \<em\>, \<strong\> or \<del\> tags. Nodes the syntax cannot express are written as raw HTML: strikethrough without opt.Strikethrough, tables without opt.Tables, task marks without opt.TaskLists, and footnotes without opt.Footnotes. A footnote definition no reference points to is dropped when the output is parsed.
 
+Some trees have no Markdown form, so they come back different. Parse itself makes these:
+
+- white space at the end of a line or block, and a soft break at the start of a paragraph or right after another break (Parse drops white space from "\&\#32;" at a line's end; such a soft break is dropped);
+- an empty paragraph, and a paragraph starting with raw HTML that, written alone, starts an HTML block;
+- an HTML block that starts with white space right after a list (it joins the list), or one of types 1 to 5 without its end ("\<\!\-\-" with no "\-\-\>"), which runs on into what follows;
+- a second footnote definition with the same label;
+- after Parse drops a definition (an unreferenced footnote or a link reference) from a list item: a loose list of one item holding one block (written tight), two block quotes in a row in a tight item (written as one), or a list whose first item is empty right after a paragraph in a tight item.
+
 A tree Parse could not have made returns an error wrapping ErrInvalidTree and writes nothing: doc not a Document, a block inside an inline or an inline directly inside a container block, a Link inside a Link, an Item outside a List, a Heading level outside 1 to 6, an empty Code span or emphasis, a List without ListData, or an ordered list start outside 0 to 999999999. An error from w is returned as is.
 
 Experimental: new in 0.3; may change before it is declared stable.

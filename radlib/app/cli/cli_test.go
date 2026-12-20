@@ -455,3 +455,58 @@ func FuzzDifferential(f *testing.F) {
 		}
 	})
 }
+
+type level struct{ s string }
+
+func (l *level) UnmarshalText(b []byte) error { l.s = string(b); return nil }
+func (l *level) MarshalText() ([]byte, error) { return []byte(l.s), nil }
+
+func TestValueIdentity(t *testing.T) {
+	var lvl level
+	global := flag.NewFlagSet("", flag.ContinueOnError)
+	global.TextVar(&lvl, "l", &level{"warn"}, "log level")
+	global.TextVar(&lvl, "level", &level{"warn"}, "log level")
+	sub := flag.NewFlagSet("", flag.ContinueOnError)
+	var inc, exc []string
+	add := func(name string, to *[]string) {
+		sub.Func(name, "add a pattern", func(s string) error { *to = append(*to, s); return nil })
+	}
+	add("include", &inc)
+	add("exclude", &exc)
+	ran := false
+	root := &Command{Global: global, Commands: []*Command{{Name: "sub", Flags: sub,
+		Exec: func(context.Context, []string) error { ran = true; return nil }}}}
+	env := map[string]string{"APP_LEVEL": "info", "APP_EXCLUDE": "*.o"}
+	o := &Options{Name: "app", EnvPrefix: "APP", Getenv: func(k string) string { return env[k] }, Stdout: io.Discard, Stderr: io.Discard}
+	if err := Run(context.Background(), root, strings.Fields("--level=debug sub --include x"), o); err != nil || !ran {
+		t.Fatal(err)
+	}
+	if lvl.s != "debug" || !reflect.DeepEqual(inc, []string{"x"}) || !reflect.DeepEqual(exc, []string{"*.o"}) {
+		t.Errorf("level %q include %q exclude %q", lvl.s, inc, exc)
+	}
+	var b bytes.Buffer
+	o.Stdout = &b
+	Run(context.Background(), root, strings.Fields("sub --help"), o)
+	h := b.String()
+	if !strings.Contains(h, "--exclude value") || !strings.Contains(h, "--include value") ||
+		!strings.Contains(h, "Global flags:\n  -l, --level value") {
+		t.Errorf("help:\n%s", h)
+	}
+}
+
+func TestLiteralAfterTerminator(t *testing.T) {
+	for _, syn := range []Syntax{GNU, GoFlag} {
+		var got []string
+		root := &Command{
+			Exec:     func(_ context.Context, a []string) error { got = a; return nil },
+			Commands: []*Command{{Name: "sub", Exec: func(context.Context, []string) error { got = []string{"SUB"}; return nil }}},
+		}
+		o := &Options{Name: "x", Syntax: syn, Stdout: io.Discard, Stderr: io.Discard}
+		for _, args := range [][]string{{"--", "help"}, {"--", "sub"}} {
+			got = nil
+			if err := Run(context.Background(), root, args, o); err != nil || !reflect.DeepEqual(got, args[1:]) {
+				t.Errorf("%v %q: err %v, Exec got %q", syn, args, err, got)
+			}
+		}
+	}
+}

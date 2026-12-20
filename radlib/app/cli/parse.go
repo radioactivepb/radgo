@@ -81,7 +81,7 @@ func resolve(root *Command, args []string, o *opts) (*resolved, error) {
 			}
 		}
 		r.sets = append(r.sets, fs)
-		pos, sub, rest, err := parseLevel(fs, cmd, args, o.Syntax)
+		pos, sub, rest, literal, err := parseLevel(fs, cmd, args, o.Syntax)
 		if err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				writeHelp(o.Stdout, helpOpts(o, r))
@@ -98,11 +98,11 @@ func resolve(root *Command, args []string, o *opts) (*resolved, error) {
 			args = rest
 			continue
 		}
-		if len(cmd.Commands) > 0 && len(pos) > 0 && pos[0] == "help" && find(cmd, "help") == nil {
+		if len(cmd.Commands) > 0 && len(pos) > 0 && !literal && pos[0] == "help" && find(cmd, "help") == nil {
 			return nil, helpCommand(o, r, pos[1:])
 		}
 		if cmd.Exec == nil {
-			if len(pos) > 0 {
+			if len(pos) > 0 && !literal {
 				return nil, usage(o, r, unknown(cmd, pos[0]))
 			}
 			return nil, usage(o, r, errors.New("missing command"))
@@ -289,19 +289,21 @@ func expand(fs *flag.FlagSet, a string) []string {
 
 // parseLevel parses the flags of one command. It returns the positional
 // arguments, or the subcommand named by the first positional argument
-// together with the arguments after it.
-func parseLevel(fs *flag.FlagSet, cmd *Command, args []string, syn Syntax) (pos []string, sub *Command, rest []string, err error) {
+// together with the arguments after it. literal reports that the first
+// positional argument came after "--", so it names no command.
+func parseLevel(fs *flag.FlagSet, cmd *Command, args []string, syn Syntax) (pos []string, sub *Command, rest []string, literal bool, err error) {
 	if syn == GoFlag {
 		if err := fs.Parse(args); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 		pos = fs.Args()
-		if len(pos) > 0 && len(cmd.Commands) > 0 {
+		literal = endedByTerminator(fs, args[:len(args)-len(pos)])
+		if len(pos) > 0 && len(cmd.Commands) > 0 && !literal {
 			if s := find(cmd, pos[0]); s != nil {
-				return nil, s, pos[1:], nil
+				return nil, s, pos[1:], false, nil
 			}
 		}
-		return pos, nil, nil, nil
+		return pos, nil, nil, literal, nil
 	}
 	// GNU: expand the tokens up to the subcommand, noting where "--"
 	// ends the flags, then call Parse again after each positional.
@@ -337,11 +339,12 @@ func parseLevel(fs *flag.FlagSet, cmd *Command, args []string, syn Syntax) (pos 
 	base := 0 // index in toks of the first token of the next Parse
 	for {
 		if err := fs.Parse(toks[base:]); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 		left := fs.Args()
 		base = len(toks) - len(left)
 		if dd >= 0 && dd < base {
+			literal = len(pos) == 0
 			pos = append(pos, left...) // Parse took the "--"
 			break
 		}
@@ -351,20 +354,47 @@ func parseLevel(fs *flag.FlagSet, cmd *Command, args []string, syn Syntax) (pos 
 		pos = append(pos, left[0])
 		base++
 	}
-	return pos, sub, rest, nil
+	return pos, sub, rest, literal, nil
 }
 
-// sameValue reports whether two flags share one value (aliases).
-func sameValue(a, b flag.Value) bool {
+// endedByTerminator reports whether flag, having read the tokens
+// consumed, stopped because of a "--" (and not a "--" that was a value).
+func endedByTerminator(fs *flag.FlagSet, consumed []string) bool {
+	for i := 0; i < len(consumed); i++ {
+		switch t, _, _ := classify(consumed[i]); {
+		case t == terminator:
+			return true
+		case t == flagTok && takesNext(fs, consumed[i]):
+			i++
+		}
+	}
+	return false
+}
+
+// sameValue reports whether two flags share one value (aliases): the
+// same pointer or map, or equal comparable values such as the struct
+// flag.TextVar makes around a pointer. Func values are never the same:
+// two closures can share a code pointer.
+func sameValue(a, b flag.Value) (same bool) {
 	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
 	if va.Type() != vb.Type() {
 		return false
 	}
 	switch va.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+	case reflect.Pointer, reflect.Map, reflect.UnsafePointer:
 		return va.Pointer() == vb.Pointer()
+	case reflect.Func, reflect.Slice, reflect.Chan:
+		return false
 	}
-	return false
+	if !va.Type().Comparable() {
+		return false
+	}
+	defer func() {
+		if recover() != nil {
+			same = false // an interface field holds an uncomparable value
+		}
+	}()
+	return a == b
 }
 
 // envName is the environment variable for a flag name.
@@ -406,8 +436,10 @@ func envFallback(r *resolved, o *opts) error {
 	var err error
 	for i := len(r.sets) - 1; i >= 0 && err == nil; i-- {
 		fs := r.sets[i]
+		set := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 		fs.VisitAll(func(f *flag.Flag) {
-			if err != nil || has(f.Value) || longerAlias(fs, f) {
+			if err != nil || set[f.Name] || has(f.Value) || longerAlias(fs, f) {
 				return
 			}
 			if _, ok := f.Value.(*versionFlag); ok {

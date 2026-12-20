@@ -187,6 +187,9 @@ func Run(ctx context.Context, root *Command, args []string, opt *Options) error 
 // "<name>: <error>" to Stderr), 2 for a usage error, 130 on interrupt.
 func Main(root *Command, opt *Options) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// After the first Ctrl+C, a second one stops the program the
+	// default way, even if Exec does not watch ctx.
+	context.AfterFunc(ctx, stop)
 	code := run(ctx, root, os.Args[1:], opt)
 	stop()
 	os.Exit(code)

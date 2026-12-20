@@ -50,11 +50,46 @@ func (s *Server) covering(p string) *lock {
 	}
 }
 
+// hasToken reports whether the request's If header names l's token.
+func hasToken(r *http.Request, l *lock) bool {
+	return strings.Contains(r.Header.Get("If"), "<"+l.token+">")
+}
+
+// bindOK answers 423 and returns false when adding or removing p as a
+// member needs a token the request lacks: a lock on p's parent (any
+// depth) protects its membership.
+func (s *Server) bindOK(w http.ResponseWriter, r *http.Request, p string) bool {
+	if l := s.covering(parentOf(p)); l != nil && !hasToken(r, l) {
+		davError(w, http.StatusLocked, dav("lock-token-submitted"))
+		return false
+	}
+	if l := s.locks[parentOf(p)]; l != nil && !hasToken(r, l) {
+		davError(w, http.StatusLocked, dav("lock-token-submitted"))
+		return false
+	}
+	return true
+}
+
+// subtreeOK answers 423 and returns false when p or anything below it
+// is locked by a token the request lacks.
+func (s *Server) subtreeOK(w http.ResponseWriter, r *http.Request, p string) bool {
+	if !s.lockOK(w, r, p) {
+		return false
+	}
+	for k, l := range s.locks {
+		if strings.HasSuffix(p, "/") && strings.HasPrefix(k, p) && !hasToken(r, l) {
+			davError(w, http.StatusLocked, dav("lock-token-submitted"))
+			return false
+		}
+	}
+	return true
+}
+
 // lockOK answers 423 and returns false when p is locked and the request's
 // If header does not carry the token.
 func (s *Server) lockOK(w http.ResponseWriter, r *http.Request, p string) bool {
 	l := s.covering(p)
-	if l == nil || strings.Contains(r.Header.Get("If"), "<"+l.token+">") {
+	if l == nil || hasToken(r, l) {
 		return true
 	}
 	davError(w, http.StatusLocked, dav("lock-token-submitted"))
@@ -107,11 +142,21 @@ func (s *Server) lock(w http.ResponseWriter, r *http.Request, p string, body []b
 		w.WriteHeader(http.StatusPreconditionFailed) // shared locks not supported here
 		return
 	}
+	depth := "infinity"
+	if r.Header.Get("Depth") == "0" {
+		depth = "0"
+	}
 	code := http.StatusOK
 	if s.find(p) == nil {
 		parent := s.nodes[parentOf(p)]
 		if parent == nil || !parent.coll {
 			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		if s.covering(p) != nil || !s.bindOK(w, r, p) {
+			if s.covering(p) != nil {
+				davError(w, http.StatusLocked, dav("no-conflicting-lock"))
+			}
 			return
 		}
 		s.store(p, nil, "")
@@ -122,9 +167,13 @@ func (s *Server) lock(w http.ResponseWriter, r *http.Request, p string, body []b
 		davError(w, http.StatusLocked, dav("no-conflicting-lock"))
 		return
 	}
-	depth := "infinity"
-	if r.Header.Get("Depth") == "0" {
-		depth = "0"
+	if depth == "infinity" && strings.HasSuffix(p, "/") {
+		for k := range s.locks {
+			if strings.HasPrefix(k, p) {
+				davError(w, http.StatusLocked, dav("no-conflicting-lock"))
+				return
+			}
+		}
 	}
 	s.seq++
 	l := &lock{token: "urn:uuid:davtest-lock-" + strconv.FormatInt(s.seq, 10), path: p, depth: depth, timeout: parseTimeout(r.Header.Get("Timeout"))}

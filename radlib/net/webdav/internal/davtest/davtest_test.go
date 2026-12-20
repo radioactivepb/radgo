@@ -136,3 +136,40 @@ func TestQueries(t *testing.T) {
 		t.Errorf("mkcalendar props %s", b)
 	}
 }
+
+func TestLockCoverage(t *testing.T) {
+	s := New()
+	s.Mkcol("/files/d/")
+	s.Put("/files/d/x.txt", []byte("x"), "")
+	li := `<D:lockinfo xmlns:D="DAV:"><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockinfo>`
+	r := do(t, s, "LOCK", "/files/d/x.txt", li, "Depth", "0")
+	if r.StatusCode != 200 {
+		t.Fatal(r.StatusCode)
+	}
+	if r := do(t, s, "DELETE", "/files/d/", ""); r.StatusCode != 423 || !s.Exists("/files/d/x.txt") {
+		t.Errorf("delete over a locked member %d", r.StatusCode)
+	}
+	if r := do(t, s, "LOCK", "/files/d/", li); r.StatusCode != 423 {
+		t.Errorf("overlapping lock %d", r.StatusCode)
+	}
+	if r := do(t, s, "LOCK", "/files/d/x.txt/new", li); r.StatusCode == 200 || r.StatusCode == 201 {
+		t.Errorf("lock under a file %d", r.StatusCode)
+	}
+	r = do(t, s, "LOCK", "/files/", li, "Depth", "0")
+	if r.StatusCode != 200 {
+		t.Fatalf("lock /files/ %d", r.StatusCode)
+	}
+	if r := do(t, s, "MKCOL", "/files/sub/", ""); r.StatusCode != 423 {
+		t.Errorf("mkcol in locked collection %d", r.StatusCode)
+	}
+	if r := do(t, s, "LOCK", "/files/new.txt", li); r.StatusCode != 423 || s.Exists("/files/new.txt") {
+		t.Errorf("lock-null in locked collection %d", r.StatusCode)
+	}
+	if r := do(t, s, "COPY", "/files/d/", "", "Destination", "/files/"); r.StatusCode != 403 {
+		t.Errorf("copy onto ancestor %d", r.StatusCode)
+	}
+	s.SetReadOnly("/calendars/me/", true)
+	if r := do(t, s, "MKCALENDAR", "/calendars/me/x/", ""); r.StatusCode != 403 {
+		t.Errorf("mkcalendar in read-only %d", r.StatusCode)
+	}
+}

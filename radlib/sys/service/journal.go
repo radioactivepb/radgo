@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -116,15 +117,27 @@ func appendAttr(fields []journalField, prefix string, a slog.Attr) []journalFiel
 	return append(fields, journalField{journalKey(prefix + a.Key), journalValue(v)})
 }
 
-func journalValue(v slog.Value) string {
+// journalValue formats v. A nil pointer gives "<nil>", and a panic in the
+// value's Error or String method gives "!PANIC: ..." as slog's own
+// handlers do, so a bad attribute never takes the service down.
+func journalValue(v slog.Value) (s string) {
+	defer func() {
+		if r := recover(); r != nil {
+			s = fmt.Sprintf("!PANIC: %v", r)
+		}
+	}()
 	switch v.Kind() {
 	case slog.KindTime:
 		return v.Time().Format(time.RFC3339Nano)
 	case slog.KindAny:
-		if err, ok := v.Any().(error); ok {
+		a := v.Any()
+		if rv := reflect.ValueOf(a); rv.Kind() == reflect.Pointer && rv.IsNil() {
+			return "<nil>"
+		}
+		if err, ok := a.(error); ok {
 			return err.Error()
 		}
-		return fmt.Sprintf("%+v", v.Any())
+		return fmt.Sprintf("%+v", a)
 	}
 	return v.String()
 }

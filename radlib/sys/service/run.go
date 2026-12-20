@@ -71,6 +71,10 @@ type Notifier struct {
 	b       backend // nil: no manager to tell
 	managed bool
 	wd      time.Duration
+
+	mu       sync.Mutex
+	ready    bool // Ready was reported
+	stopping bool // a stop was reported; no more READY
 }
 
 // Managed reports whether a service manager started the program.
@@ -83,6 +87,12 @@ func (n *Notifier) Ready() error {
 	if n == nil || n.b == nil {
 		return nil
 	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.stopping {
+		return nil
+	}
+	n.ready = true
 	return n.b.ready()
 }
 
@@ -187,7 +197,9 @@ func runSignals(main func(context.Context, *Notifier) error, o *RunOptions, n *N
 			for {
 				select {
 				case <-reloadc: // capacity 1: requests during a call merge
-					n.reload(o.OnReload)
+					if ctx.Err() == nil {
+						n.reload(o.OnReload)
+					}
 				case <-done:
 					return
 				}
@@ -211,14 +223,31 @@ func (n *Notifier) beginStop(timeout time.Duration) {
 	if n == nil || n.b == nil {
 		return
 	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.stopping {
+		return
+	}
+	n.stopping = true
 	n.b.stopping()
 	n.b.extendTimeout(timeout)
 }
 
+// reload calls f, telling the manager about it only when the service has
+// reported ready and is not stopping: READY=1 after a reload must not
+// mark a service ready that never said so, or one that is stopping.
 func (n *Notifier) reload(f func()) {
+	tell := false
 	if n != nil && n.b != nil {
-		n.b.reloading()
+		n.mu.Lock()
+		tell = n.ready && !n.stopping
+		if tell {
+			n.b.reloading()
+		}
+		n.mu.Unlock()
 	}
 	f()
-	n.Ready()
+	if tell {
+		n.Ready()
+	}
 }

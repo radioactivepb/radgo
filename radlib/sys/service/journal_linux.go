@@ -104,10 +104,18 @@ const (
 	fSealShrink = 0x2
 	fSealGrow   = 0x4
 	fSealWrite  = 0x8
+
+	mfdNoexecSeal = 0x8 // MFD_NOEXEC_SEAL, Linux 6.3
 )
 
 func (j *journalConn) sendMemfd(c *net.UnixConn, b []byte) error {
-	fd, err := memfd.Open("journal-entry", memfd.Cloexec|memfd.AllowSealing)
+	// MFD_NOEXEC_SEAL first: kernels with vm.memfd_noexec=2 refuse a
+	// memfd that could be made executable. Older kernels do not know the
+	// flag and return EINVAL.
+	fd, err := memfd.Open("journal-entry", memfd.Cloexec|memfd.AllowSealing|mfdNoexecSeal)
+	if errors.Is(err, syscall.EINVAL) {
+		fd, err = memfd.Open("journal-entry", memfd.Cloexec|memfd.AllowSealing)
+	}
 	if err != nil {
 		return err
 	}

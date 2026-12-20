@@ -196,6 +196,11 @@ func systemdTest(t *testing.T, env string) *fakeSystemd {
 		allowRootUserScope = false
 	})
 	allowRootUserScope = true
+	oldChown := chownSystem
+	t.Cleanup(func() { chownSystem = oldChown })
+	if os.Geteuid() != 0 {
+		chownSystem = func(*os.File) error { return nil } // a user cannot give files to root
+	}
 	systemdRunDir = t.TempDir()
 	systemUnitDir = t.TempDir()
 	flatpakInfo = filepath.Join(t.TempDir(), "none")
@@ -441,6 +446,9 @@ func TestSystemdSystemScope(t *testing.T) {
 	} else if st := fi.Sys().(*syscall.Stat_t); os.Geteuid() == 0 && st.Uid != 0 {
 		t.Errorf("unit owner after reinstall: %d", st.Uid)
 	}
+	if ents, _ := os.ReadDir(systemUnitDir); len(ents) != 1 {
+		t.Errorf("unit folder holds %d entries, want only sys.service", len(ents))
+	}
 	f.mu.Lock()
 	f.deny = true
 	f.mu.Unlock()
@@ -530,5 +538,47 @@ func TestInDir(t *testing.T) {
 		if got := inDir(c.path, c.dir, "a.service"); got != c.want {
 			t.Errorf("inDir(%s, %s) = %v", c.path, c.dir, got)
 		}
+	}
+}
+
+func TestSystemdUninstallLeftovers(t *testing.T) {
+	f := systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	dir, _ := userUnitDirEnv()
+	// Our socket without its service file: the socket is removed, and the
+	// service, which nothing proves ours, is left alone.
+	c := Config{Name: "half", Exec: []string{"/usr/bin/true"}, Listen: []Listen{{Network: "tcp", Address: "127.0.0.1:47812"}}}
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(dir, "half.service"))
+	f.takeCalls()
+	if err := Uninstall(ctx, User, "half"); err != nil {
+		t.Fatalf("Uninstall with only the socket = %v", err)
+	}
+	if got := f.takeCalls(); got != "StopUnit half.socket, Disable half.socket, Reload, ResetFailedUnit half.socket" {
+		t.Errorf("socket-only Uninstall calls: %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "half.socket")); !os.IsNotExist(err) {
+		t.Errorf("socket unit left: %v", err)
+	}
+	// A unit that runs without any file: not ours to stop, but Stop can.
+	f.mu.Lock()
+	f.unit("orphan.service").active = "active"
+	f.mu.Unlock()
+	if err := Uninstall(ctx, User, "orphan"); !errors.Is(err, ErrExists) {
+		t.Fatalf("Uninstall of a running orphan = %v", err)
+	}
+	if got := f.takeCalls(); strings.Contains(got, "StopUnit") {
+		t.Errorf("orphan Uninstall stopped it: %s", got)
+	}
+	if err := Stop(ctx, User, "orphan"); err != nil {
+		t.Fatalf("Stop of a running orphan = %v", err)
+	}
+	if err := Uninstall(ctx, User, "orphan"); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("Uninstall of a stopped orphan = %v", err)
+	}
+	if err := Stop(ctx, User, "orphan"); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("Stop of a stopped orphan = %v", err)
 	}
 }

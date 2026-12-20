@@ -512,7 +512,7 @@ type Decoder struct {
 func (d *Decoder) EndPaste(emit func(Input))
 ```
 
-EndPaste ends a paste in progress whose end marker will not come, for example after a long quiet gap: it emits the text received so far as one paste. It does nothing when no paste is in progress.
+EndPaste ends a paste in progress whose end marker will not come, for example after a long quiet gap: it emits the text received so far as one paste. Bytes held because they may start the end marker are dropped. It does nothing when no paste is in progress.
 
 <a name="Decoder.Feed"></a>
 ### func (\*Decoder) Feed

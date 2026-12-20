@@ -70,19 +70,22 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	queue := e.carry.queue
 	e.carry.queue = nil
 	emit := func(in keys.Input) { queue = append(queue, in) }
+	// A paste carried over from the last ReadLine may never see its end
+	// marker (another program read it): end it after a quiet pasteWait.
+	stalePaste := dec.InPaste()
 	dec.Feed(e.carry.leftover, emit)
+	stalePaste = stalePaste && dec.InPaste()
 	e.carry.leftover = nil
 	defer func() {
 		e.carry.queue = queue
 		if errors.Is(err, ErrInterrupted) {
 			// Ctrl+C drops type-ahead, as the terminal's own Ctrl+C does.
+			// The reader goroutine has ended, so nothing reads now.
 			e.carry.queue, e.carry.leftover = nil, nil
 			*dec = keys.Decoder{}
+			e.reader.Discard()
 		}
 	}()
-	// A paste carried over from the last ReadLine may never see its end
-	// marker (another program read it): end it after a quiet pasteWait.
-	stalePaste := dec.InPaste()
 	lastInput := time.Now()
 
 	if !e.carry.queried {
@@ -160,6 +163,7 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			lastInput = time.Now()
 			if len(c.data) > 0 {
 				dec.Feed(c.data, emit)
+				stalePaste = stalePaste && dec.InPaste()
 			}
 			if c.err != nil {
 				dec.Flush(emit)

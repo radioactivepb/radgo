@@ -48,6 +48,16 @@ func TestRead(t *testing.T) {
 		t.Fatalf("Read = %q, %v", buf[:n], err)
 	}
 
+	// Discard drops input not yet read.
+	ptm.Write([]byte("drop"))
+	time.Sleep(20 * time.Millisecond)
+	r.Discard()
+	ptm.Write([]byte("keep"))
+	n, err = r.Read(context.Background(), buf)
+	if err != nil || string(buf[:n]) != "keep" {
+		t.Fatalf("Read after Discard = %q, %v", buf[:n], err)
+	}
+
 	// Close from another goroutine ends a running Read.
 	done := make(chan error)
 	go func() {

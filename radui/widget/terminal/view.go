@@ -3,6 +3,7 @@ package terminal
 import (
 	"errors"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -336,7 +337,11 @@ func (v *View) SelectedText() string { return v.c.selectedText() }
 // Copy puts the selected text on the clipboard.
 func (v *View) Copy() { v.c.copy() }
 
-// winsize is the grid's size for the pty.
+// px rounds a size in device pixels for a pty.Winsize field.
+func px(v float64) uint16 { return uint16(min(math.Round(v), math.MaxUint16)) }
+
+// winsize is the grid's size for the pty, its pixel sizes in device
+// pixels (the Root's UI scale included).
 func (v *View) winsize() pty.Winsize {
 	s := v.c.mScale
 	if s <= 0 {
@@ -344,7 +349,7 @@ func (v *View) winsize() pty.Winsize {
 	}
 	return pty.Winsize{
 		Col: uint16(v.c.cols), Row: uint16(v.c.rows),
-		Xpixel: uint16(float64(v.c.cols) * v.c.cw * s), Ypixel: uint16(float64(v.c.rows) * v.c.ch * s),
+		Xpixel: px(float64(v.c.cols) * v.c.cw * s), Ypixel: px(float64(v.c.rows) * v.c.ch * s),
 	}
 }
 

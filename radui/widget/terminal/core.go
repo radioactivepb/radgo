@@ -122,12 +122,15 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	return c
 }
 
-// metrics makes the faces and cell size for the current theme and scale.
+// metrics makes the faces and cell size for the current theme and
+// scale: the scale the Root paints at, its UI scale included, so cells
+// fall on whole device pixels at any zoom, and the cell size given to
+// the screen (and to programs) is in device pixels.
 func (c *core) metrics() {
 	th := c.base.Theme()
 	scale := 1.0
 	if r := c.base.Root(); r != nil && r.Host() != nil {
-		scale = r.Host().Scale()
+		scale = termhook.Scale(r)
 	}
 	if th == nil || (th == c.mTheme && scale == c.mScale && c.face != nil) {
 		return
@@ -153,7 +156,7 @@ func (c *core) metrics() {
 	c.ascent = math.Round((m.Ascent+(c.ch-m.Ascent-m.Descent)/2)*scale) / scale
 	c.runs = map[runKey]text.Run{}
 	c.palette()
-	c.scr.SetCellPixels(int(c.cw*scale), int(c.ch*scale))
+	c.scr.SetCellPixels(int(math.Round(c.cw*scale)), int(math.Round(c.ch*scale)))
 }
 
 // palette picks the palette for the theme and tells the screen, so it

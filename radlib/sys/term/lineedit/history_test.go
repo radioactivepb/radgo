@@ -171,3 +171,10 @@ func TestHistoryNoFinalNewline(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestHistoryTrimInPlace(t *testing.T) {
+	old := trimInPlace
+	trimInPlace = !old
+	defer func() { trimInPlace = old }()
+	TestHistoryShared(t)
+}

@@ -332,6 +332,27 @@ func TestDialogWindowFeatureReview(t *testing.T) {
 			t.Error("modalOpen true after the dialog window closed")
 		}
 	})
+	t.Run("a11y requests on the owner ignored", func(t *testing.T) {
+		clicked := 0
+		btn := NewButton("Delete", func() { clicked++ })
+		r, _ := newTestRoot(t, 400, 300, btn)
+		f, _ := dialogFactory(nil)
+		r.newDialogHost = f
+		d := NewDialog("D", NewLabel("B"))
+		if err := r.ShowDialogWindow(d); err != nil {
+			t.Fatal(err)
+		}
+		b := find(r.AccessTree("Main"), a11y.RoleButton, "Delete")
+		if b == nil {
+			t.Fatal("no Delete button in the tree")
+		}
+		r.HandleAccess(a11y.Request{Node: b.ID, Kind: a11y.DoAction, Action: a11y.Click})
+		d.Close()
+		r.HandleAccess(a11y.Request{Node: b.ID, Kind: a11y.DoAction, Action: a11y.Click})
+		if clicked != 1 {
+			t.Errorf("clicked %d times, want once (after the dialog closed)", clicked)
+		}
+	})
 	t.Run("tasks go to the owner", func(t *testing.T) {
 		r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
 		f, _ := dialogFactory(nil)

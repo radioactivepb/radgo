@@ -82,6 +82,9 @@ func (d *Decoder) Pending() bool { return len(d.buf) > 0 || d.inPaste || d.disca
 
 // Feed decodes p, calling emit for each complete input.
 func (d *Decoder) Feed(p []byte, emit func(Input)) {
+	if len(p) == 0 {
+		return
+	}
 	d.heldESC = false
 	if len(d.buf) > 0 {
 		p = append(d.buf, p...)

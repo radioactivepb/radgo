@@ -17,7 +17,7 @@ set -euo pipefail
 repo=$(basename "$(git remote get-url origin 2>/dev/null || git rev-parse --show-toplevel)" .git)
 if [ "${1:-}" = -r ]; then repo=$2; shift 2; fi
 rev=${1:-HEAD}
-sha=$(git rev-parse "$rev^{commit}" 2>/dev/null || echo "$rev")
+sha=$(git rev-parse --verify -q "$rev^{commit}" || echo "$rev")
 RADON_GH_OWNER=${RADON_GH_OWNER:-radioactivepb}
 : "${RADON_GIT_TOKEN:?set RADON_GIT_TOKEN}" "${RADON_GH_TOKEN:?set RADON_GH_TOKEN}"
 
@@ -68,7 +68,7 @@ for fjob in "${failed_jobs[@]+"${failed_jobs[@]}"}"; do
 	printf '\n== %s failed tests\n' "$name"
 	gh_ "actions/jobs/$jid/logs" > "$tmp/log" || { echo "(job log not readable)"; continue; }
 	if ! grep -qE 'FAILED-TEST git\.radon\.win/' "$tmp/log"; then echo "(no FAILED-TEST lines: the build or setup failed; see the job log)"; continue; fi
-	grep -oE 'FAILED-TEST git\.radon\.win/[^ ]+ [^ ]+' "$tmp/log" | sed 's/^FAILED-TEST /  /' | sort -u | head -n 60
+	grep -oE 'FAILED-TEST git\.radon\.win/[^ ]+ [^ ]+' "$tmp/log" | tr -d '\r' | sed 's/^FAILED-TEST /  /' | sort -u | head -n 60
 done
 
 statuses=$(printf '%s\n' "${rows[@]}" | cut -f3)

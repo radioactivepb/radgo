@@ -6,6 +6,8 @@
 set -euo pipefail
 in=${1:?usage: gotest-summary.sh test.json [label]}
 label=${2:-go test}
+# jq on the Windows runners writes CRLF; strip it so names match.
+jq() { command jq "$@" | tr -d '\r'; }
 if [ ! -s "$in" ]; then
 	printf '### %s\n\nNo test output (the build or the test binary failed before any test ran; see the log).\n' "$label"
 	exit 0

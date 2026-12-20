@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
@@ -118,9 +119,9 @@ func (b *Binding) rename(off int) {
 			}
 			name = string(snap.Slice(s, e))
 		}
-		v := b.doc.Version()
+		doc, v := b.doc, b.doc.Version()
 		b.r.Prompt("Rename Symbol", "New name:", name, "Rename", func(text string, ok bool) {
-			if !ok || text == "" || text == name || b.doc == nil {
+			if !ok || text == "" || text == name || b.closed || b.doc != doc {
 				return
 			}
 			at, ok := b.doc.MapOffset(v, at, buffer.Before)
@@ -162,7 +163,8 @@ func (b *Binding) quickFix() {
 	s, e := b.ed.Selection()
 	s, e = min(s, e), max(s, e)
 	_, caret := b.ed.Selection()
-	p := b.doc.CodeActions(s, e, b.diagnosticsAt(s, e), nil)
+	doc := b.doc
+	p := doc.CodeActions(s, e, b.diagnosticsAt(s, e), nil)
 	wait(b, p, func(as []lsp.CodeAction, err error) {
 		if err != nil {
 			b.toast("Quick Fix: " + errText(err))
@@ -175,7 +177,11 @@ func (b *Binding) quickFix() {
 			if a.IsPreferred {
 				label += " ★"
 			}
-			items = append(items, &widget.MenuItem{Label: label, Disabled: a.Disabled != "", Action: func() { b.runAction(a, p.Version()) }})
+			items = append(items, &widget.MenuItem{Label: label, Disabled: a.Disabled != "", Action: func() {
+				if !b.closed && b.doc == doc {
+					b.runAction(a, p.Version())
+				}
+			}})
 		}
 		if len(items) == 0 {
 			b.toast("No quick fixes here.")
@@ -206,6 +212,10 @@ func (b *Binding) runAction(a *lsp.CodeAction, v int32) {
 			b.toast(a.Title + ": " + errText(err))
 			return
 		}
+		if r == nil {
+			b.toast(a.Title + ": the server made no change.")
+			return
+		}
 		do(r, p.Version())
 	})
 }
@@ -214,49 +224,95 @@ func (b *Binding) runAction(a *lsp.CodeAction, v int32) {
 // toast when it fails, and reports whether it was all applied. Edits for
 // this document without a version refer to version v.
 func (b *Binding) applyWorkspaceEdit(we *lsp.WorkspaceEdit, v int32, what string) bool {
-	folders := b.opt.EditFolders
-	if b.ws != nil {
-		folders = b.ws.opt.EditFolders
+	if we == nil {
+		b.toast(what + ": the server made no change.")
+		return false
 	}
-	err := applyEdit(we, b, v, b.ws.binding, folders)
+	folders := b.opt.EditFolders
+	var others []*Binding
+	if b.ws != nil {
+		folders, others = b.ws.opt.EditFolders, b.ws.bindings
+	}
+	err := applyEdit(we, b.c, b, v, others, folders)
 	if err != nil {
 		b.toast(what + ": " + errText(err))
 	}
 	return err == nil
 }
 
-// applyEdit applies a workspace edit: to own's document (whose edits
-// without a version refer to version v), to other open documents that
-// lookup finds, and to files inside folders. It checks every file first
-// and applies nothing when one is not allowed.
-func applyEdit(we *lsp.WorkspaceEdit, own *Binding, v int32, lookup func(lsp.URI) *Binding, folders []string) error {
+// fileKey names the file a URI refers to, so that two spellings of one
+// file compare equal: the cleaned path with symbolic links followed, or
+// the normalized URI when it is not a file.
+func fileKey(u lsp.URI) string {
+	p, err := u.Path()
+	if err != nil {
+		return string(u.Normalize())
+	}
+	p = filepath.Clean(p)
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	return "file:" + p
+}
+
+// applyEdit applies a workspace edit: to the documents open with c
+// (own's edits without a version refer to version v; other documents'
+// to the version last sent), and to files inside folders. Every edit is
+// checked before any is made: a file outside folders, a file that an
+// editor holds while its server is not running, a file named twice, or
+// edits that no longer fit an open document refuse the whole edit.
+// Files are written before documents change; a failure while writing
+// files can still leave some of them changed.
+func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, bound []*Binding, folders []string) error {
 	type target struct {
-		b    *Binding
+		key  string
+		doc  *lsp.Document
 		path string
 		es   []lsp.TextEdit
 		v    int32
 	}
+	docs := map[string]*lsp.Document{}
+	if c != nil {
+		for _, d := range c.Documents() {
+			docs[fileKey(d.URI())] = d
+		}
+	}
+	held := map[string]bool{} // files an editor of the workspace holds
+	for _, o := range bound {
+		held[fileKey(o.uri)] = true
+	}
+	ownKey := ""
+	if own != nil {
+		ownKey = fileKey(own.uri)
+	}
 	var ts []target
+	seen := map[string]bool{}
 	for u, es := range we.Changes {
 		if len(es) == 0 {
 			continue
 		}
-		key := u.Normalize()
-		o := lookup(key)
-		if own != nil && key == own.uri.Normalize() {
-			o = own
+		key := fileKey(u)
+		if seen[key] {
+			return fmt.Errorf("not applied, because it names %s twice", u)
 		}
-		if o != nil && o.doc != nil {
+		seen[key] = true
+		if d := docs[key]; d != nil {
 			fv, ok := we.Versions[u]
 			switch {
 			case ok:
-			case o == own:
+			case key == ownKey:
 				fv = v
 			default:
-				fv = o.doc.ServerVersion()
+				fv = d.ServerVersion()
 			}
-			ts = append(ts, target{b: o, es: es, v: fv})
+			if err := d.CanApply(fv, es); err != nil {
+				return fmt.Errorf("not applied to %s: %w", u, err)
+			}
+			ts = append(ts, target{key: key, doc: d, es: es, v: fv})
 			continue
+		}
+		if held[key] || key == ownKey {
+			return fmt.Errorf("not applied, because %s is open but its server is not running", u)
 		}
 		path, err := u.Path()
 		if err == nil {
@@ -265,22 +321,28 @@ func applyEdit(we *lsp.WorkspaceEdit, own *Binding, v int32, lookup func(lsp.URI
 		if err != nil {
 			return fmt.Errorf("not applied, because it changes %s: %w", u, err)
 		}
-		ts = append(ts, target{path: path, es: es})
+		ts = append(ts, target{key: key, path: path, es: es})
 	}
-	var failed []string
+	// Files first, in a fixed order, then the open documents.
+	slices.SortFunc(ts, func(a, b target) int {
+		if (a.doc == nil) != (b.doc == nil) {
+			if a.doc == nil {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.key, b.key)
+	})
 	for _, t := range ts {
 		var err error
-		if t.b != nil {
-			err = t.b.doc.Apply(t.v, t.es)
+		if t.doc != nil {
+			err = t.doc.Apply(t.v, t.es)
 		} else {
 			err = lsp.ApplyFile(t.path, t.es)
 		}
 		if err != nil {
-			failed = append(failed, errText(err))
+			return fmt.Errorf("some changes were not made: %w", err)
 		}
-	}
-	if failed != nil {
-		return errors.New("some changes were not made: " + strings.Join(failed, "; "))
 	}
 	return nil
 }

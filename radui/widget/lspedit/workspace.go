@@ -82,6 +82,7 @@ type Workspace struct {
 	crashes  []time.Time
 	gen      int // counts starts, to drop a start that was overtaken
 	closed   bool
+	closing  chan struct{} // closed by Close, before it waits for the server
 	timer    func()
 }
 
@@ -90,7 +91,7 @@ type Workspace struct {
 // fields, such as RootURI and ClientName, and returns lsp.Start (or
 // lsp.NewClient) with them. It is called again for each restart.
 func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace {
-	w := &Workspace{r: r, start: start}
+	w := &Workspace{r: r, start: start, closing: make(chan struct{})}
 	if opt != nil {
 		w.opt = *opt
 	}
@@ -117,7 +118,9 @@ func (w *Workspace) launch() {
 	w.gen++
 	gen := w.gen
 	w.status(StatusStarting, "")
-	opt := &lsp.Options{OnApplyEdit: w.applyEdit}
+	opt := &lsp.Options{OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
+		return w.applyEdit(ctx, gen, e)
+	}}
 	go func() {
 		c, err := w.start(w.ctx, opt)
 		w.r.Post(func() {
@@ -235,22 +238,24 @@ func (w *Workspace) remove(b *Binding) {
 	}
 }
 
-// applyEdit answers workspace/applyEdit: it applies the edit on the UI
-// goroutine and waits for that.
-func (w *Workspace) applyEdit(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
+// applyEdit answers workspace/applyEdit from the server of start gen:
+// it applies the edit on the UI goroutine and waits for that.
+func (w *Workspace) applyEdit(ctx context.Context, gen int, e *lsp.WorkspaceEdit) error {
 	done := make(chan error, 1)
 	w.r.Post(func() {
-		if w.closed {
-			done <- lsp.ErrClosed
+		if w.closed || gen != w.gen || w.c == nil {
+			done <- lsp.ErrClosed // a server that is gone or going
 			return
 		}
-		done <- applyEdit(e, nil, 0, w.binding, w.opt.EditFolders)
+		done <- applyEdit(e, w.c, nil, 0, w.bindings, w.opt.EditFolders)
 	})
 	select {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-w.closing:
+		return lsp.ErrClosed
 	}
 }
 
@@ -262,6 +267,7 @@ func (w *Workspace) Close(ctx context.Context) error {
 		return nil
 	}
 	w.closed = true
+	close(w.closing)
 	if w.timer != nil {
 		w.timer()
 	}

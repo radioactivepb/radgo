@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"io"
 	"os"
 
@@ -32,22 +33,39 @@ func (d *Document) ServerVersion() int32 { return d.sync.Sent() }
 // buffer group (BeginGroup) that has changed the text, because the
 // document learns of those changes only when the group ends.
 func (d *Document) Apply(from int32, edits []TextEdit) error {
+	bes, err := d.prepare(from, edits)
+	if err != nil || len(bes) == 0 {
+		return err
+	}
+	return d.b.Apply(bes)
+}
+
+// CanApply returns the error Apply would return for the same edits now,
+// without changing anything, so that a change to several documents can
+// be checked before any of them is made.
+func (d *Document) CanApply(from int32, edits []TextEdit) error {
+	_, err := d.prepare(from, edits)
+	return err
+}
+
+// prepare converts and moves edits for Apply.
+func (d *Document) prepare(from int32, edits []TextEdit) ([]buffer.Edit, error) {
 	if d.closed.Load() {
-		return ErrClosed
+		return nil, ErrClosed
 	}
 	if len(edits) == 0 {
-		return nil
+		return nil, nil
 	}
 	if d.b.Snapshot().Version() != d.sync.Snapshot().Version() {
-		return fmt.Errorf("lsp: Apply inside a buffer group that changed the text")
+		return nil, fmt.Errorf("lsp: Apply inside a buffer group that changed the text")
 	}
 	t, ok := d.textAt(from)
 	if !ok {
-		return fmt.Errorf("%w: version %d is no longer kept", ErrContentModified, from)
+		return nil, fmt.Errorf("%w: version %d is no longer kept", ErrContentModified, from)
 	}
 	bes, err := bufferEdits(t, edits)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(bes) == 1 {
 		bes = splitEdit(t.Snapshot(), bes[0])
@@ -56,11 +74,27 @@ func (d *Document) Apply(from int32, edits []TextEdit) error {
 		e := &bes[i]
 		s, end, ok := d.sync.MapRange(from, e.Off, e.Off+e.Len)
 		if !ok {
-			return fmt.Errorf("%w: the text changed where an edit goes", ErrContentModified)
+			return nil, fmt.Errorf("%w: the text changed where an edit goes", ErrContentModified)
 		}
 		e.Off, e.Len = s, end-s
 	}
-	return d.b.Apply(bes)
+	if err := checkOverlap(bes); err != nil {
+		return nil, err
+	}
+	return bes, nil
+}
+
+// checkOverlap returns an error when two edits overlap, as buffer.Apply
+// would.
+func checkOverlap(bes []buffer.Edit) error {
+	s := slices.Clone(bes)
+	slices.SortStableFunc(s, func(a, b buffer.Edit) int { return a.Off - b.Off })
+	for i := 1; i < len(s); i++ {
+		if s[i-1].Off+s[i-1].Len > s[i].Off {
+			return fmt.Errorf("lsp: %w", buffer.ErrOverlap)
+		}
+	}
+	return nil
 }
 
 // bufferEdits converts LSP edits to byte offsets in t.

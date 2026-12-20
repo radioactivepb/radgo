@@ -23,7 +23,8 @@ type labeler struct {
 // digits.
 type numKey struct {
 	compact bool
-	digits  int // fraction digits, or significant digits when compact
+	digits  int  // fraction digits, or significant digits when compact
+	trim    bool // no trailing fraction zeros: digits is the most
 }
 
 // setLocale switches to locale tag, dropping the formatters when it
@@ -35,6 +36,19 @@ func (l *labeler) setLocale(tag string) {
 	if tag != l.tag {
 		l.tag, l.nums, l.custom, l.dates = tag, nil, nil, nil
 	}
+}
+
+// valueStep is the step to format values of the range lo to hi with:
+// a tenth of the range, or of the values' size when the range is flat,
+// so 0.25 to 0.25 reads "0.25", not "0".
+func valueStep(lo, hi float64) float64 {
+	if d := (hi - lo) / 10; d > 0 && finite(d) {
+		return d
+	}
+	if m := max(math.Abs(lo), math.Abs(hi)) / 100; m > 0 && finite(m) {
+		return m
+	}
+	return 1
 }
 
 // fracDigits is how many fraction digits labels need to tell multiples
@@ -97,8 +111,8 @@ func (l *labeler) number(a *Axis, v, step, big float64) string {
 }
 
 // value formats a single data value v (a tooltip or spoken value) on
-// axis a, whose ticks are step apart in unit: one more digit than the
-// labels, and on a time axis the time with the date when ticks are a
+// axis a, whose ticks are step apart in unit: up to one more fraction
+// digit than the labels, without trailing zeros, and on a time axis the time with the date when ticks are a
 // day or more apart.
 func (l *labeler) value(a *Axis, v, step float64, unit timeUnit) string {
 	if a != nil && a.Time {
@@ -118,7 +132,7 @@ func (l *labeler) value(a *Axis, v, step float64, unit timeUnit) string {
 	if !finite(v) {
 		return "-"
 	}
-	k := numKey{digits: min(20, fracDigits(step/10))}
+	k := numKey{digits: min(20, fracDigits(step/10)), trim: true}
 	if math.Abs(v) >= compactFrom {
 		k = numKey{compact: true, digits: 3}
 	}
@@ -133,6 +147,9 @@ func (l *labeler) defaultFormatter(k numKey) *number.Formatter {
 		return f
 	}
 	o := number.Options{MinimumFractionDigits: number.Int(k.digits), MaximumFractionDigits: number.Int(k.digits)}
+	if k.trim {
+		o.MinimumFractionDigits = number.Int(0)
+	}
 	if k.compact {
 		o = number.Options{Notation: "compact", MaximumSignificantDigits: number.Int(k.digits)}
 	}

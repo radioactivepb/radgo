@@ -13,8 +13,11 @@ import (
 // the plot's width, not the number of points. It keeps its buffers
 // between paints.
 type decimator struct {
-	pts  []gfx.Point // all runs, back to back
-	ends []int       // end of each run in pts
+	pts   []gfx.Point // all runs, back to back
+	ends  []int       // end of each run in pts
+	keep  []bool      // simplify's marks
+	stack [][2]int    // simplify's work
+	exact bool        // tests: no simplify
 }
 
 // column is the points of one device pixel column so far.
@@ -95,7 +98,84 @@ func (d *decimator) runs(s *Series, i0, i1 int, fx, fy func(float64) float64, sc
 		out = d.clip(out, d.pts[start:e:e])
 		start = e
 	}
+	// Simplify after clipping, inside the guard box, where distances
+	// cannot overflow.
+	for i, r := range out {
+		if !d.exact {
+			out[i] = d.simplify(r, simplifyTol/scale)
+		}
+	}
 	return out
+}
+
+// simplifyTol is how far, in device pixels, a point left out by
+// simplify may be from the line drawn: well under what anti-aliasing
+// shows.
+const simplifyTol = 0.2
+
+// simplifyChunk bounds the points simplify looks at together, so its
+// worst case (Douglas-Peucker is quadratic on unlucky input) stays
+// linear in the run's length.
+const simplifyChunk = 256
+
+// simplify leaves out points within tol of the line through the points
+// kept around them (Douglas-Peucker, on pieces of simplifyChunk points
+// that share their ends). A smooth curve drawn from a point per pixel
+// keeps a few points per bend, so stroking it costs a fraction; noisy
+// data keeps nearly all. The result reuses run's array.
+func (d *decimator) simplify(run []gfx.Point, tol float64) []gfx.Point {
+	if len(run) < 3 || !(tol > 0) {
+		return run
+	}
+	if cap(d.keep) < len(run) {
+		d.keep = make([]bool, len(run))
+	}
+	keep := d.keep[:len(run)]
+	clear(keep)
+	for a := 0; a < len(run)-1; a += simplifyChunk {
+		b := min(a+simplifyChunk, len(run)-1)
+		keep[a], keep[b] = true, true
+		d.stack = append(d.stack[:0], [2]int{a, b})
+		for len(d.stack) > 0 {
+			seg := d.stack[len(d.stack)-1]
+			d.stack = d.stack[:len(d.stack)-1]
+			i, far := farthest(run, seg[0], seg[1])
+			if far > tol {
+				keep[i] = true
+				d.stack = append(d.stack, [2]int{seg[0], i}, [2]int{i, seg[1]})
+			}
+		}
+	}
+	out := run[:0]
+	for i, k := range keep {
+		if k {
+			out = append(out, run[i])
+		}
+	}
+	return out
+}
+
+// farthest returns the point strictly between a and b farthest from
+// the segment run[a]-run[b], and its distance (0 when there is none).
+func farthest(run []gfx.Point, a, b int) (int, float64) {
+	p, q := run[a], run[b]
+	dx, dy := q.X-p.X, q.Y-p.Y
+	l2 := dx*dx + dy*dy
+	best, bestD := a, 0.0
+	for i := a + 1; i < b; i++ {
+		r := run[i]
+		var d float64
+		if l2 == 0 {
+			d = math.Hypot(r.X-p.X, r.Y-p.Y)
+		} else {
+			t := max(0, min(1, ((r.X-p.X)*dx+(r.Y-p.Y)*dy)/l2))
+			d = math.Hypot(r.X-p.X-t*dx, r.Y-p.Y-t*dy)
+		}
+		if d > bestD {
+			best, bestD = i, d
+		}
+	}
+	return best, bestD
 }
 
 // clip appends run to out, cut to the guard box: the parts outside it

@@ -86,9 +86,16 @@ func TestCLI(t *testing.T) {
 
 	// CLI key, CLI signatures (prehashed and legacy) -> our Verify.
 	run(t, "", ms, "-G", "-W", "-p", f("pk"), "-s", f("sk"))
+	pkb, _ := os.ReadFile(f("pk"))
+	// Newer minisign builds can default to post-quantum (SLH-DSA) keys,
+	// which this package doesn't support: the key's algorithm tag must be "Ed".
+	if lines := strings.Split(strings.TrimSpace(string(pkb)), "\n"); len(lines) > 0 {
+		if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(lines[len(lines)-1])); err == nil && len(raw) >= 2 && string(raw[:2]) != "Ed" {
+			t.Skipf("minisign CLI made a %q key, not Ed25519", raw[:2])
+		}
+	}
 	run(t, "", ms, "-S", "-s", f("sk"), "-m", f("msg"), "-t", "from the cli")
 	run(t, "", ms, "-S", "-l", "-s", f("sk"), "-m", f("msg"), "-x", f("legacy.sig"))
-	pkb, _ := os.ReadFile(f("pk"))
 	pub, err := ParsePublicKey(string(pkb))
 	if err != nil {
 		t.Fatal(err)

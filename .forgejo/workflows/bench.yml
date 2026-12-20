@@ -3,13 +3,18 @@
 # v0.*, and weekly. One job runs the RadLib and the RadUI benchmarks one
 # after the other, so they never compete for the runner with each other.
 #
-# Baseline: the results of the last weekly run, kept as bench-linux-amd64.txt
-# on the `bench-data` branch of this repository (a branch holding only
-# results, one commit per stored baseline; delete the branch to start over).
-# radgo started it fresh: the old radlib-go and radui-go results are not
-# carried over. Pushes compare with it and never change it, so slow drift
-# cannot slip in one small step at a time: the baseline moves only on the
-# weekly run, when it passes, and when there is none yet.
+# Baseline: one per branch (main and v0.3 hold different code, so they must
+# not share one), kept as bench-<branch>-linux-amd64.txt on the
+# `bench-data` branch of this repository (a branch holding only results,
+# one commit per stored baseline; delete a file or the branch to start
+# over). radgo started it fresh: the old radlib-go and radui-go results are
+# not carried over. A run compares with its own branch's file. The baseline
+# moves at most once a week, so slow drift cannot slip in one small step at
+# a time: a passing run stores its results only when the branch has no
+# baseline yet, when the baseline is 7 or more days old (BENCH_MAX_AGE_DAYS),
+# or on the weekly run or a manual dispatch. The weekly schedule runs on
+# the default branch (main) only, so other branches refresh through the
+# age rule on their next passing push.
 #
 # Failing or warning: the job FAILS when time/op is slower than the baseline
 # by more than 25% (BENCH_THRESHOLD). benchstat shows a delta only when it is
@@ -46,6 +51,7 @@ env:
   GOFLAGS: -buildvcs=false
   BENCH_FAIL: "1"
   BENCH_THRESHOLD: "25"
+  BENCH_MAX_AGE_DAYS: "7"
 
 jobs:
   bench:
@@ -54,6 +60,9 @@ jobs:
     timeout-minutes: 90
     container:
       image: golang:1.26.12-bookworm
+    env:
+      # bench-data file of this branch ("/" in a branch name becomes "-").
+      BENCH_FILE: bench-${{ github.ref_name }}-linux-amd64.txt
     steps:
       - name: checkout
         env:
@@ -66,16 +75,26 @@ jobs:
           git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
           git fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
-      - name: baseline (bench-data branch)
+      - name: baseline (bench-data branch, this branch's file)
+        id: base
         env:
           GIT_TOKEN: ${{ github.token }}
         run: |
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
           export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
-          if git fetch -q --depth 1 origin bench-data && git show FETCH_HEAD:bench-linux-amd64.txt > /tmp/baseline.txt; then
-            echo "baseline: $(grep -c '^Benchmark' /tmp/baseline.txt) samples"
+          f=${BENCH_FILE//\//-}
+          echo "file=$f" >> "$GITHUB_OUTPUT"
+          # Depth 50 is enough history to date the file (about one commit
+          # per branch a week). At the shallow boundary git may report a
+          # newer date, which only delays a refresh.
+          if git fetch -q --depth 50 origin bench-data && git show "FETCH_HEAD:$f" > /tmp/baseline.txt; then
+            stored=$(git log -1 --format=%ct FETCH_HEAD -- "$f")
+            age=$(( ($(date +%s) - ${stored:-0}) / 86400 ))
+            echo "baseline $f: $(grep -c '^Benchmark' /tmp/baseline.txt) samples, $age days old"
+            echo "age=$age" >> "$GITHUB_OUTPUT"
           else
-            rm -f /tmp/baseline.txt; echo "no baseline yet"
+            rm -f /tmp/baseline.txt; echo "no baseline yet for $f"
+            echo "age=none" >> "$GITHUB_OUTPUT"
           fi
       - name: run benchmarks
         run: scripts/bench.sh run /tmp/new.txt
@@ -85,20 +104,32 @@ jobs:
           if scripts/bench.sh compare /tmp/baseline.txt /tmp/new.txt; then exit 0; fi
           if [ "$BENCH_FAIL" = 1 ]; then exit 1; fi
           echo "::warning::benchmark regression (BENCH_FAIL=0: not failing)"
-      - name: store the new baseline (weekly run, or when there is none)
+      - name: store the new baseline (none yet, 7+ days old, weekly run or dispatch)
         if: success()
         env:
           GIT_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          AGE: ${{ steps.base.outputs.age }}
+          F: ${{ steps.base.outputs.file }}
         run: |
           set -e
-          if [ "${{ github.event_name }}" = push ] && [ -f /tmp/baseline.txt ]; then exit 0; fi
+          if [ "$EVENT" = push ] && [ "$AGE" != none ] && [ "$AGE" -lt "$BENCH_MAX_AGE_DAYS" ]; then
+            echo "baseline $F is $AGE days old: kept"; exit 0
+          fi
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
           export GIT_CONFIG_VALUE_0="Authorization: token $GIT_TOKEN"
           rm -rf /tmp/bd && git init -q /tmp/bd
           cd /tmp/bd
           git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
-          if git fetch -q --depth 1 origin bench-data; then git checkout -q -b bench-data FETCH_HEAD; else git checkout -q -b bench-data; fi
-          cp /tmp/new.txt bench-linux-amd64.txt
-          git add bench-linux-amd64.txt
-          git -c user.name=ci -c user.email=ci@invalid commit -q -m "benchmarks ${{ github.sha }}"
-          git push -q origin bench-data || echo "::warning::could not push the baseline (token needs write access)"
+          # Two branches' runs can store at once: on a rejected push, start
+          # again from the new bench-data tip.
+          git symbolic-ref HEAD refs/heads/bench-data
+          for try in 1 2 3; do
+            if git fetch -q --depth 1 origin bench-data; then git reset -q --hard FETCH_HEAD; fi
+            cp /tmp/new.txt "$F"
+            git add "$F"
+            git -c user.name=ci -c user.email=ci@invalid commit -q -m "benchmarks ${{ github.ref_name }} ${{ github.sha }}"
+            if git push -q origin bench-data; then echo "stored $F"; exit 0; fi
+            sleep $((try * 5))
+          done
+          echo "::warning::could not push the baseline (token needs write access, or bench-data kept moving)"

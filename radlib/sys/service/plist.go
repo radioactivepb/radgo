@@ -68,14 +68,20 @@ func launchdJob(c *Config, home string) (map[string]any, error) {
 	}
 	log := c.LogPath
 	if log == "" {
-		if c.Scope == System {
-			log = "/Library/Logs/" + c.Name + ".log"
-		} else {
+		switch {
+		case c.Scope == User:
 			log = filepath.Join(home, "Library", "Logs", c.Name+".log")
+		case c.Account == "":
+			log = "/Library/Logs/" + c.Name + ".log"
 		}
+		// A daemon with an Account opens its log as that user, who
+		// cannot write /Library/Logs: without a LogPath its output is
+		// dropped.
 	}
-	job["StandardOutPath"] = log
-	job["StandardErrorPath"] = log
+	if log != "" {
+		job["StandardOutPath"] = log
+		job["StandardErrorPath"] = log
+	}
 	if id := bundleIDFor(c.Exec[0]); id != "" {
 		job["AssociatedBundleIdentifiers"] = []string{id}
 	}

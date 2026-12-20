@@ -104,8 +104,9 @@
 // (launchctl bootout), as a KeepAlive job that is only killed comes
 // straight back. launchd cannot restart on failure without also starting
 // the job at load, so a StartManual job is not restarted. Query reads
-// "launchctl list"; for System scope it needs root (ErrNeedsElevation),
-// as launchctl shows system jobs only to root. As root, User scope
+// "launchctl list", which shows the jobs of the caller's own session:
+// for System scope it needs root (ErrNeedsElevation), and over ssh an
+// agent loaded in the GUI session may show as Stopped. As root, User scope
 // returns ErrUnsupported. stdout and stderr go to Config.LogPath. Run
 // handles signals only; launchd has no readiness protocol. Config.Listen
 // returns ErrUnsupported. macOS 13 and later show a "Background Items

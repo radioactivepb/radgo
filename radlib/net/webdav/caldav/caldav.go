@@ -68,6 +68,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/encoding/ics"
 	"git.radon.win/radon/radgo/radlib/net/webdav"
+	"git.radon.win/radon/radgo/radlib/net/webdav/internal/davsync"
 	"git.radon.win/radon/radgo/radlib/net/webdav/internal/davxml"
 )
 
@@ -509,32 +510,17 @@ type SyncResult struct {
 
 // Sync returns the changes to calendar cal since token ("" for all
 // objects): sync-collection for the changed hrefs, repeated while the
-// server truncates, then calendar-multiget for their data. See the
-// package doc for the errors to expect.
+// server truncates, then calendar-multiget for their data. Each Path
+// appears once, in Changed or Removed, in its final state. A server that
+// truncates more than 1000 times in a row, or reports more than a
+// million changes, gets an error wrapping webdav.ErrTooLarge. See the
+// package doc for the other errors to expect.
 func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, error) {
-	res := &SyncResult{Token: token}
-	var changed []string
-	seen := map[string]bool{}
-	for {
-		r, err := c.dav.Sync(ctx, cal, res.Token, nil)
-		if err != nil {
-			return nil, err
-		}
-		for _, x := range r.Changed {
-			if !x.Collection && !seen[x.Path] {
-				seen[x.Path] = true
-				changed = append(changed, x.Path)
-			}
-		}
-		res.Removed = append(res.Removed, r.Removed...)
-		if r.Token == res.Token && r.Truncated {
-			return nil, fmt.Errorf("caldav: sync of %s: %w: truncated answer without progress", cal, webdav.ErrBadResponse)
-		}
-		res.Token = r.Token
-		if !r.Truncated {
-			break
-		}
+	changed, removed, tok, err := davsync.Collect(ctx, c.dav, cal, token)
+	if err != nil {
+		return nil, fmt.Errorf("caldav: %w", err)
 	}
+	res := &SyncResult{Token: tok, Removed: removed}
 	objs, err := c.Multiget(ctx, cal, changed)
 	if err != nil {
 		return nil, err

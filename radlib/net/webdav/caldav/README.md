@@ -311,7 +311,7 @@ Query returns the objects in calendar cal that match q, with their data. q may b
 func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, error)
 ```
 
-Sync returns the changes to calendar cal since token \("" for all objects\): sync\-collection for the changed hrefs, repeated while the server truncates, then calendar\-multiget for their data. See the package doc for the errors to expect.
+Sync returns the changes to calendar cal since token \("" for all objects\): sync\-collection for the changed hrefs, repeated while the server truncates, then calendar\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. See the package doc for the other errors to expect.
 
 <a name="Client.WebDAV"></a>
 ### func \(\*Client\) WebDAV

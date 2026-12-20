@@ -25,11 +25,11 @@ for ev := range w {
 }
 ```
 
-On Linux the battery comes from /sys/class/power\_supply, sleep events from systemd\-logind, power saver mode from the XDG desktop portal (or power\-profiles\-daemon), and inhibitors from the portal (in a sandbox), org.freedesktop.ScreenSaver (idle) and logind (sleep). On macOS they come from IOKit's power sources and power assertions and NSProcessInfo. Resumption is also detected everywhere from the wall clock jumping ahead of the monotonic clock, which stops while the system sleeps.
+On Linux the battery comes from /sys/class/power\_supply, sleep events from systemd\-logind, power saver mode from the XDG desktop portal (or power\-profiles\-daemon), and inhibitors from the portal (in a sandbox), org.freedesktop.ScreenSaver (idle) and logind (sleep). On macOS they come from IOKit's power sources and power assertions and NSProcessInfo. On Windows the status comes from GetSystemPowerStatus as one combined battery named "System battery" (TimeToFull is 0), inhibitors are power requests with the reason as their text (powercfg /requests lists them), and sleep, wake and status changes come as WM\_POWERBROADCAST to a hidden window, so Watch reads the status as soon as the power source, the battery level or battery saver changes. Resumption is also detected everywhere from the wall clock jumping ahead of the monotonic clock, which stops while the system sleeps.
 
 ### Status
 
-Experimental: the Linux backend has been tested against sysfs fixtures and a fake logind and fake screen saver service on a private bus, not against the real services. The macOS backend compiles but has never run on a Mac; there sleep and wake are noticed by polling. On other systems, including Windows, Read returns an empty Status with a nil error rather than ErrUnsupported.
+Experimental: the Linux backend has been tested against sysfs fixtures and a fake logind and fake screen saver service on a private bus, not against the real services. The macOS backend compiles but has never run on a Mac; there sleep and wake are noticed by polling. The Windows backend is new in 0.3 and untested on real machines; on systems with Modern Standby, Windows may not send the suspend and resume messages, and a standby that keeps the clock running is then not reported. On other systems Read returns an empty Status with a nil error rather than ErrUnsupported.
 
 ## Index
 
@@ -183,7 +183,8 @@ type EventKind int
 
 ```go
 const (
-    // Sleeping: the system is about to suspend (Linux with logind).
+    // Sleeping: the system is about to suspend (Linux with logind,
+    // Windows).
     Sleeping EventKind = iota
     // Resumed: the system woke up. Event.Slept says for how long, when
     // known.

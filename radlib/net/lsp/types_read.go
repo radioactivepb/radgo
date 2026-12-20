@@ -110,7 +110,8 @@ type CompletionItem struct {
 	Span    Span `json:"-"`
 	HasSpan bool `json:"-"`
 
-	raw json.RawMessage // as received, sent back to resolve it
+	raw     json.RawMessage // as received, sent back to resolve it
+	version int32           // of the completion request
 }
 
 // UnmarshalJSON decodes an item and keeps its JSON for resolving it.
@@ -187,66 +188,59 @@ func (it *CompletionItem) Text() string {
 	return s
 }
 
-// maxSnippetDepth bounds how deep placeholders nest in a snippet; deeper
-// ones stay as written.
-const maxSnippetDepth = 16
-
 // stripSnippet removes snippet syntax: tab stops go, placeholders keep
 // their default text, choices their first choice, and \$ \} \\ escapes
 // become the plain character.
 func stripSnippet(s string) string {
 	var b strings.Builder
-	var walk func(s string, depth int) int
-	walk = func(s string, depth int) int {
-		inside := depth > 0
-		i := 0
-		for i < len(s) {
-			c := s[i]
-			switch {
-			case c == '\\' && i+1 < len(s) && strings.IndexByte(`$}\,|`, s[i+1]) >= 0:
-				b.WriteByte(s[i+1])
-				i += 2
-			case c == '}' && inside:
-				return i + 1
-			case c == '$' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
+	depth := 0 // open placeholders
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s) && strings.IndexByte(`$}\,|`, s[i+1]) >= 0:
+			b.WriteByte(s[i+1])
+			i += 2
+		case c == '}' && depth > 0:
+			depth--
+			i++
+		case c == '$' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
+			i++
+			for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 				i++
-				for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			}
+		case c == '$' && i+1 < len(s) && s[i+1] == '{':
+			j := i + 2
+			for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '_' || s[j] >= 'A' && s[j] <= 'Z' || s[j] >= 'a' && s[j] <= 'z') {
+				j++
+			}
+			switch {
+			case j < len(s) && s[j] == ':':
+				depth++
+				i = j + 1
+			case j < len(s) && s[j] == '|':
+				end := strings.IndexByte(s[j+1:], '|')
+				if end < 0 {
+					b.WriteString(s[i:])
+					return b.String()
+				}
+				first, _, _ := strings.Cut(s[j+1:j+1+end], ",")
+				b.WriteString(first)
+				i = j + 1 + end + 1
+				if i < len(s) && s[i] == '}' {
 					i++
 				}
-			case c == '$' && i+1 < len(s) && s[i+1] == '{':
-				j := i + 2
-				for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '_' || s[j] >= 'A' && s[j] <= 'Z' || s[j] >= 'a' && s[j] <= 'z') {
-					j++
-				}
-				switch {
-				case j < len(s) && s[j] == ':' && depth < maxSnippetDepth:
-					i = j + 1 + walk(s[j+1:], depth+1)
-				case j < len(s) && s[j] == '|':
-					end := strings.IndexByte(s[j+1:], '|')
-					if end < 0 {
-						b.WriteString(s[i:])
-						return len(s)
-					}
-					first, _, _ := strings.Cut(s[j+1:j+1+end], ",")
-					b.WriteString(first)
-					i = j + 1 + end + 1
-					if i < len(s) && s[i] == '}' {
-						i++
-					}
-				case j < len(s) && s[j] == '}':
-					i = j + 1
-				default:
-					b.WriteByte(c)
-					i++
-				}
+			case j < len(s) && s[j] == '}':
+				i = j + 1
 			default:
 				b.WriteByte(c)
 				i++
 			}
+		default:
+			b.WriteByte(c)
+			i++
 		}
-		return i
 	}
-	walk(s, 0)
 	return b.String()
 }
 

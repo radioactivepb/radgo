@@ -30,7 +30,7 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 	if !d.c.caps.Completion {
 		return unsupported[*CompletionList](d, "completion")
 	}
-	return request(d, "textDocument/completion", d.posParams(off, map[string]any{"context": cc}), func(raw json.RawMessage, t *docsync.Text) (*CompletionList, error) {
+	return request(d, "textDocument/completion", d.posParams(off, map[string]any{"context": cc}), func(raw json.RawMessage, t *docsync.Text, v int32) (*CompletionList, error) {
 		var l CompletionList
 		var items []json.RawMessage
 		if json.Unmarshal(raw, &items) != nil {
@@ -59,6 +59,7 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 				continue // one bad item does not spoil the list
 			}
 			it.span(t)
+			it.version = v
 			l.Items = append(l.Items, it)
 		}
 		return &l, nil
@@ -101,15 +102,21 @@ func (it *CompletionItem) span(t *docsync.Text) {
 
 // ResolveCompletion asks for the rest of an item (completionItem/resolve),
 // such as its documentation and additionalTextEdits (an import). The
-// answer is a new item: it keeps the original's TextEdit, InsertText,
-// InsertTextFormat and Span, which refer to the text of the completion
-// request, and its AdditionalTextEdits' ranges refer to the text of the
-// Pending's Version. When the server does not resolve items, a copy of
-// the item comes back as it is. it is not used after the call returns.
+// answer is a new item made from the server's answer, except that it
+// keeps the original's TextEdit, InsertText, InsertTextFormat and Span,
+// which refer to the text of the completion request. Its
+// AdditionalTextEdits' ranges refer to the text of the Pending's
+// Version. When the server does not resolve items, a copy of the item
+// comes back, and the Pending's Version is that of the completion
+// request. it is not used after the call returns.
 func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionItem] {
 	orig := *it
 	if !d.c.caps.CompletionResolve {
-		p := newPending[*CompletionItem](d.Version())
+		v := orig.version
+		if v == 0 {
+			v = d.Version()
+		}
+		p := newPending[*CompletionItem](v)
 		p.finish(&orig, nil)
 		return p
 	}
@@ -118,7 +125,7 @@ func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionIte
 		return failed[*CompletionItem](d.Version(), err)
 	}
 	params := func(func(int) Position) any { return json.RawMessage(body) }
-	return request(d, "completionItem/resolve", params, func(raw json.RawMessage, t *docsync.Text) (*CompletionItem, error) {
+	return request(d, "completionItem/resolve", params, func(raw json.RawMessage, t *docsync.Text, _ int32) (*CompletionItem, error) {
 		var r CompletionItem
 		if err := json.Unmarshal(raw, &r); err != nil {
 			return nil, err
@@ -128,6 +135,7 @@ func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionIte
 		}
 		r.TextEdit, r.Span, r.HasSpan = orig.TextEdit, orig.Span, orig.HasSpan
 		r.InsertText, r.InsertTextFormat = orig.InsertText, orig.InsertTextFormat
+		r.version = orig.version
 		return &r, nil
 	})
 }
@@ -138,7 +146,7 @@ func (d *Document) Hover(off int) *Pending[*Hover] {
 	if !d.c.caps.Hover {
 		return unsupported[*Hover](d, "hover")
 	}
-	return request(d, "textDocument/hover", d.posParams(off, nil), func(raw json.RawMessage, t *docsync.Text) (*Hover, error) {
+	return request(d, "textDocument/hover", d.posParams(off, nil), func(raw json.RawMessage, t *docsync.Text, _ int32) (*Hover, error) {
 		var h Hover
 		if err := json.Unmarshal(raw, &h); err != nil {
 			return nil, err
@@ -159,7 +167,7 @@ func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*Sig
 	if !d.c.caps.SignatureHelp {
 		return unsupported[*SignatureHelp](d, "signature help")
 	}
-	return request(d, "textDocument/signatureHelp", d.posParams(off, map[string]any{"context": sc}), func(raw json.RawMessage, _ *docsync.Text) (*SignatureHelp, error) {
+	return request(d, "textDocument/signatureHelp", d.posParams(off, map[string]any{"context": sc}), func(raw json.RawMessage, _ *docsync.Text, _ int32) (*SignatureHelp, error) {
 		var h SignatureHelp
 		if err := json.Unmarshal(raw, &h); err != nil {
 			return nil, err
@@ -211,7 +219,7 @@ func (d *Document) locations(method string, ok bool, what string, params func(fu
 	if !ok {
 		return unsupported[[]Location](d, what)
 	}
-	return request(d, method, params, func(raw json.RawMessage, t *docsync.Text) ([]Location, error) {
+	return request(d, method, params, func(raw json.RawMessage, t *docsync.Text, _ int32) ([]Location, error) {
 		var list []json.RawMessage
 		if raw[0] == '[' {
 			if err := json.Unmarshal(raw, &list); err != nil {

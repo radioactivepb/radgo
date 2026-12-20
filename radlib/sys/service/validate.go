@@ -310,8 +310,10 @@ func checkListen(f string, l Listen) error {
 }
 
 // systemdReserved are [Service] keys the unit writer sets itself, or that
-// would run, mount or load something the System-scope checks do not
-// cover (keys starting with "Exec" are refused as well).
+// would change which program runs or what it starts with: another root,
+// images or paths mounted over the program, an environment file, input
+// from a file (keys starting with "Exec" are refused as well). Lines are
+// trusted configuration otherwise; this list is not a sandbox.
 var systemdReserved = map[string]bool{
 	"Type": true, "Restart": true, "RestartSec": true, "User": true,
 	"Group": true, "WorkingDirectory": true, "Environment": true,
@@ -331,6 +333,9 @@ var systemdFileValue = map[string]bool{"StandardOutput": true, "StandardError": 
 func checkSystemdLine(f, l string) error {
 	if err := checkText(f, l, maxWord); err != nil {
 		return err
+	}
+	if strings.HasSuffix(l, `\`) {
+		return cfgErr(f, "ends in a backslash (a line continuation)")
 	}
 	k, _, ok := strings.Cut(l, "=")
 	if !ok {

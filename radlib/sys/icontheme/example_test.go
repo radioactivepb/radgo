@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/icontheme"
+	"git.radon.win/radon/radgo/radlib/sys/icontheme"
 )
 
 // Find an icon in the user's theme, for a 32-pixel button on a

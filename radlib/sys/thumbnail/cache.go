@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 // readThumb reads and checks the thumbnail at p against src and the

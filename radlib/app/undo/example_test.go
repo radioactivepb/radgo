@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/app/undo"
+	"git.radon.win/radon/radgo/radlib/app/undo"
 )
 
 // doc is a tiny document: a list of names.

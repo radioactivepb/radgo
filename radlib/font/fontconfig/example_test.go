@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/font/fontconfig"
+	"git.radon.win/radon/radgo/radlib/font/fontconfig"
 )
 
 // Find what "sans-serif" means for Japanese text, and how to render it,

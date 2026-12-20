@@ -24,13 +24,17 @@ import (
 // Make one with NewDatePicker; the zero DatePicker is not usable.
 type DatePicker struct {
 	Button
-	// OnChange is called with the day the user picks.
+	// OnChange is called with the day the user picks in the calendar.
+	// SetSelected does not call it.
 	OnChange func(day time.Time)
 	// DateStyle is how the date is written: "short", "medium" (the
 	// default), "long" or "full", as in Intl.DateTimeFormat.
 	DateStyle string
-	// Placeholder is shown while no date is chosen.
+	// Placeholder is shown while no date is chosen. NewDatePicker sets
+	// it to the Root's Strings.PickADate ("Pick a date" in English),
+	// and SetStrings changes it while the app has not.
 	Placeholder string
+	defPH       string // the placeholder last taken from Strings
 
 	cal   *Calendar
 	close func()
@@ -42,12 +46,15 @@ type DatePicker struct {
 	wideW float64
 	wideF *text.Face
 	wideK string
+
+	bound bindSlot[time.Time] // BindSelected
 }
 
 // NewDatePicker returns a picker showing sel; a zero sel shows the
 // placeholder until a date is picked.
 func NewDatePicker(sel time.Time, onChange func(day time.Time)) *DatePicker {
-	d := &DatePicker{OnChange: onChange, Placeholder: "Pick a date"}
+	d := &DatePicker{OnChange: onChange, Placeholder: englishStrings.PickADate}
+	d.defPH = d.Placeholder
 	d.cal = NewCalendar(sel, nil)
 	d.cal.OnChange = d.picked
 	d.SetFocusable(true)
@@ -65,6 +72,22 @@ func (d *DatePicker) Selected() time.Time { return d.cal.Selected() }
 func (d *DatePicker) SetSelected(day time.Time) {
 	d.cal.SetSelected(day)
 	d.Relayout()
+}
+
+// BindSelected keeps the chosen day and v in step until unbind, as
+// Calendar.BindSelected does: the picker shows v's day now and whenever
+// it changes (the zero time shows the placeholder), and the user's
+// picks set v before OnChange is called. Make v with
+// NewValueFunc(day, time.Time.Equal). Binding again (or
+// BindSelected(nil)) ends the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (d *DatePicker) BindSelected(v *Value[time.Time]) (unbind func()) {
+	return d.bound.bind(v, func(day time.Time) {
+		if !day.Equal(d.cal.sel) {
+			d.SetSelected(day)
+		}
+	})
 }
 
 // Open shows the calendar, at the chosen day's month.
@@ -90,9 +113,11 @@ func (d *DatePicker) picked(day time.Time) {
 		d.close()
 	}
 	d.Relayout()
-	if d.OnChange != nil {
-		d.OnChange(day)
-	}
+	d.bound.report(day, d.Selected, func(day time.Time) {
+		if d.OnChange != nil {
+			d.OnChange(day)
+		}
+	})
 }
 
 // Text returns the text the picker shows: the formatted date, or the
@@ -115,6 +140,16 @@ func (d *DatePicker) Text() string {
 		return d.Placeholder
 	}
 	return d.fmtr.Format(time.Date(sel.Year(), sel.Month(), sel.Day(), 12, 0, 0, 0, time.UTC))
+}
+
+// stringsChanged takes the placeholder from the Root's Strings unless
+// the app set its own.
+func (d *DatePicker) stringsChanged() {
+	if d.defPH != "" && d.Placeholder == d.defPH {
+		d.Placeholder = stringsOf(d).PickADate
+		d.defPH = d.Placeholder
+		d.Invalidate()
+	}
 }
 
 // ThemeChanged drops the cached formatter, as the locale may change.

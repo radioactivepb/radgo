@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // linkifyShow renders the links of s as "text=url" joined by " | ".

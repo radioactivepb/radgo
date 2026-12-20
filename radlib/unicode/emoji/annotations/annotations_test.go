@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 )
 
 func TestAnnotationsLoadEveryLocale(t *testing.T) {

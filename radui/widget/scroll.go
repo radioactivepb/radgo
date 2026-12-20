@@ -76,10 +76,11 @@ func (s *scrollState) barStrips(b gfx.Rect) (strips []gfx.Rect) {
 const barThin, barWide, barGap = 4.0, 8.0, 2.0
 
 // scale is the device pixels per logical pixel offsets are aligned to:
-// the root's host scale, or 1 before the owner is in a tree.
+// the root's (its host's scale times the UI scale), or 1 before the
+// owner is in a tree.
 func (s *scrollState) scale() float64 {
 	if r := s.owner.root; r != nil {
-		if v := r.host.Scale(); v > 0 {
+		if v := r.scale(); v > 0 {
 			return v
 		}
 	}
@@ -184,7 +185,7 @@ func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
 	}
 	s.target = t
 	r := s.owner.root
-	if !smooth || r == nil {
+	if !smooth || r == nil || r.ReducedMotion() {
 		if s.stopAnim != nil {
 			s.stopAnim()
 			s.stopAnim = nil

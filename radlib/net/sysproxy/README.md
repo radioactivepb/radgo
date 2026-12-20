@@ -3,7 +3,7 @@
 # sysproxy
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/sysproxy"
+import "git.radon.win/radon/radgo/radlib/net/sysproxy"
 ```
 
 Package sysproxy picks the proxy for an HTTP request from the desktop's own proxy settings, for [net/http.Transport.Proxy](<https://pkg.go.dev/net/http/#Transport.Proxy>). The standard library reads only the HTTP\_PROXY variables, which programs started from a desktop menu usually do not get, so their requests fail behind an office proxy that the browser goes through.
@@ -45,7 +45,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/net/sysproxy"
+	"git.radon.win/radon/radgo/radlib/net/sysproxy"
 )
 
 func main() {
@@ -160,7 +160,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/sysproxy"
+	"git.radon.win/radon/radgo/radlib/net/sysproxy"
 )
 
 func main() {

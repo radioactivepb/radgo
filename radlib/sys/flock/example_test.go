@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/flock"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
 
 // Wait up to five seconds for another process to finish with the data

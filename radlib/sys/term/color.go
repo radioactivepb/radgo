@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/terminfo"
+	"git.radon.win/radon/radgo/radlib/encoding/terminfo"
 )
 
 // ColorLevel is how many colours a terminal shows, from none to 24-bit.

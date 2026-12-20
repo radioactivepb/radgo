@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
-	"git.radon.win/radon/radlib-go/v2/storage/kv/table"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv/table"
 )
 
 type Episode struct {

@@ -3,7 +3,7 @@
 # launcher
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/launcher"
+import "git.radon.win/radon/radgo/radlib/sys/launcher"
 ```
 
 Package launcher shows a count, a progress bar and an urgent flag on the application's own icon in the dock, task bar or launcher: the unread count of a mail or chat program, or the progress of a download or a long export.
@@ -106,7 +106,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/launcher"
+	"git.radon.win/radon/radgo/radlib/sys/launcher"
 )
 
 func main() {
@@ -168,7 +168,7 @@ package main
 import (
 	"context"
 
-	"git.radon.win/radon/radlib-go/v2/sys/launcher"
+	"git.radon.win/radon/radgo/radlib/sys/launcher"
 )
 
 func main() {

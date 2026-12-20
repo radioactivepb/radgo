@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Default limits, used when the matching Options field is zero.

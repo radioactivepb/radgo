@@ -3,7 +3,7 @@
 # annotations
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/unicode/emoji/annotations"
+import "git.radon.win/radon/radgo/radlib/unicode/emoji/annotations"
 ```
 
 Package annotations holds CLDR's emoji names and search keywords for every CLDR locale that has them (about 160), for git.radon.win/radon/radlib\-go/v2/unicode/emoji. English is built into the emoji package; import this package only when other languages are needed, as it adds about 7 MB of compressed data to a program. A locale is decompressed the first time it is loaded (a few hundred KB of memory each) and kept.
@@ -59,8 +59,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji/annotations"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji/annotations"
 )
 
 func main() {

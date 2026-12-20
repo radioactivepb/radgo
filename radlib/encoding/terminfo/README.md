@@ -210,7 +210,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/terminfo"
+	"git.radon.win/radon/radgo/radlib/encoding/terminfo"
 )
 
 func main() {

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/socks"
 )
 
 // fwdServer is an SSH server for the forwarding tests, on top of

@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // fakeShell records what the Windows backend asks of the shell.

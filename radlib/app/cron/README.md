@@ -3,7 +3,7 @@
 # cron
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/app/cron"
+import "git.radon.win/radon/radgo/radlib/app/cron"
 ```
 
 Package cron parses cron schedules and runs jobs on them: the background work of services and desktop apps, such as nightly backups, hourly syncs, cleanups, reminders and scheduled downloads.
@@ -375,7 +375,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/app/cron"
+	"git.radon.win/radon/radgo/radlib/app/cron"
 	_ "time/tzdata"
 )
 
@@ -442,7 +442,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/app/cron"
+	"git.radon.win/radon/radgo/radlib/app/cron"
 	_ "time/tzdata"
 )
 
@@ -527,7 +527,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/app/cron"
+	"git.radon.win/radon/radgo/radlib/app/cron"
 	_ "time/tzdata"
 )
 

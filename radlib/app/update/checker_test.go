@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
 )
 
 // checkerClock is a settable clock for Checker tests.

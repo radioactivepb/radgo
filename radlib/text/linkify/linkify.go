@@ -3,8 +3,8 @@ package linkify
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/internal/autolink"
-	"git.radon.win/radon/radlib-go/v2/net/psl"
+	"git.radon.win/radon/radgo/radlib/internal/autolink"
+	"git.radon.win/radon/radgo/radlib/net/psl"
 )
 
 // Kind says what a Link was found as.

@@ -3,7 +3,7 @@
 # jsonrpc
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/jsonrpc"
+import "git.radon.win/radon/radgo/radlib/net/jsonrpc"
 ```
 
 Package jsonrpc implements JSON\-RPC 2.0 (https://www.jsonrpc.org/specification) over any byte stream: a pipe to a child process, a Unix socket, a TCP connection or a net.Conn from a plugin host.
@@ -58,7 +58,7 @@ import (
 	"fmt"
 	"net"
 
-	"git.radon.win/radon/radlib-go/v2/net/jsonrpc"
+	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 )
 
 func main() {
@@ -255,7 +255,7 @@ import (
 	"fmt"
 	"net"
 
-	"git.radon.win/radon/radlib-go/v2/net/jsonrpc"
+	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 )
 
 func main() {

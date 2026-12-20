@@ -3,7 +3,7 @@
 # thumbnail
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/thumbnail"
+import "git.radon.win/radon/radgo/radlib/sys/thumbnail"
 ```
 
 Package thumbnail reads and writes the shared desktop thumbnail cache of the freedesktop.org Thumbnail Managing Standard, so a file manager, a photo viewer and a notes app reuse each other's thumbnails instead of making their own, and makes thumbnails of images.
@@ -161,7 +161,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/thumbnail"
+	"git.radon.win/radon/radgo/radlib/sys/thumbnail"
 )
 
 func main() {
@@ -294,7 +294,7 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/thumbnail"
+	"git.radon.win/radon/radgo/radlib/sys/thumbnail"
 )
 
 func main() {
@@ -371,7 +371,7 @@ import (
 	"errors"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/thumbnail"
+	"git.radon.win/radon/radgo/radlib/sys/thumbnail"
 )
 
 func main() {

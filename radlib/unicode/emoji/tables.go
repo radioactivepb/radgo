@@ -2,7 +2,7 @@
 
 package emoji
 
-import "git.radon.win/radon/radlib-go/v2/internal/rtable"
+import "git.radon.win/radon/radgo/radlib/internal/rtable"
 
 // UnicodeVersion is the Unicode (and emoji) version the data was built from.
 const UnicodeVersion = "18.0.0"

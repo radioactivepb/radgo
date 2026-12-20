@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
 // budget535Table is a Go line of about n bytes, a table of numbers that

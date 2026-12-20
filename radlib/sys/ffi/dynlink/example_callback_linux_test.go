@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink" // gives sys/ffi a loader
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	_ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink" // gives sys/ffi a loader
 )
 
 // Sort with libc's qsort and a comparator written in Go. The comparator

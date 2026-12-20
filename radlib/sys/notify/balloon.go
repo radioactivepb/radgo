@@ -8,7 +8,7 @@ package notify
 import (
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // balloonCallback is the message the icon's events arrive as.

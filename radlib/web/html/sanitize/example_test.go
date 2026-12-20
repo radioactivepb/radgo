@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
-	"git.radon.win/radon/radlib-go/v2/web/html/sanitize"
+	"git.radon.win/radon/radgo/radlib/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html/sanitize"
 )
 
 func Example() {

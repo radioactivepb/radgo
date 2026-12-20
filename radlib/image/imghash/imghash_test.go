@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/image/colorspace"
+	"git.radon.win/radon/radgo/radlib/image/colorspace"
 )
 
 func imghashLoad(t testing.TB, name string) image.Image {

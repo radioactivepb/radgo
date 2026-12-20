@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // vorbisComments parses a Vorbis comment block (vendor string, count,

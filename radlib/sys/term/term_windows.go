@@ -8,8 +8,8 @@ import (
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 var (

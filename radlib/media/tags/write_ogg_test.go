@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 // tagsWriteOggPage is a page as read, for comparing streams.

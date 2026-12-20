@@ -3,7 +3,7 @@
 # bcrypt
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/crypto/bcrypt"
+import "git.radon.win/radon/radgo/radlib/crypto/bcrypt"
 ```
 
 Package bcrypt implements the bcrypt password hash of Provos and Mazieres ("A Future\-Adaptable Password Scheme", USENIX 1999), as in OpenBSD.
@@ -53,7 +53,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/bcrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/bcrypt"
 )
 
 func main() {
@@ -172,7 +172,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/bcrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/bcrypt"
 )
 
 func main() {
@@ -213,7 +213,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/bcrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/bcrypt"
 )
 
 func main() {
@@ -255,7 +255,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/bcrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/bcrypt"
 )
 
 func main() {
@@ -293,7 +293,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/bcrypt"
+	"git.radon.win/radon/radgo/radlib/crypto/bcrypt"
 )
 
 func main() {

@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 // macDesktop reads the system proxy settings through CFNetwork on every

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // sanitizeCheck asserts the safety invariants of an output string under

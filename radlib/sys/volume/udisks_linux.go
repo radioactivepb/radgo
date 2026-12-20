@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // UDisks2 names (https://storaged.org/doc/udisks2-api/latest/).

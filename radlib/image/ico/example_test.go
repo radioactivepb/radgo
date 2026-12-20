@@ -6,7 +6,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/ico"
+	"git.radon.win/radon/radgo/radlib/image/ico"
 )
 
 func icon(n int) image.Image {

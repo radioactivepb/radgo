@@ -17,11 +17,25 @@ type Renderer struct {
 	// least recently drawn glyphs are evicted first.
 	Budget int
 
+	// NoGamma turns off gamma-correct coverage: glyph masks are blended
+	// as rasterized, linearly in sRGB values, as radui 2.0 drew them. By
+	// default the coverage of text drawn in one colour is adjusted for
+	// the colour's luminance so that light text on dark and dark text on
+	// light have the same stem weight (see "Text rendering" in the
+	// package documentation).
+	NoGamma bool
+	// NoStemDarkening turns off stem darkening, the slight emboldening
+	// of text under 18 device pixels per em that keeps thin stems from
+	// looking grey. It is already off on macOS.
+	NoStemDarkening bool
+
 	cache map[glyphKey]*list.Element
 	lru   list.List // front is most recent; values are *cacheEntry
 	bytes int
 	out   sfnt.Outline
 	path  gfx.Path
+	pts   []sfnt.Point // embolden scratch
+	idx   [][2]int
 }
 
 type glyphKey struct {
@@ -30,7 +44,12 @@ type glyphKey struct {
 	size uint32 // device em size in 1/64 px
 	sub  uint8  // horizontal subpixel offset in quarter pixels
 	fg   uint32 // text colour, for colour glyphs that use it
+	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
+	// none), bit 4 stem darkening.
+	adj uint8
 }
+
+const adjDarken = 1 << 4
 
 type cacheEntry struct {
 	key  glyphKey
@@ -94,9 +113,16 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 	}
 	m := c.Transform()
 	scale := m.A
-	fg, _ := paint.(gfx.Color)
+	fg, solid := paint.(gfx.Color)
 	if fg == (gfx.Color{}) {
 		fg = gfx.RGB(0, 0, 0)
+	}
+	var adj uint8
+	if !r.NoGamma {
+		adj = gammaLevel(fg, solid)
+	}
+	if solid && !r.NoStemDarkening && stemDarkenDefault {
+		adj |= adjDarken
 	}
 	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.
@@ -128,7 +154,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			px = math.Floor(qx + 0.5)
 		}
 		if g.Font.isColorGlyph(g.ID) {
-			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24}
+			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj}
 			e := r.entry(k, fg)
 			switch {
 			case e.col == nil:
@@ -150,7 +176,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			}
 			continue
 		}
-		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0}, fg).mask
+		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0, adj}, fg).mask
 		if mask != nil {
 			c.DrawMask(mask, int(px), int(py), paint)
 		}
@@ -183,14 +209,10 @@ func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 		}
 		ent.col = col
 		if col.plain { // over the colour budget: the outline's mask
-			scale := float64(k.size) / 64 / k.font.upem
-			r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
-			ent.mask = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+			ent.mask = r.glyphMask(k)
 		}
 	} else {
-		scale := float64(k.size) / 64 / k.font.upem
-		r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
-		ent.mask = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+		ent.mask = r.glyphMask(k)
 	}
 	r.cache[k] = r.lru.PushFront(ent)
 	r.bytes += entrySize(ent)
@@ -206,6 +228,21 @@ func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 		r.bytes -= entrySize(oe)
 	}
 	return ent
+}
+
+// glyphMask rasterizes the outline of k's glyph, with k's coverage
+// adjustments.
+func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
+	ppem := float64(k.size) / 64
+	scale := ppem / k.font.upem
+	var bold float64
+	if k.adj&adjDarken != 0 {
+		bold = darkenAmount(k.font, ppem) / scale // font units
+	}
+	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold)
+	m := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+	applyGamma(m, k.adj&0xF)
+	return m
 }
 
 func entrySize(e *cacheEntry) int {
@@ -225,10 +262,19 @@ func (r *Renderer) CacheSize() (glyphs, bytes int) { return r.lru.Len(), r.bytes
 // buildPath loads a glyph outline into r.path, scaled to pixels with y
 // down and offset by (dx, dy).
 func (r *Renderer) buildPath(f *Font, id sfnt.GlyphID, scale, dx, dy float64) {
+	r.buildPathBold(f, id, scale, dx, dy, 0)
+}
+
+// buildPathBold is buildPath with the outline first grown by bold font
+// units (embolden).
+func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold float64) {
 	r.path.Reset()
 	r.out.Segments = r.out.Segments[:0]
 	if f.sf.LoadGlyph(id, &r.out) != nil {
 		return
+	}
+	if bold > 0 {
+		embolden(r.out.Segments, bold, &r.pts, &r.idx)
 	}
 	pt := func(p sfnt.Point) (float64, float64) {
 		return float64(p.X)*scale + dx, -float64(p.Y)*scale + dy

@@ -470,7 +470,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 func main() {

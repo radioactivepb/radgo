@@ -65,7 +65,9 @@ type Base struct {
 	// not (an icon button, say).
 	Label string
 	// ContextMenu, if set, returns the items of a menu shown on a right
-	// click that the widget (or a descendant) did not handle.
+	// click that the widget (or a descendant) did not handle, and on the
+	// Menu key or Shift+F10 while it (or a descendant) has the focus and
+	// no widget took the key.
 	ContextMenu func() []*MenuItem
 
 	self   Widget
@@ -88,14 +90,26 @@ type Base struct {
 
 	dir Direction // DirInherit: the parent's
 
+	// fade and shift are a transition's (anim.go): the widget and its
+	// subtree are painted at opacity 1-fade (nothing at 1), moved by
+	// shift. Hit testing does not see them.
+	fade  float64
+	shift gfx.Point
+
 	aid uint32 // accessibility id, from the root
 	// formLabel is the text Form put beside the widget, which names it
 	// when Label does not.
 	formLabel string
+	// formDesc is the text a SettingsRow put under the widget's label,
+	// which describes it when nothing else does.
+	formDesc string
 	// acc is what the last accessibility build made for the widget;
 	// accDirty says the widget or a descendant changed since.
 	acc      *accCache
 	accDirty bool
+	// accBusy and accInvalid are the a11y.Busy and a11y.Invalid states
+	// set by SetAccessBusy and SetAccessInvalid.
+	accBusy, accInvalid bool
 
 	// measure cache
 	mcOK bool
@@ -403,6 +417,9 @@ func attach(w Widget, r *Root) {
 	if h, ok := w.(attachHooker); ok {
 		h.attachHook()
 	}
+	if c, ok := w.(stringsChanger); ok {
+		c.stringsChanged()
+	}
 }
 
 // attachHooker is Attacher for exported widgets that act on joining a
@@ -420,6 +437,16 @@ func detach(w Widget, r *Root) {
 	r.forget(w)
 	b.root = nil
 	b.hovered, b.pressed, b.focused = false, false, false
+	if h, ok := w.(detachHooker); ok {
+		h.detachHook()
+	}
+}
+
+// detachHooker is implemented by widgets that act when they leave a
+// Root's tree (AsyncImage cancels its load). detachHook runs after the
+// widget's descendants are detached.
+type detachHooker interface {
+	detachHook()
 }
 
 // Hidden reports whether the widget is hidden.
@@ -522,6 +549,7 @@ func (b *Base) Invalidate() {
 		return
 	}
 	r := b.WindowRect()
+	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
 	if overflows(b.self) {
 		r = r.Inset(-overflowMargin)
 	}

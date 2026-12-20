@@ -31,6 +31,10 @@ text.NewRenderer().DrawLayout(s, l, 10, 10, gfx.RGB(0, 0, 0))
 
 Colour fonts (emoji) draw through the Renderer like any text. An app that places glyphs itself, such as a terminal drawing its own cells, paints one colour glyph with Font.DrawColorGlyph: COLR versions 0 and 1 as vector paint, sbix and CBDT bitmaps scaled from the nearest strike, at any size and position through the canvas transform. Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds gives the box to fit into a cell. A colour glyph is painted on a surface of its own size and has a fixed work budget, so a hostile font cannot stall or exhaust memory on any canvas. A glyph over budget (a very large and complex real one can be) is not painted: DrawColorGlyph reports it and the Renderer fills its outline.
 
+### Text rendering
+
+The Renderer draws text in one colour with gamma\-correct coverage: each glyph mask is adjusted for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Below 18 device pixels per em it also darkens stems, emboldening each glyph by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more), as native text on Linux and Windows does; macOS text needs none, so it is off there. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch them off. Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without either. Both depend only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
+
 ### Units and concurrency
 
 Face sizes and every measurement (advances, metrics, layout positions) are in logical pixels; the Renderer turns them into device pixels with the canvas transform, so the same layout draws sharp at any HiDPI scale.
@@ -95,6 +99,7 @@ func main() {
   - [func (f \*Font) DrawColorGlyph(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color) bool](<#Font.DrawColorGlyph>)
   - [func (f \*Font) Family() string](<#Font.Family>)
   - [func (f \*Font) Has(r rune) bool](<#Font.Has>)
+  - [func (f \*Font) Instance(axes map[string]float64) \*Font](<#Font.Instance>)
   - [func (f \*Font) IsColor() bool](<#Font.IsColor>)
   - [func (f \*Font) IsColorGlyph(id sfnt.GlyphID) bool](<#Font.IsColorGlyph>)
   - [func (f \*Font) Sfnt() \*sfnt.Font](<#Font.Sfnt>)
@@ -358,7 +363,7 @@ ParseCollection parses font i of a collection (.ttc/.otc). A plain font file is 
 func SystemFonts(weight int) ([]*Font, error)
 ```
 
-SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage, ready for NewFace. A variable font with CFF2 outlines (such as Noto Sans CJK as Fedora installs it) is drawn at weight; other variable fonts draw their default instance. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
+SystemFonts loads the platform's default sans\-serif UI font closest to weight (400 regular, 700 bold), followed by installed fallback fonts with wide coverage, ready for NewFace. A variable font with a weight axis (such as Cantarell, or Noto Sans CJK as Fedora installs it) is drawn at weight, clamped to the axis. It scans the font directories on every call, so call it once and keep the result. It returns an error when no fonts are installed or none can be parsed.
 
 <a name="Font.ColorGlyphBounds"></a>
 ### func (\*Font) ColorGlyphBounds
@@ -452,6 +457,65 @@ func (f *Font) Has(r rune) bool
 ```
 
 Has reports whether the font maps r to a glyph.
+
+<a name="Font.Instance"></a>
+### func (\*Font) Instance
+
+```go
+func (f *Font) Instance(axes map[string]float64) *Font
+```
+
+Instance returns f drawn at other variation axis values, keyed by axis tag in the axis's design units, such as \{"wght": 700\} or \{"wght": 300, "wdth": 87.5\}. As in sfnt.Font.Instance, values are clamped to their axis's range, NaN values and tags the font has no axis for are ignored, and axes not given take their defaults (not f's values, when f is itself an instance). Sfnt().Axes lists the axes, and Sfnt().NamedInstances the font's named styles with their values.
+
+Calls whose values give the same normalized coordinates return the same \*Font, so the Renderer, whose glyph cache is keyed by Font, rasterizes each glyph once per instance. The default instance is the Font the instances were made from, and a font that is not variable returns f. Outlines (gvar, CFF2), advances (HVAR or gvar phantom points), metrics (MVAR), shaping (GSUB and GPOS variations, through radlib's font/shape) and colour glyphs (COLR, through font/color) vary with the instance. Instance is safe for concurrent use.
+
+The default instance keeps the 64 most recently used instances. An app that animates an axis should step it through a few dozen values (round them) rather than a new value every frame, so that instances and their glyphs are reused instead of made and rasterized afresh.
+
+<details><summary>Example</summary>
+<p>
+
+Draw a variable font at other axis values: a light condensed heading and bold body text from one font file.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
+)
+
+func main() {
+	font, err := text.Open("testdata/notosansmono-vf-subset.ttf", 0) // wght 100-900, wdth 62.5-100
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, a := range font.Sfnt().Axes() {
+		fmt.Printf("%s %v-%v\n", a.Tag, a.Min, a.Max)
+	}
+	narrow := font.Instance(map[string]float64{"wght": 300, "wdth": 75})
+	bold := font.Instance(map[string]float64{"wght": 700})
+	fmt.Println(bold == font.Instance(map[string]float64{"wght": 700})) // one Font per instance
+
+	s := gfx.NewSurface(200, 60)
+	r := text.NewRenderer()
+	r.DrawString(s, text.NewFace(20, narrow), "Wag", 4, 24, gfx.RGB(0, 0, 0))
+	r.DrawString(s, text.NewFace(14, bold), "Wag", 4, 50, gfx.RGB(0, 0, 0))
+}
+```
+
+#### Output
+
+```
+wght 100-900
+wdth 62.5-100
+true
+```
+
+</p>
+</details>
 
 <a name="Font.IsColor"></a>
 ### func (\*Font) IsColor
@@ -682,9 +746,52 @@ type Renderer struct {
     // Budget caps the bytes of cached glyph masks (default 4 MiB). The
     // least recently drawn glyphs are evicted first.
     Budget int
+
+    // NoGamma turns off gamma-correct coverage: glyph masks are blended
+    // as rasterized, linearly in sRGB values, as radui 2.0 drew them. By
+    // default the coverage of text drawn in one colour is adjusted for
+    // the colour's luminance so that light text on dark and dark text on
+    // light have the same stem weight (see "Text rendering" in the
+    // package documentation).
+    NoGamma bool
+    // NoStemDarkening turns off stem darkening, the slight emboldening
+    // of text under 18 device pixels per em that keeps thin stems from
+    // looking grey. It is already off on macOS.
+    NoStemDarkening bool
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (No Gamma)</summary>
+<p>
+
+Draw text with exactly the pixels of plain sRGB blending, without the gamma\-correct coverage and stem darkening the Renderer applies by default (for an app comparing against stored screenshots, say).
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
+)
+
+func main() {
+	fonts, err := text.ScanFonts().UI(400)
+	if err != nil {
+		log.Fatal(err)
+	}
+	r := text.NewRenderer()
+	r.NoGamma, r.NoStemDarkening = true, true
+	s := gfx.NewSurface(200, 30)
+	s.Clear(gfx.RGB(30, 30, 30))
+	r.DrawString(s, text.NewFace(13, fonts...), "Light on dark", 6, 20, gfx.RGB(230, 230, 230))
+}
+```
+
+</p>
+</details>
 
 <a name="NewRenderer"></a>
 ### func NewRenderer

@@ -3,7 +3,7 @@
 # ico
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/ico"
+import "git.radon.win/radon/radgo/radlib/image/ico"
 ```
 
 Package ico decodes and encodes Windows icon (ICO) and cursor (CUR) files: the directory, entries stored as BMP (DIB with AND mask) or PNG, cursor hot spots, and the choice of entry for a size and device pixel ratio.
@@ -56,7 +56,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/ico"
+	"git.radon.win/radon/radgo/radlib/image/ico"
 )
 
 func icon(n int) image.Image {
@@ -179,7 +179,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/ico"
+	"git.radon.win/radon/radgo/radlib/image/ico"
 )
 
 func icon(n int) image.Image {
@@ -248,7 +248,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/ico"
+	"git.radon.win/radon/radgo/radlib/image/ico"
 )
 
 func main() {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/sysinfo"
+	"git.radon.win/radon/radgo/radlib/sys/sysinfo"
 )
 
 // An About dialog or crash report header.

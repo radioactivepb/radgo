@@ -127,11 +127,11 @@ import (
 	"syscall"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
-	"git.radon.win/radon/radlib-go/v2/sys/flock"
-	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
+	"git.radon.win/radon/radgo/radlib/sys/fswatch"
 )
 
 // DefaultFile is the name of the settings file in the application's

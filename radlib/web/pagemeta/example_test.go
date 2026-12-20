@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/pagemeta"
+	"git.radon.win/radon/radgo/radlib/web/pagemeta"
 )
 
 func ExampleParse() {

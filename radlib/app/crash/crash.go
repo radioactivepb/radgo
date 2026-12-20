@@ -87,7 +87,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 // Defaults for Options fields left zero.

@@ -16,8 +16,8 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/app/pack"
-	"git.radon.win/radon/radlib-go/v2/image/ico"
+	"git.radon.win/radon/radgo/radlib/app/pack"
+	"git.radon.win/radon/radgo/radlib/image/ico"
 )
 
 // winresKey names a resource by type and ID.

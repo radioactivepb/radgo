@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // Limits used when an Options field is zero.

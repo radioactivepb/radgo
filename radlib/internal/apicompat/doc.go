@@ -40,7 +40,7 @@
 // whole tree (a module with its go.mod at the top of the ref) into folder
 // dir of a temporary module whose path is the new tree's module path.
 // Each folder's own module path is then mapped to <module>/dir, for its
-// packages and for imports of them: git.radon.win/radon/radlib-go/v2/web/sri
+// packages and for imports of them: git.radon.win/radon/radgo/radlib/web/sri
 // is compared as git.radon.win/radon/radgo/radlib/web/sri, so the module
 // move is not reported, and a radlib type in a radui signature is the same
 // type on both sides. -oldpath old=new adds a mapping of its own (also

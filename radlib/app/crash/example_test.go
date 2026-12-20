@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/crash"
+	"git.radon.win/radon/radgo/radlib/app/crash"
 )
 
 // Start crash capture at the top of main, then offer earlier crash

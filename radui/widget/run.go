@@ -19,7 +19,9 @@ import (
 // Run must be called on the goroutine that made the app (see Threading
 // in the package doc) and returns when the app stops: nil once the last
 // window is closed, the app's error (window.App.Err) when it failed, or
-// the first error a Root's Frame returned.
+// the first error a Root's Frame returned. Before it returns, it
+// cancels every running task of the roots (Root.Go); their OnDone is
+// not called unless the roots' loop runs again.
 //
 // Run is RunWith(context.Background(), app, nil, roots...). An app that
 // needs its own loop can do the same with Root.Step, Root.Deadline and
@@ -58,7 +60,8 @@ type RunOptions struct {
 // app's queue then, and Root.Step ignores it. An Access RunWith started
 // itself is closed, and its opening stopped, before it returns. Calling
 // RunWith again on the same roots (after a cancelled run) is allowed:
-// roots are added to the Access idempotently.
+// roots are added to the Access idempotently, and tasks started after
+// the first run ended run normally.
 //
 // Call it on the goroutine that made the app. The loop is Root.Step for
 // every event, routed to the Root of the event's window (popups to
@@ -77,11 +80,22 @@ type loopApp interface {
 	Err() error
 }
 
+// runLoop is RunWith on loopApp.
 func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) error {
+	return runSet(ctx, app, opt, newRootSet(roots))
+}
+
+// runSet serves the roots of s until the app stops, ctx is done, a
+// frame fails or App.Quit is called. Roots that OpenWindow adds to s
+// while it runs join the loop from the next event or frame.
+func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error {
 	if opt == nil {
 		opt = &RunOptions{}
 	}
 	if err := ctx.Err(); err != nil {
+		for _, r := range s.roots {
+			r.cancelRunning()
+		}
 		return err
 	}
 	acc := opt.Access
@@ -91,50 +105,78 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 		acc = startAccess(ctx, app.Post, nil)
 		defer acc.Close()
 	}
-	byWin := map[*window.Window]*Root{}
-	for _, r := range roots {
-		if w, ok := r.host.(*window.Window); ok {
-			byWin[w] = r
-		}
-		if acc != nil {
+	s.acc = acc
+	defer func() { s.acc = nil }()
+	if acc != nil {
+		for _, r := range s.roots {
 			acc.Add(r)
 		}
 	}
 	stop := context.AfterFunc(ctx, func() { app.Post(wakeEvent{}) })
 	defer stop()
-	for app.Running() {
+	// However the loop ends, no task outlives it: their callbacks could
+	// never run, and their goroutines would leak. The roots of windows
+	// that closed were shed with their tasks cancelled (Step).
+	defer func() {
+		for _, r := range s.roots {
+			r.cancelRunning()
+		}
+	}()
+	for app.Running() && !s.quit {
 		timeout := time.Duration(-1)
-		for _, r := range roots {
+		for _, r := range s.roots {
 			if d := r.Deadline(); d >= 0 && (timeout < 0 || d < timeout) {
 				timeout = d
 			}
 		}
+		// A refusal from OnTick or Step (after the last turn's events)
+		// must not call off this turn's QuitEvent.
+		s.refused = false
 		for ev := range app.PollTimeout(timeout) {
+			if e, ok := ev.(retiredWake); ok {
+				e.r.frameClosed() // a closed window's root that s let go of
+				continue
+			}
+			switch e := ev.(type) {
+			case window.QuitEvent:
+				s.quitAsked = !s.refused // a refusal in this turn already called it off
+			case window.ReopenEvent:
+				if s.onReopen != nil {
+					s.onReopen(e)
+				}
+			}
 			w := ev.Target()
 			if w == nil {
 				// Settings and the app's own posted events concern
 				// every window.
-				for _, r := range roots {
+				for _, r := range s.roots {
 					r.Step(ev)
 				}
 				continue
 			}
-			if r := byWin[w.Toplevel()]; r != nil { // popups belong to their window's root
+			if r := s.byWin[w.Toplevel()]; r != nil { // popups belong to their window's root
+				if e, ok := ev.(window.FocusEvent); ok && e.Focused && e.Window == w {
+					s.active = r
+				}
 				r.Step(ev)
 			} else if _, ok := ev.(window.CloseEvent); ok && w.Parent() == nil {
 				w.Close() // a window no root owns
 			}
 		}
+		s.endIfQuitAsked()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if opt.OnTick != nil {
 			opt.OnTick()
 		}
-		for _, r := range roots {
+		for _, r := range s.roots {
 			if err := r.Step(nil); err != nil {
 				return err
 			}
+		}
+		if s.shed {
+			s.shedClosed()
 		}
 	}
 	return app.Err()
@@ -179,6 +221,9 @@ func runLoop(ctx context.Context, app loopApp, opt *RunOptions, roots []*Root) e
 func (r *Root) Step(ev window.Event) error {
 	if ev == nil {
 		if r.hostClosed() {
+			if !r.tasksOff {
+				r.cancelTasks() // closed some other way than closeHost
+			}
 			r.frameClosed()
 		} else if err := r.Frame(); err != nil {
 			return err
@@ -189,7 +234,7 @@ func (r *Root) Step(ev window.Event) error {
 		return nil
 	}
 	switch e := ev.(type) {
-	case wakeEvent, accessReady:
+	case wakeEvent, accessReady, retiredWake:
 		return nil // only wakes the loop; Step(nil) does the work
 	case accessRefresh:
 		if e.a == r.acc {
@@ -210,6 +255,8 @@ func (r *Root) Step(ev window.Event) error {
 		if _, isClose := ev.(window.CloseEvent); isClose && ok && t == w {
 			if r.OnClose == nil || r.OnClose() {
 				r.closeHost()
+			} else {
+				r.closeRefused()
 			}
 			return nil
 		}

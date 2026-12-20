@@ -8,7 +8,7 @@ import (
 	"hash/fnv"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // The Unity LauncherEntry API: a signal, sent by the application, that

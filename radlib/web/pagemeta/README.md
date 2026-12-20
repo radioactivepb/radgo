@@ -3,7 +3,7 @@
 # pagemeta
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/pagemeta"
+import "git.radon.win/radon/radgo/radlib/web/pagemeta"
 ```
 
 Package pagemeta reads the metadata in a web page's head that link previews, bookmarks and feed readers need: the title, description, canonical URL and site name, Open Graph and Twitter Card images and videos, oEmbed discovery links, the page's icons (with the best size picked for a given pixel size) and its feeds (RSS, Atom and JSON Feed autodiscovery).
@@ -258,7 +258,7 @@ import (
 	"net/http/httptest"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/pagemeta"
+	"git.radon.win/radon/radgo/radlib/web/pagemeta"
 )
 
 func main() {
@@ -320,7 +320,7 @@ import (
 	"net/url"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/pagemeta"
+	"git.radon.win/radon/radgo/radlib/web/pagemeta"
 )
 
 func main() {
@@ -377,7 +377,7 @@ import (
 	"net/url"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/pagemeta"
+	"git.radon.win/radon/radgo/radlib/web/pagemeta"
 )
 
 func main() {

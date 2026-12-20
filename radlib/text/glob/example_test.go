@@ -5,7 +5,7 @@ import (
 	"io/fs"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func ExampleCompile() {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // Sort with libSystem's qsort and a comparator written in Go. The

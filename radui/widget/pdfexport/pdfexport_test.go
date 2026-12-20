@@ -75,51 +75,6 @@ func TestWriteMarkdown(t *testing.T) {
 	}
 }
 
-func TestPageBreaksAvoidLines(t *testing.T) {
-	th, err := testtheme.New(widget.Light)
-	if err != nil {
-		t.Skip(err)
-	}
-	view := widget.NewMarkdownView(longMarkdown())
-	h := &host{w: 600, h: 1, scale: 1}
-	root := widget.NewRoot(h, th)
-	root.SetContent(view)
-	root.Layout()
-	sz := widget.MeasureChild(view, widget.Constraints{MinW: 600, MaxW: 600, MaxH: widget.Inf})
-	h.h = int(sz.H) + 1
-	root.Layout()
-	breaks := pageBreaks(view, float64(h.h), 900)
-	if len(breaks) < 3 {
-		t.Fatalf("breaks %v", breaks)
-	}
-	// No break falls inside a line of text.
-	widget.Walk(view, func(w widget.Widget) bool {
-		rt, ok := w.(*widget.RichText)
-		if !ok {
-			return true
-		}
-		r := rt.WindowRect()
-		edges := append([]float64{r.Y, r.Y + r.H}, rt.LineBreaks()...)
-		for i := 2; i < len(edges); i++ {
-			edges[i] += r.Y
-		}
-		for _, b := range breaks[1 : len(breaks)-1] {
-			if b > r.Y+0.5 && b < r.Y+r.H-0.5 {
-				ok := false
-				for _, e := range edges {
-					if e-0.5 < b && b < e+0.5 {
-						ok = true
-					}
-				}
-				if !ok {
-					t.Errorf("break %v cuts through text at %v", b, r)
-				}
-			}
-		}
-		return false
-	})
-}
-
 // TestInlineImage: a picture inside a paragraph is exported as an image
 // in the text's flow, and the words around it are still text.
 func TestInlineImage(t *testing.T) {

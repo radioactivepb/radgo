@@ -12,7 +12,7 @@ import (
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 func newCallback(t testing.TB, fn func(*ffi.CallbackArgs)) *ffi.Callback {

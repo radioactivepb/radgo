@@ -14,12 +14,18 @@ import (
 // moves to the next one. Make one with NewTabs.
 type Tabs struct {
 	Base
-	titles   []string
-	sel      int
-	OnChange func(index int) // the user switched to page index, if set
+	titles []string
+	sel    int
+	// OnChange, if set, is called with the page the user switches to
+	// (a click on its tab, keys, assistive technology). Select does not
+	// call it.
+	OnChange func(index int)
+	bound    bindSlot[int] // BindSelected
 	lays     []*text.Layout
 	tabX     []float64 // start edge of each tab, plus the end edge of the last, as laid out left to right
 	hoverTab int
+	fade     motion // the shown page fading in (Root.Transitions)
+	fading   Widget // the page fade is on
 }
 
 // NewTabs returns an empty tab view.
@@ -56,16 +62,42 @@ func (t *Tabs) Select(i int) {
 	}
 	t.children[t.sel].WidgetBase().SetHidden(true)
 	t.sel = i
-	t.children[i].WidgetBase().SetHidden(false)
+	pg := t.children[i].WidgetBase()
+	pg.SetHidden(false)
 	t.Invalidate()
+	// With Root.Transitions the page fades in.
+	t.fade.cancel()
+	if t.fading != nil {
+		t.fading.WidgetBase().setFade(0)
+	}
+	t.fading = t.children[i]
+	t.fade.run(&t.Base, transitionShort, EaseOut, func(v float64) {
+		pg.setFade(1 - v)
+		if v == 1 {
+			t.fading = nil
+		}
+	})
+}
+
+// BindSelected keeps the shown page and v in step until unbind: the
+// Tabs shows page v's value now and whenever it changes (as Select:
+// values outside the pages are ignored), and the user's switches set v
+// before OnChange is called. Binding again (or BindSelected(nil)) ends
+// the previous binding. See Bind.
+//
+// Experimental: see Value.
+func (t *Tabs) BindSelected(v *Value[int]) (unbind func()) {
+	return t.bound.bind(v, t.Select)
 }
 
 func (t *Tabs) change(i int) {
 	if i != t.sel && i >= 0 && i < len(t.children) {
 		t.Select(i)
-		if t.OnChange != nil {
-			t.OnChange(i)
-		}
+		t.bound.report(i, t.Selected, func(i int) {
+			if t.OnChange != nil {
+				t.OnChange(i)
+			}
+		})
 	}
 }
 

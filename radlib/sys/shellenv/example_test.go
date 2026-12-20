@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/shellenv"
+	"git.radon.win/radon/radgo/radlib/sys/shellenv"
 )
 
 // Find git where the user's terminal would, even when the program was

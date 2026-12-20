@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/uuid"
+	"git.radon.win/radon/radgo/radlib/encoding/uuid"
 )
 
 // Version 7 UUIDs sort in the order they were made, so they make good

@@ -3,7 +3,7 @@
 # imghash
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/imghash"
+import "git.radon.win/radon/radgo/radlib/image/imghash"
 ```
 
 Package imghash computes small fingerprints of images: perceptual hashes for finding near\-duplicates, BlurHash strings for compact placeholders, and dominant colours for palettes and accent colours.
@@ -152,7 +152,7 @@ import (
 	"image/color"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/image/imghash"
+	"git.radon.win/radon/radgo/radlib/image/imghash"
 )
 
 // scene draws a sky gradient, a sun and green hills.
@@ -253,7 +253,7 @@ import (
 	"image/color"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/image/imghash"
+	"git.radon.win/radon/radgo/radlib/image/imghash"
 )
 
 // scene draws a sky gradient, a sun and green hills.
@@ -344,7 +344,7 @@ import (
 	"image/color"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/image/imghash"
+	"git.radon.win/radon/radgo/radlib/image/imghash"
 )
 
 // scene draws a sky gradient, a sun and green hills.

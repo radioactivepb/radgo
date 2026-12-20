@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"git.radon.win/radon/radlib-go/v2/text/semver"
+	"git.radon.win/radon/radgo/radlib/text/semver"
 )
 
 // Example is the quick start of the package documentation.

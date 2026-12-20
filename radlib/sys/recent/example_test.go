@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/recent"
+	"git.radon.win/radon/radgo/radlib/sys/recent"
 )
 
 func ExampleAdd() {

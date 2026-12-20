@@ -3,7 +3,7 @@
 # emoji
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/unicode/emoji"
+import "git.radon.win/radon/radgo/radlib/unicode/emoji"
 ```
 
 Package emoji holds the Unicode emoji data an emoji picker, a search box or ":shortcode:" completion needs: every recommended (RGI) emoji in CLDR order with its group and subgroup, its skin tone variants, its CLDR short name and keywords for search, the gemoji shortcodes, and the UTS \#51 character properties.
@@ -235,7 +235,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 )
 
 func main() {
@@ -272,7 +272,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 )
 
 func main() {
@@ -385,7 +385,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 )
 
 func main() {
@@ -554,7 +554,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 )
 
 func main() {
@@ -603,7 +603,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/emoji"
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 )
 
 func main() {

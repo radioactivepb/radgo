@@ -32,6 +32,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -116,6 +117,12 @@ func isolatedEnv(dir string) map[string]string {
 		// running daemon through an address file under it
 		// (ibus/bus/<machine-id>-<host>-<display>).
 		"XDG_CONFIG_HOME": filepath.Join(dir, "config"),
+		// Data folders too, so no test (a DocumentController adding to
+		// the recent-files list, say) writes the user's own files, as
+		// radlib sys/recent's tests do.
+		"XDG_DATA_HOME": filepath.Join(dir, "data"),
+		"APPDATA":       filepath.Join(dir, "data"),
+		"LOCALAPPDATA":  filepath.Join(dir, "data"),
 	}
 	for _, k := range sessionUnset {
 		if os.Getenv(E2EEnv) != "" && displayVars[k] {
@@ -264,6 +271,9 @@ func escapeAddr(s string) string {
 //
 //	func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
 //
+// It also pins the locale to en_US (localeEnv), so tests that check
+// built-in text, dates or numbers do not depend on the developer's.
+//
 // Tests that need a bus still start their own with StartBus. A live test
 // against a real service takes its address from its own variable (for
 // example KEYRING_TEST_BUS), which IsolatedMain leaves alone.
@@ -279,7 +289,9 @@ func IsolatedRun(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "testutil:", err)
 		return 1
 	}
-	for k, v := range isolatedEnv(dir) {
+	env := isolatedEnv(dir)
+	maps.Copy(env, localeEnv)
+	for k, v := range env {
 		if v == "" {
 			os.Unsetenv(k)
 		} else {
@@ -301,4 +313,23 @@ func IsolatedRun(m *testing.M) int {
 		fmt.Fprintf(os.Stderr, "testutil: exiting with %d\n", code)
 	}
 	return code
+}
+
+// localeEnv is the fixed locale IsolatedMain sets, an empty value
+// meaning unset. A Root shows its built-in text, dates and numbers in
+// the environment's locale (#268), and the tests expect English (en_US)
+// whatever the developer's own locale is. A test that needs another
+// sets the variables itself (t.Setenv) or calls Root.SetLocale.
+// IsolateSession leaves the locale alone, so such a test may call it
+// after setting them.
+var localeEnv = map[string]string{
+	"LANG":        "en_US.UTF-8",
+	"LANGUAGE":    "",
+	"LC_ALL":      "",
+	"LC_MESSAGES": "",
+	"LC_TIME":     "",
+	"LC_NUMERIC":  "",
+	"LC_MONETARY": "",
+	"LC_COLLATE":  "",
+	"LC_CTYPE":    "",
 }

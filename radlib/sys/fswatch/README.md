@@ -286,7 +286,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+	"git.radon.win/radon/radgo/radlib/sys/fswatch"
 )
 
 // next prints the first event, with the name relative to dir.
@@ -405,7 +405,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+	"git.radon.win/radon/radgo/radlib/sys/fswatch"
 )
 
 // next prints the first event, with the name relative to dir.
@@ -486,7 +486,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
+	"git.radon.win/radon/radgo/radlib/sys/fswatch"
 )
 
 // next prints the first event, with the name relative to dir.

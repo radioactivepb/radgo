@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 type sysState struct {

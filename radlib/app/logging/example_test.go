@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/app/logging"
+	"git.radon.win/radon/radgo/radlib/app/logging"
 )
 
 // Log JSON to a file that rotates at 1 MiB and keeps three gzipped old

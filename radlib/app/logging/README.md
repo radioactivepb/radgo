@@ -3,7 +3,7 @@
 # logging
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/app/logging"
+import "git.radon.win/radon/radgo/radlib/app/logging"
 ```
 
 Package logging gives log/slog two things it lacks: a log file that rotates itself, and a readable, coloured handler for terminals.
@@ -166,7 +166,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/app/logging"
+	"git.radon.win/radon/radgo/radlib/app/logging"
 )
 
 func main() {
@@ -314,7 +314,7 @@ import (
 	"log/slog"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/logging"
+	"git.radon.win/radon/radgo/radlib/app/logging"
 )
 
 func main() {

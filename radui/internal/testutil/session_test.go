@@ -39,6 +39,7 @@ func TestIsolateSession(t *testing.T) {
 	t.Setenv("IBUS_ADDRESS", "unix:path=/home/u/.cache/ibus/dbus-x")
 	t.Setenv("IBUS_ADDRESS_FILE", "/home/u/.config/ibus/bus/x")
 	t.Setenv("XDG_CONFIG_HOME", "/home/u/.config")
+	t.Setenv("XDG_DATA_HOME", "/home/u/.local/share")
 	t.Setenv("DISPLAY", ":0")
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
 	t.Setenv("DBUS_STARTER_ADDRESS", "unix:path=/run/user/1000/bus")
@@ -54,8 +55,10 @@ func TestIsolateSession(t *testing.T) {
 	if got := os.Getenv("XDG_RUNTIME_DIR"); got != rt {
 		t.Errorf("XDG_RUNTIME_DIR = %q, want %q", got, rt)
 	}
-	if got := os.Getenv("XDG_CONFIG_HOME"); !strings.HasPrefix(got, rt) {
-		t.Errorf("XDG_CONFIG_HOME = %q, not in the test's runtime directory", got)
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA"} {
+		if got := os.Getenv(k); !strings.HasPrefix(got, rt) {
+			t.Errorf("%s = %q, not in the test's runtime directory", k, got)
+		}
 	}
 	// Windows has no Unix permission bits: Stat reports 0777 for a
 	// directory, and the directory is private through the per-user temp

@@ -3,7 +3,7 @@
 # diff
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/diff"
+import "git.radon.win/radon/radgo/radlib/text/diff"
 ```
 
 Package diff finds the differences between two versions of a text or of any sequence, writes them as a unified diff (the patch format of diff \-u and git diff), reads such patches back, and applies them to a text, the way the patch tool does, even when the text has changed a little since the patch was made.
@@ -107,7 +107,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {
@@ -441,7 +441,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {
@@ -604,7 +604,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {
@@ -741,7 +741,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {
@@ -1040,7 +1040,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {
@@ -1193,7 +1193,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {
@@ -1256,7 +1256,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {
@@ -1323,7 +1323,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/diff"
+	"git.radon.win/radon/radgo/radlib/text/diff"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # lru
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/storage/lru"
+import "git.radon.win/radon/radgo/radlib/storage/lru"
 ```
 
 Package lru provides generic, bounded, in\-memory caches.
@@ -39,7 +39,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radgo/radlib/storage/lru"
 )
 
 func main() {
@@ -108,7 +108,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radgo/radlib/storage/lru"
 )
 
 func main() {
@@ -217,7 +217,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radgo/radlib/storage/lru"
 )
 
 func main() {
@@ -254,7 +254,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radgo/radlib/storage/lru"
 )
 
 func main() {
@@ -377,7 +377,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radgo/radlib/storage/lru"
 )
 
 func main() {
@@ -541,7 +541,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radgo/radlib/storage/lru"
 )
 
 func main() {
@@ -716,7 +716,7 @@ import (
 	"fmt"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/storage/lru"
+	"git.radon.win/radon/radgo/radlib/storage/lru"
 )
 
 func main() {

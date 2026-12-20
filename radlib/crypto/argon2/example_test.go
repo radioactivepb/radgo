@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
 )
 
 func Example() {

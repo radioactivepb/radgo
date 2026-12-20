@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/proc"
+	"git.radon.win/radon/radgo/radlib/sys/proc"
 )
 
 // An IDE's Run and Stop buttons: run the program in its own group, and

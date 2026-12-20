@@ -3,7 +3,7 @@
 # table
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/storage/kv/table"
+import "git.radon.win/radon/radgo/radlib/storage/kv/table"
 ```
 
 Package table stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction.
@@ -74,8 +74,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
-	"git.radon.win/radon/radlib-go/v2/storage/kv/table"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv/table"
 )
 
 type Episode struct {
@@ -401,8 +401,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
-	"git.radon.win/radon/radlib-go/v2/storage/kv/table"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv/table"
 )
 
 type Photo struct {

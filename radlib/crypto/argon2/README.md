@@ -3,7 +3,7 @@
 # argon2
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/crypto/argon2"
+import "git.radon.win/radon/radgo/radlib/crypto/argon2"
 ```
 
 Package argon2 implements the Argon2 memory\-hard password hash and key derivation function, version 1.3 (RFC 9106), and its PHC string format for storing password hashes.
@@ -61,7 +61,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
 )
 
 func main() {
@@ -107,8 +107,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 // userStore keeps one Argon2id PHC string per user name in a storage/kv
@@ -350,7 +350,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
 )
 
 func main() {
@@ -403,7 +403,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
 )
 
 func main() {
@@ -445,7 +445,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
 )
 
 func main() {
@@ -485,7 +485,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
 )
 
 func main() {

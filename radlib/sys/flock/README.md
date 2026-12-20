@@ -3,7 +3,7 @@
 # flock
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/flock"
+import "git.radon.win/radon/radgo/radlib/sys/flock"
 ```
 
 Package flock takes advisory locks on files, shared between processes: a shared lock for readers, an exclusive lock for one writer.
@@ -90,7 +90,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/flock"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
 
 func main() {
@@ -145,7 +145,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/flock"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
 
 func main() {

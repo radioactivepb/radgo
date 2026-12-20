@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/feed"
+	"git.radon.win/radon/radgo/radlib/encoding/feed"
 )
 
 func ExampleParse() {

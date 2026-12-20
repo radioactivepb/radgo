@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // ErrNoDesktop reports that ReadDesktop found no desktop font settings:

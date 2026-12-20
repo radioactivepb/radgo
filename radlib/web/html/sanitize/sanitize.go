@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // maxPasses bounds the re-parse loop that makes the output a fixed point.

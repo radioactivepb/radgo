@@ -3,7 +3,7 @@
 # mimeinfo
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/mimeinfo"
+import "git.radon.win/radon/radgo/radlib/sys/mimeinfo"
 ```
 
 Package mimeinfo tells what type of file a file is, as the desktop sees it: "text/x\-go", "image/png" or "application/vnd.oasis.opendocument.text", with a description to show ("Go source code"), icon names for an icon theme, and the type tree ("application/x\-shellscript" is a kind of "text/plain"). File managers use it for their type column and icons, editors to pick a grammar for a script with no extension, downloaders and chat programs to label attachments.
@@ -46,8 +46,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/icontheme"
-	"git.radon.win/radon/radlib-go/v2/sys/mimeinfo"
+	"git.radon.win/radon/radgo/radlib/sys/icontheme"
+	"git.radon.win/radon/radgo/radlib/sys/mimeinfo"
 )
 
 func main() {
@@ -163,7 +163,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/mimeinfo"
+	"git.radon.win/radon/radgo/radlib/sys/mimeinfo"
 )
 
 func main() {
@@ -222,7 +222,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/mimeinfo"
+	"git.radon.win/radon/radgo/radlib/sys/mimeinfo"
 )
 
 func main() {
@@ -279,7 +279,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/mimeinfo"
+	"git.radon.win/radon/radgo/radlib/sys/mimeinfo"
 )
 
 func main() {

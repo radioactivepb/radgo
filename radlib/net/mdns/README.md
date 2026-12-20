@@ -151,7 +151,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/mdns"
+	"git.radon.win/radon/radgo/radlib/net/mdns"
 )
 
 func main() {
@@ -376,7 +376,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/mdns"
+	"git.radon.win/radon/radgo/radlib/net/mdns"
 )
 
 func main() {

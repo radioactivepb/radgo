@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 // TestMain points XDG_CACHE_HOME at a temporary folder, so that nothing

@@ -6,7 +6,7 @@ import (
 	"math"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/v2/image/colorspace"
+	"git.radon.win/radon/radgo/radlib/image/colorspace"
 )
 
 const (

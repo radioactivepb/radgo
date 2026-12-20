@@ -477,7 +477,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/text/regex"
+	"git.radon.win/radon/radgo/radlib/text/regex"
 )
 
 func main() {

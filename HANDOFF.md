@@ -1,13 +1,14 @@
 # Hand-off: radgo (RadLib and RadUI)
 
-This is a self-contained handoff written for a separate team on **Dec 17, 2026, about 11 PM US Central**, last updated **Dec 19, 2026, ~6 PM US Central** (v2.0.0 released; v2.0.1 fixes are on main, untagged, waiting on Josh's re-smoke; 2.1 phases 1 and 2 done, paused before phase 3; branch model: `main` = 2.0.x and `v2.1` = 2.1.0). To start, you need only this file, the two repos and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory. Both repos carry the same file. Older handoff text is in `release/handoff/` and in git history.
+Written Dec 20, 2026 (US Central) at the radgo cutover. It replaces the two Dec 19 hand-offs of radlib-go and radui-go, which are kept verbatim in [archive/handoff/radlib/](archive/handoff/radlib/) and [archive/handoff/radui/](archive/handoff/radui/) (one file per old branch, `main` and `v2.1`). To start you need only this file, the radgo repo and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory.
 
 Read in this order:
 1. This file.
-2. `DECISIONS.md`: Josh's standing rules and every past decision, dated.
-3. `TEAM.md`: roles.
-4. The Forgejo issues and milestones, which are the to-do tracker.
-5. `reviews/`, when you need the detail behind a fix. The newest archives are `reviews/archive-2026-12-19/` (2.1 feature review, bug hunt, parked list; on `v2.1`) and `reviews/archive-2026-12-18/` in radlib-go (see section 8).
+2. [DECISIONS.md](DECISIONS.md): Josh's standing rules first, then every decision, dated.
+3. [PLAN.md](PLAN.md): the open work by version.
+4. [TEAM.md](TEAM.md): roles.
+5. The Forgejo issues and milestones of radon/radgo: the to-do tracker. [docs/issue-map.md](docs/issue-map.md) maps each issue that was open at the cutover to its radgo number; closed issues stay in the old trackers.
+6. `archive/`, when you need history or the detail behind a fix.
 
 ## 1. What radgo is
 
@@ -33,13 +34,7 @@ Read in this order:
 
 ## 3. Branches and versions
 
-**Branch model (Josh, Dec 18 12:50 PM CT):** only two long-lived branches exist in each repo.
-- **`main` = the 2.0.x line.** **v2.0.0 was released Dec 18** in both repos (radlib tag v2.0.0 at ccc3fda3, radui tag v2.0.0 at f32b1da, which pins radlib v2.0.0; Forgejo releases made; notes `release/v2.0.0-notes.md`). main takes **bug fixes only**, released as v2.0.x tags after Josh's Linux smoke runs, and only on his yes. Module paths are `.../radlib-go/v2` and `.../radui-go/v2`.
-- **`v2.1` = the 2.1.0 integration line.** All 2.1 work branches off `v2.1` as `v2.1-<issue>-<slug>` and merges back with `git merge --no-ff`. Section 5 has the 2.1 status.
-- **Fixes land on main first** (small `fix/...` branches off main, merged with `--no-ff`), then main is merged forward into v2.1 (`git merge --no-ff origin/main`).
-- No other long-lived branches. The old `v2` branch, the merged 2.1 work branches and radui's old `desk/*` branches are deleted (Dec 18). The bench job's `bench-data` branch holds only results, not code; if it is gone, the next weekly bench run starts a new baseline (see `.forgejo/workflows/bench.yml`). Delete every short-lived branch on the server as soon as it is merged, because server storage is low.
-- **1.x is over:** v1.3.0 (Dec 16) was the last 1.x release, and there is **no 1.x support after 2.0.0** (Josh, Dec 17: everything that uses these libraries migrates to v2).
-- radui pins radlib by version or pseudo-version: main pins a radlib v2.0.x tag, v2.1 pins a radlib v2.1 commit. After a radlib change, re-pin radui with `GOFLAGS=-mod=mod go get git.radon.win/radon/radlib-go/v2@<sha or tag> && go mod tidy`, then run `go generate ./...` in radui `gfx/`, because a stale `gfx/alias.go` fails CI.
+Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 | Old (radlib-go, radui-go) | radgo | Tag | Branch |
 |---|---|---|---|
@@ -81,48 +76,7 @@ Read in this order:
 - Known gaps noted on the 0.3 issues: WinRT toasts, DocView pinch, X11 touch.
 - Reports still only in the project folder `/mnt/project-files/reviews/` and not in the repo: `deep-hunt-2026-12-18/`, `bug-dive-2026-12-18/`, `bughunt2-2.1-2026-12-19/`, `bughunt3-2.1-2026-12-19/`, `feature-dive-2026-12-18/`, `feature-runthrough-2026-12-18/`, `triage-2.1-2026-12-18/`, `secret-scan-2026-12-20/`. Archive them into `archive/reviews/` at the next handoff.
 
-- **v2.0.1 is NOT tagged.** Tag only on Josh's explicit yes (tag radlib first, re-pin radui main to the radlib tag, then tag radui; notes in `release/`).
-- **main heads** (Dec 19): radlib `cec83ef5` (plus any later `testing/` commits, which another thread pushes to radlib main; fetch before every push), radui `9862563`.
-- **Fixes on main since v2.0.0:** radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment).
-- **Waiting on Josh's re-smoke** on his machines. Still open pending those machines: radlib #563 #564, radui #322 #324 #326. The issue comments hold his exact steps; read them, help him, and treat failures as test assumptions first.
-- **Keep fixing 2.0.x only:** resmoke findings and bugs, on small `fix/...` branches off main (gates in section 7), merged with `--no-ff`, then merge main forward into v2.1.
-- **2.1 is paused before phase 3** (section 5 on `v2.1`; phases 1 and 2 done Dec 19). Do not start phase 3 work without Josh's go.
-- Josh plans smoke testing and a look at the bug fixes next (Dec 20).
-
-**Other open items:**
-- The bench job needs token write access to push to `bench-data`. Josh has to grant it.
-- WinRT toasts, DocView pinch and X11 touch are known gaps, noted on the 2.1 issues.
-
-**Next steps for 2.0.x (on main; written Dec 18, see "Start here (Dec 19)" above for the current state):**
-1. Josh runs the kit on the Linux machines: Fedora KDE Plasma Wayland (with FX1-FX4) and the Raspberry Pi 5. Windows 11 arm64 has not been run either. Help him and read his reports. Earlier failures were almost all test assumptions, not library bugs. Check that first.
-2. Fix what he finds on small `fix/...` branches off main. Review, run the gates, merge to main with `--no-ff`, delete the branch, merge main forward into v2.1, and push HANDOFF.
-3. Release the fixes as v2.0.x (next unused patch number) **only on Josh's yes**: tag radlib first, re-pin radui main to the radlib tag, then tag radui. Release notes go in `release/`.
-
-## 5. 2.1.0 (this branch, `v2.1`)
-
-**State Dec 19, 2026, ~6 PM CT: phases 1 and 2 of the 2.1 plan are done; work is PAUSED before phase 3 (Josh, Dec 19 2:02 PM CT: "Let's work on phases 1 & 2 for 2.1 in the meantime. Pause at phase 3.").** Heads: radlib v2.1 `33cf7d3b`, radui v2.1 `70c641d` (pins radlib `33cf7d3b`). No 2.1 work branches are left open on the server. The plan (phases, roster, triage, gates) is the Claude Doc "v2.1 plan" Josh has (https://claude.ai/artifact/WuHusPQCnhoFw2ErKFWG9f); in short: phase 3 = tier 1 L items, then the rest, then the v2.1.0 release review (Fable), smoke kit, tag on Josh's yes.
-
-**Review rule (Josh, Dec 19 1:58 PM CT, replaces older rules):** S changes Opus medium review; M and L features Opus high; Fable only for the v2.1.0 release review and one optional deep hunt. Josh: "slow your roll on fable usage."
-
-**Done Dec 19 (all reviewed, gate-passing, merged with `--no-ff`, issues closed with merge shas, branches deleted):**
-- Phase 1, bug backlog: every parked branch from the Dec 18 pause reviewed and merged (radlib #546 #547 #550-#556 #346-docs #509-docs #557-#560 #565-#569 #548 #549; radui #294-#305 #307-#319 #327-#331). #548 needed two reworks: sys/proc Group now snapshots members while the exited head is an unreaped zombie (waitid WNOWAIT on Linux, kqueue NOTE_EXIT on macOS), so Stop can't reach a reused group ID.
-- Phase 2, M items: radui #243 rest (new radlib `sys/launcher`: badge count, progress, urgent; radui `Window.RequestAttention`, `widget/tray.Badge`), radui #248 Windows slice (PrintDlgEx + GDI raster printing, `Window.PortalHandle`, `print.ParentOf`), radlib #561 (Ogg Vorbis/Opus/FLAC and MP4 tag writing, no new API). Each had an Opus high review plus fix rounds.
-- Bug hunt 3 (4x Opus medium) on everything merged Dec 19: 8 bugs (radlib #571-#575, radui #334-#336), all fixed and merged. #334's ReadOnly part was also on 2.0.x: fixed on main (radui main `6ef82e0`) and merged forward. Reports: `/mnt/project-files/reviews/bughunt3-2.1-2026-12-19/` (project folder; archive into `reviews/` at the next handoff).
-- Josh moved radlib #351 #520 #345 #506 and radui #190 to the new v2.2.0 milestone (radlib 57, radui 59). Josh chose: radui #327 MaxLength refuses the whole Replace.
-
-**Open follow-ups filed Dec 19 (v2.1.0):** radlib #570 (TIFF per-chunk cost), radui #332 (CodeEditor completion after a delete), radui #333 (macOS printing + window main-thread hop).
-
-**Not run on a real machine yet (goes in the 2.1 smoke list):** everything Windows/macOS in sys/launcher, RequestAttention, widget/print Windows, sys/proc macOS kqueue path; #571 flash from the UI thread on Windows; tag writing in players other than FFmpeg; UIA Busy (#335) with Narrator/NVDA.
-
-**Small items noted, not filed:** debouncer reports a temp-file save to a new path as Write (documented); #569 turns a swap via temp name into two Creates; Unity backend: two Entries with one DesktopID; Windows launcher has no TaskbarButtonCreated re-send; Windows print: printer names of 32+ chars go into DEVMODE empty; media/tags: saio/iloc and Ogg Skeleton offsets not updated when data moves, writer budget is separate from the read pass; sys/proc Windows CTRL_BREAK to a possibly reused head PID while cmd.Wait copies output (pre-existing).
-
-**Owed before the v2.1.0 tag (unchanged):** `TestLiveCallback*` (sys/ffi, #346) on a real Mac; the real-machine checks on each issue; kept-open partials radlib #496, #340, radui #268, #270; Josh-only bugs radlib #15 #51, radui #214; release-note items (Root.Layout second pass, #50 IME change, storage/kv NextSequence format, new widget API under the v2 promise); regenerate READMEs.
-
-### Lead decisions recorded Dec 19
-
-#298 Tree Drag.Items = nodes; #311 On... once after subscribers, skipped when refused; #294 report from inside On... during apply is an edit, display sanitization is not; #559 MaxPixels int, negative = no limit; #554 https PAC URL stripped to scheme://host:port/; #555 unicast only on-link else multicast; #553 never fail a build over version info; #540 empty Date + Year means that year, partly parsed tags -> ErrFormat, SkipPictures keeps pictures; #573 Opus gains written as R128 (converted, not refused), peaks not written to Opus; #574 free box after a shrinking moov capped at max(1 MiB, Padding) unless it was already larger, stale bytes zeroed; #575 empty Vorbis comments kept and counted against MaxFields; #248 Windows copies/collation left to the driver; no per-symbol status markers except Josh's binding ones.
-
-## 6. Josh's standing rules (full, dated list in DECISIONS.md)
+## 5. Josh's standing rules (full, dated list in DECISIONS.md)
 
 **Process**
 - Tags and releases only on Josh's explicit yes.
@@ -166,10 +120,20 @@ Run from the repo root; everything is one module.
 
 ## 7. Where things live
 
-- **`reviews/` (radlib):** the 1.x hunts, release reviews and the archives.
-  - `archive-2026-12-14/`: earlier hunts and the 2.0 break list.
-  - **`archive-2026-12-19/`** (on `v2.1`): the 2.1 feature review (`feature-review-2.1-2026-12-19/`, frev-A..L), the Opus bug hunt (`bughunt-2.1-2026-12-19/`, hunt-lib.md and hunt-ui.md) and `parked-2.1-2026-12-19.md` (parked branches and lead decisions).
-  - **`archive-2026-12-18/`**: everything that lived outside the repos at this handoff. Its README.md lists the contents: the 2.0 Fable/Opus hunt reports (`project-files-reviews/fable-2.0/`), the 2.1 reviews, the bug hunt 3 and 4 folders, every worker's notes, Josh's 1.3 and 2.0 smoke reports and logs, the 2.0 fuzz crasher, helper scripts, and three untracked fable-3 radui test files. Go files there are renamed `*.go.txt`.
-  - radui-go has its own `reviews/`.
-- **`testing/` (radlib only):** the smoke kits, runners (`testing/runners/README.md`), helpers and `reports/`.
-- **`release/`:** release notes per version. CHANGELOG.md is at the root, and old handoffs are in `release/handoff/`.
+| Path | What |
+|---|---|
+| `radlib/`, `radui/` | The code. Their README.md files are the package catalogues ([radlib/README.md](radlib/README.md), [radui/README.md](radui/README.md)). |
+| [README.md](README.md), [MIGRATING.md](MIGRATING.md) | What radgo is; how apps move from radlib-go/radui-go v2. |
+| [API.md](API.md), `api-breaks.txt` | API style and stability policy; the apicompat allowlist. |
+| [CHANGELOG.md](CHANGELOG.md), `release/` | Changes by version; release notes for radgo versions. Old notes are in `release/archive/radlib/` and `release/archive/radui/`. |
+| [TASKS.md](TASKS.md), [TEAM.md](TEAM.md), [PROJECT.md](PROJECT.md), [SECURITY.md](SECURITY.md), [SUPPORT.md](SUPPORT.md) | Process and policy files, one set for the module. `team/` has the role skill texts. |
+| `LICENSE`, `NOTICE`, `LICENSES/` | MIT; the Hunspell and libhyphen ports are MPL-2.0 per file. |
+| `testing/` | Smoke kits, runners (`testing/runners/README.md`), helpers and `reports/`. Moved from radlib-go `testing/`. |
+| `scripts/`, `.forgejo/` | Repo scripts (`scripts/radgo-rewrite.sh` rewrites old import paths) and CI. |
+| [docs/issue-map.md](docs/issue-map.md) | Old issue number to radgo issue number, for the issues open at the cutover. |
+| `archive/` | Old plans and decision logs (`PLAN-*`, `DECISIONS-*`), old hand-offs (`handoff/radlib/`, `handoff/radui/`) and old reviews (`reviews/radlib/`, `reviews/radui/`). `reviews/radlib/archive-2026-12-18/` holds the 2.0 Fable and Opus hunt reports, the 2.1 reviews, worker notes and Josh's 1.3 and 2.0 smoke reports; its README.md lists the contents. On `v0.3` there is also the Dec 19 archive (2.1 feature review, Opus bug hunt, parked list), at `radlib/reviews/archive-2026-12-19/` until it is moved under `archive/reviews/radlib/`. |
+
+## 8. RadLib and RadUI differences
+
+- **RadLib** has the FFI (`radlib/sys/ffi`), whose 32-bit backends are why 386 must pass, and `radlib/internal/apicompat`, which checks the whole module.
+- **RadUI** is still marked experimental on macOS and Windows (see [radui/README.md](radui/README.md)). Its `radui/apps/notes` app and `radui/examples/` are commands, not API. The macOS and Windows backends get the least coverage from bug hunts, so real-machine checks matter most there.

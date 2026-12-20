@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 // Reach a database that only the server can see, as "ssh -L" does.

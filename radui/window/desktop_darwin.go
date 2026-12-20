@@ -42,6 +42,8 @@ func (d *cocoaDesktop) read() AppearanceEvent {
 	}
 	look.HighContrast = darwin.Class("NSWorkspace").Send("sharedWorkspace").
 		SendBool("accessibilityDisplayShouldIncreaseContrast")
+	look.ReduceMotion = darwin.Class("NSWorkspace").Send("sharedWorkspace").
+		SendBool("accessibilityDisplayShouldReduceMotion")
 	accent := darwin.Class("NSColor").Send("controlAccentColor").
 		Send("colorUsingColorSpace:", darwin.Class("NSColorSpace").Send("sRGBColorSpace"))
 	if accent != 0 {

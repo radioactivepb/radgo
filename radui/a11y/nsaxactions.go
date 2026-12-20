@@ -59,3 +59,14 @@ func discloseAction(n *Node, arg uintptr) (Action, bool) {
 	}
 	return act, true
 }
+
+// invalidHelp is the macOS help text of a node in the Invalid state:
+// its description followed by "invalid entry". NSAccessibility has no
+// invalid property to set on an element, so the state is said in the
+// help, which VoiceOver reads after the element.
+func invalidHelp(desc string) string {
+	if desc == "" {
+		return "invalid entry"
+	}
+	return desc + ", invalid entry"
+}

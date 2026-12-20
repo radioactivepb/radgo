@@ -3,7 +3,7 @@ package table
 import (
 	"encoding/json"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
+	"git.radon.win/radon/radgo/radlib/encoding/cbor"
 )
 
 // Codec turns records into bytes and back. Unmarshal is always given a

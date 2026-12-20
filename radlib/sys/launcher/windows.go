@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/internal/winshell"
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/internal/winshell"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 var (

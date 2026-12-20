@@ -3,7 +3,7 @@
 # uuid
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/uuid"
+import "git.radon.win/radon/radgo/radlib/encoding/uuid"
 ```
 
 Package uuid generates, parses and formats UUIDs (RFC 9562): random version 4, time\-ordered version 7 and name\-based version 5 (SHA\-1).
@@ -136,7 +136,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/uuid"
+	"git.radon.win/radon/radgo/radlib/encoding/uuid"
 )
 
 func main() {
@@ -176,7 +176,7 @@ import (
 	"fmt"
 	"slices"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/uuid"
+	"git.radon.win/radon/radgo/radlib/encoding/uuid"
 )
 
 func main() {
@@ -217,7 +217,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/uuid"
+	"git.radon.win/radon/radgo/radlib/encoding/uuid"
 )
 
 func main() {
@@ -305,7 +305,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/uuid"
+	"git.radon.win/radon/radgo/radlib/encoding/uuid"
 )
 
 func main() {

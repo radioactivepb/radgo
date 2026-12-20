@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
 )
 
 // userTheme picks the theme name: from the portal (setting, which may be

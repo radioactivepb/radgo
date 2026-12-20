@@ -16,6 +16,7 @@ import (
 	"image"
 	"image/color"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -200,8 +201,15 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		widget.Row(widget.NewLabel("Due:"), widget.NewDatePicker(time.Now(), func(d time.Time) {
 			say("Date: " + d.Format(time.DateOnly))
 		}), widget.NewLabel("Colour:"), colorButton(say)).WithAlign(widget.AlignCenter),
+		widget.Row(widget.NewLabel("At:"), widget.NewTimePicker(time.Now(), func(t time.Time) {
+			say("Time: " + t.Format(time.TimeOnly))
+		}), widget.NewLabel("Fruit:"), widget.NewComboBox([]string{"Apple", "Apricot", "Banana", "Blueberry", "Cherry", "Grape", "Mango"}, func(s string) {
+			say("Combo box: " + s)
+		})).WithAlign(widget.AlignCenter),
 		widget.NewSeparator(),
 		moreSection(say),
+		widget.NewSeparator(),
+		dndSection(say),
 	).WithPadding(widget.Pad(16)).WithAlign(widget.AlignStart)
 	setFlat(controls)
 
@@ -291,6 +299,27 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		})
 		table.Refresh()
 	}
+	// Double-click a name (or press Enter or F2) to rename it in place;
+	// Tab moves to the next editable cell. Size and Kind are read-only.
+	table.Columns[1].ReadOnly, table.Columns[2].ReadOnly = true, true
+	table.OnEdit = func(r, c int, s string) bool {
+		if strings.TrimSpace(s) == "" {
+			return false // a file needs a name
+		}
+		files[r].name = s
+		say("Renamed to " + s)
+		return true
+	}
+	// Kind is drawn as a badge; right-click the header to hide columns.
+	table.PaintCell = func(p *widget.Painter, c widget.TableCell) bool {
+		if c.Col != 2 {
+			return false
+		}
+		c.PaintBadge(p, []widget.BadgeKind{widget.BadgeNeutral, widget.BadgeAccent, widget.BadgeSuccess, widget.BadgeWarning}[slices.Index(kinds, files[c.Row].kind)])
+		return true
+	}
+	table.Columns[0].NoHide = true
+	table.ColumnMenu = true
 	table.List().OnSelect = func() {
 		if i := table.List().SelectedIndex(); i >= 0 {
 			say("Selected " + files[i].name)
@@ -321,6 +350,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		AddTab("Markdown", markdownPage(say)).
 		AddTab("Code", code).
 		AddTab("More", more).
+		AddTab("Clipboard", clipboardPage(root, say)).
 		AddTab("Theme", themePage(lk, say))
 	lk.onChange = append(lk.onChange, func() { darkMode = lk.scheme == widget.Dark })
 	root.OnThemeChange = func(t *widget.Theme) {

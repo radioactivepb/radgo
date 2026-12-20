@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/message"
-	"git.radon.win/radon/radlib-go/v2/intl/po"
+	"git.radon.win/radon/radgo/radlib/intl/message"
+	"git.radon.win/radon/radgo/radlib/intl/po"
 )
 
 const examplePO = `msgid ""

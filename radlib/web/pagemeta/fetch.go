@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // DefaultMaxBytes is the page read limit, in bytes, when

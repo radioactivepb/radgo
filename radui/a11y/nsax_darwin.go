@@ -433,7 +433,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	applyProps(e.obj, old, &p)
 	if msg := announcement(n, old, &p); msg != "" {
-		announce(msg)
+		announce(msg, axPriorityHigh)
 	}
 	e.props = p
 	kids := a.children(win, w, n, e.obj, n.Bounds, seen)
@@ -503,6 +503,11 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 	p.frame = darwin.Rect{
 		Origin: darwin.Point{X: b.X - pb.X, Y: (pb.Y + pb.H) - (b.Y + b.H)},
 		Size:   darwin.Size{W: b.W, H: b.H},
+	}
+	if n.States&Invalid != 0 {
+		// NSAccessibility has no invalid property to set: say it in
+		// the help text, which VoiceOver reads after the element.
+		p.help = invalidHelp(n.Description)
 	}
 	var static bool
 	p.role, p.subrole, static = axRole(n)
@@ -775,8 +780,36 @@ func announcement(n *Node, old, p *axProps) string {
 	return p.label
 }
 
-// announce asks VoiceOver to say msg now, interrupting what it says.
-func announce(msg string) {
+// NSAccessibilityPriorityLevel values.
+const (
+	axPriorityMedium = 50
+	axPriorityHigh   = 90
+)
+
+// Announce asks VoiceOver to say text, without moving the focus: a
+// status change such as "3 files copied". p says whether it waits for
+// what is being read (Polite: NSAccessibilityPriorityMedium) or
+// interrupts it (Assertive: NSAccessibilityPriorityHigh). Text is
+// trimmed of space and cut to 1024 bytes; empty text is ignored. win is
+// not used: macOS announces for the application. Call it on the main
+// thread. Untested with VoiceOver.
+func (a *Adapter) Announce(win uint32, text string, p Politeness) {
+	text = announceText(text)
+	if a.closed || text == "" {
+		return
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	prio := axPriorityMedium
+	if p == Assertive {
+		prio = axPriorityHigh
+	}
+	announce(text, prio)
+}
+
+// announce asks VoiceOver to say msg at priority prio
+// (NSAccessibilityPriorityLevel); high interrupts what it says.
+func announce(msg string, prio int) {
 	fn := darwin.Func("NSAccessibilityPostNotificationWithUserInfo")
 	app := darwin.Class("NSApplication").Send("sharedApplication")
 	if fn == 0 || app == 0 {
@@ -784,8 +817,7 @@ func announce(msg string) {
 	}
 	info := darwin.Class("NSMutableDictionary").Send("dictionary")
 	info.Send("setObject:forKey:", darwin.String(msg), darwin.String("AXAnnouncementKey"))
-	// NSAccessibilityPriorityHigh.
-	info.Send("setObject:forKey:", darwin.Class("NSNumber").Send("numberWithInteger:", 90), darwin.String("AXPriorityKey"))
+	info.Send("setObject:forKey:", darwin.Class("NSNumber").Send("numberWithInteger:", prio), darwin.String("AXPriorityKey"))
 	ffi.Call(fn, uintptr(app), uintptr(darwin.String("AXAnnouncementRequested")), uintptr(info))
 }
 

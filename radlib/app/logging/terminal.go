@@ -16,7 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 // DefaultTimeFormat is the time layout of a TerminalHandler when

@@ -1,0 +1,61 @@
+//go:build windows
+
+package window
+
+import "git.radon.win/radon/radgo/radlib/sys/win32"
+
+// Hide, Show, Activate, SetKeepAbove and RequestAttention on Windows. They run on the UI
+// thread (winWin). Untested on real Windows.
+
+func (ww *winWindow) hide() { win32.ShowWindow(ww.hwnd, win32.SW_HIDE) }
+
+func (ww *winWindow) show() {
+	// SW_SHOWNA: shown in its old place and state, without taking
+	// activation; Activate does that.
+	win32.ShowWindow(ww.hwnd, win32.SW_SHOWNA)
+	ww.sync()
+}
+
+func (ww *winWindow) activate(string) bool {
+	if win32.IsIconic(ww.hwnd) {
+		win32.ShowWindow(ww.hwnd, win32.SW_RESTORE)
+	}
+	ok := win32.SetForegroundWindow(ww.hwnd)
+	ww.sync()
+	return ok
+}
+
+func (ww *winWindow) setKeepAbove(on bool) bool {
+	after := win32.HWND_NOTOPMOST
+	if on {
+		after = win32.HWND_TOPMOST
+	}
+	return win32.SetWindowPos(ww.hwnd, after, 0, 0, 0, 0,
+		win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE|win32.SWP_NOOWNERZORDER) == nil
+}
+
+// requestAttention flashes the task bar button until the window comes
+// to the foreground. A window already in the foreground has the
+// user's attention: it is not flashed.
+func (ww *winWindow) requestAttention() bool {
+	if win32.GetForegroundWindow() == ww.hwnd {
+		return true
+	}
+	win32.FlashWindowEx(ww.hwnd, win32.FLASHW_TRAY|win32.FLASHW_TIMERNOFG, 0, 0)
+	return true
+}
+
+func (h winWin) hide() { h.call(h.ww.hide) }
+func (h winWin) show() { h.call(h.ww.show) }
+func (h winWin) activate(token string) (ok bool) {
+	h.call(func() { ok = h.ww.activate(token) })
+	return ok
+}
+func (h winWin) requestAttention() (ok bool) {
+	h.call(func() { ok = h.ww.requestAttention() })
+	return ok
+}
+func (h winWin) setKeepAbove(on bool) (ok bool) {
+	h.call(func() { ok = h.ww.setKeepAbove(on) })
+	return ok
+}

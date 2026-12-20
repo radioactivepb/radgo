@@ -3,7 +3,7 @@
 # download
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/download"
+import "git.radon.win/radon/radgo/radlib/net/download"
 ```
 
 Package download fetches a URL into a local file over net/http, so that an interrupted download resumes where it stopped, a damaged one is never published, and the user sees how far it got.
@@ -180,7 +180,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/download"
+	"git.radon.win/radon/radgo/radlib/net/download"
 )
 
 func main() {
@@ -326,7 +326,7 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/download"
+	"git.radon.win/radon/radgo/radlib/net/download"
 )
 
 func main() {
@@ -523,7 +523,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/download"
+	"git.radon.win/radon/radgo/radlib/net/download"
 )
 
 // A server on loopback stands in for the real one.
@@ -597,9 +597,9 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/download"
-	"git.radon.win/radon/radlib-go/v2/net/retry"
-	"git.radon.win/radon/radlib-go/v2/web/sri"
+	"git.radon.win/radon/radgo/radlib/net/download"
+	"git.radon.win/radon/radgo/radlib/net/retry"
+	"git.radon.win/radon/radgo/radlib/web/sri"
 )
 
 // A server on loopback stands in for the real one.

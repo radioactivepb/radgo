@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/argon2"
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
+	"git.radon.win/radon/radgo/radlib/crypto/argon2"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 // userStore keeps one Argon2id PHC string per user name in a storage/kv

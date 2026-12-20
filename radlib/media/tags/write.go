@@ -11,9 +11,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 // DefaultPadding is the default for WriteOptions.Padding: 4 KiB.

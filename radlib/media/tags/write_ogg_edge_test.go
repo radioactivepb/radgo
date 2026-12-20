@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 // tagsOggRewrite reads the pages of b and writes them again with f

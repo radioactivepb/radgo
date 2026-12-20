@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 var errNotFound = &dbus.CallError{Name: "org.freedesktop.portal.Error.NotFound", Message: "no such setting"}

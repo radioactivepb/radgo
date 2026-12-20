@@ -2,13 +2,22 @@
 
 All notable changes to radgo, the one repo and one Go module `git.radon.win/radon/radgo` that holds RadLib (`radlib/`) and RadUI (`radui/`). New release notes are in `release/vX.Y.Z-notes.md`; old ones are in `release/archive/`. Versions follow semantic versioning; the tag is `vX.Y.Z`.
 
-## Unreleased (v2.1)
+## Version map
 
-- app/build: Builder.App now embeds Windows resources (icon, version information, manifest) in Windows programs by writing zz_appbuild_windows_ARCH.syso into the main package's directory; add it to .gitignore (an untracked file marks the build as modified in its VCS information), or set the new AppSpec.NoWindowsResources to keep the 2.0 behaviour. An AppSpec.Icon func is now also called at 20, 24 and 40 pixels (#495).
-- storage/kv: a bucket that has used the new Bucket.NextSequence is stored in a form kv before 2.0.1 does not read (2.0.1 reads it, #538): 2.0.0 opens the file, but that bucket reports a CorruptError, DeleteBucket on it fails and DB.Check fails for the whole file. Files whose buckets never used NextSequence are unchanged (#499).
-- doc/markdown: with TaskLists, a list item starting with an escaped or entity-written bracket (`\[x] a`, `&#91;x] a`) is no longer read as a task item; it is text, as in cmark-gfm (#514).
+radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The old repos radlib-go and radui-go had the same version numbers; the old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 
-## Unreleased (2.0.1)
+| radgo | RadLib and RadUI (old repos) |
+| --- | --- |
+| 0.2.0 | 2.0.0 (no tag in radgo) |
+| 0.2.1 | 2.0.1 fixes (first radgo tag) |
+| 0.3 | 2.1 |
+| 0.4 | 2.2 |
+
+## Unreleased (0.2.1)
+
+Moved to one module `git.radon.win/radon/radgo`. RadLib imports are now `git.radon.win/radon/radgo/radlib/...` and RadUI imports are `git.radon.win/radon/radgo/radui/...`. There is no `/v2` suffix.
+
+### RadLib
 
 - `storage/kv`: a file written by kv 2.1 opens again: 2.0.x reads the 16-byte catalog entry of a bucket that used `NextSequence` (root page and sequence) and keeps the sequence when it rewrites the entry, so the file goes back to 2.1 intact (#538).
 

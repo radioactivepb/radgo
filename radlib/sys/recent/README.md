@@ -3,7 +3,7 @@
 # recent
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/recent"
+import "git.radon.win/radon/radgo/radlib/sys/recent"
 ```
 
 Package recent adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. It also keeps an app's own most\-recently\-used list (MRU) for its "Open Recent" menu.
@@ -124,7 +124,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/recent"
+	"git.radon.win/radon/radgo/radlib/sys/recent"
 )
 
 func main() {
@@ -229,7 +229,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/recent"
+	"git.radon.win/radon/radgo/radlib/sys/recent"
 )
 
 func main() {
@@ -370,7 +370,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/recent"
+	"git.radon.win/radon/radgo/radlib/sys/recent"
 )
 
 func main() {

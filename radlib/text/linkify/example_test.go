@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/linkify"
+	"git.radon.win/radon/radgo/radlib/text/linkify"
 )
 
 func Example() {

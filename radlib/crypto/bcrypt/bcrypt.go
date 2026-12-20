@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/internal/blowfish"
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/crypto/internal/blowfish"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Cost limits. The work is 2^cost key schedules, so each step doubles

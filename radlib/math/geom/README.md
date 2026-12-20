@@ -3,7 +3,7 @@
 # geom
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/math/geom"
+import "git.radon.win/radon/radgo/radlib/math/geom"
 ```
 
 Package geom is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in\-circle predicates, segment and curve intersection, point\-in\-polygon, area and centroid, convex hull, simplification, flattening) and an R\-tree spatial index for hit testing and culling over many shapes.
@@ -96,7 +96,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/math/geom"
+	"git.radon.win/radon/radgo/radlib/math/geom"
 )
 
 func main() {
@@ -607,7 +607,7 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/math/geom"
+	"git.radon.win/radon/radgo/radlib/math/geom"
 )
 
 func main() {
@@ -795,7 +795,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/math/geom"
+	"git.radon.win/radon/radgo/radlib/math/geom"
 )
 
 func main() {
@@ -1830,7 +1830,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/math/geom"
+	"git.radon.win/radon/radgo/radlib/math/geom"
 )
 
 func main() {

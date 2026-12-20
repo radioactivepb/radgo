@@ -5,7 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 type metaIndex struct {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/message"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/icon"
@@ -20,6 +21,29 @@ func ExampleMoveRows() {
 	items = widget.MoveRows(items, []int{0, 2}, 4)
 	fmt.Println(items)
 	// Output: [b d a c e]
+}
+
+// Tags that flow onto as many lines as the width needs.
+func ExampleFlex_WithWrap() {
+	var tags []widget.Widget
+	for _, t := range []string{"work", "ideas", "reading list", "travel", "recipes"} {
+		tags = append(tags, widget.NewButton(t, nil))
+	}
+	_ = widget.Row(tags...).WithWrap(true).WithAlign(widget.AlignStart)
+}
+
+// A toolbar that moves the buttons that do not fit a narrow window
+// into a "More" menu.
+func ExampleToolbar_SetOverflow() {
+	toolbar := widget.NewToolbar(
+		widget.NewIconButton(icon.Bold, "Bold", func() {}),
+		widget.NewIconButton(icon.Italic, "Italic", func() {}),
+		widget.NewSeparator(),
+		widget.NewIconButton(icon.Undo, "Undo", func() {}),
+		widget.NewIconButton(icon.Redo, "Redo", func() {}),
+	)
+	toolbar.SetOverflow(true)
+	_ = widget.Column(toolbar, widget.Grow(widget.NewTextArea(), 1)).WithGap(0)
 }
 
 // A toolbar of icon buttons with a search field pushed to the right.
@@ -334,4 +358,101 @@ func ExampleCodeEditor_Find() {
 	// match at {1 8}
 	// match at {0 4}
 	// 2 replaced: let z = 1 | let y = z + 1 |
+}
+
+// A banner above an editor saying the file changed on disk, with a
+// Reload action that also closes it.
+func ExampleNewBanner() {
+	editor := widget.NewTextArea()
+	b := widget.NewBanner(widget.BannerWarning, "This file changed on disk.")
+	b.AddAction("Reload", func() {
+		// read the file again, then:
+		b.Close()
+	}).Kind = widget.ButtonPrimary
+	b.AddAction("Keep mine", b.Close)
+	b.OnClose = func() { fmt.Println("closed") }
+	_ = widget.Column(b, widget.Grow(editor, 1))
+
+	b.Close() // as the close button, Escape or either action does
+	fmt.Println(b.Hidden(), b.Kind())
+	// Output:
+	// closed
+	// true warning
+}
+
+// A banner the user cannot close, shown while a state lasts and hidden
+// by the app when it ends.
+func ExampleBanner_SetClosable() {
+	b := widget.NewBanner(widget.BannerInfo, "Merge in progress")
+	b.SetClosable(false)
+	b.AddAction("Abort merge", func() {})
+	mergeDone := func() { b.SetHidden(true) }
+	mergeDone()
+	fmt.Println(b.Closable(), b.Hidden())
+	// Output: false true
+}
+
+// A German app translates the strings radui shows: the editors' context
+// menus, dialog buttons and accessibility names. Fields left empty stay
+// English.
+func ExampleRoot_SetStrings() {
+	var root *widget.Root // the window's root
+	// radui has no Catalan table: the app brings its own. Fields left
+	// empty stay in the locale's table, here English.
+	catalan := widget.Strings{
+		Cancel: "Cancel·la", Close: "Tanca",
+		Undo: "Desfés", Redo: "Refés", Cut: "Retalla",
+		Copy: "Copia", Paste: "Enganxa", SelectAll: "Selecciona-ho tot",
+	}
+	if root != nil && root.Locale().Language == "ca" {
+		root.SetStrings(catalan)
+	}
+	fmt.Println(root.Strings().Cancel) // a nil Root gives English
+	// Output: Cancel
+}
+
+// radui's own table for a locale, as a Root with that Locale shows it.
+// The count fields are MessageFormat patterns.
+func ExampleStringsFor() {
+	de, _ := locale.Parse("de-AT")
+	s := widget.StringsFor(de)
+	fmt.Println(s.Undo, "/", s.SelectAll)
+	fmt.Println(s.FindPosition)
+	// Output:
+	// Rückgängig / Alles auswählen
+	// {current, number} von {total, number}{more}
+}
+
+// An app that keeps its translations in an intl/message catalog fills
+// the table from it, so radui's text comes from the same files.
+func ExampleStrings_catalog() {
+	cat, err := message.NewCatalog("en")
+	if err == nil {
+		err = cat.Add("de", map[string]string{"cancel": "Abbrechen", "undo": "Rückgängig"})
+	}
+	if err != nil {
+		panic(err)
+	}
+	p := cat.Printer("de")
+	s := widget.Strings{Cancel: p.T("cancel", nil), Undo: p.T("undo", nil)}
+	fmt.Println(s.Cancel, s.Undo)
+	// Output: Abbrechen Rückgängig
+}
+
+// A list of notes the user renames in place, with F2, a slow second
+// click, or a Rename menu item that calls BeginEdit. Typing a note's
+// first letters selects it (type-ahead needs no setup).
+func ExampleList_BeginEdit() {
+	notes := []string{"Groceries", "Ideas", "Recipes"}
+	list := widget.NewList(len(notes), func(i int) string { return notes[i] })
+	list.OnRename = func(i int, name string) {
+		if strings.TrimSpace(name) == "" {
+			return // reject: the row keeps its old name
+		}
+		notes[i] = name
+		list.Refresh()
+	}
+	list.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Rename", Action: func() { list.BeginEdit(list.SelectedIndex()) }}}
+	}
 }

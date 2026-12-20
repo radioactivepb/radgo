@@ -3,7 +3,7 @@
 # crash
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/app/crash"
+import "git.radon.win/radon/radgo/radlib/app/crash"
 ```
 
 Package crash keeps what a desktop program printed when it crashed and hands it back as a Report on the next start, so a GUI program that panics no longer just disappears.
@@ -52,7 +52,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/crash"
+	"git.radon.win/radon/radgo/radlib/app/crash"
 )
 
 func main() {
@@ -158,7 +158,7 @@ Run background work so that a panic in it records the full panic value before th
 package main
 
 import (
-	"git.radon.win/radon/radlib-go/v2/app/crash"
+	"git.radon.win/radon/radgo/radlib/app/crash"
 )
 
 func main() {
@@ -277,7 +277,7 @@ import (
 	"log/slog"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/crash"
+	"git.radon.win/radon/radgo/radlib/app/crash"
 )
 
 func main() {
@@ -411,7 +411,7 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/crash"
+	"git.radon.win/radon/radgo/radlib/app/crash"
 )
 
 func main() {

@@ -8,7 +8,7 @@
 // CLDR [CLDRVersion] annotations and gemoji 4.1.0's shortcodes, built by
 // gen.go. English names and keywords are built in ([English]); the other
 // CLDR locales are in the subpackage
-// git.radon.win/radon/radlib-go/v2/unicode/emoji/annotations, which a
+// git.radon.win/radon/radgo/radlib/unicode/emoji/annotations, which a
 // program imports only if it wants them (about 7 MB of data), or a
 // program can ship its own files and read them with [ReadAnnotations].
 //

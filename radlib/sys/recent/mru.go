@@ -11,7 +11,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 // Limits for MRU lists.

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 func tagsRead(t testing.TB, b []byte, opt *Options) (*Tags, error) {

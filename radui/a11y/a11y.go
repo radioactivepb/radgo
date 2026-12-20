@@ -1,7 +1,7 @@
 // Package a11y describes a user interface to assistive technologies such
 // as screen readers, and serves that description to the platform's
 // accessibility service: AT-SPI over D-Bus on Linux, NSAccessibility on
-// macOS. Elsewhere Open returns ErrUnsupported.
+// macOS, UI Automation on Windows. Elsewhere Open returns ErrUnsupported.
 //
 // The toolkit describes each window as a Tree of Nodes and hands a new
 // tree to the Adapter whenever it changes. The adapter answers the
@@ -20,8 +20,8 @@
 // there, on the main thread. Open itself may run on any goroutine.
 // VoiceOver and Switch Control make Active true, as does the
 // environment variable RADUI_A11Y set to a true value (for Accessibility
-// Inspector). RADUI_A11Y is read when Open runs, on Linux and macOS, with
-// strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f,
+// Inspector). RADUI_A11Y is read when Open runs, on Linux, macOS and Windows,
+// with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f,
 // F, false, FALSE, False, an empty value and anything else leave it off.
 // Known gaps on macOS: hit testing reaches only the top level of a
 // window (VoiceOver's cursor and keyboard navigation reach everything),
@@ -33,6 +33,23 @@
 // and an expander's header is a disclosure triangle, which VoiceOver
 // presses. Other nodes' Expand and Collapse are not offered on macOS.
 // The disclosure command is untested on a Mac with VoiceOver (issue #9).
+//
+// On Windows the adapter is a UI Automation provider, written in Go
+// without cgo, and is Experimental until its checks with Narrator and
+// Accessibility Insights on a Windows PC pass (issue #51). It serves
+// windows made by package window: Options.Native must give each
+// window's HWND (window.Window.Native), and Open fails with an error
+// wrapping ErrUnsupported without it. UI Automation calls the adapter
+// on its own threads, which answer from the latest tree; requests come
+// back through OnRequest on a goroutine of the adapter's. Active is true
+// once a UI Automation client asked for a window or listens for events,
+// or when RADUI_A11Y forces it. Served: names, control types, states,
+// bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,
+// ExpandCollapse, Selection and SelectionItem; a basic Text pattern
+// (document and selection ranges, reading by character, word, line and
+// paragraph); focus, property, structure, selection, text and alert
+// events. Not served: scrolling, tables' row and column positions, and
+// text attributes. A password field's value is never read.
 //
 // # Opening and the context
 //
@@ -49,6 +66,30 @@
 // that error at once, before doing anything. Once Open has returned an
 // Adapter, ctx no longer matters: cancelling it later does not close
 // the Adapter, which lives until Close.
+//
+// # Announcements, invalid and busy states, and checking names
+//
+// Adapter.Announce asks the screen reader to say a status change that
+// shows nowhere focusable ("3 files copied"), politely or assertively,
+// as a web live region does. A node's Invalid state marks a value that
+// failed validation and Busy one whose content a background task is
+// still changing. Check walks a tree and reports controls without a
+// name, for tests. Platform mapping: on Linux, Announce sends AT-SPI's
+// object:announcement event (Orca 46 and later) and Invalid is the
+// invalid-entry state; these are tested against a private D-Bus, not
+// yet with Orca. On macOS, Announce posts an NSAccessibility
+// announcement (Polite at medium priority, Assertive at high) and
+// Invalid adds "invalid entry" to the help text, as NSAccessibility has
+// no invalid property; Busy shows only on a progress bar (an
+// indeterminate one). The macOS mapping is untested with VoiceOver (it
+// is built and vetted only). On Windows, Announce raises a UI
+// Automation notification on the window (Polite as MostRecent,
+// Assertive as ImportantMostRecent; nothing before Windows 10 1709),
+// Invalid sets IsDataValidForForm to false, and Busy sets the
+// AriaProperties string to "busy=true" (and hides a progress bar's
+// value, as on macOS); this is tested against the package's fake UI
+// Automation, not yet with Narrator or NVDA. Elsewhere Announce does
+// nothing.
 //
 // # When to use it
 //
@@ -87,6 +128,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 )
@@ -184,13 +227,51 @@ const (
 	Modal
 	Default     // the default button of its window or dialog
 	HasPopup    // opens a menu or list
-	Busy        // an indeterminate progress bar
+	Busy        // an indeterminate progress bar, or content a background task is still changing
 	Active      // the window is the active one
 	Offscreen   // scrolled out of view
 	Horizontal  // a slider or separator's orientation
 	Vertical    //
 	MultiSelect // a list where several items can be selected
+	// Invalid says the node's value fails validation (a form field
+	// whose entry was refused). AT-SPI: invalid-entry. macOS: "invalid
+	// entry" is added to the node's help text (untested with VoiceOver).
+	Invalid
 )
+
+// Politeness says how urgently an announcement is read (Adapter.Announce),
+// as a live region's politeness does on the web.
+type Politeness uint8
+
+// Politeness values.
+const (
+	// Polite waits until the screen reader has finished what it is
+	// saying: "3 files copied", "Saved".
+	Polite Politeness = iota
+	// Assertive interrupts it: errors and warnings that need attention
+	// now.
+	Assertive
+)
+
+// maxAnnounce is the most bytes of an announcement passed on: more is
+// cut at a character boundary, so that a runaway message (a whole log)
+// cannot flood the bus or the screen reader.
+const maxAnnounce = 1024
+
+// announceText returns the text an announcement passes on: s without
+// leading and trailing space, cut to maxAnnounce bytes at a character
+// boundary. It is "" when there is nothing to say.
+func announceText(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxAnnounce {
+		i := maxAnnounce
+		for i > 0 && !utf8.RuneStart(s[i]) {
+			i--
+		}
+		s = strings.TrimSpace(s[:i])
+	}
+	return s
+}
 
 // Action is something an assistive technology can ask a node to do.
 type Action uint8
@@ -337,8 +418,9 @@ type Request struct {
 // Options configures Open. A nil *Options means the zero Options; Open
 // copies *Options, so the caller may change or reuse it afterwards.
 //
-// On Linux the zero Options work, with requests dropped. On macOS Open
-// fails with an error wrapping ErrUnsupported unless Native is set.
+// On Linux the zero Options work, with requests dropped. On macOS and
+// Windows Open fails with an error wrapping ErrUnsupported unless Native
+// is set.
 type Options struct {
 	// AppName is the application's name as assistive technologies show
 	// it. Empty means the base name of os.Args[0].
@@ -349,9 +431,9 @@ type Options struct {
 	Toolkit string
 	Version string
 	// OnRequest receives requests (press, set text, focus...). It runs
-	// on the adapter's goroutine on Linux and on the main thread on
-	// macOS; forward to the UI goroutine (window.App.Post). Nil drops
-	// requests.
+	// on the adapter's goroutine on Linux and Windows and on the main
+	// thread on macOS; forward to the UI goroutine (window.App.Post).
+	// Nil drops requests.
 	//
 	// On every platform, OnRequest and OnActive must not call the
 	// adapter's Close or Remove, and must not block waiting for the
@@ -366,15 +448,17 @@ type Options struct {
 	// stop listening. On Linux it runs on one of the adapter's
 	// goroutines, which may not be the one OnRequest runs on, and may
 	// run at the same time as OnRequest; on macOS it runs on the main
-	// thread, from inside Active. The rule for OnRequest applies: do
+	// thread, from inside Active; on Windows on the goroutine OnRequest
+	// runs on, once, when a client first asks for a window. The rule for OnRequest applies: do
 	// not call Close or Remove from it, and do not block waiting for
 	// the goroutine that calls them.
 	OnActive func(active bool)
 	// Native returns the platform's handle for window win, as
-	// window.Window.Native does, or 0 if there is none. macOS needs it
-	// (the adapter attaches each window's elements to its NSView); it
-	// is ignored elsewhere. On macOS it is called from Update, Remove
-	// and Close, on the goroutine that calls them (the main thread).
+	// window.Window.Native does, or 0 if there is none. macOS and
+	// Windows need it (the adapter attaches each window's elements to
+	// its NSView, or serves them from its HWND); it is ignored on
+	// Linux. It is called from Update (and on macOS from Remove and
+	// Close too), on the goroutine that calls them.
 	Native func(win uint32) uintptr
 }
 

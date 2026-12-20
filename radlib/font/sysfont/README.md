@@ -110,7 +110,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/font/sysfont"
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
 )
 
 func main() {

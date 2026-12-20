@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/icontheme"
-	"git.radon.win/radon/radlib-go/v2/sys/mimeinfo"
+	"git.radon.win/radon/radgo/radlib/sys/icontheme"
+	"git.radon.win/radon/radgo/radlib/sys/mimeinfo"
 )
 
 // Fill a file manager's type column and icon for one file.

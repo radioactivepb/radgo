@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 func addDesktop(ctx context.Context, abs string, fi fs.FileInfo, _ *Options) error {

@@ -52,8 +52,20 @@ func (r *Root) ShowToast(t Toast) (close func()) {
 	}
 	card.startTimer()
 	r.Invalidate()
+	// With Root.Transitions the card slides up and fades in.
+	if r.Transitions {
+		rise := toastRise
+		card.shift, card.fade = gfx.Point{Y: rise}, 1
+		card.arrive.run(&card.Base, transitionLong, EaseOut, func(v float64) {
+			card.setShift(gfx.Point{Y: Lerp(rise, 0, v)})
+			card.setFade(1 - v)
+		})
+	}
 	return card.close
 }
+
+// toastRise is how far a toast slides in from below.
+const toastRise = 24.0
 
 // ShowToast shows t in the widget's window, inheriting the widget's
 // theme. It does nothing while the widget is not in a window.
@@ -94,6 +106,15 @@ type toastCard struct {
 	left   time.Duration
 	since  time.Time
 	closed bool
+	closeB *Button // the close button, or nil
+	arrive motion  // sliding in (Root.Transitions)
+}
+
+// stringsChanged names the close button from the Root's Strings.
+func (c *toastCard) stringsChanged() {
+	if c.closeB != nil {
+		c.closeB.Label = stringsOf(c).Close
+	}
 }
 
 func newToastCard(t Toast, st *toastStack) *toastCard {
@@ -132,7 +153,8 @@ func newToastCard(t Toast, st *toastStack) *toastCard {
 	}
 	if !t.NoClose {
 		b := NewButton("", c.close)
-		b.Kind, b.Icon, b.Label = ButtonFlat, closeIcon, "Close"
+		b.Kind, b.Icon, b.Label = ButtonFlat, closeIcon, englishStrings.Close
+		c.closeB = b
 		b.SetFocusable(false)
 		kids = append(kids, b)
 	}
@@ -171,7 +193,7 @@ func (c *toastCard) resume() {
 	if c.left < 0 || r == nil || c.closed || c.cancel != nil {
 		return
 	}
-	c.since = time.Now()
+	c.since = r.now()
 	c.cancel = r.After(c.left, c.close)
 }
 
@@ -181,7 +203,11 @@ func (c *toastCard) pause() {
 	}
 	c.cancel()
 	c.cancel = nil
-	c.left = max(time.Second, c.left-time.Since(c.since))
+	now := time.Now()
+	if r := c.Root(); r != nil {
+		now = r.now()
+	}
+	c.left = max(time.Second, c.left-now.Sub(c.since))
 }
 
 func (c *toastCard) close() {
@@ -189,6 +215,7 @@ func (c *toastCard) close() {
 		return
 	}
 	c.closed = true
+	c.arrive.cancel()
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil

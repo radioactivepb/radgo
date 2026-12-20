@@ -3,7 +3,7 @@
 # sanitize
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/html/sanitize"
+import "git.radon.win/radon/radgo/radlib/web/html/sanitize"
 ```
 
 Package sanitize reduces untrusted HTML to an allow\-list of elements, attributes and URL schemes, for apps that store, export, forward or show HTML they did not write: feed content and podcast show notes, chat messages with HTML bodies, mail previews, pasted rich text and Markdown with raw HTML.
@@ -67,7 +67,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/html/sanitize"
+	"git.radon.win/radon/radgo/radlib/web/html/sanitize"
 )
 
 func main() {
@@ -154,8 +154,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
-	"git.radon.win/radon/radlib-go/v2/web/html/sanitize"
+	"git.radon.win/radon/radgo/radlib/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html/sanitize"
 )
 
 func main() {
@@ -255,7 +255,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/web/html/sanitize"
+	"git.radon.win/radon/radgo/radlib/web/html/sanitize"
 )
 
 func main() {

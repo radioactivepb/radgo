@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/math/geom"
+	"git.radon.win/radon/radgo/radlib/math/geom"
 )
 
 func Example() {

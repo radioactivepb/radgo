@@ -61,12 +61,16 @@ type cocoaBackend struct {
 	keysDown     []uint16
 	kbFocus      *cocoaWindow
 	cursorHidden bool
+	plock        cocoaLock // pointer lock and custom cursors (cocoapointerlock_darwin.go)
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
 	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
 	wakeEv       darwin.ID   // retained: the wake event the stub posts
 	secure       secureInput // secure event input for password fields (ime_darwin.go)
+	screenNote   darwin.ID   // the screen-change notification's name (cocoamonitor_darwin.go)
+	pen          macPen      // pen and trackpad pinch (cocoatouch_darwin.go)
+	delegate     appDelegate // NSApp's delegate, for ReopenEvent (cocoaapp_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -88,12 +92,14 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	b.actions = darwin.Alloc("NSMutableArray")
 	b.secure = newSecureEventInput()
 	b.menus.init(b)
+	b.observeScreens()
 	// AppKit calls the content view's stub methods (drag and drop, text
 	// from the Character Viewer) from inside nextEventMatchingMask, which
 	// keeps waiting afterwards; posting the wake event ends the wait so
 	// pollState turns the recorded calls into events straight away.
 	b.wakeEv = b.wakeEvent().Retain()
 	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
+	b.setAppDelegate()
 	b.nsapp.Send("finishLaunching")
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
 	return b, nil
@@ -118,6 +124,8 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 
 func (b *cocoaBackend) close() {
 	b.secure.set(false)
+	b.closePointerLock()
+	b.closeAppDelegate()
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()
@@ -128,6 +136,9 @@ func (b *cocoaBackend) close() {
 		b.lastMouse = 0
 	}
 	b.menus.close()
+	if b.screenNote != 0 {
+		darwin.Class("NSNotificationCenter").Send("defaultCenter").Send("removeObserver:", b.actions)
+	}
 	b.actions.Release()
 }
 
@@ -194,7 +205,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		// App.Post's wake-up event only ends the wait if the posted
 		// events are queued, as the other backends do (#195).
 		b.app.takePosted()
-		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}
 		if timeout > 0 && !time.Now().Before(deadline) {
@@ -225,6 +236,7 @@ func (b *cocoaBackend) pollState() {
 			}
 			b.mods, b.flags = 0, 0
 			b.keys.Reset()
+			old.unlockPointer() // the lock ends with the key window
 			old.w.focused = false
 			b.app.push(FocusEvent{old.w, false})
 		}
@@ -247,6 +259,10 @@ func (b *cocoaBackend) pollState() {
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
 		if b.menus.chosen(sender) {
+			continue
+		}
+		if b.isScreenNote(sender) {
+			b.app.push(MonitorEvent{})
 			continue
 		}
 		for _, cw := range b.windows {
@@ -320,6 +336,10 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		return // only there to end the wait
 	}
 	cw := b.windowFor(ev.Send("window"))
+	if b.tabletAndGestures(cw, ev, typ) {
+		b.nsapp.Send("sendEvent:", ev)
+		return
+	}
 	switch typ {
 	case evKeyDown, evKeyUp:
 		b.flags = ev.SendUint("modifierFlags")
@@ -381,14 +401,16 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evLeftDown {
 			b.setLastMouse(ev)
 		}
-		if cw != nil {
-			cw.mouseButton(ev, typ)
+		if cw != nil && cw.mouseButton(ev, typ) {
+			return // a custom title bar's press, done (titleBarPress)
 		}
 	case evMouseMoved, evLeftDragged, evRightDragged, evOtherDragged, evMouseEntered:
 		if typ == evLeftDragged {
 			b.setLastMouse(ev)
 		}
-		if t := b.moveTarget(cw, ev); t != nil && t != cw {
+		if b.lockMotion(ev, typ) {
+			// locked: relative motion only
+		} else if t := b.moveTarget(cw, ev); t != nil && t != cw {
 			t.mouseMovedTo(t.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation")))
 		} else if cw != nil {
 			cw.mouseMoved(ev)
@@ -575,6 +597,11 @@ type cocoaWindow struct {
 	// sourceMemo is the input source to select again when a password
 	// field's Roman-only limit is lifted (passwordChanged).
 	sourceMemo inputSourceMemo
+
+	// screenFrame is the frame of the screen the window was on at the
+	// last sync; screenSeen is set once it was read.
+	screenFrame darwin.Rect
+	screenSeen  bool
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -591,6 +618,9 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
+	if o.CustomTitleBar {
+		customTitleStyle(win) // cocoatitlebar_darwin.go
+	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
 		win.Send("setContentMinSize:", darwin.Size{W: float64(max(o.MinWidth, 1)), H: float64(max(o.MinHeight, 1))})
 	}
@@ -661,6 +691,7 @@ func (cw *cocoaWindow) sync() {
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
+	cw.checkScreen()
 }
 
 func (cw *cocoaWindow) setMaximized(on bool) {
@@ -689,7 +720,9 @@ func (cw *cocoaWindow) pos(ev darwin.ID) (x, y float64, inside bool) {
 	return x, y, x >= 0 && y >= 0 && x < float64(cw.w.width) && y < float64(cw.w.height)
 }
 
-func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
+// mouseButton reports a button event, and whether it was a press that
+// a custom title bar took (titleBarPress), which AppKit must not see.
+func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (consumed bool) {
 	b := cw.b
 	x, y, inside := cw.pos(ev)
 	pressed := typ == evLeftDown || typ == evRightDown || typ == evOtherDown
@@ -716,11 +749,14 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	}
 	if pressed {
 		if !inside {
-			return // the title bar or a resize edge: AppKit's
+			return false // the title bar or a resize edge: AppKit's
+		}
+		if cw.titleBarPress(ev, typ, x, y) {
+			return true
 		}
 		cw.held = append(cw.held, btn)
 		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})
-		return
+		return false
 	}
 	// A release goes to the app only if it saw the press. Control-click
 	// was reported as right, so a left release that matches no held left
@@ -729,7 +765,7 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	// must not end the right press (#194).
 	i := heldRelease(cw.held, btn, typ == evLeftUp)
 	if i < 0 {
-		return
+		return false
 	}
 	h := cw.held[i]
 	cw.held = append(cw.held[:i], cw.held[i+1:]...)
@@ -737,6 +773,7 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	if len(cw.held) == 0 && !inside && cw.inContent {
 		cw.leave()
 	}
+	return false
 }
 
 // heldRelease returns the index in held of the press that a release of
@@ -848,11 +885,17 @@ func (cw *cocoaWindow) scroll(ev darwin.ID) {
 
 func (cw *cocoaWindow) applyCursor() {
 	b := cw.b
-	if cw.cursor == CursorHidden {
+	if cw.cursor == CursorHidden || b.plock.win == cw {
 		b.showCursor(false)
 		return
 	}
 	b.showCursor(true)
+	if cw.cursor.isCustom() {
+		if c := b.customCursor(cw); c != 0 {
+			c.Send("set")
+			return
+		}
+	}
 	name := "arrowCursor"
 	switch cw.cursor {
 	case CursorText:
@@ -1035,7 +1078,9 @@ func (cw *cocoaWindow) setCursor(c Cursor) {
 
 func (cw *cocoaWindow) close() {
 	b := cw.b
+	cw.dropLock()
 	b.menus.windowClosed(cw.w)
+	b.touchWindowClosed(cw)
 	if b.kbFocus == cw {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]

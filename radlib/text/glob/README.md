@@ -3,7 +3,7 @@
 # glob
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/glob"
+import "git.radon.win/radon/radgo/radlib/text/glob"
 ```
 
 Package glob matches file paths against glob patterns such as "src/\*\*/\*.go" or "\*.\{jpg,png\}", finds the files in a directory tree that match one, and decides which paths of a tree are ignored by .gitignore files, the way git decides.
@@ -100,7 +100,7 @@ import (
 	"io/fs"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -273,7 +273,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -312,7 +312,7 @@ import (
 	"fmt"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -370,7 +370,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -449,7 +449,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -585,7 +585,7 @@ import (
 	"io/fs"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -770,7 +770,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -808,7 +808,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {
@@ -837,7 +837,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/glob"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 func main() {

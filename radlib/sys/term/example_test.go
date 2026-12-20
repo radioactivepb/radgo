@@ -6,7 +6,7 @@ import (
 	"os"
 	"os/signal"
 
-	"git.radon.win/radon/radlib-go/v2/sys/term"
+	"git.radon.win/radon/radgo/radlib/sys/term"
 )
 
 // A key-at-a-time loop, as a line editor or a game has: raw mode, keys

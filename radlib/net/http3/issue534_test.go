@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/altsvc"
+	"git.radon.win/radon/radgo/radlib/net/altsvc"
 )
 
 // A non-ASCII Host was refused (#532); net/http converts it to its ASCII

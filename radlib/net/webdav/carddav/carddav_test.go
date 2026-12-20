@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -175,5 +176,48 @@ func TestSync(t *testing.T) {
 	res2, err := c.Sync(ctx, "/addressbooks/me/c/", res.Token)
 	if err != nil || len(res2.Changed) != 0 || fmt.Sprint(res2.Removed) != "[/addressbooks/me/c/0.vcf]" {
 		t.Errorf("%+v %v", res2, err)
+	}
+}
+
+// A changed card that the multiget then answers 404 for is removed; one
+// it leaves out is reported changed with ErrNoData, never as removed.
+func TestSyncMultigetGaps(t *testing.T) {
+	s := davtest.New()
+	s.Mkcol("/addressbooks/me/c/", xmlBook)
+	c := newClient(t, s, nil, nil)
+	for i := 0; i < 3; i++ {
+		c.Put(ctx, fmt.Sprintf("/addressbooks/me/c/%d.vcf", i), card(fmt.Sprint("u", i), fmt.Sprint("P", i), "p@example.com"), nil)
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), "addressbook-multiget") {
+			del := httptest.NewRequest("DELETE", "https://dav.example.com/addressbooks/me/c/0.vcf", nil)
+			s.ServeHTTP(httptest.NewRecorder(), del)
+			b = []byte(strings.Replace(string(b), "<D:href>/addressbooks/me/c/1.vcf</D:href>", "", 1))
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(b)))
+		s.ServeHTTP(w, r)
+	})
+	c = newClient(t, h, nil, nil)
+	res, err := c.Sync(ctx, "/addressbooks/me/c/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(res.Removed) != "[/addressbooks/me/c/0.vcf]" {
+		t.Errorf("removed %v", res.Removed)
+	}
+	var ok, missing int
+	for _, o := range res.Changed {
+		switch {
+		case o.Path == "/addressbooks/me/c/2.vcf" && o.Err == nil && o.Card != nil:
+			ok++
+		case o.Path == "/addressbooks/me/c/1.vcf" && errors.Is(o.Err, ErrNoData) && o.Card == nil:
+			missing++
+		default:
+			t.Errorf("changed %+v", o)
+		}
+	}
+	if ok != 1 || missing != 1 {
+		t.Errorf("changed %+v", res.Changed)
 	}
 }

@@ -58,8 +58,10 @@ type Options struct {
 	// MaxResponseSize is the most bytes of one XML response body. Zero
 	// means DefaultMaxResponseSize; a negative value means no limit.
 	MaxResponseSize int64
-	// MaxResponses is the most DAV:response elements in one multistatus.
-	// Zero means DefaultMaxResponses; a negative value means no limit.
+	// MaxResponses is the most DAV:response elements in one multistatus,
+	// and also the most DAV:href elements in it and the most failed
+	// entries a MultiStatusError holds. Zero means DefaultMaxResponses; a
+	// negative value means no limit.
 	MaxResponses int
 	// MaxPropSize is the most bytes of one property value. Zero means
 	// DefaultMaxPropSize; a negative value means no limit.
@@ -185,7 +187,10 @@ func pick64(v, def int64) int64 {
 	return v
 }
 
+// isCredentialHeader reports whether k, in any case, names a header that
+// carries credentials.
 func isCredentialHeader(k string) bool {
+	k = http.CanonicalHeaderKey(k)
 	return k == "Authorization" || k == "Cookie" || k == "Proxy-Authorization"
 }
 
@@ -577,7 +582,7 @@ func (c *Client) authorize(r *http.Request) error {
 	if !c.trusted(r.URL) {
 		for k := range r.Header {
 			if isCredentialHeader(k) {
-				r.Header.Del(k)
+				delete(r.Header, k) // the key as set, canonical or not
 			}
 		}
 		return nil

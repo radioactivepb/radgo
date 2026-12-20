@@ -216,6 +216,28 @@ func TestRFC4918Lock(t *testing.T) {
 	}
 }
 
+// A lock whose answer body is broken keeps the token from the header.
+func TestLockBadBody(t *testing.T) {
+	for _, hdr := range []string{"<urn:uuid:1>", ""} {
+		c := newTest(t, "https://dav.example.com/", func(w http.ResponseWriter, r *http.Request) {
+			if hdr != "" {
+				w.Header().Set("Lock-Token", hdr)
+			}
+			io.WriteString(w, "<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery>")
+		}, nil, nil)
+		l, err := c.Lock(ctx, "a", nil)
+		if hdr == "" {
+			if err == nil {
+				t.Errorf("no token: %+v", l)
+			}
+			continue
+		}
+		if err != nil || l.Token != "urn:uuid:1" || l.Timeout != 0 || l.Path != "/a" {
+			t.Errorf("%+v %v", l, err)
+		}
+	}
+}
+
 func TestQuotaAndPrincipal(t *testing.T) {
 	s := davtest.New()
 	s.Put("/files/a", []byte("12345"), "")
@@ -390,5 +412,22 @@ func TestFSShortBody(t *testing.T) {
 	}
 	if b, err := io.ReadAll(f); len(b) != 10 || !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Errorf("Read %d %v", len(b), err)
+	}
+}
+
+// An empty root is the endpoint, not the server root.
+func TestFSEndpointRoot(t *testing.T) {
+	s := davtest.New()
+	s.Put("/files/a.txt", []byte("endpoint"), "text/plain")
+	s.Put("/a.txt", []byte("server root"), "text/plain")
+	c := davClient(t, s, "https://dav.example.com/files/", nil)
+	fsys := c.FS("")
+	defer fsys.Close()
+	b, err := fs.ReadFile(fsys, "a.txt")
+	if err != nil || string(b) != "endpoint" {
+		t.Fatalf("ReadFile = %q, %v", b, err)
+	}
+	if err := fstest.TestFS(fsys, "a.txt"); err != nil {
+		t.Fatal(err)
 	}
 }

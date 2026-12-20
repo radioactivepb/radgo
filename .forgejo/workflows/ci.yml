@@ -421,13 +421,10 @@ jobs:
   # API compatibility of the whole module against the last release tag.
   # One run covers radlib/ and radui/ (it used to run once per repository,
   # with -dir ../radui-go for RadUI). Needs full history and tags.
-  # The baseline flags (which ref to compare with, while radgo has no v0.*
-  # tag yet, and the api-breaks.txt allowlists) are set by the apicompat
-  # slice of the radgo cutover, which is changing radlib/internal/apicompat.
-  # Until that lands, and until radgo's first tag (v0.2.1) exists, this step
-  # fails with "no v* tag reachable from HEAD". That slice documents an
-  # interim run against the legacy/radlib-go and legacy/radui-go v2.0.0
-  # tags (-oldsub flags) in radlib/internal/apicompat/doc.go.
+  # Baseline: the latest vX.Y.Z tag reachable from HEAD (legacy/... tags are
+  # ignored). Before radgo's first tag (v0.2.1) exists, it compares against
+  # the old v2.0.0 releases through the legacy/ tags with -oldsub (see
+  # radlib/internal/apicompat/doc.go). Allowlist: api-breaks.txt at the root.
   apicompat:
     needs: changes
     if: github.event_name != 'schedule' && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')
@@ -443,8 +440,13 @@ jobs:
           git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
           git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --tags origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
-      - name: apicompat (against the last v* tag)
-        run: go run ./radlib/internal/apicompat -only-breaks
+      - name: apicompat (against the last v* tag, or the legacy v2.0.0 tags before the first radgo tag)
+        run: |
+          if git tag --merged HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            go run ./radlib/internal/apicompat -only-breaks
+          else
+            go run ./radlib/internal/apicompat -only-breaks -oldsub radlib=legacy/radlib-go/v2.0.0 -oldsub radui=legacy/radui-go/v2.0.0
+          fi
 
   # One govulncheck for the whole module (it was one per repository).
   # Runs weekly on the schedule too, where `changes` says both trees.

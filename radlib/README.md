@@ -25,7 +25,7 @@ go get git.radon.win/radon/radgo/radlib
 The repository is private. Set `GOPRIVATE=git.radon.win` and give git
 credentials for the host (for example a `~/.netrc` entry) before `go get`.
 
-API conventions for this repository and radui-go are in [API.md](API.md). Decisions made and why are in [DECISIONS.md](DECISIONS.md).
+API conventions for radgo (RadLib and RadUI) are in [API.md](../API.md). Decisions made and why are in [DECISIONS.md](../DECISIONS.md).
 
 ## Requirements
 
@@ -61,7 +61,7 @@ Packages are grouped by domain. Nothing lives at the top level.
 **Experimental packages.** A package marked **Experimental** below (and
 `Experimental:` in its package doc) is outside the v2 compatibility
 promise. Experimental: may change in any release; packages graduate one at
-a time in a minor release (see [API.md](API.md), "Stability and
+a time in a minor release (see [API.md](../API.md), "Stability and
 experimental packages"). Every other package is **Stable**: inside the v2
 compatibility promise, so from v2.0.0 it changes only in compatible ways
 until v3. Each package doc says which in its `# Status` section.
@@ -1130,7 +1130,7 @@ package stops and returns an error instead.
 - macOS: notification clicks, sleep and lock notifications need a delegate or run loop observer, so `sys/notify` reports no events there and `sys/power`/`sys/idle` notice wake-ups and locks by polling. `sys/ffi.Stub` can provide the delegates later.
 - `sys/hotkey` on Linux needs the GlobalShortcuts portal (KDE Plasma 5.27+, GNOME 48+); there is no X11 grab fallback.
 
-[PLAN.md](PLAN.md) tracks what comes next.
+[PLAN.md](../PLAN.md) tracks what comes next.
 
 ## Testing
 

@@ -223,7 +223,9 @@ func TestLivePasteStalls(t *testing.T) {
 	s.tm.WaitText(wait, "> xy")
 	s.tm.Type("\r") // swallowed by the paste; the stall still counts
 	time.Sleep(50 * time.Millisecond)
-	s.tm.Type("q\x03")
+	s.tm.Type("q")
+	time.Sleep(50 * time.Millisecond)
+	s.tm.Type("\x03")
 	if r := s.result(ch); !errors.Is(r.err, ErrInterrupted) {
 		t.Errorf("Ctrl+C: %q, %v", r.line, r.err)
 	}

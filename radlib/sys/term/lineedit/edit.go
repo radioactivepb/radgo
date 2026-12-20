@@ -1,7 +1,6 @@
 package lineedit
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -97,9 +96,13 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	// after a quiet pasteWait. A paste that starts later is live and
 	// waits for its marker.
 	stalePaste := false
+	// stalled: a live paste has been quiet for livePasteWait, and its
+	// text so far was shown (flushed, with no input since). It lasts
+	// until that paste ends.
+	stalled, flushed, flushing := false, false, false
 	emit := func(in keys.Input) {
-		if in.Pasted {
-			stalePaste = false
+		if in.Pasted && !flushing {
+			stalePaste, stalled = false, false
 		}
 		queue = append(queue, in)
 	}
@@ -117,8 +120,6 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		}
 	}()
 	lastInput := time.Now()
-	stalled := false // a live paste has been quiet for livePasteWait
-	flushed := false // and its text was shown, with no input since
 
 	if !e.carry.queried {
 		// Not under e.mu: the wait must not hold up Writer or Close.
@@ -193,25 +194,16 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		select {
 		case c := <-chunks:
 			lastInput = time.Now()
-			if stalled && dec.InPaste() {
-				// Ctrl+C at the end of a read, after the paste stalled: the
-				// way out of a paste whose end marker was lost.
-				for _, cc := range []string{"\x03", "\x1b[99;5u"} {
-					if d, ok := bytes.CutSuffix(c.data, []byte(cc)); ok {
-						dec.Feed(d, emit)
-						dec.EndPaste(emit)
-						emit(keys.Input{Rune: 'c', Mods: keys.Mods{Ctrl: true}})
-						c.data = nil
-						break
-					}
-				}
+			if stalled && dec.InPaste() && onlyCtrlC(c.data) {
+				// A read of nothing but Ctrl+C, after the paste stalled:
+				// the way out of a paste whose end marker was lost.
+				dec.EndPaste(emit)
+				emit(keys.Input{Rune: 'c', Mods: keys.Mods{Ctrl: true}})
+				c.data = nil
 			}
 			flushed = false
 			if len(c.data) > 0 {
 				dec.Feed(c.data, emit)
-			}
-			if !dec.InPaste() {
-				stalled = false
 			}
 			if c.err != nil {
 				dec.Flush(emit)
@@ -251,7 +243,9 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			case stalePaste && dec.InPaste() && quiet >= pasteWait:
 				dec.EndPaste(emit)
 			case !flushed && dec.InPaste() && quiet >= livePasteWait:
+				flushing = true
 				dec.FlushPaste(emit)
+				flushing = false
 				stalled, flushed = true, true
 			}
 		case <-ctx.Done():
@@ -618,4 +612,21 @@ func (e *Editor) vertical(dir int) {
 		p = n
 	}
 	b.pos = p
+}
+
+// onlyCtrlC reports whether p decodes to Ctrl+C keys and nothing else,
+// however the terminal encodes them (a control byte, CSI u with lock
+// modifiers or a release event, modifyOtherKeys).
+func onlyCtrlC(p []byte) bool {
+	var d keys.Decoder
+	ok, n := true, 0
+	check := func(in keys.Input) {
+		n++
+		if in.Pasted || in.Reply != nil || in.Key != 0 || in.Rune != 'c' || !in.Mods.Ctrl || in.Mods.Alt || in.Mods.Shift {
+			ok = false
+		}
+	}
+	d.Feed(p, check)
+	d.Flush(check)
+	return ok && n > 0
 }

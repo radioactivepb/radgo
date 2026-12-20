@@ -16,7 +16,8 @@ import (
 )
 
 // hostile are positional candidates that a script must treat as text.
-var hostile = []string{"a b.txt", "$(touch canary)", "`touch canary`", "it's", "semi;colon", "col:on", "tab\tbad", "new\nline"}
+var hostile = []string{"a b.txt", "$(touch canary)", "`touch canary`", "it's", "semi;colon", "col:on", "tab\tbad", "new\nline",
+	"x’;touch canary;’b", ":8080"}
 
 func compTree() *Command {
 	global := flag.NewFlagSet("", flag.ContinueOnError)
@@ -27,7 +28,7 @@ func compTree() *Command {
 	open.StringVar(&out, "o", "", "write to `file`")
 	open.StringVar(&out, "output", "", "write to `file`")
 	open.Bool("a", false, "open all")
-	open.Var(NewChoice("text", "text", "json"), "format", "output format")
+	open.Var(NewChoice("text", "text", "json"), "format", "output format\n(text or json)")
 	return &Command{
 		Global: global,
 		Commands: []*Command{
@@ -45,6 +46,8 @@ func compTree() *Command {
 				{Name: "add", Short: "Add a remote", Exec: func(context.Context, []string) error { return nil }},
 			}},
 			{Name: "edit", Short: "Edit files", Exec: func(context.Context, []string) error { return nil }},
+			{Name: "cd", Short: "Change folder", Exec: func(context.Context, []string) error { return nil },
+				Complete: func(context.Context, []string, string) ([]Completion, Directive) { return nil, DirsOnly }},
 			{Name: "secret", Hidden: true, Exec: func(context.Context, []string) error { return nil }},
 			CompletionCommand(),
 		},
@@ -66,7 +69,7 @@ func TestComplete(t *testing.T) {
 		want   []string
 		d      Directive
 	}{
-		{"", GNU, []string{"open", "remote", "edit", "completion"}, NoFiles},
+		{"", GNU, []string{"open", "remote", "edit", "cd", "completion"}, NoFiles},
 		{"re", GNU, []string{"remote"}, NoFiles},
 		{"remote|", GNU, []string{"add"}, NoFiles},
 		{"-", GNU, []string{"--color", "-v"}, NoFiles},
@@ -110,7 +113,7 @@ func TestCompleteProtocol(t *testing.T) {
 	if err := Run(context.Background(), compTree(), []string{"__complete", "open", ""}, o); err != nil {
 		t.Fatal(err)
 	}
-	want := "a b.txt\n$(touch canary)\n`touch canary`\nit's\nsemi;colon\ncol:on\n:2\n"
+	want := "a b.txt\n$(touch canary)\n`touch canary`\nit's\nsemi;colon\ncol:on\nx’;touch canary;’b\n:8080\n:2\n"
 	if b.String() != want {
 		t.Errorf("protocol output %q, want %q", b.String(), want)
 	}
@@ -237,13 +240,20 @@ show clitest open ''
 show clitest --color=al
 show clitest --color = n
 show clitest -v open --f
+show clitest open col : ''
+show clitest cd My
 `
+	if err := os.Mkdir(filepath.Join(dir, "My Docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	out := runShell(t, dir, env, "bash", "--norc", "--noprofile", "-c", script)
 	want := `[remote]
-[a\ b.txt][\$\(touch\ canary\)][\` + "`" + `touch\ canary\` + "`" + `][it\'s][semi\;colon][col:on]
+[a\ b.txt][\$\(touch\ canary\)][\` + "`" + `touch\ canary\` + "`" + `][it\'s][semi\;colon][col:on][$'x\342\200\231;touch canary;\342\200\231b'][:8080]
 [--color=always]
 [never]
 [--format]
+[on]
+[My\ Docs]
 `
 	if out != want {
 		t.Errorf("bash:\n%s\nwant:\n%s", out, want)
@@ -254,22 +264,27 @@ func TestShellZsh(t *testing.T) {
 	dir, env := shellEnv(t, "zsh")
 	// Stub the completion system: print what would be offered.
 	script := `_describe() { local arr=${@[4]}; shift 4; print -r -- "describe ${(j:|:)${(P)arr}} $*" }
-_files() { print -r -- "files $*" }
+_files() { print -r -- "files $PREFIX $*" }
+compset() { PREFIX=${PREFIX#*=} }
 compdef() { :; }
 source <(clitest completion zsh) || exit 1
-show() { words=("$@"); CURRENT=$#; _clitest_cli_complete }
+show() { words=("$@"); CURRENT=$#; PREFIX=${@[-1]}; _clitest_cli_complete }
 show clitest re
 show clitest open ''
 show clitest --color=n
 show clitest edit ''
 show clitest completion ''
+show clitest open --output=fi
+show clitest cd ''
 `
 	out := runShell(t, dir, env, "zsh", "-f", "-c", script)
 	want := "describe remote:Manage remotes \n" +
-		"describe a b.txt|$(touch canary)|`touch canary`|it's|semi;colon|col\\:on \n" +
+		"describe a b.txt|$(touch canary)|`touch canary`|it's|semi;colon|col\\:on|x’;touch canary;’b|\\:8080 \n" +
 		"describe --color=never \n" +
-		"files \n" +
-		"describe bash|zsh|fish|powershell \n"
+		"files  \n" +
+		"describe bash|zsh|fish|powershell \n" +
+		"files fi \n" +
+		"files  -/\n"
 	if out != want {
 		t.Errorf("zsh:\n%s\nwant:\n%s", out, want)
 	}
@@ -283,9 +298,14 @@ echo sep
 complete -C'clitest open '
 echo sep
 complete -C'clitest --color=n'
+echo sep
+complete -C'clitest open --output=fi'
 `
+	if err := os.WriteFile(filepath.Join(dir, "file.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	out := runShell(t, dir, env, "fish", "--no-config", "-c", script)
-	want := "remote\tManage remotes\nsep\n$(touch canary)\na b.txt\ncol:on\nit's\nsemi;colon\n`touch canary`\nsep\n--color=never\n"
+	want := "remote\tManage remotes\nsep\n$(touch canary)\n:8080\na b.txt\ncol:on\nit's\nsemi;colon\nx’;touch canary;’b\n`touch canary`\nsep\n--color=never\nsep\n--output=file.txt\n"
 	if out != want {
 		t.Errorf("fish:\n%s\nwant:\n%s", out, want)
 	}
@@ -305,7 +325,7 @@ foreach ($line in @('clitest re', 'clitest open ', '` + last + `')) {
 `
 	out := runShell(t, dir, env, "pwsh", "-NoProfile", "-NonInteractive", "-Command", script)
 	out = strings.ReplaceAll(out, "\r\n", "\n")
-	want := "remote\n--\n'a b.txt'\n'$(touch canary)'\n'`touch canary`'\n'it''s'\n'semi;colon'\ncol:on\n--\n--color=never\n--\n"
+	want := "remote\n--\n'a b.txt'\n'$(touch canary)'\n'`touch canary`'\n'it''s'\n'semi;colon'\ncol:on\n'x’’;touch canary;’’b'\n:8080\n--\n--color=never\n--\n"
 	if out != want {
 		t.Errorf("pwsh:\n%s\nwant:\n%s", out, want)
 	}

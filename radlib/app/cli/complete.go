@@ -131,11 +131,17 @@ func Complete(ctx context.Context, root *Command, args []string, opt *Options) (
 	return clean(c), d
 }
 
-// clean drops candidates the protocol cannot carry.
+// clean drops candidates whose value the protocol cannot carry, and cuts
+// descriptions to their first line.
 func clean(c []Completion) []Completion {
-	return slices.DeleteFunc(c, func(x Completion) bool {
-		return strings.ContainsAny(x.Value, "\n\r\t") || x.Value == "" || strings.ContainsAny(x.Description, "\n\r\t")
+	c = slices.DeleteFunc(c, func(x Completion) bool {
+		return x.Value == "" || strings.ContainsAny(x.Value, "\n\r\t")
 	})
+	for i := range c {
+		d, _, _ := strings.Cut(c[i].Description, "\n")
+		c[i].Description = strings.TrimSpace(strings.NewReplacer("\t", " ", "\r", " ").Replace(d))
+	}
+	return c
 }
 
 func completeValue(f *flag.Flag, prefix, before string) ([]Completion, Directive) {

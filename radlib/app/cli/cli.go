@@ -41,6 +41,11 @@ type Command struct {
 	// Exec runs the command with its positional arguments. A command
 	// without Exec needs a subcommand.
 	Exec func(ctx context.Context, args []string) error
+	// Complete returns candidates for the positional argument being
+	// typed, given the positional arguments before it and the prefix
+	// typed so far. nil offers file names. It must not have side effects:
+	// the shell calls it on every Tab.
+	Complete func(ctx context.Context, args []string, prefix string) ([]Completion, Directive)
 	// Hidden leaves the command out of help and suggestions.
 	Hidden bool
 }
@@ -170,17 +175,26 @@ func fill(o *Options, root *Command) *opts {
 }
 
 // Run runs the command of root's tree that args name. args do not
-// include the program name. It returns Exec's error, [flag.ErrHelp]
+// include the program name. When args[0] is "__complete" it answers a
+// completion script instead (see [Script]). It returns Exec's error, [flag.ErrHelp]
 // after printing help, or a [*UsageError] after printing it. See the
 // package doc for what Run changes in the flag sets.
 func Run(ctx context.Context, root *Command, args []string, opt *Options) error {
 	o := fill(opt, root)
+	if len(args) > 0 && (args[0] == "__complete" || args[0] == "__completew") && find(root, args[0]) == nil {
+		completeProto(ctx, root, args[1:], o, args[0] == "__completew")
+		return nil
+	}
 	r, err := resolve(root, args, o)
 	if err != nil {
 		return err
 	}
-	return r.cmd.Exec(ctx, r.args)
+	return r.cmd.Exec(context.WithValue(ctx, runKey{}, o), r.args)
 }
+
+// runKey is the context key under which Run passes its options to Exec,
+// for CompletionCommand.
+type runKey struct{}
 
 // Main runs [Run] on os.Args[1:] with a context that SIGINT cancels, and
 // exits: 0 on success or help, 1 for an error from Exec (printed as

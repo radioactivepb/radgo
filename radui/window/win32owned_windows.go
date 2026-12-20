@@ -66,14 +66,21 @@ func (ww *winWindow) ownedPlace(w, h int32) (x, y int32) {
 	if err != nil {
 		return win32.CW_USEDEFAULT, win32.CW_USEDEFAULT
 	}
+	// MonitorFromWindow takes a minimized window's restored place.
+	mi, miErr := win32.GetMonitorInfo(win32.MonitorFromWindow(oh, win32.MONITOR_DEFAULTTONEAREST))
 	if win32.IsIconic(oh) { // its rectangle is far off screen
 		if wp, err := win32.GetWindowPlacement(oh); err == nil {
 			r = wp.NormalPos
+			// In workspace coordinates (the work area's origin) for a
+			// window without WS_EX_TOOLWINDOW, as owners are.
+			if miErr == nil && win32.GetWindowLongPtr(oh, win32.GWL_EXSTYLE)&win32.WS_EX_TOOLWINDOW == 0 {
+				dx, dy := mi.Work.Left-mi.Monitor.Left, mi.Work.Top-mi.Monitor.Top
+				r.Left, r.Right, r.Top, r.Bottom = r.Left+dx, r.Right+dx, r.Top+dy, r.Bottom+dy
+			}
 		}
 	}
 	x, y = r.Left+(r.Width()-w)/2, r.Top+(r.Height()-h)/2
-	// MonitorFromWindow takes a minimized window's restored place.
-	if mi, err := win32.GetMonitorInfo(win32.MonitorFromWindow(oh, win32.MONITOR_DEFAULTTONEAREST)); err == nil {
+	if miErr == nil {
 		wa := mi.Work
 		x = max(min(x, wa.Right-w), wa.Left)
 		y = max(min(y, wa.Bottom-h), wa.Top)

@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -30,12 +31,36 @@ func writeAll(doc *Node, syn *Options) ([]byte, error) {
 		// Without the extension, the footnote definitions are written
 		// at the end, wherever they stand.
 		w.notes = []*Node{}
+		var all []*Node
+		numbered := false
 		doc.Walk(func(n *Node, entering bool) bool {
 			if entering && n.Kind == FootnoteDefinition {
-				w.notes = append(w.notes, n)
+				all = append(all, n)
+				numbered = numbered || n.Index > 0
 			}
 			return true
 		})
+		// Parse numbers the referenced definitions (Index) and leaves
+		// a second one with the same label unnumbered: list those in
+		// Index order. A tree built in code without numbers keeps its
+		// order.
+		w.noteNum = map[string]int{}
+		for _, d := range all {
+			if numbered && d.Index == 0 {
+				continue
+			}
+			if _, dup := w.noteNum[d.Label]; dup {
+				continue
+			}
+			w.notes = append(w.notes, d)
+			w.noteNum[d.Label] = 0
+		}
+		if numbered {
+			sort.SliceStable(w.notes, func(i, j int) bool { return w.notes[i].Index < w.notes[j].Index })
+		}
+		for i, d := range w.notes {
+			w.noteNum[d.Label] = i + 1
+		}
 	}
 	w.blocks(doc, false)
 	if len(w.notes) > 0 && w.err == nil {
@@ -78,9 +103,10 @@ type mdWriter struct {
 	// full is set for RenderMarkdown: every node kind Parse makes, list
 	// markers kept, the tree left unchanged.
 	full bool
-	// notes, when not nil, holds the footnote definitions written as
-	// one HTML section at the end (Footnotes off).
-	notes []*Node
+	// notes, when not nil, holds the footnote definitions written at
+	// the end (Footnotes off), and noteNum their numbers by label.
+	notes   []*Node
+	noteNum map[string]int
 	// marks holds the markers chosen for each list written (full mode,
 	// where the tree's ListData is not changed).
 	marks map[*Node]listMarks
@@ -634,7 +660,14 @@ func (iw *inlineWriter) children(n *Node, open int) {
 			if iw.w.syn.Footnotes {
 				iw.sb.WriteString(iw.cellPipes("[^" + c.Label + "]"))
 			} else {
-				iw.sb.WriteString(fmt.Sprintf(`<sup class="footnote-ref"><a href="#fn-%s">%d</a></sup>`, footnoteID(c.Label), c.Index))
+				// The number of the note in the list at the end.
+				var b bytes.Buffer
+				if n := iw.w.noteNum[c.Label]; n > 0 {
+					b.WriteString(strconv.Itoa(n))
+				} else {
+					escapeHTML(&b, c.Label)
+				}
+				iw.sb.WriteString("<sup>" + iw.cellPipes(b.String()) + "</sup>")
 			}
 		case Strikethrough:
 			if iw.w.full && !iw.w.syn.Strikethrough {

@@ -122,13 +122,21 @@ func (l *Sparkline) view() (i0, i1 int, x0, x1, y0, y1 float64, ok bool) {
 	if !ok {
 		return
 	}
-	if y0 == y1 {
-		y0, y1 = y0-1, y1+1
-	}
-	if x0 == x1 {
-		x0, x1 = x0-1, x1+1
-	}
+	y0, y1 = spread(y0, y1)
+	x0, x1 = spread(x0, x1)
 	return
+}
+
+// spread widens a range lo to hi that has no width in halves (the
+// scale divides by hi/2 - lo/2) around its centre: by 1, or by half the
+// centre's size for large values, kept finite.
+func spread(lo, hi float64) (float64, float64) {
+	if hi/2-lo/2 > 0 {
+		return lo, hi
+	}
+	c := lo/2 + hi/2
+	d := max(1, math.Abs(c)/2)
+	return max(c-d, -math.MaxFloat64), min(c+d, math.MaxFloat64)
 }
 
 // Paint draws the line, the area under it if set, and the dot.

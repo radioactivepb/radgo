@@ -12,7 +12,7 @@ const maxValuePasses = 1000
 // On... callback and a setter binds with Bind, so one Value can drive
 // several widgets and the application's own logic at once.
 //
-// Experimental: new in 2.1; the binding API may change before it is
+// Experimental: new in 0.3; the binding API may change before it is
 // declared stable.
 //
 // A Value is used like a widget, from the UI goroutine only (see
@@ -59,7 +59,7 @@ type valueSub[T any] struct {
 // Root, or in tests anything that runs the functions in order on one
 // goroutine.
 //
-// Experimental: new in 2.1, with Value.
+// Experimental: new in 0.3, with Value.
 type Poster interface {
 	Post(fn func())
 }

@@ -59,7 +59,7 @@ Writing tags to Matroska files and fragmented MP4 files; ID3v2 tags appended at 
 
 ### Status
 
-Experimental: new in 2.1. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Writing is checked by reading the result back with this package (and fuzzed); Ogg and MP4 files it writes were also decoded with FFmpeg 6.1 to the same audio and their tags read with ffprobe; files it writes have not yet been checked with other taggers or players, and WriteFile's atomic replace has not been run on a real Windows machine. The API may still change.
+Experimental: new in 0.3. Checked against files written by FFmpeg 6.1 (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska, with covers) and against ffprobe's tags and durations; APEv2 and ID3v2.2 only against hand\-built tags from their specifications. Writing is checked by reading the result back with this package (and fuzzed); Ogg and MP4 files it writes were also decoded with FFmpeg 6.1 to the same audio and their tags read with ffprobe; files it writes have not yet been checked with other taggers or players, and WriteFile's atomic replace has not been run on a real Windows machine. The API may still change.
 
 ## Index
 

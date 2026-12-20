@@ -46,7 +46,7 @@ type AppSpec struct {
 	Exe string
 	// Icon draws the program's icon at a size in pixels. It is called
 	// for each size (16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024;
-	// 20, 24 and 40 since 2.1, for Windows) on every run that needs the
+	// 20, 24 and 40 since 0.3, for Windows) on every run that needs the
 	// icons, whatever the targets, from the icons step's goroutine. Nil
 	// means App.Icons, or no icon.
 	Icon func(size int) image.Image
@@ -65,7 +65,7 @@ type AppSpec struct {
 	// NoWindowsResources turns off the Windows resources App fills in
 	// when Build.Windows is nil, so that no
 	// zz_appbuild_windows_ARCH.syso file is written into the main
-	// package's directory (as before 2.1). It has no effect when
+	// package's directory (as before 0.3). It has no effect when
 	// Build.Windows is set.
 	NoWindowsResources bool
 	// Flatpak sets the Flatpak runtime and permissions; its Icons,

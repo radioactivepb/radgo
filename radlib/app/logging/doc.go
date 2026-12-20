@@ -67,7 +67,7 @@
 //
 // # Status
 //
-// Experimental: new in v2.1. The File is tested on Linux, including
+// Experimental: new in v0.3. The File is tested on Linux, including
 // rotation by another File on the same path and concurrent writers in
 // one process; it has not been run on macOS or Windows. On Windows a file
 // that another process has open cannot be renamed, so there rotation

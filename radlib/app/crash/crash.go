@@ -64,7 +64,7 @@
 //
 // # Status
 //
-// Experimental: new in v2.1. Tested on Linux (crashes in a child process:
+// Experimental: new in v0.3. Tested on Linux (crashes in a child process:
 // panics in goroutines, a fatal error, crash.Go). The Windows file claim
 // (CreateFile without sharing) and macOS are compile-checked for windows
 // and darwin but have not been run on a real Windows or macOS machine. On

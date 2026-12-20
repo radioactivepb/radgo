@@ -43,7 +43,7 @@ import (
 // form label) of spin buttons, one per field, named by Strings.Hour,
 // Minute, Second and DayPeriod; the chosen one has the focus.
 //
-// New in 2.1.
+// New in 0.3.
 type TimePicker struct {
 	Base
 	// OnChange, if set, is called with the new time when the user

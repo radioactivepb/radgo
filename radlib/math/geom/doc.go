@@ -135,7 +135,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 and not yet reviewed; the API may change in
+// Experimental: new in 0.3.0 and not yet reviewed; the API may change in
 // any release. The predicates are
 // tested against exact math/big evaluation on random and nearly
 // degenerate input, the curve and arc code against dense sampling and

@@ -44,7 +44,7 @@ All methods and callbacks run on the UI goroutine, except Watch's checks.
 
 ### Status
 
-Experimental: new in 2.1, the API may change before it is marked stable. The flow is tested with a stand\-in for Release.Install, and Watch and Checker.Install with a manifest and release served from memory into a temporary directory; Restart and the real network are app/update's and are not exercised here, nor on real Windows or macOS machines. Screen reader output for the dialogs and the banner is Dialog's and Banner's.
+Experimental: new in 0.3, the API may change before it is marked stable. The flow is tested with a stand\-in for Release.Install, and Watch and Checker.Install with a manifest and release served from memory into a temporary directory; Restart and the real network are app/update's and are not exercised here, nor on real Windows or macOS machines. Screen reader output for the dialogs and the banner is Dialog's and Banner's.
 
 <details><summary>Example</summary>
 <p>

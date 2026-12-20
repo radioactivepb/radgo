@@ -60,7 +60,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1. The data is checked against emoji-test.txt and
+// Experimental: new in 0.3. The data is checked against emoji-test.txt and
 // CLDR's JSON at generation and in the tests; the search ranking is this
 // package's own and may change. Shortcodes cover the emoji gemoji 4.1.0
 // knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none.

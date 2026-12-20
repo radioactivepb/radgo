@@ -43,7 +43,7 @@ SOCKS itself is not encrypted: RFC 1929 sends the user name and password to the 
 
 ### Status
 
-Experimental: contributed from gurl (radon/radlib\-go PR \#215); tested against an in\-process fake proxy only, not yet against a real SOCKS server such as Dante or OpenSSH's dynamic forwarding. Server (new in 2.1) is tested against this package's Dialer only, not yet against curl or a browser.
+Experimental: contributed from gurl (radon/radlib\-go PR \#215); tested against an in\-process fake proxy only, not yet against a real SOCKS server such as Dante or OpenSSH's dynamic forwarding. Server (new in 0.3) is tested against this package's Dialer only, not yet against curl or a browser.
 
 <details><summary>Example</summary>
 <p>

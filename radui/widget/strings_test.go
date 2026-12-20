@@ -206,7 +206,7 @@ func TestStringsSwatchesTaskDatePicker(t *testing.T) {
 	}
 }
 
-// Built-in text of the widgets merged into 2.1 alongside #268: Banner,
+// Built-in text of the widgets merged into 0.3 alongside #268: Banner,
 // Chip, Breadcrumb, Toolbar overflow, TaskView and FindBar.
 func TestStrings21Widgets(t *testing.T) {
 	banner := NewBanner(BannerWarning, "Changed on disk")

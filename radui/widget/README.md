@@ -39,7 +39,7 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
-The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway headless), untested on Windows and macOS.
+The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Experimental: new in 0.3; tested on X11 (Xvfb) and Wayland (sway headless), untested on Windows and macOS.
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
@@ -57,9 +57,9 @@ bar := widget.NewMenuBar().AddMenu("File", save.MenuItem())
 tools := widget.NewToolbar(save.ToolButton())
 ```
 
-Actions are new in 2.1 and tested headless; in the macOS menu bar and with real screen readers they are not yet tried on a machine.
+Actions are new in 0.3 and tested headless; in the macOS menu bar and with real screen readers they are not yet tried on a machine.
 
-A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new shortcuts, marks shortcuts two actions share and resets them to the defaults, and Keymap.State and Restore keep the user's changes as a SavedKeymap, plain data for the app's settings (see ExampleKeymap). Recorded shortcuts use Primary for Command on macOS and Control elsewhere. Status: experimental, new in 2.1, tested headless; recording has not been tried on a real desktop (an input method or the macOS menu bar may take some key presses first).
+A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new shortcuts, marks shortcuts two actions share and resets them to the defaults, and Keymap.State and Restore keep the user's changes as a SavedKeymap, plain data for the app's settings (see ExampleKeymap). Recorded shortcuts use Primary for Command on macOS and Control elsewhere. Status: experimental, new in 0.3, tested headless; recording has not been tried on a real desktop (an input method or the macOS menu bar may take some key presses first).
 
 ### Writing widgets
 
@@ -81,7 +81,7 @@ TextField, SpinBox and Dropdown check their own values: set Validate (on the tex
 
 ### Drag and drop
 
-List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 2.1 and Experimental: tested offscreen, not yet on a desktop.
+List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 
 ### Zoom
 
@@ -113,7 +113,7 @@ From any other goroutine (a file watcher, a network reply, a tray callback), han
 
 ### Data binding
 
-Experimental, new in 2.1: a Value is an observable value (Get, Set, Subscribe), and binding keeps widgets and Values in step both ways, so one settings struct of Values can drive a form and the rest of the app:
+Experimental, new in 0.3: a Value is an observable value (Get, Set, Subscribe), and binding keeps widgets and Values in step both ways, so one settings struct of Values can drive a form and the rest of the app:
 
 ```
 dark := widget.NewValue(false)
@@ -131,7 +131,7 @@ docs/mvvm.md in the radui\-go repository shows a simple MVVM built on these piec
 
 ### Animation
 
-Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Experimental (2.1): tested offscreen only, not yet on a real desktop.
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Experimental (0.3): tested offscreen only, not yet on a real desktop.
 
 ### Zero values
 
@@ -6958,7 +6958,7 @@ The list is the TextField's suggestion list (TextField.Suggest), with its keys: 
 
 To screen readers it is a combo box, named by its Label or form label, expanded while the list shows, whose highlighted item is its active descendant.
 
-New in 2.1.
+New in 0.3.
 
 ```go
 type ComboBox struct {
@@ -14308,7 +14308,7 @@ const (
 
 Poster runs functions on a UI goroutine. \*Root is one: its Post runs a function at the Root's next Frame. Value.PostSet takes one, so a view model that is updated from other goroutines can be given its Root, or in tests anything that runs the functions in order on one goroutine.
 
-Experimental: new in 2.1, with Value.
+Experimental: new in 0.3, with Value.
 
 ```go
 type Poster interface {
@@ -16059,7 +16059,7 @@ type SavedTable struct {
     // included with the width they come back at when shown again.
     Widths []float64 `toml:"widths"`
     // Shown says which columns were shown (not TableColumn.Hidden), one
-    // per column. It is empty in state saved before radui 2.1, which
+    // per column. It is empty in state saved before radui 0.3, which
     // leaves the columns as the app set them.
     Shown []bool `toml:"shown,omitempty"`
     // Sorted says the table showed a sort column; false means none.
@@ -16069,7 +16069,7 @@ type SavedTable struct {
     Ascending  bool `toml:"ascending"`
     // Order is Table.ColumnOrder, when the user has moved a column;
     // empty when the columns are in their own order, and in state
-    // saved before radui 2.1.
+    // saved before radui 0.3.
     Order []int `toml:"order,omitempty"`
 }
 ```
@@ -16094,7 +16094,7 @@ type SavedWindow struct {
     // left of the window's frame in desktop coordinates
     // (window.Window.ScreenPosition) while it was last normal; Monitor
     // is the name of the monitor it was on (window.Monitor.Name), which
-    // may be empty. State saved before radui 2.1 has none of them.
+    // may be empty. State saved before radui 0.3 has none of them.
     Positioned bool   `toml:"positioned,omitempty"`
     X          int    `toml:"x,omitempty"`
     Y          int    `toml:"y,omitempty"`
@@ -19060,7 +19060,7 @@ type Table struct {
     // (ReorderColumns), after the table holds the change; read the new
     // layout from Columns (Hidden, Width) and ColumnOrder to keep it.
     // ShowColumn, setting Columns, SetColumnOrder and MoveColumn do not
-    // call it. New in 2.1.
+    // call it. New in 0.3.
     OnColumnsChange func()
     // OnEdit, if set, makes the cells editable in place (all but those
     // of ReadOnly columns): a double click on a cell, or Enter or F2 on
@@ -19080,7 +19080,7 @@ type Table struct {
     // first editable column. With OnEdit set, Enter no longer activates
     // the row (List.OnActivate), nor does a double click on an
     // editable cell. The field's accessible name is the column's
-    // Title, or Strings.EditCell for a column without one. New in 2.1.
+    // Title, or Strings.EditCell for a column without one. New in 0.3.
     OnEdit func(row, col int, text string) bool
     // contains filtered or unexported fields
 }
@@ -19633,7 +19633,7 @@ type TableColumn struct {
     Clickable bool
     // ReadOnly keeps the column's cells from being edited when the
     // table's OnEdit is set: Enter, F2 and a double click leave them
-    // alone and Tab skips them. New in 2.1.
+    // alone and Tab skips them. New in 0.3.
     ReadOnly bool
 }
 ```
@@ -20781,7 +20781,7 @@ type TextField struct {
     // than the whole text. The list is drawn inside the window. To
     // screen readers the field is then a combo box whose highlighted
     // suggestion is its active descendant. It is ignored in a password
-    // field. New in 2.1.
+    // field. New in 0.3.
     Suggest func(text string, caret int) []Suggestion
     // contains filtered or unexported fields
 }
@@ -21449,7 +21449,7 @@ type Theme struct {
     // NoTextGamma and NoStemDarkening switch off the text renderer's
     // gamma-correct coverage and stem darkening (text.Renderer's NoGamma
     // and NoStemDarkening), for apps that need the exact pixels of radui
-    // 2.0. Both are on by default; stem darkening is always off on macOS.
+    // 0.2. Both are on by default; stem darkening is always off on macOS.
     NoTextGamma, NoStemDarkening bool
     // contains filtered or unexported fields
 }
@@ -21643,7 +21643,7 @@ The time keeps the date, location and sub\-second part it was given (NewTimePick
 
 In a right\-to\-left layout (Base.Direction) the time is laid out right to left, Left and Right still follow the screen, and the arrows are at the left. To screen readers it is a group (named by Label, or a form label) of spin buttons, one per field, named by Strings.Hour, Minute, Second and DayPeriod; the chosen one has the focus.
 
-New in 2.1.
+New in 0.3.
 
 ```go
 type TimePicker struct {
@@ -23036,7 +23036,7 @@ type UndoState interface {
 
 Value is an observable value: it holds a T and tells its subscribers when it changes. Widgets bind to it with their Bind... methods (such as Switch.BindOn and TextField.BindText), and any widget with an On... callback and a setter binds with Bind, so one Value can drive several widgets and the application's own logic at once.
 
-Experimental: new in 2.1; the binding API may change before it is declared stable.
+Experimental: new in 0.3; the binding API may change before it is declared stable.
 
 A Value is used like a widget, from the UI goroutine only (see Threading in the package doc): Get, Set and Subscribe, and the subscribers, run there. PostSet is the one method that is safe from any goroutine; it hands the change to the UI goroutine through a Poster such as the Root. Nothing about a Value is global: it knows only its own subscribers.
 

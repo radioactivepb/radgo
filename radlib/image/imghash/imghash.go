@@ -35,7 +35,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 (#521). EncodeBlurHash and DecodeBlurHash
+// Experimental: new in 0.3.0 (#521). EncodeBlurHash and DecodeBlurHash
 // were checked against the reference C implementation
 // (github.com/woltapp/blurhash, commit 712a47f) and its published
 // example. AHash, DHash and PHash follow the usual definitions (as in

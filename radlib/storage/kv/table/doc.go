@@ -79,7 +79,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 and not yet reviewed; the API may change.
+// Experimental: new in 0.3.0 and not yet reviewed; the API may change.
 // The bucket layout is: 'r'+key for records, 'i'+id+value for index
 // entries and 'm'... for the schema's own records; it is documented here
 // for tools, not as a promise.

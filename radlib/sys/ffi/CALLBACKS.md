@@ -1,7 +1,7 @@
 # sys/ffi callbacks: design (issue #346)
 
-EXPERIMENTAL. Callbacks are part of sys/ffi, which is outside the v2
-compatibility promise on Linux (see sys/ffi/dynlink) and documented as
+EXPERIMENTAL. Callbacks are part of sys/ffi, which is outside the compatibility
+promise on Linux (see sys/ffi/dynlink) and documented as
 not ready for use in applications.
 
 ## Decision

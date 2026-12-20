@@ -159,7 +159,7 @@
 // [Builder.Publish] is tested against a fake server written from the
 // Gitea and Forgejo API documentation, not against a live server.
 // Watch mode and a CI workflow generator are not implemented.
-// Windows resources (2.1, #495) are checked by reading them back from
+// Windows resources (0.3, #495) are checked by reading them back from
 // the object and from programs linked by the go command for 386,
 // amd64 and arm64, and against llvm-rc's output (byte for byte for the
 // version information, icon and manifest), but not yet on Windows

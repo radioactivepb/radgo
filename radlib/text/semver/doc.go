@@ -152,6 +152,6 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 and not yet reviewed; it graduates to Stable
+// Experimental: new in 0.3.0 and not yet reviewed; it graduates to Stable
 // after a review pass (API.md, "Stability and experimental packages").
 package semver

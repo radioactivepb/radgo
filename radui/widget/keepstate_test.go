@@ -267,7 +267,7 @@ func TestKeepStateSettings(t *testing.T) {
 		Tabs:   map[string]int{"pages": 1},
 		Tables: map[string]SavedTable{
 			"files": {Widths: []float64{200, 0, 90.5}, Shown: []bool{true, false, true}, Sorted: true, SortColumn: 2},
-			"old":   {Widths: []float64{50}}, // saved before 2.1: no shown key
+			"old":   {Widths: []float64{50}}, // saved before 0.3: no shown key
 		},
 		Trees: map[string][]string{"nav": {"/home", "/home/a"}},
 	}
@@ -409,7 +409,7 @@ func TestKeepStateTableHidden(t *testing.T) {
 		t.Errorf("restored %+v", c)
 	}
 
-	// State saved before 2.1 (no Shown), of the wrong length, hiding
+	// State saved before 0.3 (no Shown), of the wrong length, hiding
 	// every column, or hiding a NoHide column leaves the app's choice.
 	for _, shown := range [][]bool{nil, {true}, {false, false, false}, {false, true, false}} {
 		table = NewTable(cols(), 3, func(r, c int) string { return "" })

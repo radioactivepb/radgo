@@ -83,7 +83,7 @@ Every type except [RTree](<#RTree>) is a plain value with no hidden state, and e
 
 ### Status
 
-Experimental: new in 2.1.0 and not yet reviewed; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. Not yet compared with a reference implementation (Shewchuk's predicates.c, Clipper2, a CAD kernel). Polygon boolean operations, offsetting, triangulation, a polygon validity check and cubic–cubic intersection are planned and not in the API yet; see DESIGN.md.
+Experimental: new in 0.3.0 and not yet reviewed; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. Not yet compared with a reference implementation (Shewchuk's predicates.c, Clipper2, a CAD kernel). Polygon boolean operations, offsetting, triangulation, a polygon validity check and cubic–cubic intersection are planned and not in the API yet; see DESIGN.md.
 
 <details><summary>Example</summary>
 <p>

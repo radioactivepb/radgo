@@ -15,18 +15,18 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ## Unreleased (0.3)
 
-The old v2.1 line (radgo 0.3, branch `v0.3`). Version numbers inside these items are the old ones: 2.1 = 0.3, 2.0.1 = 0.2.1.
+Branch `v0.3` (the old v2.1 line).
 
 ### RadLib
-- app/build: Builder.App now embeds Windows resources (icon, version information, manifest) in Windows programs by writing zz_appbuild_windows_ARCH.syso into the main package's directory; add it to .gitignore (an untracked file marks the build as modified in its VCS information), or set the new AppSpec.NoWindowsResources to keep the 2.0 behaviour. An AppSpec.Icon func is now also called at 20, 24 and 40 pixels (#495).
-- storage/kv: a bucket that has used the new Bucket.NextSequence is stored in a form kv before 2.0.1 does not read (2.0.1 reads it, #538): 2.0.0 opens the file, but that bucket reports a CorruptError, DeleteBucket on it fails and DB.Check fails for the whole file. Files whose buckets never used NextSequence are unchanged (#499).
+- app/build: Builder.App now embeds Windows resources (icon, version information, manifest) in Windows programs by writing zz_appbuild_windows_ARCH.syso into the main package's directory; add it to .gitignore (an untracked file marks the build as modified in its VCS information), or set the new AppSpec.NoWindowsResources to keep the 0.2 behaviour. An AppSpec.Icon func is now also called at 20, 24 and 40 pixels (#495).
+- storage/kv: a bucket that has used the new Bucket.NextSequence is stored in a form kv before 0.2.1 does not read (0.2.1 reads it, #538): 0.2.0 opens the file, but that bucket reports a CorruptError, DeleteBucket on it fails and DB.Check fails for the whole file. Files whose buckets never used NextSequence are unchanged (#499).
 - doc/markdown: with TaskLists, a list item starting with an escaped or entity-written bracket (`\[x] a`, `&#91;x] a`) is no longer read as a task item; it is text, as in cmark-gfm (#514).
 
 ### RadUI
 - widget: `TextField.Replace` / `TextArea.Replace` (and FindBar replace, `IndentLines`, `ToggleLinePrefix`, `WrapSelection`, `InsertLink`) no longer run `OnChange` and bound `Value` subscribers with `MaxLength` 0 and `ReadOnly` false: they read the real values, a nested `Replace` from them is refused when it does not fit the max length, and `SetMaxLength` / `SetReadOnly` called from them are kept (#334).
 - a11y: on Windows, `Busy` hides the UI Automation RangeValue pattern only of a progress bar (an indeterminate one), as on Linux and macOS and as the package doc says; a busy slider, spin button or split pane kept no RangeValue, so screen readers could not read or set its value (#335).
 - widget: a `TitleBar` moved from one Root to another keeps its title bar areas when the old Root next lays out; it lost them, so a layer popped from over the bar in the new window stayed a client area there and that part of the bar did not drag the window (#336).
-- window, widget: the 2.1 size calls follow the #330 cap: `Window.SetSize`, `SetMinSize` and `SetMaxSize` cap at 16384 logical units (on Wayland `SetSize` also keeps the buffer within 16384 device pixels a side), and `MaxSavedWindowSide` is now 16384, so a `StateKeeper` no longer restores a saved size the window would cap (#330).
+- window, widget: the 0.3 size calls follow the #330 cap: `Window.SetSize`, `SetMinSize` and `SetMaxSize` cap at 16384 logical units (on Wayland `SetSize` also keeps the buffer within 16384 device pixels a side), and `MaxSavedWindowSide` is now 16384, so a `StateKeeper` no longer restores a saved size the window would cap (#330).
 - widget: radui's built-in text (dialog buttons, context menus, accessible names) now follows the locale (#268): tables for de, es, fr, it, ja, nl, pl, pt, ru and zh-Hans (`StringsFor`). Until the app calls `Root.SetLocale` it follows the environment's messages locale (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`), so a desktop in another language no longer shows English buttons; dates and numbers still follow `LC_TIME`. On Windows and macOS these are usually unset: call `SetLocale` with the user's language. Apps whose tests compare built-in text should pin the locale.
 - widget: `Root.SetStrings(Strings{})` now returns to the locale's table instead of English; pass `StringsFor` of an English tag for a whole English table (#268).
 - widget: pushing an `Overlay` layer (a toast, the `widget/inspect` overlay) no longer closes an open tooltip.

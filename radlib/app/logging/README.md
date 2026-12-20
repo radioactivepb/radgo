@@ -46,7 +46,7 @@ with the level coloured when the output takes colour. With the default ColorAuto
 
 ### Status
 
-Experimental: new in v2.1. The File is tested on Linux, including rotation by another File on the same path and concurrent writers in one process; it has not been run on macOS or Windows. On Windows a file that another process has open cannot be renamed, so there rotation fails (the error is returned and writing carries on in the same file) while a second process has the log open. The terminal handler's output format is this package's own; colour detection is that of sys/term.
+Experimental: new in v0.3. The File is tested on Linux, including rotation by another File on the same path and concurrent writers in one process; it has not been run on macOS or Windows. On Windows a file that another process has open cannot be renamed, so there rotation fails (the error is returned and writing carries on in the same file) while a second process has the log open. The terminal handler's output format is this package's own; colour detection is that of sys/term.
 
 ## Index
 

@@ -748,7 +748,7 @@ type Renderer struct {
     Budget int
 
     // NoGamma turns off gamma-correct coverage: glyph masks are blended
-    // as rasterized, linearly in sRGB values, as radui 2.0 drew them. By
+    // as rasterized, linearly in sRGB values, as radui 0.2 drew them. By
     // default the coverage of text drawn in one colour is adjusted for
     // the colour's luminance so that light text on dark and dark text on
     // light have the same stem weight (see "Text rendering" in the

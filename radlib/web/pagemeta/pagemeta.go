@@ -58,7 +58,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1; tested against hand-written pages and an
+// Experimental: new in 0.3; tested against hand-written pages and an
 // offline httptest server, not yet against a corpus of real sites.
 package pagemeta
 

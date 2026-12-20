@@ -88,7 +88,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 (#480) and not yet reviewed; the API may
+// Experimental: new in 0.3.0 (#480) and not yet reviewed; the API may
 // still change. Globs, parsing, precedence and the core defaults pass
 // the EditorConfig core tests (editorconfig-core-test, vendored in
 // testdata/core-test) except the command-line tests; behaviour beyond

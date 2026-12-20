@@ -30,7 +30,7 @@ const comboButton = 26.0
 // label, expanded while the list shows, whose highlighted item is its
 // active descendant.
 //
-// New in 2.1.
+// New in 0.3.
 type ComboBox struct {
 	Base
 	// OnChange, if set, is called when the user changes the text:

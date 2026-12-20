@@ -109,7 +109,7 @@ Unmarshal and Decode copy what they keep: decoded strings, slices, maps and [Raw
 
 ### Status
 
-Experimental: checked against all 85 cases (233 encodings) of msgpack\-test\-suite, and fuzzed; the API may still change in 2.x. Not yet compared with msgpack\-python or another implementation on generated data. There is no low\-level token API (a Reader, a Writer and Append functions for one header or scalar at a time) yet.
+Experimental: checked against all 85 cases (233 encodings) of msgpack\-test\-suite, and fuzzed; the API may still change in 0.x. Not yet compared with msgpack\-python or another implementation on generated data. There is no low\-level token API (a Reader, a Writer and Append functions for one header or scalar at a time) yet.
 
 <details><summary>Example</summary>
 <p>

@@ -95,7 +95,7 @@ func ReadDesktop(ctx context.Context, opt *DesktopOptions) (*Desktop, error) {
 }
 
 // desktopReadTimeout bounds a ReadDesktop whose ctx has no deadline, all
-// of its calls together (2.1 review 2: seven calls could each wait).
+// of its calls together (0.3 review 2: seven calls could each wait).
 const desktopReadTimeout = 25 * time.Second
 
 // isKDE reports whether XDG_CURRENT_DESKTOP (a colon-separated list)

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// #330 on the 2.1 size calls: SetSize, SetMinSize and SetMaxSize cap at
+// #330 on the 0.3 size calls: SetSize, SetMinSize and SetMaxSize cap at
 // maxWindowSide as NewWindow does, so no backend sees a size that wraps.
 func TestSetSizeCaps330(t *testing.T) {
 	a, _ := newFakeApp()

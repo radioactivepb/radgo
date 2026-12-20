@@ -53,7 +53,7 @@ type SavedWindow struct {
 	// left of the window's frame in desktop coordinates
 	// (window.Window.ScreenPosition) while it was last normal; Monitor
 	// is the name of the monitor it was on (window.Monitor.Name), which
-	// may be empty. State saved before radui 2.1 has none of them.
+	// may be empty. State saved before radui 0.3 has none of them.
 	Positioned bool   `toml:"positioned,omitempty"`
 	X          int    `toml:"x,omitempty"`
 	Y          int    `toml:"y,omitempty"`
@@ -68,7 +68,7 @@ type SavedTable struct {
 	// included with the width they come back at when shown again.
 	Widths []float64 `toml:"widths"`
 	// Shown says which columns were shown (not TableColumn.Hidden), one
-	// per column. It is empty in state saved before radui 2.1, which
+	// per column. It is empty in state saved before radui 0.3, which
 	// leaves the columns as the app set them.
 	Shown []bool `toml:"shown,omitempty"`
 	// Sorted says the table showed a sort column; false means none.
@@ -78,7 +78,7 @@ type SavedTable struct {
 	Ascending  bool `toml:"ascending"`
 	// Order is Table.ColumnOrder, when the user has moved a column;
 	// empty when the columns are in their own order, and in state
-	// saved before radui 2.1.
+	// saved before radui 0.3.
 	Order []int `toml:"order,omitempty"`
 }
 

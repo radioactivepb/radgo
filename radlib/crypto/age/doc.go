@@ -41,7 +41,7 @@
 //
 // # Status
 //
-// Experimental: outside the v2 compatibility promise until it has been
+// Experimental: outside the compatibility promise until it has been
 // used by an app. Passes all 128 X25519, scrypt, armor, header and STREAM
 // vectors of the C2SP CCTV age test suite (testdata/README; the 19
 // post-quantum vectors are skipped), and files were exchanged both ways

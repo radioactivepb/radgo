@@ -95,7 +95,7 @@ ARC was covered by IBM's US patent 6,996,676 (filed 14 November 2002, granted 7 
 
 ### Status
 
-Experimental: new in 2.1.0 and not yet reviewed. Each policy is checked against a deliberately naive model written from its paper (LRU; ARC as the FAST 2003 pseudocode with the extensions DESIGN.md lists; S3\-FIFO as Algorithm 1 of the SOSP 2023 paper) on random and fuzzed operation sequences; the planned comparisons with recorded traces of hashicorp/golang\-lru's ARC and of libCacheSim's S3\-FIFO are not done yet.
+Experimental: new in 0.3.0 and not yet reviewed. Each policy is checked against a deliberately naive model written from its paper (LRU; ARC as the FAST 2003 pseudocode with the extensions DESIGN.md lists; S3\-FIFO as Algorithm 1 of the SOSP 2023 paper) on random and fuzzed operation sequences; the planned comparisons with recorded traces of hashicorp/golang\-lru's ARC and of libCacheSim's S3\-FIFO are not done yet.
 
 <details><summary>Example</summary>
 <p>

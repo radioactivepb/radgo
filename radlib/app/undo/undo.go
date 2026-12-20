@@ -43,7 +43,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1 and not yet used by an app; the API may change
+// Experimental: new in 0.3 and not yet used by an app; the API may change
 // before it is marked stable. It is pure logic with no platform code.
 package undo
 

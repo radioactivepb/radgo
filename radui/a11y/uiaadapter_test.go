@@ -998,7 +998,7 @@ func TestUIAMoveLongLine(t *testing.T) {
 }
 
 // TestUIASegIndex: the cached boundaries give the same Character and
-// Word units as segmenting from the "\n" line start (the 2.1 code before
+// Word units as segmenting from the "\n" line start (the 0.3 code before
 // review 2), at every offset.
 func TestUIASegIndex(t *testing.T) {
 	ref := func(s string, unit int32, b int) (int, int) {

@@ -85,7 +85,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1. The freedesktop code was written from the
+// Experimental: new in 0.3. The freedesktop code was written from the
 // specification and checked against GIO's answers (gio info) for sample
 // files on one Debian system with shared-mime-info 2.4; it has not been
 // compared over a wide range of files. The Windows registry and macOS

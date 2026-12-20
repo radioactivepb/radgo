@@ -12,7 +12,7 @@ go run ./examples/mvvm
 go test ./examples/mvvm
 ```
 
-`Value`, `Bind` and the `Bind...` methods are new in 2.1 and marked
+`Value`, `Bind` and the `Bind...` methods are new in 0.3 and marked
 Experimental: they may still change before they are declared stable.
 See "Data binding" in the `widget` package doc for the rules this page
 relies on.
@@ -120,7 +120,7 @@ command is enabled).
 When the view-model sets a Value, the bound widget is updated with its
 setter. Some setters call the widget's `On...` callback, and with it the
 binding's edit path, as if the user had made the change. This is still
-true on 2.1: `TextField.SetText` and `Replace`, `TextArea.SetText` and
+true on 0.3: `TextField.SetText` and `Replace`, `TextArea.SetText` and
 the `CodeEditor` methods call `OnChange`; `Tree.SetExpanded` calls
 `OnExpand`; `Expander.Toggle` calls `OnToggle` (`SetExpanded` does not);
 and `Action.Run`, called from code, calls `OnRun` and, for a checkable

@@ -49,7 +49,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1. The lookup was written from the
+// Experimental: new in 0.3. The lookup was written from the
 // specification (version 0.13) and tested against made-up themes in
 // temporary directories only; it has not been compared with GTK or Qt
 // over real installed themes. UserTheme's portal keys (GNOME's

@@ -44,7 +44,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1 (radlib #466). Checked by its own tests with a
+// Experimental: new in 0.3 (radlib #466). Checked by its own tests with a
 // fake clock; not yet compared with another implementation or used by an
 // app.
 package retry

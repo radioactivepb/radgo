@@ -53,7 +53,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1, the API may change before it is marked
+// Experimental: new in 0.3, the API may change before it is marked
 // stable. The flow is tested with a stand-in for Release.Install, and
 // Watch and Checker.Install with a manifest and release served from
 // memory into a temporary directory; Restart and the real network are

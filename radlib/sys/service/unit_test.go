@@ -67,6 +67,8 @@ func TestServiceUnitGolden(t *testing.T) {
 		want string
 	}{
 		{Listen{Network: "tcp6", Address: "[::]:80"}, "any6"},
+		{Listen{Network: "tcp6", Address: "[0:0::0]:80"}, "any6"},
+		{Listen{Network: "tcp", Address: "[::0]:80"}, "any"},
 		{Listen{Network: "tcp6", Address: ":80"}, "any6"},
 		{Listen{Network: "tcp", Address: "[::]:80"}, "any"},
 		{Listen{Network: "udp", Address: ":80"}, "any"},

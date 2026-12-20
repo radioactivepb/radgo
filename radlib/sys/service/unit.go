@@ -3,6 +3,7 @@ package service
 import (
 	"bufio"
 	"bytes"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -81,12 +82,16 @@ func listenFamily(l Listen) string {
 	if i := strings.LastIndexByte(l.Address, ':'); i >= 0 {
 		host = strings.Trim(l.Address[:i], "[]")
 	}
+	any6 := false
+	if ip := net.ParseIP(host); ip != nil {
+		any6 = ip.IsUnspecified() && ip.To4() == nil
+	}
 	switch {
 	case host == "" && strings.HasSuffix(l.Network, "4"):
 		return "any4"
-	case (host == "" || host == "::") && strings.HasSuffix(l.Network, "6"):
+	case (host == "" || any6) && strings.HasSuffix(l.Network, "6"):
 		return "any6"
-	case host == "" || host == "::":
+	case host == "" || any6:
 		return "any"
 	}
 	return ""

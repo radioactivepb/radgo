@@ -18,13 +18,18 @@ func init() {
 // hookScroll is a termhook.ScrollBar over a vertical scrollState.
 type hookScroll struct{ s scrollState }
 
+// SetSizes is termhook.ScrollBar.SetSizes.
 func (h *hookScroll) SetSizes(content, view float64) {
 	h.s.content = Size{W: 0, H: max(content, 0)}
 	h.s.view = Size{W: 0, H: max(view, 0)}
 	h.s.clampNow()
 }
+
+// Offset is termhook.ScrollBar.Offset.
 func (h *hookScroll) Offset() float64 { return h.s.off.Y }
-func (h *hookScroll) Max() float64    { return h.s.max().Y }
+
+// Max is termhook.ScrollBar.Max.
+func (h *hookScroll) Max() float64 { return h.s.max().Y }
 
 // SetOffset also retargets a running wheel glide, so the glide does not
 // pull the offset back.
@@ -33,18 +38,28 @@ func (h *hookScroll) SetOffset(y float64) bool {
 	return h.s.setOffset(gfx.Point{Y: y})
 }
 
+// Move is termhook.ScrollBar.Move: setOffset without retargeting a glide.
 func (h *hookScroll) Move(y float64) bool { return h.s.setOffset(gfx.Point{Y: y}) }
 
+// ScrollBy is termhook.ScrollBar.ScrollBy.
 func (h *hookScroll) ScrollBy(dy float64, smooth bool) bool {
 	return h.s.scrollBy(gfx.Point{Y: dy}, smooth)
 }
+
+// Event is termhook.ScrollBar.Event.
 func (h *hookScroll) Event(e any) bool {
 	pe, ok := e.(*PointerEvent)
 	return ok && h.s.event(pe)
 }
+
+// Over is termhook.ScrollBar.Over.
 func (h *hookScroll) Over(x, y float64) bool { return h.s.barAt(gfx.Point{X: x, Y: y}) != 0 }
-func (h *hookScroll) Paint(p any)            { h.s.paintBars(p.(*Painter)) }
-func (h *hookScroll) OnScroll(f func())      { h.s.onScroll = f }
+
+// Paint is termhook.ScrollBar.Paint.
+func (h *hookScroll) Paint(p any) { h.s.paintBars(p.(*Painter)) }
+
+// OnScroll is termhook.ScrollBar.OnScroll.
+func (h *hookScroll) OnScroll(f func()) { h.s.onScroll = f }
 
 // hookFind is the findTarget of a registered termhook.FindTarget. Such
 // targets are read only.

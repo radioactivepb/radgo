@@ -6,8 +6,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"path/filepath"
-	"strings"
 
 	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -125,7 +123,9 @@ func (*winBalloonAPI) picture(img image.Image, icon string) win32.HICON {
 			return h
 		}
 	}
-	if filepath.IsAbs(icon) && strings.EqualFold(filepath.Ext(icon), ".ico") {
+	// Only local paths: a UNC path would make Windows send the user's
+	// credentials to its host.
+	if localPath(icon, ".ico") {
 		if h, err := winshell.FileIcon(icon, size); err == nil {
 			return h
 		}

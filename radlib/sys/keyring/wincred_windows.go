@@ -66,17 +66,19 @@ func (wincred) set(label, service, account string, secret []byte) error {
 	}
 	// The target alone is ambiguous: service "a" with user "b:c" and
 	// service "a:b" with user "c" share it. Never replace a credential
-	// stored for another user name.
+	// that is another service's in this layout. One in another layout
+	// (written by cmdkey, say) is not visible to Search or Get and is
+	// replaced, as go-keyring does.
 	var old *credentialW
-	if r, _, _ := procCredReadW.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0, uintptr(unsafe.Pointer(&old))); r != 0 {
+	r, _, e := procCredReadW.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0, uintptr(unsafe.Pointer(&old)))
+	if r != 0 {
 		other := utf16Ptr(old.UserName)
-		if old.CredentialBlob != nil {
-			clear(unsafe.Slice(old.CredentialBlob, old.CredentialBlobSize))
+		freeCred(old)
+		if svc, ours := splitTarget(credTarget(service, account), other); ours && !strings.EqualFold(other, account) {
+			return fmt.Errorf("keyring: the credential %q belongs to service %q and user name %q", credTarget(service, account), svc, other)
 		}
-		procCredFree.Call(uintptr(unsafe.Pointer(old)))
-		if !strings.EqualFold(other, account) {
-			return fmt.Errorf("keyring: the credential %q belongs to user name %q, not %q", credTarget(service, account), other, account)
-		}
+	} else if e != errorNotFound {
+		return credError("CredReadW", e)
 	}
 	c := credentialW{
 		Type:               credTypeGeneric,
@@ -95,7 +97,7 @@ func (wincred) set(label, service, account string, secret []byte) error {
 		blob = append([]byte(nil), secret...)
 		c.CredentialBlob = &blob[0]
 	}
-	r, _, e := procCredWriteW.Call(uintptr(unsafe.Pointer(&c)), 0)
+	r, _, e = procCredWriteW.Call(uintptr(unsafe.Pointer(&c)), 0)
 	runtime.KeepAlive(&c)
 	clear(blob)
 	if r == 0 {
@@ -156,7 +158,7 @@ func (wincred) secret(service, account string) ([]byte, error) {
 	if r == 0 {
 		return nil, credError("CredReadW", e)
 	}
-	defer procCredFree.Call(uintptr(unsafe.Pointer(p)))
+	defer freeCred(p)
 	// The target alone is ambiguous ("a:b:c" is service "a:b", user "c"
 	// or service "a", user "b:c"); the user name settles it, as Search
 	// does, and without regard to case, as the target is matched.
@@ -169,10 +171,16 @@ func (wincred) secret(service, account string) ([]byte, error) {
 	if p.CredentialBlobSize > maxCredBlob {
 		return nil, badReply("CredReadW")
 	}
-	blob := unsafe.Slice(p.CredentialBlob, p.CredentialBlobSize)
-	out := append([]byte(nil), blob...)
-	clear(blob) // before CredFree, so the secret does not stay in freed memory
-	return out, nil
+	return append([]byte(nil), unsafe.Slice(p.CredentialBlob, p.CredentialBlobSize)...), nil
+}
+
+// freeCred clears a credential's secret, so it does not stay in freed
+// memory, and frees the credential (CredFree).
+func freeCred(p *credentialW) {
+	if p.CredentialBlob != nil && p.CredentialBlobSize <= maxCredBlob {
+		clear(unsafe.Slice(p.CredentialBlob, p.CredentialBlobSize))
+	}
+	procCredFree.Call(uintptr(unsafe.Pointer(p)))
 }
 
 func (wincred) delete(service, account string) error {

@@ -124,7 +124,8 @@ func doFswatch(args []string) {
 func startedMarker() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		dir = os.TempDir()
+		result("FAIL", "no cache folder for the marker file: %v", err)
+		os.Exit(1)
 	}
 	return filepath.Join(dir, "qa2sys-autostart-started.txt")
 }
@@ -181,7 +182,15 @@ func doAutostart(args []string) {
 		result("PASS", "enabled: %v", on)
 	case "started":
 		// Run by the login entry: leave a note and exit.
-		_ = os.WriteFile(startedMarker(), []byte(time.Now().Format(time.RFC3339)+"\n"), 0o600)
+		m := startedMarker()
+		if err := os.MkdirAll(filepath.Dir(m), 0o700); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(m, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
 	case "check":
 		b, err := os.ReadFile(startedMarker())
 		if err != nil {

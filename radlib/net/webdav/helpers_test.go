@@ -53,6 +53,9 @@ func fakeClient(h http.HandlerFunc, s *seen) *http.Client {
 			_, b := s.last()
 			r.Body = io.NopCloser(strings.NewReader(b))
 		}
+		if r.Body == nil {
+			r.Body = http.NoBody // as a real server sees it
+		}
 		rec := httptest.NewRecorder()
 		h(rec, r)
 		resp := rec.Result()

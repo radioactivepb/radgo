@@ -138,3 +138,12 @@ func FuzzHref(f *testing.F) {
 		}
 	})
 }
+
+func FuzzLockDiscovery(f *testing.F) {
+	f.Add([]byte(rfc4918Lock))
+	f.Add([]byte(`<D:prop xmlns:D="DAV:"><D:lockdiscovery><D:activelock><D:timeout>Second-99999999999999999999</D:timeout></D:activelock></D:lockdiscovery></D:prop>`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		lim := limits{body: 1 << 16, responses: 100, prop: 4096, depth: 32}
+		parseLockDiscovery(b, &lim)
+	})
+}

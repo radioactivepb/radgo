@@ -74,3 +74,60 @@ func Example() {
 	// "v2" <nil>
 	// true
 }
+
+// A sync loop: keep the token between runs; start over from "" when the
+// server no longer accepts it.
+func ExampleClient_Sync() {
+	srv := exampleServer()
+	defer srv.Close()
+	ctx := context.Background()
+	c, _ := webdav.New(srv.URL+"/notes/", nil)
+
+	token := "" // loaded from the app's state
+	for {
+		res, err := c.Sync(ctx, "", token, nil)
+		if errors.Is(err, webdav.ErrSyncTokenInvalid) {
+			token = ""
+			continue
+		}
+		if errors.Is(err, webdav.ErrNotDAV) {
+			fmt.Println("no sync-collection: compare ETags from List instead")
+			return
+		}
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		for _, r := range res.Changed {
+			fmt.Println("changed", r.Path)
+		}
+		for _, p := range res.Removed {
+			fmt.Println("removed", p)
+		}
+		token = res.Token
+		if !res.Truncated {
+			break
+		}
+	}
+	// Output:
+	// no sync-collection: compare ETags from List instead
+}
+
+func ExampleClient_FS() {
+	srv := exampleServer()
+	defer srv.Close()
+	c, _ := webdav.New(srv.URL+"/", nil)
+	fsys := c.FS("notes")
+	defer fsys.Close()
+	entries, err := fsys.ReadDir(".")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, e := range entries {
+		info, _ := e.Info()
+		fmt.Println(e.Name(), info.Size())
+	}
+	// Output:
+	// todo.md 11
+}

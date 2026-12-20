@@ -18,10 +18,6 @@ import (
 // hidden, a popup, or a window of another App.
 var ErrBadOwner = errors.New("window: owner must be an open, shown top-level window of the same app")
 
-// errNoOwned is a backend's error for Options.Owner where it has no
-// owned windows yet. It matches errors.ErrUnsupported.
-var errNoOwned error = unsupportedError("window: owned windows are not supported on this platform")
-
 // Owner returns the window this one belongs to (Options.Owner), or nil.
 // It is unrelated to Parent, which is a popup's window.
 func (w *Window) Owner() *Window { return w.owner }

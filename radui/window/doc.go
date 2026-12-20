@@ -97,12 +97,15 @@
 // dialog window type and, when modal, _NET_WM_STATE_MODAL, and creates
 // the window centered over its owner; Windows creates it owned by the
 // owner's HWND with a dialog frame, off the task bar and centered over
-// the owner, and disables the owner while a modal window is shown.
-// macOS does not have owned windows yet, and NewWindow returns an error
-// matching errors.ErrUnsupported there. Experimental: checked on
-// Wayland against a fake compositor, on X11 against a fake server and
-// Xvfb without a window manager, and on Windows by tests built for the
-// GitHub runners; real desktops are untested.
+// the owner, and disables the owner while a modal window is shown;
+// macOS makes it a child window of the owner (addChildWindow:ordered:),
+// with no miniaturize button and centered over the owner, and holds
+// the owner's input back with the shared filter only (no
+// runModalForWindow:, which would block the loop, and no sheet).
+// Experimental: checked on Wayland against a fake compositor, on X11
+// against a fake server and Xvfb without a window manager, and on
+// Windows and macOS by tests built for the GitHub runners; real
+// desktops are untested.
 //
 // # Pointer lock and custom cursors
 //

@@ -1,0 +1,144 @@
+// Package service runs a program as a background service under the
+// platform's service manager, and installs, removes, starts, stops and
+// queries services.
+//
+// It has two sides. The run side is used inside the service process: Run
+// gives the program a context that is cancelled when the manager asks it
+// to stop, and a Notifier to report readiness, status text, watchdog pings
+// and longer start or stop times. NewLogHandler returns a slog.Handler that
+// writes to the manager's log. The manage side (Install, Uninstall, Start,
+// Stop, Query) writes and drives service definitions.
+//
+// Use sys/autostart instead to open an interactive program once at login:
+// it has no supervision, restart, stop or status. On macOS both write to
+// ~/Library/LaunchAgents, so give the service its own name, such as the
+// app ID plus a suffix ("org.example.Sync.agent").
+//
+// # Run side
+//
+//	func main() {
+//		err := service.Run(func(ctx context.Context, n *service.Notifier) error {
+//			slog.SetDefault(slog.New(service.NewLogHandler("org.example.SyncD", nil)))
+//			return serve(ctx) // returns when ctx is cancelled
+//		}, nil)
+//		if err != nil {
+//			os.Exit(1)
+//		}
+//	}
+//
+// Run also works when the program is started by hand: Ctrl+C then cancels
+// the context, so one binary serves both.
+//
+// # Manage side
+//
+//	err := service.Install(ctx, service.Config{
+//		Name:        "org.example.SyncD",
+//		Description: "Keeps Example folders in sync",
+//		Args:        []string{"--service"},
+//	})
+//	err = service.Start(ctx, service.User, "org.example.SyncD")
+//	info, err := service.Query(ctx, service.User, "org.example.SyncD")
+//	err = service.Uninstall(ctx, service.User, "org.example.SyncD")
+//
+// The package never asks for rights it does not have. It never prompts,
+// never runs pkexec, sudo or UAC, and never asks polkit for interactive
+// authorization. A call that needs root or an administrator returns
+// ErrNeedsElevation. Getting the rights is the job of a separate helper
+// process (see sys/elevate when it exists); that helper should build the
+// Config from constants in the program, not from data it was sent.
+//
+// It only overwrites or removes a service definition that carries its own
+// marker (a comment line in a systemd unit, an XML comment in a launchd
+// plist, a registry value under the Windows service key). Any other
+// definition with the same name makes Install return ErrExists.
+//
+// # System scope safety rules
+//
+// A System service runs as root or LocalSystem from boot. Install checks:
+//
+//   - Exec[0] is an absolute path and is never looked up in PATH.
+//   - Linux and macOS: the program file and every folder above it are
+//     owned by root and cannot be written by group or others (macOS also
+//     allows the admin group, and refuses access control list entries
+//     that let anyone else change them; a root daemon's LogPath folder
+//     is checked the same way). Otherwise ErrUnsafeExec.
+//   - Windows: the program is under Program Files (read from the
+//     registry, not the environment), and it and every folder above it
+//     up to Program Files are owned by SYSTEM, Administrators or
+//     TrustedInstaller, are not links or junctions, and have no access
+//     entry that lets other users change them. Files an installer made
+//     with UAC turned off belong to the user who ran it and are refused
+//     until their owner is Administrators.
+//     Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the
+//     SCM would expand.
+//   - Every string written into a unit, plist or registry value is checked
+//     for line breaks and control characters, and command words are
+//     quoted, so no field can add a directive or expand a specifier.
+//   - The environment is only Config.Env; nothing is copied from the
+//     installing process.
+//   - Windows accounts that need a password are refused, so the package
+//     never handles a credential.
+//
+// Config.AllowWritableExec turns the program check off for tests.
+//
+// # Platforms
+//
+// Linux needs systemd: User scope writes ~/.config/systemd/user/<Name>.service,
+// System scope /etc/systemd/system/<Name>.service, and both talk to
+// systemd over D-Bus (the session bus, or $XDG_RUNTIME_DIR/bus, for the
+// user manager; the system bus for the system manager). Other init
+// systems, and Flatpak or Snap sandboxes, get ErrUnsupported. The unit is
+// Type=exec, or Type=notify with Config.Notify; StartAuto enables it for
+// default.target (User) or multi-user.target (System). Config.Listen
+// writes <Name>.socket, which Install enables and starts; all its
+// sockets share one name. A user service runs only while the user is
+// logged in (no lingering). As root, User scope returns ErrUnsupported:
+// use System. Run speaks sd_notify; InheritedSockets reads
+// systemd socket activation; NewLogHandler writes to journald. On a
+// denied call (polkit is never asked to prompt) the error is
+// ErrNeedsElevation.
+//
+// macOS writes a launchd agent (~/Library/LaunchAgents, User) or daemon
+// (/Library/LaunchDaemons, System, root:wheel 0644) and drives it with
+// /bin/launchctl, run by path with an argument list. Install only writes
+// the plist: launchd loads it at the next login or boot, or at Start,
+// which bootstraps the job into gui/<uid> (user/<uid> without a GUI
+// session) or system and kickstarts it. A job that is already loaded
+// keeps its old definition until Stop and Start. Stop unloads the job
+// (launchctl bootout), as a KeepAlive job that is only killed comes
+// straight back. launchd cannot restart on failure without also starting
+// the job at load, so a StartManual job is not restarted. Query reads
+// "launchctl list", which shows the jobs of the caller's own session:
+// for System scope it needs root (ErrNeedsElevation), and over ssh an
+// agent loaded in the GUI session may show as Stopped. As root, User scope
+// returns ErrUnsupported. stdout and stderr go to Config.LogPath. Run
+// handles signals only; launchd has no readiness protocol. Config.Listen
+// returns ErrUnsupported. macOS 13 and later show a "Background Items
+// Added" notice and list the job under Login Items, where the user can
+// switch it off; Start then fails with launchctl's message.
+//
+// Windows uses the Service Control Manager for System scope. User scope
+// returns ErrUnsupported: use sys/autostart. Install creates a
+// SERVICE_WIN32_OWN_PROCESS service with the program path always quoted,
+// marks its registry key, sets the description, Environment and
+// recovery actions (restart after RestartDelay, also after a non-zero
+// exit), and registers the name as an Application event log source.
+// The System scope check accepts only programs under Program Files (the
+// folders the registry names, in its 64-bit view), with the access
+// checks above: third-party services belong there, and the Windows
+// folder has folders any user can write. An event log source of the
+// same name that another program registered is used but not changed.
+// The SCM has no working folder setting: Run changes to
+// Config.WorkingDir, so programs that do not call Run start in System32.
+// Run talks to the SCM dispatcher when services.exe started the process
+// (it reports a failed main as a service-specific exit code, so recovery
+// actions run); NewLogHandler writes to the Application event log.
+//
+// Other systems return ErrUnsupported from Install and friends; Run and
+// NewLogHandler still work there, as a plain program.
+//
+// # Status
+//
+// Experimental: not yet run on real machines; macOS socket activation and
+// Windows user services are not supported.
+package service

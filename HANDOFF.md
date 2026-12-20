@@ -57,9 +57,9 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 ### 0.2.x (`main`)
 
 - **v0.2.1 is about to ship**, right after the cutover, with no re-smoke (Josh, Dec 20: "we can do away with the resmokes. and release 0.2.1 right away"). Notes go in `release/`.
-- Fixes since v2.0.0 that are in it: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment) #330 #334 (a program Replace flipped ReadOnly while OnChange ran; unit tests only).
+- Fixes since 0.2.0 that are in it: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment) #330 #334 (a program Replace flipped ReadOnly while OnChange ran; unit tests only).
 - **Untested on real machines, marked so in the notes, issues stay open:** radlib #563 #564, radui #322 #324 #326. The issue comments hold Josh's steps. When he runs them, help him and treat failures as test assumptions first.
-- 2.0 smoke status: Windows 11 x86_64 and macOS arm64 passed (Dec 17). Not run: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. The 2.0 kit and runners are history and test the old repos. A future smoke run uses a copy of `testing/v2.0.1-smoke-tests.md` and its runners (`run-smoke-2.0.1.*`) renamed for the version under test; see `testing/runners/README.md` for flags. Work folder `~/Downloads/radtest-2.0`.
+- 0.2.0 smoke status: Windows 11 x86_64 and macOS arm64 passed (Dec 17). Not run: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. The 0.2.0 kit and runners are history (in `testing/archive/`) and test the old repos. A future smoke run uses a copy of `testing/v0.2.1-smoke-tests.md` and its runners (`run-smoke-0.2.1.*`) renamed for the version under test; see `testing/runners/README.md` for flags. Work folder `~/Downloads/radtest-<version>`.
 - Next for 0.2.x: fix what Josh finds on `fix/...` branches, gates in section 6, merge forward into `v0.3`, release as 0.2.x on his yes.
 
 ### 0.3 (`v0.3`, old 2.1)
@@ -130,10 +130,10 @@ Run from the repo root; everything is one module.
 | [CHANGELOG.md](CHANGELOG.md), `release/` | Changes by version; release notes for radgo versions. Old notes are in `release/archive/radlib/` and `release/archive/radui/`. |
 | [TASKS.md](TASKS.md), [TEAM.md](TEAM.md), [PROJECT.md](PROJECT.md), [SECURITY.md](SECURITY.md), [SUPPORT.md](SUPPORT.md) | Process and policy files, one set for the module. `team/` has the role skill texts. |
 | `LICENSE`, `NOTICE`, `LICENSES/` | MIT; the Hunspell and libhyphen ports are MPL-2.0 per file. |
-| `testing/` | Smoke kits, runners (`testing/runners/README.md`), helpers and `reports/`. Moved from radlib-go `testing/`. |
+| `testing/` | The live smoke kit, runners (`testing/runners/README.md`), helpers and `reports/`; older kits and runners in `testing/archive/`. Moved from radlib-go `testing/`. |
 | `scripts/`, `.forgejo/`, `.github/` | Repo scripts (`scripts/radgo-rewrite.sh` rewrites old import paths, `scripts/ci-status.sh` reads CI) and CI: Forgejo gates and the GitHub mirror workflow. |
 | [docs/issue-map.md](docs/issue-map.md) | Old issue number to radgo issue number, for the issues open at the cutover. |
-| `archive/` | Old plans and decision logs (`PLAN-*`, `DECISIONS-*`), old hand-offs (`handoff/radlib/`, `handoff/radui/`) and old reviews (`reviews/radlib/`, `reviews/radui/`). `reviews/radlib/archive-2026-12-18/` holds the 2.0 Fable and Opus hunt reports, the 2.1 reviews, worker notes and Josh's 1.3 and 2.0 smoke reports; its README.md lists the contents. On `v0.3` there is also the Dec 19 archive (2.1 feature review, Opus bug hunt, parked list), at `archive/reviews/radlib/archive-2026-12-19/`. |
+| `archive/` | Old plans and decision logs (`PLAN-*`, `DECISIONS-*`), old hand-offs (`handoff/radlib/`, `handoff/radui/`) and old reviews (`reviews/radlib/`, `reviews/radui/`). `reviews/radlib/archive-2026-12-18/` holds the 0.2.0 Fable and Opus hunt reports, the 0.3 reviews, worker notes and Josh's 1.3 and 0.2.0 smoke reports; its README.md lists the contents. On `v0.3` there is also the Dec 19 archive (0.3 feature review, Opus bug hunt, parked list), at `archive/reviews/radlib/archive-2026-12-19/`. |
 
 ## 8. RadLib and RadUI differences
 

@@ -11,7 +11,7 @@ import (
 
 // The tests that run the xz command must work with whatever xz is on
 // PATH, which can be old: Git for Windows puts its own xz there (Josh's
-// Windows 11 run of the 2.0 smoke kit had one without the ARM64 filter
+// Windows 11 run of the 0.2.0 smoke kit had one without the ARM64 filter
 // or --block-size). A case that needs a newer xz is skipped, not failed.
 
 var xzTool struct {

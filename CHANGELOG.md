@@ -43,7 +43,7 @@ Moved to one module `git.radon.win/radon/radgo`. RadLib imports are now `git.rad
 
 ### RadLib
 
-- `storage/kv`: a file written by kv 2.1 opens again: 2.0.x reads the 16-byte catalog entry of a bucket that used `NextSequence` (root page and sequence) and keeps the sequence when it rewrites the entry, so the file goes back to 2.1 intact (#538).
+- `storage/kv`: a file written by kv 0.3 opens again: 0.2.x reads the 16-byte catalog entry of a bucket that used `NextSequence` (root page and sequence) and keeps the sequence when it rewrites the entry, so the file goes back to 0.3 intact (#538).
 
 - `sys/fswatch`: on macOS and the BSDs (kqueue), a directory renamed or moved below an `AddRecursive` root no longer stays watched under its old name: the watches of the old name and of everything below it end (no descriptor leak, no later REMOVE under the old name or from outside the tree) and the new name is watched afresh. A deleted directory is still reported with what was in it (#564).
 
@@ -67,9 +67,9 @@ Moved to one module `git.radon.win/radon/radgo`. RadLib imports are now `git.rad
 
 ## RadLib history
 
-Entries below are the old radlib-go changelog, unchanged except for fixed links. Version numbers are the old radlib-go numbers (see the version map).
+Entries below are the old radlib-go changelog, unchanged except for fixed links and the radgo version in the 0.2.0 heading. Version numbers in the entries are the old radlib-go numbers (see the version map).
 
-### v2.0.0 (2026-12-18)
+### 0.2.0 (old v2.0.0, 2026-12-18)
 
 New major version: the module path is `git.radon.win/radon/radlib-go/v2`, so every import changes. Locked API breaks (listed in [api-breaks.txt](api-breaks.txt)): `sys/notify` and `sys/tray` `New(ctx, *Options)` (#192), `text/atom` renamed `text/intern` (#195), `RecommendedCallTimeout` renamed `DefaultCallTimeout` with a 25 s default bound (#222); apicompat against v1.3.0 reports 0 failing. Also: 10 new experimental packages (net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo, text/vt, text/vt/keys, encoding/ics, sys/trash), the 2.0 bug-hunt fixes (#329-#463) and the Dec 18 bug dive fixes (#522-#533, #536), and behaviour changes listed in the notes. See [release/v2.0.0-notes.md](release/archive/radlib/v2.0.0-notes.md). The real-machine smoke kit passed on macOS arm64 and Windows 11 x64 (Dec 17); Windows 11 arm64, Fedora KDE Wayland and Raspberry Pi 5 were not run before the tag (Josh) and are untested. Fixes go out as 2.0.x.
 
@@ -91,9 +91,9 @@ See the `release/` notes and the closed milestones.
 
 ## RadUI history
 
-Entries below are the old radui-go changelog, unchanged except for fixed links. Version numbers are the old radui-go numbers (see the version map).
+Entries below are the old radui-go changelog, unchanged except for fixed links and the radgo version in the 0.2.0 heading. Version numbers in the entries are the old radui-go numbers (see the version map).
 
-### v2.0.0 (2026-12-18)
+### 0.2.0 (old v2.0.0, 2026-12-18)
 
 Module path is now `git.radon.win/radon/radui-go/v2`. Requires `git.radon.win/radon/radlib-go/v2` v2.0.0. Locked API breaks: #97 (`Tree.Label` removed, use `RowLabel`), #119 (radlib-go/v2 types), #120 (`Grid.Grow` renamed `ColGrow`), #121 (`NewDialog` takes no buttons). Adds `widget.CommandPalette` (#118), `TabBar` drag reorder (#117) and `SpinBox` locale input (#123); includes everything in v1.2.0 and v1.3.0, the 2.0 bug hunts and the Dec 18 bug dive (#253-#266). Smoke kit passed on Windows 11 x86_64 and macOS arm64; Windows 11 arm64, Fedora KDE and Raspberry Pi 5 were not run before the tag (Josh's call), and fixes ship as 2.0.x. See [release/v2.0.0-notes.md](release/archive/radui/v2.0.0-notes.md).
 

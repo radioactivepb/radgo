@@ -9,7 +9,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
-// Regression tests for the 2.0 confirming review, pass 4 (#383, #385,
+// Regression tests for the 0.2.0 confirming review, pass 4 (#383, #385,
 // #392, #399).
 
 func f4Docx(body string) []byte { return f4DocxStyles(body, "") }

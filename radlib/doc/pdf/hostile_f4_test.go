@@ -10,7 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
-// Regression tests for the 2.0 confirming review, pass 4 (#386, #387,
+// Regression tests for the 0.2.0 confirming review, pass 4 (#386, #387,
 // #395, #396). budgetPDF numbers the objects from 1.
 
 func f4Page(t *testing.T, b []byte) *Page {

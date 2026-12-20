@@ -7,7 +7,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
-// #394 (2.0 confirming review, pass 4): with Options.Smart a matched
+// #394 (0.2.0 confirming review, pass 4): with Options.Smart a matched
 // quote pair stayed on the delimiter stack, so each later closing quote
 // walked back over all of them: quadratic in `"a"a"a...`.
 func TestSmartQuotesLinear(t *testing.T) {

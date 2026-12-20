@@ -94,9 +94,18 @@ func TestApply(t *testing.T) {
 }
 
 func TestApplyConflictAndSplit(t *testing.T) {
-	_, _, d, b := openDoc(t, "one\ntwo\nthree\nfour\n", nil, nil)
+	c, _, d, b := openDoc(t, "one\ntwo\nthree\nfour\n", nil, nil)
 	from := d.Version()
 	b.InsertString(5, "X") // inside "two"
+	if err := d.CanApply(from, []TextEdit{{Range: Range{Position{1, 0}, Position{1, 3}}, NewText: "TWO"}}); !errors.Is(err, ErrContentModified) {
+		t.Errorf("CanApply: %v", err)
+	}
+	if err := d.CanApply(from, []TextEdit{{Range: Range{Position{0, 0}, Position{0, 2}}}, {Range: Range{Position{0, 1}, Position{0, 3}}}}); !errors.Is(err, buffer.ErrOverlap) {
+		t.Errorf("CanApply of overlapping edits: %v", err)
+	}
+	if ds := c.Documents(); len(ds) != 1 || ds[0] != d {
+		t.Errorf("Documents = %v", ds)
+	}
 	err := d.Apply(from, []TextEdit{{Range: Range{Position{1, 0}, Position{1, 3}}, NewText: "TWO"}})
 	if !errors.Is(err, ErrContentModified) || b.String() != "one\ntXwo\nthree\nfour\n" {
 		t.Fatalf("conflict: %v, text %q", err, b.String())

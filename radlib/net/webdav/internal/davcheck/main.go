@@ -95,9 +95,12 @@ func password() string {
 	if term.IsTerminal(os.Stdin) {
 		b, err := term.ReadPassword(os.Stdin)
 		fmt.Println()
-		if err == nil {
-			return string(b)
+		if err != nil {
+			// Never fall back to an echoed read on a terminal.
+			fmt.Fprintln(os.Stderr, "davcheck: reading the password:", err)
+			os.Exit(2)
 		}
+		return string(b)
 	}
 	return strings.TrimRight(readLine(), "\r\n")
 }

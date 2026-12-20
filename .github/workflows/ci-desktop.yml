@@ -1,0 +1,181 @@
+# macOS and Windows tests on GitHub-hosted runners.
+#
+# This repository's home is git.radon.win (Forgejo). Forgejo push-mirrors
+# it one way to GitHub, and this workflow runs only there: Forgejo reads
+# .forgejo/workflows/ and ignores .github/ while that directory exists.
+# Linux gates (gofmt, vet, -race, 386, apicompat, govulncheck, ffi-live)
+# stay in .forgejo/workflows/ci.yml. Fix on Forgejo, never on GitHub.
+# Plan: project file plans/github-mirror-ci-plan-2026-12-18.md.
+#
+# radlib-go: radui-go requires git.radon.win/radon/radlib-go/v2, a private
+# module. Rather than give GitHub a Forgejo token, each job checks out the
+# radlib-go GitHub mirror (same owner) at the version go.mod pins and puts
+# both in a go.work, so the tests build against exactly the pinned radlib.
+# A private mirror needs the secret RADLIB_MIRROR_TOKEN (read access to the
+# radlib-go mirror); the workflow token only reaches this repository.
+#
+# Results: radlib-go's scripts/ci-status.sh <commit> collates this run with Forgejo's.
+# Each job writes its failed tests to the run summary and uploads the raw
+# `go test -json` stream as an artifact.
+#
+# Cost: in a private repository macOS minutes cost about six times Windows
+# minutes, so the macOS jobs run on pushes only when the repository is
+# public (free) or the branch is ci/*. Otherwise they run nightly and on a
+# manual dispatch. Windows runs on every push. A small `plan` job picks the
+# runners, since a job-level `if` cannot read the matrix.
+name: ci-desktop
+on:
+  push:
+    branches: [main, "v2.*", "ci/**"]
+    # Same list as .forgejo/workflows/ci.yml: prose no build or test reads.
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - "**/DESIGN*.md"
+      - "**/*_SKETCH.md"
+      - "a11y/VOICEOVER_CHECKLIST.md"
+      - "platform/wayland/xkb/gen.md"
+      - "apps/notes/README.md"
+      - "apps/notes/docs/**"
+      - LICENSE
+  schedule:
+    - cron: "43 8 * * *" # 08:43 UTC, about 2-3 AM Central: macOS + Windows
+  workflow_dispatch:
+
+concurrency:
+  group: ci-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+  GOPRIVATE: git.radon.win
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Picks the runners for this event (job-level `if` cannot read matrix).
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          MAC_ON_PUSH: ${{ !github.event.repository.private || startsWith(github.ref, 'refs/heads/ci/') }}
+        run: |
+          all='[
+            {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true},
+            {"name":"mac-amd64","os":"macos-15-intel","goarch":"amd64","race":false,"short":true,"mac":true},
+            {"name":"win-amd64","os":"windows-2025","goarch":"amd64","race":true,"short":false,"mac":false},
+            {"name":"win-386","os":"windows-2025","goarch":"386","race":false,"short":true,"mac":false},
+            {"name":"win-arm64","os":"windows-11-arm","goarch":"arm64","race":false,"short":false,"mac":false}
+          ]'
+          if [ "${{ github.event_name }}" = push ] && [ "$MAC_ON_PUSH" != true ]; then
+            all=$(jq -c 'map(select(.mac | not))' <<<"$all")
+          fi
+          echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: ${{ matrix.name }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: radui-go
+    steps:
+      - name: keep LF line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: radui-go
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/radlib-go
+          token: ${{ secrets.RADLIB_MIRROR_TOKEN || github.token }}
+          path: radlib-go
+          fetch-depth: 0
+      - name: Go version from go.mod's toolchain line
+        id: gover
+        run: echo "go=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.gover.outputs.go }}
+          cache-dependency-path: radui-go/go.sum
+      - name: radlib-go at the pinned version, in a go.work
+        run: |
+          ver=$(go mod edit -json | jq -r '.Require[] | select(.Path=="git.radon.win/radon/radlib-go/v2") | .Version')
+          # A pseudo-version ends in a 12-hex commit; anything else is a tag.
+          if [[ $ver =~ -([0-9a-f]{12})$ ]]; then ref=${BASH_REMATCH[1]}; else ref=$ver; fi
+          echo "radlib-go/v2 $ver -> $ref"
+          # Both mirrors sync on push; a re-pin can arrive before the radlib
+          # commit it names, so wait up to about two minutes for it.
+          for i in 1 2 3 4 5 6 7 8; do
+            git -C ../radlib-go checkout -q "$ref" 2>/dev/null && break
+            [ "$i" = 8 ] && { echo "radlib-go mirror has no $ref"; exit 1; }
+            sleep 15; git -C ../radlib-go fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          done
+          git -C ../radlib-go log -1 --format='radlib-go %H %s'
+          cd .. && go work init ./radui-go ./radlib-go
+      - name: environment
+        env:
+          GOARCH: ${{ matrix.goarch }}
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN
+      - name: build (CGO_ENABLED=0)
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: go build ./...
+      - name: go test
+        id: test
+        env:
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -o pipefail
+          args=(-json -timeout 20m)
+          export CGO_ENABLED=0
+          if [ "${{ matrix.short }}" = true ]; then args+=(-short); fi
+          if [ "${{ matrix.race }}" = true ]; then
+            # -race needs cgo on Windows (gcc from the image's MinGW); the
+            # library itself is still built and tested CGO-free above.
+            if [ "$RUNNER_OS" = Windows ] && ! command -v gcc >/dev/null; then
+              echo "::warning::no gcc on this image, running without -race"
+            else
+              args+=(-race)
+              export CGO_ENABLED=1
+            fi
+          fi
+          echo "go test ${args[*]} ./...  (CGO_ENABLED=$CGO_ENABLED)"
+          go test "${args[@]}" ./... > "$RUNNER_TEMP/test.json"
+      - name: summary
+        if: always() && steps.test.outcome != 'skipped'
+        run: |
+          scripts/gotest-summary.sh "$RUNNER_TEMP/test.json" "${{ matrix.name }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          # One FAILED-TEST line per failure in the job log: scripts/ci-status.sh
+          # reads these, since artifact downloads need a host the lead may not reach.
+          { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+      - name: upload go test -json
+        if: always() && steps.test.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-${{ matrix.name }}
+          path: ${{ runner.temp }}/test.json
+          retention-days: 7
+      - name: tests left no files behind (#172)
+        if: always() && steps.test.outcome != 'skipped'
+        run: |
+          out=$(git status --porcelain)
+          if [ -n "$out" ]; then echo "tests left files in the checkout:"; echo "$out"; exit 1; fi

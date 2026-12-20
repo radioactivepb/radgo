@@ -65,7 +65,7 @@ func (s *server) apply(cs []Change) {
 	}
 }
 
-var pieces = []string{"a", "b", "z", " ", "\n", "\r", "\r\n", "é", "日", "😀", "\xff", "\t"}
+var pieces = []string{"a", "b", "z", " ", "\n", "\r", "\r\n", "é", "日", "😀", "\xff", "\t", "\xe2", "\x82\xac", "€"}
 
 func randText(r *rand.Rand, n int) []byte {
 	var b []byte
@@ -78,6 +78,9 @@ func randText(r *rand.Rand, n int) []byte {
 // boundary returns a random offset of b's text at a character start.
 func boundary(r *rand.Rand, b *buffer.Buffer) int {
 	off := r.IntN(b.Len() + 1)
+	if r.IntN(5) == 0 {
+		return off // inside a character now and then
+	}
 	for off > 0 && off < b.Len() && !utf8.RuneStart(b.ByteAt(off)) {
 		off--
 	}

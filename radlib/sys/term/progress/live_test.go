@@ -3,6 +3,7 @@
 package progress
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -97,4 +98,45 @@ func TestLiveRemove(t *testing.T) {
 	k.Fail("no space")
 	tm.WaitText(wait, "✗ kept: no space")
 	d.Close()
+}
+
+func TestLiveWriterLines(t *testing.T) {
+	d, tm := liveDisplay(t, 40, 6)
+	b := d.Bar("bar", 10, nil)
+	tm.WaitText(wait, "bar")
+	w := d.Writer()
+	w.Write([]byte("copied "))
+	w.Write([]byte("a.txt\nnext "))
+	tm.WaitText(wait, "copied a.txt")
+	b.Done()
+	d.Close()
+	tm.WaitFor(wait, "partial line flushed", func(l []string) bool {
+		return l[0] == "copied a.txt" && strings.HasPrefix(l[1], "✓ bar") && l[2] == "next"
+	})
+}
+
+func TestLiveIdleKeepsLine(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	tm := termtest.New(t, 40, 6, nil)
+	tm.TTY.WriteString("Fetching: ")
+	d := New(&Options{Out: tm.TTY, Interval: 5 * time.Millisecond})
+	time.Sleep(60 * time.Millisecond)
+	d.Close()
+	tm.WaitText(wait, "Fetching:")
+	if strings.Contains(string(tm.Raw()), "\x1b[J") {
+		t.Errorf("an idle display erased the line: %q", tm.Raw())
+	}
+}
+
+func TestLiveCloseAll(t *testing.T) {
+	d, tm := liveDisplay(t, 40, 4)
+	for i := range 6 {
+		d.Bar(fmt.Sprint("bar", i), 10, nil)
+	}
+	tm.WaitText(wait, "and 4 more")
+	d.Close()
+	tm.WaitFor(wait, "all bars as lines", func(l []string) bool {
+		// Six lines on four rows: the screen scrolled to the last three.
+		return strings.HasPrefix(l[0], "bar3") && strings.HasPrefix(l[2], "bar5") && !strings.Contains(strings.Join(l, ""), "more")
+	})
 }

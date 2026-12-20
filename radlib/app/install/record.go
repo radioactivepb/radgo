@@ -1,0 +1,349 @@
+package install
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+)
+
+const (
+	recordFormat    = 1
+	maxRecord       = 1 << 20
+	stateInstalling = "installing"
+	stateInstalled  = "installed"
+)
+
+// record is what Install wrote. It is user-writable, so everything read
+// from it is checked before use (SR0 I9).
+type record struct {
+	Format  int    `json:"format"`
+	State   string `json:"state"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Dir     string `json:"dir"`
+	// CustomDir: Options.Dir chose Dir. Set in the first write and never
+	// changed by a later Install.
+	CustomDir bool      `json:"customDir,omitempty"`
+	Target    string    `json:"target"`
+	Installed time.Time `json:"installed"`
+	Assoc     bool      `json:"assoc,omitempty"`
+	Registry  []string  `json:"registry,omitempty"`
+	// Dirs are the folders Install created, each recorded before its mkdir.
+	Dirs  []string `json:"dirs,omitempty"`
+	Files []entry  `json:"files,omitempty"`
+}
+
+// entry is one file or link Install wrote. An entry without SHA256 or
+// Link was planned but not finished; Uninstall leaves such a file.
+type entry struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+	Link   string `json:"link,omitempty"`
+}
+
+// recordDir is where records live: the user's local data folder.
+func recordDir(d *dirs.Dirs) string {
+	base := d.DataHome()
+	if runtime.GOOS == "windows" {
+		base = d.StateHome() // %LOCALAPPDATA%, not the roaming profile
+	}
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, "radlib-install")
+}
+
+func recordPath(d *dirs.Dirs, id string) (string, error) {
+	dir := recordDir(d)
+	if dir == "" || !filepath.IsAbs(dir) {
+		return "", errors.New("install: no user data folder")
+	}
+	return filepath.Join(dir, id+".json"), nil
+}
+
+func readRecord(d *dirs.Dirs, id string) (*record, error) {
+	p, err := recordPath(d, id)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxRecord+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxRecord {
+		return nil, fmt.Errorf("install: record %s is too large", p)
+	}
+	var r record
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&r); err != nil {
+		return nil, fmt.Errorf("install: record %s: %v", p, err)
+	}
+	if dec.More() {
+		return nil, fmt.Errorf("install: record %s: trailing data", p)
+	}
+	if err := r.check(id); err != nil {
+		return nil, fmt.Errorf("install: record %s: %v", p, err)
+	}
+	return &r, nil
+}
+
+// check validates the shape of a record read from disk.
+func (r *record) check(id string) error {
+	if r.Format != recordFormat {
+		return fmt.Errorf("format %d, want %d", r.Format, recordFormat)
+	}
+	if r.ID != id {
+		return fmt.Errorf("names ID %q", r.ID)
+	}
+	if r.State != stateInstalling && r.State != stateInstalled {
+		return fmt.Errorf("state %q", r.State)
+	}
+	abs := func(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.Clean(p) == p }
+	if !abs(r.Dir) {
+		return fmt.Errorf("dir %q is not a clean absolute path", r.Dir)
+	}
+	if r.Target != "" && !within(r.Target, r.Dir) {
+		return fmt.Errorf("target %q is not inside %q", r.Target, r.Dir)
+	}
+	for _, p := range r.Dirs {
+		if !abs(p) {
+			return fmt.Errorf("folder %q is not a clean absolute path", p)
+		}
+	}
+	for _, e := range r.Files {
+		if !abs(e.Path) {
+			return fmt.Errorf("file %q is not a clean absolute path", e.Path)
+		}
+	}
+	return nil
+}
+
+func (r *record) save(d *dirs.Dirs) error {
+	p, err := recordPath(d, r.ID)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(r, "", "\t")
+	if err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(p, append(b, '\n'), &atomicfile.Options{Perm: 0o600})
+}
+
+func (r *record) remove(d *dirs.Dirs) error {
+	p, err := recordPath(d, r.ID)
+	if err != nil {
+		return err
+	}
+	return os.Remove(p)
+}
+
+// setEntry adds e or replaces the entry with the same path.
+func (r *record) setEntry(e entry) {
+	for i := range r.Files {
+		if r.Files[i].Path == e.Path {
+			r.Files[i] = e
+			return
+		}
+	}
+	r.Files = append(r.Files, e)
+}
+
+func (r *record) entry(path string) (entry, bool) {
+	for _, e := range r.Files {
+		if e.Path == path {
+			return e, true
+		}
+	}
+	return entry{}, false
+}
+
+// within reports whether p lies strictly inside dir (both clean).
+func within(p, dir string) bool {
+	if dir == "" || p == dir {
+		return false
+	}
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// roots are the folders Uninstall may remove files from: the install
+// folder and the platform's menu, icon and link folders. A recorded
+// path outside all of them is never touched.
+type roots struct {
+	dir    string   // the install folder (files inside it)
+	parent string   // the install folder's parent (only the folder itself)
+	others []string // platform folders (files and created subfolders)
+}
+
+// roots checks the record's Dir against the rules of SR0 I9 and returns
+// the folders Uninstall may work in.
+func (r *record) roots(d *dirs.Dirs) (*roots, error) {
+	def, others, err := platformRoots(d, r.ID, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	if r.CustomDir {
+		if err := checkCustomDir(d, r.Dir); err != nil {
+			return nil, err
+		}
+	} else if r.Dir != def {
+		return nil, fmt.Errorf("install: recorded folder %q is not the default %q", r.Dir, def)
+	}
+	for _, o := range others {
+		if o == r.Dir || within(o, r.Dir) || within(r.Dir, o) {
+			return nil, fmt.Errorf("install: folder %q overlaps %q", r.Dir, o)
+		}
+	}
+	return &roots{dir: r.Dir, parent: filepath.Dir(r.Dir), others: others}, nil
+}
+
+// checkCustomDir refuses an Options.Dir that is a root, the home folder
+// or one of its ancestors, or not clean and absolute.
+func checkCustomDir(d *dirs.Dirs, dir string) error {
+	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return fmt.Errorf("install: folder %q is not a clean absolute path", dir)
+	}
+	if filepath.Dir(dir) == dir {
+		return fmt.Errorf("install: folder %q is a root", dir)
+	}
+	if h := d.Home(); h != "" && (dir == h || within(h, dir)) {
+		return fmt.Errorf("install: folder %q is the home folder or contains it", dir)
+	}
+	return nil
+}
+
+// locate finds the root a file path lies in.
+func (rs *roots) locate(p string) (root, rel string, ok bool) {
+	if within(p, rs.dir) {
+		rel, _ := filepath.Rel(rs.dir, p)
+		return rs.dir, rel, true
+	}
+	for _, o := range rs.others {
+		if within(p, o) {
+			rel, _ := filepath.Rel(o, p)
+			return o, rel, true
+		}
+	}
+	return "", "", false
+}
+
+// locateDir finds the root a created folder lies in: the install folder
+// itself counts, a root never does.
+func (rs *roots) locateDir(p string) (root, rel string, ok bool) {
+	if p == rs.dir {
+		return rs.parent, filepath.Base(p), true
+	}
+	return rs.locate(p)
+}
+
+// removeEntry removes a recorded file or link through an os.Root on its
+// folder, only if it is still what Install wrote. It reports whether the
+// path is gone.
+func (rs *roots) removeEntry(e entry) bool {
+	rootDir, rel, ok := rs.locate(e.Path)
+	if !ok {
+		return false
+	}
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	defer root.Close()
+	fi, err := root.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	switch {
+	case e.Link != "":
+		if fi.Mode()&fs.ModeSymlink == 0 {
+			return false
+		}
+		// Lstat through the root showed the link inside it; read the link
+		// itself, never what it points to.
+		if t, err := os.Readlink(filepath.Join(rootDir, rel)); err != nil || t != e.Link {
+			return false
+		}
+	case e.SHA256 != "":
+		if !fi.Mode().IsRegular() {
+			return false
+		}
+		f, err := root.Open(rel)
+		if err != nil {
+			return false
+		}
+		sum, err := hashReader(f)
+		ofi, serr := f.Stat()
+		f.Close()
+		if err != nil || serr != nil || !os.SameFile(fi, ofi) || sum != e.SHA256 {
+			return false
+		}
+	default:
+		return false // planned, never finished: content unknown
+	}
+	return removeIn(root, rel) == nil
+}
+
+// removeDirs removes the folders Install created, deepest first, when
+// they are empty. It returns the install folder if it had to stay.
+func (rs *roots) removeDirs(created []string) (kept []string) {
+	ds := slices.Clone(created)
+	slices.SortFunc(ds, func(a, b string) int { return strings.Count(b, string(filepath.Separator)) - strings.Count(a, string(filepath.Separator)) })
+	for _, p := range ds {
+		rootDir, rel, ok := rs.locateDir(p)
+		if !ok {
+			continue
+		}
+		root, err := os.OpenRoot(rootDir)
+		if err != nil {
+			continue
+		}
+		fi, err := root.Lstat(rel)
+		if err == nil && fi.IsDir() {
+			if err := removeIn(root, rel); err != nil && p == rs.dir {
+				kept = append(kept, p)
+			}
+		}
+		root.Close()
+	}
+	return kept
+}
+
+// removeIn removes rel inside root; a hook for Windows, which cannot
+// remove the running program (slice 5 renames it aside).
+var removeIn = func(root *os.Root, rel string) error { return root.Remove(rel) }
+
+func hashReader(r io.Reader) (string, error) {
+	h := sha256.New()
+	if _, err := io.Copy(h, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}

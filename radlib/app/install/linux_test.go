@@ -1,0 +1,511 @@
+//go:build unix && !darwin
+
+package install
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+)
+
+const testID = "org.example.Pad"
+
+type fixture struct {
+	home, data, bin, src string
+}
+
+// setup points every folder at a temporary home and makes a fake
+// downloaded AppImage. Nothing is written outside t.TempDir.
+func setup(t *testing.T, appImage bool) *fixture {
+	t.Helper()
+	home := t.TempDir()
+	f := &fixture{home: home, data: filepath.Join(home, ".local", "share"), bin: filepath.Join(home, ".local", "bin")}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", f.data)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_DIRS", filepath.Join(home, "sys-share"))
+	t.Setenv("PATH", t.TempDir()) // no update-desktop-database
+	dl := filepath.Join(home, "Downloads")
+	os.MkdirAll(dl, 0o755)
+	f.src = filepath.Join(dl, "Pad-1.0-x86_64.AppImage")
+	if !appImage {
+		f.src = filepath.Join(dl, "pad-1.0", "pad")
+		os.MkdirAll(filepath.Dir(f.src), 0o755)
+	}
+	if err := os.WriteFile(f.src, []byte("#!/bin/sh\necho pad\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := sys
+	t.Cleanup(func() { sys = old })
+	sys.elevated = func() bool { return false }
+	sys.managed = func() string { return "" }
+	sys.dirs = dirs.Default
+	sys.source = func() (string, bool, error) { return f.src, appImage, nil }
+	return f
+}
+
+func (f *fixture) app() App {
+	return App{
+		ID: testID, Name: "Pad", Version: "1.0", Summary: "Edits text",
+		Categories: []string{"Utility", "TextEditor"},
+		Types: assoc.Types{Schemes: []string{"pad"}, Files: []assoc.FileType{{
+			MIME: "application/x-pad", Patterns: []string{"*.pad"}, Description: "Pad note",
+		}}},
+		Icon: icon,
+	}
+}
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+func readRec(t *testing.T, f *fixture) *record {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.data, "radlib-install", testID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r record
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	return &r
+}
+
+func writeRec(t *testing.T, f *fixture, r *record) {
+	t.Helper()
+	b, _ := json.Marshal(r)
+	if err := os.WriteFile(filepath.Join(f.data, "radlib-install", testID+".json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallUninstallAppImage(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	inst, err := Install(ctx, &Options{App: f.app(), Command: "pad"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.data, testID)
+	target := filepath.Join(dir, testID+".AppImage")
+	if inst.Dir != dir || inst.Target != target {
+		t.Errorf("Installation = %+v", inst)
+	}
+	if exists(f.src) {
+		t.Error("the downloaded AppImage was not moved")
+	}
+	if fi, err := os.Stat(target); err != nil || fi.Mode().Perm()&0o100 == 0 {
+		t.Errorf("target: %v %v", fi, err)
+	}
+	desktop := filepath.Join(f.data, "applications", testID+".desktop")
+	b, err := os.ReadFile(desktop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	df, err := desktopentry.ParseBytes(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := df.Group("Desktop Entry")
+	if v, _ := g.Get("Exec"); v != target+" %U" {
+		t.Errorf("Exec = %q", v)
+	}
+	if v, _ := g.Get("TryExec"); v != target {
+		t.Errorf("TryExec = %q", v)
+	}
+	if !g.Bool("X-Radlib-Install") || !slices.Contains(g.Strings("MimeType"), "application/x-pad") || !slices.Contains(g.Strings("MimeType"), "x-scheme-handler/pad") {
+		t.Errorf("desktop file:\n%s", b)
+	}
+	if v, _ := g.Get("Icon"); v != testID {
+		t.Errorf("Icon = %q", v)
+	}
+	if p, err := exec.LookPath("desktop-file-validate"); err == nil {
+		if out, err := exec.Command(p, desktop).CombinedOutput(); err != nil {
+			t.Errorf("desktop-file-validate: %v\n%s", err, out)
+		}
+	}
+	for _, n := range iconSizes {
+		if !exists(filepath.Join(f.data, "icons", "hicolor", itoa(n)+"x"+itoa(n), "apps", testID+".png")) {
+			t.Errorf("icon %d missing", n)
+		}
+	}
+	if l, err := os.Readlink(filepath.Join(f.bin, "pad")); err != nil || l != target {
+		t.Errorf("command link: %q %v", l, err)
+	}
+	r := readRec(t, f)
+	if r.State != stateInstalled || !r.Assoc || r.Installed.IsZero() {
+		t.Errorf("record: %+v", r)
+	}
+	for _, e := range r.Files {
+		if e.SHA256 == "" && e.Link == "" {
+			t.Errorf("unfinished entry %s", e.Path)
+		}
+	}
+	if fi, _ := os.Stat(filepath.Join(f.data, "radlib-install", testID+".json")); fi.Mode().Perm() != 0o600 {
+		t.Errorf("record mode %v", fi.Mode())
+	}
+	found, err := Find(testID)
+	if err != nil || found == nil || found.Target != target || found.Partial || found.Running {
+		t.Fatalf("Find = %+v, %v", found, err)
+	}
+	mimeapps := filepath.Join(f.home, ".config", "mimeapps.list")
+	if b, _ := os.ReadFile(mimeapps); !strings.Contains(string(b), testID+".desktop") {
+		t.Errorf("mimeapps.list has no default:\n%s", b)
+	}
+
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range append([]string{dir, desktop, filepath.Join(f.bin, "pad"), filepath.Join(f.data, "icons", "hicolor", "48x48"), filepath.Join(f.data, "radlib-install", testID+".json")}, r.Dirs...) {
+		if exists(p) {
+			t.Errorf("%s left after Uninstall", p)
+		}
+	}
+	for _, p := range []string{filepath.Join(f.data, "applications"), filepath.Join(f.data, "icons", "hicolor"), f.bin} {
+		if !exists(p) {
+			t.Errorf("root %s removed", p)
+		}
+	}
+	if b, _ := os.ReadFile(mimeapps); strings.Contains(string(b), testID) {
+		t.Errorf("mimeapps.list still names the app:\n%s", b)
+	}
+	if found, err := Find(testID); found != nil || err != nil {
+		t.Errorf("Find after Uninstall = %+v, %v", found, err)
+	}
+	if err := Uninstall(ctx, testID, nil); !errors.Is(err, ErrNotInstalled) {
+		t.Errorf("second Uninstall: %v", err)
+	}
+}
+
+func itoa(n int) string { return fmtInt(n) }
+
+func fmtInt(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return fmtInt(n/10) + string(rune('0'+n%10))
+}
+
+func TestKeepSourceAndTarball(t *testing.T) {
+	f := setup(t, true)
+	if _, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(f.src) {
+		t.Error("KeepSource: the AppImage was moved")
+	}
+	if err := Uninstall(context.Background(), testID, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	f = setup(t, false)
+	files := fstest.MapFS{
+		"share/pad/help.txt": {Data: []byte("help"), Mode: 0o644},
+		"lib/helper":         {Data: []byte("#!/bin/sh\n"), Mode: 0o755},
+		"pad":                {Data: []byte("must not replace the program"), Mode: 0o755},
+	}
+	inst, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}, Files: files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst.Target != filepath.Join(f.data, testID, "pad") {
+		t.Errorf("Target = %s", inst.Target)
+	}
+	if b, _ := os.ReadFile(inst.Target); string(b) != "#!/bin/sh\necho pad\n" {
+		t.Errorf("program = %q", b)
+	}
+	if !exists(f.src) {
+		t.Error("a tarball's program was moved")
+	}
+	if fi, err := os.Stat(filepath.Join(inst.Dir, "lib", "helper")); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("helper: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(inst.Dir, "share", "pad", "help.txt")); string(b) != "help" {
+		t.Error("help.txt")
+	}
+	if err := Uninstall(context.Background(), testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if exists(inst.Dir) {
+		t.Error("install folder left")
+	}
+}
+
+func TestReinstallAndRepair(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	v1 := fstest.MapFS{"old.txt": {Data: []byte("v1")}}
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Files: v1}); err != nil {
+		t.Fatal(err)
+	}
+	v2 := fstest.MapFS{"new.txt": {Data: []byte("v2")}}
+	inst, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad", Version: "2"}, Files: v2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Repair: run from the installed copy itself.
+	sys.source = func() (string, bool, error) { return inst.Target, false, nil }
+	if found, _ := Find(testID); found == nil || !found.Running {
+		t.Errorf("Find from the installed copy: %+v", found)
+	}
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad", Version: "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Dir: filepath.Join(f.home, "Apps", "Pad")}); err == nil {
+		t.Error("reinstall into another folder was allowed")
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(inst.Dir, "old.txt")) || exists(inst.Dir) {
+		t.Error("files of the first install left")
+	}
+}
+
+func TestCustomDir(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	for _, bad := range []string{f.home, filepath.Dir(f.home), "/", "rel/dir", f.home + "/x/../y"} {
+		if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Dir: bad}); err == nil {
+			t.Errorf("Dir %q accepted", bad)
+		}
+	}
+	dir := filepath.Join(f.home, "Apps", "Pad")
+	inst, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst.Dir != dir || !readRec(t, f).CustomDir {
+		t.Errorf("custom dir: %+v", inst)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir) || !exists(filepath.Join(f.home, "Apps")) {
+		t.Error("custom folder handling")
+	}
+}
+
+func TestExistingFilesNotReplaced(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	desktop := filepath.Join(f.data, "applications", testID+".desktop")
+	os.MkdirAll(filepath.Dir(desktop), 0o755)
+	userEntry := "[Desktop Entry]\nType=Application\nName=My Pad\nExec=/home/me/pad\n"
+	os.WriteFile(desktop, []byte(userEntry), 0o644)
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}}); !errors.Is(err, ErrExists) {
+		t.Fatalf("user desktop file: %v", err)
+	}
+	if b, _ := os.ReadFile(desktop); string(b) != userEntry {
+		t.Error("user desktop file changed")
+	}
+	if exists(filepath.Join(f.data, "radlib-install", testID+".json")) || !exists(f.src) {
+		t.Error("Install wrote something before refusing")
+	}
+	// A desktop file sys/assoc wrote earlier may be replaced.
+	os.WriteFile(desktop, []byte(userEntry+"X-Radlib-Assoc=true\n"), 0o644)
+	os.MkdirAll(f.bin, 0o755)
+	os.WriteFile(filepath.Join(f.bin, "pad"), []byte("user's own"), 0o755)
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Command: "pad"}); !errors.Is(err, ErrExists) {
+		t.Fatalf("user command: %v", err)
+	}
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}}); err != nil {
+		t.Fatalf("over an assoc desktop file: %v", err)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.bin, "pad")); string(b) != "user's own" {
+		t.Error("user command touched")
+	}
+}
+
+func TestPartialInstall(t *testing.T) {
+	f := setup(t, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Install(ctx, &Options{App: f.app()}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Install with a done ctx: %v", err)
+	}
+	found, err := Find(testID)
+	if err != nil || found == nil || !found.Partial {
+		t.Fatalf("Find = %+v, %v", found, err)
+	}
+	if err := Uninstall(context.Background(), testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(f.data, testID)) {
+		t.Error("partial install folder left")
+	}
+}
+
+func TestOnUninstall(t *testing.T) {
+	setup(t, true)
+	ctx := context.Background()
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}}); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("no")
+	if err := Uninstall(ctx, testID, &UninstallOptions{OnUninstall: func(context.Context) error { return stop }}); err != stop {
+		t.Fatalf("OnUninstall error: %v", err)
+	}
+	if found, _ := Find(testID); found == nil {
+		t.Fatal("OnUninstall's error did not stop the uninstall")
+	}
+	called := false
+	if err := Uninstall(ctx, testID, &UninstallOptions{OnUninstall: func(context.Context) error { called = true; return nil }}); err != nil || !called {
+		t.Fatal(err, called)
+	}
+}
+
+// TestTamperedRecord: a changed record must not make Uninstall delete
+// anything Install did not write (SR0 I9).
+func TestTamperedRecord(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	install := func() *record {
+		t.Helper()
+		if _, err := Install(ctx, &Options{App: f.app(), Command: "pad", KeepSource: true}); err != nil {
+			t.Fatal(err)
+		}
+		return readRec(t, f)
+	}
+	docs := filepath.Join(f.home, "Documents")
+	os.MkdirAll(docs, 0o755)
+	userFile := filepath.Join(docs, "letter.txt")
+	os.WriteFile(userFile, []byte("dear"), 0o644)
+	sum, _ := hashReader(strings.NewReader("dear"))
+	desktopDir := filepath.Join(f.home, "Desktop")
+	os.MkdirAll(desktopDir, 0o755)
+
+	r := install()
+	// A user file with its true hash, a link the user made, created
+	// folders naming the user's Desktop and a root, and a ".." path.
+	r.Files = append(r.Files,
+		entry{Path: userFile, SHA256: sum},
+	)
+	// A path with ".." makes the whole record invalid.
+	bad := *r
+	bad.Files = append(slices.Clone(r.Files), entry{Path: f.data + "/applications/../keep.txt", SHA256: sum})
+	writeRec(t, f, &bad)
+	if err := Uninstall(ctx, testID, nil); err == nil || !strings.Contains(err.Error(), "clean absolute") {
+		t.Errorf("record with a .. path: %v", err)
+	}
+	r.Dirs = append(r.Dirs, desktopDir, filepath.Join(f.data, "applications"), f.bin, docs)
+	// The installed icon changed by the user, and the 16 px icon replaced
+	// by a link to the user's file.
+	icon48 := filepath.Join(f.data, "icons", "hicolor", "48x48", "apps", testID+".png")
+	os.WriteFile(icon48, []byte("edited"), 0o644)
+	icon16 := filepath.Join(f.data, "icons", "hicolor", "16x16", "apps", testID+".png")
+	os.Remove(icon16)
+	os.Symlink(userFile, icon16)
+	writeRec(t, f, r)
+	err := Uninstall(ctx, testID, nil)
+	var le *LeftoverError
+	if !errors.As(err, &le) {
+		t.Fatalf("Uninstall of a tampered record: %v", err)
+	}
+	for _, p := range []string{userFile, icon48, icon16} {
+		if !slices.Contains(le.Paths, p) {
+			t.Errorf("LeftoverError misses %s: %v", p, le.Paths)
+		}
+	}
+	if exists(filepath.Join(f.data, testID)) || exists(filepath.Join(f.bin, "pad")) {
+		t.Error("untampered files of the install were left")
+	}
+	for _, p := range []string{userFile, desktopDir, docs, filepath.Join(f.data, "applications"), f.bin, icon48} {
+		if !exists(p) {
+			t.Errorf("%s was removed", p)
+		}
+	}
+	if b, _ := os.ReadFile(userFile); string(b) != "dear" {
+		t.Error("user file changed")
+	}
+	os.Remove(icon48)
+	os.Remove(icon16)
+	os.Remove(filepath.Join(f.data, "radlib-install", testID+".json"))
+	cleanupInstall(t, f)
+
+	// A record whose Dir is the home folder, without CustomDir, or with it.
+	r = install()
+	for _, custom := range []bool{false, true} {
+		r2 := *r
+		r2.Dir, r2.CustomDir, r2.Target = f.home, custom, filepath.Join(f.home, "x")
+		r2.Files = append(slices.Clone(r.Files), entry{Path: userFile, SHA256: sum})
+		r2.Dirs = append(slices.Clone(r.Dirs), docs)
+		writeRec(t, f, &r2)
+		if err := Uninstall(ctx, testID, nil); err == nil {
+			t.Errorf("CustomDir %v: Uninstall accepted Dir = home", custom)
+		}
+		if !exists(userFile) || !exists(docs) {
+			t.Fatal("user files removed")
+		}
+	}
+	// Garbage and unknown fields are refused by Find and Uninstall.
+	for _, bad := range []string{"{", `{"format":1,"state":"installed","id":"org.example.Pad","dir":"/x","evil":1}`, `{"format":2}`, `{"format":1,"state":"installed","id":"org.other.App","dir":"/x"}`} {
+		os.WriteFile(filepath.Join(f.data, "radlib-install", testID+".json"), []byte(bad), 0o600)
+		if _, err := Find(testID); err == nil {
+			t.Errorf("Find accepted %s", bad)
+		}
+		if err := Uninstall(ctx, testID, nil); err == nil || errors.Is(err, ErrNotInstalled) {
+			t.Errorf("Uninstall accepted %s: %v", bad, err)
+		}
+	}
+}
+
+// cleanupInstall removes the install folder's files by hand after a
+// test left them on purpose.
+func cleanupInstall(t *testing.T, f *fixture) {
+	t.Helper()
+	filepath.WalkDir(f.data, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.Contains(p, testID) {
+			os.Remove(p)
+		}
+		return nil
+	})
+}
+
+func TestSystemSource(t *testing.T) {
+	setup(t, false)
+	sys.source = func() (string, bool, error) { return "/usr/bin/pad", false, nil }
+	if _, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}}); !errors.Is(err, ErrManaged) {
+		t.Errorf("program in /usr/bin: %v", err)
+	}
+}
+
+func TestRelaunch(t *testing.T) {
+	f := setup(t, false)
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		sh = "/bin/sh"
+	}
+	marker := filepath.Join(f.home, "started")
+	script := filepath.Join(f.home, "prog")
+	os.WriteFile(script, []byte("#!"+sh+"\necho \"$1\" > "+marker+"\n"), 0o755)
+	if err := Relaunch(&Installation{Target: script}, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, _ := os.ReadFile(marker); strings.TrimSpace(string(b)) == "hello" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("relaunched program did not run")
+	if err := Relaunch(&Installation{Target: "relative"}); err == nil {
+		t.Error("relative Target accepted")
+	}
+}

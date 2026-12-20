@@ -200,6 +200,22 @@ func TestUIAPopupFragments(t *testing.T) {
 	if got := r.children(root); !slices.Equal(got, []uint64{2, 20}) {
 		t.Errorf("window root's children %v after the popup window went, want [2 20]", got)
 	}
+	// A list made before the window went still names it: filtered.
+	r.ad.setPopups(1, popMenu)
+	r.ad.Update(1, popupTree())
+	r.flush()
+	if _, ok := r.hook(popHWND, winhook.WM_GETOBJECT|winhook.Popup, 0, lParamRoot()); ok {
+		t.Error("a late list served the destroyed popup window")
+	}
+	// Once a list leaves it out, a new popup with the same handle is
+	// served.
+	r.ad.setPopups(1, nil)
+	r.ad.setPopups(1, popMenu)
+	r.ad.Update(1, popupTree())
+	r.flush()
+	if v, _ := prop(r.popupRoot(popHWND), uiaNamePropertyID); v != "Edit" {
+		t.Errorf("a new popup window with the old handle: root name %v", v)
+	}
 }
 
 // TestUIAPopupHook: a popup window nobody named is left to
@@ -229,8 +245,15 @@ func TestUIAPopupHook(t *testing.T) {
 	}
 	r.ad.Update(2, testTree())
 	r.flush()
-	if v, _ := prop(r.root(popHWND), uiaNamePropertyID); v != "App" {
+	root2 := r.root(popHWND)
+	if v, _ := prop(root2, uiaNamePropertyID); v != "App" {
 		t.Errorf("window 2's root answers name %v, want its tree's", v)
+	}
+	// Window 1 still names the popup: window 2's root stays.
+	r.ad.Update(1, popupTree())
+	r.flush()
+	if v, hr := prop(root2, uiaNamePropertyID); hr != sOK || v != "App" {
+		t.Errorf("window 2's root answers %v %#x after window 1 named the handle as its popup", v, hr)
 	}
 }
 

@@ -26,7 +26,7 @@
 name: ci-desktop
 on:
   push:
-    branches: [main, "v2.*", "ci/**"]
+    branches: ["**"] # every branch (Josh, Dec 20); mirrors are public, so runners are free
     # Same list as .forgejo/workflows/ci.yml: prose no build or test reads.
     paths-ignore:
       - "*.md"

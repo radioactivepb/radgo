@@ -74,11 +74,12 @@ func bindMethods() {
 // the snapshot and the node. n is nil for a pending root (UIA asked for
 // the window before any tree came), which answers as an empty window.
 type uiaCall struct {
-	o  *comObject
-	w  *uiaWin
-	s  *uiaSnap
-	n  *Node
-	id uint64
+	o    *comObject
+	w    *uiaWin
+	s    *uiaSnap
+	n    *Node
+	id   uint64
+	root bool // o is a fragment root: the window's, or a popup window's
 }
 
 // uiaTarget resolves o against the latest snapshot. An element whose node
@@ -100,14 +101,21 @@ func uiaTarget(o *comObject) (c uiaCall, hr hresult) {
 		}
 		return c, uiaEElementNotAvailable
 	}
-	if nd.root {
-		c.id = c.s.tree.Root
+	if nd.root && nd.popup == 0 {
+		c.id, c.root = c.s.tree.Root, true
 		c.n = c.s.tree.Nodes[c.id]
 		return c, sOK
 	}
-	c.id = nd.id
-	c.n = c.s.node(nd.id)
-	if c.n == nil || c.n.Role != o.key.role {
+	// An element, or a popup window's root, which serves the popup's
+	// top node. Either is gone when its node is, when the node's role
+	// changed, or when the node moved to another window's fragment.
+	c.id, c.root = nd.id, nd.root
+	if nd.root {
+		c.id = nd.popup
+	}
+	c.n = c.s.node(c.id)
+	if c.n == nil || c.n.Role != o.key.role || c.s.fragOf(c.id, c.w.hwnd) != o.key.hwnd ||
+		c.s.isPopupTop(c.id) != nd.root {
 		return c, uiaEElementNotAvailable
 	}
 	return c, sOK
@@ -277,7 +285,7 @@ func navigate(o *comObject, a *callArgs) uintptr {
 	if c.n == nil {
 		return uintptr(sOK)
 	}
-	root := c.id == c.s.tree.Root
+	root := c.root
 	var to uint64
 	switch a.i32(0) {
 	case navParent:
@@ -293,7 +301,7 @@ func navigate(o *comObject, a *callArgs) uintptr {
 			to = c.s.sibling(c.id, d)
 		}
 	case navFirstChild, navLastChild:
-		if cs := c.s.exposedChildren(c.id); len(cs) > 0 {
+		if cs := c.s.fragChildren(c.id); len(cs) > 0 {
 			to = cs[0]
 			if a.i32(0) == navLastChild {
 				to = cs[len(cs)-1]
@@ -316,7 +324,7 @@ func boundingRectangle(o *comObject, a *callArgs) uintptr {
 	if c.n == nil {
 		return uintptr(sOK) // an empty rectangle: the host's applies
 	}
-	r := screenOf(c.w.hwnd).toScreen(c.n.Bounds)
+	r := c.w.screen(c.s, c.id).toScreen(c.n.Bounds)
 	*(*uiaRect)(ptrAt(a.out(0))) = r
 	return uintptr(sOK)
 }
@@ -349,7 +357,7 @@ func elementFromPoint(o *comObject, a *callArgs) uintptr {
 	if math.IsNaN(x) || math.IsNaN(y) {
 		return uintptr(eInvalidArg)
 	}
-	lx, ly := screenOf(c.w.hwnd).fromScreen(x, y)
+	lx, ly := c.w.screen(c.s, c.id).fromScreen(x, y)
 	if hit := c.s.hit(c.id, lx, ly); hit != 0 && hit != c.id {
 		give(a, 2, c.w.objFor(c.s, hit), uiFragment)
 	}
@@ -364,9 +372,18 @@ func getFocus(o *comObject, a *callArgs) uintptr {
 	if c.n == nil {
 		return uintptr(sOK)
 	}
-	if f := c.s.tree.Focus; f != 0 && f != c.id && c.s.node(f) != nil {
-		give(a, 0, c.w.objFor(c.s, f), uiFragment)
+	f := c.s.tree.Focus
+	if f == 0 || f == c.id || c.s.node(f) == nil {
+		return uintptr(sOK)
 	}
+	// A popup's root answers only for its own nodes. The window's root
+	// answers also for a node in a popup, where the focus is while a
+	// menu is open: the popups never take the keyboard (radgo #36; the
+	// real-machine run checks that Narrator follows it, WA4).
+	if c.root && c.id != c.s.tree.Root && c.s.frag[f] != o.key.hwnd {
+		return uintptr(sOK)
+	}
+	give(a, 0, c.w.objFor(c.s, f), uiFragment)
 	return uintptr(sOK)
 }
 

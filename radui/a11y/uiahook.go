@@ -20,6 +20,11 @@ type hookFuncs struct {
 	// there), or nil when the window has none. The hook drops the
 	// reference after UiaReturnRawElementProvider returns.
 	root func(hwnd uintptr) *comObject
+	// popupRoot is root for a popup window (winhook.Popup): it returns
+	// only a root the owner already has for it, never a pending one,
+	// so a popup nobody named stays with DefWindowProc. Nil: popups are
+	// left alone.
+	popupRoot func(hwnd uintptr) *comObject
 	// asked, if set, is told that a client asked for hwnd's root
 	// (lParam UiaRootObjectId): the adapter becomes active.
 	asked func(hwnd uintptr)
@@ -56,12 +61,17 @@ func uiaHook(f hookFuncs) winhook.Hook {
 				callbackPanic(v, debug.Stack())
 			}
 		}()
+		get := f.root
+		if msg&winhook.Popup != 0 {
+			msg &^= winhook.Popup
+			get = f.popupRoot
+		}
 		switch msg {
 		case winhook.WM_GETOBJECT:
-			if outside == nil || f.root == nil {
+			if outside == nil || get == nil {
 				return 0, false
 			}
-			r := f.root(hwnd)
+			r := get(hwnd)
 			if r == nil {
 				return 0, false
 			}

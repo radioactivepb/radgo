@@ -292,8 +292,11 @@ type Config struct {
     // Systemd holds extra "Key=value" lines for the [Service] section,
     // such as "WatchdogSec=30". Each is checked for line breaks and
     // control characters. Keys the package sets itself, keys starting
-    // with "Exec", and EnvironmentFile and PassEnvironment are refused.
-    // Linux only, ignored elsewhere.
+    // with "Exec", keys that load an environment, mount paths or images
+    // or change the root (EnvironmentFile, BindPaths, RootImage, ...),
+    // StandardInput, and file outputs for StandardOutput and
+    // StandardError are refused, so a line cannot get around the System
+    // scope checks. Linux only, ignored elsewhere.
     Systemd []string
     // Launchd holds extra plist keys merged into the job ("Nice": 5).
     // Keys the package sets itself, and Program and BundleProgram, are

@@ -111,3 +111,22 @@ func TestCleanLine(t *testing.T) {
 		t.Errorf("cutUTF8 = %q", got)
 	}
 }
+
+func TestReloadBeforeReadyAndAfterStop(t *testing.T) {
+	r := &recorder{}
+	n := &Notifier{b: r}
+	calls := 0
+	n.reload(func() { calls++ }) // not ready yet: nothing reported
+	n.Ready()
+	n.reload(func() { calls++ })
+	n.beginStop(time.Second)
+	n.reload(func() { calls++ }) // stopping: no READY
+	n.Ready()
+	n.beginStop(time.Second)
+	if calls != 3 {
+		t.Errorf("OnReload ran %d times, want 3", calls)
+	}
+	if got := r.list(); got != "ready,reloading,ready,stopping,extend 1s" {
+		t.Fatalf("calls = %s", got)
+	}
+}

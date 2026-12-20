@@ -310,13 +310,23 @@ func checkListen(f string, l Listen) error {
 }
 
 // systemdReserved are [Service] keys the unit writer sets itself, or that
-// would run or load something the System-scope checks do not cover.
+// would run, mount or load something the System-scope checks do not
+// cover (keys starting with "Exec" are refused as well).
 var systemdReserved = map[string]bool{
 	"Type": true, "Restart": true, "RestartSec": true, "User": true,
 	"Group": true, "WorkingDirectory": true, "Environment": true,
-	"EnvironmentFile": true, "PassEnvironment": true, "NotifyAccess": true,
-	"Sockets": true,
+	"EnvironmentFile": true, "PassEnvironment": true, "UnsetEnvironment": true,
+	"NotifyAccess": true, "Sockets": true,
+	"RootDirectory": true, "RootImage": true, "RootImageOptions": true,
+	"RootHash": true, "RootHashSignature": true, "RootVerity": true,
+	"MountImages": true, "ExtensionImages": true, "ExtensionDirectories": true,
+	"BindPaths": true, "BindReadOnlyPaths": true, "MountAPIVFS": true,
+	"StandardInput": true, "StandardInputText": true, "StandardInputData": true,
 }
+
+// systemdFileValue lists keys whose "file:", "append:" and "truncate:"
+// values name a file the manager opens as root.
+var systemdFileValue = map[string]bool{"StandardOutput": true, "StandardError": true}
 
 func checkSystemdLine(f, l string) error {
 	if err := checkText(f, l, maxWord); err != nil {
@@ -337,6 +347,9 @@ func checkSystemdLine(f, l string) error {
 	}
 	if systemdReserved[k] || strings.HasPrefix(k, "Exec") {
 		return cfgErr(f, "key "+k+" is set by the package or not allowed")
+	}
+	if v := l[len(k)+1:]; systemdFileValue[k] && strings.Contains(v, ":") && !strings.HasPrefix(v, "journal") {
+		return cfgErr(f, "file and socket outputs are not allowed")
 	}
 	return nil
 }

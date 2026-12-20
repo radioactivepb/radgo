@@ -204,3 +204,26 @@ func TestNewLogHandlerFallback(t *testing.T) {
 		t.Error("fallback ignores Level")
 	}
 }
+
+type nilErr struct{ msg string }
+
+func (e *nilErr) Error() string { return e.msg }
+
+type panicky struct{}
+
+func (panicky) String() string { panic("boom") }
+
+type panicErr struct{}
+
+func (panicErr) Error() string { panic("boom") }
+
+func TestJournalBadValues(t *testing.T) {
+	var got []byte
+	h := newJournalHandler("x", slog.LevelInfo, func(b []byte) error { got = b; return nil })
+	var e *nilErr
+	slog.New(h).Info("m", "err", e, "p", panicky{}, "e2", panicErr{})
+	m := fieldsOf(t, got)
+	if m["ERR"] != "<nil>" || !strings.Contains(m["P"], "PANIC") || m["E2"] != "!PANIC: boom" {
+		t.Errorf("fields %q", m)
+	}
+}

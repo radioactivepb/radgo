@@ -779,6 +779,7 @@ go run ./examples/wlinfo               # list Wayland globals, outputs and seats
 go run ./examples/wlsolid              # bare Wayland window without the window package
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
+go run ./examples/lspedit file.go      # a code editor with gopls or clangd (widget/lspedit)
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is

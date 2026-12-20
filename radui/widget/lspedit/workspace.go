@@ -123,6 +123,11 @@ func (w *Workspace) launch() {
 	}}
 	go func() {
 		c, err := w.start(w.ctx, opt)
+		if c != nil {
+			// A client that is never handed over (the workspace closed
+			// first, even after the UI loop ended) still stops.
+			context.AfterFunc(w.ctx, func() { c.Close() })
+		}
 		w.r.Post(func() {
 			if w.closed || gen != w.gen {
 				if c != nil {

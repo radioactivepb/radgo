@@ -10,14 +10,29 @@
 set -uo pipefail
 warn() { echo "::warning::$*"; }
 
+# install_gopls installs gopls for radlib/net/lsp's interop tests into
+# $(go env GOPATH)/bin, where they look for it. Pinned so a gopls release
+# cannot break CI. Each system calls it early, after only the lines that
+# must hold if the step timeout ends the installs. clangd comes from apt
+# and MSYS2; macOS runs without it (Homebrew has it only in the large
+# llvm formula).
+install_gopls() {
+	if command -v go >/dev/null; then
+		go install golang.org/x/tools/gopls@v0.25.0 >/dev/null 2>&1 || warn "go install gopls failed"
+	else
+		warn "no go on PATH: gopls not installed"
+	fi
+}
+
 case "$(uname -s)" in
 Linux)
+	install_gopls
 	# Ubuntu runners. libc6:i386 gives /lib/ld-linux.so.2 for sys/ffi/dynlink's
 	# 386 tests (amd64 runner only; the arm64 image has no i386 packages).
 	sudo apt-get update -qq || warn "apt-get update failed"
 	pkgs=(7zip xz-utils zstd lz4 bzip2 poppler-utils pandoc libimage-exiftool-perl ffmpeg
 		mkvtoolnix minisign bsdiff openssl squashfs-tools desktop-file-utils xdg-utils
-		libsecret-tools dbus appstream ncurses-bin python3)
+		libsecret-tools dbus appstream ncurses-bin python3 clangd)
 	for p in "${pkgs[@]}"; do
 		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$p" >/dev/null 2>&1 || warn "apt-get install $p failed"
 	done
@@ -38,6 +53,7 @@ Darwin)
 	# it holds even if the workflow's step timeout ends the installs.
 	echo "$(brew --prefix openssl@3)/bin" >>"$GITHUB_PATH"
 	echo "$(brew --prefix bzip2)/bin" >>"$GITHUB_PATH"
+	install_gopls
 	# Each formula gets brew_limit seconds. Without a bottle for the
 	# runner (Intel Macs), brew builds from source; on macos-15-intel that
 	# ran past the job's 60 minutes (Dec 20). On timeout the whole process
@@ -65,12 +81,13 @@ Darwin)
 MINGW* | MSYS* | CYGWIN*)
 	msys=${1:?usage: ci-install-tools.sh <msys2-dir>}
 	msys=$(cygpath -u "$msys")
+	install_gopls
 	if [ "$(uname -m)" = aarch64 ] || [ "${PROCESSOR_ARCHITECTURE:-}" = ARM64 ]; then
 		env=clangarm64 pre=mingw-w64-clang-aarch64
 	else
 		env=ucrt64 pre=mingw-w64-ucrt-x86_64
 	fi
-	for p in 7zip xz zstd lz4 bzip2 poppler openssl ffmpeg minisign; do
+	for p in 7zip xz zstd lz4 bzip2 poppler openssl ffmpeg minisign clang-tools-extra; do
 		"$msys/usr/bin/pacman.exe" -S --noconfirm --needed "$pre-$p" >/dev/null 2>&1 || warn "pacman $pre-$p failed"
 	done
 	cygpath -w "$msys/$env/bin" >>"$GITHUB_PATH"

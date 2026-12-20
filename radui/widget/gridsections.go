@@ -120,6 +120,25 @@ func (g *GridView) ScrollToSection(s int) {
 	}
 }
 
+// TopSection returns the section shown at the top of the view: the
+// one whose header is pinned there, or whose header or tiles are at the
+// top edge. It returns -1 without sections, and while the top of the
+// view is above the first section (over tiles that have no header). A
+// short last section may never reach the top: after ScrollToSection to
+// it, TopSection can report an earlier one.
+//
+// Experimental: new in 0.3; it may change in 0.4.
+func (g *GridView) TopSection() int {
+	if len(g.secStarts) == 0 {
+		return -1
+	}
+	gs := g.groups()
+	if len(gs) == 0 {
+		return -1
+	}
+	return gs[g.groupAtY(gs, g.s.off.Y+gridPad)].sec
+}
+
 // sectionH is a header's height.
 func (g *GridView) sectionH() float64 {
 	if g.SectionHeight > 0 {

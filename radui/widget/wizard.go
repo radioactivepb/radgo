@@ -53,7 +53,8 @@ type WizardPage struct {
 // previous page on the path the user took, as it was left.
 //
 // Keyboard: Enter (when the focused widget does not use it) is Next or
-// Finish, Escape is Cancel, Alt+Left is Back. Show it full-window as a
+// Finish, Escape is Cancel, and PageStack's back key (Command+[ on
+// macOS, Alt+Left elsewhere) is Back. Show it full-window as a
 // Root's content, inside any layout, or in a dialog with
 // Root.ShowWizard. Assistive technologies see the step list as a list
 // with the current step selected, and the page as a group named by its

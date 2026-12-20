@@ -14,9 +14,13 @@ import (
 // and field contents are kept, since its widgets are only hidden).
 //
 // The user goes back with the header's back button (shown while there
-// is a page to go back to), Alt+Left, or the mouse's back button over
-// the stack; each calls OnBack. Pop and PopTo go back without calling
-// it. In a right-to-left subtree the back arrow points right.
+// is a page to go back to), the back key, or the mouse's back button
+// over the stack; each calls OnBack. The back key is Command+[ on
+// macOS (as in Safari and Finder; Option+Left moves a text field's
+// caret by a word there) and Alt+Left on Linux and Windows. Pop and
+// PopTo go back without calling it. In a right-to-left subtree the
+// back arrow points right and Alt+Right is the back key; Command+[ is
+// not mirrored.
 //
 // When the keyboard focus is inside the stack, Push moves it to the
 // new page's first focusable widget, and going back returns it to the
@@ -113,8 +117,9 @@ func (s *PageStack) SetTitle(i int, title string) {
 func (s *PageStack) HeaderHidden() bool { return s.noHeader }
 
 // SetHeaderHidden hides or shows the header (the back button and the
-// title), for an app that shows its own, such as a Wizard. Alt+Left
-// and the mouse's back button still go back.
+// title), for an app that shows its own, such as a Wizard. The back
+// key (Command+[ on macOS, Alt+Left elsewhere) and the mouse's back
+// button still go back.
 func (s *PageStack) SetHeaderHidden(hidden bool) {
 	s.noHeader = hidden
 	s.header.SetHidden(hidden)
@@ -308,12 +313,12 @@ func (s *PageStack) Arrange() {
 	}
 }
 
-// Event goes back on Alt+Left and the mouse's back button (Widget).
+// Event goes back on the back key (Command+[ on macOS, Alt+Left
+// elsewhere) and the mouse's back button (Widget).
 func (s *PageStack) Event(e Event) bool {
 	switch e := e.(type) {
 	case *KeyEvent:
-		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
-		if e.Pressed && m == window.ModAlt && s.visualKey(e.Key) == window.KeyLeft {
+		if e.Pressed && s.isBackKey(e, macKeys) {
 			return s.keyBack()
 		}
 	case *PointerEvent:
@@ -322,6 +327,18 @@ func (s *PageStack) Event(e Event) bool {
 		}
 	}
 	return false
+}
+
+// isBackKey reports whether e is the back key: Command+[ when mac is
+// set, else Alt+Left (Alt+Right in a right-to-left subtree). On macOS
+// a focused text field takes Option+Left to move by a word, so
+// Alt+Left never reached the stack there (#57).
+func (s *PageStack) isBackKey(e *KeyEvent, mac bool) bool {
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	if mac {
+		return m == window.ModSuper && e.Key == window.KeyLeftBracket
+	}
+	return m == window.ModAlt && s.visualKey(e.Key) == window.KeyLeft
 }
 
 // Access describes the stack as a group named by the top page's title

@@ -13730,7 +13730,7 @@ Measure adds the insets to the child's size.
 
 PageStack shows the top page of a stack of pages, under a header with a back button and the page's title: drill\-down navigation such as a settings category opening a sub\-page, or a folder opening an item. Push shows a new page; going back removes the top page and shows the one under it again, as it was left (its scroll position and field contents are kept, since its widgets are only hidden).
 
-The user goes back with the header's back button (shown while there is a page to go back to), Alt\+Left, or the mouse's back button over the stack; each calls OnBack. Pop and PopTo go back without calling it. In a right\-to\-left subtree the back arrow points right.
+The user goes back with the header's back button (shown while there is a page to go back to), the back key, or the mouse's back button over the stack; each calls OnBack. The back key is Command\+[ on macOS (as in Safari and Finder; Option\+Left moves a text field's caret by a word there) and Alt\+Left on Linux and Windows. Pop and PopTo go back without calling it. In a right\-to\-left subtree the back arrow points right and Alt\+Right is the back key; Command\+[ is not mirrored.
 
 When the keyboard focus is inside the stack, Push moves it to the new page's first focusable widget, and going back returns it to the widget that had it when the page under was left (or that page's first focusable widget). With nothing focusable on the page it goes to the back button.
 
@@ -13761,7 +13761,7 @@ NewPageStack returns a stack showing first, titled title. The stack takes first 
 <details><summary>Example</summary>
 <p>
 
-A settings window drills down from a category to its details; the back button and Alt\+Left return.
+A settings window drills down from a category to its details; the back button and the back key (Command\+[ on macOS, Alt\+Left elsewhere) return.
 
 ```go
 package main
@@ -13816,7 +13816,7 @@ Arrange puts the header at the top and every page below it (Widget).
 func (s *PageStack) Event(e Event) bool
 ```
 
-Event goes back on Alt\+Left and the mouse's back button (Widget).
+Event goes back on the back key (Command\+[ on macOS, Alt\+Left elsewhere) and the mouse's back button (Widget).
 
 <a name="PageStack.HeaderHidden"></a>
 ### func (\*PageStack) HeaderHidden
@@ -13888,7 +13888,7 @@ Push shows page on top of the stack, titled title, and keeps the page it covers 
 func (s *PageStack) SetHeaderHidden(hidden bool)
 ```
 
-SetHeaderHidden hides or shows the header (the back button and the title), for an app that shows its own, such as a Wizard. Alt\+Left and the mouse's back button still go back.
+SetHeaderHidden hides or shows the header (the back button and the title), for an app that shows its own, such as a Wizard. The back key (Command\+[ on macOS, Alt\+Left elsewhere) and the mouse's back button still go back.
 
 <a name="PageStack.SetTitle"></a>
 ### func (\*PageStack) SetTitle
@@ -23588,7 +23588,7 @@ Inspect describes w for a debugging tool such as widget/inspect. Its accessibili
 
 Wizard leads the user through a series of pages (an installer, first\-run setup, an import): a step list at the top, the current page on a PageStack, and Back, Cancel and Next buttons at the bottom; Next reads Finish on the last page. Each page's Validate gates Next, its Next func may branch, its Work may run in the background with progress, and its OnEnter may fill a summary. Back returns to the previous page on the path the user took, as it was left.
 
-Keyboard: Enter (when the focused widget does not use it) is Next or Finish, Escape is Cancel, Alt\+Left is Back. Show it full\-window as a Root's content, inside any layout, or in a dialog with Root.ShowWizard. Assistive technologies see the step list as a list with the current step selected, and the page as a group named by its title.
+Keyboard: Enter (when the focused widget does not use it) is Next or Finish, Escape is Cancel, and PageStack's back key (Command\+[ on macOS, Alt\+Left elsewhere) is Back. Show it full\-window as a Root's content, inside any layout, or in a dialog with Root.ShowWizard. Assistive technologies see the step list as a list with the current step selected, and the page as a group named by its title.
 
 Make one with NewWizard; the zero Wizard has no pages. Use it on the UI goroutine.
 

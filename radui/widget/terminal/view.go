@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -96,7 +97,13 @@ type View struct {
 	wheelAcc float64 // touchpad scrolling not yet a whole line
 	clipData string  // the last OSC 52 text decided in this write
 	clipOK   bool    // and the decision
-	lastCell [2]int  // the last cell a motion report was sent for
+	// altGr is what a Ctrl+Alt text key sends on Windows unless a
+	// TextEvent follows before its release: Windows reports AltGr as
+	// Ctrl+Alt, and then the character is what the user typed.
+	altGr []byte
+	// exitAt is set (UnixNano) once a started program has exited.
+	exitAt   atomic.Int64
+	lastCell [2]int // the last cell a motion report was sent for
 }
 
 // NewView returns a View with no program. opt may be nil.
@@ -166,13 +173,25 @@ func (v *View) connect(rw io.ReadWriteCloser) {
 		v.waited = make(chan error, 1)
 		go func() {
 			err := v.cmd.Wait()
+			v.exitAt.Store(time.Now().UnixNano())
 			v.waited <- err
-			if f, ok := rw.(*os.File); ok {
-				f.SetReadDeadline(time.Now().Add(exitGrace))
-			}
+			v.graceDeadline()
 		}()
 	}
 	go v.read()
+}
+
+// graceDeadline gives reads exitGrace more once the started program has
+// exited, counted from now, so time spent waiting for the screen to take
+// output does not count. Windows needs none: ConPTY ends the stream when
+// the program exits.
+func (v *View) graceDeadline() {
+	if runtime.GOOS == "windows" || v.exitAt.Load() == 0 {
+		return
+	}
+	if f, ok := v.rw.(*os.File); ok {
+		f.SetReadDeadline(time.Now().Add(exitGrace))
+	}
 }
 
 // read copies the program's output to the screen until the stream
@@ -182,6 +201,7 @@ func (v *View) read() {
 	var err error
 	for {
 		var n int
+		v.graceDeadline()
 		n, err = v.rw.Read(buf)
 		if n > 0 {
 			if _, ok := v.q.put(buf[:n], func() bool { return v.ended }); !ok {
@@ -448,6 +468,7 @@ func (v *View) Event(e widget.Event) bool {
 			v.dropText = false
 			return true
 		}
+		v.altGr = nil // AltGr typed a character: send that
 		if e.Text == "" {
 			return false
 		}
@@ -479,8 +500,18 @@ func isModKey(k window.Key) bool {
 	return false
 }
 
+// flushAltGr sends a Ctrl+Alt key that typed no character after all.
+func (v *View) flushAltGr() {
+	if v.altGr != nil {
+		b := v.altGr
+		v.altGr = nil
+		v.Send(b)
+	}
+}
+
 // key handles a key press.
 func (v *View) key(e *widget.KeyEvent) bool {
+	v.flushAltGr()
 	v.dropText = false
 	if isModKey(e.Key) {
 		v.c.hoverFromRoot()
@@ -519,12 +550,17 @@ func (v *View) key(e *widget.KeyEvent) bool {
 	v.dropText = drop
 	v.input()
 	v.c.clearSel()
+	if runtime.GOOS == "windows" && drop && e.Mods.Has(window.ModCtrl) && e.Mods.Has(window.ModAlt) {
+		v.altGr, v.dropText = out, false
+		return true
+	}
 	v.Send(out)
 	return true
 }
 
 // keyRelease sends releases when the kitty protocol asked for them.
 func (v *View) keyRelease(e *widget.KeyEvent) bool {
+	v.flushAltGr()
 	m := v.c.scr.Modes()
 	if m.KeyFlags&vt.KeyEventTypes == 0 {
 		return false

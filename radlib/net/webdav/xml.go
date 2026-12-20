@@ -263,6 +263,7 @@ func parseMultistatus(r io.Reader, lim *limits) (*multistatus, error) {
 		return nil, fmt.Errorf("%w: root element is %s, not DAV:multistatus", ErrBadResponse, condString(root.Name))
 	}
 	ms := &multistatus{}
+	nhref := 0 // hrefs in all responses, limited like responses
 	for {
 		tok, err := t.next()
 		if err != nil {
@@ -275,7 +276,7 @@ func parseMultistatus(r io.Reader, lim *limits) (*multistatus, error) {
 				if lim.responses >= 0 && len(ms.responses) >= lim.responses {
 					return nil, fmt.Errorf("%w: more than %d responses", ErrTooLarge, lim.responses)
 				}
-				resp, err := readResponse(t, lim)
+				resp, err := readResponse(t, lim, &nhref)
 				if err != nil {
 					return nil, err
 				}
@@ -297,7 +298,10 @@ func parseMultistatus(r io.Reader, lim *limits) (*multistatus, error) {
 	}
 }
 
-func readResponse(t *tokens, lim *limits) (msResponse, error) {
+// readResponse reads one DAV:response. nhref counts the hrefs read so
+// far in the multistatus: each one becomes a Resource or a PathStatus,
+// so they share the responses limit.
+func readResponse(t *tokens, lim *limits, nhref *int) (msResponse, error) {
 	var r msResponse
 	for {
 		tok, err := t.next()
@@ -308,6 +312,10 @@ func readResponse(t *tokens, lim *limits) (msResponse, error) {
 		case xml.StartElement:
 			switch {
 			case isDAV(v.Name, "href"):
+				if lim.responses >= 0 && *nhref >= lim.responses {
+					return r, fmt.Errorf("%w: more than %d hrefs", ErrTooLarge, lim.responses)
+				}
+				*nhref++
 				s, err := t.text(lim.prop)
 				if err != nil {
 					return r, err

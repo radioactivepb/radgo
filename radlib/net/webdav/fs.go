@@ -33,15 +33,15 @@ import (
 // dropped.
 type FS struct {
 	c      *Client
-	root   string // reference ending in "/"
+	root   string // reference ending in "/", or "" for the endpoint
 	ctx    context.Context
 	cancel context.CancelFunc
 }
 
 // FS returns a read-only fs.FS rooted at collection root (a reference,
-// as for List). It does no I/O.
+// as for List). An empty root is the endpoint itself. It does no I/O.
 func (c *Client) FS(root string) *FS {
-	if !strings.HasSuffix(root, "/") {
+	if root != "" && !strings.HasSuffix(root, "/") {
 		root += "/"
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -131,7 +131,7 @@ func (f *FS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasSuffix(ref, "/") {
+	if ref != "" && !strings.HasSuffix(ref, "/") {
 		ref += "/"
 	}
 	ctx, cancel, stop := f.call()

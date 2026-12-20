@@ -153,13 +153,16 @@ func (c *Client) multi(ctx context.Context, method, ref string, depth string, bo
 func (c *Client) resources(ms *multistatus, base *url.URL) ([]*Resource, error) {
 	out := make([]*Resource, 0, len(ms.responses))
 	for _, resp := range ms.responses {
+		std := Resource{Status: resp.status, Length: -1, Props: resp.props, c: c, base: base}
+		fillStd(&std) // once per response, however many hrefs it has
 		for _, href := range resp.hrefs {
 			u, ok := c.resolveHref(base, href)
 			if !ok {
 				continue
 			}
-			r := &Resource{Href: href, Status: resp.status, Length: -1, Props: resp.props, c: c, base: base}
-			fillStd(r)
+			r := new(Resource)
+			*r = std
+			r.Href = href
 			r.Path = c.refOf(u)
 			if r.Collection && !strings.HasSuffix(r.Path, "/") {
 				r.Path += "/"
@@ -360,6 +363,7 @@ func (c *Client) writeMulti(ctx context.Context, method, ref, depth string, body
 	}
 	me := &MultiStatusError{Method: method, Path: ref}
 	base := resp.Request.URL
+	max := c.lim.responses
 	for _, r := range ms.responses {
 		for _, h := range r.hrefs {
 			path := ""
@@ -380,6 +384,9 @@ func (c *Client) writeMulti(ctx context.Context, method, ref, depth string, body
 					}
 					me.Failed = append(me.Failed, PathStatus{Path: path, Href: h, Prop: pr.Name, StatusCode: pr.Status, Condition: cond, Description: desc})
 				}
+			}
+			if max >= 0 && len(me.Failed) > max {
+				return fmt.Errorf("webdav: %s %s: %w: more than %d failed entries", method, ref, ErrTooLarge, max)
 			}
 		}
 	}

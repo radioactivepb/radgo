@@ -337,9 +337,14 @@ type Object struct {
 	ETag string
 	// Data is the VCALENDAR; nil when Err is set.
 	Data *ics.Component
-	// Err is set when the server's calendar data could not be parsed.
+	// Err is set when the server's calendar data could not be parsed, or
+	// (from Sync only) when the server did not return it.
 	Err error
 }
+
+// ErrNoData is wrapped by Object.Err when Sync could not read a changed
+// object.
+var ErrNoData = errors.New("caldav: server returned no calendar data")
 
 // Get reads the calendar object at p.
 func (c *Client) Get(ctx context.Context, p string) (*Object, error) {
@@ -457,7 +462,15 @@ func (c *Client) objects(rs []*webdav.Resource) []*Object {
 // calendar-multiget, in batches of Options.MultigetBatch. Paths that do
 // not exist are left out of the result.
 func (c *Client) Multiget(ctx context.Context, cal string, paths []string) ([]*Object, error) {
+	out, _, err := c.multiget(ctx, cal, paths)
+	return out, err
+}
+
+// multiget is Multiget that also returns the paths the server answered
+// 404 Not Found for.
+func (c *Client) multiget(ctx context.Context, cal string, paths []string) ([]*Object, map[string]bool, error) {
 	var out []*Object
+	gone := map[string]bool{}
 	for len(paths) > 0 {
 		n := min(c.batch, len(paths))
 		batch := paths[:n]
@@ -471,18 +484,23 @@ func (c *Client) Multiget(ctx context.Context, cal string, paths []string) ([]*O
 		for _, p := range batch {
 			h, err := c.href(p)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			w.Elem(davxml.DAV("href"), h)
 		}
 		w.End()
 		rs, err := c.dav.Report(ctx, cal, webdav.Depth1, w.Bytes())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, c.objects(rs)...)
+		for _, r := range rs {
+			if r.Status == 404 {
+				gone[r.Path] = true
+			}
+		}
 	}
-	return out, nil
+	return out, gone, nil
 }
 
 // href returns the href to put in a request body for reference p: the
@@ -515,15 +533,18 @@ type SyncResult struct {
 // server truncates, then calendar-multiget for their data. Each Path
 // appears once, in Changed or Removed, in its final state. A server that
 // truncates more than 1000 times in a row, or reports more than a
-// million changes, gets an error wrapping webdav.ErrTooLarge. See the
-// package doc for the other errors to expect.
+// million changes, gets an error wrapping webdav.ErrTooLarge. A changed
+// object that the multiget answers 404 Not Found for is in Removed; one it
+// does not return at all, or returns without calendar data, is in Changed
+// with Err wrapping ErrNoData. See the package doc for the other errors
+// to expect.
 func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, error) {
 	changed, removed, tok, err := davsync.Collect(ctx, c.dav, cal, token)
 	if err != nil {
 		return nil, fmt.Errorf("caldav: %w", err)
 	}
 	res := &SyncResult{Token: tok, Removed: removed}
-	objs, err := c.Multiget(ctx, cal, changed)
+	objs, gone, err := c.multiget(ctx, cal, changed)
 	if err != nil {
 		return nil, err
 	}
@@ -532,8 +553,14 @@ func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, erro
 		got[o.Path] = true
 	}
 	for _, p := range changed {
-		if !got[p] {
-			res.Removed = append(res.Removed, p) // gone since the sync answer
+		switch {
+		case got[p]:
+		case gone[p]:
+			res.Removed = append(res.Removed, p) // deleted since the sync answer
+		default:
+			// Not readable now: report it as changed, with an error, so
+			// the caller can fetch it with Get instead of losing it.
+			objs = append(objs, &Object{Path: p, Err: fmt.Errorf("caldav: %s: %w", p, ErrNoData)})
 		}
 	}
 	res.Changed = objs

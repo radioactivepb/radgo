@@ -1,4 +1,4 @@
-//go:build linux || darwin || windows
+//go:build darwin || windows
 
 // Placeholders until the platform backends land (#14 slices 2 to 4).
 

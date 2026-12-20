@@ -1,0 +1,191 @@
+package service
+
+import (
+	"bufio"
+	"bytes"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// unitMarker is the comment line that marks a unit file this package
+// wrote. Install and Uninstall change only files that carry it.
+const unitMarker = "# Written by radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service). Install replaces this file."
+
+// hasUnitMarker reports whether a unit file carries unitMarker on a line
+// of its own before its first section.
+func hasUnitMarker(b []byte) bool {
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		l := strings.TrimSpace(sc.Text())
+		if l == unitMarker {
+			return true
+		}
+		if strings.HasPrefix(l, "[") {
+			return false
+		}
+	}
+	return false
+}
+
+// listenName is the FileDescriptorName of the sockets in c.Listen.
+func listenName(c *Config) string {
+	for _, l := range c.Listen {
+		if l.Name != "" {
+			return l.Name
+		}
+	}
+	return c.Name
+}
+
+// checkUnitConfig checks what only the unit writer cares about.
+func checkUnitConfig(c *Config) error {
+	for i, w := range append(append([]string(nil), c.Exec...), c.Args...) {
+		if w == ";" {
+			f := "Exec[" + strconv.Itoa(i) + "]"
+			if i >= len(c.Exec) {
+				f = "Args[" + strconv.Itoa(i-len(c.Exec)) + "]"
+			}
+			return cfgErr(f, "a lone ';' is a command separator for systemd")
+		}
+	}
+	name := listenName(c)
+	for i, l := range c.Listen {
+		if l.Name != "" && l.Name != name {
+			return cfgErr("Listen["+strconv.Itoa(i)+"].Name", "all Listen entries must have the same Name")
+		}
+	}
+	return nil
+}
+
+// serviceUnit returns the text of <Name>.service for c.
+func serviceUnit(c *Config) string {
+	var b strings.Builder
+	line := func(k, v string) { b.WriteString(k + "=" + v + "\n") }
+	b.WriteString(unitMarker + "\n[Unit]\n")
+	desc := c.Description
+	if desc == "" {
+		desc = c.Name
+	}
+	line("Description", unitText(desc))
+	b.WriteString("\n[Service]\n")
+	if c.Notify {
+		line("Type", "notify")
+	} else {
+		line("Type", "exec")
+	}
+	words := append(append([]string(nil), c.Exec...), c.Args...)
+	q := make([]string, len(words))
+	for i, w := range words {
+		q[i] = quoteExecWord(w)
+	}
+	line("ExecStart", strings.Join(q, " "))
+	switch c.Restart {
+	case RestartAlways:
+		line("Restart", "always")
+	case RestartNever:
+		line("Restart", "no")
+	default:
+		line("Restart", "on-failure")
+	}
+	line("RestartSec", durationMillis(c.RestartDelay))
+	if c.Scope == System && c.Account != "" {
+		line("User", c.Account)
+	}
+	if c.WorkingDir != "" {
+		line("WorkingDirectory", unitText(c.WorkingDir))
+	}
+	for _, e := range c.Env {
+		line("Environment", quoteUnitString(e, false))
+	}
+	for _, l := range c.Systemd {
+		b.WriteString(l + "\n")
+	}
+	b.WriteString("\n[Install]\n")
+	if c.Scope == System {
+		line("WantedBy", "multi-user.target")
+	} else {
+		line("WantedBy", "default.target")
+	}
+	return b.String()
+}
+
+// socketUnit returns the text of <Name>.socket for c, which has Listen
+// entries.
+func socketUnit(c *Config) string {
+	var b strings.Builder
+	line := func(k, v string) { b.WriteString(k + "=" + v + "\n") }
+	b.WriteString(unitMarker + "\n[Unit]\n")
+	desc := c.Description
+	if desc == "" {
+		desc = c.Name
+	}
+	line("Description", unitText(desc+" (sockets)"))
+	b.WriteString("\n[Socket]\n")
+	for _, l := range c.Listen {
+		addr := l.Address
+		if strings.HasPrefix(addr, ":") { // no host: the family says it
+			switch l.Network {
+			case "tcp4", "udp4":
+				addr = "0.0.0.0" + addr
+			case "tcp6", "udp6":
+				addr = "[::]" + addr
+			}
+		}
+		line(listenNetworks[l.Network], addr)
+	}
+	line("FileDescriptorName", listenName(c))
+	line("Service", c.Name+".service")
+	b.WriteString("\n[Install]\nWantedBy=sockets.target\n")
+	return b.String()
+}
+
+// durationMillis writes d for systemd, in whole milliseconds rounded up.
+func durationMillis(d time.Duration) string {
+	ms := (d + time.Millisecond - 1) / time.Millisecond
+	return strconv.FormatInt(int64(ms), 10) + "ms"
+}
+
+// unitText escapes a free-text value: '%' starts a specifier, and an odd
+// run of backslashes at the end would join the next line.
+func unitText(s string) string {
+	s = strings.ReplaceAll(s, "%", "%%")
+	t := strings.TrimRight(s, " \t")
+	n := len(t) - len(strings.TrimRight(t, `\`))
+	if n%2 == 1 {
+		s = t + `\`
+	}
+	return s
+}
+
+// quoteExecWord writes one ExecStart word: double-quoted, with '\' and
+// '"' escaped for systemd's C unescaping, '%' doubled so no specifier
+// expands, and '$' doubled so no variable expands.
+func quoteExecWord(w string) string { return quoteUnitString(w, true) }
+
+// quoteUnitString double-quotes s with '\' and '"' escaped and '%'
+// doubled; dollars doubles '$' too (ExecStart expands $VAR, Environment
+// does not).
+func quoteUnitString(s string, dollars bool) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '\\', '"':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case '%':
+			b.WriteString("%%")
+		case '$':
+			if dollars {
+				b.WriteString("$$")
+			} else {
+				b.WriteByte('$')
+			}
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}

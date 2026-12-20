@@ -119,6 +119,18 @@ func validate(c *Config, goos string) error {
 			return err
 		}
 	}
+	if goos == "windows" {
+		// The SCM expands %VAR% in the image path, with no escape.
+		for i, w := range append(append([]string(nil), c.Exec...), c.Args...) {
+			if strings.ContainsRune(w, '%') {
+				f := "Exec[" + strconv.Itoa(i) + "]"
+				if i >= len(c.Exec) {
+					f = "Args[" + strconv.Itoa(i-len(c.Exec)) + "]"
+				}
+				return cfgErr(f, "holds a '%', which the SCM would expand")
+			}
+		}
+	}
 	if err := checkScope(c.Scope); err != nil {
 		return err
 	}

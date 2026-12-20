@@ -656,7 +656,7 @@ type ServerInfo struct {
 <a name="Span"></a>
 ## type Span
 
-Span is a range of an open document as byte offsets \[Start, End) in the text of one document version (the Pending's Version, or the version given with diagnostics).
+Span is a range of an open document as byte offsets [Start, End) in the text of one document version (the Pending's Version, or the version given with diagnostics).
 
 ```go
 type Span struct {

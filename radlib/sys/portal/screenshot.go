@@ -1,0 +1,105 @@
+//go:build unix
+
+package portal
+
+import (
+	"context"
+	"errors"
+	"math"
+	"net/url"
+	"strings"
+)
+
+const ifScreenshot = "org.freedesktop.portal.Screenshot"
+
+// ScreenshotOptions configure Screenshot. The zero value takes the
+// whole desktop with a modal dialog, if the desktop shows one.
+type ScreenshotOptions struct {
+	// Interactive lets the user choose what to capture (the screen, a
+	// window or an area) in the desktop's own dialog. False asks for the
+	// whole desktop without a choice; a desktop may still ask the user
+	// for permission the first time.
+	Interactive bool
+	// NotModal makes the dialog not block the parent window (the
+	// portal's modal option set to false). False keeps the portal's
+	// default, a modal dialog.
+	NotModal bool
+}
+
+// Screenshot asks the desktop for a screenshot (Screenshot portal) and
+// returns the absolute path of the image file the desktop wrote,
+// usually a PNG. parent identifies the window the dialog belongs to, as
+// FileOptions.Parent does; empty means none.
+//
+// The file belongs to the desktop: some desktops write it into the
+// user's Pictures folder, others into a temporary folder. Screenshot
+// does not open, read or delete it. Treat its contents as untrusted
+// input (another process wrote it): check its size before decoding.
+//
+// It returns ErrCancelled when the user closes the dialog, ErrFailed
+// when the desktop refuses (some desktops refuse a non-interactive
+// screenshot the user has not allowed), ErrUnavailable (wrapped in the
+// D-Bus error) when no Screenshot portal runs, and an error when the
+// portal answers with anything but a local file: URI.
+func (p *Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOptions) (path string, err error) {
+	opts := map[string]any{"interactive": o.Interactive}
+	if o.NotModal {
+		opts["modal"] = false
+	}
+	res, err := p.request(ctx, ifScreenshot, "Screenshot", "sa{sv}", opts, parent)
+	if err != nil {
+		return "", err
+	}
+	uri, _ := res["uri"].(string)
+	return localPath(uri)
+}
+
+// localPath turns a local file: URI (file:///p or file://localhost/p)
+// into its path. Anything else, including a URI naming another host or
+// an opaque one (file:p), is an error.
+func localPath(uri string) (string, error) {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" || u.Opaque != "" || (u.Host != "" && u.Host != "localhost") ||
+		!strings.HasPrefix(u.Path, "/") || strings.ContainsRune(u.Path, 0) {
+		return "", errors.New("portal: screenshot returned a non-file URI: " + uri)
+	}
+	return u.Path, nil
+}
+
+// PickColor lets the user pick the colour of one pixel on the screen
+// (Screenshot portal, PickColor). The components are sRGB, from 0 to 1
+// (values a portal sends outside that range are clamped, and a value
+// that is not a number is an error). parent identifies the window the
+// picker belongs to, as FileOptions.Parent does; empty means none.
+//
+// It returns ErrCancelled when the user cancels, ErrFailed when the
+// desktop refuses, and ErrUnavailable (wrapped in the D-Bus error) when
+// no Screenshot portal runs.
+func (p *Portal) PickColor(ctx context.Context, parent string) (r, g, b float64, err error) {
+	res, err := p.request(ctx, ifScreenshot, "PickColor", "sa{sv}", map[string]any{}, parent)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	c, ok := colorTriple(res["color"])
+	if !ok {
+		return 0, 0, 0, errors.New("portal: PickColor returned no colour")
+	}
+	return c[0], c[1], c[2], nil
+}
+
+// colorTriple reads a (ddd) value, clamping each component to 0..1.
+func colorTriple(v any) ([3]float64, bool) {
+	var c [3]float64
+	s, ok := v.([]any)
+	if !ok || len(s) != 3 {
+		return c, false
+	}
+	for i, x := range s {
+		f, ok := x.(float64)
+		if !ok || math.IsNaN(f) {
+			return c, false
+		}
+		c[i] = min(max(f, 0), 1)
+	}
+	return c, true
+}

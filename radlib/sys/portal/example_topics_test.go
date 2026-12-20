@@ -129,3 +129,27 @@ func ExamplePortal_Print() {
 	}
 	savedPrintSetup = setup
 }
+
+// Let the user pick what to capture, then pick a colour from the screen.
+// Package sys/screenshot decodes the file and works on every desktop.
+func ExamplePortal_Screenshot() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	ctx := context.Background()
+	path, err := p.Screenshot(ctx, "", portal.ScreenshotOptions{Interactive: true})
+	if err != nil {
+		log.Print(err) // portal.ErrCancelled when the user closes the dialog
+		return
+	}
+	fmt.Println("the desktop saved the screenshot as", path)
+	r, g, b, err := p.PickColor(ctx, "")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Printf("picked %.2f %.2f %.2f\n", r, g, b)
+}

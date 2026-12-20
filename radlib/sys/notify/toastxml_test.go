@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"io"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -317,20 +316,14 @@ func TestToastTag(t *testing.T) {
 
 func TestToastLogo(t *testing.T) {
 	for name, want := range map[string][2]bool{ // toastLogo, registryIcon
-		"b.PNG": {true, true}, "b.jpg": {true, false}, "b.jpeg": {true, false}, "b.gif": {true, false},
-		"b.ico": {false, true}, "b.svg": {false, false}, "b": {false, false},
+		`C:\a\b.PNG`: {true, true}, `c:/a/b.jpg`: {true, false}, `D:\b.jpeg`: {true, false}, `C:\b.gif`: {true, false},
+		`C:\a\b.ico`: {false, true}, `C:\a\b.svg`: {false, false}, `C:\a\b`: {false, false},
+		`\\host\share\b.png`: {false, false}, `\\?\C:\b.png`: {false, false}, `\\.\C:\b.png`: {false, false},
+		`//host/share/b.png`: {false, false}, `/tmp/b.png`: {false, false}, `C:b.png`: {false, false},
+		`1:\b.png`: {false, false}, "mail-unread": {false, false}, "pic.png": {false, false}, "": {false, false},
 	} {
-		abs, err := filepath.Abs(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if toastLogo(abs) != want[0] || registryIcon(abs) != want[1] {
-			t.Errorf("%q: %v %v", abs, toastLogo(abs), registryIcon(abs))
-		}
-	}
-	for _, icon := range []string{"mail-unread", "pic.png", "pic.ico", ""} {
-		if toastLogo(icon) || registryIcon(icon) {
-			t.Errorf("%q accepted", icon)
+		if toastLogo(name) != want[0] || registryIcon(name) != want[1] {
+			t.Errorf("%q: %v %v", name, toastLogo(name), registryIcon(name))
 		}
 	}
 }

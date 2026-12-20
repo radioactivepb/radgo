@@ -77,6 +77,14 @@ func TestWincredRoundTrip(t *testing.T) {
 	if pw, _ := k.GetPassword(ctx, service, "ada"); pw != "new" {
 		t.Errorf("after replace: %q", pw)
 	}
+	// Service+":bo" with user "b" has the same target as "bo:b": it must
+	// not replace Bob's key.
+	if err := k.SetPassword(ctx, service+":bo", "b", "x"); err == nil {
+		t.Error("Set replaced a credential of another user name")
+	}
+	if b, err := k.Get(ctx, map[string]string{"service": service, "username": "bo:b"}); err != nil || len(b) != 4 {
+		t.Errorf("Bob's key after the refused Set: %v, %v", b, err)
+	}
 	if err := k.DeletePassword(ctx, service, "ada"); err != nil {
 		t.Fatal(err)
 	}

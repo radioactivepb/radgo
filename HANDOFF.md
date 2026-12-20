@@ -30,7 +30,7 @@ Read in this order:
 - **API:** `https://git.radon.win/api/v1/repos/radon/radgo/...`, with header `Authorization: token $RADON_GIT_TOKEN`.
 - **CI logs:** `GET .../actions/runs?limit=3` gives the run id; `.../actions/runs/<id>/jobs` gives the job id; `.../actions/jobs/<jobid>/logs` gives the log.
 - **Go setup:** go1.26.12, with `GOTOOLCHAIN=go1.26.12 GOPRIVATE=git.radon.win GOPROXY=https://proxy.golang.org,direct`. Use a fresh `GOTMPDIR` per worker. `pwsh` (to check the Windows runner) installs from packages.microsoft.com.
-- **Old repos:** radlib-go and radui-go stay on the server, untouched and readable. Never push, tag or write to them in any way (Josh). They get no archive flag or pointer commit until Josh says so. Their push mirrors to GitHub are still configured.
+- **Old repos:** radlib-go and radui-go stay on the server, untouched and readable. Never push, tag or write to them in any way (Josh). They get no archive flag or pointer commit until Josh says so. Their push mirrors to GitHub were removed on Dec 20 when radgo went live (Josh approved this one change).
 
 ## 3. Branches and versions
 
@@ -47,7 +47,8 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **`v0.3` = the 0.3.0 integration line** (the old `v2.1`). Work branches are `v0.3-<issue>-<slug>`, merged back with `--no-ff`.
 - No other long-lived branches. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
-- `legacy/radlib/v2.0.1-ci-tools` and `legacy/radui/v2.0.1-ci-all-branches` hold the old GitHub mirror CI work. It is ported into radgo's `.github/` and `scripts/` (Dec 20). Leave the branches until Josh decides.
+- The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
+- radgo is mirrored to the public GitHub repo radioactivepb/radgo by a Forgejo push mirror (on every commit), and `.github/workflows/ci-desktop.yml` runs there on every branch: Linux, macOS and Windows. Read results with `scripts/ci-status.sh <commit>` (needs RADON_GH_TOKEN).
 - Tags and releases only on Josh's explicit yes. 1.x is over, with no support.
 - Milestones map the same way: v2.0.1 = v0.2.1, v2.1.0 = v0.3.0, v2.2.0 = v0.4.0. radgo issue numbers are new; old references such as "radlib #570" or "radui #334" mean the old repos.
 - The README promise text stays as written (Josh, Dec 20); radgo 1.0 will carry the same promise.
@@ -56,7 +57,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### 0.2.x (`main`)
 
-- **v0.2.1 is about to ship**, right after the cutover, with no re-smoke (Josh, Dec 20: "we can do away with the resmokes. and release 0.2.1 right away"). Notes go in `release/`.
+- **v0.2.1 released Dec 20, 2026** (first radgo tag), with no re-smoke (Josh, Dec 20: "we can do away with the resmokes. and release 0.2.1 right away"). Notes: [release/v0.2.1-notes.md](release/v0.2.1-notes.md). GitHub CI passes on Linux, macOS and Windows except radgo #27 on macOS.
 - Fixes since 0.2.0 that are in it: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment) #330 #334 (a program Replace flipped ReadOnly while OnChange ran; unit tests only).
 - **Untested on real machines, marked so in the notes, issues stay open:** radlib #563 #564, radui #322 #324 #326. The issue comments hold Josh's steps. When he runs them, help him and treat failures as test assumptions first.
 - 0.2.0 smoke status: Windows 11 x86_64 and macOS arm64 passed (Dec 17). Not run: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. The 0.2.0 kit and runners are history (in `testing/archive/`) and test the old repos. A future smoke run uses a copy of `testing/v0.2.1-smoke-tests.md` and its runners (`run-smoke-0.2.1.*`) renamed for the version under test; see `testing/runners/README.md` for flags. Work folder `~/Downloads/radtest-<version>`.

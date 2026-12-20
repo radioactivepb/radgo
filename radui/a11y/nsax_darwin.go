@@ -56,6 +56,9 @@ type axWindow struct {
 	elems map[uint64]*axElem
 	kids  []darwin.ID
 	focus darwin.ID
+	// dialog is whether the NSWindow was last given the AXDialog
+	// subrole, for a modal dialog window's root (dialogWindow).
+	dialog bool
 }
 
 type axElem struct {
@@ -167,6 +170,7 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		a.windows[win] = w
 	}
 	w.tree = t
+	a.syncDialog(w, t.Nodes[t.Root])
 	size := w.view.SendRect("bounds").Size
 	seen := map[uint64]bool{}
 	var kids []darwin.ID
@@ -878,4 +882,26 @@ func lineIndex(t *Text, b int) int {
 		}
 	}
 	return len(t.Lines) - 1
+}
+
+// syncDialog gives the view's NSWindow the AXDialog subrole and the
+// modal flag while the tree's root is a modal dialog window
+// (dialogWindow), so VoiceOver announces it as a dialog, and gives back
+// the standard window subrole when it no longer is.
+func (a *Adapter) syncDialog(w *axWindow, root *Node) {
+	on := dialogWindow(root)
+	if on == w.dialog {
+		return
+	}
+	nsw := w.view.Send("window")
+	if nsw == 0 {
+		return
+	}
+	w.dialog = on
+	sub := "AXStandardWindow"
+	if on {
+		sub = "AXDialog"
+	}
+	nsw.Send("setAccessibilitySubrole:", nsString(sub))
+	nsw.Send("setAccessibilityModal:", on)
 }

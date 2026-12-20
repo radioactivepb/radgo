@@ -1047,6 +1047,9 @@ func atspiRole(t target) uint32 {
 	if t.root {
 		return 75 // application
 	}
+	if dialogWindow(t.n) {
+		return roleMap[RoleDialog]
+	}
 	r := t.n.Role
 	if int(r) < len(roleMap) {
 		return roleMap[r]

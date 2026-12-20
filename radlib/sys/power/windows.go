@@ -50,7 +50,10 @@ var powerSettings = []win32.GUID{
 	{Data1: 0xe00958c0, Data2: 0xc213, Data3: 0x4ace, Data4: [8]byte{0xac, 0x77, 0xfe, 0xcc, 0xed, 0x2e, 0xee, 0xa5}}, // GUID_POWER_SAVING_STATUS
 }
 
-func init() { changeEvents = windowsChangeEvents }
+func init() {
+	changeEvents = windowsChangeEvents
+	monoCountsSleep = true
+}
 
 // Read returns the power state from GetSystemPowerStatus: one combined
 // battery, or none.

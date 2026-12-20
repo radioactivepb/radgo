@@ -1,5 +1,6 @@
 # Keep every checkout byte-identical on all platforms (Git for Windows with
 # core.autocrlf=true would otherwise rewrite testdata, goldens and sources).
+# One file for both trees (radlib-go #184): radlib/ and radui/ alike.
 * text=auto eol=lf
 
 # Known binary formats (explicit, so detection never guesses).
@@ -50,3 +51,8 @@
 *.mp4 binary
 *.ogg binary
 *.opus binary
+
+# Committed with CRLF on purpose (vCard and iCalendar require CRLF; keep license byte-identical).
+*.vcf -text
+*.ics -text
+radlib/font/shape/testdata/LICENSE-jetbrainsmono.txt -text

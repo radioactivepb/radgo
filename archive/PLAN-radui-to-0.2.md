@@ -1,3 +1,9 @@
+# Archive: radui-go PLAN.md up to the radgo cutover
+
+Frozen on Dec 20, 2026 (CT), when radlib-go and radui-go became one module, radgo. This is radui-go's PLAN.md copied verbatim from the old `v2.1` branch (commit a39e97e), which holds the most detail. The copy on the old `main` (commit d68ea58) differs only in the "Windows backend" section: there, native popups (#49), IMM32 inline preedit (#50) and OLE drag and drop (#52) are still listed as not built, because that work is on the 2.1 line only. Read that version with `git show d68ea58:PLAN.md` in radgo (both histories are merged in). The live parts are summarized in [../PLAN.md](../PLAN.md). Version numbers here are the old ones: 2.0 = radgo 0.2, 2.1 = 0.3, 2.2 = 0.4. Relative links below point to files as they were in radui-go and may not resolve here.
+
+---
+
 # radui-go plan
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
@@ -958,12 +964,15 @@ run on real Windows.
 Next, in order:
 1. Josh runs `examples/widgets` on real Windows (GOOS=windows go build
    ./examples/widgets) and reports what breaks.
-2. Native popups (layered WS_POPUP windows, design below); NewPopup
-   returns ErrNoPopups now, so menus draw inside the window.
-3. IMM32 inline preedit (design below); now the IME shows its own
-   composition window and commits arrive as WM_CHAR text.
+2. Native popups: built on desk/win-popups (issue #49,
+   window/popup_windows.go), untested on real Windows; see "Popups"
+   below for what was built.
+3. IMM32 inline preedit: built on v2-50-windows-ime (issue #50,
+   window/ime_windows.go), untested on real Windows; see "IME" below.
 4. A Windows stand-in for sys/portal so apps/notes builds.
-5. OLE drag and drop and IFileDialog via a `sys/com`, UIA later.
+5. OLE drag and drop: built (issue #52, window/dnd_windows.go),
+   untested on real Windows; see "Drag and drop" below. IFileDialog via
+   a `sys/com`, UIA later.
 
 Design notes (from the first pass; popups and IME not built yet):
 - radlib `sys/win32`: own lazy DLL loader (LoadLibraryExW with
@@ -1006,18 +1015,52 @@ Design notes (from the first pass; popups and IME not built yet):
   swallowed (except Alt+Space). Mouse: TrackMouseEvent for leave,
   SetCapture while buttons are held, X buttons, wheel delta/120 lines
   (Precise when not a multiple of 120), wheel coords via ScreenToClient.
-- IME (IMM32): ImmAssociateContextEx off unless EnableTextInput;
+- IME (IMM32, built, issue #50; design in the ime_windows.go comment,
+  decoding in ime_win.go, tested on every platform): the context is
+  detached from window creation and after DisableTextInput, attached
+  for a field that is not a password field (imeGate); a hidden system
+  caret and the composition window (CFS_POINT) follow the caret,
+  re-placed on each EnableTextInput, composition start, focus and DPI
+  change; IMR_QUERYCHARPOSITION is answered with the caret in screen
+  pixels; a mouse press commits the shown preedit before the press;
   WM_IME_SETCONTEXT clears ISC_SHOWUICOMPOSITIONWINDOW;
   WM_IME_COMPOSITION GCS_RESULTSTR -> Commit, GCS_COMPSTR +
   GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to
   DefWindowProc (no duplicate WM_CHAR); candidate window placed with
   ImmSetCandidateWindow CFS_EXCLUDE at the caret.
-- Popups: WS_POPUP + WS_EX_LAYERED|NOACTIVATE|TOOLWINDOW (TRANSPARENT
-  when Passive), owned by the top-level, UpdateLayeredWindow with
-  per-pixel alpha, placed with PlacePopup in the monitor work area.
-  Keyboard stays with the top-level (as on macOS). Grab popups close
-  on a click in another app window (click consumed) or WM_ACTIVATEAPP
-  false.
+- Drag and drop (OLE, built, issue #52): OleInitialize on the UI thread
+  (an STA; RPC_E_CHANGED_MODE turns DnD off for the App), IDropTarget
+  and IDropSource in pure Go (vtables from syscall.NewCallback, objects
+  in CoTaskMemAlloc memory holding only the vtable pointer, state and
+  reference counts in a Go map keyed by the object). Every window is a
+  drop target from WM_CREATE on; CF_HDROP (or a link's
+  UniformResourceLocatorW) is offered as text/uri-list and
+  CF_UNICODETEXT (or CF_TEXT) as text/plain;charset=utf-8, read in Drop
+  up to 64 MiB. DragEnter/DragOver push the DropEvent and, when the app
+  waits in Poll, yield to it so AcceptDrop answers this position; the
+  effect is copy where allowed, else link for files and links and move
+  for text (files are never moved: the app is not told the effect).
+  StartDrag fills a shell data object (SHCreateDataObject + SetData)
+  with CF_UNICODETEXT, CF_HDROP and UniformResourceLocatorW; DoDragDrop
+  runs from pump at the app's next wait, with a timer so the app draws
+  during the drag; effects offered: copy for files, copy or link for a
+  link, copy or move for text. POINTL by value: one register on amd64
+  and arm64, two stack slots on 386 (dnd_cb_*.go).
+- Popups (built, issue #49): WS_POPUP + WS_EX_LAYERED|NOACTIVATE|
+  TOOLWINDOW (TRANSPARENT when Passive), not TOPMOST, owned by the
+  parent window (top-level or popup), UpdateLayeredWindow from the
+  same DIB with per-pixel alpha, placed by placeDevice (PlacePopup in
+  screen pixels) in the work area of the monitor under the anchor, at
+  that monitor's DPI (shcore GetDpiForMonitor). Keyboard stays with the
+  top-level (WM_MOUSEACTIVATE MA_NOACTIVATE, as on macOS). Grab popups
+  close when their top-level loses activation (WM_ACTIVATE inactive, to
+  another app or another window of the app) or on WM_ACTIVATEAPP false
+  (a click in another app, the desktop or the task bar; the click is not
+  consumed); all popups close when the
+  top-level moves, resizes or gets a non-client click. Rejected: a
+  WH_MOUSE_LL hook (Windows drops it silently when the app is slow, and
+  it sees every click on the desktop) and SetCapture on the popup
+  (breaks hover between menu and window and the per-button capture).
 - State: SIZE_MAXIMIZED/MINIMIZED from WM_SIZE; fullscreen by switching
   to WS_POPUP over the monitor rect and restoring the saved placement.
 - Desktop: appearance from HKCU ...\Themes\Personalize

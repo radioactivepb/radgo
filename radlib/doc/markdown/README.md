@@ -32,13 +32,17 @@ The output never changes the meaning of the text: characters that Markdown would
 
 Lost on the way: attributes (classes, styles, ids), colspan and rowspan (spanned cells become empty cells), line breaks and blocks in headings and table cells (spaces), the difference between header and body rows past the first, line breaks in link titles, comments, and GFM footnotes (they come back as links and an ordered list). Input and output are bounded by FromHTMLOptions.MaxBytes, element depth by MaxDepth (deeper content is kept as text), and the empty cells added to tables by Options.MaxPaddedCells (past it a table becomes one paragraph per row).
 
+### Converting to Markdown
+
+RenderMarkdown writes any tree Parse makes, changed or built in code, back as Markdown for the given Options. Parsing its output gives the same tree in kinds, text and the fields that carry meaning; source positions, setext headings on one line, indented code and link reference definitions are not kept \(RenderMarkdown lists the details\). A tree Parse could not have made, such as a link inside a link, returns an error wrapping ErrInvalidTree. RenderMarkdown is experimental, new in 0.3.
+
 ### The syntax tree
 
 Parse returns the Document node of a tree of \*Node values. Every node has a Kind, tree links (Parent, FirstChild, LastChild, Prev, Next) and the byte range of its source (Start, End) plus its starting Line, so an editor can map any node back to the text that produced it. Kind\-specific fields, such as Level for headings and Destination for links, are documented on Node.
 
 Blocks hold blocks or inlines; inline content lives in Paragraph, Heading and TableCell nodes. The text of a link or image is its children (an image's alt text is Node.Text of the image). Link reference definitions are resolved during parsing and leave no nodes. A Table's first TableRow is its header; FootnoteDefinition nodes are moved to the end of the document in order of first reference.
 
-Walk visits a subtree depth first, calling the function on entering and leaving each container. A tree can be changed with AppendChild, InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML, or by a custom renderer that walks it (a terminal view, a GUI text layout).
+Walk visits a subtree depth first, calling the function on entering and leaving each container. A tree can be changed with AppendChild, InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML or RenderMarkdown, or by a custom renderer that walks it (a terminal view, a GUI text layout).
 
 ### Safety
 
@@ -56,6 +60,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [func FromHTMLNode(n \*html.Node, opt \*FromHTMLOptions) ([]byte, error)](<#FromHTMLNode>)
 - [func NormalizeURL(s string) string](<#NormalizeURL>)
 - [func RenderHTML(w io.Writer, doc \*Node, opt \*Options) error](<#RenderHTML>)
+- [func RenderMarkdown(w io.Writer, doc \*Node, opt \*Options) error](<#RenderMarkdown>)
 - [func ToHTML(src []byte, opt \*Options) []byte](<#ToHTML>)
 - [type Align](<#Align>)
 - [type FromHTMLOptions](<#FromHTMLOptions>)
@@ -107,6 +112,14 @@ const DefaultMaxPaddedCells = 1 << 16
 
 ```go
 var CommonMark = Options{}
+```
+
+<a name="ErrInvalidTree"></a>ErrInvalidTree is wrapped by the error RenderMarkdown returns for a tree that has no Markdown form, such as a Link inside a Link.
+
+Experimental: new in 0.3; may change before it is declared stable.
+
+```go
+var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 ```
 
 <a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error ParseErr returns when a document reached Options.MaxNodes or Options.MaxPaddedCells, and by the error of FromHTML and FromHTMLNode for input or output over FromHTMLOptions.MaxBytes.
@@ -232,6 +245,63 @@ func main() {
 
 ```
 <p>Go to <a href="/out?u=https://example.com">https://example.com</a>.</p>
+```
+
+</p>
+</details>
+
+<a name="RenderMarkdown"></a>
+## func RenderMarkdown
+
+```go
+func RenderMarkdown(w io.Writer, doc *Node, opt *Options) error
+```
+
+RenderMarkdown writes doc, a Document node, as Markdown for the syntax opt enables; nil means GFM, as for Parse. Pass the options the tree is meant for. It writes every kind Parse makes, and doc is not changed.
+
+Parsing the output with the same opt gives a tree equal to doc in node kinds, text, heading levels, link and image destinations and titles, code block info strings, list kind, start and tightness, task marks, table alignment and footnote labels. Not kept: source positions, list markers that would join two lists or form a thematic break (another bullet or delimiter is used), setext headings on one line (written as ATX headings; a level 1 or 2 heading with a line break stays setext), indented code (written fenced) and link reference definitions (links are written inline). A soft or hard line break in a heading of level 3 to 6 or in a table cell is written as a space. Characters Markdown would read as markup are backslash\-escaped, and a space or tab that a line's start or end would drop is written as a character reference.
+
+Exceptions, as for FromHTML: with opt.Autolinks, text that looks like a web or e\-mail address becomes a link when parsed, as its text cannot be escaped; emphasis that Markdown cannot delimit is written as raw \<em\>, \<strong\> or \<del\> tags. Nodes the syntax cannot express are written as raw HTML: strikethrough without opt.Strikethrough, tables without opt.Tables, task marks without opt.TaskLists, and footnotes without opt.Footnotes. A footnote definition no reference points to is dropped when the output is parsed.
+
+A tree Parse could not have made returns an error wrapping ErrInvalidTree and writes nothing: doc not a Document, a block inside an inline or an inline directly inside a container block, a Link inside a Link, an Item outside a List, a Heading level outside 1 to 6, an empty Code span or emphasis, a List without ListData, or an ordered list start outside 0 to 999999999. An error from w is returned as is.
+
+Experimental: new in 0.3; may change before it is declared stable.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+)
+
+func main() {
+	// Build or change a tree, then write it back as Markdown.
+	doc := markdown.Parse([]byte("Title\n=====\n\n* one\n* two\n\n[link][r]\n\n[r]: https://example.com\n"), nil)
+	item := doc.FirstChild.Next.FirstChild
+	item.FirstChild.FirstChild.Literal = "first"
+	if err := markdown.RenderMarkdown(os.Stdout, doc, nil); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+#### Output
+
+```
+# Title
+
+* first
+* two
+
+[link](https://example.com)
 ```
 
 </p>

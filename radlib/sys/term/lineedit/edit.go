@@ -28,9 +28,6 @@ type editState struct {
 	hsaved  string       // the new text, while an entry is shown
 	search  *searchState // a Ctrl+R or Ctrl+S search, or nil
 	lastTab bool         // the last key was Tab
-	// pasteCut: a live paste was ended without its end marker, and
-	// input has not been quiet since; Enter inserts a line break.
-	pasteCut bool
 }
 
 // carry is what one ReadLine leaves for the next: input typed ahead and
@@ -41,6 +38,35 @@ type carry struct {
 	leftover []byte       // input read but not yet decoded
 	dec      keys.Decoder // holds a partial sequence
 	queue    []keys.Input // keys decoded but not yet used
+
+	// A live paste was ended without its end marker: until input is
+	// quiet for pasteWait (or the marker comes), everything read is
+	// paste text, so the rest of the paste cannot run as keys.
+	pasteCut  bool
+	lastInput time.Time // input last arrived, while pasteCut
+}
+
+// pasteEnd ends a bracketed paste.
+const pasteEnd = "\x1b[201~"
+
+// feed decodes p, or while a cut paste goes on, takes it as paste text.
+func (e *Editor) feed(dec *keys.Decoder, p []byte, emit func(keys.Input)) {
+	c := &e.carry
+	if c.pasteCut && time.Since(c.lastInput) >= pasteWait {
+		c.pasteCut = false
+	}
+	if !c.pasteCut {
+		dec.Feed(p, emit)
+		return
+	}
+	c.lastInput = time.Now()
+	if i := strings.Index(string(p), pasteEnd); i >= 0 {
+		c.pasteCut = false
+		emit(keys.Input{Pasted: true, Paste: string(p[:i])})
+		dec.Feed(p[i+len(pasteEnd):], emit)
+		return
+	}
+	emit(keys.Input{Pasted: true, Paste: string(p)})
 }
 
 const maxUndo = 100
@@ -104,7 +130,7 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		}
 		queue = append(queue, in)
 	}
-	dec.Feed(e.carry.leftover, emit)
+	e.feed(dec, e.carry.leftover, emit)
 	stalePaste = dec.InPaste()
 	e.carry.leftover = nil
 	defer func() {
@@ -186,14 +212,14 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			}
 		}
 		var timer <-chan time.Time
-		if dec.Pending() || e.edit.pasteCut {
+		if dec.Pending() {
 			timer = time.After(escWait)
 		}
 		select {
 		case c := <-chunks:
 			lastInput = time.Now()
 			if len(c.data) > 0 {
-				dec.Feed(c.data, emit)
+				e.feed(dec, c.data, emit)
 			}
 			if c.err != nil {
 				dec.Flush(emit)
@@ -226,16 +252,14 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			dec.Flush(emit)
 			// A paste carried over from the last ReadLine ends after a
 			// short quiet gap, a live one after a long one, so a lost end
-			// marker cannot hold the keyboard. After a live paste is cut,
-			// Enter inserts a line break until input has been quiet for
-			// pasteWait: the rest of the paste may still come, and must
-			// not run as lines.
+			// marker cannot hold the keyboard. The rest of a cut live
+			// paste may still come: e.feed takes it as text.
 			quiet := time.Since(lastInput)
 			if dec.InPaste() && (stalePaste && quiet >= pasteWait || quiet >= livePasteWait) {
-				e.edit.pasteCut = !stalePaste
+				if !stalePaste {
+					e.carry.pasteCut, e.carry.lastInput = true, time.Now()
+				}
 				dec.EndPaste(emit)
-			} else if e.edit.pasteCut && quiet >= pasteWait {
-				e.edit.pasteCut = false
 			}
 		case <-ctx.Done():
 			// The reader may see rctx end first and keep its data as
@@ -449,7 +473,7 @@ func (e *Editor) specialKey(in keys.Input) (string, bool, error) {
 	word := in.Mods.Ctrl || in.Mods.Alt
 	switch in.Key {
 	case keys.KeyEnter, keys.KeyKPEnter:
-		if in.Mods.Alt || in.Mods.Shift || e.edit.pasteCut || e.opt.NeedMore != nil && e.opt.NeedMore(b.text) {
+		if in.Mods.Alt || in.Mods.Shift || e.opt.NeedMore != nil && e.opt.NeedMore(b.text) {
 			e.insert("\n", false)
 			return "", false, nil
 		}

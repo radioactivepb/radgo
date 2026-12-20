@@ -11,15 +11,30 @@ type tooltip struct {
 	text string
 	lay  *text.Layout
 	at   float64 // a live tip's window x (showLiveTip)
+	// content, if set, is drawn in the bubble in place of text: a live
+	// tip from showLiveContent (widget/chart through charthook).
+	content Widget
+	atY     float64 // a live content tip's window y
 }
 
 func newTooltip(s string) *tooltip { return &tooltip{text: s} }
 
 // Measure lays out the text, wrapped at 360 pixels, plus padding.
 func (t *tooltip) Measure(c Constraints) Size {
+	if t.content != nil {
+		s := t.content.Measure(Constraints{MaxW: max(0, min(360, c.MaxW-12)), MaxH: max(0, c.MaxH-10)})
+		return c.Clamp(Size{s.W + 16, s.H + 10})
+	}
 	th := t.Theme()
 	t.lay = th.Font(TypeSmall).Layout(t.text, text.Options{MaxWidth: min(360, c.MaxW-12)})
 	return c.Clamp(Size{t.lay.Width + 16, t.lay.Height + 10})
+}
+
+// Arrange places the content, if any, inside the padding.
+func (t *tooltip) Arrange() {
+	if t.content != nil {
+		t.content.WidgetBase().SetRect(gfx.Rect{X: 8, Y: 5, W: max(0, t.rect.W-16), H: max(0, t.rect.H-10)})
+	}
 }
 
 // Overflows reports true: the shadow is drawn past the bubble's bounds.
@@ -31,7 +46,7 @@ func (t *tooltip) Paint(p *Painter) {
 	r := t.Bounds()
 	p.Shadow(r, 4, 6, th.Shadow)
 	p.FillRound(r, 4, th.TooltipBg)
-	if t.lay != nil {
+	if t.content == nil && t.lay != nil {
 		p.DrawLayout(t.lay, 8, 5, th.TooltipText)
 	}
 }
@@ -66,4 +81,45 @@ func (r *Root) showLiveTip(owner Widget, s string, x float64) {
 		return gfx.Point{X: tip.at - sz.W/2, Y: y}
 	}}
 	r.Push(r.tipLayer)
+}
+
+// showLiveContent shows content, a widget that takes no input, in the
+// tooltip bubble at once, centred on window point at and above it
+// (below it where there is no room above), kept inside the window
+// sideways. Called again for the same owner it swaps the content and
+// moves the bubble. It goes the way of any tooltip, as showLiveTip's
+// does. widget/chart calls it through charthook.ShowTip.
+func (r *Root) showLiveContent(owner, content Widget, at gfx.Point) {
+	const gap = 12 // between the point and the bubble
+	if l := r.tipLayer; l != nil && r.tipFor == owner {
+		if tip, ok := l.Widget.(*tooltip); ok && tip.content != nil {
+			if tip.content != content {
+				tip.content = content
+				tip.SetChildren(content)
+			}
+			tip.at, tip.atY = at.X, at.Y
+			tip.Relayout()
+			return
+		}
+	}
+	r.hideTooltip()
+	tip := &tooltip{content: content, at: at.X, atY: at.Y}
+	tip.SetChildren(content)
+	r.tipFor = owner
+	r.tipLayer = &Layer{Widget: tip, passive: true, Owner: owner, Place: func(sz, win Size) gfx.Point {
+		y := tip.atY - sz.H - gap
+		if y < 0 {
+			y = tip.atY + gap
+		}
+		x := max(0, min(tip.at-sz.W/2, win.W-sz.W))
+		return gfx.Point{X: x, Y: y}
+	}}
+	r.Push(r.tipLayer)
+}
+
+// hideLiveTip hides the tooltip bubble if owner shows it.
+func (r *Root) hideLiveTip(owner Widget) {
+	if r.tipFor == owner {
+		r.hideTooltip()
+	}
 }

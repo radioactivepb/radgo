@@ -138,6 +138,8 @@ func doAutostart(args []string) {
 	defer cancel()
 	switch args[0] {
 	case "on":
+		// Only a login after this "on" may pass "check".
+		os.Remove(startedMarker())
 		err := autostart.Enable(ctx, autostart.App{ID: appID, Name: "qa2sys", Args: []string{"autostart", "started"}})
 		if err != nil {
 			result("FAIL", "Enable: %v", err)

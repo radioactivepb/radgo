@@ -129,6 +129,13 @@ func doNotify(args []string) {
 	stay := fs.Bool("stay", false, "keep waiting after a close event (clicks in Notification Center)")
 	unreg := fs.Bool("unregister", false, "remove the "+appID+" toast registration and exit")
 	fs.Parse(args)
+	timeoutSet := false
+	fs.Visit(func(f *flag.Flag) { timeoutSet = timeoutSet || f.Name == "timeout" })
+	if *stay && !timeoutSet {
+		// A positive Timeout is a toast's expiration time: keep it in
+		// Notification Center for as long as -stay waits.
+		*timeout = 0
+	}
 	if *unreg {
 		if err := notify.Unregister(appID); err != nil {
 			result("FAIL", "Unregister: %v", err)

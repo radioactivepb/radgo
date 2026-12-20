@@ -4,6 +4,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"image"
 	"path/filepath"
 	"strings"
@@ -12,10 +13,38 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
+// open picks the backend: WinRT when asked for, or when Backend is empty
+// and DesktopEntry is set and WinRT toasts work; else the balloon.
 func open(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
-	if o.Backend != "" && o.Backend != Balloon {
+	switch o.Backend {
+	case WinRT:
+		if o.DesktopEntry == "" {
+			return nil, "", errors.New("notify: the WinRT backend needs Options.DesktopEntry")
+		}
+		b, err := openWinRT(ctx, o, emit)
+		if err != nil {
+			return nil, "", err
+		}
+		return b, WinRT, nil
+	case "":
+		if o.DesktopEntry != "" {
+			b, err := openWinRT(ctx, o, emit)
+			if err == nil {
+				return b, WinRT, nil
+			}
+			if ctx.Err() != nil {
+				return nil, "", err
+			}
+		}
+	case Balloon:
+	default:
 		return nil, "", ErrUnavailable
 	}
+	return openBalloon(ctx, o, emit)
+}
+
+// openBalloon starts the balloon backend.
+func openBalloon(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
 	api := &winBalloonAPI{shared: map[win32.HICON]bool{}}
 	name := o.AppName
 	if name == "" {

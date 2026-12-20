@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/sys/notify"
 
 Package notify shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click.
 
-On Linux and the BSDs it speaks the freedesktop.org notification protocol (org.freedesktop.Notifications on the session bus, served by KDE Plasma, GNOME Shell, dunst, mako and others) and, inside a Flatpak or Snap sandbox or when no notification server answers, the XDG desktop portal's Notification interface. On macOS it uses the UserNotifications framework when the program runs from an .app bundle, and AppleScript's display notification otherwise. On Windows it shows a notification area balloon (the Balloon backend; see "Windows" below).
+On Linux and the BSDs it speaks the freedesktop.org notification protocol (org.freedesktop.Notifications on the session bus, served by KDE Plasma, GNOME Shell, dunst, mako and others) and, inside a Flatpak or Snap sandbox or when no notification server answers, the XDG desktop portal's Notification interface. On macOS it uses the UserNotifications framework when the program runs from an .app bundle, and AppleScript's display notification otherwise. On Windows it shows toasts (the WinRT backend) when Options.DesktopEntry is set, and a notification area balloon (the Balloon backend) otherwise; see "Windows" below.
 
 Basic use:
 
@@ -32,9 +32,28 @@ Clicks on the notification's body arrive as the action DefaultAction. Which feat
 
 ### Status
 
-Experimental: the freedesktop.org and portal backends have been tested against a fake notification server and a fake portal on a private bus, not against KDE Plasma, GNOME Shell, dunst, mako or xdg\-desktop\-portal themselves. The macOS backend compiles but has never run on a Mac. The Windows backend's message handling is tested with a fake shell; it compiles for 386, amd64 and arm64 but has not yet run on Windows.
+Experimental: the freedesktop.org and portal backends have been tested against a fake notification server and a fake portal on a private bus, not against KDE Plasma, GNOME Shell, dunst, mako or xdg\-desktop\-portal themselves. The macOS backend compiles but has never run on a Mac. The Windows balloon backend's message handling is tested with a fake shell. Both Windows backends compile for 386, amd64 and arm64 but have not yet run on a real Windows desktop; the WinRT backend is new in 0.3.
 
 ### Windows
+
+With Options.Backend empty, New picks the WinRT backend when Options.DesktopEntry is set, WinRT starts, and the user has not turned notifications off for the app. Otherwise it picks the Balloon backend. Backend: WinRT asks for toasts by name: New then fails without DesktopEntry, and fails wrapping ErrUnavailable when toasts cannot be shown. Backend: Balloon always gives the balloon.
+
+The WinRT backend shows real toasts (Windows.UI.Notifications). Windows shows them only for a registered AppUserModelID, so New uses DesktopEntry as the ID and writes it under HKEY\_CURRENT\_USER\\Software\\Classes\\AppUserModelId\\\<DesktopEntry\>, with DisplayName set to AppName (or the ID) and IconUri set to AppIcon when that is an absolute path to a .png or .ico file. It writes only values that are missing or different. That key also makes Windows list the app under Settings \> System \> Notifications. Uninstallers remove it with Unregister. The ID may hold 1 to 128 ASCII letters, digits, '.', '\-' and '\_', as desktop file IDs do. New does not call SetCurrentProcessExplicitAppUserModelID, so the program's windows group in the taskbar as before.
+
+How a Notification maps to a toast:
+
+- Title and Body are the toast's two lines of text, cut to 128 and 1024 UTF\-16 units.
+- Image, or else an Icon that is an absolute path to a .png, .jpg or .ico file, shows at the toast's left. Image is written as a PNG (fitted to 256×256 pixels) to a temporary folder, which Close removes. Icon theme names are not used.
+- Actions become up to 5 buttons (Windows shows no more); further ones are not shown. An Action with the ID DefaultAction is not a button. A click on the toast's body arrives as DefaultAction. A click arrives as the action, then a close with ClosedDismissed.
+- Critical urgency keeps the popup up longer (about 25 seconds) and gives the toast high priority. A negative Timeout also keeps the popup up longer. Low urgency, or Silent, plays no sound. Sound and Category are not used.
+- A positive Timeout is the toast's expiration time: Windows removes it from Notification Center then. How long the popup shows is up to Windows and the user's settings.
+- When the popup times out, the toast is reported closed with ClosedExpired and moves to Notification Center. A later click on it there still arrives as its action, while the Notifier is open. Transient toasts are removed from Notification Center instead.
+- The user's close button gives ClosedDismissed. Failed toasts give ClosedUnknown.
+- Sending with the ID of a toast still showing or still in Notification Center replaces it in place.
+- Withdraw hides the toast and removes it from Notification Center.
+- Close hides the Notifier's toasts and removes them from Notification Center, because nothing could answer a click on them after the program exits.
+
+Clicks are reported only while the program runs and its Notifier is open. Windows does not start the program for a click on a toast.
 
 The Balloon backend needs no AppUserModelID, Start\-menu shortcut or installer: for each notification it adds a notification area icon (the program's icon, with AppName as its tooltip) and gives it a balloon (Shell\_NotifyIconW with NIF\_INFO), which Windows 10 and 11 show as a toast. The icon goes away with the balloon. Its limits:
 
@@ -46,8 +65,6 @@ The Balloon backend needs no AppUserModelID, Start\-menu shortcut or installer: 
 - Image, or else an Icon that is an absolute path to an .ico file, becomes the balloon's large icon; icon theme names are not used.
 - Withdraw works only on the notification showing.
 - Close removes the notification showing, with its icon.
-
-Real toasts (Windows.UI.Notifications, with buttons) need an AppUserModelID registered with a Start\-menu shortcut or a package and are not implemented.
 
 <details><summary>Example</summary>
 <p>
@@ -106,6 +123,7 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func Unregister(appID string) error](<#Unregister>)
 - [type Action](<#Action>)
 - [type Backend](<#Backend>)
 - [type CloseReason](<#CloseReason>)
@@ -149,6 +167,17 @@ var (
 )
 ```
 
+<a name="Unregister"></a>
+## func Unregister
+
+```go
+func Unregister(appID string) error
+```
+
+Unregister removes what New registered for appID (an Options.DesktopEntry) so that toasts can be shown: the key HKEY\_CURRENT\_USER\\Software\\Classes\\AppUserModelId\\\<appID\>, which also removes the app from Windows' notification settings. It is meant for uninstallers. It returns nil when nothing is registered, and an error for an appID New would not accept. It does nothing and returns nil on other systems.
+
+Experimental: new in 0.3.
+
 <a name="Action"></a>
 ## type Action
 
@@ -179,6 +208,14 @@ const (
     MacOS       Backend = "macos"       // UserNotifications or AppleScript
     Balloon     Backend = "balloon"     // Windows notification area balloon (Shell_NotifyIconW NIF_INFO)
 )
+```
+
+<a name="WinRT"></a>WinRT is the Windows toast backend (Windows.UI.Notifications): buttons, pictures, replacing by ID, Notification Center. It needs Options.DesktopEntry as the AppUserModelID; see the package doc "Windows".
+
+Experimental: new in 0.3.
+
+```go
+const WinRT Backend = "winrt"
 ```
 
 <a name="CloseReason"></a>
@@ -240,7 +277,8 @@ type Notification struct {
     Body  string // plain text; some servers render a little markup
 
     // Icon is an icon theme name ("mail-unread") or an absolute file
-    // path (on Windows, only an .ico file). Image, if set, is shown
+    // path (on Windows, a .png, .jpg or .ico file for toasts and only an
+    // .ico file for balloons). Image, if set, is shown
     // instead, as a picture such as a
     // contact's photo or an album cover.
     Icon  string
@@ -308,7 +346,7 @@ Backend reports which backend New chose.
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
 ```
 
-Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows balloon report a fixed list.
+Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends report a fixed list.
 
 <a name="Notifier.Close"></a>
 ### func (\*Notifier) Close
@@ -317,7 +355,7 @@ Capabilities lists the optional features the server supports, using the freedesk
 func (n *Notifier) Close() error
 ```
 
-Close disconnects and closes Events. Notifications already shown stay, except on Windows, where the balloon showing is removed with its notification area icon (an icon left behind would linger after the program exits).
+Close disconnects and closes Events. Notifications already shown stay, except on Windows, where the balloon showing is removed with its notification area icon (an icon left behind would linger after the program exits), and the Notifier's toasts are hidden and removed from Notification Center.
 
 <a name="Notifier.Events"></a>
 ### func (\*Notifier) Events
@@ -396,7 +434,9 @@ type Options struct {
     AppIcon string
     // DesktopEntry is the program's desktop file name without .desktop
     // (its app ID, "org.example.App"). KDE and GNOME use it to group
-    // notifications and apply the user's per-app settings.
+    // notifications and apply the user's per-app settings. On Windows it
+    // is the AppUserModelID that toasts need (see the package doc
+    // "Windows").
     DesktopEntry string
     // Backend forces a backend; empty picks one (see the package doc).
     Backend Backend

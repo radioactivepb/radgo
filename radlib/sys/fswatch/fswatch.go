@@ -1,13 +1,11 @@
 // Package fswatch reports changes to files and directories.
 //
 // On Linux it uses inotify, so events are immediate and exact. On macOS and
-// the BSDs it uses kqueue to learn that something changed and compares
-// directory listings to learn what. Anywhere else, and wherever inotify does
-// not work (some network file systems), polling does the same comparison on
-// a timer; Options.PollInterval selects it. Windows is one of the "anywhere
-// else": its native backend polls every 500 ms. There, file permissions are
-// only the read-only attribute, so a Chmod event is reported only when that
-// changes.
+// the BSDs it uses kqueue, and on Windows ReadDirectoryChangesW, to learn
+// that something changed, and compares directory listings to learn what.
+// Anywhere else, and wherever inotify does not work (some network file
+// systems), polling does the same comparison on a timer;
+// Options.PollInterval selects it.
 //
 //	w, err := fswatch.New(nil)
 //	if err != nil { ... }
@@ -131,10 +129,43 @@
 // The kqueue backend passes the full test suite on macOS 27 (arm64); on
 // the BSDs it compiles but has not been run.
 //
+// # Windows
+//
+// The Windows backend keeps one directory handle per watch with a
+// ReadDirectoryChangesW read pending, and rescans the listing that holds
+// each entry Windows names. So events have the meaning they have with
+// kqueue, renames are paired by file ID, and they arrive as soon as
+// Windows reports the change. One addition: a file reported modified whose listing did
+// not change still gives Write, because NTFS updates the size in a
+// directory entry only later while the writer keeps the file open. When
+// more changes come at once than the 64 KB notification buffer holds,
+// every listing of that handle is compared again, so nothing is lost
+// beyond what comparing always merges; ErrOverflow is not sent.
+//
+// An open directory handle stops anyone renaming or deleting the
+// directories above it: Explorer says the folder is in use. So an
+// AddRecursive root holds a single handle, on the root, and the
+// directories inside it can be renamed and deleted freely; a file given
+// to Add uses a handle on its directory (or the recursive root above it);
+// and each directory given to Add holds a handle of its own. The watched
+// directory itself can be deleted, which is reported and ends the watch;
+// when it is renamed, its removal is reported with the next change inside
+// it. Reading the identity of a new entry opens it for a moment, as
+// polling did, so a program that renames a directory just after creating
+// something below it may, rarely, find it in use and have to retry, as
+// it must with virus scanners and the search indexer.
+//
+// A directory on a file system that cannot notify (some network and
+// virtual drives) is polled every 500 ms instead. File permissions on
+// Windows are only the read-only attribute, so a Chmod event is reported
+// only when that changes.
+//
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"). The Windows backend (ReadDirectoryChangesW) is
+// new in 0.3 and untested on real machines; Options.PollInterval selects
+// polling, as before, if it misbehaves.
 //
 // Options.Debounce, Watcher.Ignore and Watcher.Suppress (added in 0.3) work on the
 // events of any backend, but have been run only on Linux, with inotify and

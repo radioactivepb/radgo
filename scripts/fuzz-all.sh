@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Runs every Fuzz target in the module for a fixed time each.
+# Runs every Fuzz target in the radgo module for a fixed time each.
 #
 #   scripts/fuzz-all.sh [-t 3m] [-o crashers-dir] [package pattern ...]
 #
-# Without patterns it covers ./... . Go fuzzes one target of one package at
+# Without patterns it covers ./... (radlib and radui); pass ./radlib/... or
+# ./radui/... for one tree. Go fuzzes one target of one package at
 # a time, so this lists the packages that have Fuzz functions, lists each
 # one's targets with `go test -list`, and runs each for -fuzztime.
 #

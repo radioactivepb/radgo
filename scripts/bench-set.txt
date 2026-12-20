@@ -1,0 +1,13 @@
+# package benchmark-regexp (see bench.sh). Paths are from the radgo root.
+# RadLib
+./radlib/compress/zstd .
+./radlib/compress/lz4 .
+./radlib/compress/snappy .
+./radlib/compress/lzma .
+./radlib/compress/bzip2 .
+./radlib/encoding/sqlite .
+./radlib/hash/xxhash .
+# RadUI
+./radui/widget BenchmarkCodeEditor
+./radui/widget BenchmarkRootPaint
+./radui/widget/syntax BenchmarkCodeEditorBigHighlight

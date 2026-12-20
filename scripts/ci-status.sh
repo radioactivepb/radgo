@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# One table of CI results for a commit: Linux from Forgejo (git.radon.win),
-# macOS and Windows from the GitHub push mirror (.github/workflows/ci-desktop.yml).
+# One table of CI results for a radgo commit: Linux from Forgejo
+# (git.radon.win, .forgejo/workflows/), macOS and Windows from the GitHub
+# push mirror (.github/workflows/ci-desktop.yml).
 #
-# Usage: scripts/ci-status.sh [-r radlib-go|radui-go] [commit]
-#   -r     repository (default: from the origin remote)
+# The GitHub mirror is paused since the move to radgo (Dec 2026). Without
+# RADON_GH_TOKEN the script shows Forgejo only and says the GitHub side was
+# not read.
+#
+# Usage: scripts/ci-status.sh [-r repo] [commit]
+#   -r     Forgejo repository under radon/ (default: from the origin remote,
+#          normally radgo)
 #   commit any revision this checkout knows (default: HEAD)
-# Needs: RADON_GIT_TOKEN (Forgejo, read), RADON_GH_TOKEN (GitHub fine-grained,
-# Actions+Contents read on the mirrors); RADON_GH_OWNER (GitHub owner of the
-# mirrors, default radioactivepb); curl, jq, awk.
+# Needs: RADON_GIT_TOKEN (Forgejo, read); optional RADON_GH_TOKEN (GitHub
+# fine-grained, Actions+Contents read on the mirror) and RADON_GH_OWNER
+# (GitHub owner of the mirror, default radioactivepb); curl, jq, awk.
 #
 # Prints one row per job, then the failed tests of each failed GitHub job
-# (the FAILED-TEST lines its summary step writes to the job log). Exit status: 0 all green, 1 something
-# failed, 2 something still running or missing.
+# (the FAILED-TEST lines its summary step writes to the job log). Exit
+# status: 0 all green, 1 something failed, 2 something still running or
+# missing.
 set -euo pipefail
 
 repo=$(basename "$(git remote get-url origin 2>/dev/null || git rev-parse --show-toplevel)" .git)
@@ -19,7 +26,8 @@ if [ "${1:-}" = -r ]; then repo=$2; shift 2; fi
 rev=${1:-HEAD}
 sha=$(git rev-parse --verify -q "$rev^{commit}" || echo "$rev")
 RADON_GH_OWNER=${RADON_GH_OWNER:-radioactivepb}
-: "${RADON_GIT_TOKEN:?set RADON_GIT_TOKEN}" "${RADON_GH_TOKEN:?set RADON_GH_TOKEN}"
+: "${RADON_GIT_TOKEN:?set RADON_GIT_TOKEN}"
+RADON_GH_TOKEN=${RADON_GH_TOKEN:-}
 
 fj() { curl -fsS -H "Authorization: token $RADON_GIT_TOKEN" "https://git.radon.win/api/v1/repos/radon/$repo/$1"; }
 gh_() { curl -fsSL -H "Authorization: Bearer $RADON_GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$RADON_GH_OWNER/$repo/$1"; }
@@ -41,7 +49,10 @@ while read -r run; do
 done < "$tmp/fj-runs"
 
 # GitHub: runs of this commit, newest first; keep the newest per workflow.
-if gh_ "actions/runs?head_sha=$sha&per_page=100" > "$tmp/gh-list"; then
+if [ -z "$RADON_GH_TOKEN" ]; then
+	echo "GitHub not read: RADON_GH_TOKEN is not set (the mirror is paused)" >&2
+	: > "$tmp/gh-runs"
+elif gh_ "actions/runs?head_sha=$sha&per_page=100" > "$tmp/gh-list"; then
 	jq -c '[.workflow_runs[]] | sort_by(.run_number) | reverse | unique_by(.name)[]' "$tmp/gh-list" > "$tmp/gh-runs"
 else
 	rows+=("github	(mirror $RADON_GH_OWNER/$repo not reachable: token or repository missing)	missing	-")

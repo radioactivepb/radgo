@@ -320,6 +320,7 @@ func (fl *file) open(off, n int64) (io.ReadCloser, context.CancelFunc, error) {
 		rc, err = fl.fs.c.GetRange(ctx, fl.ref, off, n, fl.etag)
 		if errors.Is(err, ErrNoRange) {
 			rc, err = fl.getWhole(ctx)
+			stop() // headers are in; dropping the prefix is body time
 			if err == nil {
 				if _, err = io.CopyN(io.Discard, rc, off); err != nil {
 					rc.Close()
@@ -398,6 +399,9 @@ func (fl *file) Read(p []byte) (int, error) {
 	n, err := fl.body.Read(p)
 	fl.off += int64(n)
 	fl.bodyOff += int64(n)
+	if err == io.EOF && fl.size >= 0 && fl.off < fl.size {
+		err = io.ErrUnexpectedEOF // cut off before the size seen at Open
+	}
 	if err != nil && err != io.EOF {
 		return n, fl.fs.pathErr("read", fl.name, err)
 	}
@@ -456,7 +460,12 @@ func (fl *file) ReadAt(p []byte, off int64) (int, error) {
 	defer cancel()
 	defer rc.Close()
 	n, err := io.ReadFull(rc, p)
-	if err == io.ErrUnexpectedEOF || (err == io.EOF && n == 0) {
+	if err == io.ErrUnexpectedEOF || err == io.EOF {
+		if fl.size >= 0 && off+int64(n) < fl.size {
+			// The body ended before the size seen at Open: a cut-off
+			// transfer, not the end of the file.
+			return n, fl.fs.pathErr("read", fl.name, io.ErrUnexpectedEOF)
+		}
 		return n, io.EOF
 	}
 	if err != nil {

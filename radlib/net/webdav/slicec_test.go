@@ -367,3 +367,28 @@ func TestFSTimeout(t *testing.T) {
 		t.Errorf("timeout: %v after %v", err, time.Since(start))
 	}
 }
+
+func TestFSShortBody(t *testing.T) {
+	c := newTest(t, "https://dav.example.com/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PROPFIND" {
+			multistatus207(`<D:multistatus xmlns:D="DAV:"><D:response><D:href>/f</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>100</D:getcontentlength><D:getetag>"1"</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`)(w, r)
+			return
+		}
+		if r.Header.Get("Range") != "" {
+			w.Header().Set("Content-Range", "bytes 0-49/100")
+			w.WriteHeader(206)
+		}
+		io.WriteString(w, "only ten b")
+	}, nil, nil)
+	f, err := c.FS("").Open("f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if n, err := f.(io.ReaderAt).ReadAt(make([]byte, 50), 0); n != 10 || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("ReadAt %d %v", n, err)
+	}
+	if b, err := io.ReadAll(f); len(b) != 10 || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("Read %d %v", len(b), err)
+	}
+}

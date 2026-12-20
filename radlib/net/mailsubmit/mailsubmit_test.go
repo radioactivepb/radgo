@@ -790,3 +790,16 @@ func TestCancelDuringRSET(t *testing.T) {
 	}
 	errIs(t, c.Noop(ctx), context.DeadlineExceeded)
 }
+
+func TestReplyControlCharacters(t *testing.T) {
+	addr := serve(t, func(s *sconn) {
+		s.raw("554 \x1b]0;pwned\x07\x1b[2J bye\u0085\r\n")
+		s.eof()
+	})
+	var log logger
+	_, err := Dial(ctxT(t), addr, &Options{TLS: NoTLS, OnReply: log.hook("")})
+	var re *ReplyError
+	if !errors.As(err, &re) || strings.ContainsAny(err.Error(), "\x1b\x07\u0085") || strings.ContainsAny(log.String(), "\x1b\x07") {
+		t.Fatalf("Dial: %q, log %q", err, log.String())
+	}
+}

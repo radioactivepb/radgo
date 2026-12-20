@@ -381,6 +381,9 @@ func (m *Message) header(c *checked) (string, error) {
 		}
 		f := newField("Subject")
 		f.unstructured(m.Subject, true)
+		if f.tooBig {
+			return "", fmt.Errorf("%w: Subject: line over %d characters", ErrInvalidHeader, maxLine)
+		}
 		b.WriteString(f.String())
 	}
 	extra, err := extraFields(m.Header, func(k string) bool {

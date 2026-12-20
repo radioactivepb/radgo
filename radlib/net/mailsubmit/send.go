@@ -119,11 +119,18 @@ func envelopeAddr(a string, utf8ok, allowEmpty bool) (string, error) {
 		}
 	}
 	if utf8ok {
-		// Keep the domain's Unicode form, but check it is one.
+		// Keep the domain's Unicode form, in its canonical form (UTS #46
+		// maps fullwidth letters and dots and drops ignored characters),
+		// so the server gets the domain that was checked.
 		if !isASCII(domain) {
-			if _, err := idna.Lookup.ToASCII(domain); err != nil {
+			d, err := idna.Lookup.ToASCII(domain)
+			if err == nil {
+				d, err = idna.Lookup.ToUnicode(d)
+			}
+			if err != nil {
 				return "", fmt.Errorf("%w: address %q: %v", ErrInvalidArg, a, err)
 			}
+			return local + "@" + d, nil
 		}
 		return a, nil
 	}

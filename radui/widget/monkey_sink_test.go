@@ -264,7 +264,7 @@ func sinkRun(t *testing.T, seed int64, steps int) (failure string) {
 }
 
 // TestMonkeySink sends random events to a window holding about 30
-// widgets at once. Nothing may panic. From the 2.0 bug hunt (#180).
+// widgets at once. Nothing may panic. From the 0.2.0 bug hunt (#180).
 // RADUI_MONKEY_FIRST sets the first seed.
 func TestMonkeySink(t *testing.T) {
 	seeds := monkeySeeds(6, 2)

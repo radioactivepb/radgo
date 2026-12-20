@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Regression tests for the 2.0 confirming review, pass 4 (#385, #393).
+// Regression tests for the 0.2.0 confirming review, pass 4 (#385, #393).
 
 // #393: number-rows-repeated and number-columns-repeated near MaxInt
 // wrapped the pending counts negative, and the MaxCells budget grew to

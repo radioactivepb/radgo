@@ -3,7 +3,7 @@ package widget
 import "testing"
 
 // #334: Replace (replaceKeep) must not change ReadOnly while it runs
-// OnChange (2.0 has no ReadOnly getter: the test reads ed.readOnly).
+// OnChange (0.2.x has no ReadOnly getter: the test reads ed.readOnly).
 func TestReplaceKeepReadOnlyDuringOnChange(t *testing.T) {
 	f := NewTextField("")
 	f.SetReadOnly(true)

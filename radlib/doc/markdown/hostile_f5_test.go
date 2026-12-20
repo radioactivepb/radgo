@@ -7,7 +7,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
-// Regression tests for the 2.0 confirming review, pass 5 (#415, #416,
+// Regression tests for the 0.2.0 confirming review, pass 5 (#415, #416,
 // #417). Each was quadratic or worse with GFM defaults or Smart.
 
 func f5Linear(t *testing.T, opt *Options, f func(n int) string) {

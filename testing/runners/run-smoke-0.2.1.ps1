@@ -1,8 +1,8 @@
 <#
- run-smoke-2.0.1.ps1 - v2.0.1 smoke tests as a factory acceptance test (Windows 11 x86_64 or arm64, PowerShell 5.1+).
- Source of truth: ..\v2.0.1-smoke-tests.md. The instructions for you are read from that file.
+ run-smoke-0.2.1.ps1 - v0.2.1 smoke tests as a factory acceptance test (Windows 11 x86_64 or arm64, PowerShell 5.1+).
+ Source of truth: ..\v0.2.1-smoke-tests.md. The instructions for you are read from that file.
 
- Run:  powershell -NoProfile -ExecutionPolicy Bypass -File .\run-smoke-2.0.1.ps1 [-AutoOnly | -ManualOnly] [-Only W2,W7] [-WithOptional]
+ Run:  powershell -NoProfile -ExecutionPolicy Bypass -File .\run-smoke-0.2.1.ps1 [-AutoOnly | -ManualOnly] [-Only W2,W7] [-WithOptional]
    -AutoOnly      run only the automatic items (no questions; you can walk away)
    -ManualOnly    run only the items that need your eyes or hands
    -Only IDS      comma list of item IDs (W1..W10, W7B, W7C, WP1..WP3, WD1, WD2, WN1,
@@ -17,7 +17,7 @@
 
  Dev options (testing the script itself): $env:RADTEST_SRC (clone from this local radgo
  repo), $env:RADTEST_REF (branch, tag or commit instead of main),
- $env:RADTEST_DIR (work dir instead of $HOME\Downloads\radtest-2.0.1), $env:RADTEST_GOTOOLCHAIN.
+ $env:RADTEST_DIR (work dir instead of $HOME\Downloads\radtest-0.2.1), $env:RADTEST_GOTOOLCHAIN.
  This file is ASCII only (PowerShell 5.1 reads it in the ANSI code page).
 #>
 param(
@@ -39,7 +39,7 @@ if ($AutoOnly -and $ManualOnly) { Write-Host "-AutoOnly and -ManualOnly cannot b
 $RadgoRef = if ($env:RADTEST_REF) { $env:RADTEST_REF } else { "main" }
 $RadgoUrl = if ($env:RADTEST_SRC) { $env:RADTEST_SRC } else { "https://git.radon.win/radon/radgo.git" }
 
-$Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "Downloads\radtest-2.0.1" }
+$Base   = if ($env:RADTEST_DIR) { $env:RADTEST_DIR } else { Join-Path $HOME "Downloads\radtest-0.2.1" }
 $LogDir = Join-Path $Base "logs"
 $Bin    = Join-Path $Base "bin"
 $Repo   = Join-Path $Base "radgo"
@@ -47,8 +47,8 @@ $Lib    = Join-Path $Repo "radlib"
 $UI     = Join-Path $Repo "radui"
 $TmpDir = Join-Path $Base "tmp"
 $Kit    = Join-Path $TmpDir "kit"
-$KitMd  = Join-Path $Kit "v2.0.1-smoke-tests.md"
-$HelperDir = "zz_radtest201"
+$KitMd  = Join-Path $Kit "v0.2.1-smoke-tests.md"
+$HelperDir = "zz_radtest021"
 $TestDirs = @("t", "notes", "home", "x.png")
 $OnlyList = @()
 if ($Only) { $OnlyList = @($Only.ToUpper().Replace(" ", "").Split(",") | Where-Object { $_ }) }
@@ -286,7 +286,7 @@ function Run-Item([string]$id) {
     }
 }
 
-# Item text from v2.0.1-smoke-tests.md: "- **ID.**" up to the next item or heading.
+# Item text from v0.2.1-smoke-tests.md: "- **ID.**" up to the next item or heading.
 function Item-Text([string]$id) {
     $all = [System.IO.File]::ReadAllLines($KitMd, [System.Text.Encoding]::UTF8)
     $out = New-Object System.Collections.ArrayList
@@ -336,18 +336,18 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 # Copy the kit (this script's ..\: the item texts and the helpers) before the
 # checkout moves: this script may live in the radgo checkout itself.
 $KitSrc = Split-Path -Parent $PSScriptRoot
-if (-not (Test-Path (Join-Path $KitSrc "v2.0.1-smoke-tests.md")) -or -not (Test-Path (Join-Path (Join-Path $KitSrc "helpers") "qa2sys"))) {
-    Write-Host "ERROR: cannot find v2.0.1-smoke-tests.md and helpers\ in $KitSrc."
-    Write-Host "Run the script from its place in a radgo checkout: radgo\testing\runners\run-smoke-2.0.1.ps1"
+if (-not (Test-Path (Join-Path $KitSrc "v0.2.1-smoke-tests.md")) -or -not (Test-Path (Join-Path (Join-Path $KitSrc "helpers") "qa2sys"))) {
+    Write-Host "ERROR: cannot find v0.2.1-smoke-tests.md and helpers\ in $KitSrc."
+    Write-Host "Run the script from its place in a radgo checkout: radgo\testing\runners\run-smoke-0.2.1.ps1"
     exit 1
 }
 foreach ($d in @($LogDir, $Bin, $TmpDir)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 Remove-Item -Recurse -Force -LiteralPath $Kit -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Kit | Out-Null
-Copy-Item -LiteralPath (Join-Path $KitSrc "v2.0.1-smoke-tests.md") -Destination $Kit
+Copy-Item -LiteralPath (Join-Path $KitSrc "v0.2.1-smoke-tests.md") -Destination $Kit
 Copy-Item -LiteralPath (Join-Path $KitSrc "helpers") -Destination $Kit -Recurse
 
-Write-Host "== v2.0.1 smoke test (windows $WinArch) =="
+Write-Host "== v0.2.1 smoke test (windows $WinArch) =="
 Write-Host "Windows architecture: $WinArch  (PowerShell process: $env:PROCESSOR_ARCHITECTURE)"
 if ($WinArch -ne "amd64" -and $WinArch -ne "arm64") { Write-Host "Note: this list is for Windows 11 x86_64 or arm64; this machine says $WinArch." }
 Write-Host "Work dir: $Base"
@@ -843,7 +843,7 @@ function Item-W3 {
     Get-PSDrive -PSProvider FileSystem | ForEach-Object { Write-Host ("  {0}:  {1}" -f $_.Name, $_.Description) }
     $l = (Read-Host "Letter of the stick, or s to skip").Trim().TrimEnd(":")
     if (-not $l -or $l -eq "s") { Record $id "SKIP" "skipped (no stick)" $script:CurLog; return }
-    $f = "${l}:\radtest-2.0.1-trash-test.txt"
+    $f = "${l}:\radtest-0.2.1-trash-test.txt"
     try { [System.IO.File]::WriteAllText($f, "radtest`n") } catch { Record $id "FAIL" "cannot write $f" $script:CurLog; return }
     RunLimit 120 $Base (Join-Path $Bin "qa2sys.exe") @("trash", $f)
     if (Has '^trashed:') {
@@ -1127,7 +1127,7 @@ function Write-Report {
     $mode = $(if ($script:AutoOnlyEff) { 'auto-only' } elseif ($ManualOnly) { 'manual-only' } else { 'full' })
     if ($WithOptional) { $mode += ", with optional items" }
     $out = New-Object System.Collections.ArrayList
-    [void]$out.Add("# v2.0.1 smoke test report (windows $WinArch)")
+    [void]$out.Add("# v0.2.1 smoke test report (windows $WinArch)")
     [void]$out.Add("")
     [void]$out.Add("- Run started: $StartTs (finished $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))")
     [void]$out.Add("- Mode: $mode$(if ($Only) { ', only ' + $Only })")

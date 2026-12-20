@@ -226,7 +226,7 @@ func monkeySeeds(def, short int) int {
 // TestMonkeyEditors sends random key, text, IME, pointer, accessibility,
 // resize and paint events to each text editor widget. Nothing may panic,
 // the selection stays inside the text, and valid input keeps the text
-// valid UTF-8. From the 2.0 bug hunt (#179, #180).
+// valid UTF-8. From the 0.2.0 bug hunt (#179, #180).
 func TestMonkeyEditors(t *testing.T) {
 	seeds := monkeySeeds(12, 3)
 	kinds := map[string]func() monkeyEd{

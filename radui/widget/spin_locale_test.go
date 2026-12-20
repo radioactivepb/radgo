@@ -29,7 +29,7 @@ func TestSpinBoxLocaleFormat(t *testing.T) {
 	}
 }
 
-// The 2.0 smoke kit's qa2ui helper (W7C) shows 1234567.89 with two
+// The 0.2.0 smoke kit's qa2ui helper (W7C) shows 1234567.89 with two
 // decimals in ar-EG; Josh saw the last two digits as ٠٠. The helper set
 // Decimals after NewSpinBox without SetValue, so the value had already
 // been rounded to 1234568 (Decimals was 0). With SetValue the text ends

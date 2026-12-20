@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// v21Entry builds a catalog entry the way kv 2.1 writes one for a bucket
+// v21Entry builds a catalog entry the way kv 0.3 writes one for a bucket
 // that has used NextSequence (#499): the root page and then the sequence,
 // both little-endian uint64, 16 bytes in all.
 func v21Entry(root pgid, seq uint64) []byte {
@@ -35,9 +35,9 @@ func rawCatalog(t *testing.T, db *DB, name string) []byte {
 	return out
 }
 
-// TestIssue538SequenceCatalogEntry: a file written by kv 2.1, with buckets
+// TestIssue538SequenceCatalogEntry: a file written by kv 0.3, with buckets
 // whose catalog entry carries a sequence, opens, lists, checks and deletes
-// in 2.0.x, and a 2.0.x write keeps the sequence for 2.1.
+// in 0.2.x, and a 0.2.x write keeps the sequence for 0.3.
 func TestIssue538SequenceCatalogEntry(t *testing.T) {
 	db, path := tmpDB(t, nil)
 	must(t, db.Update(func(tx *Tx) error {
@@ -54,7 +54,7 @@ func TestIssue538SequenceCatalogEntry(t *testing.T) {
 		}
 		return nil
 	}))
-	// Rewrite two entries in the 2.1 form, as 2.1 would after NextSequence.
+	// Rewrite two entries in the 0.3 form, as 0.3 would after NextSequence.
 	must(t, db.Update(func(tx *Tx) error {
 		for n, seq := range map[string]uint64{"ids": 42, "gone": 7} {
 			root, _, _, err := tx.catalogGet(n)
@@ -96,7 +96,7 @@ func TestIssue538SequenceCatalogEntry(t *testing.T) {
 		return nil
 	}))
 
-	// A 2.0.x write to the bucket rewrites its entry and keeps the sequence;
+	// A 0.2.x write to the bucket rewrites its entry and keeps the sequence;
 	// DeleteBucket works on a 16-byte entry; an untouched 8-byte entry is
 	// still written in the 8-byte form.
 	must(t, db.Update(func(tx *Tx) error {
@@ -140,7 +140,7 @@ func TestIssue538SequenceCatalogEntry(t *testing.T) {
 		return nil
 	}))
 
-	// Recreating a deleted bucket starts with no sequence, as in 2.1.
+	// Recreating a deleted bucket starts with no sequence, as in 0.3.
 	must(t, db.Update(func(tx *Tx) error {
 		_, err := tx.CreateBucket("gone")
 		return err

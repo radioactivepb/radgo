@@ -21,7 +21,7 @@ func TestOpenSSL(t *testing.T) {
 	// prime256v1 is OpenSSL's own name for P-256 and the one every
 	// version and LibreSSL know; the NIST name "P-256" is refused by old
 	// ones ("parameter setting error ... invalid curve", seen with the
-	// openssl of Git for Windows in the 2.0 smoke run).
+	// openssl of Git for Windows in the 0.2.0 smoke run).
 	var genErr []byte
 	for _, curve := range []string{"prime256v1", "P-256"} {
 		out, err := exec.Command("openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:"+curve, "-out", plain).CombinedOutput()

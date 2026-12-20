@@ -49,7 +49,15 @@
 // (document and selection ranges, reading by character, word, line and
 // paragraph); focus, property, structure, selection, text and alert
 // events. Not served: scrolling, tables' row and column positions, and
-// text attributes. A password field's value is never read.
+// text attributes. A password field's value is never read. A menu,
+// dropdown list or tooltip that package widget shows in a native popup
+// window is served from that window, as a fragment root of its own whose
+// element is the menu or list: pointing at an open menu finds its items,
+// and its bounds follow the popup's monitor and scale. This is tested
+// against the package's fake UI Automation. A test with a real UI
+// Automation client (TestWinUIAPopupE2E, RADUI_E2E=1) and
+// NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, have not run
+// on Windows yet.
 //
 // # Opening and the context
 //

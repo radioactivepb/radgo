@@ -24,7 +24,7 @@ Open gives a bare pair; Start opens one and starts an exec.Cmd on it as a sessio
 Systems:
 
 - Linux: /dev/ptmx and /dev/pts (TIOCGPTN, TIOCSPTLCK). Tested.
-- macOS: /dev/ptmx (TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME), as posix\_openpt, grantpt, unlockpt and ptsname do. Builds; not yet run on a Mac.
+- macOS: /dev/ptmx (TIOCPTYGRANT, TIOCPTYUNLK, TIOCPTYGNAME), as posix\_openpt, grantpt, unlockpt and ptsname do. The tests passed on a Mac (macOS 27.3, Apple silicon) on Dec 18, 2026, after two fixes to test assumptions.
 - Windows 10 1809 and later: pseudo consoles (ConPTY), when built with Go 1.25 or later. Start, SetSize and Size work; Open and ForegroundPgrp return ErrUnsupported. See "Windows" below. Written to the Win32 documentation; builds and vets for 386, amd64 and arm64, but not yet run on Windows.
 - Older Windows, Windows built with Go 1.24, and every other system: every function returns ErrUnsupported.
 
@@ -38,7 +38,7 @@ The controller is one end of a private named pipe, which refuses remote clients 
 
 ### Status
 
-Experimental: contributed from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. macOS has not run on a real Mac. The Windows ConPTY backend is untested: it builds and passes vet for windows/386, amd64 and arm64, and has tests that run only on Windows, which have not been run.
+Experimental: contributed from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. macOS has run the tests once on a real Mac; Close unblocking a pending Read there is not verified. The Windows ConPTY backend has run only on the GitHub Windows runners, not on a Windows desktop, and has an open bug (radgo \#56).
 
 <details><summary>Example</summary>
 <p>

@@ -72,6 +72,8 @@ type core struct {
 	tmap      textMap // the text for find, for ver
 	sendsKeys bool    // the widget sends Primary+F to a program
 
+	afterWrite func() // called after output reached the screen
+
 	// onResize is called after the grid changes size.
 	onResize func(cols, rows int)
 }
@@ -400,6 +402,9 @@ func (c *core) wrote() {
 	c.sel.dropGone(c.scr.FirstLine())
 	c.base.Invalidate()
 	c.changed()
+	if c.afterWrite != nil {
+		c.afterWrite()
+	}
 }
 
 // changed tells the FindBar the text changed.

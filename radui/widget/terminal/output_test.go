@@ -133,9 +133,9 @@ func TestOutputWriterFlood(t *testing.T) {
 		default:
 		}
 		h.Frame()
-		o.mu.Lock()
-		p, q := o.pending, 0
-		o.mu.Unlock()
+		o.q.mu.Lock()
+		p, q := o.q.pending, 0
+		o.q.mu.Unlock()
 		for _, ch := range o.c.queue {
 			q += len(ch.b)
 		}

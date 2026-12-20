@@ -200,6 +200,8 @@ func TestUIAPopupFragments(t *testing.T) {
 	if got := r.children(root); !slices.Equal(got, []uint64{2, 20}) {
 		t.Errorf("window root's children %v after the popup window went, want [2 20]", got)
 	}
+	// Another window's list does not end window 1's record of it.
+	r.ad.setPopups(2, nil)
 	// A list made before the window went still names it: filtered.
 	r.ad.setPopups(1, popMenu)
 	r.ad.Update(1, popupTree())
@@ -254,6 +256,10 @@ func TestUIAPopupHook(t *testing.T) {
 	r.flush()
 	if v, hr := prop(root2, uiaNamePropertyID); hr != sOK || v != "App" {
 		t.Errorf("window 2's root answers %v %#x after window 1 named the handle as its popup", v, hr)
+	}
+	// The menu window 1 cannot serve there stays in window 1's root.
+	if got := r.children(r.root(0x1001)); !slices.Equal(got, []uint64{2, 20}) {
+		t.Errorf("window 1's root children %v, want [2 20]", got)
 	}
 }
 
@@ -326,5 +332,32 @@ func TestUIASnapPopups(t *testing.T) {
 	}
 	if s.sibling(2, 1) != 0 {
 		t.Error("the button has the menu as a sibling")
+	}
+}
+
+// TestUIASnapDropPopup: a popup that cannot be served gives its nodes to
+// the fragment its top hangs from.
+func TestUIASnapDropPopup(t *testing.T) {
+	s := newSnap(popupTree())
+	s.setPopups([]a11ypopup.Popup{{Node: 21, Native: 0x2002}, {Node: 20, Native: popHWND}})
+	if s.frag[21] != 0x2002 || s.frag[22] != popHWND {
+		t.Fatalf("frag %v", s.frag)
+	}
+	s.dropPopup(0x2002)
+	for id, want := range map[uint64]uintptr{20: popHWND, 21: popHWND, 22: popHWND} {
+		if got := s.frag[id]; got != want {
+			t.Errorf("after the inner popup: frag[%d] = %#x, want %#x", id, got, want)
+		}
+	}
+	if got := s.fragChildren(20); !slices.Equal(got, []uint64{21, 22}) {
+		t.Errorf("fragChildren(menu) = %v", got)
+	}
+	s.dropPopup(popHWND)
+	s.dropPopup(popHWND) // not there: nothing
+	if len(s.frag) != 0 || len(s.pops) != 0 {
+		t.Errorf("after both: frag %v, pops %v", s.frag, s.pops)
+	}
+	if got := s.fragChildren(1); !slices.Equal(got, []uint64{2, 20}) {
+		t.Errorf("fragChildren(root) = %v", got)
 	}
 }

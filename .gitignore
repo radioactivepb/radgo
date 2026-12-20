@@ -6,3 +6,5 @@
 # RadUI's build.go (run from radui/) writes these; see radui/build.go.
 /radui/dist/
 /radui/.build-cache/
+/radui/apps/notes/notes
+zz_appbuild_windows_*.syso

@@ -52,7 +52,11 @@ const (
 // reader calls Flush after a quiet gap (50 ms is usual).
 //
 // Mouse reports and focus events are dropped. A cursor position report
-// for row 1 reads as F3 with modifiers, as the bytes are the same.
+// for row 1 reads as F3 with modifiers, as the bytes are the same. An
+// OSC, DCS or APC longer than MaxInputSequence (such as a large OSC 52
+// clipboard reply) is dropped up to its BEL or ST, or up to the next
+// ESC, even across quiet gaps, so none of it is read as typing; keys
+// that send no ESC typed before its end are dropped with it.
 //
 // The zero value is ready to use. A Decoder is not safe for concurrent
 // use.
@@ -71,7 +75,7 @@ type Decoder struct {
 
 // Pending reports whether an incomplete sequence, character or paste is
 // buffered.
-func (d *Decoder) Pending() bool { return len(d.buf) > 0 || d.inPaste }
+func (d *Decoder) Pending() bool { return len(d.buf) > 0 || d.inPaste || d.discard || d.discardS }
 
 // Feed decodes p, calling emit for each complete input.
 func (d *Decoder) Feed(p []byte, emit func(Input)) {
@@ -97,8 +101,9 @@ func (d *Decoder) Flush(emit func(Input)) {
 	if d.inPaste {
 		return // d.buf may hold the start of the end marker
 	}
-	// A quiet gap ends a dropped over-long sequence.
-	d.discard, d.discardS = false, false
+	if d.discardS && len(d.buf) == 1 {
+		return // maybe the first half of the ST that ends a dropped reply
+	}
 	p := d.buf
 	d.buf = nil
 	for len(p) > 0 {
@@ -142,11 +147,7 @@ func (d *Decoder) step(p []byte, emit func(Input), final bool) int {
 				if i > 0 {
 					return i
 				}
-				if !final {
-					return 0
-				}
-				d.discardS = false // a quiet gap ends the dropped reply
-				return d.escape(p, emit, final)
+				return 0 // ST or another sequence: wait for the next byte
 			}
 		}
 		return len(p)

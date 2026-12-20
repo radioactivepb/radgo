@@ -74,6 +74,14 @@ func morePage(root *widget.Root, say func(string)) (widget.Widget, func(*widget.
 			say(fmt.Sprint("Prompt: ", s, " ", ok))
 		})
 	})
+	confirm := widget.NewButton("Confirm…", func() {
+		root.Confirm("Delete note?", "This cannot be undone.", "Delete", "", func(ok bool) {
+			say(fmt.Sprint("Confirm: ", ok))
+		})
+	})
+	// Dialogs in windows of their own (Root.DialogWindows): they can be
+	// moved off the window and be bigger than it.
+	inWindows := widget.NewSwitch("Dialogs in windows", func(on bool) { root.DialogWindows = on })
 	custom := widget.NewButton("Custom dialog…", nil)
 	custom.OnClick = func() {
 		size := widget.NewSlider(8, 32, 14, nil)
@@ -105,7 +113,8 @@ func morePage(root *widget.Root, say func(string)) (widget.Widget, func(*widget.
 		widget.Row(widget.Grow(tabs, 1), addTab).WithAlign(widget.AlignCenter),
 		widget.NewSeparator(),
 		widget.NewHeading("Popovers and dialogs"),
-		widget.Row(popBtn, prompt, custom),
+		widget.Row(popBtn, prompt, confirm, custom).WithAlign(widget.AlignCenter),
+		inWindows,
 		widget.NewSeparator(),
 		widget.NewHeading("Code"),
 		widget.WithSize(code, 0, 200),

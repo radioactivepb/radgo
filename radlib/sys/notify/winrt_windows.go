@@ -150,6 +150,7 @@ type missedEvent struct {
 	reason  CloseReason
 	forget  bool
 	timeout bool // the popup timed out (timedOut, not end)
+	expired bool // an end event that came after a timeout
 }
 
 // The add_ slots of the three events, in toastEntry.tokens order.
@@ -554,6 +555,12 @@ func (b *winrt) restore(old *toastEntry) {
 		old.forget = m.forget
 		report := !old.reported
 		b.mu.Unlock()
+		if report && m.expired {
+			// It timed out first, then ended (a click in Notification
+			// Center): the order end and timedOut would have reported.
+			b.emit(Event{ID: old.id, Closed: true, Reason: ClosedExpired})
+			report = false
+		}
 		if m.action != "" {
 			b.emit(Event{ID: old.id, Action: m.action})
 		}
@@ -580,8 +587,8 @@ func (b *winrt) restore(old *toastEntry) {
 // close with reason unless one was reported already.
 func (b *winrt) end(e *toastEntry, action string, reason CloseReason, forget bool) {
 	b.mu.Lock()
-	if e.replacing && e.missed == nil {
-		e.missed = &missedEvent{action: action, reason: reason, forget: forget}
+	if e.replacing && (e.missed == nil || e.missed.timeout) {
+		e.missed = &missedEvent{action: action, reason: reason, forget: forget, expired: e.missed != nil}
 	}
 	if e.done || b.closed {
 		b.mu.Unlock()

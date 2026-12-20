@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -95,6 +96,29 @@ func TestBarChartSetValue(t *testing.T) {
 			f()
 		}()
 	}
+	// A Fixed range without 0 is widened to include it.
+	b.SetValueAxis(Axis{Fixed: true, Min: 5, Max: 30})
+	h.Frame()
+	if b.fr.side.lo != 0 || b.fr.side.hi != 30 {
+		t.Errorf("fixed range %v to %v", b.fr.side.lo, b.fr.side.hi)
+	}
+	// A bar past a fixed top is not hovered over the legend.
+	b.SetValueAxis(Axis{Fixed: true, Min: 0, Max: 5})
+	h.Frame()
+	r := b.rects[0][1] // 19, far above 5
+	if s, c := b.barAt(gfx.Point{X: r.X + r.W/2, Y: b.fr.plot.Y - 10}); s >= 0 {
+		t.Errorf("bar %d %d hovered above the plot", s, c)
+	}
+	b.SetValueAxis(Axis{})
+	// Data changed before a paint: hit tests and keys use the new data.
+	pr := b.fr.plot
+	b.Focus()
+	b.SetData([]string{"a"}, BarSeries{Name: "one", Values: []float64{1}})
+	h.Move(pr.X+pr.W*0.9, pr.Y+pr.H*0.9)
+	b.SetData([]string{"a", "b"}, BarSeries{Name: "one", Values: []float64{1, 2}})
+	h.Press(window.KeyEnd, 0)
+	h.Frame()
+	b.SetData(week, BarSeries{Name: "Sales", Values: []float64{12, 19, 3, 5, 2, 3, 9}})
 	// SetData copies.
 	vals := []float64{1, 2}
 	b.SetData([]string{"a", "b"}, BarSeries{Name: "x", Values: vals})

@@ -88,6 +88,7 @@ func (b *BarChart) SetData(categories []string, series ...BarSeries) {
 		s.Values = append([]float64(nil), s.Values...)
 		b.series[i] = s
 	}
+	b.rects = nil // laid out again before the next hit test
 	b.clearHover()
 	b.Invalidate()
 }
@@ -123,11 +124,16 @@ func (b *BarChart) value(s, c int) float64 {
 }
 
 // SetStacked says whether to stack each category's bars into one.
-func (b *BarChart) SetStacked(on bool) { b.stacked = on; b.Invalidate() }
+func (b *BarChart) SetStacked(on bool) { b.stacked = on; b.rects = nil; b.clearHover(); b.Invalidate() }
 
 // SetHorizontal says whether bars run sideways, with the categories
 // down the side.
-func (b *BarChart) SetHorizontal(on bool) { b.horizontal = on; b.clearHover(); b.Invalidate() }
+func (b *BarChart) SetHorizontal(on bool) {
+	b.horizontal = on
+	b.rects = nil
+	b.clearHover()
+	b.Invalidate()
+}
 
 // SetValueAxis sets the value axis. a is copied; its Time field is
 // ignored, and its range always includes 0.
@@ -212,7 +218,11 @@ func (b *BarChart) layout() {
 		items = append(items, legendItem{s.Name, b.color(i, pal, th.TextMuted)})
 	}
 	lo, hi := b.valueRange()
-	values := axisSpec{axis: &b.valueAxis, lo: lo, hi: hi, round: true}
+	va := b.valueAxis
+	if va.Fixed { // the range always includes 0
+		va.Min, va.Max = min(va.Min, 0), max(va.Max, 0)
+	}
+	values := axisSpec{axis: &va, lo: lo, hi: hi, round: true}
 	cats := axisSpec{cats: b.cats}
 	if b.cats == nil {
 		cats.cats = []string{}
@@ -317,12 +327,14 @@ func (b *BarChart) Paint(p *widget.Painter) {
 		}
 	}
 	p.Restore()
-	// The zero line over the bars.
+	// The zero line over the bars, inside the plot.
 	if b.horizontal {
-		x, w := hairline(f.xAt(0), p.Scale)
-		p.Line(x, f.plot.Y, x, f.plot.Y+f.plot.H, w, th.BorderStrong)
-	} else {
-		y, w := hairline(f.yAt(0), p.Scale)
+		if x0 := f.xAt(0); x0 >= f.plot.X && x0 <= f.plot.X+f.plot.W {
+			x, w := hairline(x0, p.Scale)
+			p.Line(x, f.plot.Y, x, f.plot.Y+f.plot.H, w, th.BorderStrong)
+		}
+	} else if y0 := f.yAt(0); y0 >= f.plot.Y && y0 <= f.plot.Y+f.plot.H {
+		y, w := hairline(y0, p.Scale)
 		p.Line(f.plot.X, y, f.plot.X+f.plot.W, y, w, th.BorderStrong)
 	}
 	f.paintFront(p)
@@ -368,8 +380,26 @@ func (b *BarChart) Event(e widget.Event) bool {
 	return false
 }
 
-// barAt returns the bar under pos, or -1, -1.
+// ready lays the chart out if the data changed since the last paint,
+// so hit tests and keys see bars that match the data. It reports false
+// when the chart cannot be laid out (no Root yet).
+func (b *BarChart) ready() bool {
+	if b.rects == nil {
+		if b.Root() == nil || b.Theme() == nil {
+			return false
+		}
+		b.layout()
+	}
+	return len(b.rects) == len(b.series)
+}
+
+// barAt returns the bar under pos, or -1, -1. Only the plot counts:
+// bars are clipped to it.
 func (b *BarChart) barAt(pos gfx.Point) (int, int) {
+	pr := b.fr.plot
+	if !b.ready() || pos.X < pr.X-1 || pos.X > pr.X+pr.W+1 || pos.Y < pr.Y-1 || pos.Y > pr.Y+pr.H+1 {
+		return -1, -1
+	}
 	for s := len(b.rects) - 1; s >= 0; s-- {
 		for c, r := range b.rects[s] {
 			if math.IsNaN(b.value(s, c)) {
@@ -447,7 +477,7 @@ func (b *BarChart) bars() [][2]int {
 
 // key steps the keyboard cursor through the bars.
 func (b *BarChart) key(k window.Key, mods window.Mods) bool {
-	if mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0 || len(b.rects) != len(b.series) {
+	if mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0 || !b.ready() {
 		return false
 	}
 	next, prev := window.KeyRight, window.KeyLeft

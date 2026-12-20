@@ -670,7 +670,9 @@ func (b *rdcw) failLocked(h *dirHandle, bt *batch) *batch {
 func (b *rdcw) failDeleted(bt *batch) *batch {
 	// The queries can be slow on a network share: make them on
 	// duplicates of the handles, without b.mu, so a handle closed
-	// meanwhile is never used.
+	// meanwhile is never used. A duplicate keeps its directory open for
+	// the length of one query, which can hold up that directory's delete
+	// by as long; accepted.
 	type cand struct {
 		root string
 		h    *dirHandle

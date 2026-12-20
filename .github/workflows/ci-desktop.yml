@@ -36,6 +36,9 @@ on:
       - LICENSE
       - "LICENSES/**"
       - NOTICE
+      - "archive/**"
+      - "release/**.md"
+      - "team/**.md"
       - "radlib/*.md"
       - "radlib/release/**.md"
       - "radlib/team/**.md"

@@ -29,6 +29,8 @@ on:
       - "*.md"
       - LICENSE
       - ".github/**"
+      - "archive/**"
+      - "release/**.md"
       - "radlib/*.md"
       - "radlib/release/**.md"
       - radlib/LICENSE

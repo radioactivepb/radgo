@@ -58,7 +58,9 @@ on:
   # SOURCES, PICKUP and *_SKETCH patterns match under testdata too, so do
   # not give a golden or test file one of those names. "*" does not cross
   # "/": "radlib/*.md" is only the top of radlib/. .github/ holds only the
-  # paused GitHub mirror workflow, which Forgejo never runs.
+  # paused GitHub mirror workflow, which Forgejo never runs. archive/ at
+  # the root (not radlib/archive, a Go package) holds old reviews, notes
+  # and logs that nothing builds or reads.
   push:
     branches: [main, "v0.*", "cutover/**"]
     paths-ignore:
@@ -67,6 +69,9 @@ on:
       - "LICENSES/**"
       - NOTICE
       - ".github/**"
+      - "archive/**"
+      - "release/**.md"
+      - "team/**.md"
       - "radlib/*.md"
       - "radlib/release/**.md"
       - "radlib/team/**.md"
@@ -95,6 +100,9 @@ on:
       - "LICENSES/**"
       - NOTICE
       - ".github/**"
+      - "archive/**"
+      - "release/**.md"
+      - "team/**.md"
       - "radlib/*.md"
       - "radlib/release/**.md"
       - "radlib/team/**.md"

@@ -172,3 +172,79 @@ func TestSparklineFlatLarge(t *testing.T) {
 		}
 	}
 }
+
+// Updates after series changes keep a closed tooltip closed, call
+// OnHover only for a new hover, and do not loop when OnHover changes a
+// series.
+func TestLineChartRehoverQuiet(t *testing.T) {
+	s := NewSeries("S", nil)
+	for i := range 11 {
+		s.Append(float64(i), float64(i))
+	}
+	c := NewLineChart(s)
+	calls := 0
+	c.OnHover = func(*Hover) { calls++ }
+	h := harness(t, c, 400, 240, widget.Light, 1)
+	h.Find(a11y.RoleImage, "").Focus()
+	h.Press(window.KeyHome, 0)
+	n := calls
+	s.Append(11, 11) // no Span: x = 0 stays, same values
+	h.Frame()
+	if calls != n {
+		t.Errorf("OnHover called %d times for an unchanged hover", calls-n)
+	}
+	// The Root closes the tip on a key the chart does not use.
+	h.Press(window.KeyA, 0)
+	if c.tip.Root() != nil {
+		t.Fatal("tooltip still up after a key")
+	}
+	s.Append(12, 12)
+	h.Frame()
+	if c.tip.Root() != nil {
+		t.Error("closed tooltip came back on a series change")
+	}
+
+	// OnHover that changes a shown series: no update loop.
+	m := NewSeries("Marks", nil)
+	c.Add(m)
+	h.Frame()
+	c.OnHover = func(hv *Hover) {
+		calls++
+		if hv != nil {
+			m.Append(float64(calls), hv.X)
+		}
+	}
+	h.Press(window.KeyEnd, 0)
+	n = calls
+	s.Append(13, 13)
+	for range 10 {
+		h.Frame()
+	}
+	if calls-n > 2 {
+		t.Errorf("OnHover called %d times after one append", calls-n)
+	}
+}
+
+// A chart that leaves its tree with a hover and comes back has none.
+func TestLineChartHoverAfterReattach(t *testing.T) {
+	s := wave("S", 20, 0, 10)
+	c := NewLineChart(s)
+	var last *Hover
+	c.OnHover = func(hv *Hover) { last = hv }
+	box := widget.Column(c)
+	h := harness(t, box, 400, 240, widget.Light, 1)
+	h.Find(a11y.RoleImage, "").Focus()
+	h.Press(window.KeyHome, 0)
+	if last == nil {
+		t.Fatal("no hover")
+	}
+	box.SetChildren()
+	h.Frame()
+	box.SetChildren(c)
+	h.Frame()
+	s.Append(20, 1)
+	h.Frame()
+	if c.hover != nil || last != nil || c.tip.Root() != nil {
+		t.Errorf("hover %+v, OnHover %+v, tip shown %v after re-adding", c.hover, last, c.tip.Root() != nil)
+	}
+}

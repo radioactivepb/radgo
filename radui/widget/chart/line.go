@@ -207,6 +207,7 @@ func (c *LineChart) changed() {
 // Attached starts watching the series, so the chart repaints when they
 // change (widget.Attacher).
 func (c *LineChart) Attached() {
+	c.dropHover() // from before the chart left its last tree
 	c.unwatch()
 	c.cancels = make([]func(), 0, len(c.series))
 	for _, s := range c.series {
@@ -222,6 +223,7 @@ func (c *LineChart) watch(s *Series) func() {
 		r := c.Root()
 		if r == nil {
 			c.unwatch()
+			c.dropHover()
 			return
 		}
 		c.Invalidate()
@@ -233,28 +235,47 @@ func (c *LineChart) watch(s *Series) func() {
 }
 
 // rehover updates the hover after the series changed: the point under
-// the pointer, or the same x for a keyboard step while it is still
-// shown. A keyboard step whose x scrolled out of view is cleared.
+// the pointer, or the same x for a keyboard step while that x is still
+// shown. A keyboard step whose x scrolled out of view is cleared. The
+// tooltip is updated only while it is up, and OnHover is called only
+// when the hover changed. Series changes made meanwhile (by OnHover)
+// post no new update.
 func (c *LineChart) rehover() {
-	c.refresh = false
+	defer func() { c.refresh = false }()
 	h := c.hover
-	if h == nil || c.Root() == nil {
+	if h == nil {
+		return
+	}
+	if c.Root() == nil {
+		c.dropHover()
 		return
 	}
 	c.layout()
+	x := h.X
 	if !h.Keyboard {
-		if x, ok := c.nearestX(c.ptr); ok {
-			c.show(x, false, false)
-		} else {
+		var ok bool
+		if x, ok = c.nearestX(c.ptr); !ok {
 			c.clearHover()
+			return
 		}
-		return
-	}
-	if h.X < c.xs[0] || h.X > c.xs[1] {
+	} else if x < c.xs[0] || x > c.xs[1] {
 		c.clearHover()
 		return
 	}
-	c.show(h.X, true, false)
+	c.update(x, h.Keyboard, false, true)
+}
+
+// dropHover forgets the hover of a chart that has no Root (it left its
+// tree without a PointerLeave or a focus change), and tells OnHover.
+func (c *LineChart) dropHover() {
+	if c.hover == nil {
+		return
+	}
+	c.hover = nil
+	c.Invalidate()
+	if c.OnHover != nil {
+		c.OnHover(nil)
+	}
 }
 
 func (c *LineChart) unwatch() {
@@ -484,13 +505,16 @@ func (c *LineChart) hoverAt(x float64, keyboard bool) {
 	if h := c.hover; h != nil && h.X == x && !h.Keyboard && !keyboard && (c.noTip || tipShown(c)) {
 		return
 	}
-	c.show(x, keyboard, keyboard)
+	c.update(x, keyboard, keyboard, false)
 }
 
-// show hovers x: the crosshair, the tooltip and OnHover, and when
-// speak is set the spoken text.
-func (c *LineChart) show(x float64, keyboard, speak bool) {
+// update hovers x: the crosshair, the tooltip and OnHover, and when
+// speak is set the spoken text. again marks an update after a series
+// change: the tooltip is moved only while it is up, and OnHover is
+// called only when the points differ.
+func (c *LineChart) update(x float64, keyboard, speak, again bool) {
 	f := &c.fr
+	prev := c.hover
 	h := &Hover{X: x, Keyboard: keyboard}
 	for _, s := range c.series {
 		i0, i1 := c.shown(s)
@@ -519,16 +543,30 @@ func (c *LineChart) show(x float64, keyboard, speak bool) {
 		}
 		at.Y = wr.Y + y
 	}
-	if !c.noTip {
+	if !c.noTip && (!again || tipShown(c)) {
 		c.tip.set(rows)
 		showTip(c, &c.tip, at)
 	}
 	if speak {
 		c.sp.announce(c, joinRows(rows))
 	}
-	if c.OnHover != nil {
+	if c.OnHover != nil && !(again && sameHover(prev, h)) {
 		c.OnHover(h)
 	}
+}
+
+// sameHover reports whether a and b hover the same values.
+func sameHover(a, b *Hover) bool {
+	if a == nil || b == nil || a.X != b.X || a.Keyboard != b.Keyboard || len(a.Points) != len(b.Points) {
+		return false
+	}
+	for i, p := range a.Points {
+		q := b.Points[i]
+		if p.Series != q.Series || p.X != q.X || p.Y != q.Y && !(math.IsNaN(p.Y) && math.IsNaN(q.Y)) {
+			return false
+		}
+	}
+	return true
 }
 
 // clearHover removes the crosshair and tooltip and tells OnHover.

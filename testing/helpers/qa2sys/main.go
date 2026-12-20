@@ -1,7 +1,10 @@
 // Command qa2sys is the RadLib helper of the smoke kit
 // (testing/v0.2.1-smoke-tests.md; first written for the 0.2.0 kit, now in
 // testing/archive/): sys/trash, sys/notify, sys/tray and
-// sys/keyring on a real desktop, and a folder dialog on Windows.
+// sys/keyring on a real desktop, and a folder dialog on Windows. The 0.3
+// Windows backends added sys/fswatch, sys/autostart, sys/idle, sys/power,
+// sys/hotkey and sys/netmon (sys03.go), and the notify flags -app,
+// -backend, -image, -urgency, -stay and -unregister.
 //
 // The runners copy this folder into radlib/ of the radgo checkout under test,
 // build it into the work folder's bin and delete the copy at once. It uses
@@ -9,12 +12,21 @@
 // FAIL" or "RESULT NOTRUN" are read by the runners; the rest is for people.
 //
 //	qa2sys trash PATH...
-//	qa2sys notify [-icon FILE] [-timeout D] [-wait D] [-title T]
+//	qa2sys notify [-icon FILE] [-timeout D] [-wait D] [-title T] [-app]
+//	              [-backend auto|winrt|balloon] [-image] [-urgency low|critical]
+//	              [-stay] [-unregister]
 //	qa2sys notify-loop [-n 12] [-every 5s]
 //	qa2sys tray [-wait D]
-//	qa2sys keyring
-//	qa2sys keyring-leftovers
+//	qa2sys keyring [-keep]
+//	qa2sys keyring-leftovers [-since UNIX] [-delete-old] [-delete]
 //	qa2sys folder            (Windows)
+//	qa2sys fswatch [-r] [-poll D] [-wait D] PATH...
+//	qa2sys autostart on|off|status|check
+//	qa2sys idle [-wait D] [THRESHOLD]
+//	qa2sys power [-wait D]
+//	qa2sys power inhibit idle|sleep [-reason TEXT] [-wait D]
+//	qa2sys hotkey [-wait D] KEYS
+//	qa2sys netmon [-wait D]
 package main
 
 import (
@@ -22,8 +34,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
 	"os"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -45,7 +60,8 @@ const (
 var extra = map[string]func(args []string){}
 
 func usage() {
-	fmt.Println("usage: qa2sys trash PATH... | notify [-icon FILE] [-timeout D] [-wait D] | notify-loop | tray [-wait D] | keyring | keyring-leftovers | folder")
+	fmt.Println("usage: qa2sys trash PATH... | notify [flags] | notify-loop | tray [-wait D] | keyring [-keep] | keyring-leftovers | folder |")
+	fmt.Println("       fswatch [-r] PATH... | autostart on|off|status|check | idle [THRESHOLD] | power [inhibit idle|sleep] | hotkey KEYS | netmon")
 	os.Exit(2)
 }
 
@@ -68,7 +84,7 @@ func main() {
 	case "tray":
 		doTray(args)
 	case "keyring":
-		doKeyring()
+		doKeyring(args)
 	case "keyring-leftovers":
 		doKeyringLeftovers(args)
 	default:
@@ -106,9 +122,51 @@ func doNotify(args []string) {
 	wait := fs.Duration("wait", 90*time.Second, "how long to wait for events (0: do not wait)")
 	title := fs.String("title", "qa2sys test", "title")
 	body := fs.String("body", "Click the Open button, the body, or dismiss me.", "body text")
+	app := fs.Bool("app", false, "set Options.DesktopEntry to "+appID+" (Windows: toasts)")
+	backend := fs.String("backend", "", "auto (implies -app), winrt (implies -app) or balloon; empty: as before 0.3")
+	withImage := fs.Bool("image", false, "attach a generated picture")
+	urgency := fs.String("urgency", "normal", "low, normal or critical")
+	stay := fs.Bool("stay", false, "keep waiting after a close event (clicks in Notification Center)")
+	unreg := fs.Bool("unregister", false, "remove the "+appID+" toast registration and exit")
 	fs.Parse(args)
+	if *unreg {
+		if err := notify.Unregister(appID); err != nil {
+			result("FAIL", "Unregister: %v", err)
+			os.Exit(1)
+		}
+		result("PASS", "unregistered %s", appID)
+		return
+	}
+	o := notify.Options{AppName: "qa2sys"}
+	switch *backend {
+	case "":
+	case "auto":
+		*app = true
+	case "winrt":
+		*app = true
+		o.Backend = notify.WinRT
+	case "balloon":
+		o.Backend = notify.Balloon
+	default:
+		fmt.Println("unknown backend", *backend)
+		os.Exit(2)
+	}
+	if *app {
+		o.DesktopEntry = appID
+	}
+	urg := notify.Normal
+	switch *urgency {
+	case "low":
+		urg = notify.Low
+	case "critical":
+		urg = notify.Critical
+	}
+	var img image.Image
+	if *withImage {
+		img = testPicture()
+	}
 	ctx := context.Background()
-	n, err := notify.New(ctx, &notify.Options{AppName: "qa2sys"})
+	n, err := notify.New(ctx, &o)
 	if err != nil {
 		fmt.Println("notify.New:", err)
 		if errors.Is(err, notify.ErrUnavailable) {
@@ -124,7 +182,9 @@ func doNotify(args []string) {
 		Title:   *title,
 		Body:    *body,
 		Icon:    *icon,
+		Image:   img,
 		Actions: []notify.Action{{ID: notify.DefaultAction}, {ID: "open", Label: "Open"}},
+		Urgency: urg,
 		Timeout: *timeout,
 	})
 	if err != nil {
@@ -147,8 +207,8 @@ func doNotify(args []string) {
 				result("PASS", "sent; event channel closed")
 				return
 			}
-			fmt.Printf("event: %+v\n", ev)
-			if ev.Closed {
+			fmt.Printf("%s event: %+v\n", time.Now().Format("15:04:05"), ev)
+			if ev.Closed && !*stay {
 				result("PASS", "sent; closed with reason %d", ev.Reason)
 				return
 			}
@@ -253,7 +313,34 @@ func doTray(args []string) {
 	}
 }
 
-func doKeyring() {
+// testPicture is a 128×128 picture for notify -image: four coloured
+// squares.
+func testPicture() image.Image {
+	img := image.NewNRGBA(image.Rect(0, 0, 128, 128))
+	cols := []color.NRGBA{{0xd0, 0x30, 0x30, 0xff}, {0x30, 0xa0, 0x30, 0xff}, {0x30, 0x50, 0xd0, 0xff}, {0xe0, 0xc0, 0x20, 0xff}}
+	for y := 0; y < 128; y++ {
+		for x := 0; x < 128; x++ {
+			img.SetNRGBA(x, y, cols[x/64+2*(y/64)])
+		}
+	}
+	return img
+}
+
+// keyringBackend names the keyring the system uses, for the smoke list.
+func keyringBackend() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "wincred"
+	case "darwin":
+		return "keychain"
+	}
+	return "secret-service"
+}
+
+func doKeyring(args []string) {
+	fs := flag.NewFlagSet("keyring", flag.ExitOnError)
+	keep := fs.Bool("keep", false, "leave the item in place (remove it with keyring-leftovers -delete)")
+	fs.Parse(args)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	kr, err := keyring.Open(ctx, nil)
@@ -267,6 +354,7 @@ func doKeyring() {
 		os.Exit(1)
 	}
 	defer kr.Close()
+	fmt.Println("backend:", keyringBackend())
 	fmt.Println("encrypted session:", kr.Encrypted())
 	check := func(what string, err error) {
 		if err != nil {
@@ -284,6 +372,15 @@ func doKeyring() {
 	if pw != krSecret {
 		check("read back", fmt.Errorf("read back %q, want %q", pw, krSecret))
 	}
+	items, err := kr.Search(ctx, map[string]string{"service": krService})
+	check("Search", err)
+	if len(items) != 1 || items[0].Attributes["username"] != krUser {
+		check("Search result", fmt.Errorf("found %d items: %+v", len(items), items))
+	}
+	if *keep {
+		result("PASS", "SetPassword, GetPassword, Search; item %s:%s kept (remove it with keyring-leftovers -delete)", krService, krUser)
+		return
+	}
 	check("DeletePassword", kr.DeletePassword(ctx, krService, krUser))
 	_, err = kr.GetPassword(ctx, krService, krUser)
 	if err == nil {
@@ -294,7 +391,7 @@ func doKeyring() {
 		result("FAIL", "after delete GetPassword gave %v, want ErrNotFound", err)
 		os.Exit(1)
 	}
-	result("PASS", "SetPassword, GetPassword (non-ASCII secret), DeletePassword; nothing left")
+	result("PASS", "SetPassword, GetPassword (non-ASCII secret), Search, DeletePassword; nothing left")
 }
 
 // doKeyringLeftovers lists items that a smoke run could have left behind:
@@ -307,6 +404,7 @@ func doKeyringLeftovers(args []string) {
 	fs := flag.NewFlagSet("keyring-leftovers", flag.ExitOnError)
 	since := fs.Int64("since", 0, "unix seconds: test items made before this are old leftovers")
 	delOld := fs.Bool("delete-old", false, "remove the old leftovers")
+	delAll := fs.Bool("delete", false, "remove every leftover found (after keyring -keep)")
 	fs.Parse(args)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -338,15 +436,19 @@ func doKeyringLeftovers(args []string) {
 			continue
 		}
 		fmt.Printf("leftover: service=%q label=%q\n", svc, it.Label)
+		if *delAll {
+			oldSvcs[svc] = true
+			continue
+		}
 		n++
 	}
-	if *delOld {
+	if *delOld || *delAll {
 		for svc := range oldSvcs {
 			if _, err := kr.Delete(ctx, map[string]string{"service": svc}); err != nil {
 				fmt.Printf("delete %q: %v\n", svc, err)
 				n++
 			} else {
-				fmt.Printf("deleted old: service=%q\n", svc)
+				fmt.Printf("deleted: service=%q\n", svc)
 			}
 		}
 	}

@@ -137,7 +137,9 @@ type Config struct {
 	Listen []Listen
 	// LogPath is the file launchd writes the service's stdout and stderr
 	// to, an absolute path. Empty means ~/Library/Logs/<Name>.log (User)
-	// or /Library/Logs/<Name>.log (System). macOS only, ignored elsewhere.
+	// or /Library/Logs/<Name>.log (System), or no log for a System
+	// service with an Account (launchd opens the file as that account,
+	// so give a path it can write). macOS only, ignored elsewhere.
 	LogPath string
 	// Systemd holds extra "Key=value" lines for the [Service] section,
 	// such as "WatchdogSec=30". Each is checked for line breaks and

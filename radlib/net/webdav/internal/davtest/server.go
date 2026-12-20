@@ -686,6 +686,16 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, p string, body []by
 	}
 }
 
+// readOnlyIn reports whether p or anything below it is read-only.
+func (s *Server) readOnlyIn(p string) bool {
+	for _, k := range s.subtree(p) {
+		if s.nodes[k].readOnly {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) remove(p string) {
 	for _, k := range s.subtree(p) {
 		delete(s.nodes, k)
@@ -704,7 +714,7 @@ func (s *Server) delete(w http.ResponseWriter, r *http.Request, p string) {
 	if !s.preconditions(w, r, n) || !s.subtreeOK(w, r, p) || !s.bindOK(w, r, p) {
 		return
 	}
-	if s.nodes[parentOf(p)] != nil && s.nodes[parentOf(p)].readOnly {
+	if (s.nodes[parentOf(p)] != nil && s.nodes[parentOf(p)].readOnly) || s.readOnlyIn(p) {
 		davError(w, http.StatusForbidden, dav("need-privileges"))
 		return
 	}
@@ -794,7 +804,8 @@ func (s *Server) copyMove(w http.ResponseWriter, r *http.Request, p string) {
 		w.WriteHeader(http.StatusConflict)
 		return
 	}
-	if parent.readOnly || (r.Method == "MOVE" && s.nodes[parentOf(p)] != nil && s.nodes[parentOf(p)].readOnly) {
+	if parent.readOnly || (r.Method == "MOVE" && (s.readOnlyIn(p) || s.nodes[parentOf(p)] != nil && s.nodes[parentOf(p)].readOnly)) ||
+		(s.find(dst) != nil && s.readOnlyIn(s.key(dst))) {
 		davError(w, http.StatusForbidden, dav("need-privileges"))
 		return
 	}

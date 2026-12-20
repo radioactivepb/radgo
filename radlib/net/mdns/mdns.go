@@ -56,7 +56,7 @@
 //
 // Experimental: one of the WebRTC building blocks, parked before the
 // stack was finished (there is no SCTP or peer connection yet), so the
-// API may change when it is. DNS-SD is new in 2.1 and tested only against
+// API may change when it is. DNS-SD is new in 0.3 and tested only against
 // itself on an in-memory link, not yet against another mDNS
 // implementation (Avahi, Bonjour) or on a real network. Multicast sockets
 // work on Linux and the BSDs (macOS untested); on Windows, joining the

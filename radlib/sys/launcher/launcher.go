@@ -54,7 +54,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1. The D-Bus signal is tested on a private bus
+// Experimental: new in 0.3. The D-Bus signal is tested on a private bus
 // against the signal's documented form (the Unity LauncherEntry API as
 // libunity sends it), not yet against a real launcher. The Windows and
 // macOS backends compile for amd64 and arm64 (Windows also 386) but have

@@ -294,8 +294,8 @@ Windows; check them, note what you see, but they already have issues:
   (#49; the branch is in the optional section 7). Check 18's "past the window edge" does
   not apply.
 - Drag and drop does not work yet (#52): check 25 is expected to do nothing.
-- Narrator and other screen readers: the UI Automation provider (#51) is on branch
-  `v2-51-windows-uia` for 2.1; its checks are in issue #51. On v2.0, skip screen-reader checks.
+- Narrator and other screen readers: the UI Automation provider (#51) is in 0.3
+  (branch `v0.3`); its checks are in issue #51. On 0.2.x, skip screen-reader checks.
 - The IME candidate window may not sit at the caret (#50; the branch is in section 7):
   note where it appears.
 

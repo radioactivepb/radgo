@@ -97,7 +97,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1. Checked against files written by FFmpeg 6.1
+// Experimental: new in 0.3. Checked against files written by FFmpeg 6.1
 // (ID3v2.3, ID3v2.4, ID3v1, FLAC, Ogg Vorbis, Opus, M4A and Matroska,
 // with covers) and against ffprobe's tags and durations; APEv2 and
 // ID3v2.2 only against hand-built tags from their specifications.

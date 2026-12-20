@@ -1,6 +1,6 @@
 # math/geom: design record
 
-Implemented for 2.1 (issue #485) from the paused API sketch that lived in
+Implemented for 0.3 (issue #485) from the paused API sketch that lived in
 `internal/sketch/math/geom` (paused 2026-12-09). This file records the
 choices made when it was built and what is left for later stages.
 

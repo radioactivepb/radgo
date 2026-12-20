@@ -31,7 +31,7 @@ Theme files come from the user's disk and are treated as untrusted: index.theme 
 
 ### Status
 
-Experimental: new in 2.1. The lookup was written from the specification (version 0.13) and tested against made\-up themes in temporary directories only; it has not been compared with GTK or Qt over real installed themes. UserTheme's portal keys (GNOME's org.gnome.desktop.interface icon\-theme, KDE's org.kde.kdeglobals.Icons Theme) and its configuration\-file fallbacks have not been run on a real desktop. Changes of the user's theme setting are not reported; call UserTheme again. On Windows and macOS there are no icon themes: UserTheme returns "hicolor" and lookups find only what the search path holds.
+Experimental: new in 0.3. The lookup was written from the specification (version 0.13) and tested against made\-up themes in temporary directories only; it has not been compared with GTK or Qt over real installed themes. UserTheme's portal keys (GNOME's org.gnome.desktop.interface icon\-theme, KDE's org.kde.kdeglobals.Icons Theme) and its configuration\-file fallbacks have not been run on a real desktop. Changes of the user's theme setting are not reported; call UserTheme again. On Windows and macOS there are no icon themes: UserTheme returns "hicolor" and lookups find only what the search path holds.
 
 <details><summary>Example</summary>
 <p>

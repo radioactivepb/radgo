@@ -112,7 +112,7 @@ A [Builder](<#Builder>) is described from one goroutine, then run once with [Bui
 
 ### Status
 
-Experimental: new in December 2026, used by the build.go files of radui\-go and RadPad (git.radon.win/radon/notepad). [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (2.1, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
+Experimental: new in December 2026, used by the build.go files of radui\-go and RadPad (git.radon.win/radon/notepad). [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (0.3, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
 
 <details><summary>Example</summary>
 <p>
@@ -324,7 +324,7 @@ type AppSpec struct {
     Exe string
     // Icon draws the program's icon at a size in pixels. It is called
     // for each size (16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024;
-    // 20, 24 and 40 since 2.1, for Windows) on every run that needs the
+    // 20, 24 and 40 since 0.3, for Windows) on every run that needs the
     // icons, whatever the targets, from the icons step's goroutine. Nil
     // means App.Icons, or no icon.
     Icon func(size int) image.Image
@@ -343,7 +343,7 @@ type AppSpec struct {
     // NoWindowsResources turns off the Windows resources App fills in
     // when Build.Windows is nil, so that no
     // zz_appbuild_windows_ARCH.syso file is written into the main
-    // package's directory (as before 2.1). It has no effect when
+    // package's directory (as before 0.3). It has no effect when
     // Build.Windows is set.
     NoWindowsResources bool
     // Flatpak sets the Flatpak runtime and permissions; its Icons,

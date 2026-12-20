@@ -46,7 +46,7 @@ A Decoder is not changed by its methods and may be used from many goroutines at 
 
 ### Status
 
-Experimental: new in 2.1.0 (\#342). Checked against files written by Pillow and ImageMagick and against hand\-built headers for each browser rule, not yet against bmpsuite or a browser oracle (DESIGN.md section 8); awaiting its review pass.
+Experimental: new in 0.3.0 (\#342). Checked against files written by Pillow and ImageMagick and against hand\-built headers for each browser rule, not yet against bmpsuite or a browser oracle (DESIGN.md section 8); awaiting its review pass.
 
 <details><summary>Example</summary>
 <p>

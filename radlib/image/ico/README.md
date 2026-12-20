@@ -41,7 +41,7 @@ A Decoder holds options only and may be used from many goroutines. Largest, Sele
 
 ### Status
 
-Experimental: new in 2.1.0 (\#342). Checked against icons written by Pillow 13 and ImageMagick 6.9 (decoded by Pillow) and Chromium's favicon scoring rules, not yet against real\-world icon sets or a browser oracle (DESIGN.md section 8); awaiting its review pass.
+Experimental: new in 0.3.0 (\#342). Checked against icons written by Pillow 13 and ImageMagick 6.9 (decoded by Pillow) and Chromium's favicon scoring rules, not yet against real\-world icon sets or a browser oracle (DESIGN.md section 8); awaiting its review pass.
 
 <details><summary>Example</summary>
 <p>

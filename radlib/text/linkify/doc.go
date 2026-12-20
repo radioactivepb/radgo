@@ -63,7 +63,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 and not yet reviewed; it graduates to Stable
+// Experimental: new in 0.3.0 and not yet reviewed; it graduates to Stable
 // after a review pass (API.md, "Stability and experimental packages"). GFM
 // mode is checked by the GFM spec tests of doc/markdown; the default mode
 // is checked only by this package's tests.

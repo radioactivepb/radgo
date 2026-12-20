@@ -14,7 +14,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
-// These tests are the review's proofs of concept (2.1 review 2, #347):
+// These tests are the review's proofs of concept (0.3 review 2, #347):
 // configuration files written by anyone who can write the user's home
 // directory must not make Load, Substitute or Rejected slow or large.
 

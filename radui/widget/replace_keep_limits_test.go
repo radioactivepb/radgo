@@ -2,8 +2,8 @@ package widget
 
 import "testing"
 
-// #334 (2.1 part): Replace (replaceKeep) must not change MaxLength or
-// ReadOnly while it runs OnChange and bound Value subscribers. The 2.0.x
+// #334 (0.3 part): Replace (replaceKeep) must not change MaxLength or
+// ReadOnly while it runs OnChange and bound Value subscribers. The 0.2.x
 // part is in replace_keep_fields_test.go, kept the same as on main.
 
 func TestReplaceKeepMaxLenDuringOnChange(t *testing.T) {

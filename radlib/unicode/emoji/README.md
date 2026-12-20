@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/unicode/emoji"
 
 Package emoji holds the Unicode emoji data an emoji picker, a search box or ":shortcode:" completion needs: every recommended (RGI) emoji in CLDR order with its group and subgroup, its skin tone variants, its CLDR short name and keywords for search, the gemoji shortcodes, and the UTS \#51 character properties.
 
-The data is Unicode [UnicodeVersion](<#UnicodeVersion>) (emoji\-test.txt and emoji\-data.txt), CLDR [CLDRVersion](<#CLDRVersion>) annotations and gemoji 4.1.0's shortcodes, built by gen.go. English names and keywords are built in ([English](<#English>)); the other CLDR locales are in the subpackage git.radon.win/radon/radlib\-go/v2/unicode/emoji/annotations, which a program imports only if it wants them (about 7 MB of data), or a program can ship its own files and read them with [ReadAnnotations](<#ReadAnnotations>).
+The data is Unicode [UnicodeVersion](<#UnicodeVersion>) (emoji\-test.txt and emoji\-data.txt), CLDR [CLDRVersion](<#CLDRVersion>) annotations and gemoji 4.1.0's shortcodes, built by gen.go. English names and keywords are built in ([English](<#English>)); the other CLDR locales are in the subpackage git.radon.win/radon/radgo/radlib/unicode/emoji/annotations, which a program imports only if it wants them (about 7 MB of data), or a program can ship its own files and read them with [ReadAnnotations](<#ReadAnnotations>).
 
 ### Quick start
 
@@ -42,7 +42,7 @@ An [Emoji](<#Emoji>) is one fully\-qualified RGI emoji or emoji component (ED\-2
 
 ### Status
 
-Experimental: new in 2.1. The data is checked against emoji\-test.txt and CLDR's JSON at generation and in the tests; the search ranking is this package's own and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none. Names for emoji newer than the CLDR data fall back to the English name from emoji\-test.txt.
+Experimental: new in 0.3. The data is checked against emoji\-test.txt and CLDR's JSON at generation and in the tests; the search ranking is this package's own and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none. Names for emoji newer than the CLDR data fall back to the English name from emoji\-test.txt.
 
 ## Index
 

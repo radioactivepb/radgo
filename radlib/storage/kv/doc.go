@@ -56,7 +56,7 @@
 // file that is synced and renamed into place, so a crash never leaves a
 // partial copy under the target name.
 //
-// A bucket that has used NextSequence is stored in a form kv before 2.0.1
+// A bucket that has used NextSequence is stored in a form kv before 0.2.1
 // does not read: such a file opens there and its other buckets work, but
 // opening that bucket reports a CorruptError, DeleteBucket on it fails,
 // and DB.Check fails for the whole file. Files whose buckets never used

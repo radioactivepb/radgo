@@ -22,7 +22,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1, with the emoji package.
+// Experimental: new in 0.3, with the emoji package.
 package annotations
 
 import (

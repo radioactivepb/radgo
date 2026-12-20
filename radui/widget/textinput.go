@@ -89,7 +89,7 @@ type TextField struct {
 	// than the whole text. The list is drawn inside the window. To
 	// screen readers the field is then a combo box whose highlighted
 	// suggestion is its active descendant. It is ignored in a password
-	// field. New in 2.1.
+	// field. New in 0.3.
 	Suggest func(text string, caret int) []Suggestion
 	scrollX float64
 	vmsg    fieldMsg // the validation message (SetError)

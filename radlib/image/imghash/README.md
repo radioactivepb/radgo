@@ -35,7 +35,7 @@ All functions read straight (not premultiplied) 8\-bit sRGB colour. The hashes a
 
 ### Status
 
-Experimental: new in 2.1.0 (\#521). EncodeBlurHash and DecodeBlurHash were checked against the reference C implementation (github.com/woltapp/blurhash, commit 712a47f) and its published example. AHash, DHash and PHash follow the usual definitions (as in the Python imagehash library) but resample with a box filter, so their bits are not interchangeable with other libraries' hashes, and may change in a later release while the package is experimental; store the image or recompute rather than relying on stored hashes across versions. Palette and Accent results may also be tuned.
+Experimental: new in 0.3.0 (\#521). EncodeBlurHash and DecodeBlurHash were checked against the reference C implementation (github.com/woltapp/blurhash, commit 712a47f) and its published example. AHash, DHash and PHash follow the usual definitions (as in the Python imagehash library) but resample with a box filter, so their bits are not interchangeable with other libraries' hashes, and may change in a later release while the package is experimental; store the image or recompute rather than relying on stored hashes across versions. Palette and Accent results may also be tuned.
 
 ## Index
 

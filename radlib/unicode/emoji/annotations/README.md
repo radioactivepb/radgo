@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/unicode/emoji/annotations"
 ```
 
-Package annotations holds CLDR's emoji names and search keywords for every CLDR locale that has them (about 160), for git.radon.win/radon/radlib\-go/v2/unicode/emoji. English is built into the emoji package; import this package only when other languages are needed, as it adds about 7 MB of compressed data to a program. A locale is decompressed the first time it is loaded (a few hundred KB of memory each) and kept.
+Package annotations holds CLDR's emoji names and search keywords for every CLDR locale that has them (about 160), for git.radon.win/radon/radgo/radlib/unicode/emoji. English is built into the emoji package; import this package only when other languages are needed, as it adds about 7 MB of compressed data to a program. A locale is decompressed the first time it is loaded (a few hundred KB of memory each) and kept.
 
 A program that wants only a few locales can instead copy their files from this package's data directory (one gzipped file per locale, in emoji.ReadAnnotations's format) and read them with emoji.ReadAnnotations, giving each its parent.
 
@@ -22,7 +22,7 @@ The data is CLDR emoji.CLDRVersion (annotations and annotationsDerived), generat
 
 ### Status
 
-Experimental: new in 2.1, with the emoji package.
+Experimental: new in 0.3, with the emoji package.
 
 ## Index
 

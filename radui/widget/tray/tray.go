@@ -82,7 +82,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1, the API may change before it is marked
+// Experimental: new in 0.3, the API may change before it is marked
 // stable. Tested on Linux against a fake StatusNotifierWatcher and
 // menu host on a private D-Bus bus and with a stand-in tray; the
 // macOS and Windows paths are radlib's tray backends, which have not

@@ -114,7 +114,7 @@
 //
 // # Status
 //
-// Experimental: new in v2.1, outside the v2 compatibility promise until it
+// Experimental: new in v0.3, outside the compatibility promise until it
 // graduates. Pure Go and platform independent.
 //
 // Checked against JSONTestSuite's test_parsing files (Strict accepts every

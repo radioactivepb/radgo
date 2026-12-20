@@ -33,7 +33,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1; the overlay's look and the panel's text may
+// Experimental: new in 0.3; the overlay's look and the panel's text may
 // change. Tested with the widgettest harness only, not yet in a real
 // app on a real desktop.
 package inspect

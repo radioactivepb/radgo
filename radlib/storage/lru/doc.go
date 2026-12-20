@@ -138,7 +138,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 and not yet reviewed. Each policy is checked
+// Experimental: new in 0.3.0 and not yet reviewed. Each policy is checked
 // against a deliberately naive model written from its paper (LRU; ARC as
 // the FAST 2003 pseudocode with the extensions DESIGN.md lists; S3-FIFO
 // as Algorithm 1 of the SOSP 2023 paper) on random and fuzzed operation

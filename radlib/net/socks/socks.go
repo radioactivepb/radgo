@@ -46,7 +46,7 @@
 // Experimental: contributed from gurl (radon/radlib-go PR #215); tested
 // against an in-process fake proxy only, not yet against a real SOCKS
 // server such as Dante or OpenSSH's dynamic forwarding. Server (new in
-// 2.1) is tested against this package's Dialer only, not yet against
+// 0.3) is tested against this package's Dialer only, not yet against
 // curl or a browser.
 package socks
 

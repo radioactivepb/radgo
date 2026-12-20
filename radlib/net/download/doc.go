@@ -76,7 +76,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1 (radlib #478). Tested on Linux against
+// Experimental: new in 0.3 (radlib #478). Tested on Linux against
 // in-process net/http servers (httptest on loopback), including dropped
 // connections, changed files, servers that ignore Range and Retry-After;
 // not yet run against real servers, CDNs or proxies. The Windows and macOS

@@ -86,7 +86,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1.0 (#342). Checked against files written by
+// Experimental: new in 0.3.0 (#342). Checked against files written by
 // libtiff 4.5 through Pillow 13 and ImageMagick 6.9 (decoded by Pillow),
 // and Pillow reads every layout Encode writes; not yet against libtiff's
 // pics-3.8.0 set (DESIGN.md); awaiting its review pass.

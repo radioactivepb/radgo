@@ -36,7 +36,7 @@ type TableColumn struct {
 	Clickable bool
 	// ReadOnly keeps the column's cells from being edited when the
 	// table's OnEdit is set: Enter, F2 and a double click leave them
-	// alone and Tab skips them. New in 2.1.
+	// alone and Tab skips them. New in 0.3.
 	ReadOnly bool
 }
 
@@ -130,7 +130,7 @@ type Table struct {
 	// (ReorderColumns), after the table holds the change; read the new
 	// layout from Columns (Hidden, Width) and ColumnOrder to keep it.
 	// ShowColumn, setting Columns, SetColumnOrder and MoveColumn do not
-	// call it. New in 2.1.
+	// call it. New in 0.3.
 	OnColumnsChange func()
 	// OnEdit, if set, makes the cells editable in place (all but those
 	// of ReadOnly columns): a double click on a cell, or Enter or F2 on
@@ -150,7 +150,7 @@ type Table struct {
 	// first editable column. With OnEdit set, Enter no longer activates
 	// the row (List.OnActivate), nor does a double click on an
 	// editable cell. The field's accessible name is the column's
-	// Title, or Strings.EditCell for a column without one. New in 2.1.
+	// Title, or Strings.EditCell for a column without one. New in 0.3.
 	OnEdit func(row, col int, text string) bool
 
 	curCol  int // the column last clicked or edited, which Enter edits

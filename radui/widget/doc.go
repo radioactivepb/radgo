@@ -42,7 +42,7 @@
 // loop, with the same theme, locale and accessibility connection
 // (App.OpenWindow), lists them (App.Roots, App.Active) and quits
 // (App.Quit); RunApp returns when the last window has closed.
-// Experimental: new in 2.1; tested on X11 (Xvfb) and Wayland (sway
+// Experimental: new in 0.3; tested on X11 (Xvfb) and Wayland (sway
 // headless), untested on Windows and macOS.
 //
 // For an app's navigation shell, NavView is a sidebar of destinations
@@ -81,7 +81,7 @@
 //	bar := widget.NewMenuBar().AddMenu("File", save.MenuItem())
 //	tools := widget.NewToolbar(save.ToolButton())
 //
-// Actions are new in 2.1 and tested headless; in the macOS menu bar and
+// Actions are new in 0.3 and tested headless; in the macOS menu bar and
 // with real screen readers they are not yet tried on a machine.
 //
 // A Keymap makes actions' shortcuts user-editable: a ShortcutEditor
@@ -89,7 +89,7 @@
 // them to the defaults, and Keymap.State and Restore keep the user's
 // changes as a SavedKeymap, plain data for the app's settings (see
 // ExampleKeymap). Recorded shortcuts use Primary for Command on macOS
-// and Control elsewhere. Status: experimental, new in 2.1, tested
+// and Control elsewhere. Status: experimental, new in 0.3, tested
 // headless; recording has not been tried on a real desktop (an input
 // method or the macOS menu bar may take some key presses first).
 //
@@ -220,7 +220,7 @@
 // widgets of your own take part. TextField and TextArea take a drag's
 // Text or Files, from this app or another, through DropTarget, the
 // lower-level interface. This is
-// new in 2.1 and Experimental: tested offscreen, not yet on a desktop.
+// new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 //
 // # Zoom
 //
@@ -327,7 +327,7 @@
 //
 // # Data binding
 //
-// Experimental, new in 2.1: a Value is an observable value (Get, Set,
+// Experimental, new in 0.3: a Value is an observable value (Get, Set,
 // Subscribe), and binding keeps widgets and Values in step both ways,
 // so one settings struct of Values can drive a form and the rest of
 // the app:
@@ -393,7 +393,7 @@
 // or the app sets Root.ReduceMotion, Root.ReducedMotion reports it:
 // Tween and the transitions jump to their end, scroll views jump
 // instead of gliding, and animated Images hold their frame; apps check
-// it for their own Animate calls. Experimental (2.1): tested offscreen
+// it for their own Animate calls. Experimental (0.3): tested offscreen
 // only, not yet on a real desktop.
 //
 // # Zero values

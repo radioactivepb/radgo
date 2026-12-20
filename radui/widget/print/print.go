@@ -55,7 +55,7 @@
 //
 // # Status
 //
-// Experimental: new in 2.1, the API may change before it is marked
+// Experimental: new in 0.3, the API may change before it is marked
 // stable. Linux (and other Unix systems with the XDG portal) and
 // Windows (Widget only) are implemented; on macOS Widget and PDF return
 // ErrUnavailable for now (a later slice of radui #248). The portal path

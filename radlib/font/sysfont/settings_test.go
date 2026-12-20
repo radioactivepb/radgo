@@ -197,7 +197,7 @@ func TestSystemSettings(t *testing.T) {
 }
 
 // A configuration naming 1024 long families that differ only at the end
-// made the case-insensitive dedupe in preferred quadratic (2.1 review 2).
+// made the case-insensitive dedupe in preferred quadratic (0.3 review 2).
 func TestPreferredManyLongFamilies(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(`<fontconfig><match><edit name="family" mode="append_last">`)

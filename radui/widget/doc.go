@@ -240,6 +240,26 @@
 // scale; save it from OnUIScaleChange. Following the desktop's text
 // size has not been run on a real GNOME or Windows desktop.
 //
+// # Dialog windows
+//
+// Root.ShowDialogWindow shows a Dialog in a window of its own, owned by
+// the Root's window and modal to it, so it can be moved off the window
+// and be bigger than it. Set Root.DialogWindows to make ShowDialog do so
+// for every dialog, the built-in ones (Alert, Confirm, Prompt, wizards,
+// DocumentController, updateprompt) included; where a window cannot open
+// (an offscreen host, a fullscreen window, an error from the window
+// package), the dialog shows in the window as before. In-window dialogs
+// stay the default.
+//
+// The dialog gets a Root of its own, driven by the owner Root's Step, so
+// Run, RunApp and hand-written loops need no change. It takes the
+// owner's theme, Strings, locale, UI scale and direction each frame.
+// Escape and the window's close button run the dialog's OnCancel;
+// closing the owner closes its dialog windows without it. Screen readers
+// are told it is a dialog. Experimental: checked with fake hosts and
+// window tests only; real desktops are untested (see window's "Owned and
+// modal windows").
+//
 // # Remembering window and layout state
 //
 // A StateKeeper restores a SavedState (window size, maximized and

@@ -435,6 +435,9 @@ func (b *Binding) toast(text string) {
 // runCommand runs a server command off the UI goroutine.
 func (b *Binding) runCommand(cmd lsp.Command) {
 	c := b.c
+	if c == nil {
+		return
+	}
 	go func() {
 		if _, err := c.ExecuteCommand(b.ctx, cmd); err != nil && !errors.Is(err, context.Canceled) {
 			b.r.Post(func() { b.toast(cmd.Title + ": " + errText(err)) })

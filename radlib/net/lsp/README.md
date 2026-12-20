@@ -54,6 +54,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (c \*Client) Call(ctx context.Context, method string, params, result any) error](<#Client.Call>)
   - [func (c \*Client) Capabilities() \*ServerCapabilities](<#Client.Capabilities>)
   - [func (c \*Client) Close() error](<#Client.Close>)
+  - [func (c \*Client) Documents() []\*Document](<#Client.Documents>)
   - [func (c \*Client) Done() \<\-chan struct\{\}](<#Client.Done>)
   - [func (c \*Client) Err() error](<#Client.Err>)
   - [func (c \*Client) ExecuteCommand(ctx context.Context, cmd Command) (json.RawMessage, error)](<#Client.ExecuteCommand>)
@@ -79,6 +80,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type DiagnosticTag](<#DiagnosticTag>)
 - [type Document](<#Document>)
   - [func (d \*Document) Apply(from int32, edits []TextEdit) error](<#Document.Apply>)
+  - [func (d \*Document) CanApply(from int32, edits []TextEdit) error](<#Document.CanApply>)
   - [func (d \*Document) Close() error](<#Document.Close>)
   - [func (d \*Document) CodeActions(start, end int, diags []Diagnostic, only []string) \*Pending[[]CodeAction]](<#Document.CodeActions>)
   - [func (d \*Document) Completion(off int, cc CompletionContext) \*Pending[\*CompletionList]](<#Document.Completion>)
@@ -308,6 +310,15 @@ func (c *Client) Close() error
 ```
 
 Close stops the server by force at once, with everything it started, and waits until the client has ended (Done). Close and Shutdown wait for a running callback to return, so a callback must not call them itself: it can start a goroutine that does.
+
+<a name="Client.Documents"></a>
+### func (\*Client) Documents
+
+```go
+func (c *Client) Documents() []*Document
+```
+
+Documents returns the documents open now, in no particular order.
 
 <a name="Client.Done"></a>
 ### func (\*Client) Done
@@ -636,6 +647,15 @@ func (d *Document) Apply(from int32, edits []TextEdit) error
 ```
 
 Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change elsewhere since from does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
+
+<a name="Document.CanApply"></a>
+### func (\*Document) CanApply
+
+```go
+func (d *Document) CanApply(from int32, edits []TextEdit) error
+```
+
+CanApply returns the error Apply would return for the same edits now, without changing anything, so that a change to several documents can be checked before any of them is made.
 
 <a name="Document.Close"></a>
 ### func (\*Document) Close

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -308,4 +310,49 @@ func TestSignatureHelpAndQuickFix(t *testing.T) {
 	h.Press(window.KeyDown, 0)
 	h.Press(window.KeyEnter, 0)
 	until(t, h, "quick fix", func() bool { return strings.HasPrefix(ed.Text(), "// c\n") })
+}
+
+func TestApplyEditFiles(t *testing.T) {
+	_, ed, b, _ := setup(t, "package a\n")
+	dir := t.TempDir()
+	in := filepath.Join(dir, "x.txt")
+	os.WriteFile(in, []byte("one\n"), 0o644)
+	out := filepath.Join(t.TempDir(), "y.txt")
+	os.WriteFile(out, []byte("two\n"), 0o644)
+	edit := func(u lsp.URI) []any {
+		return []any{map[string]any{"range": rng(0, 0, 0, 3), "newText": "ONE"}}
+	}
+	mk := func(us ...lsp.URI) *lsp.WorkspaceEdit {
+		ch := map[lsp.URI]any{}
+		for _, u := range us {
+			ch[u] = edit(u)
+		}
+		raw, _ := json.Marshal(map[string]any{"changes": ch})
+		var we lsp.WorkspaceEdit
+		if err := json.Unmarshal(raw, &we); err != nil {
+			t.Fatal(err)
+		}
+		return &we
+	}
+	read := func(p string) string { s, _ := os.ReadFile(p); return string(s) }
+	// No folders: refused.
+	if err := applyEdit(mk(lsp.FileURI(in)), b.c, b, 1, nil, nil); err == nil || read(in) != "one\n" {
+		t.Fatalf("no folders: %v %q", err, read(in))
+	}
+	// One file named twice: refused, nothing written.
+	alias := lsp.URI(string(lsp.FileURI(dir)) + "/./x.txt")
+	if err := applyEdit(mk(lsp.FileURI(in), alias), b.c, b, 1, nil, []string{dir}); err == nil || read(in) != "one\n" {
+		t.Fatalf("alias: %v %q", err, read(in))
+	}
+	// A file outside the folders refuses the whole edit.
+	if err := applyEdit(mk(lsp.FileURI(in), lsp.FileURI(out)), b.c, b, 1, nil, []string{dir}); err == nil || read(in) != "one\n" || read(out) != "two\n" {
+		t.Fatalf("outside: %v", err)
+	}
+	// Inside, with the open document too.
+	if err := applyEdit(mk(lsp.FileURI(in), testURI), b.c, b, b.doc.Version(), nil, []string{dir}); err != nil || read(in) != "ONE\n" || ed.Text() != "ONEkage a\n" {
+		t.Fatalf("inside: %v %q %q", err, read(in), ed.Text())
+	}
+	if b.applyWorkspaceEdit(nil, 1, "Rename") {
+		t.Error("a null edit applied")
+	}
 }

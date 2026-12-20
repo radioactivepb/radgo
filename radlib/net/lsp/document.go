@@ -81,6 +81,17 @@ func (c *Client) Open(uri URI, languageID string, b *buffer.Buffer, opt *Documen
 	return d, nil
 }
 
+// Documents returns the documents open now, in no particular order.
+func (c *Client) Documents() []*Document {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]*Document, 0, len(c.docs))
+	for _, d := range c.docs {
+		out = append(out, d)
+	}
+	return out
+}
+
 // doc returns the open document for uri, or nil.
 func (c *Client) doc(uri URI) *Document {
 	c.mu.Lock()

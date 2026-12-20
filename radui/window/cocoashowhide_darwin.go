@@ -7,10 +7,14 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // Hide, Show, Activate, SetKeepAbove and RequestAttention on macOS. Untested on a real
 // Mac.
 
-func (cw *cocoaWindow) hide() { cw.win.Send("orderOut:", darwin.ID(0)) }
+func (cw *cocoaWindow) hide() {
+	cw.detachFromOwner() // a child window would come back with its owner
+	cw.win.Send("orderOut:", darwin.ID(0))
+}
 
 func (cw *cocoaWindow) show() {
 	cw.win.Send("orderFront:", darwin.ID(0))
+	cw.attachToOwner()
 	cw.sync()
 }
 

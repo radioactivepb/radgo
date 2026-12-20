@@ -44,7 +44,7 @@ RequestAttention marks a window as wanting the user's attention without taking t
 
 Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture and drop events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
 
-Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown. macOS does not have owned windows yet, and NewWindow returns an error matching errors.ErrUnsupported there. Experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows by tests built for the GitHub runners; real desktops are untested.
+Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop, and no sheet). Experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests built for the GitHub runners; real desktops are untested.
 
 ### Pointer lock and custom cursors
 
@@ -1792,8 +1792,7 @@ type Options struct {
     // over Owner (the compositor places it on Wayland). It closes with
     // Owner and hides and shows with it, without a CloseEvent. Nil
     // means an ordinary top-level window. NewWindow returns ErrBadOwner
-    // for an owner it cannot take, and an error matching
-    // errors.ErrUnsupported on a platform without owned windows.
+    // for an owner it cannot take.
     //
     // Experimental: owned windows are new in 0.3; see "Owned and modal
     // windows" in the package doc.

@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // Top-level window position on X11.

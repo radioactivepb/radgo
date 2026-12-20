@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
-	"git.radon.win/radon/radgo/radui/internal/x11/x11test"
+	"git.radon.win/radon/radgo/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11/x11test"
 )
 
 // TestX11DropFakeLimits: a source lists 1000 types (more than it was

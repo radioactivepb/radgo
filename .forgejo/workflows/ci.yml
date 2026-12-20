@@ -206,16 +206,16 @@ jobs:
         run: go version && go env GOOS GOARCH GOTOOLCHAIN
       - name: gofmt
         run: |
-          out=$(gofmt -l $(git ls-files 'radlib/*.go' | grep -v '/testdata/'))
+          out=$(gofmt -l $(git ls-files 'radlib/*.go' 'internal/*.go' | grep -v '/testdata/'))
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
       - name: build (CGO_ENABLED=0)
-        run: CGO_ENABLED=0 go build ./radlib/...
+        run: CGO_ENABLED=0 go build ./radlib/... ./internal/...
       - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
         run: |
           set -e
           for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
             echo "== go vet $p"
-            GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radlib/...
+            GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radlib/... ./internal/...
           done
       - name: 32-bit glibc (sys/ffi/dynlink's 386 tests need /lib/ld-linux.so.2)
         # libc6:i386 (multiarch) installs /lib/ld-linux.so.2; libc6-i386 does
@@ -230,7 +230,7 @@ jobs:
         # Without the variable a missing loader skips the dynlink tests.
         env:
           RADLIB_REQUIRE_386_GLIBC: "1"
-        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./radlib/...
+        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./radlib/... ./internal/...
 
   radlib-test:
     needs: changes
@@ -262,7 +262,7 @@ jobs:
         # -timeout is per package binary. A package past it is a hang or a
         # test that needs a smaller race input (radlib-go #143), not a
         # reason to raise the limit.
-        run: CGO_ENABLED=1 go test -race -timeout 20m ./radlib/...
+        run: CGO_ENABLED=1 go test -race -timeout 20m ./radlib/... ./internal/...
 
   # Live sys/ffi tests on linux/amd64 with Mesa's software drivers
   # (radlib-go #119): libc, libm, lavapipe Vulkan and llvmpipe EGL/GLES 2,
@@ -390,7 +390,7 @@ jobs:
           done
           exit $fail
 
-  # X11 end-to-end tests (radui/window and radui/internal/x11) against a real
+  # X11 end-to-end tests (radui/window and internal/x11) against a real
   # X server, Xvfb, as radui/DECISIONS.md asks: they skip without RADUI_E2E=1
   # and DISPLAY, so no other job runs them. -noreset keeps the server up when
   # a test's last client leaves; the RandR tests lock each other out
@@ -424,7 +424,7 @@ jobs:
           Xvfb :99 -noreset -screen 0 1280x1024x24 &
           for i in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
           test -S /tmp/.X11-unix/X99
-          CGO_ENABLED=0 go test -count=1 -timeout 15m -run 'X11|RandR' ./radui/window ./radui/internal/x11/...
+          CGO_ENABLED=0 go test -count=1 -timeout 15m -run 'X11|RandR' ./radui/window ./internal/x11/...
 
   # ---------------------------------------------------------- whole module
 

@@ -182,7 +182,7 @@ jobs:
           fi
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
           pkgs=
-          if [ "$RADLIB" = true ]; then pkgs="./radlib/..."; fi
+          if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
           if [ "$RADUI" = true ]; then pkgs="${pkgs:+$pkgs }./radui/..."; fi
           if [ -n "$pkgs" ]; then run=true; else run=false; echo "no Go tree changed: nothing to test"; fi
           echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"

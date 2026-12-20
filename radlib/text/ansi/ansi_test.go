@@ -168,13 +168,17 @@ func TestSGRState(t *testing.T) {
 		{"\x1b[38:2::1:2:3m\x1b[48;5;7m", "\x1b[38:2::1:2:3;48;5;7m"},
 		{"\x1b[31m\x1b[39m", ""},
 		{"\x1b[7;53m\x1b[0m", ""},
-		{"\x1b[38;5m", ""},                // incomplete: ignored
+		{"\x1b[38;5m", ""},                 // incomplete: ignored
 		{"\x1b[38;5m\x1b[44m", "\x1b[44m"}, // and does not take the next code
 		{"\x1b[38;2;1;2m", ""},
 		{"\x1b[51;12m", "\x1b[51;12m"},
 		{"\x1b[51;12m\x1b[54m", "\x1b[12m"},
 		{"\x1b[51;12;10;54m", ""},
-		{"\x1b[>4;2m", ""},           // modifyOtherKeys, not SGR
+		{"\x1b[11m\x1b[12m\x1b[11m", "\x1b[11m"},
+		{"\x1b[73;74;73m", "\x1b[73m"},
+		{"\x1b[20m\x1b[23m", ""},
+		{"\x1b[3;20;11m\x1b[10m", "\x1b[3;20m"},
+		{"\x1b[>4;2m", ""}, // modifyOtherKeys, not SGR
 		{"\x1b[99999m", ""},
 	}
 	for _, tt := range tests {

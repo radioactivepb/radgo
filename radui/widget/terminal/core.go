@@ -78,6 +78,13 @@ type core struct {
 
 	// onResize is called after the grid changes size.
 	onResize func(cols, rows int)
+	// onPixels is called after the cells change size in device pixels
+	// (a zoom) when the grid keeps its columns and rows. cellPx is the
+	// size given to the screen, and pxMoved marks it changed since the
+	// last onResize or onPixels.
+	onPixels func()
+	cellPx   [2]int
+	pxMoved  bool
 }
 
 // chunk is output waiting to be written to the screen; done is called
@@ -122,12 +129,15 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	return c
 }
 
-// metrics makes the faces and cell size for the current theme and scale.
+// metrics makes the faces and cell size for the current theme and
+// scale: the scale the Root paints at, its UI scale included, so cells
+// fall on whole device pixels at any zoom, and the cell size given to
+// the screen (and to programs) is in device pixels.
 func (c *core) metrics() {
 	th := c.base.Theme()
 	scale := 1.0
 	if r := c.base.Root(); r != nil && r.Host() != nil {
-		scale = r.Host().Scale()
+		scale = termhook.Scale(r)
 	}
 	if th == nil || (th == c.mTheme && scale == c.mScale && c.face != nil) {
 		return
@@ -153,7 +163,12 @@ func (c *core) metrics() {
 	c.ascent = math.Round((m.Ascent+(c.ch-m.Ascent-m.Descent)/2)*scale) / scale
 	c.runs = map[runKey]text.Run{}
 	c.palette()
-	c.scr.SetCellPixels(int(c.cw*scale), int(c.ch*scale))
+	px := [2]int{int(math.Round(c.cw * scale)), int(math.Round(c.ch * scale))}
+	if px != c.cellPx {
+		c.pxMoved = c.cellPx != [2]int{}
+		c.cellPx = px
+		c.scr.SetCellPixels(px[0], px[1])
+	}
 }
 
 // palette picks the palette for the theme and tells the screen, so it
@@ -256,6 +271,12 @@ func (c *core) arrange() {
 	cols := max(1, int((sz.W-2*pad)/c.cw))
 	rows := max(1, int((sz.H-2*pad)/c.ch))
 	c.resize(cols, rows)
+	if c.pxMoved { // same grid, new pixel sizes
+		c.pxMoved = false
+		if c.onPixels != nil {
+			c.onPixels()
+		}
+	}
 }
 
 // resize changes the grid's size, keeping the top line and the
@@ -275,6 +296,7 @@ func (c *core) resize(cols, rows int) {
 	c.syncBar()
 	c.base.Invalidate()
 	c.changed()
+	c.pxMoved = false // onResize reports the pixel sizes too
 	if c.onResize != nil {
 		c.onResize(cols, rows)
 	}

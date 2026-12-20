@@ -1,7 +1,8 @@
 // Package termhook lets package widget/terminal reach parts of package
-// widget that are not exported API: the FindBar's target list and the
-// scroll bar every scrolling widget shares. Package widget fills
-// NewScrollBar when it is initialised; package terminal appends to
+// widget that are not exported API: the FindBar's target list, the
+// scroll bar every scrolling widget shares, and the scale a Root paints
+// at. Package widget fills NewScrollBar and Scale when it is
+// initialised; package terminal appends to
 // FindTargets in its own init. Nothing else may set them.
 //
 // The hooks exist because package widget is Stable and package terminal
@@ -84,3 +85,9 @@ type ScrollBar interface {
 // NewScrollBar returns a ScrollBar for owner, a *widget.Base (the
 // owner's WidgetBase).
 var NewScrollBar func(owner any) ScrollBar
+
+// Scale returns the device pixels per logical pixel that root (a
+// *widget.Root) paints its tree at: its host's scale times its UI scale
+// (Root.SetUIScale, ZoomKeys, FollowTextScale). It is 1 for a Root with
+// no host.
+var Scale func(root any) float64

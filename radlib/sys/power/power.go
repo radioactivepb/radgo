@@ -22,17 +22,26 @@
 // power-profiles-daemon), and inhibitors from the portal (in a sandbox),
 // org.freedesktop.ScreenSaver (idle) and logind (sleep). On macOS they
 // come from IOKit's power sources and power assertions and NSProcessInfo.
-// Resumption is also detected everywhere from the wall clock jumping
-// ahead of the monotonic clock, which stops while the system sleeps.
+// On Windows the status comes from GetSystemPowerStatus as one combined
+// battery named "System battery" (TimeToFull is 0), inhibitors are power
+// requests with the reason as their text (powercfg /requests lists them),
+// and sleep, wake and status changes come as WM_POWERBROADCAST to a
+// hidden window, so Watch reads the status as soon as the power source,
+// the battery level or battery saver changes. Resumption is also detected
+// everywhere from the wall clock jumping ahead of the monotonic clock,
+// which stops while the system sleeps.
 //
 // # Status
 //
 // Experimental: the Linux backend has been tested against sysfs fixtures
 // and a fake logind and fake screen saver service on a private bus, not
 // against the real services. The macOS backend compiles but has never run
-// on a Mac; there sleep and wake are noticed by polling. On other systems,
-// including Windows, Read returns an empty Status with a nil error rather
-// than ErrUnsupported.
+// on a Mac; there sleep and wake are noticed by polling. The Windows
+// backend is new in 0.3 and untested on real machines; on systems with
+// Modern Standby, Windows may not send the suspend and resume messages,
+// and a standby that keeps the clock running is then not reported. On
+// other systems Read returns an empty Status with a nil error rather than
+// ErrUnsupported.
 package power
 
 import (
@@ -97,7 +106,8 @@ const (
 type EventKind int
 
 const (
-	// Sleeping: the system is about to suspend (Linux with logind).
+	// Sleeping: the system is about to suspend (Linux with logind,
+	// Windows).
 	Sleeping EventKind = iota
 	// Resumed: the system woke up. Event.Slept says for how long, when
 	// known.
@@ -133,10 +143,12 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 		}
 	}
 	sleeping, stop := sleepEvents(ctx)
+	changed, stopChanged := changeEvents(ctx)
 	last, _ := Read(ctx)
 	go func() {
 		defer close(ch)
 		defer stop()
+		defer stopChanged()
 		// Check the clocks often, so a resume is noticed soon.
 		tick := time.NewTicker(min(interval, 5*time.Second))
 		defer tick.Stop()
@@ -158,6 +170,17 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 				} else {
 					announced = true
 					send(Event{Kind: Resumed, Status: last})
+				}
+			case _, ok := <-changed:
+				if !ok {
+					changed = nil
+					continue
+				}
+				// The system says the power status changed: read it now.
+				st, err := Read(ctx)
+				if err == nil && !equal(st, last) {
+					last = st
+					send(Event{Kind: Changed, Status: st})
 				}
 			case now := <-tick.C:
 				wall := time.Now().Round(0)
@@ -183,6 +206,12 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 	}()
 	return ch, nil
 }
+
+// changeEvents, where the system announces power status changes
+// (Windows), returns a channel that receives when it does, so Watch reads
+// the status at once instead of at its next interval. Elsewhere it
+// returns a nil channel.
+var changeEvents = func(context.Context) (<-chan struct{}, func()) { return nil, func() {} }
 
 func equal(a, b Status) bool {
 	if a.OnBattery != b.OnBattery || a.Percent != b.Percent || a.PowerSaver != b.PowerSaver || len(a.Batteries) != len(b.Batteries) {

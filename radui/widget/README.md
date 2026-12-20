@@ -14761,7 +14761,10 @@ type RichEditor struct {
     Lines, MaxLines int
     // LoadImage and LoadImageAsync turn a picture's Src into a picture,
     // as DocView's do. A picture with neither, or one not loaded yet,
-    // shows as an empty box.
+    // shows as an empty box. They are also given the sources of
+    // pictures the user pastes (an http, https or relative address;
+    // others are dropped), as soon as they are shown: a loader should
+    // check what it fetches.
     LoadImage      func(src any) image.Image
     LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
     // OnPasteImage is called when the user pastes or drops a picture
@@ -14884,7 +14887,7 @@ Format returns the formats all of the selection has, or the typing format at a b
 func (e *RichEditor) FormatActions() []*Action
 ```
 
-FormatActions returns the editor's format actions, made once: Bold (Primary+B), Italic (Primary+I), Strikethrough (Primary+Shift+X), Code (Primary+E), Link (Primary+K), Heading 1 to 3 (Primary+Alt+1 to 3), Paragraph (Primary+Alt+0), Numbered List (Primary+Shift+7), Bulleted List (Primary+Shift+8), Checklist (Primary+Shift+9), Quote and Code Block (no key). Their IDs are "format.bold", "format.italic", "format.strikethrough", "format.code", "format.link", "format.heading1" to "format.heading3", "format.paragraph", "format.numberedList", "format.bulletedList", "format.checklist", "format.quote" and "format.codeBlock". All but Link are checkable and follow the selection. The shortcuts work while the editor has the focus; change them with SetShortcuts.
+FormatActions returns the editor's format actions, made once: Bold (Primary+B), Italic (Primary+I), Strikethrough (Primary+Shift+X), Code (Primary+E), Link (Primary+K), Heading 1 to 3 (Primary+Alt+1 to 3), Paragraph (Primary+Alt+0), Numbered List (Primary+Shift+7), Bulleted List (Primary+Shift+8), Checklist (Primary+Shift+9), Quote and Code Block (no key). Their IDs are "format.bold", "format.italic", "format.strikethrough", "format.code", "format.link", "format.heading1" to "format.heading3", "format.paragraph", "format.numberedList", "format.bulletedList", "format.checklist", "format.quote" and "format.codeBlock". Bold, Italic, Strikethrough, Code, Link, Heading 1, the lists and Quote have the icons of the same names in package icon (Heading 1 has icon.Heading, Bulleted List icon.List). All but Link are checkable and follow the selection. The shortcuts work while the editor has the focus; change them with SetShortcuts. On Windows, which reads AltGr as Ctrl+Alt, shortcuts with Ctrl+Alt are left to typing, so the heading and paragraph keys work there only from a menu or a toolbar that runs them; SetShortcuts can give them other keys. A tool button \(Action.ToolButton\) takes the keyboard when clicked: wrap OnRun to give it back with Focus, as examples/composer does.
 
 <a name="RichEditor.HTML"></a>
 ### func (\*RichEditor) HTML
@@ -15091,7 +15094,7 @@ SetBlocks replaces the content with blocks. Span fields with no Markdown form (S
 func (e *RichEditor) SetLink(target any)
 ```
 
-SetLink links the selection (or, at a bare caret inside a link, the whole link) to target; nil removes the link. Markdown writes a string target as the link's destination and any other target as plain text. Code blocks and kept source take no links. One undo step.
+SetLink links the selection (or, at a bare caret inside a link, the whole link) to target; nil removes the link. Markdown writes a string target as the link's destination and any other target as plain text. Code blocks and kept source take no links. One undo step; nothing in a read\-only editor.
 
 <a name="RichEditor.SetMarkdown"></a>
 ### func (\*RichEditor) SetMarkdown
@@ -15118,7 +15121,7 @@ SetMaxLength limits Text to n code points, as TextArea.SetMaxLength does; 0 mean
 func (e *RichEditor) SetParagraphFormat(f ParagraphFormat)
 ```
 
-SetParagraphFormat sets the format of every paragraph the selection touches. Source is ignored: setting a format turns kept source into plain text. One undo step.
+SetParagraphFormat sets the format of every paragraph the selection touches. Source is ignored: setting a format turns kept source into plain text. One undo step; nothing in a read\-only editor (as for IndentList and OutdentList).
 
 <a name="RichEditor.SetReadOnly"></a>
 ### func (\*RichEditor) SetReadOnly
@@ -15136,7 +15139,7 @@ SetReadOnly makes the editor read\-only, or editable again.
 func (e *RichEditor) ShowLinkEditor()
 ```
 
-ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary+K does. Apply sets the link (and the text, when changed); Remove Link takes it off.
+ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary+K does. Apply sets the link (and the text, when changed); Remove Link takes it off. Both do nothing when the text changed while the popover was open.
 
 <a name="RichEditor.Text"></a>
 ### func (\*RichEditor) Text
@@ -15172,7 +15175,7 @@ TextRect returns the caret rectangle before byte offset i, in the editor's coord
 func (e *RichEditor) ToggleFormat(f TextFormat)
 ```
 
-ToggleFormat sets f on the selection, or clears it when all of the selection has it; at a bare caret it changes the typing format. One undo step. Code blocks and kept source take no formats.
+ToggleFormat sets f on the selection, or clears it when all of the selection has it; at a bare caret it changes the typing format. One undo step. Code blocks and kept source take no formats. It does nothing in a read\-only editor.
 
 <a name="RichEditor.Undo"></a>
 ### func (\*RichEditor) Undo

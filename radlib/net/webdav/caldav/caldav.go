@@ -62,6 +62,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -237,6 +238,7 @@ func (c *Client) Calendars(ctx context.Context, home string) ([]*Calendar, error
 		}
 		out = append(out, k)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
 }
 

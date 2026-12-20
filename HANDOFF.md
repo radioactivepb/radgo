@@ -7,7 +7,7 @@ Read in this order:
 2. [DECISIONS.md](DECISIONS.md): Josh's standing rules first, then every decision, dated.
 3. [PLAN.md](PLAN.md): the open work by version.
 4. [TEAM.md](TEAM.md): roles.
-5. The Forgejo issues and milestones of radon/radgo: the to-do tracker. [docs/issue-map.md](docs/issue-map.md) is a predicted map (old issue number to radgo number) until the issue migration runs at cutover, then it is the real one for the issues that were open at the cutover; closed issues stay in the old trackers.
+5. The Forgejo issues and milestones of radon/radgo: the to-do tracker. [docs/issue-map.md](docs/issue-map.md) maps old issue numbers to radgo numbers for the 50 issues that were open at the cutover (migrated Dec 20, 2026); closed issues stay in the old trackers.
 6. `archive/`, when you need history or the detail behind a fix.
 
 ## 1. What radgo is

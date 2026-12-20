@@ -1,3 +1,9 @@
+# Archive: radlib-go PLAN.md up to the radgo cutover
+
+Frozen on Dec 20, 2026 (CT), when radlib-go and radui-go became one module, radgo. This is radlib-go's PLAN.md copied verbatim from the old `v2.1` branch (commit d9ced614), which holds the most detail. The copy on the old `main` (commit d4636f1f) differs in one line: the "Font matching, fallback, system fonts" row of the browser gap table, where main still says sysfont "does not read fontconfig" (v2.1 has the #347 fontconfig work). The live parts (open work, backlog, the documentation gate) are summarized in [../PLAN.md](../PLAN.md). Version numbers here are the old ones: 2.0 = radgo 0.2, 2.1 = 0.3, 2.2 = 0.4. Relative links below point to files as they were in radlib-go and may not resolve here.
+
+---
+
 # radlib-go: web-engine foundations plan
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
@@ -3596,7 +3602,7 @@ Overall: parsing, networking primitives, text shaping and 2D raster are in good 
 | Flex, grid, tables (Stage 2) | missing | `radui/widget` has `Flex` and `Grid`, but with its own constraints model for native widgets, not CSS semantics | Flex L, grid L, tables L. Do not reuse the widget versions |
 | Text shaping | have | `font/shape` (HarfBuzz port: GSUB/GPOS, Arabic, Indic, Khmer, Myanmar, USE, Hangul, Thai): HarfBuzz's own suite, 5,252 of 5,288 cases identical; 1.3M random strings fuzzed. `font/sfnt` (glyf and CFF, 121 fonts vs fontTools/FreeType), `font/woff`, `font/color` (COLR v0/v1, CPAL, CBDT, sbix; 27 of 29 HarfBuzz paint traces identical) | README gaps: no variable fonts (default instance only), no CFF2, no AAT (`morx`, `kerx`), no `SVG ` glyphs, no Arabic PUA remap, no unsafe-to-break. `radui/text` exposes no OpenType feature controls (`font-feature-settings`, `font-variant-*`) or letter-spacing that I could find. Variable fonts L; CFF2 M; feature plumbing S |
 | Bidi, line breaking, segmentation | have | `unicode/bidi` (BidiTest 770,241; BidiCharacterTest 91,707), `unicode/linebreak` (19,346), `unicode/segment` (grapheme 853, word 1,944, sentence 512), `unicode/norm`: Unicode 18 files, zero failures. Tests pass | Thai, Lao, Khmer, Myanmar break only at spaces and punctuation (no dictionary breaker). CSS `line-break`, `word-break`, `overflow-wrap` tailoring not done. M for a dictionary breaker |
-| Font matching, fallback, system fonts | partial | `font/sysfont` (scans dirs; match by family, weight, slant; does not read fontconfig), radui `text.ScanFonts` catalog, `SystemFonts`, per-grapheme fallback over a font list, emoji font added | No CSS font matching (`font-stretch`, oblique angle, `unicode-range`), no `@font-face` loader (WOFF/WOFF2 decode exists), no fontconfig aliases, no per-language fallback, no coverage query to pick a fallback for a code point, generic families only sans and monospace. M |
+| Font matching, fallback, system fonts | partial | `font/sysfont` (scans dirs; match by family, weight, slant; follows fontconfig and desktop settings on Linux since #347, branch v2-347-fontconfig-settings), radui `text.ScanFonts` catalog, `SystemFonts`, per-grapheme fallback over a font list, emoji font added | No CSS font matching (`font-stretch`, oblique angle, `unicode-range`), no `@font-face` loader (WOFF/WOFF2 decode exists), no coverage query to pick a fallback for a code point, generic families only sans and monospace. M |
 | Hyphenation | have | `text/hyphen` (libhyphen port; 77 bundled languages): identical to libhyphen on 96,000 words per dictionary plus 20,000 random strings; TeX patterns checked against a direct Liang implementation. Tests pass | Not used by radui `text` (no import found). Needs a CSS `hyphens` hook in line breaking. S |
 
 #### Painting and compositing
@@ -3732,6 +3738,7 @@ browser parts live in "Browser readiness".
 **Storage and data structures**
 - storage/btree: in-memory B-tree with ordered iteration. S.
 - storage/lru: size-bounded LRU and ARC caches. S.
+  - Before lru leaves Experimental: compare hit ratios with hashicorp/golang-lru's ARC and libCacheSim's S3-FIFO on recorded traces (REVIEW-1 nit, 2026-12-17).
 - storage/bloom: Bloom and cuckoo filters. S.
 - storage/wal: append-only log with checksums and recovery. M.
 

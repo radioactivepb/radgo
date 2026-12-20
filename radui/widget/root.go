@@ -242,6 +242,7 @@ type Root struct {
 	newDialogHost dialogWinFactory
 	dialogRoots   []*Root
 	dlg           *dialogRoot
+	retiring      []*Root // closed dialogs' Roots, retired at the next Step(nil)
 	// Transitions plays the built-in transitions: Tabs fade between
 	// pages, an Expander slides open and closed, and toasts slide in.
 	// It is off by default, so a change shows in the next frame as
@@ -1402,6 +1403,9 @@ func (r *Root) Post(fn func()) {
 	r.posted = append(r.posted, fn)
 	retired := r.retired
 	host := r.host // a dialog window's Root gets its host late (dialogwindow.go)
+	if _, sizing := host.(sizingHost); sizing && r.dlg != nil {
+		host = r.dlg.owner.host // its window never opened: wake the owner's loop
+	}
 	r.postMu.Unlock()
 	var wake func(window.Event)
 	switch h := host.(type) {

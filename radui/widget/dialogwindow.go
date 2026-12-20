@@ -104,6 +104,11 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	if r.newDialogHost == nil {
 		return ErrNoDialogWindow
 	}
+	if ow, ok := r.host.(*window.Window); ok && !ow.Visible() {
+		// Known before the dialog is attached (which may start work)
+		// to a Root that would not live on.
+		return window.ErrBadOwner
+	}
 	d.Close() // showing elsewhere
 	// The dialog's Root is made first, on a host that draws nothing, so
 	// the dialog is measured where it will live (attaching may start
@@ -120,7 +125,8 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	if err != nil {
 		c.SetContent(nil)
 		d.inWindow = false
-		c.retireDialog()
+		c.cancelTasks()
+		r.retiring = append(r.retiring, c)
 		return err
 	}
 	c.postMu.Lock() // Post reads the host from other goroutines
@@ -185,17 +191,26 @@ func (d *Dialog) closeWindow() {
 	if c.acc != nil {
 		c.acc.remove(c)
 	}
-	c.retireDialog()
+	c.cancelTasks()
+	if o := c.dlg.owner; o != nil {
+		// Retired at the owner's next Step(nil), not inside the handler
+		// that closed the dialog: posted functions and commits run
+		// after handlers, as always.
+		o.retiring = append(o.retiring, c)
+	}
 }
 
-// retireDialog lets go of a dialog's Root that no Step will drive
-// again: its tasks are cancelled, and what was posted to it runs now
-// and, posted later (a cancelled task's OnDone), when the loop wakes
-// for it (retire, retiredWake), as for a closed window's Root.
-func (c *Root) retireDialog() {
-	c.cancelTasks()
-	c.retire()
-	c.frameClosed()
+// retireDialogs lets go of the closed dialogs' Roots that no Step will
+// drive again: what was posted to them runs now and, posted later (a
+// cancelled task's OnDone), when the loop wakes for them (retire,
+// retiredWake), as for a closed window's Root.
+func (r *Root) retireDialogs() {
+	for len(r.retiring) > 0 {
+		c := r.retiring[0]
+		r.retiring = r.retiring[1:]
+		c.retire()
+		c.frameClosed()
+	}
 }
 
 // closeDialogRoots closes the dialog windows r owns, newest first,
@@ -266,7 +281,7 @@ func (c *Root) syncDialogRoot() {
 	if z := o.zoom(); c.UIScale() != z { // the desktop's text size included
 		c.SetUIScale(z)
 	}
-	if c.acc != o.acc && !c.hostClosed() {
+	if c.acc != o.acc && !c.hostClosed() && c.dlg.d.child == c { // its window is open
 		if c.acc != nil {
 			c.acc.remove(c)
 		}
@@ -284,6 +299,7 @@ func (c *Root) syncDialogRoot() {
 // closed some other way (with its owner, or by Window().Close), and
 // grows a window whose dialog no longer fits.
 func (r *Root) stepDialogRoots() error {
+	defer r.retireDialogs()
 	for _, c := range slices.Clone(r.dialogRoots) {
 		d := c.dlg.d
 		if c.hostClosed() {

@@ -237,7 +237,12 @@ func (r *Root) Step(ev window.Event) error {
 		return r.stepDialogRoots()
 	}
 	switch e := ev.(type) {
-	case wakeEvent, accessReady, retiredWake:
+	case retiredWake:
+		// Run handles these itself; a loop of the app's own hands them
+		// to Step: a closed dialog window's Root has no Step(nil) left.
+		e.r.frameClosed()
+		return nil
+	case wakeEvent, accessReady:
 		return nil // only wakes the loop; Step(nil) does the work
 	case accessRefresh:
 		if e.a == r.acc {

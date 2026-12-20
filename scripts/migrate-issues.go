@@ -82,6 +82,7 @@ type issue struct {
 }
 
 type comment struct {
+	ID        int64     `json:"id"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
 	User      *user     `json:"user"`
@@ -100,22 +101,37 @@ func fatalf(f string, a ...any) {
 	os.Exit(1)
 }
 
-// call performs one API request. It refuses any write outside radon/radgo.
-func call(method, path string, body, out any) {
+// call performs one API request with no write recheck.
+func call(method, path string, body, out any) { callCheck(method, path, body, out, nil) }
+
+// callCheck performs one API request. It refuses any write outside radon/radgo.
+//
+// Retry rules:
+//   - GET is retried on 429, 5xx and network errors.
+//   - Any other method is retried only after a 429 (the server did not apply
+//     it). A timeout or 5xx on a write is fatal, because the server may have
+//     applied it: re-run the program and it will resume.
+//   - Before a write is retried, recheck (if set) is called. If it returns
+//     true, the thing already exists, and the write is not sent again.
+func callCheck(method, path string, body, out any, recheck func() bool) {
 	if method != http.MethodGet && !strings.HasPrefix(path, "/repos/"+owner+"/"+target+"/") {
 		fatalf("refusing %s %s: writes are only allowed on %s/%s", method, path, owner, target)
 	}
-	var rdr io.Reader
+	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			fatalf("marshal: %v", err)
 		}
-		rdr = bytes.NewReader(b)
+		payload = b
 	}
 	for attempt := 0; ; attempt++ {
-		if rdr != nil {
-			rdr.(*bytes.Reader).Seek(0, io.SeekStart)
+		if attempt > 0 && method != http.MethodGet && recheck != nil && recheck() {
+			return
+		}
+		var rdr io.Reader
+		if payload != nil {
+			rdr = bytes.NewReader(payload)
 		}
 		req, _ := http.NewRequest(method, apiBase+path, rdr)
 		req.Header.Set("Authorization", "token "+token)
@@ -127,11 +143,16 @@ func call(method, path string, body, out any) {
 		if err == nil {
 			data, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if resp.StatusCode == 429 || resp.StatusCode >= 500 {
+			switch {
+			case resp.StatusCode == 429:
+				err = fmt.Errorf("HTTP 429")
+			case resp.StatusCode >= 500 && method == http.MethodGet:
 				err = fmt.Errorf("HTTP %d", resp.StatusCode)
-			} else if resp.StatusCode >= 300 {
+			case resp.StatusCode >= 500:
+				fatalf("%s %s: HTTP %d, not retried because the write may have been applied; re-run to resume: %s", method, path, resp.StatusCode, truncate(string(data), 300))
+			case resp.StatusCode >= 300:
 				fatalf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, truncate(string(data), 300))
-			} else {
+			default:
 				if method == http.MethodGet {
 					reads++
 				} else {
@@ -144,8 +165,10 @@ func call(method, path string, body, out any) {
 				}
 				return
 			}
+		} else if method != http.MethodGet {
+			fatalf("%s %s: %v (not retried because the write may have been applied; re-run to resume)", method, path, err)
 		}
-		if attempt >= 3 {
+		if attempt >= 5 {
 			fatalf("%s %s: %v", method, path, err)
 		}
 		time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
@@ -195,6 +218,41 @@ func normColor(c string) string {
 		return "#" + c
 	}
 	return c
+}
+
+func issueMarker(repo string, n int) string {
+	return fmt.Sprintf("Moved from %s/%s#%d", owner, repo, n)
+}
+
+// commentMarker is the hidden marker added to every copied comment.
+func commentMarker(repo string, n int, id int64) string {
+	return fmt.Sprintf("<!-- moved-comment %s/%s#%d/%d -->", owner, repo, n, id)
+}
+
+// findMoved maps the "Moved from radon/<repo>#N" marker to the radgo number.
+func findMoved(issues []issue) map[string]int {
+	m := map[string]int{}
+	for _, is := range issues {
+		for _, line := range strings.Split(is.Body, "\n") {
+			if strings.HasPrefix(line, "Moved from radon/") {
+				if i := strings.Index(line, " ("); i > 0 {
+					m[line[:i]] = is.Number
+				}
+			}
+		}
+	}
+	return m
+}
+
+// commentsOf returns the bodies of all radgo comments on issue n, joined.
+// It always reads from the server.
+func commentsOf(n int) string {
+	var sb strings.Builder
+	for _, c := range getAll[comment](fmt.Sprintf("%s/issues/%d/comments", repoPath(target), n), nil) {
+		sb.WriteString(c.Body)
+		sb.WriteString("\n")
+	}
+	return sb.String()
 }
 
 func main() {
@@ -248,7 +306,7 @@ func main() {
 		assignable[strings.ToLower(u.Login)] = true
 	}
 
-	// 2. Labels.
+	// 2. Labels wanted on radgo.
 	type labelWant struct {
 		label
 		note string
@@ -283,24 +341,19 @@ func main() {
 	for _, l := range rgLabels {
 		labelID[l.Name] = l.ID
 	}
+	labelKnown := map[string]bool{} // exists now or will be created
+	for n := range labelID {
+		labelKnown[n] = true
+	}
 	var labelsToCreate []label
 	for _, w := range wanted {
+		labelKnown[w.Name] = true
 		if _, ok := labelID[w.Name]; !ok {
 			labelsToCreate = append(labelsToCreate, w.label)
 		}
 	}
-	for _, l := range labelsToCreate {
-		if !*dry {
-			var created label
-			call("POST", repoPath(target)+"/labels", map[string]string{
-				"name": l.Name, "color": normColor(l.Color), "description": l.Description}, &created)
-			labelID[l.Name] = created.ID
-		} else {
-			writes++ // counted as a planned call in dry-run
-		}
-	}
 
-	// 3. Milestones.
+	// 3. Milestones wanted on radgo.
 	msID := map[string]int64{}
 	for _, m := range rgMilestones {
 		msID[m.Title] = m.ID
@@ -311,6 +364,10 @@ func main() {
 	}
 	var msWanted []msWant
 	msSeen := map[string]bool{}
+	msKnown := map[string]bool{}
+	for t := range msID {
+		msKnown[t] = true
+	}
 	unmapped := map[string]int{} // "repo: title" -> open issue count
 	for _, r := range oldRepos {
 		for _, m := range old[r].milestones {
@@ -328,46 +385,28 @@ func main() {
 				continue
 			}
 			msSeen[nt] = true
+			msKnown[nt] = true
 			msWanted = append(msWanted, msWant{nt, m.Description, m.DueOn})
 		}
 	}
-	msToCreate := 0
+	var msToCreate []msWant
 	for _, w := range msWanted {
-		if _, ok := msID[w.title]; ok {
-			continue
-		}
-		msToCreate++
-		if !*dry {
-			var created milestone
-			body := map[string]any{"title": w.title, "description": w.desc}
-			if w.due != nil {
-				body["due_on"] = *w.due
-			}
-			call("POST", repoPath(target)+"/milestones", body, &created)
-			msID[w.title] = created.ID
-		} else {
-			writes++
+		if _, ok := msID[w.title]; !ok {
+			msToCreate = append(msToCreate, w)
 		}
 	}
 
 	// Existing moved issues, by marker.
-	existing := map[string]int{} // marker -> radgo number
+	existing := findMoved(rgIssues)
 	next := 1
 	for _, is := range rgIssues {
 		if is.Number >= next {
 			next = is.Number + 1
 		}
-		for _, line := range strings.Split(is.Body, "\n") {
-			if strings.HasPrefix(line, "Moved from radon/") {
-				if i := strings.Index(line, " ("); i > 0 {
-					existing[line[:i]] = is.Number
-				}
-			}
-		}
 	}
 	rgCount := len(rgIssues)
 
-	// 4. Issues.
+	// 4. Plan every issue and validate everything before any write.
 	type row struct {
 		repo   string
 		oldNum int
@@ -375,83 +414,176 @@ func main() {
 		newNum int
 		skip   bool
 	}
+	type planned struct {
+		repo      string
+		is        issue
+		marker    string
+		rowIdx    int
+		exists    bool
+		names     []string
+		ms        string
+		assignees []string
+		body      string
+		missing   []comment // comments not yet on radgo, in order
+	}
 	var rows []row
+	var plan []*planned
 	commentCount := map[string]int{}
 	issueCount := map[string]int{}
 	missingAssignees := map[string]bool{}
 	var assigneeNotes []string
+	var problems []string
 	for _, r := range oldRepos {
 		for _, is := range old[r].issues {
-			marker := fmt.Sprintf("Moved from %s/%s#%d", owner, r, is.Number)
-			if n, ok := existing[marker]; ok {
-				rows = append(rows, row{r, is.Number, is.Title, n, true})
-				continue
-			}
-			num := next
-			next++
-			issueCount[r]++
+			p := &planned{repo: r, is: is, marker: issueMarker(r, is.Number)}
 			cs := old[r].comments[is.Number]
-			commentCount[r] += len(cs)
-			rows = append(rows, row{r, is.Number, is.Title, num, false})
-
-			var names []string
-			for _, l := range is.Labels {
-				names = append(names, l.Name)
+			if n, ok := existing[p.marker]; ok {
+				p.exists = true
+				rows = append(rows, row{r, is.Number, is.Title, n, true})
+				have := commentsOf(n)
+				for _, c := range cs {
+					if !strings.Contains(have, commentMarker(r, is.Number, c.ID)) {
+						p.missing = append(p.missing, c)
+					}
+				}
+			} else {
+				num := next
+				next++
+				issueCount[r]++
+				rows = append(rows, row{r, is.Number, is.Title, num, false})
+				p.missing = cs
 			}
-			names = append(names, repoTag[r])
-			ms := ""
+			p.rowIdx = len(rows) - 1
+			commentCount[r] += len(p.missing)
+
+			for _, l := range is.Labels {
+				p.names = append(p.names, l.Name)
+			}
+			p.names = append(p.names, repoTag[r])
 			if is.Milestone != nil {
 				if is.Milestone.Title == desktopMilestone {
-					names = append(names, "desktop")
+					p.names = append(p.names, "desktop")
 				} else if nt, ok := milestoneMap[is.Milestone.Title]; ok {
-					ms = nt
+					p.ms = nt
 				}
 			}
-			var ids []int64
-			for _, n := range names {
-				if id, ok := labelID[n]; ok {
-					ids = append(ids, id)
-				} else if !*dry {
-					fatalf("label %q has no id", n)
+			for _, n := range p.names {
+				if !labelKnown[n] {
+					problems = append(problems, fmt.Sprintf("%s#%d: label %q cannot be resolved (not on radgo and not in the old repo's labels)", r, is.Number, n))
 				}
 			}
-			var assignees []string
+			if p.ms != "" && !msKnown[p.ms] {
+				problems = append(problems, fmt.Sprintf("%s#%d: milestone %q cannot be resolved", r, is.Number, p.ms))
+			}
 			for _, a := range is.Assignees {
 				if assignable[strings.ToLower(a.Login)] {
-					assignees = append(assignees, a.Login)
+					p.assignees = append(p.assignees, a.Login)
 				} else {
 					missingAssignees[a.Login] = true
 					assigneeNotes = append(assigneeNotes, fmt.Sprintf("%s#%d: assignee %s not found on radgo", r, is.Number, a.Login))
 				}
 			}
-			footer := fmt.Sprintf("%s (opened %s by %s).", marker, ctDate(is.CreatedAt), login(is.User))
+			footer := fmt.Sprintf("%s (opened %s by %s).", p.marker, ctDate(is.CreatedAt), login(is.User))
 			body := strings.TrimRight(is.Body, "\n ")
 			if body != "" {
 				body += "\n\n"
 			}
-			body += "---\n\n" + footer
+			p.body = body + "---\n\n" + footer
+			plan = append(plan, p)
+		}
+	}
+	if len(problems) > 0 {
+		for _, p := range problems {
+			fmt.Fprintln(os.Stderr, "problem: "+p)
+		}
+		fatalf("%d problem(s) found; nothing was written", len(problems))
+	}
 
-			if *dry {
-				writes += 1 + len(cs)
-				continue
+	// Write phase (real run only).
+	if *dry {
+		writes += len(labelsToCreate) + len(msToCreate)
+		for _, p := range plan {
+			if !p.exists {
+				writes++
 			}
-			req := map[string]any{"title": is.Title, "body": body, "labels": ids}
-			if len(assignees) > 0 {
-				req["assignees"] = assignees
+			writes += len(p.missing)
+		}
+	} else {
+		for _, l := range labelsToCreate {
+			l := l
+			var created label
+			callCheck("POST", repoPath(target)+"/labels", map[string]string{
+				"name": l.Name, "color": normColor(l.Color), "description": l.Description}, &created,
+				func() bool {
+					for _, x := range getAll[label](repoPath(target)+"/labels", nil) {
+						if x.Name == l.Name {
+							created = x
+							return true
+						}
+					}
+					return false
+				})
+			labelID[l.Name] = created.ID
+		}
+		for _, w := range msToCreate {
+			w := w
+			var created milestone
+			body := map[string]any{"title": w.title, "description": w.desc}
+			if w.due != nil {
+				body["due_on"] = *w.due
 			}
-			if ms != "" {
-				req["milestone"] = msID[ms]
+			callCheck("POST", repoPath(target)+"/milestones", body, &created, func() bool {
+				for _, x := range getAll[milestone](repoPath(target)+"/milestones", url.Values{"state": {"all"}}) {
+					if x.Title == w.title {
+						created = x
+						return true
+					}
+				}
+				return false
+			})
+			msID[w.title] = created.ID
+		}
+		for _, p := range plan {
+			p := p
+			num := rows[p.rowIdx].newNum
+			if !p.exists {
+				var ids []int64
+				for _, n := range p.names {
+					id, ok := labelID[n]
+					if !ok || id == 0 {
+						fatalf("label %q has no id", n)
+					}
+					ids = append(ids, id)
+				}
+				req := map[string]any{"title": p.is.Title, "body": p.body, "labels": ids}
+				if len(p.assignees) > 0 {
+					req["assignees"] = p.assignees
+				}
+				if p.ms != "" {
+					req["milestone"] = msID[p.ms]
+				}
+				var created issue
+				callCheck("POST", repoPath(target)+"/issues", req, &created, func() bool {
+					all := getAll[issue](repoPath(target)+"/issues", url.Values{"state": {"all"}})
+					if n, ok := findMoved(all)[p.marker]; ok {
+						created.Number = n
+						return true
+					}
+					return false
+				})
+				if created.Number != num {
+					fmt.Printf("note: %s#%d became radgo#%d (predicted %d)\n", p.repo, p.is.Number, created.Number, num)
+					rows[p.rowIdx].newNum = created.Number
+					next = created.Number + 1
+				}
+				num = created.Number
 			}
-			var created issue
-			call("POST", repoPath(target)+"/issues", req, &created)
-			if created.Number != num {
-				fmt.Printf("note: %s#%d became radgo#%d (predicted %d)\n", r, is.Number, created.Number, num)
-				rows[len(rows)-1].newNum = created.Number
-				next = created.Number + 1
-			}
-			for _, c := range cs {
-				cb := fmt.Sprintf("**%s**, %s:\n\n%s", login(c.User), ctTime(c.CreatedAt), c.Body)
-				call("POST", fmt.Sprintf("%s/issues/%d/comments", repoPath(target), created.Number), map[string]string{"body": cb}, nil)
+			for _, c := range p.missing {
+				c := c
+				mk := commentMarker(p.repo, p.is.Number, c.ID)
+				cb := fmt.Sprintf("**%s**, %s:\n\n%s\n\n%s", login(c.User), ctTime(c.CreatedAt), c.Body, mk)
+				callCheck("POST", fmt.Sprintf("%s/issues/%d/comments", repoPath(target), num), map[string]string{"body": cb}, nil,
+					func() bool { return strings.Contains(commentsOf(num), mk) })
 			}
 		}
 	}
@@ -494,7 +626,7 @@ func main() {
 	for _, l := range labelsToCreate {
 		fmt.Printf("  + %s\n", l.Name)
 	}
-	fmt.Printf("Milestones to create: %d\n", msToCreate)
+	fmt.Printf("Milestones to create: %d\n", len(msToCreate))
 	for _, r := range oldRepos {
 		cnt := map[string]int{}
 		for _, is := range old[r].issues {
@@ -543,7 +675,7 @@ func main() {
 	fmt.Printf("Issues already moved (skipped): %d\n", skipped)
 	if *dry {
 		fmt.Printf("API calls: %d GET so far (all reads); a real run would make %d more write calls (%d labels, %d milestones, %d issues, %d comments), about %d in total\n",
-			reads, writes, len(labelsToCreate), msToCreate, issueCount["radlib-go"]+issueCount["radui-go"], commentCount["radlib-go"]+commentCount["radui-go"], reads+writes)
+			reads, writes, len(labelsToCreate), len(msToCreate), issueCount["radlib-go"]+issueCount["radui-go"], commentCount["radlib-go"]+commentCount["radui-go"], reads+writes)
 	} else {
 		fmt.Printf("API calls made: %d GET, %d write\n", reads, writes)
 	}

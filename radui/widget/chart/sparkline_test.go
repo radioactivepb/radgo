@@ -57,6 +57,15 @@ func TestSparklineAccessAndSpan(t *testing.T) {
 	if l.Series() != nil {
 		t.Error("series not cleared")
 	}
+	// A flat series keeps its fraction digits.
+	f := NewSeries("Load", nil)
+	f.SetPoints([]float64{0, 1}, []float64{0.25, 0.25})
+	fl := NewSparkline(f)
+	fl.SetLabel("flat")
+	h.Root().SetContent(fl)
+	if d := h.Find(a11y.RoleImage, "flat").Description(); d != "Load: 0.25 to 0.25, latest 0.25" {
+		t.Errorf("flat description %q", d)
+	}
 	// Empty and all-NaN series paint nothing and do not panic.
 	e := NewSparkline(NewSeries("E", nil))
 	n := NewSeries("N", nil)

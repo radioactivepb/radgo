@@ -38,6 +38,19 @@ func (l *labeler) setLocale(tag string) {
 	}
 }
 
+// valueStep is the step to format values of the range lo to hi with:
+// a tenth of the range, or of the values' size when the range is flat,
+// so 0.25 to 0.25 reads "0.25", not "0".
+func valueStep(lo, hi float64) float64 {
+	if d := (hi - lo) / 10; d > 0 && finite(d) {
+		return d
+	}
+	if m := max(math.Abs(lo), math.Abs(hi)) / 100; m > 0 && finite(m) {
+		return m
+	}
+	return 1
+}
+
 // fracDigits is how many fraction digits labels need to tell multiples
 // of step apart: 0 for steps of 1 and up, 1 for 0.5, 2 for 0.25.
 func fracDigits(step float64) int {

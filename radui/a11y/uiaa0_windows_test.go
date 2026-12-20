@@ -607,6 +607,17 @@ func a0ElementFromPoint(auto uintptr, x, y int32) (uintptr, hresult) {
 	return outCall(auto, slotAutomationElementFromPoint, uintptr(uint64(uint32(x))|uint64(uint32(y))<<32))
 }
 
+// a0Covered and a0Uncovered count the client's ElementFromPoint queries
+// made while another program's window was at the point, and the others.
+var a0Covered, a0Uncovered atomic.Int32
+
+// a0OtherProcess reports whether window h belongs to another process.
+func a0OtherProcess(h uintptr) bool {
+	var pid uint32
+	procA0GetWindowThreadProcess.Call(h, uintptr(unsafe.Pointer(&pid)))
+	return pid != 0 && pid != uint32(os.Getpid())
+}
+
 // a0TopWindowAt is the top-level window at screen point (x, y)
 // (WindowFromPoint, then GetAncestor GA_ROOT). The POINT is passed as
 // a0ElementFromPoint passes it.
@@ -720,10 +731,10 @@ func TestUIAGateA0(t *testing.T) {
 		}
 	}
 	if len(pts) == 0 {
-		if top := a0TopWindowAt(px, py); top != p.hwnd {
-			// GitHub's Windows arm64 runners have a window over the
-			// test window: UIA asks that window instead.
-			t.Logf("ElementProviderFromPoint never reached the provider: window %#x is at (%d, %d)", top, px, py)
+		if a0Covered.Load() > 0 && a0Uncovered.Load() == 0 {
+			// GitHub's Windows arm64 runners have another program's
+			// window over the test window: UIA asks that window.
+			t.Logf("ElementProviderFromPoint never reached the provider: another program's window was at (%d, %d) at each query", px, py)
 		} else {
 			t.Error("ElementProviderFromPoint never reached the provider")
 		}
@@ -815,6 +826,11 @@ func a0Client(hwnd uintptr, px, py int32, msgs chan<- a0Msg, ack <-chan struct{}
 				}
 				releaseIf(rv)
 			}
+		}
+		if top := a0TopWindowAt(px, py); top != 0 && top != hwnd && a0OtherProcess(top) {
+			a0Covered.Add(1)
+		} else {
+			a0Uncovered.Add(1)
 		}
 		pt, hr := a0ElementFromPoint(auto, px, py)
 		if hr != sOK || pt == 0 {

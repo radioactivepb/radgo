@@ -35,8 +35,16 @@ func TestDashboard(t *testing.T) {
 		t.Fatalf("heap has %d samples, want 6", n)
 	}
 
+	c := d.snapshot()
+	if c.heap.Len() != 6 || c.gcs.Len() != 6 {
+		t.Fatalf("snapshot has %d and %d samples, want 6", c.heap.Len(), c.gcs.Len())
+	}
+	x0, y0 := d.routines.At(3)
+	if x1, y1 := c.routines.At(3); x1 != x0 || y1 != y0 {
+		t.Fatalf("snapshot point 3 = (%v, %v), want (%v, %v)", x1, y1, x0, y0)
+	}
 	var buf bytes.Buffer
-	if err := pdfexport.Write(&buf, dashboard(d, false), nil); err != nil {
+	if err := pdfexport.Write(&buf, dashboard(c, false), nil); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(buf.Bytes(), []byte("%PDF-")) {

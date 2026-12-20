@@ -431,6 +431,11 @@ func (d *Decoder) csi(p []byte, emit func(Input), final bool) int {
 			d.inPaste, d.paste, d.truncated = true, d.paste[:0], false
 		case 201:
 			// A paste end with no start: ignore.
+		case 27:
+			// xterm modifyOtherKeys: CSI 27 ; modifiers ; code ~.
+			if c, err := strconv.Atoi(arg(2)); err == nil {
+				codeKey(c, mods(arg(1)), emit)
+			}
 		default:
 			if k, ok := tildeKeys[num]; ok {
 				emit(Input{Key: k, Mods: mods(arg(1))})
@@ -442,23 +447,27 @@ func (d *Decoder) csi(p []byte, emit func(Input), final bool) int {
 		if err != nil {
 			break
 		}
-		m := mods(arg(1))
-		switch c {
-		case 13:
-			emit(Input{Key: KeyEnter, Mods: m})
-		case 9:
-			emit(Input{Key: KeyTab, Mods: m})
-		case 27:
-			emit(Input{Key: KeyEsc, Mods: m})
-		case 127:
-			emit(Input{Key: KeyBackspace, Mods: m})
-		default:
-			if c >= 0x20 && c < 0xe000 && utf8.ValidRune(rune(c)) {
-				emit(Input{Rune: rune(c), Mods: m})
-			}
-		}
+		codeKey(c, mods(arg(1)), emit)
 	}
 	return n
+}
+
+// codeKey emits the key with Unicode code c (CSI u and modifyOtherKeys).
+func codeKey(c int, m Mods, emit func(Input)) {
+	switch c {
+	case 13:
+		emit(Input{Key: KeyEnter, Mods: m})
+	case 9:
+		emit(Input{Key: KeyTab, Mods: m})
+	case 27:
+		emit(Input{Key: KeyEsc, Mods: m})
+	case 127:
+		emit(Input{Key: KeyBackspace, Mods: m})
+	default:
+		if c >= 0x20 && c < 0xe000 && utf8.ValidRune(rune(c)) {
+			emit(Input{Rune: rune(c), Mods: m})
+		}
+	}
 }
 
 // pasteStep reads paste content up to the end marker.

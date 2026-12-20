@@ -2,7 +2,7 @@ package widget_test
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 
@@ -20,7 +20,7 @@ func ExampleNewBreadcrumb() {
 	bar := widget.NewBreadcrumb(segments()...)
 	bar.SetIcon(0, icon.Folder)
 	open := func(d string) {
-		dir = filepath.Clean(d)
+		dir = path.Clean(d) // slash paths, as the segments are
 		bar.SetSegments(segments()...)
 		bar.SetIcon(0, icon.Folder)
 	}

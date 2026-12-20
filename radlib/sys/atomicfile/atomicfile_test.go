@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // entries lists the names in dir, so tests can check that no temporary
@@ -373,11 +375,32 @@ func TestConcurrentWriters(t *testing.T) {
 		if len(b) != 4096 || strings.Count(string(b), string(b[:1])) != 4096 {
 			t.Fatalf("read a mixed or partial file (%d bytes)", len(b))
 		}
+		if runtime.GOOS == "windows" {
+			// Each open read handle makes a replace wait (no delete
+			// sharing), so back-to-back reads could starve the writers
+			// past replace's one-second retry on a slow runner (seen on
+			// windows-arm64). Leave them gaps, as real readers do.
+			time.Sleep(time.Millisecond)
+		}
 	}
+	ok := 0
 	for range n {
-		if err := <-done; err != nil {
+		err := <-done
+		if err != nil && runtime.GOOS == "windows" && (errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.Errno(32))) { // 32: ERROR_SHARING_VIOLATION
+			// Twenty replaces of one file at once, with Defender
+			// opening each new version, can keep one refused past
+			// replace's one-second retry (seen on windows-arm64):
+			// the documented limit, not a broken file.
+			t.Log(err)
+			continue
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
+		ok++
+	}
+	if ok == 0 {
+		t.Fatal("no writer succeeded")
 	}
 	wantOnly(t, dir, "a")
 }

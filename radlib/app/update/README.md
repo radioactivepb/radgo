@@ -305,7 +305,7 @@ func Target() (string, error)
 
 Target returns what an update replaces for the running program: the AppImage file when running from one (\$APPIMAGE), the enclosing .app bundle on macOS, or the executable itself, with symlinks resolved.
 
-\$APPIMAGE counts only when it belongs to this process: the executable lies inside \$APPDIR, \$APPDIR is a mount point and \$APPIMAGE is a regular file. A program started from an AppImage terminal or launcher inherits that launcher's \$APPIMAGE, which Target ignores \(radgo \#74\).
+\$APPIMAGE counts only when it belongs to this process: the executable lies inside \$APPDIR, \$APPDIR is a mount point and \$APPIMAGE is a regular file. A program started from an AppImage terminal or launcher inherits that launcher's \$APPIMAGE, which Target ignores (radgo \#74).
 
 <a name="Asset"></a>
 ## type Asset

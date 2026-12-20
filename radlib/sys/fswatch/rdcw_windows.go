@@ -38,10 +38,23 @@ type rdcw struct {
 	byDir   map[handleKey]*dirHandle   // open handles
 	rootOf  map[string]*dirHandle      // scanner root -> the handle serving it
 	polled  map[string]bool            // roots Windows cannot watch: polled
+	reopen  map[string]retry           // polled roots whose handle failed to open
 	failed  map[handleKey]int          // directory -> failed reads in a row
 	index   map[string]map[string]bool // lower-case path -> roots in rootOf or polled
 	dirID   map[string]fileID          // directory root -> its identity when attached
+
+	// wrote holds, for a file reported written or created, its own
+	// size and last-write time when it was reported, which can be ahead
+	// of its listing. Only process uses it, on the loop's goroutine.
+	wrote map[string]stamp
 }
+
+// stamp is a file's size and last-write time.
+type stamp struct{ size, mtime int64 }
+
+// maxWrote bounds rdcw.wrote; past it the map is cleared, which can only
+// let one more Write through for a file.
+const maxWrote = 4096
 
 type handleKey struct {
 	dir       string
@@ -81,9 +94,12 @@ const (
 	fileReadAttributes    = 0x0080 // FILE_READ_ATTRIBUTES
 	fileStandardInfoClass = 1      // FileStandardInfo
 
+	// The attributes stay in the filter for the read-only attribute
+	// (Chmod). A change of the creation time is not asked for: the
+	// listing does not show it, so it could only be a false Write.
 	notifyFilter = syscall.FILE_NOTIFY_CHANGE_FILE_NAME | syscall.FILE_NOTIFY_CHANGE_DIR_NAME |
 		syscall.FILE_NOTIFY_CHANGE_ATTRIBUTES | syscall.FILE_NOTIFY_CHANGE_SIZE |
-		syscall.FILE_NOTIFY_CHANGE_LAST_WRITE | syscall.FILE_NOTIFY_CHANGE_CREATION
+		syscall.FILE_NOTIFY_CHANGE_LAST_WRITE
 
 	errorInvalidFunction  syscall.Errno = 1
 	errorNotSupported     syscall.Errno = 50
@@ -112,9 +128,11 @@ func newNative(w *Watcher) (backend, error) {
 		byDir:   map[handleKey]*dirHandle{},
 		rootOf:  map[string]*dirHandle{},
 		polled:  map[string]bool{},
+		reopen:  map[string]retry{},
 		failed:  map[handleKey]int{},
 		index:   map[string]map[string]bool{},
 		dirID:   map[string]fileID{},
+		wrote:   map[string]stamp{},
 	}
 	b.scanner.left = b.dirsLeft
 	w.wg.Add(1)
@@ -128,14 +146,6 @@ func lastError(err error) error {
 		return syscall.EINVAL
 	}
 	return err
-}
-
-// unwatchable reports whether opening or reading a directory handle failed
-// because the file system cannot notify (some network and virtual drives):
-// such a root is polled.
-func unwatchable(err error) bool {
-	return errors.Is(err, errorInvalidFunction) || errors.Is(err, errorNotSupported) ||
-		errors.Is(err, errorInvalidParameter)
 }
 
 func (b *rdcw) isRecursiveRoot(p string) bool {
@@ -170,6 +180,16 @@ func (b *rdcw) add(path string) error {
 // recursive root takes over the roots below it from the handles they had,
 // so that no handle stays open below it: that would stop the user
 // renaming the directories in between.
+//
+// A root that needs a handle of its own on a removable drive, or whose
+// handle cannot be opened for any reason, is polled instead: the scanner
+// could list it, and the 0.2 backend polled every root. Opening fails
+// on a file system that cannot notify (some network and virtual drives),
+// and on a directory the user may not list, such as the parent of a
+// file root that can only be read. Except on a file system that cannot
+// notify, opening is tried again later (retryOpen), since it can also
+// fail for a moment (a virus scanner holding the directory). It returns
+// only ErrClosed.
 func (b *rdcw) attach(path string, dir, recursive bool) error {
 	id := fileID{}
 	if dir {
@@ -199,13 +219,20 @@ func (b *rdcw) attach(path string, dir, recursive bool) error {
 	}
 	h := b.byDir[hk]
 	if h == nil {
+		if onRemovable(hk.dir) {
+			b.setPolledLocked(path)
+			delete(b.reopen, path)
+			return nil
+		}
 		var err error
 		if h, err = b.open(hk); err != nil {
-			if unwatchable(err) {
-				b.setPolledLocked(path)
-				return nil
+			b.setPolledLocked(path)
+			if cannotNotify(err) {
+				delete(b.reopen, path)
+			} else {
+				b.scheduleLocked(path)
 			}
-			return &os.PathError{Op: "fswatch watch", Path: hk.dir, Err: err}
+			return nil
 		}
 	}
 	b.setRootLocked(path, h)
@@ -243,6 +270,7 @@ func (b *rdcw) setRootLocked(r string, h *dirHandle) {
 		}
 	}
 	delete(b.polled, r)
+	delete(b.reopen, r)
 	h.roots[r] = true
 	b.rootOf[r] = h
 	b.indexLocked(r, true)
@@ -304,10 +332,26 @@ func (b *rdcw) covering(path string) *dirHandle {
 	}
 }
 
+// cannotNotify reports whether opening or reading a directory handle
+// failed because the file system cannot notify (some network and
+// virtual drives), which trying again does not change.
+func cannotNotify(err error) bool {
+	return errors.Is(err, errorInvalidFunction) || errors.Is(err, errorNotSupported) ||
+		errors.Is(err, errorInvalidParameter)
+}
+
+// openFault, when set by a test, makes open fail with its error.
+var openFault func(dir string) error
+
 // open opens a directory handle, ties it to the port and queues its first
 // read. b.mu is held.
 func (b *rdcw) open(hk handleKey) (*dirHandle, error) {
-	p, err := syscall.UTF16PtrFromString(hk.dir)
+	if openFault != nil {
+		if err := openFault(hk.dir); err != nil {
+			return nil, err
+		}
+	}
+	p, err := syscall.UTF16PtrFromString(longPath(hk.dir))
 	if err != nil {
 		return nil, err
 	}
@@ -383,6 +427,7 @@ func (b *rdcw) detach(onlyGone bool, roots ...string) {
 		}
 		b.indexLocked(r, false)
 		delete(b.polled, r)
+		delete(b.reopen, r)
 		delete(b.dirID, r)
 		h := b.rootOf[r]
 		if h == nil {
@@ -751,12 +796,15 @@ func (b *rdcw) process(bt *batch) {
 	for _, r := range order {
 		for _, ev := range b.scanner.rescan(r) {
 			seen[ev.Name] = true
+			b.rememberStamp(ev)
 		}
 	}
 	// NTFS updates the size in a directory entry lazily while the writer
 	// keeps the file open, so a write can leave the listing unchanged. A
 	// FILE_ACTION_MODIFIED for a file the rescan reported nothing for is
-	// still a Write.
+	// still a Write, if the file's own size or last-write time moved:
+	// Windows sends the same record for a change of other attributes
+	// (hidden, archive), and often two records for one save.
 	for _, p := range bt.modified {
 		b.mu.Lock()
 		names := b.rootsLocked(p)
@@ -765,8 +813,11 @@ func (b *rdcw) process(bt *batch) {
 			names = []string{p}
 		}
 		for _, name := range names {
-			if !seen[name] && b.isFile(name) {
-				seen[name] = true
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if e, ok := b.fileEntry(name); ok && b.wroteSince(name, stamp{e.size, e.mtime}) {
 				b.w.emit(Event{Name: name, Op: Write})
 			}
 		}
@@ -779,19 +830,15 @@ func (b *rdcw) process(bt *batch) {
 			rt := b.scanner.roots[r]
 			b.scanner.mu.Unlock()
 			if rt != nil {
-				if err := b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)); err != nil && !errors.Is(err, ErrClosed) {
-					b.mu.Lock()
-					b.setPolledLocked(r)
-					b.mu.Unlock()
-				}
+				b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)) // fails only when closed
 			}
 		}
 	}
 }
 
-// isFile reports whether p is a file in the scanner's latest listing: a
-// watched file, or a file entry of a watched directory.
-func (b *rdcw) isFile(p string) bool {
+// fileEntry returns p's entry in the scanner's latest listing, if p is a
+// file there: a watched file, or a file entry of a watched directory.
+func (b *rdcw) fileEntry(p string) (entry, bool) {
 	b.mu.Lock()
 	roots := b.rootsLocked(p)
 	b.mu.Unlock()
@@ -799,14 +846,57 @@ func (b *rdcw) isFile(p string) bool {
 	defer b.scanner.mu.Unlock()
 	for _, rp := range roots {
 		if r := b.scanner.roots[rp]; r != nil {
-			return !r.dir
+			e, ok := r.snap[""]
+			return e, ok && !r.dir
 		}
 	}
 	if r := b.scanner.roots[filepath.Dir(p)]; r != nil && r.dir {
 		e, ok := r.snap[filepath.Base(p)]
-		return ok && !e.dir
+		return e, ok && !e.dir
 	}
-	return false
+	return entry{}, false
+}
+
+// rememberStamp keeps, for a file the rescan reported written or created,
+// its current size and last-write time, which can be ahead of its
+// listing: a later modified record of the same save is then no Write.
+// Called on the loop's goroutine only.
+func (b *rdcw) rememberStamp(ev Event) {
+	delete(b.wrote, ev.Name)
+	if ev.IsDir || !ev.Op.Has(Write) && !ev.Op.Has(Create) {
+		return
+	}
+	if info, err := os.Lstat(ev.Name); err == nil && !info.IsDir() {
+		if len(b.wrote) >= maxWrote {
+			clear(b.wrote)
+		}
+		b.wrote[ev.Name] = stamp{info.Size(), info.ModTime().UnixNano()}
+	}
+}
+
+// wroteSince reports whether the file at p has another size or
+// last-write time than when it was last reported written or created,
+// or, if it was not, than listed, and remembers the current ones. os.Lstat reads them from the file itself
+// (GetFileAttributesEx), not from its directory entry. Called on the
+// loop's goroutine only.
+func (b *rdcw) wroteSince(p string, listed stamp) bool {
+	info, err := os.Lstat(p)
+	if err != nil {
+		return false // gone: its rescan reports it
+	}
+	cur := stamp{info.Size(), info.ModTime().UnixNano()}
+	ref, ok := b.wrote[p]
+	if !ok {
+		ref = listed
+	}
+	if cur == ref {
+		return false
+	}
+	if len(b.wrote) >= maxWrote {
+		clear(b.wrote)
+	}
+	b.wrote[p] = cur
+	return true
 }
 
 // poll rescans the roots Windows cannot watch.
@@ -822,6 +912,123 @@ func (b *rdcw) poll() {
 		b.scanner.rescan(r)
 	}
 	b.prune()
+	b.retryOpen()
+}
+
+// reopenAfter is how long a root whose handle could not be opened is
+// polled before opening it is tried again; the wait doubles after each
+// failed try, up to reopenMax. Variables for tests.
+var (
+	reopenAfter = 10 * time.Second
+	reopenMax   = 5 * time.Minute
+)
+
+// retry is when to try opening a polled root's handle again, and how
+// long the last wait was.
+type retry struct {
+	at   time.Time
+	wait time.Duration
+}
+
+// scheduleLocked sets when to try opening root r's handle again: after
+// reopenAfter the first time, then twice the last wait. b.mu is held.
+func (b *rdcw) scheduleLocked(r string) {
+	wait := reopenAfter
+	if prev, ok := b.reopen[r]; ok {
+		wait = min(max(2*prev.wait, reopenAfter), reopenMax)
+	}
+	b.reopen[r] = retry{at: time.Now().Add(wait), wait: wait}
+}
+
+// retryOpen tries again to open a handle for the roots attach polled
+// because opening failed, once their time has come. It tries each
+// directory once, without b.mu and without retryTransient's pauses,
+// and attaches only the roots whose directory opened, so a root that
+// keeps failing costs one open per try. A root that gets a handle is
+// rescanned at once, so that nothing changed between its last poll and
+// the open is missed. Called on the loop's goroutine.
+func (b *rdcw) retryOpen() {
+	now := time.Now()
+	b.mu.Lock()
+	var due []string
+	for r, t := range b.reopen {
+		if !now.Before(t.at) {
+			due = append(due, r)
+		}
+	}
+	b.mu.Unlock()
+	sort.Strings(due)
+	opens := map[string]bool{} // directory -> it opened, for this round
+	for _, r := range due {
+		b.scanner.mu.Lock()
+		rt := b.scanner.roots[r]
+		b.scanner.mu.Unlock()
+		if rt == nil {
+			continue // prune drops it
+		}
+		dir := r
+		if !rt.dir {
+			dir = filepath.Dir(r)
+		}
+		b.mu.Lock()
+		covered := b.covering(r) != nil || b.byDir[handleKey{dir: dir}] != nil
+		b.mu.Unlock()
+		if !covered {
+			ok, tried := opens[dir]
+			if !tried {
+				ok = canOpen(dir)
+				opens[dir] = ok
+			}
+			if !ok {
+				b.mu.Lock()
+				if _, ok := b.reopen[r]; ok {
+					b.scheduleLocked(r)
+				}
+				b.mu.Unlock()
+				continue
+			}
+		}
+		b.mu.Lock()
+		if !b.polled[r] || b.closed {
+			delete(b.reopen, r)
+			b.mu.Unlock()
+			continue
+		}
+		delete(b.polled, r) // else attach keeps polling it
+		b.mu.Unlock()
+		b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)) // polls it again on failure
+		b.mu.Lock()
+		native := b.rootOf[r] != nil
+		if !native && !b.polled[r] && !b.closed {
+			b.setPolledLocked(r) // attach did nothing (closing): keep the state whole
+		}
+		gone := !b.isRoot(r) // removed while attaching
+		b.mu.Unlock()
+		if gone {
+			b.detach(true, r)
+		} else if native {
+			b.scanner.rescan(r)
+		}
+	}
+}
+
+// canOpen reports whether the directory opens now, in one try.
+func canOpen(dir string) bool {
+	if openFault != nil && openFault(dir) != nil {
+		return false
+	}
+	p, err := syscall.UTF16PtrFromString(longPath(dir))
+	if err != nil {
+		return false
+	}
+	h, err := syscall.CreateFile(p, fileListDirectory,
+		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
+		nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return false
+	}
+	syscall.CloseHandle(h)
+	return true
 }
 
 // shutdown closes every handle, waits (briefly) for the cancelled reads

@@ -95,6 +95,9 @@ func TestConPTYSize(t *testing.T) {
 	}
 }
 
+// TestConPTYCloseEndsProgram: closing the controller ends the started
+// program, also one that ignores CTRL_CLOSE_EVENT (cmd.exe /k does, on
+// the CI runners): it is terminated closeGrace after the close (#56).
 func TestConPTYCloseEndsProgram(t *testing.T) {
 	c := exec.Command(conptyCmdExe(t), "/q", "/k")
 	ptm := conptyStart(t, c, nil)
@@ -105,9 +108,10 @@ func TestConPTYCloseEndsProgram(t *testing.T) {
 	ptm.Close()
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
+	limit := closeGrace + 10*time.Second
 	select {
 	case <-done:
-	case <-time.After(conptyDeadline):
+	case <-time.After(limit):
 		// Say whether the input relay saw the close and closed the
 		// pseudo console (then cmd.exe ignored CTRL_CLOSE_EVENT), or
 		// never got that far.
@@ -118,7 +122,7 @@ func TestConPTYCloseEndsProgram(t *testing.T) {
 			p.mu.Unlock()
 		}
 		c.Process.Kill()
-		t.Fatalf("program still running %v after the controller was closed (pseudo console closed: %s)", conptyDeadline, closed)
+		t.Fatalf("program still running %v after the controller was closed (pseudo console closed: %s)", limit, closed)
 	}
 }
 

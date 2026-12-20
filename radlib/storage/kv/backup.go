@@ -42,7 +42,7 @@ func (tx *Tx) WriteTo(w io.Writer) (int64, error) {
 	for id := pgid(2); id < m.high; {
 		cnt := min(batch, int(m.high-id))
 		chunk := buf[:cnt*ps]
-		n, err := db.f.ReadAt(chunk, int64(id)*int64(ps))
+		n, err := db.readAt(chunk, int64(id)*int64(ps))
 		if err != nil && db.closed.Load() {
 			return written, ErrClosed
 		}

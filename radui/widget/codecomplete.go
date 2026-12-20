@@ -155,6 +155,9 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	// dropped. Deleting text there (Backspace) moves offset back.
 	a, asked := c.compAsk, offset
 	since := a.ok && a.off == offset
+	if since && a.reset {
+		return
+	}
 	if since && !a.lost {
 		for _, ch := range a.changes {
 			if cut := ch.Off + ch.Removed; ch.Removed > 0 && ch.Off < offset &&
@@ -262,6 +265,7 @@ type codeAsk struct {
 	off     int
 	ok      bool
 	lost    bool // more than codeAskChanges changes were made
+	reset   bool // SetText replaced the text: answers are dropped
 	changes []buffer.Change
 }
 
@@ -271,9 +275,10 @@ type codeAsk struct {
 // Start at the offset does. Start before the offset moves on with text
 // inserted right before it, staying at the word's start. ok is false
 // when a change replaced text across either end, or the whole range,
-// so the range no longer means anything.
+// or deleted all of a range that was not empty, so the range no longer
+// means anything.
 func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
-	startAfter, after := start < a.off, end > a.off
+	startAfter, after, empty := start < a.off, end > a.off, start == end
 	for _, ch := range a.changes {
 		if ch.Removed > 0 {
 			cut := ch.Off + ch.Removed
@@ -285,7 +290,7 @@ func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
 		start = codeAdjust(start, ch, startAfter && ch.Removed == 0)
 		end = codeAdjust(end, ch, after)
 	}
-	return start, end, true
+	return start, end, start < end || empty
 }
 
 // adjustCompletions moves the list's offsets through a change.

@@ -200,7 +200,9 @@ func (f *field) unstructured(v string, encodeLong bool) {
 	}
 	plain := isASCII(v) && (!encodeLong || !strings.Contains(v, "=?"))
 	if plain && encodeLong {
-		for _, w := range strings.Fields(v) {
+		// Each piece between fold points must fit a line; pieces joined
+		// by double spaces or tabs cannot be folded apart.
+		for _, w := range splitFoldable(v) {
 			if len(w) > lineWidth-1 {
 				plain = false
 				break

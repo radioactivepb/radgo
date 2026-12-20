@@ -405,6 +405,22 @@ func TestFolding(t *testing.T) {
 	if got := h.Get("Subject"); got != strings.TrimSpace(m.Subject) {
 		t.Errorf("Subject = %q", got)
 	}
+	// Words joined by double spaces or tabs cannot be folded apart: a
+	// long run of them is encoded instead of making a long line.
+	for _, sep := range []string{"  ", "\t"} {
+		m.Subject = strings.Repeat("ab"+sep, 400)
+		raw = write(t, m)
+		h, _ = parse(t, raw)
+		if got := decodeHeader(t, h.Get("Subject")); got != strings.TrimRight(m.Subject, " \t") && got != m.Subject {
+			t.Errorf("Subject %q", got)
+		}
+		head, _, _ := strings.Cut(string(raw), "\r\n\r\n")
+		for _, l := range strings.Split(head, "\r\n") {
+			if len(l) > lineWidth {
+				t.Errorf("Subject line of %d characters", len(l))
+			}
+		}
+	}
 	// An extra field with a word over 998 characters cannot be written.
 	m = base()
 	m.Header = textproto.MIMEHeader{"X-Long": {strings.Repeat("z", 1000)}}

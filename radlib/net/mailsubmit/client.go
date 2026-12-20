@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"git.radon.win/radon/radgo/radlib/auth/oauth2"
 	"git.radon.win/radon/radgo/radlib/auth/sasl"
@@ -575,14 +576,20 @@ func decodeChallenge(s string) ([]byte, error) {
 	return b, nil
 }
 
-// printable replaces control characters, so server text is safe to show.
+// printable replaces control characters (C0, DEL and C1) with spaces,
+// so server text is safe to show.
 func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
-			return ' '
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < ' ' || c >= 0x7f {
+			return strings.Map(func(r rune) rune {
+				if unicode.IsControl(r) {
+					return ' '
+				}
+				return r
+			}, s)
 		}
-		return r
-	}, s)
+	}
+	return s
 }
 
 // begin locks c for one call bounded by ctx. end must be called with a
@@ -855,7 +862,9 @@ func (c *Client) readLine(max int) (string, error) {
 			}
 			return "", fmt.Errorf("mailsubmit: %w", err)
 		}
-		line := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+		// Control characters (terminal escapes from a hostile server)
+		// become spaces, so replies are safe to log and print.
+		line := printable(strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"))
 		if c.opt.OnReply != nil {
 			c.opt.OnReply(line)
 		}

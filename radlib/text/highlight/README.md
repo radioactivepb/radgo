@@ -46,7 +46,7 @@ A Highlighter keeps the tokens of a text/buffer Buffer current as it is edited. 
 
 ### Limits
 
-Lines longer than DefaultMaxLineLength bytes (Highlighter.MaxLineLength) are not tokenized by the Highlighter and come back as one token with the scopes open at the start of the line (the grammar's root scope on the first line), as VS Code does; the state carries over to the next line unchanged. Each regular expression search is bounded, so a pathological grammar pattern makes a token plain rather than stalling; Registry.Errors lists patterns that failed to compile.
+Lines longer than DefaultMaxLineLength bytes are not tokenized, by TokenizeLine, Tokenize, WriteHTML and the Highlighter alike, and come back as one token with the scopes open at the start of the line (the grammar's root scope on the first line), as VS Code does; the state carries over to the next line unchanged. Only the Highlighter can change the limit (Highlighter.MaxLineLength; negative for none, for trusted text). The limit is there because the time to tokenize one line grows with the square of its length for many grammars: a rule's lookahead may read to the end of the line for every token (200 KB of minified JavaScript on one line took 30 s). A line under the limit takes well under a second for ordinary code and up to a few seconds for text written to be slow, so bound the size of untrusted text as well. Each regular expression search is bounded, so a pathological grammar pattern makes a token plain rather than stalling; Registry.Errors lists patterns that failed to compile.
 
 ### Status
 
@@ -157,7 +157,7 @@ func main() {
 
 ## Constants
 
-<a name="DefaultMaxLineLength"></a>DefaultMaxLineLength is the line length past which a Highlighter does not tokenize a line, as VS Code does: very long lines (minified code) get one token with the scopes open at their start.
+<a name="DefaultMaxLineLength"></a>DefaultMaxLineLength is the line length, in bytes, past which TokenizeLine, Tokenize, WriteHTML and a Highlighter do not tokenize a line, as VS Code does: very long lines (minified code) get one token with the scopes open at their start. Tokenizing costs time quadratic in the length of a line for many grammars (see the package doc, "Limits"); only Highlighter.MaxLineLength changes the limit.
 
 ```go
 const DefaultMaxLineLength = 20000
@@ -187,7 +187,7 @@ Hex formats a color as \#rrggbb, or \#rrggbbaa when it is not opaque.
 func WriteHTML(w io.Writer, g *Grammar, th *Theme, text string) error
 ```
 
-WriteHTML writes text highlighted with g and th as an HTML \<pre\> element with inline styles, ready to embed in a page or an e\-mail.
+WriteHTML writes text highlighted with g and th as an HTML \<pre\> element with inline styles, ready to embed in a page or an e\-mail. A line longer than DefaultMaxLineLength bytes is written in one style, as TokenizeLine describes.
 
 <details><summary>Example</summary>
 <p>
@@ -299,7 +299,7 @@ ScopeName returns the grammar's scope name, such as "source.go".
 func (g *Grammar) Tokenize(text string) [][]Token
 ```
 
-Tokenize tokenizes a whole text and returns the tokens of each line. Lines are split at "\\n", and a "\\r" before it is not part of the line.
+Tokenize tokenizes a whole text and returns the tokens of each line. Lines are split at "\\n", and a "\\r" before it is not part of the line. A line longer than DefaultMaxLineLength bytes is one plain token, as TokenizeLine describes.
 
 <a name="Grammar.TokenizeLine"></a>
 ### func (\*Grammar) TokenizeLine
@@ -309,6 +309,8 @@ func (g *Grammar) TokenizeLine(line string, prev *State) ([]Token, *State)
 ```
 
 TokenizeLine tokenizes one line (without its line terminator) that follows state prev (nil for the first line), and returns its tokens and the state after it.
+
+A line longer than DefaultMaxLineLength bytes is not tokenized: it comes back as one token with the scopes open at its start (the grammar's scope name after a nil state), and the state returned is prev. Tokenizing is quadratic in the line length for many grammars, so one long line (minified code) would otherwise stall the caller. A Highlighter with a negative MaxLineLength tokenizes lines of any length, for trusted text.
 
 <details><summary>Example</summary>
 <p>

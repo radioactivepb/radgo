@@ -8,15 +8,15 @@ import "git.radon.win/radon/radgo/radlib/web/fetch"
 
 Package fetch is the request loader of a web browser: the WHATWG Fetch Standard's "fetch" and "main fetch" algorithms over Go's net/http. It sends a request on behalf of a page (a [Client](<#Client>)) and applies the web's security rules on every hop: request modes and credentials modes, redirects with method rewriting and header stripping, response tainting and the filtered views a page may see, CORS with the preflight and its cache, Referrer\-Policy, the Origin and Sec\-Fetch\-\* request headers, cookies through net/cookiejar with SameSite and partition context, and the HTTP cache through net/httpcache.
 
-Looking for an HTTP client? This is not one. Use net/http with [git.radon.win/radon/radlib\\\-go/v2/net/httpcache](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/net/httpcache/>) and [git.radon.win/radon/radlib\\\-go/v2/net/cookiejar](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/net/cookiejar/>); the httpcache package documentation has the recipe ("An HTTP client for an application").
+Looking for an HTTP client? This is not one. Use net/http with [git.radon.win/radon/radgo/radlib/net/httpcache](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/net/httpcache/>) and [git.radon.win/radon/radgo/radlib/net/cookiejar](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/net/cookiejar/>); the httpcache package documentation has the recipe ("An HTTP client for an application").
 
 EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types and their small helpers (NewUrgency, Tainting.Escalate, Referrer.Header), the header rules (ParseAllowList, ParseMaxAge, IsBadPort) and Client exist; the loader that runs a fetch is designed (DESIGN.md) but not written, so this package cannot load anything yet. Do not use it in applications.
 
-Origins, sites and how they compare come from [git.radon.win/radon/radlib\\\-go/v2/web/origin](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/web/origin/>), whose package documentation is the canonical explanation of those terms; this package only uses them.
+Origins, sites and how they compare come from [git.radon.win/radon/radgo/radlib/web/origin](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/web/origin/>), whose package documentation is the canonical explanation of those terms; this package only uses them.
 
 ### When to use it
 
-It is for loading what a web page asks for: documents, subresources, fetch() and XMLHttpRequest, worker scripts, WebSocket handshakes. The result is what the page may see: a cross\-origin no\-cors image comes back opaque (status 0, no headers, no body) while the image decoder still reads the bytes through [Response.Internal](<#Response>).
+It is for loading what a web page asks for: documents, subresources, fetch() and XMLHttpRequest, worker scripts, WebSocket handshakes. The result is what the page may see: a cross\-origin no\-cors image comes back opaque (status 0, no headers, no body) while the image decoder still reads the bytes through [Response.Internal].
 
 Do not use it as a general HTTP client. A program that calls an API, a crawler or a downloader wants net/http (with net/cookiejar and net/httpcache if needed, as net/httpcache's package documentation shows): it has no page origin, so CORS, tainting and Referrer\-Policy would only get in its way. The loader will not be an http.RoundTripper for the same reason; net/http sits below the [Network](<#Network>) seam.
 
@@ -44,9 +44,9 @@ The planned flow (DESIGN.md): a loader built from [Options](<#Options>) creates 
 
 ### Requests and responses
 
-[Request](<#Request>) carries the Fetch Standard's request fields; [Response](<#Response>) is the filtered view of the response and [Response.Internal](<#Response>) the unfiltered [InternalResponse](<#InternalResponse>). A failed fetch will return a [\\\*NetworkError](<#NetworkError>). Its Reason is for devtools and logs only: the Fetch Standard shows script a single opaque TypeError for every network error.
+[Request](<#Request>) carries the Fetch Standard's request fields; [Response](<#Response>) is the filtered view of the response and [Response.Internal] the unfiltered [InternalResponse](<#InternalResponse>). A failed fetch will return a [\\\*NetworkError](<#NetworkError>). Its Reason is for devtools and logs only: the Fetch Standard shows script a single opaque TypeError for every network error.
 
-The loader will never let net/http follow a redirect: each hop runs the checks again (CORS, the tainted origin, the referrer, cookies, Sec\-Fetch\-\*), at most [Limits.MaxRedirects](<#Limits>) times. It will work on a copy of the Request, so the same Request can be fetched again when its Body is nil or replayable ([Body.Source](<#Body>)).
+The loader will never let net/http follow a redirect: each hop runs the checks again (CORS, the tainted origin, the referrer, cookies, Sec\-Fetch\-\*), at most [Limits.MaxRedirects] times. It will work on a copy of the Request, so the same Request can be fetched again when its Body is nil or replayable ([Body.Source]).
 
 ### Concurrency
 
@@ -57,10 +57,10 @@ The loader will be safe for concurrent use, and its [Hooks](<#Hooks>) will run c
 The loader itself and everything it does. After it, these parts are designed (DESIGN.md in the source directory) and come in later changes; the fields that will configure them are accepted and ignored until then:
 
 - mixed content blocking and upgrades, and upgrade\-insecure\-requests;
-- opaque response blocking (ORB) and [Hooks.ORBScript](<#Hooks>);
+- opaque response blocking (ORB) and [Hooks.ORBScript];
 - Content\-Encoding decoding (net/httpencoding);
-- HTTP authentication ([Options.Auth](<#Options>), [Hooks.Authenticate](<#Hooks>)), certificate exceptions ([Options.Certs](<#Options>)) and HSTS ([Options.HSTS](<#Options>));
-- the connection pool per partition and its socket caps ([Limits.MaxSockets](<#Limits>), MaxPerHost, MaxTransports);
+- HTTP authentication ([Options.Auth], [Hooks.Authenticate]), certificate exceptions ([Options.Certs]) and HSTS ([Options.HSTS]);
+- the connection pool per partition and its socket caps ([Limits.MaxSockets], MaxPerHost, MaxTransports);
 - parsing and enforcing COEP, COOP and CORP ([COEP](<#COEP>), [COOP](<#COOP>), [CORP](<#CORP>) are the parsed forms).
 
 ### Status
@@ -187,7 +187,7 @@ true false
 
 ## Constants
 
-<a name="CacheDefault"></a>Cache modes of the Fetch Standard. They matter only when [Options.Cache](<#Options>) is set, except that no\-store, reload and no\-cache also add the request headers the Fetch Standard asks for.
+<a name="CacheDefault"></a>Cache modes of the Fetch Standard. They matter only when [Options.Cache] is set, except that no\-store, reload and no\-cache also add the request headers the Fetch Standard asks for.
 
 ```go
 const (
@@ -1346,7 +1346,7 @@ type RequestCSP struct {
 <a name="Response"></a>
 ## type Response
 
-Response is a Fetch response, already filtered according to the request tainting: an opaque response has Status 0, no headers and no body. Page bindings wrap only this filtered view. Loaders (image decoder, script executor) read [Response.Internal](<#Response>). A Response is owned by one goroutine; the caller must call Close.
+Response is a Fetch response, already filtered according to the request tainting: an opaque response has Status 0, no headers and no body. Page bindings wrap only this filtered view. Loaders (image decoder, script executor) read [Response.Internal]. A Response is owned by one goroutine; the caller must call Close.
 
 ```go
 type Response struct {

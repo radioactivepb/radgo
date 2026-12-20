@@ -430,6 +430,8 @@ type EncryptOptions struct {
     Protected   *Header
     Unprotected *Header
     // AAD is additional authenticated data (JSON serialization only).
+    // An empty AAD is the same as none: RFC 7516 section 7.2.1 leaves
+    // the "aad" member out when the JWE AAD is empty.
     AAD []byte
     // Rand is the randomness source; nil means crypto/rand.
     Rand io.Reader

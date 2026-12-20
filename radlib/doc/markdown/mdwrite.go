@@ -26,7 +26,30 @@ func writeMarkdown(doc *Node, syn *Options, maxBytes int) ([]byte, error) {
 // never changes doc.
 func writeAll(doc *Node, syn *Options) ([]byte, error) {
 	w := &mdWriter{syn: *syn, max: -1, full: true, marks: map[*Node]listMarks{}}
+	if !syn.Footnotes {
+		// Without the extension, every footnote definition goes in one
+		// HTML footnote section at the end, as RenderHTML writes them.
+		w.notes = []*Node{}
+		doc.Walk(func(n *Node, entering bool) bool {
+			if entering && n.Kind == FootnoteDefinition {
+				w.notes = append(w.notes, n)
+				return false
+			}
+			return true
+		})
+	}
 	w.blocks(doc, false)
+	if len(w.notes) > 0 && w.err == nil {
+		r := &htmlRenderer{opt: w.syn}
+		for _, d := range w.notes {
+			r.render(d)
+		}
+		r.buf.WriteString("</ol>\n</section>\n")
+		if len(w.buf) > 0 {
+			w.blank()
+		}
+		w.htmlLines(r.buf.String())
+	}
 	if w.err != nil {
 		return nil, w.err
 	}
@@ -48,6 +71,9 @@ type mdWriter struct {
 	// full is set for RenderMarkdown: every node kind Parse makes, list
 	// markers kept, the tree left unchanged.
 	full bool
+	// notes, when not nil, holds the footnote definitions written as
+	// one HTML section at the end (Footnotes off).
+	notes []*Node
 	// marks holds the markers chosen for each list written (full mode,
 	// where the tree's ListData is not changed).
 	marks map[*Node]listMarks
@@ -108,10 +134,15 @@ func (w *mdWriter) pop() { w.prefix = w.prefix[:len(w.prefix)-1] }
 // blocks writes the children of n, with a blank line between them
 // unless tight.
 func (w *mdWriter) blocks(n *Node, tight bool) {
+	wrote := false
 	for b := n.FirstChild; b != nil && w.err == nil; b = b.Next {
-		if b.Prev != nil && !tight {
+		if w.notes != nil && b.Kind == FootnoteDefinition {
+			continue // written at the end (writeAll)
+		}
+		if wrote && !tight {
 			w.blank()
 		}
+		wrote = true
 		w.closeQuote = tight && b.Next != nil
 		w.block(b)
 	}
@@ -155,19 +186,6 @@ func (w *mdWriter) block(b *Node) {
 			w.line(l)
 		}
 	case FootnoteDefinition:
-		if !w.syn.Footnotes {
-			// All definitions in a row go in one footnote section.
-			if b.Prev != nil && b.Prev.Kind == FootnoteDefinition {
-				return
-			}
-			r := &htmlRenderer{opt: w.syn}
-			for d := b; d != nil && d.Kind == FootnoteDefinition; d = d.Next {
-				r.render(d)
-			}
-			r.buf.WriteString("</ol>\n</section>\n")
-			w.htmlLines(r.buf.String())
-			return
-		}
 		w.push("[^"+b.Label+"]: ", "    ")
 		if b.FirstChild == nil {
 			w.line("")
@@ -207,13 +225,19 @@ func (w *mdWriter) rawHTML(b *Node) {
 }
 
 // htmlLines writes HTML as the lines of an HTML block. A blank line
-// would end the block, so it is written as an empty comment, which
-// shows as nothing even inside <pre>.
+// would end the block, so the line ending before it is written as
+// "&#10;", which a browser reads as the same line ending in <pre> and
+// text (and which stays unseen in a comment).
 func (w *mdWriter) htmlLines(h string) {
+	var out []string
 	for _, l := range strings.Split(strings.TrimRight(h, "\n"), "\n") {
-		if strings.TrimSpace(l) == "" {
-			l = "<!-- -->"
+		if strings.TrimSpace(l) == "" && len(out) > 0 {
+			out[len(out)-1] += l + "&#10;"
+			continue
 		}
+		out = append(out, l)
+	}
+	for _, l := range out {
 		w.line(l)
 	}
 }

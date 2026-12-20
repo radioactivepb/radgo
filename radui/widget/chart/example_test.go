@@ -59,3 +59,20 @@ func ExampleSparkline() {
 	l.SetLabel("Requests per second")
 	_ = l // add it to a layout
 }
+
+// A weekly bar chart, stacked, with a live update of one bar.
+func ExampleBarChart() {
+	b := chart.NewBarChart([]string{"Mon", "Tue", "Wed"},
+		chart.BarSeries{Name: "Done", Values: []float64{5, 8, 2}},
+		chart.BarSeries{Name: "Failed", Values: []float64{1, 0, 3}},
+	)
+	b.SetLabel("Jobs this week")
+	b.SetStacked(true)
+	b.SetValue(0, 2, 4) // Wednesday: one more job done
+	fmt.Print(b.CopyText())
+	// Output:
+	// category	Done	Failed
+	// Mon	5	1
+	// Tue	8	0
+	// Wed	4	3
+}

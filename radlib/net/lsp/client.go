@@ -96,12 +96,12 @@ type Client struct {
 	info   ServerInfo
 	caps   *ServerCapabilities
 
-	stopping    atomic.Bool   // Shutdown or Close was called: an exit is expected
-	dispatching atomic.Int32  // a server message is being handled
-	kill        chan struct{} // closed to make the monitor stop the server
-	killOnce    sync.Once
-	baseCtx     context.Context // ends when the client ends
-	cancel      context.CancelFunc
+	stopping atomic.Bool   // Shutdown or Close was called: an exit is expected
+	readEnd  *readEnd      // tells when the server's output has ended
+	kill     chan struct{} // closed to make the monitor stop the server
+	killOnce sync.Once
+	baseCtx  context.Context // ends when the client ends
+	cancel   context.CancelFunc
 
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -156,7 +156,8 @@ func newClient(rwc io.ReadWriteCloser, opt *Options, p process, stderr *tail) *C
 	}
 	c.cond = sync.NewCond(&c.mu)
 	c.baseCtx, c.cancel = context.WithCancel(context.Background())
-	c.conn = jsonrpc.New(rwc, &jsonrpc.Options{
+	c.readEnd = &readEnd{ReadWriteCloser: rwc, ended: make(chan struct{})}
+	c.conn = jsonrpc.New(c.readEnd, &jsonrpc.Options{
 		Handler:        jsonrpc.HandlerFunc(c.handle),
 		MaxMessageSize: o.MaxMessageSize,
 		MaxConcurrent:  1, // server messages are handled in arrival order
@@ -343,7 +344,9 @@ func (c *Client) run(ctx context.Context, f func(*jsonrpc.Conn)) (ran bool, err 
 // Call sends any request, in order after the messages sent before it,
 // and waits for the answer, which is decoded into result when it is not
 // nil. ctx ending cancels the request ($/cancelRequest). Once Call has
-// returned, the client no longer reads params or writes result.
+// returned, the client no longer reads params or writes result. As with
+// net/jsonrpc, ctx does not interrupt a write that has started: a server
+// that stops reading its input blocks it until Close.
 func (c *Client) Call(ctx context.Context, method string, params, result any) error {
 	var p *jsonrpc.Pending
 	var serr error
@@ -360,6 +363,7 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 
 // Notify sends any notification, in order after the messages sent before
 // it, and returns once it is written. An error means it was not sent.
+// ctx does not interrupt a write that has started (see Call).
 func (c *Client) Notify(ctx context.Context, method string, params any) error {
 	var nerr error
 	if _, err := c.run(ctx, func(conn *jsonrpc.Conn) {
@@ -406,7 +410,7 @@ func (c *Client) Shutdown(ctx context.Context) error {
 	c.stopTaking()
 	// The server ends after exit: its process, or for NewClient its end
 	// of the stream.
-	ended := c.conn.Done()
+	var ended <-chan struct{} = c.readEnd.ended
 	if c.proc != nil {
 		ended = c.proc.done()
 	}
@@ -420,29 +424,22 @@ func (c *Client) Shutdown(ctx context.Context) error {
 
 // Close stops the server by force at once, with everything it started,
 // and waits for that. Close and Shutdown may be called from the Options
-// callbacks; Done is then closed after the callback returns.
+// callbacks, so they do not wait for a running callback to return: Done
+// is closed once it has.
 func (c *Client) Close() error {
 	c.stopping.Store(true)
 	c.stopTaking()
 	c.stopNow()
-	c.waitEnd()
-	return nil
-}
-
-// waitEnd waits until the server has been stopped and, unless a callback
-// is running (which may be the caller), until the client has ended.
-func (c *Client) waitEnd() {
 	<-c.monitorDone
-	if c.dispatching.Load() == 0 {
-		<-c.done
-	}
+	c.setErr(ErrClosed)
+	return nil
 }
 
 // wait waits until the server has been stopped.
 func (c *Client) wait(ctx context.Context) error {
 	select {
 	case <-c.monitorDone:
-		c.waitEnd()
+		c.setErr(ErrClosed)
 		return nil
 	case <-ctx.Done():
 		c.stopNow()
@@ -468,18 +465,13 @@ func (c *Client) stopNow() {
 // Shutdown or Close, or when the server exited or the connection broke.
 func (c *Client) Done() <-chan struct{} { return c.done }
 
-// Err returns nil while the client runs. Afterwards it returns ErrClosed
-// after Shutdown or Close, an *ExitError when the server exited on its
-// own, or the connection's error.
+// Err returns nil while the client runs. Once it has ended it returns
+// ErrClosed after Shutdown or Close, an *ExitError when the server exited
+// on its own, or the connection's error.
 func (c *Client) Err() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	select {
-	case <-c.done:
-		return c.err
-	default:
-		return nil
-	}
+	return c.err
 }
 
 func (c *Client) closedErr() error {
@@ -517,8 +509,16 @@ func (c *Client) monitor() {
 	p := c.proc
 	select {
 	case <-p.done():
+		// Read what the server wrote before it exited.
+		t := time.NewTimer(c.opt.ShutdownTimeout)
+		select {
+		case <-c.readEnd.ended:
+		case <-c.kill:
+		case <-t.C:
+		}
+		t.Stop()
 	case <-c.kill:
-	case <-c.conn.Done():
+	case <-c.readEnd.ended:
 		// The process usually exits at the same moment (its output
 		// ended); give it a moment so its exit code is the reason.
 		t := time.NewTimer(c.opt.ShutdownTimeout)
@@ -556,6 +556,22 @@ func (c *Client) finish() {
 	c.stopTaking()
 	<-c.writing
 	close(c.done)
+}
+
+// readEnd is the server stream, noting when reading from it fails (the
+// server's output ended).
+type readEnd struct {
+	io.ReadWriteCloser
+	once  sync.Once
+	ended chan struct{}
+}
+
+func (r *readEnd) Read(p []byte) (int, error) {
+	n, err := r.ReadWriteCloser.Read(p)
+	if err != nil {
+		r.once.Do(func() { close(r.ended) })
+	}
+	return n, err
 }
 
 // tail keeps the last max bytes written to it.

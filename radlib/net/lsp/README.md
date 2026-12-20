@@ -213,7 +213,7 @@ func main() {
 func (c *Client) Call(ctx context.Context, method string, params, result any) error
 ```
 
-Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request (\$/cancelRequest). Once Call has returned, the client no longer reads params or writes result.
+Call sends any request, in order after the messages sent before it, and waits for the answer, which is decoded into result when it is not nil. ctx ending cancels the request (\$/cancelRequest). Once Call has returned, the client no longer reads params or writes result. As with net/jsonrpc, ctx does not interrupt a write that has started: a server that stops reading its input blocks it until Close.
 
 <a name="Client.Capabilities"></a>
 ### func (\*Client) Capabilities
@@ -231,7 +231,7 @@ Capabilities returns what the server said it supports. Do not modify it.
 func (c *Client) Close() error
 ```
 
-Close stops the server by force at once, with everything it started, and waits for that. Close and Shutdown may be called from the Options callbacks; Done is then closed after the callback returns.
+Close stops the server by force at once, with everything it started, and waits for that. Close and Shutdown may be called from the Options callbacks, so they do not wait for a running callback to return: Done is closed once it has.
 
 <a name="Client.Done"></a>
 ### func (\*Client) Done
@@ -249,7 +249,7 @@ Done returns a channel that is closed when the client has ended: after Shutdown 
 func (c *Client) Err() error
 ```
 
-Err returns nil while the client runs. Afterwards it returns ErrClosed after Shutdown or Close, an \*ExitError when the server exited on its own, or the connection's error.
+Err returns nil while the client runs. Once it has ended it returns ErrClosed after Shutdown or Close, an \*ExitError when the server exited on its own, or the connection's error.
 
 <a name="Client.ExecuteCommand"></a>
 ### func (\*Client) ExecuteCommand
@@ -267,7 +267,7 @@ ExecuteCommand runs a server command (workspace/executeCommand) and returns its 
 func (c *Client) Notify(ctx context.Context, method string, params any) error
 ```
 
-Notify sends any notification, in order after the messages sent before it, and returns once it is written. An error means it was not sent.
+Notify sends any notification, in order after the messages sent before it, and returns once it is written. An error means it was not sent. ctx does not interrupt a write that has started (see Call).
 
 <a name="Client.Server"></a>
 ### func (\*Client) Server

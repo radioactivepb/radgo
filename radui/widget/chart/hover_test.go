@@ -241,6 +241,19 @@ func TestLineChartRehoverQuiet(t *testing.T) {
 	if got == nil || got.X != 4 || got.Points[0].Index != 3 {
 		t.Errorf("after the oldest point went: %+v", got)
 	}
+	// A step on the oldest point ends when that point goes, even with
+	// its x still in the span.
+	c2.SetXAxis(Axis{Span: 100})
+	h2.Frame()
+	h2.Press(window.KeyHome, 0)
+	if got == nil || got.X != 1 {
+		t.Fatalf("Home: %+v", got)
+	}
+	f.Append(6, 1)
+	h2.Frame()
+	if got != nil || c2.hover != nil {
+		t.Errorf("step kept after its point went: %+v", got)
+	}
 }
 
 // A chart that leaves its tree with a hover and comes back has none.

@@ -1,6 +1,9 @@
 package ansi
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // state is the SGR styling and OSC 8 link in force after some sequences.
 type state struct {
@@ -10,7 +13,31 @@ type state struct {
 	fg   string   // the parameters that set it, such as "31" or "38;5;9"
 	bg   string
 	ulc  string
-	link string // the OSC 8 sequence that opened the current link
+	// extra holds other codes in force (fonts, framed, ideogram,
+	// superscript), replayed as they came; more forces a reset only.
+	extra []string
+	more  bool
+	link  string // the OSC 8 sequence that opened the current link
+}
+
+const maxExtra = 16
+
+// extraGroup returns the code that turns off code n, for the codes kept
+// in extra, or -1.
+func extraGroup(n int) int {
+	switch {
+	case n >= 11 && n <= 20:
+		return 10
+	case n == 26:
+		return 50
+	case n == 51 || n == 52:
+		return 54
+	case n >= 60 && n <= 64:
+		return 65
+	case n == 73 || n == 74:
+		return 75
+	}
+	return -1
 }
 
 const (
@@ -19,7 +46,7 @@ const (
 )
 
 func (st *state) styled() bool {
-	if st.over || st.ul != "" || st.fg != "" || st.bg != "" || st.ulc != "" {
+	if st.over || st.ul != "" || st.fg != "" || st.bg != "" || st.ulc != "" || len(st.extra) > 0 || st.more {
 		return true
 	}
 	for _, b := range st.on {
@@ -58,6 +85,7 @@ func (st *state) open() string {
 	if st.over {
 		p = append(p, "53")
 	}
+	p = append(p, st.extra...)
 	s := ""
 	if len(p) > 0 {
 		s = "\x1b[" + strings.Join(p, ";") + "m"
@@ -149,7 +177,11 @@ func (st *state) sgr(params string) {
 						k = 4
 					}
 				}
-				k = min(k, len(ps)-1-i)
+				if k == 0 || i+k >= len(ps) {
+					// Incomplete: the terminal ignores it, so do we.
+					i = len(ps)
+					continue
+				}
 				v = strings.Join(ps[i:i+k+1], ";")
 				i += k
 			}
@@ -161,6 +193,24 @@ func (st *state) sgr(params string) {
 			default:
 				st.ulc = v
 			}
+		case n == 10 || n == 50 || n == 54 || n == 65 || n == 75:
+			kept := st.extra[:0]
+			for _, e := range st.extra {
+				if extraGroup(atoi(e)) != n {
+					kept = append(kept, e)
+				}
+			}
+			st.extra = kept
+		case extraGroup(n) >= 0:
+			if !slices.Contains(st.extra, head) {
+				if len(st.extra) < maxExtra {
+					st.extra = append(slices.Clip(st.extra), head)
+				} else {
+					st.more = true
+				}
+			}
+		case n > 0:
+			st.more = true // a code we do not know: reset to be safe
 		}
 	}
 }

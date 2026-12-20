@@ -8,7 +8,7 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
-// Regression tests for the 2.0 bug hunt: #179, #180, #181 and #184.
+// Regression tests for the 0.2.0 bug hunt: #179, #180, #181 and #184.
 
 var spinRoundTripLocales = []string{"en-US", "en-IN", "de-DE", "de-CH", "fr-FR", "sv-SE", "ar-EG", "fa-IR", "hi-IN", "bn-BD", "he-IL", "ja-JP", "tok"}
 

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/text/intern"
 ```
 
-Package intern interns strings as small integers. It is not the Atom feed format (RFC 4287); it was named text/atom before v2.0.0. Parsers use it to turn names (tags, attributes, properties, identifiers) into Atoms that compare with == and index arrays, with no allocation when a name is already known.
+Package intern interns strings as small integers. It is not the Atom feed format (RFC 4287); it was named text/atom in RadLib 1.x. Parsers use it to turn names (tags, attributes, properties, identifiers) into Atoms that compare with == and index arrays, with no allocation when a name is already known.
 
 A Table can be seeded with a fixed list of names so that their atoms are stable constants (see NewTable), and grows as new names are interned. For canonical strings without integer ids, the standard library's unique package is the simpler choice.
 
@@ -21,7 +21,7 @@ fmt.Println(t.String(x))   // my-widget
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

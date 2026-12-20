@@ -1,10 +1,11 @@
-// Command qa2ui is the radui-go helper of the v2.0.0 and v2.0.1 smoke kits
-// (testing/v2.0.0-smoke-tests.md, testing/v2.0.1-smoke-tests.md):
+// Command qa2ui is the RadUI helper of the smoke kit
+// (testing/v0.2.1-smoke-tests.md; first written for the 0.2.0 kit, now in
+// testing/archive/):
 // CommandPalette (#118), TabBar drag reorder (#117), SpinBox locale
 // formatting (#123) and, at the right, a List and a Table whose rows have
 // a context menu (#289) in a real window.
 //
-// The runners copy this file into the radui-go checkout under test, build
+// The runners copy this file into radui/ of the radgo checkout under test, build
 // it into the work folder's bin and delete the copy at once. It uses only
 // radui's public API. Every change of the status line is also printed to
 // stdout as "status: ...", so the runners can check what was clicked.
@@ -71,7 +72,7 @@ func main() {
 		s.Locale = loc
 		s.Label = loc
 		// NewSpinBox rounded the value with Decimals at 0 (1234568):
-		// set it again now that Decimals is 2 (W7C, 2.0 Windows rerun).
+		// set it again now that Decimals is 2 (W7C, 0.2.0 Windows rerun).
 		s.SetValue(1234567.89)
 		return widget.Row(widget.NewLabel(loc), s).WithGap(8)
 	}

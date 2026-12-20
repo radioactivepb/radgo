@@ -1,5 +1,5 @@
 // Package intern interns strings as small integers. It is not the Atom
-// feed format (RFC 4287); it was named text/atom before v2.0.0. Parsers use
+// feed format (RFC 4287); it was named text/atom in RadLib 1.x. Parsers use
 // it to turn names (tags, attributes, properties, identifiers) into Atoms
 // that compare with == and index arrays, with no allocation when a name is
 // already known.
@@ -18,7 +18,7 @@
 //
 // # Status
 //
-// Stable: inside the v2 compatibility promise (API.md, "Stability and
+// Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages").
 package intern
 

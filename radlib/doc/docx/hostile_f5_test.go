@@ -8,7 +8,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
-// Regression tests for the 2.0 confirming review, pass 5 (#409).
+// Regression tests for the 0.2.0 confirming review, pass 5 (#409).
 
 // #409: parseTree copied an element's text again each time its text
 // resumed after a child element (quadratic). Text is now kept per open

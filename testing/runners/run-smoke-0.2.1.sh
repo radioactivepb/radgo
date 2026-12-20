@@ -1,8 +1,8 @@
 #!/bin/bash
-# run-smoke-2.0.1.sh - v2.0.1 smoke tests (macOS on Apple silicon, Fedora KDE Plasma Wayland x86_64).
-# Source of truth: ../v2.0.1-smoke-tests.md. The instructions for you are read from that file.
+# run-smoke-0.2.1.sh - v0.2.1 smoke tests (macOS on Apple silicon, Fedora KDE Plasma Wayland x86_64).
+# Source of truth: ../v0.2.1-smoke-tests.md. The instructions for you are read from that file.
 #
-# Usage:  bash run-smoke-2.0.1.sh [--auto-only | --manual-only] [--only M7,MG1] [--with-optional] [--start-at ID] [--help]
+# Usage:  bash run-smoke-0.2.1.sh [--auto-only | --manual-only] [--only M7,MG1] [--with-optional] [--start-at ID] [--help]
 #   --auto-only      run only the automatic items (no questions; you can walk away)
 #   --manual-only    run only the items that need your eyes or hands (skips the automatic ones)
 #   --only IDS       comma list of item IDs (Mac: M1 M2 M6 MC1 MC2 MP1 MP2 MP3 MD1 M7 M10 MD2 MN1 MR1 MG1 MZ;
@@ -17,7 +17,7 @@
 # Dev options (testing the script itself; Josh does not need these):
 #   RADTEST_SRC=<dir>          clone from this local radgo repo instead of https://git.radon.win/radon/radgo.git
 #   RADTEST_REF=<ref>          branch, tag or commit to test instead of main
-#   RADTEST_DIR=<dir>          work dir instead of ~/Downloads/radtest-2.0.1
+#   RADTEST_DIR=<dir>          work dir instead of ~/Downloads/radtest-0.2.1
 #   RADTEST_GOTOOLCHAIN=<tc>   instead of go1.26.12
 #
 # Bash 3.2 compatible (macOS default /bin/bash): no associative arrays, no ${v,,}, no mapfile.
@@ -28,13 +28,13 @@
 # (note/bad always succeed, so "A && note || bad" is safe; ls only lists
 # names the script made; functions are called through "item_$id".)
 
-KIT_NAME=v2.0.1-smoke-tests.md
+KIT_NAME=v0.2.1-smoke-tests.md
 # The commit under test is not pinned: radgo is checked out at origin/main
 # (or RADTEST_REF) as fetched at the start (see setup).
 RADGO_REF="${RADTEST_REF:-main}"
 RADGO_URL="${RADTEST_SRC:-https://git.radon.win/radon/radgo.git}"
 
-BASE="${RADTEST_DIR:-$HOME/Downloads/radtest-2.0.1}"
+BASE="${RADTEST_DIR:-$HOME/Downloads/radtest-0.2.1}"
 LOGDIR="$BASE/logs"
 BIN="$BASE/bin"
 REPO="$BASE/radgo"             # the one radgo checkout (one Go module at its root)
@@ -42,7 +42,7 @@ LIB="$REPO/radlib"             # RadLib: go test ./sys/pty etc. run from here
 UI="$REPO/radui"               # RadUI
 KIT="$BASE/tmp/kit"            # copy of the kit (this file's ../), made before the checkouts move
 KIT_MD="$KIT/$KIT_NAME"
-HELPER_DIR=zz_radtest201        # where the helpers' source is copied into a checkout, for a moment
+HELPER_DIR=zz_radtest021        # where the helpers' source is copied into a checkout, for a moment
 STAMP="$BASE/logs/.run-start"
 TAB=$(printf '\t')
 
@@ -108,7 +108,7 @@ say() { printf '%s\n' "$*"; }
 case "$(uname -s)" in
   Darwin) OSNAME=mac ;;
   Linux)  OSNAME=fedora ;;   # the Fedora list; another Linux gets a note (it is not a target of this kit)
-  *) echo "Unsupported OS $(uname -s). Use run-smoke-2.0.1.ps1 on Windows."; exit 2 ;;
+  *) echo "Unsupported OS $(uname -s). Use run-smoke-0.2.1.ps1 on Windows."; exit 2 ;;
 esac
 
 ARCH=$(uname -m)
@@ -402,7 +402,7 @@ setup() {
   unset GOARCH GOOS GODEBUG
 
   if [ "$OSNAME" = mac ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
-    echo "This Mac is not Apple silicon. Intel Macs are not supported or tested in 2.0, so this list does not run here."
+    echo "This Mac is not Apple silicon. Intel Macs are not supported or tested in 0.2, so this list does not run here."
     exit 2
   fi
   if [ "$OSNAME" = fedora ]; then
@@ -442,7 +442,7 @@ setup() {
   here=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
   if [ -z "$here" ] || [ ! -f "$here/$KIT_NAME" ] || [ ! -d "$here/helpers/qa2sys" ]; then
     echo "ERROR: cannot find $KIT_NAME and helpers/ next to this script's folder ($here)."
-    echo "Run the script from its place in a radgo checkout: bash radgo/testing/runners/run-smoke-2.0.1.sh"
+    echo "Run the script from its place in a radgo checkout: bash radgo/testing/runners/run-smoke-0.2.1.sh"
     exit 1
   fi
   mkdir -p "$LOGDIR" "$BIN" "$BASE/tmp" || { echo "Cannot create $LOGDIR"; exit 1; }
@@ -453,7 +453,7 @@ setup() {
   RUN_EPOCH=$(date +%s)
   NOTES_REAL_BEFORE=$(notes_real_state)
 
-  echo "== v2.0.1 smoke test ($OSNAME) =="
+  echo "== v0.2.1 smoke test ($OSNAME) =="
   echo "Work dir: $BASE"
   echo "Toolchain: GOTOOLCHAIN=$GOTOOLCHAIN (Go may download it on first use; this can take a minute)"
   GO_VERSION=$(go version 2>&1) || { echo "ERROR: 'go version' failed:"; echo "$GO_VERSION"; exit 1; }
@@ -627,7 +627,7 @@ ask_yesno() { # question -> 0 for yes
 }
 pause() { printf '%s' "$1"; read -r _x </dev/tty; }
 
-# item_text ID: the instructions for an item, read from v2.0.1-smoke-tests.md
+# item_text ID: the instructions for an item, read from v0.2.1-smoke-tests.md
 # ("- **ID.**" up to the next item or heading, without the 2-space indent).
 item_text() {
   awk -v id="$1" '
@@ -1179,7 +1179,7 @@ run_auto() {
 # Items that need your eyes or hands
 # ======================================================================
 
-# item_other_disk: F3 (the Mac branch is kept from the 2.0 runner's M4).
+# item_other_disk: F3 (the Mac branch is kept from the 0.2.0 runner's M4).
 item_other_disk() { # id
   local id="$1" res=PASS notes="" m f line d found=""
   manual_head "$id"
@@ -1191,7 +1191,7 @@ item_other_disk() { # id
   case "$m" in ""|s|S) rec "$id" SKIP "skipped (no stick)"; return ;; esac
   [ "$OSNAME" = mac ] && case "$m" in /*) ;; *) m="/Volumes/$m" ;; esac
   if [ ! -d "$m" ] || [ ! -w "$m" ]; then rec "$id" FAIL "$m is not a folder this user can write to"; return; fi
-  f="$m/radtest-2.0.1-trash-test.txt"
+  f="$m/radtest-0.2.1-trash-test.txt"
   printf 'radtest\n' > "$f"
   runlimit 120 "$BASE" "$BIN/qa2sys" trash "$f"
   if has '^trashed:'; then
@@ -1199,7 +1199,7 @@ item_other_disk() { # id
     found=""
     if [ "$OSNAME" = mac ]; then
       d="$m/.Trashes/$(id -u)"
-      [ -e "$d/radtest-2.0.1-trash-test.txt" ] && found="$d/radtest-2.0.1-trash-test.txt"
+      [ -e "$d/radtest-0.2.1-trash-test.txt" ] && found="$d/radtest-0.2.1-trash-test.txt"
       [ -z "$found" ] && ! ls "$m/.Trashes/$(id -u)" >/dev/null 2>&1 && note "cannot look into $m/.Trashes; you checked the Trash"
       pause "Do step 4 now (Delete Immediately in the Trash), then press Return: "
     else
@@ -1534,7 +1534,7 @@ item_FC4() {
   rec "$id" "$res" "$notes"
 }
 
-# ---------- v2.0.1 items ----------
+# ---------- v0.2.1 items ----------
 # notes_settings_file: where Notes (run with notes_env) reads settings.toml.
 notes_settings_file() {
   if [ "$OSNAME" = mac ]; then echo "$BASE/home/Library/Application Support/radui-notes/settings.toml"
@@ -1749,7 +1749,7 @@ write_report() {
   local i n="${#R_ID[@]}" note log
   mkdir -p "$BASE"
   {
-    echo "# v2.0.1 smoke test report ($REPORT_TAG, $ARCH)"
+    echo "# v0.2.1 smoke test report ($REPORT_TAG, $ARCH)"
     echo
     echo "- Run started: $START_TS (finished $(date '+%Y-%m-%d %H:%M:%S'))"
     echo "- Mode: ${MODE_LABEL}${ONLY:+, only $ONLY}"

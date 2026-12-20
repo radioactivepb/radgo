@@ -1,8 +1,9 @@
-// Command qa2sys is the radlib-go helper of the v2.0.0 smoke kit
-// (testing/v2.0.0-smoke-tests.md): sys/trash, sys/notify, sys/tray and
+// Command qa2sys is the RadLib helper of the smoke kit
+// (testing/v0.2.1-smoke-tests.md; first written for the 0.2.0 kit, now in
+// testing/archive/): sys/trash, sys/notify, sys/tray and
 // sys/keyring on a real desktop, and a folder dialog on Windows.
 //
-// The runners copy this folder into the radlib-go checkout under test,
+// The runners copy this folder into radlib/ of the radgo checkout under test,
 // build it into the work folder's bin and delete the copy at once. It uses
 // only radlib's public API. Lines that start with "RESULT PASS", "RESULT
 // FAIL" or "RESULT NOTRUN" are read by the runners; the rest is for people.

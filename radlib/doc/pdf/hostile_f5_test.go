@@ -10,7 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
-// Regression tests for the 2.0 confirming review, pass 5 (#404 to #408).
+// Regression tests for the 0.2.0 confirming review, pass 5 (#404 to #408).
 
 // f5PDF is a one-page PDF with font F1 (object 5), property list P
 // (object 6) and the given content; extra objects follow from 6.

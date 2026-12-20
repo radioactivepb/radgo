@@ -170,7 +170,7 @@ func (c *Client) send1(ctx context.Context, from string, to, rcpts []string, msg
 		return err
 	}
 	if replies[0].Code != 250 {
-		return c.abort(replies[0].err("MAIL"))
+		return c.abort(ctx, replies[0].err("MAIL"))
 	}
 	var refused *RecipientError
 	for i, r := range replies[1:] {
@@ -183,12 +183,12 @@ func (c *Client) send1(ctx context.Context, from string, to, rcpts []string, msg
 		}
 	}
 	if refused != nil {
-		return c.abort(refused)
+		return c.abort(ctx, refused)
 	}
 	if _, err := c.expect("DATA", "DATA", 354); err != nil {
 		var re *ReplyError
 		if errors.As(err, &re) {
-			return c.abort(err)
+			return c.abort(ctx, err)
 		}
 		return err
 	}
@@ -218,7 +218,7 @@ func (c *Client) send1(ctx context.Context, from string, to, rcpts []string, msg
 // failData makes the Client unusable after an error in the data and
 // returns it, or the ctx error when ctx ended.
 func (c *Client) failData(ctx context.Context, err error) error {
-	if cerr := ctx.Err(); cerr != nil {
+	if cerr := ctxErr(ctx); cerr != nil {
 		err = fmt.Errorf("mailsubmit: %w", cerr)
 	}
 	c.fail(err)
@@ -268,8 +268,11 @@ func (c *Client) commands(cmds []string) ([]reply, error) {
 // RSET fails (a server often closes after a refusal) the Client is
 // unusable, and the error joins the refusal and the failure, so callers
 // still see the refusal's code.
-func (c *Client) abort(err error) error {
+func (c *Client) abort(ctx context.Context, err error) error {
 	if _, rerr := c.cmd("RSET"); rerr != nil {
+		if cerr := ctxErr(ctx); cerr != nil {
+			rerr = fmt.Errorf("mailsubmit: %w", cerr)
+		}
 		c.fail(rerr)
 		return errors.Join(err, rerr)
 	}

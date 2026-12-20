@@ -54,16 +54,31 @@ func (ww *winWindow) ownedSetup(o Options) (owner win32.HWND, dpi uint32) {
 }
 
 // ownedPlace returns the top left for a window of outer size w by h:
-// centered over its owner's frame, or CW_USEDEFAULT when not owned.
+// centered over its owner's frame (its restored frame when the owner is
+// minimized) and kept inside the work area of the owner's monitor, or
+// CW_USEDEFAULT when not owned.
 func (ww *winWindow) ownedPlace(w, h int32) (x, y int32) {
 	if ww.own.owner == nil {
 		return win32.CW_USEDEFAULT, win32.CW_USEDEFAULT
 	}
-	r, err := win32.GetWindowRect(ww.own.owner.hwnd)
+	oh := ww.own.owner.hwnd
+	r, err := win32.GetWindowRect(oh)
 	if err != nil {
 		return win32.CW_USEDEFAULT, win32.CW_USEDEFAULT
 	}
-	return r.Left + (r.Width()-w)/2, r.Top + (r.Height()-h)/2
+	if win32.IsIconic(oh) { // its rectangle is far off screen
+		if wp, err := win32.GetWindowPlacement(oh); err == nil {
+			r = wp.NormalPos
+		}
+	}
+	x, y = r.Left+(r.Width()-w)/2, r.Top+(r.Height()-h)/2
+	// MonitorFromWindow takes a minimized window's restored place.
+	if mi, err := win32.GetMonitorInfo(win32.MonitorFromWindow(oh, win32.MONITOR_DEFAULTTONEAREST)); err == nil {
+		wa := mi.Work
+		x = max(min(x, wa.Right-w), wa.Left)
+		y = max(min(y, wa.Bottom-h), wa.Top)
+	}
+	return x, y
 }
 
 // holdOwner disables a modal window's owner, after the window is shown.

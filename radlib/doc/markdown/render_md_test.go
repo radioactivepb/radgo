@@ -544,9 +544,17 @@ func TestRenderMarkdownReview(t *testing.T) {
 	f2.FirstChild.AppendChild(text("two"))
 	d.AppendChild(f2)
 	out := renderMD(t, d, &CommonMark)
-	want := "a<sup class=\"footnote-ref\"><a href=\"#fn-1\">1</a></sup><sup class=\"footnote-ref\"><a href=\"#fn-2\">2</a></sup>\n\n" +
+	want := "a<sup>1</sup><sup>2</sup>\n\n" +
 		"1.\n2. b\n\n___\n\n1. ```\n   x\n\n   y\n   ```\n\n2. two\n"
 	if out != want {
 		t.Errorf("footnotes off:\n%q\nwant\n%q", out, want)
+	}
+	// Parse numbering wins over tree order; the unnumbered duplicate
+	// (the second definition of [^1]) is left out.
+	doc := Parse([]byte("a[^2] b[^1]\n\n> [^1]: dup\n\n[^1]: one\n[^2]: two\n"), &GFM)
+	out = renderMD(t, doc, &CommonMark)
+	want = "a<sup>1</sup> b<sup>2</sup>\n\n>\n\n___\n\n1. two\n\n2. dup\n"
+	if out != want {
+		t.Errorf("footnotes off, Parse order:\n%q\nwant\n%q", out, want)
 	}
 }

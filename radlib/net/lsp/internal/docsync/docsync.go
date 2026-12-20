@@ -240,6 +240,44 @@ func (d *Doc) mapOffset(from, to int32, off int, bias buffer.Bias) (int, bool) {
 	return off, true
 }
 
+// MapRange moves the range [start, end) from the text of version from to
+// the current text, for an edit made against that older text. Text
+// inserted exactly at start goes before the range and text inserted at
+// end after it. ok is false when from is not kept or a later change
+// touched the range: removed any of it, or inserted inside it.
+func (d *Doc) MapRange(from int32, start, end int) (s, e int, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if from > d.cur.version {
+		return 0, 0, false
+	}
+	if from == d.cur.version {
+		return start, end, true
+	}
+	h := d.history
+	if len(h) == 0 || from < h[0].version {
+		return 0, 0, false
+	}
+	for j := int(from-h[0].version) + 1; j <= len(h); j++ {
+		b := d.cur
+		if j < len(h) {
+			b = h[j]
+		}
+		for _, c := range b.changes {
+			switch {
+			case c.Off+c.Removed <= start:
+				delta := c.Inserted - c.Removed
+				start, end = start+delta, end+delta
+			case c.Off >= end:
+				// after the range
+			default:
+				return 0, 0, false
+			}
+		}
+	}
+	return start, end, true
+}
+
 // adjust moves off through one change, as a buffer.Mark does.
 func adjust(off int, c buffer.Change, bias buffer.Bias) int {
 	switch {

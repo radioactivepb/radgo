@@ -1,0 +1,135 @@
+package lsp
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/diff"
+)
+
+// DefaultMaxFileSize is the largest file ApplyFile edits.
+const DefaultMaxFileSize = 64 << 20
+
+// ServerVersion returns the version of the text last sent to the server.
+// An edit the server sends on its own (workspace/applyEdit) without a
+// version refers to the text the server has: this version, unless the
+// server made the edit before the latest changes reached it.
+func (d *Document) ServerVersion() int32 { return d.sync.Sent() }
+
+// Apply makes edits, whose ranges refer to the text of version from, as
+// one undo step (buffer.Apply). Edits move to the current text as marks
+// do; if the text an edit replaces, or the place it inserts at, was
+// changed since from, nothing is applied and the error wraps
+// ErrContentModified. A single edit that replaces most of the text, as
+// some formatters send, is first split into the lines that really change
+// (text/diff), so marks and the cursor in unchanged lines stay put.
+func (d *Document) Apply(from int32, edits []TextEdit) error {
+	if d.closed.Load() {
+		return ErrClosed
+	}
+	if len(edits) == 0 {
+		return nil
+	}
+	t, ok := d.textAt(from)
+	if !ok {
+		return fmt.Errorf("%w: version %d is no longer kept", ErrContentModified, from)
+	}
+	bes, err := bufferEdits(t, edits)
+	if err != nil {
+		return err
+	}
+	for i := range bes {
+		e := &bes[i]
+		s, end, ok := d.sync.MapRange(from, e.Off, e.Off+e.Len)
+		if !ok {
+			return fmt.Errorf("%w: the text changed where an edit goes", ErrContentModified)
+		}
+		e.Off, e.Len = s, end-s
+	}
+	if len(bes) == 1 {
+		bes = splitEdit(d.b.Snapshot(), bes[0])
+	}
+	return d.b.Apply(bes)
+}
+
+// bufferEdits converts LSP edits to byte offsets in t.
+func bufferEdits(t *docsync.Text, edits []TextEdit) ([]buffer.Edit, error) {
+	bes := make([]buffer.Edit, len(edits))
+	for i, e := range edits {
+		s, end := t.Offset(docsync.Position(e.Range.Start)), t.Offset(docsync.Position(e.Range.End))
+		if end < s {
+			return nil, fmt.Errorf("lsp: an edit's range ends before it starts")
+		}
+		bes[i] = buffer.Edit{Off: s, Len: end - s, Text: []byte(e.NewText)}
+	}
+	return bes, nil
+}
+
+// splitEdit splits an edit that replaces most of s into the lines that
+// change. It gives e alone when that is not worth it or the diff is too
+// costly.
+func splitEdit(s buffer.Snapshot, e buffer.Edit) []buffer.Edit {
+	if e.Len == 0 || 2*e.Len < s.Len() || len(e.Text) == 0 {
+		return []buffer.Edit{e}
+	}
+	old := s.Slice(e.Off, e.Off+e.Len)
+	sc, err := diff.Text(old, e.Text, diff.Lines, nil)
+	if err != nil {
+		return []buffer.Edit{e}
+	}
+	var out []buffer.Edit
+	for _, x := range sc.Edits {
+		switch x.Op {
+		case diff.Delete:
+			out = append(out, buffer.Edit{Off: e.Off + x.AStart, Len: x.AEnd - x.AStart})
+		case diff.Insert:
+			if n := len(out); n > 0 && out[n-1].Off+out[n-1].Len == e.Off+x.AStart && out[n-1].Text == nil {
+				out[n-1].Text = e.Text[x.BStart:x.BEnd] // the Delete before it: a replacement
+				continue
+			}
+			out = append(out, buffer.Edit{Off: e.Off + x.AStart, Text: e.Text[x.BStart:x.BEnd]})
+		}
+	}
+	if out == nil {
+		return []buffer.Edit{} // no change at all
+	}
+	return out
+}
+
+// ApplyFile applies edits to the file at path, which no Document holds,
+// and writes it back atomically (sys/atomicfile). It refuses files over
+// DefaultMaxFileSize with an error wrapping ErrTooLarge. A file has no
+// version, so the caller decides whether to trust that it has not
+// changed since the server read it.
+func ApplyFile(path string, edits []TextEdit) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, DefaultMaxFileSize+1))
+	f.Close()
+	if err != nil {
+		return err
+	}
+	if len(data) > DefaultMaxFileSize {
+		return fmt.Errorf("lsp: %s: %w: over %d bytes", path, ErrTooLarge, DefaultMaxFileSize)
+	}
+	b := buffer.New(data)
+	bes, err := bufferEdits(docsync.TextOf(b.Snapshot()), edits)
+	if err != nil {
+		return fmt.Errorf("lsp: %s: %w", path, err)
+	}
+	if err := b.Apply(bes); err != nil {
+		return fmt.Errorf("lsp: %s: %w", path, err)
+	}
+	out := b.Bytes()
+	if bytes.Equal(out, data) {
+		return nil
+	}
+	return atomicfile.WriteFile(path, out, nil)
+}

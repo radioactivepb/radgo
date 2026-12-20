@@ -29,6 +29,15 @@
 // for long. Only Options.OnApplyEdit may wait (for the UI to apply an
 // edit); nothing in the client waits for the UI otherwise.
 //
+// # Edits
+//
+// Answers that change text (Rename, Format, FormatRange, code actions and
+// the server's own workspace/applyEdit) give ranges in the text of one
+// document version. Document.Apply moves them to the current text and
+// makes them one undo step; it refuses, with ErrContentModified, when the
+// text they replace changed in the meantime. ApplyFile edits a file that
+// no Document holds.
+//
 // # Limits
 //
 // The server is untrusted. Incoming messages are bounded
@@ -47,7 +56,7 @@
 // symbols, on-type formatting, notebooks, didChangeWatchedFiles, dynamic
 // registration (requests for it are accepted and ignored), snippets in
 // completions, resource operations in workspace edits (create, rename and
-// delete files), and semantic token deltas and ranges. Client.Call and
+// delete files), and semantic tokens. Client.Call and
 // Client.Notify send any request with the program's own types. A server
 // run through "flatpak-spawn --host" works, but stopping it cannot reach
 // what it starts on the host.

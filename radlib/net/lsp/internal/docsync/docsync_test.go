@@ -288,3 +288,51 @@ func TestFold(t *testing.T) {
 		t.Error("third Take found changes")
 	}
 }
+
+// TestMapRange checks that a mapped range still holds the same text and
+// agrees with marks, and some cases by hand.
+func TestMapRange(t *testing.T) {
+	for seed := range uint64(200) {
+		r := rand.New(rand.NewPCG(seed, 9))
+		b := buffer.NewString("hello world\nsecond line\nthird\n")
+		d := New(b.Snapshot(), 1, Options{MaxHistory: 100})
+		stop := b.WatchEdits(func(cs []buffer.Change) { d.Edit(cs, b.Snapshot()) })
+		start := r.IntN(b.Len())
+		end := start + r.IntN(b.Len()-start+1)
+		want := string(b.Bytes()[start:end])
+		ms, me := b.NewMark(start, buffer.After), b.NewMark(end, buffer.Before)
+		if start == end {
+			// An empty range is a point: it may land anywhere text was
+			// inserted at it.
+			ms, me = b.NewMark(start, buffer.Before), b.NewMark(start, buffer.After)
+		}
+		for range 1 + r.IntN(4) {
+			off := r.IntN(b.Len() + 1)
+			n := r.IntN(min(3, b.Len()-off) + 1)
+			b.Replace(off, n, []byte("xy"[:r.IntN(3)]))
+		}
+		stop()
+		s, e, ok := d.MapRange(1, start, end)
+		if ok && start == end && (s != e || s < ms.Offset() || s > me.Offset()) {
+			t.Fatalf("seed %d: point %d -> [%d,%d), marks %d %d", seed, start, s, e, ms.Offset(), me.Offset())
+		}
+		if ok && start < end && (string(b.Bytes()[s:e]) != want || s != ms.Offset() || e != me.Offset()) {
+			t.Fatalf("seed %d: [%d,%d) -> [%d,%d) %q, want %q at [%d,%d)", seed, start, end, s, e, b.Bytes()[s:e], want, ms.Offset(), me.Offset())
+		}
+	}
+	b := buffer.NewString("abcdef")
+	d := New(b.Snapshot(), 1, Options{MaxHistory: 10})
+	b.WatchEdits(func(cs []buffer.Change) { d.Edit(cs, b.Snapshot()) })
+	b.InsertString(2, "X")  // at the start of [2,4): before it
+	b.InsertString(5, "Y")  // at its end (now [3,5)): after it
+	b.InsertString(0, "ZZ") // before it
+	if s, e, ok := d.MapRange(1, 2, 4); !ok || s != 5 || e != 7 {
+		t.Errorf("MapRange = %d %d %v", s, e, ok)
+	}
+	if _, _, ok := d.MapRange(1, 1, 3); ok {
+		t.Error("a range with an insert inside it mapped")
+	}
+	if s, e, ok := d.MapRange(1, 2, 2); !ok || s != 5 || e != 5 {
+		t.Errorf("empty range: %d %d %v", s, e, ok)
+	}
+}

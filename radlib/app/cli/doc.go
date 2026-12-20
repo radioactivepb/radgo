@@ -30,7 +30,8 @@
 // with flag. With [GoFlag] syntax, Run is exactly FlagSet.Parse plus
 // subcommand dispatch.
 //
-// A short alias is a second name for the same value:
+// A short alias is a second name for the same variable (Func flags have
+// no aliases, since functions cannot be compared):
 //
 //	fs.BoolVar(&verbose, "v", false, "print more")
 //	fs.BoolVar(&verbose, "verbose", false, "print more")
@@ -43,8 +44,9 @@
 // flag.ContinueOnError, sends their output to io.Discard and replaces
 // Usage, so that cli prints its own errors and help. It adds each flag of
 // a command's Global set to the flag set of that command and of every
-// command below it (with Var and the same Value), once, unless that set
-// already has a flag of that name. With [Options].Version set it adds a
+// command below it, once, unless that set already has a flag of that
+// name. The added flag's Value sets the global's own Value; it also has
+// Get, which returns the global Value's Get when it has one. With [Options].Version set it adds a
 // "version" flag to the root's set. A FlagSet remembers which flags were
 // set, so to run a tree more than once (a REPL), build it again for each
 // run.

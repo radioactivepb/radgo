@@ -181,7 +181,7 @@ func groups(skip func(string) bool, sets ...*flag.FlagSet) []*flagGroup {
 				if slices.Contains(g.names, f.Name) {
 					return
 				}
-				if sameValue(g.f.Value, f.Value) {
+				if same(g.f, f) {
 					g.names = append(g.names, f.Name)
 					if len(f.Name) > len(g.f.Name) {
 						g.f = f
@@ -207,14 +207,8 @@ func flagRows(h *helpCtx) (own, global []row) {
 		if cmd.Flags == nil || cmd.Flags.Lookup(name) == nil {
 			return false
 		}
-		for _, c := range h.path[:len(h.path)-1] {
-			if c.Global != nil {
-				if g := c.Global.Lookup(name); g != nil && sameValue(g.Value, cmd.Flags.Lookup(name).Value) {
-					return true
-				}
-			}
-		}
-		return false
+		_, ok := cmd.Flags.Lookup(name).Value.(*globalValue)
+		return ok
 	}
 	isVersion := func(name string) bool {
 		if name != "version" || cmd.Flags == nil || cmd.Flags.Lookup(name) == nil {

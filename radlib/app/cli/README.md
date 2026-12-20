@@ -19,7 +19,7 @@ Every flag is defined and parsed by the flag package: cli never sets a flag valu
 
 To tell whether a flag takes the next argument as its value, cli asks the flag itself (the IsBoolFlag method flag uses), so it always agrees with flag. With [GoFlag](<#GNU>) syntax, Run is exactly FlagSet.Parse plus subcommand dispatch.
 
-A short alias is a second name for the same value:
+A short alias is a second name for the same variable (Func flags have no aliases, since functions cannot be compared):
 
 ```
 fs.BoolVar(&verbose, "v", false, "print more")
@@ -30,7 +30,7 @@ Help shows names that share a value on one line, as \-v, \-\-verbose.
 
 ### Changes to the caller's flag sets
 
-Run changes the FlagSets it parses: it calls Init with flag.ContinueOnError, sends their output to io.Discard and replaces Usage, so that cli prints its own errors and help. It adds each flag of a command's Global set to the flag set of that command and of every command below it (with Var and the same Value), once, unless that set already has a flag of that name. With [Options](<#Options>).Version set it adds a "version" flag to the root's set. A FlagSet remembers which flags were set, so to run a tree more than once (a REPL), build it again for each run.
+Run changes the FlagSets it parses: it calls Init with flag.ContinueOnError, sends their output to io.Discard and replaces Usage, so that cli prints its own errors and help. It adds each flag of a command's Global set to the flag set of that command and of every command below it, once, unless that set already has a flag of that name. The added flag's Value sets the global's own Value; it also has Get, which returns the global Value's Get when it has one. With [Options](<#Options>).Version set it adds a "version" flag to the root's set. A FlagSet remembers which flags were set, so to run a tree more than once (a REPL), build it again for each run.
 
 ### Environment fallbacks
 

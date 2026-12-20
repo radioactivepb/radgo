@@ -38,6 +38,39 @@ func (v *versionFlag) Set(s string) error {
 }
 func (v *versionFlag) IsBoolFlag() bool { return true }
 
+// globalValue is a Global flag added to a command's flag set: it sets
+// the global's own Value, and tells cli where it came from.
+type globalValue struct {
+	flag.Value
+	origin *flag.Flag
+}
+
+func (g *globalValue) IsBoolFlag() bool { return isBool(g.origin) }
+
+// Get returns the global value's Get, or nil when it has none.
+func (g *globalValue) Get() any {
+	if v, ok := g.Value.(flag.Getter); ok {
+		return v.Get()
+	}
+	return nil
+}
+
+// origin returns the flag that f stands for: the Global flag for one
+// Run added, or f itself.
+func origin(f *flag.Flag) *flag.Flag {
+	if g, ok := f.Value.(*globalValue); ok {
+		return g.origin
+	}
+	return f
+}
+
+// same reports whether two flags set one value: the same flag, a copy
+// of a Global flag, or aliases that share a value.
+func same(a, b *flag.Flag) bool {
+	a, b = origin(a), origin(b)
+	return a == b || sameValue(a.Value, b.Value)
+}
+
 // flagSet returns the flag set to parse for the last command of path,
 // with the Global flags of path added.
 func flagSet(path []*Command, name string) *flag.FlagSet {
@@ -56,7 +89,7 @@ func flagSet(path []*Command, name string) *flag.FlagSet {
 		}
 		g.VisitAll(func(f *flag.Flag) {
 			if fs.Lookup(f.Name) == nil {
-				fs.Var(f.Value, f.Name, f.Usage)
+				fs.Var(&globalValue{f.Value, f}, f.Name, f.Usage)
 				fs.Lookup(f.Name).DefValue = f.DefValue
 			}
 		})
@@ -371,10 +404,11 @@ func endedByTerminator(fs *flag.FlagSet, consumed []string) bool {
 	return false
 }
 
-// sameValue reports whether two flags share one value (aliases): the
-// same pointer or map, or equal comparable values such as the struct
+// sameValue reports whether two flag values are one (aliases): the same
+// pointer or map, or equal comparable values such as the struct
 // flag.TextVar makes around a pointer. Func values are never the same:
-// two closures can share a code pointer.
+// two closures can share a code pointer, so flag.Func flags have no
+// aliases.
 func sameValue(a, b flag.Value) (same bool) {
 	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
 	if va.Type() != vb.Type() {
@@ -417,10 +451,10 @@ func envFallback(r *resolved, o *opts) error {
 	if o.EnvPrefix == "" {
 		return nil
 	}
-	var done []flag.Value
-	has := func(v flag.Value) bool {
+	var done []*flag.Flag
+	has := func(f *flag.Flag) bool {
 		for _, d := range done {
-			if sameValue(d, v) {
+			if same(d, f) {
 				return true
 			}
 		}
@@ -428,8 +462,8 @@ func envFallback(r *resolved, o *opts) error {
 	}
 	for _, fs := range r.sets {
 		fs.Visit(func(f *flag.Flag) {
-			if !has(f.Value) {
-				done = append(done, f.Value)
+			if !has(f) {
+				done = append(done, f)
 			}
 		})
 	}
@@ -439,7 +473,7 @@ func envFallback(r *resolved, o *opts) error {
 		set := map[string]bool{}
 		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 		fs.VisitAll(func(f *flag.Flag) {
-			if err != nil || set[f.Name] || has(f.Value) || longerAlias(fs, f) {
+			if err != nil || set[f.Name] || has(f) || longerAlias(fs, f) {
 				return
 			}
 			if _, ok := f.Value.(*versionFlag); ok {
@@ -450,7 +484,7 @@ func envFallback(r *resolved, o *opts) error {
 			if v == "" {
 				return
 			}
-			done = append(done, f.Value)
+			done = append(done, f)
 			if e := fs.Set(f.Name, v); e != nil {
 				err = fmt.Errorf("invalid value %q for %s: %v", v, env, e)
 			}
@@ -464,7 +498,7 @@ func envFallback(r *resolved, o *opts) error {
 func longerAlias(fs *flag.FlagSet, f *flag.Flag) bool {
 	longer := false
 	fs.VisitAll(func(g *flag.Flag) {
-		if g != f && sameValue(g.Value, f.Value) && (len(g.Name) > len(f.Name) || len(g.Name) == len(f.Name) && g.Name < f.Name) {
+		if g != f && same(g, f) && (len(g.Name) > len(f.Name) || len(g.Name) == len(f.Name) && g.Name < f.Name) {
 			longer = true
 		}
 	})

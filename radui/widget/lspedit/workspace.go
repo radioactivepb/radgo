@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
@@ -118,11 +119,13 @@ func (w *Workspace) launch() {
 	w.gen++
 	gen := w.gen
 	w.status(StatusStarting, "")
+	cur := new(atomic.Pointer[lsp.Client]) // this start's client, once start returns
 	opt := &lsp.Options{OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
-		return w.applyEdit(ctx, gen, e)
+		return w.applyEdit(ctx, gen, cur.Load(), e)
 	}}
 	go func() {
 		c, err := w.start(w.ctx, opt)
+		cur.Store(c)
 		if c != nil {
 			// A client that is never handed over (the workspace closed
 			// first, even after the UI loop ended) still stops.
@@ -234,7 +237,16 @@ func (w *Workspace) remove(b *Binding) {
 
 // applyEdit answers workspace/applyEdit from the server of start gen:
 // it applies the edit on the UI goroutine and waits for that.
-func (w *Workspace) applyEdit(ctx context.Context, gen int, e *lsp.WorkspaceEdit) error {
+func (w *Workspace) applyEdit(ctx context.Context, gen int, c *lsp.Client, e *lsp.WorkspaceEdit) error {
+	// The versions the server has as its request arrives: the edit is
+	// for those texts, not for changes sent while it waits for the UI.
+	var sent map[*lsp.Document]int32
+	if c != nil {
+		sent = map[*lsp.Document]int32{}
+		for _, d := range c.Documents() {
+			sent[d] = d.ServerVersion()
+		}
+	}
 	done := make(chan error, 1)
 	var run func()
 	run = func() {
@@ -244,7 +256,7 @@ func (w *Workspace) applyEdit(ctx context.Context, gen int, e *lsp.WorkspaceEdit
 		case w.c == nil && ctx.Err() == nil:
 			w.r.Post(run) // the server is still starting: after it is ready
 		default:
-			done <- applyEdit(e, w.c, nil, 0, w.bindings, w.opt.EditFolders)
+			done <- applyEdit(e, w.c, nil, 0, sent, w.bindings, w.opt.EditFolders)
 		}
 	}
 	w.r.Post(run)

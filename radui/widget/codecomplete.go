@@ -235,6 +235,11 @@ func (c *CodeEditor) CloseCompletions() {
 	}
 }
 
+// CompletionsShown reports whether the completion list shows.
+//
+// Experimental: new in 0.3.
+func (c *CodeEditor) CompletionsShown() bool { return c.comp != nil }
+
 // focusLost closes the list when the editor loses the keyboard, but for
 // a press on the list itself, which clears the focus (the list cannot
 // take it): the focus comes back when the list closes, or now when the

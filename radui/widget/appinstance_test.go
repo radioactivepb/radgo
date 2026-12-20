@@ -29,6 +29,17 @@ func appInstanceDir(t *testing.T) *instance.Options {
 	return o
 }
 
+// instanceLock is instance.Lock, skipping the test where the instance
+// lock is not supported (Windows, for now).
+func instanceLock(t *testing.T, id string, o *instance.Options) (*instance.Instance, error) {
+	t.Helper()
+	inst, err := instance.Lock(id, o)
+	if errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("app/instance:", err)
+	}
+	return inst, err
+}
+
 // A later launch with SingleInstance hands its arguments to the running
 // instance and returns instance.ErrRunning without connecting to the
 // window system or calling build; SingleInstance needs an app ID.
@@ -40,7 +51,7 @@ func TestAppInstanceSecondLaunch(t *testing.T) {
 		t.Fatalf("no app ID: %v", err)
 	}
 	opt.Window.AppID = "win.radon.radui.TestAppInstance"
-	first, err := instance.Lock(opt.Window.AppID, o)
+	first, err := instanceLock(t, opt.Window.AppID, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +84,7 @@ func TestAppInstanceSendFails(t *testing.T) {
 	o := appInstanceDir(t)
 	opt := &AppOptions{SingleInstance: true}
 	opt.Window.AppID = "win.radon.radui.TestAppInstanceSendFails"
-	first, err := instance.Lock(opt.Window.AppID, o)
+	first, err := instanceLock(t, opt.Window.AppID, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +117,7 @@ func TestAppInstanceSendFails(t *testing.T) {
 func TestAppInstanceServe(t *testing.T) {
 	o := appInstanceDir(t)
 	const id = "win.radon.radui.TestAppInstanceServe"
-	inst, err := instance.Lock(id, o)
+	inst, err := instanceLock(t, id, o)
 	if err != nil {
 		t.Fatal(err)
 	}

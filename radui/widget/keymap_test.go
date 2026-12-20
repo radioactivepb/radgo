@@ -439,7 +439,11 @@ func TestShortcutEditorRefusesTab(t *testing.T) {
 	// Ctrl+Tab is still a shortcut.
 	ed.record(save, false)
 	press(r, window.KeyTab, window.ModCtrl)
-	if !slices.Equal(save.Shortcuts(), []string{"Primary+Tab"}) {
+	want := "Primary+Tab"
+	if window.ModPrimary != window.ModCtrl {
+		want = "Ctrl+Tab" // macOS: Control is not Primary there
+	}
+	if !slices.Equal(save.Shortcuts(), []string{want}) {
 		t.Fatalf("Ctrl+Tab: %q", save.Shortcuts())
 	}
 }

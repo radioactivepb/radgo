@@ -2,6 +2,7 @@ package widget
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,5 +220,34 @@ func TestCodeEditorInfoRTL(t *testing.T) {
 	lr, tr := c.infos[0].box.WindowRect(), c.OffsetRect(1)
 	if lr.Y < tr.Y+tr.H-1 || lr.W <= 0 {
 		t.Errorf("info %v below text %v", lr, tr)
+	}
+}
+
+// Leaving the tree closes the infos; a hover answer that comes after
+// the pointer moved on is not shown; a consumed click keeps the view.
+func TestCodeEditorInfoLifecycle(t *testing.T) {
+	c, r, _ := newTestCode(t, "alpha beta\n"+strings.Repeat("line\n", 200))
+	tick := codeClock(r)
+	c.ShowInfo("sig", 3, NewLabel("sig"), true, false)
+	l := c.infos[0].layer
+	r.SetContent(NewLabel("other"))
+	if len(c.infos) != 0 || slices.Contains(r.layers, l) {
+		t.Fatal("info kept after the editor left the tree")
+	}
+	r.SetContent(c)
+	tick(0)
+	c.ShowInfo("hover", 3, NewLabel("late"), false, true) // no rest: too late
+	if len(c.infos) != 0 {
+		t.Fatal("hover info shown without a rest")
+	}
+	c.OnTextClick = func(int, window.Mods) bool { return true }
+	c.Select(0, 0)
+	c.ScrollTo(gfx.Point{Y: 100 * c.lineH()})
+	tick(0)
+	before := c.Offset()
+	x, y := codeAt(c, c.Buffer().LineStart(110))
+	click(r, x, y)
+	if c.Offset() != before {
+		t.Errorf("consumed click scrolled from %v to %v", before, c.Offset())
 	}
 }

@@ -15,6 +15,7 @@ const codeRestDelay = 600 * time.Millisecond
 
 // codeInfo is one info box shown with ShowInfo.
 type codeInfo struct {
+	root  *Root
 	name  string
 	mark  *buffer.Mark
 	layer *Layer
@@ -45,6 +46,9 @@ func (b *codeInfoBox) Arrange() { b.child.WidgetBase().SetRect(b.Bounds()) }
 
 // Paint draws nothing: the info's widget draws itself.
 func (b *codeInfoBox) Paint(*Painter) {}
+
+// keepsFocus leaves the keyboard in the editor when the box is clicked.
+func (b *codeInfoBox) keepsFocus() bool { return true }
 
 // Event notes whether the pointer is over the box.
 func (b *codeInfoBox) Event(e Event) bool {
@@ -168,7 +172,9 @@ func (c *CodeEditor) restStop() {
 // text under a resting pointer (OnRest), also closes when the pointer
 // moves away from where it rested and does not go onto the info, and
 // it takes pointer input (to scroll or select its text); other infos,
-// such as a signature shown while typing, never take input.
+// such as a signature shown while typing, never take input. A hover info
+// that comes after the pointer moved on (an answer from a slow server)
+// is not shown.
 //
 // Experimental: new in 0.3.
 func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool) {
@@ -177,7 +183,10 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 		return
 	}
 	c.CloseInfo(name)
-	in := &codeInfo{name: name, mark: c.buf.NewMark(c.runeOff(c.clampOff(offset)), buffer.Before), hover: hover}
+	if hover && !c.resting {
+		return
+	}
+	in := &codeInfo{root: r, name: name, mark: c.buf.NewMark(c.runeOff(c.clampOff(offset)), buffer.Before), hover: hover}
 	in.box = newCodeInfoBox(w)
 	side := window.PopupBelow
 	if above {
@@ -190,8 +199,8 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bo
 		in.box.onLeave = func() {
 			r.After(50*time.Millisecond, func() {
 				// Back over the rest point keeps it.
-				if !c.resting && !in.box.hovered {
-					c.CloseInfo(name)
+				if c.root == r && !c.resting && !in.box.hovered {
+					c.dropInfoOf(in)
 				}
 			})
 		}
@@ -211,6 +220,22 @@ func (c *CodeEditor) CloseInfo(name string) {
 			return
 		}
 	}
+}
+
+// dropInfoOf closes in if it still shows.
+func (c *CodeEditor) dropInfoOf(in *codeInfo) {
+	if i := slices.Index(c.infos, in); i >= 0 {
+		c.infos = slices.Delete(c.infos, i, i+1)
+		c.dropInfo(in)
+	}
+}
+
+// detachHook closes the infos while their Root is known, and stops the
+// rest timer: the editor left the tree.
+func (c *CodeEditor) detachHook() {
+	c.restStop()
+	c.resting = false
+	c.closeInfos(false)
 }
 
 // closeInfos closes every info, or only the hover ones.
@@ -233,9 +258,7 @@ func (c *CodeEditor) closeInfos(hoverOnly bool) {
 
 func (c *CodeEditor) dropInfo(in *codeInfo) {
 	in.mark.Remove()
-	if c.root != nil {
-		c.root.Pop(in.layer)
-	}
+	in.root.Pop(in.layer)
 }
 
 // infoEvent applies the editor's close rules for infos to an event, and
@@ -253,9 +276,12 @@ func (c *CodeEditor) infoEvent(e Event) bool {
 			if len(c.infos) > 0 && c.root != nil {
 				r := c.root
 				r.After(50*time.Millisecond, func() {
+					if c.root != r {
+						return
+					}
 					for _, in := range slices.Clone(c.infos) {
 						if in.hover && !in.box.hovered {
-							c.CloseInfo(in.name)
+							c.dropInfoOf(in)
 						}
 					}
 				})

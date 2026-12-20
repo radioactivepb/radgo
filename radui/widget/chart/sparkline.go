@@ -200,7 +200,7 @@ func (l *Sparkline) Access(ac *widget.AccessContext) {
 		ac.Node.Description = l.s.Name() + ": no data"
 		return
 	}
-	step := (hi - lo) / 10
+	step := valueStep(lo, hi)
 	v := func(y float64) string { return l.lab.value(nil, y, step, unitNone) }
 	d := l.s.Name() + ": " + v(lo) + " to " + v(hi)
 	for j := i1 - 1; j >= i0; j-- {

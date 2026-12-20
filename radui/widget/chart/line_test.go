@@ -117,6 +117,18 @@ func TestLineChartHover(t *testing.T) {
 	if got[len(got)-1] != nil {
 		t.Error("hover not ended on leaving")
 	}
+	// Points outside the range shown are never hovered.
+	sp := NewSeries("Sparse", nil)
+	sp.SetPoints([]float64{-10, 50, 100}, []float64{1, 2, 3})
+	c2 := NewLineChart(sp)
+	c2.SetXAxis(Axis{Span: 100})
+	var h2 *Hover
+	c2.OnHover = func(hv *Hover) { h2 = hv }
+	hh := harness(t, c2, 400, 240, widget.Light, 1)
+	hh.Move(c2.fr.xAt(10), c2.fr.plot.Y+10)
+	if h2 == nil || h2.X != 50 {
+		t.Errorf("hover near the left edge: %+v", h2)
+	}
 	// Tooltip off: OnHover still works.
 	c.SetTooltip(false)
 	h.Move(f.xAt(30), f.plot.Y+10)

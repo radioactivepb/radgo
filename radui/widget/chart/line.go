@@ -399,6 +399,12 @@ func (c *LineChart) Event(e widget.Event) bool {
 	return false
 }
 
+// shown returns the index range of series i's points inside the x
+// range shown (c.vis also has one point either side, for drawing).
+func (c *LineChart) shown(s *Series) (int, int) {
+	return s.search(c.xs[0]), s.searchAfter(c.xs[1])
+}
+
 // pointerAt hovers the point nearest pos (widget coordinates), or
 // clears the hover when pos is outside the plot.
 func (c *LineChart) pointerAt(pos gfx.Point) {
@@ -410,8 +416,9 @@ func (c *LineChart) pointerAt(pos gfx.Point) {
 	}
 	v := f.xValue(pos.X)
 	best, bestD := math.NaN(), math.Inf(1)
-	for i, s := range c.series {
-		j := s.nearestIn(v, c.vis[i][0], c.vis[i][1])
+	for _, s := range c.series {
+		i0, i1 := c.shown(s)
+		j := s.nearestIn(v, i0, i1)
 		if j < 0 {
 			continue
 		}
@@ -436,11 +443,9 @@ func (c *LineChart) hoverAt(x float64, keyboard bool) {
 	}
 	f := &c.fr
 	h := &Hover{X: x, Keyboard: keyboard}
-	for i, s := range c.series {
-		if i >= len(c.vis) {
-			break
-		}
-		j := s.nearestIn(x, c.vis[i][0], c.vis[i][1])
+	for _, s := range c.series {
+		i0, i1 := c.shown(s)
+		j := s.nearestIn(x, i0, i1)
 		if j < 0 {
 			continue
 		}
@@ -572,7 +577,7 @@ func (c *LineChart) key(k window.Key, mods window.Mods) bool {
 func (c *LineChart) edgeX(first bool) (float64, bool) {
 	best, ok := 0.0, false
 	for _, s := range c.series {
-		i0, i1 := s.search(c.xs[0]), s.searchAfter(c.xs[1])
+		i0, i1 := c.shown(s)
 		if i0 >= i1 {
 			continue
 		}
@@ -593,7 +598,7 @@ func (c *LineChart) edgeX(first bool) (float64, bool) {
 func (c *LineChart) stepX(cur float64, dir int) (float64, bool) {
 	best, ok := 0.0, false
 	for _, s := range c.series {
-		i0, i1 := s.search(c.xs[0]), s.searchAfter(c.xs[1])
+		i0, i1 := c.shown(s)
 		var j int
 		if dir > 0 {
 			j = max(i0, s.searchAfter(cur))
@@ -641,9 +646,9 @@ func (c *LineChart) Summary() string {
 		head = "Line chart, " + strconv.Itoa(n) + " series"
 	}
 	parts := []string{head}
-	step := (c.ys[1] - c.ys[0]) / 10
+	step := valueStep(c.ys[0], c.ys[1])
 	for i, s := range c.series {
-		i0, i1 := s.search(c.xs[0]), s.searchAfter(c.xs[1])
+		i0, i1 := c.shown(s)
 		lo, hi, ok := s.yRange(i0, i1)
 		if !ok || i >= len(c.vis) {
 			parts = append(parts, s.Name()+": no data")

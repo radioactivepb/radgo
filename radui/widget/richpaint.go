@@ -7,6 +7,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/widget/internal/icons"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -405,12 +406,17 @@ func (e *RichEditor) backspace() bool {
 // "format.strikethrough", "format.code", "format.link",
 // "format.heading1" to "format.heading3", "format.paragraph",
 // "format.numberedList", "format.bulletedList", "format.checklist",
-// "format.quote" and "format.codeBlock". All but Link are checkable and
+// "format.quote" and "format.codeBlock". Bold, Italic, Strikethrough,
+// Code, Link, Heading 1, the lists and Quote have the icons of the same
+// names in package icon (Heading 1 has icon.Heading, Bulleted List
+// icon.List). All but Link are checkable and
 // follow the selection. The shortcuts work while the editor has the
 // focus; change them with SetShortcuts. On Windows, which reads AltGr
 // as Ctrl+Alt, shortcuts with Ctrl+Alt are left to typing, so the
 // heading and paragraph keys work there only from a menu or a toolbar
-// that runs them; SetShortcuts can give them other keys.
+// that runs them; SetShortcuts can give them other keys. A tool button
+// (Action.ToolButton) takes the keyboard when clicked: wrap OnRun to
+// give it back with Focus, as examples/composer does.
 func (e *RichEditor) FormatActions() []*Action {
 	if e.acts != nil {
 		return e.acts
@@ -419,6 +425,9 @@ func (e *RichEditor) FormatActions() []*Action {
 	e.actFor = map[string]*Action{}
 	add := func(id, label string, keys string, check bool, run func()) {
 		a := NewAction("format."+id, label, run)
+		if ic := richIcons[id]; ic != nil {
+			a.SetIcon(fromIcons(ic))
+		}
 		if keys != "" {
 			a.SetShortcuts(keys)
 		}
@@ -469,6 +478,15 @@ func (e *RichEditor) FormatActions() []*Action {
 	})
 	e.syncActions()
 	return e.acts
+}
+
+// richIcons are the format actions' icons (package icon's, which
+// widget cannot import).
+var richIcons = map[string]icons.Func{
+	"bold": icons.Bold, "italic": icons.Italic, "strikethrough": icons.Strikethrough,
+	"code": icons.Code, "link": icons.Link, "heading1": icons.Heading,
+	"numberedList": icons.NumberedList, "bulletedList": icons.List,
+	"checklist": icons.Checklist, "quote": icons.Quote,
 }
 
 // blockKind sets the selection's paragraphs to a kind with set, or back

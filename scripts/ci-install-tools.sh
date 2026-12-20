@@ -34,12 +34,33 @@ Linux)
 	;;
 Darwin)
 	export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1
-	for f in sevenzip p7zip xz zstd lz4 bzip2 poppler pandoc exiftool ffmpeg mkvtoolnix minisign bsdiff openssl@3; do
-		brew install --quiet "$f" >/dev/null 2>&1 || warn "brew install $f failed"
-	done
-	# Keg-only: put real OpenSSL ahead of the system LibreSSL.
+	# Keg-only: put real OpenSSL ahead of the system LibreSSL. First, so
+	# it holds even if the workflow's step timeout ends the installs.
 	echo "$(brew --prefix openssl@3)/bin" >>"$GITHUB_PATH"
 	echo "$(brew --prefix bzip2)/bin" >>"$GITHUB_PATH"
+	# Each formula gets brew_limit seconds. Without a bottle for the
+	# runner (Intel Macs), brew builds from source; on macos-15-intel that
+	# ran past the job's 60 minutes (Dec 20). On timeout the whole process
+	# group (brew and its compilers) is killed and the tests that need the
+	# tool skip. macOS has no timeout(1); perl is always there.
+	brew_limit=360
+	for f in sevenzip p7zip xz zstd lz4 bzip2 poppler pandoc exiftool ffmpeg mkvtoolnix minisign bsdiff openssl@3; do
+		echo "$(date -u +%H:%M:%S) brew install $f"
+		perl -e '
+			my $limit = shift;
+			my $pid = fork() // die "fork: $!";
+			if ($pid == 0) { setpgrp(0, 0); exec(@ARGV) or exit 127 }
+			local $SIG{ALRM} = sub { kill("KILL", -$pid); waitpid($pid, 0); exit 124 };
+			alarm $limit;
+			waitpid($pid, 0);
+			exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+		' "$brew_limit" brew install --quiet "$f" >/dev/null 2>&1
+		case $? in
+		0) ;;
+		124) warn "brew install $f: no result after ${brew_limit}s (building from source?), skipped" ;;
+		*) warn "brew install $f failed" ;;
+		esac
+	done
 	;;
 MINGW* | MSYS* | CYGWIN*)
 	msys=${1:?usage: ci-install-tools.sh <msys2-dir>}

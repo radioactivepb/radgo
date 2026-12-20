@@ -378,8 +378,13 @@ func TestWatch(t *testing.T) {
 
 func TestDefaultPath(t *testing.T) {
 	home := t.TempDir()
-	env := map[string]string{"XDG_CONFIG_HOME": filepath.Join(home, "cfg"), "XDG_CONFIG_DIRS": filepath.Join(home, "etc")}
-	d := dirs.New("linux", func(k string) string { return env[k] }, home, nil, 1000)
+	// dirs takes Unix-style paths only for a Unix goos: on Windows the
+	// temporary folder is C:\..., so use the Windows variables there.
+	goos, env := "linux", map[string]string{"XDG_CONFIG_HOME": filepath.Join(home, "cfg"), "XDG_CONFIG_DIRS": filepath.Join(home, "etc")}
+	if runtime.GOOS == "windows" {
+		goos, env = "windows", map[string]string{"AppData": filepath.Join(home, "cfg"), "ProgramData": filepath.Join(home, "etc")}
+	}
+	d := dirs.New(goos, func(k string) string { return env[k] }, home, nil, 1000)
 	app := d.App("notes")
 	write(t, filepath.Join(home, "etc", "notes", DefaultFile), "theme = \"sys\"\n")
 	s, err := Open(app, defPrefs(), &Options{Getenv: noEnv, SaveDelay: -1})

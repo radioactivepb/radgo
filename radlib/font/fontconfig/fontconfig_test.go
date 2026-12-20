@@ -3,6 +3,8 @@ package fontconfig
 import (
 	"errors"
 	"io/fs"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +28,35 @@ func conf(body string) *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte(head + body + "\n</fontconfig>\n")}
 }
 
+// root makes the tests' absolute Unix paths absolute on the host: on
+// Windows "/etc" has no drive letter and is relative, so there it becomes
+// "C:/etc" (the FS gets the same names, as fsPath drops the volume).
+var root = map[bool]string{true: "C:"}[runtime.GOOS == "windows"]
+
+// rooted puts root before every element text that starts with "/".
+func rooted(s string) string { return strings.ReplaceAll(s, ">/", ">"+root+"/") }
+
+// rconf is conf with rooted paths.
+func rconf(body string) *fstest.MapFile { return conf(rooted(body)) }
+
+// abs is p (a Unix absolute path) as Load reports it on this host.
+func abs(p ...string) []string {
+	out := make([]string, len(p))
+	for i, x := range p {
+		out[i] = filepath.FromSlash(root + x)
+	}
+	return out
+}
+
+// topConf is the Options.File that names /etc/fonts/fonts.conf on a system
+// without that default (macOS, Windows), "" (the default) elsewhere.
+func topConf() string {
+	if systemConfigDirs(runtime.GOOS) != nil {
+		return ""
+	}
+	return root + "/etc/fonts/fonts.conf"
+}
+
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
 func mustParse(t *testing.T, body string) *Config {
@@ -43,7 +74,7 @@ func sub(c *Config, lang string, fams ...string) string {
 
 func TestLoadIncludes(t *testing.T) {
 	fsys := fstest.MapFS{
-		"etc/fonts/fonts.conf": conf(`<dir>/usr/share/fonts</dir>
+		"etc/fonts/fonts.conf": rconf(`<dir>/usr/share/fonts</dir>
 			<dir prefix="xdg">fonts</dir>
 			<dir>~/.fonts</dir>
 			<dir prefix="relative">local-fonts</dir>
@@ -56,14 +87,14 @@ func TestLoadIncludes(t *testing.T) {
 		"etc/fonts/conf.d/50-user.conf":   conf(`<include ignore_missing="yes" prefix="xdg">fontconfig/fonts.conf</include><include ignore_missing="yes">local.conf</include>`),
 		"etc/fonts/conf.d/9-b.conf":       conf(`<alias><family>sans-serif</family><prefer><family>B</family></prefer></alias>`),
 		"etc/fonts/conf.d/README":         {Data: []byte("not a conf")},
-		"etc/fonts/conf.d/x-skipped.conf": conf(`<alias><family>sans-serif</family><prefer><family>X</family></prefer></alias>`),
+		"etc/fonts/conf.d/x-skipped.conf": rconf(`<alias><family>sans-serif</family><prefer><family>X</family></prefer></alias>`),
 		"etc/fonts/conf.d/60-bad.conf":    {Data: []byte("<fontconfig><alias>")},
 		"etc/fonts/conf.d/61-self.conf":   conf(`<include>/etc/fonts/conf.d/61-self.conf</include>`),
 		"etc/fonts/local.conf":            conf(`<alias><family>sans-serif</family><prefer><family>Local</family></prefer></alias>`),
-		"home/u/.config/fontconfig/fonts.conf": conf(`<alias><family>sans-serif</family><prefer><family>User</family></prefer></alias>
+		"home/u/.config/fontconfig/fonts.conf": rconf(`<alias><family>sans-serif</family><prefer><family>User</family></prefer></alias>
 			<selectfont><rejectfont><glob>/usr/share/fonts/bad/*</glob></rejectfont></selectfont>`),
 	}
-	c, err := Load(&Options{FS: fsys, Getenv: env(map[string]string{"HOME": "/home/u"})})
+	c, err := Load(&Options{FS: fsys, File: topConf(), Getenv: env(map[string]string{"HOME": root + "/home/u"})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,13 +102,13 @@ func TestLoadIncludes(t *testing.T) {
 	if got := sub(c, "", "sans-serif"); got != "A,User,Local,B,Last,sans-serif" {
 		t.Errorf("Substitute = %s", got)
 	}
-	wantFiles := []string{"/etc/fonts/fonts.conf", "/etc/fonts/conf.d/10-a.conf", "/etc/fonts/conf.d/50-user.conf",
+	wantFiles := abs("/etc/fonts/fonts.conf", "/etc/fonts/conf.d/10-a.conf", "/etc/fonts/conf.d/50-user.conf",
 		"/home/u/.config/fontconfig/fonts.conf", "/etc/fonts/local.conf", "/etc/fonts/conf.d/60-bad.conf",
-		"/etc/fonts/conf.d/61-self.conf", "/etc/fonts/conf.d/9-b.conf"}
+		"/etc/fonts/conf.d/61-self.conf", "/etc/fonts/conf.d/9-b.conf")
 	if got := c.Files(); !slices.Equal(got, wantFiles) {
 		t.Errorf("Files = %q", got)
 	}
-	wantDirs := []string{"/usr/share/fonts", "/home/u/.local/share/fonts", "/home/u/.fonts", "/etc/fonts/local-fonts"}
+	wantDirs := abs("/usr/share/fonts", "/home/u/.local/share/fonts", "/home/u/.fonts", "/etc/fonts/local-fonts")
 	if got := c.Dirs(); !slices.Equal(got, wantDirs) {
 		t.Errorf("Dirs = %q", got)
 	}
@@ -90,7 +121,7 @@ func TestLoadIncludes(t *testing.T) {
 	if strings.Contains(sk, "missing.conf is missing") && !strings.Contains(sk, "also-missing") {
 		t.Errorf("ignore_missing include listed:\n%s", sk)
 	}
-	if !c.Rejected("/usr/share/fonts/bad/x.ttf") || c.Rejected("/usr/share/fonts/good/x.ttf") {
+	if !c.Rejected(root+"/usr/share/fonts/bad/x.ttf") || c.Rejected(root+"/usr/share/fonts/good/x.ttf") {
 		t.Error("Rejected")
 	}
 }
@@ -98,20 +129,20 @@ func TestLoadIncludes(t *testing.T) {
 func TestLoadXDGConfigHome(t *testing.T) {
 	fsys := fstest.MapFS{
 		"etc/fonts/fonts.conf":          conf(`<include ignore_missing="yes" prefix="xdg">fontconfig/conf.d</include><dir prefix="xdg">f</dir>`),
-		"x/fontconfig/conf.d/01-u.conf": conf(`<alias><family>monospace</family><prefer><family>Mine Mono</family></prefer></alias>`),
+		"x/fontconfig/conf.d/01-u.conf": rconf(`<alias><family>monospace</family><prefer><family>Mine Mono</family></prefer></alias>`),
 	}
-	c, err := Load(&Options{FS: fsys, Getenv: env(map[string]string{"HOME": "/home/u", "XDG_CONFIG_HOME": "/x", "XDG_DATA_HOME": "/d"})})
+	c, err := Load(&Options{FS: fsys, File: topConf(), Getenv: env(map[string]string{"HOME": root + "/home/u", "XDG_CONFIG_HOME": root + "/x", "XDG_DATA_HOME": root + "/d"})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := sub(c, "", "monospace"); got != "Mine Mono,monospace" {
 		t.Errorf("Substitute = %s", got)
 	}
-	if got := c.Dirs(); !slices.Equal(got, []string{"/d/f"}) {
+	if got := c.Dirs(); !slices.Equal(got, abs("/d/f")) {
 		t.Errorf("Dirs = %q", got)
 	}
 	// No HOME and no XDG variables: xdg paths are dropped, not guessed.
-	c, err = Load(&Options{FS: fsys, Getenv: env(nil)})
+	c, err = Load(&Options{FS: fsys, File: topConf(), Getenv: env(nil)})
 	if err != nil || len(c.Dirs()) != 0 || len(c.Files()) != 1 {
 		t.Errorf("no HOME: %v %q %q", err, c.Dirs(), c.Files())
 	}
@@ -121,17 +152,17 @@ func TestLoadEnvFile(t *testing.T) {
 	fsys := fstest.MapFS{
 		"cfg/fonts.conf":  conf(`<include>extra.conf</include>`),
 		"cfg/extra.conf":  conf(`<dir>/e</dir>`),
-		"other/main.conf": conf(`<dir>/o</dir>`),
+		"other/main.conf": rconf(`<dir>/o</dir>`),
 	}
-	c, err := Load(&Options{FS: fsys, Getenv: env(map[string]string{"FONTCONFIG_PATH": "/cfg"})})
-	if err != nil || !slices.Equal(c.Dirs(), []string{"/e"}) {
+	c, err := Load(&Options{FS: fsys, Getenv: env(map[string]string{"FONTCONFIG_PATH": root + "/cfg"})})
+	if err != nil || !slices.Equal(c.Dirs(), abs("/e")) {
 		t.Errorf("FONTCONFIG_PATH: %v %q", err, c.Dirs())
 	}
-	c, err = Load(&Options{FS: fsys, Getenv: env(map[string]string{"FONTCONFIG_FILE": "/other/main.conf"})})
-	if err != nil || !slices.Equal(c.Dirs(), []string{"/o"}) {
+	c, err = Load(&Options{FS: fsys, Getenv: env(map[string]string{"FONTCONFIG_FILE": root + "/other/main.conf"})})
+	if err != nil || !slices.Equal(c.Dirs(), abs("/o")) {
 		t.Errorf("FONTCONFIG_FILE: %v %q", err, c.Dirs())
 	}
-	_, err = Load(&Options{FS: fsys, File: "/nope.conf"})
+	_, err = Load(&Options{FS: fsys, File: root + "/nope.conf"})
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing explicit file: %v", err)
 	}
@@ -171,36 +202,36 @@ func TestLoadLimits(t *testing.T) {
 	for i := range 10 {
 		name := "c/" + string(rune('a'+i)) + ".conf"
 		next := "/c/" + string(rune('a'+i+1)) + ".conf"
-		fsys[name] = conf(`<dir>/` + string(rune('a'+i)) + `</dir><include ignore_missing="yes">` + next + `</include>`)
+		fsys[name] = rconf(`<dir>/` + string(rune('a'+i)) + `</dir><include ignore_missing="yes">` + next + `</include>`)
 	}
-	c, err := Load(&Options{FS: fsys, File: "/c/a.conf", MaxDepth: 3})
+	c, err := Load(&Options{FS: fsys, File: root + "/c/a.conf", MaxDepth: 3})
 	if !errors.Is(err, ErrTooLarge) || len(c.Dirs()) != 4 {
 		t.Errorf("depth: %v %q", err, c.Dirs())
 	}
-	c, err = Load(&Options{FS: fsys, File: "/c/a.conf", MaxFiles: 2})
+	c, err = Load(&Options{FS: fsys, File: root + "/c/a.conf", MaxFiles: 2})
 	if !errors.Is(err, ErrTooLarge) || len(c.Files()) != 2 {
 		t.Errorf("files: %v %q", err, c.Files())
 	}
-	c, err = Load(&Options{FS: fsys, File: "/c/a.conf", MaxBytes: int64(len(fsys["c/a.conf"].Data)) + 10})
+	c, err = Load(&Options{FS: fsys, File: root + "/c/a.conf", MaxBytes: int64(len(fsys["c/a.conf"].Data)) + 10})
 	if !errors.Is(err, ErrTooLarge) || len(c.Files()) != 1 {
 		t.Errorf("bytes: %v %q", err, c.Files())
 	}
-	if _, err := Load(&Options{FS: fsys, File: "/c/a.conf"}); err != nil {
+	if _, err := Load(&Options{FS: fsys, File: root + "/c/a.conf"}); err != nil {
 		t.Errorf("default limits: %v", err)
 	}
 	// A directory with too many entries.
-	big := fstest.MapFS{"top.conf": conf(`<include>/d</include>`)}
+	big := fstest.MapFS{"top.conf": rconf(`<include>/d</include>`)}
 	for i := range maxDirEntries + 1 {
 		big["d/"+strconv.Itoa(i)+".conf"] = &fstest.MapFile{Data: []byte(head + "</fontconfig>")}
 	}
-	if _, err := Load(&Options{FS: big, File: "/top.conf"}); !errors.Is(err, ErrTooLarge) {
+	if _, err := Load(&Options{FS: big, File: root + "/top.conf"}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("big dir: %v", err)
 	}
 }
 
 func TestResetDirs(t *testing.T) {
-	c := mustParse(t, `<dir>/a</dir><dir>/b</dir><dir>/a</dir><reset-dirs/><dir>/c</dir>`)
-	if got := c.Dirs(); !slices.Equal(got, []string{"/c"}) {
+	c := mustParse(t, rooted(`<dir>/a</dir><dir>/b</dir><dir>/a</dir><reset-dirs/><dir>/c</dir>`))
+	if got := c.Dirs(); !slices.Equal(got, abs("/c")) {
 		t.Errorf("Dirs = %q", got)
 	}
 }

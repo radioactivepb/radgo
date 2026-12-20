@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -436,8 +437,12 @@ func TestTagsWriteFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	st2, _ := os.Stat(name)
-	if os.SameFile(st1, st2) || st2.Mode().Perm() != 0o600 {
-		t.Errorf("not replaced, or mode %v", st2.Mode())
+	if os.SameFile(st1, st2) {
+		t.Error("not replaced")
+	}
+	// Windows has only a read-only bit: every writable file is 0666.
+	if runtime.GOOS != "windows" && st2.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want the original 0600", st2.Mode())
 	}
 
 	// A large picture does not fit: replaced atomically, with padding.

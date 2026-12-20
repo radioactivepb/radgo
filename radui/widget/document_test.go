@@ -366,9 +366,9 @@ func TestDocumentActionsStringsTitle(t *testing.T) {
 		t.Error("Actions made new actions")
 	}
 	r.AddActions(acts...)
-	press(r, window.KeyS, window.ModCtrl)
+	press(r, window.KeyS, window.ModPrimary)
 	if len(h.dialogs) != 1 || h.dialogs[0].Mode != window.SaveFile {
-		t.Errorf("Ctrl+S: dialogs %+v", h.dialogs)
+		t.Errorf("Primary+S: dialogs %+v", h.dialogs)
 	}
 	documentAnswer(r, h)
 	r.SetStrings(Strings{Untitled: "Sans titre"})

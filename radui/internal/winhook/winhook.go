@@ -3,8 +3,11 @@
 // on either side.
 //
 // Package window calls Call from its window procedure, on the window's
-// UI thread, for WM_GETOBJECT and WM_DESTROY of its top-level windows
-// (not for its message-only window or its popups). Package a11y installs
+// UI thread, for WM_GETOBJECT and WM_DESTROY of its top-level and popup
+// windows (not for its message-only window). The a11y adapter serves a
+// popup window as a fragment root of its own when package widget named
+// it through internal/a11ypopup (radgo #36), and leaves it alone
+// otherwise. Package a11y installs
 // the hook with Set. Design: a11y/UIA_DESIGN.md, section 3.
 //
 // The package has no Win32 code and builds on every platform, so its
@@ -20,7 +23,7 @@ const (
 )
 
 // Hook is called by package window, on the window's UI thread, for
-// WM_GETOBJECT and WM_DESTROY of a top-level window. handled false
+// WM_GETOBJECT and WM_DESTROY of a top-level or popup window. handled false
 // means the window procedure carries on as if there were no hook. For
 // WM_DESTROY the window procedure ignores both results and always goes
 // on with its own handling.

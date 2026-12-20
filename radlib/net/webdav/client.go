@@ -333,11 +333,30 @@ func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, false
 	}
-	if u.User != nil || strings.ContainsRune(u.Path, 0) || !c.trusted(u) {
+	if u.User != nil || !c.trusted(u) || !plainPath(u) {
 		return nil, false
 	}
 	u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
 	return u, true
+}
+
+// plainPath reports whether u's decoded path splits into the same
+// segments as its escaped path and has no "." or ".." segment or NUL, so
+// the decoded path, escaped again by url, names the same resource.
+func plainPath(u *url.URL) bool {
+	if strings.ContainsRune(u.Path, 0) {
+		return false
+	}
+	segs := strings.Split(u.Path, "/")
+	if len(segs) != strings.Count(u.EscapedPath(), "/")+1 {
+		return false
+	}
+	for _, s := range segs {
+		if s == "." || s == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // escapeHref percent-escapes bytes that RFC 3986 does not allow in a
@@ -372,7 +391,8 @@ func isHex(c byte) bool {
 // response whatever its status; the caller closes its body. A relative
 // req.URL is resolved against the endpoint. A redirect is followed when
 // its request can be sent again (no body, or req.GetBody set) and it does
-// not go from https to http; otherwise the 3xx response is returned. ctx
+// not go from https to http; otherwise the 3xx response is returned. A
+// 303 is followed only for GET and HEAD. ctx
 // bounds the whole exchange, body included.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	if !req.URL.IsAbs() {
@@ -431,8 +451,13 @@ func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, e
 		}
 		method := req.Method
 		keepBody := true
-		if resp.StatusCode == 303 && method != http.MethodHead {
-			method, keepBody = http.MethodGet, false
+		if resp.StatusCode == 303 {
+			if method != http.MethodGet && method != http.MethodHead {
+				// A 303 to PROPFIND, DELETE or PUT would turn it into a
+				// GET whose 200 looks like success.
+				return resp, nil
+			}
+			keepBody = false
 		}
 		if keepBody && req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
 			return resp, nil // a streamed body cannot be sent again

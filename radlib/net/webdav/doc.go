@@ -32,7 +32,10 @@
 //
 // Hrefs in answers are resolved against the URL that answered,
 // percent-decoded and compared with and without a final "/". Raw hrefs
-// that are not valid URLs (unescaped spaces) are escaped first.
+// that are not valid URLs (unescaped spaces) are escaped first. An href
+// whose decoded path would not name the same resource again (a "." or
+// ".." segment, or "/" or NUL inside a segment, such as "%2e%2e" or
+// "a%2Fb") is dropped from results.
 //
 // # Authentication and where credentials go
 //

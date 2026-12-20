@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"git.radon.win/radon/radgo/radlib/doc/markdown"
 	"git.radon.win/radon/radgo/radui/text"
@@ -46,10 +47,14 @@ func (e *RichEditor) Copy() {
 		return
 	}
 	s, d := e.fragment(a, b)
+	md := d.markdown(s)
+	richCopied.Lock()
+	richCopied.md = md
+	richCopied.Unlock()
 	// A host that holds only text takes the plain text and says so.
 	_ = r.SetClipboardData(map[string][]byte{
 		window.MimeText: []byte(d.plainText(s, 0, len(s))),
-		mimeMarkdown:    []byte(d.markdown(s)),
+		mimeMarkdown:    []byte(md),
 		"text/html":     []byte(d.html(s)),
 	})
 }
@@ -80,8 +85,7 @@ func (e *RichEditor) Paste() {
 	}
 	types := r.ClipboardTypes()
 	if slices.Contains(types, mimeMarkdown) {
-		if data, ok := r.ClipboardData(mimeMarkdown); ok {
-			e.pasteMarkdown(string(data))
+		if data, ok := r.ClipboardData(mimeMarkdown); ok && e.pasteMarkdown(string(data)) {
 			return
 		}
 	}
@@ -101,9 +105,7 @@ func (e *RichEditor) Paste() {
 		}
 	}
 	s := r.Clipboard()
-	if e.PasteMarkdown {
-		e.pasteMarkdown(s)
-	} else {
+	if !e.PasteMarkdown || !e.pasteMarkdown(s) {
 		e.pasteText(s)
 	}
 }
@@ -124,13 +126,14 @@ func (e *RichEditor) pasteText(s string) {
 	e.area.sync(true)
 }
 
+// pasteHTML pastes HTML through markdown.FromHTML, reporting false
+// when nothing is left to paste.
 func (e *RichEditor) pasteHTML(data []byte) bool {
 	md, err := markdown.FromHTML(data, &markdown.FromHTMLOptions{Syntax: e.doc.opt})
-	if err != nil || strings.TrimSpace(string(md)) == "" {
+	if err != nil {
 		return false
 	}
-	e.pasteMarkdown(string(md))
-	return true
+	return e.pasteMarkdown(string(md))
 }
 
 func (e *RichEditor) pasteImage(mime string, data []byte) {
@@ -142,9 +145,32 @@ func (e *RichEditor) pasteImage(mime string, data []byte) {
 	}
 }
 
-func (e *RichEditor) pasteMarkdown(md string) {
-	s, d, _ := richFromMarkdown(safeMarkdown(md, e.doc.opt), e.doc.opt)
+// pasteMarkdown pastes Markdown, reporting false when nothing is left
+// to paste. Markdown a RichEditor copied goes in as it is; other
+// Markdown goes through safeMarkdown.
+func (e *RichEditor) pasteMarkdown(md string) bool {
+	if !ownCopy(md) {
+		md = safeMarkdown(md, e.doc.opt)
+	}
+	s, d, _ := richFromMarkdown(md, e.doc.opt)
+	if s == "" && len(d.paras) == 1 {
+		return false
+	}
 	e.insertDoc(s, d)
+	return true
+}
+
+// richCopied is the Markdown a RichEditor last put on the clipboard:
+// pasting it back is not pasting from outside.
+var richCopied struct {
+	sync.Mutex
+	md string
+}
+
+func ownCopy(md string) bool {
+	richCopied.Lock()
+	defer richCopied.Unlock()
+	return md != "" && md == richCopied.md
 }
 
 // safeMarkdown returns pasted Markdown without raw HTML, and with links
@@ -229,7 +255,10 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 	ka, kb := richParaOf(t, a), richParaOf(t, b)
 	pa, pae := e.bounds(ka)
 	_, pb := e.bounds(kb)
+	// The text after the paste keeps its paragraph's format, as a new
+	// paragraph: not ticked, not starting a list, code block or quote.
 	tail := e.doc.paras[kb]
+	tail.Checked, tail.first, tail.qfirst, tail.start = false, false, false, 0
 	paras := d.paras
 	runs := d.runs
 	if a > pa && !plainPara(paras[0]) {
@@ -307,9 +336,7 @@ func (e *RichEditor) drop(mime string, data []byte, i int) {
 	case mime == mimeMarkdown:
 		e.pasteMarkdown(string(data))
 	case mime == "text/html":
-		if !e.pasteHTML(data) {
-			e.pasteText(string(data))
-		}
+		e.pasteHTML(data) // HTML that converts to nothing drops nothing
 	case strings.HasPrefix(mime, "image/"):
 		e.pasteImage(mime, data)
 	default:

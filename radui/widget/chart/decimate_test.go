@@ -174,8 +174,21 @@ func TestDecimateSmall(t *testing.T) {
 		sp.Append(float64(i), v)
 	}
 	runs = d.runs(sp, 0, sp.Len(), id, id, 1)
-	if len(runs) != 1 || len(runs[0]) != 3 || runs[0][1].Y != guard {
+	// It leaves the guard box and comes back: two runs.
+	if len(runs) != 2 || len(runs[0]) != 2 || len(runs[1]) != 2 || runs[0][1].Y != guard || runs[1][0].Y != guard {
 		t.Errorf("spike runs %v", runs)
+	}
+	// The cut keeps the line's direction: (0, 0) to (1e7, 1e9) leaves
+	// the guard box at (1e4, 1e6).
+	a, b, ok := clipSegment(gfx.Point{}, gfx.Point{X: 1e7, Y: 1e9})
+	if !ok || a != (gfx.Point{}) || math.Abs(b.X-1e4) > 1e-6 || b.Y != guard {
+		t.Errorf("clipSegment = %v %v %v", a, b, ok)
+	}
+	if _, _, ok := clipSegment(gfx.Point{X: 2e6, Y: 0}, gfx.Point{X: 3e6, Y: 5}); ok {
+		t.Error("segment outside the box kept")
+	}
+	if _, _, ok := clipSegment(gfx.Point{X: -math.MaxFloat64, Y: 0}, gfx.Point{X: math.MaxFloat64, Y: 0}); !ok {
+		t.Error("huge segment through the box dropped")
 	}
 	if runs := d.runs(s, 3, 3, id, id, 1); len(runs) != 0 {
 		t.Errorf("empty range %v", runs)

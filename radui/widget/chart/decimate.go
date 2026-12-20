@@ -27,9 +27,10 @@ type column struct {
 
 // runs returns the polylines of points [i0, i1) of s, mapped to plot
 // coordinates by fx and fy, at scale device pixels per logical pixel.
-// A point whose y is not finite ends a run; one that maps beyond ±guard
-// logical pixels is moved to the guard. The result is valid until the
-// next call.
+// A point whose y is not finite ends a run. Lines to points beyond
+// ±guard logical pixels are cut at the guard, keeping their direction,
+// so a spike far off the plot leaves it at the right angle. The result
+// is valid until the next call.
 func (d *decimator) runs(s *Series, i0, i1 int, fx, fy func(float64) float64, scale float64) [][]gfx.Point {
 	d.pts, d.ends = d.pts[:0], d.ends[:0]
 	if scale <= 0 {
@@ -69,9 +70,6 @@ func (d *decimator) runs(s *Series, i0, i1 int, fx, fy func(float64) float64, sc
 			end()
 			continue
 		}
-		// A spike far off the plot is drawn to a point well outside
-		// it, so its lines leave the plot instead of vanishing.
-		px, py = max(-guard, min(guard, px)), max(-guard, min(guard, py))
 		p := gfx.Point{X: px, Y: py}
 		col := math.Floor(px * scale)
 		if c.n > 0 && col != c.col {
@@ -94,10 +92,88 @@ func (d *decimator) runs(s *Series, i0, i1 int, fx, fy func(float64) float64, sc
 	out := make([][]gfx.Point, 0, len(d.ends))
 	start := 0
 	for _, e := range d.ends {
-		out = append(out, d.pts[start:e:e])
+		out = d.clip(out, d.pts[start:e:e])
 		start = e
 	}
 	return out
+}
+
+// clip appends run to out, cut to the guard box: the parts outside it
+// are left out, and a run that leaves the box and comes back becomes
+// two runs. Runs inside the box are appended as they are.
+func (d *decimator) clip(out [][]gfx.Point, run []gfx.Point) [][]gfx.Point {
+	in := func(p gfx.Point) bool { return math.Abs(p.X) <= guard && math.Abs(p.Y) <= guard }
+	all := true
+	for _, p := range run {
+		if !in(p) {
+			all = false
+			break
+		}
+	}
+	if all {
+		return append(out, run)
+	}
+	var cur []gfx.Point
+	flush := func() {
+		if len(cur) > 0 {
+			out = append(out, cur)
+		}
+		cur = nil
+	}
+	if len(run) == 1 {
+		return out // a single point outside the box
+	}
+	for i := 1; i < len(run); i++ {
+		a, b, ok := clipSegment(run[i-1], run[i])
+		if !ok {
+			flush()
+			continue
+		}
+		if len(cur) == 0 || cur[len(cur)-1] != a {
+			flush()
+			cur = append(cur, a)
+		}
+		cur = append(cur, b)
+	}
+	flush()
+	return out
+}
+
+// clipSegment cuts segment a-b to the guard box (Liang-Barsky), and
+// reports false when none of it is inside. Coordinates beyond ±1e200
+// are first brought to it, so differences stay finite.
+func clipSegment(a, b gfx.Point) (gfx.Point, gfx.Point, bool) {
+	const far = 1e200
+	c := func(v float64) float64 { return max(-far, min(far, v)) }
+	a, b = gfx.Point{X: c(a.X), Y: c(a.Y)}, gfx.Point{X: c(b.X), Y: c(b.Y)}
+	dx, dy := b.X-a.X, b.Y-a.Y
+	t0, t1 := 0.0, 1.0
+	for _, e := range [4][2]float64{{-dx, a.X + guard}, {dx, guard - a.X}, {-dy, a.Y + guard}, {dy, guard - a.Y}} {
+		p, q := e[0], e[1]
+		if p == 0 {
+			if q < 0 {
+				return a, b, false
+			}
+			continue
+		}
+		r := q / p
+		if p < 0 {
+			t0 = max(t0, r)
+		} else {
+			t1 = min(t1, r)
+		}
+		if t0 > t1 {
+			return a, b, false
+		}
+	}
+	na, nb := a, b
+	if t0 > 0 {
+		na = gfx.Point{X: a.X + t0*dx, Y: a.Y + t0*dy}
+	}
+	if t1 < 1 {
+		nb = gfx.Point{X: a.X + t1*dx, Y: a.Y + t1*dy}
+	}
+	return na, nb, true
 }
 
 // guard bounds plot coordinates, in logical pixels, so the rasterizer

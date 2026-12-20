@@ -33,9 +33,9 @@ func TestNumTicks(t *testing.T) {
 		{100, 0, 3, true, "0 100 [0 50 100]"},
 		{0.1, 0.3, 3, true, "0.1 0.3 [0.1 0.2 0.3]"}, {0.1, 0.7, 4, true, "0 0.75 [0 0.25 0.5 0.75]"},
 		{1, 1 + 1e-15, 3, true, "0.9 1.1 [0.9 1 1.1]"},
-		{0.05, 0.95, 2, false, "0.05 0.95 [0.25 0.5 0.75]"},
+		{0.05, 0.95, 2, false, "0.05 0.95 [0.5]"},
 		{0.05, 0.95, 3, false, "0.05 0.95 [0.25 0.5 0.75]"},
-		{0.3, 0.45, 2, false, "0.3 0.45 [0.3 0.4]"},
+		{0.3, 0.45, 2, false, "0.3 0.45 [0.3 0.4]"}, {0.31, 0.45, 2, false, "0.31 0.45 [0.4]"},
 	} {
 		tk := numTicks(c.lo, c.hi, c.n, c.round)
 		if got := fmt.Sprint(tk.lo, " ", tk.hi, " ", tk.vals); got != c.want {
@@ -47,12 +47,16 @@ func TestNumTicks(t *testing.T) {
 // checkTicks checks what every placement must give: a finite range,
 // at most 12 finite ticks inside it, strictly increasing.
 func checkTicks(t *testing.T, what string, tk ticks) {
+	checkTicksN(t, what, tk, maxTicks)
+}
+
+func checkTicksN(t *testing.T, what string, tk ticks, n int) {
 	t.Helper()
 	if !finite(tk.lo) || !finite(tk.hi) || tk.lo > tk.hi {
 		t.Fatalf("%s: range %v to %v", what, tk.lo, tk.hi)
 	}
-	if len(tk.vals) > maxTicks {
-		t.Fatalf("%s: %d ticks", what, len(tk.vals))
+	if len(tk.vals) > max(2, min(n, maxTicks)) {
+		t.Fatalf("%s: %d ticks for %d", what, len(tk.vals), n)
 	}
 	for i, v := range tk.vals {
 		if !finite(v) || v < tk.lo || v > tk.hi || i > 0 && v <= tk.vals[i-1] {
@@ -71,7 +75,7 @@ func TestTicksExtremes(t *testing.T) {
 		for _, n := range []int{-1, 2, 5, 12, 100} {
 			for _, round := range []bool{false, true} {
 				what := fmt.Sprintf("%v n=%d round=%v", r, n, round)
-				checkTicks(t, "num "+what, numTicks(r[0], r[1], n, round))
+				checkTicksN(t, "num "+what, numTicks(r[0], r[1], n, round), n)
 				checkTicks(t, "time "+what, timeTicks(r[0], r[1], n, round, time.UTC))
 			}
 		}
@@ -90,7 +94,11 @@ func FuzzTicks(f *testing.F) {
 		} else {
 			tk = numTicks(lo, hi, n, round)
 		}
-		checkTicks(t, fmt.Sprint(lo, hi, n, round, tm), tk)
+		if tm {
+			checkTicks(t, fmt.Sprint(lo, hi, n, round, tm), tk)
+		} else {
+			checkTicksN(t, fmt.Sprint(lo, hi, n, round, tm), tk, n)
+		}
 		if len(tk.vals) == 0 && round {
 			t.Fatalf("no ticks for a rounded range %v to %v", lo, hi)
 		}

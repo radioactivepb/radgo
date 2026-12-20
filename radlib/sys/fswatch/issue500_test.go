@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -400,6 +401,13 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		opts := &Options{Debounce: 100 * time.Millisecond}
+		if runtime.GOOS == "windows" {
+			// The save must fit in one quiet period, and five
+			// FlushFileBuffers took longer than 100 ms on the
+			// windows-386 and windows-arm64 runners: the temporary
+			// file's events were delivered before the rename.
+			opts.Debounce = time.Second
+		}
 		if o != nil {
 			opts.PollInterval = o.PollInterval
 		}

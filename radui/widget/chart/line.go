@@ -90,8 +90,9 @@ type LineChart struct {
 	ptrY  float64   // window y of the pointer while hovering
 	ptr   gfx.Point // the pointer in widget coordinates while hovering
 	// refresh is set while a hover update after a series change is
-	// posted.
-	refresh bool
+	// posted; inRehover while one runs, and dirty when a series changed
+	// meanwhile (from OnHover).
+	refresh, inRehover, dirty bool
 }
 
 // NewLineChart returns a chart of series. More can be added with Add.
@@ -227,21 +228,26 @@ func (c *LineChart) watch(s *Series) func() {
 			return
 		}
 		c.Invalidate()
-		if c.hover != nil && !c.refresh {
+		switch {
+		case c.hover == nil:
+		case c.inRehover:
+			c.dirty = true // OnHover changed a series
+		case !c.refresh:
 			c.refresh = true
-			r.Post(c.rehover)
+			r.Post(func() { c.rehover(true) })
 		}
 	})
 }
 
 // rehover updates the hover after the series changed: the point under
-// the pointer, or the same x for a keyboard step while that x is still
-// shown. A keyboard step whose x scrolled out of view is cleared. The
-// tooltip is updated only while it is up, and OnHover is called only
-// when the hover changed. Series changes made meanwhile (by OnHover)
-// post no new update.
-func (c *LineChart) rehover() {
-	defer func() { c.refresh = false }()
+// the pointer, or the same x for a keyboard step while each of its
+// points is still shown. A step whose points scrolled out of view or
+// went (the oldest of a full series) ends. The tooltip is updated only
+// while it is up. OnHover is called only when notify is set and the
+// hover changed; series changes OnHover makes get one more update,
+// without OnHover, so an OnHover that appends does not loop.
+func (c *LineChart) rehover(notify bool) {
+	c.refresh = false
 	h := c.hover
 	if h == nil {
 		return
@@ -258,34 +264,42 @@ func (c *LineChart) rehover() {
 			c.clearHover()
 			return
 		}
-	} else {
-		// The step's x scrolled out of view, or its points went (the
-		// oldest of a full series): end it. Otherwise keep to a point
-		// that is still there (SetPoints may have moved them).
-		first, ok := c.edgeX(true)
-		if !ok || x < c.xs[0] || x > c.xs[1] || x < first {
-			c.clearHover()
-			return
-		}
-		x = c.nearestValue(x)
+	} else if x < c.xs[0] || x > c.xs[1] || !c.stillShown(h) {
+		c.clearHover()
+		return
 	}
-	c.update(x, h.Keyboard, false, true)
+	c.inRehover, c.dirty = true, false
+	c.update(x, h.Keyboard, false, true, notify)
+	c.inRehover = false
+	if c.dirty && c.hover != nil && !c.refresh {
+		c.refresh = true
+		if r := c.Root(); r != nil {
+			r.Post(func() { c.rehover(false) })
+		}
+	}
+	c.dirty = false
 }
 
-// nearestValue returns the x of the point shown nearest x in value,
-// over all series; x itself when no point is shown.
-func (c *LineChart) nearestValue(x float64) float64 {
-	best, bestD := x, math.Inf(1)
-	for _, s := range c.series {
-		i0, i1 := c.shown(s)
-		if j := s.nearestIn(x, i0, i1); j >= 0 {
-			px, _ := s.At(j)
-			if d := math.Abs(px - x); d < bestD {
-				best, bestD = px, d
-			}
+// stillShown reports whether every point of h is still shown: its
+// series is on the chart and has a point at the same x in view.
+func (c *LineChart) stillShown(h *Hover) bool {
+	if len(h.Points) == 0 {
+		return false
+	}
+	for _, hp := range h.Points {
+		if c.index(hp.Series) < 0 {
+			return false
+		}
+		i0, i1 := c.shown(hp.Series)
+		j := hp.Series.nearestIn(hp.X, i0, i1)
+		if j < 0 {
+			return false
+		}
+		if px, _ := hp.Series.At(j); px != hp.X {
+			return false
 		}
 	}
-	return best
+	return true
 }
 
 // dropHover forgets the hover of a chart that has no Root (it left its
@@ -528,14 +542,14 @@ func (c *LineChart) hoverAt(x float64, keyboard bool) {
 	if h := c.hover; h != nil && h.X == x && !h.Keyboard && !keyboard && (c.noTip || tipShown(c)) {
 		return
 	}
-	c.update(x, keyboard, keyboard, false)
+	c.update(x, keyboard, keyboard, false, true)
 }
 
 // update hovers x: the crosshair, the tooltip and OnHover, and when
 // speak is set the spoken text. again marks an update after a series
 // change: the tooltip is moved only while it is up, and OnHover is
-// called only when the points differ.
-func (c *LineChart) update(x float64, keyboard, speak, again bool) {
+// called only when notify is set and the points differ.
+func (c *LineChart) update(x float64, keyboard, speak, again, notify bool) {
 	f := &c.fr
 	prev := c.hover
 	h := &Hover{X: x, Keyboard: keyboard}
@@ -568,12 +582,12 @@ func (c *LineChart) update(x float64, keyboard, speak, again bool) {
 	}
 	if !c.noTip && (!again || tipShown(c)) {
 		c.tip.set(rows)
-		showTip(c, &c.tip, at)
+		showTip(c, &c.tip, at, !keyboard)
 	}
 	if speak {
 		c.sp.announce(c, joinRows(rows))
 	}
-	if c.OnHover != nil && !(again && sameHover(prev, h)) {
+	if c.OnHover != nil && (!again || notify && !sameHover(prev, h)) {
 		c.OnHover(h)
 	}
 }

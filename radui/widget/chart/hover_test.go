@@ -279,3 +279,72 @@ func TestLineChartHoverAfterReattach(t *testing.T) {
 		t.Errorf("hover %+v, OnHover %+v, tip shown %v after re-adding", c.hover, last, c.tip.Root() != nil)
 	}
 }
+
+// A step whose point went ends even when another series still has
+// earlier points; a change OnHover makes still reaches the hover.
+func TestLineChartStepPointGone(t *testing.T) {
+	a := NewSeries("A", &SeriesOptions{Capacity: 5})
+	for x := 10; x < 15; x++ {
+		a.Append(float64(x), 1)
+	}
+	b := NewSeries("B", nil)
+	b.SetPoints([]float64{0, 5, 11, 15}, []float64{2, 2, 2, 2})
+	c := NewLineChart(a, b)
+	h := harness(t, c, 400, 240, widget.Light, 1)
+	h.Find(a11y.RoleImage, "").Focus()
+	h.Press(window.KeyHome, 0)  // 0
+	h.Press(window.KeyRight, 0) // 5
+	h.Press(window.KeyRight, 0) // 10
+	if c.hover == nil || c.hover.X != 10 {
+		t.Fatalf("step at %+v, want 10", c.hover)
+	}
+	a.Append(15, 1) // drops 10
+	h.Frame()
+	if c.hover != nil {
+		t.Errorf("step kept after its point went: %+v", c.hover)
+	}
+
+	// OnHover drops the hovered point of a full series itself: the
+	// hover still ends, and OnHover is not called in a loop.
+	h.Press(window.KeyHome, 0)  // 0
+	h.Press(window.KeyRight, 0) // 5
+	h.Press(window.KeyRight, 0) // 11, A's oldest and one of B's
+	if c.hover == nil || c.hover.X != 11 {
+		t.Fatalf("step at %+v, want 11", c.hover)
+	}
+	calls := 0
+	c.OnHover = func(hv *Hover) {
+		calls++
+		if hv != nil {
+			last, _, _ := a.Last()
+			a.Append(last+1, 1)
+		}
+	}
+	b.SetPoints([]float64{0, 5, 11, 15}, []float64{2, 2, 3, 2}) // B's 11 changes; OnHover drops A's
+	for range 5 {
+		h.Frame()
+	}
+	if c.hover != nil {
+		t.Errorf("step kept after OnHover dropped its point: %+v", c.hover)
+	}
+	if calls != 2 { // the new hover, then nil
+		t.Errorf("OnHover called %d times, want 2", calls)
+	}
+}
+
+// Keyboard tooltips are announced, so the bubble has no name then.
+func TestKeyTipUnnamed(t *testing.T) {
+	b := weekBars()
+	b.SetLabel("Week")
+	h := harness(t, b, 400, 240, widget.Light, 1)
+	h.Find(a11y.RoleImage, "Week").Focus()
+	h.Press(window.KeyRight, 0)
+	if b.tip.Root() == nil {
+		t.Fatal("no tooltip")
+	}
+	for _, n := range h.Tree().Nodes {
+		if n.Role == a11y.RoleTooltip && n.Name != "" {
+			t.Errorf("keyboard tooltip named %q", n.Name)
+		}
+	}
+}

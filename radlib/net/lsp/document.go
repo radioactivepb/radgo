@@ -258,12 +258,14 @@ func (p *Pending[T]) Version() int32 { return p.version.Load() }
 // params builds the request's parameters on the writer goroutine; its
 // argument at turns a byte offset in the text of the request's version
 // into a position in the text the server has. decode turns the raw
-// answer into a T, given the text that answer's positions refer to.
-func request[T any](d *Document, method string, params func(at func(off int) Position) any, decode func(raw json.RawMessage, t *docsync.Text) (T, error)) *Pending[T] {
+// answer into a T, given the text that answer's positions refer to and
+// its version.
+func request[T any](d *Document, method string, params func(at func(off int) Position) any, decode func(raw json.RawMessage, t *docsync.Text, v int32) (T, error)) *Pending[T] {
 	v := d.sync.Version()
 	if d.closed.Load() {
 		return failed[T](v, ErrClosed)
 	}
+	tv, _ := d.textAt(v) // the current version is always kept
 	c := d.c
 	ctx, cancel := context.WithCancel(c.baseCtx)
 	p := newPending[T](v)
@@ -273,13 +275,13 @@ func request[T any](d *Document, method string, params func(at func(off int) Pos
 			p.finish(*new(T), ErrCancelled)
 			return
 		}
-		w := v
-		if !d.none {
-			// Usually v; newer when changes were folded into a whole text.
-			w = max(v, d.sync.Sent())
+		w, t, lost := v, tv, false
+		if s := d.sync.Sent(); !d.none && s > v {
+			// The changes were folded into a newer whole text.
+			w = s
+			t, _ = d.textAt(w)
+			lost = t == nil
 		}
-		t, ok := d.textAt(w)
-		lost := !ok
 		at := func(off int) Position {
 			if w != v {
 				var ok bool
@@ -316,7 +318,7 @@ func request[T any](d *Document, method string, params func(at func(off int) Pos
 				p.finish(*new(T), nil)
 				return
 			}
-			res, err := decode(raw, t)
+			res, err := decode(raw, t, w)
 			if err != nil && !errors.Is(err, ErrTooLarge) {
 				err = fmt.Errorf("lsp: %s: decoding the answer: %w", method, err)
 			}

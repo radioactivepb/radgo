@@ -631,7 +631,7 @@ References asks for the references to the symbol at off (textDocument/references
 func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionItem]
 ```
 
-ResolveCompletion asks for the rest of an item (completionItem/resolve), such as its documentation and additionalTextEdits (an import). The answer is a new item: it keeps the original's TextEdit, InsertText, InsertTextFormat and Span, which refer to the text of the completion request, and its AdditionalTextEdits' ranges refer to the text of the Pending's Version. When the server does not resolve items, a copy of the item comes back as it is. it is not used after the call returns.
+ResolveCompletion asks for the rest of an item (completionItem/resolve), such as its documentation and additionalTextEdits (an import). The answer is a new item made from the server's answer, except that it keeps the original's TextEdit, InsertText, InsertTextFormat and Span, which refer to the text of the completion request. Its AdditionalTextEdits' ranges refer to the text of the Pending's Version. When the server does not resolve items, a copy of the item comes back, and the Pending's Version is that of the completion request. it is not used after the call returns.
 
 <a name="Document.Saved"></a>
 ### func (\*Document) Saved

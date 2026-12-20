@@ -330,8 +330,55 @@ func TestMarkupContentForms(t *testing.T) {
 	if err := json.Unmarshal([]byte(`[["a"]]`), &m); err == nil {
 		t.Error("nested list accepted")
 	}
-	deep := strings.Repeat("${1:", 100000) + "x" + strings.Repeat("}", 100000)
-	if got := stripSnippet(deep); !strings.Contains(got, "x") {
-		t.Errorf("deep snippet lost its text")
+	for _, n := range []int{17, 100000} {
+		deep := strings.Repeat("${1:", n) + "x" + strings.Repeat("}", n) + "tail"
+		if got := stripSnippet(deep); got != "xtail" {
+			t.Errorf("snippet %d deep: %.40q", n, got)
+		}
+	}
+}
+
+// TestResolveUnsupported checks that an item comes back as it is, with
+// the version of its completion request, when the server cannot resolve.
+func TestResolveUnsupported(t *testing.T) {
+	c, s := testPair(t, strings.Replace(testCaps, `"resolveProvider": true`, `"resolveProvider": false`, 1), nil)
+	s.TrackDocs()
+	b := buffer.NewString("fmt.Pr\n")
+	d, err := c.Open(docURI, "go", b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Handle("textDocument/completion", func(context.Context, json.RawMessage) (any, error) {
+		return []any{map[string]any{"label": "Println", "additionalTextEdits": []any{map[string]any{"range": Range{}, "newText": "x"}}}}, nil
+	})
+	l, err := d.Completion(6, CompletionContext{TriggerKind: TriggerInvoked}).Wait(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.InsertString(0, "// x\n")
+	pr := d.ResolveCompletion(&l.Items[0])
+	r, err := pr.Wait(testCtx(t))
+	if err != nil || r.Label != "Println" || len(r.AdditionalTextEdits) != 1 || pr.Version() != 1 {
+		t.Fatalf("resolved %+v version %d err %v", r, pr.Version(), err)
+	}
+}
+
+// TestRequestBehindHistory checks that a request still goes out when the
+// writer falls more than MaxHistory versions behind without folding.
+func TestRequestBehindHistory(t *testing.T) {
+	c, s, d, b := openDoc(t, "abc\n", &Options{MaxHistory: 2}, nil)
+	gate := make(chan struct{})
+	c.enqueue(func(*jsonrpc.Conn) { <-gate })
+	ph := d.Hover(1)
+	for range 6 {
+		b.InsertString(b.Len(), "x")
+	}
+	s.Handle("textDocument/hover", func(context.Context, json.RawMessage) (any, error) {
+		return map[string]any{"contents": "abc", "range": Range{Position{0, 0}, Position{0, 3}}}, nil
+	})
+	close(gate)
+	h, err := ph.Wait(testCtx(t))
+	if err != nil || ph.Version() != 1 || h.Span != (Span{0, 3}) {
+		t.Fatalf("hover %+v version %d err %v", h, ph.Version(), err)
 	}
 }

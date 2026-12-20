@@ -517,3 +517,54 @@ func TestAddSat(t *testing.T) {
 		t.Fatal("addSat")
 	}
 }
+
+func TestRetryAfterBackendError(t *testing.T) {
+	s, fb := openFake(t, nil)
+	fb.mu.Lock()
+	fb.err = errors.New("bus hiccup")
+	fb.mu.Unlock()
+	if err := s.SetStatus(Playing); err == nil {
+		t.Fatal("error not returned")
+	}
+	fb.mu.Lock()
+	fb.err = nil
+	fb.mu.Unlock()
+	// The same value again reaches the backend.
+	if err := s.SetStatus(Playing); err != nil {
+		t.Fatal(err)
+	}
+	fb.mu.Lock()
+	last := fb.applied[len(fb.applied)-1]
+	fb.mu.Unlock()
+	if last&chStatus == 0 {
+		t.Fatalf("retry not shown: %b", last)
+	}
+	s.SetLoop(LoopTrack)
+	fb.mu.Lock()
+	last = fb.applied[len(fb.applied)-1]
+	fb.mu.Unlock()
+	if last != chLoop {
+		t.Fatalf("shown again after success: %b", last)
+	}
+}
+
+func TestCleanText(t *testing.T) {
+	s, fb := openFake(t, nil)
+	artists := []string{"ok", "Caf\xe9"}
+	if err := s.SetMetadata(Metadata{Title: "a\x00b\xff", Album: "fine", Artists: artists, AlbumArtists: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	m := fb.state().meta
+	if m.Title != "ab\uFFFD" || m.Album != "fine" || m.Artists[1] != "Caf\uFFFD" || m.Artists[0] != "ok" || m.AlbumArtists[0] != "x" {
+		t.Fatalf("%q", m)
+	}
+	if artists[1] != "Caf\xe9" {
+		t.Fatal("caller's slice changed")
+	}
+	if err := s.SetMetadata(Metadata{ArtURL: "file:///a\xff.png"}); !errors.Is(err, ErrInvalidValue) {
+		t.Fatal(err)
+	}
+	if err := s.SetMetadata(Metadata{ArtURL: "file:///a\x00.png"}); !errors.Is(err, ErrInvalidValue) {
+		t.Fatal(err)
+	}
+}

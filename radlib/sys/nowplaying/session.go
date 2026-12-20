@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // queueLen is how many commands wait for the dispatcher at most; more
@@ -35,6 +36,7 @@ type Session struct {
 	closed    bool
 	st        snapshot
 	lastTrack uint64
+	dirty     change // parts the last apply failed to show
 
 	queue chan command
 	stop  chan struct{}
@@ -190,9 +192,10 @@ func newSession(ctx context.Context, o *Options, nb func(context.Context, *Sessi
 }
 
 // Close removes the session from the system's media controls and stops
-// the callbacks: none starts after Close returns, though one that is
-// running may still be. After Close a new Session can be opened.
-// Calling Close again does nothing.
+// the callbacks. Close does not wait for them: a callback that is
+// running, or about to start, when Close is called may still run after
+// Close returns; commands that come later are dropped. After Close a
+// new Session can be opened. Calling Close again does nothing.
 func (s *Session) Close() error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
@@ -223,7 +226,7 @@ func (s *Session) update(f func(st *snapshot) (change, error)) error {
 		return ErrClosed
 	}
 	ch, err := f(&s.st)
-	if err != nil || ch == 0 {
+	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
@@ -231,18 +234,40 @@ func (s *Session) update(f func(st *snapshot) (change, error)) error {
 		s.st.caps = c
 		ch |= chCaps
 	}
+	// Parts a failed apply did not show go again, so a retry of the
+	// same value reaches the system.
+	ch |= s.dirty
+	if ch == 0 {
+		s.mu.Unlock()
+		return nil
+	}
 	st := s.st
 	s.mu.Unlock()
-	return s.b.apply(&st, ch)
+	err = s.b.apply(&st, ch)
+	s.mu.Lock()
+	s.dirty = 0
+	if err != nil {
+		s.dirty = ch
+	}
+	s.mu.Unlock()
+	return err
+}
+
+// reapply shows the parts ch of the state again, for a backend whose
+// system changed them without the Session.
+func (s *Session) reapply(ch change) {
+	_ = s.update(func(*snapshot) (change, error) { return ch, nil })
 }
 
 // SetMetadata replaces the current track's description and moves the
 // position to 0. The zero Metadata means no track. The Session keeps
-// m's slices: do not change them afterwards.
+// m's slices: do not change them afterwards. Text that is not valid
+// UTF-8 has its bad bytes replaced with U+FFFD, and NUL bytes are
+// dropped, since the system's strings cannot hold them.
 //
 // It returns ErrInvalidValue for an unknown Kind, a negative Length or
-// TrackNumber, or an ArtURL that is not file://, http:// or https://,
-// and then changes nothing.
+// TrackNumber, or an ArtURL that is not a valid UTF-8 file://, http://
+// or https:// URL, and then changes nothing.
 func (s *Session) SetMetadata(m Metadata) error {
 	if !m.Kind.valid() {
 		return fmt.Errorf("%w: kind %d", ErrInvalidValue, m.Kind)
@@ -250,9 +275,11 @@ func (s *Session) SetMetadata(m Metadata) error {
 	if m.Length < 0 || m.TrackNumber < 0 {
 		return fmt.Errorf("%w: negative length or track number", ErrInvalidValue)
 	}
-	if m.ArtURL != "" && !artScheme(m.ArtURL) {
-		return fmt.Errorf("%w: art URL scheme", ErrInvalidValue)
+	if m.ArtURL != "" && (!artScheme(m.ArtURL) || !utf8.ValidString(m.ArtURL) || strings.IndexByte(m.ArtURL, 0) >= 0) {
+		return fmt.Errorf("%w: art URL", ErrInvalidValue)
 	}
+	m.Title, m.Album = cleanText(m.Title), cleanText(m.Album)
+	m.Artists, m.AlbumArtists = cleanTexts(m.Artists), cleanTexts(m.AlbumArtists)
 	art := usableArt(m.Art)
 	return s.update(func(st *snapshot) (change, error) {
 		st.meta, st.art = m, art
@@ -386,12 +413,28 @@ func (s *Session) capsLocked() caps {
 }
 
 // command queues a request from the system for the dispatcher. It never
-// blocks: when the queue is full the request is dropped.
-func (s *Session) command(c command) {
+// blocks: when the queue is full the request is dropped and command
+// returns false.
+func (s *Session) command(c command) bool {
 	select {
 	case s.queue <- c:
+		return true
 	default:
+		return false
 	}
+}
+
+// initial returns the state for a backend to show when it starts.
+func (s *Session) initial() snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st
+}
+
+func (s *Session) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
 }
 
 // currentTrack returns the current track's number, 0 for none.
@@ -412,7 +455,7 @@ func (s *Session) dispatch() {
 				close(c.sync)
 				continue
 			}
-			if f := s.resolve(c); f != nil {
+			if f := s.resolve(c); f != nil && !s.isClosed() {
 				f()
 			}
 		}
@@ -548,6 +591,31 @@ func addSat(a, b time.Duration) time.Duration {
 		return math.MinInt64
 	}
 	return c
+}
+
+// cleanText returns s as valid UTF-8 without NUL bytes, which D-Bus
+// and WinRT strings cannot hold: bad bytes become U+FFFD and NULs are
+// dropped. Tags read from files often hold Latin-1 bytes.
+func cleanText(s string) string {
+	if utf8.ValidString(s) && strings.IndexByte(s, 0) < 0 {
+		return s
+	}
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
+}
+
+// cleanTexts is cleanText for a list; it copies the list only when an
+// entry changes.
+func cleanTexts(l []string) []string {
+	for _, s := range l {
+		if cleanText(s) != s {
+			out := make([]string, len(l))
+			for j := range l {
+				out[j] = cleanText(l[j])
+			}
+			return out
+		}
+	}
+	return l
 }
 
 // artScheme reports whether u is a file://, http:// or https:// URL.

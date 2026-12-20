@@ -230,6 +230,41 @@ func TestMPRIS(t *testing.T) {
 	}
 }
 
+// TestMPRISCaps checks that the desktop is offered only the commands
+// the Session would carry out.
+func TestMPRISCaps(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	s, err := New(context.Background(), &Options{Name: "radlibtest", OnSetPosition: func(time.Duration) {}, OnPlay: func() {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := controller(t)
+	prop := func(name string) any {
+		t.Helper()
+		v, err := c.GetProperty(context.Background(), testBusName, mpris.ObjectPath, playerIface, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if prop("CanSeek") != false || prop("CanPlay") != true || prop("CanPause") != false || prop("CanGoNext") != false {
+		t.Fatal("caps with no track")
+	}
+	s.SetMetadata(Metadata{Title: "Live"}) // no length: no seeking
+	if prop("CanSeek") != false {
+		t.Fatal("CanSeek without a length")
+	}
+	s.SetMetadata(Metadata{Title: "Song", Length: time.Minute})
+	if prop("CanSeek") != true {
+		t.Fatal("CanSeek off with a length")
+	}
+	s.SetCanPlay(false)
+	if prop("CanPlay") != false {
+		t.Fatal("CanPlay after SetCanPlay(false)")
+	}
+}
+
 func TestMPRISSecondCopy(t *testing.T) {
 	testutil.StartBus(t, testutil.SessionBusEnv)
 	other := controller(t)

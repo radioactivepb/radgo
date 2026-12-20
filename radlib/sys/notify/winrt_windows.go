@@ -792,8 +792,14 @@ func registerAppID(id, name, icon string) error {
 	}
 	// An IconUri this code would not write (a UNC path from an earlier
 	// version or another writer) makes Windows open it: remove it.
-	if cur, err := win32.RegString(win32.HKEY_CURRENT_USER, key, "IconUri"); err == nil && !registryIcon(cur) {
-		return win32.RegDeleteValue(win32.HKEY_CURRENT_USER, key, "IconUri")
+	// One that cannot be read as a string (another type, too long) is
+	// removed too.
+	cur, err := win32.RegString(win32.HKEY_CURRENT_USER, key, "IconUri")
+	if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) || (err == nil && registryIcon(cur)) {
+		return nil
+	}
+	if err := win32.RegDeleteValue(win32.HKEY_CURRENT_USER, key, "IconUri"); err != nil && !errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
+		return err
 	}
 	return nil
 }

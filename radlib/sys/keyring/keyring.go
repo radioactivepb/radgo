@@ -69,7 +69,9 @@
 // joins service and username with ":", service "a" with username "b:c"
 // and service "a:b" with username "c" share one credential; the stored
 // user name tells them apart when reading, and setting one while the
-// other exists fails instead of replacing it. The Credential Manager
+// other exists fails instead of replacing it. Set also fails rather than
+// replace a generic credential with the same target name that another
+// program stored for another user name. The Credential Manager
 // compares target names without regard to case, so "service" and
 // "username" match that way too on Windows: setting ("MyApp", "Ada")
 // replaces ("myapp", "ada").

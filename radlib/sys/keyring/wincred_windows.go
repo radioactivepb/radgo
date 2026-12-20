@@ -65,17 +65,16 @@ func (wincred) set(label, service, account string, secret []byte) error {
 		return fmt.Errorf("keyring: %w", err)
 	}
 	// The target alone is ambiguous: service "a" with user "b:c" and
-	// service "a:b" with user "c" share it. Never replace a credential
-	// that is another service's in this layout. One in another layout
-	// (written by cmdkey, say) is not visible to Search or Get and is
-	// replaced, as go-keyring does.
+	// service "a:b" with user "c" share it, and another program may own a
+	// generic credential with this target. Never replace a credential
+	// stored for another user name.
 	var old *credentialW
 	r, _, e := procCredReadW.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0, uintptr(unsafe.Pointer(&old)))
 	if r != 0 {
 		other := utf16Ptr(old.UserName)
 		freeCred(old)
-		if svc, ours := splitTarget(credTarget(service, account), other); ours && !strings.EqualFold(other, account) {
-			return fmt.Errorf("keyring: the credential %q belongs to service %q and user name %q", credTarget(service, account), svc, other)
+		if !strings.EqualFold(other, account) {
+			return fmt.Errorf("keyring: the credential %q belongs to user name %q, not %q", credTarget(service, account), other, account)
 		}
 	} else if e != errorNotFound {
 		return credError("CredReadW", e)

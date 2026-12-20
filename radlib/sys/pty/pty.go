@@ -63,8 +63,13 @@
 // the program's bytes as written. When the started program exits, the
 // pseudo console is closed, which ends any other program still attached
 // to it, and reads return what is left and then io.EOF. Closing the
-// controller closes the pseudo console too, which ends the programs
-// attached to it, as a hangup does on Unix. Size returns the size last
+// controller closes the pseudo console too, which sends the programs
+// attached to it CTRL_CLOSE_EVENT. Some programs ignore it (cmd.exe /k
+// does), so if the started program is still running 5 seconds after
+// the controller was closed, it is ended with TerminateProcess (exit
+// code 1): closing the controller always ends it, as a hangup does on
+// Unix. Close itself does not wait for that. Other programs the started
+// one ran in the same console get only CTRL_CLOSE_EVENT. Size returns the size last
 // set, since ConPTY cannot be asked; zero fields of a size mean 80
 // columns or 24 rows, and fields above 32767 are clamped. SetSize and
 // Size return an error matching os.ErrInvalid for a file that is not a
@@ -76,7 +81,7 @@
 // Linux code runs every shell. macOS has run the tests once on a real
 // Mac; Close unblocking a pending Read there is not verified. The
 // Windows ConPTY backend has run only on the GitHub Windows runners, not
-// on a Windows desktop, and has an open bug (radgo #56).
+// on a Windows desktop.
 package pty
 
 import (

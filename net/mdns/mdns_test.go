@@ -10,6 +10,7 @@ import (
 )
 
 func TestRoundTrip(t *testing.T) {
+	testutil.SkipIfNoLocalNetwork(t)
 	r, err := NewResponder()
 	if err != nil {
 		t.Skip("no multicast:", err)

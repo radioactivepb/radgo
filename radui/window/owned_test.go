@@ -337,27 +337,33 @@ func TestModalHeldPopupCases(t *testing.T) {
 
 // TestModalMenuAndDrop checks that a modal window holds back the
 // owner's menu events, and lets a drag that came over the owner before
-// it opened go on to its drop.
+// it opened end with its drop, holding back its moves.
 func TestModalMenuAndDrop(t *testing.T) {
 	a, _ := newFakeApp()
 	owner, _ := a.NewWindow(Options{})
+	popup, _ := owner.NewPopup(PopupOptions{Width: 10, Height: 10})
+	a.push(DropEvent{Window: popup, Kind: DropEnter})
 	a.push(DropEvent{Window: owner, Kind: DropEnter})
 	pollAll(a)
+	popup.Close() // during its drag: no leave comes
 	if _, err := a.NewWindow(Options{Owner: owner, Modal: true}); err != nil {
 		t.Fatal(err)
 	}
-	pass := []Event{
-		DropEvent{Window: owner, Kind: DropMove},
-		DropEvent{Window: owner, Kind: DropDrop},
-	}
-	for _, e := range pass {
-		a.push(e)
-	}
+	a.push(DropEvent{Window: owner, Kind: DropMove})
+	pass := []Event{DropEvent{Window: owner, Kind: DropDrop}}
+	a.push(pass[0])
 	a.push(MenuEvent{Window: owner, ID: 1})
 	a.push(DropEvent{Window: owner, Kind: DropEnter})
 	a.push(DropEvent{Window: owner, Kind: DropMove})
 	a.push(DropEvent{Window: owner, Kind: DropDrop})
 	if got := pollAll(a); !reflect.DeepEqual(got, pass) {
 		t.Errorf("got %#v, want %#v", got, pass)
+	}
+	// A drag that entered while the modal window was open ends held
+	// back, and does not let a later one through.
+	a.push(DropEvent{Window: owner, Kind: DropEnter})
+	a.push(DropEvent{Window: owner, Kind: DropDrop})
+	if got := pollAll(a); len(got) != 0 {
+		t.Errorf("got %#v, want nothing", got)
 	}
 }

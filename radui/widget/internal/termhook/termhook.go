@@ -38,7 +38,8 @@ type FindTarget interface {
 	Widget() any
 	// SendsPrimaryF reports whether the widget passes Primary+F on to
 	// a program (a terminal running one). The FindBar then also opens
-	// on Primary+Shift+F.
+	// on Primary+Shift+F, which such a widget must leave unhandled so
+	// that the key reaches the bar.
 	SendsPrimaryF() bool
 }
 
@@ -59,7 +60,8 @@ type ScrollBar interface {
 	// Max is the largest offset.
 	Max() float64
 	// SetOffset moves to y (clamped, on a whole device pixel) and
-	// reports whether it moved. It repaints the owner.
+	// reports whether it moved. It repaints the owner and ends a wheel
+	// glide there.
 	SetOffset(y float64) bool
 	// ScrollBy scrolls by dy, gliding when smooth.
 	ScrollBy(dy float64, smooth bool) bool

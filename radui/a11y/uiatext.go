@@ -443,7 +443,7 @@ func textRangeFromPoint(o *comObject, a *callArgs) uintptr {
 	if !ok || math.IsNaN(pt.x) || math.IsNaN(pt.y) {
 		return uintptr(eInvalidArg)
 	}
-	x, y := screenOf(c.w.hwnd).fromScreen(pt.x, pt.y)
+	x, y := c.w.screen(c.s, c.id).fromScreen(pt.x, pt.y)
 	b := nearestOffset(c.n.Text, x, y)
 	u := byteToU16(c.n.Text.Value, b)
 	r := newRangeObj(c.w, c.id, c.n.Role, u, u)
@@ -715,7 +715,7 @@ func rangeBounds(o *comObject, a *callArgs) uintptr {
 		return uintptr(hr)
 	}
 	rects := lineRects(rc.tx, rc.bs, rc.be)
-	m := screenOf(r.w.hwnd)
+	m := r.w.screen(rc.c.s, r.id)
 	v := make([]float64, 0, 4*len(rects))
 	for _, b := range rects {
 		sr := m.toScreen(b)

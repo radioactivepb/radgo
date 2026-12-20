@@ -335,16 +335,28 @@ func (ad *uiaAdapter) objLocked(w *uiaWin, s *uiaSnap, id uint64) *comObject {
 		}
 		return w.root
 	}
+	// A node in a popup window (radgo #36): the popup's top node is
+	// served by the popup's root, the rest by elements under it.
+	root, hwnd := w.root, w.hwnd
+	if h := s.frag[id]; h != 0 {
+		root, hwnd = w.popRoots[h], h
+		if root != nil && s.pops[h].top == id {
+			if !root.addRef() {
+				return nil
+			}
+			return root
+		}
+	}
 	n := s.node(id)
-	if n == nil || w.elems == nil || w.root == nil {
+	if n == nil || w.elems == nil || root == nil {
 		return nil
 	}
-	k := elemKey{hwnd: w.hwnd, id: id, role: n.Role}
+	k := elemKey{hwnd: hwnd, id: id, role: n.Role}
 	o := w.elems[k]
 	if o == nil {
 		nd := &uiaNode{id: id}
 		nd.rec.Store(w)
-		if o = newElement(k, w.root, nd); o == nil {
+		if o = newElement(k, root, nd); o == nil {
 			return nil
 		}
 		w.elems[k] = o

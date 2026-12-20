@@ -114,8 +114,10 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	}
 	if mh != nil {
 		watchPopups(mh, msg, wp) // popup_windows.go
-		if ww, ok := mh.(*winWindow); ok && ww.popup == nil {
-			// Top-level windows only: UI Automation (uiahook_win.go).
+		if _, ok := mh.(*winWindow); ok {
+			// Top-level windows and popups: UI Automation
+			// (uiahook_win.go). A popup is a fragment root of its own
+			// (radgo #36); a window with no root is left alone.
 			if r, done := uiaHook(uintptr(h), msg, wp, lp); done {
 				return r
 			}

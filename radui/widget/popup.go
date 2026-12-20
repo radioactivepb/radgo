@@ -241,13 +241,20 @@ func (r *Root) popupFocused() bool {
 	return false
 }
 
+// popupView is the area of native layer l's popup window, shadow
+// margin included, in Root coordinates.
+func (r *Root) popupView(l *Layer) gfx.Rect {
+	z := r.zoom()
+	pw, ph := l.win.Size()
+	return gfx.Rect{X: l.origin.X, Y: l.origin.Y, W: float64(pw) / z, H: float64(ph) / z}
+}
+
 // paintPopup paints layer l's popup onto c, which is the popup's size
 // times its scale.
 func (r *Root) paintPopup(l *Layer, c gfx.Canvas) {
 	z := r.zoom()
 	s := l.win.Scale() * z
-	pw, ph := l.win.Size()
-	view := gfx.Rect{X: l.origin.X, Y: l.origin.Y, W: float64(pw) / z, H: float64(ph) / z}
+	view := r.popupView(l)
 	p := &Painter{Canvas: c, Text: r.textRenderer(), Theme: r.theme, Scale: s, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()

@@ -201,8 +201,10 @@ type fakeUIA struct {
 	noteHow  []string // "kind processing activity" of each notification
 	quiet    bool
 	noNotify bool
-	// origin and scale are what windowOrigin answers for every window.
+	// origin and scale are what windowOrigin answers for every window
+	// but those in perWin, whose values are {x, y, scale}.
 	originX, originY, scale float64
+	perWin                  map[uintptr][3]float64
 }
 
 type keptRef struct {
@@ -430,6 +432,9 @@ func (u *fakeUIA) raiseNotificationEvent(p uintptr, kind, processing int32, text
 func (u *fakeUIA) clientsAreListening() bool { return !u.quiet }
 
 func (u *fakeUIA) windowOrigin(hwnd uintptr) (x, y, scale float64) {
+	if v, ok := u.perWin[hwnd]; ok {
+		return v[0], v[1], v[2]
+	}
 	if u.scale == 0 {
 		return u.originX, u.originY, 1
 	}

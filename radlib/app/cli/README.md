@@ -416,7 +416,7 @@ type Completer interface {
 <a name="Completion"></a>
 ## type Completion
 
-Completion is one candidate for the word being completed.
+Completion is one candidate for the word being completed. Shells print candidates as they are, so a Value holding a control character (an escape sequence or a line break) or invalid UTF\-8 is dropped, and a Description keeps only its first line, without escape sequences or controls.
 
 ```go
 type Completion struct {

@@ -24,7 +24,7 @@ Set [Options.Complete] for Tab completion. One candidate is inserted with a spac
 
 ### Multiline input and paste
 
-Text that is wider than the terminal wraps. [Options.NeedMore] lets a REPL ask for more lines: while it returns true, Enter inserts a newline and later lines show [Options.ContinuationPrompt]. Pasted text is inserted as it is (bracketed paste), without running keys: a newline in it does not end the line, CR LF becomes LF, a tab becomes a space, and other controls are dropped.
+Text that is wider than the terminal wraps. [Options.NeedMore] lets a REPL ask for more lines: while it returns true, Enter inserts a newline and later lines show [Options.ContinuationPrompt]. Pasted text is inserted as it is (bracketed paste), without running keys: a newline in it does not end the line, CR LF becomes LF, a tab becomes a space, and other controls are dropped. A paste whose end never comes ends after five quiet seconds, so it cannot hold the keyboard.
 
 ### Output while reading
 

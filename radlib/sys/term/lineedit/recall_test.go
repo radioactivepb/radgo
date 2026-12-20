@@ -4,8 +4,10 @@ package lineedit
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/termtest"
 )
@@ -52,7 +54,7 @@ func TestSearch(t *testing.T) {
 	s.typeWait("\x12", "(failed reverse-i-search)`gi': git status")
 	s.typeWait("\x13", "(i-search)`gi': git commit")
 	s.typeWait("\x08", "(i-search)`g': git status") // ^H, as PuTTY sends
-	s.tm.Type("\x1b[C\r") // Right leaves the search with the match
+	s.tm.Type("\x1b[C\r")                           // Right leaves the search with the match
 	if r := s.result(ch); r.line != "git status" {
 		t.Errorf("got %q", r.line)
 	}
@@ -196,4 +198,19 @@ func newPlainSession(t *testing.T, h *History) *session {
 	}
 	t.Cleanup(func() { e.Close() })
 	return &session{t, tm, e}
+}
+
+func TestLivePasteEnds(t *testing.T) {
+	old := livePasteWait
+	livePasteWait = 300 * time.Millisecond
+	defer func() { livePasteWait = old }()
+	s := newSession(t, 40, 6, nil, false)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("\x1b[200~stuck")
+	s.tm.WaitText(wait, "> stuck")
+	s.tm.Type("\x03") // Ctrl+C works again after the gap
+	if r := s.result(ch); !errors.Is(r.err, ErrInterrupted) {
+		t.Errorf("got %q, %v", r.line, r.err)
+	}
 }

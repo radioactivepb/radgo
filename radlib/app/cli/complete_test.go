@@ -337,3 +337,19 @@ foreach ($line in @('clitest re', 'clitest open ', '` + last + `')) {
 		t.Errorf("pwsh:\n%s\nwant:\n%s", out, want)
 	}
 }
+
+func TestCleanControls(t *testing.T) {
+	got := clean([]Completion{
+		{Value: "ok", Description: "plain\x1b]0;t\x07 \x1b[31mred\x1b[m\x07"},
+		{Value: "bad\x1b[2J"},
+		{Value: "c1\u009b"},
+		{Value: "inv\xff"},
+		{Value: "del\x7f"},
+	})
+	if len(got) != 1 || got[0].Value != "ok" || got[0].Description != "plain red" {
+		t.Errorf("got %q", got)
+	}
+	if e := escapeControls("flag provided but not defined: -\x1b]0;x\x07\xff"); e != `flag provided but not defined: -\x1b]0;x\a\xff` {
+		t.Errorf("escapeControls: %q", e)
+	}
+}

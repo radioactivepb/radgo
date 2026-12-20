@@ -254,7 +254,7 @@ func completer(ctx context.Context) func(string, int) (int, []lineedit.Completio
 		}
 		out := make([]lineedit.Completion, len(cs))
 		for i, c := range cs {
-			out[i] = lineedit.Completion{Value: c.Value, Description: c.Description, NoSpace: dir&cli.NoSpace != 0}
+			out[i] = lineedit.Completion{Value: quote(c.Value), Description: c.Description, NoSpace: dir&cli.NoSpace != 0}
 		}
 		return start, out
 	}
@@ -285,10 +285,11 @@ func files(prefix string, dirsOnly bool) []lineedit.Completion {
 	return out
 }
 
-// quote puts a value with spaces or quotes in single quotes, as
-// cli.Split reads them.
+// quote puts a value that cli.Split would not read back as one word in
+// single quotes: one with spaces, quotes, backslashes or line breaks, or
+// starting with # (a comment).
 func quote(v string) string {
-	if !strings.ContainsAny(v, " \t'\"\\") {
+	if !strings.ContainsAny(v, " \t\n'\"\\") && !strings.HasPrefix(v, "#") {
 		return v
 	}
 	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // resolved is the result of parsing: the command to run, its positional
@@ -161,9 +162,31 @@ func helpOpts(o *opts, r *resolved) *helpCtx {
 	return &helpCtx{o: o, names: r.names(o), path: r.path}
 }
 
+// escapeControls writes controls and invalid bytes as Go escapes.
+func escapeControls(s string) string {
+	if strings.IndexFunc(s, isControl) < 0 && utf8.ValidString(s) {
+		return s
+	}
+	var b strings.Builder
+	for i, r := range s {
+		switch {
+		case r == utf8.RuneError && !strings.HasPrefix(s[i:], "\uFFFD"):
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case isControl(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func usage(o *opts, r *resolved, err error) error {
 	e := &UsageError{Path: r.names(o), Err: err}
-	fmt.Fprintf(o.Stderr, "%s\nRun '%s --help' for usage.\n", e.Error(), strings.Join(e.Path, " "))
+	// The error may quote an argument (flag's messages use %s): show its
+	// controls escaped, so an argument cannot drive the terminal.
+	fmt.Fprintf(o.Stderr, "%s\nRun '%s --help' for usage.\n", escapeControls(e.Error()), strings.Join(e.Path, " "))
 	return e
 }
 

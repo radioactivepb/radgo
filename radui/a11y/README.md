@@ -528,7 +528,7 @@ const (
     Editable
     ReadOnly
     Multiline
-    Modal
+    Modal       // on a RoleWindow root: a modal dialog window, served as a dialog (AT-SPI dialog, UIA IsDialog, AXDialog)
     Default     // the default button of its window or dialog
     HasPopup    // opens a menu or list
     Busy        // an indeterminate progress bar, or content a background task is still changing

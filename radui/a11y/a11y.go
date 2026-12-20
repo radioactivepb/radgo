@@ -208,6 +208,13 @@ const (
 // State is a set of state flags.
 type State uint32
 
+// dialogWindow reports whether n is a window root served as a dialog:
+// RoleWindow with the Modal state (a modal dialog in a window of its
+// own).
+func dialogWindow(n *Node) bool {
+	return n != nil && n.Role == RoleWindow && n.States&Modal != 0
+}
+
 // State values.
 const (
 	Focusable State = 1 << iota
@@ -224,7 +231,7 @@ const (
 	Editable
 	ReadOnly
 	Multiline
-	Modal
+	Modal       // on a RoleWindow root: a modal dialog window, served as a dialog (AT-SPI dialog, UIA IsDialog, AXDialog)
 	Default     // the default button of its window or dialog
 	HasPopup    // opens a menu or list
 	Busy        // an indeterminate progress bar, or content a background task is still changing

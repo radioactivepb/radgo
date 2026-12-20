@@ -62,7 +62,7 @@ The Balloon backend needs no AppUserModelID, Start\-menu shortcut or installer: 
 - A timeout and the user's close button are both reported as ClosedUnknown, as Windows does not tell them apart. The notification leaves the Action Center when it closes.
 - Notification.Timeout, Category, Sound and Transient are not used; Windows decides how long a balloon shows. Silent turns the sound off, Low urgency respects quiet hours (Focus Assist).
 - Title is cut to 63 UTF\-16 units and Body to 255. With an empty Body the title is shown as the body.
-- Image, or else an Icon that is an absolute path to an .ico file, becomes the balloon's large icon; icon theme names are not used.
+- Image, or else an Icon that is a path on a drive letter to an .ico file, becomes the balloon's large icon; icon theme names and network (UNC) paths are not used.
 - Withdraw works only on the notification showing.
 - Close removes the notification showing, with its icon.
 
@@ -277,8 +277,8 @@ type Notification struct {
     Body  string // plain text; some servers render a little markup
 
     // Icon is an icon theme name ("mail-unread") or an absolute file
-    // path (on Windows, a .png, .jpg or .gif file for toasts and only an
-    // .ico file for balloons). Image, if set, is shown
+    // path (on Windows, a path on a drive letter: a .png, .jpg or .gif
+    // file for toasts and only an .ico file for balloons). Image, if set, is shown
     // instead, as a picture such as a
     // contact's photo or an album cover.
     Icon  string

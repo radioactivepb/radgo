@@ -790,6 +790,11 @@ func registerAppID(id, name, icon string) error {
 	if icon != "" {
 		return set("IconUri", icon)
 	}
+	// An IconUri this code would not write (a UNC path from an earlier
+	// version or another writer) makes Windows open it: remove it.
+	if cur, err := win32.RegString(win32.HKEY_CURRENT_USER, key, "IconUri"); err == nil && !registryIcon(cur) {
+		return win32.RegDeleteValue(win32.HKEY_CURRENT_USER, key, "IconUri")
+	}
 	return nil
 }
 

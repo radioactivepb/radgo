@@ -1,7 +1,8 @@
 # API style guide
 
-radlib-go and radui-go follow this guide; the same file is in both
-repositories. It describes what the best packages here already do, so
+RadLib (`radlib/`) and RadUI (`radui/`) follow this guide. It is the one
+style guide and stability policy for the radgo module; until Dec 20,
+2026 radlib-go and radui-go each carried a copy. It describes what the best packages here already do, so
 new code matches them and older code can be brought in line. When a rule
 and a good reason disagree, follow the reason and say why in the doc
 comment.
@@ -11,6 +12,13 @@ callers; easy defaults that still leave room for creativity (compose,
 restyle, extend, escape hatches); and the Go standard library's
 conventions everywhere. **If the standard library has it, use it**, and
 extend it through its own interfaces rather than beside them.
+
+**Version names.** radgo continues the RadLib and RadUI v2 line in v0:
+radgo 0.2.x = RadLib/RadUI 2.0.x, 0.3.x = 2.1.x, 0.4.x = 2.2.x
+([MIGRATING.md](MIGRATING.md)). "The v2 compatibility promise" below is
+that line's promise and covers radgo from 0.2.0 on. "Until v3" means
+until the next breaking release, whose radgo version number is not set
+yet. Dates and versions in past-tense statements are the old ones.
 
 ## Packages and names
 
@@ -41,7 +49,8 @@ extend it through its own interfaces rather than beside them.
   take `New(tag string, o Options)` and `collate` takes
   `New(tags []string, o Options)`, with `Options` by value and
   `Options{}` meaning all defaults. They are consistent with each other
-  and frozen that way at v1 (DECISIONS.md, the intl/message `New` line);
+  and frozen that way at v1 (archive/DECISIONS-radlib-pre-0.2.md, the
+  intl/message `New` line);
   do not "fix" them to `*Options`.
 - Each option field's doc says what its zero value means: "Zero means
   512 MB", "Empty means the system language". Zero always means the
@@ -196,8 +205,8 @@ This section is a merge gate: reviewers reject a branch whose public API is undo
 - Each package has runnable `Example` functions for its main uses, with
   `// Output:` where the output is deterministic (print strings with
   thin or no-break spaces with `%q`).
-- The repository README lists every package with its status and keeps
-  usage sections current; PLAN.md records decisions, known gaps and
+- The package catalogues (radlib/README.md, radui/README.md) list every
+  package with its status and keep usage sections current; PLAN.md records decisions, known gaps and
   reviewer notes.
 - Test data records where it came from and its licence.
 
@@ -215,7 +224,7 @@ This section is a merge gate: reviewers reject a branch whose public API is undo
 
 ## Stability and experimental packages
 
-For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
+A gap in an API is acceptable; incorrect behaviour is not.
 
 - A package is **stable** when its behaviour has been checked against a
   reference (a specification's test suite, another implementation, or
@@ -249,7 +258,10 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
   "Experimental: may change in any release; packages graduate one at a
   time in a minor release." A package graduates by dropping its
   `Experimental:` line in a minor release, after it meets the stable
-  bar above; the release notes name it.
+  bar above; the release notes name it. Every other public package is
+  stable: from v2.0.0 (radgo 0.2.0) it changes only in compatible ways
+  until v3. Commands (`radui/apps/notes`, `radui/examples/`) and
+  `internal/` are not API.
 - A design with no working implementation (its exported functions only
   panic "unimplemented" or only return an unsupported error) is not a
   public package. It lives under `internal/sketch/<path>`, where `<path>`
@@ -262,16 +274,17 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
 
 ## Compatibility and deprecation
 
-Under the v2 compatibility promise, callers' code must keep compiling
-and behaving the same:
+Under the v2 compatibility promise (from v2.0.0, radgo 0.2.0), callers'
+code must keep compiling and behaving the same for every stable package
+until v3:
 
 - Add rather than change. A new field, method, function or optional
   interface is fine; a changed signature, a removed identifier or a new
   meaning for an old one is not.
 - To replace an API, add the new one and mark the old one with a
   paragraph `// Deprecated: use X instead.` in its doc comment. It
-  keeps working until v3 at least; the README and PLAN mention the move.
+  keeps working until v3 at least; the release notes mention the move.
 - Bug fixes may change behaviour that was wrong; note visible ones in
-  PLAN.md. Defaults that look different (a colour, a size) change only
+  the release notes. Defaults that look different (a colour, a size) change only
   when the change is the point, and are noted.
 - Zero values and nil options keep their meaning forever.

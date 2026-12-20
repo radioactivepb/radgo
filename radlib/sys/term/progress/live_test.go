@@ -153,6 +153,8 @@ func TestLivePartialCap(t *testing.T) {
 	d.Close()
 	tm.WaitText(wait, "bar")
 	if strings.ContainsRune(string(tm.Raw()), '\uFFFD') || strings.Contains(strings.Join(tm.Lines(), ""), "\uFFFD") {
-		t.Error("a rune was cut")
+		raw := string(tm.Raw())
+		i := strings.IndexRune(raw, '\uFFFD')
+		t.Errorf("a rune was cut at %d: %q", i, raw[max(0, i-40):min(len(raw), i+40)])
 	}
 }

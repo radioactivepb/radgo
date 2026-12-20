@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/mail"
 	"strings"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/net/mailmsg"
 	"git.radon.win/radon/radgo/radlib/net/mailsubmit"
 )
 
@@ -56,4 +58,26 @@ func ExampleOptions_logging() {
 		log.Fatal(err)
 	}
 	c.Close()
+}
+
+// Send a feedback message with a crash report attached, in one call.
+func ExampleSendMail() {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	report := []byte("panic: runtime error: index out of range\n...") // e.g. from app/crash
+	m := &mailmsg.Message{
+		From:    &mail.Address{Name: "Notes app", Address: "me@example.com"},
+		To:      []*mail.Address{{Address: "feedback@example.org"}},
+		Subject: "Crash report",
+		Text:    "The app crashed while saving. The report is attached.",
+		Attachments: []*mailmsg.Part{
+			{Filename: "crash.txt", ContentType: "text/plain; charset=utf-8", Data: report},
+		},
+	}
+	err := mailsubmit.SendMail(ctx, "smtp.example.com:465", &mailsubmit.Options{
+		Credentials: &sasl.Credentials{Username: "me@example.com", Password: "app password"},
+	}, m)
+	if err != nil {
+		log.Print(err)
+	}
 }

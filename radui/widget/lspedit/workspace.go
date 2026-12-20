@@ -198,8 +198,11 @@ func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string
 	if w.closed {
 		return nil, lsp.ErrClosed
 	}
-	if w.binding(uri.Normalize()) != nil {
-		return nil, fmt.Errorf("lspedit: %s is already attached", uri)
+	key := fileKey(uri)
+	for _, o := range w.bindings {
+		if fileKey(o.uri) == key {
+			return nil, fmt.Errorf("lspedit: %s is already attached", uri)
+		}
 	}
 	b := newBinding(w.r, ed, uri, languageID, opt)
 	b.ws = w
@@ -212,20 +215,6 @@ func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string
 	w.bindings = append(w.bindings, b)
 	b.hook()
 	return b, nil
-}
-
-// binding returns the binding for a normalized URI, or nil. w may be
-// nil.
-func (w *Workspace) binding(key lsp.URI) *Binding {
-	if w == nil {
-		return nil
-	}
-	for _, b := range w.bindings {
-		if b.uri.Normalize() == key {
-			return b
-		}
-	}
-	return nil
 }
 
 // remove forgets a detached binding.
@@ -242,13 +231,18 @@ func (w *Workspace) remove(b *Binding) {
 // it applies the edit on the UI goroutine and waits for that.
 func (w *Workspace) applyEdit(ctx context.Context, gen int, e *lsp.WorkspaceEdit) error {
 	done := make(chan error, 1)
-	w.r.Post(func() {
-		if w.closed || gen != w.gen || w.c == nil {
+	var run func()
+	run = func() {
+		switch {
+		case w.closed || gen != w.gen:
 			done <- lsp.ErrClosed // a server that is gone or going
-			return
+		case w.c == nil && ctx.Err() == nil:
+			w.r.Post(run) // the server is still starting: after it is ready
+		default:
+			done <- applyEdit(e, w.c, nil, 0, w.bindings, w.opt.EditFolders)
 		}
-		done <- applyEdit(e, w.c, nil, 0, w.bindings, w.opt.EditFolders)
-	})
+	}
+	w.r.Post(run)
 	select {
 	case err := <-done:
 		return err

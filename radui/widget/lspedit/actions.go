@@ -272,9 +272,12 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, boun
 		v    int32
 	}
 	docs := map[string]*lsp.Document{}
+	twice := map[string]bool{} // files open in two documents under different URIs
 	if c != nil {
 		for _, d := range c.Documents() {
-			docs[fileKey(d.URI())] = d
+			k := fileKey(d.URI())
+			twice[k] = docs[k] != nil
+			docs[k] = d
 		}
 	}
 	held := map[string]bool{} // files an editor of the workspace holds
@@ -296,6 +299,9 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, boun
 			return fmt.Errorf("not applied, because it names %s twice", u)
 		}
 		seen[key] = true
+		if twice[key] {
+			return fmt.Errorf("not applied, because %s is open twice", u)
+		}
 		if d := docs[key]; d != nil {
 			fv, ok := we.Versions[u]
 			switch {

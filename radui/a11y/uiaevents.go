@@ -201,6 +201,11 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 				sel[c] = append(sel[c], selEv{id, uiaSelectionItemElementRemovedFromSelectionEventID})
 			}
 		}
+		// IsDialog on the root, which the elements cache does not hold:
+		// the Modal state makes a window root a dialog window.
+		if id == s.tree.Root && dialogWindow(n) != dialogWindow(o) && w.root != nil && w.root.addRef() {
+			evs = append(evs, uiaEv{kind: evProperty, o: w.root, id: uiaIsDialogPropertyID, val: pBool(dialogWindow(n))})
+		}
 		// Properties, for elements a client has seen.
 		e := cached(id, n.Role)
 		if e == nil {

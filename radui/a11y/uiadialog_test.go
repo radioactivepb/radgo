@@ -1,6 +1,10 @@
 package a11y
 
-import "testing"
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
 
 // TestUIADialogWindowRoot checks UIA's IsDialog: true for a dialog node
 // and for a RoleWindow root with the Modal state (a dialog in a window
@@ -37,9 +41,13 @@ func TestUIADialogWindowRootProvider(t *testing.T) {
 	if v, hr := prop(root, uiaIsDialogPropertyID); hr != sOK || v != true {
 		t.Errorf("modal window root IsDialog %v %#x, want true", v, hr)
 	}
-	tr = testTree()
-	r.ad.Update(1, tr)
+	r.u.props = nil
+	plain := change(tr, func(n Node) Node { n.States &^= Modal; return n }, tr.Root)
+	r.ad.Update(1, plain)
 	r.flush()
+	if want := fmt.Sprint(uiaIsDialogPropertyID, " false"); !slices.Contains(r.u.props, want) {
+		t.Errorf("property events %q, want %q", r.u.props, want)
+	}
 	if v, _ := prop(root, uiaIsDialogPropertyID); v != nil {
 		t.Errorf("plain window root IsDialog %v, want empty (the host answers)", v)
 	}

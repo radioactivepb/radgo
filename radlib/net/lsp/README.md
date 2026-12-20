@@ -53,28 +53,68 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (c \*Client) Err() error](<#Client.Err>)
   - [func (c \*Client) ExecuteCommand(ctx context.Context, cmd Command) (json.RawMessage, error)](<#Client.ExecuteCommand>)
   - [func (c \*Client) Notify(ctx context.Context, method string, params any) error](<#Client.Notify>)
+  - [func (c \*Client) Open(uri URI, languageID string, b \*buffer.Buffer, opt \*DocumentOptions) (\*Document, error)](<#Client.Open>)
   - [func (c \*Client) Server() ServerInfo](<#Client.Server>)
   - [func (c \*Client) SetSettings(ctx context.Context, settings any) error](<#Client.SetSettings>)
   - [func (c \*Client) Shutdown(ctx context.Context) error](<#Client.Shutdown>)
   - [func (c \*Client) Stderr() []byte](<#Client.Stderr>)
 - [type Command](<#Command>)
+- [type CompletionContext](<#CompletionContext>)
+- [type CompletionItem](<#CompletionItem>)
+  - [func (it CompletionItem) MarshalJSON() ([]byte, error)](<#CompletionItem.MarshalJSON>)
+  - [func (it \*CompletionItem) Text() string](<#CompletionItem.Text>)
+  - [func (it \*CompletionItem) UnmarshalJSON(b []byte) error](<#CompletionItem.UnmarshalJSON>)
+- [type CompletionList](<#CompletionList>)
+- [type CompletionTriggerKind](<#CompletionTriggerKind>)
 - [type Diagnostic](<#Diagnostic>)
 - [type DiagnosticSeverity](<#DiagnosticSeverity>)
 - [type DiagnosticTag](<#DiagnosticTag>)
+- [type Document](<#Document>)
+  - [func (d \*Document) Close() error](<#Document.Close>)
+  - [func (d \*Document) Completion(off int, cc CompletionContext) \*Pending[\*CompletionList]](<#Document.Completion>)
+  - [func (d \*Document) Declaration(off int) \*Pending[[]Location]](<#Document.Declaration>)
+  - [func (d \*Document) Definition(off int) \*Pending[[]Location]](<#Document.Definition>)
+  - [func (d \*Document) Hover(off int) \*Pending[\*Hover]](<#Document.Hover>)
+  - [func (d \*Document) Implementation(off int) \*Pending[[]Location]](<#Document.Implementation>)
+  - [func (d \*Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok bool)](<#Document.MapOffset>)
+  - [func (d \*Document) References(off int, withDecl bool) \*Pending[[]Location]](<#Document.References>)
+  - [func (d \*Document) ResolveCompletion(it \*CompletionItem) \*Pending[\*CompletionItem]](<#Document.ResolveCompletion>)
+  - [func (d \*Document) Saved(includeText bool)](<#Document.Saved>)
+  - [func (d \*Document) SignatureHelp(off int, sc SignatureHelpContext) \*Pending[\*SignatureHelp]](<#Document.SignatureHelp>)
+  - [func (d \*Document) TypeDefinition(off int) \*Pending[[]Location]](<#Document.TypeDefinition>)
+  - [func (d \*Document) URI() URI](<#Document.URI>)
+  - [func (d \*Document) Version() int32](<#Document.Version>)
+- [type DocumentOptions](<#DocumentOptions>)
 - [type ExitError](<#ExitError>)
   - [func (e \*ExitError) Error() string](<#ExitError.Error>)
+- [type Hover](<#Hover>)
 - [type InitError](<#InitError>)
   - [func (e \*InitError) Error() string](<#InitError.Error>)
   - [func (e \*InitError) Unwrap() error](<#InitError.Unwrap>)
 - [type Location](<#Location>)
+- [type MarkupContent](<#MarkupContent>)
+  - [func (m \*MarkupContent) UnmarshalJSON(b []byte) error](<#MarkupContent.UnmarshalJSON>)
 - [type Message](<#Message>)
 - [type MessageType](<#MessageType>)
 - [type Options](<#Options>)
+- [type ParameterInformation](<#ParameterInformation>)
+  - [func (p ParameterInformation) MarshalJSON() ([]byte, error)](<#ParameterInformation.MarshalJSON>)
+  - [func (p \*ParameterInformation) UnmarshalJSON(b []byte) error](<#ParameterInformation.UnmarshalJSON>)
+- [type Pending](<#Pending>)
+  - [func (p \*Pending[T]) Cancel()](<#Pending[T].Cancel>)
+  - [func (p \*Pending[T]) Done() \<\-chan struct\{\}](<#Pending[T].Done>)
+  - [func (p \*Pending[T]) Version() int32](<#Pending[T].Version>)
+  - [func (p \*Pending[T]) Wait(ctx context.Context) (T, error)](<#Pending[T].Wait>)
 - [type Position](<#Position>)
 - [type Progress](<#Progress>)
 - [type Range](<#Range>)
 - [type ServerCapabilities](<#ServerCapabilities>)
 - [type ServerInfo](<#ServerInfo>)
+- [type SignatureHelp](<#SignatureHelp>)
+- [type SignatureHelpContext](<#SignatureHelpContext>)
+- [type SignatureHelpTriggerKind](<#SignatureHelpTriggerKind>)
+- [type SignatureInformation](<#SignatureInformation>)
+  - [func (s \*SignatureInformation) UnmarshalJSON(b []byte) error](<#SignatureInformation.UnmarshalJSON>)
 - [type Span](<#Span>)
 - [type TextDocumentSyncKind](<#TextDocumentSyncKind>)
 - [type TextEdit](<#TextEdit>)
@@ -269,6 +309,15 @@ func (c *Client) Notify(ctx context.Context, method string, params any) error
 
 Notify sends any notification, in order after the messages sent before it, and returns once it is written. An error means it was not sent. ctx does not interrupt a write that has started (see Call).
 
+<a name="Client.Open"></a>
+### func (\*Client) Open
+
+```go
+func (c *Client) Open(uri URI, languageID string, b *buffer.Buffer, opt *DocumentOptions) (*Document, error)
+```
+
+Open opens the document uri, whose text is b, with the server: it sends didOpen and from then on didChange for every edit of b, until Close. languageID is the LSP language identifier, such as "go" or "cpp". A URI can be open once at a time.
+
 <a name="Client.Server"></a>
 ### func (\*Client) Server
 
@@ -316,6 +365,115 @@ type Command struct {
     Command   string            `json:"command"`
     Arguments []json.RawMessage `json:"arguments,omitempty"`
 }
+```
+
+<a name="CompletionContext"></a>
+## type CompletionContext
+
+CompletionContext says why completion was asked for.
+
+```go
+type CompletionContext struct {
+    TriggerKind      CompletionTriggerKind `json:"triggerKind"`
+    TriggerCharacter string                `json:"triggerCharacter,omitempty"`
+}
+```
+
+<a name="CompletionItem"></a>
+## type CompletionItem
+
+CompletionItem is one completion. Text gives what to insert.
+
+```go
+type CompletionItem struct {
+    Label string `json:"label"`
+    // LabelDetail and LabelDescription are labelDetails' detail (shown
+    // right after the label, such as a signature) and description.
+    LabelDetail, LabelDescription string `json:"-"`
+    Kind                          int    `json:"kind,omitempty"`
+    Detail                        string `json:"detail,omitempty"`
+    Documentation                 *MarkupContent
+    Deprecated                    bool
+    Preselect                     bool   `json:"preselect,omitempty"`
+    SortText                      string `json:"sortText,omitempty"`
+    FilterText                    string `json:"filterText,omitempty"`
+    InsertText                    string `json:"insertText,omitempty"`
+    // InsertTextFormat is 2 for a snippet, which the client did not ask
+    // for but some servers send anyway: Text removes the placeholders.
+    InsertTextFormat int `json:"insertTextFormat,omitempty"`
+    // TextEdit replaces a range with its NewText; the client takes the
+    // insert range of an InsertReplaceEdit.
+    TextEdit            *TextEdit
+    AdditionalTextEdits []TextEdit `json:"additionalTextEdits,omitempty"`
+    CommitCharacters    []string   `json:"commitCharacters,omitempty"`
+    Command             *Command   `json:"command,omitempty"`
+    Data                json.RawMessage
+    // Span is TextEdit's range as byte offsets in the text of the
+    // request's version; HasSpan is false without a TextEdit.
+    Span    Span `json:"-"`
+    HasSpan bool `json:"-"`
+    // contains filtered or unexported fields
+}
+```
+
+<a name="CompletionItem.MarshalJSON"></a>
+### func (CompletionItem) MarshalJSON
+
+```go
+func (it CompletionItem) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON sends the item as it was received, for resolve.
+
+<a name="CompletionItem.Text"></a>
+### func (\*CompletionItem) Text
+
+```go
+func (it *CompletionItem) Text() string
+```
+
+Text returns what accepting the item inserts: TextEdit's text, else InsertText, else Label, with snippet placeholders (\$1, \$\{2:name\}) replaced by their default text.
+
+<a name="CompletionItem.UnmarshalJSON"></a>
+### func (\*CompletionItem) UnmarshalJSON
+
+```go
+func (it *CompletionItem) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON decodes an item and keeps its JSON for resolving it.
+
+<a name="CompletionList"></a>
+## type CompletionList
+
+CompletionList is the answer to a completion request.
+
+```go
+type CompletionList struct {
+    // IsIncomplete says typing more should ask again
+    // (TriggerIncomplete) rather than only filter the list.
+    IsIncomplete bool
+    Items        []CompletionItem
+}
+```
+
+<a name="CompletionTriggerKind"></a>
+## type CompletionTriggerKind
+
+CompletionTriggerKind says why completion was asked for.
+
+```go
+type CompletionTriggerKind int
+```
+
+<a name="TriggerInvoked"></a>Completion trigger kinds.
+
+```go
+const (
+    TriggerInvoked    CompletionTriggerKind = 1 // typed a word, or Ctrl+Space
+    TriggerCharacter  CompletionTriggerKind = 2 // typed one of the server's trigger characters
+    TriggerIncomplete CompletionTriggerKind = 3 // asked again for an incomplete list
+)
 ```
 
 <a name="Diagnostic"></a>
@@ -381,6 +539,165 @@ const (
 )
 ```
 
+<a name="Document"></a>
+## type Document
+
+Document is one open text document whose text is a buffer.Buffer. The client follows the buffer's edits (Buffer.WatchEdits) and tells the server about them, each edit call making a new version.
+
+Close, Saved, MapOffset, Apply and the request methods must be called on the goroutine that edits the buffer (in radui, the UI goroutine): they read the buffer and never block. Pending.Wait may be called from any goroutine.
+
+```go
+type Document struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Document.Close"></a>
+### func (\*Document) Close
+
+```go
+func (d *Document) Close() error
+```
+
+Close stops following the buffer and sends didClose. Requests made before it still get their answers.
+
+<a name="Document.Completion"></a>
+### func (\*Document) Completion
+
+```go
+func (d *Document) Completion(off int, cc CompletionContext) *Pending[*CompletionList]
+```
+
+Completion asks for the completions at byte offset off (textDocument/completion). A nil list with a nil error means none.
+
+<a name="Document.Declaration"></a>
+### func (\*Document) Declaration
+
+```go
+func (d *Document) Declaration(off int) *Pending[[]Location]
+```
+
+Declaration asks where the symbol at off is declared.
+
+<a name="Document.Definition"></a>
+### func (\*Document) Definition
+
+```go
+func (d *Document) Definition(off int) *Pending[[]Location]
+```
+
+Definition asks where the symbol at byte offset off is defined (textDocument/definition). Declaration, TypeDefinition and Implementation ask the matching questions.
+
+<a name="Document.Hover"></a>
+### func (\*Document) Hover
+
+```go
+func (d *Document) Hover(off int) *Pending[*Hover]
+```
+
+Hover asks for hover text at byte offset off (textDocument/hover). A nil Hover with a nil error means none.
+
+<a name="Document.Implementation"></a>
+### func (\*Document) Implementation
+
+```go
+func (d *Document) Implementation(off int) *Pending[[]Location]
+```
+
+Implementation asks where the interface or method at off is implemented.
+
+<a name="Document.MapOffset"></a>
+### func (\*Document) MapOffset
+
+```go
+func (d *Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok bool)
+```
+
+MapOffset moves off, a byte offset in the text of version from, to the buffer's current text, as a buffer.Mark with the given bias would have moved. ok is false when from is older than the kept history (Options.MaxHistory) or newer than the current version.
+
+<a name="Document.References"></a>
+### func (\*Document) References
+
+```go
+func (d *Document) References(off int, withDecl bool) *Pending[[]Location]
+```
+
+References asks for the references to the symbol at off (textDocument/references); withDecl includes its declaration.
+
+<a name="Document.ResolveCompletion"></a>
+### func (\*Document) ResolveCompletion
+
+```go
+func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionItem]
+```
+
+ResolveCompletion asks for the rest of an item (completionItem/resolve), such as its documentation and additionalTextEdits (an import). When the server does not resolve items, the item comes back as it is. Spans refer to the version the resolve was asked at.
+
+<a name="Document.Saved"></a>
+### func (\*Document) Saved
+
+```go
+func (d *Document) Saved(includeText bool)
+```
+
+Saved sends didSave, if the server wants it, after the document was saved. The text goes with it when the server asked for it or includeText is true.
+
+<a name="Document.SignatureHelp"></a>
+### func (\*Document) SignatureHelp
+
+```go
+func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*SignatureHelp]
+```
+
+SignatureHelp asks for the signature of the call around byte offset off (textDocument/signatureHelp). A nil answer means none.
+
+<a name="Document.TypeDefinition"></a>
+### func (\*Document) TypeDefinition
+
+```go
+func (d *Document) TypeDefinition(off int) *Pending[[]Location]
+```
+
+TypeDefinition asks where the type of the symbol at off is defined.
+
+<a name="Document.URI"></a>
+### func (\*Document) URI
+
+```go
+func (d *Document) URI() URI
+```
+
+URI returns the document's URI.
+
+<a name="Document.Version"></a>
+### func (\*Document) Version
+
+```go
+func (d *Document) Version() int32
+```
+
+Version returns the version of the buffer's current text.
+
+<a name="DocumentOptions"></a>
+## type DocumentOptions
+
+DocumentOptions configures a Document. The zero value (or nil) is valid.
+
+```go
+type DocumentOptions struct {
+    // OnDiagnostics receives the server's diagnostics for the document,
+    // on the client's dispatch goroutine. Each Diagnostic's Span holds
+    // byte offsets in the text of version: the version the server named,
+    // or else the version last sent to it. ok is false, and the Spans
+    // zero, when that text is no longer kept (Options.MaxHistory); use
+    // Document.MapOffset to move Spans to the current text.
+    OnDiagnostics func(version int32, ok bool, diags []Diagnostic)
+    // OnSemanticTokensRefresh runs on the dispatch goroutine when the
+    // server asks for fresh semantic tokens.
+    OnSemanticTokensRefresh func()
+}
+```
+
 <a name="ExitError"></a>
 ## type ExitError
 
@@ -404,6 +721,22 @@ func (e *ExitError) Error() string
 ```
 
 
+
+<a name="Hover"></a>
+## type Hover
+
+Hover is hover text for a place in a document.
+
+```go
+type Hover struct {
+    Contents MarkupContent `json:"contents"`
+    // Range, if the server gave one, is the text the hover is about;
+    // Span is it as byte offsets in the request's version.
+    Range   *Range `json:"range,omitempty"`
+    Span    Span   `json:"-"`
+    HasSpan bool   `json:"-"`
+}
+```
 
 <a name="InitError"></a>
 ## type InitError
@@ -452,6 +785,27 @@ type Location struct {
     HasSpan bool `json:"-"`
 }
 ```
+
+<a name="MarkupContent"></a>
+## type MarkupContent
+
+MarkupContent is text for a person: Kind is "markdown" or "plaintext". Older forms (MarkedString and lists of them) are converted to markdown.
+
+```go
+type MarkupContent struct {
+    Kind  string `json:"kind"`
+    Value string `json:"value"`
+}
+```
+
+<a name="MarkupContent.UnmarshalJSON"></a>
+### func (\*MarkupContent) UnmarshalJSON
+
+```go
+func (m *MarkupContent) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON accepts MarkupContent, a string, a MarkedString (\{language, value\}) or a list of those.
 
 <a name="Message"></a>
 ## type Message
@@ -554,6 +908,87 @@ type Options struct {
 }
 ```
 
+<a name="ParameterInformation"></a>
+## type ParameterInformation
+
+ParameterInformation is one parameter of a signature.
+
+```go
+type ParameterInformation struct {
+    // Label is the parameter's text; Start and End are its byte offsets
+    // in the signature's label (both zero when it is not found there).
+    Label         string
+    Start, End    int
+    Documentation *MarkupContent
+    // contains filtered or unexported fields
+}
+```
+
+<a name="ParameterInformation.MarshalJSON"></a>
+### func (ParameterInformation) MarshalJSON
+
+```go
+func (p ParameterInformation) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON sends the parameter with a string label.
+
+<a name="ParameterInformation.UnmarshalJSON"></a>
+### func (\*ParameterInformation) UnmarshalJSON
+
+```go
+func (p *ParameterInformation) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON accepts a string label or UTF\-16 offsets into the signature's label.
+
+<a name="Pending"></a>
+## type Pending
+
+Pending is a request a Document made, queued in order after the document's earlier changes. Its methods are safe for concurrent use.
+
+```go
+type Pending[T any] struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Pending[T].Cancel"></a>
+### func (\*Pending[T]) Cancel
+
+```go
+func (p *Pending[T]) Cancel()
+```
+
+Cancel cancels the request; Wait then returns an error wrapping ErrCancelled, unless the answer came first.
+
+<a name="Pending[T].Done"></a>
+### func (\*Pending[T]) Done
+
+```go
+func (p *Pending[T]) Done() <-chan struct{}
+```
+
+Done returns a channel that is closed when Wait would not block.
+
+<a name="Pending[T].Version"></a>
+### func (\*Pending[T]) Version
+
+```go
+func (p *Pending[T]) Version() int32
+```
+
+Version returns the document version the request was made at: the Spans of its answer are byte offsets in that version's text.
+
+<a name="Pending[T].Wait"></a>
+### func (\*Pending[T]) Wait
+
+```go
+func (p *Pending[T]) Wait(ctx context.Context) (T, error)
+```
+
+Wait waits for the answer. When ctx ends first it cancels the request (\$/cancelRequest) and returns an error wrapping ErrCancelled. Answers with Spans refer to the text of Version.
+
 <a name="Position"></a>
 ## type Position
 
@@ -652,6 +1087,77 @@ type ServerInfo struct {
     Version string `json:"version,omitempty"`
 }
 ```
+
+<a name="SignatureHelp"></a>
+## type SignatureHelp
+
+SignatureHelp is the signatures of the call around a place.
+
+```go
+type SignatureHelp struct {
+    Signatures      []SignatureInformation `json:"signatures"`
+    ActiveSignature int                    `json:"activeSignature"`
+    ActiveParameter int                    `json:"activeParameter"`
+}
+```
+
+<a name="SignatureHelpContext"></a>
+## type SignatureHelpContext
+
+SignatureHelpContext says why signature help was asked for.
+
+```go
+type SignatureHelpContext struct {
+    TriggerKind      SignatureHelpTriggerKind `json:"triggerKind"`
+    TriggerCharacter string                   `json:"triggerCharacter,omitempty"`
+    IsRetrigger      bool                     `json:"isRetrigger"`
+    // ActiveSignatureHelp is the help showing, if any.
+    ActiveSignatureHelp *SignatureHelp `json:"activeSignatureHelp,omitempty"`
+}
+```
+
+<a name="SignatureHelpTriggerKind"></a>
+## type SignatureHelpTriggerKind
+
+SignatureHelpTriggerKind says why signature help was asked for.
+
+```go
+type SignatureHelpTriggerKind int
+```
+
+<a name="SignatureInvoked"></a>Signature help trigger kinds.
+
+```go
+const (
+    SignatureInvoked       SignatureHelpTriggerKind = 1
+    SignatureTriggerChar   SignatureHelpTriggerKind = 2
+    SignatureContentChange SignatureHelpTriggerKind = 3
+)
+```
+
+<a name="SignatureInformation"></a>
+## type SignatureInformation
+
+SignatureInformation is one signature.
+
+```go
+type SignatureInformation struct {
+    Label         string                 `json:"label"`
+    Documentation *MarkupContent         `json:"documentation,omitempty"`
+    Parameters    []ParameterInformation `json:"parameters,omitempty"`
+    // ActiveParameter, if not negative, overrides SignatureHelp's.
+    ActiveParameter int `json:"-"`
+}
+```
+
+<a name="SignatureInformation.UnmarshalJSON"></a>
+### func (\*SignatureInformation) UnmarshalJSON
+
+```go
+func (s *SignatureInformation) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON fills ActiveParameter (\-1 when absent) and the parameters' byte offsets into Label.
 
 <a name="Span"></a>
 ## type Span

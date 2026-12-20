@@ -136,12 +136,3 @@ func (c *Client) publishDiagnostics(params json.RawMessage) {
 		c.opt.OnDiagnostics(p.URI, v, p.Version != nil, p.Diagnostics)
 	}
 }
-
-// docDiagnostics hands diagnostics to an open document; it reports
-// whether there was one. Documents come with Client.Open.
-func (c *Client) docDiagnostics(uri URI, version int32, ok bool, diags []Diagnostic) bool {
-	return false
-}
-
-// semanticTokensRefresh tells the open documents to ask for fresh tokens.
-func (c *Client) semanticTokensRefresh() {}

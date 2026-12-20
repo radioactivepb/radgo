@@ -825,8 +825,7 @@ useful under a headless compositor.
   selection outside the app. Accessibility (UI Automation) is
   experimental and has not met Narrator or NVDA yet
   (a11y/NARRATOR_CHECKLIST.md); native popups are served from their own
-  windows (#36), checked against a fake UI Automation and a real UI
-  Automation client only. Content is redrawn during a live resize or move
+  windows (#36), checked against a fake UI Automation only. Content is redrawn during a live resize or move
   (the windows run on their own UI thread); this has not yet been run on
   real Windows. PLAN.md "Windows backend" has
   the plan.

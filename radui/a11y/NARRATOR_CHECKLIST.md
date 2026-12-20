@@ -1,9 +1,9 @@
 # Narrator and NVDA checklist for the Windows adapter
 
 The UI Automation adapter (`a11y/uia*.go`) has been tested against the
-package's fake UI Automation on every OS and, with `RADUI_E2E=1`, with a
-real UI Automation client in a test. This is its first run with Narrator
-and NVDA. Every step is numbered: report a failure as "step 14 failed:
+package's fake UI Automation on every OS. Its tests with a real UI
+Automation client (`RADUI_E2E=1`, step 2) have not run on Windows yet.
+This is its first run with Narrator and NVDA. Every step is numbered: report a failure as "step 14 failed:
 Narrator said ..., expected ...". Steps marked "y/n" need only a yes or
 no; the rest need a short note.
 

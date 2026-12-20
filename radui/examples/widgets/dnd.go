@@ -117,15 +117,16 @@ func (z *dropZone) Paint(pt *widget.Painter) {
 
 func (z *dropZone) Event(widget.Event) bool { return false }
 
-// AcceptDrop shows the offered types and takes a file list first, then
-// HTML, an image, RTF and text.
+// AcceptDrop shows the offered types and takes the richest it knows:
+// an image, then HTML, a file or link list, RTF and text. A browser
+// offers an image with its link and HTML, and selected text as HTML.
 func (z *dropZone) AcceptDrop(mimes []string, _ gfx.Point) string {
 	if o := strings.Join(mimes, ", "); o != z.offered {
 		z.offered = o
 		z.label.SetText("Offered: " + o)
 		z.Invalidate()
 	}
-	for _, want := range []string{"text/uri-list", "text/html", "image/png", "text/rtf", "text/plain;charset=utf-8", "text/plain"} {
+	for _, want := range []string{"image/png", "text/html", "text/uri-list", "text/rtf", "text/plain;charset=utf-8", "text/plain"} {
 		for _, m := range mimes {
 			if m == want {
 				return m

@@ -114,8 +114,7 @@ func (e *Editor) searchKey(in keys.Input) bool {
 		}
 		e.find(from)
 	case in.Key == 0 && in.Mods.Ctrl && !in.Mods.Alt && in.Rune == 'g':
-		e.buf = s.orig
-		e.edit.search = nil
+		e.endSearch(false)
 	case in.Key == keys.KeyBackspace && !in.Mods.Alt && !in.Mods.Ctrl ||
 		in.Key == 0 && in.Mods.Ctrl && in.Rune == 'h':
 		if s.query == "" {
@@ -131,7 +130,7 @@ func (e *Editor) searchKey(in keys.Input) bool {
 		}
 		e.find(e.searchStart())
 	case in.Key == keys.KeyEsc && in.Mods == (keys.Mods{}):
-		e.edit.search = nil // keep the match
+		e.endSearch(true)
 	case in.Key == 0 && !in.Mods.Ctrl && !in.Mods.Alt && in.Reply == nil && !in.Pasted && in.Rune >= 0x20:
 		s.query += string(in.Rune)
 		from := s.idx
@@ -140,10 +139,28 @@ func (e *Editor) searchKey(in keys.Input) bool {
 		}
 		e.find(from)
 	default:
-		e.edit.search = nil
+		e.endSearch(true)
 		return false
 	}
 	return true
+}
+
+// endSearch ends the search, keeping the match or going back to the
+// text from before it. A kept match becomes the history position, and
+// undo goes back to the text from before the search.
+func (e *Editor) endSearch(keep bool) {
+	s := e.edit.search
+	e.edit.search = nil
+	if !keep || s.idx >= len(e.edit.hist) || e.buf.text == s.orig.text {
+		e.buf = s.orig
+		return
+	}
+	if e.edit.hidx == len(e.edit.hist) {
+		e.edit.hsaved = s.orig.text
+	}
+	e.edit.hidx = s.idx
+	e.edit.undo = append(e.edit.undo, s.orig)
+	e.edit.typing = false
 }
 
 func (e *Editor) searchStart() int {
@@ -199,7 +216,8 @@ func (e *Editor) complete() {
 	for len(prefix) > 0 && !utf8.ValidString(prefix) {
 		prefix = prefix[:len(prefix)-1]
 	}
-	if len(prefix) > len(word) && strings.HasPrefix(prefix, word) || len(prefix) > 0 && !strings.HasPrefix(prefix, word) {
+	if len(prefix) > len(word) {
+		// Never shorter than the word: a completer may match loosely.
 		e.replaceWord(start, prefix)
 		return
 	}

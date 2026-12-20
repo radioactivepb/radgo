@@ -152,3 +152,22 @@ func FuzzOpenHistory(f *testing.F) {
 		}
 	})
 }
+
+func TestHistoryNoFinalNewline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hist")
+	if err := os.WriteFile(path, []byte("git status\r\nmake"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := OpenHistory(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Add("ls")
+	h2, err := OpenHistory(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h2.Entries(); !reflect.DeepEqual(got, []string{"git status", "make", "ls"}) {
+		t.Errorf("got %q", got)
+	}
+}

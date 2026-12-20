@@ -143,7 +143,7 @@ func readHistoryLine(br *bufio.Reader, maxLine int) (string, bool, error) {
 		if tooLong {
 			return "", true, err
 		}
-		raw = bytes.TrimSuffix(raw, []byte("\n"))
+		raw = bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
 		s := decodeHistory(string(raw))
 		if len(s) > maxLine {
 			return "", true, err
@@ -233,7 +233,15 @@ func (h *History) appendFile(line string) error {
 }
 
 func (h *History) appendLocked(f *os.File, line string) error {
-	if _, err := f.WriteString(encodeHistory(line) + "\n"); err != nil {
+	rec := encodeHistory(line) + "\n"
+	if fi, err := f.Stat(); err == nil && fi.Size() > 0 {
+		// Do not join a last line that has no line break.
+		var last [1]byte
+		if _, err := f.ReadAt(last[:], fi.Size()-1); err == nil && last[0] != '\n' {
+			rec = "\n" + rec
+		}
+	}
+	if _, err := f.WriteString(rec); err != nil {
 		return err
 	}
 	h.added++

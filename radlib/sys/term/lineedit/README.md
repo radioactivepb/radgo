@@ -74,9 +74,12 @@ func main() {
 	}
 	root := &cli.Command{Name: "demo", Commands: []*cli.Command{greet}}
 
-	hist, err := lineedit.OpenHistory(filepath.Join(os.TempDir(), "demo_history"), nil)
-	if err != nil {
-		hist = lineedit.NewHistory(nil)
+	// The history may hold secrets: keep it in the user's own folder.
+	hist := lineedit.NewHistory(nil)
+	if dir, err := os.UserCacheDir(); err == nil {
+		if h, err := lineedit.OpenHistory(filepath.Join(dir, "demo_history"), nil); err == nil {
+			hist = h
+		}
 	}
 	defer hist.Close()
 	ctx := context.Background()
@@ -356,7 +359,8 @@ type Options struct {
     // statements that go on).
     NeedMore func(text string) bool
     // History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
-    // Ctrl+R and Ctrl+S. Each line entered is added to it.
+    // Ctrl+R and Ctrl+S. Each line entered is added to it, in plain mode
+    // too. Entries longer than MaxLine are not offered.
     History *History
     // Complete, when set, is called on Tab with the text and the cursor's
     // byte offset. It returns candidates that replace text[start:cursor].

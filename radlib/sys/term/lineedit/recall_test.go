@@ -121,3 +121,51 @@ func (s *session) waitPromptRow(y int) {
 	s.t.Helper()
 	s.tm.WaitFor(wait, "the prompt", func(l []string) bool { return len(l) > y && l[y] == ">" })
 }
+
+func TestHistoryRecallLimits(t *testing.T) {
+	h := NewHistory(nil)
+	h.Add("ok")
+	h.Add(strings.Repeat("y", 50))
+	h.Add("bad\x1b]0;title\x07")
+	s := newSession(t, 40, 6, &Options{Prompt: "> ", History: h, MaxLine: 20}, false)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("\x1b[A\x1b[A\r") // the long entry is not offered
+	if r := s.result(ch); r.line != "ok" {
+		t.Errorf("got %q", r.line)
+	}
+	ch = s.read(context.Background())
+	s.waitPromptRow(1)
+	s.tm.Type("\x1b[A\x1b[A\r")
+	if r := s.result(ch); r.line != "bad]0;title" {
+		t.Errorf("controls: got %q", r.line)
+	}
+}
+
+func TestSearchThenUp(t *testing.T) {
+	s := histSession(t, "e0", "e1", "ls one", "e3", "e4")
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.typeWait("draft\x12ls", "`ls': ls one")
+	s.tm.Type("\x1b") // Esc keeps the match
+	s.tm.WaitText(wait, "> ls one")
+	s.typeWait("\x1b[A", "> e1")
+	s.typeWait("\x1b[B\x1b[B\x1b[B", "> e4")
+	s.tm.Type("\x1b[B\r")
+	if r := s.result(ch); r.line != "draft" {
+		t.Errorf("got %q", r.line)
+	}
+}
+
+func TestCompleteNeverShortens(t *testing.T) {
+	opt := &Options{Prompt: "> ", Complete: func(text string, cursor int) (int, []Completion) {
+		return 0, []Completion{{Value: "fob"}, {Value: "fab"}}
+	}}
+	s := newSession(t, 40, 6, opt, false)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("fb\t\r")
+	if r := s.result(ch); r.line != "fb" {
+		t.Errorf("got %q", r.line)
+	}
+}

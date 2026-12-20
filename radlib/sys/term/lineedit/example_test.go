@@ -26,9 +26,12 @@ func Example_repl() {
 	}
 	root := &cli.Command{Name: "demo", Commands: []*cli.Command{greet}}
 
-	hist, err := lineedit.OpenHistory(filepath.Join(os.TempDir(), "demo_history"), nil)
-	if err != nil {
-		hist = lineedit.NewHistory(nil)
+	// The history may hold secrets: keep it in the user's own folder.
+	hist := lineedit.NewHistory(nil)
+	if dir, err := os.UserCacheDir(); err == nil {
+		if h, err := lineedit.OpenHistory(filepath.Join(dir, "demo_history"), nil); err == nil {
+			hist = h
+		}
 	}
 	defer hist.Close()
 	ctx := context.Background()

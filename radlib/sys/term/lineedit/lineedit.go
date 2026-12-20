@@ -54,7 +54,8 @@ type Options struct {
 	// statements that go on).
 	NeedMore func(text string) bool
 	// History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
-	// Ctrl+R and Ctrl+S. Each line entered is added to it.
+	// Ctrl+R and Ctrl+S. Each line entered is added to it, in plain mode
+	// too. Entries longer than MaxLine are not offered.
 	History *History
 	// Complete, when set, is called on Tab with the text and the cursor's
 	// byte offset. It returns candidates that replace text[start:cursor].
@@ -203,10 +204,18 @@ func (e *Editor) ReadLine(ctx context.Context) (string, error) {
 	defer cancel()
 	e.stop = cancel
 	e.mu.Unlock()
+	var line string
+	var err error
 	if e.plain {
-		return e.readPlain(ctx)
+		line, err = e.readPlain(ctx)
+	} else {
+		line, err = e.readEdit(ctx)
 	}
-	return e.readEdit(ctx)
+	if err == nil && e.opt.History != nil {
+		// Not under e.mu: Add may wait for the file's lock.
+		e.opt.History.Add(line) // an error only loses the file copy
+	}
+	return line, err
 }
 
 func (e *Editor) maxLine() int { return e.opt.MaxLine }

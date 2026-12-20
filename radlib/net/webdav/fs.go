@@ -498,12 +498,15 @@ func (fl *file) Close() error {
 	return nil
 }
 
-// isUnsafe reports a control character (C0, C1, DEL), a bidi control
-// such as U+202E that reorders text on screen, or an invalid UTF-8 byte
+// isUnsafe reports a control character (C0, C1, DEL), a line or
+// paragraph separator, a bidi control such as U+202E that reorders text
+// on screen, or an invalid UTF-8 byte
 // (which ranging over a string gives as U+FFFD).
 func isUnsafe(r rune) bool {
 	switch {
 	case unicode.IsControl(r), r == utf8.RuneError:
+		return true
+	case r == 0x2028, r == 0x2029: // line and paragraph separators
 		return true
 	case r == 0x061C, r == 0x200E, r == 0x200F,
 		r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:

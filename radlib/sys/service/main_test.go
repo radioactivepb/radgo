@@ -11,7 +11,11 @@ import (
 // or system bus), and runs a child mode when a test re-executes the test
 // binary.
 func TestMain(m *testing.M) {
-	if mode := os.Getenv("SERVICE_TEST_CHILD"); mode != "" {
+	switch mode := os.Getenv("SERVICE_TEST_CHILD"); mode {
+	case "":
+	case "service":
+		os.Exit(e2eService())
+	default:
 		os.Exit(testChild(mode))
 	}
 	if os.Getenv("RADLIB_SERVICE_E2E") == "1" {

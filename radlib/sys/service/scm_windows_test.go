@@ -1,0 +1,128 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+)
+
+func TestEscapeArgMatchesSyscall(t *testing.T) {
+	for _, s := range []string{"", "a", "a b", `a"b`, `a\`, `a\"`, `\\x\`, "\t", `C:\my dir\`} {
+		if got, want := escapeArg(s), syscall.EscapeArg(s); got != want {
+			t.Errorf("escapeArg(%q) = %q, syscall.EscapeArg %q", s, got, want)
+		}
+	}
+}
+
+func TestWindowsUserScope(t *testing.T) {
+	ctx := context.Background()
+	err := Install(ctx, Config{Name: "x", Exec: []string{`C:\x.exe`}})
+	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "autostart") {
+		t.Errorf("Install User = %v", err)
+	}
+	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Query User = %v", err)
+	}
+}
+
+func TestWindowsQueryMissing(t *testing.T) {
+	info, err := Query(context.Background(), System, "org.radgo.does-not-exist")
+	if err != nil || info.State != NotInstalled {
+		t.Errorf("Query = %+v, %v", info, err)
+	}
+}
+
+func TestWindowsExecSafe(t *testing.T) {
+	if err := checkWinExecSafe(`C:\Users\Public\x.exe`); !errors.Is(err, ErrUnsafeExec) {
+		t.Errorf("checkWinExecSafe(Public) = %v", err)
+	}
+	pf, err := regString64(win32.HKEY_LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion`, "ProgramFilesDir")
+	if err != nil {
+		t.Skip("no ProgramFilesDir:", err)
+	}
+	if err := checkWinExecSafe(pf + `\App\app.exe`); err != nil {
+		t.Errorf("checkWinExecSafe(Program Files) = %v", err)
+	}
+}
+
+func TestE2EWindows(t *testing.T) {
+	if os.Getenv("RADLIB_SERVICE_E2E") != "1" {
+		t.Skip("set RADLIB_SERVICE_E2E=1 to run against the real SCM (as administrator)")
+	}
+	ctx := context.Background()
+	if m, err := openSCM(scManagerConnect | scManagerCreateService); err != nil {
+		t.Skip("needs an administrator:", err)
+	} else {
+		m.close()
+	}
+	pf, err := regString64(win32.HKEY_LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion`, "ProgramFilesDir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(pf, "radgo-service-e2e")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog := filepath.Join(dir, "e2e.exe")
+	if err := os.WriteFile(prog, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const name = "org.radgo.e2e"
+	c := Config{Name: name, DisplayName: "radgo e2e", Description: "radgo sys/service end-to-end test",
+		Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System}
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { Uninstall(ctx, System, name) })
+	if err := Install(ctx, c); err != nil {
+		t.Fatalf("second Install: %v", err)
+	}
+	if err := Start(ctx, System, name); err != nil {
+		t.Fatal(err)
+	}
+	info := waitState(t, System, name, Running)
+	if info.PID == 0 || !info.AutoStart {
+		t.Errorf("Query = %+v", info)
+	}
+	found := false
+	for i := 0; i < 50 && !found; i++ {
+		out, _ := exec.Command("wevtutil", "qe", "Application", "/q:*[System[Provider[@Name='"+name+"']]]", "/c:5", "/rd:true", "/f:text").Output()
+		found = strings.Contains(string(out), "e2e started") && strings.Contains(string(out), "tick=1")
+		if !found {
+			sleepCtx(ctx, 200e6)
+		}
+	}
+	if !found {
+		t.Error("no Event Log entry with tick=1")
+	}
+	if err := Stop(ctx, System, name); err != nil {
+		t.Fatal(err)
+	}
+	info = waitState(t, System, name, Stopped)
+	if !info.ExitKnown || info.ExitCode != 0 {
+		t.Errorf("Query after Stop = %+v", info)
+	}
+	if err := Uninstall(ctx, System, name); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, System, name, NotInstalled)
+	if _, err := regString(win32.HKEY_LOCAL_MACHINE, eventLogKey+name, "EventMessageFile"); err == nil {
+		t.Error("event source left behind")
+	}
+}

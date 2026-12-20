@@ -13,8 +13,6 @@ import (
 
 func testChild(mode string) int {
 	switch mode {
-	case "service":
-		return e2eService()
 	case "activation":
 		// systemd sets LISTEN_PID to the service's own PID before exec;
 		// the test parent cannot know it, so the child does that part.

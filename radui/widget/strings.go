@@ -248,6 +248,33 @@ type Strings struct {
 	OpenDocument       string // "Open…"
 	CouldNotOpen       string // "Could not open the file"
 	CouldNotSave       string // "Could not save the file"
+
+	// RichEditor: its format actions and their announcements, the
+	// link menu items and the link editor's fields and button.
+	RichBold             string // "Bold"
+	RichItalic           string // "Italic"
+	RichStrikethrough    string // "Strikethrough"
+	RichCode             string // "Code"
+	RichLink             string // "Link"
+	RichHeading1         string // "Heading 1"
+	RichHeading2         string // "Heading 2"
+	RichHeading3         string // "Heading 3"
+	RichParagraph        string // "Paragraph"
+	RichNumberedList     string // "Numbered list"
+	RichBulletedList     string // "Bulleted list"
+	RichChecklist        string // "Checklist"
+	RichQuote            string // "Quote"
+	RichCodeBlock        string // "Code block"
+	OpenLink             string // "Open Link"
+	EditLink             string // "Edit Link"
+	RemoveLink           string // "Remove Link"
+	LinkText             string // "Text"
+	LinkAddress          string // "Address"
+	ApplyLink            string // "Apply"
+	RichNotBold          string // "Not bold"
+	RichNotItalic        string // "Not italic"
+	RichNotStrikethrough string // "Not strikethrough"
+	RichNotCode          string // "Not code"
 }
 
 // englishStrings is the default table.
@@ -363,6 +390,30 @@ var englishStrings = Strings{
 	Second:                    "Second",
 	DayPeriod:                 "AM/PM",
 	Location:                  "Location",
+	RichBold:                  "Bold",
+	RichItalic:                "Italic",
+	RichStrikethrough:         "Strikethrough",
+	RichCode:                  "Code",
+	RichLink:                  "Link",
+	RichHeading1:              "Heading 1",
+	RichHeading2:              "Heading 2",
+	RichHeading3:              "Heading 3",
+	RichParagraph:             "Paragraph",
+	RichNumberedList:          "Numbered list",
+	RichBulletedList:          "Bulleted list",
+	RichChecklist:             "Checklist",
+	RichQuote:                 "Quote",
+	RichCodeBlock:             "Code block",
+	OpenLink:                  "Open Link",
+	EditLink:                  "Edit Link",
+	RemoveLink:                "Remove Link",
+	LinkText:                  "Text",
+	LinkAddress:               "Address",
+	ApplyLink:                 "Apply",
+	RichNotBold:               "Not bold",
+	RichNotItalic:             "Not italic",
+	RichNotStrikethrough:      "Not strikethrough",
+	RichNotCode:               "Not code",
 }
 
 // fillStrings returns s with every empty field taken from def. It

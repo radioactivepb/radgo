@@ -103,6 +103,10 @@ A StateKeeper restores a SavedState (window size, maximized and fullscreen, Spli
 
 A Table draws plain text cells unless Table.PaintCell draws them: TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover a file's icon and name, a check box, a progress bar and a status badge. Table.OnCellClick reports clicks on Clickable columns (and Space), and columns can be hidden by the app (TableColumn.Hidden, Table.ShowColumn) or by the user from a header menu (Table.ColumnMenu). Status: Experimental, tested in this package only, not yet in a real app or on a real desktop.
 
+### Rich text editing
+
+RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+
 ### Built\\\-in text
 
 The text radui itself shows (dialog buttons, the editors' context menus, accessibility names such as a Calendar's "Next month") comes from the Root's Strings table, chosen by the environment's messages locale (LANGUAGE, LC\_ALL, LC\_MESSAGES, LANG) or, once the app calls Root.SetLocale, by that locale: radui ships tables for German, Spanish, French, Italian, Japanese, Dutch, Polish, Portuguese, Russian and Simplified Chinese (StringsFor), and English for the rest. Counts ("3 of 12", "5 matches") are MessageFormat patterns with the language's plural forms and digits. Root.SetStrings overrides any part of the table, such as to add a language. On Windows and macOS those variables are usually unset, so the text is English there until the app calls SetLocale with the user's language.
@@ -996,6 +1000,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (p \*Panes) SetSizes(sizes []float64)](<#Panes.SetSizes>)
   - [func (p \*Panes) Sizes() []float64](<#Panes.Sizes>)
   - [func (p \*Panes) ToggleCollapsed(i int)](<#Panes.ToggleCollapsed>)
+- [type ParagraphFormat](<#ParagraphFormat>)
 - [type PointerEvent](<#PointerEvent>)
 - [type PointerKind](<#PointerKind>)
 - [type Poster](<#Poster>)
@@ -1017,6 +1022,53 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*RadioGroup) NewRadio(label string) \*Radio](<#RadioGroup.NewRadio>)
   - [func (g \*RadioGroup) Select(i int)](<#RadioGroup.Select>)
   - [func (g \*RadioGroup) Selected() int](<#RadioGroup.Selected>)
+- [type RichEditor](<#RichEditor>)
+  - [func NewRichEditor(opt \*RichEditorOptions) \*RichEditor](<#NewRichEditor>)
+  - [func (e \*RichEditor) Arrange()](<#RichEditor.Arrange>)
+  - [func (e \*RichEditor) Blocks() []Block](<#RichEditor.Blocks>)
+  - [func (e \*RichEditor) CanRedo() bool](<#RichEditor.CanRedo>)
+  - [func (e \*RichEditor) CanUndo() bool](<#RichEditor.CanUndo>)
+  - [func (e \*RichEditor) CaretRect() gfx.Rect](<#RichEditor.CaretRect>)
+  - [func (e \*RichEditor) Copy()](<#RichEditor.Copy>)
+  - [func (e \*RichEditor) Cut()](<#RichEditor.Cut>)
+  - [func (e \*RichEditor) EditMenu() []\*MenuItem](<#RichEditor.EditMenu>)
+  - [func (e \*RichEditor) Focus()](<#RichEditor.Focus>)
+  - [func (e \*RichEditor) Format() TextFormat](<#RichEditor.Format>)
+  - [func (e \*RichEditor) FormatActions() []\*Action](<#RichEditor.FormatActions>)
+  - [func (e \*RichEditor) HTML() string](<#RichEditor.HTML>)
+  - [func (e \*RichEditor) IndentList()](<#RichEditor.IndentList>)
+  - [func (e \*RichEditor) InsertImage(alt string, im InlineImage)](<#RichEditor.InsertImage>)
+  - [func (e \*RichEditor) InsertLink(label string, target any)](<#RichEditor.InsertLink>)
+  - [func (e \*RichEditor) InsertText(s string)](<#RichEditor.InsertText>)
+  - [func (e \*RichEditor) IsEmpty() bool](<#RichEditor.IsEmpty>)
+  - [func (e \*RichEditor) LinkAt(i int) (target any, start, end int, ok bool)](<#RichEditor.LinkAt>)
+  - [func (e \*RichEditor) Markdown() string](<#RichEditor.Markdown>)
+  - [func (e \*RichEditor) MaxLength() int](<#RichEditor.MaxLength>)
+  - [func (e \*RichEditor) Measure(c Constraints) Size](<#RichEditor.Measure>)
+  - [func (e \*RichEditor) OutdentList()](<#RichEditor.OutdentList>)
+  - [func (e \*RichEditor) Paint(\*Painter)](<#RichEditor.Paint>)
+  - [func (e \*RichEditor) ParagraphFormat() ParagraphFormat](<#RichEditor.ParagraphFormat>)
+  - [func (e \*RichEditor) Paste()](<#RichEditor.Paste>)
+  - [func (e \*RichEditor) PasteText()](<#RichEditor.PasteText>)
+  - [func (e \*RichEditor) PlainText() string](<#RichEditor.PlainText>)
+  - [func (e \*RichEditor) ReadOnly() bool](<#RichEditor.ReadOnly>)
+  - [func (e \*RichEditor) Redo()](<#RichEditor.Redo>)
+  - [func (e \*RichEditor) Select(anchor, caret int)](<#RichEditor.Select>)
+  - [func (e \*RichEditor) SelectAll()](<#RichEditor.SelectAll>)
+  - [func (e \*RichEditor) Selection() (start, end int)](<#RichEditor.Selection>)
+  - [func (e \*RichEditor) SetBlocks(blocks []Block)](<#RichEditor.SetBlocks>)
+  - [func (e \*RichEditor) SetLink(target any)](<#RichEditor.SetLink>)
+  - [func (e \*RichEditor) SetMarkdown(src string) error](<#RichEditor.SetMarkdown>)
+  - [func (e \*RichEditor) SetMaxLength(n int)](<#RichEditor.SetMaxLength>)
+  - [func (e \*RichEditor) SetParagraphFormat(f ParagraphFormat)](<#RichEditor.SetParagraphFormat>)
+  - [func (e \*RichEditor) SetReadOnly(ro bool)](<#RichEditor.SetReadOnly>)
+  - [func (e \*RichEditor) ShowLinkEditor()](<#RichEditor.ShowLinkEditor>)
+  - [func (e \*RichEditor) Text() string](<#RichEditor.Text>)
+  - [func (e \*RichEditor) TextAt(p gfx.Point) int](<#RichEditor.TextAt>)
+  - [func (e \*RichEditor) TextRect(i int) gfx.Rect](<#RichEditor.TextRect>)
+  - [func (e \*RichEditor) ToggleFormat(f TextFormat)](<#RichEditor.ToggleFormat>)
+  - [func (e \*RichEditor) Undo()](<#RichEditor.Undo>)
+- [type RichEditorOptions](<#RichEditorOptions>)
 - [type RichText](<#RichText>)
   - [func NewRichText(spans ...Span) \*RichText](<#NewRichText>)
   - [func (t \*RichText) Access(c \*AccessContext)](<#RichText.Access>)
@@ -1484,6 +1536,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*TextField) TextInputSpec() window.TextInputSpec](<#TextField.TextInputSpec>)
   - [func (f \*TextField) ThemeChanged()](<#TextField.ThemeChanged>)
   - [func (f \*TextField) Valid() bool](<#TextField.Valid>)
+- [type TextFormat](<#TextFormat>)
 - [type TextInputClient](<#TextInputClient>)
 - [type TextInputHost](<#TextInputHost>)
 - [type TextLink](<#TextLink>)
@@ -1805,6 +1858,14 @@ const FindCountLimit = 10000
 
 ```go
 const MaxInlineImageSide = 8192
+```
+
+<a name="MaxRichIndent"></a>MaxRichIndent is how deep RichEditor nests lists. A Markdown list nested deeper is kept as source.
+
+Experimental: new in 0.3, with RichEditor.
+
+```go
+const MaxRichIndent = 8
 ```
 
 <a name="MaxZoom"></a>MaxZoom is the largest zoom a pinch gives an Image.
@@ -14381,6 +14442,44 @@ false 300
 </p>
 </details>
 
+<a name="ParagraphFormat"></a>
+## type ParagraphFormat
+
+ParagraphFormat is the block\-level format of one paragraph of a RichEditor. The zero value is a plain paragraph.
+
+Experimental: new in 0.3; fields may be added before it is declared stable.
+
+```go
+type ParagraphFormat struct {
+    // Kind is BlockParagraph, BlockHeading, BlockItem or BlockCode;
+    // other kinds read as BlockParagraph.
+    Kind BlockKind
+    // Level is a heading's level, 1 to 6.
+    Level int
+    // Indent is a list item's depth, 0 to MaxRichIndent-1, or, with
+    // Continue, the depth of the item a paragraph or code line belongs
+    // to.
+    Indent int
+    // Continue makes a paragraph or code line part of the list item
+    // before it at depth Indent (a second paragraph of the item) rather
+    // than a block of its own.
+    Continue bool
+    // Ordered, Task and Checked describe a list item.
+    Ordered, Task, Checked bool
+    // Quote puts the paragraph inside a block quote.
+    Quote bool
+    // Lang is a code block's language ("go" in "```go").
+    Lang string
+    // Source reports a paragraph kept as Markdown source (a table, raw
+    // HTML, a footnote, a structure RichEditor cannot edit): it is
+    // shown in monospace and edited as plain Markdown. Setting a
+    // format turns it into plain text. Read only.
+    Source bool
+
+    // Has unexported fields.
+}
+```
+
 <a name="PointerEvent"></a>
 ## type PointerEvent
 
@@ -14621,6 +14720,483 @@ func (g *RadioGroup) Selected() int
 ```
 
 Selected returns the selected index, or \-1.
+
+<a name="RichEditor"></a>
+## type RichEditor
+
+RichEditor edits styled text: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, quotes and code blocks. It reads and writes Markdown, Blocks and HTML. Use it from the UI goroutine. Make one with NewRichEditor; the zero RichEditor is not usable.
+
+The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U+2028 and each picture as U+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged.
+
+Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary+click follows a link; clicking a task box ticks it.
+
+Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text.
+
+Experimental: new in 0.3; its API may grow or change before it is declared stable.
+
+```go
+type RichEditor struct {
+    Base
+    // Placeholder is shown, muted, while the editor is empty.
+    Placeholder string
+    // OnChange is called after each change to the text or its formats:
+    // the user's edits and format commands, and the program's edits
+    // and commands. SetMarkdown and SetBlocks do not call it.
+    OnChange func()
+    // OnSelect is called when the caret or selection moves, with byte
+    // offsets into Text.
+    OnSelect func(start, end int)
+    // OnLink is called with a link's target on Primary+click, on Enter
+    // in a read-only editor, and from the "Open Link" menu item. Nil:
+    // links are not followed.
+    OnLink func(target any)
+    // OnSubmit, if set, makes Enter submit, as in a chat composer:
+    // Enter calls it, except inside a list item or code block, where
+    // Enter works as usual; Shift+Enter starts a new paragraph;
+    // Primary+Enter always submits.
+    OnSubmit func()
+    // Lines is the preferred height in lines (default 6). MaxLines, if
+    // more than Lines, makes the editor grow with its content up to
+    // that many lines, then scroll, as TextArea's do.
+    Lines, MaxLines int
+    // LoadImage and LoadImageAsync turn a picture's Src into a picture,
+    // as DocView's do. A picture with neither, or one not loaded yet,
+    // shows as an empty box.
+    LoadImage      func(src any) image.Image
+    LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
+    // OnPasteImage is called when the user pastes or drops a picture
+    // (image/png and the other image types on offer). The app stores
+    // data and returns the InlineImage to insert, with its Src. Nil, or
+    // false: the picture is not pasted.
+    OnPasteImage func(mime string, data []byte) (InlineImage, bool)
+    // PasteMarkdown makes a plain-text paste read as Markdown.
+    PasteMarkdown bool
+
+    // Has unexported fields.
+}
+```
+
+<a name="NewRichEditor"></a>
+### func NewRichEditor
+
+```go
+func NewRichEditor(opt *RichEditorOptions) *RichEditor
+```
+
+NewRichEditor returns an empty RichEditor.
+
+Experimental: new in 0.3.
+
+<a name="RichEditor.Arrange"></a>
+### func (\*RichEditor) Arrange
+
+```go
+func (e *RichEditor) Arrange()
+```
+
+Arrange gives the editing area the whole editor (Widget).
+
+<a name="RichEditor.Blocks"></a>
+### func (\*RichEditor) Blocks
+
+```go
+func (e *RichEditor) Blocks() []Block
+```
+
+Blocks returns the content as DocView blocks (MarkdownBlocks of the Markdown tree). Their source ranges are zero.
+
+<a name="RichEditor.CanRedo"></a>
+### func (\*RichEditor) CanRedo
+
+```go
+func (e *RichEditor) CanRedo() bool
+```
+
+CanRedo reports whether there is a change to redo.
+
+<a name="RichEditor.CanUndo"></a>
+### func (\*RichEditor) CanUndo
+
+```go
+func (e *RichEditor) CanUndo() bool
+```
+
+CanUndo reports whether there is a change to undo.
+
+<a name="RichEditor.CaretRect"></a>
+### func (\*RichEditor) CaretRect
+
+```go
+func (e *RichEditor) CaretRect() gfx.Rect
+```
+
+CaretRect returns the caret in window coordinates.
+
+<a name="RichEditor.Copy"></a>
+### func (\*RichEditor) Copy
+
+```go
+func (e *RichEditor) Copy()
+```
+
+Copy puts the selection on the clipboard as Markdown (text/markdown), HTML and plain text, as Primary+C does.
+
+<a name="RichEditor.Cut"></a>
+### func (\*RichEditor) Cut
+
+```go
+func (e *RichEditor) Cut()
+```
+
+Cut moves the selection to the clipboard, as Primary+X does.
+
+<a name="RichEditor.EditMenu"></a>
+### func (\*RichEditor) EditMenu
+
+```go
+func (e *RichEditor) EditMenu() []*MenuItem
+```
+
+EditMenu returns the editor's context menu: Undo, Redo, Cut, Copy, Paste and Select All, then Open Link, Edit Link and Remove Link when the caret is in a link.
+
+<a name="RichEditor.Focus"></a>
+### func (\*RichEditor) Focus
+
+```go
+func (e *RichEditor) Focus()
+```
+
+Focus gives the editor the keyboard focus.
+
+<a name="RichEditor.Format"></a>
+### func (\*RichEditor) Format
+
+```go
+func (e *RichEditor) Format() TextFormat
+```
+
+Format returns the formats all of the selection has, or the typing format at a bare caret, for toolbar buttons.
+
+<a name="RichEditor.FormatActions"></a>
+### func (\*RichEditor) FormatActions
+
+```go
+func (e *RichEditor) FormatActions() []*Action
+```
+
+FormatActions returns the editor's format actions, made once: Bold (Primary+B), Italic (Primary+I), Strikethrough (Primary+Shift+X), Code (Primary+E), Link (Primary+K), Heading 1 to 3 (Primary+Alt+1 to 3), Paragraph (Primary+Alt+0), Numbered List (Primary+Shift+7), Bulleted List (Primary+Shift+8), Checklist (Primary+Shift+9), Quote and Code Block (no key). Their IDs are "format.bold", "format.italic", "format.strikethrough", "format.code", "format.link", "format.heading1" to "format.heading3", "format.paragraph", "format.numberedList", "format.bulletedList", "format.checklist", "format.quote" and "format.codeBlock". All but Link are checkable and follow the selection. The shortcuts work while the editor has the focus; change them with SetShortcuts.
+
+<a name="RichEditor.HTML"></a>
+### func (\*RichEditor) HTML
+
+```go
+func (e *RichEditor) HTML() string
+```
+
+HTML returns the content as an HTML fragment, as markdown.RenderHTML writes it with SafeHTML set: raw HTML and unsafe links are left out.
+
+<a name="RichEditor.IndentList"></a>
+### func (\*RichEditor) IndentList
+
+```go
+func (e *RichEditor) IndentList()
+```
+
+IndentList moves the selection's list items a level deeper.
+
+<a name="RichEditor.InsertImage"></a>
+### func (\*RichEditor) InsertImage
+
+```go
+func (e *RichEditor) InsertImage(alt string, im InlineImage)
+```
+
+InsertImage inserts picture im, with alternative text alt, at the caret. In a code block it inserts alt instead.
+
+<a name="RichEditor.InsertLink"></a>
+### func (\*RichEditor) InsertLink
+
+```go
+func (e *RichEditor) InsertLink(label string, target any)
+```
+
+InsertLink inserts label, linked to target, at the caret. An empty label inserts the target, when it is a string.
+
+<a name="RichEditor.InsertText"></a>
+### func (\*RichEditor) InsertText
+
+```go
+func (e *RichEditor) InsertText(s string)
+```
+
+InsertText inserts s at the caret, over the selection, in the typing format.
+
+<a name="RichEditor.IsEmpty"></a>
+### func (\*RichEditor) IsEmpty
+
+```go
+func (e *RichEditor) IsEmpty() bool
+```
+
+IsEmpty reports whether the editor holds no text.
+
+<a name="RichEditor.LinkAt"></a>
+### func (\*RichEditor) LinkAt
+
+```go
+func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool)
+```
+
+LinkAt returns the link around byte offset i and its range.
+
+<a name="RichEditor.Markdown"></a>
+### func (\*RichEditor) Markdown
+
+```go
+func (e *RichEditor) Markdown() string
+```
+
+Markdown returns the content as Markdown.
+
+<a name="RichEditor.MaxLength"></a>
+### func (\*RichEditor) MaxLength
+
+```go
+func (e *RichEditor) MaxLength() int
+```
+
+MaxLength returns the limit SetMaxLength set.
+
+<a name="RichEditor.Measure"></a>
+### func (\*RichEditor) Measure
+
+```go
+func (e *RichEditor) Measure(c Constraints) Size
+```
+
+Measure returns the size the editor wants (Widget).
+
+<a name="RichEditor.OutdentList"></a>
+### func (\*RichEditor) OutdentList
+
+```go
+func (e *RichEditor) OutdentList()
+```
+
+OutdentList moves the selection's list items a level out; a top\-level item becomes a paragraph.
+
+<a name="RichEditor.Paint"></a>
+### func (\*RichEditor) Paint
+
+```go
+func (e *RichEditor) Paint(*Painter)
+```
+
+Paint draws nothing: the editing area draws the text (Widget).
+
+<a name="RichEditor.ParagraphFormat"></a>
+### func (\*RichEditor) ParagraphFormat
+
+```go
+func (e *RichEditor) ParagraphFormat() ParagraphFormat
+```
+
+ParagraphFormat returns the format of the caret's paragraph.
+
+<a name="RichEditor.Paste"></a>
+### func (\*RichEditor) Paste
+
+```go
+func (e *RichEditor) Paste()
+```
+
+Paste inserts the clipboard's content at the caret, as Primary+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text.
+
+<a name="RichEditor.PasteText"></a>
+### func (\*RichEditor) PasteText
+
+```go
+func (e *RichEditor) PasteText()
+```
+
+PasteText inserts the clipboard's text without formats, as Primary+Shift+V does.
+
+<a name="RichEditor.PlainText"></a>
+### func (\*RichEditor) PlainText
+
+```go
+func (e *RichEditor) PlainText() string
+```
+
+PlainText is Text for people: line breaks as '\\n', pictures as their alternative text. It is what a plain\-text copy writes.
+
+<a name="RichEditor.ReadOnly"></a>
+### func (\*RichEditor) ReadOnly
+
+```go
+func (e *RichEditor) ReadOnly() bool
+```
+
+ReadOnly reports whether the editor is read\-only.
+
+<a name="RichEditor.Redo"></a>
+### func (\*RichEditor) Redo
+
+```go
+func (e *RichEditor) Redo()
+```
+
+Redo does again what Undo took back.
+
+<a name="RichEditor.Select"></a>
+### func (\*RichEditor) Select
+
+```go
+func (e *RichEditor) Select(anchor, caret int)
+```
+
+Select sets the selection from anchor to caret.
+
+<a name="RichEditor.SelectAll"></a>
+### func (\*RichEditor) SelectAll
+
+```go
+func (e *RichEditor) SelectAll()
+```
+
+SelectAll selects everything.
+
+<a name="RichEditor.Selection"></a>
+### func (\*RichEditor) Selection
+
+```go
+func (e *RichEditor) Selection() (start, end int)
+```
+
+Selection returns the selection's byte range; start equals end for a bare caret.
+
+<a name="RichEditor.SetBlocks"></a>
+### func (\*RichEditor) SetBlocks
+
+```go
+func (e *RichEditor) SetBlocks(blocks []Block)
+```
+
+SetBlocks replaces the content with blocks. Span fields with no Markdown form (Size, Scale, Color, Muted, Background, Underline, Position) are dropped; a table or rule is kept as Markdown source. It clears the undo history.
+
+<a name="RichEditor.SetLink"></a>
+### func (\*RichEditor) SetLink
+
+```go
+func (e *RichEditor) SetLink(target any)
+```
+
+SetLink links the selection (or, at a bare caret inside a link, the whole link) to target; nil removes the link. Markdown writes a string target as the link's destination and any other target as plain text. Code blocks and kept source take no links. One undo step.
+
+<a name="RichEditor.SetMarkdown"></a>
+### func (\*RichEditor) SetMarkdown
+
+```go
+func (e *RichEditor) SetMarkdown(src string) error
+```
+
+SetMarkdown replaces the content with Markdown src. For a document cut at a limit it sets what was read and returns markdown.ParseErr's error. It is not an undo step: it clears the undo history.
+
+<a name="RichEditor.SetMaxLength"></a>
+### func (\*RichEditor) SetMaxLength
+
+```go
+func (e *RichEditor) SetMaxLength(n int)
+```
+
+SetMaxLength limits Text to n code points, as TextArea.SetMaxLength does; 0 means no limit.
+
+<a name="RichEditor.SetParagraphFormat"></a>
+### func (\*RichEditor) SetParagraphFormat
+
+```go
+func (e *RichEditor) SetParagraphFormat(f ParagraphFormat)
+```
+
+SetParagraphFormat sets the format of every paragraph the selection touches. Source is ignored: setting a format turns kept source into plain text. One undo step.
+
+<a name="RichEditor.SetReadOnly"></a>
+### func (\*RichEditor) SetReadOnly
+
+```go
+func (e *RichEditor) SetReadOnly(ro bool)
+```
+
+SetReadOnly makes the editor read\-only, or editable again.
+
+<a name="RichEditor.ShowLinkEditor"></a>
+### func (\*RichEditor) ShowLinkEditor
+
+```go
+func (e *RichEditor) ShowLinkEditor()
+```
+
+ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary+K does. Apply sets the link (and the text, when changed); Remove Link takes it off.
+
+<a name="RichEditor.Text"></a>
+### func (\*RichEditor) Text
+
+```go
+func (e *RichEditor) Text() string
+```
+
+Text returns the editing text: paragraphs joined by '\\n', hard line breaks as U+2028, pictures as U+FFFC.
+
+<a name="RichEditor.TextAt"></a>
+### func (\*RichEditor) TextAt
+
+```go
+func (e *RichEditor) TextAt(p gfx.Point) int
+```
+
+TextAt returns the byte offset nearest p, in the editor's coordinates.
+
+<a name="RichEditor.TextRect"></a>
+### func (\*RichEditor) TextRect
+
+```go
+func (e *RichEditor) TextRect(i int) gfx.Rect
+```
+
+TextRect returns the caret rectangle before byte offset i, in the editor's coordinates as scrolled.
+
+<a name="RichEditor.ToggleFormat"></a>
+### func (\*RichEditor) ToggleFormat
+
+```go
+func (e *RichEditor) ToggleFormat(f TextFormat)
+```
+
+ToggleFormat sets f on the selection, or clears it when all of the selection has it; at a bare caret it changes the typing format. One undo step. Code blocks and kept source take no formats.
+
+<a name="RichEditor.Undo"></a>
+### func (\*RichEditor) Undo
+
+```go
+func (e *RichEditor) Undo()
+```
+
+Undo takes back the last change.
+
+<a name="RichEditorOptions"></a>
+## type RichEditorOptions
+
+RichEditorOptions configures NewRichEditor. Nil means the defaults.
+
+Experimental: new in 0.3.
+
+```go
+type RichEditorOptions struct {
+    // Markdown is the syntax SetMarkdown reads and Markdown writes. Nil
+    // means markdown.GFM.
+    Markdown *markdown.Options
+}
+```
 
 <a name="RichText"></a>
 ## type RichText
@@ -18713,6 +19289,33 @@ type Strings struct {
     OpenDocument       string // "Open…"
     CouldNotOpen       string // "Could not open the file"
     CouldNotSave       string // "Could not save the file"
+
+    // RichEditor: its format actions and their announcements, the
+    // link menu items and the link editor's fields and button.
+    RichBold             string // "Bold"
+    RichItalic           string // "Italic"
+    RichStrikethrough    string // "Strikethrough"
+    RichCode             string // "Code"
+    RichLink             string // "Link"
+    RichHeading1         string // "Heading 1"
+    RichHeading2         string // "Heading 2"
+    RichHeading3         string // "Heading 3"
+    RichParagraph        string // "Paragraph"
+    RichNumberedList     string // "Numbered list"
+    RichBulletedList     string // "Bulleted list"
+    RichChecklist        string // "Checklist"
+    RichQuote            string // "Quote"
+    RichCodeBlock        string // "Code block"
+    OpenLink             string // "Open Link"
+    EditLink             string // "Edit Link"
+    RemoveLink           string // "Remove Link"
+    LinkText             string // "Text"
+    LinkAddress          string // "Address"
+    ApplyLink            string // "Apply"
+    RichNotBold          string // "Not bold"
+    RichNotItalic        string // "Not italic"
+    RichNotStrikethrough string // "Not strikethrough"
+    RichNotCode          string // "Not code"
 }
 ```
 
@@ -21475,6 +22078,26 @@ func (f *TextField) Valid() bool
 ```
 
 Valid reports whether the field shows no error (a FieldWarning counts as valid). It reports what is shown and does not run Validate: Check does.
+
+<a name="TextFormat"></a>
+## type TextFormat
+
+TextFormat is a set of inline formats of a RichEditor's text.
+
+Experimental: new in 0.3; RichEditor's API may grow or change before it is declared stable.
+
+```go
+type TextFormat uint8
+```
+
+```go
+const (
+    FormatBold TextFormat = 1 << iota
+    FormatItalic
+    FormatStrikethrough
+    FormatCode
+)
+```
 
 <a name="TextInputClient"></a>
 ## type TextInputClient

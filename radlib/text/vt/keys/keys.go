@@ -8,6 +8,10 @@
 // KittyCodeForSym take X11 keysyms. Modes, passed by value, are the
 // terminal modes in force at the key press.
 //
+// The other direction, from the bytes a terminal sends to keys, is
+// [Decoder], for programs that read a terminal in raw mode (line
+// editors, TUIs). Its results use the same Key... constants and [Mods].
+//
 // # Status
 //
 // Experimental: contributed from RadTerm (internal/keys) with package vt.

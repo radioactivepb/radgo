@@ -16,7 +16,7 @@ import (
 // cursor.
 type HoverPoint struct {
 	Series *Series
-	Index  int // into the series, counting from 0 at the oldest
+	Index  int // into the series, counting from 0 at the oldest; it moves as old points go
 	X, Y   float64
 }
 
@@ -555,14 +555,14 @@ func (c *LineChart) update(x float64, keyboard, speak, again bool) {
 	}
 }
 
-// sameHover reports whether a and b hover the same values.
+// sameHover reports whether a and b hover the same points.
 func sameHover(a, b *Hover) bool {
 	if a == nil || b == nil || a.X != b.X || a.Keyboard != b.Keyboard || len(a.Points) != len(b.Points) {
 		return false
 	}
 	for i, p := range a.Points {
 		q := b.Points[i]
-		if p.Series != q.Series || p.X != q.X || p.Y != q.Y && !(math.IsNaN(p.Y) && math.IsNaN(q.Y)) {
+		if p.Series != q.Series || p.Index != q.Index || p.X != q.X || p.Y != q.Y && !(math.IsNaN(p.Y) && math.IsNaN(q.Y)) {
 			return false
 		}
 	}

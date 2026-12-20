@@ -60,7 +60,7 @@ $OptionalIds = @("W3","W10","WC1","WC2","WC3")
 $LastId = "WZ"
 
 $Titles = @{
-    W1 = "Short tests, both repos"
+    W1 = "Short tests, radlib and radui"
     W2 = "sys/trash and the Recycle Bin"
     W3 = "sys/trash on a USB stick (optional)"
     W4 = "folder picker and COM"
@@ -72,7 +72,7 @@ $Titles = @{
     W8 = "#121 dialog buttons and focus"
     W9 = "#85 32-bit window tests; #185 archives keep the exec bit"
     W10 = "32-bit compress tests (optional)"
-    WP1 = "32-bit (386) tests of the Windows-only packages, both repos"
+    WP1 = "32-bit (386) tests of the Windows-only packages, radlib and radui"
     WP2 = "window e2e test on Win32 (RADUI_E2E)"
     WP3 = "system fonts: sysfont scan and pdfcanvas with RADUI_REQUIRE_FONTS"
     WD1 = "bug-dive: full sys/fswatch and app/build tests (radlib)"

@@ -600,3 +600,63 @@ func TestRichEditorReviewS4(t *testing.T) {
 		t.Errorf("height %v after headings, %v before", g.Bounds().H, h0)
 	}
 }
+
+// TestRichEditorReviewS4b covers the second slice 4 review's findings.
+func TestRichEditorReviewS4b(t *testing.T) {
+	e, r := richEditorRoot(t, "<details>x</details>\n\nPress <kbd>K</kbd> [doc](myapp://doc/1)\n")
+	want := e.Markdown()
+	e.SelectAll()
+	e.Cut()
+	e.Paste()
+	if got := e.Markdown(); got != want {
+		t.Errorf("cut and paste in one editor: %q, want %q", got, want)
+	}
+	// HTML that sanitizing empties falls through to the picture.
+	got := false
+	e.OnPasteImage = func(string, []byte) (InlineImage, bool) { got = true; return InlineImage{Src: "p"}, true }
+	r.SetClipboardData(map[string][]byte{"text/html": []byte(`<img src="file:///C:/clip.png">`), "image/png": []byte("x")})
+	e.Paste()
+	if !got {
+		t.Errorf("sanitized-empty HTML did not fall through")
+	}
+	// An empty clipboard with PasteMarkdown deletes nothing.
+	e.SetMarkdown("word")
+	e.PasteMarkdown = true
+	r.SetClipboardData(map[string][]byte{window.MimeText: []byte("")})
+	e.SelectAll()
+	e.Paste()
+	if e.Text() != "word" {
+		t.Errorf("empty paste deleted: %q", e.Text())
+	}
+	// Splitting a numbered item: the tail does not restart the list.
+	e.SetMarkdown("3. foo bar\n4. baz")
+	i := strings.Index(e.Text(), " bar")
+	e.Select(i, i)
+	r.SetClipboardData(map[string][]byte{window.MimeText: []byte("x\n\ny"), mimeMarkdown: []byte("x\n\ny")})
+	e.Paste()
+	if got := e.Markdown(); got != "3. foox\n4. y bar\n5. baz\n" || strings.Count(got, "3.") != 1 {
+		t.Errorf("split numbered item: %q", got)
+	}
+	// Formats come off a selection holding a picture.
+	e.SetMarkdown("a")
+	e.Select(1, 1)
+	e.InsertImage("p", InlineImage{Src: "p"})
+	e.InsertText("b")
+	e.SelectAll()
+	e.ToggleFormat(FormatBold)
+	if e.Format() != FormatBold {
+		t.Errorf("Format with a picture: %v (%q)", e.Format(), e.Markdown())
+	}
+	e.ToggleFormat(FormatBold)
+	if got := e.Markdown(); strings.Contains(got, "**") {
+		t.Errorf("bold not cleared: %q", got)
+	}
+	// Tab over code lines indents them.
+	e.SetMarkdown("```\na\nb\n```")
+	e.SelectAll()
+	press(r, window.KeyTab, 0)
+	if got := e.Markdown(); got != "```\n\ta\n\tb\n```\n" {
+		t.Errorf("Tab over code lines: %q", got)
+	}
+	richCheck(t, e)
+}

@@ -261,6 +261,15 @@ func (e *RichEditor) changed(a, b int, s string) {
 		e.ins = nil
 	}
 	e.doc.changed(t, a, b, e.last[a:b], s, ins)
+	// A kept-source block whose text is all gone is no longer source.
+	if k := richParaOf(t, a); k < len(e.doc.paras) && e.doc.paras[k].Source {
+		f := e.doc.paras[k]
+		pa, pb := e.bounds(k)
+		alone := (k == 0 || !sameBand(e.doc.paras[k-1], f)) && (k+1 >= len(e.doc.paras) || !sameBand(f, e.doc.paras[k+1]))
+		if pa == pb && alone {
+			e.doc.paras[k] = ParagraphFormat{}
+		}
+	}
 	if p := e.post; p != nil {
 		e.post = nil
 		p(t, a, s)
@@ -675,11 +684,25 @@ func (e *RichEditor) Format() TextFormat {
 		}
 		return e.insFormat(a, a).f
 	}
+	// Pictures and raw HTML take no formats, so they do not count.
 	all, any := TextFormat(0xff), false
 	t := e.Text()
 	e.formatRanges(a, b, func(x, y int) {
-		all &= e.doc.formatAt(t, x, y)
-		any = true
+		pos := x
+		gap := func(to int) {
+			if strings.Trim(t[pos:to], "\n") != "" {
+				all, any = 0, true
+			}
+		}
+		for _, r := range e.doc.runsIn(x, y) {
+			gap(max(pos, r.start))
+			if r.img == nil && !r.raw {
+				all &= r.f
+				any = true
+			}
+			pos = max(pos, min(r.end, y))
+		}
+		gap(max(pos, y))
 	})
 	if !any {
 		return 0

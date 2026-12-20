@@ -3,6 +3,7 @@ package widget
 import (
 	"runtime"
 	"strconv"
+	"strings"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
@@ -289,7 +290,29 @@ func (e *RichEditor) tab(outdent bool) bool {
 		}
 	case banded(f) && !outdent:
 		_, b := e.Selection()
-		e.area.ed.replace(a, b, "\t", kindNone)
+		t := e.Text()
+		ka, kb := richParaOf(t, a), richParaOf(t, b)
+		if ka == kb {
+			e.area.ed.replace(a, b, "\t", kindNone)
+			break
+		}
+		// Lines selected in code are indented, keeping their formats.
+		saved := append([]ParagraphFormat(nil), e.doc.paras[ka:kb+1]...)
+		pa, _ := e.bounds(ka)
+		_, pb := e.bounds(kb)
+		lines := strings.Split(t[pa:pb], "\n")
+		for i, l := range lines {
+			if !banded(saved[i]) {
+				return true // a selection leaving the code is not indented
+			}
+			lines[i] = "\t" + l
+		}
+		e.userEdit(pa, pb, strings.Join(lines, "\n"), &richRun{}, func(t string, at int, s string) {
+			if strings.Count(s, "\n") == len(saved)-1 {
+				copy(e.doc.paras[ka:], saved)
+			}
+		})
+		e.area.ed.anchor, e.area.ed.caret = pa, pa+len(strings.Join(lines, "\n"))
 	default:
 		return false
 	}

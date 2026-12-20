@@ -150,7 +150,10 @@
 // and each directory given to Add holds a handle of its own. The watched
 // directory itself can be deleted, which is reported and ends the watch;
 // when it is renamed, its removal is reported with the next change inside
-// it.
+// it. Reading the identity of a new entry opens it for a moment, as
+// polling did, so a program that renames a directory just after creating
+// something below it may, rarely, find it in use and have to retry, as
+// it must with virus scanners and the search indexer.
 //
 // A directory on a file system that cannot notify (some network and
 // virtual drives) is polled every 500 ms instead. File permissions on

@@ -196,4 +196,72 @@ func TestRDCWHandles(t *testing.T) {
 	if n := open(); n != 0 {
 		t.Errorf("%d handles with nothing watched, want 0", n)
 	}
+
+	// Handles opened before a recursive root above them are taken over
+	// by its one handle, so the directories in between can be renamed.
+	if err := w.Add(filepath.Join(top, "a", "b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Add(top); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.AddRecursive(top); err != nil {
+		t.Fatal(err)
+	}
+	if n := open(); n != 1 {
+		t.Errorf("%d handles after AddRecursive over Add, want 1", n)
+	}
+	if err := os.Rename(filepath.Join(top, "a"), filepath.Join(top, "a2")); err != nil {
+		t.Errorf("rename inside a recursive root: %v", err)
+	}
+}
+
+// TestRDCWMovedQuietly: a directory renamed inside a recursive root is
+// reported as a rename, not as its old name and what was below it
+// removed, also when the rename is seen before its notification.
+func TestRDCWMovedQuietly(t *testing.T) {
+	root := t.TempDir()
+	a := filepath.Join(root, "a")
+	if err := os.MkdirAll(filepath.Join(a, "x", "y"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(root, "other")
+	os.Mkdir(other, 0o755)
+	w := newW(t, nil)
+	if err := w.AddRecursive(root); err != nil {
+		t.Fatal(err)
+	}
+	// A write first, then the renames at once: the rescan for the write
+	// may see them before their notifications.
+	os.WriteFile(filepath.Join(root, "f"), nil, 0o644)
+	mustRename(t, a, filepath.Join(root, "b"))
+	mustRename(t, filepath.Join(root, "b", "x"), filepath.Join(other, "x"))
+	for _, ev := range drain(t, w, settle(w)) {
+		if ev.Op.Has(Remove) && (ev.Name == a || below(ev.Name, a)) {
+			t.Errorf("a moved directory reported removed: %v", ev)
+		}
+	}
+	want := []string{root, filepath.Join(root, "b"), other, filepath.Join(other, "x"), filepath.Join(other, "x", "y")}
+	if got := watchedPaths(t, w); !slices.Equal(got, want) {
+		t.Errorf("watched:\n got %v\nwant %v", got, want)
+	}
+}
+
+// TestRDCWFileCase: a file given to Add in another case than on disk is
+// still reported, under the name it was given.
+func TestRDCWFileCase(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	given := filepath.Join(dir, "Settings.JSON")
+	w := newW(t, nil)
+	if err := w.Add(given); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"a":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, w, func(e Event) bool { return e.Name == given && e.Op.Has(Write) })
 }

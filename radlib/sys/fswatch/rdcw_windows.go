@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -33,16 +34,13 @@ type rdcw struct {
 	mu      sync.Mutex
 	closed  bool
 	nextKey uintptr
-	byKey   map[uintptr]*dirHandle   // completion key -> handle, until its last completion
-	byDir   map[handleKey]*dirHandle // open handles
-	rootOf  map[string]*dirHandle    // scanner root -> the handle serving it
-	polled  map[string]bool          // roots Windows cannot watch: polled
-	failed  map[handleKey]int        // directory -> failed reads in a row
-
-	// renamed holds the full names a batch reported renamed away
-	// (FILE_ACTION_RENAMED_OLD_NAME). Only the loop goroutine uses it,
-	// from the scanner's left hook.
-	renamed map[string]bool
+	byKey   map[uintptr]*dirHandle     // completion key -> handle, until its last completion
+	byDir   map[handleKey]*dirHandle   // open handles
+	rootOf  map[string]*dirHandle      // scanner root -> the handle serving it
+	polled  map[string]bool            // roots Windows cannot watch: polled
+	failed  map[handleKey]int          // directory -> failed reads in a row
+	index   map[string]map[string]bool // lower-case path -> roots in rootOf or polled
+	dirID   map[string]fileID          // directory root -> its identity when attached
 }
 
 type handleKey struct {
@@ -69,15 +67,19 @@ type dirHandle struct {
 }
 
 var (
-	kernel32                       = win32.NewDLL("kernel32.dll")
-	procCreateIoCompletionPort     = kernel32.Proc("CreateIoCompletionPort")
-	procGetQueuedCompletionStatus  = kernel32.Proc("GetQueuedCompletionStatus")
-	procPostQueuedCompletionStatus = kernel32.Proc("PostQueuedCompletionStatus")
-	procCancelIoEx                 = kernel32.Proc("CancelIoEx")
+	kernel32                         = win32.NewDLL("kernel32.dll")
+	procCreateIoCompletionPort       = kernel32.Proc("CreateIoCompletionPort")
+	procGetQueuedCompletionStatus    = kernel32.Proc("GetQueuedCompletionStatus")
+	procPostQueuedCompletionStatus   = kernel32.Proc("PostQueuedCompletionStatus")
+	procCancelIoEx                   = kernel32.Proc("CancelIoEx")
+	procOpenFileById                 = kernel32.Proc("OpenFileById")
+	procGetFileInformationByHandleEx = kernel32.Proc("GetFileInformationByHandleEx")
 )
 
 const (
-	fileListDirectory = 0x0001 // FILE_LIST_DIRECTORY
+	fileListDirectory     = 0x0001 // FILE_LIST_DIRECTORY
+	fileReadAttributes    = 0x0080 // FILE_READ_ATTRIBUTES
+	fileStandardInfoClass = 1      // FileStandardInfo
 
 	notifyFilter = syscall.FILE_NOTIFY_CHANGE_FILE_NAME | syscall.FILE_NOTIFY_CHANGE_DIR_NAME |
 		syscall.FILE_NOTIFY_CHANGE_ATTRIBUTES | syscall.FILE_NOTIFY_CHANGE_SIZE |
@@ -111,6 +113,8 @@ func newNative(w *Watcher) (backend, error) {
 		rootOf:  map[string]*dirHandle{},
 		polled:  map[string]bool{},
 		failed:  map[handleKey]int{},
+		index:   map[string]map[string]bool{},
+		dirID:   map[string]fileID{},
 	}
 	b.scanner.left = b.dirsLeft
 	w.wg.Add(1)
@@ -162,45 +166,129 @@ func (b *rdcw) add(path string) error {
 }
 
 // attach makes a handle serve the root path: the recursive handle of a
-// root above it, or a handle of its own (on its parent, for a file).
+// root above it, or a handle of its own (on its parent, for a file). A
+// recursive root takes over the roots below it from the handles they had,
+// so that no handle stays open below it: that would stop the user
+// renaming the directories in between.
 func (b *rdcw) attach(path string, dir, recursive bool) error {
+	id := fileID{}
+	if dir {
+		id = b.idFor(path)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return ErrClosed
 	}
-	if b.rootOf[path] != nil || b.polled[path] {
+	if b.polled[path] {
 		return nil
 	}
-	// A recursive handle above serves everything below it, files given
-	// to Add included: another handle below it would stop the user
-	// renaming the directories in between.
+	if dir && id.valid() {
+		b.dirID[path] = id
+	}
 	if h := b.covering(path); h != nil {
-		h.roots[path] = true
-		b.rootOf[path] = h
+		b.setRootLocked(path, h)
 		return nil
 	}
 	hk := handleKey{dir: path, recursive: recursive}
 	if !dir {
 		hk = handleKey{dir: filepath.Dir(path)}
 	}
-	if h := b.byDir[hk]; h != nil {
-		h.roots[path] = true
-		b.rootOf[path] = h
+	if !recursive && b.rootOf[path] != nil {
 		return nil
 	}
-	h, err := b.open(hk)
-	if err != nil {
-		if unwatchable(err) {
-			b.polled[path] = true
-			b.wakeLocked() // start the poll timer
-			return nil
+	h := b.byDir[hk]
+	if h == nil {
+		var err error
+		if h, err = b.open(hk); err != nil {
+			if unwatchable(err) {
+				b.setPolledLocked(path)
+				return nil
+			}
+			return &os.PathError{Op: "fswatch watch", Path: hk.dir, Err: err}
 		}
-		return &os.PathError{Op: "fswatch watch", Path: hk.dir, Err: err}
 	}
-	h.roots[path] = true
-	b.rootOf[path] = h
+	b.setRootLocked(path, h)
+	if recursive {
+		for r, old := range b.rootOf {
+			if old != h && below(r, path) {
+				b.setRootLocked(r, h)
+			}
+		}
+	}
 	return nil
+}
+
+// idFor returns the identity of a directory root from its parent's
+// listing, or reads it.
+func (b *rdcw) idFor(path string) fileID {
+	b.scanner.mu.Lock()
+	if r := b.scanner.roots[filepath.Dir(path)]; r != nil && r.dir {
+		if e, ok := r.snap[filepath.Base(path)]; ok && e.id.valid() {
+			b.scanner.mu.Unlock()
+			return e.id
+		}
+	}
+	b.scanner.mu.Unlock()
+	return idOf(path, nil)
+}
+
+// setRootLocked makes h serve root r, closing the handle r leaves if it
+// serves nothing else. b.mu is held.
+func (b *rdcw) setRootLocked(r string, h *dirHandle) {
+	if old := b.rootOf[r]; old != nil && old != h {
+		delete(old.roots, r)
+		if len(old.roots) == 0 {
+			b.closeLocked(old)
+		}
+	}
+	delete(b.polled, r)
+	h.roots[r] = true
+	b.rootOf[r] = h
+	b.indexLocked(r, true)
+}
+
+// setPolledLocked polls root r instead of watching it. b.mu is held.
+func (b *rdcw) setPolledLocked(r string) {
+	if old := b.rootOf[r]; old != nil {
+		delete(b.rootOf, r)
+		delete(old.roots, r)
+		if len(old.roots) == 0 {
+			b.closeLocked(old)
+		}
+	}
+	b.polled[r] = true
+	b.indexLocked(r, true)
+	b.wakeLocked() // start the poll timer
+}
+
+// indexLocked adds r to the case-insensitive index of roots, or takes it
+// out. b.mu is held.
+func (b *rdcw) indexLocked(r string, add bool) {
+	k := strings.ToLower(r)
+	if add {
+		if b.index[k] == nil {
+			b.index[k] = map[string]bool{}
+		}
+		b.index[k][r] = true
+		return
+	}
+	delete(b.index[k], r)
+	if len(b.index[k]) == 0 {
+		delete(b.index, k)
+	}
+}
+
+// rootsLocked returns the scanner's roots whose path is p without regard
+// to case. b.mu is held.
+func (b *rdcw) rootsLocked(p string) []string {
+	var out []string
+	for r := range b.index[strings.ToLower(p)] {
+		if b.isRoot(r) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // covering returns the open recursive handle on a directory above path
@@ -284,12 +372,18 @@ func (b *rdcw) closeLocked(h *dirHandle) {
 }
 
 // detach stops serving the given roots and closes the handles left
-// serving none.
-func (b *rdcw) detach(roots ...string) {
+// serving none. With onlyGone, a root the scanner has again (added back
+// meanwhile) is kept.
+func (b *rdcw) detach(onlyGone bool, roots ...string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, r := range roots {
+		if onlyGone && b.isRoot(r) {
+			continue
+		}
+		b.indexLocked(r, false)
 		delete(b.polled, r)
+		delete(b.dirID, r)
 		h := b.rootOf[r]
 		if h == nil {
 			continue
@@ -306,21 +400,21 @@ func (b *rdcw) remove(path string) error {
 	if err := b.scanner.remove(path); err != nil {
 		return err
 	}
-	b.detach(path)
+	b.detach(false, path)
 	return nil
 }
 
-func (b *rdcw) removeUnder(path string) { b.detach(b.dropUnder(path)...) }
+func (b *rdcw) removeUnder(path string) { b.detach(false, b.dropUnder(path)...) }
 
-// prune detaches the roots the scanner no longer has (gone from disk).
+// prune detaches the roots the scanner no longer has (gone from disk, or
+// dropped).
 func (b *rdcw) prune() {
 	b.mu.Lock()
 	var watched []string
-	for r := range b.rootOf {
-		watched = append(watched, r)
-	}
-	for r := range b.polled {
-		watched = append(watched, r)
+	for _, rs := range b.index {
+		for r := range rs {
+			watched = append(watched, r)
+		}
 	}
 	b.mu.Unlock()
 	b.scanner.mu.Lock()
@@ -332,15 +426,15 @@ func (b *rdcw) prune() {
 	}
 	b.scanner.mu.Unlock()
 	if len(gone) > 0 {
-		b.detach(gone...)
+		b.detach(true, gone...)
 	}
 }
 
 // dirsLeft follows directories that left the listing of a root. One below
-// a recursive root that a batch reported renamed away was moved: the
-// roots below it end without a word, and its new name, when it has one in
-// the tree, is a Create that adds it afresh (as on kqueue). Otherwise it
-// was deleted, moved out of the tree or replaced: its roots are rescanned,
+// a recursive root that still exists somewhere (its file ID opens) was
+// moved: the roots below it end without a word, and its new name, when it
+// has one in the tree, is a Create that adds it afresh (as on kqueue).
+// Otherwise it was deleted, or cannot be found: its roots are rescanned,
 // parents first, which reports them removed (with what was in them) when
 // they are gone.
 func (b *rdcw) dirsLeft(dirs []string) {
@@ -348,8 +442,8 @@ func (b *rdcw) dirsLeft(dirs []string) {
 		if !b.w.belowRecursive(d) {
 			continue
 		}
-		if b.renamed[d] {
-			b.detach(b.dropTree(d)...)
+		if b.moved(d) {
+			b.detach(false, b.dropTree(d)...)
 			continue
 		}
 		var tree []string
@@ -362,6 +456,58 @@ func (b *rdcw) dirsLeft(dirs []string) {
 			b.scanner.rescan(p)
 		}
 	}
+}
+
+// moved reports whether the directory that was the root d still exists,
+// under another name: OpenFileById finds it on the volume of the handle
+// that served it, and it is not being deleted.
+func (b *rdcw) moved(d string) bool {
+	b.mu.Lock()
+	id, h := b.dirID[d], b.rootOf[d]
+	var hint syscall.Handle
+	if h != nil && !h.closing {
+		hint = h.h
+	}
+	if hint == 0 || !id.valid() {
+		b.mu.Unlock()
+		return false
+	}
+	// The hint is used under b.mu, so that the handle cannot be closed
+	// meanwhile.
+	defer b.mu.Unlock()
+	desc := fileIDDescriptor{size: uint32(unsafe.Sizeof(fileIDDescriptor{})), id: int64(id.idx)}
+	r, _, _ := procOpenFileById.Call(uintptr(hint), uintptr(unsafe.Pointer(&desc)), fileReadAttributes,
+		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, 0,
+		syscall.FILE_FLAG_BACKUP_SEMANTICS)
+	if syscall.Handle(r) == syscall.InvalidHandle || r == 0 {
+		return false
+	}
+	fh := syscall.Handle(r)
+	defer syscall.CloseHandle(fh)
+	var info fileStandardInfo
+	if ok, _, _ := procGetFileInformationByHandleEx.Call(uintptr(fh), fileStandardInfoClass,
+		uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info)); ok == 0 {
+		return false
+	}
+	return info.deletePending == 0
+}
+
+// fileIDDescriptor is FILE_ID_DESCRIPTOR with Type FileIdType: a 64-bit
+// file ID in a 16-byte union.
+type fileIDDescriptor struct {
+	size uint32
+	typ  uint32
+	id   int64
+	_    [8]byte
+}
+
+// fileStandardInfo is FILE_STANDARD_INFO.
+type fileStandardInfo struct {
+	allocationSize int64
+	endOfFile      int64
+	numberOfLinks  uint32
+	deletePending  byte
+	directory      byte
 }
 
 func (b *rdcw) close() error {
@@ -453,57 +599,57 @@ func (b *rdcw) complete(key uintptr, n uint32, ioErr error) *batch {
 		return nil
 	}
 	bt := &batch{h: h, roots: map[string]bool{}}
-	switch {
-	case ioErr == nil && n > 0:
+	if ioErr == nil && n > 0 {
 		delete(b.failed, h.hk)
 		recs, _ := parseNotify(unsafe.Slice((*byte)(unsafe.Pointer(&h.buf[0])), notifyBufSize)[:min(n, notifyBufSize)])
-		b.renamed = map[string]bool{}
 		for _, rec := range recs {
 			full := filepath.Join(h.hk.dir, syscall.UTF16ToString(rec.name))
-			switch rec.action {
-			case fileActionRenamedOldName:
-				b.renamed[full] = true
-			case fileActionModified:
+			if rec.action == fileActionModified {
 				bt.modified = append(bt.modified, full)
 			}
-			roots, all := route(h.hk.dir, h.hk.recursive, full, b.isRoot)
+			roots, all := route(h.hk.dir, h.hk.recursive, full, b.rootsLocked)
 			bt.all = bt.all || all
 			for _, r := range roots {
 				bt.roots[r] = true
 			}
 		}
-	case ioErr == nil, errors.Is(ioErr, errorNotifyEnumDir):
-		// Zero bytes: more changed than the buffer holds. Rescan all.
+	} else if ioErr == nil || errors.Is(ioErr, errorNotifyEnumDir) {
+		// Zero bytes: more changed than the buffer holds.
 		bt.all = true
-	default:
-		// The directory was deleted (ERROR_ACCESS_DENIED), or the read
-		// failed. Close the handle first, so a pending delete of the
-		// directory can finish, rescan, and open it again for the roots
-		// that are still there.
-		b.failed[h.hk]++
-		bt.all = true
-		roots := make([]string, 0, len(h.roots))
-		for r := range h.roots {
-			roots = append(roots, r)
-		}
-		failed := b.failed[h.hk]
-		b.closeLocked(h)
-		for _, r := range roots {
-			bt.roots[r] = true
-			if failed >= readFailLimit {
-				b.polled[r] = true
-			}
-		}
-		bt.h = nil
-		return bt
+	} else {
+		return b.failLocked(h, bt)
 	}
 	if err := b.read(h); err != nil {
-		for r := range h.roots {
-			b.polled[r] = true
-		}
-		b.closeLocked(h)
-		bt.all = true
+		return b.failLocked(h, bt)
 	}
+	return bt
+}
+
+// failLocked handles a read that failed, or could not be queued again:
+// the directory was deleted (ERROR_ACCESS_DENIED), is being deleted, or
+// the file system gave up. The handle is closed first, so that a pending
+// delete of the directory can finish; then every root it served is
+// rescanned, and process opens a handle again for the roots still there.
+// After readFailLimit failures in a row on one directory its roots are
+// polled instead. b.mu is held.
+func (b *rdcw) failLocked(h *dirHandle, bt *batch) *batch {
+	b.failed[h.hk]++
+	failed := b.failed[h.hk]
+	roots := make([]string, 0, len(h.roots))
+	for r := range h.roots {
+		roots = append(roots, r)
+	}
+	b.closeLocked(h)
+	for _, r := range roots {
+		bt.roots[r] = true
+		if failed >= readFailLimit {
+			b.setPolledLocked(r)
+		}
+	}
+	if failed >= readFailLimit {
+		delete(b.failed, h.hk)
+	}
+	bt.h, bt.all = nil, true
 	return bt
 }
 
@@ -544,12 +690,19 @@ func (b *rdcw) process(bt *batch) {
 	// FILE_ACTION_MODIFIED for a file the rescan reported nothing for is
 	// still a Write.
 	for _, p := range bt.modified {
-		if !seen[p] && b.isFile(p) {
-			seen[p] = true
-			b.w.emit(Event{Name: p, Op: Write})
+		b.mu.Lock()
+		names := b.rootsLocked(p)
+		b.mu.Unlock()
+		if len(names) == 0 {
+			names = []string{p}
+		}
+		for _, name := range names {
+			if !seen[name] && b.isFile(name) {
+				seen[name] = true
+				b.w.emit(Event{Name: name, Op: Write})
+			}
 		}
 	}
-	b.renamed = nil
 	b.prune()
 	// Roots whose handle failed: open one again (or poll them).
 	if bt.h == nil {
@@ -558,9 +711,9 @@ func (b *rdcw) process(bt *batch) {
 			rt := b.scanner.roots[r]
 			b.scanner.mu.Unlock()
 			if rt != nil {
-				if err := b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)); err != nil {
+				if err := b.attach(r, rt.dir, rt.dir && b.isRecursiveRoot(r)); err != nil && !errors.Is(err, ErrClosed) {
 					b.mu.Lock()
-					b.polled[r] = true
+					b.setPolledLocked(r)
 					b.mu.Unlock()
 				}
 			}
@@ -571,10 +724,15 @@ func (b *rdcw) process(bt *batch) {
 // isFile reports whether p is a file in the scanner's latest listing: a
 // watched file, or a file entry of a watched directory.
 func (b *rdcw) isFile(p string) bool {
+	b.mu.Lock()
+	roots := b.rootsLocked(p)
+	b.mu.Unlock()
 	b.scanner.mu.Lock()
 	defer b.scanner.mu.Unlock()
-	if r := b.scanner.roots[p]; r != nil {
-		return !r.dir
+	for _, rp := range roots {
+		if r := b.scanner.roots[rp]; r != nil {
+			return !r.dir
+		}
 	}
 	if r := b.scanner.roots[filepath.Dir(p)]; r != nil && r.dir {
 		e, ok := r.snap[filepath.Base(p)]
@@ -631,5 +789,24 @@ func (b *rdcw) shutdown() {
 		}
 		b.mu.Unlock()
 	}
+	// A read that has not completed by now (a stuck network redirector)
+	// may still be written to by Windows: its handle is kept for the
+	// life of the process rather than handed back to the garbage
+	// collector.
+	b.mu.Lock()
+	for _, h := range b.byKey {
+		if h.pending {
+			leakedMu.Lock()
+			leaked = append(leaked, h)
+			leakedMu.Unlock()
+		}
+	}
+	b.mu.Unlock()
 	syscall.CloseHandle(b.port)
 }
+
+// leaked keeps the buffers of reads that never completed.
+var (
+	leakedMu sync.Mutex
+	leaked   []*dirHandle
+)

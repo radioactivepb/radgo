@@ -266,16 +266,25 @@ func checkAddress(a *mail.Address) (address, error) {
 	if at <= 0 || at == len(s)-1 || !utf8.ValidString(s) {
 		return address{}, fmt.Errorf("%w: %q", ErrInvalidAddress, s)
 	}
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; c <= ' ' || c == 0x7f || c == '"' || c == '\\' {
-			// Spaces, quotes and backslashes could be quoted in the
-			// local part, but no real mailbox has them, and a caller
-			// who passes an already quoted address would get another
-			// mailbox.
-			return address{}, fmt.Errorf("%w: space, quote, backslash or control character in %q", ErrInvalidAddress, s)
+	local, domain := s[:at], s[at+1:]
+	if len(local) > 64 || len(s) > 254 {
+		// RFC 5321 section 4.5.3.1.
+		return address{}, fmt.Errorf("%w: %q is too long", ErrInvalidAddress, s)
+	}
+	for i := 0; i < len(local); i++ {
+		// Only dot-atom characters (and UTF-8): a local part that needs
+		// quoting for any other reason is almost always a mistake, such
+		// as a joined list "a@b.example,c@d.example" or an address
+		// already quoted, and would reach another mailbox.
+		if c := local[i]; c < utf8.RuneSelf && c != '.' && !atext(c) {
+			return address{}, fmt.Errorf("%w: %q in the local part of %q", ErrInvalidAddress, c, s)
 		}
 	}
-	local, domain := s[:at], s[at+1:]
+	for i := 0; i < len(domain); i++ {
+		if c := domain[i]; c <= ' ' || c == 0x7f {
+			return address{}, fmt.Errorf("%w: control character or space in %q", ErrInvalidAddress, s)
+		}
+	}
 	if !isASCII(domain) {
 		d, err := idna.Lookup.ToASCII(domain)
 		if err != nil {
@@ -297,6 +306,12 @@ func checkAddress(a *mail.Address) (address, error) {
 		utf8:   !isASCII(local),
 		domain: domain,
 	}, nil
+}
+
+// atext reports whether c is an RFC 5322 atext character.
+func atext(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+		strings.IndexByte("!#$%&'*+-/=?^_`{|}~", c) >= 0
 }
 
 // quotable reports whether an ASCII display name can be written as a

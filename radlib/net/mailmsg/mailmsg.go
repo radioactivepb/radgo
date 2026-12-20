@@ -23,9 +23,12 @@ import (
 // these with the details.
 var (
 	// ErrInvalidAddress is returned for an address that does not parse,
-	// has a space or control character, or has a domain that IDNA
-	// refuses, and for a display name with a control character or
-	// invalid UTF-8.
+	// has a domain that IDNA refuses, is longer than RFC 5321 allows (64
+	// bytes for the local part, 254 in all), or has a local part with
+	// characters other than letters, digits, non-ASCII UTF-8 and
+	// !#$%&'*+-/=?^_`{|}~. (so no space, quote, comma or "@": give
+	// addresses unquoted, one per mail.Address), and for a display name
+	// with a control character or invalid UTF-8.
 	ErrInvalidAddress = errors.New("mailmsg: invalid address")
 	// ErrInvalidHeader is returned for a header field name or value that
 	// cannot be written safely: a control character (CR and LF included,
@@ -170,8 +173,8 @@ func GenerateID(domain string) (string, error) {
 
 // checked holds a Message's checked addresses.
 type checked struct {
-	from, sender    address
-	hasSender       bool
+	from            address
+	sender          []address // none or one
 	replyTo, to, cc []address
 	bcc             []address
 }
@@ -198,10 +201,11 @@ func (m *Message) check() (*checked, error) {
 		return nil, err
 	}
 	if m.Sender != nil {
-		if c.sender, err = checkAddress(m.Sender); err != nil {
+		a, err := checkAddress(m.Sender)
+		if err != nil {
 			return nil, err
 		}
-		c.hasSender = true
+		c.sender = []address{a}
 	}
 	if c.replyTo, err = checkList(m.ReplyTo); err != nil {
 		return nil, err
@@ -232,8 +236,8 @@ func (m *Message) Envelope() (from string, to []string, err error) {
 		return "", nil, err
 	}
 	from = c.from.spec
-	if c.hasSender {
-		from = c.sender.spec
+	if len(c.sender) > 0 {
+		from = c.sender[0].spec
 	}
 	seen := map[string]bool{}
 	for _, list := range [][]address{c.to, c.cc, c.bcc} {
@@ -332,21 +336,20 @@ func (m *Message) header(c *checked) (string, error) {
 		date = time.Now()
 	}
 	b.WriteString("Date: " + date.Format(time.RFC1123Z) + "\r\n")
-	add := func(name string, list []address) {
-		if len(list) == 0 {
-			return
+	for _, l := range []struct {
+		name string
+		list []address
+	}{{"From", []address{c.from}}, {"Sender", c.sender}, {"Reply-To", c.replyTo}, {"To", c.to}, {"Cc", c.cc}} {
+		if len(l.list) == 0 {
+			continue
 		}
-		f := newField(name)
-		f.addresses(list)
+		f := newField(l.name)
+		f.addresses(l.list)
+		if f.tooBig {
+			return "", fmt.Errorf("%w: %s: line over %d characters", ErrInvalidHeader, l.name, maxLine)
+		}
 		b.WriteString(f.String())
 	}
-	add("From", []address{c.from})
-	if c.hasSender {
-		add("Sender", []address{c.sender})
-	}
-	add("Reply-To", c.replyTo)
-	add("To", c.to)
-	add("Cc", c.cc)
 	id := m.MessageID
 	if id == "" {
 		var err error

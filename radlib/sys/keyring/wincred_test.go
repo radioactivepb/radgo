@@ -101,6 +101,8 @@ func TestMatchCred(t *testing.T) {
 		// The filter "myapp:*" also returns service "myapp:x".
 		{"myapp:x:ada", "ada", "myapp", "", true, false, "", false},
 		{"myapp:x:ada", "ada", "myapp:x", "", true, false, "myapp:x", true},
+		// Case does not matter, as in the Credential Manager.
+		{"MyApp:Ada", "Ada", "myapp", "ada", true, true, "MyApp", true},
 		// Not our layout.
 		{"myapp", "ada", "myapp", "", true, false, "", false},
 	} {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -144,8 +145,8 @@ func (wincred) secret(service, account string) ([]byte, error) {
 	defer procCredFree.Call(uintptr(unsafe.Pointer(p)))
 	// The target alone is ambiguous ("a:b:c" is service "a:b", user "c"
 	// or service "a", user "b:c"); the user name settles it, as Search
-	// does.
-	if utf16Ptr(p.UserName) != account {
+	// does, and without regard to case, as the target is matched.
+	if !strings.EqualFold(utf16Ptr(p.UserName), account) {
 		return nil, ErrNotFound
 	}
 	if p.CredentialBlobSize == 0 || p.CredentialBlob == nil {

@@ -102,6 +102,9 @@ func (e *regError) Unwrap() error { return e.err }
 
 // regExists reports a value of any type under HKCU (nil when present).
 func regExists(key, value string) error {
+	if err := procRegGetValue.Find(); err != nil {
+		return err
+	}
 	kp, err := syscall.UTF16PtrFromString(key)
 	if err != nil {
 		return err
@@ -110,11 +113,8 @@ func regExists(key, value string) error {
 	if err != nil {
 		return err
 	}
-	r, _, err := procRegGetValue.Call(uintptr(win32.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(kp)),
+	r, _, _ := procRegGetValue.Call(uintptr(win32.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(kp)),
 		uintptr(unsafe.Pointer(vp)), rrfRTAny, 0, 0, 0)
-	if err != nil && errors.Is(err, win32.ErrProcNotFound) {
-		return err
-	}
 	if r != 0 {
 		return syscall.Errno(r)
 	}
@@ -124,6 +124,9 @@ func regExists(key, value string) error {
 // regBinary reads a REG_BINARY value under HKCU, up to 1 KB (the
 // StartupApproved values are 12 bytes).
 func regBinary(key, value string) ([]byte, error) {
+	if err := procRegGetValue.Find(); err != nil {
+		return nil, err
+	}
 	kp, err := syscall.UTF16PtrFromString(key)
 	if err != nil {
 		return nil, err
@@ -135,12 +138,9 @@ func regBinary(key, value string) ([]byte, error) {
 	buf := make([]byte, 64)
 	for {
 		n := uint32(len(buf))
-		r, _, err := procRegGetValue.Call(uintptr(win32.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(kp)),
+		r, _, _ := procRegGetValue.Call(uintptr(win32.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(kp)),
 			uintptr(unsafe.Pointer(vp)), rrfRTRegBinary, 0,
 			uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
-		if err != nil && errors.Is(err, win32.ErrProcNotFound) {
-			return nil, err
-		}
 		switch {
 		case r == 0:
 			return buf[:n], nil

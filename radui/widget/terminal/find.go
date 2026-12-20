@@ -3,10 +3,15 @@ package terminal
 import (
 	"regexp"
 	"sort"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
 )
+
+// markDelay is how often the highlighted matches are worked out again
+// while the text changes.
+const markDelay = 300 * time.Millisecond
 
 // maxMarks bounds the find matches highlighted at once.
 const maxMarks = 10000
@@ -38,6 +43,8 @@ func (s markSpan) covers(ln int64, col int) bool {
 // findMarks are the highlighted matches, in order, worked out for the
 // text version ver.
 type findMarks struct {
+	at    time.Time // when the spans were worked out
+	later bool      // a look again is scheduled
 	re    *regexp.Regexp
 	cur   [2]int
 	ver   uint64
@@ -115,9 +122,13 @@ func (c *core) textMap() *textMap {
 		end--
 	}
 	m.text = m.text[:end]
-	for i := range m.rows {
-		m.rows[i] = min(m.rows[i], end)
+	// Rows past the text (blank rows at the end) are not mapped: an
+	// offset at the end of the text is on the last row that has text.
+	k := 0
+	for k+1 < len(m.rows) && m.rows[k+1] < end {
+		k++
 	}
+	m.rows = m.rows[:k+1]
 	return m
 }
 
@@ -181,7 +192,19 @@ func (c *core) updateMarks() {
 	if fm.re == nil || (fm.ok && fm.ver == c.ver) {
 		return
 	}
-	fm.ok, fm.ver = true, c.ver
+	// While output streams in, look again at most every markDelay: the
+	// spans are on stable lines, so the old ones stay on their text.
+	if fm.ok && time.Since(fm.at) < markDelay {
+		if r := c.base.Root(); r != nil && !fm.later {
+			fm.later = true
+			r.After(markDelay, func() {
+				fm.later = false
+				c.base.Invalidate()
+			})
+		}
+		return
+	}
+	fm.ok, fm.ver, fm.at = true, c.ver, time.Now()
 	fm.spans = fm.spans[:0]
 	m := c.textMap()
 	for _, loc := range fm.re.FindAllIndex(m.text, maxMarks) {
@@ -253,7 +276,7 @@ func (f *finder) Show(s, e int) {
 }
 
 func (f *finder) Mark(re *regexp.Regexp, cur [2]int) {
-	f.c.findMark = findMarks{re: re, cur: cur, spans: f.c.findMark.spans[:0]}
+	f.c.findMark = findMarks{re: re, cur: cur, spans: f.c.findMark.spans[:0], later: f.c.findMark.later}
 	f.c.base.Invalidate()
 }
 

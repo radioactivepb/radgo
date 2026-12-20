@@ -304,7 +304,7 @@ func (c *core) syncBar() {
 		// the user scrolling to the end follows again.
 		off := math.Min(float64(c.top.Line-first)*c.ch+c.frac, c.bar.Max())
 		c.bar.SetOffset(off)
-		c.top = vt.Pos{Line: first + int64(off/c.ch)}
+		c.top = vt.Pos{Line: first + int64(math.Floor(off/c.ch+1e-6))}
 		c.frac = off - float64(c.top.Line-first)*c.ch
 		return
 	}
@@ -324,9 +324,9 @@ func (c *core) userScrolled() {
 		return
 	}
 	c.setFollow(false)
-	i := math.Floor(off / c.ch)
+	i := math.Floor(off/c.ch + 1e-6)
 	c.top = vt.Pos{Line: c.scr.FirstLine() + int64(i)}
-	c.frac = off - i*c.ch
+	c.frac = max(0, off-i*c.ch)
 	c.base.Invalidate()
 }
 
@@ -367,7 +367,21 @@ func (c *core) reveal(ln int64) {
 
 // scrollLines scrolls by n lines (negative: back into the history).
 func (c *core) scrollLines(n int) {
-	c.bar.SetOffset(c.bar.Offset() + float64(n)*c.ch)
+	off := c.bar.Offset() + float64(n)*c.ch
+	if n > 0 && off >= c.bar.Max()-0.5 {
+		c.setFollow(true) // at the end, even when the offset cannot move
+		return
+	}
+	c.bar.SetOffset(off)
+}
+
+// wheel scrolls for a wheel or touchpad event; scrolling down at the end
+// follows again.
+func (c *core) wheel(e *widget.PointerEvent) bool {
+	if e.Scroll.Y > 0 && c.bar.Offset() >= c.bar.Max()-0.5 {
+		c.setFollow(true)
+	}
+	return c.bar.Event(e)
 }
 
 // write feeds p to the screen at once.

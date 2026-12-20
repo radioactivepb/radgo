@@ -17,7 +17,9 @@ func (c *core) access(ac *widget.AccessContext, editable bool) {
 	} else {
 		n.States |= a11y.ReadOnly
 	}
-	text := c.accessRows()
+	// An editable terminal keeps its empty rows, so the caret can sit on
+	// one.
+	text := c.accessRows(!editable)
 	t := &a11y.Text{Value: text}
 	if editable {
 		// The caret at the cursor: its row's start plus the bytes before
@@ -34,9 +36,14 @@ func (c *core) access(ac *widget.AccessContext, editable bool) {
 				}
 				off = j + 1
 			}
-			var b []byte
-			b = c.rowText(b, c.scr.AbsLine(ln)[:min(cx, len(c.scr.AbsLine(ln)))], true)
-			t.Caret = min(off+len(b), len(text))
+			l := c.scr.AbsLine(ln)
+			b := c.rowText(nil, l[:min(cx, len(l))], true)
+			end := indexByteFrom(text, '\n', off)
+			if end < 0 {
+				end = len(text)
+			}
+			// Past the row's trailing blanks, the caret is at its end.
+			t.Caret = min(off+len(b), end)
 		}
 	}
 	t.SelStart, t.SelEnd = t.Caret, t.Caret

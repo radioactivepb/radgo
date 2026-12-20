@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -243,5 +244,32 @@ func TestOutputFind(t *testing.T) {
 	h.Frame()
 	if len(o.c.findMark.spans) != 0 {
 		t.Fatal("marks left after Close")
+	}
+}
+
+// TestOutputReviewCases covers S3 review findings: a match at the end
+// of the text marks only itself, and Down at the end of a short Output
+// that stopped following follows again.
+func TestOutputReviewCases(t *testing.T) {
+	o, h := newOutputH(t, nil, 400, 200)
+	o.WriteString("foo\n")
+	fd := &finder{c: o.c, w: o}
+	re := regexp.MustCompile("foo")
+	fd.Mark(re, [2]int{0, 3})
+	h.Frame()
+	sp := o.c.findMark.spans
+	if len(sp) != 1 || sp[0].b.Line != sp[0].a.Line || sp[0].b.Col != 3 {
+		t.Fatalf("spans %+v", sp)
+	}
+	fd.Show(0, 3)
+	if o.SelectedText() != "foo" {
+		t.Fatalf("Show selected %q", o.SelectedText())
+	}
+	o.Focus()
+	h.Press(window.KeyHome, 0)
+	o.SetFollowing(false)
+	h.Press(window.KeyDown, 0)
+	if !o.Following() {
+		t.Fatal("Down at the end did not follow")
 	}
 }

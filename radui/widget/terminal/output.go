@@ -89,8 +89,9 @@ func (o *Output) WriteString(s string) (int, error) {
 // without bound. Never write to it on the UI goroutine: it would wait on
 // itself. Close ends the writer; Write then returns ErrClosed, and a
 // Write blocked on the queue returns at once. Output from writers is
-// shown only while the Output is in a window: if the window closes,
-// Close the writers so that blocked writes return.
+// taken only while the Output is in a window: while it is not (removed
+// from the tree, or its window closed), writes block once the queue is
+// full, until it is shown again or the writer is closed.
 func (o *Output) Writer() io.WriteCloser { return &outWriter{o: o} }
 
 // outWriter is a writer of an Output.
@@ -226,7 +227,7 @@ func (o *Output) Event(e widget.Event) bool {
 			return true
 		}
 		if e.Kind == widget.PointerScroll {
-			return o.c.bar.Event(e)
+			return o.c.wheel(e)
 		}
 	case *widget.KeyEvent:
 		if !e.Pressed {
@@ -276,8 +277,9 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 // rows, one line per row.
 func (o *Output) Access(ac *widget.AccessContext) { o.c.access(ac, false) }
 
-// accessRows is the text of the visible rows, one line per row.
-func (c *core) accessRows() string {
+// accessRows is the text of the visible rows, one line per row, with
+// trailing blanks dropped; trim also drops empty rows at the end.
+func (c *core) accessRows(trim bool) string {
 	var b strings.Builder
 	first := c.firstShown()
 	var row []byte
@@ -287,6 +289,9 @@ func (c *core) accessRows() string {
 		}
 		row = c.rowText(row[:0], c.scr.AbsLine(first+int64(i)), false)
 		b.Write(row)
+	}
+	if !trim {
+		return b.String()
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

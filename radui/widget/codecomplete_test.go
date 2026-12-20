@@ -372,10 +372,40 @@ func TestCodeEditorCompletionAsyncReplaced(t *testing.T) {
 		t.Errorf("range kept across a replace: start %d end %d", s, c.comp.ends[0])
 	}
 	press(r, window.KeyEscape, 0)
+
+	// A paste over the word ending at the ask, and SetText with the ask
+	// at the end of the text, drop the answer too.
+	for _, edit := range []func(){
+		func() { c.Replace(4, 7, "qux") },
+		func() { c.SetText("hello world"); c.caret.Set(11); c.anchor.Set(11) },
+	} {
+		c.SetText("foo bar")
+		c.caret.Set(7)
+		c.anchor.Set(7)
+		c.Complete()
+		edit()
+		c.ShowCompletions(7, []CompletionItem{{Label: "barn", HasRange: true, Start: 4, End: 7}})
+		if c.comp != nil {
+			t.Errorf("answer shown after the word was replaced: %q", c.Text())
+			c.CloseCompletions()
+		}
+	}
+
+	// Replacing the start of the range keeps the range's start.
+	c.SetText("foo bar")
+	c.caret.Set(3)
+	c.anchor.Set(3)
+	c.Complete()
+	c.Replace(0, 2, "fa") // "fao bar"
+	c.ShowCompletions(3, []CompletionItem{{Label: "fao", HasRange: true, Start: 0, End: 3}})
+	if c.comp == nil || c.comp.starts[0] != 0 || c.comp.ends[0] != 3 {
+		t.Fatalf("range after replacing its start: %v", c.comp)
+	}
+	press(r, window.KeyEscape, 0)
 }
 
-// A second answer for the same offset (an incomplete list asked again)
-// is in the current text and is not moved again.
+// A list asked again (an incomplete list) through Complete is in the
+// text of the new ask and is not moved through the edits before it.
 func TestCodeEditorCompletionAsyncRequery(t *testing.T) {
 	c, r, _ := newTestCode(t, "foo bar")
 	c.OnComplete = func(int) []CompletionItem { return nil }
@@ -387,6 +417,7 @@ func TestCodeEditorCompletionAsyncRequery(t *testing.T) {
 	if c.comp == nil || c.comp.starts[0] != 2 || c.comp.ends[0] != 5 {
 		t.Fatalf("first answer: comp %v", c.comp)
 	}
+	c.Complete() // an incomplete list asked again, at the caret
 	c.ShowCompletions(5, []CompletionItem{{Label: "foobar", HasRange: true, Start: 2, End: 5}})
 	if c.comp == nil || c.comp.starts[0] != 2 || c.comp.ends[0] != 5 {
 		t.Fatalf("second answer moved: %v %v", c.comp.starts, c.comp.ends)

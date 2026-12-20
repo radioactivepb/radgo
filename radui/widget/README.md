@@ -6580,7 +6580,7 @@ SetText replaces the text, puts the caret at the start, scrolls to the top and c
 func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
 ```
 
-ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), and again to replace a list the server marked incomplete.
+ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), with the offset OnComplete was given. The editor moves that offset and the item ranges through the edits made since the last ask. A client drops answers to earlier asks, and calls Complete again to replace a list the server marked incomplete.
 
 The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, or what was typed since is not a word. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. Items past the 5000th are dropped.
 
@@ -7316,7 +7316,7 @@ SetQuery sets the text in the search field and refreshes the results.
 <a name="CompletionItem"></a>
 ## type CompletionItem
 
-CompletionItem is one completion offered by a CodeEditor's OnComplete or ShowCompletions. Its fields map onto a language server's CompletionItem: Label, Detail, insertText (Text), filterText (Filter) and textEdit's range (HasRange, Start and End, converted to byte offsets with Buffer().Snapshot().OffsetUnits and buffer.UTF16).
+CompletionItem is one completion offered by a CodeEditor's OnComplete or ShowCompletions. Its fields map onto a language server's CompletionItem: Label, Detail, insertText (Text), filterText (Filter) and textEdit's range (HasRange, Start and End, converted to byte offsets with buffer.UTF16 and the OffsetUnits of the Snapshot taken when OnComplete was called, as the range is in that text).
 
 ```go
 type CompletionItem struct {
@@ -7333,8 +7333,9 @@ type CompletionItem struct {
     // Label.
     Filter string
     // HasRange says the item replaces bytes [Start, End) of the text as
-    // it was when the completions were asked for, End moving on with
-    // what is typed at the caret after Complete asked. Without it, or
+    // it was when the completions were asked for. The editor moves the
+    // range through the edits made since, End moving on with what is
+    // typed at the caret after Complete asked. Without it, or
     // when the range does not hold the offset asked at, the item
     // replaces the word before the caret (letters, digits and
     // underscores).

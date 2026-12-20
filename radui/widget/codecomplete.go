@@ -32,7 +32,8 @@ const (
 // or ShowCompletions. Its fields map onto a language server's
 // CompletionItem: Label, Detail, insertText (Text), filterText (Filter)
 // and textEdit's range (HasRange, Start and End, converted to byte
-// offsets with Buffer().Snapshot().OffsetUnits and buffer.UTF16).
+// offsets with buffer.UTF16 and the OffsetUnits of the Snapshot taken
+// when OnComplete was called, as the range is in that text).
 type CompletionItem struct {
 	// Label is what the list shows, and what is inserted when Text is
 	// empty.
@@ -47,8 +48,9 @@ type CompletionItem struct {
 	// Label.
 	Filter string
 	// HasRange says the item replaces bytes [Start, End) of the text as
-	// it was when the completions were asked for, End moving on with
-	// what is typed at the caret after Complete asked. Without it, or
+	// it was when the completions were asked for. The editor moves the
+	// range through the edits made since, End moving on with what is
+	// typed at the caret after Complete asked. Without it, or
 	// when the range does not hold the offset asked at, the item
 	// replaces the word before the caret (letters, digits and
 	// underscores).
@@ -124,10 +126,10 @@ func (c *CodeEditor) Complete() {
 // under the word being typed; none closes the list. OnComplete calls it
 // with what it returns; a language-server client whose OnComplete
 // returns nil calls it when the server answers, on the UI goroutine
-// (Root.Post), with the offset Complete asked at. The editor moves that
-// offset and the item ranges through the edits made since the ask. The
-// client may call it again, with offset and ranges in the current text,
-// to replace a list the server marked incomplete.
+// (Root.Post), with the offset OnComplete was given. The editor moves
+// that offset and the item ranges through the edits made since the
+// last ask. A client drops answers to earlier asks, and calls Complete
+// again to replace a list the server marked incomplete.
 //
 // The list is dropped, and one showing is kept, when it no longer fits
 // the text: the caret has gone before offset or off its line, or what
@@ -148,21 +150,18 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	// An answer to the last ask is in the text as it was then: move
 	// offset, and below the item ranges, through the edits made since.
 	// Past codeAskChanges edits the ranges are dropped and items replace
-	// the word. Only the first answer is moved: a later one (a list the
-	// server marked incomplete, asked again) is in the current text.
-	// An edit that replaced text around offset (a paste over the word,
-	// SetText) leaves the answer meaningless: it is dropped.
+	// the word. An edit that replaced the text before offset (a paste
+	// over the word, SetText) leaves the answer meaningless: it is
+	// dropped. Deleting text there (Backspace) moves offset back.
 	a, asked := c.compAsk, offset
 	since := a.ok && a.off == offset
-	if since {
-		c.compAsk = codeAsk{}
-		if !a.lost {
-			for _, ch := range a.changes {
-				if ch.Removed > 0 && ch.Off < offset && offset < ch.Off+ch.Removed {
-					return
-				}
-				offset = codeAdjust(offset, ch, false)
+	if since && !a.lost {
+		for _, ch := range a.changes {
+			if cut := ch.Off + ch.Removed; ch.Removed > 0 && ch.Off < offset &&
+				(offset < cut || offset == cut && ch.Inserted > 0) {
+				return
 			}
+			offset = codeAdjust(offset, ch, false)
 		}
 	}
 	if r == nil || c.readOnly || c.Theme() == nil || c.hasSelection() ||
@@ -269,9 +268,10 @@ type codeAsk struct {
 // mapRange moves an item range [start, end), in the text at the ask,
 // through the changes made since. End past the ask's offset takes in
 // text typed at the caret since; End at the offset stays before it, as
-// Start at the offset does. Start before the offset stays at the word's
-// start when text is inserted before the word. ok is false when a change replaced text across either end,
-// or the whole range, so the range no longer means anything.
+// Start at the offset does. Start before the offset moves on with text
+// inserted right before it, staying at the word's start. ok is false
+// when a change replaced text across either end, or the whole range,
+// so the range no longer means anything.
 func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
 	startAfter, after := start < a.off, end > a.off
 	for _, ch := range a.changes {
@@ -282,7 +282,7 @@ func (a *codeAsk) mapRange(start, end int) (int, int, bool) {
 				return 0, 0, false
 			}
 		}
-		start = codeAdjust(start, ch, startAfter)
+		start = codeAdjust(start, ch, startAfter && ch.Removed == 0)
 		end = codeAdjust(end, ch, after)
 	}
 	return start, end, true

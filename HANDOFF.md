@@ -7,7 +7,7 @@ Read in this order:
 2. [DECISIONS.md](DECISIONS.md): Josh's standing rules first, then every decision, dated.
 3. [PLAN.md](PLAN.md): the open work by version.
 4. [TEAM.md](TEAM.md): roles.
-5. The Forgejo issues and milestones of radon/radgo: the to-do tracker. [docs/issue-map.md](docs/issue-map.md) maps each issue that was open at the cutover to its radgo number; closed issues stay in the old trackers.
+5. The Forgejo issues and milestones of radon/radgo: the to-do tracker. [docs/issue-map.md](docs/issue-map.md) is a predicted map (old issue number to radgo number) until the issue migration runs at cutover, then it is the real one for the issues that were open at the cutover; closed issues stay in the old trackers.
 6. `archive/`, when you need history or the detail behind a fix.
 
 ## 1. What radgo is
@@ -47,7 +47,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **`v0.3` = the 0.3.0 integration line** (the old `v2.1`). Work branches are `v0.3-<issue>-<slug>`, merged back with `--no-ff`.
 - No other long-lived branches. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
-- `legacy/radlib/v2.0.1-ci-tools` and `legacy/radui/v2.0.1-ci-all-branches` hold the paused GitHub mirror CI work. Leave them until Josh decides.
+- `legacy/radlib/v2.0.1-ci-tools` and `legacy/radui/v2.0.1-ci-all-branches` hold the old GitHub mirror CI work. It is ported into radgo's `.github/` and `scripts/` (Dec 20). Leave the branches until Josh decides.
 - Tags and releases only on Josh's explicit yes. 1.x is over, with no support.
 - Milestones map the same way: v2.0.1 = v0.2.1, v2.1.0 = v0.3.0, v2.2.0 = v0.4.0. radgo issue numbers are new; old references such as "radlib #570" or "radui #334" mean the old repos.
 - The README promise text stays as written (Josh, Dec 20); radgo 1.0 will carry the same promise.
@@ -57,9 +57,9 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 ### 0.2.x (`main`)
 
 - **v0.2.1 is about to ship**, right after the cutover, with no re-smoke (Josh, Dec 20: "we can do away with the resmokes. and release 0.2.1 right away"). Notes go in `release/`.
-- Fixes since v2.0.0 that are in it: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment) #334 (a program Replace flipped ReadOnly while OnChange ran; unit tests only).
+- Fixes since v2.0.0 that are in it: radlib #538 #562 #563 #564; radui #288 #289 #320 #321 #322 #323 #324 (diagnostics) #325 #326 (containment) #330 #334 (a program Replace flipped ReadOnly while OnChange ran; unit tests only).
 - **Untested on real machines, marked so in the notes, issues stay open:** radlib #563 #564, radui #322 #324 #326. The issue comments hold Josh's steps. When he runs them, help him and treat failures as test assumptions first.
-- 2.0 smoke status: Windows 11 x86_64 and macOS arm64 passed (Dec 17). Not run: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. The kit is `testing/v2.0.0-smoke-tests.md` with runners in `testing/runners/` (see `testing/runners/README.md` for flags); work folder `~/Downloads/radtest-2.0`.
+- 2.0 smoke status: Windows 11 x86_64 and macOS arm64 passed (Dec 17). Not run: Windows 11 arm64, Fedora KDE Plasma Wayland (with XWayland items FX1-FX4), Raspberry Pi 5. The 2.0 kit and runners are history and test the old repos. A future smoke run uses a copy of `testing/v2.0.1-smoke-tests.md` and its runners (`run-smoke-2.0.1.*`) renamed for the version under test; see `testing/runners/README.md` for flags. Work folder `~/Downloads/radtest-2.0`.
 - Next for 0.2.x: fix what Josh finds on `fix/...` branches, gates in section 6, merge forward into `v0.3`, release as 0.2.x on his yes.
 
 ### 0.3 (`v0.3`, old 2.1)
@@ -72,7 +72,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### Other open items
 
-- The bench job (`.forgejo/workflows/bench.yml`) keeps its baseline on a `bench-data` branch and needs the workflow token to have write access to push it. On the old repos Josh had not granted that yet; check it on radgo. If `bench-data` is gone, the next weekly run starts a new baseline.
+- The bench job (`.forgejo/workflows/bench.yml`) keeps one baseline per branch (`bench-<branch>-linux-amd64.txt`) on a `bench-data` branch and needs the workflow token to have write access to push it. On the old repos Josh had not granted that yet; check it on radgo. If `bench-data` is gone, the next weekly run starts a new baseline.
 - Known gaps noted on the 0.3 issues: WinRT toasts, DocView pinch, X11 touch.
 - Reports still only in the project folder `/mnt/project-files/reviews/` and not in the repo: `deep-hunt-2026-12-18/`, `bug-dive-2026-12-18/`, `bughunt2-2.1-2026-12-19/`, `bughunt3-2.1-2026-12-19/`, `feature-dive-2026-12-18/`, `feature-runthrough-2026-12-18/`, `triage-2.1-2026-12-18/`, `secret-scan-2026-12-20/`. Archive them into `archive/reviews/` at the next handoff.
 
@@ -115,7 +115,9 @@ Run from the repo root; everything is one module.
 - `go test -short ./...` passes. `CGO_ENABLED=1 go test -race` passes on touched packages. `GOARCH=386 go test -short` passes on touched packages. The RadUI widget race run takes about 7 minutes, so use `-timeout 30m`.
 - **apicompat:** `go run ./radlib/internal/apicompat -only-breaks` from the root covers RadLib and RadUI together. The allowlist is the root `api-breaks.txt`.
 - After a change to `radlib/image/gfx`, run `go generate ./radui/gfx/`: a stale `radui/gfx/alias.go` fails CI. There is no re-pin step any more: RadUI always builds against the RadLib in the same tree.
-- Test the combined merge before pushing. CI is in `.forgejo/workflows/` and runs as root without CAP_SYS_ADMIN.
+- Test the combined merge before pushing.
+- **CI has two sides.** Forgejo (`.forgejo/workflows/`, runs as root without CAP_SYS_ADMIN) runs the quick Linux gates on every push: gofmt, build, vet, 386 `-short`, ffi-live, desktop builds, X11, apicompat, govulncheck. Its `-race` jobs run only on a manual dispatch. Forgejo push-mirrors radgo to the public `github.com/radioactivepb/radgo`, where `.github/workflows/ci-desktop.yml` runs on every branch: Linux amd64/arm64 (`-race`) and 386, macOS arm64/Intel, Windows amd64/386/arm64, with the interop tools from `scripts/ci-install-tools.sh`. Read both with `scripts/ci-status.sh <commit>` (needs `RADON_GIT_TOKEN`, and `RADON_GH_TOKEN` or a signed-in `gh`). Never push to GitHub by hand; fix on Forgejo.
+- **Every real bug the GitHub CI finds gets a Forgejo issue** (Josh, Dec 20), on a milestone like any other bug. A runner-only test problem gets a test fix or a clearly explained skip.
 - **Worker hygiene:** each worker gets its own `git worktree` and its own GOTMPDIR. **Never `git stash`** (a shared stash once broke a branch). Never force-push or rewrite history; push a new branch name instead. Never use a broad `pkill`. Watch disk space.
 
 ## 7. Where things live
@@ -129,9 +131,9 @@ Run from the repo root; everything is one module.
 | [TASKS.md](TASKS.md), [TEAM.md](TEAM.md), [PROJECT.md](PROJECT.md), [SECURITY.md](SECURITY.md), [SUPPORT.md](SUPPORT.md) | Process and policy files, one set for the module. `team/` has the role skill texts. |
 | `LICENSE`, `NOTICE`, `LICENSES/` | MIT; the Hunspell and libhyphen ports are MPL-2.0 per file. |
 | `testing/` | Smoke kits, runners (`testing/runners/README.md`), helpers and `reports/`. Moved from radlib-go `testing/`. |
-| `scripts/`, `.forgejo/` | Repo scripts (`scripts/radgo-rewrite.sh` rewrites old import paths) and CI. |
+| `scripts/`, `.forgejo/`, `.github/` | Repo scripts (`scripts/radgo-rewrite.sh` rewrites old import paths, `scripts/ci-status.sh` reads CI) and CI: Forgejo gates and the GitHub mirror workflow. |
 | [docs/issue-map.md](docs/issue-map.md) | Old issue number to radgo issue number, for the issues open at the cutover. |
-| `archive/` | Old plans and decision logs (`PLAN-*`, `DECISIONS-*`), old hand-offs (`handoff/radlib/`, `handoff/radui/`) and old reviews (`reviews/radlib/`, `reviews/radui/`). `reviews/radlib/archive-2026-12-18/` holds the 2.0 Fable and Opus hunt reports, the 2.1 reviews, worker notes and Josh's 1.3 and 2.0 smoke reports; its README.md lists the contents. On `v0.3` there is also the Dec 19 archive (2.1 feature review, Opus bug hunt, parked list), at `radlib/reviews/archive-2026-12-19/` until it is moved under `archive/reviews/radlib/`. |
+| `archive/` | Old plans and decision logs (`PLAN-*`, `DECISIONS-*`), old hand-offs (`handoff/radlib/`, `handoff/radui/`) and old reviews (`reviews/radlib/`, `reviews/radui/`). `reviews/radlib/archive-2026-12-18/` holds the 2.0 Fable and Opus hunt reports, the 2.1 reviews, worker notes and Josh's 1.3 and 2.0 smoke reports; its README.md lists the contents. On `v0.3` there is also the Dec 19 archive (2.1 feature review, Opus bug hunt, parked list), at `archive/reviews/radlib/archive-2026-12-19/`. |
 
 ## 8. RadLib and RadUI differences
 

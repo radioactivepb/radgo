@@ -1,36 +1,83 @@
-# NOT ACTIVE. The GitHub push mirror is paused since radlib-go and radui-go
-# moved into radgo (Dec 2026). Nothing pushes radgo to GitHub, so this file
-# runs nowhere until the mirror resumes. Forgejo ignores .github/ while
-# .forgejo/workflows/ exists. When the mirror resumes, check the runner
-# labels, the Go version step and the path list below before relying on it.
-#
-# macOS and Windows tests on GitHub-hosted runners, for both trees of the
-# radgo module (radlib/ and radui/) from one checkout.
+# Linux, macOS and Windows tests on GitHub-hosted runners, for both trees
+# of the radgo module (radlib/ and radui/) from one checkout.
 #
 # This repository's home is git.radon.win (Forgejo). Forgejo push-mirrors
-# it one way to GitHub, and this workflow runs only there. Linux gates
-# (gofmt, vet, -race, 386, apicompat, govulncheck, ffi-live, desktop
-# cross-builds, X11) stay in .forgejo/workflows/ci.yml. Fix on Forgejo,
-# never on GitHub. Plan: project file plans/github-mirror-ci-plan-2026-12-18.md.
+# it one way to github.com/radioactivepb/radgo (all branches and tags), and
+# this workflow runs only there: Forgejo reads .forgejo/workflows/ and
+# ignores .github/ while that directory exists. Fix on Forgejo, never on
+# GitHub. Every real bug these runs find gets a Forgejo issue (Josh, Dec
+# 20); a runner-only test problem gets a test fix or a clearly explained
+# skip.
 #
-# RadLib is in the same checkout, so the old radlib-go mirror checkout, the
-# go.work and the RADLIB_MIRROR_TOKEN secret are gone.
+# Split with Forgejo (Josh, Dec 20): the full test runs are here (Linux
+# amd64 and arm64 with -race, Linux 386 -short, macOS, Windows). Forgejo
+# keeps the quick Linux gates on every push (gofmt, vet, CGO-free build,
+# 386 -short, apicompat, govulncheck, ffi-live, desktop cross-builds, X11)
+# and runs its own -race jobs only on a manual dispatch.
+#
+# Runs on every branch push (Josh, Dec 20; the mirror is public, so the
+# runners are free), on pull requests, nightly and on a manual dispatch.
+#
+# Which packages. The `plan` job diffs this commit against the one before
+# it (push: github.event.before; pull request: the base branch tip) with
+# scripts/ci-changes.sh --github, the same rules as Forgejo's ci.yml:
+#   - a change under radui/ only tests ./radui/...;
+#   - a change under radlib/ tests both trees (RadUI builds on RadLib);
+#   - anything else (go.mod, .github/, scripts/, ...) tests both;
+#   - documentation runs nothing (paths-ignore below skips a docs-only push
+#     before any job starts; keep the list in step with ci.yml's).
+# Both trees run on a dispatch, the nightly run, a new branch's first push
+# and whenever the old commit cannot be fetched (a force push).
+#
+# Test tools. scripts/ci-install-tools.sh installs the outside tools the
+# interop tests drive (7z, poppler, openssl, ffmpeg, pandoc, exiftool,
+# minisign, ...): apt on Linux, Homebrew on macOS, MSYS2 + Chocolatey on
+# Windows. A test whose tool is missing skips, so a failed install is a
+# warning and the skip count in the summary shows what did not run.
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
-# Each job writes its failed tests to the run summary and uploads the raw
-# `go test -json` stream as an artifact. Each matrix entry tests both trees
-# (./radlib/... and ./radui/...) in one `go test` run.
+# Each job writes its failed tests to the run summary and to the job log
+# (FAILED-TEST lines) and uploads the raw `go test -json` stream as an
+# artifact.
 #
 # Cost: in a private repository macOS minutes cost about six times Windows
-# minutes, so the macOS jobs run on pushes only when the repository is
-# public (free) or the branch is ci/*. Otherwise they run nightly and on a
-# manual dispatch. Windows runs on every push. A small `plan` job picks the
-# runners, since a job-level `if` cannot read the matrix.
+# minutes, so if the mirror is ever private the macOS jobs run on pushes
+# only for ci/* branches, and nightly and on dispatch otherwise. A public
+# mirror runs everything on every push.
 name: ci-desktop
 on:
   push:
-    branches: [main, "v0.*", "ci/**"]
-    # Same list as .forgejo/workflows/ci.yml: prose no build or test reads.
+    branches: ["**"]
+    paths-ignore:
+      - "*.md"
+      - LICENSE
+      - "LICENSES/**"
+      - NOTICE
+      - "archive/**"
+      - "release/**.md"
+      - "team/**.md"
+      - "radlib/*.md"
+      - "radlib/release/**.md"
+      - "radlib/team/**.md"
+      - "radlib/api-review/**"
+      - "radlib/**/DESIGN*.md"
+      - "radlib/**/PROVENANCE.md"
+      - "radlib/**/SOURCES.md"
+      - "radlib/**/PICKUP.md"
+      - "radlib/internal/interop/README.md"
+      - radlib/LICENSE
+      - "radlib/LICENSES/**"
+      - radlib/NOTICE
+      - "radui/*.md"
+      - "radui/release/**.md"
+      - "radui/**/DESIGN*.md"
+      - "radui/**/*_SKETCH.md"
+      - "radui/a11y/VOICEOVER_CHECKLIST.md"
+      - "radui/platform/wayland/xkb/gen.md"
+      - "radui/apps/notes/README.md"
+      - "radui/apps/notes/docs/**"
+      - radui/LICENSE
+  pull_request:
     paths-ignore:
       - "*.md"
       - LICENSE
@@ -61,7 +108,7 @@ on:
       - "radui/apps/notes/docs/**"
       - radui/LICENSE
   schedule:
-    - cron: "23 8 * * *" # 08:23 UTC, about 2-3 AM Central: macOS + Windows
+    - cron: "23 8 * * *" # 08:23 UTC, about 2-3 AM Central
   workflow_dispatch:
 
 concurrency:
@@ -80,38 +127,80 @@ defaults:
     shell: bash
 
 jobs:
-  # Picks the runners for this event (job-level `if` cannot read matrix).
+  # Picks the runners and the packages for this event (a job-level `if`
+  # cannot read the matrix).
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      pkgs: ${{ steps.m.outputs.pkgs }}
+      run: ${{ steps.m.outputs.run }}
     steps:
+      - uses: actions/checkout@v4
+      - name: which trees changed
+        id: trees
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          case "$EVENT" in
+          push) old=$BEFORE ;;
+          pull_request) old=$BASE ;;
+          *) old= ;;
+          esac
+          # A new branch has an all-zero "before"; a force push may name a
+          # commit GitHub no longer has. Either way, test both trees.
+          if [ -n "$old" ] && [ -n "${old//0/}" ] && git fetch -q --depth 1 origin "$old"; then
+            echo "comparing $old..$GITHUB_SHA"
+            git diff --name-only --no-renames "$old" HEAD | scripts/ci-changes.sh --github | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "event $EVENT, no commit to compare with: test both trees"
+            printf 'radlib=true\nradui=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
       - id: m
         env:
           MAC_ON_PUSH: ${{ !github.event.repository.private || startsWith(github.ref, 'refs/heads/ci/') }}
+          RADLIB: ${{ steps.trees.outputs.radlib }}
+          RADUI: ${{ steps.trees.outputs.radui }}
         run: |
+          # race: -race (needs cgo). short: -short. A radlib change always
+          # sets radui too (scripts/ci-changes.sh).
           all='[
+            {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false},
+            {"name":"linux-arm64","os":"ubuntu-24.04-arm","goarch":"arm64","race":true,"short":false,"mac":false},
+            {"name":"linux-386","os":"ubuntu-24.04","goarch":"386","race":false,"short":true,"mac":false},
             {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true},
             {"name":"mac-amd64","os":"macos-15-intel","goarch":"amd64","race":false,"short":true,"mac":true},
             {"name":"win-amd64","os":"windows-2025","goarch":"amd64","race":true,"short":false,"mac":false},
             {"name":"win-386","os":"windows-2025","goarch":"386","race":false,"short":true,"mac":false},
             {"name":"win-arm64","os":"windows-11-arm","goarch":"arm64","race":false,"short":false,"mac":false}
           ]'
-          if [ "${{ github.event_name }}" = push ] && [ "$MAC_ON_PUSH" != true ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$MAC_ON_PUSH" != true ]; then
             all=$(jq -c 'map(select(.mac | not))' <<<"$all")
           fi
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
+          pkgs=
+          if [ "$RADLIB" = true ]; then pkgs="./radlib/..."; fi
+          if [ "$RADUI" = true ]; then pkgs="${pkgs:+$pkgs }./radui/..."; fi
+          if [ -n "$pkgs" ]; then run=true; else run=false; echo "no Go tree changed: nothing to test"; fi
+          echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
   test:
     name: ${{ matrix.name }}
     needs: plan
+    if: needs.plan.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    # Each old repository had 30 minutes for its own tree; this runs both.
-    timeout-minutes: 45
+    # Each old repository had 30 minutes for its own tree, tools included;
+    # this runs both. go test's -timeout (20m) is per package binary.
+    timeout-minutes: 60
+    env:
+      PKGS: ${{ needs.plan.outputs.pkgs }}
     steps:
       - name: keep LF line endings
         run: git config --global core.autocrlf false
@@ -124,15 +213,25 @@ jobs:
           go-version: ${{ steps.gover.outputs.go }}
           # radgo has no go.sum (no requirements); key the cache on go.mod.
           cache-dependency-path: go.mod
+      - name: MSYS2 (Windows test tools)
+        id: msys2
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.goarch == 'arm64' && 'CLANGARM64' || 'UCRT64' }}
+          update: false
+          path-type: inherit
+      - name: install test tools (7z, poppler, openssl, ffmpeg, pandoc, ...)
+        run: scripts/ci-install-tools.sh "${{ steps.msys2.outputs.msys2-location }}"
       - name: environment
         env:
           GOARCH: ${{ matrix.goarch }}
-        run: go version && go env GOOS GOARCH GOTOOLCHAIN
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN && echo "packages=$PKGS"
       - name: build (CGO_ENABLED=0)
         env:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
-        run: go build ./...
+        run: go build $PKGS
       - name: go test
         id: test
         env:
@@ -143,17 +242,17 @@ jobs:
           export CGO_ENABLED=0
           if [ "${{ matrix.short }}" = true ]; then args+=(-short); fi
           if [ "${{ matrix.race }}" = true ]; then
-            # -race needs cgo on Windows (gcc from the image's MinGW); the
-            # library itself is still built and tested CGO-free above.
-            if [ "$RUNNER_OS" = Windows ] && ! command -v gcc >/dev/null; then
+            # -race needs cgo (gcc from the image; MinGW on Windows); the
+            # library itself is still built CGO-free above.
+            if ! command -v gcc >/dev/null; then
               echo "::warning::no gcc on this image, running without -race"
             else
               args+=(-race)
               export CGO_ENABLED=1
             fi
           fi
-          echo "go test ${args[*]} ./radlib/... ./radui/...  (CGO_ENABLED=$CGO_ENABLED)"
-          go test "${args[@]}" ./radlib/... ./radui/... > "$RUNNER_TEMP/test.json"
+          echo "go test ${args[*]} $PKGS  (CGO_ENABLED=$CGO_ENABLED)"
+          go test "${args[@]}" $PKGS > "$RUNNER_TEMP/test.json"
       - name: summary
         if: always() && steps.test.outcome != 'skipped'
         run: |

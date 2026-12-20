@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radlib/sys/memfd"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )

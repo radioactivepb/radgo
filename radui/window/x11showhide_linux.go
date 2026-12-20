@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // Hide, Show, Activate, SetKeepAbove and RequestAttention on X11 (ICCCM 4.1.4, EWMH).

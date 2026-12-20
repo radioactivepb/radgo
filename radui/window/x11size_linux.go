@@ -5,8 +5,8 @@ package window
 import (
 	"image"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 )
 
 // Window size, icon and the monitor list on X11.

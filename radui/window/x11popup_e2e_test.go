@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 )
 
 // TestX11PopupE2E opens popups on Xvfb: one past the window's edge, read

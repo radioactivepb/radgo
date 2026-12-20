@@ -2,7 +2,7 @@
 
 package window
 
-import "git.radon.win/radon/radgo/radui/internal/x11"
+import "git.radon.win/radon/radgo/internal/x11"
 
 // Custom title bars on X11 (#282).
 //

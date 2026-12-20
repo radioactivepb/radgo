@@ -110,6 +110,9 @@ func New(endpoint string, opt *Options) (*Client, error) {
 	if u.User != nil {
 		return nil, errors.New("webdav: endpoint must not hold credentials; use Options.Username and Password")
 	}
+	if !rawSegmentsOK(endpoint) || !plainPath(u) {
+		return nil, fmt.Errorf("webdav: endpoint %q has an encoded \"/\" or a dot segment", endpoint)
+	}
 	u.Fragment, u.RawFragment, u.RawQuery = "", "", ""
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
@@ -255,8 +258,8 @@ func (c *Client) url(ref string) (*url.URL, error) {
 		if err != nil {
 			return nil, fmt.Errorf("webdav: %q: %w", ref, err)
 		}
-		if u.Host == "" || u.User != nil {
-			return nil, fmt.Errorf("webdav: %q: not a usable URL", ref)
+		if u.Host == "" || u.User != nil || !rawSegmentsOK(ref) || !plainPath(u) {
+			return nil, fmt.Errorf("webdav: %q: not a usable URL (credentials, an encoded \"/\" or a dot segment)", ref)
 		}
 		u.Fragment, u.RawFragment = "", ""
 		return u, nil
@@ -344,12 +347,19 @@ func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
 }
 
 // plainPath reports whether u's resolved path has no "." or ".."
-// segment and no NUL.
+// segment and no NUL, and its decoded path has as many segments as its
+// escaped one. Every URL the Client uses (endpoint, full-URL references,
+// redirect targets, hrefs) passes rawSegmentsOK first; this is a second
+// line of defence.
 func plainPath(u *url.URL) bool {
 	if strings.ContainsRune(u.Path, 0) {
 		return false
 	}
-	for _, s := range strings.Split(u.Path, "/") {
+	segs := strings.Split(u.Path, "/")
+	if len(segs) != strings.Count(u.EscapedPath(), "/")+1 {
+		return false
+	}
+	for _, s := range segs {
 		if s == "." || s == ".." {
 			return false
 		}
@@ -432,7 +442,8 @@ func isHex(c byte) bool {
 // req.URL is resolved against the endpoint. A redirect is followed when
 // its request can be sent again (no body, or req.GetBody set) and it does
 // not go from https to http; otherwise the 3xx response is returned. A
-// 303 is followed only for GET and HEAD. ctx
+// 303 is followed only for GET and HEAD, and a Location whose path has an
+// encoded "/" or dot segment is not followed. ctx
 // bounds the whole exchange, body included.
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	if !req.URL.IsAbs() {
@@ -479,7 +490,7 @@ func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, e
 			return resp, nil
 		}
 		lu, err := url.Parse(loc)
-		if err != nil {
+		if err != nil || !rawSegmentsOK(loc) {
 			return resp, nil
 		}
 		next := req.URL.ResolveReference(lu)

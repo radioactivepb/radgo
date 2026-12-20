@@ -267,29 +267,14 @@ func (w displayWriter) Write(p []byte) (int, error) {
 		}
 		d.partial = append(d.partial, p...)
 		if len(d.partial) > maxPartial && err == nil {
-			// Cut before a rune or escape sequence that may be unfinished.
-			cut := len(d.partial)
-			if k := bytes.LastIndexByte(d.partial, 0x1b); k >= 0 && cut-k < 64 {
-				cut = k
-			}
-			rs := cut
-			for rs > 0 && cut-rs < utf8.UTFMax && !utf8.RuneStart(d.partial[rs-1]) {
-				rs--
-			}
-			if rs > 0 && !utf8.FullRune(d.partial[rs-1 : cut]) {
-				cut = rs - 1 // the last rune is unfinished
-			}
-			if err = d.region.WriteAbove(d.partial[:cut]); err == nil {
-				d.partial = append(d.partial[:0], d.partial[cut:]...)
-			}
+			cut := safeCut(d.partial)
+			err = d.region.WriteAbove(d.partial[:cut])
+			d.partial = append(d.partial[:0], d.partial[cut:]...)
 		}
-		if len(d.partial) == 0 {
-			d.partial = nil
+		if len(d.partial) == 0 || err != nil {
+			d.partial = nil // after an error, drop it rather than grow
 		}
-		if err != nil {
-			return 0, err
-		}
-		return n, nil
+		return n, err
 	}
 	return d.out.Write(p)
 }
@@ -534,4 +519,40 @@ func oneLineSGR(s string) string {
 		b.WriteString("\x1b[m")
 	}
 	return b.String()
+}
+
+// safeCut is where to cut held text so that no rune or escape sequence
+// is split: before an unfinished string sequence (OSC, DCS, APC, PM,
+// SOS), CSI or rune at the end. A sequence longer than ansi.MaxSequence
+// is not one, and is cut anyway.
+func safeCut(p []byte) int {
+	cut := len(p)
+	// The last string sequence start; unfinished if no BEL or ST follows.
+	for k := len(p) - 2; k >= 0 && len(p)-k <= ansi.MaxSequence; k-- {
+		if p[k] == 0x1b && strings.IndexByte("]P_^X", p[k+1]) >= 0 {
+			if bytes.IndexByte(p[k:], 0x07) < 0 && !bytes.Contains(p[k+2:], []byte("\x1b\\")) {
+				cut = k
+			}
+			break
+		}
+	}
+	// A CSI or other sequence at the end: ESC dropped by Strip alone
+	// means it is unfinished.
+	if k := bytes.LastIndexByte(p[:cut], 0x1b); k >= 0 && cut-k <= 64 {
+		tail := string(p[k:cut])
+		if ansi.Strip(tail) == tail[1:] && len(tail) > 1 && strings.IndexByte("]P_^X", tail[1]) < 0 || len(tail) == 1 {
+			cut = k
+		}
+	}
+	rs := cut
+	for rs > 0 && cut-rs < utf8.UTFMax && !utf8.RuneStart(p[rs-1]) {
+		rs--
+	}
+	if rs > 0 && !utf8.FullRune(p[rs-1:cut]) {
+		cut = rs - 1
+	}
+	if cut == 0 {
+		return len(p)
+	}
+	return cut
 }

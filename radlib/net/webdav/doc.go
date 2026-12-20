@@ -1,0 +1,116 @@
+// Package webdav is a WebDAV client (RFC 4918, class 1 and 2): it lists,
+// reads, writes, copies, moves, deletes and locks resources on a WebDAV
+// server such as Nextcloud, ownCloud, Apache mod_dav, SabreDAV or
+// WsgiDAV. The caldav and carddav packages below it build calendars
+// (RFC 4791) and address books (RFC 6352) on top.
+//
+// # Quick start
+//
+//	c, err := webdav.New("https://cloud.example.com/remote.php/dav/files/me/",
+//		&webdav.Options{Username: "me", Password: appPassword})
+//	list, err := c.List(ctx, "Notes/")
+//	for _, r := range list {
+//		fmt.Println(r.Path, r.Length, r.ETag)
+//	}
+//	body, res, err := c.Get(ctx, "Notes/todo.md")
+//	// ... read and close body, edit ...
+//	etag, err := c.Put(ctx, "Notes/todo.md", bytes.NewReader(data),
+//		&webdav.PutOptions{Cond: webdav.Conditions{IfMatch: res.ETag}})
+//	if errors.Is(err, webdav.ErrPreconditionFailed) {
+//		// someone else changed it since the Get: merge and try again
+//	}
+//
+// # Paths
+//
+// Methods take a reference: a path relative to the endpoint
+// ("Notes/todo.md"), an absolute path on the endpoint's server
+// ("/remote.php/dav/files/me/Notes/todo.md") or a full URL. Paths are
+// plain text; each segment is escaped on the way out, so "a b#1.txt" is
+// a valid name. Resource.Path is a reference in the same form (the
+// decoded absolute path, or the full URL when the resource is on another
+// host), so it can be passed back. Collections end in "/".
+//
+// Hrefs in answers are resolved against the URL that answered,
+// percent-decoded and compared with and without a final "/". Raw hrefs
+// that are not valid URLs (unescaped spaces) are escaped first. An href
+// whose decoded path would not name the same resource again (a "." or
+// ".." segment, or "/" or NUL inside a segment, such as "%2e%2e" or
+// "a%2Fb") is dropped from results.
+//
+// # Authentication and where credentials go
+//
+// Options.Username and Password are sent with HTTP Basic authentication
+// up front. Credentials (Basic, and Authorization, Cookie or
+// Proxy-Authorization fields in Options.Header) go only to:
+//
+//   - the endpoint's origin (scheme, host and port), and
+//   - an https URL on the same port whose host has the same registrable
+//     domain as the endpoint (net/psl, private suffixes included, so
+//     a.github.io and b.github.io differ), when the endpoint is https
+//     too. iCloud needs this: the principal on caldav.icloud.com names a
+//     home set on pNN-caldav.icloud.com. IP addresses match only their
+//     own origin.
+//
+// Requests to any other URL, including redirects, carry no credentials:
+// those fields are removed even from a request given to Do. A redirect
+// from https to http is never followed. New refuses credentials over
+// plain http to a host other than loopback with ErrInsecureAuth unless
+// Options.AllowInsecureAuth is set.
+//
+// Members of an answer whose href is on an origin that would not get the
+// credentials are dropped from results, so a server cannot point the
+// Client at a third party.
+//
+// Other schemes, such as OAuth bearer tokens (Google), come from the
+// http.Client's Transport (auth/oauth2.Transport), which keeps its own
+// stricter same-origin rule. Digest and NTLM are not built in; wrap an
+// http.RoundTripper for them.
+//
+// # Redirects
+//
+// The Client follows 301, 302, 307 and 308 itself, keeping the method
+// and body, because net/http turns a redirected PROPFIND into a GET
+// (Nextcloud answers PROPFIND on /.well-known/caldav with 301). 303
+// becomes GET. A request whose body cannot be sent again (Put with a
+// streamed reader) gets the redirect back as a *StatusError.
+//
+// # Limits
+//
+// XML answers are read with encoding/xml (no DTD expansion), bounded by
+// Options.MaxResponseSize, MaxResponses, MaxPropSize and MaxDepth. Going
+// over returns an error wrapping ErrTooLarge. Error bodies are read up
+// to 64 KiB for their DAV:error condition. File bodies from Get are not
+// limited; the caller reads them.
+//
+// # Errors
+//
+// Unexpected statuses come back as *StatusError, which errors.Is maps to
+// ErrNotFound (also fs.ErrNotExist), ErrExists, ErrPreconditionFailed,
+// ErrLocked, ErrUnauthorized, ErrForbidden, ErrInsufficientStorage,
+// ErrSyncTokenInvalid and ErrNotDAV. A 207 answer to DELETE, COPY, MOVE
+// or PROPPATCH that names failures is a *MultiStatusError.
+//
+// # Retries, proxies and large downloads
+//
+// Writes are not retried, because they are not idempotent in general.
+// An app can wrap a whole sync pass in net/retry.Do. The system proxy
+// is the http.Client's business: http.ProxyFromEnvironment by default,
+// net/sysproxy for the desktop's settings. For large files with resume,
+// net/download takes the same http.Client and an Authorization header.
+//
+// # Concurrency
+//
+// A Client is safe for concurrent use.
+//
+// # Not supported
+//
+// Digest and NTLM authentication, ACL (RFC 3744) beyond reading
+// properties, SEARCH (RFC 5323), vendor chunked uploads, and shared
+// (non-exclusive) locks. Client.Do is the escape hatch for anything
+// else.
+//
+// # Status
+//
+// Experimental: new in 0.3; checked against a fake server and the RFC
+// examples, not yet against Nextcloud, iCloud or Fastmail.
+package webdav

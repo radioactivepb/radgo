@@ -7,9 +7,16 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/text/ansi"
 )
 
-// Completion is one candidate for the word being completed.
+// Completion is one candidate for the word being completed. Shells print
+// candidates as they are, so a Value holding a control character (an
+// escape sequence or a line break) or invalid UTF-8 is dropped, and a
+// Description keeps only its first line, without escape sequences or
+// controls.
 type Completion struct {
 	Value       string
 	Description string // one line; may be empty
@@ -134,15 +141,30 @@ func Complete(ctx context.Context, root *Command, args []string, opt *Options) (
 // clean drops candidates whose value the protocol cannot carry, and cuts
 // descriptions to their first line.
 func clean(c []Completion) []Completion {
+	// Shells print candidates as they are: a value with a control byte
+	// (an escape sequence, a line break) is dropped, and a description
+	// loses its escape sequences and controls.
 	c = slices.DeleteFunc(c, func(x Completion) bool {
-		return x.Value == "" || strings.ContainsAny(x.Value, "\n\r\t")
+		return x.Value == "" || !utf8.ValidString(x.Value) || strings.IndexFunc(x.Value, isControl) >= 0
 	})
 	for i := range c {
 		d, _, _ := strings.Cut(c[i].Description, "\n")
-		c[i].Description = strings.TrimSpace(strings.NewReplacer("\t", " ", "\r", " ").Replace(d))
+		d = strings.Map(func(r rune) rune {
+			if r == '\t' {
+				return ' '
+			}
+			if isControl(r) {
+				return -1
+			}
+			return r
+		}, ansi.Strip(strings.ToValidUTF8(d, "\uFFFD")))
+		c[i].Description = strings.TrimSpace(d)
 	}
 	return c
 }
+
+// isControl reports C0 and C1 controls and DEL.
+func isControl(r rune) bool { return r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0 }
 
 func completeValue(f *flag.Flag, prefix, before string) ([]Completion, Directive) {
 	c, ok := origin(f).Value.(Completer)

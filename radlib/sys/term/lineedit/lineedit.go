@@ -39,6 +39,10 @@ const queryWait = 200 * time.Millisecond
 // wait for more input before it is taken as ended.
 const pasteWait = time.Second
 
+// livePasteWait is how long a paste in progress may wait for more input
+// before it is taken as ended. A variable for tests.
+var livePasteWait = 5 * time.Second
+
 // Options configure an [Editor]. A nil *Options means the zero value.
 type Options struct {
 	// In and Out are the terminal; nil means os.Stdin and os.Stdout.

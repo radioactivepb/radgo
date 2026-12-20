@@ -25,3 +25,37 @@ func ExampleSeries() {
 	// 09:00:02 9
 	// 09:00:03 20
 }
+
+// A live chart of the last minute: a sampler on another goroutine
+// hands each value to the UI goroutine with Root.Post.
+func ExampleLineChart() {
+	cpu := chart.NewSeries("CPU", nil)
+	mem := chart.NewSeries("Memory", nil)
+	c := chart.NewLineChart(cpu, mem)
+	c.SetLabel("Load")
+	c.SetXAxis(chart.Axis{Time: true, Span: 60, Location: time.UTC})
+	c.SetYAxis(chart.Axis{Title: "Percent", Fixed: true, Min: 0, Max: 100})
+	c.SetArea(true)
+
+	sample := func(now time.Time, cpuPct, memPct float64) {
+		cpu.AppendTime(now, cpuPct)
+		mem.AppendTime(now, memPct)
+	}
+	// In an app: root.Post(func() { sample(time.Now(), readCPU(), readMem()) })
+	sample(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), 12, 40)
+	sample(time.Date(2026, 12, 20, 9, 0, 1, 0, time.UTC), 30, 41)
+	fmt.Print(c.CopyText())
+	// Output:
+	// x	CPU	Memory
+	// 2026-12-20T09:00:00Z	12	40
+	// 2026-12-20T09:00:01Z	30	41
+}
+
+// A sparkline of the same series in a table cell or a status bar.
+func ExampleSparkline() {
+	s := chart.NewSeries("Requests", &chart.SeriesOptions{Capacity: 120})
+	l := chart.NewSparkline(s)
+	l.SetArea(true)
+	l.SetLabel("Requests per second")
+	_ = l // add it to a layout
+}

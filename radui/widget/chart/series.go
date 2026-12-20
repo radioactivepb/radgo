@@ -212,6 +212,31 @@ func (s *Series) search(v float64) int {
 	return sort.Search(len(s.xs), func(i int) bool { return s.xs[s.index(i)] >= v })
 }
 
+// searchAfter returns the index of the first point with x > v (Len
+// when there is none).
+func (s *Series) searchAfter(v float64) int {
+	return sort.Search(len(s.xs), func(i int) bool { return s.xs[s.index(i)] > v })
+}
+
+// nearestIn returns the index in [i0, i1) of the point whose x is
+// nearest v, or -1 when the range is empty. Of two equally near, the
+// older wins.
+func (s *Series) nearestIn(v float64, i0, i1 int) int {
+	i0, i1 = max(0, i0), min(len(s.xs), i1)
+	if i0 >= i1 {
+		return -1
+	}
+	i := max(i0, min(i1-1, s.search(v)))
+	if i > i0 {
+		xa, _ := s.At(i - 1)
+		xb, _ := s.At(i)
+		if v-xa <= xb-v {
+			return i - 1
+		}
+	}
+	return i
+}
+
 // nearest returns the index of the point whose x is nearest v, or -1
 // for an empty series. Of two equally near, the older wins.
 func (s *Series) nearest(v float64) int {

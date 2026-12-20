@@ -42,6 +42,30 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
 - [func TimeX\(t time.Time\) float64](<#TimeX>)
 - [func XTime\(x float64\) time.Time](<#XTime>)
 - [type Axis](<#Axis>)
+- [type Hover](<#Hover>)
+- [type HoverPoint](<#HoverPoint>)
+- [type Legend](<#Legend>)
+- [type LineChart](<#LineChart>)
+  - [func NewLineChart\(series ...\*Series\) \*LineChart](<#NewLineChart>)
+  - [func \(c \*LineChart\) Access\(ac \*widget.AccessContext\)](<#LineChart.Access>)
+  - [func \(c \*LineChart\) Add\(s \*Series\)](<#LineChart.Add>)
+  - [func \(c \*LineChart\) Attached\(\)](<#LineChart.Attached>)
+  - [func \(c \*LineChart\) CopyText\(\) string](<#LineChart.CopyText>)
+  - [func \(c \*LineChart\) Event\(e widget.Event\) bool](<#LineChart.Event>)
+  - [func \(c \*LineChart\) Measure\(cs widget.Constraints\) widget.Size](<#LineChart.Measure>)
+  - [func \(c \*LineChart\) Paint\(p \*widget.Painter\)](<#LineChart.Paint>)
+  - [func \(c \*LineChart\) Remove\(s \*Series\)](<#LineChart.Remove>)
+  - [func \(c \*LineChart\) Series\(\) \[\]\*Series](<#LineChart.Series>)
+  - [func \(c \*LineChart\) SetArea\(on bool\)](<#LineChart.SetArea>)
+  - [func \(c \*LineChart\) SetDescription\(text string\)](<#LineChart.SetDescription>)
+  - [func \(c \*LineChart\) SetLegend\(l Legend\)](<#LineChart.SetLegend>)
+  - [func \(c \*LineChart\) SetPalette\(p \*Palette\)](<#LineChart.SetPalette>)
+  - [func \(c \*LineChart\) SetTooltip\(on bool\)](<#LineChart.SetTooltip>)
+  - [func \(c \*LineChart\) SetXAxis\(a Axis\)](<#LineChart.SetXAxis>)
+  - [func \(c \*LineChart\) SetYAxis\(a Axis\)](<#LineChart.SetYAxis>)
+  - [func \(c \*LineChart\) Summary\(\) string](<#LineChart.Summary>)
+  - [func \(c \*LineChart\) XAxis\(\) Axis](<#LineChart.XAxis>)
+  - [func \(c \*LineChart\) YAxis\(\) Axis](<#LineChart.YAxis>)
 - [type Palette](<#Palette>)
 - [type Series](<#Series>)
   - [func NewSeries\(name string, opt \*SeriesOptions\) \*Series](<#NewSeries>)
@@ -56,6 +80,19 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
   - [func \(s \*Series\) SetName\(name string\)](<#Series.SetName>)
   - [func \(s \*Series\) SetPoints\(xs, ys \[\]float64\) error](<#Series.SetPoints>)
 - [type SeriesOptions](<#SeriesOptions>)
+- [type Sparkline](<#Sparkline>)
+  - [func NewSparkline\(s \*Series\) \*Sparkline](<#NewSparkline>)
+  - [func \(l \*Sparkline\) Access\(ac \*widget.AccessContext\)](<#Sparkline.Access>)
+  - [func \(l \*Sparkline\) Attached\(\)](<#Sparkline.Attached>)
+  - [func \(l \*Sparkline\) Measure\(c widget.Constraints\) widget.Size](<#Sparkline.Measure>)
+  - [func \(l \*Sparkline\) Paint\(p \*widget.Painter\)](<#Sparkline.Paint>)
+  - [func \(l \*Sparkline\) Series\(\) \*Series](<#Sparkline.Series>)
+  - [func \(l \*Sparkline\) SetArea\(on bool\)](<#Sparkline.SetArea>)
+  - [func \(l \*Sparkline\) SetAutoRange\(\)](<#Sparkline.SetAutoRange>)
+  - [func \(l \*Sparkline\) SetColor\(c gfx.Color\)](<#Sparkline.SetColor>)
+  - [func \(l \*Sparkline\) SetRange\(min, max float64\)](<#Sparkline.SetRange>)
+  - [func \(l \*Sparkline\) SetSeries\(s \*Series\)](<#Sparkline.SetSeries>)
+  - [func \(l \*Sparkline\) SetSpan\(x float64\)](<#Sparkline.SetSpan>)
 
 
 ## Constants
@@ -179,6 +216,307 @@ type Axis struct {
     Hidden bool
 }
 ```
+
+<a name="Hover"></a>
+## type Hover
+
+Hover is what a LineChart shows at one x: the nearest point of each series.
+
+```go
+type Hover struct {
+    // X is the x value the crosshair is on: that of the point nearest
+    // the pointer.
+    X   float64
+    // Points has the point of each series at X, in series order. A
+    // series with no point within a few pixels of X is left out.
+    Points []HoverPoint
+    // Keyboard says the arrow keys moved the cursor, not the pointer.
+    Keyboard bool
+}
+```
+
+<a name="HoverPoint"></a>
+## type HoverPoint
+
+HoverPoint is one series' point under the pointer or the keyboard cursor.
+
+```go
+type HoverPoint struct {
+    Series *Series
+    Index  int // into the series, counting from 0 at the oldest
+    X, Y   float64
+}
+```
+
+<a name="Legend"></a>
+## type Legend
+
+Legend says where a chart's legend goes.
+
+```go
+type Legend uint8
+```
+
+<a name="LegendAuto"></a>Legend values.
+
+```go
+const (
+    LegendAuto   Legend = iota // above the plot when there are 2 or more series, else none
+    LegendNone                 // no legend
+    LegendTop                  // above the plot
+    LegendBottom               // below the plot
+)
+```
+
+<a name="LineChart"></a>
+## type LineChart
+
+LineChart draws series as lines, or as areas filled down to zero \(or to the edge of the range when 0 is outside it\), over a numeric or time x axis and one y axis, with grid lines, a legend and a crosshair tooltip. Its natural size is 400 by 240 logical pixels.
+
+Lines are drawn from at most four points per device pixel column \(the first, lowest, highest and last\), so a paint costs about the same for a thousand points as for a million, and the peaks are where they are. A NaN or infinite y is a gap.
+
+The chart is focusable: Left and Right step through the x values of the points shown, Home and End go to the first and last, and Escape clears. Each step shows the tooltip and is spoken by screen readers \(widget.Root.Announce\). The context menu has "Copy data", which puts CopyText on the clipboard. To screen readers the chart is an image whose name is Base.Label and whose description is SetDescription's text or a generated summary of each series.
+
+Use NewLineChart. Use it from the UI goroutine.
+
+```go
+type LineChart struct {
+    widget.Base
+    // OnHover, if set, is called when the hovered x changes, and with
+    // nil when hovering ends.
+    OnHover func(h *Hover)
+    // PointLabel, if set, gives the tooltip line and spoken text for one
+    // point. Nil means "name: value" with the y axis's number format.
+    PointLabel func(p HoverPoint) string
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A live chart of the last minute: a sampler on another goroutine hands each value to the UI goroutine with Root.Post.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/widget/chart"
+)
+
+func main() {
+	cpu := chart.NewSeries("CPU", nil)
+	mem := chart.NewSeries("Memory", nil)
+	c := chart.NewLineChart(cpu, mem)
+	c.SetLabel("Load")
+	c.SetXAxis(chart.Axis{Time: true, Span: 60, Location: time.UTC})
+	c.SetYAxis(chart.Axis{Title: "Percent", Fixed: true, Min: 0, Max: 100})
+	c.SetArea(true)
+
+	sample := func(now time.Time, cpuPct, memPct float64) {
+		cpu.AppendTime(now, cpuPct)
+		mem.AppendTime(now, memPct)
+	}
+	// In an app: root.Post(func() { sample(time.Now(), readCPU(), readMem()) })
+	sample(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), 12, 40)
+	sample(time.Date(2026, 12, 20, 9, 0, 1, 0, time.UTC), 30, 41)
+	fmt.Print(c.CopyText())
+}
+```
+
+#### Output
+
+```
+x	CPU	Memory
+2026-12-20T09:00:00Z	12	40
+2026-12-20T09:00:01Z	30	41
+```
+
+</p>
+</details>
+
+<a name="NewLineChart"></a>
+### func NewLineChart
+
+```go
+func NewLineChart(series ...*Series) *LineChart
+```
+
+NewLineChart returns a chart of series. More can be added with Add.
+
+<a name="LineChart.Access"></a>
+### func \(\*LineChart\) Access
+
+```go
+func (c *LineChart) Access(ac *widget.AccessContext)
+```
+
+Access describes the chart to assistive technology as an image with a description \(widget.Accessible\).
+
+<a name="LineChart.Add"></a>
+### func \(\*LineChart\) Add
+
+```go
+func (c *LineChart) Add(s *Series)
+```
+
+Add adds s to the chart, after the others, unless it is there. A series without a colour takes the first palette slot that no other series of the chart holds, if it has none yet.
+
+<a name="LineChart.Attached"></a>
+### func \(\*LineChart\) Attached
+
+```go
+func (c *LineChart) Attached()
+```
+
+Attached starts watching the series, so the chart repaints when they change \(widget.Attacher\).
+
+<a name="LineChart.CopyText"></a>
+### func \(\*LineChart\) CopyText
+
+```go
+func (c *LineChart) CopyText() string
+```
+
+CopyText returns the data shown as tab\-separated text, as "Copy data" puts it on the clipboard: a header row with "x" and the series names, then one row per x value of any series shown, oldest first, with an empty field where a series has no point at that x. x values on a time axis are RFC 3339 times in the axis's location; numbers are written in Go's shortest form \('g'\), not in the locale's.
+
+<a name="LineChart.Event"></a>
+### func \(\*LineChart\) Event
+
+```go
+func (c *LineChart) Event(e widget.Event) bool
+```
+
+Event handles hovering, the arrow keys, and losing the pointer or the focus.
+
+<a name="LineChart.Measure"></a>
+### func \(\*LineChart\) Measure
+
+```go
+func (c *LineChart) Measure(cs widget.Constraints) widget.Size
+```
+
+Measure returns the natural size, 400 by 240, within c.
+
+<a name="LineChart.Paint"></a>
+### func \(\*LineChart\) Paint
+
+```go
+func (c *LineChart) Paint(p *widget.Painter)
+```
+
+Paint draws the grid, the lines or areas, the crosshair and the axes.
+
+<a name="LineChart.Remove"></a>
+### func \(\*LineChart\) Remove
+
+```go
+func (c *LineChart) Remove(s *Series)
+```
+
+Remove removes s from the chart. The series keeps its colour.
+
+<a name="LineChart.Series"></a>
+### func \(\*LineChart\) Series
+
+```go
+func (c *LineChart) Series() []*Series
+```
+
+Series returns the chart's series, in drawing order. The slice is a copy.
+
+<a name="LineChart.SetArea"></a>
+### func \(\*LineChart\) SetArea
+
+```go
+func (c *LineChart) SetArea(on bool)
+```
+
+SetArea says whether to fill under each line with a fading colour.
+
+<a name="LineChart.SetDescription"></a>
+### func \(\*LineChart\) SetDescription
+
+```go
+func (c *LineChart) SetDescription(text string)
+```
+
+SetDescription sets what screen readers read as the chart's description. Empty, the default, means a generated summary in English: the kind of chart and, for each series, its name, smallest and largest values shown and its latest value.
+
+<a name="LineChart.SetLegend"></a>
+### func \(\*LineChart\) SetLegend
+
+```go
+func (c *LineChart) SetLegend(l Legend)
+```
+
+SetLegend says where the legend goes. The default is LegendAuto.
+
+<a name="LineChart.SetPalette"></a>
+### func \(\*LineChart\) SetPalette
+
+```go
+func (c *LineChart) SetPalette(p *Palette)
+```
+
+SetPalette sets the colours of series without a colour of their own. Nil, the default, means LightPalette or DarkPalette by the theme's scheme. p is copied.
+
+<a name="LineChart.SetTooltip"></a>
+### func \(\*LineChart\) SetTooltip
+
+```go
+func (c *LineChart) SetTooltip(on bool)
+```
+
+SetTooltip says whether hovering shows a tooltip. It is on by default. The crosshair, OnHover and keyboard stepping work either way; a step with the tooltip off is still spoken.
+
+<a name="LineChart.SetXAxis"></a>
+### func \(\*LineChart\) SetXAxis
+
+```go
+func (c *LineChart) SetXAxis(a Axis)
+```
+
+SetXAxis sets the x axis. a is copied.
+
+<a name="LineChart.SetYAxis"></a>
+### func \(\*LineChart\) SetYAxis
+
+```go
+func (c *LineChart) SetYAxis(a Axis)
+```
+
+SetYAxis sets the y axis. a is copied.
+
+<a name="LineChart.Summary"></a>
+### func \(\*LineChart\) Summary
+
+```go
+func (c *LineChart) Summary() string
+```
+
+Summary returns the generated description: "Line chart, 2 series. CPU: 12 to 88, latest 45. Memory: ..." over the points shown, with the y axis's number format. It is English; SetDescription replaces it.
+
+<a name="LineChart.XAxis"></a>
+### func \(\*LineChart\) XAxis
+
+```go
+func (c *LineChart) XAxis() Axis
+```
+
+XAxis returns the x axis.
+
+<a name="LineChart.YAxis"></a>
+### func \(\*LineChart\) YAxis
+
+```go
+func (c *LineChart) YAxis() Axis
+```
+
+YAxis returns the y axis.
 
 <a name="Palette"></a>
 ## type Palette
@@ -362,5 +700,151 @@ type SeriesOptions struct {
     Capacity int
 }
 ```
+
+<a name="Sparkline"></a>
+## type Sparkline
+
+Sparkline is a small line with no axes: the trend of one series, for table cells, status bars and tiles, with a dot on the newest point. Its natural size is 80 by 24 logical pixels. It is not focusable; to screen readers it is an image described by the series' name, its smallest and largest values shown, and its latest value.
+
+Use NewSparkline. Use it from the UI goroutine.
+
+```go
+type Sparkline struct {
+    widget.Base
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A sparkline of the same series in a table cell or a status bar.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radgo/radui/widget/chart"
+)
+
+func main() {
+	s := chart.NewSeries("Requests", &chart.SeriesOptions{Capacity: 120})
+	l := chart.NewSparkline(s)
+	l.SetArea(true)
+	l.SetLabel("Requests per second")
+	_ = l // add it to a layout
+}
+```
+
+</p>
+</details>
+
+<a name="NewSparkline"></a>
+### func NewSparkline
+
+```go
+func NewSparkline(s *Series) *Sparkline
+```
+
+NewSparkline returns a sparkline of s, which may be nil.
+
+<a name="Sparkline.Access"></a>
+### func \(\*Sparkline\) Access
+
+```go
+func (l *Sparkline) Access(ac *widget.AccessContext)
+```
+
+Access describes the sparkline as an image \(widget.Accessible\): "CPU: 12 to 88, latest 45".
+
+<a name="Sparkline.Attached"></a>
+### func \(\*Sparkline\) Attached
+
+```go
+func (l *Sparkline) Attached()
+```
+
+Attached starts watching the series \(widget.Attacher\).
+
+<a name="Sparkline.Measure"></a>
+### func \(\*Sparkline\) Measure
+
+```go
+func (l *Sparkline) Measure(c widget.Constraints) widget.Size
+```
+
+Measure returns the natural size, 80 by 24, within c.
+
+<a name="Sparkline.Paint"></a>
+### func \(\*Sparkline\) Paint
+
+```go
+func (l *Sparkline) Paint(p *widget.Painter)
+```
+
+Paint draws the line, the area under it if set, and the dot.
+
+<a name="Sparkline.Series"></a>
+### func \(\*Sparkline\) Series
+
+```go
+func (l *Sparkline) Series() *Series
+```
+
+Series returns the series shown, or nil.
+
+<a name="Sparkline.SetArea"></a>
+### func \(\*Sparkline\) SetArea
+
+```go
+func (l *Sparkline) SetArea(on bool)
+```
+
+SetArea says whether to fill under the line with a fading colour.
+
+<a name="Sparkline.SetAutoRange"></a>
+### func \(\*Sparkline\) SetAutoRange
+
+```go
+func (l *Sparkline) SetAutoRange()
+```
+
+SetAutoRange makes the y range that of the points shown, the default.
+
+<a name="Sparkline.SetColor"></a>
+### func \(\*Sparkline\) SetColor
+
+```go
+func (l *Sparkline) SetColor(c gfx.Color)
+```
+
+SetColor sets the line's colour. Zero, the default, means the theme's Accent.
+
+<a name="Sparkline.SetRange"></a>
+### func \(\*Sparkline\) SetRange
+
+```go
+func (l *Sparkline) SetRange(min, max float64)
+```
+
+SetRange fixes the y range to min to max. It is ignored while min \>= max or either is not finite.
+
+<a name="Sparkline.SetSeries"></a>
+### func \(\*Sparkline\) SetSeries
+
+```go
+func (l *Sparkline) SetSeries(s *Series)
+```
+
+SetSeries changes the series shown. Nil shows nothing.
+
+<a name="Sparkline.SetSpan"></a>
+### func \(\*Sparkline\) SetSpan
+
+```go
+func (l *Sparkline) SetSpan(x float64)
+```
+
+SetSpan shows only the newest x units of the series \(seconds for times\), as Axis.Span does. Zero, the default, shows all points.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

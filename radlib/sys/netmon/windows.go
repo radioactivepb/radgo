@@ -50,8 +50,9 @@ func openSource(ctx context.Context) (source, error) {
 	})
 	if err != nil {
 		// close runs on th after the function above, if that still
-		// runs, and releases what it made.
-		s.close()
+		// runs (ctx ended while CoCreateInstance hung), and releases
+		// what it made. It waits for that function, so not here.
+		go s.close()
 		return pollSource{}, nil
 	}
 	return s, nil

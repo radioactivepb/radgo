@@ -185,8 +185,15 @@ func Check(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	defer src.close()
-	return src.status(ctx)
+	st, err := src.status(ctx)
+	if ctx.Err() != nil {
+		// A status call that ctx gave up on may still run, and close
+		// waits for it: do not make the caller wait too.
+		go src.close()
+	} else {
+		src.close()
+	}
+	return st, err
 }
 
 // ifaceStatus guesses from the interfaces: online when an interface

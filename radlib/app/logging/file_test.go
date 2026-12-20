@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -183,7 +184,8 @@ func TestLogfileAppendsExisting(t *testing.T) {
 	if got := logfileRead(t, path); got != "first\nsecond\n" {
 		t.Errorf("log = %q", got)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm()&0o077 != 0 {
+	// Windows has no group or other permission bits: every file is 0666.
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		t.Errorf("mode %v readable by others", fi.Mode())
 	}
 }

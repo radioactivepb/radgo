@@ -482,7 +482,7 @@ func (d *Donut) hoverSlice(i int, keyboard bool, at gfx.Point) {
 		pt = gfx.Point{X: wr.X + d.cx + rr*math.Cos(m), Y: wr.Y + d.cy + rr*math.Sin(m)}
 	}
 	d.tip.set(rows)
-	showTip(d, &d.tip, pt)
+	showTip(d, &d.tip, pt, !keyboard)
 	if keyboard {
 		d.sp.announce(d, joinRows(rows))
 	}

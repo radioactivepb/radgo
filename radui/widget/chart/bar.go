@@ -440,7 +440,7 @@ func (b *BarChart) hoverBar(s, c int, keyboard bool, at gfx.Point) {
 		pt = gfx.Point{X: wr.X + min(max(r.X+r.W/2, pl.X), pl.X+pl.W), Y: wr.Y + min(max(r.Y, pl.Y), pl.Y+pl.H)}
 	}
 	b.tip.set(rows)
-	showTip(b, &b.tip, pt)
+	showTip(b, &b.tip, pt, !keyboard)
 	if keyboard {
 		b.sp.announce(b, joinRows(rows))
 	}

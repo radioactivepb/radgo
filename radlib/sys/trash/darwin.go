@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 // nsFeatureUnsupportedError is the NSCocoaErrorDomain code

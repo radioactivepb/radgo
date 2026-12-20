@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/internal/testfont/testtheme"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 type host struct{ fb *gfx.Surface }

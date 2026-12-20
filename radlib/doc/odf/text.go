@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/docx"
 )
 
 // ReadTextFile reads an OpenDocument text file (.odt, .ott or flat

@@ -4,7 +4,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // Nested or overlapping cidranges must not hide a range that contains the

@@ -3,7 +3,7 @@ package md4_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/md4"
+	"git.radon.win/radon/radgo/radlib/crypto/md4"
 )
 
 // MD4 is broken; it is here for NTLM and old formats that need it.

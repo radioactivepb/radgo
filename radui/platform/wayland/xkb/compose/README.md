@@ -3,7 +3,7 @@
 # compose
 
 ```go
-import "git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
+import "git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 ```
 
 Package compose reads X11 Compose tables (the files behind dead keys and the Compose key) and runs the key sequences through them.
@@ -46,8 +46,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )
 
 func main() {
@@ -169,8 +169,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb/compose"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )
 
 func main() {

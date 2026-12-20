@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+	"git.radon.win/radon/radgo/radlib/auth/webauthn"
 )
 
 // A passkey sign-up and sign-in server. sessions and users stand in for

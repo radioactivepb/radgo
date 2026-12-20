@@ -3,7 +3,7 @@
 # fuzzy
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/fuzzy"
+import "git.radon.win/radon/radgo/radlib/text/fuzzy"
 ```
 
 Package fuzzy finds and ranks the strings that match what a person is typing, the way pickers, command palettes, file finders and address\-bar completion do: typing "fbr" finds "FooBar.go" and "src/foo\_bar.go", the best matches come first, and the matched characters can be highlighted.
@@ -102,7 +102,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
+	"git.radon.win/radon/radgo/radlib/text/fuzzy"
 )
 
 func main() {
@@ -601,7 +601,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
+	"git.radon.win/radon/radgo/radlib/text/fuzzy"
 )
 
 func main() {
@@ -768,7 +768,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/fuzzy"
+	"git.radon.win/radon/radgo/radlib/text/fuzzy"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # xkb
 
 ```go
-import "git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+import "git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 ```
 
 Package xkb reads the text keymaps Wayland compositors send and maps key presses to keysyms and characters. It covers what a typical client needs: keycodes, key types, multiple groups (layouts) and virtual modifiers. It does not do compose sequences or dead keys; package compose does.
@@ -38,7 +38,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 )
 
 func main() {
@@ -187,7 +187,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 )
 
 func main() {

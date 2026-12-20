@@ -6,7 +6,7 @@ import (
 	"io"
 	"math/bits"
 
-	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
+	"git.radon.win/radon/radgo/radlib/hash/xxhash"
 )
 
 // WriterOptions configures a Writer. The zero value is level 3 with a

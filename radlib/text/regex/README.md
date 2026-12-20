@@ -3,7 +3,7 @@
 # regex
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/regex"
+import "git.radon.win/radon/radgo/radlib/text/regex"
 ```
 
 Package regex implements ECMAScript (JavaScript) regular expressions: the RegExp pattern syntax and matching semantics of ECMA\-262, including Annex B web\-compatibility syntax, named groups (with duplicates in different alternatives), lookbehind, modifiers such as (?i:...), the u and v flags with Unicode 18 property escapes, set operations, \\q\{\} string literals and the emoji properties of strings (\\p\{RGI\_Emoji\}).
@@ -330,7 +330,7 @@ import (
 	"fmt"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/text/regex"
+	"git.radon.win/radon/radgo/radlib/text/regex"
 )
 
 func main() {
@@ -421,7 +421,7 @@ import (
 	"fmt"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/text/regex"
+	"git.radon.win/radon/radgo/radlib/text/regex"
 )
 
 func main() {

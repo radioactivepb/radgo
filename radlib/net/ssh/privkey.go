@@ -17,7 +17,7 @@ import (
 	"fmt"
 	"math/big"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/pkcs8"
+	"git.radon.win/radon/radgo/radlib/crypto/pkcs8"
 )
 
 // ErrPassphraseRequired is returned for an encrypted key without a passphrase.

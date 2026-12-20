@@ -3,7 +3,7 @@
 # color
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/font/color"
+import "git.radon.win/radon/radgo/radlib/font/color"
 ```
 
 Package color reads the colour glyph tables of OpenType fonts: COLR (versions 0 and 1) with its CPAL palettes, CBDT/CBLC colour bitmaps and Apple's sbix bitmaps.
@@ -48,8 +48,8 @@ import (
 	stdcolor "image/color"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/color"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/color"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // printer is a Painter that prints the operations of a colour glyph. A
@@ -427,8 +427,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/color"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/color"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # shape
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/font/shape"
+import "git.radon.win/radon/radgo/radlib/font/shape"
 ```
 
 Package shape turns text into positioned glyphs using a font's OpenType layout tables (GSUB, GPOS, GDEF and the legacy kern table).
@@ -56,8 +56,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radlib-go/v2/font/shape"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/shape"
 )
 
 func main() {
@@ -148,7 +148,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/font/shape"
+	"git.radon.win/radon/radgo/radlib/font/shape"
 )
 
 func main() {
@@ -308,8 +308,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radlib-go/v2/font/shape"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/shape"
 )
 
 func main() {

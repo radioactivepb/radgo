@@ -3,7 +3,7 @@ package intern_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/intern"
+	"git.radon.win/radon/radgo/radlib/text/intern"
 )
 
 // InternBytes avoids allocating a string when the name is already known,

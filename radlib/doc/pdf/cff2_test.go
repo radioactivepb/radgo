@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // A CFF2 (variable) font, which font/sfnt can draw but not subset, is

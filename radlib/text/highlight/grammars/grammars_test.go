@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 // samples has a line per language and a scope the line must produce.

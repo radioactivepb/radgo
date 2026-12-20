@@ -3,7 +3,7 @@
 # build
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/app/build"
+import "git.radon.win/radon/radgo/radlib/app/build"
 ```
 
 Package build replaces a Makefile with an ordinary Go program. A project keeps a build.go at its root that describes its build as a graph of steps (compile, test, generate, package, sign, publish), and runs it with
@@ -26,8 +26,8 @@ For a desktop program, put this in build.go at the module root:
 package main
 
 import (
-	"git.radon.win/radon/radlib-go/v2/app/build"
-	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radgo/radlib/app/build"
+	"git.radon.win/radon/radgo/radlib/app/pack"
 
 	"example.com/pad/internal/brand"
 )
@@ -124,7 +124,7 @@ import (
 	"io"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
+	"git.radon.win/radon/radgo/radlib/app/build"
 )
 
 func main() {
@@ -451,8 +451,8 @@ import (
 	"image/draw"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
-	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radgo/radlib/app/build"
+	"git.radon.win/radon/radgo/radlib/app/pack"
 )
 
 func main() {
@@ -664,8 +664,8 @@ package main
 import (
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
-	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radgo/radlib/app/build"
+	"git.radon.win/radon/radgo/radlib/app/pack"
 )
 
 func main() {
@@ -717,7 +717,7 @@ import (
 	"context"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
+	"git.radon.win/radon/radgo/radlib/app/build"
 )
 
 func main() {
@@ -1165,7 +1165,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
+	"git.radon.win/radon/radgo/radlib/app/build"
 )
 
 func main() {
@@ -1334,7 +1334,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
+	"git.radon.win/radon/radgo/radlib/app/build"
 )
 
 func main() {

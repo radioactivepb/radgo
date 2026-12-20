@@ -22,7 +22,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 //go:embed data/*.json.gz

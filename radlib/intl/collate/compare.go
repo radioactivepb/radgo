@@ -3,7 +3,7 @@ package collate
 import (
 	"sort"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 // Strength is the number of levels compared. It names the UCA levels for

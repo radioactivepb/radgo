@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
 )
 
 // Store is loaded lazily from a gzipped file of lines

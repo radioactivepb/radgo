@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
 // TestMaxLineLengthNegativeUnlimited is issue #108 (DECISIONS.md,

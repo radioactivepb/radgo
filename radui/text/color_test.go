@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // colorGoldens lists the colour test fonts and the characters that have

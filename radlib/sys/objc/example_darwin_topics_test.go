@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 // Build a URL and ask for its parts.

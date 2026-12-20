@@ -39,9 +39,9 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/mdns"
-	"git.radon.win/radon/radlib-go/v2/net/stun"
-	"git.radon.win/radon/radlib-go/v2/net/turn"
+	"git.radon.win/radon/radgo/radlib/net/mdns"
+	"git.radon.win/radon/radgo/radlib/net/stun"
+	"git.radon.win/radon/radgo/radlib/net/turn"
 )
 
 // Server is a STUN or TURN server, as in RTCIceServer. URLs use the

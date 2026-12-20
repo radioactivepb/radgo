@@ -7,7 +7,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/instance"
+	"git.radon.win/radon/radgo/radlib/app/instance"
 )
 
 // Keep one instance; later launches hand their arguments over and exit.

@@ -3,7 +3,7 @@ package cascade
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func FuzzCascade(f *testing.F) {

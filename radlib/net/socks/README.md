@@ -3,7 +3,7 @@
 # socks
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/socks"
+import "git.radon.win/radon/radgo/radlib/net/socks"
 ```
 
 Package socks is a SOCKS4, SOCKS4a, SOCKS5 and SOCKS5h client dialer.
@@ -51,7 +51,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/socks"
 )
 
 func main() {
@@ -147,7 +147,7 @@ import (
 	"log"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/socks"
 )
 
 func main() {
@@ -202,7 +202,7 @@ import (
 	"net/url"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/socks"
 )
 
 func main() {
@@ -267,7 +267,7 @@ import (
 	"net/url"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/socks"
+	"git.radon.win/radon/radgo/radlib/net/socks"
 )
 
 func main() {

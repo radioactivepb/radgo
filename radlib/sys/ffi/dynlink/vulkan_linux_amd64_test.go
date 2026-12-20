@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
-	"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink/internal/vkprobe"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/sys/ffi/dynlink/internal/vkprobe"
 )
 
 // TestVulkan is the de-risking proof: dlopen libvulkan.so.1, enumerate

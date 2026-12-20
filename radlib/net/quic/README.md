@@ -3,7 +3,7 @@
 # quic
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/quic"
+import "git.radon.win/radon/radgo/radlib/net/quic"
 ```
 
 Package quic is a QUIC version 1 client (RFC 9000, 9001, 9002) built on the standard library's crypto/tls QUIC support.
@@ -27,7 +27,7 @@ import (
 	"io"
 	"net"
 
-	"git.radon.win/radon/radlib-go/v2/net/quic"
+	"git.radon.win/radon/radgo/radlib/net/quic"
 )
 
 func main() {
@@ -173,7 +173,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/quic"
+	"git.radon.win/radon/radgo/radlib/net/quic"
 )
 
 func main() {

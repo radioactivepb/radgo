@@ -3,7 +3,7 @@
 # sftp
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/sftp"
+import "git.radon.win/radon/radgo/radlib/net/sftp"
 ```
 
 Package sftp is an SFTP version 3 client (draft\-ietf\-secsh\-filexfer\-02), the version OpenSSH implements, over any byte stream such as an SSH "sftp" subsystem channel.
@@ -29,8 +29,8 @@ import (
 	"net"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/net/sftp"
-	"git.radon.win/radon/radlib-go/v2/net/ssh"
+	"git.radon.win/radon/radgo/radlib/net/sftp"
+	"git.radon.win/radon/radgo/radlib/net/ssh"
 )
 
 func main() {
@@ -195,7 +195,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/sftp"
+	"git.radon.win/radon/radgo/radlib/net/sftp"
 )
 
 func main() {
@@ -619,7 +619,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/net/sftp"
+	"git.radon.win/radon/radgo/radlib/net/sftp"
 )
 
 func main() {
@@ -709,7 +709,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"git.radon.win/radon/radlib-go/v2/net/sftp"
+	"git.radon.win/radon/radgo/radlib/net/sftp"
 )
 
 func main() {

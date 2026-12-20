@@ -29,7 +29,7 @@ import (
 	"os"
 	"strconv"
 
-	"git.radon.win/radon/radlib-go/v2/net/websocket"
+	"git.radon.win/radon/radgo/radlib/net/websocket"
 )
 
 func echo(c *websocket.Conn) {

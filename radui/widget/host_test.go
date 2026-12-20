@@ -5,9 +5,9 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/internal/testfont"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testfont"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // testHost is an offscreen Host.

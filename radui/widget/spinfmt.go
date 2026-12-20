@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/number"
 )
 
 // spinFmt formats and parses numbers for one locale and number of

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/compress/brotli"
+	"git.radon.win/radon/radgo/radlib/compress/brotli"
 )
 
 // NewWriter streams data into a Brotli stream. Writes can come in pieces,

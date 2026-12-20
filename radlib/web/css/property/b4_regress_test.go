@@ -3,7 +3,7 @@ package property
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 // font's <font-width-css3> part (condensed, expanded, ...) is lost: the

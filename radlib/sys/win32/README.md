@@ -3,7 +3,7 @@
 # win32
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/win32"
+import "git.radon.win/radon/radgo/radlib/sys/win32"
 ```
 
 Package win32 calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs.
@@ -54,7 +54,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # cookiejar
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/cookiejar"
+import "git.radon.win/radon/radgo/radlib/net/cookiejar"
 ```
 
 Package cookiejar is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set\-Cookie parsing, the storage model with Secure/\_\_Secure\-/\_\_Host\- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk.
@@ -38,7 +38,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/net/cookiejar"
+	"git.radon.win/radon/radgo/radlib/net/cookiejar"
 )
 
 func main() {
@@ -284,7 +284,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"git.radon.win/radon/radlib-go/v2/net/cookiejar"
+	"git.radon.win/radon/radgo/radlib/net/cookiejar"
 )
 
 func main() {

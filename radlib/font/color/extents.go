@@ -4,7 +4,7 @@ import (
 	stdcolor "image/color"
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // Extents returns the bounds of colour glyph g in font units, as

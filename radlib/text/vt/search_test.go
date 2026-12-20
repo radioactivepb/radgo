@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func searchScreen(t *testing.T, cols, rows int, text string) *Screen {

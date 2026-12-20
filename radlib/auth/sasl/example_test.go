@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/auth/sasl"
 )
 
 // Authenticate to an SMTP server that offers LOGIN and PLAIN.

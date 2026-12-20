@@ -3,7 +3,7 @@
 # list
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/intl/list"
+import "git.radon.win/radon/radgo/radlib/intl/list"
 ```
 
 Package list formats lists for a locale as ECMA\-402 Intl.ListFormat does ("a, b, and c"), from CLDR 48.2 listPatterns, including ICU's Spanish and Hebrew conjunction adjustments.
@@ -25,7 +25,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/list"
+	"git.radon.win/radon/radgo/radlib/intl/list"
 )
 
 func main() {
@@ -137,7 +137,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/list"
+	"git.radon.win/radon/radgo/radlib/intl/list"
 )
 
 func main() {

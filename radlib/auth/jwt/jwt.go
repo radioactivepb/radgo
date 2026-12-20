@@ -39,7 +39,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
 )
 
 // NumericDate is a JWT NumericDate: seconds since the Unix epoch, as a JSON

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // richContents draws spans with DrawRich on a PDF page and returns the

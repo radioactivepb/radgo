@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/netmon"
+	"git.radon.win/radon/radgo/radlib/sys/netmon"
 )
 
 // One-off check of the network state.

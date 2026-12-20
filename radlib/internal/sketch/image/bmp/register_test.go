@@ -5,7 +5,7 @@ import (
 	"image"
 	"testing"
 
-	_ "git.radon.win/radon/radlib-go/v2/internal/sketch/image/bmp"
+	_ "git.radon.win/radon/radgo/radlib/internal/sketch/image/bmp"
 )
 
 // The stub package must not register a panicking decoder.

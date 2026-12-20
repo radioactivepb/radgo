@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // TestVorbisCommentsWrap is issue #165 (Addendum 20, V2b): on 32-bit

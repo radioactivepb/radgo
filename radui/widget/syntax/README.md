@@ -3,7 +3,7 @@
 # syntax
 
 ```go
-import "git.radon.win/radon/radui-go/v2/widget/syntax"
+import "git.radon.win/radon/radgo/radui/widget/syntax"
 ```
 
 Package syntax colours text in radui widgets with TextMate grammars and VS Code colour themes, using radlib\-go's text/highlight: the same grammars and themes VS Code, Sublime Text and GitHub use, so any language with a grammar can be highlighted.
@@ -34,10 +34,10 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/syntax"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/syntax"
 )
 
 func main() {
@@ -115,11 +115,11 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/syntax"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/syntax"
 )
 
 func main() {
@@ -198,9 +198,9 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/highlight/grammars"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
-	"git.radon.win/radon/radui-go/v2/widget/syntax"
+	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
+	"git.radon.win/radon/radgo/radui/widget/syntax"
 )
 
 func main() {

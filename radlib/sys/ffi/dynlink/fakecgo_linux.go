@@ -8,7 +8,7 @@ package dynlink
 import (
 	_ "unsafe" // for go:linkname
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi/internal/dl"
+	"git.radon.win/radon/radgo/radlib/sys/ffi/internal/dl"
 )
 
 // The libc functions the shim calls are imported in libc_linux_$GOARCH.go.

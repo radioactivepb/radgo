@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/textenc"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 // Decoding bytes from the web or a file: a byte order mark wins over the

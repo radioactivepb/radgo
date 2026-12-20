@@ -7,8 +7,8 @@ import (
 	"time"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 // Time returns the time since the last keyboard or mouse input, from

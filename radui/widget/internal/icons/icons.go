@@ -7,7 +7,7 @@ package icons
 import (
 	"math"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Func draws an icon into r, in colour col.

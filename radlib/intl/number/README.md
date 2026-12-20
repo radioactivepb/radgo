@@ -3,7 +3,7 @@
 # number
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/intl/number"
+import "git.radon.win/radon/radgo/radlib/intl/number"
 ```
 
 Package number formats numbers for a locale as ECMA\-402 Intl.NumberFormat does, from CLDR 48.2 data: decimal, percent, currency and unit styles; standard, scientific, engineering and compact notation; every rounding and sign option; and formatToParts.
@@ -34,7 +34,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/number"
 )
 
 func main() {
@@ -204,7 +204,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/number"
 )
 
 func main() {

@@ -3,7 +3,7 @@ package xkb_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 )
 
 // A keyboard with two layouts (groups) puts different characters on the

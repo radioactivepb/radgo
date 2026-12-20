@@ -3,7 +3,7 @@
 # netmon
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/netmon"
+import "git.radon.win/radon/radgo/radlib/sys/netmon"
 ```
 
 Package netmon tells a program whether the network is up, whether the connection is metered (a phone hotspot, a capped plan), and when that changes, so it can pause syncing offline, avoid large downloads on metered links, and reconnect as soon as the network returns.
@@ -36,7 +36,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/netmon"
+	"git.radon.win/radon/radgo/radlib/sys/netmon"
 )
 
 func main() {
@@ -141,7 +141,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/netmon"
+	"git.radon.win/radon/radgo/radlib/sys/netmon"
 )
 
 func main() {
@@ -239,7 +239,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/netmon"
+	"git.radon.win/radon/radgo/radlib/sys/netmon"
 )
 
 func main() {

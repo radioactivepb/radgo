@@ -23,8 +23,8 @@
 //	package main
 //
 //	import (
-//		"git.radon.win/radon/radlib-go/v2/app/build"
-//		"git.radon.win/radon/radlib-go/v2/app/pack"
+//		"git.radon.win/radon/radgo/radlib/app/build"
+//		"git.radon.win/radon/radgo/radlib/app/pack"
 //
 //		"example.com/pad/internal/brand"
 //	)

@@ -6,7 +6,7 @@ import (
 	"os"
 	"os/exec"
 
-	"git.radon.win/radon/radlib-go/v2/sys/pty"
+	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 // Run a command on a pty, copy what it writes to the terminal to

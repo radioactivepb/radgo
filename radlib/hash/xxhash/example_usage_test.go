@@ -3,7 +3,7 @@ package xxhash_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
+	"git.radon.win/radon/radgo/radlib/hash/xxhash"
 )
 
 // Sum128 returns the 128-bit XXH3 digest. Uint128.Bytes gives it in

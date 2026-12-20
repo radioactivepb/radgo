@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/text/regex"
+	"git.radon.win/radon/radgo/radlib/text/regex"
 )
 
 // This file follows vscode-textmate's rule.ts: grammars compile into

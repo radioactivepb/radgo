@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/textenc"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 // charsetReader decodes XML in legacy encodings (ISO-8859-1 package

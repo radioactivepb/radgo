@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // With Quotes and InlineComments, a line of quote characters must parse

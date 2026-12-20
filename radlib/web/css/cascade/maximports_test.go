@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // fanLoader serves sheets that each @import two new URLs, so the chain

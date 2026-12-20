@@ -3,7 +3,7 @@
 # message
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/intl/message"
+import "git.radon.win/radon/radgo/radlib/intl/message"
 ```
 
 Package message formats ICU MessageFormat (version 1) patterns and keeps catalogs of translated messages.
@@ -124,7 +124,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/message"
+	"git.radon.win/radon/radgo/radlib/intl/message"
 )
 
 func main() {
@@ -296,7 +296,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/message"
+	"git.radon.win/radon/radgo/radlib/intl/message"
 )
 
 func main() {

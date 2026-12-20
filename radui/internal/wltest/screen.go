@@ -5,9 +5,9 @@ package wltest
 import (
 	"errors"
 
-	"git.radon.win/radon/radlib-go/v2/sys/memfd"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radlib/sys/memfd"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // Screen captures the first output through zwlr_screencopy_manager_v1,

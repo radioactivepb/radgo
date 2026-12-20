@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // A screen saver service whose methods answer with an empty body (a void

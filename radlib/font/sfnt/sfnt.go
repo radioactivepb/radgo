@@ -37,7 +37,7 @@ import (
 	"math"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // GlyphID indexes a glyph in a font. Glyph 0 is .notdef.

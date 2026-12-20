@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 // DefaultMaxSteps is the step budget of one match by [Registry.Match],

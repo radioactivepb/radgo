@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Repainting a region whose left edge falls partway across a button

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/cose"
-	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
+	"git.radon.win/radon/radgo/radlib/crypto/cose"
+	"git.radon.win/radon/radgo/radlib/encoding/cbor"
 )
 
 // TestB4HugeRSAAttestationCert: a packed attestation certificate with an

@@ -3,7 +3,7 @@
 # locale
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/intl/locale"
+import "git.radon.win/radon/radgo/radlib/intl/locale"
 ```
 
 Package locale parses, canonicalizes and resolves Unicode locale identifiers (UTS \#35, as used by ECMA\-402 Intl): BCP 47 syntax with Unicode extensions, CLDR alias replacement, likely subtags (Maximize and Minimize), parent locales for data fallback, and lookup matching. Data is CLDR 48.2.

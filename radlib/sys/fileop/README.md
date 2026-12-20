@@ -3,7 +3,7 @@
 # fileop
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/fileop"
+import "git.radon.win/radon/radgo/radlib/sys/fileop"
 ```
 
 Package fileop copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists.
@@ -57,7 +57,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fileop"
+	"git.radon.win/radon/radgo/radlib/sys/fileop"
 )
 
 func main() {
@@ -173,7 +173,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fileop"
+	"git.radon.win/radon/radgo/radlib/sys/fileop"
 )
 
 func main() {
@@ -235,7 +235,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fileop"
+	"git.radon.win/radon/radgo/radlib/sys/fileop"
 )
 
 func main() {

@@ -27,10 +27,10 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/keyring"
-	"git.radon.win/radon/radlib-go/v2/sys/notify"
-	"git.radon.win/radon/radlib-go/v2/sys/trash"
-	"git.radon.win/radon/radlib-go/v2/sys/tray"
+	"git.radon.win/radon/radgo/radlib/sys/keyring"
+	"git.radon.win/radon/radgo/radlib/sys/notify"
+	"git.radon.win/radon/radgo/radlib/sys/trash"
+	"git.radon.win/radon/radgo/radlib/sys/tray"
 )
 
 // The keyring item the keyring command writes and removes again.

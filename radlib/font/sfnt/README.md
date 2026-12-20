@@ -3,7 +3,7 @@
 # sfnt
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/font/sfnt"
+import "git.radon.win/radon/radgo/radlib/font/sfnt"
 ```
 
 Package sfnt parses TrueType and OpenType font files (.ttf, .otf and .ttc collections): glyph outlines from both glyf and CFF tables, character mapping, metrics, kerning and names. It reads everything lazily from the byte slice it is given and never panics on malformed input.
@@ -30,7 +30,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 func main() {
@@ -314,7 +314,7 @@ import (
 	"math"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 func main() {
@@ -368,7 +368,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 func main() {

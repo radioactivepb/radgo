@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/idle"
+	"git.radon.win/radon/radgo/radlib/sys/idle"
 )
 
 // Set a chat presence to "away" after five idle minutes or a lock.

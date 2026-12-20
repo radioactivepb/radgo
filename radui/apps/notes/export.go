@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
-	"git.radon.win/radon/radlib-go/v2/text/highlight/themes"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
-	"git.radon.win/radon/radui-go/v2/widget/pdfexport"
-	"git.radon.win/radon/radui-go/v2/widget/syntax"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget/pdfexport"
+	"git.radon.win/radon/radgo/radui/widget/syntax"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // chooseExport asks where to save the open note as PDF, then exports.

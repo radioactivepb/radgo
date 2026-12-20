@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/intl/plural"
+	"git.radon.win/radon/radgo/radlib/intl/plural"
 )
 
 type jsOptions struct {

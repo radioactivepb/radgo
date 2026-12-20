@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/archive/extract"
+	"git.radon.win/radon/radgo/radlib/archive/extract"
 )
 
 // Reader unpacks a stream, such as an HTTP response body, without

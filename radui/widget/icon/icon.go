@@ -28,9 +28,9 @@
 package icon
 
 import (
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/internal/icons"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/icons"
 )
 
 func wrap(f icons.Func) widget.Icon {

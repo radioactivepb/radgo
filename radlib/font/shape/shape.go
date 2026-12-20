@@ -59,7 +59,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // Feature turns an OpenType feature on or off, for the whole text or a

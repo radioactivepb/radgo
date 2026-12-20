@@ -3,8 +3,8 @@ package widget
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Popovers and popup menus give the focus back through Root.Pop, so the

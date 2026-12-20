@@ -3,7 +3,7 @@ package dataurl_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/dataurl"
+	"git.radon.win/radon/radgo/radlib/net/dataurl"
 )
 
 // ForgivingBase64Decode accepts input without padding or with embedded

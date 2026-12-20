@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Content coding names, in the normalized form ParseCodings returns and

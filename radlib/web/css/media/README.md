@@ -3,7 +3,7 @@
 # media
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/css/media"
+import "git.radon.win/radon/radgo/radlib/web/css/media"
 ```
 
 Package media parses, evaluates and serializes CSS media queries (Media Queries Level 4, with the Level 5 features), as used by @media, @import, \<link media\>, \<source media\> and matchMedia().
@@ -190,7 +190,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
 )
 
 func main() {
@@ -305,7 +305,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
 )
 
 func main() {

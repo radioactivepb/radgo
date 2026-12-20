@@ -3,7 +3,7 @@
 # xlsx
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/doc/xlsx"
+import "git.radon.win/radon/radgo/radlib/doc/xlsx"
 ```
 
 Package xlsx reads and writes Excel workbooks (.xlsx, Office Open XML SpreadsheetML).
@@ -54,7 +54,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
+	"git.radon.win/radon/radgo/radlib/doc/xlsx"
 )
 
 func main() {
@@ -238,7 +238,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
+	"git.radon.win/radon/radgo/radlib/doc/xlsx"
 )
 
 func main() {
@@ -614,7 +614,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/xlsx"
+	"git.radon.win/radon/radgo/radlib/doc/xlsx"
 )
 
 func main() {

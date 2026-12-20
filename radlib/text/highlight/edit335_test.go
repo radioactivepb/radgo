@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
 // TestHighlighterStaleAfterPartialRepaint (#335): an edit that changes a line's end state,

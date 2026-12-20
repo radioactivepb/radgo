@@ -30,7 +30,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/net/idna"
+	"git.radon.win/radon/radgo/radlib/net/idna"
 )
 
 //go:embed data/public_suffix_list.dat.gz

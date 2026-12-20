@@ -3,7 +3,7 @@
 # origin
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/origin"
+import "git.radon.win/radon/radgo/radlib/web/origin"
 ```
 
 Package origin is the web origin model of the HTML Standard (7.1 "Origin") and the URL Standard (4.7 "origin"): tuple and opaque origins, their serialization, same\-origin and same\-site comparison, schemeful sites, the Sec\-Fetch\-Site relation, and the origin rules for blob:, data:, about:blank, file: and sandboxed frames.
@@ -82,8 +82,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/url"
-	"git.radon.win/radon/radlib-go/v2/web/origin"
+	"git.radon.win/radon/radgo/radlib/net/url"
+	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 func main() {
@@ -275,7 +275,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/origin"
+	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 func main() {
@@ -392,7 +392,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/origin"
+	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 func main() {
@@ -475,8 +475,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/url"
-	"git.radon.win/radon/radlib-go/v2/web/origin"
+	"git.radon.win/radon/radgo/radlib/net/url"
+	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 func main() {
@@ -643,8 +643,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/url"
-	"git.radon.win/radon/radlib-go/v2/web/origin"
+	"git.radon.win/radon/radgo/radlib/net/url"
+	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 func main() {
@@ -742,8 +742,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/url"
-	"git.radon.win/radon/radlib-go/v2/web/origin"
+	"git.radon.win/radon/radgo/radlib/net/url"
+	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 func main() {

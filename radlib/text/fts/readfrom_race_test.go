@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // ReadFrom must drop the sorted-term cache before it releases the lock,

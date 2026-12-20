@@ -5,7 +5,7 @@ package window
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // A small core keyboard mapping as an XKB server reports it, four

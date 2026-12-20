@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/icc"
+	"git.radon.win/radon/radgo/radlib/image/icc"
 )
 
 // Convert Display P3 colours to sRGB. For whole images, Transform.Image

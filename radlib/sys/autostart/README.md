@@ -3,7 +3,7 @@
 # autostart
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/autostart"
+import "git.radon.win/radon/radgo/radlib/sys/autostart"
 ```
 
 Package autostart starts a program when the user logs in.
@@ -37,7 +37,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/autostart"
+	"git.radon.win/radon/radgo/radlib/sys/autostart"
 )
 
 func main() {
@@ -103,7 +103,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/autostart"
+	"git.radon.win/radon/radgo/radlib/sys/autostart"
 )
 
 func main() {
@@ -137,7 +137,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/autostart"
+	"git.radon.win/radon/radgo/radlib/sys/autostart"
 )
 
 func main() {
@@ -176,7 +176,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/autostart"
+	"git.radon.win/radon/radgo/radlib/sys/autostart"
 )
 
 func main() {

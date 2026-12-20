@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 func TestRichLayout(t *testing.T) {

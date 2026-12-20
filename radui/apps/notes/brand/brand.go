@@ -16,9 +16,9 @@ package brand
 import (
 	"image"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 // Icon returns the app icon at size by size pixels: a white page with

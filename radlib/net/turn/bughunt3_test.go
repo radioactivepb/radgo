@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/net/stun"
+	"git.radon.win/radon/radgo/radlib/net/stun"
 )
 
 func testStreamRelay(peer netip.AddrPort, bound bool, sent *[]byte) *Relay {

@@ -3,7 +3,7 @@ package reltime_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/reltime"
+	"git.radon.win/radon/radgo/radlib/intl/reltime"
 )
 
 // New fixes a locale and options like Intl.RelativeTimeFormat. Negative

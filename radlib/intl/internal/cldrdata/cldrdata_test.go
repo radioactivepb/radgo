@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
 )
 
 func testStore(t *testing.T, lines string) *Store {

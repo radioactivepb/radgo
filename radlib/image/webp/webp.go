@@ -30,7 +30,7 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radgo/radlib/image/anim"
 )
 
 // DefaultMaxPixels bounds the canvas and every frame. It applies when

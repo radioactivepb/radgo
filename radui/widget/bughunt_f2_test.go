@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Regression tests for the 2.0 bug hunt: #179, #180, #181 and #184.

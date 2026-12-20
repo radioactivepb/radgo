@@ -7,7 +7,7 @@ import (
 	"log"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // Look up a symbol without panicking when it may be missing.

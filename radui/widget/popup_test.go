@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // popupHost is an offscreen host whose popups are offscreen too, placed

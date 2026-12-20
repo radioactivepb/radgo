@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // hostile returns n glyph-sized random polygons that are not glyphs.

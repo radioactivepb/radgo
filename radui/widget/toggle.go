@@ -1,9 +1,9 @@
 package widget
 
 import (
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // toggleKind selects the indicator a toggle draws.

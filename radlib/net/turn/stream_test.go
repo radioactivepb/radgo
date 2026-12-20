@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/net/stun"
+	"git.radon.win/radon/radgo/radlib/net/stun"
 )
 
 // pipeServer is a minimal unauthenticated TURN server over a stream conn.

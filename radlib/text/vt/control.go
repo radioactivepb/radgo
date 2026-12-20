@@ -6,7 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
 // Control functions: C0 controls, ESC, CSI and OSC sequences, modes,

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/idna"
+	"git.radon.win/radon/radgo/radlib/net/idna"
 )
 
 // ToASCII maps a name (case folding, width folding, normalization) and

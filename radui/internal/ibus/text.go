@@ -3,7 +3,7 @@ package ibus
 import (
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // MaxText is the longest preedit or commit text accepted, in bytes. A

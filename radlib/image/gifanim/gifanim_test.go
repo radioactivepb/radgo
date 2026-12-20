@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radgo/radlib/image/anim"
 )
 
 func read(t testing.TB, name string) []byte {

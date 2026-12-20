@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/platform/darwin"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
 // TestIssue262ModalKeyStateE2E: a file panel opened from a shortcut runs

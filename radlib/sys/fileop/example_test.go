@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/fileop"
+	"git.radon.win/radon/radgo/radlib/sys/fileop"
 )
 
 func Example() {

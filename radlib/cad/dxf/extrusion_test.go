@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
-	"git.radon.win/radon/radlib-go/v2/cad/internal/arcsweep"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
 )
 
 // readEntities reads one ENTITIES section made of the given entity

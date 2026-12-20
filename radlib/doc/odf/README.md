@@ -3,7 +3,7 @@
 # odf
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/doc/odf"
+import "git.radon.win/radon/radgo/radlib/doc/odf"
 ```
 
 Package odf reads OpenDocument text documents and spreadsheets (.odt, .ods, their templates, and the flat XML .fodt and .fods), as written by LibreOffice, OpenOffice, Google Docs and Microsoft Office.
@@ -102,7 +102,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/odf"
+	"git.radon.win/radon/radgo/radlib/doc/odf"
 )
 
 func main() {
@@ -270,7 +270,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/odf"
+	"git.radon.win/radon/radgo/radlib/doc/odf"
 )
 
 func main() {

@@ -4,7 +4,7 @@ import (
 	"math"
 	"sort"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // lineRec is one line piece with its direction bucket, angle, offset and

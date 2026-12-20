@@ -3,7 +3,7 @@
 # dxf
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/cad/dxf"
+import "git.radon.win/radon/radgo/radlib/cad/dxf"
 ```
 
 Package dxf reads and writes AutoCAD DXF files in the ASCII form, from and to the model in cad/drawing.
@@ -38,8 +38,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
-	"git.radon.win/radon/radlib-go/v2/cad/dxf"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/dxf"
 )
 
 func main() {
@@ -278,7 +278,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/cad/dxf"
+	"git.radon.win/radon/radgo/radlib/cad/dxf"
 )
 
 func main() {

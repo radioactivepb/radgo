@@ -11,9 +11,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
-	"git.radon.win/radon/radlib-go/v2/cad/internal/arcsweep"
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Version is a DXF file version, named by its $ACADVER value.

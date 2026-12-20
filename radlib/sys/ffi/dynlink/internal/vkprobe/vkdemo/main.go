@@ -15,8 +15,8 @@ import (
 	"os"
 	"runtime"
 
-	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
-	"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink/internal/vkprobe"
+	_ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
+	"git.radon.win/radon/radgo/radlib/sys/ffi/dynlink/internal/vkprobe"
 )
 
 func main() {

@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 // maxTries bounds the search for a free name in a trash folder.

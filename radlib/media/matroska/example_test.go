@@ -6,8 +6,8 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/matroska"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
 )
 
 // List the tracks of a WebM file and count its packets.

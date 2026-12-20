@@ -19,13 +19,13 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/app/instance"
-	"git.radon.win/radon/radlib-go/v2/sys/fswatch"
-	"git.radon.win/radon/radlib-go/v2/sys/notify"
-	"git.radon.win/radon/radlib-go/v2/sys/tray"
-	"git.radon.win/radon/radui-go/v2/apps/notes/brand"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radlib/app/instance"
+	"git.radon.win/radon/radgo/radlib/sys/fswatch"
+	"git.radon.win/radon/radgo/radlib/sys/notify"
+	"git.radon.win/radon/radgo/radlib/sys/tray"
+	"git.radon.win/radon/radgo/radui/apps/notes/brand"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // appID names the app to the desktop and to later launches.

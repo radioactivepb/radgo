@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/ics"
+	"git.radon.win/radon/radgo/radlib/encoding/ics"
 )
 
 // Read the events of a calendar.

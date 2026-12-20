@@ -28,7 +28,7 @@ import (
 	"image/jpeg"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/image/exif"
+	"git.radon.win/radon/radgo/radlib/image/exif"
 )
 
 // ErrFormat reports data that is not a JPEG stream. A stream that ends

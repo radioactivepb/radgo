@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // StringMaps must decode nested maps in time linear in the input, not

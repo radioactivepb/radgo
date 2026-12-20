@@ -3,7 +3,7 @@ package bidi_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 )
 
 // Lay out one line of mixed English and Hebrew: resolve the levels, then

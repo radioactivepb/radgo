@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/web/html"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // ErrTooLarge is wrapped by the error HTMLBlocks returns when one of

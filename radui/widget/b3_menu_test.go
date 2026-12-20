@@ -3,7 +3,7 @@ package widget
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // An item with an empty, non-nil Submenu is an item without one: hovering

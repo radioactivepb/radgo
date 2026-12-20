@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
 )
 
 // Open a file, read its metadata and extract the text of every page.

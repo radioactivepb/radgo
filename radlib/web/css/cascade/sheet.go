@@ -5,10 +5,10 @@ import (
 	"net/url"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/css/media"
-	"git.radon.win/radon/radlib-go/v2/web/css/property"
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/property"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 )
 
 // Origin is the cascade origin of a style sheet: who wrote it.

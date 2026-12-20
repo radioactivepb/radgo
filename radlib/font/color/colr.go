@@ -3,8 +3,8 @@ package color
 import (
 	"math"
 
-	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/internal/varstore"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // noVar is the VarIndexBase of a value that does not vary

@@ -5,7 +5,7 @@ import (
 	"time"
 	_ "time/tzdata" // the zones below, on a machine without a zone database
 
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Days whose clocks go forward over midnight, so that they have no

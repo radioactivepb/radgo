@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/exif"
+	"git.radon.win/radon/radgo/radlib/image/exif"
 )
 
 func ExampleOrient() {

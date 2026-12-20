@@ -3,8 +3,8 @@ package selector
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // HTMLElement adapts a web/html element node to [Element]. Make one

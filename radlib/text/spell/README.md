@@ -3,7 +3,7 @@
 # spell
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/text/spell"
+import "git.radon.win/radon/radgo/radlib/text/spell"
 ```
 
 Package spell is a spell checker that reads Hunspell dictionaries, the .aff/.dic pairs used by LibreOffice, Firefox, Chromium and most Linux desktops (package hunspell\-en and friends install them under /usr/share/hunspell).
@@ -42,7 +42,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/text/spell"
+	"git.radon.win/radon/radgo/radlib/text/spell"
 )
 
 func main() {
@@ -189,7 +189,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/spell"
+	"git.radon.win/radon/radgo/radlib/text/spell"
 )
 
 func main() {
@@ -226,7 +226,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/text/spell"
+	"git.radon.win/radon/radgo/radlib/text/spell"
 )
 
 func main() {
@@ -313,7 +313,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/text/spell"
+	"git.radon.win/radon/radgo/radlib/text/spell"
 )
 
 func main() {

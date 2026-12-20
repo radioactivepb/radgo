@@ -63,7 +63,7 @@ package displaylist
 import (
 	"image"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
 const sketch = "displaylist: API sketch, not implemented"

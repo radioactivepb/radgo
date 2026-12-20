@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // theoraTrack returns a Theora track whose identification header has

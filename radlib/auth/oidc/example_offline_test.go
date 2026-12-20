@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/auth/oauth2"
-	"git.radon.win/radon/radlib-go/v2/auth/oidc"
+	"git.radon.win/radon/radgo/radlib/auth/oauth2"
+	"git.radon.win/radon/radgo/radlib/auth/oidc"
 )
 
 // HalfHash computes at_hash and c_hash (OpenID Connect Core 3.1.3.6).

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // TestSuiteJSON decodes every valid yaml-test-suite case that has an

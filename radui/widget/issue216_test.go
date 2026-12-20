@@ -3,8 +3,8 @@ package widget
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // radui-go issue #216: an edit that joins a lone "\r" and a "\n" into

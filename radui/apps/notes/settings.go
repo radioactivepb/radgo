@@ -4,9 +4,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
-	"git.radon.win/radon/radlib-go/v2/sys/dirs"
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 // Settings are the app's preferences, kept in settings.toml in the

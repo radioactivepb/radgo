@@ -3,7 +3,7 @@
 # toml
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/toml"
+import "git.radon.win/radon/radgo/radlib/encoding/toml"
 ```
 
 Package toml reads and writes TOML 1.1 and 1.0 documents.
@@ -32,7 +32,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
 )
 
 type Config struct {
@@ -170,7 +170,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
 )
 
 func main() {
@@ -260,7 +260,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
 )
 
 type Config struct {
@@ -364,7 +364,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
 )
 
 func main() {

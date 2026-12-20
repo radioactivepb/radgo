@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // fakeWaylandConn returns a client connection whose server end reads

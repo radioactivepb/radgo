@@ -12,7 +12,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
 // hostile returns drawings that stress the writer: every one is accepted

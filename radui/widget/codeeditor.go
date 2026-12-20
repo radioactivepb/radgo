@@ -9,14 +9,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
-	"git.radon.win/radon/radlib-go/v2/unicode/width"
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	"git.radon.win/radon/radgo/radlib/unicode/width"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // DefaultCodeTabWidth is the tab width of a CodeEditor whose TabWidth is

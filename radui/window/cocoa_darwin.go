@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/platform/darwin"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
 // AppKit must be driven from the process's main thread. Locking the

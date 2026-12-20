@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/doc/markdown"
-	"git.radon.win/radon/radlib-go/v2/web/html"
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+	"git.radon.win/radon/radgo/radlib/web/html"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 var ui3Floats = []float64{0, 1, -1, 0.5, 13, 40, 400, 1e9, -1e9, math.NaN(), math.Inf(1), math.Inf(-1)}

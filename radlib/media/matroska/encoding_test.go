@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // Element IDs used only to build test files (RFC 9559 §5.1.4.1.31).

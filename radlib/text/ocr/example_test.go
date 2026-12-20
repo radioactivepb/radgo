@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/draw"
 
-	"git.radon.win/radon/radlib-go/v2/text/ocr"
+	"git.radon.win/radon/radgo/radlib/text/ocr"
 )
 
 func ExampleLine_Text() {

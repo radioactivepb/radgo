@@ -3,7 +3,7 @@
 # kv
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/storage/kv"
+import "git.radon.win/radon/radgo/radlib/storage/kv"
 ```
 
 Package kv is an embedded, single\-file, crash\-safe key\-value store.
@@ -65,7 +65,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 func main() {
@@ -348,7 +348,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/storage/kv"
+	"git.radon.win/radon/radgo/radlib/storage/kv"
 )
 
 func main() {

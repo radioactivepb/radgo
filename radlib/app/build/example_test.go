@@ -10,8 +10,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/app/build"
-	"git.radon.win/radon/radlib-go/v2/app/pack"
+	"git.radon.win/radon/radgo/radlib/app/build"
+	"git.radon.win/radon/radgo/radlib/app/pack"
 )
 
 // A build.go is a main package; Main reads os.Args. Here Options.Args

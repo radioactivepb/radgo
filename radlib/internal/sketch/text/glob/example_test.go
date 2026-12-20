@@ -5,7 +5,7 @@ import (
 	"io/fs"
 	"testing/fstest"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/text/glob"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/text/glob"
 )
 
 // While the package is a sketch the examples have no "Output:" line, so

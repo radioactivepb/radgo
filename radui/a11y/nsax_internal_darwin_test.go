@@ -5,7 +5,7 @@ package a11y
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 var parentBox = gfx.Rect{W: 300, H: 200}

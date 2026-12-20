@@ -3,7 +3,7 @@
 # rtf
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/doc/rtf"
+import "git.radon.win/radon/radgo/radlib/doc/rtf"
 ```
 
 Package rtf reads Rich Text Format documents (.rtf), as written by Word, WordPad, LibreOffice, TextEdit and many other programs, into the doc/docx document model. That gives plain text, Markdown and DOCX output for free:
@@ -68,7 +68,7 @@ import (
 	"log"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/doc/rtf"
+	"git.radon.win/radon/radgo/radlib/doc/rtf"
 )
 
 func main() {
@@ -118,7 +118,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/doc/rtf"
+	"git.radon.win/radon/radgo/radlib/doc/rtf"
 )
 
 func main() {

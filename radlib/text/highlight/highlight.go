@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
 // Tokenize tokenizes a whole text and returns the tokens of each line.

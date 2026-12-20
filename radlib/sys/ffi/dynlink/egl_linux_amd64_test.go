@@ -10,7 +10,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // EGL and GLES 2 constants (Khronos eglext.h, gl2.h).

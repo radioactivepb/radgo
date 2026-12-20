@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/script/js/parser"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/script/js/parser"
 )
 
 // ExampleParseScript reports a syntax error with its position.

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 )
 
 // ID is an Objective-C object pointer. The zero ID is nil.

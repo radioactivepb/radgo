@@ -10,9 +10,9 @@ import (
 	"hash/crc32"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/image/exif"
-	"git.radon.win/radon/radlib-go/v2/image/iptc"
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/image/exif"
+	"git.radon.win/radon/radgo/radlib/image/iptc"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Blocks is a set of metadata blocks.

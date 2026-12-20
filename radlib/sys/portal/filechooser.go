@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 const ifFileChooser = "org.freedesktop.portal.FileChooser"

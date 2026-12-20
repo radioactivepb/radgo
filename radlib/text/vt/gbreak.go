@@ -1,6 +1,6 @@
 package vt
 
-import "git.radon.win/radon/radlib-go/v2/unicode/segment"
+import "git.radon.win/radon/radgo/radlib/unicode/segment"
 
 // The checks below stand in for the Grapheme_Cluster_Break lookups
 // RadTerm made against its own tables. unicode/segment does not export

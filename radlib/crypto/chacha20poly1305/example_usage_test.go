@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
+	"git.radon.win/radon/radgo/radlib/crypto/chacha20poly1305"
 )
 
 // XORKeyStream encrypts and decrypts in place. It does not authenticate

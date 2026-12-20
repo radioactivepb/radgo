@@ -3,7 +3,7 @@
 # ftp
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/ftp"
+import "git.radon.win/radon/radgo/radlib/net/ftp"
 ```
 
 Package ftp is an FTP and FTPS client (RFC 959, RFC 2228 and RFC 4217 for TLS, RFC 2428 for EPSV and EPRT, RFC 3659 for SIZE, MDTM and REST).
@@ -62,7 +62,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/net/ftp"
+	"git.radon.win/radon/radgo/radlib/net/ftp"
 )
 
 func main() {
@@ -358,7 +358,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/ftp"
+	"git.radon.win/radon/radgo/radlib/net/ftp"
 )
 
 func main() {
@@ -466,7 +466,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/net/ftp"
+	"git.radon.win/radon/radgo/radlib/net/ftp"
 )
 
 func main() {
@@ -539,7 +539,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/ftp"
+	"git.radon.win/radon/radgo/radlib/net/ftp"
 )
 
 func main() {

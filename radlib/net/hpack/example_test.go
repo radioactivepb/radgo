@@ -3,7 +3,7 @@ package hpack_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/hpack"
+	"git.radon.win/radon/radgo/radlib/net/hpack"
 )
 
 func Example() {

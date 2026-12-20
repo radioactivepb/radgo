@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/cbor"
+	"git.radon.win/radon/radgo/radlib/encoding/cbor"
 )
 
 // The sign1-tests of github.com/cose-wg/Examples.

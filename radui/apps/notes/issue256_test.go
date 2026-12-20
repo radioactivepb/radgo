@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 // toastButtons returns the buttons labelled label on the window's

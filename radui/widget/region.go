@@ -1,6 +1,6 @@
 package widget
 
-import "git.radon.win/radon/radui-go/v2/gfx"
+import "git.radon.win/radon/radgo/radui/gfx"
 
 // region is a set of damaged rectangles. Rectangles that overlap enough
 // that painting their bounding box costs little more are merged, and

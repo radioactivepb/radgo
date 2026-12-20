@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 // Ask where to save a file, with a file type filter.

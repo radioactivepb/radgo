@@ -6,7 +6,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // FillRect is not in radlib's sys/win32 yet; it is declared here until

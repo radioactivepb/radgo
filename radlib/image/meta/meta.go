@@ -32,9 +32,9 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/image/exif"
-	"git.radon.win/radon/radlib-go/v2/image/iptc"
-	"git.radon.win/radon/radlib-go/v2/image/xmp"
+	"git.radon.win/radon/radgo/radlib/image/exif"
+	"git.radon.win/radon/radgo/radlib/image/iptc"
+	"git.radon.win/radon/radgo/radlib/image/xmp"
 )
 
 // Metadata is the metadata found in a file, as raw blocks.

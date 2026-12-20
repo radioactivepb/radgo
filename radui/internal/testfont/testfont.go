@@ -13,7 +13,7 @@ import (
 	"embed"
 	"sync"
 
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 //go:embed testdata/*.otf testdata/*.ttf

@@ -3,7 +3,7 @@
 package window
 
 import (
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 type dndState struct {

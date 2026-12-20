@@ -5,7 +5,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // issue254Run scrolls a view in a window whose host keeps the last

@@ -78,7 +78,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/crypto/minisign"
 )
 
 // Manifest describes the latest release.

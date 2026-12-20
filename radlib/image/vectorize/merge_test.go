@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // arcSheet draws a sheet of 60 px cells, 86 to a row: singles arcs

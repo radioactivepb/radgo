@@ -1,7 +1,7 @@
 package fontset
 
 import (
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 // Range is a closed interval of a font-weight (1 to 1000) or font-width

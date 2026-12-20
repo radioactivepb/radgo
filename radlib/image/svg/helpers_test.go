@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
-	"git.radon.win/radon/radlib-go/v2/web/css"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 func TestParseAngle(t *testing.T) {

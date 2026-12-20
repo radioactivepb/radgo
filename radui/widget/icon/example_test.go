@@ -3,8 +3,8 @@ package icon_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
 )
 
 // Lookup finds icons by name, for toolbars configured in a settings

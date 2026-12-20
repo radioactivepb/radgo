@@ -5,7 +5,7 @@ package wayland_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // Fixed is the 24.8 fixed-point number the protocol uses for positions

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // zigzagGlyf returns glyf and long-format loca tables for numGlyphs

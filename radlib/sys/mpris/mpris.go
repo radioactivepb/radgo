@@ -54,7 +54,7 @@ import (
 	"errors"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // Errors returned by New and the Player's methods.

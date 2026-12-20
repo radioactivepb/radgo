@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // List and Table drop their cached row and cell layouts when the theme

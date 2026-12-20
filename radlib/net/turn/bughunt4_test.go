@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/stun"
+	"git.radon.win/radon/radgo/radlib/net/stun"
 )
 
 // TestB4TURNUnauthenticatedSuccessAccepted: once the client holds the

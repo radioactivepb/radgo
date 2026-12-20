@@ -45,7 +45,7 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radgo/radlib/image/anim"
 )
 
 // ErrFormat reports data that is not a GIF or has no decodable frame.

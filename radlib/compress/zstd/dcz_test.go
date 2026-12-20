@@ -8,7 +8,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // dczText returns n bytes of deterministic pseudo-text: words from a

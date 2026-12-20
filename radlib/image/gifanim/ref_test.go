@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/image/anim"
+	"git.radon.win/radon/radgo/radlib/image/anim"
 )
 
 // TestRef prints the SHA-256 of every composited canvas (RGBA, with fully

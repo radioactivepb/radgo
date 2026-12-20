@@ -8,8 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
-	"git.radon.win/radon/radlib-go/v2/unicode/linebreak"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/linebreak"
 )
 
 // Align is the horizontal alignment of lines within the layout width.

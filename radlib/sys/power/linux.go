@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 // sysfsRoot is /sys/class/power_supply, changed by tests.

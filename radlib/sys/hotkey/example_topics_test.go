@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/hotkey"
+	"git.radon.win/radon/radgo/radlib/sys/hotkey"
 )
 
 // Let the user change the keys in the desktop's own settings.

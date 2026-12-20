@@ -3,14 +3,14 @@
 # width
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/unicode/width"
+import "git.radon.win/radon/radgo/radlib/unicode/width"
 ```
 
 Package width tells how many terminal cells text takes.
 
 Rune is the per\-character rule wcwidth implementations follow, built from East\_Asian\_Width and General\_Category with no locale dependence: East Asian Ambiguous characters are always 1. Cluster and String measure whole grapheme clusters, the way terminals with grapheme clustering (mode 2027 in Ghostty, Contour, WezTerm, foot and RadTerm) place them: an emoji sequence takes 2 cells however many code points it has. Runes sums Rune over a string, which is what wcswidth and line editors such as readline and zsh count.
 
-Use it for monospaced cell grids: terminal emulators, TUIs, aligning columns in command\-line output, truncating a prompt to fit. Widths are in terminal cells (columns), not pixels: for proportional fonts measure the shaped glyphs instead (see [git.radon.win/radon/radlib\\\-go/v2/font/shape](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/font/shape/>)). To decide where a long line may wrap use [git.radon.win/radon/radlib\\\-go/v2/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/unicode/linebreak/>); to move a cursor by whole characters use [git.radon.win/radon/radlib\\\-go/v2/unicode/segment](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/unicode/segment/>).
+Use it for monospaced cell grids: terminal emulators, TUIs, aligning columns in command\-line output, truncating a prompt to fit. Widths are in terminal cells (columns), not pixels: for proportional fonts measure the shaped glyphs instead (see [git.radon.win/radon/radlib\\\-go/v2/font/shape](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/font/shape/>)). To decide where a long line may wrap use [git.radon.win/radon/radlib\\\-go/v2/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/>); to move a cursor by whole characters use [git.radon.win/radon/radlib\\\-go/v2/unicode/segment](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/segment/>).
 
 Which function to call depends on what the other side counts. Use [String](<#String>) when the terminal clusters graphemes (mode 2027) or when you draw the cells yourself; use [Runes](<#Runes>) when the text goes to a terminal or line editor that adds up wcwidth per code point, so the cursor lands where it expects.
 
@@ -46,7 +46,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/width"
+	"git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
 func main() {
@@ -116,7 +116,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/width"
+	"git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
 func main() {
@@ -210,7 +210,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/width"
+	"git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
 func main() {
@@ -243,7 +243,7 @@ Runes returns the width of s in terminal cells measured one code point at a time
 func String[T Text](s T) int
 ```
 
-String returns the width of s in terminal cells measured in grapheme clusters: the sum of [Cluster](<#Cluster>) over the clusters of s as [git.radon.win/radon/radlib\\\-go/v2/unicode/segment.Graphemes](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/unicode/segment/#Graphemes>) splits them. It does not interpret controls: a tab or newline counts 0, not a move.
+String returns the width of s in terminal cells measured in grapheme clusters: the sum of [Cluster](<#Cluster>) over the clusters of s as [git.radon.win/radon/radlib\\\-go/v2/unicode/segment.Graphemes](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/segment/#Graphemes>) splits them. It does not interpret controls: a tab or newline counts 0, not a move.
 
 <a name="Text"></a>
 ## type Text

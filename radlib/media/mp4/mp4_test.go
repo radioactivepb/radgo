@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 func readAll(t *testing.T, r *Reader) []media.Packet {

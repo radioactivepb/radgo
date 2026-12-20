@@ -6,8 +6,8 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/app/update"
-	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/app/update"
+	"git.radon.win/radon/radgo/radlib/crypto/minisign"
 )
 
 // The application side: check, ask, install, restart.

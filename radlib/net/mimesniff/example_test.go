@@ -3,7 +3,7 @@ package mimesniff_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/mimesniff"
+	"git.radon.win/radon/radgo/radlib/net/mimesniff"
 )
 
 // Sniff follows the MIME Sniffing Standard, as browsers do.

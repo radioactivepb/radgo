@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // Writer multiplexes tracks into an MP4 file.

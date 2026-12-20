@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/intl/internal/cldrdata"
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/internal/cldrdata"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
 )
 
 // This file ports ICU's DateIntervalFormat and DateIntervalInfo as V8

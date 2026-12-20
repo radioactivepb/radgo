@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"slices"
 
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // menuHost is implemented by hosts that can show menus in the system's

@@ -5,9 +5,9 @@ package window
 import (
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // Client-side decoration metrics, in logical units.

@@ -3,7 +3,7 @@
 # notify
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/notify"
+import "git.radon.win/radon/radgo/radlib/sys/notify"
 ```
 
 Package notify shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click.
@@ -47,7 +47,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/notify"
+	"git.radon.win/radon/radgo/radlib/sys/notify"
 )
 
 func main() {
@@ -333,7 +333,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/notify"
+	"git.radon.win/radon/radgo/radlib/sys/notify"
 )
 
 func main() {

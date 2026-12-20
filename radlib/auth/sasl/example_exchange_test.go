@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/sasl"
+	"git.radon.win/radon/radgo/radlib/auth/sasl"
 )
 
 // LOGIN has no initial response: the server asks for each value.

@@ -3,12 +3,12 @@
 # bidi
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/unicode/bidi"
+import "git.radon.win/radon/radgo/radlib/unicode/bidi"
 ```
 
 Package bidi implements the Unicode Bidirectional Algorithm (UAX \#9): it resolves embedding levels for mixed left\-to\-right and right\-to\-left text and reorders lines for display.
 
-Use it when you draw text that may contain Hebrew, Arabic or other right\-to\-left scripts and need to know which way each piece runs and in what order the pieces appear on a line. It does not shape glyphs, choose fonts or break lines: break lines with [git.radon.win/radon/radlib\\\-go/v2/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/unicode/linebreak/>), shape each visual run with [git.radon.win/radon/radlib\\\-go/v2/font/shape](<https://pkg.go.dev/git.radon.win/radon/radlib-go/v2/font/shape/>), and pass each line's byte range to [Result.VisualRuns](<#Result.VisualRuns>). For left\-to\-right\-only text there is nothing to do; [Result.IsMixed](<#Result.IsMixed>) tells you cheaply.
+Use it when you draw text that may contain Hebrew, Arabic or other right\-to\-left scripts and need to know which way each piece runs and in what order the pieces appear on a line. It does not shape glyphs, choose fonts or break lines: break lines with [git.radon.win/radon/radlib\\\-go/v2/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/>), shape each visual run with [git.radon.win/radon/radlib\\\-go/v2/font/shape](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/font/shape/>), and pass each line's byte range to [Result.VisualRuns](<#Result.VisualRuns>). For left\-to\-right\-only text there is nothing to do; [Result.IsMixed](<#Result.IsMixed>) tells you cheaply.
 
 ### Quick start
 
@@ -60,7 +60,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 )
 
 func main() {
@@ -138,7 +138,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 )
 
 func main() {
@@ -218,7 +218,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 )
 
 func main() {
@@ -319,7 +319,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 )
 
 func main() {
@@ -390,7 +390,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/bidi"
+	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 )
 
 func main() {

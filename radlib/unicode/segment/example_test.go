@@ -3,7 +3,7 @@ package segment_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
 // Count user-perceived characters: a flag and an accented letter written

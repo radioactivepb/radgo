@@ -11,7 +11,7 @@ import (
 	"errors"
 	"hash"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/chacha20poly1305"
+	"git.radon.win/radon/radgo/radlib/crypto/chacha20poly1305"
 )
 
 var initialSaltV1 = []byte{0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17,

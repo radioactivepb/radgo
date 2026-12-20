@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/hash/xxhash"
+	"git.radon.win/radon/radgo/radlib/hash/xxhash"
 )
 
 func Example() {

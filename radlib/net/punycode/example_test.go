@@ -3,7 +3,7 @@ package punycode_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/punycode"
+	"git.radon.win/radon/radgo/radlib/net/punycode"
 )
 
 // Punycode is the label encoding inside "xn--" domain labels (see

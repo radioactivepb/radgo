@@ -3,7 +3,7 @@
 # jose
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/auth/jose"
+import "git.radon.win/radon/radgo/radlib/auth/jose"
 ```
 
 Package jose implements JSON Object Signing and Encryption: JSON Web Keys (RFC 7517, thumbprints from RFC 7638 and RFC 9278), JSON Web Signature (RFC 7515, unencoded payloads from RFC 7797), JSON Web Encryption (RFC 7516) and the algorithms of RFC 7518 and RFC 8037 that the Go standard library can back.
@@ -55,7 +55,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
 )
 
 func main() {
@@ -100,7 +100,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
 )
 
 func main() {
@@ -526,7 +526,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
 )
 
 func main() {
@@ -625,7 +625,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
 )
 
 func main() {
@@ -1002,7 +1002,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/jose"
+	"git.radon.win/radon/radgo/radlib/auth/jose"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # pkcs12
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/crypto/pkcs12"
+import "git.radon.win/radon/radgo/radlib/crypto/pkcs12"
 ```
 
 Package pkcs12 reads PKCS\#12 (.p12 / .pfx) files: the private key, its certificate and any CA certificates. Decode returns the key and its certificate, as golang.org/x/crypto/pkcs12 does, and fails with an error wrapping ErrExtraCertificates when the file holds other certificates too; DecodeChain also returns the CA certificates:
@@ -34,7 +34,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/pkcs12"
+	"git.radon.win/radon/radgo/radlib/crypto/pkcs12"
 )
 
 func main() {
@@ -151,7 +151,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/pkcs12"
+	"git.radon.win/radon/radgo/radlib/crypto/pkcs12"
 )
 
 func main() {
@@ -215,7 +215,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/pkcs12"
+	"git.radon.win/radon/radgo/radlib/crypto/pkcs12"
 )
 
 func main() {

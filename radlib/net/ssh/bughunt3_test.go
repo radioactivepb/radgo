@@ -16,7 +16,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // A hashed known_hosts entry must match a host name written in any case,

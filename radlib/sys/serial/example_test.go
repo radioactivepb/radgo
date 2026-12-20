@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/serial"
+	"git.radon.win/radon/radgo/radlib/sys/serial"
 )
 
 // Talk to a device at 4800 baud, 7 data bits, even parity, waiting up to

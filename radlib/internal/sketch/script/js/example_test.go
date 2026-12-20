@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/internal/sketch/script/js"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/script/js"
 )
 
 // Example embeds the engine, exposes a Go function, runs a script and

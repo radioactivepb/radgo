@@ -3,7 +3,7 @@
 # memfd
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/memfd"
+import "git.radon.win/radon/radgo/radlib/sys/memfd"
 ```
 
 Package memfd creates anonymous, memory\-backed files with memfd\_create and maps them into the process. The file descriptor can be passed to another process (for example a Wayland compositor) that maps the same pages. It builds on Linux only: on other systems it has no Go files to compile.
@@ -33,7 +33,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/memfd"
+	"git.radon.win/radon/radgo/radlib/sys/memfd"
 )
 
 func main() {
@@ -138,7 +138,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/memfd"
+	"git.radon.win/radon/radgo/radlib/sys/memfd"
 )
 
 func main() {

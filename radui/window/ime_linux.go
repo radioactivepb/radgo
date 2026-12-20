@@ -5,7 +5,7 @@ package window
 import (
 	"math"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 func (b *wlBackend) setupTextInput(m *wayland.TextInputManager) {

@@ -3,7 +3,7 @@ package gfx_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Fill a shape with a gradient and sample it: the left edge is dark and

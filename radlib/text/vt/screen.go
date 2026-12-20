@@ -3,7 +3,7 @@ package vt
 import (
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/segment"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
 // Cell is one grid position. A wide character occupies two cells: the first

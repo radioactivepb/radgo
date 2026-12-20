@@ -3,7 +3,7 @@
 # duration
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/intl/duration"
+import "git.radon.win/radon/radgo/radlib/intl/duration"
 ```
 
 Package duration formats durations for a locale as ECMA\-402 Intl.DurationFormat does ("1 hr, 2 min and 3 sec", "1:02:03"), built on intl/number (unit formatting) and intl/list (unit lists), with the digital\-style separator from CLDR's time separator symbol.
@@ -27,7 +27,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/duration"
+	"git.radon.win/radon/radgo/radlib/intl/duration"
 )
 
 func main() {
@@ -135,7 +135,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/duration"
+	"git.radon.win/radon/radgo/radlib/intl/duration"
 )
 
 func main() {
@@ -174,7 +174,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/duration"
+	"git.radon.win/radon/radgo/radlib/intl/duration"
 )
 
 func main() {
@@ -246,7 +246,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/duration"
+	"git.radon.win/radon/radgo/radlib/intl/duration"
 )
 
 func main() {
@@ -310,7 +310,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/duration"
+	"git.radon.win/radon/radgo/radlib/intl/duration"
 )
 
 func main() {

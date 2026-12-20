@@ -3,7 +3,7 @@
 # dataurl
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/dataurl"
+import "git.radon.win/radon/radgo/radlib/net/dataurl"
 ```
 
 Package dataurl decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving\-base64 (the Infra Standard's base64 used by data: URLs and atob).
@@ -33,7 +33,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/dataurl"
+	"git.radon.win/radon/radgo/radlib/net/dataurl"
 )
 
 func main() {
@@ -101,7 +101,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/dataurl"
+	"git.radon.win/radon/radgo/radlib/net/dataurl"
 )
 
 func main() {

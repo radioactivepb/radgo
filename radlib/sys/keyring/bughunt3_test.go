@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
 // A method reply sent by another client on the bus, with the serial of a

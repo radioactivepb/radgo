@@ -80,7 +80,7 @@
 // static Go binary does not have: a program that calls C must also link
 // package sys/ffi/dynlink, with
 //
-//	import _ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+//	import _ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 //
 // Until then Open and Call fail with ErrNoLoader, and the program stays a
 // static, cgo-free binary. Only GPU programs are meant to link dynlink;

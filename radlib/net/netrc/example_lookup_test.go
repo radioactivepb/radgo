@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/net/netrc"
+	"git.radon.win/radon/radgo/radlib/net/netrc"
 )
 
 // Quoted values keep white space, and "account" is an extra password.

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"syscall"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 func openSource(ctx context.Context) (source, error) {

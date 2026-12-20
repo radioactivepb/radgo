@@ -38,10 +38,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/intl/internal/cldrdata"
-	"git.radon.win/radon/radlib-go/v2/intl/internal/icuhook"
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
-	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/internal/cldrdata"
+	"git.radon.win/radon/radgo/radlib/intl/internal/icuhook"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/number"
 )
 
 // Options mirror Intl.DateTimeFormat's. Empty strings mean undefined.

@@ -3,7 +3,7 @@ package widget
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radgo/radui/a11y"
 )
 
 // A request for a widget covered by a modal dialog is ignored; one for a

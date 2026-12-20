@@ -3,7 +3,7 @@ package number_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/number"
 )
 
 // New fixes a locale and options like Intl.NumberFormat; Format then

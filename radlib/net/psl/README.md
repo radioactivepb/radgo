@@ -3,7 +3,7 @@
 # psl
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/psl"
+import "git.radon.win/radon/radgo/radlib/net/psl"
 ```
 
 Package psl answers Public Suffix List questions: the public suffix ("effective TLD") of a domain and its registrable domain (eTLD\+1), as used for cookie scoping and same\-site checks.
@@ -38,7 +38,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/psl"
+	"git.radon.win/radon/radgo/radlib/net/psl"
 )
 
 func main() {
@@ -117,7 +117,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/psl"
+	"git.radon.win/radon/radgo/radlib/net/psl"
 )
 
 func main() {

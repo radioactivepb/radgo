@@ -3,7 +3,7 @@
 # icc
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/icc"
+import "git.radon.win/radon/radgo/radlib/image/icc"
 ```
 
 Package icc reads ICC colour profiles (versions 2 and 4) and converts colours between them.
@@ -41,7 +41,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/icc"
+	"git.radon.win/radon/radgo/radlib/image/icc"
 )
 
 func main() {
@@ -247,7 +247,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/image/icc"
+	"git.radon.win/radon/radgo/radlib/image/icc"
 )
 
 func main() {

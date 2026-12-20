@@ -3,7 +3,7 @@ package message_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/message"
+	"git.radon.win/radon/radgo/radlib/intl/message"
 )
 
 func ExampleFormatter_Format() {

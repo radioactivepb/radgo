@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
 )
 
 type Config struct {

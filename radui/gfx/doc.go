@@ -1,5 +1,5 @@
 // Package gfx is radui's 2D drawing API: the CPU rasterizer from
-// radlib-go's [git.radon.win/radon/radlib-go/v2/image/gfx], under the name
+// radlib-go's [git.radon.win/radon/radgo/radlib/image/gfx], under the name
 // radui has always used. Every type here is an alias of the radlib type
 // of the same name, so values pass freely between the two packages and
 // code written against either works with both. The full documentation,

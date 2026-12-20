@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/internal/cldrgen"
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/internal/cldrgen"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
 )
 
 func load(path string, v any) bool {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/plist"
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/encoding/plist"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 // App describes a macOS application bundle.

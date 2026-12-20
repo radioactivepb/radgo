@@ -3,7 +3,7 @@
 # terminfo
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/encoding/terminfo"
+import "git.radon.win/radon/radgo/radlib/encoding/terminfo"
 ```
 
 Package terminfo reads compiled terminfo entries, the files that ncurses' tic writes and that programs look up by \$TERM (term(5), "Storage format"): both the classic format with 16\-bit numbers (magic 0432) and the format with 32\-bit numbers that ncurses 6.1 and later write when a number does not fit in 16 bits (magic 01036), each with the extended section of user\-defined capabilities that tic \-x adds. Install puts a compiled entry where ncurses looks for it, for a terminal emulator that ships its own entry.
@@ -118,7 +118,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/terminfo"
+	"git.radon.win/radon/radgo/radlib/encoding/terminfo"
 )
 
 func main() {
@@ -201,7 +201,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/encoding/terminfo"
+	"git.radon.win/radon/radgo/radlib/encoding/terminfo"
 )
 
 func main() {

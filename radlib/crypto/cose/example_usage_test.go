@@ -6,7 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/cose"
+	"git.radon.win/radon/radgo/radlib/crypto/cose"
 )
 
 // ParseSign1 rejects input that is not a COSE_Sign1 message, and a valid

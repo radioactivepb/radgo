@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/doc/pdf"
-	"git.radon.win/radon/radui-go/v2/internal/testfont/testtheme"
-	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 func longMarkdown() string {

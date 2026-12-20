@@ -3,7 +3,7 @@
 # docscan
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/docscan"
+import "git.radon.win/radon/radgo/radlib/image/docscan"
 ```
 
 Package docscan turns a photo or scan of a paper document into a clean, flat, upright grayscale image and a black\-and\-white ink image, ready for vectorizing or text recognition.
@@ -50,7 +50,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/docscan"
+	"git.radon.win/radon/radgo/radlib/image/docscan"
 )
 
 func main() {
@@ -286,7 +286,7 @@ import (
 	"image"
 	"image/color"
 
-	"git.radon.win/radon/radlib-go/v2/image/docscan"
+	"git.radon.win/radon/radgo/radlib/image/docscan"
 )
 
 func main() {

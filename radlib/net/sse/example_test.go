@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/net/sse"
+	"git.radon.win/radon/radgo/radlib/net/sse"
 )
 
 func ExampleDecoder() {

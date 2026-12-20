@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/compress/bzip2"
+	"git.radon.win/radon/radgo/radlib/compress/bzip2"
 )
 
 // Encode compresses a whole slice in one call. The header's last byte is

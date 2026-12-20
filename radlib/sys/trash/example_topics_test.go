@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"git.radon.win/radon/radlib-go/v2/sys/trash"
+	"git.radon.win/radon/radgo/radlib/sys/trash"
 )
 
 // Move a file to the trash instead of deleting it, and fall back to a

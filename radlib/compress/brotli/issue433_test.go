@@ -5,7 +5,7 @@ import (
 	"io"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // issue433Stream synthesizes a Brotli stream whose single meta-block holds only

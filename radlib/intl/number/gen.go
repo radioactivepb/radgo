@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/internal/cldrgen"
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/internal/cldrgen"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
 )
 
 // Units ECMA-402 sanctions (Table "Simple units sanctioned for use").

@@ -10,8 +10,8 @@ import (
 	"sort"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Hostile COLR v1 fonts (radui-go #77): a small COLR table that asks for

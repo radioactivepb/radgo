@@ -7,7 +7,7 @@ import (
 	"errors"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 // Manager holds registered hotkeys. Close unregisters them.

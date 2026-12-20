@@ -6,8 +6,8 @@ import (
 	"runtime"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/compress/brotli"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/compress/brotli"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // b128 encodes v as a WOFF2 UIntBase128.

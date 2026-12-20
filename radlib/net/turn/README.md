@@ -3,7 +3,7 @@
 # turn
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/turn"
+import "git.radon.win/radon/radgo/radlib/net/turn"
 ```
 
 Package turn is a TURN client (RFC 8656). Allocate obtains a relayed transport address on a TURN server and returns it as a net.PacketConn: writes go to peers through the server and reads return what peers send to the relayed address.
@@ -92,7 +92,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/turn"
+	"git.radon.win/radon/radgo/radlib/net/turn"
 )
 
 func main() {
@@ -157,7 +157,7 @@ import (
 	"net"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/turn"
+	"git.radon.win/radon/radgo/radlib/net/turn"
 )
 
 func main() {
@@ -213,7 +213,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/turn"
+	"git.radon.win/radon/radgo/radlib/net/turn"
 )
 
 func main() {
@@ -256,7 +256,7 @@ import (
 	"net/netip"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/turn"
+	"git.radon.win/radon/radgo/radlib/net/turn"
 )
 
 func main() {

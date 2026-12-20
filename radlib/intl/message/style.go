@@ -4,8 +4,8 @@ import (
 	"strconv"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/datetime"
-	"git.radon.win/radon/radlib-go/v2/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/datetime"
+	"git.radon.win/radon/radgo/radlib/intl/number"
 )
 
 // numberOptions turns a number style into formatter options. The styles are

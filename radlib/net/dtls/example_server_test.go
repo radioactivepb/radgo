@@ -8,7 +8,7 @@ import (
 	"net"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/dtls"
+	"git.radon.win/radon/radgo/radlib/net/dtls"
 )
 
 // Name a negotiated cipher suite for logs.

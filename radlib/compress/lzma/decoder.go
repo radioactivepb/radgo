@@ -30,7 +30,7 @@ import (
 	"errors"
 	"io"
 
-	"git.radon.win/radon/radlib-go/v2/internal/lzmaopt"
+	"git.radon.win/radon/radgo/radlib/internal/lzmaopt"
 )
 
 // Errors returned by the decoders.

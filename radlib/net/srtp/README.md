@@ -3,7 +3,7 @@
 # srtp
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/srtp"
+import "git.radon.win/radon/radgo/radlib/net/srtp"
 ```
 
 Package srtp implements the Secure Real\-time Transport Protocol (RFC 3711) and its AES\-GCM mode (RFC 7714) for RTP and RTCP: the AES\_CM\_128\_HMAC\_SHA1\_80, AES\_CM\_128\_HMAC\_SHA1\_32, AEAD\_AES\_128\_GCM and AEAD\_AES\_256\_GCM protection profiles used by WebRTC.
@@ -36,7 +36,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/srtp"
+	"git.radon.win/radon/radgo/radlib/net/srtp"
 )
 
 func main() {
@@ -180,7 +180,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/srtp"
+	"git.radon.win/radon/radgo/radlib/net/srtp"
 )
 
 func main() {

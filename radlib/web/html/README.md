@@ -3,7 +3,7 @@
 # html
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/html"
+import "git.radon.win/radon/radgo/radlib/web/html"
 ```
 
 Package html parses HTML the way browsers do. It implements the WHATWG HTML Standard's parsing section: encoding sniffing (13.2.3), the tokenizer (13.2.5), tree construction with every insertion mode, foreign content (SVG and MathML), template contents and the fragment parsing algorithm (13.2.6), and the serialization algorithm (13.3).
@@ -230,7 +230,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {
@@ -274,7 +274,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {
@@ -314,7 +314,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {
@@ -368,7 +368,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {
@@ -450,7 +450,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {
@@ -766,7 +766,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {

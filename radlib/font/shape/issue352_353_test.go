@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // issue352Vowels runs the vowel-constraint pass (the Indic and USE shapers'

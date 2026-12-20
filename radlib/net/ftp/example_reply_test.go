@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/ftp"
+	"git.radon.win/radon/radgo/radlib/net/ftp"
 )
 
 // Tell a missing file (550) from a transient failure (4xx) in a reply error.

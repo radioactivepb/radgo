@@ -3,7 +3,7 @@
 # wayland
 
 ```go
-import "git.radon.win/radon/radui-go/v2/platform/wayland"
+import "git.radon.win/radon/radgo/radui/platform/wayland"
 ```
 
 Package wayland is a Wayland client that speaks the wire protocol directly over a Unix socket, using only the Go standard library.
@@ -61,7 +61,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 func main() {
@@ -1287,7 +1287,7 @@ A string argument marked allow\-null="true" is sent as null with NullString, her
 package main
 
 import (
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 func main() {
@@ -1432,7 +1432,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 func main() {
@@ -2117,7 +2117,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // IdleNotifier binds a protocol this package has no bindings for,
@@ -2344,7 +2344,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 func main() {

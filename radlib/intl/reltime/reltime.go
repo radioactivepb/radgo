@@ -22,11 +22,11 @@ import (
 	"math"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/intl/internal/cldrdata"
-	"git.radon.win/radon/radlib-go/v2/intl/internal/icuhook"
-	"git.radon.win/radon/radlib-go/v2/intl/locale"
-	"git.radon.win/radon/radlib-go/v2/intl/number"
-	"git.radon.win/radon/radlib-go/v2/intl/plural"
+	"git.radon.win/radon/radgo/radlib/intl/internal/cldrdata"
+	"git.radon.win/radon/radgo/radlib/intl/internal/icuhook"
+	"git.radon.win/radon/radgo/radlib/intl/locale"
+	"git.radon.win/radon/radgo/radlib/intl/number"
+	"git.radon.win/radon/radgo/radlib/intl/plural"
 )
 
 //go:generate go run gen.go -cldr /tmp/cldr

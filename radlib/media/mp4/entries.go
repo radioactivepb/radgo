@@ -6,7 +6,7 @@ import (
 	"math"
 	mbits "math/bits"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // parseStsd fills codec fields of t from the first sample entry.

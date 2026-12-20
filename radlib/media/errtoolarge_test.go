@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media"
-	"git.radon.win/radon/radlib-go/v2/media/matroska"
-	"git.radon.win/radon/radlib-go/v2/media/mp4"
-	"git.radon.win/radon/radlib-go/v2/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
+	"git.radon.win/radon/radgo/radlib/media/mp4"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
 
 // TestErrTooLarge (issue #147): every container's ErrTooLarge, wrapped

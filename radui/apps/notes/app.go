@@ -10,10 +10,10 @@ import (
 	"time"
 	"unicode"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/widget"
-	"git.radon.win/radon/radui-go/v2/widget/icon"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/icon"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // App is the notes window: a sidebar with search and the notes tree,

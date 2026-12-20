@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radlib-go/v2/unicode/norm"
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 func mustCompile(t testing.TB, p string, o *Options) *Pattern {

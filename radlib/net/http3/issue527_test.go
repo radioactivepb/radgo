@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/qpack"
+	"git.radon.win/radon/radgo/radlib/net/qpack"
 )
 
 // stream527 is a request stream whose server has already sent a complete

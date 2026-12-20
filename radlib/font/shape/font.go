@@ -4,9 +4,9 @@ import (
 	"math"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/font/color"
-	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
-	"git.radon.win/radon/radlib-go/v2/font/sfnt"
+	"git.radon.win/radon/radgo/radlib/font/color"
+	"git.radon.win/radon/radgo/radlib/font/internal/varstore"
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // Direction is a text direction.

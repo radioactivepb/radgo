@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/v2/net/ftp"
+	"git.radon.win/radon/radgo/radlib/net/ftp"
 )
 
 // Download a file over FTPS (explicit TLS) and list a directory.

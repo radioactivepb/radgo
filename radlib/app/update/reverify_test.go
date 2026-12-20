@@ -13,8 +13,8 @@ import (
 	"runtime"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/minisign"
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // A file swapped or edited after Download is refused by Apply, and the

@@ -3,7 +3,7 @@ package shape
 import (
 	"sync/atomic"
 
-	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
+	"git.radon.win/radon/radgo/radlib/font/internal/varstore"
 )
 
 // Lookup flags.

@@ -5,7 +5,7 @@ package staging
 import (
 	"errors"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // errTooLong reports a string argument too long for one request.

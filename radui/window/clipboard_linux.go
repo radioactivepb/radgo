@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // textMimes are the text types offered and accepted, best first.

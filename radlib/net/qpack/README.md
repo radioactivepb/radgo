@@ -3,7 +3,7 @@
 # qpack
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/qpack"
+import "git.radon.win/radon/radgo/radlib/net/qpack"
 ```
 
 Package qpack encodes and decodes HTTP/3 field sections (RFC 9204) using only the static table. Peers are told the dynamic table capacity is 0, so conforming encoders never refer to a dynamic table.
@@ -32,7 +32,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/qpack"
+	"git.radon.win/radon/radgo/radlib/net/qpack"
 )
 
 func main() {
@@ -215,7 +215,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/net/qpack"
+	"git.radon.win/radon/radgo/radlib/net/qpack"
 )
 
 func main() {

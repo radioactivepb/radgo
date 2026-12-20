@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // manyGroups returns a|(b)|(b)|... with n groups: every match of "a"

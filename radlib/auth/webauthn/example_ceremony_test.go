@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+	"git.radon.win/radon/radgo/radlib/auth/webauthn"
 )
 
 var rp = &webauthn.RelyingParty{

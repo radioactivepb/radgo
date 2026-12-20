@@ -3,7 +3,7 @@
 # tray
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/sys/tray"
+import "git.radon.win/radon/radgo/radlib/sys/tray"
 ```
 
 Package tray puts an icon with a menu in the system tray (the notification area on Linux desktops, the menu bar's status items on macOS).
@@ -54,7 +54,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/tray"
+	"git.radon.win/radon/radgo/radlib/sys/tray"
 )
 
 func main() {
@@ -180,7 +180,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/tray"
+	"git.radon.win/radon/radgo/radlib/sys/tray"
 )
 
 func main() {
@@ -254,7 +254,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/tray"
+	"git.radon.win/radon/radgo/radlib/sys/tray"
 )
 
 func main() {
@@ -393,7 +393,7 @@ import (
 	"context"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/sys/tray"
+	"git.radon.win/radon/radgo/radlib/sys/tray"
 )
 
 func main() {

@@ -11,7 +11,7 @@ import (
 	"errors"
 	"time"
 
-	"git.radon.win/radon/radui-go/v2/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // Pointer is a virtual pointer on its own connection.

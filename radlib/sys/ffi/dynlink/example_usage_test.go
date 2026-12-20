@@ -5,8 +5,8 @@ package dynlink_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi"
-	_ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink" // gives sys/ffi a loader
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	_ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink" // gives sys/ffi a loader
 )
 
 // Opening a library that is not installed returns an error.

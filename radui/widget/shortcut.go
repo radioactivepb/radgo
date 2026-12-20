@@ -3,7 +3,7 @@ package widget
 import (
 	"strings"
 
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // parseShortcut reads a MenuItem.Shortcut label with window.ParseShortcut

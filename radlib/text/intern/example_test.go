@@ -3,7 +3,7 @@ package intern_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/text/intern"
+	"git.radon.win/radon/radgo/radlib/text/intern"
 )
 
 // Atoms turn repeated strings (tag names, scope names, keys) into small

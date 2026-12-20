@@ -3,7 +3,7 @@
 # selector
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/web/css/selector"
+import "git.radon.win/radon/radgo/radlib/web/css/selector"
 ```
 
 Package selector parses and matches CSS selectors (Selectors Level 4, with CSS Nesting and CSS Namespaces), as browsers do for style rules and querySelectorAll.
@@ -150,8 +150,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {
@@ -353,8 +353,8 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
-	"git.radon.win/radon/radlib-go/v2/web/html"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 func main() {
@@ -433,7 +433,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 )
 
 // widget is a small custom tree: any tree can be matched by
@@ -650,7 +650,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 )
 
 func main() {
@@ -783,7 +783,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 )
 
 func main() {

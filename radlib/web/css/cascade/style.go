@@ -4,9 +4,9 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/web/css"
-	"git.radon.win/radon/radlib-go/v2/web/css/property"
-	"git.radon.win/radon/radlib-go/v2/web/css/selector"
+	"git.radon.win/radon/radgo/radlib/web/css"
+	"git.radon.win/radon/radgo/radlib/web/css/property"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 )
 
 // Options describe the element whose style [Cascade.Style] computes,

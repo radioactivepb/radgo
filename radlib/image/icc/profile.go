@@ -35,7 +35,7 @@ import (
 	"fmt"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // Signature is a four-byte ICC signature such as 'RGB ' or 'mntr'.

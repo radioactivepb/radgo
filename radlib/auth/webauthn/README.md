@@ -3,7 +3,7 @@
 # webauthn
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/auth/webauthn"
+import "git.radon.win/radon/radgo/radlib/auth/webauthn"
 ```
 
 Package webauthn is the relying party (server) side of Web Authentication Level 3: passkeys and security keys. It makes the options for navigator.credentials.create() and get(), and verifies the responses, including the none, packed, fido\-u2f, apple, android\-key and tpm attestation formats.
@@ -38,7 +38,7 @@ import (
 	"io"
 	"net/http"
 
-	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+	"git.radon.win/radon/radgo/radlib/auth/webauthn"
 )
 
 func main() {
@@ -590,7 +590,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+	"git.radon.win/radon/radgo/radlib/auth/webauthn"
 )
 
 var rp = &webauthn.RelyingParty{
@@ -639,7 +639,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+	"git.radon.win/radon/radgo/radlib/auth/webauthn"
 )
 
 var rp = &webauthn.RelyingParty{
@@ -716,7 +716,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/auth/webauthn"
+	"git.radon.win/radon/radgo/radlib/auth/webauthn"
 )
 
 var rp = &webauthn.RelyingParty{

@@ -13,8 +13,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"git.radon.win/radon/radlib-go/v2/doc/docx"
-	"git.radon.win/radon/radlib-go/v2/text/textenc"
+	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 // ErrFormat reports input that is not RTF.

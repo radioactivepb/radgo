@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/font/internal/varstore"
+	"git.radon.win/radon/radgo/radlib/font/internal/varstore"
 )
 
 // Font variations: the fvar, avar, gvar, HVAR and MVAR tables of variable

@@ -3,7 +3,7 @@ package dbus
 import (
 	"errors"
 
-	"git.radon.win/radon/radlib-go/v2/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
 // ErrNotUnixSocket is returned by Conn.PeerUID, on every system, when the

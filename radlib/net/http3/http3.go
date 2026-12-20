@@ -49,8 +49,8 @@ import (
 	"strconv"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/net/qpack"
-	"git.radon.win/radon/radlib-go/v2/net/quic"
+	"git.radon.win/radon/radgo/radlib/net/qpack"
+	"git.radon.win/radon/radgo/radlib/net/quic"
 )
 
 // HTTP/3 error codes (RFC 9114 8.1).

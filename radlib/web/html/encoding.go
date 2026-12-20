@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/textenc"
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 // Decode decodes an HTML byte stream following the encoding sniffing

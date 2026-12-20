@@ -2,7 +2,7 @@
 
 package norm
 
-import "git.radon.win/radon/radlib-go/v2/internal/rtable"
+import "git.radon.win/radon/radgo/radlib/internal/rtable"
 
 // UnicodeVersion is the Unicode version the tables were built from.
 const UnicodeVersion = "18.0.0"

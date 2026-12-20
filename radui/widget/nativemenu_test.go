@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // menuTestHost is a testHost with a native menu bar, as a window on

@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
 // Become the handler of example:// links and .ex files, then handle the

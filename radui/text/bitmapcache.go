@@ -5,7 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // Bitmap colour glyphs (sbix, CBDT) are PNGs in the font. Decoding one

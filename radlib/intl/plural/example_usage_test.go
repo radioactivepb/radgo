@@ -3,7 +3,7 @@ package plural_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/intl/plural"
+	"git.radon.win/radon/radgo/radlib/intl/plural"
 )
 
 // Select takes operands that are already parsed, such as an int64 from a

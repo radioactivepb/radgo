@@ -3,7 +3,7 @@
 # a11y
 
 ```go
-import "git.radon.win/radon/radui-go/v2/a11y"
+import "git.radon.win/radon/radgo/radui/a11y"
 ```
 
 Package a11y describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT\-SPI over D\-Bus on Linux, NSAccessibility on macOS. Elsewhere Open returns ErrUnsupported.
@@ -53,8 +53,8 @@ import (
 	"context"
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 func main() {
@@ -506,7 +506,7 @@ package main
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radgo/radui/a11y"
 )
 
 func main() {

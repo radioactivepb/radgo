@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.radon.win/radon/radui-go/v2/internal/x11/x11test"
-	"git.radon.win/radon/radui-go/v2/window"
+	"git.radon.win/radon/radgo/radui/internal/x11/x11test"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // TestIssue261ClosedRoot runs the case of issue #261 against the fake X

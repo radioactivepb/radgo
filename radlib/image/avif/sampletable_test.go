@@ -4,7 +4,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // Regression test for #268: samples walked stsc once per chunk, so N chunks

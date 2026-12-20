@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/v2/text/buffer"
-	"git.radon.win/radon/radlib-go/v2/text/highlight"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 )
 
 func mustRead(name string) []byte {

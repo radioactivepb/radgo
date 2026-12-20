@@ -3,7 +3,7 @@ package a11y_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radgo/radui/a11y"
 )
 
 // Describe a window with one button as a Tree and list what an assistive

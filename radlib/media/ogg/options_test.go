@@ -6,7 +6,7 @@ import (
 	"io"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // TestReaderOptions (issue #147): ReaderOptions.MaxPacket applies from the

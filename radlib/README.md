@@ -17,7 +17,7 @@
 RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
 
 ```
-go get git.radon.win/radon/radlib-go/v2
+go get git.radon.win/radon/radgo/radlib
 ```
 
 The repository is private. Set `GOPRIVATE=git.radon.win` and give git
@@ -544,7 +544,7 @@ that mirrors HarfBuzz's `hb_paint_funcs_t`; the renderer supplies the
 drawing:
 
 ```go
-import fontcolor "git.radon.win/radon/radlib-go/v2/font/color"
+import fontcolor "git.radon.win/radon/radgo/radlib/font/color"
 
 cf := fontcolor.New(sf) // keep it with the sfnt.Font
 if cf.IsColorGlyph(g) {

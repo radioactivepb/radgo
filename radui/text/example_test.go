@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radui-go/v2/gfx"
-	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 )
 
 // Lay out and draw a wrapped paragraph with the system UI font.

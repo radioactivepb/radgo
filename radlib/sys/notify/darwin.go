@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 func open(_ context.Context, o Options, emit func(Event)) (backend, Backend, error) {

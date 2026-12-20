@@ -3,7 +3,7 @@ package objc_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/sys/objc"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 // Send Objective-C messages from pure Go.

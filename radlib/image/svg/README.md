@@ -3,7 +3,7 @@
 # svg
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/image/svg"
+import "git.radon.win/radon/radgo/radlib/image/svg"
 ```
 
 Package svg parses SVG images and renders them with image/gfx.
@@ -45,7 +45,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/image/svg"
+	"git.radon.win/radon/radgo/radlib/image/svg"
 )
 
 const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="20" height="20">
@@ -88,8 +88,8 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/image/gfx"
-	"git.radon.win/radon/radlib-go/v2/image/svg"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/svg"
 )
 
 const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="20" height="20">

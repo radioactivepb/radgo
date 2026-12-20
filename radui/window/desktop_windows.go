@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/win32"
-	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+	"git.radon.win/radon/radgo/radui/gfx"
 )
 
 // winDesktop reads the light/dark choice and accent colour from the

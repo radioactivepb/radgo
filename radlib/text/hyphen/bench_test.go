@@ -3,7 +3,7 @@ package hyphen_test
 import (
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/text/hyphen/patterns"
+	"git.radon.win/radon/radgo/radlib/text/hyphen/patterns"
 )
 
 func BenchmarkHyphenate(b *testing.B) {

@@ -31,7 +31,7 @@ import (
 	"fmt"
 	"runtime"
 
-	"git.radon.win/radon/radlib-go/v2/media"
+	"git.radon.win/radon/radgo/radlib/media"
 )
 
 // Frame is one decoded, shown frame. Samples are stored in uint16 for every

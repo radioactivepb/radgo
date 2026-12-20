@@ -3,7 +3,7 @@
 # ice
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/ice"
+import "git.radon.win/radon/radgo/radlib/net/ice"
 ```
 
 Package ice implements Interactive Connectivity Establishment (RFC 8445) for UDP, with trickle ICE (RFC 8838), mDNS host candidates (draft\-ietf\-mmusic\-mdns\-ice\-candidates) and consent freshness (RFC 7675).
@@ -38,7 +38,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/ice"
+	"git.radon.win/radon/radgo/radlib/net/ice"
 )
 
 func main() {
@@ -358,7 +358,7 @@ import (
 	"errors"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/net/ice"
+	"git.radon.win/radon/radgo/radlib/net/ice"
 )
 
 func main() {

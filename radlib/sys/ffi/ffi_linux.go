@@ -6,7 +6,7 @@
 // Go binary does not have: a program that calls C must also link package
 // sys/ffi/dynlink, with
 //
-//	import _ "git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink"
+//	import _ "git.radon.win/radon/radgo/radlib/sys/ffi/dynlink"
 //
 // Until then Open and Call fail with ErrNoLoader, and the program stays a
 // static, cgo-free binary. Only GPU programs are meant to link dynlink;
@@ -28,7 +28,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"git.radon.win/radon/radlib-go/v2/sys/ffi/internal/dl"
+	"git.radon.win/radon/radgo/radlib/sys/ffi/internal/dl"
 )
 
 //go:linkname runtime_cgocall runtime.cgocall
@@ -40,7 +40,7 @@ func trampoline()
 var trampolineABI0 uintptr // set by trampoline_linux_$GOARCH.s
 
 // ErrNoLoader is returned when sys/ffi/dynlink is not linked in.
-var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radlib-go/v2/sys/ffi/dynlink\"")
+var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radgo/radlib/sys/ffi/dynlink\"")
 
 // dlopen modes (glibc values).
 const (

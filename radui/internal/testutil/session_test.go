@@ -17,8 +17,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radlib-go/v2/sys/dbus"
-	"git.radon.win/radon/radui-go/v2/internal/testutil"
+	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 )
 
 // busInDir reports whether the D-Bus address addr is a unix socket in
@@ -207,8 +207,8 @@ var radlibDesktop = []string{
 // tags.
 func TestDesktopTestsIsolated(t *testing.T) {
 	root := moduleRoot(t)
-	const mod = "git.radon.win/radon/radui-go/v2/"
-	const radlib = "git.radon.win/radon/radlib-go/v2/"
+	const mod = "git.radon.win/radon/radgo/radui/"
+	const radlib = "git.radon.win/radon/radgo/radlib/"
 	type pkg struct {
 		imports   []string // module packages, as directories relative to root
 		tImports  []string // the same, imported by the tests

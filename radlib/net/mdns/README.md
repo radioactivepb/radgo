@@ -3,7 +3,7 @@
 # mdns
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/net/mdns"
+import "git.radon.win/radon/radgo/radlib/net/mdns"
 ```
 
 Package mdns implements the address part of Multicast DNS (RFC 6762): a Responder that answers A and AAAA queries for names it owns, and Resolve, which looks a ".local" name up on the local link.
@@ -30,7 +30,7 @@ import (
 	"net/netip"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/mdns"
+	"git.radon.win/radon/radgo/radlib/net/mdns"
 )
 
 func main() {
@@ -112,7 +112,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/net/mdns"
+	"git.radon.win/radon/radgo/radlib/net/mdns"
 )
 
 func main() {
@@ -183,7 +183,7 @@ import (
 	"fmt"
 	"net/netip"
 
-	"git.radon.win/radon/radlib-go/v2/net/mdns"
+	"git.radon.win/radon/radgo/radlib/net/mdns"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # cose
 
 ```go
-import "git.radon.win/radon/radlib-go/v2/crypto/cose"
+import "git.radon.win/radon/radgo/radlib/crypto/cose"
 ```
 
 Package cose implements the parts of CBOR Object Signing and Encryption (RFC 9052, RFC 9053) that apps meet most: COSE\_Key public keys (as WebAuthn, passkeys and CWTs carry them) and COSE\_Sign1 signed messages.
@@ -42,7 +42,7 @@ import (
 	"fmt"
 	"log"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/cose"
+	"git.radon.win/radon/radgo/radlib/crypto/cose"
 )
 
 func main() {
@@ -279,7 +279,7 @@ import (
 	"crypto/rand"
 	"fmt"
 
-	"git.radon.win/radon/radlib-go/v2/crypto/cose"
+	"git.radon.win/radon/radgo/radlib/crypto/cose"
 )
 
 func main() {

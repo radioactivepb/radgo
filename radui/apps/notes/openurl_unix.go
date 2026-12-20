@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"time"
 
-	"git.radon.win/radon/radlib-go/v2/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 // openURL shows a link in the desktop's browser: the XDG portal on

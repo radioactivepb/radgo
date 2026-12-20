@@ -178,3 +178,15 @@ func TestHistoryTrimInPlace(t *testing.T) {
 	defer func() { trimInPlace = old }()
 	TestHistoryShared(t)
 }
+
+func TestOnlyCtrlC(t *testing.T) {
+	for in, want := range map[string]bool{
+		"\x03": true, "\x03\x03": true, "\x1b[99;5u": true, "\x1b[99;5u\x1b[99;5:3u": true,
+		"\x1b[99;69u": true, "\x1b[27;5;99~": true,
+		"q\x03": false, "\x03\x1b[200~hi": false, "\x03\x1b[201~": false, "\x03x": false, "": false, "\x1b[99;7u": false, "c": false,
+	} {
+		if got := onlyCtrlC([]byte(in)); got != want {
+			t.Errorf("onlyCtrlC(%q) = %v", in, got)
+		}
+	}
+}

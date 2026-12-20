@@ -1,6 +1,7 @@
 package lineedit
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -38,6 +39,7 @@ type carry struct {
 	leftover []byte       // input read but not yet decoded
 	dec      keys.Decoder // holds a partial sequence
 	queue    []keys.Input // keys decoded but not yet used
+
 }
 
 const maxUndo = 100
@@ -95,9 +97,13 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 	// after a quiet pasteWait. A paste that starts later is live and
 	// waits for its marker.
 	stalePaste := false
+	// stalled: a live paste has been quiet for livePasteWait, and its
+	// text so far was shown (flushed, with no input since). It lasts
+	// until that paste ends.
+	stalled, flushed, flushing := false, false, false
 	emit := func(in keys.Input) {
-		if in.Pasted {
-			stalePaste = false
+		if in.Pasted && !flushing {
+			stalePaste, stalled = false, false
 		}
 		queue = append(queue, in)
 	}
@@ -189,6 +195,14 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		select {
 		case c := <-chunks:
 			lastInput = time.Now()
+			if stalled && dec.InPaste() && onlyCtrlC(c.data) {
+				// A read of nothing but Ctrl+C, after the paste stalled:
+				// the way out of a paste whose end marker was lost.
+				dec.EndPaste(emit)
+				emit(keys.Input{Rune: 'c', Mods: keys.Mods{Ctrl: true}})
+				c.data = nil
+			}
+			flushed = false
 			if len(c.data) > 0 {
 				dec.Feed(c.data, emit)
 			}
@@ -221,8 +235,19 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			e.mu.Unlock()
 		case <-timer:
 			dec.Flush(emit)
-			if stalePaste && time.Since(lastInput) >= pasteWait {
+			// A paste carried over from the last ReadLine ends after a
+			// quiet gap. A live one never ends early, as the rest would
+			// run as keys: after a long gap, what came so far is shown,
+			// and Ctrl+C alone ends it.
+			quiet := time.Since(lastInput)
+			switch {
+			case stalePaste && dec.InPaste() && quiet >= pasteWait:
 				dec.EndPaste(emit)
+			case !flushed && dec.InPaste() && quiet >= livePasteWait:
+				flushing = true
+				dec.FlushPaste(emit)
+				flushing = false
+				stalled, flushed = true, true
 			}
 		case <-ctx.Done():
 			// The reader may see rctx end first and keep its data as
@@ -588,4 +613,24 @@ func (e *Editor) vertical(dir int) {
 		p = n
 	}
 	b.pos = p
+}
+
+// onlyCtrlC reports whether p decodes to Ctrl+C keys and nothing else,
+// however the terminal encodes them (a control byte, CSI u with lock
+// modifiers or a release event, modifyOtherKeys).
+func onlyCtrlC(p []byte) bool {
+	var d keys.Decoder
+	ok, n := true, 0
+	check := func(in keys.Input) {
+		n++
+		if in.Pasted || in.Reply != nil || in.Key != 0 || in.Rune != 'c' || !in.Mods.Ctrl || in.Mods.Alt || in.Mods.Shift {
+			ok = false
+		}
+	}
+	d.Feed(p, check)
+	if d.InPaste() || bytes.Contains(p, []byte("\x1b[20")) {
+		return false // a paste marker: not only Ctrl+C
+	}
+	d.Flush(check)
+	return ok && n > 0
 }

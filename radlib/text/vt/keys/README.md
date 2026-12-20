@@ -68,6 +68,7 @@ func main() {
   - [func (d \*Decoder) EndPaste(emit func(Input))](<#Decoder.EndPaste>)
   - [func (d \*Decoder) Feed(p []byte, emit func(Input))](<#Decoder.Feed>)
   - [func (d \*Decoder) Flush(emit func(Input))](<#Decoder.Flush>)
+  - [func (d \*Decoder) FlushPaste(emit func(Input))](<#Decoder.FlushPaste>)
   - [func (d \*Decoder) InPaste() bool](<#Decoder.InPaste>)
   - [func (d \*Decoder) Pending() bool](<#Decoder.Pending>)
 - [type Event](<#Event>)
@@ -531,6 +532,15 @@ func (d *Decoder) Flush(emit func(Input))
 ```
 
 Flush decodes what is pending as if no more bytes will follow it: an ESC alone becomes KeyEsc, ESC and one character become Alt with that character, and an incomplete sequence or character is dropped or replaced with U\+FFFD. A paste in progress stays pending.
+
+<a name="Decoder.FlushPaste"></a>
+### func (\*Decoder) FlushPaste
+
+```go
+func (d *Decoder) FlushPaste(emit func(Input))
+```
+
+FlushPaste emits the text of a paste in progress received so far, as one paste, and goes on with the paste: later text up to the end marker comes as another paste. Use it to show a paste that stalls. It does nothing when no paste is in progress or no text is waiting.
 
 <a name="Decoder.InPaste"></a>
 ### func (\*Decoder) InPaste

@@ -285,3 +285,33 @@ func TestDecodeEndPaste(t *testing.T) {
 		t.Errorf("then: %+v", got)
 	}
 }
+
+func TestDecodeFlushPaste(t *testing.T) {
+	var d Decoder
+	var got []Input
+	emit := func(in Input) { got = append(got, in) }
+	d.Feed([]byte("\x1b[200~ab\x1b[2"), emit)
+	d.FlushPaste(emit)
+	d.Feed([]byte("01~x"), emit)
+	if len(got) != 3 || got[0].Paste != "ab" || !got[1].Pasted || got[1].Paste != "" || got[2].Rune != 'x' {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestDecodeFlushPasteKeepsBack(t *testing.T) {
+	var d Decoder
+	var got []Input
+	emit := func(in Input) { got = append(got, in) }
+	d.Feed([]byte("\x1b[200~a\r"), emit)
+	d.FlushPaste(emit)
+	d.Feed([]byte("\nb\xc3"), emit)
+	d.FlushPaste(emit)
+	d.Feed([]byte("\xa9\x1b[201~"), emit)
+	var ps []string
+	for _, in := range got {
+		ps = append(ps, in.Paste)
+	}
+	if strings.Join(ps, "|") != "a|\r\nb|é" {
+		t.Errorf("got %q", ps)
+	}
+}

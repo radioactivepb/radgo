@@ -13,16 +13,13 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
 
-// Interop tests run real servers. They need RADLIB_LSP_INTEROP=1 and
-// skip when the server is not installed (gopls on PATH or in
-// $(go env GOPATH)/bin; clangd on PATH).
+// Interop tests run real servers. They skip with -short and when the
+// server is not installed (gopls on PATH or in $(go env GOPATH)/bin;
+// clangd on PATH). scripts/ci-install-tools.sh installs both in CI.
 
 // interopServer returns the path of a server, or skips the test.
 func interopServer(t *testing.T, name string) string {
 	t.Helper()
-	if os.Getenv("RADLIB_LSP_INTEROP") != "1" {
-		t.Skip("set RADLIB_LSP_INTEROP=1 to run against real servers")
-	}
 	if testing.Short() {
 		t.Skip("short")
 	}

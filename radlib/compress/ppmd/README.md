@@ -20,7 +20,7 @@ Writer options are passed by pointer; nil means level 5. The decoder's parameter
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

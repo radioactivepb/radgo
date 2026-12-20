@@ -13,11 +13,10 @@ restyle, extend, escape hatches); and the Go standard library's
 conventions everywhere. **If the standard library has it, use it**, and
 extend it through its own interfaces rather than beside them.
 
-**Version names.** radgo continues the RadLib and RadUI v2 line in v0:
-radgo 0.2.x = RadLib/RadUI 2.0.x, 0.3.x = 2.1.x, 0.4.x = 2.2.x
-([MIGRATING.md](MIGRATING.md)). "The v2 compatibility promise" below is
-that line's promise and covers radgo from 0.2.0 on. "Until v3" means
-until the next breaking release, whose radgo version number is not set
+**Version names.** radgo restarted its version numbers in v0: radgo
+0.2.x = RadLib/RadUI 2.0.x, 0.3.x = 2.1.x, 0.4.x = 2.2.x
+([MIGRATING.md](MIGRATING.md)). "The compatibility promise" below covers
+radgo from 0.2.0 on. "The next breaking release" has no version number
 yet. Dates and versions in past-tense statements are the old ones.
 
 ## Packages and names
@@ -235,7 +234,7 @@ A gap in an API is acceptable; incorrect behaviour is not.
 
       # Status
 
-      Stable: inside the v2 compatibility promise (API.md, "Stability and
+      Stable: inside the compatibility promise (API.md, "Stability and
       experimental packages").
 
   or the `Experimental:` section below. A line starting `Stable:` or
@@ -253,14 +252,14 @@ A gap in an API is acceptable; incorrect behaviour is not.
   change or be removed without the deprecation steps below, and other
   packages here must not depend on one for anything they document as
   working.
-- No experimental package is inside the v2 compatibility promise (Josh,
+- No experimental package is inside the compatibility promise (Josh,
   2026-12-11, radlib #33). The rule, as the README states it:
   "Experimental: may change in any release; packages graduate one at a
   time in a minor release." A package graduates by dropping its
   `Experimental:` line in a minor release, after it meets the stable
   bar above; the release notes name it. Every other public package is
-  stable: from v2.0.0 (radgo 0.2.0) it changes only in compatible ways
-  until v3. Commands (`radui/apps/notes`, `radui/examples/`) and
+  stable: from 0.2.0 it changes only in compatible ways until the next
+  breaking release. Commands (`radui/apps/notes`, `radui/examples/`) and
   `internal/` are not API.
 - A design with no working implementation (its exported functions only
   panic "unimplemented" or only return an unsupported error) is not a
@@ -274,16 +273,16 @@ A gap in an API is acceptable; incorrect behaviour is not.
 
 ## Compatibility and deprecation
 
-Under the v2 compatibility promise (from v2.0.0, radgo 0.2.0), callers'
-code must keep compiling and behaving the same for every stable package
-until v3:
+Under the compatibility promise (from 0.2.0), callers' code must keep
+compiling and behaving the same for every stable package until the next
+breaking release:
 
 - Add rather than change. A new field, method, function or optional
   interface is fine; a changed signature, a removed identifier or a new
   meaning for an old one is not.
 - To replace an API, add the new one and mark the old one with a
   paragraph `// Deprecated: use X instead.` in its doc comment. It
-  keeps working until v3 at least; the release notes mention the move.
+  keeps working until the next breaking release at least; the release notes mention the move.
 - Bug fixes may change behaviour that was wrong; note visible ones in
   the release notes. Defaults that look different (a colour, a size) change only
   when the change is the point, and are noted.

@@ -20,7 +20,7 @@ Newer software writes the same fields as XMP (image/xmp, the Iptc4xmpCore and dc
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

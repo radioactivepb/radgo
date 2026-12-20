@@ -50,7 +50,7 @@ Every commit rewrites the pages on the path from each changed leaf to the root a
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>

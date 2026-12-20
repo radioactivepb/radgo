@@ -20,7 +20,7 @@ CompileOniguruma accepts Oniguruma's syntax instead, as TextMate grammars and Ru
 
 ### Status
 
-Stable: inside the v2 compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 

@@ -94,7 +94,8 @@ func TestOnFrameReportsPaint(t *testing.T) {
 			hit = true
 		}
 	}
-	if !hit || f.Duration <= 0 || f.Start.IsZero() {
+	// Duration may be 0 where the clock is coarse (seen on windows-386).
+	if !hit || f.Duration < 0 || f.Start.IsZero() {
 		t.Errorf("frame %+v, label %v", f, lr)
 	}
 }

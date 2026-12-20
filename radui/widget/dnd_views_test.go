@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -234,11 +235,21 @@ func TestDnd235OntoRowAndReorder(t *testing.T) {
 	}
 }
 
+// dnd235Path is a local file path on this host and the file URI that
+// stands for it: Windows paths have a drive letter.
+func dnd235Path(unix, win, uri, winURI string) (string, string) {
+	if runtime.GOOS == "windows" {
+		return win, winURI
+	}
+	return unix, uri
+}
+
 func TestDnd235OutAndBack(t *testing.T) {
+	file, fileURI := dnd235Path("/tmp/My File.txt", `C:\tmp\My File.txt`, "file:///tmp/My%20File.txt", "file:///C:/tmp/My%20File.txt")
 	a, b := dnd235Lists(5)
 	var ended []window.DragAction
 	a.OnDragStart = func(rows []int) *Drag {
-		return &Drag{Items: []string{"x"}, Files: []string{"/tmp/My File.txt"}, Text: "x",
+		return &Drag{Items: []string{"x"}, Files: []string{file}, Text: "x",
 			OnEnd: func(act window.DragAction) { ended = append(ended, act) }}
 	}
 	var drops []dnd235Drop
@@ -252,7 +263,7 @@ func TestDnd235OutAndBack(t *testing.T) {
 		t.Fatalf("started %d drags with the desktop", len(host.started))
 	}
 	data := host.started[0]
-	if string(data["text/uri-list"]) != "file:///tmp/My%20File.txt\r\n" || string(data["text/plain;charset=utf-8"]) != "x" || len(data[dragMime]) == 0 {
+	if string(data["text/uri-list"]) != fileURI+"\r\n" || string(data["text/plain;charset=utf-8"]) != "x" || len(data[dragMime]) == 0 {
 		t.Errorf("drag data %q", data)
 	}
 	if r.drag == nil || !r.drag.out {
@@ -301,6 +312,7 @@ func TestDnd235NoDesktopStaysInApp(t *testing.T) {
 }
 
 func TestDnd235ExternalFiles(t *testing.T) {
+	file, fileURI := dnd235Path("/tmp/a.txt", `C:\tmp\a.txt`, "file:///tmp/a.txt", "file:///C:/tmp/a.txt")
 	_, b := dnd235Lists(5)
 	var got *Drag
 	b.OnDragOver = func(d *Drag, at DropAt) window.DragAction {
@@ -317,8 +329,8 @@ func TestDnd235ExternalFiles(t *testing.T) {
 		t.Fatalf("accepted %q", host.accepted)
 	}
 	r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: "text/uri-list",
-		Data: []byte("# c\r\nfile:///tmp/a.txt\r\nhttps://example.com/\r\n")})
-	if got == nil || !slices.Equal(got.Files, []string{"/tmp/a.txt"}) || got.Items != nil {
+		Data: []byte("# c\r\n" + fileURI + "\r\nhttps://example.com/\r\n")})
+	if got == nil || !slices.Equal(got.Files, []string{file}) || got.Items != nil {
 		t.Fatalf("dropped %+v", got)
 	}
 }

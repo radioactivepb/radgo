@@ -406,3 +406,27 @@ func TestSessionRefusedNewIDFreed(t *testing.T) {
 		t.Errorf("new id after refused requests = %d, want %d", ts.ID(), want)
 	}
 }
+
+// TestDialogWire checks xdg-dialog-v1 against staging/xdg-dialog/
+// xdg-dialog-v1.xml: xdg_wm_dialog_v1 destroy (0) and get_xdg_dialog
+// (1: new_id, object toplevel); xdg_dialog_v1 destroy (0), set_modal
+// (1) and unset_modal (2), none with arguments.
+func TestDialogWire(t *testing.T) {
+	p := newWirePair(t)
+	m := &staging.WmDialog{}
+	p.reg(&m.Proxy, m)
+	top := &wayland.Toplevel{}
+	p.reg(&top.Proxy, top)
+
+	d, err := m.GetDialog(top)
+	noErr(t, err)
+	p.expect("get_xdg_dialog", m.ID(), 1, d.ID(), top.ID())
+	noErr(t, d.SetModal())
+	p.expect("set_modal", d.ID(), 1)
+	noErr(t, d.UnsetModal())
+	p.expect("unset_modal", d.ID(), 2)
+	noErr(t, d.Destroy())
+	p.expect("dialog destroy", d.ID(), 0)
+	noErr(t, m.Destroy())
+	p.expect("wm_dialog destroy", m.ID(), 0)
+}

@@ -40,6 +40,12 @@ Hide takes a window off the screen without closing it (an app that closes to the
 
 RequestAttention marks a window as wanting the user's attention without taking the focus: a highlighted task bar entry, a flashing task bar button, a bouncing dock icon. Experimental too: X11 (\_NET\_WM\_STATE\_DEMANDS\_ATTENTION) and Wayland (an xdg\-activation\-v1 token with no input serial) are checked against a fake server and compositor only; the Windows (FlashWindowEx) and macOS (requestUserAttention:) code is built and vetted but untested.
 
+### Owned and modal windows
+
+Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
+
+Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop, and no sheet). Experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests built for the GitHub runners; real desktops are untested.
+
 ### Pointer lock and custom cursors
 
 LockPointer hides the cursor and keeps it in place while motion comes as RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a value without limit); PointerLockEvents say when the lock takes effect and ends (on UnlockPointer or when the window loses the focus). App.NewCursor makes a Cursor from an image with a hot spot, such as a brush outline sized to the brush, for SetCursor or package widget's Cursorer; ReleaseCursor frees it. Both are experimental: checked on Wayland against a fake compositor and headless sway and on X11 against Xvfb only, and untested on Windows, macOS, other compositors and window managers.
@@ -256,9 +262,11 @@ func main() {
   - [func (w \*Window) LockPointer() bool](<#Window.LockPointer>)
   - [func (w \*Window) Margin() int](<#Window.Margin>)
   - [func (w \*Window) Minimize()](<#Window.Minimize>)
+  - [func (w \*Window) Modal() bool](<#Window.Modal>)
   - [func (w \*Window) Monitor() (m Monitor, ok bool)](<#Window.Monitor>)
   - [func (w \*Window) Native() uintptr](<#Window.Native>)
   - [func (w \*Window) NewPopup(o PopupOptions) (\*Window, error)](<#Window.NewPopup>)
+  - [func (w \*Window) Owner() \*Window](<#Window.Owner>)
   - [func (w \*Window) Parent() \*Window](<#Window.Parent>)
   - [func (w \*Window) PointerLocked() bool](<#Window.PointerLocked>)
   - [func (w \*Window) PortalHandle() string](<#Window.PortalHandle>)
@@ -340,6 +348,12 @@ var (
     ErrDialogCancelled = errors.New("window: dialog cancelled")
     ErrNoFileDialogs   = errors.New("window: the desktop has no file dialog service")
 )
+```
+
+<a name="ErrBadOwner"></a>ErrBadOwner is returned by NewWindow when Options.Owner is closed, hidden, a popup, or a window of another App.
+
+```go
+var ErrBadOwner = errors.New("window: owner must be an open, shown top-level window of the same app")
 ```
 
 <a name="ErrBadShortcut"></a>ErrBadShortcut is returned, wrapped with the input, by ParseShortcut for a string it can't read.
@@ -1771,6 +1785,26 @@ type Options struct {
     // PenEvent), for apps that handle TouchEvent and PenEvent
     // themselves. A popup inherits it from its top-level window.
     NoTouchEmulation bool
+    // Owner makes the new window belong to Owner, an open, shown
+    // top-level window of the same App: a dialog. The desktop keeps it
+    // above Owner, leaves it out of the task bar, gives it no minimize
+    // or maximize button where the platform draws them, and places it
+    // over Owner (the compositor places it on Wayland). It closes with
+    // Owner and hides and shows with it, without a CloseEvent. Nil
+    // means an ordinary top-level window. NewWindow returns ErrBadOwner
+    // for an owner it cannot take.
+    //
+    // Experimental: owned windows are new in 0.3; see "Owned and modal
+    // windows" in the package doc.
+    Owner *Window
+    // Modal makes an owned window block its Owner until it closes or
+    // is hidden: the desktop is told where it has a way, and Poll
+    // delivers no pointer, button, key, text, scroll, touch, pen,
+    // gesture or drop events for Owner and its popups, except the ends
+    // of presses delivered before (a button release, a key release, a
+    // touch lifted). A press on Owner raises the modal window. It is
+    // ignored without Owner. Experimental.
+    Modal bool
 }
 ```
 
@@ -2585,6 +2619,8 @@ While the window is hidden, FramePending is true, so loops that follow it (packa
 
 Per platform: Wayland destroys the window's xdg\_toplevel (Show makes a new one, with the same title, app ID, size limits, icon and maximized or fullscreen state); X11 withdraws the window (ICCCM 4.1.4) and remembers its \_NET\_WM\_STATE; Windows uses SW\_HIDE; macOS uses orderOut:.
 
+Windows it owns (Options.Owner) are hidden with it and shown again with it. Show on an owned window whose owner is hidden does nothing until the owner is shown.
+
 <details><summary>Example</summary>
 <p>
 
@@ -2710,6 +2746,15 @@ func (w *Window) Minimize()
 
 Minimize asks for the window to be hidden to the dock or task bar.
 
+<a name="Window.Modal"></a>
+### func (\*Window) Modal
+
+```go
+func (w *Window) Modal() bool
+```
+
+Modal reports whether the window was opened with Options.Modal and an Owner: while it is open and shown, its owner gets no input.
+
 <a name="Window.Monitor"></a>
 ### func (\*Window) Monitor
 
@@ -2738,6 +2783,62 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error)
 NewPopup opens a popup window over w: a borderless surface that may extend past w's edges, such as a menu or a tooltip. The desktop picks the final place, moving or flipping it to stay on screen; a MoveEvent reports it, and ResizeEvent the size. A CloseEvent means the desktop dismissed it. Popups close with their parent, and must be closed topmost first.
 
 Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups, an error if w is closed, the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
+
+<a name="Window.Owner"></a>
+### func (\*Window) Owner
+
+```go
+func (w *Window) Owner() *Window
+```
+
+Owner returns the window this one belongs to (Options.Owner), or nil. It is unrelated to Parent, which is a popup's window.
+
+<details><summary>Example</summary>
+<p>
+
+A modal dialog in a window of its own. The dialog belongs to the main window, which gets no input while the dialog is open. Closing the dialog gives the input back; closing the main window closes the dialog too.
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+func main() {
+	app := window.NewApp()
+	notes, err := app.NewWindow(window.Options{Title: "Notes", AppID: "org.example.Notes"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	dlg, err := app.NewWindow(window.Options{
+		Title: "Delete note?", Width: 360, Height: 140,
+		Owner: notes, Modal: true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for app.Running() {
+		for ev := range app.Poll() {
+			if _, ok := ev.(window.CloseEvent); ok {
+				ev.Target().Close()
+			}
+		}
+		for _, w := range []*window.Window{notes, dlg} {
+			if !w.Closed() && !w.FramePending() {
+				w.Framebuffer().Clear(gfx.RGB(255, 255, 255))
+				w.Present()
+			}
+		}
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Window.Parent"></a>
 ### func (\*Window) Parent

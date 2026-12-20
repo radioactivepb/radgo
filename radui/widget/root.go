@@ -229,6 +229,20 @@ type Root struct {
 	// them. It is on by default; turn it off to draw them inside the
 	// window.
 	NativePopups bool
+	// DialogWindows makes ShowDialog, and so Alert, Confirm, Prompt,
+	// wizards, DocumentController and updateprompt, show dialogs in
+	// windows of their own (ShowDialogWindow) where it can, and as a
+	// layer in the window where it cannot: the host is not a window,
+	// the window is fullscreen, or the dialog's window does not open.
+	// The zero value keeps in-window dialogs. Experimental.
+	DialogWindows bool
+	// Dialog windows (dialogwindow.go): the factory that opens them (nil
+	// where the host cannot), the Roots of the ones open, oldest first,
+	// and for a dialog window's own Root, its owner and dialog.
+	newDialogHost dialogWinFactory
+	dialogRoots   []*Root
+	dlg           *dialogRoot
+	retiring      []*Root // closed dialogs' Roots, retired at the next Step(nil)
 	// Transitions plays the built-in transitions: Tabs fade between
 	// pages, an Expander slides open and closed, and toasts slide in.
 	// It is off by default, so a change shows in the next frame as
@@ -411,6 +425,7 @@ func NewRoot(h Host, t *Theme) *Root {
 		FollowSystem: true, following: true, NativePopups: true}
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
+		r.newDialogHost = windowDialogs
 	}
 	r.seedDeskScale()
 	return r
@@ -492,6 +507,7 @@ func (r *Root) closeRefused() {
 // closeHost closes the Root's window (or a Host with a Close method)
 // and takes the Root out of its Access.
 func (r *Root) closeHost() {
+	r.closeDialogRoots() // before the window that owns them
 	if c, ok := r.host.(interface{ Close() }); ok {
 		r.cancelTasks()
 		c.Close()
@@ -758,6 +774,10 @@ func (r *Root) Focus() Widget { return r.focus }
 // returns instead. Clearing the focus while a layer has the keyboard is
 // on purpose: Pop of that layer then leaves the focus cleared.
 func (r *Root) SetFocus(w Widget) {
+	if c := r.dialogRootOf(w); c != nil {
+		c.SetFocus(w) // a widget in one of r's dialog windows
+		return
+	}
 	if l := r.keyLayer(); l != nil {
 		l.cleared = w == nil
 	}
@@ -1382,9 +1402,13 @@ func (r *Root) Post(fn func()) {
 	r.postMu.Lock()
 	r.posted = append(r.posted, fn)
 	retired := r.retired
+	host := r.host // a dialog window's Root gets its host late (dialogwindow.go)
+	if _, sizing := host.(sizingHost); sizing && r.dlg != nil {
+		host = r.dlg.owner.host // its window never opened: wake the owner's loop
+	}
 	r.postMu.Unlock()
 	var wake func(window.Event)
-	switch h := r.host.(type) {
+	switch h := host.(type) {
 	case *window.Window:
 		wake = h.App().Post
 	case loopHost:
@@ -1467,6 +1491,18 @@ func (r *Root) Deadline() time.Duration {
 	if r.hostClosed() {
 		return -1
 	}
+	if d := r.ownDeadline(); len(r.dialogRoots) == 0 {
+		return d
+	} else if x := r.dialogDeadline(); x >= 0 && (d < 0 || x < d) {
+		return x
+	} else {
+		return d
+	}
+}
+
+// ownDeadline is Deadline for r's own window, without its dialog
+// windows.
+func (r *Root) ownDeadline() time.Duration {
 	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0) && !r.host.FramePending() || r.popupWork() {
 		return 0
 	}
@@ -2927,8 +2963,12 @@ func (r *Root) accessStamp() uint64 {
 	return s + 2 // never 0, which means "not sent"
 }
 
-// modalOpen reports whether a modal layer is showing.
+// modalOpen reports whether a modal layer or a dialog window
+// (ShowDialogWindow) is showing.
 func (r *Root) modalOpen() bool {
+	if len(r.dialogRoots) > 0 {
+		return true
+	}
 	for _, l := range r.layers {
 		if l.Modal {
 			return true

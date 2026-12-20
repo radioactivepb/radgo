@@ -88,6 +88,26 @@ type Options struct {
 	// PenEvent), for apps that handle TouchEvent and PenEvent
 	// themselves. A popup inherits it from its top-level window.
 	NoTouchEmulation bool
+	// Owner makes the new window belong to Owner, an open, shown
+	// top-level window of the same App: a dialog. The desktop keeps it
+	// above Owner, leaves it out of the task bar, gives it no minimize
+	// or maximize button where the platform draws them, and places it
+	// over Owner (the compositor places it on Wayland). It closes with
+	// Owner and hides and shows with it, without a CloseEvent. Nil
+	// means an ordinary top-level window. NewWindow returns ErrBadOwner
+	// for an owner it cannot take.
+	//
+	// Experimental: owned windows are new in 0.3; see "Owned and modal
+	// windows" in the package doc.
+	Owner *Window
+	// Modal makes an owned window block its Owner until it closes or
+	// is hidden: the desktop is told where it has a way, and Poll
+	// delivers no pointer, button, key, text, scroll, touch, pen,
+	// gesture or drop events for Owner and its popups, except the ends
+	// of presses delivered before (a button release, a key release, a
+	// touch lifted). A press on Owner raises the modal window. It is
+	// ignored without Owner. Experimental.
+	Modal bool
 }
 
 // App owns the connection to the window system and every window opened
@@ -177,8 +197,11 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	if o.Height <= 0 {
 		o.Height = 480
 	}
+	if err := a.checkOwner(o); err != nil {
+		return nil, err
+	}
 	o = capOptions(o)
-	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
+	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
@@ -187,6 +210,9 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	w.be = wb
 	w.noTouchEmu = o.NoTouchEmulation
 	a.windows = append(a.windows, w)
+	if o.Owner != nil {
+		o.Owner.owned = append(o.Owner.owned, w)
+	}
 	return w, nil
 }
 
@@ -223,6 +249,10 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 	a.queue = nil
 	return func(yield func(Event) bool) {
 		for i, e := range evs {
+			e, ok := a.admit(e)
+			if !ok { // held back by a modal window (owned.go)
+				continue
+			}
 			if !yield(e) {
 				a.queue = append(evs[i+1:len(evs):len(evs)], a.queue...)
 				return
@@ -336,6 +366,18 @@ type Window struct {
 	children []*Window // open popups, oldest first
 	x, y     int       // popup position in the top-level's content
 	margin   int       // popup shadow margin
+
+	// Owned windows (owned.go): the window's Options.Owner and Modal,
+	// the open windows it owns (oldest first), whether its owner's Hide
+	// hid it, and the input the app has been given and not seen end
+	// (a top-level window's, for it and its popups; on a popup, the
+	// buttons pressed on it).
+	owner         *Window
+	modal         bool
+	owned         []*Window
+	hiddenByOwner bool
+	held          heldInput
+	pressedHere   uint64
 
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen
@@ -594,10 +636,13 @@ func (w *Window) Close() {
 	if w.closed {
 		return
 	}
+	w.closeOwned()            // topmost first, before the popups
 	for len(w.children) > 0 { // topmost first
 		w.children[len(w.children)-1].Close()
 	}
 	w.closed = true
+	w.leaveOwner()
+	w.popupGone()
 	if p := w.parent; p != nil {
 		for i, c := range p.children {
 			if c == w {

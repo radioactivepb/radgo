@@ -7,12 +7,16 @@ import "git.radon.win/radon/radgo/radlib/sys/win32"
 // Hide, Show, Activate, SetKeepAbove and RequestAttention on Windows. They run on the UI
 // thread (winWin). Untested on real Windows.
 
-func (ww *winWindow) hide() { win32.ShowWindow(ww.hwnd, win32.SW_HIDE) }
+func (ww *winWindow) hide() {
+	ww.releaseOwner() // before the window goes (win32owned_windows.go)
+	win32.ShowWindow(ww.hwnd, win32.SW_HIDE)
+}
 
 func (ww *winWindow) show() {
 	// SW_SHOWNA: shown in its old place and state, without taking
 	// activation; Activate does that.
 	win32.ShowWindow(ww.hwnd, win32.SW_SHOWNA)
+	ww.holdOwner()
 	ww.sync()
 }
 

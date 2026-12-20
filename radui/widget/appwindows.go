@@ -251,6 +251,26 @@ func (s *rootSet) endIfQuitAsked() {
 	s.quit = true
 }
 
+// rootOf returns the Root of w's top-level window or, for a dialog
+// window (ShowDialogWindow, nested ones too), of the Root that drives
+// it; nil for a window no Root drives, such as an owned window the app
+// opened itself.
+func (s *rootSet) rootOf(w *window.Window) *Root {
+	t := w.Toplevel()
+	if r := s.byWin[t]; r != nil {
+		return r
+	}
+	for o := t.Owner(); o != nil; o = o.Owner() {
+		if r := s.byWin[o]; r != nil {
+			if r.drivesDialogWindow(t) {
+				return r
+			}
+			return nil // a window the app opened itself
+		}
+	}
+	return nil
+}
+
 func newRootSet(roots []*Root) *rootSet {
 	s := &rootSet{byWin: map[*window.Window]*Root{}}
 	for _, r := range roots {

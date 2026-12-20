@@ -27,6 +27,10 @@ func (ww *wlWindow) hide() {
 		ww.deco.Destroy() // before its toplevel, as xdg-decoration asks
 		ww.deco = nil
 	}
+	if ww.dialog != nil {
+		ww.dialog.Destroy() // before its toplevel, as xdg-dialog asks
+		ww.dialog = nil
+	}
 	ww.top.Destroy()
 	ww.xsurf.Destroy()
 	ww.top, ww.xsurf = nil, nil

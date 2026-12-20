@@ -489,6 +489,25 @@ preview.LoadImage = func(src any) image.Image { return loadImage(src.(string)) }
 editor.OnChange = func(src string) { preview.SetMarkdown(src) }
 ```
 
+`RichEditor` (new in 0.3, Experimental) is the editing side: styled
+text for a mail or chat composer, with bold, italic, strikethrough and
+code, links and pictures, headings, bulleted, numbered and task lists,
+quotes and code blocks. It reads and writes Markdown, `Block`s and HTML,
+copies and pastes them (HTML through `FromHTML`, pictures through
+`OnPasteImage`), keeps Markdown it cannot show as formats (a table, raw
+HTML) as source, and gives its commands as `Action`s for a toolbar
+(`FormatActions`). `go run ./examples/composer` is a small chat
+composer:
+
+```go
+ed := widget.NewRichEditor(nil)
+ed.Lines, ed.MaxLines = 2, 8 // grows with its text, then scrolls
+ed.OnSubmit = func() { send(ed.Markdown()); ed.SetMarkdown("") }
+for _, a := range ed.FormatActions() {
+	toolbar.Add(a.ToolButton())
+}
+```
+
 `TextArea` lays text out a paragraph at a time, so typing stays quick in
 long documents, and takes a `TextStyler` (`SetStyler`) that colours and
 marks its text line by line: syntax highlighting (`widget/syntax`),
@@ -775,6 +794,7 @@ watching, settings, a tray icon and a macOS bundle. See its README.
 
 ```
 go run ./examples/widgets              # widget gallery
+go run ./examples/composer             # rich text chat composer
 go run ./examples/demo                 # window, events and drawing
 go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats

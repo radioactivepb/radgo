@@ -1,0 +1,690 @@
+package widget
+
+import (
+	"bytes"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+)
+
+// Markdown in: a parsed document becomes the editor's text and model.
+
+// richFromMarkdown reads Markdown src with opt into text and a model.
+// Each top-level block the model can hold becomes paragraphs; any other
+// is kept as source. The error is ParseErr's, after reading what was
+// parsed.
+func richFromMarkdown(src string, opt *markdown.Options) (string, *richDoc, error) {
+	src = cleanInput(src)
+	tree, err := markdown.ParseErr([]byte(src), opt)
+	m := &mdIn{d: &richDoc{srcs: map[int]*richSrc{}}, src: src, first: true}
+	k := 0
+	for b := tree.FirstChild; b != nil; b = b.Next {
+		if richFits(b, 0) {
+			m.block(b, ParagraphFormat{}, 0)
+		} else {
+			m.source(b, k)
+		}
+		k++
+	}
+	if m.first {
+		m.d.paras = append(m.d.paras, ParagraphFormat{})
+	}
+	text := m.sb.String()
+	m.d.orig = src
+	m.d.refs = refLines(src, tree)
+	m.d.opt = opt
+	m.d.normalize(text)
+	return text, m.d, err
+}
+
+// richFits reports whether block b (at list depth depth) maps to
+// paragraphs: paragraphs, headings, code, one level of quote, and lists
+// up to MaxRichIndent deep whose items start with a paragraph.
+func richFits(b *markdown.Node, depth int) bool {
+	switch b.Kind {
+	case markdown.Paragraph, markdown.Heading, markdown.CodeBlock:
+		return true
+	case markdown.BlockQuote:
+		if depth > 0 {
+			return false
+		}
+		for c := b.FirstChild; c != nil; c = c.Next {
+			if c.Kind == markdown.BlockQuote || !richFits(c, 0) {
+				return false
+			}
+		}
+		return true
+	case markdown.List:
+		if depth >= MaxRichIndent {
+			return false
+		}
+		for it := b.FirstChild; it != nil; it = it.Next {
+			c := it.FirstChild
+			if c != nil && c.Kind != markdown.Paragraph && c.Kind != markdown.List {
+				return false
+			}
+			for ; c != nil; c = c.Next {
+				switch c.Kind {
+				case markdown.Paragraph, markdown.CodeBlock:
+				case markdown.List:
+					if !richFits(c, depth+1) {
+						return false
+					}
+				default:
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+type mdIn struct {
+	sb    strings.Builder
+	d     *richDoc
+	src   string
+	first bool
+}
+
+func (m *mdIn) para(f ParagraphFormat) int {
+	if !m.first {
+		m.sb.WriteByte('\n')
+	}
+	m.first = false
+	m.d.paras = append(m.d.paras, f)
+	return m.sb.Len()
+}
+
+// block adds block b with base format f (quote, list context).
+func (m *mdIn) block(b *markdown.Node, f ParagraphFormat, depth int) {
+	switch b.Kind {
+	case markdown.Paragraph:
+		m.para(f)
+		m.inlines(b, richRun{})
+	case markdown.Heading:
+		f.Kind, f.Level, f.Continue = BlockHeading, b.Level, false
+		m.para(f)
+		m.inlines(b, richRun{})
+	case markdown.CodeBlock:
+		f.Kind, f.Lang, f.first = BlockCode, firstWord(b.Info), true
+		lit := strings.TrimSuffix(b.Literal, "\n")
+		for _, l := range strings.Split(lit, "\n") {
+			m.para(f)
+			m.sb.WriteString(strings.ReplaceAll(l, "\u2028", " "))
+			f.first = false
+		}
+	case markdown.BlockQuote:
+		f.Quote = true
+		start := len(m.d.paras)
+		for c := b.FirstChild; c != nil; c = c.Next {
+			m.block(c, f, 0)
+		}
+		if start < len(m.d.paras) {
+			m.d.paras[start].qfirst = true
+		}
+	case markdown.List:
+		for it := b.FirstChild; it != nil; it = it.Next {
+			itf := ParagraphFormat{Kind: BlockItem, Indent: depth, Quote: f.Quote,
+				Ordered: b.List.Ordered, Task: it.Task, Checked: it.Checked}
+			if it == b.FirstChild && b.List.Ordered && b.List.Start != 1 {
+				itf.start = b.List.Start + 1 // 0 means none
+			}
+			c := it.FirstChild
+			m.para(itf)
+			if c != nil && c.Kind == markdown.Paragraph {
+				m.inlines(c, richRun{})
+				c = c.Next
+			}
+			for ; c != nil; c = c.Next {
+				if c.Kind == markdown.List {
+					m.block(c, ParagraphFormat{Quote: f.Quote}, depth+1)
+					continue
+				}
+				m.block(c, ParagraphFormat{Quote: f.Quote, Continue: true, Indent: depth}, depth)
+			}
+		}
+	}
+}
+
+// refLines returns the source lines no top-level block covers: the
+// link reference definitions (and footnote definitions Parse moved),
+// kept so an edited source block parsed alone still resolves them.
+func refLines(src string, tree *markdown.Node) string {
+	// A block covers whole lines: its Start can be past the line's
+	// indentation.
+	covered := make([]bool, len(src)+1)
+	for b := tree.FirstChild; b != nil; b = b.Next {
+		from := max(0, min(b.Start, len(src)))
+		from = strings.LastIndexByte(src[:from], '\n') + 1
+		for i := from; i < min(b.End, len(src)); i++ {
+			covered[i] = true
+		}
+	}
+	var sb strings.Builder
+	for i := 0; i < len(src); {
+		j := strings.IndexByte(src[i:], '\n')
+		end := len(src)
+		if j >= 0 {
+			end = i + j
+		}
+		if !covered[i] && strings.TrimSpace(src[i:end]) != "" {
+			sb.WriteString(src[i:end])
+			sb.WriteByte('\n')
+		}
+		i = end + 1
+	}
+	return sb.String()
+}
+
+// firstWord returns an info string's first word, the language.
+func firstWord(s string) string {
+	if i := strings.IndexAny(s, " \t"); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// source keeps top-level block b, the k-th, as source lines.
+func (m *mdIn) source(b *markdown.Node, k int) {
+	s := m.src[b.Start:max(b.Start, min(b.End, len(m.src)))]
+	m.d.srcN++
+	id := m.d.srcN
+	m.d.srcs[id] = &richSrc{text: s, index: k}
+	for _, l := range strings.Split(s, "\n") {
+		m.para(ParagraphFormat{Source: true, src: id})
+		m.sb.WriteString(l)
+	}
+}
+
+// inlines adds n's inline content with format run.
+func (m *mdIn) inlines(n *markdown.Node, run richRun) {
+	for c := n.FirstChild; c != nil; c = c.Next {
+		switch c.Kind {
+		case markdown.Text:
+			m.text(c.Literal, run)
+		case markdown.SoftBreak:
+			m.text(" ", run)
+		case markdown.LineBreak:
+			m.text("\u2028", run)
+		case markdown.Code:
+			r := run
+			r.f |= FormatCode
+			m.text(c.Literal, r)
+		case markdown.Emph, markdown.Strong, markdown.Strikethrough:
+			r := run
+			r.f |= map[markdown.Kind]TextFormat{markdown.Emph: FormatItalic, markdown.Strong: FormatBold, markdown.Strikethrough: FormatStrikethrough}[c.Kind]
+			m.inlines(c, r)
+		case markdown.Link:
+			r := run
+			if r.link == nil {
+				r.link, r.title = c.Destination, c.Title
+			}
+			m.inlines(c, r)
+		case markdown.Image:
+			r := run
+			r.f = 0
+			r.img = &InlineImage{Src: c.Destination}
+			r.alt, r.imgTitle = c.Text(), c.Title
+			r.start = m.sb.Len()
+			m.sb.WriteString("\uFFFC")
+			r.end = m.sb.Len()
+			m.d.runs = append(m.d.runs, r)
+		case markdown.HTMLInline:
+			m.raw(c.Literal, run)
+		case markdown.FootnoteReference:
+			m.raw("[^"+c.Label+"]", run)
+		}
+	}
+}
+
+// text adds s with format run; line breaks and U+FFFC in it, which the
+// model reserves, become spaces or go.
+func (m *mdIn) text(s string, run richRun) {
+	if s == "" {
+		return
+	}
+	if s != "\u2028" {
+		s = strings.NewReplacer("\n", " ", "\r", " ", "\u2028", " ", "\uFFFC", "").Replace(s)
+	}
+	r := run
+	r.start = m.sb.Len()
+	m.sb.WriteString(s)
+	r.end = m.sb.Len()
+	if !r.plain() {
+		m.d.runs = append(m.d.runs, r)
+	}
+}
+
+func (m *mdIn) raw(s string, run richRun) {
+	s = strings.NewReplacer("\n", " ", "\r", " ", "\uFFFC", "").Replace(s)
+	r := run
+	r.raw = true
+	r.start = m.sb.Len()
+	m.sb.WriteString(s)
+	r.end = m.sb.Len()
+	m.d.runs = append(m.d.runs, r)
+}
+
+// Markdown out: the model becomes a markdown tree.
+
+// tree builds the markdown tree of text and the model.
+func (d *richDoc) tree(text string) *markdown.Node {
+	doc := &markdown.Node{Kind: markdown.Document}
+	t := &mdOut{d: d, text: text, doc: doc}
+	t.build()
+	// A quote whose paragraphs were all blank has no Markdown form.
+	for c := doc.FirstChild; c != nil; {
+		next := c.Next
+		if c.Kind == markdown.BlockQuote && c.FirstChild == nil {
+			c.Unlink()
+		}
+		c = next
+	}
+	return doc
+}
+
+type mdOut struct {
+	d     *richDoc
+	text  string
+	doc   *markdown.Node
+	quote *markdown.Node
+	stack []mdLevel
+	orig  []*markdown.Node // the original document's blocks, parsed when needed
+}
+
+type mdLevel struct{ list, item *markdown.Node }
+
+func (t *mdOut) container() *markdown.Node {
+	if t.quote != nil {
+		return t.quote
+	}
+	return t.doc
+}
+
+func (t *mdOut) build() {
+	starts := make([]int, len(t.d.paras)+1)
+	pos := 0
+	for p := range t.d.paras {
+		starts[p] = pos
+		k := strings.IndexByte(t.text[pos:], '\n')
+		if k < 0 {
+			pos = len(t.text) + 1
+		} else {
+			pos += k + 1
+		}
+	}
+	starts[len(t.d.paras)] = len(t.text) + 1
+	bounds := func(p int) (int, int) { return starts[p], starts[p+1] - 1 }
+	for p := 0; p < len(t.d.paras); {
+		f := t.d.paras[p]
+		a, b := bounds(p)
+		if f.Source {
+			q := p
+			var lines []string
+			for q < len(t.d.paras) && t.d.paras[q].Source && t.d.paras[q].src == f.src {
+				qa, qb := bounds(q)
+				lines = append(lines, t.text[qa:qb])
+				q++
+			}
+			t.quote, t.stack = nil, nil
+			t.source(f.src, strings.Join(lines, "\n"))
+			p = q
+			continue
+		}
+		if f.Quote != (t.quote != nil) || f.Quote && f.qfirst {
+			t.stack = nil
+			t.quote = nil
+			if f.Quote {
+				t.quote = &markdown.Node{Kind: markdown.BlockQuote}
+				t.doc.AppendChild(t.quote)
+			}
+		}
+		switch f.Kind {
+		case BlockCode:
+			q := p
+			var lines []string
+			for q < len(t.d.paras) {
+				g := t.d.paras[q]
+				if g.Kind != BlockCode || g.Source || g.Quote != f.Quote || g.Continue != f.Continue || g.Indent != f.Indent || g.Lang != f.Lang ||
+					q > p && (g.first || g.qfirst) {
+					break
+				}
+				qa, qb := bounds(q)
+				// Code holds no pictures: their text stands in.
+				lines = append(lines, t.d.plainText(t.text, qa, qb))
+				q++
+			}
+			cb := &markdown.Node{Kind: markdown.CodeBlock, Fenced: true, Info: f.Lang, Literal: strings.Join(lines, "\n") + "\n"}
+			t.place(cb, f)
+			p = q
+			continue
+		case BlockItem:
+			t.item(f, a, b)
+		case BlockHeading:
+			t.stack = nil
+			h := &markdown.Node{Kind: markdown.Heading, Level: f.Level}
+			t.inlines(h, a, b)
+			t.container().AppendChild(h)
+		default:
+			if a == b || strings.TrimSpace(t.text[a:b]) == "" {
+				// An empty paragraph has no Markdown form; it still
+				// ends a list.
+				if !f.Continue {
+					t.stack = nil
+				}
+				break
+			}
+			para := &markdown.Node{Kind: markdown.Paragraph}
+			t.inlines(para, a, b)
+			t.place(para, f)
+		}
+		p++
+	}
+}
+
+// place adds block n, continuing a list item when f says so.
+func (t *mdOut) place(n *markdown.Node, f ParagraphFormat) {
+	if f.Continue && f.Indent < len(t.stack) {
+		t.stack = t.stack[:f.Indent+1]
+		lv := t.stack[f.Indent]
+		lv.item.AppendChild(n)
+		if n.Kind == markdown.Paragraph {
+			lv.list.List.Tight = false
+		}
+		return
+	}
+	t.stack = nil
+	t.container().AppendChild(n)
+}
+
+func (t *mdOut) item(f ParagraphFormat, a, b int) {
+	depth := min(f.Indent, len(t.stack))
+	t.stack = t.stack[:min(len(t.stack), depth+1)]
+	if len(t.stack) == depth+1 && t.stack[depth].list.List.Ordered != f.Ordered {
+		t.stack = t.stack[:depth]
+	}
+	if len(t.stack) == depth {
+		start := 1
+		if f.start > 0 {
+			start = f.start - 1
+		}
+		l := &markdown.Node{Kind: markdown.List, List: &markdown.ListData{Ordered: f.Ordered, Start: start, Tight: true, BulletChar: '-', Delimiter: '.'}}
+		if depth > 0 && (a == b || f.Ordered && start != 1) {
+			// A nested list starting with an empty item, or numbered
+			// from other than 1, cannot follow a paragraph line in a
+			// tight list: it would make a heading or run on.
+			t.stack[depth-1].list.List.Tight = false
+		}
+		if depth == 0 {
+			t.container().AppendChild(l)
+		} else {
+			t.stack[depth-1].item.AppendChild(l)
+		}
+		t.stack = append(t.stack, mdLevel{list: l})
+	}
+	it := &markdown.Node{Kind: markdown.Item, Task: f.Task, Checked: f.Checked}
+	if a == b && f.Task {
+		// A task box needs a paragraph to sit before; without one it
+		// would land on a nested item's line.
+		it.AppendChild(&markdown.Node{Kind: markdown.Paragraph})
+	}
+	if a < b {
+		p := &markdown.Node{Kind: markdown.Paragraph}
+		t.inlines(p, a, b)
+		if p.FirstChild != nil {
+			it.AppendChild(p)
+		}
+	}
+	t.stack[depth].list.AppendChild(it)
+	t.stack[depth].item = it
+}
+
+// source adds kept-source block id with its current text s: the
+// original block while s is unchanged, else s parsed again.
+func (t *mdOut) source(id int, s string) {
+	src := t.d.srcs[id]
+	if src != nil && src.text == s && t.d.orig != "" {
+		if t.orig == nil {
+			// Parsed once per tree: each kept block is taken from it.
+			for b := markdown.Parse([]byte(t.d.orig), t.d.opt).FirstChild; b != nil; b = b.Next {
+				t.orig = append(t.orig, b)
+			}
+		}
+		if src.index < len(t.orig) && t.orig[src.index].Parent != nil {
+			b := t.orig[src.index]
+			b.Unlink()
+			t.doc.AppendChild(b)
+			return
+		}
+	}
+	// The document's reference definitions go along, so its links
+	// still resolve; they make no blocks.
+	// Before s, so a block s leaves open cannot take them in.
+	back := markdown.Parse([]byte(t.d.refs+"\n"+s), t.d.opt)
+	for b := back.FirstChild; b != nil; {
+		next := b.Next
+		t.doc.AppendChild(b)
+		b = next
+	}
+}
+
+// inlines adds the inline content of text[a:b] to n.
+func (t *mdOut) inlines(n *markdown.Node, a, b int) {
+	type piece struct {
+		a, b  int
+		r     richRun
+		keepF TextFormat // a hard break: the formats around it
+	}
+	var ps []piece
+	pos := a
+	add := func(x, y int, r richRun) {
+		// Split at hard line breaks.
+		for x < y {
+			k := strings.Index(t.text[x:y], "\u2028")
+			if k < 0 {
+				ps = append(ps, piece{a: x, b: y, r: r})
+				return
+			}
+			if k > 0 {
+				ps = append(ps, piece{a: x, b: x + k, r: r})
+			}
+			ps = append(ps, piece{a: x + k, b: x + k + len("\u2028"), r: richRun{f: 0xff}})
+			x += k + len("\u2028")
+		}
+	}
+	for _, r := range t.d.runsIn(a, b) {
+		if r.start > pos {
+			add(pos, r.start, richRun{})
+		}
+		add(max(r.start, a), min(r.end, b), r)
+		pos = min(r.end, b)
+	}
+	if pos < b {
+		add(pos, b, richRun{})
+	}
+	// Wrappers in the order they nest when they start together.
+	const (
+		wLink = iota
+		wStrike
+		wStrong
+		wEmph
+		wN
+	)
+	wants := func(r richRun) [wN]bool {
+		var w [wN]bool
+		if r.f == 0xff && !r.raw && r.img == nil {
+			return w // a line break
+		}
+		_, isStr := r.link.(string)
+		w[wLink] = isStr
+		w[wStrike] = r.f&FormatStrikethrough != 0 && r.img == nil
+		w[wStrong] = r.f&FormatBold != 0 && r.img == nil
+		w[wEmph] = r.f&FormatItalic != 0 && r.img == nil
+		return w
+	}
+	isBreak := func(r richRun) bool { return r.f == 0xff && !r.raw && r.img == nil }
+	// A hard break at the start or end of a block has no Markdown form
+	// (a backslash there is text).
+	for len(ps) > 0 && isBreak(ps[0].r) {
+		ps = ps[1:]
+	}
+	for len(ps) > 0 && isBreak(ps[len(ps)-1].r) {
+		ps = ps[:len(ps)-1]
+	}
+	// A hard break inside a link or emphasis stays inside it: it takes
+	// the wrappers both its neighbours want.
+	for i := range ps {
+		if !isBreak(ps[i].r) {
+			continue
+		}
+		prev, next := ps[i-1].r, richRun{}
+		for j := i + 1; j < len(ps); j++ {
+			if !isBreak(ps[j].r) {
+				next = ps[j].r
+				break
+			}
+		}
+		br := richRun{f: 0xff}
+		if linkEq(prev.link, next.link) {
+			br.link = prev.link
+		}
+		br.f = 0xff
+		ps[i].r = br
+		ps[i].keepF = prev.f & next.f &^ FormatCode
+		if prev.img != nil || next.img != nil {
+			ps[i].keepF = 0
+		}
+	}
+	type open struct {
+		w    int
+		link any
+		node *markdown.Node
+	}
+	var stack []open
+	top := func() *markdown.Node {
+		if len(stack) == 0 {
+			return n
+		}
+		return stack[len(stack)-1].node
+	}
+	for i, p := range ps {
+		w := wants(p.r)
+		if isBreak(p.r) {
+			_, isStr := p.r.link.(string)
+			w = [wN]bool{wLink: isStr, wStrike: p.keepF&FormatStrikethrough != 0, wStrong: p.keepF&FormatBold != 0, wEmph: p.keepF&FormatItalic != 0}
+		}
+		// Close what this piece does not want.
+		keep := 0
+		for keep < len(stack) {
+			o := stack[keep]
+			if !w[o.w] || o.w == wLink && !linkEq(o.link, p.r.link) {
+				break
+			}
+			keep++
+		}
+		stack = stack[:keep]
+		var isOpen [wN]bool
+		for _, o := range stack {
+			isOpen[o.w] = true
+		}
+		// Open the rest, the longest-lasting outermost.
+		var need []int
+		for k := 0; k < wN; k++ {
+			if w[k] && !isOpen[k] {
+				need = append(need, k)
+			}
+		}
+		extent := func(k int) int {
+			e := 0
+			for j := i + 1; j < len(ps) && j < i+64; j++ {
+				wj := wants(ps[j].r)
+				if !wj[k] || k == wLink && !linkEq(ps[j].r.link, p.r.link) {
+					break
+				}
+				e++
+			}
+			return e
+		}
+		for x := 1; x < len(need); x++ {
+			for y := x; y > 0 && extent(need[y]) > extent(need[y-1]); y-- {
+				need[y], need[y-1] = need[y-1], need[y]
+			}
+		}
+		for _, k := range need {
+			kind := map[int]markdown.Kind{wLink: markdown.Link, wStrike: markdown.Strikethrough, wStrong: markdown.Strong, wEmph: markdown.Emph}[k]
+			nd := &markdown.Node{Kind: kind}
+			if k == wLink {
+				nd.Destination, nd.Title = p.r.link.(string), p.r.title
+			}
+			top().AppendChild(nd)
+			stack = append(stack, open{w: k, link: p.r.link, node: nd})
+		}
+		s := t.text[p.a:p.b]
+		var leaf *markdown.Node
+		switch {
+		case isBreak(p.r):
+			leaf = &markdown.Node{Kind: markdown.LineBreak}
+		case p.r.img != nil:
+			if src, ok := p.r.img.Src.(string); ok {
+				leaf = &markdown.Node{Kind: markdown.Image, Destination: src, Title: p.r.imgTitle}
+				if p.r.alt != "" {
+					leaf.AppendChild(&markdown.Node{Kind: markdown.Text, Literal: p.r.alt})
+				}
+			} else if p.r.alt != "" {
+				leaf = &markdown.Node{Kind: markdown.Text, Literal: p.r.alt}
+			}
+		case p.r.raw:
+			leaf = &markdown.Node{Kind: markdown.HTMLInline, Literal: s}
+		case p.r.f&FormatCode != 0:
+			leaf = &markdown.Node{Kind: markdown.Code, Literal: s}
+		default:
+			leaf = &markdown.Node{Kind: markdown.Text, Literal: s}
+		}
+		if leaf != nil {
+			top().AppendChild(leaf)
+		}
+	}
+	// Emphasis or a link left empty (a picture with no form) has no
+	// Markdown form: drop it.
+	pruneEmpty(n)
+}
+
+// pruneEmpty removes emphasis with no content below n.
+func pruneEmpty(n *markdown.Node) {
+	for c := n.FirstChild; c != nil; {
+		next := c.Next
+		switch c.Kind {
+		case markdown.Emph, markdown.Strong, markdown.Strikethrough:
+			pruneEmpty(c)
+			if c.FirstChild == nil {
+				c.Unlink()
+			}
+		case markdown.Link:
+			pruneEmpty(c)
+		}
+		c = next
+	}
+}
+
+// markdown writes the content as Markdown.
+func (d *richDoc) markdown(text string) string {
+	var b bytes.Buffer
+	if err := markdown.RenderMarkdown(&b, d.tree(text), d.opt); err != nil {
+		return ""
+	}
+	return b.String()
+}
+
+// html writes the content as an HTML fragment, with raw HTML and unsafe
+// links dropped.
+func (d *richDoc) html(text string) string {
+	o := markdown.GFM
+	if d.opt != nil {
+		o = *d.opt
+	}
+	o.SafeHTML = true
+	var b bytes.Buffer
+	markdown.RenderHTML(&b, d.tree(text), &o)
+	return b.String()
+}

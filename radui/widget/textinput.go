@@ -757,6 +757,20 @@ type TextArea struct {
 	growText string
 	growW    float64
 	growN    int
+
+	hooks *areaHooks // set by a RichEditor, nil otherwise
+}
+
+// areaHooks is how a RichEditor rides on its TextArea: event sees each
+// event first and takes it by returning true; paint draws under the
+// text (after false) and over it (after true), with the text's origin
+// at (x, y) and [top, bottom) the band of layout coordinates in view;
+// accept and drop handle drops, drop with the offset of the drop point.
+type areaHooks struct {
+	event  func(e Event) bool
+	paint  func(p *Painter, x, y, top, bottom float64, after bool)
+	accept func(mimes []string) string
+	drop   func(mime string, data []byte, i int)
 }
 
 // selMoved calls OnSelect if the selection changed since the last call.
@@ -1144,7 +1158,13 @@ func (a *TextArea) Paint(p *Painter) {
 	p.Save()
 	p.Clip(r.Inset(1))
 	x, y := a.textOrigin()
+	if a.hooks != nil {
+		a.hooks.paint(p, x, y, -y, r.H-y, false)
+	}
 	a.ed.paint(p, x, y, a.Placeholder, -y, r.H-y)
+	if a.hooks != nil {
+		a.hooks.paint(p, x, y, -y, r.H-y, true)
+	}
 	p.Restore()
 	a.s.paintBars(p)
 }
@@ -1157,6 +1177,10 @@ func (a *TextArea) Event(e Event) bool {
 }
 
 func (a *TextArea) event(e Event) bool {
+	if a.hooks != nil && a.hooks.event(e) {
+		a.sync(true)
+		return true
+	}
 	switch e := e.(type) {
 	case *PointerEvent:
 		if a.s.event(e) {
@@ -1255,6 +1279,9 @@ func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string {
 	if a.ed.readOnly {
 		return ""
 	}
+	if a.hooks != nil {
+		return a.hooks.accept(mimes)
+	}
 	return acceptText(mimes)
 }
 
@@ -1262,7 +1289,14 @@ func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string {
 // their paths, one per line.
 func (a *TextArea) Drop(mime string, data []byte, pos gfx.Point) {
 	x, y := a.textOrigin()
-	a.ed.move(a.ed.fromDisplay(a.ed.lay.Index(pos.X-x, pos.Y-y)), false)
+	i := a.ed.fromDisplay(a.ed.layout(a.textWidth()).Index(pos.X-x, pos.Y-y))
+	if a.hooks != nil {
+		a.hooks.drop(mime, data, i)
+		a.Focus()
+		a.sync(true)
+		return
+	}
+	a.ed.move(i, false)
 	a.ed.paste(dropText(mime, data, "\n"))
 	a.Focus()
 	a.sync(true)

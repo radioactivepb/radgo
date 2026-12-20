@@ -106,8 +106,24 @@ func (d *Decoder) FlushPaste(emit func(Input)) {
 	if !d.inPaste || len(d.paste) == 0 {
 		return
 	}
-	emit(Input{Pasted: true, Paste: string(d.paste), Truncated: d.truncated})
-	d.paste, d.truncated = nil, false
+	// Keep back a CR (an LF may follow) and an unfinished character.
+	n := len(d.paste)
+	if d.paste[n-1] == '\r' {
+		n--
+	}
+	if r := n - 1; r >= 0 {
+		for r > 0 && n-r < utf8.UTFMax && !utf8.RuneStart(d.paste[r]) {
+			r--
+		}
+		if !utf8.FullRune(d.paste[r:n]) {
+			n = r
+		}
+	}
+	if n == 0 {
+		return
+	}
+	emit(Input{Pasted: true, Paste: string(d.paste[:n]), Truncated: d.truncated})
+	d.paste, d.truncated = append([]byte(nil), d.paste[n:]...), false
 }
 
 // Feed decodes p, calling emit for each complete input.

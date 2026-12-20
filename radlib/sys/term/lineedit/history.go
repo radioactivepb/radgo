@@ -273,13 +273,12 @@ func (h *History) appendLocked(f *os.File, line string) error {
 	if runtime.GOOS == "windows" {
 		// Windows will not replace a file this program holds open (and
 		// locked), so rewrite it in place, still under the lock.
-		if err := f.Truncate(0); err != nil {
+		// Write first, then cut the old tail: a crash in between loses
+		// at most part of the file, never all of it.
+		if _, err := f.WriteAt([]byte(b.String()), 0); err != nil {
 			return err
 		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		if _, err := f.WriteString(b.String()); err != nil {
+		if err := f.Truncate(int64(b.Len())); err != nil {
 			return err
 		}
 	} else if err := atomicfile.WriteFile(h.path, []byte(b.String()), &atomicfile.Options{Perm: 0o600}); err != nil {

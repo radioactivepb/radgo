@@ -783,6 +783,7 @@ go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/de
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
 go run ./examples/lspedit file.go      # a code editor with gopls or clangd (widget/lspedit)
 go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
+go run ./examples/charts               # a live dashboard of line, bar, gauge and donut charts (widget/chart)
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is

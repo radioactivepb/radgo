@@ -21,6 +21,8 @@ func init() {
 		switch t := w.(type) {
 		case *Output:
 			return &finder{c: t.c, w: t}, true
+		case *View:
+			return &finder{c: t.c, w: t}, true
 		}
 		return nil, false
 	})

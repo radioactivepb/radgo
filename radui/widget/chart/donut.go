@@ -171,23 +171,24 @@ func (d *Donut) fold() {
 	if big > 1e300 {
 		d.scale = 1 / big
 	}
-	other := 0.0 // scaled
+	other, raw := 0.0, 0.0 // scaled (may underflow to 0) and as given
 	for _, i := range valid {
 		s := d.slices[i]
 		if d.folded && !keep[i] {
 			other += s.Value * d.scale
+			raw = min(raw+s.Value, math.MaxFloat64)
 			continue
 		}
 		d.shown = append(d.shown, s)
 	}
-	if other > 0 {
+	if d.folded {
 		label := d.other
 		if label == "" {
 			label = "Other"
 		}
 		// Shown values are in the caller's units; one past MaxFloat64
 		// is shown as MaxFloat64, but its share is kept in otherScaled.
-		d.shown = append(d.shown, Slice{Label: label, Value: min(other/d.scale, math.MaxFloat64)})
+		d.shown = append(d.shown, Slice{Label: label, Value: raw})
 	}
 	d.otherScaled = other
 	for i, s := range d.shown {

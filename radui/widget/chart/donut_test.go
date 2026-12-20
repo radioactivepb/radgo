@@ -61,6 +61,16 @@ func TestDonutFolding(t *testing.T) {
 	if math.IsInf(d.total, 0) || d.share(math.MaxFloat64) != 0.5 {
 		t.Errorf("huge values: total %v, share %v", d.total, d.share(math.MaxFloat64))
 	}
+	// Tiny folded values next to huge kept ones: Other is still there,
+	// with a share of 0, and the kept slices keep theirs.
+	mixed := []Slice{{Label: "a", Value: 1e-300}, {Label: "b", Value: 1e-300}}
+	for i := range 7 {
+		mixed = append(mixed, Slice{Label: fmt.Sprint(i), Value: 1e308})
+	}
+	d.SetSlices(mixed...)
+	if n := len(d.shown); n != 8 || d.shown[7].Label != "Other" || d.shown[7].Value != 2e-300 || math.Abs(d.shareOf(6)-1.0/7) > 1e-9 {
+		t.Errorf("mixed: %v, share of the last kept %v", d.shown, d.shareOf(6))
+	}
 	// Twenty huge slices: 7 kept at 5% each, Other 65%.
 	var huge []Slice
 	for i := range 20 {

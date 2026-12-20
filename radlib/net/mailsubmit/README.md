@@ -335,6 +335,8 @@ SendMessage sends m to the addresses of its envelope (To, Cc and Bcc; see mailms
 
 An m that WriteTo refuses (a mailmsg error such as mailmsg.ErrInvalidHeader) fails before anything is sent, and the Client stays usable. A part's Open or Read error comes during the data, so it closes the connection as any error reading the message does (see Send). Otherwise errors are those of Send; a server without SMTPUTF8 for a message that needs it gives ErrUTF8Unsupported.
 
+WriteTo runs in its own goroutine, which SendMessage waits for before it returns, unless ctx ends first: then a part's Open or Read that does not return keeps that goroutine until it does.
+
 <a name="Client.TLSConnectionState"></a>
 ### func (\*Client) TLSConnectionState
 

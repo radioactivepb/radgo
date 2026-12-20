@@ -6,14 +6,19 @@
 #   radlib=true|false   run the RadLib jobs
 #   radui=true|false    run the RadUI jobs
 #
-#   git diff --name-only --no-renames A B | scripts/ci-changes.sh
+#   git diff --name-only --no-renames A B | scripts/ci-changes.sh [--github]
 #
-# Rules (.forgejo/workflows/ci.yml uses the result in each job's `if:`):
+# Rules (.forgejo/workflows/ci.yml uses the result in each job's `if:`;
+# .github/workflows/ci-desktop.yml uses it, with --github, to pick the
+# packages its jobs test):
 #   - a file under radlib/ runs both trees: RadUI builds on RadLib;
 #   - a file under radui/ runs RadUI only;
 #   - any other file (go.mod, .forgejo/, scripts/, .gitattributes, ...) runs
 #     both;
 #   - documentation that no build or test reads runs nothing.
+#   - .github/ runs nothing on Forgejo, which never reads it. With --github
+#     (the GitHub workflow) it runs both trees, so a change to the GitHub
+#     workflow is tested by the workflow it changes.
 #
 # The documentation lists below are the same as the paths-ignore lists in
 # ci.yml, which skip a docs-only push before any job starts. Keep them in
@@ -24,6 +29,9 @@
 # Bash `case` patterns: `*` matches "/" too, so "release/*.md" covers the
 # whole release/ tree like the workflow's "release/**.md".
 set -euo pipefail
+
+github=false
+if [ "${1:-}" = --github ]; then github=true; fi
 
 # $1 is a path relative to radlib/.
 radlib_doc() {
@@ -59,16 +67,20 @@ radui_doc() {
 	return 1
 }
 
-# $1 is a path outside radlib/ and radui/. .github/ holds only the paused
-# GitHub mirror workflow, which Forgejo never runs. archive/ holds old
-# reviews, notes and logs (radlib/archive is a Go package; this is not it).
+# $1 is a path outside radlib/ and radui/. .github/ holds the GitHub
+# workflow, which Forgejo never runs (see --github above). archive/ holds
+# old reviews, notes and logs (radlib/archive is a Go package; this is not
+# it).
 root_doc() {
 	case $1 in
 	*/*) ;;
 	*.md) return 0 ;;
 	esac
 	case $1 in
-	LICENSE | LICENSES/* | NOTICE | .github/* | archive/*) return 0 ;;
+	.github/*) [ "$github" = false ] && return 0 ;;
+	esac
+	case $1 in
+	LICENSE | LICENSES/* | NOTICE | archive/*) return 0 ;;
 	release/*.md | team/*.md) return 0 ;;
 	esac
 	return 1

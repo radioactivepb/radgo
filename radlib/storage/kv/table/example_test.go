@@ -67,7 +67,7 @@ func Example() {
 			if err != nil {
 				return err
 			}
-			fmt.Println(e.ID, e.Title, e.Published.Format(time.DateOnly))
+			fmt.Println(e.ID, e.Title, e.Published.UTC().Format(time.DateOnly)) // CBOR times come back in Local
 		}
 		return nil
 	})

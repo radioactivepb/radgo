@@ -6,12 +6,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // TestFeedMediaContentLinear checks that de-duplicating Media RSS
 // content against an item's enclosures is linear (#552): 80,000
 // media:content elements took 31 s with the old slice scan.
 func TestFeedMediaContentLinear(t *testing.T) {
+	limit := 3 * time.Second
+	if testutil.RaceEnabled {
+		limit = 15 * time.Second // 3.1 s on a loaded linux-amd64 -race runner
+	}
 	for _, n := range []int{20000, 80000} {
 		var b strings.Builder
 		b.WriteString(`<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><item>`)
@@ -25,7 +31,7 @@ func TestFeedMediaContentLinear(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d := time.Since(st); d > 3*time.Second {
+		if d := time.Since(st); d > limit {
 			t.Errorf("n=%d (%d bytes): Parse took %v", n, b.Len(), d)
 		}
 		if got := len(f.Items[0].Enclosures); got != n {

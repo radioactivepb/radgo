@@ -36,3 +36,19 @@ jq -r 'select(.Action=="fail" and .Test!=null) | "\(.Package)\t\(.Test)"' <<<"$j
 			'select(.Package==$p and .Test==$t and .Action=="output") | .Output' <<<"$json" | tail -n 30)
 		printf '<details><summary><code>%s</code> %s</summary>\n\n```\n%s\n```\n</details>\n\n' "$test" "$pkg" "$out"
 	done
+# A package that failed with no failed test hit the -timeout (the running
+# test gets no "fail" event) or crashed, or the race detector fired
+# outside a test: name the tests still running, and show the panic line
+# and the end of the package's own output.
+while read -r pkg; do
+	[ -n "$pkg" ] || continue
+	if jq -e --arg p "$pkg" 'select(.Package==$p and .Action=="fail" and .Test!=null)' <<<"$json" >/dev/null; then
+		continue
+	fi
+	running=$(jq -r --arg p "$pkg" 'select(.Package==$p and .Test!=null and (.Action=="run" or .Action=="pass" or .Action=="fail" or .Action=="skip")) | "\(.Action)\t\(.Test)"' <<<"$json" |
+		awk -F'\t' '$1=="run"{r[$2]=1; next} {delete r[$2]} END{for (t in r) print t}' | sort | head -n 20)
+	out=$( { jq -r --arg p "$pkg" 'select(.Package==$p and .Action=="output" and (.Output | test("^panic: |race detected|^WARNING: DATA RACE"))) | .Output' <<<"$json" | head -n 10
+		jq -r --arg p "$pkg" 'select(.Package==$p and .Action=="output" and .Test==null) | .Output' <<<"$json" | tail -n 30; } )
+	printf '<details><summary><code>%s</code> failed with no failed test (timeout, crash or race outside a test)</summary>\n\nStill running: %s\n\n```\n%s\n```\n</details>\n\n' \
+		"$pkg" "$(echo $running)" "$out"
+done <<<"$pkgfail"

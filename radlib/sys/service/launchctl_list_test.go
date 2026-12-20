@@ -52,13 +52,3 @@ func FuzzParseLaunchctlList(f *testing.F) {
 		}
 	})
 }
-
-func TestPrintedPath(t *testing.T) {
-	out := "system/org.example.SyncD = {\n\tactive count = 1\n\tpath = /Library/LaunchDaemons/org.example.SyncD.plist\n\tendpoints = {\n\t\tpath = /elsewhere\n\t}\n}\n"
-	if got := printedPath(out); got != "/Library/LaunchDaemons/org.example.SyncD.plist" {
-		t.Errorf("printedPath = %q", got)
-	}
-	if got := printedPath("x = {\n\t\tpath = /nested\n}\n"); got != "" {
-		t.Errorf("printedPath of nested only = %q", got)
-	}
-}

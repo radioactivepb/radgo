@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/encoding/plist"
-	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
 // launchctl is run by absolute path with an argument list, never through
@@ -191,17 +190,8 @@ func install(ctx context.Context, c *Config) error {
 			return fileErr(err)
 		}
 	}
-	if err := atomicfile.WriteFile(path, b, &atomicfile.Options{Perm: 0o644}); err != nil {
-		return fileErr(err)
-	}
-	// launchd ignores a daemon plist that others can write.
-	if err := os.Chmod(path, 0o644); err != nil {
-		return fileErr(err)
-	}
-	if c.Scope == System {
-		if err := os.Chown(path, 0, 0); err != nil {
-			return fileErr(err)
-		}
+	if err := writeDefinition(path, b, c.Scope); err != nil {
+		return err
 	}
 	return nil
 }
@@ -220,19 +210,14 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	}
 	dom := domain(ctx, scope)
 	if !present {
-		// A job of that name loaded from another plist is not ours; one
-		// loaded from our removed plist is unloaded.
-		out, _, err := runLaunchctl(ctx, "print", dom+"/"+name)
-		var le *launchctlError
-		switch {
-		case errors.As(err, &le) && notFound(le.code):
-			return ErrNotInstalled
-		case err != nil:
+		// Uninstall boots the job out before it removes the plist, so a
+		// job still loaded without it is not ours to stop.
+		if ok, err := loaded(ctx, dom, name); err != nil {
 			return err
-		case printedPath(string(out)) != path:
+		} else if ok {
 			return fmt.Errorf("%w: job %s/%s", ErrExists, dom, name)
 		}
-		return bootout(ctx, dom, name)
+		return ErrNotInstalled
 	}
 	if !own {
 		return fmt.Errorf("%w: %s", ErrExists, path)

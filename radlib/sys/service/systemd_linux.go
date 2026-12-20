@@ -11,7 +11,6 @@ import (
 	"sync"
 	"syscall"
 
-	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
@@ -165,12 +164,12 @@ func install(ctx context.Context, c *Config) error {
 			return fileErr(err)
 		}
 	}
-	if err := writeUnit(svcPath, serviceUnit(c), c.Scope); err != nil {
+	if err := writeDefinition(svcPath, []byte(serviceUnit(c)), c.Scope); err != nil {
 		return err
 	}
 	svc, sock := c.Name+".service", c.Name+".socket"
 	if len(c.Listen) > 0 {
-		if err := writeUnit(sockPath, socketUnit(c), c.Scope); err != nil {
+		if err := writeDefinition(sockPath, []byte(socketUnit(c)), c.Scope); err != nil {
 			return err
 		}
 	}
@@ -244,35 +243,6 @@ func install(ctx context.Context, c *Config) error {
 	return nil
 }
 
-// writeUnit replaces a unit file. atomicfile keeps an existing file's
-// owner and mode, so an old file that others could change (not owned by
-// root for a System unit, or writable by group or others) is removed
-// first: fixing it after the rename would leave a window in which they
-// can still open or chmod it. The new file is then set to 0644.
-func writeUnit(path, text string, scope Scope) error {
-	if fi, err := os.Lstat(path); err == nil {
-		st, _ := fi.Sys().(*syscall.Stat_t)
-		foreignOwner := scope == System && os.Geteuid() == 0 && (st == nil || st.Uid != 0)
-		if foreignOwner || fi.Mode().Perm()&0o022 != 0 {
-			if err := os.Remove(path); err != nil {
-				return fileErr(err)
-			}
-		}
-	}
-	if err := atomicfile.WriteFile(path, []byte(text), &atomicfile.Options{Perm: 0o644}); err != nil {
-		return fileErr(err)
-	}
-	if scope == System && os.Geteuid() == 0 {
-		if err := os.Chown(path, 0, 0); err != nil {
-			return fileErr(err)
-		}
-	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		return fileErr(err)
-	}
-	return nil
-}
-
 func isInactive(props map[string]any) bool {
 	s, _ := props["ActiveState"].(string)
 	return s == "inactive" || s == "failed" || s == ""
@@ -293,12 +263,9 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 		return err
 	}
 	if !present {
-		// Our file is gone. systemd may still have the unit loaded from
-		// it (an earlier Uninstall whose reload failed): then finish.
-		if err := notOurs(ctx, scope, name, svcPath); err != nil {
-			return err
-		}
-	} else if !own {
+		return notOurs(ctx, scope, name, dir)
+	}
+	if !own {
 		return fmt.Errorf("%w: %s", ErrExists, svcPath)
 	}
 	sockPresent, sockOwn, err := readOwnUnit(sockPath)
@@ -323,13 +290,6 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	}
 	defer m.close()
 	units := []string{name + ".service"}
-	if !sockPresent && !present {
-		props, err := m.unitProps(ctx, name+".socket", sdUnit)
-		if err != nil {
-			return err
-		}
-		sockPresent = loadedFrom(props, sockPath)
-	}
 	if sockPresent {
 		units = append([]string{name + ".socket"}, units...) // socket first, so no connection restarts the service
 	}
@@ -338,9 +298,7 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 			return err
 		}
 	}
-	// Without the files, systemd cannot disable the units; any links
-	// left in .wants folders point at nothing and are ignored.
-	if err := m.disable(ctx, units...); err != nil && present {
+	if err := m.disable(ctx, units...); err != nil {
 		return err
 	}
 	for _, p := range []string{sockPath, svcPath} {
@@ -357,12 +315,15 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 	return nil
 }
 
-// notOurs is Uninstall's check when our unit file at own is missing. It
-// returns nil when systemd still has the unit loaded from own, so
-// Uninstall can finish an earlier attempt; ErrExists when systemd has a
-// unit of that name from somewhere else (a vendor unit, or one in
-// another folder); else ErrNotInstalled.
-func notOurs(ctx context.Context, scope Scope, name, own string) error {
+// notOurs is Uninstall's answer when our unit file in dir is missing.
+// Uninstall stops and disables the units before it removes their files,
+// so a unit still loaded from that path is left from an Uninstall whose
+// final reload failed: notOurs reloads (as any "systemctl daemon-reload"
+// would) and returns ErrNotInstalled. Without the file there is no
+// marker to prove the unit ours, so it is not stopped. A unit of that
+// name loaded from somewhere else (a vendor unit, or one in another
+// folder) gives ErrExists.
+func notOurs(ctx context.Context, scope Scope, name, dir string) error {
 	m, err := connectSystemd(ctx, scope, name)
 	if err != nil {
 		return err
@@ -375,20 +336,33 @@ func notOurs(ctx context.Context, scope Scope, name, own string) error {
 	if !unitLoaded(props) {
 		return ErrNotInstalled
 	}
-	if loadedFrom(props, own) {
-		return nil
+	frag, _ := props["FragmentPath"].(string)
+	if frag != "" && inDir(frag, dir, name+".service") {
+		if _, err := os.Lstat(frag); errors.Is(err, fs.ErrNotExist) {
+			if err := m.reload(ctx); err != nil {
+				return err
+			}
+			return ErrNotInstalled
+		}
 	}
-	if frag, _ := props["FragmentPath"].(string); frag != "" {
+	if frag != "" {
 		return fmt.Errorf("%w: %s", ErrExists, frag)
 	}
 	return fmt.Errorf("%w: unit %s.service", ErrExists, name)
 }
 
-// loadedFrom reports whether systemd loaded the unit from the file at
-// path (which may since have been removed).
-func loadedFrom(props map[string]any, path string) bool {
-	frag, _ := props["FragmentPath"].(string)
-	return unitLoaded(props) && frag == path
+// inDir reports whether path names file in dir, allowing for links in
+// dir's own path (systemd may report /var/home for /home).
+func inDir(path, dir, file string) bool {
+	if path == filepath.Join(dir, file) {
+		return true
+	}
+	if filepath.Base(path) != file {
+		return false
+	}
+	a, err1 := filepath.EvalSymlinks(filepath.Dir(path))
+	b, err2 := filepath.EvalSymlinks(dir)
+	return err1 == nil && err2 == nil && a == b
 }
 
 // unitLoaded reports whether systemd has a unit by that name.

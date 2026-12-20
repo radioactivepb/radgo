@@ -103,14 +103,3 @@ func nesting(t string, d int) (int, error) {
 	}
 	return d, nil
 }
-
-// printedPath returns the plist path in "launchctl print" output: the
-// top-level "path = ..." line, indented by one tab. Empty when missing.
-func printedPath(out string) string {
-	for _, l := range strings.Split(out, "\n") {
-		if v, ok := strings.CutPrefix(l, "\tpath = "); ok {
-			return strings.TrimRight(v, "\r")
-		}
-	}
-	return ""
-}

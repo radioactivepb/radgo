@@ -1,0 +1,90 @@
+# Changelog
+
+All notable changes to radgo, the one repo and one Go module `git.radon.win/radon/radgo` that holds RadLib (`radlib/`) and RadUI (`radui/`). New release notes are in `release/vX.Y.Z-notes.md`; old ones are in `release/archive/`. Versions follow semantic versioning; the tag is `vX.Y.Z`.
+
+## Version map
+
+radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The old repos radlib-go and radui-go had the same version numbers; the old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
+
+| radgo | RadLib and RadUI (old repos) |
+| --- | --- |
+| 0.2.0 | 2.0.0 (no tag in radgo) |
+| 0.2.1 | 2.0.1 fixes (first radgo tag) |
+| 0.3 | 2.1 |
+| 0.4 | 2.2 |
+
+## Unreleased (0.2.1)
+
+Moved to one module `git.radon.win/radon/radgo`. RadLib imports are now `git.radon.win/radon/radgo/radlib/...` and RadUI imports are `git.radon.win/radon/radgo/radui/...`. There is no `/v2` suffix.
+
+### RadLib
+
+- `storage/kv`: a file written by kv 2.1 opens again: 2.0.x reads the 16-byte catalog entry of a bucket that used `NextSequence` (root page and sequence) and keeps the sequence when it rewrites the entry, so the file goes back to 2.1 intact (#538).
+
+- `sys/fswatch`: on macOS and the BSDs (kqueue), a directory renamed or moved below an `AddRecursive` root no longer stays watched under its old name: the watches of the old name and of everything below it end (no descriptor leak, no later REMOVE under the old name or from outside the tree) and the new name is watched afresh. A deleted directory is still reported with what was in it (#564).
+
+- `sys/fswatch`: on Windows, opening a directory that fails for a moment with a sharing violation (a virus scanner or the indexer holding a just-renamed directory) or access denied (a directory being deleted) is tried again for about 150 ms before it is reported on `Errors`, on both the native and the polling backend (#563).
+
+- `sys/fileop`: the Windows rule for an absolute link target no longer asks the host's `filepath.VolumeName`, so a target such as `1:foo` (no drive is named "1:") is relative on Windows as everywhere else, and TestIssue455RootTarget passes on Windows (#562).
+
+### RadUI
+
+- Tests: the Wayland end-to-end tests run again with the README command (`WAYLAND_DISPLAY=wayland-1` under `IsolatedMain`), and the sway-only checks ask the compositor behind the socket instead of matching the name `wayland-1` (#288).
+- `widget`: a right click on a `List`, `Table`, `Tree` or `ListOf` row selects the row and opens the widget's `ContextMenu` again; the List took every press, so only the Menu key and Shift+F10 opened it (#289).
+- `gfx/pdfcanvas`: glyphs of a font doc/pdf cannot embed yet (CFF2 outlines or a variable font's instance, such as Fedora's Noto Sans CJK, the default CJK fallback there) are drawn as vector paths with their text kept in an invisible text layer; they were bitmaps with no text, so PDF export lost copy, search and screen-reader text for CJK on Fedora (#320).
+- `text`: `SystemFonts` and `Catalog` fall back to the stock Windows fonts for scripts Segoe UI lacks: Microsoft YaHei UI, Yu Gothic UI and Microsoft JhengHei UI (CJK, Simplified Chinese first as on Linux and macOS), Malgun Gothic (Korean), Nirmala UI (Indic), Leelawadee UI (Thai), Segoe UI Symbol and Segoe UI Historic. CJK drew as boxes on Windows (#322).
+- Tests: `gfx/pdfcanvas` `TestDrawGlyphsMixedFontText` accepts a run drawn wholly by one fallback font, as on macOS, where Arial Unicode MS draws both the Hebrew and the CJK of the rtl-hebrew-cjk case; with `RADUI_REQUIRE_FONTS=1` it failed there as a missing font (#325).
+- `window`: window sizes are capped so a framebuffer fits the platform's sizes: `Options` `Width`, `Height` and the size limits at 16384 logical units, and on Wayland the whole buffer at 16384 device pixels on a side (about 8192 logical at scale 2). A window over about 23170 by 23170 device pixels wrapped the int32 size of `wl_shm.create_pool` and the compositor disconnected the app; the buffer size is now counted in int64 and a size that does not fit is an error from `Framebuffer`. On 386 the X11 buffer size no longer wraps `int` (#330).
+- Tests: `TestPyatspi` names the push button role by its value, so it passes with newer at-spi2 (Fedora 45), which calls it "button" instead of "push button" (#321).
+- Tests: under `IsolatedMain` with the end-to-end tests opted in, a relative `WAYLAND_DISPLAY` is joined to the runtime directory as a Unix path, so the `internal/testutil` session tests pass on Windows, where it had backslashes (#323).
+- Tests: under `-v`, `IsolatedMain` and `IsolatedRun` print the exit code of `m.Run` and any error removing their runtime directory to stderr, so a test binary that dies after its last test can be told from one that failed (diagnostic for #324; the windows/386 `window` failure itself is not fixed).
+- Notes app: after Quit, each shutdown step that does not save files is bounded to 3 seconds; one that overruns is named in the log and the process ends, so Notes no longer stays alive after Quit from the macOS menu-bar icon. `RADUI_NOTES_DEBUG_QUIT=1` logs the steps and, on an overrun, the goroutine stacks. The step that hung on the Mac is not yet known (#326).
+- `widget`: during `TextField.Replace` / `TextArea.Replace` on a read-only field, `OnChange` no longer runs with the field made writable, and `SetReadOnly` called from `OnChange` is kept; it was undone when Replace finished (#334).
+
+## RadLib history
+
+Entries below are the old radlib-go changelog, unchanged except for fixed links. Version numbers are the old radlib-go numbers (see the version map).
+
+### v2.0.0 (2026-12-18)
+
+New major version: the module path is `git.radon.win/radon/radlib-go/v2`, so every import changes. Locked API breaks (listed in [api-breaks.txt](radlib/api-breaks.txt)): `sys/notify` and `sys/tray` `New(ctx, *Options)` (#192), `text/atom` renamed `text/intern` (#195), `RecommendedCallTimeout` renamed `DefaultCallTimeout` with a 25 s default bound (#222); apicompat against v1.3.0 reports 0 failing. Also: 10 new experimental packages (net/socks, net/netrc, auth/sasl, net/ftp, sys/pty, encoding/terminfo, text/vt, text/vt/keys, encoding/ics, sys/trash), the 2.0 bug-hunt fixes (#329-#463) and the Dec 18 bug dive fixes (#522-#533, #536), and behaviour changes listed in the notes. See [release/v2.0.0-notes.md](release/archive/radlib/v2.0.0-notes.md). The real-machine smoke kit passed on macOS arm64 and Windows 11 x64 (Dec 17); Windows 11 arm64, Fedora KDE Wayland and Raspberry Pi 5 were not run before the tag (Josh) and are untested. Fixes go out as 2.0.x.
+
+### v1.3.0 (2026-12-16)
+
+Formerly planned as v1.2.1; renamed because the release adds API on the radui-go side. radlib-go itself adds no exported API: bug hunt 3 (#229-#296) and bug hunt 4 (#299-#327) fixes, the LZMA encoder fix (#328, high severity), hardening limits and a few behaviour changes. See [release/v1.3.0-notes.md](release/archive/radlib/v1.3.0-notes.md). Real-machine checks #185, #50, #49 were not run (Josh: assume good) and are untested. #51 and #15 were moved off v1.3.0.
+
+### v1.2.0 (2026-12-14)
+
+Rollback point before 1.2.1. Includes the former v1.1.1 checks (no v1.1.1 tag). New API, fixes and behaviour changes: see [release/v1.2.0-notes.md](release/archive/radlib/v1.2.0-notes.md). Real-machine checks still open (#185, #50, #49, #51, #15) moved to v1.2.1.
+
+### v1.1.0 (2026-12-13)
+
+See [release/v1.1.0-notes.md](release/archive/radlib/v1.1.0-notes.md).
+
+### v1.0.1, v1.0.0 and earlier
+
+See the `release/` notes and the closed milestones.
+
+## RadUI history
+
+Entries below are the old radui-go changelog, unchanged except for fixed links. Version numbers are the old radui-go numbers (see the version map).
+
+### v2.0.0 (2026-12-18)
+
+Module path is now `git.radon.win/radon/radui-go/v2`. Requires `git.radon.win/radon/radlib-go/v2` v2.0.0. Locked API breaks: #97 (`Tree.Label` removed, use `RowLabel`), #119 (radlib-go/v2 types), #120 (`Grid.Grow` renamed `ColGrow`), #121 (`NewDialog` takes no buttons). Adds `widget.CommandPalette` (#118), `TabBar` drag reorder (#117) and `SpinBox` locale input (#123); includes everything in v1.2.0 and v1.3.0, the 2.0 bug hunts and the Dec 18 bug dive (#253-#266). Smoke kit passed on Windows 11 x86_64 and macOS arm64; Windows 11 arm64, Fedora KDE and Raspberry Pi 5 were not run before the tag (Josh's call), and fixes ship as 2.0.x. See [release/v2.0.0-notes.md](release/archive/radui/v2.0.0-notes.md).
+
+### v1.3.0 (2026-12-16)
+
+Requires radlib-go v1.3.0. Adds `CodeEditor.Find`, `ReplaceAll` and `a11y.TextLine.XStart`; CodeEditor big-file support (#115); bug hunt 3 fixes (#137-#170, #157 only partly fixed) and bug hunt 4 fixes (#168, #172-#178). Real-machine checks still open: #94, #61, #81, #109, #85. See [release/v1.3.0-notes.md](release/archive/radui/v1.3.0-notes.md).
+
+### v1.2.0 (2026-12-14)
+
+Rollback point before 1.2.1. Requires radlib-go v1.2.0. Includes the former v1.1.1 checks (no v1.1.1 tag). See [release/v1.2.0-notes.md](release/archive/radui/v1.2.0-notes.md). Real-machine checks still open (#94, #61, #81, #109, #85) moved to v1.2.1.
+
+### v1.1.0 (2026-12-13)
+
+See [release/v1.1.0-notes.md](release/archive/radui/v1.1.0-notes.md).
+
+### v1.0.1, v1.0.0 and earlier
+
+See the `release/` notes and the closed milestones.

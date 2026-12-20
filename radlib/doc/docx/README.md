@@ -490,7 +490,7 @@ Para returns a paragraph of runs.
 func (p *Paragraph) PlainText() string
 ```
 
-PlainText returns the paragraph's text without formatting; note references show as their IDs in brackets.
+PlainText returns the paragraph's text without formatting; note references show as their IDs in brackets, and a page break between two pieces of text as a line break.
 
 <a name="Run"></a>
 ## type Run

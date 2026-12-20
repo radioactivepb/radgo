@@ -1150,6 +1150,8 @@ func (s *Step) Inputs(patterns ...string) *Step
 
 Inputs declares the files the step reads, as patterns relative to the project root (or absolute): a file, a directory (every file under it), or a pattern in [path.Match](<https://pkg.go.dev/path/#Match>) syntax per element, where an element "\*\*" matches any number of directories ("gfx/\*\*/\*.go"). Declaring inputs makes the step cacheable (see the package doc). Directories named .git, the output directory and the cache directory are never searched. A pattern that matches nothing is not an error.
 
+Only the pattern itself is searched for pattern characters, never the path of the project root. A pattern that is also the exact name of an existing file or directory ("icon [large].png") includes that one too. In an absolute pattern that points outside the project root, every element with "\*", "?" or "[" in it is a pattern.
+
 <details><summary>Example</summary>
 <p>
 

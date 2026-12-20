@@ -119,7 +119,7 @@ var (
 )
 ```
 
-<a name="ErrDictTooLarge"></a>ErrDictTooLarge reports a stream that needs a larger dictionary than the reader accepts: [DefaultMaxDictSize](<#DefaultMaxDictSize>), or [ReaderOptions.MaxDictSize](<#ReaderOptions>) when set. The stream is refused from its header, before anything is allocated for the dictionary.
+<a name="ErrDictTooLarge"></a>ErrDictTooLarge reports a stream that needs a larger dictionary than the reader accepts: [DefaultMaxDictSize](<#DefaultMaxDictSize>), or [ReaderOptions.MaxDictSize] when set. The stream is refused from its header, before anything is allocated for the dictionary.
 
 ```go
 var ErrDictTooLarge = errors.New("lzma: dictionary size too large")

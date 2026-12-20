@@ -246,6 +246,30 @@ func TestNeedMore(t *testing.T) {
 	}
 }
 
+// TestNeedMoreUsesEditor checks that NeedMore may use Writer and
+// SetPrompt: it once ran with the editor's lock held, and deadlocked.
+func TestNeedMoreUsesEditor(t *testing.T) {
+	var e *Editor
+	opt := &Options{Prompt: "> ", ContinuationPrompt: ". ", NeedMore: func(s string) bool {
+		fmt.Fprintf(e.Writer(), "checking %q\n", s)
+		more := strings.HasSuffix(s, "\\")
+		if more {
+			e.SetPrompt(">> ")
+		}
+		return more
+	}}
+	s := newSession(t, 40, 8, opt, false)
+	e = s.e
+	ch := s.read(context.Background())
+	s.typeWait("a\\\r", `checking "a\\"`)
+	s.typeWait("b", ". b")
+	s.tm.WaitText(wait, ">> a")
+	s.tm.Type("\r")
+	if r := s.result(ch); r.line != "a\\\nb" {
+		t.Errorf("got %q", r.line)
+	}
+}
+
 func TestTypeAhead(t *testing.T) {
 	s := newSession(t, 30, 6, nil, false)
 	ch := s.read(context.Background())

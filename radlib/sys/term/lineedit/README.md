@@ -358,7 +358,8 @@ type Options struct {
     ContinuationPrompt string
     // NeedMore, when set, is called on Enter: while it returns true,
     // Enter inserts a line break instead of ending the line (for REPL
-    // statements that go on).
+    // statements that go on). It runs on ReadLine's goroutine and may
+    // use Writer and SetPrompt.
     NeedMore func(text string) bool
     // History, when set, is the history for Up, Down, Ctrl+P, Ctrl+N,
     // Ctrl+R and Ctrl+S. Each line typed is added to it (in plain mode

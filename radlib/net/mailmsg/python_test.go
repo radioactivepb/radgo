@@ -60,7 +60,7 @@ type pyMessage struct {
 // TestPythonInterop writes messages and reads them back with Python's
 // email package (policy.default), an independent MIME reader: decoded
 // subject, names, addresses, file names and part bodies must match, with
-// no defects reported.
+// no defects reported but the two expected kinds named below.
 func TestPythonInterop(t *testing.T) {
 	py := pythonFor(t)
 	png := bytes.Repeat([]byte{0x89, 'P', 'N', 'G', 0, 0xff}, 50)
@@ -121,8 +121,22 @@ func TestPythonInterop(t *testing.T) {
 		if err := json.Unmarshal([]byte(lines[i]), &got); err != nil {
 			t.Fatal(err)
 		}
-		if len(got.Defects) > 0 {
-			t.Errorf("message %d: Python reports defects %v\n%s", i, got.Defects, raws[i])
+		// Two kinds of defect are expected. Python's parser has no RFC
+		// 6532 support, so a raw UTF-8 local part is a defect to it. And
+		// the Content-Type name parameter of a non-ASCII file name holds
+		// RFC 2047 words on purpose (for Outlook), which RFC 2047 does
+		// not allow inside a quoted string; Python still decodes it.
+		var defects []string
+		for _, d := range got.Defects {
+			utf8Addr := m.NeedsSMTPUTF8() && (strings.Contains(d, "NonASCIILocalPartDefect") || strings.Contains(d, "UndecodableBytesDefect"))
+			nameWord := strings.HasPrefix(d, "Content-Type: InvalidHeaderDefect: ") &&
+				(strings.HasSuffix(d, "encoded word inside quoted string") || strings.HasSuffix(d, "missing trailing whitespace after encoded-word"))
+			if !utf8Addr && !nameWord {
+				defects = append(defects, d)
+			}
+		}
+		if len(defects) > 0 {
+			t.Errorf("message %d: Python reports defects %v\n%s", i, defects, raws[i])
 		}
 		if got.Bcc != nil {
 			t.Errorf("message %d: Bcc field %q", i, *got.Bcc)

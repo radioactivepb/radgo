@@ -140,3 +140,16 @@ func TestLiveCloseAll(t *testing.T) {
 		return strings.HasPrefix(l[0], "bar3") && strings.HasPrefix(l[2], "bar5") && !strings.Contains(strings.Join(l, ""), "more")
 	})
 }
+
+func TestLivePartialShown(t *testing.T) {
+	d, tm := liveDisplay(t, 40, 6)
+	d.Bar("bar", 10, nil)
+	w := d.Writer()
+	w.Write([]byte("Continue? [y/N] "))
+	tm.WaitFor(wait, "prompt below the bar", func(l []string) bool {
+		x, _ := tm.Cursor()
+		return strings.HasPrefix(l[0], "bar") && l[1] == "Continue? [y/N]" && x == 16
+	})
+	w.Write([]byte("10%\r20%\r30%"))
+	tm.WaitFor(wait, "status rewritten", func(l []string) bool { return l[1] == "30%" })
+}

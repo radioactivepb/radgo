@@ -63,6 +63,17 @@
 // to tables by Options.MaxPaddedCells (past it a table becomes one
 // paragraph per row).
 //
+// # Converting to Markdown
+//
+// RenderMarkdown writes any tree Parse makes, changed or built in code,
+// back as Markdown for the given Options. Parsing its output gives the
+// same tree in kinds, text and the fields that carry meaning; source
+// positions, setext headings on one line, indented code and link
+// reference definitions are not kept (RenderMarkdown lists the details).
+// A tree Parse could not have made, such as a link inside a link,
+// returns an error wrapping ErrInvalidTree. RenderMarkdown is
+// experimental, new in 0.3.
+//
 // # The syntax tree
 //
 // Parse returns the Document node of a tree of *Node values. Every node
@@ -81,8 +92,9 @@
 //
 // Walk visits a subtree depth first, calling the function on entering and
 // leaving each container. A tree can be changed with AppendChild,
-// InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML, or
-// by a custom renderer that walks it (a terminal view, a GUI text layout).
+// InsertBefore, InsertAfter and Unlink, then rendered with RenderHTML or
+// RenderMarkdown, or by a custom renderer that walks it (a terminal view,
+// a GUI text layout).
 //
 // # Safety
 //

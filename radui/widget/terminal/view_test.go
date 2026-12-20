@@ -1,0 +1,509 @@
+package terminal
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// pipeRW is a stream for Attach: what the View writes is recorded, and
+// the test feeds the View through out.
+type pipeRW struct {
+	mu     sync.Mutex
+	got    bytes.Buffer
+	r      *io.PipeReader
+	w      *io.PipeWriter
+	closed bool
+}
+
+func newPipeRW() *pipeRW {
+	r, w := io.Pipe()
+	return &pipeRW{r: r, w: w}
+}
+
+func (p *pipeRW) Read(b []byte) (int, error) { return p.r.Read(b) }
+func (p *pipeRW) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.got.Write(b)
+}
+func (p *pipeRW) Close() error {
+	p.mu.Lock()
+	p.closed = true
+	p.mu.Unlock()
+	p.w.Close()
+	return p.r.Close()
+}
+
+// take returns and clears what the View wrote, waiting briefly for the
+// sender goroutine.
+func (p *pipeRW) take(t *testing.T, want int) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		p.mu.Lock()
+		n := p.got.Len()
+		p.mu.Unlock()
+		if n >= want || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.got.String()
+	p.got.Reset()
+	return s
+}
+
+func newViewH(t *testing.T) (*View, *widgettest.Harness, *pipeRW) {
+	v := NewView(nil)
+	th, _ := widgettest.Theme(widget.Dark)
+	h := widgettest.New(t, v, &widgettest.Options{Width: 500, Height: 300, Theme: th})
+	p := newPipeRW()
+	v.Attach(p)
+	t.Cleanup(func() { v.Close() })
+	h.Frame()
+	v.Focus()
+	return v, h, p
+}
+
+// feed writes s to the View as the program's output and frames until
+// it is on the screen.
+func feed(t *testing.T, h *widgettest.Harness, p *pipeRW, v *View, s string) {
+	t.Helper()
+	before := v.c.ver
+	go p.w.Write([]byte(s))
+	for i := 0; i < 2000 && v.c.ver == before; i++ {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	h.Frame()
+}
+
+// TestKeyTable checks the logical-key table against vt/keys: every
+// letter, digit and punctuation key types its US character, and the
+// named keys have their evdev codes.
+func TestKeyTable(t *testing.T) {
+	for k := window.KeyA; k <= window.KeyZ; k++ {
+		if r := keys.USRune(evdevOf(k)); r != rune('a'+(k-window.KeyA)) {
+			t.Errorf("%v types %q", k, r)
+		}
+	}
+	for k := window.Key0; k <= window.Key9; k++ {
+		if r := keys.USRune(evdevOf(k)); r != rune('0'+(k-window.Key0)) {
+			t.Errorf("%v types %q", k, r)
+		}
+	}
+	punct := map[window.Key]rune{
+		window.KeySpace: ' ', window.KeyApostrophe: '\'', window.KeyComma: ',', window.KeyMinus: '-',
+		window.KeyPeriod: '.', window.KeySlash: '/', window.KeySemicolon: ';', window.KeyEqual: '=',
+		window.KeyLeftBracket: '[', window.KeyBackslash: '\\', window.KeyRightBracket: ']', window.KeyGrave: '`',
+	}
+	for k, want := range punct {
+		if r := keys.USRune(evdevOf(k)); r != want {
+			t.Errorf("%v types %q, want %q", k, r, want)
+		}
+	}
+	named := map[window.Key]uint32{
+		window.KeyEscape: keys.KeyEsc, window.KeyBackspace: keys.KeyBackspace, window.KeyTab: keys.KeyTab,
+		window.KeyEnter: keys.KeyEnter, window.KeyF1: keys.KeyF1, window.KeyF10: keys.KeyF10,
+		window.KeyF11: keys.KeyF11, window.KeyF12: keys.KeyF12, window.KeyHome: keys.KeyHome,
+		window.KeyUp: keys.KeyUp, window.KeyPageUp: keys.KeyPageUp, window.KeyLeft: keys.KeyLeft,
+		window.KeyRight: keys.KeyRight, window.KeyEnd: keys.KeyEnd, window.KeyDown: keys.KeyDown,
+		window.KeyPageDown: keys.KeyPageDown, window.KeyInsert: keys.KeyInsert, window.KeyDelete: keys.KeyDelete,
+		window.KeyF13: keys.KeyF13, window.KeyF24: keys.KeyF24, window.KeyKPEnter: keys.KeyKPEnter,
+		window.KeyLeftCtrl: keys.KeyLeftCtrl, window.KeyRightCtrl: keys.KeyRightCtrl,
+		window.KeyLeftShift: keys.KeyLeftShift, window.KeyRightShift: keys.KeyRightShift,
+		window.KeyLeftAlt: keys.KeyLeftAlt, window.KeyRightAlt: keys.KeyRightAlt,
+		window.KeyLeftSuper: keys.KeyLeftMeta, window.KeyRightSuper: keys.KeyRightMeta,
+	}
+	for k, want := range named {
+		if got := evdevOf(k); got != want {
+			t.Errorf("%v = %d, want %d", k, got, want)
+		}
+	}
+}
+
+// TestEncodeKey checks what key presses send in the usual modes.
+func TestEncodeKey(t *testing.T) {
+	cases := []struct {
+		key   window.Key
+		mods  window.Mods
+		modes vt.Modes
+		want  string
+		drop  bool
+	}{
+		{window.KeyUp, 0, vt.Modes{}, "\x1b[A", false},
+		{window.KeyUp, 0, vt.Modes{AppCursor: true}, "\x1bOA", false},
+		{window.KeyUp, window.ModCtrl, vt.Modes{}, "\x1b[1;5A", false},
+		{window.KeyEnter, 0, vt.Modes{}, "\r", false},
+		{window.KeyBackspace, 0, vt.Modes{}, "\x7f", false},
+		{window.KeyTab, window.ModShift, vt.Modes{}, "\x1b[Z", false},
+		{window.KeyF5, 0, vt.Modes{}, "\x1b[15~", false},
+		{window.KeyDelete, 0, vt.Modes{}, "\x1b[3~", false},
+		{window.KeyC, window.ModCtrl, vt.Modes{}, "\x03", true},
+		{window.KeyX, window.ModAlt, vt.Modes{}, "\x1bx", true},
+		{window.KeyA, 0, vt.Modes{}, "", false},
+		{window.KeyA, window.ModShift, vt.Modes{}, "", false},
+		{window.KeyEscape, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[27u", false},
+		{window.KeyA, window.ModCtrl | window.ModShift, vt.Modes{ModifyOtherKeys: 2}, "\x1b[27;6;65~", true},
+		{window.KeyKP5, 0, vt.Modes{AppKeypad: true}, "\x1bOu", true},
+		{window.KeyA, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "", false},
+		{window.KeyA, window.ModCtrl, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[97;5u", true},
+	}
+	for _, c := range cases {
+		out, drop := encodeKey(&widget.KeyEvent{Key: c.key, Mods: c.mods, Pressed: true}, c.modes, false)
+		if string(out) != c.want || (c.want != "" && drop != c.drop) {
+			t.Errorf("%v %v %+v: %q drop %v, want %q drop %v", c.key, c.mods, c.modes, out, drop, c.want, c.drop)
+		}
+	}
+	// macOS Option types characters: the TextEvent carries them.
+	if out, _ := encodeKey(&widget.KeyEvent{Key: window.KeyE, Mods: window.ModAlt, Pressed: true}, vt.Modes{}, true); out != nil {
+		t.Errorf("Option+E sent %q", out)
+	}
+}
+
+// TestViewTyping sends keys, text, a paste and focus reports through a
+// stream, and drops the text a Ctrl key already sent.
+func TestViewTyping(t *testing.T) {
+	v, h, p := newViewH(t)
+	h.Type("ls")
+	h.Press(window.KeyEnter, 0)
+	if got := p.take(t, 3); got != "ls\r" {
+		t.Fatalf("typed %q", got)
+	}
+	h.Send(window.KeyEvent{Key: window.KeyC, Pressed: true, Mods: window.ModCtrl})
+	h.Send(window.TextEvent{Text: "c"})
+	h.Send(window.KeyEvent{Key: window.KeyC, Pressed: false, Mods: window.ModCtrl})
+	if got := p.take(t, 1); got != "\x03" {
+		t.Fatalf("Ctrl+C sent %q", got)
+	}
+	v.Paste("a\nb")
+	if got := p.take(t, 3); got != "a\rb" {
+		t.Fatalf("paste %q", got)
+	}
+	feed(t, h, p, v, "\x1b[?2004h\x1b[?1004h")
+	v.Paste("x\x1b[201~\x1b[2\x1b[201~01~y\x03")
+	if got := p.take(t, 14); got != "\x1b[200~x\x1b[2y\x1b[201~" && !strings.HasSuffix(got, "y\x1b[201~") {
+		t.Fatalf("bracketed paste %q", got)
+	} else if strings.Count(got, "\x1b[201~") != 1 {
+		t.Fatalf("bracketed paste ended early: %q", got)
+	}
+	h.Root().SetFocus(nil)
+	if got := p.take(t, 3); got != "\x1b[O" {
+		t.Fatalf("focus out sent %q", got)
+	}
+	// IME: a commit is sent, a preedit is not.
+	v.Focus()
+	h.Frame()
+	if got := p.take(t, 3); got != "\x1b[I" {
+		t.Fatalf("focus in sent %q", got)
+	}
+	h.IME(window.IMEEvent{Preedit: "にほ"})
+	h.IME(window.IMEEvent{Commit: "日本"})
+	if got := p.take(t, len("日本")); !strings.HasSuffix(got, "日本") {
+		t.Fatalf("IME sent %q", got)
+	}
+}
+
+// TestViewMouse checks mouse reports in the X10 and SGR encodings, the
+// wheel, Shift keeping selection, and the alternate screen's wheel.
+func TestViewMouse(t *testing.T) {
+	v, h, p := newViewH(t)
+	feed(t, h, p, v, "\x1b[?1000h")
+	r := v.c.cellRect(v.c.scr.LastLine()-int64(v.c.rows)+1+2, 3)
+	x, y := r.X+1, r.Y+1
+	h.Click(x, y)
+	if got := p.take(t, 12); got != "\x1b[M $#\x1b[M#$#" {
+		t.Fatalf("X10 click %q", got)
+	}
+	feed(t, h, p, v, "\x1b[?1006h")
+	h.Click(x, y)
+	if got := p.take(t, 18); got != "\x1b[<0;4;3M\x1b[<0;4;3m" {
+		t.Fatalf("SGR click %q", got)
+	}
+	h.Scroll(x, y, 0, 1)
+	if got := p.take(t, 27); got != strings.Repeat("\x1b[<65;4;3M", 3) {
+		t.Fatalf("wheel %q", got)
+	}
+	// Shift+drag selects instead.
+	h.Send(window.KeyEvent{Key: window.KeyLeftShift, Pressed: true, Mods: window.ModShift})
+	h.Drag(x, y, x+40, y, 3)
+	h.Send(window.KeyEvent{Key: window.KeyLeftShift, Pressed: false})
+	if got := p.take(t, 0); got != "" {
+		t.Fatalf("Shift+drag reported %q", got)
+	}
+	// Mouse off, alternate screen: the wheel sends arrows.
+	feed(t, h, p, v, "\x1b[?1000l\x1b[?1049h")
+	h.Scroll(x, y, 0, -1)
+	if got := p.take(t, 9); got != "\x1b[A\x1b[A\x1b[A" {
+		t.Fatalf("alt-screen wheel %q", got)
+	}
+}
+
+// TestViewProgramRequests checks the title, the bell, notifications,
+// OSC 52 through OnClipboard, and that reading the clipboard is refused.
+func TestViewProgramRequests(t *testing.T) {
+	v, h, p := newViewH(t)
+	var title string
+	bells, allowed := 0, true
+	var notes []vt.Notification
+	v.OnTitle = func(s string) { title = s }
+	v.OnBell = func() { bells++ }
+	v.OnNotify = func(n vt.Notification) { notes = append(notes, n) }
+	v.OnClipboard = func(string) bool { return allowed }
+	h.Root().SetClipboard("secret")
+	feed(t, h, p, v, "\x1b]2;"+strings.Repeat("t", 1000)+"\x07\x07\x1b]9;hello\x07\x1b]52;c;aGk=\x07\x1b]52;c;?\x07")
+	if len(title) != maxTitle || bells != 1 || len(notes) != 1 || notes[0].Body != "hello" && notes[0].Title != "hello" {
+		t.Fatalf("title %d bytes, bells %d, notes %+v", len(title), bells, notes)
+	}
+	if got := h.Root().Clipboard(); got != "hi" {
+		t.Fatalf("clipboard %q", got)
+	}
+	if got := p.take(t, 0); strings.Contains(got, "52") {
+		t.Fatalf("clipboard read answered: %q", got)
+	}
+	allowed = false
+	feed(t, h, p, v, "\x1b]52;c;bm8=\x07")
+	if got := h.Root().Clipboard(); got != "hi" {
+		t.Fatalf("refused set changed the clipboard to %q", got)
+	}
+	el := h.Find(a11y.RoleTerminal, "Terminal")
+	if !el.Exists() || !el.Has(a11y.Editable) {
+		t.Fatal("a11y node")
+	}
+}
+
+// TestViewExitOnEOF checks OnExit after the stream ends, once its last
+// output is on the screen.
+func TestViewExitOnEOF(t *testing.T) {
+	v, h, p := newViewH(t)
+	exited := false
+	var shown string
+	v.OnExit = func(err error) {
+		exited = true
+		shown = v.c.accessRows(true)
+		if err != nil {
+			t.Errorf("exit error %v", err)
+		}
+	}
+	go func() {
+		p.w.Write([]byte("bye"))
+		p.w.Close()
+	}()
+	for i := 0; i < 5000 && !exited; i++ {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	if !exited || !strings.Contains(shown, "bye") {
+		t.Fatalf("exited %v, screen %q", exited, shown)
+	}
+}
+
+func needPty(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("pty test uses /bin/sh")
+	}
+	if _, err := os.Stat("/dev/ptmx"); err != nil {
+		t.Skip("no /dev/ptmx")
+	}
+}
+
+// TestViewStartShell runs /bin/sh on a real pty: output, typed input,
+// the size the program sees, and OnExit with the exit status.
+func TestViewStartShell(t *testing.T) {
+	needPty(t)
+	v := NewView(nil)
+	th, _ := widgettest.Theme(widget.Light)
+	h := widgettest.New(t, v, &widgettest.Options{Width: 500, Height: 300, Theme: th})
+	h.Frame()
+	var exitErr error
+	exited := false
+	v.OnExit = func(err error) { exitErr, exited = err, true }
+	cmd := exec.Command("/bin/sh", "-c", `stty size; printf 'ready\n'; read x; echo "got $x"; exit 3`)
+	if err := v.Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { v.Close() })
+	v.Focus()
+	wait := func(s string) {
+		t.Helper()
+		for i := 0; i < 10000; i++ {
+			if strings.Contains(v.c.accessRows(true), s) {
+				return
+			}
+			time.Sleep(time.Millisecond)
+			h.Frame()
+		}
+		t.Fatalf("%q not shown; screen %q", s, v.c.accessRows(true))
+	}
+	wait("ready")
+	cols, rows := v.Size()
+	if !strings.Contains(v.c.accessRows(true), strings.Join([]string{itoa(rows), itoa(cols)}, " ")) {
+		t.Fatalf("stty size does not show %dx%d: %q", cols, rows, v.c.accessRows(true))
+	}
+	h.Type("abc")
+	h.Press(window.KeyEnter, 0)
+	wait("got abc")
+	for i := 0; i < 10000 && !exited; i++ {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	ee, ok := exitErr.(*exec.ExitError)
+	if !exited || !ok || ee.ExitCode() != 3 {
+		t.Fatalf("exited %v with %v", exited, exitErr)
+	}
+}
+
+// TestViewCloseEndsReader checks that Close ends a running program and
+// its reader, and OnExit follows.
+func TestViewCloseEndsReader(t *testing.T) {
+	needPty(t)
+	v := NewView(nil)
+	th, _ := widgettest.Theme(widget.Light)
+	h := widgettest.New(t, v, &widgettest.Options{Width: 300, Height: 200, Theme: th})
+	h.Frame()
+	exited := false
+	v.OnExit = func(error) { exited = true }
+	if err := v.Start(exec.Command("/bin/sh", "-c", "printf 'x\n'; exec cat")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5000 && !strings.Contains(v.c.accessRows(true), "x"); i++ {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	v.Close()
+	for i := 0; i < 10000 && !exited; i++ {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	if !exited {
+		t.Fatal("OnExit did not follow Close")
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	return string(b)
+}
+
+// TestViewReviewCases covers S4 review findings: a release after the
+// program stopped taking the mouse, touchpad steps adding up, a title
+// with invalid UTF-8, and a paste's control characters.
+func TestViewReviewCases(t *testing.T) {
+	v, h, p := newViewH(t)
+	var title string
+	v.OnTitle = func(s string) { title = s }
+	feed(t, h, p, v, "\x1b[?1000h\x1b[?1006h")
+	r := v.c.cellRect(v.c.scr.LastLine()-int64(v.c.rows)+1, 0)
+	h.MouseDown(window.ButtonLeft, r.X+1, r.Y+1)
+	if got := p.take(t, 9); got != "\x1b[<0;1;1M" {
+		t.Fatalf("press %q", got)
+	}
+	feed(t, h, p, v, "\x1b[?1000l")
+	h.MouseUp(window.ButtonLeft, r.X+1, r.Y+1)
+	if got := p.take(t, 0); got != "" {
+		t.Fatalf("release after mouse off sent %q", got)
+	}
+	feed(t, h, p, v, "\x1b[?1000h")
+	for range 10 {
+		h.Send(window.ScrollEvent{X: r.X + 1, Y: r.Y + 1, DY: 0.2, Precise: true})
+	}
+	if got := p.take(t, 9); strings.Count(got, "\x1b[<65;") != 1 {
+		t.Fatalf("ten small touchpad steps sent %q", got)
+	}
+	feed(t, h, p, v, "\x1b]2;\xff"+strings.Repeat("a", 300)+"\x07")
+	if !strings.HasPrefix(title, "\uFFFDaaa") || len(title) > maxTitle {
+		t.Fatalf("title %q", title)
+	}
+	if got := pasteSafe("a\x1b[A\x15b\tc\u009bd\r"); got != "a[Ab\tcd\r" {
+		t.Fatalf("pasteSafe %q", got)
+	}
+}
+
+// TestViewExitWithChildLeft checks OnExit follows the program's exit
+// even when a process it started keeps the terminal open.
+func TestViewExitWithChildLeft(t *testing.T) {
+	needPty(t)
+	v := NewView(nil)
+	th, _ := widgettest.Theme(widget.Light)
+	h := widgettest.New(t, v, &widgettest.Options{Width: 300, Height: 200, Theme: th})
+	h.Frame()
+	var exitErr error
+	exited := false
+	v.OnExit = func(err error) { exitErr, exited = err, true }
+	if err := v.Start(exec.Command("/bin/sh", "-c", "sleep 30 & exit 4")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { v.Close() })
+	start := time.Now()
+	for time.Since(start) < 10*time.Second && !exited {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	ee, ok := exitErr.(*exec.ExitError)
+	if !exited || !ok || ee.ExitCode() != 4 {
+		t.Fatalf("exited %v with %v after %v", exited, exitErr, time.Since(start))
+	}
+}
+
+// TestViewKittyAllKeysLayout checks that under kitty's "all keys as
+// escapes" a printable key carries the character the layout typed.
+func TestViewKittyAllKeysLayout(t *testing.T) {
+	v, h, p := newViewH(t)
+	feed(t, h, p, v, "\x1b[>24u") // all keys as escapes + associated text
+	h.Send(window.KeyEvent{Key: window.Key2, Pressed: true})
+	h.Send(window.TextEvent{Text: "é"})
+	h.Send(window.KeyEvent{Key: window.Key2, Pressed: false})
+	got := p.take(t, 6)
+	if !strings.HasPrefix(got, "\x1b[233;;233u") {
+		t.Fatalf("AZERTY é sent %q", got)
+	}
+}
+
+// TestOutputWriteOrder checks Write keeps its place after writer output
+// still being shown, and Shift+wheel scrolls the history.
+func TestOutputWriteOrder(t *testing.T) {
+	o, h := newOutputH(t, nil, 400, 200)
+	o.c.enqueue([]byte(strings.Repeat("x", 2*feedBudget)+"\r\nfirst\r\n"), nil)
+	o.WriteString("second\n")
+	for i := 0; i < 5000 && len(o.c.queue) > 0; i++ {
+		h.Frame()
+	}
+	if txt := o.Text(); !strings.HasSuffix(txt, "first\nsecond") {
+		t.Fatalf("order: %q", txt[len(txt)-20:])
+	}
+	for range 50 {
+		o.WriteString("line\n")
+	}
+	h.Send(window.ScrollEvent{X: 100, Y: 100, DY: -1, Mods: window.ModShift})
+	for range 30 {
+		h.Advance(16 * time.Millisecond)
+		h.Frame()
+	}
+	if o.Following() {
+		t.Fatal("Shift+wheel did not scroll")
+	}
+}

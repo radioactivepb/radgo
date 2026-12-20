@@ -1,0 +1,635 @@
+package terminal
+
+import (
+	"math"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// pad is the space, in logical pixels, between the widget's edge and
+// the cell grid.
+const pad = 4
+
+// Feeding limits: how much of the queued output one frame writes to the
+// screen, so a flood keeps the window responsive.
+const (
+	feedBudget = 1 << 20
+	feedTime   = 8 * time.Millisecond
+	// feedPiece is small because a few bytes can touch the whole grid
+	// (DECALN, ED): the time budget is checked after each piece.
+	feedPiece = 4 << 10
+)
+
+// core is the part Output and View share: the screen, its metrics and
+// palette, scrolling, selection, links, painting and feeding.
+type core struct {
+	base *widget.Base
+	self widget.Widget
+	scr  *vt.Screen
+	opt  Options
+	bar  termhook.ScrollBar
+
+	// Cell metrics, for the theme and scale they were made for.
+	face, bold     *text.Face
+	cw, ch, ascent float64
+	mTheme         *widget.Theme
+	mScale         float64
+	runs           map[runKey]text.Run
+
+	cols, rows int
+
+	// Scrolling: follow keeps the newest lines in view; otherwise top
+	// is the stable line number (vt.Pos) at the top of the view and
+	// frac how many pixels of it are scrolled off.
+	follow   bool
+	top      vt.Pos
+	frac     float64
+	syncing  bool
+	onFollow func(bool)
+
+	sel  selection
+	drag bool // a selection drag is under way
+
+	hoverLink uint16 // the link under the pointer while Primary is held
+
+	pal      Palette
+	colors   [256]gfx.Color // the palette's 256 colours, overrides applied
+	ovVer    uint64
+	ovSet    bool
+	selFG    gfx.Color
+	selBG    gfx.Color
+	findMark findMarks
+
+	queue    []chunk
+	stopFeed func()
+	watch    func() // the FindBar's watch, called after the text changes
+
+	ver       uint64  // changes with the text
+	tmap      textMap // the text for find, for ver
+	sendsKeys bool    // the widget sends Primary+F to a program
+
+	afterWrite func() // called after output reached the screen
+
+	// onResize is called after the grid changes size.
+	onResize func(cols, rows int)
+}
+
+// chunk is output waiting to be written to the screen; done is called
+// once all of it is.
+type chunk struct {
+	b    []byte
+	done func()
+}
+
+// runKey keys the shaped-text cache.
+type runKey struct {
+	s    string
+	bold bool
+}
+
+// newCore makes the shared part for self, whose Base is base.
+func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Options) *core {
+	c := &core{base: base, self: self, follow: true, cols: 80, rows: 24}
+	if opt != nil {
+		c.opt = *opt
+	}
+	o := vt.Options{}
+	if vopt != nil {
+		o = *vopt
+	}
+	switch {
+	case c.opt.Scrollback == 0:
+		o.Scrollback = DefaultScrollback
+	case c.opt.Scrollback > 0:
+		o.Scrollback = c.opt.Scrollback
+	default:
+		o.Scrollback = 0
+	}
+	o.FileMedia = false
+	c.scr = vt.NewScreen(c.cols, c.rows, &o)
+	c.scr.SetWordSeparators(c.opt.WordSeparators)
+	c.bar = termhook.NewScrollBar(base)
+	c.bar.OnScroll(c.userScrolled)
+	base.Grow = 1
+	base.SetFocusable(true)
+	base.SetClip(true)
+	return c
+}
+
+// metrics makes the faces and cell size for the current theme and scale.
+func (c *core) metrics() {
+	th := c.base.Theme()
+	scale := 1.0
+	if r := c.base.Root(); r != nil && r.Host() != nil {
+		scale = r.Host().Scale()
+	}
+	if th == nil || (th == c.mTheme && scale == c.mScale && c.face != nil) {
+		return
+	}
+	c.mTheme, c.mScale = th, scale
+	size := c.opt.FontSize
+	if size <= 0 {
+		size = th.FontSize
+	}
+	if c.opt.Fonts != nil {
+		c.face = text.NewFace(size, c.opt.Fonts...)
+	} else {
+		c.face = th.Face(widget.Mono, size)
+	}
+	c.bold = c.face
+	if c.opt.BoldFonts != nil {
+		c.bold = text.NewFace(size, c.opt.BoldFonts...)
+	}
+	m := c.face.Metrics()
+	dev := func(v float64) float64 { return math.Max(1, math.Round(v*scale)) / scale }
+	c.cw = dev(c.face.Advance("M"))
+	c.ch = math.Max(1, math.Ceil(m.LineHeight()*scale)) / scale
+	c.ascent = math.Round((m.Ascent+(c.ch-m.Ascent-m.Descent)/2)*scale) / scale
+	c.runs = map[runKey]text.Run{}
+	c.palette()
+	c.scr.SetCellPixels(int(c.cw*scale), int(c.ch*scale))
+}
+
+// palette picks the palette for the theme and tells the screen, so it
+// answers colour queries with it.
+func (c *core) palette() {
+	th := c.base.Theme()
+	switch {
+	case c.opt.Palette != nil:
+		c.pal = *c.opt.Palette
+	case th != nil && th.Scheme == widget.Dark:
+		c.pal = DarkPalette
+	default:
+		c.pal = LightPalette
+	}
+	c.selBG, c.selFG = c.pal.Selection, c.pal.SelectionText
+	if th != nil {
+		if c.selBG == (gfx.Color{}) {
+			c.selBG = th.Selection
+		}
+		if c.selFG == (gfx.Color{}) {
+			c.selFG = th.SelectionText
+		}
+	}
+	col := &vt.Colors{
+		Foreground: rgb24(c.pal.Foreground), Background: rgb24(c.pal.Background),
+		Cursor: rgb24(c.pal.Cursor), Selection: rgb24(c.selBG), SelectionFG: rgb24(c.selFG),
+	}
+	for i := range 256 {
+		if i < 16 {
+			col.Palette[i] = rgb24(c.pal.ANSI[i])
+		} else {
+			col.Palette[i] = rgb24(color256(uint8(i)))
+		}
+	}
+	c.scr.SetColors(col)
+	c.ovSet = false
+	c.base.Invalidate()
+}
+
+// themeColors applies the colours programs set (OSC 4, 10, 11, 12, 17,
+// 19) over the palette, when they changed.
+func (c *core) themeColors() (fg, bg, cur, selFG, selBG gfx.Color) {
+	ov, ver := c.scr.ColorOverrides()
+	if !c.ovSet || ver != c.ovVer {
+		c.ovSet, c.ovVer = true, ver
+		for i := range 256 {
+			switch {
+			case ov != nil && ov.HasPalette[i]:
+				c.colors[i] = fromRGB24(ov.Palette[i])
+			case i < 16:
+				c.colors[i] = c.pal.ANSI[i]
+			default:
+				c.colors[i] = color256(uint8(i))
+			}
+		}
+	}
+	fg, bg, cur, selFG, selBG = c.pal.Foreground, c.pal.Background, c.pal.Cursor, c.selFG, c.selBG
+	if ov != nil {
+		if ov.HasForeground {
+			fg = fromRGB24(ov.Foreground)
+		}
+		if ov.HasBackground {
+			bg = fromRGB24(ov.Background)
+		}
+		if ov.HasCur {
+			cur = fromRGB24(ov.Cursor)
+		}
+		if ov.HasSelection {
+			selBG = fromRGB24(ov.Selection)
+		}
+		if ov.HasSelectionFG {
+			selFG = fromRGB24(ov.SelectionFG)
+		}
+	}
+	return
+}
+
+// measure is the widget's Measure: whatever it is given, at least a
+// few cells.
+func (c *core) measure(cs widget.Constraints) widget.Size {
+	c.metrics()
+	w := math.Max(cs.MinW, math.Min(cs.MaxW, 20*c.cw+2*pad))
+	h := math.Max(cs.MinH, math.Min(cs.MaxH, 4*c.ch+2*pad))
+	if !math.IsInf(cs.MaxW, 1) {
+		w = math.Max(w, cs.MaxW)
+	}
+	if !math.IsInf(cs.MaxH, 1) {
+		h = math.Max(h, cs.MaxH)
+	}
+	return widget.Size{W: w, H: h}
+}
+
+// arrange fits the grid to the widget's size.
+func (c *core) arrange() {
+	c.metrics()
+	if c.cw <= 0 {
+		return
+	}
+	sz := c.base.Size()
+	cols := max(1, int((sz.W-2*pad)/c.cw))
+	rows := max(1, int((sz.H-2*pad)/c.ch))
+	c.resize(cols, rows)
+}
+
+// resize changes the grid's size, keeping the top line and the
+// selection on the text they showed.
+func (c *core) resize(cols, rows int) {
+	if cols == c.cols && rows == c.rows {
+		c.syncBar()
+		return
+	}
+	c.top.Col = 0
+	track := []*vt.Pos{&c.top}
+	if c.sel.on {
+		track = append(track, &c.sel.a, &c.sel.b, &c.sel.wa, &c.sel.wb)
+	}
+	c.scr.Resize(cols, rows, track...)
+	c.cols, c.rows = cols, rows
+	c.syncBar()
+	c.base.Invalidate()
+	c.changed()
+	if c.onResize != nil {
+		c.onResize(cols, rows)
+	}
+}
+
+// lines is how many lines the history and screen hold.
+func (c *core) lines() int { return int(c.scr.LastLine()-c.scr.FirstLine()) + 1 }
+
+// firstShown is the stable number of the line at the top of the view.
+func (c *core) firstShown() int64 {
+	if c.follow {
+		return c.scr.LastLine() - int64(c.rows) + 1
+	}
+	return c.top.Line
+}
+
+// syncBar sets the scroll bar's sizes and offset from the screen.
+func (c *core) syncBar() {
+	if c.ch <= 0 {
+		return
+	}
+	c.syncing = true
+	defer func() { c.syncing = false }()
+	c.bar.SetSizes(float64(c.lines())*c.ch, float64(c.rows)*c.ch)
+	if !c.follow {
+		first := c.scr.FirstLine()
+		if c.top.Line < first {
+			c.top.Line, c.frac = first, 0
+		}
+		// Not following stays put even at the end (a scroll lock);
+		// the user scrolling to the end follows again.
+		off := math.Min(float64(c.top.Line-first)*c.ch+c.frac, c.bar.Max())
+		c.bar.Move(off)
+		c.top = vt.Pos{Line: first + int64(math.Floor(off/c.ch+1e-6))}
+		c.frac = off - float64(c.top.Line-first)*c.ch
+		return
+	}
+	c.bar.Move(c.bar.Max())
+	c.frac = 0
+}
+
+// userScrolled follows a change of the bar's offset made by the user.
+func (c *core) userScrolled() {
+	if c.syncing || c.ch <= 0 {
+		return
+	}
+	off := c.bar.Offset()
+	if off >= c.bar.Max()-0.5 {
+		c.frac = 0
+		c.setFollow(true)
+		return
+	}
+	c.setFollow(false)
+	i := math.Floor(off/c.ch + 1e-6)
+	c.top = vt.Pos{Line: c.scr.FirstLine() + int64(i)}
+	c.frac = max(0, off-i*c.ch)
+	c.base.Invalidate()
+}
+
+// setFollow starts or stops following new output.
+func (c *core) setFollow(on bool) {
+	if c.follow == on {
+		return
+	}
+	if !on {
+		c.top = vt.Pos{Line: c.firstShown()}
+	}
+	c.follow = on
+	if on {
+		c.syncing = true
+		c.bar.SetOffset(c.bar.Max())
+		c.syncing = false
+		c.frac = 0
+	}
+	c.base.Invalidate()
+	if c.onFollow != nil {
+		c.onFollow(on)
+	}
+}
+
+// reveal scrolls stable line ln into view, near the middle when it
+// was out of view.
+func (c *core) reveal(ln int64) {
+	first := c.firstShown()
+	if ln >= first && ln < first+int64(c.rows) {
+		return
+	}
+	c.setFollow(false)
+	c.top = vt.Pos{Line: max(c.scr.FirstLine(), ln-int64(c.rows)/2)}
+	c.frac = 0
+	c.syncBar()
+	c.base.Invalidate()
+}
+
+// scrollLines scrolls by n lines (negative: back into the history).
+func (c *core) scrollLines(n int) {
+	off := c.bar.Offset() + float64(n)*c.ch
+	if n > 0 && off >= c.bar.Max()-0.5 {
+		c.setFollow(true) // at the end, even when the offset cannot move
+		return
+	}
+	c.bar.SetOffset(off)
+}
+
+// wheel scrolls for a wheel or touchpad event; scrolling down at the end
+// follows again.
+func (c *core) wheel(e *widget.PointerEvent) bool {
+	if e.Scroll.Y > 0 && c.bar.Offset() >= c.bar.Max()-0.5 {
+		c.setFollow(true)
+	}
+	v := *e
+	v.Mods &^= window.ModShift // the bar would scroll sideways
+	return c.bar.Event(&v)
+}
+
+// write feeds p to the screen at once.
+func (c *core) write(p []byte) {
+	if len(p) == 0 {
+		return
+	}
+	c.scr.Write(p)
+	c.wrote()
+}
+
+// wrote brings the view up to date after the screen changed.
+func (c *core) wrote() {
+	c.scr.TakeScrolled() // stable line numbers keep a scrolled view still
+	c.syncBar()
+	c.sel.dropGone(c.scr.FirstLine())
+	c.base.Invalidate()
+	c.changed()
+	if c.afterWrite != nil {
+		c.afterWrite()
+	}
+}
+
+// changed tells the FindBar the text changed.
+func (c *core) changed() {
+	c.ver++
+	if c.watch != nil {
+		c.watch()
+	}
+}
+
+// enqueue queues output to be written over the next frames, at most
+// feedBudget bytes or feedTime a frame; done runs when all of p is
+// written. UI goroutine only.
+func (c *core) enqueue(p []byte, done func()) {
+	c.queue = append(c.queue, chunk{b: p, done: done})
+	if c.stopFeed != nil {
+		return
+	}
+	r := c.base.Root()
+	if r == nil {
+		return // fed once the widget is attached
+	}
+	c.stopFeed = r.Animate(func(time.Time) bool {
+		c.drain(feedBudget, feedTime)
+		if len(c.queue) == 0 {
+			c.stopFeed = nil
+			return false
+		}
+		return true
+	})
+}
+
+// drain writes queued output up to budget bytes or d of time.
+func (c *core) drain(budget int, d time.Duration) {
+	if len(c.queue) == 0 {
+		return
+	}
+	start := time.Now()
+	for len(c.queue) > 0 && budget > 0 {
+		q := &c.queue[0]
+		n := min(len(q.b), feedPiece, budget)
+		c.scr.Write(q.b[:n])
+		q.b = q.b[n:]
+		budget -= n
+		if len(q.b) == 0 {
+			done := q.done
+			c.queue[0] = chunk{}
+			c.queue = c.queue[1:]
+			if done != nil {
+				done()
+			}
+		}
+		if time.Since(start) >= d {
+			break
+		}
+	}
+	c.wrote()
+}
+
+// attached restarts feeding output queued before the widget was shown.
+func (c *core) attached() {
+	c.metrics()
+	if c.stopFeed != nil {
+		// Feeding ran on a Root that may no longer run animations.
+		c.stopFeed()
+		c.stopFeed = nil
+	}
+	if len(c.queue) > 0 {
+		q := c.queue
+		c.queue = nil
+		for _, ch := range q {
+			c.enqueue(ch.b, ch.done)
+		}
+	}
+}
+
+// cellAt returns the cell position (its stable line and column) under
+// the widget point p, and the column boundary nearest to it.
+func (c *core) cellAt(p gfx.Point) (cell vt.Pos, edge int) {
+	y := p.Y - pad + c.frac
+	row := int(math.Floor(y / c.ch))
+	ln := c.firstShown() + int64(row)
+	ln = max(c.scr.FirstLine(), min(ln, c.scr.LastLine()))
+	x := (p.X - pad) / c.cw
+	col := max(0, min(int(math.Floor(x)), c.cols-1))
+	edge = max(0, min(int(math.Round(x)), c.cols))
+	return vt.Pos{Line: ln, Col: col}, edge
+}
+
+// cellRect is the widget rectangle of the cell at stable line ln and
+// column col.
+func (c *core) cellRect(ln int64, col int) gfx.Rect {
+	row := float64(ln - c.firstShown())
+	return gfx.Rect{X: pad + float64(col)*c.cw, Y: pad + row*c.ch - c.frac, W: c.cw, H: c.ch}
+}
+
+// cellAtPos returns the cell of the screen at p, a blank one when p is
+// outside the text.
+func (c *core) cellAtPos(p vt.Pos) vt.Cell {
+	l := c.scr.AbsLine(p.Line)
+	if p.Col < 0 || p.Col >= len(l) {
+		return vt.Cell{}
+	}
+	return l[p.Col]
+}
+
+// linkAt returns the link under the widget point p.
+func (c *core) linkAt(p gfx.Point) uint16 {
+	if c.cw <= 0 || p.X < pad || p.Y < pad {
+		return 0
+	}
+	pos, _ := c.cellAt(p)
+	cell := c.cellAtPos(pos)
+	if cell.Width == 0 && pos.Col > 0 {
+		cell = c.cellAtPos(vt.Pos{Line: pos.Line, Col: pos.Col - 1})
+	}
+	return cell.Link
+}
+
+// setHover updates the link shown as hovered.
+func (c *core) setHover(p gfx.Point, mods window.Mods) {
+	var id uint16
+	if mods.Has(window.ModPrimary) && c.base.Hovered() && !c.bar.Over(p.X, p.Y) {
+		id = c.linkAt(p)
+	}
+	if id != c.hoverLink {
+		c.hoverLink = id
+		c.base.Invalidate()
+		if r := c.base.Root(); r != nil {
+			r.CursorChanged()
+		}
+	}
+}
+
+// hoverFromRoot updates the hovered link from the pointer's position
+// and the modifiers held, after a modifier key went down or up.
+func (c *core) hoverFromRoot() {
+	if r := c.base.Root(); r != nil {
+		c.setHover(c.base.ToLocal(r.Pointer()), r.Mods())
+	}
+}
+
+// cursor is the pointer shape over the widget.
+func (c *core) cursor() window.Cursor {
+	if r := c.base.Root(); r != nil {
+		p := c.base.ToLocal(r.Pointer())
+		if c.bar.Over(p.X, p.Y) {
+			return window.CursorDefault
+		}
+	}
+	if c.hoverLink != 0 {
+		return window.CursorPointer
+	}
+	return window.CursorText
+}
+
+// pointer handles the mouse for scrolling, selection and links. The
+// View calls it for what it does not report to the program.
+func (c *core) pointer(e *widget.PointerEvent) bool {
+	if c.drag {
+		switch e.Kind {
+		case widget.PointerMove:
+			if e.Pos.Y < pad {
+				c.scrollLines(-1)
+			} else if e.Pos.Y > c.base.Size().H-pad {
+				c.scrollLines(1)
+			}
+			c.extendSel(e.Pos)
+			return true
+		case widget.PointerUp, widget.PointerCancel:
+			c.drag = false
+			c.selectionDone()
+			return true
+		}
+	}
+	if e.Kind == widget.PointerScroll {
+		return c.wheel(e)
+	}
+	if c.bar.Event(e) {
+		return true
+	}
+	switch e.Kind {
+	case widget.PointerMove, widget.PointerEnter:
+		c.setHover(e.Pos, e.Mods)
+	case widget.PointerLeave:
+		c.setHover(e.Pos, 0)
+	case widget.PointerDown:
+		if e.Button != window.ButtonLeft {
+			return false
+		}
+		c.base.Focus()
+		if e.Mods.Has(window.ModPrimary) && c.opt.OnLink != nil {
+			if id := c.linkAt(e.Pos); id != 0 {
+				if uri := c.scr.LinkURI(id); uri != "" {
+					c.opt.OnLink(uri)
+				}
+				return true
+			}
+		}
+		c.startSel(e.Pos, e.Clicks, e.Mods)
+		c.drag = true
+		return true
+	}
+	return false
+}
+
+// keys handles the keys both views share: copy and select all. View
+// passes the rest to the program.
+func (c *core) copy() {
+	if s := c.selectedText(); s != "" {
+		if r := c.base.Root(); r != nil {
+			r.SetClipboard(s)
+		}
+	}
+}
+
+// selectionDone offers the selection as the primary selection.
+func (c *core) selectionDone() {
+	if s := c.selectedText(); s != "" {
+		if r := c.base.Root(); r != nil {
+			r.SetPrimarySelection(s)
+		}
+	}
+}

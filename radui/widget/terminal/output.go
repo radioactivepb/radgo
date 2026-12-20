@@ -57,12 +57,13 @@ func onlcr(p []byte) []byte {
 	return bytes.ReplaceAll(p, []byte{'\n'}, []byte{'\r', '\n'})
 }
 
-// Write feeds p to the screen: at once, or after the output from
-// writers the screen has taken but not yet shown, so it keeps its place
-// after that. It is for the UI goroutine; from another goroutine use
+// Write feeds p to the screen: at once when it is short, otherwise
+// over the next frames within the same per-frame budget as writers, and
+// always after output from writers the screen has taken but not yet
+// shown, so it keeps its place. It is for the UI goroutine; from another goroutine use
 // Writer. It never fails.
 func (o *Output) Write(p []byte) (int, error) {
-	if len(o.c.queue) > 0 {
+	if len(o.c.queue) > 0 || len(p) > feedPiece {
 		o.c.enqueue(onlcr(bytes.Clone(p)), nil)
 	} else {
 		o.c.write(onlcr(p))

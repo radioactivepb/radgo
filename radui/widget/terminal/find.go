@@ -212,7 +212,7 @@ func (c *core) updateMarks() {
 	// Line by line, as the FindBar matches, so ^ and $ mean the same.
 	f := finder{c: c}
 	f.Lines(0, func(ls int, line []byte) bool {
-		for _, loc := range fm.re.FindAllIndex(line, -1) {
+		for _, loc := range fm.re.FindAllIndex(line, maxMarks-len(fm.spans)) {
 			if loc[0] == loc[1] {
 				continue
 			}
@@ -290,7 +290,10 @@ func (f *finder) Mark(re *regexp.Regexp, cur [2]int) {
 
 func (f *finder) Watch(fn func()) func() {
 	f.c.watch = fn
-	return func() { f.c.watch = nil }
+	return func() {
+		f.c.watch = nil
+		f.c.tmap = textMap{} // free the text copy
+	}
 }
 
 func (f *finder) Widget() any { return f.w }

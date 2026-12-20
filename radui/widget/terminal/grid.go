@@ -52,6 +52,11 @@ func (c *core) paint(p *widget.Painter, showCursor, focused bool) {
 	}
 	ps.thick = math.Max(1/c.mScale, math.Round(c.ch/16*c.mScale)/c.mScale)
 	c.updateMarks()
+	// The shaped-text cache holds at least a screenful; it is emptied
+	// only between paints, so one paint never shapes a cell twice.
+	if len(c.runs) > max(4096, 2*c.rows*c.cols) {
+		clear(c.runs)
+	}
 	sz := c.base.Size()
 	p.Fill(gfx.Rect{W: sz.W, H: sz.H}, ps.bg)
 	first := c.firstShown()
@@ -178,9 +183,6 @@ func (c *core) drawText(p *widget.Painter, s string, bold bool, x, base float64,
 			f = c.bold
 		}
 		run = f.Shape(s, false)
-		if len(c.runs) > 4096 {
-			clear(c.runs)
-		}
 		c.runs[k] = run
 	}
 	p.Text.DrawRun(p.Canvas, run, x, base, col)

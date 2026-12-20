@@ -21,7 +21,9 @@ const pad = 4
 const (
 	feedBudget = 1 << 20
 	feedTime   = 8 * time.Millisecond
-	feedPiece  = 64 << 10
+	// feedPiece is small because a few bytes can touch the whole grid
+	// (DECALN, ED): the time budget is checked after each piece.
+	feedPiece = 4 << 10
 )
 
 // core is the part Output and View share: the screen, its metrics and

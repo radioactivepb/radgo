@@ -54,17 +54,23 @@ var isMac = runtime.GOOS == "darwin"
 // layout whose letters are not Latin may send nothing for Ctrl+letter
 // on macOS and Windows. Kitty's "report alternate keys" is not sent.
 //
+// Copied text includes concealed text (SGR 8) that is not drawn, as in
+// other terminals.
+//
 // Make one with NewView; the zero View is not usable. The callbacks run
-// on the UI goroutine.
+// on the UI goroutine. Call Close when the View is removed for good: a
+// View out of a window takes no output, so its program would block.
 type View struct {
 	widget.Base
 	// OnTitle is called when the program sets the window title (at
 	// most 256 bytes are passed).
 	OnTitle func(title string)
-	// OnBell is called when the program rings the bell.
+	// OnBell is called when the program rings the bell, at most once a
+	// frame.
 	OnBell func()
 	// OnNotify is called when the program asks for a desktop
-	// notification (OSC 9, 99, 777). Its text is untrusted.
+	// notification (OSC 9, 99, 777). Its text is untrusted, and a
+	// program can ask many times a second: rate-limit what is shown.
 	OnNotify func(n vt.Notification)
 	// OnResize is called after the grid changes size. A pty from
 	// Start is resized by the View itself.
@@ -79,7 +85,9 @@ type View struct {
 	OnExit func(err error)
 	// OnClipboard is called when the program asks to set the clipboard
 	// or the primary selection (OSC 52). Return true to allow it. Nil
-	// refuses. A program can never read the clipboard.
+	// refuses. It must decide at once (it runs while output is parsed),
+	// so it cannot ask the user and wait; to ask, return false and offer
+	// the text another way. A program can never read the clipboard.
 	OnClipboard func(text string) bool
 
 	c *core

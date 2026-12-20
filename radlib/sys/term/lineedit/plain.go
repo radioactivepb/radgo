@@ -77,10 +77,8 @@ func readLimited(r *bufio.Reader, max int) (string, error) {
 			continue
 		}
 		if tooLong {
-			if err == nil || len(frag) > 0 {
-				return "", ErrTooLarge
-			}
-			return "", err
+			// The next call reports the end of input or the error.
+			return "", ErrTooLarge
 		}
 		if err != nil && len(line) == 0 {
 			return "", err

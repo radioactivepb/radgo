@@ -69,13 +69,13 @@ type Editor struct {
 	region  *live.Region
 	buf     buffer
 	model   ansi.Model
-	queried bool
 	closed  bool
 	reader  *ttyin.Reader
 	readMu  sync.Mutex // one ReadLine at a time
 	stop    context.CancelFunc
 
-	edit editState
+	edit  editState
+	carry carry
 
 	// plain mode
 	lines chan plainLine

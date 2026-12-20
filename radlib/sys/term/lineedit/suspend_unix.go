@@ -15,14 +15,22 @@ import (
 // Called with e.mu held.
 func (e *Editor) suspend() {
 	e.region.Done()
-	io.WriteString(e.out, "\x1b[?2004l")
+	mode := "\x1b[?2004l"
+	if e.carry.turnOn {
+		mode += "\x1b[?2027l"
+	}
+	io.WriteString(e.out, mode)
 	term.Restore(e.in, e.edit.saved)
 	syscall.Kill(0, syscall.SIGTSTP)
 	// Continued.
 	if st, err := term.MakeRaw(e.in); err == nil {
 		e.edit.saved = st
 	}
-	io.WriteString(e.out, "\x1b[?2004h")
+	mode = "\x1b[?2004h"
+	if e.carry.turnOn {
+		mode += "\x1b[?2027h"
+	}
+	io.WriteString(e.out, mode)
 	cols := e.region.Cols()
 	if ws, err := term.Size(e.out); err == nil && ws.Col > 0 {
 		cols = int(ws.Col)

@@ -3,6 +3,7 @@
 package lineedit
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -79,6 +80,15 @@ func (s *session) typeWait(in, want string) {
 	s.tm.WaitText(wait, want)
 }
 
+// waitCursor waits until the cursor is at x, y (y < 0: any row).
+func (s *session) waitCursor(x, y int) {
+	s.t.Helper()
+	s.tm.WaitFor(wait, fmt.Sprintf("cursor at %d,%d", x, y), func([]string) bool {
+		cx, cy := s.tm.Cursor()
+		return cx == x && (y < 0 || cy == y)
+	})
+}
+
 func (s *session) line(y int) string { return s.tm.Lines()[y] }
 
 func TestBasic(t *testing.T) {
@@ -90,9 +100,7 @@ func TestBasic(t *testing.T) {
 	if r := s.result(ch); r.err != nil || r.line != "hello" {
 		t.Fatalf("got %q, %v", r.line, r.err)
 	}
-	if x, y := s.tm.Cursor(); x != 0 || y != 1 {
-		t.Errorf("cursor after Enter at %d,%d", x, y)
-	}
+	s.waitCursor(0, 1)
 }
 
 func TestEditingKeys(t *testing.T) {
@@ -138,24 +146,37 @@ func TestEditingKeys(t *testing.T) {
 }
 
 func TestGraphemes(t *testing.T) {
-	for _, drop := range []bool{false, true} {
+	// off: the terminal supports 2027 but has it off, so the editor
+	// turns it on while reading.
+	for _, c := range []struct{ drop, off bool }{{false, false}, {true, false}, {false, true}} {
+		drop := c.drop
 		s := newSession(t, 40, 6, nil, drop)
+		if c.off {
+			s.tm.TTY.WriteString("\x1b[?2027l")
+		}
 		ch := s.read(context.Background())
 		s.tm.WaitText(wait, ">")
 		family := "\U0001F468\u200D\U0001F469\u200D\U0001F467"
 		s.tm.Type("a" + family + "b")
 		s.tm.WaitText(wait, "b")
-		x0, _ := s.tm.Cursor()
 		want := 2 + 1 + 2 + 1 // prompt, a, family as one cluster, b
 		if drop {
 			want = 2 + 1 + 6 + 1 // without mode 2027: per code point
 		}
-		if x0 != want {
-			t.Errorf("drop=%v: cursor at %d, want %d", drop, x0, want)
-		}
+		s.waitCursor(want, -1)
 		s.tm.Type("\x1b[D\x1b[D\x7f\r")
 		if r := s.result(ch); r.line != family+"b" {
 			t.Errorf("drop=%v: Left steps by cluster: got %q", drop, r.line)
+		}
+		// The second ReadLine uses the same model (and turns 2027 on again).
+		ch = s.read(context.Background())
+		s.tm.Type(family + "c")
+		s.tm.WaitText(wait, "c")
+		s.waitCursor(want-1, -1)
+		s.tm.Type("\r")
+		s.result(ch)
+		if n := strings.Count(string(s.tm.Raw()), "\x1b[?2027h"); c.off && n != 2 {
+			t.Errorf("mode 2027 turned on %d times, want 2", n)
 		}
 	}
 }
@@ -222,6 +243,39 @@ func TestNeedMore(t *testing.T) {
 	s.tm.Type("\r")
 	if r := s.result(ch); r.line != "a\\\nb" {
 		t.Errorf("got %q", r.line)
+	}
+}
+
+func TestTypeAhead(t *testing.T) {
+	s := newSession(t, 30, 6, nil, false)
+	ch := s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	s.tm.Type("ls\rpwd\r\x1b[")
+	if r := s.result(ch); r.line != "ls" {
+		t.Fatalf("first: %q, %v", r.line, r.err)
+	}
+	ch = s.read(context.Background())
+	if r := s.result(ch); r.line != "pwd" {
+		t.Fatalf("second: %q, %v", r.line, r.err)
+	}
+	// The partial sequence held by the decoder ends as Left.
+	ch = s.read(context.Background())
+	s.tm.Type("Dx")
+	s.tm.WaitText(wait, "> x")
+	s.tm.Type("\x1b[Dy\r")
+	if r := s.result(ch); r.line != "yx" {
+		t.Errorf("third: %q, %v", r.line, r.err)
+	}
+}
+
+func TestReadLimitedBoundary(t *testing.T) {
+	// The input ends exactly at a buffer-full boundary, with no line break.
+	r := bufio.NewReaderSize(strings.NewReader(strings.Repeat("a", 32)), 16)
+	if _, err := readLimited(r, 10); err != ErrTooLarge {
+		t.Errorf("got %v, want ErrTooLarge", err)
+	}
+	if _, err := readLimited(r, 10); err != io.EOF {
+		t.Errorf("then %v, want io.EOF", err)
 	}
 }
 

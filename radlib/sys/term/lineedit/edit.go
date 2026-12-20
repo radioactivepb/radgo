@@ -18,12 +18,20 @@ import (
 
 // editState is what one ReadLine remembers besides the text.
 type editState struct {
-	undo     []buffer
-	typing   bool   // the last change was typed text (undo groups it)
-	kill     string // Ctrl+Y inserts it
-	saved    *term.State
-	turnOn   bool   // the editor turned mode 2027 on
-	leftover []byte // input read but not used when the last ReadLine ended
+	undo   []buffer
+	typing bool   // the last change was typed text (undo groups it)
+	kill   string // Ctrl+Y inserts it
+	saved  *term.State
+}
+
+// carry is what one ReadLine leaves for the next: input typed ahead and
+// the terminal's width model. Only ReadLine uses it, under readMu.
+type carry struct {
+	queried  bool         // the width model query was done
+	turnOn   bool         // the editor turns mode 2027 on while reading
+	leftover []byte       // input read but not yet decoded
+	dec      keys.Decoder // holds a partial sequence
+	queue    []keys.Input // keys decoded but not yet used
 }
 
 const maxUndo = 100
@@ -41,7 +49,6 @@ func (e *Editor) readEdit(ctx context.Context) (string, error) {
 		return e.readPlain(ctx)
 	}
 	term.EnableVT(e.out)
-	leftover := e.edit.leftover
 	e.edit = editState{saved: saved}
 	defer func() { term.Restore(e.in, e.edit.saved) }()
 
@@ -49,17 +56,25 @@ func (e *Editor) readEdit(ctx context.Context) (string, error) {
 	if ws, err := term.Size(e.out); err == nil && ws.Col > 0 {
 		cols = int(ws.Col)
 	}
-	var dec keys.Decoder
-	var queue []keys.Input
+	// Keys typed ahead of this ReadLine come first.
+	dec := &e.carry.dec
+	queue := e.carry.queue
+	e.carry.queue = nil
 	emit := func(in keys.Input) { queue = append(queue, in) }
-	dec.Feed(leftover, emit)
+	dec.Feed(e.carry.leftover, emit)
+	e.carry.leftover = nil
+	defer func() { e.carry.queue = queue }()
 
-	e.mu.Lock()
-	if !e.queried {
-		e.queryModel(ctx, &dec, emit)
+	if !e.carry.queried {
+		// Not under e.mu: the wait must not hold up Writer or Close.
+		model := e.queryModel(ctx, dec, emit)
+		e.mu.Lock()
+		e.model = model
+		e.mu.Unlock()
 	}
+	e.mu.Lock()
 	mode := "\x1b[?2004h"
-	if e.edit.turnOn {
+	if e.carry.turnOn {
 		mode += "\x1b[?2027h"
 	}
 	io.WriteString(e.out, mode)
@@ -92,11 +107,11 @@ func (e *Editor) readEdit(ctx context.Context) (string, error) {
 	}()
 	defer func() {
 		rcancel()
-		e.edit.leftover = <-readDone
+		e.carry.leftover = <-readDone
 		e.mu.Lock()
 		e.reading = false
 		mode := "\x1b[?2004l"
-		if e.edit.turnOn {
+		if e.carry.turnOn {
 			mode += "\x1b[?2027l"
 		}
 		io.WriteString(e.out, mode)
@@ -180,12 +195,14 @@ func (e *Editor) endWith(ctx context.Context, err error) (string, error) {
 }
 
 // queryModel asks the terminal whether it clusters graphemes (mode
-// 2027) and waits for the DA1 answer every terminal gives. Called with
-// e.mu held, in raw mode. Input that is not an answer goes to emit.
-func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(keys.Input)) {
-	e.queried = true
-	e.model = ansi.Runes
+// 2027) and waits for the DA1 answer every terminal gives. Called in raw
+// mode, without e.mu. Input that is not an answer goes to emit. It
+// returns the width model to use.
+func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(keys.Input)) ansi.Model {
+	e.carry.queried = true
+	e.mu.Lock()
 	io.WriteString(e.out, "\x1b[?2027$p\x1b[c")
+	e.mu.Unlock()
 	deadline := time.Now().Add(queryWait)
 	gotDA := false
 	state := 0
@@ -210,11 +227,12 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	}
 	switch state {
 	case 1, 3:
-		e.model = ansi.Clusters
+		return ansi.Clusters
 	case 2:
-		e.model = ansi.Clusters
-		e.edit.turnOn = true
+		e.carry.turnOn = true
+		return ansi.Clusters
 	}
+	return ansi.Runes
 }
 
 // render draws the prompt and text. Called with e.mu held.

@@ -370,7 +370,7 @@ ThemeChanged follows the theme's colours and fonts.
 func (o *Output) Write(p []byte) (int, error)
 ```
 
-Write feeds p to the screen: at once, or after the output from writers the screen has taken but not yet shown, so it keeps its place after that. It is for the UI goroutine; from another goroutine use Writer. It never fails.
+Write feeds p to the screen: at once when it is short, otherwise over the next frames within the same per\-frame budget as writers, and always after output from writers the screen has taken but not yet shown, so it keeps its place. It is for the UI goroutine; from another goroutine use Writer. It never fails.
 
 <a name="Output.WriteString"></a>
 ### func (\*Output) WriteString
@@ -418,7 +418,9 @@ Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V co
 
 Keys are encoded through package vt/keys from the logical key: a layout whose letters are not Latin may send nothing for Ctrl\+letter on macOS and Windows. Kitty's "report alternate keys" is not sent.
 
-Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine.
+Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
+
+Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block.
 
 ```go
 type View struct {
@@ -426,10 +428,12 @@ type View struct {
     // OnTitle is called when the program sets the window title (at
     // most 256 bytes are passed).
     OnTitle func(title string)
-    // OnBell is called when the program rings the bell.
+    // OnBell is called when the program rings the bell, at most once a
+    // frame.
     OnBell func()
     // OnNotify is called when the program asks for a desktop
-    // notification (OSC 9, 99, 777). Its text is untrusted.
+    // notification (OSC 9, 99, 777). Its text is untrusted, and a
+    // program can ask many times a second: rate-limit what is shown.
     OnNotify func(n vt.Notification)
     // OnResize is called after the grid changes size. A pty from
     // Start is resized by the View itself.
@@ -444,7 +448,9 @@ type View struct {
     OnExit func(err error)
     // OnClipboard is called when the program asks to set the clipboard
     // or the primary selection (OSC 52). Return true to allow it. Nil
-    // refuses. A program can never read the clipboard.
+    // refuses. It must decide at once (it runs while output is parsed),
+    // so it cannot ask the user and wait; to ask, return false and offer
+    // the text another way. A program can never read the clipboard.
     OnClipboard func(text string) bool
     // contains filtered or unexported fields
 }

@@ -50,9 +50,22 @@ func checkUnitConfig(c *Config) error {
 		}
 	}
 	name := listenName(c)
+	anyHost6, anyHostBoth := false, false
 	for i, l := range c.Listen {
+		f := "Listen[" + strconv.Itoa(i) + "]"
 		if l.Name != "" && l.Name != name {
-			return cfgErr("Listen["+strconv.Itoa(i)+"].Name", "all Listen entries must have the same Name")
+			return cfgErr(f+".Name", "all Listen entries must have the same Name")
+		}
+		if strings.HasPrefix(l.Address, ":") {
+			switch l.Network {
+			case "tcp6", "udp6":
+				anyHost6 = true
+			case "tcp", "udp":
+				anyHostBoth = true
+			}
+		}
+		if anyHost6 && anyHostBoth {
+			return cfgErr(f+".Network", "an IPv6-only bare port and a both-families bare port cannot share a socket unit")
 		}
 	}
 	return nil
@@ -122,17 +135,24 @@ func socketUnit(c *Config) string {
 	}
 	line("Description", unitText(desc+" (sockets)"))
 	b.WriteString("\n[Socket]\n")
+	v6only := false
 	for _, l := range c.Listen {
 		addr := l.Address
-		if strings.HasPrefix(addr, ":") { // no host: the family says it
+		if strings.HasPrefix(addr, ":") { // no host: the network says the family
 			switch l.Network {
 			case "tcp4", "udp4":
 				addr = "0.0.0.0" + addr
 			case "tcp6", "udp6":
 				addr = "[::]" + addr
+				v6only = true
+			default:
+				addr = addr[1:] // a bare port: all addresses, both families
 			}
 		}
 		line(listenNetworks[l.Network], addr)
+	}
+	if v6only {
+		line("BindIPv6Only", "ipv6-only")
 	}
 	line("FileDescriptorName", listenName(c))
 	line("Service", c.Name+".service")

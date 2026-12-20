@@ -60,6 +60,8 @@ func TestServiceUnitGolden(t *testing.T) {
 	}
 	golden(t, "full.service", serviceUnit(&f))
 	golden(t, "full.socket", socketUnit(&f))
+	both := Config{Name: "b", Exec: []string{"/b"}, Listen: []Listen{{Network: "tcp", Address: ":8080"}, {Network: "udp", Address: "[::1]:53"}}}
+	golden(t, "both.socket", socketUnit(&both))
 }
 
 func TestUnitMarker(t *testing.T) {
@@ -85,6 +87,10 @@ func TestCheckUnitConfig(t *testing.T) {
 	c = Config{Name: "x", Exec: []string{"/x"}, Listen: []Listen{{Name: "a"}, {Name: "b"}}}
 	if err := checkUnitConfig(&c); err == nil {
 		t.Error("two Listen names accepted")
+	}
+	c = Config{Name: "x", Exec: []string{"/x"}, Listen: []Listen{{Network: "tcp6", Address: ":1"}, {Network: "udp", Address: ":2"}}}
+	if err := checkUnitConfig(&c); err == nil {
+		t.Error("IPv6-only and dual-stack bare ports in one unit accepted")
 	}
 }
 

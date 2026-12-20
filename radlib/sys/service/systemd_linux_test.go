@@ -34,6 +34,8 @@ type fakeUnit struct {
 	code    int32
 	status  int32
 	present bool
+	frag    string // FragmentPath
+	vendor  string // a unit file elsewhere, as in /usr/lib/systemd
 }
 
 func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
@@ -131,6 +133,7 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 					return "not-found"
 				}),
 				"ActiveState":   prop("s", func(u *fakeUnit) any { return u.active }),
+				"FragmentPath":  prop("s", func(u *fakeUnit) any { return u.frag }),
 				"UnitFileState": prop("s", func(u *fakeUnit) any { return u.file }),
 			}})
 			f.c.Export(p, sdService, &dbus.Interface{Props: map[string]dbus.Prop{
@@ -155,10 +158,16 @@ func (f *fakeSystemd) unit(name string) *fakeUnit {
 		u = &fakeUnit{active: "inactive", file: "disabled"}
 		f.units[name] = u
 	}
-	_, err1 := os.Stat(filepath.Join(systemUnitDir, name))
 	d, _ := userUnitDirEnv()
-	_, err2 := os.Stat(filepath.Join(d, name))
-	u.present = err1 == nil || err2 == nil
+	u.present, u.frag = false, u.vendor
+	for _, p := range []string{filepath.Join(systemUnitDir, name), filepath.Join(d, name)} {
+		if _, err := os.Stat(p); err == nil {
+			u.present, u.frag = true, p
+		}
+	}
+	if u.vendor != "" {
+		u.present = true
+	}
 	return u
 }
 
@@ -294,7 +303,17 @@ func TestSystemdSocket(t *testing.T) {
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
+	if err := Start(ctx, User, "sock"); err != nil {
+		t.Fatal(err)
+	}
 	f.takeCalls()
+	// With the service running, the socket is started, not restarted.
+	if err := Install(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); !strings.HasSuffix(got, "StartUnit sock.socket") {
+		t.Errorf("reinstall while running: %s", got)
+	}
 	if err := Uninstall(ctx, User, "sock"); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +323,7 @@ func TestSystemdSocket(t *testing.T) {
 }
 
 func TestSystemdForeignUnit(t *testing.T) {
-	systemdTest(t, testutil.SessionBusEnv)
+	f := systemdTest(t, testutil.SessionBusEnv)
 	ctx := context.Background()
 	dir, _ := userUnitDirEnv()
 	os.MkdirAll(dir, 0o755)
@@ -323,6 +342,23 @@ func TestSystemdForeignUnit(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "[Service]\nExecStart=/bin/true\n" {
 		t.Error("foreign unit changed")
+	}
+	// A link to a file with the marker is not ours either.
+	own := filepath.Join(t.TempDir(), "linked.service")
+	os.WriteFile(own, []byte(unitMarker+"\n"), 0o644)
+	os.Symlink(own, filepath.Join(dir, "linked.service"))
+	if err := Install(ctx, Config{Name: "linked", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrExists) {
+		t.Fatalf("Install over a linked unit = %v", err)
+	}
+	// A vendor unit of the same name would be shadowed.
+	f.mu.Lock()
+	f.unit("vendor.service").vendor = "/usr/lib/systemd/user/vendor.service"
+	f.mu.Unlock()
+	if err := Install(ctx, Config{Name: "vendor", Exec: []string{"/usr/bin/true"}}); !errors.Is(err, ErrExists) {
+		t.Fatalf("Install over a vendor unit = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "vendor.service")); err == nil {
+		t.Error("unit written over a vendor unit")
 	}
 }
 

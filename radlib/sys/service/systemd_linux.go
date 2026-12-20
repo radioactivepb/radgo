@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
@@ -58,12 +59,30 @@ func unitDir(scope Scope) (string, error) {
 	if scope == System {
 		return systemUnitDir, nil
 	}
-	return userUnitDirEnv()
+	d, err := userUnitDirEnv()
+	if err != nil {
+		return "", err
+	}
+	if os.Geteuid() == 0 {
+		// Root writing into another user's folder (sudo -E) could be led
+		// through links that user plants; root's own user units only.
+		for p := d; p != "/" && p != "."; p = filepath.Dir(p) {
+			if fi, err := os.Lstat(p); err == nil {
+				if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid != 0 {
+					return "", fmt.Errorf("%w (User scope as root in a folder owned by user %d)", ErrUnsupported, st.Uid)
+				}
+			}
+		}
+	}
+	return d, nil
 }
 
 // readOwnUnit reads a unit file: present says it exists, own that it
 // carries the marker.
 func readOwnUnit(path string) (present, own bool, err error) {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		return true, false, nil // a link (systemctl link, a mask): not ours
+	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, lerr := os.Lstat(path); lerr == nil {
@@ -117,6 +136,17 @@ func install(ctx context.Context, c *Config) error {
 		return err
 	}
 	defer m.close()
+	// A unit of the same name elsewhere (a vendor unit in /usr/lib, a
+	// runtime unit in /run) would be shadowed by ours: leave it alone.
+	for unit, own := range map[string]string{c.Name + ".service": svcPath, c.Name + ".socket": sockPath} {
+		props, err := m.unitProps(ctx, unit, sdUnit)
+		if err != nil {
+			return err
+		}
+		if frag, _ := props["FragmentPath"].(string); frag != "" && frag != own {
+			return fmt.Errorf("%w: %s", ErrExists, frag)
+		}
+	}
 
 	if c.Scope == User {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -164,8 +194,19 @@ func install(ctx context.Context, c *Config) error {
 	}
 	if len(c.Listen) > 0 {
 		// The socket listens from now on; the service starts on the
-		// first connection (or now, with Start).
-		if err := m.runJob(ctx, "RestartUnit", sock); err != nil {
+		// first connection (or now, with Start). A restart picks up new
+		// addresses, but systemd refuses to restart a socket whose
+		// service runs: then the socket keeps its old addresses until
+		// the service stops.
+		method := "RestartUnit"
+		props, err := m.unitProps(ctx, svc, sdUnit)
+		if err != nil {
+			return err
+		}
+		if s, _ := props["ActiveState"].(string); s != "inactive" && s != "failed" && s != "" {
+			method = "StartUnit"
+		}
+		if err := m.runJob(ctx, method, sock); err != nil {
 			return err
 		}
 	}

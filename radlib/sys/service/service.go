@@ -91,7 +91,8 @@ type Config struct {
 	Description string
 	// Exec is the program and its first arguments. Empty means this
 	// executable (the AppImage inside an AppImage). Exec[0] must be an
-	// absolute path.
+	// absolute path, and should be the program itself: the System scope
+	// check looks at Exec[0] only, not at a script an interpreter runs.
 	Exec []string
 	// Args are appended to Exec.
 	Args []string
@@ -165,7 +166,8 @@ type Listen struct {
 	// Empty means Config.Name. Same characters as Config.Name.
 	Name string
 	// Network is "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6", "unix" or
-	// "unixgram".
+	// "unixgram". With no host, "tcp" and "udp" listen on both address
+	// families, the 4 and 6 forms on one only.
 	Network string
 	// Address is "127.0.0.1:8080", ":8080" or "[::1]:8080" for the IP
 	// networks, and an absolute socket path or "@name" (abstract) for the

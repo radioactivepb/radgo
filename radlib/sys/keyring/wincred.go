@@ -74,7 +74,10 @@ func matchCred(target, user, service, account string, hasService, hasAccount boo
 	if !ok {
 		return "", false
 	}
-	if (hasService && svc != service) || (hasAccount && user != account) {
+	// The Credential Manager compares target names without regard to
+	// case, so a search does too: "MyApp:Ada" and "myapp:ada" are one
+	// credential, and the one Set wrote last is the one found.
+	if (hasService && !strings.EqualFold(svc, service)) || (hasAccount && !strings.EqualFold(user, account)) {
 		return "", false
 	}
 	return svc, true

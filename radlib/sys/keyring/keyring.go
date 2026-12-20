@@ -69,7 +69,9 @@
 // joins service and username with ":", service "a" with username "b:c"
 // and service "a:b" with username "c" share one credential; the stored
 // user name tells them apart when reading, but setting one replaces the
-// other.
+// other. The Credential Manager compares target names without regard to
+// case, so "service" and "username" match that way too on Windows:
+// setting ("MyApp", "Ada") replaces ("myapp", "ada").
 //
 // Elsewhere, Open returns ErrUnavailable where there is no Secret
 // Service.

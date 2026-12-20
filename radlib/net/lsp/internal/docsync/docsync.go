@@ -6,6 +6,7 @@ package docsync
 
 import (
 	"sync"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 )
@@ -102,13 +103,16 @@ func (d *Doc) Edit(cs []buffer.Change, after buffer.Snapshot) {
 		out = exact(cs, before.after, after)
 	}
 	if out == nil && !d.opt.Full && before.loneCR == 0 && nb.loneCR == 0 {
-		if !splitsCRLF(before.after, lo, hiB) {
+		bs, as := before.after, after
+		if !splitsCRLF(bs, lo, hiB) &&
+			!straddles(bs.Slice(max(0, lo-3), lo), bs.Slice(lo, hiB), as.Slice(lo, hiA), bs.Slice(hiB, min(bs.Len(), hiB+3))) {
 			t := NewText(before.after, false)
 			r := t.Range(lo, hiB)
 			out = []Change{{Range: &r, Text: string(after.Slice(lo, hiA))}}
 		}
 	}
-	if out == nil {
+	full := out == nil
+	if full {
 		out = []Change{{Text: after.String()}}
 	}
 	d.history = append(d.history, before)
@@ -120,8 +124,9 @@ func (d *Doc) Edit(cs []buffer.Change, after buffer.Snapshot) {
 	d.text = nil
 	d.pend = append(d.pend, pending{nb.version, out})
 	d.npend += len(out)
-	if d.npend > d.opt.MaxPending {
-		// The server is not keeping up: send the whole text once.
+	if full || d.npend > d.opt.MaxPending {
+		// The whole text replaces what waits: memory stays bounded when
+		// the server does not keep up.
 		d.pend = []pending{{nb.version, []Change{{Text: after.String()}}}}
 		d.npend = 1
 	}
@@ -274,6 +279,10 @@ func exact(cs []buffer.Change, before, after buffer.Snapshot) []Change {
 			c.Removed > 0 && before.ByteAt(bo+c.Removed-1) == '\r' && bo+c.Removed < before.Len() && before.ByteAt(bo+c.Removed) == '\n' {
 			return nil // splits a CRLF pair
 		}
+		if straddles(after.Slice(max(0, c.Off-3), c.Off), before.Slice(bo, bo+c.Removed),
+			after.Slice(c.Off, c.Off+c.Inserted), before.Slice(bo+c.Removed, min(before.Len(), bo+c.Removed+3))) {
+			return nil
+		}
 		start := t.Pos(c.Off)
 		end := start
 		if c.Removed > 0 {
@@ -297,4 +306,39 @@ func splitsCRLF(s buffer.Snapshot, start, end int) bool {
 		return off > 0 && off < s.Len() && s.ByteAt(off-1) == '\r' && s.ByteAt(off) == '\n'
 	}
 	return in(start) || in(end)
+}
+
+// straddles reports whether replacing old with new between left and
+// right puts a change's edge inside a valid multi-byte character, before
+// or after: the server, which gets the text as JSON (each invalid byte
+// as U+FFFD), would then split the text differently from the buffer.
+func straddles(left, old, new, right []byte) bool {
+	for _, mid := range [][]byte{old, new} {
+		head := mid[:min(len(mid), 3)]
+		tail := mid[max(0, len(mid)-3):]
+		w := append(append([]byte(nil), left...), head...)
+		if len(mid) <= 3 {
+			w = append(w, right...)
+		}
+		if inRune(w, len(left)) {
+			return true
+		}
+		w = append(append(append([]byte(nil), left[max(0, len(left)-(3-min(3, len(mid)))):]...), tail...), right...)
+		if inRune(w, len(w)-len(right)) {
+			return true
+		}
+	}
+	return false
+}
+
+// inRune reports whether offset k of b falls inside a valid multi-byte
+// UTF-8 character.
+func inRune(b []byte, k int) bool {
+	for j := max(0, k-3); j < k; j++ {
+		r, n := utf8.DecodeRune(b[j:])
+		if (r != utf8.RuneError || n > 1) && j+n > k {
+			return true
+		}
+	}
+	return false
 }

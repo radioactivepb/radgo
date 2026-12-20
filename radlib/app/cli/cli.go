@@ -176,6 +176,9 @@ func fill(o *Options, root *Command) *opts {
 	if r.name == "" && root != nil {
 		r.name = root.Name
 	}
+	// os.Args[0] is the caller's to choose: it must not drive the
+	// terminal from help and error messages.
+	r.name = escapeControls(r.name)
 	return &r
 }
 
@@ -227,6 +230,11 @@ func run(ctx context.Context, root *Command, args []string, opt *Options) int {
 		return 130
 	}
 	o := fill(opt, root)
-	fmt.Fprintf(o.Stderr, "%s: %s\n", o.name, escapeControls(err.Error()))
+	// Escaped line by line: a multi-line error keeps its lines.
+	lines := strings.Split(err.Error(), "\n")
+	for i := range lines {
+		lines[i] = escapeControls(lines[i])
+	}
+	fmt.Fprintf(o.Stderr, "%s: %s\n", o.name, strings.Join(lines, "\n"))
 	return 1
 }

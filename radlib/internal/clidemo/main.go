@@ -229,7 +229,13 @@ func repl(ctx context.Context, timeout, logEvery time.Duration, plain bool) erro
 			continue
 		}
 		if err := cli.Run(ctx, root(), args, opt); err != nil && !errors.As(err, new(*cli.UsageError)) {
-			fmt.Fprintln(ed.Writer(), "clidemo:", err)
+			// The error may quote an argument: no controls to the terminal.
+			fmt.Fprintln(ed.Writer(), "clidemo:", strings.Map(func(r rune) rune {
+				if r < 0x20 && r != '\n' || r == 0x7f || r >= 0x80 && r < 0xa0 {
+					return '?'
+				}
+				return r
+			}, err.Error()))
 		}
 	}
 }

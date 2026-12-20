@@ -361,3 +361,16 @@ func TestUsageErrorEscaped(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestRunErrorEscaped(t *testing.T) {
+	var errb bytes.Buffer
+	root := &Command{Name: "p", Exec: func(context.Context, []string) error {
+		return errors.New("open \x1b[2J: no\nsecond line")
+	}}
+	if code := run(context.Background(), root, nil, &Options{Name: "p\x1b]0;x\x07", Stderr: &errb}); code != 1 {
+		t.Fatalf("code %d", code)
+	}
+	if got := errb.String(); got != "p\\x1b]0;x\\a: open \\x1b[2J: no\nsecond line\n" {
+		t.Errorf("got %q", got)
+	}
+}

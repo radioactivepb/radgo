@@ -126,7 +126,7 @@ func (e *RichEditor) pasteText(s string) {
 
 func (e *RichEditor) pasteHTML(data []byte) bool {
 	md, err := markdown.FromHTML(data, &markdown.FromHTMLOptions{Syntax: e.doc.opt})
-	if err != nil {
+	if err != nil || strings.TrimSpace(string(md)) == "" {
 		return false
 	}
 	e.pasteMarkdown(string(md))
@@ -143,8 +143,48 @@ func (e *RichEditor) pasteImage(mime string, data []byte) {
 }
 
 func (e *RichEditor) pasteMarkdown(md string) {
-	s, d, _ := richFromMarkdown(md, e.doc.opt)
+	s, d, _ := richFromMarkdown(safeMarkdown(md, e.doc.opt), e.doc.opt)
 	e.insertDoc(s, d)
+}
+
+// safeMarkdown returns pasted Markdown without raw HTML, and with links
+// and pictures to unsafe addresses (see safeHref) turned into their
+// text, so nothing pasted keeps them, kept source included.
+func safeMarkdown(md string, opt *markdown.Options) string {
+	doc := markdown.Parse([]byte(cleanInput(md)), opt)
+	var walk func(n *markdown.Node)
+	walk = func(n *markdown.Node) {
+		for c := n.FirstChild; c != nil; {
+			next := c.Next
+			switch c.Kind {
+			case markdown.HTMLBlock, markdown.HTMLInline:
+				c.Unlink()
+			case markdown.Link, markdown.Image:
+				if !safeHref(c.Destination) && !(c.Kind == markdown.Link && c.Destination == "") {
+					walk(c)
+					for k := c.FirstChild; k != nil; {
+						kn := k.Next
+						k.Unlink()
+						c.InsertBefore(k)
+						k = kn
+					}
+					c.Unlink()
+				} else {
+					walk(c)
+				}
+			default:
+				walk(c)
+			}
+			c = next
+		}
+	}
+	walk(doc)
+	pruneAll(doc)
+	var b bytes.Buffer
+	if err := markdown.RenderMarkdown(&b, doc, opt); err != nil {
+		return ""
+	}
+	return b.String()
 }
 
 // userEdit replaces text[a:b] with s as the user, so read-only and the
@@ -157,19 +197,18 @@ func (e *RichEditor) userEdit(a, b int, s string, ins *richRun, post func(t stri
 }
 
 // insertDoc pastes text s with model d over the selection: its formats,
-// links and pictures, and the formats of its paragraphs after the
-// first (and of the first too when it replaces a whole paragraph).
-// Links to unsafe addresses lose the link. Kept source stays source.
+// links and pictures, and its paragraphs' formats. A pasted block that
+// is not a plain paragraph (a heading, list item, quote, code or kept
+// source) at the start or end of the paste stands on its own: the
+// paragraph pasted into is split around it. Otherwise the text before
+// the paste keeps its paragraph's format, and so does the text after
+// it. Links and pictures to unsafe addresses were dropped by
+// safeMarkdown; kept source stays source.
 func (e *RichEditor) insertDoc(s string, d *richDoc) {
 	a, b := e.Selection()
 	if e.inCode(a) {
 		e.pasteText(d.plainText(s, 0, len(s)))
 		return
-	}
-	for i := range d.runs {
-		if l, ok := d.runs[i].link.(string); ok && !safeHref(l) {
-			d.runs[i].link, d.runs[i].title = nil, ""
-		}
 	}
 	d.normalize(s)
 	ids := map[int]int{}
@@ -187,25 +226,58 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 		f.src = id // no entry in srcs: written by parsing its text
 	}
 	t := e.Text()
-	pa, pb := e.bounds(richParaOf(t, a))
-	whole := a == pa && b >= pb
+	ka, kb := richParaOf(t, a), richParaOf(t, b)
+	pa, pae := e.bounds(ka)
+	_, pb := e.bounds(kb)
+	tail := e.doc.paras[kb]
+	paras := d.paras
+	runs := d.runs
+	if a > pa && !plainPara(paras[0]) {
+		s = "\n" + s
+		paras = append([]ParagraphFormat{e.doc.paras[ka]}, paras...)
+		runs = nil
+		for _, r := range d.runs {
+			r.start++
+			r.end++
+			runs = append(runs, r)
+		}
+	}
+	if b < pb && !plainPara(paras[len(paras)-1]) {
+		s += "\n"
+		paras = append(paras, tail)
+	}
+	n := len(paras)
+	// The first paragraph's own format goes when the paste starts it
+	// and it was empty or wholly replaced, or the paste brings one.
+	first := a == pa && (b >= pae && pae > pa || !plainPara(paras[0]))
 	e.userEdit(a, b, s, &richRun{}, func(t string, at int, ins string) {
 		if ins != s {
 			return // cut at the max length: the text goes in plain
 		}
-		for _, r := range d.runs {
+		for _, r := range runs {
 			r.start += at
 			r.end += at
 			e.doc.addRun(r)
 		}
 		p0 := richParaOf(t, at)
-		for k, f := range d.paras {
-			if (k > 0 || whole) && p0+k < len(e.doc.paras) {
-				e.doc.paras[p0+k] = f
+		for k, f := range paras {
+			switch {
+			case p0+k >= len(e.doc.paras):
+				continue
+			case k == 0 && !first && n > 0:
+				continue
+			case k == n-1 && k > 0 && b < pb && plainPara(f):
+				f = tail // the text after the paste keeps its format
 			}
+			e.doc.paras[p0+k] = f
 		}
 		e.doc.normalize(t)
 	})
+}
+
+// plainPara reports a paragraph with no block format.
+func plainPara(f ParagraphFormat) bool {
+	return f.Kind == BlockParagraph && !f.Quote && !f.Source && !f.Continue
 }
 
 // acceptDrop takes Markdown, HTML, pictures (with OnPasteImage) and
@@ -248,6 +320,7 @@ func (e *RichEditor) drop(mime string, data []byte, i int) {
 // ShowLinkEditor opens a popover with Text and Address fields for the
 // link at the caret, or for the selection, as Primary+K does. Apply
 // sets the link (and the text, when changed); Remove Link takes it off.
+// Both do nothing when the text changed while the popover was open.
 func (e *RichEditor) ShowLinkEditor() {
 	if e.ReadOnly() || e.Root() == nil {
 		return
@@ -277,14 +350,20 @@ func (e *RichEditor) ShowLinkEditor() {
 	af := NewTextField(str.LinkAddress)
 	af.SetText(addr)
 	var close func()
+	// The range holds only while the text is the one it was taken from.
+	stale := func() bool { return e.Text() != t }
 	apply := func() {
 		close()
-		e.applyLink(a, b, label, tf.Text(), af.Text(), fixed)
+		if !stale() {
+			e.applyLink(a, b, label, tf.Text(), af.Text(), fixed)
+		}
 	}
 	remove := func() {
 		close()
-		e.Select(a, b)
-		e.SetLink(nil)
+		if !stale() {
+			e.Select(a, b)
+			e.SetLink(nil)
+		}
 	}
 	tf.OnSubmit = func(string) { apply() }
 	af.OnSubmit = func(string) { apply() }
@@ -323,6 +402,21 @@ func (e *RichEditor) applyLink(a, b int, old, label, addr string, fixed bool) {
 	}
 	e.Select(a, b)
 	e.SetLink(target)
+}
+
+// pruneAll drops emphasis and paragraphs left empty anywhere in n.
+func pruneAll(n *markdown.Node) {
+	for c := n.FirstChild; c != nil; {
+		next := c.Next
+		pruneAll(c)
+		switch c.Kind {
+		case markdown.Emph, markdown.Strong, markdown.Strikethrough, markdown.Paragraph:
+			if c.FirstChild == nil {
+				c.Unlink()
+			}
+		}
+		c = next
+	}
 }
 
 // richFromBlocks makes a model from DocView blocks.

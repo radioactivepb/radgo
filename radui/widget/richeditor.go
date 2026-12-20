@@ -78,7 +78,10 @@ type RichEditor struct {
 	Lines, MaxLines int
 	// LoadImage and LoadImageAsync turn a picture's Src into a picture,
 	// as DocView's do. A picture with neither, or one not loaded yet,
-	// shows as an empty box.
+	// shows as an empty box. They are also given the sources of
+	// pictures the user pastes (an http, https or relative address;
+	// others are dropped), as soon as they are shown: a loader should
+	// check what it fetches.
 	LoadImage      func(src any) image.Image
 	LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
 	// OnPasteImage is called when the user pastes or drops a picture
@@ -138,6 +141,9 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 	}
 	a.hooks = &areaHooks{event: e.event, paint: e.paint, accept: e.acceptDrop, drop: e.drop}
 	a.OnChange = func(string) {
+		if a.growing() {
+			a.Relayout() // a format can change the height alone
+		}
 		if !e.loading && e.OnChange != nil {
 			e.OnChange()
 		}
@@ -267,13 +273,13 @@ func (e *RichEditor) changed(a, b int, s string) {
 // the typing format, or that of the text it continues. Typing at the end
 // of a link does not extend the link.
 func (e *RichEditor) insFormat(a, b int) richRun {
-	if e.typing != nil && e.typingAt == a && a == b {
-		return *e.typing
-	}
 	t := e.last
 	p := richParaOf(t, a)
-	if p < len(e.doc.paras) && (e.doc.paras[p].Kind == BlockCode || e.doc.paras[p].Source) {
+	if p < len(e.doc.paras) && banded(e.doc.paras[p]) {
 		return richRun{}
+	}
+	if e.typing != nil && e.typingAt == a && a == b {
+		return *e.typing
 	}
 	at := a
 	if a == b && a > 0 && t[a-1] != '\n' {
@@ -570,7 +576,10 @@ func (e *RichEditor) CanUndo() bool { return e.area.CanUndo() }
 func (e *RichEditor) CanRedo() bool { return e.area.CanRedo() }
 
 // SetReadOnly makes the editor read-only, or editable again.
-func (e *RichEditor) SetReadOnly(ro bool) { e.area.SetReadOnly(ro) }
+func (e *RichEditor) SetReadOnly(ro bool) {
+	e.area.SetReadOnly(ro)
+	e.syncActions()
+}
 
 // ReadOnly reports whether the editor is read-only.
 func (e *RichEditor) ReadOnly() bool { return e.area.ReadOnly() }
@@ -680,9 +689,13 @@ func (e *RichEditor) Format() TextFormat {
 
 // ToggleFormat sets f on the selection, or clears it when all of the
 // selection has it; at a bare caret it changes the typing format. One
-// undo step. Code blocks and kept source take no formats.
+// undo step. Code blocks and kept source take no formats. It does
+// nothing in a read-only editor.
 func (e *RichEditor) ToggleFormat(f TextFormat) {
 	a, b := e.Selection()
+	if e.ReadOnly() || a == b && e.inCode(a) {
+		return
+	}
 	on := e.Format()&f != f
 	if a == b {
 		cur := e.Format()
@@ -754,9 +767,13 @@ func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool) {
 // SetLink links the selection (or, at a bare caret inside a link, the
 // whole link) to target; nil removes the link. Markdown writes a string
 // target as the link's destination and any other target as plain text.
-// Code blocks and kept source take no links. One undo step.
+// Code blocks and kept source take no links. One undo step; nothing in
+// a read-only editor.
 func (e *RichEditor) SetLink(target any) {
 	a, b := e.Selection()
+	if e.ReadOnly() {
+		return
+	}
 	if a == b {
 		_, la, lb, ok := e.LinkAt(a)
 		if !ok {
@@ -799,7 +816,8 @@ func (e *RichEditor) ParagraphFormat() ParagraphFormat {
 
 // SetParagraphFormat sets the format of every paragraph the selection
 // touches. Source is ignored: setting a format turns kept source into
-// plain text. One undo step.
+// plain text. One undo step; nothing in a read-only editor (as for
+// IndentList and OutdentList).
 func (e *RichEditor) SetParagraphFormat(f ParagraphFormat) {
 	e.setParas(func(g *ParagraphFormat) {
 		src, first, qfirst, start := g.src, g.first, g.qfirst, g.start
@@ -812,6 +830,9 @@ func (e *RichEditor) SetParagraphFormat(f ParagraphFormat) {
 // setParas changes the selection's paragraphs with fn, as one undo
 // step, and announces the caret paragraph's new kind.
 func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
+	if e.ReadOnly() {
+		return
+	}
 	a, b := e.Selection()
 	t := e.Text()
 	before := e.doc.state()

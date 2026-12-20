@@ -2,6 +2,8 @@ package window
 
 import (
 	"bytes"
+	"errors"
+	"image"
 	"image/png"
 	"slices"
 	"strings"
@@ -198,11 +200,7 @@ func decodeFormat(f winFmt, mem []byte, ansi func([]byte) string) ([]byte, bool)
 		if !ok {
 			return nil, false
 		}
-		var buf bytes.Buffer
-		if png.Encode(&buf, img) != nil {
-			return nil, false
-		}
-		return buf.Bytes(), true
+		return pngCapped(img, maxDropMem)
 	}
 	switch f.name {
 	case fmtURLW, fmtURLA:
@@ -264,4 +262,34 @@ func writeFormats(mime string, d []byte) []winData {
 		return nil
 	}
 	return []winData{{winFmt{name: mime}, d}}
+}
+
+// pngCapped encodes img as PNG, or reports false when the PNG would be
+// longer than max bytes. A DIB re-encoded as PNG can come out a little
+// longer than the DIB (noisy pixels get stored deflate blocks), so a DIB
+// under maxDropMem may still decode past the bound that every other drop
+// and clipboard type keeps. The encoder stops at the first write past
+// max, so an oversized image costs no more than max bytes.
+func pngCapped(img image.Image, max int) ([]byte, bool) {
+	w := &cappedBuffer{max: max}
+	if png.Encode(w, img) != nil {
+		return nil, false
+	}
+	return w.buf.Bytes(), true
+}
+
+// errPNGTooLong ends a pngCapped encode.
+var errPNGTooLong = errors.New("window: PNG longer than the bound")
+
+// cappedBuffer is a bytes.Buffer that refuses to grow past max bytes.
+type cappedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if len(p) > c.max-c.buf.Len() {
+		return 0, errPNGTooLong
+	}
+	return c.buf.Write(p)
 }

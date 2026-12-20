@@ -266,13 +266,16 @@ func (w displayWriter) Write(p []byte) (int, error) {
 			err = d.region.WriteAbove(line)
 		}
 		d.partial = append(d.partial, p...)
-		if len(d.partial) > maxPartial && err == nil {
+		if len(d.partial) > maxPartial {
 			cut := safeCut(d.partial)
-			err = d.region.WriteAbove(d.partial[:cut])
+			if werr := d.region.WriteAbove(d.partial[:cut]); werr != nil {
+				// Drop the held text rather than let it grow.
+				cut, err = len(d.partial), werr
+			}
 			d.partial = append(d.partial[:0], d.partial[cut:]...)
 		}
-		if len(d.partial) == 0 || err != nil {
-			d.partial = nil // after an error, drop it rather than grow
+		if len(d.partial) == 0 {
+			d.partial = nil
 		}
 		return n, err
 	}

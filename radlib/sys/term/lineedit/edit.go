@@ -36,6 +36,7 @@ type editState struct {
 type carry struct {
 	queried  bool         // the width model query was done
 	turnOn   bool         // the editor turns mode 2027 on while reading
+	state    int          // the terminal's mode 2027 answer, 0 if none yet
 	leftover []byte       // input read but not yet decoded
 	dec      keys.Decoder // holds a partial sequence
 	queue    []keys.Input // keys decoded but not yet used
@@ -288,7 +289,6 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	e.mu.Unlock()
 	deadline := time.Now().Add(queryWait)
 	gotDA := false
-	state := 0
 	buf := make([]byte, 256)
 	for !gotDA {
 		qctx, cancel := context.WithDeadline(ctx, deadline)
@@ -299,7 +299,7 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 			case in.Reply == nil:
 				emit(in)
 			case strings.HasPrefix(r, "\x1b[?2027;") && strings.HasSuffix(r, "$y"):
-				state = int(r[len("\x1b[?2027;")] - '0')
+				e.carry.state = int(r[len("\x1b[?2027;")] - '0')
 			case strings.HasPrefix(r, "\x1b[?") && strings.HasSuffix(r, "c"):
 				gotDA = true
 			}
@@ -310,9 +310,10 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	}
 	// Done when DA1 came or queryWait passed. When ctx ended first (or
 	// Close), the next ReadLine asks again; answers that come late are
-	// replies, which no key handles.
+	// replies, which no key handles. A 2027 answer is kept in carry: the
+	// DA1 that ends the next query may be this one's, come late.
 	e.carry.queried = gotDA || ctx.Err() == nil
-	switch state {
+	switch e.carry.state {
 	case 1, 3:
 		return ansi.Clusters
 	case 2:

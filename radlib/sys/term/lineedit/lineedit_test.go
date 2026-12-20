@@ -208,6 +208,48 @@ func TestQueryCutShort(t *testing.T) {
 	}
 }
 
+// TestQueryLateDA checks a query cut short between the terminal's mode
+// 2027 answer and its DA1 answer: the DA1 that comes late, during the
+// next ReadLine's query, must not stand for the answers it has lost.
+func TestQueryLateDA(t *testing.T) {
+	s := newSession(t, 40, 6, nil, false)
+	da := make(chan []byte, 1)
+	s.tm.DropReplies(func(b []byte) bool {
+		if strings.HasSuffix(string(b), "c") {
+			da <- append([]byte(nil), b...)
+			return true
+		}
+		return false
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := s.read(ctx)
+	var late []byte
+	select {
+	case late = <-da:
+	case <-time.After(wait):
+		t.Fatal("no DA1 query")
+	}
+	time.Sleep(50 * time.Millisecond) // the 2027 answer is read
+	cancel()
+	if r := s.result(ch); !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("first ReadLine: %q, %v", r.line, r.err)
+	}
+	// The second query's 2027 answer is lost; the first one's DA1 comes
+	// before the second one's.
+	s.tm.DropReplies(func(b []byte) bool { return strings.HasSuffix(string(b), "$y") })
+	if _, err := s.tm.PTM.Write(late); err != nil {
+		t.Fatal(err)
+	}
+	ch = s.read(context.Background())
+	s.tm.WaitText(wait, ">")
+	family := "\U0001F468\u200D\U0001F469\u200D\U0001F467"
+	s.tm.Type("a" + family + "b")
+	s.tm.WaitText(wait, "b")
+	s.waitCursor(2+1+2+1, -1) // prompt, a, family as one cluster, b
+	s.tm.Type("\r")
+	s.result(ch)
+}
+
 func TestWrapAndResize(t *testing.T) {
 	s := newSession(t, 20, 8, nil, false)
 	ch := s.read(context.Background())

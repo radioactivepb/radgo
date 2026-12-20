@@ -2,6 +2,7 @@ package widget
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -28,6 +29,9 @@ type paraBox struct {
 	paraEntry
 	start int // byte offset of the paragraph in Text
 	y     float64
+	// x shifts the paragraph right: a rich paragraph's start-side
+	// indent when it runs left to right (richPara.indent).
+	x float64
 }
 
 // paraEntry is one paragraph laid out: plain, or styled by a
@@ -125,6 +129,22 @@ func hasStrong(s string) bool {
 type paraStyle struct {
 	styles  func(i int, para string) []TextStyle
 	faceFor func(bold, italic bool) *text.Face
+	// rich, if set, gives paragraph i its own spans, indent and
+	// spacing instead (RichEditor); nil from it means plain.
+	rich func(i int, para string) *richPara
+}
+
+// richPara is one paragraph of rich text for paraCache.layout.
+type richPara struct {
+	// spans cover the paragraph's text exactly, an inline box (picture)
+	// standing for its U+FFFC.
+	spans []text.Span
+	// key tells apart paragraphs whose text is the same but whose spans
+	// differ; layouts are cached by text and key.
+	key string
+	// indent is the start-side indent and above the extra space above
+	// the paragraph (not the first), in logical pixels.
+	indent, above float64
 }
 
 // layout lays s out, reusing cached paragraphs. Cached layouts are
@@ -149,10 +169,16 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 			para = s[start : start+end]
 		}
 		var styles []TextStyle
-		if st != nil {
+		var rp *richPara
+		if st != nil && st.rich != nil {
+			rp = st.rich(len(pl.paras), para)
+		} else if st != nil {
 			styles = st.styles(len(pl.paras), para)
 		}
 		key := paraKey(para, styles)
+		if rp != nil {
+			key = "\x01" + strconv.FormatFloat(rp.indent, 'g', -1, 64) + "\x00" + rp.key + "\x00" + para
+		}
 		e, ok := next[key]
 		if !ok {
 			e, ok = old[key]
@@ -161,7 +187,13 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 				if po.Dir == bidi.Auto && c.neutral.rtl(para) {
 					po.Dir = bidi.RightToLeft
 				}
-				if len(styles) > 0 {
+				if rp != nil {
+					if po.MaxWidth > 0 {
+						po.MaxWidth = max(1, po.MaxWidth-rp.indent)
+					}
+					e.rich = text.LayoutRich(rp.spans, po)
+					e.lay = e.rich.Layout
+				} else if len(styles) > 0 {
 					spans, marks := styledSpans(para, styles, f, st.faceFor)
 					e.rich = text.LayoutRich(spans, po)
 					e.lay, e.marks = e.rich.Layout, marks
@@ -188,10 +220,19 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 			first := lay.Lines[0]
 			gap := max(last.LineGap, first.LineGap)
 			y = prev.y + last.Y + (last.Descent+gap+first.Ascent)*spacing - first.Y
+			if rp != nil {
+				y += rp.above
+			}
 		}
-		pl.paras = append(pl.paras, paraBox{paraEntry: e, start: start, y: y})
+		x := 0.0
+		if rp != nil && (o.MaxWidth <= 0 || len(lay.Lines) == 0 || !lay.Lines[0].RTL) {
+			// A right-to-left paragraph is laid out narrower and set at
+			// the right (AlignStart), so its indent is on the right.
+			x = rp.indent
+		}
+		pl.paras = append(pl.paras, paraBox{paraEntry: e, start: start, y: y, x: x})
 		pl.Height = y + lay.Height
-		pl.Width = max(pl.Width, lay.Width)
+		pl.Width = max(pl.Width, x+lay.Width)
 		if end < 0 {
 			break
 		}
@@ -216,13 +257,13 @@ func (l *paraLayout) paraAtY(y float64) int {
 func (l *paraLayout) Caret(i int) (x, top, bottom float64) {
 	p := l.paras[l.paraAt(i)]
 	x, top, bottom = p.lay.Caret(min(i-p.start, len(p.lay.Text)))
-	return x, top + p.y, bottom + p.y
+	return x + p.x, top + p.y, bottom + p.y
 }
 
 // Index is text.Layout.Index for the whole text.
 func (l *paraLayout) Index(x, y float64) int {
 	p := l.paras[l.paraAtY(y)]
-	return p.start + p.lay.Index(x, y-p.y)
+	return p.start + p.lay.Index(x-p.x, y-p.y)
 }
 
 // line returns paragraph p's line k in whole-text terms: offsets and
@@ -234,6 +275,7 @@ func (l *paraLayout) line(p, k int) text.Line {
 	ln.Start += b.start
 	ln.End += b.start
 	ln.Y += b.y
+	ln.X += b.x
 	if k == len(b.lay.Lines)-1 && p < len(l.paras)-1 {
 		ln.End++ // the '\n'
 	}
@@ -257,7 +299,15 @@ func (l *paraLayout) Lines() []text.Line {
 func (l *paraLayout) LineCarets(k int) []float64 {
 	l.Lines()
 	r := l.refs[k]
-	return l.paras[r.para].lay.LineCarets(r.k)
+	b := l.paras[r.para]
+	cs := b.lay.LineCarets(r.k)
+	if b.x != 0 {
+		cs = append([]float64(nil), cs...)
+		for i := range cs {
+			cs[i] += b.x
+		}
+	}
+	return cs
 }
 
 // LineEnd is text.Layout.LineEnd for a line of Lines.
@@ -295,10 +345,10 @@ func (l *paraLayout) draw(pt *Painter, x, y float64, c gfx.Color, top, bottom fl
 	l.visible(top, bottom, func(p int) {
 		b := l.paras[p]
 		if b.rich != nil {
-			pt.Text.DrawRich(pt.Canvas, b.rich, x, y+b.y, c)
-			l.drawWavy(pt, x, y, p)
+			pt.Text.DrawRich(pt.Canvas, b.rich, x+b.x, y+b.y, c)
+			l.drawWavy(pt, x+b.x, y, p)
 		} else {
-			pt.DrawLayout(b.lay, x, y+b.y, c)
+			pt.DrawLayout(b.lay, x+b.x, y+b.y, c)
 		}
 	})
 }

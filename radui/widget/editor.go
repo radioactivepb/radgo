@@ -71,12 +71,36 @@ type editor struct {
 
 	indent string // inserted by Tab in a multiline editor; "" leaves Tab to focus traversal
 	tabEsc bool   // Escape was just pressed: the next Tab moves focus
+
+	// rich, if set, makes this the core of a RichEditor (richHook).
+	rich *richHook
 }
 
 type edit struct {
 	pos           int
 	del, ins      string
 	before, after [2]int // caret and anchor
+	// sBefore and sAfter are the rich model's state around the edit
+	// (richHook.state), restored by undo and redo.
+	sBefore, sAfter any
+}
+
+// richHook is how a RichEditor rides on the editor: its paragraphs are
+// laid out from its own spans, it follows every change of the text, and
+// each undo step carries its model's state. TextField, TextArea and
+// CodeEditor leave it nil.
+type richHook struct {
+	// para gives paragraph i of the displayed text (preedit included)
+	// its spans, indent and spacing; nil means plain.
+	para func(i int, para string) *richPara
+	// changed is told that text[a:b] became s, after the editor changed
+	// its text and before it calls its own callbacks, for every change
+	// (undo and redo included).
+	changed func(a, b int, s string)
+	// state returns the model's state, kept in undo steps; restore puts
+	// one back, after undo or redo has set the text it belongs to.
+	state   func() any
+	restore func(any)
 }
 
 const (
@@ -224,6 +248,9 @@ func (ed *editor) layout(w float64) *paraLayout {
 // styler. The paragraph being composed in (preedit) is left plain, as
 // its offsets do not match the text the styler knows.
 func (ed *editor) paraStyle() *paraStyle {
+	if ed.rich != nil {
+		return &paraStyle{rich: ed.rich.para}
+	}
 	if (ed.styler == nil && ed.findMarks == nil) || ed.password {
 		return nil
 	}
@@ -267,6 +294,9 @@ func (ed *editor) textChanged(a, b int, s string) {
 	if ed.styler != nil {
 		ed.styler.TextChanged(a, b, s)
 	}
+	if ed.rich != nil {
+		ed.rich.changed(a, b, s)
+	}
 }
 
 func (ed *editor) changed() {
@@ -309,10 +339,16 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 		return false
 	}
 	e := edit{pos: a, del: ed.text[a:b], ins: s, before: [2]int{ed.caret, ed.anchor}}
+	if ed.rich != nil {
+		e.sBefore = ed.rich.state()
+	}
 	ed.text = ed.text[:a] + s + ed.text[b:]
 	ed.textChanged(a, b, s)
 	ed.caret, ed.anchor = a+len(s), a+len(s)
 	e.after = [2]int{ed.caret, ed.anchor}
+	if ed.rich != nil {
+		e.sAfter = ed.rich.state()
+	}
 	now := time.Now()
 	if n := len(ed.undo); n > 0 && kind != kindNone && kind == ed.lastKind && now.Sub(ed.coalesce) < time.Second {
 		// Merge with the previous step when it continues it.
@@ -320,14 +356,14 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 		switch {
 		case kind == kindType && p.pos+len(p.ins) == a && e.del == "" && !strings.ContainsAny(s, " \n"):
 			p.ins += s
-			p.after = e.after
+			p.after, p.sAfter = e.after, e.sAfter
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
 			return true
 		case kind == kindDelete && e.ins == "" && p.ins == "" && b == p.pos:
 			p.pos, p.del = a, e.del+p.del
-			p.after = e.after
+			p.after, p.sAfter = e.after, e.sAfter
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
 			ed.changed()
@@ -441,7 +477,28 @@ func (ed *editor) doUndo(redo bool) {
 		ed.textChanged(e.pos, e.pos+len(e.del), e.ins)
 		ed.caret, ed.anchor = e.after[0], e.after[1]
 	}
+	if ed.rich != nil {
+		if redo {
+			ed.rich.restore(e.sAfter)
+		} else {
+			ed.rich.restore(e.sBefore)
+		}
+	}
 	*to = append(*to, e)
+	ed.lastKind = kindNone
+	ed.changed()
+}
+
+// stateStep records a change of the rich model alone (a format) as an
+// undo step: before is the state from before it.
+func (ed *editor) stateStep(before any) {
+	e := edit{pos: ed.caret, before: [2]int{ed.caret, ed.anchor}, after: [2]int{ed.caret, ed.anchor}, sBefore: before}
+	e.sAfter = ed.rich.state()
+	ed.undo = append(ed.undo, e)
+	if len(ed.undo) > 500 {
+		ed.undo = append(ed.undo[:0], ed.undo[len(ed.undo)-500:]...)
+	}
+	ed.redo = ed.redo[:0]
 	ed.lastKind = kindNone
 	ed.changed()
 }

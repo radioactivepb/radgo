@@ -75,12 +75,13 @@ func TestPageStackKeysAndMouse(t *testing.T) {
 	s.OnBack = func(Widget) { n++ }
 	r, _ := newTestRoot(t, 400, 300, s)
 	r.SetFocus(f1)
-	s.Push("two", f2)
-	press(r, window.KeyLeft, window.ModAlt)
+	s.Push("two", f2) // the focus moves into f2, a text field
+	k, m := pageBackKey(false)
+	press(r, k, m)
 	if s.Len() != 1 || n != 1 {
-		t.Fatalf("Alt+Left: len %d, OnBack %d", s.Len(), n)
+		t.Fatalf("back key %v+%v from a text field: len %d, OnBack %d", m, k, s.Len(), n)
 	}
-	press(r, window.KeyLeft, window.ModAlt) // nothing to go back to
+	press(r, k, m) // nothing to go back to
 	if n != 1 {
 		t.Error("went back from the first page")
 	}
@@ -135,8 +136,57 @@ func TestPageStackRTL(t *testing.T) {
 		t.Errorf("back button at %v in a right-to-left stack", b)
 	}
 	r.SetFocus(s.back)
-	press(r, window.KeyRight, window.ModAlt) // Alt+Right is back when mirrored
+	k, m := pageBackKey(true) // Alt+Right is back when mirrored; Command+[ is not mirrored
+	press(r, k, m)
 	if s.Len() != 1 {
-		t.Error("Alt+Right did not go back right to left")
+		t.Errorf("%v+%v did not go back right to left", m, k)
+	}
+}
+
+// pageBackKey is the platform's PageStack back key, for a stack laid
+// out right to left if rtl is set.
+func pageBackKey(rtl bool) (window.Key, window.Mods) {
+	switch {
+	case macKeys:
+		return window.KeyLeftBracket, window.ModSuper
+	case rtl:
+		return window.KeyRight, window.ModAlt
+	}
+	return window.KeyLeft, window.ModAlt
+}
+
+// TestPageStackBackKeyPlatforms checks the back key on both sides of
+// macKeys (#57): Command+[ on macOS, where a text field takes
+// Option+Left; Alt+Left elsewhere, mirrored right to left.
+func TestPageStackBackKeyPlatforms(t *testing.T) {
+	ltr := NewPageStack("one", NewLabel("1"))
+	rtl := NewPageStack("one", NewLabel("1"))
+	rtl.SetDirection(DirRTL)
+	for _, c := range []struct {
+		s    *PageStack
+		mac  bool
+		key  window.Key
+		mods window.Mods
+		want bool
+	}{
+		{ltr, true, window.KeyLeftBracket, window.ModSuper, true},
+		{ltr, true, window.KeyLeftBracket, window.ModSuper | window.ModCapsLock, true},
+		{rtl, true, window.KeyLeftBracket, window.ModSuper, true},
+		{ltr, true, window.KeyLeft, window.ModAlt, false},
+		{rtl, true, window.KeyRight, window.ModAlt, false},
+		{ltr, true, window.KeyRightBracket, window.ModSuper, false},
+		{ltr, true, window.KeyLeftBracket, window.ModSuper | window.ModShift, false},
+		{ltr, false, window.KeyLeft, window.ModAlt, true},
+		{ltr, false, window.KeyLeft, window.ModAlt | window.ModNumLock, true},
+		{rtl, false, window.KeyRight, window.ModAlt, true},
+		{rtl, false, window.KeyLeft, window.ModAlt, false},
+		{ltr, false, window.KeyLeftBracket, window.ModSuper, false},
+		{ltr, false, window.KeyLeftBracket, window.ModCtrl, false},
+		{ltr, false, window.KeyLeft, window.ModAlt | window.ModShift, false},
+	} {
+		e := &KeyEvent{Key: c.key, Mods: c.mods, Pressed: true}
+		if got := c.s.isBackKey(e, c.mac); got != c.want {
+			t.Errorf("mac %v, rtl %v, %v+%v: back %v, want %v", c.mac, c.s == rtl, c.mods, c.key, got, c.want)
+		}
 	}
 }

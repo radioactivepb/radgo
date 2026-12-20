@@ -25,7 +25,8 @@ func ExampleNewNavView() {
 }
 
 // A settings window drills down from a category to its details; the
-// back button and Alt+Left return.
+// back button and the back key (Command+[ on macOS, Alt+Left
+// elsewhere) return.
 func ExampleNewPageStack() {
 	stack := widget.NewPageStack("Settings", widget.NewLabel("categories"))
 	stack.Push("Network", widget.NewLabel("network settings"))

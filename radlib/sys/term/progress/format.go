@@ -22,7 +22,7 @@ func (d *Display) line(b *Bar, cols int) string {
 	var parts []string
 	label := b.label
 	if cols > 0 {
-		label = ansi.Truncate(label, max(cols/3, 8), "…", ansi.Runes)
+		label = ansi.Truncate(label, max(cols/3, 8), d.tail(), ansi.Runes)
 	}
 	switch {
 	case b.ended && b.failed != "":
@@ -56,10 +56,11 @@ func (d *Display) line(b *Bar, cols int) string {
 			parts = append(parts, label, "", percent(b)) // "" is the bar
 		}
 		parts = append(parts, counts(b))
-		if r := rate(b); r != "" {
+		now := d.now()
+		if r := rate(b, now); r != "" {
 			parts = append(parts, r)
 		}
-		if e := eta(b); e != "" {
+		if e := eta(b, now); e != "" {
 			parts = append(parts, e)
 		}
 	}
@@ -76,7 +77,7 @@ func (d *Display) line(b *Bar, cols int) string {
 			parts[i] = d.bar(b, min(max(cols-1-rest, 10), 40))
 		}
 	}
-	return ansi.Truncate(strings.Join(parts, " "), cols-1, "…", ansi.Runes)
+	return ansi.Truncate(strings.Join(parts, " "), cols-1, d.tail(), ansi.Runes)
 }
 
 func nonEmpty(p []string) []string {
@@ -122,21 +123,30 @@ func counts(b *Bar) string {
 	return fmt.Sprint(b.done)
 }
 
-// perSecond is the recent rate, or a negative number if unknown.
-func perSecond(b *Bar) float64 {
+// tail marks cut text.
+func (d *Display) tail() string {
+	if d.ascii {
+		return "..."
+	}
+	return "…"
+}
+
+// perSecond is the recent rate up to now, or a negative number if
+// unknown. With no new samples the rate falls as time goes on.
+func perSecond(b *Bar, now time.Time) float64 {
 	if len(b.samples) < 2 {
 		return -1
 	}
 	f, l := b.samples[0], b.samples[len(b.samples)-1]
-	dt := l.t.Sub(f.t).Seconds()
-	if dt < 0.5 {
+	if l.t.Sub(f.t) < 500*time.Millisecond {
 		return -1
 	}
+	dt := max(now.Sub(f.t), l.t.Sub(f.t)).Seconds()
 	return float64(l.n-f.n) / dt
 }
 
-func rate(b *Bar) string {
-	r := perSecond(b)
+func rate(b *Bar, now time.Time) string {
+	r := perSecond(b, now)
 	if r < 0 {
 		return ""
 	}
@@ -146,8 +156,8 @@ func rate(b *Bar) string {
 	return fmt.Sprintf("%.1f/s", r)
 }
 
-func eta(b *Bar) string {
-	r := perSecond(b)
+func eta(b *Bar, now time.Time) string {
+	r := perSecond(b, now)
 	if r <= 0 || b.total <= 0 || b.done >= b.total {
 		return ""
 	}

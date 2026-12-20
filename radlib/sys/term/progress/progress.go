@@ -1,6 +1,7 @@
 package progress
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -37,6 +38,9 @@ const (
 	// Bytes is bytes, shown in KiB, MiB and so on, with a rate.
 	Bytes
 )
+
+// sampleGap is the shortest time between two rate samples.
+const sampleGap = 100 * time.Millisecond
 
 const (
 	defaultInterval      = 100 * time.Millisecond
@@ -84,14 +88,16 @@ type Display struct {
 	plainInterval time.Duration
 	now           func() time.Time
 
-	mu     sync.Mutex
-	bars   []*Bar
-	region *live.Region
-	rows   int // terminal rows; 0 if unknown
-	frame  int
-	closed bool
-	stop   context.CancelFunc
-	done   chan struct{}
+	mu      sync.Mutex
+	bars    []*Bar
+	region  *live.Region
+	rows    int // terminal rows; 0 if unknown
+	frame   int
+	drawn   bool   // the region shows rows
+	partial []byte // Writer output after its last line break
+	closed  bool
+	stop    context.CancelFunc
+	done    chan struct{}
 }
 
 // Bar is one line of a Display: a bar when its total is known, or a
@@ -244,7 +250,19 @@ func (w displayWriter) Write(p []byte) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.region != nil && !d.closed {
-		if err := d.region.WriteAbove(p); err != nil {
+		// Only whole lines go above the bars; the rest waits for its
+		// line break (or Close).
+		i := bytes.LastIndexByte(p, '\n')
+		if i < 0 {
+			d.partial = append(d.partial, p...)
+			return len(p), nil
+		}
+		line := append(d.partial, p[:i+1]...)
+		d.partial = append([]byte(nil), p[i+1:]...)
+		if len(d.partial) == 0 {
+			d.partial = nil
+		}
+		if err := d.region.WriteAbove(line); err != nil {
 			return 0, err
 		}
 		return len(p), nil
@@ -274,9 +292,16 @@ func (d *Display) Close() error {
 		d.bars = nil
 		return nil
 	}
-	rows := d.lines()
+	rows := d.lines(false)
 	d.bars = nil
-	err := d.region.Clear()
+	var err error
+	if d.drawn {
+		err = d.region.Clear()
+	}
+	if d.partial != nil {
+		rows = append([]string{string(d.partial)}, rows...)
+		d.partial = nil
+	}
 	if len(rows) > 0 && err == nil {
 		err = d.region.WriteAbove([]byte(strings.Join(rows, "\n")))
 	}
@@ -362,7 +387,10 @@ func (b *Bar) end(failed string) {
 	if d.live {
 		// Clear first, so the region does not redraw the old rows below
 		// the finished line.
-		d.region.Clear()
+		if d.drawn {
+			d.region.Clear()
+			d.drawn = false
+		}
 		d.region.WriteAbove([]byte(d.line(b, d.region.Cols())))
 		d.draw()
 	} else {
@@ -390,10 +418,15 @@ func (r *barReader) Read(p []byte) (int, error) {
 // Called with d.mu held.
 func (d *Display) changed(b *Bar) {
 	now := d.now()
-	b.samples = append(b.samples, sample{now, b.done})
-	// Keep about the last rateWindow of samples, and not too many.
+	// One sample per sampleGap at most: a fast transfer updates the last
+	// one, so the samples still span rateWindow.
+	if n := len(b.samples); n >= 2 && now.Sub(b.samples[n-2].t) < sampleGap {
+		b.samples[n-1] = sample{now, b.done}
+	} else {
+		b.samples = append(b.samples, sample{now, b.done})
+	}
 	cut := 0
-	for cut < len(b.samples)-2 && (now.Sub(b.samples[cut].t) > rateWindow || len(b.samples)-cut > 64) {
+	for cut < len(b.samples)-2 && now.Sub(b.samples[cut].t) > rateWindow {
 		cut++
 	}
 	b.samples = b.samples[cut:]
@@ -413,21 +446,26 @@ func (d *Display) draw() {
 	if d.closed || d.region == nil {
 		return
 	}
-	rows := d.lines()
+	rows := d.lines(true)
 	if len(rows) == 0 {
-		d.region.Clear()
+		if d.drawn {
+			d.region.Clear() // not when empty: it would erase the line
+			d.drawn = false
+		}
 		return
 	}
+	d.drawn = true
 	last := rows[len(rows)-1]
 	d.region.Draw(rows, len(rows)-1, ansi.Width(last, ansi.Runes))
 }
 
-// lines are the rows of the live bars, fitted to the terminal.
-func (d *Display) lines() []string {
+// lines are the rows of the live bars, fitted to the terminal's width,
+// and to its height if fit is set.
+func (d *Display) lines(fit bool) []string {
 	cols := d.region.Cols()
 	bars := d.bars
 	more := 0
-	if room := d.rows - 1; d.rows > 0 && len(bars) > room {
+	if room := d.rows - 1; fit && d.rows > 0 && len(bars) > room {
 		keep := max(room-1, 0)
 		more, bars = len(bars)-keep, bars[:keep]
 	}
@@ -436,7 +474,7 @@ func (d *Display) lines() []string {
 		rows = append(rows, d.line(b, cols))
 	}
 	if more > 0 {
-		rows = append(rows, fmt.Sprintf("… and %d more", more))
+		rows = append(rows, fmt.Sprintf("%s and %d more", d.tail(), more))
 	}
 	return rows
 }

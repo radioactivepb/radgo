@@ -119,3 +119,35 @@ func TestConcurrent(t *testing.T) {
 	wg.Wait()
 	d.Close()
 }
+
+func TestRateFastAndStalled(t *testing.T) {
+	var buf bytes.Buffer
+	d, c := plainDisplay(&buf)
+	b := d.Bar("f", 1<<30, &BarOptions{Unit: Bytes})
+	for range 3000 { // 300 updates a second for 10 s
+		c.add(time.Second / 300)
+		b.Add(32 << 10)
+	}
+	d.mu.Lock()
+	r := rate(b, d.now())
+	d.mu.Unlock()
+	if r != "9.4 MiB/s" {
+		t.Errorf("fast rate %q", r)
+	}
+	c.add(time.Minute) // stalled
+	d.mu.Lock()
+	r = rate(b, d.now())
+	d.mu.Unlock()
+	if r == "9.4 MiB/s" || r == "" {
+		t.Errorf("stalled rate %q", r)
+	}
+	d.Close()
+}
+
+func TestASCIITail(t *testing.T) {
+	d := &Display{now: time.Now, ascii: true}
+	b := &Bar{d: d, label: strings.Repeat("x", 40), total: 10}
+	if l := d.line(b, 30); !strings.Contains(l, "...") || strings.ContainsRune(l, '…') {
+		t.Errorf("got %q", l)
+	}
+}

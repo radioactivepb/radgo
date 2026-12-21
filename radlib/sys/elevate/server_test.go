@@ -272,6 +272,12 @@ func TestServeChecks(t *testing.T) {
 	if err := Serve(ctx, s); err == nil || err.Error() != "bad args" {
 		t.Errorf("CheckArgs: %v", err)
 	}
+	for _, bad := range []string{"/etc/pass\u00ADwd", "a b", "", "\u0430"} {
+		sys.args = func() []string { return []string{"pad", HelperArg, bad} }
+		if err := Serve(ctx, s); err == nil || err.Error() == "bad args" || opened {
+			t.Errorf("argument %q reached CheckArgs: %v", bad, err)
+		}
+	}
 	sys.args = func() []string { return []string{"pad", HelperArg, "--ok"} }
 	sys.elevated = func() bool { return false }
 	if err := Serve(ctx, s); !errors.Is(err, ErrNotElevated) || opened {
@@ -289,43 +295,45 @@ func TestServeChecks(t *testing.T) {
 
 func TestCheckOptions(t *testing.T) {
 	for name, o := range map[string]*Options{
-		"relative path":     {Path: "pad"},
-		"unclean path":      {Path: "/usr/../usr/bin/pad"},
-		"NUL argument":      {Args: []string{"a\x00b"}},
-		"long arguments":    {Args: []string{strings.Repeat("x", DefaultMaxArgs+1)}},
-		"argument newline":  {Args: []string{"x\n\nAuthentication is needed"}},
-		"argument escape":   {Args: []string{"\x1b[2J"}},
-		"argument UTF-8":    {Args: []string{"\xff"}},
-		"argument bidi":     {Args: []string{"\u202Eexe.dap"}},
-		"argument ZWSP":     {Args: []string{"/etc/pass\u200Bwd"}},
-		"argument tag":      {Args: []string{"/usr/bin/app\U000E0020x"}},
-		"many arguments":    {Args: make([]string, 65)},
-		"argument SHY":      {Args: []string{"/etc/pass\u00ADwd"}},
-		"argument ZWJ":      {Args: []string{"/usr/bin/ap\u200Dp"}},
-		"argument ZWNJ":     {Args: []string{"/usr/bin/ap\u200Cp"}},
-		"argument CGJ":      {Args: []string{"/etc/pass\u034Fwd"}},
-		"argument filler":   {Args: []string{"/usr/bin/app\u3164"}},
-		"argument FVS":      {Args: []string{"/usr/bin/app\u180B"}},
-		"argument VS":       {Args: []string{"/usr/bin/app\uFE0F"}},
-		"argument braille":  {Args: []string{"/usr/bin/app\u2800"}},
-		"argument NBSP":     {Args: []string{"/usr/bin/app\u00A0x"}},
-		"argument PUA":      {Args: []string{"/usr/bin/app\uE000"}},
-		"prompt CGJ":        {Prompt: "a\u034Fb"},
-		"prompt filler":     {Prompt: "a\u3164b"},
-		"prompt PUA":        {Prompt: "a\uE000b"},
-		"prompt unassigned": {Prompt: "a\U0003FFFDb"},
-		"prompt control":    {Prompt: "a\nb"},
-		"prompt escape":     {Prompt: "\x1b[2J"},
-		"prompt long":       {Prompt: strings.Repeat("x", 257)},
-		"prompt UTF-8":      {Prompt: "\xff"},
-		"negative max":      {MaxMessage: -1},
+		"relative path":      {Path: "pad"},
+		"unclean path":       {Path: "/usr/../usr/bin/pad"},
+		"NUL argument":       {Args: []string{"a\x00b"}},
+		"long arguments":     {Args: []string{strings.Repeat("x", DefaultMaxArgs+1)}},
+		"argument newline":   {Args: []string{"x\n\nAuthentication is needed"}},
+		"argument escape":    {Args: []string{"\x1b[2J"}},
+		"argument UTF-8":     {Args: []string{"\xff"}},
+		"argument bidi":      {Args: []string{"\u202Eexe.dap"}},
+		"argument ZWSP":      {Args: []string{"/etc/pass\u200Bwd"}},
+		"argument tag":       {Args: []string{"/usr/bin/app\U000E0020x"}},
+		"many arguments":     {Args: make([]string, 65)},
+		"argument SHY":       {Args: []string{"/etc/pass\u00ADwd"}},
+		"argument ZWJ":       {Args: []string{"/usr/bin/ap\u200Dp"}},
+		"argument CGJ":       {Args: []string{"/etc/pass\u034Fwd"}},
+		"argument NBSP":      {Args: []string{"/usr/bin/app\u00A0x"}},
+		"argument null note": {Args: []string{"/etc/pass\U0001D159wd"}},
+		"argument Hebrew":    {Args: []string{"/tmp/\u05D0/1/2"}},
+		"argument Cyrillic":  {Args: []string{"/etc/p\u0430sswd"}},
+		"argument mark":      {Args: []string{"e\u0301"}},
+		"argument space":     {Args: []string{"/srv/a /etc/shadow"}},
+		"argument empty":     {Args: []string{"x", "", "y"}},
+		"path SHY":           {Path: "/usr/lib/pad/pa\u00ADd"},
+		"path newline":       {Path: "/usr/lib/pad/pad\nAuthentication"},
+		"prompt CGJ":         {Prompt: "a\u034Fb"},
+		"prompt filler":      {Prompt: "a\u3164b"},
+		"prompt PUA":         {Prompt: "a\uE000b"},
+		"prompt unassigned":  {Prompt: "a\U0003FFFDb"},
+		"prompt control":     {Prompt: "a\nb"},
+		"prompt escape":      {Prompt: "\x1b[2J"},
+		"prompt long":        {Prompt: strings.Repeat("x", 257)},
+		"prompt UTF-8":       {Prompt: "\xff"},
+		"negative max":       {MaxMessage: -1},
 	} {
 		if _, err := checkOptions(o); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := checkOptions(&Options{Prompt: "می‌خواهد 👨‍👩 ❤️", Args: []string{"/srv/a b/Ünïcödé 日本.txt", "e\u0301"}}); err != nil {
-		t.Errorf("ZWNJ, ZWJ and VS16 in Prompt, or letters, marks and space in Args, refused: %v", err)
+	if _, err := checkOptions(&Options{Prompt: "می‌خواهد 👨‍👩 ❤️", Args: []string{"--mode=x", "/srv/a/b~c.txt"}, Path: "/opt/Pad App/pad"}); err != nil {
+		t.Errorf("ZWNJ, ZWJ and VS16 in Prompt, printable ASCII Args or a Path with a space refused: %v", err)
 	}
 	o, err := checkOptions(&Options{Prompt: "Pad needs to stop a process."})
 	if err != nil || o.MaxMessage != DefaultMaxMessage {

@@ -234,10 +234,10 @@ type Options struct {
     // the secure-location check (ErrInsecurePath).
     Path string
     // Args follow HelperArg. They are passed as an argument array, never
-    // through a shell. At most 64, DefaultMaxArgs bytes together, valid
-    // UTF-8 of letters, marks, digits, punctuation, symbols and the plain
-    // space only: no control, format, invisible or other blank characters
-    // (pkexec shows them in its dialog).
+    // through a shell. At most 64, DefaultMaxArgs bytes together, each
+    // non-empty and printable ASCII without space (pkexec shows them in
+    // its dialog, where other text can be made to look like something
+    // else). Send any other data over the channel in a Call.
     // The helper refuses them unless its Server.CheckArgs accepts them.
     Args []string
     // Prompt is an extra line in the macOS password dialog ("Pad needs to
@@ -377,7 +377,9 @@ type Server struct {
     MaxLifetime time.Duration
     // CheckArgs checks the helper's arguments after HelperArg
     // (Options.Args), which any program the user runs can choose. Nil
-    // means none are allowed.
+    // means none are allowed. Serve first refuses more than 64, an empty
+    // one, or one with a character other than printable ASCII without
+    // space, as Start does.
     CheckArgs func(args []string) error
 }
 ```

@@ -60,10 +60,10 @@ type Options struct {
 	// the secure-location check (ErrInsecurePath).
 	Path string
 	// Args follow HelperArg. They are passed as an argument array, never
-	// through a shell. At most 64, DefaultMaxArgs bytes together, valid
-	// UTF-8 of letters, marks, digits, punctuation, symbols and the plain
-	// space only: no control, format, invisible or other blank characters
-	// (pkexec shows them in its dialog).
+	// through a shell. At most 64, DefaultMaxArgs bytes together, each
+	// non-empty and printable ASCII without space (pkexec shows them in
+	// its dialog, where other text can be made to look like something
+	// else). Send any other data over the channel in a Call.
 	// The helper refuses them unless its Server.CheckArgs accepts them.
 	Args []string
 	// Prompt is an extra line in the macOS password dialog ("Pad needs to
@@ -140,8 +140,9 @@ func checkOptions(opt *Options) (*Options, error) {
 	if opt != nil {
 		o = *opt
 	}
-	if o.Path != "" && (!filepath.IsAbs(o.Path) || filepath.Clean(o.Path) != o.Path) {
-		return nil, fmt.Errorf("elevate: Path %q is not a clean absolute path", o.Path)
+	if o.Path != "" && (!filepath.IsAbs(o.Path) || filepath.Clean(o.Path) != o.Path ||
+		!utf8.ValidString(o.Path) || strings.IndexFunc(o.Path, isHiddenArg) >= 0) {
+		return nil, fmt.Errorf("elevate: Path %q is not a clean absolute path of visible characters", o.Path)
 	}
 	// pkexec shows the command line in its dialog: no control
 	// characters, so the app cannot put misleading lines there.
@@ -150,8 +151,8 @@ func checkOptions(opt *Options) (*Options, error) {
 	}
 	n := 0
 	for _, a := range o.Args {
-		if !utf8.ValidString(a) || strings.IndexFunc(a, isHiddenArg) >= 0 {
-			return nil, errors.New("elevate: an argument has a control, invisible or blank character, or is not valid UTF-8")
+		if !plainArg(a) {
+			return nil, errors.New("elevate: an argument is empty or has a character other than printable ASCII without space")
 		}
 		n += len(a)
 	}
@@ -198,12 +199,30 @@ func isHiddenText(r rune) bool {
 	return r != 0x200C && r != 0x200D && r != 0x00AD && !unicode.IsGraphic(r)
 }
 
-// isHiddenArg is the stricter rule for Options.Args, which pkexec shows
-// in its dialog and which may name files: only graphic characters and
-// the plain space. Refused besides isHiddenText: ZWNJ, ZWJ and the soft
-// hyphen, variation selectors, every space but U+0020, and the braille
-// blank, all of which draw as nothing or as a blank, so "/etc/pass\u00ADwd"
-// could look like "/etc/passwd".
+// plainArg reports whether a is a helper argument: not empty, and only
+// printable ASCII without space. pkexec shows the arguments in its
+// dialog, joined by spaces; outside this set a string can look like
+// another (invisible and blank characters, bidi reordering, lookalike
+// letters, stacked marks, a space inside one argument). Anything else
+// goes over the channel in a Call. Serve checks the same rule.
+func plainArg(a string) bool {
+	if a == "" {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if a[i] <= ' ' || a[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// isHiddenArg is the rule for Options.Path, which pkexec shows in its
+// dialog: only graphic characters and the plain space. Refused besides
+// isHiddenText: ZWNJ, ZWJ and the soft hyphen, variation selectors,
+// every space but U+0020, and the braille blank, all of which draw as
+// nothing or as a blank. The path must also pass the secure-location
+// check, so only an administrator can have named it.
 func isHiddenArg(r rune) bool {
 	switch {
 	case r == ' ':

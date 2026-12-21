@@ -112,7 +112,7 @@ func fakePkexec(t *testing.T, mode string) string {
 func TestStartServe(t *testing.T) {
 	exe := fakePkexec(t, "serve")
 	ctx := context.Background()
-	h, err := Start(ctx, &Options{Path: exe, Args: []string{"--mode", "a b"}})
+	h, err := Start(ctx, &Options{Path: exe, Args: []string{"--mode", "a&b"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestStartServe(t *testing.T) {
 	if err := h.Call(ctx, "argv", nil, &argv, nil); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{exe, HelperArg, "--mode", "a b"}; !slices.Equal(argv, want) {
+	if want := []string{exe, HelperArg, "--mode", "a&b"}; !slices.Equal(argv, want) {
 		t.Errorf("helper argv = %q, want %q", argv, want)
 	}
 	var s string

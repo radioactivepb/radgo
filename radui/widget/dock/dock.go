@@ -359,9 +359,14 @@ func (d *Dock) Arrange() {
 		k.WidgetBase().SetRect(gfx.Rect{W: b.W, H: b.H})
 	}
 	// A float waiting for the window opens at once when the window is
-	// shown; while it is hidden the backoff of openFloats stands.
-	if r := d.Root(); d.pending && r != nil && (r.Window() == nil || r.Window().Visible()) {
-		d.retryFloats(0)
+	// shown; while it is hidden a run waits with the backoff of
+	// openFloats (one waiting on this Root already stands).
+	if r := d.Root(); d.pending && r != nil {
+		if w := r.Window(); w == nil || w.Visible() {
+			d.retryFloats(0)
+		} else {
+			d.retryFloats(max(d.retry, retryMin))
+		}
 	}
 }
 

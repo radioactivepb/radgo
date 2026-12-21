@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"git.radon.win/radon/radgo/internal/x11/x11test"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11/x11test"
 	"git.radon.win/radon/radgo/radui/window"
 )
 

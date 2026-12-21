@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/internal/x11"
 )
 
 func TestX11MonitorFor(t *testing.T) {

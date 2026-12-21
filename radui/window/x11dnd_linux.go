@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // XDND drag and drop (version 5) for the X11 backend. Every window,

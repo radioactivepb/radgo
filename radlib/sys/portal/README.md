@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/sys/portal"
 ```
 
-Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, showing a file in its folder (OpenDirectory), printing (PreparePrint and Print), and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
+Package portal is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, showing a file in its folder (OpenDirectory), printing (PreparePrint and Print), screenshots and picking a colour from the screen (Screenshot and PickColor), and global shortcuts. Portal.Bus gives the connection for interfaces this package doesn't wrap.
 
 Connect once and share the Portal:
 
@@ -24,7 +24,7 @@ The package exists only on Unix; on other systems it is empty. Guard its use wit
 
 ### Status
 
-Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, OpenDirectory, Inhibit, PreparePrint and Print (including the document's file descriptor reaching the portal) and the unavailable case. Print's use with a real portal is untested: which document formats a desktop's print backend accepts (PDF is the one to expect), and the exact settings and page\-setup keys it returns, follow the portal documentation and GTK's print settings, not a run against xdg\-desktop\-portal. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
+Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, OpenDirectory, Inhibit, PreparePrint and Print (including the document's file descriptor reaching the portal), Screenshot and PickColor, and the unavailable case. Print's use with a real portal is untested: which document formats a desktop's print backend accepts (PDF is the one to expect), and the exact settings and page\-setup keys it returns, follow the portal documentation and GTK's print settings, not a run against xdg\-desktop\-portal. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
 
 <details><summary>Example</summary>
 <p>
@@ -105,11 +105,13 @@ func main() {
   - [func (p \*Portal) OpenFolder(ctx context.Context, o FileOptions) (\*FileResult, error)](<#Portal.OpenFolder>)
   - [func (p \*Portal) OpenLocalFile(ctx context.Context, parent string, f \*os.File, ask bool) error](<#Portal.OpenLocalFile>)
   - [func (p \*Portal) OpenURI(ctx context.Context, parent, uri string, ask bool) error](<#Portal.OpenURI>)
+  - [func (p \*Portal) PickColor(ctx context.Context, parent string) (r, g, b float64, err error)](<#Portal.PickColor>)
   - [func (p \*Portal) PowerSaver(ctx context.Context) (bool, error)](<#Portal.PowerSaver>)
   - [func (p \*Portal) PreparePrint(ctx context.Context, parent, title string, opt \*PrintOptions) (\*PrintSetup, error)](<#Portal.PreparePrint>)
   - [func (p \*Portal) Print(ctx context.Context, parent, title string, doc \*os.File, opt \*PrintOptions) error](<#Portal.Print>)
   - [func (p \*Portal) RequestBackground(ctx context.Context, o BackgroundOptions) (background, autostart bool, err error)](<#Portal.RequestBackground>)
   - [func (p \*Portal) SaveFile(ctx context.Context, o FileOptions, name, file string) (\*FileResult, error)](<#Portal.SaveFile>)
+  - [func (p \*Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOptions) (path string, err error)](<#Portal.Screenshot>)
   - [func (p \*Portal) SetBackgroundStatus(ctx context.Context, message string) error](<#Portal.SetBackgroundStatus>)
   - [func (p \*Portal) Setting(ctx context.Context, namespace, key string) (any, error)](<#Portal.Setting>)
   - [func (p \*Portal) Version(ctx context.Context, iface string) (uint32, error)](<#Portal.Version>)
@@ -119,6 +121,7 @@ func main() {
   - [func (p \*Portal) WatchPowerSaver(f func(on bool)) (stop func(), err error)](<#Portal.WatchPowerSaver>)
 - [type PrintOptions](<#PrintOptions>)
 - [type PrintSetup](<#PrintSetup>)
+- [type ScreenshotOptions](<#ScreenshotOptions>)
 - [type Session](<#Session>)
   - [func (s \*Session) Close() error](<#Session.Close>)
 - [type Shortcut](<#Shortcut>)
@@ -139,6 +142,12 @@ var (
     // ErrClosed is returned by calls on a closed Portal, and by calls in
     // progress when Close runs.
     ErrClosed = errors.New("portal: closed")
+    // ErrFailed is returned when the portal ends a request with response
+    // code 2 ("ended in some other way"), or with a code the portal
+    // documentation does not define. Desktops answer that way when they
+    // refuse a request, for example a screenshot the user did not
+    // allow, as well as when the request fails.
+    ErrFailed = errors.New("portal: request refused or failed")
 )
 ```
 
@@ -625,6 +634,17 @@ func main() {
 </p>
 </details>
 
+<a name="Portal.PickColor"></a>
+### func (\*Portal) PickColor
+
+```go
+func (p *Portal) PickColor(ctx context.Context, parent string) (r, g, b float64, err error)
+```
+
+PickColor lets the user pick the colour of one pixel on the screen (Screenshot portal, PickColor). The components are sRGB, from 0 to 1 (values a portal sends outside that range are clamped, and a value that is not a number is an error). parent identifies the window the picker belongs to, as FileOptions.Parent does; empty means none.
+
+It returns ErrCancelled when the user cancels, ErrFailed when the desktop refuses, and ErrUnavailable (wrapped in the D\-Bus error) when no Screenshot portal runs.
+
 <a name="Portal.PowerSaver"></a>
 ### func (\*Portal) PowerSaver
 
@@ -770,6 +790,61 @@ func main() {
 </p>
 </details>
 
+<a name="Portal.Screenshot"></a>
+### func (\*Portal) Screenshot
+
+```go
+func (p *Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOptions) (path string, err error)
+```
+
+Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute path of the image file the desktop wrote, usually a PNG. parent identifies the window the dialog belongs to, as FileOptions.Parent does; empty means none.
+
+The file belongs to the desktop: some desktops write it into the user's Pictures folder, others into a temporary folder. Screenshot does not open, read or delete it. Treat its contents as untrusted input (another process wrote it): check its size before decoding.
+
+It returns ErrCancelled when the user closes the dialog, ErrFailed when the desktop refuses (some desktops refuse a non\-interactive screenshot the user has not allowed), ErrUnavailable (wrapped in the D\-Bus error) when no Screenshot portal runs, and an error when the portal answers with anything but a local file: URI.
+
+<details><summary>Example</summary>
+<p>
+
+Let the user pick what to capture, then pick a colour from the screen. Package sys/screenshot decodes the file and works on every desktop.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/portal"
+)
+
+func main() {
+	p, err := portal.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer p.Close()
+	ctx := context.Background()
+	path, err := p.Screenshot(ctx, "", portal.ScreenshotOptions{Interactive: true})
+	if err != nil {
+		log.Print(err) // portal.ErrCancelled when the user closes the dialog
+		return
+	}
+	fmt.Println("the desktop saved the screenshot as", path)
+	r, g, b, err := p.PickColor(ctx, "")
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Printf("picked %.2f %.2f %.2f\n", r, g, b)
+}
+```
+
+</p>
+</details>
+
 <a name="Portal.SetBackgroundStatus"></a>
 ### func (\*Portal) SetBackgroundStatus
 
@@ -880,6 +955,25 @@ type PrintSetup struct {
     PageSetup map[string]any
     // Token lets Print use this setup without showing the dialog again.
     Token uint32
+}
+```
+
+<a name="ScreenshotOptions"></a>
+## type ScreenshotOptions
+
+ScreenshotOptions configure Screenshot. The zero value takes the whole desktop with a modal dialog, if the desktop shows one.
+
+```go
+type ScreenshotOptions struct {
+    // Interactive lets the user choose what to capture (the screen, a
+    // window or an area) in the desktop's own dialog. False asks for the
+    // whole desktop without a choice; a desktop may still ask the user
+    // for permission the first time.
+    Interactive bool
+    // NotModal makes the dialog not block the parent window (the
+    // portal's modal option set to false). False keeps the portal's
+    // default, a modal dialog.
+    NotModal bool
 }
 ```
 

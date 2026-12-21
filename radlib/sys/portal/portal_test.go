@@ -173,6 +173,8 @@ func (f *fakePortal) serve(owned chan bool) {
 			f.bus.ReplyValues(m, "o", handle)
 		case ifPrint + ".PreparePrint", ifPrint + ".Print":
 			f.printCall(m, vs)
+		case ifScreenshot + ".Screenshot", ifScreenshot + ".PickColor":
+			f.screenshotCall(m, vs)
 		case ifRequest + ".Close":
 			f.mu.Lock()
 			f.closed = append(f.closed, m.Path)

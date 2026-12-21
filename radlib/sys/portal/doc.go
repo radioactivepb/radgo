@@ -4,7 +4,8 @@
 // and save dialogs, the appearance settings (dark mode, accent colour,
 // contrast), opening URIs in the user's preferred application, showing
 // a file in its folder (OpenDirectory), printing (PreparePrint and
-// Print), and global shortcuts.
+// Print), screenshots and picking a colour from the screen (Screenshot
+// and PickColor), and global shortcuts.
 // Portal.Bus gives the connection for interfaces this package doesn't
 // wrap.
 //
@@ -30,7 +31,7 @@
 // private bus and cover Settings, the FileChooser calls (OpenFile,
 // OpenFolder, SaveFile), OpenURI, OpenDirectory, Inhibit, PreparePrint
 // and Print (including the document's file descriptor reaching the
-// portal) and the unavailable case. Print's use with a real portal is
+// portal), Screenshot and PickColor, and the unavailable case. Print's use with a real portal is
 // untested: which document formats a desktop's print backend accepts
 // (PDF is the one to expect), and the exact settings and page-setup
 // keys it returns, follow the portal documentation and GTK's print

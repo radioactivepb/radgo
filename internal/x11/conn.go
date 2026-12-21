@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/peercred"
+	"git.radon.win/radon/radgo/internal/peercred"
 )
 
 // ErrClosed is returned once the connection is closed or lost.
@@ -710,6 +710,11 @@ func (c *Conn) Wake() {
 	default:
 	}
 }
+
+// Abort closes the socket, so a request waiting on the server returns
+// ErrClosed. Unlike Close it may be called from any goroutine; the
+// goroutine that uses the connection still calls Close.
+func (c *Conn) Abort() { c.nc.Close() }
 
 // Close closes the connection.
 func (c *Conn) Close() error {

@@ -1,0 +1,63 @@
+// Package install installs a program for the current user, without
+// administrator rights, and uninstalls it. The program copies itself (and
+// any files it names) to the user's program folder, adds itself to the
+// system's menus, registers its file types, and keeps a record of what
+// it wrote, so Uninstall removes exactly that.
+//
+//	if inst, _ := install.Find(app.ID); inst == nil && askUser() {
+//		inst, err := install.Install(ctx, &install.Options{App: app})
+//		if err != nil { ... }
+//		install.Relaunch(inst) // start the installed copy, then exit
+//	}
+//
+// On Linux the AppImage, or the program and its Files for a tarball,
+// goes to ~/.local/share/<ID>, with a desktop file in
+// ~/.local/share/applications, PNG icons in the hicolor theme, and
+// optionally a link in ~/.local/bin. An AppImage counts only when it is
+// the one this process runs from: a program started from an AppImage
+// terminal inherits that terminal's $APPIMAGE, which Install ignores.
+// The downloaded AppImage is moved unless Options.KeepSource is set.
+// File types and URL schemes are registered through sys/assoc with the
+// installed path.
+//
+// Install never asks for administrator rights and never shows UI: the
+// program asks the user. Find, Install, Uninstall and Relaunch refuse to run
+// with administrator rights (ErrElevated): an elevated process would
+// follow links the user can plant in their own folders. Programs
+// installed by Flatpak, Snap or a system package are left alone
+// (ErrManaged).
+//
+// # The record
+//
+// Install writes a record of every file, link and folder it creates to
+// the user's data folder (radlib-install/<ID>.json, outside the install
+// folder), before it writes the first file and again after each one, so
+// an install that stops part way can still be uninstalled. The record is
+// a file the user (and any program the user runs) can change, so
+// Uninstall does not trust it: it removes a file only when the file lies
+// under one of the folders Install writes to and still has the content
+// Install wrote (its SHA-256), a link only when it still points where
+// Install pointed it, and a folder only when Install created it and it is
+// empty. It never removes a whole tree. Two exceptions: the program in
+// the default install folder (named for the app's ID), which app/update
+// replaces in place, and a file that an install which stopped part way
+// had planned (in the install folder, or named for the ID: not the
+// command link), are removed whatever their content. Neither holds in a
+// folder chosen with Options.Dir, where only the hash counts, so a
+// program updated there is left. Desktop files are compared without their
+// MimeType lines, which sys/assoc changes in place. Files the program
+// creates later in its install folder stay: keep settings and data in
+// the folders sys/dirs names, not beside the program. Files Uninstall
+// leaves behind are listed in a *LeftoverError.
+//
+// These rules limit what a changed record can do, but a program that
+// can change the record can also delete the user's files itself. The
+// boundary that matters is the one above: elevated code never reads the
+// record.
+//
+// # Status
+//
+// Experimental: new in 0.3. Linux is tested in temporary folders only;
+// not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows
+// and macOS return ErrUnsupported in this build.
+package install

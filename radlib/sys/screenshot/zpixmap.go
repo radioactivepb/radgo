@@ -80,3 +80,15 @@ func (f zFormat) decode(dst *image.RGBA, x0, y0 int, data []byte, stride, w, h i
 		}
 	}
 }
+
+// bgrx copies n rows of w B, G, R, X pixels into img from row y, with
+// alpha 255.
+func bgrx(img *image.RGBA, y int, pix []byte, w, n int) {
+	for j := range n {
+		src := pix[j*4*w : (j+1)*4*w]
+		dst := img.Pix[(y+j)*img.Stride:][:4*w]
+		for i := 0; i < len(src); i += 4 {
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = src[i+2], src[i+1], src[i], 0xff
+		}
+	}
+}

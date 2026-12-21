@@ -234,7 +234,8 @@ type Options struct {
     // the secure-location check (ErrInsecurePath).
     Path string
     // Args follow HelperArg. They are passed as an argument array, never
-    // through a shell. No NUL; at most DefaultMaxArgs bytes together.
+    // through a shell. At most 64, valid UTF-8 without control characters
+    // (pkexec shows them in its dialog), DefaultMaxArgs bytes together.
     // The helper refuses them unless its Server.CheckArgs accepts them.
     Args []string
     // Prompt is an extra line in the macOS password dialog ("Pad needs to
@@ -361,7 +362,7 @@ type Server struct {
     // are no built-in commands.
     Commands map[string]Handler
     // MaxMessage caps a frame either way, in bytes. Zero means
-    // DefaultMaxMessage.
+    // DefaultMaxMessage; at most 64 MiB.
     MaxMessage int
     // IdleTimeout ends the helper after this long without a call. Zero
     // means DefaultIdleTimeout.

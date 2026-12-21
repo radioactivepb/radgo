@@ -289,15 +289,19 @@ func TestServeChecks(t *testing.T) {
 
 func TestCheckOptions(t *testing.T) {
 	for name, o := range map[string]*Options{
-		"relative path":  {Path: "pad"},
-		"unclean path":   {Path: "/usr/../usr/bin/pad"},
-		"NUL argument":   {Args: []string{"a\x00b"}},
-		"long arguments": {Args: []string{strings.Repeat("x", DefaultMaxArgs+1)}},
-		"prompt control": {Prompt: "a\nb"},
-		"prompt escape":  {Prompt: "\x1b[2J"},
-		"prompt long":    {Prompt: strings.Repeat("x", 257)},
-		"prompt UTF-8":   {Prompt: "\xff"},
-		"negative max":   {MaxMessage: -1},
+		"relative path":    {Path: "pad"},
+		"unclean path":     {Path: "/usr/../usr/bin/pad"},
+		"NUL argument":     {Args: []string{"a\x00b"}},
+		"long arguments":   {Args: []string{strings.Repeat("x", DefaultMaxArgs+1)}},
+		"argument newline": {Args: []string{"x\n\nAuthentication is needed"}},
+		"argument escape":  {Args: []string{"\x1b[2J"}},
+		"argument UTF-8":   {Args: []string{"\xff"}},
+		"many arguments":   {Args: make([]string, 65)},
+		"prompt control":   {Prompt: "a\nb"},
+		"prompt escape":    {Prompt: "\x1b[2J"},
+		"prompt long":      {Prompt: strings.Repeat("x", 257)},
+		"prompt UTF-8":     {Prompt: "\xff"},
+		"negative max":     {MaxMessage: -1},
 	} {
 		if _, err := checkOptions(o); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -328,3 +332,10 @@ func TestSanitize(t *testing.T) {
 }
 
 var _ = json.Marshal
+
+func TestServeMaxMessageCap(t *testing.T) {
+	s := &Server{Commands: testCommands(), MaxMessage: 64<<20 + 1}
+	if err := s.serve(context.Background(), strings.NewReader(""), io.Discard, Caller{}, func(int) {}); err == nil {
+		t.Error("MaxMessage over 64 MiB accepted")
+	}
+}

@@ -34,6 +34,12 @@ func channel() (io.Reader, io.Writer, error) {
 		return nil, nil, err
 	}
 	syscall.CloseOnExec(fd)
+	// Non-blocking, so the os.File is pollable and writes can have a
+	// deadline (writeTimeout). Only this fd uses the pipe after Dup3.
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		syscall.Close(fd)
+		return nil, nil, err
+	}
 	if err := syscall.Dup3(2, 1, 0); err != nil {
 		syscall.Close(fd)
 		return nil, nil, err

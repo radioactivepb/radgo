@@ -244,10 +244,17 @@ func (c *Root) closeTool() {
 	if o := t.owner; o != nil {
 		o.toolRoots = slices.DeleteFunc(o.toolRoots, func(x *Root) bool { return x == c })
 	}
-	if w := c.content; w != nil && w.WidgetBase().root == c && w.WidgetBase().parent == nil {
+	switch w := c.content; {
+	case w == nil:
+	case w.WidgetBase().root != c:
+		c.content = nil // already shown in another Root (OnClose docked it again)
+	case w.WidgetBase().parent == nil:
 		c.SetContent(nil)
-	} else {
-		c.content = nil // already shown elsewhere (OnClose docked it again)
+	default:
+		// In a container that is in no Root yet: it keeps its parent,
+		// and leaves this Root.
+		detach(w, c)
+		c.content = nil
 	}
 	if !c.hostClosed() {
 		if h, ok := c.host.(interface{ Close() }); ok {

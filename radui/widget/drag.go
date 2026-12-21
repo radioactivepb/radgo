@@ -92,7 +92,9 @@ type Drag struct {
 // by a target or not, where the platform tells the end point), for a
 // cancelled one, and where the platform cannot tell a drop from a
 // cancel (window.DragEndUnknown, as on Wayland when the compositor does
-// not report the drop).
+// not report the drop). Whether the end point is on one of the
+// process's windows is estimated from each window's position and size,
+// so a drop just outside a window's edge may count as on it.
 //
 // Experimental: new in 0.3.
 func (d *Drag) DroppedOutside() bool {
@@ -575,17 +577,18 @@ const titleBarSlack = 40
 
 // ownWindowAt reports whether desktop point x, y (ScreenPosition's
 // coordinates) is on a shown window of this process that r can reach:
-// the windows of r's App (or of r alone), with their dialog and tool
-// windows. A window's area is taken from its frame's position and its
-// content size, plus titleBarSlack.
+// the windows of the loop that serves r (Run, RunWith, an App), or r's
+// alone, with their dialog and tool windows. A window's area is an
+// estimate: its frame's position and its content size, plus
+// titleBarSlack; other applications' windows over it are not seen.
 func (r *Root) ownWindowAt(x, y int) bool {
 	top := r
 	for o := top.ownerRoot(); o != nil; o = top.ownerRoot() {
 		top = o
 	}
 	roots := []*Root{top}
-	if top.app != nil && top.app.set != nil {
-		roots = top.app.set.roots
+	if top.set != nil {
+		roots = top.set.roots
 	}
 	var hit func(rs []*Root) bool
 	hit = func(rs []*Root) bool {

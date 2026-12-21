@@ -3,6 +3,7 @@
 package window
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -131,8 +132,10 @@ type x11Drag struct {
 	action       uint32
 
 	// released: the button is up. From then on the pointer is the
-	// app's again and the drag only waits for the target.
-	released bool
+	// app's again and the drag only waits for the target. relX and relY
+	// are where it went up, for DragEndEvent.
+	released   bool
+	relX, relY int16
 	relTime  uint32
 	dropped  bool
 	deadline time.Time
@@ -621,6 +624,7 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 func (b *x11Backend) dragReleased(ie x11.InputEvent) {
 	d := b.dnd.out
 	d.released, d.relTime = true, ie.Time
+	d.relX, d.relY = ie.RootX, ie.RootY
 	ww := d.win
 	if !d.inside || b.windows[ww.id] != ww {
 		return
@@ -762,7 +766,18 @@ func (b *x11Backend) dragEnd(a DragAction, keep bool) {
 	if b.windows[ww.id] != ww {
 		return // closed meanwhile
 	}
-	b.app.push(DragEndEvent{Window: ww.w, Action: a})
+	// A drag the user let go of was dropped, even when the target then
+	// stopped answering; one that ends with the button held was
+	// cancelled (Escape, or the window unmapped).
+	end := DragEndEvent{Window: ww.w, Action: a, Kind: DragEndCancelled}
+	if d.released {
+		s := ww.w.scale
+		end.Kind = DragEndDropped
+		end.ScreenX = int(math.Round(float64(d.relX) / s))
+		end.ScreenY = int(math.Round(float64(d.relY) / s))
+		end.ScreenKnown = true
+	}
+	b.app.push(end)
 	if d.inside && !d.released {
 		// Cancelled with the button still held, over the window it left
 		// at the start.

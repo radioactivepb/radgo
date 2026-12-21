@@ -80,7 +80,6 @@ type Picker struct {
 	prevRect gfx.Rect // the preview line
 
 	target  widget.Widget // ShowFor's text widget
-	editor  widget.Widget // the part of target that has the caret
 	closeFn func()        // closes the picker's popover; nil when not shown
 	sub     func()        // closes the variants or tone popover
 	subGen  int           // counts the variants and tone popovers

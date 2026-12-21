@@ -44,7 +44,7 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 	} else {
 		editor = target
 	}
-	p.target, p.editor = target, editor
+	p.target = target
 	if tc, ok := editor.(widget.TextInputClient); ok {
 		s := tc.TextInputSpec()
 		if s.CaretH > 0 {
@@ -114,7 +114,7 @@ func (p *Picker) ShowAt(owner widget.Widget, side window.PopupSide) (close func(
 // clears the search and takes in recent changes.
 func (p *Picker) prepare() {
 	p.close()
-	p.target, p.editor = nil, nil
+	p.target = nil
 	if p.recentUp {
 		// Before the search is cleared, so the place it began at is
 		// found in the new sections.
@@ -152,8 +152,16 @@ func (p *Picker) close() {
 func (p *Picker) closed() {
 	p.closeSub()
 	p.closeFn = nil
-	p.target, p.editor = nil, nil
+	p.target = nil
 	p.showGen++
+}
+
+// rootOf returns w's Root, or nil for a nil w or one not in a Root.
+func rootOf(w widget.Widget) *widget.Root {
+	if w == nil {
+		return nil
+	}
+	return w.WidgetBase().Root()
 }
 
 // insert puts s into target. A target that takes no inserts itself (a
@@ -195,23 +203,20 @@ func (p *Picker) pick(e *emoji.Emoji, keep bool) {
 	if e == nil {
 		return
 	}
-	target, editor := p.target, p.editor
-	moved := false
-	if target != nil && editor != nil && editor != target && editor.WidgetBase().Root() == nil {
-		// The text part left while the picker was open (the target
-		// rebuilt it): look again, for a text part only.
-		editor, moved = findFocusable(target, true), true
-		p.editor = editor
-	}
+	target := p.target
 	p.addRecent(e)
 	if !keep && p.closeFn != nil {
 		p.close() // the focus goes back to target first
 	}
-	if target != nil && target.WidgetBase().Root() != nil {
-		insert(target, editor, e.String())
-		if moved && !keep && editor != nil {
-			// The focus went back to the part that left.
-			target.WidgetBase().Root().SetFocus(editor)
+	if r := rootOf(target); r != nil {
+		// The part that takes the text, found now: the target may have
+		// rebuilt its parts while the picker was open.
+		editor := focusable(target)
+		if !keep && editor != nil && r.Focus() != editor {
+			r.SetFocus(editor) // the part that had it is gone
+		}
+		if rootOf(target) == r {
+			insert(target, editor, e.String())
 		}
 	}
 	if p.OnPick != nil {

@@ -108,6 +108,28 @@ type Options struct {
 	// touch lifted). A press on Owner raises the modal window. It is
 	// ignored without Owner. Experimental.
 	Modal bool
+	// ToolWindow makes an owned window (Owner set) a tool window, such
+	// as a floating panel or a palette, instead of a dialog: it is never
+	// modal (Modal is ignored), the desktop types it as a utility
+	// window, it is not centered over Owner, and on macOS it is not a
+	// child window, so it does not move with Owner. Like any owned
+	// window it stays above Owner, stays out of the task bar, and closes
+	// and hides with Owner. Ignored without Owner.
+	//
+	// Experimental: new in 0.3.
+	ToolWindow bool
+	// ScreenX and ScreenY, with Positioned, ask for the top left of the
+	// new window's frame on the desktop, in the coordinates of
+	// SetScreenPosition, before the window is first shown. The window
+	// is kept inside the work area of the monitor that holds the point.
+	// Ignored on Wayland, where the compositor places windows.
+	//
+	// Experimental: new in 0.3.
+	ScreenX, ScreenY int
+	// Positioned makes NewWindow use ScreenX and ScreenY.
+	//
+	// Experimental: new in 0.3.
+	Positioned bool
 }
 
 // App owns the connection to the window system and every window opened
@@ -201,7 +223,8 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 		return nil, err
 	}
 	o = capOptions(o)
-	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
+	o = a.placeStart(o)
+	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
@@ -376,8 +399,10 @@ type Window struct {
 	modal         bool
 	owned         []*Window
 	hiddenByOwner bool
-	held          heldInput
-	pressedHere   uint64
+	// tool is Options.ToolWindow with an Owner (toolwindow.go).
+	tool        bool
+	held        heldInput
+	pressedHere uint64
 
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen

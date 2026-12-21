@@ -19,6 +19,13 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // shared input filter only: runModalForWindow: would block the loop,
 // and AppKit cannot call back into Go. A sheet (beginSheet:) is not
 // used: it is fixed to the owner's title bar.
+//
+// A tool window (Options.ToolWindow) is not a child window, so it does
+// not move with its owner. It sits at NSFloatingWindowLevel instead,
+// with hidesOnDeactivate (it does not float over other apps), out of
+// the Window menu, and with FullScreenAuxiliary collection behaviour so
+// it shows in the owner's full-screen Space. It opens at
+// Options.Positioned's point, else centered over its owner.
 
 // ownedCocoa returns the cocoaWindow behind w, or nil.
 func ownedCocoa(w *Window) *cocoaWindow {
@@ -64,14 +71,45 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 		y = max(min(y, vf.Origin.Y+vf.Size.H-df.Size.H), vf.Origin.Y)
 	}
 	cw.win.Send("setFrameOrigin:", darwin.Point{X: x, Y: y})
+	if o.ToolWindow {
+		cw.toolSetup(o)
+		return true
+	}
 	cw.attachToOwner()
 	return true
+}
+
+// toolSetup makes an owned window a tool window, placed at the start
+// position when o has one.
+func (cw *cocoaWindow) toolSetup(o Options) {
+	const (
+		floatingLevel       = 3      // NSFloatingWindowLevel
+		fullScreenAuxiliary = 1 << 8 // NSWindowCollectionBehaviorFullScreenAuxiliary
+	)
+	cw.win.Send("setLevel:", int64(floatingLevel))
+	cw.win.Send("setHidesOnDeactivate:", true)
+	cw.win.Send("setExcludedFromWindowsMenu:", true)
+	cw.win.Send("setCollectionBehavior:", uint64(fullScreenAuxiliary))
+	cw.placeStart(o)
+}
+
+// placeStart puts the window's frame at the start position of
+// Options.Positioned and reports whether o has one.
+func (cw *cocoaWindow) placeStart(o Options) bool {
+	if !o.Positioned {
+		return false
+	}
+	ph, ok := primaryScreenHeight()
+	if ok {
+		cw.win.Send("setFrameTopLeftPoint:", darwin.Point{X: float64(o.ScreenX), Y: ph - float64(o.ScreenY)})
+	}
+	return ok
 }
 
 // attachToOwner makes the window its owner's child window again.
 func (cw *cocoaWindow) attachToOwner() {
 	ow := cw.owner
-	if ow == nil || ow.w.closed || cw.attached {
+	if ow == nil || ow.w.closed || cw.attached || cw.w.tool {
 		return
 	}
 	ow.win.Send("addChildWindow:ordered:", cw.win, int64(1)) // NSWindowAbove

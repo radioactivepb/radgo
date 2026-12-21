@@ -397,9 +397,17 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if ownerDPI > 0 {
 		scale = float64(ownerDPI) / 96 // created on the owner's monitor
 	}
+	if o.Positioned { // toolwindow.go: created on the monitor of the point
+		if s, ok := b.startScale(o.ScreenX, o.ScreenY); ok {
+			scale = s
+		}
+	}
 	r := win32.Rect{Right: int32(scaled(o.Width, scale)), Bottom: int32(scaled(o.Height, scale))}
 	ww.adjustRect(&r, uint32(scale*96))
 	x, y := ww.ownedPlace(r.Width(), r.Height())
+	if o.Positioned {
+		x, y = int32(math.Round(float64(o.ScreenX)*scale)), int32(math.Round(float64(o.ScreenY)*scale))
+	}
 	h, err := createWindow(ww, func(tok uintptr) (win32.HWND, error) {
 		return win32.CreateWindowEx(ww.exStyle, className, o.Title, ww.style,
 			x, y, r.Width(), r.Height(), owner, 0, b.inst, tok)

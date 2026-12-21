@@ -56,11 +56,51 @@ func TestToolWindowBlockedByOwnerModal(t *testing.T) {
 	if clicks != 1 {
 		t.Fatalf("click without a modal: %d", clicks)
 	}
-	r.ShowDialog(NewDialog("Sure?", NewLabel("x")))
+	// A press held when the modal opens is cancelled: its release does
+	// not click.
+	c.Step(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: p.X, Y: p.Y})
+	dlg := NewDialog("Sure?", NewLabel("x"))
+	r.ShowDialog(dlg)
+	c.Step(window.ButtonEvent{Button: window.ButtonLeft, X: p.X, Y: p.Y})
 	click()
 	c.Step(window.CloseEvent{})
 	if clicks != 1 || asked != 0 {
 		t.Errorf("behind a modal: clicks %d, close asked %d; want 1, 0", clicks, asked)
+	}
+	dlg.Close()
+	click()
+	if clicks != 2 {
+		t.Errorf("after the modal closed: clicks %d, want 2", clicks)
+	}
+}
+
+// A tool window of a dialog window waits while another dialog window
+// is over that dialog.
+func TestToolWindowOfCoveredDialogBlocked(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	df, _ := dialogFactory(nil)
+	tf, _ := toolFactory(nil)
+	r.newDialogHost, r.newToolHost = df, tf
+	d1 := NewDialog("Settings", NewLabel("x"))
+	if err := r.ShowDialogWindow(d1); err != nil {
+		t.Fatal(err)
+	}
+	c, err := d1.child.OpenToolWindow(NewLabel("palette"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.toolBlocked() {
+		t.Fatal("blocked with no dialog over Settings")
+	}
+	d2 := NewDialog("Sure?", NewLabel("y"))
+	if err := r.ShowDialogWindow(d2); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.dialogRoots) != 2 {
+		t.Fatalf("%d dialog Roots on the main Root, want 2", len(r.dialogRoots))
+	}
+	if !c.toolBlocked() {
+		t.Error("the palette takes input under a second dialog")
 	}
 }
 

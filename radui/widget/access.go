@@ -382,6 +382,9 @@ func (r *Root) HandleAccess(req a11y.Request) {
 	if w == nil || w.WidgetBase().root != r || !accessLive(w) || !r.inScope(w) || len(r.dialogRoots) > 0 {
 		return
 	}
+	if r.tool != nil && r.toolBlocked() {
+		return // its owner shows a modal dialog
+	}
 	key := int(uint32(req.Node)) - 1
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
 		return

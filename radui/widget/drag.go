@@ -464,6 +464,9 @@ func (r *Root) endDrag() {
 // serves its root. OnEnd gets what a drop in this process did, if one
 // happened, and DragNone otherwise. Safe to call more than once.
 func (r *Root) endDragClosed() {
+	if r.over != nil && r.over.Source != nil && r.over.overOwn {
+		r.over.overOwn, r.over.leftAt = false, r.now() // a window under it closed
+	}
 	r.over = nil
 	d := r.drag
 	if d == nil {

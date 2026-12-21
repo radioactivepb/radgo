@@ -316,29 +316,62 @@ func (c *Root) ownerKey(e *KeyEvent) bool {
 	return o.ownerKey(e) // a tool window's tool window
 }
 
-// toolBlocked reports whether a tool window's owner (or the owner of a
-// tool window that owns it) shows a modal dialog: in a window of its
-// own or in the window. Its input then waits, as the owner's does.
+// toolBlocked reports whether a tool window waits for a modal dialog:
+// its owner shows one (in a window of its own or in the window), or the
+// owner is a tool window that waits, or a dialog window with another
+// dialog window over it. Its input then waits, as the owner's does.
 func (c *Root) toolBlocked() bool {
-	for o := c; o.tool != nil; o = o.tool.owner {
-		if o.tool.owner.modalOpen() {
-			return true
+	for r := c; ; {
+		switch {
+		case r.tool != nil:
+			if r.tool.owner.modalOpen() {
+				return true
+			}
+			r = r.tool.owner
+		case r.dlg != nil && r.dlg.owner != nil:
+			ds := r.dlg.owner.dialogRoots
+			return len(ds) > 0 && ds[len(ds)-1] != r
+		default:
+			return false
 		}
 	}
-	return false
 }
 
-// blockedInput reports whether ev is user input a tool window drops
-// while blocked (toolBlocked): pointer, keys, text, drops and its close
-// button. Pointer leaves and button releases still come, so no press
-// stays held.
-func blockedInput(ev window.Event) bool {
-	switch e := ev.(type) {
-	case window.KeyEvent, window.TextEvent, window.IMEEvent, window.ScrollEvent,
-		window.TouchEvent, window.GestureEvent, window.PenEvent, window.DropEvent, window.CloseEvent:
-		return true
-	case window.ButtonEvent:
-		return e.Pressed
+// cancelHeld ends a press the tool window's widgets hold when it starts
+// to wait (toolBlocked): the widget gets PointerCancel, so a drag or a
+// held button does not go on behind the modal dialog.
+func (c *Root) cancelHeld() {
+	if w := c.capture; w != nil {
+		c.capture, c.buttons = nil, 0
+		w.Event(&PointerEvent{Kind: PointerCancel})
+		w.WidgetBase().pressed = false
+		w.WidgetBase().Invalidate()
 	}
-	return false
+	c.cancelHold()
+}
+
+// blockedInput returns what a waiting tool window (toolBlocked) gets
+// for ev, and false to drop it. What starts input is dropped: presses
+// of buttons, keys, touches and the pen, text, scrolling and the close
+// button. A drop becomes a leave, so the drag's targets let it go. The
+// ends of presses, pointer moves, gestures and input-method events go
+// through, so nothing stays held.
+func blockedInput(ev window.Event) (window.Event, bool) {
+	switch e := ev.(type) {
+	case window.ButtonEvent:
+		return ev, !e.Pressed
+	case window.KeyEvent:
+		return ev, !e.Pressed
+	case window.TouchEvent:
+		return ev, e.Kind != window.TouchDown
+	case window.PenEvent:
+		return ev, e.Kind != window.PenDown
+	case window.DropEvent:
+		if e.Kind == window.DropDrop {
+			return window.DropEvent{Window: e.Window, Kind: window.DropLeave}, true
+		}
+	case window.TextEvent, window.ScrollEvent, window.CloseEvent:
+		return ev, false
+	}
+	return ev, true
 }

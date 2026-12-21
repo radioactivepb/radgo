@@ -384,14 +384,18 @@ func (rs *roots) removeEntry(e entry) bool {
 
 // plannedOurs reports whether a planned (unhashed) entry at p counts as
 // Install's: anything in the default install folder, which is named for
-// the app's ID, and in the platform folders a file named for the ID (the
-// icons, the desktop file). Not the command link, whose name the caller
-// chose, and nothing in an Options.Dir folder.
+// the app's ID, and in the platform folders exactly the files Install
+// names for the ID: applications/<ID>.desktop and the hicolor
+// .../apps/<ID>.png icons. Not the command link, whose name the caller
+// chose, not another app whose ID starts with this one, and nothing in
+// an Options.Dir folder.
 func (rs *roots) plannedOurs(p string) bool {
 	if within(p, rs.dir) {
 		return !rs.custom
 	}
-	return strings.HasPrefix(filepath.Base(p), rs.id+".")
+	base, parent := filepath.Base(p), filepath.Base(filepath.Dir(p))
+	return base == rs.id+".desktop" && parent == "applications" ||
+		base == rs.id+".png" && parent == "apps"
 }
 
 // removeDirs removes the folders Install created, deepest first, when

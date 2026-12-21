@@ -14,6 +14,49 @@ It is a separate package, opt\-in, because the emoji data it needs adds about 10
 
 The picker hides emoji that the fonts it draws with cannot show as one colour glyph \(see CanDraw\), as the system pickers do: emoji data is often newer than the installed emoji font, and Windows has no flags. Options.Show changes that.
 
+### Quick start
+
+Make one Picker and keep it: it remembers the skin tone, the recent list and the scroll place between showings. Open it from a button or a shortcut beside a text widget with ShowFor, which inserts the emoji at the caret:
+
+```
+picker := emojipicker.New(nil)
+button := widget.NewButton("\U0001F600", func() { picker.ShowFor(area) })
+```
+
+For reactions and other uses that insert nothing, use ShowAt and OnPick:
+
+```
+picker.OnPick = func(p emojipicker.Pick) { addReaction(msg, p.Emoji.String()) }
+picker.ShowAt(reactButton, window.PopupAbove)
+```
+
+The picker writes no files. To keep the tone and the recent list across runs, save them where the app keeps its settings, for example with radlib's app/settings:
+
+```
+type Prefs struct {
+	EmojiTone   emoji.Tone `toml:"emoji-tone"`
+	EmojiRecent []string   `toml:"emoji-recent"`
+}
+prefs := st.Get()
+picker := emojipicker.New(&emojipicker.Options{Tone: prefs.EmojiTone, Recent: prefs.EmojiRecent})
+picker.OnToneChange = func(t emoji.Tone) { st.Update(func(p *Prefs) { p.EmojiTone = t }) }
+picker.OnRecentChange = func(r []string) { st.Update(func(p *Prefs) { p.EmojiRecent = r }) }
+```
+
+The recent list read back is checked: entries that are not an emoji are dropped. Other locales come from the unicode/emoji/annotations package: pass annotations.Load's result as Options.Annotations, and translate the labels with Options.Strings.
+
+The picker has no shortcut of its own, as it cannot know the app's keys. Ctrl\+. is a common choice on Linux and Windows. On macOS Ctrl\+Cmd\+Space belongs to the system's own picker; leave it alone.
+
+### Use
+
+The search field has the focus first. Typing searches names and keywords in the picker's locale; Enter picks the first result. Down or Tab moves into the grid, where the arrows move, Enter picks, and typed letters go back to the search. The category bar scrolls to a group. A pick closes the picker; with Shift held \(Shift\+Enter, Shift\+click\) it stays open. Escape closes it \(the first Escape clears a search\).
+
+One skin tone, chosen with the hand button at the bottom, applies to every emoji that has skin tones. A right click or long press on such an emoji, or the Menu key or Shift\+F10 on it, opens all its variants, including the mixed tones of two\-person emoji; picking one there does not change the default tone.
+
+A pick goes to the front of the recent list. While the picker is open in a popover the recent section stays as it was, so the emoji do not move under the pointer; it updates at the next showing. A picker placed in a layout updates it at once.
+
+Screen readers read each emoji's name in the picker's locale, and hear the number of results after a search.
+
 Use it from the UI goroutine only.
 
 ## Index
@@ -21,6 +64,23 @@ Use it from the UI goroutine only.
 - [Constants](<#constants>)
 - [func CanDraw\(f \*text.Face, s string\) bool](<#CanDraw>)
 - [type Options](<#Options>)
+- [type Pick](<#Pick>)
+- [type Picker](<#Picker>)
+  - [func New\(opt \*Options\) \*Picker](<#New>)
+  - [func \(p \*Picker\) AddRecent\(e \*emoji.Emoji\)](<#Picker.AddRecent>)
+  - [func \(p \*Picker\) Arrange\(\)](<#Picker.Arrange>)
+  - [func \(p \*Picker\) Event\(e widget.Event\) bool](<#Picker.Event>)
+  - [func \(p \*Picker\) Measure\(c widget.Constraints\) widget.Size](<#Picker.Measure>)
+  - [func \(p \*Picker\) Paint\(pt \*widget.Painter\)](<#Picker.Paint>)
+  - [func \(p \*Picker\) Query\(\) string](<#Picker.Query>)
+  - [func \(p \*Picker\) Recent\(\) \[\]string](<#Picker.Recent>)
+  - [func \(p \*Picker\) SetAnnotations\(a \*emoji.Annotations\)](<#Picker.SetAnnotations>)
+  - [func \(p \*Picker\) SetQuery\(q string\)](<#Picker.SetQuery>)
+  - [func \(p \*Picker\) SetRecent\(r \[\]string\)](<#Picker.SetRecent>)
+  - [func \(p \*Picker\) SetTone\(t emoji.Tone\)](<#Picker.SetTone>)
+  - [func \(p \*Picker\) ShowAt\(owner widget.Widget, side window.PopupSide\) \(close func\(\)\)](<#Picker.ShowAt>)
+  - [func \(p \*Picker\) ShowFor\(target widget.Widget\) \(close func\(\)\)](<#Picker.ShowFor>)
+  - [func \(p \*Picker\) Tone\(\) emoji.Tone](<#Picker.Tone>)
 - [type Strings](<#Strings>)
 
 
@@ -86,6 +146,217 @@ type Options struct {
 }
 ```
 
+<a name="Pick"></a>
+## type Pick
+
+Pick is one choice the user made.
+
+```go
+type Pick struct {
+    Emoji    *emoji.Emoji // as chosen, skin tone variant included
+    KeepOpen bool         // Shift was held: the picker stays open
+}
+```
+
+<a name="Picker"></a>
+## type Picker
+
+Picker is the emoji picker panel. Make one with New and keep it: it remembers the tone, the recent list and the scroll place between showings. Show it with ShowFor or ShowAt, or put it in a layout like any widget. Use it from the UI goroutine only.
+
+```go
+type Picker struct {
+    widget.Base
+    // OnPick is called after each pick (after the insert, with
+    // ShowFor).
+    OnPick func(Pick)
+    // OnToneChange is called when the user picks another default skin
+    // tone; save it to keep the tone across runs.
+    OnToneChange func(emoji.Tone)
+    // OnRecentChange is called with the new recent list (a copy, most
+    // recent first) after a pick changed it; save it to keep recents
+    // across runs.
+    OnRecentChange func(recent []string)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="New"></a>
+### func New
+
+```go
+func New(opt *Options) *Picker
+```
+
+New returns a picker set up by opt; nil means all defaults.
+
+<a name="Picker.AddRecent"></a>
+### func \(\*Picker\) AddRecent
+
+```go
+func (p *Picker) AddRecent(e *emoji.Emoji)
+```
+
+AddRecent puts e at the front of the recent list, as a pick does, for emoji the app inserted itself \(a :shortcode: the user typed, say\). It calls OnRecentChange when the list changed. A nil e or a skin tone component is ignored.
+
+<a name="Picker.Arrange"></a>
+### func \(\*Picker\) Arrange
+
+```go
+func (p *Picker) Arrange()
+```
+
+Arrange lays the parts out from the top: search field, category bar, grid \(or the empty state\), and the preview line with the tone button at its end.
+
+<a name="Picker.Event"></a>
+### func \(\*Picker\) Event
+
+```go
+func (p *Picker) Event(e widget.Event) bool
+```
+
+Event handles what the picker's parts pass up: typed text in the grid goes to the search field, and the Menu key, Shift\+F10 or a right click \(a long press on a touch screen\) on a tile with skin tone variants opens them.
+
+<a name="Picker.Measure"></a>
+### func \(\*Picker\) Measure
+
+```go
+func (p *Picker) Measure(c widget.Constraints) widget.Size
+```
+
+Measure asks for Columns by Rows tiles plus the search field, the category bar and the preview line, within c.
+
+<a name="Picker.Paint"></a>
+### func \(\*Picker\) Paint
+
+```go
+func (p *Picker) Paint(pt *widget.Painter)
+```
+
+Paint draws the panel and the preview line: the emoji under the pointer or the keyboard cursor, big, with its name and first shortcode.
+
+<a name="Picker.Query"></a>
+### func \(\*Picker\) Query
+
+```go
+func (p *Picker) Query() string
+```
+
+Query returns the search text.
+
+<a name="Picker.Recent"></a>
+### func \(\*Picker\) Recent
+
+```go
+func (p *Picker) Recent() []string
+```
+
+Recent returns the recent list, most recent first, as emoji strings: a copy.
+
+<a name="Picker.SetAnnotations"></a>
+### func \(\*Picker\) SetAnnotations
+
+```go
+func (p *Picker) SetAnnotations(a *emoji.Annotations)
+```
+
+SetAnnotations sets the locale of names, keywords and search; nil means English.
+
+<a name="Picker.SetQuery"></a>
+### func \(\*Picker\) SetQuery
+
+```go
+func (p *Picker) SetQuery(q string)
+```
+
+SetQuery sets the search text, as if the user typed it: the grid shows the matching emoji, or all of them again for an empty query.
+
+<a name="Picker.SetRecent"></a>
+### func \(\*Picker\) SetRecent
+
+```go
+func (p *Picker) SetRecent(r []string)
+```
+
+SetRecent replaces the recent list, checked as Options.Recent is. It does not call OnRecentChange.
+
+<a name="Picker.SetTone"></a>
+### func \(\*Picker\) SetTone
+
+```go
+func (p *Picker) SetTone(t emoji.Tone)
+```
+
+SetTone sets the default skin tone; zero means none, and a value that is not a tone is taken as none. It does not call OnToneChange.
+
+<a name="Picker.ShowAt"></a>
+### func \(\*Picker\) ShowAt
+
+```go
+func (p *Picker) ShowAt(owner widget.Widget, side window.PopupSide) (close func())
+```
+
+ShowAt opens the picker in a popover on side of owner and returns a function that closes it. Picks only call OnPick, for reactions and other uses that insert nothing. A pick closes it unless Shift was held. It does nothing for a nil owner or one not in a Root.
+
+<a name="Picker.ShowFor"></a>
+### func \(\*Picker\) ShowFor
+
+```go
+func (p *Picker) ShowFor(target widget.Widget) (close func())
+```
+
+ShowFor opens the picker in a popover at target's caret \(below target when it has no caret\) and returns a function that closes it. A pick closes it, puts the focus back on target and inserts the emoji there with widget.InsertText, then calls OnPick; Shift\+click or Shift\+Enter inserts and keeps it open. If target has left its window by then, nothing is inserted and OnPick is still called.
+
+It does nothing, and returns a function that does nothing, for a nil target, one not in a Root, or a read\-only one \(a ReadOnly method that reports true\). Showing the picker again first closes it where it was.
+
+<details><summary>Example</summary>
+<p>
+
+A picker beside a text area: the button opens it at the caret, and the app saves the tone and the recent list it reports.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/unicode/emoji"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/emojipicker"
+)
+
+func main() {
+	area := widget.NewTextArea()
+	picker := emojipicker.New(&emojipicker.Options{
+		Tone:   emoji.Medium,
+		Recent: []string{"\U0001F600", "not an emoji"}, // from the app's settings
+	})
+	picker.OnRecentChange = func(r []string) { fmt.Println("save recent:", r) }
+	picker.OnToneChange = func(t emoji.Tone) { fmt.Println("save tone:", t) }
+	button := widget.NewButton("\U0001F600", func() { picker.ShowFor(area) })
+	_ = widget.NewStack(area, button)
+
+	fmt.Println(picker.Recent(), picker.Tone())
+}
+```
+
+#### Output
+
+```
+[😀] medium skin tone
+```
+
+</p>
+</details>
+
+<a name="Picker.Tone"></a>
+### func \(\*Picker\) Tone
+
+```go
+func (p *Picker) Tone() emoji.Tone
+```
+
+Tone returns the default skin tone; zero means none.
+
 <a name="Strings"></a>
 ## type Strings
 
@@ -98,6 +369,11 @@ type Strings struct {
     NoResults   string // shown when a search finds nothing: "No emoji found"
     SkinTone    string // the tone button's name: "Skin tone"
     DefaultTone string // the tone swatch with no skin tone: "Default"
+    Grid        string // the emoji grid's name for screen readers: "Emoji"
+    Variants    string // the skin tone variants popover's name: "Skin tone variants"
+    // Results is announced to screen readers after a search, with %d
+    // for the number of emoji found: "%d emoji".
+    Results string
 
     // Group labels, by emoji-test.txt group.
     Smileys    string // Smileys & Emotion: "Smileys & emotion"

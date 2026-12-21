@@ -153,12 +153,6 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	}
 
 	app := assoc.App{ID: a.ID, Name: a.Name, Exec: []string{target}, Icon: icon}
-	var extra []string
-	if j.types.unregister {
-		// The program's own run-time types go with the old set; they are
-		// registered again below.
-		extra = runtimeTypes(keptTypes(w, desktop), rec.Types)
-	}
 	if err := unregisterOld(ctx, w, j.types, app); err != nil {
 		return nil, err
 	}
@@ -173,14 +167,14 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		// any the program registered itself at run time.
 		e.MimeType = keptTypes(w, desktop)
 	}
-	if !emptyTypes(&a.Types) || len(e.MimeType) > 0 || len(extra) > 0 {
+	if !emptyTypes(&a.Types) || len(e.MimeType) > 0 {
 		e.Exec += " %U"
 	}
 	if err := w.writeFile(desktop, bytes.NewReader(e.File().Bytes()), 0o644); err != nil {
 		return nil, err
 	}
-	if j.types.register || len(extra) > 0 {
-		err := registerNew(ctx, w, j.types, app, a.Types, extra)
+	if j.types.register {
+		err := registerNew(ctx, w, j.types, app, a.Types)
 		// assoc adds MimeType to our desktop file in place, also when it
 		// fails later on: record the new content either way, so Uninstall
 		// still knows the file as ours.

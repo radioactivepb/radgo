@@ -1034,43 +1034,6 @@ func TestRecordLock(t *testing.T) {
 	}
 }
 
-// TestChangedTypesKeepRuntimeTypes: a set change unregisters the old set
-// but registers the program's own run-time types again.
-func TestChangedTypesKeepRuntimeTypes(t *testing.T) {
-	f := setup(t, true)
-	ctx := context.Background()
-	opt := &Options{App: f.app(), KeepSource: true}
-	if _, err := Install(ctx, opt); err != nil {
-		t.Fatal(err)
-	}
-	// The program registers a scheme of its own at run time.
-	if err := assoc.RegisterContext(ctx, assoc.App{ID: testID}, assoc.Types{Schemes: []string{"padrun"}}); err != nil {
-		t.Fatal(err)
-	}
-	r := readRec(t, f)
-	desktop := filepath.Join(f.data, "applications", testID+".desktop")
-	if err := (&writer{d: dirs.Default(), rec: r}).rehash(desktop); err != nil {
-		t.Fatal(err)
-	}
-	opt.App.Types.Files = nil
-	if _, err := Install(ctx, opt); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(desktop)
-	if !strings.Contains(string(b), "x-scheme-handler/padrun") || strings.Contains(string(b), "application/x-pad") {
-		t.Errorf("menu entry types:\n%s", b)
-	}
-	if got := mimeDefault(t, f, "x-scheme-handler/padrun"); got != testID+".desktop;" {
-		t.Errorf("run-time scheme default = %q", got)
-	}
-	if r := readRec(t, f); r.Types == nil || slices.Contains(r.Types.Schemes, "padrun") {
-		t.Errorf("record types = %+v", r.Types)
-	}
-	if err := Uninstall(ctx, testID, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestUnregisterFailureRetried: when the unregister of a changed set
 // fails, the record keeps the old set, so the next Install tries again.
 func TestUnregisterFailureRetried(t *testing.T) {

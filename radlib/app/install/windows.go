@@ -182,7 +182,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err := unregisterOld(ctx, w, j.types, app); err != nil {
 		return nil, err
 	}
-	if err := registerNew(ctx, w, j.types, app, a.Types, nil); err != nil {
+	if err := registerNew(ctx, w, j.types, app, a.Types); err != nil {
 		return nil, err
 	}
 
@@ -239,6 +239,7 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 			left = append(left, r.Files[i].Path)
 		}
 	}
+	left = append(left, rs.stranded...)
 	left = append(left, rs.removeUpdateFiles()...)
 	left = append(left, rs.removeDirs(r.Dirs)...)
 	// Only the entry for this ID, whatever the record lists (SR0 I9).
@@ -304,7 +305,9 @@ func moveToTemp(root *os.Root, dir, rel string) error {
 	// os.Root cannot move a file out of its folder, so the rename goes by
 	// path. If a folder on that path was swapped in the meantime (a
 	// junction), the file moved is not the one the root showed: move it
-	// back and give up.
+	// back and give up. A swap between the checks and the rename is
+	// still possible; it takes a program running as the same user, which
+	// could move the file itself.
 	src := filepath.Join(dir, rel)
 	pre, err := os.Lstat(src)
 	if err != nil || !os.SameFile(fi, pre) {
@@ -315,7 +318,9 @@ func moveToTemp(root *os.Root, dir, rel string) error {
 		return err
 	}
 	if moved, err := os.Lstat(dst); err != nil || !os.SameFile(pre, moved) {
-		os.Rename(dst, src)
+		if err := os.Rename(dst, src); err != nil {
+			return &strandedError{path: dst, err: fmt.Errorf("install: a file changed while moving the program, and moving it back to %s failed: %w", src, err)}
+		}
 		return errors.New("install: the program changed while moving it")
 	}
 	return nil

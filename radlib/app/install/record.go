@@ -255,7 +255,18 @@ type roots struct {
 	parent string   // the install folder's parent (only the folder itself)
 	others []string // platform folders (files and created subfolders)
 	owned  []string // files in others named for the app (see plannedOurs)
+	// stranded are files moveRunning moved out and could not move back.
+	stranded []string
 }
+
+// strandedError is moveRunning's error when it moved a file it should
+// not have and could not move it back from path.
+type strandedError struct {
+	path string
+	err  error
+}
+
+func (e *strandedError) Error() string { return e.err.Error() }
 
 // folders are the platform's folders for one app.
 type folders struct {
@@ -438,6 +449,10 @@ func (rs *roots) removeEntry(e entry) bool {
 	err = root.Remove(rel)
 	if err != nil && e.Path == rs.target && moveRunning != nil {
 		err = moveRunning(root, rootDir, rel)
+		var se *strandedError
+		if errors.As(err, &se) {
+			rs.stranded = append(rs.stranded, se.path)
+		}
 	}
 	return err == nil
 }

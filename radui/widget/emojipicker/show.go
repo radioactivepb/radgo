@@ -167,10 +167,13 @@ func insert(target, editor widget.Widget, s string) {
 		return
 	}
 	attached := editor.WidgetBase().Root() != nil
-	if attached && editsText(editor) && widget.InsertText(editor, s) {
+	if editsText(editor) {
+		if attached {
+			widget.InsertText(editor, s) // refused whole, or in whole
+		}
 		return
 	}
-	if !widget.InsertText(target, s) && attached && !editsText(editor) {
+	if !widget.InsertText(target, s) && attached {
 		widget.InsertText(editor, s)
 	}
 }

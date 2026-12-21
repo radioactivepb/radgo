@@ -239,12 +239,26 @@ const mprisPlayerIface = "org.mpris.MediaPlayer2.Player"
 // shuffle or repeat request. sys/mpris stores the desktop's value only
 // after the callback returns, on the bus's handler goroutine, which
 // serves calls one at a time in order; a call to our own player is
-// served after that, so once it returns the value can be put back.
+// served after that, so once it succeeds the value can be put back.
+// A failed call (the bus's queue full, say) is tried again until the
+// bus closes, since a revert before the store would be lost.
 func revertAfterSet(bus *dbus.Client, s *Session, ch change) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	_, _ = bus.GetProperty(ctx, bus.Name(), mpris.ObjectPath, mprisPlayerIface, "PlaybackStatus")
-	cancel()
-	s.reapply(ch)
+	wait := 10 * time.Millisecond
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, err := bus.GetProperty(ctx, bus.Name(), mpris.ObjectPath, mprisPlayerIface, "PlaybackStatus")
+		cancel()
+		if err == nil {
+			s.reapply(ch)
+			return
+		}
+		select {
+		case <-bus.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, time.Second)
+	}
 }
 
 func (m *mprisBackend) setMetadata(st *snapshot) error {

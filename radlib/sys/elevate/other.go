@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !(windows && go1.25)
 
 package elevate
 
@@ -7,10 +7,13 @@ import (
 	"io"
 )
 
-// Windows (slice 2) and macOS (slice 3) are not built yet.
+// macOS (slice 3) is not built yet. Windows needs Go 1.25, whose
+// os.NewFile takes overlapped pipe handles (deadlines, Close during a read).
 
 func start(ctx context.Context, o *Options) (*Helper, error) { return nil, ErrUnsupported }
 
 func prepare() (Caller, error) { return Caller{UID: -1}, ErrUnsupported }
 
-func channel() (io.Reader, io.Writer, error) { return nil, nil, ErrUnsupported }
+func splitArgs(args []string) (string, []string, error) { return "", args[2:], nil }
+
+func channel(string, *Caller) (io.Reader, io.Writer, error) { return nil, nil, ErrUnsupported }

@@ -1,0 +1,451 @@
+//go:build windows && go1.25
+
+package elevate
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+)
+
+const (
+	waitObject0 = 0 // WAIT_OBJECT_0
+	stillActive = 259
+)
+
+// start runs the helper through UAC (design section 3, Windows channel
+// detail, with SR0 B1, I2 and I3):
+//  1. open the program and every folder above it, sharing read only, and
+//     keep the handles until hello, so nothing on the path can be
+//     replaced or renamed between the check and the start;
+//  2. run the B1 rule on those handles;
+//  3. create a private pipe with a random name and start waiting for
+//     its one client;
+//  4. ShellExecuteEx "runas" with the checked path, never a class or an
+//     association, on a COM thread;
+//  5. check the started process's image is that path, its pid is the
+//     pipe's client, and the hello frame's pid is that pid too.
+func start(ctx context.Context, o *Options) (*Helper, error) {
+	path := o.Path
+	if path == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		path = exe
+	}
+	if err := visiblePath(path); err != nil {
+		return nil, err
+	}
+	held, err := holdPath(path)
+	if err != nil {
+		return nil, err
+	}
+	defer held.close()
+	if err := startHooks.check(held, path); err != nil {
+		return nil, err
+	}
+
+	name, err := newPipeName()
+	if err != nil {
+		return nil, err
+	}
+	pipe, err := createPipe(name)
+	if err != nil {
+		return nil, err
+	}
+	pipeOwned := true
+	defer func() {
+		if pipeOwned {
+			syscall.CloseHandle(pipe)
+		}
+	}()
+	evh, err := win32.CreateEvent(true, false)
+	if err != nil {
+		return nil, err
+	}
+	ev := syscall.Handle(evh)
+	defer syscall.CloseHandle(ev)
+	ov := &syscall.Overlapped{HEvent: ev}
+	pending := false
+	switch err := win32.ConnectNamedPipe(win32.Handle(pipe), ov); {
+	case err == nil, err == syscall.Errno(win32.ERROR_PIPE_CONNECTED):
+		win32.SetEvent(evh)
+	case err == syscall.Errno(win32.ERROR_IO_PENDING):
+		pending = true
+	default:
+		return nil, fmt.Errorf("elevate: waiting on the pipe: %w", err)
+	}
+	cancelConnect := func() {
+		if pending {
+			syscall.CancelIoEx(pipe, ov)
+			win32.GetOverlappedResult(win32.Handle(pipe), ov, true)
+			pending = false
+		}
+	}
+	defer cancelConnect()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err // no prompt for a request already given up
+	}
+	params := helperParams(name, o.Args)
+	res := startHooks.runas(path, params, o.Window)
+	var sr runasResult
+	select {
+	case sr = <-res:
+	case <-ctx.Done():
+		// The prompt cannot be taken down. When it ends, the process (if
+		// any) is stopped; it would find no pipe anyway.
+		go func() {
+			if r := <-res; r.proc != 0 {
+				syscall.TerminateProcess(r.proc, 1)
+				syscall.CloseHandle(r.proc)
+			}
+		}()
+		return nil, ctx.Err()
+	}
+	if sr.err != nil {
+		if errors.Is(sr.err, syscall.Errno(win32.ERROR_CANCELLED)) {
+			return nil, ErrCanceled
+		}
+		return nil, fmt.Errorf("elevate: starting the helper: %w", sr.err)
+	}
+	if sr.proc == 0 {
+		return nil, errors.New("elevate: the shell started no process")
+	}
+	proc := sr.proc
+	procOwned := true
+	defer func() {
+		if procOwned {
+			syscall.TerminateProcess(proc, 1)
+			syscall.CloseHandle(proc)
+		}
+	}()
+	// SR0 I2: the process runs the program that was checked, so the
+	// runas verb was not redirected to something else.
+	img, err := startHooks.image(proc)
+	if err != nil {
+		return nil, fmt.Errorf("elevate: reading the helper's program path: %w", err)
+	}
+	if !strings.EqualFold(img, path) {
+		return nil, fmt.Errorf("%w: the started process runs %q, not %q", errProtocol, img, path)
+	}
+	pid := win32.GetProcessId(win32.Handle(proc))
+
+	// The prompt is over: the helper has helloTimeout to connect and
+	// answer (SR0 I6).
+	deadline := time.Now().Add(helloTimeout)
+	for connected := !pending; !connected; {
+		r, _ := syscall.WaitForSingleObject(ev, 100)
+		switch {
+		case r == waitObject0:
+			pending = false
+			if _, err := win32.GetOverlappedResult(win32.Handle(pipe), ov, false); err != nil {
+				return nil, fmt.Errorf("elevate: waiting on the pipe: %w", err)
+			}
+			connected = true
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case time.Now().After(deadline):
+			return nil, errors.New("elevate: the helper did not answer in time")
+		default:
+			if code, ok := exited(proc); ok {
+				return nil, fmt.Errorf("elevate: the helper exited with status %d before it answered", code)
+			}
+		}
+	}
+	client, err := win32.GetNamedPipeClientProcessId(win32.Handle(pipe))
+	if err != nil || client != pid {
+		return nil, fmt.Errorf("%w: pipe client is pid %d, started pid %d", errProtocol, client, pid)
+	}
+
+	f := os.NewFile(uintptr(pipe), name)
+	pipeOwned = false
+	wait := func(timeout time.Duration) error {
+		defer syscall.CloseHandle(proc)
+		r, _ := syscall.WaitForSingleObject(proc, uint32(timeout/time.Millisecond))
+		if r != waitObject0 {
+			return errors.New("elevate: the helper did not exit in time")
+		}
+		code, _ := exited(proc)
+		if code != 0 {
+			return fmt.Errorf("elevate: the helper exited with status %d", code)
+		}
+		return nil
+	}
+	type hello struct {
+		h   *Helper
+		err error
+	}
+	got := make(chan hello, 1)
+	go func() {
+		h, err := handshake(f, f, o.MaxMessage, wait)
+		got <- hello{h, err}
+	}()
+	var r hello
+	select {
+	case r = <-got:
+	case <-ctx.Done():
+		f.Close()
+		return nil, ctx.Err()
+	case <-time.After(time.Until(deadline)):
+		f.Close()
+		return nil, errors.New("elevate: the helper did not answer in time")
+	}
+	if r.err != nil {
+		f.Close()
+		return nil, r.err
+	}
+	if r.h.pid != int(pid) {
+		f.Close()
+		return nil, fmt.Errorf("%w: hello from pid %d, started pid %d", errProtocol, r.h.pid, pid)
+	}
+	procOwned = false
+	return r.h, nil
+}
+
+// exited reports a process's exit code once it has exited.
+func exited(p syscall.Handle) (uint32, bool) {
+	var code uint32
+	if err := syscall.GetExitCodeProcess(p, &code); err != nil || code == stillActive {
+		if r, _ := syscall.WaitForSingleObject(p, 0); r != waitObject0 {
+			return 0, false
+		}
+	}
+	return code, true
+}
+
+// helperParams is ShellExecuteEx's parameter string: HelperArg, the
+// pipe name, then the app's arguments, each quoted with
+// syscall.EscapeArg (no shell is involved).
+func helperParams(pipe string, args []string) string {
+	q := []string{syscall.EscapeArg(HelperArg), syscall.EscapeArg(pipe)}
+	for _, a := range args {
+		q = append(q, syscall.EscapeArg(a))
+	}
+	return strings.Join(q, " ")
+}
+
+// newPipeName is a pipe name with 128 random bits from crypto/rand.
+func newPipeName() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return pipePrefix + hex.EncodeToString(b[:]), nil
+}
+
+// createPipe creates the one instance of pipe name: overlapped, byte
+// mode, local clients only, and open to this user and BUILTIN\
+// Administrators only (an administrator's account may run the helper
+// when the user is a standard user).
+func createPipe(name string) (syscall.Handle, error) {
+	sid, err := currentUser()
+	if err != nil {
+		return 0, err
+	}
+	sd, err := win32.SecurityDescriptorFromString("D:P(A;;GA;;;" + sid + ")(A;;GA;;;BA)")
+	if err != nil {
+		return 0, fmt.Errorf("elevate: pipe security: %w", err)
+	}
+	h, err := win32.CreateNamedPipe(name, win32.PIPE_ACCESS_DUPLEX|win32.FILE_FLAG_OVERLAPPED|win32.FILE_FLAG_FIRST_PIPE_INSTANCE,
+		win32.PIPE_TYPE_BYTE|win32.PIPE_READMODE_BYTE|win32.PIPE_WAIT|win32.PIPE_REJECT_REMOTE_CLIENTS,
+		1, 64<<10, 64<<10, 0, sd)
+	if err != nil {
+		return 0, fmt.Errorf("elevate: creating the pipe: %w", err)
+	}
+	return syscall.Handle(h), nil
+}
+
+func currentUser() (string, error) {
+	t, err := syscall.OpenCurrentProcessToken()
+	if err != nil {
+		return "", err
+	}
+	defer t.Close()
+	u, err := t.GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	return u.User.Sid.String()
+}
+
+type runasResult struct {
+	proc syscall.Handle
+	err  error
+}
+
+// runas starts path elevated through ShellExecuteEx on its own locked,
+// COM-initialized thread, as the shell asks. The result comes once the
+// user has answered the prompt.
+func runas(path, params string, owner uintptr) <-chan runasResult {
+	res := make(chan runasResult, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if win32.CoInitializeEx(win32.COINIT_APARTMENTTHREADED|win32.COINIT_DISABLE_OLE1DDE) == nil {
+			defer win32.CoUninitialize()
+		}
+		verb, _ := syscall.UTF16PtrFromString("runas")
+		file, err1 := syscall.UTF16PtrFromString(path)
+		par, err2 := syscall.UTF16PtrFromString(params)
+		win, err3 := win32.GetSystemWindowsDirectory()
+		dir, err4 := syscall.UTF16PtrFromString(win + `\System32`)
+		if err := errors.Join(err1, err2, err3, err4); err != nil {
+			res <- runasResult{err: err}
+			return
+		}
+		info := win32.ShellExecuteInfo{
+			// No class, no association: Mask never has SEE_MASK_CLASSNAME.
+			Mask:       win32.SEE_MASK_NOCLOSEPROCESS | win32.SEE_MASK_NOASYNC | win32.SEE_MASK_FLAG_NO_UI,
+			Wnd:        win32.HWND(owner),
+			Verb:       verb,
+			File:       file,
+			Parameters: par,
+			Directory:  dir, // not the caller's folder, which the user can write
+			Show:       win32.SW_HIDE,
+		}
+		err := win32.ShellExecuteEx(&info)
+		res <- runasResult{proc: syscall.Handle(info.Process), err: err}
+	}()
+	return res
+}
+
+func processImage(p syscall.Handle) (string, error) {
+	return win32.QueryFullProcessImageName(win32.Handle(p), 0)
+}
+
+// startHooks are the steps tests replace: no test starts a real prompt.
+var startHooks = struct {
+	check func(fsys winFS, p string) error
+	runas func(path, params string, owner uintptr) <-chan runasResult
+	image func(p syscall.Handle) (string, error)
+}{checkWindows, runas, processImage}
+
+// heldPath is winFS on handles opened once and held (SR0 I2): the
+// program with read access, each folder up to the drive root with list
+// access, all sharing read only. While they are open nobody can write,
+// delete or rename any of them, so the B1 rule's answer stays true until
+// the helper has started.
+type heldPath struct{ h map[string]syscall.Handle }
+
+const (
+	fileReadData      = 0x0001 // FILE_LIST_DIRECTORY on a folder
+	fileReadAttrs     = 0x0080
+	readControl       = 0x00020000
+	backupSemantics   = 0x02000000
+	openReparsePoint  = 0x00200000
+	synchronizeAccess = 0x00100000
+)
+
+func holdPath(p string) (*heldPath, error) {
+	if err := winPathForm(p); err != nil {
+		return nil, err
+	}
+	hp := &heldPath{h: map[string]syscall.Handle{}}
+	open := func(name string, flags uint32) error {
+		n, err := syscall.UTF16PtrFromString(name)
+		if err != nil {
+			return err
+		}
+		h, err := syscall.CreateFile(n, fileReadData|fileReadAttrs|readControl|synchronizeAccess,
+			syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, flags|openReparsePoint, 0)
+		if err != nil {
+			return &PathError{name, "cannot be held open: " + err.Error()}
+		}
+		hp.h[name] = h
+		return nil
+	}
+	if err := open(p, 0); err != nil {
+		return nil, err
+	}
+	for d := winDir(p); ; d = winDir(d) {
+		if err := open(d, backupSemantics); err != nil {
+			hp.close()
+			return nil, err
+		}
+		if len(d) == 3 {
+			return hp, nil
+		}
+	}
+}
+
+func (hp *heldPath) close() {
+	for _, h := range hp.h {
+		syscall.CloseHandle(h)
+	}
+	hp.h = nil
+}
+
+func (hp *heldPath) get(p string) (syscall.Handle, error) {
+	h, ok := hp.h[p]
+	if !ok {
+		return 0, errors.New("not held open")
+	}
+	return h, nil
+}
+
+func (hp *heldPath) driveType(root string) uint32 { return win32.GetDriveType(root) }
+
+func (hp *heldPath) finalPath(p string) (string, error) {
+	h, err := hp.get(p)
+	if err != nil {
+		return "", err
+	}
+	return win32.GetFinalPathNameByHandle(win32.Handle(h), 0)
+}
+
+func (hp *heldPath) object(p string) (winObject, error) {
+	h, err := hp.get(p)
+	if err != nil {
+		return winObject{}, err
+	}
+	sd, err := win32.GetKernelObjectSecurity(win32.Handle(h), win32.OWNER_SECURITY_INFORMATION|win32.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return winObject{}, fmt.Errorf("security: %w", err)
+	}
+	o, err := parseSD(sd)
+	if err != nil {
+		return o, err
+	}
+	var fi syscall.ByHandleFileInformation
+	if err := syscall.GetFileInformationByHandle(h, &fi); err != nil {
+		return o, err
+	}
+	o.Attrs = fi.FileAttributes
+	return o, nil
+}
+
+func (hp *heldPath) header(p string) (io.ReaderAt, error) {
+	h, err := hp.get(p)
+	if err != nil {
+		return nil, err
+	}
+	return handleReader(h), nil
+}
+
+// handleReader reads a synchronous file handle at an offset.
+type handleReader syscall.Handle
+
+func (r handleReader) ReadAt(b []byte, off int64) (int, error) {
+	if len(b) == 0 {
+		return 0, nil
+	}
+	ov := syscall.Overlapped{Offset: uint32(off), OffsetHigh: uint32(off >> 32)}
+	var n uint32
+	err := syscall.ReadFile(syscall.Handle(r), b, &n, &ov)
+	if err == syscall.ERROR_HANDLE_EOF || err == nil && int(n) < len(b) {
+		return int(n), io.EOF
+	}
+	return int(n), err
+}

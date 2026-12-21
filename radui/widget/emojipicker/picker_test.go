@@ -643,3 +643,43 @@ func TestCompositeTargetWithButton(t *testing.T) {
 		t.Fatal("nothing inserted into the inner field")
 	}
 }
+
+// typeSink takes typed text but is no text widget.
+type typeSink struct {
+	widget.Base
+	got string
+}
+
+func (s *typeSink) Event(e widget.Event) bool {
+	if t, ok := e.(*widget.TextEvent); ok {
+		s.got += t.Text
+		return true
+	}
+	return false
+}
+
+// The focus and the pick go to the right part of a composite: past a
+// focusable outer widget and a read-only field, and to a part that only
+// takes typed text when there is no text widget.
+func TestCompositeTargetParts(t *testing.T) {
+	ro := widget.NewTextField("")
+	ro.SetReadOnly(true)
+	w := &wrapper{field: widget.NewTextField("")}
+	w.SetFocusable(true)
+	w.SetChildren(ro, w.field)
+	if focusable(w) != widget.Widget(w.field) {
+		t.Fatal("not the editable field")
+	}
+	sink := &typeSink{}
+	sink.SetFocusable(true)
+	w2 := widget.NewStack(sink)
+	h := widgettest.New(t, widget.NewStack(w2), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	p.ShowFor(w2)
+	h.Frame()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if sink.got == "" {
+		t.Fatal("the typed-text part got nothing")
+	}
+}

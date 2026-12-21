@@ -350,7 +350,7 @@ ShowAt opens the picker in a popover on side of owner and returns a function tha
 func (p *Picker) ShowFor(target widget.Widget) (close func())
 ```
 
-ShowFor opens the picker in a popover at target's caret \(below target when it has no caret\) and returns a function that closes it. A pick closes it, puts the focus back on target and inserts the emoji there with widget.InsertText, then calls OnPick; Shift\+click or Shift\+Enter inserts and keeps it open. If target has left its window by then, nothing is inserted and OnPick is still called.
+ShowFor opens the picker in a popover at target's caret \(below target when it has no caret\) and returns a function that closes it. For a target made of parts, such as RichEditor, the caret and the focus are those of its first part that edits text. A pick closes it, puts the focus back on target and inserts the emoji there with widget.InsertText, then calls OnPick; Shift\+click or Shift\+Enter inserts and keeps it open. If target has left its window by then, nothing is inserted and OnPick is still called.
 
 It does nothing, and returns a function that does nothing, for a nil target, one not in a Root, or a read\-only one \(a ReadOnly method that reports true\). Showing the picker again first closes it where it was.
 

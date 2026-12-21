@@ -95,6 +95,7 @@ func fuzzSeeds(f *testing.F) {
 		}
 		f.Add(b)
 	}
+	f.Add([]byte("[root]\n[[root.children]]\npanels = [\"a\"]\n[[root.children]]\npanels = [\"b\"]\nsize = 1e999\n"))
 	f.Add([]byte("version = 1\n[root]\naxis = 1\n[[root.children]]\npanels = [\"a\", \"a\", \"zz\"]\nsize = -1e999\n[[root.children]]\ncenter = true\n"))
 }
 

@@ -711,13 +711,21 @@ func (m *model) normalize() {
 	m.root = r
 	if m.center && m.centerNode() == nil {
 		c := &node{center: true}
-		if r.leaf() && len(r.panels) == 0 {
+		c.fill = true
+		switch {
+		case r.leaf() && len(r.panels) == 0:
 			m.root = c
-		} else {
-			if r.size == 0 {
-				r.size = DefaultSize
+		case !r.leaf() && r.axis == widget.Horizontal:
+			// The center takes the room left: no other area fills.
+			for _, k := range r.kids {
+				if k.fill {
+					k.fill, k.size = false, DefaultSize
+				}
 			}
-			c.fill = true
+			c.parent = r
+			r.kids = append(r.kids, c)
+		default:
+			r.size = DefaultSize
 			s := &node{axis: widget.Horizontal, kids: []*node{r, c}}
 			r.parent, c.parent = s, s
 			m.root = s
@@ -853,7 +861,7 @@ func (m *model) apply(l *Layout, lim limits) error {
 func (m *model) conv(n *Node, seen map[string]bool, parent *node) *node {
 	out := &node{parent: parent, axis: n.Axis, center: n.Center, fill: n.Fill}
 	s := n.Size
-	if math.IsNaN(s) || s < 0 {
+	if math.IsNaN(s) || math.IsInf(s, 0) || s < 0 {
 		s = 0
 	}
 	out.size = min(s, maxSize)

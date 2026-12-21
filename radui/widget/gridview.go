@@ -140,7 +140,8 @@ type GridView struct {
 	// picker or a launcher. The press moves the keyboard cursor to the
 	// tile and leaves the selection as it was; it starts no drag and no
 	// rubber band. Each click activates once, so a double click
-	// activates twice. Keys work as without it.
+	// activates twice. An assistive technology's click on a tile
+	// activates it the same way. Keys work as without it.
 	//
 	// Experimental: new in 0.3; it may change in 0.4.
 	ClickActivates bool
@@ -194,6 +195,8 @@ type GridView struct {
 	selected  map[int]bool
 	cursor    int
 	clickTile int // the tile a ClickActivates press is on, or -1
+	pointerIn bool      // the pointer is over the grid
+	pointerAt gfx.Point // where, in the grid's coordinates
 	anchor    int
 	hover     int
 	tiles     map[int]Widget // visible tile widgets
@@ -228,6 +231,10 @@ func NewGridView(n int, label func(i int) string) *GridView {
 	g.s.v = true
 	g.s.onScroll = func() {
 		g.syncTiles()
+		if g.pointerIn {
+			// The tiles moved under a still pointer.
+			g.setHover(g.TileAt(g.pointerAt))
+		}
 		if g.OnScroll != nil {
 			g.OnScroll(g.s.off)
 		}
@@ -875,8 +882,10 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			g.bandMove(e.Pos)
 			return true
 		}
+		g.pointerIn, g.pointerAt = true, e.Pos
 		g.setHover(g.TileAt(e.Pos))
 	case PointerLeave:
+		g.pointerIn = false
 		g.setHover(-1)
 	case PointerDown:
 		i := g.TileAt(e.Pos)
@@ -1201,6 +1210,15 @@ func (g *GridView) AccessRequest(key int, r a11y.Request) bool {
 	}
 	if key < 0 || key >= g.count || g.Disabled() {
 		return false
+	}
+	if r.Kind == a11y.DoAction && r.Action == a11y.Click && g.ClickActivates {
+		old := g.cursor
+		g.cursor = key
+		g.ScrollToTile(key)
+		g.Invalidate()
+		g.cursorMoved(old)
+		g.activate(key)
+		return true
 	}
 	if r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		g.pick(key, 0, false)

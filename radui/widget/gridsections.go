@@ -136,7 +136,9 @@ func (g *GridView) TopSection() int {
 	if len(gs) == 0 {
 		return -1
 	}
-	return gs[g.groupAtY(gs, g.s.off.Y+gridPad)].sec
+	// Half a pixel of slack: the offset ScrollToSection sets is snapped
+	// to whole device pixels and may stop just short of the header.
+	return gs[g.groupAtY(gs, g.s.off.Y+gridPad+0.5)].sec
 }
 
 // sectionH is a header's height.

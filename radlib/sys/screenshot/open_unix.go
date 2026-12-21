@@ -8,7 +8,8 @@ import (
 )
 
 // openNoBlock opens path for reading without blocking on a FIFO with no
-// writer; the caller then refuses anything but a regular file.
+// writer, and without making a terminal the controlling one; the caller
+// then refuses anything but a regular file.
 func openNoBlock(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
 }

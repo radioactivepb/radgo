@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"strconv"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
@@ -33,10 +34,13 @@ type Options struct {
 	// only.
 	Parent string
 	// MaxPixels limits the image's width times height. Zero or less
-	// means DefaultMaxPixels. A larger capture returns ErrTooLarge before
+	// means DefaultMaxPixels (2^25, 128 MiB as RGBA, in a 32-bit
+	// program). A larger capture returns ErrTooLarge before
 	// the pixels are allocated (for the portal's file, before decoding).
-	// An image file with 16 bits a channel counts each pixel twice, as
-	// decoding it takes twice the memory.
+	// For an image file, decoding and converting it take at most about
+	// as much memory as an RGBA image of MaxPixels pixels: a file that
+	// does not decode straight to RGBA counts each pixel two or three
+	// times. The file itself (at most 256 MiB) comes on top.
 	MaxPixels int
 }
 
@@ -135,8 +139,15 @@ func HasPermission() bool { return hasPermission() }
 // program restarts. Elsewhere it returns true.
 func RequestPermission() bool { return requestPermission() }
 
+// defaultMax32 is the default limit in a 32-bit program, whose address
+// space holds no 512 MiB image next to anything else.
+const defaultMax32 = 1 << 25
+
 func (o *Options) maxPixels() int {
 	if o == nil || o.MaxPixels <= 0 {
+		if strconv.IntSize == 32 {
+			return defaultMax32
+		}
 		return DefaultMaxPixels
 	}
 	return o.MaxPixels

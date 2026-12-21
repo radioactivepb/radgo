@@ -96,8 +96,52 @@ type macTarget struct {
 	def    *macCommand
 	cmd    objc.ID // the MPRemoteCommand
 	target objc.ID // what addTargetWithHandler: returned
-	cb     *ffi.Callback
-	block  *blockLiteral
+}
+
+// The callbacks and blocks are made once and kept for the life of the
+// process: MediaPlayer may hold a block (an artwork's request handler, a
+// command handler that is running) after the Session is gone, and a
+// freed ffi slot would reach another callback once reused. They act on
+// the open Session's backend, curMac.
+var (
+	curMac      atomic.Pointer[macBackend]
+	macOnce     sync.Once
+	macBlocks   []*blockLiteral // by index in macCommands
+	macArtBlock *blockLiteral
+	macErr      error
+
+	// The cover images: curImage is what the request handler returns.
+	// An image is released only two replacements later, so a request
+	// in flight never gets a freed image.
+	imagesMu sync.Mutex
+	images   []objc.ID
+	curImage atomic.Uintptr
+)
+
+// macCallbacks makes the process's callbacks and blocks.
+func macCallbacks() error {
+	macOnce.Do(func() {
+		if objc.Func("_NSConcreteGlobalBlock") == 0 {
+			macErr = fmt.Errorf("%w: no _NSConcreteGlobalBlock", ErrUnavailable)
+			return
+		}
+		for i := range macCommands {
+			cb, err := ffi.NewCallback(commandHandler(&macCommands[i]))
+			if err != nil {
+				macErr = fmt.Errorf("nowplaying: %w", err)
+				return
+			}
+			macBlocks = append(macBlocks, newBlock(cb))
+		}
+		// NSImage * (^)(CGSize size)
+		cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) { a.R0 = curImage.Load() })
+		if err != nil {
+			macErr = fmt.Errorf("nowplaying: %w", err)
+			return
+		}
+		macArtBlock = newBlock(cb)
+	})
+	return macErr
 }
 
 // macBackend shows a Session through MediaPlayer.
@@ -106,16 +150,10 @@ type macBackend struct {
 	info    objc.ID // MPNowPlayingInfoCenter
 	targets []*macTarget
 
-	// The cover: artData is what artwork shows. Images are released
-	// only two replacements later, so a request for one in flight never
-	// gets a freed image.
-	artData  []byte
-	artwork  objc.ID // MPMediaItemArtwork, retained, or 0
-	images   []objc.ID
-	curImage atomic.Uintptr // NSImage the request handler returns
-	artCB    *ffi.Callback
-	artBlock *blockLiteral
-	appKit   bool
+	// The cover: artData is what artwork shows.
+	artData []byte
+	artwork objc.ID // MPMediaItemArtwork, retained, or 0
+	appKit  bool
 
 	// The last http(s) cover downloaded, and the one being downloaded.
 	fetchMu   sync.Mutex
@@ -132,6 +170,9 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 	}
 	if objc.Class("MPNowPlayingInfoCenter") == 0 || objc.Class("MPRemoteCommandCenter") == 0 {
 		return nil, fmt.Errorf("%w: MediaPlayer has no MPNowPlayingInfoCenter", ErrUnavailable)
+	}
+	if err := macCallbacks(); err != nil {
+		return nil, err
 	}
 	b := &macBackend{s: s}
 	b.fetchCtx, b.fetchStop = context.WithCancel(context.Background())
@@ -156,24 +197,14 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 			continue // an older macOS
 		}
 		t := &macTarget{def: def, cmd: cmd}
-		cb, err := ffi.NewCallback(b.handler(def))
-		if err != nil {
-			b.close()
-			return nil, fmt.Errorf("nowplaying: %w", err)
-		}
-		t.cb, t.block = cb, newBlock(cb)
-		if t.block.isa == 0 {
-			cb.Free()
-			b.close()
-			return nil, fmt.Errorf("%w: no _NSConcreteGlobalBlock", ErrUnavailable)
-		}
 		if def.kind == cmdSkipForward || def.kind == cmdSkipBackward {
 			n := objc.Class("NSNumber").Send("numberWithDouble:", durationSeconds(s.o.SkipInterval))
 			cmd.Send("setPreferredIntervals:", objc.Class("NSArray").Send("arrayWithObject:", n))
 		}
-		t.target = cmd.Send("addTargetWithHandler:", t.block.id())
+		t.target = cmd.Send("addTargetWithHandler:", macBlocks[i].id())
 		b.targets = append(b.targets, t)
 	}
+	curMac.Store(b)
 	st := s.initial()
 	if err := b.show(&st, chMeta|chStatus|chPosition|chShuffle|chLoop|chCaps); err != nil {
 		b.close()
@@ -182,11 +213,16 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 	return b, nil
 }
 
-// handler returns the ffi callback function for a command's block:
-// MPRemoteCommandHandlerStatus (^)(MPRemoteCommandEvent *event).
-func (b *macBackend) handler(def *macCommand) func(*ffi.CallbackArgs) {
+// commandHandler returns the ffi callback function for a command's
+// block: MPRemoteCommandHandlerStatus (^)(MPRemoteCommandEvent *event).
+func commandHandler(def *macCommand) func(*ffi.CallbackArgs) {
 	return func(a *ffi.CallbackArgs) {
+		a.R0 = mpStatusFailed
+		b := curMac.Load()
 		ev := objc.ID(a.Int(1))
+		if b == nil || ev == 0 {
+			return
+		}
 		c := command{kind: def.kind}
 		ok := true
 		switch def.value {
@@ -198,8 +234,7 @@ func (b *macBackend) handler(def *macCommand) func(*ffi.CallbackArgs) {
 		case evRepeat:
 			c.loop = fromMPRepeat(int64(ev.Send("repeatType")))
 		}
-		a.R0 = mpStatusFailed
-		if ok && ev != 0 && b.s.command(c) {
+		if ok && b.s.command(c) {
 			a.R0 = mpStatusSuccess
 		}
 	}
@@ -304,7 +339,7 @@ func (b *macBackend) setArtwork(st *snapshot) {
 	if data != nil && b.artwork != 0 && string(data) == string(b.artData) {
 		return
 	}
-	b.replaceArtwork(0, 0, nil)
+	b.replaceArtwork(0, nil)
 	if data == nil {
 		return
 	}
@@ -312,40 +347,35 @@ func (b *macBackend) setArtwork(st *snapshot) {
 	if img == 0 {
 		return
 	}
-	size := img.SendSize("size")
-	if b.artBlock == nil {
-		cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) { a.R0 = b.curImage.Load() })
-		if err != nil {
-			img.Release()
-			return
-		}
-		b.artCB, b.artBlock = cb, newBlock(cb)
-	}
-	cls := objc.Class("MPMediaItemArtwork")
+	// The handler returns the new image before the artwork can ask.
+	prev := curImage.Swap(uintptr(img))
 	var art objc.ID
-	if cls != 0 && b.artBlock.isa != 0 {
-		art = cls.Send("alloc").Send("initWithBoundsSize:requestHandler:", size, b.artBlock.id())
+	if cls := objc.Class("MPMediaItemArtwork"); cls != 0 {
+		art = cls.Send("alloc").Send("initWithBoundsSize:requestHandler:", img.SendSize("size"), macArtBlock.id())
 	}
 	if art == 0 {
+		curImage.Store(prev)
 		img.Release()
 		return
 	}
-	b.replaceArtwork(art, img, data)
+	keepImage(img)
+	b.replaceArtwork(art, data)
 }
 
-// replaceArtwork makes art (retained) and img (retained) the cover for
-// data; 0 means none. The image the handler returns changes before the
-// old artwork is released.
-func (b *macBackend) replaceArtwork(art, img objc.ID, data []byte) {
-	if img != 0 {
-		b.images = append(b.images, img)
-		b.curImage.Store(uintptr(img))
-		// Keep the current image and the two before it.
-		for len(b.images) > 3 {
-			b.images[0].Release()
-			b.images = b.images[1:]
-		}
+// keepImage adds img (retained) to the images kept, releasing those
+// more than two replacements old.
+func keepImage(img objc.ID) {
+	imagesMu.Lock()
+	defer imagesMu.Unlock()
+	images = append(images, img)
+	for len(images) > 3 {
+		images[0].Release()
+		images = images[1:]
 	}
+}
+
+// replaceArtwork makes art (retained; 0 for none) the cover for data.
+func (b *macBackend) replaceArtwork(art objc.ID, data []byte) {
 	if b.artwork != 0 {
 		b.artwork.Release()
 	}
@@ -371,7 +401,9 @@ func (b *macBackend) remoteArt(u string) []byte {
 		if b.fetching == u {
 			b.fetching = ""
 		}
-		b.fetchURL, b.fetchData = u, data
+		if data != nil { // a failure is tried again with the next track
+			b.fetchURL, b.fetchData = u, data
+		}
 		b.fetchMu.Unlock()
 		if data != nil && ctx.Err() == nil {
 			b.s.reapply(chMeta)
@@ -382,37 +414,20 @@ func (b *macBackend) remoteArt(u string) []byte {
 
 func (b *macBackend) close() error {
 	b.fetchStop()
+	curMac.CompareAndSwap(b, nil)
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
 	for _, t := range b.targets {
 		t.cmd.Send("removeTarget:", t.target)
 		t.cmd.Send("setEnabled:", false)
 	}
+	b.targets = nil
 	if b.info != 0 {
 		b.info.Send("setNowPlayingInfo:", objc.ID(0))
 		if b.info.RespondsTo("setPlaybackState:") {
 			b.info.Send("setPlaybackState:", uintptr(mpStateStopped))
 		}
 	}
-	// A handler already running when its target was removed may still
-	// be waiting for its callback: free them a little later.
-	targets, artCB := b.targets, b.artCB
-	b.targets, b.artCB = nil, nil
-	b.replaceArtwork(0, 0, nil)
-	images := b.images
-	b.images = nil
-	time.AfterFunc(5*time.Second, func() {
-		for _, t := range targets {
-			t.cb.Free() // targets keeps the blocks reachable until now
-		}
-		if artCB != nil {
-			artCB.Free()
-		}
-		pool := objc.PoolPush()
-		for _, img := range images {
-			img.Release()
-		}
-		objc.PoolPop(pool)
-	})
+	b.replaceArtwork(0, nil)
 	return nil
 }

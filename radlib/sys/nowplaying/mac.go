@@ -104,7 +104,9 @@ func fetchArt(ctx context.Context, u string) []byte {
 		return nil
 	}
 	c := &http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || (r.URL.Scheme != "http" && r.URL.Scheme != "https") {
+		// No other scheme, and no step down from https to http.
+		if len(via) >= 5 || (r.URL.Scheme != "http" && r.URL.Scheme != "https") ||
+			(via[0].URL.Scheme == "https" && r.URL.Scheme != "https") {
 			return http.ErrUseLastResponse
 		}
 		return nil
@@ -124,14 +126,37 @@ func fetchArt(ctx context.Context, u string) []byte {
 	return usableArt(data)
 }
 
-// readArtFile reads a cover file of at most DefaultMaxArtBytes, or
-// returns nil.
+// artReadTimeout bounds the reading of a cover file, which runs while
+// the Session's state lock is held.
+const artReadTimeout = 5 * time.Second
+
+// readArtFile reads a regular cover file of at most DefaultMaxArtBytes,
+// or returns nil. A named pipe or device is refused, and a read that
+// takes longer than artReadTimeout (a stalled network volume) is given
+// up: its goroutine ends when the system call does.
 func readArtFile(path string) []byte {
+	res := make(chan []byte, 1)
+	go func() { res <- readRegular(path) }()
+	select {
+	case data := <-res:
+		return data
+	case <-time.After(artReadTimeout):
+		return nil
+	}
+}
+
+func readRegular(path string) []byte {
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() > DefaultMaxArtBytes {
+		return nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil // replaced between the two looks
+	}
 	data, err := io.ReadAll(io.LimitReader(f, DefaultMaxArtBytes+1))
 	if err != nil {
 		return nil

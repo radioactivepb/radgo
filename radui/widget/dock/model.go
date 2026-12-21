@@ -817,7 +817,7 @@ func (m *model) apply(l *Layout, lim limits) error {
 	m.home = map[string]place{}
 	var parked []*node
 	for i := range l.Floating {
-		f := &floatWin{win: l.Floating[i].Window}
+		f := &floatWin{win: cleanWin(l.Floating[i].Window)}
 		f.win.Maximized, f.win.Fullscreen = false, false
 		g := m.conv(&l.Floating[i].Group, seen, nil)
 		g.float = f
@@ -912,4 +912,19 @@ func export(n *node) Node {
 	out.Panels = slices.Clone(n.panels)
 	out.Selected = n.sel
 	return out
+}
+
+// cleanWin returns a floating window's saved placement from a Layout
+// with what is out of range dropped: a size outside 1 to
+// widget.MaxSavedWindowSide, and a position outside
+// ±widget.MaxSavedWindowPos or with a monitor name over
+// widget.MaxSavedMonitorName bytes.
+func cleanWin(s widget.SavedWindow) widget.SavedWindow {
+	if s.Width <= 0 || s.Height <= 0 || s.Width > widget.MaxSavedWindowSide || s.Height > widget.MaxSavedWindowSide {
+		s.Width, s.Height = 0, 0
+	}
+	if !s.Positioned || !inPos(s.X) || !inPos(s.Y) || len(s.Monitor) > widget.MaxSavedMonitorName {
+		s.Positioned, s.X, s.Y, s.Monitor = false, 0, 0, ""
+	}
+	return s
 }

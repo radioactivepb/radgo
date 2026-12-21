@@ -45,7 +45,9 @@ Experimental: new in 0.3 (radgo \#42); the API may change before it is marked st
 - [type Dock](<#Dock>)
   - [func New(panels []\*Panel, def Layout, opt \*Options) \*Dock](<#New>)
   - [func (d \*Dock) Arrange()](<#Dock.Arrange>)
+  - [func (d \*Dock) Attached()](<#Dock.Attached>)
   - [func (d \*Dock) Close(id string) bool](<#Dock.Close>)
+  - [func (d \*Dock) Detached()](<#Dock.Detached>)
   - [func (d \*Dock) DragDrop(dr \*widget.Drag, pos gfx.Point, \_ window.DragAction)](<#Dock.DragDrop>)
   - [func (d \*Dock) DragLeave(\*widget.Drag)](<#Dock.DragLeave>)
   - [func (d \*Dock) DragOver(dr \*widget.Drag, pos gfx.Point) window.DragAction](<#Dock.DragOver>)
@@ -144,6 +146,71 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock
 
 New returns a Dock of panels laid out as def; panels def does not name start closed. It panics on programmer errors: a nil panel, an empty, too long or repeated ID, or a def that SetLayout would refuse.
 
+<details><summary>Example</summary>
+<p>
+
+A Dock with Files left of an editor and Terminal below both. The user's moves change its Layout, which the app saves with its settings (here as TOML) and gives back to SetLayout at the next start.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/encoding/toml"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/dock"
+)
+
+func main() {
+	editor := widget.NewCodeEditor()
+	d := dock.New([]*dock.Panel{
+		{ID: "files", Title: "Files", Content: widget.NewLabel("files")},
+		{ID: "terminal", Title: "Terminal", Content: widget.NewLabel("terminal")},
+	}, dock.Layout{Root: dock.Node{Axis: widget.Vertical, Children: []dock.Node{
+		{Axis: widget.Horizontal, Fill: true, Children: []dock.Node{
+			{Panels: []string{"files"}, Size: 240},
+			{Center: true, Fill: true},
+		}},
+		{Panels: []string{"terminal"}, Size: 200},
+	}}}, &dock.Options{Center: editor})
+	d.OnChange = func() { /* save d.Layout() with the app's settings */ }
+
+	d.Move("terminal", "files", dock.Tab) // as a tab after Files
+	b, err := toml.Marshal(d.Layout())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Print(string(b))
+
+	var saved dock.Layout
+	if err := toml.Unmarshal(b, &saved); err == nil {
+		fmt.Println(d.SetLayout(saved))
+	}
+}
+```
+
+#### Output
+
+```
+version = 1
+
+[[root.children]]
+panels = ["files", "terminal"]
+selected = "terminal"
+size = 240.0
+
+[[root.children]]
+center = true
+size = 1.0
+fill = true
+<nil>
+```
+
+</p>
+</details>
+
 <a name="Dock.Arrange"></a>
 ### func (\*Dock) Arrange
 
@@ -153,6 +220,15 @@ func (d *Dock) Arrange()
 
 Arrange gives the tree and the drop indicator the whole dock (widget.Widget).
 
+<a name="Dock.Attached"></a>
+### func (\*Dock) Attached
+
+```go
+func (d *Dock) Attached()
+```
+
+Attached opens the floating windows on the Dock's new Root, closing those still open on another one (widget.Attacher).
+
 <a name="Dock.Close"></a>
 ### func (\*Dock) Close
 
@@ -161,6 +237,15 @@ func (d *Dock) Close(id string) bool
 ```
 
 Close closes panel id without asking its OnClose, and reports whether it was open.
+
+<a name="Dock.Detached"></a>
+### func (\*Dock) Detached
+
+```go
+func (d *Dock) Detached()
+```
+
+Detached closes the floating windows once the Dock has left its Root for good: not when it only moved within the tree and is back by the next frame (widget.Detacher). Layout still has them; they open again when the Dock is shown again.
 
 <a name="Dock.DragDrop"></a>
 ### func (\*Dock) DragDrop
@@ -206,6 +291,35 @@ func (d *Dock) Float(id string) bool
 ```
 
 Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, and when the window cannot open: the dock's host is not a window.Window, or its window is hidden. A panel that already floats alone stays as it is (true).
+
+<details><summary>Example</summary>
+<p>
+
+Floating needs a window: in a Dock that is in no window's Root, Float reports false and the panel stays docked.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget/dock"
+)
+
+func main() {
+	d := dock.New([]*dock.Panel{{ID: "files", Title: "Files"}}, dock.Layout{Root: dock.Node{Panels: []string{"files"}}}, nil)
+	fmt.Println(d.Float("files"), d.Floating("files"), d.Shown("files"))
+}
+```
+
+#### Output
+
+```
+false false true
+```
+
+</p>
+</details>
 
 <a name="Dock.Floating"></a>
 ### func (\*Dock) Floating
@@ -327,6 +441,9 @@ type Float struct {
     Group Node `toml:"group" json:"group"`
     // Window is the window's size, and its position where the platform
     // tells (widget.SavedWindow); Maximized and Fullscreen are ignored.
+    // SetLayout drops a size or position out of range (see
+    // widget.MaxSavedWindowSide, MaxSavedWindowPos and
+    // MaxSavedMonitorName), and the position where its monitor is gone.
     Window widget.SavedWindow `toml:"window" json:"window"`
 }
 ```

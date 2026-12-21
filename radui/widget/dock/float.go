@@ -287,17 +287,15 @@ func (d *Dock) toolOptions(fv *floatView) *widget.ToolWindowOptions {
 	if s.Width > 0 && s.Height > 0 && s.Width <= widget.MaxSavedWindowSide && s.Height <= widget.MaxSavedWindowSide {
 		o.Width, o.Height = s.Width, s.Height
 	}
-	if s.Positioned && abs(s.X) <= widget.MaxSavedWindowPos && abs(s.Y) <= widget.MaxSavedWindowPos && d.monitorThere(s.Monitor) {
+	if s.Positioned && inPos(s.X) && inPos(s.Y) && len(s.Monitor) <= widget.MaxSavedMonitorName && d.monitorThere(s.Monitor) {
 		o.X, o.Y, o.Positioned = s.X, s.Y, true
 	}
 	return o
 }
 
-func abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
+// inPos reports whether v is a usable saved window coordinate.
+func inPos(v int) bool {
+	return v >= -widget.MaxSavedWindowPos && v <= widget.MaxSavedWindowPos
 }
 
 // monitorThere reports whether a monitor named name is connected, or
@@ -475,7 +473,7 @@ func (d *Dock) newFloatWin(ids []string, g *node, p *at) widget.SavedWindow {
 	}
 	if p != nil {
 		// The tab under the pointer, as near as the frame allows.
-		s.Positioned, s.X, s.Y, s.Monitor = true, p.x-floatGrab, p.y-floatGrab/2, ""
+		s.Positioned, s.X, s.Y, s.Monitor = inPos(p.x) && inPos(p.y), p.x-floatGrab, p.y-floatGrab/2, ""
 	}
 	return s
 }

@@ -13,13 +13,13 @@ const tokenElevation = 20
 func elevated() bool {
 	t, err := syscall.OpenCurrentProcessToken()
 	if err != nil {
-		return false
+		return true // cannot tell: fail closed
 	}
 	defer t.Close()
 	var e uint32 // TOKEN_ELEVATION.TokenIsElevated
 	var n uint32
 	if err := syscall.GetTokenInformation(t, tokenElevation, (*byte)(unsafe.Pointer(&e)), uint32(unsafe.Sizeof(e)), &n); err != nil {
-		return false
+		return true // cannot tell: fail closed
 	}
 	return e != 0
 }

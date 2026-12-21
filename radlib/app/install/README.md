@@ -18,7 +18,7 @@ if inst, _ := install.Find(app.ID); inst == nil && askUser() {
 
 On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's \$APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path.
 
-Install never asks for administrator rights and never shows UI: the program asks the user. Install, Uninstall and Relaunch refuse to run with administrator rights (ErrElevated): an elevated process would follow links the user can plant in their own folders. Programs installed by Flatpak, Snap or a system package are left alone (ErrManaged).
+Install never asks for administrator rights and never shows UI: the program asks the user. Find, Install, Uninstall and Relaunch refuse to run with administrator rights (ErrElevated): an elevated process would follow links the user can plant in their own folders. Programs installed by Flatpak, Snap or a system package are left alone (ErrManaged).
 
 ### The record
 
@@ -161,7 +161,7 @@ type Installation struct {
 func Find(id string) (*Installation, error)
 ```
 
-Find returns the installation of the program with this ID, or nil and no error when there is none.
+Find returns the installation of the program with this ID, or nil and no error when there is none. Like Install it refuses to run with administrator rights (ErrElevated): the record is the user's file.
 
 <a name="Install"></a>
 ### func Install
@@ -170,7 +170,7 @@ Find returns the installation of the program with this ID, or nil and no error w
 func Install(ctx context.Context, opt *Options) (*Installation, error)
 ```
 
-Install installs the program for the current user and returns what it wrote. Installing again over an existing installation of the same ID replaces it (an upgrade or a repair). Install never deletes a file it did not write: a desktop file or command link of the same name that the user made gives ErrExists.
+Install installs the program for the current user and returns what it wrote. Installing again over an existing installation of the same ID replaces it (an upgrade or a repair). Install never deletes a file it did not write: a file or link in its way (a desktop file, icon, command link or file in Dir) that its record does not list with that content gives ErrExists.
 
 ctx is checked between files; when it ends, Install stops and the record says what was written, so Uninstall removes it.
 
@@ -203,8 +203,10 @@ Options configures Install.
 type Options struct {
     App App
     // Dir is the install folder; empty means the platform default
-    // (Linux: ~/.local/share/<ID>). It must be absolute and must not be
-    // a folder's root, the home folder or one of its ancestors.
+    // (Linux: ~/.local/share/<ID>). It must be absolute, end in App.ID
+    // or App.Name ("/home/u/Apps/Pad"), and must not be a root, the home
+    // folder, a standard folder (Documents, ~/.config, ...) or a folder
+    // that holds one.
     Dir string
     // Files are extra files copied into Dir beside the program (an
     // embed.FS, or os.DirFS of an unpacked tarball). Nil means none.

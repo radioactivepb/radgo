@@ -39,7 +39,16 @@ func fake(env map[string]string, exe string, files map[string]fs.FileMode) sys {
 
 func TestPath(t *testing.T) {
 	img := "/home/u/Downloads/Pad.AppImage"
-	regular := map[string]fs.FileMode{img: 0o755, "/home/u/link": fs.ModeSymlink | 0o777}
+	regular := map[string]fs.FileMode{img: 0o755, "/home/u/link": fs.ModeSymlink | 0o777,
+		"/tmp/appimage_extracted_0123abcd": fs.ModeDir | 0o700, "/var/t/appimage_extracted_ff": fs.ModeDir | 0o700,
+		"/tmp/appimage_extracted_0badc0de": fs.ModeSymlink | 0o777}
+	ex := func(dir string, more ...string) map[string]string {
+		m := map[string]string{"APPIMAGE": img, "APPDIR": dir}
+		for i := 0; i+1 < len(more); i += 2 {
+			m[more[i]] = more[i+1]
+		}
+		return m
+	}
 	ok := map[string]string{"APPIMAGE": img, "APPDIR": "/tmp/.mount_PadAbC"}
 	tests := []struct {
 		name  string
@@ -59,6 +68,13 @@ func TestPath(t *testing.T) {
 		{"APPDIR is /", map[string]string{"APPIMAGE": img, "APPDIR": "/"}, "/usr/bin/pad", regular, "", false},
 		{"exe is APPDIR prefix sibling", ok, "/tmp/.mount_PadAbCX/pad", regular, "", false},
 		{"escaped mount point", map[string]string{"APPIMAGE": img, "APPDIR": "/tmp/with space"}, "/tmp/with space/pad", regular, "", true},
+		{"extract-and-run", ex("/tmp/appimage_extracted_0123abcd"), "/tmp/appimage_extracted_0123abcd/usr/bin/pad", regular, "", true},
+		{"extract-and-run with TMPDIR", ex("/var/t/appimage_extracted_ff", "TMPDIR", "/var/t/"), "/var/t/appimage_extracted_ff/pad", regular, "", true},
+		{"extracted folder outside TMPDIR", ex("/tmp/appimage_extracted_0123abcd", "TMPDIR", "/var/t"), "/tmp/appimage_extracted_0123abcd/pad", regular, "", false},
+		{"extracted folder not hex", ex("/tmp/appimage_extracted_xyz"), "/tmp/appimage_extracted_xyz/pad", map[string]fs.FileMode{img: 0o755, "/tmp/appimage_extracted_xyz": fs.ModeDir | 0o700}, "", false},
+		{"extracted folder missing", ex("/tmp/appimage_extracted_abc"), "/tmp/appimage_extracted_abc/pad", regular, "", false},
+		{"extracted folder a symlink", ex("/tmp/appimage_extracted_0badc0de"), "/tmp/appimage_extracted_0badc0de/pad", regular, "", false},
+		{"inherited from an extracted AppImage", ex("/tmp/appimage_extracted_0123abcd"), "/home/u/pad/pad", regular, "", false},
 		{"not linux", ok, "/tmp/.mount_PadAbC/pad", regular, "freebsd", false},
 	}
 	for _, tt := range tests {

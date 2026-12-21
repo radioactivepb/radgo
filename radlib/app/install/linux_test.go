@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -507,5 +508,168 @@ func TestRelaunch(t *testing.T) {
 	t.Error("relaunched program did not run")
 	if err := Relaunch(&Installation{Target: "relative"}); err == nil {
 		t.Error("relative Target accepted")
+	}
+}
+
+// TestTamperedCustomDir: a record that sets customDir cannot point
+// Uninstall at a standard folder or at a folder not named for the app,
+// and a refused record does not run OnUninstall.
+func TestTamperedCustomDir(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	if _, err := Install(ctx, &Options{App: f.app(), KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := readRec(t, f)
+	docs := filepath.Join(f.home, "Documents")
+	old := filepath.Join(docs, "Old")
+	os.MkdirAll(old, 0o755)
+	userFile := filepath.Join(docs, "thesis.txt")
+	os.WriteFile(userFile, []byte("chapter 1"), 0o644)
+	sum, _ := hashReader(strings.NewReader("chapter 1"))
+	for _, dir := range []string{docs, old, filepath.Join(f.home, ".config"), filepath.Join(f.data, "radlib-install", "Pad")} {
+		r2 := *r
+		r2.Dir, r2.CustomDir, r2.Target = dir, true, filepath.Join(dir, "pad")
+		r2.Files = []entry{{Path: filepath.Join(dir, "thesis.txt"), SHA256: sum}}
+		r2.Dirs = []string{dir}
+		writeRec(t, f, &r2)
+		called := false
+		err := Uninstall(ctx, testID, &UninstallOptions{OnUninstall: func(context.Context) error { called = true; return nil }})
+		if err == nil || called {
+			t.Errorf("customDir %s: Uninstall = %v, OnUninstall called %v", dir, err, called)
+		}
+	}
+	if !exists(userFile) || !exists(old) {
+		t.Fatal("user files removed")
+	}
+	for _, dir := range []string{docs, old, filepath.Join(f.home, "Apps", "Notes")} {
+		if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Dir: dir}); err == nil {
+			t.Errorf("Install accepted Dir %s", dir)
+		}
+	}
+	writeRec(t, f, r)
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSymlinkedInstallFolder: the install folder replaced by a link to
+// another folder; Uninstall must not remove what the link points at.
+func TestSymlinkedInstallFolder(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := readRec(t, f)
+	docs := filepath.Join(f.home, "Documents")
+	os.MkdirAll(docs, 0o755)
+	userFile := filepath.Join(docs, "x.txt")
+	os.WriteFile(userFile, []byte("mine"), 0o644)
+	sum, _ := hashReader(strings.NewReader("mine"))
+	dir := filepath.Join(f.data, testID)
+	cleanupInstall(t, f)
+	os.Remove(dir)
+	if err := os.Symlink(docs, dir); err != nil {
+		t.Fatal(err)
+	}
+	r.Files = append(r.Files, entry{Path: filepath.Join(dir, "x.txt"), SHA256: sum})
+	writeRec(t, f, r)
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) {
+		t.Errorf("Uninstall: %v", err)
+	}
+	if !exists(userFile) {
+		t.Error("followed the install folder link")
+	}
+	os.Remove(dir)
+}
+
+// TestUserFilesNotReplaced: Install refuses to write over a file the
+// record does not list with its current content (SR0 M3).
+func TestUserFilesNotReplaced(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	icon48 := iconPath(f.data, 48, testID)
+	os.MkdirAll(filepath.Dir(icon48), 0o755)
+	os.WriteFile(icon48, []byte("user icon"), 0o644)
+	if _, err := Install(ctx, &Options{App: f.app()}); !errors.Is(err, ErrExists) {
+		t.Fatalf("user icon: %v", err)
+	}
+	if exists(filepath.Join(f.data, "radlib-install", testID+".json")) || !exists(f.src) {
+		t.Error("Install wrote something before refusing")
+	}
+	os.Remove(icon48)
+
+	// A custom folder holding a user file that Files would replace.
+	dir := filepath.Join(f.home, "Apps", "Pad")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "config.toml"), []byte("user"), 0o644)
+	files := fstest.MapFS{"config.toml": {Data: []byte("ours"), Mode: 0o644}}
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Dir: dir, Files: files, KeepSource: true}); !errors.Is(err, ErrExists) {
+		t.Fatalf("user config: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "config.toml")); string(b) != "user" {
+		t.Error("user config replaced")
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(filepath.Join(dir, "config.toml")) {
+		t.Error("user config removed")
+	}
+	os.RemoveAll(filepath.Join(f.home, "Apps"))
+
+	// A reinstall after the user pointed the command link elsewhere.
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Command: "pad", KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(f.bin, "pad")
+	os.Remove(link)
+	os.Symlink("/bin/true", link)
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Command: "pad", KeepSource: true}); !errors.Is(err, ErrExists) {
+		t.Errorf("reinstall over the user's link: %v", err)
+	}
+	if t2, _ := os.Readlink(link); t2 != "/bin/true" {
+		t.Error("user link replaced")
+	}
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || !slices.Contains(le.Paths, link) {
+		t.Errorf("Uninstall: %v", err)
+	}
+	os.Remove(link)
+}
+
+// TestRecordNotRegular: a FIFO in place of the record must not hang Find.
+func TestRecordNotRegular(t *testing.T) {
+	f := setup(t, true)
+	p := filepath.Join(f.data, "radlib-install", testID+".json")
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	if err := syscall.Mkfifo(p, 0o600); err != nil {
+		t.Skip("mkfifo:", err)
+	}
+	if _, err := Find(testID); err == nil {
+		t.Error("Find accepted a FIFO record")
+	}
+}
+
+// TestAssocFailureKeepsDesktopOurs: when sys/assoc fails after it changed
+// the desktop file, Uninstall still removes that file.
+func TestAssocFailureKeepsDesktopOurs(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	notDir := filepath.Join(f.home, "config-file")
+	os.WriteFile(notDir, nil, 0o644)
+	t.Setenv("XDG_CONFIG_HOME", notDir) // mimeapps.list cannot be written
+	if _, err := Install(ctx, &Options{App: f.app(), KeepSource: true}); err == nil {
+		t.Skip("sys/assoc did not fail with an unwritable config folder")
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	desktop := filepath.Join(f.data, "applications", testID+".desktop")
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatalf("Uninstall: %v", err)
+	}
+	if exists(desktop) {
+		t.Error("desktop file left after a failed assoc")
 	}
 }

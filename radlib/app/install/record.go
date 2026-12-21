@@ -81,6 +81,12 @@ func readRecord(d *dirs.Dirs, id string) (*record, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A FIFO or device in its place would block or mislead the read.
+	if fi, err := os.Lstat(p); err != nil {
+		return nil, err
+	} else if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("install: record %s is not a regular file", p)
+	}
 	f, err := os.Open(p)
 	if err != nil {
 		return nil, err
@@ -118,6 +124,9 @@ func (r *record) check(id string) error {
 	}
 	if r.State != stateInstalling && r.State != stateInstalled {
 		return fmt.Errorf("state %q", r.State)
+	}
+	if err := checkComponent("name", r.Name); err != nil {
+		return err
 	}
 	abs := func(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.Clean(p) == p }
 	if !abs(r.Dir) {
@@ -208,7 +217,7 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 		return nil, err
 	}
 	if r.CustomDir {
-		if err := checkCustomDir(d, r.Dir); err != nil {
+		if err := checkCustomDir(d, r.Dir, r.ID, r.Name); err != nil {
 			return nil, err
 		}
 	} else if r.Dir != def {
@@ -222,19 +231,54 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 	return &roots{dir: r.Dir, parent: filepath.Dir(r.Dir), others: others}, nil
 }
 
-// checkCustomDir refuses an Options.Dir that is a root, the home folder
-// or one of its ancestors, or not clean and absolute.
-func checkCustomDir(d *dirs.Dirs, dir string) error {
+// checkCustomDir applies the Options.Dir rules. They also limit what a
+// changed record can point Uninstall at: a folder named for the app,
+// never a root, a standard folder of the user's or one that holds one.
+func checkCustomDir(d *dirs.Dirs, dir, id, name string) error {
 	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return fmt.Errorf("install: folder %q is not a clean absolute path", dir)
 	}
 	if filepath.Dir(dir) == dir {
 		return fmt.Errorf("install: folder %q is a root", dir)
 	}
-	if h := d.Home(); h != "" && (dir == h || within(h, dir)) {
-		return fmt.Errorf("install: folder %q is the home folder or contains it", dir)
+	if b := filepath.Base(dir); b != id && b != name {
+		return fmt.Errorf("install: folder %q must end in the app's ID or Name", dir)
+	}
+	std := []string{d.Home(), d.ConfigHome(), d.DataHome(), d.StateHome(), d.CacheHome(), d.BinHome(), recordDir(d)}
+	for _, f := range dirs.Folders {
+		std = append(std, d.User(f))
+	}
+	for _, s := range std {
+		if s != "" && (dir == s || within(s, dir)) {
+			return fmt.Errorf("install: folder %q is or contains the standard folder %q", dir, s)
+		}
+	}
+	if rd := recordDir(d); rd != "" && within(dir, rd) {
+		return fmt.Errorf("install: folder %q is inside the records folder", dir)
 	}
 	return nil
+}
+
+// openRoot opens an os.Root on dir for removals. A dir that is itself a
+// symlink is refused (SR0 I9: never follow a symlink), so a planted link
+// cannot point Uninstall at another folder.
+func openRoot(dir string) (*os.Root, error) {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("install: %s is not a folder", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	if rfi, err := root.Stat("."); err != nil || !os.SameFile(fi, rfi) {
+		root.Close()
+		return nil, fmt.Errorf("install: %s changed while opening it", dir)
+	}
+	return root, nil
 }
 
 // locate finds the root a file path lies in.
@@ -269,7 +313,7 @@ func (rs *roots) removeEntry(e entry) bool {
 	if !ok {
 		return false
 	}
-	root, err := os.OpenRoot(rootDir)
+	root, err := openRoot(rootDir)
 	if err != nil {
 		return errors.Is(err, fs.ErrNotExist)
 	}
@@ -287,7 +331,9 @@ func (rs *roots) removeEntry(e entry) bool {
 			return false
 		}
 		// Lstat through the root showed the link inside it; read the link
-		// itself, never what it points to.
+		// itself, never what it points to. (os.Root has no Readlink in Go
+		// 1.24; a folder swapped in between can only make the compare
+		// fail, and the removal below stays inside the root.)
 		if t, err := os.Readlink(filepath.Join(rootDir, rel)); err != nil || t != e.Link {
 			return false
 		}
@@ -315,13 +361,23 @@ func (rs *roots) removeEntry(e entry) bool {
 // they are empty. It returns the install folder if it had to stay.
 func (rs *roots) removeDirs(created []string) (kept []string) {
 	ds := slices.Clone(created)
-	slices.SortFunc(ds, func(a, b string) int { return strings.Count(b, string(filepath.Separator)) - strings.Count(a, string(filepath.Separator)) })
+	slices.SortFunc(ds, func(a, b string) int {
+		return strings.Count(b, string(filepath.Separator)) - strings.Count(a, string(filepath.Separator))
+	})
 	for _, p := range ds {
 		rootDir, rel, ok := rs.locateDir(p)
 		if !ok {
 			continue
 		}
-		root, err := os.OpenRoot(rootDir)
+		var root *os.Root
+		var err error
+		if rootDir == rs.parent {
+			// Only the install folder itself, if empty: a symlinked parent
+			// (a moved ~/.local/share) is fine here.
+			root, err = os.OpenRoot(rootDir)
+		} else {
+			root, err = openRoot(rootDir)
+		}
 		if err != nil {
 			continue
 		}
@@ -339,6 +395,15 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 // removeIn removes rel inside root; a hook for Windows, which cannot
 // remove the running program (slice 5 renames it aside).
 var removeIn = func(root *os.Root, rel string) error { return root.Remove(rel) }
+
+func hashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return hashReader(f)
+}
 
 func hashReader(r io.Reader) (string, error) {
 	h := sha256.New()

@@ -1214,6 +1214,12 @@ func (ed *editor) tabKey(outdent bool) {
 	if out == ed.text[start:end] {
 		return
 	}
+	// Refused whole when it does not fit, never cut: a cut would drop
+	// the end of the lines.
+	if !ed.fits(start, end, out) {
+		return
+	}
+	ed.programEdit = true // checked here: replace must not cut out
 	if !ed.replace(start, end, out, kindNone) {
 		return
 	}

@@ -28,7 +28,9 @@ type Server struct {
 	MaxLifetime time.Duration
 	// CheckArgs checks the helper's arguments after HelperArg
 	// (Options.Args), which any program the user runs can choose. Nil
-	// means none are allowed.
+	// means none are allowed. Serve first refuses more than 64, an empty
+	// one, or one with a character other than printable ASCII without
+	// space, as Start does.
 	CheckArgs func(args []string) error
 }
 

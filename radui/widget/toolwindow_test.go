@@ -188,3 +188,57 @@ func TestToolWindowGoRunsOnOwner(t *testing.T) {
 		t.Error("a tool window's task is not among the owner's Tasks")
 	}
 }
+
+func TestToolWindowContentRules(t *testing.T) {
+	main := NewLabel("main")
+	panel := NewLabel("panel")
+	box := Column(main, panel)
+	r, _ := newTestRoot(t, 400, 300, box)
+	f, made := toolFactory(nil)
+	r.newToolHost = f
+	// Content still in a tree is refused.
+	if c, err := r.OpenToolWindow(panel, nil); err == nil || c != nil || len(*made) != 0 {
+		t.Fatalf("content in r's tree: %v, %v, %d windows", c, err, len(*made))
+	}
+	if panel.Root() != r {
+		t.Fatal("a refused OpenToolWindow moved the content")
+	}
+	// Taken out, it opens; OnClose docks it back before the window
+	// closes, and closing leaves it where OnClose put it.
+	box.SetChildren(main)
+	var c *Root
+	var err error
+	c, err = r.OpenToolWindow(panel, &ToolWindowOptions{OnClose: func() {
+		box.SetChildren(main, panel) // straight from the tool window
+		c.closeHost()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.OnClose()
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+	if panel.Root() != r || len(r.toolRoots) != 0 {
+		t.Errorf("after OnClose docked it back: panel's root %p (r %p), %d tool roots", panel.Root(), r, len(r.toolRoots))
+	}
+}
+
+func TestToolWindowModalLayerBlocksOwnerKeys(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	f, _ := toolFactory(nil)
+	r.newToolHost = f
+	ran := 0
+	save := NewAction("save", "Save", func() { ran++ })
+	save.SetShortcuts("Ctrl+S")
+	r.AddActions(save)
+	c, err := r.OpenToolWindow(NewLabel("p"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ShowDialog(NewDialog("Sure?", NewLabel("x")))
+	c.Handle(window.KeyEvent{Key: window.KeyS, Pressed: true, Mods: window.ModCtrl})
+	if ran != 0 {
+		t.Error("the owner's action ran behind the tool window's modal dialog")
+	}
+}

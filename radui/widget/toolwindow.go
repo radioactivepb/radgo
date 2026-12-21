@@ -49,6 +49,10 @@ type ToolWindowOptions struct {
 	OnClose func()
 }
 
+// errContentShown is OpenToolWindow's error for content that is still
+// in a widget tree.
+var errContentShown = errors.New("widget: tool window content is shown elsewhere")
+
 // toolWinFactory opens a tool window owned by owner (the owner Root's
 // host) with o; tests replace it.
 type toolWinFactory func(owner Host, o window.Options) (Host, error)
@@ -84,11 +88,14 @@ type toolRoot struct {
 //
 // Close it with Window().Close(); it also closes with r's window. Once
 // closed, its content is taken out of it (SetContent(nil)), so the
-// widget can be shown again elsewhere. It returns ErrNoToolWindow when
+// widget can be shown again elsewhere; content that OnClose already
+// put elsewhere stays there. It returns ErrNoToolWindow when
 // r's host is not a *window.Window, and window.NewWindow's error (such
 // as window.ErrBadOwner for a hidden window) when the window cannot
-// open; then content is not attached anywhere. Call it on the UI
-// goroutine.
+// open; then content is not attached anywhere. content must not be in
+// a widget tree (a Root, or another widget's children): take it out
+// first, or OpenToolWindow returns an error and opens nothing. Call it
+// on the UI goroutine.
 //
 // Experimental: new in 0.3.
 func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, error) {
@@ -97,6 +104,9 @@ func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, erro
 	}
 	if ow, ok := r.host.(*window.Window); ok && !ow.Visible() {
 		return nil, window.ErrBadOwner
+	}
+	if content != nil && (content.WidgetBase().parent != nil || content.WidgetBase().root != nil) {
+		return nil, errContentShown
 	}
 	var opt ToolWindowOptions
 	if o != nil {
@@ -131,6 +141,9 @@ func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, erro
 		c.newPopup = windowPopups
 	}
 	c.seedDeskScale()
+	if content != nil {
+		startPending(content) // work that waited while it was measured
+	}
 	c.needLayout, c.dirty = true, true
 	c.damageAll()
 	onClose := opt.OnClose
@@ -231,7 +244,11 @@ func (c *Root) closeTool() {
 	if o := t.owner; o != nil {
 		o.toolRoots = slices.DeleteFunc(o.toolRoots, func(x *Root) bool { return x == c })
 	}
-	c.SetContent(nil)
+	if w := c.content; w != nil && w.WidgetBase().root == c && w.WidgetBase().parent == nil {
+		c.SetContent(nil)
+	} else {
+		c.content = nil // already shown elsewhere (OnClose docked it again)
+	}
 	if !c.hostClosed() {
 		if h, ok := c.host.(interface{ Close() }); ok {
 			h.Close()
@@ -277,7 +294,7 @@ func (r *Root) toolDeadline() time.Duration {
 // ownerKey runs, for a key press a tool window's widgets left unused,
 // the owner's menu shortcuts and Actions, and reports whether one ran.
 func (c *Root) ownerKey(e *KeyEvent) bool {
-	if c.tool == nil {
+	if c.tool == nil || c.modalOpen() {
 		return false
 	}
 	o := c.tool.owner

@@ -83,18 +83,20 @@ type Drag struct {
 	endKind    window.DragEndKind
 	endX, endY int
 	endOK      bool
+	endOwn     bool // the end point is on a window of this process
 }
 
 // DroppedOutside reports, from OnEnd, that the user let go of the drag
 // outside every window of this process and no application took it.
-// It is false for a drag dropped on a window of this process, for a
+// It is false for a drag dropped on a window of this process (taken
+// by a target or not, where the platform tells the end point), for a
 // cancelled one, and where the platform cannot tell a drop from a
 // cancel (window.DragEndUnknown, as on Wayland when the compositor does
 // not report the drop).
 //
 // Experimental: new in 0.3.
 func (d *Drag) DroppedOutside() bool {
-	return d.out && !d.dropped && d.endKind == window.DragEndDropped && d.done == window.DragNone
+	return d.out && !d.dropped && !d.endOwn && d.endKind == window.DragEndDropped && d.done == window.DragNone
 }
 
 // DropPoint returns, from OnEnd, where on the desktop a drag that left
@@ -284,7 +286,7 @@ func (r *Root) BeginDrag(d *Drag) bool {
 	dragSession.d = d
 	dragSession.Unlock()
 	d.root, d.out, d.dropped, d.done = r, false, false, window.DragNone
-	d.endKind, d.endX, d.endY, d.endOK = window.DragEndUnknown, 0, 0, false
+	d.endKind, d.endX, d.endY, d.endOK, d.endOwn = window.DragEndUnknown, 0, 0, false, false
 	if d.Label != "" || d.Icon != nil || d.Count > 1 {
 		face := r.theme.Body()
 		d.img = face.Layout(d.Label, text.Options{MaxWidth: 240, Truncate: true})
@@ -480,6 +482,10 @@ func (r *Root) dragEnded(e window.DragEndEvent) bool {
 	}
 	d.endKind = e.Kind
 	d.endX, d.endY, d.endOK = e.ScreenX, e.ScreenY, e.ScreenKnown
+	// A drop that no target took may still have landed on one of this
+	// process's windows (Windows reports a drop there that nothing
+	// accepted as dropped).
+	d.endOwn = e.ScreenKnown && r.ownWindowAt(e.ScreenX, e.ScreenY)
 	r.endDrag()
 	d.finish(act)
 	return true
@@ -560,4 +566,43 @@ func (r *Root) paintDragImage(c gfx.Canvas, region gfx.Rect) {
 		n := t.Face(Bold, t.FontSize*0.8).Layout(strconv.Itoa(d.Count), text.Options{})
 		p.DrawLayout(n, cx-n.Width/2, cy-n.Height/2, t.AccentText)
 	}
+}
+
+// titleBarSlack is how far below a window's content size its frame is
+// taken to reach, for ownWindowAt: the frame's position includes the
+// title bar, its size here does not.
+const titleBarSlack = 40
+
+// ownWindowAt reports whether desktop point x, y (ScreenPosition's
+// coordinates) is on a shown window of this process that r can reach:
+// the windows of r's App (or of r alone), with their dialog and tool
+// windows. A window's area is taken from its frame's position and its
+// content size, plus titleBarSlack.
+func (r *Root) ownWindowAt(x, y int) bool {
+	top := r
+	for o := top.ownerRoot(); o != nil; o = top.ownerRoot() {
+		top = o
+	}
+	roots := []*Root{top}
+	if top.app != nil && top.app.set != nil {
+		roots = top.app.set.roots
+	}
+	var hit func(rs []*Root) bool
+	hit = func(rs []*Root) bool {
+		for _, c := range rs {
+			if w, ok := c.host.(*window.Window); ok && w.Visible() {
+				if wx, wy, ok := w.ScreenPosition(); ok {
+					ww, wh := w.Size()
+					if x >= wx && y >= wy && x < wx+ww && y < wy+wh+titleBarSlack {
+						return true
+					}
+				}
+			}
+			if hit(c.ownedRoots()) {
+				return true
+			}
+		}
+		return false
+	}
+	return hit(roots)
 }

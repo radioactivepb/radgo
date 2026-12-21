@@ -87,6 +87,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
@@ -189,7 +190,14 @@ const (
 //
 // Only one Recorder can be active in a process; Init returns ErrActive
 // while one is. Init does not start goroutines.
+//
+// Inside a sys/elevate helper process Init returns an error: the helper
+// runs with administrator rights and must not write to the user's
+// folders (new in 0.3).
 func Init(name string, opt *Options) (*Recorder, error) {
+	if err := privilege.RefuseHelper("crash"); err != nil {
+		return nil, err
+	}
 	initMu.Lock()
 	defer initMu.Unlock()
 	if active.Load() != nil {

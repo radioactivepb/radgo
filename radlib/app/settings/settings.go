@@ -128,6 +128,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/encoding/toml"
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/flock"
@@ -284,7 +285,14 @@ type Store[T any] struct {
 // ErrNewerVersion; system-file and environment problems come back the
 // same way (errors.Join when there are several). Any other error returns
 // a nil Store. A non-nil Store must be closed, even when err is not nil.
+//
+// Inside a sys/elevate helper process Open returns an error and no Store:
+// the helper runs with administrator rights and must not touch the
+// user's files (new in 0.3).
 func Open[T any](app dirs.App, defaults T, o *Options) (*Store[T], error) {
+	if err := privilege.RefuseHelper("settings"); err != nil {
+		return nil, err
+	}
 	s := &Store[T]{done: make(chan struct{}), listeners: map[int]func(old, new T){}}
 	if o != nil {
 		s.opts = *o

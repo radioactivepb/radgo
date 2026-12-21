@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
@@ -85,7 +86,14 @@ func DefaultPath(app string) string {
 
 // OpenFile opens the log file at path for appending, creating it and its
 // directory if needed, together with the lock file path + ".lock".
+//
+// Inside a sys/elevate helper process OpenFile returns an error: the
+// helper runs with administrator rights and logs to stderr only (new in
+// 0.3).
 func OpenFile(path string, opt *FileOptions) (*File, error) {
+	if err := privilege.RefuseHelper("logging"); err != nil {
+		return nil, err
+	}
 	l := &File{path: path, now: time.Now}
 	if opt != nil {
 		l.opt = *opt

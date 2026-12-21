@@ -1,0 +1,75 @@
+package emojipicker
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestShortcodeAt(t *testing.T) {
+	for _, c := range []struct {
+		text  string
+		caret int
+		start int
+		pre   string
+	}{
+		{":thu", 4, 0, "thu"},
+		{"hi :thu", 7, 3, "thu"},
+		{"hi :thu there", 7, 3, "thu"},
+		{"(:+1", 4, 1, "+1"},
+		{":t", 2, 0, "t"},
+		{":", 1, -1, ""},
+		{":t", 1, -1, ""}, // one letter before the caret
+		{"12:30", 5, -1, ""},
+		{"a:bc", 4, -1, ""},
+		{"http://ab", 9, -1, ""},
+		{"::ab", 4, -1, ""},
+		{"thu", 3, -1, ""},
+		{":Thu", 4, -1, ""},
+		{":thu", 9, -1, ""},
+		{":thu", -1, -1, ""},
+		{"é:sm", len("é:sm"), len("é"), "sm"},
+	} {
+		start, pre := shortcodeAt(c.text, c.caret)
+		if c.pre == "t" { // fewer than two letters
+			c.start, c.pre = -1, ""
+		}
+		if start != c.start || pre != c.pre {
+			t.Errorf("shortcodeAt(%q, %d) = %d, %q; want %d, %q", c.text, c.caret, start, pre, c.start, c.pre)
+		}
+	}
+}
+
+func TestSuggest(t *testing.T) {
+	sug := Suggest(nil)
+	got := sug("ok :thumbsu", len("ok :thumbsu"))
+	if len(got) == 0 {
+		t.Fatal("no suggestions")
+	}
+	s := got[0]
+	if s.Insert != "\U0001F44D" || s.Start != 3 || s.End != len("ok :thumbsu") || !strings.Contains(s.Text, ":thumbsup:") || s.Detail != "thumbs up" {
+		t.Fatalf("%+v", s)
+	}
+	if n := len(sug(":s", 2)); n != 0 {
+		t.Fatalf("one letter: %d rows", n)
+	}
+	if n := len(sug(":sm", 3)); n == 0 || n > maxSuggest {
+		t.Fatalf(":sm: %d rows", n)
+	}
+	if sug("12:30", 5) != nil {
+		t.Fatal("a time completed")
+	}
+}
+
+func FuzzSuggest(f *testing.F) {
+	f.Add("hi :thu", 7)
+	f.Add("12:30", 5)
+	f.Add(":\xff\xfe", 3)
+	sug := Suggest(nil)
+	f.Fuzz(func(t *testing.T, text string, caret int) {
+		for _, s := range sug(text, caret) {
+			if s.Start < 0 || s.End != caret || s.Start >= s.End || s.End > len(text) || text[s.Start] != ':' || s.Insert == "" {
+				t.Fatalf("%q at %d: %+v", text, caret, s)
+			}
+		}
+	})
+}

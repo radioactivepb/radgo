@@ -243,6 +243,11 @@ type Root struct {
 	newDialogHost dialogWinFactory
 	dialogRoots   []*Root
 	dlg           *dialogRoot
+	// Tool windows (toolwindow.go): the factory, the Roots of the open
+	// ones, oldest first, and for a tool window's own Root, its owner.
+	newToolHost toolWinFactory
+	toolRoots   []*Root
+	tool        *toolRoot
 	retiring      []*Root // closed dialogs' Roots, retired at the next Step(nil)
 	// Transitions plays the built-in transitions: Tabs fade between
 	// pages, an Expander slides open and closed, and toasts slide in.
@@ -429,6 +434,7 @@ func NewRoot(h Host, t *Theme) *Root {
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 		r.newDialogHost = windowDialogs
+		r.newToolHost = windowTools
 	}
 	r.seedDeskScale()
 	return r
@@ -1406,8 +1412,8 @@ func (r *Root) Post(fn func()) {
 	r.posted = append(r.posted, fn)
 	retired := r.retired
 	host := r.host // a dialog window's Root gets its host late (dialogwindow.go)
-	if _, sizing := host.(sizingHost); sizing && r.dlg != nil {
-		host = r.dlg.owner.host // its window never opened: wake the owner's loop
+	if _, sizing := host.(sizingHost); sizing && (r.dlg != nil || r.tool != nil) {
+		host = r.ownerRoot().host // its window never opened: wake the owner's loop
 	}
 	r.postMu.Unlock()
 	var wake func(window.Event)
@@ -1494,13 +1500,18 @@ func (r *Root) Deadline() time.Duration {
 	if r.hostClosed() {
 		return -1
 	}
-	if d := r.ownDeadline(); len(r.dialogRoots) == 0 {
-		return d
-	} else if x := r.dialogDeadline(); x >= 0 && (d < 0 || x < d) {
-		return x
-	} else {
-		return d
+	d := r.ownDeadline()
+	if len(r.dialogRoots) > 0 {
+		if x := r.dialogDeadline(); x >= 0 && (d < 0 || x < d) {
+			d = x
+		}
 	}
+	if len(r.toolRoots) > 0 {
+		if x := r.toolDeadline(); x >= 0 && (d < 0 || x < d) {
+			d = x
+		}
+	}
+	return d
 }
 
 // ownDeadline is Deadline for r's own window, without its dialog
@@ -2833,6 +2844,9 @@ func (r *Root) key(e *KeyEvent) {
 		return
 	}
 	if r.actionShortcut(e) {
+		return
+	}
+	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
 		return
 	}
 	if r.zoomKey(e) {

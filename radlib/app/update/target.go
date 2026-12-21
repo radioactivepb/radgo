@@ -4,13 +4,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/internal/appimage"
 )
 
 // Target returns what an update replaces for the running program: the
 // AppImage file when running from one ($APPIMAGE), the enclosing .app
 // bundle on macOS, or the executable itself, with symlinks resolved.
+//
+// $APPIMAGE counts only when it belongs to this process: the executable
+// lies inside $APPDIR, $APPDIR is the AppImage's mount point (or the
+// folder --appimage-extract-and-run unpacked it into) and $APPIMAGE is
+// a regular file. A program started from an AppImage terminal or launcher
+// inherits that launcher's $APPIMAGE, which Target ignores (radgo #74).
 func Target() (string, error) {
-	if p := os.Getenv("APPIMAGE"); p != "" && filepath.IsAbs(p) {
+	if p, ok := appimage.Path(); ok {
 		return p, nil
 	}
 	exe, err := os.Executable()

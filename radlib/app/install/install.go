@@ -1,0 +1,360 @@
+package install
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/app/update"
+	"git.radon.win/radon/radgo/radlib/internal/appimage"
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+)
+
+// App describes the program.
+type App struct {
+	// ID is the reverse-DNS app ID ("org.example.Pad"): letters, digits,
+	// ".", "_" and "-", at least two dot-separated labels, none empty or
+	// starting with "." or "-", at most 128 bytes. It names the install
+	// folder on Linux, the desktop file, the icons and the record.
+	ID string
+	// Name is shown in menus and in Windows' "Installed apps", and names
+	// the Windows install folder: one path component of at most 64
+	// bytes, with no separators, control characters, trailing dot or
+	// space, and not a Windows device name (CON, NUL, COM1, ...).
+	Name string
+	// Version is shown in Windows' "Installed apps".
+	Version string
+	// Publisher is shown in Windows' "Installed apps".
+	Publisher string
+	// Summary is the desktop file's Comment (Linux).
+	Summary string
+	// Homepage is the Windows "Installed apps" link.
+	Homepage string
+	// Categories are the desktop file's Categories ("Utility",
+	// "TextEditor"); see the freedesktop.org menu specification.
+	Categories []string
+	// Types are the URL schemes and file types to register, with the
+	// installed program as their handler.
+	Types assoc.Types
+	// Icon draws the program's icon at a size in pixels; nil means no
+	// icon files on Linux.
+	Icon func(size int) image.Image
+}
+
+// Options configures Install.
+type Options struct {
+	App App
+	// Dir is the install folder; empty means the platform default
+	// (Linux: ~/.local/share/<ID>). It must be absolute and must not be
+	// a root, the home folder, a standard folder (Documents, ~/.config,
+	// ...) or a folder that holds one.
+	Dir string
+	// Files are extra files copied into Dir beside the program (an
+	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
+	Files fs.FS
+	// KeepSource leaves the AppImage where it was (Linux). False moves it,
+	// as people expect from an installer.
+	KeepSource bool
+	// DesktopShortcut also puts a shortcut on the Desktop (Windows).
+	DesktopShortcut bool
+	// Command also makes ~/.local/bin/<Command> a link to the installed
+	// program (Linux); empty means none. One path component.
+	Command string
+	// UninstallArgs are the arguments of the uninstall command (Windows);
+	// nil means [UninstallArg].
+	UninstallArgs []string
+}
+
+// UninstallArg is the argument the Windows uninstall entry passes by
+// default; see IsUninstall.
+const UninstallArg = "--radlib-uninstall"
+
+// Installation is what Install wrote, as its record says.
+type Installation struct {
+	ID      string
+	Version string
+	// Dir is the install folder.
+	Dir string
+	// Target is the installed program (the AppImage on Linux when one
+	// was installed): what app/update replaces. Set Updater.Target to it.
+	Target    string
+	Installed time.Time
+	// Partial means Install stopped part way. Uninstall removes what it
+	// wrote; Install again finishes it.
+	Partial bool
+	// Running means the running program is this installed copy.
+	Running bool
+}
+
+// UninstallOptions configures Uninstall.
+type UninstallOptions struct {
+	// OnUninstall runs first, for the program's own cleanup (sys/autostart,
+	// notify.Unregister, settings). Its error stops the uninstall before
+	// anything is removed.
+	OnUninstall func(ctx context.Context) error
+}
+
+// Errors.
+var (
+	ErrManaged      = errors.New("install: installed by a package manager")
+	ErrElevated     = errors.New("install: refusing to run with administrator rights")
+	ErrExists       = errors.New("install: a file install did not create is in the way")
+	ErrNotInstalled = errors.New("install: not installed")
+	ErrUnsupported  = errs.Unsupported("install: not supported on this system")
+)
+
+// LeftoverError lists what Uninstall left in place: files whose content
+// changed since Install wrote them, files outside the folders Install
+// writes to (a changed record), and files it could not remove.
+type LeftoverError struct {
+	Paths []string
+}
+
+func (e *LeftoverError) Error() string {
+	return fmt.Sprintf("install: %d files left in place: %s", len(e.Paths), strings.Join(e.Paths, ", "))
+}
+
+// IsUninstall reports whether args (os.Args) ask for an uninstall: an
+// argument after the program name is UninstallArg.
+func IsUninstall(args []string) bool {
+	return len(args) > 1 && slices.Contains(args[1:], UninstallArg)
+}
+
+// host is what the package reads from the system, so tests can replace it.
+type host struct {
+	dirs     func() *dirs.Dirs
+	elevated func() bool
+	managed  func() string
+	// source returns the running program: the AppImage file (appImage
+	// true) or the resolved executable.
+	source func() (path string, appImage bool, err error)
+	now    func() time.Time
+}
+
+var sys = host{
+	dirs:     dirs.Default,
+	elevated: privilege.Elevated,
+	managed:  update.Managed,
+	source:   runningSource,
+	now:      time.Now,
+}
+
+func runningSource() (string, bool, error) {
+	if p, ok := appimage.Path(); ok {
+		return p, true, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", false, err
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return exe, false, nil
+}
+
+// Find returns the installation of the program with this ID, or nil and
+// no error when there is none. Like Install it refuses to run with
+// administrator rights (ErrElevated): the record is the user's file.
+func Find(id string) (*Installation, error) {
+	if sys.elevated() {
+		return nil, ErrElevated
+	}
+	if err := checkID(id); err != nil {
+		return nil, err
+	}
+	d := sys.dirs()
+	r, err := readRecord(d, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := r.roots(d); err != nil {
+		return nil, err
+	}
+	inst := &Installation{
+		ID: r.ID, Version: r.Version, Dir: r.Dir, Target: r.Target,
+		Installed: r.Installed, Partial: r.State != stateInstalled,
+	}
+	if src, _, err := sys.source(); err == nil && r.Target != "" {
+		inst.Running = samePath(src, r.Target)
+	}
+	return inst, nil
+}
+
+// Install installs the program for the current user and returns what it
+// wrote. Installing again over an existing installation of the same ID
+// replaces it (an upgrade or a repair). Install never deletes a file it
+// did not write: a file or link in its way (a desktop file, icon,
+// command link or file in Dir) that its record does not list with that
+// content gives ErrExists.
+//
+// ctx is checked between files; when it ends, Install stops and the
+// record says what was written, so Uninstall removes it.
+func Install(ctx context.Context, opt *Options) (*Installation, error) {
+	if opt == nil {
+		return nil, errors.New("install: nil Options")
+	}
+	if sys.elevated() {
+		return nil, ErrElevated
+	}
+	if err := checkApp(&opt.App); err != nil {
+		return nil, err
+	}
+	if opt.Command != "" {
+		if err := checkComponent("Command", opt.Command); err != nil {
+			return nil, err
+		}
+	}
+	if m := sys.managed(); m != "" {
+		return nil, fmt.Errorf("%w (%s)", ErrManaged, m)
+	}
+	return install(ctx, opt)
+}
+
+// Uninstall removes the installation of the program with this ID: its
+// file type registrations, menu entries, icons, links, files and the
+// folders Install created, then the record. It runs opt.OnUninstall
+// first. Files it leaves (see the package doc) are listed in a
+// *LeftoverError; the record is removed even then.
+func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error {
+	if sys.elevated() {
+		return ErrElevated
+	}
+	if err := checkID(id); err != nil {
+		return err
+	}
+	d := sys.dirs()
+	r, err := readRecord(d, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotInstalled
+	}
+	if err != nil {
+		return err
+	}
+	// Check the record before the program's own cleanup runs, so a
+	// record Uninstall will refuse does not cost the user their settings.
+	if _, err := r.roots(d); err != nil {
+		return err
+	}
+	if opt != nil && opt.OnUninstall != nil {
+		if err := opt.OnUninstall(ctx); err != nil {
+			return err
+		}
+	}
+	return uninstall(ctx, d, r)
+}
+
+// Relaunch starts the installed copy with args, detached from this
+// process, and returns once it has started. The caller then exits.
+func Relaunch(inst *Installation, args ...string) error {
+	if sys.elevated() {
+		return ErrElevated
+	}
+	if inst == nil || inst.Target == "" || !filepath.IsAbs(inst.Target) {
+		return errors.New("install: Relaunch needs an Installation with an absolute Target")
+	}
+	return relaunch(inst.Target, args)
+}
+
+// checkID applies SR0 M1 to an app ID.
+func checkID(id string) error {
+	bad := func(why string) error { return fmt.Errorf("install: App.ID %q is not a reverse-DNS ID: %s", id, why) }
+	if id == "" || len(id) > 128 {
+		return bad("1 to 128 bytes")
+	}
+	labels := strings.Split(id, ".")
+	if len(labels) < 2 {
+		return bad("needs at least one dot")
+	}
+	for _, l := range labels {
+		if l == "" {
+			return bad("empty label")
+		}
+		if l[0] == '-' {
+			return bad("label starts with -")
+		}
+		for i := 0; i < len(l); i++ {
+			c := l[i]
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+				return bad("only letters, digits, '.', '_' and '-'")
+			}
+		}
+	}
+	return nil
+}
+
+var reserved = []string{"CON", "PRN", "AUX", "NUL",
+	"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+	"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
+
+// checkComponent applies SR0 M1 to a name used as one path component.
+func checkComponent(what, s string) error {
+	bad := func(why string) error { return fmt.Errorf("install: %s %q: %s", what, s, why) }
+	switch {
+	case s == "" || len(s) > 64:
+		return bad("must be 1 to 64 bytes")
+	case !utf8.ValidString(s):
+		return bad("not valid UTF-8")
+	case s == "." || s == "..":
+		return bad("not a name")
+	case strings.ContainsAny(s, `/\:*?"<>|`):
+		return bad(`contains one of / \ : * ? " < > |`)
+	case strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") || strings.HasPrefix(s, " "):
+		return bad("starts with a space or ends with a dot or space")
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == 0x2028 || r == 0x2029 {
+			return bad("contains a control character")
+		}
+	}
+	base, _, _ := strings.Cut(s, ".")
+	if slices.Contains(reserved, strings.ToUpper(strings.TrimRight(base, " "))) {
+		return bad("is a Windows device name")
+	}
+	return nil
+}
+
+func checkApp(a *App) error {
+	if err := checkID(a.ID); err != nil {
+		return err
+	}
+	if err := checkComponent("App.Name", a.Name); err != nil {
+		return err
+	}
+	for what, s := range map[string]string{"App.Version": a.Version, "App.Publisher": a.Publisher, "App.Summary": a.Summary, "App.Homepage": a.Homepage} {
+		if len(s) > 1024 || !utf8.ValidString(s) || strings.IndexFunc(s, unicode.IsControl) >= 0 {
+			return fmt.Errorf("install: %s must be valid UTF-8 of at most 1024 bytes without control characters", what)
+		}
+	}
+	for _, c := range a.Categories {
+		if c == "" || strings.ContainsAny(c, ";=[]\\") || strings.IndexFunc(c, unicode.IsControl) >= 0 {
+			return fmt.Errorf("install: bad category %q", c)
+		}
+	}
+	return nil
+}
+
+// samePath reports whether two paths name the same file.
+func samePath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
+}

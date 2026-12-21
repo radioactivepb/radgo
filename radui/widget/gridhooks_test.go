@@ -198,3 +198,17 @@ func TestGridViewCursorTileEmpty(t *testing.T) {
 		t.Fatalf("CursorTile = %d", c)
 	}
 }
+
+// A click on a tile only partly in view activates it: the press does
+// not scroll the tile away from under the pointer.
+func TestGridViewClickActivatesPartlyVisible(t *testing.T) {
+	g, r := gridTestView(t, 20, false)
+	g.ClickActivates = true
+	var act []int
+	g.OnActivate = func(i int) { act = append(act, i) }
+	// Row 3 starts at y 184 in a 200-high view.
+	gridClick(r, 29, 190, window.ButtonLeft, 0)
+	if !reflect.DeepEqual(act, []int{12}) {
+		t.Fatalf("activated %v, want [12]", act)
+	}
+}

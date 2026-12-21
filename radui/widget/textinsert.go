@@ -165,6 +165,7 @@ func (c *CodeEditor) insertText(s string) bool {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "\uFFFD")
 	}
+	c.preedit, c.held = "", ""
 	c.paste(s)
 	c.sync(true)
 	return true
@@ -183,6 +184,7 @@ func (e *RichEditor) insertText(s string) bool {
 	if !e.area.ed.fitsStrict(a, b, s) {
 		return false
 	}
+	e.area.ed.preedit, e.area.ed.held = "", ""
 	return e.edit(a, b, s, nil, nil)
 }
 

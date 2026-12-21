@@ -36,6 +36,17 @@
 // it aside as app/update does. Programs under Program Files or
 // WindowsApps are left alone (ErrManaged).
 //
+// On macOS the running .app bundle moves to /Applications/<Name>.app,
+// or to ~/Applications/<Name>.app when /Applications is not writable
+// (Options.KeepSource copies it instead; Options.Dir is not supported).
+// A bundle that macOS runs from a translocated copy (a quarantined app
+// opened where it was downloaded) is found where it was opened from. Its
+// CFBundleIdentifier must be App.ID. A bundle of the same app at the
+// destination goes to the Trash first; one of another app gives
+// ErrExists. The quarantine attribute stays: Install does not bypass
+// Gatekeeper. Uninstall moves the bundle, and what app/update kept
+// beside it, to the Trash, when its identifier is still the record's.
+//
 // The record lists the file types and URL schemes Install registered.
 // A reinstall with the same set registers nothing, so the user's own
 // choice of default app stays; when the set changed, Install
@@ -91,6 +102,6 @@
 // Experimental: new in 0.3. Linux is tested in temporary folders only;
 // not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows
 // is tested on CI runners in temporary folders and under a test registry
-// key, not yet on a real machine. macOS returns ErrUnsupported in this
-// build.
+// key, not yet on a real machine. macOS is tested on CI runners in
+// temporary folders, without translocation, and not yet on a real Mac.
 package install

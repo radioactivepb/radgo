@@ -95,6 +95,9 @@ type Float struct {
 	Group Node `toml:"group" json:"group"`
 	// Window is the window's size, and its position where the platform
 	// tells (widget.SavedWindow); Maximized and Fullscreen are ignored.
+	// SetLayout drops a size or position out of range (see
+	// widget.MaxSavedWindowSide, MaxSavedWindowPos and
+	// MaxSavedMonitorName), and the position where its monitor is gone.
 	Window widget.SavedWindow `toml:"window" json:"window"`
 }
 

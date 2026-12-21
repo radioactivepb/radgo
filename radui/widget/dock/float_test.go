@@ -355,3 +355,16 @@ func TestFloatsFollowTheDock(t *testing.T) {
 		t.Fatal("the float did not open again")
 	}
 }
+
+func TestFloatWindowCleaned(t *testing.T) {
+	m := mk(t, "H([a] C)")
+	l := Layout{Root: lay(t, "H([a] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}},
+		Window: widget.SavedWindow{Width: -5, Height: 10, Positioned: true, X: -1 << 62, Y: 0, Monitor: "x"}}}}
+	if err := m.apply(&l, (*Options)(nil).limits()); err != nil {
+		t.Fatal(err)
+	}
+	w := m.layout().Floating[0].Window
+	if w != (widget.SavedWindow{}) {
+		t.Fatalf("kept %+v", w)
+	}
+}

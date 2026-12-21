@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -146,7 +147,7 @@ func TestInstallUninstallAppImage(t *testing.T) {
 		t.Errorf("command link: %q %v", l, err)
 	}
 	r := readRec(t, f)
-	if r.State != stateInstalled || !r.Assoc || r.Installed.IsZero() {
+	if r.State != stateInstalled || r.Types == nil || r.Installed.IsZero() {
 		t.Errorf("record: %+v", r)
 	}
 	for _, e := range r.Files {
@@ -336,8 +337,9 @@ func TestExistingFilesNotReplaced(t *testing.T) {
 func TestPartialInstall(t *testing.T) {
 	f := setup(t, true)
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := Install(ctx, &Options{App: f.app()}); !errors.Is(err, context.Canceled) {
+	a := f.app()
+	a.Icon = func(n int) image.Image { cancel(); return icon(n) } // stops after the program
+	if _, err := Install(ctx, &Options{App: a}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Install with a done ctx: %v", err)
 	}
 	found, err := Find(testID)
@@ -729,7 +731,7 @@ func TestLifecycleEdges(t *testing.T) {
 	if _, err := Install(ctx, opt); err != nil {
 		t.Fatalf("reinstall after a MimeType change: %v", err)
 	}
-	if b, _ := os.ReadFile(desktop); !strings.Contains(string(b), "MimeType=text/markdown;") || !readRec(t, f).Assoc {
+	if b, _ := os.ReadFile(desktop); !strings.Contains(string(b), "MimeType=text/markdown;") {
 		t.Errorf("run-time type lost on reinstall:\n%s", b)
 	}
 
@@ -870,4 +872,164 @@ func TestUninstallRemovesStrayTemps(t *testing.T) {
 		t.Error("install folder left")
 	}
 	_ = f
+}
+
+func mimeDefault(t *testing.T, f *fixture, m string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.home, ".config", "mimeapps.list"))
+	if err != nil {
+		return ""
+	}
+	df, err := desktopentry.ParseBytes(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := df.Group("Default Applications"); g != nil {
+		v, _ := g.Get(m)
+		return v
+	}
+	return ""
+}
+
+// TestReinstallKeepsUserDefaults: a reinstall with the same types does
+// not make the program the default again over the user's own choice.
+func TestReinstallKeepsUserDefaults(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	opt := &Options{App: f.app(), KeepSource: true}
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	if got := mimeDefault(t, f, "application/x-pad"); got != testID+".desktop;" {
+		t.Fatalf("default after install = %q", got)
+	}
+	p := filepath.Join(f.home, ".config", "mimeapps.list")
+	b, _ := os.ReadFile(p)
+	os.WriteFile(p, []byte(strings.ReplaceAll(string(b), "application/x-pad="+testID+".desktop;", "application/x-pad=other.desktop;")), 0o644)
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	if got := mimeDefault(t, f, "application/x-pad"); got != "other.desktop;" {
+		t.Errorf("reinstall reset the user's default to %q", got)
+	}
+	desktop := filepath.Join(f.data, "applications", testID+".desktop")
+	if b, _ := os.ReadFile(desktop); !strings.Contains(string(b), "application/x-pad") {
+		t.Errorf("reinstall lost the types in the menu entry:\n%s", b)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestDroppedTypesUnregistered: types a newer version no longer lists
+// are unregistered by its install.
+func TestDroppedTypesUnregistered(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	opt := &Options{App: f.app(), KeepSource: true}
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	pkg := filepath.Join(f.data, "mime", "packages", testID+".xml")
+	if !exists(pkg) {
+		t.Fatal("no MIME package after install")
+	}
+	opt.App.Types.Files = nil
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	if got := mimeDefault(t, f, "application/x-pad"); strings.Contains(got, testID) {
+		t.Errorf("dropped type still defaults to the app: %q", got)
+	}
+	if got := mimeDefault(t, f, "x-scheme-handler/pad"); got != testID+".desktop;" {
+		t.Errorf("kept scheme default = %q", got)
+	}
+	desktop := filepath.Join(f.data, "applications", testID+".desktop")
+	if b, _ := os.ReadFile(desktop); strings.Contains(string(b), "application/x-pad") || !strings.Contains(string(b), "x-scheme-handler/pad") {
+		t.Errorf("menu entry types:\n%s", b)
+	}
+	if exists(pkg) {
+		t.Error("MIME package of the dropped type left")
+	}
+	if r := readRec(t, f); r.Types == nil || len(r.Types.Files) != 0 || len(r.Types.Schemes) != 1 {
+		t.Errorf("record types = %+v", r.Types)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUninstallRemovesUpdateFiles: what app/update keeps beside the
+// program goes with it in the default folder and is reported in an
+// Options.Dir folder.
+func TestUninstallRemovesUpdateFiles(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	inst, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "." + filepath.Base(inst.Target)
+	names := []string{base + ".previous", base + ".new-0123456789ab", base + ".old-a1b2c3d4e5f6"}
+	for _, n := range names {
+		os.WriteFile(filepath.Join(inst.Dir, n), []byte("x"), 0o755)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatalf("Uninstall: %v", err)
+	}
+	if exists(inst.Dir) {
+		t.Error("install folder left")
+	}
+
+	custom := filepath.Join(f.home, "apps", "pad")
+	inst, err = Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true, Dir: custom})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := filepath.Join(custom, base+".previous")
+	os.WriteFile(prev, []byte("x"), 0o755)
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || !slices.Contains(le.Paths, prev) {
+		t.Fatalf("Uninstall in Options.Dir: %v", err)
+	}
+	if !exists(prev) {
+		t.Error("removed an update file in an Options.Dir folder")
+	}
+}
+
+func TestUpdateFiles(t *testing.T) {
+	names := []string{".pad.previous", ".pad.new-0123456789ab", ".pad.old-0123456789ab", ".pad.old-012345", ".pad.new-0123456789zz",
+		"pad.previous", ".pad.previous.x", ".pads.previous", ".pad.old-0123456789abc"}
+	got := updateFiles(names, "pad")
+	want := []string{".pad.previous", ".pad.new-0123456789ab", ".pad.old-0123456789ab"}
+	if !slices.Equal(got, want) {
+		t.Errorf("updateFiles = %q, want %q", got, want)
+	}
+}
+
+// TestRecordLock: an Install waits for the lock another Install or
+// Uninstall holds.
+func TestRecordLock(t *testing.T) {
+	f := setup(t, true)
+	_ = f
+	unlock, err := lockRecords(context.Background(), dirs.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true}
+	if _, err := Install(ctx, opt); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Install under another's lock: %v", err)
+	}
+	if err := Uninstall(ctx, testID, nil); !errors.Is(err, ErrNotInstalled) {
+		t.Errorf("Uninstall of nothing: %v", err)
+	}
+	unlock()
+	if _, err := Install(context.Background(), opt); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(context.Background(), testID, nil); err != nil {
+		t.Fatal(err)
+	}
 }

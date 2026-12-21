@@ -223,6 +223,15 @@ func Install(ctx context.Context, opt *Options) (*Installation, error) {
 	if m := sys.managed(); m != "" {
 		return nil, fmt.Errorf("%w (%s)", ErrManaged, m)
 	}
+	d := sys.dirs()
+	if _, _, err := platformRoots(d, opt.App.ID, opt.App.Name); err != nil {
+		return nil, err
+	}
+	unlock, err := lockRecords(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	return install(ctx, opt)
 }
 
@@ -239,6 +248,17 @@ func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error {
 		return err
 	}
 	d := sys.dirs()
+	if _, err := recordPath(d, id); err != nil {
+		return err
+	}
+	if _, err := readRecord(d, id); errors.Is(err, fs.ErrNotExist) {
+		return ErrNotInstalled // without creating the records folder
+	}
+	unlock, err := lockRecords(ctx, d)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	r, err := readRecord(d, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ErrNotInstalled

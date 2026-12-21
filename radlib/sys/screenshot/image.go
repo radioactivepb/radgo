@@ -7,7 +7,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	_ "image/jpeg" // portals may write JPEG
 	_ "image/png"
 	"io"
 	"math"
@@ -38,11 +37,12 @@ func checkSize(w, h, maxPx int) error {
 }
 
 // decodeFile reads an image file another process wrote: it must be a
-// regular file of at most maxFile bytes, in PNG or JPEG, with at most
+// regular file of at most maxFile bytes, in PNG, with at most
 // maxPx pixels (checked from the header, before decoding).
 func decodeFile(path string, maxPx int) (*image.RGBA, error) {
 	// Refuse a device or FIFO before opening it: opening some devices
-	// has effects. The check after opening covers a swap in between.
+	// has effects. This is best effort: a file swapped for another
+	// between the two calls is opened, then refused by the check below.
 	if fi, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("screenshot: %w", err)
 	} else if !fi.Mode().IsRegular() {
@@ -80,12 +80,13 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 	if err != nil {
 		return nil, fmt.Errorf("screenshot: image file: %w", err)
 	}
-	if format != "png" && format != "jpeg" {
+	if format != "png" {
 		return nil, fmt.Errorf("screenshot: image file in %s format", format)
 	}
-	// A decoder with 8 bytes a pixel (16 bits a channel) counts each
-	// pixel twice, so decoding never takes more than an RGBA of maxPx
-	// pixels would; converting to RGBA then takes at most as much again.
+	// An image with 16 bits a channel decodes to 8 bytes a pixel (a
+	// 16-bit gray one too, when it has a transparent colour), so its
+	// pixels count twice. Decoding then takes at most as much memory as
+	// an RGBA of maxPx pixels, and converting to RGBA as much again.
 	if wide(cfg.ColorModel) {
 		maxPx /= 2
 	}
@@ -105,7 +106,7 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 
 // wide reports whether images in m take 8 bytes a pixel.
 func wide(m color.Model) bool {
-	return m == color.RGBA64Model || m == color.NRGBA64Model
+	return m == color.RGBA64Model || m == color.NRGBA64Model || m == color.Gray16Model
 }
 
 // opaque returns src as an *image.RGBA at 0,0 with every alpha 255, as

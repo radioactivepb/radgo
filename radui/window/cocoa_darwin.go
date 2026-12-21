@@ -658,7 +658,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 			cw.interval = time.Second / time.Duration(fps)
 		}
 	}
-	if !cw.attachOwned(o) { // cocoaowned_darwin.go
+	if !cw.attachOwned(o) && !cw.placeStart(o) { // cocoaowned_darwin.go
 		win.Send("center")
 	}
 	win.Send("makeKeyAndOrderFront:", darwin.ID(0))

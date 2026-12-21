@@ -132,6 +132,10 @@ type x11Window struct {
 	gc    uint32
 	depth uint8
 	pop   *x11Popup // nil for a top-level window
+	// usPos, usX and usY are the start position of Options.Positioned,
+	// in root device pixels, kept in WM_NORMAL_HINTS (USPosition).
+	usPos    bool
+	usX, usY int
 	// orgX and orgY are the window's root position, as last seen.
 	orgX, orgY int
 	// rootX and rootY are a top-level's root position as read in the
@@ -562,7 +566,12 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		vals = append(vals, struct{ Bit, Val uint32 }{x11.CWColormap, b.cmap})
 	}
 	var x0, y0 int
-	if o.Owner != nil {
+	switch {
+	case o.Positioned: // toolwindow.go
+		x0 = clampCoord(int(math.Round(float64(o.ScreenX) * w.scale)))
+		y0 = clampCoord(int(math.Round(float64(o.ScreenY) * w.scale)))
+		ww.usPos, ww.usX, ww.usY = true, x0, y0
+	case o.Owner != nil && !o.ToolWindow:
 		x0, y0, _ = b.ownedOrigin(o.Owner, ww.pxW, ww.pxH)
 	}
 	if err := c.CreateWindow(id, b.scr.Root, int16(x0), int16(y0), uint16(clampPx(ww.pxW)), uint16(clampPx(ww.pxH)),
@@ -590,7 +599,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		ww.setNoDecorations()
 	}
 	if o.Owner != nil {
-		ww.setOwned(o.Owner, w.modal)
+		ww.setOwned(o.Owner, w.modal, w.tool)
 	}
 	if err := c.MapWindow(id); err != nil {
 		return nil, err
@@ -612,6 +621,10 @@ func clampPx(v int) int { return min(max(v, 1), 32767) }
 func (ww *x11Window) sendSizeHints() {
 	var h [18]uint32
 	s := ww.w.scale
+	if ww.usPos {
+		h[0] |= 1 // USPosition: the frame's top left, from Options.Positioned
+		h[1], h[2] = uint32(int32(ww.usX)), uint32(int32(ww.usY))
+	}
 	if ww.minW > 0 || ww.minH > 0 {
 		h[0] |= 16 // PMinSize
 		h[5], h[6] = uint32(scaled(max(ww.minW, 1), s)), uint32(scaled(max(ww.minH, 1), s))

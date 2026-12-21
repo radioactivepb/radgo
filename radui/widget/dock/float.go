@@ -312,17 +312,21 @@ func (d *Dock) floatPanels(ids []string, sel string, p *at) bool {
 		return false
 	}
 	d.syncSizes()
+	prevSel := g.sel
 	f := d.m.float(ids, sel, d.newFloatWin(ids, g, p))
 	d.rebuild()
 	if fv := d.floats[f]; fv != nil && fv.root != nil {
 		return true
 	}
-	if slices.Contains(d.m.floats, f) { // waits for a hidden window: undo
-		for _, id := range ids {
-			d.m.redock(id)
-		}
-		d.rebuild()
+	// Undo: dock them again (openFloats did, unless the float waits),
+	// with the selection they had.
+	for _, id := range ids {
+		d.m.redock(id)
 	}
+	if ng := d.m.group(prevSel); ng != nil && ng.float == nil && contains1(ng.panels, ids[0]) {
+		ng.sel = prevSel
+	}
+	d.rebuild()
 	return false
 }
 

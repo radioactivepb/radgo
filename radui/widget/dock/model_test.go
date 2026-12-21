@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -187,10 +188,30 @@ func TestApplyNormalizes(t *testing.T) {
 		{"H([a] [a b] C)", "H([a] [b] C)"},             // first of a repeat kept
 		{"H([a b*] C)", "H([a b*] C)"},
 		{"H([a] C [zz])", "H([a] C)"},
+		{"H([a] [b])", "H([a] [b] C)"},    // center added to the split
+		{"V([a] [b])", "H(V([a] [b]) C)"}, // center added beside it
+		{"H([a] V([b] [c]))", "H([a] V([b] [c]) C)"},
 	} {
 		m := mk(t, tc.in)
 		if got := str(m); got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.in, got, tc.want)
+		}
+		// Exactly one area of each split fills; with a center at the
+		// top, it is the center's area.
+		walk(m.root, func(n *node) bool {
+			fills := 0
+			for _, k := range n.kids {
+				if k.fill {
+					fills++
+				}
+			}
+			if !n.leaf() && fills != 1 {
+				t.Errorf("%s: %d fill areas in a split", tc.in, fills)
+			}
+			return true
+		})
+		if slices.ContainsFunc(m.root.kids, func(k *node) bool { return k.fill && !firstLeafCenter(k) }) {
+			t.Errorf("%s: a panel area fills beside the center", tc.in)
 		}
 	}
 }
@@ -261,7 +282,7 @@ func TestApplySizes(t *testing.T) {
 	if err := m.apply(&l, limits{16, 256, 32}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := str(m), "H([a] [b] [c]:1048576 [d]:100 C)"; got != want {
+	if got, want := str(m), "H([a] [b] [c] [d]:100 C)"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }

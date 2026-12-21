@@ -76,9 +76,11 @@ type Node struct {
 	// no Panels. A Layout has one at most.
 	Center bool `toml:"center,omitempty" json:"center,omitempty"`
 	// Size is the area's size along its parent split's Axis, in logical
-	// pixels; zero means DefaultSize. For a Fill area it is instead its
-	// share of the room the other areas leave, as widget.Pane.Size is;
-	// zero counts as 1. Ignored for Layout.Root and floating groups.
+	// pixels; zero, a negative size, NaN and infinity mean DefaultSize,
+	// and sizes over about a million pixels are capped. For a Fill area
+	// it is instead its share of the room the other areas leave, as
+	// widget.Pane.Size is; zero counts as 1. Ignored for Layout.Root
+	// and floating groups.
 	Size float64 `toml:"size,omitempty" json:"size,omitempty"`
 	// Fill makes the area share the room the others leave, as
 	// widget.Pane.Fill does.

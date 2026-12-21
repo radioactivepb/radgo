@@ -542,3 +542,51 @@ func TestVariantsSquare(t *testing.T) {
 		}
 	}
 }
+
+// Closing during a search keeps the place the search began at.
+func TestScrollPlaceKeptAcrossSearchAndClose(t *testing.T) {
+	h, area, p := setup(t, nil)
+	h.Root().SetFocus(area)
+	p.ShowFor(area)
+	h.Frame()
+	p.jump(2)
+	h.Frame()
+	h.Find(a11y.RoleTextField, "Search emoji").Focus()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0) // picks and closes
+	p.ShowFor(area)
+	h.Frame()
+	if got := p.grid.TopSection(); got != 2 && !(p.secs[0].recent && got == 3) {
+		t.Fatalf("top section %d after reopening, want the one before the search", got)
+	}
+}
+
+// ShowFor on a RichEditor opened from a button focuses its text and
+// hangs from its caret, and the focus comes back to it after a pick.
+func TestRichEditorFromButton(t *testing.T) {
+	ed := widget.NewRichEditor(nil)
+	p := New(&Options{Show: showAll})
+	btn := widget.NewButton("Emoji", func() { p.ShowFor(ed) })
+	h := widgettest.New(t, widget.NewStack(ed, btn), &widgettest.Options{Width: 800, Height: 700})
+	h.Find(a11y.RoleButton, "Emoji").Click()
+	inner, ok := focusable(ed).(widget.TextInputClient)
+	if !ok {
+		t.Fatal("no text part in the editor")
+	}
+	spec := inner.TextInputSpec()
+	if pr := p.WindowRect(); pr.Y < spec.CaretY+spec.CaretH-1 || pr.Y > spec.CaretY+spec.CaretH+12 {
+		t.Fatalf("picker at %.1f, caret bottom %.1f", pr.Y, spec.CaretY+spec.CaretH)
+	}
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if ed.PlainText() == "" {
+		t.Fatal("nothing inserted")
+	}
+	f := h.Focused().Widget()
+	for f != nil && f != widget.Widget(ed) {
+		f = f.WidgetBase().Parent()
+	}
+	if f == nil {
+		t.Fatalf("focus on %q, not in the editor", focusedName(h))
+	}
+}

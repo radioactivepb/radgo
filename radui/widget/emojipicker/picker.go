@@ -438,7 +438,9 @@ func (p *Picker) Event(e widget.Event) bool {
 			gr := p.grid.Rect()
 			local := gfx.Point{X: e.Pos.X - gr.X, Y: e.Pos.Y - gr.Y}
 			if local.X >= 0 && local.Y >= 0 && local.X < gr.W && local.Y < gr.H {
-				return p.openVariants(p.grid.TileAt(local), e.Pos, true)
+				// The grid selected the pressed tile and may have
+				// scrolled it into view: TileAt would be stale.
+				return p.openVariants(p.grid.SelectedIndex(), e.Pos, true)
 			}
 		}
 	}

@@ -68,13 +68,8 @@ func Serve(ctx context.Context, s *Server) error {
 		if s.CheckArgs == nil {
 			return errors.New("elevate: the helper takes no arguments (Server.CheckArgs is nil)")
 		}
-		if len(extra) > 64 {
-			return errors.New("elevate: more than 64 helper arguments")
-		}
-		for _, a := range extra {
-			if !plainArg(a) {
-				return errors.New("elevate: a helper argument is empty or not printable ASCII without space")
-			}
+		if err := checkArgs(extra); err != nil {
+			return err
 		}
 		if err := s.CheckArgs(extra); err != nil {
 			return err

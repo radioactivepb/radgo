@@ -53,6 +53,26 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "exit":
 		os.Exit(7)
+	case "connect":
+		// Connects to the pipe and never says hello.
+		if len(os.Args) > 2 {
+			if f, p, err := openPipe(os.Args[2]); err == nil {
+				defer f.Close()
+				defer syscall.CloseHandle(p)
+			}
+		}
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "pipeserver":
+		// Creates the pipe, lets a client connect, then exits.
+		h, err := createPipe(os.Getenv("ELEVATE_PIPE"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		defer syscall.CloseHandle(h)
+		time.Sleep(2 * time.Second)
+		os.Exit(0)
 	}
 	os.Exit(2)
 }
@@ -549,5 +569,115 @@ func TestE2EWindowsRunas(t *testing.T) {
 	}
 	if err := h.Close(); err != nil {
 		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestRunasInfo(t *testing.T) {
+	v, f, p, d := new(uint16), new(uint16), new(uint16), new(uint16)
+	i := runasInfo(v, f, p, d, 42)
+	if i.Mask != win32.SEE_MASK_NOCLOSEPROCESS|win32.SEE_MASK_NOASYNC|win32.SEE_MASK_FLAG_NO_UI {
+		t.Errorf("Mask = %#x", i.Mask) // never SEE_MASK_CLASSNAME (1) or CLASSKEY (3)
+	}
+	if i.Class != nil || i.KeyClass != 0 || i.IDList != 0 {
+		t.Error("a class, class key or item list is set")
+	}
+	if i.Verb != v || i.File != f || i.Parameters != p || i.Directory != d || i.Wnd != 42 || i.Show != win32.SW_HIDE {
+		t.Errorf("runasInfo = %+v", i)
+	}
+}
+
+// TestStartHelloTimeout: a helper that connects but never says hello
+// is given helloTimeout after the prompt (SR0 I6).
+func TestStartHelloTimeout(t *testing.T) {
+	withStartHooks(t)
+	old := helloTimeout
+	helloTimeout = 2 * time.Second
+	defer func() { helloTimeout = old }()
+	startHooks.runas = fakeRunas(t, "connect", nil)
+	start := time.Now()
+	_, err := Start(context.Background(), &Options{Path: whoamiPath(t)})
+	if err == nil || !strings.Contains(err.Error(), "in time") {
+		t.Errorf("no hello: %v", err)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %v", d)
+	}
+}
+
+// TestChannelCallerExit: the helper's channel ends when the caller's
+// process exits (SR0 I3), here a child that creates the pipe and quits.
+func TestChannelCallerExit(t *testing.T) {
+	name, _ := newPipeName()
+	exe, _ := os.Executable()
+	cmd := exec.Command(exe)
+	cmd.Env = append(os.Environ(), "ELEVATE_FAKE_HELPER=pipeserver", "ELEVATE_PIPE="+name)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	var r io.Reader
+	var c Caller
+	for i := 0; ; i++ {
+		var err error
+		if r, _, err = channel(name, &c); err == nil {
+			break
+		}
+		if i == 100 {
+			t.Fatalf("channel: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if me, _ := currentUser(); c.SID != me {
+		t.Errorf("Caller.SID = %q, want %q", c.SID, me)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := r.Read(make([]byte, 1)); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("read data from a server that sent none")
+		}
+	case <-time.After(15 * time.Second):
+		t.Error("channel still open 15 s after the caller exited")
+	}
+}
+
+// TestStartHoldsUntilHello: from the check until the helper's hello the
+// program cannot be renamed; runas gets the canonical final path.
+func TestStartHoldsUntilHello(t *testing.T) {
+	withStartHooks(t)
+	dir := t.TempDir()
+	p := filepath.Join(dir, "pad.exe")
+	exe, _ := os.Executable()
+	copyFile(t, exe, p)
+	startHooks.check = func(winFS, string) error { return nil } // a temp folder fails B1
+	var ran string
+	inner := fakeRunas(t, "serve", nil)
+	startHooks.runas = func(path, params string, owner uintptr) <-chan runasResult {
+		ran = path
+		if err := os.Rename(p, p+".old"); err == nil {
+			t.Error("program renamed during the prompt")
+			os.Rename(p+".old", p)
+		}
+		return inner(path, params, owner)
+	}
+	startHooks.image = func(syscall.Handle) (string, error) { return ran, nil }
+	h, err := Start(context.Background(), &Options{Path: p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	hp, err := holdPath(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, _ := hp.finalPath(p)
+	hp.close()
+	if want := strings.TrimPrefix(fp, `\\?\`); ran != want {
+		t.Errorf("runas got %q, want the final path %q", ran, want)
+	}
+	if err := os.Rename(p, p+".old"); err != nil {
+		t.Errorf("rename after hello: %v", err)
 	}
 }

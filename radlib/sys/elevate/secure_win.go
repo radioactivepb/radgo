@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strconv"
 	"strings"
 )
@@ -160,6 +161,24 @@ func checkWindows(fsys winFS, p string) error {
 	if err := checkPE(r); err != nil {
 		return &PathError{p, err.Error()}
 	}
+	// An external manifest or a DotLocal folder beside the program
+	// changes what it loads: if one exists, only the trusted SIDs may
+	// change it (the folder rule already stops new ones).
+	for _, sib := range winSiblings(p) {
+		o, err := fsys.object(sib)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return &PathError{sib, err.Error()}
+		}
+		if o.Attrs&fileAttrReparse != 0 {
+			return &PathError{sib, "is a reparse point (link)"}
+		}
+		if err := checkACL(sib, o, badFile|fileDeleteChild); err != nil {
+			return err
+		}
+	}
 	bad := uint32(badExeDir)
 	for dir := winDir(p); ; dir = winDir(dir) {
 		if len(dir) == 3 {
@@ -184,6 +203,10 @@ func checkWindows(fsys winFS, p string) error {
 		bad = badAncestor
 	}
 }
+
+// winSiblings are the names beside program p that Windows reads when
+// it loads p: its external manifest and its DotLocal folder.
+func winSiblings(p string) []string { return []string{p + ".manifest", p + ".local"} }
 
 // winDir is the folder of p: `C:\a\b` gives `C:\a`, `C:\a` gives `C:\`.
 func winDir(p string) string {

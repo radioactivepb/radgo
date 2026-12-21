@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -49,7 +51,7 @@ func (f *fakeWin) finalPath(p string) (string, error) {
 func (f *fakeWin) object(p string) (winObject, error) {
 	o, ok := f.objs[p]
 	if !ok {
-		return o, errors.New("not found")
+		return o, fmt.Errorf("not found: %w", fs.ErrNotExist)
 	}
 	return o, nil
 }
@@ -207,9 +209,21 @@ func TestCheckWindowsRefuses(t *testing.T) {
 		"not PE": {path: pad, change: func(f *fakeWin) {
 			f.pe = []byte("@echo off\r\nrem a batch file renamed to .exe\r\n" + strings.Repeat(" ", 64))
 		}, reason: "MZ"},
-		"MZ without PE":  {path: pad, change: func(f *fakeWin) { f.pe = peFile()[:0x80] }, reason: "PE signature"},
-		"bad PE offset":  {path: pad, change: func(f *fakeWin) { b := peFile(); binary.LittleEndian.PutUint32(b[0x3C:], 0xFFFFFFF0); f.pe = b }, reason: "PE offset"},
-		"short file":     {path: pad, change: func(f *fakeWin) { f.pe = []byte("MZ") }, reason: "MZ"},
+		"MZ without PE": {path: pad, change: func(f *fakeWin) { f.pe = peFile()[:0x80] }, reason: "PE signature"},
+		"bad PE offset": {path: pad, change: func(f *fakeWin) { b := peFile(); binary.LittleEndian.PutUint32(b[0x3C:], 0xFFFFFFF0); f.pe = b }, reason: "PE offset"},
+		"short file":    {path: pad, change: func(f *fakeWin) { f.pe = []byte("MZ") }, reason: "MZ"},
+		"user manifest": {path: pad, change: func(f *fakeWin) {
+			f.objs[pad+".manifest"] = winObject{Owner: sidAdmins, DACL: []winACE{allow(sidUsers, maskModify)}}
+		}, reason: "Users may write"},
+		"user DotLocal": {path: pad, change: func(f *fakeWin) {
+			f.objs[pad+".local"] = winObject{Owner: sidUser, Attrs: fileAttrDirectory}
+		}, reason: "owned by"},
+		"DotLocal add file": {path: pad, change: func(f *fakeWin) {
+			f.objs[pad+".local"] = winObject{Owner: sidAdmins, Attrs: fileAttrDirectory, DACL: []winACE{allow(sidUsers, fileWriteData)}}
+		}, reason: "write (add file)"},
+		"manifest link": {path: pad, change: func(f *fakeWin) {
+			f.objs[pad+".manifest"] = winObject{Owner: sidAdmins, Attrs: fileAttrReparse}
+		}, reason: "reparse"},
 		"missing folder": {path: pad, change: func(f *fakeWin) { delete(f.objs, `C:\Program Files`) }, reason: "not found"},
 	}
 	for name, c := range cases {
@@ -237,11 +251,14 @@ func TestCheckWindowsAllowed(t *testing.T) {
 		return func(f *fakeWin) { o := f.objs[d]; o.DACL = append(append([]winACE{}, o.DACL...), a); f.objs[d] = o }
 	}
 	for name, change := range map[string]func(*fakeWin){
-		"ancestor add file":     add(`C:\Program Files`, allow(sidUsers, fileWriteData|fileAppendData)),
-		"root add folder":       add(`C:\`, allow(sidEveryone, fileAppendData|fileWriteData)),
-		"root delete":           add(`C:\`, allow(sidUsers, rightDelete)),
-		"inherit-only write":    add(`C:\Program Files\Pad`, winACE{Type: aceAllowed, Flags: flagsIOCIOI, Mask: genericAll, SID: sidUsers}),
-		"deny":                  add(`C:\Program Files\Pad\pad.exe`, winACE{Type: aceDenied, Mask: maskFull, SID: sidUsers}),
+		"ancestor add file":  add(`C:\Program Files`, allow(sidUsers, fileWriteData|fileAppendData)),
+		"root add folder":    add(`C:\`, allow(sidEveryone, fileAppendData|fileWriteData)),
+		"root delete":        add(`C:\`, allow(sidUsers, rightDelete)),
+		"inherit-only write": add(`C:\Program Files\Pad`, winACE{Type: aceAllowed, Flags: flagsIOCIOI, Mask: genericAll, SID: sidUsers}),
+		"deny":               add(`C:\Program Files\Pad\pad.exe`, winACE{Type: aceDenied, Mask: maskFull, SID: sidUsers}),
+		"admin manifest": func(f *fakeWin) {
+			f.objs[`C:\Program Files\Pad\pad.exe.manifest`] = winObject{Owner: sidAdmins, DACL: []winACE{allow(sidUsers, maskRX)}}
+		},
 		"user read and execute": add(`C:\Program Files\Pad\pad.exe`, allow(sidUser, maskRX|genericRead|genericExecute)),
 	} {
 		f := stdWindows()

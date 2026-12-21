@@ -5,6 +5,7 @@ package nowplaying
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -463,5 +464,23 @@ func TestMPRISResend(t *testing.T) {
 	}
 	if f := s.b.(*mprisBackend).failed; f != 0 {
 		t.Fatalf("failed = %b after a good send", f)
+	}
+}
+
+func TestFromHandler(t *testing.T) {
+	for name, want := range map[string]bool{
+		dbus.ErrNameUnknownProperty:               true,
+		dbus.ErrNameUnknownObject:                 true,
+		dbus.ErrNameLimitsExceeded:                false,
+		"org.freedesktop.DBus.Error.AccessDenied": false,
+		"org.freedesktop.DBus.Error.NoReply":      false,
+		dbus.ErrNameFailed:                        false,
+	} {
+		if got := fromHandler(fmt.Errorf("x: %w", &dbus.CallError{Name: name})); got != want {
+			t.Errorf("fromHandler(%s) = %v", name, got)
+		}
+	}
+	if fromHandler(context.DeadlineExceeded) {
+		t.Error("fromHandler(timeout)")
 	}
 }

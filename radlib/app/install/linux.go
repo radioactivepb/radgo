@@ -22,7 +22,6 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
-
 // systemPrefixes hold programs a package manager or the system owns.
 var systemPrefixes = []string{"/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/", "/snap/", "/app/", "/nix/store/", "/gnu/store/"}
 

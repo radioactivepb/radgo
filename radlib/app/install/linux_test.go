@@ -512,8 +512,8 @@ func TestRelaunch(t *testing.T) {
 }
 
 // TestTamperedCustomDir: a record that sets customDir cannot point
-// Uninstall at a standard folder or at a folder not named for the app,
-// and a refused record does not run OnUninstall.
+// Uninstall at a root or a standard folder, and a refused record does
+// not run OnUninstall.
 func TestTamperedCustomDir(t *testing.T) {
 	f := setup(t, true)
 	ctx := context.Background()
@@ -527,7 +527,7 @@ func TestTamperedCustomDir(t *testing.T) {
 	userFile := filepath.Join(docs, "thesis.txt")
 	os.WriteFile(userFile, []byte("chapter 1"), 0o644)
 	sum, _ := hashReader(strings.NewReader("chapter 1"))
-	for _, dir := range []string{docs, old, filepath.Join(f.home, ".config"), filepath.Join(f.data, "radlib-install", "Pad")} {
+	for _, dir := range []string{docs, filepath.Join(f.home, "Pictures"), filepath.Join(f.home, ".config"), filepath.Join(f.data, "radlib-install", "Pad"), "/", f.home} {
 		r2 := *r
 		r2.Dir, r2.CustomDir, r2.Target = dir, true, filepath.Join(dir, "pad")
 		r2.Files = []entry{{Path: filepath.Join(dir, "thesis.txt"), SHA256: sum}}
@@ -542,7 +542,7 @@ func TestTamperedCustomDir(t *testing.T) {
 	if !exists(userFile) || !exists(old) {
 		t.Fatal("user files removed")
 	}
-	for _, dir := range []string{docs, old, filepath.Join(f.home, "Apps", "Notes")} {
+	for _, dir := range []string{docs, filepath.Join(f.home, "Library"), filepath.Join(f.home, ".config"), filepath.Join(f.data, "radlib-install", "Pad")} {
 		if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, Dir: dir}); err == nil {
 			t.Errorf("Install accepted Dir %s", dir)
 		}
@@ -612,8 +612,8 @@ func TestUserFilesNotReplaced(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "config.toml")); string(b) != "user" {
 		t.Error("user config replaced")
 	}
-	if err := Uninstall(ctx, testID, nil); err != nil {
-		t.Fatal(err)
+	if err := Uninstall(ctx, testID, nil); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("Install wrote a record before refusing: %v", err)
 	}
 	if !exists(filepath.Join(dir, "config.toml")) {
 		t.Error("user config removed")
@@ -672,4 +672,65 @@ func TestAssocFailureKeepsDesktopOurs(t *testing.T) {
 	if exists(desktop) {
 		t.Error("desktop file left after a failed assoc")
 	}
+}
+
+// TestLifecycleEdges: an edited desktop file stays the user's; a program
+// that app/update replaced in place is still Install's; a planned entry
+// (an install stopped after the rename) may be replaced; a symlinked
+// ~/.local/bin still gets its link removed.
+func TestLifecycleEdges(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	realBin := filepath.Join(f.home, "dotfiles", "bin")
+	os.MkdirAll(realBin, 0o755)
+	os.MkdirAll(filepath.Dir(f.bin), 0o755)
+	if err := os.Symlink(realBin, f.bin); err != nil {
+		t.Fatal(err)
+	}
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, Command: "pad", KeepSource: true}
+	inst, err := Install(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// app/update swaps in a new version.
+	os.WriteFile(inst.Target, []byte("#!/bin/sh\necho v2\n"), 0o755)
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatalf("reinstall over an updated program: %v", err)
+	}
+	os.WriteFile(inst.Target, []byte("#!/bin/sh\necho v3\n"), 0o755)
+
+	// A planned entry whose file holds other bytes.
+	r := readRec(t, f)
+	extra := filepath.Join(inst.Dir, "lib.so")
+	os.WriteFile(extra, []byte("old half-written"), 0o644)
+	r.Files = append(r.Files, entry{Path: extra})
+	writeRec(t, f, r)
+	files := fstest.MapFS{"lib.so": {Data: []byte("new"), Mode: 0o644}}
+	if _, err := Install(ctx, &Options{App: opt.App, Command: "pad", KeepSource: true, Files: files}); err != nil {
+		t.Fatalf("over a planned entry: %v", err)
+	}
+	if b, _ := os.ReadFile(extra); string(b) != "new" {
+		t.Error("planned entry not replaced")
+	}
+
+	// The user edits the menu entry; the marker stays.
+	desktop := filepath.Join(f.data, "applications", testID+".desktop")
+	b, _ := os.ReadFile(desktop)
+	edited := append(b, "Keywords=mine;\n"...)
+	os.WriteFile(desktop, edited, 0o644)
+	if _, err := Install(ctx, opt); !errors.Is(err, ErrExists) {
+		t.Errorf("reinstall over an edited desktop file: %v", err)
+	}
+	if b, _ := os.ReadFile(desktop); string(b) != string(edited) {
+		t.Error("edited desktop file replaced")
+	}
+
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || len(le.Paths) != 1 || le.Paths[0] != desktop {
+		t.Fatalf("Uninstall: %v", err)
+	}
+	if exists(inst.Target) || exists(extra) || exists(filepath.Join(realBin, "pad")) {
+		t.Error("program, file or command link left")
+	}
+	os.Remove(desktop)
 }

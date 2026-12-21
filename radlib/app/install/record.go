@@ -205,6 +205,7 @@ func within(p, dir string) bool {
 // path outside all of them is never touched.
 type roots struct {
 	dir    string   // the install folder (files inside it)
+	target string   // the program, which app/update replaces in place
 	parent string   // the install folder's parent (only the folder itself)
 	others []string // platform folders (files and created subfolders)
 }
@@ -217,7 +218,7 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 		return nil, err
 	}
 	if r.CustomDir {
-		if err := checkCustomDir(d, r.Dir, r.ID, r.Name); err != nil {
+		if err := checkCustomDir(d, r.Dir); err != nil {
 			return nil, err
 		}
 	} else if r.Dir != def {
@@ -228,25 +229,29 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 			return nil, fmt.Errorf("install: folder %q overlaps %q", r.Dir, o)
 		}
 	}
-	return &roots{dir: r.Dir, parent: filepath.Dir(r.Dir), others: others}, nil
+	return &roots{dir: r.Dir, target: r.Target, parent: filepath.Dir(r.Dir), others: others}, nil
 }
 
 // checkCustomDir applies the Options.Dir rules. They also limit what a
-// changed record can point Uninstall at: a folder named for the app,
-// never a root, a standard folder of the user's or one that holds one.
-func checkCustomDir(d *dirs.Dirs, dir, id, name string) error {
+// changed record can point Uninstall at: never a root, a standard folder
+// of the user's, a folder that holds one, or the records folder.
+func checkCustomDir(d *dirs.Dirs, dir string) error {
 	if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return fmt.Errorf("install: folder %q is not a clean absolute path", dir)
 	}
 	if filepath.Dir(dir) == dir {
 		return fmt.Errorf("install: folder %q is a root", dir)
 	}
-	if b := filepath.Base(dir); b != id && b != name {
-		return fmt.Errorf("install: folder %q must end in the app's ID or Name", dir)
-	}
 	std := []string{d.Home(), d.ConfigHome(), d.DataHome(), d.StateHome(), d.CacheHome(), d.BinHome(), recordDir(d)}
 	for _, f := range dirs.Folders {
 		std = append(std, d.User(f))
+	}
+	// The usual names too: on Linux without user-dirs.dirs, User gives
+	// the home folder for most of them.
+	if h := d.Home(); h != "" {
+		for _, n := range []string{"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Movies", "Templates", "Public", "Library", "Applications"} {
+			std = append(std, filepath.Join(h, n))
+		}
 	}
 	for _, s := range std {
 		if s != "" && (dir == s || within(s, dir)) {
@@ -259,9 +264,12 @@ func checkCustomDir(d *dirs.Dirs, dir, id, name string) error {
 	return nil
 }
 
-// openRoot opens an os.Root on dir for removals. A dir that is itself a
-// symlink is refused (SR0 I9: never follow a symlink), so a planted link
-// cannot point Uninstall at another folder.
+// openRoot opens an os.Root on the install folder for removals. A folder
+// that is itself a symlink is refused (SR0 I9: never follow a symlink),
+// so a link planted there cannot point Uninstall at another folder. The
+// platform folders (applications, hicolor, ~/.local/bin) come from the
+// environment, not the record, and may be links (dotfile managers do
+// that); they are opened with os.OpenRoot.
 func openRoot(dir string) (*os.Root, error) {
 	fi, err := os.Lstat(dir)
 	if err != nil {
@@ -313,7 +321,11 @@ func (rs *roots) removeEntry(e entry) bool {
 	if !ok {
 		return false
 	}
-	root, err := openRoot(rootDir)
+	open := os.OpenRoot
+	if rootDir == rs.dir {
+		open = openRoot
+	}
+	root, err := open(rootDir)
 	if err != nil {
 		return errors.Is(err, fs.ErrNotExist)
 	}
@@ -337,6 +349,14 @@ func (rs *roots) removeEntry(e entry) bool {
 		if t, err := os.Readlink(filepath.Join(rootDir, rel)); err != nil || t != e.Link {
 			return false
 		}
+	case rootDir == rs.dir && (e.Path == rs.target || e.SHA256 == ""):
+		// Inside the install folder the record's claim is enough for the
+		// program, which app/update replaces in place, and for a planned
+		// file (an install stopped between the rename and the hash: the
+		// entry is written only once nothing of the user's is there).
+		if !fi.Mode().IsRegular() {
+			return false
+		}
 	case e.SHA256 != "":
 		if !fi.Mode().IsRegular() {
 			return false
@@ -352,7 +372,7 @@ func (rs *roots) removeEntry(e entry) bool {
 			return false
 		}
 	default:
-		return false // planned, never finished: content unknown
+		return false // planned outside the install folder: content unknown
 	}
 	return removeIn(root, rel) == nil
 }
@@ -369,15 +389,13 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 		if !ok {
 			continue
 		}
-		var root *os.Root
-		var err error
-		if rootDir == rs.parent {
-			// Only the install folder itself, if empty: a symlinked parent
-			// (a moved ~/.local/share) is fine here.
-			root, err = os.OpenRoot(rootDir)
-		} else {
-			root, err = openRoot(rootDir)
+		// The parent root serves only the install folder itself, removed
+		// if empty: a symlinked parent (a moved ~/.local/share) is fine.
+		open := os.OpenRoot
+		if rootDir == rs.dir {
+			open = openRoot
 		}
+		root, err := open(rootDir)
 		if err != nil {
 			continue
 		}

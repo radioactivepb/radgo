@@ -52,7 +52,10 @@ type Monitor struct {
 	Name string
 	// Bounds is the monitor's area in desktop coordinates.
 	Bounds image.Rectangle
-	// Scale is device pixels per desktop unit.
+	// Scale is the display's scale factor: device pixels per point on
+	// macOS (2 on a Retina display, as Shot.Scale), the user's display
+	// scale on Windows (1.5 at 150%, while Bounds and Shot.Scale are
+	// already in physical pixels), 1 on X11.
 	Scale float64
 	// Primary is true for the main monitor.
 	Primary bool

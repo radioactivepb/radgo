@@ -182,7 +182,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err := unregisterOld(ctx, w, j.types, app); err != nil {
 		return nil, err
 	}
-	if err := registerNew(ctx, w, j.types, app, a.Types); err != nil {
+	if err := registerNew(ctx, w, j.types, app, a.Types, nil); err != nil {
 		return nil, err
 	}
 
@@ -301,7 +301,24 @@ func moveToTemp(root *os.Root, dir, rel string) error {
 	if tmp == "" || !filepath.IsAbs(tmp) {
 		return errors.New("install: no temporary folder")
 	}
-	return os.Rename(filepath.Join(dir, rel), filepath.Join(tmp, "radlib-uninstall-"+randomHex(8)+".exe"))
+	// os.Root cannot move a file out of its folder, so the rename goes by
+	// path. If a folder on that path was swapped in the meantime (a
+	// junction), the file moved is not the one the root showed: move it
+	// back and give up.
+	src := filepath.Join(dir, rel)
+	pre, err := os.Lstat(src)
+	if err != nil || !os.SameFile(fi, pre) {
+		return errors.New("install: the program changed while moving it")
+	}
+	dst := filepath.Join(tmp, "radlib-uninstall-"+randomHex(8)+".exe")
+	if err := os.Rename(src, dst); err != nil {
+		return err
+	}
+	if moved, err := os.Lstat(dst); err != nil || !os.SameFile(pre, moved) {
+		os.Rename(dst, src)
+		return errors.New("install: the program changed while moving it")
+	}
+	return nil
 }
 
 func relaunch(target string, args []string) error {

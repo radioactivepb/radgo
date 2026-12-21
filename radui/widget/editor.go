@@ -323,16 +323,12 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	}
 	if ed.maxLen > 0 && !prog {
 		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
-		if room <= 0 {
-			s = ""
-		} else if utf8.RuneCountInString(s) > room {
-			n := 0
-			for i := range s {
-				if n == room {
-					s = s[:i]
-					break
-				}
-				n++
+		if s != "" && utf8.RuneCountInString(s) > room {
+			if s = cutGraphemes(s, max(0, room)); s == "" {
+				// Nothing of it fits: keep the selection rather than
+				// delete it and insert nothing. A deletion (s empty
+				// from the start) always goes through.
+				return false
 			}
 		}
 	}
@@ -379,6 +375,26 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	ed.lastKind, ed.coalesce = kind, now
 	ed.changed()
 	return true
+}
+
+// cutGraphemes returns the longest start of s that has at most room
+// code points and ends at a grapheme cluster boundary, so a cut never
+// leaves part of an emoji sequence, a flag or a letter with its marks.
+func cutGraphemes(s string, room int) string {
+	n, end := 0, 0
+	for end < len(s) {
+		k := segment.FirstGrapheme(s[end:])
+		if k <= 0 {
+			break
+		}
+		c := utf8.RuneCountInString(s[end : end+k])
+		if n+c > room {
+			break
+		}
+		n += c
+		end += k
+	}
+	return s[:end]
 }
 
 // fits reports whether replacing text[a:b] with s keeps the text within
@@ -1198,7 +1214,15 @@ func (ed *editor) tabKey(outdent bool) {
 	if out == ed.text[start:end] {
 		return
 	}
-	ed.replace(start, end, out, kindNone)
+	// Refused whole when it does not fit, never cut: a cut would drop
+	// the end of the lines.
+	if !ed.fits(start, end, out) {
+		return
+	}
+	ed.programEdit = true // checked here: replace must not cut out
+	if !ed.replace(start, end, out, kindNone) {
+		return
+	}
 	ed.anchor, ed.caret = start, start+len(out)
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}

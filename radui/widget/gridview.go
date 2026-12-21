@@ -135,6 +135,34 @@ type GridView struct {
 	// NoTypeAhead turns off type-ahead: letters typed in the grid then
 	// do not move the selection.
 	NoTypeAhead bool
+	// ClickActivates makes a left click or a tap on a tile activate it
+	// (OnActivate) when the button is let go over the same tile, as in a
+	// picker or a launcher. The press moves the keyboard cursor to the
+	// tile and leaves the selection as it was; it starts no drag and no
+	// rubber band. Each click activates once, so a double click
+	// activates twice. An assistive technology's click on a tile
+	// activates it the same way. Keys work as without it.
+	//
+	// Experimental: new in 0.3; it may change in 0.4.
+	ClickActivates bool
+	// OnHover, if set, is called when the tile under the pointer
+	// changes, with the new tile, or -1 when the pointer leaves the
+	// tiles.
+	//
+	// Experimental: new in 0.3; it may change in 0.4.
+	OnHover func(i int)
+	// OnCursor, if set, is called after the user moves the keyboard
+	// cursor to tile i: with the keys, a click or a rubber band.
+	// Select, SetCount and other calls from the program do not call it.
+	//
+	// Experimental: new in 0.3; it may change in 0.4.
+	OnCursor func(i int)
+	// OnScroll, if set, is called with the new offset whenever the view
+	// scrolls, by the user or by the program (ScrollToTile,
+	// ScrollToSection), as ScrollView.OnScroll is.
+	//
+	// Experimental: new in 0.3; it may change in 0.4.
+	OnScroll func(offset gfx.Point)
 
 	// SectionTitle returns section s's header text for the default
 	// header and for assistive technology (see SetSections).
@@ -166,6 +194,9 @@ type GridView struct {
 
 	selected  map[int]bool
 	cursor    int
+	clickTile int       // the tile a ClickActivates press is on, or -1
+	pointerIn bool      // the pointer is over the grid
+	pointerAt gfx.Point // where, in the grid's coordinates
 	anchor    int
 	hover     int
 	tiles     map[int]Widget // visible tile widgets
@@ -192,13 +223,22 @@ type GridView struct {
 
 // NewGridView returns a grid of n tiles labeled by label.
 func NewGridView(n int, label func(i int) string) *GridView {
-	g := &GridView{count: max(0, n), Text: label, Spacing: 4, selected: map[int]bool{}, hover: -1, tiles: map[int]Widget{}, secHover: -1, secPress: -1}
+	g := &GridView{count: max(0, n), Text: label, Spacing: 4, selected: map[int]bool{}, hover: -1, clickTile: -1, tiles: map[int]Widget{}, secHover: -1, secPress: -1}
 	g.dnd.press = -1
 	g.rename.slowRow = -1
 	g.s.owner = &g.Base
 	g.s.area = func() gfx.Rect { return fieldScrollArea(&g.Base) }
 	g.s.v = true
-	g.s.onScroll = g.syncTiles
+	g.s.onScroll = func() {
+		g.syncTiles()
+		if g.pointerIn && !g.bandPress && !(g.pressed && g.dnd.press >= 0) {
+			// The tiles moved under a still pointer.
+			g.setHover(g.TileAt(g.pointerAt))
+		}
+		if g.OnScroll != nil {
+			g.OnScroll(g.s.off)
+		}
+	}
 	g.SetFocusable(true)
 	g.SetClip(true)
 	return g
@@ -223,7 +263,10 @@ func (g *GridView) SetCount(n int) {
 	g.cursor = min(g.cursor, max(0, g.count-1))
 	g.anchor = min(g.anchor, max(0, g.count-1))
 	if g.hover >= g.count {
-		g.hover = -1
+		g.setHover(-1)
+	}
+	if g.clickTile >= g.count {
+		g.clickTile = -1
 	}
 	if k := len(g.secStarts); k > 0 && g.secStarts[k-1] >= g.count {
 		// Sections whose first tile is gone go, with their state.
@@ -278,6 +321,37 @@ func (g *GridView) SelectedIndex() int {
 		}
 	}
 	return first
+}
+
+// CursorTile returns the tile the keyboard cursor is on, or -1 when
+// there are no tiles. The cursor is where Enter activates and the
+// arrows move from; it is drawn while the grid has the focus.
+//
+// Experimental: new in 0.3; it may change in 0.4.
+func (g *GridView) CursorTile() int {
+	if g.count == 0 {
+		return -1
+	}
+	return g.cursor
+}
+
+// setHover sets the hovered tile, calling OnHover when it changes.
+func (g *GridView) setHover(i int) {
+	if i == g.hover {
+		return
+	}
+	g.hover = i
+	g.Invalidate()
+	if g.OnHover != nil {
+		g.OnHover(i)
+	}
+}
+
+// cursorMoved calls OnCursor when the user moved the cursor from old.
+func (g *GridView) cursorMoved(old int) {
+	if g.cursor != old && g.OnCursor != nil && g.cursor < g.count {
+		g.OnCursor(g.cursor)
+	}
 }
 
 // IsSelected reports whether tile i is selected.
@@ -754,9 +828,11 @@ func (g *GridView) pick(i int, mods window.Mods, toggle bool) {
 		g.selected[i] = true
 		g.anchor = i
 	}
+	old := g.cursor
 	g.cursor = i
 	g.ScrollToTile(i)
 	g.notify()
+	g.cursorMoved(old)
 }
 
 // clearSelection empties the selection, calling OnSelect if it had any.
@@ -793,6 +869,10 @@ func (g *GridView) Event(e Event) bool {
 }
 
 func (g *GridView) pointerEvent(e *PointerEvent) bool {
+	if e.Kind != PointerLeave && e.Kind != PointerCancel {
+		// Where the pointer is, for the hover after a scroll.
+		g.pointerAt = e.Pos
+	}
 	if g.s.event(e) || g.sectionPointer(e) {
 		return true
 	}
@@ -806,13 +886,11 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			g.bandMove(e.Pos)
 			return true
 		}
-		if i := g.TileAt(e.Pos); i != g.hover {
-			g.hover = i
-			g.Invalidate()
-		}
+		g.pointerIn = true
+		g.setHover(g.TileAt(e.Pos))
 	case PointerLeave:
-		g.hover = -1
-		g.Invalidate()
+		g.pointerIn = false
+		g.setHover(-1)
 	case PointerDown:
 		i := g.TileAt(e.Pos)
 		cmd, shift := e.Mods.Has(ModCommand), e.Mods.Has(window.ModShift)
@@ -828,6 +906,14 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 		}
 		if e.Button != window.ButtonLeft {
 			return false
+		}
+		if i >= 0 && g.ClickActivates {
+			// No scroll here: the release must land on the same tile.
+			old := g.cursor
+			g.clickTile, g.cursor = i, i
+			g.Invalidate()
+			g.cursorMoved(old)
+			return true
 		}
 		if i >= 0 {
 			g.pressTile(i, e)
@@ -855,10 +941,19 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 		g.bandIn = map[int]bool{}
 		return true
 	case PointerUp:
+		if c := g.clickTile; c >= 0 {
+			g.clickTile = -1
+			if g.TileAt(e.Pos) == c {
+				g.ScrollToTile(c)
+				g.activate(c)
+			}
+			return true
+		}
 		g.pressUp()
 		g.endBand(true)
 		return true
 	case PointerCancel:
+		g.clickTile = -1
 		g.dnd.press, g.dnd.deferred = -1, false
 		g.endBand(false)
 	}
@@ -971,6 +1066,7 @@ func (g *GridView) bandSelect() {
 		}
 	}
 	g.bandIn = now
+	old := g.cursor
 	if len(in) > 0 {
 		g.cursor, g.anchor = in[0], in[0]
 	}
@@ -978,6 +1074,7 @@ func (g *GridView) bandSelect() {
 	if changed {
 		g.notify()
 	}
+	g.cursorMoved(old)
 }
 
 func gridSameSet(a, b map[int]bool) bool {
@@ -1071,6 +1168,7 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 		g.cursor = next // move the cursor without selecting
 		g.ScrollToTile(next)
 		g.Invalidate()
+		g.cursorMoved(cur)
 		return true
 	}
 	g.pick(next, m, false)
@@ -1117,6 +1215,15 @@ func (g *GridView) AccessRequest(key int, r a11y.Request) bool {
 	}
 	if key < 0 || key >= g.count || g.Disabled() {
 		return false
+	}
+	if r.Kind == a11y.DoAction && r.Action == a11y.Click && g.ClickActivates {
+		old := g.cursor
+		g.cursor = key
+		g.ScrollToTile(key)
+		g.Invalidate()
+		g.cursorMoved(old)
+		g.activate(key)
+		return true
 	}
 	if r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		g.pick(key, 0, false)

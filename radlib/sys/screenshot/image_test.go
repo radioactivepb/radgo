@@ -83,7 +83,7 @@ func TestDecodeBytes(t *testing.T) {
 		t.Errorf("max 5: %v", err)
 	}
 	// A header that claims a huge image is refused before decoding.
-	if _, err := decodeBytes(withSize(p, 20000, 20000), DefaultMaxPixels); !errors.Is(err, ErrTooLarge) {
+	if _, err := decodeBytes(withSize(p, 12000, 12000), DefaultMaxPixels); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("huge header: %v", err)
 	}
 	// A header that claims another size than the data holds.

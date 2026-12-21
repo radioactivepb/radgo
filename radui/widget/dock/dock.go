@@ -67,12 +67,18 @@ type Dock struct {
 	ind    *indicator
 	focus  int // the group F6 moved to last
 
-	floats  map[*floatWin]*floatView      // the floating windows as shown
-	pending bool                          // a float waits for its window to open
-	posted  bool                          // openFloats is posted
-	retry   time.Duration                 // the wait before openFloats runs again
-	trying  *floatWin                     // the float floatPanels opens
-	lastWin map[string]widget.SavedWindow // a panel's last own floating window
+	floats  map[*floatWin]*floatView // the floating windows as shown
+	pending bool                     // a float waits for its window to open
+	retry   time.Duration            // the wait before openFloats runs again
+	// retryCancel drops the waiting run of openFloats (nil: none),
+	// which is on retryRoot, on the next frame when retryNow; runs
+	// check retryGen.
+	retryCancel func()
+	retryRoot   *widget.Root
+	retryNow    bool
+	retryGen    int
+	trying      *floatWin                     // the float floatPanels opens
+	lastWin     map[string]widget.SavedWindow // a panel's last own floating window
 }
 
 // New returns a Dock of panels laid out as def; panels def does not

@@ -48,8 +48,10 @@
 // responding, or of a DPI unaware program on a scaled monitor, is copied
 // from the screen instead, with whatever covers it. PrintWindow waits
 // for the window's thread: do not call Window from a goroutine that
-// thread is waiting for. When ctx ends Window returns at once; a
-// PrintWindow still waiting finishes in the background. On an HDR display the image is the
+// thread is waiting for (calling it on the window's own thread is fine).
+// When ctx ends Window returns at once; a PrintWindow still waiting
+// finishes in the background, and later Window calls for other
+// threads' windows wait for it. On an HDR display the image is the
 // SDR version. Windows that ask to be left out of captures come out
 // black. Pick returns ErrUnsupported: Windows has no picker a program
 // can get pixels back from; draw your own over a Screen capture.

@@ -100,6 +100,13 @@ func TestDecodeBytes(t *testing.T) {
 	if _, err := decodeBytes(p16, 75); err != nil {
 		t.Errorf("16-bit, max 75: %v", err)
 	}
+	// 8 bits a channel: twice.
+	if _, err := decodeBytes(p, 11); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("8-bit 3x2, max 11: %v", err)
+	}
+	if _, err := decodeBytes(p, 12); err != nil {
+		t.Errorf("8-bit 3x2, max 12: %v", err)
+	}
 	// A header that claims another size than the data holds.
 	if _, err := decodeBytes(withSize(p, 3, 3), 100); err == nil {
 		t.Error("short data accepted")

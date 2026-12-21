@@ -87,15 +87,15 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 		return nil, fmt.Errorf("screenshot: image file: %w", err)
 	}
 	// Decoding and converting to RGBA may take at most as much memory
-	// as an RGBA of maxPx pixels (4 bytes a pixel). An 8-bit RGB file
-	// decodes straight to RGBA. Others decode to another type and are
-	// then copied: their pixels count twice, and three times for 16
-	// bits a channel (8 bytes a pixel, a 16-bit gray one too when it has
-	// a transparent colour, plus the copy).
-	switch {
-	case wide(cfg.ColorModel):
+	// as two RGBA images of maxPx pixels (8 bytes a pixel). Most files
+	// decode to another type (the header does not tell: a transparent
+	// colour comes in a later chunk) and are then copied, so pixels
+	// count twice; with 16 bits a channel three times (8 bytes a pixel,
+	// a 16-bit gray file too when it has a transparent colour, plus the
+	// copy).
+	if wide(cfg.ColorModel) {
 		maxPx /= 3
-	case cfg.ColorModel != color.RGBAModel:
+	} else {
 		maxPx /= 2
 	}
 	if err := checkSize(cfg.Width, cfg.Height, maxPx); err != nil {

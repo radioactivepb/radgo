@@ -25,6 +25,7 @@ var (
 	procSetThreadDpiAwarenessContext = user32.Proc("SetThreadDpiAwarenessContext")
 	procIsHungAppWindow              = user32.Proc("IsHungAppWindow")
 	procSendMessageTimeoutW          = user32.Proc("SendMessageTimeoutW")
+	procGetWindowThreadProcessId     = user32.Proc("GetWindowThreadProcessId")
 	procGetDpiForMonitor             = win32.NewDLL("shcore.dll").Proc("GetDpiForMonitor")
 	procDwmGetWindowAttribute        = win32.NewDLL("dwmapi.dll").Proc("DwmGetWindowAttribute")
 )
@@ -157,22 +158,47 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	if r, _, _ := procIsWindow.Call(id); r == 0 || !win32.IsWindowVisible(hwnd) || win32.IsIconic(hwnd) {
 		return nil, ErrNoWindow
 	}
-	// PrintWindow waits on the window's thread, which may stop
-	// answering at any time: run it on a goroutine of its own, so the
-	// caller can leave when ctx ends. An abandoned capture finishes (and
-	// frees what it made) whenever that thread answers.
+	capture := func() (*Shot, error) {
+		var shot *Shot
+		err := onThread(func() error {
+			var err error
+			shot, err = printWindow(ctx, hwnd, o)
+			return err
+		})
+		return shot, err
+	}
+	// A window of the calling thread draws itself in a direct call, and
+	// this thread must stay free to answer it: capture here.
+	runtime.LockOSThread()
+	own := procGetWindowThreadProcessId.Find() == nil && func() bool {
+		r, _, _ := procGetWindowThreadProcessId.Call(id, 0)
+		return uint32(r) == win32.GetCurrentThreadId()
+	}()
+	if own {
+		defer runtime.UnlockOSThread()
+		return capture()
+	}
+	runtime.UnlockOSThread()
+
+	// PrintWindow waits on another thread, which may stop answering at
+	// any time: run it on a goroutine of its own, so the caller can
+	// leave when ctx ends. An abandoned capture finishes (and frees what
+	// it made) whenever that thread answers. One runs at a time, so
+	// abandoned ones cannot pile up.
+	select {
+	case printSlot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	type result struct {
 		shot *Shot
 		err  error
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer func() { <-printSlot }()
 		var r result
-		r.err = onThread(func() error {
-			var err error
-			r.shot, err = printWindow(ctx, hwnd, o)
-			return err
-		})
+		r.shot, r.err = capture()
 		ch <- r
 	}()
 	select {
@@ -182,6 +208,9 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 		return nil, ctx.Err()
 	}
 }
+
+// printSlot lets one capture of another thread's window run at a time.
+var printSlot = make(chan struct{}, 1)
 
 // printWindow has the window draw itself, GPU content and covered parts
 // included, and crops the result to its frame without the shadow. A

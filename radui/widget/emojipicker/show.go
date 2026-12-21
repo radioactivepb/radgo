@@ -53,22 +53,42 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 	return p.shown(r, target.WidgetBase().ShowPopover(p, window.PopupBelow, p.closed))
 }
 
-// focusable returns w if it can take the focus, else the first
-// descendant that can, or nil.
+// focusable returns the part of w that takes the keys: w itself if it
+// can take the focus, else the first descendant that can and edits
+// text (a TextInserter or TextInputClient), else the first that can, or
+// nil.
 func focusable(w widget.Widget) widget.Widget {
+	if w.WidgetBase().Focusable() && !w.WidgetBase().Hidden() {
+		return w
+	}
+	if f := findFocusable(w, true); f != nil {
+		return f
+	}
+	return findFocusable(w, false)
+}
+
+// findFocusable returns the first focusable widget under w, one that
+// edits text if text is set.
+func findFocusable(w widget.Widget, text bool) widget.Widget {
 	b := w.WidgetBase()
 	if b.Hidden() {
 		return nil
 	}
-	if b.Focusable() {
+	if b.Focusable() && (!text || editsText(w)) {
 		return w
 	}
 	for _, c := range b.Children() {
-		if f := focusable(c); f != nil {
+		if f := findFocusable(c, text); f != nil {
 			return f
 		}
 	}
 	return nil
+}
+
+func editsText(w widget.Widget) bool {
+	_, ins := w.(widget.TextInserter)
+	_, tic := w.(widget.TextInputClient)
+	return ins || tic
 }
 
 // ShowAt opens the picker in a popover on side of owner and returns a
@@ -154,7 +174,7 @@ func (p *Picker) pick(e *emoji.Emoji, keep bool) {
 		return
 	}
 	target := p.target
-	if _, ok := target.(widget.TextInserter); !ok && p.editor != nil {
+	if _, ok := target.(widget.TextInserter); !ok && p.editor != nil && editsText(p.editor) {
 		// A target made of parts that takes no inserts itself: its
 		// text part does.
 		target = p.editor

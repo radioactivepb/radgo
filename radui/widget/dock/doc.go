@@ -41,7 +41,10 @@
 // dragging it back onto the dock, or Dock in the menu, docks it again.
 // The window's close button closes its panels (each OnClose may refuse;
 // a NoClose panel is docked). Layout keeps each floating window's size,
-// and on X11, Windows and macOS its place and monitor.
+// and on X11, Windows and macOS its place and monitor. A Dock taken out
+// of its window closes its floating windows, and opens them again when
+// it is shown again; while the dock's window shows a modal dialog they
+// take no input.
 //
 // Floating needs a window.Window host: elsewhere Float reports false and
 // a Layout's floating panels are docked. Dragging a tab out floats it

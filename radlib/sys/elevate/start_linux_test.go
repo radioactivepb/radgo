@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -28,6 +29,10 @@ func TestMain(m *testing.M) {
 	case "crash":
 		fmt.Fprintln(os.Stderr, "something broke")
 		os.Exit(3)
+	case "badhello":
+		os.Stdout.Write(raw(`{"kind":"hello","version":9,"pid":1}`))
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(1)
 	case "hang", "nohello":
 		time.Sleep(time.Minute)
 		os.Exit(0)
@@ -277,6 +282,15 @@ func TestStartUnseen(t *testing.T) {
 	unseenTimeout = 200 * time.Millisecond
 	defer func() { unseenTimeout = old }()
 	if _, err := Start(context.Background(), &Options{Path: exe}); err == nil || !strings.Contains(err.Error(), "in time") {
+		t.Errorf("Start: %v", err)
+	}
+}
+
+// TestStartBadHello: a first frame with another protocol version is a
+// protocol error, not mistaken for pkexec's exit status.
+func TestStartBadHello(t *testing.T) {
+	exe := fakePkexec(t, "badhello")
+	if _, err := Start(context.Background(), &Options{Path: exe}); !errors.Is(err, errProtocol) {
 		t.Errorf("Start: %v", err)
 	}
 }

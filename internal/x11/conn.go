@@ -711,6 +711,11 @@ func (c *Conn) Wake() {
 	}
 }
 
+// Abort closes the socket, so a request waiting on the server returns
+// ErrClosed. Unlike Close it may be called from any goroutine; the
+// goroutine that uses the connection still calls Close.
+func (c *Conn) Abort() { c.nc.Close() }
+
 // Close closes the connection.
 func (c *Conn) Close() error {
 	c.closeOne.Do(func() {

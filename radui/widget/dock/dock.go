@@ -3,6 +3,7 @@ package dock
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -69,6 +70,8 @@ type Dock struct {
 	floats  map[*floatWin]*floatView      // the floating windows as shown
 	pending bool                          // a float waits for its window to open
 	posted  bool                          // openFloats is posted
+	retry   time.Duration                 // the wait before openFloats runs again
+	trying  *floatWin                     // the float floatPanels opens
 	lastWin map[string]widget.SavedWindow // a panel's last own floating window
 }
 
@@ -136,9 +139,6 @@ func cloneNode(n Node) Node {
 // areas.
 func (d *Dock) Layout() Layout {
 	d.syncSizes()
-	for _, fv := range d.floats {
-		fv.record()
-	}
 	return d.m.layout()
 }
 
@@ -250,9 +250,12 @@ func (d *Dock) userMove(fn func() bool, msg string) bool {
 	return true
 }
 
-// syncSizes reads the sizes the user gave the splits' areas into the
-// model, before it changes.
+// syncSizes reads the sizes the user gave the splits' areas, and the
+// floating windows' placements, into the model, before it changes.
 func (d *Dock) syncSizes() {
+	for _, fv := range d.floats {
+		fv.record()
+	}
 	for n, p := range d.splits {
 		if len(n.kids) != p.Len() {
 			continue
@@ -292,6 +295,7 @@ func (d *Dock) rebuild() {
 			r.SetFocus(focus)
 		}
 	}()
+	d.dockNoFloat()
 	d.groups = map[*node]*groupView{}
 	d.splits = map[*node]*widget.Panes{}
 	d.tree = d.build(d.m.root)
@@ -348,15 +352,7 @@ func (d *Dock) Arrange() {
 	for _, k := range d.Children() {
 		k.WidgetBase().SetRect(gfx.Rect{W: b.W, H: b.H})
 	}
-	if r := d.Root(); d.pending && !d.posted && r != nil {
-		d.posted = true
-		r.Post(func() {
-			d.posted = false
-			if d.pending {
-				d.openFloats()
-			}
-		})
-	}
+	d.retryFloats(0)
 }
 
 // Paint draws nothing of its own (widget.Widget).

@@ -1,6 +1,7 @@
 package dock
 
 import (
+	"errors"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -286,5 +287,42 @@ func TestFloatFocusSurvivesRebuild(t *testing.T) {
 	}
 	if len(hs) != 1 {
 		t.Fatalf("%d windows opened", len(hs))
+	}
+}
+
+func TestFloatFailKeepsPlace(t *testing.T) {
+	fakeTools(t)
+	d, _, _ := testDock(t, "H([a] C [d])", false)
+	d.Show("b")
+	d.Float("b")
+	fv := floatOf(t, d, "b")
+	dr := d.newDrag([]string{"a"}, "a")
+	fv.box.DragDrop(dr, gfx.Point{X: 150, Y: 150}, 0)
+	if got := layStr(d); got != "H(C [d]); [b a*]" {
+		t.Fatalf("setup: %s", got)
+	}
+	old := openTool
+	openTool = func(*widget.Root, widget.Widget, *widget.ToolWindowOptions) (*widget.Root, error) {
+		return nil, errors.New("no window")
+	}
+	defer func() { openTool = old }()
+	if d.Float("b") {
+		t.Fatal("floated with a failing window")
+	}
+	if got := layStr(d); got != "H(C [d]); [b a*]" {
+		t.Fatalf("tearing b out of its float failed into %s", got)
+	}
+}
+
+func TestNoFloatPanelInLayout(t *testing.T) {
+	fakeTools(t)
+	d, _, _ := testDock(t, "H([a] C [d])", false)
+	d.panels["b"].NoFloat = true
+	l := Layout{Root: lay(t, "H([a] C [d])"), Floating: []Float{{Group: Node{Panels: []string{"b", "c"}}}}}
+	if err := d.SetLayout(l); err != nil {
+		t.Fatal(err)
+	}
+	if d.Floating("b") || !d.Shown("b") || !d.Floating("c") {
+		t.Fatalf("NoFloat b: %s", layStr(d))
 	}
 }

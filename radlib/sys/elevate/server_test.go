@@ -297,6 +297,8 @@ func TestCheckOptions(t *testing.T) {
 		"argument escape":  {Args: []string{"\x1b[2J"}},
 		"argument UTF-8":   {Args: []string{"\xff"}},
 		"argument bidi":    {Args: []string{"\u202Eexe.dap"}},
+		"argument ZWSP":    {Args: []string{"/etc/pass\u200Bwd"}},
+		"argument tag":     {Args: []string{"/usr/bin/app\U000E0020x"}},
 		"many arguments":   {Args: make([]string, 65)},
 		"prompt control":   {Prompt: "a\nb"},
 		"prompt escape":    {Prompt: "\x1b[2J"},

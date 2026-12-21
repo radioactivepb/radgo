@@ -19,23 +19,12 @@ type TextInserter interface {
 	InsertText(s string)
 }
 
-// textInserter is TextInserter with a result, implemented by this
-// package's text widgets so that the InsertText function can report
-// whether the text went in.
-type textInserter interface {
-	insertText(s string) bool
-}
-
 // Compile-time checks: the text widgets are TextInserters.
 var (
 	_ TextInserter = (*TextField)(nil)
 	_ TextInserter = (*TextArea)(nil)
 	_ TextInserter = (*CodeEditor)(nil)
 	_ TextInserter = (*RichEditor)(nil)
-	_ textInserter = (*TextField)(nil)
-	_ textInserter = (*TextArea)(nil)
-	_ textInserter = (*CodeEditor)(nil)
-	_ textInserter = (*RichEditor)(nil)
 )
 
 // InsertText inserts s into w at its caret, as the user's own edit, and
@@ -46,7 +35,8 @@ var (
 // when the text did not go in: s is empty, the widget is read-only, s
 // would pass the widget's max length, or its Filter rejects a rune of s.
 // Nothing is changed then: s goes in whole or not at all. For another
-// TextInserter it calls InsertText and reports true, unless the widget
+// TextInserter (including a type that embeds one of these widgets) it
+// calls InsertText and reports true, unless the widget
 // has a ReadOnly() bool method that reports true. For any other widget
 // it sends s as a TextEvent (typed text) and reports whether the widget
 // used it; some widgets ignore typed text while they do not have the
@@ -61,7 +51,13 @@ func InsertText(w Widget, s string) bool {
 		return false
 	}
 	switch t := w.(type) {
-	case textInserter:
+	case *TextField:
+		return t.insertText(s)
+	case *TextArea:
+		return t.insertText(s)
+	case *CodeEditor:
+		return t.insertText(s)
+	case *RichEditor:
 		return t.insertText(s)
 	case TextInserter:
 		if ro, ok := w.(interface{ ReadOnly() bool }); ok && ro.ReadOnly() {
@@ -104,6 +100,8 @@ func (ed *editor) insertWhole(s string) bool {
 	if !ed.fitsStrict(a, b, s) {
 		return false
 	}
+	// A composition in progress is dropped, as typed text drops it.
+	ed.preedit, ed.held = "", ""
 	// The checks are done: replace must not cut s again.
 	ed.programEdit = true
 	ed.lastKind = kindNone

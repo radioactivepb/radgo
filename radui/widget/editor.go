@@ -323,10 +323,12 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	}
 	if ed.maxLen > 0 && !prog {
 		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
-		if room <= 0 {
-			s = ""
-		} else if utf8.RuneCountInString(s) > room {
-			s = cutGraphemes(s, room)
+		if utf8.RuneCountInString(s) > room {
+			if s = cutGraphemes(s, max(0, room)); s == "" {
+				// Nothing of it fits: keep the selection rather than
+				// delete it and insert nothing.
+				return false
+			}
 		}
 	}
 	if a == b && s == "" {

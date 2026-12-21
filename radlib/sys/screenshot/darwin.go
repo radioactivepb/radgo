@@ -150,22 +150,45 @@ func monitors(ctx context.Context) ([]Monitor, error) {
 	mainID := uint32(cfunc("CGMainDisplayID"))
 	ms := make([]Monitor, 0, len(ids))
 	for _, id := range ids {
-		b := displayBounds(id)
-		scale := 1.0
-		if mode := cfunc("CGDisplayCopyDisplayMode", uint32(id)); mode != 0 {
-			if px := cfunc("CGDisplayModeGetPixelWidth", mode); px > 0 && b.Size.W > 0 {
-				scale = float64(px) / b.Size.W
-			}
-			cfunc("CGDisplayModeRelease", mode)
-		}
 		ms = append(ms, Monitor{
 			Name:    strconv.FormatUint(uint64(id), 10),
-			Bounds:  rectOf(b),
-			Scale:   scale,
+			Bounds:  rectOf(displayBounds(id)),
+			Scale:   displayScale(id),
 			Primary: id == mainID,
 		})
 	}
 	return ms, nil
+}
+
+// displayScale returns a display's pixels per point. Pixel width and
+// width both come from the mode, so a rotated display gives the same.
+func displayScale(id uint32) float64 {
+	mode := cfunc("CGDisplayCopyDisplayMode", id)
+	if mode == 0 {
+		return 1
+	}
+	defer cfunc("CGDisplayModeRelease", mode)
+	px, pt := cfunc("CGDisplayModeGetPixelWidth", mode), cfunc("CGDisplayModeGetWidth", mode)
+	if px == 0 || pt == 0 {
+		return 1
+	}
+	return float64(px) / float64(pt)
+}
+
+// checkEstimate refuses, before anything is captured, an area of r
+// points that would exceed maxPx pixels at the largest display scale.
+func checkEstimate(r image.Rectangle, maxPx int) error {
+	ids, err := displays()
+	if err != nil {
+		return err
+	}
+	scale := 1.0
+	for _, id := range ids {
+		scale = max(scale, displayScale(id))
+	}
+	w := int(math.Ceil(float64(r.Dx()) * scale))
+	h := int(math.Ceil(float64(r.Dy()) * scale))
+	return checkSize(w, h, maxPx)
 }
 
 // desktop returns the union of the displays' bounds.
@@ -212,15 +235,21 @@ func cgArea(ctx context.Context, r image.Rectangle, o *Options) (*Shot, error) {
 	if !hasPermission() {
 		return nil, ErrPermission
 	}
+	if err := checkEstimate(r, o.maxPixels()); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var img *image.RGBA
-	var err error
+	err := errNoImage
 	if haveCGCapture() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
 		img, err = cgCapture(cgRect(r), kCGWindowListOptionOnScreenOnly, 0, kCGWindowImageDefault, o)
-	} else {
-		img, err = screencapture(ctx, o, "-R"+fmt.Sprintf("%d,%d,%d,%d", r.Min.X, r.Min.Y, r.Dx(), r.Dy()))
+	}
+	// A missing symbol, or one that returns no image any more: use
+	// screencapture(1).
+	if errors.Is(err, errNoImage) {
+		img, err = screencapture(ctx, o, fmt.Sprintf("-R%d,%d,%d,%d", r.Min.X, r.Min.Y, r.Dx(), r.Dy()))
 	}
 	if err != nil {
 		return nil, err
@@ -310,22 +339,30 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	if !ok || !onScreen {
 		return nil, ErrNoWindow
 	}
-	// A window of this program needs no permission.
-	if pid != int64(os.Getpid()) && !hasPermission() {
+	// A window of this program needs no permission, but only when this
+	// process captures it: screencapture(1) is another process.
+	own := pid == int64(os.Getpid()) && haveCGCapture()
+	if !own && !hasPermission() {
 		return nil, ErrPermission
+	}
+	if !bounds.Empty() {
+		if err := checkEstimate(bounds, o.maxPixels()); err != nil {
+			return nil, err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var img *image.RGBA
-	var err error
+	err := errNoImage
 	if haveCGCapture() {
 		null := objc.Rect{Origin: objc.Point{X: math.Inf(1), Y: math.Inf(1)}}
 		img, err = cgCapture(null, kCGWindowListOptionIncludingWindow, wid, kCGWindowImageBoundsIgnoreFraming, o)
-		if errors.Is(err, errNoImage) {
-			err = ErrNoWindow
+	}
+	if errors.Is(err, errNoImage) {
+		if !hasPermission() {
+			return nil, ErrPermission
 		}
-	} else {
 		img, err = screencapture(ctx, o, "-o", "-l"+strconv.FormatUint(uint64(wid), 10))
 	}
 	if err != nil {
@@ -339,6 +376,11 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 }
 
 func pick(ctx context.Context, o *Options) (*Shot, error) {
+	// Without the permission the picked image would show only the
+	// wallpaper and this program's windows.
+	if !hasPermission() {
+		return nil, ErrPermission
+	}
 	img, err := screencapture(ctx, o, "-i")
 	if err != nil {
 		return nil, err
@@ -351,7 +393,7 @@ var screencapturePath = "/usr/sbin/screencapture"
 
 // screencapture runs screencapture(1) with args into a fresh temporary
 // folder, decodes the PNG it wrote and removes the folder. No file
-// means the user cancelled (or, without the permission, macOS refused).
+// means the user cancelled (-i) or macOS refused.
 func screencapture(ctx context.Context, o *Options, args ...string) (*image.RGBA, error) {
 	dir, err := os.MkdirTemp("", "radlib-screenshot-")
 	if err != nil {
@@ -365,11 +407,11 @@ func screencapture(ctx context.Context, o *Options, args ...string) (*image.RGBA
 		return nil, err
 	}
 	if _, err := os.Stat(out); err != nil {
-		if runErr != nil {
-			return nil, fmt.Errorf("screenshot: screencapture: %w", runErr)
-		}
-		if args[0] == "-i" {
+		switch {
+		case args[0] == "-i": // Esc, whatever the exit status
 			return nil, ErrCancelled
+		case runErr != nil:
+			return nil, fmt.Errorf("screenshot: screencapture: %w", runErr)
 		}
 		return nil, ErrPermission
 	}

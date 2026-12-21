@@ -420,5 +420,5 @@ func screencapture(ctx context.Context, o *Options, args ...string) (*image.RGBA
 		}
 		return nil, ErrPermission
 	}
-	return decodeFile(out, o.maxPixels())
+	return decodeFile(ctx, out, o.maxPixels())
 }

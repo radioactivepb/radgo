@@ -122,7 +122,15 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			if err != nil || de.IsDir() || !de.Type().IsRegular() || path.Clean(p) == name {
 				return err
 			}
-			return w.check(filepath.Join(dir, filepath.FromSlash(p)), nil)
+			sum := func() (string, error) {
+				f, err := opt.Files.Open(p)
+				if err != nil {
+					return "", err
+				}
+				defer f.Close()
+				return hashReader(f)
+			}
+			return w.check(filepath.Join(dir, filepath.FromSlash(p)), sum)
 		})
 		if err != nil {
 			return nil, err
@@ -215,10 +223,17 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		Type: "Application", Name: a.Name, Comment: a.Summary, Icon: icon,
 		Exec: desktopentry.QuoteArgs([]string{target}), TryExec: target,
 		Categories: a.Categories,
+		MimeType:   keptTypes(w, desktop),
 		Extra:      map[string]string{"X-Radlib-Install": "true"},
 	}
-	if types {
+	if types || len(e.MimeType) > 0 {
 		e.Exec += " %U"
+	}
+	if len(e.MimeType) > 0 && !rec.Assoc {
+		rec.Assoc = true // Uninstall unregisters them
+		if err := w.save(); err != nil {
+			return nil, err
+		}
 	}
 	if err := w.writeFile(desktop, bytes.NewReader(e.File().Bytes()), 0o644); err != nil {
 		return nil, err
@@ -251,6 +266,27 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		return nil, err
 	}
 	return &Installation{ID: a.ID, Version: a.Version, Dir: dir, Target: target, Installed: rec.Installed}, nil
+}
+
+// keptTypes returns the MimeType list of the desktop file Install is
+// about to replace, when that file is radlib's: types the program
+// registered with sys/assoc at run time survive a reinstall.
+func keptTypes(w *writer, desktop string) []string {
+	if fi, err := os.Lstat(desktop); err != nil || !fi.Mode().IsRegular() || fi.Size() > 1<<20 || w.check(desktop, nil) != nil {
+		return nil
+	}
+	b, err := os.ReadFile(desktop)
+	if err != nil {
+		return nil
+	}
+	f, err := desktopentry.ParseBytes(b)
+	if err != nil {
+		return nil
+	}
+	if g := f.Group("Desktop Entry"); g != nil {
+		return g.Strings("MimeType")
+	}
+	return nil
 }
 
 func iconPath(data string, n int, id string) string {

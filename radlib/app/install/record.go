@@ -350,12 +350,14 @@ func (rs *roots) removeEntry(e entry) bool {
 		if t, err := os.Readlink(filepath.Join(rootDir, rel)); err != nil || t != e.Link {
 			return false
 		}
-	case rootDir == rs.dir && !rs.custom && (e.Path == rs.target || e.SHA256 == ""):
-		// In the default install folder, which is named for the app's ID,
-		// the record's claim is enough for the program, which app/update
-		// replaces in place, and for a planned file (an install stopped
-		// between the rename and the hash). In a folder of the user's
-		// choosing (Options.Dir) only the hash counts.
+	case rootDir == rs.dir && !rs.custom && e.Path == rs.target,
+		e.SHA256 == "" && !(rootDir == rs.dir && rs.custom):
+		// The record's claim is enough for the program in the default
+		// install folder, which is named for the app's ID (app/update
+		// replaces it in place), and for a planned file (an install
+		// stopped between the rename and the hash) in the default folder
+		// and the platform folders, whose names carry the ID. In a folder
+		// of the caller's choosing (Options.Dir) only the hash counts.
 		if !fi.Mode().IsRegular() {
 			return false
 		}
@@ -374,7 +376,7 @@ func (rs *roots) removeEntry(e entry) bool {
 			return false
 		}
 	default:
-		return false // planned outside the install folder: content unknown
+		return false // planned in an Options.Dir folder: content unknown
 	}
 	return removeIn(root, rel) == nil
 }

@@ -10,18 +10,55 @@ Package dock lays out panels the user can move, as IDE\-style editors and CAD ap
 
 A Layout says where every panel is: a tree of Nodes (tab groups and splits) docked in the window, floating windows, and closed panels. It has toml and json tags, so an app keeps it with its settings, next to its widget.SavedState, and gives it back at the next start. A Layout read from a settings file is checked before use: a damaged or hand\-edited one is cleaned up (unknown panels dropped, sizes made sane) or refused with ErrBadLayout, and one over the limits (DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats) with ErrTooLarge.
 
+A Dock is the widget: New takes the Panels, the default Layout and Options (such as the Center widget). The user drags a tab, or a group's grip, to move panels, or uses the group's menu; Dock.Layout returns where everything is, to save from the app's close handler or from OnChange, and SetLayout puts it back:
+
+```
+d := dock.New([]*dock.Panel{
+	{ID: "files", Title: "Files", Content: files},
+	{ID: "terminal", Title: "Terminal", Content: term},
+}, dock.Layout{Root: dock.Node{Axis: widget.Vertical, Children: []dock.Node{
+	{Axis: widget.Horizontal, Children: []dock.Node{
+		{Panels: []string{"files"}},
+		{Center: true, Fill: true},
+	}, Fill: true},
+	{Panels: []string{"terminal"}, Size: 200},
+}}}, &dock.Options{Center: editor})
+if err := d.SetLayout(settings.Dock); err != nil {
+	log.Print(err) // the default layout stays
+}
+```
+
 ### Status
 
-Experimental: new in 0.3 (radgo \#42); the API may change before it is marked stable. This first part has the layout model only.
+Experimental: new in 0.3 (radgo \#42); the API may change before it is marked stable. Floating panels come in a later part: until then every panel stays docked.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [type Dock](<#Dock>)
+  - [func New(panels []\*Panel, def Layout, opt \*Options) \*Dock](<#New>)
+  - [func (d \*Dock) Arrange()](<#Dock.Arrange>)
+  - [func (d \*Dock) Close(id string) bool](<#Dock.Close>)
+  - [func (d \*Dock) DragDrop(dr \*widget.Drag, pos gfx.Point, \_ window.DragAction)](<#Dock.DragDrop>)
+  - [func (d \*Dock) DragLeave(\*widget.Drag)](<#Dock.DragLeave>)
+  - [func (d \*Dock) DragOver(dr \*widget.Drag, pos gfx.Point) window.DragAction](<#Dock.DragOver>)
+  - [func (d \*Dock) Event(e widget.Event) bool](<#Dock.Event>)
+  - [func (d \*Dock) Layout() Layout](<#Dock.Layout>)
+  - [func (d \*Dock) Measure(c widget.Constraints) widget.Size](<#Dock.Measure>)
+  - [func (d \*Dock) Move(id, next string, side Side) bool](<#Dock.Move>)
+  - [func (d \*Dock) Paint(\*widget.Painter)](<#Dock.Paint>)
+  - [func (d \*Dock) Panel(id string) \*Panel](<#Dock.Panel>)
+  - [func (d \*Dock) ResetLayout()](<#Dock.ResetLayout>)
+  - [func (d \*Dock) SetLayout(l Layout) error](<#Dock.SetLayout>)
+  - [func (d \*Dock) SetTitle(id, title string)](<#Dock.SetTitle>)
+  - [func (d \*Dock) Show(id string) bool](<#Dock.Show>)
+  - [func (d \*Dock) Shown(id string) bool](<#Dock.Shown>)
 - [type Float](<#Float>)
 - [type Layout](<#Layout>)
 - [type Node](<#Node>)
 - [type Options](<#Options>)
+- [type Panel](<#Panel>)
 - [type Side](<#Side>)
   - [func (s Side) String() string](<#Side.String>)
 
@@ -70,6 +107,177 @@ var (
     ErrTooLarge = fmt.Errorf("dock: layout over limits: %w", ErrBadLayout)
 )
 ```
+
+<a name="Dock"></a>
+## type Dock
+
+Dock lays out Panels in tab groups and splits around an optional center widget, and lets the user move them. Make one with New; use it from the UI goroutine.
+
+A panel moves by dragging its tab, or a whole group by its grip (the handle at the start of the group's header), onto a group's tab strip (a tab, at the gap under the pointer), onto a group's body (its middle adds a tab, its outer quarters split that side), onto the center's sides, or to within 16 logical pixels of the dock's edge (a new group along that whole edge). A tinted area shows where it goes. Every move is also a command in the group's menu (the "⋯" button at the end of its header, also Shift\+F10 or the Menu key on a tab), and F6 and Shift\+F6 move the focus between the groups and the center.
+
+```go
+type Dock struct {
+    widget.Base
+    // OnChange is called after the user changed the layout (a move, a
+    // resize, a close), so the app can save it. The methods below do
+    // not call it.
+    OnChange func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="New"></a>
+### func New
+
+```go
+func New(panels []*Panel, def Layout, opt *Options) *Dock
+```
+
+New returns a Dock of panels laid out as def; panels def does not name start closed. It panics on programmer errors: a nil panel, an empty, too long or repeated ID, or a def that SetLayout would refuse.
+
+<a name="Dock.Arrange"></a>
+### func (\*Dock) Arrange
+
+```go
+func (d *Dock) Arrange()
+```
+
+Arrange gives the tree and the drop indicator the whole dock (widget.Widget).
+
+<a name="Dock.Close"></a>
+### func (\*Dock) Close
+
+```go
+func (d *Dock) Close(id string) bool
+```
+
+Close closes panel id without asking its OnClose, and reports whether it was open.
+
+<a name="Dock.DragDrop"></a>
+### func (\*Dock) DragDrop
+
+```go
+func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction)
+```
+
+DragDrop moves the dragged panels where DragOver showed (widget.DragTarget).
+
+<a name="Dock.DragLeave"></a>
+### func (\*Dock) DragLeave
+
+```go
+func (d *Dock) DragLeave(*widget.Drag)
+```
+
+DragLeave hides the indicator (widget.DragTarget).
+
+<a name="Dock.DragOver"></a>
+### func (\*Dock) DragOver
+
+```go
+func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction
+```
+
+DragOver shows where a drag of this dock's panels would go, and refuses any other drag (widget.DragTarget).
+
+<a name="Dock.Event"></a>
+### func (\*Dock) Event
+
+```go
+func (d *Dock) Event(e widget.Event) bool
+```
+
+Event handles F6, Shift\+F6 and the group menu keys (widget.Widget).
+
+<a name="Dock.Layout"></a>
+### func (\*Dock) Layout
+
+```go
+func (d *Dock) Layout() Layout
+```
+
+Layout returns the current layout, with the sizes the user gave the areas.
+
+<a name="Dock.Measure"></a>
+### func (\*Dock) Measure
+
+```go
+func (d *Dock) Measure(c widget.Constraints) widget.Size
+```
+
+Measure takes the room it is given (widget.Widget).
+
+<a name="Dock.Move"></a>
+### func (\*Dock) Move
+
+```go
+func (d *Dock) Move(id, next string, side Side) bool
+```
+
+Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. It reports whether the panel moved.
+
+<a name="Dock.Paint"></a>
+### func (\*Dock) Paint
+
+```go
+func (d *Dock) Paint(*widget.Painter)
+```
+
+Paint draws nothing of its own (widget.Widget).
+
+<a name="Dock.Panel"></a>
+### func (\*Dock) Panel
+
+```go
+func (d *Dock) Panel(id string) *Panel
+```
+
+Panel returns the panel with ID id, or nil.
+
+<a name="Dock.ResetLayout"></a>
+### func (\*Dock) ResetLayout
+
+```go
+func (d *Dock) ResetLayout()
+```
+
+ResetLayout goes back to the default layout New was given.
+
+<a name="Dock.SetLayout"></a>
+### func (\*Dock) SetLayout
+
+```go
+func (d *Dock) SetLayout(l Layout) error
+```
+
+SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels, a floating group with splits), ErrTooLarge for one over the limits. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
+
+<a name="Dock.SetTitle"></a>
+### func (\*Dock) SetTitle
+
+```go
+func (d *Dock) SetTitle(id, title string)
+```
+
+SetTitle changes panel id's title, on its tab and window.
+
+<a name="Dock.Show"></a>
+### func (\*Dock) Show
+
+```go
+func (d *Dock) Show(id string) bool
+```
+
+Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists.
+
+<a name="Dock.Shown"></a>
+### func (\*Dock) Shown
+
+```go
+func (d *Dock) Shown(id string) bool
+```
+
+Shown reports whether panel id is open: docked or floating.
 
 <a name="Float"></a>
 ## type Float
@@ -165,6 +373,32 @@ type Options struct {
     // SetLayout; zero means DefaultMaxDepth, DefaultMaxNodes and
     // DefaultMaxFloats.
     MaxDepth, MaxNodes, MaxFloats int
+}
+```
+
+<a name="Panel"></a>
+## type Panel
+
+Panel is one dockable panel. The Dock keeps it wherever the user puts it; Content moves with it between groups (and windows), keeping its state. Open popups of it close and the focus leaves it as it moves.
+
+```go
+type Panel struct {
+    // ID names the panel in a Layout: unique in its Dock, 1 to
+    // MaxIDLen bytes.
+    ID  string
+    // Title is the tab's title, and a floating window's.
+    Title string
+    // Icon is drawn before the title; nil for none.
+    Icon widget.Icon
+    // Content is what the panel shows.
+    Content widget.Widget
+    // NoClose gives the panel no close button and no Close command.
+    NoClose bool
+    // NoFloat keeps the panel docked: it is not floated.
+    NoFloat bool
+    // OnClose, if set, is called when the user closes the panel; false
+    // keeps it open. Dock.Close does not call it.
+    OnClose func() bool
 }
 ```
 

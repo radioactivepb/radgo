@@ -73,8 +73,10 @@ type Options struct {
 	// Window is the HWND that owns the UAC dialog on Windows, so it opens
 	// in front instead of flashing in the taskbar. Zero means none.
 	Window uintptr
-	// MaxMessage caps a frame from the helper, in bytes. Zero means
-	// DefaultMaxMessage.
+	// MaxMessage caps a frame either way, in bytes. Zero means
+	// DefaultMaxMessage. A call is also kept within the helper's own
+	// Server.MaxMessage (it says it in its first frame): a larger one
+	// returns ErrTooLarge and the session goes on.
 	MaxMessage int
 }
 
@@ -165,7 +167,12 @@ func checkOptions(opt *Options) (*Options, error) {
 	return &o, nil
 }
 
-func isControl(r rune) bool { return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 }
+// isControl reports control characters, line and paragraph separators,
+// and format characters (bidi overrides and isolates, zero-width ones),
+// which can make text in a dialog read differently from what it is.
+func isControl(r rune) bool {
+	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Cf, r)
+}
 
 // sanitize makes s safe to print (SR0 M6): invalid UTF-8 replaced, C0,
 // DEL, C1 and so ESC removed (tab and newline become a space), at most

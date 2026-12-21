@@ -247,8 +247,10 @@ type Options struct {
     // Window is the HWND that owns the UAC dialog on Windows, so it opens
     // in front instead of flashing in the taskbar. Zero means none.
     Window uintptr
-    // MaxMessage caps a frame from the helper, in bytes. Zero means
-    // DefaultMaxMessage.
+    // MaxMessage caps a frame either way, in bytes. Zero means
+    // DefaultMaxMessage. A call is also kept within the helper's own
+    // Server.MaxMessage (it says it in its first frame): a larger one
+    // returns ErrTooLarge and the session goes on.
     MaxMessage int
 }
 ```

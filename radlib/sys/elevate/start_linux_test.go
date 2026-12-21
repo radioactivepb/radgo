@@ -90,6 +90,15 @@ func fakePkexec(t *testing.T, mode string) string {
 	}
 	startHooks.sandbox = func() bool { return false }
 	startHooks.execed = func(int) (bool, bool) { return true, true }
+	startHooks.env = func() []string {
+		e := pkexecEnv()
+		for _, k := range []string{"ELEVATE_FAKE_PKEXEC", "ELEVATE_FAKE_EUID"} {
+			if v := os.Getenv(k); v != "" {
+				e = append(e, k+"="+v)
+			}
+		}
+		return e
+	}
 	t.Setenv("ELEVATE_FAKE_PKEXEC", mode)
 	t.Cleanup(func() {
 		// The helper without setuid, then the resolved pkexec with it.
@@ -291,6 +300,32 @@ func TestStartUnseen(t *testing.T) {
 func TestStartBadHello(t *testing.T) {
 	exe := fakePkexec(t, "badhello")
 	if _, err := Start(context.Background(), &Options{Path: exe}); !errors.Is(err, errProtocol) {
+		t.Errorf("Start: %v", err)
+	}
+}
+
+func TestPkexecEnv(t *testing.T) {
+	t.Setenv("SHELL", "/home/u/.nix-profile/bin/fish")
+	t.Setenv("LANG", "en_US.UTF-8%n")
+	t.Setenv("DISPLAY", ":0")
+	t.Setenv("LD_PRELOAD", "/x.so")
+	env := pkexecEnv()
+	if !slices.Contains(env, "DISPLAY=:0") {
+		t.Errorf("DISPLAY missing: %q", env)
+	}
+	for _, e := range env {
+		if strings.HasPrefix(e, "SHELL=") || strings.HasPrefix(e, "LANG=") || strings.HasPrefix(e, "LD_PRELOAD=") {
+			t.Errorf("pkexec gets %q", e)
+		}
+	}
+}
+
+// TestStartCanceledFirst: a ctx that has already ended starts no pkexec.
+func TestStartCanceledFirst(t *testing.T) {
+	exe := fakePkexec(t, "serve")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Start(ctx, &Options{Path: exe}); !errors.Is(err, context.Canceled) {
 		t.Errorf("Start: %v", err)
 	}
 }

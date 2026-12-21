@@ -296,6 +296,7 @@ func TestCheckOptions(t *testing.T) {
 		"argument newline": {Args: []string{"x\n\nAuthentication is needed"}},
 		"argument escape":  {Args: []string{"\x1b[2J"}},
 		"argument UTF-8":   {Args: []string{"\xff"}},
+		"argument bidi":    {Args: []string{"\u202Eexe.dap"}},
 		"many arguments":   {Args: make([]string, 65)},
 		"prompt control":   {Prompt: "a\nb"},
 		"prompt escape":    {Prompt: "\x1b[2J"},
@@ -337,5 +338,56 @@ func TestServeMaxMessageCap(t *testing.T) {
 	s := &Server{Commands: testCommands(), MaxMessage: 64<<20 + 1}
 	if err := s.serve(context.Background(), strings.NewReader(""), io.Discard, Caller{}, func(int) {}); err == nil {
 		t.Error("MaxMessage over 64 MiB accepted")
+	}
+}
+
+// TestCallLimits: a call over the helper's own MaxMessage is refused
+// locally and the session goes on; a call with a ctx already ended
+// sends nothing.
+func TestCallLimits(t *testing.T) {
+	p := serveOverPipes(t, &Server{Commands: testCommands(), MaxMessage: 512}, false)
+	ctx := context.Background()
+	if err := p.h.Call(ctx, "echo", map[string]string{"S": strings.Repeat("x", 1000)}, nil, nil); err != ErrTooLarge {
+		t.Errorf("large call: %v", err)
+	}
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.h.Call(done, "echo", nil, nil, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled call: %v", err)
+	}
+	var s string
+	if err := p.h.Call(ctx, "echo", map[string]string{"S": "ok"}, &s, nil); err != nil || s != "ok" {
+		t.Errorf("session after both: %q %v", s, err)
+	}
+	p.h.Close()
+}
+
+// TestCloseConcurrent: every Close waits for the helper's status.
+func TestCloseConcurrent(t *testing.T) {
+	r, w := io.Pipe()
+	defer r.Close()
+	go func() { writeFrame(w, &frame{Kind: kindHello, Version: protocolVersion, PID: 1}, DefaultMaxMessage) }()
+	release := make(chan struct{})
+	h, err := handshake(r, nopCloser{io.Discard}, DefaultMaxMessage, func(time.Duration) error {
+		<-release
+		return errors.New("status 2")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	go func() { errs <- h.Close() }()
+	go func() { errs <- h.Close() }()
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case err := <-errs:
+		t.Fatalf("a Close returned %v before the helper exited", err)
+	default:
+	}
+	close(release)
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err == nil || err.Error() != "status 2" {
+			t.Errorf("Close %d: %v", i, err)
+		}
 	}
 }

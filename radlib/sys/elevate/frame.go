@@ -23,6 +23,7 @@ type frame struct {
 	Version int             `json:"version,omitempty"`
 	PID     int             `json:"pid,omitempty"`
 	EUID    *int            `json:"euid,omitempty"` // hello: -1 on Windows
+	Max     int             `json:"max,omitempty"`  // hello: Server.MaxMessage
 	ID      uint64          `json:"id,omitempty"`
 	Cmd     string          `json:"cmd,omitempty"`
 	Args    json.RawMessage `json:"args,omitempty"`

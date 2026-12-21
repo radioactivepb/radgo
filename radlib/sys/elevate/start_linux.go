@@ -26,10 +26,12 @@ var startHooks = struct {
 	check   func(p string, setuidOK bool) error
 	sandbox func() bool
 	execed  func(pid int) (root, known bool)
+	env     func() []string
 }{
 	check:   func(p string, setuidOK bool) error { return checkUnix(osUnixFS{}, p, setuidOK) },
 	sandbox: inSandbox,
 	execed:  execedAsRoot,
+	env:     pkexecEnv,
 }
 
 // inSandbox reports Flatpak or Snap, where pkexec cannot reach the host.
@@ -111,9 +113,17 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	// argv: pkexec, helper, HelperArg, args. The helper path is
 	// absolute, so pkexec never takes it for an option.
 	cmd := exec.Command(pkexec, append([]string{path, HelperArg}, o.Args...)...)
+	cmd.Env = startHooks.env()
 	cmd.Stdin, cmd.Stdout = inR, outW
 	stderr := &firstLine{max: maxText}
 	cmd.Stderr = stderr
+	if err := ctx.Err(); err != nil {
+		inR.Close()
+		inW.Close()
+		outR.Close()
+		outW.Close()
+		return nil, err // no prompt for a request already given up
+	}
 	err = cmd.Start()
 	inR.Close()
 	outW.Close()
@@ -215,6 +225,20 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 			return fail(ctx.Err())
 		}
 	}
+}
+
+// pkexecEnv is the environment pkexec gets: what its dialog and text
+// agent need, nothing else. pkexec refuses (exit 127) a SHELL not in
+// /etc/shells and kept values with "%" or "..", which would look like a
+// denial, so those are left out.
+func pkexecEnv() []string {
+	env := []string{"PATH=/usr/bin:/bin"}
+	for _, k := range []string{"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "LANG", "TERM"} {
+		if v := os.Getenv(k); v != "" && !strings.Contains(v, "%") && !strings.Contains(v, "..") {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 // execedAsRoot reports whether process pid has root as its real user

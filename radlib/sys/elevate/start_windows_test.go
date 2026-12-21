@@ -25,6 +25,10 @@ import (
 // fake runas hook starts it with ELEVATE_FAKE_HELPER set. No test ever
 // shows a UAC prompt.
 func TestMain(m *testing.M) {
+	if IsHelper(os.Args) && os.Getenv("ELEVATE_FAKE_HELPER") == "" {
+		// Started for real through runas by TestE2EWindowsRunas.
+		os.Exit(e2eHelper())
+	}
 	switch os.Getenv("ELEVATE_FAKE_HELPER") {
 	case "":
 		os.Exit(m.Run())
@@ -472,5 +476,78 @@ func TestStartRefusalsWindows(t *testing.T) {
 	}
 	if _, err := Start(cctx, &Options{Path: who}); !errors.Is(err, context.Canceled) {
 		t.Errorf("ctx during prompt: %v", err)
+	}
+}
+
+// e2eHelper is the real helper of TestE2EWindowsRunas: nothing stubbed.
+func e2eHelper() int {
+	err := Serve(context.Background(), &Server{Commands: map[string]Handler{
+		"state": func(ctx context.Context, r *Request) (any, error) {
+			wd, _ := os.Getwd()
+			return map[string]any{"elevated": IsElevated(), "wd": wd, "sid": r.Caller().SID, "path": os.Getenv("PATH")}, nil
+		},
+	}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// TestE2EWindowsRunas runs Start with nothing stubbed: the B1 check on
+// held handles, ShellExecuteEx runas, the image and pid checks, the
+// SQOS pipe and the real Serve. It runs only with RADLIB_ELEVATE_E2E=1
+// in a process that is already elevated (the GitHub runner), where
+// runas starts the helper without a prompt. It copies the test binary
+// into a new folder under Program Files and removes it afterwards.
+func TestE2EWindowsRunas(t *testing.T) {
+	if os.Getenv("RADLIB_ELEVATE_E2E") != "1" {
+		t.Skip("set RADLIB_ELEVATE_E2E=1 (elevated Windows runner only)")
+	}
+	if !IsElevated() {
+		t.Skip("not elevated: runas would show a prompt")
+	}
+	pf := os.Getenv("ProgramW6432")
+	if pf == "" || runtime.GOARCH == "386" {
+		pf = os.Getenv("ProgramFiles")
+	}
+	name, _ := newPipeName()
+	dir := filepath.Join(pf, "radlib-elevate-e2e-"+name[len(pipePrefix):len(pipePrefix)+8])
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe, _ := os.Executable()
+	helper := filepath.Join(dir, "elevate-e2e.exe")
+	copyFile(t, exe, helper)
+	defer func() {
+		for i := 0; i < 50; i++ { // the helper may still be exiting
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Errorf("could not remove %s", dir)
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	h, err := Start(ctx, &Options{Path: helper})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		Elevated bool
+		Wd, SID  string
+		Path     string
+	}
+	if err := h.Call(ctx, "state", nil, &st, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("helper pid %d: %+v", h.PID(), st)
+	me, _ := currentUser()
+	if !st.Elevated || st.SID != me || !strings.HasSuffix(strings.ToLower(st.Wd), `\system32`) || !strings.Contains(strings.ToLower(st.Path), `\system32`) {
+		t.Errorf("helper state %+v", st)
+	}
+	if err := h.Close(); err != nil {
+		t.Errorf("Close: %v", err)
 	}
 }

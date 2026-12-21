@@ -232,6 +232,22 @@ func (m *mprisBackend) apply(st *snapshot, ch change) error {
 	return nil
 }
 
+// fromHandler reports whether err is an error reply that only a
+// sys/dbus handler sends, never the bus daemon.
+func fromHandler(err error) bool {
+	var ce *dbus.CallError
+	if !errors.As(err, &ce) {
+		return false
+	}
+	switch ce.Name {
+	case dbus.ErrNameInvalidArgs, dbus.ErrNamePropertyReadOnly,
+		dbus.ErrNameUnknownInterface, dbus.ErrNameUnknownMethod,
+		dbus.ErrNameUnknownObject, dbus.ErrNameUnknownProperty:
+		return true
+	}
+	return false
+}
+
 // mprisPlayerIface is the MPRIS player interface that sys/mpris exports.
 const mprisPlayerIface = "org.mpris.MediaPlayer2.Player"
 
@@ -239,12 +255,12 @@ const mprisPlayerIface = "org.mpris.MediaPlayer2.Player"
 // shuffle or repeat request. sys/mpris stores the desktop's value only
 // after the callback returns, on the bus's handler goroutine, which
 // serves calls one at a time in order; a call to our own player is
-// answered after that, so once it is answered the value can be put
-// back. An error reply counts as an answer, except LimitsExceeded (the
-// bus's queue full, so the call was never served); that, a timeout or a
-// send error is tried again, with backoff, for up to a minute, so a
-// revert does not run before the store and get lost. After that the
-// value is put back anyway, and nothing is done once the bus closes.
+// answered after that, so once our handler answers the value can be put
+// back. A success or an error that only our handler sends counts; any
+// other error (the queue full, a refusal by the bus daemon, a timeout)
+// is tried again, with backoff, for up to a minute, so a revert does
+// not run before the store and get lost. After that the value is put
+// back anyway, and nothing is done once the bus closes.
 func revertAfterSet(bus *dbus.Client, s *Session, ch change) {
 	wait := 10 * time.Millisecond
 	end := time.Now().Add(time.Minute)
@@ -252,8 +268,7 @@ func revertAfterSet(bus *dbus.Client, s *Session, ch change) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_, err := bus.GetProperty(ctx, bus.Name(), mpris.ObjectPath, mprisPlayerIface, "PlaybackStatus")
 		cancel()
-		var ce *dbus.CallError
-		if err == nil || errors.As(err, &ce) && ce.Name != dbus.ErrNameLimitsExceeded || time.Now().After(end) {
+		if err == nil || fromHandler(err) || time.Now().After(end) {
 			s.reapply(ch)
 			return
 		}

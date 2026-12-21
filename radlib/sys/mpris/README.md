@@ -8,6 +8,8 @@ import "git.radon.win/radon/radgo/radlib/sys/mpris"
 
 Package mpris makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command\-line tools such as playerctl. It implements the player side of MPRIS 2.2, the Media Player Remote Interfacing Specification (https://specifications.freedesktop.org/mpris-spec/2.2/), on the D\-Bus session bus with sys/dbus.
 
+For one API that also covers Windows and macOS, use sys/nowplaying, which is built on this package on Linux.
+
 A Player claims the bus name org.mpris.MediaPlayer2.\<name\> and exports the org.mpris.MediaPlayer2 and org.mpris.MediaPlayer2.Player interfaces. The program reports what it is playing with the setters; the desktop's requests arrive through the On… callbacks in Options:
 
 ```

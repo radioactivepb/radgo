@@ -142,6 +142,12 @@ func (s *Server) serve(ctx context.Context, r io.Reader, w io.Writer, caller Cal
 	if life <= 0 {
 		life = DefaultMaxLifetime
 	}
+	// Error texts are capped at 1 KiB, less when frames are small, so a
+	// result frame with one always fits.
+	errCap := min(maxText, max-128)
+	if errCap < 16 {
+		return errors.New("elevate: Server.MaxMessage is too small")
+	}
 	start := time.Now()
 	ss := &session{w: w, max: max}
 	if err := ss.send(&frame{Kind: kindHello, Version: protocolVersion, PID: os.Getpid()}); err != nil {
@@ -235,14 +241,14 @@ func (s *Server) serve(ctx context.Context, r io.Reader, w io.Writer, caller Cal
 			req.finish()
 			res := &frame{Kind: kindResult, ID: req.id}
 			if o.err != nil {
-				res.Error = sanitize(o.err.Error(), maxText)
+				res.Error = sanitize(o.err.Error(), errCap)
 				if res.Error == "" {
 					res.Error = "error"
 				}
 			} else if o.value != nil {
 				b, err := json.Marshal(o.value)
 				if err != nil {
-					res.Error = sanitize("elevate: encoding the result: "+err.Error(), maxText)
+					res.Error = sanitize("elevate: encoding the result: "+err.Error(), errCap)
 				} else {
 					res.Value = b
 				}

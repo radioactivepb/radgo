@@ -35,8 +35,9 @@ const protocolVersion = 1
 const helloTimeout = 30 * time.Second
 
 // graceTimeout is how long a helper whose caller went away lets its
-// running handler finish before it exits, and how long Close waits.
-const graceTimeout = 5 * time.Second
+// running handler finish before it exits, and how long Close waits. A
+// variable for tests.
+var graceTimeout = 5 * time.Second
 
 // IsHelper reports whether args (os.Args) start a helper: args[1] is
 // HelperArg. Call it first in main; see the package doc.

@@ -24,3 +24,14 @@ func ExamplePicker_ShowFor() {
 	fmt.Println(picker.Recent(), picker.Tone())
 	// Output: [😀] medium skin tone
 }
+
+// A text field that completes ":shortcodes" to emoji.
+func ExampleSuggest() {
+	field := widget.NewTextField("")
+	field.Suggest = emojipicker.Suggest(nil)
+
+	for _, s := range field.Suggest("Nice :thumbsu", len("Nice :thumbsu")) {
+		fmt.Printf("%s (%s) replaces bytes %d to %d\n", s.Insert, s.Detail, s.Start, s.End)
+	}
+	// Output: 👍 (thumbs up) replaces bytes 5 to 13
+}

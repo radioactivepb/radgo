@@ -8,6 +8,11 @@ type Strings struct {
 	NoResults   string // shown when a search finds nothing: "No emoji found"
 	SkinTone    string // the tone button's name: "Skin tone"
 	DefaultTone string // the tone swatch with no skin tone: "Default"
+	Grid        string // the emoji grid's name for screen readers: "Emoji"
+	Variants    string // the skin tone variants popover's name: "Skin tone variants"
+	// Results is announced to screen readers after a search, with %d
+	// for the number of emoji found: "%d emoji".
+	Results string
 
 	// Group labels, by emoji-test.txt group.
 	Smileys    string // Smileys & Emotion: "Smileys & emotion"
@@ -27,6 +32,9 @@ var english = Strings{
 	NoResults:   "No emoji found",
 	SkinTone:    "Skin tone",
 	DefaultTone: "Default",
+	Grid:        "Emoji",
+	Variants:    "Skin tone variants",
+	Results:     "%d emoji",
 	Smileys:     "Smileys & emotion",
 	People:      "People & body",
 	Animals:     "Animals & nature",
@@ -46,7 +54,9 @@ func (s Strings) filled() Strings {
 	}{
 		{&s.Search, english.Search}, {&s.Recent, english.Recent},
 		{&s.NoResults, english.NoResults}, {&s.SkinTone, english.SkinTone},
-		{&s.DefaultTone, english.DefaultTone}, {&s.Smileys, english.Smileys},
+		{&s.DefaultTone, english.DefaultTone}, {&s.Grid, english.Grid},
+		{&s.Variants, english.Variants}, {&s.Results, english.Results},
+		{&s.Smileys, english.Smileys},
 		{&s.People, english.People}, {&s.Animals, english.Animals},
 		{&s.Food, english.Food}, {&s.Travel, english.Travel},
 		{&s.Activities, english.Activities}, {&s.Objects, english.Objects},

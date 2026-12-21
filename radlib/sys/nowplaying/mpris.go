@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
@@ -41,7 +42,9 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 	if name == "" {
 		name = programName()
 	}
-	mo := &mpris.Options{Identity: o.Identity, DesktopEntry: o.DesktopEntry}
+	// D-Bus strings must be valid UTF-8 without NUL; the bus daemon
+	// drops a client that sends anything else.
+	mo := &mpris.Options{Identity: cleanText(o.Identity), DesktopEntry: cleanText(o.DesktopEntry)}
 	if mo.Identity == "" {
 		mo.Identity = name
 	}
@@ -83,19 +86,34 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	mo.Bus = bus
+	// sys/mpris takes the new value after OnShuffle or OnLoop returns; a
+	// dropped request puts the Session's back once it has. At most one
+	// revert per part is pending: it shows the Session's value as it is
+	// when it runs, so a flood of Set calls starts no more.
+	var reverting atomic.Uint32
+	revert := func(ch change) {
+		for {
+			r := reverting.Load()
+			if r&uint32(ch) != 0 {
+				return
+			}
+			if reverting.CompareAndSwap(r, r|uint32(ch)) {
+				break
+			}
+		}
+		go revertAfterSet(bus, s, ch, func() { reverting.And(^uint32(ch)) })
+	}
 	if o.OnShuffle != nil {
-		// sys/mpris takes the new value after this returns; a dropped
-		// request puts the Session's back once it has.
 		mo.OnShuffle = func(on bool) {
 			if !s.command(command{kind: cmdShuffle, on: on}) {
-				go revertAfterSet(bus, s, chShuffle)
+				revert(chShuffle)
 			}
 		}
 	}
 	if o.OnLoop != nil {
 		mo.OnLoop = func(l mpris.Loop) {
 			if !s.command(command{kind: cmdLoop, loop: fromMPRISLoop(l)}) {
-				go revertAfterSet(bus, s, chLoop)
+				revert(chLoop)
 			}
 		}
 	}
@@ -263,7 +281,9 @@ const mprisPlayerIface = "org.mpris.MediaPlayer2.Player"
 // is tried again, with backoff, for up to a minute, so a revert does
 // not run before the store and get lost. After that the value is put
 // back anyway, and nothing is done once the bus closes.
-func revertAfterSet(bus *dbus.Client, s *Session, ch change) {
+// done runs just before the revert (or when the bus closes), so a
+// request dropped after that point starts a revert of its own.
+func revertAfterSet(bus *dbus.Client, s *Session, ch change, done func()) {
 	wait := 10 * time.Millisecond
 	end := time.Now().Add(time.Minute)
 	for {
@@ -271,11 +291,13 @@ func revertAfterSet(bus *dbus.Client, s *Session, ch change) {
 		_, err := bus.GetProperty(ctx, bus.Name(), mpris.ObjectPath, mprisPlayerIface, "PlaybackStatus")
 		cancel()
 		if err == nil || fromHandler(err) || time.Now().After(end) {
+			done()
 			s.reapply(ch)
 			return
 		}
 		select {
 		case <-bus.Done():
+			done()
 			return
 		case <-time.After(wait):
 		}

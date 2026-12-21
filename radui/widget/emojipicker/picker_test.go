@@ -551,13 +551,18 @@ func TestScrollPlaceKeptAcrossSearchAndClose(t *testing.T) {
 	h.Frame()
 	p.jump(2)
 	h.Frame()
+	want := p.secs[2].title
 	h.Find(a11y.RoleTextField, "Search emoji").Focus()
 	h.Type("cat")
-	h.Press(window.KeyEnter, 0) // picks and closes
+	h.Press(window.KeyEnter, 0) // picks and closes: a recent section comes
 	p.ShowFor(area)
 	h.Frame()
-	if got := p.grid.TopSection(); got != 2 && !(p.secs[0].recent && got == 3) {
-		t.Fatalf("top section %d after reopening, want the one before the search", got)
+	if !p.secs[0].recent {
+		t.Fatal("no recent section")
+	}
+	top := p.grid.TopSection()
+	if top < 0 || p.secs[top].title != want || p.secs[p.active].title != want {
+		t.Fatalf("top %d, active %d after reopening, want %q", top, p.active, want)
 	}
 }
 
@@ -588,5 +593,33 @@ func TestRichEditorFromButton(t *testing.T) {
 	}
 	if f == nil {
 		t.Fatalf("focus on %q, not in the editor", focusedName(h))
+	}
+}
+
+// wrapper is a widget made of parts that takes no inserts itself.
+type wrapper struct {
+	widget.Base
+	field *widget.TextField
+}
+
+func (w *wrapper) Measure(c widget.Constraints) widget.Size {
+	return widget.MeasureChild(w.field, c)
+}
+
+func (w *wrapper) Arrange() { w.field.WidgetBase().SetRect(w.Bounds()) }
+
+// The pick goes to the part with the caret when the target is not a
+// TextInserter.
+func TestCompositeTarget(t *testing.T) {
+	w := &wrapper{field: widget.NewTextField("")}
+	w.SetChildren(w.field)
+	h := widgettest.New(t, widget.NewStack(w), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	p.ShowFor(w)
+	h.Frame()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if w.field.Text() == "" {
+		t.Fatal("nothing inserted into the inner field")
 	}
 }

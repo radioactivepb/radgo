@@ -75,6 +75,10 @@ func windowTools(owner Host, o window.Options) (Host, error) {
 type toolRoot struct {
 	owner  *Root
 	locale *locale.Tag
+	// held is set while the window waits for a modal dialog
+	// (toolBlocked), and focus is the widget that had the focus then.
+	held  bool
+	focus Widget
 }
 
 // OpenToolWindow shows content in a tool window owned by r's window
@@ -84,8 +88,9 @@ type toolRoot struct {
 // Access as a window of its own, and is in no App's Roots. Key presses
 // its widgets leave unused go on to r's menu shortcuts and Actions, so
 // the app's shortcuts work while the tool window has the focus. While r
-// shows a modal dialog, the tool window takes no key presses, clicks or
-// close button, as r's own window does not. Work
+// shows a modal dialog the tool window takes no input, as r's own window
+// does not: input under way ends (a held press is cancelled, the focus
+// leaves and comes back after). Work
 // started with its Go runs on r, as for a dialog window.
 //
 // Close it with Window().Close(); it also closes with r's window. Once
@@ -228,6 +233,7 @@ func (r *Root) stepToolRoots() error {
 			continue
 		}
 		c.syncToolRoot()
+		c.syncToolHeld()
 		if err := c.Step(nil); err != nil {
 			return err
 		}
@@ -318,8 +324,9 @@ func (c *Root) ownerKey(e *KeyEvent) bool {
 
 // toolBlocked reports whether a tool window waits for a modal dialog:
 // its owner shows one (in a window of its own or in the window), or the
-// owner is a tool window that waits, or a dialog window with another
-// dialog window over it. Its input then waits, as the owner's does.
+// owner is a tool window or a dialog window that waits in turn (a
+// dialog window waits while another dialog window is over it). Its
+// input then waits, as the owner's does.
 func (c *Root) toolBlocked() bool {
 	for r := c; ; {
 		switch {
@@ -330,47 +337,83 @@ func (c *Root) toolBlocked() bool {
 			r = r.tool.owner
 		case r.dlg != nil && r.dlg.owner != nil:
 			ds := r.dlg.owner.dialogRoots
-			return len(ds) > 0 && ds[len(ds)-1] != r
+			if len(ds) > 0 && ds[len(ds)-1] != r {
+				return true
+			}
+			r = r.dlg.owner
 		default:
 			return false
 		}
 	}
 }
 
-// cancelHeld ends a press the tool window's widgets hold when it starts
-// to wait (toolBlocked): the widget gets PointerCancel, so a drag or a
-// held button does not go on behind the modal dialog.
-func (c *Root) cancelHeld() {
+// syncToolHeld starts or ends a tool window's wait for a modal dialog
+// (toolBlocked) and reports whether it waits. When the wait starts, the
+// input under way ends (letGo); when it ends, the focus comes back.
+func (c *Root) syncToolHeld() bool {
+	t := c.tool
+	b := c.toolBlocked()
+	switch {
+	case b && !t.held:
+		t.held = true
+		c.letGo()
+	case !b && t.held:
+		t.held = false
+		if f := t.focus; f != nil && c.focus == nil && f.WidgetBase().root == c {
+			c.SetFocus(f)
+		}
+		t.focus = nil
+	}
+	return b
+}
+
+// letGo ends the input under way in a tool window that starts to wait,
+// so nothing goes on behind the modal dialog: fingers down are
+// cancelled, a glide or long press stops, a drag inside the window ends
+// with nothing dropped, a held press gets PointerCancel, menus close,
+// and the focus leaves (a key held on a button does not click it; a
+// composition is committed).
+func (c *Root) letGo() {
+	for _, p := range slices.Clone(c.touch.pts) {
+		w := p.win
+		if w == nil {
+			w = c.Window()
+		}
+		c.Handle(window.TouchEvent{Window: w, Kind: window.TouchCancel, ID: p.id, X: p.pos.X, Y: p.pos.Y})
+	}
+	c.stopGlide()
+	c.cancelHold()
+	c.cancelDrag()
 	if w := c.capture; w != nil {
-		c.capture, c.buttons = nil, 0
+		c.capture = nil
 		w.Event(&PointerEvent{Kind: PointerCancel})
 		w.WidgetBase().pressed = false
 		w.WidgetBase().Invalidate()
 	}
-	c.cancelHold()
+	c.buttons, c.mods = 0, 0
+	c.dismissOutside(nil)
+	if c.focus != nil {
+		c.tool.focus = c.focus
+		c.SetFocus(nil)
+	}
 }
 
 // blockedInput returns what a waiting tool window (toolBlocked) gets
-// for ev, and false to drop it. What starts input is dropped: presses
-// of buttons, keys, touches and the pen, text, scrolling and the close
-// button. A drop becomes a leave, so the drag's targets let it go. The
-// ends of presses, pointer moves, gestures and input-method events go
-// through, so nothing stays held.
+// for ev, and false to drop it. Its input under way ended when the wait
+// began (letGo), so all user input is dropped: pointer, buttons, keys,
+// text, input methods, scrolling, touch, pen, gestures and the close
+// button. A drag over it is told it left, so the desktop sees no
+// target there. The pointer leaving still comes, to end hover.
 func blockedInput(ev window.Event) (window.Event, bool) {
 	switch e := ev.(type) {
-	case window.ButtonEvent:
-		return ev, !e.Pressed
-	case window.KeyEvent:
-		return ev, !e.Pressed
-	case window.TouchEvent:
-		return ev, e.Kind != window.TouchDown
-	case window.PenEvent:
-		return ev, e.Kind != window.PenDown
+	case window.PointerEvent:
+		return ev, e.Kind == window.PointerLeave
 	case window.DropEvent:
-		if e.Kind == window.DropDrop {
+		if e.Kind != window.DropLeave {
 			return window.DropEvent{Window: e.Window, Kind: window.DropLeave}, true
 		}
-	case window.TextEvent, window.ScrollEvent, window.CloseEvent:
+	case window.ButtonEvent, window.KeyEvent, window.TextEvent, window.IMEEvent, window.ScrollEvent,
+		window.TouchEvent, window.PenEvent, window.GestureEvent, window.CloseEvent:
 		return ev, false
 	}
 	return ev, true

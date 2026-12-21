@@ -58,16 +58,28 @@ func TestToolWindowBlockedByOwnerModal(t *testing.T) {
 	}
 	// A press held when the modal opens is cancelled: its release does
 	// not click.
+	c.SetFocus(b)
 	c.Step(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: p.X, Y: p.Y})
 	dlg := NewDialog("Sure?", NewLabel("x"))
 	r.ShowDialog(dlg)
 	c.Step(window.ButtonEvent{Button: window.ButtonLeft, X: p.X, Y: p.Y})
 	click()
+	c.Step(window.KeyEvent{Key: window.KeySpace, Pressed: true})
+	c.Step(window.KeyEvent{Key: window.KeySpace})
 	c.Step(window.CloseEvent{})
 	if clicks != 1 || asked != 0 {
 		t.Errorf("behind a modal: clicks %d, close asked %d; want 1, 0", clicks, asked)
 	}
+	if c.Focus() != nil {
+		t.Error("the tool window kept the focus behind the modal")
+	}
 	dlg.Close()
+	if err := r.Step(nil); err != nil { // steps the tool window too
+		t.Fatal(err)
+	}
+	if c.Focus() != b {
+		t.Errorf("focus after the modal: %v, want the button", c.Focus())
+	}
 	click()
 	if clicks != 2 {
 		t.Errorf("after the modal closed: clicks %d, want 2", clicks)

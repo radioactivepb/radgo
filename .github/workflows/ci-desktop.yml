@@ -243,6 +243,8 @@ jobs:
           # radlib/sys/screenshot's live tests (radgo #23); they skip
           # without an interactive desktop.
           RADLIB_SCREENSHOT_LIVE: "1"
+          # sys/nowplaying opens a real media session and reads it back.
+          RADLIB_NOWPLAYING_LIVE: "1"
         run: |
           set -o pipefail
           args=(-json -timeout 20m)

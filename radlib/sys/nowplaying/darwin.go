@@ -102,7 +102,10 @@ type macTarget struct {
 // process: MediaPlayer may hold a block (an artwork's request handler, a
 // command handler that is running) after the Session is gone, and a
 // freed ffi slot would reach another callback once reused. They act on
-// the open Session's backend, curMac.
+// the open Session's backend, curMac. MPRemoteCommandCenter is one per
+// process, so a command that arrives just after one Session closed and
+// the next opened goes to the new one, as the user's press was for the
+// program.
 var (
 	curMac      atomic.Pointer[macBackend]
 	macOnce     sync.Once
@@ -354,8 +357,10 @@ func (b *macBackend) setArtwork(st *snapshot) {
 		art = cls.Send("alloc").Send("initWithBoundsSize:requestHandler:", img.SendSize("size"), macArtBlock.id())
 	}
 	if art == 0 {
+		// An older artwork may have loaded img meanwhile: keep it as
+		// any replaced image is kept.
 		curImage.Store(prev)
-		img.Release()
+		keepImage(img)
 		return
 	}
 	keepImage(img)

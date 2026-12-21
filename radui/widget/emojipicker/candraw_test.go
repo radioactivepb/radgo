@@ -33,6 +33,19 @@ func TestCanDrawTestFont(t *testing.T) {
 	if color == 0 || plain == 0 {
 		t.Fatalf("test font has %d colour and %d plain letters; want both", color, plain)
 	}
+	// A sequence that shapes to the glyph of its first code point (the
+	// tags are dropped as default-ignorable) is not drawn.
+	for r := 'A'; r <= 'Z'; r++ {
+		if id := font.Sfnt().GlyphIndex(r); id != 0 && font.IsColorGlyph(id) {
+			if CanDraw(f, string(r)+"\U000E0067\U000E007F") {
+				t.Errorf("%q with tags drew as one glyph", r)
+			}
+			if !CanDraw(f, string(r)+"\uFE0F") {
+				t.Errorf("%q with VS16 not drawn", r)
+			}
+			break
+		}
+	}
 	if CanDraw(f, "AA") {
 		t.Error("two glyphs drawn as one")
 	}
@@ -66,6 +79,12 @@ func TestCanDrawSystemFonts(t *testing.T) {
 	}
 	if CanDraw(f, "\U0001F600\u200D\U0001F431") { // a made-up ZWJ pair
 		t.Error("a made-up ZWJ sequence drew as one glyph")
+	}
+	if CanDraw(f, "\U0001F600\U000E0067\U000E007F") { // a made-up tag sequence
+		t.Error("a made-up tag sequence drew as one glyph")
+	}
+	if !CanDraw(f, "\u263A\uFE0F") || !CanDraw(f, "#\uFE0F\u20E3") || !CanDraw(f, "\U0001F1FA\U0001F1F8") {
+		t.Error("smiling face, keycap or flag not drawn")
 	}
 	start := time.Now()
 	total, drawn := 0, 0

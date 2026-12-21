@@ -25,7 +25,7 @@ var pkexecPaths = []string{"/usr/bin/pkexec", "/bin/pkexec"}
 var startHooks = struct {
 	check   func(p string, setuidOK bool) error
 	sandbox func() bool
-	execed  func(pid int) bool
+	execed  func(pid int) (root, known bool)
 }{
 	check:   func(p string, setuidOK bool) error { return checkUnix(osUnixFS{}, p, setuidOK) },
 	sandbox: inSandbox,
@@ -157,14 +157,21 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	}()
 	// The prompt runs inside pkexec, so there is no timer while it is
 	// open. Once pkexec has exec'd the helper (its real uid is root),
-	// the helper has helloTimeout to answer (SR0 I6).
-	execed := make(chan struct{})
+	// the helper has helloTimeout to answer (SR0 I6). Where /proc hides
+	// other users' processes (hidepid), that cannot be seen: then the
+	// prompt and the helper together get unseenTimeout.
+	execed := make(chan time.Duration, 1)
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
 	go func() {
 		for {
-			if startHooks.execed(cmd.Process.Pid) {
-				close(execed)
+			root, known := startHooks.execed(cmd.Process.Pid)
+			if root || !known {
+				d := helloTimeout
+				if !known {
+					d = unseenTimeout
+				}
+				execed <- d
 				return
 			}
 			select {
@@ -181,22 +188,23 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 		select {
 		case r := <-got:
 			if r.err != nil {
+				// Usually pkexec has exited (canceled, denied); a helper
+				// that sent a bad first frame gets EOF from fail.
+				inW.Close()
 				select {
 				case <-exited:
 					return fail(pkexecError(waitErr, stderr.String(), r.err))
-				case <-time.After(graceTimeout):
+				case <-time.After(time.Second):
 					return fail(r.err)
 				}
 			}
 			// pkexec execs the helper in place: same process, and root.
 			if r.h.pid != cmd.Process.Pid || r.h.euid != 0 {
-				r.h.Close()
-				return nil, fmt.Errorf("%w: hello from pid %d euid %d, started pid %d", errProtocol, r.h.pid, r.h.euid, cmd.Process.Pid)
+				return fail(fmt.Errorf("%w: hello from pid %d euid %d, started pid %d", errProtocol, r.h.pid, r.h.euid, cmd.Process.Pid))
 			}
 			return r.h, nil
-		case <-execed:
-			execed = nil
-			helloT = time.After(helloTimeout)
+		case d := <-execed:
+			helloT = time.After(d)
 		case <-helloT:
 			return fail(errors.New("elevate: the helper did not answer in time"))
 		case <-ctx.Done():
@@ -208,18 +216,19 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 
 // execedAsRoot reports whether process pid has root as its real user
 // ID: pkexec switches to it just before it execs the helper, after the
-// prompt.
-func execedAsRoot(pid int) bool {
+// prompt. known is false when /proc does not show the process (hidepid,
+// or it has exited).
+func execedAsRoot(pid int) (root, known bool) {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
 	if err != nil {
-		return false
+		return false, false
 	}
 	for _, l := range strings.Split(string(b), "\n") {
 		if f := strings.Fields(l); len(f) >= 2 && f[0] == "Uid:" {
-			return f[1] == "0"
+			return f[1] == "0", true
 		}
 	}
-	return false
+	return false, false
 }
 
 // pkexecError maps pkexec's exit before the helper's hello (design

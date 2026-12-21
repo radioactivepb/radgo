@@ -34,6 +34,10 @@ const protocolVersion = 1
 // helper's first frame once no prompt can still be open.
 var helloTimeout = 30 * time.Second
 
+// unseenTimeout bounds the prompt and the helper's first frame together
+// on Linux when /proc does not show whether pkexec has exec'd the helper.
+var unseenTimeout = 10 * time.Minute
+
 // graceTimeout is how long a helper whose caller went away lets its
 // running handler finish before it exits, and how long Close waits. A
 // variable for tests.

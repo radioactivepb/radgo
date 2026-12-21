@@ -30,10 +30,11 @@ var openTool = func(r *widget.Root, content widget.Widget, o *widget.ToolWindowO
 
 // floatView is a floating window as shown.
 type floatView struct {
-	f    *floatWin
-	g    *groupView
-	box  *floatBox
-	root *widget.Root // the tool window's Root; nil while not open
+	f     *floatWin
+	g     *groupView
+	box   *floatBox
+	root  *widget.Root // the tool window's Root; nil while not open
+	owner *widget.Root // the Root that opened it
 }
 
 // win returns fv's window, or nil (not open, or a test's host).
@@ -144,7 +145,7 @@ func (d *Dock) openFloats() {
 		root, err := openTool(r, fv.box, d.toolOptions(fv))
 		switch {
 		case err == nil:
-			fv.root = root
+			fv.root, fv.owner = root, r
 			fv.setTitle(d)
 		case errors.Is(err, window.ErrBadOwner):
 			d.pending = true
@@ -222,6 +223,44 @@ func (d *Dock) dockNoFloat() {
 			}
 		}
 	}
+}
+
+// Attached opens the floating windows on the Dock's new Root, closing
+// those still open on another one (widget.Attacher).
+func (d *Dock) Attached() {
+	r := d.Root()
+	d.home = r
+	for _, fv := range d.floats {
+		if fv.root != nil && fv.owner != r {
+			fv.close()
+		}
+	}
+	if len(d.floats) > 0 {
+		d.pending = true
+		d.retryFloats(0)
+	}
+}
+
+// Detached closes the floating windows once the Dock has left its Root
+// for good: not when it only moved within the tree and is back by the
+// next frame (widget.Detacher). Layout still has them; they open again
+// when the Dock is shown again.
+func (d *Dock) Detached() {
+	old := d.home
+	if old == nil {
+		return
+	}
+	old.Post(func() {
+		if d.Root() == old {
+			return
+		}
+		for _, fv := range d.floats {
+			if fv.root != nil && fv.owner == old {
+				fv.close()
+				d.pending = true
+			}
+		}
+	})
 }
 
 // toolOptions returns the options of fv's window: its saved size, and

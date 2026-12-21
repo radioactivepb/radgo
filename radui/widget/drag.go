@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
+	"time"
 )
 
 // Drag is a drag and drop of items between widgets: rows of a List,
@@ -84,6 +85,12 @@ type Drag struct {
 	endX, endY int
 	endOK      bool
 	endOwn     bool // the end point is on a window of this process
+	// overOwn is set while the drag, handed to the desktop, is over a
+	// window of this process, and leftAt is when it last left one: where
+	// the desktop gives no end point (Wayland), they tell a drop on one
+	// of our windows that nothing took from one outside them.
+	overOwn bool
+	leftAt  time.Time
 }
 
 // DroppedOutside reports, from OnEnd, that the user let go of the drag
@@ -94,7 +101,10 @@ type Drag struct {
 // cancel (window.DragEndUnknown, as on Wayland when the compositor does
 // not report the drop). Whether the end point is on one of the
 // process's windows is estimated from each window's position and size,
-// so a drop just outside a window's edge may count as on it.
+// so a drop just outside a window's edge may count as on it. Where the
+// platform gives no end point (Wayland), a drop counts as on one of
+// them when the drag was over one at the end, or left one within a
+// moment of it.
 //
 // Experimental: new in 0.3.
 func (d *Drag) DroppedOutside() bool {
@@ -289,6 +299,7 @@ func (r *Root) BeginDrag(d *Drag) bool {
 	dragSession.Unlock()
 	d.root, d.out, d.dropped, d.done = r, false, false, window.DragNone
 	d.endKind, d.endX, d.endY, d.endOK, d.endOwn = window.DragEndUnknown, 0, 0, false, false
+	d.overOwn, d.leftAt = false, time.Time{}
 	if d.Label != "" || d.Icon != nil || d.Count > 1 {
 		face := r.theme.Body()
 		d.img = face.Layout(d.Label, text.Options{MaxWidth: 240, Truncate: true})
@@ -469,6 +480,12 @@ func (r *Root) endDragClosed() {
 	d.finish(act)
 }
 
+// leaveSlack is how soon after the drag left one of this process's
+// windows an end without an end point still counts as on that window:
+// at a drop that nothing takes, the desktop sends the leave and the end
+// together.
+const leaveSlack = 150 * time.Millisecond
+
 // dragEnded handles the desktop's end of a drag this Root handed out,
 // reporting whether the event was for it.
 func (r *Root) dragEnded(e window.DragEndEvent) bool {
@@ -487,7 +504,14 @@ func (r *Root) dragEnded(e window.DragEndEvent) bool {
 	// A drop that no target took may still have landed on one of this
 	// process's windows (Windows reports a drop there that nothing
 	// accepted as dropped).
-	d.endOwn = e.ScreenKnown && r.ownWindowAt(e.ScreenX, e.ScreenY)
+	// Without an end point (Wayland), a drop is on one of our windows
+	// when the drag was over one at the end: the desktop tells that
+	// window the drag left just before it ends the drag.
+	if e.ScreenKnown {
+		d.endOwn = r.ownWindowAt(e.ScreenX, e.ScreenY)
+	} else {
+		d.endOwn = d.overOwn || !d.leftAt.IsZero() && r.now().Sub(d.leftAt) < leaveSlack
+	}
 	r.endDrag()
 	d.finish(act)
 	return true

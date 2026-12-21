@@ -576,6 +576,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*Dialog) Overflows() bool](<#Dialog.Overflows>)
   - [func (d \*Dialog) Paint(p \*Painter)](<#Dialog.Paint>)
   - [func (d \*Dialog) Window() \*window.Window](<#Dialog.Window>)
+- [type Detacher](<#Detacher>)
 - [type DiffAction](<#DiffAction>)
 - [type DiffLine](<#DiffLine>)
 - [type DiffView](<#DiffView>)
@@ -7958,6 +7959,19 @@ func (d *Dialog) Window() *window.Window
 ```
 
 Window returns the dialog's own window while it shows in one (ShowDialogWindow), else nil.
+
+<a name="Detacher"></a>
+## type Detacher
+
+Detacher is implemented by widgets that act when they leave a Root's tree: close windows they opened for it, stop work. Detached runs after the widget's descendants are detached; Root is nil in it. A widget moved within its tree leaves it and joins it again, so Detached is followed by Attacher's Attached.
+
+Experimental: new in 0.3.
+
+```go
+type Detacher interface {
+    Detached()
+}
+```
 
 <a name="DiffAction"></a>
 ## type DiffAction
@@ -16019,7 +16033,7 @@ Mods returns the modifier keys held at the last input event.
 func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, error)
 ```
 
-OpenToolWindow shows content in a tool window owned by r's window \(window.Options Owner and ToolWindow\) and returns the window's Root. That Root is driven by r's Step, as a dialog window's is: it takes r's theme, Strings, locale, UI scale and direction each frame, joins r's Access as a window of its own, and is in no App's Roots. Key presses its widgets leave unused go on to r's menu shortcuts and Actions, so the app's shortcuts work while the tool window has the focus. Work started with its Go runs on r, as for a dialog window.
+OpenToolWindow shows content in a tool window owned by r's window \(window.Options Owner and ToolWindow\) and returns the window's Root. That Root is driven by r's Step, as a dialog window's is: it takes r's theme, Strings, locale, UI scale and direction each frame, joins r's Access as a window of its own, and is in no App's Roots. Key presses its widgets leave unused go on to r's menu shortcuts and Actions, so the app's shortcuts work while the tool window has the focus. While r shows a modal dialog, the tool window takes no key presses, clicks or close button, as r's own window does not. Work started with its Go runs on r, as for a dialog window.
 
 Close it with Window\(\).Close\(\); it also closes with r's window. Once closed, its content is taken out of it \(SetContent\(nil\)\), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error \(such as window.ErrBadOwner for a hidden window\) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree \(a Root, or another widget's children\): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
 

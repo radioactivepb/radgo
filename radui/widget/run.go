@@ -239,6 +239,9 @@ func (r *Root) Step(ev window.Event) error {
 		}
 		return r.stepToolRoots()
 	}
+	if r.tool != nil && r.toolBlocked() && blockedInput(ev) {
+		return nil
+	}
 	switch e := ev.(type) {
 	case retiredWake:
 		// Run handles these itself; a loop of the app's own hands them

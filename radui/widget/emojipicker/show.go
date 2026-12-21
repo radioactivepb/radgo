@@ -157,17 +157,22 @@ func (p *Picker) closed() {
 }
 
 // insert puts s into target. A target that takes no inserts itself (a
-// widget made of parts) gets it through editor, its part with the
-// focus, and if that does not take it either, as typed text.
+// widget made of parts) gets it through editor, its part that edits
+// text. With no such part, s goes to target as typed text, and only if
+// target does not take it to editor, the part that had the focus, as
+// the user's typing would.
 func insert(target, editor widget.Widget, s string) {
 	if _, ok := target.(widget.TextInserter); ok || editor == nil || editor == target {
 		widget.InsertText(target, s)
 		return
 	}
-	if editor.WidgetBase().Root() != nil && widget.InsertText(editor, s) {
+	attached := editor.WidgetBase().Root() != nil
+	if attached && editsText(editor) && widget.InsertText(editor, s) {
 		return
 	}
-	widget.InsertText(target, s)
+	if !widget.InsertText(target, s) && attached && !editsText(editor) {
+		widget.InsertText(editor, s)
+	}
 }
 
 // shiftHeld reports whether Shift is held now.

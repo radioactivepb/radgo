@@ -166,14 +166,18 @@ func insert(target, editor widget.Widget, s string) {
 		widget.InsertText(target, s)
 		return
 	}
-	attached := editor.WidgetBase().Root() != nil
-	if editsText(editor) {
-		if attached {
-			widget.InsertText(editor, s) // refused whole, or in whole
+	if editor.WidgetBase().Root() == nil {
+		// The part left while the picker was open: look again.
+		if editor = focusable(target); editor == nil || editor == target {
+			widget.InsertText(target, s)
+			return
 		}
+	}
+	if editsText(editor) {
+		widget.InsertText(editor, s) // refused whole, or in whole
 		return
 	}
-	if !widget.InsertText(target, s) && attached {
+	if !widget.InsertText(target, s) {
 		widget.InsertText(editor, s)
 	}
 }

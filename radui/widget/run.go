@@ -239,8 +239,7 @@ func (r *Root) Step(ev window.Event) error {
 		}
 		return r.stepToolRoots()
 	}
-	if r.tool != nil && r.toolBlocked() {
-		r.cancelHeld()
+	if r.tool != nil && r.syncToolHeld() {
 		var ok bool
 		if ev, ok = blockedInput(ev); !ok {
 			return nil

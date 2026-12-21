@@ -158,47 +158,55 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	if r, _, _ := procIsWindow.Call(id); r == 0 || !win32.IsWindowVisible(hwnd) || win32.IsIconic(hwnd) {
 		return nil, ErrNoWindow
 	}
-	capture := func() (*Shot, error) {
+	capture := func(allowPrint bool) (*Shot, error) {
 		var shot *Shot
 		err := onThread(func() error {
 			var err error
-			shot, err = printWindow(ctx, hwnd, o)
+			shot, err = printWindow(ctx, hwnd, o, allowPrint)
 			return err
 		})
 		return shot, err
 	}
+	var tid uint32
+	if procGetWindowThreadProcessId.Find() == nil {
+		r, _, _ := procGetWindowThreadProcessId.Call(id, 0)
+		tid = uint32(r)
+	}
 	// A window of the calling thread draws itself in a direct call, and
 	// this thread must stay free to answer it: capture here.
 	runtime.LockOSThread()
-	own := procGetWindowThreadProcessId.Find() == nil && func() bool {
-		r, _, _ := procGetWindowThreadProcessId.Call(id, 0)
-		return uint32(r) == win32.GetCurrentThreadId()
-	}()
-	if own {
+	if tid != 0 && tid == win32.GetCurrentThreadId() {
 		defer runtime.UnlockOSThread()
-		return capture()
+		return capture(true)
 	}
 	runtime.UnlockOSThread()
 
 	// PrintWindow waits on another thread, which may stop answering at
 	// any time: run it on a goroutine of its own, so the caller can
 	// leave when ctx ends. An abandoned capture finishes (and frees what
-	// it made) whenever that thread answers. One runs at a time, so
-	// abandoned ones cannot pile up.
-	select {
-	case printSlot <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	// it made) whenever that thread answers. Until then a window of the
+	// same thread is copied from the screen, so abandoned captures
+	// cannot pile up and one hung program blocks no other capture.
+	printMu.Lock()
+	if printBusy[tid] {
+		printMu.Unlock()
+		return capture(false)
 	}
+	printBusy[tid] = true
+	printMu.Unlock()
 	type result struct {
 		shot *Shot
 		err  error
 	}
 	ch := make(chan result, 1)
 	go func() {
-		defer func() { <-printSlot }()
+		defer func() {
+			printMu.Lock()
+			delete(printBusy, tid)
+			printMu.Unlock()
+		}()
 		var r result
-		r.shot, r.err = capture()
+		r.shot, r.err = capture(true)
 		ch <- r
 	}()
 	select {
@@ -209,8 +217,11 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	}
 }
 
-// printSlot lets one capture of another thread's window run at a time.
-var printSlot = make(chan struct{}, 1)
+// printBusy holds the window threads a PrintWindow capture is waiting on.
+var (
+	printMu   sync.Mutex
+	printBusy = map[uint32]bool{}
+)
 
 // printWindow has the window draw itself, GPU content and covered parts
 // included, and crops the result to its frame without the shadow. A
@@ -218,7 +229,7 @@ var printSlot = make(chan struct{}, 1)
 // DPI than its monitor's (a DPI unaware program on a scaled monitor),
 // is copied from the screen instead: PrintWindow would wait on the
 // first and draw the second at the wrong size.
-func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error) {
+func printWindow(ctx context.Context, hwnd win32.HWND, o *Options, allowPrint bool) (*Shot, error) {
 	wr, err := win32.GetWindowRect(hwnd)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoWindow, err)
@@ -251,7 +262,7 @@ func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error
 	}
 	defer win32.ReleaseDC(0, sdc)
 	w, h := whole.Dx(), whole.Dy()
-	usePrint := responds(ctx, hwnd) && win32.GetDpiForWindow(hwnd) == monitorDPI(win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST))
+	usePrint := allowPrint && responds(ctx, hwnd) && win32.GetDpiForWindow(hwnd) == monitorDPI(win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST))
 	err = withDIB(sdc, w, h, func(mdc win32.HDC, pix []byte) error {
 		printed := false
 		if usePrint {

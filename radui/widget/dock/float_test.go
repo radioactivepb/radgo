@@ -2,6 +2,7 @@ package dock
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -359,7 +360,7 @@ func TestFloatsFollowTheDock(t *testing.T) {
 func TestFloatWindowCleaned(t *testing.T) {
 	m := mk(t, "H([a] C)")
 	l := Layout{Root: lay(t, "H([a] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}},
-		Window: widget.SavedWindow{Width: -5, Height: 10, Positioned: true, X: -1 << 62, Y: 0, Monitor: "x"}}}}
+		Window: widget.SavedWindow{Width: -5, Height: 10, Positioned: true, X: math.MinInt, Y: 0, Monitor: "x"}}}}
 	if err := m.apply(&l, (*Options)(nil).limits()); err != nil {
 		t.Fatal(err)
 	}

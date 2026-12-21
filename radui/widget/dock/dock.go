@@ -65,13 +65,19 @@ type Dock struct {
 	splits map[*node]*widget.Panes
 	ind    *indicator
 	focus  int // the group F6 moved to last
+
+	floats  map[*floatWin]*floatView      // the floating windows as shown
+	pending bool                          // a float waits for its window to open
+	posted  bool                          // openFloats is posted
+	lastWin map[string]widget.SavedWindow // a panel's last own floating window
 }
 
 // New returns a Dock of panels laid out as def; panels def does not
 // name start closed. It panics on programmer errors: a nil panel, an
 // empty, too long or repeated ID, or a def that SetLayout would refuse.
 func New(panels []*Panel, def Layout, opt *Options) *Dock {
-	d := &Dock{panels: map[string]*Panel{}, def: cloneLayout(def)}
+	d := &Dock{panels: map[string]*Panel{}, def: cloneLayout(def),
+		floats: map[*floatWin]*floatView{}, lastWin: map[string]widget.SavedWindow{}}
 	if opt != nil {
 		d.opt = *opt
 	}
@@ -91,7 +97,7 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 		ids = append(ids, p.ID)
 	}
 	d.m = newModel(ids, d.opt.Center != nil)
-	d.m.noFloat = true // floating windows: float.go
+	d.m.noFloat = d.opt.NoFloat
 	if err := d.m.apply(&def, d.lim); err != nil {
 		panic(fmt.Sprintf("dock: default layout: %v", err))
 	}
@@ -130,6 +136,9 @@ func cloneNode(n Node) Node {
 // areas.
 func (d *Dock) Layout() Layout {
 	d.syncSizes()
+	for _, fv := range d.floats {
+		fv.record()
+	}
 	return d.m.layout()
 }
 
@@ -213,6 +222,9 @@ func (d *Dock) SetTitle(id, title string) {
 			g.tabs.SetTitle(i, title)
 		}
 	}
+	for _, fv := range d.floats {
+		fv.setTitle(d)
+	}
 }
 
 // changed tells the app the user changed the layout.
@@ -271,7 +283,7 @@ func (d *Dock) rebuild() {
 			return
 		}
 		if headerOf != "" {
-			if g := d.groups[d.m.group(headerOf)]; g != nil {
+			if g := d.groups[d.m.group(headerOf)]; g != nil && g.Root() == r {
 				r.SetFocus(g.tabs)
 				return
 			}
@@ -289,6 +301,7 @@ func (d *Dock) rebuild() {
 	}
 	d.SetChildren(kids...)
 	d.Relayout()
+	d.syncFloats()
 }
 
 // paneMin is the smallest a docked area can be made, in logical pixels.
@@ -334,6 +347,15 @@ func (d *Dock) Arrange() {
 	b := d.Bounds()
 	for _, k := range d.Children() {
 		k.WidgetBase().SetRect(gfx.Rect{W: b.W, H: b.H})
+	}
+	if r := d.Root(); d.pending && !d.posted && r != nil {
+		d.posted = true
+		r.Post(func() {
+			d.posted = false
+			if d.pending {
+				d.openFloats()
+			}
+		})
 	}
 }
 

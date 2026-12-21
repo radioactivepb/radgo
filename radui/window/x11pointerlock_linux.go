@@ -2,7 +2,7 @@
 
 package window
 
-import "git.radon.win/radon/radgo/radui/internal/x11"
+import "git.radon.win/radon/radgo/internal/x11"
 
 // Pointer lock and custom cursors on X11 (#279).
 //

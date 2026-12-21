@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // dndApp runs an App's loop on its own goroutine, as an app does, while

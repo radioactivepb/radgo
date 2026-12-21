@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
-	"git.radon.win/radon/radgo/radui/internal/x11/x11test"
+	"git.radon.win/radon/radgo/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11/x11test"
 )
 
 // showHideX11Words returns the 32-bit words of a recorded request after

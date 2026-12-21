@@ -5,7 +5,7 @@ package window
 import (
 	"testing"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // The release of a press the title bar took (a move, a double click)

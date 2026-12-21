@@ -5,7 +5,7 @@ package window
 import (
 	"slices"
 
-	"git.radon.win/radon/radgo/radui/internal/x11"
+	"git.radon.win/radon/radgo/internal/x11"
 )
 
 // Owned and modal windows on X11 (owned.go has the shared part).

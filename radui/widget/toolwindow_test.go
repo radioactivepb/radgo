@@ -242,3 +242,31 @@ func TestToolWindowModalLayerBlocksOwnerKeys(t *testing.T) {
 		t.Error("the owner's action ran behind the tool window's modal dialog")
 	}
 }
+
+func TestToolWindowContentToUnattachedBox(t *testing.T) {
+	r, _ := newTestRoot(t, 400, 300, NewLabel("main"))
+	f, _ := toolFactory(nil)
+	r.newToolHost = f
+	panel := NewLabel("panel")
+	box := Column()
+	var c *Root
+	c, err := r.OpenToolWindow(panel, &ToolWindowOptions{OnClose: func() {
+		box.Add(panel) // a container not shown yet
+		c.closeHost()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.OnClose()
+	if err := r.Step(nil); err != nil {
+		t.Fatal(err)
+	}
+	if panel.Root() != nil || len(box.Children()) != 1 || box.Children()[0] != panel {
+		t.Errorf("panel's root %p, box children %v; want none, the panel", panel.Root(), box.Children())
+	}
+	// Shown with the box later, it lives in r.
+	r.SetContent(box)
+	if panel.Root() != r {
+		t.Error("the panel did not join r with its box")
+	}
+}

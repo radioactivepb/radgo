@@ -9062,7 +9062,7 @@ Experimental: new in 0.3.
 func (d *Drag) DroppedOutside() bool
 ```
 
-DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process \(taken by a target or not, where the platform tells the end point\), for a cancelled one, and where the platform cannot tell a drop from a cancel \(window.DragEndUnknown, as on Wayland when the compositor does not report the drop\).
+DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process \(taken by a target or not, where the platform tells the end point\), for a cancelled one, and where the platform cannot tell a drop from a cancel \(window.DragEndUnknown, as on Wayland when the compositor does not report the drop\). Whether the end point is on one of the process's windows is estimated from each window's position and size, so a drop just outside a window's edge may count as on it.
 
 Experimental: new in 0.3.
 

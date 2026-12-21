@@ -416,6 +416,7 @@ type Root struct {
 	localeSet bool
 	textTag   *locale.Tag // the environment's LC_MESSAGES locale; nil until asked
 	app       *App        // the App that serves the root, nil for NewRoot's
+	set       *rootSet    // the set of the loop that last served it (Run, RunWith, an App), or nil
 	retired   bool        // its App's loop has let go of it; guarded by postMu
 	strings   *Strings    // SetStrings as given; nil means none
 	strTab    *Strings    // Strings' result: strings over the locale's table; nil until asked

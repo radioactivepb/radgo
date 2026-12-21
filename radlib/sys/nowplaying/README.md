@@ -49,6 +49,8 @@ Other systems return ErrUnavailable from New.
 
 Metadata.ArtURL names a cover image by file:// or https:// URL. Metadata.Art holds the encoded image itself (PNG, JPEG, GIF, WebP or BMP), as media/tags reads it from a file; it wins over ArtURL. On Linux the Session writes Art to a file of its own, mode 0600, under \$XDG\_RUNTIME\_DIR (in a Flatpak, the folder of that directory that the host can see), or else the user cache folder; it removes the file when the track changes and on Close.
 
+On Windows and macOS the Session reads a file:// cover itself, at most DefaultMaxArtBytes, again for every track (a program may write each cover to the same file). Windows takes only paths with a drive letter, never a network (UNC) path, which would send the user's credentials to that server. Windows fetches an http(s) cover itself; on macOS the Session downloads it (at most DefaultMaxArtBytes, 15 seconds) and shows the track again when it arrives.
+
 ### Status
 
 Experimental. The Linux backend is tested against an MPRIS client on a private D\-Bus daemon, not yet against GNOME Shell or KDE Plasma themselves. The Windows and macOS backends have not run on a real machine.

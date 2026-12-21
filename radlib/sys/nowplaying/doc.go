@@ -72,6 +72,14 @@
 // host can see), or else the user cache folder; it removes the file when
 // the track changes and on Close.
 //
+// On Windows and macOS the Session reads a file:// cover itself, at most
+// DefaultMaxArtBytes, again for every track (a program may write each
+// cover to the same file). Windows takes only paths with a drive letter,
+// never a network (UNC) path, which would send the user's credentials
+// to that server. Windows fetches an http(s) cover itself; on macOS the
+// Session downloads it (at most DefaultMaxArtBytes, 15 seconds) and
+// shows the track again when it arrives.
+//
 // # Status
 //
 // Experimental. The Linux backend is tested against an MPRIS client on a

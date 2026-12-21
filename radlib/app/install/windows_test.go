@@ -388,3 +388,14 @@ func readShortcut(path string) (shortcut, error) {
 }
 
 var propVariantClear = win32.NewDLL("ole32.dll").Proc("PropVariantClear")
+
+// TestWindowsCustomDirCase: a standard folder spelled in other case is
+// still refused as Options.Dir.
+func TestWindowsCustomDirCase(t *testing.T) {
+	f := winSetup(t)
+	for _, dir := range []string{strings.ToLower(f.desktop), strings.ToUpper(filepath.Join(f.home, "Documents"))} {
+		if _, err := Install(context.Background(), &Options{App: testApp(), Dir: dir}); err == nil || !strings.Contains(err.Error(), "standard folder") {
+			t.Errorf("Install into %s: %v", dir, err)
+		}
+	}
+}

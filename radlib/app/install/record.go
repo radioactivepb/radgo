@@ -227,6 +227,12 @@ func (r *record) entry(path string) (entry, bool) {
 	return entry{}, false
 }
 
+// samePathName reports whether two clean paths name the same place,
+// ignoring case on Windows as its file systems do.
+func samePathName(a, b string) bool {
+	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
+}
+
 // within reports whether p lies strictly inside dir (both clean).
 func within(p, dir string) bool {
 	if dir == "" || p == dir {
@@ -277,7 +283,7 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 		return nil, fmt.Errorf("install: recorded folder %q is not the default %q", r.Dir, def)
 	}
 	for _, o := range others {
-		if o == r.Dir || within(o, r.Dir) || within(r.Dir, o) {
+		if samePathName(o, r.Dir) || within(o, r.Dir) || within(r.Dir, o) {
 			return nil, fmt.Errorf("install: folder %q overlaps %q", r.Dir, o)
 		}
 	}
@@ -306,7 +312,7 @@ func checkCustomDir(d *dirs.Dirs, dir string) error {
 		}
 	}
 	for _, s := range std {
-		if s != "" && (dir == s || within(s, dir)) {
+		if s != "" && (samePathName(dir, s) || within(s, dir)) {
 			return fmt.Errorf("install: folder %q is or contains the standard folder %q", dir, s)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
@@ -72,30 +73,84 @@ func planTypes(rec *assoc.Types, t assoc.Types) typesPlan {
 
 // unregisterOld is the first half of p: it runs before Install writes
 // the menu entry, which sys/assoc changes in place on Linux. The record
-// forgets the old set before anything changes, so an install that stops
-// part way registers again next time. Uninstall unregisters whatever the
-// record says.
+// forgets the old set once it is unregistered, so an install that stops
+// part way registers again next time, and one whose unregister failed
+// unregisters again. Uninstall unregisters whatever the record says.
 func unregisterOld(ctx context.Context, w *writer, p typesPlan, app assoc.App) error {
 	if !p.unregister {
 		return nil
 	}
-	w.rec.Types = nil
-	if err := w.save(); err != nil {
-		return err
+	if err := assocSys.unregister(ctx, app); err != nil {
+		return err // the record keeps the old set: the next Install tries again
 	}
-	return assocSys.unregister(ctx, app)
+	w.rec.Types = nil
+	return w.save()
 }
 
 // registerNew is the second half of p. The record names the new set only
-// once it is registered.
-func registerNew(ctx context.Context, w *writer, p typesPlan, app assoc.App, t assoc.Types) error {
-	if !p.register {
+// once it is registered. extra are types the program registered itself
+// at run time (MIME names, "x-scheme-handler/<scheme>" for a scheme)
+// that the unregister of a changed set removed: they are registered
+// again with the set but not recorded as Install's.
+func registerNew(ctx context.Context, w *writer, p typesPlan, app assoc.App, t assoc.Types, extra []string) error {
+	all := withExtra(t, extra)
+	if !p.register && emptyTypes(&all) {
 		return nil
 	}
-	if err := assocSys.register(ctx, app, t); err != nil {
+	if err := assocSys.register(ctx, app, all); err != nil {
 		return err
+	}
+	if !p.register {
+		return nil
 	}
 	n := normTypes(t)
 	w.rec.Types = &n
 	return w.save()
+}
+
+// mimeNames are the names a desktop file's MimeType lists for t.
+func mimeNames(t *assoc.Types) []string {
+	if t == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range t.Schemes {
+		out = append(out, "x-scheme-handler/"+strings.ToLower(s))
+	}
+	for _, f := range t.Files {
+		out = append(out, f.MIME)
+	}
+	return out
+}
+
+// runtimeTypes are the names in listed (a desktop file's MimeType) that
+// the recorded set old does not account for: the program registered
+// them itself.
+func runtimeTypes(listed []string, old *assoc.Types) []string {
+	known := mimeNames(old)
+	var out []string
+	for _, m := range listed {
+		if !slices.Contains(known, m) && !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// withExtra returns t plus the names in extra it does not already hold.
+func withExtra(t assoc.Types, extra []string) assoc.Types {
+	have := mimeNames(&t)
+	t = normTypes(t)
+	for _, m := range extra {
+		if slices.Contains(have, m) {
+			continue
+		}
+		if s, ok := strings.CutPrefix(m, "x-scheme-handler/"); ok {
+			t.Schemes = append(t.Schemes, s)
+		} else {
+			t.Files = append(t.Files, assoc.FileType{MIME: m})
+		}
+		have = append(have, m)
+	}
+	return t
 }

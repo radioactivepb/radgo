@@ -30,7 +30,10 @@
 // a PE header) on a fixed drive, named by its own final path (no short
 // names, links or junctions), whose file, folder and every folder above
 // it only SYSTEM, Administrators and TrustedInstaller can change or own,
-// such as Program Files. On Windows, Start holds the program and its
+// such as Program Files; an existing <name>.exe.manifest or .config
+// beside it must be admin-only too, and a <name>.exe.local is refused.
+// DLLs the program loads from its own folder must also be admin-only:
+// the rule checks the folder, not each file in it. On Windows, Start holds the program and its
 // folders open, sharing read only, from the check until the helper has
 // answered, so nothing on the path can be replaced in between. So a per-user install (app/install), a program in
 // Downloads or the temporary folder, an AppImage and an app the user

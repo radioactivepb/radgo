@@ -217,10 +217,13 @@ func TestCheckWindowsRefuses(t *testing.T) {
 		}, reason: "Users may write"},
 		"user DotLocal": {path: pad, change: func(f *fakeWin) {
 			f.objs[pad+".local"] = winObject{Owner: sidUser, Attrs: fileAttrDirectory}
-		}, reason: "owned by"},
-		"DotLocal add file": {path: pad, change: func(f *fakeWin) {
-			f.objs[pad+".local"] = winObject{Owner: sidAdmins, Attrs: fileAttrDirectory, DACL: []winACE{allow(sidUsers, fileWriteData)}}
-		}, reason: "write (add file)"},
+		}, reason: "DotLocal"},
+		"admin DotLocal": {path: pad, change: func(f *fakeWin) {
+			f.objs[pad+".local"] = winObject{Owner: sidTI, Attrs: fileAttrDirectory, DACL: []winACE{allow(sidUsers, maskRX)}}
+		}, reason: "DotLocal"},
+		"user config": {path: pad, change: func(f *fakeWin) {
+			f.objs[pad+".config"] = winObject{Owner: sidAdmins, DACL: []winACE{allow(sidAuth, fileWriteData)}}
+		}, reason: "Authenticated Users may write"},
 		"manifest link": {path: pad, change: func(f *fakeWin) {
 			f.objs[pad+".manifest"] = winObject{Owner: sidAdmins, Attrs: fileAttrReparse}
 		}, reason: "reparse"},

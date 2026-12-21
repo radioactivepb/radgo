@@ -161,9 +161,11 @@ func checkWindows(fsys winFS, p string) error {
 	if err := checkPE(r); err != nil {
 		return &PathError{p, err.Error()}
 	}
-	// An external manifest or a DotLocal folder beside the program
-	// changes what it loads: if one exists, only the trusted SIDs may
-	// change it (the folder rule already stops new ones).
+	// Files beside the program that change what it loads (an external
+	// manifest, a .NET config): if one exists, only the trusted SIDs may
+	// change it. A DotLocal folder redirects DLL loading to files the
+	// rule cannot vouch for one by one, so any is refused. (The folder
+	// rule already stops new ones.)
 	for _, sib := range winSiblings(p) {
 		o, err := fsys.object(sib)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -172,7 +174,10 @@ func checkWindows(fsys winFS, p string) error {
 		if err != nil {
 			return &PathError{sib, err.Error()}
 		}
-		if o.Attrs&fileAttrReparse != 0 {
+		switch {
+		case strings.HasSuffix(sib, ".local"):
+			return &PathError{sib, "a DotLocal folder or file redirects what the program loads"}
+		case o.Attrs&fileAttrReparse != 0:
 			return &PathError{sib, "is a reparse point (link)"}
 		}
 		if err := checkACL(sib, o, badFile|fileDeleteChild); err != nil {
@@ -205,8 +210,9 @@ func checkWindows(fsys winFS, p string) error {
 }
 
 // winSiblings are the names beside program p that Windows reads when
-// it loads p: its external manifest and its DotLocal folder.
-func winSiblings(p string) []string { return []string{p + ".manifest", p + ".local"} }
+// it loads p: its external manifest, its .NET config file and its
+// DotLocal folder.
+func winSiblings(p string) []string { return []string{p + ".manifest", p + ".config", p + ".local"} }
 
 // winDir is the folder of p: `C:\a\b` gives `C:\a`, `C:\a` gives `C:\`.
 func winDir(p string) string {

@@ -1,6 +1,9 @@
 package emojipicker
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 	"git.radon.win/radon/radgo/radui/text"
 )
@@ -9,11 +12,12 @@ import (
 // the picker uses to hide emoji its fonts cannot show (see
 // Options.Show). It is false for a nil face, for an empty s, and when
 // the fonts draw s as several glyphs (a ZWJ sequence the emoji font does
-// not know falls apart into its people), as a plain outline or as the
-// missing-glyph box.
+// not know falls apart into its people), as a plain outline, as the
+// missing-glyph box, or as the glyph of its first code point alone (a
+// subdivision flag the font lacks shows as a black flag).
 //
 // Shaping is not cheap: call it once for each emoji and keep the answer.
-// Checking all base emoji with Noto Color Emoji took about 7 ms on a
+// Checking all base emoji with Noto Color Emoji took about 12 ms on a
 // shared x86-64 Linux machine.
 func CanDraw(f *text.Face, s string) bool {
 	if f == nil || s == "" {
@@ -24,7 +28,24 @@ func CanDraw(f *text.Face, s string) bool {
 		return false
 	}
 	g := r.Glyphs[0]
-	return g.ID != 0 && g.Font != nil && g.Font.IsColorGlyph(g.ID)
+	if g.ID == 0 || g.Font == nil || !g.Font.IsColorGlyph(g.ID) {
+		return false
+	}
+	// The shaper drops default-ignorable code points, such as the tags
+	// of a subdivision flag, so a font without the sequence can still
+	// give one glyph: that of its first code point. Then it is not drawn.
+	first, rest := firstRune(s)
+	if strings.Trim(rest, "\uFE0F") == "" {
+		return true // one code point, with or without VS16
+	}
+	b := f.Shape(first+"\uFE0F", false)
+	return len(b.Glyphs) != 1 || b.Glyphs[0].ID != g.ID || b.Glyphs[0].Font != g.Font
+}
+
+// firstRune splits s after its first code point.
+func firstRune(s string) (first, rest string) {
+	_, n := utf8.DecodeRuneInString(s)
+	return s[:n], s[n:]
 }
 
 // filter decides which emoji the picker offers: Options.Show, or CanDraw

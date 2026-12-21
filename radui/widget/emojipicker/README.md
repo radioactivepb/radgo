@@ -44,9 +44,9 @@ const (
 func CanDraw(f *text.Face, s string) bool
 ```
 
-CanDraw reports whether face f draws s as one colour glyph: the test the picker uses to hide emoji its fonts cannot show \(see Options.Show\). It is false for a nil face, for an empty s, and when the fonts draw s as several glyphs \(a ZWJ sequence the emoji font does not know falls apart into its people\), as a plain outline or as the missing\-glyph box.
+CanDraw reports whether face f draws s as one colour glyph: the test the picker uses to hide emoji its fonts cannot show \(see Options.Show\). It is false for a nil face, for an empty s, and when the fonts draw s as several glyphs \(a ZWJ sequence the emoji font does not know falls apart into its people\), as a plain outline, as the missing\-glyph box, or as the glyph of its first code point alone \(a subdivision flag the font lacks shows as a black flag\).
 
-Shaping is not cheap: call it once for each emoji and keep the answer. Checking all base emoji with Noto Color Emoji took about 7 ms on a shared x86\-64 Linux machine.
+Shaping is not cheap: call it once for each emoji and keep the answer. Checking all base emoji with Noto Color Emoji took about 12 ms on a shared x86\-64 Linux machine.
 
 <a name="Options"></a>
 ## type Options

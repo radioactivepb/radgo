@@ -9062,7 +9062,7 @@ Experimental: new in 0.3.
 func (d *Drag) DroppedOutside() bool
 ```
 
-DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process, for a cancelled one, and where the platform cannot tell a drop from a cancel \(window.DragEndUnknown, as on Wayland when the compositor does not report the drop\).
+DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process \(taken by a target or not, where the platform tells the end point\), for a cancelled one, and where the platform cannot tell a drop from a cancel \(window.DragEndUnknown, as on Wayland when the compositor does not report the drop\).
 
 Experimental: new in 0.3.
 
@@ -16017,7 +16017,7 @@ func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, erro
 
 OpenToolWindow shows content in a tool window owned by r's window \(window.Options Owner and ToolWindow\) and returns the window's Root. That Root is driven by r's Step, as a dialog window's is: it takes r's theme, Strings, locale, UI scale and direction each frame, joins r's Access as a window of its own, and is in no App's Roots. Key presses its widgets leave unused go on to r's menu shortcuts and Actions, so the app's shortcuts work while the tool window has the focus. Work started with its Go runs on r, as for a dialog window.
 
-Close it with Window\(\).Close\(\); it also closes with r's window. Once closed, its content is taken out of it \(SetContent\(nil\)\), so the widget can be shown again elsewhere. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error \(such as window.ErrBadOwner for a hidden window\) when the window cannot open; then content is not attached anywhere. Call it on the UI goroutine.
+Close it with Window\(\).Close\(\); it also closes with r's window. Once closed, its content is taken out of it \(SetContent\(nil\)\), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error \(such as window.ErrBadOwner for a hidden window\) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree \(a Root, or another widget's children\): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
 
 Experimental: new in 0.3.
 

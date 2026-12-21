@@ -30,7 +30,7 @@ With only DISPLAY set the package talks X11 directly: no dialog, no file. Window
 
 ### Windows
 
-GDI copies the screen \(BitBlt, layered windows included\) with the calling thread made per monitor DPI aware for the call, so a program that is not DPI aware still gets sharp, physical pixels. Window has the window draw itself \(PrintWindow\), so covered parts and GPU content come out, and crops the shadow; a window of a program that is not responding, or of a DPI unaware program on a scaled monitor, is copied from the screen instead, with whatever covers it. PrintWindow waits for the window's thread: do not call Window from a goroutine that thread is waiting for. When ctx ends Window returns at once; a PrintWindow still waiting finishes in the background. On an HDR display the image is the SDR version. Windows that ask to be left out of captures come out black. Pick returns ErrUnsupported: Windows has no picker a program can get pixels back from; draw your own over a Screen capture.
+GDI copies the screen \(BitBlt, layered windows included\) with the calling thread made per monitor DPI aware for the call, so a program that is not DPI aware still gets sharp, physical pixels. Window has the window draw itself \(PrintWindow\), so covered parts and GPU content come out, and crops the shadow; a window of a program that is not responding, or of a DPI unaware program on a scaled monitor, is copied from the screen instead, with whatever covers it. PrintWindow waits for the window's thread: do not call Window from a goroutine that thread is waiting for \(calling it on the window's own thread is fine\). When ctx ends Window returns at once; a PrintWindow still waiting finishes in the background, and later Window calls for other threads' windows wait for it. On an HDR display the image is the SDR version. Windows that ask to be left out of captures come out black. Pick returns ErrUnsupported: Windows has no picker a program can get pixels back from; draw your own over a Screen capture.
 
 ### macOS
 
@@ -203,10 +203,10 @@ type Options struct {
     // means DefaultMaxPixels (2^25, 128 MiB as RGBA, in a 32-bit
     // program). A larger capture returns ErrTooLarge before
     // the pixels are allocated (for the portal's file, before decoding).
-    // For an image file, decoding and converting it take at most about
-    // as much memory as an RGBA image of MaxPixels pixels: a file that
-    // does not decode straight to RGBA counts each pixel two or three
-    // times. The file itself (at most 256 MiB) comes on top.
+    // For an image file, which takes memory to decode and then to
+    // convert, each pixel counts twice (three times with 16 bits a
+    // channel), so the work stays within about one RGBA image of
+    // MaxPixels pixels. The file itself (at most 256 MiB) comes on top.
     MaxPixels int
 }
 ```

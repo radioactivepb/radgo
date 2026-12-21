@@ -37,10 +37,10 @@ type Options struct {
 	// means DefaultMaxPixels (2^25, 128 MiB as RGBA, in a 32-bit
 	// program). A larger capture returns ErrTooLarge before
 	// the pixels are allocated (for the portal's file, before decoding).
-	// For an image file, decoding and converting it take at most about
-	// as much memory as an RGBA image of MaxPixels pixels: a file that
-	// does not decode straight to RGBA counts each pixel two or three
-	// times. The file itself (at most 256 MiB) comes on top.
+	// For an image file, which takes memory to decode and then to
+	// convert, each pixel counts twice (three times with 16 bits a
+	// channel), so the work stays within about one RGBA image of
+	// MaxPixels pixels. The file itself (at most 256 MiB) comes on top.
 	MaxPixels int
 }
 

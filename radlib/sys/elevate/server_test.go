@@ -217,8 +217,8 @@ func TestCallContext(t *testing.T) {
 	if err := p.wait(t); err != nil {
 		t.Errorf("serve: %v", err)
 	}
-	if err := p.h.Call(context.Background(), "echo", nil, nil, nil); err == nil {
-		t.Error("call after a canceled call")
+	if err := p.h.Call(context.Background(), "echo", nil, nil, nil); !errors.Is(err, ErrClosed) {
+		t.Errorf("call after a canceled call: %v", err)
 	}
 }
 

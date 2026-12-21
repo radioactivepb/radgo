@@ -22,6 +22,7 @@ type frame struct {
 	Kind    string          `json:"kind"`
 	Version int             `json:"version,omitempty"`
 	PID     int             `json:"pid,omitempty"`
+	EUID    *int            `json:"euid,omitempty"` // hello: -1 on Windows
 	ID      uint64          `json:"id,omitempty"`
 	Cmd     string          `json:"cmd,omitempty"`
 	Args    json.RawMessage `json:"args,omitempty"`

@@ -150,7 +150,8 @@ func (s *Server) serve(ctx context.Context, r io.Reader, w io.Writer, caller Cal
 	}
 	start := time.Now()
 	ss := &session{w: w, max: max}
-	if err := ss.send(&frame{Kind: kindHello, Version: protocolVersion, PID: os.Getpid()}); err != nil {
+	euid := sys.euid()
+	if err := ss.send(&frame{Kind: kindHello, Version: protocolVersion, PID: os.Getpid(), EUID: &euid}); err != nil {
 		return err
 	}
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,9 +25,11 @@ var pkexecPaths = []string{"/usr/bin/pkexec", "/bin/pkexec"}
 var startHooks = struct {
 	check   func(p string, setuidOK bool) error
 	sandbox func() bool
+	execed  func(pid int) bool
 }{
 	check:   func(p string, setuidOK bool) error { return checkUnix(osUnixFS{}, p, setuidOK) },
 	sandbox: inSandbox,
+	execed:  execedAsRoot,
 }
 
 // inSandbox reports Flatpak or Snap, where pkexec cannot reach the host.
@@ -84,27 +87,39 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 		return nil, fmt.Errorf("%w (no pkexec)", ErrUnsupported)
 	}
 	// pkexec is setuid root; otherwise it is checked like the helper
-	// (SR0 I5). A /bin -> usr/bin link is resolved first.
-	if r, err := filepath.EvalSymlinks(pkexec); err != nil {
+	// (SR0 I5), and the resolved path that passed is the one run.
+	pkexec, err = filepath.EvalSymlinks(pkexec)
+	if err != nil {
 		return nil, err
-	} else if err := startHooks.check(r, true); err != nil {
+	}
+	if err := startHooks.check(pkexec, true); err != nil {
 		return nil, err
 	}
 
+	// The channel is two plain pipes, so that reaping the process never
+	// closes the end the reader is still draining.
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		inR.Close()
+		inW.Close()
+		return nil, err
+	}
 	// argv: pkexec, helper, HelperArg, args. The helper path is
 	// absolute, so pkexec never takes it for an option.
 	cmd := exec.Command(pkexec, append([]string{path, HelperArg}, o.Args...)...)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
+	cmd.Stdin, cmd.Stdout = inR, outW
 	stderr := &firstLine{max: maxText}
 	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	inR.Close()
+	outW.Close()
+	if err != nil {
+		inW.Close()
+		outR.Close()
 		return nil, fmt.Errorf("elevate: starting pkexec: %w", err)
 	}
 
@@ -112,12 +127,23 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	exited := make(chan struct{})
 	go func() { waitErr = cmd.Wait(); close(exited) }()
 	wait := func(timeout time.Duration) error {
+		defer outR.Close()
 		select {
 		case <-exited:
 		case <-time.After(timeout):
 			return errors.New("elevate: the helper did not exit in time")
 		}
 		return exitStatus(waitErr)
+	}
+	// fail closes the channel, so a helper that started exits, and stops
+	// pkexec if it is still ours to stop (before it execs the helper it
+	// runs with our real uid; after, the signal is refused). The process
+	// is reaped in the background.
+	fail := func(err error) (*Helper, error) {
+		inW.Close()
+		outR.Close()
+		cmd.Process.Signal(syscall.SIGTERM)
+		return nil, err
 	}
 
 	type hello struct {
@@ -126,29 +152,74 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	}
 	got := make(chan hello, 1)
 	go func() {
-		h, err := handshake(stdout, stdin, o.MaxMessage, wait)
+		h, err := handshake(outR, inW, o.MaxMessage, wait)
 		got <- hello{h, err}
 	}()
-	select {
-	case r := <-got:
-		if r.err == nil {
-			return r.h, nil
+	// The prompt runs inside pkexec, so there is no timer while it is
+	// open. Once pkexec has exec'd the helper (its real uid is root),
+	// the helper has helloTimeout to answer (SR0 I6).
+	execed := make(chan struct{})
+	stopWatch := make(chan struct{})
+	defer close(stopWatch)
+	go func() {
+		for {
+			if startHooks.execed(cmd.Process.Pid) {
+				close(execed)
+				return
+			}
+			select {
+			case <-stopWatch:
+				return
+			case <-exited:
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
-		stdin.Close()
+	}()
+	var helloT <-chan time.Time
+	for {
 		select {
-		case <-exited:
-			return nil, pkexecError(waitErr, stderr.String(), r.err)
-		case <-time.After(graceTimeout):
-			return nil, r.err
+		case r := <-got:
+			if r.err != nil {
+				select {
+				case <-exited:
+					return fail(pkexecError(waitErr, stderr.String(), r.err))
+				case <-time.After(graceTimeout):
+					return fail(r.err)
+				}
+			}
+			// pkexec execs the helper in place: same process, and root.
+			if r.h.pid != cmd.Process.Pid || r.h.euid != 0 {
+				r.h.Close()
+				return nil, fmt.Errorf("%w: hello from pid %d euid %d, started pid %d", errProtocol, r.h.pid, r.h.euid, cmd.Process.Pid)
+			}
+			return r.h, nil
+		case <-execed:
+			execed = nil
+			helloT = time.After(helloTimeout)
+		case <-helloT:
+			return fail(errors.New("elevate: the helper did not answer in time"))
+		case <-ctx.Done():
+			// The user may still see the prompt; fail stops pkexec.
+			return fail(ctx.Err())
 		}
-	case <-ctx.Done():
-		// The user may still see the prompt. pkexec runs with our real
-		// uid until it execs the helper, so it can be stopped; after
-		// that, closing the channel ends the helper.
-		stdin.Close()
-		cmd.Process.Signal(syscall.SIGTERM)
-		return nil, ctx.Err()
 	}
+}
+
+// execedAsRoot reports whether process pid has root as its real user
+// ID: pkexec switches to it just before it execs the helper, after the
+// prompt.
+func execedAsRoot(pid int) bool {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) >= 2 && f[0] == "Uid:" {
+			return f[1] == "0"
+		}
+	}
+	return false
 }
 
 // pkexecError maps pkexec's exit before the helper's hello (design

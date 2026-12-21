@@ -30,9 +30,9 @@ const maxText = 1024
 // protocolVersion is the channel's version; hello must match it exactly.
 const protocolVersion = 1
 
-// helloTimeout is how long Start waits for the helper's first frame
-// once the process exists and no prompt can still be open (Windows).
-const helloTimeout = 30 * time.Second
+// helloTimeout (a variable for tests) is how long Start waits for the
+// helper's first frame once no prompt can still be open.
+var helloTimeout = 30 * time.Second
 
 // graceTimeout is how long a helper whose caller went away lets its
 // running handler finish before it exits, and how long Close waits. A

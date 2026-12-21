@@ -20,6 +20,7 @@ type hooks struct {
 	// channel opens the channel and points stdout at stderr.
 	channel func() (io.Reader, io.Writer, error)
 	exit    func(int)
+	euid    func() int
 }
 
 var sys = hooks{
@@ -29,6 +30,7 @@ var sys = hooks{
 	prepare:  prepare,
 	channel:  channel,
 	exit:     os.Exit,
+	euid:     os.Geteuid,
 }
 
 // Serve runs the helper. Call it first in main when IsHelper(os.Args)

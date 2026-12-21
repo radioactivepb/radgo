@@ -229,14 +229,17 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 
 // pkexecEnv is the environment pkexec gets: what its dialog and text
 // agent need, nothing else. pkexec refuses (exit 127) a SHELL not in
-// /etc/shells and kept values with "%" or "..", which would look like a
-// denial, so those are left out.
+// /etc/shells, and values it keeps that contain "%", ".." or (except
+// XAUTHORITY) "/", which would look like a denial, so those are left
+// out. pkexec finds the session's polkit agent itself.
 func pkexecEnv() []string {
 	env := []string{"PATH=/usr/bin:/bin"}
-	for _, k := range []string{"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "LANG", "TERM"} {
-		if v := os.Getenv(k); v != "" && !strings.Contains(v, "%") && !strings.Contains(v, "..") {
-			env = append(env, k+"="+v)
+	for _, k := range []string{"DISPLAY", "XAUTHORITY", "LANG", "TERM"} {
+		v := os.Getenv(k)
+		if v == "" || strings.Contains(v, "%") || strings.Contains(v, "..") || k != "XAUTHORITY" && strings.Contains(v, "/") {
+			continue
 		}
+		env = append(env, k+"="+v)
 	}
 	return env
 }

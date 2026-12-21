@@ -248,7 +248,7 @@ type Root struct {
 	newToolHost toolWinFactory
 	toolRoots   []*Root
 	tool        *toolRoot
-	retiring      []*Root // closed dialogs' Roots, retired at the next Step(nil)
+	retiring    []*Root // closed dialogs' Roots, retired at the next Step(nil)
 	// Transitions plays the built-in transitions: Tabs fade between
 	// pages, an Expander slides open and closed, and toasts slide in.
 	// It is off by default, so a change shows in the next frame as

@@ -76,6 +76,7 @@ type Picker struct {
 	closeFn func()        // closes the picker's popover; nil when not shown
 	sub     func()        // closes the variants or tone popover
 	subGen  int           // counts the variants and tone popovers
+	showGen int           // counts the picker's showings
 }
 
 // New returns a picker set up by opt; nil means all defaults.

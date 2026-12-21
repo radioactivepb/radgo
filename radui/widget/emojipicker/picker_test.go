@@ -426,10 +426,13 @@ func TestDefaultShowHidesUndrawable(t *testing.T) {
 func TestRTL(t *testing.T) {
 	h, area, p := setup(t, nil)
 	h.Root().SetFocus(area)
-	p.SetDirection(widget.DirRTL)
+	area.SetDirection(widget.DirRTL) // the picker follows its target
 	p.ShowFor(area)
 	h.Frame()
-	pr, br := p.Rect(), p.toneBtn.Rect()
+	if p.Direction() != widget.DirRTL {
+		t.Fatal("picker not right to left")
+	}
+	pr, br := p.Bounds(), p.toneBtn.Rect()
 	if br.X > pr.X+pr.W/2 {
 		t.Fatalf("tone button at %v in %v: not on the left", br, pr)
 	}
@@ -467,5 +470,75 @@ func TestShowForAtCaret(t *testing.T) {
 	bottom := spec.CaretY + spec.CaretH
 	if pr.Y < bottom-1 || pr.Y > bottom+12 {
 		t.Fatalf("picker top %.1f, caret bottom %.1f", pr.Y, bottom)
+	}
+}
+
+// Opened from a button, a pick still gives the focus to the target.
+func TestShowForFromButton(t *testing.T) {
+	area := widget.NewTextArea()
+	p := New(&Options{Show: showAll})
+	btn := widget.NewButton("Emoji", func() { p.ShowFor(area) })
+	h := widgettest.New(t, widget.NewStack(area, btn), &widgettest.Options{Width: 800, Height: 700})
+	h.Find(a11y.RoleButton, "Emoji").Click()
+	if p.closeFn == nil {
+		t.Fatal("not open")
+	}
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if area.Text() == "" || h.Focused().Widget() != widget.Widget(area) {
+		t.Fatalf("text %q, focus on %q", area.Text(), focusedName(h))
+	}
+}
+
+// The close function of an earlier showing does not close a later one,
+// and a showing closed without a pick forgets its target.
+func TestStaleCloseAndTarget(t *testing.T) {
+	h, area, p := setup(t, nil)
+	h.Root().SetFocus(area)
+	closeA := p.ShowFor(area)
+	h.Frame()
+	h.Press(window.KeyEscape, 0)
+	if p.closeFn != nil || p.target != nil {
+		t.Fatalf("open %v, target %v", p.closeFn != nil, p.target)
+	}
+	var picks int
+	p.OnPick = func(Pick) { picks++ }
+	p.ShowAt(area, window.PopupBelow)
+	h.Frame()
+	closeA()
+	if p.closeFn == nil {
+		t.Fatal("an old close function closed a later showing")
+	}
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if picks != 1 || area.Text() != "" {
+		t.Fatalf("picks %d, text %q: the old target got the emoji", picks, area.Text())
+	}
+}
+
+// Two-person emoji show their 25 tone pairs as a 5 by 5 square, the
+// base below.
+func TestVariantsSquare(t *testing.T) {
+	h, area, p := setup(t, nil)
+	h.Root().SetFocus(area)
+	p.ShowFor(area)
+	h.Frame()
+	h.Type("handshake")
+	x, y := h.Find(a11y.RoleListItem, "handshake").Center()
+	h.RightClick(x, y)
+	c, ok := h.Focused().Widget().WidgetBase().Parent().(*chooser)
+	if !ok {
+		t.Fatalf("focus on %q, not in the variants popover", focusedName(h))
+	}
+	if c.cols != 5 || len(c.items) != 26 || c.items[25] != emoji.Lookup("\U0001F91D") {
+		t.Fatalf("cols %d, %d items, last %v", c.cols, len(c.items), c.items[len(c.items)-1])
+	}
+	for row := range 5 {
+		for col := range 5 {
+			// The same tone twice is one modifier: 🤝🏻.
+			if got := c.items[row*5+col].Tones(); got[0] != tones[row+1] || got[len(got)-1] != tones[col+1] {
+				t.Fatalf("row %d col %d: tones %v", row, col, got)
+			}
+		}
 	}
 }

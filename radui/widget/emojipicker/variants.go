@@ -41,6 +41,13 @@ func newChooser(items []*emoji.Emoji, cols int, tile float64, label string, name
 	return c
 }
 
+// follow makes c take the picker's theme and direction: its popover
+// belongs to no widget.
+func (c *chooser) follow(p *Picker) {
+	c.SetThemeFunc(func(*widget.Theme) *widget.Theme { return p.Theme() })
+	c.SetDirection(p.Direction())
+}
+
 func (c *chooser) Measure(cs widget.Constraints) widget.Size {
 	rows := (len(c.items) + c.cols - 1) / c.cols
 	s := cs.Clamp(widget.Size{W: float64(c.cols)*c.tile + gridChromW, H: float64(rows)*c.tile + gridPadH})
@@ -60,6 +67,7 @@ func (p *Picker) showSub(c *chooser, anchor gfx.Rect, cur int) {
 		return
 	}
 	p.closeSub()
+	c.follow(p)
 	p.subGen++
 	gen := p.subGen
 	p.sub = r.ShowPopoverAt(c, anchor, window.PopupBelow, func() {
@@ -91,8 +99,11 @@ func (p *Picker) openVariants(i int, pos gfx.Point, byPointer bool) bool {
 		return false
 	}
 	cols := 6 // the base and five tones on a row
-	if len(vs) > 6 {
-		cols = 5 // two-person emoji: a 5 by 5 square, the base above
+	if sq := square(vs); sq != nil {
+		// Two-person emoji: the 25 tone pairs as a 5 by 5 square, one
+		// row per first person's tone, and the base alone below.
+		cols = 5
+		vs = sq
 	}
 	cur := 0
 	for k, v := range vs {
@@ -149,4 +160,36 @@ func (p *Picker) userTone(t emoji.Tone) {
 	if p.OnToneChange != nil {
 		p.OnToneChange(t)
 	}
+}
+
+// square returns vs, the base and the 25 tone pairs of a two-person
+// emoji, arranged as a 5 by 5 square (row: the first person's tone,
+// column: the second's) followed by the base. It returns nil when vs is
+// not that: a one-person emoji, or some pairs hidden.
+func square(vs []*emoji.Emoji) []*emoji.Emoji {
+	if len(vs) != 26 {
+		return nil
+	}
+	out := make([]*emoji.Emoji, 26)
+	for _, v := range vs {
+		ts := v.Tones()
+		switch len(ts) {
+		case 0:
+			out[25] = v
+			continue
+		case 1:
+			ts = []emoji.Tone{ts[0], ts[0]} // the same tone is one modifier
+		}
+		k := int(ts[0]-1)*5 + int(ts[len(ts)-1]-1)
+		if len(ts) != 2 || ts[0] < emoji.Light || ts[0] > emoji.Dark || ts[1] < emoji.Light || ts[1] > emoji.Dark || out[k] != nil {
+			return nil
+		}
+		out[k] = v
+	}
+	for _, v := range out {
+		if v == nil {
+			return nil
+		}
+	}
+	return out
 }

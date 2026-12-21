@@ -18,17 +18,21 @@ if inst, _ := install.Find(app.ID); inst == nil && askUser() {
 
 On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's \$APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path.
 
+On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
+
+The record lists the file types and URL schemes Install registered. A reinstall with the same set registers nothing, so the user's own choice of default app stays; when the set changed, Install unregisters the old set and registers the new one. sys/assoc unregisters all of an app's types at once, so that also drops types the program registered itself at run time: register those again after Install. One Install or Uninstall runs at a time for the user: the others wait for a lock in the records folder, or until their ctx ends.
+
 Install never asks for administrator rights and never shows UI: the program asks the user. Find, Install, Uninstall and Relaunch refuse to run with administrator rights (ErrElevated): an elevated process would follow links the user can plant in their own folders. Programs installed by Flatpak, Snap or a system package are left alone (ErrManaged).
 
 ### The record
 
-Install writes a record of every file, link and folder it creates to the user's data folder (radlib\-install/\<ID\>.json, outside the install folder), before it writes the first file and again after each one, so an install that stops part way can still be uninstalled. The record is a file the user (and any program the user runs) can change, so Uninstall does not trust it: it removes a file only when the file lies under one of the folders Install writes to and still has the content Install wrote (its SHA\-256), a link only when it still points where Install pointed it, and a folder only when Install created it and it is empty. It never removes a whole tree. Two exceptions: the program in the default install folder (named for the app's ID), which app/update replaces in place, and a file that an install which stopped part way had planned (in the install folder, or named for the ID: not the command link), are removed whatever their content. Neither holds in a folder chosen with Options.Dir, where only the hash counts, so a program updated there is left. A reinstall replaces the program file at the path Install chose, in either kind of folder: that is what a reinstall is for. Desktop files are compared without their MimeType lines, which sys/assoc changes in place. Files the program creates later in its install folder stay: keep settings and data in the folders sys/dirs names, not beside the program. Files Uninstall leaves behind are listed in a \*LeftoverError.
+Install writes a record of every file, link and folder it creates to the user's data folder (radlib\-install/\<ID\>.json, outside the install folder), before it writes the first file and again after each one, so an install that stops part way can still be uninstalled. The record is a file the user (and any program the user runs) can change, so Uninstall does not trust it: it removes a file only when the file lies under one of the folders Install writes to and still has the content Install wrote (its SHA\-256), a link only when it still points where Install pointed it, and a folder only when Install created it and it is empty. It never removes a whole tree. Two exceptions: the program in the default install folder (named for the app), which app/update replaces in place, and a file that an install which stopped part way had planned (in the install folder, or named for the app: not the command link), are removed whatever their content. Neither holds in a folder chosen with Options.Dir, where only the hash counts, so a program updated there is left. A reinstall replaces the program file at the path Install chose, in either kind of folder: that is what a reinstall is for. Desktop files are compared without their MimeType lines, which sys/assoc changes in place. Files the program creates later in its install folder stay: keep settings and data in the folders sys/dirs names, not beside the program. What app/update leaves beside the program (the kept previous version, a staged update, a program moved aside) goes too in the default folder; in an Options.Dir folder it stays and is reported. Files Uninstall leaves behind are listed in a \*LeftoverError.
 
 These rules limit what a changed record can do, but a program that can change the record can also delete the user's files itself. The boundary that matters is the one above: elevated code never reads the record.
 
 ### Status
 
-Experimental: new in 0.3. Linux is tested in temporary folders only; not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows and macOS return ErrUnsupported in this build.
+Experimental: new in 0.3. Linux is tested in temporary folders only; not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows is tested on CI runners in temporary folders and under a test registry key, not yet on a real machine. macOS returns ErrUnsupported in this build.
 
 ## Index
 
@@ -128,7 +132,8 @@ type App struct {
     // installed program as their handler.
     Types assoc.Types
     // Icon draws the program's icon at a size in pixels; nil means no
-    // icon files on Linux.
+    // icon files on Linux. Windows shows the program's own icon resource
+    // and does not use it.
     Icon func(size int) image.Image
 }
 ```
@@ -205,9 +210,10 @@ Options configures Install.
 type Options struct {
     App App
     // Dir is the install folder; empty means the platform default
-    // (Linux: ~/.local/share/<ID>). It must be absolute and must not be
-    // a root, the home folder, a standard folder (Documents, ~/.config,
-    // ...) or a folder that holds one.
+    // (Linux: ~/.local/share/<ID>; Windows:
+    // %LOCALAPPDATA%\Programs\<Name>). It must be absolute and must not
+    // be a root, the home folder, a standard folder (Documents,
+    // ~/.config, ...) or a folder that holds one.
     Dir string
     // Files are extra files copied into Dir beside the program (an
     // embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
@@ -221,7 +227,7 @@ type Options struct {
     // program (Linux); empty means none. One path component.
     Command string
     // UninstallArgs are the arguments of the uninstall command (Windows);
-    // nil means [UninstallArg].
+    // nil means [UninstallArg]. IsUninstall knows only UninstallArg.
     UninstallArgs []string
 }
 ```

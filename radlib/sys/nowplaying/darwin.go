@@ -350,25 +350,23 @@ func (b *macBackend) setArtwork(st *snapshot) {
 	if img == 0 {
 		return
 	}
-	// The handler returns the new image before the artwork can ask.
-	prev := curImage.Swap(uintptr(img))
+	// The handler returns the new image before the artwork can ask. The
+	// newest image kept is always the one it returns, so the ring below
+	// never releases it.
+	curImage.Store(uintptr(img))
 	var art objc.ID
 	if cls := objc.Class("MPMediaItemArtwork"); cls != 0 {
 		art = cls.Send("alloc").Send("initWithBoundsSize:requestHandler:", img.SendSize("size"), macArtBlock.id())
 	}
-	if art == 0 {
-		// An older artwork may have loaded img meanwhile: keep it as
-		// any replaced image is kept.
-		curImage.Store(prev)
-		keepImage(img)
-		return
-	}
 	keepImage(img)
+	if art == 0 {
+		return // no cover; the old artwork was dropped already
+	}
 	b.replaceArtwork(art, data)
 }
 
-// keepImage adds img (retained) to the images kept, releasing those
-// more than two replacements old.
+// keepImage adds img (retained), the one curImage holds, to the images
+// kept, releasing those more than two replacements old.
 func keepImage(img objc.ID) {
 	imagesMu.Lock()
 	defer imagesMu.Unlock()

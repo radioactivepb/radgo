@@ -42,7 +42,7 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 	} else {
 		editor = target
 	}
-	p.target = target
+	p.target, p.editor = target, editor
 	if tc, ok := editor.(widget.TextInputClient); ok {
 		s := tc.TextInputSpec()
 		if s.CaretH > 0 {
@@ -91,12 +91,14 @@ func (p *Picker) ShowAt(owner widget.Widget, side window.PopupSide) (close func(
 // clears the search and takes in recent changes.
 func (p *Picker) prepare() {
 	p.close()
-	p.target = nil
-	p.SetQuery("") // back to the section the search began in
+	p.target, p.editor = nil, nil
 	if p.recentUp {
+		// Before the search is cleared, so the place it began at is
+		// found in the new sections.
 		p.recentUp = false
 		p.stale = true
 	}
+	p.SetQuery("") // back to the section the search began in
 	p.Relayout()
 }
 
@@ -127,7 +129,7 @@ func (p *Picker) close() {
 func (p *Picker) closed() {
 	p.closeSub()
 	p.closeFn = nil
-	p.target = nil
+	p.target, p.editor = nil, nil
 	p.showGen++
 }
 
@@ -152,6 +154,11 @@ func (p *Picker) pick(e *emoji.Emoji, keep bool) {
 		return
 	}
 	target := p.target
+	if _, ok := target.(widget.TextInserter); !ok && p.editor != nil {
+		// A target made of parts that takes no inserts itself: its
+		// text part does.
+		target = p.editor
+	}
 	p.addRecent(e)
 	if !keep && p.closeFn != nil {
 		p.close() // the focus goes back to target first

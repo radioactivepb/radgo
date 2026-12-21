@@ -67,12 +67,20 @@ type Picker struct {
 	barIcons []*emoji.Emoji // what each bar tile shows
 	stale    bool           // secs need building
 	recentUp bool           // the recent list changed while shown
-	topSec   int            // the section at the top when a search began
-	active   int            // the bar's highlighted section
+	// The section at the top when a search began, by what it shows,
+	// so it is found again after the sections change; restore says it
+	// is to be scrolled back to once the sections are built.
+	place struct {
+		ok, recent bool
+		group      *emoji.Group
+	}
+	restore  bool
+	active   int // the bar's highlighted section
 	preview  *emoji.Emoji
 	prevRect gfx.Rect // the preview line
 
 	target  widget.Widget // ShowFor's text widget
+	editor  widget.Widget // the part of target that has the caret
 	closeFn func()        // closes the picker's popover; nil when not shown
 	sub     func()        // closes the variants or tone popover
 	subGen  int           // counts the variants and tone popovers
@@ -81,7 +89,7 @@ type Picker struct {
 
 // New returns a picker set up by opt; nil means all defaults.
 func New(opt *Options) *Picker {
-	p := &Picker{stale: true, topSec: -1}
+	p := &Picker{stale: true}
 	if opt != nil {
 		p.opt = *opt
 	}
@@ -198,8 +206,12 @@ func (p *Picker) SetQuery(q string) {
 		p.search.SetText(q) // calls SetQuery again, which returns above
 	}
 	if was == "" {
-		p.topSec = p.grid.TopSection()
+		p.place.ok = false
+		if s := p.grid.TopSection(); s >= 0 && s < len(p.secs) {
+			p.place.ok, p.place.recent, p.place.group = true, p.secs[s].recent, p.secs[s].group
+		}
 	}
+	p.restore = q == "" && p.place.ok
 	p.layoutItems()
 	if q != "" {
 		if len(p.items) > 0 {
@@ -208,9 +220,24 @@ func (p *Picker) SetQuery(q string) {
 		if r := p.Root(); r != nil {
 			r.Announce(fmt.Sprintf(p.str.Results, len(p.items)), a11y.Polite)
 		}
-	} else if p.topSec >= 0 {
-		p.grid.ScrollToSection(p.topSec)
-		p.setActive(p.topSec)
+	} else {
+		p.restorePlace()
+	}
+}
+
+// restorePlace scrolls back to the section a search began at, once the
+// sections are current.
+func (p *Picker) restorePlace() {
+	if !p.restore || p.stale {
+		return
+	}
+	p.restore = false
+	for i, s := range p.secs {
+		if s.recent == p.place.recent && s.group == p.place.group {
+			p.grid.ScrollToSection(i)
+			p.setActive(i)
+			return
+		}
 	}
 }
 
@@ -259,6 +286,7 @@ func (p *Picker) ensure() {
 			p.barIcons = append(p.barIcons, p.barIcon(s))
 		}
 		p.layoutItems()
+		p.restorePlace()
 	}
 }
 
@@ -331,7 +359,7 @@ func (p *Picker) jump(s int) {
 		return
 	}
 	if p.query != "" {
-		p.topSec = -1
+		p.place.ok = false
 		p.SetQuery("")
 	}
 	// The keyboard goes on from the section's first emoji.

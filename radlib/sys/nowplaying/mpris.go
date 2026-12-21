@@ -25,6 +25,11 @@ type mprisBackend struct {
 	bus *dbus.Client
 	p   *mpris.Player
 
+	// Parts whose last apply failed. sys/mpris stores a value before it
+	// sends PropertiesChanged, so after a failed send the same value is
+	// "unchanged" to it; these parts are sent again by hand.
+	failed change
+
 	// The cover file written for the current track's Art.
 	artPath string
 	artData []byte
@@ -73,28 +78,27 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 			}
 		}
 	}
+	bus, err := dbus.SessionClientContext(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	mo.Bus = bus
 	if o.OnShuffle != nil {
-		// sys/mpris shows the new value at once; a dropped request
-		// puts the Session's back.
+		// sys/mpris takes the new value after this returns; a dropped
+		// request puts the Session's back once it has.
 		mo.OnShuffle = func(on bool) {
 			if !s.command(command{kind: cmdShuffle, on: on}) {
-				go s.reapply(chShuffle)
+				go revertAfterSet(bus, s, chShuffle)
 			}
 		}
 	}
 	if o.OnLoop != nil {
 		mo.OnLoop = func(l mpris.Loop) {
 			if !s.command(command{kind: cmdLoop, loop: fromMPRISLoop(l)}) {
-				go s.reapply(chLoop)
+				go revertAfterSet(bus, s, chLoop)
 			}
 		}
 	}
-
-	bus, err := dbus.SessionClientContext(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
-	mo.Bus = bus
 	p, err := mpris.New(ctx, name, mo)
 	if errors.Is(err, mpris.ErrNameTaken) {
 		// Another copy of the program: MPRIS's instance suffix.
@@ -151,40 +155,96 @@ func mprisName(s string) string {
 
 func (m *mprisBackend) apply(st *snapshot, ch change) error {
 	var errs []error
+	failed := m.failed &^ ch // parts not tried now stay failed
+	try := func(part change, err error) {
+		if err != nil {
+			failed |= part
+			errs = append(errs, err)
+		}
+	}
+	// resent sends props by hand for a part that failed last time and
+	// that sys/mpris now finds unchanged.
+	resent := func(part change, props map[string]any) error {
+		if m.failed&part == 0 {
+			return nil
+		}
+		return m.bus.EmitPropertiesChanged(mpris.ObjectPath, mprisPlayerIface, props, nil)
+	}
 	if ch&chCaps != 0 {
 		// The commands the Session offers, so the desktop shows no
 		// control that the Session would drop (a seek bar for a track
-		// without a length, say).
-		errs = append(errs,
+		// without a length, say). Each is on only with its sys/mpris
+		// callback set, so sys/mpris shows exactly these values.
+		err := errors.Join(
 			m.p.SetCanGoNext(st.caps.next),
 			m.p.SetCanGoPrevious(st.caps.previous),
 			m.p.SetCanPlay(st.caps.play),
 			m.p.SetCanPause(st.caps.pause),
 			m.p.SetCanSeek(st.caps.seek))
+		if err == nil {
+			err = resent(chCaps, map[string]any{
+				"CanGoNext":     st.caps.next,
+				"CanGoPrevious": st.caps.previous,
+				"CanPlay":       st.caps.play,
+				"CanPause":      st.caps.pause,
+				"CanSeek":       st.caps.seek,
+			})
+		}
+		try(chCaps, err)
 	}
 	if ch&chMeta != 0 {
-		errs = append(errs, m.setMetadata(st))
+		try(chMeta, m.setMetadata(st)) // always sent
 	}
 	if ch&chStatus != 0 {
-		errs = append(errs, m.p.SetStatus(toMPRISStatus(st.status)))
+		err := m.p.SetStatus(toMPRISStatus(st.status))
+		if err == nil {
+			err = resent(chStatus, map[string]any{"PlaybackStatus": string(toMPRISStatus(st.status))})
+		}
+		try(chStatus, err)
 	}
 	if ch&chPosition != 0 {
+		// Seeked is always sent; Position has no signal.
 		if ch&chSeeked != 0 {
-			errs = append(errs, m.p.Seeked(st.pos))
+			try(chPosition, m.p.Seeked(st.pos))
 		} else {
-			errs = append(errs, m.p.SetPosition(st.pos))
+			try(chPosition, m.p.SetPosition(st.pos))
 		}
 	}
 	if ch&chShuffle != 0 {
-		errs = append(errs, m.p.SetShuffle(st.shuffle))
+		err := m.p.SetShuffle(st.shuffle)
+		if err == nil {
+			err = resent(chShuffle, map[string]any{"Shuffle": st.shuffle})
+		}
+		try(chShuffle, err)
 	}
 	if ch&chLoop != 0 {
-		errs = append(errs, m.p.SetLoop(toMPRISLoop(st.loop)))
+		l := toMPRISLoop(st.loop)
+		err := m.p.SetLoop(l)
+		if err == nil {
+			err = resent(chLoop, map[string]any{"LoopStatus": string(l)})
+		}
+		try(chLoop, err)
 	}
+	m.failed = failed
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("nowplaying: %w", err)
 	}
 	return nil
+}
+
+// mprisPlayerIface is the MPRIS player interface that sys/mpris exports.
+const mprisPlayerIface = "org.mpris.MediaPlayer2.Player"
+
+// revertAfterSet shows the Session's part ch again after a dropped
+// shuffle or repeat request. sys/mpris stores the desktop's value only
+// after the callback returns, on the bus's handler goroutine, which
+// serves calls one at a time in order; a call to our own player is
+// served after that, so once it returns the value can be put back.
+func revertAfterSet(bus *dbus.Client, s *Session, ch change) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_, _ = bus.GetProperty(ctx, bus.Name(), mpris.ObjectPath, mprisPlayerIface, "PlaybackStatus")
+	cancel()
+	s.reapply(ch)
 }
 
 func (m *mprisBackend) setMetadata(st *snapshot) error {

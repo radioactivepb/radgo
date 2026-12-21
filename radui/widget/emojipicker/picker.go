@@ -536,6 +536,10 @@ func (p *Picker) Paint(pt *widget.Painter) {
 	f := th.Body()
 	m := f.Metrics()
 	tw := f.Advance(label)
+	if room := r.W - big.W - gap; tw > room {
+		label = p.name(e) // no room for the shortcode
+		tw = f.Advance(label)
+	}
 	tx := big.X + big.W + gap
 	if rtl {
 		tx = big.X - gap - tw

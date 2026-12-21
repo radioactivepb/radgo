@@ -449,3 +449,23 @@ func TestSetAnnotationsAndStrings(t *testing.T) {
 		t.Fatal("nil annotations")
 	}
 }
+
+// ShowFor hangs the picker from the caret.
+func TestShowForAtCaret(t *testing.T) {
+	h, area, p := setup(t, nil)
+	area.SetText("line one\nline two\nline three")
+	area.Select(len(area.Text()), len(area.Text()))
+	h.Root().SetFocus(area)
+	h.Frame()
+	spec, ok := h.TextInput()
+	if !ok {
+		t.Fatal("no text input")
+	}
+	p.ShowFor(area)
+	h.Frame()
+	pr := p.WindowRect()
+	bottom := spec.CaretY + spec.CaretH
+	if pr.Y < bottom-1 || pr.Y > bottom+12 {
+		t.Fatalf("picker top %.1f, caret bottom %.1f", pr.Y, bottom)
+	}
+}

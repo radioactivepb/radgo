@@ -185,13 +185,16 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	// any time: run it on a goroutine of its own, so the caller can
 	// leave when ctx ends. An abandoned capture finishes (and frees what
 	// it made) whenever that thread answers. Until then windows of that
-	// thread are copied from the screen, and so is every window while
-	// maxAbandoned captures are left waiting, so they cannot pile up.
+	// thread are copied from the screen. Captures in flight are bounded
+	// too (maxPerThread a thread, maxInFlight in all; past that the
+	// screen is copied), so stuck ones cannot pile up.
 	printMu.Lock()
-	if abandoned[tid] > 0 || abandonedAll >= maxAbandoned {
+	if abandoned[tid] > 0 || inFlight[tid] >= maxPerThread || inFlightAll >= maxInFlight {
 		printMu.Unlock()
 		return capture(false)
 	}
+	inFlight[tid]++
+	inFlightAll++
 	printMu.Unlock()
 	type result struct {
 		shot *Shot
@@ -204,12 +207,14 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 		r.shot, r.err = capture(true)
 		printMu.Lock()
 		finished = true
+		if inFlight[tid]--; inFlight[tid] == 0 {
+			delete(inFlight, tid)
+		}
+		inFlightAll--
 		if left {
-			abandoned[tid]--
-			if abandoned[tid] == 0 {
+			if abandoned[tid]--; abandoned[tid] == 0 {
 				delete(abandoned, tid)
 			}
-			abandonedAll--
 		}
 		printMu.Unlock()
 		ch <- r
@@ -222,24 +227,28 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 		if !finished {
 			left = true
 			abandoned[tid]++
-			abandonedAll++
 		}
 		printMu.Unlock()
 		return nil, ctx.Err()
 	}
 }
 
-// Captures whose caller left while PrintWindow still waited, by the
-// window's thread and in all.
+// PrintWindow captures running on their own goroutine, by the window's
+// thread and in all, and those whose caller left while they still
+// waited, by thread.
 var (
-	printMu      sync.Mutex
-	abandoned    = map[uint32]int{}
-	abandonedAll int
+	printMu     sync.Mutex
+	inFlight    = map[uint32]int{}
+	inFlightAll int
+	abandoned   = map[uint32]int{}
 )
 
-// maxAbandoned bounds the captures left waiting, each holding an OS
-// thread and its buffers.
-const maxAbandoned = 4
+// Bounds on the captures in flight, each of which may hold an OS thread
+// and its buffers while it waits.
+const (
+	maxPerThread = 2
+	maxInFlight  = 8
+)
 
 // printWindow has the window draw itself, GPU content and covered parts
 // included, and crops the result to its frame without the shadow. A

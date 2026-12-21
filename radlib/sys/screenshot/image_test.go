@@ -204,3 +204,17 @@ func TestZFormat(t *testing.T) {
 }
 
 func le32(v uint32) []byte { return binary.LittleEndian.AppendUint32(nil, v) }
+
+func TestBGRX(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 2, 3))
+	bgrx(img, 1, []byte{1, 2, 3, 0, 4, 5, 6, 9, 7, 8, 9, 0, 10, 11, 12, 0}, 2, 2)
+	if c := img.RGBAAt(1, 1); c != (color.RGBA{6, 5, 4, 255}) {
+		t.Errorf("1,1 = %v", c)
+	}
+	if c := img.RGBAAt(0, 2); c != (color.RGBA{9, 8, 7, 255}) {
+		t.Errorf("0,2 = %v", c)
+	}
+	if c := img.RGBAAt(0, 0); c != (color.RGBA{}) {
+		t.Errorf("0,0 written: %v", c)
+	}
+}

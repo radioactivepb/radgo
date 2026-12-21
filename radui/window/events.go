@@ -195,6 +195,47 @@ type DragEndEvent struct {
 	// receiver did with the data.
 	Window *Window
 	Action DragAction
+	// Kind says whether the user dropped the drag or cancelled it;
+	// DragEndUnknown (zero) where the platform cannot tell.
+	//
+	// Experimental: new in 0.3.
+	Kind DragEndKind
+	// ScreenX and ScreenY are where the pointer was when the drag ended,
+	// in the coordinates of Window.ScreenPosition. ScreenKnown is false
+	// where the platform does not say (Wayland).
+	//
+	// Experimental: new in 0.3.
+	ScreenX, ScreenY int
+	ScreenKnown      bool
+}
+
+// DragEndKind says how a drag the app started ended, where the platform
+// tells.
+//
+// Experimental: new in 0.3.
+type DragEndKind uint8
+
+const (
+	// DragEndUnknown: the platform did not say.
+	DragEndUnknown DragEndKind = iota
+	// DragEndDropped: the user let go of the drag, whether or not a
+	// target took it.
+	DragEndDropped
+	// DragEndCancelled: the user pressed Escape, or the desktop
+	// cancelled the drag.
+	DragEndCancelled
+)
+
+// String returns the constant's name without its prefix, such as
+// "dropped".
+func (k DragEndKind) String() string {
+	switch k {
+	case DragEndDropped:
+		return "dropped"
+	case DragEndCancelled:
+		return "cancelled"
+	}
+	return "unknown"
 }
 
 // IMEEvent is an update from an input method (IBus, Fcitx, the macOS

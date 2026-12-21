@@ -79,3 +79,63 @@ func TestCocoaOwnedE2E(t *testing.T) {
 		}
 	})
 }
+
+// TestCocoaToolWindowE2E: a tool window is not a child window of its
+// owner, floats (NSFloatingWindowLevel), hides on deactivate, and opens
+// at its start position.
+func TestCocoaToolWindowE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		owner, err := a.NewWindow(Options{Title: "owner", Width: 400, Height: 300})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		tw, err := a.NewWindow(Options{Title: "tool", Width: 200, Height: 100, Owner: owner, Modal: true, ToolWindow: true,
+			Positioned: true, ScreenX: 120, ScreenY: 140})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pump(a, 200*time.Millisecond)
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		ow, tww := owner.be.(*cocoaWindow).win, tw.be.(*cocoaWindow).win
+		if tww.Send("parentWindow") != 0 {
+			t.Error("tool window is a child window")
+		}
+		if kids := ow.Send("childWindows"); kids != 0 && kids.SendUint("count") != 0 {
+			t.Error("owner has child windows")
+		}
+		if lvl := tww.SendUint("level"); lvl != 3 {
+			t.Errorf("tool window level %d, want 3 (floating)", lvl)
+		}
+		if !tww.SendBool("hidesOnDeactivate") {
+			t.Error("tool window does not hide on deactivate")
+		}
+		if x, y, ok := tw.ScreenPosition(); !ok || x != 120 || y != 140 {
+			t.Errorf("tool window at %d,%d (%v), want 120,140", x, y, ok)
+		}
+		if tw.Modal() || !tw.ToolWindow() {
+			t.Error("tool window is modal, or not a tool window")
+		}
+		owner.Hide()
+		if tw.Visible() {
+			t.Error("tool window visible after its owner's Hide")
+		}
+		owner.Show()
+		if !tw.Visible() || tww.Send("parentWindow") != 0 {
+			t.Error("tool window not shown with its owner, or a child window now")
+		}
+		owner.Close()
+		if !tw.Closed() {
+			t.Error("tool window open after its owner closed")
+		}
+	})
+}

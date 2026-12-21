@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"os"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -87,18 +88,23 @@ func TestWindowsLive(t *testing.T) {
 	if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
 		t.Errorf("Window centre = %v, want %v", c, want)
 	}
-	shot, err = Area(ctx, shot.Bounds, nil)
-	if err != nil {
-		// PrintWindow can work where the screen cannot be read.
-		t.Skip("Area: no readable screen:", err)
+	// PrintWindow can work where the screen cannot be read: then only
+	// the Area colour check is skipped.
+	switch shot, err := Area(ctx, shot.Bounds, nil); {
+	case errors.Is(err, syscall.ERROR_ACCESS_DENIED):
+		t.Log("Area: the screen cannot be read here:", err)
+	case err != nil:
+		t.Errorf("Area: %v", err)
+	case black(shot.Image):
+		t.Log("Area: the capture is all black: no interactive desktop")
+	default:
+		if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
+			t.Errorf("Area centre = %v, want %v", c, want)
+		}
 	}
-	if black(shot.Image) {
-		t.Skip("the Area capture is all black: no interactive desktop")
-	}
-	if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
-		t.Errorf("Area centre = %v, want %v", c, want)
-	}
-	if shot, err := Screen(ctx, nil); err != nil || shot.Image.Rect.Empty() {
+	if shot, err := Screen(ctx, nil); errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+		t.Log("Screen: the screen cannot be read here:", err)
+	} else if err != nil || shot.Image.Rect.Empty() {
 		t.Errorf("Screen = %v, %v", shot, err)
 	}
 	if _, err := Pick(ctx, nil); !errors.Is(err, ErrUnsupported) {

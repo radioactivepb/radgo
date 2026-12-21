@@ -184,44 +184,62 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	// PrintWindow waits on another thread, which may stop answering at
 	// any time: run it on a goroutine of its own, so the caller can
 	// leave when ctx ends. An abandoned capture finishes (and frees what
-	// it made) whenever that thread answers. Until then a window of the
-	// same thread is copied from the screen, so abandoned captures
-	// cannot pile up and one hung program blocks no other capture.
+	// it made) whenever that thread answers. Until then windows of that
+	// thread are copied from the screen, and so is every window while
+	// maxAbandoned captures are left waiting, so they cannot pile up.
 	printMu.Lock()
-	if printBusy[tid] {
+	if abandoned[tid] > 0 || abandonedAll >= maxAbandoned {
 		printMu.Unlock()
 		return capture(false)
 	}
-	printBusy[tid] = true
 	printMu.Unlock()
 	type result struct {
 		shot *Shot
 		err  error
 	}
 	ch := make(chan result, 1)
+	var finished, left bool // under printMu
 	go func() {
-		defer func() {
-			printMu.Lock()
-			delete(printBusy, tid)
-			printMu.Unlock()
-		}()
 		var r result
 		r.shot, r.err = capture(true)
+		printMu.Lock()
+		finished = true
+		if left {
+			abandoned[tid]--
+			if abandoned[tid] == 0 {
+				delete(abandoned, tid)
+			}
+			abandonedAll--
+		}
+		printMu.Unlock()
 		ch <- r
 	}()
 	select {
 	case r := <-ch:
 		return r.shot, r.err
 	case <-ctx.Done():
+		printMu.Lock()
+		if !finished {
+			left = true
+			abandoned[tid]++
+			abandonedAll++
+		}
+		printMu.Unlock()
 		return nil, ctx.Err()
 	}
 }
 
-// printBusy holds the window threads a PrintWindow capture is waiting on.
+// Captures whose caller left while PrintWindow still waited, by the
+// window's thread and in all.
 var (
-	printMu   sync.Mutex
-	printBusy = map[uint32]bool{}
+	printMu      sync.Mutex
+	abandoned    = map[uint32]int{}
+	abandonedAll int
 )
+
+// maxAbandoned bounds the captures left waiting, each holding an OS
+// thread and its buffers.
+const maxAbandoned = 4
 
 // printWindow has the window draw itself, GPU content and covered parts
 // included, and crops the result to its frame without the shadow. A

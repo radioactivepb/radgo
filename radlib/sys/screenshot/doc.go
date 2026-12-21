@@ -51,7 +51,8 @@
 // thread is waiting for (calling it on the window's own thread is fine).
 // When ctx ends Window returns at once; a PrintWindow still waiting
 // finishes in the background, and until it does, windows of that
-// thread are copied from the screen. On an HDR display the image is the
+// thread (and all windows, while four such captures wait) are copied
+// from the screen. On an HDR display the image is the
 // SDR version. Windows that ask to be left out of captures come out
 // black. Pick returns ErrUnsupported: Windows has no picker a program
 // can get pixels back from; draw your own over a Screen capture.

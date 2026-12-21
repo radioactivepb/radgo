@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	_ "image/png"
+	"image/png"
 	"io"
 	"math"
 	"os"
@@ -76,12 +76,10 @@ func decodeFile(path string, maxPx int) (*image.RGBA, error) {
 }
 
 func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	// png directly, so no other registered decoder reads the file.
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("screenshot: image file: %w", err)
-	}
-	if format != "png" {
-		return nil, fmt.Errorf("screenshot: image file in %s format", format)
 	}
 	// An image with 16 bits a channel decodes to 8 bytes a pixel (a
 	// 16-bit gray one too, when it has a transparent colour), so its
@@ -93,7 +91,7 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 	if err := checkSize(cfg.Width, cfg.Height, maxPx); err != nil {
 		return nil, err
 	}
-	src, _, err := image.Decode(bytes.NewReader(data))
+	src, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("screenshot: image file: %w", err)
 	}

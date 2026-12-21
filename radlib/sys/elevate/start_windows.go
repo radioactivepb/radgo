@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"runtime"
 	"strings"
@@ -51,9 +52,18 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer held.close()
+	heldOwned := true
+	defer func() {
+		if heldOwned {
+			held.close()
+		}
+	}()
 	if err := startHooks.check(held, path); err != nil {
 		return nil, err
+	}
+	// Run the canonical final path (SR0 I2), not the caller's spelling.
+	if fp, err := held.finalPath(path); err == nil {
+		path = strings.TrimPrefix(fp, `\\?\`)
 	}
 
 	name, err := newPipeName()
@@ -104,13 +114,19 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	select {
 	case sr = <-res:
 	case <-ctx.Done():
-		// The prompt cannot be taken down. When it ends, the process (if
-		// any) is stopped; it would find no pipe anyway.
+		// The prompt cannot be taken down. Until it ends, the path stays
+		// held and the pipe stays ours (no longer listening, so the
+		// helper cannot connect, and nobody else can take its name);
+		// then the process, if any, is stopped.
+		heldOwned, pipeOwned = false, false
+		cancelConnect()
 		go func() {
 			if r := <-res; r.proc != 0 {
 				syscall.TerminateProcess(r.proc, 1)
 				syscall.CloseHandle(r.proc)
 			}
+			syscall.CloseHandle(pipe)
+			held.close()
 		}()
 		return nil, ctx.Err()
 	}
@@ -305,20 +321,28 @@ func runas(path, params string, owner uintptr) <-chan runasResult {
 			res <- runasResult{err: err}
 			return
 		}
-		info := win32.ShellExecuteInfo{
-			// No class, no association: Mask never has SEE_MASK_CLASSNAME.
-			Mask:       win32.SEE_MASK_NOCLOSEPROCESS | win32.SEE_MASK_NOASYNC | win32.SEE_MASK_FLAG_NO_UI,
-			Wnd:        win32.HWND(owner),
-			Verb:       verb,
-			File:       file,
-			Parameters: par,
-			Directory:  dir, // not the caller's folder, which the user can write
-			Show:       win32.SW_HIDE,
-		}
+		info := runasInfo(verb, file, par, dir, owner)
 		err := win32.ShellExecuteEx(&info)
 		res <- runasResult{proc: syscall.Handle(info.Process), err: err}
 	}()
 	return res
+}
+
+// runasInfo is the ShellExecuteEx request: the runas verb on a path,
+// never a class or an association (Mask has no SEE_MASK_CLASSNAME or
+// SEE_MASK_CLASSKEY), the process handle returned, no error dialogs,
+// and System32 as the folder rather than the caller's, which the user
+// can write.
+func runasInfo(verb, file, params, dir *uint16, owner uintptr) win32.ShellExecuteInfo {
+	return win32.ShellExecuteInfo{
+		Mask:       win32.SEE_MASK_NOCLOSEPROCESS | win32.SEE_MASK_NOASYNC | win32.SEE_MASK_FLAG_NO_UI,
+		Wnd:        win32.HWND(owner),
+		Verb:       verb,
+		File:       file,
+		Parameters: params,
+		Directory:  dir,
+		Show:       win32.SW_HIDE,
+	}
 }
 
 func processImage(p syscall.Handle) (string, error) {
@@ -361,18 +385,30 @@ func holdPath(p string) (*heldPath, error) {
 		h, err := syscall.CreateFile(n, fileReadData|fileReadAttrs|readControl|synchronizeAccess,
 			syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, flags|openReparsePoint, 0)
 		if err != nil {
-			return &PathError{name, "cannot be held open: " + err.Error()}
+			return err
 		}
 		hp.h[name] = h
 		return nil
 	}
+	held := func(name string, err error) error { return &PathError{name, "cannot be held open: " + err.Error()} }
 	if err := open(p, 0); err != nil {
-		return nil, err
+		return nil, held(p, err)
+	}
+	// Files beside the program that change how Windows loads it, if
+	// they exist: an external manifest and a DotLocal folder.
+	for _, sib := range winSiblings(p) {
+		if err := open(sib, backupSemantics); err != nil {
+			if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) || errors.Is(err, syscall.ERROR_PATH_NOT_FOUND) {
+				continue
+			}
+			hp.close()
+			return nil, held(sib, err)
+		}
 	}
 	for d := winDir(p); ; d = winDir(d) {
 		if err := open(d, backupSemantics); err != nil {
 			hp.close()
-			return nil, err
+			return nil, held(d, err)
 		}
 		if len(d) == 3 {
 			return hp, nil
@@ -390,7 +426,7 @@ func (hp *heldPath) close() {
 func (hp *heldPath) get(p string) (syscall.Handle, error) {
 	h, ok := hp.h[p]
 	if !ok {
-		return 0, errors.New("not held open")
+		return 0, fs.ErrNotExist // a sibling that does not exist
 	}
 	return h, nil
 }

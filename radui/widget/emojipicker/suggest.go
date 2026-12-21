@@ -22,8 +22,10 @@ const maxShortcode = 64
 // it replaces the colon and the letters with the emoji. It offers at
 // most 8 rows. A nil a means English.
 //
-// The colon must start the text or follow a space or punctuation, so
-// "12:30" and "http://" offer nothing.
+// The colon must not follow a letter or number, a colon or a slash, so
+// "12:30", "NOTE:sm" and "http://" offer nothing. Chinese and Japanese
+// characters are the exception, as those scripts put no spaces between
+// words: "日本語:sm" offers completions.
 func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggestion {
 	if a == nil {
 		a = emoji.English()
@@ -57,7 +59,7 @@ func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggest
 // shortcodeAt finds the ":xy" that ends at caret in text: the colon's
 // byte offset and the letters after it. It returns -1 when there is
 // none, when fewer than two letters follow the colon, or when the
-// colon follows a letter or digit.
+// colon is inside a word (inWord).
 func shortcodeAt(text string, caret int) (start int, prefix string) {
 	if caret < 0 || caret > len(text) {
 		return -1, ""
@@ -71,12 +73,30 @@ func shortcodeAt(text string, caret int) (start int, prefix string) {
 	}
 	colon := i - 1
 	if colon > 0 {
-		r, _ := utf8.DecodeLastRuneInString(text[:colon])
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ':' || r == '/' {
+		if inWord(text[:colon]) {
 			return -1, "" // inside a word, a time, a URL, or "::"
 		}
 	}
 	return colon, text[i:caret]
+}
+
+// inWord reports whether a colon after s would be inside a word: s
+// ends in a letter or number (after any combining marks), a colon or a
+// slash. Chinese and Japanese characters do not count, as those scripts
+// put no spaces between words.
+func inWord(s string) bool {
+	for s != "" {
+		r, n := utf8.DecodeLastRuneInString(s)
+		if unicode.IsMark(r) {
+			s = s[:len(s)-n]
+			continue
+		}
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
+			return false
+		}
+		return unicode.IsLetter(r) || unicode.IsNumber(r) || r == ':' || r == '/'
+	}
+	return false
 }
 
 // isCodeByte reports whether b can be part of a shortcode: lower-case

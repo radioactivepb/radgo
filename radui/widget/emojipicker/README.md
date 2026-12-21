@@ -118,7 +118,7 @@ func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggest
 
 Suggest returns a function for TextField.Suggest that completes the ":shortcode" before the caret, once two or more of its letters are typed: ":thu" offers 👍 for ":thumbsup:". Each row shows the emoji and its shortcode, with the emoji's name in a's locale as detail; picking it replaces the colon and the letters with the emoji. It offers at most 8 rows. A nil a means English.
 
-The colon must start the text or follow a space or punctuation, so "12:30" and "http://" offer nothing.
+The colon must not follow a letter or number, a colon or a slash, so "12:30", "NOTE:sm" and "http://" offer nothing. Chinese and Japanese characters are the exception, as those scripts put no spaces between words: "日本語:sm" offers completions.
 
 <details><summary>Example</summary>
 <p>

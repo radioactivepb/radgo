@@ -76,9 +76,11 @@ type toolRoot struct {
 	owner  *Root
 	locale *locale.Tag
 	// held is set while the window waits for a modal dialog
-	// (toolBlocked), and focus is the widget that had the focus then.
+	// (toolBlocked), and focus holds the widgets that had the focus
+	// then, in its Root and in the Roots of its own dialog and tool
+	// windows.
 	held  bool
-	focus Widget
+	focus map[*Root]Widget
 }
 
 // OpenToolWindow shows content in a tool window owned by r's window
@@ -356,30 +358,47 @@ func (c *Root) syncToolHeld() bool {
 	switch {
 	case b && !t.held:
 		t.held = true
-		c.letGo()
+		t.focus = map[*Root]Widget{}
+		c.letGoAll(t.focus)
 	case !b && t.held:
 		t.held = false
-		if f := t.focus; f != nil && c.focus == nil && f.WidgetBase().root == c {
-			c.SetFocus(f)
+		for r, f := range t.focus {
+			if r.focus == nil && canFocus(f, r) {
+				r.SetFocus(f)
+			}
 		}
 		t.focus = nil
 	}
 	return b
 }
 
-// letGo ends the input under way in a tool window that starts to wait,
-// so nothing goes on behind the modal dialog: fingers down are
-// cancelled, a glide or long press stops, a drag inside the window ends
-// with nothing dropped, a held press gets PointerCancel, menus close,
-// and the focus leaves (a key held on a button does not click it; a
-// composition is committed).
-func (c *Root) letGo() {
+// letGoAll runs letGo on c and the Roots of its own dialog and tool
+// windows (theirs too), whose events c's Step forwards, keeping the
+// focus each had in focus.
+func (c *Root) letGoAll(focus map[*Root]Widget) {
+	if f := c.letGo(); f != nil {
+		focus[c] = f
+	}
+	for _, o := range slices.Clone(c.ownedRoots()) {
+		o.letGoAll(focus)
+	}
+}
+
+// letGo ends the input under way in a tool window that starts to wait
+// (or in one of its own dialog windows), so nothing goes on behind the
+// modal dialog: fingers down and a pinch are cancelled, a glide or long
+// press stops, a drag inside the window ends with nothing dropped, a
+// held press gets PointerCancel, menus close, and the focus leaves (a
+// key held on a button does not click it; a composition is committed).
+// It returns the widget that had the focus.
+func (c *Root) letGo() (focus Widget) {
 	for _, p := range slices.Clone(c.touch.pts) {
-		w := p.win
-		if w == nil {
-			w = c.Window()
-		}
-		c.Handle(window.TouchEvent{Window: w, Kind: window.TouchCancel, ID: p.id, X: p.pos.X, Y: p.pos.Y})
+		c.touchEvent(window.TouchEvent{Kind: window.TouchCancel, ID: p.id, Window: p.win}, p.pos)
+	}
+	c.touch.afterUp = 0
+	if c.touch.pinchW != nil {
+		c.touch.pinchTP = false
+		c.touchPinchEnd(true)
 	}
 	c.stopGlide()
 	c.cancelHold()
@@ -392,17 +411,18 @@ func (c *Root) letGo() {
 	}
 	c.buttons, c.mods = 0, 0
 	c.dismissOutside(nil)
-	if c.focus != nil {
-		c.tool.focus = c.focus
+	focus = c.focus
+	if focus != nil {
 		c.SetFocus(nil)
 	}
+	return focus
 }
 
 // blockedInput returns what a waiting tool window (toolBlocked) gets
 // for ev, and false to drop it. Its input under way ended when the wait
 // began (letGo), so all user input is dropped: pointer, buttons, keys,
-// text, input methods, scrolling, touch, pen, gestures and the close
-// button. A drag over it is told it left, so the desktop sees no
+// text, input methods, scrolling, touch, pen, gestures, pointer-lock
+// motion, native menu items and the close button. A drag over it is told it left, so the desktop sees no
 // target there. The pointer leaving still comes, to end hover.
 func blockedInput(ev window.Event) (window.Event, bool) {
 	switch e := ev.(type) {
@@ -413,7 +433,8 @@ func blockedInput(ev window.Event) (window.Event, bool) {
 			return window.DropEvent{Window: e.Window, Kind: window.DropLeave}, true
 		}
 	case window.ButtonEvent, window.KeyEvent, window.TextEvent, window.IMEEvent, window.ScrollEvent,
-		window.TouchEvent, window.PenEvent, window.GestureEvent, window.CloseEvent:
+		window.TouchEvent, window.PenEvent, window.GestureEvent, window.CloseEvent,
+		window.MenuEvent, window.RelativeMotionEvent:
 		return ev, false
 	}
 	return ev, true

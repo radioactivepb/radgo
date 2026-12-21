@@ -46,6 +46,9 @@ func newGroupView(d *Dock, n *node) *groupView {
 		if i >= 0 && i < len(n.panels) {
 			n.sel = n.panels[i]
 			g.showBody()
+			if fv := d.floats[n.float]; n.float != nil && fv != nil {
+				fv.setTitle(d)
+			}
 			d.changed()
 		}
 	}

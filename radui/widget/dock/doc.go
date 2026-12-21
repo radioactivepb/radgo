@@ -31,9 +31,27 @@
 //		log.Print(err) // the default layout stays
 //	}
 //
+// # Floating panels
+//
+// A panel floats in a tool window of its own (widget.Root.OpenToolWindow)
+// when the user drags its tab out of every window, or picks Float in the
+// group's menu; Dock.Float does it from code. The window stays above the
+// dock's window, is left out of the task bar, and hides and closes with
+// it. Dragging a tab onto a floating window adds it there as a tab;
+// dragging it back onto the dock, or Dock in the menu, docks it again.
+// The window's close button closes its panels (each OnClose may refuse;
+// a NoClose panel is docked). Layout keeps each floating window's size,
+// and on X11, Windows and macOS its place and monitor.
+//
+// Floating needs a window.Window host: elsewhere Float reports false and
+// a Layout's floating panels are docked. Dragging a tab out floats it
+// only where the platform tells a drop from a cancel (see
+// widget.Drag.DroppedOutside); Wayland compositors that do not report a
+// drop on nothing leave the menu as the way to float. Options.NoFloat
+// and Panel.NoFloat keep panels docked.
+//
 // # Status
 //
 // Experimental: new in 0.3 (radgo #42); the API may change before it is
-// marked stable. Floating panels come in a later part: until then every
-// panel stays docked.
+// marked stable.
 package dock

@@ -2190,7 +2190,7 @@ func InsertText(w Widget, s string) bool
 
 InsertText inserts s into w at its caret, as the user's own edit, and reports whether w took it.
 
-For this package's text widgets (TextField, TextArea, CodeEditor and RichEditor) it works as their InsertText method, and reports false when the text did not go in: s is empty, the widget is read\-only, s would pass the widget's max length, or its Filter rejects a rune of s. Nothing is changed then: s goes in whole or not at all. For another TextInserter it calls InsertText and reports true, unless the widget has a ReadOnly() bool method that reports true. For any other widget it sends s as a TextEvent (typed text) and reports whether the widget used it; some widgets ignore typed text while they do not have the focus.
+For this package's text widgets (TextField, TextArea, CodeEditor and RichEditor) it works as their InsertText method, and reports false when the text did not go in: s is empty, the widget is read\-only, s would pass the widget's max length, or its Filter rejects a rune of s. Nothing is changed then: s goes in whole or not at all. For another TextInserter (including a type that embeds one of these widgets) it calls InsertText and reports true, unless the widget has a ReadOnly() bool method that reports true. For any other widget it sends s as a TextEvent (typed text) and reports whether the widget used it; some widgets ignore typed text while they do not have the focus.
 
 The widget does not need the keyboard focus, and the focus does not move. A nil w reports false. Call it from the UI goroutine.
 

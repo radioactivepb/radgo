@@ -57,10 +57,9 @@ type App struct {
 type Options struct {
 	App App
 	// Dir is the install folder; empty means the platform default
-	// (Linux: ~/.local/share/<ID>). It must be absolute, end in App.ID
-	// or App.Name ("/home/u/Apps/Pad"), and must not be a root, the home
-	// folder, a standard folder (Documents, ~/.config, ...) or a folder
-	// that holds one.
+	// (Linux: ~/.local/share/<ID>). It must be absolute and must not be
+	// a root, the home folder, a standard folder (Documents, ~/.config,
+	// ...) or a folder that holds one.
 	Dir string
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.

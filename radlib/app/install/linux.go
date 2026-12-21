@@ -60,7 +60,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	}
 	dir, custom := def, false
 	if opt.Dir != "" {
-		if err := checkCustomDir(d, opt.Dir, a.ID, a.Name); err != nil {
+		if err := checkCustomDir(d, opt.Dir); err != nil {
 			return nil, err
 		}
 		dir, custom = opt.Dir, opt.Dir != def
@@ -115,6 +115,17 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			if err := w.check(iconPath(data, n, a.ID), nil); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if opt.Files != nil {
+		err := fs.WalkDir(opt.Files, ".", func(p string, de fs.DirEntry, err error) error {
+			if err != nil || de.IsDir() || !de.Type().IsRegular() || path.Clean(p) == name {
+				return err
+			}
+			return w.check(filepath.Join(dir, filepath.FromSlash(p)), nil)
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	if err := w.save(); err != nil {
@@ -247,12 +258,15 @@ func iconPath(data string, n int, id string) string {
 }
 
 // checkDesktopFree refuses to replace a desktop file that neither this
-// install's record nor radlib wrote (SR0 M3). One that radlib marked
-// (X-Radlib-Install from an install whose record is gone, X-Radlib-Assoc
-// from sys/assoc) may be replaced.
+// install's record nor radlib wrote (SR0 M3). One the record does not
+// list but radlib marked (X-Radlib-Install from an install whose record
+// is gone, X-Radlib-Assoc from sys/assoc) may be replaced. One the
+// record lists but someone changed (a menu editor keeps the marker) is
+// the user's now.
 func checkDesktopFree(w *writer, desktop string) error {
-	if w.check(desktop, nil) == nil {
-		return nil
+	err := w.check(desktop, nil)
+	if _, listed := w.rec.entry(desktop); err == nil || listed {
+		return err
 	}
 	fi, err := os.Lstat(desktop)
 	if err != nil {

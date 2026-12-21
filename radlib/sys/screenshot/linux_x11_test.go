@@ -329,3 +329,23 @@ func TestWaylandUnsupported(t *testing.T) {
 		t.Errorf("Monitors: %v", err)
 	}
 }
+
+func TestMarkPrimary(t *testing.T) {
+	a, b := image.Rect(-100, 0, 0, 100), image.Rect(0, 0, 100, 100)
+	for _, tc := range []struct {
+		ms   []Monitor
+		want int
+	}{
+		{[]Monitor{{Bounds: a}, {Bounds: b}}, 1},
+		{[]Monitor{{Bounds: a}, {Bounds: b.Add(image.Pt(5, 5))}}, 0},
+		{[]Monitor{{Bounds: a, Primary: true}, {Bounds: b}}, 0},
+		{nil, -1},
+	} {
+		markPrimary(tc.ms)
+		for i, m := range tc.ms {
+			if m.Primary != (i == tc.want) {
+				t.Errorf("%+v: monitor %d primary %v", tc.ms, i, m.Primary)
+			}
+		}
+	}
+}

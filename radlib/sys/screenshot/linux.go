@@ -310,5 +310,25 @@ func x11Monitors(c *x11.Conn) ([]Monitor, error) {
 			Primary: m.Primary,
 		})
 	}
+	markPrimary(ms)
 	return ms, nil
+}
+
+// markPrimary makes the monitor at 0,0 (else the first) primary when
+// the server names none, as Xvfb does.
+func markPrimary(ms []Monitor) {
+	for _, m := range ms {
+		if m.Primary {
+			return
+		}
+	}
+	for i, m := range ms {
+		if image.Pt(0, 0).In(m.Bounds) {
+			ms[i].Primary = true
+			return
+		}
+	}
+	if len(ms) > 0 {
+		ms[0].Primary = true
+	}
 }

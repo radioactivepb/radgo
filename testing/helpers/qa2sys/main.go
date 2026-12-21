@@ -63,8 +63,9 @@ var extra = map[string]func(args []string){}
 
 func usage() {
 	fmt.Println("usage: qa2sys trash PATH... | notify [flags] | notify-loop | tray [-wait D] | keyring [-keep] | keyring-leftovers | folder |")
-	fmt.Println("       fswatch [-r] PATH... | autostart on|off|status|check | idle [THRESHOLD] | power [inhibit idle|sleep] | hotkey KEYS | netmon")
-	fmt.Println("       screenshot monitors|screen|area [--] X,Y,W,H|window [-id N]|pick|color [-request]")
+	fmt.Println("       fswatch [-r] PATH... | autostart on|off|status|check | idle [THRESHOLD] | power [inhibit idle|sleep] | hotkey KEYS | netmon |")
+	fmt.Println("       screenshot monitors|screen|area [--] X,Y,W,H|window [-id N]|pick|color [-request] |")
+	fmt.Println("       nowplaying [-art FILE] [-window] [-no-runloop] [-wait D]")
 	os.Exit(2)
 }
 

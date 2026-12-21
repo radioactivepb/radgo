@@ -1,4 +1,4 @@
-//go:build (!unix && !windows) || darwin
+//go:build (!unix && !windows) || ios
 
 package screenshot
 

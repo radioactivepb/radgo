@@ -22,6 +22,7 @@ var (
 	procEnumDisplayMonitors          = user32.Proc("EnumDisplayMonitors")
 	procGetMonitorInfoW              = user32.Proc("GetMonitorInfoW")
 	procSetThreadDpiAwarenessContext = user32.Proc("SetThreadDpiAwarenessContext")
+	procIsHungAppWindow              = user32.Proc("IsHungAppWindow")
 	procGetDpiForMonitor             = win32.NewDLL("shcore.dll").Proc("GetDpiForMonitor")
 	procDwmGetWindowAttribute        = win32.NewDLL("dwmapi.dll").Proc("DwmGetWindowAttribute")
 )
@@ -37,8 +38,10 @@ const (
 	dwmwaExtendedFrame  = 9          // DWMWA_EXTENDED_FRAME_BOUNDS
 	monitorInfoPrimary  = 1          // MONITORINFOF_PRIMARY
 
-	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 as a handle value.
-	dpiPerMonitorV2 = ^uintptr(3) // (DPI_AWARENESS_CONTEXT)-4
+	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4, Windows 10 1703)
+	// and _PER_MONITOR_AWARE (-3, 1607) as handle values.
+	dpiPerMonitorV2 = ^uintptr(3)
+	dpiPerMonitor   = ^uintptr(2)
 )
 
 // winStripBytes bounds the DIB section one BitBlt fills.
@@ -52,7 +55,11 @@ func onThread(f func() error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if procSetThreadDpiAwarenessContext.Find() == nil { // Windows 10 1607
-		if old, _, _ := procSetThreadDpiAwarenessContext.Call(dpiPerMonitorV2); old != 0 {
+		old, _, _ := procSetThreadDpiAwarenessContext.Call(dpiPerMonitorV2)
+		if old == 0 {
+			old, _, _ = procSetThreadDpiAwarenessContext.Call(dpiPerMonitor)
+		}
+		if old != 0 {
 			defer procSetThreadDpiAwarenessContext.Call(old)
 		}
 	}
@@ -158,7 +165,11 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 }
 
 // printWindow has the window draw itself, GPU content and covered parts
-// included, and crops the result to its frame without the shadow.
+// included, and crops the result to its frame without the shadow. A
+// window whose program is not responding, or that is drawn at another
+// DPI than its monitor's (a DPI unaware program on a scaled monitor),
+// is copied from the screen instead: PrintWindow would wait on the
+// first and draw the second at the wrong size.
 func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error) {
 	wr, err := win32.GetWindowRect(hwnd)
 	if err != nil {
@@ -192,8 +203,14 @@ func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error
 	}
 	defer win32.ReleaseDC(0, sdc)
 	w, h := whole.Dx(), whole.Dy()
+	usePrint := !hung(hwnd) && win32.GetDpiForWindow(hwnd) == monitorDPI(win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST))
 	err = withDIB(sdc, w, h, func(mdc win32.HDC, pix []byte) error {
-		if r, _, _ := procPrintWindow.Call(uintptr(hwnd), uintptr(mdc), pwRenderFullContent); r == 0 {
+		printed := false
+		if usePrint {
+			r, _, _ := procPrintWindow.Call(uintptr(hwnd), uintptr(mdc), pwRenderFullContent)
+			printed = r != 0
+		}
+		if !printed {
 			// Fall back to the screen's pixels over the window.
 			if err := win32.BitBlt(mdc, 0, 0, int32(w), int32(h), sdc, int32(whole.Min.X), int32(whole.Min.Y), win32.SRCCOPY|captureBlt); err != nil {
 				return fmt.Errorf("screenshot: BitBlt: %w", err)
@@ -212,6 +229,23 @@ func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error
 		return nil, err
 	}
 	return &Shot{Image: img, Bounds: frame, Scale: 1}, nil
+}
+
+func hung(hwnd win32.HWND) bool {
+	if procIsHungAppWindow.Find() != nil {
+		return false
+	}
+	r, _, _ := procIsHungAppWindow.Call(uintptr(hwnd))
+	return r != 0
+}
+
+// monitorDPI returns a monitor's effective DPI, or 0.
+func monitorDPI(m win32.HMONITOR) uint32 {
+	var dx, dy uint32
+	if r, _, _ := procGetDpiForMonitor.Call(uintptr(m), 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r != 0 {
+		return 0
+	}
+	return dx
 }
 
 func pick(context.Context, *Options) (*Shot, error) { return nil, ErrUnsupported }
@@ -257,9 +291,8 @@ func monitors(ctx context.Context) ([]Monitor, error) {
 				continue
 			}
 			scale := 1.0
-			var dx, dy uint32
-			if r, _, _ := procGetDpiForMonitor.Call(h, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r == 0 && dx > 0 {
-				scale = float64(dx) / 96
+			if dpi := monitorDPI(win32.HMONITOR(h)); dpi > 0 {
+				scale = float64(dpi) / 96
 			}
 			ms = append(ms, Monitor{
 				Name:    syscall.UTF16ToString(mi.Device[:]),

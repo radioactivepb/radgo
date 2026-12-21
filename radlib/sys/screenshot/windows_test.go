@@ -89,7 +89,11 @@ func TestWindowsLive(t *testing.T) {
 	}
 	shot, err = Area(ctx, shot.Bounds, nil)
 	if err != nil {
-		t.Fatal(err)
+		// PrintWindow can work where the screen cannot be read.
+		t.Skip("Area: no readable screen:", err)
+	}
+	if black(shot.Image) {
+		t.Skip("the Area capture is all black: no interactive desktop")
 	}
 	if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
 		t.Errorf("Area centre = %v, want %v", c, want)

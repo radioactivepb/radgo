@@ -30,7 +30,7 @@ With only DISPLAY set the package talks X11 directly: no dialog, no file. Window
 
 ### Windows
 
-GDI copies the screen \(BitBlt, layered windows included\) with the calling thread made per monitor DPI aware for the call, so a program that is not DPI aware still gets sharp, physical pixels. Window has the window draw itself \(PrintWindow\), so covered parts and GPU content come out, and crops the shadow. On an HDR display the image is the SDR version. Windows that ask to be left out of captures come out black. Pick returns ErrUnsupported: Windows has no picker a program can get pixels back from; draw your own over a Screen capture.
+GDI copies the screen \(BitBlt, layered windows included\) with the calling thread made per monitor DPI aware for the call, so a program that is not DPI aware still gets sharp, physical pixels. Window has the window draw itself \(PrintWindow\), so covered parts and GPU content come out, and crops the shadow; a window of a program that is not responding, or of a DPI unaware program on a scaled monitor, is copied from the screen instead, with whatever covers it. PrintWindow waits for the window's thread: do not call Window from a goroutine that thread is waiting for, and know that ctx cannot end that wait. On an HDR display the image is the SDR version. Windows that ask to be left out of captures come out black. Pick returns ErrUnsupported: Windows has no picker a program can get pixels back from; draw your own over a Screen capture.
 
 ### Status
 

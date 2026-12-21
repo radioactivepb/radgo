@@ -234,13 +234,16 @@ type Options struct {
     // the secure-location check (ErrInsecurePath).
     Path string
     // Args follow HelperArg. They are passed as an argument array, never
-    // through a shell. At most 64, valid UTF-8 without control characters
-    // (pkexec shows them in its dialog), DefaultMaxArgs bytes together.
+    // through a shell. At most 64, DefaultMaxArgs bytes together, valid
+    // UTF-8 of letters, marks, digits, punctuation, symbols and the plain
+    // space only: no control, format, invisible or other blank characters
+    // (pkexec shows them in its dialog).
     // The helper refuses them unless its Server.CheckArgs accepts them.
     Args []string
     // Prompt is an extra line in the macOS password dialog ("Pad needs to
-    // stop another user's process."): valid UTF-8 without control
-    // characters, at most 256 bytes. It is the app's own text shown in a
+    // stop another user's process."): valid UTF-8 without control,
+    // format (but ZWNJ, ZWJ and the soft hyphen), private-use or
+    // unassigned characters, at most 256 bytes. It is the app's own text shown in a
     // system dialog, so never put request data in it. Ignored on Linux
     // and Windows, whose dialogs show fixed text.
     Prompt string

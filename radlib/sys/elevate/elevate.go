@@ -60,13 +60,16 @@ type Options struct {
 	// the secure-location check (ErrInsecurePath).
 	Path string
 	// Args follow HelperArg. They are passed as an argument array, never
-	// through a shell. At most 64, valid UTF-8 without control characters
-	// (pkexec shows them in its dialog), DefaultMaxArgs bytes together.
+	// through a shell. At most 64, DefaultMaxArgs bytes together, valid
+	// UTF-8 of letters, marks, digits, punctuation, symbols and the plain
+	// space only: no control, format, invisible or other blank characters
+	// (pkexec shows them in its dialog).
 	// The helper refuses them unless its Server.CheckArgs accepts them.
 	Args []string
 	// Prompt is an extra line in the macOS password dialog ("Pad needs to
-	// stop another user's process."): valid UTF-8 without control
-	// characters, at most 256 bytes. It is the app's own text shown in a
+	// stop another user's process."): valid UTF-8 without control,
+	// format (but ZWNJ, ZWJ and the soft hyphen), private-use or
+	// unassigned characters, at most 256 bytes. It is the app's own text shown in a
 	// system dialog, so never put request data in it. Ignored on Linux
 	// and Windows, whose dialogs show fixed text.
 	Prompt string
@@ -147,15 +150,15 @@ func checkOptions(opt *Options) (*Options, error) {
 	}
 	n := 0
 	for _, a := range o.Args {
-		if !utf8.ValidString(a) || strings.IndexFunc(a, isControl) >= 0 {
-			return nil, errors.New("elevate: an argument has a control character or is not valid UTF-8")
+		if !utf8.ValidString(a) || strings.IndexFunc(a, isHiddenArg) >= 0 {
+			return nil, errors.New("elevate: an argument has a control, invisible or blank character, or is not valid UTF-8")
 		}
 		n += len(a)
 	}
 	if n > DefaultMaxArgs {
 		return nil, fmt.Errorf("elevate: arguments are %d bytes, more than %d", n, DefaultMaxArgs)
 	}
-	if len(o.Prompt) > 256 || !utf8.ValidString(o.Prompt) || strings.IndexFunc(o.Prompt, isControl) >= 0 {
+	if len(o.Prompt) > 256 || !utf8.ValidString(o.Prompt) || strings.IndexFunc(o.Prompt, isHiddenText) >= 0 {
 		return nil, errors.New("elevate: Prompt must be valid UTF-8 of at most 256 bytes without control characters")
 	}
 	if o.MaxMessage < 0 || o.MaxMessage > 64<<20 {
@@ -180,6 +183,36 @@ func isControl(r rune) bool {
 		return true
 	}
 	return false
+}
+
+// isHiddenText reports characters refused in Options.Prompt: those of
+// isControl, private-use and unassigned code points (a newer text
+// engine may draw them as anything, or as format characters), and the
+// default-ignorable code points outside category Cf (combining
+// grapheme joiner, Hangul fillers). Variation selectors pass: emoji
+// need them, and the Prompt is the app's own prose.
+func isHiddenText(r rune) bool {
+	if isControl(r) || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) {
+		return true
+	}
+	return r != 0x200C && r != 0x200D && r != 0x00AD && !unicode.IsGraphic(r)
+}
+
+// isHiddenArg is the stricter rule for Options.Args, which pkexec shows
+// in its dialog and which may name files: only graphic characters and
+// the plain space. Refused besides isHiddenText: ZWNJ, ZWJ and the soft
+// hyphen, variation selectors, every space but U+0020, and the braille
+// blank, all of which draw as nothing or as a blank, so "/etc/pass\u00ADwd"
+// could look like "/etc/passwd".
+func isHiddenArg(r rune) bool {
+	switch {
+	case r == ' ':
+		return false
+	case r == 0x200C, r == 0x200D, r == 0x00AD, r == 0x2800,
+		unicode.Is(unicode.Variation_Selector, r), unicode.Is(unicode.Zs, r):
+		return true
+	}
+	return isHiddenText(r)
 }
 
 // sanitize makes s safe to print (SR0 M6): invalid UTF-8 replaced, C0,

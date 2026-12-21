@@ -78,6 +78,33 @@ type Drag struct {
 	img     *text.Layout
 	imgRect gfx.Rect // where the image was painted, window coordinates
 	endHook func()   // the source view's own end, before OnEnd
+	// endKind, endX, endY and endOK are what the desktop said about the
+	// end of a drag handed to it (window.DragEndEvent).
+	endKind    window.DragEndKind
+	endX, endY int
+	endOK      bool
+}
+
+// DroppedOutside reports, from OnEnd, that the user let go of the drag
+// outside every window of this process and no application took it.
+// It is false for a drag dropped on a window of this process, for a
+// cancelled one, and where the platform cannot tell a drop from a
+// cancel (window.DragEndUnknown, as on Wayland when the compositor does
+// not report the drop).
+//
+// Experimental: new in 0.3.
+func (d *Drag) DroppedOutside() bool {
+	return d.out && !d.dropped && d.endKind == window.DragEndDropped && d.done == window.DragNone
+}
+
+// DropPoint returns, from OnEnd, where on the desktop a drag that left
+// its window ended, in the coordinates of window.Window.ScreenPosition;
+// ok is false for a drag that ended inside its window and where the
+// platform does not say (Wayland).
+//
+// Experimental: new in 0.3.
+func (d *Drag) DropPoint() (x, y int, ok bool) {
+	return d.endX, d.endY, d.endOK
 }
 
 // finish reports the end of the drag to its source.
@@ -257,6 +284,7 @@ func (r *Root) BeginDrag(d *Drag) bool {
 	dragSession.d = d
 	dragSession.Unlock()
 	d.root, d.out, d.dropped, d.done = r, false, false, window.DragNone
+	d.endKind, d.endX, d.endY, d.endOK = window.DragEndUnknown, 0, 0, false
 	if d.Label != "" || d.Icon != nil || d.Count > 1 {
 		face := r.theme.Body()
 		d.img = face.Layout(d.Label, text.Options{MaxWidth: 240, Truncate: true})
@@ -447,7 +475,11 @@ func (r *Root) dragEnded(e window.DragEndEvent) bool {
 	act := e.Action
 	if d.dropped {
 		act = d.done // a drop in this process knows what it did
+	} else {
+		d.done = act // what another application did, for DroppedOutside
 	}
+	d.endKind = e.Kind
+	d.endX, d.endY, d.endOK = e.ScreenX, e.ScreenY, e.ScreenKnown
 	r.endDrag()
 	d.finish(act)
 	return true

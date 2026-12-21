@@ -299,8 +299,9 @@ func (r *Root) retireDialogs() {
 }
 
 // closeDialogRoots closes the dialog windows r owns, newest first,
-// without OnCancel, as its window closes.
+// without OnCancel, and its tool windows, as its window closes.
 func (r *Root) closeDialogRoots() {
+	r.closeToolRoots() // and its tool windows (toolwindow.go)
 	for len(r.dialogRoots) > 0 {
 		c := r.dialogRoots[len(r.dialogRoots)-1]
 		if c.dlg.d.child == c {
@@ -448,14 +449,14 @@ func (c *Root) growDialogWindow() {
 // Dialog.Measure's minimum width; a narrower window keeps its width.
 const dialogMinW = 320
 
-// dialogRootFor returns the dialog Root among r's whose window is t's
-// top-level window or owns it, or nil.
+// dialogRootFor returns the dialog or tool window Root among r's whose
+// window is t's top-level window or owns it, or nil.
 func (r *Root) dialogRootFor(t *window.Window) *Root {
-	if len(r.dialogRoots) == 0 {
+	if len(r.dialogRoots) == 0 && len(r.toolRoots) == 0 {
 		return nil
 	}
 	for o := t.Toplevel(); o != nil; o = o.Owner() {
-		for _, c := range r.dialogRoots {
+		for _, c := range r.ownedRoots() {
 			if cw, ok := c.host.(*window.Window); ok && cw == o {
 				return c
 			}
@@ -465,9 +466,9 @@ func (r *Root) dialogRootFor(t *window.Window) *Root {
 }
 
 // drivesDialogWindow reports whether t is the window of one of r's
-// dialog Roots, nested ones included.
+// dialog or tool window Roots, nested ones included.
 func (r *Root) drivesDialogWindow(t *window.Window) bool {
-	for _, c := range r.dialogRoots {
+	for _, c := range r.ownedRoots() {
 		if cw, ok := c.host.(*window.Window); ok && cw == t || c.drivesDialogWindow(t) {
 			return true
 		}
@@ -506,23 +507,36 @@ func (r *Root) wantsDialogWindow() bool {
 // events about no window are not: the owner's settings reach them
 // through syncDialogRoot.
 func (r *Root) stepDialogEvent(ev window.Event) {
-	for _, c := range slices.Clone(r.dialogRoots) {
+	for _, c := range slices.Clone(r.ownedRoots()) {
 		c.Step(ev)
 	}
 }
 
-// dialogRootOf returns the Root of one of r's dialog windows (or of
-// theirs) that w belongs to, or nil: SetFocus on r with a widget of a
-// dialog shown in a window focuses it there, as it would in a layer.
+// dialogRootOf returns the Root of one of r's dialog or tool windows
+// (or of theirs) that w belongs to, or nil: SetFocus on r with a widget
+// of a dialog shown in a window focuses it there, as it would in a
+// layer.
 func (r *Root) dialogRootOf(w Widget) *Root {
-	if w == nil || len(r.dialogRoots) == 0 {
+	if w == nil || len(r.dialogRoots) == 0 && len(r.toolRoots) == 0 {
 		return nil
 	}
 	wr := w.WidgetBase().root
-	for c := wr; c != nil && c.dlg != nil; c = c.dlg.owner {
-		if c.dlg.owner == r {
+	for c := wr; c != nil; c = c.ownerRoot() {
+		if c.ownerRoot() == r {
 			return wr
 		}
+	}
+	return nil
+}
+
+// ownerRoot returns the Root that drives r's dialog or tool window, or
+// nil.
+func (r *Root) ownerRoot() *Root {
+	switch {
+	case r.dlg != nil:
+		return r.dlg.owner
+	case r.tool != nil:
+		return r.tool.owner
 	}
 	return nil
 }

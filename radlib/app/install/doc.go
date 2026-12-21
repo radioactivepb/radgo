@@ -44,7 +44,9 @@
 // had planned (in the install folder, or named for the ID: not the
 // command link), are removed whatever their content. Neither holds in a
 // folder chosen with Options.Dir, where only the hash counts, so a
-// program updated there is left. Desktop files are compared without their
+// program updated there is left. A reinstall replaces the program file
+// at the path Install chose, in either kind of folder: that is what a
+// reinstall is for. Desktop files are compared without their
 // MimeType lines, which sys/assoc changes in place. Files the program
 // creates later in its install folder stay: keep settings and data in
 // the folders sys/dirs names, not beside the program. Files Uninstall

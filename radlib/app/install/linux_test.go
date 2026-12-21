@@ -830,3 +830,25 @@ func TestPlannedCommandLinkNotOurs(t *testing.T) {
 		t.Error("user script removed")
 	}
 }
+
+// TestPlannedOtherApp: a planned entry naming another app whose ID
+// starts with this one is not Install's.
+func TestPlannedOtherApp(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := readRec(t, f)
+	other := filepath.Join(f.data, "applications", testID+".Editor.desktop")
+	os.WriteFile(other, []byte("[Desktop Entry]\nName=Other\n"), 0o644)
+	r.Files = append(r.Files, entry{Path: other})
+	writeRec(t, f, r)
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || !slices.Contains(le.Paths, other) {
+		t.Errorf("Uninstall: %v", err)
+	}
+	if !exists(other) {
+		t.Error("another app's desktop file removed")
+	}
+}

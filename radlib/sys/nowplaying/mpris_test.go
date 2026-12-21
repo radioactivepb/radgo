@@ -188,7 +188,9 @@ func TestMPRIS(t *testing.T) {
 	if v := prop(playerIface, "PlaybackStatus"); v != "Playing" {
 		t.Fatal(v)
 	}
-	if v := prop(playerIface, "Position"); v != int64(42_000_000) {
+	// Sent as the position at the time of sending, so a little more
+	// while playing.
+	if v, _ := prop(playerIface, "Position").(int64); v < 42_000_000 || v > 43_000_000 {
 		t.Fatal(v)
 	}
 	call(playerIface, "PlayPause", "") // Playing: pauses

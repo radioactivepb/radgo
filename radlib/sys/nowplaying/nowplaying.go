@@ -176,7 +176,9 @@ type Options struct {
 	Window uintptr
 	// SkipInterval is how far the skip buttons move, through OnSeek
 	// (macOS's skip commands, Windows's fast forward and rewind). Zero
-	// means DefaultSkipInterval.
+	// means DefaultSkipInterval. macOS shows its skip buttons in place
+	// of next and previous, so it offers them only when OnNext and
+	// OnPrevious are both nil (a podcast or audiobook player).
 	SkipInterval time.Duration
 
 	// OnPlay, OnPause, OnStop, OnNext and OnPrevious are the transport

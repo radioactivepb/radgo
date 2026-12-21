@@ -134,10 +134,10 @@ func TestImageStride(t *testing.T) {
 	}
 }
 
-// TestCaptureE2E draws into a window on a real X server (Xvfb, with
+// TestX11CaptureE2E draws into a window on a real X server (Xvfb, with
 // RADUI_E2E=1 and DISPLAY set) and reads it back with the capture
 // requests.
-func TestCaptureE2E(t *testing.T) {
+func TestX11CaptureE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
 	}

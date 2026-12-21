@@ -2,6 +2,7 @@ package install
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,8 +17,10 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
 
 const (
@@ -41,8 +44,13 @@ type record struct {
 	CustomDir bool      `json:"customDir,omitempty"`
 	Target    string    `json:"target"`
 	Installed time.Time `json:"installed"`
-	Assoc     bool      `json:"assoc,omitempty"`
-	Registry  []string  `json:"registry,omitempty"`
+	// Types are the file types and URL schemes Install registered last
+	// (see planTypes).
+	Types *assoc.Types `json:"types,omitempty"`
+	// Registry are the keys Install wrote under HKEY_CURRENT_USER
+	// (Windows), each recorded before it is written. Uninstall removes
+	// only the uninstall entry for the record's ID, whatever this says.
+	Registry []string `json:"registry,omitempty"`
 	// Dirs are the folders Install created, each recorded before its mkdir.
 	Dirs  []string `json:"dirs,omitempty"`
 	Files []entry  `json:"files,omitempty"`
@@ -146,6 +154,34 @@ func (r *record) check(id string) error {
 		}
 	}
 	return nil
+}
+
+// lockRecords takes the lock that runs one Install or Uninstall at a
+// time for the user, so two of them cannot each read the record and
+// then save over the other's entries. The lock file stays in the
+// records folder: removing it would let a waiting process lock a file
+// that a third one no longer sees.
+func lockRecords(ctx context.Context, d *dirs.Dirs) (unlock func(), err error) {
+	dir := recordDir(d)
+	if dir == "" || !filepath.IsAbs(dir) {
+		return nil, errors.New("install: no user data folder")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	p := filepath.Join(dir, ".lock")
+	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("install: %s is not a regular file", p)
+	}
+	f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := flock.LockContext(ctx, f, flock.Exclusive); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("install: waiting for another install or uninstall: %w", err)
+	}
+	return func() { f.Close() }, nil
 }
 
 func (r *record) save(d *dirs.Dirs) error {
@@ -382,7 +418,11 @@ func (rs *roots) removeEntry(e entry) bool {
 	default:
 		return false // planned in an Options.Dir folder: content unknown
 	}
-	return removeIn(root, rel) == nil
+	err = root.Remove(rel)
+	if err != nil && e.Path == rs.target && moveRunning != nil {
+		err = moveRunning(root, rootDir, rel)
+	}
+	return err == nil
 }
 
 // plannedOurs reports whether a planned (unhashed) entry at p counts as
@@ -441,7 +481,7 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 			if p == rs.dir && !rs.custom {
 				removeTemps(root, rel)
 			}
-			if err := removeIn(root, rel); err != nil && p == rs.dir {
+			if err := root.Remove(rel); err != nil && p == rs.dir {
 				kept = append(kept, p)
 			}
 		}
@@ -475,9 +515,66 @@ func removeTemps(root *os.Root, rel string) {
 	}
 }
 
-// removeIn removes rel inside root; a hook for Windows, which cannot
-// remove the running program (slice 5 renames it aside).
-var removeIn = func(root *os.Root, rel string) error { return root.Remove(rel) }
+// moveRunning, when set, moves the program at rel inside root (the
+// folder dir) out of the way after a removal failed: Windows cannot
+// remove a running program, but it can rename it.
+var moveRunning func(root *os.Root, dir, rel string) error
+
+// updateFiles returns the names app/update leaves beside target in its
+// folder: the kept previous version ".<name>.previous", a staged update
+// ".<name>.new-<hex>" and a program moved aside ".<name>.old-<hex>"
+// (see update.PreviousPath).
+func updateFiles(names []string, target string) []string {
+	base := "." + target
+	var out []string
+	for _, n := range names {
+		if n == base+".previous" {
+			out = append(out, n)
+			continue
+		}
+		for _, tag := range []string{".new-", ".old-"} {
+			if rest, ok := strings.CutPrefix(n, base+tag); ok && len(rest) == 12 {
+				if _, err := hex.DecodeString(rest); err == nil {
+					out = append(out, n)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// removeUpdateFiles removes what app/update left beside the program in
+// the install folder. In the default folder, which is named for the app,
+// those names are Install's own (as the program is): files and links go
+// whatever their content. A folder (a staged archive) is left, as Uninstall
+// never removes a tree. In an Options.Dir folder nothing is removed. What
+// stays is returned.
+func (rs *roots) removeUpdateFiles() (left []string) {
+	if rs.target == "" || filepath.Dir(rs.target) != rs.dir {
+		return nil
+	}
+	root, err := openRoot(rs.dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	d, err := root.Open(".")
+	if err != nil {
+		return nil
+	}
+	names, _ := d.Readdirnames(-1)
+	d.Close()
+	for _, n := range updateFiles(names, filepath.Base(rs.target)) {
+		fi, err := root.Lstat(n)
+		if err != nil {
+			continue
+		}
+		if rs.custom || fi.IsDir() || root.Remove(n) != nil {
+			left = append(left, filepath.Join(rs.dir, n))
+		}
+	}
+	return left
+}
 
 // hashFile is contentSum of the file at path.
 func hashFile(path string) (string, error) { return sumFile(path, path) }

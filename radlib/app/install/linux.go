@@ -11,11 +11,9 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
@@ -55,38 +53,16 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, custom := def, false
-	if opt.Dir != "" {
-		if err := checkCustomDir(d, opt.Dir); err != nil {
-			return nil, err
-		}
-		dir, custom = opt.Dir, opt.Dir != def
-	}
-	rec := &record{Format: recordFormat, State: stateInstalling, ID: a.ID, Name: a.Name, Version: a.Version, Dir: dir, CustomDir: custom}
-	if old, err := readRecord(d, a.ID); err == nil {
-		if old.Dir != dir || old.CustomDir != custom {
-			return nil, fmt.Errorf("install: already installed in %s; uninstall first to change the folder", old.Dir)
-		}
-		if _, err := old.roots(d); err != nil {
-			return nil, err
-		}
-		// Keep what the old install wrote, so Uninstall still finds it.
-		rec.Files, rec.Dirs, rec.Assoc = old.Files, old.Dirs, old.Assoc
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	rs, err := rec.roots(d)
-	if err != nil {
-		return nil, err
-	}
-	w := &writer{d: d, rec: rec, roots: rs, approved: map[string]bool{}}
-	data := d.DataHome()
 	name := filepath.Base(src)
 	if isAppImage {
 		name = a.ID + ".AppImage"
 	}
-	target := filepath.Join(dir, name)
-	rec.Target = target
+	j, err := newJob(ctx, opt, d, def, name)
+	if err != nil {
+		return nil, err
+	}
+	w, rec, dir, target := j.w, j.rec, j.dir, j.target
+	data := d.DataHome()
 	desktop := filepath.Join(data, "applications", a.ID+".desktop")
 	var link string
 	if opt.Command != "" {
@@ -114,68 +90,20 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			}
 		}
 	}
-	if opt.Files != nil {
-		err := fs.WalkDir(opt.Files, ".", func(p string, de fs.DirEntry, err error) error {
-			if err != nil || de.IsDir() || !de.Type().IsRegular() || path.Clean(p) == name {
-				return err
-			}
-			sum := func() (string, error) {
-				f, err := opt.Files.Open(p)
-				if err != nil {
-					return "", err
-				}
-				defer f.Close()
-				return hashReader(f)
-			}
-			return w.check(filepath.Join(dir, filepath.FromSlash(p)), sum)
-		})
-		if err != nil {
-			return nil, err
-		}
+	if err := j.checkFiles(); err != nil {
+		return nil, err
 	}
 	if err := w.save(); err != nil {
 		return nil, err
 	}
-	step := func() error { return ctx.Err() }
 
 	if err := w.mkdirAll(dir); err != nil {
 		return nil, err
 	}
-	if opt.Files != nil {
-		err := fs.WalkDir(opt.Files, ".", func(p string, de fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if err := step(); err != nil {
-				return err
-			}
-			full := filepath.Join(dir, filepath.FromSlash(p))
-			if de.IsDir() {
-				return w.mkdirAll(full)
-			}
-			if !de.Type().IsRegular() || path.Clean(p) == name {
-				return nil
-			}
-			fi, err := de.Info()
-			if err != nil {
-				return err
-			}
-			f, err := opt.Files.Open(p)
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			perm := fs.FileMode(0o644)
-			if fi.Mode()&0o111 != 0 {
-				perm = 0o755
-			}
-			return w.writeFile(full, f, perm)
-		})
-		if err != nil {
-			return nil, fmt.Errorf("install: copying files: %w", err)
-		}
+	if err := j.copyFiles(); err != nil {
+		return nil, err
 	}
-	if err := step(); err != nil {
+	if err := j.step(); err != nil {
 		return nil, err
 	}
 	if !samePath(src, target) {
@@ -195,7 +123,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if a.Icon != nil {
 		hicolor := filepath.Join(data, "icons", "hicolor")
 		for _, n := range iconSizes {
-			if err := step(); err != nil {
+			if err := j.step(); err != nil {
 				return nil, err
 			}
 			img := a.Icon(n)
@@ -215,33 +143,29 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		os.Chtimes(hicolor, now, now) // icon caches look at the theme folder's time
 	}
 
-	types := len(a.Types.Schemes)+len(a.Types.Files) > 0
+	app := assoc.App{ID: a.ID, Name: a.Name, Exec: []string{target}, Icon: icon}
+	if err := unregisterOld(ctx, w, j.types, app); err != nil {
+		return nil, err
+	}
 	e := desktopentry.Entry{
 		Type: "Application", Name: a.Name, Comment: a.Summary, Icon: icon,
 		Exec: desktopentry.QuoteArgs([]string{target}), TryExec: target,
 		Categories: a.Categories,
-		MimeType:   keptTypes(w, desktop),
 		Extra:      map[string]string{"X-Radlib-Install": "true"},
 	}
-	if types || len(e.MimeType) > 0 {
-		e.Exec += " %U"
+	if !j.types.unregister {
+		// The types are registered already (planTypes): keep them, and
+		// any the program registered itself at run time.
+		e.MimeType = keptTypes(w, desktop)
 	}
-	if len(e.MimeType) > 0 && !rec.Assoc {
-		rec.Assoc = true // Uninstall unregisters them
-		if err := w.save(); err != nil {
-			return nil, err
-		}
+	if !emptyTypes(&a.Types) || len(e.MimeType) > 0 {
+		e.Exec += " %U"
 	}
 	if err := w.writeFile(desktop, bytes.NewReader(e.File().Bytes()), 0o644); err != nil {
 		return nil, err
 	}
-	if types {
-		rec.Assoc = true
-		if err := w.save(); err != nil {
-			return nil, err
-		}
-		app := assoc.App{ID: a.ID, Name: a.Name, Exec: []string{target}, Icon: icon}
-		err := assoc.RegisterContext(ctx, app, a.Types)
+	if j.types.register {
+		err := registerNew(ctx, w, j.types, app, a.Types)
 		// assoc adds MimeType to our desktop file in place, also when it
 		// fails later on: record the new content either way, so Uninstall
 		// still knows the file as ours.
@@ -257,12 +181,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, err
 		}
 	}
-	rec.State = stateInstalled
-	rec.Installed = sys.now().UTC().Truncate(time.Second)
-	if err := w.save(); err != nil {
-		return nil, err
-	}
-	return &Installation{ID: a.ID, Version: a.Version, Dir: dir, Target: target, Installed: rec.Installed}, nil
+	return j.finish()
 }
 
 // keptTypes returns the MimeType list of the desktop file Install is
@@ -360,13 +279,14 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 	// Always: the program may have registered types at run time. A
 	// failure here does not stop the removal of files (it is reported
 	// with them), so Uninstall can always finish.
-	assocErr := assoc.UnregisterContext(ctx, assoc.App{ID: r.ID, Name: r.Name})
+	assocErr := assocSys.unregister(ctx, assoc.App{ID: r.ID, Name: r.Name})
 	var left []string
 	for i := len(r.Files) - 1; i >= 0; i-- {
 		if !rs.removeEntry(r.Files[i]) {
 			left = append(left, r.Files[i].Path)
 		}
 	}
+	left = append(left, rs.removeUpdateFiles()...)
 	left = append(left, rs.removeDirs(r.Dirs)...)
 	if data := d.DataHome(); data != "" {
 		now := sys.now()

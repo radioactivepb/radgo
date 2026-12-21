@@ -20,6 +20,14 @@
 // File types and URL schemes are registered through sys/assoc with the
 // installed path.
 //
+// The record lists the file types and URL schemes Install registered.
+// A reinstall with the same set registers nothing, so the user's own
+// choice of default app stays; when the set changed, Install
+// unregisters the old set (also types the program registered itself at
+// run time) and registers the new one. One Install or Uninstall runs at
+// a time for the user: the others wait for a lock in the records
+// folder, or until their ctx ends.
+//
 // Install never asks for administrator rights and never shows UI: the
 // program asks the user. Find, Install, Uninstall and Relaunch refuse to run
 // with administrator rights (ErrElevated): an elevated process would
@@ -49,7 +57,10 @@
 // reinstall is for. Desktop files are compared without their
 // MimeType lines, which sys/assoc changes in place. Files the program
 // creates later in its install folder stay: keep settings and data in
-// the folders sys/dirs names, not beside the program. Files Uninstall
+// the folders sys/dirs names, not beside the program. What app/update
+// leaves beside the program (the kept previous version, a staged
+// update, a program moved aside) goes too in the default folder; in an
+// Options.Dir folder it stays and is reported. Files Uninstall
 // leaves behind are listed in a *LeftoverError.
 //
 // These rules limit what a changed record can do, but a program that

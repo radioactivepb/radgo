@@ -81,14 +81,15 @@ type Task struct {
 // left behind only while fn ignores its context. A panic in fn is not
 // recovered: like any goroutine's, it ends the program.
 //
-// On the Root of a dialog window (ShowDialogWindow), Go runs the task
-// on the Root that showed the dialog, as for a dialog shown in the
-// window: it outlives the dialog and is among that Root's Tasks.
+// On the Root of a dialog window (ShowDialogWindow) or a tool window
+// (OpenToolWindow), Go runs the task on the Root that opened it, as for
+// a dialog shown in the window: it outlives the window and is among
+// that Root's Tasks.
 //
 // Call Go on the UI goroutine. A nil ctx means context.Background().
 func (r *Root) Go(ctx context.Context, fn TaskFunc, opt *TaskOptions) *Task {
-	if r.dlg != nil && r.dlg.owner != nil {
-		return r.dlg.owner.Go(ctx, fn, opt)
+	if o := r.ownerRoot(); o != nil {
+		return o.Go(ctx, fn, opt)
 	}
 	if ctx == nil {
 		ctx = context.Background()

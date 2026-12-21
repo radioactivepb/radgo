@@ -4,6 +4,7 @@ package window
 
 import (
 	"errors"
+	"math"
 	"sync"
 	"syscall"
 	"unicode/utf16"
@@ -644,6 +645,41 @@ type dropSource struct {
 	b       *winBackend
 	ww      *winWindow
 	buttons uint32
+	// kind is how QueryContinueDrag saw the drag end, and pt, with
+	// ptOK, where the cursor was then, in device pixels.
+	kind DragEndKind
+	pt   win32.Point
+	ptOK bool
+}
+
+// ended records how the drag ends from QueryContinueDrag's answer hr.
+func (s *dropSource) ended(hr uint32) {
+	switch hr {
+	case hrDragDropSDrop:
+		s.kind = DragEndDropped
+	case hrDragDropSCancel:
+		s.kind = DragEndCancelled
+	default:
+		return
+	}
+	if pt, err := win32.GetCursorPos(); err == nil {
+		s.pt, s.ptOK = pt, true
+	}
+}
+
+// endEvent is the DragEndEvent of the drag, with action a.
+func (s *dropSource) endEvent(a DragAction) DragEndEvent {
+	e := DragEndEvent{Window: s.ww.w, Action: a, Kind: s.kind}
+	if s.ptOK {
+		sc := s.ww.w.scale
+		if ms, ok := monitorScale(win32.MonitorFromPoint(s.pt, win32.MONITOR_DEFAULTTONEAREST)); ok {
+			sc = ms
+		}
+		e.ScreenX = int(math.Round(float64(s.pt.X) / sc))
+		e.ScreenY = int(math.Round(float64(s.pt.Y) / sc))
+		e.ScreenKnown = true
+	}
+	return e
 }
 
 // startDrag prepares a drag of data from a press in this window; pump
@@ -735,7 +771,8 @@ func (b *winBackend) runDrag() {
 		comCall(d.data, dataObjRelease)
 		return
 	}
-	src, err := newCOMObject(&dropSourceVtbl[0], &comObject{source: &dropSource{b: b, ww: d.ww, buttons: d.buttons}})
+	ds := &dropSource{b: b, ww: d.ww, buttons: d.buttons}
+	src, err := newCOMObject(&dropSourceVtbl[0], &comObject{source: ds})
 	if err != nil {
 		comCall(d.data, dataObjRelease)
 		b.app.push(DragEndEvent{Window: d.ww.w, Action: DragNone})
@@ -757,7 +794,7 @@ func (b *winBackend) runDrag() {
 	b.oleExit()
 	if !b.closed && !d.ww.destroyed {
 		// Some targets report effects that were not offered.
-		b.app.push(DragEndEvent{Window: d.ww.w, Action: dragAction(uint32(hr), effect&d.allowed)})
+		b.app.push(ds.endEvent(dragAction(uint32(hr), effect&d.allowed)))
 	}
 }
 
@@ -771,10 +808,16 @@ func (b *winBackend) cancelDrag() {
 
 func sourceQueryContinue(this, escape, keyState uintptr) uintptr {
 	o := comLookup(this)
-	if o == nil || o.source == nil || o.source.b.closed || o.source.ww.destroyed {
+	if o == nil || o.source == nil {
 		return hrDragDropSCancel
 	}
-	return uintptr(queryContinue(uint32(escape) != 0, uint32(keyState), o.source.buttons))
+	if o.source.b.closed || o.source.ww.destroyed {
+		o.source.ended(hrDragDropSCancel)
+		return hrDragDropSCancel
+	}
+	hr := queryContinue(uint32(escape) != 0, uint32(keyState), o.source.buttons)
+	o.source.ended(hr)
+	return uintptr(hr)
 }
 
 func sourceGiveFeedback(this, effect uintptr) uintptr { return hrDragDropSDefaultCursors }

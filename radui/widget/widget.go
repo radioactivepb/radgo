@@ -440,6 +440,20 @@ func detach(w Widget, r *Root) {
 	if h, ok := w.(detachHooker); ok {
 		h.detachHook()
 	}
+	if d, ok := w.(Detacher); ok {
+		d.Detached()
+	}
+}
+
+// Detacher is implemented by widgets that act when they leave a Root's
+// tree: close windows they opened for it, stop work. Detached runs
+// after the widget's descendants are detached; Root is nil in it. A
+// widget moved within its tree leaves it and joins it again, so
+// Detached is followed by Attacher's Attached.
+//
+// Experimental: new in 0.3.
+type Detacher interface {
+	Detached()
 }
 
 // detachHooker is implemented by widgets that act when they leave a

@@ -234,7 +234,16 @@ func (r *Root) Step(ev window.Event) error {
 		if r.hostClosed() {
 			r.closeDialogRoots()
 		}
-		return r.stepDialogRoots()
+		if err := r.stepDialogRoots(); err != nil {
+			return err
+		}
+		return r.stepToolRoots()
+	}
+	if r.tool != nil && r.syncToolHeld() {
+		var ok bool
+		if ev, ok = blockedInput(ev); !ok {
+			return nil
+		}
 	}
 	switch e := ev.(type) {
 	case retiredWake:
@@ -260,7 +269,7 @@ func (r *Root) Step(ev window.Event) error {
 	}
 	if t := ev.Target(); t != nil {
 		if c := r.dialogRootFor(t); c != nil {
-			return c.Step(ev) // a dialog window's (dialogwindow.go)
+			return c.Step(ev) // a dialog or tool window's (dialogwindow.go, toolwindow.go)
 		}
 		w, ok := r.host.(*window.Window)
 		if ok && t.Toplevel() != w {

@@ -185,3 +185,41 @@ func reqParent(s *wlFake, i int) uint32 {
 	defer s.mu.Unlock()
 	return wle.Uint32(s.reqs[i].args)
 }
+
+func TestWaylandToolWindow(t *testing.T) {
+	s := ownedWlFake(t, true)
+	a := NewApp()
+	if a.Err() != nil {
+		t.Fatal(a.Err())
+	}
+	defer a.Close()
+	owner, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerTop := ownedTop(s)
+	showHideFrame(t, owner)
+	tw, err := a.NewWindow(Options{Owner: owner, Modal: true, ToolWindow: true, Positioned: true, ScreenX: 50, ScreenY: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tw.ToolWindow() || tw.Modal() {
+		t.Errorf("ToolWindow %v, Modal %v; want true, false", tw.ToolWindow(), tw.Modal())
+	}
+	if err := a.be.(*wlBackend).conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	tTop := ownedTop(s)
+	if i := reqIndex(s, tTop, 1); i < 0 {
+		t.Error("no set_parent for a tool window")
+	} else if p := reqParent(s, i); p != ownerTop {
+		t.Errorf("set_parent(%d), want %d", p, ownerTop)
+	}
+	if n := len(s.requests("xdg_wm_dialog_v1")); n != 0 {
+		t.Errorf("%d xdg_wm_dialog_v1 requests for a tool window, want 0", n)
+	}
+	owner.Close()
+	if !tw.Closed() {
+		t.Error("tool window open after its owner closed")
+	}
+}

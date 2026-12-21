@@ -18,6 +18,13 @@ import "git.radon.win/radon/radgo/radlib/sys/win32"
 // hidden or destroyed: enabled after, Windows would activate another
 // app's window instead of the owner. Everything here runs on the App's
 // UI thread.
+//
+// A tool window (Options.ToolWindow) has the same style with
+// WS_EX_TOOLWINDOW instead of WS_EX_DLGMODALFRAME: a small caption, and
+// out of the task bar and Alt+Tab. It never disables its owner.
+// Windows has no placement of its own for an owned popup window, so
+// one without Options.Positioned is centered over its owner as a
+// dialog is.
 
 // ownedStyle is the window style of an owned window.
 const ownedStyle = win32.WS_POPUP | win32.WS_CAPTION | win32.WS_SYSMENU | win32.WS_THICKFRAME
@@ -50,6 +57,9 @@ func (ww *winWindow) ownedSetup(o Options) (owner win32.HWND, dpi uint32) {
 	}
 	ww.own.owner = ow
 	ww.style, ww.exStyle = ownedStyle, win32.WS_EX_DLGMODALFRAME
+	if o.ToolWindow {
+		ww.exStyle = win32.WS_EX_TOOLWINDOW
+	}
 	return ow.hwnd, win32.GetDpiForWindow(ow.hwnd)
 }
 
@@ -113,4 +123,16 @@ func (ww *winWindow) releaseOwner() {
 	if ow.own.modals == 0 && !ow.destroyed {
 		win32.EnableWindow(ow.hwnd, true)
 	}
+}
+
+// startScale returns the scale of the monitor that holds the start
+// position x, y (Options.Positioned), in the units of Monitor.Bounds;
+// ok is false when no monitor holds it.
+func (b *winBackend) startScale(x, y int) (s float64, ok bool) {
+	for _, m := range b.monitorList() {
+		if m.Scale > 0 && rectHolds(m.Bounds, x, y) {
+			return m.Scale, true
+		}
+	}
+	return 0, false
 }

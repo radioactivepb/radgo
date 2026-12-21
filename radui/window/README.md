@@ -46,6 +46,8 @@ Options.Owner opens a window that belongs to another top\-level window, as a dia
 
 Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop, and no sheet). Experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests built for the GitHub runners; real desktops are untested.
 
+Options.ToolWindow makes an owned window a tool window, such as a floating panel or a palette: never modal, typed as a utility window (X11 \_NET\_WM\_WINDOW\_TYPE\_UTILITY with skip\-taskbar and skip\-pager, WS\_EX\_TOOLWINDOW on Windows, no xdg\_dialog\_v1 on Wayland), not centered over its owner on X11, and on macOS not a child window, so it does not move with its owner (it floats at NSFloatingWindowLevel and hides while the app is inactive). Options.ScreenX, ScreenY and Positioned open any top\-level window at a point on the desktop before it is first shown (not on Wayland). DragEndEvent.Kind and its screen point say whether a drag the app started was dropped or cancelled, and where: X11 and Windows tell both, macOS tells the point and guesses the kind from the last button release and key press, and Wayland tells only a drop the compositor reports (dnd\_drop\_performed). Experimental: new in 0.3, checked like owned windows.
+
 ### Pointer lock and custom cursors
 
 LockPointer hides the cursor and keeps it in place while motion comes as RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a value without limit); PointerLockEvents say when the lock takes effect and ends (on UnlockPointer or when the window loses the focus). App.NewCursor makes a Cursor from an image with a hot spot, such as a brush outline sized to the brush, for SetCursor or package widget's Cursorer; ReleaseCursor frees it. Both are experimental: checked on Wayland against a fake compositor and headless sway and on X11 against Xvfb only, and untested on Windows, macOS, other compositors and window managers.
@@ -171,6 +173,8 @@ func main() {
 - [type DragAction](<#DragAction>)
 - [type DragEndEvent](<#DragEndEvent>)
   - [func (e DragEndEvent) Target() \*Window](<#DragEndEvent.Target>)
+- [type DragEndKind](<#DragEndKind>)
+  - [func (k DragEndKind) String() string](<#DragEndKind.String>)
 - [type DropEvent](<#DropEvent>)
   - [func (e DropEvent) Target() \*Window](<#DropEvent.Target>)
 - [type DropKind](<#DropKind>)
@@ -302,6 +306,7 @@ func main() {
   - [func (w \*Window) SystemButtons() gfx.Rect](<#Window.SystemButtons>)
   - [func (w \*Window) Title() string](<#Window.Title>)
   - [func (w \*Window) TitleBarAreas() []TitleBarArea](<#Window.TitleBarAreas>)
+  - [func (w \*Window) ToolWindow() bool](<#Window.ToolWindow>)
   - [func (w \*Window) Toplevel() \*Window](<#Window.Toplevel>)
   - [func (w \*Window) UnlockPointer()](<#Window.UnlockPointer>)
   - [func (w \*Window) Visible() bool](<#Window.Visible>)
@@ -992,6 +997,18 @@ type DragEndEvent struct {
     // receiver did with the data.
     Window *Window
     Action DragAction
+    // Kind says whether the user dropped the drag or cancelled it;
+    // DragEndUnknown (zero) where the platform cannot tell.
+    //
+    // Experimental: new in 0.3.
+    Kind DragEndKind
+    // ScreenX and ScreenY are where the pointer was when the drag ended,
+    // in the coordinates of Window.ScreenPosition. ScreenKnown is false
+    // where the platform does not say (Wayland).
+    //
+    // Experimental: new in 0.3.
+    ScreenX, ScreenY int
+    ScreenKnown      bool
 }
 ```
 
@@ -1003,6 +1020,41 @@ func (e DragEndEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="DragEndKind"></a>
+## type DragEndKind
+
+DragEndKind says how a drag the app started ended, where the platform tells.
+
+Experimental: new in 0.3.
+
+```go
+type DragEndKind uint8
+```
+
+<a name="DragEndUnknown"></a>
+
+```go
+const (
+    // DragEndUnknown: the platform did not say.
+    DragEndUnknown DragEndKind = iota
+    // DragEndDropped: the user let go of the drag, whether or not a
+    // target took it.
+    DragEndDropped
+    // DragEndCancelled: the user pressed Escape, or the desktop
+    // cancelled the drag.
+    DragEndCancelled
+)
+```
+
+<a name="DragEndKind.String"></a>
+### func (DragEndKind) String
+
+```go
+func (k DragEndKind) String() string
+```
+
+String returns the constant's name without its prefix, such as "dropped".
 
 <a name="DropEvent"></a>
 ## type DropEvent
@@ -1805,6 +1857,28 @@ type Options struct {
     // touch lifted). A press on Owner raises the modal window. It is
     // ignored without Owner. Experimental.
     Modal bool
+    // ToolWindow makes an owned window (Owner set) a tool window, such
+    // as a floating panel or a palette, instead of a dialog: it is never
+    // modal (Modal is ignored), the desktop types it as a utility
+    // window, it is not centered over Owner, and on macOS it is not a
+    // child window, so it does not move with Owner. Like any owned
+    // window it stays above Owner, stays out of the task bar, and closes
+    // and hides with Owner. Ignored without Owner.
+    //
+    // Experimental: new in 0.3.
+    ToolWindow bool
+    // ScreenX and ScreenY, with Positioned, ask for the top left of the
+    // new window's frame on the desktop, in the coordinates of
+    // SetScreenPosition, before the window is first shown. The window
+    // is kept inside the work area of the monitor that holds the point.
+    // Ignored on Wayland, where the compositor places windows.
+    //
+    // Experimental: new in 0.3.
+    ScreenX, ScreenY int
+    // Positioned makes NewWindow use ScreenX and ScreenY.
+    //
+    // Experimental: new in 0.3.
+    Positioned bool
 }
 ```
 
@@ -3258,6 +3332,17 @@ func (w *Window) TitleBarAreas() []TitleBarArea
 ```
 
 TitleBarAreas returns a copy of the areas SetTitleBarAreas last set.
+
+<a name="Window.ToolWindow"></a>
+### func (\*Window) ToolWindow
+
+```go
+func (w *Window) ToolWindow() bool
+```
+
+ToolWindow reports whether the window was opened with Options.ToolWindow and an Owner.
+
+Experimental: new in 0.3.
 
 <a name="Window.Toplevel"></a>
 ### func (\*Window) Toplevel

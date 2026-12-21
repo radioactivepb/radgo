@@ -20,6 +20,32 @@
 // File types and URL schemes are registered through sys/assoc with the
 // installed path.
 //
+// On Windows the program is copied (the downloaded copy is running) to
+// %LOCALAPPDATA%\Programs\<Name>\<Name>.exe, with Options.Files beside
+// it. A Start Menu shortcut, and with Options.DesktopShortcut one on the
+// Desktop, is written by the shell's own IShellLinkW and carries the
+// App.ID as its AppUserModelID, so it matches sys/notify's toasts. The
+// "Installed apps" entry is a key under
+// HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\<ID>
+// whose Uninstall runs the program with UninstallArg (Options.UninstallArgs
+// changes them); the program checks IsUninstall early in main and calls
+// Uninstall. The icon shown is the program's own icon resource (app/build);
+// App.Icon is not used. A running program cannot be deleted, so Uninstall
+// renames the running copy to %TEMP%\radlib-uninstall-<hex>.exe, where
+// it stays until Temp is cleaned. Reinstalling over a running copy moves
+// it aside as app/update does. Programs under Program Files or
+// WindowsApps are left alone (ErrManaged).
+//
+// The record lists the file types and URL schemes Install registered.
+// A reinstall with the same set registers nothing, so the user's own
+// choice of default app stays; when the set changed, Install
+// unregisters the old set and registers the new one. sys/assoc
+// unregisters all of an app's types at once, so that also drops types
+// the program registered itself at run time: register those again
+// after Install. One Install or Uninstall runs at a time for the user:
+// the others wait for a lock in the records folder, or until their ctx
+// ends.
+//
 // Install never asks for administrator rights and never shows UI: the
 // program asks the user. Find, Install, Uninstall and Relaunch refuse to run
 // with administrator rights (ErrElevated): an elevated process would
@@ -39,9 +65,9 @@
 // Install wrote (its SHA-256), a link only when it still points where
 // Install pointed it, and a folder only when Install created it and it is
 // empty. It never removes a whole tree. Two exceptions: the program in
-// the default install folder (named for the app's ID), which app/update
+// the default install folder (named for the app), which app/update
 // replaces in place, and a file that an install which stopped part way
-// had planned (in the install folder, or named for the ID: not the
+// had planned (in the install folder, or named for the app: not the
 // command link), are removed whatever their content. Neither holds in a
 // folder chosen with Options.Dir, where only the hash counts, so a
 // program updated there is left. A reinstall replaces the program file
@@ -49,7 +75,10 @@
 // reinstall is for. Desktop files are compared without their
 // MimeType lines, which sys/assoc changes in place. Files the program
 // creates later in its install folder stay: keep settings and data in
-// the folders sys/dirs names, not beside the program. Files Uninstall
+// the folders sys/dirs names, not beside the program. What app/update
+// leaves beside the program (the kept previous version, a staged
+// update, a program moved aside) goes too in the default folder; in an
+// Options.Dir folder it stays and is reported. Files Uninstall
 // leaves behind are listed in a *LeftoverError.
 //
 // These rules limit what a changed record can do, but a program that
@@ -61,5 +90,7 @@
 //
 // Experimental: new in 0.3. Linux is tested in temporary folders only;
 // not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows
-// and macOS return ErrUnsupported in this build.
+// is tested on CI runners in temporary folders and under a test registry
+// key, not yet on a real machine. macOS returns ErrUnsupported in this
+// build.
 package install

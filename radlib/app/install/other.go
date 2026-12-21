@@ -1,4 +1,4 @@
-//go:build !unix || darwin
+//go:build (!unix && !windows) || darwin
 
 package install
 
@@ -8,8 +8,8 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
-func platformRoots(d *dirs.Dirs, id, name string) (string, []string, error) {
-	return "", nil, ErrUnsupported
+func platformRoots(d *dirs.Dirs, id, name string) (*folders, error) {
+	return nil, ErrUnsupported
 }
 
 func install(ctx context.Context, opt *Options) (*Installation, error) { return nil, ErrUnsupported }

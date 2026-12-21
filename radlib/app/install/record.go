@@ -2,6 +2,7 @@ package install
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,8 +17,10 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
+	"git.radon.win/radon/radgo/radlib/sys/flock"
 )
 
 const (
@@ -41,8 +44,13 @@ type record struct {
 	CustomDir bool      `json:"customDir,omitempty"`
 	Target    string    `json:"target"`
 	Installed time.Time `json:"installed"`
-	Assoc     bool      `json:"assoc,omitempty"`
-	Registry  []string  `json:"registry,omitempty"`
+	// Types are the file types and URL schemes Install registered last
+	// (see planTypes).
+	Types *assoc.Types `json:"types,omitempty"`
+	// Registry are the keys Install wrote under HKEY_CURRENT_USER
+	// (Windows), each recorded before it is written. Uninstall removes
+	// only the uninstall entry for the record's ID, whatever this says.
+	Registry []string `json:"registry,omitempty"`
 	// Dirs are the folders Install created, each recorded before its mkdir.
 	Dirs  []string `json:"dirs,omitempty"`
 	Files []entry  `json:"files,omitempty"`
@@ -148,6 +156,34 @@ func (r *record) check(id string) error {
 	return nil
 }
 
+// lockRecords takes the lock that runs one Install or Uninstall at a
+// time for the user, so two of them cannot each read the record and
+// then save over the other's entries. The lock file stays in the
+// records folder: removing it would let a waiting process lock a file
+// that a third one no longer sees.
+func lockRecords(ctx context.Context, d *dirs.Dirs) (unlock func(), err error) {
+	dir := recordDir(d)
+	if dir == "" || !filepath.IsAbs(dir) {
+		return nil, errors.New("install: no user data folder")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	p := filepath.Join(dir, ".lock")
+	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("install: %s is not a regular file", p)
+	}
+	f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := flock.LockContext(ctx, f, flock.Exclusive); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("install: waiting for another install or uninstall: %w", err)
+	}
+	return func() { f.Close() }, nil
+}
+
 func (r *record) save(d *dirs.Dirs) error {
 	p, err := recordPath(d, r.ID)
 	if err != nil {
@@ -191,6 +227,12 @@ func (r *record) entry(path string) (entry, bool) {
 	return entry{}, false
 }
 
+// samePathName reports whether two clean paths name the same place,
+// ignoring case on Windows as its file systems do.
+func samePathName(a, b string) bool {
+	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
+}
+
 // within reports whether p lies strictly inside dir (both clean).
 func within(p, dir string) bool {
 	if dir == "" || p == dir {
@@ -210,18 +252,40 @@ type roots struct {
 	dir    string   // the install folder (files inside it)
 	target string   // the program, which app/update replaces in place
 	custom bool     // dir came from Options.Dir, not the default
-	id     string   // the app ID
 	parent string   // the install folder's parent (only the folder itself)
 	others []string // platform folders (files and created subfolders)
+	owned  []string // files in others named for the app (see plannedOurs)
+	// stranded are files moveRunning moved out and could not move back.
+	stranded []string
+}
+
+// strandedError is moveRunning's error when it moved a file it should
+// not have and could not move it back from path.
+type strandedError struct {
+	path string
+	err  error
+}
+
+func (e *strandedError) Error() string { return e.err.Error() }
+
+// folders are the platform's folders for one app.
+type folders struct {
+	def    string   // the default install folder
+	others []string // the menu, icon, link and shortcut folders
+	// owned are the files in others that Install names for the app
+	// itself: the desktop file and icons on Linux, the shortcuts on
+	// Windows.
+	owned []string
 }
 
 // roots checks the record's Dir against the rules of SR0 I9 and returns
 // the folders Uninstall may work in.
 func (r *record) roots(d *dirs.Dirs) (*roots, error) {
-	def, others, err := platformRoots(d, r.ID, r.Name)
+	pf, err := platformRoots(d, r.ID, r.Name)
 	if err != nil {
 		return nil, err
 	}
+	def, others := pf.def, pf.others
 	if r.CustomDir {
 		if err := checkCustomDir(d, r.Dir); err != nil {
 			return nil, err
@@ -230,11 +294,11 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 		return nil, fmt.Errorf("install: recorded folder %q is not the default %q", r.Dir, def)
 	}
 	for _, o := range others {
-		if o == r.Dir || within(o, r.Dir) || within(r.Dir, o) {
+		if samePathName(o, r.Dir) || within(o, r.Dir) || within(r.Dir, o) {
 			return nil, fmt.Errorf("install: folder %q overlaps %q", r.Dir, o)
 		}
 	}
-	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, id: r.ID, parent: filepath.Dir(r.Dir), others: others}, nil
+	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, parent: filepath.Dir(r.Dir), others: others, owned: pf.owned}, nil
 }
 
 // checkCustomDir applies the Options.Dir rules. They also limit what a
@@ -259,7 +323,7 @@ func checkCustomDir(d *dirs.Dirs, dir string) error {
 		}
 	}
 	for _, s := range std {
-		if s != "" && (dir == s || within(s, dir)) {
+		if s != "" && (samePathName(dir, s) || within(s, dir)) {
 			return fmt.Errorf("install: folder %q is or contains the standard folder %q", dir, s)
 		}
 	}
@@ -382,36 +446,28 @@ func (rs *roots) removeEntry(e entry) bool {
 	default:
 		return false // planned in an Options.Dir folder: content unknown
 	}
-	return removeIn(root, rel) == nil
+	err = root.Remove(rel)
+	if err != nil && e.Path == rs.target && moveRunning != nil {
+		err = moveRunning(root, rootDir, rel)
+		var se *strandedError
+		if errors.As(err, &se) {
+			rs.stranded = append(rs.stranded, se.path)
+		}
+	}
+	return err == nil
 }
 
 // plannedOurs reports whether a planned (unhashed) entry at p counts as
 // Install's: anything in the default install folder, which is named for
-// the app's ID, and in the platform folders exactly the files Install
-// names for the ID: applications/<ID>.desktop and the hicolor
-// .../apps/<ID>.png icons. Not the command link, whose name the caller
-// chose, not another app whose ID starts with this one, and nothing in
-// an Options.Dir folder.
+// the app, and in the platform folders exactly the files Install names
+// for the app (folders.owned). Not the command link, whose name the
+// caller chose, not another app whose ID starts with this one, and
+// nothing in an Options.Dir folder.
 func (rs *roots) plannedOurs(p string) bool {
 	if within(p, rs.dir) {
 		return !rs.custom
 	}
-	for _, o := range rs.others {
-		switch filepath.Base(o) {
-		case "applications":
-			if p == filepath.Join(o, rs.id+".desktop") {
-				return true
-			}
-		case "hicolor":
-			rel, err := filepath.Rel(o, p)
-			parts := strings.Split(rel, string(filepath.Separator))
-			if err == nil && within(p, o) && len(parts) == 3 && parts[1] == "apps" && parts[2] == rs.id+".png" &&
-				slices.ContainsFunc(iconSizes, func(n int) bool { return parts[0] == fmt.Sprintf("%dx%d", n, n) }) {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.Contains(rs.owned, p)
 }
 
 // removeDirs removes the folders Install created, deepest first, when
@@ -441,7 +497,7 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 			if p == rs.dir && !rs.custom {
 				removeTemps(root, rel)
 			}
-			if err := removeIn(root, rel); err != nil && p == rs.dir {
+			if err := root.Remove(rel); err != nil && p == rs.dir {
 				kept = append(kept, p)
 			}
 		}
@@ -475,9 +531,66 @@ func removeTemps(root *os.Root, rel string) {
 	}
 }
 
-// removeIn removes rel inside root; a hook for Windows, which cannot
-// remove the running program (slice 5 renames it aside).
-var removeIn = func(root *os.Root, rel string) error { return root.Remove(rel) }
+// moveRunning, when set, moves the program at rel inside root (the
+// folder dir) out of the way after a removal failed: Windows cannot
+// remove a running program, but it can rename it.
+var moveRunning func(root *os.Root, dir, rel string) error
+
+// updateFiles returns the names app/update leaves beside target in its
+// folder: the kept previous version ".<name>.previous", a staged update
+// ".<name>.new-<hex>" and a program moved aside ".<name>.old-<hex>"
+// (see update.PreviousPath).
+func updateFiles(names []string, target string) []string {
+	base := "." + target
+	var out []string
+	for _, n := range names {
+		if n == base+".previous" {
+			out = append(out, n)
+			continue
+		}
+		for _, tag := range []string{".new-", ".old-"} {
+			if rest, ok := strings.CutPrefix(n, base+tag); ok && len(rest) == 12 {
+				if _, err := hex.DecodeString(rest); err == nil {
+					out = append(out, n)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// removeUpdateFiles removes what app/update left beside the program in
+// the install folder. In the default folder, which is named for the app,
+// those names are Install's own (as the program is): files and links go
+// whatever their content. A folder (a staged archive) is left, as Uninstall
+// never removes a tree. In an Options.Dir folder nothing is removed. What
+// stays is returned.
+func (rs *roots) removeUpdateFiles() (left []string) {
+	if rs.target == "" || filepath.Dir(rs.target) != rs.dir {
+		return nil
+	}
+	root, err := openRoot(rs.dir)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	d, err := root.Open(".")
+	if err != nil {
+		return nil
+	}
+	names, _ := d.Readdirnames(-1)
+	d.Close()
+	for _, n := range updateFiles(names, filepath.Base(rs.target)) {
+		fi, err := root.Lstat(n)
+		if err != nil {
+			continue
+		}
+		if rs.custom || fi.IsDir() || root.Remove(n) != nil {
+			left = append(left, filepath.Join(rs.dir, n))
+		}
+	}
+	return left
+}
 
 // hashFile is contentSum of the file at path.
 func hashFile(path string) (string, error) { return sumFile(path, path) }

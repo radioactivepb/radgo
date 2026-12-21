@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -20,6 +21,7 @@ func (f fakeInfo) Sys() any           { return nil }
 const mounts = `22 1 0:21 / / rw,relatime shared:1 - ext4 /dev/sda1 rw
 88 22 0:50 / /tmp/.mount_PadAbC rw,nosuid,nodev,relatime shared:40 - fuse.Pad.AppImage Pad.AppImage ro,user_id=1000,group_id=1000
 89 22 0:51 / /tmp/with\040space rw - fuse.x x ro
+90 22 0:52 / /var/home/u/tmp/.mount_PadAbC rw - fuse.x x ro
 `
 
 func fake(env map[string]string, exe string, files map[string]fs.FileMode) sys {
@@ -32,6 +34,12 @@ func fake(env map[string]string, exe string, files map[string]fs.FileMode) sys {
 				return fakeInfo{m}, nil
 			}
 			return nil, fs.ErrNotExist
+		},
+		resolve: func(p string) (string, error) {
+			if strings.HasPrefix(p, "/home/") {
+				return "/var" + p, nil
+			}
+			return p, nil
 		},
 		goos: "linux",
 	}
@@ -75,6 +83,7 @@ func TestPath(t *testing.T) {
 		{"extracted folder missing", ex("/tmp/appimage_extracted_abc"), "/tmp/appimage_extracted_abc/pad", regular, "", false},
 		{"extracted folder a symlink", ex("/tmp/appimage_extracted_0badc0de"), "/tmp/appimage_extracted_0badc0de/pad", regular, "", false},
 		{"inherited from an extracted AppImage", ex("/tmp/appimage_extracted_0123abcd"), "/home/u/pad/pad", regular, "", false},
+		{"APPDIR through a link", map[string]string{"APPIMAGE": img, "APPDIR": "/home/u/tmp/.mount_PadAbC"}, "/var/home/u/tmp/.mount_PadAbC/usr/bin/pad", regular, "", true},
 		{"not linux", ok, "/tmp/.mount_PadAbC/pad", regular, "freebsd", false},
 	}
 	for _, tt := range tests {

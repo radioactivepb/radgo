@@ -623,3 +623,23 @@ func TestCompositeTarget(t *testing.T) {
 		t.Fatal("nothing inserted into the inner field")
 	}
 }
+
+// A composite with a button before its text part: the text part gets
+// the focus and the pick.
+func TestCompositeTargetWithButton(t *testing.T) {
+	w := &wrapper{field: widget.NewTextField("")}
+	btn := widget.NewButton("Bold", nil)
+	w.SetChildren(btn, w.field)
+	h := widgettest.New(t, widget.NewStack(w), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	if focusable(w) != widget.Widget(w.field) {
+		t.Fatal("the button was chosen")
+	}
+	p.ShowFor(w)
+	h.Frame()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if w.field.Text() == "" {
+		t.Fatal("nothing inserted into the inner field")
+	}
+}

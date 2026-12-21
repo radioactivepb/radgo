@@ -683,3 +683,22 @@ func TestCompositeTargetParts(t *testing.T) {
 		t.Fatal("the typed-text part got nothing")
 	}
 }
+
+// A text part swapped while the picker is open gets the pick and the
+// focus.
+func TestCompositePartSwapped(t *testing.T) {
+	w := &wrapper{field: widget.NewTextField("")}
+	w.SetChildren(w.field)
+	h := widgettest.New(t, widget.NewStack(w), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	p.ShowFor(w)
+	h.Frame()
+	h.Type("cat")
+	w.field = widget.NewTextField("")
+	w.SetChildren(w.field)
+	h.Frame()
+	h.Press(window.KeyEnter, 0)
+	if w.field.Text() == "" || h.Focused().Widget() != widget.Widget(w.field) {
+		t.Fatalf("text %q, focus on %q", w.field.Text(), focusedName(h))
+	}
+}

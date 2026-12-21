@@ -29,23 +29,46 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 		return func() {}
 	}
 	p.prepare()
-	if target.WidgetBase().Focusable() {
+	// The part that takes the keys: the target itself, or for an editor
+	// made of parts (RichEditor) the text area inside it.
+	editor := focusable(target)
+	if editor != nil {
 		// The popover gives the focus back to what had it when it
 		// opened: the target, not the button that opened the picker.
-		r.SetFocus(target)
+		r.SetFocus(editor)
 		if target.WidgetBase().Root() == nil {
 			return func() {} // the focus change took it away
 		}
+	} else {
+		editor = target
 	}
 	p.target = target
-	if tc, ok := target.(widget.TextInputClient); ok {
+	if tc, ok := editor.(widget.TextInputClient); ok {
 		s := tc.TextInputSpec()
 		if s.CaretH > 0 {
 			anchor := gfx.Rect{X: s.CaretX, Y: s.CaretY, W: max(1, s.CaretW), H: s.CaretH}
-			return p.shown(r, target.WidgetBase().ShowPopoverNear(p, anchor, window.PopupBelow, p.closed))
+			return p.shown(r, editor.WidgetBase().ShowPopoverNear(p, anchor, window.PopupBelow, p.closed))
 		}
 	}
 	return p.shown(r, target.WidgetBase().ShowPopover(p, window.PopupBelow, p.closed))
+}
+
+// focusable returns w if it can take the focus, else the first
+// descendant that can, or nil.
+func focusable(w widget.Widget) widget.Widget {
+	b := w.WidgetBase()
+	if b.Hidden() {
+		return nil
+	}
+	if b.Focusable() {
+		return w
+	}
+	for _, c := range b.Children() {
+		if f := focusable(c); f != nil {
+			return f
+		}
+	}
+	return nil
 }
 
 // ShowAt opens the picker in a popover on side of owner and returns a
@@ -69,8 +92,7 @@ func (p *Picker) ShowAt(owner widget.Widget, side window.PopupSide) (close func(
 func (p *Picker) prepare() {
 	p.close()
 	p.target = nil
-	p.topSec = -1
-	p.SetQuery("")
+	p.SetQuery("") // back to the section the search began in
 	if p.recentUp {
 		p.recentUp = false
 		p.stale = true

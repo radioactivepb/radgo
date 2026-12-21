@@ -592,6 +592,7 @@ type cocoaWindow struct {
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
 	attached  bool         // a child window of owner now
 	modals    int          // attached modal windows this one owns
+	toolsDown bool         // its tool windows are hidden while it is minimized
 	grab      bool
 	dismissed bool
 
@@ -696,6 +697,7 @@ func (cw *cocoaWindow) sync() {
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
+	cw.followMinimize(w.state.Minimized) // cocoaowned_darwin.go
 	cw.checkScreen()
 }
 

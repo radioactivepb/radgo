@@ -498,8 +498,10 @@ func TestX11DragE2E(t *testing.T) {
 	ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
 	ctl.Sync()
 	p.msg(t, x11.DndLeave)
-	if e := app.dragEnd(t); e.Action != DragNone || e.Kind != DragEndCancelled || e.ScreenKnown {
-		t.Errorf("Escape: %v %v %v, want DragNone, cancelled, no point", e.Action, e.Kind, e.ScreenKnown)
+	if e := app.dragEnd(t); e.Action != DragNone || e.Kind != DragEndCancelled || !e.ScreenKnown {
+		t.Errorf("Escape: %v %v %v, want DragNone, cancelled, with a point", e.Action, e.Kind, e.ScreenKnown)
+	} else if sc := w.Scale(); e.ScreenX != int(math.Round(650/sc)) || e.ScreenY != int(math.Round(160/sc)) {
+		t.Errorf("Escape at %d,%d, want the pointer's 650,160 at scale %v", e.ScreenX, e.ScreenY, sc)
 	}
 	release()
 	p.none(t, x11.DndDrop, 200*time.Millisecond)

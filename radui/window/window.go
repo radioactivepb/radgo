@@ -111,10 +111,11 @@ type Options struct {
 	// ToolWindow makes an owned window (Owner set) a tool window, such
 	// as a floating panel or a palette, instead of a dialog: it is never
 	// modal (Modal is ignored), the desktop types it as a utility
-	// window, it is not centered over Owner, and on macOS it is not a
-	// child window, so it does not move with Owner. Like any owned
-	// window it stays above Owner, stays out of the task bar, and closes
-	// and hides with Owner. Ignored without Owner.
+	// window, and on macOS it is not a child window, so it does not move
+	// with Owner. Without Positioned, the window manager places it on X11
+	// and Wayland, and Windows and macOS center it over Owner. Like any
+	// owned window it stays above Owner, stays out of the task bar, and
+	// closes and hides with Owner. Ignored without Owner.
 	//
 	// Experimental: new in 0.3.
 	ToolWindow bool

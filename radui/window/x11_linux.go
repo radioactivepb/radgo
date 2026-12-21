@@ -604,6 +604,9 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if err := c.MapWindow(id); err != nil {
 		return nil, err
 	}
+	// USPosition is for the first map only: later hints (SetMinSize)
+	// must not move the window back.
+	ww.usPos = false
 	if err := c.Sync(); err != nil {
 		return nil, err
 	}

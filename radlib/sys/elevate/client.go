@@ -30,6 +30,8 @@ type Helper struct {
 	broken error
 	closed bool
 	status error
+	done   chan struct{} // closed once Close has the exit status
+	peer   int           // the helper's Server.MaxMessage, from hello
 }
 
 // handshake reads the helper's hello (SR0 M8: the first frame, exact
@@ -42,7 +44,7 @@ func handshake(r io.Reader, w io.WriteCloser, max int, wait func(time.Duration) 
 	if f.Kind != kindHello {
 		return nil, fmt.Errorf("%w: first frame is %s, not hello", errProtocol, f.Kind)
 	}
-	h := &Helper{w: w, max: max, frames: make(chan *frame), quit: make(chan struct{}), pid: f.PID, euid: -1, wait: wait}
+	h := &Helper{w: w, max: max, frames: make(chan *frame), quit: make(chan struct{}), pid: f.PID, euid: -1, wait: wait, done: make(chan struct{}), peer: f.Max}
 	if f.EUID != nil {
 		h.euid = *f.EUID
 	}
@@ -107,6 +109,9 @@ func (h *Helper) Call(ctx context.Context, cmd string, args, reply any, progress
 	if err := h.err(); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err // never start a command for a call already given up
+	}
 	f := &frame{Kind: kindCall, Cmd: cmd}
 	if args != nil {
 		b, err := json.Marshal(args)
@@ -122,27 +127,30 @@ func (h *Helper) Call(ctx context.Context, cmd string, args, reply any, progress
 	h.nextID++
 	f.ID = h.nextID
 	h.mu.Unlock()
-	if err := writeFrame(h.w, f, h.max); err != nil {
+	max := h.max
+	if h.peer > 0 && h.peer < max {
+		max = h.peer // the helper would end the session over a larger one
+	}
+	if err := writeFrame(h.w, f, max); err != nil {
 		if err == ErrTooLarge {
 			return err
 		}
-		h.fail(err)
+		h.breakSession(err)
 		return h.err()
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			h.fail(fmt.Errorf("%w (a call's context ended: %w)", ErrClosed, ctx.Err()))
-			h.w.Close() // the helper sees EOF and exits (SR0 I6)
+			h.breakSession(fmt.Errorf("%w (a call's context ended: %w)", ErrClosed, ctx.Err()))
 			return ctx.Err()
 		case r, ok := <-h.frames:
 			if !ok {
+				h.w.Close() // the reader failed: end the helper too
 				return h.err()
 			}
 			if r.ID != f.ID || (r.Kind != kindProgress && r.Kind != kindResult) {
 				err := fmt.Errorf("%w: unexpected %s frame for id %d", errProtocol, r.Kind, r.ID)
-				h.fail(err)
-				h.w.Close()
+				h.breakSession(err)
 				return err
 			}
 			if r.Kind == kindProgress {
@@ -177,7 +185,8 @@ func (f *frame) checkCall() error {
 func (h *Helper) Close() error {
 	h.mu.Lock()
 	if h.closed {
-		defer h.mu.Unlock()
+		h.mu.Unlock()
+		<-h.done // a Close running elsewhere finishes first
 		return h.status
 	}
 	h.closed = true
@@ -188,8 +197,14 @@ func (h *Helper) Close() error {
 	if h.wait != nil {
 		err = h.wait(graceTimeout)
 	}
-	h.mu.Lock()
 	h.status = err
-	h.mu.Unlock()
+	close(h.done)
 	return err
+}
+
+// breakSession marks the session broken and closes the channel, so the
+// helper sees EOF and exits instead of waiting for its idle timeout.
+func (h *Helper) breakSession(err error) {
+	h.fail(err)
+	h.w.Close()
 }

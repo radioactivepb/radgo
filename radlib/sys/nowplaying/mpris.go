@@ -204,10 +204,12 @@ func (m *mprisBackend) apply(st *snapshot, ch change) error {
 	}
 	if ch&chPosition != 0 {
 		// Seeked is always sent; Position has no signal.
+		// The position now: a retry of a failed send comes later.
+		pos := st.position(time.Now())
 		if ch&chSeeked != 0 {
-			try(chPosition, m.p.Seeked(st.pos))
+			try(chPosition, m.p.Seeked(pos))
 		} else {
-			try(chPosition, m.p.SetPosition(st.pos))
+			try(chPosition, m.p.SetPosition(pos))
 		}
 	}
 	if ch&chShuffle != 0 {

@@ -79,16 +79,22 @@ var macCommands = []macCommand{
 		func(o *Options) bool { return o.OnNext != nil }, func(c *caps) bool { return c.next }},
 	{"previousTrackCommand", cmdPrevious, evNone,
 		func(o *Options) bool { return o.OnPrevious != nil }, func(c *caps) bool { return c.previous }},
-	{"skipForwardCommand", cmdSkipForward, evNone,
-		func(o *Options) bool { return o.OnSeek != nil || o.OnSetPosition != nil }, func(c *caps) bool { return c.seek }},
-	{"skipBackwardCommand", cmdSkipBackward, evNone,
-		func(o *Options) bool { return o.OnSeek != nil || o.OnSetPosition != nil }, func(c *caps) bool { return c.seek }},
+	// The skip buttons take the place of next and previous in Now
+	// Playing, so they are offered only to a player without those.
+	{"skipForwardCommand", cmdSkipForward, evNone, offerSkip, func(c *caps) bool { return c.seek }},
+	{"skipBackwardCommand", cmdSkipBackward, evNone, offerSkip, func(c *caps) bool { return c.seek }},
 	{"changePlaybackPositionCommand", cmdSetPosition, evPosition,
 		func(o *Options) bool { return o.OnSetPosition != nil }, func(c *caps) bool { return c.setPosition }},
 	{"changeShuffleModeCommand", cmdShuffle, evShuffle,
 		func(o *Options) bool { return o.OnShuffle != nil }, func(c *caps) bool { return c.shuffle }},
 	{"changeRepeatModeCommand", cmdLoop, evRepeat,
 		func(o *Options) bool { return o.OnLoop != nil }, func(c *caps) bool { return c.loop }},
+}
+
+// offerSkip reports whether the skip commands are offered: seeking
+// works and there is no next or previous for them to hide.
+func offerSkip(o *Options) bool {
+	return (o.OnSeek != nil || o.OnSetPosition != nil) && o.OnNext == nil && o.OnPrevious == nil
 }
 
 // macTarget is a registered command.

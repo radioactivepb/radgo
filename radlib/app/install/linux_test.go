@@ -781,6 +781,18 @@ func TestCustomDirStrict(t *testing.T) {
 	if b, _ := os.ReadFile(user); string(b) != "user's" {
 		t.Error("user file replaced")
 	}
+	// The same planned entry holding exactly the bytes about to be
+	// written (a crash after the rename) does not block a reinstall.
+	os.WriteFile(user, []byte("ours"), 0o644)
+	if _, err := Install(ctx, &Options{App: opt.App, Dir: dir, Files: files}); err != nil {
+		t.Errorf("planned entry with the same bytes: %v", err)
+	}
+	r = readRec(t, f)
+	r.Files = slices.DeleteFunc(r.Files, func(e entry) bool { return e.Path == user || strings.HasSuffix(e.Path, "a.txt") })
+	r.Files = append(r.Files, entry{Path: user})
+	writeRec(t, f, r)
+	os.Remove(filepath.Join(dir, "a.txt"))
+	os.WriteFile(user, []byte("user's"), 0o644)
 	os.WriteFile(inst.Target, []byte("#!/bin/sh\necho v2\n"), 0o755) // app/update
 	if _, err := Install(ctx, opt); err != nil {
 		t.Fatalf("reinstall over an updated program: %v", err)
@@ -792,5 +804,29 @@ func TestCustomDirStrict(t *testing.T) {
 	}
 	if !exists(user) || !exists(inst.Target) {
 		t.Error("removed a file whose hash did not match")
+	}
+}
+
+// TestPlannedCommandLinkNotOurs: a planned command link (Install stopped
+// before the rename) does not make Uninstall remove a file the user put
+// there later: the name is the caller's, not the ID.
+func TestPlannedCommandLinkNotOurs(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true}); err != nil {
+		t.Fatal(err)
+	}
+	r := readRec(t, f)
+	link := filepath.Join(f.bin, "pad")
+	os.MkdirAll(f.bin, 0o755)
+	os.WriteFile(link, []byte("user's script"), 0o755)
+	r.Files = append(r.Files, entry{Path: link})
+	writeRec(t, f, r)
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || !slices.Contains(le.Paths, link) {
+		t.Errorf("Uninstall: %v", err)
+	}
+	if !exists(link) {
+		t.Error("user script removed")
 	}
 }

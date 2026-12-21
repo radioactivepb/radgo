@@ -33,8 +33,8 @@ type writer struct {
 // lists it as the program (Install chose that path itself, and
 // app/update replaces the file in place); or when the record lists it
 // as planned (an install stopped between the rename and the hash: plan
-// records a path only once check cleared it), except in a folder the
-// caller chose with Options.Dir, where newSum must match.
+// records a path only once check cleared it) and roots.plannedOurs
+// says so.
 func (w *writer) check(path string, newSum func() (string, error)) error {
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -52,7 +52,7 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 	e, listed := w.rec.entry(path)
 	if listed && fi.Mode().IsRegular() && e.Link == "" {
 		inDir := within(path, w.roots.dir)
-		if inDir && path == w.rec.Target || e.SHA256 == "" && !(inDir && w.rec.CustomDir) {
+		if inDir && path == w.rec.Target || e.SHA256 == "" && w.roots.plannedOurs(path) {
 			return nil
 		}
 		if cur, err := hashFile(path); err == nil {
@@ -173,9 +173,6 @@ func (w *writer) plan(path string) error {
 // that Install did not write gives ErrExists (see check).
 func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 	if err := w.mkdirAll(filepath.Dir(path)); err != nil {
-		return err
-	}
-	if err := w.check(path, nil); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".radlib-install-*")

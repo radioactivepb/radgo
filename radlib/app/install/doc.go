@@ -41,7 +41,8 @@
 // empty. It never removes a whole tree. Two exceptions: the program in
 // the default install folder (named for the app's ID), which app/update
 // replaces in place, and a file that an install which stopped part way
-// had planned, are removed whatever their content. Neither holds in a
+// had planned (in the install folder, or named for the ID: not the
+// command link), are removed whatever their content. Neither holds in a
 // folder chosen with Options.Dir, where only the hash counts, so a
 // program updated there is left. Desktop files are compared without their
 // MimeType lines, which sys/assoc changes in place. Files the program

@@ -207,6 +207,7 @@ type roots struct {
 	dir    string   // the install folder (files inside it)
 	target string   // the program, which app/update replaces in place
 	custom bool     // dir came from Options.Dir, not the default
+	id     string   // the app ID
 	parent string   // the install folder's parent (only the folder itself)
 	others []string // platform folders (files and created subfolders)
 }
@@ -230,7 +231,7 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 			return nil, fmt.Errorf("install: folder %q overlaps %q", r.Dir, o)
 		}
 	}
-	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, parent: filepath.Dir(r.Dir), others: others}, nil
+	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, id: r.ID, parent: filepath.Dir(r.Dir), others: others}, nil
 }
 
 // checkCustomDir applies the Options.Dir rules. They also limit what a
@@ -351,13 +352,13 @@ func (rs *roots) removeEntry(e entry) bool {
 			return false
 		}
 	case rootDir == rs.dir && !rs.custom && e.Path == rs.target,
-		e.SHA256 == "" && !(rootDir == rs.dir && rs.custom):
+		e.SHA256 == "" && rs.plannedOurs(e.Path):
 		// The record's claim is enough for the program in the default
 		// install folder, which is named for the app's ID (app/update
 		// replaces it in place), and for a planned file (an install
-		// stopped between the rename and the hash) in the default folder
-		// and the platform folders, whose names carry the ID. In a folder
-		// of the caller's choosing (Options.Dir) only the hash counts.
+		// stopped between the rename and the hash) whose name carries the
+		// ID; see plannedOurs. In a folder of the caller's choosing
+		// (Options.Dir) only the hash counts.
 		if !fi.Mode().IsRegular() {
 			return false
 		}
@@ -379,6 +380,18 @@ func (rs *roots) removeEntry(e entry) bool {
 		return false // planned in an Options.Dir folder: content unknown
 	}
 	return removeIn(root, rel) == nil
+}
+
+// plannedOurs reports whether a planned (unhashed) entry at p counts as
+// Install's: anything in the default install folder, which is named for
+// the app's ID, and in the platform folders a file named for the ID (the
+// icons, the desktop file). Not the command link, whose name the caller
+// chose, and nothing in an Options.Dir folder.
+func (rs *roots) plannedOurs(p string) bool {
+	if within(p, rs.dir) {
+		return !rs.custom
+	}
+	return strings.HasPrefix(filepath.Base(p), rs.id+".")
 }
 
 // removeDirs removes the folders Install created, deepest first, when

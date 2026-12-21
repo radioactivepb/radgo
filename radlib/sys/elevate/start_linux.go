@@ -75,6 +75,9 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := visiblePath(path); err != nil {
+		return nil, err
+	}
 	if err := startHooks.check(path, false); err != nil {
 		return nil, err
 	}

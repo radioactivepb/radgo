@@ -418,3 +418,13 @@ func TestCloseConcurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckArgsTotal(t *testing.T) {
+	big := make([]string, 64)
+	for i := range big {
+		big[i] = strings.Repeat("x", 100)
+	}
+	if err := checkArgs(big); err == nil {
+		t.Error("6400 bytes of arguments accepted")
+	}
+}

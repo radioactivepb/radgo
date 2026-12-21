@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -257,6 +258,21 @@ func TestStartRefusals(t *testing.T) {
 	}
 	if _, err := Start(ctx, &Options{Path: "relative"}); err == nil {
 		t.Error("relative path accepted")
+	}
+	// A clean link to a name with a soft hyphen: the resolved name, the
+	// one pkexec shows, is checked, before the location check.
+	dir := t.TempDir()
+	hidden := filepath.Join(dir, "pa\u00ADd")
+	link := filepath.Join(dir, "pad")
+	if err := os.WriteFile(hidden, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(hidden, link); err != nil {
+		t.Fatal(err)
+	}
+	startHooks.check = func(string, bool) error { t.Error("location check before the name check"); return nil }
+	if _, err := Start(ctx, &Options{Path: link}); err == nil || !strings.Contains(err.Error(), "invisible") {
+		t.Errorf("hidden resolved name: %v", err)
 	}
 }
 

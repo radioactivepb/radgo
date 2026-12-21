@@ -146,18 +146,8 @@ func checkOptions(opt *Options) (*Options, error) {
 	}
 	// pkexec shows the command line in its dialog: no control
 	// characters, so the app cannot put misleading lines there.
-	if len(o.Args) > 64 {
-		return nil, errors.New("elevate: more than 64 arguments")
-	}
-	n := 0
-	for _, a := range o.Args {
-		if !plainArg(a) {
-			return nil, errors.New("elevate: an argument is empty or has a character other than printable ASCII without space")
-		}
-		n += len(a)
-	}
-	if n > DefaultMaxArgs {
-		return nil, fmt.Errorf("elevate: arguments are %d bytes, more than %d", n, DefaultMaxArgs)
+	if err := checkArgs(o.Args); err != nil {
+		return nil, err
 	}
 	if len(o.Prompt) > 256 || !utf8.ValidString(o.Prompt) || strings.IndexFunc(o.Prompt, isHiddenText) >= 0 {
 		return nil, errors.New("elevate: Prompt must be valid UTF-8 of at most 256 bytes without control characters")
@@ -197,6 +187,37 @@ func isHiddenText(r rune) bool {
 		return true
 	}
 	return r != 0x200C && r != 0x200D && r != 0x00AD && !unicode.IsGraphic(r)
+}
+
+// checkArgs applies the argument rules of Options.Args. Start and Serve
+// both use it: any program can run pkexec on the helper directly.
+func checkArgs(args []string) error {
+	if len(args) > 64 {
+		return errors.New("elevate: more than 64 arguments")
+	}
+	n := 0
+	for _, a := range args {
+		if !plainArg(a) {
+			return errors.New("elevate: an argument is empty or has a character other than printable ASCII without space")
+		}
+		n += len(a)
+	}
+	if n > DefaultMaxArgs {
+		return fmt.Errorf("elevate: arguments are %d bytes, more than %d", n, DefaultMaxArgs)
+	}
+	return nil
+}
+
+// visiblePath refuses a resolved helper path that the platform dialog
+// could show misleadingly (isHiddenArg). Start runs it on the path it
+// will run, after resolving links, so the running executable is
+// covered too. Spaces and non-ASCII letters stay allowed: the path
+// passed the secure-location check, so only an administrator chose it.
+func visiblePath(p string) error {
+	if !utf8.ValidString(p) || strings.IndexFunc(p, isHiddenArg) >= 0 {
+		return fmt.Errorf("elevate: helper path %q has a control, invisible or blank character", p)
+	}
+	return nil
 }
 
 // plainArg reports whether a is a helper argument: not empty, and only

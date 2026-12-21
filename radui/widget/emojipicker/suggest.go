@@ -1,6 +1,9 @@
 package emojipicker
 
 import (
+	"unicode"
+	"unicode/utf8"
+
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
 	"git.radon.win/radon/radgo/radui/widget"
 )
@@ -68,8 +71,9 @@ func shortcodeAt(text string, caret int) (start int, prefix string) {
 	}
 	colon := i - 1
 	if colon > 0 {
-		if b := text[colon-1]; isCodeByte(b) && b != '_' && b != '-' && b != '+' || b == ':' || b == '/' {
-			return -1, "" // a time, a URL, or "::"
+		r, _ := utf8.DecodeLastRuneInString(text[:colon])
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ':' || r == '/' {
+			return -1, "" // inside a word, a time, a URL, or "::"
 		}
 	}
 	return colon, text[i:caret]

@@ -1,7 +1,7 @@
 package win32
 
 // ShellExecuteInfo is SHELLEXECUTEINFOW, the argument of ShellExecuteEx.
-// Set Size to unsafe.Sizeof(ShellExecuteInfo{}). With SEE_MASK_NOCLOSEPROCESS
+// ShellExecuteEx sets Size. With SEE_MASK_NOCLOSEPROCESS
 // in Mask, Process holds the started process (if any) when the call
 // returns; the caller closes it.
 type ShellExecuteInfo struct {

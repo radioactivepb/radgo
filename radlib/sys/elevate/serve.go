@@ -46,7 +46,9 @@ var sys = hooks{
 // with s.CheckArgs (none allowed when nil), checks IsElevated
 // (ErrNotElevated), sets the working folder to / and the umask to 022,
 // opens the channel (stdin and stdout on Linux, then points stdout at
-// stderr, so a stray print cannot corrupt it), and answers calls until
+// stderr, so a stray print cannot corrupt it; on Windows the pipe named
+// after HelperArg, which must have exactly the form Start makes), and
+// answers calls until
 // the caller closes the channel or exits, IdleTimeout passes, or ctx
 // ends. It returns nil on a clean end.
 //

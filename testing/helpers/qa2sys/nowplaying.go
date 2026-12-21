@@ -30,6 +30,7 @@ type npTrack struct {
 
 // npPlayer is the fake player's state.
 type npPlayer struct {
+	ready   chan struct{} // closed once s is set
 	mu      sync.Mutex
 	s       *nowplaying.Session
 	tracks  []npTrack
@@ -62,7 +63,7 @@ func doNowPlaying(args []string) {
 		}
 		art1 = b
 	}
-	p := &npPlayer{tracks: []npTrack{
+	p := &npPlayer{ready: make(chan struct{}), tracks: []npTrack{
 		{"Track One", art1},
 		{"Track Two", square(color.RGBA{30, 60, 200, 255})},
 	}}
@@ -72,7 +73,8 @@ func doNowPlaying(args []string) {
 		hwnd = openTestWindow()
 		fmt.Printf("window: %#x\n", hwnd)
 	}
-	say := func(format string, args ...any) { stamp(format, args...) }
+	// A command can come before New returns: wait for the session.
+	say := func(format string, args ...any) { <-p.ready; stamp(format, args...) }
 	s, err := nowplaying.New(ctx, &nowplaying.Options{
 		Name:     "qa2sys",
 		Identity: "qa2sys",
@@ -101,6 +103,7 @@ func doNowPlaying(args []string) {
 		os.Exit(1)
 	}
 	p.s = s
+	close(p.ready)
 	p.show()
 	p.setPlaying(true)
 	fmt.Println("playing \"Track One\" by \"Radon Test\"; press the media keys, Ctrl+C to stop")

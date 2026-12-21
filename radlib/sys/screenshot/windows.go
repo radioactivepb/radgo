@@ -25,6 +25,7 @@ var (
 	procSetThreadDpiAwarenessContext = user32.Proc("SetThreadDpiAwarenessContext")
 	procIsHungAppWindow              = user32.Proc("IsHungAppWindow")
 	procSendMessageTimeoutW          = user32.Proc("SendMessageTimeoutW")
+	procGetWindowThreadProcessId     = user32.Proc("GetWindowThreadProcessId")
 	procGetDpiForMonitor             = win32.NewDLL("shcore.dll").Proc("GetDpiForMonitor")
 	procDwmGetWindowAttribute        = win32.NewDLL("dwmapi.dll").Proc("DwmGetWindowAttribute")
 )
@@ -157,14 +158,97 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	if r, _, _ := procIsWindow.Call(id); r == 0 || !win32.IsWindowVisible(hwnd) || win32.IsIconic(hwnd) {
 		return nil, ErrNoWindow
 	}
-	var shot *Shot
-	err := onThread(func() error {
-		var err error
-		shot, err = printWindow(ctx, hwnd, o)
-		return err
-	})
-	return shot, err
+	capture := func(allowPrint bool) (*Shot, error) {
+		var shot *Shot
+		err := onThread(func() error {
+			var err error
+			shot, err = printWindow(ctx, hwnd, o, allowPrint)
+			return err
+		})
+		return shot, err
+	}
+	var tid uint32
+	if procGetWindowThreadProcessId.Find() == nil {
+		r, _, _ := procGetWindowThreadProcessId.Call(id, 0)
+		tid = uint32(r)
+	}
+	// A window of the calling thread draws itself in a direct call, and
+	// this thread must stay free to answer it: capture here.
+	runtime.LockOSThread()
+	if tid != 0 && tid == win32.GetCurrentThreadId() {
+		defer runtime.UnlockOSThread()
+		return capture(true)
+	}
+	runtime.UnlockOSThread()
+
+	// PrintWindow waits on another thread, which may stop answering at
+	// any time: run it on a goroutine of its own, so the caller can
+	// leave when ctx ends. An abandoned capture finishes (and frees what
+	// it made) whenever that thread answers. Until then windows of that
+	// thread are copied from the screen. Captures in flight are bounded
+	// too (maxPerThread a thread, maxInFlight in all; past that the
+	// screen is copied), so stuck ones cannot pile up.
+	printMu.Lock()
+	if abandoned[tid] > 0 || inFlight[tid] >= maxPerThread || inFlightAll >= maxInFlight {
+		printMu.Unlock()
+		return capture(false)
+	}
+	inFlight[tid]++
+	inFlightAll++
+	printMu.Unlock()
+	type result struct {
+		shot *Shot
+		err  error
+	}
+	ch := make(chan result, 1)
+	var finished, left bool // under printMu
+	go func() {
+		var r result
+		r.shot, r.err = capture(true)
+		printMu.Lock()
+		finished = true
+		if inFlight[tid]--; inFlight[tid] == 0 {
+			delete(inFlight, tid)
+		}
+		inFlightAll--
+		if left {
+			if abandoned[tid]--; abandoned[tid] == 0 {
+				delete(abandoned, tid)
+			}
+		}
+		printMu.Unlock()
+		ch <- r
+	}()
+	select {
+	case r := <-ch:
+		return r.shot, r.err
+	case <-ctx.Done():
+		printMu.Lock()
+		if !finished {
+			left = true
+			abandoned[tid]++
+		}
+		printMu.Unlock()
+		return nil, ctx.Err()
+	}
 }
+
+// PrintWindow captures running on their own goroutine, by the window's
+// thread and in all, and those whose caller left while they still
+// waited, by thread.
+var (
+	printMu     sync.Mutex
+	inFlight    = map[uint32]int{}
+	inFlightAll int
+	abandoned   = map[uint32]int{}
+)
+
+// Bounds on the captures in flight, each of which may hold an OS thread
+// and its buffers while it waits.
+const (
+	maxPerThread = 2
+	maxInFlight  = 8
+)
 
 // printWindow has the window draw itself, GPU content and covered parts
 // included, and crops the result to its frame without the shadow. A
@@ -172,7 +256,7 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 // DPI than its monitor's (a DPI unaware program on a scaled monitor),
 // is copied from the screen instead: PrintWindow would wait on the
 // first and draw the second at the wrong size.
-func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error) {
+func printWindow(ctx context.Context, hwnd win32.HWND, o *Options, allowPrint bool) (*Shot, error) {
 	wr, err := win32.GetWindowRect(hwnd)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoWindow, err)
@@ -205,7 +289,7 @@ func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error
 	}
 	defer win32.ReleaseDC(0, sdc)
 	w, h := whole.Dx(), whole.Dy()
-	usePrint := responds(ctx, hwnd) && win32.GetDpiForWindow(hwnd) == monitorDPI(win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST))
+	usePrint := allowPrint && responds(ctx, hwnd) && win32.GetDpiForWindow(hwnd) == monitorDPI(win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST))
 	err = withDIB(sdc, w, h, func(mdc win32.HDC, pix []byte) error {
 		printed := false
 		if usePrint {

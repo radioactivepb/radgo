@@ -128,7 +128,7 @@ func portalShot(ctx context.Context, o *Options, interactive bool) (*Shot, error
 	default:
 		return nil, fmt.Errorf("screenshot: %w", err)
 	}
-	img, err := decodeFile(path, o.maxPixels())
+	img, err := decodeFile(ctx, path, o.maxPixels())
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package screenshot
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -39,7 +40,7 @@ func checkSize(w, h, maxPx int) error {
 // decodeFile reads an image file another process wrote: it must be a
 // regular file of at most maxFile bytes, in PNG, with at most
 // maxPx pixels (checked from the header, before decoding).
-func decodeFile(path string, maxPx int) (*image.RGBA, error) {
+func decodeFile(ctx context.Context, path string, maxPx int) (*image.RGBA, error) {
 	// Refuse a device or FIFO before opening it: opening some devices
 	// has effects. This is best effort: a file swapped for another
 	// between the two calls is opened, then refused by the check below.
@@ -63,14 +64,18 @@ func decodeFile(path string, maxPx int) (*image.RGBA, error) {
 	if fi.Size() > maxFile {
 		return nil, fmt.Errorf("%w: %s has %d bytes", ErrTooLarge, path, fi.Size())
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// Read it once, so the header checked is the data decoded even if
-	// the file changes meanwhile.
-	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
-	if err != nil {
+	// the file changes meanwhile. A file that grew is read to its old
+	// size (and then fails to decode, if that cut it).
+	data := make([]byte, fi.Size())
+	if _, err := io.ReadFull(f, data); err != nil {
 		return nil, fmt.Errorf("screenshot: %w", err)
 	}
-	if len(data) > maxFile {
-		return nil, fmt.Errorf("%w: %s grew past %d bytes", ErrTooLarge, path, maxFile)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return decodeBytes(data, maxPx)
 }
@@ -81,11 +86,16 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 	if err != nil {
 		return nil, fmt.Errorf("screenshot: image file: %w", err)
 	}
-	// An image with 16 bits a channel decodes to 8 bytes a pixel (a
-	// 16-bit gray one too, when it has a transparent colour), so its
-	// pixels count twice. Decoding then takes at most as much memory as
-	// an RGBA of maxPx pixels, and converting to RGBA as much again.
+	// Decoding and converting to RGBA may take at most as much memory
+	// as two RGBA images of maxPx pixels (8 bytes a pixel). Most files
+	// decode to another type (the header does not tell: a transparent
+	// colour comes in a later chunk) and are then copied, so pixels
+	// count twice; with 16 bits a channel three times (8 bytes a pixel,
+	// a 16-bit gray file too when it has a transparent colour, plus the
+	// copy).
 	if wide(cfg.ColorModel) {
+		maxPx /= 3
+	} else {
 		maxPx /= 2
 	}
 	if err := checkSize(cfg.Width, cfg.Height, maxPx); err != nil {

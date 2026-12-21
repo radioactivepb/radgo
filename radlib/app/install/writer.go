@@ -28,11 +28,14 @@ type writer struct {
 
 // check reports whether Install may write path (SR0 M3: never replace
 // what Install did not write). Yes when nothing is there; when the
-// record lists the file with its current content; when the record
-// lists it as planned (written to the record only once check passed,
-// so an install stopped between the rename and the hash) or as the
-// program (which app/update replaces in place); or when newSum, the
-// content about to be written, equals what is there.
+// record lists the file with its current content; when newSum, the
+// content about to be written, equals what is there; when the record
+// lists it as the program (Install chose that path itself, and
+// app/update replaces the file in place); or when the record lists it
+// as planned (an install stopped between the rename and the hash) in
+// the default install folder, which is named for the app's ID. A nil
+// newSum (the check before the first write) lets other planned entries
+// pass; the write decides.
 func (w *writer) check(path string, newSum func() (string, error)) error {
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -49,7 +52,11 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 	}
 	e, listed := w.rec.entry(path)
 	if listed && fi.Mode().IsRegular() && e.Link == "" {
-		if e.SHA256 == "" || path == w.rec.Target {
+		inDir := within(path, w.roots.dir)
+		if inDir && (path == w.rec.Target || e.SHA256 == "" && !w.rec.CustomDir) {
+			return nil
+		}
+		if e.SHA256 == "" && newSum == nil {
 			return nil
 		}
 		if cur, err := hashFile(path); err == nil {
@@ -191,6 +198,9 @@ func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 		err = cerr
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
+	if err == nil && isDesktop(path) {
+		sum, err = sumFile(path, tmp.Name())
+	}
 	if err == nil {
 		err = w.check(path, func() (string, error) { return sum, nil })
 	}
@@ -215,7 +225,7 @@ func (w *writer) rehash(path string) error {
 	if err != nil {
 		return err
 	}
-	sum, err := hashReader(f)
+	sum, err := contentSum(path, f)
 	f.Close()
 	if err != nil {
 		return err

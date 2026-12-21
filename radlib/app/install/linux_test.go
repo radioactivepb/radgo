@@ -713,9 +713,17 @@ func TestLifecycleEdges(t *testing.T) {
 		t.Error("planned entry not replaced")
 	}
 
-	// The user edits the menu entry; the marker stays.
+	// The app registers a file type at run time: sys/assoc rewrites
+	// MimeType in place. The file is still Install's.
 	desktop := filepath.Join(f.data, "applications", testID+".desktop")
 	b, _ := os.ReadFile(desktop)
+	os.WriteFile(desktop, append(b, "MimeType=text/markdown;\n"...), 0o644)
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatalf("reinstall after a MimeType change: %v", err)
+	}
+
+	// The user edits the menu entry; the marker stays.
+	b, _ = os.ReadFile(desktop)
 	edited := append(b, "Keywords=mine;\n"...)
 	os.WriteFile(desktop, edited, 0o644)
 	if _, err := Install(ctx, opt); !errors.Is(err, ErrExists) {
@@ -733,4 +741,42 @@ func TestLifecycleEdges(t *testing.T) {
 		t.Error("program, file or command link left")
 	}
 	os.Remove(desktop)
+}
+
+// TestCustomDirStrict: in a folder the caller chose, only hashes count.
+// A planned entry with other bytes is refused, and a program that
+// app/update replaced is left by Uninstall (LeftoverError).
+func TestCustomDirStrict(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	dir := filepath.Join(f.home, "Apps", "Pad")
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, Dir: dir}
+	inst, err := Install(ctx, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := readRec(t, f)
+	user := filepath.Join(dir, "notes.txt")
+	os.WriteFile(user, []byte("user's"), 0o644)
+	r.Files = append(r.Files, entry{Path: user})
+	writeRec(t, f, r)
+	files := fstest.MapFS{"notes.txt": {Data: []byte("ours"), Mode: 0o644}}
+	if _, err := Install(ctx, &Options{App: opt.App, Dir: dir, Files: files}); !errors.Is(err, ErrExists) {
+		t.Errorf("planned entry in a custom folder: %v", err)
+	}
+	if b, _ := os.ReadFile(user); string(b) != "user's" {
+		t.Error("user file replaced")
+	}
+	os.WriteFile(inst.Target, []byte("#!/bin/sh\necho v2\n"), 0o755) // app/update
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatalf("reinstall over an updated program: %v", err)
+	}
+	os.WriteFile(inst.Target, []byte("#!/bin/sh\necho v3\n"), 0o755)
+	var le *LeftoverError
+	if err := Uninstall(ctx, testID, nil); !errors.As(err, &le) || !slices.Contains(le.Paths, inst.Target) || !slices.Contains(le.Paths, user) {
+		t.Fatalf("Uninstall: %v", err)
+	}
+	if !exists(user) || !exists(inst.Target) {
+		t.Error("removed a file whose hash did not match")
+	}
 }

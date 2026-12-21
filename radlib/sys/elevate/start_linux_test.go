@@ -308,13 +308,14 @@ func TestPkexecEnv(t *testing.T) {
 	t.Setenv("SHELL", "/home/u/.nix-profile/bin/fish")
 	t.Setenv("LANG", "en_US.UTF-8%n")
 	t.Setenv("DISPLAY", ":0")
+	t.Setenv("TERM", "/evil/term")
 	t.Setenv("LD_PRELOAD", "/x.so")
 	env := pkexecEnv()
 	if !slices.Contains(env, "DISPLAY=:0") {
 		t.Errorf("DISPLAY missing: %q", env)
 	}
 	for _, e := range env {
-		if strings.HasPrefix(e, "SHELL=") || strings.HasPrefix(e, "LANG=") || strings.HasPrefix(e, "LD_PRELOAD=") {
+		if strings.HasPrefix(e, "SHELL=") || strings.HasPrefix(e, "LANG=") || strings.HasPrefix(e, "TERM=") || strings.HasPrefix(e, "LD_PRELOAD=") {
 			t.Errorf("pkexec gets %q", e)
 		}
 	}

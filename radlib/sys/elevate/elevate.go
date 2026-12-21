@@ -168,10 +168,17 @@ func checkOptions(opt *Options) (*Options, error) {
 }
 
 // isControl reports control characters, line and paragraph separators,
-// and format characters (bidi overrides and isolates, zero-width ones),
-// which can make text in a dialog read differently from what it is.
+// and the bidi marks, embeddings, overrides and isolates that can make
+// text in a dialog read differently from what it is. Other format
+// characters (ZWJ, ZWNJ, soft hyphen) are ordinary in text and pass.
 func isControl(r rune) bool {
-	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Cf, r)
+	switch {
+	case unicode.IsControl(r), r == 0x2028, r == 0x2029:
+		return true
+	case r == 0x061C, r == 0x200E, r == 0x200F, r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
+		return true
+	}
+	return false
 }
 
 // sanitize makes s safe to print (SR0 M6): invalid UTF-8 replaced, C0,

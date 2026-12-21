@@ -308,6 +308,9 @@ func TestCheckOptions(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+	if _, err := checkOptions(&Options{Prompt: "می‌خواهد", Args: []string{"family 👨‍👩.txt"}}); err != nil {
+		t.Errorf("ZWNJ and ZWJ refused: %v", err)
+	}
 	o, err := checkOptions(&Options{Prompt: "Pad needs to stop a process."})
 	if err != nil || o.MaxMessage != DefaultMaxMessage {
 		t.Errorf("good options: %+v %v", o, err)

@@ -63,6 +63,7 @@ Use it from the UI goroutine only.
 
 - [Constants](<#constants>)
 - [func CanDraw\(f \*text.Face, s string\) bool](<#CanDraw>)
+- [func Suggest\(a \*emoji.Annotations\) func\(text string, caret int\) \[\]widget.Suggestion](<#Suggest>)
 - [type Options](<#Options>)
 - [type Pick](<#Pick>)
 - [type Picker](<#Picker>)
@@ -107,6 +108,51 @@ func CanDraw(f *text.Face, s string) bool
 CanDraw reports whether face f draws s as one colour glyph: the test the picker uses to hide emoji its fonts cannot show \(see Options.Show\). It is false for a nil face, for an empty s, and when the fonts draw s as several glyphs \(a ZWJ sequence the emoji font does not know falls apart into its people\), as a plain outline, as the missing\-glyph box, or as the glyph of its first code point alone \(a subdivision flag the font lacks shows as a black flag\).
 
 Shaping is not cheap: call it once for each emoji and keep the answer. Checking all base emoji with Noto Color Emoji took about 12 ms on a shared x86\-64 Linux machine.
+
+<a name="Suggest"></a>
+## func Suggest
+
+```go
+func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggestion
+```
+
+Suggest returns a function for TextField.Suggest that completes the ":shortcode" before the caret, once two or more of its letters are typed: ":thu" offers 👍 for ":thumbsup:". Each row shows the emoji and its shortcode, with the emoji's name in a's locale as detail; picking it replaces the colon and the letters with the emoji. It offers at most 8 rows. A nil a means English.
+
+The colon must start the text or follow a space or punctuation, so "12:30" and "http://" offer nothing.
+
+<details><summary>Example</summary>
+<p>
+
+A text field that completes ":shortcodes" to emoji.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/emojipicker"
+)
+
+func main() {
+	field := widget.NewTextField("")
+	field.Suggest = emojipicker.Suggest(nil)
+
+	for _, s := range field.Suggest("Nice :thumbsu", len("Nice :thumbsu")) {
+		fmt.Printf("%s (%s) replaces bytes %d to %d\n", s.Insert, s.Detail, s.Start, s.End)
+	}
+}
+```
+
+#### Output
+
+```
+👍 (thumbs up) replaces bytes 5 to 13
+```
+
+</p>
+</details>
 
 <a name="Options"></a>
 ## type Options

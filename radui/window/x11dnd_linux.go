@@ -136,9 +136,9 @@ type x11Drag struct {
 	// are where it went up, for DragEndEvent.
 	released   bool
 	relX, relY int16
-	relTime  uint32
-	dropped  bool
-	deadline time.Time
+	relTime    uint32
+	dropped    bool
+	deadline   time.Time
 	// ungrabDue: the button went up outside win with no popup grab
 	// held, so the server sends win one LeaveNotify for the end of the
 	// press's implicit grab; it is not the app's (it had its

@@ -4,6 +4,7 @@ package window
 
 import (
 	"encoding/binary"
+	"math"
 	"slices"
 	"testing"
 
@@ -112,5 +113,73 @@ func TestX11OwnedModeless(t *testing.T) {
 	})
 	if v, ok := x11PropBeforeMap(s, d.be.(*x11Window).id, s.Atom("_NET_WM_STATE"), 1); ok && slices.Contains(v, s.Atom("_NET_WM_STATE_MODAL")) {
 		t.Error("a modeless owned window is modal")
+	}
+}
+
+func TestX11ToolWindow(t *testing.T) {
+	s, a, _ := x11Fake(t, x11test.Options{})
+	var owner, tw *Window
+	x11Watchdog(t, s, func() {
+		var err error
+		if owner, err = a.NewWindow(Options{Title: "owner"}); err != nil {
+			t.Fatal(err)
+		}
+		if tw, err = a.NewWindow(Options{Title: "tool", Width: 100, Height: 80, Owner: owner, Modal: true, ToolWindow: true,
+			Positioned: true, ScreenX: 120, ScreenY: 70}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !tw.ToolWindow() || tw.Modal() || owner.ToolWindow() {
+		t.Errorf("ToolWindow %v, Modal %v, owner's ToolWindow %v; want true, false, false", tw.ToolWindow(), tw.Modal(), owner.ToolWindow())
+	}
+	oid, tid := owner.be.(*x11Window).id, tw.be.(*x11Window).id
+	if v, ok := x11PropBeforeMap(s, tid, x11.AtomWMTransientFor, 1); !ok || !slices.Equal(v, []uint32{oid}) {
+		t.Errorf("WM_TRANSIENT_FOR before map = %v %v, want [%d]", v, ok, oid)
+	}
+	if v, ok := x11PropBeforeMap(s, tid, s.Atom("_NET_WM_WINDOW_TYPE"), 1); !ok || !slices.Equal(v, []uint32{s.Atom("_NET_WM_WINDOW_TYPE_UTILITY")}) {
+		t.Errorf("_NET_WM_WINDOW_TYPE before map = %v %v, want the utility type", v, ok)
+	}
+	skip := []uint32{s.Atom("_NET_WM_STATE_SKIP_TASKBAR"), s.Atom("_NET_WM_STATE_SKIP_PAGER")}
+	checkState := func(n int) {
+		t.Helper()
+		v, ok := x11PropBeforeMap(s, tid, s.Atom("_NET_WM_STATE"), n)
+		if !ok || !slices.Contains(v, skip[0]) || !slices.Contains(v, skip[1]) || slices.Contains(v, s.Atom("_NET_WM_STATE_MODAL")) {
+			t.Errorf("_NET_WM_STATE before map %d = %v %v, want SKIP_TASKBAR and SKIP_PAGER, no MODAL", n, v, ok)
+		}
+	}
+	checkState(1)
+	// Created at the start position, kept there with USPosition.
+	sc := tw.Scale()
+	wantX, wantY := uint32(int32(math.Round(120*sc))), uint32(int32(math.Round(70*sc)))
+	le := binary.LittleEndian
+	created := false
+	for _, r := range s.Requests() {
+		if r.Major == 1 && len(r.Data) >= 16 && le.Uint32(r.Data[4:]) == tid {
+			created = true
+			if x, y := int16(le.Uint16(r.Data[12:])), int16(le.Uint16(r.Data[14:])); uint32(int32(x)) != wantX || uint32(int32(y)) != wantY {
+				t.Errorf("created at %d,%d, want %d,%d", x, y, wantX, wantY)
+			}
+		}
+	}
+	if !created {
+		t.Error("no CreateWindow seen")
+	}
+	if v, ok := x11PropBeforeMap(s, tid, x11.AtomWMNormalHints, 1); !ok || len(v) < 3 || v[0]&1 == 0 || v[1] != wantX || v[2] != wantY {
+		t.Errorf("WM_NORMAL_HINTS before map = %v %v, want USPosition at %d,%d", v, ok, wantX, wantY)
+	}
+
+	// Hidden and shown with the owner: mapped again with its states.
+	x11Watchdog(t, s, func() {
+		owner.Hide()
+		owner.Show()
+		a.be.(*x11Backend).c.Sync()
+	})
+	if !tw.Visible() {
+		t.Fatal("tool window not shown with its owner")
+	}
+	checkState(2)
+	x11Watchdog(t, s, owner.Close)
+	if !tw.Closed() {
+		t.Error("tool window open after its owner closed")
 	}
 }

@@ -206,6 +206,7 @@ func within(p, dir string) bool {
 type roots struct {
 	dir    string   // the install folder (files inside it)
 	target string   // the program, which app/update replaces in place
+	custom bool     // dir came from Options.Dir, not the default
 	parent string   // the install folder's parent (only the folder itself)
 	others []string // platform folders (files and created subfolders)
 }
@@ -229,7 +230,7 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 			return nil, fmt.Errorf("install: folder %q overlaps %q", r.Dir, o)
 		}
 	}
-	return &roots{dir: r.Dir, target: r.Target, parent: filepath.Dir(r.Dir), others: others}, nil
+	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, parent: filepath.Dir(r.Dir), others: others}, nil
 }
 
 // checkCustomDir applies the Options.Dir rules. They also limit what a
@@ -349,11 +350,12 @@ func (rs *roots) removeEntry(e entry) bool {
 		if t, err := os.Readlink(filepath.Join(rootDir, rel)); err != nil || t != e.Link {
 			return false
 		}
-	case rootDir == rs.dir && (e.Path == rs.target || e.SHA256 == ""):
-		// Inside the install folder the record's claim is enough for the
-		// program, which app/update replaces in place, and for a planned
-		// file (an install stopped between the rename and the hash: the
-		// entry is written only once nothing of the user's is there).
+	case rootDir == rs.dir && !rs.custom && (e.Path == rs.target || e.SHA256 == ""):
+		// In the default install folder, which is named for the app's ID,
+		// the record's claim is enough for the program, which app/update
+		// replaces in place, and for a planned file (an install stopped
+		// between the rename and the hash). In a folder of the user's
+		// choosing (Options.Dir) only the hash counts.
 		if !fi.Mode().IsRegular() {
 			return false
 		}
@@ -365,7 +367,7 @@ func (rs *roots) removeEntry(e entry) bool {
 		if err != nil {
 			return false
 		}
-		sum, err := hashReader(f)
+		sum, err := contentSum(e.Path, f)
 		ofi, serr := f.Stat()
 		f.Close()
 		if err != nil || serr != nil || !os.SameFile(fi, ofi) || sum != e.SHA256 {
@@ -414,13 +416,48 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 // remove the running program (slice 5 renames it aside).
 var removeIn = func(root *os.Root, rel string) error { return root.Remove(rel) }
 
-func hashFile(path string) (string, error) {
-	f, err := os.Open(path)
+// hashFile is contentSum of the file at path.
+func hashFile(path string) (string, error) { return sumFile(path, path) }
+
+// sumFile is contentSum(path, ...) of the content of file.
+func sumFile(path, file string) (string, error) {
+	f, err := os.Open(file)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	return hashReader(f)
+	return contentSum(path, f)
+}
+
+// isDesktop reports whether p is a desktop file in an applications folder.
+func isDesktop(p string) bool {
+	return strings.HasSuffix(p, ".desktop") && filepath.Base(filepath.Dir(p)) == "applications"
+}
+
+// contentSum is the SHA-256 the record keeps for path's content r. For a
+// desktop file it leaves out MimeType lines: sys/assoc rewrites those in
+// place (Register at run time, Unregister during Uninstall), and that
+// does not make the file the user's.
+func contentSum(path string, r io.Reader) (string, error) {
+	if !isDesktop(path) {
+		return hashReader(r)
+	}
+	b, err := io.ReadAll(io.LimitReader(r, maxRecord+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxRecord {
+		return "", fmt.Errorf("install: %s is too large for a desktop file", path)
+	}
+	h := sha256.New()
+	for _, line := range bytes.SplitAfter(b, []byte("\n")) {
+		k, _, ok := bytes.Cut(line, []byte("="))
+		if ok && string(bytes.TrimSpace(k)) == "MimeType" {
+			continue
+		}
+		h.Write(line)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func hashReader(r io.Reader) (string, error) {

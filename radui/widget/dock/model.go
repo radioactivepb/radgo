@@ -46,9 +46,9 @@ type place struct {
 	beside     string // else the first panel (or centerID) of the area next to it
 	besideLast string // and the area's last
 	side       Side   // where it was relative to that area
-	size   float64
-	float  bool               // it was floating
-	win    widget.SavedWindow // the floating window, when float and alone
+	size       float64
+	float      bool               // it was floating
+	win        widget.SavedWindow // the floating window, when float and alone
 }
 
 // maxSize caps a node's size, so a damaged layout cannot ask for an
@@ -149,66 +149,59 @@ func (m *model) groups() []*node {
 	return gs
 }
 
-// firstLeaf returns the first panel (or centerID) in n's subtree, or
-// "", and how many levels below n its group is.
-func firstLeaf(n *node) (string, int) {
-	for up := 0; ; up++ {
-		switch {
-		case len(n.panels) > 0:
-			return n.panels[0], up
-		case n.center:
-			return centerID, up
-		case n.leaf():
-			return "", 0
-		}
-		n = n.kids[0]
-	}
-}
-
 // placeOf returns where panel id is, for putting it back there after
-// it and the panels of batch leave: a panel of its group that stays,
-// else the area next to its group.
+// it and the panels of batch leave: a panel of its group that stays, or
+// else one that leaves with it, and the area next to its group, for
+// when that panel is gone.
 func (m *model) placeOf(id string, batch []string) place {
 	g := m.group(id)
 	if g == nil {
 		return place{}
 	}
-	var p place
-	var rest []string
-	idx := 0
+	p := place{float: g.float != nil}
+	if g.float != nil {
+		p.win = g.float.win
+	}
+	var rest, with []string
+	idx, widx := 0, 0
 	for _, q := range g.panels {
 		switch {
 		case q == id:
-			idx = len(rest)
+			idx, widx = len(rest), len(with)
 		case !slices.Contains(batch, q):
 			rest = append(rest, q)
+		default:
+			with = append(with, q)
 		}
 	}
 	switch {
 	case len(rest) > 0:
-		p.with, p.index, p.float = g.sel, idx, g.float != nil
+		p.with, p.index = g.sel, idx
 		if !slices.Contains(rest, p.with) {
 			p.with = rest[min(idx, len(rest)-1)]
 		}
-	case g.float != nil:
-		p.float, p.win = true, g.float.win
-	case g.center || g.parent == nil:
-	default:
-		pa := g.parent
-		k := g.index()
-		if !g.fill {
-			p.size = g.size
-		}
-		sib := k + 1
-		p.side = Start
-		if sib == len(pa.kids) {
-			sib, p.side = k-1, End
-		}
-		if pa.axis == widget.Vertical {
-			p.side += Top - Start
-		}
-		p.beside, p.besideLast = edgeLeaf(pa.kids[sib], false), edgeLeaf(pa.kids[sib], true)
+	case len(with) > 0:
+		// The whole group leaves: id goes back beside the first of
+		// them to come back.
+		p.with, p.index = with[min(widx, len(with)-1)], widx
 	}
+	if g.float != nil || g.center || g.parent == nil {
+		return p
+	}
+	pa := g.parent
+	k := g.index()
+	if !g.fill {
+		p.size = g.size
+	}
+	sib := k + 1
+	p.side = Start
+	if sib == len(pa.kids) {
+		sib, p.side = k-1, End
+	}
+	if pa.axis == widget.Vertical {
+		p.side += Top - Start
+	}
+	p.beside, p.besideLast = edgeLeaf(pa.kids[sib], false), edgeLeaf(pa.kids[sib], true)
 	return p
 }
 
@@ -399,11 +392,21 @@ func (m *model) drop(ids []string, sel string, t target) bool {
 					out = append(out, id)
 				}
 			}
-			m.removeAll(out)
-			for _, id := range out {
+			docked := make([]bool, len(out))
+			for i, id := range out {
+				was := m.group(id)
+				docked[i] = was != nil && was.float == nil
+			}
+			for i, p := range m.removeAll(out) {
+				id := out[i]
+				switch {
+				case g.float == nil:
+					delete(m.home, id)
+				case docked[i]:
+					m.home[id] = p
+				}
 				delete(m.closed, id)
 				delete(m.last, id)
-				delete(m.home, id)
 			}
 			// Reorder within the group.
 			idx := t.index

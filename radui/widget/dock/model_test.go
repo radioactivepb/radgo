@@ -473,11 +473,77 @@ func TestShowNeighbourGone(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 	m.show("a")
-	if got, want := str(m), "H(C [d] [a])"; got != want {
+	if got, want := str(m), "H([a] C [d])"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 	m.show("b")
-	if got, want := str(m), "H([b] C [d] [a])"; got != want {
+	if got, want := str(m), "H([a] [b] C [d])"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestShowBesideMergedArea(t *testing.T) {
+	// The area next to a's group merges into its parent when a closes;
+	// a comes back beside that whole area, not beside one group of it.
+	for _, tc := range []struct{ start, id, closed string }{
+		{"H([d] V([a] H([b] [c])) C)", "a", "H([d] [b] [c] C)"},
+		{"H([d] V(H([b] [c]) [a]) C)", "a", "H([d] [b] [c] C)"},
+		{"V(H([a] V([b] [c])) C)", "a", "V([b] [c] C)"},
+		{"H([a] V([b] [c]) C)", "a", "H(V([b] [c]) C)"},
+	} {
+		m := mk(t, tc.start)
+		want := str(m)
+		m.close(tc.id)
+		if got := str(m); got != tc.closed {
+			t.Errorf("%s: closed: got %s, want %s", tc.start, got, tc.closed)
+		}
+		m.show(tc.id)
+		if got := str(m); got != want {
+			t.Errorf("%s: shown: got %s, want %s", tc.start, got, want)
+		}
+	}
+}
+
+func TestFloatGroupRedock(t *testing.T) {
+	// A whole group floats; its panels redock into one group again, in
+	// any order.
+	for _, order := range [][]string{{"b", "c"}, {"c", "b"}} {
+		m := mk(t, "V(H([a] C) [b c*])")
+		want := str(m)
+		m.float([]string{"b", "c"}, "c", widget.SavedWindow{})
+		if got := str(m); got != "H([a] C); [b c*]" {
+			t.Fatalf("floated: %s", got)
+		}
+		for _, id := range order {
+			m.redock(id)
+		}
+		got := str(m)
+		if order[0] == "c" {
+			want = "V(H([a] C) [b c])" // the tab order comes back; b is selected last
+		}
+		if got != want {
+			t.Errorf("redock %v: got %s, want %s", order, got, want)
+		}
+		if len(m.home) != 0 {
+			t.Errorf("home left: %v", m.home)
+		}
+	}
+}
+
+func TestDropIntoFloatOfMovedPanels(t *testing.T) {
+	// Dropping a float's only panel plus a docked one into that float
+	// keeps the docked one's home, so it can redock.
+	m := mk(t, "H([a] C [b])")
+	m.float([]string{"a"}, "a", widget.SavedWindow{})
+	if !m.drop([]string{"a", "b"}, "b", target{group: m.group("a"), side: Tab, index: 0}) {
+		t.Fatal("drop failed")
+	}
+	if got, want := str(m), "C; [a b*]"; got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	m.redock("b")
+	m.redock("a")
+	if got, want := str(m), "H([a] C [b])"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }

@@ -231,7 +231,7 @@ func NewGridView(n int, label func(i int) string) *GridView {
 	g.s.v = true
 	g.s.onScroll = func() {
 		g.syncTiles()
-		if g.pointerIn {
+		if g.pointerIn && !g.bandPress && !(g.pressed && g.dnd.press >= 0) {
 			// The tiles moved under a still pointer.
 			g.setHover(g.TileAt(g.pointerAt))
 		}
@@ -869,6 +869,10 @@ func (g *GridView) Event(e Event) bool {
 }
 
 func (g *GridView) pointerEvent(e *PointerEvent) bool {
+	if e.Kind != PointerLeave && e.Kind != PointerCancel {
+		// Where the pointer is, for the hover after a scroll.
+		g.pointerAt = e.Pos
+	}
 	if g.s.event(e) || g.sectionPointer(e) {
 		return true
 	}
@@ -882,7 +886,7 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			g.bandMove(e.Pos)
 			return true
 		}
-		g.pointerIn, g.pointerAt = true, e.Pos
+		g.pointerIn = true
 		g.setHover(g.TileAt(e.Pos))
 	case PointerLeave:
 		g.pointerIn = false
@@ -904,9 +908,9 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			return false
 		}
 		if i >= 0 && g.ClickActivates {
+			// No scroll here: the release must land on the same tile.
 			old := g.cursor
 			g.clickTile, g.cursor = i, i
-			g.ScrollToTile(i)
 			g.Invalidate()
 			g.cursorMoved(old)
 			return true
@@ -940,6 +944,7 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 		if c := g.clickTile; c >= 0 {
 			g.clickTile = -1
 			if g.TileAt(e.Pos) == c {
+				g.ScrollToTile(c)
 				g.activate(c)
 			}
 			return true

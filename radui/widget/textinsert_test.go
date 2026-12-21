@@ -307,3 +307,55 @@ func TestCutGraphemes(t *testing.T) {
 		}
 	}
 }
+
+// A deletion in a text already over MaxLength goes through (review of
+// the grapheme cut: an empty s must not count as "nothing fits").
+func TestMaxLengthDeleteOverLong(t *testing.T) {
+	f := NewTextField("")
+	f.SetText("abcdefgh")
+	f.SetMaxLength(3)
+	if !f.ed.replace(7, 8, "", kindDelete) || f.Text() != "abcdefg" {
+		t.Fatalf("delete in an over-long field: %q", f.Text())
+	}
+	// Typing over a selection where nothing fits keeps the selection.
+	f.ed.anchor, f.ed.caret = 0, 1
+	f.ed.typed(family)
+	if f.Text() != "abcdefg" {
+		t.Fatalf("typed over a selection: %q", f.Text())
+	}
+}
+
+// Tab over lines in an over-long area that the limit refuses leaves the
+// caret inside the text.
+func TestTabRefusedKeepsCaret(t *testing.T) {
+	a := NewTextArea()
+	a.SetText("abcde\nf\ng")
+	a.SetMaxLength(5)
+	a.Select(6, 9)
+	a.ed.tabKey(false)
+	if a.Text() != "abcde\nf\ng" {
+		t.Fatalf("text %q", a.Text())
+	}
+	if s, e := a.Selection(); s > len(a.Text()) || e > len(a.Text()) {
+		t.Fatalf("selection %d,%d past the text", s, e)
+	}
+}
+
+// InsertText drops a composition in progress in every text widget.
+func TestInsertTextDropsPreedit(t *testing.T) {
+	c := NewCodeEditor()
+	c.preedit, c.held = "ka", "ka"
+	if !InsertText(c, "x") || c.preedit != "" || c.held != "" {
+		t.Fatalf("CodeEditor: preedit %q held %q", c.preedit, c.held)
+	}
+	e := NewRichEditor(nil)
+	e.area.ed.preedit, e.area.ed.held = "ka", "ka"
+	if !InsertText(e, "x") || e.area.ed.preedit != "" || e.area.ed.held != "" {
+		t.Fatalf("RichEditor: preedit %q held %q", e.area.ed.preedit, e.area.ed.held)
+	}
+	f := NewTextField("")
+	f.ed.preedit, f.ed.held = "ka", "ka"
+	if !InsertText(f, "x") || f.ed.preedit != "" || f.ed.held != "" {
+		t.Fatalf("TextField: preedit %q held %q", f.ed.preedit, f.ed.held)
+	}
+}

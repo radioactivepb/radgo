@@ -323,10 +323,11 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	}
 	if ed.maxLen > 0 && !prog {
 		room := ed.maxLen - (utf8.RuneCountInString(ed.text) - utf8.RuneCountInString(ed.text[a:b]))
-		if utf8.RuneCountInString(s) > room {
+		if s != "" && utf8.RuneCountInString(s) > room {
 			if s = cutGraphemes(s, max(0, room)); s == "" {
 				// Nothing of it fits: keep the selection rather than
-				// delete it and insert nothing.
+				// delete it and insert nothing. A deletion (s empty
+				// from the start) always goes through.
 				return false
 			}
 		}
@@ -1213,7 +1214,9 @@ func (ed *editor) tabKey(outdent bool) {
 	if out == ed.text[start:end] {
 		return
 	}
-	ed.replace(start, end, out, kindNone)
+	if !ed.replace(start, end, out, kindNone) {
+		return
+	}
 	ed.anchor, ed.caret = start, start+len(out)
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}

@@ -135,11 +135,11 @@ func portalShot(ctx context.Context, o *Options, interactive bool) (*Shot, error
 	return &Shot{Image: img, File: path}, nil
 }
 
-// x11Display is the display the X11 backend dials; tests change it.
-var x11Display = func() string { return os.Getenv("DISPLAY") }
+// stripRows returns the rows of one GetImage strip; tests change it.
+var stripRows = func(stride int) int { return max(stripBytes/stride, 1) }
 
 // withX11 dials the X server, runs f and closes the connection. When
-// ctx ends the connection is closed, so a request waiting on the server
+// ctx ends the socket is closed, so a request waiting on the server
 // returns, and the result is ctx's error.
 func withX11(ctx context.Context, f func(c *x11.Conn) (*Shot, error)) (*Shot, error) {
 	type dialed struct {
@@ -148,7 +148,7 @@ func withX11(ctx context.Context, f func(c *x11.Conn) (*Shot, error)) (*Shot, er
 	}
 	ch := make(chan dialed, 1)
 	go func() {
-		c, err := x11.DialDisplay(x11Display())
+		c, err := x11.DialDisplay(os.Getenv("DISPLAY"))
 		ch <- dialed{c, err}
 	}()
 	var c *x11.Conn
@@ -166,7 +166,7 @@ func withX11(ctx context.Context, f func(c *x11.Conn) (*Shot, error)) (*Shot, er
 		}()
 		return nil, ctx.Err()
 	}
-	stop := context.AfterFunc(ctx, func() { c.Close() })
+	stop := context.AfterFunc(ctx, c.Abort)
 	defer stop()
 	defer c.Close()
 	shot, err := f(c)
@@ -260,7 +260,7 @@ func x11Read(ctx context.Context, c *x11.Conn, d uint32, v x11.Visual, depth uin
 	if err != nil {
 		return nil, err
 	}
-	rows := max(stripBytes/stride, 1)
+	rows := stripRows(stride)
 	for y := 0; y < h; y += rows {
 		if err := ctx.Err(); err != nil {
 			return nil, err

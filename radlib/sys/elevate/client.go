@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -20,6 +22,7 @@ type Helper struct {
 	frames chan *frame
 	quit   chan struct{} // closed by Close: the reader stops
 	pid    int
+	euid   int                               // as hello reported it; -1 when it did not
 	wait   func(timeout time.Duration) error // reaps the process
 
 	mu     sync.Mutex
@@ -39,7 +42,10 @@ func handshake(r io.Reader, w io.WriteCloser, max int, wait func(time.Duration) 
 	if f.Kind != kindHello {
 		return nil, fmt.Errorf("%w: first frame is %s, not hello", errProtocol, f.Kind)
 	}
-	h := &Helper{w: w, max: max, frames: make(chan *frame), quit: make(chan struct{}), pid: f.PID, wait: wait}
+	h := &Helper{w: w, max: max, frames: make(chan *frame), quit: make(chan struct{}), pid: f.PID, euid: -1, wait: wait}
+	if f.EUID != nil {
+		h.euid = *f.EUID
+	}
 	go h.read(r)
 	return h, nil
 }
@@ -64,12 +70,17 @@ func (h *Helper) read(r io.Reader) {
 func (h *Helper) fail(err error) {
 	h.mu.Lock()
 	if h.broken == nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) {
+		if isClosed(err) {
 			err = ErrClosed
 		}
 		h.broken = err
 	}
 	h.mu.Unlock()
+}
+
+// isClosed reports the errors of a channel whose other end has gone.
+func isClosed(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, os.ErrClosed) || errors.Is(err, syscall.EPIPE)
 }
 
 func (h *Helper) err() error {
@@ -112,15 +123,16 @@ func (h *Helper) Call(ctx context.Context, cmd string, args, reply any, progress
 	f.ID = h.nextID
 	h.mu.Unlock()
 	if err := writeFrame(h.w, f, h.max); err != nil {
-		if err != ErrTooLarge {
-			h.fail(err)
+		if err == ErrTooLarge {
+			return err
 		}
-		return err
+		h.fail(err)
+		return h.err()
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			h.fail(ctx.Err())
+			h.fail(fmt.Errorf("%w (a call's context ended: %w)", ErrClosed, ctx.Err()))
 			h.w.Close() // the helper sees EOF and exits (SR0 I6)
 			return ctx.Err()
 		case r, ok := <-h.frames:

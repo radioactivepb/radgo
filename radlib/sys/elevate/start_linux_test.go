@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -25,10 +28,33 @@ func TestMain(m *testing.M) {
 	case "crash":
 		fmt.Fprintln(os.Stderr, "something broke")
 		os.Exit(3)
-	case "hang":
+	case "hang", "nohello":
 		time.Sleep(time.Minute)
 		os.Exit(0)
+	case "realserve":
+		// The real Serve with only the elevation check stubbed: prepare
+		// and channel run for real (SR0 B2).
+		sys.elevated = func() bool { return true }
+		os.Args = []string{os.Args[0], HelperArg}
+		err := Serve(context.Background(), &Server{Commands: map[string]Handler{
+			"state": func(ctx context.Context, r *Request) (any, error) {
+				wd, _ := os.Getwd()
+				um := syscall.Umask(0)
+				syscall.Umask(um)
+				fmt.Println("stray print") // must go to stderr, not the channel
+				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID}, nil
+			},
+		}})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
 	case "serve":
+		sys.euid = func() int { return 0 }
+		if e, err := strconv.Atoi(os.Getenv("ELEVATE_FAKE_EUID")); err == nil {
+			sys.euid = func() int { return e }
+		}
 		cmds := testCommands()
 		cmds["argv"] = func(ctx context.Context, r *Request) (any, error) { return os.Args[1:], nil }
 		s := &Server{Commands: cmds}
@@ -53,12 +79,17 @@ func fakePkexec(t *testing.T, mode string) string {
 	t.Cleanup(func() { pkexecPaths, startHooks = oldPaths, oldHooks })
 	pkexecPaths = []string{"/nonexistent/pkexec", exe}
 	var checked []string
-	startHooks.check = func(p string, setuidOK bool) error { checked = append(checked, p); return nil }
+	startHooks.check = func(p string, setuidOK bool) error {
+		checked = append(checked, fmt.Sprint(p, " ", setuidOK))
+		return nil
+	}
 	startHooks.sandbox = func() bool { return false }
+	startHooks.execed = func(int) bool { return true }
 	t.Setenv("ELEVATE_FAKE_PKEXEC", mode)
 	t.Cleanup(func() {
-		if len(checked) != 2 {
-			t.Errorf("location checks: %v (want the helper and pkexec)", checked)
+		// The helper without setuid, then the resolved pkexec with it.
+		if want := []string{exe + " false", exe + " true"}; !slices.Equal(checked, want) {
+			t.Errorf("location checks: %q, want %q", checked, want)
 		}
 	})
 	return exe
@@ -108,6 +139,73 @@ func TestStartExitMapping(t *testing.T) {
 				t.Errorf("%s: %v", mode, err)
 			}
 		})
+	}
+}
+
+// TestStartHelloTimeout: a helper that never answers once pkexec has
+// exec'd it is given up on (SR0 I6).
+func TestStartHelloTimeout(t *testing.T) {
+	exe := fakePkexec(t, "nohello")
+	old := helloTimeout
+	helloTimeout = 200 * time.Millisecond
+	defer func() { helloTimeout = old }()
+	if _, err := Start(context.Background(), &Options{Path: exe}); err == nil || !strings.Contains(err.Error(), "in time") {
+		t.Errorf("Start: %v", err)
+	}
+}
+
+// TestStartWrongPeer: a hello whose euid is not 0 is refused.
+func TestStartWrongPeer(t *testing.T) {
+	exe := fakePkexec(t, "serve")
+	t.Setenv("ELEVATE_FAKE_EUID", "1000")
+	if _, err := Start(context.Background(), &Options{Path: exe}); !errors.Is(err, errProtocol) {
+		t.Errorf("Start: %v", err)
+	}
+}
+
+// TestServeReal runs Serve's real Linux setup in a child process: the
+// environment is cleared and fixed, the working folder is /, the umask
+// 022, PKEXEC_UID becomes Caller, and stdout no longer reaches the
+// channel (SR0 B2).
+func TestServeReal(t *testing.T) {
+	exe, _ := os.Executable()
+	cmd := exec.Command(exe)
+	cmd.Env = []string{"ELEVATE_FAKE_PKEXEC=realserve", "PKEXEC_UID=1234", "LC_ALL=xx", "TERM=evil", "SHELL=/bin/evil", "LD_PRELOAD=/x.so", "PATH=/evil"}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	in, _ := cmd.StdinPipe()
+	outR, outW, _ := os.Pipe()
+	cmd.Stdout = outW
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	outW.Close()
+	defer outR.Close()
+	h, err := handshake(outR, in, DefaultMaxMessage, nil)
+	if err != nil {
+		cmd.Wait()
+		t.Fatalf("handshake: %v; stderr: %s", err, stderr.String())
+	}
+	var st struct {
+		Env   []string
+		WD    string
+		Umask int
+		UID   int
+	}
+	if err := h.Call(context.Background(), "state", nil, &st, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	cmd.Wait()
+	slices.Sort(st.Env)
+	if want := []string{"HOME=/root", "LANG=C.UTF-8", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}; !slices.Equal(st.Env, want) {
+		t.Errorf("env = %q, want %q", st.Env, want)
+	}
+	if st.WD != "/" || st.Umask != 0o022 || st.UID != 1234 {
+		t.Errorf("wd %q umask %o caller %d", st.WD, st.Umask, st.UID)
+	}
+	if !strings.Contains(stderr.String(), "stray print") {
+		t.Errorf("stdout did not go to stderr: %q", stderr.String())
 	}
 }
 

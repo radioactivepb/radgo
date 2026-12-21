@@ -111,6 +111,8 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 
 Call sends m to the running instance for id and returns its reply. o may be nil.
 
+Inside a sys/elevate helper process Call (and so Send) returns an error: the socket lives in the user's folders (new in 0.3).
+
 <details><summary>Example</summary>
 <p>
 

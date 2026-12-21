@@ -19,4 +19,7 @@ func TestRefuseInHelper(t *testing.T) {
 	if !errors.Is(err, privilege.ErrHelperMode) {
 		t.Fatalf("in helper mode: %v", err)
 	}
+	if err := instance.Send(t.Context(), "org.example.HelperTest", &instance.Options{Dir: t.TempDir()}, instance.Message{}); !errors.Is(err, privilege.ErrHelperMode) {
+		t.Fatalf("Send in helper mode: %v", err)
+	}
 }

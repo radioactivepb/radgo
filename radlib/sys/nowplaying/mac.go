@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -121,4 +122,24 @@ func fetchArt(ctx context.Context, u string) []byte {
 		return nil
 	}
 	return usableArt(data)
+}
+
+// readArtFile reads a cover file of at most DefaultMaxArtBytes, or
+// returns nil.
+func readArtFile(path string) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, DefaultMaxArtBytes+1))
+	if err != nil {
+		return nil
+	}
+	return usableArt(data)
+}
+
+// artIsFile reports whether u is a file:// URL.
+func artIsFile(u string) bool {
+	return len(u) >= 7 && strings.EqualFold(u[:7], "file://")
 }

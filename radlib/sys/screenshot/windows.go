@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -23,6 +24,7 @@ var (
 	procGetMonitorInfoW              = user32.Proc("GetMonitorInfoW")
 	procSetThreadDpiAwarenessContext = user32.Proc("SetThreadDpiAwarenessContext")
 	procIsHungAppWindow              = user32.Proc("IsHungAppWindow")
+	procSendMessageTimeoutW          = user32.Proc("SendMessageTimeoutW")
 	procGetDpiForMonitor             = win32.NewDLL("shcore.dll").Proc("GetDpiForMonitor")
 	procDwmGetWindowAttribute        = win32.NewDLL("dwmapi.dll").Proc("DwmGetWindowAttribute")
 )
@@ -203,7 +205,7 @@ func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error
 	}
 	defer win32.ReleaseDC(0, sdc)
 	w, h := whole.Dx(), whole.Dy()
-	usePrint := !hung(hwnd) && win32.GetDpiForWindow(hwnd) == monitorDPI(win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST))
+	usePrint := responds(ctx, hwnd) && win32.GetDpiForWindow(hwnd) == monitorDPI(win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST))
 	err = withDIB(sdc, w, h, func(mdc win32.HDC, pix []byte) error {
 		printed := false
 		if usePrint {
@@ -231,11 +233,23 @@ func printWindow(ctx context.Context, hwnd win32.HWND, o *Options) (*Shot, error
 	return &Shot{Image: img, Bounds: frame, Scale: 1}, nil
 }
 
-func hung(hwnd win32.HWND) bool {
-	if procIsHungAppWindow.Find() != nil {
-		return false
+// responds reports whether the window's thread answers a message
+// within a second (less if ctx ends sooner). It narrows, but cannot
+// close, the time in which PrintWindow may wait on a thread that stops
+// answering.
+func responds(ctx context.Context, hwnd win32.HWND) bool {
+	if procIsHungAppWindow.Find() == nil {
+		if r, _, _ := procIsHungAppWindow.Call(uintptr(hwnd)); r != 0 {
+			return false
+		}
 	}
-	r, _, _ := procIsHungAppWindow.Call(uintptr(hwnd))
+	ms := uintptr(1000)
+	if d, ok := ctx.Deadline(); ok {
+		ms = uintptr(min(max(time.Until(d).Milliseconds(), 1), 1000))
+	}
+	const wmNull, smtoBlock, smtoAbortIfHung = 0, 1, 2
+	var res uintptr
+	r, _, _ := procSendMessageTimeoutW.Call(uintptr(hwnd), wmNull, 0, 0, smtoBlock|smtoAbortIfHung, ms, uintptr(unsafe.Pointer(&res)))
 	return r != 0
 }
 

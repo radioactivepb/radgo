@@ -2,6 +2,7 @@ package emojipicker
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
@@ -16,8 +17,8 @@ import (
 const (
 	pad        = 8    // around the panel's parts
 	gap        = 6    // between them
-	gridPadW   = 8    // the GridView's own padding, both sides
-	scrollbarW = 12   // room kept for the grid's scroll bar
+	gridPadH   = 8    // a GridView's padding, top and bottom
+	gridChromW = 18   // a GridView's padding and scroll bar strip, across
 	emojiScale = 0.65 // the emoji's em size in a tile
 	previewPx  = 28   // the preview line's emoji size
 )
@@ -62,6 +63,7 @@ type Picker struct {
 
 	secs     []section
 	items    []*emoji.Emoji // what each grid tile shows
+	starts   []int          // each section's first tile; nil in a search
 	barIcons []*emoji.Emoji // what each bar tile shows
 	stale    bool           // secs need building
 	recentUp bool           // the recent list changed while shown
@@ -268,6 +270,7 @@ func (p *Picker) layoutItems() {
 		}
 		p.grid.SetCount(len(p.items))
 		p.grid.SetSections(nil)
+		p.starts = nil
 	} else {
 		starts := make([]int, 0, len(p.secs))
 		for _, s := range p.secs {
@@ -281,6 +284,7 @@ func (p *Picker) layoutItems() {
 		}
 		p.grid.SetCount(len(p.items))
 		p.grid.SetSections(starts)
+		p.starts = starts
 	}
 	p.bar.SetCount(len(p.secs))
 	p.setActive(min(p.active, len(p.secs)-1))
@@ -329,8 +333,16 @@ func (p *Picker) jump(s int) {
 		p.topSec = -1
 		p.SetQuery("")
 	}
+	// The keyboard goes on from the section's first emoji.
+	if s < len(p.starts) {
+		p.grid.Select(p.starts[s])
+		p.setPreview(p.starts[s])
+	}
 	p.grid.ScrollToSection(s)
 	p.setActive(s)
+	if r := p.Root(); r != nil {
+		r.SetFocus(p.grid)
+	}
 }
 
 // scrolled follows the grid's scrolling with the bar.
@@ -444,8 +456,8 @@ func (p *Picker) Measure(c widget.Constraints) widget.Size {
 		rows = DefaultRows
 	}
 	t := p.tileSize()
-	w := float64(cols)*t + gridPadW + scrollbarW + 2*pad
-	h := 2*pad + 3*gap + p.ctrlH() + p.barH() + float64(rows)*t + gridPadW + p.lineH()
+	w := float64(cols)*t + gridChromW + 2*pad
+	h := 2*pad + 3*gap + p.ctrlH() + p.barH() + float64(rows)*t + gridPadH + p.lineH()
 	s := c.Clamp(widget.Size{W: w, H: h})
 	for _, ch := range p.Children() {
 		widget.MeasureChild(ch, widget.Loose(s))
@@ -477,9 +489,10 @@ func (p *Picker) Arrange() {
 	y += ch + gap
 	bh := p.barH()
 	if n := len(p.secs); n > 0 {
-		p.bar.TileWidth = max(1, (w-gridPadW)/float64(n))
+		// Whole pixels, so rounding never wraps the last one to a second row.
+		p.bar.TileWidth = max(1, math.Floor((w-gridChromW)/float64(n)))
 	}
-	p.bar.TileHeight = bh - gridPadW
+	p.bar.TileHeight = bh - gridPadH
 	p.bar.WidgetBase().SetRect(gfx.Rect{X: x, Y: y, W: w, H: bh})
 	y += bh + gap
 	lh := p.lineH()

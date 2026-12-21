@@ -85,7 +85,10 @@ func (fv *floatView) setTitle(d *Dock) {
 	}
 }
 
-// close records the window's placement and closes it.
+// close records the window's placement and closes it. The group goes
+// into a new box, as the old one leaves the closed window's Root only
+// at its owner's next step, and a window opened before that could not
+// take it.
 func (fv *floatView) close() {
 	fv.record()
 	if w := fv.win(); w != nil {
@@ -94,6 +97,10 @@ func (fv *floatView) close() {
 		fv.root.SetContent(nil)
 	}
 	fv.root = nil
+	if fv.g != nil {
+		fv.box = newFloatBox(fv.box.d, fv)
+		fv.box.setGroup(fv.g)
+	}
 }
 
 // syncFloats shows the model's floats after a rebuild: a groupView for
@@ -250,7 +257,7 @@ func (d *Dock) Detached() {
 	if old == nil {
 		return
 	}
-	old.Post(func() {
+	gone := func() {
 		if d.Root() == old {
 			return
 		}
@@ -260,7 +267,12 @@ func (d *Dock) Detached() {
 				d.pending = true
 			}
 		}
-	})
+	}
+	if w := old.Window(); w != nil && w.Closed() {
+		gone() // its floats closed with it; no step of it is coming
+		return
+	}
+	old.Post(gone)
 }
 
 // toolOptions returns the options of fv's window: its saved size, and

@@ -239,8 +239,12 @@ func (r *Root) Step(ev window.Event) error {
 		}
 		return r.stepToolRoots()
 	}
-	if r.tool != nil && r.toolBlocked() && blockedInput(ev) {
-		return nil
+	if r.tool != nil && r.toolBlocked() {
+		r.cancelHeld()
+		var ok bool
+		if ev, ok = blockedInput(ev); !ok {
+			return nil
+		}
 	}
 	switch e := ev.(type) {
 	case retiredWake:

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -66,8 +67,8 @@ type Options struct {
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
 	Files fs.FS
-	// KeepSource leaves the AppImage where it was (Linux). False moves it,
-	// as people expect from an installer.
+	// KeepSource leaves the AppImage (Linux) or the .app bundle (macOS)
+	// where it was. False moves it, as people expect from an installer.
 	KeepSource bool
 	// DesktopShortcut also puts a shortcut on the Desktop (Windows).
 	DesktopShortcut bool
@@ -193,6 +194,9 @@ func Find(id string) (*Installation, error) {
 		Installed: r.Installed, Partial: r.State != stateInstalled,
 	}
 	if src, _, err := sys.source(); err == nil && r.Target != "" {
+		if b := bundleOf(src); b != "" && runtime.GOOS == "darwin" {
+			src = b // the target is the bundle
+		}
 		inst.Running = samePath(src, r.Target)
 	}
 	return inst, nil

@@ -360,11 +360,10 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 	if err != nil {
 		return err
 	}
-	if r.Assoc {
-		if err := assoc.UnregisterContext(ctx, assoc.App{ID: r.ID, Name: r.Name}); err != nil {
-			return err
-		}
-	}
+	// Always: the program may have registered types at run time. A
+	// failure here does not stop the removal of files (it is reported
+	// with them), so Uninstall can always finish.
+	assocErr := assoc.UnregisterContext(ctx, assoc.App{ID: r.ID, Name: r.Name})
 	var left []string
 	for i := len(r.Files) - 1; i >= 0; i-- {
 		if !rs.removeEntry(r.Files[i]) {
@@ -380,9 +379,9 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 		return err
 	}
 	if len(left) > 0 {
-		return &LeftoverError{Paths: left}
+		return errors.Join(assocErr, &LeftoverError{Paths: left})
 	}
-	return nil
+	return assocErr
 }
 
 func relaunch(target string, args []string) error {

@@ -224,7 +224,19 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 			return nil, err
 		}
 	} else if r.Dir != def {
-		return nil, fmt.Errorf("install: recorded folder %q is not the default %q", r.Dir, def)
+		// Accept only the same data folder reached another way: the
+		// same base name, and parents that are one folder.
+		if filepath.Base(r.Dir) != filepath.Base(def) || !sameDir(filepath.Dir(r.Dir), filepath.Dir(def)) {
+			return nil, fmt.Errorf("install: recorded folder %q is not the default %q", r.Dir, def)
+		}
+		// The data folder is spelled another way now; use the record's
+		// spelling for the folders under it, as its paths have it.
+		oldData, newData := filepath.Dir(r.Dir), filepath.Dir(def)
+		for i, o := range others {
+			if rel, err := filepath.Rel(newData, o); err == nil && within(o, newData) {
+				others[i] = filepath.Join(oldData, rel)
+			}
+		}
 	}
 	for _, o := range others {
 		if o == r.Dir || within(o, r.Dir) || within(r.Dir, o) {
@@ -232,6 +244,18 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 		}
 	}
 	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, id: r.ID, parent: filepath.Dir(r.Dir), others: others}, nil
+}
+
+// sameDir reports whether a and b are one existing folder spelled two
+// ways (HOME=/home/u and /var/home/u on Fedora Atomic, say). a itself
+// must not be a symbolic link.
+func sameDir(a, b string) bool {
+	if fi, err := os.Lstat(a); err != nil || !fi.IsDir() {
+		return false
+	}
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && fa.IsDir() && os.SameFile(fa, fb)
 }
 
 // checkCustomDir applies the Options.Dir rules. They also limit what a
@@ -422,6 +446,7 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 		}
 		fi, err := root.Lstat(rel)
 		if err == nil && fi.IsDir() {
+			removeTemps(root, rel)
 			if err := removeIn(root, rel); err != nil && p == rs.dir {
 				kept = append(kept, p)
 			}
@@ -429,6 +454,31 @@ func (rs *roots) removeDirs(created []string) (kept []string) {
 		root.Close()
 	}
 	return kept
+}
+
+// removeTemps removes the temporary files an install that was stopped
+// left in a folder Install created (writeFile's ".radlib-install-*"
+// and symlink's ".radlib-install-link-*"): they are never recorded.
+func removeTemps(root *os.Root, rel string) {
+	sub, err := root.OpenRoot(rel)
+	if err != nil {
+		return
+	}
+	defer sub.Close()
+	d, err := sub.Open(".")
+	if err != nil {
+		return
+	}
+	names, _ := d.Readdirnames(-1)
+	d.Close()
+	for _, n := range names {
+		if !strings.HasPrefix(n, ".radlib-install-") {
+			continue
+		}
+		if fi, err := sub.Lstat(n); err == nil && (fi.Mode().IsRegular() || fi.Mode()&fs.ModeSymlink != 0) {
+			sub.Remove(n)
+		}
+	}
 }
 
 // removeIn removes rel inside root; a hook for Windows, which cannot

@@ -27,6 +27,7 @@ type sys struct {
 	exe       func() (string, error)
 	mountinfo func() ([]byte, error)
 	lstat     func(string) (os.FileInfo, error)
+	resolve   func(string) (string, error)
 	goos      string
 }
 
@@ -35,6 +36,7 @@ var real = sys{
 	exe:       func() (string, error) { return os.Readlink("/proc/self/exe") },
 	mountinfo: func() ([]byte, error) { return os.ReadFile("/proc/self/mountinfo") },
 	lstat:     os.Lstat,
+	resolve:   filepath.EvalSymlinks,
 	goos:      runtime.GOOS,
 }
 
@@ -54,6 +56,13 @@ func (s sys) path() (string, bool) {
 	img, dir = filepath.Clean(img), filepath.Clean(dir)
 	if dir == "/" {
 		return "", false
+	}
+	// /proc/self/exe and mountinfo show resolved paths; $APPDIR may go
+	// through a link (/home -> /var/home on Fedora Atomic).
+	if r, err := s.resolve(dir); err == nil && r != dir && r != "/" {
+		if !s.extracted(dir) {
+			dir = r
+		}
 	}
 	exe, err := s.exe()
 	if err != nil || !within(filepath.Clean(exe), dir) {

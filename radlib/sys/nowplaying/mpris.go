@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
@@ -87,21 +87,14 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 	}
 	mo.Bus = bus
 	// sys/mpris takes the new value after OnShuffle or OnLoop returns; a
-	// dropped request puts the Session's back once it has. At most one
-	// revert per part is pending: it shows the Session's value as it is
-	// when it runs, so a flood of Set calls starts no more.
-	var reverting atomic.Uint32
+	// dropped request puts the Session's back once it has (see
+	// revertAfterSet). At most one revert per part runs, so a flood of
+	// Set calls from a bus peer starts no more goroutines.
+	rv := &reverter{}
 	revert := func(ch change) {
-		for {
-			r := reverting.Load()
-			if r&uint32(ch) != 0 {
-				return
-			}
-			if reverting.CompareAndSwap(r, r|uint32(ch)) {
-				break
-			}
+		if rv.request(ch) {
+			go revertAfterSet(bus, s, ch, rv)
 		}
-		go revertAfterSet(bus, s, ch, func() { reverting.And(^uint32(ch)) })
 	}
 	if o.OnShuffle != nil {
 		mo.OnShuffle = func(on bool) {
@@ -281,9 +274,28 @@ const mprisPlayerIface = "org.mpris.MediaPlayer2.Player"
 // is tried again, with backoff, for up to a minute, so a revert does
 // not run before the store and get lost. After that the value is put
 // back anyway, and nothing is done once the bus closes.
-// done runs just before the revert (or when the bus closes), so a
-// request dropped after that point starts a revert of its own.
-func revertAfterSet(bus *dbus.Client, s *Session, ch change, done func()) {
+//
+// A request dropped while the revert runs makes it run once more (rv),
+// with a call that is answered after that request's store.
+func revertAfterSet(bus *dbus.Client, s *Session, ch change, rv *reverter) {
+	for {
+		if !probeSelf(bus) {
+			rv.finish(ch, true)
+			return // the bus closed
+		}
+		s.reapply(ch)
+		if !rv.finish(ch, false) {
+			return
+		}
+	}
+}
+
+// probeSelf calls our own player and returns once our handler has
+// answered (true), or false when the bus closes. Failures that say
+// nothing about the handler goroutine (the queue full, a refusal by the
+// bus daemon, a timeout) are tried again, with backoff, for up to a
+// minute; after that it returns true anyway.
+func probeSelf(bus *dbus.Client) bool {
 	wait := 10 * time.Millisecond
 	end := time.Now().Add(time.Minute)
 	for {
@@ -291,18 +303,48 @@ func revertAfterSet(bus *dbus.Client, s *Session, ch change, done func()) {
 		_, err := bus.GetProperty(ctx, bus.Name(), mpris.ObjectPath, mprisPlayerIface, "PlaybackStatus")
 		cancel()
 		if err == nil || fromHandler(err) || time.Now().After(end) {
-			done()
-			s.reapply(ch)
-			return
+			return true
 		}
 		select {
 		case <-bus.Done():
-			done()
-			return
+			return false
 		case <-time.After(wait):
 		}
 		wait = min(2*wait, time.Second)
 	}
+}
+
+// reverter keeps at most one revert per part running.
+type reverter struct {
+	mu             sync.Mutex
+	pending, again change
+}
+
+// request reports whether a revert of ch must start; if one runs, it is
+// told to run once more.
+func (r *reverter) request(ch change) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.pending&ch != 0 {
+		r.again |= ch
+		return false
+	}
+	r.pending |= ch
+	return true
+}
+
+// finish reports whether the revert of ch must run once more; when not
+// (or when stop is set), the part is free again.
+func (r *reverter) finish(ch change, stop bool) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.again&ch != 0 && !stop {
+		r.again &^= ch
+		return true
+	}
+	r.pending &^= ch
+	r.again &^= ch
+	return false
 }
 
 func (m *mprisBackend) setMetadata(st *snapshot) error {

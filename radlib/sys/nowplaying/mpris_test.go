@@ -508,3 +508,21 @@ func TestMPRISIdentityText(t *testing.T) {
 		t.Fatalf("Identity %q, DesktopEntry %q", all["Identity"], all["DesktopEntry"])
 	}
 }
+
+func TestReverter(t *testing.T) {
+	var r reverter
+	if !r.request(chShuffle) || r.request(chShuffle) || !r.request(chLoop) {
+		t.Fatal("request")
+	}
+	// The second shuffle request came while the first ran: once more.
+	if !r.finish(chShuffle, false) || r.finish(chShuffle, false) {
+		t.Fatal("finish")
+	}
+	if !r.request(chShuffle) {
+		t.Fatal("a finished part did not start again")
+	}
+	r.request(chShuffle)
+	if r.finish(chShuffle, true) || !r.request(chShuffle) {
+		t.Fatal("stop")
+	}
+}

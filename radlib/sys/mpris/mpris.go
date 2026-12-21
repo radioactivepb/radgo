@@ -6,6 +6,9 @@
 // (https://specifications.freedesktop.org/mpris-spec/2.2/), on the D-Bus
 // session bus with sys/dbus.
 //
+// For one API that also covers Windows and macOS, use sys/nowplaying,
+// which is built on this package on Linux.
+//
 // A Player claims the bus name org.mpris.MediaPlayer2.<name> and exports
 // the org.mpris.MediaPlayer2 and org.mpris.MediaPlayer2.Player
 // interfaces. The program reports what it is playing with the setters;

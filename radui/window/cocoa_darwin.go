@@ -593,6 +593,7 @@ type cocoaWindow struct {
 	attached  bool         // a child window of owner now
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
+	keepAbove bool         // SetKeepAbove(true)
 	grab      bool
 	dismissed bool
 
@@ -662,7 +663,11 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if !cw.attachOwned(o) && !cw.placeStart(o) { // cocoaowned_darwin.go
 		win.Send("center")
 	}
-	win.Send("makeKeyAndOrderFront:", darwin.ID(0))
+	if startsDown(o) { // its owner is minimized: shown when it is restored
+		w.hidden, w.hiddenByOwner = true, true
+	} else {
+		win.Send("makeKeyAndOrderFront:", darwin.ID(0))
+	}
 	b.windows = append(b.windows, cw)
 	w.width, w.height = 0, 0 // so sync reports the first size
 	cw.sync()

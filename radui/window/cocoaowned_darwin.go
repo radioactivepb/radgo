@@ -102,21 +102,36 @@ func (cw *cocoaWindow) toolSetup() {
 	cw.win.Send("setCollectionBehavior:", uint64(fullScreenAuxiliary))
 }
 
-// toolLevel is a tool window's level: floating, except while its owner
-// has a modal window, which is a child window at the normal level and
-// must not be covered.
+// toolLevel is a tool window's level: floating, except while a window
+// it belongs to (its owner, or that one's owner, and so on) has a modal
+// window open, which is a child window at its owner's level and must
+// not be covered: then it takes its owner's level.
 func (cw *cocoaWindow) toolLevel() int {
-	if ow := cw.owner; ow != nil && ow.modals > 0 {
-		return normalLevel
+	for o := cw.owner; o != nil; o = o.owner {
+		if o.modals > 0 {
+			return cw.owner.level()
+		}
 	}
 	return floatingLevel
 }
 
-// relevelTools sets the level of the tool windows cw owns, after its
-// count of modal windows changed.
+// level is the level the window should have: a tool window's, or
+// floating with SetKeepAbove, else normal.
+func (cw *cocoaWindow) level() int {
+	switch {
+	case cw.w.tool:
+		return cw.toolLevel()
+	case cw.keepAbove:
+		return floatingLevel
+	}
+	return normalLevel
+}
+
+// relevelTools sets the level of every tool window of the app, after a
+// count of modal windows or a SetKeepAbove changed.
 func (cw *cocoaWindow) relevelTools() {
-	for _, w := range cw.w.owned {
-		if tc := ownedCocoa(w); tc != nil && w.tool && !w.closed {
+	for _, tc := range cw.b.windows {
+		if tc.w.tool && !tc.w.closed {
 			tc.win.Send("setLevel:", int64(tc.toolLevel()))
 		}
 	}
@@ -124,11 +139,14 @@ func (cw *cocoaWindow) relevelTools() {
 
 // followMinimize hides the shown tool windows cw owns while cw is
 // minimized, as they are not child windows that AppKit takes along,
-// and shows them again when it is restored.
+// and shows them again when it is restored. It runs on every sync, so
+// a tool window that Show or showOwned brought back while cw is still
+// minimized goes again.
 func (cw *cocoaWindow) followMinimize(minimized bool) {
-	if minimized == cw.toolsDown {
+	if !minimized && !cw.toolsDown {
 		return
 	}
+	wasDown := cw.toolsDown
 	cw.toolsDown = minimized
 	for _, w := range slices.Clone(cw.w.owned) {
 		switch {
@@ -136,11 +154,19 @@ func (cw *cocoaWindow) followMinimize(minimized bool) {
 		case minimized && !w.hidden:
 			w.Hide()
 			w.hiddenByOwner = true
-		case !minimized && w.hiddenByOwner:
+		case !minimized && wasDown && w.hiddenByOwner:
 			w.hiddenByOwner = false
 			w.Show()
 		}
 	}
+}
+
+// startsDown reports whether a new tool window is to start hidden,
+// because its owner is minimized; followMinimize shows it with the
+// owner.
+func startsDown(o Options) bool {
+	ow := ownedCocoa(o.Owner)
+	return o.ToolWindow && ow != nil && ow.toolsDown
 }
 
 // placeStart puts the window's frame at the start position of

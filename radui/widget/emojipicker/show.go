@@ -156,6 +156,16 @@ func (p *Picker) closed() {
 	p.showGen++
 }
 
+// under reports whether w is target or inside it.
+func under(w, target widget.Widget) bool {
+	for ; w != nil; w = w.WidgetBase().Parent() {
+		if w == target {
+			return true
+		}
+	}
+	return false
+}
+
 // rootOf returns w's Root, or nil for a nil w or one not in a Root.
 func rootOf(w widget.Widget) *widget.Root {
 	if w == nil {
@@ -209,11 +219,18 @@ func (p *Picker) pick(e *emoji.Emoji, keep bool) {
 		p.close() // the focus goes back to target first
 	}
 	if r := rootOf(target); r != nil {
-		// The part that takes the text, found now: the target may have
-		// rebuilt its parts while the picker was open.
-		editor := focusable(target)
-		if !keep && editor != nil && r.Focus() != editor {
-			r.SetFocus(editor) // the part that had it is gone
+		// The part that takes the text: the one the focus went back
+		// to, or, when that is gone (the target rebuilt its parts while
+		// the picker was open), the one found now.
+		editor := r.Focus()
+		if keep || !under(editor, target) {
+			editor = focusable(target)
+			if !keep && editor != nil {
+				r.SetFocus(editor)
+			}
+		}
+		if editor != nil && rootOf(editor) != r {
+			editor = nil // a focus handler took it away
 		}
 		if rootOf(target) == r {
 			insert(target, editor, e.String())

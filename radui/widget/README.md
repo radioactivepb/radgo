@@ -171,6 +171,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [func EaseOut(t float64) float64](<#EaseOut>)
 - [func Grow[W Widget](w W, f float64) W](<#Grow>)
 - [func Initials(name string) string](<#Initials>)
+- [func InsertText(w Widget, s string) bool](<#InsertText>)
 - [func KeepTree[N comparable](k \*StateKeeper, key string, t \*Tree[N], id func(N) string)](<#KeepTree>)
 - [func Lerp(a, b, t float64) float64](<#Lerp>)
 - [func LerpRect(a, b gfx.Rect, t float64) gfx.Rect](<#LerpRect>)
@@ -444,6 +445,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
   - [func (c \*CodeEditor) InfoShown(name string) bool](<#CodeEditor.InfoShown>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
+  - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
@@ -741,6 +743,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*GridView) BeginEdit(i int) bool](<#GridView.BeginEdit>)
   - [func (g \*GridView) ChildOffset() gfx.Point](<#GridView.ChildOffset>)
   - [func (g \*GridView) Count() int](<#GridView.Count>)
+  - [func (g \*GridView) CursorTile() int](<#GridView.CursorTile>)
   - [func (g \*GridView) DragDrop(d \*Drag, pos gfx.Point, action window.DragAction)](<#GridView.DragDrop>)
   - [func (g \*GridView) DragLeave(\*Drag)](<#GridView.DragLeave>)
   - [func (g \*GridView) DragOver(d \*Drag, pos gfx.Point) window.DragAction](<#GridView.DragOver>)
@@ -768,6 +771,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (g \*GridView) SetSectionCollapsed(s int, collapsed bool)](<#GridView.SetSectionCollapsed>)
   - [func (g \*GridView) SetSections(starts []int)](<#GridView.SetSections>)
   - [func (g \*GridView) TileAt(p gfx.Point) int](<#GridView.TileAt>)
+  - [func (g \*GridView) TopSection() int](<#GridView.TopSection>)
 - [type GutterMark](<#GutterMark>)
 - [type GutterMarkKind](<#GutterMarkKind>)
 - [type HTMLOptions](<#HTMLOptions>)
@@ -1464,6 +1468,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (a \*TextArea) Indent() string](<#TextArea.Indent>)
   - [func (a \*TextArea) IndentLines()](<#TextArea.IndentLines>)
   - [func (a \*TextArea) InsertLink(label, url string)](<#TextArea.InsertLink>)
+  - [func (a \*TextArea) InsertText(s string)](<#TextArea.InsertText>)
   - [func (a \*TextArea) MaxLength() int](<#TextArea.MaxLength>)
   - [func (a \*TextArea) Measure(c Constraints) Size](<#TextArea.Measure>)
   - [func (a \*TextArea) Offset() gfx.Point](<#TextArea.Offset>)
@@ -1514,6 +1519,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (f \*TextField) Err() error](<#TextField.Err>)
   - [func (f \*TextField) Event(e Event) bool](<#TextField.Event>)
   - [func (f \*TextField) IME(e window.IMEEvent)](<#TextField.IME>)
+  - [func (f \*TextField) InsertText(s string)](<#TextField.InsertText>)
   - [func (f \*TextField) MaxLength() int](<#TextField.MaxLength>)
   - [func (f \*TextField) Measure(c Constraints) Size](<#TextField.Measure>)
   - [func (f \*TextField) Overflows() bool](<#TextField.Overflows>)
@@ -1539,6 +1545,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type TextFormat](<#TextFormat>)
 - [type TextInputClient](<#TextInputClient>)
 - [type TextInputHost](<#TextInputHost>)
+- [type TextInserter](<#TextInserter>)
 - [type TextLink](<#TextLink>)
 - [type TextResetter](<#TextResetter>)
 - [type TextStyle](<#TextStyle>)
@@ -2169,6 +2176,57 @@ GH
 L
 J
 ÉZ
+```
+
+</p>
+</details>
+
+<a name="InsertText"></a>
+## func InsertText
+
+```go
+func InsertText(w Widget, s string) bool
+```
+
+InsertText inserts s into w at its caret, as the user's own edit, and reports whether w took it.
+
+For this package's text widgets (TextField, TextArea, CodeEditor and RichEditor) it works as their InsertText method, and reports false when the text did not go in: s is empty, the widget is read\-only, s would pass the widget's max length, or its Filter rejects a rune of s. Nothing is changed then: s goes in whole or not at all. For another TextInserter (including a type that embeds one of these widgets) it calls InsertText and reports true, unless the widget has a ReadOnly() bool method that reports true. For any other widget it sends s as a TextEvent (typed text) and reports whether the widget used it; some widgets ignore typed text while they do not have the focus.
+
+The widget does not need the keyboard focus, and the focus does not move. A nil w reports false. Call it from the UI goroutine.
+
+Experimental: new in 0.3; it may change in 0.4.
+
+<details><summary>Example</summary>
+<p>
+
+A symbol button inserts a character at the caret of a text area, as one undo step. InsertText reports whether the text went in: here the second insert would pass the max length, so nothing of it goes in.
+
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	area := widget.NewTextArea()
+	area.SetText("Price: 10")
+	area.SetMaxLength(11)
+	area.Select(7, 7) // before the 10
+
+	fmt.Println(widget.InsertText(area, "€"), area.Text())
+	fmt.Println(widget.InsertText(area, "≈ "), area.Text())
+}
+```
+
+#### Output
+
+```
+true Price: €10
+false Price: €10
 ```
 
 </p>
@@ -6418,6 +6476,17 @@ func (c *CodeEditor) InsertLink(label, url string)
 
 InsertLink is TextArea.InsertLink for a code editor.
 
+<a name="CodeEditor.InsertText"></a>
+### func (\*CodeEditor) InsertText
+
+```go
+func (c *CodeEditor) InsertText(s string)
+```
+
+InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become the document's own. Nothing changes when the editor is read\-only (the InsertText function reports which). The editor does not need the keyboard focus. Call it from the UI goroutine.
+
+Experimental: new in 0.3; it may change in 0.4.
+
 <a name="CodeEditor.LineHeight"></a>
 ### func (\*CodeEditor) LineHeight
 
@@ -10476,6 +10545,33 @@ type GridView struct {
     // NoTypeAhead turns off type-ahead: letters typed in the grid then
     // do not move the selection.
     NoTypeAhead bool
+    // ClickActivates makes a left click or a tap on a tile activate it
+    // (OnActivate) when the button is let go over the same tile, as in a
+    // picker or a launcher. The press moves the keyboard cursor to the
+    // tile and leaves the selection as it was; it starts no drag and no
+    // rubber band. Each click activates once, so a double click
+    // activates twice. Keys work as without it.
+    //
+    // Experimental: new in 0.3; it may change in 0.4.
+    ClickActivates bool
+    // OnHover, if set, is called when the tile under the pointer
+    // changes, with the new tile, or -1 when the pointer leaves the
+    // tiles.
+    //
+    // Experimental: new in 0.3; it may change in 0.4.
+    OnHover func(i int)
+    // OnCursor, if set, is called after the user moves the keyboard
+    // cursor to tile i: with the keys, a click or a rubber band.
+    // Select, SetCount and other calls from the program do not call it.
+    //
+    // Experimental: new in 0.3; it may change in 0.4.
+    OnCursor func(i int)
+    // OnScroll, if set, is called with the new offset whenever the view
+    // scrolls, by the user or by the program (ScrollToTile,
+    // ScrollToSection), as ScrollView.OnScroll is.
+    //
+    // Experimental: new in 0.3; it may change in 0.4.
+    OnScroll func(offset gfx.Point)
 
     // SectionTitle returns section s's header text for the default
     // header and for assistive technology (see SetSections).
@@ -10523,6 +10619,47 @@ func main() {
 	grid.SetPlaceholder(widget.NewLabel("No photos yet"))
 	_ = grid
 }
+```
+
+</p>
+</details>
+
+<details><summary>Example (Click Activates)</summary>
+<p>
+
+A launcher grid opens an item on a single click, without selecting it, and shows the name of the item under the pointer in a status bar.
+
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	apps := []string{"Files", "Mail", "Music", "Terminal"}
+	status := widget.NewLabel("")
+	grid := widget.NewGridView(len(apps), func(i int) string { return apps[i] })
+	grid.ClickActivates = true
+	grid.OnActivate = func(i int) { fmt.Println("launch", apps[i]) }
+	grid.OnHover = func(i int) {
+		if i < 0 {
+			status.SetText("")
+			return
+		}
+		status.SetText(apps[i])
+	}
+	grid.OnActivate(grid.CursorTile()) // as a click on the first tile would
+}
+```
+
+#### Output
+
+```
+launch Files
 ```
 
 </p>
@@ -10676,6 +10813,17 @@ func (g *GridView) Count() int
 ```
 
 Count returns the number of tiles set by NewGridView or SetCount.
+
+<a name="GridView.CursorTile"></a>
+### func (\*GridView) CursorTile
+
+```go
+func (g *GridView) CursorTile() int
+```
+
+CursorTile returns the tile the keyboard cursor is on, or \-1 when there are no tiles. The cursor is where Enter activates and the arrows move from; it is drawn while the grid has the focus.
+
+Experimental: new in 0.3; it may change in 0.4.
 
 <a name="GridView.DragDrop"></a>
 ### func (\*GridView) DragDrop
@@ -10958,6 +11106,17 @@ func (g *GridView) TileAt(p gfx.Point) int
 ```
 
 TileAt returns the tile under p (in the grid's coordinates, as a PointerEvent's Pos), or \-1 for empty space and the gaps between tiles.
+
+<a name="GridView.TopSection"></a>
+### func (\*GridView) TopSection
+
+```go
+func (g *GridView) TopSection() int
+```
+
+TopSection returns the section shown at the top of the view: the one whose header is pinned there, or whose header or tiles are at the top edge. It returns \-1 without sections, and while the top of the view is above the first section (over tiles that have no header). A short last section may never reach the top: after ScrollToSection to it, TopSection can report an earlier one.
+
+Experimental: new in 0.3; it may change in 0.4.
 
 <a name="GutterMark"></a>
 ## type GutterMark
@@ -21087,6 +21246,17 @@ func (a *TextArea) InsertLink(label, url string)
 
 InsertLink replaces the selection with a Markdown link, "[selection](url)", and selects url, ready to type over. With nothing selected, label is the link text. It is one undo step and does nothing on a read\-only area.
 
+<a name="TextArea.InsertText"></a>
+### func (\*TextArea) InsertText
+
+```go
+func (a *TextArea) InsertText(s string)
+```
+
+InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
+
+Experimental: new in 0.3; it may change in 0.4.
+
 <a name="TextArea.MaxLength"></a>
 ### func (\*TextArea) MaxLength
 
@@ -21238,7 +21408,7 @@ SetIndent sets the text the Tab key inserts, "\\t" by default, for example " " f
 func (a *TextArea) SetMaxLength(n int)
 ```
 
-SetMaxLength limits the text to n characters (code points), line breaks included; 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited. Replace is never cut: one that would pass the limit is refused whole, leaving the text as it was (one that does not lengthen a text already over the limit goes in). So are the edits built on it: FindBar's Replace All (which then reports 0), IndentLines, OutdentLines, ToggleLinePrefix, WrapSelection and InsertLink.
+SetMaxLength limits the text to n characters (code points), line breaks included; 0 is no limit. Typing past the limit does nothing, and a paste is cut at the last whole character (grapheme cluster) that fits, so an emoji sequence or a flag goes in whole or not at all. SetText is not limited. InsertText and Replace are never cut: one that would pass the limit is refused whole, leaving the text as it was (a Replace that does not lengthen a text already over the limit goes in). So are the edits built on it: FindBar's Replace All (which then reports 0), IndentLines, OutdentLines, ToggleLinePrefix, WrapSelection and InsertLink.
 
 <a name="TextArea.SetMono"></a>
 ### func (\*TextArea) SetMono
@@ -21774,6 +21944,17 @@ func (f *TextField) IME(e window.IMEEvent)
 
 IME applies an input method update.
 
+<a name="TextField.InsertText"></a>
+### func (\*TextField) InsertText
+
+```go
+func (f *TextField) InsertText(s string)
+```
+
+InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become spaces. Nothing changes when the field is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s: s goes in whole or not at all (the InsertText function reports which). The field does not need the keyboard focus. Call it from the UI goroutine.
+
+Experimental: new in 0.3; it may change in 0.4.
+
 <a name="TextField.MaxLength"></a>
 ### func (\*TextField) MaxLength
 
@@ -21972,7 +22153,7 @@ SetLeadingIcon draws ic, muted, at the start of the field's box (the left, or th
 func (f *TextField) SetMaxLength(n int)
 ```
 
-SetMaxLength limits the text to n characters (code points); 0 is no limit. Typing past the limit does nothing, and a paste is cut at it. SetText is not limited. Replace is never cut: one that would pass the limit is refused whole, leaving the text as it was (one that does not lengthen a text already over the limit goes in).
+SetMaxLength limits the text to n characters (code points); 0 is no limit. Typing past the limit does nothing, and a paste is cut at the last whole character (grapheme cluster) that fits, so an emoji sequence or a flag goes in whole or not at all. SetText is not limited. InsertText and Replace are never cut: one that would pass the limit is refused whole, leaving the text as it was (a Replace that does not lengthen a text already over the limit goes in).
 
 <details><summary>Example</summary>
 <p>
@@ -22128,6 +22309,23 @@ type TextInputHost interface {
     // where it is; DisableTextInput turns it off.
     EnableTextInput(window.TextInputSpec)
     DisableTextInput()
+}
+```
+
+<a name="TextInserter"></a>
+## type TextInserter
+
+TextInserter is implemented by widgets that take text at the caret: TextField, TextArea, CodeEditor and RichEditor. Pickers, symbol palettes and snippet menus use it, usually through the InsertText function, which also reports whether the text went in.
+
+Experimental: new in 0.3; it may change in 0.4.
+
+```go
+type TextInserter interface {
+    // InsertText puts s at the caret, replacing the selection, and moves
+    // the caret after it, as a paste does. Each widget's own method says
+    // what it does with line breaks, its limits and read-only state.
+    // Call it from the UI goroutine.
+    InsertText(s string)
 }
 ```
 

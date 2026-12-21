@@ -227,10 +227,12 @@ func (f *TextField) SetReadOnly(ro bool) { f.ed.readOnly = ro; f.reveal(); f.Inv
 func (f *TextField) ReadOnly() bool { return f.ed.readOnly }
 
 // SetMaxLength limits the text to n characters (code points); 0 is no
-// limit. Typing past the limit does nothing, and a paste is cut at it.
-// SetText is not limited. Replace is never cut: one that would pass the
-// limit is refused whole, leaving the text as it was (one that does not
-// lengthen a text already over the limit goes in).
+// limit. Typing past the limit does nothing, and a paste is cut at the
+// last whole character (grapheme cluster) that fits, so an emoji
+// sequence or a flag goes in whole or not at all. SetText is not
+// limited. InsertText and Replace are never cut: one that would pass
+// the limit is refused whole, leaving the text as it was (a Replace that
+// does not lengthen a text already over the limit goes in).
 func (f *TextField) SetMaxLength(n int) { f.ed.maxLen = n }
 
 // MaxLength returns the limit set by SetMaxLength, 0 for none.
@@ -955,10 +957,12 @@ func (a *TextArea) ReadOnly() bool { return a.ed.readOnly }
 
 // SetMaxLength limits the text to n characters (code points), line
 // breaks included; 0 is no limit. Typing past the limit does nothing,
-// and a paste is cut at it. SetText is not limited. Replace is never
-// cut: one that would pass the limit is refused whole, leaving the text
-// as it was (one that does not lengthen a text already over the limit
-// goes in). So are the edits built on it: FindBar's Replace All (which
+// and a paste is cut at the last whole character (grapheme cluster)
+// that fits, so an emoji sequence or a flag goes in whole or not at
+// all. SetText is not limited. InsertText and Replace are never cut:
+// one that would pass the limit is refused whole, leaving the text as
+// it was (a Replace that does not lengthen a text already over the
+// limit goes in). So are the edits built on it: FindBar's Replace All (which
 // then reports 0), IndentLines, OutdentLines, ToggleLinePrefix,
 // WrapSelection and InsertLink.
 func (a *TextArea) SetMaxLength(n int) { a.ed.maxLen = n }

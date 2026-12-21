@@ -187,14 +187,17 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	for {
 		select {
 		case r := <-got:
+			if errors.Is(r.err, errProtocol) || errors.Is(r.err, ErrTooLarge) {
+				return fail(r.err) // a helper that sent a bad first frame
+			}
 			if r.err != nil {
-				// Usually pkexec has exited (canceled, denied); a helper
-				// that sent a bad first frame gets EOF from fail.
+				// No frame at all: usually pkexec has exited (canceled,
+				// denied). Closing stdin ends a helper that did start.
 				inW.Close()
 				select {
 				case <-exited:
 					return fail(pkexecError(waitErr, stderr.String(), r.err))
-				case <-time.After(time.Second):
+				case <-time.After(graceTimeout):
 					return fail(r.err)
 				}
 			}

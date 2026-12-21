@@ -341,6 +341,28 @@ func TestTabRefusedKeepsCaret(t *testing.T) {
 	}
 }
 
+// Tab over lines that only partly fit the limit is refused whole, not
+// cut (a cut would drop the end of the lines).
+func TestTabPartlyFitsRefused(t *testing.T) {
+	a := NewTextArea()
+	a.SetText("abcde\nf\ng")
+	a.SetMaxLength(10)
+	a.Select(6, 9)
+	a.ed.tabKey(false)
+	if a.Text() != "abcde\nf\ng" {
+		t.Fatalf("text %q", a.Text())
+	}
+	if s, e := a.Selection(); s > len(a.Text()) || e > len(a.Text()) {
+		t.Fatalf("selection %d,%d past the text", s, e)
+	}
+	// With room it indents both lines.
+	a.SetMaxLength(11)
+	a.ed.tabKey(false)
+	if want := "abcde\n" + a.ed.indent + "f\n" + a.ed.indent + "g"; a.Text() != want {
+		t.Fatalf("text %q, want %q", a.Text(), want)
+	}
+}
+
 // InsertText drops a composition in progress in every text widget.
 func TestInsertTextDropsPreedit(t *testing.T) {
 	c := NewCodeEditor()

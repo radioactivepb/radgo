@@ -61,6 +61,10 @@ func TestScreencapturePick(t *testing.T) {
 	if _, err := screencapture(ctx, nil, "-R0,0,5,5"); !errors.Is(err, ErrPermission) {
 		t.Errorf("no file without -i: %v", err)
 	}
+	screencapturePath = filepath.Join(t.TempDir(), "missing")
+	if _, err := screencapture(ctx, nil, "-i"); err == nil || errors.Is(err, ErrCancelled) {
+		t.Errorf("a tool that cannot start: %v", err)
+	}
 }
 
 // TestDarwinLive runs the real capture paths. With

@@ -1,0 +1,178 @@
+package elevate
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
+)
+
+// HelperArg is the first argument Start gives the helper.
+const HelperArg = privilege.HelperArg
+
+// Limits and timeouts.
+const (
+	DefaultMaxMessage  = 64 << 10        // bytes in one frame, either way
+	DefaultMaxArgs     = 4096            // bytes in Options.Args together
+	DefaultIdleTimeout = 2 * time.Minute // the helper exits after this long without a call
+	DefaultMaxLifetime = time.Hour       // the helper takes no new call after this long
+)
+
+// maxText caps error texts that cross the channel or come from pkexec.
+const maxText = 1024
+
+// protocolVersion is the channel's version; hello must match it exactly.
+const protocolVersion = 1
+
+// helloTimeout (a variable for tests) is how long Start waits for the
+// helper's first frame once no prompt can still be open.
+var helloTimeout = 30 * time.Second
+
+// unseenTimeout bounds the prompt and the helper's first frame together
+// on Linux when /proc does not show whether pkexec has exec'd the helper.
+var unseenTimeout = 10 * time.Minute
+
+// graceTimeout is how long a helper whose caller went away lets its
+// running handler finish before it exits, and how long Close waits. A
+// variable for tests.
+var graceTimeout = 5 * time.Second
+
+// IsHelper reports whether args (os.Args) start a helper: args[1] is
+// HelperArg. Call it first in main; see the package doc.
+func IsHelper(args []string) bool { return privilege.IsHelper(args) }
+
+// Options configures Start. Nil means all defaults.
+type Options struct {
+	// Path is the absolute path of the helper. Empty means the running
+	// executable, resolved; on Linux it must still be the file that
+	// started (a program replaced on disk since, by an update say, is
+	// refused until it restarts). Never looked up in PATH. It must pass
+	// the secure-location check (ErrInsecurePath).
+	Path string
+	// Args follow HelperArg. They are passed as an argument array, never
+	// through a shell. No NUL; at most DefaultMaxArgs bytes together.
+	// The helper refuses them unless its Server.CheckArgs accepts them.
+	Args []string
+	// Prompt is an extra line in the macOS password dialog ("Pad needs to
+	// stop another user's process."): valid UTF-8 without control
+	// characters, at most 256 bytes. It is the app's own text shown in a
+	// system dialog, so never put request data in it. Ignored on Linux
+	// and Windows, whose dialogs show fixed text.
+	Prompt string
+	// Window is the HWND that owns the UAC dialog on Windows, so it opens
+	// in front instead of flashing in the taskbar. Zero means none.
+	Window uintptr
+	// MaxMessage caps a frame from the helper, in bytes. Zero means
+	// DefaultMaxMessage.
+	MaxMessage int
+}
+
+// Errors.
+var (
+	ErrCanceled     = errors.New("elevate: the user canceled the request")
+	ErrDenied       = errors.New("elevate: not authorized")
+	ErrUnsupported  = errs.Unsupported("elevate: not supported on this system")
+	ErrInsecurePath = errors.New("elevate: helper is in a location the user can change")
+	ErrNotElevated  = errors.New("elevate: helper is not running with administrator rights")
+	ErrUnsafeEnv    = errors.New("elevate: GODEBUG is set; the helper refuses to start")
+	ErrTooLarge     = errors.New("elevate: message too large")
+	ErrClosed       = errors.New("elevate: helper closed")
+)
+
+// errProtocol is any frame that breaks the channel's rules.
+var errProtocol = errors.New("elevate: protocol error")
+
+// PathError says which file or folder failed the secure-location check
+// and why ("owned by uid 1000", "writable by group", "on a nosuid
+// mount"). It wraps ErrInsecurePath.
+type PathError struct {
+	Path   string
+	Reason string
+}
+
+func (e *PathError) Error() string {
+	return fmt.Sprintf("elevate: helper is in a location the user can change: %s: %s", e.Path, e.Reason)
+}
+
+// Unwrap returns ErrInsecurePath.
+func (e *PathError) Unwrap() error { return ErrInsecurePath }
+
+// RemoteError is a command's error as the helper reported it: text only,
+// capped and with control characters removed.
+type RemoteError struct {
+	Cmd string
+	Msg string
+}
+
+func (e *RemoteError) Error() string { return fmt.Sprintf("elevate: %s: %s", e.Cmd, e.Msg) }
+
+// Caller is who asked for the helper, as the platform reports it:
+// PKEXEC_UID on Linux, the real user ID before Serve's setuid on macOS,
+// the pipe server's token user on Windows. It is informational only and
+// never an authorization input: any program the user runs can start the
+// helper once the user approves the prompt. It is not who the helper
+// runs as; on Windows an administrator's account may differ from the
+// user's.
+type Caller struct {
+	UID int    // -1 on Windows, or when unknown
+	SID string // "" on Linux and macOS
+}
+
+// checkOptions validates opt (SR0 M7 and the argument rules).
+func checkOptions(opt *Options) (*Options, error) {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	if o.Path != "" && (!filepath.IsAbs(o.Path) || filepath.Clean(o.Path) != o.Path) {
+		return nil, fmt.Errorf("elevate: Path %q is not a clean absolute path", o.Path)
+	}
+	n := 0
+	for _, a := range o.Args {
+		if strings.IndexByte(a, 0) >= 0 {
+			return nil, errors.New("elevate: an argument contains NUL")
+		}
+		n += len(a)
+	}
+	if n > DefaultMaxArgs {
+		return nil, fmt.Errorf("elevate: arguments are %d bytes, more than %d", n, DefaultMaxArgs)
+	}
+	if len(o.Prompt) > 256 || !utf8.ValidString(o.Prompt) || strings.IndexFunc(o.Prompt, isControl) >= 0 {
+		return nil, errors.New("elevate: Prompt must be valid UTF-8 of at most 256 bytes without control characters")
+	}
+	if o.MaxMessage < 0 || o.MaxMessage > 64<<20 {
+		return nil, errors.New("elevate: MaxMessage must be between 0 and 64 MiB")
+	}
+	if o.MaxMessage == 0 {
+		o.MaxMessage = DefaultMaxMessage
+	}
+	return &o, nil
+}
+
+func isControl(r rune) bool { return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 }
+
+// sanitize makes s safe to print (SR0 M6): invalid UTF-8 replaced, C0,
+// DEL, C1 and so ESC removed (tab and newline become a space), at most
+// max bytes.
+func sanitize(s string, max int) string {
+	var b strings.Builder
+	for _, r := range strings.ToValidUTF8(s, "\uFFFD") {
+		if r == '\t' || r == '\n' || r == '\r' {
+			r = ' '
+		}
+		if isControl(r) {
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > max {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
+}

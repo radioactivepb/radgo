@@ -52,6 +52,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
@@ -192,7 +193,14 @@ var shortDir = func() string {
 
 // Lock makes this process the instance for id, or returns ErrRunning.
 // id is usually the app ID ("org.example.App"); o may be nil.
+//
+// Inside a sys/elevate helper process Lock (and so Start) returns an
+// error: the helper runs with administrator rights and must not create
+// files in the user's folders (new in 0.3).
 func Lock(id string, o *Options) (*Instance, error) {
+	if err := privilege.RefuseHelper("instance"); err != nil {
+		return nil, err
+	}
 	lockPath, sock, err := paths(id, o)
 	if err != nil {
 		return nil, err
@@ -350,7 +358,13 @@ func NewMessage(args []string) Message {
 
 // Call sends m to the running instance for id and returns its reply. o
 // may be nil.
+//
+// Inside a sys/elevate helper process Call (and so Send) returns an
+// error: the socket lives in the user's folders (new in 0.3).
 func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error) {
+	if err := privilege.RefuseHelper("instance"); err != nil {
+		return nil, err
+	}
 	_, sock, err := paths(id, o)
 	if err != nil {
 		return nil, err

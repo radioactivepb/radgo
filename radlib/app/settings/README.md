@@ -344,6 +344,8 @@ Open loads the settings of app, with defaults as the bottom layer. With Options.
 
 When the user's file is damaged or newer, Open still returns a usable Store, holding what could be read, together with a \*CorruptError or ErrNewerVersion; system\-file and environment problems come back the same way (errors.Join when there are several). Any other error returns a nil Store. A non\-nil Store must be closed, even when err is not nil.
 
+Inside a sys/elevate helper process Open returns an error and no Store: the helper runs with administrator rights and must not touch the user's files (new in 0.3).
+
 <a name="Store[T].Close"></a>
 ### func (\*Store[T]) Close
 

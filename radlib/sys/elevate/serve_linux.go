@@ -1,0 +1,42 @@
+package elevate
+
+import (
+	"io"
+	"os"
+	"strconv"
+	"syscall"
+)
+
+func isElevated() bool { return os.Geteuid() == 0 }
+
+// prepare reads PKEXEC_UID, then resets the environment: pkexec already
+// clears it, but the variables it keeps (LANG, LC_*, TERM, SHELL) are
+// not ours (SR0 B2).
+func prepare() (Caller, error) {
+	c := Caller{UID: -1}
+	if u, err := strconv.Atoi(os.Getenv("PKEXEC_UID")); err == nil && u >= 0 {
+		c.UID = u
+	}
+	os.Clearenv()
+	fixedEnv("PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C.UTF-8")
+	if err := os.Chdir("/"); err != nil {
+		return c, err
+	}
+	syscall.Umask(0o022)
+	return c, nil
+}
+
+// channel keeps stdin and a copy of stdout for the channel, then points
+// fd 1 at stderr.
+func channel() (io.Reader, io.Writer, error) {
+	fd, err := syscall.Dup(1)
+	if err != nil {
+		return nil, nil, err
+	}
+	syscall.CloseOnExec(fd)
+	if err := syscall.Dup3(2, 1, 0); err != nil {
+		syscall.Close(fd)
+		return nil, nil, err
+	}
+	return os.Stdin, os.NewFile(uintptr(fd), "elevate-channel"), nil
+}

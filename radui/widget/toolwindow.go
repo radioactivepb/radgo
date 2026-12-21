@@ -363,8 +363,8 @@ func (c *Root) syncToolHeld() bool {
 	case !b && t.held:
 		t.held = false
 		for r, f := range t.focus {
-			if r != c && r.tool != nil && r.tool.held {
-				r.tool.focus[r] = f // waits on: back when its own wait ends
+			if h := r.heldOwner(c); h != nil {
+				h.tool.focus[r] = f // waits on: back when that wait ends
 				continue
 			}
 			if r.focus == nil && canFocus(f, r) && r.inScope(f) {
@@ -374,6 +374,26 @@ func (c *Root) syncToolHeld() bool {
 		t.focus = nil
 	}
 	return b
+}
+
+// heldOwner returns the nearest tool Root from r up to c (not c) that
+// still waits, walking through the owners of tool and dialog windows,
+// or nil.
+func (r *Root) heldOwner(c *Root) *Root {
+	for x := r; x != nil && x != c; {
+		switch {
+		case x.tool != nil:
+			if x.tool.held {
+				return x
+			}
+			x = x.tool.owner
+		case x.dlg != nil:
+			x = x.dlg.owner
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // letGoAll runs letGo on c and the Roots of its own dialog and tool
@@ -404,8 +424,8 @@ func (c *Root) letGo() (focus Widget) {
 			c.OnEvent(e) // the app's own touch tracking ends it too
 		}
 	}
-	if w, ok := c.host.(*window.Window); ok && w.PointerLocked() {
-		w.UnlockPointer()
+	if w, ok := c.host.(*window.Window); ok {
+		w.UnlockPointer() // a lock, or a request not granted yet
 	}
 	c.touch.afterUp = 0
 	if c.touch.pinchW != nil {

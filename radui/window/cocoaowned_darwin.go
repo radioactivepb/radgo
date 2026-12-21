@@ -103,13 +103,19 @@ func (cw *cocoaWindow) toolSetup() {
 }
 
 // toolLevel is a tool window's level: floating, except while a window
-// it belongs to (its owner, or that one's owner, and so on) has a modal
-// window open, which is a child window at its owner's level and must
-// not be covered: then it takes its owner's level.
+// it belongs to (its owner, or that one's owner, and so on) has another
+// modal window open, which is a child window at its owner's level and
+// must not be covered: then it takes its owner's level. A modal dialog
+// that the tool window itself belongs to does not count.
 func (cw *cocoaWindow) toolLevel() int {
-	for o := cw.owner; o != nil; o = o.owner {
-		if o.modals > 0 {
-			return cw.owner.level()
+	prev := cw
+	for o := cw.owner; o != nil; prev, o = o, o.owner {
+		for _, w := range o.w.owned {
+			// A modal window on the tool's own chain (the tool belongs
+			// to that dialog) does not count.
+			if w.modal && !w.closed && !w.hidden && w != prev.w {
+				return cw.owner.level()
+			}
 		}
 	}
 	return floatingLevel

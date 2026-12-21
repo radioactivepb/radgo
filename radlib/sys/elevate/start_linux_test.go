@@ -84,7 +84,7 @@ func fakePkexec(t *testing.T, mode string) string {
 		return nil
 	}
 	startHooks.sandbox = func() bool { return false }
-	startHooks.execed = func(int) bool { return true }
+	startHooks.execed = func(int) (bool, bool) { return true, true }
 	t.Setenv("ELEVATE_FAKE_PKEXEC", mode)
 	t.Cleanup(func() {
 		// The helper without setuid, then the resolved pkexec with it.
@@ -256,5 +256,27 @@ func TestHelperPathRunning(t *testing.T) {
 		t.Fatalf("helperPath = %q", p)
 	} else if b, _ := os.Stat(exe); !os.SameFile(a, b) {
 		t.Errorf("helperPath = %q, not %q", p, exe)
+	}
+}
+
+func TestExecedAsRoot(t *testing.T) {
+	root, known := execedAsRoot(os.Getpid())
+	if !known || root != (os.Getuid() == 0) {
+		t.Errorf("own process: root %v known %v", root, known)
+	}
+	if _, known := execedAsRoot(1 << 30); known {
+		t.Error("a process that does not exist is known")
+	}
+}
+
+// TestStartUnseen: when /proc hides pkexec, the longer bound applies.
+func TestStartUnseen(t *testing.T) {
+	exe := fakePkexec(t, "nohello")
+	startHooks.execed = func(int) (bool, bool) { return false, false }
+	old := unseenTimeout
+	unseenTimeout = 200 * time.Millisecond
+	defer func() { unseenTimeout = old }()
+	if _, err := Start(context.Background(), &Options{Path: exe}); err == nil || !strings.Contains(err.Error(), "in time") {
+		t.Errorf("Start: %v", err)
 	}
 }

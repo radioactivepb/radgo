@@ -166,13 +166,6 @@ func insert(target, editor widget.Widget, s string) {
 		widget.InsertText(target, s)
 		return
 	}
-	if editor.WidgetBase().Root() == nil {
-		// The part left while the picker was open: look again.
-		if editor = focusable(target); editor == nil || editor == target {
-			widget.InsertText(target, s)
-			return
-		}
-	}
 	if editsText(editor) {
 		widget.InsertText(editor, s) // refused whole, or in whole
 		return
@@ -203,12 +196,23 @@ func (p *Picker) pick(e *emoji.Emoji, keep bool) {
 		return
 	}
 	target, editor := p.target, p.editor
+	moved := false
+	if target != nil && editor != nil && editor != target && editor.WidgetBase().Root() == nil {
+		// The text part left while the picker was open (the target
+		// rebuilt it): look again, for a text part only.
+		editor, moved = findFocusable(target, true), true
+		p.editor = editor
+	}
 	p.addRecent(e)
 	if !keep && p.closeFn != nil {
 		p.close() // the focus goes back to target first
 	}
 	if target != nil && target.WidgetBase().Root() != nil {
 		insert(target, editor, e.String())
+		if moved && !keep && editor != nil {
+			// The focus went back to the part that left.
+			target.WidgetBase().Root().SetFocus(editor)
+		}
 	}
 	if p.OnPick != nil {
 		p.OnPick(Pick{Emoji: e, KeepOpen: keep})

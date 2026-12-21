@@ -49,7 +49,8 @@ type App struct {
 	// installed program as their handler.
 	Types assoc.Types
 	// Icon draws the program's icon at a size in pixels; nil means no
-	// icon files on Linux.
+	// icon files on Linux. Windows shows the program's own icon resource
+	// and does not use it.
 	Icon func(size int) image.Image
 }
 
@@ -57,9 +58,10 @@ type App struct {
 type Options struct {
 	App App
 	// Dir is the install folder; empty means the platform default
-	// (Linux: ~/.local/share/<ID>). It must be absolute and must not be
-	// a root, the home folder, a standard folder (Documents, ~/.config,
-	// ...) or a folder that holds one.
+	// (Linux: ~/.local/share/<ID>; Windows:
+	// %LOCALAPPDATA%\Programs\<Name>). It must be absolute and must not
+	// be a root, the home folder, a standard folder (Documents,
+	// ~/.config, ...) or a folder that holds one.
 	Dir string
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
@@ -73,7 +75,7 @@ type Options struct {
 	// program (Linux); empty means none. One path component.
 	Command string
 	// UninstallArgs are the arguments of the uninstall command (Windows);
-	// nil means [UninstallArg].
+	// nil means [UninstallArg]. IsUninstall knows only UninstallArg.
 	UninstallArgs []string
 }
 
@@ -224,7 +226,7 @@ func Install(ctx context.Context, opt *Options) (*Installation, error) {
 		return nil, fmt.Errorf("%w (%s)", ErrManaged, m)
 	}
 	d := sys.dirs()
-	if _, _, err := platformRoots(d, opt.App.ID, opt.App.Name); err != nil {
+	if _, err := platformRoots(d, opt.App.ID, opt.App.Name); err != nil {
 		return nil, err
 	}
 	unlock, err := lockRecords(ctx, d)

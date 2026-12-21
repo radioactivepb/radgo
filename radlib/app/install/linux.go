@@ -25,16 +25,24 @@ var systemPrefixes = []string{"/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/
 
 // platformRoots returns the default install folder and the folders
 // Install writes menus, icons and links to.
-func platformRoots(d *dirs.Dirs, id, _ string) (def string, others []string, err error) {
+func platformRoots(d *dirs.Dirs, id, _ string) (*folders, error) {
 	data := d.DataHome()
 	if data == "" || !filepath.IsAbs(data) || d.BinHome() == "" {
-		return "", nil, errors.New("install: no home folder")
+		return nil, errors.New("install: no home folder")
 	}
-	return filepath.Join(data, id), []string{
-		filepath.Join(data, "applications"),
-		filepath.Join(data, "icons", "hicolor"),
-		d.BinHome(),
-	}, nil
+	f := &folders{
+		def: filepath.Join(data, id),
+		others: []string{
+			filepath.Join(data, "applications"),
+			filepath.Join(data, "icons", "hicolor"),
+			d.BinHome(),
+		},
+		owned: []string{filepath.Join(data, "applications", id+".desktop")},
+	}
+	for _, n := range iconSizes {
+		f.owned = append(f.owned, iconPath(data, n, id))
+	}
+	return f, nil
 }
 
 func install(ctx context.Context, opt *Options) (*Installation, error) {
@@ -49,10 +57,11 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		}
 	}
 	d := sys.dirs()
-	def, _, err := platformRoots(d, a.ID, a.Name)
+	pf, err := platformRoots(d, a.ID, a.Name)
 	if err != nil {
 		return nil, err
 	}
+	def := pf.def
 	name := filepath.Base(src)
 	if isAppImage {
 		name = a.ID + ".AppImage"

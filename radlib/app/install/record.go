@@ -246,18 +246,29 @@ type roots struct {
 	dir    string   // the install folder (files inside it)
 	target string   // the program, which app/update replaces in place
 	custom bool     // dir came from Options.Dir, not the default
-	id     string   // the app ID
 	parent string   // the install folder's parent (only the folder itself)
 	others []string // platform folders (files and created subfolders)
+	owned  []string // files in others named for the app (see plannedOurs)
+}
+
+// folders are the platform's folders for one app.
+type folders struct {
+	def    string   // the default install folder
+	others []string // the menu, icon, link and shortcut folders
+	// owned are the files in others that Install names for the app
+	// itself: the desktop file and icons on Linux, the shortcuts on
+	// Windows.
+	owned []string
 }
 
 // roots checks the record's Dir against the rules of SR0 I9 and returns
 // the folders Uninstall may work in.
 func (r *record) roots(d *dirs.Dirs) (*roots, error) {
-	def, others, err := platformRoots(d, r.ID, r.Name)
+	pf, err := platformRoots(d, r.ID, r.Name)
 	if err != nil {
 		return nil, err
 	}
+	def, others := pf.def, pf.others
 	if r.CustomDir {
 		if err := checkCustomDir(d, r.Dir); err != nil {
 			return nil, err
@@ -270,7 +281,7 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 			return nil, fmt.Errorf("install: folder %q overlaps %q", r.Dir, o)
 		}
 	}
-	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, id: r.ID, parent: filepath.Dir(r.Dir), others: others}, nil
+	return &roots{dir: r.Dir, target: r.Target, custom: r.CustomDir, parent: filepath.Dir(r.Dir), others: others, owned: pf.owned}, nil
 }
 
 // checkCustomDir applies the Options.Dir rules. They also limit what a
@@ -427,31 +438,15 @@ func (rs *roots) removeEntry(e entry) bool {
 
 // plannedOurs reports whether a planned (unhashed) entry at p counts as
 // Install's: anything in the default install folder, which is named for
-// the app's ID, and in the platform folders exactly the files Install
-// names for the ID: applications/<ID>.desktop and the hicolor
-// .../apps/<ID>.png icons. Not the command link, whose name the caller
-// chose, not another app whose ID starts with this one, and nothing in
-// an Options.Dir folder.
+// the app, and in the platform folders exactly the files Install names
+// for the app (folders.owned). Not the command link, whose name the
+// caller chose, not another app whose ID starts with this one, and
+// nothing in an Options.Dir folder.
 func (rs *roots) plannedOurs(p string) bool {
 	if within(p, rs.dir) {
 		return !rs.custom
 	}
-	for _, o := range rs.others {
-		switch filepath.Base(o) {
-		case "applications":
-			if p == filepath.Join(o, rs.id+".desktop") {
-				return true
-			}
-		case "hicolor":
-			rel, err := filepath.Rel(o, p)
-			parts := strings.Split(rel, string(filepath.Separator))
-			if err == nil && within(p, o) && len(parts) == 3 && parts[1] == "apps" && parts[2] == rs.id+".png" &&
-				slices.ContainsFunc(iconSizes, func(n int) bool { return parts[0] == fmt.Sprintf("%dx%d", n, n) }) {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.Contains(rs.owned, p)
 }
 
 // removeDirs removes the folders Install created, deepest first, when

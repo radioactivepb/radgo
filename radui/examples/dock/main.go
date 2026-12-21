@@ -3,7 +3,9 @@
 // Problems at the bottom. Drag a tab to move a panel, drag it out of
 // the window (or pick Float in the group's "⋯" menu) to float it, and
 // drag it back to dock it. Ctrl+S (Cmd+S on a Mac) saves: the status
-// line says "Saved", from the main window or a floating one. The layout
+// line says "Saved", from the main window or a floating one, except
+// while the Terminal panel's terminal has the focus (on Linux and
+// Windows it sends Ctrl+S to the shell; click a tab first). The layout
 // is kept in layout.toml in the user's config directory, so the next
 // start puts every panel, docked or floating, where it was.
 //

@@ -1,12 +1,545 @@
 package dock
 
-import "git.radon.win/radon/radgo/radui/widget"
+import (
+	"errors"
+	"fmt"
+	"math"
+	"slices"
 
-// Floating panels come in a later part; until then panels stay docked.
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// Floating panels. Each floating window of the model (floatWin) has a
+// floatView: a tool window (widget.Root.OpenToolWindow) owned by the
+// dock's window, whose content is a floatBox holding the group's
+// groupView. rebuild makes the groupViews of the floats again with the
+// docked ones (syncFloats), closes the windows of floats the model no
+// longer has, and opens the missing ones (openFloats). A float that
+// cannot open is docked again, except while the dock's window is hidden
+// or the Dock is in no Root: then it waits (pending) and opens when the
+// Dock is next laid out.
+
+// openTool opens a tool window showing content, owned by r's window;
+// tests replace it.
+var openTool = func(r *widget.Root, content widget.Widget, o *widget.ToolWindowOptions) (*widget.Root, error) {
+	return r.OpenToolWindow(content, o)
+}
+
+// floatView is a floating window as shown.
+type floatView struct {
+	f    *floatWin
+	g    *groupView
+	box  *floatBox
+	root *widget.Root // the tool window's Root; nil while not open
+}
+
+// win returns fv's window, or nil (not open, or a test's host).
+func (fv *floatView) win() *window.Window {
+	if fv.root == nil {
+		return nil
+	}
+	return fv.root.Window()
+}
+
+// open reports whether fv's window is open.
+func (fv *floatView) open() bool {
+	if fv.root == nil {
+		return false
+	}
+	w := fv.win()
+	return w == nil || !w.Closed()
+}
+
+// record reads the window's size, position and monitor into the model,
+// so Layout has them even after the window closed. A size is read only
+// while the window is normal (not maximized, fullscreen or minimized).
+func (fv *floatView) record() {
+	w := fv.win()
+	if w == nil || w.Closed() {
+		return
+	}
+	s := fv.f.win
+	if w.State() == (window.WindowState{}) {
+		s.Width, s.Height = w.Size()
+		if x, y, ok := w.ScreenPosition(); ok {
+			s.Positioned, s.X, s.Y = true, x, y
+			s.Monitor = ""
+			if m, ok := w.Monitor(); ok && len(m.Name) <= widget.MaxSavedMonitorName {
+				s.Monitor = m.Name
+			}
+		}
+	}
+	fv.f.win = s
+}
+
+// setTitle names the window after the group's selected panel.
+func (fv *floatView) setTitle(d *Dock) {
+	if w := fv.win(); w != nil && !w.Closed() {
+		if p := d.panels[fv.f.group.sel]; p != nil {
+			w.SetTitle(p.Title)
+		}
+	}
+}
+
+// close records the window's placement and closes it.
+func (fv *floatView) close() {
+	fv.record()
+	if w := fv.win(); w != nil {
+		w.Close()
+	} else if fv.root != nil {
+		fv.root.SetContent(nil)
+	}
+	fv.root = nil
+}
+
+// syncFloats shows the model's floats after a rebuild: a groupView for
+// each, windows closed for floats the model no longer has, and the
+// missing windows opened.
+func (d *Dock) syncFloats() {
+	for f, fv := range d.floats {
+		if !slices.Contains(d.m.floats, f) {
+			fv.close()
+			delete(d.floats, f)
+		}
+	}
+	for _, f := range d.m.floats {
+		fv := d.floats[f]
+		if fv == nil {
+			fv = &floatView{f: f}
+			fv.box = newFloatBox(d, fv)
+			d.floats[f] = fv
+		}
+		fv.g = newGroupView(d, f.group)
+		d.groups[f.group] = fv.g
+		fv.box.setGroup(fv.g)
+		fv.setTitle(d)
+	}
+	d.openFloats()
+}
+
+// openFloats opens the window of each float that has none. A float
+// whose window cannot open is docked, unless the dock's window is
+// hidden or the Dock in no Root: then it waits for the next layout.
+func (d *Dock) openFloats() {
+	d.pending = false
+	r := d.Root()
+	var failed []*floatWin
+	for _, f := range d.m.floats {
+		fv := d.floats[f]
+		if fv == nil || fv.open() {
+			continue
+		}
+		if fv.root != nil { // closed with the dock's window
+			fv.root = nil
+			fv.box = newFloatBox(d, fv)
+			fv.box.setGroup(fv.g)
+		}
+		if r == nil {
+			d.pending = true
+			continue
+		}
+		root, err := openTool(r, fv.box, d.toolOptions(fv))
+		switch {
+		case err == nil:
+			fv.root = root
+			fv.setTitle(d)
+		case errors.Is(err, window.ErrBadOwner):
+			d.pending = true
+		default:
+			failed = append(failed, f)
+		}
+	}
+	if len(failed) == 0 {
+		return
+	}
+	for _, f := range failed {
+		for _, id := range slices.Clone(f.group.panels) {
+			d.m.redock(id)
+		}
+	}
+	d.rebuild()
+}
+
+// toolOptions returns the options of fv's window: its saved size, and
+// its saved position when that is in range and its monitor is still
+// there (as widget.SavedWindow's placement rule).
+func (d *Dock) toolOptions(fv *floatView) *widget.ToolWindowOptions {
+	s := fv.f.win
+	o := &widget.ToolWindowOptions{OnClose: func() { d.closeFloat(fv) }}
+	if p := d.panels[fv.f.group.sel]; p != nil {
+		o.Title = p.Title
+	}
+	if s.Width > 0 && s.Height > 0 && s.Width <= widget.MaxSavedWindowSide && s.Height <= widget.MaxSavedWindowSide {
+		o.Width, o.Height = s.Width, s.Height
+	}
+	if s.Positioned && abs(s.X) <= widget.MaxSavedWindowPos && abs(s.Y) <= widget.MaxSavedWindowPos && d.monitorThere(s.Monitor) {
+		o.X, o.Y, o.Positioned = s.X, s.Y, true
+	}
+	return o
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// monitorThere reports whether a monitor named name is connected, or
+// name is empty, or the monitors are unknown.
+func (d *Dock) monitorThere(name string) bool {
+	r := d.Root()
+	if name == "" || r == nil || r.Window() == nil {
+		return true
+	}
+	ms, err := r.Window().App().Monitors()
+	if err != nil || len(ms) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(ms, func(m window.Monitor) bool { return m.Name == name })
+}
+
+// closeFloat is a floating window's close button: it closes the
+// group's panels as their close buttons do (OnClose may refuse), and
+// docks the ones that cannot close.
+func (d *Dock) closeFloat(fv *floatView) {
+	for _, id := range slices.Clone(fv.f.group.panels) {
+		g := d.m.group(id)
+		if g == nil || g.float != fv.f {
+			continue
+		}
+		if p := d.panels[id]; p != nil && p.NoClose {
+			d.redockByUser(id)
+			continue
+		}
+		d.closeByUser(id)
+	}
+}
+
+// canFloat reports whether panels ids may float.
+func (d *Dock) canFloat(ids []string) bool {
+	if d.opt.NoFloat || len(ids) == 0 {
+		return false
+	}
+	for _, id := range ids {
+		if p := d.panels[id]; p == nil || p.NoFloat {
+			return false
+		}
+	}
+	return true
+}
+
+// Float moves panel id into a floating window of its own, beside the
+// place it had, and reports whether it floats. It returns false for an
+// unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when
+// the Dock is in no Root, and when the window cannot open: the dock's
+// host is not a window.Window, or its window is hidden. A panel that
+// already floats alone stays as it is (true).
+func (d *Dock) Float(id string) bool {
+	return d.floatPanels([]string{id}, id, nil)
+}
+
+// Floating reports whether panel id is in a floating window.
+func (d *Dock) Floating(id string) bool {
+	g := d.m.group(id)
+	return g != nil && g.float != nil
+}
+
+// Redock docks floating panel id where it was before it floated, or at
+// the dock's End, and reports whether it was floating.
+func (d *Dock) Redock(id string) bool {
+	d.syncSizes()
+	if !d.redock(id) {
+		return false
+	}
+	d.rebuild()
+	return true
+}
+
+// redock docks panel id in the model, keeping its window's placement
+// for when it floats again.
+func (d *Dock) redock(id string) bool {
+	g := d.m.group(id)
+	if g == nil || g.float == nil {
+		return false
+	}
+	if fv := d.floats[g.float]; fv != nil {
+		fv.record()
+	}
+	if len(g.panels) == 1 {
+		d.lastWin[id] = g.float.win
+	}
+	return d.m.redock(id)
+}
+
+// redockByUser docks panel id from its menu or the float's close
+// button.
+func (d *Dock) redockByUser(id string) {
+	title := ""
+	if p := d.panels[id]; p != nil {
+		title = p.Title
+	}
+	d.userMove(func() bool { return d.redock(id) }, fmt.Sprintf(d.str("%s docked"), title))
+}
+
+// at is a point on the desktop, in window.Window.ScreenPosition's
+// coordinates.
+type at struct{ x, y int }
+
+// floatPanels floats panels ids in a new window, selecting sel, with
+// its top left near p (nil: beside their place in the dock), and
+// reports whether they float.
+func (d *Dock) floatPanels(ids []string, sel string, p *at) bool {
+	r := d.Root()
+	if !d.canFloat(ids) || r == nil {
+		return false
+	}
+	g := d.m.group(ids[0])
+	if g == nil {
+		return false
+	}
+	for _, id := range ids[1:] {
+		if d.m.group(id) != g {
+			return false
+		}
+	}
+	if g.float != nil && len(g.panels) == len(ids) {
+		return true // floats alone already
+	}
+	if w := r.Window(); w != nil && !w.Visible() {
+		return false
+	}
+	d.syncSizes()
+	f := d.m.float(ids, sel, d.newFloatWin(ids, g, p))
+	d.rebuild()
+	if fv := d.floats[f]; fv != nil && fv.root != nil {
+		return true
+	}
+	if slices.Contains(d.m.floats, f) { // waits for a hidden window: undo
+		for _, id := range ids {
+			d.m.redock(id)
+		}
+		d.rebuild()
+	}
+	return false
+}
+
+// newFloatWin returns the placement of a new floating window of panels
+// ids, now in group g: its last window for one panel that floated
+// before, else g's size, at p or over g's place in the dock.
+func (d *Dock) newFloatWin(ids []string, g *node, p *at) widget.SavedWindow {
+	var s widget.SavedWindow
+	if len(ids) == 1 {
+		if w, ok := d.lastWin[ids[0]]; ok {
+			s = w
+		}
+	}
+	gv := d.groups[g]
+	if s.Width == 0 && gv != nil && gv.Root() != nil {
+		z := gv.Root().UIScale()
+		r := gv.WindowRect()
+		s.Width, s.Height = int(math.Round(r.W*z)), int(math.Round(r.H*z))
+		if s.Width < paneMin || s.Height < paneMin {
+			s.Width, s.Height = 0, 0
+		}
+		if w := gv.Root().Window(); w != nil && p == nil {
+			if x, y, ok := w.ScreenPosition(); ok {
+				s.Positioned, s.X, s.Y, s.Monitor = true, x+int(r.X*z)+floatOffset, y+int(r.Y*z)+floatOffset, ""
+			}
+		}
+	}
+	if p != nil {
+		// The tab under the pointer, as near as the frame allows.
+		s.Positioned, s.X, s.Y, s.Monitor = true, p.x-floatGrab, p.y-floatGrab/2, ""
+	}
+	return s
+}
+
+const (
+	// floatOffset moves a new float off its group's place, so the
+	// window does not look like the group itself.
+	floatOffset = 32
+	// floatGrab is how far left of (and half as far above) the drop
+	// point a window floated by a drag opens.
+	floatGrab = 40
+)
 
 // floatItem returns the group menu's Float or Dock item for panel id.
-func (d *Dock) floatItem(id string) []*widget.MenuItem { return nil }
+func (d *Dock) floatItem(id string) []*widget.MenuItem {
+	if d.Floating(id) {
+		return []*widget.MenuItem{{Label: d.str("Dock"), Action: func() { d.redockByUser(id) }}}
+	}
+	if !d.canFloat([]string{id}) {
+		return nil
+	}
+	return []*widget.MenuItem{{Label: d.str("Float"), Action: func() { d.floatByUser([]string{id}, id, nil) }}}
+}
+
+// floatByUser floats panels from a menu or a drag, telling the app.
+func (d *Dock) floatByUser(ids []string, sel string, p *at) {
+	title := ""
+	if pn := d.panels[sel]; pn != nil {
+		title = pn.Title
+	}
+	d.userMove(func() bool {
+		if g := d.m.group(ids[0]); g != nil && g.float != nil && len(g.panels) == len(ids) {
+			return false
+		}
+		return d.floatPanels(ids, sel, p)
+	}, fmt.Sprintf(d.str("%s floated"), title))
+}
 
 // dragEnded handles the end of a drag of panels: a drop outside every
-// window would float them.
-func (d *Dock) dragEnded(dr *widget.Drag, it *dragItems) {}
+// window floats them there.
+func (d *Dock) dragEnded(dr *widget.Drag, it *dragItems) {
+	if it.d != d || !dr.DroppedOutside() {
+		return
+	}
+	x, y, ok := dr.DropPoint()
+	d.droppedOutside(it.ids, it.sel, x, y, ok)
+}
+
+// droppedOutside floats panels ids dropped outside every window at
+// x, y when ok.
+func (d *Dock) droppedOutside(ids []string, sel string, x, y int, ok bool) {
+	var p *at
+	if ok {
+		p = &at{x, y}
+	}
+	d.floatByUser(ids, sel, p)
+}
+
+// floatBox is a floating window's content: the group, and a drop
+// target that adds dragged panels of the dock as tabs.
+type floatBox struct {
+	widget.Base
+	d   *Dock
+	fv  *floatView
+	g   *groupView
+	ind *indicator
+	at  int // the tab gap DragOver showed
+}
+
+func newFloatBox(d *Dock, fv *floatView) *floatBox {
+	return &floatBox{d: d, fv: fv, ind: &indicator{}}
+}
+
+// setGroup shows g, keeping the focus as rebuild does.
+func (b *floatBox) setGroup(g *groupView) {
+	r := b.Root()
+	var focus widget.Widget
+	inTabs := false
+	if r != nil {
+		focus = r.Focus()
+		inTabs = focus != nil && b.g != nil && isIn(focus, b.g.tabs)
+	}
+	b.g = g
+	b.SetChildren(g, b.ind)
+	b.Relayout()
+	if r == nil || focus == nil || r.Focus() != nil {
+		return
+	}
+	switch {
+	case inTabs:
+		r.SetFocus(g.tabs)
+	case focus.WidgetBase().Root() == r:
+		r.SetFocus(focus)
+	}
+}
+
+// Measure is the group's size (widget.Widget).
+func (b *floatBox) Measure(c widget.Constraints) widget.Size {
+	if b.g == nil {
+		return c.Clamp(widget.Size{})
+	}
+	return widget.MeasureChild(b.g, c)
+}
+
+// Arrange gives the group and the indicator the whole window, and
+// records the window's placement (widget.Widget).
+func (b *floatBox) Arrange() {
+	r := b.Bounds()
+	for _, k := range b.Children() {
+		k.WidgetBase().SetRect(gfx.Rect{W: r.W, H: r.H})
+	}
+	if b.fv.box == b {
+		b.fv.record()
+	}
+}
+
+// Paint draws nothing of its own (widget.Widget).
+func (b *floatBox) Paint(*widget.Painter) {}
+
+// Event opens the group menu on the Menu key or Shift+F10 while the
+// tab bar has the focus (widget.Widget).
+func (b *floatBox) Event(e widget.Event) bool {
+	k, ok := e.(*widget.KeyEvent)
+	if !ok || !k.Pressed || b.g == nil {
+		return false
+	}
+	mods := k.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	if k.Key == window.KeyMenu && mods == 0 || k.Key == window.KeyF10 && mods == window.ModShift {
+		if r := b.Root(); r != nil && isIn(r.Focus(), b.g.tabs) {
+			b.g.openMenu()
+			return true
+		}
+	}
+	return false
+}
+
+// drop returns the tab gap a drop at pos (the box's coordinates) adds
+// the panels at, and the indicator's rectangle; ok is false for a drag
+// the float does not take.
+func (b *floatBox) drop(dr *widget.Drag, pos gfx.Point) (i int, r gfx.Rect, ok bool) {
+	it, ok := dr.Items.(*dragItems)
+	if !ok || it.d != b.d || b.g == nil || !b.d.canFloat(it.ids) || b.d.floats[b.fv.f] != b.fv {
+		return 0, gfx.Rect{}, false
+	}
+	g := b.g
+	h := g.header()
+	if pos.Y >= h {
+		bb := b.Bounds()
+		return len(g.n.panels), gfx.Rect{W: bb.W, H: bb.H}, true
+	}
+	tr := g.tabs.WindowRect()
+	br := b.WindowRect()
+	i = g.gapAt(pos.X - (tr.X - br.X))
+	x := tr.X - br.X + g.gapX(i)
+	return i, gfx.Rect{X: x - 2, Y: tr.Y - br.Y, W: 4, H: max(tr.H, h)}, true
+}
+
+// DragOver shows where a drag of the dock's panels would go: a tab of
+// the float (widget.DragTarget).
+func (b *floatBox) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction {
+	i, r, ok := b.drop(dr, pos)
+	if !ok {
+		b.ind.set(gfx.Rect{})
+		return window.DragNone
+	}
+	b.at = i
+	b.ind.set(r)
+	return window.DragMove
+}
+
+// DragLeave hides the indicator (widget.DragTarget).
+func (b *floatBox) DragLeave(*widget.Drag) { b.ind.set(gfx.Rect{}) }
+
+// DragDrop adds the dragged panels to the float as tabs
+// (widget.DragTarget).
+func (b *floatBox) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
+	b.ind.set(gfx.Rect{})
+	i, _, ok := b.drop(dr, pos)
+	if !ok {
+		return
+	}
+	it := dr.Items.(*dragItems)
+	d, n := b.d, b.fv.f.group
+	title := ""
+	if p := d.panels[it.sel]; p != nil {
+		title = p.Title
+	}
+	d.userMove(func() bool { return d.m.drop(it.ids, it.sel, target{group: n, side: Tab, index: i}) },
+		fmt.Sprintf(d.str("%s moved"), title))
+}

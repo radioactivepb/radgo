@@ -151,7 +151,7 @@ func TestCaptureE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.CreateWindow(win, s.Root, 30, 40, 16, 8, 0, Values{CWOverrideRedirect: 1}); err != nil {
+	if err := c.CreateWindow(win, s.Root, 30, 40, 16, 8, 0, 0, Values{{CWOverrideRedirect, 1}}); err != nil {
 		t.Fatal(err)
 	}
 	defer c.DestroyWindow(win)
@@ -162,7 +162,7 @@ func TestCaptureE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.CreateGC(gc, win, nil); err != nil {
+	if err := c.CreateGC(gc, win); err != nil {
 		t.Fatal(err)
 	}
 	defer c.FreeGC(gc)

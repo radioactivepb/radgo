@@ -5,9 +5,10 @@
 // ARGV0: a terminal, file manager or launcher run as an AppImage passes
 // them on to every program it starts. So $APPIMAGE alone does not say
 // that this process is an AppImage. Path trusts it only when the running
-// executable lies inside $APPDIR, $APPDIR is a mount point (the AppImage
-// runtime mounts the image there), and $APPIMAGE is a regular file
-// (radgo #74, SR0 I10).
+// executable lies inside $APPDIR, $APPDIR is where the AppImage runtime
+// put the image (its mount point, or with --appimage-extract-and-run the
+// $TMPDIR/appimage_extracted_<hex> folder it unpacked into), and
+// $APPIMAGE is a regular file (radgo #74, SR0 I10).
 package appimage
 
 import (
@@ -58,15 +59,37 @@ func (s sys) path() (string, bool) {
 	if err != nil || !within(filepath.Clean(exe), dir) {
 		return "", false
 	}
-	mi, err := s.mountinfo()
-	if err != nil || !isMountPoint(mi, dir) {
-		return "", false
+	if !s.extracted(dir) {
+		mi, err := s.mountinfo()
+		if err != nil || !isMountPoint(mi, dir) {
+			return "", false
+		}
 	}
 	fi, err := s.lstat(img)
 	if err != nil || !fi.Mode().IsRegular() {
 		return "", false
 	}
 	return img, true
+}
+
+// extracted reports whether dir is the folder the type 2 AppImage
+// runtime unpacks into for --appimage-extract-and-run (used on systems
+// without FUSE): $TMPDIR/appimage_extracted_<hex>, or /tmp when TMPDIR
+// is not set, and a real folder.
+func (s sys) extracted(dir string) bool {
+	tmp := s.getenv("TMPDIR")
+	if tmp == "" {
+		tmp = "/tmp"
+	}
+	if !filepath.IsAbs(tmp) || filepath.Dir(dir) != filepath.Clean(tmp) {
+		return false
+	}
+	hex, ok := strings.CutPrefix(filepath.Base(dir), "appimage_extracted_")
+	if !ok || hex == "" || len(hex) > 64 || strings.Trim(hex, "0123456789abcdef") != "" {
+		return false
+	}
+	fi, err := s.lstat(dir)
+	return err == nil && fi.IsDir()
 }
 
 // within reports whether p is inside dir (not dir itself).

@@ -21,7 +21,7 @@
 // installed path.
 //
 // Install never asks for administrator rights and never shows UI: the
-// program asks the user. Install, Uninstall and Relaunch refuse to run
+// program asks the user. Find, Install, Uninstall and Relaunch refuse to run
 // with administrator rights (ErrElevated): an elevated process would
 // follow links the user can plant in their own folders. Programs
 // installed by Flatpak, Snap or a system package are left alone

@@ -57,8 +57,10 @@ type App struct {
 type Options struct {
 	App App
 	// Dir is the install folder; empty means the platform default
-	// (Linux: ~/.local/share/<ID>). It must be absolute and must not be
-	// a folder's root, the home folder or one of its ancestors.
+	// (Linux: ~/.local/share/<ID>). It must be absolute, end in App.ID
+	// or App.Name ("/home/u/Apps/Pad"), and must not be a root, the home
+	// folder, a standard folder (Documents, ~/.config, ...) or a folder
+	// that holds one.
 	Dir string
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
@@ -165,8 +167,12 @@ func runningSource() (string, bool, error) {
 }
 
 // Find returns the installation of the program with this ID, or nil and
-// no error when there is none.
+// no error when there is none. Like Install it refuses to run with
+// administrator rights (ErrElevated): the record is the user's file.
 func Find(id string) (*Installation, error) {
+	if sys.elevated() {
+		return nil, ErrElevated
+	}
 	if err := checkID(id); err != nil {
 		return nil, err
 	}
@@ -194,8 +200,9 @@ func Find(id string) (*Installation, error) {
 // Install installs the program for the current user and returns what it
 // wrote. Installing again over an existing installation of the same ID
 // replaces it (an upgrade or a repair). Install never deletes a file it
-// did not write: a desktop file or command link of the same name that
-// the user made gives ErrExists.
+// did not write: a file or link in its way (a desktop file, icon,
+// command link or file in Dir) that its record does not list with that
+// content gives ErrExists.
 //
 // ctx is checked between files; when it ends, Install stops and the
 // record says what was written, so Uninstall removes it.
@@ -238,6 +245,11 @@ func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error {
 		return ErrNotInstalled
 	}
 	if err != nil {
+		return err
+	}
+	// Check the record before the program's own cleanup runs, so a
+	// record Uninstall will refuse does not cost the user their settings.
+	if _, err := r.roots(d); err != nil {
 		return err
 	}
 	if opt != nil && opt.OnUninstall != nil {

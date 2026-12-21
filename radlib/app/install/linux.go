@@ -60,7 +60,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	}
 	dir, custom := def, false
 	if opt.Dir != "" {
-		if err := checkCustomDir(d, opt.Dir); err != nil {
+		if err := checkCustomDir(d, opt.Dir, a.ID, a.Name); err != nil {
 			return nil, err
 		}
 		dir, custom = opt.Dir, opt.Dir != def
@@ -82,7 +82,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &writer{d: d, rec: rec, roots: rs}
+	w := &writer{d: d, rec: rec, roots: rs, approved: map[string]bool{}}
 	data := d.DataHome()
 	name := filepath.Base(src)
 	if isAppImage {
@@ -96,14 +96,24 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		link = filepath.Join(d.BinHome(), opt.Command)
 	}
 
-	// Refuse before writing anything (SR0 M3).
-	if err := checkDesktopFree(rec, desktop); err != nil {
+	// Refuse before writing anything (SR0 M3). Each write checks again.
+	if err := checkDesktopFree(w, desktop); err != nil {
 		return nil, err
 	}
 	if link != "" {
-		if fi, err := os.Lstat(link); err == nil {
-			if e, ours := rec.entry(link); !ours || e.Link == "" || fi.Mode()&fs.ModeSymlink == 0 {
-				return nil, fmt.Errorf("%w: %s", ErrExists, link)
+		if err := w.checkLink(link); err != nil {
+			return nil, err
+		}
+	}
+	if !samePath(src, target) {
+		if err := w.check(target, nil); err != nil {
+			return nil, err
+		}
+	}
+	if a.Icon != nil {
+		for _, n := range iconSizes {
+			if err := w.check(iconPath(data, n, a.ID), nil); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -180,8 +190,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			if err := png.Encode(&buf, img); err != nil {
 				return nil, fmt.Errorf("install: icon %d: %w", n, err)
 			}
-			p := filepath.Join(hicolor, fmt.Sprintf("%dx%d", n, n), "apps", a.ID+".png")
-			if err := w.writeFile(p, &buf, 0o644); err != nil {
+			if err := w.writeFile(iconPath(data, n, a.ID), &buf, 0o644); err != nil {
 				return nil, err
 			}
 			icon = a.ID
@@ -209,11 +218,14 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, err
 		}
 		app := assoc.App{ID: a.ID, Name: a.Name, Exec: []string{target}, Icon: icon}
-		if err := assoc.RegisterContext(ctx, app, a.Types); err != nil {
-			return nil, err
+		err := assoc.RegisterContext(ctx, app, a.Types)
+		// assoc adds MimeType to our desktop file in place, also when it
+		// fails later on: record the new content either way, so Uninstall
+		// still knows the file as ours.
+		if herr := w.rehash(desktop); err == nil {
+			err = herr
 		}
-		// assoc added MimeType to our desktop file in place.
-		if err := w.rehash(desktop); err != nil {
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -230,18 +242,21 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	return &Installation{ID: a.ID, Version: a.Version, Dir: dir, Target: target, Installed: rec.Installed}, nil
 }
 
+func iconPath(data string, n int, id string) string {
+	return filepath.Join(data, "icons", "hicolor", fmt.Sprintf("%dx%d", n, n), "apps", id+".png")
+}
+
 // checkDesktopFree refuses to replace a desktop file that neither this
-// install's record nor radlib wrote (SR0 M3).
-func checkDesktopFree(rec *record, desktop string) error {
-	fi, err := os.Lstat(desktop)
-	if errors.Is(err, fs.ErrNotExist) {
+// install's record nor radlib wrote (SR0 M3). One that radlib marked
+// (X-Radlib-Install from an install whose record is gone, X-Radlib-Assoc
+// from sys/assoc) may be replaced.
+func checkDesktopFree(w *writer, desktop string) error {
+	if w.check(desktop, nil) == nil {
 		return nil
 	}
+	fi, err := os.Lstat(desktop)
 	if err != nil {
 		return err
-	}
-	if _, ours := rec.entry(desktop); ours && fi.Mode().IsRegular() {
-		return nil
 	}
 	if !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
 		return fmt.Errorf("%w: %s", ErrExists, desktop)
@@ -253,6 +268,7 @@ func checkDesktopFree(rec *record, desktop string) error {
 	f, err := desktopentry.ParseBytes(b)
 	if err == nil {
 		if g := f.Group("Desktop Entry"); g != nil && (g.Bool("X-Radlib-Install") || g.Bool("X-Radlib-Assoc")) {
+			w.approved[desktop] = true
 			return nil
 		}
 	}
@@ -267,6 +283,9 @@ func placeProgram(w *writer, src, target string, move bool) error {
 		return fmt.Errorf("%s is in the way (a folder)", target)
 	}
 	if move {
+		if err := w.check(target, func() (string, error) { return hashFile(src) }); err != nil {
+			return err
+		}
 		if err := w.plan(target); err != nil {
 			return err
 		}
@@ -325,4 +344,3 @@ func relaunch(target string, args []string) error {
 	}
 	return cmd.Process.Release()
 }
-

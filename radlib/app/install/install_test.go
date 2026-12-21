@@ -63,6 +63,9 @@ func TestRefuseElevated(t *testing.T) {
 	if err := Uninstall(ctx, "org.example.Pad", nil); !errors.Is(err, ErrElevated) {
 		t.Errorf("Uninstall: %v", err)
 	}
+	if _, err := Find("org.example.Pad"); !errors.Is(err, ErrElevated) {
+		t.Errorf("Find: %v", err)
+	}
 	if err := Relaunch(&Installation{Target: "/bin/true"}); !errors.Is(err, ErrElevated) {
 		t.Errorf("Relaunch: %v", err)
 	}
@@ -94,4 +97,3 @@ func icon(n int) image.Image {
 	m.Set(0, 0, color.NRGBA{255, 0, 0, 255})
 	return m
 }
-

@@ -13,8 +13,9 @@ import (
 // bundle on macOS, or the executable itself, with symlinks resolved.
 //
 // $APPIMAGE counts only when it belongs to this process: the executable
-// lies inside $APPDIR, $APPDIR is a mount point and $APPIMAGE is a
-// regular file. A program started from an AppImage terminal or launcher
+// lies inside $APPDIR, $APPDIR is the AppImage's mount point (or the
+// folder --appimage-extract-and-run unpacked it into) and $APPIMAGE is
+// a regular file. A program started from an AppImage terminal or launcher
 // inherits that launcher's $APPIMAGE, which Target ignores (radgo #74).
 func Target() (string, error) {
 	if p, ok := appimage.Path(); ok {

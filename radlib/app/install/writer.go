@@ -1,6 +1,7 @@
 package install
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -20,6 +21,68 @@ type writer struct {
 	d     *dirs.Dirs
 	rec   *record
 	roots *roots
+	// approved are existing files Install may replace though the record
+	// does not list them (a desktop file radlib wrote, see checkDesktopFree).
+	approved map[string]bool
+}
+
+// check reports whether Install may write path (SR0 M3: never replace
+// what Install did not write). Yes when nothing is there, when the
+// record lists the file with its current content, or when the record
+// lists it (as planned, say: an install stopped between the write and
+// the hash) and newSum, the content about to be written, equals what
+// is there. A nil newSum (a check before anything is written) lets a
+// planned entry pass; the write checks it again.
+func (w *writer) check(path string, newSum func() (string, error)) error {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.IsDir() {
+		return fmt.Errorf("install: %s is in the way (a folder)", path)
+	}
+	if w.approved[path] && fi.Mode().IsRegular() {
+		return nil
+	}
+	e, listed := w.rec.entry(path)
+	if listed && fi.Mode().IsRegular() && e.Link == "" {
+		if e.SHA256 == "" && newSum == nil {
+			return nil
+		}
+		if cur, err := hashFile(path); err == nil {
+			if e.SHA256 != "" && cur == e.SHA256 {
+				return nil
+			}
+			if newSum != nil {
+				if want, err := newSum(); err == nil && want == cur {
+					return nil // the same bytes: nothing of the user's is lost
+				}
+			}
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrExists, path)
+}
+
+// checkLink reports whether Install may replace the link at path: yes
+// when nothing is there, or the record lists a link there with the
+// target it has now.
+func (w *writer) checkLink(path string) error {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if e, ok := w.rec.entry(path); ok && e.Link != "" && fi.Mode()&fs.ModeSymlink != 0 {
+		if t, err := os.Readlink(path); err == nil && t == e.Link {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrExists, path)
 }
 
 func (w *writer) save() error { return w.rec.save(w.d) }
@@ -103,15 +166,13 @@ func (w *writer) plan(path string) error {
 
 // writeFile writes path from src through a temporary file in the same
 // folder and a rename, which replaces a link at path instead of
-// following it, then records the content's hash.
+// following it, then records the content's hash. Something at path
+// that Install did not write gives ErrExists (see check).
 func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 	if err := w.mkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
-	if fi, err := os.Lstat(path); err == nil && fi.IsDir() {
-		return fmt.Errorf("install: %s is in the way (a folder)", path)
-	}
-	if err := w.plan(path); err != nil {
+	if err := w.check(path, nil); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".radlib-install-*")
@@ -129,6 +190,13 @@ func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if err == nil {
+		err = w.check(path, func() (string, error) { return sum, nil })
+	}
+	if err == nil {
+		err = w.plan(path)
+	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), path)
 	}
@@ -136,7 +204,7 @@ func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	w.rec.setEntry(entry{Path: path, SHA256: hex.EncodeToString(h.Sum(nil))})
+	w.rec.setEntry(entry{Path: path, SHA256: sum})
 	return w.save()
 }
 
@@ -162,19 +230,25 @@ func (w *writer) symlink(target, path string) error {
 	if err := w.mkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
-	if fi, err := os.Lstat(path); err == nil {
-		e, ours := w.rec.entry(path)
-		if !ours || e.Link == "" || fi.Mode()&fs.ModeSymlink == 0 {
-			return fmt.Errorf("%w: %s", ErrExists, path)
-		}
+	if err := w.checkLink(path); err != nil {
+		return err
 	}
 	if err := w.plan(path); err != nil {
 		return err
 	}
-	tmp := filepath.Join(filepath.Dir(path), ".radlib-install-link-"+filepath.Base(path))
-	os.Remove(tmp)
-	if err := os.Symlink(target, tmp); err != nil {
-		return err
+	// A new random name each try: never remove a file that is there.
+	var tmp string
+	for i := 0; ; i++ {
+		var b [8]byte
+		rand.Read(b[:])
+		tmp = filepath.Join(filepath.Dir(path), ".radlib-install-link-"+hex.EncodeToString(b[:]))
+		err := os.Symlink(target, tmp)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) || i == 9 {
+			return err
+		}
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		os.Remove(tmp)

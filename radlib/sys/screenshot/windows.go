@@ -247,10 +247,15 @@ func responds(ctx context.Context, hwnd win32.HWND) bool {
 	if d, ok := ctx.Deadline(); ok {
 		ms = uintptr(min(max(time.Until(d).Milliseconds(), 1), 1000))
 	}
-	const wmNull, smtoBlock, smtoAbortIfHung = 0, 1, 2
+	// SMTO_NORMAL waits as PrintWindow does, handling messages sent to
+	// this thread meanwhile. Only a timeout or a hung thread counts: a
+	// refusal (UIPI, for an elevated program's window) is no answer
+	// either way, and PrintWindow is still tried.
+	const wmNull, smtoNormal, smtoAbortIfHung = 0, 0, 2
+	const errorTimeout = syscall.Errno(1460) // ERROR_TIMEOUT
 	var res uintptr
-	r, _, _ := procSendMessageTimeoutW.Call(uintptr(hwnd), wmNull, 0, 0, smtoBlock|smtoAbortIfHung, ms, uintptr(unsafe.Pointer(&res)))
-	return r != 0
+	r, _, err := procSendMessageTimeoutW.Call(uintptr(hwnd), wmNull, 0, 0, smtoNormal|smtoAbortIfHung, ms, uintptr(unsafe.Pointer(&res)))
+	return r != 0 || err != errorTimeout
 }
 
 // monitorDPI returns a monitor's effective DPI, or 0.

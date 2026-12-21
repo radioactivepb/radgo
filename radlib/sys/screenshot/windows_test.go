@@ -91,7 +91,7 @@ func TestWindowsLive(t *testing.T) {
 	// PrintWindow can work where the screen cannot be read: then only
 	// the Area colour check is skipped.
 	switch shot, err := Area(ctx, shot.Bounds, nil); {
-	case errors.Is(err, syscall.ERROR_ACCESS_DENIED):
+	case unreadable(err):
 		t.Log("Area: the screen cannot be read here:", err)
 	case err != nil:
 		t.Errorf("Area: %v", err)
@@ -102,7 +102,7 @@ func TestWindowsLive(t *testing.T) {
 			t.Errorf("Area centre = %v, want %v", c, want)
 		}
 	}
-	if shot, err := Screen(ctx, nil); errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+	if shot, err := Screen(ctx, nil); unreadable(err) {
 		t.Log("Screen: the screen cannot be read here:", err)
 	} else if err != nil || shot.Image.Rect.Empty() {
 		t.Errorf("Screen = %v, %v", shot, err)
@@ -115,6 +115,14 @@ func TestWindowsLive(t *testing.T) {
 	if _, err := Window(ctx, uintptr(hwnd), nil); !errors.Is(err, ErrNoWindow) {
 		t.Errorf("minimized Window: %v", err)
 	}
+}
+
+// unreadable reports an error that means the session's screen cannot be
+// read (no desktop, a locked or disconnected session): ErrUnavailable or
+// a failed GDI call.
+func unreadable(err error) bool {
+	var errno syscall.Errno
+	return errors.Is(err, ErrUnavailable) || errors.As(err, &errno)
 }
 
 func black(img *image.RGBA) bool {

@@ -66,8 +66,8 @@ type Options struct {
 	// Files are extra files copied into Dir beside the program (an
 	// embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
 	Files fs.FS
-	// KeepSource leaves the AppImage where it was (Linux). False moves it,
-	// as people expect from an installer.
+	// KeepSource leaves the AppImage (Linux) or the .app bundle (macOS)
+	// where it was. False moves it, as people expect from an installer.
 	KeepSource bool
 	// DesktopShortcut also puts a shortcut on the Desktop (Windows).
 	DesktopShortcut bool

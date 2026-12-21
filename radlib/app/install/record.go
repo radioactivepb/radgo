@@ -140,7 +140,7 @@ func (r *record) check(id string) error {
 	if !abs(r.Dir) {
 		return fmt.Errorf("dir %q is not a clean absolute path", r.Dir)
 	}
-	if r.Target != "" && !within(r.Target, r.Dir) {
+	if r.Target != "" && r.Target != r.Dir && !within(r.Target, r.Dir) {
 		return fmt.Errorf("target %q is not inside %q", r.Target, r.Dir)
 	}
 	for _, p := range r.Dirs {
@@ -276,6 +276,9 @@ type folders struct {
 	// itself: the desktop file and icons on Linux, the shortcuts on
 	// Windows.
 	owned []string
+	// alt are other default install folders (macOS: ~/Applications/<Name>.app
+	// when /Applications is not writable).
+	alt []string
 }
 
 // roots checks the record's Dir against the rules of SR0 I9 and returns
@@ -290,7 +293,7 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 		if err := checkCustomDir(d, r.Dir); err != nil {
 			return nil, err
 		}
-	} else if r.Dir != def {
+	} else if r.Dir != def && !slices.Contains(pf.alt, r.Dir) {
 		return nil, fmt.Errorf("install: recorded folder %q is not the default %q", r.Dir, def)
 	}
 	for _, o := range others {

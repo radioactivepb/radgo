@@ -16,9 +16,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"strings"
 	"time"
 	"unsafe"
 
@@ -442,26 +439,6 @@ func (b *smtcBackend) uriRef(u string) uintptr {
 		return 0
 	}
 	return ref
-}
-
-// readArtFile reads a cover file of at most DefaultMaxArtBytes, or
-// returns nil.
-func readArtFile(path string) []byte {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, DefaultMaxArtBytes+1))
-	if err != nil {
-		return nil
-	}
-	return usableArt(data)
-}
-
-// artIsFile reports whether u is a file:// URL.
-func artIsFile(u string) bool {
-	return len(u) >= 7 && strings.EqualFold(u[:7], "file://")
 }
 
 // showTimeline shows the length and position: a seek bar when the

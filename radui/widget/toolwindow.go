@@ -363,7 +363,11 @@ func (c *Root) syncToolHeld() bool {
 	case !b && t.held:
 		t.held = false
 		for r, f := range t.focus {
-			if r.focus == nil && canFocus(f, r) {
+			if r != c && r.tool != nil && r.tool.held {
+				r.tool.focus[r] = f // waits on: back when its own wait ends
+				continue
+			}
+			if r.focus == nil && canFocus(f, r) && r.inScope(f) {
 				r.SetFocus(f)
 			}
 		}
@@ -388,12 +392,20 @@ func (c *Root) letGoAll(focus map[*Root]Widget) {
 // (or in one of its own dialog windows), so nothing goes on behind the
 // modal dialog: fingers down and a pinch are cancelled, a glide or long
 // press stops, a drag inside the window ends with nothing dropped, a
-// held press gets PointerCancel, menus close, and the focus leaves (a
+// held press gets PointerCancel, a pointer lock ends, menus close, and
+// the focus leaves (a
 // key held on a button does not click it; a composition is committed).
 // It returns the widget that had the focus.
 func (c *Root) letGo() (focus Widget) {
 	for _, p := range slices.Clone(c.touch.pts) {
-		c.touchEvent(window.TouchEvent{Kind: window.TouchCancel, ID: p.id, Window: p.win}, p.pos)
+		e := window.TouchEvent{Kind: window.TouchCancel, ID: p.id, Window: p.win, X: p.pos.X, Y: p.pos.Y}
+		c.touchEvent(e, p.pos)
+		if c.OnEvent != nil {
+			c.OnEvent(e) // the app's own touch tracking ends it too
+		}
+	}
+	if w, ok := c.host.(*window.Window); ok && w.PointerLocked() {
+		w.UnlockPointer()
 	}
 	c.touch.afterUp = 0
 	if c.touch.pinchW != nil {

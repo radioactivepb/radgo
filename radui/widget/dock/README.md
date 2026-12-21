@@ -28,9 +28,15 @@ if err := d.SetLayout(settings.Dock); err != nil {
 }
 ```
 
+### Floating panels
+
+A panel floats in a tool window of its own (widget.Root.OpenToolWindow) when the user drags its tab out of every window, or picks Float in the group's menu; Dock.Float does it from code. The window stays above the dock's window, is left out of the task bar, and hides and closes with it. Dragging a tab onto a floating window adds it there as a tab; dragging it back onto the dock, or Dock in the menu, docks it again. The window's close button closes its panels (each OnClose may refuse; a NoClose panel is docked). Layout keeps each floating window's size, and on X11, Windows and macOS its place and monitor.
+
+Floating needs a window.Window host: elsewhere Float reports false and a Layout's floating panels are docked. Dragging a tab out floats it only where the platform tells a drop from a cancel (see widget.Drag.DroppedOutside); Wayland compositors that do not report a drop on nothing leave the menu as the way to float. Options.NoFloat and Panel.NoFloat keep panels docked.
+
 ### Status
 
-Experimental: new in 0.3 (radgo \#42); the API may change before it is marked stable. Floating panels come in a later part: until then every panel stays docked.
+Experimental: new in 0.3 (radgo \#42); the API may change before it is marked stable.
 
 ## Index
 
@@ -44,11 +50,14 @@ Experimental: new in 0.3 (radgo \#42); the API may change before it is marked st
   - [func (d \*Dock) DragLeave(\*widget.Drag)](<#Dock.DragLeave>)
   - [func (d \*Dock) DragOver(dr \*widget.Drag, pos gfx.Point) window.DragAction](<#Dock.DragOver>)
   - [func (d \*Dock) Event(e widget.Event) bool](<#Dock.Event>)
+  - [func (d \*Dock) Float(id string) bool](<#Dock.Float>)
+  - [func (d \*Dock) Floating(id string) bool](<#Dock.Floating>)
   - [func (d \*Dock) Layout() Layout](<#Dock.Layout>)
   - [func (d \*Dock) Measure(c widget.Constraints) widget.Size](<#Dock.Measure>)
   - [func (d \*Dock) Move(id, next string, side Side) bool](<#Dock.Move>)
   - [func (d \*Dock) Paint(\*widget.Painter)](<#Dock.Paint>)
   - [func (d \*Dock) Panel(id string) \*Panel](<#Dock.Panel>)
+  - [func (d \*Dock) Redock(id string) bool](<#Dock.Redock>)
   - [func (d \*Dock) ResetLayout()](<#Dock.ResetLayout>)
   - [func (d \*Dock) SetLayout(l Layout) error](<#Dock.SetLayout>)
   - [func (d \*Dock) SetTitle(id, title string)](<#Dock.SetTitle>)
@@ -189,6 +198,24 @@ func (d *Dock) Event(e widget.Event) bool
 
 Event handles F6, Shift\+F6 and the group menu keys (widget.Widget).
 
+<a name="Dock.Float"></a>
+### func (\*Dock) Float
+
+```go
+func (d *Dock) Float(id string) bool
+```
+
+Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, and when the window cannot open: the dock's host is not a window.Window, or its window is hidden. A panel that already floats alone stays as it is (true).
+
+<a name="Dock.Floating"></a>
+### func (\*Dock) Floating
+
+```go
+func (d *Dock) Floating(id string) bool
+```
+
+Floating reports whether panel id is in a floating window.
+
 <a name="Dock.Layout"></a>
 ### func (\*Dock) Layout
 
@@ -233,6 +260,15 @@ func (d *Dock) Panel(id string) *Panel
 ```
 
 Panel returns the panel with ID id, or nil.
+
+<a name="Dock.Redock"></a>
+### func (\*Dock) Redock
+
+```go
+func (d *Dock) Redock(id string) bool
+```
+
+Redock docks floating panel id where it was before it floated, or at the dock's End, and reports whether it was floating.
 
 <a name="Dock.ResetLayout"></a>
 ### func (\*Dock) ResetLayout

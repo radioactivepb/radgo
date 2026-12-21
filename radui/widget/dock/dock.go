@@ -3,6 +3,7 @@ package dock
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -65,13 +66,27 @@ type Dock struct {
 	splits map[*node]*widget.Panes
 	ind    *indicator
 	focus  int // the group F6 moved to last
+
+	floats  map[*floatWin]*floatView // the floating windows as shown
+	pending bool                     // a float waits for its window to open
+	retry   time.Duration            // the wait before openFloats runs again
+	// retryCancel drops the waiting run of openFloats (nil: none),
+	// which is on retryRoot, on the next frame when retryNow; runs
+	// check retryGen.
+	retryCancel func()
+	retryRoot   *widget.Root
+	retryNow    bool
+	retryGen    int
+	trying      *floatWin                     // the float floatPanels opens
+	lastWin     map[string]widget.SavedWindow // a panel's last own floating window
 }
 
 // New returns a Dock of panels laid out as def; panels def does not
 // name start closed. It panics on programmer errors: a nil panel, an
 // empty, too long or repeated ID, or a def that SetLayout would refuse.
 func New(panels []*Panel, def Layout, opt *Options) *Dock {
-	d := &Dock{panels: map[string]*Panel{}, def: cloneLayout(def)}
+	d := &Dock{panels: map[string]*Panel{}, def: cloneLayout(def),
+		floats: map[*floatWin]*floatView{}, lastWin: map[string]widget.SavedWindow{}}
 	if opt != nil {
 		d.opt = *opt
 	}
@@ -91,7 +106,7 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 		ids = append(ids, p.ID)
 	}
 	d.m = newModel(ids, d.opt.Center != nil)
-	d.m.noFloat = true // floating windows: float.go
+	d.m.noFloat = d.opt.NoFloat
 	if err := d.m.apply(&def, d.lim); err != nil {
 		panic(fmt.Sprintf("dock: default layout: %v", err))
 	}
@@ -213,6 +228,9 @@ func (d *Dock) SetTitle(id, title string) {
 			g.tabs.SetTitle(i, title)
 		}
 	}
+	for _, fv := range d.floats {
+		fv.setTitle(d)
+	}
 }
 
 // changed tells the app the user changed the layout.
@@ -238,9 +256,12 @@ func (d *Dock) userMove(fn func() bool, msg string) bool {
 	return true
 }
 
-// syncSizes reads the sizes the user gave the splits' areas into the
-// model, before it changes.
+// syncSizes reads the sizes the user gave the splits' areas, and the
+// floating windows' placements, into the model, before it changes.
 func (d *Dock) syncSizes() {
+	for _, fv := range d.floats {
+		fv.record()
+	}
 	for n, p := range d.splits {
 		if len(n.kids) != p.Len() {
 			continue
@@ -271,7 +292,7 @@ func (d *Dock) rebuild() {
 			return
 		}
 		if headerOf != "" {
-			if g := d.groups[d.m.group(headerOf)]; g != nil {
+			if g := d.groups[d.m.group(headerOf)]; g != nil && g.Root() == r {
 				r.SetFocus(g.tabs)
 				return
 			}
@@ -280,6 +301,7 @@ func (d *Dock) rebuild() {
 			r.SetFocus(focus)
 		}
 	}()
+	d.dockNoFloat()
 	d.groups = map[*node]*groupView{}
 	d.splits = map[*node]*widget.Panes{}
 	d.tree = d.build(d.m.root)
@@ -289,6 +311,7 @@ func (d *Dock) rebuild() {
 	}
 	d.SetChildren(kids...)
 	d.Relayout()
+	d.syncFloats()
 }
 
 // paneMin is the smallest a docked area can be made, in logical pixels.
@@ -334,6 +357,16 @@ func (d *Dock) Arrange() {
 	b := d.Bounds()
 	for _, k := range d.Children() {
 		k.WidgetBase().SetRect(gfx.Rect{W: b.W, H: b.H})
+	}
+	// A float waiting for the window opens at once when the window is
+	// shown; while it is hidden a run waits with the backoff of
+	// openFloats (one waiting on this Root already stands).
+	if r := d.Root(); d.pending && r != nil {
+		if w := r.Window(); w == nil || w.Visible() {
+			d.retryFloats(0)
+		} else {
+			d.retryFloats(max(d.retry, retryMin))
+		}
 	}
 }
 

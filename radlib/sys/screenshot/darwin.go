@@ -360,6 +360,10 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 		img, err = cgCapture(null, kCGWindowListOptionIncludingWindow, wid, kCGWindowImageBoundsIgnoreFraming, o)
 	}
 	if errors.Is(err, errNoImage) {
+		// The window may have closed meanwhile.
+		if _, onScreen, _, ok := windowInfo(wid); !ok || !onScreen {
+			return nil, ErrNoWindow
+		}
 		if !hasPermission() {
 			return nil, ErrPermission
 		}
@@ -407,8 +411,9 @@ func screencapture(ctx context.Context, o *Options, args ...string) (*image.RGBA
 		return nil, err
 	}
 	if _, err := os.Stat(out); err != nil {
+		var exit *exec.ExitError
 		switch {
-		case args[0] == "-i": // Esc, whatever the exit status
+		case args[0] == "-i" && (runErr == nil || errors.As(runErr, &exit)): // Esc, whatever the exit status
 			return nil, ErrCancelled
 		case runErr != nil:
 			return nil, fmt.Errorf("screenshot: screencapture: %w", runErr)

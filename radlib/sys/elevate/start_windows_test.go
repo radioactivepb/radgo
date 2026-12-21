@@ -1,0 +1,476 @@
+//go:build windows && go1.25
+
+package elevate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+)
+
+// TestMain lets the test binary stand in for the elevated helper: the
+// fake runas hook starts it with ELEVATE_FAKE_HELPER set. No test ever
+// shows a UAC prompt.
+func TestMain(m *testing.M) {
+	switch os.Getenv("ELEVATE_FAKE_HELPER") {
+	case "":
+		os.Exit(m.Run())
+	case "serve":
+		// The real Serve with only the elevation check stubbed: split,
+		// prepare (environment reset) and channel (SQOS pipe open) run
+		// for real.
+		sys.elevated = func() bool { return true }
+		cmds := testCommands()
+		cmds["state"] = func(ctx context.Context, r *Request) (any, error) {
+			wd, _ := os.Getwd()
+			return map[string]any{"env": os.Environ(), "wd": wd, "sid": r.Caller().SID, "args": os.Args[1:]}, nil
+		}
+		err := Serve(context.Background(), &Server{Commands: cmds, CheckArgs: func([]string) error { return nil }})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case "sleep":
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "exit":
+		os.Exit(7)
+	}
+	os.Exit(2)
+}
+
+func systemPath(t *testing.T, rel string) string {
+	win, err := win32.GetSystemWindowsDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return win + `\` + rel
+}
+
+// whoamiPath is whoami.exe as this process sees it: a 32-bit process on
+// 64-bit Windows has System32 redirected to SysWOW64, so the final path
+// of System32\whoami.exe is the SysWOW64 one (and the rule refuses the
+// System32 name there).
+func whoamiPath(t *testing.T) string {
+	if runtime.GOARCH == "386" {
+		if p := systemPath(t, `SysWOW64\whoami.exe`); fileExists(p) {
+			return p
+		}
+	}
+	return systemPath(t, `System32\whoami.exe`)
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// TestCheckRealWindows runs the B1 rule on held handles of real files:
+// whoami.exe passes; the test binary and a copy in the temp folder
+// (the user's own folders) fail.
+func TestCheckRealWindows(t *testing.T) {
+	who := whoamiPath(t)
+	hp, err := holdPath(who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkWindows(hp, who); err != nil {
+		t.Errorf("%s: %v", who, err)
+	}
+	hp.close()
+
+	exe, _ := os.Executable()
+	tmp := filepath.Join(t.TempDir(), "helper.exe")
+	copyFile(t, exe, tmp)
+	for _, p := range []string{exe, tmp} {
+		hp, err := holdPath(p)
+		if err == nil {
+			err = checkWindows(hp, p)
+			hp.close()
+		}
+		if !errors.Is(err, ErrInsecurePath) {
+			t.Errorf("%s: %v, want ErrInsecurePath", p, err)
+		} else {
+			t.Logf("%s: %v", p, err)
+		}
+	}
+}
+
+func copyFile(t *testing.T, from, to string) {
+	b, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestHeldPathBlocksChanges: while the handles are held, the program
+// cannot be written, deleted or renamed, nor its folder renamed (SR0
+// I2); after close it can.
+func TestHeldPathBlocksChanges(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "pad.exe")
+	if err := os.WriteFile(p, []byte("MZ"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hp, err := holdPath(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(p, p+".old"); err == nil {
+		t.Error("program renamed while held")
+	}
+	if err := os.Remove(p); err == nil {
+		t.Error("program deleted while held")
+	}
+	if f, err := os.OpenFile(p, os.O_WRONLY, 0); err == nil {
+		f.Close()
+		t.Error("program opened for writing while held")
+	}
+	if err := os.Rename(dir, dir+"2"); err == nil {
+		t.Error("folder renamed while held")
+	}
+	hp.close()
+	if err := os.Rename(dir, dir+"2"); err != nil {
+		t.Errorf("folder rename after close: %v", err)
+	}
+}
+
+func TestHelperParamsRoundTrip(t *testing.T) {
+	name, err := newPipeName()
+	if err != nil || !validPipeName(name) {
+		t.Fatalf("newPipeName = %q, %v", name, err)
+	}
+	other, _ := newPipeName()
+	if other == name {
+		t.Error("two pipe names are the same")
+	}
+	args := []string{"--x", `a"b`, `a\b`, `a\\"b`, `trail\`, `trail\\`, `"`, `\"`, "%PATH%", "^&|<>"}
+	for _, a := range args {
+		if !plainArg(a) {
+			t.Fatalf("%q is not a valid argument", a)
+		}
+	}
+	line := `C:\x\pad.exe ` + helperParams(name, args)
+	got, err := commandLineToArgv(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append([]string{`C:\x\pad.exe`, HelperArg, name}, args...)
+	if !slices.Equal(got, want) {
+		t.Errorf("CommandLineToArgvW:\n got %q\nwant %q", got, want)
+	}
+}
+
+func commandLineToArgv(line string) ([]string, error) {
+	p, err := syscall.UTF16PtrFromString(line)
+	if err != nil {
+		return nil, err
+	}
+	var n int32
+	argv, err := syscall.CommandLineToArgv(p, &n)
+	if err != nil {
+		return nil, err
+	}
+	defer syscall.LocalFree(syscall.Handle(uintptr(unsafe.Pointer(argv))))
+	out := make([]string, n)
+	for i := range out {
+		out[i] = syscall.UTF16ToString((*argv[i])[:])
+	}
+	return out, nil
+}
+
+func TestSplitArgsWindows(t *testing.T) {
+	name, _ := newPipeName()
+	if n, extra, err := splitArgs([]string{"pad", HelperArg, name, "--x"}); err != nil || n != name || !slices.Equal(extra, []string{"--x"}) {
+		t.Errorf("splitArgs = %q %q %v", n, extra, err)
+	}
+	for _, a := range [][]string{
+		{"pad", HelperArg},
+		{"pad", HelperArg, `\\host\pipe\radlib-elevate-0123456789abcdef0123456789abcdef`},
+		{"pad", HelperArg, `C:\Windows\win.ini`},
+		{"pad", HelperArg, "--x", name},
+	} {
+		if _, _, err := splitArgs(a); err == nil {
+			t.Errorf("splitArgs(%q) accepted", a)
+		}
+	}
+	// A valid name with no pipe behind it: refused at open, nothing else.
+	if _, _, err := openPipe(pipePrefix + "00000000000000000000000000000000"); err == nil {
+		t.Error("openPipe of a missing pipe succeeded")
+	}
+}
+
+// TestPipe connects the helper's openPipe to the caller's createPipe in
+// one process: the frames go through, the pids match, the pipe refuses
+// a second client, and the server can only identify the client, not
+// act as it (SR0 I3).
+func TestPipe(t *testing.T) {
+	name, _ := newPipeName()
+	srv, err := createPipe(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createPipe(name); err == nil {
+		t.Error("a second instance of the pipe was created")
+	}
+	cf, cproc, err := openPipe(name)
+	if err != nil {
+		syscall.CloseHandle(srv)
+		t.Fatal(err)
+	}
+	defer syscall.CloseHandle(cproc)
+	defer cf.Close()
+	if pid, err := win32.GetNamedPipeClientProcessId(win32.Handle(srv)); err != nil || int(pid) != os.Getpid() {
+		t.Errorf("client pid %d %v, want %d", pid, err, os.Getpid())
+	}
+	if pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(srv)); err != nil || int(pid) != os.Getpid() {
+		t.Errorf("server pid %d %v", pid, err)
+	}
+	if _, _, err := openPipe(name); err == nil {
+		t.Error("a second client connected")
+	}
+	sf := os.NewFile(uintptr(srv), name)
+	defer sf.Close()
+	// The server may impersonate only after reading from the client.
+	if _, err := cf.Write([]byte{0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(sf, make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if lvl, err := impersonationLevel(srv); err != nil {
+		t.Errorf("impersonation: %v", err)
+	} else if lvl != 1 { // SecurityIdentification
+		t.Errorf("impersonation level %d, want 1 (identification)", lvl)
+	}
+
+	s := &Server{Commands: testCommands()}
+	done := make(chan error, 1)
+	go func() { done <- s.serve(context.Background(), cf, cf, Caller{UID: -1}, func(int) {}) }()
+	h, err := handshake(sf, sf, DefaultMaxMessage, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out string
+	if err := h.Call(context.Background(), "echo", map[string]string{"S": "hi"}, &out, nil); err != nil || out != "hi" {
+		t.Errorf("echo = %q %v", out, err)
+	}
+	h.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("serve did not end after Close")
+	}
+}
+
+var (
+	advapi32T                  = win32.NewDLL("advapi32.dll")
+	procImpersonateNamedPipe   = advapi32T.Proc("ImpersonateNamedPipeClient")
+	procRevertToSelf           = advapi32T.Proc("RevertToSelf")
+	procOpenThreadToken        = advapi32T.Proc("OpenThreadToken")
+	kernel32T                  = win32.NewDLL("kernel32.dll")
+	procGetCurrentThread       = kernel32T.Proc("GetCurrentThread")
+	tokenImpersonationLevelCls = 9
+)
+
+// impersonationLevel impersonates the client of pipe srv on a locked
+// thread and reads the level of the token it got.
+func impersonationLevel(srv syscall.Handle) (uint32, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	// Impersonation needs a byte from the client first on some systems:
+	// none is needed for a connected pipe on Windows 10 and later.
+	if r, _, e := procImpersonateNamedPipe.Call(uintptr(srv)); r == 0 {
+		return 0, fmt.Errorf("ImpersonateNamedPipeClient: %w", e)
+	}
+	defer procRevertToSelf.Call()
+	th, _, _ := procGetCurrentThread.Call()
+	var tok syscall.Token
+	if r, _, e := procOpenThreadToken.Call(th, syscall.TOKEN_QUERY, 1, uintptr(unsafe.Pointer(&tok))); r == 0 {
+		return 0, fmt.Errorf("OpenThreadToken: %w", e)
+	}
+	defer tok.Close()
+	var lvl, n uint32
+	if err := syscall.GetTokenInformation(tok, uint32(tokenImpersonationLevelCls), (*byte)(unsafe.Pointer(&lvl)), 4, &n); err != nil {
+		return 0, err
+	}
+	return lvl, nil
+}
+
+// fakeRunas starts the test binary as the "elevated" helper with the
+// params Start built, without a prompt, and returns a process handle as
+// ShellExecuteEx would.
+func fakeRunas(t *testing.T, mode string, seen *string) func(path, params string, owner uintptr) <-chan runasResult {
+	return func(path, params string, owner uintptr) <-chan runasResult {
+		res := make(chan runasResult, 1)
+		if seen != nil {
+			*seen = params
+		}
+		exe, _ := os.Executable()
+		args, err := commandLineToArgv("x " + params)
+		if err != nil {
+			res <- runasResult{err: err}
+			return res
+		}
+		cmd := exec.Command(exe, args[1:]...)
+		cmd.Env = append(os.Environ(), "ELEVATE_FAKE_HELPER="+mode, "GODEBUG=")
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			res <- runasResult{err: err}
+			return res
+		}
+		h, err := syscall.OpenProcess(syscall.PROCESS_QUERY_INFORMATION|syscall.SYNCHRONIZE|syscall.PROCESS_TERMINATE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
+		go cmd.Wait()
+		res <- runasResult{proc: h, err: err}
+		return res
+	}
+}
+
+func withStartHooks(t *testing.T) {
+	old := startHooks
+	t.Cleanup(func() { startHooks = old })
+	startHooks.image = func(syscall.Handle) (string, error) { return whoamiPath(t), nil }
+}
+
+// TestStartServe runs Start against the real B1 check on whoami.exe
+// (held open), a real pipe and the real Serve in a child process; only
+// the prompt (runas) and the image path are stand-ins.
+func TestStartServe(t *testing.T) {
+	withStartHooks(t)
+	var params string
+	startHooks.runas = fakeRunas(t, "serve", &params)
+	ctx := context.Background()
+	h, err := Start(ctx, &Options{Path: whoamiPath(t), Args: []string{"--mode=x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		Env  []string
+		Wd   string
+		SID  string
+		Args []string
+	}
+	if err := h.Call(ctx, "state", nil, &st, nil); err != nil {
+		t.Fatal(err)
+	}
+	win, _ := win32.GetSystemWindowsDirectory()
+	want := []string{"PATH=" + win + `\System32;` + win, "SystemRoot=" + win, "TEMP=" + win + `\Temp`, "TMP=" + win + `\Temp`, "windir=" + win}
+	var got []string
+	for _, e := range st.Env {
+		if !strings.HasPrefix(e, "=") { // per-drive folders (=C:=C:\...) are not variables
+			got = append(got, e)
+		}
+	}
+	slices.SortFunc(got, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	slices.SortFunc(want, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	if !slices.Equal(got, want) {
+		t.Errorf("helper env = %q, want %q", got, want)
+	}
+	if !strings.EqualFold(st.Wd, win+`\System32`) {
+		t.Errorf("helper folder = %q", st.Wd)
+	}
+	me, _ := currentUser()
+	if st.SID != me {
+		t.Errorf("Caller.SID = %q, want %q", st.SID, me)
+	}
+	if len(st.Args) != 3 || st.Args[0] != HelperArg || !validPipeName(st.Args[1]) || st.Args[2] != "--mode=x" {
+		t.Errorf("helper args = %q (params %q)", st.Args, params)
+	}
+	if err := h.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+func TestStartRefusalsWindows(t *testing.T) {
+	ctx := context.Background()
+	who := whoamiPath(t)
+	never := func(path, params string, owner uintptr) <-chan runasResult {
+		t.Error("runas reached")
+		c := make(chan runasResult, 1)
+		c <- runasResult{err: errors.New("no")}
+		return c
+	}
+
+	withStartHooks(t)
+	startHooks.runas = never
+	// The test binary lives in a folder the user can write.
+	if _, err := Start(ctx, nil); !errors.Is(err, ErrInsecurePath) {
+		t.Errorf("test binary as helper: %v", err)
+	}
+	if _, err := Start(ctx, &Options{Path: `\\localhost\C$\Windows\System32\whoami.exe`}); err == nil {
+		t.Error("UNC path accepted")
+	}
+
+	startHooks.runas = func(path, params string, owner uintptr) <-chan runasResult {
+		c := make(chan runasResult, 1)
+		c <- runasResult{err: syscall.Errno(win32.ERROR_CANCELLED)}
+		return c
+	}
+	if _, err := Start(ctx, &Options{Path: who}); !errors.Is(err, ErrCanceled) {
+		t.Errorf("canceled: %v", err)
+	}
+
+	// The started process runs another program (a hijacked runas verb).
+	startHooks.runas = fakeRunas(t, "sleep", nil)
+	startHooks.image = func(syscall.Handle) (string, error) { return `C:\evil.exe`, nil }
+	if _, err := Start(ctx, &Options{Path: who}); !errors.Is(err, errProtocol) {
+		t.Errorf("other image: %v", err)
+	}
+
+	// The process exits without connecting.
+	withStartHooks(t)
+	startHooks.runas = fakeRunas(t, "exit", nil)
+	if _, err := Start(ctx, &Options{Path: who}); err == nil || !strings.Contains(err.Error(), "status 7") {
+		t.Errorf("early exit: %v", err)
+	}
+
+	// Another process connects to the pipe first: the client pid is not
+	// the started one.
+	startHooks.runas = func(path, params string, owner uintptr) <-chan runasResult {
+		args, _ := commandLineToArgv("x " + params)
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			if f, p, err := openPipe(args[2]); err == nil {
+				defer f.Close()
+				defer syscall.CloseHandle(p)
+				io.Copy(io.Discard, f)
+			}
+		}()
+		return fakeRunas(t, "sleep", nil)(path, params, owner)
+	}
+	if _, err := Start(ctx, &Options{Path: who}); !errors.Is(err, errProtocol) {
+		t.Errorf("wrong client: %v", err)
+	}
+
+	// ctx ends while the prompt is up.
+	withStartHooks(t)
+	cctx, cancel := context.WithCancel(ctx)
+	startHooks.runas = func(path, params string, owner uintptr) <-chan runasResult {
+		cancel()
+		return make(chan runasResult)
+	}
+	if _, err := Start(cctx, &Options{Path: who}); !errors.Is(err, context.Canceled) {
+		t.Errorf("ctx during prompt: %v", err)
+	}
+}

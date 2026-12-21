@@ -26,9 +26,13 @@ func prepare() (Caller, error) {
 	return c, nil
 }
 
+// splitArgs: on Linux the channel is stdin and stdout, so every
+// argument after HelperArg is the app's.
+func splitArgs(args []string) (string, []string, error) { return "", args[2:], nil }
+
 // channel keeps stdin and a copy of stdout for the channel, then points
 // fd 1 at stderr.
-func channel() (io.Reader, io.Writer, error) {
+func channel(string, *Caller) (io.Reader, io.Writer, error) {
 	fd, err := syscall.Dup(1)
 	if err != nil {
 		return nil, nil, err

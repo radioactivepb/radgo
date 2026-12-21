@@ -358,7 +358,11 @@ func (d *Dock) Arrange() {
 	for _, k := range d.Children() {
 		k.WidgetBase().SetRect(gfx.Rect{W: b.W, H: b.H})
 	}
-	d.retryFloats(0)
+	// A float waiting for the window opens at once when the window is
+	// shown; while it is hidden the backoff of openFloats stands.
+	if r := d.Root(); d.pending && r != nil && (r.Window() == nil || r.Window().Visible()) {
+		d.retryFloats(0)
+	}
 }
 
 // Paint draws nothing of its own (widget.Widget).

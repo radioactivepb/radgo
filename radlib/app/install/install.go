@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -193,6 +194,9 @@ func Find(id string) (*Installation, error) {
 		Installed: r.Installed, Partial: r.State != stateInstalled,
 	}
 	if src, _, err := sys.source(); err == nil && r.Target != "" {
+		if b := bundleOf(src); b != "" && runtime.GOOS == "darwin" {
+			src = b // the target is the bundle
+		}
 		inst.Running = samePath(src, r.Target)
 	}
 	return inst, nil

@@ -140,7 +140,8 @@ func (r *record) check(id string) error {
 	if !abs(r.Dir) {
 		return fmt.Errorf("dir %q is not a clean absolute path", r.Dir)
 	}
-	if r.Target != "" && r.Target != r.Dir && !within(r.Target, r.Dir) {
+	// On macOS the target is the bundle, which is the install folder.
+	if r.Target != "" && !(runtime.GOOS == "darwin" && r.Target == r.Dir) && !within(r.Target, r.Dir) {
 		return fmt.Errorf("target %q is not inside %q", r.Target, r.Dir)
 	}
 	for _, p := range r.Dirs {

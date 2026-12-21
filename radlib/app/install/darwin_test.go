@@ -77,6 +77,9 @@ func TestMacInstallUninstall(t *testing.T) {
 	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}}); err != nil {
 		t.Fatalf("reinstall: %v", err)
 	}
+	if found, err := Find(testID); err != nil || found == nil || !found.Running {
+		t.Errorf("Find from the installed copy = %+v, %v", found, err)
+	}
 	os.MkdirAll(filepath.Join(f.system, ".Pad.app.previous", "Contents"), 0o755)
 	makeBundle(t, filepath.Join(f.system, ".Pad.app.previous"), testID)
 	if err := Uninstall(ctx, testID, nil); err != nil {

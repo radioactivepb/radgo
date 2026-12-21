@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	_ "image/jpeg" // portals may write JPEG
 	_ "image/png"
 	"io"
 	"math"
+	"os"
 )
 
 // maxFile is the largest image file decodeFile reads.
@@ -39,6 +41,13 @@ func checkSize(w, h, maxPx int) error {
 // regular file of at most maxFile bytes, in PNG or JPEG, with at most
 // maxPx pixels (checked from the header, before decoding).
 func decodeFile(path string, maxPx int) (*image.RGBA, error) {
+	// Refuse a device or FIFO before opening it: opening some devices
+	// has effects. The check after opening covers a swap in between.
+	if fi, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("screenshot: %w", err)
+	} else if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("screenshot: %s is not a regular file", path)
+	}
 	f, err := openNoBlock(path)
 	if err != nil {
 		return nil, fmt.Errorf("screenshot: %w", err)
@@ -74,6 +83,12 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 	if format != "png" && format != "jpeg" {
 		return nil, fmt.Errorf("screenshot: image file in %s format", format)
 	}
+	// A decoder with 8 bytes a pixel (16 bits a channel) counts each
+	// pixel twice, so decoding never takes more than an RGBA of maxPx
+	// pixels would; converting to RGBA then takes at most as much again.
+	if wide(cfg.ColorModel) {
+		maxPx /= 2
+	}
 	if err := checkSize(cfg.Width, cfg.Height, maxPx); err != nil {
 		return nil, err
 	}
@@ -86,6 +101,11 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 		return nil, errors.New("screenshot: image file size differs from its header")
 	}
 	return opaque(src), nil
+}
+
+// wide reports whether images in m take 8 bytes a pixel.
+func wide(m color.Model) bool {
+	return m == color.RGBA64Model || m == color.NRGBA64Model
 }
 
 // opaque returns src as an *image.RGBA at 0,0 with every alpha 255, as

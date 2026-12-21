@@ -184,6 +184,8 @@ type Options struct {
     // MaxPixels limits the image's width times height. Zero or less
     // means DefaultMaxPixels. A larger capture returns ErrTooLarge before
     // the pixels are allocated (for the portal's file, before decoding).
+    // An image file with 16 bits a channel counts each pixel twice, as
+    // decoding it takes twice the memory.
     MaxPixels int
 }
 ```

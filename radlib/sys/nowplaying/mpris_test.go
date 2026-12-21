@@ -375,3 +375,93 @@ func TestArtDir(t *testing.T) {
 		t.Fatal(d, err)
 	}
 }
+
+// TestMPRISDroppedShuffle checks that a shuffle request dropped because
+// the queue is full leaves the desktop showing the Session's value, even
+// though sys/mpris stores the desktop's value after the callback.
+func TestMPRISDroppedShuffle(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	release := make(chan struct{})
+	var once bool
+	s, err := New(context.Background(), &Options{
+		Name: "radlibtest",
+		OnPlay: func() {
+			if !once {
+				once = true
+				<-release
+			}
+		},
+		OnShuffle: func(bool) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	defer close(release)
+	c := controller(t)
+	ctx := context.Background()
+	// One Play blocks the dispatcher; the rest fill the queue.
+	for i := 0; i < queueLen+2; i++ {
+		if _, err := c.Call(ctx, testBusName, mpris.ObjectPath, playerIface, "Play", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.SetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle", dbus.Variant{Sig: "b", Value: true}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, err := c.GetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v == false {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Shuffle still on after a dropped request")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestMPRISResend checks that a part whose last send failed is sent
+// again when the same value is set, though sys/mpris finds it unchanged.
+func TestMPRISResend(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	s, err := New(context.Background(), &Options{Name: "radlibtest", OnPlay: func() {}, OnPause: func() {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SetStatus(Playing); err != nil {
+		t.Fatal(err)
+	}
+	c := controller(t)
+	got := make(chan struct{}, 8)
+	cancel, err := c.Subscribe(context.Background(), dbus.Match{
+		Path: mpris.ObjectPath, Iface: "org.freedesktop.DBus.Properties", Member: "PropertiesChanged",
+	}, func(*dbus.Message) { got <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	// As after a failed send of the status.
+	s.opMu.Lock()
+	s.mu.Lock()
+	s.dirty |= chStatus
+	s.mu.Unlock()
+	s.b.(*mprisBackend).failed |= chStatus
+	s.opMu.Unlock()
+	if err := s.SetStatus(Playing); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no PropertiesChanged for the retried status")
+	}
+	if f := s.b.(*mprisBackend).failed; f != 0 {
+		t.Fatalf("failed = %b after a good send", f)
+	}
+}

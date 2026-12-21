@@ -326,3 +326,32 @@ func TestNoFloatPanelInLayout(t *testing.T) {
 		t.Fatalf("NoFloat b: %s", layStr(d))
 	}
 }
+
+// A Dock taken out of its window closes its floating windows, keeping
+// them in Layout, and opens them again when it is shown again; moving
+// within the tree keeps them.
+func TestFloatsFollowTheDock(t *testing.T) {
+	hs, _ := fakeTools(t)
+	d, h, _ := testDock(t, "H([a b] C [d])", false)
+	d.Float("b")
+	fv := floatOf(t, d, "b")
+	first := hs[fv.box]
+	h.Root().SetContent(widget.Column(d)) // moved within the tree
+	h.Frame()
+	if floatOf(t, d, "b").root != first.Root() {
+		t.Fatal("a move within the tree reopened the float")
+	}
+	h.Root().SetContent(widget.NewLabel("elsewhere"))
+	h.Frame()
+	if first.Root().Content() != nil || fv.root != nil {
+		t.Fatal("the float stayed open after the Dock left its window")
+	}
+	if len(d.Layout().Floating) != 1 {
+		t.Fatal("Layout lost the float")
+	}
+	h.Root().SetContent(d)
+	h.Frame()
+	if fv := floatOf(t, d, "b"); fv.root == first.Root() || hs[fv.box].Root() != fv.root {
+		t.Fatal("the float did not open again")
+	}
+}

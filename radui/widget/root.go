@@ -1182,10 +1182,19 @@ func (r *Root) drop(e window.DropEvent) {
 		if r.over == nil {
 			r.over = &Drag{mimes: e.Mimes, mime: pickDropMime(e.Mimes)}
 		}
+		if r.over.Source != nil {
+			r.over.overOwn = true
+		}
 		r.dropMove(p)
 	case window.DropMove:
+		if r.over != nil && r.over.Source != nil {
+			r.over.overOwn = true
+		}
 		r.dropMove(p)
 	case window.DropLeave:
+		if r.over != nil && r.over.Source != nil {
+			r.over.overOwn, r.over.leftAt = false, r.now()
+		}
 		r.setDropTarget(nil, "")
 		r.dropMimes, r.over = nil, nil
 	case window.DropDrop:

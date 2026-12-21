@@ -83,7 +83,9 @@ type toolRoot struct {
 // theme, Strings, locale, UI scale and direction each frame, joins r's
 // Access as a window of its own, and is in no App's Roots. Key presses
 // its widgets leave unused go on to r's menu shortcuts and Actions, so
-// the app's shortcuts work while the tool window has the focus. Work
+// the app's shortcuts work while the tool window has the focus. While r
+// shows a modal dialog, the tool window takes no key presses, clicks or
+// close button, as r's own window does not. Work
 // started with its Go runs on r, as for a dialog window.
 //
 // Close it with Window().Close(); it also closes with r's window. Once
@@ -312,4 +314,31 @@ func (c *Root) ownerKey(e *KeyEvent) bool {
 		return true
 	}
 	return o.ownerKey(e) // a tool window's tool window
+}
+
+// toolBlocked reports whether a tool window's owner (or the owner of a
+// tool window that owns it) shows a modal dialog: in a window of its
+// own or in the window. Its input then waits, as the owner's does.
+func (c *Root) toolBlocked() bool {
+	for o := c; o.tool != nil; o = o.tool.owner {
+		if o.tool.owner.modalOpen() {
+			return true
+		}
+	}
+	return false
+}
+
+// blockedInput reports whether ev is user input a tool window drops
+// while blocked (toolBlocked): pointer, keys, text, drops and its close
+// button. Pointer leaves and button releases still come, so no press
+// stays held.
+func blockedInput(ev window.Event) bool {
+	switch e := ev.(type) {
+	case window.KeyEvent, window.TextEvent, window.IMEEvent, window.ScrollEvent,
+		window.TouchEvent, window.GestureEvent, window.PenEvent, window.DropEvent, window.CloseEvent:
+		return true
+	case window.ButtonEvent:
+		return e.Pressed
+	}
+	return false
 }

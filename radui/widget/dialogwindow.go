@@ -125,6 +125,7 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	c.FollowSystem, c.following = false, false // the owner's theme rules
 	c.dlg = &dialogRoot{owner: r, d: d}
 	c.NativePopups, c.DialogWindows, c.newDialogHost = r.NativePopups, r.DialogWindows, r.newDialogHost
+	c.newToolHost = r.newToolHost
 	c.syncDialogRoot()
 	d.inWindow = true
 	c.SetContent(d)

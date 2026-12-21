@@ -79,6 +79,7 @@ type Dock struct {
 	retryGen    int
 	trying      *floatWin                     // the float floatPanels opens
 	lastWin     map[string]widget.SavedWindow // a panel's last own floating window
+	home        *widget.Root                  // the Root the Dock joined last
 }
 
 // New returns a Dock of panels laid out as def; panels def does not

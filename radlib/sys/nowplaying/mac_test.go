@@ -6,9 +6,16 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
+
+// syscallMkfifo makes a named pipe with mkfifo(1), where there is one.
+func syscallMkfifo(path string) error { return exec.Command("mkfifo", path).Run() }
 
 func TestMacEnums(t *testing.T) {
 	if toMPState(Stopped) != 3 || toMPState(Playing) != 1 || toMPState(Paused) != 2 {
@@ -64,14 +71,18 @@ func TestFetchArt(t *testing.T) {
 			w.Write([]byte("hello"))
 		case "/redirect":
 			http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
+		case "/hop":
+			http.Redirect(w, r, "/ok.png", http.StatusFound)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
 	ctx := context.Background()
-	if got := fetchArt(ctx, srv.URL+"/ok.png"); !bytes.Equal(got, png) {
-		t.Errorf("ok.png: %d bytes", len(got))
+	for _, p := range []string{"/ok.png", "/hop"} {
+		if got := fetchArt(ctx, srv.URL+p); !bytes.Equal(got, png) {
+			t.Errorf("%s: %d bytes", p, len(got))
+		}
 	}
 	for _, p := range []string{"/big.png", "/text", "/redirect", "/missing"} {
 		if got := fetchArt(ctx, srv.URL+p); got != nil {
@@ -80,5 +91,31 @@ func TestFetchArt(t *testing.T) {
 	}
 	if fetchArt(ctx, "ftp://example.com/x.png") != nil {
 		t.Error("ftp accepted")
+	}
+}
+
+func TestReadArtFile(t *testing.T) {
+	dir := t.TempDir()
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
+	good := filepath.Join(dir, "c.png")
+	os.WriteFile(good, png, 0o600)
+	text := filepath.Join(dir, "t.txt")
+	os.WriteFile(text, []byte("hello"), 0o600)
+	if got := readArtFile(good); !bytes.Equal(got, png) {
+		t.Errorf("good: %d bytes", len(got))
+	}
+	for _, p := range []string{text, dir, filepath.Join(dir, "missing")} {
+		if readArtFile(p) != nil {
+			t.Errorf("%s read", p)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		fifo := filepath.Join(dir, "fifo")
+		if err := syscallMkfifo(fifo); err == nil {
+			start := time.Now()
+			if readArtFile(fifo) != nil || time.Since(start) > time.Second {
+				t.Error("a named pipe was opened")
+			}
+		}
 	}
 }

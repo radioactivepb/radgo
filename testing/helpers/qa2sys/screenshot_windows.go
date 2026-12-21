@@ -11,11 +11,20 @@ import (
 
 func init() { ownWindow = winOwnWindow }
 
+var procSetThreadDpiAwarenessContext = win32.NewDLL("user32.dll").Proc("SetThreadDpiAwarenessContext")
+
 // winOwnWindow opens a plain window filled with sRGB 153,102,51 and
 // pumps its messages for half a second so it is drawn. The calling
-// goroutine stays locked to its thread until the window is closed.
+// goroutine stays locked to its thread until the window is closed. The
+// thread is made per monitor DPI aware first, as a radui program is, so
+// Window takes its PrintWindow path on a scaled monitor too.
 func winOwnWindow() (uintptr, func(), error) {
 	runtime.LockOSThread()
+	if procSetThreadDpiAwarenessContext.Find() == nil {
+		if r, _, _ := procSetThreadDpiAwarenessContext.Call(^uintptr(3)); r == 0 { // PER_MONITOR_AWARE_V2
+			procSetThreadDpiAwarenessContext.Call(^uintptr(2)) // PER_MONITOR_AWARE
+		}
+	}
 	brush, err := win32.CreateSolidBrush(0x00336699) // COLORREF 0x00BBGGRR
 	if err != nil {
 		runtime.UnlockOSThread()

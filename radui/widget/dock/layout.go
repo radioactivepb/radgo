@@ -1,0 +1,242 @@
+package dock
+
+import (
+	"errors"
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+// Side says where a moved panel goes relative to a group, or to the
+// whole dock (Dock.Move).
+type Side uint8
+
+const (
+	// Tab puts the panel into the group, as a tab. It is not valid for
+	// the dock's edges.
+	Tab Side = iota
+	// Start puts it before the group horizontally: at the left, or at
+	// the right in a right-to-left layout.
+	Start
+	// End puts it after the group horizontally: at the right, or at the
+	// left in a right-to-left layout.
+	End
+	// Top puts it above the group.
+	Top
+	// Bottom puts it below the group.
+	Bottom
+)
+
+// String returns the side's name, such as "Start".
+func (s Side) String() string {
+	switch s {
+	case Tab:
+		return "Tab"
+	case Start:
+		return "Start"
+	case End:
+		return "End"
+	case Top:
+		return "Top"
+	case Bottom:
+		return "Bottom"
+	}
+	return fmt.Sprintf("Side(%d)", uint8(s))
+}
+
+// axis returns the axis a split for s runs along.
+func (s Side) axis() widget.Axis {
+	if s == Top || s == Bottom {
+		return widget.Vertical
+	}
+	return widget.Horizontal
+}
+
+// before reports whether s puts the new group before its neighbour.
+func (s Side) before() bool { return s == Start || s == Top }
+
+// Node is one area of a Layout: a tab group of panels when Children is
+// empty, else a split of Children along Axis.
+type Node struct {
+	// Axis is the direction a split's Children run in: widget.Horizontal
+	// for side by side, widget.Vertical for one above the other.
+	// Ignored for a tab group.
+	Axis widget.Axis `toml:"axis,omitempty" json:"axis,omitempty"`
+	// Children are a split's areas, in order: left to right (right to
+	// left in a right-to-left layout) or top to bottom. Empty for a tab
+	// group.
+	Children []Node `toml:"children,omitempty" json:"children,omitempty"`
+	// Panels are a tab group's panel IDs in tab order. A split has
+	// none.
+	Panels []string `toml:"panels,omitempty" json:"panels,omitempty"`
+	// Selected is the ID of the group's shown panel; empty, or an ID
+	// not in Panels, means the first.
+	Selected string `toml:"selected,omitempty" json:"selected,omitempty"`
+	// Center marks the area where Options.Center goes: a tab group with
+	// no Panels. A Layout has one at most.
+	Center bool `toml:"center,omitempty" json:"center,omitempty"`
+	// Size is the area's size along its parent split's Axis, in logical
+	// pixels; zero, a negative size, NaN and infinity mean DefaultSize,
+	// and sizes over about a million pixels are capped. For a Fill area
+	// it is instead its share of the room the other areas leave, as
+	// widget.Pane.Size is; zero counts as 1. Ignored for Layout.Root
+	// and floating groups.
+	Size float64 `toml:"size,omitempty" json:"size,omitempty"`
+	// Fill makes the area share the room the others leave, as
+	// widget.Pane.Fill does.
+	Fill bool `toml:"fill,omitempty" json:"fill,omitempty"`
+}
+
+// Float is one floating window of a Layout: one tab group and its
+// window.
+type Float struct {
+	// Group is the window's tab group: a Node with Panels and no
+	// Children.
+	Group Node `toml:"group" json:"group"`
+	// Window is the window's size, and its position where the platform
+	// tells (widget.SavedWindow); Maximized and Fullscreen are ignored.
+	Window widget.SavedWindow `toml:"window" json:"window"`
+}
+
+// Layout is where every panel of a Dock is: docked in Root, floating,
+// or closed. Get it with Dock.Layout, keep it with the app's settings
+// and give it back to Dock.SetLayout at the next start. It is plain
+// data with toml (and json) tags, as widget.SavedState is.
+//
+// The zero Layout has no panels docked.
+type Layout struct {
+	// Version is the layout format's version, LayoutVersion when the
+	// Dock made it; zero reads as 1.
+	Version int `toml:"version" json:"version"`
+	// Root is the docked area.
+	Root Node `toml:"root" json:"root"`
+	// Floating are the floating windows.
+	Floating []Float `toml:"floating,omitempty" json:"floating,omitempty"`
+	// Closed are the IDs of panels the user closed; Dock.Show brings
+	// them back.
+	Closed []string `toml:"closed,omitempty" json:"closed,omitempty"`
+}
+
+// LayoutVersion is the Layout format a Dock writes. SetLayout refuses a
+// later one.
+const LayoutVersion = 1
+
+// Limits on a Layout given to SetLayout, which may come from a settings
+// file that was damaged or edited by hand, and on panel IDs. Options
+// can change the three Default limits.
+const (
+	// MaxIDLen is the most bytes in a panel ID.
+	MaxIDLen = 256
+	// DefaultSize is the size of a new group across its split, and of
+	// a Node whose Size is zero, in logical pixels.
+	DefaultSize = 240
+	// DefaultMaxDepth is how deep Nodes may nest: Layout.Root is at
+	// depth 1.
+	DefaultMaxDepth = 16
+	// DefaultMaxNodes is how many Nodes Layout.Root and every Float's
+	// Group may hold together.
+	DefaultMaxNodes = 256
+	// DefaultMaxFloats is how many floating windows a Layout may have.
+	DefaultMaxFloats = 32
+)
+
+// Errors SetLayout returns. ErrTooLarge wraps ErrBadLayout, so
+// errors.Is(err, ErrBadLayout) matches both.
+var (
+	// ErrBadLayout: the layout is not one a Dock can show, such as a
+	// Version above LayoutVersion, two Center nodes, a Center with
+	// panels, a split with panels, an Axis other than Horizontal or
+	// Vertical, or a floating group with Children.
+	ErrBadLayout = errors.New("dock: bad layout")
+	// ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes
+	// or MaxFloats.
+	ErrTooLarge = fmt.Errorf("dock: layout over limits: %w", ErrBadLayout)
+)
+
+// limits are the bounds a Layout is checked against.
+type limits struct {
+	depth, nodes, floats int
+}
+
+func (o *Options) limits() limits {
+	l := limits{DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats}
+	if o != nil {
+		if o.MaxDepth > 0 {
+			l.depth = o.MaxDepth
+		}
+		if o.MaxNodes > 0 {
+			l.nodes = o.MaxNodes
+		}
+		if o.MaxFloats > 0 {
+			l.floats = o.MaxFloats
+		}
+	}
+	return l
+}
+
+// check reports whether l has a shape a Dock can show within lim:
+// ErrTooLarge or ErrBadLayout, wrapped with the reason, or nil. It looks
+// at structure only; panel IDs, sizes and selections are cleaned up by
+// the model.
+func check(l *Layout, lim limits) error {
+	if l.Version < 0 || l.Version > LayoutVersion {
+		return fmt.Errorf("%w: version %d", ErrBadLayout, l.Version)
+	}
+	if len(l.Floating) > lim.floats {
+		return fmt.Errorf("%w: %d floating windows", ErrTooLarge, len(l.Floating))
+	}
+	c := checker{lim: lim}
+	if err := c.node(&l.Root, 1); err != nil {
+		return err
+	}
+	for i := range l.Floating {
+		g := &l.Floating[i].Group
+		if len(g.Children) > 0 {
+			return fmt.Errorf("%w: floating window %d is split", ErrBadLayout, i)
+		}
+		if g.Center {
+			return fmt.Errorf("%w: floating window %d holds the center", ErrBadLayout, i)
+		}
+		if err := c.node(g, 1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type checker struct {
+	lim     limits
+	nodes   int
+	centers int
+}
+
+func (c *checker) node(n *Node, depth int) error {
+	if depth > c.lim.depth {
+		return fmt.Errorf("%w: nested deeper than %d", ErrTooLarge, c.lim.depth)
+	}
+	c.nodes++
+	if c.nodes > c.lim.nodes {
+		return fmt.Errorf("%w: more than %d nodes", ErrTooLarge, c.lim.nodes)
+	}
+	if n.Axis != widget.Horizontal && n.Axis != widget.Vertical {
+		return fmt.Errorf("%w: axis %d", ErrBadLayout, n.Axis)
+	}
+	if n.Center {
+		c.centers++
+		if c.centers > 1 {
+			return fmt.Errorf("%w: two centers", ErrBadLayout)
+		}
+		if len(n.Panels) > 0 || len(n.Children) > 0 {
+			return fmt.Errorf("%w: the center holds panels", ErrBadLayout)
+		}
+	}
+	if len(n.Children) > 0 && len(n.Panels) > 0 {
+		return fmt.Errorf("%w: a split holds panels", ErrBadLayout)
+	}
+	for i := range n.Children {
+		if err := c.node(&n.Children[i], depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}

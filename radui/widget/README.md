@@ -95,6 +95,10 @@ The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunA
 
 Known gaps: GNOME by default attaches a modal dialog to its owner, so there it cannot be moved off the window. On Wayland the desktop decides which window gets the focus when the dialog closes. On macOS the View menu's full\-screen command still acts on the owner while a dialog window is open.
 
+### Tool windows
+
+Root.OpenToolWindow shows a widget in a tool window owned by the Root's window (window.Options.ToolWindow): a floating panel or a palette. It stays above its owner, is left out of the task bar, and hides and closes with it, but is not modal: the owner keeps its input. Its Root is driven by the owner's as a dialog window's is, and key presses its widgets leave unused go to the owner's menu shortcuts and Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd, whether it ended outside every window of the app and where. Package widget/dock builds its floating panels on these. Experimental: new in 0.3; real desktops are untested.
+
 ### Remembering window and layout state
 
 A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table column widths, sorting and shown columns, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.

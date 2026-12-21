@@ -194,7 +194,7 @@ type GridView struct {
 
 	selected  map[int]bool
 	cursor    int
-	clickTile int // the tile a ClickActivates press is on, or -1
+	clickTile int       // the tile a ClickActivates press is on, or -1
 	pointerIn bool      // the pointer is over the grid
 	pointerAt gfx.Point // where, in the grid's coordinates
 	anchor    int

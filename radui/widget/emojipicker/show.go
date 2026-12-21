@@ -29,6 +29,12 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 		return func() {}
 	}
 	p.prepare()
+	p.follow(target)
+	if target.WidgetBase().Focusable() {
+		// The popover gives the focus back to what had it when it
+		// opened: the target, not the button that opened the picker.
+		r.SetFocus(target)
+	}
 	p.target = target
 	if tc, ok := target.(widget.TextInputClient); ok {
 		s := tc.TextInputSpec()
@@ -53,6 +59,7 @@ func (p *Picker) ShowAt(owner widget.Widget, side window.PopupSide) (close func(
 		return func() {}
 	}
 	p.prepare()
+	p.follow(owner)
 	return p.shown(r, owner.WidgetBase().ShowPopover(p, side, p.closed))
 }
 
@@ -70,12 +77,26 @@ func (p *Picker) prepare() {
 	p.Relayout()
 }
 
-// shown records the popover's close function and puts the focus in the
-// search field.
+// follow makes the picker take w's theme and direction: a popover at
+// a caret belongs to no widget, so it would take the window's.
+func (p *Picker) follow(w widget.Widget) {
+	b := w.WidgetBase()
+	p.SetThemeFunc(func(*widget.Theme) *widget.Theme { return b.Theme() })
+	p.SetDirection(b.Direction())
+}
+
+// shown records the popover's close function, puts the focus in the
+// search field, and returns a function that closes this showing only.
 func (p *Picker) shown(r *widget.Root, c func()) func() {
 	p.closeFn = c
+	p.showGen++
+	gen := p.showGen
 	r.SetFocus(p.search)
-	return p.close
+	return func() {
+		if p.showGen == gen {
+			p.close()
+		}
+	}
 }
 
 // close closes the picker's popover and its variants or tone popover.
@@ -91,6 +112,8 @@ func (p *Picker) close() {
 func (p *Picker) closed() {
 	p.closeSub()
 	p.closeFn = nil
+	p.target = nil
+	p.showGen++
 }
 
 // shiftHeld reports whether Shift is held now.
@@ -117,7 +140,6 @@ func (p *Picker) pick(e *emoji.Emoji, keep bool) {
 	p.addRecent(e)
 	if !keep && p.closeFn != nil {
 		p.close() // the focus goes back to target first
-		p.target = nil
 	}
 	if target != nil && target.WidgetBase().Root() != nil {
 		widget.InsertText(target, e.String())

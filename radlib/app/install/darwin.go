@@ -15,7 +15,6 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
-	"git.radon.win/radon/radgo/radlib/sys/fileop"
 	"git.radon.win/radon/radgo/radlib/sys/trash"
 )
 
@@ -111,6 +110,10 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			return nil, err
 		}
 		if _, err := os.Lstat(dest); err == nil {
+			// Check again just before: SR0 M2.
+			if id, err := bundleID(dest); err != nil || id != a.ID {
+				return nil, fmt.Errorf("%w: %s", ErrExists, dest)
+			}
 			if err := macSys.trash(ctx, dest); err != nil {
 				return nil, fmt.Errorf("install: moving the old copy to the Trash: %w", err)
 			}
@@ -147,16 +150,21 @@ func placeBundle(ctx context.Context, src, dest string, move bool) error {
 		return err
 	}
 	defer os.Remove(tmp)
-	if err := fileop.Copy(ctx, []string{src}, tmp, nil); err != nil {
+	// ditto keeps symlinks (framework Versions/Current), modes, extended
+	// attributes (quarantine) and ACLs, which a code signature needs.
+	staged := filepath.Join(tmp, filepath.Base(dest))
+	if out, err := exec.CommandContext(ctx, "/usr/bin/ditto", src, staged).CombinedOutput(); err != nil {
 		os.RemoveAll(tmp) // only the copy just made
-		return err
+		return fmt.Errorf("ditto: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	if err := os.Rename(filepath.Join(tmp, filepath.Base(src)), dest); err != nil {
+	if err := os.Rename(staged, dest); err != nil {
 		os.RemoveAll(tmp)
 		return err
 	}
 	if move {
-		return macSys.trash(ctx, src)
+		// The app is in place: a source that cannot go to the Trash (a
+		// read-only disk image) stays where it is.
+		macSys.trash(ctx, src)
 	}
 	return nil
 }

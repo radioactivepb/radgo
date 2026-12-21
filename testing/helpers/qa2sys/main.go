@@ -4,7 +4,8 @@
 // sys/keyring on a real desktop, and a folder dialog on Windows. The 0.3
 // Windows backends added sys/fswatch, sys/autostart, sys/idle, sys/power,
 // sys/hotkey and sys/netmon (sys03.go), and the notify flags -app,
-// -backend, -image, -urgency, -stay and -unregister.
+// -backend, -image, -urgency, -stay and -unregister; sys/screenshot
+// added the screenshot command (screenshot.go).
 //
 // The runners copy this folder into radlib/ of the radgo checkout under test,
 // build it into the work folder's bin and delete the copy at once. It uses
@@ -27,6 +28,7 @@
 //	qa2sys power inhibit idle|sleep [-reason TEXT] [-wait D]
 //	qa2sys hotkey [-wait D] KEYS
 //	qa2sys netmon [-wait D]
+//	qa2sys screenshot monitors|screen|area X,Y,W,H|window [-id N]|pick|color [-request]
 package main
 
 import (
@@ -62,6 +64,7 @@ var extra = map[string]func(args []string){}
 func usage() {
 	fmt.Println("usage: qa2sys trash PATH... | notify [flags] | notify-loop | tray [-wait D] | keyring [-keep] | keyring-leftovers | folder |")
 	fmt.Println("       fswatch [-r] PATH... | autostart on|off|status|check | idle [THRESHOLD] | power [inhibit idle|sleep] | hotkey KEYS | netmon")
+	fmt.Println("       screenshot monitors|screen|area X,Y,W,H|window [-id N]|pick|color [-request]")
 	os.Exit(2)
 }
 

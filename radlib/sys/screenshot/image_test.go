@@ -86,6 +86,14 @@ func TestDecodeBytes(t *testing.T) {
 	if _, err := decodeBytes(withSize(p, 12000, 12000), DefaultMaxPixels); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("huge header: %v", err)
 	}
+	// 16 bits a channel: each pixel counts twice.
+	p16 := pngBytes(t, image.NewRGBA64(image.Rect(0, 0, 5, 5)))
+	if _, err := decodeBytes(p16, 49); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("16-bit, max 49: %v", err)
+	}
+	if _, err := decodeBytes(p16, 50); err != nil {
+		t.Errorf("16-bit, max 50: %v", err)
+	}
 	// A header that claims another size than the data holds.
 	if _, err := decodeBytes(withSize(p, 3, 3), 100); err == nil {
 		t.Error("short data accepted")

@@ -22,8 +22,6 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
-// iconSizes are the hicolor sizes Install writes when App.Icon is set.
-var iconSizes = []int{16, 24, 32, 48, 64, 128, 256, 512}
 
 // systemPrefixes hold programs a package manager or the system owns.
 var systemPrefixes = []string{"/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/", "/snap/", "/app/", "/nix/store/", "/gnu/store/"}

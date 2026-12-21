@@ -200,6 +200,9 @@ func within(p, dir string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
+// iconSizes are the hicolor sizes Install writes when App.Icon is set.
+var iconSizes = []int{16, 24, 32, 48, 64, 128, 256, 512}
+
 // roots are the folders Uninstall may remove files from: the install
 // folder and the platform's menu, icon and link folders. A recorded
 // path outside all of them is never touched.
@@ -402,7 +405,8 @@ func (rs *roots) plannedOurs(p string) bool {
 		case "hicolor":
 			rel, err := filepath.Rel(o, p)
 			parts := strings.Split(rel, string(filepath.Separator))
-			if err == nil && len(parts) == 3 && parts[1] == "apps" && parts[2] == rs.id+".png" {
+			if err == nil && within(p, o) && len(parts) == 3 && parts[1] == "apps" && parts[2] == rs.id+".png" &&
+				slices.ContainsFunc(iconSizes, func(n int) bool { return parts[0] == fmt.Sprintf("%dx%d", n, n) }) {
 				return true
 			}
 		}

@@ -20,6 +20,8 @@ On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.l
 
 On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
 
+On macOS the running .app bundle moves to /Applications/\<Name\>.app, or to \~/Applications/\<Name\>.app when /Applications is not writable (Options.KeepSource copies it instead; Options.Dir is not supported). A bundle that macOS runs from a translocated copy (a quarantined app opened where it was downloaded) is found where it was opened from. Its CFBundleIdentifier must be App.ID. A bundle of the same app at the destination goes to the Trash first; one of another app gives ErrExists. The quarantine attribute stays: Install does not bypass Gatekeeper. Uninstall moves the bundle, and what app/update kept beside it, to the Trash, when its identifier is still the record's.
+
 The record lists the file types and URL schemes Install registered. A reinstall with the same set registers nothing, so the user's own choice of default app stays; when the set changed, Install unregisters the old set and registers the new one. sys/assoc unregisters all of an app's types at once, so that also drops types the program registered itself at run time: register those again after Install. One Install or Uninstall runs at a time for the user: the others wait for a lock in the records folder, or until their ctx ends.
 
 Install never asks for administrator rights and never shows UI: the program asks the user. Find, Install, Uninstall and Relaunch refuse to run with administrator rights (ErrElevated): an elevated process would follow links the user can plant in their own folders. Programs installed by Flatpak, Snap or a system package are left alone (ErrManaged).
@@ -32,7 +34,81 @@ These rules limit what a changed record can do, but a program that can change th
 
 ### Status
 
-Experimental: new in 0.3. Linux is tested in temporary folders only; not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows is tested on CI runners in temporary folders and under a test registry key, not yet on a real machine. macOS returns ErrUnsupported in this build.
+Experimental: new in 0.3. Linux is tested in temporary folders only; not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows is tested on CI runners in temporary folders and under a test registry key, not yet on a real machine. macOS is tested on CI runners in temporary folders, without translocation, and not yet on a real Mac.
+
+<details><summary>Example</summary>
+<p>
+
+The start of main: an uninstall started from Windows' "Installed apps" first, then an offer to install a downloaded copy.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/app/install"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+)
+
+var app = install.App{
+	ID: "org.example.Pad", Name: "Pad", Version: "1.2.0", Publisher: "Example",
+	Summary: "Edits text", Categories: []string{"Utility", "TextEditor"},
+	Types: assoc.Types{Files: []assoc.FileType{{
+		MIME: "application/x-pad", Patterns: []string{"*.pad"}, Description: "Pad note",
+	}}},
+}
+
+// askUser stands for the program's own dialog.
+func askUser(question string) bool { return false }
+
+// The start of main: an uninstall started from Windows' "Installed apps"
+// first, then an offer to install a downloaded copy.
+func main() {
+	ctx := context.Background()
+	if install.IsUninstall(os.Args) {
+		err := install.Uninstall(ctx, app.ID, &install.UninstallOptions{
+			OnUninstall: func(ctx context.Context) error {
+				return nil // remove autostart entries, notify.Unregister, ...
+			},
+		})
+		var left *install.LeftoverError
+		if errors.As(err, &left) {
+			fmt.Println("left in place:", left.Paths)
+		} else if err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(0)
+	}
+	inst, err := install.Find(app.ID)
+	if err != nil {
+		log.Print(err) // a record Uninstall would refuse, or running elevated
+		return
+	}
+	if inst == nil && askUser("Install Pad for this user?") {
+		inst, err := install.Install(ctx, &install.Options{App: app, DesktopShortcut: true})
+		if errors.Is(err, install.ErrManaged) {
+			return // a package manager installed it; leave it alone
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := install.Relaunch(inst); err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(0)
+	}
+	// From here on, set update.Updater.Target to inst.Target when inst is
+	// not nil, so updates replace the installed copy.
+}
+```
+
+</p>
+</details>
 
 ## Index
 
@@ -218,8 +294,8 @@ type Options struct {
     // Files are extra files copied into Dir beside the program (an
     // embed.FS, or os.DirFS of an unpacked tarball). Nil means none.
     Files fs.FS
-    // KeepSource leaves the AppImage where it was (Linux). False moves it,
-    // as people expect from an installer.
+    // KeepSource leaves the AppImage (Linux) or the .app bundle (macOS)
+    // where it was. False moves it, as people expect from an installer.
     KeepSource bool
     // DesktopShortcut also puts a shortcut on the Desktop (Windows).
     DesktopShortcut bool

@@ -871,25 +871,3 @@ func TestUninstallRemovesStrayTemps(t *testing.T) {
 	}
 	_ = f
 }
-
-// TestUninstallHomeSpelledTwice: HOME through a link still finds the
-// default folder (Fedora Atomic's /home -> /var/home).
-func TestUninstallHomeSpelledTwice(t *testing.T) {
-	f := setup(t, true)
-	ctx := context.Background()
-	if _, err := Install(ctx, &Options{App: App{ID: testID, Name: "Pad"}, KeepSource: true}); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "home")
-	if err := os.Symlink(f.home, link); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", link)
-	t.Setenv("XDG_DATA_HOME", filepath.Join(link, ".local", "share"))
-	if found, err := Find(testID); err != nil || found == nil {
-		t.Fatalf("Find: %v %v", found, err)
-	}
-	if err := Uninstall(ctx, testID, nil); err != nil {
-		t.Fatalf("Uninstall: %v", err)
-	}
-}

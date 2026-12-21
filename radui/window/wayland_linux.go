@@ -1362,7 +1362,8 @@ func (ww *wlWindow) exportHandle() string {
 // owner that is hidden has no toplevel; the window is then shown again
 // only after its owner (Window.Show). An owner without a buffer yet
 // (just made or shown again) sends set_parent when it maps
-// (parentOwned).
+// (parentOwned). A tool window (Options.ToolWindow) gets the parent
+// but no xdg_dialog_v1: it is not a dialog.
 func (ww *wlWindow) sendOwner() {
 	ow := ww.w.owner
 	if ow == nil {
@@ -1371,7 +1372,7 @@ func (ww *wlWindow) sendOwner() {
 	if o, ok := ow.be.(*wlWindow); ok && o.top != nil && o.mapped {
 		ww.top.SetParent(o.top)
 	}
-	if dm := ww.b.dialogMgr; dm != nil {
+	if dm := ww.b.dialogMgr; dm != nil && !ww.w.tool {
 		d, err := dm.GetDialog(ww.top)
 		if err != nil {
 			return

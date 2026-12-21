@@ -90,3 +90,65 @@ func TestWindowsOwnedModal(t *testing.T) {
 		t.Error("a modeless owned window disabled its owner")
 	}
 }
+
+// TestWindowsToolWindow opens a tool window at a start position: owned
+// by the owner's HWND, WS_EX_TOOLWINDOW and not WS_EX_APPWINDOW, the
+// owner left enabled, and created where asked.
+func TestWindowsToolWindow(t *testing.T) {
+	a := NewApp()
+	if err := a.Err(); err != nil {
+		t.Skip(err)
+	}
+	defer a.Close()
+	owner, err := a.NewWindow(Options{Title: "owner", Width: 400, Height: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ox, oy, ok := owner.ScreenPosition()
+	if !ok {
+		t.Skip("no owner position")
+	}
+	tw, err := a.NewWindow(Options{Title: "tool", Width: 150, Height: 100, Owner: owner, Modal: true, ToolWindow: true,
+		Positioned: true, ScreenX: ox + 40, ScreenY: oy + 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oh, th := win32.HWND(owner.Native()), win32.HWND(tw.Native())
+	var gotOwner win32.HWND
+	var ex uintptr
+	var enabled bool
+	tw.be.(winWin).call(func() {
+		gotOwner = win32.GetWindow(th, win32.GW_OWNER)
+		ex = win32.GetWindowLongPtr(th, win32.GWL_EXSTYLE)
+		enabled = win32.IsWindowEnabled(oh)
+	})
+	if gotOwner != oh {
+		t.Errorf("GW_OWNER = %#x, want the owner %#x", gotOwner, oh)
+	}
+	if ex&win32.WS_EX_TOOLWINDOW == 0 || ex&win32.WS_EX_APPWINDOW != 0 {
+		t.Errorf("tool window ex style %#x: want WS_EX_TOOLWINDOW without WS_EX_APPWINDOW", ex)
+	}
+	if !enabled {
+		t.Error("owner disabled by a tool window")
+	}
+	if x, y, ok := tw.ScreenPosition(); !ok || max(x-(ox+40), (ox+40)-x) > 1 || max(y-(oy+30), (oy+30)-y) > 1 {
+		t.Errorf("tool window at %d,%d (%v), want %d,%d", x, y, ok, ox+40, oy+30)
+	}
+}
+
+// TestWindowsDragEndKind: QueryContinueDrag's answer sets the kind of
+// the DragEndEvent, with the cursor position.
+func TestWindowsDragEndKind(t *testing.T) {
+	w := &Window{scale: 1}
+	for hr, want := range map[uint32]DragEndKind{hrDragDropSDrop: DragEndDropped, hrDragDropSCancel: DragEndCancelled, hrOK: DragEndUnknown} {
+		s := &dropSource{ww: &winWindow{w: w}}
+		s.ended(hr)
+		e := s.endEvent(DragNone)
+		if e.Kind != want || e.Window != w {
+			t.Errorf("hr %#x: kind %v, want %v", hr, e.Kind, want)
+		}
+		if e.ScreenKnown != (want != DragEndUnknown) {
+			t.Errorf("hr %#x: ScreenKnown %v", hr, e.ScreenKnown)
+		}
+	}
+}

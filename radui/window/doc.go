@@ -109,6 +109,21 @@
 // Windows and macOS by tests built for the GitHub runners; real
 // desktops are untested.
 //
+// Options.ToolWindow makes an owned window a tool window, such as a
+// floating panel or a palette: never modal, typed as a utility window
+// (X11 _NET_WM_WINDOW_TYPE_UTILITY with skip-taskbar and skip-pager,
+// WS_EX_TOOLWINDOW on Windows, no xdg_dialog_v1 on Wayland), not
+// centered over its owner on X11, and on macOS not a child window, so it
+// does not move with its owner (it floats at NSFloatingWindowLevel and
+// hides while the app is inactive). Options.ScreenX, ScreenY and
+// Positioned open any top-level window at a point on the desktop before
+// it is first shown (not on Wayland). DragEndEvent.Kind and its screen
+// point say whether a drag the app started was dropped or cancelled,
+// and where: X11 and Windows tell both, macOS tells the point and
+// guesses the kind from the last button release and key press, and
+// Wayland tells only a drop the compositor reports (dnd_drop_performed).
+// Experimental: new in 0.3, checked like owned windows.
+//
 // # Pointer lock and custom cursors
 //
 // LockPointer hides the cursor and keeps it in place while motion comes

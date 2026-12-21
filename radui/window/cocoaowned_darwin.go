@@ -2,7 +2,11 @@
 
 package window
 
-import "git.radon.win/radon/radgo/radui/platform/darwin"
+import (
+	"slices"
+
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
 
 // Owned and modal windows on macOS (owned.go has the shared part).
 //
@@ -19,6 +23,16 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // shared input filter only: runModalForWindow: would block the loop,
 // and AppKit cannot call back into Go. A sheet (beginSheet:) is not
 // used: it is fixed to the owner's title bar.
+//
+// A tool window (Options.ToolWindow) is not a child window, so it does
+// not move with its owner. It sits at NSFloatingWindowLevel instead,
+// with hidesOnDeactivate (it does not float over other apps), out of
+// the Window menu, and with FullScreenAuxiliary collection behaviour so
+// it shows in the owner's full-screen Space. While its owner has a
+// modal window it drops to the normal level, so it does not cover that
+// window. It is hidden while its owner is minimized. Like every owned
+// window it opens at Options.Positioned's point, else centered over its
+// owner.
 
 // ownedCocoa returns the cocoaWindow behind w, or nil.
 func ownedCocoa(w *Window) *cocoaWindow {
@@ -64,14 +78,120 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 		y = max(min(y, vf.Origin.Y+vf.Size.H-df.Size.H), vf.Origin.Y)
 	}
 	cw.win.Send("setFrameOrigin:", darwin.Point{X: x, Y: y})
+	cw.placeStart(o)
+	if o.ToolWindow {
+		cw.toolSetup()
+		return true
+	}
 	cw.attachToOwner()
 	return true
+}
+
+// Window levels of tool windows.
+const (
+	normalLevel   = 0 // NSNormalWindowLevel
+	floatingLevel = 3 // NSFloatingWindowLevel
+)
+
+// toolSetup makes an owned window a tool window.
+func (cw *cocoaWindow) toolSetup() {
+	const fullScreenAuxiliary = 1 << 8 // NSWindowCollectionBehaviorFullScreenAuxiliary
+	cw.win.Send("setLevel:", int64(cw.toolLevel()))
+	cw.win.Send("setHidesOnDeactivate:", true)
+	cw.win.Send("setExcludedFromWindowsMenu:", true)
+	cw.win.Send("setCollectionBehavior:", uint64(fullScreenAuxiliary))
+}
+
+// toolLevel is a tool window's level: floating, except while a window
+// it belongs to (its owner, or that one's owner, and so on) has another
+// modal window open, which is a child window at its owner's level and
+// must not be covered: then it takes its owner's level. A modal dialog
+// that the tool window itself belongs to does not count.
+func (cw *cocoaWindow) toolLevel() int {
+	prev := cw
+	for o := cw.owner; o != nil; prev, o = o, o.owner {
+		for _, w := range o.w.owned {
+			// A modal window on the tool's own chain (the tool belongs
+			// to that dialog) does not count.
+			if mc := ownedCocoa(w); w.modal && mc != nil && mc.attached && w != prev.w {
+				return cw.owner.level()
+			}
+		}
+	}
+	return floatingLevel
+}
+
+// level is the level the window should have: a tool window's, or
+// floating with SetKeepAbove, else normal.
+func (cw *cocoaWindow) level() int {
+	switch {
+	case cw.w.tool:
+		return cw.toolLevel()
+	case cw.keepAbove:
+		return floatingLevel
+	}
+	return normalLevel
+}
+
+// relevelTools sets the level of every tool window of the app, after a
+// count of modal windows or a SetKeepAbove changed.
+func (cw *cocoaWindow) relevelTools() {
+	for _, tc := range cw.b.windows {
+		if tc.w.tool && !tc.w.closed {
+			tc.win.Send("setLevel:", int64(tc.toolLevel()))
+		}
+	}
+}
+
+// followMinimize hides the shown tool windows cw owns while cw is
+// minimized, as they are not child windows that AppKit takes along,
+// and shows them again when it is restored. It runs on every sync, so
+// a tool window that Show or showOwned brought back while cw is still
+// minimized goes again.
+func (cw *cocoaWindow) followMinimize(minimized bool) {
+	if !minimized && !cw.toolsDown {
+		return
+	}
+	wasDown := cw.toolsDown
+	cw.toolsDown = minimized
+	for _, w := range slices.Clone(cw.w.owned) {
+		switch {
+		case !w.tool || w.closed:
+		case minimized && !w.hidden:
+			w.Hide()
+			w.hiddenByOwner = true
+		case !minimized && wasDown && w.hiddenByOwner:
+			w.hiddenByOwner = false
+			w.Show()
+		}
+	}
+}
+
+// startsDown reports whether a new tool window is to start hidden,
+// because its owner is minimized; followMinimize shows it with the
+// owner.
+func startsDown(o Options) bool {
+	ow := ownedCocoa(o.Owner)
+	return o.ToolWindow && ow != nil && ow.toolsDown
+}
+
+// placeStart puts the window's frame at the start position of
+// Options.Positioned and reports whether o has one.
+func (cw *cocoaWindow) placeStart(o Options) bool {
+	if !o.Positioned {
+		return false
+	}
+	ph, ok := primaryScreenHeight()
+	if ok {
+		cw.win.Send("setFrameTopLeftPoint:", darwin.Point{X: float64(o.ScreenX), Y: ph - float64(o.ScreenY)})
+	}
+	return ok
 }
 
 // attachToOwner makes the window its owner's child window again.
 func (cw *cocoaWindow) attachToOwner() {
 	ow := cw.owner
-	if ow == nil || ow.w.closed || cw.attached {
+	if ow == nil || ow.w.closed || cw.attached || cw.w.tool {
 		return
 	}
 	ow.win.Send("addChildWindow:ordered:", cw.win, int64(1)) // NSWindowAbove
@@ -80,6 +200,7 @@ func (cw *cocoaWindow) attachToOwner() {
 		if ow.modals++; ow.modals == 1 {
 			ow.setZoomEnabled(false)
 		}
+		ow.relevelTools()
 	}
 }
 
@@ -93,9 +214,13 @@ func (cw *cocoaWindow) detachFromOwner() {
 	ow.win.Send("removeChildWindow:", cw.win)
 	cw.attached = false
 	if cw.w.modal {
-		if ow.modals--; ow.modals == 0 && !ow.w.closed {
+		if ow.modals--; ow.w.closed {
+			return
+		}
+		if ow.modals == 0 {
 			ow.setZoomEnabled(true)
 		}
+		ow.relevelTools()
 	}
 }
 

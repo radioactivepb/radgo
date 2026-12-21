@@ -37,10 +37,11 @@ func (cw *cocoaWindow) requestAttention() bool {
 }
 
 func (cw *cocoaWindow) setKeepAbove(on bool) bool {
-	const normal, floating = 0, 3 // NSNormalWindowLevel, NSFloatingWindowLevel
-	level := int64(normal)
+	level := int64(normalLevel)
 	if on {
-		level = floating
+		level = floatingLevel
+	} else if cw.w.tool {
+		level = int64(cw.toolLevel()) // a tool window floats anyway
 	}
 	cw.win.Send("setLevel:", level)
 	return true

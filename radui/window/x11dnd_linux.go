@@ -769,14 +769,14 @@ func (b *x11Backend) dragEnd(a DragAction, keep bool) {
 	// A drag the user let go of was dropped, even when the target then
 	// stopped answering; one that ends with the button held was
 	// cancelled (Escape, or the window unmapped).
-	end := DragEndEvent{Window: ww.w, Action: a, Kind: DragEndCancelled}
+	end := DragEndEvent{Window: ww.w, Action: a, Kind: DragEndCancelled, ScreenKnown: true}
+	px, py := d.rootX, d.rootY // the pointer's last root position
 	if d.released {
-		s := ww.w.scale
-		end.Kind = DragEndDropped
-		end.ScreenX = int(math.Round(float64(d.relX) / s))
-		end.ScreenY = int(math.Round(float64(d.relY) / s))
-		end.ScreenKnown = true
+		end.Kind, px, py = DragEndDropped, d.relX, d.relY
 	}
+	s := ww.w.scale
+	end.ScreenX = int(math.Round(float64(px) / s))
+	end.ScreenY = int(math.Round(float64(py) / s))
 	b.app.push(end)
 	if d.inside && !d.released {
 		// Cancelled with the button still held, over the window it left

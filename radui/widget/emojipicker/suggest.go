@@ -91,8 +91,9 @@ func inWord(s string) bool {
 			s = s[:len(s)-n]
 			continue
 		}
-		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
-			return false
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) ||
+			r >= 0x3000 && r <= 0x30FF || r >= 0xFF60 && r <= 0xFF9F {
+			return false // also the kana marks of the Common script: ー ﾞ ﾟ
 		}
 		return unicode.IsLetter(r) || unicode.IsNumber(r) || r == ':' || r == '/'
 	}

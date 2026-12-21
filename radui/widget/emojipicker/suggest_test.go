@@ -37,6 +37,8 @@ func TestShortcodeAt(t *testing.T) {
 		{"x\u00B2:sm", len("x\u00B2:sm"), -1, ""},
 		{"\u65E5\u672C\u8A9E:sm", len("\u65E5\u672C\u8A9E:sm"), len("\u65E5\u672C\u8A9E"), "sm"},
 		{"\u0301:sm", len("\u0301:sm"), 2, "sm"},
+		{"\u30B3\u30FC\u30D2\u30FC:co", len("\u30B3\u30FC\u30D2\u30FC:co"), len("\u30B3\u30FC\u30D2\u30FC"), "co"},
+		{"\uFF7A\uFF70:co", len("\uFF7A\uFF70:co"), len("\uFF7A\uFF70"), "co"},
 	} {
 		start, pre := shortcodeAt(c.text, c.caret)
 		if c.pre == "t" { // fewer than two letters

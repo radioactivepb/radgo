@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
 )
@@ -32,8 +33,11 @@ func TestInt64Args(t *testing.T) {
 	if got := int64Args(v, 4); !reflect.DeepEqual(got, []uintptr{2, 1}) {
 		t.Errorf("32-bit: %#x", got)
 	}
-	if got := int64Args(v, 8); len(got) != 1 || uint64(got[0]) != uint64(v) {
-		t.Errorf("64-bit: %#x", got)
+	// The 64-bit form is only used, and only fits, where uintptr does.
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		if got := int64Args(v, 8); len(got) != 1 || uint64(got[0]) != uint64(v) {
+			t.Errorf("64-bit: %#x", got)
+		}
 	}
 }
 

@@ -120,34 +120,13 @@ var (
 	macErr      error
 
 	// The cover images: curImage is what the request handler returns.
-	// Every reference the package holds (the image's own, and one more
-	// for each time the handler hands it out, since MediaPlayer may
-	// retain it only after the handler returns) is released only two
-	// replacements later, so an image in use is never freed.
+	// MediaPlayer retains an image only after the handler returns it,
+	// so an image is released only two replacements and ten seconds
+	// after it stopped being current.
 	imagesMu sync.Mutex
-	images   []heldImage
-	imageGen uint64
+	images   []objc.ID
 	curImage atomic.Uintptr
 )
-
-// heldImage is one reference to an image, from replacement gen.
-type heldImage struct {
-	img objc.ID
-	gen uint64
-}
-
-// handOutImage returns the current image for the request handler, with
-// a reference of its own kept until two replacements later.
-func handOutImage() uintptr {
-	imagesMu.Lock()
-	defer imagesMu.Unlock()
-	img := objc.ID(curImage.Load())
-	if img != 0 {
-		img.Retain()
-		images = append(images, heldImage{img, imageGen})
-	}
-	return uintptr(img)
-}
 
 // macCallbacks makes the process's callbacks and blocks.
 func macCallbacks() error {
@@ -165,7 +144,7 @@ func macCallbacks() error {
 			macBlocks = append(macBlocks, newBlock(cb))
 		}
 		// NSImage * (^)(CGSize size)
-		cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) { a.R0 = handOutImage() })
+		cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) { a.R0 = curImage.Load() })
 		if err != nil {
 			macErr = fmt.Errorf("nowplaying: %w", err)
 			return
@@ -192,6 +171,7 @@ type macBackend struct {
 	fetchData   []byte
 	fetching    string
 	fetchCancel context.CancelFunc // the download in flight
+	fetchGen    uint64             // which download is in flight
 	fetchStop   context.CancelFunc
 	fetchCtx    context.Context
 }
@@ -392,23 +372,22 @@ func (b *macBackend) setArtwork(st *snapshot) {
 }
 
 // keepImage makes img (retained) the image the handler returns, and
-// releases the references from more than two replacements ago.
+// releases those from more than two replacements ago, ten seconds
+// later.
 func keepImage(img objc.ID) {
 	imagesMu.Lock()
 	defer imagesMu.Unlock()
-	imageGen++
 	curImage.Store(uintptr(img))
-	images = append(images, heldImage{img, imageGen})
-	kept := images[:0]
-	for _, h := range images {
-		if h.gen+2 < imageGen {
-			h.img.Release()
-		} else {
-			kept = append(kept, h)
-		}
+	images = append(images, img)
+	for len(images) > 3 {
+		old := images[0]
+		images = images[1:]
+		time.AfterFunc(imageGrace, old.Release)
 	}
-	images = kept
 }
+
+// imageGrace is how long a replaced image outlives its last use.
+const imageGrace = 10 * time.Second
 
 // replaceArtwork makes art (retained; 0 for none) the cover for data.
 func (b *macBackend) replaceArtwork(art objc.ID, data []byte) {
@@ -436,12 +415,14 @@ func (b *macBackend) remoteArt(u string) []byte {
 	b.fetching = u
 	ctx, cancel := context.WithCancel(b.fetchCtx)
 	b.fetchCancel = cancel
+	b.fetchGen++
+	gen := b.fetchGen
 	go func() {
 		defer cancel()
 		data := fetchArt(ctx, u)
 		b.fetchMu.Lock()
-		if b.fetching == u {
-			b.fetching = ""
+		if b.fetchGen == gen { // not replaced by a later download
+			b.fetching, b.fetchCancel = "", nil
 		}
 		if data != nil { // a failure is tried again with the next track
 			b.fetchURL, b.fetchData = u, data

@@ -240,6 +240,8 @@ jobs:
         id: test
         env:
           GOARCH: ${{ matrix.goarch }}
+          # sys/nowplaying opens a real media session and reads it back.
+          RADLIB_NOWPLAYING_LIVE: "1"
         run: |
           set -o pipefail
           args=(-json -timeout 20m)

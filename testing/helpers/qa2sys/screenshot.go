@@ -7,7 +7,7 @@ package main
 //
 //	qa2sys screenshot monitors
 //	qa2sys screenshot screen [-request]
-//	qa2sys screenshot area [-request] X,Y,W,H
+//	qa2sys screenshot area [-request] [--] X,Y,W,H   (-- before a negative X)
 //	qa2sys screenshot window [-request] [-id N]
 //	qa2sys screenshot pick [-request]
 //	qa2sys screenshot color          (Linux and the BSDs: the portal's colour picker)
@@ -39,7 +39,7 @@ func init() { extra["screenshot"] = doScreenshot }
 
 func doScreenshot(args []string) {
 	if len(args) == 0 {
-		fmt.Println("usage: qa2sys screenshot monitors|screen|area X,Y,W,H|window [-id N]|pick|color [-request]")
+		fmt.Println("usage: qa2sys screenshot monitors|screen|area [--] X,Y,W,H|window [-id N]|pick|color [-request]")
 		os.Exit(2)
 	}
 	sub := args[0]

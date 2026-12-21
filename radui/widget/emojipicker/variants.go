@@ -43,7 +43,7 @@ func newChooser(items []*emoji.Emoji, cols int, tile float64, label string, name
 
 func (c *chooser) Measure(cs widget.Constraints) widget.Size {
 	rows := (len(c.items) + c.cols - 1) / c.cols
-	s := cs.Clamp(widget.Size{W: float64(c.cols)*c.tile + gridPadW, H: float64(rows)*c.tile + gridPadW})
+	s := cs.Clamp(widget.Size{W: float64(c.cols)*c.tile + gridChromW, H: float64(rows)*c.tile + gridPadH})
 	widget.MeasureChild(c.grid, widget.Tight(s))
 	return s
 }

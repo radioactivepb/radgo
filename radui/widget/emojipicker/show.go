@@ -29,18 +29,20 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 		return func() {}
 	}
 	p.prepare()
-	p.follow(target)
 	if target.WidgetBase().Focusable() {
 		// The popover gives the focus back to what had it when it
 		// opened: the target, not the button that opened the picker.
 		r.SetFocus(target)
+		if target.WidgetBase().Root() == nil {
+			return func() {} // the focus change took it away
+		}
 	}
 	p.target = target
 	if tc, ok := target.(widget.TextInputClient); ok {
 		s := tc.TextInputSpec()
 		if s.CaretH > 0 {
 			anchor := gfx.Rect{X: s.CaretX, Y: s.CaretY, W: max(1, s.CaretW), H: s.CaretH}
-			return p.shown(r, r.ShowPopoverAt(p, anchor, window.PopupBelow, p.closed))
+			return p.shown(r, target.WidgetBase().ShowPopoverNear(p, anchor, window.PopupBelow, p.closed))
 		}
 	}
 	return p.shown(r, target.WidgetBase().ShowPopover(p, window.PopupBelow, p.closed))
@@ -59,7 +61,6 @@ func (p *Picker) ShowAt(owner widget.Widget, side window.PopupSide) (close func(
 		return func() {}
 	}
 	p.prepare()
-	p.follow(owner)
 	return p.shown(r, owner.WidgetBase().ShowPopover(p, side, p.closed))
 }
 
@@ -75,14 +76,6 @@ func (p *Picker) prepare() {
 		p.stale = true
 	}
 	p.Relayout()
-}
-
-// follow makes the picker take w's theme and direction: a popover at
-// a caret belongs to no widget, so it would take the window's.
-func (p *Picker) follow(w widget.Widget) {
-	b := w.WidgetBase()
-	p.SetThemeFunc(func(*widget.Theme) *widget.Theme { return b.Theme() })
-	p.SetDirection(b.Direction())
 }
 
 // shown records the popover's close function, puts the focus in the

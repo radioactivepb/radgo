@@ -328,6 +328,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (b \*Base) SetTheme(t \*Theme)](<#Base.SetTheme>)
   - [func (b \*Base) SetThemeFunc(f func(inherited \*Theme) \*Theme)](<#Base.SetThemeFunc>)
   - [func (b \*Base) ShowPopover(content Widget, side window.PopupSide, onClose func()) (close func())](<#Base.ShowPopover>)
+  - [func (b \*Base) ShowPopoverNear(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())](<#Base.ShowPopoverNear>)
   - [func (b \*Base) ShowToast(t Toast) (close func())](<#Base.ShowToast>)
   - [func (b \*Base) Size() Size](<#Base.Size>)
   - [func (b \*Base) Theme() \*Theme](<#Base.Theme>)
@@ -4752,6 +4753,17 @@ func (b *Base) ShowPopover(content Widget, side window.PopupSide, onClose func()
 ```
 
 ShowPopover shows content in a floating panel on side of the widget, such as the calendar of a date picker below its field. The panel takes the widget's theme and the keyboard focus (Tab cycles inside it), and closes on Escape, on a click outside it, or when close is called; the focus then goes back to where it was, as Root.Pop does: only to a widget that can still take it, and not when the user moved the focus out of the panel. onClose, if set, runs when it closes. It does nothing and returns a no\-op while the widget is not in a Root.
+
+<a name="Base.ShowPopoverNear"></a>
+### func (\*Base) ShowPopoverNear
+
+```go
+func (b *Base) ShowPopoverNear(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())
+```
+
+ShowPopoverNear is ShowPopover for a popover next to anchor, a rectangle in window coordinates, such as a text caret, instead of next to the widget. The panel still belongs to the widget: it takes the widget's theme and layout direction.
+
+Experimental: new in 0.3; it may change in 0.4.
 
 <a name="Base.ShowToast"></a>
 ### func (\*Base) ShowToast

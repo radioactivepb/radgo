@@ -2,6 +2,7 @@ package screenshot
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
@@ -11,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -32,7 +34,11 @@ func TestCheckSize(t *testing.T) {
 			t.Errorf("checkSize(%v) accepted", wh)
 		}
 	}
-	if (*Options)(nil).maxPixels() != DefaultMaxPixels || (&Options{MaxPixels: -1}).maxPixels() != DefaultMaxPixels {
+	def := DefaultMaxPixels
+	if strconv.IntSize == 32 {
+		def = defaultMax32
+	}
+	if (*Options)(nil).maxPixels() != def || (&Options{MaxPixels: -1}).maxPixels() != def {
 		t.Error("default MaxPixels")
 	}
 }
@@ -86,13 +92,13 @@ func TestDecodeBytes(t *testing.T) {
 	if _, err := decodeBytes(withSize(p, 12000, 12000), DefaultMaxPixels); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("huge header: %v", err)
 	}
-	// 16 bits a channel: each pixel counts twice.
+	// 16 bits a channel: each pixel counts three times.
 	p16 := pngBytes(t, image.NewRGBA64(image.Rect(0, 0, 5, 5)))
-	if _, err := decodeBytes(p16, 49); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("16-bit, max 49: %v", err)
+	if _, err := decodeBytes(p16, 74); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("16-bit, max 74: %v", err)
 	}
-	if _, err := decodeBytes(p16, 50); err != nil {
-		t.Errorf("16-bit, max 50: %v", err)
+	if _, err := decodeBytes(p16, 75); err != nil {
+		t.Errorf("16-bit, max 75: %v", err)
 	}
 	// A header that claims another size than the data holds.
 	if _, err := decodeBytes(withSize(p, 3, 3), 100); err == nil {
@@ -120,14 +126,14 @@ func TestDecodeFile(t *testing.T) {
 	if err := os.WriteFile(good, pngBytes(t, image.NewGray(image.Rect(0, 0, 4, 4))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	img, err := decodeFile(good, 100)
+	img, err := decodeFile(context.Background(), good, 100)
 	if err != nil || img.Rect.Dx() != 4 {
 		t.Fatalf("decodeFile = %v, %v", img, err)
 	}
-	if _, err := decodeFile(dir, 100); err == nil {
+	if _, err := decodeFile(context.Background(), dir, 100); err == nil {
 		t.Error("a folder accepted")
 	}
-	if _, err := decodeFile(filepath.Join(dir, "none.png"), 100); err == nil {
+	if _, err := decodeFile(context.Background(), filepath.Join(dir, "none.png"), 100); err == nil {
 		t.Error("a missing file accepted")
 	}
 	// A file past maxFile is refused by its size (a sparse file: no
@@ -142,7 +148,7 @@ func TestDecodeFile(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if _, err := decodeFile(big, 100); !errors.Is(err, ErrTooLarge) {
+	if _, err := decodeFile(context.Background(), big, 100); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("big file: %v", err)
 	}
 }

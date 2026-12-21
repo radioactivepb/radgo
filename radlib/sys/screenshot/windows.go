@@ -157,13 +157,30 @@ func window(ctx context.Context, id uintptr, o *Options) (*Shot, error) {
 	if r, _, _ := procIsWindow.Call(id); r == 0 || !win32.IsWindowVisible(hwnd) || win32.IsIconic(hwnd) {
 		return nil, ErrNoWindow
 	}
-	var shot *Shot
-	err := onThread(func() error {
-		var err error
-		shot, err = printWindow(ctx, hwnd, o)
-		return err
-	})
-	return shot, err
+	// PrintWindow waits on the window's thread, which may stop
+	// answering at any time: run it on a goroutine of its own, so the
+	// caller can leave when ctx ends. An abandoned capture finishes (and
+	// frees what it made) whenever that thread answers.
+	type result struct {
+		shot *Shot
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		var r result
+		r.err = onThread(func() error {
+			var err error
+			r.shot, err = printWindow(ctx, hwnd, o)
+			return err
+		})
+		ch <- r
+	}()
+	select {
+	case r := <-ch:
+		return r.shot, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // printWindow has the window draw itself, GPU content and covered parts

@@ -214,7 +214,10 @@ func (cw *cocoaWindow) detachFromOwner() {
 	ow.win.Send("removeChildWindow:", cw.win)
 	cw.attached = false
 	if cw.w.modal {
-		if ow.modals--; ow.modals == 0 && !ow.w.closed {
+		if ow.modals--; ow.w.closed {
+			return
+		}
+		if ow.modals == 0 {
 			ow.setZoomEnabled(true)
 		}
 		ow.relevelTools()

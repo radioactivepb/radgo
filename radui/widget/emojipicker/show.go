@@ -8,7 +8,9 @@ import (
 )
 
 // ShowFor opens the picker in a popover at target's caret (below target
-// when it has no caret) and returns a function that closes it. A pick
+// when it has no caret) and returns a function that closes it. For a
+// target made of parts, such as RichEditor, the caret and the focus are
+// those of its first part that edits text. A pick
 // closes it, puts the focus back on target and inserts the emoji there
 // with widget.InsertText, then calls OnPick; Shift+click or Shift+Enter
 // inserts and keeps it open. If target has left its window by then,
@@ -53,14 +55,11 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 	return p.shown(r, target.WidgetBase().ShowPopover(p, window.PopupBelow, p.closed))
 }
 
-// focusable returns the part of w that takes the keys: w itself if it
-// can take the focus, else the first descendant that can and edits
-// text (a TextInserter or TextInputClient), else the first that can, or
-// nil.
+// focusable returns the part of w that takes the keys: the first of w
+// and its descendants, in tree order, that can take the focus and edits
+// text (a TextInserter or TextInputClient that is not read-only), else
+// the first that can take the focus, or nil.
 func focusable(w widget.Widget) widget.Widget {
-	if w.WidgetBase().Focusable() && !w.WidgetBase().Hidden() {
-		return w
-	}
 	if f := findFocusable(w, true); f != nil {
 		return f
 	}
@@ -85,7 +84,11 @@ func findFocusable(w widget.Widget, text bool) widget.Widget {
 	return nil
 }
 
+// editsText reports whether w is a text widget that takes edits.
 func editsText(w widget.Widget) bool {
+	if ro, ok := w.(interface{ ReadOnly() bool }); ok && ro.ReadOnly() {
+		return false
+	}
 	_, ins := w.(widget.TextInserter)
 	_, tic := w.(widget.TextInputClient)
 	return ins || tic
@@ -153,6 +156,20 @@ func (p *Picker) closed() {
 	p.showGen++
 }
 
+// insert puts s into target. A target that takes no inserts itself (a
+// widget made of parts) gets it through editor, its part with the
+// focus, and if that does not take it either, as typed text.
+func insert(target, editor widget.Widget, s string) {
+	if _, ok := target.(widget.TextInserter); ok || editor == nil || editor == target {
+		widget.InsertText(target, s)
+		return
+	}
+	if editor.WidgetBase().Root() != nil && widget.InsertText(editor, s) {
+		return
+	}
+	widget.InsertText(target, s)
+}
+
 // shiftHeld reports whether Shift is held now.
 func (p *Picker) shiftHeld() bool {
 	r := p.Root()
@@ -173,18 +190,13 @@ func (p *Picker) pick(e *emoji.Emoji, keep bool) {
 	if e == nil {
 		return
 	}
-	target := p.target
-	if _, ok := target.(widget.TextInserter); !ok && p.editor != nil && editsText(p.editor) {
-		// A target made of parts that takes no inserts itself: its
-		// text part does.
-		target = p.editor
-	}
+	target, editor := p.target, p.editor
 	p.addRecent(e)
 	if !keep && p.closeFn != nil {
 		p.close() // the focus goes back to target first
 	}
 	if target != nil && target.WidgetBase().Root() != nil {
-		widget.InsertText(target, e.String())
+		insert(target, editor, e.String())
 	}
 	if p.OnPick != nil {
 		p.OnPick(Pick{Emoji: e, KeepOpen: keep})

@@ -409,8 +409,11 @@ func TestMPRISDroppedShuffle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := c.SetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle", dbus.Variant{Sig: "b", Value: true}); err != nil {
-		t.Fatal(err)
+	// Several dropped requests start one revert at a time.
+	for i := 0; i < 20; i++ {
+		if err := c.SetProperty(ctx, testBusName, mpris.ObjectPath, playerIface, "Shuffle", dbus.Variant{Sig: "b", Value: true}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -484,5 +487,24 @@ func TestFromHandler(t *testing.T) {
 	}
 	if fromHandler(context.DeadlineExceeded) {
 		t.Error("fromHandler(timeout)")
+	}
+}
+
+// TestMPRISIdentityText checks that an Identity that is not valid UTF-8
+// does not cost the player its bus connection.
+func TestMPRISIdentityText(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	s, err := New(context.Background(), &Options{Name: "radlibtest", Identity: "Lecteur\xe9\x00", DesktopEntry: "app\xff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := controller(t)
+	all, err := c.GetAllProperties(context.Background(), testBusName, mpris.ObjectPath, "org.mpris.MediaPlayer2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all["Identity"] != "Lecteur\uFFFD" || all["DesktopEntry"] != "app\uFFFD" {
+		t.Fatalf("Identity %q, DesktopEntry %q", all["Identity"], all["DesktopEntry"])
 	}
 }

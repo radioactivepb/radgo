@@ -120,12 +120,34 @@ var (
 	macErr      error
 
 	// The cover images: curImage is what the request handler returns.
-	// An image is released only two replacements later, so a request
-	// in flight never gets a freed image.
+	// Every reference the package holds (the image's own, and one more
+	// for each time the handler hands it out, since MediaPlayer may
+	// retain it only after the handler returns) is released only two
+	// replacements later, so an image in use is never freed.
 	imagesMu sync.Mutex
-	images   []objc.ID
+	images   []heldImage
+	imageGen uint64
 	curImage atomic.Uintptr
 )
+
+// heldImage is one reference to an image, from replacement gen.
+type heldImage struct {
+	img objc.ID
+	gen uint64
+}
+
+// handOutImage returns the current image for the request handler, with
+// a reference of its own kept until two replacements later.
+func handOutImage() uintptr {
+	imagesMu.Lock()
+	defer imagesMu.Unlock()
+	img := objc.ID(curImage.Load())
+	if img != 0 {
+		img.Retain()
+		images = append(images, heldImage{img, imageGen})
+	}
+	return uintptr(img)
+}
 
 // macCallbacks makes the process's callbacks and blocks.
 func macCallbacks() error {
@@ -143,7 +165,7 @@ func macCallbacks() error {
 			macBlocks = append(macBlocks, newBlock(cb))
 		}
 		// NSImage * (^)(CGSize size)
-		cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) { a.R0 = curImage.Load() })
+		cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) { a.R0 = handOutImage() })
 		if err != nil {
 			macErr = fmt.Errorf("nowplaying: %w", err)
 			return
@@ -165,12 +187,13 @@ type macBackend struct {
 	appKit  bool
 
 	// The last http(s) cover downloaded, and the one being downloaded.
-	fetchMu   sync.Mutex
-	fetchURL  string
-	fetchData []byte
-	fetching  string
-	fetchStop context.CancelFunc
-	fetchCtx  context.Context
+	fetchMu     sync.Mutex
+	fetchURL    string
+	fetchData   []byte
+	fetching    string
+	fetchCancel context.CancelFunc // the download in flight
+	fetchStop   context.CancelFunc
+	fetchCtx    context.Context
 }
 
 func newBackend(ctx context.Context, s *Session) (backend, error) {
@@ -356,31 +379,35 @@ func (b *macBackend) setArtwork(st *snapshot) {
 	if img == 0 {
 		return
 	}
-	// The handler returns the new image before the artwork can ask. The
-	// newest image kept is always the one it returns, so the ring below
-	// never releases it.
-	curImage.Store(uintptr(img))
+	// The handler returns the new image before the artwork can ask.
+	keepImage(img)
 	var art objc.ID
 	if cls := objc.Class("MPMediaItemArtwork"); cls != 0 {
 		art = cls.Send("alloc").Send("initWithBoundsSize:requestHandler:", img.SendSize("size"), macArtBlock.id())
 	}
-	keepImage(img)
 	if art == 0 {
 		return // no cover; the old artwork was dropped already
 	}
 	b.replaceArtwork(art, data)
 }
 
-// keepImage adds img (retained), the one curImage holds, to the images
-// kept, releasing those more than two replacements old.
+// keepImage makes img (retained) the image the handler returns, and
+// releases the references from more than two replacements ago.
 func keepImage(img objc.ID) {
 	imagesMu.Lock()
 	defer imagesMu.Unlock()
-	images = append(images, img)
-	for len(images) > 3 {
-		images[0].Release()
-		images = images[1:]
+	imageGen++
+	curImage.Store(uintptr(img))
+	images = append(images, heldImage{img, imageGen})
+	kept := images[:0]
+	for _, h := range images {
+		if h.gen+2 < imageGen {
+			h.img.Release()
+		} else {
+			kept = append(kept, h)
+		}
 	}
+	images = kept
 }
 
 // replaceArtwork makes art (retained; 0 for none) the cover for data.
@@ -402,9 +429,15 @@ func (b *macBackend) remoteArt(u string) []byte {
 	if b.fetching == u {
 		return nil
 	}
+	// One download at a time: a new cover URL cancels the last one.
+	if b.fetchCancel != nil {
+		b.fetchCancel()
+	}
 	b.fetching = u
-	ctx := b.fetchCtx
+	ctx, cancel := context.WithCancel(b.fetchCtx)
+	b.fetchCancel = cancel
 	go func() {
+		defer cancel()
 		data := fetchArt(ctx, u)
 		b.fetchMu.Lock()
 		if b.fetching == u {

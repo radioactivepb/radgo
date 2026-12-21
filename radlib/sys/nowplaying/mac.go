@@ -149,7 +149,7 @@ func readRegular(path string) []byte {
 	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() > DefaultMaxArtBytes {
 		return nil
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, artOpenFlags, 0)
 	if err != nil {
 		return nil
 	}

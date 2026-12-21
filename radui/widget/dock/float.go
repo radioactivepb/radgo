@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -147,9 +148,18 @@ func (d *Dock) openFloats() {
 			fv.setTitle(d)
 		case errors.Is(err, window.ErrBadOwner):
 			d.pending = true
+		case f == d.trying: // floatPanels undoes it
 		default:
 			failed = append(failed, f)
 		}
+	}
+	if !d.pending {
+		d.retry = 0
+	} else if r != nil {
+		// The dock's window is hidden: try again later, less often the
+		// longer it stays hidden.
+		d.retry = min(max(2*d.retry, retryMin), retryMax)
+		d.retryFloats(d.retry)
 	}
 	if len(failed) == 0 {
 		return
@@ -160,6 +170,44 @@ func (d *Dock) openFloats() {
 		}
 	}
 	d.rebuild()
+}
+
+const (
+	retryMin = 250 * time.Millisecond
+	retryMax = 4 * time.Second
+)
+
+// retryFloats runs openFloats after wait (on the next frame for 0)
+// while a float waits for its window, once at a time.
+func (d *Dock) retryFloats(wait time.Duration) {
+	r := d.Root()
+	if !d.pending || d.posted || r == nil {
+		return
+	}
+	d.posted = true
+	run := func() {
+		d.posted = false
+		if d.pending {
+			d.openFloats()
+		}
+	}
+	if wait <= 0 {
+		r.Post(run)
+	} else {
+		r.After(wait, run)
+	}
+}
+
+// dockNoFloat docks the floating panels that may not float: a Layout
+// may name them (Options.NoFloat already docks every float).
+func (d *Dock) dockNoFloat() {
+	for _, f := range slices.Clone(d.m.floats) {
+		for _, id := range slices.Clone(f.group.panels) {
+			if p := d.panels[id]; p != nil && p.NoFloat {
+				d.m.redock(id)
+			}
+		}
+	}
 }
 
 // toolOptions returns the options of fv's window: its saved size, and
@@ -312,18 +360,24 @@ func (d *Dock) floatPanels(ids []string, sel string, p *at) bool {
 		return false
 	}
 	d.syncSizes()
-	prevSel := g.sel
+	prevSel, at := g.sel, indexOf(g.panels, ids[0])
 	f := d.m.float(ids, sel, d.newFloatWin(ids, g, p))
+	d.trying = f
 	d.rebuild()
+	d.trying = nil
 	if fv := d.floats[f]; fv != nil && fv.root != nil {
 		return true
 	}
-	// Undo: dock them again (openFloats did, unless the float waits),
-	// with the selection they had.
-	for _, id := range ids {
-		d.m.redock(id)
+	// Undo: back into the group they left when it is still there (a
+	// float they were torn from), else docked where they were.
+	if len(g.panels) > 0 && d.m.group(g.panels[0]) == g {
+		d.m.drop(ids, sel, target{group: g, side: Tab, index: min(at, len(g.panels))})
+	} else {
+		for _, id := range ids {
+			d.m.redock(id)
+		}
 	}
-	if ng := d.m.group(prevSel); ng != nil && ng.float == nil && contains1(ng.panels, ids[0]) {
+	if ng := d.m.group(prevSel); ng != nil && contains1(ng.panels, ids[0]) {
 		ng.sel = prevSel
 	}
 	d.rebuild()

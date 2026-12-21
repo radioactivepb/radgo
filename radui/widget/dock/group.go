@@ -27,16 +27,18 @@ func newGroupView(d *Dock, n *node) *groupView {
 	g.grip = &grip{g: g}
 	g.tabs = widget.NewTabBar()
 	g.tabs.Reorderable = true
-	allNoClose := true
+	anyNoClose := false
 	for _, id := range n.panels {
 		p := d.panels[id]
 		i := g.tabs.Add(p.Title)
 		if p.Icon != nil {
 			g.tabs.SetIcon(i, p.Icon)
 		}
-		allNoClose = allNoClose && p.NoClose
+		anyNoClose = anyNoClose || p.NoClose
 	}
-	g.tabs.NoClose = allNoClose
+	// The bar has close buttons on every tab or on none: none when a
+	// panel of the group cannot close (the menu still closes the others).
+	g.tabs.NoClose = anyNoClose
 	if i := indexOf(n.panels, n.sel); i >= 0 {
 		g.tabs.Select(i)
 	}

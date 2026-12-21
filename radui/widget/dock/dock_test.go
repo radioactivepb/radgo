@@ -48,6 +48,7 @@ func winCenter(w widget.Widget) gfx.Point {
 // coordinates).
 func tabDrag(t *testing.T, d *Dock, h *widgettest.Harness, id string, to gfx.Point) {
 	t.Helper()
+	h.Frame() // lays out what a move rebuilt
 	g := d.groups[d.m.group(id)]
 	if g == nil {
 		t.Fatalf("no group for %s", id)
@@ -305,5 +306,56 @@ func TestDockMenuAndAccess(t *testing.T) {
 	h.Frame()
 	if got := layStr(d); got != "V(H(C [b]) [a])" {
 		t.Errorf("after Move to Bottom: %s", got)
+	}
+}
+
+func TestDockFocusSurvivesMoves(t *testing.T) {
+	d, h, _ := testDock(t, "H([a] C [b] [c])", false)
+	r := h.Root()
+	r.SetFocus(d.groups[d.m.group("a")].tabs)
+	d.moveToEdge("a", Bottom)
+	if g := d.groups[d.m.group("a")]; r.Focus() != g.tabs {
+		t.Errorf("focus after Move to Bottom: %T, want a's new tab bar", r.Focus())
+	}
+	// A dragged tab takes the focus; it follows the panel.
+	tabDrag(t, d, h, "c", gfx.Point{X: 400, Y: 5})
+	if g := d.groups[d.m.group("c")]; r.Focus() != g.tabs {
+		t.Errorf("focus after a drag: %T, want c's new tab bar", r.Focus())
+	}
+	r.SetFocus(d.opt.Center)
+	d.Move("b", "", Top)
+	if r.Focus() != d.opt.Center {
+		t.Errorf("focus after another panel moved: %T, want the center", r.Focus())
+	}
+}
+
+func TestDockF6FromContent(t *testing.T) {
+	var ps []*Panel
+	fields := map[string]*widget.TextField{}
+	for _, id := range []string{"a", "b", "c"} {
+		f := widget.NewTextField("")
+		fields[id] = f
+		ps = append(ps, &Panel{ID: id, Title: id, Content: f})
+	}
+	d := New(ps, Layout{Root: lay(t, "H([a] [b] [c])")}, nil)
+	h := widgettest.New(t, d, &widgettest.Options{Width: 800, Height: 600})
+	h.Root().SetFocus(fields["b"])
+	h.Press(window.KeyF6, 0)
+	if h.Root().Focus() != d.groups[d.m.group("c")].tabs {
+		t.Errorf("F6 from b's content went to %T, want c's tabs", h.Root().Focus())
+	}
+}
+
+func TestDockTopTabStrip(t *testing.T) {
+	d, h, _ := testDock(t, "V([a b] H([c] C))", false)
+	g := d.groups[d.m.group("a")]
+	wr := g.tabs.WindowRect()
+	if wr.Y > 2 {
+		t.Fatalf("group a is not at the top: %v", wr)
+	}
+	end := g.tabs.TabRect(1)
+	tabDrag(t, d, h, "c", gfx.Point{X: wr.X + end.X + end.W + 5, Y: wr.Y + 5})
+	if got := layStr(d); got != "V([a b c*] C)" {
+		t.Errorf("drop on the top tab strip: %s", got)
 	}
 }

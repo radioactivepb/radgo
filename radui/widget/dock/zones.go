@@ -68,19 +68,6 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		}
 		return gfx.Rect{X: r.X + r.W - w, Y: r.Y, W: w, H: r.H}
 	}
-	// The dock's edges.
-	switch {
-	case pos.X < edgeZone:
-		s := physical(true)
-		return zone{target{side: s}, strip(b, s)}, true
-	case pos.X >= b.W-edgeZone:
-		s := physical(false)
-		return zone{target{side: s}, strip(b, s)}, true
-	case pos.Y < edgeZone:
-		return zone{target{side: Top}, strip(b, Top)}, true
-	case pos.Y >= b.H-edgeZone:
-		return zone{target{side: Bottom}, strip(b, Bottom)}, true
-	}
 	// A group, or the center.
 	var hit *node
 	var r gfx.Rect
@@ -104,6 +91,27 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		}
 		return true
 	})
+	// A tab strip, even along the dock's edge.
+	if g := d.groups[hit]; g != nil && hit != nil && pos.Y < r.Y+g.header() {
+		hr := d.rectOf(g.tabs)
+		hr.H = max(hr.H, g.header())
+		i := g.gapAt(pos.X - hr.X)
+		x := hr.X + g.gapX(i)
+		return zone{target{group: hit, side: Tab, index: i}, gfx.Rect{X: x - 2, Y: hr.Y, W: 4, H: hr.H}}, true
+	}
+	// The dock's edges.
+	switch {
+	case pos.X < edgeZone:
+		s := physical(true)
+		return zone{target{side: s}, strip(b, s)}, true
+	case pos.X >= b.W-edgeZone:
+		s := physical(false)
+		return zone{target{side: s}, strip(b, s)}, true
+	case pos.Y < edgeZone:
+		return zone{target{side: Top}, strip(b, Top)}, true
+	case pos.Y >= b.H-edgeZone:
+		return zone{target{side: Bottom}, strip(b, Bottom)}, true
+	}
 	if hit == nil {
 		return zone{}, false
 	}
@@ -111,14 +119,6 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		own := true // every panel of the group is dragged
 		for _, id := range hit.panels {
 			own = own && contains1(ids, id)
-		}
-		hr := d.rectOf(g.tabs)
-		hr.H = max(hr.H, g.header())
-		if pos.Y < r.Y+g.header() {
-			// The tab strip: a tab at the gap under the pointer.
-			i := g.gapAt(pos.X - hr.X)
-			x := hr.X + g.gapX(i)
-			return zone{target{group: hit, side: Tab, index: i}, gfx.Rect{X: x - 2, Y: hr.Y, W: 4, H: hr.H}}, true
 		}
 		body := gfx.Rect{X: r.X, Y: r.Y + g.header(), W: r.W, H: r.H - g.header()}
 		fx, fy := (pos.X-body.X)/body.W, (pos.Y-body.Y)/body.H

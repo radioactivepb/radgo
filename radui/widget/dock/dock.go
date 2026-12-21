@@ -23,7 +23,8 @@ type Panel struct {
 	Icon widget.Icon
 	// Content is what the panel shows.
 	Content widget.Widget
-	// NoClose gives the panel no close button and no Close command.
+	// NoClose gives the panel no Close command, and its group's tabs
+	// no close buttons while it is in the group.
 	NoClose bool
 	// NoFloat keeps the panel docked: it is not floated.
 	NoFloat bool
@@ -253,6 +254,32 @@ func (d *Dock) syncSizes() {
 // rebuild makes the widgets for the model's tree again: Panes for the
 // splits, a groupView for each group, and the center.
 func (d *Dock) rebuild() {
+	// The focus survives: on a widget that is in the new tree too (a
+	// panel's content, the center), or on the header of the group that
+	// now holds the panel whose header had it.
+	r := d.Root()
+	var focus widget.Widget
+	headerOf := ""
+	if r != nil {
+		focus = r.Focus()
+		if g := d.focusedGroup(); g != nil {
+			headerOf = g.n.sel
+		}
+	}
+	defer func() {
+		if r == nil || focus == nil || r.Focus() != nil {
+			return
+		}
+		if headerOf != "" {
+			if g := d.groups[d.m.group(headerOf)]; g != nil {
+				r.SetFocus(g.tabs)
+				return
+			}
+		}
+		if focus.WidgetBase().Root() == r {
+			r.SetFocus(focus)
+		}
+	}()
 	d.groups = map[*node]*groupView{}
 	d.splits = map[*node]*widget.Panes{}
 	d.tree = d.build(d.m.root)
@@ -332,20 +359,24 @@ func (d *Dock) Event(e widget.Event) bool {
 	return false
 }
 
-// areas returns the focus stops of F6 in tree order: each group's tab
-// bar, and the center when it can take the focus.
-func (d *Dock) areas() []widget.Widget {
-	var out []widget.Widget
+// area is a stop of F6: the widget the focus is in when it is in the
+// area, and the one F6 focuses.
+type area struct{ in, to widget.Widget }
+
+// areas returns the stops of F6 in tree order: each group (its tab bar
+// takes the focus), and the center when it can take the focus.
+func (d *Dock) areas() []area {
+	var out []area
 	walk(d.m.root, func(n *node) bool {
 		switch {
 		case !n.leaf():
 		case n.center:
 			if c := d.opt.Center; c != nil && firstFocusable(c) != nil {
-				out = append(out, c)
+				out = append(out, area{c, firstFocusable(c)})
 			}
 		default:
 			if g := d.groups[n]; g != nil {
-				out = append(out, g.tabs)
+				out = append(out, area{g, g.tabs})
 			}
 		}
 		return true
@@ -363,7 +394,7 @@ func (d *Dock) cycleFocus(back bool) bool {
 	cur := -1
 	if f := r.Focus(); f != nil {
 		for i, a := range as {
-			if isIn(f, a) {
+			if isIn(f, a.in) {
 				cur = i
 				break
 			}
@@ -378,9 +409,7 @@ func (d *Dock) cycleFocus(back bool) bool {
 	case cur >= 0:
 		next = (cur + 1) % len(as)
 	}
-	if w := firstFocusable(as[next]); w != nil {
-		r.SetFocus(w)
-	}
+	r.SetFocus(as[next].to)
 	return true
 }
 

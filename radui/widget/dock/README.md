@@ -392,7 +392,8 @@ type Panel struct {
     Icon widget.Icon
     // Content is what the panel shows.
     Content widget.Widget
-    // NoClose gives the panel no close button and no Close command.
+    // NoClose gives the panel no Close command, and its group's tabs
+    // no close buttons while it is in the group.
     NoClose bool
     // NoFloat keeps the panel docked: it is not floated.
     NoFloat bool

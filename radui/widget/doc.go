@@ -266,6 +266,20 @@
 // menu's full-screen command still acts on the owner while a dialog
 // window is open.
 //
+// # Tool windows
+//
+// Root.OpenToolWindow shows a widget in a tool window owned by the
+// Root's window (window.Options.ToolWindow): a floating panel or a
+// palette. It stays above its owner, is left out of the task bar, and
+// hides and closes with it, but is not modal: the owner keeps its input.
+// Its Root is driven by the owner's as a dialog window's is, and key
+// presses its widgets leave unused go to the owner's menu shortcuts and
+// Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of
+// its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd,
+// whether it ended outside every window of the app and where. Package
+// widget/dock builds its floating panels on these. Experimental: new in
+// 0.3; real desktops are untested.
+//
 // # Remembering window and layout state
 //
 // A StateKeeper restores a SavedState (window size, maximized and

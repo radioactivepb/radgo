@@ -32,10 +32,9 @@ type writer struct {
 // content about to be written, equals what is there; when the record
 // lists it as the program (Install chose that path itself, and
 // app/update replaces the file in place); or when the record lists it
-// as planned (an install stopped between the rename and the hash) in
-// the default install folder, which is named for the app's ID. A nil
-// newSum (the check before the first write) lets other planned entries
-// pass; the write decides.
+// as planned (an install stopped between the rename and the hash: plan
+// records a path only once check cleared it), except in a folder the
+// caller chose with Options.Dir, where newSum must match.
 func (w *writer) check(path string, newSum func() (string, error)) error {
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -53,10 +52,7 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 	e, listed := w.rec.entry(path)
 	if listed && fi.Mode().IsRegular() && e.Link == "" {
 		inDir := within(path, w.roots.dir)
-		if inDir && (path == w.rec.Target || e.SHA256 == "" && !w.rec.CustomDir) {
-			return nil
-		}
-		if e.SHA256 == "" && newSum == nil {
+		if inDir && path == w.rec.Target || e.SHA256 == "" && !(inDir && w.rec.CustomDir) {
 			return nil
 		}
 		if cur, err := hashFile(path); err == nil {

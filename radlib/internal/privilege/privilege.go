@@ -2,10 +2,10 @@
 // ask without importing each other: does this process run with
 // administrator rights, and was it started as a sys/elevate helper?
 //
-// app/install refuses to run elevated (SR0 I8), and app/settings,
-// app/logging, app/crash and app/instance refuse in helper mode (SR0
-// I4), because both would make an elevated process read or write
-// folders the user can change.
+// app/install refuses to run elevated (SR0 I8), because that would
+// make an elevated process read or write files the user can change.
+// Helper mode (SR0 I4) lets packages that write to the user's folders
+// refuse inside a sys/elevate helper.
 package privilege
 
 import "os"
@@ -23,5 +23,6 @@ func HelperMode() bool { return IsHelper(os.Args) }
 
 // Elevated reports whether this process has administrator rights:
 // effective user ID 0 on Unix, an elevated token (TokenElevation) on
-// Windows. Elsewhere it reports false.
+// Windows. When Windows cannot say, it reports true, so callers that
+// refuse to run elevated fail closed. Elsewhere it reports false.
 func Elevated() bool { return elevated() }

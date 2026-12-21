@@ -27,7 +27,12 @@ func TestShortcodeAt(t *testing.T) {
 		{":Thu", 4, -1, ""},
 		{":thu", 9, -1, ""},
 		{":thu", -1, -1, ""},
-		{"é:sm", len("é:sm"), len("é"), "sm"},
+		{"é:sm", len("é:sm"), -1, ""},
+		{"NOTE:sm", 7, -1, ""},
+		{"10AM:ok", 7, -1, ""},
+		{"время:he", len("время:he"), -1, ""},
+		{"«:sm", len("«:sm"), len("«"), "sm"},
+		{"a_:sm", 5, 2, "sm"},
 	} {
 		start, pre := shortcodeAt(c.text, c.caret)
 		if c.pre == "t" { // fewer than two letters

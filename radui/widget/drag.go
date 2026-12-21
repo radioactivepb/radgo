@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
+	"time"
 )
 
 // Drag is a drag and drop of items between widgets: rows of a List,
@@ -78,6 +79,46 @@ type Drag struct {
 	img     *text.Layout
 	imgRect gfx.Rect // where the image was painted, window coordinates
 	endHook func()   // the source view's own end, before OnEnd
+	// endKind, endX, endY and endOK are what the desktop said about the
+	// end of a drag handed to it (window.DragEndEvent).
+	endKind    window.DragEndKind
+	endX, endY int
+	endOK      bool
+	endOwn     bool // the end point is on a window of this process
+	// overOwn is set while the drag, handed to the desktop, is over a
+	// window of this process, and leftAt is when it last left one: where
+	// the desktop gives no end point (Wayland), they tell a drop on one
+	// of our windows that nothing took from one outside them.
+	overOwn bool
+	leftAt  time.Time
+}
+
+// DroppedOutside reports, from OnEnd, that the user let go of the drag
+// outside every window of this process and no application took it.
+// It is false for a drag dropped on a window of this process (taken
+// by a target or not, where the platform tells the end point), for a
+// cancelled one, and where the platform cannot tell a drop from a
+// cancel (window.DragEndUnknown, as on Wayland when the compositor does
+// not report the drop). Whether the end point is on one of the
+// process's windows is estimated from each window's position and size,
+// so a drop just outside a window's edge may count as on it. Where the
+// platform gives no end point (Wayland), a drop counts as on one of
+// them when the drag was over one at the end, or left one within a
+// moment of it.
+//
+// Experimental: new in 0.3.
+func (d *Drag) DroppedOutside() bool {
+	return d.out && !d.dropped && !d.endOwn && d.endKind == window.DragEndDropped && d.done == window.DragNone
+}
+
+// DropPoint returns, from OnEnd, where on the desktop a drag that left
+// its window ended, in the coordinates of window.Window.ScreenPosition;
+// ok is false for a drag that ended inside its window and where the
+// platform does not say (Wayland).
+//
+// Experimental: new in 0.3.
+func (d *Drag) DropPoint() (x, y int, ok bool) {
+	return d.endX, d.endY, d.endOK
 }
 
 // finish reports the end of the drag to its source.
@@ -257,6 +298,8 @@ func (r *Root) BeginDrag(d *Drag) bool {
 	dragSession.d = d
 	dragSession.Unlock()
 	d.root, d.out, d.dropped, d.done = r, false, false, window.DragNone
+	d.endKind, d.endX, d.endY, d.endOK, d.endOwn = window.DragEndUnknown, 0, 0, false, false
+	d.overOwn, d.leftAt = false, time.Time{}
 	if d.Label != "" || d.Icon != nil || d.Count > 1 {
 		face := r.theme.Body()
 		d.img = face.Layout(d.Label, text.Options{MaxWidth: 240, Truncate: true})
@@ -421,6 +464,9 @@ func (r *Root) endDrag() {
 // serves its root. OnEnd gets what a drop in this process did, if one
 // happened, and DragNone otherwise. Safe to call more than once.
 func (r *Root) endDragClosed() {
+	if r.over != nil && r.over.Source != nil && r.over.overOwn {
+		r.over.overOwn, r.over.leftAt = false, r.now() // a window under it closed
+	}
 	r.over = nil
 	d := r.drag
 	if d == nil {
@@ -437,6 +483,12 @@ func (r *Root) endDragClosed() {
 	d.finish(act)
 }
 
+// leaveSlack is how soon after the drag left one of this process's
+// windows an end without an end point still counts as on that window:
+// at a drop that nothing takes, the desktop sends the leave and the end
+// together.
+const leaveSlack = 150 * time.Millisecond
+
 // dragEnded handles the desktop's end of a drag this Root handed out,
 // reporting whether the event was for it.
 func (r *Root) dragEnded(e window.DragEndEvent) bool {
@@ -447,6 +499,21 @@ func (r *Root) dragEnded(e window.DragEndEvent) bool {
 	act := e.Action
 	if d.dropped {
 		act = d.done // a drop in this process knows what it did
+	} else {
+		d.done = act // what another application did, for DroppedOutside
+	}
+	d.endKind = e.Kind
+	d.endX, d.endY, d.endOK = e.ScreenX, e.ScreenY, e.ScreenKnown
+	// A drop that no target took may still have landed on one of this
+	// process's windows (Windows reports a drop there that nothing
+	// accepted as dropped).
+	// Without an end point (Wayland), a drop is on one of our windows
+	// when the drag was over one at the end: the desktop tells that
+	// window the drag left just before it ends the drag.
+	if e.ScreenKnown {
+		d.endOwn = r.ownWindowAt(e.ScreenX, e.ScreenY)
+	} else {
+		d.endOwn = d.overOwn || !d.leftAt.IsZero() && r.now().Sub(d.leftAt) < leaveSlack
 	}
 	r.endDrag()
 	d.finish(act)
@@ -528,4 +595,44 @@ func (r *Root) paintDragImage(c gfx.Canvas, region gfx.Rect) {
 		n := t.Face(Bold, t.FontSize*0.8).Layout(strconv.Itoa(d.Count), text.Options{})
 		p.DrawLayout(n, cx-n.Width/2, cy-n.Height/2, t.AccentText)
 	}
+}
+
+// titleBarSlack is how far below a window's content size its frame is
+// taken to reach, for ownWindowAt: the frame's position includes the
+// title bar, its size here does not.
+const titleBarSlack = 40
+
+// ownWindowAt reports whether desktop point x, y (ScreenPosition's
+// coordinates) is on a shown window of this process that r can reach:
+// the windows of the loop that serves r (Run, RunWith, an App), or r's
+// alone, with their dialog and tool windows. A window's area is an
+// estimate: its frame's position and its content size, plus
+// titleBarSlack; other applications' windows over it are not seen.
+func (r *Root) ownWindowAt(x, y int) bool {
+	top := r
+	for o := top.ownerRoot(); o != nil; o = top.ownerRoot() {
+		top = o
+	}
+	roots := []*Root{top}
+	if top.set != nil {
+		roots = top.set.roots
+	}
+	var hit func(rs []*Root) bool
+	hit = func(rs []*Root) bool {
+		for _, c := range rs {
+			if w, ok := c.host.(*window.Window); ok && w.Visible() {
+				if wx, wy, ok := w.ScreenPosition(); ok {
+					ww, wh := w.Size()
+					if x >= wx && y >= wy && x < wx+ww && y < wy+wh+titleBarSlack {
+						return true
+					}
+				}
+			}
+			if hit(c.ownedRoots()) {
+				return true
+			}
+		}
+		return false
+	}
+	return hit(roots)
 }

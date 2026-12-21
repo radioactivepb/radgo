@@ -95,6 +95,10 @@ The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunA
 
 Known gaps: GNOME by default attaches a modal dialog to its owner, so there it cannot be moved off the window. On Wayland the desktop decides which window gets the focus when the dialog closes. On macOS the View menu's full\-screen command still acts on the owner while a dialog window is open.
 
+### Tool windows
+
+Root.OpenToolWindow shows a widget in a tool window owned by the Root's window (window.Options.ToolWindow): a floating panel or a palette. It stays above its owner, is left out of the task bar, and hides and closes with it, but is not modal: the owner keeps its input. Its Root is driven by the owner's as a dialog window's is, and key presses its widgets leave unused go to the owner's menu shortcuts and Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd, whether it ended outside every window of the app and where. Package widget/dock builds its floating panels on these. Experimental: new in 0.3; real desktops are untested.
+
 ### Remembering window and layout state
 
 A StateKeeper restores a SavedState (window size, maximized and fullscreen, SplitView ratios, Panes sizes and collapsed panes, Table column widths, sorting and shown columns, the shown Tabs page, expanded Tree nodes) and captures it again, for the app to keep between launches, typically as a field of its settings struct in radlib's app/settings (see ExampleStateKeeper). Widgets are opted in one by one under names the app picks. The window's position is not kept (radui cannot place a top\-level window, and Wayland lets no app do it). Status: the widget part is tested; the window part is tested against a stand\-in window only, not yet on a real desktop.
@@ -572,6 +576,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*Dialog) Overflows() bool](<#Dialog.Overflows>)
   - [func (d \*Dialog) Paint(p \*Painter)](<#Dialog.Paint>)
   - [func (d \*Dialog) Window() \*window.Window](<#Dialog.Window>)
+- [type Detacher](<#Detacher>)
 - [type DiffAction](<#DiffAction>)
 - [type DiffLine](<#DiffLine>)
 - [type DiffView](<#DiffView>)
@@ -637,6 +642,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type DocumentOptions](<#DocumentOptions>)
 - [type Drag](<#Drag>)
   - [func (d \*Drag) CopyKey() bool](<#Drag.CopyKey>)
+  - [func (d \*Drag) DropPoint() (x, y int, ok bool)](<#Drag.DropPoint>)
+  - [func (d \*Drag) DroppedOutside() bool](<#Drag.DroppedOutside>)
   - [func (d \*Drag) Mimes() []string](<#Drag.Mimes>)
 - [type DragTarget](<#DragTarget>)
 - [type Dragger](<#Dragger>)
@@ -1122,6 +1129,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (r \*Root) Layout()](<#Root.Layout>)
   - [func (r \*Root) Locale() locale.Tag](<#Root.Locale>)
   - [func (r \*Root) Mods() window.Mods](<#Root.Mods>)
+  - [func (r \*Root) OpenToolWindow(content Widget, o \*ToolWindowOptions) (\*Root, error)](<#Root.OpenToolWindow>)
   - [func (r \*Root) Paint(c gfx.Canvas)](<#Root.Paint>)
   - [func (r \*Root) PaintContent(c gfx.Canvas, view gfx.Rect)](<#Root.PaintContent>)
   - [func (r \*Root) Pointer() gfx.Point](<#Root.Pointer>)
@@ -1377,6 +1385,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*TabBar) SetModified(i int, on bool)](<#TabBar.SetModified>)
   - [func (t \*TabBar) SetTitle(i int, s string)](<#TabBar.SetTitle>)
   - [func (t \*TabBar) ThemeChanged()](<#TabBar.ThemeChanged>)
+  - [func (t \*TabBar) TabRect(i int) gfx.Rect](<#TabBar.TabRect>)
   - [func (t \*TabBar) Title(i int) string](<#TabBar.Title>)
 - [type Table](<#Table>)
   - [func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) \*Table](<#NewTable>)
@@ -1585,6 +1594,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 - [type Tokens](<#Tokens>)
   - [func (tk Tokens) Clamped() Tokens](<#Tokens.Clamped>)
   - [func (tk Tokens) Palette(s Scheme) Palette](<#Tokens.Palette>)
+- [type ToolWindowOptions](<#ToolWindowOptions>)
 - [type Toolbar](<#Toolbar>)
   - [func NewToolbar(items ...Widget) \*Toolbar](<#NewToolbar>)
   - [func (t \*Toolbar) Access(c \*AccessContext)](<#Toolbar.Access>)
@@ -1939,6 +1949,14 @@ var ErrImageSource = errors.New("widget: unsupported image source")
 
 ```go
 var ErrNoDialogWindow = errors.New("widget: dialog windows need a window.Window host")
+```
+
+<a name="ErrNoToolWindow"></a>ErrNoToolWindow is OpenToolWindow's error when the Root's host cannot open tool windows: it is not a \*window.Window.
+
+Experimental: new in 0.3.
+
+```go
+var ErrNoToolWindow = errors.New("widget: tool windows need a window.Window host")
 ```
 
 <a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error HTMLBlocks returns when one of its limits cut the result short.
@@ -7942,6 +7960,19 @@ func (d *Dialog) Window() *window.Window
 
 Window returns the dialog's own window while it shows in one (ShowDialogWindow), else nil.
 
+<a name="Detacher"></a>
+## type Detacher
+
+Detacher is implemented by widgets that act when they leave a Root's tree: close windows they opened for it, stop work. Detached runs after the widget's descendants are detached; Root is nil in it. A widget moved within its tree leaves it and joins it again, so Detached is followed by Attacher's Attached.
+
+Experimental: new in 0.3.
+
+```go
+type Detacher interface {
+    Detached()
+}
+```
+
 <a name="DiffAction"></a>
 ## type DiffAction
 
@@ -9030,6 +9061,28 @@ func (d *Drag) CopyKey() bool
 ```
 
 CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy.
+
+<a name="Drag.DropPoint"></a>
+### func (\*Drag) DropPoint
+
+```go
+func (d *Drag) DropPoint() (x, y int, ok bool)
+```
+
+DropPoint returns, from OnEnd, where on the desktop a drag that left its window ended, in the coordinates of window.Window.ScreenPosition; ok is false for a drag that ended inside its window and where the platform does not say \(Wayland\).
+
+Experimental: new in 0.3.
+
+<a name="Drag.DroppedOutside"></a>
+### func (\*Drag) DroppedOutside
+
+```go
+func (d *Drag) DroppedOutside() bool
+```
+
+DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process \(taken by a target or not, where the platform tells the end point\), for a cancelled one, and where the platform cannot tell a drop from a cancel \(window.DragEndUnknown, as on Wayland when the compositor does not report the drop\). Whether the end point is on one of the process's windows is estimated from each window's position and size, so a drop just outside a window's edge may count as on it.
+
+Experimental: new in 0.3.
 
 <a name="Drag.Mimes"></a>
 ### func (\*Drag) Mimes
@@ -15973,6 +16026,19 @@ func (r *Root) Mods() window.Mods
 
 Mods returns the modifier keys held at the last input event.
 
+<a name="Root.OpenToolWindow"></a>
+### func (\*Root) OpenToolWindow
+
+```go
+func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, error)
+```
+
+OpenToolWindow shows content in a tool window owned by r's window \(window.Options Owner and ToolWindow\) and returns the window's Root. That Root is driven by r's Step, as a dialog window's is: it takes r's theme, Strings, locale, UI scale and direction each frame, joins r's Access as a window of its own, and is in no App's Roots. Key presses its widgets leave unused go on to r's menu shortcuts and Actions, so the app's shortcuts work while the tool window has the focus. While r shows a modal dialog the tool window takes no input, as r's own window does not: input under way ends (a held press is cancelled, the focus leaves and comes back after). Work started with its Go runs on r, as for a dialog window.
+
+Close it with Window\(\).Close\(\); it also closes with r's window. Once closed, its content is taken out of it \(SetContent\(nil\)\), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error \(such as window.ErrBadOwner for a hidden window\) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree \(a Root, or another widget's children\): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
+
+Experimental: new in 0.3.
+
 <a name="Root.Paint"></a>
 ### func (\*Root) Paint
 
@@ -19528,6 +19594,16 @@ type TabBar struct {
     // what the tab shows.
     OnDragOver func(d *Drag, i int) window.DragAction
     OnDrop     func(d *Drag, i int, action window.DragAction)
+    // OnDragOut, if set, lets the user drag a tab out of a Reorderable
+    // bar, as docking panels do: when a reordering drag of tab i moves
+    // more than one bar height above or below the bar, OnDragOut(i) is
+    // called, and a Drag it returns is started with Root.BeginDrag in
+    // place of the reorder (OnReorder is not called). Returning nil
+    // keeps reordering, and OnDragOut is asked again when the pointer
+    // next moves out that far.
+    //
+    // Experimental: new in 0.3.
+    OnDragOut func(i int) *Drag
     // contains filtered or unexported fields
 }
 ```
@@ -19769,6 +19845,17 @@ func (t *TabBar) ThemeChanged()
 ```
 
 ThemeChanged drops the cached title layouts.
+
+<a name="TabBar.TabRect"></a>
+### func (\*TabBar) TabRect
+
+```go
+func (t *TabBar) TabRect(i int) gfx.Rect
+```
+
+TabRect returns tab i's bounds in the bar's own coordinates, as last laid out \(scrolled, and mirrored in a right\-to\-left bar\); an empty rectangle for i outside \[0, Len\) or before the bar was laid out.
+
+Experimental: new in 0.3.
 
 <a name="TabBar.Title"></a>
 ### func (\*TabBar) Title
@@ -22961,6 +23048,32 @@ func (tk Tokens) Palette(s Scheme) Palette
 ```
 
 Palette returns the colours for scheme s.
+
+<a name="ToolWindowOptions"></a>
+## type ToolWindowOptions
+
+ToolWindowOptions are the settings of Root.OpenToolWindow. The zero value opens an untitled window at its content's natural size, placed by the desktop.
+
+Experimental: new in 0.3.
+
+```go
+type ToolWindowOptions struct {
+    // Title is the window's title.
+    Title string
+    // Width and Height are the content size in logical pixels of the
+    // owner's window; zero means the content's natural size, at most
+    // the owner's monitor work area.
+    Width, Height int
+    // X and Y, with Positioned, are the frame's top left on the desktop
+    // (window.Options.ScreenX and ScreenY); ignored on Wayland.
+    X, Y       int
+    Positioned bool
+    // OnClose is called when the user presses the window's close
+    // button. Nil closes the window; with OnClose set the window stays
+    // open unless OnClose closes it (Root.Window().Close()).
+    OnClose func()
+}
+```
 
 <a name="Toolbar"></a>
 ## type Toolbar

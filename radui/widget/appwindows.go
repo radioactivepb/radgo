@@ -282,6 +282,7 @@ func newRootSet(roots []*Root) *rootSet {
 // add adds r, and joins it to the set's Access once the loop has one.
 func (s *rootSet) add(r *Root) {
 	s.roots = append(s.roots, r)
+	r.set = s
 	if w, ok := r.host.(*window.Window); ok {
 		s.byWin[w] = r
 	}

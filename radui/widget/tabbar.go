@@ -68,6 +68,16 @@ type TabBar struct {
 	// what the tab shows.
 	OnDragOver func(d *Drag, i int) window.DragAction
 	OnDrop     func(d *Drag, i int, action window.DragAction)
+	// OnDragOut, if set, lets the user drag a tab out of a Reorderable
+	// bar, as docking panels do: when a reordering drag of tab i moves
+	// more than one bar height above or below the bar, OnDragOut(i) is
+	// called, and a Drag it returns is started with Root.BeginDrag in
+	// place of the reorder (OnReorder is not called). Returning nil
+	// keeps reordering, and OnDragOut is asked again when the pointer
+	// next moves out that far.
+	//
+	// Experimental: new in 0.3.
+	OnDragOut func(i int) *Drag
 
 	tabs       []tabItem
 	sel        int
@@ -295,6 +305,18 @@ func (t *TabBar) reveal(i int) {
 	case r > t.scroll+t.rect.W:
 		t.scroll = r - t.rect.W
 	}
+}
+
+// TabRect returns tab i's bounds in the bar's own coordinates, as last
+// laid out (scrolled, and mirrored in a right-to-left bar); an empty
+// rectangle for i outside [0, Len) or before the bar was laid out.
+//
+// Experimental: new in 0.3.
+func (t *TabBar) TabRect(i int) gfx.Rect {
+	if i < 0 || i+1 >= len(t.tabX) || i >= len(t.tabs) {
+		return gfx.Rect{}
+	}
+	return t.tabRect(i)
 }
 
 // tabRect is tab i's rectangle in local coordinates.
@@ -538,6 +560,9 @@ func (t *TabBar) gapAt(x float64) int {
 
 // dragTo follows the pointer during a reorder drag.
 func (t *TabBar) dragTo(pos gfx.Point) {
+	if t.dragOut(pos) {
+		return
+	}
 	if !t.dragging {
 		if math.Abs(t.logicalX(pos.X)-t.pressX) < 5 {
 			return
@@ -583,6 +608,28 @@ func (t *TabBar) dragTo(pos gfx.Point) {
 			return true
 		})
 	}
+}
+
+// dragOut hands a reorder drag that left the bar by more than its
+// height to OnDragOut's Drag, and reports whether it did. Starting the
+// Drag cancels the bar's press (Root.BeginDrag), which ends the
+// reorder without moving the tab.
+func (t *TabBar) dragOut(pos gfx.Point) bool {
+	h := t.rect.H
+	if t.OnDragOut == nil || t.pressTab < 0 || (pos.Y >= -h && pos.Y <= 2*h) {
+		return false
+	}
+	r := t.Root()
+	d := t.OnDragOut(t.pressTab)
+	if d == nil || r == nil {
+		return false
+	}
+	if !r.BeginDrag(d) {
+		return false
+	}
+	t.finishDrag(false) // in case the bar did not hold the capture
+	t.pressTab = -1
+	return true
 }
 
 // finishDrag ends a reorder drag, moving the tab if apply is set.

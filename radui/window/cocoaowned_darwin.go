@@ -113,7 +113,7 @@ func (cw *cocoaWindow) toolLevel() int {
 		for _, w := range o.w.owned {
 			// A modal window on the tool's own chain (the tool belongs
 			// to that dialog) does not count.
-			if w.modal && !w.closed && !w.hidden && w != prev.w {
+			if mc := ownedCocoa(w); w.modal && mc != nil && mc.attached && w != prev.w {
 				return cw.owner.level()
 			}
 		}
@@ -199,8 +199,8 @@ func (cw *cocoaWindow) attachToOwner() {
 	if cw.w.modal {
 		if ow.modals++; ow.modals == 1 {
 			ow.setZoomEnabled(false)
-			ow.relevelTools()
 		}
+		ow.relevelTools()
 	}
 }
 
@@ -216,8 +216,8 @@ func (cw *cocoaWindow) detachFromOwner() {
 	if cw.w.modal {
 		if ow.modals--; ow.modals == 0 && !ow.w.closed {
 			ow.setZoomEnabled(true)
-			ow.relevelTools()
 		}
+		ow.relevelTools()
 	}
 }
 

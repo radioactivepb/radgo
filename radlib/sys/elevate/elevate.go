@@ -38,6 +38,10 @@ var helloTimeout = 30 * time.Second
 // on Linux when /proc does not show whether pkexec has exec'd the helper.
 var unseenTimeout = 10 * time.Minute
 
+// writeTimeout bounds one frame write, so a caller that stops reading
+// cannot keep a helper alive past its timeouts. A variable for tests.
+var writeTimeout = 10 * time.Second
+
 // graceTimeout is how long a helper whose caller went away lets its
 // running handler finish before it exits, and how long Close waits. A
 // variable for tests.
@@ -56,7 +60,8 @@ type Options struct {
 	// the secure-location check (ErrInsecurePath).
 	Path string
 	// Args follow HelperArg. They are passed as an argument array, never
-	// through a shell. No NUL; at most DefaultMaxArgs bytes together.
+	// through a shell. At most 64, valid UTF-8 without control characters
+	// (pkexec shows them in its dialog), DefaultMaxArgs bytes together.
 	// The helper refuses them unless its Server.CheckArgs accepts them.
 	Args []string
 	// Prompt is an extra line in the macOS password dialog ("Pad needs to
@@ -133,10 +138,15 @@ func checkOptions(opt *Options) (*Options, error) {
 	if o.Path != "" && (!filepath.IsAbs(o.Path) || filepath.Clean(o.Path) != o.Path) {
 		return nil, fmt.Errorf("elevate: Path %q is not a clean absolute path", o.Path)
 	}
+	// pkexec shows the command line in its dialog: no control
+	// characters, so the app cannot put misleading lines there.
+	if len(o.Args) > 64 {
+		return nil, errors.New("elevate: more than 64 arguments")
+	}
 	n := 0
 	for _, a := range o.Args {
-		if strings.IndexByte(a, 0) >= 0 {
-			return nil, errors.New("elevate: an argument contains NUL")
+		if !utf8.ValidString(a) || strings.IndexFunc(a, isControl) >= 0 {
+			return nil, errors.New("elevate: an argument has a control character or is not valid UTF-8")
 		}
 		n += len(a)
 	}

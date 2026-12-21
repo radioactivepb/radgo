@@ -18,7 +18,7 @@ type Server struct {
 	// are no built-in commands.
 	Commands map[string]Handler
 	// MaxMessage caps a frame either way, in bytes. Zero means
-	// DefaultMaxMessage.
+	// DefaultMaxMessage; at most 64 MiB.
 	MaxMessage int
 	// IdleTimeout ends the helper after this long without a call. Zero
 	// means DefaultIdleTimeout.
@@ -111,6 +111,11 @@ func (s *session) send(f *frame) error {
 	if s.err != nil {
 		return s.err
 	}
+	// A caller that stops reading must not block the helper for good
+	// (SR0 I6): the channel is pollable, so writes get a deadline.
+	if dw, ok := s.w.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		dw.SetWriteDeadline(time.Now().Add(writeTimeout))
+	}
 	if err := writeFrame(s.w, f, s.max); err != nil {
 		if err != ErrTooLarge {
 			s.err = err
@@ -133,6 +138,9 @@ func (s *Server) serve(ctx context.Context, r io.Reader, w io.Writer, caller Cal
 	max := s.MaxMessage
 	if max <= 0 {
 		max = DefaultMaxMessage
+	}
+	if max > 64<<20 {
+		return errors.New("elevate: Server.MaxMessage is over 64 MiB")
 	}
 	idle := s.IdleTimeout
 	if idle <= 0 {

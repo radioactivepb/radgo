@@ -111,6 +111,8 @@ func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error)
 
 Call sends m to the running instance for id and returns its reply. o may be nil.
 
+Inside a sys/elevate helper process Call (and so Send) returns an error: the socket lives in the user's folders (new in 0.3).
+
 <details><summary>Example</summary>
 <p>
 
@@ -173,6 +175,8 @@ func Lock(id string, o *Options) (*Instance, error)
 ```
 
 Lock makes this process the instance for id, or returns ErrRunning. id is usually the app ID ("org.example.App"); o may be nil.
+
+Inside a sys/elevate helper process Lock (and so Start) returns an error: the helper runs with administrator rights and must not create files in the user's folders (new in 0.3).
 
 <a name="Start"></a>
 ### func Start

@@ -132,8 +132,7 @@ type smtcBackend struct {
 	smtc, smtc2, updater, timeline uintptr
 	refStatics, uriFactory         uintptr
 	events                         []smtcEvent
-	thumbKey                       string  // what thumb shows: "u:"+URL, "f:"+path or "d"
-	thumbData                      []byte  // for "d": the bytes
+	thumbData                      []byte  // the cover's bytes; nil for a URL
 	thumb                          uintptr // IRandomAccessStreamReference, or 0
 }
 
@@ -307,7 +306,7 @@ func (b *smtcBackend) showMetadata(st *snapshot) error {
 	if st.track == 0 {
 		// No track: Update may refuse a display with no type; the
 		// cleared display is what counts.
-		b.setThumb("", nil, 0)
+		b.setThumb(nil, 0)
 		wincom.Call(u, slotUpdate)
 		return nil
 	}
@@ -353,44 +352,48 @@ func (b *smtcBackend) showMetadata(st *snapshot) error {
 	return errors.Join(errs...)
 }
 
-// thumbnail returns the stream reference for st's cover, made at the
-// first use and kept while the cover stays, or 0 for none. On th.
+// thumbnail returns the stream reference for st's cover, or 0 for none.
+// A cover from bytes or a file is kept while its bytes stay the same;
+// a file is read again for every track, since a program may write each
+// track's cover to the same file. A URL's reference is made again each
+// time, and Windows fetches it. On th.
 func (b *smtcBackend) thumbnail(st *snapshot) uintptr {
 	if b.refStatics == 0 {
 		return 0
 	}
-	switch {
-	case st.art != nil:
-		if b.thumbKey == "d" && string(b.thumbData) == string(st.art) {
+	data := st.art
+	if data == nil && st.meta.ArtURL != "" {
+		if p := artFilePath(st.meta.ArtURL); p != "" {
+			data = readArtFile(p)
+		} else if !artIsFile(st.meta.ArtURL) {
+			// http or https
+			b.setThumb(nil, b.uriRef(st.meta.ArtURL))
 			return b.thumb
 		}
-		b.setThumb("d", st.art, b.streamRef(st.art))
-	case st.meta.ArtURL == "":
-		b.setThumb("", nil, 0)
-	case artFilePath(st.meta.ArtURL) != "":
-		p := artFilePath(st.meta.ArtURL)
-		if b.thumbKey == "f:"+p {
-			return b.thumb
-		}
-		b.setThumb("f:"+p, nil, b.streamRef(readArtFile(p)))
-	case artIsFile(st.meta.ArtURL):
-		// A UNC or other non-drive path: no cover.
-		b.setThumb("", nil, 0)
-	default: // http or https: Windows fetches it
-		if b.thumbKey == "u:"+st.meta.ArtURL {
-			return b.thumb
-		}
-		b.setThumb("u:"+st.meta.ArtURL, nil, b.uriRef(st.meta.ArtURL))
+		// A UNC or other non-drive path gets no cover.
 	}
+	if data == nil {
+		b.setThumb(nil, 0)
+		return 0
+	}
+	if b.thumb != 0 && string(b.thumbData) == string(data) {
+		return b.thumb
+	}
+	ref := b.streamRef(data)
+	if ref == 0 {
+		data = nil
+	}
+	b.setThumb(data, ref)
 	return b.thumb
 }
 
-// setThumb replaces the kept cover.
-func (b *smtcBackend) setThumb(key string, data []byte, ref uintptr) {
+// setThumb replaces the kept cover: its bytes (nil for a URL) and
+// reference.
+func (b *smtcBackend) setThumb(data []byte, ref uintptr) {
 	if b.thumb != 0 {
 		wincom.Release(b.thumb)
 	}
-	b.thumbKey, b.thumbData, b.thumb = key, data, ref
+	b.thumbData, b.thumb = data, ref
 }
 
 // streamRef returns a RandomAccessStreamReference over a copy of
@@ -514,7 +517,7 @@ func (b *smtcBackend) close() error {
 				errs = append(errs, hr)
 			}
 		}
-		b.setThumb("", nil, 0)
+		b.setThumb(nil, 0)
 		for _, p := range []*uintptr{&b.timeline, &b.updater, &b.smtc2, &b.smtc, &b.refStatics, &b.uriFactory} {
 			if *p != 0 {
 				wincom.Release(*p)

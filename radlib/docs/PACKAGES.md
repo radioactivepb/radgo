@@ -188,6 +188,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/proc`](../sys/proc) | lists the system's processes (parent, name, executable, command line, user, start time, CPU and memory), reads a process's working directory, and ends a program together with everything it started: gracefully, then by force, through process groups on Linux and macOS and job objects on Windows. |
 | [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
 | [`sys/recent`](../sys/recent) | adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. |
+| [`sys/screenshot`](../sys/screenshot) | takes still screenshots: the whole desktop, an area of it, one window, or what the user picks. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
 | [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |

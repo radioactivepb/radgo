@@ -542,3 +542,163 @@ func TestVariantsSquare(t *testing.T) {
 		}
 	}
 }
+
+// Closing during a search keeps the place the search began at.
+func TestScrollPlaceKeptAcrossSearchAndClose(t *testing.T) {
+	h, area, p := setup(t, nil)
+	h.Root().SetFocus(area)
+	p.ShowFor(area)
+	h.Frame()
+	p.jump(2)
+	h.Frame()
+	want := p.secs[2].title
+	h.Find(a11y.RoleTextField, "Search emoji").Focus()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0) // picks and closes: a recent section comes
+	p.ShowFor(area)
+	h.Frame()
+	if !p.secs[0].recent {
+		t.Fatal("no recent section")
+	}
+	top := p.grid.TopSection()
+	if top < 0 || p.secs[top].title != want || p.secs[p.active].title != want {
+		t.Fatalf("top %d, active %d after reopening, want %q", top, p.active, want)
+	}
+}
+
+// ShowFor on a RichEditor opened from a button focuses its text and
+// hangs from its caret, and the focus comes back to it after a pick.
+func TestRichEditorFromButton(t *testing.T) {
+	ed := widget.NewRichEditor(nil)
+	p := New(&Options{Show: showAll})
+	btn := widget.NewButton("Emoji", func() { p.ShowFor(ed) })
+	h := widgettest.New(t, widget.NewStack(ed, btn), &widgettest.Options{Width: 800, Height: 700})
+	h.Find(a11y.RoleButton, "Emoji").Click()
+	inner, ok := focusable(ed).(widget.TextInputClient)
+	if !ok {
+		t.Fatal("no text part in the editor")
+	}
+	spec := inner.TextInputSpec()
+	if pr := p.WindowRect(); pr.Y < spec.CaretY+spec.CaretH-1 || pr.Y > spec.CaretY+spec.CaretH+12 {
+		t.Fatalf("picker at %.1f, caret bottom %.1f", pr.Y, spec.CaretY+spec.CaretH)
+	}
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if ed.PlainText() == "" {
+		t.Fatal("nothing inserted")
+	}
+	f := h.Focused().Widget()
+	for f != nil && f != widget.Widget(ed) {
+		f = f.WidgetBase().Parent()
+	}
+	if f == nil {
+		t.Fatalf("focus on %q, not in the editor", focusedName(h))
+	}
+}
+
+// wrapper is a widget made of parts that takes no inserts itself.
+type wrapper struct {
+	widget.Base
+	field *widget.TextField
+}
+
+func (w *wrapper) Measure(c widget.Constraints) widget.Size {
+	return widget.MeasureChild(w.field, c)
+}
+
+func (w *wrapper) Arrange() { w.field.WidgetBase().SetRect(w.Bounds()) }
+
+// The pick goes to the part with the caret when the target is not a
+// TextInserter.
+func TestCompositeTarget(t *testing.T) {
+	w := &wrapper{field: widget.NewTextField("")}
+	w.SetChildren(w.field)
+	h := widgettest.New(t, widget.NewStack(w), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	p.ShowFor(w)
+	h.Frame()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if w.field.Text() == "" {
+		t.Fatal("nothing inserted into the inner field")
+	}
+}
+
+// A composite with a button before its text part: the text part gets
+// the focus and the pick.
+func TestCompositeTargetWithButton(t *testing.T) {
+	w := &wrapper{field: widget.NewTextField("")}
+	btn := widget.NewButton("Bold", nil)
+	w.SetChildren(btn, w.field)
+	h := widgettest.New(t, widget.NewStack(w), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	if focusable(w) != widget.Widget(w.field) {
+		t.Fatal("the button was chosen")
+	}
+	p.ShowFor(w)
+	h.Frame()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if w.field.Text() == "" {
+		t.Fatal("nothing inserted into the inner field")
+	}
+}
+
+// typeSink takes typed text but is no text widget.
+type typeSink struct {
+	widget.Base
+	got string
+}
+
+func (s *typeSink) Event(e widget.Event) bool {
+	if t, ok := e.(*widget.TextEvent); ok {
+		s.got += t.Text
+		return true
+	}
+	return false
+}
+
+// The focus and the pick go to the right part of a composite: past a
+// focusable outer widget and a read-only field, and to a part that only
+// takes typed text when there is no text widget.
+func TestCompositeTargetParts(t *testing.T) {
+	ro := widget.NewTextField("")
+	ro.SetReadOnly(true)
+	w := &wrapper{field: widget.NewTextField("")}
+	w.SetFocusable(true)
+	w.SetChildren(ro, w.field)
+	if focusable(w) != widget.Widget(w.field) {
+		t.Fatal("not the editable field")
+	}
+	sink := &typeSink{}
+	sink.SetFocusable(true)
+	w2 := widget.NewStack(sink)
+	h := widgettest.New(t, widget.NewStack(w2), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	p.ShowFor(w2)
+	h.Frame()
+	h.Type("cat")
+	h.Press(window.KeyEnter, 0)
+	if sink.got == "" {
+		t.Fatal("the typed-text part got nothing")
+	}
+}
+
+// A text part swapped while the picker is open gets the pick and the
+// focus.
+func TestCompositePartSwapped(t *testing.T) {
+	w := &wrapper{field: widget.NewTextField("")}
+	w.SetChildren(w.field)
+	h := widgettest.New(t, widget.NewStack(w), &widgettest.Options{Width: 800, Height: 700})
+	p := New(&Options{Show: showAll})
+	p.ShowFor(w)
+	h.Frame()
+	h.Type("cat")
+	w.field = widget.NewTextField("")
+	w.SetChildren(w.field)
+	h.Frame()
+	h.Press(window.KeyEnter, 0)
+	if w.field.Text() == "" || h.Focused().Widget() != widget.Widget(w.field) {
+		t.Fatalf("text %q, focus on %q", w.field.Text(), focusedName(h))
+	}
+}

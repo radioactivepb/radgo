@@ -111,7 +111,7 @@ func TestCaptureRequestsFake(t *testing.T) {
 }
 
 func TestImageStride(t *testing.T) {
-	c := &Conn{Setup: &Setup{Formats: []Format{{1, 1, 32}, {16, 16, 32}, {24, 24, 8}, {32, 32, 32}, {12, 0, 32}}}}
+	c := &Conn{Setup: &Setup{Formats: []Format{{1, 1, 32}, {16, 16, 32}, {24, 24, 8}, {32, 32, 32}, {12, 0, 32}, {20, 1, 8}, {4, 12, 8}, {8, 8, 24}, {2, 4, 0}}}}
 	for _, tc := range []struct {
 		depth          uint8
 		w, stride, bpp int
@@ -123,6 +123,9 @@ func TestImageStride(t *testing.T) {
 		{32, 5, 20, 32, true},
 		{12, 5, 0, 0, false},
 		{8, 5, 0, 0, false},
+		{20, 5, 0, 0, false}, // bpp below depth
+		{4, 5, 0, 0, false},  // bpp 12
+		{2, 5, 0, 0, false},  // pad 0
 	} {
 		s, b, ok := c.ImageStride(tc.depth, tc.w)
 		if s != tc.stride || b != tc.bpp || ok != tc.ok {

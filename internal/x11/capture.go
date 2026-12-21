@@ -106,14 +106,23 @@ type ZImage struct {
 
 // ImageStride returns the bytes in one ZPixmap row of w pixels at depth,
 // from the server's pixmap formats, and the bits per pixel. ok is false
-// when the server lists no format for depth or the format is unusable.
+// when the server lists no format for depth or the format breaks the
+// protocol's rules (bits per pixel 1, 4, 8, 16, 24 or 32 and at least
+// depth; scanline pad 8, 16 or 32).
 func (c *Conn) ImageStride(depth uint8, w int) (stride, bpp int, ok bool) {
 	for _, f := range c.Setup.Formats {
 		if f.Depth != depth {
 			continue
 		}
 		bpp, pad := int(f.BitsPerPixel), int(f.ScanlinePad)
-		if bpp == 0 || pad == 0 || pad%8 != 0 || w < 0 {
+		// The protocol allows only these values; a server that sends
+		// others would make callers index past the rows.
+		switch bpp {
+		case 1, 4, 8, 16, 24, 32:
+		default:
+			return 0, 0, false
+		}
+		if bpp < int(depth) || (pad != 8 && pad != 16 && pad != 32) || w < 0 {
 			return 0, 0, false
 		}
 		bits := w * bpp

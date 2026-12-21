@@ -41,12 +41,6 @@ func newChooser(items []*emoji.Emoji, cols int, tile float64, label string, name
 	return c
 }
 
-// follow makes c take the picker's theme and direction: its popover
-// belongs to no widget.
-func (c *chooser) follow(p *Picker) {
-	c.SetThemeFunc(func(*widget.Theme) *widget.Theme { return p.Theme() })
-	c.SetDirection(p.Direction())
-}
 
 func (c *chooser) Measure(cs widget.Constraints) widget.Size {
 	rows := (len(c.items) + c.cols - 1) / c.cols
@@ -67,10 +61,9 @@ func (p *Picker) showSub(c *chooser, anchor gfx.Rect, cur int) {
 		return
 	}
 	p.closeSub()
-	c.follow(p)
 	p.subGen++
 	gen := p.subGen
-	p.sub = r.ShowPopoverAt(c, anchor, window.PopupBelow, func() {
+	p.sub = p.ShowPopoverNear(c, anchor, window.PopupBelow, func() {
 		if p.subGen == gen {
 			p.sub = nil // closed by Escape or a click outside
 		}
@@ -104,6 +97,8 @@ func (p *Picker) openVariants(i int, pos gfx.Point, byPointer bool) bool {
 		// row per first person's tone, and the base alone below.
 		cols = 5
 		vs = sq
+	} else if len(vs) > 6 {
+		cols = 5 // some pairs hidden: no square, but not too wide
 	}
 	cur := 0
 	for k, v := range vs {

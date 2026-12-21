@@ -239,16 +239,21 @@ const mprisPlayerIface = "org.mpris.MediaPlayer2.Player"
 // shuffle or repeat request. sys/mpris stores the desktop's value only
 // after the callback returns, on the bus's handler goroutine, which
 // serves calls one at a time in order; a call to our own player is
-// served after that, so once it succeeds the value can be put back.
-// A failed call (the bus's queue full, say) is tried again until the
-// bus closes, since a revert before the store would be lost.
+// answered after that, so once it is answered the value can be put
+// back. An error reply counts as an answer, except LimitsExceeded (the
+// bus's queue full, so the call was never served); that, a timeout or a
+// send error is tried again, with backoff, for up to a minute, so a
+// revert does not run before the store and get lost. After that the
+// value is put back anyway, and nothing is done once the bus closes.
 func revertAfterSet(bus *dbus.Client, s *Session, ch change) {
 	wait := 10 * time.Millisecond
+	end := time.Now().Add(time.Minute)
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_, err := bus.GetProperty(ctx, bus.Name(), mpris.ObjectPath, mprisPlayerIface, "PlaybackStatus")
 		cancel()
-		if err == nil {
+		var ce *dbus.CallError
+		if err == nil || errors.As(err, &ce) && ce.Name != dbus.ErrNameLimitsExceeded || time.Now().After(end) {
 			s.reapply(ch)
 			return
 		}

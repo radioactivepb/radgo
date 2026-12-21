@@ -77,17 +77,17 @@ func TestSMTCEnums(t *testing.T) {
 
 func TestArtFilePath(t *testing.T) {
 	for in, want := range map[string]string{
-		"file:///C:/Music/cover.jpg":          `C:\Music\cover.jpg`,
-		"file:///c:/a%20b/c.png":              `c:\a b\c.png`,
-		"file://localhost/D:/x.png":           `D:\x.png`,
-		"FILE:///C:/x.png":                    `C:\x.png`,
-		"file://server/share/x.png":           "",
-		"file:////server/share/x.png":         "",
-		"file:///C://server/x.png":            "",
-		"file:///C:x.png":                     "",
-		"file:///x.png":                       "",
-		"https://example.com/C:/x.png":        "",
-		"file:///C:/a%00b.png":                "",
+		"file:///C:/Music/cover.jpg":           `C:\Music\cover.jpg`,
+		"file:///c:/a%20b/c.png":               `c:\a b\c.png`,
+		"file://localhost/D:/x.png":            `D:\x.png`,
+		"FILE:///C:/x.png":                     `C:\x.png`,
+		"file://server/share/x.png":            "",
+		"file:////server/share/x.png":          "",
+		"file:///C://server/x.png":             "",
+		"file:///C:x.png":                      "",
+		"file:///x.png":                        "",
+		"https://example.com/C:/x.png":         "",
+		"file:///C:/a%00b.png":                 "",
 		"file:///%5C%5Cserver%5Cshare%5Cx.png": "",
 	} {
 		if got := artFilePath(in); got != want {

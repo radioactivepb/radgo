@@ -178,23 +178,37 @@ const (
 )
 
 // retryFloats runs openFloats after wait (on the next frame for 0)
-// while a float waits for its window, once at a time.
+// while a float waits for its window. One run waits at a time: a run on
+// the next frame replaces a later one, and a run on another Root (the
+// Dock moved) replaces one on the old Root, which may never come.
 func (d *Dock) retryFloats(wait time.Duration) {
 	r := d.Root()
-	if !d.pending || d.posted || r == nil {
+	if !d.pending || r == nil {
 		return
 	}
-	d.posted = true
+	if d.retryCancel != nil {
+		if d.retryRoot == r && (wait > 0 || d.retryNow) {
+			return
+		}
+		d.retryCancel()
+	}
+	d.retryGen++
+	gen := d.retryGen
 	run := func() {
-		d.posted = false
+		if d.retryGen != gen {
+			return
+		}
+		d.retryCancel = nil
 		if d.pending {
 			d.openFloats()
 		}
 	}
+	d.retryRoot, d.retryNow = r, wait <= 0
 	if wait <= 0 {
 		r.Post(run)
+		d.retryCancel = func() {}
 	} else {
-		r.After(wait, run)
+		d.retryCancel = r.After(wait, run)
 	}
 }
 

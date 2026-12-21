@@ -37,7 +37,7 @@ type fakeWin struct {
 type fakeX struct {
 	s       *x11test.Server
 	wins    map[uint32]fakeWin
-	getImgs atomic.Int32 // GetImage requests seen
+	getImgs atomic.Int32  // GetImage requests seen
 	hold    chan struct{} // when set, GetImage waits for it
 }
 

@@ -468,6 +468,9 @@ func (t *RichText) Event(e Event) bool {
 			i := t.lay.Index(e.Pos.X, e.Pos.Y)
 			switch {
 			case e.Clicks == 2:
+				if k := clusterStart(t.lay.Text, i-1); k < i && onCluster(t.lay.Layout, k, i, e.Pos) {
+					i = k
+				}
 				t.anchor, t.caret = words.Around(t.lay.Text, i)
 			case e.Clicks >= 3:
 				t.anchor, t.caret = 0, len(t.lay.Text)

@@ -71,6 +71,7 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		defer ps.close()
+		fmt.Println("ready") // both pipes exist
 		time.Sleep(2 * time.Second)
 		os.Exit(0)
 	}
@@ -254,6 +255,9 @@ func TestPipe(t *testing.T) {
 	}
 	if _, err := createPipe(name, win32.PIPE_ACCESS_OUTBOUND); err == nil {
 		t.Error("a second instance of the pipe was created")
+	}
+	if _, err := createPipe(replyName(name), win32.PIPE_ACCESS_INBOUND); err == nil {
+		t.Error("a second instance of the reply pipe was created")
 	}
 	cf, cproc, err := openPipe(name)
 	if err != nil {
@@ -631,21 +635,25 @@ func TestChannelCallerExit(t *testing.T) {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "ELEVATE_FAKE_HELPER=pipeserver", "ELEVATE_PIPE="+name)
 	cmd.Stderr = os.Stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer cmd.Wait()
-	var r io.Reader
+	// Open only once both pipes exist: a half-open attempt would leave
+	// the one instance of the first pipe used up.
+	line := make([]byte, 5)
+	if _, err := io.ReadFull(out, line); err != nil || string(line) != "ready" {
+		t.Fatalf("child: %q %v", line, err)
+	}
+	go io.Copy(io.Discard, out)
 	var c Caller
-	for i := 0; ; i++ {
-		var err error
-		if r, _, err = channel(name, &c); err == nil {
-			break
-		}
-		if i == 100 {
-			t.Fatalf("channel: %v", err)
-		}
-		time.Sleep(20 * time.Millisecond)
+	r, _, err := channel(name, &c)
+	if err != nil {
+		t.Fatalf("channel: %v", err)
 	}
 	if me, _ := currentUser(); c.SID != me {
 		t.Errorf("Caller.SID = %q, want %q", c.SID, me)

@@ -93,9 +93,9 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	case sr = <-res:
 	case <-ctx.Done():
 		// The prompt cannot be taken down. Until it ends, the path stays
-		// held and the pipe stays ours (no longer listening, so the
-		// helper cannot connect, and nobody else can take its name);
-		// then the process, if any, is stopped.
+		// held and the pipes stay ours, so nobody else can take their
+		// names (the helper may still connect, but nothing reads or
+		// writes them); then the process, if any, is stopped.
 		heldOwned, pipesOwned = false, false
 		pipes.cancel()
 		go func() {

@@ -668,14 +668,17 @@ func TestE2EWindowsStandardUser(t *testing.T) {
 			t.Fatalf("no pipe from the standard user's process: %v", err)
 		}
 	}
+	// CI's runner enables SeDebugPrivilege, which opens every process; a
+	// program started through UAC has it disabled.
+	disableDebugPrivilege(t)
 	h, err := syscall.OpenProcess(syscall.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err == nil {
 		syscall.CloseHandle(h)
-		t.Log("this account may open the standard user's process: the case without a process handle was not reached here")
-	} else {
-		t.Logf("opening the standard user's process: %v", err)
 	}
-	denied := err != nil
+	denied := err == syscall.ERROR_ACCESS_DENIED
+	if !denied {
+		t.Errorf("opening the standard user's process: %v, want access denied: the case without a process handle is not tested", err)
+	}
 
 	c := Caller{UID: -1}
 	r, w, err := channel(name, &c)
@@ -699,6 +702,35 @@ func TestE2EWindowsStandardUser(t *testing.T) {
 		t.Error("the caller did not exit")
 	} else if code, _ := exited(proc); code != 0 {
 		t.Errorf("caller exit status %d (3 pipes, 4 connect, 5 hello, 6 call)", code)
+	}
+}
+
+// disableDebugPrivilege turns SeDebugPrivilege off in this process, and
+// on again when the test ends if it was on.
+func disableDebugPrivilege(t *testing.T) {
+	t.Helper()
+	type tokenPrivileges struct { // TOKEN_PRIVILEGES with one entry
+		Count, LuidLow, LuidHigh, Attributes uint32
+	}
+	var tok syscall.Token
+	self, _ := syscall.GetCurrentProcess()
+	if err := syscall.OpenProcessToken(self, syscall.TOKEN_ADJUST_PRIVILEGES|syscall.TOKEN_QUERY, &tok); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tok.Close() })
+	tp, old := tokenPrivileges{Count: 1}, tokenPrivileges{}
+	name, _ := syscall.UTF16PtrFromString("SeDebugPrivilege")
+	if r, _, err := advapi32T.Proc("LookupPrivilegeValueW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&tp.LuidLow))); r == 0 {
+		t.Fatalf("LookupPrivilegeValue: %v", err)
+	}
+	adjust := advapi32T.Proc("AdjustTokenPrivileges")
+	var n uint32
+	if r, _, err := adjust.Call(uintptr(tok), 0, uintptr(unsafe.Pointer(&tp)), unsafe.Sizeof(old), uintptr(unsafe.Pointer(&old)), uintptr(unsafe.Pointer(&n))); r == 0 {
+		t.Fatalf("AdjustTokenPrivileges: %v", err)
+	}
+	t.Logf("SeDebugPrivilege was enabled: %v", old.Count == 1) // only changed ones are listed
+	if old.Count == 1 {
+		t.Cleanup(func() { adjust.Call(uintptr(tok), 0, uintptr(unsafe.Pointer(&old)), 0, 0, 0) })
 	}
 }
 

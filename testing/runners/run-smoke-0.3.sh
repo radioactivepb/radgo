@@ -842,7 +842,10 @@ do_e2e() {
   echo "Small windows open and close by themselves. Leave the keyboard and mouse alone."
   if [ "$OS" = mac ]; then
     gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run 'E2E$' ./window
-    passed TestCocoaOwnedE2E TestCocoaToolWindowE2E; count_tests
+    passed TestCocoaOwnedE2E TestCocoaToolWindowE2E TestDialogWindowKeysE2E; count_tests
+    # Every emoji of this macOS's own font, as a picker tile and as text (#108).
+    gotest "$UI" go test -count=1 -timeout 10m -v -run '^TestSystemEmojiVisible$' ./widget/emojipicker
+    passed TestSystemEmojiVisible; count_tests
     gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run '^Test(NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' ./a11y
     passed TestNSAccessibility TestDialogWindowSubrole; count_tests
     return

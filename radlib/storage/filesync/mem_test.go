@@ -365,8 +365,12 @@ func (t memTree) rmdir(p string) error {
 func (t memTree) clock(string) (int64, error) { return t.d.time(), nil }
 
 func (t memTree) syncDir(p string) error {
-	if _, err := t.d.walk(p); err != nil {
+	n, err := t.d.walk(p)
+	if err != nil {
 		return err
+	}
+	if n.kind != kindDir {
+		return syscall.ENOTDIR
 	}
 	t.d.settle()
 	return nil

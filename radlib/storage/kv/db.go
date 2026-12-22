@@ -215,6 +215,16 @@ func open(f file, create bool, o *Options) (*DB, error) {
 			return nil, err
 		}
 	}
+	if !create && !o.ReadOnly {
+		// A process that died between writing its meta page and the sync
+		// after it leaves that page only in the system's cache. Make it
+		// durable before the pages of the version it replaced are reused,
+		// or a power cut could leave the old meta page over overwritten
+		// pages (#84).
+		if err := db.sync(); err != nil {
+			return nil, err
+		}
+	}
 	m, err := readMetas(f)
 	if err != nil {
 		return nil, err

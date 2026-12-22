@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -87,5 +88,26 @@ func TestLostRelease(t *testing.T) {
 	want("after a drag", b, PointerDown, PointerUp)
 	if r.Dragging() != nil || !slices.Equal(ended, []window.DragAction{window.DragNone}) {
 		t.Errorf("drag %v still on, ended with %v", r.Dragging(), ended)
+	}
+}
+
+// TestLostReleaseThenPopup: after a lost release on the window, a press
+// that closes the popup it went down on is still over at once (#88).
+func TestLostReleaseThenPopup(t *testing.T) {
+	r, _, _ := newPopupRoot(t)
+	btn := &pressLog{}
+	r.SetContent(Column(btn, NewLabel("content")))
+	r.Frame()
+	r.PopupMenuAt([]*MenuItem{{Label: "One"}, {Label: "Two"}}, gfx.Rect{X: 100, Y: 60, W: 60, H: 20}, window.PopupBelow, nil)
+	r.Frame()
+	l := r.layers[0]
+	if l.win == nil {
+		t.Fatal("no popup")
+	}
+	r.buttons = buttonBit(window.ButtonLeft) // a press on the window, never released
+	mr := l.Widget.WidgetBase().WindowRect()
+	r.buttonOn(l, gfx.Point{X: mr.X + mr.W/2, Y: mr.Y - 5}, window.ButtonLeft, true) // its margin
+	if len(r.layers) != 0 || r.buttons != 0 || r.capture != nil {
+		t.Errorf("%d layers, buttons %b held, capture %T; want the menu closed and the press over", len(r.layers), r.buttons, r.capture)
 	}
 }

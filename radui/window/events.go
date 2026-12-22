@@ -114,7 +114,9 @@ const (
 // app sees is followed by a release, even when the window system ends a
 // drag without one (another client grabbing the pointer, a workspace
 // switch): the window then reports the release itself, at the last known
-// position, before the PointerLeave.
+// position, before the PointerLeave. On macOS a release that got lost
+// (another program's or the system's own loop took it) is reported at
+// the next move or press, at a position outside the window.
 type ButtonEvent struct {
 	// Window is the window the event concerns, Button the button and
 	// Pressed whether it went down; X and Y are where, in logical

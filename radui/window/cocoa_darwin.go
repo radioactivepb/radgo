@@ -468,6 +468,7 @@ func (b *cocoaBackend) sendPress(ev darwin.ID) (taken bool) {
 		if b.pen.down {
 			b.penLeave() // a pen's press: its PenDown is reported already
 		}
+		b.dismissGrabs() // the app closes its menus on presses it sees
 		return true
 	}
 	return false
@@ -476,7 +477,8 @@ func (b *cocoaBackend) sendPress(ev darwin.ID) (taken bool) {
 // releaseLost releases the buttons the app thinks are held and the
 // system says are not: something else got their mouse-ups. handle asks
 // when the pointer moves with no button down and, with the bit of the
-// button it is about, when a new press comes.
+// button it is about, when a new press comes. The release is reported
+// outside the content, so that nothing takes it for a click or a drop.
 func (b *cocoaBackend) releaseLost(pressing uint64) {
 	var down uint64
 	asked := false
@@ -489,16 +491,15 @@ func (b *cocoaBackend) releaseLost(pressing uint64) {
 		}
 		var lost []Button
 		cw.held, lost = splitHeld(cw.held, down)
-		cw.pushReleases(lost)
-	}
-}
-
-// pushReleases reports the release of buttons, newest first, where the
-// pointer is now.
-func (cw *cocoaWindow) pushReleases(buttons []Button) {
-	x, y, _ := cw.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation"))
-	for i := len(buttons) - 1; i >= 0; i-- {
-		cw.b.app.push(ButtonEvent{cw.w, buttons[i], false, x, y, cw.b.mods})
+		for i := len(lost) - 1; i >= 0; i-- {
+			b.app.push(ButtonEvent{cw.w, lost[i], false, -1, -1, b.mods})
+		}
+		if len(cw.held) == 0 && cw.inContent {
+			// Its mouse-exited was not reported during the press.
+			if _, _, in := cw.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation")); !in {
+				cw.leave()
+			}
+		}
 	}
 }
 

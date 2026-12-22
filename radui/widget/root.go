@@ -2605,6 +2605,16 @@ func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
 // buttonOn is button for a press or release that arrived on layer
 // from's popup (nil: on the window itself).
 func (r *Root) buttonOn(from *Layer, p gfx.Point, btn window.Button, pressed bool) {
+	if pressed && r.buttons&buttonBit(btn) != 0 {
+		// A button that goes down was up: the release of its last press
+		// got lost (the window system kept it, for a resize say). That
+		// press is over. Counted as held, it would leave the capture
+		// with one widget for good, and that widget would get every
+		// later click (radgo #104). Two buttons that share a value
+		// (ButtonOther), held at once, end each other's press too.
+		r.cancelDrag()
+		r.endPress()
+	}
 	if pressed && r.buttons == 0 {
 		r.pressWin = nil
 		if from != nil {
@@ -2650,15 +2660,6 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	r.pointer = p
 	r.hideTooltip()
 	bit := buttonBit(btn)
-	if pressed && r.buttons&bit != 0 {
-		// A button that goes down was up: the release of its last press
-		// got lost (the window system kept it, for a resize say). That
-		// press is over. Counted as held, it would leave the capture
-		// with one widget for good, and that widget would get every
-		// later click (radgo #104).
-		r.cancelDrag()
-		r.endPress()
-	}
 	if d := r.drag; d != nil && !d.out {
 		// Other buttons are ignored; the last release drops.
 		if pressed {

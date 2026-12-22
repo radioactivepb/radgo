@@ -279,13 +279,14 @@ func (s *scanner) paths() []string {
 	return out
 }
 
-// rescan compares one root with disk and emits what changed.
-func (s *scanner) rescan(path string) {
+// rescan compares one root with disk and emits what changed and returns the
+// events it emitted.
+func (s *scanner) rescan(path string) []Event {
 	s.mu.Lock()
 	r := s.roots[path]
 	if r == nil {
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	old := r.snap
 	s.mu.Unlock()
@@ -295,7 +296,7 @@ func (s *scanner) rescan(path string) {
 	if err != nil {
 		if !os.IsNotExist(err) && !isNotDir(err) {
 			s.w.fail(err)
-			return
+			return nil
 		}
 		if r.dir && s.moved != nil && s.listed(r.path) && s.moved(r.path) {
 			return nil // its parent's next rescan reports it
@@ -318,7 +319,7 @@ func (s *scanner) rescan(path string) {
 	s.mu.Lock()
 	if s.roots[path] != r {
 		s.mu.Unlock()
-		return // removed while scanning
+		return nil // removed while scanning
 	}
 	if gone {
 		delete(s.roots, path)
@@ -334,6 +335,7 @@ func (s *scanner) rescan(path string) {
 	for _, e := range evs {
 		s.w.emit(e)
 	}
+	return evs
 }
 
 // poller rescans every root on a timer.

@@ -95,7 +95,7 @@ func TestRenderWorkBudget(t *testing.T) {
 		{"lighting", filtered(strings.Repeat(`<feSpecularLighting><fePointLight z="5"/></feSpecularLighting>`, 255), "", 60), true},
 		{"big path in a tile", `<pattern id="p" patternUnits="userSpaceOnUse" width="1" height="1"><path d="M0 0` + strings.Repeat("h1", 20000) + `"/></pattern>` + turned(`fill="url(#p)"`, 500), true},
 		{"dashes in a tile", `<pattern id="p" patternUnits="userSpaceOnUse" width="1" height="1"><path d="M0 0H20000" stroke="red" stroke-dasharray=".5"/></pattern>` + turned(`fill="url(#p)"`, 500), true},
-		{"shared clip path", `<clipPath id="c"><path d="M0 0` + strings.Repeat("h1", 20000) + `V20z"/></clipPath>` + turned(`clip-path="url(#c)"`, 500), true},
+		{"round joins in a tile", `<pattern id="p" patternUnits="userSpaceOnUse" width="1" height="1"><path d="M0 0` + strings.Repeat("C1e5 0 0 1e5 0 0", 20) + `" fill="none" stroke="red" stroke-width="1000" stroke-linejoin="round"/></pattern>` + turned(`fill="url(#p)"`, 500), true},
 		{"rotated", filtered(`<feOffset/>`, ` transform="rotate(3)"`, 3000), false},
 		{"shapes in a filter", `<filter id="f" filterUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000"><feTile/></filter><g filter="url(#f)">` + strings.Repeat(full, 2000) + `</g>`, true},
 		{"shapes in a pattern", `<pattern id="p" patternUnits="userSpaceOnUse" width="3000" height="3000">` + strings.Repeat(full, 2000) + `</pattern><rect width="20" height="20" fill="url(#p)"/>`, true},
@@ -155,6 +155,62 @@ func TestMaskOverLayerLimitHides(t *testing.T) {
 		if c := s.Pixel(10, 10); c.A > 2 {
 			t.Errorf("live limit %d: masked content shows: %v", limit, c)
 		}
+	}
+}
+
+// A tile left out because too many layers were open is drawn once they
+// are not.
+func TestCrowdedTileRetried(t *testing.T) {
+	doc, err := ParseString(cvHead+`<pattern id="p" patternUnits="userSpaceOnUse" width="20" height="20"><g opacity=".999"><rect width="20" height="20" fill="red"/><rect width="20" height="20" fill="red"/></g></pattern><rect width="20" height="20" fill="url(#p)"/></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := gfx.NewSurface(20, 20)
+	r := newRenderer(20, 20)
+	limit := r.liveMax
+	r.liveMax = 0
+	r.renderGroup(s, doc.Root)
+	if c := s.Pixel(10, 10); c.A != 0 {
+		t.Fatalf("drawn over the limit: %v", c)
+	}
+	r.liveMax = limit
+	r.renderGroup(s, doc.Root)
+	if c := s.Pixel(10, 10); c.R < 250 {
+		t.Errorf("not drawn once there was room: %v", c)
+	}
+}
+
+func TestRepeatedClipAndDashCost(t *testing.T) {
+	// A shared clip path costs nodes by its segments, but an ordinary
+	// one can be used by thousands of groups.
+	clipped := func(segs, n int) int {
+		doc, err := ParseString(cvHead+`<clipPath id="c"><path d="M0 0`+strings.Repeat("h1", segs)+`V20z"/></clipPath>`+
+			strings.Repeat(`<rect width="20" height="20" clip-path="url(#c)"/>`, n)+`</svg>`, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := doc.render(gfx.NewSurface(20, 20))
+		checkWork(t, r)
+		return r.nodes
+	}
+	if n := clipped(1000, 3000); n < 6000 {
+		t.Errorf("ordinary clip path: %d nodes drawn", n)
+	}
+	if n := clipped(64000, 3000); n > 500 {
+		t.Errorf("big clip path: %d nodes drawn", n)
+	}
+	// 200,000 dashes a line.
+	doc, err := ParseString(cvHead+strings.Repeat(`<path d="M0 0H1e5" stroke="red" stroke-dasharray=".5"/>`, 1000)+`</svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countNodes(doc.Root); n > 100 {
+		t.Errorf("%d finely dashed lines", n)
+	}
+	// Past gfx's limit a stroke is solid, and costs no dashes.
+	st := &Stroke{StrokeStyle: gfx.StrokeStyle{Dash: []float64{1e-9}}}
+	if n := measure(gfx.NewPath().Rect(gfx.Rect{W: 9, H: 9})).dashes(st); n != 0 {
+		t.Errorf("solid stroke counts %v dashes", n)
 	}
 }
 

@@ -33,7 +33,8 @@ type Options struct {
 	// chains cannot multiply a small document into a huge one; 0 means
 	// 100,000, which takes about two seconds to resolve. An element that
 	// is referenced again also counts one node per 256 bytes of its
-	// attributes and text, since they are read again. Raise it for
+	// attributes and text, since they are read again, and dashes and the
+	// segments of shared clip paths one node per 64. Raise it for
 	// very large documents such as detailed maps. A negative value means
 	// no limit, for trusted input only: a document of a few hundred bytes
 	// can then nest <use> references into billions of nodes and exhaust

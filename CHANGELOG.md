@@ -59,7 +59,7 @@ Branch `v0.3` (the old v2.1 line).
 - doc/markdown: `RenderMarkdown` no longer writes `&#32;` at a line's end; white space there is left out, or kept as it is before a hard break (#73). A backslash before a line ending inside text is escaped.
 - doc/docx: the styles, numbering, footnotes and endnotes parts are each read once; a file that repeats a part's relationship many times had it parsed each time.
 - image/tiff: the Deflate strips and tiles of a page share one decoder (40 KiB less allocated for each), and a page of hundreds of thousands of tiny Deflate, LZW or JPEG ones, whose fixed cost came to many seconds, is `ErrTooLarge` (#28).
-- image/svg: an element that is referenced again (`<use>`, patterns, masks, clip paths, markers, gradients) counts one node of `Options.MaxNodes` per 256 bytes of its attributes and text, since they are read again: a few megabytes with one huge path or position list used 100,000 times took hours to parse. An SVG image shown again counts its nodes again.
+- image/svg: an element that is referenced again (`<use>`, patterns, masks, clip paths, markers, gradients) counts one node of `Options.MaxNodes` per 256 bytes of its attributes and text, since they are read again: a few megabytes with one huge path or position list used 100,000 times took hours to parse. An SVG image shown again counts its nodes again, and dashes and the segments of shared clip paths count one node per 64.
 - image/svg: a clip path used inside a mask or a pattern is applied there also when the same clip path is in force outside at the same transform.
 - sys/fswatch: with the polling backend a rename made while a directory is being scanned is reported as a rename, not as a removal and a creation (#58).
 

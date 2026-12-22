@@ -261,6 +261,11 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 	}
 	rate := int64(d.f.SampleRate)
 	want := t.zero + media.ToDuration(min(pos, rate<<32), rate) // at most 136 years
+	if d.length > 0 {
+		// From far past the end the way back would go to the start, and
+		// from there through the whole file.
+		want = min(want, t.zero+media.ToDuration(d.length+d.trim, rate))
+	}
 	for back := time.Duration(0); ; back = back*4 + time.Second {
 		// Times in a container may be rounded, or wrong, so the place it
 		// goes to is checked, and an earlier one tried if need be.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"testing"
@@ -313,6 +314,39 @@ func TestSeekShortOgg(t *testing.T) {
 		}
 		if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*min(pos, total):]) {
 			t.Errorf("position %d: %d errors, %d samples", pos, errs, len(got)/2)
+		}
+	}
+}
+
+// countReader counts the bytes read from it.
+type countReader struct {
+	*bytes.Reader
+	n int
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.n += n
+	return n, err
+}
+
+// TestSeekFarPastEnd: a seek past the end, however far, does not read the
+// whole file to find that out.
+func TestSeekFarPastEnd(t *testing.T) {
+	const total = 3 << 20
+	b := muxOgg(t, newSynth(96, 16, 2, total))
+	for _, pos := range []int64{total, total + 1, 2 * total, 1 << 50, math.MaxInt64} {
+		c := &countReader{Reader: bytes.NewReader(b)}
+		r := open(t, c, nil)
+		c.n = 0
+		if err := r.SeekFrame(pos); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := r.ReadInt32(make([]int32, 2)); n != 0 || err != io.EOF {
+			t.Errorf("position %d: read %d samples, %v; want the end", pos, n, err)
+		}
+		if c.n > len(b)/2 {
+			t.Errorf("position %d: read %d of %d bytes", pos, c.n, len(b))
 		}
 	}
 }

@@ -84,3 +84,103 @@ func ExampleCubicBez_Flatten() {
 	// 5 34
 	// true
 }
+
+// Two overlapping squares: their union, intersection and difference.
+func ExampleBoolean() {
+	a := geom.RingSet{Rings: []geom.Ring{{{0, 0}, {4, 0}, {4, 4}, {0, 4}}}}
+	b := geom.RingSet{Rings: []geom.Ring{{{2, 2}, {6, 2}, {6, 6}, {2, 6}}}}
+	for _, op := range []geom.BoolOp{geom.OpUnion, geom.OpIntersection, geom.OpDifference} {
+		out, err := geom.Boolean(op, a, b, nil)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(op, out.Area(), out[0].Outer)
+	}
+	// Output:
+	// union 28 [{0 0} {4 0} {4 2} {6 2} {6 6} {2 6} {2 4} {0 4}]
+	// intersection 4 [{2 2} {4 2} {4 4} {2 4}]
+	// difference 12 [{0 0} {4 0} {4 2} {2 2} {2 4} {0 4}]
+}
+
+// Clean repairs a ring that crosses itself. Under the Positive rule
+// the loop that turns the other way is dropped; NonZero keeps it, as an
+// SVG path with fill-rule nonzero would.
+func ExampleClean() {
+	bowtie := geom.Ring{{0, 0}, {2, 2}, {2, 0}, {0, 2}}
+	fmt.Println(geom.Polygon{Outer: bowtie}.Validate(nil))
+	for _, rule := range []geom.FillRule{geom.Positive, geom.NonZero} {
+		out, err := geom.Clean(geom.RingSet{Rings: []geom.Ring{bowtie}, Rule: rule}, nil)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(rule, len(out), out.Area())
+	}
+	// Output:
+	// geom: Validate: ring 0 vertex 0: self-intersection at (1, 1): geom: invalid input
+	// positive 1 1
+	// nonzero 2 2
+}
+
+// The default grid keeps about 15 significant digits, so a sliver a
+// millionth wide survives. A coarser Grid removes it.
+func ExampleBoolOptions() {
+	a := geom.RingSet{Rings: []geom.Ring{{{0, 0}, {10, 0}, {10, 10}, {0, 10}}}}
+	b := geom.RingSet{Rings: []geom.Ring{{{0, 0}, {10.000001, 0}, {10.000001, 10}, {0, 10}}}}
+	for _, grid := range []float64{0, 1.0 / 1024} {
+		out, err := geom.Boolean(geom.OpDifference, b, a, &geom.BoolOptions{Grid: grid})
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("grid %g: %d polygons\n", grid, len(out))
+	}
+	// Output:
+	// grid 0: 1 polygons
+	// grid 0.0009765625: 0 polygons
+}
+
+// A square grown by 1 with each join style. The square join cuts each
+// corner at distance 1 from the vertex; round joins are inscribed
+// polygons within Tolerance of the arc.
+func ExampleOffsetPolygons() {
+	square := geom.MultiPolygon{{Outer: geom.Ring{{0, 0}, {2, 0}, {2, 2}, {0, 2}}}}
+	for _, j := range []geom.JoinStyle{geom.JoinMiter, geom.JoinSquare, geom.JoinBevel, geom.JoinRound} {
+		out, err := geom.OffsetPolygons(square, 1, &geom.OffsetOptions{Join: j})
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("%s: area %.3f, %d vertices\n", j, out.Area(), len(out[0].Outer))
+	}
+	shrunk, _ := geom.OffsetPolygons(square, -0.5, nil)
+	fmt.Println("shrunk:", shrunk[0].Outer)
+	// Output:
+	// miter: area 16.000, 4 vertices
+	// square: area 15.314, 8 vertices
+	// bevel: area 14.000, 8 vertices
+	// round: area 15.140, 132 vertices
+	// shrunk: [{0.5 0.5} {1.5 0.5} {1.5 1.5} {0.5 1.5}]
+}
+
+// A line 2 units wide with round ends.
+func ExampleOffsetPolylines() {
+	line := geom.Polyline{{0, 0}, {10, 0}}
+	out, err := geom.OffsetPolylines([]geom.Polyline{line}, 1, geom.EndRound, &geom.OffsetOptions{Join: geom.JoinRound})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("area %.2f (20 + π)\n", out.Area())
+	// Output:
+	// area 23.14 (20 + π)
+}
+
+// The area a square tool covers along an L-shaped path.
+func ExampleMinkowskiSweep() {
+	tool := geom.Polygon{Outer: geom.Ring{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}}
+	path := geom.Polyline{{0, 0}, {10, 0}, {10, 10}}
+	out, err := geom.MinkowskiSweep(tool, path, nil)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(out.Area(), out[0].Outer)
+	// Output:
+	// 44 [{-1 -1} {11 -1} {11 11} {9 11} {9 1} {-1 1}]
+}

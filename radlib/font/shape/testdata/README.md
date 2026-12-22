@@ -7,6 +7,7 @@
 | `notosansmono-vf-featvar.ttf` | the above with GSUB FeatureVariations added by `gen_variable.py` (rvrn records from fontTools' `addFeatureVariations`, plus hand-built records using condition formats 2 to 5) | as above |
 | `notosans-vf-layout.ttf` | Noto Sans variable (google/fonts `ofl/notosans/NotoSans[wdth,wght].ttf`), subset by `gen_variable.py`; GPOS kerning with VariationIndex devices | SIL Open Font License 1.1 ([LICENSE-notosans.txt](LICENSE-notosans.txt)) |
 | `jetbrainsmono-vf-layout.ttf` | JetBrains Mono variable (`fonts/variable/JetBrainsMono[wght].ttf` from github.com/JetBrains/JetBrainsMono), subset by `gen_variable.py` | SIL Open Font License 1.1 ([LICENSE-jetbrainsmono.txt](LICENSE-jetbrainsmono.txt)) |
+| `morx.ttf` | made by `gen_morx.py` | as this repository |
 
 `shape.golden.txt` is HarfBuzz's output for `dejavu-shape.ttf`
 (`python3 -I gen.py`). `variable.golden.txt` and
@@ -15,3 +16,5 @@ shaping output and glyph extents for the variable fonts at several
 instances: `python3 -I gen_variable.py SRC_DIR`, with the upstream fonts in
 SRC_DIR (fontTools 4.69). These tools are only needed to regenerate the
 files, never to build or test.
+`morx.golden.txt` holds random morx tables with HarfBuzz's output for them
+(`python3 -I gen_morx.py`, uharfbuzz with HarfBuzz 15).

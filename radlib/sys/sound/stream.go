@@ -1,0 +1,560 @@
+package sound
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+)
+
+// Stream is an open output that the program writes samples to. Use one
+// goroutine for Write and Drain; the other methods are safe to call from
+// any goroutine at any time, also while Write or Drain waits.
+//
+// Sound starts when half of the latency is queued, or at Drain, whichever
+// comes first, and so it does after a gap. So a sound shorter than that
+// needs a Drain to be heard.
+type Stream struct {
+	cfg    config
+	format audio.Format
+	open   openFunc
+
+	wmu     sync.Mutex // held by write and drain
+	scratch []float32
+
+	mu        sync.Mutex
+	b         backend // nil after a loss, until the next write opens a new one
+	ev        *events
+	underruns int64 // of earlier backends
+	err       error // sticky
+	closed    chan struct{}
+	isClosed  bool
+	intr      chan struct{} // closed and replaced when a drain must look again
+	paused    bool
+	primed    bool // enough is queued to start, or a drain asked to
+	running   bool // what b was told
+	written   int64
+	pending   int64 // of written, since the last flush or finished drain
+	fresh     int64 // of pending, queued while not primed
+	flushes   int64
+	lastPos   int64
+	gain      float32
+	target    float32
+}
+
+// Open opens an output for samples of format f, of which SampleRate,
+// Channels and Layout count; the system converts them to what the device
+// runs at. A Layout of 0 is taken as audio.DefaultLayout. Open waits for
+// the sound system at most until ctx ends; ctx has no effect later.
+//
+// The error matches ErrNoDevice when there is nothing to play on and
+// errors.ErrUnsupported for a format that cannot be played.
+func Open(ctx context.Context, f audio.Format, opt *Options) (*Stream, error) {
+	return openWith(ctx, f, opt, openBackend)
+}
+
+func openWith(ctx context.Context, f audio.Format, opt *Options, open openFunc) (*Stream, error) {
+	c, err := newConfig(f, opt)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("sound: opening the output: %w", err)
+	}
+	s := &Stream{cfg: c, format: f, open: open, closed: make(chan struct{}), intr: make(chan struct{}),
+		ev: newEvents(), gain: 1, target: 1}
+	s.b, err = open(ctx, c, s.ev)
+	if err != nil {
+		return nil, err
+	}
+	// 10 ms at a time: enough to be cheap, little enough that a volume
+	// ramp and an interrupted write are quick.
+	s.scratch = make([]float32, max(1, c.rate/100)*c.chans)
+	return s, nil
+}
+
+// Format returns the format given to Open.
+func (s *Stream) Format() audio.Format { return s.format }
+
+// Write queues interleaved samples, full scale -1 to 1, and waits while
+// the queue is full. It returns the number of samples queued, less than
+// len(p) only with an error. A NaN plays as 0 and values past full scale
+// are cut there. len(p) must be a multiple of the channel count.
+//
+// While the Stream is paused Write waits once the queue is full. Close
+// ends the wait with ErrClosed.
+//
+// If the device goes away and Options.Device is empty, Write opens the
+// new default device and goes on there; what was queued is lost. When
+// that fails for some seconds, or for a device named in Options, the
+// error matches ErrDeviceLost and the Stream can only be closed.
+func (s *Stream) Write(p []float32) (n int, err error) {
+	if len(p)%s.cfg.chans != 0 {
+		return 0, fmt.Errorf("sound: %d samples are not whole frames of %d channels", len(p), s.cfg.chans)
+	}
+	return s.write(p, nil)
+}
+
+// errStopped is what write and drain return when their stop is closed.
+var errStopped = errors.New("sound: stopped")
+
+func (s *Stream) write(p []float32, stop <-chan struct{}) (n int, err error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	for len(p) > 0 {
+		k, wake, err := s.queue(p, stop)
+		n += k
+		p = p[k:]
+		if errors.Is(err, errLost) {
+			err = s.reopen(stop, err)
+			if err == nil {
+				continue
+			}
+		}
+		if err != nil {
+			return n, err
+		}
+		if k > 0 {
+			continue
+		}
+		select {
+		case <-wake:
+		case <-s.closed:
+			return n, ErrClosed
+		case <-stop:
+			return n, errStopped
+		}
+	}
+	return n, nil
+}
+
+// errLost marks the loss of a backend inside this file.
+var errLost = errors.New("sound: backend lost")
+
+// queue hands as much of p as fits, up to the scratch buffer, to the
+// device. With k == 0 and no error the caller waits for wake.
+func (s *Stream) queue(p []float32, stop <-chan struct{}) (k int, wake <-chan struct{}, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isClosed {
+		return 0, nil, ErrClosed
+	}
+	// Looked at under the lock: after a Player closed stop and flushed,
+	// nothing old gets in behind the flush.
+	select {
+	case <-stop:
+		return 0, nil, errStopped
+	default:
+	}
+	if s.err != nil {
+		return 0, nil, s.err
+	}
+	if err := s.checkLost(); err != nil {
+		return 0, nil, err
+	}
+	room, err := s.b.room()
+	if err != nil {
+		return 0, nil, s.lose(err)
+	}
+	half := int64(s.cfg.latency+1) / 2
+	if s.ev.dry.Swap(false) && s.primed {
+		// After a gap the sound waits for half the latency again.
+		// Without that the first bit written would play at once and end
+		// before the next, a second gap.
+		if s.fresh = s.queuedFrames(); s.fresh < half {
+			s.primed = false
+			if err := s.updateRun(); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
+	k = min(len(p), room*s.cfg.chans, len(s.scratch))
+	if k > 0 {
+		buf := s.scratch[:k]
+		s.applyGain(buf, p)
+		if err := s.b.write(buf); err != nil {
+			return 0, nil, s.lose(err)
+		}
+		s.written += int64(k / s.cfg.chans)
+		s.pending += int64(k / s.cfg.chans)
+		s.fresh += int64(k / s.cfg.chans)
+	}
+	if !s.primed && s.pending > 0 && (k == 0 || s.fresh >= half) {
+		s.primed = true
+	}
+	if s.primed {
+		s.ev.quiet.Store(false)
+		if err := s.updateRun(); err != nil {
+			return k, nil, err
+		}
+	}
+	return k, s.ev.wakeCh, nil
+}
+
+// updateRun tells the backend to run or pause as the state asks.
+// The lock is held.
+func (s *Stream) updateRun() error {
+	want := s.primed && !s.paused
+	if s.b == nil || want == s.running {
+		return nil
+	}
+	if err := s.b.run(want); err != nil {
+		return s.lose(err)
+	}
+	s.running = want
+	return nil
+}
+
+// checkLost returns an error wrapping errLost when there is no working
+// backend. The lock is held.
+func (s *Stream) checkLost() error {
+	if s.b == nil {
+		return errLost
+	}
+	if err := s.ev.err(); err != nil {
+		return s.lose(err)
+	}
+	return nil
+}
+
+// lose gives up the backend because of err. What it had queued is gone
+// and counts as played. The lock is held.
+func (s *Stream) lose(err error) error {
+	if s.b != nil {
+		s.b.close()
+		s.b = nil
+		s.underruns += s.ev.underruns.Load()
+	}
+	s.running, s.primed, s.pending, s.fresh = false, false, 0, 0
+	s.interrupt()
+	return fmt.Errorf("%w: %w", errLost, err)
+}
+
+// interrupt makes a waiting drain look at the state again. The lock is
+// held.
+func (s *Stream) interrupt() {
+	close(s.intr)
+	s.intr = make(chan struct{})
+}
+
+// reopenWaits are the waits between the tries to open a new device. A
+// restarting sound server needs a second or two, a new default device
+// less.
+var reopenWaits = []time.Duration{0, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
+	800 * time.Millisecond, 1500 * time.Millisecond, 2 * time.Second}
+
+// reopen opens the default device after a loss, or sets the sticky
+// error. The write lock is held.
+func (s *Stream) reopen(stop <-chan struct{}, cause error) error {
+	fail := func(err error) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.err == nil {
+			s.err = fmt.Errorf("%w (%w)", ErrDeviceLost, err)
+		}
+		return s.err
+	}
+	if s.cfg.device != "" {
+		return fail(cause)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.closed:
+			cancel()
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	stopped := func() error {
+		select {
+		case <-s.closed:
+			return ErrClosed
+		case <-stop:
+			return errStopped
+		default:
+			return nil
+		}
+	}
+	err := cause
+	for _, wait := range reopenWaits {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+		if e := stopped(); e != nil {
+			return e
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		ev := newEvents()
+		var b backend
+		b, err = s.open(ctx, s.cfg, ev)
+		if err != nil {
+			if e := stopped(); e != nil {
+				return e
+			}
+			continue
+		}
+		s.mu.Lock()
+		if s.isClosed {
+			s.mu.Unlock()
+			b.close()
+			return ErrClosed
+		}
+		s.b, s.ev = b, ev
+		s.mu.Unlock()
+		return nil
+	}
+	return fail(err)
+}
+
+// applyGain copies src to dst with the volume, which moves to its target
+// over 10 ms so that a change makes no click. The lock is held.
+func (s *Stream) applyGain(dst, src []float32) {
+	if s.pending == 0 {
+		s.gain = s.target // nothing is playing that a jump could disturb
+	}
+	step := 100 / float32(s.cfg.rate)
+	ch := s.cfg.chans
+	for i := 0; i < len(dst); i += ch {
+		if s.gain < s.target {
+			s.gain = min(s.gain+step, s.target)
+		} else if s.gain > s.target {
+			s.gain = max(s.gain-step, s.target)
+		}
+		for c, v := range src[i : i+ch] {
+			if v != v {
+				v = 0
+			}
+			dst[i+c] = min(max(v, -1), 1) * s.gain
+		}
+	}
+}
+
+// Drain waits until everything written has been heard. While the Stream
+// is paused it goes on waiting; Flush ends it, and so does a loss of the
+// device, which the next Write deals with. A Write afterwards starts the
+// sound anew. If ctx ends first the sound plays on and the error wraps
+// ctx.Err().
+func (s *Stream) Drain(ctx context.Context) error {
+	if err := s.drain(ctx.Done()); !errors.Is(err, errStopped) {
+		return err
+	}
+	return fmt.Errorf("sound: draining: %w", ctx.Err())
+}
+
+func (s *Stream) drain(stop <-chan struct{}) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	flushes := s.flushes
+	for {
+		if s.isClosed {
+			return ErrClosed
+		}
+		if s.err != nil {
+			return s.err
+		}
+		if err := s.checkLost(); err != nil {
+			if s.cfg.device != "" {
+				s.err = fmt.Errorf("%w (%w)", ErrDeviceLost, err)
+				return s.err
+			}
+			return nil
+		}
+		if s.pending == 0 || s.flushes != flushes {
+			return nil
+		}
+		s.primed = true
+		s.ev.quiet.Store(true)
+		if err := s.updateRun(); err != nil {
+			continue // checkLost has the answer
+		}
+		intr, ev := s.intr, s.ev
+		if s.paused {
+			s.mu.Unlock()
+			select {
+			case <-intr:
+			case <-s.closed:
+			case <-ev.lostCh:
+			case <-stop:
+				s.mu.Lock()
+				return errStopped
+			}
+			s.mu.Lock()
+			continue
+		}
+		// One channel for the backend that closes when any of the
+		// reasons to stop does.
+		end := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			select {
+			case <-intr:
+			case <-s.closed:
+			case <-ev.lostCh:
+			case <-stop:
+			case <-done:
+			}
+			close(end)
+		}()
+		b := s.b
+		s.mu.Unlock()
+		err := b.drain(end)
+		close(done)
+		<-end
+		s.mu.Lock()
+		select {
+		case <-stop:
+			s.ev.quiet.Store(false)
+			return errStopped
+		default:
+		}
+		if intr != s.intr || s.isClosed || ev.err() != nil {
+			continue
+		}
+		if err != nil {
+			s.lose(err)
+			continue
+		}
+		s.pending, s.fresh, s.primed = 0, 0, false
+		s.updateRun()
+		return nil
+	}
+}
+
+// Flush drops the sound that is queued and not heard yet, for a seek or a
+// stop. The dropped frames count as played for Position. Sound starts
+// again when enough new samples are written.
+func (s *Stream) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.flush()
+}
+
+func (s *Stream) flush() error {
+	if s.isClosed {
+		return ErrClosed
+	}
+	if s.err != nil {
+		return s.err
+	}
+	s.flushes++
+	s.primed, s.pending, s.fresh = false, 0, 0
+	s.ev.quiet.Store(true)
+	if s.b != nil && s.updateRun() == nil {
+		if err := s.b.flush(); err != nil {
+			s.lose(err) // the next write opens a new one
+		}
+	}
+	s.interrupt()
+	s.ev.wake()
+	return nil
+}
+
+// Pause stops the sound at once and keeps what is queued. Pausing a
+// paused Stream does nothing.
+func (s *Stream) Pause() error { return s.setPaused(true) }
+
+// Resume goes on after Pause.
+func (s *Stream) Resume() error { return s.setPaused(false) }
+
+func (s *Stream) setPaused(on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isClosed {
+		return ErrClosed
+	}
+	if s.err != nil {
+		return s.err
+	}
+	if s.paused != on {
+		s.paused = on
+		s.updateRun() // a loss shows at the next write
+		s.interrupt()
+	}
+	return nil
+}
+
+// SetVolume sets the volume of this Stream: 0 is silence, 1 leaves the
+// samples as they are, and the loudness follows the amplitude. Values
+// outside are moved to the nearer end. The change is made to the samples
+// written from now on, so it is heard after the latency. The volume that
+// the system's mixer shows for the program is a different one and stays
+// the user's.
+func (s *Stream) SetVolume(v float64) {
+	if !(v > 0) {
+		v = 0
+	}
+	s.mu.Lock()
+	s.target = float32(min(v, 1))
+	s.mu.Unlock()
+}
+
+// Queued returns how many frames are written and not heard yet, an
+// estimate that includes the delay of the device where the system knows
+// it.
+func (s *Stream) Queued() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return int(s.queuedFrames())
+}
+
+func (s *Stream) queuedFrames() int64 {
+	if s.b == nil || s.isClosed || s.pending == 0 {
+		return 0
+	}
+	return min(max(int64(s.b.queued()), 0), s.pending)
+}
+
+// Position returns how many frames have been heard since Open: those
+// written less those queued. It never goes back. Turn it into a time
+// with media.ToDuration.
+func (s *Stream) Position() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.position()
+}
+
+func (s *Stream) position() int64 {
+	s.lastPos = max(s.lastPos, s.written-s.queuedFrames())
+	return s.lastPos
+}
+
+// Underruns returns how often the sound had a gap because Write did not
+// come in time. When it grows, use more Latency.
+func (s *Stream) Underruns() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.b == nil {
+		return s.underruns
+	}
+	return s.underruns + s.ev.underruns.Load()
+}
+
+// Close stops the sound at once and frees the output. Call Drain first to
+// hear the end. Further calls return nil.
+func (s *Stream) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isClosed {
+		return nil
+	}
+	s.position()
+	s.isClosed = true
+	close(s.closed)
+	if s.b != nil {
+		s.b.close()
+		s.underruns += s.ev.underruns.Load()
+		s.b = nil
+	}
+	return nil
+}

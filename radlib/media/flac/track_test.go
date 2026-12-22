@@ -530,3 +530,64 @@ func openMatroska(t *testing.T, b []byte) *Reader {
 	}
 	return r
 }
+
+// TestCodecDelay reads tracks with hidden samples at the start, such as an
+// MP4 file that was cut without encoding it again (#131).
+func TestCodecDelay(t *testing.T) {
+	const total = 5000
+	for i, trim := range []int64{1, 575, 576, 577, 3000, total - 1, total, total + 700} {
+		for _, wrongMin := range []bool{false, true} {
+			s := newSynth(uint64(90+i), 16, 2, total)
+			s.block = 576
+			if wrongMin { // the numbers are understood only after two frames
+				s.minmax = [2]int{100, 576}
+			}
+			m := &memFile{}
+			mux(t, hidden{mp4.NewWriter(m), trim}, s, 0)
+			d, err := mp4.NewReader(bytes.NewReader(m.b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Tracks()[0].CodecDelay; got != trim {
+				t.Fatalf("CodecDelay %d, want %d", got, trim)
+			}
+			for _, first := range []int64{-1, 0, 700, total} { // what is sought first
+				d, _ := mp4.NewReader(bytes.NewReader(m.b))
+				r, err := NewTrackReader(d, 0, &Options{VerifyMD5: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := max(total-trim, 0)
+				if n > 0 && r.Length() != n {
+					t.Errorf("trim %d: length %d", trim, r.Length())
+				}
+				want := s.interleaved()[2*(total-n):]
+				if first < 0 {
+					check(t, r, want)
+				}
+				for _, pos := range []int64{max(first, 0), 0, 1, 575, 576, 1500, n - 1, n, 1 << 62, 1<<63 - 1} {
+					if pos < 0 {
+						continue
+					}
+					if err := r.SeekFrame(pos); err != nil {
+						t.Fatalf("trim %d: SeekFrame(%d): %v", trim, pos, err)
+					}
+					if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*min(pos, n):]) {
+						t.Errorf("trim %d, position %d: %d errors, %d samples, want %d", trim, pos, errs, len(got)/2, n-min(pos, n))
+					}
+				}
+			}
+		}
+	}
+}
+
+// hidden gives the track of a Muxer a CodecDelay.
+type hidden struct {
+	media.Muxer
+	delay int64
+}
+
+func (h hidden) AddTrack(t media.Track) (int, error) {
+	t.CodecDelay = h.delay
+	return h.Muxer.AddTrack(t)
+}

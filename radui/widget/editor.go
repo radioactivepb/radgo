@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -102,6 +103,36 @@ type richHook struct {
 	// one back, after undo or redo has set the text it belongs to.
 	state   func() any
 	restore func(any)
+	// size is about how many bytes a state takes; nil means none.
+	size func(any) int
+}
+
+// The undo history is at most maxUndo steps, and fewer when they take
+// more than maxUndoBytes; the last step always stays.
+const (
+	maxUndo      = 500
+	maxUndoBytes = 64 << 20
+)
+
+// pushUndo adds e to the undo history and drops the steps over its
+// limits, oldest first.
+func (ed *editor) pushUndo(e edit) {
+	ed.undo = append(ed.undo, e)
+	n, bytes := len(ed.undo), 0
+	i := n - 1
+	for ; i >= 0 && n-i <= maxUndo; i-- {
+		u := &ed.undo[i]
+		bytes += len(u.del) + len(u.ins)
+		if ed.rich != nil && ed.rich.size != nil {
+			bytes += ed.rich.size(u.sBefore) + ed.rich.size(u.sAfter)
+		}
+		if bytes > maxUndoBytes && i < n-1 {
+			break
+		}
+	}
+	if i >= 0 {
+		ed.undo = slices.Delete(ed.undo, 0, i+1)
+	}
 }
 
 const (
@@ -335,7 +366,8 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	if a == b && s == "" {
 		return false
 	}
-	e := edit{pos: a, del: ed.text[a:b], ins: s, before: [2]int{ed.caret, ed.anchor}}
+	// A clone: a slice would keep the whole old text for the step's life.
+	e := edit{pos: a, del: strings.Clone(ed.text[a:b]), ins: s, before: [2]int{ed.caret, ed.anchor}}
 	if ed.rich != nil {
 		e.sBefore = ed.rich.state()
 	}
@@ -367,10 +399,7 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 			return true
 		}
 	}
-	ed.undo = append(ed.undo, e)
-	if len(ed.undo) > 500 {
-		ed.undo = append(ed.undo[:0], ed.undo[len(ed.undo)-500:]...)
-	}
+	ed.pushUndo(e)
 	ed.redo = ed.redo[:0]
 	ed.lastKind, ed.coalesce = kind, now
 	ed.changed()
@@ -511,10 +540,7 @@ func (ed *editor) doUndo(redo bool) {
 func (ed *editor) stateStep(before any) {
 	e := edit{pos: ed.caret, before: [2]int{ed.caret, ed.anchor}, after: [2]int{ed.caret, ed.anchor}, sBefore: before}
 	e.sAfter = ed.rich.state()
-	ed.undo = append(ed.undo, e)
-	if len(ed.undo) > 500 {
-		ed.undo = append(ed.undo[:0], ed.undo[len(ed.undo)-500:]...)
-	}
+	ed.pushUndo(e)
 	ed.redo = ed.redo[:0]
 	ed.lastKind = kindNone
 	ed.changed()

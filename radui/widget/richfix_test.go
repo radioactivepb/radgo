@@ -1,0 +1,450 @@
+package widget
+
+import (
+	"math/rand"
+	"strconv"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// Tab on selected code lines goes in whole or, over the max length, not
+// at all.
+func TestRichEditorTabMaxLength(t *testing.T) {
+	for _, room := range []int{0, 1, 2} {
+		e, r := richEditorRoot(t, "```\nab\ncd\n```\n")
+		e.SetMaxLength(len(e.Text()) + room)
+		e.SelectAll()
+		press(r, window.KeyTab, 0)
+		want := "ab\ncd"
+		if room == 2 {
+			want = "\tab\n\tcd"
+		}
+		if e.Text() != want {
+			t.Errorf("room %d: text %q, want %q", room, e.Text(), want)
+		}
+		if a, b := e.Selection(); a != 0 || b != len(want) {
+			t.Errorf("room %d: selection %d,%d, want all of %d", room, a, b, len(want))
+		}
+		richCheck(t, e)
+	}
+}
+
+// OnChange may replace the text while Tab indents code lines.
+func TestRichEditorTabOnChange(t *testing.T) {
+	e, r := richEditorRoot(t, "```\nab\ncd\n```\n")
+	e.OnChange = func() { e.OnChange = nil; e.SetMarkdown("x") }
+	e.SelectAll()
+	press(r, window.KeyTab, 0)
+	if a, b := e.Selection(); e.Text() != "x" || b > 1 {
+		t.Errorf("text %q, selection %d,%d", e.Text(), a, b)
+	}
+}
+
+// Formats Markdown's delimiters cannot express survive Markdown.
+func TestRichMarkdownEmphasisEdges(t *testing.T) {
+	for _, c := range []struct {
+		text, sel string
+		f         TextFormat
+		md        string // "" for any
+	}{
+		{"hello world", "hello ", FormatBold, "**hello** world\n"},
+		{"hello world", " world", FormatItalic, "hello *world*\n"},
+		{"a b c", " b ", FormatStrikethrough, "a ~~b~~ c\n"},
+		{"a   b", "   ", FormatBold, "a   b\n"},
+		{"a b", "a b", FormatBold, "**a b**\n"},
+		{"a\u2028b c", "a\u2028", FormatBold, "**a**\\\nb c\n"},
+		{"foo(bar) baz", "(bar)", FormatBold, ""},
+		{"foo(bar) baz", "(bar)", FormatItalic, ""},
+		{"see x.y now", ".y", FormatStrikethrough, ""},
+		{"snake_case_name", "_case_", FormatItalic, ""},
+		{"foo(bar) baz", "(bar)", FormatBold | FormatItalic | FormatStrikethrough, ""},
+	} {
+		e, _ := richEditorRoot(t, "")
+		e.InsertText(c.text)
+		i := strings.Index(c.text, c.sel)
+		e.Select(i, i+len(c.sel))
+		for f := FormatBold; f < FormatCode; f <<= 1 {
+			if c.f&f != 0 {
+				e.ToggleFormat(f)
+			}
+		}
+		md := e.Markdown()
+		if c.md != "" && md != c.md {
+			t.Errorf("%q with %q formatted: %q, want %q", c.text, c.sel, md, c.md)
+		}
+		f, r := richEditorRoot(t, md)
+		if f.Text() != c.text {
+			t.Errorf("%q read back as %q", md, f.Text())
+			continue
+		}
+		if s := strings.TrimSpace(c.sel); s != "" {
+			i := strings.Index(c.text, s)
+			f.Select(i, i+len(s))
+			if f.Format() != c.f {
+				t.Errorf("%q: %q has format %v, want %v", md, s, f.Format(), c.f)
+			}
+		}
+		if again := f.Markdown(); again != md {
+			t.Errorf("%q written again as %q", md, again)
+		}
+		// Pasted from another app, it keeps the formats too.
+		g, r := richEditorRoot(t, "")
+		r.SetClipboardData(map[string][]byte{mimeMarkdown: []byte("p " + md)})
+		g.Paste()
+		if got := g.Markdown(); got != "p "+md {
+			t.Errorf("%q pasted: %q", "p "+md, got)
+		}
+	}
+}
+
+func TestRichMarkdownTags(t *testing.T) {
+	for _, c := range [][2]string{
+		{"<strong>x</strong> <EM>y</EM> <del>z</del>", "**x** *y* ~~z~~\n"},
+		{"<b>x</b> <i>y</i> <s>z</s>", "<b>x</b> <i>y</i> <s>z</s>\n"},
+		{"<strong>a <em>b</em></strong>", "**a _b_**\n"},
+		{"<strong>a <em>b</strong></em>", "<strong>a <em>b</strong></em>\n"},
+		{"<strong>a", "<strong>a\n"},
+		{"a</em> <em>c</em>", "a</em> *c*\n"},
+		{`<em class="k">x</em>`, `<em class="k">x</em>` + "\n"},
+		{"<kbd>x</kbd><em></em>", "<kbd>x</kbd>\n"},
+	} {
+		e, _ := richEditorRoot(t, c[0])
+		if got := e.Markdown(); got != c[1] {
+			t.Errorf("%q: %q, want %q", c[0], got, c[1])
+		}
+		richCheck(t, e)
+	}
+	// Pasted from outside, where raw HTML is dropped, <b> is bold.
+	p, r := richEditorRoot(t, "")
+	r.SetClipboardData(map[string][]byte{mimeMarkdown: []byte("<b>x</b> <kbd>y</kbd> <s>z</s>")})
+	p.Paste()
+	if got := p.Markdown(); got != "**x** y ~~z~~\n" {
+		t.Errorf("pasted tags: %q", got)
+	}
+	// A deep nest of tags does not nest the tree as deep.
+	n := 20000
+	e, _ := richEditorRoot(t, strings.Repeat("<em>", n)+"x"+strings.Repeat("</em>", n))
+	if !strings.Contains(e.Text(), "x") {
+		t.Error("the text is gone")
+	}
+}
+
+// A paste cut at the max length holds no pictures without a model.
+func TestRichEditorPastePictureMaxLength(t *testing.T) {
+	e, r := richEditorRoot(t, "abc")
+	e.SetMaxLength(5)
+	e.Select(3, 3)
+	r.SetClipboardData(map[string][]byte{mimeMarkdown: []byte("![pic](http://x.example/y.png) defgh")})
+	e.Paste()
+	richCheck(t, e)
+	if e.Text() != "abcpi" {
+		t.Errorf("text %q, want the picture's text, cut", e.Text())
+	}
+}
+
+// A picture joined onto kept source is written as Markdown.
+func TestRichEditorPictureInSource(t *testing.T) {
+	e, r := richEditorRoot(t, "| a |\n| - |\n| b |\n\nx")
+	i := len(e.Text())
+	e.Select(i, i)
+	e.InsertImage("al|t", InlineImage{Src: "http://e.example/p.png"})
+	j := strings.LastIndex(e.Text(), "\n")
+	e.Select(j+1, j+1)
+	press(r, window.KeyBackspace, 0)
+	press(r, window.KeyBackspace, 0)
+	richCheck(t, e)
+	want := "| a |\n| --- |\n| b x![al\\|t](http://e.example/p.png) |\n"
+	if got := e.Markdown(); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// What an edit leaves of a tag is text, not HTML.
+func TestRichEditorRawFragment(t *testing.T) {
+	reload := func(e *RichEditor) *RichEditor {
+		f, _ := richEditorRoot(t, e.Markdown())
+		return f
+	}
+	e, r := richEditorRoot(t, "<kbd>x</kbd> y")
+	e.Select(0, 4)
+	press(r, window.KeyDelete, 0)
+	richCheck(t, e)
+	if f := reload(e); f.Text() != ">x</kbd> y" || f.ParagraphFormat().Quote {
+		t.Errorf("%q read back as %q, %+v", e.Markdown(), f.Text(), f.ParagraphFormat())
+	}
+	// Two tags beside each other: only the one cut is text.
+	e, r = richEditorRoot(t, "a<kbd></kbd>")
+	e.Select(5, 6)
+	press(r, window.KeyDelete, 0)
+	if got := e.Markdown(); got != "a\\<kbd</kbd>\n" {
+		t.Errorf("cut one of two tags: %q", got)
+	}
+	// A tag pasted over a tag is text.
+	e, r = richEditorRoot(t, "a<kbd>b")
+	e.Select(1, 6)
+	r.SetClipboardData(map[string][]byte{"text/html": []byte("<p>&lt;img src=\"x\"&gt;</p>")})
+	e.Paste()
+	if got := e.Markdown(); got != "a\\<img src=\"x\">b\n" {
+		t.Errorf("escaped tag pasted over a tag: %q", got)
+	}
+	// An edit of a footnote reference's label keeps it one; a renamed
+	// tag is text.
+	e, r = richEditorRoot(t, "<kbd>q</kbd> [^1]\n\n[^1]: a\n\n[^2]: b\n")
+	i := strings.Index(e.Text(), "1]")
+	e.Select(i+1, i+1)
+	press(r, window.KeyBackspace, 0)
+	richCheck(t, e)
+	if got := e.Markdown(); !strings.Contains(got, "\\[^\\]") {
+		t.Errorf("reference without a label: %q", got)
+	}
+	typeText(r, "2")
+	e.Select(1, 4)
+	typeText(r, "u")
+	richCheck(t, e)
+	if got := e.Markdown(); got != "\\<u>q</kbd> [^2]\n\n[^1]: a\n\n[^2]: b\n" {
+		t.Errorf("edited inside a tag and a reference: %q", got)
+	}
+	// Copying part of a tag copies text.
+	e, r = richEditorRoot(t, "<kbd>x</kbd>")
+	e.Select(4, 6)
+	e.Copy()
+	f, _ := richEditorRoot(t, r.clip(t))
+	if f.Text() != ">x" || f.ParagraphFormat().Quote {
+		t.Errorf("copied part read back as %q, %+v", f.Text(), f.ParagraphFormat())
+	}
+	// A link over part of a tag leaves the tag alone.
+	e, _ = richEditorRoot(t, "<kbd>q</kbd>")
+	e.Select(2, 6)
+	e.SetLink("u")
+	richCheck(t, e)
+	if got := e.Markdown(); got != "<kbd>[q](u)</kbd>\n" {
+		t.Errorf("link over part of a tag: %q", got)
+	}
+	e, _ = richEditorRoot(t, "hello <kbd>x</kbd>")
+	e.Select(0, 9)
+	e.ToggleFormat(FormatBold)
+	richCheck(t, e)
+	if got := e.Markdown(); got != "**hello** <kbd>x</kbd>\n" {
+		t.Errorf("bold up to part of a tag: %q", got)
+	}
+}
+
+func (r *Root) clip(t *testing.T) string {
+	t.Helper()
+	b, ok := r.ClipboardData(mimeMarkdown)
+	if !ok {
+		t.Fatal("no Markdown on the clipboard")
+	}
+	return string(b)
+}
+
+func TestInsertTextRefusedOdd(t *testing.T) {
+	e, _ := richEditorRoot(t, "abc")
+	e.SelectAll()
+	if InsertText(e, "\uFFFC") || e.Text() != "abc" {
+		t.Errorf("U+FFFC over a selection: text %q, want it refused", e.Text())
+	}
+	f, a, c := NewTextField(""), NewTextArea(), NewCodeEditor()
+	box := Column(f, a, c, e)
+	newTestRoot(t, 200, 400, box)
+	for _, on := range []bool{true, false} {
+		if on {
+			box.SetDisabled(true)
+		} else {
+			box.SetDisabled(false)
+		}
+		for _, w := range []Widget{f, a, c, e} {
+			if InsertText(w, "z") == on {
+				t.Errorf("%T disabled %v: InsertText reports %v", w, on, !on)
+			}
+		}
+	}
+	if f.Text() != "z" || a.Text() != "z" {
+		t.Errorf("texts %q, %q, want one insert each", f.Text(), a.Text())
+	}
+}
+
+// Footnote definitions stay when they are edited, when nothing refers to
+// them, and through a copy and paste.
+func TestRichEditorFootnotes(t *testing.T) {
+	edit := func(e *RichEditor, at, with string) {
+		t.Helper()
+		i := strings.Index(e.Text(), at)
+		if i < 0 {
+			t.Fatalf("no %q in %q", at, e.Text())
+		}
+		e.Select(i, i+len(at))
+		e.InsertText(with)
+	}
+	e, _ := richEditorRoot(t, "| a[^1] |\n| --- |\n\n[^1]: note\n\n    more\n\n[^2]: nobody\n\nend[^3] [^4]\n\n[^3]: three\n")
+	edit(e, "note", "changed")
+	edit(e, "nobody", "still here")
+	edit(e, "a[", "b[")
+	want := "| b[^1] |\n| --- |\n\nend[^3] \\[^4\\]\n\n[^1]: changed\n\n    more\n\n[^3]: three\n\n[^2]: still here\n"
+	if got := e.Markdown(); got != want {
+		t.Errorf("edited:\n%q, want\n%q", got, want)
+	}
+	// Again: nothing is lost on the way in either.
+	f, r := richEditorRoot(t, want)
+	edit(f, "end", "End")
+	if got := f.Markdown(); got != strings.Replace(want, "end", "End", 1) {
+		t.Errorf("read back:\n%q", got)
+	}
+	r.SetClipboardData(map[string][]byte{mimeMarkdown: []byte("[^9]: pasted\n")})
+	i := strings.Index(f.Text(), "End")
+	f.Select(i, i)
+	f.Paste()
+	if got := f.Markdown(); !strings.Contains(got, "\n[^9]: pasted\n") {
+		t.Errorf("pasted definition: %q", got)
+	}
+	richCheck(t, f)
+	// Labels compare without case, and an indented block stays.
+	c, _ := richEditorRoot(t, "| a[^Note] |\n| --- |\n\n[^note]: n\n")
+	edit(c, "a[", "b[")
+	if got := c.Markdown(); got != "| b[^Note] |\n| --- |\n\n[^note]: n\n" {
+		t.Errorf("label case: %q", got)
+	}
+	if got := c.HTML(); !strings.Contains(got, `href="#fn-note" id="fnref-note"`) {
+		t.Errorf("label case in HTML: %q", got)
+	}
+	c.Select(0, 0)
+	c.InsertText("    ")
+	if got := c.Markdown(); !strings.Contains(got, "| b[^Note] |") {
+		t.Errorf("indented: %q", got)
+	}
+	// HTML numbers them by first reference, with links that lead there,
+	// and leaves out those nothing refers to.
+	const src = "| t[^b] | [^a] |\n| --- | --- |\n\nx[^b]\n\n[^a]: A\n\n[^b]: B\n"
+	c, _ = richEditorRoot(t, src+"\n[^c]: C\n")
+	var html strings.Builder
+	o := markdown.GFM
+	o.SafeHTML = true
+	markdown.RenderHTML(&html, markdown.Parse([]byte(src), &o), &o)
+	if got := c.HTML(); got != html.String() {
+		t.Errorf("HTML:\n%s, want\n%s", got, html.String())
+	}
+	// Blocks go back into an editor with the reference as text.
+	c, _ = richEditorRoot(t, "x[^1] y\n\n[^1]: one\n")
+	d, _ := richEditorRoot(t, "")
+	d.SetBlocks(c.Blocks())
+	if !strings.HasPrefix(d.Text(), "x[^1] y\n") {
+		t.Errorf("Blocks to SetBlocks: %q", d.Text())
+	}
+	// A copied definition is on the clipboard as HTML too.
+	c, r = richEditorRoot(t, "x[^1]\n\n[^1]: note\n\npara\n")
+	k := strings.Index(c.Text(), "[^1]: note")
+	c.Select(k, k+len("[^1]: note"))
+	c.Copy()
+	if b, _ := r.ClipboardData("text/html"); !strings.Contains(string(b), "note") {
+		t.Errorf("definition copied as HTML %q", b)
+	}
+	// A definition in a code block defines nothing.
+	c, _ = richEditorRoot(t, "| a[^1] |\n| --- |\n\n```\n[^1]: c\n```\n")
+	edit(c, "a[", "b[")
+	if got := c.HTML(); !strings.Contains(got, "b[^1]") || strings.Contains(got, "<sup") {
+		t.Errorf("reference without a definition: %q", got)
+	}
+	// Without the syntax they are plain text.
+	o = markdown.CommonMark
+	g := NewRichEditor(&RichEditorOptions{Markdown: &o})
+	g.SetMarkdown("a\n\n[^1]: x y\n")
+	if g.Text() != "a\n[^1]: x y" {
+		t.Errorf("CommonMark text %q", g.Text())
+	}
+}
+
+// The undo history of a big document keeps fewer steps.
+func TestUndoMemory(t *testing.T) {
+	e, _ := richEditorRoot(t, strings.Repeat("**x** y\n\n", 20000))
+	for i := 0; i < 40; i++ {
+		e.Select(0, 0)
+		e.InsertText("a")
+	}
+	n, bytes := len(e.area.ed.undo), 0
+	for _, u := range e.area.ed.undo {
+		bytes += e.doc.stateSize(u.sBefore) + e.doc.stateSize(u.sAfter)
+	}
+	if n == 0 || n == 40 || bytes > maxUndoBytes {
+		t.Errorf("%d steps of 40 kept, %d bytes", n, bytes)
+	}
+	before := e.Text()
+	for e.CanUndo() {
+		e.Undo()
+	}
+	if len(before)-len(e.Text()) != n {
+		t.Errorf("%d steps undid %d bytes", n, len(before)-len(e.Text()))
+	}
+	richCheck(t, e)
+	// Steps over the limit alone: the last one stays.
+	a := NewTextArea()
+	newTestRoot(t, 200, 200, a)
+	big := strings.Repeat("0123456789abcde\n", maxUndoBytes/16+1)
+	a.ed.undo = []edit{{ins: "x"}}
+	a.ed.pushUndo(edit{ins: big})
+	if len(a.ed.undo) != 1 || a.ed.undo[0].ins != big {
+		t.Errorf("%d steps after one over the limit", len(a.ed.undo))
+	}
+	a.ed.undo = nil
+	for i := 0; i < maxUndo+5; i++ {
+		a.ed.pushUndo(edit{pos: i})
+	}
+	if u := a.ed.undo; len(u) != maxUndo || u[0].pos != 5 || u[len(u)-1].pos != maxUndo+4 {
+		t.Errorf("%d steps, first %d", len(u), u[0].pos)
+	}
+}
+
+// Random edits keep the model's invariants, a selection inside the text
+// and the text itself through Markdown.
+func TestRichEditorRandomEdits(t *testing.T) {
+	const doc = "# A\n\n- b **c**\n- d\n\n> e\n\n```\nf\ng\n```\n\n| t |\n| - |\n\n1. x\n   y\n\n   z\n2. [l](u) <kbd>q</kbd>\n"
+	keys := []window.Key{window.KeyEnter, window.KeyBackspace, window.KeyDelete, window.KeyTab}
+	clips := []string{"**x** y", "# h\n\n- a\n- b\n", "> q\n\n```\nc\n```\n", "![a](http://e.example/p.png) t", "| a |\n|---|\n| b |\n", "p1\n\np2", "1. o\n   - n\n"}
+	for seed := int64(1); seed <= 4; seed++ {
+		t.Run(strconv.Itoa(int(seed)), func(t *testing.T) {
+			e, r := richEditorRoot(t, doc)
+			if seed%2 == 0 {
+				e.SetMaxLength(60)
+			}
+			rng := rand.New(rand.NewSource(seed))
+			for i := 0; i < 300; i++ {
+				l := len(e.Text())
+				a, b := rng.Intn(l+1), rng.Intn(l+1)
+				if rng.Intn(3) == 0 {
+					b = a
+				}
+				e.Select(e.area.ed.snap(a), e.area.ed.snap(b))
+				op := rng.Intn(9)
+				switch op {
+				case 0:
+					typeText(r, []string{"x", "y z", "é", "\u2028", "\t"}[rng.Intn(5)])
+				case 1, 2:
+					press(r, keys[rng.Intn(len(keys))], 0)
+				case 3:
+					e.ToggleFormat(TextFormat(1 << rng.Intn(4)))
+				case 4:
+					e.Undo()
+				case 5:
+					e.SetLink([]any{nil, "u"}[rng.Intn(2)])
+				case 6:
+					e.InsertImage("p", InlineImage{Src: "p"})
+				case 7:
+					r.SetClipboardData(map[string][]byte{mimeMarkdown: []byte(clips[rng.Intn(len(clips))])})
+					e.Paste()
+				case 8:
+					e.area.Drop(mimeMarkdown, []byte(clips[rng.Intn(len(clips))]), gfx.Point{X: float64(rng.Intn(380)), Y: float64(rng.Intn(380))})
+				}
+				richCheck(t, e)
+				if a, b := e.Selection(); a < 0 || b > len(e.Text()) {
+					t.Fatalf("step %d op %d: selection %d,%d of %d", i, op, a, b, len(e.Text()))
+				}
+				if md := e.Markdown(); strings.Contains(md, "\uFFFC") {
+					t.Fatalf("step %d op %d: U+FFFC in %q", i, op, md)
+				}
+			}
+		})
+	}
+}

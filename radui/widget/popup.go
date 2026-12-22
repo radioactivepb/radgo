@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
@@ -169,19 +170,24 @@ func (r *Root) closePopup(l *Layer) {
 	if l.win == nil {
 		return
 	}
-	for i := len(r.layers) - 1; i >= 0; i-- {
-		x := r.layers[i]
+	// popupClosed can run a handler that pops layers, l included: work on
+	// a copy, and look at each window again.
+	win := l.win
+	for _, x := range slices.Backward(slices.Clone(r.layers)) {
 		if x == l {
 			break
 		}
-		if x.win != nil && !x.win.Closed() && isChildWindow(x.win, l.win) {
-			x.win.Close()
-			r.popupClosed(x.win)
+		if w := x.win; w != nil && !w.Closed() && isChildWindow(w, win) {
+			w.Close()
+			r.popupClosed(w)
 		}
 	}
-	l.win.Close()
-	r.popupClosed(l.win)
+	if l.win != win {
+		return // closed from inside
+	}
 	l.win, l.focused = nil, false
+	win.Close()
+	r.popupClosed(win)
 }
 
 // isChildWindow reports whether popup c belongs, through any number of

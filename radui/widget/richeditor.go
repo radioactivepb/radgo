@@ -34,7 +34,9 @@ type RichEditorOptions struct {
 // into it. Markdown the editor cannot show as formats (a table, raw
 // HTML, a footnote, a list deeper than MaxRichIndent) is kept as source:
 // it shows in monospace on a tinted band, is edited as plain Markdown
-// and is written back as it was while unchanged.
+// and is written back as it was while unchanged. Emphasis Markdown has no
+// delimiters for, such as bold "(b)" in "a(b)", is written as <strong>,
+// <em> or <del> tags, which the editor reads as the formats.
 //
 // Keys: Enter splits the paragraph; on an empty list item it outdents,
 // and at the top level ends the list; on an empty last code line it
@@ -139,6 +141,7 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 		changed: e.changed,
 		state:   func() any { return e.doc.state() },
 		restore: func(s any) { e.doc.restore(s) },
+		size:    func(s any) int { return e.doc.stateSize(s) },
 	}
 	a.hooks = &areaHooks{event: e.event, paint: e.paint, accept: e.acceptDrop, drop: e.drop}
 	a.OnChange = func(string) {
@@ -199,7 +202,7 @@ func (e *RichEditor) HTML() string { return e.doc.html(e.Text()) }
 // Blocks returns the content as DocView blocks (MarkdownBlocks of the
 // Markdown tree). Their source ranges are zero.
 func (e *RichEditor) Blocks() []Block {
-	bs := MarkdownBlocks(e.doc.tree(e.Text()))
+	bs := MarkdownBlocks(e.doc.shown(e.Text(), false))
 	zeroSources(bs)
 	return bs
 }

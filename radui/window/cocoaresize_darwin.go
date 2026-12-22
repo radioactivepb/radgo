@@ -4,6 +4,7 @@ package window
 
 import (
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
@@ -94,6 +95,7 @@ func (b *cocoaBackend) startEdgeDrag(ev darwin.ID) (started, wait bool) {
 		b.penLeave() // its PenDown is reported already
 	}
 	b.edge, b.hold, b.sizing = edgePress{}, edgeDrag{}, d
+	b.dropLeft() // reported when another button went down before the drag
 	b.dragEdge(eventOnScreen(ev), ev.SendUint("modifierFlags"))
 	b.dismissGrabs() // the app closes its menus on presses it sees
 	// AppKit's loop may have thrown away what came after ev: the pointer
@@ -141,11 +143,8 @@ func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
 		}
 		return true
 	case evLeftUp:
-		// Only the hand ends the drag, not a mouse-up AppKit makes up or
-		// puts back. If the button went down again already, that press
-		// follows and ends it.
-		if realLeftDown() {
-			return true
+		if int(ev.SendUint("eventNumber")) == madeUpNumber {
+			return true // AppKit put it back
 		}
 		b.dragEdge(eventOnScreen(ev), ev.SendUint("modifierFlags"))
 		b.endEdgeDrag()
@@ -153,8 +152,6 @@ func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
 	case evLeftDown:
 		b.endEdgeDrag() // its mouse-up got lost
 	case evMouseMoved: // not a drag: the button should be up
-		// AppKit has seen a mouse-up (startEdgeDrag), so
-		// -pressedMouseButtons may not know that the button is down.
 		if b.buttonsDown(0)&1 == 0 && !realLeftDown() {
 			b.endEdgeDrag()
 		}
@@ -164,9 +161,36 @@ func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
 
 // endEdgeDrag ends a resize by the border.
 func (b *cocoaBackend) endEdgeDrag() {
+	b.forgetEdgeDrag()
+	at := darwin.Class("NSEvent").SendPoint("mouseLocation")
+	for _, cw := range b.windows {
+		if !cw.inContent || len(cw.held) != 0 {
+			continue
+		}
+		if _, _, in := cw.screenPos(at); in {
+			cw.applyCursor()
+		} else {
+			cw.leave() // its mouse-exited was not reported
+		}
+	}
+}
+
+// forgetEdgeDrag ends a resize by the border without a look at where the
+// pointer is now.
+func (b *cocoaBackend) forgetEdgeDrag() {
 	b.sizing = edgeDrag{}
 	// What eventMask left in the queue is long out of date.
 	b.nsapp.Send("discardEventsMatchingMask:beforeEvent:", uint64(crossings), darwin.ID(0))
+}
+
+// dropLeft ends a left press the app was told of: AppKit has it now.
+func (b *cocoaBackend) dropLeft() {
+	for _, cw := range b.windows {
+		if i := slices.Index(cw.held, ButtonLeft); i >= 0 {
+			cw.held = slices.Delete(cw.held, i, i+1)
+			b.app.push(ButtonEvent{cw.w, ButtonLeft, false, lostPos, lostPos, b.mods})
+		}
+	}
 }
 
 // realLeftDown reports whether the left mouse button is down, from the
@@ -185,14 +209,24 @@ func realLeftDown() bool {
 // modifier keys in flags.
 func (b *cocoaBackend) dragEdge(p darwin.Point, flags uint64) {
 	d, win := &b.sizing, b.sizing.win.win
+	if !d.win.resizable() || win.SendBool("isMiniaturized") {
+		b.endEdgeDrag() // full screen, for example, by a key or the app
+		return
+	}
 	// The limits are the content's, the frame is larger by the title bar.
 	content := win.SendRect("contentRectForFrameRect:", d.frame).Size
 	extra := darwin.Size{W: d.frame.Size.W - content.W, H: d.frame.Size.H - content.H}
 	lo, hi := win.SendSize("contentMinSize"), win.SendSize("contentMaxSize")
+	// AppKit keeps the buttons of the title bar in view, and some content.
+	least := darwin.Class("NSWindow").SendFloat("minFrameWidthWithTitle:styleMask:", darwin.String(""), win.SendUint("styleMask"))
+	lo = darwin.Size{W: max(lo.W, least-extra.W, 1), H: max(lo.H, 1)}
 	top := math.Inf(1)
 	if s := win.Send("screen"); s != 0 {
 		v := s.SendRect("visibleFrame")
 		top = v.Origin.Y + v.Size.H
+		// AppKit moves a window higher than that to fit the screen, so
+		// the edge that is not held would jump.
+		hi.H = min(hi.H, max(v.Size.H, d.frame.Size.H)-extra.H)
 	}
 	f := d.frameAt(p, flags&darwin.FlagOption != 0, flags&darwin.FlagShift != 0,
 		darwin.Size{W: lo.W + extra.W, H: lo.H + extra.H}, darwin.Size{W: hi.W + extra.W, H: hi.H + extra.H}, top)
@@ -229,9 +263,9 @@ func (d *edgeDrag) frameAt(p darwin.Point, center, ratio bool, lo, hi darwin.Siz
 	}
 	w := f.Size.W + by*float64(d.dx)*(p.X-d.at.X)
 	h := f.Size.H + by*float64(d.dy)*(p.Y-d.at.Y)
-	if d.dy > 0 || center && d.dy < 0 {
+	if d.dy > 0 || center && (d.dy < 0 || ratio) { // the top edge moves
 		room := top - (f.Origin.Y + f.Size.H)
-		h = min(h, f.Size.H+by*max(room, 0))
+		hi.H = min(hi.H, f.Size.H+by*max(room, 0))
 	}
 	if ratio && f.Size.W > 0 && f.Size.H > 0 {
 		k := w / f.Size.W
@@ -286,9 +320,17 @@ const crossings = 1<<evMouseEntered | 1<<evMouseExited
 // resize. AppKit's own resize reports none, and here it would report more
 // with every drag, as the frame and the pointer change by turns, until
 // the window fell far behind the pointer.
+//
+// Until the next frame is due the app could not paint a new size, and the
+// window would show it with the old content. So the drags wait for that,
+// and what ends them waits behind them.
 func (b *cocoaBackend) eventMask() uint64 {
-	if b.sizing.win != nil {
-		return ^uint64(crossings)
+	const left = 1<<evLeftDown | 1<<evLeftUp | 1<<evLeftDragged | 1<<evMouseMoved
+	switch cw := b.sizing.win; {
+	case cw == nil:
+		return ^uint64(0)
+	case cw.frameWait:
+		return ^uint64(crossings | left)
 	}
-	return ^uint64(0)
+	return ^uint64(crossings)
 }

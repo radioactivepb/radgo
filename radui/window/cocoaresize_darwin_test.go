@@ -121,6 +121,60 @@ func TestCocoaLiveResizeE2E(t *testing.T) {
 	})
 }
 
+// TestCocoaLiveResizeEndsE2E: a resize by the border ends also when its
+// mouse-up never comes, or the window goes away meanwhile.
+func TestCocoaLiveResizeEndsE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		for _, c := range []struct {
+			name string
+			end  func(w *Window, num int)
+		}{
+			{"a move without the button", func(w *Window, num int) { postMouse(num, evMouseMoved, 200, 150) }},
+			{"a press in the content", func(w *Window, num int) {
+				postMouse(num, evLeftDown, 200, 150)
+				postMouse(num, evLeftUp, 200, 150)
+			}},
+			{"no more resizing", func(w *Window, num int) {
+				size := w.be.(*cocoaWindow).win.Send("contentView").SendRect("bounds").Size
+				w.be.(*cocoaWindow).win.Send("setContentMinSize:", size)
+				w.be.(*cocoaWindow).win.Send("setContentMaxSize:", size)
+				postMouse(num, evLeftDragged, 300, 150)
+			}},
+			{"Close", func(w *Window, num int) { w.Close() }},
+		} {
+			w, err := a.NewWindow(Options{Title: "radui e2e resize ends", Width: 400, Height: 300})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			cw := w.be.(*cocoaWindow)
+			b, num := cw.b, int(cw.win.SendUint("windowNumber"))
+			pump(a, 200*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
+			postMouse(num, evLeftDown, 399, 150)
+			postMouse(num, evLeftDragged, 380, 150)
+			postMouse(num, evLeftDragged, 360, 150)
+			pump(a, 100*time.Millisecond)
+			if b.sizing.win != cw {
+				t.Errorf("%s: the drag started no resize", c.name)
+			}
+			c.end(w, num)
+			pump(a, 200*time.Millisecond)
+			if b.sizing.win != nil || b.hold.win != nil || b.sizeTx || len(cw.held) != 0 {
+				t.Errorf("%s: resizing %v, waiting %v, not committed %v, %v held", c.name, b.sizing.win != nil, b.hold.win != nil, b.sizeTx, cw.held)
+			}
+			w.Close()
+			pump(a, 50*time.Millisecond)
+		}
+	})
+}
+
 // TestHeldEdges: a side press holds one edge, a press near a corner two.
 func TestHeldEdges(t *testing.T) {
 	for _, c := range []struct {
@@ -164,6 +218,8 @@ func TestFrameAt(t *testing.T) {
 		{"left with Option at the smallest size", -1, 0, 900, 0, true, false, rect(200, 200, 200, 300)},
 		{"right with Shift", 1, 0, 40, 0, false, true, rect(100, 170, 440, 330)},
 		{"bottom right with Shift", 1, -1, 40, 0, false, true, rect(100, 170, 440, 330)},
+		{"top right with Shift at the menu bar", 1, 1, 200, 10, false, true, rect(100, 200, 467, 350)},
+		{"right with Shift and Option at the menu bar", 1, 0, 200, 0, true, true, rect(33, 150, 533, 400)},
 		{"right with Shift at the smallest size", 1, 0, -900, 0, false, true, rect(100, 350, 200, 150)},
 	} {
 		d := edgeDrag{at: darwin.Point{X: 7, Y: 9}, frame: rect(100, 200, 400, 300), dx: c.dx, dy: c.dy}

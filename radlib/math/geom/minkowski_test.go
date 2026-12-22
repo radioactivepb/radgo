@@ -282,6 +282,19 @@ func TestMinkowskiCases(t *testing.T) {
 	if got, err := MinkowskiSweep(box, nil, nil); err != nil || len(got) != 0 {
 		t.Errorf("empty path: %v, %v", got, err)
 	}
+	// Erosion as the MinkowskiSum doc describes it.
+	a := Polygon{Outer: sq(0, 0, 10, 10)}
+	b := Polygon{Outer: sq(-0.5, -0.5, 0.5, 0.5)}
+	frame = Polygon{Outer: sq(-5, -5, 15, 15), Holes: []Ring{a.Outer.Reverse()}}
+	grown, err := MinkowskiSum(frame, b.Transform(Scale(-1, -1)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eroded, err := Difference(MultiPolygon{a}, grown, nil)
+	area("erosion", eroded, err, 81, 0)
+	// Parts thinner than the grid vanish before the sum.
+	got, err = MinkowskiSum(Polygon{Outer: sq(0, 0, 100, 0.2)}, unit, &BoolOptions{Grid: 0.5})
+	area("thin input on a coarse grid", got, err, 0, 0)
 	// A coarse grid.
 	got, err = MinkowskiSum(Polygon{Outer: sq(0.1, 0.1, 1.1, 1.1)}, unit, &BoolOptions{Grid: 0.5})
 	area("grid 0.5", got, err, 4, 0)

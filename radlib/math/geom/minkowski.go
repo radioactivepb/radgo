@@ -9,9 +9,14 @@ import (
 // q in b}, as a valid MultiPolygon: the area a covers when its origin
 // moves over every point of b. a and b may have holes and need not be
 // valid; each is first cleaned as [Clean](MultiPolygon{p}.RingSet())
-// does. A polygon with no area gives an empty result. To erode a by b
-// (the Minkowski difference), pass b turned half a turn about the
-// origin: b.Transform(Scale(-1, -1)).
+// does. A polygon with no area gives an empty result.
+//
+// MinkowskiSum(a, b.Transform(Scale(-1, -1))) gives {p − q}, what
+// Clipper2 calls the Minkowski difference. It grows a; it is not an
+// erosion. To erode a by b ({p : p + q in a for every q in b}), put a as
+// a hole in a rectangle larger than a by more than b's size on every
+// side, take the sum of that frame with b turned half a turn, and
+// subtract the sum from a.
 //
 // The sum is the union of a parallelogram for every pair of edges of a
 // and b, with a translated to one vertex of each ring of b and b to one
@@ -22,9 +27,10 @@ import (
 //
 // opt.Grid is the snap step as for [Boolean]. Zero means the smallest
 // power of two with 2·(max|a| + max|b|)/Grid ≤ 2^50, where max|a| is
-// a's largest |coordinate|. Both inputs are snapped to the grid before
-// the sums are formed, so every sum is exact, and the result is within
-// 3·Grid of the exact sum.
+// a's largest |coordinate|. Both inputs are cleaned on the grid before
+// the sums are formed, so every sum is exact. Parts of an input thinner
+// than about Grid vanish in that cleaning, as in [Clean]; apart from
+// that, the result is within 3·Grid of the exact sum.
 //
 // Errors: [ErrNonFinite] (an [InputError] with Input 0 for a, 1 for b)
 // for a NaN or infinite coordinate; [ErrTooLarge] for too many vertices

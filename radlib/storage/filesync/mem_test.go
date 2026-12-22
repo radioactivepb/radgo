@@ -22,6 +22,7 @@ type memDisk struct {
 	skew   time.Duration // how far its clock is off
 	clock  func() time.Time
 	free   int64 // bytes left; <0 is unlimited
+	plain  bool  // no change times and file numbers, as on Windows
 
 	root   *memNode
 	nextID int
@@ -36,6 +37,7 @@ type memNode struct {
 	kind         kind
 	data         *memData
 	mtime, ctime int64
+	plain        bool // see memDisk
 	perm         fs.FileMode
 	kids         map[string]*memNode
 }
@@ -61,7 +63,7 @@ func (d *memDisk) time() int64 {
 
 func (d *memDisk) node(k kind) *memNode {
 	d.nextID++
-	n := &memNode{id: d.nextID, kind: k, mtime: d.time(), ctime: d.time(), perm: 0o644}
+	n := &memNode{plain: d.plain, id: d.nextID, kind: k, mtime: d.time(), ctime: d.time(), perm: 0o644}
 	if k == kindDir {
 		n.kids = map[string]*memNode{}
 	}
@@ -148,6 +150,10 @@ func (n *memNode) node(name string) node {
 	out := node{name: name, kind: n.kind, mtime: n.mtime, ctime: n.ctime, perm: n.perm, ref: n.id}
 	if n.kind == kindFile {
 		out.size = int64(len(n.data.b))
+		out.id = uint64(n.id)
+	}
+	if n.plain {
+		out.ctime, out.id = 0, 0
 	}
 	return out
 }

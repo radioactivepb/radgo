@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -18,7 +19,7 @@ import (
 
 var (
 	rounds   = flag.Int("filesync.rounds", 0, "random worlds per test (0: a few)")
-	seedFlag = flag.Int64("filesync.seed", 0, "run only this world")
+	seedFlag = flag.Int64("filesync.seed", 0, "run only this world, or with -filesync.rounds the first one")
 )
 
 // disk is what the simulated user needs of a side: memDisk or realDisk.
@@ -61,8 +62,9 @@ func newWorld(t testing.TB, seed int64) *world {
 	for i := range w.mem {
 		d := newMemDisk(Side(i).String(), clock)
 		d.tick = []time.Duration{1, time.Millisecond, time.Second, 2 * time.Second}[w.r.Intn(4)]
-		d.skew = []time.Duration{0, 0, time.Hour, -7 * time.Hour, 400 * 24 * time.Hour}[w.r.Intn(5)]
+		d.skew = []time.Duration{0, 0, 61*time.Minute + 17*time.Second, -7*time.Hour + 23*time.Second, 400*24*time.Hour + time.Minute}[w.r.Intn(5)]
 		d.noSwap = w.r.Intn(2) == 0
+		d.plain = w.r.Intn(4) == 0
 		w.mem[i], w.disks[i] = d, d
 	}
 	path := filepath.Join(t.TempDir(), "state")
@@ -133,8 +135,19 @@ func (w *world) newPath(side Side) string {
 	return join(dir, w.names[w.r.Intn(len(w.names))])
 }
 
-// lose notes what the user knowingly gives up at p.
+// lose notes what the user knowingly gives up at p. A folder is deleted with
+// everything in it, so that includes a file the sync has just moved aside
+// there, unless it is the other side's version on its way in.
 func (w *world) lose(side Side, p string) {
+	other := map[string]bool{}
+	for _, c := range w.disks[side.other()].files(false) {
+		other[c] = true
+	}
+	for q, c := range w.disks[side].files(true) {
+		if strings.HasPrefix(q, p+"/") && strings.Contains(path.Base(q), "-h") && strings.HasPrefix(path.Base(q), reserved) && !other[c] {
+			w.gone[c] = true
+		}
+	}
 	for q, c := range w.disks[side].files(false) {
 		if w.mem[side] != nil && w.mem[side].fold {
 			q, p = strings.ToLower(q), strings.ToLower(p)
@@ -185,7 +198,14 @@ func (w *world) act(side Side, near string) {
 	if file == "" || w.r.Intn(4) == 0 {
 		file = w.pick(side, false)
 	}
-	switch k := w.r.Intn(12); {
+	k := w.r.Intn(12)
+	if w.mem[side] != nil && w.mem[side].plain && (k == 8 || k == 10) {
+		// Without change times, one file moved over another of the same size
+		// and time goes unnoticed. That is a known limit; see the package
+		// documentation.
+		k = 0
+	}
+	switch {
 	case k < 3:
 		w.save(side, w.newPath(side))
 	case k < 6 && file != "":
@@ -302,7 +322,7 @@ func eachWorld(t *testing.T, short int, fn func(t *testing.T, seed int64)) {
 	old := stateOptions
 	stateOptions = &kv.Options{NoSync: true}
 	defer func() { stateOptions = old }()
-	if *seedFlag != 0 {
+	if *seedFlag != 0 && *rounds == 0 {
 		fn(t, *seedFlag)
 		return
 	}
@@ -313,8 +333,9 @@ func eachWorld(t *testing.T, short int, fn func(t *testing.T, seed int64)) {
 			n *= 5
 		}
 	}
-	for i := 1; i <= n; i++ {
-		ok := t.Run(fmt.Sprint(i), func(t *testing.T) { fn(t, int64(i)) })
+	first := max(*seedFlag, 1)
+	for i := first; i < first+int64(n); i++ {
+		ok := t.Run(fmt.Sprint(i), func(t *testing.T) { fn(t, i) })
 		if !ok {
 			return
 		}
@@ -369,6 +390,9 @@ func expected(base, a, b map[string]string, now time.Time) (map[string]string, b
 					continue
 				}
 				if _, taken := b[c]; taken {
+					continue
+				}
+				if _, taken := base[c]; taken {
 					continue
 				}
 				out[c] = bv

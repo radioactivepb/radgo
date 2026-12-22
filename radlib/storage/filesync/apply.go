@@ -117,10 +117,8 @@ func (x *executor) all(p *Plan) error {
 		}
 		a := &aside{side: st.Side, path: st.Path, kind: kindFile, hash: st.base}
 		if st.Op == Rename {
+			// No hash: what is renamed is not an old version of anything.
 			a.kind = st.src.kind
-			if a.kind == kindFile && st.src.hash != nil {
-				a.hash = *st.src.hash
-			}
 		}
 		a.held = x.name(dirOf(st.Path), "h")
 		x.held[st] = a
@@ -218,9 +216,11 @@ func (x *executor) remember(p string, r *record) {
 	x.batch.files[p] = r
 }
 
-// settle marks a stamp as settled if the file was old already when it was
-// read. That is by the clock of its file system: the one of a file server
-// may be off by any amount.
+// settle marks a stamp as settled if a later change to the file is sure to
+// give it other times: a change sets both of them to the time at which it is
+// made, so one of them must be well before the content was read. That is by
+// the clock of the file's own file system: the one of a file server may be
+// off by any amount.
 func (x *executor) settle(side Side, st *stamp) {
 	if st.seen == 0 {
 		return
@@ -235,9 +235,17 @@ func (x *executor) settle(side Side, st *stamp) {
 	if !c.known {
 		return
 	}
-	age := time.Duration(st.seen + c.ahead - st.mtime)
-	// A time in the future is not that of a change made just now either.
-	if age > oldEnough || age < -oldEnough {
+	last := st.mtime
+	if st.ctime != 0 {
+		last = min(last, st.ctime)
+	}
+	if last < st.seen+c.ahead-int64(oldEnough) {
+		st.seen = 0
+	}
+	// Without a change time, a copy of a file from a side whose clock is
+	// ahead would have to be read again and again until that time comes.
+	// That a change is made just then is not worth it.
+	if st.ctime == 0 && st.mtime > x.s.now().UnixNano()+c.ahead+int64(oldEnough) {
 		st.seen = 0
 	}
 }
@@ -439,7 +447,8 @@ func (x *executor) conflict(st *step) error {
 }
 
 // toConflictName gives from the name of a conflict copy of p, one that is
-// free on both sides.
+// free on both sides and has no record: a record is about a file that is
+// gone, and with it the copy could look like one that the other side deleted.
 func (x *executor) toConflictName(side Side, from, p string) (string, error) {
 	x.dirty(side, dirOf(p))
 	for n := 1; ; n++ {
@@ -448,6 +457,11 @@ func (x *executor) toConflictName(side Side, from, p string) (string, error) {
 		}
 		name := conflictName(p, x.now, n)
 		if _, err := x.trees[side.other()].lstat(name); err == nil {
+			continue
+		}
+		if known, err := x.s.st.has(name); err != nil {
+			return "", err
+		} else if known {
 			continue
 		}
 		err := x.trees[side].move(from, name)
@@ -527,6 +541,7 @@ type fetched struct {
 // fetch copies the file p on side from into a temporary file in dir on side
 // to. The copy is complete and on disk when it returns.
 func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, perm fs.FileMode, exact bool) (*fetched, error) {
+	seen := x.s.now()
 	f, err := x.trees[from].open(p, src.node)
 	if err != nil {
 		return nil, err
@@ -562,7 +577,7 @@ func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, pe
 	if src.hash != nil && *src.hash != out.hash {
 		return nil, ErrChanged
 	}
-	out.src = newStamp(src.node, x.s.now())
+	out.src = newStamp(src.node, seen)
 	f.sync()
 	ok = true
 	return out, nil

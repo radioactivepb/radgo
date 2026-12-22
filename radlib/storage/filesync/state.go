@@ -29,7 +29,7 @@ type aside struct {
 	held string
 	path string
 	kind kind
-	hash digest // the content of the last sync, for a file
+	hash digest // for a file that is replaced or deleted, its content at the last sync
 }
 
 // kept is an old version in the folder of old versions.
@@ -158,7 +158,7 @@ func (s *state) load() (files map[string]*record, journal []aside, err error) {
 				d.hash(&r.hash)
 				for i := range r.side {
 					st := &r.side[i]
-					st.size, st.mtime, st.ctime, st.seen = d.int(), d.int(), d.int(), d.int()
+					st.size, st.mtime, st.ctime, st.id, st.seen = d.int(), d.int(), d.int(), d.uint(), d.int()
 				}
 			}
 			files[p] = r
@@ -174,6 +174,18 @@ func (s *state) load() (files map[string]*record, journal []aside, err error) {
 		return err
 	})
 	return files, journal, stateErr(err)
+}
+
+// has reports whether there is a record of the path.
+func (s *state) has(p string) (ok bool, err error) {
+	err = s.db.View(func(tx *kv.Tx) error {
+		b, err := tx.Bucket(bucketFiles)
+		if err == nil {
+			_, ok, err = b.Get(pathKey("", p))
+		}
+		return err
+	})
+	return ok, stateErr(err)
 }
 
 // loadKept reads the list of old versions.
@@ -244,6 +256,7 @@ func (s *state) write(b *batch) error {
 					e.int(st.size)
 					e.int(st.mtime)
 					e.int(st.ctime)
+					e.uint(st.id)
 					e.int(st.seen)
 				}
 			}

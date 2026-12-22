@@ -367,3 +367,36 @@ func TestMaxDepth(t *testing.T) {
 		}
 	}
 }
+
+// TestInvalidUTF8 checks that no string reaches the wire that the bus
+// disconnects a client for.
+func TestInvalidUTF8(t *testing.T) {
+	var m Msg
+	if err := m.Values("sa{sv}as", "a\xff\xfeb", map[string]any{"k\xe9": "v\xe9"}, []string{"ok é", "\xed\xa0\x80"}); err != nil {
+		t.Fatal(err)
+	}
+	m.Str("x\x00y\xff")
+	d := &Decoder{b: m.b, bo: binary.LittleEndian}
+	s := d.Str()
+	mv, err := d.Value("a{sv}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := d.Value("as")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := d.Str()
+	if s != "a\uFFFDb" || last != "xy\uFFFD" || !reflect.DeepEqual(mv, map[string]any{"k\uFFFD": "v\uFFFD"}) ||
+		!reflect.DeepEqual(list, []string{"ok é", "\uFFFD"}) || d.Err != nil {
+		t.Errorf("got %q %q %q %q %v", s, mv, list, last, d.Err)
+	}
+	for _, sig := range []string{"o", "g"} {
+		if err := new(Msg).Value(sig, "/a\xff"); err == nil {
+			t.Errorf("invalid UTF-8 accepted as %q", sig)
+		}
+	}
+	if err := new(Msg).Value("s", "a\x00"); err == nil {
+		t.Error("NUL accepted in a string value")
+	}
+}

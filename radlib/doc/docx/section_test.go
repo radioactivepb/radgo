@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // wordFiles builds a package shaped like Word's output (hand-written from
@@ -455,5 +458,69 @@ func TestReadFieldNestingCap(t *testing.T) {
 	runs := d.Blocks[0].(*Paragraph).Runs
 	if len(runs) != 1 || runs[0].Text != "7" || runs[0].Field != "PAGE" {
 		t.Errorf("runs %+v", runs)
+	}
+}
+
+// TestRepeatedPartRels checks that the first good part of a kind is used
+// and no other is parsed after it.
+func TestRepeatedPartRels(t *testing.T) {
+	body := `<w:p><w:pPr><w:pStyle w:val="A"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>`
+	const ns = ` xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`
+	extra := map[string]string{}
+	// A relationship to a part that is not there does not hide the others.
+	rels := hdrRel("s0", "styles", "none.xml") + hdrRel("n0", "numbering", "none.xml") +
+		hdrRel("f0", "footnotes", "none.xml") + hdrRel("e0", "endnotes", "none.xml")
+	for i, n := range []string{"1", "2"} {
+		style := []string{`<w:b/>`, `<w:i/>`}[i]
+		format := []string{"decimal", "bullet"}[i]
+		extra["word/s"+n+".xml"] = `<w:styles` + ns + `<w:style w:type="paragraph" w:styleId="A"><w:rPr>` + style + `</w:rPr></w:style></w:styles>`
+		extra["word/n"+n+".xml"] = `<w:numbering` + ns + `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="` + format + `"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`
+		extra["word/f"+n+".xml"] = `<w:footnotes` + ns + `<w:footnote w:id="1"><w:p><w:r><w:t>foot` + n + `</w:t></w:r></w:p></w:footnote></w:footnotes>`
+		extra["word/e"+n+".xml"] = `<w:endnotes` + ns + `<w:endnote w:id="1"><w:p><w:r><w:t>end` + n + `</w:t></w:r></w:p></w:endnote></w:endnotes>`
+		rels += hdrRel("s"+n, "styles", "s"+n+".xml") + hdrRel("n"+n, "numbering", "n"+n+".xml") +
+			hdrRel("f"+n, "footnotes", "f"+n+".xml") + hdrRel("e"+n, "endnotes", "e"+n+".xml")
+	}
+	d := readBytes(t, wordFiles(t, body, rels, "", extra))
+	p := d.Blocks[0].(*Paragraph)
+	if r := p.Runs[len(p.Runs)-1]; !r.Bold || r.Italic {
+		t.Errorf("styles: run %+v, want bold only", r)
+	}
+	if p.List == nil || !p.List.Ordered {
+		t.Errorf("numbering: %+v, want an ordered list", p.List)
+	}
+	text := func(notes map[int][]Block) string {
+		if len(notes[1]) == 0 {
+			return ""
+		}
+		return notes[1][0].(*Paragraph).Runs[0].Text
+	}
+	if f, e := text(d.Footnotes), text(d.Endnotes); f != "foot1" || e != "end1" {
+		t.Errorf("notes %q %q, want foot1 end1", f, e)
+	}
+}
+
+func TestFirstPart(t *testing.T) {
+	rel := func(target string, external bool) opc.Rel {
+		return opc.Rel{Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles", Target: target, External: external}
+	}
+	rels := []opc.Rel{rel("http://x", true), rel("/word/bad.xml", false), rel("/word/Bad.xml", false), rel("/word/bad.xml", false),
+		{Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering", Target: "/word/n.xml"},
+		rel("/word/good.xml", false), rel("/word/good.xml", false), rel("/word/more.xml", false)}
+	var got []string
+	firstPart(rels, "/styles", func(part string) bool {
+		got = append(got, part)
+		return part == "/word/good.xml"
+	})
+	if want := "/word/bad.xml /word/good.xml"; strings.Join(got, " ") != want {
+		t.Errorf("read %q, want %s", got, want)
+	}
+	rels = nil
+	for i := range 100 {
+		rels = append(rels, rel(fmt.Sprintf("/word/bad%d.xml", i), false))
+	}
+	n := 0
+	firstPart(rels, "/styles", func(string) bool { n++; return false })
+	if n != maxPartTries {
+		t.Errorf("%d broken parts read, want %d", n, maxPartTries)
 	}
 }

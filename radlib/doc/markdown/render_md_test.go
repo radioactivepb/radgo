@@ -79,10 +79,7 @@ func dumpDiff(got, want string) string {
 //     it): then the two must render to the same HTML;
 //   - an HTML block starting with spaces, which can join a list before
 //     it;
-//   - white space before a soft break or at the end of a block, and a
-//     paragraph starting with a soft break or with two in a row: Parse
-//     drops white space from character references at a line's end
-//     ("&#32;\n"), unlike cmark, so these have no form it reads back;
+//   - a paragraph starting with a soft break or with two in a row;
 //   - an HTML block of types 1 to 5 without its end ("<!--" with no
 //     "-->"), which Parse ends at the end of its container but which,
 //     written back, runs on;
@@ -120,9 +117,6 @@ func looseCase(doc, back *Node, opt *Options) bool {
 		case n.Kind == SoftBreak:
 			p := prevReal(n)
 			found = found || p == nil || p.Kind == SoftBreak || p.Kind == LineBreak
-		case n.Kind == Text && n.Literal != "" && strings.ContainsAny(n.Literal[len(n.Literal)-1:], " \t"):
-			x := nextReal(n)
-			found = found || x == nil && n.Parent.Kind.IsBlock() || x != nil && x.Kind == SoftBreak
 		case n.Kind == HTMLBlock && unterminatedHTML(n.Literal):
 			found = true
 		case n.Kind == List && n.Prev != nil && n.Prev.Kind == Paragraph && n.FirstChild != nil && n.FirstChild.FirstChild == nil:
@@ -170,6 +164,19 @@ func strayFootnote(doc *Node) bool {
 	return found
 }
 
+// trimLineEnds takes the white space at line ends out of doc, but not
+// before a hard break: RenderMarkdown leaves it out.
+func trimLineEnds(doc *Node) {
+	doc.Walk(func(n *Node, entering bool) bool {
+		if n.Kind == Text && entering {
+			if end, hard := lineEnd(n); end && !hard {
+				n.Literal = strings.TrimRight(n.Literal, " \t")
+			}
+		}
+		return true
+	})
+}
+
 // renderMD is RenderMarkdown into a string.
 func renderMD(t testing.TB, doc *Node, opt *Options) string {
 	t.Helper()
@@ -201,6 +208,9 @@ func checkRoundTrip(t testing.TB, src string, opt *Options) string {
 		return "RenderMarkdown changed the tree"
 	}
 	back := Parse([]byte(md), opt)
+	trimLineEnds(doc)
+	trimLineEnds(back)
+	before = treeDump(doc)
 	if got := treeDump(back); got != before {
 		if looseCase(doc, back, opt) {
 			return ""
@@ -210,7 +220,7 @@ func checkRoundTrip(t testing.TB, src string, opt *Options) string {
 	if looseCase(doc, back, opt) {
 		return ""
 	}
-	if md2 := renderMD(t, back, opt); md2 != md {
+	if md2 := renderMD(t, Parse([]byte(md), opt), opt); md2 != md {
 		return fmt.Sprintf("second round trip differs:\n%q\n%q", md, md2)
 	}
 	return ""
@@ -368,14 +378,23 @@ func TestRenderMarkdownBuilt(t *testing.T) {
 		}
 		return n
 	}
+	heading := func(level int, kids ...*Node) *Node {
+		h := wrap(Heading, kids...)
+		h.Level = level
+		return h
+	}
 	for _, tc := range []struct {
 		name string
 		doc  *Node
 		opt  *Options
 		want string
 	}{
-		{"edge spaces", doc(para(text(" a "), &Node{Kind: SoftBreak}, text("\tb\t"))), nil, "&#32;a&#32;\n&#9;b&#9;\n"},
+		{"edge spaces", doc(para(text(" a "), &Node{Kind: SoftBreak}, text("\tb\t"))), nil, "&#32;a\n&#9;b\n"},
+		{"space at line ends", doc(para(text("a  "), text(" "), &Node{Kind: SoftBreak}, text("b\\ "), &Node{Kind: LineBreak}, text("c"), wrap(Emph, text("d")), text(" \t"))), nil, "a\nb\\ \\\nc*d*\n"},
+		{"hash before space from a break", doc(heading(3, text("a #"), &Node{Kind: SoftBreak}, text(" "))), nil, "### a \\#\n"},
+		{"space alone", doc(para(text("  ")), para(text("x"), &Node{Kind: SoftBreak}, text("  ")), heading(2, text("a #"), text(" ")), heading(2, text(" "))), nil, "&#32;\n\nx\n&#32;\n\n## a \\#\n\n##\n"},
 		{"newline in text", doc(para(text("a\n# b"))), nil, "a&#10;# b\n"},
+		{"backslash before newline in text", doc(para(text("a\\\nb"))), nil, "a\\\\&#10;b\n"},
 		{"newline in code", doc(para(&Node{Kind: Code, Literal: "a\n# b"})), nil, "`a # b`\n"},
 		{"empty destination", doc(para(wrap(Link, text("x")))), nil, "[x](<>)\n"},
 		{"strike off", doc(para(wrap(Strikethrough, text("x")))), &CommonMark, "<del>x</del>\n"},

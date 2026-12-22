@@ -104,6 +104,7 @@ func (f *File) Decode(i int) (image.Image, error) {
 	}
 	bufs := make([][]byte, planes)
 	budget := l.readBudget(f.size)
+	var zr inflater
 	var vals [16]uint32
 	for cy := range l.down {
 		for cx := range l.across {
@@ -112,7 +113,7 @@ func (f *File) Decode(i int) (image.Image, error) {
 				if bufs[pl] == nil {
 					bufs[pl] = make([]byte, l.chunkBytes)
 				}
-				if err := f.chunk(p, l, n, bufs[pl], &budget); err != nil {
+				if err := f.chunk(p, l, n, bufs[pl], &budget, &zr); err != nil {
 					return nil, err
 				}
 			}
@@ -143,6 +144,23 @@ type layout struct {
 	workBound    int64 // bytes of decompression work allowed for the page
 	offsets      []uint64
 	counts       []uint64
+}
+
+// chunkAllowance is how much of the fixed cost of strips and tiles (see
+// chunkCost) a page may have beyond its work bound, so that a small
+// MaxPixels does not refuse a page of ordinary small ones.
+const chunkAllowance = 1 << 30
+
+// chunkCost is about what decoding one strip or tile costs before its
+// first pixel, in bytes of decompression work.
+func (p *Page) chunkCost() int64 {
+	switch p.Compression {
+	case CompressionJPEG:
+		return 32 << 10 // two image/jpeg decoders
+	case CompressionDeflate, CompressionLZW:
+		return 4 << 10 // cleared tables
+	}
+	return 0
 }
 
 func (f *File) layout(p *Page) (layout, error) {
@@ -177,6 +195,11 @@ func (f *File) layout(p *Page) (layout, error) {
 	pixelBytes := (int64(p.SamplesPerPixel)*int64(p.BitsPerSample) + 7) / 8
 	l.workBound = satAdd(satMul(4*f.d.maxPixels(), pixelBytes), 1<<20)
 	if satMul(n, l.chunkBytes) > l.workBound {
+		return l, fmt.Errorf("%w: %d strips or tiles of %d bytes", ErrTooLarge, n, l.chunkBytes)
+	}
+	// Setting up the decoder costs the same for a strip or tile of one
+	// pixel as for a large one.
+	if fixed := satMul(n, p.chunkCost()); fixed > satAdd(l.workBound, chunkAllowance) {
 		return l, fmt.Errorf("%w: %d strips or tiles of %d bytes", ErrTooLarge, n, l.chunkBytes)
 	}
 	var err error
@@ -224,9 +247,26 @@ func (f *File) raw(l layout, n int, limit int64, budget *int64) ([]byte, error) 
 	return f.readAt(off, cnt)
 }
 
+// inflater is the zlib reader that a page's strips or tiles share: a new
+// one for each would allocate its window every time.
+type inflater struct {
+	src bytes.Reader
+	z   io.ReadCloser
+}
+
+// reset makes i.z read the stream in src.
+func (i *inflater) reset(src []byte) (err error) {
+	i.src.Reset(src)
+	if i.z == nil {
+		i.z, err = zlib.NewReader(&i.src)
+		return err
+	}
+	return i.z.(zlib.Resetter).Reset(&i.src, nil)
+}
+
 // chunk reads and decompresses chunk n into dst, which it fills
 // completely (zero past what the data gives) and undoes the predictor.
-func (f *File) chunk(p *Page, l layout, n int, dst []byte, budget *int64) error {
+func (f *File) chunk(p *Page, l layout, n int, dst []byte, budget *int64, zr *inflater) error {
 	// Compressed data never needs much more than the output (LZW at
 	// worst 1.5 times); read no more than that, so a byte count cannot
 	// make us read the file.
@@ -251,12 +291,11 @@ func (f *File) chunk(p *Page, l layout, n int, dst []byte, budget *int64) error 
 			return err
 		}
 	case CompressionDeflate:
-		zr, err := zlib.NewReader(bytes.NewReader(src))
-		if err != nil {
+		if err := zr.reset(src); err != nil {
 			return formatErr("strip or tile %d: %v", n, err)
 		}
 		// A short or broken stream leaves the rest zero.
-		io.ReadFull(zr, dst)
+		io.ReadFull(zr.z, dst)
 	}
 	if p.Predictor == 2 {
 		spp := p.SamplesPerPixel

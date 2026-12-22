@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Values of any D-Bus type are read and written with these Go types:
@@ -365,7 +366,9 @@ func (m *Msg) U16(v uint16) {
 }
 
 // Value appends v as the single complete type sig, from the Go types
-// listed above.
+// listed above. Invalid UTF-8 in a string is replaced with U+FFFD; an
+// object path or signature that is not valid UTF-8 and any string with a
+// NUL byte are an error.
 func (m *Msg) Value(sig string, v any) error {
 	if n, err := nextType(sig, 0); err != nil || n != len(sig) {
 		return fmt.Errorf("%w %q", errSig, sig)
@@ -481,7 +484,7 @@ func (m *Msg) value(sig string, v any, depth int) error {
 		return nil
 	case 's', 'o', 'g':
 		s, ok := v.(string)
-		if !ok || strings.IndexByte(s, 0) >= 0 {
+		if !ok || strings.IndexByte(s, 0) >= 0 || sig != "s" && !utf8.ValidString(s) {
 			return badValue(sig, v)
 		}
 		if sig == "g" {

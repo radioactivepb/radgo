@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -225,5 +226,42 @@ func TestJournalBadValues(t *testing.T) {
 	m := fieldsOf(t, got)
 	if m["ERR"] != "<nil>" || !strings.Contains(m["P"], "PANIC") || m["E2"] != "!PANIC: boom" {
 		t.Errorf("fields %q", m)
+	}
+}
+
+// TestEncodeJournalManyFields checks that an entry stays in its bound
+// however many attributes it has and however long they are.
+func TestEncodeJournalManyFields(t *testing.T) {
+	own := journalField{"PRIORITY", "6"}
+	for _, tc := range []struct {
+		n, size int
+		all     bool // every field is kept
+	}{
+		{5, 300 << 10, true}, {40, 200 << 10, true}, {4000, 1000, true}, {100000, 10, false}, {20000, 100, false},
+	} {
+		for _, val := range []string{"x", "\n"} {
+			fields := []journalField{own}
+			for i := range tc.n {
+				fields = append(fields, journalField{"F" + strconv.Itoa(i), strings.Repeat(val, tc.size)})
+			}
+			b := encodeJournal("the message", fields, DefaultMaxLogEntry)
+			if len(b) > DefaultMaxLogEntry || len(b) < DefaultMaxLogEntry*3/4 {
+				t.Errorf("%d fields of %d bytes: entry %d bytes, limit %d", tc.n, tc.size, len(b), DefaultMaxLogEntry)
+			}
+			m := fieldsOf(t, b)
+			if m["MESSAGE"] != "the message" || m["PRIORITY"] != "6" {
+				t.Errorf("%d fields of %d bytes: message %q, priority %q", tc.n, tc.size, m["MESSAGE"], m["PRIORITY"])
+			}
+			if (m["TRUNCATED"] == "1") == tc.all || (len(m) == tc.n+2) != tc.all {
+				t.Errorf("%d fields of %d bytes: %d kept, TRUNCATED=%q", tc.n, tc.size, len(m)-2, m["TRUNCATED"])
+			}
+		}
+	}
+	// Small limits hold too.
+	for size := 128; size < 600; size += 7 {
+		fields := []journalField{own, {"A", strings.Repeat("a\n", 200)}, {"B", strings.Repeat("é", 200)}, {"C", "c"}}
+		if b := encodeJournal(strings.Repeat("m\n", 300), fields, size); len(b) > size {
+			t.Errorf("limit %d: %d bytes", size, len(b))
+		}
 	}
 }

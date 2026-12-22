@@ -27,7 +27,8 @@ var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 // are written inline). A soft or hard line break in a heading of level 3
 // to 6 or in a table cell is written as a space. Characters Markdown
 // would read as markup are backslash-escaped, and a space or tab that a
-// line's start or end would drop is written as a character reference.
+// line's start would drop is written as a character reference. White
+// space at the end of a line or block is left out.
 //
 // Exceptions, as for FromHTML: with opt.Autolinks, text that looks like
 // a web or e-mail address becomes a link when parsed, as its text cannot
@@ -41,10 +42,9 @@ var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 //
 // Some trees have no Markdown form, so they come back different. Parse
 // itself makes these:
-//   - white space at the end of a line or block, and a soft break at
-//     the start of a paragraph or right after another break (Parse
-//     drops white space from "&#32;" at a line's end; such a soft break
-//     is dropped);
+//   - white space at the end of a line or block, except before a hard
+//     break, and a soft break at the start of a paragraph or right after
+//     another break (both are left out);
 //   - an empty paragraph, and a paragraph starting with raw HTML that,
 //     written alone, starts an HTML block;
 //   - an HTML block that starts with white space right after a list

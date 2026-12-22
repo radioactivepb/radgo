@@ -38,11 +38,11 @@ func (p *pending) close() {
 }
 
 // watch bounds I/O on conn by ctx; the returned func ends the watch.
-func watch(ctx context.Context, conn net.Conn) func() bool {
+func watch(ctx context.Context, conn net.Conn) func() {
 	if dl, ok := ctx.Deadline(); ok {
 		conn.SetDeadline(dl)
 	}
-	return context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+	return afterCancel(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
 }
 
 func (c *Conn) openData(ctx context.Context) (*pending, error) {
@@ -438,14 +438,15 @@ func (c *Conn) Retrieve(ctx context.Context, path string, offset int64) (io.Read
 	}
 	c.busy = true
 	r := &reader{c: c, ctx: ctx, data: data, ctrl: c.ctrl}
-	// keep the ctx watch running past end: the reader owns the transfer
-	r.stop = context.AfterFunc(ctx, func() {
-		data.SetDeadline(time.Unix(1, 0))
-		r.ctrl.SetDeadline(time.Unix(1, 0))
-	})
+	// Before the watch, whose deadline it would replace.
 	if dl, ok := ctx.Deadline(); ok {
 		data.SetDeadline(dl)
 	}
+	// keep the ctx watch running past end: the reader owns the transfer
+	r.stop = afterCancel(ctx, func() {
+		data.SetDeadline(time.Unix(1, 0))
+		r.ctrl.SetDeadline(time.Unix(1, 0))
+	})
 	end(&err)
 	return r, nil
 }
@@ -456,7 +457,7 @@ type reader struct {
 	ctx  context.Context
 	data net.Conn
 	ctrl net.Conn
-	stop func() bool
+	stop func()
 
 	once sync.Once // finish runs once, whichever of Read and Close gets there first
 	ferr error     // finish's result, set inside once
@@ -551,14 +552,16 @@ func (r *reader) doFinish(complete bool) error {
 		r.stop()
 		return c.err
 	}
+	if dl, ok := r.ctx.Deadline(); ok {
+		r.ctrl.SetDeadline(dl)
+	}
+	// After SetDeadline, which can replace the one the watch set when
+	// ctx ended.
 	if cerr := r.ctx.Err(); cerr != nil {
 		r.stop()
 		err := fmt.Errorf("ftp: %w", cerr)
 		c.fail(err)
 		return err
-	}
-	if dl, ok := r.ctx.Deadline(); ok {
-		r.ctrl.SetDeadline(dl)
 	}
 	var err error
 	if complete {

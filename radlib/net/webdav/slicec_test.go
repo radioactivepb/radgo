@@ -449,3 +449,23 @@ func TestFSControlNames(t *testing.T) {
 		t.Fatalf("%v %v", es, err)
 	}
 }
+
+// A server that leaves the status line out of a propstat still reports
+// its quota; one that says 404 does not.
+func TestQuotaStatus(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		want   int64
+	}{{"", 7}, {"<D:status>HTTP/1.1 200 OK</D:status>", 7}, {"<D:status>HTTP/1.1 404 Not Found</D:status>", -1}} {
+		c := newTest(t, "https://dav.example.com/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(207)
+			io.WriteString(w, `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a/</D:href><D:propstat><D:prop>`+
+				`<D:quota-used-bytes>7</D:quota-used-bytes><D:quota-available-bytes>7</D:quota-available-bytes></D:prop>`+tc.status+`</D:propstat></D:response></D:multistatus>`)
+		}, nil, nil)
+		used, avail, err := c.Quota(ctx, "/a/")
+		if err != nil || used != tc.want || avail != tc.want {
+			t.Errorf("status %q: quota %d %d %v, want %d", tc.status, used, avail, err, tc.want)
+		}
+	}
+}

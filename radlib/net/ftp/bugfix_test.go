@@ -146,3 +146,45 @@ func TestPreliminaryReplyFailsConn(t *testing.T) {
 		t.Errorf("CurrentDir after a 1xx reply: %q, %v; want the Conn's failure, not a stale reply", d, err)
 	}
 }
+
+// slowDeadlineConn delays the deadline that ends I/O when a ctx ends.
+type slowDeadlineConn struct{ net.Conn }
+
+func (c slowDeadlineConn) SetDeadline(t time.Time) error {
+	if !t.IsZero() && t.Before(time.Now()) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return c.Conn.SetDeadline(t)
+}
+
+// A ctx that ends just as its call succeeds must not cut short a later
+// call: the deadline it sets may come after the call's end.
+func TestCancelAtEndOfCall(t *testing.T) {
+	var cancel context.CancelFunc
+	c, err := Dial(context.Background(), stallServer(t, ""), &Options{
+		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := new(net.Dialer).DialContext(ctx, network, addr)
+			return slowDeadlineConn{conn}, err
+		},
+		OnReply: func(string) {
+			if cancel != nil {
+				cancel()
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	cancel = stop
+	if _, err := c.CurrentDir(ctx); err != nil {
+		t.Fatalf("call whose reply came before the cancel: %v", err)
+	}
+	cancel = nil
+	for end := time.Now().Add(150 * time.Millisecond); time.Now().Before(end); {
+		if _, err := c.CurrentDir(context.Background()); err != nil {
+			t.Fatalf("later call: %v", err)
+		}
+	}
+}

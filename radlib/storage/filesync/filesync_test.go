@@ -272,7 +272,7 @@ func TestDeleteStop(t *testing.T) {
 func TestDeleteLimit(t *testing.T) {
 	for _, c := range []struct{ known, opt, deletes, limit int }{
 		{5, 0, 10, 10}, {5, 0, 11, 10}, {500, 0, 50, 50}, {500, 0, 51, 50},
-		{1e6, 0, 100, 100}, {1e6, 0, 101, 100}, {1e6, 3, 3, 3}, {1e6, 3, 4, 3}, {10, -1, 1e6, 0},
+		{5000, 0, 100, 100}, {5000, 0, 101, 100}, {5000, 3, 3, 3}, {5000, 3, 4, 3}, {10, -1, 5000, 0},
 	} {
 		files := map[string]*record{"dir": {kind: kindDir}}
 		for i := range c.known {

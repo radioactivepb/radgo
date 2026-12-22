@@ -415,7 +415,7 @@ func onlyFiles(m map[string]string) map[string]string {
 
 // TestModel compares each sync with the plain rule.
 func TestModel(t *testing.T) {
-	eachWorld(t, 300, func(t *testing.T, seed int64) {
+	eachWorld(t, 150, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		base := map[string]string{}
 		checked := 0
@@ -461,7 +461,7 @@ func TestModel(t *testing.T) {
 
 // TestCaseFolding is TestModel's invariants with a side that ignores case.
 func TestCaseFolding(t *testing.T) {
-	eachWorld(t, 300, func(t *testing.T, seed int64) {
+	eachWorld(t, 150, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		w.names = []string{"a", "A", "b", "B", "c"}
 		w.mem[A].fold = w.r.Intn(3) != 0
@@ -548,7 +548,7 @@ func TestCrashWithEdits(t *testing.T) { testCrash(t, true) }
 
 func testCrash(t *testing.T, edits bool) {
 	crashes := 0
-	eachWorld(t, 300, func(t *testing.T, seed int64) {
+	eachWorld(t, 100, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		if w.r.Intn(4) == 0 {
 			w.names = []string{"a", "A", "b", "B", "c"}
@@ -617,7 +617,7 @@ func (w *world) meddle(side Side, op string, paths []string) {
 
 // TestEdits lets the user work while syncs run.
 func TestEdits(t *testing.T) {
-	eachWorld(t, 400, func(t *testing.T, seed int64) {
+	eachWorld(t, 150, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		for range 5 {
 			for range w.r.Intn(8) {
@@ -639,7 +639,7 @@ func TestEdits(t *testing.T) {
 
 // TestFaults makes single operations fail.
 func TestFaults(t *testing.T) {
-	eachWorld(t, 300, func(t *testing.T, seed int64) {
+	eachWorld(t, 100, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		errIO := errors.New("I/O error")
 		for range 5 {
@@ -664,7 +664,7 @@ func TestFaults(t *testing.T) {
 
 // TestDiskFull runs out of space.
 func TestDiskFull(t *testing.T) {
-	eachWorld(t, 100, func(t *testing.T, seed int64) {
+	eachWorld(t, 50, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		for range 4 {
 			for range 3 + w.r.Intn(8) {

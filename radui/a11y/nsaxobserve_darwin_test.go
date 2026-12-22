@@ -245,7 +245,14 @@ func TestVoiceOverE2E(t *testing.T) {
 		}) {
 			t.Errorf("requests %+v", reqs)
 		}
+		// A selection set right after a text is a range of that text.
 		reqs = nil
+		field.Send("setAccessibilityValue:", darwin.String("éa long one"))
+		field.Send("setAccessibilitySelectedTextRange:", darwin.Range{Loc: 11, Len: 0})
+		pump(app, 50*time.Millisecond)
+		if len(reqs) != 2 || reqs[1] != (a11y.Request{Window: 1, Node: 2, Kind: a11y.SetSelection, Start: 12, End: 12}) {
+			t.Errorf("text, then selection: %+v", reqs)
+		}
 
 		o := observe(t, "AXSelectedTextChanged", "AXValueChanged", "AXFocusedUIElementChanged", "AXSelectedChildrenChanged", "AXAnnouncementRequested")
 		if o == nil {
@@ -293,6 +300,16 @@ func TestVoiceOverE2E(t *testing.T) {
 		if n := picked.SendUint("count"); n != 1 || picked.Send("objectAtIndex:", 0).Send("accessibilityValue").GoString() != "winking face" {
 			t.Errorf("the list has %d selected children, want the winking face", n)
 		}
+
+		// An item that goes away is let go of, though its list stays.
+		gone := tree(name("a", 1, 1), text(secret, 0, 0), 2, false)
+		gone.Nodes[4].Children = []uint64{5}
+		delete(gone.Nodes, 6)
+		ad.Update(1, gone)
+		if n := list.Send("accessibilitySelectedChildren").SendUint("count"); n != 0 {
+			t.Errorf("the list kept %d selected children that are gone", n)
+		}
+		o.take(app)
 
 		// A dialog is announced once, some time after its button got the
 		// focus, or VoiceOver would cut the announcement off.

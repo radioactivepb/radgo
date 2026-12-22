@@ -120,3 +120,28 @@ func dialogText(t *Tree, d *Node, kind string) string {
 	}
 	return announceText(out)
 }
+
+// pickedItems is the list holding t's focused item and the IDs of the
+// items to call its selected children: those that are selected, or the
+// focused one when none is, as in a list whose cursor moves by itself.
+// It returns 0 when no item of a list has the focus. parent is the ID of
+// the node that n's element is in.
+func pickedItems(t *Tree, parent func(n *Node) uint64) (list uint64, items []uint64) {
+	n := t.Nodes[t.Focus]
+	if n == nil || n.Role != RoleListItem {
+		return 0, nil
+	}
+	l := t.Nodes[parent(n)]
+	if l == nil || l.Role != RoleList {
+		return 0, nil
+	}
+	for _, id := range l.Children {
+		if c := t.Nodes[id]; c != nil && c.Role == RoleListItem && c.States&Selected != 0 && !slices.Contains(items, id) {
+			items = append(items, id)
+		}
+	}
+	if items == nil {
+		items = []uint64{n.ID}
+	}
+	return l.ID, items
+}

@@ -134,22 +134,74 @@ func TestAXSettable(t *testing.T) {
 		if s, v := canSelectText(c.n), canSetText(c.n); s != c.selects || v != c.sets {
 			t.Errorf("%s: select %v set %v, want %v %v", c.name, s, v, c.selects, c.sets)
 		}
-		_, ok := selectRequest(c.n, axRange{1, 1})
+		_, ok := selectRequest(c.n, nil, axRange{1, 1})
 		if ok != c.selects {
 			t.Errorf("%s: selectRequest %v, want %v", c.name, ok, c.selects)
 		}
 	}
 	f := &Node{ID: 7, Role: RoleTextField, Text: text}
-	if r, ok := selectRequest(f, axRange{2, 2}); !ok || r != (Request{Node: 7, Kind: SetSelection, Start: 3, End: 7}) {
+	if r, ok := selectRequest(f, nil, axRange{2, 2}); !ok || r != (Request{Node: 7, Kind: SetSelection, Start: 3, End: 7}) {
 		t.Errorf("select the emoji: %+v %v", r, ok)
 	}
-	if _, ok := selectRequest(f, axRange{4, 9}); ok {
+	if _, ok := selectRequest(f, nil, axRange{4, 9}); ok {
 		t.Error("a range past the end was taken")
 	}
-	if _, ok := selectRequest(nil, axRange{}); ok {
+	asked := "aé" // set, but not in the tree yet
+	if r, ok := selectRequest(f, &asked, axRange{2, 0}); !ok || r.Start != 3 || r.End != 3 {
+		t.Errorf("select in the text just set: %+v %v", r, ok)
+	}
+	if _, ok := selectRequest(f, &asked, axRange{2, 2}); ok {
+		t.Error("a range of the old text was taken")
+	}
+	if _, ok := selectRequest(nil, nil, axRange{}); ok {
 		t.Error("a node that is gone took a selection")
 	}
 	if m := actionMask(&Node{Role: RolePassword, Text: text}); m&axText != 0 {
 		t.Error("a password field has the text methods")
+	}
+}
+
+// Lines may hold only the lines on screen, as a code editor's do: the
+// lines are still counted from the start of the text, and a range
+// scrolled out of view has no box.
+func TestAXPartialLines(t *testing.T) {
+	const s = "a\nbb\nccc\ndd\ne\n"
+	line := func(start, end int, y float64) TextLine {
+		l := TextLine{Start: start, End: end, Bounds: gfx.Rect{Y: y, W: float64(end-start) * 8, H: 10}}
+		for i := range end - start + 1 {
+			l.X = append(l.X, float64(i*8))
+		}
+		return l
+	}
+	view := &Text{Value: s, Lines: []TextLine{line(5, 8, 0), line(9, 11, 10)}}
+	plain := &Text{Value: s}
+	for b := range len(s) + 1 {
+		if got, want := lineIndex(view, b), lineIndex(plain, b); got != want {
+			t.Errorf("line of byte %d = %d, want %d", b, got, want)
+		}
+	}
+	for i := -1; i < 8; i++ {
+		got, ok := axLineRange(view, i)
+		if want, wok := axLineRange(plain, i); got != want || ok != wok {
+			t.Errorf("line %d = %v %v, want %v %v", i, got, ok, want, wok)
+		}
+	}
+	for _, c := range []struct {
+		r    axRange
+		want gfx.Rect
+		ok   bool
+	}{
+		{axRange{0, 1}, gfx.Rect{}, false},
+		{axRange{2, 3}, gfx.Rect{}, false},
+		{axRange{2, 0}, gfx.Rect{}, false},
+		{axRange{12, 0}, gfx.Rect{}, false},
+		{axRange{12, 1}, gfx.Rect{}, false},
+		{axRange{5, 0}, gfx.Rect{H: 10}, true},
+		{axRange{6, 1}, gfx.Rect{X: 8, W: 8, H: 10}, true},
+		{axRange{0, 14}, gfx.Rect{W: 24, H: 20}, true}, // the part in view
+	} {
+		if got, ok := axBounds(view, c.r); ok != c.ok || got != c.want {
+			t.Errorf("box of %v = %v %v, want %v %v", c.r, got, ok, c.want, c.ok)
+		}
 	}
 }

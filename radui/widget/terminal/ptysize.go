@@ -105,8 +105,8 @@ func kindOf(name string) shellKind {
 }
 
 // shellEditing looks at which program is in the foreground of the
-// terminal now, and tells the screen when it is a known shell and how
-// that shell's redraw starts. It is the foreground program that counts,
+// terminal now, and tells the screen when it is a known shell at its
+// prompt and how that shell's redraw starts. It is the foreground program that counts,
 // not the one that was started: a shell can run another shell, or
 // replace itself with another program (exec).
 func (v *View) shellEditing() bool {
@@ -116,6 +116,16 @@ func (v *View) shellEditing() bool {
 			if p, err := proc.Find(pg); err == nil {
 				kind = kindOf(p.Name)
 			}
+		}
+	}
+	if kind != notShell {
+		// And it is at its prompt: its line editor reads the keys
+		// itself. A shell that runs a script, is still starting or
+		// runs a command of its own has left the terminal reading
+		// lines, has nothing to draw again and gives a new size no
+		// answer. Where the system cannot tell, it counts as editing.
+		if canon, err := pty.Canonical(v.ptyF); err == nil && canon {
+			kind = notShell
 		}
 	}
 	on, s := kind != notShell, v.c.scr
@@ -173,12 +183,6 @@ func (v *View) holdSize() bool {
 	z.awaiting = false
 	v.c.scr.CancelResize()
 	if !v.redraws() {
-		return false
-	}
-	if !conPTY && !v.c.scr.PromptStarted() {
-		// A shell that is starting, or running a command of its own,
-		// has no prompt to draw again: it takes the size for what it
-		// prints next.
 		return false
 	}
 	if z.silent {

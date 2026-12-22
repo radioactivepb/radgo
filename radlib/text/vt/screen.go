@@ -260,7 +260,7 @@ type Screen struct {
 	prompt            promptDraw     // where the shell started its prompt
 	ptyCols           int            // see PtySized; 0 until it is called
 	pend              pendingSize    // see ResizeAtRedraw
-	pasteSeen         bool           // bracketed paste was turned on at some time: see PromptStarted
+	upOver            int            // rows a move up was stopped short by the top: see countUp
 	pull              bool           // Resize takes rows back from the history: see redrawResize
 	resized           bool           // see TakeResized
 	inErase           bool           // eraseLine is called by eraseDisplay
@@ -517,7 +517,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from.
-	reflowed := cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints
+	reflowed := cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
 	if reflowed {
 		s.reflow(cols, rows, track)
 	} else {

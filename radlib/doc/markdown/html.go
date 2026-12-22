@@ -35,6 +35,7 @@ type htmlRenderer struct {
 	buf           bytes.Buffer
 	plain         *Node // inside an image: write alt text only
 	footnotesOpen bool
+	max           int // when positive, stop once buf is longer
 }
 
 func (r *htmlRenderer) cr() {
@@ -160,6 +161,9 @@ func (r *htmlRenderer) url(u string) {
 
 func (r *htmlRenderer) render(root *Node) {
 	root.Walk(func(n *Node, entering bool) bool {
+		if r.max > 0 && r.buf.Len() > r.max {
+			return false
+		}
 		r.node(n, entering)
 		return true
 	})

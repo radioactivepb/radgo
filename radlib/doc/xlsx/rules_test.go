@@ -296,6 +296,7 @@ func TestWriteRulesErrors(t *testing.T) {
 		{Ranges: r, Type: "whole", Operator: "equal", Formula1: "1", ErrorStyle: "loud"},
 		{Ranges: r, Type: "custom", Formula1: "1", Prompt: strings.Repeat("x", 256)},
 		{Ranges: r, Type: "custom", Formula1: "1", ErrorTitle: strings.Repeat("x", 33)},
+		{Ranges: r, Type: "custom", Formula1: "1", Prompt: strings.Repeat("\U0001F600", 200)},
 	} {
 		if err := s.AddValidation(v); err == nil {
 			t.Errorf("accepted %+v", v)
@@ -401,6 +402,30 @@ func TestDxfFillForeground(t *testing.T) {
 	wb := openBytes(t, excelFiles(t, `<conditionalFormatting sqref="A1"><cfRule type="expression" dxfId="0" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`, styles, "", nil))
 	cfs, _ := wb.Sheets[0].ConditionalFormats()
 	if st := cfs[0].Rules[0].Style; st == nil || st.Fill != rgb(0xFF, 0xC7, 0xCE) {
+		t.Errorf("style %+v", st)
+	}
+}
+
+// Formats dropped for having no rules use none of the range budget.
+func TestSqrefBudgetDroppedFormats(t *testing.T) {
+	var tail strings.Builder
+	cell := strings.Repeat("B2 ", maxRules)
+	for i := 0; i < 20; i++ {
+		tail.WriteString(`<conditionalFormatting sqref="` + cell + `"/>`)
+	}
+	tail.WriteString(`<conditionalFormatting sqref="C3"><cfRule type="expression" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`)
+	wb := openBytes(t, excelFiles(t, tail.String(), "", "", nil))
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	if len(cfs) != 1 || len(cfs[0].Ranges) != 1 {
+		t.Errorf("%+v", cfs)
+	}
+}
+
+func TestDxfFillSolidPattern(t *testing.T) {
+	styles := `<dxfs count="1"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor rgb="FF00FF00"/></patternFill></fill></dxf></dxfs>`
+	wb := openBytes(t, excelFiles(t, `<conditionalFormatting sqref="A1"><cfRule type="expression" dxfId="0" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`, styles, "", nil))
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	if st := cfs[0].Rules[0].Style; st == nil || st.Fill != rgb(255, 0, 0) {
 		t.Errorf("style %+v", st)
 	}
 }

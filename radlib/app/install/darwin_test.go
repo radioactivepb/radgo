@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
@@ -50,6 +51,7 @@ func macSetup(t *testing.T) *mfix {
 		return os.Rename(p, filepath.Join(f.trash, filepath.Base(p)+"-"+string(rune('a'+n))))
 	}
 	macSys.original = func(string) (string, error) { return "", errors.New("not in tests") }
+	macSys.register = func(string) error { return nil }
 	assocSys.register = func(context.Context, assoc.App, assoc.Types) error { return nil }
 	assocSys.unregister = func(context.Context, assoc.App) error { return nil }
 	return f
@@ -180,5 +182,80 @@ func TestMacCustomDirRecord(t *testing.T) {
 	}
 	if err := Uninstall(context.Background(), testID, nil); err == nil || !exists(b) {
 		t.Errorf("Uninstall of a chosen-folder record on macOS: %v", err)
+	}
+}
+
+// TestMacRegister: Launch Services hears of the bundle in its new place,
+// after the move, before the app is made the default of its types (#106).
+func TestMacRegister(t *testing.T) {
+	f := macSetup(t)
+	dest := filepath.Join(f.system, "Pad.app")
+	var calls []string
+	macSys.register = func(p string) error {
+		if !exists(filepath.Join(p, "Contents", "Info.plist")) {
+			t.Errorf("registered %s before the bundle was there", p)
+		}
+		calls = append(calls, "bundle "+p)
+		return nil
+	}
+	assocSys.register = func(_ context.Context, a assoc.App, _ assoc.Types) error {
+		calls = append(calls, "types "+a.ID)
+		return nil
+	}
+	app := App{ID: testID, Name: "Pad", Types: assoc.Types{Schemes: []string{"pad"}}}
+	if _, err := Install(context.Background(), &Options{App: app}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"bundle " + dest, "types " + testID}; !slices.Equal(calls, want) {
+		t.Errorf("calls = %q, want %q", calls, want)
+	}
+}
+
+// TestMacDefaultsNeedNoBundle: the real registration does not ask for the
+// running program's own bundle, which is gone after the move (#106). The
+// test binary has none either. With no types nothing is changed.
+func TestMacDefaultsNeedNoBundle(t *testing.T) {
+	if err := setDefaults(context.Background(), assoc.App{ID: testID}, assoc.Types{}); err != nil {
+		t.Errorf("setDefaults outside a bundle: %v", err)
+	}
+	if err := assoc.RegisterContext(context.Background(), assoc.App{ID: testID}, assoc.Types{}); !errors.Is(err, assoc.ErrNotBundled) {
+		t.Errorf("assoc.RegisterContext outside a bundle = %v, want ErrNotBundled", err)
+	}
+}
+
+// TestMacRegisterFails: an install whose registration failed after the
+// move leaves the app and a Partial record, from which both a second
+// Install and Uninstall work.
+func TestMacRegisterFails(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		f := macSetup(t)
+		ctx := context.Background()
+		dest := filepath.Join(f.system, "Pad.app")
+		fail := errors.New("no")
+		ok := assocSys.register
+		assocSys.register = func(context.Context, assoc.App, assoc.Types) error { return fail }
+		opt := &Options{App: App{ID: testID, Name: "Pad", Types: assoc.Types{Schemes: []string{"pad"}}}}
+		if _, err := Install(ctx, opt); !errors.Is(err, fail) {
+			t.Fatalf("Install = %v", err)
+		}
+		sys.source = func() (string, bool, error) { return filepath.Join(dest, "Contents", "MacOS", "pad"), false, nil }
+		if found, err := Find(testID); err != nil || found == nil || !found.Partial || !found.Running || found.Dir != dest {
+			t.Fatalf("Find = %+v, %v", found, err)
+		}
+		if again {
+			assocSys.register = ok
+			if _, err := Install(ctx, opt); err != nil {
+				t.Fatalf("second Install: %v", err)
+			}
+			if found, err := Find(testID); err != nil || found == nil || found.Partial {
+				t.Fatalf("Find after the second Install = %+v, %v", found, err)
+			}
+		}
+		if err := Uninstall(ctx, testID, nil); err != nil || exists(dest) {
+			t.Errorf("Uninstall = %v, bundle there: %v", err, exists(dest))
+		}
+		if found, err := Find(testID); err != nil || found != nil {
+			t.Errorf("Find after Uninstall = %+v, %v", found, err)
+		}
 	}
 }

@@ -355,10 +355,12 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		AddTab("Emoji", emojiPage(say)).
 		AddTab("SEA text", seaPage()).
 		AddTab("Theme", themePage(lk, say))
-	lk.onChange = append(lk.onChange, func() { darkMode = lk.scheme == widget.Dark })
 	root.OnThemeChange = func(t *widget.Theme) {
 		lk.scheme = t.Scheme
 		darkMode = t.Scheme == widget.Dark
+		for _, f := range lk.onChange {
+			f()
+		}
 		moreTheme(t)
 		codeTheme(t)
 	}

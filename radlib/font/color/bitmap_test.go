@@ -124,3 +124,64 @@ func TestCBDTMaxStrikes(t *testing.T) {
 		}
 	}
 }
+
+// TestSbixMissingInStrike: a glyph the chosen strike has no image for is
+// taken from the next larger strike that has one (radgo #108: Apple Color
+// Emoji of macOS 26). Glyph 1 is in every strike, 2 not in the 40 and 52
+// ones, 3 only in the 20 one, 4 in none. IsColorGlyph asks the largest.
+func TestSbixMissingInStrike(t *testing.T) {
+	ppems := []int{20, 40, 52, 64}
+	has := func(ppem, g int) bool {
+		switch g {
+		case 1:
+			return true
+		case 2:
+			return ppem == 20 || ppem == 64
+		case 3:
+			return ppem == 20
+		}
+		return false
+	}
+	const glyphs = 5
+	u16 := binary.BigEndian.AppendUint16
+	u32 := binary.BigEndian.AppendUint32
+	sbix := u32(u16(u16(nil, 1), 1), uint32(len(ppems)))
+	var strikes []byte
+	for _, ppem := range ppems {
+		sbix = u32(sbix, uint32(8+4*len(ppems)+len(strikes)))
+		off, images := u16(u16(nil, uint16(ppem)), 72), []byte(nil)
+		for g := 0; g <= glyphs; g++ {
+			off = u32(off, uint32(4+4*(glyphs+1)+len(images)))
+			if g < glyphs && has(ppem, g) {
+				png := make([]byte, 32) // read as a PNG signature and IHDR
+				binary.BigEndian.PutUint32(png[16:], uint32(ppem))
+				binary.BigEndian.PutUint32(png[20:], uint32(ppem))
+				images = append(append(images, 0, 0, 0, 0, 'p', 'n', 'g', ' '), png...)
+			}
+		}
+		strikes = append(append(strikes, off...), images...)
+	}
+	f := buildFont(t, glyphs, map[string][]byte{"sbix": append(sbix, strikes...)})
+	for _, tc := range []struct{ g, ppem, want int }{
+		{1, 20, 20}, {1, 41, 52}, {1, 0, 64}, {1, 100, 64},
+		{2, 18, 20}, {2, 30, 64}, {2, 52, 64}, {2, 0, 64},
+		{3, 20, 20}, {3, 52, 0}, {3, 0, 0},
+		{4, 52, 0}, {4, 0, 0},
+	} {
+		got := 0
+		if png := f.PNG(sfnt.GlyphID(tc.g), tc.ppem); png != nil {
+			got = int(binary.BigEndian.Uint32(png[16:]))
+		}
+		if got != tc.want {
+			t.Errorf("glyph %d at %d ppem: image of %d pixels, want %d", tc.g, tc.ppem, got, tc.want)
+		}
+		if is := f.IsColorGlyph(sfnt.GlyphID(tc.g)); is != (tc.g == 1 || tc.g == 2) {
+			t.Errorf("IsColorGlyph(%d) = %v", tc.g, is)
+		}
+		// Every strike's image fills the em here, so the bounds do not
+		// depend on which one is used.
+		if ext, ok := f.Extents(sfnt.GlyphID(tc.g), &PaintOptions{PPEM: tc.ppem}); ok != (tc.want != 0) || ok && ext.Width != 1000 {
+			t.Errorf("Extents(%d) at %d ppem = %+v, %v", tc.g, tc.ppem, ext, ok)
+		}
+	}
+}

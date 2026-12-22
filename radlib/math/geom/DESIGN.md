@@ -207,9 +207,11 @@ c(t) − d(u) = 0. Differences from the note:
   when 33 points between lie within tol/2 of the other curve, their
   parameters on it run one way, and the piece has length (a closed
   curve's ends are one point). Adjacent pieces join.
-- Overlap of straight curves (both within tol/2 of the control
-  points' principal axis, checked on the control points of their
-  quarters): each curve splits at its turning points into runs that go
+- Overlap of straight curves (both within a band of width tol along
+  the control points' principal axis, from the exact range of each
+  curve's normal offset): each curve splits where it turns back (the
+  derivative of its position along the line changes sign) into runs
+  that go
   one way along the line (a straight cubic can double back); each pair
   of runs shares the part of the line both cover, and the ends of
   every such part are the hits. So overlap results can hold more than

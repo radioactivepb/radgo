@@ -37,7 +37,7 @@ The Renderer draws text in one colour with gamma\-correct coverage: each glyph m
 
 ### Line breaking
 
-Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (a few milliseconds for Thai, up to about twenty for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters.
+Lines wrap at the break opportunities of UAX \#14 (radlib/unicode/linebreak). Thai, Lao, Khmer and Myanmar put no spaces between words, so for them Layout asks radlib/unicode/linebreak/dict, which finds word boundaries with ICU's word lists and algorithm. That package is Experimental: where these scripts wrap may change in any release. It adds about 580 KB to a program (word lists and code). Each script's list is built the first time text in that script is laid out (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then kept. Text with none of these scripts never loads a list. Build with \-tags radui\_nodict to leave the word lists out; these scripts then break only at spaces and punctuation, and a word too long for the line is broken between characters.
 
 ### Units and concurrency
 

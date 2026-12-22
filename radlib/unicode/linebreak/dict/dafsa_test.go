@@ -185,7 +185,7 @@ func TestBuildBudget(t *testing.T) {
 	if size > 1500<<10 {
 		t.Errorf("automata use %d bytes, budget 1.5 MB", size)
 	}
-	if testing.Short() || raceEnabled {
+	if testing.Short() || raceEnabled || testing.CoverMode() != "" {
 		return
 	}
 	for _, s := range scripts {
@@ -201,9 +201,9 @@ func TestBuildBudget(t *testing.T) {
 				best = d
 			}
 		}
-		// Loose: CI machines are slow and shared. The design budget is
-		// 50 ms for Khmer and 15 ms for Thai.
-		limit := 150 * time.Millisecond
+		// Loose, to catch a blow-up, not a slow machine: CI runners are
+		// shared. The design budget is 50 ms for Khmer, 15 ms for Thai.
+		limit := 400 * time.Millisecond
 		t.Logf("%s: %v, %d edges", s.code, best, len(s.load().edges))
 		if best > limit {
 			t.Errorf("%s: build took %v", s.code, best)
@@ -212,7 +212,7 @@ func TestBuildBudget(t *testing.T) {
 }
 
 func TestHeap(t *testing.T) {
-	if testing.Short() || raceEnabled {
+	if testing.Short() || raceEnabled || testing.CoverMode() != "" {
 		t.Skip("measures the heap")
 	}
 	var before, after runtime.MemStats

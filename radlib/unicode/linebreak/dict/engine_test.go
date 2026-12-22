@@ -95,7 +95,7 @@ func TestWordBreaksScriptChange(t *testing.T) {
 // TestWordBreaksTime checks that a long run of unknown text, the case
 // that makes the engine look ahead the most, is linear.
 func TestWordBreaksTime(t *testing.T) {
-	if testing.Short() || raceEnabled {
+	if testing.Short() || raceEnabled || testing.CoverMode() != "" {
 		t.Skip("timing")
 	}
 	rng := rand.New(rand.NewPCG(5, 6))
@@ -114,7 +114,8 @@ func TestWordBreaksTime(t *testing.T) {
 		for i := 0; i+1024 <= len(run); i += 1024 {
 			Default().WordBreaks(nil, run[i:i+1024])
 		}
-		if d := time.Since(start); d > 500*time.Millisecond {
+		// Loose: about 20 ms here; a blow-up would be quadratic.
+		if d := time.Since(start); d > 2*time.Second {
 			t.Errorf("%s: %v for 100,000 runes", e.s.code, d)
 		}
 	}

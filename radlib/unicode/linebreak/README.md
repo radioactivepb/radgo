@@ -299,9 +299,11 @@ type Dictionary interface {
     // where a new word starts, excluding 0 and len(run), in increasing
     // order, and returns dst. run is one run of SA characters with the
     // combining marks attached to them, at most 1024 runes long (longer
-    // runs are passed in overlapping pieces; a piece may start with
-    // marks when a run holds hundreds of them). WordBreaks must not keep
-    // run or modify it. A Dictionary that does not know the script
+    // runs are passed in overlapping pieces). A run starts with an SA
+    // mark only when the mark has nothing to attach to (at the start of
+    // the text or after a space), and a piece of a long run may start
+    // with marks when the run holds hundreds of them. WordBreaks must not
+    // keep run or modify it. A Dictionary that does not know the script
     // appends nothing.
     //
     // The breaker does not trust the result: it ignores indexes out of

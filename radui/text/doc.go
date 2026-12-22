@@ -69,7 +69,7 @@
 // package is Experimental: where these scripts wrap may change in any
 // release. It adds about 580 KB to a program (word lists and code). Each
 // script's list is built the first time text in that script is laid out
-// (a few milliseconds for Thai, up to about twenty for Khmer) and then
+// (about 5 to 10 ms for Thai, 15 to 30 ms for Khmer) and then
 // kept.
 // Text with none of these scripts never loads a list. Build with
 // -tags radui_nodict to leave the word lists out; these scripts then

@@ -415,7 +415,8 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		tmp := filepath.Join(dir, ".note.md.tmp")
-		// save returns the longest time between two of its steps.
+		// save returns the longest time from one write to the next, or from
+		// the last one to after the rename: the events' longest gap.
 		save := func() (longest time.Duration) {
 			t.Helper()
 			last := time.Now()
@@ -432,7 +433,6 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 				f.WriteString("line\n")
 				step()
 				f.Sync()
-				step()
 			}
 			f.Close()
 			if err := os.Rename(tmp, target); err != nil {

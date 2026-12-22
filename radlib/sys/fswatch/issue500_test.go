@@ -402,10 +402,9 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 		}
 		opts := &Options{Debounce: 100 * time.Millisecond}
 		if runtime.GOOS == "windows" {
-			// The save must fit in one quiet period, and five
-			// FlushFileBuffers took longer than 100 ms on the
-			// windows-386 and windows-arm64 runners: the temporary
-			// file's events were delivered before the rename.
+			// FlushFileBuffers is slow on the windows-386 and
+			// windows-arm64 runners: with 100 ms the temporary file's
+			// events were delivered before the rename.
 			opts.Debounce = time.Second
 		}
 		if o != nil {
@@ -416,33 +415,42 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		tmp := filepath.Join(dir, ".note.md.tmp")
-		save := func() {
+		// save returns the longest time between two of its steps.
+		save := func() (longest time.Duration) {
 			t.Helper()
+			last := time.Now()
+			step := func() {
+				now := time.Now()
+				longest = max(longest, now.Sub(last))
+				last = now
+			}
 			f, err := os.Create(tmp)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for i := 0; i < 5; i++ {
 				f.WriteString("line\n")
+				step()
 				f.Sync()
+				step()
 			}
 			f.Close()
 			if err := os.Rename(tmp, target); err != nil {
 				t.Fatal(err)
 			}
+			step()
+			return longest
 		}
-		// A runner's disk can stall for seconds in one Sync. Such a save
-		// is longer than a quiet period, so its steps are rightly reported
-		// apart: let its events pass and save again.
+		// A runner's disk can stall for seconds in one Sync. Such a
+		// save pauses for longer than a quiet period, so its steps are
+		// rightly reported apart: let its events pass and save again.
 		for try := 1; ; try++ {
-			start := time.Now()
-			save()
-			took := time.Since(start)
-			if took < opts.Debounce*3/4 {
+			pause := save()
+			if pause < opts.Debounce*3/4 {
 				break
 			}
 			if try == 5 {
-				t.Fatalf("no save finished within a quiet period of %v; the last took %v", opts.Debounce, took)
+				t.Fatalf("every save paused for a quiet period of %v; the last for %v", opts.Debounce, pause)
 			}
 			drain(t, w, settle(w)+2*opts.Debounce)
 		}

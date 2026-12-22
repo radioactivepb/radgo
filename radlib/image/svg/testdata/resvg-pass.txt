@@ -1414,7 +1414,9 @@ text/baseline-shift/sub-without-OS2-table
 text/baseline-shift/super
 text/baseline-shift/super-without-OS2-table
 text/baseline-shift/with-rotate
+text/color-font/cbdt
 text/color-font/colrv0
+text/color-font/colrv1
 text/color-font/mixed-text-rtl
 text/direction/rtl
 text/dominant-baseline/alignment-baseline-and-baseline-shift-on-tspans
@@ -1444,6 +1446,7 @@ text/font-family/cursive
 text/font-family/double-quoted
 text/font-family/fallback-1
 text/font-family/fallback-2
+text/font-family/fallback-skips-last-resort-font
 text/font-family/fantasy
 text/font-family/font-list
 text/font-family/monospace

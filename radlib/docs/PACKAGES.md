@@ -87,6 +87,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`image/docscan`](../image/docscan) | turns a photo or scan of a paper document into a clean, flat, upright grayscale image and a black-and-white ink image, ready for vectorizing or text recognition. |
 | [`image/exif`](../image/exif) | reads EXIF metadata (the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the Orientation tag to an image, as browsers do for image-orientation: from-image. |
 | [`image/gfx`](../image/gfx) | is a CPU rasterizer that draws into a 32-bit framebuffer. |
+| [`image/gfx/colorglyph`](../image/gfx/colorglyph) | draws the colour glyphs of a font (emoji, colour icons) onto a gfx canvas. |
 | [`image/gifanim`](../image/gifanim) | decodes animated GIFs into the shared animation model (image/anim) with the leniency browsers show. |
 | [`image/icc`](../image/icc) | reads ICC colour profiles (versions 2 and 4) and converts colours between them. |
 | [`image/ico`](../image/ico) | decodes and encodes Windows icon (ICO) and cursor (CUR) files: the directory, entries stored as BMP (DIB with AND mask) or PNG, cursor hot spots, and the choice of entry for a size and device pixel ratio. |

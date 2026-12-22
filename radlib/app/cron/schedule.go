@@ -59,6 +59,12 @@ func (s *Schedule) Next(t time.Time) time.Time {
 	first := true
 	for cur.Year() <= limit {
 		start, end := cur.ZoneBounds()
+		if !end.IsZero() && !end.After(cur) {
+			// Go before 1.26.12, and 1.27 before 1.27.5, ends a leap year
+			// at the start of its last UTC day (golang.org/issue/81583).
+			// Without the day it left out the search never gets past it.
+			end = end.Add(24 * time.Hour)
+		}
 		_, off := cur.Zone()
 		var lo time.Time
 		if first {

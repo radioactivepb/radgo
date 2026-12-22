@@ -1,7 +1,8 @@
 // Package lspedit gives a widget.CodeEditor the features of a language
 // server, through radlib's net/lsp: diagnostics as gutter marks and wavy
-// underlines, completion, hover text, signature help, go to definition,
-// find references, rename, formatting and quick fixes.
+// underlines, colours by meaning (semantic tokens), completion, hover
+// text, signature help, go to definition, find references, rename,
+// formatting and quick fixes.
 //
 // A Workspace runs one server for many editors and starts it again after
 // a crash:
@@ -25,8 +26,23 @@
 //
 // Edits from the server (rename, quick fixes, workspace/applyEdit) change
 // open documents through lsp.Document.Apply, and change other files only
-// inside the folders the program lists (EditFolders). Semantic tokens are
-// not supported yet.
+// inside the folders the program lists (EditFolders).
+//
+// # Semantic tokens
+//
+// Names get the colour of what the server says they are (a parameter, a
+// constant, a type) over the syntax highlighter's colours, which show at
+// once and stay where the server says nothing. The Binding asks when the
+// document opens, a quarter of a second after the last edit and when the
+// server wants it, one request at a time; it gets only what changed from
+// servers that can give that, and only the lines in view from those that
+// give no more, or when the whole is over lsp.Options.MaxSemanticTokens.
+// Until the answer the colours move along with the text. They come from
+// the highlighter's theme; when that changes, call the editor's Restyle,
+// as for the highlighter. Options.SemanticStyle gives other looks, and
+// Options.NoSemanticTokens turns this off. Older versions of gopls give
+// tokens only with lsp.Options.InitializationOptions set to
+// map[string]any{"semanticTokens": true}.
 //
 // # Status
 //

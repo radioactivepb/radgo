@@ -321,7 +321,7 @@ func FuzzText(f *testing.F) {
 			return
 		}
 		doc.Rasterize(50, 25)
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > timeLimit(2*time.Second) {
 			t.Errorf("took %v", d)
 		}
 	})
@@ -387,7 +387,7 @@ func TestTextScale(t *testing.T) {
 		if len(textGroups(doc)) != 1 {
 			t.Errorf("%s: no text", name)
 		}
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > timeLimit(5*time.Second) {
 			t.Errorf("%s: took %v", name, d)
 		}
 	}
@@ -502,7 +502,7 @@ func TestTextS5ReviewFixes(t *testing.T) {
 	sb.WriteString(`</text>`)
 	start := time.Now()
 	buildText(t, sb.String(), nil)
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > timeLimit(5*time.Second) {
 		t.Errorf("5,000 textPaths took %v", d)
 	}
 }
@@ -584,7 +584,7 @@ func TestTextWholeReviewFixes(t *testing.T) {
 	sb.WriteString(`</text><text>a` + strings.Repeat(`<tspan>`+strings.Repeat(" ", 100)+`</tspan>`, 5000) + `b</text>`)
 	start := time.Now()
 	buildText(t, sb.String(), &Options{MaxNodes: -1})
-	if el := time.Since(start); el > 10*time.Second {
+	if el := time.Since(start); el > timeLimit(10*time.Second) {
 		t.Errorf("deep rotate and white space took %v", el)
 	}
 	// Raw text far past the budget is dropped before it is copied.
@@ -609,7 +609,7 @@ func TestTextSecurityReviewFixes(t *testing.T) {
 	if gs := textGroups(buildText(t, sb.String(), nil)); len(gs) != 1 {
 		t.Errorf("zero-length segments: %d text groups", len(gs))
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > timeLimit(10*time.Second) {
 		t.Errorf("zero-length segments: %v", d)
 	}
 	g := newFlowGeom(mustPath(t, "M0 0 L0 0 L0 0 L10 0 L10 0 L20 0"), 100)
@@ -637,7 +637,7 @@ func TestTextSecurityReviewFixes(t *testing.T) {
 	if gs := textGroups(buildText(t, sb.String(), nil)); len(gs) != 5000 {
 		t.Errorf("deep text ancestors: %d text groups", len(gs))
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > timeLimit(10*time.Second) {
 		t.Errorf("deep text ancestors: %v", d)
 	}
 	// The inherited values still come through.

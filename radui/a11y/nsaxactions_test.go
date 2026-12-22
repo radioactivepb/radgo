@@ -1,6 +1,9 @@
 package a11y
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // A tree item that offers Expand or Collapse takes VoiceOver's
 // disclosure command (setAccessibilityDisclosed:) on macOS; the bit is
@@ -94,5 +97,44 @@ func TestDialogText(t *testing.T) {
 	l.Children = []uint64{2, 3}
 	if got := dialogText(tr, d, "dialog"); got != "Loop dialog. x" {
 		t.Errorf("loop: %q", got)
+	}
+}
+
+// A list's selected children are the items that are selected, or the
+// one the arrow keys are on when none is.
+func TestPickedItems(t *testing.T) {
+	item := func(id uint64, s State) *Node { return &Node{ID: id, Role: RoleListItem, States: s} }
+	tree := func(focus uint64, sel ...uint64) *Tree {
+		tr := &Tree{Root: 1, Focus: focus, Nodes: map[uint64]*Node{
+			1: {ID: 1, Role: RoleWindow, Children: []uint64{2, 6}},
+			2: {ID: 2, Role: RoleList, Children: []uint64{3, 4, 5}},
+			3: item(3, 0), 4: item(4, 0), 5: item(5, 0),
+			6: {ID: 6, Role: RoleGroup, Children: []uint64{7}},
+			7: item(7, 0),
+		}}
+		for _, id := range sel {
+			tr.Nodes[id].States |= Selected
+		}
+		return tr
+	}
+	parent := func(n *Node) uint64 {
+		return map[uint64]uint64{3: 2, 4: 2, 5: 2, 7: 6}[n.ID]
+	}
+	for _, c := range []struct {
+		name  string
+		t     *Tree
+		list  uint64
+		items []uint64
+	}{
+		{"cursor", tree(4), 2, []uint64{4}},
+		{"selected", tree(4, 4), 2, []uint64{4}},
+		{"cursor off the selection", tree(5, 3, 4), 2, []uint64{3, 4}},
+		{"focus elsewhere", tree(2, 3), 0, nil},
+		{"no focus", tree(0, 3), 0, nil},
+		{"not in a list", tree(7), 0, nil},
+	} {
+		if list, items := pickedItems(c.t, parent); list != c.list || !slices.Equal(items, c.items) {
+			t.Errorf("%s: %d %v, want %d %v", c.name, list, items, c.list, c.items)
+		}
 	}
 }

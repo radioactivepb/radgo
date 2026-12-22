@@ -59,9 +59,10 @@ type axWindow struct {
 	// dialog is whether the NSWindow was last given the AXDialog
 	// subrole, for a modal dialog window's root (dialogWindow).
 	dialog bool
-	// list is the list told that picked, its focused item, is its
-	// selected child, both 0 when no list item has the focus.
-	list, picked darwin.ID
+	// list is the list last told that picked are its selected children,
+	// 0 when no list item has the focus (pickedItems).
+	list   darwin.ID
+	picked []darwin.ID
 }
 
 type axElem struct {
@@ -70,6 +71,9 @@ type axElem struct {
 	parent darwin.ID
 	kids   []darwin.ID
 	props  axProps
+	// asked is the text an assistive technology set since the last
+	// update, or nil: a selection it sets next is a range of that.
+	asked *string
 }
 
 var axActions = []struct {
@@ -232,28 +236,35 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	a.syncPicked(w)
 }
 
-// syncPicked tells the list holding the focused item that the item is
-// its selected child. VoiceOver follows the arrow keys through a list by
-// that (it is what a native list does, whose items never have the focus
-// themselves).
+// syncPicked tells the list holding the focused item which of its items
+// are its selected children (pickedItems). A native list says where the
+// arrow keys are by that; its items never have the focus themselves.
 func (a *Adapter) syncPicked(w *axWindow) {
-	var list, item darwin.ID
-	if n := w.tree.Nodes[w.tree.Focus]; n != nil && n.Role == RoleListItem {
+	id, items := pickedItems(w.tree, func(n *Node) uint64 {
 		if e := w.elems[n.ID]; e != nil {
-			if ref, ok := a.elems[e.parent]; ok && w.tree.Nodes[ref.id].Role == RoleList {
-				list, item = e.parent, e.obj
+			return a.elems[e.parent].id
+		}
+		return 0
+	})
+	var list darwin.ID
+	var picked []darwin.ID
+	if e := w.elems[id]; e != nil {
+		list = e.obj
+		for _, id := range items {
+			if e := w.elems[id]; e != nil {
+				picked = append(picked, e.obj)
 			}
 		}
 	}
-	if list == w.list && item == w.picked {
+	if list == w.list && slices.Equal(picked, w.picked) {
 		return
 	}
-	if _, alive := a.elems[w.list]; alive && w.list != list {
+	if w.list != 0 && w.list != list { // destroy zeroes a list that is gone
 		w.list.Send("setAccessibilitySelectedChildren:", darwin.ID(0))
 	}
-	w.list, w.picked = list, item
+	w.list, w.picked = list, picked
 	if list != 0 {
-		list.Send("setAccessibilitySelectedChildren:", nsArray([]darwin.ID{item}))
+		list.Send("setAccessibilitySelectedChildren:", nsArray(picked))
 		post(list, "AXSelectedChildrenChanged")
 	}
 }
@@ -312,7 +323,7 @@ func (a *Adapter) release(win uint32, w *axWindow) {
 		a.replies.release(uintptr(view), uintptr(view.Send("window")))
 		a.syncDialog(w, nil) // back to a standard window
 	}
-	w.kids, w.focus, w.list, w.picked = nil, 0, 0, 0
+	w.kids, w.focus, w.list, w.picked = nil, 0, 0, nil
 	for id, e := range w.elems {
 		a.destroy(w, id, e)
 	}
@@ -413,8 +424,9 @@ func (a *Adapter) handle(c darwin.Call) bool {
 		return false
 	}
 	var n *Node
+	var e *axElem
 	if w := a.windows[ref.win]; w != nil && w.tree != nil {
-		n = w.tree.Nodes[ref.id]
+		n, e = w.tree.Nodes[ref.id], w.elems[ref.id]
 	}
 	switch c.Sel {
 	case darwin.Sel(sayDialogSel):
@@ -423,7 +435,10 @@ func (a *Adapter) handle(c darwin.Call) bool {
 		}
 		return true
 	case darwin.Sel(selectSel):
-		if r, ok := selectRequest(n, axRange{int(c.Ints[2]), int(c.Ints[3])}); ok && a.o.OnRequest != nil {
+		if e == nil {
+			return true
+		}
+		if r, ok := selectRequest(n, e.asked, axRange{int(c.Ints[2]), int(c.Ints[3])}); ok && a.o.OnRequest != nil {
 			r.Window = ref.win
 			a.o.OnRequest(r)
 		}
@@ -431,8 +446,10 @@ func (a *Adapter) handle(c darwin.Call) bool {
 	case darwin.Sel(valueSel):
 		v := c.Arg(2) // the reply's copy
 		defer v.Release()
-		if n != nil && canSetText(n) && v.SendBool("isKindOfClass:", darwin.Class("NSString")) && a.o.OnRequest != nil {
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: SetText, Str: v.GoString()})
+		if n != nil && e != nil && canSetText(n) && v.SendBool("isKindOfClass:", darwin.Class("NSString")) && a.o.OnRequest != nil {
+			s := v.GoString()
+			e.asked = &s
+			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: SetText, Str: s})
 		}
 		return true
 	case darwin.Sel(discloseSel):
@@ -457,8 +474,10 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 	if w.focus == e.obj {
 		w.focus = 0
 	}
-	if w.list == e.obj || w.picked == e.obj {
-		w.list, w.picked = 0, 0
+	if w.list == e.obj {
+		w.list, w.picked = 0, nil
+	} else if slices.Contains(w.picked, e.obj) {
+		w.picked = nil // syncPicked takes it off the list, which keeps it alive
 	}
 	delete(a.elems, e.obj)
 	delete(w.elems, id)
@@ -502,6 +521,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		w.elems[n.ID] = e
 		a.elems[e.obj] = axRef{win, n.ID}
 	}
+	e.asked = nil
 	if e.parent != parent {
 		e.obj.Send("setAccessibilityParent:", parent)
 		e.parent = parent

@@ -31,12 +31,18 @@ func canSetText(n *Node) bool {
 }
 
 // selectRequest is the request (but for its Window) that setting n's
-// selected text range to r makes, or false when n takes none.
-func selectRequest(n *Node, r axRange) (Request, bool) {
+// selected text range to r makes, or false when n takes none. asked, if
+// not nil, is the text that n was asked to take since its last update:
+// r is a range of that.
+func selectRequest(n *Node, asked *string, r axRange) (Request, bool) {
 	if n == nil || !canSelectText(n) {
 		return Request{}, false
 	}
-	lo, hi, ok := r.bytes(n.Text.Value)
+	s := n.Text.Value
+	if asked != nil {
+		s = *asked
+	}
+	lo, hi, ok := r.bytes(s)
 	return Request{Node: n.ID, Kind: SetSelection, Start: lo, End: hi}, ok
 }
 
@@ -107,43 +113,80 @@ func axString(t *Text, r axRange) (string, bool) {
 	return t.Value[lo:hi], true
 }
 
-// lineIndex is the visual line holding byte offset b, counting from 0.
-// An offset at a soft wrap belongs to the line it starts, as in lineOf.
-func lineIndex(t *Text, b int) int {
-	if len(t.Lines) > 0 {
-		return lineOf(t.Lines, b)
+// lineZones says where the lines t.Lines describes are in t.Value,
+// which may be only those on screen (see lineSpan): they start at byte
+// first, after head "\n" lines, and end at byte last, break included.
+// Without Lines all are zero: the whole text is "\n" lines after last.
+func lineZones(t *Text) (head, first, last int) {
+	if len(t.Lines) == 0 {
+		return 0, 0, 0
 	}
-	return strings.Count(t.Value[:min(max(b, 0), len(t.Value))], "\n")
+	s := t.Value
+	first = min(t.Lines[0].Start, len(s))
+	head = strings.Count(s[:first], "\n")
+	if first > 0 && s[first-1] != '\n' {
+		head++ // the lines start inside a wrapped one
+	}
+	last = min(t.Lines[len(t.Lines)-1].End, len(s))
+	return head, first, last + lineBreak(s, last)
+}
+
+// lineIndex is the line holding byte offset b, counting from 0. An
+// offset at a soft wrap belongs to the line it starts, as in lineOf.
+// Lines outside t.Lines are "\n" lines.
+func lineIndex(t *Text, b int) int {
+	s := t.Value
+	b = min(max(b, 0), len(s))
+	head, first, last := lineZones(t)
+	switch {
+	case b < first:
+		return strings.Count(s[:b], "\n")
+	case len(t.Lines) > 0 && (b < last || last == len(s)):
+		return head + lineOf(t.Lines, b)
+	}
+	return head + len(t.Lines) + strings.Count(s[last:b], "\n")
 }
 
 // axLineRange is the range of line i, its line break included, as
 // NSTextView answers AXRangeForLine. It reports false for no such line.
 func axLineRange(t *Text, i int) (axRange, bool) {
 	s := t.Value
+	head, first, last := lineZones(t)
 	if i < 0 {
 		return axRange{}, false
 	}
-	if len(t.Lines) > 0 {
-		if i >= len(t.Lines) {
-			return axRange{}, false
-		}
-		end := t.Lines[i].End
-		end = min(end+lineBreak(s, end), len(s))
+	if i < head {
+		lo, hi, ok := nthLine(s[:first], i)
+		return axRangeOf(s, lo, hi), ok
+	}
+	if i -= head; i < len(t.Lines) {
+		end := last
 		if i+1 < len(t.Lines) {
 			end = max(t.Lines[i].Start, min(t.Lines[i+1].Start, len(s)))
 		}
 		return axRangeOf(s, t.Lines[i].Start, end), true
 	}
-	at := 0
-	for ; i > 0; i-- {
-		_, end := hardLine(s, at)
-		if end == at || s[end-1] != '\n' {
-			return axRange{}, false
-		}
-		at = end
+	if i -= len(t.Lines); len(t.Lines) > 0 && last == len(s) {
+		return axRange{}, false
 	}
-	lo, hi := hardLine(s, at)
-	return axRangeOf(s, lo, hi), true
+	lo, hi, ok := nthLine(s[last:], i)
+	if !ok {
+		return axRange{}, false
+	}
+	return axRangeOf(s, last+lo, last+hi), true
+}
+
+// nthLine is the "\n"-ended line i of s, counting from 0.
+func nthLine(s string, i int) (lo, hi int, ok bool) {
+	for ; i > 0; i-- {
+		_, end := hardLine(s, lo)
+		if end == lo || s[end-1] != '\n' {
+			return 0, 0, false
+		}
+		lo = end
+	}
+	lo, hi = hardLine(s, lo)
+	return lo, hi, true
 }
 
 // axCharRange is the range of the character (grapheme cluster) holding
@@ -176,6 +219,11 @@ func axBounds(t *Text, r axRange) (gfx.Rect, bool) {
 	if !ok || len(t.Lines) == 0 {
 		return gfx.Rect{}, false
 	}
+	_, from, to := lineZones(t)
+	if hi < from || lo > to || lo == to && to < len(t.Value) || hi == from && lo < hi {
+		return gfx.Rect{}, false // not on screen
+	}
+	lo, hi = max(lo, from), min(hi, to)
 	first, last := lineOf(t.Lines, lo), lineOf(t.Lines, max(lo, hi-1))
 	var out gfx.Rect
 	for k := first; k <= last; k++ {

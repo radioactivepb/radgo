@@ -31,13 +31,17 @@ Client methods are safe for concurrent use. Every message to the server goes thr
 
 Answers that change text (Rename, Format, FormatRange, code actions and the server's own workspace/applyEdit) give ranges in the text of one document version. Document.Apply moves them to the current text and makes them one undo step; it refuses, with ErrContentModified, when the text they replace changed in the meantime. ApplyFile edits a file that no Document holds.
 
+### Semantic tokens
+
+Document.SemanticTokens asks what each name in the text is (a type, a parameter, a constant), for colours over those of a syntax highlighter. After the first answer, SemanticTokensDelta gets only what changed from servers that can (Capabilities().SemanticTokensDelta). SemanticTokensRange asks for a part of the text, for the lines in view of a large file. Answers hold byte offsets in the text of the Pending's Version; Document.MapOffset moves them to the current text. Some servers want a setting before they give tokens: older versions of gopls need Options.InitializationOptions with "semanticTokens": true.
+
 ### Limits
 
-The server is untrusted. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
+The server is untrusted. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
 
 Positions are UTF\-16 only: the client offers no other encoding, and every server supports it.
 
-Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, didChangeWatchedFiles, dynamic registration (requests for it are accepted and ignored), snippets in completions, resource operations in workspace edits (create, rename and delete files), and semantic tokens. Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
+Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, didChangeWatchedFiles, dynamic registration (requests for it are accepted and ignored), snippets in completions, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
 
 ### Status
 
@@ -97,6 +101,9 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (d \*Document) ResolveCodeAction(a \*CodeAction) \*Pending[\*CodeAction]](<#Document.ResolveCodeAction>)
   - [func (d \*Document) ResolveCompletion(it \*CompletionItem) \*Pending[\*CompletionItem]](<#Document.ResolveCompletion>)
   - [func (d \*Document) Saved(includeText bool)](<#Document.Saved>)
+  - [func (d \*Document) SemanticTokens() \*Pending[\*SemanticTokens]](<#Document.SemanticTokens>)
+  - [func (d \*Document) SemanticTokensDelta(prev \*SemanticTokens) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensDelta>)
+  - [func (d \*Document) SemanticTokensRange(start, end int) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensRange>)
   - [func (d \*Document) ServerVersion() int32](<#Document.ServerVersion>)
   - [func (d \*Document) SignatureHelp(off int, sc SignatureHelpContext) \*Pending[\*SignatureHelp]](<#Document.SignatureHelp>)
   - [func (d \*Document) TypeDefinition(off int) \*Pending[[]Location]](<#Document.TypeDefinition>)
@@ -129,6 +136,8 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (p \*PrepareRename) UnmarshalJSON(b []byte) error](<#PrepareRename.UnmarshalJSON>)
 - [type Progress](<#Progress>)
 - [type Range](<#Range>)
+- [type SemanticToken](<#SemanticToken>)
+- [type SemanticTokens](<#SemanticTokens>)
 - [type ServerCapabilities](<#ServerCapabilities>)
 - [type ServerInfo](<#ServerInfo>)
 - [type SignatureHelp](<#SignatureHelp>)
@@ -160,6 +169,11 @@ const (
     DefaultMaxStderrBytes  = 64 << 10
     DefaultMaxItems        = 10000
     DefaultMaxHistory      = 256
+    // DefaultMaxSemanticTokens is enough for a file of about 15,000
+    // lines of code.
+    //
+    // Experimental: new in 0.4.
+    DefaultMaxSemanticTokens = 100_000
 )
 ```
 
@@ -801,6 +815,39 @@ func (d *Document) Saved(includeText bool)
 
 Saved sends didSave, if the server wants it, after the document was saved. The text goes with it when the server asked for it or includeText is true.
 
+<a name="Document.SemanticTokens"></a>
+### func (\*Document) SemanticTokens
+
+```go
+func (d *Document) SemanticTokens() *Pending[*SemanticTokens]
+```
+
+SemanticTokens asks for the semantic tokens of the whole document (textDocument/semanticTokens/full). A nil answer with a nil error means the server has none. More than Options.MaxSemanticTokens fail with ErrTooLarge; SemanticTokensRange may still work then.
+
+Experimental: new in 0.4.
+
+<a name="Document.SemanticTokensDelta"></a>
+### func (\*Document) SemanticTokensDelta
+
+```go
+func (d *Document) SemanticTokensDelta(prev *SemanticTokens) *Pending[*SemanticTokens]
+```
+
+SemanticTokensDelta asks as SemanticTokens does, but gets only what changed since prev, the last answer for the whole document (textDocument/semanticTokens/full/delta). The answer holds all the tokens all the same. It asks for the whole when prev is nil, is not from this Document or cannot be built on, or when the server gives no deltas, so it can be used for every request but the first. When it fails with an error other than ErrCancelled or ErrContentModified, ask with SemanticTokens next: the server and the client may no longer agree on what prev was. prev is not modified.
+
+Experimental: new in 0.4.
+
+<a name="Document.SemanticTokensRange"></a>
+### func (\*Document) SemanticTokensRange
+
+```go
+func (d *Document) SemanticTokensRange(start, end int) *Pending[*SemanticTokens]
+```
+
+SemanticTokensRange asks for the semantic tokens from byte offset start to end (textDocument/semanticTokens/range), such as the lines in view. The server may also give tokens near the range. The answer cannot be used for SemanticTokensDelta.
+
+Experimental: new in 0.4.
+
 <a name="Document.ServerVersion"></a>
 ### func (\*Document) ServerVersion
 
@@ -860,6 +907,15 @@ type DocumentOptions struct {
     // zero, when that text is no longer kept (Options.MaxHistory); use
     // Document.MapOffset to move Spans to the current text.
     OnDiagnostics func(version int32, ok bool, diags []Diagnostic)
+    // OnSemanticTokensRefresh runs on the client's dispatch goroutine
+    // when the server says that the semantic tokens it gave may be out
+    // of date (workspace/semanticTokens/refresh), such as after it has
+    // read the rest of the project. Ask again with
+    // Document.SemanticTokensDelta or SemanticTokensRange. A server may
+    // send it often, so join refreshes that come close together.
+    //
+    // Experimental: new in 0.4.
+    OnSemanticTokensRefresh func()
 }
 ```
 
@@ -1076,11 +1132,16 @@ type Options struct {
     // MaxMessageSize bounds an incoming message. Zero means
     // jsonrpc.DefaultMaxMessageSize.
     MaxMessageSize int
-    // MaxItems bounds the completion items, locations, diagnostics, edits
-    // and tokens of one answer; past it the answer fails with
-    // ErrTooLarge (diagnostics are cut instead). Zero means
-    // DefaultMaxItems.
+    // MaxItems bounds the completion items, locations, diagnostics and
+    // edits of one answer; past it the answer fails with ErrTooLarge
+    // (diagnostics are cut instead). Zero means DefaultMaxItems.
     MaxItems int
+    // MaxSemanticTokens bounds the semantic tokens of one document or
+    // answer; past it the answer fails with ErrTooLarge. Zero means
+    // DefaultMaxSemanticTokens.
+    //
+    // Experimental: new in 0.4.
+    MaxSemanticTokens int
     // MaxHistory is how many versions of each document are kept to move
     // an older answer's offsets to the current text (Document.MapOffset).
     // A request whose changes were folded into a newer whole text, more
@@ -1242,6 +1303,42 @@ type Range struct {
 }
 ```
 
+<a name="SemanticToken"></a>
+## type SemanticToken
+
+SemanticToken is one piece of a document that the server gave a meaning: a name, usually. It never holds a line break.
+
+Experimental: new in 0.4.
+
+```go
+type SemanticToken struct {
+    // Span is where it is, in the text of the Pending's Version.
+    Span Span
+    // Type is what it is, such as "function", "parameter" or "type". The
+    // server names its types (ServerCapabilities.SemanticTokenTypes);
+    // most use the names of the LSP specification.
+    Type string
+    // Modifiers say more about it, such as "declaration", "readonly" or
+    // "defaultLibrary". Tokens share these slices: do not modify them.
+    Modifiers []string
+}
+```
+
+<a name="SemanticTokens"></a>
+## type SemanticTokens
+
+SemanticTokens is an answer to Document.SemanticTokens, SemanticTokensDelta or SemanticTokensRange. Keep it to ask for the next one with SemanticTokensDelta.
+
+Experimental: new in 0.4.
+
+```go
+type SemanticTokens struct {
+    // Tokens are in text order and do not overlap.
+    Tokens []SemanticToken
+    // contains filtered or unexported fields
+}
+```
+
 <a name="ServerCapabilities"></a>
 ## type ServerCapabilities
 
@@ -1279,6 +1376,20 @@ type ServerCapabilities struct {
     CodeActionResolve         bool
     ExecuteCommands           []string
     WorkspaceFoldersSupported bool
+
+    // SemanticTokens says the server answers Document.SemanticTokens,
+    // SemanticTokensDelta that it can answer with only what changed, and
+    // SemanticTokensRange that it answers Document.SemanticTokensRange.
+    // A server may have any of them without the others, but for delta,
+    // which needs the first.
+    //
+    // Experimental: new in 0.4.
+    SemanticTokens, SemanticTokensDelta, SemanticTokensRange bool
+    // SemanticTokenTypes and SemanticTokenModifiers are the names the
+    // server's tokens can have (its legend).
+    //
+    // Experimental: new in 0.4.
+    SemanticTokenTypes, SemanticTokenModifiers []string
 
     Raw json.RawMessage
 }

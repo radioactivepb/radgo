@@ -32,6 +32,8 @@ type evalCtx struct {
 	opts         Options
 
 	sourceGraphic, sourceAlpha, transparent *buffer
+	// pool holds the pixels of freed buffers, for reuse.
+	pool [][]byte
 }
 
 // nodeCtx is what an op sees of its node: the node, its subregion in
@@ -59,14 +61,34 @@ func (c *evalCtx) chargeN(n, perPixel float64) error {
 	return nil
 }
 
-// alloc returns a new transparent buffer, counting it as live.
+// The costs per pixel of the work every node shares. One unit is about
+// a nanosecond on a 2020s server core; BenchmarkCosts compares them.
+const (
+	costNode    = 1000 // per node, whatever its size
+	costBuffer  = 2    // making, clearing and clipping a buffer
+	costCopy    = 1    // copying one
+	costConvert = 9    // converting one between sRGB and linear light
+)
+
+// alloc returns a new transparent buffer, charging for it and counting
+// it as live.
 func (c *evalCtx) alloc(linear bool) (*buffer, error) {
 	n := c.pixels()
 	if *c.live+n > c.opts.MaxLive {
 		return nil, fmt.Errorf("%w: live buffers", ErrTooLarge)
 	}
+	if err := c.charge(costBuffer); err != nil {
+		return nil, err
+	}
 	c.addLive(n)
-	return &buffer{pix: make([]byte, c.w*c.h*4), linear: linear, sub: image.Rect(0, 0, c.w, c.h)}, nil
+	var pix []byte
+	if k := len(c.pool); k > 0 {
+		pix, c.pool = c.pool[k-1], c.pool[:k-1]
+		clear(pix)
+	} else {
+		pix = make([]byte, c.w*c.h*4)
+	}
+	return &buffer{pix: pix, linear: linear, sub: image.Rect(0, 0, c.w, c.h)}, nil
 }
 
 // scratch counts n pixels of temporary memory as live until the
@@ -87,10 +109,12 @@ func (c *evalCtx) addLive(n int64) {
 	c.ownLive += n
 }
 
-// free stops counting a buffer as live.
+// free stops counting a buffer as live and keeps its pixels for the
+// next alloc.
 func (c *evalCtx) free(b *buffer) {
 	if b != nil && b.pix != nil {
 		c.addLive(-c.pixels())
+		c.pool = append(c.pool, b.pix)
 		b.pix = nil
 	}
 }
@@ -171,7 +195,12 @@ func (g *Graph) Apply(src *gfx.Surface, opts *Options) (dst *gfx.Surface, at ima
 	if err != nil {
 		return nil, at, err
 	}
-	toSpace(out, false)
+	if out.linear {
+		if err := c.charge(costConvert); err != nil {
+			return nil, at, err
+		}
+		toSpace(out, false)
+	}
 	return gfx.NewSurfaceFrom(out.pix, c.w, c.h, c.w*4), reg.Min, nil
 }
 
@@ -273,6 +302,9 @@ func (c *evalCtx) run(g *Graph) (*buffer, error) {
 	full := image.Rect(0, 0, c.w, c.h)
 	for i := range nodes {
 		n := &nodes[i]
+		if err := c.chargeN(1, costNode); err != nil {
+			return nil, err
+		}
 		// Default subregion: the union of the inputs' subregions, or the
 		// region for standard inputs and primitives with no input.
 		std := len(refs[i]) == 0
@@ -375,6 +407,9 @@ func (c *evalCtx) subregion(sr gfx.Rect, def image.Rectangle) image.Rectangle {
 // source returns SourceGraphic or SourceAlpha, made once.
 func (c *evalCtx) source(alpha bool) (*buffer, error) {
 	if c.sourceGraphic == nil {
+		if err := c.charge(costCopy); err != nil {
+			return nil, err
+		}
 		b, err := c.alloc(false)
 		if err != nil {
 			return nil, err
@@ -389,6 +424,9 @@ func (c *evalCtx) source(alpha bool) (*buffer, error) {
 		return c.sourceGraphic, nil
 	}
 	if c.sourceAlpha == nil {
+		if err := c.charge(costCopy); err != nil {
+			return nil, err
+		}
 		b, err := c.alloc(false)
 		if err != nil {
 			return nil, err
@@ -415,12 +453,15 @@ func clipTo(b *buffer, r image.Rectangle, w int) {
 	}
 }
 
-// in returns input k converted to the node's colour space, copying
+// input returns input k converted to the node's colour space, copying
 // only when it must.
 func (n *nodeCtx) input(c *evalCtx, k int) (*buffer, error) {
 	b := n.in[k]
 	if b.linear == n.node.LinearRGB {
 		return b, nil
+	}
+	if err := c.charge(costCopy + costConvert); err != nil {
+		return nil, err
 	}
 	out, err := c.alloc(n.node.LinearRGB)
 	if err != nil {

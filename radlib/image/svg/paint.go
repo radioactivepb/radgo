@@ -499,6 +499,9 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 	if len(stops) == 1 {
 		return Color{stops[0].Color}, true
 	}
+	for _, g := range chain {
+		c.spendRepeat(g)
+	}
 	uv, _, uok := chainAttr(chain, "gradientUnits")
 	bboxUnits := unitsBBox(uv, uok, true)
 	if bboxUnits && (bbox.W == 0 || bbox.H == 0) {
@@ -644,6 +647,9 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 	chain := c.hrefChain(e, "pattern")
 	if c.active[e] {
 		return nil, false
+	}
+	for _, p := range chain {
+		c.spendRepeat(p)
 	}
 	uv, _, uok := chainAttr(chain, "patternUnits")
 	bboxUnits := unitsBBox(uv, uok, true)

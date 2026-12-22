@@ -100,6 +100,7 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 			default:
 				continue
 			}
+			c.spendRepeat(ch)
 			if !c.spend() {
 				return
 			}
@@ -274,10 +275,8 @@ func (c *conv) positions(d *textDoc) {
 				ax   axis
 				dst  []float64
 			}{{"x", axisX, d.x}, {"y", axisY, d.y}, {"dx", axisX, d.dx}, {"dy", axisY, d.dy}} {
-				vs := c.lengthList(el.e, l.name, el.s, l.ax)
-				for i := 0; i < len(vs) && i < count; i++ {
-					l.dst[el.start+i] = vs[i]
-				}
+				vs := c.lengthList(el.e, l.name, el.s, l.ax, count)
+				copy(l.dst[el.start:], vs)
 			}
 		}
 	}
@@ -322,12 +321,12 @@ func (c *conv) rotations(d *textDoc) {
 		if !ok {
 			continue
 		}
-		rs, ok := parseNumbers(v)
+		rs, ok := parseNumbersN(v, count)
 		if !ok || len(rs) == 0 {
 			continue
 		}
 		i := 0
-		for ; i < len(rs) && i < count; i++ {
+		for ; i < len(rs); i++ {
 			set(el.start+i, rs[i])
 		}
 		last := rs[len(rs)-1]
@@ -347,15 +346,28 @@ func hasNonSpace(rs []rune) bool {
 	return false
 }
 
-// lengthList reads a list of lengths; an invalid list is ignored.
-func (c *conv) lengthList(e *Element, name string, s *cascade.Style, ax axis) []float64 {
+// lengthList reads at most limit entries of a list of lengths. The rest
+// of the list is not looked at: it has no characters to apply to. A list
+// with an invalid entry among those read is ignored.
+func (c *conv) lengthList(e *Element, name string, s *cascade.Style, ax axis, limit int) []float64 {
 	v, ok := e.attr(name)
 	if !ok {
 		return nil
 	}
+	sep := func(r rune) bool { return r == ',' || isXMLSpace(r) }
 	var out []float64
-	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || isXMLSpace(r) }) {
+	for len(out) < limit {
+		v = strings.TrimLeftFunc(v, sep)
+		if v == "" {
+			break
+		}
+		f := v
+		if i := strings.IndexFunc(v, sep); i >= 0 {
+			f = v[:i]
+		}
+		v = v[len(f):]
 		l, ok := c.attrLength(f, s, ax)
+		c.listEntries++
 		if !ok || math.IsNaN(l) || math.IsInf(l, 0) {
 			return nil
 		}

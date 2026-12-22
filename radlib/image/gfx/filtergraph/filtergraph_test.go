@@ -366,9 +366,9 @@ func TestSharedCounters(t *testing.T) {
 	inner := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Flood{Color: gfx.RGB(1, 2, 3)}}}}
 	var innerErr error
 	outer := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Image{Draw: func(cv gfx.Canvas) {
-		_, _, innerErr = inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450, Work: &work, Live: &live})
+		_, _, innerErr = inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 3000, Work: &work, Live: &live})
 	}}}}}
-	if _, _, err := outer.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450, Work: &work, Live: &live}); err != nil {
+	if _, _, err := outer.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 3000, Work: &work, Live: &live}); err != nil {
 		t.Fatal(err)
 	}
 	if !errors.Is(innerErr, ErrTooLarge) {
@@ -382,7 +382,7 @@ func TestSharedCounters(t *testing.T) {
 func TestSharedCountersAlone(t *testing.T) {
 	// The inner graph alone fits the limit used above.
 	inner := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Flood{Color: gfx.RGB(1, 2, 3)}}}}
-	if _, _, err := inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450}); err != nil {
+	if _, _, err := inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 3000}); err != nil {
 		t.Fatal(err)
 	}
 }

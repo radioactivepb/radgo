@@ -178,9 +178,6 @@ func (p *Plan) Plane(pix []byte, w, h, stride, nch int) {
 	}
 }
 
-// BlurMask returns m blurred with a Gaussian of standard deviation sigma
-// (in pixels), grown to hold the spread. It returns m itself when sigma
-
 // Line4 box-blurs n pixels of four interleaved channels with float sums (in place, using b as scratch).
 func (p *Plan) Line4(a, b []float32) {
 	n := len(a) / 4
@@ -212,11 +209,43 @@ func (p *Plan) Line4(a, b []float32) {
 	copy(b, a)
 }
 
-// Plane4 box-blurs premultiplied four-channel pixels, all channels at
-// once, in floats.
+// Plane4 blurs premultiplied four-channel pixels, all channels at once,
+// in floats.
 func (p *Plan) Plane4(pix []byte, w, h, stride int) {
-	n := max(w, h)
-	a, b := make([]float32, n*4), make([]float32, n*4)
+	p.rows4(pix, w, h, stride)
+	p.cols4(pix, w, h, stride)
+	capColour(pix, w, h, stride)
+}
+
+// boxes lists the box passes: none for a kernel plan.
+func (p *Plan) boxes() [][2]int {
+	if p.Kernel != nil {
+		return nil
+	}
+	return p.Boxes[:]
+}
+
+// line4 is Line4 for either kind of plan.
+func (p *Plan) line4(a, b []float32) {
+	if p.Kernel == nil {
+		p.Line4(a, b)
+		return
+	}
+	n, r := len(a)/4, len(p.Kernel)/2
+	for i := 0; i < n; i++ {
+		var s0, s1, s2, s3 float32
+		for k := max(0, i-r); k <= min(n-1, i+r); k++ {
+			q, wt := a[k*4:k*4+4:k*4+4], p.Kernel[k-i+r]
+			s0, s1, s2, s3 = s0+q[0]*wt, s1+q[1]*wt, s2+q[2]*wt, s3+q[3]*wt
+		}
+		o := b[i*4 : i*4+4 : i*4+4]
+		o[0], o[1], o[2], o[3] = s0, s1, s2, s3
+	}
+}
+
+// rows4 blurs the rows of four-channel pixels.
+func (p *Plan) rows4(pix []byte, w, h, stride int) {
+	a, b := make([]float32, w*4), make([]float32, w*4)
 	for y := 0; y < h; y++ {
 		row := pix[y*stride : y*stride+w*4]
 		nonzero := false
@@ -227,11 +256,15 @@ func (p *Plan) Plane4(pix []byte, w, h, stride int) {
 		if !nonzero {
 			continue
 		}
-		p.Line4(a[:w*4], b[:w*4])
+		p.line4(a, b)
 		for i := range row {
-			row[i] = uint8(min(255, b[i]+0.5))
+			row[i] = uint8(min(255, max(0, b[i]+0.5)))
 		}
 	}
+}
+
+// cols4 blurs the columns of four-channel pixels.
+func (p *Plan) cols4(pix []byte, w, h, stride int) {
 	// Columns go in strips, sliding the window down all of a strip's
 	// columns at once, which keeps memory access sequential.
 	const strip = 64
@@ -253,7 +286,21 @@ func (p *Plan) Plane4(pix []byte, w, h, stride int) {
 			continue
 		}
 		a, b := sa[:h*m], sb[:h*m]
-		for _, bx := range p.Boxes {
+		if p.Kernel != nil {
+			r := len(p.Kernel) / 2
+			for y := 0; y < h; y++ {
+				o := b[y*m : y*m+m]
+				clear(o)
+				for k := max(0, y-r); k <= min(h-1, y+r); k++ {
+					wt := p.Kernel[k-y+r]
+					for i, v := range a[k*m : k*m+m] {
+						o[i] += v * wt
+					}
+				}
+			}
+			a, b = b, a
+		}
+		for _, bx := range p.boxes() {
 			l, r := bx[0], bx[1]
 			inv := 1 / float32(l+r+1)
 			sm := sums[:m]
@@ -284,11 +331,15 @@ func (p *Plan) Plane4(pix []byte, w, h, stride int) {
 		for y := 0; y < h; y++ {
 			dst := pix[y*stride+x0*4 : y*stride+x0*4+m]
 			for i, v := range a[y*m : y*m+m] {
-				dst[i] = uint8(min(255, v+0.5))
+				dst[i] = uint8(min(255, max(0, v+0.5)))
 			}
 		}
 	}
-	// Rounding must not leave a colour above its alpha.
+}
+
+// capColour makes sure that rounding has not left a colour above its
+// alpha.
+func capColour(pix []byte, w, h, stride int) {
 	for y := 0; y < h; y++ {
 		row := pix[y*stride : y*stride+w*4]
 		for i := 0; i < len(row); i += 4 {
@@ -305,53 +356,11 @@ func PlaneXY(px, py *Plan, pix []byte, w, h, stride int) {
 	if w <= 0 || h <= 0 || (px == nil && py == nil) {
 		return
 	}
-	n := max(w, h)
-	a, b := make([]float32, n*4), make([]float32, n*4)
-	ca, cb := make([]float32, n), make([]float32, n)
-	pass := func(p *Plan, m int, get func(i, k int) *byte) {
-		for i := 0; i < m; i++ {
-			l := w
-			if m == w {
-				l = h
-			}
-			nonzero := false
-			for k := 0; k < l*4; k++ {
-				v := *get(i, k)
-				a[k] = float32(v)
-				nonzero = nonzero || v != 0
-			}
-			if !nonzero {
-				continue
-			}
-			if p.Kernel == nil {
-				p.Line4(a[:l*4], b[:l*4])
-			} else {
-				for c := 0; c < 4; c++ {
-					for k := 0; k < l; k++ {
-						ca[k] = a[k*4+c]
-					}
-					p.Line(ca[:l], cb[:l], nil)
-					for k := 0; k < l; k++ {
-						b[k*4+c] = cb[k]
-					}
-				}
-			}
-			for k := 0; k < l*4; k++ {
-				*get(i, k) = uint8(min(255, max(0, b[k]+0.5)))
-			}
-		}
-	}
 	if px != nil {
-		pass(px, h, func(y, k int) *byte { return &pix[y*stride+k] })
+		px.rows4(pix, w, h, stride)
 	}
 	if py != nil {
-		pass(py, w, func(x, k int) *byte { return &pix[(k/4)*stride+x*4+k%4] })
+		py.cols4(pix, w, h, stride)
 	}
-	for y := 0; y < h; y++ {
-		row := pix[y*stride : y*stride+w*4]
-		for i := 0; i < len(row); i += 4 {
-			a := row[i+3]
-			row[i], row[i+1], row[i+2] = min(row[i], a), min(row[i+1], a), min(row[i+2], a)
-		}
-	}
+	capColour(pix, w, h, stride)
 }

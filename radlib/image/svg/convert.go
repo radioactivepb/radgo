@@ -31,7 +31,9 @@ type Options struct {
 	Languages []string
 	// MaxNodes bounds the size of the resolved tree, so that <use>
 	// chains cannot multiply a small document into a huge one; 0 means
-	// 100,000, which takes about two seconds to resolve. Raise it for
+	// 100,000, which takes about two seconds to resolve. An element that
+	// is referenced again also counts one node per 256 bytes of its
+	// attributes and text, since they are read again. Raise it for
 	// very large documents such as detailed maps. A negative value means
 	// no limit, for trusted input only: a document of a few hundred bytes
 	// can then nest <use> references into billions of nodes and exhaust
@@ -201,11 +203,13 @@ type conv struct {
 	anc         map[ancKey]ancVal           // inherited text attributes
 	decoMemo    map[*cascade.Style]uint8    // decorations in force per style
 	filterCosts map[*Element]int            // conversion cost of filter elements
+	read        map[*Element]bool           // big elements read once already, for spendRepeat
 	docStyles   map[*Element]*cascade.Style // styles in document position
 	root        *Element
 	order       map[*Element][2]int32 // pre-order number and last descendant's, for isAncestor
 	images      map[string]*loaded
-	bounds      map[*Group]gfx.Rect // finished groups' bounding boxes
+	bounds      map[*Group]gfx.Rect  // finished groups' bounding boxes
+	visual      map[*Group]visualBox // and the boxes they draw inside
 	clipMemo    map[fxKey]clipResult
 	maskMemo    map[fxKey]maskResult
 	patternMemo map[fxKey]paintResult
@@ -227,6 +231,9 @@ type conv struct {
 	// context-stroke.
 	ctxPath *Path
 	ctxUsed bool // set when context-fill or context-stroke is resolved
+	// listEntries counts the entries of position lists read, so that
+	// tests can bound them.
+	listEntries int
 }
 
 // axis says what a percentage length is relative to.
@@ -369,6 +376,42 @@ func (c *conv) spendN(n int) bool {
 	return *c.budget >= 0
 }
 
+// spendRepeat charges the budget for reading an element's attributes
+// and character data again, at one node per repeatBytes bytes. The first
+// reading is free: it is linear in the size of the document. What a
+// reference repeats is not, so a big element that is referenced many
+// times costs as many nodes as the work it makes.
+func (c *conv) spendRepeat(e *Element) {
+	n := attrBytes(e)
+	for _, ct := range e.Content {
+		n += len(ct.Text)
+	}
+	if n < repeatBytes {
+		return
+	}
+	if !c.read[e] {
+		if c.read == nil {
+			c.read = map[*Element]bool{}
+		}
+		c.read[e] = true
+		return
+	}
+	c.spendN(n / repeatBytes)
+}
+
+// repeatBytes is how much source text read again counts as one node.
+const repeatBytes = 256
+
+// attrBytes is the size of an element's attributes, counting 16 bytes
+// more for each: every lookup scans them.
+func attrBytes(e *Element) int {
+	n := 0
+	for _, a := range e.Attr {
+		n += 16 + len(a.Name.Space) + len(a.Name.Local) + len(a.Value)
+	}
+	return n
+}
+
 // children resolves e's child elements into g.
 func (c *conv) children(e *Element, s *cascade.Style, g *Group) {
 	for _, ch := range e.Children {
@@ -384,6 +427,9 @@ func (c *conv) element(e *Element, ps *cascade.Style, out *Group) {
 	switch e.Name {
 	case "g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text":
 	default:
+		return
+	}
+	if c.spendRepeat(e); *c.budget < 0 {
 		return
 	}
 	if !c.conditionsPass(e) {
@@ -916,6 +962,7 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 	build := func(g *Group) {
 		switch {
 		case ref.is("symbol"):
+			c.spendRepeat(ref)
 			rs := c.st.style(ref, s)
 			w := c.length(e, "width", s, axisX, 0)
 			h := c.length(e, "height", s, axisY, 0)
@@ -935,6 +982,7 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 			c.symbol(ref, rs, g, sx, sy, w, h, gfx.Identity)
 		case ref.is("svg"):
 			// A referenced svg takes the use's width and height.
+			c.spendRepeat(ref)
 			rs := c.st.style(ref, s)
 			if ident(rs, "display") == "none" {
 				return

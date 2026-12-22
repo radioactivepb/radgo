@@ -26,11 +26,11 @@ Lengths are in user units; [Options](<#Options>).Transform maps them to pixels a
 
 Every primitive of Filter Effects 1 is here: [GaussianBlur](<#GaussianBlur>), [Offset](<#Offset>), [Flood](<#Flood>), [Composite](<#Composite>), [Merge](<#Merge>), [Blend](<#Blend>), [ColorMatrix](<#ColorMatrix>), [ComponentTransfer](<#ComponentTransfer>), [DropShadow](<#DropShadow>), [Image](<#Image>), [Tile](<#Tile>), [Morphology](<#Morphology>), [Turbulence](<#Turbulence>), [DisplacementMap](<#DisplacementMap>), [ConvolveMatrix](<#ConvolveMatrix>), [DiffuseLighting](<#DiffuseLighting>) and [SpecularLighting](<#SpecularLighting>) with [DistantLight](<#DistantLight>), [PointLight](<#PointLight>) and [SpotLight](<#SpotLight>).
 
-Intermediate images are 8\-bit premultiplied buffers the size of the filter region, tagged sRGB or linear light and converted between the two with 256\-entry tables when a node's colour space differs from its input's, as Chrome and resvg do. A result is freed once no later node names it. Blurs use three box blurs from σ = 2 up, as the spec allows, and a true Gaussian below; σ is capped at gfx.MaxBlurSigma pixels.
+Intermediate images are 8\-bit premultiplied buffers the size of the filter region, tagged sRGB or linear light and converted between the two with 256\-entry tables when a node's colour space differs from its input's, as Chrome and resvg do. A result is freed once no later node names it. Blurs use three box blurs from σ = 2 up, as the spec allows, and a true Gaussian below. Past σ = 48 pixels they blur a shrunk copy and scale the result up, so σ has no upper limit (unlike gfx's own blurs, capped at gfx.MaxBlurSigma).
 
 ### Limits
 
-Apply checks [Options](<#Options>) before it allocates: the region's pixels (MaxPixels), the node count (MaxNodes), the pixels of buffers alive at once (MaxLive) and the total work (MaxWork, charged by each node before it runs: about its pixels times a per\-primitive cost, octaves for Turbulence, kernel size for ConvolveMatrix). Passing one returns [ErrTooLarge](<#ErrTooLarge>), so a hostile graph costs a bounded amount of time and memory. Kernel orders are capped at [MaxConvolveOrder](<#MaxConvolveOrder>) per axis and octaves at [MaxTurbulenceOctaves](<#MaxConvolveOrder>).
+Apply checks [Options](<#Options>) before it allocates: the region's pixels (MaxPixels), the node count (MaxNodes), the pixels of buffers alive at once (MaxLive) and the total work (MaxWork, charged by each node before it runs: its pixels times a per\-primitive cost, octaves for Turbulence, kernel size for ConvolveMatrix, plus the buffers and colour conversions it needs). A unit of work is about a nanosecond on a 2020s server core. Passing one returns [ErrTooLarge](<#ErrTooLarge>), so a hostile graph costs a bounded amount of time and memory. Kernel orders are capped at [MaxConvolveOrder](<#MaxConvolveOrder>) per axis and octaves at [MaxTurbulenceOctaves](<#MaxConvolveOrder>).
 
 ### Status
 
@@ -110,6 +110,7 @@ true
 - [type GaussianBlur](<#GaussianBlur>)
 - [type Graph](<#Graph>)
   - [func (g \*Graph) Apply(src \*gfx.Surface, opts \*Options) (dst \*gfx.Surface, at image.Point, err error)](<#Graph.Apply>)
+  - [func (g \*Graph) Reach(t gfx.Affine) (x, y float64)](<#Graph.Reach>)
 - [type Image](<#Image>)
 - [type Input](<#Input>)
 - [type InputKind](<#InputKind>)
@@ -137,7 +138,7 @@ true
 const (
     DefaultMaxPixels = 1 << 24 // 16 M pixels, 64 MB per buffer
     DefaultMaxNodes  = 256
-    DefaultMaxWork   = 1 << 32
+    DefaultMaxWork   = 1 << 32 // about 4 seconds
     DefaultMaxLive   = 1 << 26 // 256 MB of buffers
 )
 ```
@@ -397,6 +398,15 @@ func (g *Graph) Apply(src *gfx.Surface, opts *Options) (dst *gfx.Surface, at ima
 
 Apply runs g over src, whose pixels are premultiplied sRGB, and returns the result covering the filter region in src's pixel grid (pixels outside src count as transparent) and the position of its top\-left pixel in src. An empty region returns a nil surface and no error.
 
+<a name="Graph.Reach"></a>
+### func (\*Graph) Reach
+
+```go
+func (g *Graph) Reach(t gfx.Affine) (x, y float64)
+```
+
+Reach returns how far, in pixels along each axis under the scale of t, a pixel of SourceGraphic can affect the result: the largest sum of offsets, three standard deviations of each blur, radii and displacements on the way from the source to the last node. A caller that shows only part of the result needs the source that far around it. It is infinite with a Tile, which can bring any pixel anywhere, and never negative. Experimental: new in 0.3.
+
 <a name="Image"></a>
 ## type Image
 
@@ -536,9 +546,10 @@ type Options struct {
     MaxPixels int
     // MaxNodes bounds len(Nodes); default DefaultMaxNodes.
     MaxNodes int
-    // MaxWork bounds the pixel operations of the whole graph (each node
-    // charges about its pixels times its cost per pixel before it
-    // runs); default DefaultMaxWork.
+    // MaxWork bounds the work of the whole graph, in units of about a
+    // nanosecond: each node charges its pixels times its cost per pixel
+    // before it runs, with the buffers it makes and the conversions of
+    // its inputs. Default DefaultMaxWork.
     MaxWork int64
     // MaxLive bounds the pixels of the buffers alive at once (results
     // waiting for a later node); default DefaultMaxLive.

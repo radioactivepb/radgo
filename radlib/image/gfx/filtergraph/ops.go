@@ -57,76 +57,263 @@ func (op GaussianBlur) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	})
 }
 
-// blurCost charges a blur's work and counts its scratch copy as live:
-// the region grown by the blur's reach, or for EdgeDuplicate and
-// EdgeWrap the input's subregion grown by it. The returned function
-// releases it.
-func (c *evalCtx) blurCost(sx, sy float64, edge EdgeMode, sub image.Rectangle) (func(), error) {
-	px, _ := blur.New(sx)
-	py, _ := blur.New(sy)
+// Standard deviations past shrinkSigma pixels blur a copy shrunk so that
+// they come to about shrunkSigma: the result is as smooth, it costs less,
+// and no standard deviation is too large.
+const (
+	shrinkSigma = 48
+	shrunkSigma = 24
+)
+
+// A blurPlan is how blurBuffer blurs one buffer: the area it works on,
+// the size of the copy it blurs (the area's own, unless shrunk) and the
+// standard deviations and plans at that size.
+type blurPlan struct {
+	area   image.Rectangle
+	nx, ny int
+	px, py *blur.Plan
+	// clear is set when the blur spreads the area so thin that nothing
+	// is left.
+	clear bool
+}
+
+// planBlur plans a blur of a w by h region by (sx, sy) pixels, whose
+// input covers sub. The edge modes other than EdgeNone extend that
+// subregion.
+func planBlur(w, h int, sx, sy float64, edge EdgeMode, sub image.Rectangle) blurPlan {
+	p := blurPlan{area: sub}
 	if edge == EdgeNone || sub.Empty() {
-		sub = image.Rect(0, 0, c.w, c.h)
+		p.area = image.Rect(0, 0, w, h)
 	}
-	area := float64(sub.Dx()+2*px.Pad) * float64(sub.Dy()+2*py.Pad)
+	axis := func(size int, s float64) (int, *blur.Plan) {
+		n := size
+		if s > shrinkSigma {
+			if edge == EdgeNone && s > 512*float64(size) {
+				p.clear = true
+			}
+			n = max(1, int(float64(size)*shrunkSigma/s))
+			// One cell is the least there is: the rest of a huge
+			// deviation makes no difference to it.
+			s = min(s*float64(n)/float64(size), shrinkSigma)
+		}
+		if pl, ok := blur.New(s); ok {
+			return n, &pl
+		}
+		return n, nil
+	}
+	p.nx, p.px = axis(p.area.Dx(), sx)
+	p.ny, p.py = axis(p.area.Dy(), sy)
+	return p
+}
+
+// pads returns how far the blur spreads, in pixels of the blurred copy.
+func (p *blurPlan) pads() (x, y int) {
+	if p.px != nil {
+		x = p.px.Pad
+	}
+	if p.py != nil {
+		y = p.py.Pad
+	}
+	return x, y
+}
+
+// blurCost charges a blur's work and counts its scratch copies as live:
+// the area it works on, shrunk for a large blur, and grown by the blur's
+// reach. The returned function releases them.
+func (c *evalCtx) blurCost(sx, sy float64, edge EdgeMode, sub image.Rectangle) (func(), error) {
+	if !(sx >= 0 && sy >= 0) || (sx == 0 && sy == 0) {
+		return func() {}, nil // the input passes through
+	}
+	p := planBlur(c.w, c.h, sx, sy, edge, sub)
+	if p.clear {
+		return func() {}, nil
+	}
+	padX, padY := p.pads()
+	area := float64(p.nx+2*padX) * float64(p.ny+2*padY)
 	if area*4 > math.MaxInt32 {
 		return nil, fmt.Errorf("%w: blur", ErrTooLarge)
 	}
-	extra := area
-	// Three box passes per direction over four channels, plus copies.
-	if err := c.chargeN(area, 30); err != nil {
+	per := 0.0
+	for _, pl := range [...]*blur.Plan{p.px, p.py} {
+		switch {
+		case pl == nil:
+		case pl.Kernel != nil:
+			per += costBlurKernel + costBlurTap*float64(len(pl.Kernel))
+		default:
+			per += costBlurBox
+		}
+	}
+	if err := c.chargeN(area, per); err != nil {
 		return nil, err
 	}
-	return c.scratch(int64(extra))
+	scratch := int64(area)
+	if p.nx != p.area.Dx() || p.ny != p.area.Dy() {
+		if err := c.charge(costResample); err != nil {
+			return nil, err
+		}
+		scratch += int64(p.nx) * int64(p.ny)
+	}
+	return c.scratch(scratch)
 }
+
+// The costs of blurring one pixel in one direction, with a kernel or
+// with three boxes, and of shrinking and growing one.
+const (
+	costBlurKernel = 10
+	costBlurTap    = 3
+	costBlurBox    = 30
+	costResample   = 18
+)
 
 // blurBuffer blurs a w×h region buffer in place; for EdgeDuplicate and
 // EdgeWrap, the input within sub is extended past its edges first.
 func blurBuffer(pix []byte, w, h int, sx, sy float64, edge EdgeMode, sub image.Rectangle) {
-	var px, py *blur.Plan
-	padX, padY := 0, 0
-	if p, ok := blur.New(sx); ok {
-		px, padX = &p, p.Pad
-	}
-	if p, ok := blur.New(sy); ok {
-		py, padY = &p, p.Pad
-	}
 	if sub.Empty() {
 		return
 	}
-	if edge == EdgeNone {
-		// The three box passes must spread into transparent margins
-		// around the region, or what crosses an edge in one pass would
-		// be lost to the next.
-		ew, eh := w+2*padX, h+2*padY
-		ext := make([]byte, ew*eh*4)
-		for y := 0; y < h; y++ {
-			copy(ext[((y+padY)*ew+padX)*4:], pix[y*w*4:(y+1)*w*4])
+	p := planBlur(w, h, sx, sy, edge, sub)
+	if p.clear {
+		clear(pix)
+		return
+	}
+	a := p.area
+	if p.nx == a.Dx() && p.ny == a.Dy() {
+		ext, ew := p.blur(pix, w, a, edge)
+		if edge != EdgeNone {
+			clear(pix)
 		}
-		blur.PlaneXY(px, py, ext, ew, eh, ew*4)
-		for y := 0; y < h; y++ {
-			copy(pix[y*w*4:(y+1)*w*4], ext[((y+padY)*ew+padX)*4:])
+		padX, padY := p.pads()
+		for y := 0; y < a.Dy(); y++ {
+			copy(pix[((a.Min.Y+y)*w+a.Min.X)*4:((a.Min.Y+y)*w+a.Max.X)*4], ext[((y+padY)*ew+padX)*4:])
 		}
 		return
 	}
-	// Extend the subregion by the blur's reach with edge pixels, blur
-	// that, and copy the centre back.
-	sw, sh := sub.Dx(), sub.Dy()
+	small := make([]byte, p.nx*p.ny*4)
+	shrink(small, p.nx, p.ny, pix, w, a)
+	ext, ew := p.blur(small, p.nx, image.Rect(0, 0, p.nx, p.ny), edge)
+	if edge != EdgeNone {
+		clear(pix)
+	}
+	p.grow(pix, w, ext, ew)
+}
+
+// blur returns the pixels of a, in a buffer w pixels wide, blurred in a
+// new buffer that has the blur's reach around them, and its width. The
+// margins matter without an edge mode too: what crosses an edge in one
+// of the three box passes would be lost to the next.
+func (p *blurPlan) blur(pix []byte, w int, a image.Rectangle, edge EdgeMode) ([]byte, int) {
+	padX, padY := p.pads()
+	sw, sh := a.Dx(), a.Dy()
 	ew, eh := sw+2*padX, sh+2*padY
 	ext := make([]byte, ew*eh*4)
-	for y := 0; y < eh; y++ {
-		syy := edgeIndex(y-padY, sh, edge)
-		for x := 0; x < ew; x++ {
-			sxx := edgeIndex(x-padX, sw, edge)
-			if sxx < 0 || syy < 0 {
-				continue
+	if edge == EdgeNone {
+		for y := 0; y < sh; y++ {
+			copy(ext[((y+padY)*ew+padX)*4:], pix[((a.Min.Y+y)*w+a.Min.X)*4:((a.Min.Y+y)*w+a.Max.X)*4])
+		}
+	} else {
+		for y := 0; y < eh; y++ {
+			syy := edgeIndex(y-padY, sh, edge)
+			for x := 0; x < ew; x++ {
+				sxx := edgeIndex(x-padX, sw, edge)
+				copy(ext[(y*ew+x)*4:(y*ew+x)*4+4], pix[((a.Min.Y+syy)*w+a.Min.X+sxx)*4:])
 			}
-			copy(ext[(y*ew+x)*4:(y*ew+x)*4+4], pix[((sub.Min.Y+syy)*w+sub.Min.X+sxx)*4:])
 		}
 	}
-	blur.PlaneXY(px, py, ext, ew, eh, ew*4)
-	clear(pix)
-	for y := 0; y < sh; y++ {
-		copy(pix[((sub.Min.Y+y)*w+sub.Min.X)*4:((sub.Min.Y+y)*w+sub.Max.X)*4], ext[((y+padY)*ew+padX)*4:])
+	blur.PlaneXY(p.px, p.py, ext, ew, eh, ew*4)
+	return ext, ew
+}
+
+// shrink averages the pixels of a, in a buffer w pixels wide, into nx by
+// ny cells that divide it evenly. Pixels on the border of two cells count
+// to each by the part inside it.
+func shrink(dst []byte, nx, ny int, pix []byte, w int, a image.Rectangle) {
+	// For each column (and row), its cell and its share of it; the rest
+	// belongs to the next cell.
+	split := func(size, n int) ([]int32, []float32) {
+		cell, share := make([]int32, size), make([]float32, size)
+		for i := range cell {
+			k := i * n / size
+			// The cell ends at (k+1)*size/n.
+			cell[i] = int32(k)
+			share[i] = float32(min(1, float64(k+1)*float64(size)/float64(n)-float64(i)))
+		}
+		return cell, share
+	}
+	cx, wx := split(a.Dx(), nx)
+	cy, wy := split(a.Dy(), ny)
+	inv := float32(float64(nx) * float64(ny) / (float64(a.Dx()) * float64(a.Dy())))
+	// line has one cell more than a row, for the last column's empty
+	// share of the next cell; sum holds this row of cells, next the one
+	// after it.
+	line := make([]float32, (nx+1)*4)
+	sum, next := make([]float32, nx*4), make([]float32, nx*4)
+	for y := 0; y < a.Dy(); y++ {
+		clear(line)
+		row := pix[((a.Min.Y+y)*w+a.Min.X)*4 : ((a.Min.Y+y)*w+a.Max.X)*4]
+		for x, k := range cx {
+			p := row[x*4 : x*4+4 : x*4+4]
+			if p[3] == 0 {
+				continue
+			}
+			l := line[k*4 : k*4+8 : k*4+8]
+			t := wx[x]
+			for ch := 0; ch < 4; ch++ {
+				v := float32(p[ch])
+				l[ch] += v * t
+				l[ch+4] += v * (1 - t)
+			}
+		}
+		t := wy[y]
+		for i := range sum {
+			sum[i] += line[i] * t
+			next[i] += line[i] * (1 - t)
+		}
+		if y+1 == a.Dy() || cy[y+1] != cy[y] {
+			out := dst[int(cy[y])*nx*4:]
+			for i, v := range sum {
+				out[i] = uint8(min(255, v*inv+0.5))
+			}
+			sum, next = next, sum
+			clear(next)
+		}
+	}
+}
+
+// grow draws the blurred copy ext, ew pixels wide with the blur's reach
+// around it, back over the area, interpolating between its pixels.
+func (p *blurPlan) grow(pix []byte, w int, ext []byte, ew int) {
+	a := p.area
+	padX, padY := p.pads()
+	eh := len(ext) / 4 / ew
+	// at returns the pixels of ext on either side of pixel i's centre
+	// and how far it is from the first to the second.
+	at := func(i, size, n, pad, lim int) (int, int, float32) {
+		u := (float64(i)+0.5)*float64(n)/float64(size) - 0.5
+		k := math.Floor(u)
+		c := func(v int) int { return min(max(v, 0), lim-1) }
+		return c(int(k) + pad), c(int(k) + pad + 1), float32(u - k)
+	}
+	line := make([]float32, ew*4)
+	x0, x1, tx := make([]int, a.Dx()), make([]int, a.Dx()), make([]float32, a.Dx())
+	for x := range x0 {
+		x0[x], x1[x], tx[x] = at(x, a.Dx(), p.nx, padX, ew)
+	}
+	for y := 0; y < a.Dy(); y++ {
+		y0, y1, t := at(y, a.Dy(), p.ny, padY, eh)
+		r0, r1 := ext[y0*ew*4:(y0+1)*ew*4], ext[y1*ew*4:(y1+1)*ew*4]
+		for i := range line {
+			v := float32(r0[i])
+			line[i] = v + (float32(r1[i])-v)*t
+		}
+		out := pix[((a.Min.Y+y)*w+a.Min.X)*4 : ((a.Min.Y+y)*w+a.Max.X)*4]
+		for x, t := range tx {
+			p, q := line[x0[x]*4:x0[x]*4+4], line[x1[x]*4:x1[x]*4+4]
+			o := out[x*4 : x*4+4 : x*4+4]
+			for ch := 0; ch < 4; ch++ {
+				o[ch] = uint8(min(255, p[ch]+(q[ch]-p[ch])*t+0.5))
+			}
+			o[0], o[1], o[2] = min(o[0], o[3]), min(o[1], o[3]), min(o[2], o[3])
+		}
 	}
 }
 
@@ -200,7 +387,11 @@ func fill(pix []byte, w int, r image.Rectangle, p [4]uint8) {
 func (Composite) arity() int { return 2 }
 
 func (op Composite) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	if err := c.charge(4); err != nil {
+	cost := 10.0
+	if op.Operator == CompositeArithmetic {
+		cost = 50
+	}
+	if err := c.charge(cost); err != nil {
 		return nil, err
 	}
 	a, err := n.input(c, 0)
@@ -273,7 +464,7 @@ func composite(out, s, d []byte, op Composite) {
 func (Merge) arity() int { return -1 }
 
 func (op Merge) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	if err := c.charge(float64(len(n.in)) + 1); err != nil {
+	if err := c.charge(5 * float64(len(n.in))); err != nil {
 		return nil, err
 	}
 	out, err := c.alloc(n.node.LinearRGB)
@@ -311,7 +502,11 @@ func over(dst, src []byte) {
 func (Blend) arity() int { return 2 }
 
 func (op Blend) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	if err := c.charge(16); err != nil {
+	cost := 6.0
+	if op.Mode != gfx.SrcOver {
+		cost = 120
+	}
+	if err := c.charge(cost); err != nil {
 		return nil, err
 	}
 	a, err := n.input(c, 0)
@@ -348,7 +543,7 @@ func (op ColorMatrix) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 			m[i] = 0
 		}
 	}
-	return c.unary(n, 4, func(in, out *buffer) {
+	return c.unary(n, 50, func(in, out *buffer) {
 		zero := matrixPixel(&m, 0, 0, 0, 0)
 		for i := 0; i+3 < len(out.pix); i += 4 {
 			a := in.pix[i+3]
@@ -378,9 +573,12 @@ func matrixPixel(m *[20]float64, r, g, b, a uint8) [4]uint8 {
 func (ComponentTransfer) arity() int { return 1 }
 
 func (op ComponentTransfer) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
+	if err := c.chargeN(4*256, 60); err != nil { // the tables: a power each
+		return nil, err
+	}
 	// Tables in B, G, R, A order.
 	luts := [4][256]uint8{op.B.lut(), op.G.lut(), op.R.lut(), op.A.lut()}
-	return c.unary(n, 2, func(in, out *buffer) {
+	return c.unary(n, 10, func(in, out *buffer) {
 		for i := 0; i+3 < len(out.pix); i += 4 {
 			a := in.pix[i+3]
 			na := luts[3][a]
@@ -447,7 +645,7 @@ func (op DropShadow) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 		return nil, err
 	}
 	defer done2()
-	return c.unary(n, 4, func(in, out *buffer) {
+	return c.unary(n, 14, func(in, out *buffer) {
 		// The shadow: the input's alpha, blurred, offset and coloured.
 		sh := make([]byte, len(in.pix))
 		for i := 3; i < len(sh); i += 4 {
@@ -470,7 +668,8 @@ func (op DropShadow) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 func (Image) arity() int { return 0 }
 
 func (op Image) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	if err := c.charge(4); err != nil {
+	// Draw's own work is the caller's to bound.
+	if err := c.charge(costConvert); err != nil {
 		return nil, err
 	}
 	out, err := c.alloc(false)
@@ -489,7 +688,7 @@ func (op Image) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 func (Tile) arity() int { return 1 }
 
 func (Tile) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	return c.unary(n, 1, func(in, out *buffer) {
+	return c.unary(n, 8, func(in, out *buffer) {
 		t := in.sub
 		if t.Empty() {
 			return

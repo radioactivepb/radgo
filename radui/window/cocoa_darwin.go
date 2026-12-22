@@ -202,11 +202,14 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		}
 		for {
 			ev := b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
-				^uint64(0), date, b.mode, true)
+				b.eventMask(), date, b.mode, true)
 			if ev == 0 {
 				break
 			}
 			b.handle(ev)
+			if b.sizeTx {
+				break // paint this size before the next
+			}
 			date = darwin.Class("NSDate").Send("distantPast")
 		}
 		b.pollState()
@@ -221,6 +224,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		if timeout > 0 && !time.Now().Before(deadline) {
 			return nil
 		}
+		b.commitSize() // nothing to paint
 	}
 }
 
@@ -1314,7 +1318,7 @@ func (cw *cocoaWindow) close() {
 		b.hold = edgeDrag{}
 	}
 	if b.sizing.win == cw {
-		b.sizing = edgeDrag{}
+		b.endEdgeDrag()
 	}
 	b.touchWindowClosed(cw)
 	if b.kbFocus == cw {

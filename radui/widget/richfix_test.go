@@ -346,6 +346,8 @@ func TestRichEditorEditedDefinitionsInUse(t *testing.T) {
 		{nil, "a [t][ΑΣ]\n> > \n> > [ας]: /u", "[t](/u)"},
 		// Escaping [n] would make [m]'s definition its text.
 		{nil, "a [m]\n> > \n> > [n]: b\n> > [m]: c", "[m](c)"},
+		// The same, with another definition of [m] to take over.
+		{nil, "[a]: /1\n> > [m]: /right\n> > see [m]\n> > \n> > [m]: /wrong", "see [m](/right)"},
 		{&plain, "a [t][^n]\n> > \n> > [^n]: /u", "[t](/u)"},
 	} {
 		e := NewRichEditor(&RichEditorOptions{Markdown: c.opt})

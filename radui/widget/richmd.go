@@ -717,9 +717,10 @@ func (t *mdOut) source(id int, s string) {
 	back := markdown.Parse([]byte(pre.String()+s), t.d.opt)
 	if e := escapeUnusedRefs(pre.String()+s, back, pre.Len(), t.d.opt); e != s {
 		// Escaping can take away a definition that is used: the text it
-		// makes of one goes on over the next line. Better lose the line
-		// of a definition than a link.
-		if b := markdown.Parse([]byte(pre.String()+e), t.d.opt); countRefs(b) >= countRefs(back) {
+		// makes of one goes on over the next line, and another definition
+		// of that label may then take over. Better lose the line of a
+		// definition than a link.
+		if b := markdown.Parse([]byte(pre.String()+e), t.d.opt); keepsRefs(back, b) {
 			back = b
 		}
 	}
@@ -742,16 +743,30 @@ func refKey(label string) string {
 	return noteKey(strings.Join(strings.Fields(label), " "))
 }
 
-// countRefs counts the links, pictures and footnote references in tree.
-func countRefs(tree *markdown.Node) int {
-	n := 0
-	tree.Walk(func(c *markdown.Node, entering bool) bool {
-		if entering && (c.Kind == markdown.Link || c.Kind == markdown.Image || c.Kind == markdown.FootnoteReference) {
-			n++
+// keepsRefs reports whether every link, picture and footnote reference
+// in a is in b too, with the same destination.
+func keepsRefs(a, b *markdown.Node) bool {
+	type ref struct {
+		kind               markdown.Kind
+		dest, title, label string
+	}
+	n := map[ref]int{}
+	count := func(tree *markdown.Node, by int) {
+		tree.Walk(func(c *markdown.Node, entering bool) bool {
+			if entering && (c.Kind == markdown.Link || c.Kind == markdown.Image || c.Kind == markdown.FootnoteReference) {
+				n[ref{c.Kind, c.Destination, c.Title, c.Label}] += by
+			}
+			return true
+		})
+	}
+	count(a, 1)
+	count(b, -1)
+	for _, left := range n {
+		if left > 0 {
+			return false
 		}
-		return true
-	})
-	return n
+	}
+	return true
 }
 
 // linkLabel matches a link label, a definition's included.

@@ -34,7 +34,7 @@ func (c *Client) Quota(ctx context.Context, p string) (used, available int64, er
 
 func numProp(r *Resource, local string) (int64, bool) {
 	p := r.Prop(davxml.DAV(local))
-	if p == nil || p.Status/100 != 2 {
+	if p == nil || (p.Status != 0 && p.Status/100 != 2) { // 0: the server sent no status
 		return 0, false
 	}
 	v, err := strconv.ParseInt(strings.TrimSpace(p.Text()), 10, 64)

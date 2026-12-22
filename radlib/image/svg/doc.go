@@ -55,7 +55,8 @@
 // font-variation-settings), synthetic oblique for italic text in a face
 // that has none, text-anchor, dominant-baseline, alignment-baseline,
 // baseline-shift, letter-spacing, word-spacing, text-decoration,
-// textLength and lengthAdjust, and <textPath> (href to a shape, or the
+// textLength and lengthAdjust (applied, as resvg does, to the
+// element's own character data and not its children's), and <textPath> (href to a shape, or the
 // SVG 2 path attribute; startOffset, with the shape's pathLength).
 // Characters past either end of a text path are hidden; side is
 // ignored, as in Chrome and resvg. A text element's objectBoundingBox

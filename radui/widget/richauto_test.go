@@ -727,8 +727,8 @@ func TestRichEditorContextMenu(t *testing.T) {
 	}
 }
 
-// Offsets inside a character never leave a part of it, as in
-// TextArea.Replace.
+// Offsets inside a character never leave a part of it. For characters of
+// one code point TextArea.Replace does the same.
 func TestRichEditorReplaceInsideRune(t *testing.T) {
 	const text = "é你👍b"
 	for a := 0; a <= len(text); a++ {

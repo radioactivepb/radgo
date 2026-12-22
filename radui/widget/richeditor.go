@@ -809,7 +809,8 @@ func (e *RichEditor) edit(a, b int, s string, ins *richRun, post func(t string, 
 // character's, where that has several), or of the text it is put after.
 // OnChange is called. Like SetMarkdown it works in a read-only editor.
 // A Replace that would make the text longer than SetMaxLength allows is
-// refused whole, as TextArea.Replace is.
+// refused whole, as TextArea.Replace is. An offset inside a multi-byte
+// character moves back to its start.
 //
 // Experimental: new in 0.4.
 func (e *RichEditor) Replace(start, end int, s string) {

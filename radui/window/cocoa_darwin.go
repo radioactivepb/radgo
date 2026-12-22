@@ -436,6 +436,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 			b.setLastMouse(ev)
 		}
 		if typ == evMouseMoved { // not a drag: no button is down
+			if b.edge.win != nil && b.buttonsDown(0)&1 == 0 {
+				b.edge = edgePress{} // its mouse-up got lost
+			}
 			b.releaseLost(0)
 		}
 		sent := false

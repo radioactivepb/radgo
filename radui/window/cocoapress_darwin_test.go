@@ -95,6 +95,9 @@ func TestCocoaResizeBorderE2E(t *testing.T) {
 				if sized && drag && r.Width == 440 {
 					resized = true
 				}
+				if sized && drag && len(got) != 0 {
+					t.Errorf("%s: the app saw %v of a press that resized the window", c.name, got)
+				}
 				// Nothing for a press AppKit took; a whole click where
 				// this macOS has no border at that place.
 				if len(got) != 0 && !slices.Equal(got, click) {
@@ -138,7 +141,7 @@ func TestInResizeBorder(t *testing.T) {
 }
 
 // TestCocoaEdgePressE2E: a press on the resize border that resizes
-// nothing reaches the app, late but whole and in order.
+// nothing reaches the app, late but whole.
 func TestCocoaEdgePressE2E(t *testing.T) {
 	needE2E(t)
 	onMain(func() {
@@ -192,9 +195,53 @@ func TestCocoaEdgePressE2E(t *testing.T) {
 		if cw.win.SendRect("frame") != was {
 			want = click
 			cw.win.Send("setFrame:display:", was, true)
+		} else {
+			t.Log("this macOS did not widen the window: edgeUp is only half tested")
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("a double click: the app saw %v, want %v", got, want)
+		}
+		// A press whose mouse-up got lost is forgotten at the next move,
+		// and another button's press reports one that waits. AppKit may
+		// keep the left mouse-up then, so a move ends that test.
+		for _, c := range []struct {
+			name string
+			evs  []uint64
+			want []string
+		}{
+			{"the right button while it waits", []uint64{evLeftDown, evRightDown, evRightUp, evLeftUp, evMouseMoved}, []string{"down 1", "down 2"}},
+			// The mouse-up is posted too late here, to end it for AppKit.
+			{"a lost release", []uint64{evLeftDown, evMouseMoved, 0, evLeftUp}, nil},
+		} {
+			pump(a, 100*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
+			var evs []Event
+			for _, typ := range c.evs {
+				if typ == 0 {
+					evs = append(evs, pump(a, 100*time.Millisecond)...)
+					continue
+				}
+				postMouse(num, typ, 399, 150)
+			}
+			got := buttonLog(append(evs, pump(a, 100*time.Millisecond)...))
+			if !slices.Equal(got[:min(len(got), 2)], c.want) || len(cw.held) != 0 {
+				t.Errorf("%s: the app saw %v, want %v first; %v still held", c.name, got, c.want, cw.held)
+			}
+		}
+		// AppKit leaves the drag of a window of one size alone, though it
+		// has a border: the press goes to the app at the drag.
+		pump(a, 100*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
+		size := cw.win.Send("contentView").SendRect("bounds").Size
+		cw.win.Send("setContentMinSize:", size)
+		cw.win.Send("setContentMaxSize:", size)
+		postMouse(num, evLeftDown, 399, 150)
+		postMouse(num, evLeftDragged, 380, 150)
+		postMouse(num, evLeftDragged, 360, 150)
+		postMouse(num, evLeftUp, 360, 150)
+		if got := buttonLog(pump(a, 200*time.Millisecond)); !slices.Equal(got, click) {
+			t.Errorf("a drag at the edge of a window of one size: the app saw %v", got)
+		}
+		if len(cw.held) != 0 || cw.b.edge.win != nil {
+			t.Errorf("a window of one size: %v still held, waiting %v", cw.held, cw.b.edge.win != nil)
 		}
 		// Without a resize border nothing waits.
 		cw.win.Send("setStyleMask:", cw.win.SendUint("styleMask")&^(1<<3))

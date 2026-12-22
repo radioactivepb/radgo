@@ -33,6 +33,13 @@ Branch `v0.4`.
 ### RadUI
 - CodeEditor: `SetTokens` colours names by their meaning over the styler's colours and under decorations, and `Tokens` returns them (#64, Experimental). Tokens follow edits, and a word typed on keeps its colour. Only lines that look different are laid out again.
 - widget/lspedit (#64, Experimental): names get the colour of what the language server says they are, on top of the syntax highlighter's colours. `Options.NoSemanticTokens` turns it off, `Options.SemanticStyle` gives other looks, and `ThemeStyle` makes one from a syntax theme.
+- unicode/emoji: `Group.NameIn` gives an emoji group's name in about 130 languages, from CLDR's character labels (#94, Experimental). A program that uses it grows by about 20 KB, and by 150 KB if it did not use intl/locale before.
+- image/tiff: reads CCITT fax pages, compressions 2, 3 and 4 (#91).
+- doc/pdf: `Reader.DecodeImage` turns an image in a PDF into an `image.Image`: bit depths 1 to 16, grey, RGB, CMYK, Indexed, CalGray, CalRGB and ICCBased colours, Decode arrays, stencil masks, soft masks and colour keys, from Flate, LZW, CCITT fax and JPEG data (#91, Experimental). ICC profiles are not applied; `Reader.ImageICC` returns them. JPEG 2000 and JBIG2 give an error that matches `errors.ErrUnsupported`.
+- doc/pdf: fixed the PNG predictors for pixels that do not fill whole bytes, such as three samples of 4 bits; `ReadStream` returned wrong data for them (#91).
+
+### RadUI
+- widget/emojipicker: the group names follow the locale of `Options.Annotations`. Names set in `Options.Strings` still win (#94).
 
 ## Unreleased (0.3)
 

@@ -7,7 +7,7 @@ import "git.radon.win/radon/radgo/radlib/internal/rtable"
 // UnicodeVersion is the Unicode (and emoji) version the data was built from.
 const UnicodeVersion = "18.0.0"
 
-// CLDRVersion is the CLDR version of the names and keywords.
+// CLDRVersion is the CLDR version of the names, keywords and group names.
 const CLDRVersion = "48.2"
 
 // propTable: bit 0 Emoji, 1 Emoji_Presentation, 2 Emoji_Modifier, 3 Emoji_Modifier_Base,

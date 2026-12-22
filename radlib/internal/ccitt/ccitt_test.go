@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -260,7 +261,7 @@ func FuzzDecode(f *testing.F) {
 		if cols <= 0 || cols > 4096 {
 			cols = 1 + (cols&0xfff+4096)%4096
 		}
-		p := Params{K: k%3 - 1, Columns: cols, EndOfLine: eol, ByteAlign: align, EndOfBlock: true, DamagedRowsBeforeError: 2}
+		p := Params{K: k%3 - 1, Columns: cols, EndOfLine: eol, ByteAlign: align, EndOfBlock: true, DamagedRowsBeforeError: 2, NoUncompressed: k&8 != 0}
 		const max = 1 << 20
 		out, _ := Decode(data, p, max)
 		if len(out) > max || len(out)%((cols+7)/8) != 0 {
@@ -340,5 +341,95 @@ func TestDamagedShortRow(t *testing.T) {
 	want[2] = rows[1]
 	if err != nil || !bytes.Equal(got, pack(want, false)) {
 		t.Fatalf("err %v, %d rows", err, len(got)/5)
+	}
+}
+
+// One damaged row costs that row only, whatever the damage and however many
+// fill bits come before its EOL.
+func TestDamageStaysInRow(t *testing.T) {
+	rows := randomRows(rand.New(rand.NewSource(13)), 40, 6)
+	want := append([][]bool{}, rows...)
+	want[2] = rows[1]
+	run1D := func(w *bitWriter, row []bool) {
+		cur := changes(row)
+		pos, white := 0, true
+		for i := 0; pos < 40; i++ {
+			w.run(white, cur[i]-pos)
+			pos = cur[i]
+			white = !white
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		damage func(w *bitWriter)
+		// long is whether the damaged row is full: it is not replaced, so
+		// only the rows around it are compared.
+		long bool
+	}{
+		{"short", func(w *bitWriter) { w.run(true, 5) }, false},
+		{"bad code", func(w *bitWriter) { w.bits("0000000011010") }, false},
+		{"uncompressed code", func(w *bitWriter) { w.bits("000000001111101") }, false},
+		{"too long", func(w *bitWriter) { w.run(true, 63); w.run(false, 3); w.run(true, 9) }, true},
+		{"too long, 2 bits left", func(w *bitWriter) { w.run(true, 63); w.run(false, 2) }, true},
+		{"too long, 1 bit left", func(w *bitWriter) { w.run(true, 63); w.bits("1") }, true},
+		{"too long, white left", func(w *bitWriter) { w.run(true, 63); w.run(true, 1); w.run(false, 1) }, true},
+		{"short, black", func(w *bitWriter) { w.run(true, 5); w.run(false, 4) }, false},
+	} {
+		for fill := range 24 {
+			for _, k := range []int{0, 2} {
+				w := &bitWriter{}
+				for y, row := range rows {
+					w.bits(strings.Repeat("0", fill) + "000000000001")
+					if k > 0 {
+						w.bits("1") // a 1D row
+					}
+					if y == 2 {
+						c.damage(w)
+						continue
+					}
+					run1D(w, row)
+				}
+				p := Params{K: k, Columns: 40, Rows: 6, EndOfLine: true, DamagedRowsBeforeError: 6, NoUncompressed: true}
+				got, err := Decode(w.buf, p, 1<<20)
+				if err == nil && c.long && len(got) == 30 {
+					copy(got[10:15], got[5:10])
+				}
+				if err != nil || !bytes.Equal(got, pack(want, false)) {
+					t.Errorf("%s, K %d, %d fill bits: err %v, %d rows", c.name, k, fill, err, len(got)/5)
+				}
+				if strings.HasPrefix(c.name, "uncompressed") {
+					p.NoUncompressed = false
+					if _, err := Decode(w.buf, p, 1<<20); !errors.Is(err, ErrUncompressed) {
+						t.Errorf("uncompressed mode allowed: %v", err)
+					}
+				}
+			}
+		}
+	}
+	// Rows with no EOL before them are still read where they start: all but
+	// the first, with and without an RTC at the end, or only one.
+	for _, c := range []struct {
+		name string
+		eol  func(y int) bool
+		rtc  bool
+	}{
+		{"one EOL", func(y int) bool { return y == 0 }, false},
+		{"one EOL and RTC", func(y int) bool { return y == 0 }, true},
+		{"one missing EOL", func(y int) bool { return y != 3 }, false},
+	} {
+		w := &bitWriter{}
+		for y, row := range rows {
+			if c.eol(y) {
+				w.bits("000000000001")
+			}
+			run1D(w, row)
+		}
+		if c.rtc {
+			w.bits(strings.Repeat("000000000001", 6))
+		}
+		got, err := Decode(w.buf, Params{Columns: 40, Rows: 6, EndOfLine: true, DamagedRowsBeforeError: 6}, 1<<20)
+		if err != nil || !bytes.Equal(got, pack(rows, false)) {
+			t.Errorf("%s: err %v, %d rows", c.name, err, len(got)/5)
+		}
 	}
 }

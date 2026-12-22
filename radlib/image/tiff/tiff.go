@@ -46,11 +46,14 @@ var (
 type Compression uint16
 
 const (
-	CompressionNone     Compression = 1     // no compression
-	CompressionLZW      Compression = 5     // LZW, TIFF 6.0 section 13
-	CompressionJPEG     Compression = 7     // JPEG, TIFF Technical Note 2 (decode only)
-	CompressionDeflate  Compression = 8     // zlib (Adobe Deflate); 32946 reads as this
-	CompressionPackBits Compression = 32773 // PackBits run-length (decode only)
+	CompressionNone        Compression = 1     // no compression
+	CompressionCCITTRLE    Compression = 2     // CCITT 1D run lengths without EOL codes, TIFF 6.0 section 10 (decode only)
+	CompressionCCITTGroup3 Compression = 3     // CCITT Group 3 fax (T.4), 1D or 2D as T4Options says (decode only)
+	CompressionCCITTGroup4 Compression = 4     // CCITT Group 4 fax (T.6) (decode only)
+	CompressionLZW         Compression = 5     // LZW, TIFF 6.0 section 13
+	CompressionJPEG        Compression = 7     // JPEG, TIFF Technical Note 2 (decode only)
+	CompressionDeflate     Compression = 8     // zlib (Adobe Deflate); 32946 reads as this
+	CompressionPackBits    Compression = 32773 // PackBits run-length (decode only)
 )
 
 // Photometric is the TIFF PhotometricInterpretation tag (262).
@@ -105,6 +108,7 @@ type Page struct {
 
 	sampleFormat int
 	fillOrder2   bool
+	t4Options    int   // of a Group 3 page
 	offsets      entry // StripOffsets or TileOffsets
 	counts       entry // StripByteCounts or TileByteCounts
 	// Where the ICC profile, XMP packet and JPEGTables are; read only

@@ -280,6 +280,7 @@ func TestDeleteLimit(t *testing.T) {
 		}
 		pl := &planner{run: &run{s: &Syncer{opt: Options{MaxDeletes: c.opt}}}, deletes: [2]int{0, c.deletes}}
 		pl.sides = [2]*scanned{{files: 1}, {files: 1}}
+		pl.same = [2]int{1, 1}
 		d := pl.stop(files)
 		if over := c.limit > 0 && c.deletes > c.limit; over != (d != nil) || over && (d.Limit != c.limit || d.Side != B) {
 			t.Errorf("%+v: %v", c, d)

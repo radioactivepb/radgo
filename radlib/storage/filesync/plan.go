@@ -181,6 +181,10 @@ type planner struct {
 	base    *baseNode          // the same as a tree
 	taken   map[string]bool    // conflict names given out
 	deletes [2]int
+	same    [2]int   // files that are as they were at the last sync
+	dropped []string // paths whose records go
+	renames []*step
+	found   map[heldAt]bool // see Plan
 }
 
 func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
@@ -217,7 +221,7 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 		p.Stop = pl.stop(files)
 	}
 	pl.order()
-	p.steps = pl.steps
+	p.steps, p.dropped, p.found = pl.steps, pl.dropped, pl.found
 	for _, st := range pl.steps {
 		if !st.hidden {
 			p.Actions = append(p.Actions, st.Action)
@@ -245,6 +249,12 @@ func (pl *planner) order() {
 		a, b := pl.steps[i], pl.steps[j]
 		if a.phase != b.phase {
 			return a.phase < b.phase
+		}
+		if a.phase == phaseRename {
+			// By depth: below a folder with a new spelling, paths have it.
+			if x, y := strings.Count(a.Path, "/"), strings.Count(b.Path, "/"); x != y {
+				return x < y
+			}
 		}
 		if a.Path != b.Path && (a.phase == phaseEarly || a.phase == phaseRmdir) {
 			return pathLess(b.Path, a.Path)
@@ -293,6 +303,18 @@ func (pl *planner) forget(p string, b *baseNode, self bool, dep *step) {
 	if len(files) > 0 {
 		pl.remember(files, dep)
 	}
+}
+
+// drop forgets the records at p and below, before anything else is done.
+func (pl *planner) drop(p string, b *baseNode) {
+	b.each(p, func(q string, _ *record) {
+		pl.dropped = append(pl.dropped, q)
+		for _, st := range pl.renames {
+			if st.files[q] != nil {
+				st.files[q] = nil
+			}
+		}
+	})
 }
 
 // child is one path of the merge: the entry on each side and the record,
@@ -442,6 +464,17 @@ func (pl *planner) pair(p string, x [2]*item, base *baseNode, dep *step) ([]chil
 			}
 			if c.base.kind() != kindNone {
 				c.base.each("", func(rel string, r *record) {
+					if r.kind == kindFile {
+						// The stamps may be those of other files, so they
+						// must not count without a look at the content.
+						n := *r
+						for i := range n.side {
+							if n.side[i].seen == 0 {
+								n.side[i].seen = 1
+							}
+						}
+						r = &n
+					}
 					rel = strings.TrimPrefix(rel, "/")
 					if rel == "" {
 						st.files[st.Path], st.files[st.NewPath] = nil, r
@@ -451,6 +484,7 @@ func (pl *planner) pair(p string, x [2]*item, base *baseNode, dep *step) ([]chil
 				})
 			}
 			c.dep = pl.add(st, dep)
+			pl.renames = append(pl.renames, st)
 			break
 		}
 		list = append(list, c)
@@ -479,7 +513,7 @@ func (pl *planner) merge(p string, x [2]*item, base *baseNode, dep *step) (keep 
 		if it != nil && it.blocked {
 			for _, it := range x {
 				if it != nil && it.rule {
-					pl.forget(p, base, true, nil)
+					pl.drop(p, base)
 					break
 				}
 			}
@@ -662,7 +696,7 @@ func (pl *planner) twoFiles(p string, x [2]*item, base *baseNode, dep *step) (ke
 // oneFile handles a file on side i with nothing on the other side.
 func (pl *planner) oneFile(p string, i Side, it *item, base *baseNode, dep *step) (keep [2]bool, err error) {
 	keep[i] = true
-	if base.kind() == kindFile {
+	if base.kind() == kindFile && !base.rec.side[i.other()].unsure {
 		same, err := pl.unchanged(i, it, base.rec)
 		if err != nil {
 			return keep, err
@@ -810,13 +844,15 @@ func (pl *planner) unchanged(side Side, it *item, rec *record) (bool, error) {
 	if st.looksLike(it.node) && st.seen == 0 && !pl.s.opt.Checksum && !it.mayBeOther() {
 		h := rec.hash
 		it.hash = &h
+		pl.same[side]++
 		return true, nil
 	}
 	h, err := pl.hash(side, it)
-	if err != nil {
+	if err != nil || h != rec.hash {
 		return false, err
 	}
-	return h == rec.hash, nil
+	pl.same[side]++
+	return true, nil
 }
 
 // stampOf returns the stamp of a file whose hash is known from this run.
@@ -836,12 +872,18 @@ func (pl *planner) refresh(p string, x [2]*item, rec *record, dep *step) {
 		n.side[i] = pl.stampOf(it)
 		if old.looksLike(it.node) && it.seen >= old.seen {
 			// The file already looked like this at old.seen, so its last
-			// clock tick is over once settleAfter has gone by.
+			// clock tick is over once settleAfter has gone by. It takes
+			// longer until the system has surely written it to disk.
 			n.side[i].seen = old.seen
-			if it.seen-old.seen >= int64(settleAfter) {
+			wait := settleAfter
+			if old.unsure {
+				wait = oldEnough
+			}
+			if it.seen-old.seen >= int64(wait) {
 				n.side[i].seen = 0
 			}
 		}
+		n.side[i].unsure = old.unsure && n.side[i].seen != 0
 	}
 	if n != *rec {
 		pl.remember(map[string]*record{p: &n}, dep)
@@ -898,9 +940,10 @@ func (pl *planner) stop(files map[string]*record) *DeleteError {
 	}
 	for i, n := range pl.deletes {
 		side := Side(i)
-		// A folder that is not mounted may hold a file or two of its own, so
-		// it counts as empty too when none of the known files is there.
-		if n > 0 && (pl.sides[side.other()].files == 0 || n == known && known >= 3) {
+		// A folder that is not mounted may hold a few files of its own, even
+		// of the same names. So it counts as empty too when no known file is
+		// as it was. With one or two files to delete that can be the user.
+		if n > 0 && (pl.sides[side.other()].files == 0 || n >= 3 && pl.same[side.other()] == 0) {
 			return &DeleteError{Side: side, Emptied: true, Deletes: n, Known: known}
 		}
 	}

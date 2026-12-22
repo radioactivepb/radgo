@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,6 +62,9 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 		return res, ErrStalePlan
 	}
 	if p.Stop != nil && !p.AllowDeletes {
+		res.Skipped, res.Failed = p.Skipped, p.Failed
+		// Only the state changes, and it does not matter if that fails.
+		s.st.write(&batch{files: dropped(p)})
 		return res, p.Stop
 	}
 	r, err := s.start(ctx)
@@ -97,6 +101,15 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	return res, err
 }
 
+// dropped returns the state change that forgets p.dropped.
+func dropped(p *Plan) map[string]*record {
+	files := make(map[string]*record, len(p.dropped))
+	for _, q := range p.dropped {
+		files[q] = nil
+	}
+	return files
+}
+
 func (x *executor) all(p *Plan) error {
 	for i, list := range p.temps {
 		for _, t := range list {
@@ -117,16 +130,18 @@ func (x *executor) all(p *Plan) error {
 	// The journal of what will be moved aside goes to disk before anything
 	// is. Entries of earlier runs stay while
 	// their files do.
+	x.batch.files = dropped(p)
 	for _, a := range p.journal {
+		if p.found[heldAt{a.side, path.Base(a.held)}] {
+			continue // perhaps in a folder that was renamed
+		}
 		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
 			x.batch.delHeld = append(x.batch.delHeld, a)
 		}
 	}
-	if !p.Recovery {
-		// First, because it makes room.
-		if err := x.cleanOld(); err != nil {
-			return err
-		}
+	// First, because it makes room.
+	if err := x.cleanOld(); err != nil {
+		return err
 	}
 	defer x.closeOld()
 	if x.s.opt.KeepOld >= 0 {
@@ -173,7 +188,7 @@ func (x *executor) all(p *Plan) error {
 				fatal = fmt.Errorf("filesync: %w", cerr)
 				break
 			}
-			if errors.Is(err, errFull) {
+			if errors.Is(err, errFull) && st.Op != Restore {
 				fatal = fmt.Errorf("filesync: %w", err)
 				break
 			}
@@ -201,8 +216,9 @@ func (x *executor) all(p *Plan) error {
 	}
 	// Forget the journal entries whose files are not there.
 	for st, a := range x.held {
+		// If its folder is gone too, somebody may have renamed that.
 		_, err := x.trees[a.side].lstat(a.held)
-		if errors.Is(err, fs.ErrNotExist) {
+		if _, derr := x.trees[a.side].lstat(dirOf(a.held)); derr == nil && errors.Is(err, fs.ErrNotExist) {
 			x.batch.delHeld = append(x.batch.delHeld, *a)
 		}
 		delete(x.held, st)
@@ -276,13 +292,13 @@ func (x *executor) settle(side Side, st *stamp) {
 		last = min(last, st.ctime)
 	}
 	if last < st.seen+c.ahead-int64(oldEnough) {
-		st.seen = 0
+		st.seen, st.unsure = 0, false
 	}
 	// Without a change time, a copy of a file from a side whose clock is
 	// ahead would have to be read again and again until that time comes.
 	// That a change is made just then is not worth it.
 	if st.ctime == 0 && st.mtime > x.s.now().UnixNano()+c.ahead+int64(oldEnough) {
-		st.seen = 0
+		st.seen, st.unsure = 0, false
 	}
 }
 
@@ -357,6 +373,12 @@ func (x *executor) do(st *step) error {
 
 // record prepares a change of the state alone.
 func (x *executor) record(st *step) error {
+	for p, r := range st.files {
+		if r != nil && r.kind == kindDir {
+			x.dirty(A, dirOf(p))
+			x.dirty(B, dirOf(p))
+		}
+	}
 	for i, it := range st.equal {
 		if it == nil {
 			continue
@@ -372,11 +394,8 @@ func (x *executor) record(st *step) error {
 			if err != nil {
 				return errLater
 			}
-			err = f.sync()
+			r.side[i].unsure = f.sync() != nil
 			f.Close()
-			if err != nil {
-				return errLater
-			}
 		}
 	}
 	return nil
@@ -385,6 +404,7 @@ func (x *executor) record(st *step) error {
 func (x *executor) mkdir(st *step) error {
 	t := x.trees[st.Side]
 	x.dirty(st.Side, dirOf(st.Path))
+	x.dirty(st.Side.other(), dirOf(st.Path))
 	err := t.mkdir(st.Path, st.src.perm.Perm()|0o700)
 	if errors.Is(err, fs.ErrExist) {
 		// Is it the one we want, or one that this side takes for the same,
@@ -652,11 +672,7 @@ func (x *executor) published(p string, to Side, f *fetched) {
 	rec.side[to] = newStamp(n, x.s.now())
 	x.dirty(to, dirOf(p))
 	x.dirty(to.other(), dirOf(p))
-	if x.settle(to.other(), &rec.side[to.other()]); f.unsure && rec.side[to.other()].seen != 0 {
-		// Were the source lost in a power cut now, it would look deleted.
-		// The next run finds the two equal and tries again.
-		return
-	}
+	rec.side[to.other()].unsure = f.unsure
 	x.remember(p, rec)
 }
 
@@ -732,7 +748,8 @@ func (x *executor) replace(st *step) error {
 	}
 	x.published(p, st.Side, f)
 	// The new version is in place. What was there before?
-	if err := x.verify(st.Side, held, st.base); err != nil {
+	n, err := x.verify(st.Side, held, st.base)
+	if err != nil {
 		if !errors.Is(err, ErrChanged) {
 			x.fail(st.Side, p, err) // the next run looks at it again
 			return nil
@@ -746,7 +763,7 @@ func (x *executor) replace(st *step) error {
 		x.fail(st.Side, name, ErrChanged) // it is still to be copied to the other side
 		return nil
 	}
-	if err := x.keepOld(st.Side, held, p, st.base); err != nil {
+	if err := x.keepOld(st.Side, held, p, st.base, n); err != nil {
 		x.fail(st.Side, p, err)
 	}
 	return nil
@@ -764,7 +781,8 @@ func (x *executor) delete(st *step) error {
 	if err := t.move(p, held); err != nil {
 		return err
 	}
-	if err := x.verify(st.Side, held, st.base); err != nil {
+	n, err := x.verify(st.Side, held, st.base)
+	if err != nil {
 		if berr := x.putBack(st.Side, held, p); berr != nil {
 			return fmt.Errorf("%w (and %w)", err, berr)
 		}
@@ -772,27 +790,27 @@ func (x *executor) delete(st *step) error {
 	}
 	// If this fails, the record stays, so that the file is put back and
 	// then deleted, not taken for a new one.
-	return x.keepOld(st.Side, held, p, st.base)
+	return x.keepOld(st.Side, held, p, st.base, n)
 }
 
 // verify returns ErrChanged unless a file that was moved aside has the
-// content of the last sync.
-func (x *executor) verify(side Side, held string, want digest) error {
+// content of the last sync. It returns the file as it was when read.
+func (x *executor) verify(side Side, held string, want digest) (node, error) {
 	n, err := x.trees[side].lstat(held)
 	if err != nil {
-		return err
+		return n, err
 	}
 	if n.kind != kindFile {
-		return ErrChanged
+		return n, ErrChanged
 	}
 	h, err := x.readHash(side, held, n)
 	if err != nil {
-		return err
+		return n, err
 	}
 	if h != want {
-		return ErrChanged
+		return n, ErrChanged
 	}
-	return nil
+	return n, nil
 }
 
 // putBack undoes a move aside. If the name was taken in the meantime, the
@@ -809,14 +827,18 @@ func (x *executor) putBack(side Side, held, p string) error {
 const oldLayout = "2006-01-02 15.04.05"
 
 // keepOld disposes of a file moved aside whose content is known: the file p
-// as it was at the last sync, with the content hash.
-func (x *executor) keepOld(side Side, held, p string, hash digest) error {
+// as it was at the last sync, with the content hash. n is the file as it was
+// when it was read, so that a later change shows.
+func (x *executor) keepOld(side Side, held, p string, hash digest, n node) error {
 	t := x.trees[side]
 	if x.s.opt.KeepOld < 0 {
 		// Make the new state of the folder durable before the old version
 		// is gone for good.
 		if err := t.syncDir(dirOf(held)); err != nil {
 			return err
+		}
+		if now, err := t.lstat(held); err != nil || !now.sameStamp(n) {
+			return ErrChanged
 		}
 		return t.remove(held)
 	}
@@ -827,11 +849,7 @@ func (x *executor) keepOld(side Side, held, p string, hash digest) error {
 	if err := x.ensureDirs(side, dirOf(to)); err != nil {
 		return err
 	}
-	n, err := t.lstat(held)
-	if err != nil {
-		return err
-	}
-	err = t.move(held, to)
+	err := t.move(held, to)
 	if errors.Is(err, errCrossDevice) {
 		var f *fetched
 		if f, err = x.fetch(side, held, &item{node: n}, side, dirOf(to), n.perm, true); err != nil {

@@ -44,15 +44,19 @@ func isNotEmpty(err error) bool { return errors.Is(err, errorDirNotEmpty) }
 // retry calls fn again for up to a second while a virus scanner or the
 // search indexer holds the file, as long as d.wait lasts.
 func retry(d *folder, fn func() error) error {
-	deadline := time.Now().Add(min(time.Second, *d.wait))
+	start := time.Now()
+	deadline := start.Add(min(time.Second, *d.wait))
 	delay := 5 * time.Millisecond
 	for {
 		err := fn()
-		if !errors.Is(err, errorAccessDenied) && !errors.Is(err, errorSharingViolation) || time.Now().After(deadline) {
+		if !errors.Is(err, errorAccessDenied) && !errors.Is(err, errorSharingViolation) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			*d.wait -= time.Since(start) // it was in vain
 			return err
 		}
 		time.Sleep(delay)
-		*d.wait -= delay
 		if delay < 100*time.Millisecond {
 			delay *= 2
 		}
@@ -114,7 +118,7 @@ func removeDir(d *folder, name string) error {
 		return err
 	}
 	err = syscall.RemoveDirectory(p)
-	if errors.Is(err, errorAccessDenied) {
+	if errors.Is(err, errorAccessDenied) || errors.Is(err, errorSharingViolation) {
 		clearReadOnly(p)
 		err = retry(d, func() error { return syscall.RemoveDirectory(p) })
 	}

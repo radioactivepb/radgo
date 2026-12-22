@@ -159,7 +159,7 @@ func (s *state) load() (files map[string]*record, journal []aside, err error) {
 				d.hash(&r.hash)
 				for i := range r.side {
 					st := &r.side[i]
-					st.size, st.mtime, st.ctime, st.id, st.seen = d.int(), d.int(), d.int(), d.uint(), d.int()
+					st.size, st.mtime, st.ctime, st.id, st.seen, st.unsure = d.int(), d.int(), d.int(), d.uint(), d.int(), d.uint() != 0
 				}
 			}
 			files[p] = r
@@ -261,6 +261,11 @@ func (s *state) write(b *batch) error {
 					e.int(st.ctime)
 					e.uint(st.id)
 					e.int(st.seen)
+					if st.unsure {
+						e.uint(1)
+					} else {
+						e.uint(0)
+					}
 				}
 			}
 			if err := files.Put(pathKey("", p), e.b); err != nil {

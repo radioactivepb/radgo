@@ -32,9 +32,11 @@ func (pl *planner) recovery(journal []aside) error {
 		a := &journal[i]
 		entries[key{a.side, path.Base(a.held)}] = a
 	}
+	pl.found = make(map[heldAt]bool)
 	for i, sc := range pl.sides {
 		for _, held := range sc.held {
 			side := Side(i)
+			pl.found[heldAt{side, path.Base(held)}] = true
 			a := entries[key{side, path.Base(held)}]
 			// Its folder may have been renamed since.
 			to := join(dirOf(held), "recovered")
@@ -51,6 +53,11 @@ func (pl *planner) recovery(journal []aside) error {
 			n, err := pl.trees[side].lstat(held)
 			if err != nil {
 				pl.fail(side, held, err)
+				if a != nil {
+					sc.block(to)
+				} else if d := dirOf(held); d != "" {
+					sc.block(d)
+				}
 				continue
 			}
 			st := &step{phase: phaseRename, src: &item{node: n, path: held}}
@@ -179,7 +186,7 @@ func (x *executor) restore(st *step) error {
 			known = err == nil && c == h
 		}
 		if known {
-			return x.keepOld(st.Side, held, st.Path, h)
+			return x.keepOld(st.Side, held, st.Path, h, st.src.node)
 		}
 	}
 	name, err := x.toConflictName(st.Side, held, st.Path)

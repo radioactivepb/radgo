@@ -29,6 +29,7 @@ Branch `v0.4`.
 - media/flac (#7, new, Experimental): decode FLAC from .flac and Ogg files, and from tracks of media/matroska and media/mp4, with exact seeking. Damaged parts become silence and are reported.
 - math/geom (#89, Experimental): `Polygon.Triangulate` splits a valid polygon with holes into triangles that cover it exactly, as indices into its own vertices. No points are added, and the result is the same on every platform.
 - unicode/emoji: `Group.NameIn` gives an emoji group's name in about 130 languages, from CLDR's character labels (#94, Experimental). A program that uses it grows by about 20 KB, and by 150 KB if it did not use intl/locale before.
+- image/tiff: reads CCITT fax pages, compressions 2, 3 and 4 (#91).
 
 ### RadUI
 - widget/emojipicker: the group names follow the locale of `Options.Annotations`. Names set in `Options.Strings` still win (#94).

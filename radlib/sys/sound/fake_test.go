@@ -25,6 +25,7 @@ type fakeDevice struct {
 	starts  int
 	flushes int
 	dead    error // every call fails with it
+	noStart error // run(true) fails with it
 	closed  bool
 	drained chan struct{} // closed when the queue is empty
 	calls   []string
@@ -75,6 +76,9 @@ func (d *fakeDevice) run(on bool) error {
 	d.running = on
 	if on {
 		d.starts++
+		if d.noStart != nil {
+			return d.noStart
+		}
 	}
 	return d.dead
 }
@@ -631,6 +635,75 @@ func TestStreamDrainAtDeadline(t *testing.T) {
 	write(t, s, ramp(0, 60))
 	if d.starts != 2 {
 		t.Errorf("%d starts", d.starts)
+	}
+}
+
+// A Write that waits for room goes on when Resume finds the device gone.
+func TestStreamLossAtResume(t *testing.T) {
+	s, f := openFake(t, nil)
+	write(t, s, ramp(0, 100))
+	d := f.last()
+	s.Pause()
+	res := make(chan error, 1)
+	go func() {
+		_, err := s.Write(ramp(100, 60))
+		res <- err
+	}()
+	time.Sleep(10 * time.Millisecond)
+	d.mu.Lock()
+	d.noStart = errors.New("unplugged")
+	d.mu.Unlock()
+	s.Resume()
+	select {
+	case err := <-res:
+		if err != nil || f.last() == d {
+			t.Errorf("Write: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Write hangs")
+	}
+}
+
+// After a gap what the device still holds counts for the start.
+func TestStreamGapRest(t *testing.T) {
+	s, f := openFake(t, nil)
+	write(t, s, ramp(0, 60))
+	d := f.last()
+	d.ev.underrun() // with 60 frames left, as PipeWire does with fewer
+	start := time.Now()
+	write(t, s, ramp(0, 40))
+	write(t, s, nil)
+	if _, _, on := d.snapshot(); !on || time.Since(start) > fullAfter/2 {
+		t.Errorf("running %v after %v", on, time.Since(start))
+	}
+}
+
+// Sounds that each begin with a Flush prove a device too, and the error
+// at the end stays as it is.
+func TestStreamTriesStartOver(t *testing.T) {
+	defer func(w []time.Duration) { reopenWaits = w }(reopenWaits)
+	reopenWaits = []time.Duration{0, 0}
+	s, f := openFake(t, nil)
+	for i := range 6 {
+		s.Flush()
+		if _, err := s.Write(ramp(0, 60)); err != nil {
+			t.Fatal(i, err)
+		}
+		f.last().play(30)
+		s.mu.Lock()
+		s.opened = s.opened.Add(-2 * provenAfter)
+		s.mu.Unlock()
+		s.Flush()
+		f.last().kill(errors.New("unplugged"))
+	}
+	f.mu.Lock()
+	f.fail = ErrNoDevice
+	f.mu.Unlock()
+	_, first := s.Write(ramp(0, 1))
+	for range 3 {
+		if _, err := s.Write(ramp(0, 1)); !errors.Is(err, ErrDeviceLost) || err.Error() != first.Error() {
+			t.Errorf("%v, first %v", err, first)
+		}
 	}
 }
 

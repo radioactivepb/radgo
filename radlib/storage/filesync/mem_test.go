@@ -414,6 +414,19 @@ func (d *memDisk) removeAll(p string) error {
 	return nil
 }
 
+// holds reports whether m is n or below it.
+func (n *memNode) holds(m *memNode) bool {
+	if n == m {
+		return true
+	}
+	for _, k := range n.kids {
+		if k.holds(m) {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *memDisk) rename(p, q string) error {
 	defer d.settle()
 	if strings.HasPrefix(q+"/", p+"/") {
@@ -429,6 +442,9 @@ func (d *memDisk) rename(p, q string) error {
 	}
 	if m != nil && m != n {
 		return fs.ErrExist
+	}
+	if n.holds(e) {
+		return syscall.EINVAL
 	}
 	delete(dir.kids, name)
 	if m == n {

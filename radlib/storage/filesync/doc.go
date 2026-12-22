@@ -1,0 +1,110 @@
+// Package filesync keeps two folders in step, in both directions: what is
+// new, changed, renamed or deleted in one is brought to the other. It
+// remembers what the folders had in common after the last sync, so it can
+// tell a file that was deleted on one side from one that is new on the
+// other, and a change on one side from a change on both.
+//
+// It is made for people's documents and photos, so losing nothing comes
+// before everything else:
+//
+//   - A file is replaced or deleted only after it was moved aside, read
+//     again, and found to be what both sides had at the last sync.
+//   - Replaced and deleted versions are kept for 30 days (Options.KeepOld)
+//     in a folder ".filesync-old" on their side.
+//   - A file changed on both sides is kept in both versions. Folder A's
+//     keeps the name, B's becomes "name (conflict 2026-12-22).txt", and both
+//     go to both sides. A change beats a deletion.
+//   - A file counts as deleted only when that is certain. What cannot be
+//     read is left alone on both sides and reported.
+//   - A sync that would delete many files, or whose one folder has become
+//     empty, stops before it changes anything (DeleteError).
+//   - Clocks never decide which version wins. They may be wrong.
+//   - A sync that was interrupted, by a crash or a power cut too, is made
+//     good by the next one.
+//
+// # Quick start
+//
+//	a, err := filesync.Dir("/home/ann/Documents", nil)
+//	if err != nil {
+//		return err
+//	}
+//	b, err := filesync.Dir("/media/usb/Documents", &filesync.DirOptions{ID: "ann's stick"})
+//	if err != nil {
+//		return err
+//	}
+//	// One state file per pair, outside both folders.
+//	s, err := filesync.New(a, b, "/home/ann/.local/state/myapp/usb.sync", nil)
+//	if err != nil {
+//		return err
+//	}
+//	defer s.Close()
+//	res, err := s.Sync(ctx)
+//	if err != nil && !errors.Is(err, filesync.ErrIncomplete) {
+//		return err
+//	}
+//	for _, p := range res.Failed {
+//		log.Print(p) // tried again by the next Sync
+//	}
+//
+// Sync is Plan followed by Apply. An app that wants to show what is about to
+// happen calls the two itself: a Plan writes nothing, and Apply does no more
+// than the plan says. When something has changed in between, that path is
+// left for the next sync.
+//
+// Sync runs once. To sync all the time, call it from a timer and after
+// events of sys/fswatch.
+//
+// # Deletions
+//
+// By default a sync may delete a tenth of the files the folders shared, but
+// at least 10 and at most 100; Options.MaxDeletes changes that. Files that
+// were only moved do not count. When the limit is passed, or when a folder
+// that held files is empty, as when a drive is not mounted, Sync and Apply
+// return a *DeleteError. Ask the user, then:
+//
+//	p, err := s.Plan(ctx)
+//	... // show p.Actions
+//	p.AllowDeletes = true
+//	res, err := s.Apply(ctx, p)
+//
+// The old versions in ".filesync-old" are removed after Options.KeepOld by a
+// later sync, and only those: it knows from the state file which files it
+// put there, and leaves any other file, and any that was changed.
+//
+// # What is synced
+//
+// Files with their content, modification time and, for new files, their
+// permissions, and folders, empty ones too. Not synced: owners, access
+// lists, extended attributes, and changes of permissions alone. Symbolic
+// links, devices, named pipes and Windows junctions are left alone on both
+// sides and reported in Result.Skipped, as are names that the other side
+// cannot hold, such as "a:b" on Windows. Two names that differ only in case,
+// or in how an accent is written, cannot both exist on some systems; the
+// second one is then reported too. Hard links become separate files.
+//
+// Names that start with ".filesync-" belong to this package.
+//
+// # Limits
+//
+// A file is read when its size, its times or, where they are reliable, its
+// file number (inode) differ from the last sync. So a change that keeps all
+// of them is missed, unless Options.Checksum is set. That takes intent on
+// Linux and macOS. Windows gives this package only size and modification
+// time, and there it can happen when a file is replaced with another of the
+// same size and time, as programs that unpack archives may do.
+//
+// A program that keeps writing to a file keeps it from being synced, until a
+// sync finds it at rest. On Windows and on file systems that cannot exchange
+// two files, a file that is replaced is missing for a moment. On the few
+// file systems that can neither rename without replacing nor make hard links
+// (FAT on some systems), a file that somebody else makes in the very moment
+// between the last check and the rename is lost.
+//
+// The checks are against accidents, not attacks: do not sync a folder in
+// which somebody you do not trust can make changes while the sync runs.
+//
+// # Status
+//
+// Experimental: new in 0.4 and not yet used by an app. The API may change
+// when folders on servers (SFTP, WebDAV) are added.
+package filesync

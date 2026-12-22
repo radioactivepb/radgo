@@ -2,6 +2,7 @@ package filtergraph
 
 import (
 	"errors"
+	"math"
 	"math/rand"
 	"testing"
 
@@ -267,5 +268,19 @@ func TestReviewFixesLightPointerAndEmptyName(t *testing.T) {
 	out, _ := run(t, g, flat, nil)
 	if c := px(out, 1, 1); !near(c, gfx.RGB(0, 255, 0), 1) {
 		t.Errorf("empty name: %v", c)
+	}
+}
+
+func TestLatticeIndex(t *testing.T) {
+	slow := func(t float64) (int, float64) {
+		ti := math.Trunc(t)
+		return int(int64(math.Mod(ti, 65536))) & turbBM, t - ti
+	}
+	for _, v := range []float64{0, 0.5, -0.5, 1, -1, 255.9, -255.9, 256, -257.25, 65535.5, -65537, 1<<31 - 1, -(1 << 31), 1 << 31, 3e9, -3e9, 1e15, -1e15} {
+		i, f := latticeIndex(v)
+		wi, wf := slow(v)
+		if i != wi || f != wf {
+			t.Errorf("latticeIndex(%v) = %d, %v; want %d, %v", v, i, f, wi, wf)
+		}
 	}
 }

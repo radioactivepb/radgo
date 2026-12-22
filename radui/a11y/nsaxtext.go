@@ -46,6 +46,26 @@ func selectRequest(n *Node, asked *string, r axRange) (Request, bool) {
 	return Request{Node: n.ID, Kind: SetSelection, Start: lo, End: hi}, ok
 }
 
+// askedText is what n holds once it took text s: a field of one line
+// makes a space of each line break, as package widget's does.
+func askedText(n *Node, s string) string {
+	if n.States&Multiline != 0 {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if k := lineBreak(s, i); k > 0 {
+			b.WriteByte(' ')
+			i += k
+			continue
+		}
+		_, k := utf8.DecodeRuneInString(s[i:])
+		b.WriteString(s[i : i+k])
+		i += k
+	}
+	return b.String()
+}
+
 // utf16Len is the length in UTF-16 code units of s[:b].
 func utf16Len(s string, b int) int {
 	b = min(max(b, 0), len(s))
@@ -115,11 +135,12 @@ func axString(t *Text, r axRange) (string, bool) {
 
 // lineZones says where the lines t.Lines describes are in t.Value,
 // which may be only those on screen (see lineSpan): they start at byte
-// first, after head "\n" lines, and end at byte last, break included.
-// Without Lines all are zero: the whole text is "\n" lines after last.
-func lineZones(t *Text) (head, first, last int) {
+// first, after head "\n" lines, and end at byte last, break included;
+// more says that "\n" lines follow, if only the empty one after a break
+// that ends the text. Without Lines the whole text follows.
+func lineZones(t *Text) (head, first, last int, more bool) {
 	if len(t.Lines) == 0 {
-		return 0, 0, 0
+		return 0, 0, 0, true
 	}
 	s := t.Value
 	first = min(t.Lines[0].Start, len(s))
@@ -127,8 +148,9 @@ func lineZones(t *Text) (head, first, last int) {
 	if first > 0 && s[first-1] != '\n' {
 		head++ // the lines start inside a wrapped one
 	}
-	last = min(t.Lines[len(t.Lines)-1].End, len(s))
-	return head, first, last + lineBreak(s, last)
+	end := min(t.Lines[len(t.Lines)-1].End, len(s))
+	last = end + lineBreak(s, end)
+	return head, first, last, last > end || last < len(s)
 }
 
 // lineIndex is the line holding byte offset b, counting from 0. An
@@ -137,11 +159,11 @@ func lineZones(t *Text) (head, first, last int) {
 func lineIndex(t *Text, b int) int {
 	s := t.Value
 	b = min(max(b, 0), len(s))
-	head, first, last := lineZones(t)
+	head, first, last, more := lineZones(t)
 	switch {
 	case b < first:
 		return strings.Count(s[:b], "\n")
-	case len(t.Lines) > 0 && (b < last || last == len(s)):
+	case b < last || !more:
 		return head + lineOf(t.Lines, b)
 	}
 	return head + len(t.Lines) + strings.Count(s[last:b], "\n")
@@ -151,7 +173,7 @@ func lineIndex(t *Text, b int) int {
 // NSTextView answers AXRangeForLine. It reports false for no such line.
 func axLineRange(t *Text, i int) (axRange, bool) {
 	s := t.Value
-	head, first, last := lineZones(t)
+	head, first, last, more := lineZones(t)
 	if i < 0 {
 		return axRange{}, false
 	}
@@ -166,7 +188,7 @@ func axLineRange(t *Text, i int) (axRange, bool) {
 		}
 		return axRangeOf(s, t.Lines[i].Start, end), true
 	}
-	if i -= len(t.Lines); len(t.Lines) > 0 && last == len(s) {
+	if i -= len(t.Lines); !more {
 		return axRange{}, false
 	}
 	lo, hi, ok := nthLine(s[last:], i)
@@ -219,8 +241,8 @@ func axBounds(t *Text, r axRange) (gfx.Rect, bool) {
 	if !ok || len(t.Lines) == 0 {
 		return gfx.Rect{}, false
 	}
-	_, from, to := lineZones(t)
-	if hi < from || lo > to || lo == to && to < len(t.Value) || hi == from && lo < hi {
+	_, from, to, more := lineZones(t)
+	if hi < from || lo > to || lo == to && more || hi == from && lo < hi {
 		return gfx.Rect{}, false // not on screen
 	}
 	lo, hi = max(lo, from), min(hi, to)

@@ -153,6 +153,12 @@ func TestAXSettable(t *testing.T) {
 	if _, ok := selectRequest(f, &asked, axRange{2, 2}); ok {
 		t.Error("a range of the old text was taken")
 	}
+	if got := askedText(f, "a\u2028b\r\nc\nd"); got != "a b c d" {
+		t.Errorf("a field of one line takes %q", got)
+	}
+	if got := askedText(&Node{States: Multiline}, "a\r\nb"); got != "a\r\nb" {
+		t.Errorf("a text area takes %q", got)
+	}
 	if _, ok := selectRequest(nil, nil, axRange{}); ok {
 		t.Error("a node that is gone took a selection")
 	}
@@ -174,17 +180,24 @@ func TestAXPartialLines(t *testing.T) {
 		return l
 	}
 	view := &Text{Value: s, Lines: []TextLine{line(5, 8, 0), line(9, 11, 10)}}
+	// All but the empty line after the last break.
+	nearEnd := &Text{Value: s, Lines: []TextLine{line(9, 11, 0), line(12, 13, 10)}}
 	plain := &Text{Value: s}
-	for b := range len(s) + 1 {
-		if got, want := lineIndex(view, b), lineIndex(plain, b); got != want {
-			t.Errorf("line of byte %d = %d, want %d", b, got, want)
+	for _, v := range []*Text{view, nearEnd} {
+		for b := range len(s) + 1 {
+			if got, want := lineIndex(v, b), lineIndex(plain, b); got != want {
+				t.Errorf("line of byte %d = %d, want %d", b, got, want)
+			}
+		}
+		for i := -1; i < 8; i++ {
+			got, ok := axLineRange(v, i)
+			if want, wok := axLineRange(plain, i); got != want || ok != wok {
+				t.Errorf("line %d = %v %v, want %v %v", i, got, ok, want, wok)
+			}
 		}
 	}
-	for i := -1; i < 8; i++ {
-		got, ok := axLineRange(view, i)
-		if want, wok := axLineRange(plain, i); got != want || ok != wok {
-			t.Errorf("line %d = %v %v, want %v %v", i, got, ok, want, wok)
-		}
+	if r, ok := axBounds(nearEnd, axRange{14, 0}); ok {
+		t.Errorf("the empty line out of view has the box %v", r)
 	}
 	for _, c := range []struct {
 		r    axRange

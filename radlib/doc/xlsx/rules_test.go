@@ -297,6 +297,7 @@ func TestWriteRulesErrors(t *testing.T) {
 		{Ranges: r, Type: "custom", Formula1: "1", Prompt: strings.Repeat("x", 256)},
 		{Ranges: r, Type: "custom", Formula1: "1", ErrorTitle: strings.Repeat("x", 33)},
 		{Ranges: r, Type: "custom", Formula1: "1", Prompt: strings.Repeat("\U0001F600", 200)},
+		{Ranges: r, Type: "list", List: strings.Split(strings.Repeat("\U0001F600,", 127)+"\U0001F600", ",")},
 	} {
 		if err := s.AddValidation(v); err == nil {
 			t.Errorf("accepted %+v", v)
@@ -427,5 +428,18 @@ func TestDxfFillSolidPattern(t *testing.T) {
 	cfs, _ := wb.Sheets[0].ConditionalFormats()
 	if st := cfs[0].Rules[0].Style; st == nil || st.Fill != rgb(255, 0, 0) {
 		t.Errorf("style %+v", st)
+	}
+}
+
+// Rules of formats dropped for having no ranges do not count to the cap.
+func TestRuleCapDroppedFormats(t *testing.T) {
+	var tail strings.Builder
+	rule := `<cfRule type="expression" priority="1"><formula>1</formula></cfRule>`
+	tail.WriteString(`<conditionalFormatting sqref="!!">` + strings.Repeat(rule, maxRules) + `</conditionalFormatting>`)
+	tail.WriteString(`<conditionalFormatting sqref="C3">` + rule + `</conditionalFormatting>`)
+	wb := openBytes(t, excelFiles(t, tail.String(), "", "", nil))
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	if len(cfs) != 1 || len(cfs[0].Rules) != 1 {
+		t.Errorf("got %d formats", len(cfs))
 	}
 }

@@ -21,9 +21,12 @@
 // skewed transform filters in an axis-aligned space and draws the
 // result with the rest of it (image/svg does this).
 //
-// The primitives are [GaussianBlur], [Offset], [Flood], [Composite],
-// [Merge], [Blend], [ColorMatrix], [ComponentTransfer], [DropShadow],
-// [Image] and [Tile].
+// Every primitive of Filter Effects 1 is here: [GaussianBlur],
+// [Offset], [Flood], [Composite], [Merge], [Blend], [ColorMatrix],
+// [ComponentTransfer], [DropShadow], [Image], [Tile], [Morphology],
+// [Turbulence], [DisplacementMap], [ConvolveMatrix], [DiffuseLighting]
+// and [SpecularLighting] with [DistantLight], [PointLight] and
+// [SpotLight].
 //
 // Intermediate images are 8-bit premultiplied buffers the size of the
 // filter region, tagged sRGB or linear light and converted between the
@@ -38,9 +41,11 @@
 // Apply checks [Options] before it allocates: the region's pixels
 // (MaxPixels), the node count (MaxNodes), the pixels of buffers alive
 // at once (MaxLive) and the total work (MaxWork, charged by each node
-// before it runs: about its pixels times a per-primitive cost). Passing
-// one returns [ErrTooLarge], so a hostile graph costs a bounded amount
-// of time and memory.
+// before it runs: about its pixels times a per-primitive cost, octaves
+// for Turbulence, kernel size for ConvolveMatrix). Passing one returns
+// [ErrTooLarge], so a hostile graph costs a bounded amount of time and
+// memory. Kernel orders are capped at [MaxConvolveOrder] per axis and
+// octaves at [MaxTurbulenceOctaves].
 //
 // # Status
 //

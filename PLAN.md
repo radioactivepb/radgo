@@ -41,53 +41,34 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 ## 0.3 (branch `v0.3`, old 2.1.0)
 
-**State:** phases 1 and 2 are merged; work is paused before phase 3 (Josh, Dec 19 2:02 PM CT: "Let's work on phases 1 & 2 for 2.1 in the meantime. Pause at phase 3."). No phase 3 work without Josh's go. The plan with phases, roster and gates is Josh's Claude Doc "RadLib and RadUI 2.1: plan for the rest of the release" (https://claude.ai/artifact/WuHusPQCnhoFw2ErKFWG9f); this section follows it, with the items Josh moved to 0.4 taken out.
+**State (Dec 22, 2026):** all five phases are built and merged. Only fixes go in now. The feature list is in [CHANGELOG.md](CHANGELOG.md) under "Unreleased (0.3)".
 
-**Phase 3, tier 1 L: platform parity and developer tools.**
-- radlib #340 Windows backends for sys/tray and sys/notify (kept open as a partial).
-- radlib #471 native Windows backends for keyring, fswatch, autostart, idle, power, hotkey and netmon.
-- radlib #490 line editing and progress output for command-line tools.
-- radlib #491 app/cli: subcommands and shell completion on top of flag.
-- radui #185 Windows parity with Linux and macOS (accessibility, drag and drop, native popups).
-- radui #191 dialogs as separate native windows.
-- radui #281 widget/terminal: TerminalView and a read-only ANSI output view.
-- radlib #487 LSP client (it feeds the CodeEditor).
+**v0.3.0 gate:** every 0.3 issue is closed or moved, CI is green on Forgejo and GitHub, the smoke run ([testing/v0.3-smoke-tests.md](testing/v0.3-smoke-tests.md)) passes on Josh's Mac, Windows 11 arm64 and Fedora KDE machines, release notes are written, the one release review is done and its findings fixed, and Josh says yes to the tag and to the merge into `main`.
 
-**Phase 4, tier 2 L: app features.** radui #245 charts, #250 docking panels, #283 emoji picker, #247 rich text editing; radlib #493 SMTP and MIME, #492 WebDAV/CalDAV/CardDAV, #519 screenshot, #518 Now Playing, #501 per-user install, #489 background services, #508 elevate.
-
-**Phase 5, tier 3 L: specialist.** radlib #348 SVG filters and text, #349 deeper DOCX/XLSX/ODF/PDF, #350 line breaking for Thai, Lao, Khmer and Myanmar, #539 geometry stage 2. (#345, #506, #351, #520 and radui #190 moved to 0.4.)
-
-**How each L feature runs (from the plan):** an Opus-high designer writes a short design note (API sketch, platforms, slices, risks) that the lead approves and posts on the issue; Opus-medium builders take one slice each, with Sonnet juniors for tests and docs; each slice gets an Opus-medium review and merges on its own; the whole feature then gets an Opus-high review (plus the security review where it applies). Anything that needs a real machine goes on the 0.3 smoke list. Each phase ends with a bug hunt by 4 Opus-medium hunters, and the next phase starts after its findings are triaged.
-
-**Open bugs and follow-ups on the 0.3 milestone:**
-- radlib #570 image/tiff per-chunk fixed cost is not bounded (S).
-- radlib #576-#579: tests that fail on the macOS and Windows CI runners (sevenzip against the runner 7z, doc/pdf Poppler on Windows, net/dtls OpenSSL server on Windows, net/mdns and net/ice on macOS).
-- radui #332 CodeEditor async completion eats a character after a delete (S).
-- radui #306 after a touch pan the widget under the finger stays hovered (S).
-- radui #333 macOS printing and a window main-thread hop (M).
-
-**Not run on a real machine yet (goes in the 0.3 smoke list):** everything Windows and macOS in sys/launcher, RequestAttention, widget/print on Windows, the sys/proc macOS kqueue path; #571 flash from the UI thread on Windows; tag writing in players other than FFmpeg; UIA Busy (radui #335) with Narrator or NVDA.
-
-**Owed before the v0.3.0 tag** (from the old v2.1 HANDOFF): `TestLiveCallback*` (sys/ffi, radlib #346) on a real Mac; the real-machine checks on each issue; Josh-only bugs radlib #15 #51 and radui #214; release-note items (Root.Layout second pass, the #50 IME change, the storage/kv NextSequence format, new widget API under the compatibility promise); regenerate the READMEs. The old list also named kept-open partials radlib #496 and radui #268 #270; the old tracker shows those three closed on the v2.1.0 milestone, so check before the tag.
-
-**v0.3.0 gate (from the plan):** every 0.3 issue is closed or moved by Josh, CI is green, the smoke list passes on Josh's Mac, Windows 11 arm64 and Fedora KDE machines (plus gut checks such as radui #20 HiDPI), release notes are written, the one Fable-high release review is done and its findings fixed, and Josh says yes.
+**Release-note items:** the Root.Layout second pass, the input-method change (old radui #50), the storage/kv NextSequence format, `MaxLength` cutting only between whole characters, sys/dbus cleaning invalid UTF-8, `RenderMarkdown` leaving out white space at line ends, the svg limits, and new API marked "Experimental: new in 0.3".
 
 **Small items noted, not filed (Dec 19):** debouncer reports a temp-file save to a new path as Write (documented); #569 turns a swap via a temp name into two Creates; Unity backend: two Entries with one DesktopID; Windows launcher has no TaskbarButtonCreated re-send; Windows print: printer names of 32+ characters go into DEVMODE empty; media/tags: saio/iloc and Ogg Skeleton offsets are not updated when data moves, and the writer budget is separate from the read pass; sys/proc on Windows: CTRL_BREAK to a possibly reused head PID while cmd.Wait copies output (pre-existing).
 
 **Before storage/lru leaves Experimental:** compare hit ratios with hashicorp/golang-lru's ARC and libCacheSim's S3-FIFO on recorded traces (REVIEW-1 nit, 2026-12-17; from the old radlib PLAN.md "Toolkit roadmap").
 
-## 0.4 (old 2.2.0; Josh moved these on Dec 19)
+## 0.4 (branch `v0.4`, old 2.2.0)
 
-- radlib #345 audio decoders (WAV, FLAC, Vorbis, Opus) and sys/audio playback, then radlib #506 resample, mix and tempo change.
-- radlib #351 cad/dwg: read and write AutoCAD 2004 and later DWG (also waits on Josh's sample files; see radlib #15 and #51).
-- radlib #520 storage/filesync: folder sync engine with pluggable remotes.
-- radui #190 gfx: GPU renderer (Vulkan, then Metal and Direct3D). Design: archive, radlib section "GPU: permanent loader plan" (Josh decided its six questions on 2026-12-09) and radui section "Reviewer notes: GPU renderer API sketch".
+Written Dec 22, 2026 from the open issues; about 49k lines with tests. Rows in a phase touch different files and run at the same time.
+
+**Phase 1, small and self-contained:** #85 mailmsg line length, #86 vertical mark offsets, #70 webdav credential scope (an option, off by default: limiting it always would break iCloud calendars), #62 text/columns, #69 service reload, #64 LSP semantic tokens, #66 RichEditor autoformat, spelling and paste, FindBar for RichEditor, #63 terminal box drawing and dirty rows, #7 slice 1 (WAV and FLAC), geometry triangulation, CCITT in TIFF and images from PDF, emoji category names.
+
+**Phase 2, sound and the Windows desktop:** #7 slice 2 (playback; on Linux the PulseAudio protocol only, which PipeWire also serves), #20 resample, mix and tempo, MP3, #61 toast activation, #65 Windows drops and UIA patterns, #68 text attributes for screen readers, #75 Windows setup program (per user only).
+
+**Phase 3, sync and macOS:** #24 folder sync (a design note is accepted before any code), #50 macOS printing, #88 elevate on macOS, dictionary word boundaries for double-click, colour glyphs in SVG. Vorbis fills gaps. First to cut: #88, colour glyphs, Vorbis, #75.
+
+**Not in 0.4 (lead, Dec 22; Josh can overrule):** #37 GPU renderer, to be the main item of 0.5 (15k to 25k lines plus the driver loader, and nothing in 0.4 needs it); #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21); #11 AutoCAD 2004 and later, which waits for sample files from Josh.
+
+**How each L feature runs (from the plan):** an Opus-high designer writes a short design note (API sketch, platforms, slices, risks) that the lead approves and posts on the issue; Opus-medium builders take one slice each, with Sonnet juniors for tests and docs; each slice gets an Opus-medium review and merges on its own; the whole feature then gets an Opus-high review (plus the security review where it applies). Anything that needs a real machine goes on the 0.3 smoke list. Each phase ends with a bug hunt by 4 Opus-medium hunters, and the next phase starts after its findings are triaged.
 
 ## Backlog (no milestone)
 
 - **Ideas** (label `idea`): radlib #181 Option and Result types, radlib #297 crypto/ocsp Response.CheckFresh helper, radui #116 multiple cursors in CodeEditor.
 - **Needs Josh:** radlib #15 and #51 (cad/dwg lineweight codes and calibration), radui #20 (HiDPI keys on real KDE at 125%/150%, Windows and macOS).
-- **After 0.3:** radui #214 de-duplicate the Windows drag-and-drop and rich clipboard helpers.
 - **Coordination issues:** radlib #128 and radui #40 (RadTerm team PRs).
 - **Browser readiness (niton).** Josh's direction of 2026-12-08: own JS engine, Stage 1 web engine (HTML, DOM, CSS, block and inline layout, forms, images), macOS and Linux first, GPU rendering. Huge browser features stay paused (Josh, 2026-12-09). Decisions, build order and gap tables: archive, radlib section "Browser readiness", and "JS engine performance goal".
 - **Toolkit roadmap candidates** not built yet (net/imap, net/mqtt, net/ntp, math/spatial, math/decimal, math/stats, sys/sandbox, sys/usb and sys/hid, among others): archive, radlib section "Toolkit roadmap". Several have since become 0.3 issues (charts, terminal view, WebDAV, geometry).

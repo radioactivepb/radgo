@@ -41,7 +41,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.0.0 | 0.2.0 | none (old tags `legacy/radlib-go/v2.0.0`, `legacy/radui-go/v2.0.0`) | `main` |
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | `main` |
 | 2.1.x | 0.3.x | `v0.3.0` on Josh's yes | `v0.3` |
-| 2.2.x | 0.4.x | later | not cut |
+| 2.2.x | 0.4.x | later | `v0.4`, cut from `v0.3` on Dec 22 |
 
 - **`main` = the 0.2.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`, then `main` is merged forward into `v0.3` (`git merge --no-ff origin/main`).
 - **`v0.3` = the 0.3.0 integration line** (the old `v2.1`). Work branches are `v0.3-<issue>-<slug>`, merged back with `--no-ff`.
@@ -65,16 +65,20 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### 0.3 (`v0.3`, old 2.1)
 
-- **Phases 1 and 2 are merged; work is paused before phase 3** (Josh, Dec 19 2:02 PM CT: "Let's work on phases 1 & 2 for 2.1 in the meantime. Pause at phase 3."). No phase 3 work without Josh's go.
-- The plan is Josh's Claude Doc "RadLib and RadUI 2.1: plan for the rest of the release" (https://claude.ai/artifact/WuHusPQCnhoFw2ErKFWG9f). Phases 3-5, the open issues, the smoke list and the tag gate are in [PLAN.md](PLAN.md).
-- Done Dec 19: phase 1 (every parked branch reviewed and merged: radlib #546 #547 #550-#556 #346-docs #509-docs #557-#560 #565-#569 #548 #549; radui #294-#305 #307-#319 #327-#331); phase 2 (radui #243 badges, progress and attention with the new radlib `sys/launcher`; radui #248 Windows printing; radlib #561 Ogg and MP4 tag writing), each with an Opus-high review; bug hunt 3 (4x Opus medium) found 8 bugs (radlib #571-#575, radui #334-#336), all fixed and merged.
-- Josh moved radlib #345 #351 #506 #520 and radui #190 to 0.4 (old v2.2.0). Josh chose for radui #327: MaxLength refuses the whole Replace.
-- The lead decisions of Dec 19 (#298, #311, #294, #559, #554, #555, #553, #540, #573, #574, #575, #248) are in the archived v2.1 hand-offs, section 5, and in the dated log of DECISIONS.md.
+- **Every planned 0.3 feature is built, reviewed and merged (Dec 22).** Nothing new goes in: only fixes until the tag. Josh gave the go for phases 3 to 5 on Dec 20 and 21.
+- **Waiting on Josh:** the smoke run ([testing/v0.3-smoke-tests.md](testing/v0.3-smoke-tests.md), runners `testing/runners/run-smoke-0.3.sh` and `.ps1`) on the Mac, Windows 11 arm64 and Fedora KDE machines. Then Josh's explicit yes to tag v0.3.0 and to merge `v0.3` into `main`. Neither happens without it.
+- Most of the Windows and macOS code of 0.3 has only run on GitHub's runners, not on a desktop with a person in front of it. The real administrator prompts (sys/elevate) have never run. Nobody has opened the new DOCX and XLSX files in Word or Excel.
+- Moved to 0.4: sys/elevate on macOS (#88), macOS printing (#50), cubic-cubic intersection (#87, taken out because it could give wrong answers on nearly equal curves), the self-extracting Windows setup and system-wide installs (#75 to #77).
+- Design notes, smoke items and review reports are in the project folder, not in the repo: `/mnt/project-files/plans/radgo-0.3/`, `/mnt/project-files/reviews/` (`bughunt-0.3-phase3`, `bughunt-0.3-phase4`, `sr3-install-elevate.md`, `fable-0.3-phase5`). Rulings that matter later are in DECISIONS.md.
+
+### 0.4
+
+- Josh, Dec 21: "You can do all milestone work." The work goes on branch `v0.4`, cut from `v0.3`; `v0.3` is merged forward into it, never the other way. The plan is in [PLAN.md](PLAN.md).
 
 ### Other open items
 
 - The bench job (`.forgejo/workflows/bench.yml`) keeps one baseline per branch (`bench-<branch>-linux-amd64.txt`) on a `bench-data` branch and needs the workflow token to have write access to push it. On the old repos Josh had not granted that yet; check it on radgo. If `bench-data` is gone, the next weekly run starts a new baseline.
-- Known gaps noted on the 0.3 issues: WinRT toasts, DocView pinch, X11 touch.
+- Known gaps noted on the 0.3 issues: DocView pinch, X11 touch.
 - Reports still only in the project folder `/mnt/project-files/reviews/` and not in the repo: `deep-hunt-2026-12-18/`, `bug-dive-2026-12-18/`, `bughunt2-2.1-2026-12-19/`, `bughunt3-2.1-2026-12-19/`, `feature-dive-2026-12-18/`, `feature-runthrough-2026-12-18/`, `triage-2.1-2026-12-18/`, `secret-scan-2026-12-20/`. Archive them into `archive/reviews/` at the next handoff.
 
 ## 5. Josh's standing rules (full, dated list in DECISIONS.md)

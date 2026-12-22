@@ -1,8 +1,10 @@
 package colorglyph
 
 import (
+	"encoding/binary"
 	"errors"
 	"math"
+	"sync"
 
 	fontcolor "git.radon.win/radon/radgo/radlib/font/color"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -34,6 +36,14 @@ type Font struct {
 	color   bool
 	upem    float64
 	bitmaps bitmapCache
+
+	// strikeRecords is the number of index records in the CBLC table.
+	// Finding a glyph's bitmap goes through them, so IsColorGlyph
+	// remembers its answers (at most one a glyph) and painting counts
+	// them as work.
+	strikeRecords int64
+	mu            sync.Mutex
+	isColor       map[sfnt.GlyphID]bool
 }
 
 // New reads the colour tables of sf. Missing or malformed ones count as
@@ -48,6 +58,15 @@ func New(sf *sfnt.Font) *Font {
 	}
 	_, colr := f.col.HasCOLR()
 	f.color = colr || f.col.HasBitmaps()
+	if b := sf.Table("CBLC"); f.color && len(b) >= 8 {
+		// The header, then 48 bytes a strike with the number of its
+		// records at 8.
+		n := min(int(min(binary.BigEndian.Uint32(b[4:]), 1<<16)), (len(b)-8)/48)
+		for i := range n {
+			// A record is 8 bytes; more than fit are not read.
+			f.strikeRecords += int64(min(binary.BigEndian.Uint32(b[8+48*i+8:]), uint32(len(b)/8)))
+		}
+	}
 	return f
 }
 
@@ -72,7 +91,25 @@ func (f *Font) HasColor() bool { return f.color }
 // outlines.
 //
 // Experimental: new in 0.4.
-func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool { return f.color && f.col.IsColorGlyph(id) }
+func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool {
+	if !f.color {
+		return false
+	}
+	f.mu.Lock()
+	c, ok := f.isColor[id]
+	f.mu.Unlock()
+	if ok {
+		return c
+	}
+	c = f.col.IsColorGlyph(id)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.isColor == nil {
+		f.isColor = map[sfnt.GlyphID]bool{}
+	}
+	f.isColor[id] = c
+	return c
+}
 
 // Bounds returns the box colour glyph id covers when drawn with an em
 // size of size by [Font.Draw], relative to the pen on the baseline, y
@@ -111,10 +148,11 @@ type Options struct {
 	// with what Work holds already. Draw paints no glyph that would go
 	// past it.
 	MaxWork int64
-	// Work, if not nil, has the work done added to it, for glyphs that
-	// turn out to be over a budget too. It counts what the budget of one
-	// glyph counts and also reading the glyph's paint and decoding its
-	// bitmap, so it can end up somewhat past MaxWork.
+	// Work, if not nil, has the work done added to it: what the budget
+	// of one glyph counts, reading the glyph's paint and finding and
+	// decoding its bitmap. For a glyph refused as over a budget it is
+	// what finding that out took. The last glyph can take it somewhat
+	// past MaxWork.
 	Work *int64
 }
 
@@ -184,10 +222,11 @@ type Image struct {
 // an em of size pixels and the pen sub pixels (0 to 1) to the right of a
 // whole pixel. fg is as in Draw. It returns ErrTooLarge when the image
 // would be more than maxSide pixels a side, ErrTooComplex when the glyph
-// is over the budget Draw describes, and ErrNotColor.
+// is over the budget Draw describes or what opts allows, and ErrNotColor.
+// opts may be nil.
 //
 // Experimental: new in 0.4.
-func (f *Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSide int) (Image, error) {
+func (f *Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSide int, opts *Options) (Image, error) {
 	if !f.IsColorGlyph(id) {
 		return Image{}, ErrNotColor
 	}
@@ -208,12 +247,19 @@ func (f *Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSi
 	if !(w > 0 && h > 0) || w > float64(maxSide) || h > float64(maxSide) {
 		return Image{}, ErrTooLarge
 	}
-	s := gfx.NewSurface(int(w), int(h))
+	if w*h > colorMaxGroupPixels {
+		return Image{}, ErrTooComplex
+	}
+	c := &lazySurface{w: int(w), h: int(h)}
 	xf := gfx.Affine{A: scale, D: -scale, E: sub - x0, F: -y0}
-	if !paintColor(s, f, id, xf, size, fg, ext, bounded, true, nil) {
+	if !paintColor(c, f, id, xf, size, fg, ext, bounded, true, opts) {
 		return Image{}, ErrTooComplex
 	}
 	im := Image{X: int(x0), Y: int(y0)}
+	s := c.s
+	if s == nil {
+		return im, nil // the glyph draws nothing
+	}
 	for i := 3; i < len(s.Pix); i += 4 {
 		if s.Pix[i] != 0 {
 			im.Surface = s
@@ -222,3 +268,13 @@ func (f *Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSi
 	}
 	return im, nil
 }
+
+// lazySurface stands for Rasterize's surface while the glyph's work is
+// counted, so that one refused does not cost making it.
+type lazySurface struct {
+	gfx.Canvas // nil: only Size is called
+	w, h       int
+	s          *gfx.Surface
+}
+
+func (l *lazySurface) Size() (w, h int) { return l.w, l.h }

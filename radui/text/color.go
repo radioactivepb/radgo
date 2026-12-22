@@ -100,7 +100,7 @@ type colorEntry struct {
 // with the pen at k.sub quarter pixels, or returns false if it is too big
 // to cache.
 func colorGlyph(k glyphKey, fg gfx.Color) (*colorEntry, bool) {
-	im, err := k.font.col.Rasterize(k.id, float64(k.size)/64, float64(k.sub)/4, fg, maxColorGlyph)
+	im, err := k.font.col.Rasterize(k.id, float64(k.size)/64, float64(k.sub)/4, fg, maxColorGlyph, nil)
 	switch err {
 	case nil:
 		return &colorEntry{img: im.Surface, x: im.X, y: im.Y}, true

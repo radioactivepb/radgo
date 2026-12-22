@@ -542,11 +542,30 @@ shot() { # qa2sys screenshot ARGS: opens the picture; notes and removes the port
   [ -n "$png" ] && open_file "$png"
   return 0
 }
+# mac_recording ITEM: has macOS ask for Screen Recording if Terminal does
+# not have it. Fails, with a note, while it is missing: macOS may count
+# the answer only after Terminal was opened again.
+mac_recording() {
+  local a
+  limit 60 "$BIN/qa2sys" screenshot monitors
+  has '^permission: true' && return 0
+  echo "Step 2: macOS asks whether your terminal may record this computer's screen and audio."
+  echo "Choose Open System Settings and turn the switch for your terminal on. If macOS offers"
+  echo "\"Quit & Reopen\", choose Later. If it does not ask, the switch is in System Settings >"
+  echo "Privacy & Security > Screen & System Audio Recording."
+  limit 60 "$BIN/qa2sys" screenshot monitors -request
+  printf 'Press Enter when the switch is on. '; read_tty a
+  limit 60 "$BIN/qa2sys" screenshot monitors
+  has '^permission: true' && { note "Screen Recording counts at once"; return 0; }
+  note "Terminal has no Screen Recording permission yet: quit Terminal, open it again, then run: bash $REPO/testing/runners/run-smoke-0.3.sh --only $1"
+  return 1
+}
 do_screenshot() {
   build qa2sys || { bad "building qa2sys failed"; return; }
   if [ "$OS" = mac ]; then
     shot window; sleep 2
-    echo "Step 2: choose a window."; shot pick
+    mac_recording screenshot || { [ "$res" = FAIL ] || res=SKIP; return; }
+    echo "Step 3: choose a window."; shot pick
   else
     shot screen; sleep 2
     echo "Step 2: choose a window."; shot pick
@@ -924,11 +943,7 @@ do_ime() { app composer && app terminal && ask; }
 do_screenrec() {
   build qa2sys || { bad "building qa2sys failed"; return; }
   SCREENSHOT_MADE=1
-  limit 150 "$BIN/qa2sys" screenshot screen -request
-  if has 'permission denied'; then
-    skip "waiting for the permission: allow it, quit and reopen Terminal, then run: bash $REPO/testing/runners/run-smoke-0.3.sh --only screenrec"
-    return
-  fi
+  mac_recording screenrec || { [ "$res" = FAIL ] || res=SKIP; return; }
   shot screen && ask
 }
 do_x11() {

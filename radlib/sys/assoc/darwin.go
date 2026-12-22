@@ -9,11 +9,12 @@ import (
 	"os/exec"
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/internal/lsreg"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 func loadLS() error {
-	if err := objc.Framework("CoreServices"); err != nil {
+	if err := lsreg.Load(); err != nil {
 		return ErrUnsupported
 	}
 	return nil
@@ -29,20 +30,6 @@ func bundleID(app App) (string, error) {
 		id = main
 	}
 	return id, nil
-}
-
-// utiFor returns the UTI for a file type: its UTI field, or the one
-// macOS maps its MIME type to.
-func utiFor(f FileType) objc.ID {
-	if f.UTI != "" {
-		return objc.String(f.UTI)
-	}
-	tag := objc.String("public.mime-type") // kUTTagClassMIMEType
-	r, _ := objc.CallFunc("UTTypeCreatePreferredIdentifierForTag", tag, objc.String(f.MIME), objc.ID(0))
-	if r == 0 {
-		return 0
-	}
-	return objc.ID(r).Send("autorelease")
 }
 
 // RegisterContext makes the app bundle the default handler of the types
@@ -63,22 +50,12 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 	if err != nil {
 		return err
 	}
-	bid := objc.String(id)
-	for _, s := range t.Schemes {
-		st, err := objc.CallFunc("LSSetDefaultHandlerForURLScheme", objc.String(s), bid)
-		if err != nil || int32(st) != 0 {
-			return fmt.Errorf("assoc: LSSetDefaultHandlerForURLScheme %s: status %d", s, int32(st))
-		}
+	files := make([]lsreg.File, len(t.Files))
+	for i, f := range t.Files {
+		files[i] = lsreg.File{MIME: f.MIME, UTI: f.UTI}
 	}
-	for _, f := range t.Files {
-		uti := utiFor(f)
-		if uti == 0 {
-			return fmt.Errorf("assoc: no UTI for %s", f.MIME)
-		}
-		st, err := objc.CallFunc("LSSetDefaultRoleHandlerForContentType", uti, uintptr(0xFFFFFFFF), bid) // kLSRolesAll
-		if err != nil || int32(st) != 0 {
-			return fmt.Errorf("assoc: LSSetDefaultRoleHandlerForContentType %s: status %d", f.MIME, int32(st))
-		}
+	if err := lsreg.SetDefaults(id, t.Schemes, files); err != nil {
+		return fmt.Errorf("assoc: %w", err)
 	}
 	return nil
 }
@@ -100,7 +77,7 @@ func Default(mime string) (string, error) {
 	if scheme, ok := strings.CutPrefix(mime, "x-scheme-handler/"); ok {
 		r, _ = objc.CallFunc("LSCopyDefaultHandlerForURLScheme", objc.String(scheme))
 	} else {
-		uti := utiFor(FileType{MIME: mime})
+		uti := lsreg.UTI(lsreg.File{MIME: mime})
 		if uti == 0 {
 			return "", nil
 		}

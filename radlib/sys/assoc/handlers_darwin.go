@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/internal/lsreg"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
@@ -40,7 +41,7 @@ func Handlers(mime string) ([]Handler, error) {
 	if scheme, ok := strings.CutPrefix(strings.ToLower(mime), "x-scheme-handler/"); ok {
 		r, _ = objc.CallFunc("LSCopyAllHandlersForURLScheme", objc.String(scheme))
 	} else {
-		uti := utiFor(FileType{MIME: mime})
+		uti := lsreg.UTI(lsreg.File{MIME: mime})
 		if uti == 0 {
 			return nil, nil
 		}

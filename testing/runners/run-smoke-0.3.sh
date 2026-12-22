@@ -687,11 +687,18 @@ do_install() {
     INSTALLED=1
     limit 120 "$WORK/qa2sys.app/Contents/MacOS/qa2sys" install
     app=$(sed -n 's/^installed in: //p' "$OUT")
-    if ! has '^RESULT PASS' || [ ! -d "$app" ]; then bad "install: $(tail -n 1 "$OUT")"; return; fi
+    if ! has '^RESULT PASS' || [ ! -d "$app" ]; then
+      bad "install: $(tail -n 1 "$OUT")"
+      # The app may have moved before the failure: take it away again.
+      limit 60 "$BIN/qa2sys" uninstall
+      for f in /Applications/qa2sys.app "$HOME/Applications/qa2sys.app"; do [ -e "$f" ] && bad "$f is still there"; done
+      INSTALLED=0; return
+    fi
     note "installed in $app"
     [ -e "$WORK/qa2sys.app" ] && bad "the downloaded app is still in its old place"
     limit 60 "$app/Contents/MacOS/qa2sys" install status
     has '^running installed copy: yes' || bad "install status does not say it runs from the installed copy"
+    has "^opens .qa2 files: $APPID" || bad "macOS does not open .qa2 files with it: $(grep '^opens' "$OUT")"
     limit 120 "$app/Contents/MacOS/qa2sys" uninstall
     if has '^RESULT PASS uninstall'; then INSTALLED=0; else bad "uninstall: $(tail -n 1 "$OUT")"; fi
     [ -e "$app" ] && bad "$app is still there"

@@ -134,6 +134,7 @@ Branch `v0.3` (the old v2.1 line).
 - unicode/emoji, unicode/emoji/annotations (radlib #483, new, Experimental): emoji data, and emoji names and keywords in about 160 locales.
 - web/html/sanitize (radlib #505, new, Experimental): reduces untrusted HTML to an allow-list.
 - web/pagemeta (radlib #511, new, Experimental): title, description, images, icons and feeds of a web page.
+- app/install (macOS): Install with file types or URL schemes no longer fails with "not running from an app bundle" after it has moved the app: the app is registered with Launch Services in its new place and by its identifier. An app whose registration fails stays installed as Partial, and Uninstall removes it (#106).
 
 ### RadUI
 - text (#10): Thai, Lao, Khmer and Myanmar wrap at word boundaries from radlib `unicode/linebreak/dict` (Experimental) instead of only at spaces, in every layout (labels, text areas, rich text). Programs grow by about 580 KB; build with `-tags radui_nodict` to leave the word lists out. Fallback fonts for Lao, Khmer and Myanmar (Noto Sans, the macOS Sangam MN fonts, Lao UI, Khmer UI, Myanmar Text). The widgets example has a "SEA text" page.

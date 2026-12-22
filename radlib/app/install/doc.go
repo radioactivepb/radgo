@@ -46,6 +46,9 @@
 // ErrExists. The quarantine attribute stays: Install does not bypass
 // Gatekeeper. Uninstall moves the bundle, and what app/update kept
 // beside it, to the Trash, when its identifier is still the record's.
+// When registering the file types fails, the app is already in its new
+// place and stays there: Find says Partial, and Uninstall or a second
+// Install from there work.
 //
 // The record lists the file types and URL schemes Install registered.
 // A reinstall with the same set registers nothing, so the user's own
@@ -137,5 +140,6 @@
 // not yet run on a real KDE or GNOME desktop (0.3 smoke list). Windows
 // is tested on CI runners in temporary folders and under a test registry
 // key, not yet on a real machine. macOS is tested on CI runners in
-// temporary folders, without translocation, and not yet on a real Mac.
+// temporary folders and with a real bundle, without translocation; on a
+// real Mac only an earlier build has run, whose registration failed.
 package install

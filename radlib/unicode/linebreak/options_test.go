@@ -300,6 +300,20 @@ func TestDictionaryMargin(t *testing.T) {
 	}
 }
 
+// A long stretch of non-SA marks around the margin: the next window
+// restarts at a mark and the break before ข is still found.
+func TestDictionaryMarginMarks(t *testing.T) {
+	for _, mark := range []string{"\u0300", "\u0E31", "\u200c"} {
+		s := "ก" + strings.Repeat(mark, 999) + "ข" + strings.Repeat("ก", 600)
+		at := len("ก" + strings.Repeat(mark, 999))
+		got := BreaksOptions(s, &Options{Dictionary: beforeKhoKhai{}})
+		if want := []int{at, len(s)}; !slices.Equal(got, want) {
+			t.Errorf("%+q marks: breaks %v, want %v", mark, got, want)
+		}
+		checkSuperset(t, s, &Options{Dictionary: hostile{4}})
+	}
+}
+
 // A run of marks only, longer than a window, has no base character to
 // cut at; the Breaker must still make progress.
 func TestDictionaryLongMarks(t *testing.T) {

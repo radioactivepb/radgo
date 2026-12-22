@@ -30,6 +30,7 @@ Branch `v0.4`.
 - math/geom (#89, Experimental): `Polygon.Triangulate` splits a valid polygon with holes into triangles that cover it exactly, as indices into its own vertices. No points are added, and the result is the same on every platform.
 
 ### RadUI
+- window: on Windows a picture dragged from Edge or Chrome is offered as a picture, not only as its link and HTML (#65, Experimental). The browsers carry it as a virtual file (FileGroupDescriptorW and FileContents). A single virtual file with the name of a picture, from any source, is offered under the type its name stands for, such as `image/jpeg`, and a JPEG, GIF or WebP as `image/png` too, converted when the app takes that (up to 2^24 pixels). Other virtual files are still not offered, and files on disk are dropped as files, as before.
 
 ## Unreleased (0.3)
 

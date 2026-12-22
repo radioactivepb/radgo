@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
@@ -572,6 +573,21 @@ func TestViewPixels(t *testing.T) {
 	h.Frame()
 	if got := fmt.Sprint(log); got != want() {
 		t.Errorf("first layout: %s, want %s", got, want())
+	}
+	// A window of the grid's first size changes only the pixels.
+	u := NewView(nil)
+	calls := 0
+	u.OnPixels = func(w, h int) {
+		calls++
+		if pw, ph := u.PixelSize(); w != pw || h != ph || w == 0 {
+			t.Errorf("OnPixels(%d, %d), PixelSize %d, %d", w, h, pw, ph)
+		}
+	}
+	hu := widgettest.New(t, u, &widgettest.Options{Width: int(math.Ceil(80*v.c.cw + 2*pad)), Height: int(math.Ceil(24*v.c.ch + 2*pad)), Theme: th})
+	t.Cleanup(func() { u.Close() })
+	hu.Frame()
+	if cols, rows := u.Size(); cols != 80 || rows != 24 || calls != 1 {
+		t.Errorf("a %dx%d window: %d OnPixels calls, want 80x24 and 1", cols, rows, calls)
 	}
 	log = nil
 	h.Resize(400, 300)

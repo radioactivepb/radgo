@@ -56,8 +56,8 @@ func noteLabels(src string, opt *markdown.Options) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, m := range noteDef.FindAllStringSubmatch(src, -1) {
-		if !seen[m[1]] {
-			seen[m[1]] = true
+		if k := noteKey(m[1]); !seen[k] {
+			seen[k] = true
 			out = append(out, m[1])
 		}
 	}
@@ -82,8 +82,87 @@ func parseNotes(src string, opt *markdown.Options) (*markdown.Node, string, erro
 	tree, err := markdown.ParseErr([]byte(src), opt)
 	if refs != "" && tree.FirstChild != nil {
 		tree.FirstChild.Unlink()
+		numberNotes(tree)
 	}
 	return tree, src, err
+}
+
+// noteKey is label as the parser compares labels.
+func noteKey(label string) string {
+	return strings.ToUpper(strings.ReplaceAll(strings.ToLower(label), "ß", "ss"))
+}
+
+// numberNotes numbers doc's footnotes and references as the parser does,
+// by first reference, and moves the definitions to the end in that
+// order, those nothing refers to last. References kept as raw inlines
+// become nodes.
+func numberNotes(doc *markdown.Node) {
+	defs := map[string]*markdown.Node{}
+	var rest []*markdown.Node
+	for c := doc.FirstChild; c != nil; {
+		next := c.Next
+		if c.Kind == markdown.FootnoteDefinition {
+			c.Unlink()
+			c.Index, c.RefIndex = 0, 0
+			rest = append(rest, c)
+			if k := noteKey(c.Label); defs[k] == nil {
+				defs[k] = c
+			}
+		}
+		c = next
+	}
+	n := 0
+	var order []*markdown.Node
+	var visit func(root *markdown.Node)
+	visit = func(root *markdown.Node) {
+		root.Walk(func(c *markdown.Node, entering bool) bool {
+			if !entering {
+				return true
+			}
+			if m := noteRef.FindString(c.Literal); c.Kind == markdown.HTMLInline && m != "" && m == c.Literal && defs[noteKey(m[2:len(m)-1])] != nil {
+				c.Kind, c.Label, c.Literal = markdown.FootnoteReference, m[2:len(m)-1], ""
+			}
+			if c.Kind != markdown.FootnoteReference {
+				return true
+			}
+			d := defs[noteKey(c.Label)]
+			if d == nil {
+				return true
+			}
+			first := d.Index == 0
+			if first {
+				n++
+				d.Index = n
+				order = append(order, d)
+			}
+			d.RefIndex++
+			c.Index, c.RefIndex = d.Index, d.RefIndex
+			if first {
+				visit(d)
+			}
+			return true
+		})
+	}
+	visit(doc)
+	for _, d := range rest {
+		if d.Index == 0 {
+			order = append(order, d)
+		}
+	}
+	for _, d := range order {
+		doc.AppendChild(d)
+	}
+}
+
+// shown returns the tree of text and the model for showing it (HTML,
+// blocks): footnotes numbered, those nothing refers to left out.
+func (d *richDoc) shown(text string) *markdown.Node {
+	doc := d.tree(text)
+	numberNotes(doc)
+	for c := doc.LastChild; c != nil && c.Kind == markdown.FootnoteDefinition && c.Index == 0; c = doc.LastChild {
+		c.Unlink()
+	}
+	return doc
 }
 
 // richFits reports whether block b (at list depth depth) maps to
@@ -598,27 +677,32 @@ func (t *mdOut) source(id int, s string) {
 	if t.notes == nil {
 		t.notes = map[string]bool{}
 		for _, l := range noteLabels(t.text, t.d.opt) {
-			t.notes[l] = true
+			t.notes[noteKey(l)] = true
 		}
 	}
 	own := noteLabels(s, t.d.opt)
 	done := map[string]bool{}
 	for _, l := range own {
-		done[l] = true
+		done[noteKey(l)] = true
 	}
 	var pre strings.Builder
 	if len(t.notes) > 0 {
 		for _, m := range noteRef.FindAllStringSubmatch(s, -1) {
-			if l := m[1]; t.notes[l] && !done[l] {
-				done[l] = true
-				pre.WriteString("[^" + l + "]: x\n")
+			if k := noteKey(m[1]); t.notes[k] && !done[k] {
+				done[k] = true
+				pre.WriteString("[^" + m[1] + "]: x\n")
 			}
 		}
 	}
 	if pre.Len() > 0 {
 		pre.WriteByte('\n')
 	}
+	// The paragraph is there without footnotes too: an indented s would
+	// go on with a definition before it.
 	pre.WriteString(t.d.refs + "\n" + noteRefs(own))
+	if len(own) == 0 {
+		pre.WriteString("x\n\n")
+	}
 	back := markdown.Parse([]byte(pre.String()+s), t.d.opt)
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
@@ -905,6 +989,6 @@ func (d *richDoc) html(text string) string {
 	}
 	o.SafeHTML = true
 	var b bytes.Buffer
-	markdown.RenderHTML(&b, d.tree(text), &o)
+	markdown.RenderHTML(&b, d.shown(text), &o)
 	return b.String()
 }

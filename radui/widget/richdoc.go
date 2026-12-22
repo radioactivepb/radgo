@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -258,6 +259,14 @@ func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 			r.end += delta
 			out = append(out, r)
 		default:
+			if r.raw && r.start <= a && b <= r.end && rawWhole(text[r.start:r.end+delta]) {
+				// An edit inside a tag or footnote reference that
+				// leaves one.
+				r.end += delta
+				out = append(out, r)
+				ins = richRun{}
+				continue
+			}
 			// Overlaps [a, b): keep the parts outside it. What is left
 			// of a tag is no longer HTML but text.
 			r.raw = false
@@ -297,6 +306,16 @@ func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 		}
 	}
 	d.normalize(text)
+}
+
+// rawInline matches one HTML tag or footnote reference, or one with its
+// name still to be typed.
+var rawInline = regexp.MustCompile(`^(?:<(?:[A-Za-z][A-Za-z0-9-]*(?: +[A-Za-z_:][A-Za-z0-9_.:-]*(?:="[^"<>]*")?)*)? */?>|</(?:[A-Za-z][A-Za-z0-9-]*)? *>|\[\^[^\[\]\s]*\])$`)
+
+// rawWhole reports whether s can be written to Markdown as it is, as
+// raw HTML or a footnote reference.
+func rawWhole(s string) bool {
+	return !strings.ContainsAny(s, "\n\u2028\uFFFC") && rawInline.MatchString(s)
 }
 
 // addRun inserts r, which must not overlap a run, in order.
@@ -421,6 +440,11 @@ func (d *richDoc) apply(text string, a, b int, fn func(r *richRun)) {
 			add(r)
 			continue
 		}
+		if r.start > pos {
+			gap := richRun{start: pos, end: r.start}
+			fn(&gap)
+			add(gap)
+		}
 		if (r.img != nil || r.raw) && (r.start < a || r.end > b) {
 			add(r) // whole or not at all
 			pos = min(r.end, b)
@@ -430,11 +454,6 @@ func (d *richDoc) apply(text string, a, b int, fn func(r *richRun)) {
 			l := r
 			l.end = a
 			add(l)
-		}
-		if r.start > pos {
-			gap := richRun{start: pos, end: r.start}
-			fn(&gap)
-			add(gap)
 		}
 		m := r
 		m.start, m.end = max(r.start, a), min(r.end, b)

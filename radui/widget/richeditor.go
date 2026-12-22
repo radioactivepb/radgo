@@ -202,7 +202,7 @@ func (e *RichEditor) HTML() string { return e.doc.html(e.Text()) }
 // Blocks returns the content as DocView blocks (MarkdownBlocks of the
 // Markdown tree). Their source ranges are zero.
 func (e *RichEditor) Blocks() []Block {
-	bs := MarkdownBlocks(e.doc.tree(e.Text()))
+	bs := MarkdownBlocks(e.doc.shown(e.Text()))
 	zeroSources(bs)
 	return bs
 }

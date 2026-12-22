@@ -80,7 +80,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 ```go
 const (
     // DefaultMaxHeader bounds one Info, Tracks, SeekHead or Cues
-    // element, and the CodecPrivate of all tracks together, in bytes.
+    // element, the CodecPrivate of all tracks together, and their
+    // names, languages and codec IDs together, in bytes.
     DefaultMaxHeader = 64 << 20
     // DefaultMaxPacket bounds one SimpleBlock or BlockGroup as stored,
     // in bytes.

@@ -81,7 +81,7 @@ func TestStscZeroRunsLinear(t *testing.T) {
 	add(1, 1)
 	ss := []child{{typ: "stsz", data: boundsFull(1, 3)}, {typ: "stco", data: co}, {typ: "stsc", data: sc}}
 	var ts trackState
-	if err := ts.parseStbl(ss, 1<<20); err != nil {
+	if err := ts.parseStbl(ss, 1<<20, 1<<26); err != nil {
 		t.Fatal(err)
 	}
 	if len(ts.samples) != 3 {

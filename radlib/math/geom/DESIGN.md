@@ -266,13 +266,13 @@ c(t) − d(u) = 0. Differences from the note:
   between the hits, so that a crossing at the point where two nearly
   equal curves cross themselves does not join its neighbour, and two
   hits around one loop that the curves follow in opposite directions
-  stay two (`oppositeLoops`, by the discrete Fréchet distance of the
-  two stretches forward and with one reversed). More than 9 merge
+  stay two (`oppositeLoops`, by the Fréchet distance of the two
+  stretches forward and with one reversed). More than 9 merge
   closest in parameters first.
 - The tol floor is 1e-12 of the size and also 2^-48 of the largest
   coordinate: below that, rounding of the coordinates decides.
 - Work: at most 2^12 piece pairs and 64 raw hits for the whole curves,
-  then 2^9 and 16 for each pair of 1/16, about 0.15 s in the worst case
+  then 2^9 and 16 for each pair of 1/16, about 0.2 s in the worst case
   seen. The nearest-point refinement inside the loop is a bounded
   golden-section search, not `Nearest`, whose 2^16-step bound was too
   slow there.

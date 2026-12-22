@@ -624,18 +624,99 @@ func TestIntersectCubicOppositeLoops(t *testing.T) {
 		}
 	}
 
-	// Walkers on a narrow hairpin at different speeds.
-	hairpin := func(tip int) (ps []Point) {
-		for k := range 49 {
-			f := 1 - float64(k)/float64(tip)
-			if k > tip {
-				f = float64(k-tip) / float64(48-tip)
+	// A near-cusp: a loop far narrower than its length.
+	for _, e := range []float64{0.03, 0.01, 0.005} {
+		// (s², s³−e·s) for s in [−1, 1], as a Bézier curve.
+		c := CubicBez{Pt(1, e-1), Pt(-1.0/3, 1+e/3), Pt(-1.0/3, -1-e/3), Pt(1, 1-e)}
+		const tol = 1e-6
+		for i := range 8 {
+			move := func(p Point) Point {
+				return p.Add(Pt(4*tol*(r.Float64()-0.5), 4*tol*(r.Float64()-0.5)))
 			}
-			ps = append(ps, Pt(1-f, 0.01*f))
+			d := CubicBez{move(c.P3), move(c.P2), move(c.P1), move(c.P0)}
+			hs, overlap := c.IntersectCubic(d, tol)
+			if overlap {
+				continue
+			}
+			n := 0
+			for _, h := range hs {
+				if h.P.Dist(Pt(e, 0)) < e/4 {
+					n++
+				}
+			}
+			if n < 2 {
+				t.Errorf("e=%v, case %d: %d hits at the crossing point, want 2: %v", e, i, n, hs)
+			}
+		}
+	}
+}
+
+func TestWalkWithin(t *testing.T) {
+	// Two walkers on a narrow hairpin at different speeds stay together;
+	// around a wide loop in opposite directions they do not.
+	hairpin := func(tip int, w float64) (ps []Point) {
+		for k := range 49 {
+			f := float64(k) / float64(tip)
+			y := 0.0
+			if k > tip {
+				f, y = 1-float64(k-tip)/float64(48-tip), w
+			}
+			ps = append(ps, Pt(f, y))
 		}
 		return ps
 	}
-	if d := walkDist(hairpin(14), hairpin(34)); d > 0.1 {
-		t.Errorf("walkDist on hairpins = %v, want at most a step", d)
+	a, b := hairpin(14, 0.01), hairpin(34, 0.01)
+	if !walkWithin(a, b, 0.011) || walkWithin(a, b[:35], 0.5) {
+		t.Error("hairpins")
+	}
+	// Against the discrete distance on dense points, which is at least
+	// the continuous one and at most one step more.
+	discrete := func(ps, qs []Point) float64 {
+		row := make([]float64, len(qs))
+		for i, p := range ps {
+			diag := 0.0
+			for j, q := range qs {
+				best := 0.0
+				switch {
+				case i == 0 && j > 0:
+					best = row[j-1]
+				case i > 0 && j == 0:
+					best = row[0]
+				case i > 0:
+					best = min(diag, row[j], row[j-1])
+				}
+				diag, row[j] = row[j], max(best, p.Dist(q))
+			}
+		}
+		return row[len(row)-1]
+	}
+	dense := func(ps []Point) (out []Point, step float64) {
+		const n = 60
+		for i := range len(ps) - 1 {
+			for k := range n {
+				out = append(out, ps[i].Lerp(ps[i+1], float64(k)/n))
+			}
+			step = max(step, ps[i].Dist(ps[i+1])/n)
+		}
+		return append(out, ps[len(ps)-1]), step
+	}
+	r := rand.New(rand.NewPCG(25, 9))
+	for range 200 {
+		line := func() (ps []Point) {
+			for range 2 + r.IntN(5) {
+				ps = append(ps, Pt(r.Float64(), r.Float64()))
+			}
+			return ps
+		}
+		p, q := line(), line()
+		dp, sp := dense(p)
+		dq, sq := dense(q)
+		far := discrete(dp, dq)
+		if !walkWithin(p, q, far+1e-9) {
+			t.Fatalf("not within the discrete distance %v\n%v\n%v", far, p, q)
+		}
+		if step := max(sp, sq); walkWithin(p, q, far-step-1e-9) {
+			t.Fatalf("within %v, less than the discrete distance %v by over a step\n%v\n%v", far-step, far, p, q)
+		}
 	}
 }

@@ -61,8 +61,8 @@ type textCache struct {
 }
 
 type instKey struct {
-	f               *sfnt.Font
-	weight, stretch float64
+	f                     *sfnt.Font
+	weight, stretch, opsz float64
 }
 
 type glyphKey struct {
@@ -109,7 +109,11 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	}
 	st.reqKey = strings.Join(st.req.Families, ",") + "|" + strconv.Itoa(st.req.Weight) + "|" +
 		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang
-	st.face = c.instance(c.opts.Fonts.Face(st.req, 0), st)
+	// Like browsers and resvg, a family list that names nothing
+	// installed falls back to serif.
+	primary := st.req
+	primary.Families = append(append([]string(nil), st.req.Families...), "serif")
+	st.face = c.instance(c.opts.Fonts.Face(primary, 0), st)
 	st.features = textFeatures(d, i)
 	var key strings.Builder
 	for _, f := range st.features {
@@ -224,10 +228,7 @@ func (c *conv) spacing(s *cascade.Style, name string) float64 {
 		return 0
 	}
 	v := vs[0]
-	if v.Type == css.Percentage {
-		return v.Num / 100 * numPx(s.Value("font-size"), 16)
-	}
-	if n, ok := c.lengthOf(v, s, axisX); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+	if n, ok := c.lengthOf(v, s, axisOther); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
 		return n
 	}
 	return 0
@@ -351,9 +352,14 @@ func textFeatures(d *textDoc, i int) []shape.Feature {
 	vs := s.Value("font-feature-settings")
 	var tag string
 	val := uint32(1)
+	var settings []shape.Feature
+	valid := true
 	flush := func() {
-		if len(tag) == 4 {
-			set(tag, val)
+		if tag != "" || val != 1 {
+			if !validTag(tag) {
+				valid = false
+			}
+			settings = append(settings, shape.Feature{Tag: tag, Value: val})
 		}
 		tag, val = "", 1
 	}
@@ -377,7 +383,25 @@ func textFeatures(d *textDoc, i int) []shape.Feature {
 		}
 	}
 	flush()
+	if valid { // one bad tag makes the declaration invalid
+		for _, f := range settings {
+			set(f.Tag, f.Value)
+		}
+	}
 	return fs
+}
+
+// validTag reports a four-character OpenType tag of printable ASCII.
+func validTag(t string) bool {
+	if len(t) != 4 {
+		return false
+	}
+	for i := 0; i < 4; i++ {
+		if t[i] < 0x20 || t[i] > 0x7E {
+			return false
+		}
+	}
+	return true
 }
 
 // instance applies a variable font's weight and width axes.
@@ -386,7 +410,11 @@ func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
 		return f
 	}
 	tc := c.textCache()
-	k := instKey{f, float64(st.req.Weight), st.req.Stretch}
+	opsz := 0.0
+	if ident(st.s, "font-optical-sizing") != "none" {
+		opsz = st.size
+	}
+	k := instKey{f, float64(st.req.Weight), st.req.Stretch, opsz}
 	if in, ok := tc.instances[k]; ok {
 		return in
 	}
@@ -398,6 +426,11 @@ func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
 		case "wdth":
 			if st.req.Stretch != 100 {
 				loc["wdth"] = st.req.Stretch
+			}
+		case "opsz":
+			// font-optical-sizing: auto follows the font size.
+			if opsz > 0 {
+				loc["opsz"] = opsz
 			}
 		}
 	}
@@ -619,7 +652,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			if p.Fill != nil {
 				p.Fill.Rule = gfx.NonZero
 			}
-			switch ident(o.st.s, "text-rendering") {
+			switch ident(d.els[0].s, "text-rendering") {
 			case "optimizespeed":
 				p.Aliased = true
 			}
@@ -811,6 +844,7 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 		for _, run := range res.VisualRuns(p.Start, p.End) {
 			a, b := toRune(run.Start), toRune(run.End)
 			var items []shapeItem
+			keys := map[itemKey]bool{}
 			for i := a; i < b; {
 				j := i + 1
 				st := ch.spans[spanOf[i]].st
@@ -818,7 +852,9 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 					ch.spans[spanOf[j]].st.shapeKey == st.shapeKey {
 					j++
 				}
-				items = append(items, shapeItem{start: i, end: j, face: faces[i], span: spanOf[i], script: scripts[i], rtl: run.RTL()})
+				it := shapeItem{start: i, end: j, face: faces[i], span: spanOf[i], script: scripts[i], rtl: run.RTL()}
+				items = append(items, it)
+				keys[it.key(ch)] = true
 				i = j
 			}
 			if run.RTL() {
@@ -826,12 +862,40 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 					items[l], items[r] = items[r], items[l]
 				}
 			}
+			// Like resvg, shape the whole run with each item's font and
+			// keep the item's clusters, so that kerning and contextual
+			// forms carry across span boundaries. With many different
+			// fonts or settings in one run, shape items alone to bound
+			// the work.
+			whole := len(keys) > 1 && len(keys) <= 8
+			shaped := map[itemKey][]shape.Glyph{}
 			for _, it := range items {
-				out = c.shapeItem(ch, rs, spanOf, it, out)
+				lo, hi := it.start, it.end
+				if whole {
+					lo, hi = a, b
+				}
+				k := it.key(ch)
+				gs, ok := shaped[k]
+				if !ok || !whole {
+					gs = c.shapeRange(ch, rs, it, lo, hi)
+					shaped[k] = gs
+				}
+				out = c.clusters(ch, rs, spanOf, it, lo, gs, out)
 			}
 		}
 	}
 	return out
+}
+
+// itemKey identifies the shaping settings of an item.
+type itemKey struct {
+	face   *sfnt.Font
+	key    string
+	script string
+}
+
+func (it shapeItem) key(ch *textChunk) itemKey {
+	return itemKey{it.face, ch.spans[it.span].st.shapeKey, it.script}
 }
 
 // joinsPrevious reports characters that take the font of the character
@@ -841,10 +905,10 @@ func joinsPrevious(r rune) bool {
 		(r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
 }
 
-// shapeItem shapes one item and appends its clusters.
-func (c *conv) shapeItem(ch *textChunk, rs []rune, spanOf []int, it shapeItem, out []cluster) []cluster {
+// shapeRange shapes characters [lo, hi) with an item's settings.
+func (c *conv) shapeRange(ch *textChunk, rs []rune, it shapeItem, lo, hi int) []shape.Glyph {
 	if it.face == nil {
-		return out
+		return nil
 	}
 	tc := c.textCache()
 	sf, ok := tc.shapers[it.face]
@@ -862,20 +926,29 @@ func (c *conv) shapeItem(ch *textChunk, rs []rune, spanOf []int, it shapeItem, o
 	if it.rtl {
 		opt.Direction = shape.RTL
 	}
-	opt.PreContext = rs[max(0, it.start-8):it.start]
-	opt.PostContext = rs[it.end:min(len(rs), it.end+8)]
-	opt.BeginningOfText = it.start == 0
-	opt.EndOfText = it.end == len(rs)
-	gs := shape.Shape(sf, rs[it.start:it.end], opt)
+	opt.PreContext = rs[max(0, lo-8):lo]
+	opt.PostContext = rs[hi:min(len(rs), hi+8)]
+	opt.BeginningOfText = lo == 0
+	opt.EndOfText = hi == len(rs)
+	return shape.Shape(sf, rs[lo:hi], opt)
+}
+
+// clusters appends the clusters of an item from glyphs shaped from
+// character lo on.
+func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo int, gs []shape.Glyph, out []cluster) []cluster {
+	if it.face == nil {
+		return out
+	}
 	m := c.faceMetrics(it.face)
 	for i := 0; i < len(gs); {
 		j := i + 1
 		for j < len(gs) && gs[j].Cluster == gs[i].Cluster {
 			j++
 		}
-		char := it.start + gs[i].Cluster
-		if char >= len(rs) {
-			char = len(rs) - 1
+		char := lo + gs[i].Cluster
+		if char < it.start || char >= it.end {
+			i = j
+			continue
 		}
 		sp := ch.spans[spanOf[char]].st
 		scale := sp.size / m.upem

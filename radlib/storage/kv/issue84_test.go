@@ -6,14 +6,20 @@ import (
 	"testing"
 )
 
-// dieAtSync is a memFile whose process dies at the sync numbered at.
+// dieAtSync is a memFile whose process dies at the sync numbered at. With
+// clean set, the sync fails instead and the writes before it count as
+// done though they never reached the disk, as on Linux.
 type dieAtSync struct {
 	*memFile
-	at int
+	at    int
+	clean bool
 }
 
 func (f *dieAtSync) Sync() error {
 	if f.memFile.syncs+1 == f.at {
+		if f.clean {
+			f.pend = nil
+		}
 		return errCrash
 	}
 	return f.memFile.Sync()
@@ -25,6 +31,11 @@ func (f *dieAtSync) Sync() error {
 // The disk must hold one whole version, not the old meta page over pages
 // the commit had already reused (#84).
 func TestOpenSyncsAdoptedMeta(t *testing.T) {
+	t.Run("died", func(t *testing.T) { testAdoptedMeta(t, false) })
+	t.Run("failed sync", func(t *testing.T) { testAdoptedMeta(t, true) })
+}
+
+func testAdoptedMeta(t *testing.T, clean bool) {
 	const keys = 60
 	fill := func(db *DB, gen int) error {
 		return db.Update(func(tx *Tx) error {
@@ -43,7 +54,7 @@ func TestOpenSyncsAdoptedMeta(t *testing.T) {
 	r := rand.New(rand.NewSource(84 + crashSeed()))
 	for cut := 0; cut < 60; cut++ {
 		f := newMemFile(nil)
-		dying := &dieAtSync{memFile: f}
+		dying := &dieAtSync{memFile: f, clean: clean}
 		db, err := open(dying, true, &Options{PageSize: 512})
 		if err != nil {
 			t.Fatal(err)
@@ -59,7 +70,7 @@ func TestOpenSyncsAdoptedMeta(t *testing.T) {
 		if err := fill(db, 5); err == nil {
 			t.Fatal("the commit did not stop")
 		}
-		if len(f.pend) != 1 {
+		if !clean && len(f.pend) != 1 {
 			t.Fatalf("%d writes not synced, want only the meta page", len(f.pend))
 		}
 

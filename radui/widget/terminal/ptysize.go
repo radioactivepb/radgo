@@ -44,7 +44,7 @@ import (
 // the alternate screen, a program that is not one of the shells known
 // to draw this way: see kindOf) is given every size at once, with the
 // grid, as before. So is a shell that did not answer the last size:
-// sizeWait bounds how long the grid waits, and after it has passed the
+// sizeWait (consoleWait) bounds how long the grid waits, and after it the
 // shell is not waited for again in the same drag (sizes less than
 // sizeRest apart).
 type ptySizer struct {
@@ -62,6 +62,19 @@ type ptySizer struct {
 // sizeWait is how long the grid waits for a program to draw again after
 // its pty was given a size, before it takes the size anyway.
 const sizeWait = 150 * time.Millisecond
+
+// consoleWait is sizeWait for a Windows pseudo console. It does answer
+// every size, only late when the computer is busy, and an answer that is
+// given up on would be drawn on a grid of another size.
+const consoleWait = 500 * time.Millisecond
+
+// wait is how long to wait for the program at the terminal.
+func (z *ptySizer) wait() time.Duration {
+	if conPTY {
+		return consoleWait
+	}
+	return sizeWait
+}
 
 // sizeRest is the pause between two sizes after which a shell that did
 // not answer is waited for again.
@@ -169,7 +182,7 @@ func (v *View) holdSize() bool {
 		z.silent = false
 	}
 	if z.awaiting {
-		if time.Since(z.since) < sizeWait {
+		if time.Since(z.since) < z.wait() {
 			return true // the newest size is given when this one is taken
 		}
 		// Its timer was lost with the window it ran in.
@@ -179,7 +192,15 @@ func (v *View) holdSize() bool {
 		z.silent = true
 	}
 	z.awaiting = false
-	v.c.scr.CancelResize()
+	// The screen forgets a size still waiting only when no other one is
+	// given: ResizeAtRedraw follows the edited line from the last to the
+	// next, and a line editor may be in the middle of drawing it.
+	hold := false
+	defer func() {
+		if !hold {
+			v.c.scr.CancelResize()
+		}
+	}()
 	if !v.redraws() {
 		return false
 	}
@@ -192,9 +213,6 @@ func (v *View) holdSize() bool {
 	if z.silent {
 		// It does not draw again, so its line is text like any other.
 		v.c.scr.SetShellEditing(false)
-		if conPTY {
-			z.silent = false // it was only late: it answers every size
-		}
 		return false
 	}
 	cols, rows := v.c.want[0], v.c.want[1]
@@ -206,7 +224,8 @@ func (v *View) holdSize() bool {
 	pty.SetSize(v.ptyF, ws)
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
 	z.awaiting, z.since = true, time.Now()
-	v.sizeTimer(sizeWait)
+	v.sizeTimer(z.wait())
+	hold = true
 	return true
 }
 
@@ -313,7 +332,7 @@ func (v *View) sizeAttached() {
 		v.sizeSettles()
 	}
 	if z := &v.sz; z.awaiting {
-		v.sizeTimer(max(sizeWait-time.Since(z.since), 0))
+		v.sizeTimer(max(z.wait()-time.Since(z.since), 0))
 	}
 }
 

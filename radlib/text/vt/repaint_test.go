@@ -425,6 +425,40 @@ func TestRepaintLeavesLine(t *testing.T) {
 	}
 }
 
+// TestRepaintHalfGivenUp: what was not painted yet when a repaint is given
+// up on is still there.
+func TestRepaintHalfGivenUp(t *testing.T) {
+	for _, next := range [][2]int{{40, 1}, {30, 4}, {60, 12}} {
+		c := newConsole(40, 10)
+		want := append(numbered(1, 50), "$")
+		c.print(strings.Join(numbered(1, 50), "\r\n") + "\r\n$ ")
+		c.size(40, 6)
+		c.term.Write([]byte(c.paint[:len(c.paint)/2]))
+		c.term.CancelResize()
+		c.term.Resize(40, 6)
+		wantLines(t, c.term, want)
+		c.size(next[0], next[1])
+		c.send(0)
+		wantLines(t, c.term, want)
+	}
+}
+
+// TestRepaintAfterEnter: a line that was entered before the repaint came is
+// no longer edited, and output that repeats a part of it is kept.
+func TestRepaintAfterEnter(t *testing.T) {
+	c := newConsole(40, 3)
+	c.print("one\r\ntwo\r\n$ echo hi & echo yo")
+	c.term.ResizeAtRedraw(50, 3)
+	p := c.term.pend
+	c.print("\r\nhi\r\nyo\r\n")
+	c.size(50, 3)
+	c.term.pend.line, c.term.pend.drawn = p.line, p.drawn
+	c.send(0)
+	c.print("hi\r\nyo\r\n$ ")
+	c.term.Write([]byte("\x1b[3;3H"))
+	wantLines(t, c.term, []string{"one", "two", "$echohi&echoyo", "hi", "yo", "hi", "yo", "$"})
+}
+
 // painted is a console whose terminal has just taken a size.
 func painted() *console {
 	c := newConsole(40, 6)
@@ -458,10 +492,14 @@ func TestRepaintSoonAfter(t *testing.T) {
 		}
 	}
 	t.Run("clear", func(t *testing.T) {
-		c := painted()
-		c.term.Write([]byte("\x1b[2J\x1b[3J\x1b[H"))
-		if g := c.term.testLines(); len(g) > 0 {
-			t.Errorf("cleared text is back: %q", g)
+		for _, p := range [][]string{{"\x1b[2J\x1b[3J\x1b[H"}, {"\x1b[H\x1b[2J\x1b[3J"}, {"\x1b[H\x1b[3J\x1b[2J"}, {"\x1b[H\x1b[2J\x1b[3J", "\x1b[H"}, {"\x1b[H\x1b[3J", "\x1b[2J\x1b[H"}} {
+			c := painted()
+			for _, w := range p {
+				c.term.Write([]byte(w))
+			}
+			if g := c.term.testLines(); len(g) > 0 {
+				t.Errorf("cleared text is back after %q: %q", p, g)
+			}
 		}
 	})
 	t.Run("mark", func(t *testing.T) {

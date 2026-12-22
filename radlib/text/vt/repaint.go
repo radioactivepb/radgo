@@ -140,8 +140,10 @@ func (s *Screen) repaintAddress(home bool) {
 		r.pos.track = p.track
 		s.savePositions()
 		r.line = s.cursorLine()
-		if strings.Contains(p.line, r.line) {
-			r.line = p.line // a line editor is in the middle of drawing it
+		if p.drawn && r.line == "" && s.lastText() == p.line || !p.drawn && strings.Contains(p.line, r.line) {
+			// The cursor has left it, but nothing was printed since, or a
+			// line editor is in the middle of drawing it.
+			r.line = p.line
 		}
 		r.hidden = p.hidden
 		r.other = s.grid()
@@ -395,6 +397,7 @@ func (s *Screen) lookAbove(from Pos, ok bool) {
 // repaintErase does an ED 2 or 3 that comes in the middle of a repaint to
 // the old grid: what it erases is not to go into the history.
 func (s *Screen) repaintErase(mode int) {
+	s.rep.last = lookup{} // it has what is erased now
 	s.swapGrid()
 	s.eraseDisplay(mode)
 	if mode == 2 {
@@ -474,8 +477,25 @@ func (s *Screen) cursorLine() string {
 		a = min(a, s.above.from.Line)
 	}
 	var t []rune
-	for n := a; n <= b; n++ {
+	for n := max(a, b-maxAbove); n <= b; n++ {
 		t = appendText(t, s.AbsLine(n))
+	}
+	return string(t)
+}
+
+// lastText returns the text of the last logical line that has any, looking
+// back a few screens.
+func (s *Screen) lastText() string {
+	n := s.hist.total + int64(s.rows) - 1
+	for first := max(n-int64(4*s.rows), s.FirstLine()); n > first && textless(s.AbsLine(n)); n-- {
+	}
+	a, b := s.logical(n)
+	if s.above.set {
+		a = min(a, s.above.from.Line)
+	}
+	var t []rune
+	for ; a <= b; a++ {
+		t = appendText(t, s.AbsLine(a))
 	}
 	return string(t)
 }
@@ -499,9 +519,9 @@ func readOld(g gridState, want int) oldText {
 	}
 	cur := g.hist.total + int64(g.cur.y)
 	first, have := cur, 0
-	for ; ; first-- {
+	for least := g.hist.total - maxAbove - int64(g.rows); ; first-- {
 		have += len(appendText(nil, row(first)))
-		if first <= g.hist.total && have >= want || first <= g.hist.total-int64(g.hist.n) {
+		if first <= g.hist.total && have >= want || first <= max(g.hist.total-int64(g.hist.n), least) {
 			break
 		}
 	}
@@ -750,30 +770,69 @@ func (s *Screen) repaintSettle() {
 }
 
 // repaintDrop forgets a repaint that did not become whole, between
-// Writes. The screen is the old grid still. What a program has printed on
-// the new one meanwhile is put below the old text.
+// Writes. The screen is the old grid still, and keeps all it has. Rows of
+// the new one that are not the start of a repaint of that, nor the edited
+// line, are what a program has printed meanwhile, and go below it.
 func (s *Screen) repaintDrop() {
-	r := &s.rep
-	cols, rows := s.cols, s.rows
-	keep := false
-	if r.live {
-		for _, l := range r.other.lines {
-			keep = keep || !s.ownRow(l)
-		}
-		for i := range r.other.hist.n {
-			keep = keep || !s.ownRow(r.other.hist.at(i))
-		}
-	}
-	if !keep {
-		s.rep = repaint{}
+	r := s.rep
+	s.rep = repaint{}
+	if !r.live {
 		return
 	}
-	resized, track := s.resized, r.pos.track
-	s.swapGrid()
-	s.takeRepaint()
-	s.rep = repaint{}
-	s.Resize(cols, rows, track...)
-	s.resized = resized
+	g := r.other
+	s.cur.style, s.cur.charset, s.cur.gl, s.cur.link = g.cur.style, g.cur.charset, g.cur.gl, g.cur.link
+	var rows [][]Cell
+	for i := range g.hist.n {
+		rows = append(rows, append([]Cell(nil), g.hist.at(i)...))
+	}
+	end := g.rows
+	for end > 0 && textless(g.lines[end-1]) {
+		end--
+	}
+	rows = append(rows, g.lines[:end]...)
+	below := g.cur.y >= end // the cursor is on a new row
+
+	// What of it is in the old text.
+	texts, all := make([]string, len(rows)), 0
+	for i, l := range rows {
+		texts[i] = string(appendText(nil, l))
+		all += len(texts[i])
+	}
+	old := string(readOld(s.grid(), all).text)
+	seen := len(rows)
+	for seen > 0 && !strings.Contains(old, strings.Join(texts[:seen], "")) {
+		seen--
+	}
+	var more [][]Cell
+	for i := seen; i < len(rows); i++ {
+		if l := rows[i]; !textless(l) && (r.line == "" || !strings.Contains(r.line, texts[i])) {
+			more = append(more, l)
+		}
+	}
+	if len(more) == 0 {
+		return
+	}
+	more, _, _ = rewrap(more, 0, 0, s.cols)
+	y := s.rows - 1
+	for y > s.cur.y && textless(s.primary.lines[y]) {
+		y--
+	}
+	next := func() {
+		if y++; y == s.rows {
+			y--
+			s.scrollUp(0, y, 1)
+		}
+	}
+	for _, l := range more {
+		next()
+		clear(s.primary.lines[y])
+		copy(s.primary.lines[y], l)
+	}
+	if below {
+		next()
+	}
+	s.cur.x, s.cur.y, s.cur.wrapNext = min(g.cur.x, s.cols-1), y, false
+	s.markAllDirty()
 }
 
 // lineAbove is the start of the line being edited when a repaint shows

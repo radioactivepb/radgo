@@ -247,7 +247,7 @@ func (b *cocoaBackend) pollState() {
 		}
 		b.kbFocus = key
 		if b.desk != nil {
-			b.desk.refresh() // appearance changes can't be observed without callbacks
+			b.desk.refresh() // in case no notification came (see observeLook)
 		}
 		if key != nil {
 			key.w.focused = true
@@ -373,6 +373,17 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
 			appKey := false
 			if b.kbFocus != nil {
+				// Command-Q while a dialog is open quits like the
+				// standard Quit item. An app item with that key would
+				// get it as a KeyEvent in the dialog's window, which
+				// does not know its owner's items (#111).
+				if quitChord(ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) &&
+					b.kbFocus.w.inModal() {
+					if !ev.SendBool("isARepeat") {
+						b.menus.quit()
+					}
+					return
+				}
 				code := uint16(ev.SendUint("keyCode"))
 				appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
 			}
@@ -1316,9 +1327,13 @@ func (cw *cocoaWindow) close() {
 	if cw.parent != nil {
 		cw.parent.win.Send("removeChildWindow:", cw.win)
 	}
+	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner()
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
+	if wasKey {
+		cw.keyToOwner()
+	}
 	cw.win.Release()
 	cw.view.Release()
 	for _, s := range cw.surfaces {

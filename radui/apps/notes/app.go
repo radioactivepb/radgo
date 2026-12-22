@@ -87,7 +87,10 @@ func newApp(root *widget.Root, store *Store, set Settings, setPath string) *App 
 		a.syntax = h
 	}
 	a.build()
-	root.OnThemeChange = a.applyStyling
+	root.OnThemeChange = func(t *widget.Theme) {
+		a.darkMenu = t.Scheme == widget.Dark // the desktop may have changed it
+		a.applyStyling(t)
+	}
 	a.rescan()
 	a.applySettings()
 	for _, rel := range a.set.Tabs {

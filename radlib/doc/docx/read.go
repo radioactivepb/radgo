@@ -65,12 +65,18 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	rd.rels = map[string]opc.Rel{}
+	// A document has one part of each of these kinds. Only the first
+	// relationship of a kind is followed: a file can repeat one many
+	// times, and each would parse the part again.
+	var styles, numbering bool
 	for _, rel := range rels {
 		rd.rels[rel.ID] = rel
 		switch {
-		case rel.HasType("/styles") && !rel.External:
+		case rel.HasType("/styles") && !rel.External && !styles:
+			styles = true
 			rd.readStyles(rel.Target)
-		case rel.HasType("/numbering") && !rel.External:
+		case rel.HasType("/numbering") && !rel.External && !numbering:
+			numbering = true
 			rd.readNumbering(rel.Target)
 		}
 	}
@@ -112,11 +118,14 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 			doc.Margins = l / 20
 		}
 	}
+	var footnotes, endnotes bool
 	for _, rel := range rels {
 		switch {
-		case rel.HasType("/footnotes") && !rel.External:
+		case rel.HasType("/footnotes") && !rel.External && !footnotes:
+			footnotes = true
 			doc.Footnotes = rd.readNotes(rel.Target, "footnote")
-		case rel.HasType("/endnotes") && !rel.External:
+		case rel.HasType("/endnotes") && !rel.External && !endnotes:
+			endnotes = true
 			doc.Endnotes = rd.readNotes(rel.Target, "endnote")
 		}
 	}

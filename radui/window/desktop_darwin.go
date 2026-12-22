@@ -12,8 +12,8 @@ import (
 )
 
 // cocoaDesktop reads appearance from AppKit and shows NSOpenPanel and
-// NSSavePanel. Without callbacks from AppKit it can't be told about
-// appearance changes, so it looks again whenever the key window changes.
+// NSSavePanel. It reads the appearance again when macOS says that it
+// changed (observeLook) and whenever the key window changes.
 type cocoaDesktop struct {
 	b    *cocoaBackend
 	look AppearanceEvent

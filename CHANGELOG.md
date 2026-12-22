@@ -224,6 +224,7 @@ Branch `v0.3` (the old v2.1 line).
 - window: touch, pen and touchpad gestures (`TouchEvent`, `PenEvent`, `GestureEvent`), not on X11.
 - window: any data type on the clipboard (`SetClipboardData`, radui #186), `LockPointer` (radui #279) and cursors from pictures.
 - window: monitors, desktop position (radui #286), size limits, icon, keep above, hide and show, and `RequestAttention`.
+- window (macOS): a change of light and dark, the accent colour, Increase contrast or Reduce motion in System Settings is reported at once as an `AppearanceEvent`; it was noticed only when another window got the keyboard. The charts example's Dark switch, the widgets example's one on the Theme page and Notes' Dark Mode item show the current look, also after the system changed it (#109).
 
 ## Unreleased (0.2.2)
 

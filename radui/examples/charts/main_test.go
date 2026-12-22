@@ -7,8 +7,10 @@ import (
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/internal/testutil"
+	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/pdfexport"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
@@ -50,4 +52,36 @@ func TestDashboard(t *testing.T) {
 	if !bytes.HasPrefix(buf.Bytes(), []byte("%PDF-")) {
 		t.Fatalf("export does not start with %%PDF-: %q", buf.Bytes()[:min(16, buf.Len())])
 	}
+}
+
+// The Dark switch shows the theme the window has, at the start and when
+// the desktop changes, one click changes it, and from then on the
+// desktop no longer does (#109).
+func TestDarkSwitch(t *testing.T) {
+	h := widgettest.New(t, widget.NewLabel(""), nil)
+	r := h.Root()
+	r.SetFollowSystem(true)
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark})
+	dark := darkSwitch(r)
+	r.SetContent(dark)
+	h.Frame()
+	click := func() { h.Find(a11y.RoleToggleButton, "Dark").Click() }
+	check := func(when string, want widget.Scheme) {
+		t.Helper()
+		if r.Theme().Scheme != want || dark.On() != (want == widget.Dark) {
+			t.Errorf("%s: theme %v, switch on %v; want %v", when, r.Theme().Scheme, dark.On(), want)
+		}
+	}
+	check("start on a dark desktop", widget.Dark)
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferLight})
+	check("desktop turned light", widget.Light)
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark})
+	check("desktop turned dark", widget.Dark)
+	click()
+	check("one click", widget.Light)
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferLight})
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark})
+	check("desktop changed after the click", widget.Light)
+	click()
+	check("second click", widget.Dark)
 }

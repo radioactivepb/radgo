@@ -400,3 +400,48 @@ func TestSeekClusterSizeZero(t *testing.T) {
 		}
 	}
 }
+
+// TestSeekClusterBetweenKeys: without Cues, Seek goes back to an earlier
+// cluster when the one before the target starts between key frames (#146).
+func TestSeekClusterBetweenKeys(t *testing.T) {
+	const clusters = 700 // more than are kept
+	for _, tc := range []struct{ gop, first int }{{1, 0}, {3, 0}, {10, 0}, {200, 0}, {clusters, 0}, {clusters, 2}} {
+		key := func(i int) bool { return i >= tc.first && (i-tc.first)%tc.gop == 0 }
+		var w ElementWriter
+		w.Master(idEBML, func(w *ElementWriter) { w.String(idDocType, "matroska") })
+		w.Master(idSegment, func(w *ElementWriter) {
+			w.Master(idTracks, func(w *ElementWriter) {
+				w.Master(idTrackEntry, func(w *ElementWriter) {
+					w.Uint(idTrackNumber, 1)
+					w.Uint(idTrackType, 1)
+					w.String(idCodecID, "V_VP8")
+				})
+			})
+			for i := range clusters {
+				w.Master(idCluster, func(w *ElementWriter) {
+					w.Uint(idTimestamp, uint64(i)*1000)
+					flags := byte(0)
+					if key(i) {
+						flags = 0x80
+					}
+					w.Bytes(idSimpleBlock, []byte{0x81, 0, 0, flags, 'x'})
+				})
+			}
+		})
+		r := openMKV(t, w.Buf)
+		for _, i := range []int{0, 1, 2, 3, 5, 9, 10, 199, 200, 411, 599, clusters - 1} {
+			if err := r.Seek(1, time.Duration(i)*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			k := i // the last key frame at or before i, or -1
+			for k >= 0 && !key(k) {
+				k--
+			}
+			p, err := r.ReadPacket()
+			far := k < 0 || i-k >= maxBack // then it may stay at i
+			if at := p.PTS / 1000; err != nil || at != int64(k) && !(far && at == int64(i)) {
+				t.Errorf("a key frame every %d s from %d: Seek to %d s gives %d ms, want %d s, %v", tc.gop, tc.first, i, p.PTS, k, err)
+			}
+		}
+	}
+}

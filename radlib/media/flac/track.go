@@ -33,6 +33,11 @@ type track struct {
 // that can seek. The Reader ends where the next stream of a chained Ogg
 // file begins, such as the next song of a radio station.
 //
+// Samples that the container hides at the start (Track.CodecDelay, such as
+// the edit list of an MP4 file that was cut without encoding it again) are
+// left out: position 0 is the first one after them, and Length does not
+// count them. The MD5 of such a track is not checked after a SeekFrame.
+//
 // The Reader calls d.ReadPacket and drops the packets of other tracks. To
 // decode several tracks of one file, give each decoder a Demuxer of your
 // own that hands out the packets of its track.
@@ -48,7 +53,7 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 		if !ok {
 			return nil, fmt.Errorf("%w: the track has no setup data", ErrFormat)
 		}
-		r := &Reader{track: &track{dm: d, id: t.ID, scale: t.Timescale}}
+		r := &Reader{trim: max(t.CodecDelay, 0), track: &track{dm: d, id: t.ID, scale: t.Timescale}}
 		for _, x := range d.Tracks() {
 			r.track.group = append(r.track.group, x.ID)
 		}
@@ -227,7 +232,7 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 		return false, nil
 	}
 	if !d.varied && d.fixed == 0 {
-		// The first two frames tell what the numbers mean.
+		// Two frames tell what the numbers mean.
 		t.gate.reset()
 		if err := sk.Seek(t.id, max(t.zero, 0)); err != nil {
 			return !cannotSeek(err), fmt.Errorf("flac: %w", err)
@@ -241,14 +246,14 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 			t.held = true
 			return true, nil
 		}
-		if h.number == d.number0 {
-			if h, err = t.header(&d.in); err == io.EOF { // only one frame
-				d.settleOne()
-			} else if err != nil {
-				return true, err
-			} else {
-				d.settle(&h)
-			}
+		// With hidden samples the container may not go back to the first
+		// frame, but any two frames in a row will do.
+		if next, err := t.header(&d.in); err == nil {
+			d.settle(h.number, h.block, &next)
+		} else if err != io.EOF {
+			return true, err
+		} else if h.number-d.number0 < uint64(d.block) { // the last or only frame, and no sample number
+			d.settleOne()
 		}
 		if d.fixed == 0 {
 			return true, errNoNumbers

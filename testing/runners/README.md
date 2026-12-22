@@ -1,6 +1,14 @@
 # Smoke test runners
 
-RadLib and RadUI live in one repo, `radon/radgo` (one Go module `git.radon.win/radon/radgo`; RadLib in `radlib/`, RadUI in `radui/`). The live runners are `run-smoke-0.2.1.sh` / `.ps1` (the radgo 0.2.1 kit, [../v0.2.1-smoke-tests.md](../v0.2.1-smoke-tests.md)). They clone or fetch radgo once into the work folder, check out `origin/main` (or `RADTEST_REF`), and run tests from `radlib/` and `radui/` inside that one checkout. Git login for git.radon.win is your normal one (the script never takes a token). For a later 0.x release, copy the newest kit and runners under a new name and change the notes and item list.
+RadLib and RadUI live in one repo, `radon/radgo` (one Go module `git.radon.win/radon/radgo`; RadLib in `radlib/`, RadUI in `radui/`). The live runners are `run-smoke-0.3.sh` / `.ps1`, for the kit in [../v0.3-smoke-tests.md](../v0.3-smoke-tests.md).
+
+- The kit file is the only list. Each `### name: Title (kind, time)` under a machine's `##` heading is an item, run by the function `do_name` (bash) or `Do-name` (PowerShell). The runners print the item's text as it is, so edit texts there. `--dry-run` / `-DryRun` prints every item and fails if one has no function.
+- They test `origin/v0.3`, or `RADTEST_REF` (a branch, tag or commit), in one checkout inside the work folder. `RADTEST_SRC` clones from a local repo and `RADTEST_DIR` moves the work folder.
+- They read the `qa2sys` lines `RESULT ...`, `image`, `monitor`, `activate`, `checked:`, `closed:`, `pressed`, `online:`, `on battery:` and `elevated:`. Keep those when you change the helper.
+- The `.ps1` stays ASCII and works in Windows PowerShell 5.1.
+- For the next release, copy the kit file and both runners under a new name.
+
+The 0.2.1 kit and its runners stay for reference; the notes below are about them.
 
 The runners of the older kits (the 0.2.0 kit and the RadLib/RadUI 1.x kits) are history, in [../archive/runners/](../archive/runners/README.md). They name the old repos radlib-go and radui-go and point at commits there, so they do not run against radgo.
 

@@ -233,6 +233,8 @@ Init starts crash capture for the program called name (the folder name in the st
 
 Only one Recorder can be active in a process; Init returns ErrActive while one is. Init does not start goroutines.
 
+Inside a sys/elevate helper process Init returns an error: the helper runs with administrator rights and must not write to the user's folders (new in 0.3).
+
 <a name="Recorder.Close"></a>
 ### func (\*Recorder) Close
 

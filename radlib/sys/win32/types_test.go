@@ -38,6 +38,7 @@ func TestStructSizes(t *testing.T) {
 		{"OPENFILENAMEW", unsafe.Sizeof(OpenFileName{}), pick(88, 152)},
 		{"BROWSEINFOW", unsafe.Sizeof(BrowseInfo{}), pick(32, 64)},
 		{"GUID", unsafe.Sizeof(GUID{}), 16},
+		{"SHELLEXECUTEINFOW", unsafe.Sizeof(ShellExecuteInfo{}), pick(60, 112)},
 		{"NOTIFYICONDATAW", unsafe.Sizeof(NotifyIconData{}), pick(956, 976)},
 		{"ICONINFO", unsafe.Sizeof(IconInfo{}), pick(20, 32)},
 	}

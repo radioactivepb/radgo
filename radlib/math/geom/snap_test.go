@@ -326,7 +326,8 @@ func checkArrangement(t *testing.T, in []iseg, fs []frag, dbg *snapDebug) {
 	}
 	// The hot pixels are exactly the end points and the pixels of the
 	// crossings, and each segment's path is exactly the hot pixels it
-	// meets, in order along it. Checked with big.Rat.
+	// meets, in order along it; or, for a segment that does not move,
+	// those with their centre on it. Checked with big.Rat.
 	want := map[Point]bool{}
 	for i, s := range in {
 		want[s.a], want[s.b] = true, true
@@ -347,14 +348,44 @@ func checkArrangement(t *testing.T, in []iseg, fs []frag, dbg *snapDebug) {
 	if len(dbg.paths) != len(in) {
 		t.Fatalf("%d paths for %d segments", len(dbg.paths), len(in))
 	}
+	// A segment moves when it misses the centre of a pixel where it
+	// crosses another, or where another segment that moves misses it.
+	all := make([][]Point, len(in))
+	moves := make([]bool, len(in))
+	pulled := map[Point]bool{}
 	for i, s := range in {
-		box := BoundsOf(s.a, s.b)
-		var path []Point
-		for _, h := range dbg.hot {
-			if h.X < box.Min.X-1 || h.X > box.Max.X+1 || h.Y < box.Min.Y-1 || h.Y > box.Max.Y+1 {
-				continue
+		for _, u := range in {
+			if properCrossG(s.a, s.b, u.a, u.b) {
+				if c := crossPixelRat(s.a, s.b, u.a, u.b); geomOrientRat(s.a, s.b, c) != 0 {
+					pulled[c] = true
+				}
 			}
+		}
+		for _, h := range dbg.hot {
 			if hitsPixelRat(s.a, s.b, h) {
+				all[i] = append(all[i], h)
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for i, s := range in {
+			for _, h := range all[i] {
+				if !moves[i] && pulled[h] && geomOrientRat(s.a, s.b, h) != 0 {
+					moves[i], changed = true, true
+				}
+			}
+			for _, h := range all[i] {
+				if moves[i] && !pulled[h] && geomOrientRat(s.a, s.b, h) != 0 {
+					pulled[h], changed = true, true
+				}
+			}
+		}
+	}
+	for i, s := range in {
+		var path []Point
+		for _, h := range all[i] {
+			if moves[i] || geomOrientRat(s.a, s.b, h) == 0 {
 				path = append(path, h)
 			}
 		}
@@ -497,6 +528,50 @@ func TestToGrid(t *testing.T) {
 		got := toGrid(Pt(c.v, c.v), 1)
 		if got.X != c.want || math.Signbit(got.X) != math.Signbit(c.want) {
 			t.Errorf("toGrid(%v) = %v, want %v", c.v, got.X, c.want)
+		}
+	}
+}
+
+// The segment index finds every crossing pair, for segments of all
+// lengths and directions.
+func TestSegIndex(t *testing.T) {
+	rng := rand.New(rand.NewPCG(11, 12))
+	b := newBudget("test", Limits{MaxWork: 1 << 40})
+	for trial := range 60 {
+		var segs []iseg
+		size := math.Ldexp(1, 5+trial%46)
+		dir := Pt(rng.Float64()*2-1, rng.Float64()*2-1)
+		for range 300 {
+			p := Pt((rng.Float64()-0.5)*size, (rng.Float64()-0.5)*size)
+			q := Pt((rng.Float64()-0.5)*size, (rng.Float64()-0.5)*size)
+			if trial%3 > 0 { // nearly parallel, or short
+				q = at(p, size*rng.Float64()/2, dir)
+			}
+			if trial%3 == 2 {
+				q = Pt(p.X+float64(rng.IntN(9)-4), p.Y+float64(rng.IntN(9)-4))
+			}
+			segs = addEdge(segs, toGrid(p, 1), toGrid(q, 1), 0)
+		}
+		ix, err := newSegIndex(segs, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, s := range segs {
+			got := map[int32]bool{}
+			if err := ix.search(int32(i), s.a, s.b, b, func(j int32) error {
+				if got[j] || int(j) <= i {
+					t.Fatalf("trial %d: segment %d finds %d twice or out of order", trial, i, j)
+				}
+				got[j] = true
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for j := i + 1; j < len(segs); j++ {
+				if properCrossG(s.a, s.b, segs[j].a, segs[j].b) && !got[int32(j)] {
+					t.Fatalf("trial %d: %+v does not find %+v", trial, s, segs[j])
+				}
+			}
 		}
 	}
 }

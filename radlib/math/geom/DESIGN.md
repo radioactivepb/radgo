@@ -88,12 +88,44 @@ follows records the choices, and where the code differs from the note.
 - **Hot pixels.** The rounded crossing of two grid segments is
   estimated in float64 with an error bound and recomputed with
   `math/big.Int` when it is within the bound of a pixel edge
-  (`crossPixel`). Each segment is routed through every hot pixel it
-  passes (exact half-open test `hitsPixel`), in order of the pixel
+  (`crossPixel`). Each segment that moves (see below) is routed through
+  every hot pixel it passes (exact half-open test `hitsPixel`), in order of the pixel
   centres' projection on the segment, which is valid because the pixels
   are grid-aligned squares. A last pass splits fragments at hot centres
   on their interior, and equal fragments merge by summing their winding
   deltas. Crossings and touches each count against `MaxIntersections`.
+- **Only what has to move moves.** Plain snap rounding pulls a segment
+  to the centre of every hot pixel it passes, also when nothing needs
+  rounding there. With a grid as coarse as the data that changed valid
+  whole-number input: the edge (3,0)–(2,1) passes the pixel of (3,1) at
+  its corner, so a triangle of these points vanished. The engine moves a
+  segment only if it misses the centre of a pixel where one of its own
+  crossings lies, or of a pixel that another moving segment, which also
+  misses the centre, is pulled to (`hotHits.moving` follows these from
+  segment to segment). All others stay exactly as they are and are only
+  split at the hot centres on them.
+  This makes no new crossings. Take a segment t that moves and one, u,
+  that does not, and shrink the hot pixels to their centres. A bend of t
+  starts in a pixel c and moves straight to its centre. If u passes
+  through c, then u goes through the centre (else it would move too), or
+  t does and its bend is at rest there; either way the bend stays on its
+  side of u until it lands on the centre. If u does not pass through c,
+  the bend does not reach u at all. An end of u is the centre of a hot
+  pixel; if t passes through it, the bend there goes to that end, and if
+  not, t's pieces reach that end at the last moment or never, as in the
+  usual proof (every point moves at most half a step in x and in y). So
+  the two meet only at hot centres, where both are split. Two moving
+  segments are the usual case, and two that stay cross only at a grid
+  point, which is a hot centre on both. `checkArrangement` tests this by
+  brute force, and `windFrags` refuses an arrangement that is not planar.
+- **Finding crossings.** `segIndex` is a binary tree over the segments.
+  Each node has a box and also the strip its segments fill along their
+  main direction, because the boxes of parallel diagonal lines all
+  overlap. Cuts go across the axis (x, y, along or across the main
+  direction) where the middles are spread most for the segments' width.
+  So a hatch costs the same at every angle. Long parallel lines of
+  random lengths at random places are the worst case seen without
+  crossings: 32 000 of them pass the default limits, 100 000 do not.
 - **Error bound.** Rounding an input vertex moves it at most Grid·√2/2,
   and routing an edge through the hot pixels it passes moves it at most
   that again, so a boolean is within √2·Grid of the exact answer
@@ -107,8 +139,10 @@ follows records the choices, and where the code differs from the note.
   slowest hostile inputs tried (a random ring that crosses itself 2^20
   times, bundles of nearly parallel segments) take 1 to 5 s and up to
   about 600 MB on a 2.3 GHz Xeon.
-- **Winding** by a sweep over the snapped graph with a sorted slice as
-  the status, as the note says.
+- **Winding** by a sweep over the snapped graph with a sorted list
+  as the status, in blocks of at most 512 entries (`sweepList`), so that
+  a comb, where one sweep line crosses half of the edges, does not cost
+  n² moves.
 - **Assembly (differs from note §3.6 in one step).** Rings are walked
   with the sharpest left turn and split at repeated vertices, so every
   ring is simple; collinear vertices are dropped; rings start at their
@@ -185,9 +219,10 @@ A sweep over the vertices finds proper crossings (Shamos–Hoey). At
 each point where rings touch, the half-edges are sorted by angle and
 checked for bracket nesting: interleaving means the rings cross there.
 A union-find over rings and touch points finds a disconnected
-interior. Hole containment and polygon overlap use an R-tree of edges
-and exact point location. O((n + k) log n) comparisons plus O(n·a)
-slice moves, a the edges across a vertical line.
+interior. The edge just below each ring's first vertex gives the ring
+around it, which settles hole containment and polygon overlap for valid
+input. Only when that finds a problem do an R-tree of edges and exact
+point location find which one to report. O((n + k) log n) comparisons.
 
 `crossFast` decides an orientation in float64 when Shewchuk's filter
 can, and also when the four coordinate differences are exact (points on

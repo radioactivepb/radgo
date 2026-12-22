@@ -3,7 +3,6 @@ package geom
 import (
 	"errors"
 	"slices"
-	"sort"
 )
 
 // errEngine reports a broken engine invariant. It never happens on any
@@ -29,22 +28,26 @@ func windFrags(fs []frag, w *budget) ([][2]int32, error) {
 	if err := w.spend(len(evs) * bitLen(len(evs))); err != nil {
 		return nil, err
 	}
-	var status, mid []int32
+	var status sweepList
+	var mid []int32
 	next := 0
 	for _, p := range evs {
 		steps := 1
-		lo := sort.Search(len(status), func(k int) bool {
+		lo := status.search(func(id int32) bool {
 			steps++
-			f := &fs[status[k]]
+			f := &fs[id]
 			return f.b == p || orientG(f.a, f.b, p) != CounterClockwise
 		})
 		hi := lo
-		for hi < len(status) && fs[status[hi]].b == p {
-			hi++
+		up, hasUp := status.at(hi)
+		for hasUp && fs[up].b == p {
+			hi = status.next(hi)
+			up, hasUp = status.at(hi)
 		}
-		if hi < len(status) && orientG(fs[status[hi]].a, fs[status[hi]].b, p) != Clockwise {
+		if hasUp && orientG(fs[up].a, fs[up].b, p) != Clockwise {
 			return nil, errEngine // a fragment passes through p
 		}
+		down, hasDown := status.before(lo)
 		first := next
 		for next < len(fs) && fs[next].a == p {
 			next++
@@ -56,14 +59,13 @@ func windFrags(fs []frag, w *budget) ([][2]int32, error) {
 		if len(mid) > 1 {
 			slices.SortFunc(mid, func(x, y int32) int { return -int(orientG(p, fs[x].b, fs[y].b)) })
 		}
-		steps += (len(status)-hi)/moveBatch + len(mid)*(1+bitLen(len(mid)))
+		steps += status.replace(lo, hi, mid)/moveBatch + len(mid)*(1+bitLen(len(mid)))
 		if err := w.spend(steps); err != nil {
 			return nil, err
 		}
-		status = slices.Replace(status, lo, hi, mid...)
 		var wb [2]int32
-		if lo > 0 {
-			wb = above[status[lo-1]]
+		if hasDown {
+			wb = above[down]
 		}
 		for _, id := range mid {
 			below[id] = wb
@@ -72,18 +74,19 @@ func windFrags(fs []frag, w *budget) ([][2]int32, error) {
 			above[id] = wb
 		}
 		// Fragments that became neighbours must not cross.
-		cross := func(i, j int) bool {
-			if i < 0 || j >= len(status) {
-				return false
-			}
-			f, g := &fs[status[i]], &fs[status[j]]
+		cross := func(i, j int32) bool {
+			f, g := &fs[i], &fs[j]
 			return properCrossG(f.a, f.b, g.a, g.b)
 		}
-		if cross(lo-1, lo) || (len(mid) > 0 && cross(lo+len(mid)-1, lo+len(mid))) {
+		if n := len(mid); n > 0 {
+			if hasDown && cross(down, mid[0]) || hasUp && cross(mid[n-1], up) {
+				return nil, errEngine
+			}
+		} else if hasDown && hasUp && cross(down, up) {
 			return nil, errEngine
 		}
 	}
-	if len(status) != 0 {
+	if len(status.blocks) != 0 {
 		return nil, errEngine
 	}
 	return below, nil

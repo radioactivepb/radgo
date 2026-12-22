@@ -439,3 +439,27 @@ func FuzzOffset(f *testing.F) {
 		}
 	})
 }
+
+// A round join keeps the tolerance asked for, or the call fails.
+func TestOffsetSmallTolerance(t *testing.T) {
+	sq := MultiPolygon{{Outer: Ring{{0, 0}, {1, 0}, {1, 1}, {0, 1}}}}
+	const tol = 1e-9
+	mp, err := OffsetPolygons(sq, 10, &OffsetOptions{Join: JoinRound, Tolerance: tol})
+	if err != nil || len(mp) != 1 {
+		t.Fatal(len(mp), err)
+	}
+	r := mp[0].Outer
+	for i, p := range r {
+		m := p.Lerp(r[(i+1)%len(r)], 0.5)
+		d := math.Hypot(max(-m.X, m.X-1, 0), max(-m.Y, m.Y-1, 0))
+		if math.Abs(d-10) > tol+1e-13 {
+			t.Fatalf("edge %d is %g from the exact offset", i, d-10)
+		}
+	}
+	for _, o := range []OffsetOptions{{Tolerance: 1e-12}, {Tolerance: 1e-300}, {Tolerance: 1e-300, BoolOptions: BoolOptions{Grid: 1e-300}}} {
+		o.Join = JoinRound
+		if _, err := OffsetPolygons(sq, 10, &o); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("tolerance %g, grid %g: %v, want ErrTooLarge", o.Tolerance, o.Grid, err)
+		}
+	}
+}

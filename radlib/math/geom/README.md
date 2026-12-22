@@ -72,7 +72,7 @@ Functions that approximate curves take an explicit tolerance in coordinate units
 Polygon boolean operations ([Boolean](<#Boolean>), [Clean](<#Clean>), [UnionAll](<#UnionAll>)), offsets ([OffsetPolygons](<#OffsetPolygons>), [OffsetPolylines](<#OffsetPolylines>)) and Minkowski sums ([MinkowskiSum](<#MinkowskiSum>), [MinkowskiSweep](<#MinkowskiSweep>)) add a third rule: they snap to a grid. Every output vertex is a multiple of [BoolOptions](<#BoolOptions>).Grid, a power of two that by default keeps about 15 significant digits of the largest coordinate. On that grid the work is exact, so:
 
 - every result passes [MultiPolygon.Validate](<#MultiPolygon.Validate>);
-- parts thinner than about Grid vanish and vertices closer than that merge (pass a coarser Grid to clean up more);
+- parts thinner than about Grid may vanish, and vertices closer than that merge (pass a coarser Grid to clean up more);
 - apart from that, a boolean result is within √2·Grid of the exact one, an offset within that plus the offset's Tolerance, a Minkowski sum within 4·Grid (its inputs are cleaned first, so their thin parts vanish too);
 - results are the same bits on every platform: no step depends on how a platform rounds or fuses floating\-point operations.
 
@@ -395,9 +395,11 @@ var (
     // such as a negative tolerance, or that [Polygon.Validate] rejects.
     ErrInvalid = errors.New("geom: invalid input")
 
-    // ErrRange reports coordinates too large for the snapping grid: the
-    // largest |coordinate| is more than 2^50 grid steps. It is returned
-    // only for a grid the caller chose (see [BoolOptions]).
+    // ErrRange reports coordinates too large for the snapping grid: more
+    // than 2^50 steps of a grid the caller chose (see [BoolOptions]), or,
+    // with any grid, beyond 2^1023 (about 9e307). For an offset that
+    // counts the points of the offset outline, and for a Minkowski sum
+    // twice the sum of the inputs' largest |coordinate|.
     //
     // Experimental: new in 0.3.
     ErrRange = errors.New("geom: coordinate out of range for grid")
@@ -838,8 +840,19 @@ type BoolOptions struct {
     // smallest power of two with (largest |coordinate|)/Grid ≤ 2^50, which
     // keeps about 15 significant digits. A coarser grid merges vertices
     // closer than about Grid and removes slivers thinner than that.
+    //
+    // Input whose vertices are multiples of Grid and whose edges cross
+    // only at such multiples (or not at all) is computed exactly: whole
+    // numbers with a Grid of 1, for example. An edge crossing anywhere
+    // else is rounded, and that can move the two edges, and others that
+    // pass within a step of their vertices, by up to Grid·√2/2. With
+    // features only a few steps in size that is a visible change, such as
+    // a triangle of one step that vanishes; choose a finer Grid, or leave
+    // it zero, when that matters.
+    //
     // A Grid so small that a coordinate is more than 2^50 steps fails
-    // with ErrRange, and so does any |coordinate| above 2^1023.
+    // with ErrRange, and so does any |coordinate| above 2^1023. A
+    // negative Grid, or one above 2^1023, fails with ErrInvalid.
     Grid float64
 }
 ```
@@ -1385,11 +1398,11 @@ func Boolean(op BoolOp, subject, clip RingSet, opt *BoolOptions) (MultiPolygon, 
 
 Boolean returns op applied to the regions of subject and clip, as a valid MultiPolygon (see [Polygon.Validate](<#Polygon.Validate>)).
 
-The work is exact except for one rounding: every input vertex and every crossing of two edges is snapped to the grid of [BoolOptions](<#BoolOptions>) (snap rounding). A vertex moves at most Grid·√2/2 when it is rounded, and an edge at most that much again when it is led through the rounded points near it. No new crossings appear, and the result is computed exactly from the snapped input. So the output region differs from the exact answer only within √2·Grid of the input edges, and every output vertex is a multiple of Grid. Pieces thinner than the grid may vanish and parts that come closer than that may join.
+The work is exact except for one rounding: every input vertex and every crossing of two edges is snapped to the grid of [BoolOptions](<#BoolOptions>) (snap rounding). A vertex moves at most Grid·√2/2 when it is rounded, and an edge at most that much again when it is led through the rounded points near it. No new crossings appear, and the result is computed exactly from the snapped input. So the output region differs from the exact answer only within √2·Grid of the input edges, and every output vertex is a multiple of Grid. Pieces thinner than the grid may vanish and parts that come closer than that may join. Where no rounding is needed there is none: input on the grid whose edges cross only at grid points, or not at all, gives the exact answer.
 
 Each polygon of the result is one connected piece of the region: polygons touch each other only at isolated points, holes touch their outer ring or each other at isolated points. Rings start at their lowest, then leftmost vertex and polygons are sorted by that vertex, so equal inputs give equal outputs on every platform.
 
-Errors: [ErrNonFinite](<#ErrNonFinite>) in an [\\\*InputError](<#InputError>) naming the input (0 for subject, 1 for clip), ring and vertex; [ErrInvalid](<#ErrNonFinite>) for an unknown op or fill rule or a negative grid; [ErrRange](<#ErrNonFinite>) for a grid too small for the coordinates; [ErrTooLarge](<#ErrNonFinite>) when the input has more vertices than MaxVertices (both inputs together), more crossings than MaxIntersections or needs more steps than MaxWork.
+Errors: [ErrNonFinite](<#ErrNonFinite>) in an [\\\*InputError](<#InputError>) naming the input (0 for subject, 1 for clip), ring and vertex; [ErrInvalid](<#ErrNonFinite>) for an unknown op or fill rule or a negative grid; [ErrRange](<#ErrNonFinite>) for a grid too small for the coordinates, or coordinates beyond 2^1023; [ErrTooLarge](<#ErrNonFinite>) when the input has more vertices than MaxVertices (both inputs together), more crossings than MaxIntersections or needs more steps than MaxWork.
 
 Experimental: new in 0.3.
 
@@ -1438,7 +1451,9 @@ difference 12 [{0 0} {4 0} {4 2} {2 2} {2 4} {0 4}]
 func Clean(rs RingSet, opt *BoolOptions) (MultiPolygon, error)
 ```
 
-Clean turns rings under a fill rule into valid polygons: it removes self\-intersections, spikes, overlaps, repeated points and parts thinner than the grid. It is Boolean(OpUnion, rs, RingSet\{\}, opt). To repair a Polygon that fails [Polygon.Validate](<#Polygon.Validate>), use Clean(MultiPolygon\{p\}.RingSet(), nil), which drops loops that turn against the rest of their ring, or Clean with NonZero or EvenOdd to read the rings as an SVG path would.
+Clean turns rings under a fill rule into valid polygons: it removes self\-intersections, spikes, overlaps, repeated points and parts thinner than the grid. It is Boolean(OpUnion, rs, RingSet\{\}, opt). Rings that are already valid and on the grid keep their shape exactly, so cleaning a result again on the same Grid does not change it; only repeated vertices and vertices in the middle of a straight edge go. A ring that crosses itself off the grid moves by up to √2·Grid near its edges; see [BoolOptions](<#BoolOptions>) about a coarse Grid.
+
+To repair a Polygon that fails [Polygon.Validate](<#Polygon.Validate>), use Clean(MultiPolygon\{p\}.RingSet(), nil), which drops loops that turn against the rest of their ring, or Clean with NonZero or EvenOdd to read the rings as an SVG path would.
 
 Experimental: new in 0.3.
 
@@ -1515,9 +1530,9 @@ MinkowskiSum(a, b.Transform(Scale(\-1, \-1))) gives \{p − q\}, what Clipper2 c
 
 The sum is the union of a parallelogram for every pair of edges of a and b, with a translated to one vertex of each ring of b and b to one vertex of each ring of a. It needs 4·n·m raw vertices for inputs of n and m vertices; above MaxVertices it fails with [ErrTooLarge](<#ErrNonFinite>). Two convex polygons without holes take a faster path: their edges merged by angle, n \+ m vertices.
 
-opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest power of two with 2·(max|a| \+ max|b|)/Grid ≤ 2^50, where max|a| is a's largest |coordinate|. Both inputs are cleaned on the grid before the sums are formed, so every sum is exact. Parts of an input thinner than about Grid vanish in that cleaning, as in [Clean](<#Clean>); apart from that, the result is within 4·Grid of the exact sum.
+opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest power of two with 2·(max|a| \+ max|b|)/Grid ≤ 2^50, where max|a| is a's largest |coordinate|. Both inputs are cleaned on the grid before the sums are formed, so every sum is exact. Parts of an input thinner than about Grid may vanish in that cleaning, as in [Clean](<#Clean>); apart from that, the result is within 4·Grid of the exact sum. A part that vanishes takes its whole sum with the other input along, which can be as large as the other input: with a tool b of about Grid in size the result may even be empty. Choose a Grid well below the thinnest part of both inputs, or leave it zero.
 
-Errors: [ErrNonFinite](<#ErrNonFinite>) (an [InputError](<#InputError>) with Input 0 for a, 1 for b) for a NaN or infinite coordinate; [ErrTooLarge](<#ErrNonFinite>) for too many vertices or too much work; [ErrRange](<#ErrNonFinite>) when the coordinates do not fit the grid.
+Errors: [ErrNonFinite](<#ErrNonFinite>) (an [InputError](<#InputError>) with Input 0 for a, 1 for b) for a NaN or infinite coordinate; [ErrTooLarge](<#ErrNonFinite>) for too many vertices or too much work; [ErrRange](<#ErrNonFinite>) when the coordinates do not fit the grid, or 2·(max|a| \+ max|b|) is above 2^1023.
 
 Experimental: new in 0.3.
 
@@ -1592,7 +1607,7 @@ MinkowskiSweep returns the area shape covers as its origin moves along path, fro
 
 For a path whose ends are further apart than shape is wide, the result is Clipper2's MinkowskiSum(pattern, path, isClosed=false). Clipper2 sweeps only the boundary of the pattern, so near the ends of a shorter path it may leave holes that this function fills.
 
-The method, the grid and the error bound are those of [MinkowskiSum](<#MinkowskiSum>), with the path as the second input: the union of a parallelogram for every edge of shape and segment of path, with shape moved to the first point of path. It needs 4·n·(m−1) raw vertices for a shape of n vertices and a path of m.
+The method, the grid and the error bound (with its warning about a coarse Grid) are those of [MinkowskiSum](<#MinkowskiSum>), with the path as the second input: the union of a parallelogram for every edge of shape and segment of path, with shape moved to the first point of path. It needs 4·n·(m−1) raw vertices for a shape of n vertices and a path of m.
 
 Errors: as for [MinkowskiSum](<#MinkowskiSum>), with Input 1 and Ring 0 naming the path.
 
@@ -1643,7 +1658,7 @@ OffsetPolygons grows mp by delta, or shrinks it for a negative delta, and return
 
 mp should be valid; rings are read under the Positive rule as [MultiPolygon.RingSet](<#MultiPolygon.RingSet>) gives them, and rings with zero area are ignored. With JoinRound the result is, within Tolerance plus √2·Grid, the set of points within delta of mp (for a shrink, the points of mp at least |delta| from its boundary). The method is Clipper2's: offset each edge, join at the corners, route concave corners through the vertex, and union the raw rings under Positive.
 
-Errors: as for [Boolean](<#Boolean>), plus [ErrNonFinite](<#ErrNonFinite>) for a NaN or infinite delta, MiterLimit or Tolerance, and [ErrInvalid](<#ErrNonFinite>) for an unknown join or a negative MiterLimit or Tolerance.
+Errors: as for [Boolean](<#Boolean>), plus [ErrNonFinite](<#ErrNonFinite>) for a NaN or infinite delta, MiterLimit or Tolerance, [ErrInvalid](<#ErrNonFinite>) for an unknown join or a negative MiterLimit or Tolerance, and [ErrRange](<#ErrNonFinite>) when the offset reaches beyond the float64 range.
 
 Experimental: new in 0.3.
 
@@ -1866,7 +1881,9 @@ type OffsetOptions struct {
     // true circular arc, in coordinate units. Zero means |delta|/1000,
     // and it is never below the snap grid. Arcs are split in halves
     // until they are within it, so they may have up to twice the points
-    // strictly needed.
+    // strictly needed. A tolerance that takes more points than
+    // MaxVertices fails with ErrTooLarge; with the default limits that
+    // is one below about 2e-11·|delta|.
     Tolerance float64
 }
 ```
@@ -2316,7 +2333,7 @@ Validate reports whether p is valid as described on [Polygon](<#Polygon>): every
 
 The result is nil, or an [\\\*InputError](<#InputError>) wrapping [ErrInvalid](<#ErrNonFinite>) with Problem, Ring (0 for Outer, i\+1 for Holes[i]), Vertex and At set to the first problem found; or one wrapping [ErrNonFinite](<#ErrNonFinite>) that names the first NaN or infinite coordinate; or an error wrapping [ErrTooLarge](<#ErrNonFinite>) when p has more vertices, touch points or work than lim allows (nil lim means the defaults).
 
-Validate is exact: it decides every question with [Orient](<#Orient>) on the given float64 coordinates and never rounds. It uses a sweep line: O((n \+ k) log n) comparisons for n vertices and k touch points, plus O(n·a) moves in its sorted list of active edges, where a is the most edges one vertical line crosses (about √n for typical shapes, n/2 for a comb). Each hole costs a point\-in\-ring test against the edges to the right of one of its vertices. All of it counts against lim.MaxWork. An orientation that float64 arithmetic cannot decide (nearly collinear points that are not on a common grid, or coordinates beyond about 1e±130) takes about a microsecond and counts as 64 steps.
+Validate is exact: it decides every question with [Orient](<#Orient>) on the given float64 coordinates and never rounds. It uses a sweep line: O((n \+ k) log n) comparisons for n vertices and k touch points. When a hole or polygon lies in the wrong place, finding out which costs a point\-in\-ring test for each hole and for each pair of rings with one bounding box inside the other. All of it counts against lim.MaxWork. An orientation that float64 arithmetic cannot decide (nearly collinear points that are not on a common grid, or coordinates beyond about 1e±130) takes about a microsecond and counts as 64 steps.
 
 Experimental: new in 0.3.
 

@@ -21,6 +21,7 @@ var (
 	procGetProcessId                = kernel32.Proc("GetProcessId")
 	procLocalFree                   = kernel32.Proc("LocalFree")
 	procGetOverlappedResult         = kernel32.Proc("GetOverlappedResult")
+	procPeekNamedPipe               = kernel32.Proc("PeekNamedPipe")
 	procGetKernelObjectSecurity     = advapi32.Proc("GetKernelObjectSecurity")
 	procGetSecurityDescriptorLength = advapi32.Proc("GetSecurityDescriptorLength")
 	procConvertStringSDToSDW        = advapi32.Proc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
@@ -209,4 +210,14 @@ func GetOverlappedResult(h Handle, ov *syscall.Overlapped, wait bool) (uint32, e
 		return n, err
 	}
 	return n, nil
+}
+
+// PeekNamedPipe returns the bytes waiting in pipe h without reading
+// them. It fails (ERROR_BROKEN_PIPE) once the other end is closed.
+func PeekNamedPipe(h Handle) (uint32, error) {
+	var avail uint32
+	if err := boolErr(procPeekNamedPipe.Call(uintptr(h), 0, 0, 0, uintptr(unsafe.Pointer(&avail)), 0)); err != nil {
+		return 0, err
+	}
+	return avail, nil
 }

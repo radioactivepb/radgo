@@ -32,10 +32,18 @@
 // the terminal did. The region never draws more rows than the window
 // has, as rows that scroll off the top cannot be erased any more.
 //
-// What stays: a window made shorter than the region, or narrower so
-// that the region wraps to more rows than the window has, scrolls the
-// region's top away, and a copy of it stays in the scrollback. tmux
-// does that sooner: it keeps the cursor on its screen row, so rows that
+// A window made shorter than the region, or narrower so that the region
+// wraps to more rows than the window has, scrolls the region's top
+// away, where the cursor cannot go. A draw then could only replace the
+// rows left on the screen, and the rows above would be a copy of the
+// region's top as soon as a taller window brings them back from the
+// scrollback. So a draw that changes nothing writes nothing while the
+// top is out of reach, and a Patient caller's draws all wait (see
+// Draw): the next draw that reaches the top replaces every row.
+//
+// What stays: a draw that must be made while the top is out of reach
+// (a key, output above) leaves the rows that scrolled away as a copy.
+// tmux scrolls the top away sooner: it keeps the cursor on its screen row, so rows that
 // wrap above the cursor push the rows above them off the top, also when
 // there are free rows below (a region near the top of a pane). A draw
 // that cannot wait while the size changes may count wrong. Under tmux,
@@ -53,6 +61,7 @@ package live
 import (
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -69,6 +78,11 @@ type Region struct {
 	// calls it before every draw and in Settle, as the last size it
 	// was told of may be an old one already.
 	Size func() (cols, height int, ok bool)
+	// Patient says that a draw may be left out while the region's top is
+	// above the window (see Draw): what the rows show can wait until
+	// the window is tall enough again. Progress bars set it. A line
+	// editor does not, as typed text must show.
+	Patient bool
 
 	w      io.Writer
 	cols   int
@@ -139,6 +153,15 @@ func csi(b *strings.Builder, n int, final byte) {
 // clearing the screen and keeps a copy of the screen in its history, a
 // copy of the prompt for every key when the prompt is on the first row.
 func (r *Region) clear(b *strings.Builder) {
+	r.locate()
+	r.erase(b)
+}
+
+// locate works out how many screen rows up the region's top is (r.up),
+// for the terminal's size as it is now. It returns how many rows of the
+// region are surely above the screen's top, where the cursor cannot go:
+// more rows lie above the cursor's than the window has above its last.
+func (r *Region) locate() (lost int) {
 	fresh := false
 	if r.sync() {
 		// The terminal has a new size that the caller has not told
@@ -173,8 +196,16 @@ func (r *Region) clear(b *strings.Builder) {
 			}
 		default:
 			_, r.up = r.wrapped(r.cols)
+			if r.height > 0 {
+				lost = max(r.up-(r.height-1), 0)
+			}
 		}
 	}
+	return lost
+}
+
+// erase moves up to the region's top (locate) and erases from there.
+func (r *Region) erase(b *strings.Builder) {
 	b.WriteByte('\r')
 	csi(b, r.up, 'A')
 	b.WriteString("\x1b[C\x1b[J\x1b[1K\r")
@@ -293,14 +324,66 @@ func (r *Region) fit(rows []string, cont []bool, crow int) int {
 // says that rows[i] and the next are one line of text cut in two (by
 // ansi.Cut); cont may be nil or short. When there are more rows than
 // the window has, only as many are drawn, the cursor's row among them.
+//
+// One draw is left out. When the window has become so short that the
+// region's top is above it, the cursor cannot get there: a draw would
+// erase and draw only the rows still on the screen, and the rows above
+// would stay as they are, a second copy of the region's top once a
+// taller window brings them back from the scrollback. If nothing but
+// the size has changed (the same text, the cursor on the same
+// character), or the caller is Patient, Draw writes nothing then. The
+// terminal shows the old rows as it wrapped them, with the cursor on
+// its text, and the first draw that reaches the top again replaces all
+// of them.
 func (r *Region) Draw(rows []string, cont []bool, crow, ccol int) error {
 	reveal(r.w)
 	var b strings.Builder
-	r.clear(&b)
+	if lost := r.locate(); lost > 0 && (r.Patient && !r.last || r.same(rows, cont, crow, ccol)) {
+		// As after Resize: the next draw works out where the top is.
+		r.moved = true
+		return nil
+	}
+	r.erase(&b)
 	r.crow, r.ccol = r.fit(rows, cont, crow), max(ccol, 0)
 	r.draw(&b)
 	_, err := io.WriteString(r.w, b.String())
 	return err
+}
+
+// same reports whether rows, cont and the cursor at (crow, ccol) show
+// what the rows on the terminal show, cut for another width or not: the
+// same lines of text with the cursor on the same cell of them. Not when
+// the cursor is parked or only some of the region's rows were drawn.
+func (r *Region) same(rows []string, cont []bool, crow, ccol int) bool {
+	if r.parked || r.first != 0 || len(r.rows) == 0 || r.at != r.crow {
+		return false
+	}
+	crow = min(max(crow, 0), max(len(rows)-1, 0))
+	have, hl, ho := logical(r.rows, r.cont, r.crow, r.ccol, r.model)
+	want, wl, wo := logical(rows, cont, crow, max(ccol, 0), r.model)
+	return hl == wl && ho == wo && slices.Equal(have, want)
+}
+
+// logical joins rows that cont says are one line cut in two, and
+// returns the lines without their escape sequences, and the line and
+// the cell of it that the cursor at (crow, ccol) is on.
+func logical(rows []string, cont []bool, crow, ccol int, m ansi.Model) (lines []string, line, cell int) {
+	var b strings.Builder
+	cells := 0
+	for i, row := range rows {
+		if i == crow {
+			line, cell = len(lines), cells+ccol
+		}
+		row = ansi.Strip(row)
+		b.WriteString(row)
+		cells += ansi.Width(row, m)
+		if i >= len(cont) || !cont[i] || i == len(rows)-1 {
+			lines = append(lines, b.String())
+			b.Reset()
+			cells = 0
+		}
+	}
+	return lines, line, cell
 }
 
 // WriteAbove writes p above the region and draws the region again below

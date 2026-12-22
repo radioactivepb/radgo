@@ -30,8 +30,11 @@
 // cut, and when there are more bars than rows, the rest are counted on
 // one line. It follows resizes: the bars are drawn again once the size
 // has stopped changing for 0.3 seconds, and until then they stand
-// still (Writer output and bars that end do not wait). The cursor is
-// not hidden unless [Options].HideCursor is set.
+// still (Writer output and bars that end do not wait). They also stand
+// still while a window is too short for the bars it showed before, as
+// the rows that scrolled off its top cannot be drawn again; they move
+// again when the window is tall enough. The cursor is not hidden unless
+// [Options].HideCursor is set.
 //
 // Bars and spinners use block and braille characters, or ASCII when
 // [Options].ASCII is set, TERM is "linux" (the Linux console) or the

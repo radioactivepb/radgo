@@ -641,9 +641,14 @@ func (v *validator) index(s int) *ringIndex {
 // ringIndex answers exact point-in-ring questions for one ring in
 // O(log n + k) with an R-tree of its edges.
 type ringIndex struct {
-	pts  []Point
-	tree *RTree[int32]
-	maxX float64
+	pts    []Point
+	tree   *RTree[int32]
+	maxX   float64
+	orient func(a, b, c Point) Orientation // Orient, or orientG for grid rings
+}
+
+func (ix *ringIndex) on(a, b, p Point) bool {
+	return ix.orient(a, b, p) == Collinear && inBox(a, b, p)
 }
 
 func newRingIndex(pts []Point) *ringIndex {
@@ -654,7 +659,7 @@ func newRingIndex(pts []Point) *ringIndex {
 		es[i] = RTreeEntry[int32]{Box: BoundsOf(a, b), Value: int32(i)}
 		maxX = max(maxX, a.X)
 	}
-	return &ringIndex{pts: pts, tree: NewRTree(es), maxX: maxX}
+	return &ringIndex{pts: pts, tree: NewRTree(es), maxX: maxX, orient: Orient}
 }
 
 // locate is [Ring.Locate] with the R-tree: only edges that meet the ray
@@ -669,14 +674,14 @@ func (ix *ringIndex) locate(p Point, w *budget) (Location, error) {
 			return Outside, err
 		}
 		a, b := ix.pts[i], ix.pts[(int(i)+1)%len(ix.pts)]
-		if (Segment{a, b}).Contains(p) {
+		if ix.on(a, b, p) {
 			return Boundary, nil
 		}
 		if a.Y <= p.Y {
-			if b.Y > p.Y && Orient(a, b, p) == CounterClockwise {
+			if b.Y > p.Y && ix.orient(a, b, p) == CounterClockwise {
 				n++
 			}
-		} else if b.Y <= p.Y && Orient(a, b, p) == Clockwise {
+		} else if b.Y <= p.Y && ix.orient(a, b, p) == Clockwise {
 			n--
 		}
 	}
@@ -701,7 +706,7 @@ func (ix *ringIndex) cone(p, q Point, orient Orientation) Location {
 			u, w = ix.pts[(int(i)+n-1)%n], b
 		case b == p:
 			u, w = a, ix.pts[(int(i)+2)%n]
-		case (Segment{a, b}).Contains(p):
+		case ix.on(a, b, p):
 			u, w = a, b
 		default:
 			continue
@@ -715,12 +720,13 @@ func (ix *ringIndex) cone(p, q Point, orient Orientation) Location {
 	if orient == Clockwise {
 		u, w = w, u
 	}
-	if sameDir(p, q, u) || sameDir(p, q, w) {
+	same := func(x Point) bool { return upperHalf(p, q) == upperHalf(p, x) && ix.orient(p, q, x) == Collinear }
+	if same(u) || same(w) {
 		return Boundary
 	}
-	l1, l2 := Orient(u, p, q) == CounterClockwise, Orient(p, w, q) == CounterClockwise
+	l1, l2 := ix.orient(u, p, q) == CounterClockwise, ix.orient(p, w, q) == CounterClockwise
 	var in bool
-	switch Orient(u, p, w) {
+	switch ix.orient(u, p, w) {
 	case CounterClockwise:
 		in = l1 && l2
 	case Clockwise:

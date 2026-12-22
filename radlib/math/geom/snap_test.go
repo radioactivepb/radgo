@@ -18,7 +18,7 @@ func TestChooseGrid(t *testing.T) {
 		{1 << 50, 0, 1},
 		{1<<50 + 1, 0, 2},
 		{1e-320, 0, 0x1p-1074},
-		{math.MaxFloat64, 0, 0x1p974},
+		{0x1p1023, 0, 0x1p973},
 		{100, 1, 1},
 		{100, 1e-6, 0x1p-20},
 		{100, 3, 2},
@@ -33,6 +33,9 @@ func TestChooseGrid(t *testing.T) {
 	}
 	if _, err := chooseGrid("test", 1<<51, 1); !errors.Is(err, ErrRange) {
 		t.Errorf("out of range: %v", err)
+	}
+	if _, err := chooseGrid("test", math.MaxFloat64, 0); !errors.Is(err, ErrRange) {
+		t.Errorf("huge coordinate: %v", err)
 	}
 	if _, err := chooseGrid("test", 1, -1); !errors.Is(err, ErrInvalid) {
 		t.Errorf("negative grid: %v", err)

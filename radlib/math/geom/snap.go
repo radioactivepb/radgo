@@ -19,11 +19,15 @@ const gridMax = 1 << 50
 // is m: the user's step rounded down to a power of two, or with user 0
 // the smallest power of two g with m/g ≤ 2^50.
 func chooseGrid(op string, m, user float64) (float64, error) {
+	if m > 0x1p1023 {
+		// 2^50 steps of the grid this needs would round to +Inf.
+		return 0, fmt.Errorf("geom: %s: coordinate %v is above 2^1023: %w", op, m, ErrRange)
+	}
 	if user != 0 {
 		if !finite(user) {
 			return 0, fmt.Errorf("geom: %s: grid %v: %w", op, user, ErrNonFinite)
 		}
-		if user < 0 {
+		if user < 0 || user > 0x1p1023 {
 			return 0, fmt.Errorf("geom: %s: grid %v is negative: %w", op, user, ErrInvalid)
 		}
 		_, e := math.Frexp(user)

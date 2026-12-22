@@ -178,10 +178,24 @@ func TestRichEditorRawFragment(t *testing.T) {
 	}
 	// Two tags beside each other: only the one cut is text.
 	e, r = richEditorRoot(t, "a<kbd></kbd>")
-	e.Select(2, 3)
+	e.Select(5, 6)
 	press(r, window.KeyDelete, 0)
-	if got := e.Markdown(); got != "a\\<bd></kbd>\n" && got != "a&lt;bd></kbd>\n" {
+	if got := e.Markdown(); got != "a\\<kbd</kbd>\n" {
 		t.Errorf("cut one of two tags: %q", got)
+	}
+	// An edit that leaves a tag or a reference keeps it, also with the
+	// name typed anew.
+	e, r = richEditorRoot(t, "<kbd>q</kbd> [^1]\n\n[^1]: a\n\n[^2]: b\n")
+	i := strings.Index(e.Text(), "1]")
+	e.Select(i+1, i+1)
+	press(r, window.KeyBackspace, 0)
+	richCheck(t, e)
+	typeText(r, "2")
+	e.Select(1, 4)
+	typeText(r, "u")
+	richCheck(t, e)
+	if got := e.Markdown(); got != "<u>q</kbd> [^2]\n\n[^1]: a\n\n[^2]: b\n" {
+		t.Errorf("edited inside a tag and a reference: %q", got)
 	}
 	// Copying part of a tag copies text.
 	e, r = richEditorRoot(t, "<kbd>x</kbd>")
@@ -198,6 +212,13 @@ func TestRichEditorRawFragment(t *testing.T) {
 	richCheck(t, e)
 	if got := e.Markdown(); got != "<kbd>[q](u)</kbd>\n" {
 		t.Errorf("link over part of a tag: %q", got)
+	}
+	e, _ = richEditorRoot(t, "hello <kbd>x</kbd>")
+	e.Select(0, 9)
+	e.ToggleFormat(FormatBold)
+	richCheck(t, e)
+	if got := e.Markdown(); got != "**hello** <kbd>x</kbd>\n" {
+		t.Errorf("bold up to part of a tag: %q", got)
 	}
 }
 
@@ -252,7 +273,7 @@ func TestRichEditorFootnotes(t *testing.T) {
 	edit(e, "note", "changed")
 	edit(e, "nobody", "still here")
 	edit(e, "a[", "b[")
-	want := "| b[^1] |\n| --- |\n\nend[^3] \\[^4\\]\n\n[^1]: changed\n\n    more\n\n[^2]: still here\n\n[^3]: three\n"
+	want := "| b[^1] |\n| --- |\n\nend[^3] \\[^4\\]\n\n[^1]: changed\n\n    more\n\n[^3]: three\n\n[^2]: still here\n"
 	if got := e.Markdown(); got != want {
 		t.Errorf("edited:\n%q, want\n%q", got, want)
 	}
@@ -270,8 +291,30 @@ func TestRichEditorFootnotes(t *testing.T) {
 		t.Errorf("pasted definition: %q", got)
 	}
 	richCheck(t, f)
+	// Labels compare without case, and an indented block stays.
+	c, _ := richEditorRoot(t, "| a[^Note] |\n| --- |\n\n[^note]: n\n")
+	edit(c, "a[", "b[")
+	if got := c.Markdown(); got != "| b[^Note] |\n| --- |\n\n[^note]: n\n" {
+		t.Errorf("label case: %q", got)
+	}
+	c.Select(0, 0)
+	c.InsertText("    ")
+	if got := c.Markdown(); !strings.Contains(got, "| b[^Note] |") {
+		t.Errorf("indented: %q", got)
+	}
+	// HTML numbers them by first reference, with links that lead there,
+	// and leaves out those nothing refers to.
+	const src = "| t[^b] | [^a] |\n| --- | --- |\n\nx[^b]\n\n[^a]: A\n\n[^b]: B\n"
+	c, _ = richEditorRoot(t, src+"\n[^c]: C\n")
+	var html strings.Builder
+	o := markdown.GFM
+	o.SafeHTML = true
+	markdown.RenderHTML(&html, markdown.Parse([]byte(src), &o), &o)
+	if got := c.HTML(); got != html.String() {
+		t.Errorf("HTML:\n%s, want\n%s", got, html.String())
+	}
 	// Without the syntax they are plain text.
-	o := markdown.CommonMark
+	o = markdown.CommonMark
 	g := NewRichEditor(&RichEditorOptions{Markdown: &o})
 	g.SetMarkdown("a\n\n[^1]: x y\n")
 	if g.Text() != "a\n[^1]: x y" {

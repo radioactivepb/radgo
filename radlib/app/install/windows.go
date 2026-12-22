@@ -48,6 +48,8 @@ var winSys = winHost{
 func init() {
 	replaceFile = replaceAside
 	moveRunning = moveToTemp
+	inUse = func(err error) bool { return errors.Is(err, syscall.Errno(32)) } // ERROR_SHARING_VIOLATION
+	ansiText = fromANSI
 	remoteDrive = func(p string) bool {
 		root, err := syscall.UTF16PtrFromString(p[:3])
 		if err != nil {
@@ -59,6 +61,18 @@ func init() {
 }
 
 var procGetDriveTypeW = win32.NewDLL("kernel32.dll").Proc("GetDriveTypeW")
+
+var procMultiByteToWideChar = win32.NewDLL("kernel32.dll").Proc("MultiByteToWideChar")
+
+// fromANSI decodes text in the ANSI code page (CP_ACP).
+func fromANSI(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	u := make([]uint16, len(b)) // never more units than bytes
+	n, _, _ := procMultiByteToWideChar.Call(0, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)))
+	return syscall.UTF16ToString(u[:n])
+}
 
 func knownFolders() (programFiles, startMenu, desktop string, err error) {
 	get := func(id *win32.GUID) string {

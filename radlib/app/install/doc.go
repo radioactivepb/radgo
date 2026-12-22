@@ -86,7 +86,9 @@
 // program updated there is left. A reinstall replaces the program file
 // at the path Install chose, in either kind of folder: that is what a
 // reinstall is for. Desktop files are compared without their
-// MimeType lines, which sys/assoc changes in place. Files the program
+// MimeType lines, which sys/assoc changes in place, and the Windows
+// shortcuts, which the shell rewrites on its own, by the program they
+// start. Files the program
 // creates later in its install folder stay: keep settings and data in
 // the folders sys/dirs names, not beside the program. What app/update
 // leaves beside the program (the kept previous version, a staged

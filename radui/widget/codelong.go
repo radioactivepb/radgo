@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radlib/unicode/width"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
 )
 
@@ -619,7 +620,8 @@ func (c *CodeEditor) nav1(off int, word bool, f func(s buffer.Snapshot, off int)
 }
 
 // nextGrapheme, prevGrapheme, nextWord, prevWord and wordAt are the
-// buffer's methods of those names, quick in long lines too.
+// buffer's methods of those names, quick in long lines too. Words are those
+// of every other widget.
 func (c *CodeEditor) nextGrapheme(off int) int {
 	return c.nav1(off, false, buffer.Snapshot.NextGrapheme)
 }
@@ -628,12 +630,16 @@ func (c *CodeEditor) prevGrapheme(off int) int {
 	return c.nav1(off, false, buffer.Snapshot.PrevGrapheme)
 }
 
-func (c *CodeEditor) nextWord(off int) int { return c.nav1(off, true, buffer.Snapshot.NextWord) }
+func (c *CodeEditor) nextWord(off int) int {
+	return c.nav1(off, true, func(s buffer.Snapshot, off int) int { return s.NextWordOptions(off, &words.Options) })
+}
 
-func (c *CodeEditor) prevWord(off int) int { return c.nav1(off, true, buffer.Snapshot.PrevWord) }
+func (c *CodeEditor) prevWord(off int) int {
+	return c.nav1(off, true, func(s buffer.Snapshot, off int) int { return s.PrevWordOptions(off, &words.Options) })
+}
 
 func (c *CodeEditor) wordAt(off int) (int, int) {
-	return c.navAround(off, true, buffer.Snapshot.WordAt)
+	return c.navAround(off, true, func(s buffer.Snapshot, off int) (int, int) { return s.WordAtOptions(off, &words.Options) })
 }
 
 // column is Snapshot.Column, quick on ASCII text.

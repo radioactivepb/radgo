@@ -66,6 +66,7 @@ package linebreak
 import (
 	"iter"
 
+	"git.radon.win/radon/radgo/radlib/internal/sarun"
 	"git.radon.win/radon/radgo/radlib/internal/utf8g"
 )
 
@@ -457,7 +458,7 @@ type Breaker[T Text] struct {
 	st   state
 	done bool
 	dict Dictionary // nil: SA runs follow LB1
-	sa   *saRun     // scratch for dict, allocated at the first SA run
+	sa   *sarun.Run // scratch for dict, allocated at the first SA run
 }
 
 // NewBreaker returns a Breaker positioned at the start of s.
@@ -523,11 +524,11 @@ func (b *Breaker[T]) Next() (pos int, mandatory bool) {
 			// window starts here, which clears the queue.
 			// Only a break between two SA units can be queued, so
 			// only LB28 (AL × AL) and LB9 are overridden.
-			if queued(b.sa, pos) && res == noBreak && b.st.prev.flags&flagSA != 0 && cur.flags&flagSA != 0 {
+			if b.sa != nil && b.sa.At(pos) && res == noBreak && b.st.prev.flags&flagSA != 0 && cur.flags&flagSA != 0 {
 				res = allowBreak
 			}
-			if b.sa == nil || pos >= b.sa.end {
-				if (b.sa != nil && b.sa.cont && pos == b.sa.end) || saStart(cur, b.st.prev.cl) {
+			if b.sa == nil || pos >= b.sa.End {
+				if (b.sa != nil && b.sa.Cont && pos == b.sa.End) || saStart(cur, b.st.prev.cl) {
 					startRun(b, pos)
 				}
 			}

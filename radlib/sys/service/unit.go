@@ -97,8 +97,27 @@ func listenFamily(l Listen) string {
 	return ""
 }
 
-// serviceUnit returns the text of <Name>.service for c.
-func serviceUnit(c *Config) string {
+// notifyReloadVersion is the first systemd with Type=notify-reload.
+const notifyReloadVersion = 253
+
+// systemdVersion reads the number at the start of systemd's version
+// ("255.4-1ubuntu8"), or returns 0.
+func systemdVersion(s string) int {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	n, err := strconv.Atoi(s[:i])
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// serviceUnit returns the text of <Name>.service for c, for a manager of
+// the given systemd version (0 if not known). Later versions run units
+// written for earlier ones.
+func serviceUnit(c *Config, version int) string {
 	var b strings.Builder
 	line := func(k, v string) { b.WriteString(k + "=" + v + "\n") }
 	b.WriteString(unitMarker + "\n[Unit]\n")
@@ -112,9 +131,13 @@ func serviceUnit(c *Config) string {
 		line("After", c.Name+".socket")
 	}
 	b.WriteString("\n[Service]\n")
-	if c.Notify {
+	notifyReload := c.Notify && c.Reload && version >= notifyReloadVersion
+	switch {
+	case notifyReload:
+		line("Type", "notify-reload") // sends SIGHUP, and waits for READY=1
+	case c.Notify:
 		line("Type", "notify")
-	} else {
+	default:
 		line("Type", "exec")
 	}
 	words := append(append([]string(nil), c.Exec...), c.Args...)
@@ -123,6 +146,10 @@ func serviceUnit(c *Config) string {
 		q[i] = quoteExecWord(w)
 	}
 	line("ExecStart", strings.Join(q, " "))
+	if c.Reload && !notifyReload {
+		// The shell's own kill: not every system has /bin/kill.
+		line("ExecReload", `/bin/sh -c "kill -HUP $MAINPID"`)
+	}
 	switch c.Restart {
 	case RestartAlways:
 		line("Restart", "always")

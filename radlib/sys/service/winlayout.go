@@ -84,13 +84,14 @@ const (
 	scManagerConnect       = 0x0001
 	scManagerCreateService = 0x0002
 
-	serviceQueryConfig  = 0x0001
-	serviceChangeConfig = 0x0002
-	serviceQueryStatus  = 0x0004
-	serviceStart        = 0x0010
-	serviceStop         = 0x0020
-	accessDelete        = 0x10000
-	serviceAllAccess    = 0xF01FF
+	serviceQueryConfig   = 0x0001
+	serviceChangeConfig  = 0x0002
+	serviceQueryStatus   = 0x0004
+	serviceStart         = 0x0010
+	serviceStop          = 0x0020
+	servicePauseContinue = 0x0040
+	accessDelete         = 0x10000
+	serviceAllAccess     = 0xF01FF
 
 	serviceWin32OwnProcess = 0x10
 	serviceAutoStart       = 2
@@ -125,6 +126,8 @@ const (
 	errInsufficientBuffer             = 122
 	errCallNotImplemented             = 120
 	errServiceAlreadyRunning          = 1056
+	errInvalidServiceControl          = 1052
+	errServiceCannotAcceptCtrl        = 1061
 	errServiceNotActive               = 1062
 	errFailedServiceControllerConnect = 1063
 	errServiceSpecificError           = 1066

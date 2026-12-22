@@ -53,6 +53,17 @@ func TestWindowsExecSafe(t *testing.T) {
 	}
 }
 
+func TestReloadErr(t *testing.T) {
+	for code, want := range map[syscall.Errno]error{1052: ErrNoReload, 1062: ErrNotRunning, 5: ErrNeedsElevation} {
+		if err := reloadErr(code); !errors.Is(err, want) {
+			t.Errorf("reloadErr(%d) = %v, want %v", code, err, want)
+		}
+	}
+	if err := Reload(context.Background(), System, "org.radgo.none"); !errors.Is(err, ErrNotInstalled) {
+		t.Errorf("Reload of no service = %v, want ErrNotInstalled", err)
+	}
+}
+
 func TestE2EWindows(t *testing.T) {
 	if os.Getenv("RADLIB_SERVICE_E2E") != "1" {
 		t.Skip("set RADLIB_SERVICE_E2E=1 to run against the real SCM (as administrator)")
@@ -95,7 +106,7 @@ func TestE2EWindows(t *testing.T) {
 	}
 	const name = "org.radgo.e2e"
 	c := Config{Name: name, DisplayName: "radgo e2e", Description: "radgo sys/service end-to-end test",
-		Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System}
+		Exec: []string{prog, "-test.run=^$"}, Env: []string{"SERVICE_TEST_CHILD=service"}, Scope: System, Reload: true}
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -121,12 +132,19 @@ func TestE2EWindows(t *testing.T) {
 	if !found {
 		t.Error("no Event Log entry with tick=1")
 	}
+	checkReload(t, System, name, "Event Log", func() string {
+		out, _ := exec.Command("wevtutil", "qe", "Application", "/q:*[System[Provider[@Name='"+name+"']]]", "/c:5", "/rd:true", "/f:text").Output()
+		return string(out)
+	})
 	if err := Stop(ctx, System, name); err != nil {
 		t.Fatal(err)
 	}
 	info = waitState(t, System, name, Stopped)
 	if !info.ExitKnown || info.ExitCode != 0 {
 		t.Errorf("Query after Stop = %+v", info)
+	}
+	if err := Reload(ctx, System, name); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("Reload when stopped = %v, want ErrNotRunning", err)
 	}
 	if err := Uninstall(ctx, System, name); err != nil {
 		t.Fatal(err)

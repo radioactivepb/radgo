@@ -39,6 +39,7 @@ func Example_install() {
 		Description: "Keeps Example folders in sync",
 		Args:        []string{"--service"},
 		Notify:      true, // the program calls service.Run
+		Reload:      true, // with RunOptions.OnReload set
 	})
 	switch {
 	case errors.Is(err, service.ErrUnsupported):
@@ -58,6 +59,18 @@ func Example_install() {
 		log.Fatal(err)
 	}
 	fmt.Println(info.State, info.PID)
+}
+
+// After changing a settings file that the service reads: ask it to read
+// the file again, if it is running.
+func ExampleReload() {
+	err := service.Reload(context.Background(), service.User, "org.example.SyncD")
+	switch {
+	case errors.Is(err, service.ErrNotRunning), errors.Is(err, service.ErrNotInstalled):
+		// It will read the new settings when it starts.
+	case err != nil:
+		log.Print(err)
+	}
 }
 
 // Socket activation on systemd: Install with Listen writes a .socket

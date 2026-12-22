@@ -49,11 +49,8 @@ func (tx *Tx) Commit() (err error) {
 		}
 	}
 
-	// The previous free list pages are no longer needed once this commit
-	// is durable, but are still reachable from the old meta until then.
 	old := tx.m
 	db.mu.Lock()
-	tx.freed = append(tx.freed, db.flPages...)
 	txid := old.txid + 1
 
 	// The free list: everything free or pending, written to pages taken
@@ -65,6 +62,12 @@ func (tx *Tx) Commit() (err error) {
 			other = append(other, p...)
 		}
 	}
+	for _, p := range db.flOld {
+		other = append(other, p...)
+	}
+	// The previous free list's pages are no longer needed once this commit
+	// is durable, but are still reachable from the old meta until then.
+	other = append(other, db.flPages...)
 	db.mu.Unlock()
 	perPage := (tx.ps() - hdrSize) / 8
 	var fl []pgid
@@ -136,6 +139,9 @@ func (tx *Tx) Commit() (err error) {
 
 	db.mu.Lock()
 	db.m = m
+	if len(db.flPages) > 0 {
+		db.flOld[old.txid] = db.flPages
+	}
 	db.flPages = fl
 	db.free = append(append([]pgid(nil), tx.avail...), tx.reuse...)
 	sort.Slice(db.free, func(i, j int) bool { return db.free[i] < db.free[j] })

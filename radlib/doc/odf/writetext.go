@@ -332,8 +332,18 @@ func (tw *odtWriter) paraStyle(parent, align string, breakBefore bool) string {
 func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int) {
 	parent := "Standard"
 	heading := min(max(p.Heading, 0), 9)
-	switch {
-	case p.Style != "" && !isHeadingStyle(p.Style, heading):
+	switch lv := headingStyleLevel(p.Style); {
+	case p.Style == "Standard":
+		// WriteText's own default style, as ReadText reports it.
+	case lv > 0:
+		// A heading style is WriteText's own: the paragraph is a heading
+		// of the style's level, or of its own Heading when that is set.
+		if heading > 0 {
+			lv = heading
+		}
+		parent = "Heading_20_" + strconv.Itoa(lv)
+		tw.headings[lv] = true
+	case p.Style != "":
 		parent = tw.namedStyle(p.Style)
 	case heading > 0:
 		parent = "Heading_20_" + strconv.Itoa(heading)
@@ -386,14 +396,14 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 	}
 }
 
-// isHeadingStyle reports whether a style name is the heading style of
-// the level, which WriteText defines itself.
-func isHeadingStyle(style string, level int) bool {
-	if level == 0 {
-		return false
-	}
+// headingStyleLevel returns N for a heading style name ("Heading N",
+// "HeadingN", any case), else 0.
+func headingStyleLevel(style string) int {
 	s := strings.ToLower(strings.ReplaceAll(style, " ", ""))
-	return s == "heading"+strconv.Itoa(level)
+	if len(s) == 8 && strings.HasPrefix(s, "heading") && s[7] >= '1' && s[7] <= '9' {
+		return int(s[7] - '0')
+	}
+	return 0
 }
 
 // textStyle returns the automatic text style for a run's formatting

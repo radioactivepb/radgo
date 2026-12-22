@@ -88,15 +88,28 @@ func TestWindowsLive(t *testing.T) {
 	if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
 		t.Errorf("Window centre = %v, want %v", c, want)
 	}
+	// Another topmost window can lie over ours (seen on the windows/arm64
+	// runner): Area then rightly captures that one. Raise ours, and check
+	// the colour only once it is the window at that point.
+	area := shot.Bounds
+	centre := image.Pt((area.Min.X+area.Max.X)/2, (area.Min.Y+area.Max.Y)/2)
+	onTop := false
+	for try := 0; try < 10 && !onTop; try++ {
+		win32.SetWindowPos(hwnd, win32.HWND_TOPMOST, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE)
+		pump(300 * time.Millisecond)
+		onTop = windowAt(centre) == hwnd
+	}
 	// PrintWindow can work where the screen cannot be read: then only
 	// the Area colour check is skipped.
-	switch shot, err := Area(ctx, shot.Bounds, nil); {
+	switch shot, err := Area(ctx, area, nil); {
 	case unreadable(err):
 		t.Log("Area: the screen cannot be read here:", err)
 	case err != nil:
 		t.Errorf("Area: %v", err)
 	case black(shot.Image):
 		t.Log("Area: the capture is all black: no interactive desktop")
+	case !onTop:
+		t.Errorf("Area: %s covers the test window, raising it did not help", describeWindow(windowAt(centre)))
 	default:
 		if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
 			t.Errorf("Area centre = %v, want %v", c, want)
@@ -115,6 +128,31 @@ func TestWindowsLive(t *testing.T) {
 	if _, err := Window(ctx, uintptr(hwnd), nil); !errors.Is(err, ErrNoWindow) {
 		t.Errorf("minimized Window: %v", err)
 	}
+}
+
+var (
+	testUser32          = syscall.NewLazyDLL("user32.dll")
+	procWindowFromPoint = testUser32.NewProc("WindowFromPoint")
+	procGetClassName    = testUser32.NewProc("GetClassNameW")
+)
+
+// windowAt returns the window at a screen point. The POINT goes by value:
+// in one register on 64-bit systems, as two words on 386.
+func windowAt(p image.Point) win32.HWND {
+	x, y := uint32(int32(p.X)), uint32(int32(p.Y))
+	var r uintptr
+	if unsafe.Sizeof(r) == 8 {
+		r, _, _ = procWindowFromPoint.Call(uintptr(uint64(x) | uint64(y)<<32))
+	} else {
+		r, _, _ = procWindowFromPoint.Call(uintptr(x), uintptr(y))
+	}
+	return win32.HWND(r)
+}
+
+func describeWindow(h win32.HWND) string {
+	var buf [128]uint16
+	procGetClassName.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return fmt.Sprintf("window %#x of class %q", h, syscall.UTF16ToString(buf[:]))
 }
 
 // unreadable reports an error that means the session's screen cannot be

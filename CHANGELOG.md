@@ -43,6 +43,12 @@ Branch `v0.4`.
 - widget/terminal (#63, Experimental): box drawing characters, block elements, Braille patterns and the Powerline separators are drawn by the widget to the exact cell, so lines join across cells and rows at every scale. `Options.FontBoxDrawing` uses the font's glyphs as before.
 - widget/terminal (#63): only the rows that changed are painted again, and scrolled rows are copied. In a grid of 200 by 60 cells, a frame after one changed line takes 0.15 ms instead of 9 ms, and after one line of scrolling 2 ms instead of 9 ms. The cursor blinks when the program asks for it. A row partly scrolled off no longer draws over what is above or below the terminal, and a glyph taller than its row is cut at the row's edge.
 - widget: scrolling under the image of a drag no longer leaves copies of it behind, and a part of a scrolled view that is scrolled away, changed and scrolled back before the next frame is painted (#63).
+- widget: `FindBar` takes a `RichEditor` (#93). A replacement keeps the formats and link of the text it replaces, Replace All is one undo step, and `SetMaxLength` and `SetReadOnly` are respected. In a TextArea, Next no longer stays at a match that ends inside a character made of several code points, Replace replaces such a match, and Replace All keeps a selection between two matches on its text.
+- widget: `RichEditor` no longer drops the text after a `|` typed into a table row that has all its cells; it is written escaped (#93).
+- widget: `RichEditor` formats Markdown as it is typed: `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``, and `# `, `- `, `1. `, `[ ] `, `> ` and ` ``` ` at a paragraph's start (#66). It is **on by default**; set `Autoformat` to false to turn it off. Undo right after gives the typed text back.
+- widget: `RichEditor` has `SetStyler`, `Styler`, `Restyle`, `IsCode` and `Replace`, so a `spellcheck.Checker` can mark its misspelled words, and it now uses the `ContextMenu` an app sets (#66, Experimental).
+- widget/spellcheck: `MenuFor` and `AddWordTo` work with any `Target`: a `TextArea`, `RichEditor` or `CodeEditor` (#66, Experimental). In a read-only editor the menu's suggestions are disabled; they changed the text before.
+- widget: text pasted into `RichEditor` from Word, Word Online and Google Docs keeps bold, italic, struck and typewriter text, nested and numbered lists and checklists (#66). Bold text from Google Docs came in plain, and Word's lists as paragraphs with a bullet character.
 
 ## Unreleased (0.3)
 

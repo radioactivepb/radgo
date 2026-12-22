@@ -38,6 +38,7 @@ type kept struct {
 	path        string
 	size, mtime int64
 	when        int64 // Unix nanoseconds, our clock
+	hash        digest
 }
 
 const stateVersion = 1
@@ -196,7 +197,9 @@ func (s *state) loadKept() (old []kept, err error) {
 
 func (s *state) scanKept(tx *kv.Tx, old *[]kept) error {
 	return s.scan(tx, bucketKept, func(k []byte, d *dec) {
-		*old = append(*old, kept{side: Side(d.uint() & 1), path: d.str(), size: d.int(), mtime: d.int(), when: d.int()})
+		o := kept{side: Side(d.uint() & 1), path: d.str(), size: d.int(), mtime: d.int(), when: d.int()}
+		d.hash(&o.hash)
+		*old = append(*old, o)
 	})
 }
 
@@ -287,6 +290,7 @@ func (s *state) write(b *batch) error {
 			e.int(k.size)
 			e.int(k.mtime)
 			e.int(k.when)
+			e.b = append(e.b, k.hash[:]...)
 			if err := old.Put(pathKey(k.side.String(), k.path), e.b); err != nil {
 				return err
 			}

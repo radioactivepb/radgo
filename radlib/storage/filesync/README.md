@@ -50,7 +50,7 @@ Sync runs once. To sync all the time, call it from a timer and after events of s
 
 ### Deletions
 
-By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count. When the limit is passed, or when a folder that held files is empty, as when a drive is not mounted, Sync and Apply return a \*DeleteError. Ask the user, then:
+By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count. When the limit is passed, or when a folder is empty or holds none of its files any more, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Ask the user, then:
 
 ```
 p, err := s.Plan(ctx)
@@ -59,17 +59,19 @@ p.AllowDeletes = true
 res, err := s.Apply(ctx, p)
 ```
 
-The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync, and only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed.
+The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync, and only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed. For a day after a file was replaced or deleted, a sync also looks whether a program that still had it open went on writing to it. What it wrote comes back as a conflict copy.
 
 ### What is synced
 
-Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of permissions alone. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that the other side cannot hold, such as "a:b" on Windows. Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files.
+Files with their content, modification time and, for new files, their permissions, and folders, empty ones too. Not synced: owners, access lists, extended attributes, and changes of the time or permissions alone. A file that is replaced keeps its permissions, but not its owner, access list and attributes: it is a new file. Symbolic links, devices, named pipes and Windows junctions are left alone on both sides and reported in Result.Skipped, as are names that the other side cannot hold, such as "a:b" on Windows. Two names that differ only in case, or in how an accent is written, cannot both exist on some systems; the second one is then reported too. Hard links become separate files.
 
 Names that start with ".filesync\-" belong to this package.
 
 ### Limits
 
-A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS. Windows gives this package only size and modification time, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
+A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
+
+A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file.
 
 A program that keeps writing to a file keeps it from being synced, until a sync finds it at rest. On Windows and on file systems that cannot exchange two files, a file that is replaced is missing for a moment. On the few file systems that can neither rename without replacing nor make hard links (FAT on some systems), a file that somebody else makes in the very moment between the last check and the rename is lost.
 
@@ -233,13 +235,17 @@ var (
     ErrOverlap = errors.New("filesync: the folders or the state file overlap")
     // ErrOtherPair means the state file belongs to two other folders.
     ErrOtherPair = errors.New("filesync: the state file belongs to other folders")
-    // ErrState means the state file is damaged. Deleting it is safe: the
-    // next sync then deletes nothing, and keeps both versions of files
-    // that differ.
+    // ErrState means the state file is damaged. It can be deleted: the next
+    // sync then deletes nothing, and keeps both versions of files that
+    // differ. If a sync was interrupted before, see ErrLeftover.
     ErrState = errors.New("filesync: the state file is damaged")
     // ErrTooLarge means a folder holds more than Options.MaxEntries files
     // and folders, or folders nested too deeply.
     ErrTooLarge = errors.New("filesync: folder is too large")
+    // ErrKeepOld means that old versions cannot be kept, for example
+    // because ".filesync-old" is a file or a link, or because the folder
+    // cannot be written to. Nothing was changed.
+    ErrKeepOld = errors.New("filesync: old versions cannot be kept")
     // ErrClosed is returned after Close.
     ErrClosed = errors.New("filesync: syncer is closed")
 )
@@ -263,7 +269,9 @@ var (
     // the other that is not synced, such as ignored files.
     ErrNotEmpty = errors.New("filesync: deleted folder still holds files that are not synced")
     // ErrLeftover: a temporary file of another pair of folders, which may
-    // be syncing now or was interrupted.
+    // be syncing now or was interrupted. If that pair, or its state file,
+    // is gone, a file with "-h" in its name may be the only copy of a
+    // change: look at it before you delete it.
     ErrLeftover = errors.New("filesync: temporary file of another sync")
     // ErrChanged: the path changed while it was looked at or copied, or
     // since the plan was made. The next sync handles it.
@@ -282,7 +290,8 @@ type Action struct {
     Side Side // the folder that changes
     // Path is relative to the folder, with '/' between names.
     Path string
-    // NewPath is the new path for Rename and Conflict, otherwise empty.
+    // NewPath is the new path for Rename and Conflict, and for a Restore
+    // that made a conflict copy, otherwise empty.
     // Apply may number a conflict copy differently when the name was taken
     // in the meantime; Result.Done has the name it used.
     NewPath string
@@ -310,9 +319,9 @@ DeleteError says that a sync was stopped before it changed anything, because it 
 type DeleteError struct {
     // Side is the folder that would lose files.
     Side Side
-    // Emptied means that the other folder held files at the last sync and
-    // holds none now, as when a drive is not mounted. Otherwise Deletes is
-    // over Limit.
+    // Emptied means that the other folder is empty now or holds none of the
+    // files of the last sync, as when a drive is not mounted. Otherwise
+    // Deletes is over Limit.
     Emptied bool
     // Deletes is how many files Side would lose, Known how many files
     // the two folders shared at the last sync.
@@ -407,7 +416,10 @@ const (
     // has a different new version or a folder of that name. Copy actions
     // then bring both versions to both sides.
     Conflict
-    // Restore puts back Path, which an interrupted sync had moved aside.
+    // Restore puts back Path, which an interrupted sync had moved aside. It
+    // also brings back an old version as the conflict copy NewPath, when a
+    // program that still had the file open changed it after it was replaced
+    // or deleted.
     Restore
 )
 ```
@@ -431,7 +443,8 @@ type Options struct {
     // Ignore names files and folders to leave alone on both sides, by the
     // rules of .gitignore files. Paths are relative to the folders. Nil
     // ignores nothing. A file that was synced before and is ignored now
-    // stays as it is on both sides. The caller must not add rules while a
+    // stays as it is on both sides. When it is no longer ignored, it is
+    // synced like a new one: deletions in between are not brought over. The caller must not add rules while a
     // Syncer uses it.
     Ignore *glob.Ignore
     // MaxDeletes is how many files a sync may delete from one side without
@@ -441,10 +454,14 @@ type Options struct {
     MaxDeletes int
     // KeepOld is how long versions that a sync replaced or deleted are
     // kept, in the folder ".filesync-old" on their side. Zero means
-    // DefaultKeepOld. Negative means that they are not kept.
+    // DefaultKeepOld. Negative means that they are not kept; then what a
+    // program writes to a file it still has open after the file was
+    // replaced is lost.
     KeepOld time.Duration
     // Checksum reads every file on every sync, instead of only those whose
-    // size or times changed.
+    // size or times changed. A file that was damaged on disk then counts as
+    // changed and goes to the other side; the good version there is kept as
+    // an old version.
     Checksum bool
     // MaxEntries is how many files and folders one side may hold. Zero
     // means DefaultMaxEntries.
@@ -565,8 +582,9 @@ type Plan struct {
     // AllowDeletes lets Apply go on in spite of Stop. Set it only after
     // the user has seen what would be deleted.
     AllowDeletes bool
-    // Recovery means that an interrupted sync left files moved aside. The
-    // plan only puts those back; apply it and plan again. Sync does both.
+    // Recovery means that an interrupted sync left files moved aside, or
+    // that old versions were changed; see Restore. The plan only puts those
+    // back; apply it and plan again. Sync does both.
     Recovery bool
     // contains filtered or unexported fields
 }
@@ -838,7 +856,7 @@ func main() {
 #### Output
 
 ```
-filesync: folder A is empty now, so 3 of 3 files would be deleted from folder B
+filesync: folder A holds none of its files now, so 3 of 3 files would be deleted from folder B
 would delete B 1.jpg
 would delete B 2.jpg
 would delete B 3.jpg

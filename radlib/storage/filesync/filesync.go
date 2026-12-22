@@ -38,13 +38,17 @@ var (
 	ErrOverlap = errors.New("filesync: the folders or the state file overlap")
 	// ErrOtherPair means the state file belongs to two other folders.
 	ErrOtherPair = errors.New("filesync: the state file belongs to other folders")
-	// ErrState means the state file is damaged. Deleting it is safe: the
-	// next sync then deletes nothing, and keeps both versions of files
-	// that differ.
+	// ErrState means the state file is damaged. It can be deleted: the next
+	// sync then deletes nothing, and keeps both versions of files that
+	// differ. If a sync was interrupted before, see ErrLeftover.
 	ErrState = errors.New("filesync: the state file is damaged")
 	// ErrTooLarge means a folder holds more than Options.MaxEntries files
 	// and folders, or folders nested too deeply.
 	ErrTooLarge = errors.New("filesync: folder is too large")
+	// ErrKeepOld means that old versions cannot be kept, for example
+	// because ".filesync-old" is a file or a link, or because the folder
+	// cannot be written to. Nothing was changed.
+	ErrKeepOld = errors.New("filesync: old versions cannot be kept")
 	// ErrClosed is returned after Close.
 	ErrClosed = errors.New("filesync: syncer is closed")
 )
@@ -66,7 +70,9 @@ var (
 	// the other that is not synced, such as ignored files.
 	ErrNotEmpty = errors.New("filesync: deleted folder still holds files that are not synced")
 	// ErrLeftover: a temporary file of another pair of folders, which may
-	// be syncing now or was interrupted.
+	// be syncing now or was interrupted. If that pair, or its state file,
+	// is gone, a file with "-h" in its name may be the only copy of a
+	// change: look at it before you delete it.
 	ErrLeftover = errors.New("filesync: temporary file of another sync")
 	// ErrChanged: the path changed while it was looked at or copied, or
 	// since the plan was made. The next sync handles it.
@@ -80,9 +86,9 @@ var (
 type DeleteError struct {
 	// Side is the folder that would lose files.
 	Side Side
-	// Emptied means that the other folder held files at the last sync and
-	// holds none now, as when a drive is not mounted. Otherwise Deletes is
-	// over Limit.
+	// Emptied means that the other folder is empty now or holds none of the
+	// files of the last sync, as when a drive is not mounted. Otherwise
+	// Deletes is over Limit.
 	Emptied bool
 	// Deletes is how many files Side would lose, Known how many files
 	// the two folders shared at the last sync.
@@ -94,7 +100,7 @@ type DeleteError struct {
 // Error returns the error message.
 func (e *DeleteError) Error() string {
 	if e.Emptied {
-		return fmt.Sprintf("filesync: folder %v is empty now, so %d of %d files would be deleted from folder %v", e.Side.other(), e.Deletes, e.Known, e.Side)
+		return fmt.Sprintf("filesync: folder %v holds none of its files now, so %d of %d files would be deleted from folder %v", e.Side.other(), e.Deletes, e.Known, e.Side)
 	}
 	return fmt.Sprintf("filesync: %d of %d files would be deleted from folder %v; the limit is %d", e.Deletes, e.Known, e.Side, e.Limit)
 }
@@ -144,7 +150,10 @@ const (
 	// has a different new version or a folder of that name. Copy actions
 	// then bring both versions to both sides.
 	Conflict
-	// Restore puts back Path, which an interrupted sync had moved aside.
+	// Restore puts back Path, which an interrupted sync had moved aside. It
+	// also brings back an old version as the conflict copy NewPath, when a
+	// program that still had the file open changed it after it was replaced
+	// or deleted.
 	Restore
 )
 
@@ -163,7 +172,8 @@ type Action struct {
 	Side Side // the folder that changes
 	// Path is relative to the folder, with '/' between names.
 	Path string
-	// NewPath is the new path for Rename and Conflict, otherwise empty.
+	// NewPath is the new path for Rename and Conflict, and for a Restore
+	// that made a conflict copy, otherwise empty.
 	// Apply may number a conflict copy differently when the name was taken
 	// in the meantime; Result.Done has the name it used.
 	NewPath string
@@ -215,8 +225,9 @@ type Plan struct {
 	// AllowDeletes lets Apply go on in spite of Stop. Set it only after
 	// the user has seen what would be deleted.
 	AllowDeletes bool
-	// Recovery means that an interrupted sync left files moved aside. The
-	// plan only puts those back; apply it and plan again. Sync does both.
+	// Recovery means that an interrupted sync left files moved aside, or
+	// that old versions were changed; see Restore. The plan only puts those
+	// back; apply it and plan again. Sync does both.
 	Recovery bool
 
 	owner   *Syncer
@@ -270,7 +281,8 @@ type Options struct {
 	// Ignore names files and folders to leave alone on both sides, by the
 	// rules of .gitignore files. Paths are relative to the folders. Nil
 	// ignores nothing. A file that was synced before and is ignored now
-	// stays as it is on both sides. The caller must not add rules while a
+	// stays as it is on both sides. When it is no longer ignored, it is
+	// synced like a new one: deletions in between are not brought over. The caller must not add rules while a
 	// Syncer uses it.
 	Ignore *glob.Ignore
 	// MaxDeletes is how many files a sync may delete from one side without
@@ -280,10 +292,14 @@ type Options struct {
 	MaxDeletes int
 	// KeepOld is how long versions that a sync replaced or deleted are
 	// kept, in the folder ".filesync-old" on their side. Zero means
-	// DefaultKeepOld. Negative means that they are not kept.
+	// DefaultKeepOld. Negative means that they are not kept; then what a
+	// program writes to a file it still has open after the file was
+	// replaced is lost.
 	KeepOld time.Duration
 	// Checksum reads every file on every sync, instead of only those whose
-	// size or times changed.
+	// size or times changed. A file that was damaged on disk then counts as
+	// changed and goes to the other side; the good version there is kept as
+	// an old version.
 	Checksum bool
 	// MaxEntries is how many files and folders one side may hold. Zero
 	// means DefaultMaxEntries.
@@ -317,6 +333,9 @@ type Syncer struct {
 	st     *state
 	gen    uint64
 	closed bool
+	// stuck are the files that the last Apply was to put back and could
+	// not, by side and path.
+	stuck map[heldAt]error
 
 	now          func() time.Time      // for tests
 	wrap         func(Side, tree) tree // for tests
@@ -424,7 +443,9 @@ func (s *Syncer) Sync(ctx context.Context) (*Result, error) {
 			r = &Result{}
 		}
 		r.Done = append(restored, r.Done...)
-		if err != nil || !p.Recovery || i == 3 {
+		// What could not be put back is reported by the next plan, which
+		// syncs the rest.
+		if err != nil && !(p.Recovery && errors.Is(err, ErrIncomplete)) || !p.Recovery || i == 3 {
 			return r, err
 		}
 		restored = r.Done

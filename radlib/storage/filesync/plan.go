@@ -115,6 +115,7 @@ type step struct {
 	files map[string]*record
 
 	restore *aside // Restore: the journal entry, or nil when there is none
+	kept    *kept  // Restore: or the old version that was written to
 	done    bool
 }
 
@@ -202,10 +203,10 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	for i, sc := range pl.sides {
 		p.temps[i] = sc.temps
 	}
-	if len(pl.sides[A].held)+len(pl.sides[B].held) > 0 {
-		p.Recovery = true
-		pl.recovery(journal)
-	} else {
+	if err := pl.recovery(journal); err != nil {
+		return nil, err
+	}
+	if p.Recovery = len(pl.steps) > 0; !p.Recovery {
 		if err := pl.children("", [2]*item{pl.sides[A].root, pl.sides[B].root}, pl.base, nil); err != nil {
 			return nil, err
 		}
@@ -332,6 +333,9 @@ func (pl *planner) mergeKids(p string, x [2]*item, base *baseNode, dep *step) (k
 		}
 		keep[A], keep[B] = keep[A] || k[A], keep[B] || k[B]
 	}
+	for i, it := range x {
+		keep[i] = keep[i] || it != nil && it.ours
+	}
 	return keep, nil
 }
 
@@ -367,6 +371,7 @@ func (pl *planner) pair(p string, x [2]*item, base *baseNode, dep *step) ([]chil
 	block := func(side Side, it *item, err error) {
 		it.blocked = true
 		if errors.Is(err, ErrNameClash) {
+			it.rule = true
 			pl.skip(side, it.path, err)
 		} else {
 			pl.fail(side, it.path, err)
@@ -400,7 +405,7 @@ func (pl *planner) pair(p string, x [2]*item, base *baseNode, dep *step) ([]chil
 			// This side has it as alias.name.
 			abase := base.kid(alias.name)
 			if alias.blocked {
-				mine.blocked = true
+				mine.blocked, mine.rule = true, alias.rule
 				break
 			}
 			if kidsOf(x[other])[alias.name] != nil || claimed[alias.name] || alias.kind != mine.kind ||
@@ -472,6 +477,12 @@ func (pl *planner) merge(p string, x [2]*item, base *baseNode, dep *step) (keep 
 	keep = [2]bool{x[A] != nil, x[B] != nil}
 	for _, it := range x {
 		if it != nil && it.blocked {
+			for _, it := range x {
+				if it != nil && it.rule {
+					pl.forget(p, base, true, nil)
+					break
+				}
+			}
 			return keep, nil
 		}
 	}
@@ -887,7 +898,9 @@ func (pl *planner) stop(files map[string]*record) *DeleteError {
 	}
 	for i, n := range pl.deletes {
 		side := Side(i)
-		if n > 0 && pl.sides[side.other()].files == 0 {
+		// A folder that is not mounted may hold a file or two of its own, so
+		// it counts as empty too when none of the known files is there.
+		if n > 0 && (pl.sides[side.other()].files == 0 || n == known && known >= 3) {
 			return &DeleteError{Side: side, Emptied: true, Deletes: n, Known: known}
 		}
 	}

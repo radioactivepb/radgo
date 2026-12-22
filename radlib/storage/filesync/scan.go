@@ -16,7 +16,14 @@ type item struct {
 	// other side's path of that name is left alone too, with everything
 	// below it.
 	blocked bool
-	kids    map[string]*item // of a folder
+	// rule means that it is blocked for what it is, not for an error. Then
+	// its records are dropped: whatever happens to it while it is not
+	// synced, it must not look like a deletion once it is synced again.
+	rule bool
+	// ours means that a folder holds files of this or another sync, which
+	// keep it from being removed.
+	ours bool
+	kids map[string]*item // of a folder
 
 	// other means that the record at this path may be that of another file
 	// or folder, so its stamps prove nothing here or below.
@@ -88,17 +95,24 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				case ours && strings.HasPrefix(rest, "t") && n.kind == kindFile:
 					out.temps = append(out.temps, p)
 				case ours && strings.HasPrefix(rest, "h"):
+					j.it.ours = true
 					out.held = append(out.held, p)
 				case n.name == oldName:
+					j.it.ours = true
 				default:
-					r.skip(side, p, ErrLeftover)
+					j.it.ours = true
+					err := ErrLeftover
+					if i := strings.LastIndex(n.name, "-h"); i > 0 {
+						err = fmt.Errorf("%w; it may hold a version that is nowhere else", ErrLeftover)
+					}
+					r.skip(side, p, err)
 				}
 				continue
 			}
 			it := &item{node: n, path: p, parent: j.it}
 			j.it.kids[n.name] = it
 			if r.s.opt.Ignore.Match(p, n.kind == kindDir) {
-				it.blocked = true
+				it.blocked, it.rule = true, true
 				continue
 			}
 			switch n.kind {
@@ -110,10 +124,10 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				}
 				todo = append(todo, job{it, j.depth + 1})
 			case kindLink:
-				it.blocked = true
+				it.blocked, it.rule = true, true
 				r.skip(side, p, ErrLink)
 			case kindSpecial:
-				it.blocked = true
+				it.blocked, it.rule = true, true
 				r.skip(side, p, ErrSpecial)
 			default: // gone or unreadable since it was listed
 				it.blocked = true
@@ -150,6 +164,9 @@ func (r *run) probe(side Side, dir *item, name string) (*item, error) {
 			if e.name == name {
 				return nil, ErrChanged
 			}
+		}
+		if isShortName(name) && !strings.EqualFold(name, k.name) {
+			return nil, ErrNameClash
 		}
 		return k, nil
 	}

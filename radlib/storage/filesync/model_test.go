@@ -48,6 +48,9 @@ type world struct {
 	names  []string
 	near   string
 	noSwap bool // real folders without swap
+	// strict means that a content is given up only with the last file on
+	// that side that has it.
+	strict bool
 	hook   func(side Side, op string, paths ...string) error
 }
 
@@ -153,9 +156,22 @@ func (w *world) lose(side Side, p string) {
 			q, p = strings.ToLower(q), strings.ToLower(p)
 		}
 		if q == p || strings.HasPrefix(q, p+"/") {
-			w.gone[c] = true
+			w.gone[c] = w.gone[c] || !w.strict || !w.elsewhere(side, p, c)
 		}
 	}
+}
+
+// elsewhere reports whether a side has a content outside of p too.
+func (w *world) elsewhere(side Side, p, content string) bool {
+	for q, c := range w.disks[side].files(false) {
+		if w.mem[side] != nil && w.mem[side].fold {
+			q = strings.ToLower(q)
+		}
+		if c == content && q != p && !strings.HasPrefix(q, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // content returns what is in the file p, which may be listed in another
@@ -473,6 +489,38 @@ func TestCaseFolding(t *testing.T) {
 			}
 			w.settle()
 			w.checkFold()
+		}
+	})
+}
+
+// TestClashingFolders is about whole folders whose names differ only in
+// case, where one side has room for one of them.
+func TestClashingFolders(t *testing.T) {
+	eachWorld(t, 150, func(t *testing.T, seed int64) {
+		w := newWorld(t, seed)
+		w.strict = true
+		w.names = []string{"a", "A", "b"}
+		w.mem[B].fold = true
+		for _, p := range []string{"a", "A"} {
+			w.mem[A].mkdir(p)
+			for range 1 + w.r.Intn(2) {
+				w.save(A, p+"/"+w.names[w.r.Intn(3)])
+			}
+		}
+		for range 6 {
+			w.settle()
+			w.checkFold()
+			for range w.r.Intn(4) {
+				w.pass()
+				side := Side(w.r.Intn(2))
+				if p := w.pick(side, true); p != "" && w.r.Intn(3) == 0 {
+					w.lose(side, p)
+					w.logf("user %v: delete folder %s", side, p)
+					w.disks[side].removeAll(p)
+					continue
+				}
+				w.act(side, "")
+			}
 		}
 	})
 }

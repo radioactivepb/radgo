@@ -30,3 +30,14 @@ func windowsName(name string) error {
 	}
 	return nil
 }
+
+// isShortName reports whether a name may be one of those that Windows makes
+// up for old programs: "LONGFI~1.TXT" finds "Long file name.txt".
+func isShortName(name string) bool {
+	stem, ext, _ := strings.Cut(name, ".")
+	i := strings.LastIndexByte(stem, '~')
+	if i < 1 || i == len(stem)-1 || len(stem) > 8 || len(ext) > 3 {
+		return false
+	}
+	return strings.Trim(stem[i+1:], "0123456789") == ""
+}

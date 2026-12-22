@@ -1,19 +1,17 @@
-package text
+package colorglyph
 
 import (
 	"container/list"
 	"sync"
 	"sync/atomic"
 
-	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
 // Bitmap colour glyphs (sbix, CBDT) are PNGs in the font. Decoding one
 // is the expensive part of drawing it, so each Font keeps its decoded
 // bitmaps, and their whole-factor reductions, in a small cache bounded
-// by bytes (radui #78). Before, every draw that missed the Renderer's
-// glyph cache (DrawColorGlyph, and rotated or large text) decoded the
-// PNG again.
+// by bytes (radui #78). Before, every draw decoded the PNG again.
 
 const (
 	// maxBitmapSide caps a bitmap glyph's PNG at this many pixels a
@@ -115,24 +113,30 @@ func (c *bitmapCache) put(k bitmapKey, s *gfx.Surface) {
 }
 
 // bitmap returns the PNG b decoded and reduced by the whole factor k
-// (1 for none), from f's cache when it is there. It returns nil for a
-// PNG that does not decode or is over maxBitmapSide.
-func (f *Font) bitmap(b []byte, k int) *gfx.Surface {
+// (1 for none), from f's cache when it is there, and the pixels it had
+// to decode and reduce for it, at least the PNG's bytes. It returns nil
+// for a PNG that does not decode or is over maxBitmapSide.
+func (f *Font) bitmap(b []byte, k int) (s *gfx.Surface, work int64) {
 	if len(b) == 0 {
-		return nil
+		return nil, 0
 	}
 	key := bitmapKey{data: &b[0], n: len(b), k: k}
 	if s, ok := f.bitmaps.get(key); ok {
-		return s
+		return s, 0
 	}
-	var s *gfx.Surface
 	if k > 1 {
-		if src := f.bitmap(b, 1); src != nil {
+		var src *gfx.Surface
+		if src, work = f.bitmap(b, 1); src != nil {
 			s = reduce(src, k)
+			work += int64(src.W) * int64(src.H)
 		}
 	} else {
 		s, _ = decodePNG(b)
+		work = int64(len(b))
+		if s != nil {
+			work = max(work, int64(s.W)*int64(s.H))
+		}
 	}
 	f.bitmaps.put(key, s)
-	return s
+	return s, work
 }

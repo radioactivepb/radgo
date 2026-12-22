@@ -195,11 +195,15 @@ func (tw *odtWriter) namedStyle(display string) string {
 		return n
 	}
 	base := styleName(display)
+	// Standard, the heading styles and the automatic paragraph styles
+	// (P1, P2, ...) are WriteText's own names: a style named like one
+	// of them gets a prefix.
+	if base == "Standard" || strings.HasPrefix(base, "Heading_20_") || autoName(base) {
+		base = "S_" + base
+	}
+	// Names must stay unique after encoding.
 	n := base
-	// Names must stay unique after encoding. Standard, the heading
-	// styles and the automatic paragraph styles (P1, P2, ...) are
-	// WriteText's own names.
-	for i := 2; tw.usedNames[n] || n == "Standard" || strings.HasPrefix(n, "Heading_20_") || autoName(n); i++ {
+	for i := 2; tw.usedNames[n]; i++ {
 		n = base + "_" + strconv.Itoa(i)
 	}
 	tw.usedNames[n] = true

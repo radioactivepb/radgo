@@ -358,13 +358,10 @@ func readCF(d *xml.Decoder, se xml.StartElement, rules *int, dxf func(int) *Styl
 func (x *xRule) rule(dxf func(int) *Style) Rule {
 	r := Rule{Type: RuleType(x.Type), Operator: x.Operator, StopIfTrue: xmlBool(x.StopIfTrue)}
 	r.Priority, _ = strconv.Atoi(x.Priority)
+	// Formulas are bounded by the sheet part's size (MaxPartSize).
 	for i, f := range x.Formulas {
 		if i >= 3 {
 			break
-		}
-		if len(f) > maxFormulaBytes {
-			// As validations do: such a formula is not kept.
-			f = ""
 		}
 		r.Formulas = append(r.Formulas, f)
 	}

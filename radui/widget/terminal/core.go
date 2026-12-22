@@ -40,7 +40,8 @@ type core struct {
 	cw, ch, ascent float64
 	mTheme         *widget.Theme
 	mScale         float64
-	runs           map[runKey]text.Run
+	runs           map[runKey]textRun
+	boxes          map[boxKey]*gfx.Mask
 
 	cols, rows int
 
@@ -85,6 +86,29 @@ type core struct {
 	onPixels func()
 	cellPx   [2]int
 	pxMoved  bool
+
+	// The text cursor: showCursor is set by a widget that has one, and
+	// blinkOff while a blinking one is off. preedit is the text an input
+	// method is composing at it.
+	showCursor bool
+	blinkOff   bool
+	blinkAt    [2]int // where the cursor was, and whether it moved since the last blink
+	blinkMoved bool
+	stopBlink  func()
+	preedit    string
+
+	// Repainting what changed; see dirty.go. lookGen changes with the
+	// fonts and the palette, textIDs are the texts of the screen's rows.
+	shown     shown
+	shownNext []rowKey // storage for the next shown.rows
+	lookGen   uint64
+	textIDs   []uint64
+	lastID    uint64
+	oldRow    map[uint64]int // storage for movedRows
+	votes     []int
+
+	ps    paintState // of the paint under way
+	looks []cellLook // storage for paintRow
 }
 
 // chunk is output waiting to be written to the screen; done is called
@@ -123,6 +147,11 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	c.scr.SetWordSeparators(c.opt.WordSeparators)
 	c.bar = termhook.NewScrollBar(base)
 	c.bar.OnScroll(c.userScrolled)
+	c.bar.OnRepaint(func() {
+		if !c.syncing { // syncBar's callers refresh
+			c.refresh()
+		}
+	})
 	base.Grow = 1
 	base.SetFocusable(true)
 	base.SetClip(true)
@@ -161,7 +190,8 @@ func (c *core) metrics() {
 	c.cw = dev(c.face.Advance("M"))
 	c.ch = math.Max(1, math.Ceil(m.LineHeight()*scale)) / scale
 	c.ascent = math.Round((m.Ascent+(c.ch-m.Ascent-m.Descent)/2)*scale) / scale
-	c.runs = map[runKey]text.Run{}
+	c.runs = map[runKey]textRun{}
+	c.boxes = map[boxKey]*gfx.Mask{}
 	c.palette()
 	px := [2]int{int(math.Round(c.cw * scale)), int(math.Round(c.ch * scale))}
 	if px != c.cellPx {
@@ -205,6 +235,8 @@ func (c *core) palette() {
 	}
 	c.scr.SetColors(col)
 	c.ovSet = false
+	c.lookGen++
+	c.shown.ok = false
 	c.base.Invalidate()
 }
 
@@ -277,6 +309,7 @@ func (c *core) arrange() {
 			c.onPixels()
 		}
 	}
+	c.refresh()
 }
 
 // resize changes the grid's size, keeping the top line and the
@@ -294,8 +327,8 @@ func (c *core) resize(cols, rows int) {
 	c.scr.Resize(cols, rows, track...)
 	c.cols, c.rows = cols, rows
 	c.syncBar()
-	c.base.Invalidate()
 	c.changed()
+	c.refresh()
 	c.pxMoved = false // onResize reports the pixel sizes too
 	if c.onResize != nil {
 		c.onResize(cols, rows)
@@ -353,7 +386,7 @@ func (c *core) userScrolled() {
 	i := math.Floor(off/c.ch + 1e-6)
 	c.top = vt.Pos{Line: c.scr.FirstLine() + int64(i)}
 	c.frac = max(0, off-i*c.ch)
-	c.base.Invalidate()
+	c.refresh()
 }
 
 // setFollow starts or stops following new output.
@@ -371,7 +404,7 @@ func (c *core) setFollow(on bool) {
 		c.syncing = false
 		c.frac = 0
 	}
-	c.base.Invalidate()
+	c.refresh()
 	if c.onFollow != nil {
 		c.onFollow(on)
 	}
@@ -388,7 +421,7 @@ func (c *core) reveal(ln int64) {
 	c.top = vt.Pos{Line: max(c.scr.FirstLine(), ln-int64(c.rows)/2)}
 	c.frac = 0
 	c.syncBar()
-	c.base.Invalidate()
+	c.refresh()
 }
 
 // scrollLines scrolls by n lines (negative: back into the history).
@@ -426,8 +459,8 @@ func (c *core) wrote() {
 	c.scr.TakeScrolled() // stable line numbers keep a scrolled view still
 	c.syncBar()
 	c.sel.dropGone(c.scr.FirstLine())
-	c.base.Invalidate()
 	c.changed()
+	c.refresh()
 	if c.afterWrite != nil {
 		c.afterWrite()
 	}
@@ -558,7 +591,7 @@ func (c *core) setHover(p gfx.Point, mods window.Mods) {
 	}
 	if id != c.hoverLink {
 		c.hoverLink = id
-		c.base.Invalidate()
+		c.refresh()
 		if r := c.base.Root(); r != nil {
 			r.CursorChanged()
 		}

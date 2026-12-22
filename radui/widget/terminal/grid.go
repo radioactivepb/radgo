@@ -1,10 +1,12 @@
 package terminal
 
 import (
+	"image"
 	"math"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
@@ -34,24 +36,67 @@ func (c *core) resolve(v vt.Color, def gfx.Color, bright bool) gfx.Color {
 }
 
 // paintState is what painting one frame needs, worked out once.
+//
+// The grid is painted in cells of whole device pixels from an origin on
+// a whole device pixel. px is the transform for coordinates in device
+// pixels from that origin, and lg the one for logical units from it,
+// which text is drawn with.
 type paintState struct {
 	fg, bg, cur, selFG, selBG gfx.Color
-	thick                     float64 // line thickness for underlines
-	spans                     []markSpan
+
+	px, lg gfx.Affine
+	w, h   int // the cell's size
+	thick  int // line thickness for underlines
+	// device reports that the canvas has the window's pixels: ox, oy is
+	// then the origin on it. Otherwise (printing, a PDF) box characters
+	// come from the font.
+	device bool
+	ox, oy int
+	view   image.Rectangle // the part of the grid shown
+	clip   image.Rectangle // the part of view to paint
 }
 
-// paint draws the grid, the selection, find marks, the cursor (when
-// showCursor) and the scroll bar.
-func (c *core) paint(p *widget.Painter, showCursor, focused bool) {
+// clipper is a canvas that says what part of it is painted, in device
+// pixels.
+type clipper interface{ Clip() image.Rectangle }
+
+// snapPx rounds v, in device pixels, to a whole one. A position on the
+// middle of a pixel up to rounding error always goes the same way, as
+// the painter and dirty.go must agree on it.
+func snapPx(v float64) int { return int(math.Floor(v + 0.5 + 1e-6)) }
+
+// viewPx is the part of the grid that is shown, in device pixels from
+// its origin: whole rows downwards, and sideways up to the widget's
+// edge, so that a wide glyph in the last column is not cut.
+func (c *core) viewPx() image.Rectangle {
+	sz, s := c.base.Size(), c.mScale
+	return image.Rect(-int(math.Ceil(s)), 0, int(math.Ceil((sz.W-pad)*s)), min(c.rows*c.cellPx[1], int((sz.H-pad)*s)))
+}
+
+// paint draws the grid, the selection, find marks, the cursor, the input
+// method's preedit and the scroll bar. It changes nothing that shows:
+// what a partial repaint draws must match the rest of the window, so
+// everything that changes the picture calls refresh.
+func (c *core) paint(p *widget.Painter) {
 	c.metrics()
-	var ps paintState
-	ps.fg, ps.bg, ps.cur, ps.selFG, ps.selBG = c.themeColors()
-	modes := c.scr.Modes()
-	if modes.ReverseVideo {
-		ps.fg, ps.bg = ps.bg, ps.fg
+	ps := &c.ps
+	*ps = paintState{w: c.cellPx[0], h: c.cellPx[1], thick: lineThick(c.cellPx[1]), view: c.viewPx()}
+	ps.fg, ps.bg, ps.cur, ps.selFG, ps.selBG = c.shownColors()
+	m, s := p.Canvas.Transform(), c.mScale
+	_, glyphs := p.Canvas.(text.GlyphDrawer)
+	ps.device = !glyphs && m.B == 0 && m.C == 0 && m.A == m.D && math.Abs(m.A-s) < 1e-9
+	ps.clip = ps.view
+	if ps.device {
+		ps.ox, ps.oy = snapPx(m.E+pad*s), snapPx(m.F+pad*s)
+		ps.px = gfx.Translate(float64(ps.ox), float64(ps.oy))
+		if cl, ok := p.Canvas.(clipper); ok {
+			ps.clip = ps.clip.Intersect(cl.Clip().Sub(image.Pt(ps.ox, ps.oy)))
+		}
+	} else {
+		ps.px = gfx.Scale(1/s, 1/s).Then(gfx.Translate(pad, pad)).Then(m)
 	}
-	ps.thick = math.Max(1/c.mScale, math.Round(c.ch/16*c.mScale)/c.mScale)
-	c.updateMarks()
+	ps.lg = gfx.Scale(s, s).Then(ps.px)
+
 	// The shaped-text cache holds at least a screenful; it is emptied
 	// only between paints, so one paint never shapes a cell twice.
 	if len(c.runs) > max(4096, 2*c.rows*c.cols) {
@@ -59,23 +104,37 @@ func (c *core) paint(p *widget.Painter, showCursor, focused bool) {
 	}
 	sz := c.base.Size()
 	p.Fill(gfx.Rect{W: sz.W, H: sz.H}, ps.bg)
-	first := c.firstShown()
-	n := c.rows
-	if c.frac > 0 {
-		n++
-	}
-	for i := 0; i < n; i++ {
-		ln := first + int64(i)
-		y := pad + float64(i)*c.ch - c.frac
-		if y >= sz.H {
-			break
+	if !ps.clip.Empty() {
+		p.Save()
+		p.Canvas.SetTransform(ps.px)
+		fr := c.fracPx()
+		first := c.firstShown()
+		for i := (ps.clip.Min.Y + fr) / ps.h; i*ps.h-fr < ps.clip.Max.Y; i++ {
+			c.paintRow(p, ps, first+int64(i), i*ps.h-fr)
 		}
-		c.paintRow(p, &ps, ln, y)
-	}
-	if showCursor && modes.CursorVisible {
-		c.paintCursor(p, &ps, modes, focused)
+		p.Restore()
 	}
 	c.bar.Paint(p)
+}
+
+// fracPx is c.frac in device pixels.
+func (c *core) fracPx() int { return int(math.Round(c.frac * c.mScale)) }
+
+// shownColors are the colours in use: themeColors, changed places in
+// reverse video.
+func (c *core) shownColors() (fg, bg, cur, selFG, selBG gfx.Color) {
+	fg, bg, cur, selFG, selBG = c.themeColors()
+	if c.scr.Modes().ReverseVideo {
+		fg, bg = bg, fg
+	}
+	return
+}
+
+// fillPx fills a rectangle under the px transform.
+func fillPx(p *widget.Painter, x, y, w, h int, col gfx.Color) {
+	if w > 0 && h > 0 {
+		p.Canvas.FillRect(gfx.Rect{X: float64(x), Y: float64(y), W: float64(w), H: float64(h)}, col)
+	}
 }
 
 // cellLook is how one cell is drawn.
@@ -114,10 +173,23 @@ func (c *core) look(ps *paintState, cell vt.Cell, ln int64, col int, mark int) c
 	return l
 }
 
-// paintRow draws stable line ln with its top at y.
-func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y float64) {
+// paintRow draws stable line ln with its top at y, clipped to its row:
+// what a row shows depends on nothing outside it, so rows can be painted
+// again one by one. The canvas has the px transform.
+func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y int) {
 	line := c.scr.AbsLine(ln)
 	if line == nil {
+		return
+	}
+	p.Save()
+	defer p.Restore()
+	v := ps.view
+	p.Canvas.ClipRect(gfx.RectFrom(image.Rect(v.Min.X, max(y, v.Min.Y), v.Max.X, min(y+ps.h, v.Max.Y))))
+	// The columns to draw. A cell's text stays within a cell of it (see
+	// drawText), and a wide one starts a column before its second half.
+	from := max(0, ps.clip.Min.X/ps.w-3)
+	to := min(c.cols, ps.clip.Max.X/ps.w+2)
+	if from >= to {
 		return
 	}
 	spans := c.findMark.line(ln)
@@ -133,19 +205,20 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y float64) 
 		}
 		return m
 	}
-	ncol := min(len(line), c.cols)
 	// Backgrounds, in runs of one colour.
-	runStart, runBG := 0, ps.bg
+	runStart, runBG := from, ps.bg
 	flush := func(end int) {
-		if end > runStart && runBG != ps.bg {
-			x0 := pad + float64(runStart)*c.cw
-			p.Fill(gfx.Rect{X: x0, Y: y, W: float64(end-runStart) * c.cw, H: c.ch}, runBG)
+		if runBG != ps.bg {
+			fillPx(p, runStart*ps.w, y, (end-runStart)*ps.w, ps.h, runBG)
 		}
 	}
-	looks := make([]cellLook, c.cols)
-	for col := 0; col < c.cols; col++ {
+	if len(c.looks) < c.cols {
+		c.looks = make([]cellLook, c.cols)
+	}
+	looks := c.looks
+	for col := from; col < to; col++ {
 		var cell vt.Cell
-		if col < ncol {
+		if col < len(line) {
 			cell = line[col]
 		}
 		l := c.look(ps, cell, ln, col, markAt(col))
@@ -155,119 +228,219 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y float64) 
 			runStart, runBG = col, l.bg
 		}
 	}
-	flush(c.cols)
-	// Text and its lines.
-	base := y + c.ascent
-	for col := 0; col < ncol; col++ {
-		cell := line[col]
+	flush(to)
+	// Text, then the lines on it.
+	to = min(to, len(line))
+	p.Canvas.SetTransform(ps.lg)
+	lines := false
+	for col := from; col < to; col++ {
+		cell := &line[col]
 		if cell.Width == 0 || cell.Spacer() {
 			continue
 		}
-		l := looks[col]
-		x := pad + float64(col)*c.cw
-		w := float64(cell.Width) * c.cw
-		if cell.Rune != 0 && cell.Rune != ' ' && cell.Style.Attr&vt.AttrInvisible == 0 {
-			c.drawText(p, c.scr.CellText(cell), l.bold, x, base, l.fg)
+		c.drawCell(p, ps, *cell, col, y, looks[col].bold, looks[col].fg)
+		lines = lines || c.decorated(cell)
+	}
+	p.Canvas.SetTransform(ps.px)
+	for col := from; lines && col < to; col++ {
+		if cell := &line[col]; cell.Width != 0 && !cell.Spacer() && c.decorated(cell) {
+			c.decorate(p, ps, *cell, col*ps.w, y, int(cell.Width)*ps.w, looks[col].fg)
 		}
-		c.decorate(p, ps, cell, x, y, w, base, l.fg)
+	}
+	if ln == c.cursorLine() {
+		c.paintCursor(p, ps, line, y)
+		c.paintPreedit(p, ps, y)
 	}
 }
 
-// drawText draws s with its pen at (x, base).
-func (c *core) drawText(p *widget.Painter, s string, bold bool, x, base float64, col gfx.Color) {
+// textRun is a cell's shaped text; spill marks text that may reach
+// further than a cell out of its own.
+type textRun struct {
+	run   text.Run
+	spill bool
+}
+
+// drawCell draws cell's character at column col of the row at y. The
+// canvas has the lg transform.
+func (c *core) drawCell(p *widget.Painter, ps *paintState, cell vt.Cell, col, y int, bold bool, fg gfx.Color) {
+	if cell.Rune == 0 || cell.Rune == ' ' || cell.Style.Attr&vt.AttrInvisible != 0 {
+		return
+	}
+	x, w := col*ps.w, int(cell.Width)*ps.w
+	if ps.device && drawsBox(cell.Rune) && !c.opt.FontBoxDrawing {
+		p.Canvas.DrawMask(c.boxMask(cell.Rune, w, ps.h), ps.ox+x, ps.oy+y, fg)
+		return
+	}
+	c.drawText(p, ps, c.scr.CellText(cell), bold, x, y, w, fg)
+}
+
+// drawText draws s in the row at y, starting at x in a cell w wide. What
+// it draws never reaches more than a cell's width out of that cell, so a
+// repaint of a part of the row knows which cells it needs.
+func (c *core) drawText(p *widget.Painter, ps *paintState, s string, bold bool, x, y, w int, col gfx.Color) {
 	k := runKey{s, bold && c.bold != c.face}
-	run, ok := c.runs[k]
+	r, ok := c.runs[k]
 	if !ok {
 		f := c.face
 		if k.bold {
 			f = c.bold
 		}
-		run = f.Shape(s, false)
-		c.runs[k] = run
+		// An ASCII character of any font is narrower than two cells,
+		// which are as wide as its M.
+		r = textRun{f.Shape(s, false), len(s) > 1 || s[0] >= 0x7f}
+		c.runs[k] = r
 	}
-	p.Text.DrawRun(p.Canvas, run, x, base, col)
+	sc := c.mScale
+	if r.spill {
+		p.Save()
+		defer p.Restore()
+		p.Canvas.ClipRect(gfx.Rect{X: float64(x-ps.w) / sc, Y: float64(y) / sc, W: float64(w+2*ps.w) / sc, H: float64(ps.h) / sc})
+	}
+	p.Text.DrawRun(p.Canvas, r.run, float64(x)/sc, float64(y)/sc+c.ascent, col)
+}
+
+// decorated reports whether decorate draws something on cell.
+func (c *core) decorated(cell *vt.Cell) bool {
+	return cell.Style.Attr.Underline() != vt.UnderlineNone || cell.Style.Attr&(vt.AttrStrike|vt.AttrOverline) != 0 ||
+		cell.Link != 0 && cell.Link == c.hoverLink
 }
 
 // decorate draws a cell's underline, strikethrough and overline, and
-// the underline of a hovered link.
-func (c *core) decorate(p *widget.Painter, ps *paintState, cell vt.Cell, x, y, w, base float64, fg gfx.Color) {
+// the underline of a hovered link. The cell is at (x, y) and w wide, and
+// the canvas has the px transform.
+func (c *core) decorate(p *widget.Painter, ps *paintState, cell vt.Cell, x, y, w int, fg gfx.Color) {
 	st := cell.Style
 	u := st.Attr.Underline()
 	if cell.Link != 0 && cell.Link == c.hoverLink && u == vt.UnderlineNone {
 		u = vt.UnderlineSingle
 	}
-	t := ps.thick
+	t, bottom := ps.thick, y+ps.h
+	asc := int(math.Round(c.ascent * c.mScale))
 	if u != vt.UnderlineNone {
 		col := fg
 		if v, ok := c.scr.UnderlineColor(st); ok {
 			col = c.resolve(v, fg, false)
 		}
-		uy := math.Min(base+2*t, y+c.ch-t)
+		uy := min(y+asc+2*t, bottom-t)
 		switch u {
 		case vt.UnderlineDouble:
-			p.Fill(gfx.Rect{X: x, Y: uy - t, W: w, H: t}, col)
-			p.Fill(gfx.Rect{X: x, Y: math.Min(uy+t, y+c.ch-t), W: w, H: t}, col)
+			fillPx(p, x, uy-t, w, t, col)
+			fillPx(p, x, min(uy+t, bottom-t), w, t, col)
 		case vt.UnderlineCurly:
-			amp := math.Max(t, 2)
+			// Two waves a cell, zero at its edges, so cells join.
+			amp := math.Max(float64(t), 2*c.mScale) / 2
 			var pts []gfx.Point
-			for i := 0; i <= 8; i++ {
-				px := x + w*float64(i)/8
-				py := uy - amp/2 + amp/2*math.Sin(float64(i)*math.Pi/2+math.Pi*(x/c.cw))
-				pts = append(pts, gfx.Point{X: px, Y: py})
+			for i := 0; i <= 16; i++ {
+				pts = append(pts, gfx.Point{
+					X: float64(x) + float64(w*i)/16,
+					Y: float64(uy) - amp*(1-math.Sin(float64(i)*math.Pi/4)),
+				})
 			}
-			p.Polyline(pts, t, col)
+			p.Polyline(pts, float64(t), col)
 		case vt.UnderlineDotted:
-			for dx := 0.0; dx < w; dx += 2 * t {
-				p.Fill(gfx.Rect{X: x + dx, Y: uy, W: t, H: t}, col)
+			for dx := 0; dx < w; dx += 2 * t {
+				fillPx(p, x+dx, uy, t, t, col)
 			}
 		case vt.UnderlineDashed:
-			dash := w / 4
-			p.Fill(gfx.Rect{X: x, Y: uy, W: dash, H: t}, col)
-			p.Fill(gfx.Rect{X: x + 2*dash, Y: uy, W: dash, H: t}, col)
+			for i := range 2 {
+				a, b := w*i/2, w*i/2+(w+2)/4
+				fillPx(p, x+a, uy, b-a, t, col)
+			}
 		default:
-			p.Fill(gfx.Rect{X: x, Y: uy, W: w, H: t}, col)
+			fillPx(p, x, uy, w, t, col)
 		}
 	}
 	if st.Attr&vt.AttrStrike != 0 {
-		p.Fill(gfx.Rect{X: x, Y: math.Round((base-c.ascent*0.3)*c.mScale) / c.mScale, W: w, H: t}, fg)
+		fillPx(p, x, y+int(math.Round(float64(asc)*0.7)), w, t, fg)
 	}
 	if st.Attr&vt.AttrOverline != 0 {
-		p.Fill(gfx.Rect{X: x, Y: y, W: w, H: t}, fg)
+		fillPx(p, x, y, w, t, fg)
 	}
 }
 
-// paintCursor draws the text cursor when its row is in view. Unfocused,
-// a block cursor is drawn hollow.
-func (c *core) paintCursor(p *widget.Painter, ps *paintState, m vt.Modes, focused bool) {
-	cx, cy := c.scr.Cursor()
-	ln := c.scr.LastLine() - int64(c.rows) + 1 + int64(cy)
-	r := c.cellRect(ln, cx)
-	if r.Y+r.H <= 0 || r.Y >= c.base.Size().H {
+// How the cursor is drawn (cursorLook).
+const (
+	cursorHidden = iota
+	cursorHollow
+	cursorBlock
+	cursorBar
+	cursorUnder
+)
+
+// cursorLook is how the cursor is drawn now. Without the focus, or while
+// an input method composes on it, it is hollow and does not blink.
+func (c *core) cursorLook() uint8 {
+	m := c.scr.Modes()
+	switch {
+	case !c.showCursor || !m.CursorVisible:
+		return cursorHidden
+	case !c.base.Focused() || c.preedit != "":
+		return cursorHollow
+	case c.blinkOff:
+		return cursorHidden
+	case m.CursorShape == vt.CursorBar:
+		return cursorBar
+	case m.CursorShape == vt.CursorUnderline:
+		return cursorUnder
+	}
+	return cursorBlock
+}
+
+// cursorLine is the stable number of the cursor's line.
+func (c *core) cursorLine() int64 {
+	_, cy := c.scr.Cursor()
+	return c.scr.LastLine() - int64(c.rows) + 1 + int64(cy)
+}
+
+// paintCursor draws the text cursor on its row, line, which is at y.
+// The canvas has the px transform.
+func (c *core) paintCursor(p *widget.Painter, ps *paintState, line []vt.Cell, y int) {
+	look := c.cursorLook()
+	if look == cursorHidden {
 		return
 	}
-	line := c.scr.AbsLine(ln)
+	cx, _ := c.scr.Cursor()
 	var cell vt.Cell
 	if cx < len(line) {
 		cell = line[cx]
 	}
+	x, w, h := cx*ps.w, ps.w, ps.h
 	if cell.Width == 2 {
-		r.W *= 2
+		w *= 2
 	}
-	t := math.Max(ps.thick, math.Round(c.mScale*1.5)/c.mScale)
-	switch {
-	case !focused:
-		p.Fill(gfx.Rect{X: r.X, Y: r.Y, W: r.W, H: t}, ps.cur)
-		p.Fill(gfx.Rect{X: r.X, Y: r.Y + r.H - t, W: r.W, H: t}, ps.cur)
-		p.Fill(gfx.Rect{X: r.X, Y: r.Y, W: t, H: r.H}, ps.cur)
-		p.Fill(gfx.Rect{X: r.X + r.W - t, Y: r.Y, W: t, H: r.H}, ps.cur)
-	case m.CursorShape == vt.CursorBar:
-		p.Fill(gfx.Rect{X: r.X, Y: r.Y, W: t, H: r.H}, ps.cur)
-	case m.CursorShape == vt.CursorUnderline:
-		p.Fill(gfx.Rect{X: r.X, Y: r.Y + r.H - t, W: r.W, H: t}, ps.cur)
+	t := max(ps.thick, int(math.Round(c.mScale*1.5)))
+	switch look {
+	case cursorHollow:
+		fillPx(p, x, y, w, t, ps.cur)
+		fillPx(p, x, y+h-t, w, t, ps.cur)
+		fillPx(p, x, y, t, h, ps.cur)
+		fillPx(p, x+w-t, y, t, h, ps.cur)
+	case cursorBar:
+		fillPx(p, x, y, t, h, ps.cur)
+	case cursorUnder:
+		fillPx(p, x, y+h-t, w, t, ps.cur)
 	default:
-		p.Fill(r, ps.cur)
-		if cell.Rune != 0 && cell.Rune != ' ' {
-			c.drawText(p, c.scr.CellText(cell), cell.Style.Attr&vt.AttrBold != 0, r.X, r.Y+c.ascent, c.pal.CursorText)
+		fillPx(p, x, y, w, h, ps.cur)
+		if cell.Width != 0 && !cell.Spacer() {
+			p.Canvas.SetTransform(ps.lg)
+			c.drawCell(p, ps, cell, cx, y, cell.Style.Attr&vt.AttrBold != 0, c.pal.CursorText)
+			p.Canvas.SetTransform(ps.px)
 		}
 	}
+}
+
+// paintPreedit draws the text an input method is composing at the
+// cursor, whose row is at y. The canvas has the px transform.
+func (c *core) paintPreedit(p *widget.Painter, ps *paintState, y int) {
+	if c.preedit == "" {
+		return
+	}
+	cx, _ := c.scr.Cursor()
+	x, w := cx*ps.w, int(math.Ceil(c.face.Advance(c.preedit)*c.mScale))
+	fillPx(p, x, y, w, ps.h, ps.bg)
+	fillPx(p, x, y+ps.h-ps.thick, w, ps.thick, ps.fg)
+	p.Canvas.SetTransform(ps.lg)
+	s := c.mScale
+	p.DrawText(c.face, c.preedit, float64(x)/s, float64(y)/s+c.ascent-c.face.Metrics().Ascent, ps.fg)
+	p.Canvas.SetTransform(ps.px)
 }

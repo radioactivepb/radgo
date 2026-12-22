@@ -27,6 +27,7 @@ Branch `v0.4`.
 - media/audio (#7, new, Experimental): the types audio code shares: `Format`, channel `Layout`, and the `Source` and `Decoder` interfaces. Samples are interleaved float32, or integers for lossless formats.
 - media/wav (#7, new, Experimental): read and write WAVE files: PCM, floating point, A-law and mu-law (read only), RF64 and BW64, and files with missing or wrong sizes.
 - media/flac (#7, new, Experimental): decode FLAC from .flac and Ogg files, and from tracks of media/matroska and media/mp4, with exact seeking. Damaged parts become silence and are reported.
+- media/audio/dsp (#20, new, Experimental): filters over any `audio.Source`: `Resampler` (any sample rate to any other), `Remix` (channels by speaker layout, such as 5.1 to stereo), `Gain` (dB, with a limiter that never passes full scale), `Tempo` (0.5x to 3x without a change of pitch) and `Mixer` (inputs come and go while it plays). Gains and speed can change while another goroutine reads.
 - math/geom (#89, Experimental): `Polygon.Triangulate` splits a valid polygon with holes into triangles that cover it exactly, as indices into its own vertices. No points are added, and the result is the same on every platform.
 
 ### RadUI

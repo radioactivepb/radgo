@@ -477,8 +477,8 @@ func (b *cocoaBackend) sendPress(ev darwin.ID) (taken bool) {
 // releaseLost releases the buttons the app thinks are held and the
 // system says are not: something else got their mouse-ups. handle asks
 // when the pointer moves with no button down and, with the bit of the
-// button it is about, when a new press comes. The release is reported
-// outside the content, so that nothing takes it for a click or a drop.
+// button it is about, when a new press comes. The release is reported at
+// lostPos, so that nothing takes it for a click or a drop.
 func (b *cocoaBackend) releaseLost(pressing uint64) {
 	var down uint64
 	asked := false
@@ -487,12 +487,12 @@ func (b *cocoaBackend) releaseLost(pressing uint64) {
 			continue
 		}
 		if !asked {
-			down, asked = darwin.Class("NSEvent").SendUint("pressedMouseButtons")&^pressing, true
+			down, asked = b.buttonsDown(pressing), true
 		}
 		var lost []Button
 		cw.held, lost = splitHeld(cw.held, down)
 		for i := len(lost) - 1; i >= 0; i-- {
-			b.app.push(ButtonEvent{cw.w, lost[i], false, -1, -1, b.mods})
+			b.app.push(ButtonEvent{cw.w, lost[i], false, lostPos, lostPos, b.mods})
 		}
 		if len(cw.held) == 0 && cw.inContent {
 			// Its mouse-exited was not reported during the press.
@@ -501,6 +501,27 @@ func (b *cocoaBackend) releaseLost(pressing uint64) {
 			}
 		}
 	}
+}
+
+// lostPos is where a lost release is reported, both ways: far outside
+// any window. widget.Root knows it and cancels the press
+// (widget/root.go, lostRelease).
+const lostPos = -1 << 20
+
+// buttonsDown returns the bits of the buttons down, but for pressing's.
+// The system's answer is for now, ahead of the events: a button whose
+// mouse-up still waits in the queue counts as down.
+func (b *cocoaBackend) buttonsDown(pressing uint64) uint64 {
+	down := darwin.Class("NSEvent").SendUint("pressedMouseButtons")
+	past := darwin.Class("NSDate").Send("distantPast")
+	for _, u := range []struct{ typ, bits uint64 }{{evLeftUp, 1}, {evRightUp, 2}, {evOtherUp, ^uint64(3)}} {
+		// A queued mouse-up of the button being pressed ends this press.
+		if u.bits&pressing == 0 && b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
+			uint64(1)<<u.typ, past, b.mode, false) != 0 {
+			down |= u.bits
+		}
+	}
+	return down &^ pressing
 }
 
 // splitHeld divides held into the buttons still down and those not, by

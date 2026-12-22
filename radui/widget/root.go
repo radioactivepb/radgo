@@ -2656,7 +2656,22 @@ func (r *Root) endPress() {
 	}
 }
 
+// lostRelease is above the coordinates at which a window reports a
+// release that got lost, and below any other (window's lostPos, moved by
+// a popup's origin and scaled).
+const lostRelease = -1 << 16
+
 func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
+	if !pressed && p.X < lostRelease && p.Y < lostRelease {
+		// Nobody knows when or where the button went up: no click and
+		// no drop, the press is cancelled.
+		if r.buttons &^= buttonBit(btn); r.buttons == 0 {
+			r.cancelDrag()
+			r.endPress()
+			r.updateHover()
+		}
+		return
+	}
 	r.pointer = p
 	r.hideTooltip()
 	bit := buttonBit(btn)

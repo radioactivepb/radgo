@@ -878,7 +878,7 @@ const (
 <a name="ButtonEvent"></a>
 ## type ButtonEvent
 
-ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On macOS a release that got lost (another program's or the system's own loop took it) is reported at the next move or press, at a position outside the window.
+ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On macOS a release that got lost (another program's or the system's own loop took it) is reported at the next move or press, at a position far outside the window.
 
 ```go
 type ButtonEvent struct {

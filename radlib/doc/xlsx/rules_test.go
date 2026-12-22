@@ -279,6 +279,7 @@ func TestWriteRulesErrors(t *testing.T) {
 		{Ranges: r, Rules: []Rule{{Type: RuleColorScale, Scale: []ColorStop{{Threshold{"min", ""}, rgb(1, 2, 3)}}}}},
 		{Ranges: r, Rules: []Rule{{Type: RuleDataBar}}},
 		{Ranges: []Range{{0, 0, MaxCols, 0}}, Rules: []Rule{{Type: RuleExpression, Formulas: []string{"1"}}}},
+		{Ranges: r, Rules: []Rule{{Type: RuleCellIs, Operator: "greaterThan", Formulas: []string{"="}}}},
 	} {
 		if err := s.AddConditionalFormat(cf); err == nil {
 			t.Errorf("accepted %+v", cf)
@@ -293,6 +294,8 @@ func TestWriteRulesErrors(t *testing.T) {
 		{Ranges: r, Type: "regex", Formula1: "1"},
 		{Ranges: r, Type: "decimal"},
 		{Ranges: r, Type: "whole", Operator: "equal", Formula1: "1", ErrorStyle: "loud"},
+		{Ranges: r, Type: "custom", Formula1: "1", Prompt: strings.Repeat("x", 256)},
+		{Ranges: r, Type: "custom", Formula1: "1", ErrorTitle: strings.Repeat("x", 33)},
 	} {
 		if err := s.AddValidation(v); err == nil {
 			t.Errorf("accepted %+v", v)
@@ -371,4 +374,33 @@ func FuzzSheetTail(f *testing.F) {
 			t.Fatal("caps")
 		}
 	})
+}
+
+// The ranges of all of a sheet's rules are budgeted together.
+func TestSqrefBudget(t *testing.T) {
+	var tail strings.Builder
+	cell := strings.Repeat("B2 ", maxRules)
+	for i := 0; i < 20; i++ {
+		tail.WriteString(`<conditionalFormatting sqref="` + cell + `"><cfRule type="expression" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`)
+	}
+	wb := openBytes(t, excelFiles(t, tail.String(), "", "", nil))
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	n := 0
+	for _, cf := range cfs {
+		n += len(cf.Ranges)
+	}
+	if n != maxSheetRanges {
+		t.Errorf("%d ranges kept", n)
+	}
+}
+
+// A dxf fill in fgColor (as some writers put it) is read when bgColor has
+// no RGB colour.
+func TestDxfFillForeground(t *testing.T) {
+	styles := `<dxfs count="1"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/><bgColor indexed="64"/></patternFill></fill></dxf></dxfs>`
+	wb := openBytes(t, excelFiles(t, `<conditionalFormatting sqref="A1"><cfRule type="expression" dxfId="0" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`, styles, "", nil))
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	if st := cfs[0].Rules[0].Style; st == nil || st.Fill != rgb(0xFF, 0xC7, 0xCE) {
+		t.Errorf("style %+v", st)
+	}
 }

@@ -171,6 +171,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/webdav/carddav`](../net/webdav/carddav) | is a CardDAV client (RFC 6352) on net/webdav and encoding/vcard: it finds a user's address books, creates them, reads and writes contacts, queries them by property text, and keeps a local copy in step with sync-collection. |
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
 | [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
+| [`storage/filesync`](../storage/filesync) | keeps two folders in step, in both directions: what is new, changed, renamed or deleted in one is brought to the other. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
 | [`storage/kv/table`](../storage/kv/table) | stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction. |
 | [`storage/lru`](../storage/lru) | provides generic, bounded, in-memory caches. |

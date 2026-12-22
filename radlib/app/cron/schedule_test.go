@@ -3,6 +3,7 @@ package cron
 import (
 	"errors"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -339,7 +340,10 @@ func cronShort(ts []time.Time) []string {
 func cronMustEnd(t *testing.T) {
 	t.Helper()
 	name := t.Name()
-	timer := time.AfterFunc(time.Minute, func() { panic(name + ": Next or Prev does not end") })
+	timer := time.AfterFunc(time.Minute, func() {
+		debug.SetTraceback("all")
+		panic(name + ": Next or Prev does not end")
+	})
 	t.Cleanup(func() { timer.Stop() })
 }
 

@@ -53,6 +53,18 @@ type repaint struct {
 	hidden  bool      // the cursor was hidden, so where it was is not known
 	other   gridState // the old grid, or the new one while live and not in
 	pos     savedPos
+	last    lookup
+}
+
+// lookup is what the last lookup of a repaint came to. Rewrapping a long
+// history takes long, and a second lookup mostly finds the same place.
+type lookup struct {
+	top   Pos // from repaintTop
+	total int64
+	above Pos  // the start of the line the cursor is on, for lineAbove
+	again bool // grid and pos hold the screen as it was made then
+	grid  gridState
+	pos   savedPos
 }
 
 // gridState is what changes with the grid.
@@ -138,6 +150,9 @@ func (s *Screen) repaintAddress(home bool) {
 		// More of it after all: back to before the resize, keeping what
 		// is on the screen.
 		lines, cur := s.primary.lines, s.cur
+		if l := &r.last; l.total == s.hist.total {
+			l.again, l.grid, l.pos = true, s.grid(), s.positions(r.pos.track)
+		}
 		s.restorePositions()
 		r.live, r.in, r.done, r.home, r.bottom, r.ended = true, true, true, false, false, false
 		s.newGrid(s.cols, s.rows)
@@ -290,6 +305,10 @@ func (s *Screen) takeRepaint() {
 	r := &s.rep
 	live := s.grid()
 	top := s.repaintTop(live, r.other, r.hidden, r.line != "")
+	if s.sameLookup(live, top) {
+		return
+	}
+	r.last = lookup{top: top, total: -1}
 	s.setGrid(r.other)
 	s.primary.lines = copyLines(r.other.lines) // reflow takes them apart
 	s.hist.cache = nil
@@ -326,18 +345,50 @@ func (s *Screen) takeRepaint() {
 		r.pos.now = append(r.pos.now, *p)
 	}
 	r.live, r.in = false, false
+	if r.last.above = from; len(more) == 0 {
+		r.last.total = s.hist.total
+	}
+	s.lookAbove(from, len(more) == 0)
+	s.resized = true
+	if r.line == "" {
+		s.rep = repaint{} // no line that is drawn again
+	}
+}
+
+// sameLookup does the resize as the last lookup did it, when the place is
+// the same and nothing was scrolled off since.
+func (s *Screen) sameLookup(live gridState, top Pos) bool {
+	r, l := &s.rep, &s.rep.last
+	if !l.again || l.top != top || live.hist.n > 0 || r.printed {
+		return false
+	}
+	g := l.grid
+	g.lines, g.cur, g.top, g.bot, g.lastAtEdge = live.lines, live.cur, live.top, live.bot, live.lastAtEdge
+	s.setGrid(g)
+	s.setPositions(&l.pos)
+	for i, t := range l.pos.track {
+		*t = l.pos.was[i]
+		r.pos.now = append(r.pos.now, *t)
+	}
+	s.markAllDirty()
+	l.again, l.grid, l.pos = false, gridState{}, savedPos{}
+	r.live, r.in = false, false
+	s.lookAbove(l.above, true)
+	s.resized = true
+	return true
+}
+
+// lookAbove begins the look-out of drawnWhole for a line that starts at
+// from, when that is in the history.
+func (s *Screen) lookAbove(from Pos, ok bool) {
 	s.above = lineAbove{}
-	if to := s.hist.total; from.Line < to && len(more) == 0 {
-		_, end := s.logical(to + int64(live.cur.y))
+	if to := s.hist.total; from.Line < to && ok {
+		_, end := s.logical(to + int64(s.cur.y))
 		n := 0
 		for y := to; y <= end; y++ {
 			n += len(appendText(nil, s.AbsLine(y)))
 		}
-		s.above = lineAbove{set: from.Line >= to-maxAbove, from: from, to: to, rest: n, track: r.pos.track}
-	}
-	s.resized = true
-	if r.line == "" {
-		s.rep = repaint{} // no line that is drawn again
+		s.above = lineAbove{set: from.Line >= to-maxAbove, from: from, to: to, rest: n, track: s.rep.pos.track}
 	}
 }
 
@@ -354,11 +405,12 @@ func (s *Screen) repaintErase(mode int) {
 	s.swapGrid()
 }
 
-func (s *Screen) savePositions() {
-	p := &s.rep.pos
-	track := p.track
+func (s *Screen) savePositions() { s.rep.pos = s.positions(s.rep.pos.track) }
+
+// positions returns a copy of all positions.
+func (s *Screen) positions(track []*Pos) savedPos {
 	s.alignMarks()
-	*p = savedPos{
+	p := savedPos{
 		marks: append([]int64(nil), s.marks...), info: append([]promptInfo(nil), s.markInfo...),
 		output: s.output, input: s.input, prompt: s.prompt, above: s.above, saved: s.primary.saved, track: track,
 	}
@@ -368,15 +420,21 @@ func (s *Screen) savePositions() {
 	for _, t := range track {
 		p.was = append(p.was, *t)
 	}
+	return p
 }
 
-func (s *Screen) restorePositions() {
-	p := &s.rep.pos
+// setPositions puts back all of them but those of the front end.
+func (s *Screen) setPositions(p *savedPos) {
 	s.marks, s.markInfo = append(s.marks[:0], p.marks...), append(s.markInfo[:0], p.info...)
 	s.output, s.input, s.prompt, s.above, s.primary.saved = p.output, p.input, p.prompt, p.above, p.saved
 	for i, pl := range p.places {
 		pl.line, pl.Col = p.placeAt[i].Line, p.placeAt[i].Col
 	}
+}
+
+func (s *Screen) restorePositions() {
+	p := &s.rep.pos
+	s.setPositions(p)
 	for i, t := range p.track {
 		if i < len(p.now) && *t == p.now[i] { // else the front end moved it
 			*t = p.was[i]

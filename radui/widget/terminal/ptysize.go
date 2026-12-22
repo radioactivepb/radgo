@@ -56,6 +56,7 @@ type ptySizer struct {
 	editing  bool        // the shell was editing when last looked at
 	asked    time.Time   // when a new size was last wanted
 	repaints uint64      // numbers the repaints of a pseudo console, for their timers
+	settling bool        // more of the last one may be on its way: see sizeSettles
 }
 
 // sizeWait is how long the grid waits for a program to draw again after
@@ -69,6 +70,10 @@ const sizeRest = 400 * time.Millisecond
 // repaintWait is how long after a pseudo console's repaint more of it can
 // still come. All of it is written within a millisecond or two.
 const repaintWait = 50 * time.Millisecond
+
+// settleWait is the pause between the repaint for one size and the next
+// size.
+const settleWait = 10 * time.Millisecond
 
 // conPTY is whether a pty is a Windows pseudo console.
 const conPTY = runtime.GOOS == "windows"
@@ -153,9 +158,12 @@ func (v *View) holdSize() bool {
 	rested := time.Since(z.asked) > sizeRest
 	z.asked = time.Now()
 	if v.ptyF == nil || v.exitd || v.Root() == nil {
-		z.awaiting = false
+		z.awaiting, z.settling = false, false
 		v.c.scr.CancelResize()
 		return false
+	}
+	if z.settling {
+		return true // the newest size is given at the end of that
 	}
 	if z.silent && rested {
 		z.silent = false
@@ -238,6 +246,29 @@ func (v *View) repaintTimer() {
 	})
 }
 
+// sizeSettles waits a moment after a pseudo console's repaint, and then
+// gives the next size. What it still sends for the last size would
+// otherwise be taken for the answer to the next one: cmd draws its line
+// again in many small pieces.
+func (v *View) sizeSettles() {
+	z := &v.sz
+	r := v.Root()
+	if r == nil {
+		v.sizeNext()
+		return
+	}
+	z.settling = true
+	n := z.repaints
+	time.AfterFunc(settleWait, func() {
+		r.Post(func() {
+			if z.settling && z.repaints == n {
+				z.settling = false
+				v.sizeNext()
+			}
+		})
+	})
+}
+
 // sizeUnanswered ends a wait the program did not answer: the grid takes
 // the size the widget has room for now, the plain way, and the pty is
 // given it, also when that is the size the grid already has.
@@ -278,6 +309,9 @@ func (v *View) sizeDrawnEmpty() bool {
 // was posted to it.
 func (v *View) sizeAttached() {
 	v.c.scr.RepaintDone() // its timer may have been lost too
+	if v.sz.settling {
+		v.sizeSettles()
+	}
 	if z := &v.sz; z.awaiting {
 		v.sizeTimer(max(sizeWait-time.Since(z.since), 0))
 	}
@@ -308,6 +342,8 @@ func (v *View) sizeAnswered() {
 		v.c.sized()
 		if conPTY {
 			v.repaintTimer()
+			v.sizeSettles()
+			return
 		}
 	}
 	v.sizeNext()

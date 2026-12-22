@@ -399,6 +399,32 @@ func TestRepaintMidDraw(t *testing.T) {
 	}
 }
 
+// cmd's cursor can leave its line before the repaint has a cursor address.
+func TestRepaintLeavesLine(t *testing.T) {
+	c := newConsole(39, 4)
+	words := "w001 w002 w003 w004 w005 w006 w007 w008 w009 w010 w011 w012 w013 w014 w015 w016 w017 w018 w019 w020 w021 w022 w023 w024 w025 w026 w027 w028 w029 w030"
+	c.print(strings.Join(numbered(1, 9), "\r\n") + "\r\n>" + words)
+	s := c.term
+	s.CancelResize()
+	s.ResizeAtRedraw(28, 3)
+	for _, p := range []string{
+		"\x1b[?25l", "\r\n", "\n\x1b[H" + strings.Repeat(" ", 84) + "\r\n\n", "\n\x1b[H" + words[:85],
+		"\r\n\n\x1b[3;1H" + words[84:112] + "\r\n\n\x1b[3;1H" + words[112:140],
+		"\r\n\x1b[H" + words[84:] + "\x1b[K\x1b[?25h",
+	} {
+		s.Write([]byte(p))
+	}
+	got := strings.Join(s.testLines(), "")
+	if n := strings.Count(got, "w015"); n != 1 {
+		t.Errorf("the line is there %d times: %q", n, got)
+	}
+	for _, l := range numbered(1, 9) {
+		if !strings.Contains(got, l) {
+			t.Errorf("%s was lost: %q", l, got)
+		}
+	}
+}
+
 // painted is a console whose terminal has just taken a size.
 func painted() *console {
 	c := newConsole(40, 6)

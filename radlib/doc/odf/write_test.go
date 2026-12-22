@@ -806,3 +806,20 @@ func TestWriteTextSectionMargins(t *testing.T) {
 		t.Errorf("margins %v", got.Margins)
 	}
 }
+
+// Numbered headings resumed after body text keep their numbers in
+// LibreOffice: 1, 1.1, 1.2, 2.
+func TestWriteTextNumberingLibreOffice(t *testing.T) {
+	h := func(level, depth int, text string) *docx.Paragraph {
+		return &docx.Paragraph{Heading: level, List: &docx.List{Ordered: true, ID: 1, Level: depth}, Runs: []docx.Run{{Text: text}}}
+	}
+	d := &docx.Document{Blocks: []docx.Block{
+		h(1, 0, "Intro"), para("body"), h(2, 1, "Scope"), para("body"), h(2, 1, "Terms"), h(1, 0, "Method"),
+	}}
+	txt := string(soffice.Convert(t, "numbered.odt", writeODT(t, d), "txt:Text (encoded):UTF8"))
+	for _, want := range []string{"1. Intro", "1.1. Scope", "1.2. Terms", "2. Method"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("LibreOffice text has no %q:\n%s", want, txt)
+		}
+	}
+}

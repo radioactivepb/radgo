@@ -52,7 +52,9 @@ func (r *byteReader) rect() gfx.Rect {
 // fuzzOps builds the ops of this package from bytes; ops added later
 // append to it.
 var fuzzOps = []func(r *byteReader) Op{
-	func(r *byteReader) Op { return GaussianBlur{StdDevX: r.f(), StdDevY: r.f(), Edge: EdgeMode(r.u8() % 3)} },
+	func(r *byteReader) Op {
+		return GaussianBlur{StdDevX: r.f(), StdDevY: r.f(), Edge: EdgeMode(r.u8() % 3)}
+	},
 	func(r *byteReader) Op { return Offset{DX: r.f(), DY: r.f()} },
 	func(r *byteReader) Op { return Flood{Color: gfx.RGBA(r.u8(), r.u8(), r.u8(), r.u8())} },
 	func(r *byteReader) Op {

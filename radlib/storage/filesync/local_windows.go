@@ -114,6 +114,10 @@ func removeDir(d *folder, name string) error {
 // changeTime is 0: Go's FileInfo does not have it on Windows.
 func changeTime(fs.FileInfo) int64 { return 0 }
 
+func fileNumber(fs.FileInfo) (dev, ino uint64) { return 0, 0 }
+
+func stableNumbers(*os.File) bool { return false }
+
 func setModTime(f *os.File, t time.Time) error {
 	ft := syscall.NsecToFiletime(t.UnixNano())
 	return syscall.SetFileTime(syscall.Handle(f.Fd()), nil, nil, &ft)

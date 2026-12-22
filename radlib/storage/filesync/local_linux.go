@@ -52,6 +52,36 @@ func changeTime(fi fs.FileInfo) int64 {
 	return int64(st.Ctim.Sec)*1e9 + int64(st.Ctim.Nsec)
 }
 
+// fileNumber returns the device and the inode number of a file.
+func fileNumber(fi fs.FileInfo) (dev, ino uint64) {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, 0
+	}
+	return uint64(st.Dev), uint64(st.Ino)
+}
+
+// stableNumbers reports whether files on the file system of f keep their
+// inode numbers. Some file systems have none and make them up as they go.
+func stableNumbers(f *os.File) bool {
+	var st syscall.Statfs_t
+	if syscall.Fstatfs(int(f.Fd()), &st) != nil {
+		return false
+	}
+	switch uint32(st.Type) {
+	case 0x4d44, // FAT
+		0x2011bab0, // exFAT
+		0x65735546, // FUSE
+		0xff534d42, // CIFS
+		0xfe534d42, // SMB2
+		0x517b,     // SMB
+		0x01021997, // 9P
+		0x786f4256: // VirtualBox shared folders
+		return false
+	}
+	return true
+}
+
 func setModTime(f *os.File, t time.Time) error {
 	if unsafe.Sizeof(uintptr(0)) == 4 && (t.Unix() > math.MaxInt32 || t.Unix() < math.MinInt32) {
 		return syscall.EINVAL

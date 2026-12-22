@@ -25,13 +25,17 @@ type node struct {
 	size  int64
 	mtime int64 // Unix nanoseconds
 	ctime int64 // change time in Unix nanoseconds, or 0 where there is none
-	perm  fs.FileMode
-	ref   any // the tree's own handle for same
+	// id is the file's number on its file system, or 0 where there is none
+	// that stays the same. It tells apart two files with the same size and
+	// times, say after their folders were swapped.
+	id   uint64
+	perm fs.FileMode
+	ref  any // the tree's own handle for same
 }
 
 // sameStamp reports whether the file looks untouched.
 func (n node) sameStamp(m node) bool {
-	return n.kind == m.kind && n.size == m.size && n.mtime == m.mtime && n.ctime == m.ctime
+	return n.kind == m.kind && n.size == m.size && n.mtime == m.mtime && n.ctime == m.ctime && n.id == m.id
 }
 
 // tree is one side during a run. Paths are relative to the top folder,
@@ -116,10 +120,13 @@ func dirOf(p string) string {
 // stamp is how a synced file looked on one side when its content was known.
 type stamp struct {
 	size, mtime, ctime int64
-	// seen is when (Unix nanoseconds, our clock) the content was read, if
-	// the file may since have been changed without a change of its times,
-	// because the clock tick of its last change was perhaps not over. 0
-	// means that this cannot be: the file is settled.
+	id                 uint64
+	// seen is 0 when the file is settled: any later change is sure to change
+	// its times too. Until then a change may go unnoticed, because it can
+	// fall in the same clock tick as the one before it, and the file is read
+	// again on the next run. Then seen is a time (Unix nanoseconds, our
+	// clock) at which the file already looked like this and reading its
+	// content had not begun; for a file we wrote, when it was in place.
 	seen int64
 }
 
@@ -133,13 +140,13 @@ const (
 	oldEnough = time.Minute
 )
 
-// newStamp returns the stamp of a file whose content was read before now.
-// It is not settled; see executor.settle.
-func newStamp(n node, now time.Time) stamp {
-	return stamp{size: n.size, mtime: n.mtime, ctime: n.ctime, seen: now.UnixNano()}
+// newStamp returns the stamp of a file whose content was read from the time
+// seen on. It is not settled; see executor.settle.
+func newStamp(n node, seen time.Time) stamp {
+	return stamp{size: n.size, mtime: n.mtime, ctime: n.ctime, id: n.id, seen: seen.UnixNano()}
 }
 
 // looksLike reports whether a file still has the stamp's size and times.
 func (s stamp) looksLike(n node) bool {
-	return s.size == n.size && s.mtime == n.mtime && s.ctime == n.ctime
+	return s.size == n.size && s.mtime == n.mtime && s.ctime == n.ctime && s.id == n.id
 }

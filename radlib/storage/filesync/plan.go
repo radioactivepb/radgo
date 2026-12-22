@@ -176,8 +176,9 @@ type planner struct {
 	*run
 	sides   [2]*scanned
 	steps   []*step
-	base    *baseNode
-	taken   map[string]bool // conflict names given out
+	files   map[string]*record // the state, by path
+	base    *baseNode          // the same as a tree
+	taken   map[string]bool    // conflict names given out
 	deletes [2]int
 }
 
@@ -191,7 +192,7 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := &planner{run: r, base: baseTree(files), taken: make(map[string]bool)}
+	pl := &planner{run: r, files: files, base: baseTree(files), taken: make(map[string]bool)}
 	for i := range pl.sides {
 		if pl.sides[i], err = r.scan(ctx, Side(i)); err != nil {
 			return nil, err
@@ -717,7 +718,9 @@ func (pl *planner) conflict(p string, side Side, it *item, dep *step) *step {
 		if pl.taken[name] {
 			continue
 		}
-		free := true
+		// A record of this path is about a file that is gone. The new one
+		// must not be taken for it.
+		free := pl.files[name] == nil
 		for _, t := range pl.trees {
 			if _, err := t.lstat(name); err == nil {
 				free = false
@@ -768,6 +771,9 @@ func (pl *planner) hash(side Side, it *item) (digest, error) {
 		return *it.hash, nil
 	}
 	pl.progress(Comparing, side, it.path)
+	// The time before reading, not after it: a part that was read already
+	// may change while the rest is read.
+	seen := pl.s.now().UnixNano()
 	h, err := pl.readHash(side, it.path, it.node)
 	if err != nil {
 		if cerr := pl.ctx.Err(); cerr != nil {
@@ -780,7 +786,7 @@ func (pl *planner) hash(side Side, it *item) (digest, error) {
 		pl.fail(side, it.path, err)
 		return h, errBlocked
 	}
-	it.hash, it.fresh, it.seen = &h, true, pl.s.now().UnixNano()
+	it.hash, it.fresh, it.seen = &h, true, seen
 	return h, nil
 }
 

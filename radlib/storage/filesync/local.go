@@ -102,7 +102,7 @@ func (f *localFolder) open() (tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &local{root: r, path: f.path}, nil
+	return &local{root: r, path: f.path, stable: make(map[uint64]bool)}, nil
 }
 
 // local is the tree of a local folder. Every call walks down from the open
@@ -111,6 +111,8 @@ func (f *localFolder) open() (tree, error) {
 type local struct {
 	root *os.Root
 	path string
+	// stable says, by device, whether file numbers there can be relied on.
+	stable map[uint64]bool
 }
 
 func (l *local) close() error { return l.root.Close() }
@@ -175,11 +177,28 @@ func (l *local) in(p string) (*folder, string, error) {
 	return d, p[strings.LastIndexByte(p, '/')+1:], err
 }
 
-func nodeOf(name string, fi fs.FileInfo) node {
+// nodeOf describes the file name in the folder r, or the open file f.
+func (l *local) nodeOf(name string, fi fs.FileInfo, r *os.Root, f *os.File) node {
 	n := node{name: name, size: fi.Size(), mtime: fi.ModTime().UnixNano(), ctime: changeTime(fi), perm: fi.Mode().Perm(), ref: fi}
 	switch m := fi.Mode(); {
 	case m.IsRegular():
 		n.kind = kindFile
+		if dev, ino := fileNumber(fi); ino != 0 {
+			ok, asked := l.stable[dev]
+			if !asked {
+				if f == nil {
+					if d, err := r.Open("."); err == nil {
+						f = d
+						defer d.Close()
+					}
+				}
+				ok = f != nil && stableNumbers(f)
+				l.stable[dev] = ok
+			}
+			if ok {
+				n.id = ino
+			}
+		}
 	case m.IsDir():
 		n.kind, n.size = kindDir, 0
 	case m&fs.ModeSymlink != 0:
@@ -214,7 +233,7 @@ func (l *local) list(p string) ([]node, error) {
 			out = append(out, node{name: name})
 			continue
 		}
-		out = append(out, nodeOf(name, fi))
+		out = append(out, l.nodeOf(name, fi, d.root, nil))
 	}
 	return out, nil
 }
@@ -225,7 +244,7 @@ func (l *local) lstat(p string) (node, error) {
 		if err != nil {
 			return node{}, err
 		}
-		return nodeOf("", fi), nil
+		return l.nodeOf("", fi, l.root, nil), nil
 	}
 	d, name, err := l.in(p)
 	if err != nil {
@@ -236,7 +255,7 @@ func (l *local) lstat(p string) (node, error) {
 	if err != nil {
 		return node{}, err
 	}
-	return nodeOf(name, fi), nil
+	return l.nodeOf(name, fi, d.root, nil), nil
 }
 
 func (l *local) same(a, b node) bool {
@@ -255,7 +274,7 @@ func (l *local) open(p string, want node) (source, error) {
 	if err != nil {
 		return nil, err
 	}
-	if n := nodeOf(name, fi); n.kind != kindFile || !n.sameStamp(want) {
+	if n := l.nodeOf(name, fi, d.root, nil); n.kind != kindFile || !n.sameStamp(want) {
 		return nil, ErrChanged
 	}
 	f, err := d.root.OpenFile(name, os.O_RDONLY|openFlags, 0)
@@ -270,7 +289,7 @@ func (l *local) open(p string, want node) (source, error) {
 		f.Close()
 		return nil, err
 	}
-	return &localSource{File: f, l: l, p: p, want: nodeOf(name, fi)}, nil
+	return &localSource{File: f, l: l, p: p, want: l.nodeOf(name, fi, d.root, f)}, nil
 }
 
 type localSource struct {
@@ -285,7 +304,7 @@ func (s *localSource) unchanged() error {
 	if err != nil {
 		return err
 	}
-	if !nodeOf("", fi).sameStamp(s.want) {
+	if !s.l.nodeOf("", fi, nil, s.File).sameStamp(s.want) {
 		return ErrChanged
 	}
 	n, err := s.l.lstat(s.p)
@@ -306,7 +325,7 @@ func (l *local) create(p string, perm fs.FileMode, exact bool) (sink, error) {
 		return nil, err
 	}
 	defer d.close()
-	s := &localSink{exact: exact, perm: perm}
+	s := &localSink{l: l, exact: exact, perm: perm}
 	if exact {
 		perm = 0o600
 	}
@@ -319,6 +338,7 @@ func (l *local) create(p string, perm fs.FileMode, exact bool) (sink, error) {
 
 type localSink struct {
 	*os.File
+	l     *local
 	exact bool
 	perm  fs.FileMode
 }
@@ -342,7 +362,7 @@ func (s *localSink) finish(mtime int64) (node, error) {
 	if err != nil {
 		return node{}, err
 	}
-	return nodeOf("", fi), full(s.Close())
+	return s.l.nodeOf("", fi, nil, s.File), full(s.Close())
 }
 
 // two opens the folders of two paths.

@@ -46,4 +46,8 @@ func exchange(d *folder, a string, e *folder, b string) error { return errors.Er
 
 func changeTime(fs.FileInfo) int64 { return 0 }
 
+func fileNumber(fs.FileInfo) (dev, ino uint64) { return 0, 0 }
+
+func stableNumbers(*os.File) bool { return false }
+
 func setModTime(*os.File, time.Time) error { return errors.ErrUnsupported }

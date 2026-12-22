@@ -207,7 +207,8 @@ func Find(id string) (*Installation, error) {
 // replaces it (an upgrade or a repair). Install never deletes a file it
 // did not write: a file or link in its way (a desktop file, icon,
 // command link or file in Dir) that its record does not list with that
-// content gives ErrExists.
+// content gives ErrExists. A Windows shortcut Install wrote is replaced
+// while it still starts the program, with any change made to it.
 //
 // ctx is checked between files; when it ends, Install stops and the
 // record says what was written, so Uninstall removes it.

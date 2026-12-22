@@ -327,6 +327,10 @@ func (c *conv) groupBounds(g *Group) gfx.Rect {
 				continue
 			}
 			add(transformRect(b, n.Transform))
+		case *Glyph:
+			if b, ok := n.bounds(); ok {
+				add(b)
+			}
 		case *Image:
 			add(n.Box)
 		}
@@ -386,6 +390,10 @@ func (c *conv) visualBounds(g *Group) (r gfx.Rect, ok bool) {
 			}
 		case *Group:
 			group(n)
+		case *Glyph:
+			if b, ok := n.bounds(); ok {
+				add(b)
+			}
 		case *Image:
 			b := n.View
 			if !n.Clip.Empty() {

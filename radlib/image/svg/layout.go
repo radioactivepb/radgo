@@ -83,7 +83,7 @@ type textCache struct {
 	flowSegs   int
 	faceList   []*sfnt.Font // the faces found, in order
 	// glyphSegsLeft is how many more outline segments the text may
-	// draw (maxGlyphSegs).
+	// draw (glyphSegsPerChar).
 	glyphSegsLeft int
 }
 
@@ -96,10 +96,10 @@ const (
 	maxFamilies  = 16
 )
 
-// maxGlyphSegs bounds the glyph outline segments a document's text
-// draws, SVG images included, unless MaxTextChars is negative: about
-// 100,000 characters of Latin text.
-const maxGlyphSegs = 1 << 22
+// glyphSegsPerChar sets the bound on the glyph outline segments a
+// document's text draws, SVG images included: this many per character
+// MaxTextChars allows.
+const glyphSegsPerChar = 32
 
 // askFace calls the FontSource within the document's bounds. For a
 // FontSet it keeps each font file it opens for the rest of the
@@ -172,9 +172,13 @@ func (c *conv) textCache() *textCache {
 			flowByElem: map[flowKey]*flowGeom{},
 			flowByData: map[string]*flowGeom{},
 		}
-		c.tcache.glyphSegsLeft = maxGlyphSegs
-		if c.opts.MaxTextChars < 0 {
+		switch t := c.opts.MaxTextChars; {
+		case t < 0 || t > math.MaxInt/glyphSegsPerChar:
 			c.tcache.glyphSegsLeft = math.MaxInt
+		case t == 0:
+			c.tcache.glyphSegsLeft = defaultMaxTextChars * glyphSegsPerChar
+		default:
+			c.tcache.glyphSegsLeft = t * glyphSegsPerChar
 		}
 	}
 	return c.tcache

@@ -11,12 +11,21 @@ import (
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
 
-// docStyle returns an element's style in its document position.
+// docStyle returns an element's style in its document position. It is
+// kept per element, so repeated calls do not walk the ancestors again.
 func (c *conv) docStyle(e *Element) *cascade.Style {
 	if e == nil {
 		return nil
 	}
-	return c.st.style(e, c.docStyle(e.parent))
+	if s, ok := c.docStyles[e]; ok {
+		return s
+	}
+	s := c.st.style(e, c.docStyle(e.parent))
+	if c.docStyles == nil {
+		c.docStyles = map[*Element]*cascade.Style{}
+	}
+	c.docStyles[e] = s
+	return s
 }
 
 // currentColor resolves the color property.

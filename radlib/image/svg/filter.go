@@ -519,7 +519,8 @@ func transparentNode() fg.Op { return fg.ColorMatrix{} }
 
 // filterCost is the budget a filter element's conversion takes beyond
 // one node per primitive: its children and their children, and one
-// node per 256 bytes of their attributes.
+// node per 256 bytes of their attributes, counting 16 bytes more for
+// each attribute.
 func (c *conv) filterCost(f *Element) int {
 	if n, ok := c.filterCosts[f]; ok {
 		return n
@@ -527,7 +528,8 @@ func (c *conv) filterCost(f *Element) int {
 	attrBytes := func(e *Element) int {
 		n := 0
 		for _, a := range e.Attr {
-			n += len(a.Value)
+			// Each lookup scans the attributes: count each one too.
+			n += 16 + len(a.Name.Space) + len(a.Name.Local) + len(a.Value)
 		}
 		return n
 	}
@@ -844,7 +846,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 		// An element is drawn as by <use>, its origin moved to the
 		// subregion's corner.
 		ref := c.lookup(href)
-		if ref == nil || isAncestor(ref, e) {
+		if ref == nil || c.isAncestor(ref, e) {
 			return fg.Flood{}
 		}
 		root := &Group{Transform: gfx.Translate(box.X, box.Y), Opacity: 1}
@@ -874,7 +876,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 	}
 	par := parseAspect(e)
 	m := viewBoxTransform(gfx.Rect{W: iw, H: ih}, par, box.W, box.H)
-	im := &Image{Box: box, View: gfx.Rect{X: box.X + m.E, Y: box.Y + m.F, W: iw * m.A, H: ih * m.D}, SVG: src.svg, Raster: src.raster}
+	im := &Image{Box: box, View: gfx.Rect{X: box.X + m.E, Y: box.Y + m.F, W: iw * m.A, H: ih * m.D}, SVG: src.svg, Raster: src.raster, src: src}
 	if par.slice {
 		im.Clip = box
 	}

@@ -105,6 +105,7 @@ func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
 		Box:  box,
 		View: gfx.Rect{X: x + m.E, Y: y + m.F, W: iw * m.A, H: ih * m.D},
 		SVG:  src.svg, Raster: src.raster,
+		src: src,
 	}
 	if par.slice {
 		im.Clip = box

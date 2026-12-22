@@ -77,8 +77,8 @@ type renderer struct {
 	masks         map[effectKey]*gfx.Surface
 	clips         map[effectKey]*gfx.Surface
 	tiles         map[effectKey]tileEntry
-	images        map[*Image]*gfx.Surface
-	free          map[[2]int][][]byte // released pixel buffers by size
+	images        map[any]*gfx.Surface // by *loaded, else by *Image
+	free          map[[2]int][][]byte  // released pixel buffers by size
 	// clipping holds the simple clip paths in force, by device
 	// transform.
 	clipping map[effectKey]bool
@@ -119,7 +119,7 @@ func newRenderer(w, h int) *renderer {
 	if live < 1<<24 {
 		live = 1 << 24
 	}
-	return &renderer{budget: b, liveMax: live, filterWork: maxFilterWork, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
+	return &renderer{budget: b, liveMax: live, filterWork: maxFilterWork, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[any]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
 }
 
 // alloc returns a new offscreen surface, or nil past the budget.
@@ -601,10 +601,14 @@ func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 		}
 		r.renderGroup(cv, im.SVG.Root)
 	case im.Raster != nil:
-		src, ok := r.images[im]
+		var key any = im
+		if im.src != nil {
+			key = im.src
+		}
+		src, ok := r.images[key]
 		if !ok {
 			src = gfx.FromImage(im.Raster)
-			r.images[im] = src
+			r.images[key] = src
 		}
 		if !im.Pixelated {
 			cv.DrawImage(src, im.View)

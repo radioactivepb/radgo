@@ -38,10 +38,17 @@ func addEdge(segs []iseg, p, q Point, k int) []iseg {
 	return append(segs, s)
 }
 
-// snapRound turns segments with grid end points into the snap-rounded
-// arrangement (Hobby; Guibas and Marimont): every pixel that holds an
-// input vertex or a crossing is hot, and every segment is rerouted
-// through the centres of the hot pixels it passes through, in order.
+// snapRound turns segments with grid end points into a snapped
+// arrangement. It is snap rounding (Hobby; Guibas and Marimont) done
+// only where a crossing needs it. Every pixel that holds an input vertex
+// or a crossing is hot. A crossing inside a pixel moves to the pixel's
+// centre, and with it the segments that cross. A segment that moves is
+// rerouted through the centres of all the hot pixels it passes through,
+// in order; it carries every other segment that passes through one of
+// them off its centre along, and so on. A segment that is not carried
+// along stays as it is, so input with no crossings is not changed at
+// all. DESIGN.md says why this makes no new crossings.
+//
 // Each fragment then is split at any hot-pixel centre exactly on it, and
 // equal fragments are merged by summing their winding changes; fragments
 // whose changes sum to zero are dropped. Every point moves at most
@@ -59,21 +66,14 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 		hot[s.a] = struct{}{}
 		hot[s.b] = struct{}{}
 	}
-	es := make([]RTreeEntry[int32], len(segs))
-	for i, s := range segs {
-		es[i] = RTreeEntry[int32]{Box: BoundsOf(s.a, s.b), Value: int32(i)}
-	}
-	if err := w.spend(len(segs) * bitLen(len(segs))); err != nil {
+	ix, err := newSegIndex(segs, w)
+	if err != nil {
 		return nil, err
 	}
-	stree := NewRTree(es)
 	crossings := 0
 	own := make([][]Point, len(segs)) // each segment's own crossing pixels
 	for i, s := range segs {
-		err := searchAlong(stree, es[i].Box, s.a, s.b, w, func(j int32) error {
-			if int(j) <= i {
-				return nil // the search for j tests this pair, and pays for both
-			}
+		err := ix.search(int32(i), s.a, s.b, w, func(j int32) error {
 			if err := w.spend(matchCost); err != nil {
 				return err
 			}
@@ -95,94 +95,85 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 			return nil, err
 		}
 	}
-	hs := make([]RTreeEntry[Point], 0, len(hot))
+	ix = nil // free it
+	centers := make([]Point, 0, len(hot))
 	for c := range hot {
-		hs = append(hs, RTreeEntry[Point]{Box: Rect{Point{c.X - 0.5, c.Y - 0.5}, Point{c.X + 0.5, c.Y + 0.5}}, Value: c})
+		centers = append(centers, c)
 	}
 	// Map iteration order is random; sort so the R-tree, and with it
 	// the work count, is the same every run.
-	slices.SortFunc(hs, func(x, y RTreeEntry[Point]) int { return lexCmp(x.Value, y.Value) })
-	if err := w.spend(len(hs) * bitLen(len(hs))); err != nil {
+	slices.SortFunc(centers, lexCmp)
+	if err := w.spend(len(centers) * bitLen(len(centers))); err != nil {
 		return nil, err
+	}
+	hs := make([]RTreeEntry[int32], len(centers))
+	for i, c := range centers {
+		hs[i] = RTreeEntry[int32]{Box: Rect{Point{c.X - 0.5, c.Y - 0.5}, Point{c.X + 0.5, c.Y + 0.5}}, Value: int32(i)}
 	}
 	htree := NewRTree(hs)
 	if dbg != nil {
-		for _, h := range hs {
-			dbg.hot = append(dbg.hot, h.Value)
-		}
+		dbg.hot = centers
 	}
 
-	// Reroute each segment and split its fragments at centres on them.
-	touches := 0
-	// Equal fragments are merged as they come, so memory stays in
+	hits, err := findHits(segs, own, centers, htree, lim, w)
+	if err != nil {
+		return nil, err
+	}
+	moves, err := hits.moving(len(centers), w)
+	if err != nil {
+		return nil, err
+	}
+
+	// Reroute the segments that move, and split all of them at centres on
+	// them. Equal fragments are merged as they come, so memory stays in
 	// proportion to the distinct fragments.
 	m := fragMerger{at: map[[2]Point]int32{}}
-	var cand, path []Point
+	var path []Point
 	for si, s := range segs {
-		box := BoundsOf(s.a, s.b)
-		box = Rect{Point{box.Min.X - 0.5, box.Min.Y - 0.5}, Point{box.Max.X + 0.5, box.Max.Y + 0.5}}
-		cand, path = cand[:0], path[:0]
-		err := searchAlong(htree, box, s.a, s.b, w, func(c Point) error {
-			switch {
-			case farFromLine(s.a, s.b, c, 1):
-				// Neither on the path nor on any fragment of it: those
-				// lie within √2/2 of the line.
-				return w.spend(1)
-			case hitsPixel(s.a, s.b, c):
-				path = append(path, c)
-			default:
-				cand = append(cand, c)
+		path = append(path[:0], s.a)
+		for _, h := range hits.of(si) {
+			if h >= 0 && !moves[si] {
+				continue // passes through off the centre, and stays there
 			}
-			return w.spend(matchCost)
-		})
-		if err != nil {
-			return nil, err
+			path = append(path, centers[max(h, ^h)])
 		}
-		// Path vertices other than the ends and the segment's own
-		// crossing pixels are touches: another vertex or crossing on it.
-		mine := own[si]
-		slices.SortFunc(mine, lexCmp)
-		for _, c := range path {
-			if _, found := slices.BinarySearchFunc(mine, c, lexCmp); c != s.a && c != s.b && !found {
-				touches++
-			}
-		}
-		if err := w.spend((len(path) + len(mine)) * (1 + bitLen(len(mine)))); err != nil {
-			return nil, err
-		}
-		if touches > lim.maxIntersections() {
-			return nil, fmt.Errorf("geom: %s: more than %d touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
-		}
-		own[si] = nil
 		dir := s.b.Sub(s.a)
 		along := func(x, y Point) int { return dotCmpG(x, y, dir) }
-		slices.SortFunc(path, along)
+		slices.SortFunc(path[1:], along)
+		path = append(path, s.b)
 		if dbg != nil {
 			dbg.paths = append(dbg.paths, slices.Clone(path))
 		}
 		if err := w.spend(len(path) * bitLen(len(path))); err != nil {
 			return nil, err
 		}
-		// Centres of other hot pixels that lie exactly on a fragment.
-		// The fragments run monotonically along dir, so only the one
-		// whose ends bracket a centre along dir can hold it.
+		// Hot centres exactly on a fragment that are not on the path. A
+		// fragment is at most half a grid step from the segment in x and
+		// in y, so these are pixels the segment only touches at a corner.
 		var splits []fragSplit
-		for _, c := range cand {
-			k, found := slices.BinarySearchFunc(path, c, along)
-			if found || k == 0 || k == len(path) {
-				continue
+		if moves[si] && hits.near[si] {
+			err := searchAlong(htree, pixelBounds(s), s.a, s.b, w, func(id int32) error {
+				c := centers[id]
+				if !farFromLine(s.a, s.b, c, 0.5) {
+					// The fragments run monotonically along dir, so only
+					// the one whose ends bracket a centre can hold it.
+					k, found := slices.BinarySearchFunc(path, c, along)
+					if !found && k > 0 && k < len(path) && onSegG(path[k-1], path[k], c) {
+						splits = append(splits, fragSplit{k - 1, c})
+					}
+				}
+				return w.spend(matchCost)
+			})
+			if err != nil {
+				return nil, err
 			}
-			p, q := path[k-1], path[k]
-			if orientG(p, q, c) == Collinear && inBox(p, q, c) && c != p && c != q {
-				splits = append(splits, fragSplit{k - 1, c})
-			}
+			slices.SortFunc(splits, func(x, y fragSplit) int {
+				if x.frag != y.frag {
+					return cmp.Compare(x.frag, y.frag)
+				}
+				return along(x.c, y.c)
+			})
 		}
-		slices.SortFunc(splits, func(x, y fragSplit) int {
-			if x.frag != y.frag {
-				return cmp.Compare(x.frag, y.frag)
-			}
-			return along(x.c, y.c)
-		})
 		si := 0
 		for k := 0; k+1 < len(path); k++ {
 			p := path[k]
@@ -194,6 +185,137 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 		}
 	}
 	return m.result(w)
+}
+
+// pixelBounds is the box of the pixels of s's end points.
+func pixelBounds(s iseg) Rect {
+	b := BoundsOf(s.a, s.b)
+	return Rect{Point{b.Min.X - 0.5, b.Min.Y - 0.5}, Point{b.Max.X + 0.5, b.Max.Y + 0.5}}
+}
+
+// hotHits lists, for every segment, the hot pixels it passes through
+// other than those of its end points: the pixel's number h when the
+// segment misses its centre, ^h (which is negative) when the centre is
+// on the segment.
+type hotHits struct {
+	ids   []int32
+	start []int // segment i has ids[start[i]:start[i+1]]
+	seeds []int32
+	near  []bool // the segment may touch a hot pixel without passing through
+}
+
+func (h *hotHits) of(seg int) []int32 { return h.ids[h.start[seg]:h.start[seg+1]] }
+
+// findHits finds the hot pixels every segment passes through. own is
+// each segment's crossing pixels; it is used up.
+func findHits(segs []iseg, own [][]Point, centers []Point, htree *RTree[int32], lim Limits, w *budget) (*hotHits, error) {
+	h := &hotHits{start: make([]int, 1, len(segs)+1), near: make([]bool, len(segs))}
+	touches := 0
+	for si, s := range segs {
+		mine := own[si]
+		own[si] = nil
+		slices.SortFunc(mine, lexCmp)
+		if err := w.spend(len(mine) * bitLen(len(mine))); err != nil {
+			return nil, err
+		}
+		seed := false
+		err := searchAlong(htree, pixelBounds(s), s.a, s.b, w, func(id int32) error {
+			c := centers[id]
+			switch {
+			case farFromLine(s.a, s.b, c, 0.5):
+				return w.spend(1)
+			case c == s.a || c == s.b:
+				return w.spend(1)
+			case !hitsPixel(s.a, s.b, c):
+				h.near[si] = true
+				return w.spend(matchCost)
+			}
+			// Pixels other than the segment's own crossings are touches:
+			// another vertex or crossing on it.
+			_, crossing := slices.BinarySearchFunc(mine, c, lexCmp)
+			if !crossing {
+				touches++
+				if touches > lim.maxIntersections() {
+					return fmt.Errorf("geom: %s: more than %d touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
+				}
+			}
+			if orientG(s.a, s.b, c) == Collinear {
+				h.ids = append(h.ids, ^id)
+			} else {
+				h.ids = append(h.ids, id)
+				seed = seed || crossing
+			}
+			return w.spend(matchCost + 1 + bitLen(len(mine)))
+		})
+		if err != nil {
+			return nil, err
+		}
+		h.start = append(h.start, len(h.ids))
+		if seed {
+			h.seeds = append(h.seeds, int32(si))
+		}
+	}
+	return h, nil
+}
+
+// moving reports for each segment whether it moves: it misses the centre
+// of the pixel of one of its own crossings, or of a hot pixel whose
+// centre another moving segment is pulled to.
+func (h *hotHits) moving(pixels int, w *budget) ([]bool, error) {
+	n := len(h.start) - 1
+	moves := make([]bool, n)
+	if len(h.seeds) == 0 {
+		return moves, nil
+	}
+	if err := w.spend(len(h.ids) + n + pixels); err != nil {
+		return nil, err
+	}
+	// The segments that pass through each pixel off its centre: pixel p
+	// has by[at[p]:at[p+1]] once by is filled.
+	at := make([]int, pixels+1)
+	total := 0
+	for _, id := range h.ids {
+		if id >= 0 {
+			at[id]++
+			total++
+		}
+	}
+	sum := 0
+	for p := range at {
+		sum += at[p]
+		at[p] = sum
+	}
+	by := make([]int32, total)
+	for si := range n {
+		for _, id := range h.of(si) {
+			if id >= 0 {
+				at[id]--
+				by[at[id]] = int32(si)
+			}
+		}
+	}
+	pulls := make([]bool, pixels)
+	todo := h.seeds
+	for _, si := range todo {
+		moves[si] = true
+	}
+	for len(todo) > 0 {
+		si := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, id := range h.of(int(si)) {
+			if id < 0 || pulls[id] {
+				continue
+			}
+			pulls[id] = true
+			for _, t := range by[at[id]:at[id+1]] {
+				if !moves[t] {
+					moves[t] = true
+					todo = append(todo, t)
+				}
+			}
+		}
+	}
+	return moves, nil
 }
 
 type snapDebug struct {

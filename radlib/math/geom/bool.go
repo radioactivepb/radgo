@@ -153,8 +153,19 @@ type BoolOptions struct {
 	// smallest power of two with (largest |coordinate|)/Grid ≤ 2^50, which
 	// keeps about 15 significant digits. A coarser grid merges vertices
 	// closer than about Grid and removes slivers thinner than that.
+	//
+	// Input whose vertices are multiples of Grid and whose edges cross
+	// only at such multiples (or not at all) is computed exactly: whole
+	// numbers with a Grid of 1, for example. An edge crossing anywhere
+	// else is rounded, and that can move the two edges, and others that
+	// pass within a step of their vertices, by up to Grid·√2/2. With
+	// features only a few steps in size that is a visible change, such as
+	// a triangle of one step that vanishes; choose a finer Grid, or leave
+	// it zero, when that matters.
+	//
 	// A Grid so small that a coordinate is more than 2^50 steps fails
-	// with ErrRange, and so does any |coordinate| above 2^1023.
+	// with ErrRange, and so does any |coordinate| above 2^1023. A
+	// negative Grid, or one above 2^1023, fails with ErrInvalid.
 	Grid float64
 }
 
@@ -182,8 +193,10 @@ func (o *BoolOptions) grid() float64 {
 // points near it. No new crossings appear, and the result is computed
 // exactly from the snapped input. So the output region differs from the
 // exact answer only within √2·Grid of the input edges, and every output
-// vertex is a multiple of Grid. Pieces thinner than the grid may vanish and parts that come
-// closer than that may join.
+// vertex is a multiple of Grid. Pieces thinner than the grid may vanish
+// and parts that come closer than that may join. Where no rounding is
+// needed there is none: input on the grid whose edges cross only at grid
+// points, or not at all, gives the exact answer.
 //
 // Each polygon of the result is one connected piece of the region:
 // polygons touch each other only at isolated points, holes touch their
@@ -194,7 +207,7 @@ func (o *BoolOptions) grid() float64 {
 // Errors: [ErrNonFinite] in an [*InputError] naming the input (0 for
 // subject, 1 for clip), ring and vertex; [ErrInvalid] for an unknown op
 // or fill rule or a negative grid; [ErrRange] for a grid too small for
-// the coordinates; [ErrTooLarge] when the input has more vertices than
+// the coordinates, or coordinates beyond 2^1023; [ErrTooLarge] when the input has more vertices than
 // MaxVertices (both inputs together), more crossings than
 // MaxIntersections or needs more steps than MaxWork.
 //
@@ -248,6 +261,12 @@ func UnionAll(polys []Polygon, opt *BoolOptions) (MultiPolygon, error) {
 // Clean turns rings under a fill rule into valid polygons: it removes
 // self-intersections, spikes, overlaps, repeated points and parts
 // thinner than the grid. It is Boolean(OpUnion, rs, RingSet{}, opt).
+// Rings that are already valid and on the grid keep their shape exactly,
+// so cleaning a result again on the same Grid does not change it; only
+// repeated vertices and vertices in the middle of a straight edge go. A
+// ring that crosses itself off the grid moves by up to √2·Grid near its
+// edges; see [BoolOptions] about a coarse Grid.
+//
 // To repair a Polygon that fails [Polygon.Validate], use
 // Clean(MultiPolygon{p}.RingSet(), nil), which drops loops that turn
 // against the rest of their ring, or Clean with NonZero or EvenOdd to

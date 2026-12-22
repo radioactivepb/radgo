@@ -1082,6 +1082,10 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 // packet is that key frame (packets of other tracks stored after it
 // follow); callers that need an exact position decode from there and drop
 // frames before t.
+//
+// Without Cues, when the last cluster at or before t starts between two
+// key frames, Seek goes back over a limited number of clusters for a video
+// track. If it finds none, the next packet is no key frame.
 func (rd *Reader) Seek(track int, t time.Duration) error {
 	if !rd.er.Seekable() {
 		return errors.New("matroska: Seek needs an io.ReadSeeker")
@@ -1117,7 +1121,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		return errors.New("matroska: no clusters")
 	}
 	found, err := rd.seekCluster(try[last], tr.ID, target*rd.mult)
-	if found || err != nil || tr.Kind != media.KindVideo {
+	if found || err != nil || last == 0 || tr.Kind != media.KindVideo {
 		return err
 	}
 	// A cluster can start between two key frames, and in a file without

@@ -97,7 +97,10 @@
 // These rules limit what a changed record can do, but a program that
 // can change the record can also delete the user's files itself. The
 // boundary that matters is the one above: elevated code never reads the
-// record.
+// record. On Windows the install folder and shortcuts are named for
+// App.Name, which the record also holds, so there a changed record can
+// name another program's folder in %LOCALAPPDATA%\Programs; the same
+// boundary applies.
 //
 // # Status
 //

@@ -238,7 +238,9 @@ func drag(seed uint64, opt simOpt, busy bool) dragResult {
 		// later, settles and draws.
 		deliver()
 		hear()
-		p.r.SettleNow()
+		if !p.r.Settle() && !p.r.Settle() {
+			panic("Settle: false twice at one size")
+		}
 		p.render()
 		if busy && rng.IntN(10) == 0 {
 			// The drag went on at just that moment.

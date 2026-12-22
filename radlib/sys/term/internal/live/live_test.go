@@ -414,6 +414,13 @@ func TestRegionUnsureWidth(t *testing.T) {
 			t.Errorf("%q: left to the terminal to wrap: %v, want %v\n%q", tc.row, got, tc.join, out.String())
 		}
 	}
+	// Nor is the row before one: that row is written with autowrap on.
+	var out strings.Builder
+	r := New(&out, 10, 6, ansi.Runes)
+	r.Draw([]string{"0123456789", "abc\U0001F44D"}, []bool{true, false}, 1, 5)
+	if !strings.Contains(out.String(), "\x1b[?7l0123456789\r\nabc") {
+		t.Errorf("a row of unsure width after a full row: %q", out.String())
+	}
 	if !sureWidth("héllo 日本 かな 한글") || sureWidth("a\u200db") || sureWidth("\U0001F1FA\U0001F1F8") {
 		t.Error("sureWidth")
 	}
@@ -436,6 +443,60 @@ func TestRegionWriteAboveShorter(t *testing.T) {
 	if got := screenText(s, 4); got[0] != "r2" || got[3] != "r5" {
 		t.Errorf("screen:\n%q", got)
 	}
+	// And while the cursor is parked during a resize.
+	s.Resize(10, 3)
+	before = s.HistoryLen()
+	r.WriteAbove([]byte("log 2"))
+	if n := s.HistoryLen() - before; n != 1 {
+		t.Errorf("%d rows scrolled away, want 1 (the line above)\n%q", n, screenText(s, 3))
+	}
+	if got := screenText(s, 3); got[0] != "r3" || got[2] != "r5" {
+		t.Errorf("screen:\n%q", got)
+	}
+}
+
+// Under tmux, which tells sizes late, the region parks the cursor at
+// the first size of a drag, when the size it is told is the terminal's;
+// a draw that comes later in the drag then needs no width.
+func TestRegionParkLate(t *testing.T) {
+	s := vt.NewScreen(20, 12, nil)
+	s.Write([]byte("keep\r\n"))
+	r := New(s, 20, 12, ansi.Runes)
+	rows := []string{"0123456789abcdefghij", "0123456789abcdefghij", "xy"}
+	r.Draw(rows, []bool{true, true, false}, 2, 2)
+	if err := r.Park(); err != nil || s.Modes().CursorVisible != true {
+		t.Fatal("Park with no resize: want nothing done")
+	}
+	s.Resize(12, 12)
+	r.Resize(12, 12)
+	r.Park() // not late: nothing
+	if x, y := s.Cursor(); x != 6 || y != 4 {
+		t.Fatalf("not late: the cursor moved to %d,%d", x, y)
+	}
+	r.Settle()
+	r.Draw(rows[2:], nil, 0, 2)
+	check(t, s, []string{"keep", "xy", ""}, 2, 1)
+
+	r.late = true
+	r.Draw(rows, []bool{true, true, false}, 2, 2) // at 12 columns: rows are cut
+	s.Resize(9, 12)
+	r.Resize(9, 12)
+	r.Park()
+	if x, y := s.Cursor(); x != 0 || y != 1 || s.Modes().CursorVisible {
+		t.Fatalf("late: cursor at %d,%d, shown %v; want parked at 0,1\n%q", x, y, s.Modes().CursorVisible, screenText(s, 8))
+	}
+	// The terminal goes on to sizes the region hears of late or not
+	// at all, and output comes meanwhile.
+	s.Resize(15, 12)
+	r.Resize(11, 12)
+	r.Park() // not the first size: nothing
+	s.Resize(7, 12)
+	r.WriteAbove([]byte("log"))
+	s.Resize(16, 12)
+	r.Resize(16, 12)
+	r.Settle()
+	r.Draw([]string{"> a"}, nil, 0, 3)
+	check(t, s, []string{"keep", "log", "> a", ""}, 3, 2)
 }
 
 func TestSafeCut(t *testing.T) {

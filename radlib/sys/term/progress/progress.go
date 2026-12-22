@@ -220,6 +220,9 @@ func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
 			}
 			d.mu.Lock()
 			changed := d.region.Resize(int(ws.Col), int(ws.Row))
+			if changed {
+				d.region.Park()
+			}
 			d.mu.Unlock()
 			if changed {
 				settled = time.After(settleWait)

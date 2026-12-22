@@ -1940,6 +1940,19 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 // pointer handles a press, drag or release.
 func (c *CodeEditor) pointer(e *PointerEvent) bool {
 	at := func() int { return c.offsetAt(e.Pos) }
+	// under is the word at the pointer, given the nearest caret position:
+	// that of the character the pointer is on, which may be before i.
+	under := func(i int) (int, int) {
+		ln := c.buf.LineOf(i)
+		if k := c.prevGrapheme(i); k < i && k >= c.buf.LineStart(ln) {
+			ox, _ := c.origin()
+			x, x0, x1 := e.Pos.X-ox, c.caretX(ln, k), c.caretX(ln, i)
+			if x0 <= x && x < x1 || x1 <= x && x < x0 { // or right to left
+				i = k
+			}
+		}
+		return c.wordAt(i)
+	}
 	switch e.Kind {
 	case PointerDown:
 		if e.Pos.X < c.gutterW() && c.gutterClick(e) {
@@ -1974,7 +1987,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch {
 		case e.Clicks == 2:
-			a, b := c.wordAt(i)
+			a, b := under(i)
 			c.dragWord, c.dragUnit = [2]int{a, b}, 2
 			c.anchor.Set(a)
 			c.caret.Set(b)
@@ -1999,7 +2012,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 		i := at()
 		switch c.dragUnit {
 		case 2, 3:
-			a, b := c.wordAt(i)
+			a, b := under(i)
 			if c.dragUnit == 3 {
 				a, b = c.lineBounds(i)
 			}

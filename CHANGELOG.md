@@ -34,6 +34,7 @@ Branch `v0.4`.
 
 ### RadUI
 - widget: double click, Ctrl+Left, Ctrl+Right, Ctrl+Backspace and Ctrl+Delete work on real words in Thai, Lao, Khmer and Myanmar text, in every text field and editor, and screen readers read the same words (#90). Before, each character was a word. With `-tags radui_nodict` it stays that way.
+- widget: a double click on the right half of a word's last letter selects that word, not the space or word after it (#145).
 - widget: a double click in a selectable `RichText` selects what it does in the editors, so "don't" is one word (#90).
 - CodeEditor: `SetTokens` colours names by their meaning over the styler's colours and under decorations, and `Tokens` returns them (#64, Experimental). Tokens follow edits, and a word typed on keeps its colour. Only lines that look different are laid out again.
 - widget/lspedit (#64, Experimental): names get the colour of what the language server says they are, on top of the syntax highlighter's colours. `Options.NoSemanticTokens` turns it off, `Options.SemanticStyle` gives other looks, and `ThemeStyle` makes one from a syntax theme.

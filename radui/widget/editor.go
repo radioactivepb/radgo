@@ -221,18 +221,21 @@ func (ed *editor) fromDisplay(d int) int {
 }
 
 // snap moves i back to the start of the grapheme cluster holding it.
-func (ed *editor) snap(i int) int {
+func (ed *editor) snap(i int) int { return clusterStart(ed.text, i) }
+
+// clusterStart returns the start of the grapheme cluster of s that holds
+// byte i, or len(s).
+func clusterStart(s string, i int) int {
 	if i <= 0 {
 		return 0
 	}
-	if i >= len(ed.text) {
-		return len(ed.text)
+	if i >= len(s) {
+		return len(s)
 	}
 	// Walk clusters from a safe point: the start of the line.
-	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
-	p := start
+	p := strings.LastIndexByte(s[:i], '\n') + 1
 	for p < i {
-		n := segment.FirstGrapheme(ed.text[p:])
+		n := segment.FirstGrapheme(s[p:])
 		if p+n > i {
 			return p
 		}
@@ -915,6 +918,23 @@ func (ed *editor) typed(s string) bool {
 	return true
 }
 
+// caretLayout is a laid out text; see text.Layout.Caret.
+type caretLayout interface {
+	Caret(i int) (x, top, bottom float64)
+}
+
+// onCluster reports whether p, whose nearest caret position is i, is on the
+// character from offset k to i of l. Then a double click means that
+// character, not the one after i.
+func onCluster(l caretLayout, k, i int, p gfx.Point) bool {
+	x0, top, bottom := l.Caret(k)
+	x1, top1, _ := l.Caret(i)
+	if top != top1 { // k ends its line, and i starts the next one
+		return p.Y < bottom
+	}
+	return x0 <= p.X && p.X < x1 || x1 <= p.X && p.X < x0 // or right to left
+}
+
 // pointer handles a press, drag or release at p in layout coordinates.
 func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 	l := ed.lay
@@ -922,6 +942,13 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 		return false
 	}
 	at := func() int { return ed.fromDisplay(l.Index(p.X, p.Y)) }
+	// under is the word at the pointer, given the nearest caret position.
+	under := func(i int) (int, int) {
+		if k := ed.prevGrapheme(i); !ed.password && k < i && onCluster(l, ed.toDisplay(k), ed.toDisplay(i), p) {
+			i = k
+		}
+		return ed.wordAt(i)
+	}
 	switch e.Kind {
 	case PointerDown:
 		if e.Button == window.ButtonRight {
@@ -939,7 +966,7 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 		i := at()
 		switch {
 		case e.Clicks == 2:
-			a, b := ed.wordAt(i)
+			a, b := under(i)
 			ed.dragWord, ed.dragUnit = [2]int{a, b}, 2
 			ed.anchor, ed.caret = a, b
 		case e.Clicks >= 3:
@@ -964,7 +991,7 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 		i := at()
 		switch ed.dragUnit {
 		case 2, 3:
-			a, b := ed.wordAt(i)
+			a, b := under(i)
 			if ed.dragUnit == 3 {
 				a, b = ed.lineStart(i), ed.lineEnd(i)
 			}

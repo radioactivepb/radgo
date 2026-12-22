@@ -1304,7 +1304,12 @@ func (cw *cocoaWindow) present(damage []gfx.Rect) error {
 	cw.frames[s] = cw.presents
 	if !cw.frameWait {
 		cw.frameWait = true
-		cw.nextFrame = time.Now().Add(cw.interval)
+		now := time.Now()
+		next := cw.nextFrame.Add(cw.interval)
+		if cw.b.sizing.win != cw || !next.After(now) {
+			next = now.Add(cw.interval)
+		} // else the time to paint does not slow a resize down
+		cw.nextFrame = next
 	}
 	return nil
 }

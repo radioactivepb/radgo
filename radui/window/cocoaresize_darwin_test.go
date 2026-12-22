@@ -177,6 +177,57 @@ func TestCocoaLiveResizeEndsE2E(t *testing.T) {
 	})
 }
 
+// TestCocoaLiveResizeBusyE2E: the frame follows the pointer also when the
+// app paints all the time, as a terminal does while a program prints.
+func TestCocoaLiveResizeBusyE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "radui e2e busy resize", Width: 400, Height: 300})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		num := int(cw.win.SendUint("windowNumber"))
+		busy := func(d time.Duration) { // paints and asks for the next frame each time
+			for end := time.Now().Add(d); time.Now().Before(end); {
+				w.Framebuffer()
+				if err := w.Present(); err != nil {
+					t.Error(err)
+					return
+				}
+				for range a.PollTimeout(20 * time.Millisecond) {
+				}
+			}
+		}
+		busy(200 * time.Millisecond)
+		left := cw.win.SendRect("frame").Origin.X
+		postMouse(num, evLeftDown, 399, 150)
+		postMouse(num, evLeftDragged, 389, 150)
+		busy(100 * time.Millisecond)
+		for _, x := range []float64{380, 350, 420, 460} {
+			postMouse(num, evLeftDragged, x, 150)
+			busy(100 * time.Millisecond)
+			if f := cw.win.SendRect("frame"); math.Abs(f.Size.W-x-1) > 1 || f.Origin.X != left {
+				t.Errorf("pointer at %v: the frame is %v", x, f)
+			}
+		}
+		postMouse(num, evLeftUp, 460, 150)
+		busy(50 * time.Millisecond)
+		if cw.b.sizing.win != nil {
+			t.Error("still resizing")
+		}
+		w.Close()
+		pump(a, 50*time.Millisecond)
+	})
+}
+
 // TestHeldEdges: a side press holds one edge, a press near a corner two.
 func TestHeldEdges(t *testing.T) {
 	for _, c := range []struct {

@@ -726,3 +726,22 @@ func TestRichEditorContextMenu(t *testing.T) {
 		t.Errorf("menu %v", m)
 	}
 }
+
+// Offsets inside a character never leave a part of it, as in
+// TextArea.Replace.
+func TestRichEditorReplaceInsideRune(t *testing.T) {
+	const text = "é你👍b"
+	for a := 0; a <= len(text); a++ {
+		for b := a; b <= len(text); b++ {
+			e, _ := richEditorRoot(t, text+"\n")
+			ta := NewTextArea()
+			ta.SetText(text)
+			e.Replace(a, b, "x")
+			ta.Replace(a, b, "x")
+			if e.Text() != ta.Text() {
+				t.Errorf("Replace(%d, %d): %q, TextArea's %q", a, b, e.Text(), ta.Text())
+			}
+			richCheck(t, e)
+		}
+	}
+}

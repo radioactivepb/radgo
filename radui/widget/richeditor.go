@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/doc/markdown"
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -815,6 +816,13 @@ func (e *RichEditor) Replace(start, end int, s string) {
 	t := e.Text()
 	a := max(0, min(start, end, len(t)))
 	b := min(max(start, end, 0), len(t))
+	// Offsets inside a character go to its start.
+	for a > 0 && a < len(t) && !utf8.RuneStart(t[a]) {
+		a--
+	}
+	for b > 0 && b < len(t) && !utf8.RuneStart(t[b]) {
+		b--
+	}
 	s = cleanInput(s)
 	if !strings.Contains(t[a:b], "\n") && !strings.Contains(s, "\n") && a < b {
 		e.replaceMany([]richEdit{{a: a, b: b, s: s, lo: a, hi: b}}, nil)

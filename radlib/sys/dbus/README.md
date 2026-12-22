@@ -1025,7 +1025,7 @@ Sig appends a signature.
 func (m *Msg) Str(s string)
 ```
 
-Str appends a string (or object path).
+Str appends a string (or object path). A D\-Bus string is valid UTF\-8 without NUL bytes, and the bus disconnects a client that sends another: Str replaces invalid UTF\-8 with U\+FFFD and drops NULs.
 
 <a name="Msg.U16"></a>
 ### func (\*Msg) U16
@@ -1061,7 +1061,7 @@ U64 appends a uint64 (or the bits of a double).
 func (m *Msg) Value(sig string, v any) error
 ```
 
-Value appends v as the single complete type sig, from the Go types listed above.
+Value appends v as the single complete type sig, from the Go types listed above. Invalid UTF\-8 in a string is replaced with U\+FFFD; an object path or signature that is not valid UTF\-8 and any string with a NUL byte are an error.
 
 <a name="Msg.Values"></a>
 ### func (\*Msg) Values

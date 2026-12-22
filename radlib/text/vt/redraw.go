@@ -24,8 +24,10 @@ package vt
 type pendingSize struct {
 	set, armed bool
 	hidden     bool // the cursor was hidden when the size was given
-	// line is the line the last repaint was looked up with, when this size
-	// came so soon after it that it may not be drawn again yet.
+	// line is the line the cursor was on when the size was given, for a
+	// pseudo console: the cursor may leave it before the repaint begins. It
+	// is the one the last repaint was looked up with when this size came
+	// so soon after it that the line may not be drawn again yet.
 	line       string
 	home       bool // the cursor was in the top-left corner then
 	cols, rows int
@@ -62,6 +64,9 @@ func (s *Screen) SetRedrawSign(k RedrawSign) { s.redrawSign = k }
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 	line := s.rep.line
 	s.repaintDrop()
+	if line == "" && s.repaints {
+		line = s.cursorLine() // the program may leave it before it draws
+	}
 	s.pend = pendingSize{set: true, line: line, home: s.cur.x == 0 && s.cur.y == 0, cols: max(cols, 1), rows: max(rows, 1), hidden: !s.modes.CursorVisible, track: track, from: -1}
 }
 

@@ -617,6 +617,10 @@ func e2eInstall(t *testing.T) string {
 // closing the channel, as a program that is ended does. The exit status
 // says how far it got.
 func e2eCaller(name string) int {
+	acl, err := ownProcessOnly()
+	if err != nil {
+		return 7
+	}
 	ps, err := listenPipes(name)
 	if err != nil {
 		return 3
@@ -634,10 +638,41 @@ func e2eCaller(name string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var out string
-	if err := h.Call(ctx, "echo", map[string]string{"S": "hi"}, &out, nil); err != nil || out != "hi" {
+	if err := h.Call(ctx, "echo", map[string]string{"S": acl}, &out, nil); err != nil || out != acl {
 		return 6
 	}
 	return 0
+}
+
+// ownProcessOnly gives this process the access list that a program of a
+// signed-in standard user has: its user and SYSTEM. The one that
+// CreateProcessWithLogonW leaves lets the account that called it in too,
+// even without SeDebugPrivilege. It returns that one, for the log.
+func ownProcessOnly() (was string, err error) {
+	self, err := syscall.GetCurrentProcess()
+	if err != nil {
+		return "", err
+	}
+	sd, err := win32.GetKernelObjectSecurity(win32.Handle(self), win32.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return "", err
+	}
+	o, err := parseSD(sd)
+	if err != nil {
+		return "", err
+	}
+	me, err := currentUser()
+	if err != nil {
+		return "", err
+	}
+	sd, err = win32.SecurityDescriptorFromString("D:P(A;;0x1fffff;;;" + me + ")(A;;0x1fffff;;;SY)")
+	if err != nil {
+		return "", err
+	}
+	if r, _, err := advapi32T.Proc("SetKernelObjectSecurity").Call(uintptr(self), win32.DACL_SECURITY_INFORMATION, uintptr(unsafe.Pointer(&sd[0]))); r == 0 {
+		return "", err
+	}
+	return fmt.Sprintf("user %s, access list %+v", me, o.DACL), nil
 }
 
 // TestE2EWindowsStandardUser is the case of an administrator who
@@ -689,7 +724,14 @@ func TestE2EWindowsStandardUser(t *testing.T) {
 	if denied != (c.SID == "") {
 		t.Errorf("Caller.SID = %q, process handle denied: %v", c.SID, denied)
 	}
-	s := &Server{Commands: testCommands()}
+	cmds := testCommands()
+	echo := cmds["echo"]
+	cmds["echo"] = func(ctx context.Context, r *Request) (any, error) {
+		v, err := echo(ctx, r)
+		t.Logf("the caller's process started with: %v", v)
+		return v, err
+	}
+	s := &Server{Commands: cmds}
 	done := make(chan error, 1)
 	go func() { done <- s.serve(context.Background(), r, w, c, func(int) {}) }()
 	select {
@@ -701,7 +743,7 @@ func TestE2EWindowsStandardUser(t *testing.T) {
 	if r, _ := syscall.WaitForSingleObject(proc, 10_000); r != waitObject0 {
 		t.Error("the caller did not exit")
 	} else if code, _ := exited(proc); code != 0 {
-		t.Errorf("caller exit status %d (3 pipes, 4 connect, 5 hello, 6 call)", code)
+		t.Errorf("caller exit status %d (3 pipes, 4 connect, 5 hello, 6 call, 7 access list)", code)
 	}
 }
 

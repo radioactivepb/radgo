@@ -46,6 +46,13 @@ const (
 	defaultPlainInterval = 10 * time.Second
 )
 
+// settleWait is how long the terminal's size must stay the same before
+// the bars are drawn again after a resize. While the edge of a window is
+// dragged a new size comes every few milliseconds. It is longer than
+// the 250 ms that tmux may hold a new size back from the program, and
+// than the 250 ms between two looks at the size on Windows.
+const settleWait = 300 * time.Millisecond
+
 // Options configure a [Display]. A nil *Options means the zero value.
 type Options struct {
 	// Out is where the display draws; nil means os.Stderr. Live needs an
@@ -90,7 +97,6 @@ type Display struct {
 	mu      sync.Mutex
 	bars    []*Bar
 	region  *live.Region
-	rows    int // terminal rows; 0 if unknown
 	frame   int
 	drawn   bool         // the region shows rows
 	partial live.Partial // Writer output after its last line break
@@ -157,11 +163,16 @@ func New(opt *Options) *Display {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.stop = cancel
 	if d.live {
-		cols := 80
+		cols, rows := 80, 0
 		if ws, err := term.Size(d.file); err == nil && ws.Col > 0 {
-			cols, d.rows = int(ws.Col), int(ws.Row)
+			cols, rows = int(ws.Col), int(ws.Row)
 		}
-		d.region = live.New(d.out, cols, ansi.Runes)
+		d.region = live.New(d.out, cols, rows, ansi.Runes)
+		d.region.Hidden = d.hide
+		d.region.Size = func() (int, int, bool) {
+			ws, err := term.Size(d.file)
+			return int(ws.Col), int(ws.Row), err == nil
+		}
 		if d.hide {
 			io.WriteString(d.out, "\x1b[?25l")
 		}
@@ -192,6 +203,9 @@ func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
 	defer close(d.done)
 	t := time.NewTicker(d.interval)
 	defer t.Stop()
+	// settled fires when no new size has come for settleWait. Until
+	// then the bars are not drawn again (see live).
+	var settled <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -205,14 +219,32 @@ func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
 				continue
 			}
 			d.mu.Lock()
-			d.rows = int(ws.Row)
-			d.region.Resize(int(ws.Col))
-			d.draw()
+			changed := d.region.Resize(int(ws.Col), int(ws.Row))
+			d.mu.Unlock()
+			if changed {
+				settled = time.After(settleWait)
+			}
+		case <-settled:
+			settled = nil
+			d.mu.Lock()
+			if d.region.Settle() {
+				d.partial.Write(d.region, nil) // output held meanwhile
+				d.draw()
+			} else {
+				settled = time.After(settleWait)
+			}
 			d.mu.Unlock()
 		case <-t.C:
 			d.mu.Lock()
 			d.frame++
-			d.draw()
+			if !d.region.Resizing() {
+				d.draw()
+			}
+			// A draw, this one or another, may have found the
+			// terminal at a new size before this loop heard of it.
+			if settled == nil && d.region.Resizing() {
+				settled = time.After(settleWait)
+			}
 			d.mu.Unlock()
 		}
 	}
@@ -286,6 +318,7 @@ func (d *Display) Close() error {
 	}
 	rows := d.lines(false)
 	d.bars = nil
+	d.region.SettleNow() // the cursor is shown again
 	var err error
 	if d.drawn {
 		err = d.region.Clear()
@@ -447,7 +480,7 @@ func (d *Display) draw() {
 	}
 	d.drawn = true
 	last := rows[len(rows)-1]
-	d.region.Draw(rows, len(rows)-1, ansi.Width(last, ansi.Runes))
+	d.region.Draw(rows, nil, len(rows)-1, ansi.Width(last, ansi.Runes))
 }
 
 // lines are the rows of the live bars, fitted to the terminal's width,
@@ -456,7 +489,7 @@ func (d *Display) lines(fit bool) []string {
 	cols := d.region.Cols()
 	bars := d.bars
 	more := 0
-	if room := d.rows - 1; fit && d.rows > 0 && len(bars) > room {
+	if room := d.region.Height() - 1; fit && room >= 0 && len(bars) > room {
 		keep := max(room-1, 0)
 		more, bars = len(bars)-keep, bars[:keep]
 	}

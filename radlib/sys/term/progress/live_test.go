@@ -4,11 +4,15 @@ package progress
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/termtest"
+	"git.radon.win/radon/radgo/radlib/text/vt"
 )
 
 const wait = 3 * time.Second
@@ -17,6 +21,10 @@ func liveDisplay(t *testing.T, cols, rows int) (*Display, *termtest.Term) {
 	t.Helper()
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("LC_ALL", "C.UTF-8")
+	// The screen reflows and tells its size at once, whatever terminal
+	// the tests run in (see live.New).
+	t.Setenv("XTERM_VERSION", "")
+	t.Setenv("TMUX", "")
 	tm := termtest.New(t, cols, rows, nil)
 	d := New(&Options{Out: tm.TTY, Mode: Auto, Interval: 10 * time.Millisecond})
 	if !d.live {
@@ -182,5 +190,57 @@ func TestLiveWriteDuringClose(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+// Bars keep one copy of each row while the window is dragged about, a
+// bar that ends and output written meanwhile land above them once, and
+// the cursor is shown again (#105).
+func TestLiveResizeDrag(t *testing.T) {
+	for seed := range uint64(3) {
+		d, tm := liveDisplay(t, 60, 20)
+		fmt.Fprintln(d.Writer(), "before")
+		a := d.Bar("alpha", 10, nil)
+		b := d.Bar("beta", 10, nil)
+		c := d.Spinner("gamma")
+		a.Add(3)
+		b.Add(4)
+		c.Add(5)
+		tm.WaitText(wait, "gamma 5")
+		rng := rand.New(rand.NewPCG(seed, 105))
+		w, h := 60, 20
+		for i := range 60 {
+			w = min(max(w+rng.IntN(9)-5, 30), 80)
+			h = min(max(h+rng.IntN(5)-2, 12), 28)
+			tm.Resize(w, h)
+			// The pty is not this process's controlling terminal, so
+			// send the resize signal by hand.
+			syscall.Kill(os.Getpid(), syscall.SIGWINCH)
+			time.Sleep(time.Millisecond) // lets the display hear some of the sizes
+			switch i {
+			case 20:
+				fmt.Fprintln(d.Writer(), "during")
+			case 40:
+				b.Add(6)
+				b.Done()
+			}
+		}
+		tm.WaitFor(wait, "one copy of each row", func(l []string) bool {
+			if len(l) < 6 || l[0] != "before" {
+				return false
+			}
+			// "during" and the bar that ended, in either order.
+			above := l[1] + "\n" + l[2]
+			return strings.Contains(above, "during") && strings.Contains(above, "✓ beta 10/10") &&
+				strings.HasPrefix(l[3], "alpha [") && strings.Contains(l[4], "gamma 5") &&
+				strings.TrimSpace(strings.Join(l[5:], "")) == ""
+		})
+		tm.WaitFor(wait, "the cursor shown after the bars", func([]string) bool {
+			_, y := tm.Cursor()
+			shown := false
+			tm.Screen(func(s *vt.Screen) { shown = s.Modes().CursorVisible })
+			return y == 4 && shown
+		})
+		d.Close()
 	}
 }

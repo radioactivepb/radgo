@@ -30,6 +30,10 @@ Text that is wider than the terminal wraps. [Options.NeedMore] lets a REPL ask f
 
 [Editor.Writer](<#Editor.Writer>) gives a writer whose output appears above the prompt while ReadLine runs, and goes straight to the output otherwise. Use it for log lines from other goroutines. While ReadLine runs it shows whole lines, as [git.radon.win/radon/radgo/radlib/sys/term/progress](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/sys/term/progress/>) does: text without a line break waits for one (or for ReadLine to end, or 4 KiB), so a line written in pieces stays one line.
 
+### Resizing
+
+When the terminal changes size the prompt and text are drawn again, once the size has stopped changing for 0.3 seconds. Until then keys and Writer output wait (output up to 64 KiB): while a window's edge is dragged the terminal wraps its rows again and again, and nothing drawn in between would land where it should. Text longer than the window has rows is scrolled inside the rows there are. A window made so small that the prompt scrolls off its top leaves a copy of the prompt in the scrollback, which no program can erase.
+
 ### Width model
 
 Terminals do not agree on the width of emoji sequences. On its first ReadLine, the editor asks the terminal whether it supports mode 2027 (grapheme clustering) and turns it on while reading if it does; otherwise it counts widths per code point, as most terminals do. See [git.radon.win/radon/radgo/radlib/text/ansi](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/ansi/>).

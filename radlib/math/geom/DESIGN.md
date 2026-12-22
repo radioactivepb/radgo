@@ -201,13 +201,17 @@ stops when both pieces are straight within tol/4. The meeting point of
 the two chords is refined on each curve, then by Newton steps on
 c(t) − d(u) = 0. Differences from the note:
 
-- Overlap: a shared piece ends at an end point of c or d, or, for
-  straight curves that double back, at a turning point. Each such point
-  within tol of the other curve (every crossing of the other curve with
-  the normal there, not only the nearest point) is paired along c, and
-  a pair counts when 33 points between lie within tol/2 of the other
-  curve, their parameters on it run one way, and the piece has length
-  (a closed curve's ends are one point). Adjacent pieces join.
+- Overlap of curved curves: a shared piece is part of one curve traced
+  by the other, so it ends at an end point of c or d. The end points
+  within tol of the other curve are paired along c, and a pair counts
+  when 33 points between lie within tol/2 of the other curve, their
+  parameters on it run one way, and the piece has length (a closed
+  curve's ends are one point). Adjacent pieces join.
+- Overlap of straight curves (all eight control points within tol/2 of
+  one line): each covers an interval of the line, bounded by its ends
+  and turning points (a straight cubic can double back); the common
+  interval's two ends are the hits. A doubled-back part is reported
+  once.
 - Touches: a touch within tol/2 is always reported (the chords' meeting
   point is refined by alternating nearest points, then Newton), one
   within tol may be.

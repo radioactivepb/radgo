@@ -314,6 +314,12 @@ func neighbour(t time.Time, dst bool, off, dir int) (time.Time, bool) {
 			if end.IsZero() {
 				return time.Time{}, false
 			}
+			if !end.After(t) {
+				// Go before 1.26.12, and 1.27 before 1.27.5, ends
+				// a leap year at the start of its last UTC day
+				// (golang.org/issue/81583).
+				end = end.Add(24 * time.Hour)
+			}
 			t = end
 		}
 		if _, o := t.Zone(); t.IsDST() != dst || o != off {

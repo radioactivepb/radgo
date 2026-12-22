@@ -42,7 +42,10 @@ func addEdge(segs []iseg, p, q Point, k int) []iseg {
 // equal fragments are merged by summing their winding changes; fragments
 // whose changes sum to zero are dropped. Every point moves at most
 // √2/2 grid units, and the result has no crossings.
-func snapRound(segs []iseg, lim Limits, w *budget) ([]frag, error) {
+//
+// dbg, when not nil, receives the hot pixels and each segment's path (for
+// tests).
+func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, error) {
 	if len(segs) == 0 {
 		return nil, nil
 	}
@@ -90,6 +93,11 @@ func snapRound(segs []iseg, lim Limits, w *budget) ([]frag, error) {
 		return nil, err
 	}
 	htree := NewRTree(hs)
+	if dbg != nil {
+		for _, h := range hs {
+			dbg.hot = append(dbg.hot, h.Value)
+		}
+	}
 
 	// Reroute each segment and split its fragments at centres on them.
 	var out []frag
@@ -111,6 +119,9 @@ func snapRound(segs []iseg, lim Limits, w *budget) ([]frag, error) {
 		dir := s.b.Sub(s.a)
 		along := func(x, y Point) int { return dotCmpG(x, y, dir) }
 		slices.SortFunc(path, along)
+		if dbg != nil {
+			dbg.paths = append(dbg.paths, slices.Clone(path))
+		}
 		if err := w.spend(len(path) * bitLen(len(path))); err != nil {
 			return nil, err
 		}
@@ -145,6 +156,11 @@ func snapRound(segs []iseg, lim Limits, w *budget) ([]frag, error) {
 		}
 	}
 	return mergeFrags(out, w)
+}
+
+type snapDebug struct {
+	hot   []Point
+	paths [][]Point
 }
 
 type fragSplit struct {

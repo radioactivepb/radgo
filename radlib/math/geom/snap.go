@@ -43,9 +43,11 @@ func chooseGrid(op string, m, user float64) (float64, error) {
 	return math.Ldexp(1, max(e-50, -1074)), nil
 }
 
-// toGrid rounds p to grid units of step g (ties to even).
+// toGrid rounds p to grid units of step g: to the grid point whose
+// half-open pixel holds p, the same rule as for crossings. p/g is exact
+// (g is a power of two) and at most 2^50, so adding ½ is exact too.
 func toGrid(p Point, g float64) Point {
-	return Point{math.RoundToEven(p.X / g), math.RoundToEven(p.Y / g)}
+	return Point{math.Floor(p.X/g + 0.5), math.Floor(p.Y/g + 0.5)}
 }
 
 // fromGrid scales a grid point back. It is exact: an integer of at most
@@ -134,7 +136,8 @@ func meetG(a, b, c, d Point) bool {
 // hitsPixel reports whether the closed segment ab meets the half-open
 // pixel [X−½, X+½) × [Y−½, Y+½) of grid point c. Pixels tile the plane,
 // so every point lies in exactly one; the exact test keeps snap rounding
-// consistent with the rounding of intersection points.
+// consistent with the rounding of intersection points. a and b must be
+// grid points (integers), so ab never runs along a pixel edge.
 func hitsPixel(a, b, c Point) bool {
 	x0, x1, y0, y1 := c.X-0.5, c.X+0.5, c.Y-0.5, c.Y+0.5
 	minX, maxX := min(a.X, b.X), max(a.X, b.X)
@@ -159,26 +162,12 @@ func hitsPixel(a, b, c Point) bool {
 		}
 	}
 	// The left edge without its top end, and the bottom edge without its
-	// right end.
-	if meetG(a, b, Point{x0, y0}, Point{x0, y1}) {
-		q := Point{x0, y1}
-		if !onSegG(a, b, q) {
-			return true
-		}
-		if a.X == x0 && b.X == x0 && minY < y1 {
-			return true
-		}
+	// right end. ab is not collinear with either edge, so when it holds
+	// the excluded end, that end is the only common point.
+	if meetG(a, b, Point{x0, y0}, Point{x0, y1}) && !onSegG(a, b, Point{x0, y1}) {
+		return true
 	}
-	if meetG(a, b, Point{x0, y0}, Point{x1, y0}) {
-		q := Point{x1, y0}
-		if !onSegG(a, b, q) {
-			return true
-		}
-		if a.Y == y0 && b.Y == y0 && minX < x1 {
-			return true
-		}
-	}
-	return false
+	return meetG(a, b, Point{x0, y0}, Point{x1, y0}) && !onSegG(a, b, Point{x1, y0})
 }
 
 // crossPixel returns the grid point whose pixel holds the crossing point
@@ -186,6 +175,15 @@ func hitsPixel(a, b, c Point) bool {
 // A float64 estimate with an error bound decides almost always; the rest
 // is computed exactly with math/big.
 func crossPixel(a, b, c, d Point) Point {
+	if p, ok := crossPixelFilter(a, b, c, d); ok {
+		return p
+	}
+	return crossPixelExact(a, b, c, d)
+}
+
+// crossPixelFilter is crossPixel's float64 estimate; false means too
+// close to a pixel boundary to call.
+func crossPixelFilter(a, b, c, d Point) (Point, bool) {
 	dx, dy := b.X-a.X, b.Y-a.Y
 	ex, ey := d.X-c.X, d.Y-c.Y
 	fx, fy := c.X-a.X, c.Y-a.Y
@@ -196,14 +194,14 @@ func crossPixel(a, b, c, d Point) Point {
 	errD := 3 * epsilon * (math.Abs(p1) + math.Abs(p2))
 	errN := 3 * epsilon * (math.Abs(q1) + math.Abs(q2))
 	if math.Abs(den) > 4*errD && math.Abs(num) > 4*errN {
-		rel := errN/math.Abs(num) + 2*errD/math.Abs(den) + 8*epsilon
+		rel := 2*errN/math.Abs(num) + 2*errD/math.Abs(den) + 8*epsilon
 		x, okx := roundEstimate(float64(num*dx)/den, rel)
 		y, oky := roundEstimate(float64(num*dy)/den, rel)
 		if okx && oky {
-			return Point{a.X + x, a.Y + y}
+			return Point{a.X + x, a.Y + y}, true
 		}
 	}
-	return crossPixelExact(a, b, c, d)
+	return Point{}, false
 }
 
 // roundEstimate returns floor(v + ½) for an estimate v with relative

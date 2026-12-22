@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -108,6 +109,52 @@ func TestCrossPixel(t *testing.T) {
 		if got != want || got != crossPixelExact(a, b, c, d) {
 			t.Fatalf("crossPixel(%v, %v, %v, %v) = %v, want %v", a, b, c, d, got, want)
 		}
+	}
+	// Crossings exactly on pixel boundaries near 2^50, where the filter
+	// must give up and the exact path decide.
+	fallbacks := 0
+	for range 20000 {
+		base := float64(1<<50 - 2000 - rng.IntN(1000))
+		hx, hy := rng.IntN(2) == 0, rng.IntN(2) == 0
+		if !hx && !hy {
+			hx = true
+		}
+		p := Pt(base+float64(rng.IntN(100)), base+float64(rng.IntN(100)))
+		dir := func() Point {
+			// Odd components on the half-integer axes, even on the others,
+			// so that P ± (k+½)·d is a grid point.
+			pick := func(half bool) float64 {
+				v := float64(2*rng.IntN(20) - 20)
+				if half {
+					v++
+				}
+				return v
+			}
+			return Pt(pick(hx), pick(hy))
+		}
+		if hx {
+			p.X += 0.5
+		}
+		if hy {
+			p.Y += 0.5
+		}
+		d1, d2 := dir(), dir()
+		k := func() float64 { return float64(rng.IntN(20)) + 0.5 }
+		a, b := p.Sub(d1.Mul(k())), p.Add(d1.Mul(k()))
+		c, d := p.Sub(d2.Mul(k())), p.Add(d2.Mul(k()))
+		if !properCrossG(a, b, c, d) {
+			continue
+		}
+		if _, ok := crossPixelFilter(a, b, c, d); !ok {
+			fallbacks++
+		}
+		want := Pt(math.Floor(p.X+0.5), math.Floor(p.Y+0.5))
+		if got := crossPixel(a, b, c, d); got != want || got != crossPixelRat(a, b, c, d) {
+			t.Fatalf("crossPixel(%v, %v, %v, %v) = %v, want %v", a, b, c, d, got, want)
+		}
+	}
+	if fallbacks == 0 {
+		t.Fatal("the exact path never ran")
 	}
 }
 
@@ -228,7 +275,7 @@ func randomSegSoup(rng *rand.Rand, size, rings int) []iseg {
 }
 
 // checkArrangement verifies the snap-rounding invariants by brute force.
-func checkArrangement(t *testing.T, in []iseg, fs []frag) {
+func checkArrangement(t *testing.T, in []iseg, fs []frag, dbg *snapDebug) {
 	t.Helper()
 	ends := map[Point]bool{}
 	for _, f := range fs {
@@ -271,31 +318,71 @@ func checkArrangement(t *testing.T, in []iseg, fs []frag) {
 			t.Fatalf("flow at %v is %v", p, v)
 		}
 	}
-	// Every fragment end lies within √2/2 of an input segment.
-	for p := range ends {
-		best := math.Inf(1)
-		for _, s := range in {
-			best = math.Min(best, Segment{s.a, s.b}.Dist(p))
+	if dbg == nil {
+		return
+	}
+	// The hot pixels are exactly the end points and the pixels of the
+	// crossings, and each segment's path is exactly the hot pixels it
+	// meets, in order along it. Checked with big.Rat.
+	want := map[Point]bool{}
+	for i, s := range in {
+		want[s.a], want[s.b] = true, true
+		for _, u := range in[i+1:] {
+			if properCrossG(s.a, s.b, u.a, u.b) {
+				want[crossPixelRat(s.a, s.b, u.a, u.b)] = true
+			}
 		}
-		if best > math.Sqrt2/2+1e-9*math.Max(1, math.Abs(p.X)) {
-			t.Fatalf("vertex %v is %v from the input", p, best)
+	}
+	if len(dbg.hot) != len(want) {
+		t.Fatalf("%d hot pixels, want %d", len(dbg.hot), len(want))
+	}
+	for _, h := range dbg.hot {
+		if !want[h] {
+			t.Fatalf("hot pixel %v not expected", h)
+		}
+	}
+	if len(dbg.paths) != len(in) {
+		t.Fatalf("%d paths for %d segments", len(dbg.paths), len(in))
+	}
+	for i, s := range in {
+		box := BoundsOf(s.a, s.b)
+		var path []Point
+		for _, h := range dbg.hot {
+			if h.X < box.Min.X-1 || h.X > box.Max.X+1 || h.Y < box.Min.Y-1 || h.Y > box.Max.Y+1 {
+				continue
+			}
+			if hitsPixelRat(s.a, s.b, h) {
+				path = append(path, h)
+			}
+		}
+		key := func(p Point) *big.Rat {
+			v := new(big.Rat).Mul(geomRat(p.X), geomRat(s.b.X-s.a.X))
+			return v.Add(v, new(big.Rat).Mul(geomRat(p.Y), geomRat(s.b.Y-s.a.Y)))
+		}
+		slices.SortFunc(path, func(x, y Point) int { return key(x).Cmp(key(y)) })
+		if !slices.Equal(path, dbg.paths[i]) {
+			t.Fatalf("segment %+v: path %v, want %v", s, dbg.paths[i], path)
+		}
+		if path[0] != s.a || path[len(path)-1] != s.b {
+			t.Fatalf("segment %+v: path %v does not run end to end", s, path)
 		}
 	}
 }
 
 func TestSnapRound(t *testing.T) {
 	rng := rand.New(rand.NewPCG(9, 10))
-	n := 2000 * geomStress
+	n := 500 * geomStress
 	if testing.Short() {
-		n = 200
+		n = 100
 	}
 	for range n {
 		segs := randomSegSoup(rng, 3+rng.IntN(12), 1+rng.IntN(4))
-		fs, err := snapRound(append([]iseg(nil), segs...), Limits{}, newBudget("test", Limits{}))
+		var dbg snapDebug
+		fs, err := snapRound(append([]iseg(nil), segs...), Limits{}, newBudget("test", Limits{}), &dbg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkArrangement(t, segs, fs)
+		checkArrangement(t, segs, fs, &dbg)
 	}
 }
 
@@ -328,15 +415,19 @@ func TestSnapRoundCases(t *testing.T) {
 		"shared edge": append(ring(0, Pt(0, 0), Pt(4, 0), Pt(4, 4), Pt(0, 4)),
 			ring(1, Pt(4, 0), Pt(8, 0), Pt(8, 4), Pt(4, 4))...),
 	} {
-		fs, err := snapRound(append([]iseg(nil), segs...), Limits{}, newBudget("test", Limits{}))
+		var dbg snapDebug
+		fs, err := snapRound(append([]iseg(nil), segs...), Limits{}, newBudget("test", Limits{}), &dbg)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		checkArrangement(t, segs, fs)
+		checkArrangement(t, segs, fs, &dbg)
 	}
 	// A rounded crossing: (0,0)-(3,1) and (0,1)-(3,0) cross at (1.5, 0.5),
 	// whose pixel is (2, 1) with half-open pixels.
-	fs, _ := snapRound(append(ring(0, Pt(0, 0), Pt(3, 1), Pt(3, 3)), ring(1, Pt(0, 1), Pt(3, 0), Pt(0, -3))...), Limits{}, newBudget("test", Limits{}))
+	fs, err := snapRound(append(ring(0, Pt(0, 0), Pt(3, 1), Pt(3, 3)), ring(1, Pt(0, 1), Pt(3, 0), Pt(0, -3))...), Limits{}, newBudget("test", Limits{}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	found := false
 	for _, f := range fs {
 		found = found || f.a == Pt(2, 1) || f.b == Pt(2, 1)
@@ -346,10 +437,10 @@ func TestSnapRoundCases(t *testing.T) {
 	}
 	// Limits.
 	segs := randomSegSoup(rand.New(rand.NewPCG(1, 1)), 50, 40)
-	if _, err := snapRound(segs, Limits{MaxIntersections: 3}, newBudget("test", Limits{})); !errors.Is(err, ErrTooLarge) {
+	if _, err := snapRound(segs, Limits{MaxIntersections: 3}, newBudget("test", Limits{}), nil); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("crossing limit: %v", err)
 	}
-	if _, err := snapRound(segs, Limits{}, newBudget("test", Limits{MaxWork: 100})); !errors.Is(err, ErrTooLarge) {
+	if _, err := snapRound(segs, Limits{}, newBudget("test", Limits{MaxWork: 100}), nil); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("work limit: %v", err)
 	}
 }

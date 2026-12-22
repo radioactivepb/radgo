@@ -92,6 +92,11 @@ func installStatus() {
 		fmt.Println("version:", inst.Version, "at", inst.Installed.Local().Format(time.RFC1123))
 		fmt.Println("partial:", yesNo(inst.Partial))
 		fmt.Println("running installed copy:", yesNo(inst.Running))
+		def, err := assoc.Default(qa2App().Types.Files[0].MIME)
+		if err != nil {
+			def = err.Error()
+		}
+		fmt.Println("opens .qa2 files:", def)
 	}
 }
 
@@ -134,6 +139,20 @@ func makeBundle(dir string) {
 <key>CFBundleExecutable</key><string>qa2sys</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>qa2 test file</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Owner</string>
+<key>LSItemContentTypes</key><array><string>win.radon.qa2sys.qa2</string></array>
+</dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>win.radon.qa2sys.qa2</string>
+<key>UTTypeDescription</key><string>qa2 test file</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict>
+<key>public.filename-extension</key><array><string>qa2</string></array>
+<key>public.mime-type</key><array><string>application/x-qa2</string></array>
+</dict></dict></array>
 </dict></plist>
 `
 		err = os.WriteFile(filepath.Join(bundle, "Contents", "Info.plist"), []byte(plist), 0o644)

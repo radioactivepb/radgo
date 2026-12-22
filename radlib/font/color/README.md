@@ -395,7 +395,7 @@ NumPalettes returns the number of CPAL palettes.
 func (f *Font) PNG(g sfnt.GlyphID, ppem int) []byte
 ```
 
-PNG returns the PNG image of bitmap glyph g from the strike PPEM selects (0 for the largest), from sbix or else CBDT, as hb\_ot\_color\_glyph\_reference\_png, or nil. The slice aliases the font data.
+PNG returns the PNG image of bitmap glyph g from the strike PPEM selects (0 for the largest), from sbix or else CBDT, as hb\_ot\_color\_glyph\_reference\_png, or nil. When an sbix strike has no image for g, the next larger strike that has one is used. The slice aliases the font data.
 
 <a name="Font.Paint"></a>
 ### func (\*Font) Paint
@@ -539,6 +539,14 @@ type PaintOptions struct {
     // NoClip leaves out the COLR version 1 clip box and the boundedness
     // check (HarfBuzz paints with them).
     NoClip bool
+    // Walked, if not nil, has the number of paint tables visited added to
+    // it, the ones the Painter gets no call for included. Paint visits at
+    // most 16384 in one walk, and walks a glyph without a clip box twice.
+    // A caller that paints many glyphs of an untrusted font can bound its
+    // total work with it.
+    //
+    // Experimental: new in 0.4.
+    Walked *int64
 }
 ```
 

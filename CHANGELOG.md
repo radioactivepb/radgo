@@ -123,6 +123,8 @@ Branch `v0.3` (the old v2.1 line).
 
 - `storage/kv`: a file with a long free list no longer grows exponentially while a read transaction stays open beside many commits (#83).
 
+- `storage/kv`: opening a database for writing now makes its newest version durable first. Before, a program that died in the middle of a commit (or whose sync failed), followed by a power cut during the first commit after the next `Open`, could leave the file corrupt (#84).
+
 - `sys/fswatch`: a directory deleted inside a recursive watch is no longer sometimes missed on macOS.
 
 ## 0.2.1 (2026-12-20)

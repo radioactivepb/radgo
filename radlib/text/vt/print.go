@@ -9,6 +9,9 @@ import (
 // grapheme clusters.
 
 func (s *Screen) print(r rune) {
+	if s.pend.armed {
+		s.redrawResize()
+	}
 	cs := s.cur.charset[s.cur.gl]
 	if s.cur.ss != 0 {
 		cs, s.cur.ss = s.cur.charset[s.cur.ss], 0
@@ -76,6 +79,9 @@ put:
 // character set, a pending wrap, a cluster in progress) goes through
 // print.
 func (s *Screen) printASCII(run []byte) {
+	if s.pend.armed {
+		s.redrawResize()
+	}
 	graphics := s.cur.charset[s.cur.gl] == charsetDECGraphics || s.cur.ss != 0
 	for len(run) > 0 {
 		if s.gb != segment.GraphemePlain || s.insert || graphics || s.cur.wrapNext ||

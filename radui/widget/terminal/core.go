@@ -303,12 +303,24 @@ func (c *core) resize(cols, rows int) {
 		c.syncBar()
 		return
 	}
+	c.scr.Resize(cols, rows, c.tracked()...)
+	c.sized()
+}
+
+// tracked returns the positions the screen keeps on their text when it
+// resizes: the top line and the selection.
+func (c *core) tracked() []*vt.Pos {
 	c.top.Col = 0
 	track := []*vt.Pos{&c.top}
 	if c.sel.on {
 		track = append(track, &c.sel.a, &c.sel.b, &c.sel.wa, &c.sel.wb)
 	}
-	c.scr.Resize(cols, rows, track...)
+	return track
+}
+
+// sized brings the view up to date with the size the screen has now.
+func (c *core) sized() {
+	cols, rows := c.scr.Size()
 	c.cols, c.rows = cols, rows
 	c.syncBar()
 	c.base.Invalidate()

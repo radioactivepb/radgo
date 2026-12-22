@@ -762,10 +762,15 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 func (s *Screen) eraseDisplay(mode int) {
 	switch mode {
 	case 0:
+		if s.cur.x == 0 {
+			s.redrawStarts()
+		}
 		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 {
 			s.promptStarts(false)
 		}
+		s.inErase = true
 		s.eraseLine(0)
+		s.inErase = false
 		for y := s.cur.y + 1; y < s.rows; y++ {
 			s.clearLine(y)
 		}
@@ -827,6 +832,9 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
+		if from == 0 && !s.eraseStartsPrompt && !s.inErase {
+			s.redrawStarts()
+		}
 	case 1:
 		to = s.cur.x + 1
 	}

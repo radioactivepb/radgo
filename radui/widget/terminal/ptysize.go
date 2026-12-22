@@ -3,72 +3,68 @@ package terminal
 import (
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
-// Resizing under a shell at its prompt.
+// Resizing under a program that draws again when told of a new size.
 //
 // A shell told of a new size (SIGWINCH) draws its prompt and the line
-// being edited again. It moves up as many rows as it counts between the
-// cursor and where it started drawing, at the width it last knew, and
-// writes from there for the width it reads at that moment. So the
-// resize goes wrong, with copies of the prompt left behind or output
-// above it overwritten, whenever the rows on the grid are not the rows
-// the shell counts. Two things make them differ, and the View rules out
-// both:
+// being edited again. It goes up as many rows as it counted between the
+// cursor and where it started drawing, erases, and writes for the size
+// it has just read. The rows it counts are rows of the grid as it was
+// when they were written. So the resize goes wrong, with copies of the
+// prompt left behind or output above it overwritten, whenever the grid
+// has changed under what the shell drew before the shell has gone back
+// over it: when the grid rewraps the prompt, and when sizes come faster
+// than the shell answers them, as they do while a window edge is
+// dragged.
 //
-//   - Rewrapping the prompt. Narrowing a wrapped command line gives it
-//     more rows than the shell remembers. The screen is told when the
-//     shell is the program at the terminal (vt.Screen.SetShellEditing),
-//     and then keeps the rows the shell will draw again as they are,
-//     cut or padded to the new width, while everything above them is
-//     rewrapped as usual.
+// The View therefore does not resize the grid itself while the shell is
+// the program at the terminal. It gives the pty the new size, and the
+// screen takes that size at the point in the shell's output where the
+// shell, having gone up and erased, starts to write for it
+// (vt.Screen.ResizeAtRedraw). What was drawn for the old size is all on
+// a grid of the old size, what is drawn for the new one on a grid of the
+// new one, however late the answer is and whatever is still on its way.
+// One size is given at a time: the next, always the newest the widget
+// has room for, when the answer to the last has started. A shell
+// answers within a millisecond or so, so the grid follows a drag as it
+// goes, and nothing waits for the drag to end.
 //
-//   - A size the shell has not caught up with. While a window edge is
-//     dragged the size changes many times a second. If each one went to
-//     the grid and the pty at once, the shell would draw for one width
-//     while the grid already had another, on rows neither counts. So
-//     while the shell is editing, one size is in flight at a time: the
-//     grid and the pty are given a size together, and the next one
-//     waits until the shell has answered with its redraw and all of it
-//     is on the screen. That takes a few milliseconds, so the grid
-//     follows a drag as it goes; the newest size is always the next one
-//     given, and sizes in between are skipped. Nothing waits for the
-//     drag to end.
+// A Windows pseudo console answers every size by painting its whole
+// screen again from the top row, and the grid takes the size at that
+// point in the same way.
 //
-// A program other than the shell (anything it runs in the foreground,
-// anything on the alternate screen) is told of every size at once, as
-// before. So is a shell that did not answer the last size it was told:
-// sizeWait bounds how long the grid waits for an answer, and a shell
-// that let it pass (busy in a builtin, say) is not waited for again
-// until it writes something.
+// A program other than the shell (anything the shell runs in the
+// foreground, anything on the alternate screen) is given every size at
+// once, with the grid, as before. So is a shell that did not answer the
+// last size: sizeWait bounds how long the grid waits, and after it has
+// passed once the shell is not waited for again until it writes.
 type ptySizer struct {
 	given    pty.Winsize // what the pty was last given
-	waiting  bool        // the shell has not answered given yet
-	mark     int64       // output queued when given was given
+	awaiting bool        // the grid takes given when the program draws again
+	since    time.Time   // when given was given
 	gen      uint64      // numbers the waits, for their timers
-	silent   bool        // the shell let the last wait time out
+	silent   bool        // the program let the last wait time out
 	seen     int64       // output queued when last looked at
-	wrote    time.Time   // when the shell last wrote during the wait
-	checking bool        // a sizeCheck is on its way
-	editing  bool        // the shell was editing when last looked at
+	zsh      bool        // the program is zsh
 }
 
-// sizeWait is how long the grid waits for a shell to answer a size
-// before the next size goes ahead anyway.
+// sizeWait is how long the grid waits for a program to draw again after
+// its pty was given a size, before it takes the size anyway.
 const sizeWait = 150 * time.Millisecond
 
-// sizeQuiet is how long a shell must have written nothing for its
-// redraw to count as finished.
-const sizeQuiet = 4 * time.Millisecond
+// conPTY is whether a pty is a Windows pseudo console.
+const conPTY = runtime.GOOS == "windows"
 
-// erasesBeforePrompt reports whether cmd is a shell that erases to the
-// end of the screen from where it draws its prompt (zsh): see
+// isZsh reports whether cmd is zsh, which erases to the end of the
+// screen from where it draws its prompt: see
 // vt.Screen.SetEraseStartsPrompt.
-func erasesBeforePrompt(cmd *exec.Cmd) bool {
+func isZsh(cmd *exec.Cmd) bool {
 	name := cmd.Path
 	if len(cmd.Args) > 0 && name == "" {
 		name = cmd.Args[0]
@@ -86,123 +82,98 @@ func (v *View) shellEditing() bool {
 		pg, err := pty.ForegroundPgrp(v.ptyF)
 		on = err == nil && pg > 0 && pg == v.cmd.Process.Pid
 	}
-	v.sz.editing = on
 	v.c.scr.SetShellEditing(on)
 	return on
 }
 
-// holdSize is the core's hold: it keeps the grid at the size the shell
-// was last told while the shell has not answered it.
-func (v *View) holdSize() bool {
-	z := &v.sz
-	if v.ptyF == nil || v.exitd {
-		return false
+// redraws reports whether the program will answer a new size by drawing
+// again at a point the screen can see: a shell at its prompt on the
+// primary screen, or a pseudo console.
+func (v *View) redraws() bool {
+	if conPTY {
+		return true
 	}
-	if !v.shellEditing() || v.c.scr.Modes().AltScreen {
-		z.waiting = false
-		return false
-	}
-	return z.waiting
+	return v.shellEditing() && !v.c.scr.Modes().AltScreen
 }
 
-// givePtySize gives the pty the grid's size, and starts waiting for the
-// shell's answer when it is the shell that will answer.
+// holdSize is the core's hold, asked when the widget has room for
+// another grid than it has. It returns true when the grid is to keep
+// its size for now: the pty has been given the new size, and the grid
+// takes it when the program draws again.
+func (v *View) holdSize() bool {
+	z := &v.sz
+	if v.ptyF == nil || v.exitd || v.Root() == nil {
+		return false
+	}
+	if z.awaiting {
+		if time.Since(z.since) < sizeWait {
+			return true // the newest size is given when this one is taken
+		}
+		z.silent = true // its timer was lost with the window it ran in
+	}
+	z.awaiting = false
+	v.c.scr.CancelResize()
+	if !v.redraws() || z.silent {
+		return false
+	}
+	cols, rows := v.c.want[0], v.c.want[1]
+	ws := v.winsizeOf(cols, rows)
+	if ws.Col == z.given.Col && ws.Row == z.given.Row {
+		return false // the program has this size and will not draw again
+	}
+	z.given = ws
+	pty.SetSize(v.ptyF, ws)
+	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
+	z.awaiting, z.since = true, time.Now()
+	z.seen, _ = v.q.taken()
+	z.gen++
+	gen, r := z.gen, v.Root()
+	time.AfterFunc(sizeWait, func() {
+		r.Post(func() {
+			if z.awaiting && z.gen == gen {
+				z.silent = true
+				v.sizeNext()
+			}
+		})
+	})
+	return true
+}
+
+// givePtySize gives the pty the grid's size, after the grid changed.
 func (v *View) givePtySize() {
 	z := &v.sz
 	if v.ptyF == nil || v.exitd {
 		return
 	}
-	ws := v.winsize()
-	if ws == z.given {
-		return
+	if ws := v.winsize(); ws != z.given {
+		z.given = ws
+		pty.SetSize(v.ptyF, ws)
 	}
-	z.given = ws
-	pty.SetSize(v.ptyF, ws)
-	z.waiting = false
-	if !z.editing || z.silent || v.c.scr.Modes().AltScreen {
-		return
-	}
-	r := v.Root()
-	if r == nil {
-		return
-	}
-	z.waiting = true
-	z.mark, _ = v.q.taken()
-	z.seen = z.mark
-	z.gen++
-	gen := z.gen
-	time.AfterFunc(sizeWait, func() {
-		r.Post(func() {
-			if z.waiting && z.gen == gen {
-				z.silent = true
-				v.sizeFree()
-			}
-		})
-	})
 }
 
-// sizeAnswered is called after output reached the screen: once the
-// shell has written since it was told, the wait ends when its redraw is
-// whole. Nothing marks the end of a redraw, and a long one comes in
-// several pieces, so it is taken to be whole when everything read is on
-// the screen, the pty holds no more, and nothing has come for sizeQuiet.
+// sizeAnswered is called after output reached the screen: when the
+// screen has taken the size it waited to take, the view follows, and
+// the next size is given.
 func (v *View) sizeAnswered() {
 	z := &v.sz
-	if !z.waiting && !z.silent {
+	if z.silent {
+		if total, _ := v.q.taken(); total != z.seen {
+			z.silent = false
+		}
+	}
+	if !z.awaiting || v.c.scr.ResizePending() {
 		return
 	}
-	total, _ := v.q.taken()
-	if total == z.seen {
-		return
+	z.awaiting = false
+	if v.c.scr.TakeResized() {
+		v.c.sized()
 	}
-	z.seen = total
-	if total == z.mark {
-		return
-	}
-	z.silent = false
-	if z.waiting {
-		z.wrote = time.Now()
-		v.sizeCheckLater(sizeQuiet)
-	}
+	v.sizeNext()
 }
 
-// sizeCheckLater runs sizeCheck after d, on the UI goroutine.
-func (v *View) sizeCheckLater(d time.Duration) {
-	z := &v.sz
-	r := v.Root()
-	if z.checking || r == nil {
-		return
-	}
-	z.checking = true
-	time.AfterFunc(d, func() {
-		r.Post(func() {
-			z.checking = false
-			v.sizeCheck()
-		})
-	})
-}
-
-// sizeCheck ends the wait if the shell's answer is whole, and looks
-// again later if it is still coming.
-func (v *View) sizeCheck() {
-	z := &v.sz
-	if !z.waiting || v.Root() == nil {
-		return
-	}
-	_, all := v.q.taken()
-	if quiet := time.Since(z.wrote); quiet < sizeQuiet {
-		v.sizeCheckLater(sizeQuiet - quiet)
-	} else if !all || ptyReadable(v.ptyF) {
-		v.sizeCheckLater(sizeQuiet)
-	} else {
-		v.sizeFree()
-	}
-}
-
-// sizeFree ends the wait and gives the grid the size the widget has
-// now.
-func (v *View) sizeFree() {
-	v.sz.waiting = false
+// sizeNext gives the grid the size the widget has room for now, or
+// starts the wait for it.
+func (v *View) sizeNext() {
 	if v.c.want != [2]int{v.c.cols, v.c.rows} && !v.holdSize() {
 		v.c.fit()
 	}

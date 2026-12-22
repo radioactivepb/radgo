@@ -37,6 +37,10 @@ Package map
                PSF License (section 14)
   radlib/unicode/emoji  gemoji 4.1.0 shortcodes (data/emoji.txt.gz)  MIT
                (section 15)
+  radlib/unicode/linebreak/dict  ICU 78.3 word lists and dictionary break
+               engine  Unicode License V3 (section 5); Lao word list
+               BSD-style (section 16); Myanmar word list BSD-3-Clause
+               (section 17)
 
 
 1. HarfBuzz (radlib/font/shape, radlib/font/sfnt, radlib/font/internal/varstore, radlib/font/color)
@@ -207,7 +211,10 @@ via internal/ucd/fetch.sh) and from CLDR; the lists of locales ICU ships
 and which of them hold list and number data (radlib/intl/displaynames,
 radlib/intl/internal/cldrdata/data/icu.txt) come from ICU 78.1's locale sources
 (internal/cldr/fetch.sh). The tables are derived data (property values
-re-encoded into Go tables). All are covered by the Unicode License V3,
+re-encoded into Go tables). radlib/unicode/linebreak/dict holds ICU
+78.3's Thai, Lao, Khmer and Burmese word lists (re-encoded) and a port of
+ICU's dictionary break engine (dictbe.cpp); sections 16 and 17 add the
+notices of the Lao and Myanmar lists. All are covered by the Unicode License V3,
 which requires this notice with all copies. The text below is
 quoted verbatim from HarfBuzz's COPYING.unicode
 (https://github.com/harfbuzz/harfbuzz/blob/main/COPYING.unicode).
@@ -579,6 +586,79 @@ is used. gemoji is licensed under the MIT License:
     WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
     OTHER DEALINGS IN THE SOFTWARE.
+
+16. Lao word list (radlib/unicode/linebreak/dict)
+------------------------------------------------
+radlib/unicode/linebreak/dict/data/lao.gz holds the words of ICU's
+laodict.txt (ICU 78.3), which ICU derived from the lao-dictionary project
+(https://github.com/rober42539/lao-dictionary, version of Nov 22, 2020).
+Its notice:
+
+    Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell.
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+        Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+        Redistributions in binary form must reproduce the above
+        copyright notice, this list of conditions and the following
+        disclaimer in the documentation and/or other materials provided
+        with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+17. Myanmar word list (radlib/unicode/linebreak/dict)
+-----------------------------------------------------
+radlib/unicode/linebreak/dict/data/mymr.gz holds the words of ICU's
+burmesedict.txt (ICU 78.3), which ICU derived from LeRoy Benjamin
+Sharon's burmese-word-list.txt (github.com/kanyawtech/myanmar-karen-word-lists).
+Its notice:
+
+    Copyright (c) 2013, LeRoy Benjamin Sharon
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+      Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+      Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+
+      Neither the name Myanmar Karen Word Lists, nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 
 Part 2: radui
 =============

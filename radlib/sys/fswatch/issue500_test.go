@@ -189,6 +189,9 @@ func TestDebounceMerge(t *testing.T) {
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("got %v, want %v", got, c.want)
 			}
+			if more := drain(t, w, 100*time.Millisecond); len(more) != 0 {
+				t.Errorf("more events: %v", more)
+			}
 		})
 	}
 }

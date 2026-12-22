@@ -261,6 +261,8 @@ type Screen struct {
 	ptyCols           int            // see PtySized; 0 until it is called
 	pend              pendingSize    // see ResizeAtRedraw
 	resized           bool           // see TakeResized
+	rep               repaint        // see repaint.go
+	above             lineAbove      // see repaint.go
 	inErase           bool           // eraseLine is called by eraseDisplay
 	repaints          bool           // see SetRepaintsOnResize
 	redrawSign        RedrawSign     // see SetRedrawSign
@@ -372,6 +374,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 }
 
 func (s *Screen) reset() {
+	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
 	s.autowrap = true
@@ -436,7 +439,16 @@ func (s *Screen) resetTabs() {
 func (s *Screen) Write(p []byte) (int, error) {
 	s.writes++
 	s.gfx.frameDebt = max(s.gfx.frameDebt-int64(len(p))*frameWorkPerByte, 0)
+	if s.rep.live {
+		s.swapGrid()
+	}
 	s.parser.write(p)
+	if s.rep.in {
+		s.repaintWrite()
+	}
+	if s.above.set && !s.rep.live {
+		s.drawnWhole()
+	}
 	return len(p), nil
 }
 
@@ -509,12 +521,14 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if rows < 1 {
 		rows = 1
 	}
+	s.repaintDrop()
+	s.above = lineAbove{}
 	if cols == s.cols && rows == s.rows {
 		return
 	}
 	reflowed := cols != s.cols
 	if reflowed {
-		s.reflow(cols, rows, track)
+		s.reflow(cols, rows, track, nil, nil)
 	} else {
 		s.resizeBuffer(s.primary, cols, rows)
 	}

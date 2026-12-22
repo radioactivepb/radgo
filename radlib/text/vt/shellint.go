@@ -212,7 +212,7 @@ func (s *Screen) SetEraseStartsPrompt(on bool) { s.eraseStartsPrompt = on }
 // redraws. track is as for Resize.
 func (s *Screen) PtySized(cols int, track ...*Pos) {
 	if p := &s.prompt; p.set && p.cols == s.cols && p.forCols != p.cols && s.buf == s.primary {
-		s.reflow(s.cols, s.rows, track)
+		s.reflow(s.cols, s.rows, track, nil, nil)
 		s.markAllDirty()
 		p.forCols = p.cols
 	}

@@ -37,6 +37,11 @@ type stitchInfo struct {
 // out-of-range float to int.
 func latticeIndex(t float64) (int, float64) {
 	ti := math.Trunc(t)
+	if ti > -(1<<31) && ti < 1<<31 {
+		// The common case, without the slow Mod: the low bits of a
+		// two's complement integer are those of its remainder by 65536.
+		return int(int32(ti)) & turbBM, t - ti
+	}
 	return int(int64(math.Mod(ti, 65536))) & turbBM, t - ti
 }
 

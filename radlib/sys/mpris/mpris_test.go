@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -588,4 +589,193 @@ func FuzzTrackPath(f *testing.F) {
 			t.Fatalf("invalid path element %q", el)
 		}
 	})
+}
+
+// TestResendAfterFailedSend checks that a value whose PropertiesChanged
+// could not be sent is sent when it is set again.
+func TestResendAfterFailedSend(t *testing.T) {
+	startBus(t)
+	ctx := context.Background()
+	p, err := New(ctx, "resend", &Options{OnNext: func() {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	c := controller(t)
+	got := make(chan map[string]any, 16)
+	cancel, err := c.Subscribe(ctx, dbus.Match{Sender: p.BusName(), Path: ObjectPath, Member: "PropertiesChanged"}, func(m *dbus.Message) {
+		if vs, err := m.Values(); err == nil {
+			got <- vs[1].(map[string]any)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	closed, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	for _, tc := range []struct {
+		prop string
+		want any
+		set  func() error
+	}{
+		{"PlaybackStatus", "Playing", func() error { return p.SetStatus(Playing) }},
+		{"Volume", 0.5, func() error { return p.SetVolume(0.5) }},
+		{"Shuffle", true, func() error { return p.SetShuffle(true) }},
+		{"LoopStatus", "Track", func() error { return p.SetLoop(LoopTrack) }},
+		{"CanGoNext", false, func() error { return p.SetCanGoNext(false) }},
+	} {
+		bus := p.bus
+		p.bus = closed
+		err := tc.set()
+		p.bus = bus
+		if err == nil {
+			t.Fatalf("%s: no error on a closed bus", tc.prop)
+		}
+		for range 2 { // the second is unchanged and sends nothing
+			if err := tc.set(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		select {
+		case m := <-got:
+			if len(m) != 1 || m[tc.prop] != tc.want {
+				t.Errorf("signal %v, want %s %v", m, tc.prop, tc.want)
+			}
+		case <-time.After(testutil.Scale(5 * time.Second)):
+			t.Errorf("%s: no signal for the retry", tc.prop)
+		}
+	}
+	if err := p.SetStatus(Paused); err != nil {
+		t.Fatal(err)
+	}
+	if m := <-got; m["PlaybackStatus"] != "Paused" {
+		t.Errorf("an unchanged value was sent again: %v", m)
+	}
+}
+
+// TestRefusedChange checks that OnSetVolume, OnSetShuffle and OnSetLoop
+// can refuse the desktop's change.
+func TestRefusedChange(t *testing.T) {
+	startBus(t)
+	ctx := context.Background()
+	var refuse atomic.Bool
+	answer := func() error {
+		if refuse.Load() {
+			return errors.New("not now")
+		}
+		return nil
+	}
+	old := func() { t.Error("the callback without an error was called") }
+	p, err := New(ctx, "refuse", &Options{
+		OnSetVolume:  func(float64) error { return answer() },
+		OnSetShuffle: func(bool) error { return answer() },
+		OnSetLoop:    func(Loop) error { return answer() },
+		OnVolume:     func(float64) { old() }, OnShuffle: func(bool) { old() }, OnLoop: func(Loop) { old() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	c := controller(t)
+	if v, _ := c.GetProperty(ctx, p.BusName(), ObjectPath, playerIface, "CanControl"); v != true {
+		t.Errorf("CanControl %v", v)
+	}
+	for _, tc := range []struct {
+		prop     string
+		from, to any
+		sig      string
+	}{{"Volume", 1.0, 0.25, "d"}, {"Shuffle", false, true, "b"}, {"LoopStatus", "None", "Track", "s"}} {
+		for _, no := range []bool{true, false} {
+			refuse.Store(no)
+			err := c.SetProperty(ctx, p.BusName(), ObjectPath, playerIface, tc.prop, dbus.Variant{Sig: tc.sig, Value: tc.to})
+			want := tc.to
+			if no {
+				want = tc.from
+				var ce *dbus.CallError
+				if !errors.As(err, &ce) || ce.Name != dbus.ErrNameFailed || ce.Message != "not now" {
+					t.Errorf("%s refused: %v", tc.prop, err)
+				}
+			} else if err != nil {
+				t.Errorf("%s: %v", tc.prop, err)
+			}
+			if v, _ := c.GetProperty(ctx, p.BusName(), ObjectPath, playerIface, tc.prop); v != want {
+				t.Errorf("%s is %v, want %v (refused: %v)", tc.prop, v, want, no)
+			}
+		}
+	}
+}
+
+// TestPositionMoves checks the position between two reports.
+func TestPositionMoves(t *testing.T) {
+	startBus(t)
+	p, err := New(context.Background(), "pos", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	now := time.Unix(1000, 0)
+	p.now = func() time.Time { return now }
+	want := func(what string, d time.Duration) {
+		t.Helper()
+		p.mu.Lock()
+		got := p.positionLocked()
+		p.mu.Unlock()
+		if got != d {
+			t.Errorf("%s: position %v, want %v", what, got, d)
+		}
+	}
+	p.SetPosition(5 * time.Second)
+	now = now.Add(time.Second)
+	want("stopped", 5*time.Second)
+	p.SetStatus(Playing)
+	want("just started", 5*time.Second)
+	now = now.Add(2 * time.Second)
+	want("playing", 7*time.Second)
+	p.SetStatus(Playing)
+	now = now.Add(time.Second)
+	want("playing, set again", 8*time.Second)
+	p.SetStatus(Paused)
+	now = now.Add(time.Hour)
+	want("paused", 8*time.Second)
+	p.SetStatus(Playing)
+	p.Seeked(20 * time.Second)
+	now = now.Add(time.Second)
+	want("after a jump", 21*time.Second)
+	p.SetMetadata(Metadata{TrackID: "1", Length: 30 * time.Second})
+	now = now.Add(time.Minute)
+	want("past the end", 30*time.Second)
+	p.SetPosition(31 * time.Second)
+	now = now.Add(time.Second)
+	want("reported past the end", 31*time.Second)
+	p.SetMetadata(Metadata{TrackID: "2"})
+	p.SetPosition(math.MaxInt64)
+	now = now.Add(time.Second)
+	want("overflow", math.MaxInt64)
+}
+
+// TestInvalidText checks that metadata that is not valid UTF-8 does not
+// cost the player its bus connection.
+func TestInvalidText(t *testing.T) {
+	startBus(t)
+	ctx := context.Background()
+	p, err := New(ctx, "text", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.SetMetadata(Metadata{TrackID: "\xff", Title: "Caf\xe9", Artists: []string{"\xc3"}}); err != nil {
+		t.Fatal(err)
+	}
+	c := controller(t)
+	v, err := c.GetProperty(ctx, p.BusName(), ObjectPath, playerIface, "Metadata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := v.(map[string]any); m["xesam:title"] != "Caf\uFFFD" || !reflect.DeepEqual(m["xesam:artist"], []string{"\uFFFD"}) {
+		t.Errorf("metadata %q", m)
+	}
 }

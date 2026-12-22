@@ -262,6 +262,7 @@ type Screen struct {
 	pend              pendingSize    // see ResizeAtRedraw
 	resized           bool           // see TakeResized
 	inErase           bool           // eraseLine is called by eraseDisplay
+	repaints          bool           // see SetRepaintsOnResize
 	eraseStartsPrompt bool           // see SetEraseStartsPrompt
 	ul                ulTable        // true underline colours (style.go)
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)

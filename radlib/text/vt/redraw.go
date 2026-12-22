@@ -53,7 +53,7 @@ func (s *Screen) ResizePending() bool { return s.pend.set }
 // on.
 func (s *Screen) redrawStarts() {
 	p := &s.pend
-	if !p.set || p.armed || s.buf != s.primary {
+	if !p.set || p.armed || s.repaints || s.buf != s.primary {
 		return
 	}
 	p.armed = true
@@ -84,12 +84,22 @@ func (s *Screen) redrawResize() {
 	// whole of it again from there. Those rows are dropped, or a prompt
 	// taller than the window would leave a copy of its top in the
 	// history each time it is drawn.
-	if p.from >= 0 && s.cur.y == s.upperBound() && s.cur.y == 0 && p.from < s.hist.total {
+	if !s.repaints && p.from >= 0 && s.cur.y == s.upperBound() && s.cur.y == 0 && p.from < s.hist.total {
 		s.dropHistoryFrom(p.from, p.track)
 	}
 	s.Resize(p.cols, p.rows, p.track...)
 	s.resized = true
 }
+
+// SetRepaintsOnResize says that what feeds the screen keeps a screen of
+// its own and answers every new size by painting all of it again from
+// the top-left corner, as a Windows pseudo console does. Two things
+// follow. A size given to ResizeAtRedraw is taken when the cursor is
+// next sent to the top-left corner, where that repaint starts. And a
+// taller screen is not filled from the history: the console has no
+// history, so it keeps its top row where it was and leaves the new rows
+// blank, and lines brought back would be painted over.
+func (s *Screen) SetRepaintsOnResize(on bool) { s.repaints = on }
 
 // TakeResized reports whether the screen has taken a size given to
 // ResizeAtRedraw since the last call.

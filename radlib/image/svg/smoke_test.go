@@ -44,7 +44,11 @@ func TestSmoke(t *testing.T) {
 		if len(textGroups(doc)) == 0 && strings.Contains(string(b), "<text") {
 			t.Errorf("%s: no text drawn", f)
 		}
-		img := doc.Rasterize(int(doc.Width), int(doc.Height))
+		scale := 1
+		if out != "" {
+			scale = 3 // sharp beside the browser's drawing on a HiDPI screen
+		}
+		img := doc.Rasterize(int(doc.Width)*scale, int(doc.Height)*scale)
 		if out == "" {
 			continue
 		}

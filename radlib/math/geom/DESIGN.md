@@ -232,7 +232,10 @@ c(t) − d(u) = 0. Differences from the note:
   within tol of the other curve are paired along c, and a pair counts
   when 33 points between lie within tol/2 of the other curve, their
   parameters on it run one way, and the piece has length (a closed
-  curve's ends are one point). Adjacent pieces join.
+  curve's ends are one point). Adjacent pieces join. A piece also counts
+  when points at equal fractions of both parameter ranges lie within
+  tol/2: two cubics that trace one curve always run at an even rate, and
+  near a cusp the nearest point can be on the wrong side of it.
 - Overlap of straight curves (both within a band of width tol along
   the control points' principal axis, from the exact range of each
   curve's normal offset): each curve splits where it turns back (the
@@ -245,21 +248,30 @@ c(t) − d(u) = 0. Differences from the note:
 - Touches: a touch within tol/2 is always reported (the chords' meeting
   point is refined by alternating nearest points, then Newton), one
   within tol may be.
-- Two passes: a coarse one (tol at least 1e-6 of the size), where a
-  near-coincident stretch is short and cheap, then the fine one. Where the curves
-  nearly coincide over a stretch (contact of high order, found by the
-  fuzzer), the fine pass can spend its work bound there; the coarse
-  pass's hits that meet tol are then kept, so a separate crossing is
-  not lost.
+- The four end points are tested against the other curve first, so
+  curves joined at an end always meet there.
+- Curves that nearly coincide over a stretch use up the search's step
+  bound there (contact of high order, found by the fuzzer; a control
+  point moved by 1e-6, found in review). The search then runs again on
+  every pair of 1/16 of each curve with a bound per pair, so that other
+  crossings are found, and a walk of 256 steps along each curve finds
+  the crossings inside the stretch by the change of side. On 5815
+  crossings of nearly equal random curves, compared with a walk of 3000
+  steps confirmed by Newton, this missed one, next to a cusp.
 - Hits merge when each curve stays within 2·tol of the other between
   them (tested on both curves, so a double point of one curve that lies
   on the other keeps both its parameters), as they are found and again
-  at the end; more than 9 merge closest in parameters first.
+  at the end, and when the stretch between them has the same length on
+  both curves (otherwise a crossing at the point where two nearly equal
+  curves cross themselves would join its neighbour); more than 9 merge
+  closest in parameters first.
 - The tol floor is 1e-12 of the size and also 2^-48 of the largest
   coordinate: below that, rounding of the coordinates decides.
-- Work: at most 2^14 piece pairs and 256 raw hits per pass; the
-  nearest-point refinement inside the loop is a bounded golden-section
-  search, not `Nearest`, whose 2^16-step bound was too slow there.
+- Work: at most 2^12 piece pairs and 64 raw hits for the whole curves,
+  then 2^9 and 16 for each pair of 1/16, about 0.15 s in the worst case
+  seen. The nearest-point refinement inside the loop is a bounded
+  golden-section search, not `Nearest`, whose 2^16-step bound was too
+  slow there.
 
 ## Not built yet (later stages)
 

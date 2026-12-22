@@ -34,6 +34,8 @@ func TestCommentsLimits(t *testing.T) {
 		{"text at the limit", `<commentList><comment ref="A1"><text><t>` + long[1:] + `</t></text></comment></commentList>`, 1, false},
 		{"long text", `<commentList>` + c + `<comment ref="A1"><text><t>` + long + `</t></text></comment></commentList>`, 1, true},
 		{"unused authors", `<authors>` + strings.Repeat(`<author/>`, maxImages+1) + `</authors><commentList>` + c + `</commentList>`, 1, false},
+		{"unused long author", `<authors><author/><author>` + long + `</author></authors><commentList>` + c + `</commentList>`, 1, false},
+		{"a long author", `<authors><author/><author>` + long + `</author></authors><commentList>` + c + `<comment ref="B1" authorId="1"/></commentList>`, 1, true},
 		{"an author too far", `<authors>` + strings.Repeat(`<author/>`, maxImages+1) + `</authors><commentList>` + c + fmt.Sprintf(`<comment ref="B1" authorId="%d"/>`, maxImages) + `</commentList>`, 1, true},
 	} {
 		cs, err := commentsBook(t, tt.xml).Comments()
@@ -115,6 +117,15 @@ func TestRepeatedPartRels(t *testing.T) {
 	if c := rows.Row().Cells; len(c) != 1 || c[0].Value != "first" || c[0].Format != "0.0" {
 		t.Errorf("cells %+v", c)
 	}
+	// The differential formats are read even when the rest of the styles
+	// part cannot be: they are read on their own.
+	const dxfs = `<dxfs><dxf><font><b/></font></dxf></dxfs>`
+	wb := openBytes(t, excelFiles(t, `<conditionalFormatting sqref="A1"><cfRule type="expression" dxfId="0" priority="1"><formula>1</formula></cfRule></conditionalFormatting>`,
+		`<cellXfs><xf numFmtId="x"/></cellXfs>`+dxfs, "", nil))
+	if cfs, err := wb.Sheets[0].ConditionalFormats(); err != nil || len(cfs) != 1 || cfs[0].Rules[0].Style == nil || !cfs[0].Rules[0].Style.Bold {
+		t.Errorf("formats %+v, %v, want a bold style", cfs, err)
+	}
+
 	// Without shared strings the cells would lose their text.
 	for name, r := range map[string]string{
 		"broken":   rel("sharedStrings", "bad.xml"),

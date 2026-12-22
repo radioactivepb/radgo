@@ -39,6 +39,8 @@ func Flatpak() bool { return real.flatpak() }
 
 // Snap reports whether this program belongs to a Snap: its executable
 // lies inside $SNAP, the folder the snap is mounted on.
+// A program a snap runs from another folder, such as a helper copied to
+// $SNAP_USER_DATA, is not recognised.
 func Snap() bool { return real.snap() }
 
 // Any reports whether this process runs inside a Flatpak or belongs to a

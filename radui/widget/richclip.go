@@ -217,6 +217,9 @@ func safeMarkdown(md string, opt *markdown.Options, own bool) string {
 	}
 	walk(doc)
 	pruneAll(doc)
+	if own {
+		opt = ownOptions(opt)
+	}
 	var b bytes.Buffer
 	if err := markdown.RenderMarkdown(&b, doc, opt); err != nil {
 		return ""

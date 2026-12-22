@@ -627,6 +627,14 @@ func TestRenderMarkdownBounded(t *testing.T) {
 			t.Errorf("limit %d: %q, %v", limit, out.String(), err)
 		}
 	}
+	// Emphasis first tried as raw HTML counts as it is written in the end.
+	doc = Parse([]byte("*a**b***"), nil)
+	for limit, ok := range map[int]bool{9: true, 8: false} {
+		var out strings.Builder
+		if err := RenderMarkdown(&out, doc, &Options{MaxMarkdownBytes: limit}); ok != (err == nil) || ok && out.Len() != 9 {
+			t.Errorf("limit %d: %q, %v", limit, out.String(), err)
+		}
+	}
 	// 16 KB of source makes 33 MB, over the default.
 	big := Parse([]byte(strings.Repeat("> ", 1<<12)+"a\n"+strings.Repeat("b\n", 1<<12)), nil)
 	if err := RenderMarkdown(io.Discard, big, nil); !errors.Is(err, ErrTooLarge) {

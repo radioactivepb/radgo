@@ -156,11 +156,15 @@ func (p *Player) SetStatus(s Status) error {
 
 // SetMetadata reports the current track, replacing all of the previous
 // track's metadata. The player keeps m's slices and map; don't modify
-// them afterwards.
+// them afterwards. The position stays the one last reported: when the
+// track changes, call SetPosition first with where the new one starts.
 func (p *Player) SetMetadata(m Metadata) error {
 	return p.update(func() map[string]any {
 		p.meta = m
-		p.trackPath = trackPath(p.prefix, m.TrackID)
+		if t := trackPath(p.prefix, m.TrackID); t != p.trackPath {
+			p.trackPath = t
+			p.posAt = p.now() // the time spent in the old track does not count
+		}
 		return map[string]any{"Metadata": p.metadataLocked()}
 	})
 }

@@ -290,8 +290,10 @@ func hasBreak(h *Node) bool {
 }
 
 // escapeClosingHashes escapes a run of "#" ending heading content that
-// would read as the heading's closing sequence.
+// would read as the heading's closing sequence, and drops white space at
+// the end, which can follow that sequence.
 func escapeClosingHashes(s string) string {
+	s = trimEnd(s)
 	if !strings.HasSuffix(s, "#") {
 		return s
 	}

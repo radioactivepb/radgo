@@ -57,20 +57,21 @@ func (op GaussianBlur) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	})
 }
 
-// blurCost charges a blur's work and, for EdgeDuplicate and EdgeWrap,
-// counts the scratch copy of the subregion grown by the blur's reach
-// as live; the returned function releases it.
+// blurCost charges a blur's work and counts its scratch copy as live:
+// the region grown by the blur's reach, or for EdgeDuplicate and
+// EdgeWrap the input's subregion grown by it. The returned function
+// releases it.
 func (c *evalCtx) blurCost(sx, sy float64, edge EdgeMode, sub image.Rectangle) (func(), error) {
-	area, extra := float64(c.pixels()), 0.0
-	if edge != EdgeNone && !sub.Empty() {
-		px, _ := blur.New(sx)
-		py, _ := blur.New(sy)
-		area = float64(sub.Dx()+2*px.Pad) * float64(sub.Dy()+2*py.Pad)
-		if area*4 > math.MaxInt32 {
-			return nil, fmt.Errorf("%w: blur edge", ErrTooLarge)
-		}
-		extra = area
+	px, _ := blur.New(sx)
+	py, _ := blur.New(sy)
+	if edge == EdgeNone || sub.Empty() {
+		sub = image.Rect(0, 0, c.w, c.h)
 	}
+	area := float64(sub.Dx()+2*px.Pad) * float64(sub.Dy()+2*py.Pad)
+	if area*4 > math.MaxInt32 {
+		return nil, fmt.Errorf("%w: blur", ErrTooLarge)
+	}
+	extra := area
 	// Three box passes per direction over four channels, plus copies.
 	if err := c.chargeN(area, 30); err != nil {
 		return nil, err
@@ -89,8 +90,22 @@ func blurBuffer(pix []byte, w, h int, sx, sy float64, edge EdgeMode, sub image.R
 	if p, ok := blur.New(sy); ok {
 		py, padY = &p, p.Pad
 	}
-	if edge == EdgeNone || sub.Empty() {
-		blur.PlaneXY(px, py, pix, w, h, w*4)
+	if sub.Empty() {
+		return
+	}
+	if edge == EdgeNone {
+		// The three box passes must spread into transparent margins
+		// around the region, or what crosses an edge in one pass would
+		// be lost to the next.
+		ew, eh := w+2*padX, h+2*padY
+		ext := make([]byte, ew*eh*4)
+		for y := 0; y < h; y++ {
+			copy(ext[((y+padY)*ew+padX)*4:], pix[y*w*4:(y+1)*w*4])
+		}
+		blur.PlaneXY(px, py, ext, ew, eh, ew*4)
+		for y := 0; y < h; y++ {
+			copy(pix[y*w*4:(y+1)*w*4], ext[((y+padY)*ew+padX)*4:])
+		}
 		return
 	}
 	// Extend the subregion by the blur's reach with edge pixels, blur
@@ -422,14 +437,16 @@ func (op DropShadow) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	sx, sy := op.StdDevX*c.sx, op.StdDevY*c.sy
 	dx, dy := op.DX*c.xf.A, op.DY*c.xf.D
 	col := premulColor(colorIn(op.Color, n.node.LinearRGB))
-	if _, err := c.blurCost(sx, sy, EdgeNone, n.in[0].sub); err != nil {
-		return nil, err
-	}
-	done, err := c.scratch(c.pixels()) // the shadow buffer
+	done, err := c.blurCost(sx, sy, EdgeNone, n.in[0].sub)
 	if err != nil {
 		return nil, err
 	}
 	defer done()
+	done2, err := c.scratch(c.pixels()) // the shadow buffer
+	if err != nil {
+		return nil, err
+	}
+	defer done2()
 	return c.unary(n, 4, func(in, out *buffer) {
 		// The shadow: the input's alpha, blurred, offset and coloured.
 		sh := make([]byte, len(in.pix))

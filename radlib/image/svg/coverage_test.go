@@ -175,9 +175,8 @@ func TestStrokeAndPathLength(t *testing.T) {
 func TestFiltersMasksOpacity(t *testing.T) {
 	off := `<filter id="f" x="0" y="0" width="3" height="1"><feOffset dx="10" dy="0"/></filter>` +
 		`<rect width="5" height="20" fill="green" filter="url(#f)"/>`
-	// Filters are not implemented yet (see the package doc): a filtered
-	// element is drawn as if the filter were absent.
-	cvWant(t, "filtered element drawn unfiltered", cvPixel(t, nil, off, 2, 10), cvGreen)
+	cvWant(t, "filter moves the element away", cvPixel(t, nil, off, 2, 10), cvClear)
+	cvWant(t, "filter moves the element here", cvPixel(t, nil, off, 12, 10), cvGreen)
 	mask := `<mask id="m"><rect width="10" height="20" fill="white"/></mask>` +
 		`<rect width="20" height="20" fill="green" mask="url(#m)"/>`
 	cvWant(t, "mask keeps", cvPixel(t, nil, mask, 5, 10), cvGreen)

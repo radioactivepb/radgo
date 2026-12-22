@@ -150,8 +150,8 @@ func TestConvolveMatrix(t *testing.T) {
 	box.Kernel = box.Kernel[:8]
 	g.Nodes[0].Op = box
 	out, _ = run(t, g, src, nil)
-	if px(out, 2, 2).A != 0 {
-		t.Fatal("bad kernel drew")
+	if px(out, 2, 2) != gfx.RGB(255, 255, 255) || px(out, 1, 1).A != 0 {
+		t.Fatal("bad kernel did not pass the input through")
 	}
 	g.Nodes[0].Op = ConvolveMatrix{OrderX: 1, OrderY: 1, Kernel: []float64{1}, Bias: 0.5, PreserveAlpha: true}
 	out, _ = run(t, g, src, nil)

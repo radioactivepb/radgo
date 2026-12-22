@@ -21,17 +21,19 @@ The render tree is plain data, so a caller can inspect or change it (recolour pa
 
 ### Status
 
-Experimental: the renderer passes 1,025 of the 1,815 resvg tests, and most of the other non\-filter, non\-text cases match Chrome instead. Structure, shapes, paths, gradients, patterns, clipping, masks, markers and images are in; filters and text are not (see Conformance), and the API may still change.
+Experimental: the renderer passes 1,347 of the 1,845 resvg tests, and most of the other non\-text cases match Chrome instead. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images and filters are in; text is not (see Conformance), and the API may still change.
 
 ### Conformance
 
-Behaviour follows SVG 2 and CSS where browsers agree, and is checked against the resvg test suite (testdata/resvg\-pass.txt lists the tests that match its reference images), with Chrome deciding where the two disagree. Unsupported for now: filters (filtered elements draw unfiltered) and text. SMIL animation is not planned.
+Behaviour follows SVG 2 and CSS where browsers agree, and is checked against the resvg test suite (testdata/resvg\-pass.txt lists the tests that match its reference images), with Chrome deciding where the two disagree. Unsupported for now: text. SMIL animation is not planned.
+
+Filters: every Filter Effects 1 primitive, run by image/gfx/filtergraph, with filter and primitive units, regions and subregions, named results, color\-interpolation\-filters, href inheritance between \<filter\> elements, and the CSS filter functions (blur(), drop\-shadow(), brightness() and the rest), alone or chained with url() references. Filters run at device resolution in an axis\-aligned space; under a rotation or skew the group is filtered in its own space scaled to the device and then drawn rotated, as Chrome does (resvg filters in device space, so its complex\-transform cases differ). Like resvg, a reference to a missing element draws the element unfiltered, while a filter that cannot be used (no primitives, an empty region, a negative subregion size, objectBoundingBox units on content with an empty bounding box) leaves the element out. BackgroundImage, BackgroundAlpha, FillPaint and StrokePaint read as SourceGraphic, as in resvg; kernelUnitLength and filterRes are ignored, as in Chrome. An feImage that draws an element whose own filter leads back to it drops that filter, as resvg does.
 
 \<image\> decodes PNG, JPEG, GIF and WebP through image.Decode (and any other format the program registers) and SVG, from data: URLs or through [Options](<#Options>).Load. Like a browser's SVG\-in\-\<img\>, an SVG used as an image gets no outside style sheets and loads only data: URLs.
 
 ### Limits
 
-[Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, as are the Stops of a gradient used by several shapes or gradients (through href). A paint server's href chain is followed for at most 64 elements. A rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers or clip masks (at least 2^24 pixels) further groups that need one are left out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken; the \<image\> content of a document, nested SVG images included, may take at most 2^26 decoded raster pixels and 64 MB of image data (after gzip) in total, and images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
+[Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, as are the Stops of a gradient used by several shapes or gradients (through href). A paint server's href chain is followed for at most 64 elements. A rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers or clip masks (at least 2^24 pixels) further groups that need one are left out. A \<filter\> may have 256 primitives. A filtered group is worked on within 256 pixels around the canvas and on at most 2^24 pixels, past which it is filtered at a lower resolution and scaled up; filtergraph's limits apply to each filter, with one work budget of 2^31 operations (a few seconds) for all the filters of a rendering, and feImage content nests at most 4 deep. A filter past a limit leaves its element out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken; the \<image\> content of a document, nested SVG images included, may take at most 2^26 decoded raster pixels and 64 MB of image data (after gzip) in total, and images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
 
 <details><summary>Example</summary>
 <p>
@@ -178,7 +180,6 @@ func main() {
 - [type PaintPart](<#PaintPart>)
 - [type Path](<#Path>)
 - [type Pattern](<#Pattern>)
-- [type Primitive](<#Primitive>)
 - [type RadialGradient](<#RadialGradient>)
 - [type Stop](<#Stop>)
 - [type Stroke](<#Stroke>)
@@ -498,16 +499,21 @@ type Fill struct {
 <a name="Filter"></a>
 ## type Filter
 
-A Filter is an SVG filter: primitives applied in order to the group's rendering within Rect.
+A Filter is an SVG filter or a CSS filter function, applied to the group's rendering.
 
 ```go
 type Filter struct {
+    // ID is the <filter> element's id; "" for a filter function.
     ID  string
     // Rect is the filter region in the filtered group's coordinates.
     Rect gfx.Rect
-    // LinearRGB selects color-interpolation-filters: linearRGB for
-    // primitives that do not set their own.
-    Primitives []*Primitive
+    // Graph holds the primitives, in the group's coordinates. Its
+    // feImage ops that draw an element do so with RenderNode when the
+    // graph is applied directly; Document.Render instead draws them
+    // within its own budgets and nesting limit, which untrusted input
+    // needs.
+    Graph *filtergraph.Graph
+    // contains filtered or unexported fields
 }
 ```
 
@@ -740,40 +746,6 @@ type Pattern struct {
     Rect      gfx.Rect
     Transform gfx.Affine
     Root      *Group
-}
-```
-
-<a name="Primitive"></a>
-## type Primitive
-
-A Primitive is one filter primitive.
-
-```go
-type Primitive struct {
-    // Kind is the element name without the "fe" prefix ("GaussianBlur",
-    // "Offset", "Blend"...).
-    Kind string
-    // Rect is the primitive subregion, in the filtered group's
-    // coordinates.
-    Rect gfx.Rect
-    // In, In2 and Result name inputs and output ("SourceGraphic",
-    // "SourceAlpha" or a result name; "" means the previous result).
-    In, In2, Result string
-    // LinearRGB selects linearRGB color interpolation.
-    LinearRGB bool
-    // Params holds the primitive's attributes, already resolved:
-    // numbers (stdDeviation, dx, scale...) in user units scaled into
-    // the group's coordinates by the renderer.
-    Params map[string][]float64
-    // Mode, Operator, Type and the like, as written.
-    Strings map[string]string
-    // Color is the flood or lighting color, with opacity.
-    Color gfx.Color
-    // Children holds feMerge nodes, feComponentTransfer functions and
-    // light sources.
-    Children []*Primitive
-    // Image is feImage's content.
-    Image *Group
 }
 ```
 

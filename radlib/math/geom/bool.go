@@ -63,17 +63,18 @@ type RingSet struct {
 }
 
 // RingSet returns mp's rings with each Outer turned counter-clockwise
-// and each hole clockwise (by [Ring.Orientation]) under the Positive
-// rule. For a valid mp it encloses exactly mp's region. For overlapping
-// polygons it is their union, and a hole outside its Outer is ignored
-// rather than filled.
+// and each hole clockwise (by the sign of [Ring.Area], so that a ring
+// that crosses itself keeps the direction of most of its area) under
+// the Positive rule. For a valid mp it encloses exactly mp's region. For
+// overlapping polygons it is their union, and a hole outside its Outer
+// is ignored rather than filled.
 //
 // Experimental: new in 0.3.
 func (mp MultiPolygon) RingSet() RingSet {
 	var rs RingSet
 	rs.Rule = Positive
 	orient := func(r Ring, want Orientation) Ring {
-		if o := r.Orientation(); o != Collinear && o != want {
+		if a := r.Area(); (a > 0 && want == Clockwise) || (a < 0 && want == CounterClockwise) {
 			return r.Reverse()
 		}
 		return r
@@ -190,8 +191,9 @@ func UnionAll(polys []Polygon, opt *BoolOptions) (MultiPolygon, error) {
 // self-intersections, spikes, overlaps, repeated points and parts
 // thinner than the grid. It is Boolean(OpUnion, rs, RingSet{}, opt).
 // To repair a Polygon that fails [Polygon.Validate], use
-// Clean(MultiPolygon{p}.RingSet(), nil), or Clean with NonZero or
-// EvenOdd to read its rings as an SVG path would.
+// Clean(MultiPolygon{p}.RingSet(), nil), which drops loops that turn
+// against the rest of their ring, or Clean with NonZero or EvenOdd to
+// read the rings as an SVG path would.
 //
 // Experimental: new in 0.3.
 func Clean(rs RingSet, opt *BoolOptions) (MultiPolygon, error) {

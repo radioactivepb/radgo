@@ -351,9 +351,9 @@ const (
     // needed gives this many segments and a larger error than asked.
     DefaultMaxFlattenSegments = 1 << 14
 
-    // DefaultMaxIntersections is the most crossings and touch points a
-    // boolean operation, offset, Minkowski sum or validity check may
-    // find.
+    // DefaultMaxIntersections is the most crossings and touch points
+    // (a vertex or crossing that lies on another edge) a boolean
+    // operation, offset, Minkowski sum or validity check may find.
     //
     // Experimental: new in 0.3.
     DefaultMaxIntersections = 1 << 22
@@ -1276,7 +1276,7 @@ Experimental: new in 0.3.
 func Clean(rs RingSet, opt *BoolOptions) (MultiPolygon, error)
 ```
 
-Clean turns rings under a fill rule into valid polygons: it removes self\-intersections, spikes, overlaps, repeated points and parts thinner than the grid. It is Boolean(OpUnion, rs, RingSet\{\}, opt). To repair a Polygon that fails [Polygon.Validate](<#Polygon.Validate>), use Clean(MultiPolygon\{p\}.RingSet(), nil), or Clean with NonZero or EvenOdd to read its rings as an SVG path would.
+Clean turns rings under a fill rule into valid polygons: it removes self\-intersections, spikes, overlaps, repeated points and parts thinner than the grid. It is Boolean(OpUnion, rs, RingSet\{\}, opt). To repair a Polygon that fails [Polygon.Validate](<#Polygon.Validate>), use Clean(MultiPolygon\{p\}.RingSet(), nil), which drops loops that turn against the rest of their ring, or Clean with NonZero or EvenOdd to read the rings as an SVG path would.
 
 Experimental: new in 0.3.
 
@@ -1369,7 +1369,7 @@ Locate returns where q lies relative to the union of mp: Boundary if it is on th
 func (mp MultiPolygon) RingSet() RingSet
 ```
 
-RingSet returns mp's rings with each Outer turned counter\-clockwise and each hole clockwise (by [Ring.Orientation](<#Ring.Orientation>)) under the Positive rule. For a valid mp it encloses exactly mp's region. For overlapping polygons it is their union, and a hole outside its Outer is ignored rather than filled.
+RingSet returns mp's rings with each Outer turned counter\-clockwise and each hole clockwise (by the sign of [Ring.Area](<#Ring.Area>), so that a ring that crosses itself keeps the direction of most of its area) under the Positive rule. For a valid mp it encloses exactly mp's region. For overlapping polygons it is their union, and a hole outside its Outer is ignored rather than filled.
 
 Experimental: new in 0.3.
 

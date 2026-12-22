@@ -311,6 +311,11 @@ func TestBooleanCases(t *testing.T) {
 	if len(got) != 2 || got.Area() != 8 {
 		t.Errorf("self-touching ring: %v, want two triangles of area 8 in all", got)
 	}
+	twisted := Polygon{Outer: r(5, 1, 6, -1, 4, -1, 5, 1, 10, 1, 10, 10, 0, 10, 0, 1)}
+	got, _ = Clean(MultiPolygon{twisted}.RingSet(), nil)
+	if a := got.Area(); a != 90 { // the small loop turns the other way and is dropped
+		t.Errorf("repairing a twisted outer ring: area %v, want 90", a)
+	}
 	got, _ = Clean(set(NonZero, square, r(2, 0, 1, 1, 3, 1)), &BoolOptions{Grid: 1})
 	if len(got) != 1 || len(got[0].Holes) != 1 || got[0].Holes[0][0] != Pt(2, 0) {
 		t.Errorf("hole touching outer: %v", got)
@@ -349,6 +354,13 @@ func TestBooleanErrors(t *testing.T) {
 	}
 	if _, err := Boolean(OpUnion, zz, zz, &BoolOptions{Limits: Limits{MaxWork: 1000}}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("work limit: %v", err)
+	}
+	var lines []Ring
+	for i := range 1024 {
+		lines = append(lines, Ring{{float64(i), 0}, {float64(1024 + i), 0}})
+	}
+	if _, err := Clean(RingSet{Rings: lines}, &BoolOptions{Grid: 1, Limits: Limits{MaxIntersections: 10000}}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("touch limit: %v", err)
 	}
 	for op := OpUnion; op <= OpXor+1; op++ {
 		if op.String() == "" {

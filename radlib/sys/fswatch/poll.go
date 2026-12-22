@@ -187,6 +187,13 @@ type scanner struct {
 	// emitted: a Create for a directory's new name then adds it to a
 	// table that no longer has the old one.
 	left func(dirs []string)
+
+	// moved, when set, reports whether a watched directory that is gone
+	// from its path was moved, not deleted. rescan asks it before it
+	// reports a directory gone whose parent is watched too: the parent
+	// can have been rescanned just before the move, and its next rescan
+	// reports the rename and calls left.
+	moved func(dir string) bool
 }
 
 func newScanner(w *Watcher) *scanner { return &scanner{w: w, roots: map[string]*root{}} }
@@ -250,6 +257,17 @@ func (s *scanner) dropTree(dir string) []string {
 	return out
 }
 
+// listed reports whether the directory dir is in the last listing of its
+// parent, so that the parent's next rescan sees it leave. A parent that is
+// watched but never listed dir (it came and went between two listings)
+// would not.
+func (s *scanner) listed(dir string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.roots[filepath.Dir(dir)]
+	return r != nil && r.dir && r.snap[filepath.Base(dir)].dir
+}
+
 // paths lists the watched roots.
 func (s *scanner) paths() []string {
 	s.mu.Lock()
@@ -280,6 +298,9 @@ func (s *scanner) rescan(path string) []Event {
 		if !os.IsNotExist(err) && !isNotDir(err) {
 			s.w.fail(err)
 			return nil
+		}
+		if r.dir && s.moved != nil && s.listed(r.path) && s.moved(r.path) {
+			return nil // its parent's next rescan reports it
 		}
 		gone = true
 		evs = []Event{{Name: r.path, Op: Remove, IsDir: r.dir}}

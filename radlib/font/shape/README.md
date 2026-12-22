@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/font/shape"
 ```
 
-Package shape turns text into positioned glyphs using a font's OpenType layout tables (GSUB, GPOS, GDEF and the legacy kern table).
+Package shape turns text into positioned glyphs using a font's OpenType layout tables (GSUB, GPOS, GDEF and the legacy kern table), or Apple's morx table where a font has that and no GSUB, as Apple Color Emoji does.
 
 It is a port of HarfBuzz's OpenType shaper (hb\-ot\-shape and friends), checked glyph for glyph against HarfBuzz itself. It includes Unicode normalization against the font's coverage, mark reordering, default ignorable handling, fractions, vertical forms, fallback spacing for Unicode spaces, fallback mark positioning for fonts without GPOS, and script\-specific shapers.
 

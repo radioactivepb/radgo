@@ -92,6 +92,16 @@ func TestCanDrawSystemFonts(t *testing.T) {
 			r := f.Shape(c.s, false)
 			t.Errorf("%s: CanDraw(%q) = %v, want %v (%d glyphs: %+v)", c.name, c.s, got, c.want, len(r.Glyphs), r.Glyphs)
 		}
+		// In right-to-left text beside Hebrew it stays one glyph.
+		n := 0
+		for _, g := range f.Shape("\u05D1\u05D2 "+c.s, true).Glyphs {
+			if g.Font.IsColorGlyph(g.ID) {
+				n++
+			}
+		}
+		if c.want && n != 1 {
+			t.Errorf("%s: %q after Hebrew text drew as %d emoji glyphs, want 1", c.name, c.s, n)
+		}
 	}
 	if CanDraw(f, "\U0001F600\u200D\U0001F431") { // a made-up ZWJ pair
 		t.Error("a made-up ZWJ sequence drew as one glyph")

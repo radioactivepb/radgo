@@ -132,6 +132,8 @@ func TestMorxStuck(t *testing.T) {
 	}
 }
 
+// FuzzMorx puts a random morx table on a font. Inputs run for a while, so
+// add -fuzzminimizetime 20x.
 func FuzzMorx(f *testing.F) {
 	raw, err := os.ReadFile("testdata/morx.golden.txt")
 	if err != nil {

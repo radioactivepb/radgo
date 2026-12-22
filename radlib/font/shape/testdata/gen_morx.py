@@ -239,7 +239,7 @@ def main():
 
 
 def parse(feats):
-    # A repeated feature: the last one wins, as in HarfBuzz.
+    # A repeated feature: the last one wins, as in the test's Go code.
     d = {}
     for x in filter(None, feats.split(',')):
         if '=' in x: k, v = x.split('='); v = int(v)

@@ -293,6 +293,22 @@ func TestReviewRegressions(t *testing.T) {
 		check("unaligned EOFB", rows, encOpts{K: -1, ByteAlign: true, EndOfBlock: true, UnalignedEnd: true},
 			Params{K: -1, Columns: w, ByteAlign: true, EndOfBlock: true})
 	}
+	// RTC right after the last aligned row in mixed coding.
+	for _, w := range []int{37, 45, 61, 200} {
+		rows := randomRows(rnd, w, 7)
+		check("unaligned RTC", rows, encOpts{K: 2, ByteAlign: true, EndOfBlock: true, UnalignedEnd: true},
+			Params{K: 2, Columns: w, ByteAlign: true, EndOfBlock: true})
+	}
+	// Without EndOfBlock, an end-of-block code still ends the data:
+	// bytes after it are not rows.
+	for _, k := range []int{-1, 0, 2} {
+		rows := randomRows(rnd, 45, 5)
+		data := append(encode(rows, encOpts{K: k, EOL: k >= 0, EndOfBlock: true}), '\n', 0xff, 0x37)
+		got, err := Decode(data, Params{K: k, Columns: 45, EndOfLine: k >= 0}, 1<<20)
+		if err != nil || !bytes.Equal(got, pack(rows, false)) {
+			t.Errorf("K %d: trailing bytes after the end code: err %v, %d bytes", k, err, len(got))
+		}
+	}
 	// An extra EOL is fill when EndOfBlock is false.
 	rows := randomRows(rnd, 50, 20)
 	check("double EOL", rows, encOpts{K: 0, EOL: true, DoubleEOL: true},

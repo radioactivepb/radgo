@@ -3,6 +3,7 @@ package geom
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -232,12 +233,32 @@ func TestIntersectCubicCases(t *testing.T) {
 			t.Errorf("curves that differ in P0, tol %g: %v, %v", tol, hits, overlap)
 		}
 	}
-	// A straight curve that doubles back over a line: overlap, from
-	// where it meets the line's start to its turning point and back.
+	// A straight curve that doubles back over a line (x from 0 up to
+	// 6t(1−t)+t³'s top, about 1.657, and back to 1): the common part is
+	// x in [1.2, 1.657], in either argument order.
 	back := CubicBez{Pt(0, 0), Pt(2, 0), Pt(2, 0), Pt(1, 0)}
-	hits, overlap = back.IntersectCubic(line(Pt(1.2, 0), Pt(3, 0)), 1e-9)
-	if !overlap || len(hits) != 2 || math.Abs(hits[0].P.X-1.2) > 1e-6 || math.Abs(hits[1].P.X-1.2) > 1e-6 || hits[0].T >= hits[1].T {
-		t.Errorf("doubling back: %v, %v", hits, overlap)
+	tTop := (12 - math.Sqrt(72)) / 6
+	xTop := 6*tTop*(1-tTop) + tTop*tTop*tTop
+	fwd := line(Pt(1.2, 0), Pt(3, 0))
+	for _, swap := range []bool{false, true} {
+		a, b := back, fwd
+		if swap {
+			a, b = b, a
+		}
+		hits, overlap := a.IntersectCubic(b, 1e-9)
+		if !overlap || len(hits) != 2 || hits[0].T > hits[1].T {
+			t.Fatalf("doubling back (swap %v): %v, %v", swap, hits, overlap)
+		}
+		xs := []float64{hits[0].P.X, hits[1].P.X}
+		slices.Sort(xs)
+		if math.Abs(xs[0]-1.2) > 1e-9 || math.Abs(xs[1]-xTop) > 1e-6 {
+			t.Errorf("doubling back (swap %v): ends at x %v, want 1.2 and %v", swap, xs, xTop)
+		}
+		for _, h := range hits {
+			if g := h.P.Dist(b.Eval(h.U)); g > 1e-9 {
+				t.Errorf("doubling back (swap %v): gap %v at %+v", swap, g, h)
+			}
+		}
 	}
 	// A curve whose loop's double point lies on a line: a hit for each
 	// of the two parameters at that point, in either order.

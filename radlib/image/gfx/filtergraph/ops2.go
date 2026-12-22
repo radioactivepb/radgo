@@ -121,9 +121,15 @@ func (op Morphology) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 			return
 		}
 		ix, iy := morphRadius(rx, c.w), morphRadius(ry, c.h)
-		// The whole region, so that input pixels outside the node's
-		// subregion reach into it; the result is clipped afterwards.
-		morph(out.pix, c.w, c.h, ix, iy, op.Dilate, image.Rect(0, 0, c.w, c.h))
+		// Dilation runs over the whole region, so that input pixels
+		// outside the node's subregion reach into it (the result is
+		// clipped afterwards); erosion stops at the input's edges
+		// rather than eating in from the transparent pixels past them.
+		area := image.Rect(0, 0, c.w, c.h)
+		if !op.Dilate {
+			area = in.sub
+		}
+		morph(out.pix, c.w, c.h, ix, iy, op.Dilate, area)
 	})
 }
 
@@ -295,13 +301,10 @@ func (op ConvolveMatrix) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 		// Edge modes extend the input's subregion; outside it the input
 		// is transparent.
 		is := in.sub
-		if is.Empty() {
-			return
-		}
 		for y := n.sub.Min.Y; y < n.sub.Max.Y; y++ {
 			for x := n.sub.Min.X; x < n.sub.Max.X; x++ {
 				var sum [4]float64
-				for i := 0; i < oy; i++ {
+				for i := 0; i < oy && !is.Empty(); i++ {
 					sy := edgeIndex(y-op.TargetY+i-is.Min.Y, is.Dy(), op.Edge)
 					if sy < 0 {
 						continue

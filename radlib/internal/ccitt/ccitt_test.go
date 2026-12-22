@@ -1,0 +1,270 @@
+package ccitt
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// TestVectors decodes data made by libtiff's encoders (testdata/gen_vectors.py).
+func TestVectors(t *testing.T) {
+	js, err := os.ReadFile(filepath.Join("testdata", "vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vs []struct {
+		Name   string
+		Params Params
+	}
+	if err := json.Unmarshal(js, &vs); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vs {
+		t.Run(v.Name, func(t *testing.T) {
+			in, err := os.ReadFile(filepath.Join("testdata", v.Name+".bin"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(filepath.Join("testdata", v.Name+".raw"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := v.Params
+			p.EndOfBlock = true
+			got, err := Decode(in, p, 1<<30)
+			if err != nil {
+				t.Fatalf("Decode: %v (got %d of %d bytes)", err, len(got), len(want))
+			}
+			if !bytes.Equal(got, want) {
+				stride := (p.Columns + 7) / 8
+				for i := range want {
+					if i >= len(got) || got[i] != want[i] {
+						t.Fatalf("first difference at row %d byte %d (got %d bytes, want %d)", i/stride, i%stride, len(got), len(want))
+					}
+				}
+				t.Fatalf("got %d bytes, want %d", len(got), len(want))
+			}
+			// Without Rows, the end of the data (or RTC) ends decoding.
+			p.Rows = 0
+			got, err = Decode(in, p, 1<<30)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("Rows 0: err %v, %d bytes, want %d", err, len(got), len(want))
+			}
+		})
+	}
+}
+
+func randomRows(rnd *rand.Rand, w, h int) [][]bool {
+	rows := make([][]bool, h)
+	for y := range rows {
+		rows[y] = make([]bool, w)
+		switch rnd.Intn(4) {
+		case 0: // all white
+		case 1: // copy of the row above with a small shift
+			if y > 0 {
+				s := rnd.Intn(7) - 3
+				for x := range rows[y] {
+					if x+s >= 0 && x+s < w {
+						rows[y][x] = rows[y-1][x+s]
+					}
+				}
+				continue
+			}
+			fallthrough
+		default:
+			black := rnd.Intn(2) == 0
+			for x := 0; x < w; {
+				n := 1 + rnd.Intn(1+rnd.Intn(w))
+				for i := 0; i < n && x < w; i++ {
+					rows[y][x] = black
+					x++
+				}
+				black = !black
+			}
+		}
+	}
+	return rows
+}
+
+func pack(rows [][]bool, blackIs1 bool) []byte {
+	stride := (len(rows[0]) + 7) / 8
+	out := make([]byte, 0, stride*len(rows))
+	for _, row := range rows {
+		b := make([]byte, stride)
+		for x, black := range row {
+			if black == blackIs1 {
+				b[x/8] |= 0x80 >> (x % 8)
+			}
+		}
+		if !blackIs1 {
+			for x := len(row); x < stride*8; x++ {
+				b[x/8] |= 0x80 >> (x % 8)
+			}
+		}
+		out = append(out, b...)
+	}
+	return out
+}
+
+func TestRoundTrip(t *testing.T) {
+	rnd := rand.New(rand.NewSource(9))
+	opts := []encOpts{
+		{K: -1},
+		{K: -1, EndOfBlock: true},
+		{K: -1, ByteAlign: true},
+		{K: -1, EOL: true, EndOfBlock: true},
+		{K: 0},
+		{K: 0, EOL: true},
+		{K: 0, EOL: true, EndOfBlock: true},
+		{K: 0, ByteAlign: true},
+		{K: 0, EOL: true, ByteAlign: true, EndOfBlock: true},
+		{K: 2, EOL: true},
+		{K: 4, EOL: true, EndOfBlock: true},
+		{K: 3, EOL: true, ByteAlign: true, EndOfBlock: true},
+		{K: 3, ByteAlign: true},
+	}
+	sizes := [][2]int{{1, 1}, {7, 3}, {8, 8}, {9, 5}, {100, 40}, {1728, 10}, {5000, 6}}
+	for _, o := range opts {
+		for _, sz := range sizes {
+			rows := randomRows(rnd, sz[0], sz[1])
+			data := encode(rows, o)
+			for _, blackIs1 := range []bool{false, true} {
+				for _, giveRows := range []bool{false, true} {
+					p := Params{K: o.K, Columns: sz[0], EndOfLine: o.EOL, ByteAlign: o.ByteAlign,
+						EndOfBlock: o.EndOfBlock, BlackIs1: blackIs1}
+					if giveRows {
+						p.Rows = sz[1]
+					}
+					got, err := Decode(data, p, 1<<30)
+					want := pack(rows, blackIs1)
+					if err != nil || !bytes.Equal(got, want) {
+						t.Fatalf("%+v %v: err %v, got %d bytes, want %d, equal %v", o, sz, err, len(got), len(want), bytes.Equal(got, want))
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestEndOfBlockStops(t *testing.T) {
+	rows := randomRows(rand.New(rand.NewSource(1)), 50, 10)
+	for _, k := range []int{-1, 0, 2} {
+		data := encode(rows, encOpts{K: k, EOL: k >= 0, EndOfBlock: true})
+		// Garbage after the end of block is never read.
+		data = append(data, 0xde, 0xad, 0xbe, 0xef)
+		got, err := Decode(data, Params{K: k, Columns: 50, EndOfLine: k >= 0, EndOfBlock: true}, 1<<20)
+		if err != nil || !bytes.Equal(got, pack(rows, false)) {
+			t.Fatalf("K %d: err %v, %d bytes", k, err, len(got))
+		}
+	}
+}
+
+func TestLimits(t *testing.T) {
+	if _, err := Decode(nil, Params{Columns: MaxColumns + 1}, 1<<30); !errors.Is(err, ErrFormat) {
+		t.Fatalf("too wide: %v", err)
+	}
+	if _, err := Decode(nil, Params{Columns: 0}, 1<<30); !errors.Is(err, ErrFormat) {
+		t.Fatalf("zero columns: %v", err)
+	}
+	// All-white Group 4 rows cost one bit each: the output cap must hold.
+	data := bytes.Repeat([]byte{0xff}, 1000) // 8000 V0 codes
+	got, err := Decode(data, Params{K: -1, Columns: 1000}, 5000)
+	if !errors.Is(err, ErrTooLarge) || len(got) > 5000 {
+		t.Fatalf("cap: err %v, %d bytes", err, len(got))
+	}
+	got, err = Decode(data, Params{K: -1, Columns: 1000, Rows: 3}, 5000)
+	if err != nil || len(got) != 375 {
+		t.Fatalf("Rows 3: err %v, %d bytes", err, len(got))
+	}
+	for _, b := range got {
+		if b != 0xff {
+			t.Fatal("V0 rows under a white reference must be white")
+		}
+	}
+}
+
+func TestUncompressedRefused(t *testing.T) {
+	w := &bitWriter{}
+	w.bits("0000001111") // 2D extension 111: uncompressed mode
+	w.bits("0000000000000000")
+	if _, err := Decode(w.buf, Params{K: -1, Columns: 10}, 1<<20); !errors.Is(err, ErrUncompressed) {
+		t.Fatalf("2D: %v", err)
+	}
+	w = &bitWriter{}
+	w.bits("000000001111")
+	w.bits("0000000000000000")
+	if _, err := Decode(w.buf, Params{K: 0, Columns: 10}, 1<<20); !errors.Is(err, ErrUncompressed) {
+		t.Fatalf("1D: %v", err)
+	}
+}
+
+func TestDamagedRows(t *testing.T) {
+	rows := randomRows(rand.New(rand.NewSource(3)), 64, 6)
+	w := &bitWriter{}
+	for y, row := range rows {
+		w.bits("000000000001")
+		if y == 2 {
+			w.bits("00000001111111") // not a valid code
+			continue
+		}
+		cur := changes(row)
+		pos, white := 0, true
+		for i := 0; pos < 64; i++ {
+			w.run(white, cur[i]-pos)
+			pos = cur[i]
+			white = !white
+		}
+	}
+	p := Params{K: 0, Columns: 64, EndOfLine: true}
+	if _, err := Decode(w.buf, p, 1<<20); !errors.Is(err, ErrFormat) {
+		t.Fatalf("no tolerance: %v", err)
+	}
+	p.DamagedRowsBeforeError = 1
+	got, err := Decode(w.buf, p, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := rows
+	want[2] = rows[1]
+	if !bytes.Equal(got, pack(want, false)) {
+		t.Fatal("damaged row not replaced by the row above")
+	}
+}
+
+func TestTruncated(t *testing.T) {
+	rows := randomRows(rand.New(rand.NewSource(4)), 300, 20)
+	data := encode(rows, encOpts{K: -1})
+	for n := 0; n < len(data); n += 7 {
+		got, err := Decode(data[:n], Params{K: -1, Columns: 300}, 1<<20)
+		if err != nil && !errors.Is(err, ErrFormat) {
+			t.Fatalf("%d: %v", n, err)
+		}
+		if len(got)%38 != 0 {
+			t.Fatalf("%d: partial row", n)
+		}
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	for _, name := range []string{"g4_small", "mh_aligned"} {
+		if b, err := os.ReadFile(filepath.Join("testdata", name+".bin")); err == nil {
+			f.Add(b, -1, 61, false, false)
+		}
+	}
+	f.Add(encode(randomRows(rand.New(rand.NewSource(5)), 40, 8), encOpts{K: 2, EOL: true}), 2, 40, true, false)
+	f.Fuzz(func(t *testing.T, data []byte, k, cols int, eol, align bool) {
+		if cols <= 0 || cols > 4096 {
+			cols = 1 + (cols&0xfff+4096)%4096
+		}
+		p := Params{K: k%3 - 1, Columns: cols, EndOfLine: eol, ByteAlign: align, EndOfBlock: true, DamagedRowsBeforeError: 2}
+		const max = 1 << 20
+		out, _ := Decode(data, p, max)
+		if len(out) > max || len(out)%((cols+7)/8) != 0 {
+			t.Fatalf("output %d bytes", len(out))
+		}
+	})
+}

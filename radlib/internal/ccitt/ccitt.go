@@ -1,0 +1,504 @@
+// Package ccitt decodes CCITT Group 3 and Group 4 fax data (ITU-T T.4 and
+// T.6), as the PDF CCITTFaxDecode filter and TIFF compressions 2, 3 and 4
+// use it. It is internal: doc/pdf uses it now and image/tiff may later.
+//
+// It was written from the ITU-T recommendations and the PDF 32000-1
+// filter description (section 7.4.6, table 11), not ported from another
+// decoder. Uncompressed mode (a rarely used T.4 extension) is refused with
+// ErrUncompressed.
+//
+// The input is untrusted. Work is linear in the input bits plus the output
+// bytes; the output never passes the caller's limit; Columns above
+// MaxColumns is refused, so a row buffer stays small.
+package ccitt
+
+import (
+	"errors"
+	"fmt"
+)
+
+// MaxColumns is the widest row Decode accepts.
+const MaxColumns = 1 << 17
+
+var (
+	// ErrFormat reports data that is not valid CCITT fax data for the
+	// given parameters.
+	ErrFormat = errors.New("ccitt: invalid data")
+	// ErrTooLarge reports output that would pass the caller's limit.
+	ErrTooLarge = errors.New("ccitt: output too large")
+	// ErrUncompressed reports data that uses uncompressed mode, which is
+	// not supported.
+	ErrUncompressed = errors.New("ccitt: uncompressed mode is not supported")
+)
+
+// Params are the CCITTFaxDecode parameters of PDF 32000-1 table 11. The
+// caller fills the spec defaults (Columns 1728, EndOfBlock true); the zero
+// Params is not valid because Columns is 0.
+type Params struct {
+	// K selects the coding: below 0 pure two-dimensional (Group 4), 0
+	// pure one-dimensional (Group 3 1D, Modified Huffman), above 0 mixed
+	// (Group 3 2D): each row says whether it is 1D or 2D.
+	K int
+	// Columns is the width of a row in pixels; Rows the number of rows,
+	// or 0 to decode until the data or an end-of-block code ends.
+	Columns, Rows int
+	// EndOfLine says each row starts with an EOL code. EOL codes are
+	// accepted where they may appear even when it is false.
+	EndOfLine bool
+	// ByteAlign says each row's code starts on a byte boundary (PDF
+	// EncodedByteAlign).
+	ByteAlign bool
+	// EndOfBlock says the data ends with an end-of-block code (EOFB for
+	// Group 4, RTC for Group 3); decoding stops there.
+	EndOfBlock bool
+	// BlackIs1 makes black pixels 1 bits; by default black is 0.
+	BlackIs1 bool
+	// DamagedRowsBeforeError is how many damaged rows are replaced by the
+	// row above before decoding fails. It applies only when EndOfLine is
+	// set and K is not negative, since the decoder resynchronises on the
+	// next EOL.
+	DamagedRowsBeforeError int
+}
+
+// Decode decodes data and returns its rows packed 8 pixels to a byte,
+// most significant bit first, (Columns+7)/8 bytes a row, with any unused
+// bits of a row's last byte set as white. It stops with ErrTooLarge before
+// returning more than max bytes. With an error it also returns the rows
+// decoded before it.
+func Decode(data []byte, p Params, max int64) ([]byte, error) {
+	if p.Columns <= 0 || p.Columns > MaxColumns {
+		return nil, fmt.Errorf("%w: %d columns", ErrFormat, p.Columns)
+	}
+	if p.Rows < 0 {
+		return nil, fmt.Errorf("%w: %d rows", ErrFormat, p.Rows)
+	}
+	d := &decoder{r: bitReader{data: data}, p: p, max: max}
+	d.stride = (p.Columns + 7) / 8
+	d.ref = make([]int, 0, 64)
+	d.cur = make([]int, 0, 64)
+	d.ref = append(d.ref, p.Columns, p.Columns)
+	err := d.run()
+	return d.out, err
+}
+
+type decoder struct {
+	r      bitReader
+	p      Params
+	max    int64
+	stride int
+	out    []byte
+	// ref holds the changing elements of the reference row (the row
+	// above), cur those of the row being decoded. Each list is strictly
+	// increasing: a change at index i starts a black run when i is even
+	// and a white run when odd. ref ends with two copies of Columns.
+	ref, cur []int
+	rows     int
+	damaged  int
+}
+
+func (d *decoder) run() error {
+	for d.p.Rows == 0 || d.rows < d.p.Rows {
+		if d.rows > 0 && d.p.ByteAlign {
+			d.r.align()
+		}
+		if d.rowStart() {
+			return nil
+		}
+		twoD := d.p.K < 0
+		if d.p.K > 0 {
+			if d.r.eof() {
+				return nil
+			}
+			twoD = d.r.bit() == 0
+		}
+		if int64(len(d.out))+int64(d.stride) > d.max {
+			return ErrTooLarge
+		}
+		d.cur = d.cur[:0]
+		var err error
+		if twoD {
+			err = d.row2D()
+		} else {
+			err = d.row1D()
+		}
+		switch {
+		case err == nil:
+		case errors.Is(err, errEndOfBlock):
+			return nil
+		case errors.Is(err, errEndOfData):
+			// Truncated data: end the row in the colour it was in.
+			d.emit()
+			return nil
+		case !d.p.EndOfLine || d.p.K < 0 || errors.Is(err, ErrUncompressed) ||
+			d.damaged >= d.p.DamagedRowsBeforeError:
+			return err
+		default:
+			// A damaged row: repeat the row above and resynchronise on
+			// the next EOL, which rowStart then reads.
+			d.damaged++
+			d.cur = append(d.cur[:0], d.ref[:len(d.ref)-2]...)
+			if !d.r.seekEOL() {
+				d.emit()
+				return nil
+			}
+		}
+		d.emit()
+	}
+	return nil
+}
+
+// errEndOfBlock is an EOL met where a row's first code was expected: the
+// first EOL of an EOFB or RTC, or an EOL the encoder added at the end.
+var errEndOfBlock = errors.New("ccitt: end of block")
+
+// rowStart reads what may come before a row: fill bits and an EOL. It
+// reports whether the data ends here: only zero bits are left, or the
+// block's end code (RTC or EOFB) follows when EndOfBlock is set.
+//
+// A missing EOL is not an error, even with EndOfLine set: the row is
+// decoded from where it starts, as viewers do.
+func (d *decoder) rowStart() (end bool) {
+	save := d.r.pos
+	n := d.r.skipZeros()
+	if d.r.eof() {
+		return true
+	}
+	if n < 11 {
+		d.r.pos = save
+		return false
+	}
+	d.r.skip(1) // the 1 that ends the EOL
+	if d.p.EndOfBlock {
+		// RTC is six EOLs (each with a tag bit in mixed coding), EOFB
+		// two.
+		save = d.r.pos
+		if d.p.K > 0 {
+			d.r.skip(1)
+		}
+		if d.r.peek(12) == 1 {
+			return true
+		}
+		d.r.pos = save
+	}
+	return d.r.eof()
+}
+
+// emit packs d.cur into a row, appends it to the output and makes it the
+// reference row.
+func (d *decoder) emit() {
+	white, black := byte(0xff), byte(0)
+	if d.p.BlackIs1 {
+		white, black = 0, 0xff
+	}
+	start := len(d.out)
+	for i := 0; i < d.stride; i++ {
+		d.out = append(d.out, white)
+	}
+	row := d.out[start:]
+	for i := 0; i < len(d.cur); i += 2 {
+		a := d.cur[i]
+		b := d.p.Columns
+		if i+1 < len(d.cur) {
+			b = d.cur[i+1]
+		}
+		fillRun(row, a, b, black)
+	}
+	d.ref, d.cur = d.cur, d.ref
+	d.ref = append(d.ref, d.p.Columns, d.p.Columns)
+	d.rows++
+}
+
+// fillRun sets bits [a, b) of row to v's bits.
+func fillRun(row []byte, a, b int, v byte) {
+	if a >= b {
+		return
+	}
+	for a < b && a&7 != 0 {
+		setBit(row, a, v)
+		a++
+	}
+	for ; a+8 <= b; a += 8 {
+		row[a>>3] = v
+	}
+	for ; a < b; a++ {
+		setBit(row, a, v)
+	}
+}
+
+func setBit(row []byte, i int, v byte) {
+	m := byte(0x80) >> (i & 7)
+	if v != 0 {
+		row[i>>3] |= m
+	} else {
+		row[i>>3] &^= m
+	}
+}
+
+// add appends a changing element to d.cur. Two changes at one place cancel
+// (a run of length zero), which keeps the list strictly increasing.
+func (d *decoder) add(a int) error {
+	if a > d.p.Columns {
+		a = d.p.Columns
+	}
+	if n := len(d.cur); n > 0 {
+		last := d.cur[n-1]
+		if a == last {
+			d.cur = d.cur[:n-1]
+			return nil
+		}
+		if a < last {
+			return fmt.Errorf("%w: run goes backwards at row %d", ErrFormat, d.rows)
+		}
+	}
+	d.cur = append(d.cur, a)
+	return nil
+}
+
+// row1D decodes a Modified Huffman row: alternating white and black runs,
+// starting with white, until the row is full.
+func (d *decoder) row1D() error {
+	pos := 0
+	white := true
+	for pos < d.p.Columns {
+		n, err := d.runLength(white, d.p.Columns-pos)
+		if err == errRowEOL && pos == 0 && len(d.cur) == 0 {
+			return errEndOfBlock
+		}
+		if err != nil {
+			return err
+		}
+		pos += n
+		if err := d.add(pos); err != nil {
+			return err
+		}
+		white = !white
+	}
+	return nil
+}
+
+// runLength reads one run of the given colour: make-up codes then a
+// terminating code. limit is the most the run may be, to keep a run of
+// make-up codes from going on past the row.
+func (d *decoder) runLength(white bool, limit int) (int, error) {
+	t := blackTree
+	if white {
+		t = whiteTree
+	}
+	total := 0
+	for {
+		v, err := d.r.decode(t)
+		if err != nil {
+			return 0, err
+		}
+		switch {
+		case v == valEOL:
+			if total == 0 {
+				return 0, errRowEOL
+			}
+			return 0, fmt.Errorf("%w: EOL inside row %d", ErrFormat, d.rows)
+		case v == valUncompressed:
+			return 0, ErrUncompressed
+		case v < 0:
+			return 0, fmt.Errorf("%w: bad code in row %d", ErrFormat, d.rows)
+		}
+		total += v
+		if v < 64 {
+			return total, nil
+		}
+		if total > limit {
+			// Make-up codes past the end of the row; the terminating
+			// code would make it longer still.
+			return 0, fmt.Errorf("%w: run too long in row %d", ErrFormat, d.rows)
+		}
+	}
+}
+
+// row2D decodes a row coded against the reference row (T.4 4.2, T.6 2.2).
+func (d *decoder) row2D() error {
+	cols := d.p.Columns
+	a0 := -1
+	white := true // colour of the run that a0 starts
+	bi := 0       // index into ref where the search for b1 starts
+	for a0 < cols {
+		// b1: the first change in ref right of a0 whose colour is the
+		// opposite of a0's: in ref a change at an even index starts a
+		// black run, at an odd index a white run.
+		for bi > 0 && d.ref[bi-1] > a0 {
+			bi--
+		}
+		for d.ref[bi] <= a0 && bi < len(d.ref)-2 {
+			bi++
+		}
+		if (bi&1 == 0) != white {
+			bi++
+		}
+		if bi >= len(d.ref)-1 {
+			bi = len(d.ref) - 2
+		}
+		b1, b2 := d.ref[bi], d.ref[bi+1]
+
+		mode, err := d.r.decode(modeTree)
+		if err != nil {
+			return err
+		}
+		switch mode {
+		case modePass:
+			a0 = b2
+		case modeHoriz:
+			start := a0
+			if start < 0 {
+				start = 0
+			}
+			r1, err := d.runLength(white, cols-start)
+			if err != nil {
+				return err
+			}
+			a1 := start + r1
+			r2, err := d.runLength(!white, cols-min(a1, cols))
+			if err != nil {
+				return err
+			}
+			a2 := a1 + r2
+			if err := d.add(a1); err != nil {
+				return err
+			}
+			if err := d.add(a2); err != nil {
+				return err
+			}
+			a0 = min(a2, cols)
+		case modeV0, modeVR1, modeVR2, modeVR3, modeVL1, modeVL2, modeVL3:
+			a1 := b1 + vertical[mode]
+			if a1 < 0 || a1 <= a0 && a0 >= 0 || a1 > cols {
+				return fmt.Errorf("%w: vertical code out of row %d", ErrFormat, d.rows)
+			}
+			if err := d.add(a1); err != nil {
+				return err
+			}
+			a0 = a1
+			white = !white
+		case valEOL:
+			if a0 < 0 {
+				return errEndOfBlock
+			}
+			return fmt.Errorf("%w: EOL inside row %d", ErrFormat, d.rows)
+		case valUncompressed:
+			return ErrUncompressed
+		default:
+			return fmt.Errorf("%w: bad mode code in row %d", ErrFormat, d.rows)
+		}
+		if len(d.cur) > cols+2 {
+			return fmt.Errorf("%w: too many changes in row %d", ErrFormat, d.rows)
+		}
+	}
+	return nil
+}
+
+var vertical = [...]int{
+	modeV0: 0, modeVR1: 1, modeVR2: 2, modeVR3: 3,
+	modeVL1: -1, modeVL2: -2, modeVL3: -3,
+}
+
+// bitReader reads bits most significant first.
+type bitReader struct {
+	data []byte
+	pos  int64 // in bits
+}
+
+func (r *bitReader) eof() bool { return r.pos >= int64(len(r.data))*8 }
+
+func (r *bitReader) bit() int {
+	if r.eof() {
+		r.pos++
+		return 0
+	}
+	b := int(r.data[r.pos>>3]>>(7-uint(r.pos&7))) & 1
+	r.pos++
+	return b
+}
+
+// peek returns the next n bits (n <= 24) without reading them; bits past
+// the end read as 0.
+func (r *bitReader) peek(n int) int {
+	v := 0
+	p := r.pos
+	for i := 0; i < n; i++ {
+		v <<= 1
+		if p < int64(len(r.data))*8 {
+			v |= int(r.data[p>>3]>>(7-uint(p&7))) & 1
+		}
+		p++
+	}
+	return v
+}
+
+func (r *bitReader) skip(n int) { r.pos += int64(n) }
+
+func (r *bitReader) align() { r.pos = (r.pos + 7) &^ 7 }
+
+// skipZeros skips 0 bits and returns how many. Whole zero bytes are
+// skipped a byte at a time.
+func (r *bitReader) skipZeros() int {
+	n := 0
+	end := int64(len(r.data)) * 8
+	for r.pos < end {
+		if r.pos&7 == 0 && r.data[r.pos>>3] == 0 {
+			r.pos += 8
+			n += 8
+			continue
+		}
+		if (r.data[r.pos>>3]>>(7-uint(r.pos&7)))&1 != 0 {
+			break
+		}
+		r.pos++
+		n++
+	}
+	return n
+}
+
+// seekEOL moves to the start of the next EOL (11 or more zeros then a 1)
+// and reports whether there is one.
+func (r *bitReader) seekEOL() bool {
+	for !r.eof() {
+		start := r.pos
+		n := r.skipZeros()
+		if r.eof() {
+			return false
+		}
+		if n >= 11 {
+			r.pos = start
+			// Leave the zeros for rowStart.
+			return true
+		}
+		r.pos++ // the 1 that ended too short a run of zeros
+	}
+	return false
+}
+
+// decode reads one code with t.
+func (r *bitReader) decode(t *tree) (int, error) {
+	n := 0
+	end := int64(len(r.data)) * 8
+	for {
+		if r.pos >= end {
+			return 0, errEndOfData
+		}
+		b := (r.data[r.pos>>3] >> (7 - uint(r.pos&7))) & 1
+		r.pos++
+		next := t.nodes[n].next[b]
+		if next == 0 {
+			return 0, fmt.Errorf("%w: unknown code", ErrFormat)
+		}
+		n = int(next)
+		if t.nodes[n].leaf {
+			return int(t.nodes[n].val), nil
+		}
+	}
+}
+
+// errEndOfData is the data ending inside a row. Decode ends the row with
+// the colour it was in and stops without an error, as viewers do with
+// truncated scans.
+var errEndOfData = errors.New("ccitt: end of data")
+
+// errRowEOL is an EOL where a run's first code was expected.
+var errRowEOL = fmt.Errorf("%w: EOL inside a row", ErrFormat)

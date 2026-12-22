@@ -3,6 +3,7 @@ package kv
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -56,6 +57,20 @@ func TestIssue83GrowthUnderReader(t *testing.T) {
 	if !bytes.Equal(got.Bytes(), want.Bytes()) {
 		t.Error("the old snapshot's copy changed")
 	}
+	// A crash now loses no page: the persisted free list names the replaced lists'
+	// pages, as a copy of the file, opened with no readers, shows.
+	raw, err := os.ReadFile(path)
+	must(t, err)
+	crashed := filepath.Join(t.TempDir(), "crashed.db")
+	must(t, os.WriteFile(crashed, raw, 0o600))
+	cdb, err := Open(crashed, &Options{NoSync: true})
+	must(t, err)
+	if len(db.flOld) == 0 {
+		t.Error("no replaced free list is kept beside the reader")
+	}
+	must(t, cdb.Check())
+	must(t, cdb.Close())
+
 	must(t, tx.Rollback())
 	put("x", []byte("after"))
 	if n := len(db.flOld); n > 1 {

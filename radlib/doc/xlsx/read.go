@@ -50,6 +50,7 @@ type Workbook struct {
 	stylesPart string
 	tails      *tailCache
 	noImages   bool
+	maxPart    int64 // MaxPartSize with defaults applied
 }
 
 // Sheet is a worksheet of a workbook.
@@ -105,7 +106,13 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	wb := &Workbook{pkg: pkg, tails: &tailCache{}, noImages: o.NoImages}
+	wb := &Workbook{pkg: pkg, tails: &tailCache{}, noImages: o.NoImages, maxPart: o.MaxPartSize}
+	switch {
+	case wb.maxPart == 0:
+		wb.maxPart = 512 << 20
+	case wb.maxPart < 0:
+		wb.maxPart = math.MaxInt64
+	}
 	b, err := pkg.Read(main)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)

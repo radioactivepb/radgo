@@ -3,7 +3,9 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"flag"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -12,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -136,8 +140,9 @@ func TestImagesRoundTrip(t *testing.T) {
 			media++
 		}
 	}
-	if media != 3 {
-		t.Errorf("%d media parts, want 3", media)
+	// One PNG and one JPEG, shared between the sheets.
+	if media != 2 {
+		t.Errorf("%d media parts, want 2", media)
 	}
 	more, err := wb.Sheets[1].Images()
 	if err != nil || len(more) != 1 || more[0].Anchor.Width != 48 || more[0].Anchor.Height != 36 {
@@ -556,4 +561,100 @@ func FuzzDrawing(f *testing.F) {
 		}
 		wb.Sheets[0].Comments()
 	})
+}
+
+// AddImage copies the data: a reused buffer writes each picture.
+func TestAddImageCopies(t *testing.T) {
+	a, b2 := testPNG(t, 4, 4), testPNG(t, 4, 4)
+	b2 = testPNG(t, 5, 4)
+	buf := append([]byte(nil), a...)
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, _ := w.NewSheet("A")
+	to := &Marker{Col: 2, Row: 2}
+	if err := s.AddImage(Image{Data: buf, Anchor: Anchor{To: to}}); err != nil {
+		t.Fatal(err)
+	}
+	to.Col = 0 // after AddImage: not used
+	buf = append(buf[:0], b2...)
+	if err := s.AddImage(Image{Data: buf}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	imgs, err := openBytes(t, b.Bytes()).Sheets[0].Images()
+	if err != nil || len(imgs) != 2 {
+		t.Fatalf("%d images, %v", len(imgs), err)
+	}
+	if !bytes.Equal(imgs[0].Data, a) || !bytes.Equal(imgs[1].Data, b2) {
+		t.Error("image data changed with the caller's buffer")
+	}
+	if imgs[0].Anchor.To == nil || imgs[0].Anchor.To.Col != 2 {
+		t.Errorf("anchor %+v", imgs[0].Anchor.To)
+	}
+}
+
+// A sheet with a multiple of 1023 notes keeps its shape IDs in its own
+// blocks.
+func TestCommentsBlockEdge(t *testing.T) {
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, _ := w.NewSheet("A")
+	for i := range 1024 {
+		s.AddComment(Comment{Col: i % 8, Row: i / 8, Text: "n"})
+	}
+	s2, _ := w.NewSheet("B")
+	s2.AddComment(Comment{Text: "x"})
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	z, _ := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	for _, f := range z.File {
+		if !strings.HasSuffix(f.Name, ".vml") {
+			continue
+		}
+		rc, _ := f.Open()
+		d, _ := io.ReadAll(rc)
+		rc.Close()
+		v := string(d)
+		blocks, _, _ := strings.Cut(strings.SplitN(v, `data="`, 2)[1], `"`)
+		for _, part := range strings.Split(v, `id="_x0000_s`)[1:] {
+			idText, _, _ := strings.Cut(part, `"`)
+			id, _ := strconv.Atoi(idText)
+			if id%1024 == 0 || !slices.Contains(strings.Split(blocks, ","), strconv.Itoa(id/1024)) {
+				t.Errorf("%s: shape %d outside blocks %s", f.Name, id, blocks)
+			}
+		}
+	}
+}
+
+// Image data read by one Images call is bounded by MaxPartSize.
+func TestImagesBudget(t *testing.T) {
+	var tail, rels strings.Builder
+	extra := map[string]string{}
+	tail.WriteString(`<xdr:wsDr xmlns:xdr="x" xmlns:a="a" xmlns:r="r">`)
+	for i := range 4 {
+		fmt.Fprintf(&tail, `<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:row>%d</xdr:row></xdr:from><xdr:ext cx="1" cy="1"/><xdr:pic><xdr:blipFill><a:blip r:embed="rId%d"/></xdr:blipFill></xdr:pic></xdr:oneCellAnchor>`, i, i+1)
+		fmt.Fprintf(&rels, `<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image%d.png"/>`, i+1, i+1)
+		extra[fmt.Sprintf("xl/media/image%d.png", i+1)] = strings.Repeat(string(rune('a'+i)), 1000)
+	}
+	tail.WriteString(`</xdr:wsDr>`)
+	extra["xl/drawings/drawing1.xml"] = tail.String()
+	extra["xl/drawings/_rels/drawing1.xml.rels"] = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + rels.String() + `</Relationships>`
+	data := excelFiles(t, `<drawing r:id="rId1"/>`, "",
+		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>`+
+			`<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>`, extra)
+	wb, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 2500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgs, err := wb.Sheets[0].Images()
+	if !errors.Is(err, ErrTooLarge) || len(imgs) != 2 {
+		t.Errorf("%d images, %v", len(imgs), err)
+	}
+	wb = openBytes(t, data)
+	if imgs, err := wb.Sheets[0].Images(); err != nil || len(imgs) != 4 {
+		t.Errorf("default limit: %d images, %v", len(imgs), err)
+	}
 }

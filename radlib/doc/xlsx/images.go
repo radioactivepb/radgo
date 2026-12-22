@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -68,7 +69,10 @@ const (
 // Images returns the sheet's pictures, in drawing order. Only pictures
 // placed directly in a drawing anchor are read: charts, shapes and
 // pictures inside groups are left out. The drawing and image parts are
-// read on each call.
+// read on each call. The image data read by one call is at most
+// Options.MaxPartSize bytes in all (512 MiB by default); past that,
+// Images returns the images read so far and an error wrapping
+// ErrTooLarge.
 //
 // Experimental: new in 0.3.
 func (s *Sheet) Images() ([]Image, error) {
@@ -77,19 +81,14 @@ func (s *Sheet) Images() ([]Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	var out []Image
-	data := map[string][]byte{}
+	// A sheet has one drawing part.
 	for _, rel := range rels {
 		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) {
 			continue
 		}
-		imgs, err := s.readDrawing(rel.Target, data, maxImages-len(out))
-		out = append(out, imgs...)
-		if err != nil {
-			return out, err
-		}
+		return s.readDrawing(rel.Target)
 	}
-	return out, nil
+	return nil, nil
 }
 
 type xMarker struct {
@@ -135,8 +134,8 @@ type xAnchor struct {
 	} `xml:"AlternateContent"`
 }
 
-// readDrawing reads the pictures of one drawing part, at most limit.
-func (s *Sheet) readDrawing(part string, data map[string][]byte, limit int) ([]Image, error) {
+// readDrawing reads the pictures of a drawing part.
+func (s *Sheet) readDrawing(part string) ([]Image, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(part)
 	if err != nil {
@@ -155,8 +154,10 @@ func (s *Sheet) readDrawing(part string, data map[string][]byte, limit int) ([]I
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
 	var out []Image
+	data := map[string][]byte{}
+	budget := s.wb.maxPart
 	depth := 0
-	for len(out) < limit {
+	for len(out) < maxImages {
 		tok, err := d.Token()
 		if err == io.EOF {
 			break
@@ -198,6 +199,9 @@ func (s *Sheet) readDrawing(part string, data map[string][]byte, limit int) ([]I
 				if !ok {
 					if b, err = pkg.Read(target); err != nil {
 						return out, fmt.Errorf("%w: %v", ErrFormat, err)
+					}
+					if budget -= int64(len(b)); budget < 0 {
+						return out, fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
 					}
 					data[target] = b
 				}
@@ -291,15 +295,23 @@ func (a *xAnchor) image(kind string) (Image, bool) {
 
 // sheetImage is an image added to a sheet, with its pixel size.
 type sheetImage struct {
-	img  Image
-	w, h int
+	img   Image
+	w, h  int
+	media *mediaPart
+}
+
+// mediaPart is image data written once for every picture that shows it.
+type mediaPart struct {
+	data []byte
+	name string // set when written
 }
 
 // AddImage places a PNG or JPEG picture on the sheet. ContentType may be
 // left empty: it is taken from the data. A one-cell or absolute anchor
 // with Width and Height 0 shows the image at its pixel size at 96 dpi;
 // if only one of them is 0, it follows the image's aspect ratio. Name
-// defaults to "Picture N".
+// defaults to "Picture N". The data is copied; pictures with the same
+// data share one part of the file.
 //
 // Experimental: new in 0.3.
 func (s *SheetWriter) AddImage(img Image) error {
@@ -364,7 +376,21 @@ func (s *SheetWriter) AddImage(img Image) error {
 	if img.Name == "" {
 		img.Name = "Picture " + strconv.Itoa(len(s.images)+1)
 	}
-	s.images = append(s.images, sheetImage{img: img, w: cfg.Width, h: cfg.Height})
+	if a.To != nil {
+		to := *a.To
+		a.To = &to
+	}
+	h := sha256.Sum256(img.Data)
+	mp := s.w.mediaParts[h]
+	if mp == nil {
+		mp = &mediaPart{data: bytes.Clone(img.Data)}
+		if s.w.mediaParts == nil {
+			s.w.mediaParts = map[[sha256.Size]byte]*mediaPart{}
+		}
+		s.w.mediaParts[h] = mp
+	}
+	img.Data = nil
+	s.images = append(s.images, sheetImage{img: img, w: cfg.Width, h: cfg.Height, media: mp})
 	return nil
 }
 
@@ -373,13 +399,6 @@ func okPoints(v float64) bool {
 }
 
 func toEMU(pt float64) int64 { return int64(math.Round(pt * emuPerPoint)) }
-
-// mediaKey identifies image data for sharing one part: the same slice
-// (as Read returns for one part) or the same bytes.
-type mediaKey struct {
-	p *byte
-	n int
-}
 
 // writeDrawing writes the sheet's drawing part and its images, and
 // returns the drawing part's name.
@@ -392,26 +411,23 @@ func (s *SheetWriter) writeDrawing(p *opc.Writer, n int) (string, error) {
 		fmt.Fprintf(&b, `<xdr:%s><xdr:col>%d</xdr:col><xdr:colOff>%d</xdr:colOff><xdr:row>%d</xdr:row><xdr:rowOff>%d</xdr:rowOff></xdr:%s>`,
 			tag, m.Col, toEMU(m.DX), m.Row, toEMU(m.DY), tag)
 	}
-	ids := map[mediaKey]string{}
-	type media struct {
-		name string
-		data []byte
-	}
-	var parts []media
+	ids := map[*mediaPart]string{}
+	var parts []*mediaPart // new parts to write
 	for i, si := range s.images {
 		img := si.img
-		key := mediaKey{&img.Data[0], len(img.Data)}
-		rid, ok := ids[key]
+		rid, ok := ids[si.media]
 		if !ok {
-			s.w.media++
-			ext := "png"
-			if img.ContentType == "image/jpeg" {
-				ext = "jpeg"
+			if si.media.name == "" {
+				s.w.media++
+				ext := "png"
+				if img.ContentType == "image/jpeg" {
+					ext = "jpeg"
+				}
+				si.media.name = fmt.Sprintf("xl/media/image%d.%s", s.w.media, ext)
+				parts = append(parts, si.media)
 			}
-			name := fmt.Sprintf("xl/media/image%d.%s", s.w.media, ext)
-			rid = p.AddRel(part, opc.RelImage, name, false)
-			ids[key] = rid
-			parts = append(parts, media{name, img.Data})
+			rid = p.AddRel(part, opc.RelImage, si.media.name, false)
+			ids[si.media] = rid
 		}
 		a := img.Anchor
 		cx, cy := toEMU(a.Width), toEMU(a.Height)

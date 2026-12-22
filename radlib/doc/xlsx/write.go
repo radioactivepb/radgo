@@ -82,6 +82,7 @@ type Writer struct {
 	// blocks of 1024 used by comments.
 	media       int
 	shapeBlocks int
+	mediaParts  map[[32]byte]*mediaPart
 }
 
 // NewWriter returns a Writer that writes a workbook to w.

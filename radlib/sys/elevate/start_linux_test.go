@@ -403,7 +403,7 @@ func TestCloseWithLingeringChild(t *testing.T) {
 // readLimits is this process's soft and hard limits that Serve resets.
 func readLimits() map[string][2]uint64 {
 	m := map[string][2]uint64{}
-	for name, res := range map[string]int{"FSIZE": syscall.RLIMIT_FSIZE, "CPU": syscall.RLIMIT_CPU, "AS": syscall.RLIMIT_AS, "DATA": syscall.RLIMIT_DATA, "CORE": syscall.RLIMIT_CORE} {
+	for name, res := range map[string]int{"FSIZE": syscall.RLIMIT_FSIZE, "CPU": syscall.RLIMIT_CPU, "AS": syscall.RLIMIT_AS, "DATA": syscall.RLIMIT_DATA, "STACK": syscall.RLIMIT_STACK, "CORE": syscall.RLIMIT_CORE} {
 		var l syscall.Rlimit
 		if syscall.Getrlimit(res, &l) == nil {
 			m[name] = [2]uint64{l.Cur, l.Max}
@@ -424,7 +424,7 @@ func TestServeResetsLimits(t *testing.T) {
 	// Only the soft limits: raising a hard one again takes
 	// CAP_SYS_RESOURCE, which the user running the test may not have.
 	had := readLimits()
-	cmd := exec.Command(sh, "-c", "ulimit -S -f 8 && ulimit -S -t 1000 && ulimit -S -v 20000000 && exec \"$0\"", exe)
+	cmd := exec.Command(sh, "-c", "ulimit -S -f 8 && ulimit -S -t 1000 && ulimit -S -v 20000000 && ulimit -S -s 1024 && exec \"$0\"", exe)
 	cmd.Env = []string{"ELEVATE_FAKE_PKEXEC=realserve"}
 	cmd.Stderr = os.Stderr
 	in, _ := cmd.StdinPipe()
@@ -448,11 +448,14 @@ func TestServeResetsLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	const unlimited = ^uint64(0)
-	for name, want := range map[string]uint64{"FSIZE": unlimited, "CPU": unlimited, "AS": unlimited, "DATA": unlimited, "CORE": 0} {
-		if had[name][1] < want {
+	for name, want := range map[string][2]uint64{
+		"FSIZE": {unlimited, unlimited}, "CPU": {unlimited, unlimited}, "AS": {unlimited, unlimited},
+		"DATA": {unlimited, unlimited}, "STACK": {8 << 20, unlimited}, "CORE": {},
+	} {
+		if had[name][1] < want[1] {
 			continue // the test's own hard limit is lower: see above
 		}
-		if got := st.Limits[name]; got != [2]uint64{want, want} {
+		if got := st.Limits[name]; got != want {
 			t.Errorf("RLIMIT_%s in the helper = %d, want %d", name, got, want)
 		}
 	}

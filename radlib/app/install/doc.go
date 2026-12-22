@@ -112,15 +112,17 @@
 //  1. Delete the record the error names, radlib-install/<ID>.json in
 //     ~/.local/share (Linux), %LOCALAPPDATA% (Windows) or
 //     ~/Library/Application Support (macOS).
-//  2. Delete what the old install left, since without the record Install
-//     takes it for the user's own (ErrExists, naming the file): a folder
-//     chosen with Options.Dir, or the default places. Linux:
-//     ~/.local/share/<ID>, the command link in ~/.local/bin and the icons
-//     ~/.local/share/icons/hicolor/*/apps/<ID>.png. Windows: the
-//     folder %LOCALAPPDATA%\Programs\<Name> and the Start Menu and
-//     Desktop shortcuts. macOS: nothing, an older bundle of the same app
-//     is replaced.
-//  3. Install again.
+//  2. Start the installed program itself, from its install folder, and
+//     install again: it takes over the copy that is there. Do not delete
+//     that folder. It may hold the only copy of the program (a downloaded
+//     AppImage is moved there), and on Linux ~/.local/share/<ID> is also
+//     where sys/dirs puts the app's data.
+//  3. Without the record Install takes other files of the old install for
+//     the user's own and stops at each with ErrExists: delete the file it
+//     names and install again. These are the icons
+//     ~/.local/share/icons/hicolor/*/apps/<ID>.png and the command link in
+//     ~/.local/bin on Linux, the Start Menu and Desktop shortcuts on
+//     Windows, and any Options.Files.
 //
 // The program should show the user that error rather than delete the
 // record itself: the record is all that says which files are the

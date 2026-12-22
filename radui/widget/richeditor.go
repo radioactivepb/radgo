@@ -420,7 +420,14 @@ func (e *RichEditor) para(i int, para string) *richPara {
 	if pos < b || len(spans) == 0 {
 		spans = append(spans, text.Span{Text: t[pos:b], Style: plain})
 	}
-	if ed.preedit != "" && a <= ed.caret && ed.caret <= b {
+	composing := ed.preedit != "" && a <= ed.caret && ed.caret <= b
+	if !composing { // the preedit moves the offsets the marks are in
+		if marks := e.marksOf(i, t[a:b]); len(marks) > 0 {
+			spans, rp.marks = markSpans(spans, marks)
+			key.WriteString(styleKey("", marks))
+		}
+	}
+	if composing {
 		st := plain
 		if r := e.insFormat(ed.caret, ed.caret); !r.plain() && !mono {
 			st = e.spanStyle(th, r, size, style, mono, maxW)
@@ -432,6 +439,59 @@ func (e *RichEditor) para(i int, para string) *richPara {
 	rp.spans = spans
 	rp.key = key.String()
 	return rp
+}
+
+// marksOf returns the marks over paragraph i, whose text is para: a
+// FindBar's matches.
+func (e *RichEditor) marksOf(i int, para string) []TextStyle {
+	return withFindMarks(e.area.ed.findMarks, i, para, nil)
+}
+
+// markSpans lays marks, in order and not overlapping, over a paragraph's
+// spans: their colours, lines and backgrounds, and, apart, their wavy
+// underlines. The spans keep their faces, and pictures stay as they are.
+func markSpans(spans []text.Span, marks []TextStyle) ([]text.Span, []wavyMark) {
+	var out []text.Span
+	var wavy []wavyMark
+	k, pos := 0, 0
+	for _, sp := range spans {
+		end := pos + len(sp.Text)
+		for at := pos; at < end; {
+			for k < len(marks) && marks[k].End <= at {
+				k++
+			}
+			next, st := end, sp.Style
+			if k < len(marks) {
+				if m := marks[k]; m.Start > at {
+					next = min(end, m.Start)
+				} else {
+					next = min(end, m.End)
+					if st.Inline == nil {
+						if m.Color.A != 0 {
+							st.Color = m.Color
+						}
+						if m.Background.A != 0 {
+							st.Background = m.Background
+						}
+						st.Underline = st.Underline || m.Underline
+						st.Strikethrough = st.Strikethrough || m.Strikethrough
+					}
+				}
+			}
+			out = append(out, text.Span{Text: sp.Text[at-pos : next-pos], Style: st})
+			at = next
+		}
+		if sp.Text == "" {
+			out = append(out, sp)
+		}
+		pos = end
+	}
+	for _, m := range marks {
+		if m.Wavy.A != 0 && m.Start < m.End && m.End <= pos {
+			wavy = append(wavy, wavyMark{m.Start, m.End, m.Wavy})
+		}
+	}
+	return out, wavy
 }
 
 // themeTag tells layouts made with different themes apart.

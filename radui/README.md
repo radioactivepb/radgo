@@ -498,8 +498,8 @@ quotes and code blocks. It reads and writes Markdown, `Block`s and HTML,
 copies and pastes them (HTML through `FromHTML`, pictures through
 `OnPasteImage`), keeps Markdown it cannot show as formats (a table, raw
 HTML) as source, and gives its commands as `Action`s for a toolbar
-(`FormatActions`). `go run ./examples/composer` is a small chat
-composer:
+(`FormatActions`). A `FindBar` finds and replaces in it. `go run
+./examples/composer` is a small chat composer:
 
 ```go
 ed := widget.NewRichEditor(nil)

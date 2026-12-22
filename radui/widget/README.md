@@ -9891,7 +9891,7 @@ type FileDialoger interface {
 <a name="FindBar"></a>
 ## type FindBar
 
-FindBar is a find and replace bar over a CodeEditor, TextArea, DocView or MarkdownView: a query field with match case, whole word and regular expression toggles, a "3 of 12" count, previous and next buttons and, for an editable target, a replacement field with Replace and Replace All. While it is open every match in the target is highlighted (the theme's Highlight colour) and the current one is selected. Matches are found a line at a time, so a match does not span lines, and a pattern that matches the empty string finds only its non\-empty matches.
+FindBar is a find and replace bar over a CodeEditor, TextArea, RichEditor, DocView or MarkdownView: a query field with match case, whole word and regular expression toggles, a "3 of 12" count, previous and next buttons and, for an editable target, a replacement field with Replace and Replace All. While it is open every match in the target is highlighted (the theme's Highlight colour) and the current one is selected. Matches are found a line at a time, so a match does not span lines, and a pattern that matches the empty string finds only its non\-empty matches.
 
 A FindBar is a container: it shows the bar, while open, above content, the widget that holds the target (the target itself, or a ScrollView around a DocView). Put the FindBar where content would have gone. Keys pressed anywhere inside it work as in most editors:
 
@@ -9901,7 +9901,9 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 - Alt\+C, Alt\+W and Alt\+R (macOS: Primary\+Alt\+C, W, R) toggle match case, whole word and regular expression.
 - Escape closes the bar and gives the keyboard back to the widget that had it when the bar opened (else the target).
 
-Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, any DocView) gets no replacement field.
+Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
+
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -9927,7 +9929,7 @@ type FindBar struct {
 func NewFindBar(target, content Widget) *FindBar
 ```
 
-NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, or an Experimental \*terminal.Output or \*terminal.View (package widget/terminal), else NewFindBar panics. Over a terminal.View the bar also opens on Primary\+Shift\+F, since the view sends Primary\+F to its program.
+NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, or an Experimental \*RichEditor, \*terminal.Output or \*terminal.View (package widget/terminal), else NewFindBar panics. Over a terminal.View the bar also opens on Primary\+Shift\+F, since the view sends Primary\+F to its program.
 
 <details><summary>Example</summary>
 <p>
@@ -9999,6 +10001,42 @@ func main() {
 
 ```
 2
+```
+
+</p>
+</details>
+
+<details><summary>Example (Rich Editor)</summary>
+<p>
+
+In a RichEditor a replacement keeps the formats of the text it replaces.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	ed := widget.NewRichEditor(nil)
+	ed.SetMarkdown("Meet on **Monday**, not on [Monday](https://example.com).")
+	find := widget.NewFindBar(ed, nil)
+	find.OpenReplace()
+	find.SetQuery("Monday")
+	find.SetReplacement("Friday")
+	fmt.Println(find.ReplaceAll())
+	fmt.Print(ed.Markdown())
+}
+```
+
+#### Output
+
+```
+2
+Meet on **Friday**, not on [Friday](https://example.com).
 ```
 
 </p>
@@ -10110,7 +10148,7 @@ Query returns the text searched for.
 func (f *FindBar) Replace()
 ```
 
-Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target, nor when the replacement would pass a TextArea's SetMaxLength (the match stays selected).
+Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target, nor when the replacement would pass the SetMaxLength of a TextArea or RichEditor (the match stays selected).
 
 <a name="FindBar.ReplaceAll"></a>
 ### func (\*FindBar) ReplaceAll
@@ -10119,7 +10157,7 @@ Replace replaces the selected match with the replacement and selects the next ma
 func (f *FindBar) ReplaceAll() int
 ```
 
-ReplaceAll replaces every match with the replacement, as one undo step, and returns how many it replaced. It does nothing on a read\-only target, nor on a TextArea whose SetMaxLength the result would pass (it then replaces none and returns 0).
+ReplaceAll replaces every match with the replacement, as one undo step, and returns how many it replaced. It does nothing on a read\-only target, nor on a TextArea or RichEditor whose SetMaxLength the result would pass (it then replaces none and returns 0).
 
 <details><summary>Example</summary>
 <p>

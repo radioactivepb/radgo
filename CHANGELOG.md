@@ -30,6 +30,8 @@ Branch `v0.4`.
 - math/geom (#89, Experimental): `Polygon.Triangulate` splits a valid polygon with holes into triangles that cover it exactly, as indices into its own vertices. No points are added, and the result is the same on every platform.
 
 ### RadUI
+- widget: `FindBar` takes a `RichEditor` (#93). A replacement keeps the formats and link of the text it replaces, Replace All is one undo step, and `SetMaxLength` and `SetReadOnly` are respected. In a TextArea, Next no longer stays at a match that ends inside a character made of several code points, Replace replaces such a match, and Replace All keeps a selection between two matches on its text.
+- widget: `RichEditor` no longer drops the text after a `|` typed into a table row that has all its cells; it is written escaped (#93).
 
 ## Unreleased (0.3)
 

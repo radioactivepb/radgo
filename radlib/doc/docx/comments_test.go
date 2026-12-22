@@ -2,6 +2,7 @@ package docx
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -201,5 +202,105 @@ func TestTextBoxInTableMarkdown(t *testing.T) {
 	}
 	if got := d.Markdown(nil); got != "| a |\n| --- |\n" {
 		t.Errorf("%q", got)
+	}
+}
+
+// Review findings on the first version.
+
+// A picture in a text box is written once (Read gives the anchor and the
+// box the same *Image), and MarkdownWith shows it once.
+func TestTextBoxPictureOnce(t *testing.T) {
+	inner := `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="12700" cy="12700"/><wp:docPr id="1" name="Logo"/><a:graphic><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="rImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+	body := `<w:p><w:r><w:t>Anchor</w:t></w:r><w:r><w:drawing><wp:anchor><wp:extent cx="100" cy="100"/><a:graphic><a:graphicData><wps:wsp><wps:txbx><w:txbxContent>` + inner + `</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`
+	rels := `<Relationship Id="rImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>`
+	data := wordFiles(t, body, rels, "", map[string]string{"word/media/logo.png": string(testPNG(t))})
+	d := readBytes(t, data)
+	if md := d.MarkdownWith(func(*Image) string { return "x" }, TextOptions{TextBoxes: true}); strings.Count(md, "![") != 1 {
+		t.Errorf("MarkdownWith: %q", md)
+	}
+	back := readBytes(t, writeDoc(t, d))
+	n := 0
+	for _, b := range back.Blocks {
+		for _, r := range b.(*Paragraph).Runs {
+			if r.Image != nil {
+				n++
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d pictures after a round trip", n)
+	}
+}
+
+// Markers of comments the document does not have are not written.
+func TestWriteDanglingCommentMarkers(t *testing.T) {
+	d := commentsDoc()
+	d.Comments = nil
+	back := readBytes(t, writeDoc(t, d))
+	for _, b := range back.Blocks {
+		for _, r := range b.(*Paragraph).Runs {
+			if r.CommentStart != 0 || r.CommentEnd != 0 {
+				t.Fatalf("marker written: %+v", r)
+			}
+		}
+	}
+}
+
+// A comment inside a field's result keeps the field whole on Write.
+func TestCommentInsideField(t *testing.T) {
+	body := `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>DATE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>12</w:t></w:r><w:commentRangeStart w:id="1"/><w:r><w:t>34</w:t></w:r><w:commentRangeEnd w:id="1"/><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`
+	rels := `<Relationship Id="rC" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>`
+	d := readBytes(t, wordFiles(t, body, rels, "", map[string]string{"word/comments.xml": `<w:comments><w:comment w:id="1" w:author="A"><w:p><w:r><w:t>c</w:t></w:r></w:p></w:comment></w:comments>`}))
+	back := readBytes(t, writeDoc(t, d))
+	var fields, text []string
+	for _, r := range back.Blocks[0].(*Paragraph).Runs {
+		if r.Text != "" {
+			fields = append(fields, r.Field)
+			text = append(text, r.Text)
+		}
+	}
+	if strings.Join(text, "") != "1234" || len(fields) != 2 || fields[0] != "DATE" || fields[1] != "DATE" {
+		t.Errorf("runs %q %q", text, fields)
+	}
+	if back.Text() != "1234\n" {
+		t.Errorf("Text %q", back.Text())
+	}
+}
+
+// Markers left after the last paragraph of a part stay in that part.
+func TestPendingMarkersStayInPart(t *testing.T) {
+	body := `<w:p><w:r><w:t>body</w:t></w:r></w:p><w:commentRangeStart w:id="1"/><w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:commentRangeEnd w:id="1"/>` +
+		`<w:sectPr><w:headerReference w:type="default" r:id="rH"/></w:sectPr>`
+	rels := hdrRel("rH", "header", "header1.xml") + `<Relationship Id="rF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>`
+	d := readBytes(t, wordFiles(t, body, rels, "", map[string]string{
+		"word/header1.xml":   `<w:hdr><w:p><w:r><w:t>H</w:t></w:r></w:p><w:commentRangeStart w:id="2"/></w:hdr>`,
+		"word/footnotes.xml": `<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>note</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+	}))
+	// The range end after the closing table goes to the body's last
+	// paragraph; the start went to the cell's paragraph.
+	first := d.Blocks[0].(*Paragraph).Runs
+	if first[len(first)-1].CommentEnd != 1 {
+		t.Errorf("body: %+v", first)
+	}
+	hdr := d.Section.Header.Default[0].(*Paragraph).Runs
+	if hdr[len(hdr)-1].CommentStart != 2 {
+		t.Errorf("header: %+v", hdr)
+	}
+	for _, r := range d.Footnotes[1][0].(*Paragraph).Runs {
+		if r.CommentStart != 0 || r.CommentEnd != 0 {
+			t.Errorf("marker leaked into a footnote: %+v", r)
+		}
+	}
+}
+
+func TestCommentIDsCapped(t *testing.T) {
+	rd := &reader{}
+	for i := 0; i < maxComments; i++ {
+		if rd.commentID(strconv.Itoa(i)) == 0 {
+			t.Fatal("cap too early")
+		}
+	}
+	if rd.commentID("x") != 0 || rd.commentID("5") != 6 {
+		t.Error("cap not applied")
 	}
 }

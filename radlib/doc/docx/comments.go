@@ -16,13 +16,16 @@ const (
 
 	// maxPending bounds the comment markers kept between paragraphs.
 	maxPending = 1024
+	// maxComments bounds the comment IDs a document may use; markers and
+	// comments past it are ignored.
+	maxComments = 1 << 16
 	// maxTextBoxDepth is how deep text boxes nest before deeper ones
 	// are skipped (Word allows none inside another).
 	maxTextBoxDepth = 8
 )
 
 // commentID returns the Document.Comments ID for a file's comment ID,
-// numbering new ones in order.
+// numbering new ones in order, or 0 past maxComments.
 func (rd *reader) commentID(fileID string) int {
 	if id, ok := rd.commentIDs[fileID]; ok {
 		return id
@@ -30,6 +33,9 @@ func (rd *reader) commentID(fileID string) int {
 	if rd.commentIDs == nil {
 		rd.commentIDs = map[string]int{}
 		rd.commentState = map[int]uint8{}
+	}
+	if len(rd.commentIDs) >= maxComments {
+		return 0
 	}
 	id := len(rd.commentIDs) + 1
 	rd.commentIDs[fileID] = id
@@ -44,6 +50,9 @@ func (rd *reader) commentMarker(e *elem) (Run, bool) {
 		return Run{}, false
 	}
 	id := rd.commentID(fid)
+	if id == 0 {
+		return Run{}, false
+	}
 	if e.name == "commentRangeStart" {
 		rd.commentState[id] |= commentStarted
 		return Run{CommentStart: id}, true
@@ -61,12 +70,15 @@ func (rd *reader) commentReference(e *elem, ctx *paraCtx, link string) {
 		return
 	}
 	id := rd.commentID(fid)
+	if id == 0 {
+		return
+	}
 	st := rd.commentState[id]
 	if st&commentStarted == 0 {
-		ctx.push(Run{CommentStart: id, Link: link}, 0)
+		ctx.pushMarker(Run{CommentStart: id, Link: link})
 	}
 	if st&commentEnded == 0 {
-		ctx.push(Run{CommentEnd: id, Link: link}, 0)
+		ctx.pushMarker(Run{CommentEnd: id, Link: link})
 	}
 	rd.commentState[id] = commentStarted | commentEnded
 }
@@ -90,8 +102,7 @@ func (rd *reader) textBoxes(e *elem, ctx *paraCtx, base Run) {
 			rd.tbDepth++
 			blocks := rd.blocks(k, ctx.rels)
 			rd.tbDepth--
-			r := Run{TextBox: &TextBox{Blocks: blocks}, Link: base.Link}
-			ctx.push(r, 0)
+			ctx.pushMarker(Run{TextBox: &TextBox{Blocks: blocks}, Link: base.Link})
 		}
 	}
 	walk(e)
@@ -118,7 +129,7 @@ func (rd *reader) readComments(part string) {
 			continue
 		}
 		id := rd.commentID(c.attr("id"))
-		if _, dup := out[id]; dup {
+		if _, dup := out[id]; dup || id == 0 {
 			continue
 		}
 		cm := &Comment{Author: c.attr("author"), Initials: c.attr("initials")}
@@ -144,8 +155,16 @@ func (rd *reader) readComments(part string) {
 const ctComments = "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"
 
 // commentMarks writes the comment markers of a run: a range start, and a
-// range end with its reference mark.
-func commentMarks(b *bytes.Buffer, r Run) {
+// range end with its reference mark. Markers of comments the document
+// does not have are left out: Word refuses a reference to a missing
+// comment.
+func (dw *docWriter) commentMarks(b *bytes.Buffer, r Run) {
+	if dw.doc.Comments[r.CommentStart] == nil {
+		r.CommentStart = 0
+	}
+	if dw.doc.Comments[r.CommentEnd] == nil {
+		r.CommentEnd = 0
+	}
 	if r.CommentStart != 0 {
 		fmt.Fprintf(b, `<w:commentRangeStart w:id="%d"/>`, r.CommentStart)
 	}

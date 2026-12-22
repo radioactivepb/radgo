@@ -67,6 +67,24 @@ type mdWriter struct {
 	pad      *int // empty cells left for padding short table rows (#392)
 	opt      TextOptions
 	tbDepth  int // text boxes open around the blocks being written
+	// skip holds the images of paragraphs whose text boxes are being
+	// written: a picture in a text box is also its anchor's image.
+	skip map[*Image]int
+}
+
+// skipAnchorImages adds (d 1) or removes (d -1) p's images from m.skip.
+func (m *mdWriter) skipAnchorImages(p *Paragraph, d int) {
+	for _, r := range p.Runs {
+		if r.Image == nil {
+			continue
+		}
+		if m.skip == nil {
+			m.skip = map[*Image]int{}
+		}
+		if m.skip[r.Image] += d; m.skip[r.Image] <= 0 {
+			delete(m.skip, r.Image)
+		}
+	}
 }
 
 // maxPaddedCells bounds the empty cells Markdown adds to pad short table
@@ -93,6 +111,7 @@ func (m *mdWriter) blocks(blocks []Block, prefix string) {
 		case *Paragraph:
 			m.paragraph(x, prefix)
 			if m.opt.TextBoxes && m.tbDepth < maxTextBoxDepth {
+				m.skipAnchorImages(x, 1)
 				for _, r := range x.Runs {
 					if r.TextBox != nil {
 						m.tbDepth++
@@ -100,6 +119,7 @@ func (m *mdWriter) blocks(blocks []Block, prefix string) {
 						m.tbDepth--
 					}
 				}
+				m.skipAnchorImages(x, -1)
 			}
 		case *Table:
 			m.endCode()
@@ -251,6 +271,9 @@ func (m *mdWriter) inlines(runs []Run) string {
 			}
 			continue
 		case r.Image != nil:
+			if m.skip[r.Image] > 0 {
+				continue
+			}
 			url := ""
 			if m.imageURL != nil {
 				url = m.imageURL(r.Image)
@@ -403,11 +426,13 @@ func (m *mdWriter) cell(blocks []Block, header bool, depth int) {
 		}
 		m.b.WriteString(strings.TrimSpace(strings.ReplaceAll(m.inlines(runs), "\\\n", "<br>")))
 		if m.opt.TextBoxes && depth < maxTextBoxDepth {
+			m.skipAnchorImages(p, 1)
 			for _, r := range p.Runs {
 				if r.TextBox != nil {
 					m.cell(r.TextBox.Blocks, false, depth+1)
 				}
 			}
+			m.skipAnchorImages(p, -1)
 		}
 	}
 }

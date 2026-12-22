@@ -128,7 +128,8 @@
 // untrusted files bounds the time by choosing the output size. A drop
 // shadow of the whole output costs about 80 units a pixel. Shapes and opacity
 // layers drawn straight on the canvas are outside this budget: they cost
-// what drawing them yourself would, at most MaxNodes times the canvas.
+// what drawing them with gfx costs, and MaxNodes bounds their number,
+// counting an SVG image again each time it is shown.
 //
 // A <filter> may have 256 primitives. A filtered group is worked on as
 // far around the canvas as its filters bring content in from, up to 8

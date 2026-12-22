@@ -677,6 +677,7 @@ func (op Image) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 		return nil, err
 	}
 	if op.Draw != nil {
+		c.pool = nil // Draw may need the memory
 		s := gfx.NewSurfaceFrom(out.pix, c.w, c.h, c.w*4)
 		s.SetTransform(c.xf)
 		op.Draw(s)

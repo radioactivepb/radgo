@@ -32,7 +32,8 @@ type evalCtx struct {
 	opts         Options
 
 	sourceGraphic, sourceAlpha, transparent *buffer
-	// pool holds the pixels of freed buffers, for reuse.
+	// pool holds the pixels of freed buffers, for reuse. They are not
+	// live, but together with the live ones they stay inside MaxLive.
 	pool [][]byte
 }
 
@@ -96,6 +97,9 @@ func (c *evalCtx) alloc(linear bool) (*buffer, error) {
 func (c *evalCtx) scratch(n int64) (func(), error) {
 	if n < 0 || *c.live+n > c.opts.MaxLive {
 		return nil, fmt.Errorf("%w: live buffers", ErrTooLarge)
+	}
+	if *c.live+n+int64(len(c.pool))*c.pixels() > c.opts.MaxLive {
+		c.pool = nil
 	}
 	c.addLive(n)
 	return func() { c.addLive(-n) }, nil

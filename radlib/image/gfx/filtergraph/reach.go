@@ -11,8 +11,8 @@ import (
 // offsets, three standard deviations of each blur, radii and
 // displacements on the way from the source to the last node. A caller
 // that shows only part of the result needs the source that far around
-// it. It is infinite with a Tile, which can bring any pixel anywhere,
-// and never negative. Experimental: new in 0.3.
+// it. It is infinite with a Tile or EdgeWrap, which can bring a pixel in
+// from anywhere, and never negative. Experimental: new in 0.3.
 func (g *Graph) Reach(t gfx.Affine) (x, y float64) {
 	// far holds the reach of each node's result.
 	far := make([][2]float64, len(g.Nodes))
@@ -57,6 +57,9 @@ func blurReach(s float64) float64 {
 }
 
 func (op GaussianBlur) reach(sx, sy float64) (float64, float64) {
+	if op.Edge == EdgeWrap {
+		return math.Inf(1), math.Inf(1)
+	}
 	return blurReach(op.StdDevX * sx), blurReach(op.StdDevY * sy)
 }
 
@@ -85,6 +88,9 @@ func (op DisplacementMap) reach(sx, sy float64) (float64, float64) {
 func (op ConvolveMatrix) reach(sx, sy float64) (float64, float64) {
 	if !op.valid() {
 		return 0, 0
+	}
+	if op.Edge == EdgeWrap {
+		return math.Inf(1), math.Inf(1)
 	}
 	return float64(op.OrderX), float64(op.OrderY)
 }

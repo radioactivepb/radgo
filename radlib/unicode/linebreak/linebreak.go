@@ -478,7 +478,7 @@ func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T] {
 	if len(s) > 0 {
 		r, n := utf8g.DecodeRune(s)
 		u := lookup(r)
-		if b.dict != nil && u.flags&flagSA != 0 {
+		if b.dict != nil && saBase(u) {
 			startRun(b, 0)
 		}
 		b.consume(u)
@@ -521,11 +521,13 @@ func (b *Breaker[T]) Next() (pos int, mandatory bool) {
 			// A queued dictionary break turns "no break" inside an SA
 			// run into an opportunity. It is checked before a new
 			// window starts here, which clears the queue.
-			if queued(b.sa, pos) && res == noBreak {
+			// Only a break between two SA units can be queued, so
+			// only LB28 (AL × AL) and LB9 are overridden.
+			if queued(b.sa, pos) && res == noBreak && b.st.prev.flags&flagSA != 0 && cur.flags&flagSA != 0 {
 				res = allowBreak
 			}
 			if b.sa == nil || pos >= b.sa.end {
-				if (b.sa != nil && b.sa.cont && pos == b.sa.end) || cur.flags&flagSA != 0 {
+				if (b.sa != nil && b.sa.cont && pos == b.sa.end) || saBase(cur) {
 					startRun(b, pos)
 				}
 			}

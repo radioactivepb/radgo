@@ -75,6 +75,10 @@ func queued(sa *saRun, pos int) bool {
 
 func markClass(c uint8) bool { return c == clCM || c == clZWJ }
 
+// saBase reports whether u can start an SA run: an SA character that is
+// not a mark. An SA mark after other text attaches to that text (LB9).
+func saBase(u unit) bool { return u.flags&flagSA != 0 && !markClass(u.cl) }
+
 // startRun reads the SA run (or the rest of a cut one) starting at byte
 // offset start, at most maxWindow runes, asks b.dict for its word breaks
 // and queues those that pass the checks.
@@ -108,19 +112,23 @@ func startRun[T Text](b *Breaker[T], start int) {
 	}
 	n := len(sa.runes)
 	sa.offs = append(sa.offs, p) // offs[n]: where the window's runes end
+	// isBase reports whether a window may start at rune k (k <= n): not
+	// at a mark and not just after a ZWJ.
+	isBase := func(k int) bool {
+		var r rune
+		if k < n {
+			r = sa.runes[k]
+		} else {
+			r, _ = utf8g.DecodeRune(s[p:])
+		}
+		return !markClass(lookup(r).cl) && lookup(sa.runes[k-1]).cl != clZWJ
+	}
 	cut := n
 	if sa.cont {
-		// End the window before a base character (not a mark, not after
-		// ZWJ), so the next window starts with one, if one is in the
-		// second half.
+		// End the window before a base character, so the next window
+		// starts with one, if one is in the second half.
 		for k := n; k > n/2; k-- {
-			var r rune
-			if k < n {
-				r = sa.runes[k]
-			} else {
-				r, _ = utf8g.DecodeRune(s[p:])
-			}
-			if !markClass(lookup(r).cl) && lookup(sa.runes[k-1]).cl != clZWJ {
+			if isBase(k) {
 				cut = k
 				break
 			}
@@ -150,6 +158,17 @@ func startRun[T Text](b *Breaker[T], start int) {
 		// words around the cut in full.
 		sa.end = sa.offs[last]
 	default:
-		sa.end = sa.offs[cut]
+		// No break kept in the second half: restart just before the
+		// margin, so breaks dropped there are found again (a break at
+		// a window's start is not reported), at a base character if
+		// there is one.
+		k := limit - 1
+		for j := limit - 1; j > cut/2; j-- {
+			if isBase(j) {
+				k = j
+				break
+			}
+		}
+		sa.end = sa.offs[k]
 	}
 }

@@ -123,6 +123,10 @@ func (c *conv) paintBox(p *Path, e *Element, s *cascade.Style, bbox gfx.Rect) {
 		}
 		if st.Width > 0 {
 			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
+			if len(st.Dash) > 0 && p.Data != nil {
+				// A few bytes can ask for very many dashes.
+				c.spendN(int(measure(p.Data).dashes(p.Stroke)) / 64)
+			}
 		}
 	}
 	p.Order = paintOrder(s)

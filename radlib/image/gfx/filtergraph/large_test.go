@@ -95,7 +95,7 @@ func TestReach(t *testing.T) {
 		{"chain", []Node{{Op: Offset{DX: 5}}, {Op: Offset{DX: 5}}}, 22, 2},
 		{"longest branch", []Node{{Op: Offset{DX: 5}, Result: "a"}, {Op: Offset{DX: 50}, In: sg}, {Op: Merge{Inputs: []Input{in("a"), {}}}}}, 101, 1},
 		{"unused branch", []Node{{Op: Offset{DX: 50}}, {Op: Offset{DX: 5}, In: sg}}, 11, 1},
-		{"wrap", []Node{{Op: ConvolveMatrix{OrderX: 1, OrderY: 1, Kernel: []float64{1}, Edge: EdgeWrap}}}, math.Inf(1), math.Inf(1)},
+		{"wrap", []Node{{Op: ConvolveMatrix{OrderX: 2, OrderY: 1, Kernel: []float64{1, 0}, Edge: EdgeWrap}}}, math.Inf(1), 0},
 		{"tile", []Node{{Op: Tile{}}}, math.Inf(1), math.Inf(1)},
 	} {
 		x, y := (&Graph{Nodes: tc.nodes}).Reach(gfx.Scale(2, -3))

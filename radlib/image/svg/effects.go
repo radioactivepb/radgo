@@ -113,6 +113,9 @@ func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	key := fxKey{e, bbox, c.viewport()}
 	if c.ctxPath == nil {
 		if r, ok := c.clipMemo[key]; ok {
+			// The clip path is shared, but its segments are clipped to
+			// again for every group.
+			c.spendN(r.cost)
 			return r.cp, r.ok
 		}
 	}
@@ -121,7 +124,11 @@ func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 		if c.clipMemo == nil {
 			c.clipMemo = map[fxKey]clipResult{}
 		}
-		c.clipMemo[key] = clipResult{cp, ok}
+		cost := 0
+		if ok && simpleClip(cp) {
+			cost = segments(cp.Root.Children[0].(*Path).Data) / 64
+		}
+		c.clipMemo[key] = clipResult{cp, ok, cost}
 	}
 	return cp, ok
 }
@@ -135,6 +142,8 @@ type fxKey struct {
 type clipResult struct {
 	cp *ClipPath
 	ok bool
+	// cost is what using it again takes from the node budget.
+	cost int
 }
 
 type maskResult struct {

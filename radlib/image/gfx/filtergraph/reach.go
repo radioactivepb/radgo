@@ -56,9 +56,18 @@ func blurReach(s float64) float64 {
 	return math.Ceil(3*s) + 1
 }
 
+// wrapReach is the reach along an axis that EdgeWrap wraps around, when
+// the op spreads along it at all.
+func wrapReach(spreads bool) float64 {
+	if spreads {
+		return math.Inf(1)
+	}
+	return 0
+}
+
 func (op GaussianBlur) reach(sx, sy float64) (float64, float64) {
 	if op.Edge == EdgeWrap {
-		return math.Inf(1), math.Inf(1)
+		return wrapReach(op.StdDevX > 0), wrapReach(op.StdDevY > 0)
 	}
 	return blurReach(op.StdDevX * sx), blurReach(op.StdDevY * sy)
 }
@@ -90,7 +99,7 @@ func (op ConvolveMatrix) reach(sx, sy float64) (float64, float64) {
 		return 0, 0
 	}
 	if op.Edge == EdgeWrap {
-		return math.Inf(1), math.Inf(1)
+		return wrapReach(op.OrderX > 1), wrapReach(op.OrderY > 1)
 	}
 	return float64(op.OrderX), float64(op.OrderY)
 }

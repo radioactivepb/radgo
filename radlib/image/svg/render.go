@@ -80,6 +80,7 @@ const (
 	workNode      = 500 // each path, group and image, whatever its size
 	workSegment   = 100 // each segment of a path filled or clipped to
 	workDash      = 400 // each segment or dash of a path stroked
+	workPoint     = 40  // each point of the circles of round joins and caps
 )
 
 // Filter limits: a filtered group works on at most maxFilterPixels
@@ -121,6 +122,9 @@ type renderer struct {
 	// of the rendering: a mask, clip path, tile or filter input that
 	// lacks something is not used.
 	dropped int
+	// crowded counts those of them that found too many layers open. They
+	// may fit later, so what lacks them is not remembered as missing.
+	crowded int
 	// offscreen is above 0 while drawing on an offscreen surface rather
 	// than on the canvas.
 	offscreen int
@@ -197,15 +201,41 @@ func segments(p *gfx.Path) int {
 	return n
 }
 
-// pathSize is the number of segments of a path and the length of its
-// control polygon.
-type pathSize struct{ segs, length float64 }
+// pathSize is the number of segments of a path, how many of them are
+// curves, and the length of its control polygon.
+type pathSize struct{ segs, curves, length float64 }
 
-// size measures a path, once per rendering.
-func (r *renderer) size(p *gfx.Path) pathSize {
-	if s, ok := r.sizes[p]; ok {
-		return s
+// lines estimates how many lines gfx draws the path with at a scale: a
+// curve takes about the square root of its length, up to 1000.
+func (s pathSize) lines(scale float64) float64 {
+	if s.curves == 0 {
+		return s.segs
 	}
+	return s.segs + s.curves*math.Min(1000, 2*math.Sqrt(s.length*scale/s.curves))
+}
+
+// dashes estimates how many dashes a stroke of the path has. gfx draws
+// a stroke of more than maxDashes solid. The control polygon of a curve
+// is longer than the curve, so one a few times past the limit may still
+// be dashed.
+func (s pathSize) dashes(st *Stroke) float64 {
+	const maxDashes = 1 << 18
+	total := 0.0
+	for _, d := range st.Dash {
+		total += d
+	}
+	if !(total > 0) {
+		return 0
+	}
+	n := s.length / total * float64(len(st.Dash))
+	if n > 4*maxDashes || (s.curves == 0 && n > maxDashes) || math.IsNaN(n) {
+		return 0
+	}
+	return math.Min(n, maxDashes)
+}
+
+// measure sizes a path.
+func measure(p *gfx.Path) pathSize {
 	var s pathSize
 	var cur, start gfx.Point
 	to := func(q gfx.Point) {
@@ -220,31 +250,47 @@ func (r *renderer) size(p *gfx.Path) pathSize {
 		case gfx.PathClose:
 			to(start)
 		default:
+			if len(pts) > 1 {
+				s.curves++
+			}
 			for _, q := range pts {
 				to(q)
 			}
 		}
 	})
-	if r.sizes == nil {
-		r.sizes = map[*gfx.Path]pathSize{}
-	}
-	r.sizes[p] = s
 	return s
 }
 
-// strokeWork is the work of a stroke's outline: its segments and dashes.
-func (r *renderer) strokeWork(p *gfx.Path, st *Stroke) float64 {
+// size measures a path, once per rendering.
+func (r *renderer) size(p *gfx.Path) pathSize {
+	s, ok := r.sizes[p]
+	if !ok {
+		s = measure(p)
+		if r.sizes == nil {
+			r.sizes = map[*gfx.Path]pathSize{}
+		}
+		r.sizes[p] = s
+	}
+	return s
+}
+
+// strokeWork is the work of a stroke's outline at a scale: its lines and
+// dashes, and the circles that round joins and caps draw at their ends.
+func (r *renderer) strokeWork(p *gfx.Path, st *Stroke, scale float64) float64 {
+	const maxCircle, maxPoints = 512, 1 << 23 // gfx's limits
 	s := r.size(p)
-	n, total := s.segs, 0.0
-	for _, d := range st.Dash {
-		total += d
+	n := s.lines(scale) + s.dashes(st)
+	w := n * workDash
+	if st.Join == gfx.RoundJoin || st.Cap == gfx.RoundCap {
+		pts := math.Min(maxCircle, 8+8*math.Sqrt(st.Width*scale))
+		w += math.Min(maxPoints, 2*n*pts) * workPoint
 	}
-	if total > 0 {
-		// gfx draws a stroke of more dashes solid.
-		const maxDashes = 1 << 18
-		n += math.Min(maxDashes*math.Min(s.segs, 16), s.length/total*float64(len(st.Dash)))
-	}
-	return n * workDash
+	return w
+}
+
+// scaleOf is how much a transform lengthens lines at most, about.
+func scaleOf(m gfx.Affine) float64 {
+	return math.Max(math.Hypot(m.A, m.B), math.Hypot(m.C, m.D))
 }
 
 // inside runs fn, which draws on an offscreen surface. Clip paths in
@@ -263,6 +309,7 @@ func (r *renderer) inside(fn func()) {
 func (r *renderer) open(n int64) (func(), bool) {
 	if r.live+n > r.liveMax {
 		r.dropped++
+		r.crowded++
 		return nil, false
 	}
 	r.live += n
@@ -347,14 +394,8 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 			m := cv.Transform()
 			key := effectKey{cp, m, 0, 0}
 			if !r.clipping[key] {
-				// Groups share a clip path, so its segments count on
-				// the canvas too.
 				p := cp.Root.Children[0].(*Path)
-				cost := r.size(p.Data).segs * workSegment
-				if r.offscreen > 0 {
-					cost += float64(n) * workOffscreen
-				}
-				if !r.spend(cost) {
+				if r.offscreen > 0 && !r.spend(float64(n)*workOffscreen+r.size(p.Data).lines(scaleOf(m))*workSegment) {
 					return
 				}
 				done, ok := r.open(n)
@@ -524,11 +565,14 @@ func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, m gfx.Affine) {
 	key := effectKey{cp, m, layer.W, layer.H}
 	cov, ok := r.clips[key]
 	if !ok {
+		crowded := r.crowded
 		cov = r.coverage(cp.Root, cp.Transform.Then(m), layer.W, layer.H)
 		if cov != nil && cp.ClipPath != nil {
 			r.applyClip(cov, cp.ClipPath, m)
 		}
-		r.clips[key] = cov
+		if cov != nil || r.crowded == crowded {
+			r.clips[key] = cov
+		}
 	}
 	if cov == nil {
 		r.dropped++
@@ -543,8 +587,11 @@ func (r *renderer) applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
 	key := effectKey{mk, m, layer.W, layer.H}
 	s, ok := r.masks[key]
 	if !ok {
+		crowded := r.crowded
 		s = r.maskSurface(mk, m, layer.W, layer.H)
-		r.masks[key] = s
+		if s != nil || r.crowded == crowded {
+			r.masks[key] = s
+		}
 	}
 	if s == nil {
 		r.dropped++
@@ -641,7 +688,7 @@ func (r *renderer) fillPath(cv gfx.Canvas, p *Path) {
 	if p.Fill == nil || p.Fill.Opacity <= 0 {
 		return
 	}
-	if r.offscreen > 0 && !r.spend(r.size(p.Data).segs*workSegment) {
+	if r.offscreen > 0 && !r.spend(r.size(p.Data).lines(scaleOf(cv.Transform()))*workSegment) {
 		return
 	}
 	if !r.spendDraw(cv, p.Data.Bounds(), paintWork(p.Fill.Paint, p.Fill.Opacity)) {
@@ -659,7 +706,7 @@ func (r *renderer) strokePath(cv gfx.Canvas, p *Path) {
 	if p.Stroke == nil || p.Stroke.Opacity <= 0 {
 		return
 	}
-	if r.offscreen > 0 && !r.spend(r.strokeWork(p.Data, p.Stroke)) {
+	if r.offscreen > 0 && !r.spend(r.strokeWork(p.Data, p.Stroke, scaleOf(cv.Transform()))) {
 		return
 	}
 	if !r.spendDraw(cv, growRect(p.Data.Bounds(), strokeReach(p.Stroke)), paintWork(p.Stroke.Paint, p.Stroke.Opacity)) {
@@ -830,6 +877,7 @@ func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Aff
 		return e.s, e.tm, e.s != nil
 	}
 	kx, ky := float64(tw)/pt.Rect.W, float64(th)/pt.Rect.H
+	crowded := r.crowded
 	tile := r.alloc(tw, th)
 	tm := gfx.Scale(1/kx, 1/ky).Then(gfx.Translate(pt.Rect.X, pt.Rect.Y)).Then(pt.Transform)
 	if tile != nil {
@@ -840,7 +888,9 @@ func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Aff
 			tile = nil // incomplete
 		}
 	}
-	r.tiles[key] = tileEntry{tile, tm}
+	if tile != nil || r.crowded == crowded {
+		r.tiles[key] = tileEntry{tile, tm}
+	}
 	return tile, tm, tile != nil
 }
 

@@ -29,6 +29,7 @@ type spanStyle struct {
 	req      FontRequest
 	reqKey   string
 	face     *sfnt.Font // the first family's face; nil when none exists
+	raw      *sfnt.Font // face before variable font axes are applied
 	features []shape.Feature
 	shapeKey string // features and language, to merge spans into items
 	letter   float64
@@ -61,29 +62,53 @@ type textCache struct {
 	// asked counts FontSource calls, faces the distinct faces they
 	// returned; both are bounded per document (maxFontCalls,
 	// maxFaces), since each call can read a font file.
-	asked int
-	faces map[*sfnt.Font]bool
+	asked    int
+	faces    map[*sfnt.Font]bool
+	byFile   map[fontKey]*sfnt.Font // a FontSet's files opened so far
+	faceList []*sfnt.Font           // the faces found, in order
 }
 
 // Per-document bounds on font lookups. Past them, characters use the
 // faces already found.
 const (
 	maxFontCalls = 4096
-	maxFaces     = 64
+	maxFaces     = 64 // font files a document may open
 	maxInstances = 64
 	maxFamilies  = 16
 )
 
-// askFace calls the FontSource within the document's bounds.
+// askFace calls the FontSource within the document's bounds. For a
+// FontSet it keeps each font file it opens for the rest of the
+// document, so a document reads at most maxFaces files however its
+// requests cycle through fonts.
 func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
 	tc := c.textCache()
-	if tc.asked >= maxFontCalls || len(tc.faces) >= maxFaces {
+	if tc.asked >= maxFontCalls {
 		return nil
 	}
 	tc.asked++
+	if fs, ok := c.opts.Fonts.(*FontSet); ok {
+		k, ok := fs.match(req, r)
+		if !ok {
+			return nil
+		}
+		if f, ok := tc.byFile[k]; ok {
+			return f
+		}
+		if len(tc.byFile) >= maxFaces {
+			return nil
+		}
+		f := fs.load(k)
+		tc.byFile[k] = f
+		if f != nil {
+			tc.faceList = append(tc.faceList, f)
+		}
+		return f
+	}
 	f := c.opts.Fonts.Face(req, r)
-	if f != nil {
+	if f != nil && !tc.faces[f] {
 		tc.faces[f] = true
+		tc.faceList = append(tc.faceList, f)
 	}
 	return f
 }
@@ -114,6 +139,7 @@ func (c *conv) textCache() *textCache {
 			primary:   map[string]*sfnt.Font{},
 			used:      map[string][]*sfnt.Font{},
 			faces:     map[*sfnt.Font]bool{},
+			byFile:    map[fontKey]*sfnt.Font{},
 		}
 	}
 	return c.tcache
@@ -148,8 +174,13 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		primary := st.req
 		primary.Families = append(append([]string(nil), st.req.Families...), "serif")
 		face = c.askFace(primary, 0)
+		if face == nil && len(tc.faceList) > 0 && (tc.asked >= maxFontCalls || len(tc.byFile) >= maxFaces) {
+			// Past the document's bounds: the first face found.
+			face = tc.faceList[0]
+		}
 		tc.primary[st.reqKey] = face
 	}
+	st.raw = face
 	st.face = c.instance(face, st)
 	st.features = textFeatures(d, i)
 	var key strings.Builder
@@ -498,27 +529,40 @@ func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
 		return in
 	}
 	if len(tc.instances) >= maxInstances {
-		return f
+		// Past the bound, keep weight and width but not the optical size.
+		if k.opsz == 0 || len(tc.instances) >= 2*maxInstances {
+			return f
+		}
+		return c.instanceKey(instKey{f, k.weight, k.stretch, 0})
+	}
+	return c.instanceKey(k)
+}
+
+// instanceKey builds and caches the instance for k.
+func (c *conv) instanceKey(k instKey) *sfnt.Font {
+	tc := c.textCache()
+	if in, ok := tc.instances[k]; ok {
+		return in
 	}
 	loc := map[string]float64{}
-	for _, a := range f.Axes() {
+	for _, a := range k.f.Axes() {
 		switch a.Tag {
 		case "wght":
-			loc["wght"] = float64(st.req.Weight)
+			loc["wght"] = k.weight
 		case "wdth":
-			if st.req.Stretch != 100 {
-				loc["wdth"] = st.req.Stretch
+			if k.stretch != 100 {
+				loc["wdth"] = k.stretch
 			}
 		case "opsz":
 			// font-optical-sizing: auto follows the font size.
-			if opsz > 0 {
-				loc["opsz"] = opsz
+			if k.opsz > 0 {
+				loc["opsz"] = k.opsz
 			}
 		}
 	}
-	in := f
+	in := k.f
 	if len(loc) > 0 {
-		in = f.Instance(loc)
+		in = k.f.Instance(loc)
 	}
 	tc.instances[k] = in
 	return in
@@ -532,26 +576,43 @@ func (c *conv) runeFace(st *spanStyle, r rune) *sfnt.Font {
 	}
 	tc := c.textCache()
 	k := fallbackKey{st.reqKey, r}
-	if f, ok := tc.fallback[k]; ok {
-		return f
+	raw, ok := tc.fallback[k]
+	if !ok {
+		raw = c.fallbackFace(st, r)
+		tc.fallback[k] = raw
 	}
-	// A fallback face already found for this request that has r, so
-	// that text in another script asks the FontSource once, not once
-	// per character.
-	for _, f := range tc.used[st.reqKey] {
+	if raw == nil {
+		return st.face // draws the missing glyph
+	}
+	return c.instance(raw, st)
+}
+
+// fallbackFace finds a face, before axes are applied, for a character
+// the span's face lacks.
+func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
+	tc := c.textCache()
+	// A face already found for this request and script that has r:
+	// text in another script asks the FontSource once per script, not
+	// once per character.
+	uk := st.reqKey + "|" + shape.ScriptOf(r)
+	for _, f := range tc.used[uk] {
 		if f.GlyphIndex(r) != 0 {
-			tc.fallback[k] = f
 			return f
 		}
 	}
-	f := c.instance(c.askFace(st.req, r), st)
-	if f != nil && f != st.face {
-		tc.used[st.reqKey] = append(tc.used[st.reqKey], f)
-	}
+	f := c.askFace(st.req, r)
 	if f == nil {
-		f = st.face // draws the missing glyph
+		// Past the document's bounds, any face found so far.
+		for _, g := range tc.faceList {
+			if g.GlyphIndex(r) != 0 {
+				return g
+			}
+		}
+		return nil
 	}
-	tc.fallback[k] = f
+	if f != st.raw {
+		tc.used[uk] = append(tc.used[uk], f)
+	}
 	return f
 }
 

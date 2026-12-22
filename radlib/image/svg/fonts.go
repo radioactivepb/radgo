@@ -64,6 +64,7 @@ type FontSet struct {
 	// fonts (a box for every character); fallback skips them while
 	// another font has the character, through an index without them.
 	lastResort map[fontKey]bool
+	checked    map[fontKey]bool // fallback fonts known not to be last resort
 	noLast     *sysfont.Index
 	open       map[fontKey]*list.Element // of *openFace
 	lru        list.List
@@ -166,8 +167,17 @@ func (s *FontSet) families(req FontRequest) []string {
 
 // Face implements FontSource.
 func (s *FontSet) Face(req FontRequest, r rune) *sfnt.Font {
-	if s == nil || len(s.fonts) == 0 {
+	k, ok := s.match(req, r)
+	if !ok {
 		return nil
+	}
+	return s.load(k)
+}
+
+// match picks the font file for Face without reading its glyphs.
+func (s *FontSet) match(req FontRequest, r rune) (fontKey, bool) {
+	if s == nil || len(s.fonts) == 0 {
+		return fontKey{}, false
 	}
 	fams := s.families(req)
 	weight := req.Weight
@@ -181,10 +191,7 @@ func (s *FontSet) Face(req FontRequest, r rune) *sfnt.Font {
 	} else {
 		f, ok = s.fallback(r, fams, weight, req.Italic)
 	}
-	if !ok {
-		return nil
-	}
-	return s.load(fontKey{f.Path, f.Index})
+	return fontKey{f.Path, f.Index}, ok
 }
 
 // fallback finds a font with r, avoiding last resort fonts.
@@ -201,9 +208,16 @@ func (s *FontSet) fallback(r rune, fams []string, weight int, italic bool) (sysf
 			break
 		}
 		k := fontKey{f.Path, f.Index}
+		if s.checked[k] {
+			return f, true
+		}
 		if !s.lastResort[k] {
 			face := s.loadLocked(k)
 			if face == nil || !isLastResort(face) {
+				if s.checked == nil {
+					s.checked = map[fontKey]bool{}
+				}
+				s.checked[k] = true
 				return f, true
 			}
 			if s.lastResort == nil {

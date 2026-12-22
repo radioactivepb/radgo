@@ -99,12 +99,6 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 			evenOdd = rd.readEvenOdd(rel.Target)
 		}
 	}
-	if len(rd.pending) > 0 && len(doc.Blocks) > 0 {
-		if p, ok := doc.Blocks[len(doc.Blocks)-1].(*Paragraph); ok {
-			p.Runs = append(p.Runs, rd.pending...)
-		}
-	}
-	rd.pending = nil
 	rd.resolveSections(evenOdd)
 	if sp != nil {
 		if sz := sp.child("pgSz"); sz != nil {
@@ -170,8 +164,14 @@ type reader struct {
 	commentIDs   map[string]int
 	commentState map[int]uint8
 	pending      []Run
-	// tbDepth counts the text boxes open around the content being read.
-	tbDepth int
+	// tbDepth counts the text boxes open around the content being read,
+	// blocksDepth the blocks calls.
+	tbDepth     int
+	blocksDepth int
+	// pictures holds the image read for each blip or imagedata element,
+	// so a picture in a text box, which the anchoring drawing also
+	// shows, is one *Image.
+	pictures map[*elem]*Image
 }
 
 // style is a paragraph, character or table style.
@@ -379,6 +379,25 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 		return nil
 	}
 	var out []Block
+	rd.blocksDepth++
+	defer func() {
+		rd.blocksDepth--
+		// Comment markers after the last paragraph go at its end; the
+		// rest of a part's markers are dropped, not carried into the
+		// next part.
+		if len(rd.pending) > 0 {
+			for i := len(out) - 1; i >= 0; i-- {
+				if p, ok := out[i].(*Paragraph); ok {
+					p.Runs = append(p.Runs, rd.pending...)
+					rd.pending = rd.pending[:0]
+					break
+				}
+			}
+			if rd.blocksDepth == 0 {
+				rd.pending = rd.pending[:0]
+			}
+		}
+	}()
 	var dropCap []Run
 	for _, k := range e.kids {
 		switch k.name {
@@ -469,6 +488,17 @@ type paraCtx struct {
 func (ctx *paraCtx) push(r Run, occ int) {
 	ctx.runs = append(ctx.runs, r)
 	ctx.occ = append(ctx.occ, occ)
+}
+
+// pushMarker adds a comment marker or text box run. Inside the result of
+// a field it carries the field, so Write keeps the field whole.
+func (ctx *paraCtx) pushMarker(r Run) {
+	occ := 0
+	if n := len(ctx.fields); n > 0 && ctx.fields[n-1].separated && ctx.fields[n-1].keyword != "" {
+		r.Field = ctx.fields[n-1].keyword
+		occ = ctx.fields[n-1].occ
+	}
+	ctx.push(r, occ)
 }
 
 // inInstr reports whether the innermost open field is still in its
@@ -653,7 +683,7 @@ func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
 		case "commentRangeStart", "commentRangeEnd":
 			if r, ok := rd.commentMarker(k); ok && !ctx.inInstr() {
 				r.Link = link
-				ctx.push(r, 0)
+				ctx.pushMarker(r)
 			}
 		case "oMath", "oMathPara":
 			// Equations: keep their text.
@@ -989,6 +1019,20 @@ func (rd *reader) drawing(e *elem, rels map[string]opc.Rel) *Image {
 	if blip == nil {
 		return nil
 	}
+	if img, ok := rd.pictures[blip]; ok {
+		return img
+	}
+	img := rd.drawingImage(e, blip, rels)
+	if img != nil {
+		if rd.pictures == nil {
+			rd.pictures = map[*elem]*Image{}
+		}
+		rd.pictures[blip] = img
+	}
+	return img
+}
+
+func (rd *reader) drawingImage(e, blip *elem, rels map[string]opc.Rel) *Image {
 	img := rd.image(rels, blip.attrNS("relationships", "embed"))
 	if img == nil {
 		return nil
@@ -1008,7 +1052,22 @@ func (rd *reader) drawing(e *elem, rels map[string]opc.Rel) *Image {
 }
 
 func (rd *reader) vml(e *elem, rels map[string]opc.Rel) *Image {
-	id := e.find("imagedata").attrNS("relationships", "id")
+	data := e.find("imagedata")
+	if img, ok := rd.pictures[data]; ok && data != nil {
+		return img
+	}
+	img := rd.vmlImage(e, data, rels)
+	if img != nil {
+		if rd.pictures == nil {
+			rd.pictures = map[*elem]*Image{}
+		}
+		rd.pictures[data] = img
+	}
+	return img
+}
+
+func (rd *reader) vmlImage(e, data *elem, rels map[string]opc.Rel) *Image {
+	id := data.attrNS("relationships", "id")
 	if id == "" {
 		return nil
 	}

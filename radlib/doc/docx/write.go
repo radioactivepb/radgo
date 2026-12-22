@@ -193,8 +193,10 @@ type docWriter struct {
 	// section written so far referred to (Word inherits them).
 	evenOdd   bool
 	hfWritten [2][3]bool
-	// tbDepth counts the text boxes being written around the content.
-	tbDepth int
+	// tbDepth counts the text boxes being written around the content;
+	// skipImages holds the images of the paragraphs that anchor them.
+	tbDepth    int
+	skipImages map[*Image]int
 }
 
 type media struct {
@@ -227,9 +229,26 @@ func (dw *docWriter) textBoxes(b *bytes.Buffer, p *Paragraph) {
 		if r.TextBox == nil || len(r.TextBox.Blocks) == 0 || dw.tbDepth >= maxTextBoxDepth {
 			continue
 		}
+		// A picture inside a text box is also the anchor's image (Read
+		// gives both the same *Image): write it once.
+		for _, a := range p.Runs {
+			if a.Image != nil {
+				if dw.skipImages == nil {
+					dw.skipImages = map[*Image]int{}
+				}
+				dw.skipImages[a.Image]++
+			}
+		}
 		dw.tbDepth++
 		dw.blocks(b, r.TextBox.Blocks)
 		dw.tbDepth--
+		for _, a := range p.Runs {
+			if a.Image != nil {
+				if dw.skipImages[a.Image]--; dw.skipImages[a.Image] == 0 {
+					delete(dw.skipImages, a.Image)
+				}
+			}
+		}
 		if _, ok := r.TextBox.Blocks[len(r.TextBox.Blocks)-1].(*Table); ok {
 			b.WriteString("<w:p/>") // a cell must end with a paragraph
 		}
@@ -437,11 +456,11 @@ func isHex(s string) bool {
 
 func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
 	if r.CommentStart != 0 || r.CommentEnd != 0 {
-		commentMarks(b, Run{CommentStart: r.CommentStart})
+		dw.commentMarks(b, Run{CommentStart: r.CommentStart})
 		end := r.CommentEnd
 		r.CommentStart, r.CommentEnd = 0, 0
 		dw.run(b, r, link)
-		commentMarks(b, Run{CommentEnd: end})
+		dw.commentMarks(b, Run{CommentEnd: end})
 		return
 	}
 	rpr := dw.rPr(r, link)
@@ -456,7 +475,9 @@ func (dw *docWriter) run(b *bytes.Buffer, r Run, link bool) {
 		fmt.Fprintf(b, `<w:r>%s<w:endnoteReference w:id="%d"/></w:r>`, rpr, r.Endnote)
 		return
 	case r.Image != nil:
-		dw.image(b, r.Image, rpr)
+		if dw.skipImages[r.Image] == 0 {
+			dw.image(b, r.Image, rpr)
+		}
 		return
 	case r.Field != "":
 		dw.field(b, []Run{r}, link)

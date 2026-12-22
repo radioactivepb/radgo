@@ -1,6 +1,7 @@
-// Package odf reads OpenDocument text documents and spreadsheets (.odt,
-// .ods, their templates, and the flat XML .fodt and .fods), as written
-// by LibreOffice, OpenOffice, Google Docs and Microsoft Office.
+// Package odf reads and writes OpenDocument text documents and
+// spreadsheets (.odt, .ods; it reads their templates and the flat XML
+// .fodt and .fods too), as written by LibreOffice, OpenOffice, Google
+// Docs and Microsoft Office.
 //
 // Text documents are read into the doc/docx document model, which gives
 // plain text, Markdown and DOCX output for free:
@@ -15,8 +16,20 @@
 //	ss, err := odf.ReadSpreadsheetFile("budget.ods", nil)
 //	rows := ss.Sheets[0].Strings()
 //
-// Not supported: presentations and drawings, writing, encrypted files,
-// and recalculating formulas.
+// # Writing
+//
+// WriteText writes a docx.Document as an OpenDocument text file (.odt),
+// so a document read from DOCX, ODT or Markdown can be saved for users
+// without Office; Spreadsheet.Write writes an .ods file:
+//
+//	err := odf.WriteText(f, d)
+//	err = ss.Write(f)
+//
+// Both write the parts ReadText and ReadSpreadsheet read, so a written
+// file reads back to the same model. (Experimental: new in 0.3.)
+//
+// Not supported: presentations and drawings, encrypted files, writing
+// flat XML files, and recalculating formulas.
 //
 // # Status
 //

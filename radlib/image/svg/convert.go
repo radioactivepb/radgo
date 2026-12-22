@@ -43,8 +43,9 @@ type Options struct {
 	Fonts FontSource
 	// MaxTextChars bounds the characters of text laid out per document,
 	// SVG images it references included; 0 means 1<<20 (1,048,576). Text
-	// past the limit is left out. A negative value means no limit, for
-	// trusted input only.
+	// past the limit is left out. Glyph outlines are bounded too, at about
+	// 4 million segments (some 100,000 characters of Latin text). A
+	// negative value means neither limit, for trusted input only.
 	MaxTextChars int
 
 	nest *nesting // set for an SVG <image>'s document
@@ -88,6 +89,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		c.budget = opts.nest.budget
 		c.img = opts.nest.img
 		c.textChars = opts.nest.chars
+		c.tcache = opts.nest.tc
 	} else {
 		t := opts.MaxTextChars
 		switch {
@@ -189,11 +191,14 @@ type conv struct {
 	opts        *Options
 	st          *styler
 	ids         map[string]*Element
-	vp          []gfx.Rect   // viewport stack, for percentages
-	budget      *int         // nodes left, shared with nested SVG images
-	img         *imageBudget // <image> content left, shared likewise
-	textChars   *int         // characters of text left, shared likewise
-	tcache      *textCache   // fonts and glyph outlines used so far
+	vp          []gfx.Rect               // viewport stack, for percentages
+	budget      *int                     // nodes left, shared with nested SVG images
+	img         *imageBudget             // <image> content left, shared likewise
+	textChars   *int                     // characters of text left, shared likewise
+	tcache      *textCache               // fonts and glyph outlines used so far
+	anc         map[ancKey]ancVal        // inherited text attributes
+	decoMemo    map[*cascade.Style]uint8 // decorations in force per style
+	filterCosts map[*Element]int         // conversion cost of filter elements
 	images      map[string]*loaded
 	bounds      map[*Group]gfx.Rect // finished groups' bounding boxes
 	clipMemo    map[fxKey]clipResult
@@ -347,6 +352,12 @@ func ident(s *cascade.Style, name string) string {
 // spend counts a node against the budget.
 func (c *conv) spend() bool {
 	*c.budget--
+	return *c.budget >= 0
+}
+
+// spendN takes n nodes from the budget.
+func (c *conv) spendN(n int) bool {
+	*c.budget -= n
 	return *c.budget >= 0
 }
 

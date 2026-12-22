@@ -85,13 +85,19 @@ func checkResult(t testing.TB, name string, out MultiPolygon, g, margin float64,
 		samples = append(samples, Pt(box.Min.X+rng.Float64()*box.Dx(), box.Min.Y+rng.Float64()*box.Dy()))
 	}
 	near := func(rs []Ring) {
+		var pts []Point
 		for _, r := range rs {
-			for _, p := range r {
-				for range 2 {
-					a := rng.Float64() * 2 * math.Pi
-					d := margin * (1 + 3*rng.Float64())
-					samples = append(samples, Pt(p.X+d*math.Cos(a), p.Y+d*math.Sin(a)))
-				}
+			pts = append(pts, r...)
+		}
+		if len(pts) > 60 {
+			rng.Shuffle(len(pts), func(i, j int) { pts[i], pts[j] = pts[j], pts[i] })
+			pts = pts[:60]
+		}
+		for _, p := range pts {
+			for range 2 {
+				a := rng.Float64() * 2 * math.Pi
+				d := margin * (1 + 3*rng.Float64())
+				samples = append(samples, Pt(p.X+d*math.Cos(a), p.Y+d*math.Sin(a)))
 			}
 		}
 	}

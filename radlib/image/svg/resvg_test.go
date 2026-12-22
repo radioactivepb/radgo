@@ -64,12 +64,17 @@ func absDiff(a, b uint8) int {
 
 // renderResvg renders one test file the way resvg's harness does.
 func renderResvg(path string) (image.Image, error) {
+	return renderResvgWith(path, resvgFonts())
+}
+
+// renderResvgWith renders one test file with the given fonts.
+func renderResvgWith(path string, fonts FontSource) (image.Image, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	doc, err := Parse(f, &Options{BaseURL: "file://" + path, Load: fileLoader, Fonts: resvgFonts()})
+	doc, err := Parse(f, &Options{BaseURL: "file://" + path, Load: fileLoader, Fonts: fonts})
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +119,47 @@ func resvgPasses(got, want image.Image) bool {
 	b := want.Bounds()
 	limit := b.Dx() * b.Dy() / 200 // 0.5% of the pixels
 	return imageDiff(got, want, 40) <= limit
+}
+
+// TestResvgVendored runs the copy of a few resvg tests in
+// testdata/resvg (see its README.md), with a subset of Noto Sans, so
+// that filters and text are checked without RESVG_TESTS. All must pass.
+func TestResvgVendored(t *testing.T) {
+	dir := "testdata/resvg"
+	fonts := NewFontSet(sysfont.Scan(filepath.Join(dir, "fonts")), &FontSetOptions{Generic: map[string][]string{
+		"serif": {"Noto Sans"}, "sans-serif": {"Noto Sans"}, "monospace": {"Noto Sans"},
+	}})
+	n := 0
+	err := filepath.Walk(filepath.Join(dir, "tests"), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".svg") {
+			return err
+		}
+		n++
+		wf, err := os.Open(strings.TrimSuffix(path, ".svg") + ".png")
+		if err != nil {
+			return err
+		}
+		want, err := png.Decode(wf)
+		wf.Close()
+		if err != nil {
+			return err
+		}
+		got, err := renderResvgWith(path, fonts)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			return nil
+		}
+		if !resvgPasses(got, want) {
+			t.Errorf("%s: %d pixels differ", path, imageDiff(got, want, 40))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 60 {
+		t.Errorf("only %d vendored tests", n)
+	}
 }
 
 func TestResvg(t *testing.T) {

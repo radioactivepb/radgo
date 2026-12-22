@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320">
+  <title>Scripts: Arabic, Hebrew, Japanese, Chinese</title>
+  <rect width="480" height="320" fill="#fff"/>
+  <g font-family="sans-serif" font-size="32">
+    <text x="20" y="60">Arabic: مرحبا بالعالم</text>
+    <text x="20" y="130">Hebrew: שלום עולם</text>
+    <text x="20" y="200" xml:lang="ja">日本語: こんにちは世界</text>
+    <text x="20" y="270" xml:lang="zh-CN">中文: 你好，世界</text>
+  </g>
+</svg>

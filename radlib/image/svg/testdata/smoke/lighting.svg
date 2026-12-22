@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="240" viewBox="0 0 480 240">
+  <title>Diffuse and specular lighting</title>
+  <defs>
+    <filter id="diffuse">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="bump"/>
+      <feDiffuseLighting in="bump" surfaceScale="5" diffuseConstant="1" lighting-color="#fc6">
+        <feDistantLight azimuth="225" elevation="45"/>
+      </feDiffuseLighting>
+      <feComposite in2="SourceAlpha" operator="in"/>
+    </filter>
+    <filter id="specular">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="bump"/>
+      <feSpecularLighting in="bump" surfaceScale="5" specularConstant="1" specularExponent="20"
+                          lighting-color="#fff" result="spec">
+        <fePointLight x="300" y="60" z="120"/>
+      </feSpecularLighting>
+      <feComposite in="spec" in2="SourceAlpha" operator="in" result="lit"/>
+      <feComposite in="SourceGraphic" in2="lit" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>
+    </filter>
+  </defs>
+  <rect width="480" height="240" fill="#fff"/>
+  <circle cx="120" cy="120" r="80" fill="#888" filter="url(#diffuse)"/>
+  <circle cx="340" cy="120" r="80" fill="#2a6" filter="url(#specular)"/>
+</svg>

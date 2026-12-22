@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="240" viewBox="0 0 480 240">
+  <title>Generic font families</title>
+  <rect width="480" height="240" fill="#fff"/>
+  <text x="20" y="60" font-family="serif" font-size="36">Serif: Hamburgefonts</text>
+  <text x="20" y="130" font-family="sans-serif" font-size="36">Sans: Hamburgefonts</text>
+  <text x="20" y="200" font-family="monospace" font-size="36">Mono: Hamburgefonts</text>
+</svg>

@@ -28,8 +28,11 @@ Branch `v0.4`.
 - media/wav (#7, new, Experimental): read and write WAVE files: PCM, floating point, A-law and mu-law (read only), RF64 and BW64, and files with missing or wrong sizes.
 - media/flac (#7, new, Experimental): decode FLAC from .flac and Ogg files, and from tracks of media/matroska and media/mp4, with exact seeking. Damaged parts become silence and are reported.
 - math/geom (#89, Experimental): `Polygon.Triangulate` splits a valid polygon with holes into triangles that cover it exactly, as indices into its own vertices. No points are added, and the result is the same on every platform.
+- net/lsp (#64, Experimental): semantic tokens. `Document.SemanticTokens` asks for the whole document, `SemanticTokensDelta` gets only what changed from servers that can give that, and `SemanticTokensRange` asks for a part. Tokens carry byte spans, a type and modifiers. `DocumentOptions.OnSemanticTokensRefresh` tells when the server wants to be asked again. `Options.MaxSemanticTokens` (100,000) limits an answer; it no longer counts against `MaxItems`. Checked against gopls 0.25 and clangd 18.
 
 ### RadUI
+- CodeEditor: `SetTokens` colours names by their meaning over the styler's colours and under decorations, and `Tokens` returns them (#64, Experimental). Tokens follow edits, and a word typed on keeps its colour. Only lines that look different are laid out again.
+- widget/lspedit (#64, Experimental): names get the colour of what the language server says they are, on top of the syntax highlighter's colours. `Options.NoSemanticTokens` turns it off, `Options.SemanticStyle` gives other looks, and `ThemeStyle` makes one from a syntax theme.
 
 ## Unreleased (0.3)
 

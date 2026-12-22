@@ -38,11 +38,23 @@
 // text they replace changed in the meantime. ApplyFile edits a file that
 // no Document holds.
 //
+// # Semantic tokens
+//
+// Document.SemanticTokens asks what each name in the text is (a type, a
+// parameter, a constant), for colours over those of a syntax
+// highlighter. After the first answer, SemanticTokensDelta gets only what
+// changed from servers that can (Capabilities().SemanticTokensDelta).
+// SemanticTokensRange asks for a part of the text, for the lines in view
+// of a large file. Answers hold byte offsets in the text of the
+// Pending's Version; Document.MapOffset moves them to the current text.
+// Some servers want a setting before they give tokens: older versions of
+// gopls need Options.InitializationOptions with "semanticTokens": true.
+//
 // # Limits
 //
 // The server is untrusted. Incoming messages are bounded
 // (Options.MaxMessageSize), as are the items of one answer
-// (Options.MaxItems) and the kept standard error
+// (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error
 // (Options.MaxStderrBytes). Positions out of range are clamped to the
 // text, as the protocol says. A server cannot write files unless the
 // program answers workspace/applyEdit (Options.OnApplyEdit), and
@@ -55,9 +67,8 @@
 // ranges, document links and symbols, call and type hierarchy, workspace
 // symbols, on-type formatting, notebooks, didChangeWatchedFiles, dynamic
 // registration (requests for it are accepted and ignored), snippets in
-// completions, resource operations in workspace edits (create, rename and
-// delete files), and semantic tokens. Client.Call and
-// Client.Notify send any request with the program's own types. A server
+// completions, and resource operations in workspace edits (create, rename
+// and delete files). Client.Call and Client.Notify send any request with the program's own types. A server
 // run through "flatpak-spawn --host" works, but stopping it cannot reach
 // what it starts on the host.
 //

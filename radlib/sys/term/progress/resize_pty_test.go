@@ -55,12 +55,6 @@ func TestResizeScrollback(t *testing.T) {
 	}
 	for _, d := range resizetest.Drags {
 		t.Run(d.Name, func(t *testing.T) {
-			if d.OneRowRest {
-				// Three bars do not fit in one row: see
-				// resizetest.Drag.OneRowRest. To be taken out when
-				// text/vt brings rows back.
-				t.Skip("text/vt does not bring rows back from its scrollback when only the height grows")
-			}
 			t.Parallel()
 			c := exec.Command(os.Args[0], "-test.run=^TestResizeBars$")
 			c.Env = append(os.Environ(), resizeEnv+"=1")

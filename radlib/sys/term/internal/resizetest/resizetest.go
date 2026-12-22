@@ -55,8 +55,7 @@ type Drag struct {
 	// OneRowRest: the window rests at one row and then gets taller at
 	// the same width. A program whose rows do not all fit in one row
 	// then needs the terminal to bring the rows that scrolled away back
-	// from its scrollback, as terminals do. text/vt does not when only
-	// the height changes, so the rows stay out of reach.
+	// from its scrollback, as terminals do and text/vt does.
 	OneRowRest bool
 }
 

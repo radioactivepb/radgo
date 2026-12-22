@@ -58,8 +58,13 @@ type ptySizer struct {
 }
 
 // sizeWait is how long the grid waits for a program to draw again after
-// its pty was given a size, before it takes the size anyway.
-const sizeWait = 150 * time.Millisecond
+// its pty was given a size, before it takes the size anyway. It is for
+// a shell that is at its prompt and does not answer at all. One that
+// answers after the grid has given up draws by a count of rows the
+// grid no longer has, and leaves copies of its prompt as it would in a
+// terminal that does not wait, so the wait is long: a shell on a busy
+// machine answers late, not never.
+const sizeWait = 2 * time.Second
 
 // sizeRest is the pause between two sizes after which a shell that did
 // not answer is waited for again.

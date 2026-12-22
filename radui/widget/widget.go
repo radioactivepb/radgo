@@ -549,7 +549,14 @@ func (b *Base) SetClip(c bool) { b.clip = c }
 // widget's accessibility description as changed: a widget whose
 // accessible name or state changes without a visible change (Label or
 // Tooltip set after it is shown) calls it too.
-func (b *Base) Invalidate() {
+func (b *Base) Invalidate() { b.invalidate(b.Bounds(), true) }
+
+// invalidatePart is Invalidate for the part r of the widget, in its own
+// coordinates: the widget promises that the rest would be painted as it
+// was.
+func (b *Base) invalidatePart(r gfx.Rect) { b.invalidate(r, false) }
+
+func (b *Base) invalidate(part gfx.Rect, whole bool) {
 	b.accessChanged()
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
@@ -563,8 +570,11 @@ func (b *Base) Invalidate() {
 		return
 	}
 	r := b.WindowRect()
+	if !whole && b.shift == (gfx.Point{}) {
+		r = gfx.Rect{X: r.X + part.X, Y: r.Y + part.Y, W: part.W, H: part.H}
+	}
 	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
-	if overflows(b.self) {
+	if whole && overflows(b.self) {
 		r = r.Inset(-overflowMargin)
 	}
 	b.root.damageFrom(top, r)

@@ -70,6 +70,10 @@ func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) boo
 		b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
 	}
 	cw.held = cw.held[:0]
+	if p := &b.pen; p.down && p.win == cw {
+		p.down = false
+		b.app.push(PenEvent{Window: cw.w, Kind: PenUp, X: x, Y: y, Eraser: p.eraser, Mods: b.mods})
+	}
 	b.penLeave()
 	cw.leave()
 	b.dnd.own = &ownDrag{src: cw, data: data}
@@ -128,13 +132,21 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 			b.endOwnDrag(DragEndCancelled) // the release went elsewhere
 		}
 	case evKeyDown:
-		if ev.SendUint("keyCode") == escape {
+		// A repeat is of a press the app saw before the drag.
+		if ev.SendUint("keyCode") == escape && !ev.SendBool("isARepeat") {
 			b.endOwnDrag(DragEndCancelled)
 			b.dnd.escHeld = true
 			return true
 		}
-	case evRightDown, evRightUp, evRightDragged, evOtherDown, evOtherUp, evOtherDragged:
-		return true // another button while dragging: not the app's
+	case evRightDown, evRightDragged, evOtherDown, evOtherDragged:
+		// Another button while dragging: not the app's. Its release goes
+		// on, for a window that had the press before the drag.
+		if leftButtonDown() {
+			return true
+		}
+		b.endOwnDrag(DragEndCancelled)
+	case evTabletPoint:
+		return true // the pen's pressure, without motion
 	}
 	return false
 }

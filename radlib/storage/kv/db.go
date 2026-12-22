@@ -112,7 +112,14 @@ type DB struct {
 	free    []pgid            // pages free for reuse, ascending
 	flPages []pgid            // the pages holding the persisted free list
 	pending map[uint64][]pgid // pages freed by a transaction, not yet reusable
-	failed  error             // set when a commit failed at or after its meta write
+	// flOld holds the pages of replaced free lists, by the snapshot whose
+	// list they were. Only a reader of exactly that snapshot (WriteTo)
+	// reads them, so they do not wait for older readers as pending pages
+	// do. If they did, every commit made beside a long read would add a
+	// whole copy of the list to the list, and the file would grow
+	// exponentially (radgo #83).
+	flOld  map[uint64][]pgid
+	failed error // set when a commit failed at or after its meta write
 
 	cmu   sync.Mutex
 	cache map[pgid]*list.Element
@@ -179,7 +186,7 @@ func syncDir(dir string) {
 
 func open(f file, create bool, o *Options) (*DB, error) {
 	db := &DB{f: f, readOnly: o.ReadOnly, noSync: o.NoSync,
-		readers: map[uint64]int{}, pending: map[uint64][]pgid{},
+		readers: map[uint64]int{}, pending: map[uint64][]pgid{}, flOld: map[uint64][]pgid{},
 		cache: map[pgid]*list.Element{}, lru: list.New(), ccap: o.CachePages}
 	if db.ccap <= 0 {
 		db.ccap = 1024
@@ -394,6 +401,12 @@ func (db *DB) release() {
 		if t <= min {
 			db.free = append(db.free, pages...)
 			delete(db.pending, t)
+		}
+	}
+	for t, pages := range db.flOld {
+		if db.readers[t] == 0 {
+			db.free = append(db.free, pages...)
+			delete(db.flOld, t)
 		}
 	}
 	sort.Slice(db.free, func(i, j int) bool { return db.free[i] < db.free[j] })

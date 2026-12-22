@@ -32,7 +32,10 @@ const maxCommentText = 1 << 20
 
 // Comments returns the sheet's comments, in file order. Excel 365
 // threaded comments are read through the plain comment Excel saves
-// with each of them. The comments part is read on each call.
+// with each of them. The comments part is read on each call; the text
+// read is at most Options.MaxPartSize bytes in all, past which Comments
+// returns an error wrapping ErrTooLarge. On any error, the comments
+// read before it are returned with it.
 //
 // Experimental: new in 0.3.
 func (s *Sheet) Comments() ([]Comment, error) {
@@ -48,10 +51,10 @@ func (s *Sheet) Comments() ([]Comment, error) {
 	var out []Comment
 	budget := s.wb.maxPart
 	for _, rel := range rels {
-		if rel.External || !rel.HasType("/comments") || !pkg.Has(rel.Target) || seen[rel.Target] {
+		if rel.External || !rel.HasType("/comments") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] {
 			continue
 		}
-		seen[rel.Target] = true
+		seen[partKey(rel.Target)] = true
 		if out, err = readComments(pkg, rel.Target, out, &budget); err != nil {
 			return out, err
 		}

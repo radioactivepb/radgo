@@ -816,8 +816,18 @@ func TestWriteTextNumberingLibreOffice(t *testing.T) {
 	d := &docx.Document{Blocks: []docx.Block{
 		h(1, 0, "Intro"), para("body"), h(2, 1, "Scope"), para("body"), h(2, 1, "Terms"), h(1, 0, "Method"),
 	}}
+	// List 2: plain numbered items under a heading keep their own
+	// numbers; list 3 starts at a deeper level.
+	item := func(id, depth int, text string) *docx.Paragraph {
+		return &docx.Paragraph{List: &docx.List{Ordered: true, ID: id, Level: depth}, Runs: []docx.Run{{Text: text}}}
+	}
+	d.Blocks = append(d.Blocks, &docx.Paragraph{Heading: 1, List: &docx.List{Ordered: true, ID: 2}, Runs: []docx.Run{{Text: "Plan"}}},
+		item(2, 1, "first step"), item(2, 1, "second step"),
+		&docx.Paragraph{Heading: 2, List: &docx.List{Ordered: true, ID: 3, Level: 1}, Runs: []docx.Run{{Text: "Deep start"}}})
 	txt := string(soffice.Convert(t, "numbered.odt", writeODT(t, d), "txt:Text (encoded):UTF8"))
-	for _, want := range []string{"1. Intro", "1.1. Scope", "1.2. Terms", "2. Method"} {
+	// A list whose parent level never had a numbered item shows only
+	// its own number.
+	for _, want := range []string{"1. Intro", "1.1. Scope", "1.2. Terms", "2. Method", "1. Plan", "1. first step", "2. second step", "1. Deep start"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("LibreOffice text has no %q:\n%s", want, txt)
 		}

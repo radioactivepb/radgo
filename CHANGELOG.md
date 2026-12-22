@@ -20,6 +20,7 @@ Branch `v0.3` (the old v2.1 line).
 ### RadLib
 - doc/markdown: `RenderMarkdown` writes a `Node` tree back to Markdown that parses to the same tree, and `ErrInvalidTree` reports a tree it cannot write (#41, Experimental; nil options mean GFM).
 - storage/kv: a file with a long free list no longer grows exponentially while a read transaction stays open beside many commits (#83).
+- sys/fswatch: a directory renamed inside a recursive watch is no longer sometimes reported removed on Windows, and one deleted there is no longer sometimes missed on macOS.
 - sys/pty: the package doc says the tests have run on a Mac (Dec 18) and that ConPTY has run only on the GitHub Windows runners.
 - sys/pty (Windows): closing the controller always ends the started program. The pseudo console is closed as before, and a program still running 5 s later (cmd.exe /k ignores the close) is ended with TerminateProcess, exit code 1, as a hangup ends it on Unix (#56).
 - sys/fswatch (Windows): `Add` and `AddRecursive` no longer fail where 0.2 worked. Paths of MAX_PATH characters or more are opened in the `\\?\` form, and a watch whose directory handle cannot be opened for any reason (a folder the user may not list, a file system that cannot notify) is polled, as in 0.2, and opening it is tried again later (after 10 s, doubling up to 5 minutes). A watch on a removable drive (USB stick, memory card) or an optical drive is polled and holds no handle, so the drive can be ejected.

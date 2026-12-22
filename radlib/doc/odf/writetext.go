@@ -102,7 +102,9 @@ type odtWriter struct {
 	frames     int
 	media      map[[32]byte]string // image data hash -> part name
 	pictures   []part
-	notes      int
+	notes      int // notes written, for their IDs
+	footnotes  int
+	endnotes   int
 
 	// List state: the open top-level list and its depth.
 	listID     int
@@ -142,7 +144,9 @@ func (tw *odtWriter) page() {
 			}
 		}
 		if mg := s.Page.Margins; mg != (docx.PageMargins{}) && d.Margins <= 0 {
-			tw.marginT, tw.marginR, tw.marginB, tw.marginL = mg.Top, mg.Right, mg.Bottom, mg.Left+mg.Gutter
+			// ODF margins are not negative (Word's top and bottom can
+			// be, to let text overlap the header).
+			tw.marginT, tw.marginR, tw.marginB, tw.marginL = max(mg.Top, 0), max(mg.Right, 0), max(mg.Bottom, 0), max(mg.Left+mg.Gutter, 0)
 		}
 	}
 	tw.textW = max(tw.pageW-tw.marginL-tw.marginR, 36)
@@ -191,7 +195,9 @@ func (tw *odtWriter) namedStyle(display string) string {
 				break
 			}
 		}
-		if !clash && n != "Standard" && !strings.HasPrefix(n, "Heading_20_") {
+		// Standard, the heading styles and the automatic paragraph
+		// styles (P1, P2, ...) are WriteText's own names.
+		if !clash && n != "Standard" && !strings.HasPrefix(n, "Heading_20_") && !autoName(n) {
 			break
 		}
 		n = styleName(display) + "_" + strconv.Itoa(i)
@@ -199,6 +205,20 @@ func (tw *odtWriter) namedStyle(display string) string {
 	tw.named[display] = n
 	tw.namedOrder = append(tw.namedOrder, display)
 	return n
+}
+
+// autoName reports a name of the form WriteText gives automatic
+// paragraph styles.
+func autoName(n string) bool {
+	if len(n) < 2 || n[0] != 'P' {
+		return false
+	}
+	for _, r := range n[1:] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // headingFont is the size of each heading level.
@@ -245,7 +265,12 @@ func (tw *odtWriter) fontDecls() string {
 	var b strings.Builder
 	b.WriteString(`<office:font-face-decls>`)
 	for _, f := range fonts {
-		fmt.Fprintf(&b, `<style:font-face style:name="%s" svg:font-family="&apos;%s&apos;"/>`, esc(f), esc(f))
+		// The family is a CSS font name, quoted.
+		q, fam := "&apos;", f
+		if strings.Contains(f, "'") {
+			q, fam = "&quot;", strings.ReplaceAll(f, `"`, "")
+		}
+		fmt.Fprintf(&b, `<style:font-face style:name="%s" svg:font-family="%s%s%s"/>`, esc(f), q, esc(fam), q)
 	}
 	b.WriteString(`</office:font-face-decls>`)
 	return b.String()
@@ -337,7 +362,8 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 			fmt.Fprintf(b, ` text:outline-level="%d"`, heading)
 		}
 		b.WriteString(">")
-		boxes = append(boxes, tw.runs(b, runs[:cut], heading > 0, depth)...)
+		// Runs are written relative to the heading styles' bold.
+		boxes = append(boxes, tw.runs(b, runs[:cut], strings.HasPrefix(parent, "Heading_20_"), depth)...)
 		b.WriteString("</" + tag + ">")
 		if cut == len(runs) {
 			break
@@ -475,22 +501,29 @@ func (tw *odtWriter) runs(b *strings.Builder, runs []docx.Run, heading bool, dep
 			t.space = false
 		case r.Field != "":
 			// One field: the neighbouring runs with the same Field.
+			// It is shown in the first run's formatting.
 			text := r.Text
 			for i+1 < len(runs) && runs[i+1].Field == r.Field && runs[i+1].Link == r.Link && runs[i+1].Image == nil &&
 				runs[i+1].Footnote == 0 && runs[i+1].Endnote == 0 {
 				i++
 				text += runs[i].Text
+				if runs[i].TextBox != nil {
+					boxes = append(boxes, runs[i].TextBox)
+				}
 			}
 			open()
+			// Page fields hold plain text only.
+			plainField := func(tag, attrs string) {
+				b.WriteString("<" + tag + attrs + ">" + esc(strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(text)) + "</" + tag + ">")
+				if text != "" {
+					t.space = strings.HasSuffix(text, " ")
+				}
+			}
 			switch r.FieldKeyword() {
 			case "PAGE":
-				b.WriteString(`<text:page-number text:select-page="current">`)
-				t.text(text)
-				b.WriteString(`</text:page-number>`)
+				plainField("text:page-number", ` text:select-page="current"`)
 			case "NUMPAGES":
-				b.WriteString(`<text:page-count>`)
-				t.text(text)
-				b.WriteString(`</text:page-count>`)
+				plainField("text:page-count", "")
 			default:
 				t.text(text)
 			}
@@ -508,17 +541,17 @@ func (tw *odtWriter) runs(b *strings.Builder, runs []docx.Run, heading bool, dep
 }
 
 func (tw *odtWriter) note(b *strings.Builder, r docx.Run, depth int) {
-	class, id, notes := "footnote", r.Footnote, tw.doc.Footnotes
+	class, id, notes, count := "footnote", r.Footnote, tw.doc.Footnotes, &tw.footnotes
 	if r.Footnote == 0 {
-		class, id, notes = "endnote", r.Endnote, tw.doc.Endnotes
+		class, id, notes, count = "endnote", r.Endnote, tw.doc.Endnotes, &tw.endnotes
 	}
 	body, ok := notes[id]
 	if !ok || depth >= maxWriteDepth {
 		return
 	}
 	tw.notes++
-	n := tw.notes
-	fmt.Fprintf(b, `<text:note text:id="ftn%d" text:note-class="%s"><text:note-citation>%d</text:note-citation><text:note-body>`, n, class, n)
+	*count++
+	fmt.Fprintf(b, `<text:note text:id="ftn%d" text:note-class="%s"><text:note-citation>%d</text:note-citation><text:note-body>`, tw.notes, class, *count)
 	// Note bodies are their own blocks: list state is saved around them.
 	saveID, saveDepth := tw.listID, tw.listDepth
 	tw.listID, tw.listDepth = 0, 0
@@ -557,7 +590,13 @@ func (tw *odtWriter) image(b *strings.Builder, img *docx.Image) {
 			h = w * float64(cfg.Height) / float64(cfg.Width)
 		}
 	}
-	if w <= 0 || h <= 0 || math.IsNaN(w) || math.IsNaN(h) || math.IsInf(w, 0) || math.IsInf(h, 0) {
+	bad := func(v float64) bool { return v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) || v > 1e5 }
+	switch {
+	case !bad(w) && bad(h):
+		h = w // a picture of unknown shape: square
+	case bad(w) && !bad(h):
+		w = h
+	case bad(w) && bad(h):
 		w, h = 72, 72
 	}
 	if ct == "" {

@@ -175,6 +175,10 @@ func TestWriteSpreadsheetErrors(t *testing.T) {
 		{Sheets: []*Sheet{{Name: "A"}, {Name: "a"}}},
 		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "float", Value: "x"}}}}}},
 		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "float", Value: "NaN"}}}}}},
+		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "float", Value: "0x1p-2"}}}}}},
+		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "float", Value: "1_000"}}}}}},
+		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "float", Value: "+-1"}}}}}},
+		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "float", Value: "1e"}}}}}},
 		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "date"}}}}}},
 		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "time", Value: " "}}}}}},
 		{Sheets: []*Sheet{{Name: "A", Rows: [][]Cell{{{Type: "boolean", Value: "yes"}}}}}},
@@ -629,5 +633,75 @@ func TestTextWriterSpaces(t *testing.T) {
 		if b.String() != want {
 			t.Errorf("%q: %s, want %s", in, b.String(), want)
 		}
+	}
+}
+
+func TestXSDDouble(t *testing.T) {
+	for s, want := range map[string]bool{"1": true, "-1.5": true, "+.5": true, "5.": true, "1e10": true, "1.5E-3": true, "-0": true,
+		"": false, ".": false, "e5": false, "1e+": false, "0x10": false, "1_0": false, "Inf": false, "--1": false} {
+		if xsdDouble(s) != want {
+			t.Errorf("%q: %v", s, !want)
+		}
+	}
+}
+
+// Review cases: style names that clash with automatic ones, bold in a
+// heading with its own style, CR LF, negative margins, notes numbered
+// per class, one-sided image sizes, fonts with quotes.
+func TestWriteTextEdges(t *testing.T) {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)
+	d := &docx.Document{
+		Section:   &docx.Section{Page: docx.PageSetup{Margins: docx.PageMargins{Top: -36, Bottom: -10, Left: 50, Right: 50}}},
+		Footnotes: map[int][]docx.Block{1: {para("f1")}, 2: {para("f2")}},
+		Endnotes:  map[int][]docx.Block{1: {para("e1")}},
+		Blocks: []docx.Block{
+			&docx.Paragraph{Style: "Normal", Align: "center", Runs: []docx.Run{{Text: "centred"}}},
+			&docx.Paragraph{Style: "P1", Runs: []docx.Run{{Text: "named P1"}}},
+			&docx.Paragraph{Heading: 1, Style: "Title", Runs: []docx.Run{{Text: "Bold title", Bold: true}, {Text: " plain"}}},
+			&docx.Paragraph{Heading: 2, Runs: []docx.Run{{Text: "Bold heading", Bold: true}, {Text: " plain"}}},
+			&docx.Paragraph{Runs: []docx.Run{{Text: "a\r\nb\rc"}, {Footnote: 1}, {Footnote: 2}, {Endnote: 1}}},
+			&docx.Paragraph{Runs: []docx.Run{{Image: &docx.Image{Data: svg, ContentType: "image/svg+xml", Width: 300}}}},
+			&docx.Paragraph{Runs: []docx.Run{{Text: "quoted font", Font: "O'Reilly \"Sans\""}}},
+			&docx.Paragraph{Runs: []docx.Run{{Text: " 1 ", Field: "PAGE"}, {Text: "2", Field: "PAGE", TextBox: &docx.TextBox{Blocks: []docx.Block{para("boxed")}}}}},
+		},
+	}
+	data := writeODT(t, d)
+	got := readODT(t, data)
+	ps := func(i int) *docx.Paragraph { return got.Blocks[i].(*docx.Paragraph) }
+	if ps(0).Style != "Normal" || ps(0).Align != "center" || ps(1).Style != "P1" || ps(1).Align != "" {
+		t.Errorf("styles: %q %q, %q %q", ps(0).Style, ps(0).Align, ps(1).Style, ps(1).Align)
+	}
+	if !ps(2).Runs[0].Bold || ps(2).Runs[1].Bold || !ps(3).Runs[0].Bold || ps(3).Runs[1].Bold {
+		t.Errorf("bold: %+v %+v", ps(2).Runs, ps(3).Runs)
+	}
+	if ps(4).Runs[0].Text != "a\nb\nc" {
+		t.Errorf("line breaks %q", ps(4).Runs[0].Text)
+	}
+	if img := ps(5).Runs[0].Image; img == nil || img.Width != 300 || img.Height != 300 {
+		t.Errorf("image %+v", img)
+	}
+	c := content(t, data)
+	for _, want := range []string{`<text:note-citation>1</text:note-citation><text:note-body><text:p text:style-name="Standard">e1`,
+		`<text:page-number text:select-page="current"> 1 2</text:page-number>`, `svg:font-family="&quot;O&apos;Reilly Sans&quot;"`} {
+		if !strings.Contains(c, want) {
+			t.Errorf("content has no %s", want)
+		}
+	}
+	if !strings.Contains(got.Text(), "boxed") {
+		t.Error("text box in a field run lost")
+	}
+	z, _ := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	for _, f := range z.File {
+		if f.Name == "styles.xml" {
+			rc, _ := f.Open()
+			b, _ := io.ReadAll(rc)
+			rc.Close()
+			if strings.Contains(string(b), `"-`) {
+				t.Error("negative length in styles.xml")
+			}
+		}
+	}
+	if got.Margins != 50 {
+		t.Errorf("margins %v", got.Margins)
 	}
 }

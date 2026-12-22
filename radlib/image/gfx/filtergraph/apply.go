@@ -236,7 +236,8 @@ func resolve(nodes []Node, i int, in Input) int {
 	case SourceGraphic, SourceAlpha, Transparent:
 		return -1 - int(in.Kind)
 	case Named:
-		for j := i - 1; j >= 0; j-- {
+		// An empty name names no result: it reads the previous one.
+		for j := i - 1; j >= 0 && in.Name != ""; j-- {
 			if nodes[j].Result == in.Name {
 				return j
 			}

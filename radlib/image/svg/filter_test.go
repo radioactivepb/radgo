@@ -224,3 +224,22 @@ func TestFeImageKeepsItsClip(t *testing.T) {
 		`<g clip-path="url(#C)"><g filter="url(#f)"/></g>`
 	cvWant(t, "feImage content clipped on its own canvas", cvPixel(t, nil, body, 5, 10), cvClear)
 }
+
+func TestFilterWholeReviewFixes(t *testing.T) {
+	// A clip path in force outside a filter is applied again inside
+	// the filter's layer.
+	clip := `<defs><clipPath id="C"><rect width="10" height="20"/></clipPath></defs>`
+	body := clip + `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="20" height="20"><feOffset dx="-10"/></filter>` +
+		`<g clip-path="url(#C)"><g filter="url(#f)"><rect width="20" height="20" fill="green" clip-path="url(#C)"/></g></g>`
+	cvWant(t, "clip inside a filter", cvPixel(t, nil, body, 5, 10), cvClear)
+	// in="" reads the previous result.
+	body = `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">` +
+		`<feFlood flood-color="red"/><feFlood flood-color="green" result="g"/><feOffset in=""/></filter>` +
+		`<rect width="20" height="20" filter="url(#f)"/>`
+	cvWant(t, `in=""`, cvPixel(t, nil, body, 5, 5), cvGreen)
+	// An empty subregion at the origin gives a transparent result.
+	body = `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">` +
+		`<feFlood flood-color="green" x="0" y="0" width="0" height="0"/></filter>` +
+		`<rect width="20" height="20" filter="url(#f)"/>`
+	cvWant(t, "empty subregion", cvPixel(t, nil, body, 5, 5), cvClear)
+}

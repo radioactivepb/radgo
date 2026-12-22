@@ -21,6 +21,7 @@ Branch `v0.4`.
 - text/columns (#62, new, Experimental): lines up tab-separated cells into columns by display width, as text/tabwriter does for plain text. Colour codes and links take no cells and never reach the padding, wide characters take two. Options align columns right, wrap or cut the last cell to a width, and remove escape sequences. Rows, bytes and output size are limited (`ErrTooLarge`).
 - text/ansi: `Isolate` closes styling and links at the end of each piece of a split text and opens them again in the next, and `WrapSeq` yields the lines of `Wrap` one at a time, so a caller can stop at a limit (#62, both Experimental). `Wrap` no longer reopens several very long colour codes as one sequence that is too long to be read as one.
 - sys/term/lineedit: the completion list is laid out with text/columns; it looks the same (#62).
+- sys/service: `Config.Reload` installs a service that takes reload requests, and `Reload` sends one (#69, Experimental). On systemd the unit is Type=notify-reload (253 and later, with `Notify`) or gets an ExecReload line, so "systemctl reload" works too, and a service that is still starting is waited for; on macOS `Reload` sends SIGHUP through launchctl; on Windows it sends SERVICE_CONTROL_PARAMCHANGE. New errors: `ErrNoReload` and `ErrNotRunning`. `Config.Systemd` no longer accepts `ReloadSignal`.
 
 ### RadUI
 

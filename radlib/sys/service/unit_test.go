@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func fullConfig() Config {
 
 func TestServiceUnitGolden(t *testing.T) {
 	c := Config{Name: "org.example.Basic", Exec: []string{"/usr/bin/basic"}, RestartDelay: DefaultRestartDelay}
-	golden(t, "basic.service", serviceUnit(&c))
+	golden(t, "basic.service", serviceUnit(&c, 255))
 	f := fullConfig()
 	if err := validate(&f, "linux"); err != nil {
 		t.Fatal(err)
@@ -58,7 +59,7 @@ func TestServiceUnitGolden(t *testing.T) {
 	if err := checkUnitConfig(&f); err != nil {
 		t.Fatal(err)
 	}
-	golden(t, "full.service", serviceUnit(&f))
+	golden(t, "full.service", serviceUnit(&f, 255))
 	golden(t, "full.socket", socketUnit(&f))
 	both := Config{Name: "b", Exec: []string{"/b"}, Listen: []Listen{{Network: "tcp", Address: ":8080"}, {Network: "udp", Address: "[::1]:53"}}}
 	golden(t, "both.socket", socketUnit(&both))
@@ -83,9 +84,38 @@ func TestServiceUnitGolden(t *testing.T) {
 	}
 }
 
+func TestServiceUnitReload(t *testing.T) {
+	const kill = `/bin/sh -c "kill -HUP $MAINPID"`
+	for _, tt := range []struct {
+		notify, reload bool
+		version        int
+		typ, exec      string
+	}{
+		{false, false, 255, "exec", ""},
+		{true, false, 255, "notify", ""},
+		{true, true, 255, "notify-reload", ""},
+		{true, true, 253, "notify-reload", ""},
+		{true, true, 252, "notify", kill},
+		{true, true, 0, "notify", kill},
+		{false, true, 255, "exec", kill},
+	} {
+		c := Config{Name: "x", Exec: []string{"/x"}, Notify: tt.notify, Reload: tt.reload}
+		u := parseUnit(t, serviceUnit(&c, tt.version))
+		got := strings.Join(u.vals["Service.ExecReload"], "|")
+		if typ := u.vals["Service.Type"][0]; typ != tt.typ || got != tt.exec {
+			t.Errorf("notify %v, reload %v, systemd %d: Type=%s ExecReload=%q, want %s %q", tt.notify, tt.reload, tt.version, typ, got, tt.typ, tt.exec)
+		}
+	}
+	for s, want := range map[string]int{"255.4-1ubuntu8.18": 255, "252": 252, "259~rc1": 259, "": 0, "v255": 0, "99999999999999999999": 0} {
+		if got := systemdVersion(s); got != want {
+			t.Errorf("systemdVersion(%q) = %d, want %d", s, got, want)
+		}
+	}
+}
+
 func TestUnitMarker(t *testing.T) {
 	c := Config{Name: "x", Exec: []string{"/x"}}
-	if !hasUnitMarker([]byte(serviceUnit(&c))) {
+	if !hasUnitMarker([]byte(serviceUnit(&c, 0))) {
 		t.Error("written unit has no marker")
 	}
 	for _, s := range []string{"", "[Service]\n" + unitMarker + "\n", "# " + unitMarker + "\n", unitMarker + "x\n"} {
@@ -241,6 +271,7 @@ func FuzzServiceUnit(f *testing.F) {
 	f.Add("desc", "arg", "V=x", "/w", "Nice=1")
 	f.Add("a\\", "b\\\\", "V=\"q\\", "/w\\", "Nice=1\\")
 	f.Add("%n", "$X;", "V=%i $Y", "/a b", "LimitNOFILE=1")
+	f.Add("d", "a", "V=1", "", "Nice=1")
 	f.Add("x\n[Service]\nExecStartPre=/bin/sh", ";", "V=\nX", "/", "A=b")
 	f.Fuzz(func(t *testing.T, desc, arg, env, wd, extra string) {
 		c := Config{Name: "fz", Description: desc, Exec: []string{"/bin/prog"}, Args: []string{arg},
@@ -248,10 +279,13 @@ func FuzzServiceUnit(f *testing.F) {
 		if validate(&c, "linux") != nil || checkUnitConfig(&c) != nil {
 			return
 		}
-		u := parseUnit(t, serviceUnit(&c))
+		u := parseUnit(t, serviceUnit(&c, 255))
 		want := []string{"Unit.Description", "Service.Type", "Service.ExecStart", "Service.Restart",
 			"Service.RestartSec", "Service.WorkingDirectory", "Service.Environment", "Service." + strings.SplitN(extra, "=", 2)[0],
 			"Install.WantedBy"}
+		if wd == "" {
+			want = slices.DeleteFunc(want, func(k string) bool { return k == "Service.WorkingDirectory" })
+		}
 		if strings.Join(u.keys, ",") != strings.Join(want, ",") {
 			t.Fatalf("keys %v, want %v", u.keys, want)
 		}

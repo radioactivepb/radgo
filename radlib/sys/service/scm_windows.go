@@ -347,6 +347,54 @@ func stop(ctx context.Context, scope Scope, name string) error {
 	return stopAndWait(ctx, s)
 }
 
+func reload(ctx context.Context, scope Scope, name string) error {
+	if scope != System {
+		return fmt.Errorf("%w (Windows has no per-user services; use sys/autostart)", ErrUnsupported)
+	}
+	m, err := openSCM(scManagerConnect)
+	if err != nil {
+		return err
+	}
+	defer m.close()
+	s, err := openService(m, name, servicePauseContinue|serviceQueryStatus) // a parameter change needs the first
+	if err != nil {
+		return err
+	}
+	defer s.close()
+	for {
+		var st serviceStatus
+		r, _, e := procControlService.Call(uintptr(s), serviceControlParamChange, uintptr(unsafe.Pointer(&st)))
+		if r != 0 {
+			return nil
+		}
+		if !errors.Is(e, syscall.Errno(errServiceCannotAcceptCtrl)) {
+			return reloadErr(e)
+		}
+		ss, err := queryStatus(s)
+		if err != nil {
+			return err
+		}
+		if ss.CurrentState == serviceStopPending || ss.CurrentState == serviceStopped {
+			return ErrNotRunning
+		}
+		// It starts, and may have read its settings already.
+		if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
+			return err
+		}
+	}
+}
+
+// reloadErr maps ControlService's error for a parameter change request.
+func reloadErr(err error) error {
+	switch {
+	case errors.Is(err, syscall.Errno(errInvalidServiceControl)):
+		return ErrNoReload // running, and does not accept the request
+	case errors.Is(err, syscall.Errno(errServiceNotActive)):
+		return ErrNotRunning
+	}
+	return scmErr("ControlService", err)
+}
+
 // stopAndWait asks the service to stop and waits until it has. A service
 // still starting cannot take the request yet (it accepts stop once
 // running), so the request is repeated until it is taken.
@@ -357,7 +405,6 @@ func stopAndWait(ctx context.Context, s scHandle) error {
 		if r != 0 || errors.Is(e, syscall.Errno(errServiceNotActive)) {
 			break
 		}
-		const errServiceCannotAcceptCtrl = 1061
 		if !errors.Is(e, syscall.Errno(errServiceCannotAcceptCtrl)) {
 			return scmErr("ControlService", e)
 		}
@@ -386,17 +433,6 @@ func stopAndWait(ctx context.Context, s scHandle) error {
 		if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {
 			return err
 		}
-	}
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 }
 

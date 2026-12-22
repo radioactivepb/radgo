@@ -33,7 +33,8 @@
 //     with Go 1.25 or later. Start, SetSize and Size work; Open and
 //     ForegroundPgrp return ErrUnsupported. See "Windows" below.
 //     Written to the Win32 documentation; builds and vets for 386,
-//     amd64 and arm64, but not yet run on Windows.
+//     amd64 and arm64, and runs on the GitHub Windows runners, not yet on
+//     a Windows desktop.
 //   - Older Windows, Windows built with Go 1.24, and every other
 //     system: every function returns ErrUnsupported.
 //

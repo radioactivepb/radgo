@@ -12,10 +12,12 @@ import (
 // P and d.Eval(U) are within tol of each other. A touch is reported
 // where the curves come within tol/2 of each other, and may be where
 // they come within tol, and an end point of one curve within tol of the
-// other always is. Two hits count as one when a point on each curve
-// can move from one hit to the other, neither ever turning back, with
-// the two at most 2·tol apart; so a point where one curve crosses itself
-// on the other gives a hit for each of its parameters.
+// other always is, unless it counts as one with another hit. Two hits do
+// when a point on each curve can move from one hit to the other, neither
+// ever turning back, with the two at most 2·tol apart (to about 1
+// percent); the hit where the curves are closest is kept. So a point
+// where one curve crosses itself on the other gives a hit for each of its
+// parameters.
 //
 // overlap is true when the curves share a piece of positive length
 // (for example d is part of c, or c reversed, or both are straight and
@@ -523,38 +525,128 @@ func (x *cubicX) merge() []CurveHit {
 // the other are not: between them at least one curve goes around a loop
 // alone, or both go around it in opposite directions.
 //
-// It first looks for points of one stretch that are over 2·tol from the
-// other. That is exact to rounding, also for nearly equal curves that
-// are closer together than each is to a polyline, but it cannot tell the
-// direction. The walk does, on polylines, with more points while the
-// distance of the curves from their polylines could matter.
+// Tests on the curves come first: apart finds points of one stretch that
+// are over 2·tol from the other; even and together find a walk on nearly
+// equal curves. Then the walk is decided on polylines with a known error,
+// made finer until the error does not matter. When that takes too many
+// points the hits stay two.
 func (x *cubicX) joined(a, b cubicHit) bool {
 	if a.t == b.t && a.u == b.u {
 		return true
 	}
-	d := 2 * x.tol
 	if x.apart(x.c, x.d, a.t, b.t, a.u, b.u) || x.apart(x.d, x.c, a.u, b.u, a.t, b.t) {
 		return false
 	}
-	if x.even(a, b, 64) {
+	if x.even(a, b, 64) || x.together(a, b) {
 		return true
 	}
-	for n := 24; ; n *= 4 {
-		ps, sagc := polyline(x.c, a.t, b.t, n)
-		qs, sagd := polyline(x.d, a.u, b.u, n)
-		sag := sagc + sagd
-		if !walkWithin(ps, qs, d+sag) {
+	d := 2 * x.tol
+	for eps := x.tol / 8; eps > x.tol/1000; eps /= 8 {
+		ps, ok := polyline(x.c, a.t, b.t, eps)
+		if !ok {
 			return false
 		}
-		if sag <= x.tol/4 || n >= 96 || sag < d && walkWithin(ps, qs, d-sag) {
+		qs, ok := polyline(x.d, a.u, b.u, eps)
+		if !ok || !walkWithin(ps, qs, d+2*eps) {
+			return false
+		}
+		if walkWithin(ps, qs, d-2*eps) {
 			return true
 		}
 	}
+	return false
+}
+
+// together tries to find a walk from a to b within 2·tol. It splits c's
+// stretch in halves and d's at the nearest points to c's, until walkers
+// at even speeds on each pair of parts stay together, which the control
+// points prove. true is certain; false means that this found no walk.
+func (x *cubicX) together(a, b cubicHit) bool {
+	d := 2 * x.tol
+	type pair struct{ p, q CubicBez }
+	first := pair{stretch(x.c, a.t, b.t), stretch(x.d, a.u, b.u)}
+	if first.p.P0.Dist(first.q.P0) > d || first.p.P3.Dist(first.q.P3) > d {
+		return false
+	}
+	stack := []pair{first}
+	for steps := 0; len(stack) > 0; steps++ {
+		if steps > 1024 || len(stack) > 24 {
+			return false
+		}
+		pr := stack[len(stack)-1]
+		p, q := pr.p, pr.q
+		if max(p.P1.Dist(q.P1), p.P2.Dist(q.P2)) <= d {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		p1, p2 := p.Split(0.5)
+		u, dist := closestT(q, p1.P3)
+		if dist > d {
+			return false
+		}
+		q1, q2 := q.Split(u)
+		stack[len(stack)-1] = pair{p2, q2}
+		stack = append(stack, pair{p1, q1})
+	}
+	return true
+}
+
+// stretch returns the part of b from t0 to t1, reversed when t1 < t0.
+func stretch(b CubicBez, t0, t1 float64) CubicBez {
+	if t0 > t1 {
+		s := b.Sub(t1, t0)
+		return CubicBez{s.P3, s.P2, s.P1, s.P0}
+	}
+	return b.Sub(t0, t1)
+}
+
+// polyline returns points of b from t0 to t1 so that walkers along b and
+// along the polyline through them can stay within eps of each other. ok
+// is false when that takes more than 1024 segments.
+func polyline(b CubicBez, t0, t1, eps float64) (pts []Point, ok bool) {
+	s := stretch(b, t0, t1)
+	pts = append(pts, s.P0)
+	stack := []CubicBez{s}
+	for len(stack) > 0 {
+		p := stack[len(stack)-1]
+		if chordWalk(p) <= eps {
+			stack = stack[:len(stack)-1]
+			pts = append(pts, p.P3)
+			continue
+		}
+		if len(pts)+len(stack) > 1024 {
+			return nil, false
+		}
+		l, r := p.Split(0.5)
+		stack[len(stack)-1] = r
+		stack = append(stack, l)
+	}
+	return pts, true
+}
+
+// chordWalk returns a bound on how far apart walkers along b and along
+// its chord have to be.
+func chordWalk(b CubicBez) float64 {
+	// A chord walked at an even speed is a cubic with control points on
+	// its thirds, and two cubics differ by no more than their control
+	// points do.
+	dev := max(b.P1.Dist(b.P0.Lerp(b.P3, 1.0/3)), b.P2.Dist(b.P0.Lerp(b.P3, 2.0/3)))
+	// When b moves one way along the chord, walkers can stay side by
+	// side, and only the distance across counts.
+	v := b.P3.Sub(b.P0)
+	l := v.Len()
+	if l == 0 {
+		return dev
+	}
+	a1, a2, a3 := v.Dot(b.P1.Sub(b.P0))/l, v.Dot(b.P2.Sub(b.P0))/l, l
+	if a1 >= 0 && a2 >= a1 && a3 >= a2 {
+		dev = min(dev, max(math.Abs(v.Cross(b.P1.Sub(b.P0))), math.Abs(v.Cross(b.P2.Sub(b.P0))))/l)
+	}
+	return dev
 }
 
 // even reports whether walkers at even speeds stay within 2·tol of each
-// other from a to b, at n+1 points. On nearly equal curves they do, and
-// it is quick to see.
+// other from a to b, at n+1 points.
 func (x *cubicX) even(a, b cubicHit, n int) bool {
 	for k := range n + 1 {
 		f := float64(k) / float64(n)
@@ -605,20 +697,6 @@ func within(b CubicBez, p Point, d float64) bool {
 	return false
 }
 
-// polyline returns n+1 points of b from t0 to t1, and how far b is from
-// the polyline through them, measured in the middle of each segment.
-func polyline(b CubicBez, t0, t1 float64, n int) (pts []Point, sag float64) {
-	at := func(k float64) Point { return b.Eval(t0 + k/float64(n)*(t1-t0)) }
-	pts = make([]Point, n+1)
-	for k := range pts {
-		pts[k] = at(float64(k))
-		if k > 0 {
-			sag = max(sag, Segment{pts[k-1], pts[k]}.Dist(at(float64(k)-0.5)))
-		}
-	}
-	return pts, sag
-}
-
 // walkWithin reports whether the Fréchet distance of the polylines ps
 // and qs (of at least two points) is at most d: whether two walkers can
 // go along them from start to end, never stepping back, and stay within
@@ -631,22 +709,25 @@ func walkWithin(ps, qs []Point, d float64) bool {
 	// free returns the part of segment ab within d of p.
 	free := func(a, b, p Point) span {
 		v, w := b.Sub(a), a.Sub(p)
-		aa, bb, cc := v.Dot(v), v.Dot(w), w.Dot(w)-d*d
+		aa, bb, inA := v.Dot(v), v.Dot(w), w.Len() <= d
 		if aa == 0 {
-			if cc <= 0 {
+			if inA {
 				return span{0, 1}
 			}
 			return none
 		}
-		disc := bb*bb - aa*cc
-		if disc < 0 {
+		// The line passes p at |v×w|/|v|. Comparing that with d keeps d²
+		// from being lost in the much larger squares of a long segment.
+		l := math.Sqrt(aa)
+		h := math.Abs(v.Cross(w)) / l
+		if h > d {
 			return none
 		}
-		r := math.Sqrt(disc)
+		r := l * math.Sqrt((d-h)*(d+h))
 		s := span{max((-bb-r)/aa, 0), min((-bb+r)/aa, 1)}
 		// The ends of the segment decide the way into the next cell:
 		// take them from the distances, not from the rounded roots.
-		if cc <= 0 {
+		if inA {
 			s.lo = 0
 		}
 		if b.Dist(p) <= d {
@@ -1005,8 +1086,12 @@ func closestT(b CubicBez, p Point) (t, dist float64) {
 func nearestT(b CubicBez, p Point, tol float64) (t, dist float64) {
 	t, dist = b.Nearest(p, tol/16)
 	lo, hi := max(t-1.0/64, 0), min(t+1.0/64, 1)
-	if u, d := closestT(b.Sub(lo, hi), p); d < dist {
-		t, dist = lo+u*(hi-lo), d
+	dist = b.Eval(t).Dist(p)
+	u, _ := closestT(b.Sub(lo, hi), p)
+	u = lo + u*(hi-lo)
+	// Measure on b itself: near the smallest tol, rounding in Sub counts.
+	if d := b.Eval(u).Dist(p); d < dist {
+		t, dist = u, d
 	}
 	return t, dist
 }

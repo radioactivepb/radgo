@@ -1,6 +1,7 @@
 package emojipicker
 
 import (
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/unicode/emoji"
@@ -96,6 +97,38 @@ func TestKeyboardPath(t *testing.T) {
 	area.Undo()
 	if area.Text() != "x" {
 		t.Fatalf("undo: %q", area.Text())
+	}
+}
+
+// Screen readers follow the arrow keys through the grid by the tree's
+// focus: it must leave the search field for the emoji under the cursor,
+// a list item of the grid's list that carries the emoji's name (#110).
+func TestArrowKeysFocusNamedEmoji(t *testing.T) {
+	h, area, p := setup(t, nil)
+	p.ShowFor(area)
+	h.Frame()
+	for _, c := range []struct {
+		key  window.Key
+		want string
+	}{
+		{window.KeyDown, "grinning face"},
+		{window.KeyRight, "grinning face with big eyes"},
+		{window.KeyRight, "grinning face with smiling eyes"},
+		{window.KeyLeft, "grinning face with big eyes"},
+	} {
+		h.Press(c.key, 0)
+		tree := h.Tree()
+		n := tree.Nodes[tree.Focus]
+		if n == nil || n.Role != a11y.RoleListItem || n.Name != c.want {
+			t.Fatalf("after %v the focus is on %+v, want list item %q", c.key, n, c.want)
+		}
+		list := false
+		for _, m := range tree.Nodes {
+			list = list || m.Role == a11y.RoleList && slices.Contains(m.Children, n.ID)
+		}
+		if !list {
+			t.Errorf("%q is not a child of a list", n.Name)
+		}
 	}
 }
 

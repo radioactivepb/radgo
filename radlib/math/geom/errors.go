@@ -127,13 +127,14 @@ func (e *InputError) Unwrap() error { return e.Err }
 
 // Default limits. They are generous for real drawings (a detailed map
 // region or a full PCB layer) and keep a hostile input from taking more
-// than a few seconds.
+// than a few seconds, or a few hundred megabytes of memory, on a current
+// computer. Set lower ones to answer faster.
 const (
 	// DefaultMaxVertices is the most vertices a limited function accepts.
 	DefaultMaxVertices = 1 << 20
 
 	// DefaultMaxWork is the most elementary steps (distance evaluations,
-	// heap operations) an algorithm with a worse-than-n·log n worst case
+	// heap operations; slower operations count as several steps) an algorithm with a worse-than-n·log n worst case
 	// may take.
 	DefaultMaxWork = 1 << 28
 
@@ -148,7 +149,7 @@ const (
 	// edge) it or a validity check may find.
 	//
 	// Experimental: new in 0.3.
-	DefaultMaxIntersections = 1 << 22
+	DefaultMaxIntersections = 1 << 20
 )
 
 // Limits bounds the work done on untrusted input. Every field's zero

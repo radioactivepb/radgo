@@ -94,6 +94,19 @@ follows records the choices, and where the code differs from the note.
   are grid-aligned squares. A last pass splits fragments at hot centres
   on their interior, and equal fragments merge by summing their winding
   deltas. Crossings and touches each count against `MaxIntersections`.
+- **Error bound.** Rounding an input vertex moves it at most Grid·√2/2,
+  and routing an edge through the hot pixels it passes moves it at most
+  that again, so a boolean is within √2·Grid of the exact answer
+  (`TestBooleanBound` measures it).
+- **Work and memory.** `searchAlong` skips parts of the R-trees that are
+  far from the line of the segment, so a long diagonal segment does not
+  look at every hot pixel in its bounding box. Steps are weighted by
+  time: a crossing counts 32, an orientation that needs `math/big` 64,
+  and 32 entries moved in a sweep's status 1. `DefaultMaxIntersections`
+  is 2^20 (the note said 2^22): 2^22 crossings took about 1 GB. The
+  slowest hostile inputs tried (a random ring that crosses itself 2^20
+  times, bundles of nearly parallel segments) take 1 to 5 s and up to
+  about 600 MB on a 2.3 GHz Xeon.
 - **Winding** by a sweep over the snapped graph with a sorted slice as
   the status, as the note says.
 - **Assembly (differs from note §3.6 in one step).** Rings are walked
@@ -108,7 +121,10 @@ follows records the choices, and where the code differs from the note.
   and turns each outer ring counter-clockwise and each hole clockwise,
   using the exact sign of its area (`areaSign`: a float sum with an
   error bound, exact `big.Float` sum when in doubt). A ring that turns
-  the wrong way would otherwise flip a hole into an outer.
+  the wrong way would otherwise flip a hole into an outer. The winding
+  numbers of all rings add up, so an invalid polygon can cancel area of
+  another one in the same input; the docs ask for polygons that are each
+  valid by themselves, and for `Clean` on each one that is not.
 - **Determinism.** Every product in a construction is wrapped in
   `float64()`, which stops Go from fusing it into a multiply-add.
   Offsets use no trigonometry: arc points come from bisection with
@@ -151,8 +167,9 @@ follows records the choices, and where the code differs from the note.
 - Both inputs are first cleaned on a grid chosen for 2·(max|A| + max|B|),
   so every vertex sum is exact and every piece is exactly a
   parallelogram. Parts of an input thinner than about Grid vanish in
-  that cleaning; apart from that the result is within 3·Grid of the
-  exact sum. `MinkowskiSum(a, −b)` is Clipper2's "Minkowski
+  that cleaning; apart from that the result is within 4·Grid of the
+  exact sum (√2·Grid for each cleaned input, Grid·√2/2 for the union,
+  whose vertices are already on the grid: 3.54·Grid). `MinkowskiSum(a, −b)` is Clipper2's "Minkowski
   difference", a dilation; erosion needs the complement (documented on
   MinkowskiSum).
 - Two convex polygons without holes merge their edges by angle (n + m
@@ -171,6 +188,15 @@ A union-find over rings and touch points finds a disconnected
 interior. Hole containment and polygon overlap use an R-tree of edges
 and exact point location. O((n + k) log n) comparisons plus O(n·a)
 slice moves, a the edges across a vertical line.
+
+`crossFast` decides an orientation in float64 when Shewchuk's filter
+can, and also when the four coordinate differences are exact (points on
+a common grid): then the rounded products compare as the exact ones do,
+and their FMA errors break a tie. Only the rest goes to `math/big`,
+which the validator charges 64 steps for, so `MaxWork` bounds the time
+for coordinates of any size. The filter's lower limit is 2^-900 instead
+of stage 1's 2^-300, which `InCircle` keeps because its products have
+four factors.
 
 ### Tests and conformance
 

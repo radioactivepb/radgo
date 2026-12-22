@@ -43,6 +43,11 @@ const (
 	// underflow can add.
 	filterMin = 0x1p-300
 
+	// orientMin is the same limit for the orientation filter, whose two
+	// products are not multiplied further: the bound's slack of about
+	// 2^-106 of the sum stays far above the 2^-1074 of underflow.
+	orientMin = 0x1p-900
+
 	// Precisions (bits) that make the big.Float paths exact: a
 	// difference of two float64 values is a multiple of 2^-1074 below
 	// 2^1025, so it needs at most 2099 bits; a product of k of them k
@@ -80,21 +85,60 @@ func Orient2D(a, b, c Point) float64 {
 // crossDiff returns (b−a)×(d−c) with an exact sign, as [Orient2D] does
 // (Orient2D(a, b, c) is crossDiff(c, a, c, b)). The inputs must be finite.
 func crossDiff(a, b, c, d Point) float64 {
+	if v, ok := crossFast(a, b, c, d); ok {
+		return v
+	}
+	return crossExact(a, b, c, d)
+}
+
+// crossFast is crossDiff where float64 arithmetic can decide the sign;
+// ok is false where it cannot.
+func crossFast(a, b, c, d Point) (v float64, ok bool) {
 	dx1, dy1, dx2, dy2 := b.X-a.X, b.Y-a.Y, d.X-c.X, d.Y-c.Y
 	if (dx1 == 0 || dy2 == 0) && (dy1 == 0 || dx2 == 0) {
 		// Both products have an exactly zero factor (a rounded
 		// difference is zero only when the operands are equal), so the
 		// determinant is exactly zero. This is common on axis-aligned
 		// input and saves the exact path.
-		return 0
+		return 0, true
 	}
 	l := dx1 * dy2
 	r := dy1 * dx2
 	det := l - r
 	sum := math.Abs(l) + math.Abs(r)
-	if sum > filterMin && sum <= math.MaxFloat64 && math.Abs(det) >= ccwErrBound*sum {
-		return det
+	if !(sum > orientMin && sum <= math.MaxFloat64) {
+		return 0, false
 	}
+	if math.Abs(det) >= ccwErrBound*sum {
+		return det, true
+	}
+	// Input on a grid (whole numbers, say) often has exact differences.
+	// Then l and r are the rounded exact products, so they are in the
+	// order of the exact ones, and when they are equal their rounding
+	// errors, which FMA gives exactly, decide.
+	if diffTail(b.X, a.X, dx1) != 0 || diffTail(b.Y, a.Y, dy1) != 0 ||
+		diffTail(d.X, c.X, dx2) != 0 || diffTail(d.Y, c.Y, dy2) != 0 {
+		return 0, false
+	}
+	tail := math.FMA(dx1, dy2, -l) - math.FMA(dy1, dx2, -r)
+	if l == r {
+		return tail, true
+	}
+	v = det + tail
+	return v, v != 0 && (v > 0) == (det > 0)
+}
+
+// diffTail returns the rounding error of x = a−b: x plus the result is
+// exactly a−b (Knuth's TwoDiff).
+func diffTail(a, b, x float64) float64 {
+	bv := a - x
+	av := x + bv
+	return (a - av) + (bv - b)
+}
+
+// crossExact is crossDiff with math/big. It takes a microsecond or more
+// where crossFast takes a few nanoseconds.
+func crossExact(a, b, c, d Point) float64 {
 	prec := uint(orientPrec)
 	bl := new(big.Float).SetPrec(prec).Mul(bigSub(prec, b.X, a.X), bigSub(prec, d.Y, c.Y))
 	br := new(big.Float).SetPrec(prec).Mul(bigSub(prec, b.Y, a.Y), bigSub(prec, d.X, c.X))
@@ -118,7 +162,11 @@ func bigToFloat(x *big.Float) float64 {
 // Orient returns the exact sign of [Orient2D] as an Orientation. It
 // returns Collinear when any coordinate is NaN or ±Inf.
 func Orient(a, b, c Point) Orientation {
-	d := Orient2D(a, b, c)
+	return orientOf(Orient2D(a, b, c))
+}
+
+// orientOf returns the sign of d; NaN gives Collinear.
+func orientOf(d float64) Orientation {
 	switch {
 	case d > 0:
 		return CounterClockwise

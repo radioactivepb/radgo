@@ -1,6 +1,8 @@
 package ansi
 
 import (
+	"iter"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/unicode/linebreak"
@@ -231,52 +233,70 @@ func truncated(s string, l layout, cut int, tail string) string {
 // takes a line of its own; cells < 1 means no limit, so only newlines end
 // lines. Empty s gives no lines.
 func Wrap(s string, cells int, m Model) []string {
-	if s == "" {
-		return nil
-	}
-	l := newLayout(s)
-	spans := plan(l.plain, cells, m)
-	if len(spans) == 0 {
-		// Only escape sequences: one empty line that keeps them.
-		return []string{s}
-	}
-	out := make([]string, 0, len(spans))
-	var st state
-	var b strings.Builder
-	cur := 0
-	finish := func() {
-		b.WriteString(st.close())
-		out = append(out, b.String())
-		b.Reset()
-		b.WriteString(st.open())
-	}
-	pos := 0 // plain offset
-	split(s, func(t string, _ int) {
-		for k := 0; k < len(t); k++ {
-			p := pos + k
-			for cur+1 < len(spans) && p >= spans[cur+1].a {
-				finish()
-				cur++
-			}
-			if p >= spans[cur].a && p < spans[cur].b {
-				// Copy the rest of this span within t in one go.
-				e := min(len(t), k+spans[cur].b-p)
-				b.WriteString(t[k:e])
-				k = e - 1
+	return slices.Collect(WrapSeq(s, cells, m))
+}
+
+// WrapSeq yields the lines of [Wrap] one at a time. A line can repeat all
+// the styling open at its start, so a short s with a long link can give
+// far more text than s holds: a caller with a limit on its output counts
+// the bytes it receives and stops.
+//
+// Experimental: new in 0.4.
+func WrapSeq(s string, cells int, m Model) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if s == "" {
+			return
+		}
+		spans := plan(newLayout(s).plain, cells, m)
+		if len(spans) == 0 {
+			// Only escape sequences: one empty line that keeps them.
+			yield(s)
+			return
+		}
+		var st state
+		var b strings.Builder
+		cur := 0
+		stopped := false
+		finish := func() {
+			b.WriteString(st.close())
+			stopped = stopped || !yield(b.String())
+			b.Reset()
+			if !stopped {
+				b.WriteString(st.open())
 			}
 		}
-		pos += len(t)
-	}, func(q string, _ int) {
-		b.WriteString(q)
-		st.apply(q)
-	})
-	for cur+1 < len(spans) {
-		finish()
-		cur++
+		pos := 0 // plain offset
+		split(s, func(t string, _ int) {
+			for k := 0; k < len(t) && !stopped; k++ {
+				p := pos + k
+				for cur+1 < len(spans) && p >= spans[cur+1].a && !stopped {
+					finish()
+					cur++
+				}
+				if p >= spans[cur].a && p < spans[cur].b && !stopped {
+					// Copy the rest of this span within t in one go.
+					e := min(len(t), k+spans[cur].b-p)
+					b.WriteString(t[k:e])
+					k = e - 1
+				}
+			}
+			pos += len(t)
+		}, func(q string, _ int) {
+			if stopped {
+				return
+			}
+			b.WriteString(q)
+			st.apply(q)
+		})
+		for cur+1 < len(spans) && !stopped {
+			finish()
+			cur++
+		}
+		if !stopped {
+			b.WriteString(st.close())
+			yield(b.String())
+		}
 	}
-	b.WriteString(st.close())
-	out = append(out, b.String())
-	return out
 }
 
 // span is one output line as a range of plain text.
@@ -372,4 +392,44 @@ func Cut(s string, cells int, m Model) []string {
 		}
 	}, func(q string, _ int) { b.WriteString(q) })
 	return append(out, b.String())
+}
+
+// Isolate makes each of pieces safe to print on its own: SGR styling and
+// an OSC 8 link open at the end of a piece are closed there and opened
+// again at the start of the next, as [Wrap] does between lines. Use it
+// after splitting styled text, at line breaks for example:
+//
+//	for line := range ansi.Isolate(strings.SplitSeq(s, "\n")) { ... }
+//
+// The result yields one string for each piece, before it asks for the
+// next piece. Escape sequences are read within one piece, so a sequence
+// that a split cut in two is dropped as an incomplete one is (see the
+// package comment). Many pieces inside one long sequence of styling
+// repeat it in each: a caller with a limit on its output counts the bytes
+// it receives and stops, as with [WrapSeq].
+//
+// Experimental: new in 0.4.
+func Isolate(pieces iter.Seq[string]) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		var st state
+		for p := range pieces {
+			open := st.open()
+			if open == "" && strings.IndexByte(p, esc) < 0 {
+				if !yield(p) {
+					return
+				}
+				continue
+			}
+			var b strings.Builder
+			b.WriteString(open)
+			split(p, func(t string, _ int) { b.WriteString(t) }, func(q string, _ int) {
+				b.WriteString(q)
+				st.apply(q)
+			})
+			b.WriteString(st.close())
+			if !yield(b.String()) {
+				return
+			}
+		}
+	}
 }

@@ -430,12 +430,20 @@ func (pl *planner) pair(p string, x [2]*item, base *baseNode, dep *step) ([]chil
 				mine.blocked, mine.rule = true, alias.rule
 				break
 			}
-			if kidsOf(x[other])[alias.name] != nil || claimed[alias.name] || alias.kind != mine.kind ||
-				c.base.kind() != kindNone && abase.kind() != kindNone {
+			if kidsOf(x[other])[alias.name] != nil || claimed[alias.name] || alias.kind != mine.kind {
 				block(other, mine, ErrNameClash)
 				break
 			}
 			claimed[alias.name] = true
+			if c.base.kind() != kindNone && abase.kind() != kindNone {
+				// Records of both spellings, but one file on each side. One
+				// was moved aside for a while, and which record is about
+				// what is there now cannot be told. Without a record,
+				// nothing is deleted or replaced.
+				pl.drop(join(p, name), c.base)
+				pl.drop(join(p, alias.name), abase)
+				c.base, abase = nil, nil
+			}
 			// Which side changed the spelling? The one that differs from
 			// the last sync. Without one, A's spelling wins.
 			from, to := side, alias.name // the side to rename, and its old name

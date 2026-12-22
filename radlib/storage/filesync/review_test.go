@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -482,7 +483,7 @@ func (p *memPair) cutReplace(name string) {
 	p.b.noSwap = true
 	done := false
 	p.hook = func(side Side, op string, paths ...string) error {
-		if side == B && op == "move" && paths[0] == name {
+		if side == B && op == "move" && paths[0] == name && strings.Contains(paths[1], "-h") {
 			done = true
 		} else if done {
 			return errCrash
@@ -565,6 +566,32 @@ func TestStuckAndStopped(t *testing.T) {
 	}
 	if got := p.b.files(false)["x"]; got != "one" {
 		t.Errorf("B: x = %q", got)
+	}
+}
+
+// While one spelling of a file is stuck aside, the other is synced, so that
+// both have a record. That is no clash of names.
+func TestStuckRename(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.a.fold, p.b.fold = true, true
+	p.save(p.a, "b", "one")
+	p.later()
+	if err := p.a.rename("b", "B"); err != nil {
+		t.Fatal(err)
+	}
+	p.cutReplace("b")
+	p.save(p.a, "B", "two")
+	p.failHeld("move")
+	p.later()
+	p.b.removeAll("B")
+	p.later()
+	p.hook = nil
+	if r, err := p.later(); err != nil || len(r.Skipped) != 0 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	a, b := p.a.files(false), p.b.files(false)
+	if len(a) != 2 || !maps.Equal(a, b) {
+		t.Errorf("A:\n%s\nB:\n%s", show(a), show(b))
 	}
 }
 

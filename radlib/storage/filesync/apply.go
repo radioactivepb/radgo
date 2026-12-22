@@ -128,8 +128,7 @@ func (x *executor) all(p *Plan) error {
 	x.prog.Stage = Applying
 
 	// The journal of what will be moved aside goes to disk before anything
-	// is. Entries of earlier runs stay while
-	// their files do.
+	// is. Entries of earlier runs stay while their files do.
 	x.batch.files = dropped(p)
 	for _, a := range p.journal {
 		if p.found[heldAt{a.side, path.Base(a.held)}] {

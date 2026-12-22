@@ -32,6 +32,7 @@ func (s *Screen) execute(b byte) {
 			s.cur.x = 0
 		}
 	case 0x0d: // CR
+		s.redrawStarts(RedrawReturns)
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 0x0e: // SO: use G1
@@ -766,7 +767,8 @@ func (s *Screen) eraseDisplay(mode int) {
 	switch mode {
 	case 0:
 		if s.cur.x == 0 {
-			s.redrawStarts()
+			s.redrawStarts(RedrawErasesScreen)
+			s.redrawStarts(RedrawErases)
 		}
 		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 {
 			s.promptStarts(false)
@@ -835,8 +837,8 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
-		if from == 0 && !s.eraseStartsPrompt && !s.inErase {
-			s.redrawStarts()
+		if from == 0 && !s.inErase {
+			s.redrawStarts(RedrawErases)
 		}
 	case 1:
 		to = s.cur.x + 1

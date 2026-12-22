@@ -265,6 +265,16 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 		return false
 	}
 	b.dnd.srcWin = cw
+	// The drag takes the mouse, its mouse-up too: what the app thought
+	// was held is released, and the pointer leaves, as on X11.
+	x, y, _ := cw.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation"))
+	for i := len(cw.held) - 1; i >= 0; i-- {
+		b.app.push(ButtonEvent{cw.w, cw.held[i], false, x, y, b.mods})
+	}
+	cw.held = cw.held[:0]
+	if cw.inContent {
+		cw.leave()
+	}
 	return true
 }
 

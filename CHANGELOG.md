@@ -223,6 +223,7 @@ Branch `v0.3` (the old v2.1 line).
 - window: touch, pen and touchpad gestures (`TouchEvent`, `PenEvent`, `GestureEvent`), not on X11.
 - window: any data type on the clipboard (`SetClipboardData`, radui #186), `LockPointer` (radui #279) and cursors from pictures.
 - window: monitors, desktop position (radui #286), size limits, icon, keep above, hide and show, and `RequestAttention`.
+- window, widget: clicks no longer stop working after a window was resized on macOS (#104). The outer points of the content belong to the window's resize border too, and AppKit keeps the mouse-up of a press there, so the button counted as held for good and the widget clicked next (a text area, say) got every later click. A press that AppKit takes for a resize, or for the traffic lights of a custom title bar, is no longer reported (a click on the border is reported when the button goes up, as macOS 27 decides only at the first drag); a press whose mouse-up got lost another way, or that became a drag and drop, is released; and on every platform a new press of a button that a `Root` still counts as held ends the old press.
 
 ## Unreleased (0.2.2)
 

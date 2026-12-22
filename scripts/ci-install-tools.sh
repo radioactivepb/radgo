@@ -44,7 +44,13 @@ Darwin)
 	# group (brew and its compilers) is killed and the tests that need the
 	# tool skip. macOS has no timeout(1); perl is always there.
 	brew_limit=360
-	for f in sevenzip p7zip xz zstd lz4 bzip2 poppler pandoc exiftool ffmpeg mkvtoolnix minisign bsdiff openssl@3; do
+	formulas="sevenzip p7zip xz zstd lz4 bzip2 poppler pandoc exiftool ffmpeg mkvtoolnix minisign bsdiff openssl@3"
+	# Intel: only what installs in a few minutes. Every other formula ran
+	# out the limit, so the step used its whole 25 minutes on one of the
+	# account's five macOS slots and never got past pandoc (Dec 21).
+	# mac-arm64 has bottles and tests with every tool.
+	if [ "$(uname -m)" = x86_64 ]; then formulas="sevenzip p7zip xz bzip2"; fi
+	for f in $formulas; do
 		echo "$(date -u +%H:%M:%S) brew install $f"
 		perl -e '
 			my $limit = shift;

@@ -181,7 +181,7 @@ func (s *Screen) alignMarks() {
 // SetEraseStartsPrompt), at that erase.
 type promptDraw struct {
 	set     bool
-	at      Pos  // Col is not used
+	at      Pos  // Col is only looked at for being 0
 	partial bool // the shell redraws only the cursor's line (133 A ; redraw=0)
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
@@ -191,7 +191,7 @@ type promptDraw struct {
 func (s *Screen) promptStarts(partial bool) {
 	s.prompt = promptDraw{
 		set: true, partial: partial,
-		at:   Pos{Line: s.hist.total + int64(s.cur.y)},
+		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
 		cols: s.cols, forCols: s.cols,
 	}
 	if s.ptyCols > 0 {
@@ -226,7 +226,8 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 
 // promptBound is how far up the cursor may be moved by a count of rows:
 // the top of the screen or of the scrolling region, and while the shell
-// is editing a prompt whose first row is known, that row. A shell goes
+// is about to draw its prompt again for a new size (ResizeAtRedraw) and
+// the prompt's first row is known, that row. A shell goes
 // up from the cursor to where it started drawing, by its own count of
 // rows. When the count is too high the rows above the prompt, which are
 // output and not the shell's, would be erased with the old prompt: zsh
@@ -235,7 +236,7 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 // ended.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
-	if p := &s.prompt; s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
+	if p := &s.prompt; s.pend.set && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}

@@ -134,7 +134,8 @@ func TestResizeAtRedrawDropsWhatTheShellCannotReach(t *testing.T) {
 	s := NewScreen(10, 3, &Options{Scrollback: 100})
 	s.SetShellEditing(true)
 	line := "$ " + strings.Repeat("0123456789", 4) + "end" // five rows of ten
-	s.Write([]byte("one\r\ntwo\r\n" + line))
+	// bash turns bracketed paste on before each prompt it draws.
+	s.Write([]byte("one\r\ntwo\r\n\x1b[?2004h" + line))
 	for _, cols := range []int{10, 9, 10} {
 		s.ResizeAtRedraw(cols, 2)
 		// bash: up to the top of what it drew, erasing each row.

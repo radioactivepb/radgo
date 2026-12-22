@@ -9,7 +9,7 @@ import (
 // grapheme clusters.
 
 func (s *Screen) print(r rune) {
-	if s.pend.armed {
+	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
 	cs := s.cur.charset[s.cur.gl]
@@ -79,7 +79,7 @@ put:
 // character set, a pending wrap, a cluster in progress) goes through
 // print.
 func (s *Screen) printASCII(run []byte) {
-	if s.pend.armed {
+	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
 	graphics := s.cur.charset[s.cur.gl] == charsetDECGraphics || s.cur.ss != 0

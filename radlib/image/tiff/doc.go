@@ -60,6 +60,11 @@
 //     changes it (a negative value: no limit). A chain that loops is
 //     ErrFormat.
 //   - At most 4096 entries per IFD and 2^20 strips or tiles per page.
+//     Setting up a decoder for each counts too: a JPEG strip or tile as
+//     32 KiB, a Deflate or LZW one as 4 KiB. A page where that is more
+//     than its decompression work bound plus 1 GiB is ErrTooLarge, so with
+//     the default limits a page has at most about 40,000 JPEG or 320,000
+//     Deflate or LZW strips or tiles for grey and more for colour.
 //   - Decompression stops at each strip or tile's expected size, so LZW,
 //     Deflate and PackBits bombs cannot expand past it; at most twice that
 //     size plus 4 KiB of stored data is read per strip or tile, and at

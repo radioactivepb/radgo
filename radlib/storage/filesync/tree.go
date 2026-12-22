@@ -151,7 +151,6 @@ func newStamp(n node, seen time.Time) stamp {
 	return stamp{size: n.size, mtime: n.mtime, ctime: n.ctime, id: n.id, seen: seen.UnixNano()}
 }
 
-// looksLike reports whether a file still has the stamp's size and times.
 // noTime is a time that no file has.
 const noTime = math.MinInt64
 
@@ -160,6 +159,7 @@ const noTime = math.MinInt64
 // about, because times and size alone need not tell the two apart.
 func (s *stamp) doubt() { s.mtime = noTime }
 
+// looksLike reports whether a file still has the stamp's size and times.
 func (s stamp) looksLike(n node) bool {
 	return s.size == n.size && s.mtime == n.mtime && s.ctime == n.ctime && s.id == n.id
 }

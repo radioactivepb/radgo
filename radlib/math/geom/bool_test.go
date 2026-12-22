@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -556,5 +558,103 @@ func TestUnionInvalidPolygon(t *testing.T) {
 	}
 	if a := area(append(clean, square)...); a != 100 {
 		t.Errorf("cleaned bowtie: area %v, want 100", a)
+	}
+}
+
+// Input on the grid that needs no rounding gives the exact answer.
+func TestOnGridExact(t *testing.T) {
+	unit := &BoolOptions{Grid: 1}
+	square := Polygon{Outer: Ring{{0, 0}, {1, 0}, {1, 1}, {0, 1}}}
+	half := Polygon{Outer: Ring{{0, 0}, {1, 0}, {0, 1}}}
+	other := Polygon{Outer: Ring{{1, 0}, {1, 1}, {0, 1}}}
+	tri := Polygon{Outer: Ring{{3, 0}, {3, 1}, {2, 1}}}
+	// The vertex (2, 0) is less than half a step from the edge to (5, 1).
+	thin := Polygon{Outer: Ring{{2, 0}, {5, 0}, {5, 1}, {0, 0}}}
+	want := func(name string, want Polygon, got MultiPolygon, err error) {
+		t.Helper()
+		if err != nil || !reflect.DeepEqual(got, MultiPolygon{want}) {
+			t.Errorf("%s: %v, %v; want %v", name, got, err, want)
+		}
+	}
+	for _, p := range []Polygon{half, other, tri} {
+		mp, err := Clean(MultiPolygon{p}.RingSet(), unit)
+		want("Clean", p, mp, err)
+		mp, err = OffsetPolygons(MultiPolygon{p}, 0, &OffsetOptions{BoolOptions: *unit})
+		want("OffsetPolygons by 0", p, mp, err)
+	}
+	mp, err := Clean(MultiPolygon{thin}.RingSet(), unit)
+	want("Clean thin", Polygon{Outer: Ring{{0, 0}, {5, 0}, {5, 1}}}, mp, err)
+	mp, err = Difference(MultiPolygon{square}, MultiPolygon{half}, unit)
+	want("Difference", other, mp, err)
+	mp, err = Intersection(MultiPolygon{square}, MultiPolygon{half}, unit)
+	want("Intersection", half, mp, err)
+	mp, err = MinkowskiSum(tri, square, unit)
+	want("MinkowskiSum", Polygon{Outer: Ring{{3, 0}, {4, 0}, {4, 2}, {2, 2}, {2, 1}}}, mp, err)
+	// Edges that cross at a grid point, next to a vertex they miss.
+	bow := RingSet{Rings: []Ring{{{0, 0}, {4, 4}, {4, 0}, {0, 4}}}, Rule: EvenOdd}
+	mp, err = Boolean(OpUnion, bow, MultiPolygon{tri.Transform(Translate(-1, 0))}.RingSet(), unit)
+	area := 0.0
+	for _, p := range mp {
+		area += p.Area()
+	}
+	if err != nil || area != 8.5 {
+		t.Errorf("crossing at a grid point: area %v, %v; want 8.5", area, err)
+	}
+	// A crossing that is rounded leaves shapes elsewhere alone.
+	far := Ring{{102, 1}, {103, 0}, {103, 1}}
+	mp, err = Clean(RingSet{Rings: []Ring{{{0, 0}, {5, 3}, {5, 0}, {0, 4}}, far}, Rule: EvenOdd}, unit)
+	if err != nil || len(mp) == 0 || mp[len(mp)-1].Outer.Area() != 0.5 {
+		t.Errorf("shape far from a crossing: %v, %v", mp, err)
+	}
+}
+
+// Cleaning a result again on its own grid does not change it.
+func TestCleanIdempotent(t *testing.T) {
+	rng := rand.New(rand.NewPCG(31, 32))
+	for i := range 1500 * geomStress {
+		rs := RingSet{Rule: FillRule(rng.IntN(4))}
+		size := 2 + rng.IntN(12)
+		for range 1 + rng.IntN(3) {
+			r := make(Ring, 3+rng.IntN(6))
+			for j := range r {
+				r[j] = Pt(float64(rng.IntN(size)), float64(rng.IntN(size)))
+			}
+			rs.Rings = append(rs.Rings, r)
+		}
+		for _, g := range []float64{1, 0.25, 0} {
+			opt := &BoolOptions{Grid: g}
+			once, err := Clean(rs, opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g == 0 {
+				// The result reaches less far than the input, or as far, so
+				// the automatic grid is at least as fine.
+				opt = nil
+			}
+			again, err := Clean(once.RingSet(), opt)
+			if err != nil || !reflect.DeepEqual(once, again) {
+				t.Fatalf("input %d, grid %v: %v\nthen %v, %v", i, g, once, again, err)
+			}
+		}
+	}
+}
+
+func TestRangeErrors(t *testing.T) {
+	big := Polygon{Outer: Ring{{-1e308, -1e308}, {1e308, -1e308}, {1e308, 1e308}, {-1e308, 1e308}}}
+	mid := Polygon{Outer: Ring{{0, 0}, {5e307, 0}, {5e307, 5e307}}}
+	_, boolErr := Clean(MultiPolygon{big}.RingSet(), nil)
+	_, sumErr := MinkowskiSum(mid, mid, nil)
+	_, hugeErr := MinkowskiSum(big, big, nil)
+	_, offErr := OffsetPolygons(MultiPolygon{big}, 1e308, nil)
+	_, lineErr := OffsetPolylines([]Polyline{{{1e308, 0}}}, 1e308, EndRound, nil)
+	for i, err := range []error{boolErr, sumErr, hugeErr, offErr, lineErr} {
+		var in *InputError
+		if !errors.Is(err, ErrRange) || errors.As(err, &in) || strings.Contains(err.Error(), "Inf") {
+			t.Errorf("case %d: %v, want ErrRange and no vertex", i, err)
+		}
+	}
+	if _, err := Clean(MultiPolygon{mid}.RingSet(), &BoolOptions{Grid: 1e308}); !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "negative") {
+		t.Errorf("huge grid: %v", err)
 	}
 }

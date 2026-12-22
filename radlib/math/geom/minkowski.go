@@ -30,12 +30,17 @@ import (
 // power of two with 2·(max|a| + max|b|)/Grid ≤ 2^50, where max|a| is
 // a's largest |coordinate|. Both inputs are cleaned on the grid before
 // the sums are formed, so every sum is exact. Parts of an input thinner
-// than about Grid vanish in that cleaning, as in [Clean]; apart from
-// that, the result is within 4·Grid of the exact sum.
+// than about Grid may vanish in that cleaning, as in [Clean]; apart from
+// that, the result is within 4·Grid of the exact sum. A part that
+// vanishes takes its whole sum with the other input along, which can be
+// as large as the other input: with a tool b of about Grid in size the
+// result may even be empty. Choose a Grid well below the thinnest part
+// of both inputs, or leave it zero.
 //
 // Errors: [ErrNonFinite] (an [InputError] with Input 0 for a, 1 for b)
 // for a NaN or infinite coordinate; [ErrTooLarge] for too many vertices
-// or too much work; [ErrRange] when the coordinates do not fit the grid.
+// or too much work; [ErrRange] when the coordinates do not fit the grid,
+// or 2·(max|a| + max|b|) is above 2^1023.
 //
 // Experimental: new in 0.3.
 func MinkowskiSum(a, b Polygon, opt *BoolOptions) (MultiPolygon, error) {
@@ -104,7 +109,8 @@ func sumPieces(ra, rb []Ring) []Ring {
 // Clipper2 sweeps only the boundary of the pattern, so near the ends of
 // a shorter path it may leave holes that this function fills.
 //
-// The method, the grid and the error bound are those of [MinkowskiSum],
+// The method, the grid and the error bound (with its warning about a
+// coarse Grid) are those of [MinkowskiSum],
 // with the path as the second input: the union of a parallelogram for
 // every edge of shape and segment of path, with shape moved to the
 // first point of path. It needs 4·n·(m−1) raw vertices for a shape of

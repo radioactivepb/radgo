@@ -163,3 +163,58 @@ func TestDiagonalHatch(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Large input without crossings costs about the same however it is
+// turned: long parallel lines, combs, and stripes cut to a circle, whose
+// bounding boxes contain each other.
+func TestWorkAtAnyAngle(t *testing.T) {
+	const n = 8000
+	// An eighth of the default budget.
+	opt := BoolOptions{Limits: Limits{MaxWork: DefaultMaxWork / 8}}
+	for _, u := range []Point{{1, 0}, {0, 1}, {0.8, 0.6}, {math.Sqrt2 / 2, math.Sqrt2 / 2}, {-0.28, 0.96}} {
+		turn := func(x, y float64) Point { return Point{x*u.X - y*u.Y, x*u.Y + y*u.X} }
+		var hatch []Polyline
+		var comb, zigzag Ring
+		var stripes MultiPolygon
+		for i := range n {
+			y := float64(i)
+			hatch = append(hatch, Polyline{turn(y, y), turn(y+1e5, y)})
+			comb = append(comb, turn(0, y), turn(1e5, y+0.25), turn(0, y+0.5))
+			if i%2 == 0 {
+				zigzag = append(zigzag, turn(0, y), turn(1e5, y))
+			} else {
+				zigzag = append(zigzag, turn(1e5, y), turn(0, y))
+			}
+			c := (y+0.5)/n*1.98 - 0.99
+			h := math.Sqrt(1 - c*c)
+			stripes = append(stripes, Polygon{Outer: Ring{turn(-h, c), turn(h, c), turn(h, c+0.5/n), turn(-h, c+0.5/n)}})
+		}
+		comb = append(comb, turn(-1, n), turn(-1, 0))
+		check := func(name string, want int, mp MultiPolygon, err error) {
+			if err != nil || len(mp) != want {
+				t.Errorf("%s at %v: %d polygons, %v; want %d", name, u, len(mp), err, want)
+			} else if err := mp.Validate(&opt.Limits); err != nil {
+				t.Errorf("%s at %v: %v", name, u, err)
+			}
+		}
+		oo := &OffsetOptions{BoolOptions: opt}
+		mp, err := OffsetPolylines(hatch, 0.2, EndButt, oo)
+		check("hatch", n, mp, err)
+		mp, err = OffsetPolylines([]Polyline{Polyline(zigzag)}, 0.2, EndButt, oo)
+		check("zigzag", 1, mp, err)
+		mp, err = Clean(RingSet{Rings: []Ring{comb}}, &opt)
+		check("comb", 1, mp, err)
+		mp, err = Clean(stripes.RingSet(), &opt)
+		check("stripes", n, mp, err)
+	}
+	// A comb as large as the default limits allow.
+	var big Ring
+	for i := range DefaultMaxVertices/4 - 1 {
+		y := float64(i)
+		big = append(big, Pt(1e5, y), Pt(1, y+0.3), Pt(1, y+0.6), Pt(1e5, y+0.9))
+	}
+	big = append(big, Pt(0, DefaultMaxVertices/4), Pt(0, -1))
+	if err := (Polygon{Outer: big}).Validate(nil); err != nil {
+		t.Error(err)
+	}
+}

@@ -98,7 +98,9 @@ type OffsetOptions struct {
 	// true circular arc, in coordinate units. Zero means |delta|/1000,
 	// and it is never below the snap grid. Arcs are split in halves
 	// until they are within it, so they may have up to twice the points
-	// strictly needed.
+	// strictly needed. A tolerance that takes more points than
+	// MaxVertices fails with ErrTooLarge; with the default limits that
+	// is one below about 2e-11·|delta|.
 	Tolerance float64
 }
 
@@ -118,8 +120,9 @@ type OffsetOptions struct {
 // corners through the vertex, and union the raw rings under Positive.
 //
 // Errors: as for [Boolean], plus [ErrNonFinite] for a NaN or infinite
-// delta, MiterLimit or Tolerance, and [ErrInvalid] for an unknown join
-// or a negative MiterLimit or Tolerance.
+// delta, MiterLimit or Tolerance, [ErrInvalid] for an unknown join or a
+// negative MiterLimit or Tolerance, and [ErrRange] when the offset
+// reaches beyond the float64 range.
 //
 // Experimental: new in 0.3.
 func OffsetPolygons(mp MultiPolygon, delta float64, opt *OffsetOptions) (MultiPolygon, error) {
@@ -141,7 +144,7 @@ func OffsetPolygons(mp MultiPolygon, delta float64, opt *OffsetOptions) (MultiPo
 			return nil, err
 		}
 	}
-	return boolean(name, OpUnion, RingSet{Rings: raw, Rule: Positive}, RingSet{}, &o.opt.BoolOptions)
+	return o.union(raw)
 }
 
 // OffsetPolylines returns the area within delta of the lines (delta is
@@ -228,7 +231,26 @@ func OffsetPolylines(lines []Polyline, delta float64, end EndStyle, opt *OffsetO
 			return nil, err
 		}
 	}
-	return boolean(name, OpUnion, RingSet{Rings: raw, Rule: Positive}, RingSet{}, &o.opt.BoolOptions)
+	return o.union(raw)
+}
+
+// union returns the area the raw outlines enclose.
+func (o *offsetter) union(raw []Ring) (MultiPolygon, error) {
+	for _, r := range raw {
+		if !ringIsFinite(r) {
+			return nil, fmt.Errorf("geom: %s: the offset by %v overflows: %w", o.name, o.delta, ErrRange)
+		}
+	}
+	return boolean(o.name, OpUnion, RingSet{Rings: raw, Rule: Positive}, RingSet{}, &o.opt.BoolOptions)
+}
+
+func ringIsFinite(r Ring) bool {
+	for _, p := range r {
+		if !p.IsFinite() {
+			return false
+		}
+	}
+	return true
 }
 
 // dedupeOpen removes consecutive repeated points, and for a closed ring
@@ -317,6 +339,10 @@ func newOffsetter(name string, rings []Ring, delta float64, opt *OffsetOptions) 
 	}
 	if g, err := chooseGrid(name, m+float64(reach*ad), o.opt.Grid); err == nil {
 		o.tol = max(o.tol, g)
+	} else {
+		// The union will refuse the grid. Still keep the tolerance above
+		// the rounding of an arc's points.
+		o.tol = max(o.tol, float64(m*0x1p-50)+float64(reach*float64(ad*0x1p-50)))
 	}
 	return o, nil
 }
@@ -461,27 +487,29 @@ func (o *offsetter) arc(out Ring, p, n1, n2, u1 Point) Ring {
 	out = append(out, at(p, ad, a))
 	if dot(a, c) < -0.999999 {
 		// Half a turn: go through the direction of travel.
-		out = o.bisect(out, p, ad, a, u1, 0)
+		out = o.bisect(out, p, ad, a, u1)
 		out = append(out, at(p, ad, u1))
-		out = o.bisect(out, p, ad, u1, c, 0)
+		out = o.bisect(out, p, ad, u1, c)
 	} else {
-		out = o.bisect(out, p, ad, a, c, 0)
+		out = o.bisect(out, p, ad, a, c)
 	}
 	return append(out, at(p, ad, c))
 }
 
 // bisect appends the points strictly between unit directions a and c
-// (less than half a turn apart) on the circle of radius r around p.
-func (o *offsetter) bisect(out Ring, p Point, r float64, a, c Point, depth int) Ring {
+// (less than half a turn apart) on the circle of radius r around p. It
+// stops early once the outline has too many vertices, which count then
+// reports.
+func (o *offsetter) bisect(out Ring, p Point, r float64, a, c Point) Ring {
 	m := unit(Point{a.X + c.X, a.Y + c.Y})
 	// The chord a–c is within r·(1 − cos(φ/2)) of the arc, and
 	// cos(φ/2) = a·m.
-	if depth >= 14 || float64(r*(1-dot(a, m))) <= o.tol {
+	if o.nv+len(out) > o.lim.maxVertices() || float64(r*(1-dot(a, m))) <= o.tol {
 		return out
 	}
-	out = o.bisect(out, p, r, a, m, depth+1)
+	out = o.bisect(out, p, r, a, m)
 	out = append(out, at(p, r, m))
-	return o.bisect(out, p, r, m, c, depth+1)
+	return o.bisect(out, p, r, m, c)
 }
 
 // end appends the cap at line end p, reached in direction u (n1 is its
@@ -505,11 +533,11 @@ func (o *offsetter) point(p Point, e EndStyle) Ring {
 		return Ring{{p.X - d, p.Y - d}, {p.X + d, p.Y - d}, {p.X + d, p.Y + d}, {p.X - d, p.Y + d}}
 	}
 	r := Ring{at(p, d, Point{1, 0})}
-	r = o.bisect(r, p, d, Point{1, 0}, Point{0, 1}, 0)
+	r = o.bisect(r, p, d, Point{1, 0}, Point{0, 1})
 	for _, q := range []Point{{0, 1}, {-1, 0}, {0, -1}} {
 		r = append(r, at(p, d, q))
 		next := Point{-q.Y, q.X}
-		r = o.bisect(r, p, d, q, next, 0)
+		r = o.bisect(r, p, d, q, next)
 	}
 	return r
 }

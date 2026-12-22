@@ -1,3 +1,0 @@
-go test fuzz v1
-byte('(')
-[]byte(".==0==00=L=0==00")

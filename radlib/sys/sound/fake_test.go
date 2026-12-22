@@ -445,10 +445,28 @@ func TestStreamLoss(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Errorf("drain: %v", err)
 	}
+	// While the Stream is paused nothing is opened.
 	s.Pause()
-	write(t, s, ramp(0, 60))
-	if _, _, on := f.last().snapshot(); on {
-		t.Error("the pause is forgotten")
+	opens := f.opens
+	wrote := make(chan struct{})
+	go func() {
+		if _, err := s.Write(ramp(0, 60)); err != nil {
+			t.Errorf("Write: %v", err)
+		}
+		close(wrote)
+	}()
+	select {
+	case <-wrote:
+		t.Error("written while paused without a device")
+	case <-time.After(20 * time.Millisecond):
+	}
+	if f.opens != opens {
+		t.Error("a device opened during the pause")
+	}
+	s.Resume()
+	<-wrote
+	if _, _, on := f.last().snapshot(); !on {
+		t.Error("not running after the pause")
 	}
 
 	// No new device: the error stays.
@@ -464,22 +482,131 @@ func TestStreamLoss(t *testing.T) {
 	if err := s.Flush(); !errors.Is(err, ErrDeviceLost) {
 		t.Errorf("Flush: %v", err)
 	}
-	if f.opens != 6 {
-		t.Errorf("%d opens", f.opens)
+	if err := s.SetDevice(context.Background(), "x"); !errors.Is(err, ErrDeviceLost) {
+		t.Errorf("SetDevice: %v", err)
 	}
+}
 
-	// A named device is not replaced.
-	s, f = openFake(t, &Options{Device: "x"})
-	write(t, s, ramp(0, 60))
-	f.last().kill(errors.New("unplugged"))
-	if _, err := s.Write(ramp(0, 1)); !errors.Is(err, ErrDeviceLost) {
+// A device that opens and then fails at once is not tried for ever.
+func TestStreamBrokenDevice(t *testing.T) {
+	defer func(w []time.Duration) { reopenWaits = w }(reopenWaits)
+	reopenWaits = []time.Duration{0, time.Millisecond, time.Millisecond}
+	opens := 0
+	s, err := openWith(context.Background(), mono1k, &Options{Device: "x"}, func(_ context.Context, c config, ev *events) (backend, error) {
+		if c.device != "x" {
+			t.Errorf("opened %q", c.device)
+		}
+		opens++
+		return &fakeDevice{cfg: c, ev: ev, size: c.latency, dead: errors.New("broken")}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Write(ramp(0, 10)); !errors.Is(err, ErrDeviceLost) {
 		t.Errorf("Write: %v", err)
 	}
-	if err := s.Drain(context.Background()); !errors.Is(err, ErrDeviceLost) {
-		t.Errorf("Drain: %v", err)
+	if opens != 4 {
+		t.Errorf("%d opens", opens)
 	}
-	if f.opens != 1 {
-		t.Errorf("%d opens", f.opens)
+}
+
+func TestStreamSetDevice(t *testing.T) {
+	s, f := openFake(t, nil)
+	write(t, s, ramp(0, 100))
+	a := f.last()
+	a.play(20)
+	wrote := make(chan struct{})
+	go func() {
+		write(t, s, ramp(100, 100)) // waits after 20 frames
+		close(wrote)
+	}()
+	eventually(t, "full", func() bool { q, _, _ := a.snapshot(); return len(q) == 100 })
+	if err := s.SetDevice(context.Background(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	<-wrote
+	b := f.last()
+	if b == a || b.cfg.device != "b" || !a.closed {
+		t.Fatalf("not moved: %q", b.cfg.device)
+	}
+	if q, _, on := b.snapshot(); !slices.Equal(q, ramp(120, 80)) || !on {
+		t.Errorf("new device: %d frames, running %v", len(q), on)
+	}
+	if n := s.Position(); n != 120 {
+		t.Errorf("position %d", n)
+	}
+	// One that does not open changes nothing.
+	f.mu.Lock()
+	f.fail = ErrNoDevice
+	f.mu.Unlock()
+	if err := s.SetDevice(context.Background(), "c"); !errors.Is(err, ErrNoDevice) {
+		t.Errorf("SetDevice: %v", err)
+	}
+	if n := b.play(10); n != 10 {
+		t.Error("the old device was stopped")
+	}
+	s.Close()
+	if err := s.SetDevice(context.Background(), ""); !errors.Is(err, ErrClosed) {
+		t.Errorf("SetDevice: %v", err)
+	}
+}
+
+// delayed is a device with 60 frames of its own behind the queue.
+type delayed struct{ *fakeDevice }
+
+func (d delayed) queued() int { return d.fakeDevice.queued() + 60 }
+
+// Late writes in small pieces make one gap, not one each, also when the
+// device's own delay is over half the latency.
+func TestStreamGapWithDelay(t *testing.T) {
+	var d *fakeDevice
+	s, err := openWith(context.Background(), mono1k, nil, func(_ context.Context, c config, ev *events) (backend, error) {
+		d = &fakeDevice{cfg: c, ev: ev, size: c.latency}
+		return delayed{d}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	write(t, s, ramp(0, 100))
+	d.play(110)
+	for range 5 {
+		write(t, s, ramp(0, 5))
+		d.play(10)
+	}
+	if n := s.Underruns(); n != 1 {
+		t.Errorf("%d underruns", n)
+	}
+}
+
+func TestWatchAgain(t *testing.T) {
+	defer func(w time.Duration) { rewatchWait = w }(rewatchWait)
+	rewatchWait = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	down := errors.New("server gone")
+	n := 0
+	var seen [][]Device
+	err := watchWith(ctx, func(d []Device) {
+		if seen = append(seen, d); len(seen) == 3 {
+			cancel()
+		}
+	}, func(ctx context.Context, report func([]Device)) error {
+		if n++; n == 2 {
+			return down // still away
+		}
+		report([]Device{{ID: "a"}})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return down
+	})
+	if !errors.Is(err, context.Canceled) || len(seen) != 3 || len(seen[0]) != 1 || len(seen[1]) != 0 || len(seen[2]) != 1 {
+		t.Errorf("%v, %v", seen, err)
+	}
+	if err := watchWith(context.Background(), nil, func(context.Context, func([]Device)) error { return down }); err != down {
+		t.Errorf("no first list: %v", err)
 	}
 }
 
@@ -693,7 +820,6 @@ func TestPlayerPauseAndDo(t *testing.T) {
 	src := &steps{n: 1 << 15}
 	p, f := playFake(t, src, &PlayOptions{Paused: true})
 	d := f.last()
-	eventually(t, "a full queue", func() bool { q, _, _ := d.snapshot(); return len(q) == 100 })
 	if _, _, on := d.snapshot(); on || !p.Paused() {
 		t.Error("not paused")
 	}
@@ -783,5 +909,62 @@ func TestDeviceOrder(t *testing.T) {
 	}
 	if d := sortDevices([]Device{a, b}); !slices.Equal(d, []Device{a, b}) {
 		t.Errorf("%v", d)
+	}
+}
+
+// steady is a source without an end whose samples are all 1.
+type steady struct{}
+
+func (steady) Format() audio.Format { return mono1k }
+func (steady) ReadFloat32(p []float32) (int, error) {
+	for i := range p {
+		p[i] = 1
+	}
+	return len(p), nil
+}
+
+// The volume set on a Player that starts paused holds from its first
+// sample on.
+func TestPlayerPausedVolume(t *testing.T) {
+	p, f := playFake(t, steady{}, &PlayOptions{Paused: true})
+	time.Sleep(10 * time.Millisecond) // time to do it wrong
+	p.SetVolume(0.25)
+	p.Resume()
+	eventually(t, "full", func() bool { q, _, on := f.last().snapshot(); return on && len(q) == 100 })
+	if q, _, _ := f.last().snapshot(); q[0] != 0.25 || q[99] != 0.25 {
+		t.Errorf("starts at %v, then %v", q[0], q[99])
+	}
+}
+
+// empty breaks the rule that a read gives samples or an error.
+type empty struct{}
+
+func (empty) Format() audio.Format                 { return mono1k }
+func (empty) ReadFloat32(p []float32) (int, error) { return 0, nil }
+
+func TestPlayerFailure(t *testing.T) {
+	defer func(w []time.Duration) { reopenWaits = w }(reopenWaits)
+	reopenWaits = []time.Duration{0}
+	p, _ := playFake(t, empty{}, nil)
+	if err := p.Wait(context.Background()); !errors.Is(err, io.ErrNoProgress) {
+		t.Errorf("Wait: %v", err)
+	}
+
+	// A failed Player says so once.
+	ends := make(chan error, 9)
+	p, f := playFake(t, steady{}, &PlayOptions{OnEnd: func(err error) { ends <- err }})
+	f.mu.Lock()
+	f.fail = ErrNoDevice
+	f.mu.Unlock()
+	f.last().kill(errors.New("unplugged"))
+	if err := <-ends; !errors.Is(err, ErrDeviceLost) {
+		t.Errorf("OnEnd: %v", err)
+	}
+	if err := p.Do(func() error { return nil }); !errors.Is(err, ErrDeviceLost) {
+		t.Errorf("Do: %v", err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if len(ends) != 0 {
+		t.Error("OnEnd called again")
 	}
 }

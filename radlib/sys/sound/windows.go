@@ -185,6 +185,8 @@ func deviceID(dev uintptr) string {
 	return takeString(p)
 }
 
+const systemMinLatency = 0
+
 // openBackend opens a stream on a thread of its own.
 func openBackend(ctx context.Context, c config, ev *events) (backend, error) {
 	th, err := wincom.StartThread(false)
@@ -228,11 +230,17 @@ type wasapiStream struct {
 	closing atomic.Bool
 }
 
-// do runs f on the stream's thread.
+// do runs f on the stream's thread, unless close has released the
+// objects.
 func (b *wasapiStream) do(f func() error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), comTimeout)
 	defer cancel()
-	return b.th.Run(ctx, f)
+	return b.th.Run(ctx, func() error {
+		if b.client == 0 {
+			return ErrClosed
+		}
+		return f()
+	})
 }
 
 func (b *wasapiStream) open() error {
@@ -240,6 +248,15 @@ func (b *wasapiStream) open() error {
 	var err error
 	if b.enum, err = newEnumerator(); err != nil {
 		return err
+	}
+	if c.device == "" {
+		// Before the device is chosen, so that no change is missed.
+		// Without it the sound stays on the old device, no more.
+		b.notify, _ = watchEndpoints(b.enum, func(k endpointChange) {
+			if k == changedDefault {
+				b.ev.lost(errDefaultChanged)
+			}
+		})
 	}
 	var dev uintptr
 	if c.device == "" {
@@ -313,14 +330,6 @@ func (b *wasapiStream) open() error {
 	}
 	if c.name != "" {
 		b.setName(c.name)
-	}
-	if c.device == "" {
-		// Without it the sound stays on the old device, no more.
-		b.notify, _ = watchEndpoints(b.enum, func(k endpointChange) {
-			if k == changedDefault {
-				b.ev.lost(errDefaultChanged)
-			}
-		})
 	}
 	return nil
 }
@@ -499,6 +508,8 @@ func (b *wasapiStream) close() {
 			wincom.Release(b.client)
 			wincom.Release(b.notify)
 			wincom.Release(b.enum)
+			// A drain may still ask, see do.
+			b.render, b.client, b.notify, b.enum = 0, 0, 0, 0
 			if b.event != 0 {
 				syscall.CloseHandle(syscall.Handle(b.event))
 			}

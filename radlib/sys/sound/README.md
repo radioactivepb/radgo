@@ -33,19 +33,25 @@ Options.Latency (100 ms by default) is how much sound is queued ahead. A shorter
 
 ### Devices
 
-With no Options.Device a Stream plays on the system's default device and follows it. When the user picks another default, or unplugs the headphones, the sound goes on there; up to a latency of it can be lost. When no device can be opened for about 5 seconds, or the device named in Options.Device goes away, the error matches ErrDeviceLost; on Linux the sound server moves the sound to another device by itself. Devices lists the devices and WatchDevices reports changes, for a menu to choose from.
+With no Options.Device a Stream plays on the system's default device and follows it. When the user picks another default, or unplugs the headphones, the sound goes on there; up to a latency of it can be lost. A device named in Options.Device is opened again when it comes back at once, after a change of its settings for example; on Linux the sound server also moves the sound to another device by itself. When nothing can be opened for about 5 seconds the error matches ErrDeviceLost. While the sound is paused nothing is tried.
+
+Devices lists the devices, WatchDevices reports changes, for a menu to choose from, and SetDevice moves a sound that plays.
+
+### One track after another
+
+OnEnd and Wait come when the last sample was heard, too late to start the next track without a gap. For that, give Play one source that goes on with the next track's samples by itself.
 
 ### Platforms
 
 - Linux and the BSDs: the PulseAudio protocol, spoken directly over the server's Unix socket. PipeWire serves it too, through pipewire\-pulse, which desktops install. \$PULSE\_SERVER names another server, also over TCP. A system with neither gives ErrNoDevice: this package does not open ALSA or OSS devices. A Flatpak needs \-\-socket=pulseaudio.
 - Windows 10 and later: WASAPI in shared mode.
-- macOS: Audio Queue Services in the AudioToolbox framework. No permission is needed, and no run loop.
+- macOS: Audio Queue Services in the AudioToolbox framework. No permission is needed, and no run loop. The latency is at least 40 ms.
 
 On other systems every call gives an error that matches ErrNoDevice and errors.ErrUnsupported.
 
 ### Status
 
-Experimental: the Linux backend is tested sample for sample against real PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device, not yet by ear on a sound card. The Windows and macOS backends have not played on a real machine.
+Experimental: the Linux backend is tested sample for sample against real PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device, and the Windows backend under Wine 9.0, not yet by ear on a sound card. The macOS backend has run only against a stand\-in for Audio Queues.
 
 <details><summary>Example</summary>
 <p>
@@ -112,6 +118,7 @@ func main() {
   - [func (p \*Player) Position() int64](<#Player.Position>)
   - [func (p \*Player) Resume() error](<#Player.Resume>)
   - [func (p \*Player) SeekFrame(frame int64) error](<#Player.SeekFrame>)
+  - [func (p \*Player) SetDevice(ctx context.Context, id string) error](<#Player.SetDevice>)
   - [func (p \*Player) SetVolume(v float64)](<#Player.SetVolume>)
   - [func (p \*Player) Underruns() int64](<#Player.Underruns>)
   - [func (p \*Player) Wait(ctx context.Context) error](<#Player.Wait>)
@@ -125,6 +132,7 @@ func main() {
   - [func (s \*Stream) Position() int64](<#Stream.Position>)
   - [func (s \*Stream) Queued() int](<#Stream.Queued>)
   - [func (s \*Stream) Resume() error](<#Stream.Resume>)
+  - [func (s \*Stream) SetDevice(ctx context.Context, id string) error](<#Stream.SetDevice>)
   - [func (s \*Stream) SetVolume(v float64)](<#Stream.SetVolume>)
   - [func (s \*Stream) Underruns() int64](<#Stream.Underruns>)
   - [func (s \*Stream) Write(p []float32) (n int, err error)](<#Stream.Write>)
@@ -139,7 +147,7 @@ const (
     // DefaultLatency is the latency used when Options.Latency is 0.
     DefaultLatency = 100 * time.Millisecond
     // MinLatency and MaxLatency bound Options.Latency: values outside
-    // are moved to the nearer one.
+    // are moved to the nearer one. On macOS the least is 40 ms.
     MinLatency = 10 * time.Millisecond
     MaxLatency = 2 * time.Second
     // MaxSampleRate is the highest sample rate Open and Play take.
@@ -176,7 +184,7 @@ var (
 func WatchDevices(ctx context.Context, onChange func([]Device)) error
 ```
 
-WatchDevices calls onChange with the list of devices at once and again after every change of the list or of the default device. It returns when ctx ends, with an error that wraps ctx.Err(), or when the devices cannot be watched (any longer). onChange runs on the calling goroutine and may keep the slice.
+WatchDevices calls onChange with the list of devices at once and again after every change of the list or of the default device. It returns when ctx ends, with an error that wraps ctx.Err(), or at once when the devices cannot be listed, with the error of Devices. If the sound system goes away later, the list is empty until it is back. onChange runs on the calling goroutine and may keep the slice.
 
 <a name="Device"></a>
 ## type Device
@@ -257,7 +265,8 @@ type Options struct {
     Name string
 
     // Device is the Device.ID to play on. Empty means the system's
-    // default device, also when the default changes later.
+    // default device, also when the default changes later. SetDevice
+    // changes it.
     Device string
 
     // Latency is how much sound is queued ahead: the time a change made
@@ -278,15 +287,16 @@ PlayOptions configures Play. The zero value is the defaults.
 type PlayOptions struct {
     Options
 
-    // Paused makes the Player start paused, for example to set a volume
-    // or to load a file that the user starts later.
+    // Paused makes the Player start paused, for example to set the volume
+    // before anything is heard, or to load a file that the user starts
+    // later. It reads the source only after the first Resume.
     Paused bool
 
     // OnEnd, if not nil, is called each time the source has ended and
     // its last sample was heard (err is nil), or when playing failed.
     // It runs on the Player's own goroutine, without a lock: it may call
-    // every method of the Player, except that Wait would wait for
-    // nothing. Close does not call it.
+    // every method of the Player. Close does not call it, and does not
+    // wait for one that runs.
     OnEnd func(err error)
 }
 ```
@@ -471,6 +481,15 @@ func (p *Player) SeekFrame(frame int64) error
 
 SeekFrame moves to a frame of the source, which must be an audio.Decoder; otherwise, and when its input cannot seek, the error matches audio.ErrNotSeekable and the sound goes on. A Player that is paused stays so.
 
+<a name="Player.SetDevice"></a>
+### func (\*Player) SetDevice
+
+```go
+func (p *Player) SetDevice(ctx context.Context, id string) error
+```
+
+SetDevice moves the sound to another device, as Stream.SetDevice does.
+
 <a name="Player.SetVolume"></a>
 ### func (\*Player) SetVolume
 
@@ -617,7 +636,7 @@ Pause stops the sound at once and keeps what is queued. Pausing a paused Stream 
 func (s *Stream) Position() int64
 ```
 
-Position returns how many frames have been heard since Open: those written less those queued. It never goes back. Turn it into a time with media.ToDuration.
+Position returns how many frames have been heard since Open: those written less those queued. It is an estimate, as a rule right to a few hundredths of a second, and never goes back. Turn it into a time with media.ToDuration.
 
 <a name="Stream.Queued"></a>
 ### func (\*Stream) Queued
@@ -636,6 +655,15 @@ func (s *Stream) Resume() error
 ```
 
 Resume goes on after Pause.
+
+<a name="Stream.SetDevice"></a>
+### func (\*Stream) SetDevice
+
+```go
+func (s *Stream) SetDevice(ctx context.Context, id string) error
+```
+
+SetDevice moves the sound to another device: a Device.ID, or "" for the default one, as in Options.Device. At most a latency of the sound is lost. If the device cannot be opened the error is one of those of Open and the sound goes on where it is.
 
 <a name="Stream.SetVolume"></a>
 ### func (\*Stream) SetVolume
@@ -666,6 +694,6 @@ Write queues interleaved samples, full scale \-1 to 1, and waits while the queue
 
 While the Stream is paused Write waits once the queue is full. Close ends the wait with ErrClosed.
 
-If the device goes away and Options.Device is empty, Write opens the new default device and goes on there; what was queued is lost. When that fails for some seconds, or for a device named in Options, the error matches ErrDeviceLost and the Stream can only be closed.
+If the device goes away, Write opens the new default device, or the one named in Options.Device again, and goes on there; what was queued is lost. When that fails for some seconds the error matches ErrDeviceLost and the Stream can only be closed. A paused Stream first waits for Resume, so a device that is away during a pause does no harm.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

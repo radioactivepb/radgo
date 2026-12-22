@@ -31,7 +31,7 @@ const (
 	// DefaultLatency is the latency used when Options.Latency is 0.
 	DefaultLatency = 100 * time.Millisecond
 	// MinLatency and MaxLatency bound Options.Latency: values outside
-	// are moved to the nearer one.
+	// are moved to the nearer one. On macOS the least is 40 ms.
 	MinLatency = 10 * time.Millisecond
 	MaxLatency = 2 * time.Second
 	// MaxSampleRate is the highest sample rate Open and Play take.
@@ -50,7 +50,8 @@ type Options struct {
 	Name string
 
 	// Device is the Device.ID to play on. Empty means the system's
-	// default device, also when the default changes later.
+	// default device, also when the default changes later. SetDevice
+	// changes it.
 	Device string
 
 	// Latency is how much sound is queued ahead: the time a change made
@@ -105,13 +106,21 @@ func sortDevices(d []Device) []Device {
 
 // WatchDevices calls onChange with the list of devices at once and again
 // after every change of the list or of the default device. It returns
-// when ctx ends, with an error that wraps ctx.Err(), or when the devices
-// cannot be watched (any longer). onChange runs on the calling goroutine
-// and may keep the slice.
+// when ctx ends, with an error that wraps ctx.Err(), or at once when the
+// devices cannot be listed, with the error of Devices. If the sound system
+// goes away later, the list is empty until it is back. onChange runs on
+// the calling goroutine and may keep the slice.
 func WatchDevices(ctx context.Context, onChange func([]Device)) error {
+	return watchWith(ctx, onChange, watchDevices)
+}
+
+// rewatchWait is the wait before looking for a sound system again.
+var rewatchWait = 2 * time.Second
+
+func watchWith(ctx context.Context, onChange func([]Device), watch func(context.Context, func([]Device)) error) error {
 	var last []Device
 	first := true
-	return watchDevices(ctx, func(d []Device) {
+	report := func(d []Device) {
 		d = sortDevices(d)
 		if !first && equalDevices(last, d) {
 			return
@@ -119,7 +128,19 @@ func WatchDevices(ctx context.Context, onChange func([]Device)) error {
 		first = false
 		last = append([]Device(nil), d...)
 		onChange(d)
-	})
+	}
+	for {
+		err := watch(ctx, report)
+		if first || ctx.Err() != nil {
+			return err
+		}
+		report([]Device{})
+		select {
+		case <-time.After(rewatchWait):
+		case <-ctx.Done():
+			return fmt.Errorf("sound: watching devices: %w", ctx.Err())
+		}
+	}
 }
 
 func equalDevices(a, b []Device) bool {

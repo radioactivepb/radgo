@@ -262,17 +262,21 @@ c(t) − d(u) = 0. Differences from the note:
 - Two hits are one when the Fréchet distance of the stretches between
   them is at most 2·tol: two points can move along the curves from one to
   the other, never back, within 2·tol of each other. `walkWithin` decides
-  it for polylines (Alt and Godau's free-space test), refined while the
-  curves' distance from them could matter. A test by nearest points runs
-  first: it separates nearly equal curves that lie closer together than
-  to their polylines, but alone it would join two crossings around a loop
-  that the curves follow in opposite directions. Each new hit is compared with a few before it,
+  it for polylines (Alt and Godau's free-space test), with a known
+  error (from the control points), refined until the error does not
+  matter; past 1024 segments the hits stay two. Three tests run first and
+  decide nearly equal curves, which lie closer together than to any short
+  polyline: `apart` by nearest points, and `even` and `together`, which look
+  for a walk at even speeds or by splitting both stretches at matching
+  points until their control points match. Nearest points alone would
+  join two crossings around a loop that the curves follow in opposite
+  directions. Each new hit is compared with a few before it,
   since hits on different branches come mixed; when more than 9 remain,
   those closest in parameters merge first.
 - The tol floor is 1e-12 of the size and also 2^-48 of the largest
   coordinate: below that, rounding of the coordinates decides.
 - Work: at most 2^12 piece pairs and 64 raw hits for the whole curves,
-  then 2^9 and 16 for each pair of 1/16, about 0.15 s in the worst case
+  then 2^9 and 16 for each pair of 1/16, about 0.2 s in the worst case
   seen. The nearest-point refinement inside the loop is a bounded
   golden-section search, not `Nearest`, whose 2^16-step bound was too
   slow there.

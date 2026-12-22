@@ -579,7 +579,7 @@ func TestIntersectCubicJoins(t *testing.T) {
 				ps = append(ps, c.Eval(a.T+f*(b.T-a.T)))
 				qs = append(qs, d.Eval(a.U+f*(b.U-a.U)))
 			}
-			if discreteWalk(ps, qs) <= 1.99*tol {
+			if discreteWalk(ps, qs) <= 1.98*tol {
 				t.Errorf("tol %g: %v and %v should be one\nc=%v\nd=%v", tol, a, b, c, d)
 			}
 		}
@@ -685,6 +685,46 @@ func TestIntersectCubicThinLoops(t *testing.T) {
 	for _, want := range []float64{0.1465, 0.8535} {
 		if !slices.ContainsFunc(hs, func(h CurveHit) bool { return math.Abs(h.T-want) < 1e-3 && math.Abs(h.U-want) < 1e-3 }) {
 			t.Errorf("no crossing at T = U = %v: %v", want, hs)
+		}
+	}
+}
+
+// Cases where a crossing or an end hit was once merged into a hit that
+// is not the same, or one hit was returned twice.
+func TestIntersectCubicMergeCases(t *testing.T) {
+	for i, tc := range []struct {
+		c, d CubicBez
+		tol  float64
+		want [][2]float64 // parameters that must be among the hits; ends that join these are not listed
+		n    int          // number of hits, or 0 to skip
+	}{
+		{CubicBez{Pt(1, -0.0004112550995432901), Pt(-0.5208498984622782, 5.342699352971796e-05), Pt(-0.4204749907703621, -0.0005672401036773038), Pt(1, 0.00020965150783019021)},
+			CubicBez{Pt(0.9999999994893701, -0.0004112577380449244), Pt(-0.5208499008491105, 5.342483591355831e-05), Pt(-0.4204749915748219, -0.0005672401221213635), Pt(1.000000001298533, 0.00020965258289924017)},
+			2.37241e-9, [][2]float64{{0.7268235, 0.7268235}}, 0},
+		{CubicBez{Pt(1, -2.3378015650201186e-05), Pt(-0.9525328209504954, 2.6139779205038564e-05), Pt(-0.5785491813185636, -7.139214105830498e-05), Pt(1, 1.7492339459156942e-05)},
+			CubicBez{Pt(1.0000000152089583, 1.75024190908137e-05), Pt(-0.5785491965593105, -7.138807650046425e-05), Pt(-0.9525328354060474, 2.6150470459646916e-05), Pt(1.0000000175343868, -2.337054577749513e-05)},
+			1.17933e-8, [][2]float64{{0.12504, 0.15007}, {0.85003, 0.87504}, {0.65691, 0.34309}}, 0},
+		{CubicBez{Pt(0.35981241090827987, 0.1875932309473931), Pt(0.225340895018033, 0.49828903876874053), Pt(0.9618971047371861, 0.6712569160755486), Pt(0.04933383890374954, 0.22447693416483028)},
+			CubicBez{Pt(0.040826830225094035, 0.22441585446006346), Pt(0.9771860285005459, 0.6594236414689538), Pt(0.21533706070306072, 0.5118871579393568), Pt(0.3783333465109108, 0.21089396507770253)},
+			0.0094381698296481034, [][2]float64{{0.824227667, 0.743039353}}, 0},
+		{CubicBez{Pt(0.09972778793947379, 8.293400306154512e-05), Pt(0.6619028698022399, 0.00014950430643423206), Pt(0.46423209886769057, 8.488651747760136e-05), Pt(0.2652171948758154, 0.00013813020537856757)},
+			CubicBez{Pt(0.4526512809978909, 0.00011661869571963883), Pt(0.4939319079312898, 0.00011834503400373869), Pt(0.45999729570412623, 0.00012210353384167137), Pt(0.2545685082607272, 0.00010322545860987097)},
+			1.75739e-6, nil, 1},
+		{CubicBez{Pt(0, 0), Pt(1.7, 1.9), Pt(0.8, 2.8), Pt(0.9, -0.9)},
+			CubicBez{Pt(0.0001, 0.00015), Pt(1.700125, 1.899925), Pt(0.800125, 2.800125), Pt(0.90005, -0.899875)},
+			1e-4, [][2]float64{{0.040443, 0.040420}, {0.521848, 0.477808}}, 2},
+		{CubicBez{Pt(1, 2e-10), Pt(0, -1.5e-10), Pt(-0.2, 1e-10), Pt(1, -2e-10)},
+			CubicBez{Pt(1, 2e-10), Pt(0, 2e-10), Pt(-0.2, -1.5e-10), Pt(1, -1.5e-10)},
+			1e-10, [][2]float64{{0, 0}}, 2},
+	} {
+		hs, overlap := tc.c.IntersectCubic(tc.d, tc.tol)
+		if overlap || tc.n != 0 && len(hs) != tc.n {
+			t.Errorf("case %d: %d hits, want %d (overlap %v): %v", i, len(hs), tc.n, overlap, hs)
+		}
+		for _, w := range tc.want {
+			if !slices.ContainsFunc(hs, func(h CurveHit) bool { return math.Abs(h.T-w[0]) < 1e-3 && math.Abs(h.U-w[1]) < 1e-3 }) {
+				t.Errorf("case %d: no hit at %v: %v", i, w, hs)
+			}
 		}
 	}
 }

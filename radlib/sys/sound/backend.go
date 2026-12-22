@@ -21,7 +21,9 @@ type backend interface {
 	// flush drops what is queued. The backend is paused.
 	flush() error
 	// drain waits until everything written has been heard, or stop is
-	// closed. The backend is running. An error means the device failed.
+	// closed first, which gives errStopped. The backend is running, and
+	// may have stopped by itself after a full drain. Another error means
+	// the device failed.
 	drain(stop <-chan struct{}) error
 	// close stops the sound and frees everything. It is called once and
 	// not during another call, except that drain may still be running

@@ -18,6 +18,7 @@ type fakeDevice struct {
 	cfg     config
 	ev      *events
 	size    int       // frames it holds
+	owed    int       // of them, not offered yet
 	queue   []float32 // written and not heard
 	heard   []float32
 	running bool
@@ -35,7 +36,7 @@ func (d *fakeDevice) room() (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.use()
-	return d.size - len(d.queue)/d.chans(), d.dead
+	return max(d.size-d.owed-len(d.queue)/d.chans(), 0), d.dead
 }
 
 func (d *fakeDevice) use() {
@@ -101,9 +102,10 @@ func (d *fakeDevice) drain(stop <-chan struct{}) error {
 	d.mu.Unlock()
 	select {
 	case <-ch:
+		return nil
 	case <-stop:
+		return errStopped
 	}
-	return nil
 }
 
 func (d *fakeDevice) close() {
@@ -153,9 +155,17 @@ type fakeSystem struct {
 	devices []*fakeDevice
 	fail    error
 	opens   int
+	slow    map[string]chan struct{} // opening one of these waits
 }
 
 func (f *fakeSystem) open(ctx context.Context, c config, ev *events) (backend, error) {
+	if ch := f.slow[c.device]; ch != nil {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opens++
@@ -257,6 +267,42 @@ func TestStreamGap(t *testing.T) {
 	}
 	if s.Position() != 110 {
 		t.Errorf("position %d", s.Position())
+	}
+}
+
+// After a flush a sound server says a little late that there is room. The
+// sound must not start with the few frames that fit before that.
+func TestStreamRoomComesLate(t *testing.T) {
+	s, f := openFake(t, nil)
+	d := f.last()
+	for _, late := range []bool{true, false} {
+		d.mu.Lock()
+		d.owed = 95
+		d.mu.Unlock()
+		wrote := make(chan struct{})
+		go func() {
+			write(t, s, ramp(0, 60))
+			close(wrote)
+		}()
+		eventually(t, "5 frames", func() bool { q, _, _ := d.snapshot(); return len(q) == 5 })
+		if late {
+			time.Sleep(10 * time.Millisecond)
+			if _, _, on := d.snapshot(); on {
+				t.Error("started with 5 frames")
+			}
+		} else {
+			// No more room comes: the device is that small.
+			eventually(t, "a start", func() bool { _, _, on := d.snapshot(); return on })
+		}
+		d.mu.Lock()
+		d.owed = 0
+		d.mu.Unlock()
+		d.ev.wake()
+		<-wrote
+		if q, _, on := d.snapshot(); len(q) != 60 || !on {
+			t.Errorf("%d frames, running %v", len(q), on)
+		}
+		s.Flush()
 	}
 }
 
@@ -549,6 +595,118 @@ func TestStreamSetDevice(t *testing.T) {
 	s.Close()
 	if err := s.SetDevice(context.Background(), ""); !errors.Is(err, ErrClosed) {
 		t.Errorf("SetDevice: %v", err)
+	}
+}
+
+// lateDrain is a device whose drain ends at the moment ctx does.
+type lateDrain struct {
+	*fakeDevice
+	cancel func()
+}
+
+func (d lateDrain) drain(stop <-chan struct{}) error {
+	d.play(1000)
+	d.cancel()
+	<-stop
+	return nil
+}
+
+// A drain that is through counts, also when ctx has ended: the device has
+// stopped, and the next write must start it.
+func TestStreamDrainAtDeadline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	d := &fakeDevice{}
+	s, err := openWith(context.Background(), mono1k, nil, func(_ context.Context, c config, ev *events) (backend, error) {
+		d.cfg, d.ev, d.size = c, ev, c.latency
+		return lateDrain{d, cancel}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	write(t, s, ramp(0, 20))
+	if err := s.Drain(ctx); err != nil {
+		t.Errorf("Drain: %v", err)
+	}
+	write(t, s, ramp(0, 60))
+	if d.starts != 2 {
+		t.Errorf("%d starts", d.starts)
+	}
+}
+
+// While Write tries to get a lost device back the user can choose
+// another one, or pause.
+func TestStreamLossThenChoice(t *testing.T) {
+	lost := func(waits ...time.Duration) (*Stream, *fakeSystem, chan error) {
+		reopenWaits = waits
+		s, f := openFake(t, &Options{Device: "a"})
+		write(t, s, ramp(0, 60))
+		f.mu.Lock()
+		f.fail = ErrNoDevice
+		f.mu.Unlock()
+		f.last().kill(errors.New("unplugged"))
+		res := make(chan error, 1)
+		go func() {
+			_, err := s.Write(ramp(0, 60))
+			res <- err
+		}()
+		time.Sleep(20 * time.Millisecond)
+		f.mu.Lock()
+		f.fail = nil
+		f.mu.Unlock()
+		return s, f, res
+	}
+	defer func(w []time.Duration) { reopenWaits = w }(reopenWaits)
+
+	// Write goes on at once, not after its wait of a minute.
+	s, f, res := lost(0, time.Minute)
+	if err := s.SetDevice(context.Background(), "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-res; err != nil {
+		t.Errorf("Write after SetDevice: %v", err)
+	}
+	if d := f.last(); d.cfg.device != "b" || d.closed || len(f.devices) != 2 {
+		t.Errorf("on %q, closed %v, %d devices", d.cfg.device, d.closed, len(f.devices))
+	}
+
+	// A pause stops the tries, and they start over after it.
+	s, f, res = lost(0, 100*time.Millisecond)
+	s.Pause()
+	f.mu.Lock()
+	opens := f.opens
+	f.mu.Unlock()
+	time.Sleep(150 * time.Millisecond)
+	f.mu.Lock()
+	if f.opens != opens {
+		t.Error("tried during the pause")
+	}
+	f.mu.Unlock()
+	s.Resume()
+	if err := <-res; err != nil {
+		t.Errorf("Write after the pause: %v", err)
+	}
+}
+
+func TestStreamSetDeviceTwice(t *testing.T) {
+	f := &fakeSystem{slow: map[string]chan struct{}{"slow": make(chan struct{})}}
+	s, err := openWith(context.Background(), mono1k, nil, f.open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	first := make(chan error, 1)
+	go func() { first <- s.SetDevice(context.Background(), "slow") }()
+	eventually(t, "the first call", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.picks == 1 })
+	if err := s.SetDevice(context.Background(), "fast"); err != nil {
+		t.Fatal(err)
+	}
+	close(f.slow["slow"])
+	if err := <-first; err != nil {
+		t.Error(err)
+	}
+	if got := s.b.(*fakeDevice).cfg.device; got != "fast" || !f.last().closed {
+		t.Errorf("on %q", got)
 	}
 }
 
@@ -946,8 +1104,11 @@ func TestPlayerFailure(t *testing.T) {
 	defer func(w []time.Duration) { reopenWaits = w }(reopenWaits)
 	reopenWaits = []time.Duration{0}
 	p, _ := playFake(t, empty{}, nil)
-	if err := p.Wait(context.Background()); !errors.Is(err, io.ErrNoProgress) {
-		t.Errorf("Wait: %v", err)
+	for range 2 { // again after a Do
+		if err := p.Wait(context.Background()); !errors.Is(err, io.ErrNoProgress) {
+			t.Errorf("Wait: %v", err)
+		}
+		p.Do(func() error { return nil })
 	}
 
 	// A failed Player says so once.

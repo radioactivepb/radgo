@@ -663,7 +663,7 @@ Resume goes on after Pause.
 func (s *Stream) SetDevice(ctx context.Context, id string) error
 ```
 
-SetDevice moves the sound to another device: a Device.ID, or "" for the default one, as in Options.Device. At most a latency of the sound is lost. If the device cannot be opened the error is one of those of Open and the sound goes on where it is.
+SetDevice moves the sound to another device: a Device.ID, or "" for the default one, as in Options.Device. At most a latency of the sound is lost. If the device cannot be opened the error is one of those of Open and the sound goes on where it is. Of several calls at a time the one that began last counts, unless it fails.
 
 <a name="Stream.SetVolume"></a>
 ### func (\*Stream) SetVolume

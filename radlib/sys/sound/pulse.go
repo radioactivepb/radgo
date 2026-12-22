@@ -67,6 +67,7 @@ type paStream struct {
 	running bool
 	epoch   int   // counts flushes, to tell old timings
 	sent    int64 // frames written since the last flush
+	base    int64 // of sent, before the last start
 	idle    int64 // the server's byte count at the last flush, -1 if not known yet
 
 	// The last timing: at time at, queue frames of the first atSent ones
@@ -153,12 +154,13 @@ func (b *paStream) event(cmd uint32, r *paReader) {
 	case paCmdUnderflow:
 		// The servers also send this after a drain, a flush or the start,
 		// sometimes late, when there is new sound already. The place in
-		// the stream tells: nothing was played since.
+		// the stream tells: a real one is not before the end of what the
+		// server had when it was told to start.
 		r.u32()
 		if b.conn.version >= 23 {
 			at := r.s64()
 			b.mu.Lock()
-			real := b.idle >= 0 && at > b.idle
+			real := b.idle >= 0 && at > b.idle && at >= b.idle+b.base*int64(b.frame)
 			b.mu.Unlock()
 			if r.err != nil || !real {
 				return
@@ -210,6 +212,9 @@ func (b *paStream) run(on bool) error {
 	}
 	b.running = on
 	b.ticking = b.timed && on
+	if on {
+		b.base = b.sent
+	}
 	b.mu.Unlock()
 	var w paWriter
 	w.u32(b.channel)
@@ -224,7 +229,7 @@ func (b *paStream) run(on bool) error {
 func (b *paStream) flush() error {
 	b.mu.Lock()
 	b.epoch++
-	b.sent, b.timed, b.ticking, b.idle = 0, false, false, -1
+	b.sent, b.base, b.timed, b.ticking, b.idle = 0, 0, false, false, -1
 	b.mu.Unlock()
 	var w paWriter
 	w.u32(b.channel)
@@ -327,7 +332,7 @@ func (b *paStream) drain(stop <-chan struct{}) error {
 		return b.flush()
 	case <-stop:
 		b.conn.forget(tag)
-		return nil
+		return errStopped
 	}
 }
 

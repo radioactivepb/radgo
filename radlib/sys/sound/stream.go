@@ -25,12 +25,16 @@ type Stream struct {
 
 	wmu     sync.Mutex // held by write and drain
 	scratch []float32
-	tries   int // of reopen since a device last worked
 
 	mu        sync.Mutex
 	b         backend // nil after a loss, until the next write opens a new one
 	ev        *events
 	opened    time.Time // when b was
+	size      int       // of b's room when empty, -1 if not known yet
+	sent      int       // frames b got since then
+	tries     int       // of reopen since a device last worked
+	picks     int       // calls of SetDevice
+	picked    int       // the call that chose cfg.device
 	underruns int64     // of earlier backends
 	err       error     // sticky
 	closed    chan struct{}
@@ -40,8 +44,9 @@ type Stream struct {
 	primed    bool // enough is queued to start, or a drain asked to
 	running   bool // what b was told
 	written   int64
-	pending   int64 // of written, since the last flush or finished drain
-	fresh     int64 // of pending, queued while not primed
+	pending   int64     // of written, since the last flush or finished drain
+	fresh     int64     // of pending, queued while not primed
+	full      time.Time // since when there is no room while not primed, or zero
 	flushes   int64
 	lastPos   int64
 	gain      float32
@@ -80,7 +85,7 @@ func openWith(ctx context.Context, f audio.Format, opt *Options, open openFunc) 
 	if err != nil {
 		return nil, err
 	}
-	s.opened = time.Now()
+	s.install(s.b, s.ev)
 	// 10 ms at a time: enough to be cheap, little enough that a volume
 	// ramp and an interrupted write are quick.
 	s.scratch = make([]float32, max(1, c.rate/100)*c.chans)
@@ -117,7 +122,7 @@ func (s *Stream) write(p []float32, stop <-chan struct{}) (n int, err error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	for len(p) > 0 {
-		k, wake, err := s.queue(p, stop)
+		k, wake, again, err := s.queue(p, stop)
 		n += k
 		p = p[k:]
 		if errors.Is(err, errLost) {
@@ -134,6 +139,7 @@ func (s *Stream) write(p []float32, stop <-chan struct{}) (n int, err error) {
 		}
 		select {
 		case <-wake:
+		case <-again:
 		case <-s.closed:
 			return n, ErrClosed
 		case <-stop:
@@ -143,42 +149,52 @@ func (s *Stream) write(p []float32, stop <-chan struct{}) (n int, err error) {
 	return n, nil
 }
 
+// fullAfter is how long a queue must have no room, with less in it than
+// the start needs, to count as smaller than that. Right after a flush a
+// sound server can still have to say that there is room again.
+const fullAfter = 100 * time.Millisecond
+
 // errLost marks the loss of a backend inside this file.
 var errLost = errors.New("sound: backend lost")
 
 // queue hands as much of p as fits, up to the scratch buffer, to the
-// device. With k == 0 and no error the caller waits for wake.
-func (s *Stream) queue(p []float32, stop <-chan struct{}) (k int, wake <-chan struct{}, err error) {
+// device. With k == 0 and no error the caller waits for wake or again.
+func (s *Stream) queue(p []float32, stop <-chan struct{}) (k int, wake <-chan struct{}, again <-chan time.Time, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.isClosed {
-		return 0, nil, ErrClosed
+		return 0, nil, nil, ErrClosed
 	}
 	// Looked at under the lock: after a Player closed stop and flushed,
 	// nothing old gets in behind the flush.
 	select {
 	case <-stop:
-		return 0, nil, errStopped
+		return 0, nil, nil, errStopped
 	default:
 	}
 	if s.err != nil {
-		return 0, nil, s.err
+		return 0, nil, nil, s.err
 	}
 	if err := s.checkLost(); err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	room, err := s.b.room()
 	if err != nil {
-		return 0, nil, s.lose(err)
+		return 0, nil, nil, s.lose(err)
+	}
+	if s.size < 0 {
+		s.size, s.sent = room, 0
+	} else if room+s.sent > s.size && time.Since(s.opened) > provenAfter {
+		s.tries = 0 // it took sound
 	}
 	half := int64(s.cfg.latency+1) / 2
 	if s.ev.dry.Swap(false) && s.primed {
 		// After a gap the sound waits for half the latency again.
 		// Without that the first bit written would play at once and end
 		// before the next, a second gap.
-		s.fresh, s.primed = 0, false
+		s.fresh, s.full, s.primed = 0, time.Time{}, false
 		if err := s.updateRun(); err != nil {
-			return 0, nil, err
+			return 0, nil, nil, err
 		}
 	}
 	k = min(len(p), room*s.cfg.chans, len(s.scratch))
@@ -186,22 +202,35 @@ func (s *Stream) queue(p []float32, stop <-chan struct{}) (k int, wake <-chan st
 		buf := s.scratch[:k]
 		s.applyGain(buf, p)
 		if err := s.b.write(buf); err != nil {
-			return 0, nil, s.lose(err)
+			return 0, nil, nil, s.lose(err)
 		}
 		s.written += int64(k / s.cfg.chans)
 		s.pending += int64(k / s.cfg.chans)
 		s.fresh += int64(k / s.cfg.chans)
+		s.sent += k / s.cfg.chans
 	}
-	if !s.primed && s.pending > 0 && (k == 0 || s.fresh >= half) {
-		s.primed = true
+	if !s.primed && s.pending > 0 {
+		switch {
+		case s.fresh >= half:
+			s.primed = true
+		case k > 0:
+			s.full = time.Time{}
+		case s.full.IsZero():
+			s.full = time.Now()
+			again = time.After(fullAfter)
+		case time.Since(s.full) >= fullAfter:
+			s.primed = true
+		default:
+			again = time.After(fullAfter - time.Since(s.full))
+		}
 	}
 	if s.primed {
 		s.ev.quiet.Store(false)
 		if err := s.updateRun(); err != nil {
-			return k, nil, err
+			return k, nil, nil, err
 		}
 	}
-	return k, s.ev.wakeCh, nil
+	return k, s.ev.wakeCh, again, nil
 }
 
 // updateRun tells the backend to run or pause as the state asks.
@@ -239,7 +268,7 @@ func (s *Stream) lose(err error) error {
 
 // drop closes the backend, if there is one. The lock is held.
 func (s *Stream) drop() {
-	s.running, s.primed, s.pending, s.fresh = false, false, 0, 0
+	s.running, s.primed, s.pending, s.fresh, s.full = false, false, 0, 0, time.Time{}
 	s.interrupt() // first: a drain of the backend ends with it
 	if s.b != nil {
 		s.b.close()
@@ -261,97 +290,117 @@ func (s *Stream) interrupt() {
 var reopenWaits = []time.Duration{0, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
 	800 * time.Millisecond, 1500 * time.Millisecond, 2 * time.Second}
 
-// provenAfter is how long a device must have worked for the tries to
+// provenAfter is how long a device must have played for the tries to
 // start over. One that opens and fails at its first use, again and
 // again, so ends in ErrDeviceLost.
 const provenAfter = time.Second
 
-// reopen opens the device again after a loss, or sets the sticky error.
-// The write lock is held.
-func (s *Stream) reopen(stop <-chan struct{}, cause error) error {
-	fail := func(err error) error {
+// openWait is how long one try may take. A sound system that hangs for
+// that long gets one more.
+const openWait = 5 * time.Second
+
+// errStuck is the loss of a device that is there and takes no sound, which
+// takes a backend some seconds to say. It gets fewer tries.
+var errStuck = errors.New("the device takes no sound")
+
+// reopen opens the device again after a loss, unless SetDevice does, or
+// sets the sticky error. The write lock is held.
+func (s *Stream) reopen(stop <-chan struct{}, err error) error {
+	last := len(reopenWaits)
+	if errors.Is(err, errStuck) {
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.err == nil {
-			s.err = fmt.Errorf("%w (%w)", ErrDeviceLost, err)
-		}
-		return s.err
+		s.tries = max(s.tries, last-2)
+		s.mu.Unlock()
 	}
-	if err := s.waitResumed(stop); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	if time.Since(s.opened) > provenAfter {
-		s.tries = 0
-	}
-	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	go func() {
-		select {
-		case <-s.closed:
-			cancel()
-		case <-stop:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-	stopped := func() error {
-		select {
-		case <-s.closed:
+	for {
+		s.mu.Lock()
+		if s.isClosed {
+			s.mu.Unlock()
 			return ErrClosed
-		case <-stop:
-			return errStopped
-		default:
+		}
+		if s.b != nil {
+			s.mu.Unlock()
 			return nil
 		}
-	}
-	err := cause
-	for s.tries < len(reopenWaits) {
-		wait := reopenWaits[s.tries]
-		s.tries++
+		intr := s.intr // closed by SetDevice, Pause, Resume and Flush
+		if s.paused {
+			s.tries = 0 // the user takes a while, a device may too
+			s.mu.Unlock()
+			select {
+			case <-intr:
+			case <-s.closed:
+			case <-stop:
+				return errStopped
+			}
+			continue
+		}
+		if s.tries >= last {
+			s.err = fmt.Errorf("%w (%w)", ErrDeviceLost, err)
+			s.mu.Unlock()
+			return s.err
+		}
+		cfg, wait := s.cfg, reopenWaits[s.tries]
+		s.mu.Unlock()
+
+		ctx, cancel := context.WithTimeout(context.Background(), wait+openWait)
+		go func() {
+			select {
+			case <-intr:
+			case <-s.closed:
+			case <-stop:
+			case <-ctx.Done():
+			}
+			cancel()
+		}()
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
 		}
-		if e := stopped(); e != nil {
-			return e
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		s.mu.Lock()
-		cfg := s.cfg
-		s.mu.Unlock()
 		ev := newEvents()
 		var b backend
-		b, err = s.open(ctx, cfg, ev)
-		if err != nil {
-			if e := stopped(); e != nil {
-				return e
+		e := ctx.Err()
+		if e == nil {
+			b, e = s.open(ctx, cfg, ev)
+		}
+		timeout := errors.Is(ctx.Err(), context.DeadlineExceeded)
+		cancel()
+
+		select {
+		case <-stop:
+			if e == nil {
+				b.close()
 			}
-			continue
+			return errStopped
+		default:
 		}
+		tooLate := false
 		s.mu.Lock()
-		if s.isClosed {
-			s.mu.Unlock()
-			b.close()
-			return ErrClosed
+		switch {
+		case e == nil && s.b == nil && !s.isClosed && cfg == s.cfg:
+			s.tries++ // it must prove itself first
+			s.install(b, ev)
+		case e == nil:
+			tooLate = true
+		case s.intr == intr: // not interrupted, so a try that counts
+			err = e
+			if s.tries++; timeout {
+				s.tries = max(s.tries, last-1)
+			}
 		}
-		if s.b != nil { // SetDevice was faster
-			s.mu.Unlock()
-			b.close()
-			return nil
-		}
-		s.b, s.ev, s.opened = b, ev, time.Now()
 		s.mu.Unlock()
-		return nil
+		if tooLate {
+			b.close()
+		}
 	}
-	return fail(err)
+}
+
+// install makes b the backend. The lock is held, except in openWith.
+func (s *Stream) install(b backend, ev *events) {
+	s.b, s.ev, s.opened, s.size = b, ev, time.Now(), -1
 }
 
 // waitResumed waits until the Stream is not paused.
-func (s *Stream) waitResumed(stop <-chan struct{}) error {
+func (s *Stream) waitResumed() error {
 	for {
 		s.mu.Lock()
 		paused, closed, intr := s.paused, s.isClosed, s.intr
@@ -365,8 +414,6 @@ func (s *Stream) waitResumed(stop <-chan struct{}) error {
 		select {
 		case <-intr:
 		case <-s.closed:
-		case <-stop:
-			return errStopped
 		}
 	}
 }
@@ -374,7 +421,8 @@ func (s *Stream) waitResumed(stop <-chan struct{}) error {
 // SetDevice moves the sound to another device: a Device.ID, or "" for the
 // default one, as in Options.Device. At most a latency of the sound is
 // lost. If the device cannot be opened the error is one of those of Open
-// and the sound goes on where it is.
+// and the sound goes on where it is. Of several calls at a time the one
+// that began last counts, unless it fails.
 func (s *Stream) SetDevice(ctx context.Context, id string) error {
 	if strings.ContainsRune(id, 0) {
 		return errors.New("sound: NUL in the device ID")
@@ -384,6 +432,8 @@ func (s *Stream) SetDevice(ctx context.Context, id string) error {
 	}
 	s.mu.Lock()
 	cfg, closed, err := s.cfg, s.isClosed, s.err
+	s.picks++
+	pick := s.picks
 	s.mu.Unlock()
 	if closed {
 		return ErrClosed
@@ -399,16 +449,21 @@ func (s *Stream) SetDevice(ctx context.Context, id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.isClosed || s.err != nil {
+	switch {
+	case s.isClosed:
 		b.close()
-		if s.isClosed {
-			return ErrClosed
-		}
+		return ErrClosed
+	case s.err != nil:
+		b.close()
 		return s.err
+	case s.picked > pick:
+		b.close()
+		return nil
 	}
 	old := s.ev
 	s.drop()
-	s.cfg.device, s.b, s.ev, s.opened = id, b, ev, time.Now()
+	s.cfg.device, s.picked, s.tries = id, pick, 0
+	s.install(b, ev)
 	old.wake() // a write that waits for room there
 	return nil
 }
@@ -506,11 +561,13 @@ func (s *Stream) drain(stop <-chan struct{}) error {
 		close(done)
 		<-end
 		s.mu.Lock()
-		select {
-		case <-stop:
-			s.ev.quiet.Store(false)
-			return errStopped
-		default:
+		if errors.Is(err, errStopped) {
+			select {
+			case <-stop:
+				s.ev.quiet.Store(false)
+				return errStopped
+			default:
+			}
 		}
 		if intr != s.intr || s.isClosed || ev.err() != nil {
 			continue
@@ -519,7 +576,7 @@ func (s *Stream) drain(stop <-chan struct{}) error {
 			s.lose(err)
 			continue
 		}
-		s.pending, s.fresh, s.primed = 0, 0, false
+		s.pending, s.fresh, s.full, s.primed = 0, 0, time.Time{}, false
 		s.updateRun()
 		return nil
 	}
@@ -542,7 +599,8 @@ func (s *Stream) flush() error {
 		return s.err
 	}
 	s.flushes++
-	s.primed, s.pending, s.fresh = false, 0, 0
+	s.size = -1
+	s.primed, s.pending, s.fresh, s.full = false, 0, 0, time.Time{}
 	s.ev.quiet.Store(true)
 	if s.b != nil && s.updateRun() == nil {
 		if err := s.b.flush(); err != nil {

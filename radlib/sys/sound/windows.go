@@ -480,7 +480,7 @@ func (b *wasapiStream) drain(stop <-chan struct{}) error {
 		}
 		select {
 		case <-stop:
-			return nil
+			return errStopped
 		case <-time.After(wait):
 		}
 		if pad == 0 {

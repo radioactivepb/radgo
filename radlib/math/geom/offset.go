@@ -90,7 +90,8 @@ type OffsetOptions struct {
 	// MiterLimit is the farthest a miter tip may lie from its vertex,
 	// in multiples of |delta| (image/gfx's meaning); past it the corner
 	// becomes a square join, as in Clipper2. Zero means 2, Clipper2's
-	// default; values below 1 act as 1.
+	// default; values below 1 act as 1 and values above 1000 as 1000.
+	// A corner that turns back on itself always gets a square join.
 	MiterLimit float64
 
 	// Tolerance is the most a round join or end may differ from the
@@ -193,7 +194,12 @@ func OffsetPolylines(lines []Polyline, delta float64, end EndStyle, opt *OffsetO
 				}
 			}
 			if e != EndButt {
-				raw = append(raw, o.point(pts[0], e))
+				r := o.point(pts[0], e)
+				if err := o.count(len(r)); err != nil {
+					return nil, err
+				}
+				o.nv += len(r)
+				raw = append(raw, r)
 			}
 			continue
 		case closed:
@@ -295,7 +301,7 @@ func newOffsetter(name string, rings []Ring, delta float64, opt *OffsetOptions) 
 	if ml == 0 {
 		ml = 2
 	}
-	ml = max(ml, 1)
+	ml = min(max(ml, 1), 1000)
 	o.limit = 2 / float64(ml*ml)
 	ad := math.Abs(delta)
 	o.tol = o.opt.Tolerance
@@ -303,8 +309,13 @@ func newOffsetter(name string, rings []Ring, delta float64, opt *OffsetOptions) 
 		o.tol = ad / 1000
 	}
 	// The grid the union will use, estimated from the farthest a raw
-	// point can lie: a miter tip at MiterLimit·|delta|.
-	if g, err := chooseGrid(name, m+float64(ml*ad), o.opt.Grid); err == nil {
+	// point can lie: a miter tip at MiterLimit·|delta|, or a square
+	// corner at √2·|delta|.
+	reach := math.Sqrt2
+	if o.opt.Join == JoinMiter {
+		reach = max(reach, ml)
+	}
+	if g, err := chooseGrid(name, m+float64(reach*ad), o.opt.Grid); err == nil {
 		o.tol = max(o.tol, g)
 	}
 	return o, nil

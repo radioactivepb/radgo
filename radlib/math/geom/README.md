@@ -1530,7 +1530,8 @@ type OffsetOptions struct {
     // MiterLimit is the farthest a miter tip may lie from its vertex,
     // in multiples of |delta| (image/gfx's meaning); past it the corner
     // becomes a square join, as in Clipper2. Zero means 2, Clipper2's
-    // default; values below 1 act as 1.
+    // default; values below 1 act as 1 and values above 1000 as 1000.
+    // A corner that turns back on itself always gets a square join.
     MiterLimit float64
 
     // Tolerance is the most a round join or end may differ from the

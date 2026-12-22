@@ -65,6 +65,7 @@ type cocoaBackend struct {
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
+	edge         edgePress   // a press on the resize border, not reported yet
 	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
 	wakeEv       darwin.ID   // retained: the wake event the stub posts
 	secure       secureInput // secure event input for password fields (ime_darwin.go)
@@ -302,6 +303,7 @@ func (b *cocoaBackend) modalEnded() {
 	b.keys.Reset()
 	b.flags = darwin.Class("NSEvent").SendUint("modifierFlags") // the keys down now
 	b.mods = modsFromFlags(b.flags)
+	b.edge = edgePress{}
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for _, cw := range b.windows {
 		if len(cw.held) == 0 {
@@ -337,7 +339,11 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	}
 	cw := b.windowFor(ev.Send("window"))
 	if b.tabletAndGestures(cw, ev, typ) {
-		b.nsapp.Send("sendEvent:", ev)
+		if isPress(typ) || typ == evLeftDragged {
+			b.sendTracked(ev)
+		} else {
+			b.nsapp.Send("sendEvent:", ev)
+		}
 		return
 	}
 	switch typ {
@@ -401,12 +407,48 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evLeftDown {
 			b.setLastMouse(ev)
 		}
+		switch typ {
+		case evLeftDown:
+			b.edge = edgePress{} // its mouse-up got lost; the app knows of neither
+			b.releaseLost(1)
+		case evLeftUp:
+			if b.edge.win != nil {
+				if b.edgeUp(ev) {
+					return
+				}
+				if cw != nil {
+					cw.mouseButton(ev, typ)
+				}
+				return
+			}
+		case evRightDown:
+			b.reportEdge()
+			b.releaseLost(2)
+		case evOtherDown:
+			b.reportEdge()
+			b.releaseLost(1 << (ev.SendUint("buttonNumber") & 63))
+		}
 		if cw != nil && cw.mouseButton(ev, typ) {
-			return // a custom title bar's press, done (titleBarPress)
+			return // AppKit had it, or must not (titleBarPress)
 		}
 	case evMouseMoved, evLeftDragged, evRightDragged, evOtherDragged, evMouseEntered:
 		if typ == evLeftDragged {
 			b.setLastMouse(ev)
+		}
+		if typ == evMouseMoved { // not a drag: no button is down
+			if b.edge.win != nil && b.buttonsDown(0)&1 == 0 {
+				b.edge = edgePress{} // its mouse-up got lost
+			}
+			b.releaseLost(0)
+		}
+		sent := false
+		if typ == evLeftDragged && b.edge.win != nil {
+			if b.sendTracked(ev) {
+				b.edge = edgePress{} // a resize, over by now
+				return
+			}
+			b.reportEdge()
+			sent = true
 		}
 		if b.lockMotion(ev, typ) {
 			// locked: relative motion only
@@ -414,6 +456,14 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 			t.mouseMovedTo(t.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation")))
 		} else if cw != nil {
 			cw.mouseMoved(ev)
+		}
+		if typ == evLeftDragged {
+			// AppKit may start a resize here for a press the app was
+			// told of, beyond what onResizeBorder knows.
+			if !sent && b.sendTracked(ev) {
+				b.releaseLost(0)
+			}
+			return
 		}
 	case evMouseExited:
 		if cw != nil && cw.inContent && len(cw.held) == 0 {
@@ -425,6 +475,114 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		}
 	}
 	b.nsapp.Send("sendEvent:", ev)
+}
+
+func isPress(typ uint64) bool {
+	return typ == evLeftDown || typ == evRightDown || typ == evOtherDown
+}
+
+// sendTracked hands a press or a left drag to AppKit and reports whether
+// AppKit took the mouse for itself. For a press on the window's resize
+// border or on the traffic lights of a custom title bar, or on macOS 27
+// for the first drag after a press on the border, -sendEvent: runs a loop
+// of AppKit's own that takes the drags and nearly always the mouse-up
+// too, and returns when it is over. The app must not count such a button
+// as held: its release never comes (radgo #104).
+//
+// The loop shows in -currentEvent: after an ordinary event it is still
+// that event, after a loop it is the last mouse event the loop took.
+func (b *cocoaBackend) sendTracked(ev darwin.ID) (taken bool) {
+	b.nsapp.Send("sendEvent:", ev)
+	last := b.nsapp.Send("currentEvent")
+	if last == 0 || last == ev {
+		return false
+	}
+	switch last.SendUint("type") {
+	case evLeftUp, evLeftDragged, evRightUp, evRightDragged, evOtherUp, evOtherDragged:
+		if b.pen.down {
+			b.penLeave() // a pen's press: its PenDown is reported already
+		}
+		b.dismissGrabs() // the app closes its menus on presses it sees
+		return true
+	}
+	return false
+}
+
+// releaseLost releases the buttons the app thinks are held and the
+// system says are not: something else got their mouse-ups. handle asks
+// when the pointer moves with no button down and, with the bit of the
+// button it is about, when a new press comes. The release is reported at
+// lostPos, so that nothing takes it for a click or a drop.
+func (b *cocoaBackend) releaseLost(pressing uint64) {
+	var down uint64
+	asked := false
+	for _, cw := range b.windows {
+		if len(cw.held) == 0 {
+			continue
+		}
+		if !asked {
+			down, asked = b.buttonsDown(pressing), true
+		}
+		var lost []Button
+		cw.held, lost = splitHeld(cw.held, down)
+		for i := len(lost) - 1; i >= 0; i-- {
+			b.app.push(ButtonEvent{cw.w, lost[i], false, lostPos, lostPos, b.mods})
+		}
+		if len(cw.held) == 0 && cw.inContent {
+			// Its mouse-exited was not reported during the press.
+			if _, _, in := cw.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation")); !in {
+				cw.leave()
+			}
+		}
+	}
+}
+
+// lostPos is where a lost release is reported, both ways: far outside
+// any window. widget.Root knows it and cancels the press
+// (widget/root.go, lostRelease).
+const lostPos = -1 << 20
+
+// buttonsDown returns the bits of the buttons down, but for pressing's.
+// The system's answer is for now, ahead of the events: a button whose
+// mouse-up still waits in the queue counts as down.
+func (b *cocoaBackend) buttonsDown(pressing uint64) uint64 {
+	down := darwin.Class("NSEvent").SendUint("pressedMouseButtons")
+	past := darwin.Class("NSDate").Send("distantPast")
+	for _, u := range []struct{ typ, bits uint64 }{{evLeftUp, 1}, {evRightUp, 2}, {evOtherUp, ^uint64(3)}} {
+		// A queued mouse-up of the button being pressed ends this press.
+		if u.bits&pressing == 0 && b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
+			uint64(1)<<u.typ, past, b.mode, false) != 0 {
+			down |= u.bits
+		}
+	}
+	return down &^ pressing
+}
+
+// splitHeld divides held into the buttons still down and those not, by
+// the bits of -pressedMouseButtons. A right press may be a Control-click
+// of the left button.
+func splitHeld(held []Button, down uint64) (still, lost []Button) {
+	for _, h := range held {
+		bits := ^uint64(31) // ButtonOther: any of the rest
+		switch h {
+		case ButtonLeft:
+			bits = 1
+		case ButtonRight:
+			bits = 1 | 2
+		case ButtonMiddle:
+			bits = 4
+		case ButtonBack:
+			bits = 8
+		case ButtonForward:
+			bits = 16
+		}
+		if down&bits != 0 {
+			still = append(still, h)
+		} else {
+			lost = append(lost, h)
+		}
+	}
+	return still, lost
 }
 
 // setLastMouse keeps the event StartDrag will start a drag from.
@@ -732,12 +890,13 @@ func (cw *cocoaWindow) pos(ev darwin.ID) (x, y float64, inside bool) {
 	return x, y, x >= 0 && y >= 0 && x < float64(cw.w.width) && y < float64(cw.w.height)
 }
 
-// mouseButton reports a button event, and whether it was a press that
-// a custom title bar took (titleBarPress), which AppKit must not see.
-func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (consumed bool) {
+// mouseButton reports a button event to the app, and returns whether
+// AppKit is done with it: a press it was given here (sendTracked), or one
+// a custom title bar took (titleBarPress), which it must not see.
+func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 	b := cw.b
 	x, y, inside := cw.pos(ev)
-	pressed := typ == evLeftDown || typ == evRightDown || typ == evOtherDown
+	pressed := isPress(typ)
 	var btn Button
 	switch typ {
 	case evLeftDown, evLeftUp:
@@ -763,12 +922,26 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (consumed bool) {
 		if !inside {
 			return false // the title bar or a resize edge: AppKit's
 		}
+		if typ == evLeftDown && cw.onSystemButton(ev) {
+			// On macOS 27 -sendEvent: returns before the button is
+			// done with the mouse, so sendTracked would not tell.
+			b.sendTracked(ev)
+			b.dismissGrabs()
+			return true
+		}
 		if cw.titleBarPress(ev, typ, x, y) {
+			return true
+		}
+		if b.sendTracked(ev) {
+			return true
+		}
+		if typ == evLeftDown && cw.onResizeBorder(x, y) {
+			b.edge = edgePress{cw, btn, x, y, b.mods}
 			return true
 		}
 		cw.held = append(cw.held, btn)
 		b.app.push(ButtonEvent{cw.w, btn, true, x, y, b.mods})
-		return false
+		return true
 	}
 	// A release goes to the app only if it saw the press. Control-click
 	// was reported as right, so a left release that matches no held left
@@ -1092,6 +1265,9 @@ func (cw *cocoaWindow) close() {
 	b := cw.b
 	cw.dropLock()
 	b.menus.windowClosed(cw.w)
+	if b.edge.win == cw {
+		b.edge = edgePress{}
+	}
 	b.touchWindowClosed(cw)
 	if b.kbFocus == cw {
 		b.kbFocus = nil

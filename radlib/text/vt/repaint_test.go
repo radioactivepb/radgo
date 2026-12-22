@@ -294,3 +294,314 @@ func lineAt(s *Screen, n int64) string {
 	}
 	return b.String()
 }
+
+// TestRepaintPieces replays the shapes of a repaint that a stand-in does
+// not make, each after a number of printed lines, as a real pseudo
+// console sent them while a program printed a line every 15 ms.
+func TestRepaintPieces(t *testing.T) {
+	type step struct {
+		cols, rows int // a new size, when not 0
+		out        string
+	}
+	for _, c := range []struct {
+		name       string
+		cols, rows int
+		lines      int
+		steps      []step
+		want       string
+	}{
+		{"a new line that starts like the last", 28, 3, 307, []step{
+			{13, 1, "\x1b[?25l\x1b[?25l\x1b[Houtput line 3\x1b[?25h\x1b[H\n08\x1b[K\x1b[?25h"},
+			{0, 0, "\x1b[?25l\x1b[H\n\x1b[K\x1b[?25h"},
+		}, "outputline308"},
+		{"no cursor address, as the cursor is in the corner", 28, 1, 102, []step{
+			{39, 4, "\x1b[?25l\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[H\x1b[?25h"},
+			{49, 6, "\x1b[?25loutput line 103\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[2;1H\x1b[?25h"},
+			{0, 0, "output line 104\r\noutput line 105\r\n"},
+		}, "outputline103outputline104outputline105"},
+		{"the same with blanks for an erase", 39, 1, 555, []step{
+			{17, 1, "output line 556  \x1b[1;16H"},
+			{0, 0, "\x1b[?25l\x1b[H\n\x1b[K\x1b[?25h"},
+			{13, 1, "\x1b[K"},
+			{0, 0, "\x1b[?25loutput line 5\x1b[H\n57\x1b[K\x1b[?25h"},
+			{0, 0, "\x1b[?25l\x1b[H\n\x1b[K\x1b[?25h"},
+		}, "outputline556outputline557"},
+		{"scrolled on by one row", 28, 1, 132, []step{
+			{0, 0, "output line 133"},
+			{13, 1, "\x1b[?25l\x1b[H\n\x1b[K\x1b[?25h"},
+			{0, 0, "\x1b[?25loutput line 1\x1b[H\n34\x1b[K\x1b[?25h"},
+			{0, 0, "\x1b[?25l\x1b[H\n\x1b[K\x1b[?25h"},
+		}, "outputline133outputline134"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := NewScreen(c.cols, c.rows, &Options{Scrollback: 5000})
+			s.SetRepaintsOnResize(true)
+			want := ""
+			for i := range c.lines {
+				fmt.Fprintf(writer{s}, "output line %d\r\n", i+1)
+				want += fmt.Sprintf("outputline%d", i+1)
+			}
+			for _, p := range c.steps {
+				if p.cols != 0 {
+					s.ResizeAtRedraw(p.cols, p.rows)
+				}
+				s.Write([]byte(p.out))
+			}
+			wantLines(t, s, []string{want + c.want})
+		})
+	}
+}
+
+type writer struct{ s *Screen }
+
+func (w writer) Write(b []byte) (int, error) { w.s.Write(b); return len(b), nil }
+
+// TestRepaintNeverWhole: what a program prints while a repaint is still
+// waited for is kept when the wait ends without one.
+func TestRepaintNeverWhole(t *testing.T) {
+	s := NewScreen(40, 5, &Options{Scrollback: 1000})
+	s.SetRepaintsOnResize(true)
+	s.Write([]byte("line-1\r\nline-2\r\n$ "))
+	s.ResizeAtRedraw(30, 4)
+	s.Write([]byte("\x1b[2;1Hline-3\r\nline-4\r\n"))
+	if !s.ResizePending() {
+		t.Fatal("taken for a repaint")
+	}
+	s.CancelResize()
+	if c, r := s.Size(); c != 40 || r != 5 || s.TakeResized() {
+		t.Errorf("size %dx%d after CancelResize", c, r)
+	}
+	s.Resize(30, 4)
+	wantLines(t, s, []string{"line-1line-2$line-3line-4"})
+}
+
+// TestRepaintMidDraw: a size that comes while a line editor has its line
+// only half drawn does not leave the pieces in the history.
+func TestRepaintMidDraw(t *testing.T) {
+	c := newConsole(40, 6)
+	line := "$ abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	c.print(strings.Join(numbered(1, 9), "\r\n") + "\r\n" + line)
+	c.size(30, 6)
+	c.send(0)
+	c.term.Write([]byte("\x1b[H\x1b[J")) // it starts to draw its line again
+	c.term.ResizeAtRedraw(20, 2)
+	c.term.Write([]byte("\x1b[1;1H$ abcdefghijklmnopqr\nstuvwxyz0123456789AB\n\n"))
+	c.size(20, 2)
+	c.send(0)
+	got := strings.Join(c.term.testLines(), "")
+	if n := strings.Count(got, "abcdefgh"); n > 1 {
+		t.Errorf("the start of the line is there %d times: %q", n, got)
+	}
+	for _, l := range numbered(1, 5) {
+		if !strings.Contains(got, l) {
+			t.Errorf("%s was lost: %q", l, got)
+		}
+	}
+}
+
+// painted is a console whose terminal has just taken a size.
+func painted() *console {
+	c := newConsole(40, 6)
+	c.print(strings.Join(numbered(1, 20), "\r\n") + "\r\n$ cmd")
+	c.size(30, 6)
+	c.send(0)
+	return c
+}
+
+func TestRepaintSmallHistory(t *testing.T) {
+	s := NewScreen(4, 1, &Options{Scrollback: 2})
+	s.SetRepaintsOnResize(true)
+	s.Write([]byte("abcdefghijk"))
+	s.ResizeAtRedraw(1, 8)
+	s.Write([]byte("\x1b[Habcdefghijk"))
+	if n := s.HistoryLen(); n < 0 || n > 2 {
+		t.Errorf("history of %d lines", n)
+	}
+}
+
+// TestRepaintSoonAfter: what comes in the moment in which more of the
+// repaint could follow is a program's, and stays.
+func TestRepaintSoonAfter(t *testing.T) {
+	has := func(t *testing.T, s *Screen, want ...string) {
+		t.Helper()
+		got := strings.Join(s.testLines(), "|")
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%q was lost: %q", w, got)
+			}
+		}
+	}
+	t.Run("clear", func(t *testing.T) {
+		c := painted()
+		c.term.Write([]byte("\x1b[2J\x1b[3J\x1b[H"))
+		if g := c.term.testLines(); len(g) > 0 {
+			t.Errorf("cleared text is back: %q", g)
+		}
+	})
+	t.Run("mark", func(t *testing.T) {
+		c := painted()
+		c.term.Write([]byte("\r\n\x1b]133;A\a> "))
+		c.term.Write([]byte("\x1b[6;3H"))
+		if len(c.term.marks) != 1 {
+			t.Errorf("marks %v, want one", c.term.marks)
+		}
+	})
+	t.Run("scroll by more", func(t *testing.T) {
+		c := painted()
+		c.term.Write([]byte("\x1b[H\x1b[J\nAAA\r\nBBB\r\nCCC\r\nDDD"))
+		c.term.Write([]byte("\x1b[5S"))
+		c.term.Write([]byte("\x1b[2;1H"))
+		has(t, c.term, "AAA", "BBB", "CCC", "DDD")
+	})
+	t.Run("rows like the line", func(t *testing.T) {
+		c := newConsole(40, 6)
+		c.print("PS> yes")
+		c.size(30, 6)
+		c.send(0)
+		c.print(strings.Repeat("\r\ny", 100))
+		c.term.Write([]byte("\x1b[6;1H"))
+		if n := strings.Count(strings.Join(c.term.testLines(), "|"), "|y"); n != 100 {
+			t.Errorf("%d rows, want 100", n)
+		}
+	})
+}
+
+// TestRepaintMarkInside: a prompt that comes in one piece with the repaint
+// is marked on its own row, and the old mark stays.
+func TestRepaintMarkInside(t *testing.T) {
+	c := newConsole(40, 6)
+	c.print(strings.Join(numbered(1, 9), "\r\n") + "\r\n\x1b]133;A\a$ one\r\n" + strings.Join(numbered(10, 30), "\r\n") + "\r\n")
+	c.size(30, 3)
+	c.paint += "\x1b]133;A\a$ two"
+	c.send(0)
+	var got []string
+	for _, m := range c.term.marks {
+		got = append(got, strings.TrimSpace(lineAt(c.term, m)))
+	}
+	if fmt.Sprint(got) != "[$ one $ two]" {
+		t.Errorf("marks on %q", got)
+	}
+}
+
+// TestRepaintGoesOn: output that goes on after a long line of one
+// character does not look like the line drawn again.
+func TestRepaintGoesOn(t *testing.T) {
+	c := newConsole(40, 6)
+	c.print("start\r\n" + strings.Repeat(".", 205))
+	c.size(20, 3)
+	c.send(0)
+	c.term.RepaintDone()
+	for n := 206; n < 400; n++ {
+		c.print(".")
+		if g := strings.Count(strings.Join(c.term.testLines(), ""), "."); g != n {
+			t.Fatalf("%d dots, want %d", g, n)
+		}
+	}
+}
+
+// TestRepaintRefs: the characters and links of the grid that is not in
+// use are not given to others.
+func TestRepaintRefs(t *testing.T) {
+	s := NewScreen(40, 5, &Options{Scrollback: 100})
+	s.SetRepaintsOnResize(true)
+	s.SetGraphemeDefault(true)
+	s.Write([]byte("e\u0301\u0302x \x1b]8;;http://keep/\aLINK\x1b]8;;\a\r\n"))
+	s.ResizeAtRedraw(30, 5)
+	s.Write([]byte("\x1b[2;2H"))
+	text, link := lineAt(s, 0), s.LinkURI(s.AbsLine(0)[3].Link)
+	s.swapGrid()
+	s.collectRefs() // what a full table does during a Write
+	s.swapGrid()
+	if g := lineAt(s, 0); g != text {
+		t.Errorf("text %q, want %q", g, text)
+	}
+	if g := s.LinkURI(s.AbsLine(0)[3].Link); g != link || g == "" {
+		t.Errorf("link %q, want %q", g, link)
+	}
+}
+
+// BenchmarkRepaintSame is a screen of one character, which looks the same
+// everywhere.
+func BenchmarkRepaintSame(b *testing.B) {
+	paint := []byte("\x1b[H" + strings.Repeat("=", 200*60) + "\x1b[60;200H")
+	for b.Loop() {
+		s := NewScreen(200, 60, &Options{Scrollback: 100})
+		s.SetRepaintsOnResize(true)
+		s.Write(paint)
+		s.ResizeAtRedraw(200, 59)
+		s.Write(paint)
+	}
+}
+
+// FuzzRepaint mixes output, whole and in pieces, with sizes.
+func FuzzRepaint(f *testing.F) {
+	pieces := []string{
+		"\x1b[H", "\x1b[K", "\r\n", "yes\r\n", "\x1b[2J", "\x1b[3J", "\x1b[?1049h", "\x1b[?1049l", "\x1bc", "\x1b[2;4r", "\x1b[r",
+		"日本語テキスト", "abcdefghijklmnopqrstuvwxyz0123456789", "\x1b]133;A\a$ ", "\x1b]133;C\a", "\x1b[3S", "\x1b[2T", "\x1b[9;9H",
+		"\x1b[2;3H", "\x1b7", "\x1b8", "\x1b[5C", "\n", "\x1b[?25l", "\x1b[?25h", "\x1b_Ga=T,f=24,s=1,v=1;AAAA\x1b\\", "\x1b[J", "\x1bM",
+		"\x1b[4L", "\x1b[3P", "\x1b[4@", "e\u0301\u0302", "\x1b]8;;http://x/\ay\x1b]8;;\a", "\x1b#8", "\x1b[!p",
+	}
+	f.Add(uint8(20), uint8(5), uint8(10), []byte("\x00\x05\x02\x80\x01\x07\x83\x02\x86\x04"))
+	f.Add(uint8('?'), uint8('0'), uint8('|'), []byte("\x8b\xc5\x00B0\x0300\xbc"))
+	f.Add(uint8(40), uint8(8), uint8(3), []byte("\x8c\x8c\x8c\x8c\x8c\x8c\x00\x01\x02\x80\x8c\x8c\x00\x09\x03\x80\x82\x82\x92\x04\x93"))
+	f.Fuzz(func(t *testing.T, cols, rows, limit uint8, d []byte) {
+		if len(d) > 400 {
+			return
+		}
+		s := NewScreen(int(cols)%60+1, int(rows)%12+1, &Options{Scrollback: int(limit) % 40, MaxImageBytes: 1 << 16})
+		s.SetRepaintsOnResize(true)
+		var pos Pos
+		for i := 0; i < len(d); i++ {
+			switch b := d[i]; {
+			case b >= 0x80:
+				w := ""
+				for ; i < len(d) && d[i] >= 0x80; i++ {
+					w += pieces[int(d[i]&0x7f)%len(pieces)]
+				}
+				i--
+				s.Write([]byte(w))
+			case b < 5 && i+2 < len(d):
+				c, r := int(d[i+1])%60+1, int(d[i+2])%12+1
+				i += 2
+				pos = Pos{Line: s.FirstLine() + int64(d[i])%(s.LastLine()-s.FirstLine()+1)}
+				if b < 3 {
+					s.ResizeAtRedraw(c, r, &pos)
+				} else {
+					s.Resize(c, r, &pos)
+				}
+			case b == 5:
+				s.RepaintDone()
+			case b == 6:
+				s.CancelResize()
+			case b == 7:
+				s.SetScrollback(int(limit) % 30)
+			default:
+				s.Write([]byte{b})
+			}
+			c, r := s.Size()
+			if len(s.primary.lines) != r || len(s.alt.lines) != r || len(s.dirty) != r || len(s.tabs) != c || s.rep.in {
+				t.Fatalf("%dx%d: %d and %d rows, %d dirty, %d tabs", c, r, len(s.primary.lines), len(s.alt.lines), len(s.dirty), len(s.tabs))
+			}
+			for y, l := range s.primary.lines {
+				if len(l) != c {
+					t.Fatalf("row %d has %d cells, not %d", y, len(l), c)
+				}
+				for x := range l {
+					if l[x].Width == 2 && (x+1 >= c || l[x+1].Width != 0) {
+						t.Fatalf("half a character at %d,%d", x, y)
+					}
+				}
+			}
+			if s.cur.x < 0 || s.cur.x >= c || s.cur.y < 0 || s.cur.y >= r || s.top < 0 || s.bot >= r || s.top > s.bot {
+				t.Fatalf("cursor %d,%d, region %d to %d in %dx%d", s.cur.x, s.cur.y, s.top, s.bot, c, r)
+			}
+			if s.hist.n < 0 || s.hist.n > s.hist.limit {
+				t.Fatalf("%d lines of history, limit %d", s.hist.n, s.hist.limit)
+			}
+			for n := s.FirstLine(); n <= s.LastLine(); n++ {
+				s.AbsLine(n)
+			}
+			s.Images(0)
+		}
+	})
+}

@@ -49,6 +49,7 @@ type repaint struct {
 	// printed them prints others too: they are kept then (printed).
 	own     [][]Cell
 	printed bool
+	alike   int       // how many rows at the end of own are the same
 	hidden  bool      // the cursor was hidden, so where it was is not known
 	other   gridState // the old grid, or the new one while live and not in
 	pos     savedPos
@@ -127,6 +128,9 @@ func (s *Screen) repaintAddress(home bool) {
 		r.pos.track = p.track
 		s.savePositions()
 		r.line = s.cursorLine()
+		if strings.Contains(p.line, r.line) {
+			r.line = p.line // a line editor is in the middle of drawing it
+		}
 		r.hidden = p.hidden
 		r.other = s.grid()
 		s.newGrid(p.cols, p.rows)
@@ -147,6 +151,24 @@ func (s *Screen) repaintAddress(home bool) {
 		r.ended = s.repaintWhole()
 		r.home, r.bottom = true, s.rows == 1
 	}
+}
+
+// repaintFirstRow begins a repaint that has not sent the cursor to the
+// top-left corner because it was there already, at the end of its first
+// row: that row was drawn on the old grid, and goes to the new one too.
+func (s *Screen) repaintFirstRow() {
+	n := s.cur.x
+	if s.cur.wrapNext {
+		n = s.cols
+	}
+	row := append([]Cell(nil), s.primary.lines[0][:n]...)
+	s.repaintAddress(true)
+	n = min(n, s.cols)
+	if n > 0 && row[n-1].Width == 2 {
+		n-- // only half of it fits
+	}
+	copy(s.primary.lines[0], row[:n])
+	s.cur.x = min(n, s.cols-1)
 }
 
 // newGrid makes the grid a blank one with an empty history, numbered on
@@ -193,15 +215,23 @@ func (s *Screen) repaintWhole() bool {
 	return false
 }
 
-// repaintScrolls is called before the top row is scrolled into the
+// repaintScrolls is called before the top n rows are scrolled into the
 // history while rep.on.
-func (s *Screen) repaintScrolls() {
-	r, l := &s.rep, s.primary.lines[0]
-	if !r.on || s.ownRow(l) {
-		if r.on && !r.live && !textless(l) {
-			r.own = append(r.own, append([]Cell(nil), l...))
+func (s *Screen) repaintScrolls(n int) {
+	r := &s.rep
+	own := true
+	for _, l := range s.primary.lines[:n] {
+		own = own && s.ownRow(l)
+	}
+	if own {
+		if !r.live {
+			for _, l := range s.primary.lines[:n] {
+				s.keepOwn(l)
+			}
 		}
-		return
+		if !r.printed {
+			return
+		}
 	}
 	// A program's output, not a line editor's: the repaint is over.
 	r.printed = true
@@ -220,6 +250,30 @@ func (s *Screen) ownRow(l []Cell) bool {
 	return t == "" || s.rep.line != "" && strings.Contains(s.rep.line, t)
 }
 
+// maxOwn bounds the rows kept in own, and maxAlike how many of them in a
+// row can be the same.
+const (
+	maxOwn   = 1000
+	maxAlike = 4
+)
+
+// keepOwn keeps a row that was part of the edited line. Too many of them,
+// or of the same one, are a program's output that looks like the line.
+func (s *Screen) keepOwn(l []Cell) {
+	r := &s.rep
+	if textless(l) {
+		return
+	}
+	if t := appendText(nil, l); len(r.own) == 0 || !slices.Equal(appendText(nil, r.own[len(r.own)-1]), t) {
+		r.alike = 0
+	}
+	r.alike++
+	if len(r.own) >= maxOwn || r.alike > maxAlike {
+		r.printed = true
+	}
+	r.own = append(r.own, append([]Cell(nil), l...))
+}
+
 // repaintWrite is called at the end of a Write in which, or before
 // which, a repaint has begun.
 func (s *Screen) repaintWrite() {
@@ -235,19 +289,18 @@ func (s *Screen) repaintWrite() {
 func (s *Screen) takeRepaint() {
 	r := &s.rep
 	live := s.grid()
-	top := s.repaintTop(live, r.other, r.hidden)
+	top := s.repaintTop(live, r.other, r.hidden, r.line != "")
 	s.setGrid(r.other)
 	s.primary.lines = copyLines(r.other.lines) // reflow takes them apart
 	s.hist.cache = nil
 
 	var more [][]Cell
 	for i := range live.hist.n {
-		switch l := live.hist.at(i); {
-		case !s.ownRow(l):
+		if l := live.hist.at(i); s.ownRow(l) {
+			s.keepOwn(l)
+		} else {
 			r.printed = true
 			more = append(more, l)
-		case !textless(l):
-			r.own = append(r.own, l)
 		}
 	}
 	if r.printed {
@@ -280,7 +333,7 @@ func (s *Screen) takeRepaint() {
 		for y := to; y <= end; y++ {
 			n += len(appendText(nil, s.AbsLine(y)))
 		}
-		s.above = lineAbove{true, from, to, n, r.pos.track}
+		s.above = lineAbove{set: from.Line >= to-maxAbove, from: from, to: to, rest: n, track: r.pos.track}
 	}
 	s.resized = true
 	if r.line == "" {
@@ -374,6 +427,7 @@ type oldText struct {
 	text   []rune
 	at     []Pos // where each character is
 	cursor int   // how many of them come before the cursor
+	line   int   // and before the logical line it is on
 }
 
 // readOld reads all of the grid, and back into the history until there are
@@ -395,6 +449,9 @@ func readOld(g gridState, want int) oldText {
 	}
 	var o oldText
 	for n := first; n < g.hist.total+int64(g.rows); n++ {
+		if n <= cur && (n == first || !wrappedLine(row(n-1))) {
+			o.line = len(o.text)
+		}
 		for x, c := range row(n) {
 			if !textCell(c) {
 				continue
@@ -414,8 +471,9 @@ func readOld(g gridState, want int) oldText {
 // only looked for where it takes in the cursor's place, first where the
 // two cursors agree. Of several places that fit the last is taken, and
 // when none does all of the old text counts as above: a row then shows
-// twice, but none is lost.
-func (s *Screen) repaintTop(live, g gridState, hidden bool) Pos {
+// twice sooner than it is lost. Where the text repeats itself the place
+// can still be the wrong one.
+func (s *Screen) repaintTop(live, g gridState, hidden, editing bool) Pos {
 	var text []rune
 	before := 0 // characters before the cursor
 	for y, l := range live.lines {
@@ -441,17 +499,17 @@ func (s *Screen) repaintTop(live, g gridState, hidden bool) Pos {
 	}
 	// With blank rows below it the repaint shows the end of the text.
 	all := hidden && textless(live.lines[live.rows-1])
-	same := func(a int) int {
-		n := 0
-		for n < len(text) && a+n < len(o.text) && text[n] == o.text[a+n] {
-			n++
-		}
-		return n
-	}
+	agree := agreement(text, o.text[lo:])
+	same := func(a int) int { return agree[a-lo] }
 	at, best := -1, 0
 	for a := hi; a >= lo; a-- {
 		n := same(a)
-		if n > 0 && n == len(text) && (!all || a+n == len(o.text)) {
+		if n == len(text) {
+			if n == 0 || all && a+n < len(o.text) || !hidden && !editing && a+n < o.line {
+				// It would not show the line the cursor was on: a new
+				// line that starts like an old one.
+				continue
+			}
 			// The last place, unless the cursors agree on another.
 			if at < 0 || !hidden && a == o.cursor-before {
 				at = a
@@ -460,8 +518,9 @@ func (s *Screen) repaintTop(live, g gridState, hidden bool) Pos {
 		best = max(best, n)
 	}
 	// Text was added after the old text's end: where the two overlap most.
+	// A few characters in the middle of a line can agree by chance.
 	for a := lo; at < 0 && a <= hi; a++ {
-		if a+same(a) == len(o.text) {
+		if n := same(a); a+n == len(o.text) && (n >= repaintPart || a <= o.line) {
 			at = a
 		}
 	}
@@ -522,14 +581,45 @@ func (s *Screen) repaintTop(live, g gridState, hidden bool) Pos {
 	return p
 }
 
-// firstRow returns how many characters the first row with text has.
-func firstRow(lines [][]Cell) int {
-	for _, l := range lines {
-		if n := len(appendText(nil, l)); n > 0 {
-			return n
+// agreement returns for every place in old how many characters of text
+// are there: the Z-function of text followed by old, in linear time.
+func agreement(text, old []rune) []int {
+	z := make([]int, len(text)+len(old))
+	at := func(i int) rune {
+		if i < len(text) {
+			return text[i]
+		}
+		return old[i-len(text)]
+	}
+	l, r := 0, 0
+	for i := 1; i < len(z); i++ {
+		n := 0
+		if i < r {
+			n = min(r-i, z[i-l])
+		}
+		for n < len(text) && i+n < len(z) && at(n) == at(i+n) {
+			n++
+		}
+		z[i] = n
+		if i+n > r {
+			l, r = i, i+n
 		}
 	}
-	return 0
+	return z[len(text):]
+}
+
+// firstRow returns how many characters the first row with text has, with
+// the rows it may go on in: at 13 columns "output line 307" and "output
+// line 308" have the first row in common and are two lines still.
+func firstRow(lines [][]Cell) int {
+	n := 0
+	for _, l := range lines {
+		n += len(appendText(nil, l))
+		if n > 0 && !textCell(l[len(l)-1]) {
+			break
+		}
+	}
+	return n
 }
 
 // repaintPart is how many characters have to agree for text to be taken
@@ -552,7 +642,7 @@ func (w *reflower) cut(top Pos, more [][]Cell, pts []*Pos) [][]Cell {
 			last = w.scr[n]
 		}
 	} else {
-		for range -n {
+		for range min(-n, int64(w.hist.n)) {
 			last = w.hist.pop()
 		}
 		if top.Col == 0 {
@@ -593,9 +683,40 @@ func (s *Screen) repaintStop() {
 	s.rep = repaint{}
 }
 
+// repaintSettle ends a repaint, as repaintStop does, before something that
+// a second lookup could not keep: a position on the new grid, or an erase.
+func (s *Screen) repaintSettle() {
+	if s.rep.on && s.buf == s.primary && (s.rep.in || !s.rep.live) {
+		s.repaintStop()
+	}
+}
+
 // repaintDrop forgets a repaint that did not become whole, between
-// Writes. The screen is the old grid still.
-func (s *Screen) repaintDrop() { s.rep = repaint{} }
+// Writes. The screen is the old grid still. What a program has printed on
+// the new one meanwhile is put below the old text.
+func (s *Screen) repaintDrop() {
+	r := &s.rep
+	cols, rows := s.cols, s.rows
+	keep := false
+	if r.live {
+		for _, l := range r.other.lines {
+			keep = keep || !s.ownRow(l)
+		}
+		for i := range r.other.hist.n {
+			keep = keep || !s.ownRow(r.other.hist.at(i))
+		}
+	}
+	if !keep {
+		s.rep = repaint{}
+		return
+	}
+	resized, track := s.resized, r.pos.track
+	s.swapGrid()
+	s.takeRepaint()
+	s.rep = repaint{}
+	s.Resize(cols, rows, track...)
+	s.resized = resized
+}
 
 // lineAbove is the start of the line being edited when a repaint shows
 // only the end of it: the history lines from from.Line to before to. The
@@ -606,17 +727,31 @@ type lineAbove struct {
 	set   bool
 	from  Pos
 	to    int64
-	rest  int // how many characters the rest of the line had
+	rest  int  // how many characters the rest of the line had
+	again bool // the program has sent the cursor somewhere since
 	track []*Pos
 }
 
+// maxAbove bounds the rows of the start of a line: it is looked for after
+// each Write.
+const maxAbove = 1000
+
 // drawnWhole looks for the start of the line in what follows it, and
-// takes it out of the history when it is there. The program can leave out
-// its prompt, as cmd does, which then stays.
+// takes it out of the history when it finds it. The program can leave out
+// its prompt, as cmd does, which then stays. It has to have sent the
+// cursor to where the line starts: output that goes on after the line can
+// look like the line too. The look-out ends when the cursor leaves the
+// line.
 func (s *Screen) drawnWhole() {
 	a := &s.above
 	if a.to > s.hist.total || a.from.Line < s.FirstLine() {
 		*a = lineAbove{}
+		return
+	}
+	if !a.again {
+		if _, end := s.logical(a.to); !s.rep.on && s.hist.total+int64(s.cur.y) > end {
+			*a = lineAbove{}
+		}
 		return
 	}
 	var start, now []rune
@@ -636,6 +771,9 @@ func (s *Screen) drawnWhole() {
 		if i > 0 && k < repaintPart {
 			return
 		}
+		if i > 0 && !strings.ContainsRune(promptEnds, start[i-1]) {
+			continue
+		}
 		// In a line that repeats itself the rest alone can look like that, but
 		// it is shorter. A few characters can have been deleted since.
 		if len(now) < a.rest+k-min(k, repaintPart)+1 || k > len(now) || !slices.Equal(start[i:], now[:k]) {
@@ -652,6 +790,10 @@ func (s *Screen) drawnWhole() {
 		return
 	}
 }
+
+// promptEnds is the characters a prompt that is not drawn again can end
+// in.
+const promptEnds = ">$#%:"
 
 // cutHistory blanks a history line from p on.
 func (s *Screen) cutHistory(p Pos) {

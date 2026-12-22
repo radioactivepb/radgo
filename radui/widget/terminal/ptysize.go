@@ -277,6 +277,7 @@ func (v *View) sizeDrawnEmpty() bool {
 // timed in this one, because the first window may no longer run what
 // was posted to it.
 func (v *View) sizeAttached() {
+	v.c.scr.RepaintDone() // its timer may have been lost too
 	if z := &v.sz; z.awaiting {
 		v.sizeTimer(max(sizeWait-time.Since(z.since), 0))
 	}

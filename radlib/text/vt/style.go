@@ -185,8 +185,8 @@ func (t *ulTable) nearest(c Color) uint16 {
 }
 
 // collectUnderlines frees the table entries no cell refers to: on either
-// screen, in the history, in the line kept for the shell, or in a saved
-// or current cursor style.
+// screen, in the history, in the line kept for the shell, in what a
+// repaint keeps (see repaint), or in a saved or current cursor style.
 func (s *Screen) collectUnderlines() {
 	t := &s.ul
 	used := make([]bool, len(t.list))
@@ -220,6 +220,15 @@ func (s *Screen) collectUnderlines() {
 			for j := range c[i].cells {
 				mark(c[i].cells[j].Style.UL)
 			}
+		}
+	}
+	if r := &s.rep; r.on {
+		markLines(r.other.lines)
+		markLines(r.own)
+		mark(r.other.cur.style.UL)
+		mark(r.pos.saved.style.UL)
+		for i := range r.other.hist.n {
+			r.other.hist.line(i).eachUnderline(mark)
 		}
 	}
 	t.free = t.free[:0]

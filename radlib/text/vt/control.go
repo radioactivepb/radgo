@@ -82,7 +82,7 @@ func (s *Screen) reverseIndex() {
 
 func (s *Screen) scrollUp(top, bot, n int) {
 	if s.rep.on && top == 0 && s.buf == s.primary && (s.rep.in || !s.rep.live) {
-		s.repaintScrolls()
+		s.repaintScrolls(min(n, bot-top+1))
 	}
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
@@ -224,7 +224,10 @@ func (s *Screen) esc(inter []byte, final byte) {
 	}
 }
 
-func (s *Screen) saveCursor() { s.buf.saved = s.cur }
+func (s *Screen) saveCursor() {
+	s.repaintSettle()
+	s.buf.saved = s.cur
+}
 
 func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
@@ -489,7 +492,11 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'H', 'f': // CUP
 		if home := p.get(0, 1) == 1 && p.get(1, 1) == 1; !s.repaints {
 		} else if s.buf == s.primary {
+			s.above.again = true
 			if s.pend.set || s.rep.on {
+				if !home && s.pend.set && s.pend.home && s.cur.y == 0 && s.cur.x > 0 {
+					s.repaintFirstRow() // it was filled with blanks, not erased
+				}
 				s.repaintAddress(home)
 			}
 		} else if s.pend.set && home {
@@ -786,6 +793,8 @@ func (s *Screen) eraseDisplay(mode int) {
 		if mode == 3 {
 			return
 		}
+	} else if mode >= 2 && s.buf == s.primary {
+		s.repaintSettle() // what it erases is not to come back
 	}
 	switch mode {
 	case 0:
@@ -869,12 +878,11 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
-		if from == 0 && !s.inErase {
+		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
+			s.repaintFirstRow()
+			from, to = min(from, s.cols), s.cols
+		} else if from == 0 && !s.inErase {
 			s.redrawStarts(RedrawErases)
-			if s.repaints && s.pend.set && s.cur.y == 0 && s.buf == s.primary {
-				s.repaintAddress(true) // the cursor was there already
-				to = s.cols
-			}
 		}
 	case 1:
 		to = s.cur.x + 1

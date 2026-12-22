@@ -24,6 +24,10 @@ package vt
 type pendingSize struct {
 	set, armed bool
 	hidden     bool // the cursor was hidden when the size was given
+	// line is the line the last repaint was looked up with, when this size
+	// came so soon after it that it may not be drawn again yet.
+	line       string
+	home       bool // the cursor was in the top-left corner then
 	cols, rows int
 	track      []*Pos
 	// from is the first row of what the shell drew last time, when that
@@ -56,8 +60,9 @@ func (s *Screen) SetRedrawSign(k RedrawSign) { s.redrawSign = k }
 // is done or cancelled. TakeResized reports when it has been done. A
 // second call replaces the first.
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
+	line := s.rep.line
 	s.repaintDrop()
-	s.pend = pendingSize{set: true, cols: max(cols, 1), rows: max(rows, 1), hidden: !s.modes.CursorVisible, track: track, from: -1}
+	s.pend = pendingSize{set: true, line: line, home: s.cur.x == 0 && s.cur.y == 0, cols: max(cols, 1), rows: max(rows, 1), hidden: !s.modes.CursorVisible, track: track, from: -1}
 }
 
 // CancelResize forgets the size given to ResizeAtRedraw, if it has not
@@ -158,7 +163,8 @@ func (s *Screen) redrawResize() {
 // its own and answers every new size by painting all of it again from
 // the top-left corner, as a Windows pseudo console does. Two things
 // follow. A size given to ResizeAtRedraw is taken when that repaint has
-// come, and the history then ends where it starts: see repaint. And a
+// come, and the history then ends where it starts. Call RepaintDone a
+// moment after TakeResized has reported the size. And a
 // taller screen is not filled from the history: the console has no
 // history, so it keeps its top row where it was and leaves the new rows
 // blank, and lines brought back would be painted over.
@@ -172,13 +178,13 @@ func (s *Screen) TakeResized() bool {
 	return r
 }
 
-// dropHistoryFrom removes the history lines from line number from on, and
-// dropHistory those from line from to before line to.
+// dropHistoryFrom removes the history lines from line number from on.
+func (s *Screen) dropHistoryFrom(from int64, track []*Pos) { s.dropHistory(from, s.hist.total, track) }
+
+// dropHistory removes the history lines from line from to before line to.
 // The rows of the screen are numbered from there afterwards, and every
 // position kept moves with its text; one on a line removed goes to the
 // first row of the screen.
-func (s *Screen) dropHistoryFrom(from int64, track []*Pos) { s.dropHistory(from, s.hist.total, track) }
-
 func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 	h := &s.hist
 	k := to - from

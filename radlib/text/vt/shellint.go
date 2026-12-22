@@ -89,6 +89,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	if len(data) == 0 || s.buf != s.primary {
 		return
 	}
+	s.repaintSettle()
 	here := Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x}
 	last := func() *promptInfo {
 		if n := len(s.markInfo); n > 0 && n == len(s.marks) {

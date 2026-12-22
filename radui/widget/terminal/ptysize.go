@@ -55,6 +55,7 @@ type ptySizer struct {
 	silent   bool        // the program let the last wait time out
 	editing  bool        // the shell was editing when last looked at
 	asked    time.Time   // when a new size was last wanted
+	draws    uint64      // numbers the shell's redraws, for their timers
 	repaints uint64      // numbers the repaints of a pseudo console, for their timers
 	settling bool        // more of the last one may be on its way: see sizeSettles
 }
@@ -71,7 +72,7 @@ const sizeWait = 2 * time.Second
 // consoleWait is sizeWait for a Windows pseudo console. It does answer
 // every size, only late when the computer is busy, and an answer that is
 // given up on would be drawn on a grid of another size.
-const consoleWait = 500 * time.Millisecond
+const consoleWait = sizeWait
 
 // wait is how long to wait for the program at the terminal.
 func (z *ptySizer) wait() time.Duration {
@@ -127,6 +128,32 @@ func kindOf(name string) shellKind {
 	return notShell
 }
 
+// interactive reports whether a shell started with args (the first is
+// its own name) reads its commands from the terminal: it was given no
+// script to run and no -c. A shell that runs a script draws no prompt,
+// also when the script reads single keys with the terminal's line mode
+// off, as a menu does.
+func interactive(args []string) bool {
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--rcfile" || a == "--init-file" || a == "-O" || a == "+O" || a == "-o" || a == "+o":
+			i++ // its value follows
+		case a == "--" || a == "-":
+			return i+1 >= len(args)
+		case strings.HasPrefix(a, "--"):
+		case strings.HasPrefix(a, "-"):
+			if strings.Contains(a, "c") {
+				return false
+			}
+		case strings.HasPrefix(a, "+"):
+		default:
+			return false // a script
+		}
+	}
+	return true
+}
+
 // shellEditing looks at which program is in the foreground of the
 // terminal now, and tells the screen when it is a known shell at its
 // prompt and how that shell's redraw starts. It is the foreground program that counts,
@@ -136,7 +163,7 @@ func (v *View) shellEditing() bool {
 	kind := notShell
 	if v.ptyF != nil && !v.exitd {
 		if pg, err := pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
-			if p, err := proc.Find(pg); err == nil {
+			if p, err := proc.Find(pg); err == nil && interactive(p.Args) {
 				kind = kindOf(p.Name)
 			}
 		}
@@ -251,6 +278,34 @@ func (v *View) sizeTimer(d time.Duration) {
 		r.Post(func() {
 			if z.awaiting && z.gen == gen {
 				v.sizeUnanswered()
+			}
+		})
+	})
+}
+
+// drawWait is how long a shell has to show, in what it draws for a
+// new size, the rows the screen holds back as probable copies of its
+// prompt: see vt.Screen.SettleRedraw. One that takes longer keeps the
+// copies, and loses nothing.
+const drawWait = 300 * time.Millisecond
+
+// settleTimer has the screen decide about rows it holds back, when the
+// shell has had time to draw.
+func (v *View) settleTimer() {
+	z := &v.sz
+	z.draws++
+	n, r := z.draws, v.Root()
+	if r == nil {
+		v.c.scr.SettleRedraw()
+		return
+	}
+	time.AfterFunc(drawWait, func() {
+		r.Post(func() {
+			if z.draws == n {
+				v.c.scr.SettleRedraw()
+				v.c.syncBar()
+				v.c.base.Invalidate()
+				v.c.changed()
 			}
 		})
 	})
@@ -373,6 +428,7 @@ func (v *View) sizeAnswered() {
 			v.sizeSettles()
 			return
 		}
+		v.settleTimer()
 	}
 	v.sizeNext()
 }

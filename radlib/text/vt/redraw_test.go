@@ -201,3 +201,37 @@ func TestResizeAtRedrawKeepsWhatIsNotThePrompts(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// Rows between where the shell was seen to start and what it counts
+// are held back while its new drawing may still show them. A prompt of
+// three rows in a window of one: zsh counts two rows up, and three are
+// in the history when the window was narrower before.
+func TestResizeAtRedrawHeldRows(t *testing.T) {
+	prompt := "\r\ntop of the prompt\r\n> "
+	for _, c := range []struct {
+		name, between string
+		want          []string
+	}{
+		// The drawing shows the rows again: copies, gone.
+		{"copies", "", []string{"one", "", "top of the prompt", ">"}},
+		// Output came in between, and zsh drew its prompt again under
+		// it: the output stays, and with it the first prompt, which
+		// cannot be told from it. The two rows zsh counts go.
+		{"output", "\r\x1b[Kjob says hello\r\n" + prompt, []string{"one", "", "top of the", " prompt", "job says h", "ello", "", "", "top of the prompt", ">"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := NewScreen(10, 1, &Options{Scrollback: 100})
+			s.SetShellEditing(true)
+			s.SetEraseStartsPrompt(true)
+			s.SetRedrawSign(RedrawErasesScreen)
+			s.Write([]byte("one\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
+			s.Write([]byte(c.between))
+			s.ResizeAtRedraw(40, 10)
+			s.Write([]byte("\r\r\x1b[A\x1b[A\x1b[J" + prompt))
+			s.SettleRedraw()
+			if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}

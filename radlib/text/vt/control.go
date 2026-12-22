@@ -26,9 +26,7 @@ func (s *Screen) execute(b byte) {
 	case 0x09: // HT
 		s.tabForward(1)
 	case 0x0a, 0x0b, 0x0c: // LF, VT, FF
-		if s.prompt.set && (s.redrawSign == RedrawErases || !s.modes.BracketedPaste) {
-			s.prompt.moved = true // see promptDraw.moved
-		}
+		s.prompt.moved = s.prompt.set // see promptDraw.moved
 		s.index()
 		s.cur.wrapNext = false
 		if s.modes.Newline {
@@ -726,6 +724,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			if !on {
 				// A shell turns it off when the line is entered: the
 				// prompt is done with (see reflow).
+				s.settleHeld(true)
 				s.prompt = promptDraw{}
 			}
 		case 1000, 1002, 1003:
@@ -823,8 +822,6 @@ func (s *Screen) eraseDisplay(mode int) {
 		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
 		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below {
 			s.promptStarts(false)
-		} else if below {
-			s.prompt.moved = true
 		}
 		s.inErase = true
 		s.eraseLine(0)
@@ -883,6 +880,8 @@ func (s *Screen) keepCleared() {
 	}
 	if n > 0 {
 		s.scrollUp(0, s.rows-1, n)
+		// What is drawn on the cleared screen does not go on from it.
+		s.endHistoryLine()
 	}
 }
 

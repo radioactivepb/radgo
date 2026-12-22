@@ -375,7 +375,9 @@ func TestViewResizeKeepsBackgroundOutput(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			r := newShellRig(t, kind, "")
-			r.v.Send([]byte("(sleep 1; seq -f 'bg%g' 100 199) &\r"))
+			// The job goes on after it has printed: the shell has not
+			// yet said that it is done, nor drawn its prompt again.
+			r.v.Send([]byte("(sleep 1; seq -f 'bg%g' 100 199; sleep 4) &\r"))
 			r.frames(200 * time.Millisecond)
 			r.drag(rigW, 24, 6, 4*time.Millisecond) // one row
 			r.waitFor("bg199")
@@ -383,11 +385,68 @@ func TestViewResizeKeepsBackgroundOutput(t *testing.T) {
 			r.drag(rigW, rigH, 6, 4*time.Millisecond)
 			r.settle()
 			all := r.text()
-			for i := 100; i < 200; i++ {
+			// zsh goes up by the rows of its prompt before it erases:
+			// with a prompt of two rows it takes the job's last line
+			// for its first, in any terminal.
+			last := 200
+			if kind == "zsh2" {
+				last = 199
+			}
+			for i := 100; i < last; i++ {
 				if w := fmt.Sprintf("bg%d\n", i); !strings.Contains(all, w) {
 					t.Fatalf("%q is gone:\n%s", w, tail(all, 12))
 				}
 			}
 		})
+	}
+}
+
+// A script that reads single keys has the terminal's line mode off as
+// a shell's line editor has, and may send the cursor up as far as it
+// goes. It is not a shell at its prompt: nothing above it is dropped,
+// and the grid takes each size at once.
+func TestViewResizeKeyReadingScript(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte(`bash -c 'seq -f "out%g" 100 160; while read -rsn1 k; do printf "\033[999A\r\033[Kmenu %s\033[999B\r" "$k"; done'` + "\r"))
+			r.waitFor("out160")
+			r.settle()
+			for _, k := range "abc" {
+				r.drag(rigMinW, rigMinH, 6, 4*time.Millisecond)
+				if r.v.c.cols != r.v.c.want[0] || r.v.c.rows != r.v.c.want[1] {
+					t.Fatalf("the grid is %d by %d, the room is for %v", r.v.c.cols, r.v.c.rows, r.v.c.want)
+				}
+				r.v.Send([]byte(string(k)))
+				r.frames(100 * time.Millisecond)
+				r.drag(rigW, rigH, 6, 4*time.Millisecond)
+				r.v.Send([]byte(string(k)))
+				r.frames(100 * time.Millisecond)
+			}
+			r.settle()
+			all := r.text()
+			for i := 100; i < 125; i++ {
+				if w := fmt.Sprintf("out%d\n", i); !strings.Contains(all, w) {
+					t.Fatalf("%q is gone:\n%s", w, tail(all, 12))
+				}
+			}
+		})
+	}
+}
+
+func TestInteractiveShellArgs(t *testing.T) {
+	for _, c := range []struct {
+		args string
+		want bool
+	}{
+		{"bash", true}, {"-zsh", true}, {"bash -i", true}, {"bash --login", true}, {"zsh -l", true},
+		{"bash --rcfile /tmp/rc -i", true}, {"bash -o vi", true}, {"zsh -f", true},
+		{"bash script.sh", false}, {"bash -c true", false}, {"zsh -lc ls", false}, {"bash -- script", false},
+		{"bash --norc menu.sh arg", false},
+	} {
+		if got := interactive(strings.Fields(c.args)); got != c.want {
+			t.Errorf("%q: %v, want %v", c.args, got, c.want)
+		}
 	}
 }

@@ -395,6 +395,7 @@ func (s *Screen) reset() {
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.outputState, s.cmdEvents = 0, nil
+	s.prompt.held = nil
 	s.prompt = promptDraw{}
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true
@@ -450,6 +451,9 @@ func (s *Screen) Write(p []byte) (int, error) {
 	}
 	if s.above.set && !s.rep.live {
 		s.drawnWhole()
+	}
+	if len(s.prompt.held) > 0 {
+		s.settleHeld(false)
 	}
 	return len(p), nil
 }

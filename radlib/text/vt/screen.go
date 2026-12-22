@@ -260,6 +260,8 @@ type Screen struct {
 	prompt            promptDraw     // where the shell started its prompt
 	ptyCols           int            // see PtySized; 0 until it is called
 	pend              pendingSize    // see ResizeAtRedraw
+	pasteSeen         bool           // bracketed paste was turned on at some time: see PromptStarted
+	pull              bool           // Resize takes rows back from the history: see redrawResize
 	resized           bool           // see TakeResized
 	rep               repaint        // see repaint.go
 	above             lineAbove      // see repaint.go

@@ -404,7 +404,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	for last > cy && blankRow(b.lines[last]) {
 		last--
 	}
-	full := last == s.rows-1
+	full := last == s.rows-1 || s.pull
 	hn := h.n
 	n := hn + last + 1
 	oldTotal := h.total

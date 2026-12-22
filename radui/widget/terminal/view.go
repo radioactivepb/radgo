@@ -142,6 +142,7 @@ func NewView(opt *Options) *View {
 	v.q = newInbox(v.c, maxPending(opt), nil)
 	v.c.onResize = v.resized
 	v.c.hold = v.holdSize
+	v.c.onWrote = v.sizeAnswered
 	v.c.onPixels = v.pixelsChanged
 	v.c.afterWrite = v.afterWrite
 	v.c.scr.SetClipboardHandler(v.clipboard)
@@ -192,7 +193,7 @@ func (v *View) Start(cmd *exec.Cmd) error {
 	}
 	v.ptyF, v.cmd = f, cmd
 	v.sz.given = v.winsize()
-	v.knowShell(cmd)
+	v.c.scr.SetRepaintsOnResize(conPTY)
 	v.connect(f)
 	return nil
 }
@@ -386,8 +387,8 @@ func (v *View) winsizeOf(cols, rows int) pty.Winsize {
 // pixelsChanged tells the program the grid's new size in pixels when
 // a zoom changed the cells' device pixels but not the columns and rows.
 func (v *View) pixelsChanged() {
-	if v.ptyF != nil && !v.exitd {
-		pty.SetSize(v.ptyF, v.winsize())
+	if !v.sz.awaiting { // else the pty has a newer size than the grid
+		v.givePtySize()
 	}
 	v.c.scr.ReportSize()
 	if v.OnPixels != nil {
@@ -409,7 +410,6 @@ func (v *View) resized(cols, rows int) {
 // afterWrite passes on what the program asked for.
 func (v *View) afterWrite() {
 	s := v.c.scr
-	v.sizeAnswered()
 	v.clipData, v.clipOK = "", false
 	if t := s.Title(); t != v.title {
 		v.title = t

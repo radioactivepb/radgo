@@ -32,7 +32,6 @@ func (s *Screen) execute(b byte) {
 			s.cur.x = 0
 		}
 	case 0x0d: // CR
-		s.redrawStarts(RedrawReturns)
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 0x0e: // SO: use G1
@@ -707,6 +706,11 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.switchScreen(on, true)
 		case 2004:
 			s.modes.BracketedPaste = on
+			s.pasteSeen = s.pasteSeen || on
+			if on && s.cur.x == 0 && s.buf == s.primary && !s.prompt.set {
+				// bash turns it on just before it prints its prompt.
+				s.promptStarts(false)
+			}
 			if !on {
 				// A shell turns it off when the line is entered: the
 				// prompt is done with (see reflow).
@@ -754,6 +758,7 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 		return
 	}
 	s.repaintStop()
+	s.pend.armed = false // a full-screen program starts: no prompt is drawn
 	if alt {
 		if saveCursor {
 			s.saveCursor()
@@ -788,7 +793,10 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.redrawStarts(RedrawErasesScreen)
 			s.redrawStarts(RedrawErases)
 		}
-		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 {
+		// An erase below the prompt being edited is not a new prompt:
+		// zsh erases there before it lists completions.
+		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
+		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below {
 			s.promptStarts(false)
 		}
 		s.inErase = true
@@ -796,6 +804,12 @@ func (s *Screen) eraseDisplay(mode int) {
 		s.inErase = false
 		for y := s.cur.y + 1; y < s.rows; y++ {
 			s.clearLine(y)
+		}
+		if s.pend.armed && s.redrawSign == RedrawErasesScreen && s.buf == s.primary {
+			// That was the last the shell did by its old count of
+			// rows. What it draws next, a line break or nothing at
+			// all as much as a character, is for the new size.
+			s.redrawResize()
 		}
 	case 1:
 		s.eraseLine(1)

@@ -37,7 +37,8 @@ var shellRC = map[string]string{
 	"bash2": "PS1='rad@go ~/a/long/working/directory\\n$ '\nunset PROMPT_COMMAND\n",
 	"zsh":   "PROMPT='rad@go %# '\n",
 	"zsh2":  "PROMPT=$'rad@go ~/a/long/working/directory\\n%# '\n",
-	"fish":  "function fish_prompt; echo -n 'rad@go $ '; end\nfunction fish_right_prompt; end\nset -g fish_greeting\nset -g fish_autosuggestion_enabled 0\n",
+	// A prompt theme: two lines, a right-hand part, colours.
+	"zsh3": "PROMPT=$'%F{blue}rad@go%f ~/a/long/working/directory %F{green}main%f\\n%F{red}>%f '\nRPROMPT='%F{yellow}[right]%f'\n",
 	// A shell with no line editor: it draws nothing again, and gets
 	// what any program that is not a known shell gets.
 	"dash": "PS1='rad@go $ '\n",
@@ -49,7 +50,7 @@ var shellRC = map[string]string{
 func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	t.Helper()
 	needPty(t)
-	name := strings.TrimSuffix(kind, "2")
+	name := strings.TrimRight(kind, "23")
 	path, err := exec.LookPath(name)
 	if err != nil {
 		t.Skip(name + " is not installed")
@@ -62,10 +63,6 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
 	rc := filepath.Join(home, "."+name+"rc")
-	if name == "fish" {
-		rc = filepath.Join(home, ".config", "fish", "config.fish")
-		os.MkdirAll(filepath.Dir(rc), 0o755)
-	}
 	if err := os.WriteFile(rc, []byte(shellRC[kind]), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +72,7 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	h.Frame()
 	cmd := exec.Command(path, "-i")
 	cmd.Dir = home
-	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "ENV=" + rc, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
 	if err := v.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +186,7 @@ func TestViewResizeShellPrompt(t *testing.T) {
 		"tall":  longLine(400), // taller than the window at any size
 	}
 	paces := map[string]time.Duration{"fast": 0, "frames": 4 * time.Millisecond, "slow": 16 * time.Millisecond}
-	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2", "dash"} {
+	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2", "zsh3", "dash"} {
 		for tn, line := range typed {
 			if kind == "dash" && tn == "tall" {
 				continue // the tty's own line buffer holds 4096 bytes
@@ -223,4 +220,117 @@ func tail(s string, n int) string {
 		return s
 	}
 	return fmt.Sprintf("(%d lines)\n%s", len(l)-n, strings.Join(l[len(l)-n:], "\n"))
+}
+
+// TestViewResizeShellJumps jumps between a window so small that the grid
+// is a few columns by one row and a large one, over and over, as a
+// window does that is snapped to half the screen and dragged off again,
+// or a floating View that is docked: single steps, a few sizes on the
+// way, and sizes that come before the shell has answered the last.
+func TestViewResizeShellJumps(t *testing.T) {
+	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2", "zsh3", "dash"} {
+		for tn, line := range map[string]string{"empty": "", "short": "echo hello", "wraps": longLine(30)} {
+			for pn, steps := range map[string]int{"jump": 1, "few": 3} {
+				t.Run(kind+"/"+tn+"/"+pn, func(t *testing.T) {
+					t.Parallel()
+					r := newShellRig(t, kind, line)
+					want := r.text()
+					for i := range 12 {
+						pause := 40 * time.Millisecond
+						if i%3 == 2 {
+							pause = 0 // the next size before the answer
+						}
+						r.drag(40, 24, steps, 0)
+						r.frames(pause)
+						if i%4 == 1 {
+							// A View moved to another parent is for a
+							// moment as good as no size at all.
+							r.drag(1, 1, 1, 0)
+							r.drag(300, 200, 1, 0)
+						}
+						r.drag(rigW, rigH, steps, 0)
+						r.frames(pause)
+					}
+					r.settle()
+					if got := r.text(); got != want {
+						t.Errorf("after the jumps:\n%s\n-- was:\n%s", tail(got, 30), tail(want, 30))
+					}
+				})
+			}
+		}
+	}
+}
+
+// Output that ends without a line break shares its logical line with
+// the prompt after it. None of it is the shell's, and all of it is
+// still there after the drags.
+func TestViewResizeKeepsOutputWithoutLineBreak(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte("seq -s, 1 600 | tr -d '\\n'\r"))
+			r.waitFor(",599,600")
+			r.settle()
+			r.v.Send([]byte("echo hello"))
+			r.waitFor("echo hello")
+			r.settle()
+			for range 3 {
+				r.drag(rigMinW, rigMinH, 12, 4*time.Millisecond)
+				r.drag(rigW, rigH, 12, 4*time.Millisecond)
+			}
+			r.settle()
+			all := strings.ReplaceAll(r.text(), "\n", "")
+			// The shell erases the row it shares with the end of the
+			// output the first time it draws again, in any terminal.
+			// No more than that row goes.
+			for _, n := range []string{"1,2,3,", ",300,301,", ",560,561,"} {
+				if !strings.Contains(all, n) {
+					t.Errorf("%q is gone:\n%s", n, tail(r.text(), 12))
+				}
+			}
+		})
+	}
+}
+
+// A shell started before the View's first layout is resized while it
+// starts, before it has a prompt to draw again. Later drags are still
+// followed.
+func TestViewResizeShellStartedBeforeLayout(t *testing.T) {
+	needPty(t)
+	path, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	home, err := os.MkdirTemp("", "radgo-resize-home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	os.WriteFile(filepath.Join(home, ".bashrc"), []byte(shellRC["bash"]), 0o644)
+	v := NewView(nil)
+	cmd := exec.Command(path, "-i")
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8"}
+	if err := v.Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { v.Close() })
+	th, _ := widgettest.Theme(widget.Dark)
+	h := widgettest.New(t, v, &widgettest.Options{Width: rigW, Height: rigH, Theme: th})
+	r := &shellRig{t: t, v: v, h: h}
+	r.waitFor("rad@go")
+	r.frames(sizeWait + sizeRest + 100*time.Millisecond)
+	r.v.Send([]byte(longLine(30)))
+	r.waitFor(longLine(30))
+	r.settle()
+	want := r.text()
+	for range 3 {
+		r.drag(rigMinW, rigMinH, 24, 4*time.Millisecond)
+		r.drag(rigW, rigH, 24, 4*time.Millisecond)
+	}
+	r.settle()
+	if got := r.text(); got != want {
+		t.Errorf("after the drags:\n%s\n-- was:\n%s", tail(got, 10), tail(want, 10))
+	}
 }

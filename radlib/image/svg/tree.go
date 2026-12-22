@@ -3,7 +3,9 @@ package svg
 import (
 	"image"
 
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx/colorglyph"
 	"git.radon.win/radon/radgo/radlib/image/gfx/filtergraph"
 )
 
@@ -22,7 +24,7 @@ type Document struct {
 	Source *Element
 }
 
-// A Node is a *Group, *Path or *Image.
+// A Node is a *Group, *Path, *Image or *Glyph.
 type Node interface {
 	isNode()
 }
@@ -48,7 +50,8 @@ type Group struct {
 	// Text holds, for a group made from a <text> element, its
 	// characters in logical order, after white space handling, for
 	// search and accessibility; "" for other groups. The group's
-	// children draw the text as outlines.
+	// children draw the text as outlines, and colour glyphs (emoji) as
+	// Glyph nodes.
 	Text string
 }
 
@@ -217,6 +220,30 @@ type Image struct {
 
 func (*Image) isNode() {}
 
+// A Glyph is one colour glyph of a text element, such as an emoji: a
+// COLR paint or a bitmap from the font, painted at the resolution it is
+// drawn at.
+//
+// Experimental: new in 0.4.
+type Glyph struct {
+	// Font and ID name the glyph. Font.Draw paints it; Font.Color and
+	// Font.Sfnt give a renderer of its own what it needs.
+	Font *colorglyph.Font
+	ID   sfnt.GlyphID
+	// Size is the em size of the glyph in its own coordinates, where the
+	// pen is at the origin on the baseline and y points down.
+	Size float64
+	// Transform maps the glyph's coordinates to the parent group's.
+	Transform gfx.Affine
+	// Foreground is the text colour, which a font can use in a colour
+	// glyph; most emoji do not.
+	Foreground gfx.Color
+	// Opacity, from 0 to 1, is that of the text's fill or stroke.
+	Opacity float64
+}
+
+func (*Glyph) isNode() {}
+
 // A ClipPath clips a group to the union of its shapes.
 type ClipPath struct {
 	ID string
@@ -224,7 +251,8 @@ type ClipPath struct {
 	Transform gfx.Affine
 	// ClipPath, when set, clips the clip path itself.
 	ClipPath *ClipPath
-	// Root holds paths (filled with their clip-rule) and groups.
+	// Root holds paths (filled with their clip-rule), glyphs (which
+	// clip to their coverage) and groups.
 	Root *Group
 }
 

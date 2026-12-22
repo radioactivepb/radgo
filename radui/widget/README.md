@@ -15399,7 +15399,7 @@ Redo does again what Undo took back.
 func (e *RichEditor) Replace(start, end int, s string)
 ```
 
-Replace replaces bytes \[start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is.
+Replace replaces bytes \[start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is. An offset inside a multi\-byte character moves back to its start.
 
 Experimental: new in 0.4.
 

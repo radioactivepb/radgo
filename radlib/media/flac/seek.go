@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
@@ -32,6 +33,7 @@ func (d *Reader) SeekFrame(frame int64) error {
 	if frame < 0 {
 		return errors.New("flac: negative frame")
 	}
+	frame = min(frame, math.MaxInt64-d.trim) + d.trim
 	if d.track == nil && frame == 0 {
 		return d.land(d.first, 0)
 	}
@@ -133,7 +135,7 @@ func (d *Reader) search(pos int64) (int64, error) {
 			return 0, err
 		}
 		if ok && s.off == first.end {
-			d.settle(&s.h)
+			d.settle(d.number0, d.block, &s.h)
 		}
 		if !ok && d.end-first.end <= seekWindow {
 			d.settleOne()

@@ -274,10 +274,17 @@ func (e *RichEditor) autoInline(c byte, ls, at, pb int) {
 	if other == to-from || c == '`' && other > 0 {
 		return
 	}
-	// Typing goes on in the format from before the marks.
+	// Typing goes on in the format from before the marks: what both have,
+	// as the opening one can be in a format that ended before the closing
+	// one ("**_a**_").
 	typing := richRun{}
 	if r, ok := e.doc.runAt(from - n); ok {
 		typing.f = r.f
+	}
+	if r, ok := e.doc.runAt(to); ok {
+		typing.f &= r.f
+	} else {
+		typing.f = 0
 	}
 	if r, ok := e.doc.runAt(at); ok && r.link != nil {
 		if o, ok := e.doc.runAt(at - 1); ok && linkEq(o.link, r.link) {

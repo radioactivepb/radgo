@@ -32,6 +32,7 @@ Branch `v0.4`.
 ### RadUI
 - widget/terminal (#63, Experimental): box drawing characters, block elements, Braille patterns and the Powerline separators are drawn by the widget to the exact cell, so lines join across cells and rows at every scale. `Options.FontBoxDrawing` uses the font's glyphs as before.
 - widget/terminal (#63): only the rows that changed are painted again, and scrolled rows are copied. In a grid of 200 by 60 cells, a frame after one changed line takes 0.15 ms instead of 9 ms, and after one line of scrolling 1.5 ms instead of 12 ms. The cursor blinks when the program asks for it. A row partly scrolled off no longer draws over what is above or below the terminal, and a glyph taller than its row is cut at the row's edge.
+- widget: scrolling under the image of a drag no longer leaves copies of it behind, and a part of a scrolled view that is scrolled away, changed and scrolled back before the next frame is painted (#63).
 
 ## Unreleased (0.3)
 

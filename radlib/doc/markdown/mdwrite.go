@@ -520,14 +520,33 @@ type inlineWriter struct {
 	reuse, underFirst bool
 }
 
-// lineEnd reports whether the content after inline c ends a line, a
-// heading or a cell, where trailing spaces would be dropped (or read
-// as a hard break).
-func lineEnd(c *Node) bool {
-	if x := nextReal(c); x != nil {
-		return x.Kind == SoftBreak || x.Kind == LineBreak
+// lineEnd reports whether only white space follows inline c on its line
+// (end), and whether a hard break ends that line (hard). Heading and cell
+// ends count as line ends.
+func lineEnd(c *Node) (end, hard bool) {
+	x := nextReal(c)
+	for x != nil && x.Kind == Text && trimEnd(x.Literal) == "" {
+		x = nextReal(x)
 	}
-	return c.Parent != nil && c.Parent.Kind.IsBlock()
+	if x != nil {
+		return x.Kind == SoftBreak || x.Kind == LineBreak, x.Kind == LineBreak
+	}
+	return c.Parent != nil && c.Parent.Kind.IsBlock(), false
+}
+
+// trimEnd returns s without the spaces and tabs at its end.
+func trimEnd(s string) string { return strings.TrimRight(s, " \t") }
+
+// lineText returns the literal of Text c without the white space that
+// RenderMarkdown leaves out at a line's end (see fullText).
+func lineText(c *Node) string {
+	s := trimEnd(c.Literal)
+	if len(s) < len(c.Literal) {
+		if end, hard := lineEnd(c); end && !hard {
+			return s
+		}
+	}
+	return c.Literal
 }
 
 // inlines renders the inline children of n. Lines are separated by
@@ -565,23 +584,34 @@ func (w *mdWriter) inlines(n *Node, table bool) string {
 
 // sameInlines reports whether the inline content of a and b is the
 // same for RenderMarkdown's promise: kinds, text (adjacent Text nodes
-// merged), destinations, titles and labels.
+// merged, without white space at a line's end), destinations, titles and
+// labels.
 func sameInlines(a, b *Node) bool {
+	blank := func(n *Node) bool { return n != nil && n.Kind == Text && lineText(n) == "" }
 	x, y := a.FirstChild, b.FirstChild
-	for x != nil && y != nil {
+	for {
+		for blank(x) {
+			x = x.Next
+		}
+		for blank(y) {
+			y = y.Next
+		}
+		if x == nil || y == nil {
+			return x == nil && y == nil
+		}
 		if x.Kind != y.Kind {
 			return false
 		}
 		if x.Kind == Text {
 			var sx, sy strings.Builder
 			for ; x.Next != nil && x.Next.Kind == Text; x = x.Next {
-				sx.WriteString(x.Literal)
+				sx.WriteString(lineText(x))
 			}
 			for ; y.Next != nil && y.Next.Kind == Text; y = y.Next {
-				sy.WriteString(y.Literal)
+				sy.WriteString(lineText(y))
 			}
-			sx.WriteString(x.Literal)
-			sy.WriteString(y.Literal)
+			sx.WriteString(lineText(x))
+			sy.WriteString(lineText(y))
 			if sx.String() != sy.String() {
 				return false
 			}
@@ -591,7 +621,6 @@ func sameInlines(a, b *Node) bool {
 		}
 		x, y = x.Next, y.Next
 	}
-	return x == nil && y == nil
 }
 
 // Delimiter characters in use by open emphasis, as a bit set.
@@ -707,10 +736,16 @@ func (iw *inlineWriter) softBreak() {
 }
 
 // fullText writes Text c in full mode: a space or tab that would be
-// dropped at a line's start or end is written as a character reference,
-// as are line endings (text() writes them so).
+// dropped at a line's start is written as a character reference, as are
+// line endings (text() writes them so). White space at a line's end shows
+// nowhere and is left out, but for a paragraph's line of nothing else,
+// whose first character is written as a reference. Before a hard break,
+// which is a backslash, it is kept as it is.
 func (iw *inlineWriter) fullText(c *Node) {
 	s := c.Literal
+	if t := lineText(c); t != "" || !iw.wsStart || iw.oneLine {
+		s = t
+	}
 	if s == "" {
 		return
 	}
@@ -725,13 +760,15 @@ func (iw *inlineWriter) fullText(c *Node) {
 		iw.lineStart = false
 	}
 	iw.wsStart = false
+	if s != "" && trimEnd(s) == "" {
+		if end, hard := lineEnd(c); end && !hard {
+			s = "" // the rest of a line of white space
+		}
+	}
 	var tail string
 	if r, size := utf8.DecodeLastRuneInString(s); s != "" && edge&2 != 0 && runeClass(r) == classSpace {
 		tail = "&#" + strconv.Itoa(int(r)) + ";"
 		s = s[:len(s)-size]
-	} else if lineEnd(c) && s != "" && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
-		tail = wsRef(s[len(s)-1])
-		s = s[:len(s)-1]
 	}
 	iw.text(s, tail != "" || c.Next != nil)
 	iw.sb.WriteString(tail)
@@ -1169,7 +1206,9 @@ func (iw *inlineWriter) text(s string, more bool) {
 		esc := false
 		switch c {
 		case '\\':
-			esc = i+1 == len(s) || isASCIIPunct(s[i+1])
+			// A line ending is written as a reference, which starts with
+			// "&".
+			esc = i+1 == len(s) || isASCIIPunct(s[i+1]) || s[i+1] == '\n' || s[i+1] == '\r'
 		case '`', '*', '[', ']':
 			esc = true
 		case '_':

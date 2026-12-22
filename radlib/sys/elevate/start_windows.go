@@ -70,40 +70,18 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	if err != nil {
 		return nil, err
 	}
-	pipe, err := createPipe(name)
+	// Two one-way pipes, so no file is read and written at once (Go's
+	// Windows file offset bookkeeping is not safe for that).
+	pipes, err := listenPipes(name)
 	if err != nil {
 		return nil, err
 	}
-	pipeOwned := true
+	pipesOwned := true
 	defer func() {
-		if pipeOwned {
-			syscall.CloseHandle(pipe)
+		if pipesOwned {
+			pipes.close()
 		}
 	}()
-	evh, err := win32.CreateEvent(true, false)
-	if err != nil {
-		return nil, err
-	}
-	ev := syscall.Handle(evh)
-	defer syscall.CloseHandle(ev)
-	ov := &syscall.Overlapped{HEvent: ev}
-	pending := false
-	switch err := win32.ConnectNamedPipe(win32.Handle(pipe), ov); {
-	case err == nil, err == syscall.Errno(win32.ERROR_PIPE_CONNECTED):
-		win32.SetEvent(evh)
-	case err == syscall.Errno(win32.ERROR_IO_PENDING):
-		pending = true
-	default:
-		return nil, fmt.Errorf("elevate: waiting on the pipe: %w", err)
-	}
-	cancelConnect := func() {
-		if pending {
-			syscall.CancelIoEx(pipe, ov)
-			win32.GetOverlappedResult(win32.Handle(pipe), ov, true)
-			pending = false
-		}
-	}
-	defer cancelConnect()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err // no prompt for a request already given up
@@ -115,17 +93,17 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	case sr = <-res:
 	case <-ctx.Done():
 		// The prompt cannot be taken down. Until it ends, the path stays
-		// held and the pipe stays ours (no longer listening, so the
-		// helper cannot connect, and nobody else can take its name);
-		// then the process, if any, is stopped.
-		heldOwned, pipeOwned = false, false
-		cancelConnect()
+		// held and the pipes stay ours, so nobody else can take their
+		// names (the helper may still connect, but nothing reads or
+		// writes them); then the process, if any, is stopped.
+		heldOwned, pipesOwned = false, false
+		pipes.cancel()
 		go func() {
 			if r := <-res; r.proc != 0 {
 				syscall.TerminateProcess(r.proc, 1)
 				syscall.CloseHandle(r.proc)
 			}
-			syscall.CloseHandle(pipe)
+			pipes.close()
 			held.close()
 		}()
 		return nil, ctx.Err()
@@ -161,32 +139,28 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	// The prompt is over: the helper has helloTimeout to connect and
 	// answer (SR0 I6).
 	deadline := time.Now().Add(helloTimeout)
-	for connected := !pending; !connected; {
-		r, _ := syscall.WaitForSingleObject(ev, 100)
+	for !pipes.connected() {
 		switch {
-		case r == waitObject0:
-			pending = false
-			if _, err := win32.GetOverlappedResult(win32.Handle(pipe), ov, false); err != nil {
-				return nil, fmt.Errorf("elevate: waiting on the pipe: %w", err)
-			}
-			connected = true
+		case pipes.err != nil:
+			return nil, fmt.Errorf("elevate: waiting on the pipe: %w", pipes.err)
 		case ctx.Err() != nil:
 			return nil, ctx.Err()
 		case time.Now().After(deadline):
 			return nil, errors.New("elevate: the helper did not answer in time")
-		default:
-			if code, ok := exited(proc); ok {
-				return nil, fmt.Errorf("elevate: the helper exited with status %d before it answered", code)
-			}
+		}
+		if code, ok := exited(proc); ok {
+			return nil, fmt.Errorf("elevate: the helper exited with status %d before it answered", code)
 		}
 	}
-	client, err := win32.GetNamedPipeClientProcessId(win32.Handle(pipe))
-	if err != nil || client != pid {
-		return nil, fmt.Errorf("%w: pipe client is pid %d, started pid %d", errProtocol, client, pid)
+	for _, l := range pipes.l {
+		client, err := win32.GetNamedPipeClientProcessId(win32.Handle(l.h))
+		if err != nil || client != pid {
+			return nil, fmt.Errorf("%w: pipe client is pid %d, started pid %d", errProtocol, client, pid)
+		}
 	}
 
-	f := os.NewFile(uintptr(pipe), name)
-	pipeOwned = false
+	f := pipes.files(name)
+	pipesOwned = false
 	wait := func(timeout time.Duration) error {
 		defer syscall.CloseHandle(proc)
 		r, _ := syscall.WaitForSingleObject(proc, uint32(timeout/time.Millisecond))
@@ -265,7 +239,7 @@ func newPipeName() (string, error) {
 // mode, local clients only, and open to this user and BUILTIN\
 // Administrators only (an administrator's account may run the helper
 // when the user is a standard user).
-func createPipe(name string) (syscall.Handle, error) {
+func createPipe(name string, mode uint32) (syscall.Handle, error) {
 	sid, err := currentUser()
 	if err != nil {
 		return 0, err
@@ -274,7 +248,7 @@ func createPipe(name string) (syscall.Handle, error) {
 	if err != nil {
 		return 0, fmt.Errorf("elevate: pipe security: %w", err)
 	}
-	h, err := win32.CreateNamedPipe(name, win32.PIPE_ACCESS_DUPLEX|win32.FILE_FLAG_OVERLAPPED|win32.FILE_FLAG_FIRST_PIPE_INSTANCE,
+	h, err := win32.CreateNamedPipe(name, mode|win32.FILE_FLAG_OVERLAPPED|win32.FILE_FLAG_FIRST_PIPE_INSTANCE,
 		win32.PIPE_TYPE_BYTE|win32.PIPE_READMODE_BYTE|win32.PIPE_WAIT|win32.PIPE_REJECT_REMOTE_CLIENTS,
 		1, 64<<10, 64<<10, 0, sd)
 	if err != nil {
@@ -485,3 +459,122 @@ func (r handleReader) ReadAt(b []byte, off int64) (int, error) {
 	}
 	return int(n), err
 }
+
+// pipeListener is one pipe's server end with its pending connect.
+type pipeListener struct {
+	h       syscall.Handle
+	ev      syscall.Handle
+	ov      *syscall.Overlapped
+	pending bool
+}
+
+// pipeSet is the channel's two one-way pipes: name, which the caller
+// writes and the helper reads, and replyName(name), the other way.
+type pipeSet struct {
+	l   [2]*pipeListener
+	err error
+}
+
+// replyName is the pipe the helper writes to. The helper derives it
+// from the checked name itself, never from its arguments.
+func replyName(name string) string { return name + "-r" }
+
+func listenPipes(name string) (*pipeSet, error) {
+	ps := &pipeSet{}
+	for i, n := range []string{name, replyName(name)} {
+		mode := uint32(win32.PIPE_ACCESS_OUTBOUND)
+		if i == 1 {
+			mode = win32.PIPE_ACCESS_INBOUND
+		}
+		h, err := createPipe(n, mode)
+		if err != nil {
+			ps.close()
+			return nil, err
+		}
+		l := &pipeListener{h: h}
+		ps.l[i] = l
+		evh, err := win32.CreateEvent(true, false)
+		if err != nil {
+			ps.close()
+			return nil, err
+		}
+		l.ev = syscall.Handle(evh)
+		l.ov = &syscall.Overlapped{HEvent: l.ev}
+		switch err := win32.ConnectNamedPipe(win32.Handle(h), l.ov); {
+		case err == nil, err == syscall.Errno(win32.ERROR_PIPE_CONNECTED):
+			win32.SetEvent(evh)
+		case err == syscall.Errno(win32.ERROR_IO_PENDING):
+			l.pending = true
+		default:
+			ps.close()
+			return nil, fmt.Errorf("elevate: waiting on the pipe: %w", err)
+		}
+	}
+	return ps, nil
+}
+
+// connected waits up to 100 ms and reports whether both pipes have
+// their client. A failed connect is left in ps.err.
+func (ps *pipeSet) connected() bool {
+	all := true
+	for _, l := range ps.l {
+		if !l.pending {
+			continue
+		}
+		if r, _ := syscall.WaitForSingleObject(l.ev, 50); r != waitObject0 {
+			all = false
+			continue
+		}
+		l.pending = false
+		if _, err := win32.GetOverlappedResult(win32.Handle(l.h), l.ov, false); err != nil && ps.err == nil {
+			ps.err = err
+		}
+	}
+	return all && ps.err == nil
+}
+
+// cancel stops the pending connects; the pipes stay ours (and their
+// names taken) until close.
+func (ps *pipeSet) cancel() {
+	for _, l := range ps.l {
+		if l != nil && l.pending {
+			syscall.CancelIoEx(l.h, l.ov)
+			win32.GetOverlappedResult(win32.Handle(l.h), l.ov, true)
+			l.pending = false
+		}
+	}
+}
+
+func (ps *pipeSet) close() {
+	ps.cancel()
+	for _, l := range ps.l {
+		if l == nil {
+			continue
+		}
+		if l.ev != 0 {
+			syscall.CloseHandle(l.ev)
+		}
+		if l.h != 0 {
+			syscall.CloseHandle(l.h)
+		}
+	}
+}
+
+// files hands both pipes to the Go runtime as one channel; the events
+// are no longer needed.
+func (ps *pipeSet) files(name string) *duplex {
+	for _, l := range ps.l {
+		syscall.CloseHandle(l.ev)
+	}
+	return &duplex{w: os.NewFile(uintptr(ps.l[0].h), name), r: os.NewFile(uintptr(ps.l[1].h), replyName(name))}
+}
+
+// duplex is a channel over two one-way pipe files.
+type duplex struct{ r, w *os.File }
+
+func (d *duplex) Read(b []byte) (int, error)         { return d.r.Read(b) }
+func (d *duplex) Write(b []byte) (int, error)        { return d.w.Write(b) }
+func (d *duplex) SetWriteDeadline(t time.Time) error { return d.w.SetWriteDeadline(t) }
+
+// Close closes both pipes; the other side sees the channel end.
+func (d *duplex) Close() error { return errors.Join(d.w.Close(), d.r.Close()) }

@@ -112,7 +112,7 @@ func (h *Helper) Call(ctx context.Context, cmd string, args, reply any, progress
 	if err := ctx.Err(); err != nil {
 		return err // never start a command for a call already given up
 	}
-	f := &frame{Kind: kindCall, Cmd: cmd}
+	f := &frame{Kind: kindCall, Cmd: cmd, Max: h.max}
 	if args != nil {
 		b, err := json.Marshal(args)
 		if err != nil {

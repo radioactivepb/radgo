@@ -203,7 +203,7 @@ func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
 		}
 	case "float", "percentage", "currency":
 		f, err := strconv.ParseFloat(c.Value, 64)
-		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || !xsdDouble(c.Value) {
 			return fmt.Errorf("%s value %q is not a number", c.Type, c.Value)
 		}
 		fmt.Fprintf(b, ` office:value-type="%s" office:value="%s"`, c.Type, esc(c.Value))
@@ -296,6 +296,7 @@ func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
 		return nil
 	}
 	b.WriteString(">")
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	for _, line := range strings.Split(text, "\n") {
 		b.WriteString("<text:p>")
 		tw := textWriter{b: b, space: true}
@@ -304,6 +305,26 @@ func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
 	}
 	b.WriteString("</" + tag + ">")
 	return nil
+}
+
+// xsdDouble reports a number in the decimal form ODF values take (no
+// hex, underscores, infinities or NaN).
+func xsdDouble(s string) bool {
+	sign := func(s string) string {
+		if s != "" && (s[0] == '+' || s[0] == '-') {
+			return s[1:]
+		}
+		return s
+	}
+	mant, exp, hasExp := strings.Cut(strings.ToLower(sign(s)), "e")
+	if hasExp {
+		exp = sign(exp)
+		if exp == "" || strings.Trim(exp, "0123456789") != "" {
+			return false
+		}
+	}
+	whole, frac, _ := strings.Cut(mant, ".")
+	return whole+frac != "" && strings.Trim(whole+frac, "0123456789") == ""
 }
 
 func validCurrency(c string) bool {

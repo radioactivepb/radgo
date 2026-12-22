@@ -94,6 +94,10 @@ type textWriter struct {
 }
 
 func (t *textWriter) text(s string) {
+	// A CR LF pair, or a lone CR, is one line break.
+	if strings.Contains(s, "\r") {
+		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	}
 	spaces := 0
 	flush := func() {
 		if spaces == 0 {
@@ -126,7 +130,7 @@ func (t *textWriter) text(s string) {
 			spaces++
 			start = i + 1
 			continue
-		case '\t', '\n', '\r':
+		case '\t', '\n':
 			plain(i)
 			flush()
 			if r == '\t' {

@@ -476,6 +476,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
+  - [func (c \*CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)](<#CodeEditor.SetTokens>)
   - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
   - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
   - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, above, hover bool)](<#CodeEditor.ShowInfo>)
@@ -484,8 +485,10 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
   - [func (c \*CodeEditor) ThemeChanged()](<#CodeEditor.ThemeChanged>)
   - [func (c \*CodeEditor) ToggleLinePrefix(prefix string)](<#CodeEditor.ToggleLinePrefix>)
+  - [func (c \*CodeEditor) Tokens() []CodeToken](<#CodeEditor.Tokens>)
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
+- [type CodeToken](<#CodeToken>)
 - [type ColorButton](<#ColorButton>)
   - [func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) \*ColorButton](<#NewColorButton>)
   - [func (b \*ColorButton) Access(c \*AccessContext)](<#ColorButton.Access>)
@@ -6060,7 +6063,7 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
 Not supported: code folding, a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
@@ -6832,6 +6835,23 @@ func (c *CodeEditor) SetText(s string)
 
 SetText replaces the text, puts the caret at the start, scrolls to the top and clears the undo history. OnChange is called.
 
+<a name="CodeEditor.SetTokens"></a>
+### func (\*CodeEditor) SetTokens
+
+```go
+func (c *CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)
+```
+
+SetTokens colours tokens, over the styler's colours and under every decoration (SetDecorations) and a FindBar's matches; none removes them. It is for semantic highlighting: a language server's knowledge of what each name is, which comes later than the styler's colours and for the whole text at once.
+
+style gives a kind's look; a zero field keeps what the styler gave. It is called when a line is laid out, so it should be quick and always give the same look for a kind until Restyle, which a program calls when its colours change. Start and End of the style are ignored, and Bold and Italic do nothing in the monospace text.
+
+tokens must be in order of their Start and not overlap: what overlaps the token before is left out. Tokens past the 100 000th are dropped, and none show in a line of more than 20 000 bytes. The slice is not kept. Only the lines that look different are laid out again, so tokens can be replaced often.
+
+Until the next SetTokens the tokens follow edits, so that colours do not flicker while the user types: a word typed on at either end stays one token, and other text inserted next to a token stays out of it. A line break ends a token it is inserted into. SetText removes the tokens.
+
+Experimental: new in 0.4.
+
 <a name="CodeEditor.ShowCompletions"></a>
 ### func (\*CodeEditor) ShowCompletions
 
@@ -6954,6 +6974,17 @@ func (c *CodeEditor) ToggleLinePrefix(prefix string)
 
 ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor.
 
+<a name="CodeEditor.Tokens"></a>
+### func (\*CodeEditor) Tokens
+
+```go
+func (c *CodeEditor) Tokens() []CodeToken
+```
+
+Tokens returns the tokens of SetTokens where they are now, moved by the edits since, in order. Tokens whose text was deleted are left out.
+
+Experimental: new in 0.4.
+
 <a name="CodeEditor.Undo"></a>
 ### func (\*CodeEditor) Undo
 
@@ -6971,6 +7002,23 @@ func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 ```
 
 WrapSelection is TextArea.WrapSelection for a code editor.
+
+<a name="CodeToken"></a>
+## type CodeToken
+
+CodeToken is a piece of a CodeEditor's text that another program, such as a language server, knows the meaning of (SetTokens).
+
+Experimental: new in 0.4.
+
+```go
+type CodeToken struct {
+    // Start and End are byte offsets: the range [Start, End).
+    Start, End int
+    // Kind is any number; SetTokens' style function turns it into a
+    // look.
+    Kind int
+}
+```
 
 <a name="ColorButton"></a>
 ## type ColorButton

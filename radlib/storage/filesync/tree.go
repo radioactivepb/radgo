@@ -3,6 +3,7 @@ package filesync
 import (
 	"io"
 	"io/fs"
+	"math"
 	"path"
 	"strings"
 	"time"
@@ -151,6 +152,14 @@ func newStamp(n node, seen time.Time) stamp {
 }
 
 // looksLike reports whether a file still has the stamp's size and times.
+// noTime is a time that no file has.
+const noTime = math.MinInt64
+
+// doubt makes s look like no file, so that the next run reads the file. It
+// is for when another file may have come to the place of the one that s is
+// about, because times and size alone need not tell the two apart.
+func (s *stamp) doubt() { s.mtime = noTime }
+
 func (s stamp) looksLike(n node) bool {
 	return s.size == n.size && s.mtime == n.mtime && s.ctime == n.ctime && s.id == n.id
 }

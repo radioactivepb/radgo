@@ -256,6 +256,24 @@ func (x *executor) finished(st *step) {
 	}
 }
 
+// recorded returns the record of p as it is by now, or nil.
+func (x *executor) recorded(p string) (*record, error) {
+	if r, ok := x.batch.files[p]; ok {
+		return r, nil
+	}
+	return x.s.st.get(p)
+}
+
+// doubt makes the next run read the file p on side. If that fails, the
+// next run may find the file to be as it was, and Apply then refuses again.
+func (x *executor) doubt(side Side, p string) {
+	if r, err := x.recorded(p); err == nil && r != nil && r.kind == kindFile {
+		n := *r
+		n.side[side].doubt()
+		x.remember(p, &n)
+	}
+}
+
 func (x *executor) remember(p string, r *record) {
 	if r != nil && r.kind == kindFile {
 		x.settle(A, &r.side[A])
@@ -273,7 +291,7 @@ func (x *executor) remember(p string, r *record) {
 // the clock of the file's own file system: the one of a file server may be
 // off by any amount.
 func (x *executor) settle(side Side, st *stamp) {
-	if st.seen == 0 {
+	if st.seen == 0 || st.mtime == noTime {
 		return
 	}
 	c := &x.clocks[side]
@@ -649,6 +667,7 @@ func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, pe
 		return nil, err
 	}
 	if src.hash != nil && *src.hash != out.hash {
+		x.doubt(from, p)
 		return nil, ErrChanged
 	}
 	out.src = newStamp(src.node, seen)
@@ -782,6 +801,7 @@ func (x *executor) delete(st *step) error {
 	}
 	n, err := x.verify(st.Side, held, st.base)
 	if err != nil {
+		x.doubt(st.Side, p)
 		if berr := x.putBack(st.Side, held, p); berr != nil {
 			return fmt.Errorf("%w (and %w)", err, berr)
 		}

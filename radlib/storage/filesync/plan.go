@@ -477,9 +477,7 @@ func (pl *planner) pair(p string, x [2]*item, base *baseNode, dep *step) ([]chil
 						// must not count without a look at the content.
 						n := *r
 						for i := range n.side {
-							if n.side[i].seen == 0 {
-								n.side[i].seen = 1
-							}
+							n.side[i].doubt()
 						}
 						r = &n
 					}

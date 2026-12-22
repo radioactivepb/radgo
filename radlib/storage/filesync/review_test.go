@@ -595,6 +595,59 @@ func TestStuckRename(t *testing.T) {
 	}
 }
 
+// The new version is in place, but the old one is stuck beside it. Then the
+// user deletes the file. The old version does not come back for it.
+func TestStuckOldVersion(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "other", "o")
+	p.save(p.a, "x", "one")
+	p.later()
+	p.save(p.a, "x", "the second")
+	p.failHeld("move")
+	if _, err := p.later(); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("Sync: %v", err)
+	}
+	p.b.removeAll("x")
+	p.hook = nil
+	for range 2 {
+		if _, err := p.later(); err != nil {
+			t.Errorf("Sync: %v", err)
+		}
+	}
+	for i, d := range []*memDisk{p.a, p.b} {
+		if got := d.files(false); len(got) != 1 {
+			t.Errorf("%v:\n%s", Side(i), show(got))
+		}
+	}
+}
+
+// On a file system without change times, a file is saved with the size and
+// the time it had. When it is to be deleted, that comes out, and it is taken
+// for the edit that it is.
+func TestSameTimeOtherContent(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.b.plain = true
+	p.save(p.a, "other", "o")
+	p.save(p.a, "x", "one")
+	p.later()
+	p.later()
+	_, _, n, err := p.b.at("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := n.mtime
+	p.save(p.b, "x", "two")
+	n.mtime = when
+	p.a.removeAll("x")
+	if _, err := p.later(); !errors.Is(err, ErrIncomplete) {
+		t.Errorf("Sync: %v", err)
+	}
+	if _, err := p.later(); err != nil {
+		t.Errorf("Sync: %v", err)
+	}
+	p.want("x", "two")
+}
+
 // The name of a new folder is made durable on the side it came from.
 func TestSourceFolderDurable(t *testing.T) {
 	for _, on := range []string{"A", "both"} {

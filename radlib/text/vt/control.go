@@ -26,7 +26,9 @@ func (s *Screen) execute(b byte) {
 	case 0x09: // HT
 		s.tabForward(1)
 	case 0x0a, 0x0b, 0x0c: // LF, VT, FF
-		s.prompt.moved = s.prompt.set // see promptDraw.moved
+		if d := &s.prompt; d.set && d.write != s.writes && !d.moved {
+			d.moved = true // see promptDraw.moved
+		}
 		s.index()
 		s.cur.wrapNext = false
 		if s.modes.Newline {
@@ -717,6 +719,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.switchScreen(on, true)
 		case 2004:
 			s.modes.BracketedPaste = on
+			s.pasteSeen = s.pasteSeen || on && s.buf == s.primary
 			if on && s.cur.x == 0 && s.buf == s.primary && !s.prompt.set {
 				// bash turns it on just before it prints its prompt.
 				s.promptStarts(false)

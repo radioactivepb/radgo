@@ -145,7 +145,9 @@ func (r *shellRig) waitFor(s string) {
 // settle runs frames until the screen has not changed for a while.
 func (r *shellRig) settle() {
 	last, since := r.text(), time.Now()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && time.Since(since) < 200*time.Millisecond; {
+	// Still for longer than the View waits before it has the screen
+	// decide about rows it holds back.
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && time.Since(since) < drawWait+100*time.Millisecond; {
 		r.frames(10 * time.Millisecond)
 		if now := r.text(); now != last {
 			last, since = now, time.Now()
@@ -444,9 +446,112 @@ func TestInteractiveShellArgs(t *testing.T) {
 		{"bash --rcfile /tmp/rc -i", true}, {"bash -o vi", true}, {"zsh -f", true},
 		{"bash script.sh", false}, {"bash -c true", false}, {"zsh -lc ls", false}, {"bash -- script", false},
 		{"bash --norc menu.sh arg", false},
+		{"bash -eo pipefail", true}, {"bash -io vi", true}, {"bash -onoclobber", true}, {"bash -s a b", true},
+		{"zsh --emulate sh", true}, {"bash -O extglob", true}, {"bash -ec true", false},
 	} {
 		if got := interactive(strings.Fields(c.args)); got != c.want {
 			t.Errorf("%q: %v, want %v", c.args, got, c.want)
 		}
+	}
+}
+
+// Output of a job that comes while a typed line is taller than the
+// window stands among the shell's rows in the history. None of it goes
+// when the shell draws its line again for another size: what was there
+// before the sizes is there after them.
+func TestViewResizeKeepsJobOutputByTallLine(t *testing.T) {
+	for _, kind := range []string{"bash", "bash3", "zsh", "zsh2"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			size := func(cols, rows int) {
+				r.h.Resize(int(float64(cols)*r.v.c.cw+2*pad+1), int(float64(rows)*r.v.c.ch+2*pad+1))
+				r.h.Frame()
+			}
+			r.v.Send([]byte("(sleep 2; echo; seq -s, 1000 1300; echo; seq -f 'bg%g' 100 160; sleep 4) &\r"))
+			r.frames(200 * time.Millisecond)
+			size(24, 3)
+			r.settle()
+			r.v.Send([]byte(longLine(12)))
+			r.waitFor("bg160")
+			r.settle()
+			before := strings.ReplaceAll(r.text(), "\n", "")
+			for _, to := range [][2]int{{21, 3}, {24, 2}, {30, 1}, {60, 20}, {24, 3}, {100, 30}} {
+				size(to[0], to[1])
+				r.frames(150 * time.Millisecond)
+			}
+			r.settle()
+			after := strings.ReplaceAll(r.text(), "\n", "")
+			var gone []string
+			for i := 1000; i <= 1300; i++ {
+				if w := fmt.Sprintf(",%d,", i); strings.Contains(before, w) && !strings.Contains(after, w) {
+					gone = append(gone, w)
+				}
+			}
+			// The job's last lines are on the screen under the cursor's
+			// own rows as the shell counts them, and the shell erases
+			// those itself when it draws again, in any terminal.
+			for i := 100; i <= 154; i++ {
+				if w := fmt.Sprintf("bg%d", i); strings.Contains(before, w) && !strings.Contains(after, w) {
+					gone = append(gone, w)
+				}
+			}
+			if len(gone) > 0 {
+				t.Errorf("%d pieces of the job's output are gone: %v\n%s", len(gone), gone, tail(r.text(), 14))
+			}
+		})
+	}
+}
+
+// A job that prints the same line over and over: the rows held back
+// are not taken for copies of the prompt because a later line reads
+// the same.
+func TestViewResizeKeepsRepeatedOutput(t *testing.T) {
+	for _, kind := range []string{"bash", "zsh"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte("(sleep 1; for i in $(seq 60); do echo tick; sleep 0.02; done; echo tock; sleep 3) &\r"))
+			r.frames(200 * time.Millisecond)
+			r.drag(rigW, 24, 4, 4*time.Millisecond) // one row
+			r.frames(1500 * time.Millisecond)
+			r.drag(rigW, rigH, 4, 4*time.Millisecond)
+			r.waitFor("tock")
+			r.settle()
+			if n := strings.Count(r.text(), "tick\n"); n < 58 {
+				t.Errorf("%d of 60 lines are left:\n%s", n, tail(r.text(), 8))
+			}
+		})
+	}
+}
+
+// The same menu as a function of the shell itself: the shell is the
+// program in the foreground and reads keys, but it is not at its
+// prompt, which a shell that uses bracketed paste says by turning it
+// off. Nothing above the menu is dropped.
+func TestViewResizeKeyReadingFunction(t *testing.T) {
+	for kind, read := range map[string]string{"bash": "read -rsn1 k", "zsh": "read -rsk1 k"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := newShellRig(t, kind, "")
+			r.v.Send([]byte(`m() { seq -f "out%g" 100 160; while ` + read + `; do printf "\033[999A\r\033[Kmenu %s\033[999B\r" "$k"; done; }; m` + "\r"))
+			r.waitFor("out160")
+			r.settle()
+			for _, k := range "abc" {
+				r.drag(rigMinW, rigMinH, 6, 4*time.Millisecond)
+				r.v.Send([]byte(string(k)))
+				r.frames(100 * time.Millisecond)
+				r.drag(rigW, rigH, 6, 4*time.Millisecond)
+				r.v.Send([]byte(string(k)))
+				r.frames(100 * time.Millisecond)
+			}
+			r.settle()
+			all := r.text()
+			for i := 100; i < 125; i++ {
+				if w := fmt.Sprintf("out%d\n", i); !strings.Contains(all, w) {
+					t.Fatalf("%q is gone:\n%s", w, tail(all, 12))
+				}
+			}
+		})
 	}
 }

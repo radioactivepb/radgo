@@ -1,6 +1,9 @@
 package vt
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Resizing in step with a shell's redraw.
 //
@@ -102,10 +105,12 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 	if !p.set || p.armed || s.repaints || s.buf != s.primary {
 		return
 	}
-	s.settleHeld(true) // before the shell erases what it drew
 	p.armed = true
 	p.bound, p.moved = -1, true
-	if d := &s.prompt; d.set && !d.partial {
+	// A shell that uses bracketed paste has it on at its prompt. With it
+	// off, what draws is a command of the shell's own that reads keys,
+	// and nothing above it is the prompt's.
+	if d := &s.prompt; d.set && !d.partial && (s.modes.BracketedPaste || !s.pasteSeen) {
 		p.moved = d.moved
 		p.bound = d.at.Line
 		if d.at.Col > 0 {
@@ -119,7 +124,11 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 func (s *Screen) redrawResize() {
 	p := s.pend
 	s.pend = pendingSize{}
-	var held [][]Cell
+	// Rows still held from the last drawing stay held for this one: a
+	// shell shows less of a prompt in a window it has no room in, and
+	// all of it again in the next that has.
+	held := s.prompt.held
+	s.prompt.held = nil
 	// Rows of the shell's last drawing that are in the history are out
 	// of its reach: it went up as far as the top of the screen and
 	// draws all of it again from there. They are dropped, or a prompt
@@ -131,24 +140,22 @@ func (s *Screen) redrawResize() {
 	//
 	//   - It is not above where the screen last saw the shell start to
 	//     draw (see promptStarts). When it saw no start, nothing goes.
-	//   - The shell counts it: it went up by the rows it drew, and the
-	//     moves the top of the screen stopped are rows it could not
-	//     reach (see countUp). Or it is wrapped into the top row of the
-	//     screen, one logical line with what the shell stands on: a
-	//     shell draws more rows than it counts in a window too narrow
-	//     for its prompt. When the shell did not count at all, that
-	//     alone is taken only while no line break has come since the
-	//     start, which output of another program would have brought.
+	//   - Nothing but the shell's own drawing has come since that
+	//     start (see promptDraw.moved), and the shell counts the row:
+	//     it went up by the rows it drew, and the moves the top of the
+	//     screen stopped are rows it could not reach (see countUp). Or
+	//     the row is wrapped into the top row of the screen, one
+	//     logical line with what the shell stands on.
 	if total := s.hist.total; !s.repaints && s.buf == s.primary && s.cur.y == 0 && p.bound >= 0 && p.bound < total {
 		over := int64(s.upOver)
 		from := total
-		if over > 0 || !p.moved {
-			for from > p.bound && from > s.FirstLine() && s.lineWrapped(from-1) {
+		lo := max(p.bound, s.FirstLine())
+		if !p.moved {
+			for from > lo && s.lineWrapped(from-1) {
 				from--
 			}
+			from = max(min(from, total-over), lo)
 		}
-		lo := max(p.bound, s.FirstLine())
-		from = max(min(from, total-over), lo)
 		if from < total {
 			s.dropHistoryFrom(from, p.track)
 			// The drawing filled the screen and more. In a taller
@@ -156,9 +163,10 @@ func (s *Screen) redrawResize() {
 			// the history.
 			s.pull = true
 		}
-		// The rows between, from the start the screen saw: most likely
-		// the shell's too, which draws more rows than it counts in a
-		// window shorter than its prompt. They are taken out and held
+		// The other rows from the start the screen saw are most likely
+		// the shell's too: it draws more rows than it counts in a
+		// window shorter than its prompt, and after other output its
+		// own rows are still among them. They are taken out and held
 		// until the new drawing shows their text again, and put back
 		// if it does not: see settleHeld.
 		for n := lo; n < from; n++ {
@@ -224,8 +232,17 @@ func (s *Screen) heldDrawn() bool {
 	for n := max(d.at.Line, s.FirstLine()); n <= s.hist.total+int64(s.cur.y); n++ {
 		got = squeezed(got, s.AbsLine(n))
 	}
-	return strings.Contains(string(got), string(want))
+	// The copies are of the top of the drawing, so that is where their
+	// text is, but for a few characters the shell left out of a prompt
+	// it had no room for. Text found further down is something printed
+	// later that happens to read the same.
+	i := strings.Index(string(got), string(want))
+	return i >= 0 && utf8.RuneCountInString(string(got)[:i]) <= heldSlack
 }
+
+// heldSlack is how many characters of the new drawing may come before
+// the text of the rows held back.
+const heldSlack = 8
 
 // settleHeld decides about the rows redrawResize took out of the
 // history as most likely copies of the prompt. When the drawing shows
@@ -262,25 +279,34 @@ func (s *Screen) SettleRedraw() { s.settleHeld(true) }
 func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
 	h := &s.hist
 	at = min(max(at, s.FirstLine()), h.total+int64(s.cur.y))
+	// Rows that were wrapped into the next are one line again, cut
+	// to the width the screen has now.
 	var lines [][]Cell
-	for _, l := range rows {
+	var line []Cell
+	for i, l := range rows {
 		n := len(l)
-		for n > 0 && l[n-1].Rune == 0 || n > 0 && l[n-1].Rune == ' ' && !l[n-1].Wrapped {
-			n--
+		wrapped := n > 0 && l[n-1].Wrapped && i < len(rows)-1
+		if !wrapped {
+			for n > 0 && (l[n-1].Rune == 0 || l[n-1].Rune == ' ') {
+				n--
+			}
 		}
-		wrapped := n == len(l) && n > 0 && l[n-1].Wrapped
-		l = l[:n]
-		for first := true; first || len(l) > 0; first = false {
-			k := min(len(l), s.cols)
+		line = append(line, l[:n]...)
+		if wrapped {
+			continue
+		}
+		for first := true; first || len(line) > 0; first = false {
+			k := min(len(line), s.cols)
 			row := blankLine(s.cols, Style{})
-			copy(row, l[:k])
-			l = l[k:]
+			copy(row, line[:k])
+			line = line[k:]
 			for i := range row {
 				row[i].Wrapped = false
 			}
-			row[s.cols-1].Wrapped = len(l) > 0 || wrapped && k == s.cols
+			row[s.cols-1].Wrapped = len(line) > 0
 			lines = append(lines, row)
 		}
+		line = line[:0]
 	}
 	k := int64(len(lines))
 	if at >= h.total {
@@ -299,6 +325,9 @@ func (s *Screen) putBack(at int64, rows [][]Cell, track []*Pos) {
 		}
 		if c := s.cursorOf(b); c != nil {
 			c.y = max(c.y-r, 0)
+			if c == &s.cur {
+				b.saved.y = max(b.saved.y-r, 0)
+			}
 		}
 		s.scrolled += r
 	} else {

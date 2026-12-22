@@ -137,16 +137,28 @@ func interactive(args []string) bool {
 	for i := 1; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--rcfile" || a == "--init-file" || a == "-O" || a == "+O" || a == "-o" || a == "+o":
+		case a == "--rcfile" || a == "--init-file" || a == "--emulate":
 			i++ // its value follows
 		case a == "--" || a == "-":
 			return i+1 >= len(args)
 		case strings.HasPrefix(a, "--"):
-		case strings.HasPrefix(a, "-"):
-			if strings.Contains(a, "c") {
-				return false
+		case strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+"):
+			// Letters, of which o and O take a value: the rest of
+			// the word, or the next one.
+		letters:
+			for j := 1; j < len(a); j++ {
+				switch a[j] {
+				case 'c':
+					return false
+				case 's':
+					return true // commands from the terminal; the rest are its arguments
+				case 'o', 'O':
+					if j == len(a)-1 {
+						i++
+					}
+					break letters
+				}
 			}
-		case strings.HasPrefix(a, "+"):
 		default:
 			return false // a script
 		}
@@ -382,6 +394,9 @@ func (v *View) sizeDrawnEmpty() bool {
 	z.awaiting = false
 	if v.c.scr.TakeResized() {
 		v.c.sized()
+		if !conPTY {
+			v.settleTimer()
+		}
 	}
 	return true
 }
@@ -392,6 +407,9 @@ func (v *View) sizeDrawnEmpty() bool {
 // was posted to it.
 func (v *View) sizeAttached() {
 	v.c.scr.RepaintDone() // its timer may have been lost too
+	if !conPTY {
+		v.settleTimer() // and this one
+	}
 	if v.sz.settling {
 		v.sizeSettles()
 	}

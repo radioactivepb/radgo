@@ -14,8 +14,11 @@ const (
 type Options struct {
 	// Annotations give names, keywords and search for one locale; nil
 	// means emoji.English(). Load others with the annotations package.
+	// Their locale also gives the group labels (see Strings).
 	Annotations *emoji.Annotations
-	// Strings replaces the English texts; an empty field keeps English.
+	// Strings replaces the picker's texts. An empty group label takes
+	// CLDR's name in the locale of Annotations, and any other empty
+	// field keeps English.
 	Strings Strings
 	// Tone is the starting skin tone for emoji that have skin tone
 	// variants; zero means none (the yellow default).

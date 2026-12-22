@@ -40,6 +40,14 @@ for loc in $locales; do
   echo "$base/cldr-annotations-full/annotations/$loc/annotations.json $dir/annotations/$loc.json"
   echo "$base/cldr-annotations-derived-full/annotationsDerived/$loc/annotations.json $dir/annotationsDerived/$loc.json"
 done | xargs -P 16 -n 2 sh -c 'curl -fsSL --retry 3 -o "$1" "$0" 2>/dev/null || rm -f "$1"'
+# Not in cldr-json: the character labels (<characterLabels>), which
+# unicode/emoji uses as emoji group names. CLDR's XML, one file per locale.
+mkdir -p "$dir/mainxml"
+for loc in $locales; do
+  f=$(echo "$loc" | tr - _)
+  [ "$loc" = und ] && f=root
+  echo "https://raw.githubusercontent.com/unicode-org/cldr/release-48-2/common/main/$f.xml $dir/mainxml/$loc.xml"
+done | xargs -P 16 -n 2 sh -c 'curl -fsSL --retry 3 -o "$1" "$0" 2>/dev/null || rm -f "$1"'
 mkdir -p "$dir/bcp47"
 for f in calendar collation currency measure number timezone transform transform-destination transform_hybrid transform_ime transform_keyboard transform_mt transform_private_use variant; do
   curl -fsSL -o "$dir/bcp47/$f.json" "$base/cldr-bcp47/bcp47/$f.json" || echo "missing bcp47/$f" >&2

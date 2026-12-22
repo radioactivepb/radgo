@@ -43,7 +43,7 @@ picker.OnToneChange = func(t emoji.Tone) { st.Update(func(p *Prefs) { p.EmojiTon
 picker.OnRecentChange = func(r []string) { st.Update(func(p *Prefs) { p.EmojiRecent = r }) }
 ```
 
-The recent list read back is checked: entries that are not an emoji are dropped. Other locales come from the unicode/emoji/annotations package: pass annotations.Load's result as Options.Annotations, and translate the labels with Options.Strings.
+The recent list read back is checked: entries that are not an emoji are dropped. Other locales come from the unicode/emoji/annotations package: pass annotations.Load's result as Options.Annotations. The group names on the category bar then come from CLDR in the same language. Translate the other texts with Options.Strings, where the app can also give its own group names.
 
 The picker has no shortcut of its own, as it cannot know the app's keys. Ctrl\+. is a common choice on Linux and Windows. On macOS Ctrl\+Cmd\+Space belongs to the system's own picker; leave it alone.
 
@@ -163,8 +163,11 @@ Options configure a Picker. A nil \*Options means all defaults.
 type Options struct {
     // Annotations give names, keywords and search for one locale; nil
     // means emoji.English(). Load others with the annotations package.
+    // Their locale also gives the group labels (see Strings).
     Annotations *emoji.Annotations
-    // Strings replaces the English texts; an empty field keeps English.
+    // Strings replaces the picker's texts. An empty group label takes
+    // CLDR's name in the locale of Annotations, and any other empty
+    // field keeps English.
     Strings Strings
     // Tone is the starting skin tone for emoji that have skin tone
     // variants; zero means none (the yellow default).
@@ -305,7 +308,7 @@ Recent returns the recent list, most recent first, as emoji strings: a copy.
 func (p *Picker) SetAnnotations(a *emoji.Annotations)
 ```
 
-SetAnnotations sets the locale of names, keywords and search; nil means English.
+SetAnnotations sets the locale of names, keywords and search, and of the group labels that Options.Strings leaves empty; nil means English.
 
 <a name="Picker.SetQuery"></a>
 ### func \(\*Picker\) SetQuery
@@ -406,7 +409,7 @@ Tone returns the default skin tone; zero means none.
 <a name="Strings"></a>
 ## type Strings
 
-Strings holds the picker's texts. An empty field means its English text.
+Strings holds the picker's texts. An empty field means its English text; an empty group label means CLDR's name for the group in the locale of the picker's annotations, or the English text if CLDR has none.
 
 ```go
 type Strings struct {
@@ -421,7 +424,7 @@ type Strings struct {
     // for the number of emoji found: "%d emoji".
     Results string
 
-    // Group labels, by emoji-test.txt group.
+    // Group labels, by emoji-test.txt group, with their English texts.
     Smileys    string // Smileys & Emotion: "Smileys & emotion"
     People     string // People & Body: "People & body"
     Animals    string // Animals & Nature: "Animals & nature"

@@ -1,7 +1,8 @@
 package emojipicker
 
 // Strings holds the picker's texts. An empty field means its English
-// text.
+// text; an empty group label means CLDR's name for the group in the locale
+// of the picker's annotations, or the English text if CLDR has none.
 type Strings struct {
 	Search      string // the search field's placeholder: "Search emoji"
 	Recent      string // the recent section: "Recently used"
@@ -14,7 +15,7 @@ type Strings struct {
 	// for the number of emoji found: "%d emoji".
 	Results string
 
-	// Group labels, by emoji-test.txt group.
+	// Group labels, by emoji-test.txt group, with their English texts.
 	Smileys    string // Smileys & Emotion: "Smileys & emotion"
 	People     string // People & Body: "People & body"
 	Animals    string // Animals & Nature: "Animals & nature"
@@ -46,8 +47,19 @@ var english = Strings{
 	Flags:       "Flags",
 }
 
-// filled returns s with each empty field set to its English text.
-func (s Strings) filled() Strings {
+// filled returns s with each empty group label set to the group's name in
+// locale, where there is one, and each other empty field to its English
+// text.
+func (s Strings) filled(locale string) Strings {
+	for _, g := range pickGroups() {
+		// NameIn gives an English locale "Smileys & Emotion"; the
+		// picker's own text is "Smileys & emotion".
+		if p := s.groupLabel(g.Name()); p != nil && *p == "" {
+			if n, ok := g.NameIn(locale); ok && n != g.Name() {
+				*p = n
+			}
+		}
+	}
 	for _, f := range [...]struct {
 		p  *string
 		en string
@@ -69,28 +81,37 @@ func (s Strings) filled() Strings {
 	return s
 }
 
+// groupLabel returns the field for the emoji-test.txt group called name,
+// or nil for a group this version does not know.
+func (s *Strings) groupLabel(name string) *string {
+	switch name {
+	case "Smileys & Emotion":
+		return &s.Smileys
+	case "People & Body":
+		return &s.People
+	case "Animals & Nature":
+		return &s.Animals
+	case "Food & Drink":
+		return &s.Food
+	case "Travel & Places":
+		return &s.Travel
+	case "Activities":
+		return &s.Activities
+	case "Objects":
+		return &s.Objects
+	case "Symbols":
+		return &s.Symbols
+	case "Flags":
+		return &s.Flags
+	}
+	return nil
+}
+
 // group returns the label for the emoji-test.txt group called name, or
 // name itself for a group this version does not know.
 func (s *Strings) group(name string) string {
-	switch name {
-	case "Smileys & Emotion":
-		return s.Smileys
-	case "People & Body":
-		return s.People
-	case "Animals & Nature":
-		return s.Animals
-	case "Food & Drink":
-		return s.Food
-	case "Travel & Places":
-		return s.Travel
-	case "Activities":
-		return s.Activities
-	case "Objects":
-		return s.Objects
-	case "Symbols":
-		return s.Symbols
-	case "Flags":
-		return s.Flags
+	if p := s.groupLabel(name); p != nil {
+		return *p
 	}
 	return name
 }

@@ -14,7 +14,7 @@ import (
 // (not counting one at its end).
 func breakable(s string) bool {
 	n := 0
-	for range linebreak.Segments(s) {
+	for range linebreak.SegmentsOptions(s, &lbOptions) {
 		n++
 	}
 	return n > 1
@@ -64,7 +64,7 @@ func checkTight(t *testing.T, name, s string, faces []*Face, spanStart []int, w 
 	t.Helper()
 	segEnd := map[int]int{} // break opportunity -> end of the segment after it
 	pos := 0
-	for sg := range linebreak.Segments(s) {
+	for sg := range linebreak.SegmentsOptions(s, &lbOptions) {
 		segEnd[pos] = pos + len(sg.Text)
 		pos += len(sg.Text)
 	}

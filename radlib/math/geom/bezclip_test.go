@@ -407,3 +407,112 @@ func BenchmarkIntersectCubic(b *testing.B) {
 		}
 	}
 }
+
+// Curves that differ only slightly along their whole length still give
+// their shared ends and their crossings, in either argument order.
+func TestIntersectCubicNearlyEqual(t *testing.T) {
+	cases := []struct {
+		name string
+		c, d CubicBez
+		at   []Point // points that must be among the hits
+	}{
+		{"one control point moved by 1e-6",
+			CubicBez{Pt(5, 5), Pt(3, 1), Pt(5, 3), Pt(3, 4)},
+			CubicBez{Pt(3, 4), Pt(5, 3), Pt(3.000001, 1), Pt(5, 5)},
+			[]Point{Pt(5, 5), Pt(3, 4), Pt(4.00083, 2.60704)}},
+		{"reversed",
+			CubicBez{Pt(4, 2), Pt(5, 4), Pt(3, 0), Pt(2, 4)},
+			CubicBez{Pt(2, 4), Pt(3, 0), Pt(5.000001, 4), Pt(4, 2)},
+			[]Point{Pt(4, 2), Pt(2, 4)}},
+	}
+	for _, tc := range cases {
+		for _, tol := range []float64{0, 1e-9, 1e-8} {
+			for _, p := range [2][2]CubicBez{{tc.c, tc.d}, {tc.d, tc.c}} {
+				hs, overlap := p[0].IntersectCubic(p[1], tol)
+				if overlap {
+					t.Errorf("%s, tol %g: overlap", tc.name, tol)
+				}
+				for _, want := range tc.at {
+					if !slices.ContainsFunc(hs, func(h CurveHit) bool { return h.P.Dist(want) < 1e-5 }) {
+						t.Errorf("%s, tol %g: no hit at %v in %v", tc.name, tol, want, hs)
+					}
+				}
+			}
+		}
+	}
+
+	// Random ones, against places where a dense walk along c sees it
+	// change sides of d and Newton steps confirm a crossing.
+	r := rand.New(rand.NewPCG(25, 6))
+	found := 0
+	for i := range 80 {
+		v := func() Point { return Pt(float64(r.IntN(9)), float64(r.IntN(9))) }
+		c := CubicBez{v(), v(), v(), v()}
+		e := math.Pow(10, -2-6*r.Float64())
+		move := func(p Point) Point {
+			if r.IntN(2) == 0 {
+				return p
+			}
+			return p.Add(Pt(e*(r.Float64()-0.5), e*(r.Float64()-0.5)))
+		}
+		d := CubicBez{move(c.P0), move(c.P1), move(c.P2), move(c.P3)}
+		if i%2 == 0 {
+			d = CubicBez{d.P3, d.P2, d.P1, d.P0}
+		}
+		tol := [3]float64{0, 1e-10, 1e-9}[i%3]
+		hs, overlap := c.IntersectCubic(d, tol)
+		if overlap {
+			continue
+		}
+		dd := d.Deriv()
+		pt, pu, ps := 0.0, 0.0, 0.0
+		const n = 1000
+		for k := range n + 1 {
+			tt := float64(k) / n
+			p := c.Eval(tt)
+			u, dist := closestT(d, p)
+			if dist < 50*max(tol, 1e-11) || u < 0.001 || u > 0.999 {
+				continue
+			}
+			s := dd.Eval(u).Cross(p.Sub(d.Eval(u)))
+			if ps*s < 0 && math.Abs(u-pu) < 0.02 && tt-pt < 0.02 && dist < 0.05 {
+				x := &cubicX{c: c, d: d, tol: 1e-12}
+				tx, ux, gap := (pt+tt)/2, (pu+u)/2, 0.0
+				for range 20 {
+					tx, ux, gap = x.newton(tx, ux, bpiece{c, 0, 1}, bpiece{d, 0, 1})
+				}
+				if gap <= 1e-13 && tx > pt-0.001 && tx < tt+0.001 {
+					found++
+					if !slices.ContainsFunc(hs, func(h CurveHit) bool { return math.Abs(h.T-tx) < 1e-5 }) {
+						t.Errorf("case %d, tol %g: no hit at t=%v u=%v\nc=%v\nd=%v\nhits=%v", i, tol, tx, ux, c, d, hs)
+					}
+				}
+			}
+			pt, pu, ps = tt, u, s
+		}
+	}
+	if found < 30 {
+		t.Errorf("only %d crossings to check", found)
+	}
+}
+
+// A shared piece with a cusp is an overlap at any tolerance and in
+// either order, although near the cusp the nearest point of the other
+// curve can be on the wrong side of it.
+func TestIntersectCubicSharedCusp(t *testing.T) {
+	c := CubicBez{Pt(0, 0), Pt(1, 1), Pt(0, 1), Pt(1, 0)}
+	d := c.Sub(0.25, 1)
+	for _, tol := range []float64{0, 1e-6, 1e-3, 1e-2} {
+		for order, p := range [2][2]CubicBez{{c, d}, {d, c}} {
+			hs, overlap := p[0].IntersectCubic(p[1], tol)
+			if !overlap || len(hs) != 2 || hs[0].P.Dist(d.P0) > tol+1e-12 || hs[1].P.Dist(d.P3) > tol+1e-12 {
+				t.Errorf("tol %g, order %d: %v, overlap %v", tol, order, hs, overlap)
+			}
+		}
+	}
+	// A closed curve and its reverse.
+	e := CubicBez{Pt(0, 0), Pt(3, 2), Pt(-3, 2), Pt(0, 0)}
+	if hs, overlap := e.IntersectCubic(CubicBez{e.P3, e.P2, e.P1, e.P0}, 1e-3); !overlap || len(hs) != 2 {
+		t.Errorf("closed curve reversed: %v, overlap %v", hs, overlap)
+	}
+}

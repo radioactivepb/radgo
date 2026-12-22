@@ -328,6 +328,7 @@ const (
 	tagXRes         = 282
 	tagYRes         = 283
 	tagPlanar       = 284
+	tagT4Options    = 292
 	tagResUnit      = 296
 	tagPredictor    = 317
 	tagColorMap     = 320
@@ -365,6 +366,9 @@ func (f *File) page(tags map[uint16]entry) (Page, error) {
 	p.Compression = Compression(comp)
 	p.Photometric = Photometric(get(tagPhotometric, 0))
 	p.fillOrder2 = get(tagFillOrder, 1) == 2
+	if p.Compression == CompressionCCITTGroup3 {
+		p.t4Options = get(tagT4Options, 0)
+	}
 	p.Predictor = get(tagPredictor, 1)
 	p.Planar = get(tagPlanar, 1) == 2
 	p.sampleFormat = get(tagSampleFormat, 1)

@@ -29,6 +29,10 @@ type scrollState struct {
 	// area, if set, is the part of the owner (its coordinates) whose
 	// pixels move rigidly with the offset, so scrolling can copy them.
 	area func() gfx.Rect
+	// repaint, if set, is called instead of invalidating the owner when
+	// the offset or the look of a bar changed: the owner works out
+	// itself which part to repaint (the terminal, through termhook).
+	repaint func()
 	// startX makes off.X count from the start edge: from the right in
 	// a right-to-left owner (ScrollView). Otherwise off.X is always
 	// from the left.
@@ -71,6 +75,15 @@ func (s *scrollState) barStrips(b gfx.Rect) (strips []gfx.Rect) {
 		strips = append(strips, gfx.Rect{X: b.X, Y: b.Y + b.H - barWide - barGap, W: b.W, H: barWide + barGap})
 	}
 	return strips
+}
+
+// invalidate asks for the owner to be repainted.
+func (s *scrollState) invalidate() {
+	if s.repaint != nil {
+		s.repaint()
+		return
+	}
+	s.owner.Invalidate()
 }
 
 const barThin, barWide, barGap = 4.0, 8.0, 2.0
@@ -132,7 +145,7 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 		r.damage(s.vbarStrip(wr))
 		r.damage(gfx.Rect{X: wr.X, Y: wr.Y + wr.H - barWide - barGap, W: wr.W, H: barWide + barGap})
 	} else {
-		s.owner.Invalidate()
+		s.invalidate()
 	}
 	if s.onScroll != nil {
 		s.onScroll()
@@ -334,12 +347,12 @@ func (s *scrollState) event(e *PointerEvent) bool {
 		}
 		if h := s.barAt(e.Pos); h != s.hoverBar {
 			s.hoverBar = h
-			s.owner.Invalidate()
+			s.invalidate()
 		}
 	case PointerLeave:
 		if s.hoverBar != 0 {
 			s.hoverBar = 0
-			s.owner.Invalidate()
+			s.invalidate()
 		}
 	case PointerDown:
 		if e.Button != window.ButtonLeft {
@@ -376,13 +389,13 @@ func (s *scrollState) event(e *PointerEvent) bool {
 		if axis == 2 {
 			s.dragOff = s.off.X
 		}
-		s.owner.Invalidate()
+		s.invalidate()
 		return true
 	case PointerUp, PointerCancel:
 		if s.dragBar != 0 {
 			s.dragBar = 0
 			s.hoverBar = s.barAt(e.Pos)
-			s.owner.Invalidate()
+			s.invalidate()
 			return true
 		}
 	}

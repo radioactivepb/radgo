@@ -12,7 +12,7 @@
 # 0 for lossless data, 1 where Pillow reduces 16-bit samples or
 # unpremultiplies, more for JPEG (libjpeg and image/jpeg differ in IDCT
 # and upsampling).
-import json, os, subprocess, sys
+import ctypes, json, os, subprocess, sys
 from PIL import Image
 
 W, H = 23, 17
@@ -51,6 +51,61 @@ def magick(name, im, *args, tol=0, inputs=None):
     subprocess.run(["convert", *(inputs or ["_src.png"]), *args, name], check=True)
     os.remove("_src.png")
     expect(name, tol)
+
+def fax_page(w, h):
+    """A page of short and long runs, blank rows and black edges, as packed
+    rows with 1 for black."""
+    rows = []
+    for y in range(h):
+        row = bytearray((w + 7) // 8)
+        for x in range(w):
+            on = (x * x // 40 + y * y // 9) % 11 < 3 or (x // 20 + y // 6) % 4 == 0 or x == w - 1 and y % 3 == 0
+            if y % 16 == 5 or not on and (x * 7 + y * 3) % 41:
+                continue
+            row[x // 8] |= 0x80 >> x % 8
+        rows.append(bytes(row))
+    return rows
+
+def fax(name, comp, w=203, h=60, photometric=0, fill=1, rows_per_strip=None, tile=None, t4=None):
+    """Writes a CCITT page with libtiff itself, which Pillow and ImageMagick
+    do not let choose all the options."""
+    lib = ctypes.CDLL("libtiff.so.6")
+    lib.TIFFOpen.restype = ctypes.c_void_p
+    for f in ("TIFFWriteEncodedStrip", "TIFFWriteEncodedTile"):
+        getattr(lib, f).argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_ssize_t]
+        getattr(lib, f).restype = ctypes.c_ssize_t
+    lib.TIFFClose.argtypes = [ctypes.c_void_p]
+    t = ctypes.c_void_p(lib.TIFFOpen(name.encode(), b"w"))
+    def tag(n, v):
+        assert lib.TIFFSetField(t, ctypes.c_uint32(n), ctypes.c_uint32(v)) == 1, n
+    for n, v in [(256, w), (257, h), (258, 1), (259, comp), (262, photometric), (266, fill), (277, 1), (284, 1)]:
+        tag(n, v)
+    if t4 is not None:
+        tag(292, t4)
+    rows = fax_page(w, h)
+    if photometric == 1:  # a 1 is white: invert, so that every page looks the same
+        rows = [bytes(b ^ 0xFF for b in r) for r in rows]
+    def write(f, n, data):
+        assert f(t, n, data, len(data)) >= 0
+    if tile:
+        tag(322, tile)
+        tag(323, tile)
+        n = 0
+        for y0 in range(0, h, tile):
+            for x0 in range(0, w, tile):
+                data = b""
+                for y in range(y0, y0 + tile):
+                    r = rows[y] if y < h else b""
+                    data += r[x0 // 8:(x0 + tile) // 8].ljust(tile // 8, b"\0")
+                write(lib.TIFFWriteEncodedTile, n, data)
+                n += 1
+    else:
+        rps = rows_per_strip or h
+        tag(278, rps)
+        for n in range((h + rps - 1) // rps):
+            write(lib.TIFFWriteEncodedStrip, n, b"".join(rows[n * rps:(n + 1) * rps]))
+    lib.TIFFClose(t)
+    expect(name)
 
 def check(dir):
     for f in sorted(os.listdir(dir)):
@@ -95,5 +150,17 @@ magick("im-rgba-assoc.tif", src(True), "-define", "tiff:alpha=associated", "-com
 magick("im-bilevel-fill2.tif", rgb, "-type", "Bilevel", "-depth", "1", "-define", "tiff:fill-order=lsb", "-compress", "None")
 magick("im-palette4.tif", rgb, "-colors", "12", "-type", "Palette", "-compress", "RLE")
 magick("im-pages.tif", rgb, "-compress", "LZW", inputs=["_src.png", "-negate", "_src.png", "-flip"])
+
+# libtiff's CCITT encoders.
+fax("fax-rle.tif", 2)
+fax("fax-rle-strips-fill2-ph1.tif", 2, photometric=1, fill=2, rows_per_strip=7)
+fax("fax-g3-1d.tif", 3, t4=0, rows_per_strip=25)
+fax("fax-g3-2d-align.tif", 3, t4=5, rows_per_strip=25)
+fax("fax-g3-2d-fill2-ph1.tif", 3, photometric=1, fill=2, t4=1)
+fax("fax-g4.tif", 4)
+fax("fax-g4-strips-fill2.tif", 4, fill=2, rows_per_strip=16)
+fax("fax-g4-ph1.tif", 4, photometric=1)
+fax("fax-g4-wide.tif", 4, w=6000, h=6)
+fax("fax-g4-tiles.tif", 4, tile=64)
 
 json.dump(manifest, open("manifest.json", "w"), indent=1, sort_keys=True)

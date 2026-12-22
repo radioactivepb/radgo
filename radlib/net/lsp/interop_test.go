@@ -179,6 +179,114 @@ func TestInteropGopls(t *testing.T) {
 	d.Close()
 }
 
+// interopTokens asks for semantic tokens until done likes them (a server
+// may give some first and more once it has read the project), and lists
+// them as tokText does.
+func interopTokens(t *testing.T, ctx context.Context, d *Document, b *buffer.Buffer, prev *SemanticTokens, done func(string) bool) (*SemanticTokens, string) {
+	t.Helper()
+	got := ""
+	for ctx.Err() == nil {
+		r, err := d.SemanticTokensDelta(prev).Wait(ctx)
+		if err != nil {
+			t.Fatalf("semantic tokens: %v", err)
+		}
+		if r != nil {
+			if got = tokText(b.String(), r.Tokens); done(got) {
+				return r, got
+			}
+			prev = r
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("semantic tokens: %s", got)
+	return nil, ""
+}
+
+func TestInteropGoplsSemanticTokens(t *testing.T) {
+	gopls := interopServer(t, "gopls")
+	dir := interopDir(t, map[string]string{
+		"go.mod":  "module example.com/m\n\ngo 1.22\n",
+		"main.go": "package main\n\nconst Max = 3\n\ntype T struct{ é, n int }\n\nfunc (t *T) sum(by int) int { return t.é + by + Max }\n",
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.Command(gopls)
+	cmd.Dir = dir
+	c, err := Start(ctx, cmd, &Options{RootURI: FileURI(dir), InitializationOptions: map[string]any{"semanticTokens": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interopStop(t, c)
+	caps := c.Capabilities()
+	t.Logf("full %v delta %v range %v %v %v", caps.SemanticTokens, caps.SemanticTokensDelta, caps.SemanticTokensRange, caps.SemanticTokenTypes, caps.SemanticTokenModifiers)
+	b := buffer.NewString(mustRead(t, filepath.Join(dir, "main.go")))
+	d, err := c.Open(FileURI(filepath.Join(dir, "main.go")), "go", b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(want ...string) func(string) bool {
+		return func(got string) bool {
+			for _, w := range want {
+				if !strings.Contains(" "+got+" ", " "+w) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	r, got := interopTokens(t, ctx, d, b, nil, has("Max:variable+", "T:type+", "sum:method+", "by:parameter"))
+	t.Log(got)
+	b.InsertString(b.Len(), "\nfunc more() {}\n")
+	interopTokens(t, ctx, d, b, r, has("sum:method+", "more:function+"))
+	if caps.SemanticTokensRange {
+		at := strings.Index(b.String(), "func more")
+		r, err := d.SemanticTokensRange(at, b.Len()).Wait(ctx)
+		if err != nil || r == nil || !has("more:function+")(tokText(b.String(), r.Tokens)) || has("sum:method+")(tokText(b.String(), r.Tokens)) {
+			t.Errorf("range %+v %v", r, err)
+		}
+	}
+}
+
+func TestInteropClangdSemanticTokens(t *testing.T) {
+	clangd := interopServer(t, "clangd")
+	dir := interopDir(t, map[string]string{"a.cpp": "#define TWO 2\nstruct P { int x; };\nstatic int f(const P &p) { return p.x * TWO; }\n"})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := Start(ctx, exec.Command(clangd), &Options{RootURI: FileURI(dir)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interopStop(t, c)
+	caps := c.Capabilities()
+	t.Logf("full %v delta %v range %v %v %v", caps.SemanticTokens, caps.SemanticTokensDelta, caps.SemanticTokensRange, caps.SemanticTokenTypes, caps.SemanticTokenModifiers)
+	if !caps.SemanticTokens {
+		t.Skip("this clangd gives no semantic tokens")
+	}
+	b := buffer.NewString(mustRead(t, filepath.Join(dir, "a.cpp")))
+	d, err := c.Open(FileURI(filepath.Join(dir, "a.cpp")), "cpp", b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holds := func(want ...string) func(string) bool {
+		return func(got string) bool {
+			for _, w := range want {
+				if !strings.Contains(got, w) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	r, got := interopTokens(t, ctx, d, b, nil, holds("TWO:macro", "P:class", "x:property", "f:function"))
+	t.Log(got)
+	// An edit near the start: a delta gives the same as the whole.
+	b.InsertString(strings.Index(b.String(), "struct"), "enum E { One };\n")
+	_, got = interopTokens(t, ctx, d, b, r, holds("E:enum", "One:enumMember", "TWO:macro", "f:function"))
+	if _, whole := interopTokens(t, ctx, d, b, nil, func(string) bool { return true }); whole != got {
+		t.Errorf("after the delta %s\nwhole           %s", got, whole)
+	}
+}
+
 func TestInteropClangd(t *testing.T) {
 	clangd := interopServer(t, "clangd")
 	dir := interopDir(t, map[string]string{"a.c": "int twice(int x) { return 2 * x; }\nint main(void) { return twice(1) + y; }\n"})

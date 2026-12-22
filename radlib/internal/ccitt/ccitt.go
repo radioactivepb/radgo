@@ -1,6 +1,6 @@
 // Package ccitt decodes CCITT Group 3 and Group 4 fax data (ITU-T T.4 and
 // T.6), as the PDF CCITTFaxDecode filter and TIFF compressions 2, 3 and 4
-// use it. It is internal: doc/pdf uses it now and image/tiff may later.
+// use it. It is internal: doc/pdf and image/tiff use it.
 //
 // It was written from the ITU-T recommendations and the PDF 32000-1
 // filter description (section 7.4.6, table 11), not ported from another
@@ -56,8 +56,13 @@ type Params struct {
 	// DamagedRowsBeforeError is how many damaged rows are replaced by the
 	// row above before decoding fails. It applies only when EndOfLine is
 	// set and K is not negative, since the decoder resynchronises on the
-	// next EOL.
+	// next EOL. Codes left over before that EOL, from a row that damage
+	// made too long, are skipped and count as a damaged row.
 	DamagedRowsBeforeError int
+	// NoUncompressed says that the data does not use uncompressed mode
+	// (TIFF T4Options bit 1 is 0), so that its code is damage too and not
+	// ErrUncompressed.
+	NoUncompressed bool
 }
 
 // Decode decodes data and returns its rows packed 8 pixels to a byte,
@@ -94,6 +99,8 @@ type decoder struct {
 	ref, cur []int
 	rows     int
 	damaged  int
+	eol      bool // the last row started with an EOL
+	long     bool // the last row's runs went past Columns
 }
 
 func (d *decoder) run() error {
@@ -101,9 +108,11 @@ func (d *decoder) run() error {
 		if d.rows > 0 && d.p.ByteAlign {
 			d.align()
 		}
+		prevEOL := d.eol
 		if d.rowStart() {
 			return nil
 		}
+		start := d.r.pos
 		twoD := d.p.K < 0
 		if d.p.K > 0 {
 			if d.r.eof() {
@@ -114,28 +123,40 @@ func (d *decoder) run() error {
 		if int64(len(d.out))+int64(d.stride) > d.max {
 			return ErrTooLarge
 		}
-		d.cur = d.cur[:0]
+		d.cur, d.long = d.cur[:0], false
 		var err error
 		if twoD {
 			err = d.row2D()
 		} else {
 			err = d.row1D()
 		}
+		// Rows start with EOLs, but this one has none: when it is no good
+		// row either, it is what is left of the row above, which damage
+		// made too long.
+		leftover := prevEOL && !d.eol && (err != nil || d.long) && d.resyncs()
 		switch {
-		case err == nil:
-		case errors.Is(err, errEndOfBlock):
+		case err == nil && !leftover:
+		case errors.Is(err, errEndOfBlock) && !leftover:
 			return nil
 		case errors.Is(err, errEndOfData):
 			// Truncated data: end the row in the colour it was in.
 			d.emit()
 			return nil
-		case !d.p.EndOfLine || d.p.K < 0 || errors.Is(err, ErrUncompressed) ||
-			d.damaged >= d.p.DamagedRowsBeforeError:
+		case !d.resyncs() || errors.Is(err, ErrUncompressed) && !d.p.NoUncompressed:
 			return err
 		default:
 			// A damaged row: repeat the row above and resynchronise on
 			// the next EOL, which rowStart then reads.
 			d.damaged++
+			// Look for that EOL from the row's start, since what was read
+			// as codes may hold it. No good row has 11 zeros in it.
+			d.r.pos = start
+			if leftover {
+				if !d.r.seekEOL() {
+					return nil
+				}
+				continue
+			}
 			d.cur = append(d.cur[:0], d.ref[:len(d.ref)-2]...)
 			if !d.r.seekEOL() {
 				d.emit()
@@ -145,6 +166,11 @@ func (d *decoder) run() error {
 		d.emit()
 	}
 	return nil
+}
+
+// resyncs reports whether one more damaged row is allowed.
+func (d *decoder) resyncs() bool {
+	return d.p.EndOfLine && d.p.K >= 0 && d.damaged < d.p.DamagedRowsBeforeError
 }
 
 // errEndOfBlock is an EOL met where a row's first code was expected: the
@@ -185,6 +211,7 @@ func (d *decoder) rowStart() (end bool) {
 	if d.r.eof() {
 		return true
 	}
+	d.eol = n >= 11
 	if n < 11 {
 		d.r.pos = save
 		return false
@@ -285,6 +312,7 @@ func setBit(row []byte, i int, v byte) {
 func (d *decoder) add(a int) error {
 	if a > d.p.Columns {
 		a = d.p.Columns
+		d.long = true
 	}
 	if n := len(d.cur); n > 0 {
 		last := d.cur[n-1]

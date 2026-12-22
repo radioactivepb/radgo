@@ -233,8 +233,14 @@
 // SetClipboardData writes it as. Explorer's drag image shows over the
 // window. A drop is always offered as a copy (files as a link where the
 // source allows no copy): Ctrl and Shift do not change the effect or the
-// cursor. Drop data is refused when it decodes to more than 64 MiB.
-// Not yet: virtual files (attachments dragged from a mail app) and a
-// drag image for drags out.
+// cursor. Drop data is refused when it decodes to more than 64 MiB. A
+// picture dragged from Edge or Chrome comes as a virtual file, a name and
+// its bytes without a file on disk. A single virtual file with the name
+// of a picture, from any source, is offered under the type that name
+// stands for (image/png, image/jpeg, image/gif, image/webp, image/avif,
+// image/bmp, image/svg+xml or image/tiff), whatever its bytes are, and a
+// JPEG, GIF or WebP as image/png too, converted when the app takes that.
+// Not yet: other virtual files (attachments dragged from a mail app) and
+// a drag image for drags out.
 // PLAN.md "Windows backend" has the details.
 package window

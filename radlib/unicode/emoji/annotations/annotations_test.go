@@ -78,6 +78,15 @@ func TestAnnotationsResolve(t *testing.T) {
 	if _, err := Load("not a tag!"); err == nil {
 		t.Error("bad tag accepted")
 	}
+	// A locale's group names are found the same way.
+	for _, tag := range []string{"de-AT", "zh-TW", "zh-HK", "sr-ME", "nb", "iw", "es-AR", "pt-AO"} {
+		g := emoji.Groups()[3]
+		a, okA := g.NameIn(tag)
+		b, okB := g.NameIn(mustAnnotationsLoad(t, tag).Locale())
+		if a != b || !okA || !okB {
+			t.Errorf("group name in %s: %q %v and %q %v", tag, a, okA, b, okB)
+		}
+	}
 	deCH := mustAnnotationsLoad(t, "de-CH")
 	if deCH.Parent() != mustAnnotationsLoad(t, "de") {
 		t.Error("de-CH parent")

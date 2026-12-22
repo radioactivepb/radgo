@@ -21,6 +21,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/app/pack"
 	"git.radon.win/radon/radgo/radlib/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // module writes a tiny main module into a temporary directory.
@@ -152,6 +153,7 @@ func TestPackaging(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the go command")
 	}
+	testutil.NeedSymlinks(t) // the AppDir has some
 	dir := module(t)
 	rtDir := filepath.Join(dir, "runtimes")
 	os.MkdirAll(rtDir, 0o755)
@@ -348,6 +350,7 @@ func TestAppPreset(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the go command")
 	}
+	testutil.NeedSymlinks(t) // the AppDir has some
 	dir := module(t)
 	os.MkdirAll(filepath.Join(dir, "runtimes"), 0o755)
 	fakeRuntime(t, filepath.Join(dir, "runtimes"), "runtime-x86_64")

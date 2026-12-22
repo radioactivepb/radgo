@@ -147,20 +147,30 @@ func (d *data) snapshot() *data {
 	return c
 }
 
+// darkSwitch returns a switch that shows whether r's theme is dark. The
+// window follows the system until the user works the switch.
+func darkSwitch(r *widget.Root) *widget.Switch {
+	dark := widget.NewSwitch("Dark", func(on bool) {
+		r.SetFollowSystem(false)
+		s := widget.Light
+		if on {
+			s = widget.Dark
+		}
+		r.SetTheme(r.Theme().WithScheme(s))
+	})
+	show := func(t *widget.Theme) { dark.SetOn(t.Scheme == widget.Dark) }
+	show(r.Theme())
+	r.OnThemeChange = show
+	return dark
+}
+
 func main() {
 	d := newData()
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: "Charts", Width: 1000, Height: 760},
 	}, func(r *widget.Root) widget.Widget {
 		status := widget.NewLabel("")
-		dark := widget.NewSwitch("Dark", func(on bool) {
-			r.SetFollowSystem(false)
-			s := widget.Light
-			if on {
-				s = widget.Dark
-			}
-			r.SetTheme(r.Theme().WithScheme(s))
-		})
+		dark := darkSwitch(r)
 		export := widget.NewButton("Export PDF", func() {
 			f, err := os.CreateTemp("", "radgo-charts-*.pdf")
 			path := ""

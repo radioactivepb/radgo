@@ -242,7 +242,7 @@ func (b *cocoaBackend) pollState() {
 		}
 		b.kbFocus = key
 		if b.desk != nil {
-			b.desk.refresh() // appearance changes can't be observed without callbacks
+			b.desk.refresh() // in case no notification came (see observeLook)
 		}
 		if key != nil {
 			key.w.focused = true

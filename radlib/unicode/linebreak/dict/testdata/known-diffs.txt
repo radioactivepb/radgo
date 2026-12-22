@@ -1,0 +1,9 @@
+# Golden lines where this port and ICU 78 differ on purpose:
+# script code, tab, the text, tab, the reason.
+Thai	พฤหัสอาบแดดๆึงฮแอนติอิเล็กตรอนอีเดไนต์ตายโคมแคล้วคลาด	ICU breaks before a mark after a Thai suffix sign; WordBreaks never splits a mark from its base (linebreak drops such a break too)
+Thai	ใกล้ฯ๋ฎราชคฤห์แผงคอ	ICU breaks before a mark after a Thai suffix sign; WordBreaks never splits a mark from its base (linebreak drops such a break too)
+Thai	ดึ์ณีุุพตฐก่นถตฉ๋ปถหภแยึัฐงปฯฝอยฯัเกิจำศส	ICU breaks before a mark after a Thai suffix sign; WordBreaks never splits a mark from its base (linebreak drops such a break too)
+Thai	ๅไบมอาภาคอนกรีตเสริมเหล็กโอเปคฯู	ICU breaks before a mark after a Thai suffix sign; WordBreaks never splits a mark from its base (linebreak drops such a break too)
+Thai	แพรวฯูยฏ	ICU breaks before a mark after a Thai suffix sign; WordBreaks never splits a mark from its base (linebreak drops such a break too)
+Thai	อัครสมณทูตๆ์เบญจมิตรผรุสวาทฯจิตราๆ	ICU breaks before a mark after a Thai suffix sign; WordBreaks never splits a mark from its base (linebreak drops such a break too)
+Thai	ฆ้องวงสมิตสันต์ฯีนรัฐประศาสนศาสน์มลินถอยทด	ICU breaks before a mark after a Thai suffix sign; WordBreaks never splits a mark from its base (linebreak drops such a break too)

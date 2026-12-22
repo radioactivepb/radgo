@@ -75,6 +75,8 @@ type plan struct {
 	applyKern                        bool
 	applyFallbackKern                bool
 	kernMachine, kernCross           bool
+
+	morxFlags []uint32 // per chain of the font's morx table
 }
 
 func newPlanner(f *Font, props segmentProps) *planner {
@@ -92,6 +94,10 @@ func newPlanner(f *Font, props segmentProps) *planner {
 	pl.shaper = categorize(props.script, props.dir, pl.mb.chosenScript[0])
 	pl.scriptZeroMarks = pl.shaper.zeroWidthMarks != zeroMarksNone
 	pl.scriptFallbackPosition = pl.shaper.fallbackPosition
+	if f.morx != nil && pl.shaper != shaperDefault {
+		// The font's state machines do the script's work.
+		pl.shaper = shaperDumber
+	}
 	return pl
 }
 
@@ -211,6 +217,10 @@ func (pl *planner) compile(user []Feature) *plan {
 	p.adjustMarkPositioningWhenZeroing = !p.applyGPOS && (!p.applyKern || !cross)
 	p.fallbackMarkPositioning = p.adjustMarkPositioningWhenZeroing && pl.scriptFallbackPosition
 
+	if f.morx != nil {
+		p.adjustMarkPositioningWhenZeroing = false
+		p.morxFlags = f.morx.compileFlags(user)
+	}
 	if p.shaper.dataCreate != nil {
 		p.data = p.shaper.dataCreate(p)
 	}
@@ -309,4 +319,11 @@ var shaperDefault = &shaper{
 	normPref:         normAuto,
 	zeroWidthMarks:   zeroMarksByGDEFLate,
 	fallbackPosition: true,
+}
+
+// shaperDumber leaves everything to the font (morx).
+var shaperDumber = &shaper{
+	name:           "dumber",
+	normPref:       normNone,
+	zeroWidthMarks: zeroMarksNone,
 }

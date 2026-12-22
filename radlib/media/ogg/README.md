@@ -386,6 +386,8 @@ Tracks returns the tracks found so far.
 
 ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit, for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge.
 
+The header packets and unfinished packets of all streams that play together are also bounded together, at 16 times MaxPacket or 16 MiB, whichever is more \(256 MiB by default\).
+
 ```go
 type ReaderOptions struct {
     // MaxPacket bounds the size of one packet, stream headers included,

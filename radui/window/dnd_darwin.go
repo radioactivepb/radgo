@@ -82,6 +82,7 @@ type dndState struct {
 	x, y     float64
 	srcWin   *cocoaWindow // window a drag of ours started from
 	own      *ownDrag     // a drag inside the app, without AppKit
+	escHeld  bool         // the Escape press that cancelled own is held
 }
 
 func isDnDCall(sel darwin.SEL) bool {
@@ -104,6 +105,7 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 		case darwin.Sel("draggingEntered:"):
 			sender := c.Arg(2)
 			if cw != nil {
+				b.dropOwnDrag()
 				d.win, d.accepted = cw, ""
 				setDragReply(dragOpNone)
 				d.types = map[string]string{}

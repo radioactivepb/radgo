@@ -172,6 +172,9 @@ func TestCocoaDragBetweenWindowsE2E(t *testing.T) {
 			if tool.Closed() != (tc.name == "source closes") {
 				t.Errorf("%s: tool window closed: %v", tc.name, tool.Closed())
 			}
+			if k := findAll[KeyEvent](evs); len(k) != 0 {
+				t.Errorf("%s: the app saw the drag's Escape: %+v", tc.name, k)
+			}
 			// Every press the app saw is released (ButtonEvent).
 			if b := findAll[ButtonEvent](evs); len(b) != 2 || !b[0].Pressed || b[1].Pressed {
 				t.Errorf("%s: button events %+v", tc.name, b)

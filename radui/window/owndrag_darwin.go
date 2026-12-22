@@ -52,19 +52,13 @@ func onlyOurs(data map[string][]byte) bool {
 	return true
 }
 
-// startOwnDrag starts a drag inside the app from cw, where the button is
-// held.
+// startOwnDrag starts a drag inside the app from cw, where the left
+// button is held; as with AppKit's drags, no other button drags.
 func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) bool {
-	if len(cw.held) == 0 && !leftButtonDown() {
+	if !slices.Contains(cw.held, ButtonLeft) && !leftButtonDown() {
 		return false // released already
 	}
-	if o := b.dnd.own; o != nil { // its release never came, or was not handled yet
-		if o.end == DragEndUnknown {
-			o.end = DragEndCancelled
-		}
-		o.seq = 0
-		b.finishOwnDrag()
-	}
+	b.dropOwnDrag()
 	if cocoaDebug {
 		println("radui dnd: drag inside the app started,", strings.Join(slices.Sorted(maps.Keys(data)), " "))
 	}
@@ -76,10 +70,23 @@ func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) boo
 		b.app.push(ButtonEvent{cw.w, h, false, x, y, b.mods})
 	}
 	cw.held = cw.held[:0]
+	b.penLeave()
 	cw.leave()
 	b.dnd.own = &ownDrag{src: cw, data: data}
 	b.moveOwnDrag(sp)
 	return true
+}
+
+// dropOwnDrag ends the drag inside the app, if any, as another begins:
+// its release never came, or was not handled yet.
+func (b *cocoaBackend) dropOwnDrag() {
+	if o := b.dnd.own; o != nil {
+		if o.end == DragEndUnknown {
+			o.end = DragEndCancelled
+		}
+		o.seq = 0
+		b.finishOwnDrag()
+	}
 }
 
 func leftButtonDown() bool {
@@ -90,6 +97,16 @@ func leftButtonDown() bool {
 // and reports whether it was one of the drag's.
 func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	const escape = 0x35 // its key code
+	if b.dnd.escHeld && (typ == evKeyDown || typ == evKeyUp) && ev.SendUint("keyCode") == escape {
+		// The press that cancelled a drag is not the app's, nor are its
+		// repeats and its release.
+		if typ == evKeyUp || !ev.SendBool("isARepeat") {
+			b.dnd.escHeld = false
+		}
+		if typ == evKeyUp || b.dnd.escHeld {
+			return true
+		}
+	}
 	o := b.dnd.own
 	if o == nil || o.end != DragEndUnknown {
 		return false
@@ -113,8 +130,11 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	case evKeyDown:
 		if ev.SendUint("keyCode") == escape {
 			b.endOwnDrag(DragEndCancelled)
+			b.dnd.escHeld = true
 			return true
 		}
+	case evRightDown, evRightUp, evRightDragged, evOtherDown, evOtherUp, evOtherDragged:
+		return true // another button while dragging: not the app's
 	}
 	return false
 }

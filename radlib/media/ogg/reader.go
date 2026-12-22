@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -42,6 +43,19 @@ type Reader struct {
 	// a change applies only to later packets; NewReaderOptions sets it
 	// from ReaderOptions.MaxPacket before reading anything.
 	MaxPacket int
+
+	headerMax int   // the largest MaxPacket header packets were read under, -1 for none
+	base      int64 // where r stood at the start; positions count from it
+	unready   int   // streams whose headers are not complete
+	failed    error // the streams hold more than holdLimit: ReadPacket ends here
+	// curGroup is the group being read and cur its streams (see
+	// enterGroup). held is what they hold, as stream.holds counts it, and
+	// pastHeld what the streams of the other groups do.
+	curGroup       int
+	cur            []*stream
+	held, pastHeld int64
+	farthest       int64 // the largest page position read
+
 	// Duration is the length of the longest track NewReader found, from
 	// the last granule position of each stream (Track.Duration), or 0
 	// when unknown: r is not an io.ReadSeeker, or no stream's last page
@@ -77,6 +91,96 @@ type stream struct {
 	bosPos    int64 // position of its BOS page
 	replay    int   // header packets to drop when its BOS page is read again
 	hdrCount  int   // how many header packets it had, once ready
+	// What the stream counts towards Reader.held.
+	hdrCost  int64 // its header packets, and the Track once ready
+	pendData int64 // the data of pending
+	held     int64 // its share of Reader.held or pastHeld
+	past     bool  // its chain group is over: only the Track is left
+}
+
+// The Reader keeps the header packets of every stream, packets that
+// continue on a later page and packets waiting for a granule position.
+// MaxPacket bounds each one; these bound them together, over all streams,
+// counting what an empty packet or stream costs too, so a small file of
+// many small pieces cannot take gigabytes (#103). The streams of earlier
+// groups of a chained file stay for good, for Tracks and Seek, but count
+// only by what they take over the size of the file read: a radio station
+// may send any number of songs.
+const (
+	holdPackets = 16       // the total is this many times MaxPacket
+	minHold     = 16 << 20 // but no less than this, in bytes
+	streamCost  = 1 << 10  // a stream, its Track and its map entries
+	packetCost  = 128      // a packet, over its data
+)
+
+// holds returns the bytes s holds. A ready stream of an earlier group
+// leaves out its headers, which are no larger than they were in the file.
+func (s *stream) holds() int64 {
+	n := streamCost + s.pendData + packetCost*int64(cap(s.pending)) + int64(cap(s.partial))
+	if !s.past || !s.ready {
+		n += s.hdrCost
+	}
+	return n
+}
+
+// enterGroup makes g the chain group being read.
+func (rd *Reader) enterGroup(g int) {
+	if g == rd.curGroup {
+		return
+	}
+	for _, x := range rd.cur {
+		if len(x.pending) == 0 {
+			x.pending = nil
+		}
+		rd.setPast(x, true)
+	}
+	rd.cur = rd.cur[:0]
+	rd.curGroup = g
+}
+
+// setPast says whether s belongs to an earlier group.
+func (rd *Reader) setPast(s *stream, past bool) {
+	if s.past != past {
+		*rd.share(s) -= s.held
+		s.held = 0
+		s.past = past
+	}
+	rd.account(s) // the page being read checks the limit
+}
+
+// share returns the sum s counts towards.
+func (rd *Reader) share(s *stream) *int64 {
+	if s.past {
+		return &rd.pastHeld
+	}
+	return &rd.held
+}
+
+// account brings the sum of what the streams hold up to date with s and
+// returns an error when it is over holdLimit.
+func (rd *Reader) account(s *stream) error {
+	n := s.holds()
+	*rd.share(s) += n - s.held
+	s.held = n
+	if limit := rd.holdLimit(); limit >= 0 && rd.held+max(0, rd.pastHeld-rd.farthest) > limit {
+		return fmt.Errorf("%w: the headers and unfinished packets of all streams together are larger than %d bytes", ErrTooLarge, limit)
+	}
+	return nil
+}
+
+// holdLimit returns the most bytes all streams may hold together, or -1
+// for no limit. It follows the largest of MaxPacket now and when header
+// packets were read, as those are still held.
+func (rd *Reader) holdLimit() int64 {
+	limit := rd.maxPacket()
+	if limit < 0 || rd.headerMax < 0 {
+		return -1
+	}
+	most := int64(max(limit, rd.headerMax))
+	if most > math.MaxInt64/holdPackets {
+		return math.MaxInt64
+	}
+	return max(minHold, holdPackets*most)
 }
 
 // maxPacket returns MaxPacket, DefaultMaxPacket when it is zero, or -1
@@ -101,6 +205,10 @@ func NewReader(r io.Reader) (*Reader, error) {
 // *ReaderOptions or a zero field means the default; a negative field
 // means no limit, for trusted input only. Going over a limit gives an
 // error wrapping ErrTooLarge, which also matches media.ErrTooLarge.
+//
+// The header packets and unfinished packets of all streams that play
+// together are also bounded together, at 16 times MaxPacket or 16 MiB,
+// whichever is more (256 MiB by default).
 type ReaderOptions struct {
 	// MaxPacket bounds the size of one packet, stream headers included,
 	// in bytes; it becomes Reader.MaxPacket. Zero means DefaultMaxPacket;
@@ -122,6 +230,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 		start, err := rs.Seek(0, io.SeekCurrent)
 		if err == nil {
 			rd.rs = rs
+			rd.base = start
 			if end, err := rs.Seek(0, io.SeekEnd); err == nil {
 				rd.size = end
 			}
@@ -131,9 +240,18 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 		}
 	}
 	rd.pr = NewPageReader(r)
-	// Read until every stream that has started has its headers.
+	// Read until every stream that has started has its headers. A stream
+	// may never complete them, so the packets of the others that queue up
+	// meanwhile are bounded too.
+	counted, queued := 0, int64(0)
 	for {
-		if len(rd.order) > 0 && rd.allReady() {
+		for ; counted < len(rd.queue); counted++ {
+			queued += packetCost + int64(cap(rd.queue[counted].Data))
+		}
+		if limit := rd.holdLimit(); limit >= 0 && queued > limit {
+			break
+		}
+		if len(rd.order) > 0 && rd.unready == 0 {
 			break
 		}
 		if err := rd.readPage(); err != nil {
@@ -155,15 +273,6 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	return rd, nil
 }
 
-func (rd *Reader) allReady() bool {
-	for _, s := range rd.order {
-		if !s.ready {
-			return false
-		}
-	}
-	return true
-}
-
 // Tracks returns the tracks found so far.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 
@@ -181,6 +290,9 @@ func (rd *Reader) Serial(track int) uint32 {
 // returned; they are in the tracks' CodecPrivate.
 func (rd *Reader) ReadPacket() (media.Packet, error) {
 	for len(rd.queue) == 0 {
+		if rd.failed != nil {
+			return media.Packet{}, rd.failed
+		}
 		if rd.eof {
 			return media.Packet{}, io.EOF
 		}
@@ -203,6 +315,7 @@ func (rd *Reader) readPage() error {
 	if err != nil {
 		return err
 	}
+	rd.farthest = max(rd.farthest, pg.Pos)
 	if pg.Flags&FlagBOS == 0 {
 		rd.sawData = true
 	}
@@ -218,13 +331,29 @@ func (rd *Reader) readPage() error {
 			}
 			s = &stream{serial: pg.Serial, gran: -1, group: rd.group, bosPos: pg.Pos}
 			rd.order = append(rd.order, s)
+			rd.unready++
 			if rd.bos == nil {
 				rd.bos = map[bosKey]*stream{}
 			}
 			rd.bos[bosKey{pg.Serial, pg.Pos}] = s
 		}
 		rd.st[pg.Serial] = s
+		rd.enterGroup(s.group)
+		rd.setPast(s, false)
+		rd.cur = append(rd.cur, s)
 	}
+	err = rd.streamPage(s, pg)
+	if e := rd.account(s); e != nil {
+		rd.failed = e
+		if err == nil {
+			err = e
+		}
+	}
+	return err
+}
+
+// streamPage takes the packets of page pg of stream s.
+func (rd *Reader) streamPage(s *stream, pg *Page) error {
 	if s.codec == "skip" {
 		if pg.Flags&FlagEOS != 0 {
 			delete(rd.st, pg.Serial)
@@ -247,7 +376,15 @@ func (rd *Reader) readPage() error {
 	cont := pg.Flags&FlagContinued != 0
 	var done [][]byte
 	for i, part := range parts {
+		// A header packet read before (see seen) is only counted. Its
+		// first byte stands for it, so MaxPacket, which may be lower
+		// now, does not refuse it.
+		drop := len(done) < s.replay
+		if drop {
+			part = part[:min(len(part), 1)]
+		}
 		var pkt []byte
+		owned := false // pkt is ours, not a part of the page's buffer
 		if i == 0 && cont {
 			if s.skipCont || s.partial == nil {
 				// Lost the start of this packet.
@@ -260,6 +397,7 @@ func (rd *Reader) readPage() error {
 				continue
 			}
 			pkt = append(s.partial, part...)
+			owned = true
 			s.partial = nil
 		} else {
 			if s.partial != nil {
@@ -269,16 +407,27 @@ func (rd *Reader) readPage() error {
 			s.skipCont = false
 			pkt = part
 		}
+		if drop {
+			pkt = pkt[:min(len(pkt), 1)]
+		}
 		if limit := rd.maxPacket(); limit >= 0 && len(pkt) > limit {
 			return fmt.Errorf("%w: larger than %d bytes", ErrTooLarge, limit)
 		}
+		if !owned {
+			pkt = append([]byte(nil), pkt...)
+		}
 		if i == len(parts)-1 && !lastComplete {
-			s.partial = append([]byte(nil), pkt...)
+			// Not copied when owned: a packet over many small pages
+			// would be copied whole for each of them.
+			s.partial = pkt
 			continue
 		}
-		done = append(done, append([]byte(nil), pkt...))
+		done = append(done, pkt)
 	}
 	for _, pkt := range done {
+		if s.codec == "skip" {
+			break // found out from an earlier packet of this page
+		}
 		if s.replay > 0 {
 			s.replay--
 			continue
@@ -290,13 +439,16 @@ func (rd *Reader) readPage() error {
 			continue
 		}
 		s.pending = append(s.pending, media.Packet{Track: s.id, Data: pkt, Pos: pg.Pos})
+		s.pendData += int64(cap(pkt))
 	}
 	if s.ready && pg.Granule != -1 && len(s.pending) > 0 {
 		rd.timePage(s, pg)
 	}
 	if pg.Flags&FlagEOS != 0 {
 		s.ended = true
+		s.partial = nil
 		rd.flushStream(s)
+		s.dropPending()
 		delete(rd.st, pg.Serial) // a chained file may reuse the serial
 	}
 	return nil
@@ -304,14 +456,14 @@ func (rd *Reader) readPage() error {
 
 // seen returns the stream whose BOS page pg is, read again after a Seek
 // back past it (a later group of a chained file), made ready to replay:
-// its header packets are dropped instead of adding a track again.
+// the header packets it has are dropped instead of adding a track again.
 func (rd *Reader) seen(pg *Page) *stream {
 	x := rd.bos[bosKey{pg.Serial, pg.Pos}]
-	if x == nil || !x.ready {
+	if x == nil {
 		return nil
 	}
 	x.ended = false
-	x.pending = x.pending[:0]
+	x.dropPending()
 	x.partial = nil
 	x.skipCont = false
 	x.resume = false
@@ -320,7 +472,21 @@ func (rd *Reader) seen(pg *Page) *stream {
 		x.vorbis.Reset()
 	}
 	x.replay = x.hdrCount
+	if !x.ready {
+		x.replay = len(x.headers) // the rest are still to come
+	}
 	return x
+}
+
+// dropPending empties s.pending, and frees it when it is large or the
+// stream is over.
+func (s *stream) dropPending() {
+	clear(s.pending) // the packets are the caller's now, or gone
+	s.pending = s.pending[:0]
+	if s.ended || cap(s.pending) > 1<<10 {
+		s.pending = nil
+	}
+	s.pendData = 0
 }
 
 // bosKey names a stream by its BOS page.
@@ -335,8 +501,17 @@ func (rd *Reader) header(s *stream, pkt []byte) error {
 		if err := rd.identify(s, pkt); err != nil {
 			return err
 		}
+		if s.codec == "skip" {
+			return nil
+		}
+	}
+	if m := rd.maxPacket(); m < 0 || rd.headerMax < 0 {
+		rd.headerMax = -1
+	} else {
+		rd.headerMax = max(rd.headerMax, m)
 	}
 	s.headers = append(s.headers, pkt)
+	s.hdrCost += packetCost + int64(cap(pkt))
 	if s.codec == media.CodecFLAC && s.nheaders <= 0 && len(s.headers) > 1 && len(pkt) > 0 && pkt[0]&0x80 != 0 {
 		rd.finishHeaders(s) // last-metadata-block flag
 		return nil
@@ -409,6 +584,7 @@ func (rd *Reader) identify(s *stream, p []byte) error {
 		// Unknown or metadata stream (Skeleton, Speex, ...): ignore it.
 		s.codec = "skip"
 		s.ready = true
+		rd.unready--
 		return nil
 	}
 	s.codec = t.Codec
@@ -419,6 +595,7 @@ func (rd *Reader) identify(s *stream, p []byte) error {
 
 func (rd *Reader) finishHeaders(s *stream) {
 	s.ready = true
+	rd.unready--
 	t := rd.track(s)
 	switch s.codec {
 	case media.CodecOpus:
@@ -439,13 +616,12 @@ func (rd *Reader) finishHeaders(s *stream) {
 	}
 	s.hdrCount = len(s.headers)
 	s.headers = nil
+	s.hdrCost = int64(cap(t.CodecPrivate) + len(t.Language) + len(t.Name))
 }
 
 func (rd *Reader) track(s *stream) *media.Track {
-	for i := range rd.tracks {
-		if rd.tracks[i].ID == s.id {
-			return &rd.tracks[i]
-		}
+	if s.id > 0 && s.id <= len(rd.tracks) {
+		return &rd.tracks[s.id-1] // see identify
 	}
 	return &media.Track{}
 }
@@ -563,7 +739,7 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 	}
 	s.gran = end
 	rd.queue = append(rd.queue, s.pending...)
-	s.pending = s.pending[:0]
+	s.dropPending()
 }
 
 // scale converts granule units to the track's timescale.
@@ -595,12 +771,13 @@ func (rd *Reader) flushStream(s *stream) {
 	}
 	s.gran = t
 	rd.queue = append(rd.queue, s.pending...)
-	s.pending = s.pending[:0]
+	s.dropPending()
 }
 
 func (rd *Reader) flushPending() {
 	for _, s := range rd.order {
 		rd.flushStream(s)
+		rd.account(s)
 	}
 }
 

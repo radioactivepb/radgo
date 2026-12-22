@@ -496,8 +496,9 @@ func (s *Screen) markAllDirty() {
 // and wrapped again, and the cursor stays on its character. The alternate
 // screen is truncated or padded, and so is the primary screen when only
 // the height changes: if the cursor would fall off the bottom then, the
-// content scrolls up so the cursor line stays visible, and a taller screen
-// gets blank rows at the bottom rather than lines back from the history.
+// content scrolls up so the cursor line stays visible. A taller screen
+// whose text reached the bottom row takes lines back from the history,
+// so the text stays at the bottom, as it does when the width changes.
 //
 // Reflowing renumbers lines, so a Pos from before means something else
 // after. Pass pointers to the positions to keep (each once): they are
@@ -514,7 +515,9 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if cols == s.cols && rows == s.rows {
 		return
 	}
-	reflowed := cols != s.cols
+	// A taller screen goes through the reflow too when there is history
+	// for it to take rows back from.
+	reflowed := cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints
 	if reflowed {
 		s.reflow(cols, rows, track)
 	} else {

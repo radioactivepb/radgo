@@ -34,6 +34,9 @@
 # minisign, ...): apt on Linux, Homebrew on macOS, MSYS2 + Chocolatey on
 # Windows. A test whose tool is missing skips, so a failed install is a
 # warning and the skip count in the summary shows what did not run.
+# LibreOffice is installed on linux-amd64 only, when the radlib tree is
+# tested, and radlib/doc's office interop tests run with it in their own
+# step (radgo #9).
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
 # Each job writes its failed tests to the run summary and to the job log
@@ -226,6 +229,10 @@ jobs:
         # from source on macos-15-intel, Dec 20) must not use up the job.
         timeout-minutes: 25
         continue-on-error: true
+        env:
+          # LibreOffice for the office interop step below: Linux amd64
+          # only, when the radlib tree is tested (radgo #9).
+          RADGO_LIBREOFFICE: ${{ (matrix.name == 'linux-amd64' && contains(needs.plan.outputs.pkgs, 'radlib')) && '1' || '' }}
         run: scripts/ci-install-tools.sh "${{ steps.msys2.outputs.msys2-location }}"
       - name: environment
         env:
@@ -329,6 +336,27 @@ jobs:
           jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' "$out" | tr -d '\r' | sort -u
           if jq -e 'select(.Action=="fail")' "$out" > /dev/null; then rc=1; fi
           exit $rc
+      - name: office interop (LibreOffice)
+        # radlib/doc's writers and readers against LibreOffice (radgo #9):
+        # our docx, xlsx, odt and ods files load, convert and read back,
+        # and LibreOffice's re-saves read back. Linux amd64 only; skips
+        # when the install step could not install soffice.
+        if: always() && matrix.name == 'linux-amd64' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          if ! command -v soffice >/dev/null; then
+            echo "::notice::soffice not installed: office interop tests skipped"
+            exit 0
+          fi
+          soffice --version
+          rc=0
+          SOFFICE=soffice go test -json -count=1 -p 2 -timeout 15m ./radlib/doc/... > "$RUNNER_TEMP/office.json" || rc=$?
+          { grep -v '^{' "$RUNNER_TEMP/office.json" || true; }
+          scripts/gotest-summary.sh "$RUNNER_TEMP/office.json" "${{ matrix.name }} office interop" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/office.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4
@@ -337,6 +365,7 @@ jobs:
           path: |
             ${{ runner.temp }}/test.json
             ${{ runner.temp }}/e2e.json
+            ${{ runner.temp }}/office.json
           retention-days: 7
       - name: tests left no files behind (radlib-go #172)
         if: always() && steps.test.outcome != 'skipped'

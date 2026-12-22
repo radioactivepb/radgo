@@ -242,4 +242,17 @@ func TestFilterWholeReviewFixes(t *testing.T) {
 		`<feFlood flood-color="green" x="0" y="0" width="0" height="0"/></filter>` +
 		`<rect width="20" height="20" filter="url(#f)"/>`
 	cvWant(t, "empty subregion", cvPixel(t, nil, body, 5, 5), cvClear)
+	// It stays empty for the primitives that read it, and an feImage
+	// with it draws nothing.
+	body = `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">` +
+		`<feFlood flood-color="green" x="0" y="0" width="0" height="0"/>` +
+		`<feComponentTransfer><feFuncA type="linear" intercept="1"/></feComponentTransfer></filter>` +
+		`<rect width="20" height="20" filter="url(#f)"/>`
+	cvWant(t, "empty subregion as input", cvPixel(t, nil, body, 5, 5), cvClear)
+	body = `<defs><rect id="r" width="20" height="20" fill="green"/></defs>` +
+		`<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">` +
+		`<feImage href="#r" x="0" y="0" width="0" height="0"/></filter>` +
+		`<rect width="20" height="20" filter="url(#f)"/>`
+	cvWant(t, "feImage with an empty subregion", cvPixel(t, nil, body, 5, 5), cvClear)
+	cvWant(t, "feImage control", cvPixel(t, nil, strings.Replace(body, `width="0" height="0"`, `width="20" height="20"`, 1), 5, 5), cvGreen)
 }

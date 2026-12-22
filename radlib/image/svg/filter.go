@@ -654,12 +654,9 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		return n, false
 	}
 	if n.Subregion == (gfx.Rect{}) {
-		// An explicit empty subregion at the origin reads as "no
-		// subregion" to filtergraph. Its output is transparent either
-		// way, so say that directly.
-		nan := math.NaN()
-		n.Op = fg.Flood{}
-		n.Subregion = gfx.Rect{X: nan, Y: nan, W: nan, H: nan}
+		// An explicit empty subregion at the origin would read as "no
+		// subregion" to filtergraph; a tiny shift keeps it empty.
+		n.Subregion.X = math.SmallestNonzeroFloat64
 	}
 	return n, true
 }

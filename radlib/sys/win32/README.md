@@ -191,6 +191,7 @@ func main() {
 - [type Rect](<#Rect>)
   - [func (r Rect) Height() int32](<#Rect.Height>)
   - [func (r Rect) Width() int32](<#Rect.Width>)
+- [type ShellExecuteInfo](<#ShellExecuteInfo>)
 - [type Size](<#Size>)
 - [type TrackMouseEvent](<#TrackMouseEvent>)
 - [type WindowPlacement](<#WindowPlacement>)
@@ -921,6 +922,74 @@ const (
 const NOTIFYICON_VERSION_4 = 4
 ```
 
+<a name="SEE_MASK_NOCLOSEPROCESS"></a>SEE\_MASK\_\* values for ShellExecuteInfo.Mask.
+
+```go
+const (
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040 // return the process in Process
+    SEE_MASK_NOASYNC        = 0x00000100 // finish before returning
+    SEE_MASK_FLAG_NO_UI     = 0x00000400 // no error dialogs
+)
+```
+
+<a name="PIPE_ACCESS_DUPLEX"></a>Named pipe values for CreateNamedPipe.
+
+```go
+const (
+    PIPE_ACCESS_DUPLEX            = 0x00000003
+    FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+    FILE_FLAG_OVERLAPPED          = 0x40000000
+    PIPE_TYPE_BYTE                = 0x00000000
+    PIPE_READMODE_BYTE            = 0x00000000
+    PIPE_WAIT                     = 0x00000000
+    PIPE_REJECT_REMOTE_CLIENTS    = 0x00000008
+    ERROR_PIPE_CONNECTED          = 535
+    ERROR_IO_PENDING              = 997
+    ERROR_CANCELLED               = 1223
+)
+```
+
+<a name="SECURITY_SQOS_PRESENT"></a>Values for opening a pipe as a client with CreateFile: the server may identify the client but not act as it \(SECURITY\_IDENTIFICATION\).
+
+```go
+const (
+    SECURITY_SQOS_PRESENT   = 0x00100000
+    SECURITY_IDENTIFICATION = 0x00010000
+)
+```
+
+<a name="OWNER_SECURITY_INFORMATION"></a>Security information flags for GetKernelObjectSecurity.
+
+```go
+const (
+    OWNER_SECURITY_INFORMATION = 0x00000001
+    DACL_SECURITY_INFORMATION  = 0x00000004
+)
+```
+
+<a name="DRIVE_UNKNOWN"></a>Drive types from GetDriveType.
+
+```go
+const (
+    DRIVE_UNKNOWN     = 0
+    DRIVE_NO_ROOT_DIR = 1
+    DRIVE_REMOVABLE   = 2
+    DRIVE_FIXED       = 3
+    DRIVE_REMOTE      = 4
+    DRIVE_CDROM       = 5
+    DRIVE_RAMDISK     = 6
+)
+```
+
+<a name="PROCESS_QUERY_LIMITED_INFORMATION"></a>Process access rights for OpenProcess.
+
+```go
+const (
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
+    SYNCHRONIZE                       = 0x00100000
+)
+```
+
 <a name="FromLParam"></a>
 ## func FromLParam
 
@@ -1478,6 +1547,31 @@ func (r Rect) Width() int32
 ```
 
 Width returns Right\-Left.
+
+<a name="ShellExecuteInfo"></a>
+## type ShellExecuteInfo
+
+ShellExecuteInfo is SHELLEXECUTEINFOW, the argument of ShellExecuteEx. ShellExecuteEx sets Size. With SEE\_MASK\_NOCLOSEPROCESS in Mask, Process holds the started process \(if any\) when the call returns; the caller closes it.
+
+```go
+type ShellExecuteInfo struct {
+    Size       uint32
+    Mask       uint32
+    Wnd        HWND
+    Verb       *uint16
+    File       *uint16
+    Parameters *uint16
+    Directory  *uint16
+    Show       int32
+    InstApp    HINSTANCE
+    IDList     uintptr
+    Class      *uint16
+    KeyClass   HKEY
+    HotKey     uint32
+    Icon       Handle // union with hMonitor
+    Process    Handle
+}
+```
 
 <a name="Size"></a>
 ## type Size

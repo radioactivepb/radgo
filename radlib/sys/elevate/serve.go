@@ -17,8 +17,13 @@ type hooks struct {
 	// prepare reads the caller, resets the environment (SR0 B2), and
 	// sets the working folder and umask.
 	prepare func() (Caller, error)
-	// channel opens the channel and points stdout at stderr.
-	channel func() (io.Reader, io.Writer, error)
+	// split takes the channel's name from the helper's arguments (the
+	// pipe on Windows, checked before anything opens it: SR0 I3) and
+	// returns the arguments meant for Server.CheckArgs.
+	split func(args []string) (name string, extra []string, err error)
+	// channel opens the channel named by split and points stdout at
+	// stderr on Unix. On Windows it also fills c.SID.
+	channel func(name string, c *Caller) (io.Reader, io.Writer, error)
 	exit    func(int)
 	euid    func() int
 }
@@ -28,6 +33,7 @@ var sys = hooks{
 	args:     func() []string { return os.Args },
 	elevated: isElevated,
 	prepare:  prepare,
+	split:    splitArgs,
 	channel:  channel,
 	exit:     os.Exit,
 	euid:     os.Geteuid,
@@ -40,7 +46,9 @@ var sys = hooks{
 // with s.CheckArgs (none allowed when nil), checks IsElevated
 // (ErrNotElevated), sets the working folder to / and the umask to 022,
 // opens the channel (stdin and stdout on Linux, then points stdout at
-// stderr, so a stray print cannot corrupt it), and answers calls until
+// stderr, so a stray print cannot corrupt it; on Windows the pipe named
+// after HelperArg, which must have exactly the form Start makes), and
+// answers calls until
 // the caller closes the channel or exits, IdleTimeout passes, or ctx
 // ends. It returns nil on a clean end.
 //
@@ -60,11 +68,15 @@ func Serve(ctx context.Context, s *Server) error {
 	if !IsHelper(args) {
 		return errors.New("elevate: Serve called without HelperArg")
 	}
+	name, extra, err := sys.split(args)
+	if err != nil {
+		return err
+	}
 	caller, err := sys.prepare()
 	if err != nil {
 		return err
 	}
-	if extra := args[2:]; len(extra) > 0 || s.CheckArgs != nil {
+	if len(extra) > 0 || s.CheckArgs != nil {
 		if s.CheckArgs == nil {
 			return errors.New("elevate: the helper takes no arguments (Server.CheckArgs is nil)")
 		}
@@ -78,7 +90,7 @@ func Serve(ctx context.Context, s *Server) error {
 	if !sys.elevated() {
 		return ErrNotElevated
 	}
-	r, w, err := sys.channel()
+	r, w, err := sys.channel(name, &caller)
 	if err != nil {
 		return err
 	}

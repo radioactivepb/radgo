@@ -16,7 +16,7 @@ Your helper's commands can be called by any program the user runs, once the user
 
 ### Where the helper must live
 
-Start refuses a helper that the user, or any program the user runs, could change \(ErrInsecurePath\): on Linux and macOS the file and every folder above it must be owned by root and not writable by group or others, the file must not be setuid or setgid, and it must not be on a nosuid, FUSE or user\-owned mount; on Windows it must be an .exe on a fixed drive in folders only administrators can change, such as Program Files. So a per\-user install \(app/install\), a program in Downloads or the temporary folder, an AppImage and an app the user dragged into /Applications cannot elevate. There is no way around it: a root prompt for a file any program can swap is a root prompt for that program. \(On Linux, POSIX ACL entries are capped by the group bits the check reads.\)
+Start refuses a helper that the user, or any program the user runs, could change \(ErrInsecurePath\): on Linux and macOS the file and every folder above it must be owned by root and not writable by group or others, the file must not be setuid or setgid, and it must not be on a nosuid, FUSE or user\-owned mount; on Windows it must be an .exe \(with a PE header\) on a fixed drive, named by its own final path \(no short names, links or junctions\), whose file, folder and every folder above it only SYSTEM, Administrators and TrustedInstaller can change or own, such as Program Files; an existing \<name\>.exe.manifest or .config beside it must be admin\-only too, and a \<name\>.exe.local is refused. DLLs the program loads from its own folder must also be admin\-only: the rule checks the folder, not each file in it. On Windows, Start holds the program and its folders open, sharing read only, from the check until the helper has answered, so nothing on the path can be replaced in between. So a per\-user install \(app/install\), a program in Downloads or the temporary folder, an AppImage and an app the user dragged into /Applications cannot elevate. There is no way around it: a root prompt for a file any program can swap is a root prompt for that program. \(On Linux, POSIX ACL entries are capped by the group bits the check reads.\)
 
 ### Writing a helper
 
@@ -47,7 +47,11 @@ The rules for commands:
 - Never read or write the user's profile, home or temporary folders \(%APPDATA%, %LOCALAPPDATA%, HKCU, \~\): the user can plant links there. Send results back over the channel and let the caller write them.
 - Bound every count, size and loop, and respect ctx: when the caller goes away, Serve cancels it and exits 5 s later regardless.
 
-Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / \(System32 on Windows\) and the umask to 022. Its stdout goes to stderr: print diagnostics there, never to files.
+Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / \(System32 on Windows\) and the umask to 022. On Linux its stdout goes to stderr: print diagnostics there, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
+
+### Windows
+
+Start creates a pipe named \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\>, open only to the user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name as arguments, and checks that the started process runs that path \(QueryFullProcessImageNameW\), that it is the pipe's client, and that its first frame names its own process ID. The helper accepts only a pipe name of exactly that form, opens it so the caller can identify it but not act as it \(SECURITY\_IDENTIFICATION\), and exits when the caller's process ends. A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
 
 ### The channel
 
@@ -55,7 +59,7 @@ Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxM
 
 ### Status
 
-Experimental: new in 0.3, not yet run on real machines \(0.3 smoke list\). This build supports Linux \(pkexec\); Windows and macOS return ErrUnsupported.
+Experimental: new in 0.3, not yet run on real machines \(0.3 smoke list\). This build supports Linux \(pkexec\) and Windows \(UAC\); macOS returns ErrUnsupported.
 
 ## Index
 
@@ -146,7 +150,7 @@ IsHelper reports whether args \(os.Args\) start a helper: args\[1\] is HelperArg
 func Serve(ctx context.Context, s *Server) error
 ```
 
-Serve runs the helper. Call it first in main when IsHelper\(os.Args\) says so, before flags, settings, logging or crash setup \(SR0 I4\); then exit. In order it: refuses a set GODEBUG \(ErrUnsafeEnv\), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs \(none allowed when nil\), checks IsElevated \(ErrNotElevated\), sets the working folder to / and the umask to 022, opens the channel \(stdin and stdout on Linux, then points stdout at stderr, so a stray print cannot corrupt it\), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
+Serve runs the helper. Call it first in main when IsHelper\(os.Args\) says so, before flags, settings, logging or crash setup \(SR0 I4\); then exit. In order it: refuses a set GODEBUG \(ErrUnsafeEnv\), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs \(none allowed when nil\), checks IsElevated \(ErrNotElevated\), sets the working folder to / and the umask to 022, opens the channel \(stdin and stdout on Linux, then points stdout at stderr, so a stray print cannot corrupt it; on Windows the pipe named after HelperArg, which must have exactly the form Start makes\), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
 
 When the caller goes away while a handler runs, Serve cancels the handler's ctx and exits the process with status 2 if the handler has not returned 5 s later. Serve writes no files and no logs.
 

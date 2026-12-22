@@ -246,7 +246,8 @@ func TestServeChecks(t *testing.T) {
 		args:     func() []string { return []string{"pad", HelperArg} },
 		elevated: func() bool { return true },
 		prepare:  func() (Caller, error) { return Caller{UID: -1}, nil },
-		channel: func() (io.Reader, io.Writer, error) {
+		split:    func(a []string) (string, []string, error) { return "", a[2:], nil },
+		channel: func(string, *Caller) (io.Reader, io.Writer, error) {
 			opened = true
 			return nil, nil, errors.New("stop here")
 		},

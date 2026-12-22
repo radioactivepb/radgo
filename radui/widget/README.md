@@ -109,7 +109,7 @@ A Table draws plain text cells unless Table.PaintCell draws them: TableCell's Pa
 
 ### Rich text editing
 
-RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 
 ### Built\\\-in text
 
@@ -1052,6 +1052,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (e \*RichEditor) InsertImage(alt string, im InlineImage)](<#RichEditor.InsertImage>)
   - [func (e \*RichEditor) InsertLink(label string, target any)](<#RichEditor.InsertLink>)
   - [func (e \*RichEditor) InsertText(s string)](<#RichEditor.InsertText>)
+  - [func (e \*RichEditor) IsCode(start, end int) bool](<#RichEditor.IsCode>)
   - [func (e \*RichEditor) IsEmpty() bool](<#RichEditor.IsEmpty>)
   - [func (e \*RichEditor) LinkAt(i int) (target any, start, end int, ok bool)](<#RichEditor.LinkAt>)
   - [func (e \*RichEditor) Markdown() string](<#RichEditor.Markdown>)
@@ -1065,6 +1066,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (e \*RichEditor) PlainText() string](<#RichEditor.PlainText>)
   - [func (e \*RichEditor) ReadOnly() bool](<#RichEditor.ReadOnly>)
   - [func (e \*RichEditor) Redo()](<#RichEditor.Redo>)
+  - [func (e \*RichEditor) Replace(start, end int, s string)](<#RichEditor.Replace>)
+  - [func (e \*RichEditor) Restyle()](<#RichEditor.Restyle>)
   - [func (e \*RichEditor) Select(anchor, caret int)](<#RichEditor.Select>)
   - [func (e \*RichEditor) SelectAll()](<#RichEditor.SelectAll>)
   - [func (e \*RichEditor) Selection() (start, end int)](<#RichEditor.Selection>)
@@ -1074,7 +1077,9 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (e \*RichEditor) SetMaxLength(n int)](<#RichEditor.SetMaxLength>)
   - [func (e \*RichEditor) SetParagraphFormat(f ParagraphFormat)](<#RichEditor.SetParagraphFormat>)
   - [func (e \*RichEditor) SetReadOnly(ro bool)](<#RichEditor.SetReadOnly>)
+  - [func (e \*RichEditor) SetStyler(s TextStyler)](<#RichEditor.SetStyler>)
   - [func (e \*RichEditor) ShowLinkEditor()](<#RichEditor.ShowLinkEditor>)
+  - [func (e \*RichEditor) Styler() TextStyler](<#RichEditor.Styler>)
   - [func (e \*RichEditor) Text() string](<#RichEditor.Text>)
   - [func (e \*RichEditor) TextAt(p gfx.Point) int](<#RichEditor.TextAt>)
   - [func (e \*RichEditor) TextRect(i int) gfx.Rect](<#RichEditor.TextRect>)
@@ -14990,7 +14995,9 @@ The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks a
 
 Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary+click follows a link; clicking a task box ticks it.
 
-Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text.
+Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out.
+
+Markdown typed in the text becomes formats (Autoformat). SetStyler takes a spellcheck.Checker to underline misspelled words, and its MenuFor gives the suggestions for ContextMenu.
 
 Experimental: new in 0.3; its API may grow or change before it is declared stable.
 
@@ -15034,6 +15041,22 @@ type RichEditor struct {
     OnPasteImage func(mime string, data []byte) (InlineImage, bool)
     // PasteMarkdown makes a plain-text paste read as Markdown.
     PasteMarkdown bool
+    // Autoformat turns Markdown into formats as it is typed: "**bold**",
+    // "*italic*" or "_italic_", "~~struck~~" and "`code`" when the
+    // closing mark is typed, and at a paragraph's start "# " to
+    // "###### " (a heading), "- " (a bulleted list), "1. " (a numbered
+    // one, from any number to 999), "[ ] " or "[x] " (a checklist),
+    // "> " (a quote), and "```" or "```go" with a space or Enter (a code
+    // block). It is an undo step of its own: Undo right after gives the
+    // text back as it was typed. It leaves alone code, pasted and dropped
+    // text, text an input method is still composing, a mark after a
+    // backslash, marks in an address, and marks inside words ("2*3*4",
+    // "snake_case"): a closing mark that turns out to be in one goes back
+    // to text at the next key.
+    // NewRichEditor turns it on; set false to turn it off.
+    //
+    // Experimental: new in 0.4.
+    Autoformat bool
     // contains filtered or unexported fields
 }
 ```
@@ -15119,7 +15142,7 @@ Cut moves the selection to the clipboard, as Primary+X does.
 func (e *RichEditor) EditMenu() []*MenuItem
 ```
 
-EditMenu returns the editor's context menu: Undo, Redo, Cut, Copy, Paste and Select All, then Open Link, Edit Link and Remove Link when the caret is in a link.
+EditMenu returns the editor's context menu: Undo, Redo, Cut, Copy, Paste and Select All, then Open Link, Edit Link and Remove Link when the caret is in a link. Set Base.ContextMenu to a function that adds items of its own (spelling suggestions, say) to these.
 
 <a name="RichEditor.Focus"></a>
 ### func (\*RichEditor) Focus
@@ -15192,6 +15215,17 @@ func (e *RichEditor) InsertText(s string)
 ```
 
 InsertText inserts s at the caret, over the selection, in the typing format.
+
+<a name="RichEditor.IsCode"></a>
+### func (\*RichEditor) IsCode
+
+```go
+func (e *RichEditor) IsCode(start, end int) bool
+```
+
+IsCode reports whether any of bytes \[start, end) of Text is code (a code span or block), Markdown kept as source or raw HTML: text that is not prose. With start equal to end it looks at the character there.
+
+Experimental: new in 0.4.
 
 <a name="RichEditor.IsEmpty"></a>
 ### func (\*RichEditor) IsEmpty
@@ -15310,6 +15344,28 @@ func (e *RichEditor) Redo()
 
 Redo does again what Undo took back.
 
+<a name="RichEditor.Replace"></a>
+### func (\*RichEditor) Replace
+
+```go
+func (e *RichEditor) Replace(start, end int, s string)
+```
+
+Replace replaces bytes \[start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is.
+
+Experimental: new in 0.4.
+
+<a name="RichEditor.Restyle"></a>
+### func (\*RichEditor) Restyle
+
+```go
+func (e *RichEditor) Restyle()
+```
+
+Restyle asks the styler for every paragraph's styles again, after they changed without an edit.
+
+Experimental: new in 0.4.
+
 <a name="RichEditor.Select"></a>
 ### func (\*RichEditor) Select
 
@@ -15391,6 +15447,17 @@ func (e *RichEditor) SetReadOnly(ro bool)
 
 SetReadOnly makes the editor read\-only, or editable again.
 
+<a name="RichEditor.SetStyler"></a>
+### func (\*RichEditor) SetStyler
+
+```go
+func (e *RichEditor) SetStyler(s TextStyler)
+```
+
+SetStyler sets the styler that marks the text, such as a spellcheck.Checker, or nil for none. Its lines are the paragraphs of Text. Colours, backgrounds, lines and wavy underlines are drawn over the text's formats; Bold and Italic are ignored. Nothing is drawn in code, kept source and raw HTML (IsCode), and a wavy underline that reaches into them is left out whole. The styler is told the current text at once, as TextArea.SetStyler tells it.
+
+Experimental: new in 0.4.
+
 <a name="RichEditor.ShowLinkEditor"></a>
 ### func (\*RichEditor) ShowLinkEditor
 
@@ -15399,6 +15466,17 @@ func (e *RichEditor) ShowLinkEditor()
 ```
 
 ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary+K does. Apply sets the link (and the text, when changed); Remove Link takes it off. Both do nothing when the text changed while the popover was open.
+
+<a name="RichEditor.Styler"></a>
+### func (\*RichEditor) Styler
+
+```go
+func (e *RichEditor) Styler() TextStyler
+```
+
+Styler returns the styler set with SetStyler.
+
+Experimental: new in 0.4.
 
 <a name="RichEditor.Text"></a>
 ### func (\*RichEditor) Text

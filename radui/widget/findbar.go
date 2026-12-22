@@ -1135,7 +1135,7 @@ func (t *richFind) replaceMatch(re *regexp.Regexp, repl string, s, e int) (end i
 		}
 		return false
 	})
-	if !t.e.replaceMany(edits) {
+	if !t.e.replaceMany(edits, nil) {
 		return 0, false
 	}
 	return movedBy(edits, e), true
@@ -1157,7 +1157,7 @@ func (t *richFind) replaceAll(re *regexp.Regexp, repl string) int {
 		}
 		return true
 	})
-	if !t.e.replaceMany(edits) {
+	if !t.e.replaceMany(edits, nil) {
 		return 0
 	}
 	return n

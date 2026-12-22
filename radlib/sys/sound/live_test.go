@@ -84,4 +84,40 @@ func TestLive(t *testing.T) {
 	if err := <-res; !errors.Is(err, context.Canceled) {
 		t.Errorf("watching ended with %v", err)
 	}
+
+	// Close while a Drain runs, at any moment of it. The backends free
+	// what the drain uses.
+	for i := range 60 {
+		s, err := Open(ctx, audio.Format{SampleRate: 44100, Channels: 1}, &Options{Latency: MinLatency})
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		if _, err := s.Write(make([]float32, 441)); err != nil {
+			t.Fatal(i, err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.Drain(ctx)
+		}()
+		time.Sleep(time.Duration(i%20) * time.Millisecond)
+		s.Close()
+		<-done
+	}
+
+	// To another device and back while it plays.
+	p, err := Play(ctx, &tone{n: 44100}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, id := range []string{d[len(d)-1].ID, ""} {
+		time.Sleep(200 * time.Millisecond)
+		if err := p.SetDevice(ctx, id); err != nil {
+			t.Errorf("SetDevice(%q): %v", id, err)
+		}
+	}
+	if err := p.Wait(ctx); err != nil || p.Position() != 44100 {
+		t.Errorf("after SetDevice: %v at %d", err, p.Position())
+	}
 }

@@ -46,6 +46,9 @@ const (
 	layoutBitmap    = 1 << 16 // kAudioChannelLayoutTag_UseChannelBitmap
 	encodingUTF8    = 0x08000100
 
+	errFormat = 'f'<<24 | 'm'<<16 | 't'<<8 | '?' // kAudioFormatUnsupportedDataFormatError
+	errParam  = -50
+
 	maxDevices = 4096
 )
 
@@ -244,7 +247,35 @@ func findDevice(uid string) uint32 {
 	return 0
 }
 
-func listDevices(ctx context.Context) ([]Device, error) { return readDevices() }
+func listDevices(ctx context.Context) ([]Device, error) {
+	return within(ctx, "listing devices", readDevices, func([]Device) {})
+}
+
+// within runs f, which may hang with the audio service, at most until
+// ctx ends. If f gives a value after that, drop gets it.
+func within[T any](ctx context.Context, what string, f func() (T, error), drop func(T)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := f()
+		done <- result{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		go func() {
+			if r := <-done; r.err == nil {
+				drop(r.v)
+			}
+		}()
+		var zero T
+		return zero, fmt.Errorf("sound: %s: %w", what, ctx.Err())
+	}
+}
 
 // watchDevices looks once a second, which costs a few microseconds: the
 // notifications of CoreAudio need a run loop, whose place is a setting
@@ -288,7 +319,7 @@ const pieces = 8
 type piece struct {
 	addr   uintptr
 	frames int
-	busy   bool // the queue has it
+	busy   bool // the queue has it, or gets it at the start
 	epoch  int  // the flush count when it was given
 }
 
@@ -307,13 +338,18 @@ type queueStream struct {
 	stop     chan struct{}
 	stopped  chan struct{}
 
-	mu       sync.Mutex
-	all      []*piece // the last one holds silence
-	fill     *piece   // being filled, or nil
-	cap      int      // frames in a piece
-	flying   int      // frames the queue has
-	order    []*piece // the pieces the queue has, oldest first
-	epoch    int
+	mu     sync.Mutex
+	all    []*piece // the last one holds silence
+	fill   *piece   // being filled, or nil
+	cap    int      // frames in a piece
+	flying int      // frames the queue has
+	order  []*piece // the pieces the queue has, oldest first
+	epoch  int
+	// started says that the queue was started since it was made or
+	// stopped. Before that the pieces wait in order only: what a stop
+	// does with the buffers of a queue that never ran is not written
+	// down.
+	started  bool
 	playing  bool
 	since    time.Time     // the start of the piece now playing, or of the playing
 	played   time.Duration // of that piece before a pause
@@ -322,7 +358,15 @@ type queueStream struct {
 	closed   bool
 }
 
+// systemMinLatency: the device itself takes 10 ms or so at a time, and an
+// AudioQueue wants more than one buffer beyond that.
+const systemMinLatency = 40 * time.Millisecond
+
 func openBackend(ctx context.Context, c config, ev *events) (backend, error) {
+	return within(ctx, "opening the output", func() (backend, error) { return openQueue(c, ev) }, backend.close)
+}
+
+func openQueue(c config, ev *events) (backend, error) {
 	if err := loadFrameworks(); err != nil {
 		return nil, err
 	}
@@ -389,8 +433,11 @@ func (b *queueStream) open() error {
 	// No run loop: the callback comes on a thread of the queue.
 	err := call("opening the output", frameworks.queueNew, frame().Ptr(unsafe.Pointer(&desc)).Int(b.cb.Addr()).
 		Int(0).Int(0).Int(0).Uint32(0).Ptr(unsafe.Pointer(&b.queue)))
+	if s := osStatus(0); errors.As(err, &s) && (s == errFormat || s == errParam) {
+		return fmt.Errorf("sound: %d Hz with %d channels: %w: %w", c.rate, c.chans, errors.ErrUnsupported, s)
+	}
 	if err != nil {
-		return fmt.Errorf("%w (%d Hz, %d channels)", err, c.rate, c.chans)
+		return err
 	}
 	if c.chans > 2 && c.layout != 0 && c.layout < audio.TopBackRight<<1 {
 		// The bits are those of WAVE. Without a layout the channels go
@@ -450,16 +497,34 @@ func (b *queueStream) loop() {
 		case addr := <-b.returned:
 			b.back(addr)
 		case <-tick.C:
-			if b.device != 0 {
-				var alive uint32
-				if getProperty(b.device, propAlive, scopeGlobal, &alive) != nil || alive == 0 {
-					b.ev.lost(errors.New("the device is gone"))
-				}
+			if err := b.check(); err != nil {
+				b.ev.lost(err)
 			}
 		case <-b.stop:
 			return
 		}
 	}
+}
+
+// overdue is how late a piece may come back before the queue counts as
+// stuck.
+const overdue = 2 * time.Second
+
+// check looks whether the device still plays.
+func (b *queueStream) check() error {
+	if b.device != 0 {
+		var alive uint32
+		if getProperty(b.device, propAlive, scopeGlobal, &alive) != nil || alive == 0 {
+			return errors.New("the device is gone")
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.playing && len(b.order) > 0 &&
+		b.played+time.Since(b.since) > duration(b.order[0].frames, b.cfg.rate)+b.delay+overdue {
+		return errors.New("the device takes no sound")
+	}
+	return nil
 }
 
 func (b *queueStream) back(addr uintptr) {
@@ -513,14 +578,19 @@ func (b *queueStream) enqueue(p *piece) error {
 		b.since, b.played = time.Now(), 0
 	}
 	p.busy, p.epoch = true, b.epoch
-	err := call("writing", frameworks.queueEnqueue, frame().Int(b.queue).Int(p.addr).Uint32(0).Int(0))
-	if err != nil {
-		p.busy = false
-		return err
+	if b.started {
+		if err := b.hand(p); err != nil {
+			p.busy = false
+			return err
+		}
 	}
 	b.order = append(b.order, p)
 	b.flying += p.frames
 	return nil
+}
+
+func (b *queueStream) hand(p *piece) error {
+	return call("writing", frameworks.queueEnqueue, frame().Int(b.queue).Int(p.addr).Uint32(0).Int(0))
 }
 
 // free returns a piece that the queue does not have. mu is held.
@@ -594,9 +664,15 @@ func (b *queueStream) run(on bool) error {
 	defer b.mu.Unlock()
 	now := time.Now()
 	if !on {
-		if b.playing {
-			b.played += now.Sub(b.since)
+		if !b.playing {
+			return nil // stopped by a drain or a flush
 		}
+		if b.flying == 0 {
+			// Run dry. The queue's clock went on, and what comes next
+			// must not count as late.
+			return b.reset()
+		}
+		b.played += now.Sub(b.since)
 		b.playing = false
 		return call("pausing", frameworks.queuePause, frame().Int(b.queue))
 	}
@@ -604,6 +680,14 @@ func (b *queueStream) run(on bool) error {
 		if err := b.give(); err != nil {
 			return err
 		}
+	}
+	if !b.started {
+		for _, p := range b.order {
+			if err := b.hand(p); err != nil {
+				return err
+			}
+		}
+		b.started = true
 	}
 	if err := call("starting", frameworks.queueStart, frame().Int(b.queue).Int(0)); err != nil {
 		return err
@@ -621,12 +705,26 @@ func (b *queueStream) flush() error {
 // reset stops the queue at once; it gives all pieces back. mu is held.
 func (b *queueStream) reset() error {
 	b.epoch++
+	if !b.started {
+		for _, p := range b.order {
+			p.busy = false // only we had it
+		}
+	}
+	started := b.started
+	b.started = false
 	b.flying, b.order, b.fill, b.played, b.hasAudio, b.playing = 0, nil, nil, 0, false, false
+	if !started {
+		return nil
+	}
 	return call("dropping the queue", frameworks.queueStop, frame().Int(b.queue).Uint32(1))
 }
 
 func (b *queueStream) drain(stop <-chan struct{}) error {
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil
+	}
 	epoch := b.epoch
 	var err error
 	if b.fill != nil && b.fill.frames > 0 {

@@ -39,11 +39,20 @@
 // With no Options.Device a Stream plays on the system's default device
 // and follows it. When the user picks another default, or unplugs the
 // headphones, the sound goes on there; up to a latency of it can be
-// lost. When no device can be opened for about 5 seconds, or the device
-// named in Options.Device goes away, the error matches ErrDeviceLost; on
-// Linux the sound server moves the sound to another device by itself.
-// Devices lists the devices and WatchDevices reports changes, for a menu
-// to choose from.
+// lost. A device named in Options.Device is opened again when it comes
+// back at once, after a change of its settings for example; on Linux the
+// sound server also moves the sound to another device by itself. When
+// nothing can be opened for about 5 seconds the error matches
+// ErrDeviceLost. While the sound is paused nothing is tried.
+//
+// Devices lists the devices, WatchDevices reports changes, for a menu to
+// choose from, and SetDevice moves a sound that plays.
+//
+// # One track after another
+//
+// OnEnd and Wait come when the last sample was heard, too late to start
+// the next track without a gap. For that, give Play one source that goes
+// on with the next track's samples by itself.
 //
 // # Platforms
 //
@@ -55,7 +64,7 @@
 //     --socket=pulseaudio.
 //   - Windows 10 and later: WASAPI in shared mode.
 //   - macOS: Audio Queue Services in the AudioToolbox framework. No
-//     permission is needed, and no run loop.
+//     permission is needed, and no run loop. The latency is at least 40 ms.
 //
 // On other systems every call gives an error that matches ErrNoDevice and
 // errors.ErrUnsupported.
@@ -63,7 +72,7 @@
 // # Status
 //
 // Experimental: the Linux backend is tested sample for sample against real
-// PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device, not
-// yet by ear on a sound card. The Windows and macOS backends have not
-// played on a real machine.
+// PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device, and
+// the Windows backend under Wine 9.0, not yet by ear on a sound card. The
+// macOS backend has run only against a stand-in for Audio Queues.
 package sound

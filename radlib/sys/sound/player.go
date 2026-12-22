@@ -14,15 +14,16 @@ import (
 type PlayOptions struct {
 	Options
 
-	// Paused makes the Player start paused, for example to set a volume
-	// or to load a file that the user starts later.
+	// Paused makes the Player start paused, for example to set the volume
+	// before anything is heard, or to load a file that the user starts
+	// later. It reads the source only after the first Resume.
 	Paused bool
 
 	// OnEnd, if not nil, is called each time the source has ended and
 	// its last sample was heard (err is nil), or when playing failed.
 	// It runs on the Player's own goroutine, without a lock: it may call
-	// every method of the Player, except that Wait would wait for
-	// nothing. Close does not call it.
+	// every method of the Player. Close does not call it, and does not
+	// wait for one that runs.
 	OnEnd func(err error)
 }
 
@@ -56,7 +57,7 @@ type Player struct {
 //
 // Errors are those of Open.
 func Play(ctx context.Context, src audio.Source, opt *PlayOptions) (*Player, error) {
-	return playWith(ctx, src, opt, openBackend)
+	return playWith(ctx, src, opt, openSystem)
 }
 
 func playWith(ctx context.Context, src audio.Source, opt *PlayOptions, open openFunc) (*Player, error) {
@@ -73,12 +74,23 @@ func playWith(ctx context.Context, src audio.Source, opt *PlayOptions, open open
 	return p, nil
 }
 
+const maxEmptyReads = 100
+
 // loop reads and writes until the Player is closed.
 func (p *Player) loop() {
 	// 20 ms at a time.
 	buf := make([]float32, max(1, p.s.cfg.rate/50)*p.s.cfg.chans)
+	if p.s.waitResumed(nil) != nil {
+		return
+	}
+	empty := 0 // reads in a row that gave nothing, not even an error
 	for {
 		n, intr, err := p.read(buf)
+		if n > 0 || err != nil {
+			empty = 0
+		} else if empty++; empty == maxEmptyReads {
+			err = fmt.Errorf("sound: reading the source: %w", io.ErrNoProgress)
+		}
 		if errors.Is(err, ErrClosed) {
 			return
 		}
@@ -204,11 +216,14 @@ func (p *Player) do(f func() error, pos int64) error {
 	if p.closed {
 		return ErrClosed
 	}
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	if p.s.err != nil {
+		return p.s.err // it stays at its end
+	}
 	// First the channel, then the flush: see Stream.queue.
 	close(p.intr)
 	p.intr = make(chan struct{})
-	p.s.mu.Lock()
-	defer p.s.mu.Unlock()
 	if err := p.s.flush(); err != nil {
 		return err
 	}
@@ -241,6 +256,9 @@ func (p *Player) Position() int64 {
 	defer p.mu.Unlock()
 	return p.base + p.s.Position() - p.mark
 }
+
+// SetDevice moves the sound to another device, as Stream.SetDevice does.
+func (p *Player) SetDevice(ctx context.Context, id string) error { return p.s.SetDevice(ctx, id) }
 
 // Pause stops the sound at once.
 func (p *Player) Pause() error { return p.s.Pause() }

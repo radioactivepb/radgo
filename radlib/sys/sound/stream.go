@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,18 +19,20 @@ import (
 // comes first, and so it does after a gap. So a sound shorter than that
 // needs a Drain to be heard.
 type Stream struct {
-	cfg    config
+	cfg    config // device changes, under mu
 	format audio.Format
 	open   openFunc
 
 	wmu     sync.Mutex // held by write and drain
 	scratch []float32
+	tries   int // of reopen since a device last worked
 
 	mu        sync.Mutex
 	b         backend // nil after a loss, until the next write opens a new one
 	ev        *events
-	underruns int64 // of earlier backends
-	err       error // sticky
+	opened    time.Time // when b was
+	underruns int64     // of earlier backends
+	err       error     // sticky
 	closed    chan struct{}
 	isClosed  bool
 	intr      chan struct{} // closed and replaced when a drain must look again
@@ -53,7 +56,14 @@ type Stream struct {
 // The error matches ErrNoDevice when there is nothing to play on and
 // errors.ErrUnsupported for a format that cannot be played.
 func Open(ctx context.Context, f audio.Format, opt *Options) (*Stream, error) {
-	return openWith(ctx, f, opt, openBackend)
+	return openWith(ctx, f, opt, openSystem)
+}
+
+// openSystem opens the system's backend, which may need more latency than
+// asked for. The start rule keeps to what was asked.
+func openSystem(ctx context.Context, c config, ev *events) (backend, error) {
+	c.latency = max(c.latency, frames(systemMinLatency, c.rate))
+	return openBackend(ctx, c, ev)
 }
 
 func openWith(ctx context.Context, f audio.Format, opt *Options, open openFunc) (*Stream, error) {
@@ -70,6 +80,7 @@ func openWith(ctx context.Context, f audio.Format, opt *Options, open openFunc) 
 	if err != nil {
 		return nil, err
 	}
+	s.opened = time.Now()
 	// 10 ms at a time: enough to be cheap, little enough that a volume
 	// ramp and an interrupted write are quick.
 	s.scratch = make([]float32, max(1, c.rate/100)*c.chans)
@@ -87,10 +98,11 @@ func (s *Stream) Format() audio.Format { return s.format }
 // While the Stream is paused Write waits once the queue is full. Close
 // ends the wait with ErrClosed.
 //
-// If the device goes away and Options.Device is empty, Write opens the
-// new default device and goes on there; what was queued is lost. When
-// that fails for some seconds, or for a device named in Options, the
-// error matches ErrDeviceLost and the Stream can only be closed.
+// If the device goes away, Write opens the new default device, or the
+// one named in Options.Device again, and goes on there; what was queued is
+// lost. When that fails for some seconds the error matches ErrDeviceLost
+// and the Stream can only be closed. A paused Stream first waits for
+// Resume, so a device that is away during a pause does no harm.
 func (s *Stream) Write(p []float32) (n int, err error) {
 	if len(p)%s.cfg.chans != 0 {
 		return 0, fmt.Errorf("sound: %d samples are not whole frames of %d channels", len(p), s.cfg.chans)
@@ -164,11 +176,9 @@ func (s *Stream) queue(p []float32, stop <-chan struct{}) (k int, wake <-chan st
 		// After a gap the sound waits for half the latency again.
 		// Without that the first bit written would play at once and end
 		// before the next, a second gap.
-		if s.fresh = s.queuedFrames(); s.fresh < half {
-			s.primed = false
-			if err := s.updateRun(); err != nil {
-				return 0, nil, err
-			}
+		s.fresh, s.primed = 0, false
+		if err := s.updateRun(); err != nil {
+			return 0, nil, err
 		}
 	}
 	k = min(len(p), room*s.cfg.chans, len(s.scratch))
@@ -223,14 +233,19 @@ func (s *Stream) checkLost() error {
 // lose gives up the backend because of err. What it had queued is gone
 // and counts as played. The lock is held.
 func (s *Stream) lose(err error) error {
+	s.drop()
+	return fmt.Errorf("%w: %w", errLost, err)
+}
+
+// drop closes the backend, if there is one. The lock is held.
+func (s *Stream) drop() {
+	s.running, s.primed, s.pending, s.fresh = false, false, 0, 0
+	s.interrupt() // first: a drain of the backend ends with it
 	if s.b != nil {
 		s.b.close()
 		s.b = nil
 		s.underruns += s.ev.underruns.Load()
 	}
-	s.running, s.primed, s.pending, s.fresh = false, false, 0, 0
-	s.interrupt()
-	return fmt.Errorf("%w: %w", errLost, err)
 }
 
 // interrupt makes a waiting drain look at the state again. The lock is
@@ -246,8 +261,13 @@ func (s *Stream) interrupt() {
 var reopenWaits = []time.Duration{0, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
 	800 * time.Millisecond, 1500 * time.Millisecond, 2 * time.Second}
 
-// reopen opens the default device after a loss, or sets the sticky
-// error. The write lock is held.
+// provenAfter is how long a device must have worked for the tries to
+// start over. One that opens and fails at its first use, again and
+// again, so ends in ErrDeviceLost.
+const provenAfter = time.Second
+
+// reopen opens the device again after a loss, or sets the sticky error.
+// The write lock is held.
 func (s *Stream) reopen(stop <-chan struct{}, cause error) error {
 	fail := func(err error) error {
 		s.mu.Lock()
@@ -257,9 +277,14 @@ func (s *Stream) reopen(stop <-chan struct{}, cause error) error {
 		}
 		return s.err
 	}
-	if s.cfg.device != "" {
-		return fail(cause)
+	if err := s.waitResumed(stop); err != nil {
+		return err
 	}
+	s.mu.Lock()
+	if time.Since(s.opened) > provenAfter {
+		s.tries = 0
+	}
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	go func() {
@@ -282,7 +307,9 @@ func (s *Stream) reopen(stop <-chan struct{}, cause error) error {
 		}
 	}
 	err := cause
-	for _, wait := range reopenWaits {
+	for s.tries < len(reopenWaits) {
+		wait := reopenWaits[s.tries]
+		s.tries++
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
@@ -293,9 +320,12 @@ func (s *Stream) reopen(stop <-chan struct{}, cause error) error {
 		if ctx.Err() != nil {
 			break
 		}
+		s.mu.Lock()
+		cfg := s.cfg
+		s.mu.Unlock()
 		ev := newEvents()
 		var b backend
-		b, err = s.open(ctx, s.cfg, ev)
+		b, err = s.open(ctx, cfg, ev)
 		if err != nil {
 			if e := stopped(); e != nil {
 				return e
@@ -308,11 +338,79 @@ func (s *Stream) reopen(stop <-chan struct{}, cause error) error {
 			b.close()
 			return ErrClosed
 		}
-		s.b, s.ev = b, ev
+		if s.b != nil { // SetDevice was faster
+			s.mu.Unlock()
+			b.close()
+			return nil
+		}
+		s.b, s.ev, s.opened = b, ev, time.Now()
 		s.mu.Unlock()
 		return nil
 	}
 	return fail(err)
+}
+
+// waitResumed waits until the Stream is not paused.
+func (s *Stream) waitResumed(stop <-chan struct{}) error {
+	for {
+		s.mu.Lock()
+		paused, closed, intr := s.paused, s.isClosed, s.intr
+		s.mu.Unlock()
+		if closed {
+			return ErrClosed
+		}
+		if !paused {
+			return nil
+		}
+		select {
+		case <-intr:
+		case <-s.closed:
+		case <-stop:
+			return errStopped
+		}
+	}
+}
+
+// SetDevice moves the sound to another device: a Device.ID, or "" for the
+// default one, as in Options.Device. At most a latency of the sound is
+// lost. If the device cannot be opened the error is one of those of Open
+// and the sound goes on where it is.
+func (s *Stream) SetDevice(ctx context.Context, id string) error {
+	if strings.ContainsRune(id, 0) {
+		return errors.New("sound: NUL in the device ID")
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("sound: opening the output: %w", err)
+	}
+	s.mu.Lock()
+	cfg, closed, err := s.cfg, s.isClosed, s.err
+	s.mu.Unlock()
+	if closed {
+		return ErrClosed
+	}
+	if err != nil {
+		return err
+	}
+	cfg.device = id
+	ev := newEvents()
+	b, err := s.open(ctx, cfg, ev)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isClosed || s.err != nil {
+		b.close()
+		if s.isClosed {
+			return ErrClosed
+		}
+		return s.err
+	}
+	old := s.ev
+	s.drop()
+	s.cfg.device, s.b, s.ev, s.opened = id, b, ev, time.Now()
+	old.wake() // a write that waits for room there
+	return nil
 }
 
 // applyGain copies src to dst with the volume, which moves to its target
@@ -363,11 +461,7 @@ func (s *Stream) drain(stop <-chan struct{}) error {
 		if s.err != nil {
 			return s.err
 		}
-		if err := s.checkLost(); err != nil {
-			if s.cfg.device != "" {
-				s.err = fmt.Errorf("%w (%w)", ErrDeviceLost, err)
-				return s.err
-			}
+		if s.checkLost() != nil {
 			return nil
 		}
 		if s.pending == 0 || s.flushes != flushes {
@@ -516,8 +610,9 @@ func (s *Stream) queuedFrames() int64 {
 }
 
 // Position returns how many frames have been heard since Open: those
-// written less those queued. It never goes back. Turn it into a time
-// with media.ToDuration.
+// written less those queued. It is an estimate, as a rule right to a few
+// hundredths of a second, and never goes back. Turn it into a time with
+// media.ToDuration.
 func (s *Stream) Position() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -554,10 +649,6 @@ func (s *Stream) Close() error {
 	s.position()
 	s.isClosed = true
 	close(s.closed)
-	if s.b != nil {
-		s.b.close()
-		s.underruns += s.ev.underruns.Load()
-		s.b = nil
-	}
+	s.drop()
 	return nil
 }

@@ -5,7 +5,6 @@ package sound
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"io"
 	"math"
 	"os"
@@ -41,7 +40,7 @@ func startServer(t *testing.T) (kill, launch func()) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	for k, v := range map[string]string{"HOME": dir, "XDG_RUNTIME_DIR": dir, "XDG_CONFIG_HOME": dir + "/config",
-		"XDG_STATE_HOME": dir + "/state", "PULSE_SERVER": "unix:" + dir + "/pulse/native"} {
+		"XDG_STATE_HOME": dir + "/state", "PULSE_SERVER": "unix:" + dir + "/pulse/native", "TMPDIR": dir} {
 		t.Setenv(k, v)
 	}
 	for _, k := range []string{"PULSE_COOKIE", "PULSE_RUNTIME_PATH"} {
@@ -296,7 +295,7 @@ func TestServerPlay(t *testing.T) {
 	if p.Position() != n || p.Underruns() != 0 {
 		t.Errorf("position %d, underruns %d at the end", p.Position(), p.Underruns())
 	}
-	if d := duration(int(pos), 48000); d < el-400*time.Millisecond || d > el {
+	if d := duration(int(pos), 48000); d < el-400*time.Millisecond || d > el+25*time.Millisecond { // PipeWire is up to a period ahead
 		t.Errorf("position %v after %v", d, el)
 	}
 }
@@ -484,8 +483,9 @@ func TestServerLoss(t *testing.T) {
 	if n := len(got); n < 48000 || arrived(got[n-48000:], noiseIndex(got[n-48000:], at), 9600) != 9600 {
 		t.Errorf("no sound on the new server at %d", at)
 	}
-	if _, err := named.Write(make([]float32, 2*48000)); !errors.Is(err, ErrDeviceLost) {
-		t.Errorf("a stream on a device that is gone: %v", err)
+	// The device of the other stream is back too.
+	if _, err := named.Write(make([]float32, 2*48000)); err != nil {
+		t.Errorf("a stream on a named device: %v", err)
 	}
 }
 

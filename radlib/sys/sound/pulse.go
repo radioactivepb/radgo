@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const systemMinLatency = 0
+
 // openBackend opens a stream on the PulseAudio or PipeWire server.
 func openBackend(ctx context.Context, c config, ev *events) (backend, error) {
 	name := c.name

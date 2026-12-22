@@ -18,6 +18,8 @@ import (
 // percent); the hit where the curves are closest is kept. So a point
 // where one curve crosses itself on the other gives a hit for each of its
 // parameters.
+// With a small tol, nearly equal curves around a near-cusp or a narrow
+// loop can need too much work to decide this; then both hits are returned.
 //
 // overlap is true when the curves share a piece of positive length
 // (for example d is part of c, or c reversed, or both are straight and

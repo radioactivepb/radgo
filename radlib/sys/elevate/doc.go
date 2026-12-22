@@ -26,9 +26,16 @@
 // could change (ErrInsecurePath): on Linux and macOS the file and every
 // folder above it must be owned by root and not writable by group or
 // others, the file must not be setuid or setgid, and it must not be on a
-// nosuid, FUSE or user-owned mount; on Windows it must be an .exe on a
-// fixed drive in folders only administrators can change, such as
-// Program Files. So a per-user install (app/install), a program in
+// nosuid, FUSE or user-owned mount; on Windows it must be an .exe (with
+// a PE header) on a fixed drive, named by its own final path (no short
+// names, links or junctions), whose file, folder and every folder above
+// it only SYSTEM, Administrators and TrustedInstaller can change or own,
+// such as Program Files; an existing <name>.exe.manifest or .config
+// beside it must be admin-only too, and a <name>.exe.local is refused.
+// DLLs the program loads from its own folder must also be admin-only:
+// the rule checks the folder, not each file in it. On Windows, Start holds the program and its
+// folders open, sharing read only, from the check until the helper has
+// answered, so nothing on the path can be replaced in between. So a per-user install (app/install), a program in
 // Downloads or the temporary folder, an AppImage and an app the user
 // dragged into /Applications cannot elevate. There is no way around it:
 // a root prompt for a file any program can swap is a root prompt for
@@ -76,8 +83,25 @@
 //
 // Serve refuses to start with GODEBUG set, clears the environment and
 // sets a fixed one, sets the working folder to / (System32 on Windows)
-// and the umask to 022. Its stdout goes to stderr: print diagnostics
-// there, never to files.
+// and the umask to 022. On Linux its stdout goes to stderr: print
+// diagnostics there, never to files. On Windows the helper runs hidden
+// with a console of its own, so diagnostics are not seen; return errors
+// over the channel instead.
+//
+// # Windows
+//
+// Start creates a pipe named \\.\pipe\radlib-elevate-<32 random hex
+// digits>, open only to the user and Administrators, local clients only,
+// one instance. It then runs ShellExecuteEx with the "runas" verb on the
+// checked path, with HelperArg and the pipe name as arguments, and
+// checks that the started process runs that path (QueryFullProcessImageNameW),
+// that it is the pipe's client, and that its first frame names its own
+// process ID. The helper accepts only a pipe name of exactly that form,
+// opens it so the caller can identify it but not act as it
+// (SECURITY_IDENTIFICATION), and exits when the caller's process ends.
+// A 32-bit program on 64-bit Windows sees System32 redirected, so a
+// helper there is refused: use Program Files. The Windows backend needs
+// Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
 //
 // # The channel
 //
@@ -95,6 +119,6 @@
 // # Status
 //
 // Experimental: new in 0.3, not yet run on real machines (0.3 smoke
-// list). This build supports Linux (pkexec); Windows and macOS return
-// ErrUnsupported.
+// list). This build supports Linux (pkexec) and Windows (UAC); macOS
+// returns ErrUnsupported.
 package elevate

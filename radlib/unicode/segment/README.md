@@ -10,7 +10,7 @@ Package segment finds grapheme cluster, word and sentence boundaries in UTF\-8 t
 
 Use it whenever "a character" should mean what a user sees, not a byte or a rune: moving a cursor, deleting with backspace, truncating with an ellipsis, counting characters for a limit, selecting a word on double click, or splitting text into sentences. A grapheme cluster is one user\-perceived character, such as "e" plus a combining accent, a flag made of two regional indicators, or an emoji ZWJ sequence; it may be many code points and many bytes.
 
-Do not use it to find where lines may wrap: that is [git.radon.win/radon/radgo/radlib/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/>). For the display width of a cluster in terminal columns use [git.radon.win/radon/radgo/radlib/unicode/width](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/width/>). Word segments here are the Unicode default rules: no dictionary, so Thai, Lao, Khmer, Chinese and Japanese text is not split into words; each ideograph, and each Thai grapheme cluster, is its own segment.
+Do not use it to find where lines may wrap: that is [git.radon.win/radon/radgo/radlib/unicode/linebreak](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/>). For the display width of a cluster in terminal columns use [git.radon.win/radon/radgo/radlib/unicode/width](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/width/>). Word segments here are the Unicode default rules: Thai, Lao, Khmer, Myanmar, Chinese and Japanese text is not split into words; each ideograph, and each Thai character with its marks, is its own segment. [WordsOptions](<#WordsOptions>) takes a dictionary for Thai, Lao, Khmer and Myanmar words, such as the one of [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/unicode/linebreak/dict/>).
 
 ### Quick start
 
@@ -95,8 +95,11 @@ func main() {
 - [func IsWordLike[T Text](seg T) bool](<#IsWordLike>)
 - [func Sentences[T Text](s T) iter.Seq[T]](<#Sentences>)
 - [func Words[T Text](s T) iter.Seq[T]](<#Words>)
+- [func WordsOptions[T Text](s T, o \*Options) iter.Seq[T]](<#WordsOptions>)
+- [type Dictionary](<#Dictionary>)
 - [type GraphemeState](<#GraphemeState>)
   - [func (s GraphemeState) Next(r rune) (next GraphemeState, boundary bool)](<#GraphemeState.Next>)
+- [type Options](<#Options>)
 - [type Text](<#Text>)
 
 
@@ -321,6 +324,82 @@ func main() {
 </p>
 </details>
 
+<a name="WordsOptions"></a>
+## func WordsOptions
+
+```go
+func WordsOptions[T Text](s T, o *Options) iter.Seq[T]
+```
+
+WordsOptions is [Words](<#Words>) with options. A nil o is the same as Words.
+
+With a Dictionary, start at a place where a word must start, such as the start of the line: from the middle of a Thai word, the words found are not those of the whole text. Segments are found as the loop asks for them, so stopping early saves the rest of the work.
+
+Experimental: new in 0.4.
+
+<details><summary>Example</summary>
+<p>
+
+With a dictionary, Thai text splits into words.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/unicode/linebreak/dict"
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
+)
+
+func main() {
+	o := &segment.Options{Dictionary: dict.Default()}
+	for w := range segment.WordsOptions("ภาษาไทย 101", o) {
+		fmt.Printf("%q\n", w)
+	}
+}
+```
+
+#### Output
+
+```
+"ภาษา"
+"ไทย"
+" "
+"101"
+```
+
+</p>
+</details>
+
+<a name="Dictionary"></a>
+## type Dictionary
+
+Dictionary finds word boundaries inside a run of complex\-context text (Line\_Break class SA: Thai, Lao, Khmer, Myanmar and similar scripts), which UAX \#29 leaves to the implementation. It has the method of linebreak.Dictionary, so one value serves both packages. A Dictionary must be safe for concurrent use.
+
+Experimental: new in 0.4.
+
+```go
+type Dictionary interface {
+    // WordBreaks appends to dst the indexes into run (counted in runes)
+    // where a new word starts, excluding 0 and len(run), in increasing
+    // order, and returns dst. run is one run of SA characters with the
+    // combining marks attached to them, without format characters (such
+    // as U+2060) that stand between them, at most 1024 runes long
+    // (longer runs are passed in overlapping pieces). A run starts with
+    // a character that is not a mark, but a piece of a long run may
+    // start with marks when the run holds hundreds of them. WordBreaks
+    // must not keep run or modify it. A Dictionary that does not know
+    // the script appends nothing, and the run is one word.
+    //
+    // The result is not trusted: indexes out of range or not
+    // increasing, and indexes before a combining mark or ZWJ or just
+    // after a ZWJ, are ignored, so a faulty Dictionary cannot split a
+    // character from its marks.
+    WordBreaks(dst []int, run []rune) []int
+}
+```
+
 <a name="GraphemeState"></a>
 ## type GraphemeState
 
@@ -392,6 +471,25 @@ func (s GraphemeState) Next(r rune) (next GraphemeState, boundary bool)
 Next takes the next code point of the text. It returns the state after r and whether a grapheme cluster boundary lies before r; false means r belongs to the cluster of the code point before it. The first code point after the zero state always reports a boundary.
 
 A value that is not a valid code point (a surrogate, a negative value or one past U\+10FFFF) is taken as U\+FFFD, as the string functions take a byte of invalid UTF\-8.
+
+<a name="Options"></a>
+## type Options
+
+Options adjusts word segmentation. A nil \*Options means all defaults, the behaviour of [Words](<#Words>).
+
+Experimental: new in 0.4.
+
+```go
+type Options struct {
+    // Dictionary, if not nil, splits runs of SA characters into words
+    // at the boundaries it reports. Nil means none: each SA character,
+    // with its marks, is a segment, as UAX #29's default rules say. All
+    // other boundaries are the same either way.
+    // git.radon.win/radon/radgo/radlib/unicode/linebreak/dict has a
+    // Dictionary for Thai, Lao, Khmer and Myanmar.
+    Dictionary Dictionary
+}
+```
 
 <a name="Text"></a>
 ## type Text

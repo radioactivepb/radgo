@@ -9,6 +9,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -592,26 +593,14 @@ func (ed *editor) prevGrapheme(i int) int {
 	return ed.snap(i - 1)
 }
 
-// wordBounds returns the word-like segment around i, or the segment at
-// i when it is not a word. A password is one word, so that the
-// selection does not show where its words are.
+// wordAt returns the word segment around i (the last one, at the end of
+// the text). A password is one word, so that the selection does not show
+// where its words are.
 func (ed *editor) wordAt(i int) (int, int) {
 	if ed.password {
 		return 0, len(ed.text)
 	}
-	start := strings.LastIndexByte(ed.text[:i], '\n') + 1
-	p := start
-	for p < len(ed.text) {
-		n := segment.FirstWord(ed.text[p:])
-		if n == 0 {
-			break
-		}
-		if i < p+n || p+n == len(ed.text) {
-			return p, p + n
-		}
-		p += n
-	}
-	return i, i
+	return words.At(ed.text, i)
 }
 
 // nextWord returns the end of the next word after i.
@@ -619,15 +608,7 @@ func (ed *editor) nextWord(i int) int {
 	if ed.password {
 		return len(ed.text)
 	}
-	for i < len(ed.text) {
-		n := segment.FirstWord(ed.text[i:])
-		w := ed.text[i : i+n]
-		i += n
-		if segment.IsWordLike(w) {
-			return i
-		}
-	}
-	return len(ed.text)
+	return words.Next(ed.text, i)
 }
 
 // prevWord returns the start of the word before i.
@@ -635,25 +616,7 @@ func (ed *editor) prevWord(i int) int {
 	if ed.password {
 		return 0
 	}
-	// Collect word starts from the line start (or a bounded window).
-	start := strings.LastIndexByte(ed.text[:i], '\n')
-	if start < 0 || i-start <= 1 {
-		start = max(0, start)
-		if i > 0 && start == i-1 {
-			return start // just after a newline: step over it
-		}
-	} else {
-		start++
-	}
-	best, p := start, start
-	for p < i {
-		n := segment.FirstWord(ed.text[p:])
-		if segment.IsWordLike(ed.text[p : p+n]) {
-			best = p
-		}
-		p += n
-	}
-	return best
+	return words.Prev(ed.text, i)
 }
 
 func (ed *editor) lineStart(i int) int {

@@ -126,12 +126,16 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	return doc, nil
 }
 
+// maxPartTries bounds how many missing or broken parts firstPart passes
+// over: each can cost as much to parse as a good one.
+const maxPartTries = 4
+
 // firstPart calls read with the internal targets of the relationships of
 // one kind until it reports that it read the part. A document has one part
 // of each kind, but a file can repeat its relationship many times: no part
-// is tried twice.
+// is tried twice, and at most maxPartTries are.
 func firstPart(rels []opc.Rel, kind string, read func(part string) bool) {
-	var tried map[string]bool
+	tried := map[string]bool{}
 	for _, rel := range rels {
 		if !rel.HasType(kind) || rel.External {
 			continue
@@ -140,13 +144,10 @@ func firstPart(rels []opc.Rel, kind string, read func(part string) bool) {
 		if tried[key] {
 			continue
 		}
-		if read(rel.Target) {
+		tried[key] = true
+		if read(rel.Target) || len(tried) == maxPartTries {
 			return
 		}
-		if tried == nil {
-			tried = map[string]bool{}
-		}
-		tried[key] = true
 	}
 }
 

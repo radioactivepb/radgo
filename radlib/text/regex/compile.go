@@ -8,9 +8,10 @@ import (
 // ctx carries the flags that apply at a point of the pattern.
 type ctx struct {
 	icase, multiline, dotAll, unicode bool
-	onig                              bool     // Oniguruma: '\n' is the only line terminator, \w and \b are Unicode
-	dir                               int      // 1 forward, -1 backward (lookbehind)
-	memo                              *setMemo // interns case-fold closures while compiling; nil in the contexts a program keeps
+	onig                              bool        // Oniguruma: '\n' is the only line terminator, \w and \b are Unicode
+	dir                               int         // 1 forward, -1 backward (lookbehind)
+	memo                              *setMemo    // interns case-fold closures while compiling; nil in the contexts a program keeps
+	words                             *wordBitmap // Oniguruma's \w, for opWordB; set only in the contexts a program keeps
 }
 
 // kept returns cx without the compile-time memo, for a program to keep.
@@ -79,31 +80,43 @@ func (cx *ctx) isWordChar(c rune) bool {
 
 var (
 	onigWordOnce sync.Once
-	onigWordBMP  *[0x10000 / 64]uint64 // \w in the Basic Multilingual Plane
-	onigWordFn   charTest              // \w above it
+	onigWordBMP  *wordBitmap // \w in the Basic Multilingual Plane
+	onigWordFn   charTest    // \w above it
 )
 
-// onigWordTest reports whether c is in Oniguruma's \w. opWordB tests
-// two characters per instruction, so the plane almost all text is in
-// is a bitmap (8 KB, built once).
-func onigWordTest(c rune) bool {
-	if c < 0x80 {
-		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
-	}
+// wordBitmap has a bit for each character of the Basic Multilingual
+// Plane. Its words have 32 bits because 32-bit machines shift 64-bit ones
+// in several steps.
+type wordBitmap [0x10000 / 32]uint32
+
+func (b *wordBitmap) has(c uint16) bool { return b[c>>5]>>(c&31)&1 != 0 }
+
+// onigWords returns the bitmap of Oniguruma's \w, building it and
+// onigWordFn (8 KB, once) when first asked.
+func onigWords() *wordBitmap {
 	onigWordOnce.Do(func() {
 		s := onigWordSet()
 		s.norm()
-		bmp := new([0x10000 / 64]uint64)
+		bmp := new(wordBitmap)
 		for _, x := range s.r {
 			for c := x[0]; c <= min(x[1], 0xFFFF); c++ {
-				bmp[c>>6] |= 1 << (c & 63)
+				bmp[c>>5] |= 1 << (c & 31)
 			}
 		}
 		onigWordBMP = bmp
 		onigWordFn, _ = rangeTest(s.r, false)
 	})
+	return onigWordBMP
+}
+
+// onigWordTest reports whether c is in Oniguruma's \w.
+func onigWordTest(c rune) bool {
+	if c < 0x80 {
+		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+	}
+	words := onigWords()
 	if c <= 0xFFFF {
-		return onigWordBMP[c>>6]&(1<<(c&63)) != 0
+		return words.has(uint16(c))
 	}
 	return onigWordFn(c)
 }

@@ -329,6 +329,26 @@ jobs:
           jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' "$out" | tr -d '\r' | sort -u
           if jq -e 'select(.Action=="fail")' "$out" > /dev/null; then rc=1; fi
           exit $rc
+      - name: elevate end-to-end (RADLIB_ELEVATE_E2E=1)
+        # radlib/sys/elevate through real ShellExecuteEx runas (radgo #21).
+        # The runner is already elevated, so runas shows no prompt; the
+        # test copies its binary under Program Files and removes it.
+        if: always() && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+          RADLIB_ELEVATE_E2E: "1"
+        run: |
+          rc=0
+          go test -json -count=1 -timeout 5m -run '^TestE2EWindowsRunas$' ./radlib/sys/elevate > "$RUNNER_TEMP/elevate-e2e.json" || rc=$?
+          { grep -v '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; }
+          { grep '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; } |
+            jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output' | tr -d '\r'
+          scripts/gotest-summary.sh "$RUNNER_TEMP/elevate-e2e.json" "${{ matrix.name }} elevate e2e" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
       - name: upload go test -json
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4

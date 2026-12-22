@@ -13,8 +13,9 @@ var (
 	// on a document after its Close.
 	ErrClosed = errors.New("lsp: client closed")
 	// ErrUnsupported is returned when the server lacks the capability a
-	// request needs, or for a URI that is not a file: URI. It wraps
-	// errors.ErrUnsupported.
+	// request needs, for a URI that is not a file: URI, or for an edit that
+	// creates, renames or deletes files. It wraps errors.ErrUnsupported (see
+	// WorkspaceEdit for decoding one directly).
 	ErrUnsupported = fmt.Errorf("lsp: %w", errors.ErrUnsupported)
 	// ErrContentModified is returned when the server answered
 	// ContentModified (-32801): the text changed while it worked.

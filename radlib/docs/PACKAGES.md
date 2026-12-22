@@ -206,6 +206,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
 | [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
+| [`sys/sound`](../sys/sound) | plays sound on the computer's output device, with no C code: the samples of any audio.Source, such as a FLAC or WAV decoder, or samples the program writes itself. |
 | [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |
 | [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
 | [`sys/term/lineedit`](../sys/term/lineedit) | reads a line from a terminal with editing, history and completion, as GNU readline does. |

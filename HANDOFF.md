@@ -48,7 +48,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - No other long-lived branches. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
-- radgo is mirrored to the public GitHub repo radioactivepb/radgo by a Forgejo push mirror (on every commit), and `.github/workflows/ci-desktop.yml` runs there on every branch: Linux, macOS and Windows. Read results with `scripts/ci-status.sh <commit>` (needs RADON_GH_TOKEN).
+- radgo is mirrored to the public GitHub repo radioactivepb/radgo by a Forgejo push mirror (on every commit), and `.github/workflows/ci-desktop.yml` runs there on every branch: Linux, macOS and Windows. The account is on the Free plan (20 jobs at once, 5 macOS), so pushes to work branches skip linux-arm64 and linux-386; `main` and `v0.3` run everything. Read results with `scripts/ci-status.sh <commit>` (needs RADON_GH_TOKEN).
 - Tags and releases only on Josh's explicit yes. 1.x is over, with no support.
 - Milestones map the same way: v2.0.1 = v0.2.1, v2.1.0 = v0.3.0, v2.2.0 = v0.4.0. radgo issue numbers are new; old references such as "radlib #570" or "radui #334" mean the old repos.
 - The README promise text stays as written (Josh, Dec 20); radgo 1.0 will carry the same promise.

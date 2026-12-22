@@ -35,6 +35,13 @@
 # Windows. A test whose tool is missing skips, so a failed install is a
 # warning and the skip count in the summary shows what did not run.
 #
+# Which jobs. The GitHub account is on the Free plan: 20 jobs at once, 5 of
+# them macOS, shared by every branch. So a newer push cancels the branch's
+# older run (`concurrency` below), and a push to a work branch leaves out
+# linux-arm64 and linux-386 (Josh, Dec 21); Forgejo still runs 386 -short
+# there. main, v0.3, ci/* branches, pull requests, the nightly run and a
+# dispatch run every job.
+#
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
 # Each job writes its failed tests to the run summary and to the job log
 # (FAILED-TEST lines) and uploads the raw `go test -json` stream as an
@@ -179,6 +186,13 @@ jobs:
           ]'
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$MAC_ON_PUSH" != true ]; then
             all=$(jq -c 'map(select(.mac | not))' <<<"$all")
+          fi
+          # Work branches: linux-amd64 is the only Linux job (see the header).
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/v0.3 | refs/heads/ci/*) ;;
+            *) all=$(jq -c 'map(select(.name != "linux-arm64" and .name != "linux-386"))' <<<"$all") ;;
+            esac
           fi
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
           pkgs=

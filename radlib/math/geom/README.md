@@ -83,7 +83,7 @@ Every type except [RTree](<#RTree>) is a plain value with no hidden state, and e
 
 ### Status
 
-Experimental: new in 0.3.0 and not yet reviewed; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. Not yet compared with a reference implementation (Shewchuk's predicates.c, Clipper2, a CAD kernel). Polygon boolean operations, offsetting, triangulation, a polygon validity check and cubic–cubic intersection are planned and not in the API yet; see DESIGN.md.
+Experimental: new in 0.3.0 and not yet reviewed; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. Not yet compared with a reference implementation (Shewchuk's predicates.c, Clipper2, a CAD kernel). [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator on random and fuzzed polygons. Polygon boolean operations, offsetting, triangulation and cubic–cubic intersection are planned and not in the API yet; see DESIGN.md.
 
 <details><summary>Example</summary>
 <p>
@@ -195,6 +195,7 @@ inside boundary outside
   - [func (mp MultiPolygon) Locate(q Point) Location](<#MultiPolygon.Locate>)
   - [func (mp MultiPolygon) Rings() []Ring](<#MultiPolygon.Rings>)
   - [func (mp MultiPolygon) Transform(m Affine) MultiPolygon](<#MultiPolygon.Transform>)
+  - [func (mp MultiPolygon) Validate(lim \*Limits) error](<#MultiPolygon.Validate>)
 - [type Orientation](<#Orientation>)
   - [func Orient(a, b, c Point) Orientation](<#Orient>)
   - [func (o Orientation) String() string](<#Orientation.String>)
@@ -238,12 +239,15 @@ inside boundary outside
   - [func (p Polygon) Locate(q Point) Location](<#Polygon.Locate>)
   - [func (p Polygon) Normalize() Polygon](<#Polygon.Normalize>)
   - [func (p Polygon) Transform(m Affine) Polygon](<#Polygon.Transform>)
+  - [func (p Polygon) Validate(lim \*Limits) error](<#Polygon.Validate>)
 - [type Polyline](<#Polyline>)
   - [func (pl Polyline) Bounds() Rect](<#Polyline.Bounds>)
   - [func (pl Polyline) Closest(p Point) (q Point, i int, t float64)](<#Polyline.Closest>)
   - [func (pl Polyline) Len() float64](<#Polyline.Len>)
   - [func (pl Polyline) Reverse() Polyline](<#Polyline.Reverse>)
   - [func (pl Polyline) Transform(m Affine) Polyline](<#Polyline.Transform>)
+- [type Problem](<#Problem>)
+  - [func (p Problem) String() string](<#Problem.String>)
 - [type QuadBez](<#QuadBez>)
   - [func (q QuadBez) Bounds() Rect](<#QuadBez.Bounds>)
   - [func (q QuadBez) Cubic() CubicBez](<#QuadBez.Cubic>)
@@ -334,6 +338,13 @@ const (
     // split into by Flatten. A tolerance so small that more would be
     // needed gives this many segments and a larger error than asked.
     DefaultMaxFlattenSegments = 1 << 14
+
+    // DefaultMaxIntersections is the most crossings and touch points a
+    // boolean operation, offset, Minkowski sum or validity check may
+    // find.
+    //
+    // Experimental: new in 0.3.
+    DefaultMaxIntersections = 1 << 22
 )
 ```
 
@@ -352,8 +363,15 @@ var (
     ErrTooLarge = errors.New("geom: input too large")
 
     // ErrInvalid reports input that breaks a documented precondition,
-    // such as a negative tolerance.
+    // such as a negative tolerance, or that [Polygon.Validate] rejects.
     ErrInvalid = errors.New("geom: invalid input")
+
+    // ErrRange reports coordinates too large for the snapping grid: the
+    // largest |coordinate| is more than 2^50 grid steps. It is returned
+    // only for a grid the caller chose (see [BoolOptions]).
+    //
+    // Experimental: new in 0.3.
+    ErrRange = errors.New("geom: coordinate out of range for grid")
 )
 ```
 
@@ -960,10 +978,29 @@ type InputError struct {
     // Op is the function that failed, such as "SimplifyDP".
     Op  string
 
+    // Input says which input holds the problem for functions with two:
+    // 0 for the subject (or the only input), 1 for the clip.
+    //
+    // Experimental: new in 0.3.
+    Input int
+
     // Ring and Vertex locate the offending vertex, or are -1 when they
     // do not apply. Functions that take a single point slice report
     // Ring -1.
     Ring, Vertex int
+
+    // Problem says which validity rule the input breaks. It is set only
+    // when Err is ErrInvalid and the error comes from a validity check
+    // such as [Polygon.Validate].
+    //
+    // Experimental: new in 0.3.
+    Problem Problem
+
+    // At is where the problem was found when Problem is set: a vertex,
+    // or a crossing point (rounded) for crossings.
+    //
+    // Experimental: new in 0.3.
+    At  Point
 
     // Err is one of the package's sentinel errors.
     Err error
@@ -977,7 +1014,7 @@ type InputError struct {
 func (e *InputError) Error() string
 ```
 
-Error returns "geom: " followed by the operation, the location and the cause.
+Error returns "geom: " followed by the operation, the location, the problem if any and the cause.
 
 <a name="InputError.Unwrap"></a>
 ### func (\*InputError) Unwrap
@@ -1025,6 +1062,12 @@ type Limits struct {
 
     // MaxWork is the most elementary steps; zero means DefaultMaxWork.
     MaxWork int64
+
+    // MaxIntersections is the most crossings and touch points; zero
+    // means DefaultMaxIntersections.
+    //
+    // Experimental: new in 0.3.
+    MaxIntersections int
 }
 ```
 
@@ -1183,6 +1226,17 @@ func (mp MultiPolygon) Transform(m Affine) MultiPolygon
 ```
 
 Transform returns a new multipolygon with every polygon transformed by m (see [Polygon.Transform](<#Polygon.Transform>)).
+
+<a name="MultiPolygon.Validate"></a>
+### func (MultiPolygon) Validate
+
+```go
+func (mp MultiPolygon) Validate(lim *Limits) error
+```
+
+Validate reports whether mp is valid: every polygon valid as for [Polygon.Validate](<#Polygon.Validate>), and no two polygons overlapping. Polygons may touch each other at isolated points; they may not share an edge or cross. Ring numbers in the error count rings in [MultiPolygon.Rings](<#MultiPolygon.Rings>) order. Empty polygons (the zero Polygon) are allowed and ignored.
+
+Experimental: new in 0.3.
 
 <a name="Orientation"></a>
 ## type Orientation
@@ -1553,7 +1607,7 @@ type PointLike interface {
 
 Polygon is an area: an outer boundary with zero or more holes. Holes may themselves contain islands only as separate Polygons of a [MultiPolygon](<#MultiPolygon>).
 
-A polygon is valid when: Outer and each hole is a simple ring (no self\-intersections; vertices may repeat consecutively); Outer turns counter\-clockwise and holes clockwise; every hole lies inside Outer; holes do not overlap each other; rings touch each other at most at isolated points. This version has no validity check; methods document what they do with an invalid polygon.
+A polygon is valid when: Outer and each hole is a simple ring (no self\-intersections; vertices may repeat consecutively); Outer turns counter\-clockwise and holes clockwise; every hole lies inside Outer; holes do not overlap each other; rings touch each other at most at isolated points, where they do not cross, and not in a cycle that cuts the interior in two (so the interior is connected). [Polygon.Validate](<#Polygon.Validate>) checks these rules exactly. Methods document what they do with an invalid polygon.
 
 The zero value is the empty polygon.
 
@@ -1618,6 +1672,21 @@ func (p Polygon) Transform(m Affine) Polygon
 
 Transform returns a new polygon with every ring transformed by m. When m mirrors, rings are reversed so that the result keeps each ring's orientation.
 
+<a name="Polygon.Validate"></a>
+### func (Polygon) Validate
+
+```go
+func (p Polygon) Validate(lim *Limits) error
+```
+
+Validate reports whether p is valid as described on [Polygon](<#Polygon>): every ring a simple ring with at least three distinct vertices and non\-zero area, Outer counter\-clockwise and holes clockwise, every hole inside Outer, no hole inside another, rings meeting only at isolated points where they touch without crossing, and an interior that is connected (rings that touch each other in a cycle cut it in two). Consecutive repeated vertices, and a last vertex equal to the first, are allowed. The zero Polygon is valid (it is empty).
+
+The result is nil, or an [\\\*InputError](<#InputError>) wrapping [ErrInvalid](<#ErrNonFinite>) with Problem, Ring (0 for Outer, i\+1 for Holes[i]), Vertex and At set to the first problem found; or one wrapping [ErrNonFinite](<#ErrNonFinite>) that names the first NaN or infinite coordinate; or an error wrapping [ErrTooLarge](<#ErrNonFinite>) when p has more vertices, touch points or work than lim allows (nil lim means the defaults).
+
+Validate is exact: it decides every question with [Orient](<#Orient>) on the given float64 coordinates and never rounds. It uses a sweep line: O((n \+ k) log n) comparisons for n vertices and k touch points, plus O(n·a) moves in its sorted list of active edges, where a is the most edges one vertical line crosses (about √n for typical shapes, n/2 for a comb). Each hole costs a point\-in\-ring test against the edges to the right of one of its vertices. All of it counts against lim.MaxWork.
+
+Experimental: new in 0.3.
+
 <a name="Polyline"></a>
 ## type Polyline
 
@@ -1673,6 +1742,44 @@ func (pl Polyline) Transform(m Affine) Polyline
 ```
 
 Transform returns a new polyline with every point transformed by m.
+
+<a name="Problem"></a>
+## type Problem
+
+Problem says which validity rule an input breaks. See [Polygon](<#Polygon>) for the rules.
+
+Experimental: new in 0.3.
+
+```go
+type Problem uint8
+```
+
+<a name="NoProblem"></a>Problems found by [Polygon.Validate](<#Polygon.Validate>) and [MultiPolygon.Validate](<#MultiPolygon.Validate>).
+
+Experimental: new in 0.3.
+
+```go
+const (
+    NoProblem            Problem = iota // the input is valid
+    TooFewPoints                        // fewer than 3 distinct vertices, or zero area
+    SelfIntersection                    // a ring crosses or touches itself
+    RingsCross                          // two rings cross or share an edge
+    WrongOrientation                    // Outer not counter-clockwise, or a hole not clockwise
+    HoleOutside                         // a hole is not inside Outer
+    NestedHole                          // a hole lies inside another hole
+    DisconnectedInterior                // rings touch in a cycle, which cuts the interior in two
+    PolygonsOverlap                     // two polygons of a MultiPolygon overlap
+)
+```
+
+<a name="Problem.String"></a>
+### func (Problem) String
+
+```go
+func (p Problem) String() string
+```
+
+String returns a short English description, such as "self\-intersection", or "Problem(n)" for an unknown value.
 
 <a name="QuadBez"></a>
 ## type QuadBez

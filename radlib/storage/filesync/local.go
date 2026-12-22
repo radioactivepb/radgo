@@ -1,0 +1,484 @@
+package filesync
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// DirOptions configure Dir. A nil *DirOptions means all defaults.
+type DirOptions struct {
+	// ID names the folder in the state file. Empty means its absolute
+	// path. Set it for a folder whose path changes, such as one on a
+	// removable drive that gets another drive letter. It must name this
+	// one folder for sure: with the state of another folder, files would
+	// look deleted.
+	ID string
+}
+
+// localFolder is a Folder made by Dir.
+type localFolder struct {
+	path string
+	name string
+	info fs.FileInfo
+}
+
+// Dir returns the local folder at path, which must exist. If path is a
+// symbolic link to a folder, that folder is used.
+func Dir(path string, opt *DirOptions) (Folder, error) {
+	abs, err := filepath.Abs(path)
+	if err == nil {
+		abs, err = filepath.EvalSymlinks(abs)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("filesync: %w", err)
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		return nil, fmt.Errorf("filesync: %w", err)
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("filesync: %s is not a folder", path)
+	}
+	f := &localFolder{path: abs, name: "path:" + abs, info: fi}
+	if opt != nil && opt.ID != "" {
+		f.name = "id:" + opt.ID
+	}
+	return f, nil
+}
+
+func (f *localFolder) id() string { return f.name }
+
+func (f *localFolder) overlaps(o Folder) (bool, error) {
+	g, ok := o.(*localFolder)
+	if !ok {
+		return false, nil
+	}
+	in, err := f.contains(filepath.Join(g.path, "x"))
+	if in || err != nil {
+		return in, err
+	}
+	return g.contains(filepath.Join(f.path, "x"))
+}
+
+// contains reports whether the file at path is or would be in f, however
+// it is reached.
+func (f *localFolder) contains(path string) (bool, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false, fmt.Errorf("filesync: %w", err)
+	}
+	// The file itself may be a link, or not exist yet.
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return false, fmt.Errorf("filesync: %w", err)
+	}
+	for {
+		fi, err := os.Stat(dir)
+		if err != nil {
+			return false, fmt.Errorf("filesync: %w", err)
+		}
+		if os.SameFile(fi, f.info) {
+			return true, nil
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false, nil
+		}
+		dir = up
+	}
+}
+
+func (f *localFolder) open() (tree, error) {
+	r, err := os.OpenRoot(f.path)
+	if err != nil {
+		return nil, err
+	}
+	return &local{root: r, path: f.path}, nil
+}
+
+// local is the tree of a local folder. Every call walks down from the open
+// top folder without following links, so that a link put in the way cannot
+// lead it elsewhere.
+type local struct {
+	root *os.Root
+	path string
+}
+
+func (l *local) close() error { return l.root.Close() }
+
+// folder is an open folder. path is where it was found, for the systems
+// where some calls need one.
+type folder struct {
+	root *os.Root
+	path string
+	top  bool
+}
+
+func (d *folder) close() {
+	if !d.top {
+		d.root.Close()
+	}
+}
+
+func (l *local) folder(p string) (*folder, error) {
+	d := &folder{root: l.root, path: l.path, top: true}
+	if p == "" {
+		return d, nil
+	}
+	for _, name := range strings.Split(p, "/") {
+		next, err := d.sub(name)
+		d.close()
+		if err != nil {
+			return nil, err
+		}
+		d = next
+	}
+	return d, nil
+}
+
+func (d *folder) sub(name string) (*folder, error) {
+	fi, err := d.root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(d.path, name)
+	if !fi.IsDir() {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: syscall.ENOTDIR}
+	}
+	r, err := d.root.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	now, err := r.Stat(".")
+	if err == nil && !os.SameFile(fi, now) {
+		err = ErrChanged
+	}
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	return &folder{root: r, path: path}, nil
+}
+
+// in opens the folder of p and returns it with p's name in it.
+func (l *local) in(p string) (*folder, string, error) {
+	d, err := l.folder(dirOf(p))
+	return d, p[strings.LastIndexByte(p, '/')+1:], err
+}
+
+func nodeOf(name string, fi fs.FileInfo) node {
+	n := node{name: name, size: fi.Size(), mtime: fi.ModTime().UnixNano(), ctime: changeTime(fi), perm: fi.Mode().Perm(), ref: fi}
+	switch m := fi.Mode(); {
+	case m.IsRegular():
+		n.kind = kindFile
+	case m.IsDir():
+		n.kind, n.size = kindDir, 0
+	case m&fs.ModeSymlink != 0:
+		n.kind = kindLink
+	default:
+		n.kind = kindSpecial
+	}
+	return n
+}
+
+func (l *local) list(p string) ([]node, error) {
+	d, err := l.folder(p)
+	if err != nil {
+		return nil, err
+	}
+	defer d.close()
+	f, err := d.root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	names, err := f.Readdirnames(-1)
+	f.Close()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]node, 0, len(names))
+	for _, name := range names {
+		fi, err := d.root.Lstat(name)
+		if err != nil {
+			// Gone again, or unreadable. The caller must know that there
+			// was something.
+			out = append(out, node{name: name})
+			continue
+		}
+		out = append(out, nodeOf(name, fi))
+	}
+	return out, nil
+}
+
+func (l *local) lstat(p string) (node, error) {
+	if p == "" {
+		fi, err := l.root.Stat(".")
+		if err != nil {
+			return node{}, err
+		}
+		return nodeOf("", fi), nil
+	}
+	d, name, err := l.in(p)
+	if err != nil {
+		return node{}, err
+	}
+	defer d.close()
+	fi, err := d.root.Lstat(name)
+	if err != nil {
+		return node{}, err
+	}
+	return nodeOf(name, fi), nil
+}
+
+func (l *local) same(a, b node) bool {
+	x, ok := a.ref.(fs.FileInfo)
+	y, ok2 := b.ref.(fs.FileInfo)
+	return ok && ok2 && os.SameFile(x, y)
+}
+
+func (l *local) open(p string, want node) (source, error) {
+	d, name, err := l.in(p)
+	if err != nil {
+		return nil, err
+	}
+	defer d.close()
+	fi, err := d.root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if n := nodeOf(name, fi); n.kind != kindFile || !n.sameStamp(want) {
+		return nil, ErrChanged
+	}
+	f, err := d.root.OpenFile(name, os.O_RDONLY|openFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	now, err := f.Stat()
+	if err == nil && (!now.Mode().IsRegular() || !os.SameFile(fi, now)) {
+		err = ErrChanged
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return &localSource{File: f, l: l, p: p, want: nodeOf(name, fi)}, nil
+}
+
+type localSource struct {
+	*os.File
+	l    *local
+	p    string
+	want node
+}
+
+func (s *localSource) unchanged() error {
+	fi, err := s.Stat()
+	if err != nil {
+		return err
+	}
+	if !nodeOf("", fi).sameStamp(s.want) {
+		return ErrChanged
+	}
+	n, err := s.l.lstat(s.p)
+	if err != nil {
+		return err
+	}
+	if !n.sameStamp(s.want) || !s.l.same(n, s.want) {
+		return ErrChanged
+	}
+	return nil
+}
+
+func (s *localSource) sync() { syncRead(s.File) }
+
+func (l *local) create(p string, perm fs.FileMode, exact bool) (sink, error) {
+	d, name, err := l.in(p)
+	if err != nil {
+		return nil, err
+	}
+	defer d.close()
+	s := &localSink{exact: exact, perm: perm}
+	if exact {
+		perm = 0o600
+	}
+	s.File, err = d.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, createPerm(perm))
+	if err != nil {
+		return nil, full(err)
+	}
+	return s, nil
+}
+
+type localSink struct {
+	*os.File
+	exact bool
+	perm  fs.FileMode
+}
+
+func (s *localSink) Write(b []byte) (int, error) {
+	n, err := s.File.Write(b)
+	return n, full(err)
+}
+
+func (s *localSink) finish(mtime int64) (node, error) {
+	if s.exact {
+		if err := s.Chmod(s.perm); err != nil && !errors.Is(err, errors.ErrUnsupported) && !errors.Is(err, fs.ErrPermission) {
+			return node{}, err
+		}
+	}
+	setModTime(s.File, time.Unix(0, mtime)) // where the file system can
+	if err := s.Sync(); err != nil {
+		return node{}, full(err)
+	}
+	fi, err := s.Stat()
+	if err != nil {
+		return node{}, err
+	}
+	return nodeOf("", fi), full(s.Close())
+}
+
+// two opens the folders of two paths.
+func (l *local) two(p, q string, fn func(d *folder, a string, e *folder, b string) error) error {
+	d, a, err := l.in(p)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	e, b := d, q[strings.LastIndexByte(q, '/')+1:]
+	if dirOf(p) != dirOf(q) {
+		if e, b, err = l.in(q); err != nil {
+			return err
+		}
+		defer e.close()
+	}
+	return fn(d, a, e, b)
+}
+
+func (l *local) move(from, to string) error {
+	return l.two(from, to, func(d *folder, a string, e *folder, b string) error {
+		err := moveNoReplace(d, a, e, b)
+		if isCrossDevice(err) {
+			err = fmt.Errorf("%w: %w", errCrossDevice, err)
+		}
+		return full(linkError("rename", d, a, e, b, err))
+	})
+}
+
+func (l *local) swap(p, q string) error {
+	return l.two(p, q, func(d *folder, a string, e *folder, b string) error {
+		return linkError("swap", d, a, e, b, exchange(d, a, e, b))
+	})
+}
+
+func linkError(op string, d *folder, a string, e *folder, b string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &os.LinkError{Op: op, Old: filepath.Join(d.path, a), New: filepath.Join(e.path, b), Err: err}
+}
+
+func (l *local) remove(p string) error {
+	d, name, err := l.in(p)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	if err := unlink(d, name); err != nil {
+		return &fs.PathError{Op: "remove", Path: filepath.Join(d.path, name), Err: err}
+	}
+	return nil
+}
+
+func (l *local) mkdir(p string, perm fs.FileMode) error {
+	d, name, err := l.in(p)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	return full(d.root.Mkdir(name, perm))
+}
+
+func (l *local) rmdir(p string) error {
+	d, name, err := l.in(p)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	err = removeDir(d, name)
+	if err == nil {
+		return nil
+	}
+	if isNotEmpty(err) {
+		return ErrNotEmpty
+	}
+	return &fs.PathError{Op: "rmdir", Path: filepath.Join(d.path, name), Err: err}
+}
+
+func (l *local) syncDir(p string) error {
+	d, err := l.folder(p)
+	if err != nil {
+		return err
+	}
+	defer d.close()
+	return syncFolder(d.root)
+}
+
+func (l *local) clock(name string) (int64, error) {
+	s, err := l.create(name, 0o600, true)
+	if err != nil {
+		return 0, err
+	}
+	fi, err := s.(*localSink).Stat()
+	s.Close()
+	if rerr := l.remove(name); err == nil {
+		err = rerr
+	}
+	if err != nil {
+		return 0, err
+	}
+	return fi.ModTime().UnixNano(), nil
+}
+
+func (l *local) checkName(name string) error { return checkName(name) }
+
+// full marks an error that means that the disk is full.
+func full(err error) error {
+	if err != nil && isFull(err) {
+		return fmt.Errorf("%w: %w", errFull, err)
+	}
+	return err
+}
+
+// moveChecked renames where the system cannot refuse to replace: it makes a
+// second link, which never replaces anything, and removes the first. On
+// file systems without links, and for folders, it looks first and then
+// renames, so something that appears in between is replaced.
+func moveChecked(d *folder, a string, e *folder, b string) error {
+	fi, err := d.root.Lstat(a)
+	if err != nil {
+		return err
+	}
+	if fi.Mode().IsRegular() {
+		err := link(d, a, e, b)
+		if err == nil {
+			return unlink(d, a)
+		}
+		if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) || isCrossDevice(err) || isFull(err) {
+			return err
+		}
+	}
+	if _, err := e.root.Lstat(b); err == nil {
+		return fs.ErrExist
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return rename(d, a, e, b)
+}

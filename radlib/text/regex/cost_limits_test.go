@@ -42,8 +42,13 @@ func TestFindAllResultLimit(t *testing.T) {
 	// The limit is 4 Mi ints plus 256 a byte here: 33 MiB on 64-bit. The
 	// matches are not copied twice, so allocation stays under 2x that.
 	// TotalAlloc also counts the runtime's own allocations, which under
-	// -race on CI reached 1.52x (issue #87), so the bound is 7/4.
-	if got, max := after.TotalAlloc-before.TotalAlloc, uint64(limit)*uint64(strconv.IntSize/8)*7/4; got > max {
+	// -race on CI reached 1.79x (issue #87, windows/amd64), so the bound
+	// there is the full 2x; without -race it is 7/4.
+	max := uint64(limit) * uint64(strconv.IntSize/8) * 7 / 4
+	if testutil.RaceEnabled {
+		max = uint64(limit) * uint64(strconv.IntSize/8) * 2
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > max {
 		t.Errorf("allocated %d MB, want at most %d", got>>20, max>>20)
 	}
 	runtime.KeepAlive(all)

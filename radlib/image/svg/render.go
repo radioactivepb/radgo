@@ -665,9 +665,14 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 	}
 	defer r.release(layer)
 	layer.SetTransform(lm)
+	// Clip paths in force on the outer canvas are not in force on the
+	// layer.
+	clipping := r.clipping
+	r.clipping = map[effectKey]bool{}
 	for _, ch := range g.Children {
 		r.renderNode(layer, ch)
 	}
+	r.clipping = clipping
 	layer.ResetState()
 	visUser := transformRect(vis, fsInv)
 	for _, f := range g.Filters {

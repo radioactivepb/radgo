@@ -3,6 +3,8 @@ package svg
 import (
 	"math"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radlib/web/css"
@@ -51,18 +53,35 @@ type textDoc struct {
 	// and rotations.
 	x, y, dx, dy, rotate []float64
 	inh                  []textInh
+	// over is set when the raw text is far past the character budget.
+	over bool
 }
 
 // collectText gathers e's characters and elements.
 func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 	d := &textDoc{}
 	d.els = append(d.els, textEl{e: e, s: s, parent: -1})
+	// raw counts the characters before white space handling. Past
+	// rawMax the text cannot fit the budget even after collapsing, so
+	// collection stops before the copies are made.
+	raw, rawMax := 0, math.MaxInt
+	if left := *c.textChars; left < (math.MaxInt-1<<16)/4 {
+		rawMax = 4*left + 1<<16
+	}
 	var walk func(idx int, preserve bool)
 	walk = func(idx int, preserve bool) {
 		el := d.els[idx].e
 		for _, ct := range el.Content {
+			if d.over {
+				return
+			}
 			if ct.Child == nil {
 				if ct.Text != "" {
+					raw += utf8.RuneCountInString(ct.Text)
+					if raw > rawMax {
+						d.over = true
+						return
+					}
 					d.pieces = append(d.pieces, textPiece{el: idx, runes: []rune(ct.Text), preserve: preserve})
 				}
 				continue
@@ -100,6 +119,9 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 		}
 	}
 	walk(0, xmlSpace(e, inheritedSpace(e)))
+	if d.over {
+		return d
+	}
 	d.els[0].last = len(d.pieces)
 	d.whiteSpace()
 
@@ -223,7 +245,7 @@ func (d *textDoc) whiteSpace() {
 		if isLast && c2 == ' ' && len(p1.runes) > 0 && len(p2.runes) == 0 && last(p1) == ' ' {
 			dropLast(p1)
 		}
-		if strings.TrimSpace(string(p1.runes)) != "" {
+		if i1 != lastNonEmpty && hasNonSpace(p1.runes) {
 			lastNonEmpty = i1
 		}
 	}
@@ -242,7 +264,6 @@ func (c *conv) positions(d *textDoc) {
 	}
 	d.x, d.y, d.dx, d.dy = nan(), nan(), nan(), nan()
 	d.rotate = make([]float64, d.n)
-	last := 0.0
 	for _, el := range d.els {
 		count := el.end - el.start
 		if count == 0 {
@@ -260,17 +281,71 @@ func (c *conv) positions(d *textDoc) {
 				}
 			}
 		}
-		if v, ok := el.e.attr("rotate"); ok {
-			if rs, ok := parseNumbers(v); ok && len(rs) > 0 {
-				for i := 0; i < count; i++ {
-					if i < len(rs) {
-						last = rs[i]
-					}
-					d.rotate[el.start+i] = last
-				}
-			}
+	}
+	c.rotations(d)
+}
+
+// rotations resolves the rotate lists. An element's list sets its
+// characters in order and its last value repeats to the end of the
+// element; an inner element wins. Elements are visited innermost
+// last-created first, and each character is set once: next skips over
+// the characters already set, so deep nesting stays linear.
+func (c *conv) rotations(d *textDoc) {
+	next := make([]int32, d.n+1)
+	for i := range next {
+		next[i] = int32(i)
+	}
+	find := func(i int) int {
+		r := i
+		for int(next[r]) != r {
+			r = int(next[r])
+		}
+		for int(next[i]) != r {
+			n := int(next[i])
+			next[i] = int32(r)
+			i = n
+		}
+		return r
+	}
+	set := func(i int, v float64) {
+		if find(i) == i {
+			d.rotate[i] = v
+			next[i] = int32(i + 1)
 		}
 	}
+	for k := len(d.els) - 1; k >= 0; k-- {
+		el := d.els[k]
+		count := el.end - el.start
+		if count == 0 {
+			continue
+		}
+		v, ok := el.e.attr("rotate")
+		if !ok {
+			continue
+		}
+		rs, ok := parseNumbers(v)
+		if !ok || len(rs) == 0 {
+			continue
+		}
+		i := 0
+		for ; i < len(rs) && i < count; i++ {
+			set(el.start+i, rs[i])
+		}
+		last := rs[len(rs)-1]
+		for j := find(el.start + i); j < el.end; j = find(j) {
+			set(j, last)
+		}
+	}
+}
+
+// hasNonSpace reports whether rs holds a rune that is not white space.
+func hasNonSpace(rs []rune) bool {
+	for _, r := range rs {
+		if !unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
 }
 
 // lengthList reads a list of lengths; an invalid list is ignored.
@@ -357,6 +432,10 @@ func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
 		return
 	}
 	d := c.collectText(e, s)
+	if d.over {
+		*c.textChars = 0
+		return
+	}
 	if d.n == 0 {
 		return
 	}

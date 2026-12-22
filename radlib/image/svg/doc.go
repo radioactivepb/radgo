@@ -42,7 +42,8 @@
 // program never reads the system's fonts unless it asks to). Text
 // becomes glyph outlines when the tree is built: a <text> element turns
 // into a [Group] with Text set holding a [Path] per span and per
-// decoration, so renderers need nothing special. Supported: xml:space,
+// decoration, so renderers need nothing special but for colour glyphs
+// (see Emoji below). Supported: xml:space,
 // x, y, dx, dy and rotate lists (one entry per code point, as resvg
 // counts; Chrome counts UTF-16 units, which differs for characters
 // outside the Basic Multilingual Plane; as in resvg, characters of
@@ -62,11 +63,21 @@
 // ignored, as in Chrome and resvg. A text element's objectBoundingBox
 // is its box from the font metrics, as in browsers.
 // Not supported: vertical text (writing-mode tb and the vertical modes;
-// such text is left out), colour glyphs (an emoji with an outline draws
-// it in the fill colour, a bitmap-only glyph is left out), @font-face,
-// synthetic bold, <tref>, <altGlyph> and SVG fonts. The font shorthand,
+// such text is left out), SVG-in-OpenType colour glyphs (such an emoji
+// draws its plain outline in the fill colour), @font-face, synthetic bold, <tref>, <altGlyph> and SVG fonts. The font shorthand,
 // font-kerning and font-feature-settings work in style sheets and style
 // attributes but, as in SVG 2, not as attributes.
+//
+// Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps)
+// becomes a [Glyph] node, after the span's outlines, and is painted by
+// image/gfx/colorglyph at the resolution it is drawn at. As in Chrome it
+// keeps its own colours and takes only the opacity of the fill, and is
+// drawn once more for a stroke; fill="none" without a stroke hides it;
+// it slants with synthetic oblique; and in a clip path it clips to its
+// shape. Emoji characters take the first family listed by name that has
+// them, then the platform's emoji font (the generic family "emoji").
+// U+FE0F, skin tones and ZWJ sequences ask for a colour font whatever
+// the families, and U+FE0E for a plain one.
 //
 // Filters: every Filter Effects 1 primitive, run by
 // image/gfx/filtergraph, with filter and primitive units, regions and
@@ -117,8 +128,8 @@
 // layers, filtered groups or clip masks (at least 2^25 pixels) further
 // groups that need one are left out.
 //
-// One budget covers the work of all the filters and offscreen content of
-// a rendering together: 1024 units for each pixel of the output grown by
+// One budget covers the work of all the filters, offscreen content and
+// colour glyphs of a rendering together: 1024 units for each pixel of the output grown by
 // 256 pixels on every side, that is 1024 * (w+512) * (h+512). A unit is
 // about a nanosecond, so whatever the document holds, that part of the
 // work takes about a microsecond per pixel of the grown output. The
@@ -128,7 +139,9 @@
 // untrusted files bounds the time by choosing the output size. A drop
 // shadow of the whole output costs about 80 units a pixel. Shapes and opacity
 // layers drawn straight on the canvas are outside this budget: they cost
-// what drawing them with gfx costs, and MaxNodes bounds their number,
+// what drawing them with gfx costs (colour glyphs are in the budget
+// wherever they are drawn; an ordinary emoji of 16 px takes about 200,000
+// units, and one colorglyph refuses as too costly is left out), and MaxNodes bounds their number,
 // counting an SVG image again each time it is shown.
 //
 // A <filter> may have 256 primitives. A filtered group is worked on as

@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/shape"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx/colorglyph"
 	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
@@ -66,6 +67,7 @@ type textCache struct {
 	shapers   map[*sfnt.Font]*shape.Font
 	metrics   map[*sfnt.Font]*faceMetrics
 	outlines  map[glyphKey][]sfnt.Segment
+	colors    map[*sfnt.Font]*colorglyph.Font
 	fallback  map[fallbackKey]*sfnt.Font
 	primary   map[string]*sfnt.Font   // by request
 	used      map[string][]*sfnt.Font // fallback faces found, by request
@@ -153,8 +155,9 @@ type glyphKey struct {
 }
 
 type fallbackKey struct {
-	req string
-	r   rune
+	req  string
+	r    rune
+	pres emojiPres
 }
 
 func (c *conv) textCache() *textCache {
@@ -164,6 +167,7 @@ func (c *conv) textCache() *textCache {
 			shapers:    map[*sfnt.Font]*shape.Font{},
 			metrics:    map[*sfnt.Font]*faceMetrics{},
 			outlines:   map[glyphKey][]sfnt.Segment{},
+			colors:     map[*sfnt.Font]*colorglyph.Font{},
 			fallback:   map[fallbackKey]*sfnt.Font{},
 			primary:    map[string]*sfnt.Font{},
 			used:       map[string][]*sfnt.Font{},
@@ -697,7 +701,7 @@ func (c *conv) runeFace(st *spanStyle, r rune, prev *sfnt.Font) *sfnt.Font {
 		}
 	}
 	tc := c.textCache()
-	k := fallbackKey{st.reqKey, r}
+	k := fallbackKey{st.reqKey, r, presNone}
 	raw, ok := tc.fallback[k]
 	if !ok {
 		raw = c.fallbackFace(st, r)
@@ -852,6 +856,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 	type spanOut struct {
 		st      *spanStyle
 		glyphs  *gfx.Path
+		colors  []Glyph
 		deco    [3]*gfx.Path
 		visible bool
 	}
@@ -947,7 +952,16 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				}
 				box.addRect(gfx.Rect{X: 0, Y: -k.ascent, W: adv, H: k.ascent - k.descent}, k.xf.Then(spanXf))
 				for _, gl := range k.glyphs {
-					c.appendGlyph(o.glyphs, gl, k.xf.Then(spanXf))
+					xf := k.xf.Then(spanXf)
+					if cf := c.colorFont(gl.face); cf.IsColorGlyph(gl.id) {
+						m := gfx.Translate(gl.x, gl.y)
+						if gl.oblique {
+							m.C = -syntheticSlant
+						}
+						o.colors = append(o.colors, Glyph{Font: cf, ID: gl.id, Size: st.size, Transform: m.Then(xf)})
+						continue
+					}
+					c.appendGlyph(o.glyphs, gl, xf)
 				}
 			}
 			k := st.size / m.upem
@@ -967,6 +981,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				// Path for both.
 				last := &outs[n-1]
 				appendPath(last.glyphs, o.glyphs)
+				last.colors = append(last.colors, o.colors...)
 				for di := range o.deco {
 					if o.deco[di] != nil {
 						if last.deco[di] == nil {
@@ -989,9 +1004,9 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 		if !o.visible {
 			continue
 		}
-		add := func(data *gfx.Path, s *cascade.Style) {
+		add := func(data *gfx.Path, s *cascade.Style) *Path {
 			if data == nil || data.Empty() || !c.spend() {
-				return
+				return nil
 			}
 			p := &Path{Data: data}
 			c.paintBox(p, nil, s, bbox)
@@ -1003,10 +1018,17 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				p.Aliased = true
 			}
 			g.Children = append(g.Children, p)
+			return p
 		}
 		add(o.deco[0], o.st.deco[0])
 		add(o.deco[1], o.st.deco[1])
-		add(o.glyphs, o.st.s)
+		p := add(o.glyphs, o.st.s)
+		if len(o.colors) > 0 {
+			if p == nil {
+				p = c.spanPaint(o.st.s, bbox)
+			}
+			c.colorGlyphNodes(g, o.colors, p)
+		}
 		add(o.deco[2], o.st.deco[2])
 	}
 	return bbox, true
@@ -1171,7 +1193,11 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 		}
 	}
 	faces := make([]*sfnt.Font, n)
+	c.emojiFaces(ch, rs, spanOf, faces)
 	for i, r := range rs {
+		if faces[i] != nil {
+			continue // an emoji
+		}
 		st := ch.spans[spanOf[i]].st
 		if i > 0 && spanOf[i-1] == spanOf[i] && faces[i-1] != nil && joinsPrevious(r) {
 			faces[i] = faces[i-1]

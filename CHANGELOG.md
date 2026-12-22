@@ -241,6 +241,7 @@ Branch `v0.3` (the old v2.1 line).
 - window (macOS): Cmd+Q while a modal window (a dialog in its own window) is open asks every window to close, as the Quit item in the application menu does. It did nothing when the app had a menu item of its own with that key (#111).
 - window (macOS): when a dialog or tool window that has the keyboard closes or is hidden, its owner gets the keyboard back. After a dialog no window had it, so keys did nothing until a click (#111).
 - widget: the focus ring or shadow of a widget no longer stays on the screen when a parent moves or drops it, such as the shadow of a closed toast above one that still shows (#137).
+- widget/terminal: the focus ring of an `Output` lies inside the widget. Its outer half was drawn outside, where it was missing or stayed behind when the focus came or went (#139).
 
 ## Unreleased (0.2.2)
 

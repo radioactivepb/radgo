@@ -30,6 +30,7 @@ Branch `v0.4`.
 - math/geom (#89, Experimental): `Polygon.Triangulate` splits a valid polygon with holes into triangles that cover it exactly, as indices into its own vertices. No points are added, and the result is the same on every platform.
 
 ### RadUI
+- window: on macOS an image dragged out of a window (`Window.StartDrag` with an `image/` type) follows the pointer as a small picture. If the drag has no `text/uri-list`, the image is also offered to other apps as a file, for copying only, so Finder and web pages take the drop. The file is in the temporary folder; it is deleted unless another app took the drag, and then macOS clears it.
 
 ## Unreleased (0.3)
 

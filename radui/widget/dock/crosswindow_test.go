@@ -66,10 +66,14 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		at   gfx.Point // in the main window, 800 by 600
+		pad  string    // after the dropped data
 		want string
 	}{
-		{"left edge", gfx.Point{X: 4, Y: 300}, "H([b] [a] C [d])"},
-		{"bottom edge", gfx.Point{X: 400, Y: 597}, "V(H([a] C [d]) [b])"},
+		{"left edge", gfx.Point{X: 4, Y: 300}, "", "H([b] [a] C [d])"},
+		{"bottom edge", gfx.Point{X: 400, Y: 597}, "", "V(H([a] C [d]) [b])"},
+		// Windows gives a private format's whole memory block, which may
+		// be larger than the data (GlobalSize).
+		{"padded data", gfx.Point{X: 4, Y: 300}, "\x00\x00\x00", "H([b] [a] C [d])"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			old := openTool
@@ -132,7 +136,8 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 			if mh.accepted != mimes[0] || d.ind.r.Empty() {
 				t.Fatalf("accepted %q, indicator %v", mh.accepted, d.ind.r)
 			}
-			mr.Handle(window.DropEvent{Kind: window.DropDrop, X: tc.at.X, Y: tc.at.Y, Mime: mh.accepted, Data: fh.started[mh.accepted]})
+			mr.Handle(window.DropEvent{Kind: window.DropDrop, X: tc.at.X, Y: tc.at.Y, Mime: mh.accepted,
+				Data: append(slices.Clone(fh.started[mh.accepted]), tc.pad...)})
 			fr.Handle(window.DragEndEvent{Action: window.DragCopy, Kind: window.DragEndDropped})
 			if err := mr.Frame(); err != nil {
 				t.Fatal(err)

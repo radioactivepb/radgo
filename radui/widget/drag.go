@@ -197,6 +197,13 @@ func (d *Drag) sessionID() string {
 	return strconv.Itoa(os.Getpid()) + "-" + strconv.FormatUint(d.id, 10)
 }
 
+// isSession reports whether data, dropped as dragMime, names d's
+// session. It may end in NULs: Windows hands over the whole memory block
+// of a private format, which may be larger than what was put in it.
+func (d *Drag) isSession(data []byte) bool {
+	return strings.TrimRight(string(data), "\x00") == d.sessionID()
+}
+
 // osData returns what the desktop carries for d.
 func (d *Drag) osData() map[string][]byte {
 	m := make(map[string][]byte, len(d.Data)+3)

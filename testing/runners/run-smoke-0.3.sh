@@ -542,11 +542,30 @@ shot() { # qa2sys screenshot ARGS: opens the picture; notes and removes the port
   [ -n "$png" ] && open_file "$png"
   return 0
 }
+# mac_recording ITEM: has macOS ask for Screen Recording if Terminal does
+# not have it. Fails, with a note, while it is missing: macOS may count
+# the answer only after Terminal was opened again.
+mac_recording() {
+  local a
+  limit 60 "$BIN/qa2sys" screenshot monitors
+  has '^permission: true' && return 0
+  echo "Step 2: macOS asks whether your terminal may record this computer's screen and audio."
+  echo "Choose Open System Settings and turn the switch for your terminal on. If macOS offers"
+  echo "\"Quit & Reopen\", choose Later. If it does not ask, the switch is in System Settings >"
+  echo "Privacy & Security > Screen & System Audio Recording."
+  limit 60 "$BIN/qa2sys" screenshot monitors -request
+  printf 'Press Enter when the switch is on. '; read_tty a
+  limit 60 "$BIN/qa2sys" screenshot monitors
+  has '^permission: true' && { note "Screen Recording counts at once"; return 0; }
+  note "Terminal has no Screen Recording permission yet: quit Terminal, open it again, then run: bash $REPO/testing/runners/run-smoke-0.3.sh --only $1"
+  return 1
+}
 do_screenshot() {
   build qa2sys || { bad "building qa2sys failed"; return; }
   if [ "$OS" = mac ]; then
     shot window; sleep 2
-    echo "Step 2: choose a window."; shot pick
+    mac_recording screenshot || { [ "$res" = FAIL ] || res=SKIP; return; }
+    echo "Step 3: choose a window."; shot pick
   else
     shot screen; sleep 2
     echo "Step 2: choose a window."; shot pick
@@ -687,11 +706,18 @@ do_install() {
     INSTALLED=1
     limit 120 "$WORK/qa2sys.app/Contents/MacOS/qa2sys" install
     app=$(sed -n 's/^installed in: //p' "$OUT")
-    if ! has '^RESULT PASS' || [ ! -d "$app" ]; then bad "install: $(tail -n 1 "$OUT")"; return; fi
+    if ! has '^RESULT PASS' || [ ! -d "$app" ]; then
+      bad "install: $(tail -n 1 "$OUT")"
+      # The app may have moved before the failure: take it away again.
+      limit 60 "$BIN/qa2sys" uninstall
+      for f in /Applications/qa2sys.app "$HOME/Applications/qa2sys.app"; do [ -e "$f" ] && bad "$f is still there"; done
+      INSTALLED=0; return
+    fi
     note "installed in $app"
     [ -e "$WORK/qa2sys.app" ] && bad "the downloaded app is still in its old place"
     limit 60 "$app/Contents/MacOS/qa2sys" install status
     has '^running installed copy: yes' || bad "install status does not say it runs from the installed copy"
+    has "^opens .qa2 files: $APPID" || bad "macOS does not open .qa2 files with it: $(grep '^opens' "$OUT")"
     limit 120 "$app/Contents/MacOS/qa2sys" uninstall
     if has '^RESULT PASS uninstall'; then INSTALLED=0; else bad "uninstall: $(tail -n 1 "$OUT")"; fi
     [ -e "$app" ] && bad "$app is still there"
@@ -816,7 +842,10 @@ do_e2e() {
   echo "Small windows open and close by themselves. Leave the keyboard and mouse alone."
   if [ "$OS" = mac ]; then
     gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run 'E2E$' ./window
-    passed TestCocoaOwnedE2E TestCocoaToolWindowE2E; count_tests
+    passed TestCocoaOwnedE2E TestCocoaToolWindowE2E TestDialogWindowKeysE2E; count_tests
+    # Every emoji of this macOS's own font, as a picker tile and as text (#108).
+    gotest "$UI" go test -count=1 -timeout 10m -v -run '^TestSystemEmojiVisible$' ./widget/emojipicker
+    passed TestSystemEmojiVisible; count_tests
     gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run '^Test(NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' ./a11y
     passed TestNSAccessibility TestDialogWindowSubrole; count_tests
     return
@@ -917,11 +946,7 @@ do_ime() { app composer && app terminal && ask; }
 do_screenrec() {
   build qa2sys || { bad "building qa2sys failed"; return; }
   SCREENSHOT_MADE=1
-  limit 150 "$BIN/qa2sys" screenshot screen -request
-  if has 'permission denied'; then
-    skip "waiting for the permission: allow it, quit and reopen Terminal, then run: bash $REPO/testing/runners/run-smoke-0.3.sh --only screenrec"
-    return
-  fi
+  mac_recording screenrec || { [ "$res" = FAIL ] || res=SKIP; return; }
   shot screen && ask
 }
 do_x11() {

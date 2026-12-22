@@ -413,3 +413,31 @@ func TestAppKey(t *testing.T) {
 		t.Error("standard Quit counted as an app key")
 	}
 }
+
+// Command-Q alone is the key that quits while a dialog is open (#111).
+func TestQuitChord(t *testing.T) {
+	const capsLock = 1 << 16
+	for _, tc := range []struct {
+		chars, plain string
+		flags        uint64
+		want         bool
+	}{
+		{"q", "q", nsCommand, true},
+		{"Q", "Q", nsCommand | capsLock, true},
+		{"q", "\u0439", nsCommand, true}, // Russian
+		{"q", ";", nsCommand, true},      // Greek
+		{"\u0439", "q", nsCommand, true}, // no Latin letter with Command
+		{"x", "q", nsCommand, false},     // Dvorak - QWERTY Command: Cut
+		{"q", "'", nsCommand, true},      // and its Q
+		{"q", "q", nsCommand | nsShift, false},
+		{"q", "q", nsCommand | nsControl, false},
+		{"q", "q", nsCommand | nsOption, false},
+		{"q", "q", 0, false},
+		{"w", "w", nsCommand, false},
+		{"", "", nsCommand, false},
+	} {
+		if got := quitChord(tc.chars, tc.plain, tc.flags); got != tc.want {
+			t.Errorf("quitChord(%q, %q, %#x) = %v", tc.chars, tc.plain, tc.flags, got)
+		}
+	}
+}

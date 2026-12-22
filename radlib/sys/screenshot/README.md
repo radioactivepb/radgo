@@ -250,7 +250,7 @@ Area captures r, in desktop coordinates, clipped to the desktop. Parts of r that
 func Pick(ctx context.Context, o *Options) (*Shot, error)
 ```
 
-Pick lets the user choose the screen, a window or an area with the desktop's own tool and returns what they chose. ErrCancelled if they cancel; ErrUnsupported on Windows and on X11 without a portal.
+Pick lets the user choose the screen, a window or an area with the desktop's own tool and returns what they chose. ErrCancelled if they cancel; ErrUnsupported on Windows and on X11 without a portal; ErrPermission on macOS without the Screen Recording permission, which its own picker needs too when a program starts it.
 
 <details><summary>Example</summary>
 <p>

@@ -73,12 +73,16 @@ func (d realDisk) files(all bool) map[string]string {
 func tempDir(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
-	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
+	// Go puts the folders of tests in GOTMPDIR if that is set.
+	tmp := os.Getenv("GOTMPDIR")
+	if tmp == "" {
+		tmp = os.TempDir()
+	}
+	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(real, tmp+string(filepath.Separator)) {

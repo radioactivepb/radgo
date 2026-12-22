@@ -52,8 +52,11 @@ func TestRegDeleteKeyNoLink(t *testing.T) {
 	}
 	RegSetDWORD(HKEY_CURRENT_USER, key, "B", 1)
 	RegSetString(HKEY_CURRENT_USER, key, "Other", "x")
-	if err := RegDeleteKeyNoLink(HKEY_CURRENT_USER, key, []string{"A", "B", "Missing"}); err == nil {
-		t.Error("deleted a key that still held another value")
+	if err := RegDeleteKeyNoLink(HKEY_CURRENT_USER, key, []string{"A", "B", "Missing"}); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := RegString(HKEY_CURRENT_USER, key, "Other"); err != nil || v != "x" {
+		t.Errorf("another value or the key went: %q, %v", v, err)
 	}
 	if _, err := RegString(HKEY_CURRENT_USER, key, "A"); err == nil {
 		t.Error("value A left")

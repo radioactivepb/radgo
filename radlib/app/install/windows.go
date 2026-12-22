@@ -277,7 +277,7 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 }
 
 // deleteUninstallKey removes the values Install writes and then the key
-// itself if nothing else is left in it. It never deletes a tree: if the
+// itself if no other value is left in it. It never deletes a tree: if the
 // key were a registry link, RegDeleteTree would empty the tree it points
 // to.
 func deleteUninstallKey(key string) error {

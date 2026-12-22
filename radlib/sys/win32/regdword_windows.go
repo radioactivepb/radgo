@@ -65,6 +65,7 @@ var (
 	procRegOpenKeyExW    = advapi32.Proc("RegOpenKeyExW")
 	procRegQueryValueExW = advapi32.Proc("RegQueryValueExW")
 	procRegDeleteValueW  = advapi32.Proc("RegDeleteValueW")
+	procRegEnumValueW    = advapi32.Proc("RegEnumValueW")
 )
 
 // ErrRegLink is returned by RegDeleteKeyNoLink for a registry symbolic
@@ -77,13 +78,14 @@ var ErrRegLink = errors.New("win32: registry key is a symbolic link")
 // ErrRegLink when one of them is a registry symbolic link, then deletes
 // through that same handle, so no link is followed: RegDeleteTree and
 // RegDeleteKeyValue follow links and change the tree they point to. A
-// value that is missing is not an error; a key with other values or
-// subkeys stays, with the error from RegDeleteKey.
+// value that is missing is not an error; a key that still holds other
+// values stays (nil error), one with subkeys stays with RegDeleteKey's
+// error.
 func RegDeleteKeyNoLink(root HKEY, key string, values []string) error {
 	if key == "" {
 		return syscall.EINVAL
 	}
-	for _, p := range []*Proc{procRegOpenKeyExW, procRegQueryValueExW, procRegDeleteValueW, procRegDeleteKeyW, procRegCloseKey} {
+	for _, p := range []*Proc{procRegOpenKeyExW, procRegQueryValueExW, procRegDeleteValueW, procRegEnumValueW, procRegDeleteKeyW, procRegCloseKey} {
 		if err := p.Find(); err != nil {
 			return err
 		}
@@ -123,8 +125,12 @@ func RegDeleteKeyNoLink(root HKEY, key string, values []string) error {
 		name, _ := utf16z("SymbolicLinkValue")
 		var size uint32
 		r, _, _ = procRegQueryValueExW.Call(uintptr(h), uintptr(unsafe.Pointer(&name[0])), 0, 0, 0, uintptr(unsafe.Pointer(&size)))
-		if r == ERROR_SUCCESS || syscall.Errno(r) == syscall.ERROR_MORE_DATA {
+		switch syscall.Errno(r) {
+		case syscall.ERROR_FILE_NOT_FOUND:
+		case 0, syscall.ERROR_MORE_DATA:
 			return ErrRegLink
+		default:
+			return syscall.Errno(r)
 		}
 	}
 	for _, v := range values {
@@ -136,6 +142,13 @@ func RegDeleteKeyNoLink(root HKEY, key string, values []string) error {
 		if r != ERROR_SUCCESS && syscall.Errno(r) != syscall.ERROR_FILE_NOT_FOUND {
 			return syscall.Errno(r)
 		}
+	}
+	// A value someone else wrote keeps the key (RegDeleteKey would
+	// delete it with its values).
+	var nb [256]uint16
+	n := uint32(len(nb))
+	if r, _, _ := procRegEnumValueW.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&nb[0])), uintptr(unsafe.Pointer(&n)), 0, 0, 0, 0); r != 259 { // ERROR_NO_MORE_ITEMS
+		return nil
 	}
 	empty, _ := utf16z("")
 	r, _, _ := procRegDeleteKeyW.Call(uintptr(h), uintptr(unsafe.Pointer(&empty[0])))

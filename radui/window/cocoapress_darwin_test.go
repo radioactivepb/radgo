@@ -42,6 +42,9 @@ func buttonLog(evs []Event) []string {
 		if e.Pressed {
 			s = "down"
 		}
+		if e.X < 0 {
+			s += " outside"
+		}
 		out = append(out, fmt.Sprint(s, " ", e.Button))
 	}
 	return out
@@ -140,10 +143,10 @@ func TestCocoaLostReleaseE2E(t *testing.T) {
 			evs  []uint64
 			want []string
 		}{
-			{"a move", []uint64{evLeftDown, evMouseMoved}, []string{"down 1", "up 1"}},
-			{"the same button", []uint64{evLeftDown, evLeftDown, evLeftUp}, []string{"down 1", "up 1", "down 1", "up 1"}},
-			{"another button", []uint64{evLeftDown, evRightDown, evRightUp}, []string{"down 1", "up 1", "down 2", "up 2"}},
-			{"a late release", []uint64{evLeftDown, evMouseMoved, evLeftUp}, []string{"down 1", "up 1"}},
+			{"a move", []uint64{evLeftDown, evMouseMoved}, []string{"down 1", "up outside 1"}},
+			{"the same button", []uint64{evLeftDown, evLeftDown, evLeftUp}, []string{"down 1", "up outside 1", "down 1", "up 1"}},
+			{"another button", []uint64{evLeftDown, evRightDown, evRightUp}, []string{"down 1", "up outside 1", "down 2", "up 2"}},
+			{"a late release", []uint64{evLeftDown, evMouseMoved, evLeftUp}, []string{"down 1", "up outside 1"}},
 			{"a drag", []uint64{evLeftDown, evLeftDragged, evLeftUp}, []string{"down 1", "up 1"}},
 		} {
 			for _, typ := range c.evs {

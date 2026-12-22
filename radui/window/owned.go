@@ -95,6 +95,17 @@ func (w *Window) modalBlocker() *Window {
 	return nil
 }
 
+// inModal reports whether a modal window is open at w: w or a window it
+// belongs to is one, or waits for one.
+func (w *Window) inModal() bool {
+	for o := w.Toplevel(); o != nil; o = o.owner {
+		if o.modal || o.modalBlocker() != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // raiseModal answers a press on a window that a modal window holds
 // back: it asks for the modal window to come to the front, or at least
 // to draw the user's eye.

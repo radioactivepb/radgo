@@ -193,8 +193,9 @@ func (f *Font) cbdtPNG(g uint32, ppem int) (pg pngGlyph, hasExt bool) {
 
 // PNG returns the PNG image of bitmap glyph g from the strike PPEM
 // selects (0 for the largest), from sbix or else CBDT, as
-// hb_ot_color_glyph_reference_png, or nil. The slice aliases the font
-// data.
+// hb_ot_color_glyph_reference_png, or nil. When an sbix strike has no
+// image for g, the next larger strike that has one is used. The slice
+// aliases the font data.
 func (f *Font) PNG(g sfnt.GlyphID, ppem int) []byte {
 	if pg, ok := f.sbixPNG(uint32(g), ppem); ok {
 		return pg.png
@@ -243,28 +244,44 @@ func parseSbix(b []byte, numGlyphs int) sbixTable {
 
 func (t *sbixTable) hasData() bool { return t.d != nil }
 
-// strike chooses the smallest strike at least ppem in size, or the
-// largest.
-func (t *sbixTable) strike(ppem int) data {
-	if len(t.ppems) == 0 {
-		return nil
-	}
+// choose returns the index in t.ppems of the smallest strike at least
+// ppem in size, or of the largest. ppems must not be empty.
+func (t *sbixTable) choose(ppem int) int {
 	req := ppem
 	if req <= 0 {
 		req = 1 << 30
 	}
-	i := sort.SearchInts(t.ppems, req)
-	if i == len(t.ppems) {
-		i--
-	}
-	return t.strikes[t.byPPEM[t.ppems[i]]]
+	return min(sort.SearchInts(t.ppems, req), len(t.ppems)-1)
 }
 
-// sbixPNG locates glyph g's PNG (SBIXStrike::get_glyph_blob and
-// get_png_extents with scale false).
+// maxSbixTries bounds the strikes looked at for one glyph, against a font
+// made of thousands of strikes; Apple Color Emoji has nine.
+const maxSbixTries = 64
+
+// sbixPNG locates glyph g's PNG in the strike ppem selects or, when that
+// one has none for g, in the next larger one that does. HarfBuzz looks
+// at the one strike only, but Apple Color Emoji of macOS 26 leaves some
+// 150 glyphs out of its middle strikes (radgo #108). A smaller strike is
+// not tried: enlarged, it would look worse than g's outline, if g has
+// one.
 func (f *Font) sbixPNG(g uint32, ppem int) (pngGlyph, bool) {
 	t := &f.sbix
-	s := t.strike(ppem)
+	if len(t.ppems) == 0 {
+		return pngGlyph{}, false
+	}
+	first := t.choose(ppem)
+	for i := first; i < min(len(t.ppems), first+maxSbixTries); i++ {
+		if pg, ok := f.sbixStrikePNG(t.strikes[t.byPPEM[t.ppems[i]]], g); ok {
+			return pg, true
+		}
+	}
+	return pngGlyph{}, false
+}
+
+// sbixStrikePNG locates glyph g's PNG in strike s
+// (SBIXStrike::get_glyph_blob and get_png_extents with scale false).
+func (f *Font) sbixStrikePNG(s data, g uint32) (pngGlyph, bool) {
+	t := &f.sbix
 	sppem := int(s.u16(0))
 	if s == nil || sppem == 0 {
 		return pngGlyph{}, false

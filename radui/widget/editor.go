@@ -917,7 +917,23 @@ func (ed *editor) wordUnder(p gfx.Point) (int, int) {
 	if d, _, ok := ed.lay.ClusterAt(p.X, p.Y); ok {
 		return words.At(ed.text, ed.fromDisplay(d))
 	}
-	return words.Around(ed.text, ed.fromDisplay(ed.lay.Index(p.X, p.Y)))
+	i := lineLast(ed.lay, ed.lay.Text, ed.lay.Index(p.X, p.Y), p.Y)
+	return words.Around(ed.text, ed.fromDisplay(i))
+}
+
+// lineLast returns i, the offset that l.Index gives at the height y, or the
+// start of the character before it when i starts the next line: a line
+// wrapped without a space ends where that one starts.
+func lineLast(l interface {
+	Caret(i int) (x, top, bottom float64)
+}, s string, i int, y float64) int {
+	if k := clusterStart(s, i-1); k < i {
+		_, top, bottom := l.Caret(k)
+		if _, t, _ := l.Caret(i); t != top && y < bottom {
+			return k
+		}
+	}
+	return i
 }
 
 // pointer handles a press, drag or release at p in layout coordinates.

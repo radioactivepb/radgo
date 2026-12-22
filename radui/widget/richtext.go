@@ -471,7 +471,7 @@ func (t *RichText) Event(e Event) bool {
 				if k, _, ok := t.lay.ClusterAt(e.Pos.X, e.Pos.Y); ok {
 					t.anchor, t.caret = words.At(t.lay.Text, k)
 				} else {
-					t.anchor, t.caret = words.Around(t.lay.Text, i)
+					t.anchor, t.caret = words.Around(t.lay.Text, lineLast(t.lay, t.lay.Text, i, e.Pos.Y))
 				}
 			case e.Clicks >= 3:
 				t.anchor, t.caret = 0, len(t.lay.Text)

@@ -72,8 +72,8 @@ Functions that approximate curves take an explicit tolerance in coordinate units
 Polygon boolean operations ([Boolean](<#Boolean>), [Clean](<#Clean>), [UnionAll](<#UnionAll>)), offsets ([OffsetPolygons](<#OffsetPolygons>), [OffsetPolylines](<#OffsetPolylines>)) and Minkowski sums ([MinkowskiSum](<#MinkowskiSum>), [MinkowskiSweep](<#MinkowskiSweep>)) add a third rule: they snap to a grid. Every output vertex is a multiple of [BoolOptions](<#BoolOptions>).Grid, a power of two that by default keeps about 15 significant digits of the largest coordinate. On that grid the work is exact, so:
 
 - every result passes [MultiPolygon.Validate](<#MultiPolygon.Validate>);
-- a boolean result is within Grid·√2/2 of the exact one, an offset within that plus the offset's Tolerance, a Minkowski sum within 3·Grid;
 - parts thinner than about Grid vanish and vertices closer than that merge (pass a coarser Grid to clean up more);
+- apart from that, a boolean result is within Grid·√2/2 of the exact one, an offset within that plus the offset's Tolerance, a Minkowski sum within 3·Grid (its inputs are cleaned first, so their thin parts vanish too);
 - results are the same bits on every platform: no step depends on how a platform rounds or fuses floating\-point operations.
 
 ### Untrusted input
@@ -1509,11 +1509,13 @@ Experimental: new in 0.3.
 func MinkowskiSum(a, b Polygon, opt *BoolOptions) (MultiPolygon, error)
 ```
 
-MinkowskiSum returns the Minkowski sum of a and b, \{p \+ q : p in a, q in b\}, as a valid MultiPolygon: the area a covers when its origin moves over every point of b. a and b may have holes and need not be valid; each is first cleaned as [Clean](<#Clean>)(MultiPolygon\{p\}.RingSet()) does. A polygon with no area gives an empty result. To erode a by b (the Minkowski difference), pass b turned half a turn about the origin: b.Transform(Scale(\-1, \-1)).
+MinkowskiSum returns the Minkowski sum of a and b, \{p \+ q : p in a, q in b\}, as a valid MultiPolygon: the area a covers when its origin moves over every point of b. a and b may have holes and need not be valid; each is first cleaned as [Clean](<#Clean>)(MultiPolygon\{p\}.RingSet()) does. A polygon with no area gives an empty result.
+
+MinkowskiSum(a, b.Transform(Scale(\-1, \-1))) gives \{p − q\}, what Clipper2 calls the Minkowski difference. It grows a; it is not an erosion. To erode a by b (\{p : p \+ q in a for every q in b\}), put a as a hole in a rectangle larger than a by more than b's size on every side, take the sum of that frame with b turned half a turn, and subtract the sum from a.
 
 The sum is the union of a parallelogram for every pair of edges of a and b, with a translated to one vertex of each ring of b and b to one vertex of each ring of a. It needs 4·n·m raw vertices for inputs of n and m vertices; above MaxVertices it fails with [ErrTooLarge](<#ErrNonFinite>). Two convex polygons without holes take a faster path: their edges merged by angle, n \+ m vertices.
 
-opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest power of two with 2·(max|a| \+ max|b|)/Grid ≤ 2^50, where max|a| is a's largest |coordinate|. Both inputs are snapped to the grid before the sums are formed, so every sum is exact, and the result is within 3·Grid of the exact sum.
+opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest power of two with 2·(max|a| \+ max|b|)/Grid ≤ 2^50, where max|a| is a's largest |coordinate|. Both inputs are cleaned on the grid before the sums are formed, so every sum is exact. Parts of an input thinner than about Grid vanish in that cleaning, as in [Clean](<#Clean>); apart from that, the result is within 3·Grid of the exact sum.
 
 Errors: [ErrNonFinite](<#ErrNonFinite>) (an [InputError](<#InputError>) with Input 0 for a, 1 for b) for a NaN or infinite coordinate; [ErrTooLarge](<#ErrNonFinite>) for too many vertices or too much work; [ErrRange](<#ErrNonFinite>) when the coordinates do not fit the grid.
 

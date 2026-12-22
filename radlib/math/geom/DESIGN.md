@@ -150,7 +150,11 @@ follows records the choices, and where the code differs from the note.
   exact sign of the edges' cross product; parallel pairs are dropped.
 - Both inputs are first cleaned on a grid chosen for 2·(max|A| + max|B|),
   so every vertex sum is exact and every piece is exactly a
-  parallelogram. The result is within 3·Grid of the exact sum.
+  parallelogram. Parts of an input thinner than about Grid vanish in
+  that cleaning; apart from that the result is within 3·Grid of the
+  exact sum. `MinkowskiSum(a, −b)` is Clipper2's "Minkowski
+  difference", a dilation; erosion needs the complement (documented on
+  MinkowskiSum).
 - Two convex polygons without holes merge their edges by angle (n + m
   vertices). The raw vertex count (4·n·m for the general path) is
   checked against MaxVertices before any piece is built.

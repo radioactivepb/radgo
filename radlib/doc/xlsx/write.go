@@ -109,6 +109,11 @@ type SheetWriter struct {
 	filter *Range
 	links  []sheetLink
 	hidden bool
+	// cfXML and valXML are the conditionalFormatting and
+	// dataValidation elements added; nRules counts the rules.
+	cfXML  []string
+	valXML []string
+	nRules int
 }
 
 type sheetLink struct {
@@ -568,6 +573,16 @@ func (s *SheetWriter) xml(p *opc.Writer, part string) []byte {
 			fmt.Fprintf(&b, `<mergeCell ref="%s"/>`, m)
 		}
 		b.WriteString("</mergeCells>")
+	}
+	for _, cf := range s.cfXML {
+		b.WriteString(cf)
+	}
+	if len(s.valXML) > 0 {
+		fmt.Fprintf(&b, `<dataValidations count="%d">`, len(s.valXML))
+		for _, v := range s.valXML {
+			b.WriteString(v)
+		}
+		b.WriteString("</dataValidations>")
 	}
 	if len(s.links) > 0 {
 		b.WriteString("<hyperlinks>")

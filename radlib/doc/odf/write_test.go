@@ -603,14 +603,18 @@ func TestOpenDocumentSchema(t *testing.T) {
 	}
 }
 
-// TestSmokeFiles writes report.odt and table.ods for the 0.3 smoke list
-// with -smokedir=DIR.
+// TestSmokeFiles writes report.odt, table.ods and report.docx (the
+// same document as Word) for the 0.3 smoke list with -smokedir=DIR.
 func TestSmokeFiles(t *testing.T) {
 	odt, ods := writeODT(t, testDocument(t)), writeODS(t, testSheet())
+	var dx bytes.Buffer
+	if err := testDocument(t).Write(&dx); err != nil {
+		t.Fatal(err)
+	}
 	if *smokeDir == "" {
 		t.Skip("-smokedir not set")
 	}
-	for name, data := range map[string][]byte{"report.odt": odt, "table.ods": ods} {
+	for name, data := range map[string][]byte{"report.odt": odt, "table.ods": ods, "report.docx": dx.Bytes()} {
 		if err := os.WriteFile(filepath.Join(*smokeDir, name), data, 0o644); err != nil {
 			t.Fatal(err)
 		}

@@ -84,8 +84,23 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	}
 	doc := &Document{}
 	rd.doc = doc
+	rd.inBody = true
 	doc.Blocks = rd.blocks(body, rd.rels)
-	if sp := body.child("sectPr"); sp != nil {
+	rd.inBody = false
+	sp := body.child("sectPr")
+	if sp != nil {
+		doc.Section = rd.section(sp, rd.rels)
+	} else {
+		doc.Section = rd.section(&elem{name: "sectPr"}, rd.rels)
+	}
+	evenOdd := false
+	for _, rel := range rels {
+		if rel.HasType("/settings") && !rel.External {
+			evenOdd = rd.readEvenOdd(rel.Target)
+		}
+	}
+	rd.resolveSections(evenOdd)
+	if sp != nil {
 		if sz := sp.child("pgSz"); sz != nil {
 			w, _ := strconv.ParseFloat(sz.attr("w"), 64)
 			h, _ := strconv.ParseFloat(sz.attr("h"), 64)
@@ -123,6 +138,18 @@ type reader struct {
 	// imageData caches the bytes of each image part, so a part referenced
 	// many times is read and retained once.
 	imageData map[string][]byte
+
+	// inBody is set while the main body is read, tableDepth counts the
+	// tables open around the paragraph being read: only body paragraphs
+	// outside tables can end a section.
+	inBody     bool
+	tableDepth int
+	// sections and secRefs are the sections read so far, in document
+	// order, with their own header and footer references.
+	sections []*Section
+	secRefs  []sectRefs
+	// hdrFtrCache holds each header or footer part's blocks, read once.
+	hdrFtrCache map[string][]Block
 }
 
 // style is a paragraph, character or table style.
@@ -355,6 +382,8 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 }
 
 func (rd *reader) table(e *elem, rels map[string]opc.Rel) *Table {
+	rd.tableDepth++
+	defer func() { rd.tableDepth-- }()
 	t := &Table{Style: e.path("tblPr", "tblStyle").attr("val")}
 	for _, tr := range e.kids {
 		if tr.name != "tr" {
@@ -393,6 +422,60 @@ type paraCtx struct {
 	pStyle string
 	runs   []Run
 	fields []field
+	// occ holds, for each run, the occurrence number of the field whose
+	// result it is (0 for none), so a result split over several runs is
+	// joined into one field run. lastOcc numbers occurrences.
+	occ     []int
+	lastOcc int
+	// dropped counts field begins past the nesting cap, so their ends
+	// are not taken for the ends of open fields.
+	dropped int
+}
+
+// push adds a run that is the result of field occurrence occ (0: none).
+func (ctx *paraCtx) push(r Run, occ int) {
+	ctx.runs = append(ctx.runs, r)
+	ctx.occ = append(ctx.occ, occ)
+}
+
+// inInstr reports whether the innermost open field is still in its
+// instruction, whose text is not shown.
+func (ctx *paraCtx) inInstr() bool {
+	n := len(ctx.fields)
+	return n > 0 && !ctx.fields[n-1].separated
+}
+
+// maxFieldInstr is the longest instruction kept in Run.Field; a longer
+// one keeps only its keyword.
+const maxFieldInstr = 1024
+
+// fieldRuns joins neighbouring runs of one field result that have the same
+// formatting, in one pass. Runs with other formatting stay apart; Write
+// takes neighbouring runs with the same Field as one field's result.
+func fieldRuns(runs []Run, occ []int) []Run {
+	out := runs[:0]
+	for i := 0; i < len(runs); {
+		r := runs[i]
+		j := i + 1
+		if occ[i] != 0 {
+			n := len(r.Text)
+			for j < len(runs) && occ[j] == occ[i] && sameFormat(r, runs[j]) {
+				n += len(runs[j].Text)
+				j++
+			}
+			if j > i+1 {
+				var b strings.Builder
+				b.Grow(n)
+				for _, x := range runs[i:j] {
+					b.WriteString(x.Text)
+				}
+				r.Text = b.String()
+			}
+		}
+		out = append(out, r)
+		i = j
+	}
+	return out
 }
 
 // maxInstr stops a field instruction growing past 1 MiB (it is only
@@ -404,6 +487,13 @@ type field struct {
 	instr     []byte // capped at maxInstr
 	separated bool
 	link      string
+	// keyword is the instruction, trimmed, when its keyword is one of
+	// FieldNames: the field's result runs carry it in Run.Field. shown
+	// records that one did, so a field without a result still gives a
+	// run. occ numbers the field's occurrence in the paragraph.
+	keyword string
+	shown   bool
+	occ     int
 }
 
 func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
@@ -475,7 +565,10 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 	}
 	ctx := &paraCtx{rels: rels, pStyle: styleID}
 	rd.inline(e, ctx, "")
-	p.Runs = mergeRuns(ctx.runs)
+	p.Runs = mergeRuns(fieldRuns(ctx.runs, ctx.occ))
+	if sp := ppr.child("sectPr"); sp != nil && rd.inBody && rd.tableDepth == 0 {
+		p.SectionEnd = rd.section(sp, rd.rels)
+	}
 	return p
 }
 
@@ -505,6 +598,17 @@ func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
 				if u := hyperlinkField(k.attr("instr")); u != "" {
 					l = u
 				}
+				if instr := fieldInstr(k.attr("instr")); instr != "" && len(ctx.fields) < 16 && !ctx.inInstr() {
+					ctx.lastOcc++
+					ctx.fields = append(ctx.fields, field{separated: true, instr: []byte(instr), keyword: instr, occ: ctx.lastOcc})
+					rd.inline(k, ctx, l)
+					n := len(ctx.fields)
+					if f := ctx.fields[n-1]; !f.shown {
+						rd.emptyField(ctx, f, l)
+					}
+					ctx.fields = ctx.fields[:n-1]
+					continue
+				}
 			}
 			rd.inline(k, ctx, l)
 		case "sdt":
@@ -512,7 +616,7 @@ func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
 		case "oMath", "oMathPara":
 			// Equations: keep their text.
 			for _, t := range collectText(k) {
-				ctx.runs = append(ctx.runs, Run{Text: t, Link: link})
+				ctx.push(Run{Text: t, Link: link}, 0)
 			}
 		}
 	}
@@ -664,15 +768,17 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 	if n := len(ctx.fields); n > 0 && ctx.fields[n-1].link != "" && base.Link == "" {
 		base.Link = ctx.fields[n-1].link
 	}
-	inInstr := func() bool {
-		n := len(ctx.fields)
-		return n > 0 && !ctx.fields[n-1].separated
-	}
 	add := func(r Run) {
-		if inInstr() {
+		if ctx.inInstr() {
 			return // field instructions are not shown
 		}
-		ctx.runs = append(ctx.runs, r)
+		occ := 0
+		if n := len(ctx.fields); n > 0 && ctx.fields[n-1].keyword != "" && r.Text != "" {
+			r.Field = ctx.fields[n-1].keyword
+			ctx.fields[n-1].shown = true
+			occ = ctx.fields[n-1].occ
+		}
+		ctx.push(r, occ)
 	}
 	symbol := strings.EqualFold(rp.font, "Symbol")
 	text := func(s string) {
@@ -725,20 +831,35 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 			switch k.attr("fldCharType") {
 			case "begin":
 				if len(ctx.fields) < 16 {
-					ctx.fields = append(ctx.fields, field{})
+					ctx.lastOcc++
+					ctx.fields = append(ctx.fields, field{occ: ctx.lastOcc})
+				} else {
+					ctx.dropped++
 				}
 			case "separate":
-				if n := len(ctx.fields); n > 0 {
+				if ctx.dropped > 0 {
+					// The separator of a field past the nesting cap.
+				} else if n := len(ctx.fields); n > 0 {
 					f := &ctx.fields[n-1]
 					f.separated = true
 					f.link = hyperlinkField(string(f.instr))
 					if f.link != "" {
 						base.Link = f.link
 					}
+					f.keyword = fieldInstr(string(f.instr))
 				}
 			case "end":
-				if n := len(ctx.fields); n > 0 {
+				if ctx.dropped > 0 {
+					ctx.dropped--
+				} else if n := len(ctx.fields); n > 0 {
+					f := ctx.fields[n-1]
 					ctx.fields = ctx.fields[:n-1]
+					if !f.separated {
+						f.keyword = fieldInstr(string(f.instr))
+					}
+					if f.keyword != "" && !f.shown && !ctx.inInstr() {
+						rd.emptyField(ctx, f, base.Link)
+					}
 				}
 			}
 		case "drawing":
@@ -780,6 +901,12 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 			}
 		}
 	}
+}
+
+// emptyField adds the run of a field that showed no result, so a PAGE
+// field without a cached number is still there.
+func (rd *reader) emptyField(ctx *paraCtx, f field, link string) {
+	ctx.push(Run{Field: f.keyword, Link: link}, f.occ)
 }
 
 // image loads the image of a relationship ID.
@@ -909,7 +1036,9 @@ func mergeRuns(in []Run) []Run {
 }
 
 // plainRun reports a text run (no image, break or note reference).
-func plainRun(r Run) bool { return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 }
+func plainRun(r Run) bool {
+	return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 && r.Field == ""
+}
 
 func sameFormat(a, b Run) bool {
 	a.Text, b.Text = "", ""

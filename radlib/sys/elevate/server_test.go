@@ -429,3 +429,32 @@ func TestCheckArgsTotal(t *testing.T) {
 		t.Error("6400 bytes of arguments accepted")
 	}
 }
+
+// TestCallerLimitedResult: a result over the caller's Options.MaxMessage
+// but under the helper's Server.MaxMessage comes back as an error, and
+// the session goes on (the call frame carries the caller's limit).
+func TestCallerLimitedResult(t *testing.T) {
+	toHelperR, toHelperW := io.Pipe()
+	fromHelperR, fromHelperW := io.Pipe()
+	s := &Server{Commands: testCommands(), MaxMessage: 1 << 20}
+	go func() {
+		s.serve(context.Background(), toHelperR, fromHelperW, Caller{UID: 1000}, func(int) {})
+		fromHelperW.Close()
+	}()
+	defer toHelperW.Close()
+	h, err := handshake(fromHelperR, toHelperW, 1024, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var out string
+	err = h.Call(ctx, "big", nil, &out, nil) // 2 KiB, helper allows 1 MiB
+	var re *RemoteError
+	if !errors.As(err, &re) || !strings.Contains(re.Msg, "too large") {
+		t.Errorf("result over the caller's limit: %v", err)
+	}
+	if err := h.Call(ctx, "echo", map[string]string{"S": "ok"}, &out, nil); err != nil || out != "ok" {
+		t.Errorf("session after it: %q %v", out, err)
+	}
+	h.Close()
+}

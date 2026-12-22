@@ -227,6 +227,9 @@ func TestCheckWindowsRefuses(t *testing.T) {
 		"manifest link": {path: pad, change: func(f *fakeWin) {
 			f.objs[pad+".manifest"] = winObject{Owner: sidAdmins, Attrs: fileAttrReparse}
 		}, reason: "reparse"},
+		"program in the drive root": {path: `C:\pad.exe`, change: func(f *fakeWin) {
+			f.objs[`C:\pad.exe`] = f.objs[pad]
+		}, reason: "Authenticated Users may append (add folder)"},
 		"missing folder": {path: pad, change: func(f *fakeWin) { delete(f.objs, `C:\Program Files`) }, reason: "not found"},
 	}
 	for name, c := range cases {

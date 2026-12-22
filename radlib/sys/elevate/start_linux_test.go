@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -48,7 +49,7 @@ func TestMain(m *testing.M) {
 				um := syscall.Umask(0)
 				syscall.Umask(um)
 				fmt.Println("stray print") // must go to stderr, not the channel
-				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID}, nil
+				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID, "sigpipe": signal.Ignored(syscall.SIGPIPE)}, nil
 			},
 		}})
 		if err != nil {
@@ -202,10 +203,11 @@ func TestServeReal(t *testing.T) {
 		t.Fatalf("handshake: %v; stderr: %s", err, stderr.String())
 	}
 	var st struct {
-		Env   []string
-		WD    string
-		Umask int
-		UID   int
+		Env     []string
+		WD      string
+		Umask   int
+		UID     int
+		SIGPIPE bool
 	}
 	if err := h.Call(context.Background(), "state", nil, &st, nil); err != nil {
 		t.Fatal(err)
@@ -216,8 +218,8 @@ func TestServeReal(t *testing.T) {
 	if want := []string{"HOME=/root", "LANG=C.UTF-8", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}; !slices.Equal(st.Env, want) {
 		t.Errorf("env = %q, want %q", st.Env, want)
 	}
-	if st.WD != "/" || st.Umask != 0o022 || st.UID != 1234 {
-		t.Errorf("wd %q umask %o caller %d", st.WD, st.Umask, st.UID)
+	if st.WD != "/" || st.Umask != 0o022 || st.UID != 1234 || !st.SIGPIPE {
+		t.Errorf("wd %q umask %o caller %d SIGPIPE ignored %v", st.WD, st.Umask, st.UID, st.SIGPIPE)
 	}
 	if !strings.Contains(stderr.String(), "stray print") {
 		t.Errorf("stdout did not go to stderr: %q", stderr.String())

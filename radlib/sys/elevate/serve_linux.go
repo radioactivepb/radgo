@@ -3,6 +3,7 @@ package elevate
 import (
 	"io"
 	"os"
+	"os/signal"
 	"strconv"
 	"syscall"
 )
@@ -48,5 +49,9 @@ func channel(string, *Caller) (io.Reader, io.Writer, error) {
 		syscall.Close(fd)
 		return nil, nil, err
 	}
+	// fd 1 and 2 are the caller's stderr. Once the caller is gone a
+	// write there must fail with EPIPE, not kill the helper with SIGPIPE
+	// in the middle of a handler's cleanup.
+	signal.Ignore(syscall.SIGPIPE)
 	return os.Stdin, os.NewFile(uintptr(fd), "elevate-channel"), nil
 }

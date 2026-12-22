@@ -187,7 +187,14 @@ func checkWindows(fsys winFS, p string) error {
 	bad := uint32(badExeDir)
 	for dir := winDir(p); ; dir = winDir(dir) {
 		if len(dir) == 3 {
-			bad = badRoot
+			// The drive root cannot be renamed, so DELETE there does
+			// not matter; when it is the program's own folder, the
+			// folder rule applies too.
+			if bad == badExeDir {
+				bad = badExeDir | badRoot
+			} else {
+				bad = badRoot
+			}
 		}
 		o, err := fsys.object(dir)
 		if err != nil {

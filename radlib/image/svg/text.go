@@ -246,6 +246,10 @@ func (c *conv) chunks(d *textDoc, styles []*spanStyle) []*textChunk {
 		st := styles[p.el]
 		if st == nil {
 			pos += len(p.runes)
+			if !d.els[p.el].hidden && d.inh[p.el].inPath {
+				// textPath characters, laid out in the next slice, count.
+				drawn += len(p.runes)
+			}
 			continue
 		}
 		newSpan := true

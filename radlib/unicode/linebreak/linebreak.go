@@ -38,6 +38,11 @@
 // to CSS line-break: strict. Complex-context scripts (Thai, Lao, Khmer,
 // Myanmar and similar) are treated as alphabetic, so they only break at
 // spaces and punctuation; a dictionary-based breaker is out of scope.
+// To break inside them at word boundaries, pass [Options] with a
+// [Dictionary] to [NewBreakerOptions], [SegmentsOptions] or
+// [BreaksOptions] (experimental, new in 0.3);
+// [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict] has one for
+// Thai, Lao, Khmer and Myanmar.
 // Nothing else is tailored: there is no hyphenation and no locale option.
 //
 // # Conformance
@@ -48,7 +53,8 @@
 //
 // # Concurrency
 //
-// [Segments], [Breaks] and [Class] are safe for concurrent use. A [Breaker]
+// [Segments], [Breaks], [Class] and the ...Options functions are safe for
+// concurrent use (when the Dictionary is, as it must be). A [Breaker]
 // holds scanning state and must be used by one goroutine at a time.
 //
 // # Status
@@ -123,6 +129,7 @@ const (
 	flagPf        = 1 << 8
 	flagExtPictCn = 1 << 9
 	flagDotted    = 1 << 10
+	flagSA        = 1 << 11 // Line_Break SA before LB1 resolution
 )
 
 // Class returns the Line_Break property of r as its two- or three-letter
@@ -449,15 +456,32 @@ type Breaker[T Text] struct {
 	pos  int // next code point to examine
 	st   state
 	done bool
+	dict Dictionary // nil: SA runs follow LB1
+	sa   *saRun     // scratch for dict, allocated at the first SA run
 }
 
 // NewBreaker returns a Breaker positioned at the start of s.
 func NewBreaker[T Text](s T) *Breaker[T] {
+	return NewBreakerOptions(s, nil)
+}
+
+// NewBreakerOptions is [NewBreaker] with options. A nil o is the same as
+// NewBreaker.
+//
+// Experimental: new in 0.3.
+func NewBreakerOptions[T Text](s T, o *Options) *Breaker[T] {
 	b := &Breaker[T]{s: s}
+	if o != nil {
+		b.dict = o.Dictionary
+	}
 	b.st = state{prev: unit{cl: clSOT}, prevPrev: unit{cl: clSOT}, rawPrev: clSOT}
 	if len(s) > 0 {
 		r, n := utf8g.DecodeRune(s)
-		b.consume(lookup(r))
+		u := lookup(r)
+		if b.dict != nil && saBase(u) {
+			startRun(b, 0)
+		}
+		b.consume(u)
 		b.pos = n
 	}
 	return b
@@ -493,6 +517,21 @@ func (b *Breaker[T]) Next() (pos int, mandatory bool) {
 		r, n := utf8g.DecodeRune(s[pos:])
 		cur := lookup(r)
 		res := rules(&b.st, s, cur, pos+n)
+		if b.dict != nil {
+			// A queued dictionary break turns "no break" inside an SA
+			// run into an opportunity. It is checked before a new
+			// window starts here, which clears the queue.
+			// Only a break between two SA units can be queued, so
+			// only LB28 (AL × AL) and LB9 are overridden.
+			if queued(b.sa, pos) && res == noBreak && b.st.prev.flags&flagSA != 0 && cur.flags&flagSA != 0 {
+				res = allowBreak
+			}
+			if b.sa == nil || pos >= b.sa.end {
+				if (b.sa != nil && b.sa.cont && pos == b.sa.end) || saBase(cur) {
+					startRun(b, pos)
+				}
+			}
+		}
 		b.consume(cur)
 		b.pos = pos + n
 		if res != noBreak {
@@ -520,8 +559,16 @@ type Segment[T Text] struct {
 // exactly. Empty s yields nothing. Breaking stops when the loop body
 // returns early.
 func Segments[T Text](s T) iter.Seq[Segment[T]] {
+	return SegmentsOptions(s, nil)
+}
+
+// SegmentsOptions is [Segments] with options. A nil o is the same as
+// Segments.
+//
+// Experimental: new in 0.3.
+func SegmentsOptions[T Text](s T, o *Options) iter.Seq[Segment[T]] {
 	return func(yield func(Segment[T]) bool) {
-		b := NewBreaker(s)
+		b := NewBreakerOptions(s, o)
 		last := 0
 		for {
 			p, m := b.Next()
@@ -540,8 +587,15 @@ func Segments[T Text](s T) iter.Seq[Segment[T]] {
 // increasing order, ending with len(s) when s is not empty, or nil for
 // empty s. The slice is newly allocated.
 func Breaks[T Text](s T) []int {
+	return BreaksOptions(s, nil)
+}
+
+// BreaksOptions is [Breaks] with options. A nil o is the same as Breaks.
+//
+// Experimental: new in 0.3.
+func BreaksOptions[T Text](s T, o *Options) []int {
 	var out []int
-	b := NewBreaker(s)
+	b := NewBreakerOptions(s, o)
 	for {
 		p, _ := b.Next()
 		if p < 0 {

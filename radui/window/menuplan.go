@@ -320,12 +320,16 @@ func appKey(plan []nativeItem, key Key, mods Mods, chars string, flags uint64) b
 	return false
 }
 
-// quitChord reports whether a key press is Command-Q: key is the key by
-// the layout, by its place on a layout without Latin letters (macKey),
-// chars the event's charactersIgnoringModifiers and flags its
-// NSEventModifierFlags.
-func quitChord(key Key, chars string, flags uint64) bool {
-	return (key == KeyQ || strings.EqualFold(chars, "q")) && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
+// quitChord reports whether a key press is Command-Q: chars is the
+// event's characters, flags its NSEventModifierFlags. With Command held
+// a layout without Latin letters types them, and "Dvorak - QWERTY
+// Command" types QWERTY's, so chars counts. plain, the event's
+// charactersIgnoringModifiers, stands in where chars is no letter.
+func quitChord(chars, plain string, flags uint64) bool {
+	if len(chars) != 1 || !(chars[0]|0x20 >= 'a' && chars[0]|0x20 <= 'z') {
+		chars = plain
+	}
+	return strings.EqualFold(chars, "q") && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
 }
 
 // tidySeparators drops separators at the start and end of items and

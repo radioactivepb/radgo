@@ -443,3 +443,35 @@ func TestRuleCapDroppedFormats(t *testing.T) {
 		t.Errorf("got %d formats", len(cfs))
 	}
 }
+
+// Lists past maxInlineList, or past the sheet's item budget, stay in
+// Formula1 only.
+func TestValidationListBounds(t *testing.T) {
+	long := `"` + strings.Repeat(",", maxInlineList) + `"`
+	tail := `<dataValidations count="2"><dataValidation type="list" sqref="A1"><formula1>` + long + `</formula1></dataValidation>` +
+		`<dataValidation type="list" sqref="A2"><formula1>"a,b"</formula1></dataValidation></dataValidations>`
+	vals, err := openBytes(t, excelFiles(t, tail, "", "", nil)).Sheets[0].Validations()
+	if err != nil || len(vals) != 2 {
+		t.Fatalf("%d validations, %v", len(vals), err)
+	}
+	if vals[0].List != nil || vals[0].Formula1 != long || len(vals[1].List) != 2 {
+		t.Errorf("lists %d %d", len(vals[0].List), len(vals[1].List))
+	}
+	// The item budget: 300 lists of 4k items each make at most
+	// maxListItems items.
+	var b strings.Builder
+	item := `<dataValidation type="list" sqref="A1"><formula1>"` + strings.Repeat("x,", 4000) + `x"</formula1></dataValidation>`
+	b.WriteString(`<dataValidations>`)
+	for range 300 {
+		b.WriteString(item)
+	}
+	b.WriteString(`</dataValidations>`)
+	vals, err = openBytes(t, excelFiles(t, b.String(), "", "", nil)).Sheets[0].Validations()
+	total := 0
+	for _, v := range vals {
+		total += len(v.List)
+	}
+	if err != nil || len(vals) != 300 || total > maxListItems || total < maxListItems-4001 || vals[299].List != nil {
+		t.Errorf("%d validations, %d items, %v", len(vals), total, err)
+	}
+}

@@ -820,6 +820,10 @@ type Section struct {
     Page   PageSetup
     Header HeaderFooter
     Footer HeaderFooter
+    // Break is how the section starts: "" on a new page, or
+    // "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
+    // section break types). Write ignores other values.
+    Break string
 }
 ```
 

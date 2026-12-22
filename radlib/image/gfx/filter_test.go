@@ -4,6 +4,8 @@ import (
 	"image"
 	"math"
 	"testing"
+
+	blurcore "git.radon.win/radon/radgo/radlib/image/gfx/internal/blur"
 )
 
 func TestFilterColorFunctions(t *testing.T) {
@@ -278,5 +280,11 @@ func TestDownsampledBlur(t *testing.T) {
 		if mean := sum / float64(len(s.Pix)); worst > 16 || mean > 2.5 {
 			t.Errorf("σ %v: worst %.1f, mean %.2f levels from a Gaussian", sigma, worst, mean)
 		}
+	}
+}
+
+func TestMaxBlurSigmaShared(t *testing.T) {
+	if MaxBlurSigma != blurcore.MaxSigma {
+		t.Fatalf("MaxBlurSigma %v, blur core caps at %v", MaxBlurSigma, blurcore.MaxSigma)
 	}
 }

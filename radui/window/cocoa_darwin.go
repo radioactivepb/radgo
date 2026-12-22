@@ -66,6 +66,8 @@ type cocoaBackend struct {
 	desk         *cocoaDesktop
 	dnd          dndState
 	edge         edgePress   // a press on the resize border, not reported yet
+	hold         edgeDrag    // a press on the resize border, for the first drag
+	sizing       edgeDrag    // a resize by the border
 	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
 	wakeEv       darwin.ID   // retained: the wake event the stub posts
 	secure       secureInput // secure event input for password fields (ime_darwin.go)
@@ -307,7 +309,7 @@ func (b *cocoaBackend) modalEnded() {
 	b.keys.Reset()
 	b.flags = darwin.Class("NSEvent").SendUint("modifierFlags") // the keys down now
 	b.mods = modsFromFlags(b.flags)
-	b.edge = edgePress{}
+	b.edge, b.hold, b.sizing = edgePress{}, edgeDrag{}, edgeDrag{}
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for _, cw := range b.windows {
 		if len(cw.held) == 0 {
@@ -342,7 +344,7 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		return // only there to end the wait
 	}
 	cw := b.windowFor(ev.Send("window"))
-	if b.ownDragEvent(ev, typ) {
+	if b.ownDragEvent(ev, typ) || b.edgeDragEvent(ev, typ) {
 		return
 	}
 	if b.tabletAndGestures(cw, ev, typ) {
@@ -428,8 +430,13 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		switch typ {
 		case evLeftDown:
 			b.edge = edgePress{} // its mouse-up got lost; the app knows of neither
+			b.hold = edgeDrag{}
+			if cw != nil {
+				b.hold = cw.holdEdge(ev)
+			}
 			b.releaseLost(1)
 		case evLeftUp:
+			b.hold = edgeDrag{}
 			if b.edge.win != nil {
 				if b.edgeUp(ev) {
 					return
@@ -454,15 +461,15 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 			b.setLastMouse(ev)
 		}
 		if typ == evMouseMoved { // not a drag: no button is down
-			if b.edge.win != nil && b.buttonsDown(0)&1 == 0 {
-				b.edge = edgePress{} // its mouse-up got lost
+			if (b.edge.win != nil || b.hold.win != nil) && b.buttonsDown(0)&1 == 0 {
+				b.edge, b.hold = edgePress{}, edgeDrag{} // its mouse-up got lost
 			}
 			b.releaseLost(0)
 		}
 		sent := false
-		if typ == evLeftDragged && b.edge.win != nil {
-			if b.sendTracked(ev) {
-				b.edge = edgePress{} // a resize, over by now
+		if typ == evLeftDragged && (b.hold.win != nil || b.edge.win != nil) {
+			if b.hold.win != nil && b.startEdgeDrag(ev) || b.hold.win == nil && b.sendTracked(ev) {
+				b.edge = edgePress{} // a resize; edgeDragEvent goes on with it
 				return
 			}
 			b.reportEdge()
@@ -951,6 +958,7 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) (done bool) {
 			return true
 		}
 		if b.sendTracked(ev) {
+			b.hold = edgeDrag{}
 			return true
 		}
 		if typ == evLeftDown && cw.onResizeBorder(x, y) {
@@ -1285,6 +1293,12 @@ func (cw *cocoaWindow) close() {
 	b.menus.windowClosed(cw.w)
 	if b.edge.win == cw {
 		b.edge = edgePress{}
+	}
+	if b.hold.win == cw {
+		b.hold = edgeDrag{}
+	}
+	if b.sizing.win == cw {
+		b.sizing = edgeDrag{}
 	}
 	b.touchWindowClosed(cw)
 	if b.kbFocus == cw {

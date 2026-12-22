@@ -40,17 +40,23 @@ func inResizeBorder(x, y, w, h float64, top bool) bool {
 	return side <= resizeSide || end <= resizeSide || side <= resizeCorner && end <= resizeCorner
 }
 
-// onResizeBorder reports whether a press at x, y may be the start of a
-// resize.
-func (cw *cocoaWindow) onResizeBorder(x, y float64) bool {
+// resizable reports whether the window has a resize border now.
+func (cw *cocoaWindow) resizable() bool {
 	const (
-		resizable   = 1 << 3  // NSWindowStyleMaskResizable
-		fullScreen  = 1 << 14 // NSWindowStyleMaskFullScreen
-		fullContent = 1 << 15 // NSWindowStyleMaskFullSizeContentView
+		resizable  = 1 << 3  // NSWindowStyleMaskResizable
+		fullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
 	)
 	mask := cw.win.SendUint("styleMask")
 	return mask&resizable != 0 && mask&fullScreen == 0 && cw.b.plock.win == nil &&
-		inResizeBorder(x, y, float64(cw.w.width), float64(cw.w.height), mask&fullContent != 0)
+		cw.win.SendSize("contentMinSize") != cw.win.SendSize("contentMaxSize")
+}
+
+// onResizeBorder reports whether a press at x, y may be the start of a
+// resize.
+func (cw *cocoaWindow) onResizeBorder(x, y float64) bool {
+	const fullContent = 1 << 15 // NSWindowStyleMaskFullSizeContentView
+	return cw.resizable() && inResizeBorder(x, y, float64(cw.w.width), float64(cw.w.height),
+		cw.win.SendUint("styleMask")&fullContent != 0)
 }
 
 // reportEdge tells the app of the press that waited, if any.

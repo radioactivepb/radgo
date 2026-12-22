@@ -482,9 +482,27 @@ np_check() { # the commands the fake player got
   local w
   for w in "$@"; do grep -qE "^[0-9:.]+ $w" "$APP_LOG" || bad "no '$w' command arrived"; done
 }
+np_counts() { # playerctl's position moves on between the player's own reports, which come every 5 s
+  local name i=0 last="" now
+  command -v playerctl >/dev/null 2>&1 || { note "position not checked: playerctl is not installed"; return; }
+  name=$(playerctl -l 2>/dev/null | grep -m1 qa2sys)
+  [ -n "$name" ] || { bad "playerctl does not list the player"; return; }
+  while [ "$i" -lt 5 ]; do
+    now=$(playerctl -p "$name" position 2>>"$LOG" | tr , .)
+    echo "playerctl position: $now" >> "$LOG"
+    if [ "$i" -gt 0 ] && ! LC_ALL=C awk -v a="$last" -v b="$now" 'BEGIN{exit !(b-a > 0.5 && b-a < 3)}'; then
+      if [ "$(playerctl -p "$name" status 2>/dev/null)" = Playing ]; then bad "playerctl position stood still or jumped: $last, then $now a second later"
+      else note "position not checked: the player was paused"; fi
+      return
+    fi
+    last=$now; i=$((i+1)); sleep 1
+  done
+  note "playerctl position keeps counting"
+}
 do_nowplaying() {
   local sound="" i=0
   app qa2sys -- nowplaying || return
+  [ "$OS" = fedora ] && np_counts
   ask
   if [ "$OS" = mac ] && [ "$res" = FAIL ]; then
     ask_line "macOS may want a program that plays sound. Try once more with a sound looping? y or n:"
@@ -677,8 +695,7 @@ do_install() {
     [ -e "$app" ] && bad "$app is still there"
     note "qa2sys.app is in your Trash"
     limit 30 "$BIN/qa2sys" elevate whoami
-    if has 'unknown command'; then note "this commit's qa2sys has no elevate command"
-    elif has 'not supported'; then note "elevate says not supported"
+    if has '^not supported on this system'; then note "elevate says not supported"
     else bad "elevate on macOS: $(tail -n 1 "$OUT")"; fi
     return
   fi
@@ -698,38 +715,54 @@ do_install() {
   if [ -n "$f" ]; then bad "left after uninstall: $f"; else note "nothing left after uninstall"; fi
 }
 
-root_helper() { pgrep -u root -x qa2sys >/dev/null 2>&1; }
+root_process() { [ -n "$1" ] && [ "$(ps -o user= -p "$1" 2>/dev/null | tr -d ' ')" = root ]; }
+wait_line() { # PID FILE REGEX SECS: waits for a line of a program in the background
+  local i=0
+  while alive "$1" && ! grep -qE -- "$3" "$2" && [ "$i" -lt $(($4*2)) ]; do sleep 0.5; i=$((i+1)); done
+  grep -qE -- "$3" "$2"
+}
 do_elevate() {
-  local t=/usr/local/bin/qa2sys i=0 p log
+  local t=/usr/local/bin/qa2sys i=0 p stay helper log="$LOGS/elevate-sleep.log" slog="$LOGS/elevate-stay.log"
   build qa2sys || { bad "building qa2sys failed"; return; }
   limit 30 "$BIN/qa2sys" elevate whoami
-  if has 'unknown command'; then skip "this commit's qa2sys has no elevate command"; return; fi
-  if has 'refused|location the user can change'; then note "refused from the work folder"; else bad "from the work folder: $(tail -n 1 "$OUT")"; fi
+  if has '^refused: helper is in a location the user can change'; then note "refused from the work folder"; else bad "from the work folder: $(tail -n 1 "$OUT")"; fi
   [ -e "$t" ] && { skip "$t is there already"; return; }
   echo "sudo asks for your password to copy the helper to $t:"
   sudo install -m755 "$BIN/qa2sys" "$t" || { skip "could not copy the helper with sudo"; return; }
   SUDO_COPY=1
+
   echo "First dialog: type your password."
-  limit 120 "$t" elevate whoami
-  if has 'uid 0'; then note "whoami: uid 0"; else bad "first dialog: $(tail -n 1 "$OUT")"; fi
+  "$t" elevate whoami -stay </dev/null > "$slog" 2>&1 &
+  stay=$!; APP_PIDS="$APP_PIDS $stay"
+  if wait_line "$stay" "$slog" '^waiting ' 120 && grep -q '^uid 0$' "$slog" && grep -q '^elevated: yes' "$slog"; then note "whoami: uid 0"
+  else bad "first dialog: $(tail -n 1 "$slog")"; fi
+  grep -q "^asked by: uid $(id -u)\$" "$slog" || bad "the helper does not name you (uid $(id -u)) as the caller: $(grep '^asked by' "$slog")"
+
   echo "Second dialog: press Cancel."
   limit 120 "$t" elevate whoami
-  if has 'cancell?ed'; then note "Cancel is reported"; else bad "second dialog: $(tail -n 1 "$OUT")"; fi
+  if has '^canceled'; then note "Cancel is reported"; else bad "second dialog: $(tail -n 1 "$OUT")"; fi
+
   echo "Third dialog: type your password."
-  log="$LOGS/elevate-sleep.log"
   "$t" elevate sleep 60 </dev/null > "$log" 2>&1 &
   p=$!; APP_PIDS="$APP_PIDS $p"
-  while alive "$p" && ! grep -q waiting "$log" && [ "$i" -lt 240 ]; do sleep 0.5; i=$((i+1)); done
-  sleep 1
-  if ! root_helper; then bad "third dialog: no root helper is running: $(tail -n 1 "$log")"
+  wait_line "$p" "$log" '^waiting: ' 120
+  helper=$(sed -n 's/^waiting: the helper (process \([0-9]*\)).*/\1/p' "$log")
+  if ! root_process "$helper"; then bad "third dialog: no root helper is running: $(tail -n 1 "$log")"
   else
-    kill -INT "$p" 2>/dev/null; i=0
-    while root_helper && [ "$i" -lt 14 ]; do sleep 0.5; i=$((i+1)); done
-    if root_helper; then bad "the root helper still runs 7 s after Ctrl+C"; else note "the root helper ended with its caller"; fi
+    # Not Ctrl+C's signal: bash starts background programs with it ignored.
+    kill "$p" 2>/dev/null
+    while root_process "$helper" && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i+1)); done
+    if root_process "$helper"; then bad "the root helper still runs 10 s after its caller ended"; else note "the root helper ended with its caller"; fi
   fi
-  cat "$log" >> "$LOG"
-  remove_root_copy
   ask
+
+  if [ "$res" != SKIP ] && grep -q '^waiting ' "$slog"; then
+    alive "$stay" && echo "Waiting until the first helper ends by itself (2 minutes after the first dialog) ..."
+    if wait_line "$stay" "$slog" '^RESULT ' 150 && grep -q '^the helper has ended' "$slog" && grep -q '^RESULT PASS' "$slog"; then note "an idle helper ends by itself"
+    else bad "idle helper: $(tail -n 1 "$slog")"; fi
+  fi
+  cat "$slog" "$log" >> "$LOG"
+  remove_root_copy
 }
 
 make_office() {
@@ -761,6 +794,12 @@ passed() { # NAMES...: each must have a PASS line (a skip is a failure here)
 }
 count_tests() { note "$(grep -c -- '^--- PASS' "$OUT") passed, $(grep -c -- '^--- SKIP' "$OUT") skipped"; }
 
+do_mdns() { # skipped on GitHub's Macs, so a skip here is a failure
+  gotest "$LIB" go test -count=1 -v -timeout 5m ./net/mdns ./net/ice
+  passed TestRoundTrip TestMDNSCandidates
+  [ "$res" = PASS ] && note "#32: mDNS works on this Mac"
+  count_tests
+}
 do_fswatch() {
   gotest "$LIB" go test -count=1 -v -run 'Issue523|Issue564|Issue371' ./sys/fswatch
   if [ "$res" = PASS ]; then note "#27: the rename tests pass"
@@ -774,10 +813,10 @@ do_e2e() {
   local wd="${WAYLAND_DISPLAY:-}"
   echo "Small windows open and close by themselves. Leave the keyboard and mouse alone."
   if [ "$OS" = mac ]; then
-    gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run '^Test(Cocoa.*|Issue262.*|KeepRunningReopen)E2E$' ./window
+    gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run 'E2E$' ./window
     passed TestCocoaOwnedE2E TestCocoaToolWindowE2E; count_tests
-    gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run '^(TestNSAccessibility|TestDialogWindowSubrole|TestTwoAdaptersFocus)$' ./a11y
-    passed TestDialogWindowSubrole
+    gotest "$UI" env RADUI_E2E=1 go test -count=1 -timeout 10m -v -run '^Test(NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' ./a11y
+    passed TestNSAccessibility TestDialogWindowSubrole; count_tests
     return
   fi
   [ -n "$wd" ] || { skip "no Wayland session"; return; }

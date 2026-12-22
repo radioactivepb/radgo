@@ -109,10 +109,30 @@ func wndProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	return win32.DefWindowProc(h, msg, wp, lp)
 }
 
+var procSetThreadDpiAwarenessContext = win32.NewDLL("user32.dll").Proc("SetThreadDpiAwarenessContext")
+
+// perMonitorDPI makes the calling thread, whose windows and menus are
+// made after it, work in physical pixels whatever the process declared.
+// Explorer gives an icon's position in physical pixels; in a program
+// that declares no DPI awareness Windows would scale them once more, and
+// a menu opened there lands in the corner of the screen (radgo #113).
+// The thread belongs to its Window and ends with it, so the old value is
+// not put back. Before Windows 10 1607 it does nothing.
+func perMonitorDPI() {
+	if procSetThreadDpiAwarenessContext.Find() != nil {
+		return
+	}
+	const perMonitorV2, perMonitor = ^uintptr(3), ^uintptr(2) // -4, -3
+	if old, _, _ := procSetThreadDpiAwarenessContext.Call(perMonitorV2); old == 0 { // before 1703
+		procSetThreadDpiAwarenessContext.Call(perMonitor)
+	}
+}
+
 func (w *Window) loop(callback uint32, started chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer close(w.done)
+	perMonitorDPI()
 	hwnd, err := win32.CreateWindowEx(0, className, "", win32.WS_POPUP, 0, 0, 0, 0, 0, 0, win32.GetModuleHandle(), 0)
 	if err != nil {
 		started <- err

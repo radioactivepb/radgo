@@ -417,6 +417,7 @@ func mustEval(p string) string {
 // rectangle candidate windows are placed by.
 func TestCocoaIMEE2E(t *testing.T) {
 	needE2E(t)
+	notKey := false
 	onMain(func() {
 		a := NewApp()
 		if a.Err() != nil {
@@ -433,7 +434,7 @@ func TestCocoaIMEE2E(t *testing.T) {
 		w.Present()
 		pump(a, 300*time.Millisecond)
 		if !w.Focused() {
-			t.Log("window did not become key; skipping")
+			notKey = true
 			return
 		}
 		cw := w.be.(*cocoaWindow)
@@ -510,6 +511,9 @@ func TestCocoaIMEE2E(t *testing.T) {
 		w.Close()
 		pump(a, 100*time.Millisecond)
 	})
+	if notKey {
+		t.Skip("the window did not become key: another app keeps the keyboard, or the runner's session is locked")
+	}
 }
 
 // TestCocoaCloseComposingE2E closes a window in the middle of a
@@ -563,6 +567,7 @@ func TestCocoaCloseComposingE2E(t *testing.T) {
 // is held only while the field has the keyboard.
 func TestCocoaPasswordE2E(t *testing.T) {
 	needE2E(t)
+	notKey := false
 	onMain(func() {
 		a := NewApp()
 		if a.Err() != nil {
@@ -579,7 +584,7 @@ func TestCocoaPasswordE2E(t *testing.T) {
 		w.Present()
 		pump(a, 300*time.Millisecond)
 		if !w.Focused() {
-			t.Log("window did not become key; skipping")
+			notKey = true
 			return
 		}
 		cw := w.be.(*cocoaWindow)
@@ -690,6 +695,9 @@ func TestCocoaPasswordE2E(t *testing.T) {
 			t.Log("IsSecureEventInputEnabled still reports on: another process may hold it")
 		}
 	})
+	if notKey {
+		t.Skip("the window did not become key: another app keeps the keyboard, or the runner's session is locked")
+	}
 }
 
 // TestCocoaDropE2E drives the content view's NSDraggingDestination

@@ -268,6 +268,7 @@ $DockLayout = if ($env:APPDATA) { Join-Path $env:APPDATA "radgo-dock-example" } 
 $CliHistory = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "clidemo_history" } else { "" }
 $InstallDir = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Programs\qa2sys" } else { "" }
 $AdminDir = if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "qa2sys" } else { "" }
+$OpenDir = if ($env:SystemDrive) { "$env:SystemDrive\radtest-qa2sys" } else { "" }   # every user may change what is in it
 
 # Admin COMMANDS: runs them in an elevated PowerShell (one UAC prompt). The
 # text is passed on the command line, never as a file a program could change.
@@ -278,12 +279,29 @@ function Admin([string]$commands) {
         return ($p.ExitCode -eq 0)
     } catch { return $false }
 }
+# Copy-Helper: the helper in Program Files and in a folder directly under C:\.
+# The Administrators group gets the first one, as an installer does it: a copy
+# that belongs to your own account is refused.
+function Copy-Helper {
+    $src = (Join-Path $Bin "qa2sys.exe").Replace("'", "''")
+    $exe = Join-Path $AdminDir "qa2sys.exe"
+    foreach ($d in @($AdminDir, $OpenDir)) { if (Test-Path -LiteralPath $d) { Skip "$d is there already"; return $false } }
+    $script:AdminCopy = $true
+    $ok = Admin ("foreach (`$d in @('$AdminDir', '$OpenDir')) { New-Item -ItemType Directory -Path `$d | Out-Null; Copy-Item -LiteralPath '$src' -Destination `$d }; " +
+        "icacls '$AdminDir' /setowner '*S-1-5-32-544' /T; exit `$LASTEXITCODE")
+    if ($ok -and (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath (Join-Path $OpenDir "qa2sys.exe"))) { return $true }
+    Skip "the helper could not be set up in $AdminDir and $OpenDir (prompt answered No, or copying or icacls failed)"
+    if (-not (Test-Path -LiteralPath $AdminDir) -and -not (Test-Path -LiteralPath $OpenDir)) { $script:AdminCopy = $false; return $false }
+    [void](Question "The helper was not set up. Press Enter, then Yes to a prompt that removes what was copied:")
+    Remove-AdminCopy
+    if ($script:AdminCopy) { Bad "$AdminDir or $OpenDir is still there: delete it" }
+    return $false
+}
 function Remove-AdminCopy {
     if (-not $script:AdminCopy) { return }
-    $exe = Join-Path $AdminDir "qa2sys.exe"
-    # Only the two names this runner made; a folder with anything else in it stays.
-    [void](Admin "Remove-Item -LiteralPath '$exe' -Force; [IO.Directory]::Delete('$AdminDir'); exit 0")
-    if (-not (Test-Path -LiteralPath $AdminDir)) { $script:AdminCopy = $false }
+    # Only the names this runner made; a folder with anything else in it stays.
+    [void](Admin "foreach (`$d in @('$AdminDir', '$OpenDir')) { Remove-Item -LiteralPath (Join-Path `$d 'qa2sys.exe') -Force; try { [IO.Directory]::Delete(`$d) } catch { } }; exit 0")
+    if (-not (Test-Path -LiteralPath $AdminDir) -and -not (Test-Path -LiteralPath $OpenDir)) { $script:AdminCopy = $false }
 }
 function Cleanup {
     Stop-Apps
@@ -335,7 +353,7 @@ function Prebuild {
     $need = @{
         gallery = "widgets"; emoji = "widgets"; dialogs = "widgets"; popups = "widgets"; dragdrop = "widgets"; monitor2 = "widgets"; nvda = "widgets"
         charts = "charts"; composer = "composer"; dock = "dock"; terminal = "terminal"; cli = "clidemo"; shells = "clidemo"
-        nowplaying = "qa2sys"; screenshot = "qa2sys"; tray = "qa2sys"; install = "qa2sys"; elevate = "qa2sys"; watchers = "qa2sys"
+        nowplaying = "qa2sys"; screenshot = "qa2sys"; tray = "qa2sys"; install = "qa2sys"; elevate = "qa2sys"; elevatestd = "qa2sys"; watchers = "qa2sys"
         sysfiles = "qa2sys,qasvc"; explorer = "qa2sys"; login = "qa2sys"; screenreader = "widgets,charts"; ime = "composer,terminal"
         lsp = "lspedit"; mail = "mailsmoke"; dav = "davcheck"
     }
@@ -513,43 +531,69 @@ function Do-install {
     Get-ChildItem -LiteralPath $env:TEMP -Filter "radlib-uninstall-*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $StartTime } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 function Other-Helpers([int]$notId) { return @(Get-Process -Name "qa2sys" -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $notId }) }
+# Wait-Line PROCESS FILE REGEX SECS: waits for a line of a program in the background.
+function Wait-Line($p, [string]$file, [string]$re, [int]$secs) {
+    for ($i = 0; $i -lt $secs * 2; $i++) {
+        $done = $p.HasExited   # before the file is read, so that no last line is missed
+        if (@(Get-Content -LiteralPath $file -ErrorAction SilentlyContinue) -match $re) { return $true }
+        if ($done) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+function Last-Of([string]$file) { return "$(Get-Content -LiteralPath $file -ErrorAction SilentlyContinue | Select-Object -Last 1)" }
 function Do-elevate {
     if (-not (Build "qa2sys")) { Bad "building qa2sys failed"; return }
-    $src = Join-Path $Bin "qa2sys.exe"; $exe = Join-Path $AdminDir "qa2sys.exe"
-    Limit 30 $src @("elevate", "whoami")
-    if (Has 'unknown command') { Skip "this commit's qa2sys has no elevate command"; return }
-    if (Has 'refused|location the user can change') { Note "refused from the work folder" } else { Bad "from the work folder: $(Last-Line)" }
-    if (Test-Path -LiteralPath $AdminDir) { Skip "$AdminDir is there already"; return }
+    $refused = '^refused: helper is in a location the user can change'
+    $exe = Join-Path $AdminDir "qa2sys.exe"
+    Limit 30 (Join-Path $Bin "qa2sys.exe") @("elevate", "whoami")
+    if (Has $refused) { Note "refused from the work folder" } else { Bad "from the work folder: $(Last-Line)" }
     Write-Host "Prompt 1 (copy the helper): Yes."
-    $script:AdminCopy = $true
-    [void](Admin "New-Item -ItemType Directory -Path '$AdminDir' | Out-Null; Copy-Item -LiteralPath '$($src.Replace("'", "''"))' -Destination '$exe'; exit 0")
-    if (-not (Test-Path -LiteralPath $exe)) { $script:AdminCopy = (Test-Path -LiteralPath $AdminDir); Skip "the helper was not copied to $AdminDir"; return }
+    if (-not (Copy-Helper)) { return }
+    Limit 30 (Join-Path $OpenDir "qa2sys.exe") @("elevate", "whoami")
+    if (Has $refused) { Note "refused from $OpenDir" } else { Bad "from ${OpenDir}: $(Last-Line)" }
+
     Write-Host "Prompt 2 (whoami): look at it, then Yes."
-    Limit 120 $exe @("elevate", "whoami")
-    if (Has '^elevated: yes') { Note "whoami: elevated" } else { Bad "prompt 2: $(Last-Line)" }
+    $slog = Join-Path $Logs "elevate-stay.log"
+    $stay = Start-Process -FilePath $exe -ArgumentList "elevate whoami -stay -window" -NoNewWindow -PassThru -RedirectStandardOutput $slog
+    $null = $stay.Handle
+    $script:Apps += $stay
+    if ((Wait-Line $stay $slog '^waiting ' 120) -and (@(Get-Content -LiteralPath $slog) -match '^elevated: yes')) {
+        Note "whoami: elevated, $(@(Get-Content -LiteralPath $slog) -match '^asked by: ')"
+    } else { Bad "prompt 2: $(Last-Of $slog)" }
+
     Write-Host "Prompt 3 (whoami again): No."
     Limit 120 $exe @("elevate", "whoami")
-    if (Has 'cancell?ed') { Note "No is reported" } else { Bad "prompt 3: $(Last-Line)" }
+    if (Has '^canceled') { Note "No is reported" } else { Bad "prompt 3: $(Last-Line)" }
+
     Write-Host "Prompt 4 (sleep): Yes."
     $log = Join-Path $Logs "elevate-sleep.log"
     $p = Start-Process -FilePath $exe -ArgumentList "elevate sleep 60" -NoNewWindow -PassThru -RedirectStandardOutput $log
+    $null = $p.Handle
     $script:Apps += $p
-    for ($i = 0; $i -lt 240 -and -not $p.HasExited; $i++) {
-        if (@(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue) -match 'waiting') { break }
-        Start-Sleep -Milliseconds 500
-    }
-    if ($p.HasExited -or @(Other-Helpers $p.Id).Count -eq 0) { Bad "prompt 4: no admin helper is running: $(Get-Content -LiteralPath $log | Select-Object -Last 1)" }
+    $id = 0
+    if ((Wait-Line $p $log '^waiting: ' 120) -and "$(@(Get-Content -LiteralPath $log) -match '^waiting: ')" -match 'process ([0-9]+)') { $id = [int]$Matches[1] }
+    if ($id -eq 0 -or -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { Bad "prompt 4: no admin helper is running: $(Last-Of $log)" }
     else {
         # Not taskkill /T: only the caller, as when its window is closed.
         Stop-Process -Id $p.Id -Force
-        for ($i = 0; $i -lt 14 -and @(Other-Helpers $p.Id).Count; $i++) { Start-Sleep -Milliseconds 500 }
-        if (@(Other-Helpers $p.Id).Count) { Bad "the admin helper still runs 7 s after its caller ended" } else { Note "the admin helper ended with its caller" }
+        for ($i = 0; $i -lt 20 -and (Get-Process -Id $id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+        if (Get-Process -Id $id -ErrorAction SilentlyContinue) { Bad "the admin helper still runs 10 s after its caller ended" } else { Note "the admin helper ended with its caller" }
     }
-    Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | ForEach-Object { Log $_ }
-    Write-Host "Prompt 5 (remove the helper): Yes."
-    Remove-AdminCopy
-    if ($script:AdminCopy) { Bad "$AdminDir is still there: delete it" }
     Ask
+
+    if ($script:Res -ne "SKIP" -and (@(Get-Content -LiteralPath $slog) -match '^waiting ')) {
+        if (-not $stay.HasExited) { Write-Host "Waiting until the first helper ends by itself (2 minutes after prompt 2) ..." }
+        if ((Wait-Line $stay $slog '^RESULT ' 150) -and (@(Get-Content -LiteralPath $slog) -match '^the helper has ended') -and (Last-Of $slog) -match '^RESULT PASS') { Note "an idle helper ends by itself" }
+        else { Bad "idle helper: $(Last-Of $slog)" }
+    }
+    foreach ($f in @($slog, $log)) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue | ForEach-Object { Log $_ } }
+    if (-not $stay.HasExited) { Stop-Process -Id $stay.Id -Force }
+    for ($i = 0; $i -lt 20 -and @(Other-Helpers 0).Count; $i++) { Start-Sleep -Milliseconds 500 }
+    [void](Question "Press Enter, then Yes to prompt 5 (remove the helper):")
+    Remove-AdminCopy
+    # Start holds the program and its folders open until the helper answers; after that nothing may.
+    if ($script:AdminCopy) { Bad "$AdminDir or $OpenDir is still there: delete it" }
 }
 function Do-watchers {
     $t = Join-Path $Work "type-here.txt"
@@ -654,7 +698,7 @@ function Do-clean {
     $s = @(& git -C $Repo status --porcelain --ignored 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
     if ($s.Count) { Bad "the checkout is not clean: $(($s | Select-Object -First 5) -join ' ')" }
     $l = @(Install-Leftovers)
-    if (Test-Path -LiteralPath $AdminDir) { $l += $AdminDir }
+    foreach ($d in @($AdminDir, $OpenDir)) { if (Test-Path -LiteralPath $d) { $l += $d } }
     if (Get-Service -Name "org.radgo.qasvc" -ErrorAction SilentlyContinue) { $l += "service org.radgo.qasvc" }
     if (Test-Path -LiteralPath $State) { Note "the login item is waiting for its second half" }
     else {
@@ -732,6 +776,18 @@ function Do-msoffice {
 function Do-nvda { if (Start-App "widgets") { Ask } }
 function Do-monitor2 { if (Start-App "widgets") { Ask } }
 function Do-ime { if ((Start-App "composer") -and (Start-App "terminal")) { Ask } }
+function Do-elevatestd {
+    if (-not (Build "qa2sys")) { Bad "building qa2sys failed"; return }
+    if ((Question "Do you have a second account that is not an administrator? y or n:") -notmatch '^y') { Skip "no standard account"; return }
+    Write-Host "Prompt 1 (copy the helper): Yes."
+    if (-not (Copy-Helper)) { return }
+    Write-Host "Now switch to the other account and do the steps there."
+    Ask
+    if ($script:Res -ne "SKIP") { Note "asked by: $(Question 'What did the asked by line say?')" }
+    [void](Question "Press Enter, then Yes to prompt 2 (remove the helper):")
+    Remove-AdminCopy
+    if ($script:AdminCopy) { Bad "$AdminDir or $OpenDir is still there: delete it" }
+}
 function Do-explorer {
     if (-not (Start-App "qa2sys" @("tray"))) { return }
     Start-Sleep -Seconds 3

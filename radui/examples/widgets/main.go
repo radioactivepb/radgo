@@ -174,7 +174,8 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	group.Select(0)
 	controls := widget.Column(
 		widget.NewHeading("Buttons"),
-		widget.Row(
+		// The row's own tooltip shows between its buttons; Flat has another.
+		widget.WithTooltip(widget.Row(
 			widget.NewButton("Normal", func() { say("Normal clicked") }),
 			widget.NewPrimaryButton("Primary", func() { say("Primary clicked") }),
 			widget.WithTooltip(&widget.Button{Kind: widget.ButtonFlat, OnClick: func() { say("Flat clicked") }}, "A flat button"),
@@ -183,7 +184,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 			widget.NewButton("Confirm…", func() {
 				root.Confirm("Delete file?", "This cannot be undone.", "Delete", "", func(ok bool) { say(fmt.Sprint("Confirmed: ", ok)) })
 			}),
-		).WithAlign(widget.AlignCenter),
+		).WithAlign(widget.AlignCenter), "The button row"),
 		widget.NewSeparator(),
 		widget.NewHeading("Toggles"),
 		widget.Row(

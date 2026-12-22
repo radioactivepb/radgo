@@ -732,3 +732,21 @@ func TestMediaPartTooLarge(t *testing.T) {
 		t.Errorf("Comments: %v", err)
 	}
 }
+
+// A relationships part past MaxPartSize is ErrTooLarge too.
+func TestMediaRelsTooLarge(t *testing.T) {
+	pad := `<Relationship Id="rId9" Type="x" Target="` + strings.Repeat("a", 5000) + `"/>`
+	data := excelFiles(t, "", "",
+		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>`,
+		map[string]string{
+			"xl/drawings/drawing1.xml":            `<xdr:wsDr xmlns:xdr="x"/>`,
+			"xl/drawings/_rels/drawing1.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + pad + `</Relationships>`,
+		})
+	wb, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wb.Sheets[0].Images(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Images: %v", err)
+	}
+}

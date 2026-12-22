@@ -42,7 +42,7 @@ func (s *Sheet) Comments() ([]Comment, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, partErr("part", err)
 	}
 	// A sheet has one comments part; others are read too, once each,
 	// sharing the limits: at most maxImages comments and MaxPartSize
@@ -67,7 +67,7 @@ func (s *Sheet) Comments() ([]Comment, error) {
 func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([]Comment, error) {
 	rc, err := pkg.Open(part)
 	if err != nil {
-		return out, fmt.Errorf("%w: %v", ErrFormat, err)
+		return out, partErr("part", err)
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)

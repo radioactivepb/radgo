@@ -80,7 +80,7 @@ func (s *Sheet) Images() ([]Image, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, partErr("part", err)
 	}
 	// A sheet has one drawing part; others are read too, once each,
 	// sharing the limits.
@@ -155,7 +155,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(part)
 	if err != nil {
-		return out, fmt.Errorf("%w: %v", ErrFormat, err)
+		return out, partErr("part", err)
 	}
 	targets := map[string]string{}
 	for _, r := range rels {
@@ -165,7 +165,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 	}
 	rc, err := pkg.Open(part)
 	if err != nil {
-		return out, fmt.Errorf("%w: %v", ErrFormat, err)
+		return out, partErr("part", err)
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
@@ -237,7 +237,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 // MaxPartSize, ErrFormat otherwise.
 func partErr(what string, err error) error {
 	if errors.Is(err, opc.ErrTooLarge) {
-		return fmt.Errorf("%w: %s: %v", ErrTooLarge, what, err)
+		return fmt.Errorf("%w: %s: %w", ErrTooLarge, what, err)
 	}
 	return fmt.Errorf("%w: %s: %v", ErrFormat, what, err)
 }
@@ -250,7 +250,7 @@ func partKey(name string) string { return strings.ToLower(opc.Clean(name)) }
 func (rd *drawingReader) read(pkg *opc.Reader, name string) ([]byte, error) {
 	rc, err := pkg.Open(name)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, partErr("part", err)
 	}
 	defer rc.Close()
 	n := rd.budget
@@ -262,7 +262,7 @@ func (rd *drawingReader) read(pkg *opc.Reader, name string) ([]byte, error) {
 		return nil, ErrTooLarge
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, partErr("part", err)
 	}
 	if int64(len(b)) > rd.budget {
 		return nil, ErrTooLarge

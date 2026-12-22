@@ -525,6 +525,9 @@ func (s *Stream) Position() int64 {
 }
 
 func (s *Stream) position() int64 {
+	if s.isClosed {
+		return s.lastPos // what was heard until then
+	}
 	s.lastPos = max(s.lastPos, s.written-s.queuedFrames())
 	return s.lastPos
 }

@@ -245,4 +245,8 @@ type Filter struct {
 	Rect gfx.Rect
 	// Graph holds the primitives, in the group's coordinates.
 	Graph *filtergraph.Graph
+
+	// images holds, by node index, the content of feImage nodes that
+	// draw an element, so a rendering can draw it with its own budgets.
+	images map[int]Node
 }

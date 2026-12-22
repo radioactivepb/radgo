@@ -176,3 +176,43 @@ func FuzzFilterParse(f *testing.F) {
 		}
 	})
 }
+
+func TestFilterReviewFixes(t *testing.T) {
+	// Each filter of a list uses its own region: the shadow reaches past
+	// the region of grayscale().
+	doc, err := ParseString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="100" height="100" fill="green" filter="grayscale(1) drop-shadow(60px 60px 0 red)"/></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := doc.Rasterize(200, 200).Pixel(140, 140); c.A == 0 {
+		t.Errorf("shadow cut by the first filter's region: %v", c)
+	}
+	// Big canvases filter at a lower resolution instead of dropping the
+	// element.
+	doc, err = ParseString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><filter id="f"><feOffset dx="1"/></filter><rect width="200" height="200" fill="blue" filter="url(#f)"/></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := doc.Rasterize(3800, 3800).Pixel(1900, 1900); c.A == 0 {
+		t.Errorf("large canvas dropped the element: %v", c)
+	}
+	// A chain of feImages, each drawing an element filtered by the next,
+	// shares one rendering's budgets and depth limit.
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000">`)
+	const n = 40
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, `<filter id="f%d" filterUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000"><feImage href="#r%d"/><feGaussianBlur stdDeviation="30"/></filter>`, i, i+1)
+		fmt.Fprintf(&b, `<rect id="r%d" width="1000" height="1000" filter="url(#f%d)"/>`, i, i)
+	}
+	fmt.Fprintf(&b, `<rect id="r%d" width="10" height="10"/></svg>`, n)
+	doc, err = ParseString(b.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	r := doc.render(gfx.NewSurface(1000, 1000))
+	if d := time.Since(start); d > 10*time.Second || r.filterSpent > r.filterWork {
+		t.Errorf("feImage chain: %v, work %d of %d", d, r.filterSpent, r.filterWork)
+	}
+}

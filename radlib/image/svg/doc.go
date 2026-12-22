@@ -74,12 +74,13 @@
 // cover only the area a clip, mask or filter lets through; nested
 // opacity-only groups share one layer, and past 16 open canvas-sized
 // layers or clip masks (at least 2^24 pixels) further groups that need
-// one are left out. A <filter> may have 256 primitives; a filtered
-// group is worked on only within the canvas's size around the canvas,
-// at most 2^24 pixels, and filtergraph's limits apply to each filter,
-// with one work budget of 2^31 operations (a few seconds) for all the
-// filters of a rendering; a filter past a limit leaves its element
-// out. A clip path already in force is not applied again.
+// one are left out. A <filter> may have 256 primitives. A filtered
+// group is worked on within 256 pixels around the canvas and on at most
+// 2^24 pixels, past which it is filtered at a lower resolution and
+// scaled up; filtergraph's limits apply to each filter, with one work
+// budget of 2^31 operations (a few seconds) for all the filters of a
+// rendering, and feImage content nests at most 4 deep. A filter past a
+// limit leaves its element out. A clip path already in force is not applied again.
 // Past a limit, content is left out rather than drawn unclipped or
 // unmasked. Reference cycles are broken; the <image> content of a
 // document, nested SVG images included, may take at most 2^26 decoded

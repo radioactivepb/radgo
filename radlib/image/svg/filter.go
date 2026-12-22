@@ -342,6 +342,7 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 		if len(graph.Nodes) >= maxFilterPrimitives || !c.spend() {
 			return nil, false
 		}
+		pc.index = len(graph.Nodes)
 		n, ok := pc.node(ch)
 		if !ok {
 			continue
@@ -357,7 +358,7 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 	if len(graph.Nodes) == 0 {
 		return nil, false
 	}
-	return &Filter{ID: e.ID(), Rect: r, Graph: graph}, true
+	return &Filter{ID: e.ID(), Rect: r, Graph: graph, images: pc.images}, true
 }
 
 // primConv converts the primitives of one filter.
@@ -367,6 +368,10 @@ type primConv struct {
 	primBBox bool     // primitiveUnits="objectBoundingBox"
 	region   gfx.Rect
 	results  []string
+	// images collects feImage element content by node index; index is
+	// the index of the node being converted.
+	images map[int]Node
+	index  int
 }
 
 func attrOr(e *Element, name, def string) string {
@@ -805,6 +810,10 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 		if len(root.Children) == 0 {
 			return fg.Flood{}
 		}
+		if pc.images == nil {
+			pc.images = map[int]Node{}
+		}
+		pc.images[pc.index] = root
 		return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, root) }}
 	}
 	src := c.loadImage(href)

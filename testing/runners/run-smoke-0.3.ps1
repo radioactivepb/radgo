@@ -291,7 +291,10 @@ function Copy-Helper {
         "icacls '$AdminDir' /setowner '*S-1-5-32-544' /T; exit `$LASTEXITCODE")
     if ($ok -and (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath (Join-Path $OpenDir "qa2sys.exe"))) { return $true }
     Skip "the helper could not be set up in $AdminDir and $OpenDir (prompt answered No, or copying or icacls failed)"
-    if ((Test-Path -LiteralPath $AdminDir) -or (Test-Path -LiteralPath $OpenDir)) { Remove-AdminCopy } else { $script:AdminCopy = $false }
+    if (-not (Test-Path -LiteralPath $AdminDir) -and -not (Test-Path -LiteralPath $OpenDir)) { $script:AdminCopy = $false; return $false }
+    [void](Question "The helper was not set up. Press Enter, then Yes to a prompt that removes what was copied:")
+    Remove-AdminCopy
+    if ($script:AdminCopy) { Bad "$AdminDir or $OpenDir is still there: delete it" }
     return $false
 }
 function Remove-AdminCopy {

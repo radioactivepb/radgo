@@ -37,14 +37,14 @@ import (
 // goes, and nothing waits for the drag to end.
 //
 // A Windows pseudo console answers every size by painting its whole
-// screen again from the top row, and the grid takes the size at that
-// point in the same way.
+// screen again from the top row, and the grid takes the size when that has
+// come.
 //
 // Any other program (one the shell runs in the foreground, anything on
 // the alternate screen, a program that is not one of the shells known
 // to draw this way: see kindOf) is given every size at once, with the
 // grid, as before. So is a shell that did not answer the last size:
-// sizeWait bounds how long the grid waits, and after it has passed the
+// sizeWait (consoleWait) bounds how long the grid waits, and after it the
 // shell is not waited for again in the same drag (sizes less than
 // sizeRest apart).
 type ptySizer struct {
@@ -55,6 +55,8 @@ type ptySizer struct {
 	silent   bool        // the program let the last wait time out
 	editing  bool        // the shell was editing when last looked at
 	asked    time.Time   // when a new size was last wanted
+	repaints uint64      // numbers the repaints of a pseudo console, for their timers
+	settling bool        // more of the last one may be on its way: see sizeSettles
 }
 
 // sizeWait is how long the grid waits for a program to draw again after
@@ -66,9 +68,30 @@ type ptySizer struct {
 // machine answers late, not never.
 const sizeWait = 2 * time.Second
 
+// consoleWait is sizeWait for a Windows pseudo console. It does answer
+// every size, only late when the computer is busy, and an answer that is
+// given up on would be drawn on a grid of another size.
+const consoleWait = 500 * time.Millisecond
+
+// wait is how long to wait for the program at the terminal.
+func (z *ptySizer) wait() time.Duration {
+	if conPTY {
+		return consoleWait
+	}
+	return sizeWait
+}
+
 // sizeRest is the pause between two sizes after which a shell that did
 // not answer is waited for again.
 const sizeRest = 400 * time.Millisecond
+
+// repaintWait is how long after a pseudo console's repaint more of it can
+// still come. All of it is written within a millisecond or two.
+const repaintWait = 50 * time.Millisecond
+
+// settleWait is the pause between the repaint for one size and the next
+// size.
+const settleWait = 10 * time.Millisecond
 
 // conPTY is whether a pty is a Windows pseudo console.
 const conPTY = runtime.GOOS == "windows"
@@ -163,15 +186,18 @@ func (v *View) holdSize() bool {
 	rested := time.Since(z.asked) > sizeRest
 	z.asked = time.Now()
 	if v.ptyF == nil || v.exitd || v.Root() == nil {
-		z.awaiting = false
+		z.awaiting, z.settling = false, false
 		v.c.scr.CancelResize()
 		return false
+	}
+	if z.settling {
+		return true // the newest size is given at the end of that
 	}
 	if z.silent && rested {
 		z.silent = false
 	}
 	if z.awaiting {
-		if time.Since(z.since) < sizeWait {
+		if time.Since(z.since) < z.wait() {
 			return true // the newest size is given when this one is taken
 		}
 		// Its timer was lost with the window it ran in.
@@ -181,7 +207,15 @@ func (v *View) holdSize() bool {
 		z.silent = true
 	}
 	z.awaiting = false
-	v.c.scr.CancelResize()
+	// The screen forgets a size still waiting only when no other one is
+	// given: ResizeAtRedraw follows the edited line from the last to the
+	// next, and a line editor may be in the middle of drawing it.
+	hold := false
+	defer func() {
+		if !hold {
+			v.c.scr.CancelResize()
+		}
+	}()
 	if !v.redraws() {
 		return false
 	}
@@ -199,7 +233,8 @@ func (v *View) holdSize() bool {
 	pty.SetSize(v.ptyF, ws)
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
 	z.awaiting, z.since = true, time.Now()
-	v.sizeTimer(sizeWait)
+	v.sizeTimer(z.wait())
+	hold = true
 	return true
 }
 
@@ -216,6 +251,47 @@ func (v *View) sizeTimer(d time.Duration) {
 		r.Post(func() {
 			if z.awaiting && z.gen == gen {
 				v.sizeUnanswered()
+			}
+		})
+	})
+}
+
+// repaintTimer tells the screen when the repaint it has just taken a size
+// from is over: see vt.Screen.RepaintDone.
+func (v *View) repaintTimer() {
+	z := &v.sz
+	z.repaints++
+	n, r := z.repaints, v.Root()
+	if r == nil {
+		return
+	}
+	time.AfterFunc(repaintWait, func() {
+		r.Post(func() {
+			if z.repaints == n {
+				v.c.scr.RepaintDone()
+			}
+		})
+	})
+}
+
+// sizeSettles waits a moment after a pseudo console's repaint, and then
+// gives the next size. What it still sends for the last size would
+// otherwise be taken for the answer to the next one: cmd draws its line
+// again in many small pieces.
+func (v *View) sizeSettles() {
+	z := &v.sz
+	r := v.Root()
+	if r == nil {
+		v.sizeNext()
+		return
+	}
+	z.settling = true
+	n := z.repaints
+	time.AfterFunc(settleWait, func() {
+		r.Post(func() {
+			if z.settling && z.repaints == n {
+				z.settling = false
+				v.sizeNext()
 			}
 		})
 	})
@@ -260,8 +336,12 @@ func (v *View) sizeDrawnEmpty() bool {
 // timed in this one, because the first window may no longer run what
 // was posted to it.
 func (v *View) sizeAttached() {
+	v.c.scr.RepaintDone() // its timer may have been lost too
+	if v.sz.settling {
+		v.sizeSettles()
+	}
 	if z := &v.sz; z.awaiting {
-		v.sizeTimer(max(sizeWait-time.Since(z.since), 0))
+		v.sizeTimer(max(z.wait()-time.Since(z.since), 0))
 	}
 }
 
@@ -288,6 +368,11 @@ func (v *View) sizeAnswered() {
 	z.awaiting = false
 	if v.c.scr.TakeResized() {
 		v.c.sized()
+		if conPTY {
+			v.repaintTimer()
+			v.sizeSettles()
+			return
+		}
 	}
 	v.sizeNext()
 }

@@ -81,7 +81,7 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 		skip    int // inside rPh (phonetic text)
 	)
 	fail := func(err error) ([]Comment, error) {
-		return out, fmt.Errorf("%w: comments: %v", ErrFormat, err)
+		return out, partErr("comments", err)
 	}
 	for len(out) < limit {
 		tok, err := d.Token()

@@ -176,7 +176,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			break
 		}
 		if err != nil {
-			return out, fmt.Errorf("%w: drawing: %v", ErrFormat, err)
+			return out, partErr("drawing", err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -187,7 +187,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			}
 			var a xAnchor
 			if err := d.DecodeElement(&a, &t); err != nil {
-				return out, fmt.Errorf("%w: drawing: %v", ErrFormat, err)
+				return out, partErr("drawing", err)
 			}
 			depth--
 			img, ok := a.image(kind)
@@ -231,6 +231,15 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 		}
 	}
 	return out, nil
+}
+
+// partErr wraps an error reading a part: ErrTooLarge for a part past
+// MaxPartSize, ErrFormat otherwise.
+func partErr(what string, err error) error {
+	if errors.Is(err, opc.ErrTooLarge) {
+		return fmt.Errorf("%w: %s: %v", ErrTooLarge, what, err)
+	}
+	return fmt.Errorf("%w: %s: %v", ErrFormat, what, err)
 }
 
 // partKey names a part as the package finds it: parts are looked up

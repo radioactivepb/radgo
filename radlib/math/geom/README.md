@@ -175,12 +175,16 @@ inside boundary outside
   - [func (c CubicBez) Tangent(t float64) Point](<#CubicBez.Tangent>)
   - [func (c CubicBez) Transform(m Affine) CubicBez](<#CubicBez.Transform>)
 - [type CurveHit](<#CurveHit>)
+- [type EndStyle](<#EndStyle>)
+  - [func (e EndStyle) String() string](<#EndStyle.String>)
 - [type FillRule](<#FillRule>)
   - [func (f FillRule) String() string](<#FillRule.String>)
 - [type InputError](<#InputError>)
   - [func (e \*InputError) Error() string](<#InputError.Error>)
   - [func (e \*InputError) Unwrap() error](<#InputError.Unwrap>)
 - [type IntersectionKind](<#IntersectionKind>)
+- [type JoinStyle](<#JoinStyle>)
+  - [func (j JoinStyle) String() string](<#JoinStyle.String>)
 - [type Limits](<#Limits>)
 - [type Line](<#Line>)
   - [func (l Line) Dir() Point](<#Line.Dir>)
@@ -197,6 +201,8 @@ inside boundary outside
   - [func Clean(rs RingSet, opt \*BoolOptions) (MultiPolygon, error)](<#Clean>)
   - [func Difference(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Difference>)
   - [func Intersection(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Intersection>)
+  - [func OffsetPolygons(mp MultiPolygon, delta float64, opt \*OffsetOptions) (MultiPolygon, error)](<#OffsetPolygons>)
+  - [func OffsetPolylines(lines []Polyline, delta float64, end EndStyle, opt \*OffsetOptions) (MultiPolygon, error)](<#OffsetPolylines>)
   - [func Union(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Union>)
   - [func UnionAll(polys []Polygon, opt \*BoolOptions) (MultiPolygon, error)](<#UnionAll>)
   - [func Xor(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Xor>)
@@ -207,6 +213,7 @@ inside boundary outside
   - [func (mp MultiPolygon) Rings() []Ring](<#MultiPolygon.Rings>)
   - [func (mp MultiPolygon) Transform(m Affine) MultiPolygon](<#MultiPolygon.Transform>)
   - [func (mp MultiPolygon) Validate(lim \*Limits) error](<#MultiPolygon.Validate>)
+- [type OffsetOptions](<#OffsetOptions>)
 - [type Orientation](<#Orientation>)
   - [func Orient(a, b, c Point) Orientation](<#Orient>)
   - [func (o Orientation) String() string](<#Orientation.String>)
@@ -1008,6 +1015,41 @@ type CurveHit struct {
 }
 ```
 
+<a name="EndStyle"></a>
+## type EndStyle
+
+EndStyle is the shape [OffsetPolylines](<#OffsetPolylines>) gives the ends of a line.
+
+Experimental: new in 0.3.
+
+```go
+type EndStyle uint8
+```
+
+<a name="EndButt"></a>End styles. The first three match image/gfx's Cap.
+
+Experimental: new in 0.3.
+
+```go
+const (
+    EndButt   EndStyle = iota // cut square at the end point
+    EndSquare                 // cut square |delta| past the end point
+    EndRound                  // half circle around the end point
+    EndJoined                 // no ends: the line is closed, both sides offset
+)
+```
+
+<a name="EndStyle.String"></a>
+### func (EndStyle) String
+
+```go
+func (e EndStyle) String() string
+```
+
+String returns "butt", "square", "round" or "joined", or "EndStyle(n)" for an unknown value.
+
+Experimental: new in 0.3.
+
 <a name="FillRule"></a>
 ## type FillRule
 
@@ -1119,6 +1161,41 @@ const (
     OverlapIntersection
 )
 ```
+
+<a name="JoinStyle"></a>
+## type JoinStyle
+
+JoinStyle is the shape [OffsetPolygons](<#OffsetPolygons>) and [OffsetPolylines](<#OffsetPolylines>) give a corner on the side the outline grows away from.
+
+Experimental: new in 0.3.
+
+```go
+type JoinStyle uint8
+```
+
+<a name="JoinMiter"></a>Join styles. The names match image/gfx's Join; JoinSquare is Clipper2's square join.
+
+Experimental: new in 0.3.
+
+```go
+const (
+    JoinMiter  JoinStyle = iota // sharp corner, squared past MiterLimit
+    JoinRound                   // circular arc around the vertex
+    JoinBevel                   // straight cut between the two offset edges
+    JoinSquare                  // straight cut at distance |delta| from the vertex
+)
+```
+
+<a name="JoinStyle.String"></a>
+### func (JoinStyle) String
+
+```go
+func (j JoinStyle) String() string
+```
+
+String returns "miter", "round", "bevel" or "square", or "JoinStyle(n)" for an unknown value.
+
+Experimental: new in 0.3.
 
 <a name="Limits"></a>
 ## type Limits
@@ -1303,6 +1380,36 @@ Intersection returns the region in both a and b; see [Boolean](<#Boolean>).
 
 Experimental: new in 0.3.
 
+<a name="OffsetPolygons"></a>
+### func OffsetPolygons
+
+```go
+func OffsetPolygons(mp MultiPolygon, delta float64, opt *OffsetOptions) (MultiPolygon, error)
+```
+
+OffsetPolygons grows mp by delta, or shrinks it for a negative delta, and returns a valid MultiPolygon. Every boundary moves outward by delta (holes shrink when the polygon grows). Corners on the outer side of the move get opt.Join; the others stay sharp. A shrink may return an empty result with a nil error. delta 0 is Clean(mp.RingSet(), opt.BoolOptions).
+
+mp should be valid; rings are read under the Positive rule as [MultiPolygon.RingSet](<#MultiPolygon.RingSet>) gives them, and rings with zero area are ignored. With JoinRound the result is, within Tolerance plus Grid·√2/2, the set of points within delta of mp (for a shrink, the points of mp at least |delta| from its boundary). The method is Clipper2's: offset each edge, join at the corners, route concave corners through the vertex, and union the raw rings under Positive.
+
+Errors: as for [Boolean](<#Boolean>), plus [ErrNonFinite](<#ErrNonFinite>) for a NaN or infinite delta, MiterLimit or Tolerance, and [ErrInvalid](<#ErrNonFinite>) for an unknown join or a negative MiterLimit or Tolerance.
+
+Experimental: new in 0.3.
+
+<a name="OffsetPolylines"></a>
+### func OffsetPolylines
+
+```go
+func OffsetPolylines(lines []Polyline, delta float64, end EndStyle, opt *OffsetOptions) (MultiPolygon, error)
+```
+
+OffsetPolylines returns the area within delta of the lines (delta is half the width), with ends shaped by end and corners by opt.Join, as a valid MultiPolygon. With EndJoined each line is read as closed and the band on both sides of it is returned. A delta of 0 gives an empty result. A single point gives a circle (EndRound, or EndJoined with JoinRound), an axis\-aligned square (EndSquare, or EndJoined with another join) or nothing (EndButt).
+
+With JoinRound and EndRound the result is, within Tolerance plus Grid·√2/2, the set of points within delta of the lines.
+
+Errors: as for [OffsetPolygons](<#OffsetPolygons>), plus [ErrInvalid](<#ErrNonFinite>) for a negative delta or an unknown end style.
+
+Experimental: new in 0.3.
+
 <a name="Union"></a>
 ### func Union
 
@@ -1402,6 +1509,39 @@ func (mp MultiPolygon) Validate(lim *Limits) error
 Validate reports whether mp is valid: every polygon valid as for [Polygon.Validate](<#Polygon.Validate>), and no two polygons overlapping. Polygons may touch each other at isolated points; they may not share an edge or cross. Ring numbers in the error count rings in [MultiPolygon.Rings](<#MultiPolygon.Rings>) order. Empty polygons (the zero Polygon) are allowed and ignored.
 
 Experimental: new in 0.3.
+
+<a name="OffsetOptions"></a>
+## type OffsetOptions
+
+OffsetOptions configures [OffsetPolygons](<#OffsetPolygons>) and [OffsetPolylines](<#OffsetPolylines>). The zero value is ready to use.
+
+Experimental: new in 0.3.
+
+```go
+type OffsetOptions struct {
+    // BoolOptions sets the limits and the snap grid of the final union.
+    // The raw outlines, with every point of every round join, count
+    // against MaxVertices.
+    BoolOptions
+
+    // Join is the corner style.
+    Join JoinStyle
+
+    // MiterLimit is the farthest a miter tip may lie from its vertex,
+    // in multiples of |delta| (image/gfx's meaning); past it the corner
+    // becomes a square join, as in Clipper2. Zero means 2, Clipper2's
+    // default; values below 1 act as 1 and values above 1000 as 1000.
+    // A corner that turns back on itself always gets a square join.
+    MiterLimit float64
+
+    // Tolerance is the most a round join or end may differ from the
+    // true circular arc, in coordinate units. Zero means |delta|/1000,
+    // and it is never below the snap grid. Arcs are split in halves
+    // until they are within it, so they may have up to twice the points
+    // strictly needed.
+    Tolerance float64
+}
+```
 
 <a name="Orientation"></a>
 ## type Orientation

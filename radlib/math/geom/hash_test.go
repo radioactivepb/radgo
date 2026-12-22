@@ -34,11 +34,27 @@ func hashCorpus(t *testing.T) uint64 {
 		}
 		put(Clean(s, &BoolOptions{Grid: 1.0 / 16}))
 	}
+	orng := rand.New(rand.NewPCG(2026, 1223))
+	for i := range 16 {
+		mp, err := Clean(randomRingSet(orng, 8+i, false), &BoolOptions{Grid: 1.0 / 16})
+		put(mp, err)
+		j := JoinStyle(i % 4)
+		d := float64(i%5+1) * 0.7
+		if i%2 == 1 {
+			d = -d
+		}
+		put(OffsetPolygons(mp, d, &OffsetOptions{Join: j}))
+		var pl []Polyline
+		for _, r := range mp.Rings() {
+			pl = append(pl, Polyline(r))
+		}
+		put(OffsetPolylines(pl, math.Abs(d), EndStyle(i/4), &OffsetOptions{Join: j}))
+	}
 	return h.Sum64()
 }
 
 // outputHash is hashCorpus's value, recorded on linux/amd64.
-const outputHash = 0xf14858dd79167083
+const outputHash = 0x1238ca7a1f1e737d
 
 func TestOutputHash(t *testing.T) {
 	if got := hashCorpus(t); got != outputHash {

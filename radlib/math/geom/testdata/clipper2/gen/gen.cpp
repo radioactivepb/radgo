@@ -98,9 +98,12 @@ int main(int argc, char** argv) {
     for (int s = 0; s < 2; s++) {
       for (int k = 0; k < 2; k++) {
         Paths64 in;
-        in.push_back(ring(5 + rnd(10), 0, 0, 400 + rnd(400), true));
+        int64_t size = 400 + rnd(400);
+        in.push_back(ring(5 + rnd(10), 0, 0, size, true));
         if (k == 1) {
-          Path64 hole = ring(4 + rnd(4), 300, 300, 150, true);
+          // The star's edges stay more than 0.8 * 0.3 * size/2 from its
+          // centre, so a hole of radius 30 there is inside.
+          Path64 hole = ring(4 + rnd(4), size / 2 - 30, size / 2 - 30, 60, true);
           std::reverse(hole.begin(), hole.end());
           in.push_back(hole);
         }

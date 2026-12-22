@@ -67,9 +67,10 @@
 // between words, so for them Layout asks radlib/unicode/linebreak/dict,
 // which finds word boundaries with ICU's word lists and algorithm. That
 // package is Experimental: where these scripts wrap may change in any
-// release. Its word lists add about 540 KB to a program; each script's
-// list is built the first time text in that script is laid out (a few
-// milliseconds for Thai, up to about twenty for Khmer) and then kept.
+// release. It adds about 580 KB to a program (word lists and code). Each
+// script's list is built the first time text in that script is laid out
+// (a few milliseconds for Thai, up to about twenty for Khmer) and then
+// kept.
 // Text with none of these scripts never loads a list. Build with
 // -tags radui_nodict to leave the word lists out; these scripts then
 // break only at spaces and punctuation, and a word too long for the line

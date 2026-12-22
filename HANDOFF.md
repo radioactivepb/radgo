@@ -1,6 +1,6 @@
 # Hand-off: radgo (RadLib and RadUI)
 
-Written Dec 20, 2026 (US Central) at the radgo cutover; section 4 updated Dec 22, 3:40 PM CT, when work paused. It replaces the two Dec 19 hand-offs of radlib-go and radui-go, which are kept verbatim in [archive/handoff/radlib/](archive/handoff/radlib/) and [archive/handoff/radui/](archive/handoff/radui/) (one file per old branch, `main` and `v2.1`). To start you need only this file, the radgo repo and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory.
+Written Dec 20, 2026 (US Central) at the radgo cutover; section 4 updated Dec 22, 3:45 PM CT. It replaces the two Dec 19 hand-offs of radlib-go and radui-go, which are kept verbatim in [archive/handoff/radlib/](archive/handoff/radlib/) and [archive/handoff/radui/](archive/handoff/radui/) (one file per old branch, `main` and `v2.1`). To start you need only this file, the radgo repo and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory.
 
 Read in this order:
 1. This file.
@@ -65,7 +65,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### 0.3 (`v0.3`, old 2.1)
 
-**Paused Dec 22, 3:50 PM CT (Josh). v0.3.0 is not tagged.** Continue only on Josh's word.
+**v0.3.0 is not tagged yet (Dec 22, 3:45 PM CT).** Work that needs no machine of Josh's goes on; tests on his Mac and PC stopped at 3:50 PM CT until he offers them again.
 
 Josh approved the merge of `v0.3` into `main` and the tag v0.3.0 (Dec 22, 11:11 AM CT) once these are true:
 

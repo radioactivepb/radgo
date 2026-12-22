@@ -416,17 +416,35 @@ func TestDebounceAtomicSaveLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		tmp := filepath.Join(dir, ".note.md.tmp")
-		f, err := os.Create(tmp)
-		if err != nil {
-			t.Fatal(err)
+		save := func() {
+			t.Helper()
+			f, err := os.Create(tmp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 5; i++ {
+				f.WriteString("line\n")
+				f.Sync()
+			}
+			f.Close()
+			if err := os.Rename(tmp, target); err != nil {
+				t.Fatal(err)
+			}
 		}
-		for i := 0; i < 5; i++ {
-			f.WriteString("line\n")
-			f.Sync()
-		}
-		f.Close()
-		if err := os.Rename(tmp, target); err != nil {
-			t.Fatal(err)
+		// A runner's disk can stall for seconds in one Sync. Such a save
+		// is longer than a quiet period, so its steps are rightly reported
+		// apart: let its events pass and save again.
+		for try := 1; ; try++ {
+			start := time.Now()
+			save()
+			took := time.Since(start)
+			if took < opts.Debounce*3/4 {
+				break
+			}
+			if try == 5 {
+				t.Fatalf("no save finished within a quiet period of %v; the last took %v", opts.Debounce, took)
+			}
+			drain(t, w, settle(w)+2*opts.Debounce)
 		}
 		seen := waitFor(t, w, func(e Event) bool { return e.Name == target })
 		seen = append(seen, drain(t, w, settle(w)+opts.Debounce)...)

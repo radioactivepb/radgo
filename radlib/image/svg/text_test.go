@@ -2,6 +2,7 @@ package svg
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -324,4 +325,74 @@ func escAttr(s string) string {
 
 func escText(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// TestTextScale checks that hostile text stays near linear: alternating
+// scripts, many spans in one chunk, deep nesting and many font sizes on
+// a variable font.
+func TestTextScale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow")
+	}
+	fonts := testFonts(t)
+	var b strings.Builder
+	b.WriteString(`<text x="0" y="50">`)
+	for i := 0; i < 50000; i++ {
+		b.WriteString("aα")
+	}
+	b.WriteString(`</text>`)
+	alternating := b.String()
+
+	b.Reset()
+	b.WriteString(`<text x="0" y="50" text-decoration="underline">`)
+	for i := 0; i < 20000; i++ {
+		b.WriteString(`<tspan>a</tspan>`)
+	}
+	b.WriteString(`</text>`)
+	spans := b.String()
+
+	b.Reset()
+	b.WriteString(`<text x="0" y="50">`)
+	for i := 0; i < 3000; i++ {
+		b.WriteString(`<tspan baseline-shift="1">a`)
+	}
+	for i := 0; i < 3000; i++ {
+		b.WriteString(`</tspan>`)
+	}
+	b.WriteString(`</text>`)
+	nested := b.String()
+
+	b.Reset()
+	b.WriteString(`<text x="0" y="50" font-family="Noto Sans">`)
+	for i := 0; i < 2000; i++ {
+		b.WriteString(`<tspan font-size="` + strconv.Itoa(10+i) + `">a</tspan>`)
+	}
+	b.WriteString(`</text>`)
+	sizes := b.String()
+
+	for name, body := range map[string]string{"alternating": alternating, "spans": spans, "nested": nested, "sizes": sizes} {
+		start := time.Now()
+		doc, err := ParseString(textHead+body+`</svg>`, &Options{Fonts: fonts, MaxNodes: -1})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(textGroups(doc)) != 1 {
+			t.Errorf("%s: no text", name)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+}
+
+func TestTextHiddenSpanLists(t *testing.T) {
+	// Characters of a display: none span take entries when the lists
+	// are assigned but not when they are read, as in resvg and Chrome:
+	// here the 50 shift lands on "e".
+	a := textBounds(t, buildText(t, `<text x="10" y="50" dx="0 0 0 50">ab<tspan display="none">c</tspan>de</text>`, nil))
+	b := textBounds(t, buildText(t, `<text x="10" y="50" dx="0 0 0 0 50">ab<tspan display="none">c</tspan>de</text>`, nil))
+	c := textBounds(t, buildText(t, `<text x="10" y="50">abde</text>`, nil))
+	if math.Abs(a.W-c.W-50) > 0.5 || math.Abs(b.W-c.W) > 0.5 {
+		t.Errorf("widths %v %v %v", a.W, b.W, c.W)
+	}
 }

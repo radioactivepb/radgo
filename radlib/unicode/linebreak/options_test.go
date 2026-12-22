@@ -110,6 +110,13 @@ func TestDictionaryRunEdges(t *testing.T) {
 	if got := segs("กข", o); !slices.Equal(got, []string{"ก", "ข"}) {
 		t.Errorf("run at start: %q", got)
 	}
+	// An SA mark after other text attaches to it (LB9) and does not
+	// start a run, so WJ and GL keep their no-break rules.
+	for _, s := range []string{"\u00a0\u0E31กข", "\u2060\u0E34กข", "a\u0E31กข"} {
+		if got, want := BreaksOptions(s, o), Breaks(s); len(got) != 2 || got[0] != len(s)-3 || got[1] != want[len(want)-1] {
+			t.Errorf("%q: %v, want a break before ข only", s, got)
+		}
+	}
 	// ZWJ: no break before or after it.
 	if got := segs("က\u200dခဂ", o); !slices.Equal(got, []string{"က\u200dခ", "ဂ"}) {
 		t.Errorf("ZWJ: %q", got)
@@ -136,6 +143,23 @@ func checkSuperset(t *testing.T, s string, o *Options) {
 			// so on; only extra breaks are checked here.
 			if !slices.Contains(def, p) && (markClass(lookup(r).cl) || lookup(q).cl == clZWJ) {
 				t.Fatalf("dictionary break %d before a mark or after ZWJ in %q", p, s)
+			}
+			// An extra break is only ever between two SA units: the
+			// rune after it and the base before it (past its marks)
+			// are SA, so no other rule (LB11 WJ, LB12 GL...) is undone.
+			if !slices.Contains(def, p) {
+				b := s[:p]
+				for len(b) > 0 {
+					q, n := utf8.DecodeLastRuneInString(b)
+					if !markClass(lookup(q).cl) {
+						break
+					}
+					b = b[:len(b)-n]
+				}
+				q, _ := utf8.DecodeLastRuneInString(b)
+				if lookup(r).flags&flagSA == 0 || len(b) == 0 || lookup(q).flags&flagSA == 0 {
+					t.Fatalf("dictionary break %d not between SA units in %q", p, s)
+				}
 			}
 		}
 	}
@@ -246,6 +270,33 @@ func TestDictionaryLongRun(t *testing.T) {
 	}
 	if a, b := allocs(s[:60000]), allocs(s[:600000]); a != b || a > 40 {
 		t.Errorf("%v allocations for a 60 KB run, %v for 600 KB", a, b)
+	}
+}
+
+// beforeKhoKhai breaks before every ข.
+type beforeKhoKhai struct{}
+
+func (beforeKhoKhai) WordBreaks(dst []int, run []rune) []int {
+	for i, r := range run {
+		if i > 0 && r == 'ข' {
+			dst = append(dst, i)
+		}
+	}
+	return dst
+}
+
+// A break in the margin of a cut window, with no break kept in the
+// window's second half, must not be lost: the next window restarts at
+// the margin and finds it again.
+func TestDictionaryMargin(t *testing.T) {
+	for _, at := range []int{1000, 960, 1023, 1024, 1025, 2000, 2047} {
+		r := []rune(strings.Repeat("ก", 3000))
+		r[at] = 'ข'
+		s := string(r)
+		got := BreaksOptions(s, &Options{Dictionary: beforeKhoKhai{}})
+		if want := []int{3 * at, len(s)}; !slices.Equal(got, want) {
+			t.Errorf("ข at %d: breaks %v, want %v", at, got, want)
+		}
 	}
 }
 

@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/math/geom"
 ```
 
-Package geom is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in\-circle predicates, segment and curve\-line intersection, point\-in\-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums with a validity check, and an R\-tree spatial index for hit testing and culling over many shapes.
+Package geom is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in\-circle predicates, segment and curve\-line intersection, point\-in\-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums with a validity check, triangulation of polygons with holes, and an R\-tree spatial index for hit testing and culling over many shapes.
 
 ### When to use it
 
@@ -64,7 +64,7 @@ geom uses the mathematical convention, x to the right and y up. "Counter\-clockw
 
 geom has two levels of precision and never hides an epsilon:
 
-1. Predicates are exact. [Orient2D](<#Orient2D>), [Orient](<#Orient>), [InCircle](<#InCircle>) and every decision built only on them ([Ring.Locate](<#Ring.Locate>), [Ring.Winding](<#Ring.Winding>), [ConvexHull](<#ConvexHull>), [Segment.Contains](<#Segment.Contains>), the Kind of [Segment.Intersect](<#Segment.Intersect>)) give the answer exact arithmetic on the float64 inputs would give, for every finite input. A floating\-point filter with Shewchuk's error bounds decides the common case; math/big decides the rest.
+1. Predicates are exact. [Orient2D](<#Orient2D>), [Orient](<#Orient>), [InCircle](<#InCircle>) and every decision built only on them ([Ring.Locate](<#Ring.Locate>), [Ring.Winding](<#Ring.Winding>), [ConvexHull](<#ConvexHull>), [Segment.Contains](<#Segment.Contains>), the Kind of [Segment.Intersect](<#Segment.Intersect>), [Polygon.Validate](<#Polygon.Validate>), [Polygon.Triangulate](<#Polygon.Triangulate>)) give the answer exact arithmetic on the float64 inputs would give, for every finite input. A floating\-point filter with Shewchuk's error bounds decides the common case; math/big decides the rest.
 2. Constructions are rounded. A computed point (an intersection, a point on a curve, a centroid) is the float64 result of a documented formula and can be off by a few units in the last place (more for nearly parallel lines or tangential curve hits).
 
 Functions that approximate curves take an explicit tolerance in coordinate units (the maximum distance between the curve and its approximation, or the error of a length).
@@ -90,7 +90,7 @@ Every type except [RTree](<#RTree>) is a plain value with no hidden state, and e
 
 ### Status
 
-Experimental: new in 0.3.0; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator. Boolean operations are checked against exact point\-in\-polygon tests, offsets against exact distances and Minkowski sums against an exact overlap test, all on random and fuzzed input, and all three against recorded outputs of Clipper2 1.5.4 (by area and point samples, not vertex by vertex). A hash of a fixed corpus of results is compared across platforms. The predicates are not yet compared with Shewchuk's predicates.c. Cubic\-cubic intersection and triangulation are planned and not in the API yet; see DESIGN.md.
+Experimental: new in 0.3.0; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator. Boolean operations are checked against exact point\-in\-polygon tests, offsets against exact distances and Minkowski sums against an exact overlap test, all on random and fuzzed input, and all three against recorded outputs of Clipper2 1.5.4 (by area and point samples, not vertex by vertex). [Polygon.Triangulate](<#Polygon.Triangulate>) is checked for an exact cover of the polygon on random and fuzzed input. Hashes of fixed sets of results are compared across platforms. The predicates are not yet compared with Shewchuk's predicates.c. Cubic\-cubic intersection is planned and not in the API yet; see DESIGN.md.
 
 <details><summary>Example</summary>
 <p>
@@ -266,6 +266,7 @@ inside boundary outside
   - [func (p Polygon) Locate(q Point) Location](<#Polygon.Locate>)
   - [func (p Polygon) Normalize() Polygon](<#Polygon.Normalize>)
   - [func (p Polygon) Transform(m Affine) Polygon](<#Polygon.Transform>)
+  - [func (p Polygon) Triangulate(lim \*Limits) (pts []Point, tris [][3]int, err error)](<#Polygon.Triangulate>)
   - [func (p Polygon) Validate(lim \*Limits) error](<#Polygon.Validate>)
 - [type Polyline](<#Polyline>)
   - [func (pl Polyline) Bounds() Rect](<#Polyline.Bounds>)
@@ -2321,6 +2322,65 @@ func (p Polygon) Transform(m Affine) Polygon
 ```
 
 Transform returns a new polygon with every ring transformed by m. When m mirrors, rings are reversed so that the result keeps each ring's orientation.
+
+<a name="Polygon.Triangulate"></a>
+### func (Polygon) Triangulate
+
+```go
+func (p Polygon) Triangulate(lim *Limits) (pts []Point, tris [][3]int, err error)
+```
+
+Triangulate splits p into triangles that cover it exactly: they do not overlap, and together they are p's area less its holes. It adds no points and rounds nothing.
+
+The result is an indexed mesh. pts holds p's vertices in order, Outer's and then each hole's, repeats included, so an index into pts also finds the caller's data for that vertex. Each entry of tris holds three indices into pts and turns counter\-clockwise, with an area above zero. Every vertex of p is a corner of a triangle, also one in the middle of a straight side, and no triangle has a corner of another inside a side, so the mesh has no T\-junctions. Where vertices of p coincide (rings that touch, repeated points), the triangles use the lowest index. For n vertices and h holes there are at most n \+ 2h − 2 triangles.
+
+p must be valid as [Polygon.Validate](<#Polygon.Validate>) defines it; otherwise the error is the one Validate returns: an [\\\*InputError](<#InputError>) wrapping [ErrInvalid](<#ErrNonFinite>) or [ErrNonFinite](<#ErrNonFinite>). [Clean](<#Clean>) turns other rings into valid polygons. The error wraps [ErrTooLarge](<#ErrNonFinite>) when p has more vertices or touch points than lim allows, or when the check and the triangulation together take more than MaxWork steps (nil lim means the defaults). pts and tris are nil with an error, and for the zero Polygon.
+
+The order of the triangles is unspecified, but the result is the same on every platform: only exact predicates decide it. The triangles are not chosen for their shape, so many can be long and thin. That is fine for filling and for flat faces of a mesh, less so for interpolating values. Triangulate takes O(n log n) comparisons.
+
+Experimental: new in 0.4.
+
+<details><summary>Example</summary>
+<p>
+
+A square with a square hole as triangles. The indices are into pts, all vertices of the polygon in order: 0 to 3 are Outer's, 4 to 7 the hole's.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	frame := geom.Polygon{
+		Outer: geom.Ring{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+		Holes: []geom.Ring{{{4, 4}, {4, 6}, {6, 6}, {6, 4}}},
+	}
+	pts, tris, err := frame.Triangulate(nil)
+	if err != nil {
+		panic(err)
+	}
+	var area float64
+	for _, t := range tris {
+		area += geom.Ring{pts[t[0]], pts[t[1]], pts[t[2]]}.Area()
+	}
+	fmt.Println(len(pts), "points,", len(tris), "triangles, area", area)
+	fmt.Println("first triangle:", tris[0])
+}
+```
+
+#### Output
+
+```
+8 points, 8 triangles, area 96
+first triangle: [0 4 3]
+```
+
+</p>
+</details>
 
 <a name="Polygon.Validate"></a>
 ### func (Polygon) Validate

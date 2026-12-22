@@ -95,6 +95,13 @@ type validator struct {
 }
 
 func validate(op string, mp MultiPolygon, lim *Limits) error {
+	_, err := validated(op, mp, lim)
+	return err
+}
+
+// validated validates mp and, when it is valid, returns the validator:
+// its rings, its edges sorted by left end, and what is left of the budget.
+func validated(op string, mp MultiPolygon, lim *Limits) (*validator, error) {
 	var l Limits
 	if lim != nil {
 		l = *lim
@@ -107,7 +114,7 @@ func validate(op string, mp MultiPolygon, lim *Limits) error {
 		}
 	}
 	if total > l.maxVertices() {
-		return fmt.Errorf("geom: %s: %d vertices, limit %d: %w", op, total, l.maxVertices(), ErrTooLarge)
+		return nil, fmt.Errorf("geom: %s: %d vertices, limit %d: %w", op, total, l.maxVertices(), ErrTooLarge)
 	}
 	num := 0
 	for _, p := range mp {
@@ -118,7 +125,7 @@ func validate(op string, mp MultiPolygon, lim *Limits) error {
 			}
 			for i, q := range r {
 				if !q.IsFinite() {
-					return &InputError{Op: op, Ring: num, Vertex: i, Err: ErrNonFinite}
+					return nil, &InputError{Op: op, Ring: num, Vertex: i, Err: ErrNonFinite}
 				}
 			}
 			num++
@@ -138,23 +145,26 @@ func validate(op string, mp MultiPolygon, lim *Limits) error {
 			}
 			if err := v.addRing(r, pi, k >= 0, num); err != nil {
 				if v.w.left < 0 {
-					return v.w.spend(0)
+					return nil, v.w.spend(0)
 				}
-				return err
+				return nil, err
 			}
 			num++
 		}
 	}
 	if len(v.rings) == 0 {
-		return nil
+		return v, nil
 	}
 	err := v.run()
 	if v.w.left < 0 {
 		// A predicate or search may have run out of budget and stopped, so what
 		// was found since then means nothing.
-		return v.w.spend(0)
+		return nil, v.w.spend(0)
 	}
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 // run does the checks on the rings, cheapest question first.
@@ -280,28 +290,10 @@ func (v *validator) sweep() error {
 	var status sweepList
 	next := 0
 	for _, p := range evs {
-		// The edges that contain p are contiguous in the status: below
-		// them p is above every edge, above them below every edge.
-		steps := 1
-		lo := status.search(func(id int32) bool {
-			steps++
-			e := &v.edges[id]
-			return e.b == p || v.w.orient(e.a, e.b, p) != CounterClockwise
-		})
-		at := v.at[:0]
-		hi := lo
-		up, hasUp := status.at(hi)
-		for hasUp {
-			e := &v.edges[up]
-			if e.b != p && v.w.orient(e.a, e.b, p) != Collinear {
-				break
-			}
-			at = append(at, up)
-			hi = status.next(hi)
-			up, hasUp = status.at(hi)
-		}
-		v.at = at
+		lo, hi, steps := v.meet(&status, p)
+		at := v.at
 		down, hasDown := status.before(lo)
+		up, hasUp := status.at(hi)
 		first := next
 		for next < len(v.edges) && v.edges[next].a == p {
 			next++
@@ -327,29 +319,9 @@ func (v *validator) sweep() error {
 			return err
 		}
 
-		// New status between lo and hi: the edges passing through p and
-		// those starting at p, ordered bottom to top by direction.
-		mid := v.mid[:0]
-		for _, id := range at {
-			if v.edges[id].b != p {
-				mid = append(mid, id)
-			}
-		}
-		for k := first; k < next; k++ {
-			mid = append(mid, int32(k))
-		}
-		if len(mid) > 1 {
-			slices.SortFunc(mid, func(x, y int32) int {
-				switch v.w.orient(p, v.edges[x].b, v.edges[y].b) {
-				case CounterClockwise:
-					return -1
-				case Clockwise:
-					return 1
-				}
-				return 0
-			})
-		}
-		v.mid = mid
+		// New status between lo and hi.
+		v.leave(p, first, next)
+		mid := v.mid
 		for k, id := range mid {
 			ri := v.edges[id].ring
 			if v.under[ri] != notMet {
@@ -397,6 +369,56 @@ func (v *validator) sweep() error {
 		}
 	}
 	return nil
+}
+
+// meet finds the edges of the status that contain p and puts them in
+// v.at, bottom to top. They are the entries from lo up to hi: p is above
+// every edge below them and below every edge above them.
+func (v *validator) meet(status *sweepList, p Point) (lo, hi sweepPos, steps int) {
+	steps = 1
+	lo = status.search(func(id int32) bool {
+		steps++
+		e := &v.edges[id]
+		return e.b == p || v.w.orient(e.a, e.b, p) != CounterClockwise
+	})
+	v.at = v.at[:0]
+	hi = lo
+	for id, ok := status.at(hi); ok; id, ok = status.at(hi) {
+		e := &v.edges[id]
+		if e.b != p && v.w.orient(e.a, e.b, p) != Collinear {
+			break
+		}
+		v.at = append(v.at, id)
+		hi = status.next(hi)
+	}
+	return lo, hi, steps
+}
+
+// leave puts in v.mid the edges that go on to the right of p, those of
+// v.at that pass through p and the edges first up to next, which start
+// there, ordered bottom to top by direction.
+func (v *validator) leave(p Point, first, next int) {
+	mid := v.mid[:0]
+	for _, id := range v.at {
+		if v.edges[id].b != p {
+			mid = append(mid, id)
+		}
+	}
+	for k := first; k < next; k++ {
+		mid = append(mid, int32(k))
+	}
+	if len(mid) > 1 {
+		slices.SortFunc(mid, func(x, y int32) int {
+			switch v.w.orient(p, v.edges[x].b, v.edges[y].b) {
+			case CounterClockwise:
+				return -1
+			case Clockwise:
+				return 1
+			}
+			return 0
+		})
+	}
+	v.mid = mid
 }
 
 func bitLen(n int) int {

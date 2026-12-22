@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/math/geom"
 ```
 
-Package geom is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in\-circle predicates, segment and curve intersection (curve with line, and cubic with cubic), point\-in\-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums with a validity check, and an R\-tree spatial index for hit testing and culling over many shapes.
+Package geom is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in\-circle predicates, segment and curve\-line intersection, point\-in\-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums with a validity check, and an R\-tree spatial index for hit testing and culling over many shapes.
 
 ### When to use it
 
@@ -90,7 +90,7 @@ Every type except [RTree](<#RTree>) is a plain value with no hidden state, and e
 
 ### Status
 
-Experimental: new in 0.3.0; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator. Boolean operations are checked against exact point\-in\-polygon tests, offsets against exact distances and Minkowski sums against an exact overlap test, all on random and fuzzed input, and all three against recorded outputs of Clipper2 1.5.4 (by area and point samples, not vertex by vertex). A hash of a fixed corpus of results is compared across platforms. [CubicBez.IntersectCubic](<#CubicBez.IntersectCubic>) is checked against crossings of dense polylines and known cases (nine crossings, tangency, overlap). The predicates are not yet compared with Shewchuk's predicates.c. Triangulation is planned and not in the API yet; see DESIGN.md.
+Experimental: new in 0.3.0; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator. Boolean operations are checked against exact point\-in\-polygon tests, offsets against exact distances and Minkowski sums against an exact overlap test, all on random and fuzzed input, and all three against recorded outputs of Clipper2 1.5.4 (by area and point samples, not vertex by vertex). A hash of a fixed corpus of results is compared across platforms. The predicates are not yet compared with Shewchuk's predicates.c. Cubic\-cubic intersection and triangulation are planned and not in the API yet; see DESIGN.md.
 
 <details><summary>Example</summary>
 <p>
@@ -172,7 +172,6 @@ inside boundary outside
   - [func (c CubicBez) Eval(t float64) Point](<#CubicBez.Eval>)
   - [func (c CubicBez) Flatten(tol float64, dst []Point) []Point](<#CubicBez.Flatten>)
   - [func (c CubicBez) Inflections() []float64](<#CubicBez.Inflections>)
-  - [func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, overlap bool)](<#CubicBez.IntersectCubic>)
   - [func (c CubicBez) IntersectLine(l Line) []CurveHit](<#CubicBez.IntersectLine>)
   - [func (c CubicBez) IntersectSegment(s Segment) []CurveHit](<#CubicBez.IntersectSegment>)
   - [func (c CubicBez) Length(tol float64) float64](<#CubicBez.Length>)
@@ -968,21 +967,6 @@ func (c CubicBez) Inflections() []float64
 ```
 
 Inflections returns the parameters in (0, 1) where the curvature of c changes sign, at most 2, sorted.
-
-<a name="CubicBez.IntersectCubic"></a>
-### func (CubicBez) IntersectCubic
-
-```go
-func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, overlap bool)
-```
-
-IntersectCubic returns the points where c and d cross or touch, sorted by T: at most 9 unless the curves overlap. T is the parameter on c, U the parameter on d (the point is d.Eval(U)), and P is the point at T on c. For each hit, P and d.Eval(U) are within tol of each other. A touch is reported where the curves come within tol/2 of each other, and may be where they come within tol, and an end point of one curve within tol of the other always is, unless it counts as one with another hit. Two hits do when a point on each curve can move from one hit to the other, neither ever turning back, with the two at most 2·tol apart (to about 1 percent); the hit where the curves are closest is kept. So a point where one curve crosses itself on the other gives a hit for each of its parameters. With a small tol, nearly equal curves around a near\-cusp or a narrow loop can need too much work to decide this; then both hits are returned.
-
-overlap is true when the curves share a piece of positive length (for example d is part of c, or c reversed, or both are straight and lie on one line). hits then holds only the end points of the shared pieces. For straight curves on one line (both within tol/2 of it) these are the two ends of each part of the line covered by a run of each curve; a straight cubic can turn back and run over a part twice, so these can be more than 9.
-
-The method is fat\-line Bézier clipping (Sederberg and Nishita), falling back to subdivision where a step clips less than 20 percent, and stopping when both pieces are straight within tol. Work is bounded independent of tol: a tol below 1e\-12 of the curves' size, or below 2^\-48 of their largest |coordinate| (16 units in the last place), or not finite, is raised to that. For two curves that nearly coincide over a long stretch without sharing it exactly, the search looks for the places where one changes sides of the other, in 256 steps along each curve; it can miss two crossings that lie closer together than a step, or one next to a cusp. When more than 9 hits remain, the closest neighbours are merged until 9 do. A non\-finite control point gives no hits.
-
-Experimental: new in 0.3.
 
 <a name="CubicBez.IntersectLine"></a>
 ### func (CubicBez) IntersectLine

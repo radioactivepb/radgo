@@ -539,6 +539,17 @@ func TestE2EWindowsRunas(t *testing.T) {
 	exe, _ := os.Executable()
 	helper := filepath.Join(dir, "elevate-e2e.exe")
 	copyFile(t, exe, helper)
+	// Files an administrator account makes are owned by that account
+	// (and CREATOR OWNER grants it full control) unless its token's
+	// default owner is Administrators. B1 trusts only the group, so give
+	// the folder to Administrators and rebuild its inherited entries, as
+	// an installer running elevated does.
+	icacls := systemPath(t, `System32\icacls.exe`)
+	for _, args := range [][]string{{dir, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"}, {dir, "/reset", "/T", "/C", "/Q"}} {
+		if out, err := exec.Command(icacls, args...).CombinedOutput(); err != nil {
+			t.Fatalf("icacls %q: %v\n%s", args, err, out)
+		}
+	}
 	defer func() {
 		for i := 0; i < 50; i++ { // the helper may still be exiting
 			if os.RemoveAll(dir) == nil {

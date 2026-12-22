@@ -24,6 +24,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadUI
 - widget: the thumb of a scroll bar is never longer than its track. In a view lower than 26 pixels it was drawn outside the view, and a terminal left parts of it there (#138).
 - widget: with `Root.Transitions` on, the focus ring or shadow of a widget at the edge of a page goes along with the page's fade or slide instead of leaving parts on the screen (#147).
+- widget: `RichEditor` no longer drops the text of an edited footnote or other kept source that became a link definition nothing refers to, when it has more text in its paragraph, is in a quote or is written twice (#134).
 
 ## Unreleased (0.3)
 

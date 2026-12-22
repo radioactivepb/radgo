@@ -112,17 +112,44 @@ func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
 		}
 		return true
 	case evLeftUp:
+		// Only the hand ends the drag, not a mouse-up AppKit makes up or
+		// puts back. If the button went down again already, that press
+		// follows and ends it.
+		if realLeftDown() {
+			return true
+		}
 		b.dragEdge(ev)
-		b.sizing = edgeDrag{}
+		b.endEdgeDrag()
 		return true
 	case evLeftDown:
-		b.sizing = edgeDrag{} // its mouse-up got lost
-	case evMouseMoved: // not a drag: no button is down
-		if b.buttonsDown(0)&1 == 0 {
-			b.sizing = edgeDrag{}
+		b.endEdgeDrag() // its mouse-up got lost
+	case evMouseMoved: // not a drag: the button should be up
+		// AppKit has seen a mouse-up (startEdgeDrag), so
+		// -pressedMouseButtons may not know that the button is down.
+		if b.buttonsDown(0)&1 == 0 && !realLeftDown() {
+			b.endEdgeDrag()
 		}
 	}
 	return false
+}
+
+// endEdgeDrag ends a resize by the border.
+func (b *cocoaBackend) endEdgeDrag() {
+	b.sizing = edgeDrag{}
+	// What eventMask left in the queue is long out of date.
+	b.nsapp.Send("discardEventsMatchingMask:beforeEvent:", uint64(crossings), darwin.ID(0))
+}
+
+// realLeftDown reports whether the left mouse button is down, from the
+// system and not from the events AppKit has seen.
+func realLeftDown() bool {
+	const hidSystemState = 1 // kCGEventSourceStateHIDSystemState
+	fn := darwin.Func("CGEventSourceButtonState")
+	if fn == 0 {
+		return false
+	}
+	f := new(ffi.Frame).Int(hidSystemState).Int(0)
+	return f.Call(fn) == nil && f.R0&0xff != 0
 }
 
 // dragEdge moves the held edges to the place of ev.
@@ -147,6 +174,8 @@ func (b *cocoaBackend) dragEdge(ev darwin.ID) {
 		darwin.Class("CATransaction").Send("begin")
 		b.sizeTx = true
 	}
+	// Shown when it is committed, so wait goes back to the app after each
+	// new frame.
 	win.Send("setFrame:display:", f, true)
 }
 
@@ -219,4 +248,18 @@ func eventOnScreen(ev darwin.ID) darwin.Point {
 		p = win.SendPoint("convertPointToScreen:", p)
 	}
 	return p
+}
+
+// crossings are the pointer's ways in and out of a window.
+const crossings = 1<<evMouseEntered | 1<<evMouseExited
+
+// eventMask is the events wait takes: all, but not the crossings during a
+// resize. AppKit's own resize reports none, and here it would report more
+// with every drag, as the frame and the pointer change by turns, until
+// the window fell far behind the pointer.
+func (b *cocoaBackend) eventMask() uint64 {
+	if b.sizing.win != nil {
+		return ^uint64(crossings)
+	}
+	return ^uint64(0)
 }

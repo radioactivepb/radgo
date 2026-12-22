@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -416,19 +417,25 @@ func TestWriteTextRoundTrip(t *testing.T) {
 // content returns a package's content.xml.
 func content(t testing.TB, data []byte) string {
 	t.Helper()
+	return partOf(t, data, "content.xml")
+}
+
+// partOf returns a part of a package.
+func partOf(t testing.TB, data []byte, name string) string {
+	t.Helper()
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range z.File {
-		if f.Name == "content.xml" {
+		if f.Name == name {
 			rc, _ := f.Open()
 			b, _ := io.ReadAll(rc)
 			rc.Close()
 			return string(b)
 		}
 	}
-	t.Fatal("no content.xml")
+	t.Fatal("no " + name)
 	return ""
 }
 
@@ -710,5 +717,124 @@ func TestWriteTextEdges(t *testing.T) {
 	}
 	if got.Margins != 50 {
 		t.Errorf("margins %v", got.Margins)
+	}
+}
+
+// Whole-feature review cases: notes referred to more than once or by
+// themselves, many style names, and section margins from Read.
+func TestWriteTextNotesOnce(t *testing.T) {
+	self := []docx.Block{&docx.Paragraph{Runs: []docx.Run{{Text: "loop"}, {Footnote: 1}, {Footnote: 1}}}}
+	d := &docx.Document{
+		Footnotes: map[int][]docx.Block{1: self},
+		Blocks:    []docx.Block{&docx.Paragraph{Runs: []docx.Run{{Text: "a"}, {Footnote: 1}, {Text: "b"}, {Footnote: 1}}}},
+	}
+	c := content(t, writeODT(t, d))
+	if strings.Count(c, "<text:note ") != 1 || strings.Count(c, "<text:note-ref ") != 3 {
+		t.Errorf("notes:\n%s", c)
+	}
+	got := readODT(t, writeODT(t, d))
+	if len(got.Footnotes) != 1 {
+		t.Errorf("%d footnotes", len(got.Footnotes))
+	}
+}
+
+func TestWriteTextManyStyles(t *testing.T) {
+	var blocks []docx.Block
+	for i := range 20000 {
+		blocks = append(blocks, &docx.Paragraph{Style: "s" + strconv.Itoa(i), Runs: []docx.Run{{Text: "x"}}})
+	}
+	// Names that collide after encoding, and names of WriteText's own
+	// styles used for other paragraphs.
+	blocks = append(blocks, &docx.Paragraph{Style: "Heading 1"}, &docx.Paragraph{Style: "Standard"}, &docx.Paragraph{Style: "P7", Heading: 2},
+		&docx.Paragraph{Style: "a b"}, &docx.Paragraph{Style: "a_20_b"}, &docx.Paragraph{Style: "a_20_b_2"})
+	start := time.Now()
+	got := readODT(t, writeODT(t, &docx.Document{Blocks: blocks}))
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("took %v", d)
+	}
+	n := len(got.Blocks)
+	for i, want := range []string{"Heading 1", "Standard", "P7", "a b", "a_20_b", "a_20_b_2"} {
+		if s := got.Blocks[n-6+i].(*docx.Paragraph).Style; s != want {
+			t.Errorf("style %q, want %q", s, want)
+		}
+	}
+	if h := got.Blocks[n-6].(*docx.Paragraph).Heading; h != 1 {
+		t.Errorf("a Heading 1 paragraph reads as heading %d", h)
+	}
+	mixed := readODT(t, writeODT(t, &docx.Document{Blocks: []docx.Block{
+		&docx.Paragraph{Style: "Heading 3", Heading: 2, Runs: []docx.Run{{Text: "h"}}},
+		&docx.Paragraph{Style: "Heading 1", List: &docx.List{}, Runs: []docx.Run{{Text: "l"}}},
+	}}))
+	p0, p1 := mixed.Blocks[0].(*docx.Paragraph), mixed.Blocks[1].(*docx.Paragraph)
+	if p0.Style != "Heading 3" || p0.Heading != 2 || p1.Style != "Heading 1" || p1.Heading != 1 || p1.List != nil {
+		t.Errorf("heading styles: %+v %+v", p0, p1)
+	}
+	// A numbered heading is written in its list, so applications number
+	// it.
+	c := content(t, writeODT(t, &docx.Document{Blocks: []docx.Block{&docx.Paragraph{Heading: 1, List: &docx.List{Ordered: true}, Runs: []docx.Run{{Text: "h"}}}}}))
+	if !strings.Contains(c, `<text:list-item><text:h`) {
+		t.Errorf("numbered heading not in a list: %s", c)
+	}
+	styles := partOf(t, writeODT(t, &docx.Document{Blocks: blocks[len(blocks)-6:]}), "styles.xml")
+	for _, dup := range []string{`style:display-name="Standard"`, `style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:class`} {
+		if strings.Contains(styles, dup) {
+			t.Errorf("a second style shows %s", dup)
+		}
+	}
+}
+
+func TestWriteTextSectionMargins(t *testing.T) {
+	// As Read gives it: Margins is the section's left margin.
+	d := &docx.Document{PageSize: docx.PageSize{Width: 612, Height: 792}, Margins: 90,
+		Section: &docx.Section{Page: docx.PageSetup{Size: docx.PageSize{Width: 612, Height: 792}, Margins: docx.PageMargins{Top: 72, Right: 60, Bottom: 54, Left: 90}}}}
+	data := writeODT(t, d)
+	z, _ := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	for _, f := range z.File {
+		if f.Name != "styles.xml" {
+			continue
+		}
+		rc, _ := f.Open()
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		if !strings.Contains(string(b), `fo:margin-top="72pt" fo:margin-right="60pt" fo:margin-bottom="54pt" fo:margin-left="90pt"`) {
+			t.Errorf("page layout: %s", b)
+		}
+	}
+	// Margins set to something else wins, as in Document.Write.
+	d.Margins = 36
+	if got := readODT(t, writeODT(t, d)); got.Margins != 36 {
+		t.Errorf("margins %v", got.Margins)
+	}
+}
+
+// Numbered headings resumed after body text keep their numbers in
+// LibreOffice: 1, 1.1, 1.2, 2.
+func TestWriteTextNumberingLibreOffice(t *testing.T) {
+	h := func(level, depth int, text string) *docx.Paragraph {
+		return &docx.Paragraph{Heading: level, List: &docx.List{Ordered: true, ID: 1, Level: depth}, Runs: []docx.Run{{Text: text}}}
+	}
+	d := &docx.Document{Blocks: []docx.Block{
+		h(1, 0, "Intro"), para("body"), h(2, 1, "Scope"), para("body"), h(2, 1, "Terms"), h(1, 0, "Method"),
+	}}
+	// List 2: plain numbered items under a heading keep their own
+	// numbers; list 3 starts at a deeper level.
+	item := func(id, depth int, text string) *docx.Paragraph {
+		return &docx.Paragraph{List: &docx.List{Ordered: true, ID: id, Level: depth}, Runs: []docx.Run{{Text: text}}}
+	}
+	d.Blocks = append(d.Blocks, &docx.Paragraph{Heading: 1, List: &docx.List{Ordered: true, ID: 2}, Runs: []docx.Run{{Text: "Plan"}}},
+		item(2, 1, "first step"), item(2, 1, "second step"),
+		&docx.Paragraph{Heading: 2, List: &docx.List{Ordered: true, ID: 3, Level: 1}, Runs: []docx.Run{{Text: "Deep start"}}},
+		para("gap"), item(3, 0, "Top after deep"),
+		// List 4 skips a heading level; list 5 skips an item level.
+		&docx.Paragraph{Heading: 1, List: &docx.List{Ordered: true, ID: 4}, Runs: []docx.Run{{Text: "Part"}}},
+		&docx.Paragraph{Heading: 3, List: &docx.List{Ordered: true, ID: 4, Level: 2}, Runs: []docx.Run{{Text: "Skipped"}}},
+		item(5, 0, "A"), item(5, 2, "x"), item(5, 1, "y"))
+	txt := string(soffice.Convert(t, "numbered.odt", writeODT(t, d), "txt:Text (encoded):UTF8"))
+	// A list whose parent level never had a numbered item shows only
+	// its own number.
+	for _, want := range []string{"1. Intro", "1.1. Scope", "1.2. Terms", "2. Method", "1. Plan", "1. first step", "2. second step", "1.1. Deep start", "1. Top after deep", "1.1.1. Skipped", "1. y"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("LibreOffice text has no %q:\n%s", want, txt)
+		}
 	}
 }

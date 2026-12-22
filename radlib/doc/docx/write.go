@@ -8,6 +8,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -193,8 +194,10 @@ type docWriter struct {
 	// section written so far referred to (Word inherits them).
 	evenOdd   bool
 	hfWritten [2][3]bool
-	// tbDepth counts the text boxes being written around the content.
-	tbDepth int
+	// tbDepth counts the text boxes being written around the content,
+	// tblDepth the tables.
+	tbDepth  int
+	tblDepth int
 }
 
 type media struct {
@@ -202,7 +205,7 @@ type media struct {
 	data     []byte
 }
 
-func twips(pt float64) int { return int(pt*20 + 0.5) }
+func twips(pt float64) int { return int(math.Round(pt * 20)) }
 
 func esc(s string) string { return opc.Escape(s) }
 
@@ -305,7 +308,10 @@ func (dw *docWriter) paragraph(b *bytes.Buffer, p *Paragraph) {
 	case "left", "center", "right", "both":
 		ppr.WriteString(`<w:jc w:val="` + p.Align + `"/>`)
 	}
-	if p.SectionEnd != nil {
+	// A section ends only at a paragraph directly in the body (as Read
+	// finds them); elsewhere SectionEnd is ignored, which also stops a
+	// header holding a paragraph that ends a section with that header.
+	if p.SectionEnd != nil && dw.part == "word/document.xml" && dw.tblDepth == 0 && dw.tbDepth == 0 {
 		var sb bytes.Buffer
 		dw.sectPr(&sb, p.SectionEnd)
 		ppr.Write(sb.Bytes())
@@ -611,7 +617,9 @@ func (dw *docWriter) table(b *bytes.Buffer, t *Table) {
 			if c.Merged || len(c.Blocks) == 0 {
 				b.WriteString("<w:p/>")
 			} else {
+				dw.tblDepth++
 				dw.blocks(b, c.Blocks)
+				dw.tblDepth--
 				if _, ok := c.Blocks[len(c.Blocks)-1].(*Table); ok {
 					b.WriteString("<w:p/>") // a cell must end with a paragraph
 				}

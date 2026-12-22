@@ -1100,6 +1100,10 @@ func TestCustomDirThroughLink(t *testing.T) {
 	if _, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}, Dir: dir}); err == nil {
 		t.Fatal("Install into a standard folder through a link")
 	}
+	// A standard folder that does not exist yet, through the link.
+	if _, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}, Dir: filepath.Join(link, "Templates")}); err == nil {
+		t.Fatal("Install into a missing standard folder through a link")
+	}
 	r := &record{Format: recordFormat, State: stateInstalled, ID: testID, Name: "Pad", Dir: dir, CustomDir: true}
 	writeRecFile(t, f, r)
 	if err := Uninstall(context.Background(), testID, nil); err == nil || !strings.Contains(err.Error(), "standard folder") {

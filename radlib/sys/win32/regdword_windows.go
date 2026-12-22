@@ -58,3 +58,42 @@ func RegDeleteKey(root HKEY, key string) error {
 	}
 	return nil
 }
+
+var (
+	procRegOpenKeyExW    = advapi32.Proc("RegOpenKeyExW")
+	procRegQueryValueExW = advapi32.Proc("RegQueryValueExW")
+)
+
+// RegIsLink reports whether key is a registry symbolic link (it holds a
+// SymbolicLinkValue when opened with REG_OPTION_OPEN_LINK). Delete
+// functions follow links, so check before deleting a key a less trusted
+// program could have replaced. The error is syscall.Errno
+// ERROR_FILE_NOT_FOUND when the key is missing.
+func RegIsLink(root HKEY, key string) (bool, error) {
+	ku, err := utf16z(key)
+	if err != nil {
+		return false, err
+	}
+	for _, p := range []*Proc{procRegOpenKeyExW, procRegQueryValueExW, procRegCloseKey} {
+		if err := p.Find(); err != nil {
+			return false, err
+		}
+	}
+	const regOptionOpenLink, keyQueryValue = 0x8, 0x1
+	var h HKEY
+	r, _, _ := procRegOpenKeyExW.Call(uintptr(root), uintptr(unsafe.Pointer(&ku[0])), regOptionOpenLink, keyQueryValue, uintptr(unsafe.Pointer(&h)))
+	if r != ERROR_SUCCESS {
+		return false, syscall.Errno(r)
+	}
+	defer procRegCloseKey.Call(uintptr(h))
+	name, _ := utf16z("SymbolicLinkValue")
+	var size uint32
+	r, _, _ = procRegQueryValueExW.Call(uintptr(h), uintptr(unsafe.Pointer(&name[0])), 0, 0, 0, uintptr(unsafe.Pointer(&size)))
+	switch syscall.Errno(r) {
+	case 0, syscall.ERROR_MORE_DATA:
+		return true, nil
+	case syscall.ERROR_FILE_NOT_FOUND:
+		return false, nil
+	}
+	return false, syscall.Errno(r)
+}

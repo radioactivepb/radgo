@@ -76,7 +76,7 @@ func TestCocoaResizeBorderE2E(t *testing.T) {
 		for _, c := range []struct {
 			name string
 			x, y float64 // y up
-		}{{"corner", 398, 2}, {"right side", 399, 150}, {"bottom side", 200, 1}} {
+		}{{"corner", 398, 2}, {"inside the corner", 390, 8}, {"right side", 399, 150}, {"left side", 2, 150}, {"bottom side", 200, 1}} {
 			for _, drag := range []bool{false, true} {
 				cw.win.Send("setContentSize:", darwin.Size{W: 400, H: 300})
 				pump(a, 100*time.Millisecond)
@@ -114,6 +114,97 @@ func TestCocoaResizeBorderE2E(t *testing.T) {
 		if !resized {
 			t.Error("no drag of the border resized the window: this test shows nothing")
 		}
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
+}
+
+// TestInResizeBorder: 3 points at a side, more at a corner, and the top
+// only where the content reaches it.
+func TestInResizeBorder(t *testing.T) {
+	for _, c := range []struct {
+		x, y float64
+		top  bool
+		want bool
+	}{
+		{200, 150, true, false}, {1, 150, false, true}, {4, 150, false, false}, {399, 150, false, true},
+		{200, 299, false, true}, {200, 295, false, false}, {391, 291, false, true}, {385, 291, false, false},
+		{200, 1, false, false}, {200, 1, true, true}, {391, 9, false, false}, {391, 9, true, true},
+	} {
+		if got := inResizeBorder(c.x, c.y, 400, 300, c.top); got != c.want {
+			t.Errorf("inResizeBorder(%v, %v, top %v) = %v", c.x, c.y, c.top, got)
+		}
+	}
+}
+
+// TestCocoaEdgePressE2E: a press on the resize border that resizes
+// nothing reaches the app, late but whole and in order.
+func TestCocoaEdgePressE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "radui e2e edge press", Width: 400, Height: 300})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		num := int(cw.win.SendUint("windowNumber"))
+		pump(a, 200*time.Millisecond)
+		click := []string{"down 1", "up 1"}
+		for _, c := range []struct {
+			name string
+			evs  []uint64
+			want []string
+		}{
+			{"a click", []uint64{evLeftDown, evLeftUp}, click},
+			{"a move before the release", []uint64{evLeftDown, evMouseMoved, evLeftUp}, click},
+		} {
+			// Apart, or they make a double click. (Two presses without a
+			// release between them would hang here: AppKit waits for a
+			// real mouse-up.)
+			pump(a, 100*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
+			for _, typ := range c.evs {
+				postMouse(num, typ, 399, 150)
+			}
+			if got := buttonLog(pump(a, 100*time.Millisecond)); !slices.Equal(got, c.want) {
+				t.Errorf("%s: the app saw %v, want %v", c.name, got, c.want)
+			}
+			if len(cw.held) != 0 || cw.b.edge.win != nil {
+				t.Errorf("%s: %v still held, waiting %v", c.name, cw.held, cw.b.edge.win != nil)
+			}
+		}
+		// A double click makes the window wider: its second click is
+		// AppKit's. One that did nothing is the app's.
+		pump(a, 100*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
+		was := cw.win.SendRect("frame")
+		for range 2 {
+			postMouse(num, evLeftDown, 399, 150)
+			postMouse(num, evLeftUp, 399, 150)
+		}
+		want := append(click[:2:2], click...)
+		got := buttonLog(pump(a, 200*time.Millisecond))
+		if cw.win.SendRect("frame") != was {
+			want = click
+			cw.win.Send("setFrame:display:", was, true)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("a double click: the app saw %v, want %v", got, want)
+		}
+		// Without a resize border nothing waits.
+		cw.win.Send("setStyleMask:", cw.win.SendUint("styleMask")&^(1<<3))
+		pump(a, 100*time.Millisecond)
+		postMouse(num, evLeftDown, 399, 150)
+		if got := buttonLog(pump(a, 100*time.Millisecond)); !slices.Equal(got, click[:1]) {
+			t.Errorf("a press at the edge of a window of fixed size: the app saw %v", got)
+		}
+		postMouse(num, evLeftUp, 399, 150)
+		pump(a, 100*time.Millisecond)
 		w.Close()
 		pump(a, 100*time.Millisecond)
 	})

@@ -152,6 +152,8 @@ func OpenFile(path string, opt *FileOptions) (*File, error)
 
 OpenFile opens the log file at path for appending, creating it and its directory if needed, together with the lock file path \+ ".lock".
 
+Inside a sys/elevate helper process OpenFile returns an error: the helper runs with administrator rights and logs to stderr only (new in 0.3).
+
 <details><summary>Example</summary>
 <p>
 

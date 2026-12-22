@@ -17,7 +17,7 @@ import (
 // of 0 until the app ended; a function posted to the closed Root from
 // another goroutine must still run, and what it starts must not make
 // the loop spin either.
-func issue261Run(t *testing.T, app *window.App, pend func(ra *Root, wa *window.Window)) {
+func issue261Run(t testing.TB, app *window.App, pend func(ra *Root, wa *window.Window)) {
 	t.Helper()
 	wa, err := app.NewWindow(window.Options{Title: "A", Width: 120, Height: 80})
 	if err != nil {
@@ -99,8 +99,9 @@ var issue261Pending = []struct {
 	{"animation", func(ra *Root, _ *window.Window) { ra.Animate(func(time.Time) bool { return true }) }},
 }
 
-// TestIssue261ClosedRootE2E runs the case on a real X server or
-// compositor: a private Xvfb started with -noreset, and
+// TestIssue261ClosedRootE2E runs the case with real windows: on the
+// desktop of Windows and macOS with RADUI_E2E=1, on Linux on an X server
+// or compositor, a private Xvfb started with -noreset, and
 //
 //	RADUI_E2E=1 RADUI_BACKEND=x11 DISPLAY=:N go test -run Issue261 ./widget
 //
@@ -112,12 +113,14 @@ func TestIssue261ClosedRootE2E(t *testing.T) {
 	}
 	for _, c := range issue261Pending {
 		t.Run(c.name, func(t *testing.T) {
-			app := window.NewApp()
-			if app.Err() != nil {
-				t.Skip(app.Err())
-			}
-			defer app.Close()
-			issue261Run(t, app, c.pend)
+			onMain(t, func(t testing.TB) {
+				app := window.NewApp()
+				if app.Err() != nil {
+					t.Skip(app.Err())
+				}
+				defer app.Close()
+				issue261Run(t, app, c.pend)
+			})
 		})
 	}
 }

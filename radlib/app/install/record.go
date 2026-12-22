@@ -242,20 +242,31 @@ func localPath(p string) bool {
 	if runtime.GOOS != "windows" {
 		return true
 	}
-	return len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') && !strings.HasPrefix(p, `\\`)
+	if len(p) < 3 {
+		return false
+	}
+	c := p[0] | 0x20
+	return c >= 'a' && c <= 'z' && p[1] == ':' && (p[2] == '\\' || p[2] == '/') && !remoteDrive(p)
 }
+
+// remoteDrive reports whether p's drive letter is a mapped network
+// drive (set on Windows).
+var remoteDrive = func(string) bool { return false }
 
 // resolved returns dir with links resolved, also when its last parts do
 // not exist yet (the nearest existing folder is resolved and the rest
 // joined), so Install and a later Uninstall see the same path.
-func resolved(dir string) string {
+// It fails on anything but a part that is truly missing (a dangling or
+// looping link, no permission).
+func resolved(dir string) (string, error) {
 	tail := ""
 	for p := dir; ; p = filepath.Dir(p) {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(real, tail)
+		real, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			return filepath.Join(real, tail), nil
 		}
-		if filepath.Dir(p) == p {
-			return dir
+		if _, lerr := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) || !errors.Is(lerr, fs.ErrNotExist) || filepath.Dir(p) == p {
+			return "", fmt.Errorf("install: resolving %s: %w", dir, err)
 		}
 		tail = filepath.Join(filepath.Base(p), tail)
 	}
@@ -365,10 +376,22 @@ func checkCustomDir(d *dirs.Dirs, dir string) error {
 	// The path as written, and resolved: a link or junction higher up
 	// must not lead to a standard folder either.
 	paths := []string{dir}
-	if real := resolved(dir); real != dir {
+	real, err := resolved(dir)
+	if err != nil {
+		return err
+	}
+	if real != dir {
 		paths = append(paths, real)
 	}
 	dfi, derr := os.Stat(dir)
+	for _, s := range slices.Clone(std) {
+		// A standard folder that is itself a link counts where it leads.
+		if s != "" {
+			if rs, err := resolved(s); err == nil && rs != s {
+				std = append(std, rs)
+			}
+		}
+	}
 	for _, s := range std {
 		if s == "" {
 			continue

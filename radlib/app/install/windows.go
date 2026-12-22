@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
@@ -47,7 +48,17 @@ var winSys = winHost{
 func init() {
 	replaceFile = replaceAside
 	moveRunning = moveToTemp
+	remoteDrive = func(p string) bool {
+		root, err := syscall.UTF16PtrFromString(p[:3])
+		if err != nil {
+			return true
+		}
+		t, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(root)))
+		return t == 4 // DRIVE_REMOTE: a mapped network drive
+	}
 }
+
+var procGetDriveTypeW = win32.NewDLL("kernel32.dll").Proc("GetDriveTypeW")
 
 func knownFolders() (programFiles, startMenu, desktop string, err error) {
 	get := func(id *win32.GUID) string {
@@ -270,19 +281,9 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 // key were a registry link, RegDeleteTree would empty the tree it points
 // to.
 func deleteUninstallKey(key string) error {
-	notFound := func(err error) bool { return errors.Is(err, syscall.Errno(win32.ERROR_FILE_NOT_FOUND)) }
-	// Value and key deletes follow a registry link too: leave a link alone.
-	if link, err := win32.RegIsLink(win32.HKEY_CURRENT_USER, key); err != nil {
-		return err
-	} else if link {
-		return errors.New("the key is a registry link; left in place")
-	}
-	for _, n := range uninstallValueNames {
-		if err := win32.RegDeleteValue(win32.HKEY_CURRENT_USER, key, n); err != nil && !notFound(err) {
-			return err
-		}
-	}
-	return win32.RegDeleteKey(win32.HKEY_CURRENT_USER, key)
+	// One handle, opened level by level without following registry
+	// links; a link on the path is left in place (ErrRegLink).
+	return win32.RegDeleteKeyNoLink(win32.HKEY_CURRENT_USER, key, uninstallValueNames)
 }
 
 func randomHex(n int) string {

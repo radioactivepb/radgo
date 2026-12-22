@@ -954,9 +954,9 @@ Experimental: new in 0.3.
 type TextOptions struct {
     // TextBoxes adds the text of text boxes and shapes (Run.TextBox)
     // after the paragraph that anchors them, as blocks of their own (in a
-    // table cell, as lines of the cell). Pictures inside a text box can
-    // then show twice: Read also gives them as images of the anchoring
-    // paragraph, as it did before text boxes were read.
+    // table cell, as lines of the cell). A picture inside a text box is
+    // the image of the anchoring paragraph, as before text boxes were
+    // read, and is not repeated.
     TextBoxes bool
 }
 ```

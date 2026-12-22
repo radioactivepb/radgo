@@ -2,143 +2,118 @@
 
 package window
 
-import "git.radon.win/radon/radgo/radui/platform/darwin"
+import (
+	"math"
 
-// edgeDrag is a resize of a window by its border, one step per mouse
-// drag; win is nil when there is none.
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
+
+// edgeDrag is a press on the resize border and the resize that may follow
+// from it; win is nil when there is none.
 //
 // AppKit resizes a window in a loop of its own that ends with the
 // mouse-up, inside -sendEvent:. The app is inside App.Poll all that time:
 // it can't lay out, paint or run posted functions, and shows the new size
-// only when the button is let go (radgo #105). So the loop gets one drag
-// at a time, with a mouse-up behind it: it makes that step and returns.
-// The next drag starts it again with a press on the border, where the
-// pointer took hold of it. AppKit still decides what the border resizes
-// and applies size limits and the Option key.
+// only when the button is let go (radgo #105). AppKit's callbacks can't
+// help, since no Go code runs in them (platform/darwin). So AppKit only
+// decides whether a press resizes the window: its loop gets a mouse-up
+// right behind the event it starts with, and returns. From then on every
+// drag sets the frame here, and the app runs in between.
+//
+// Up to macOS 26 the loop starts at the press, on macOS 27 at the first
+// drag after it, at a corner once the pointer is a few points away.
 type edgeDrag struct {
-	win         *cocoaWindow
-	x, y        float64 // where the pointer holds the frame, y up
-	right, top  bool    // x, y count from the right, the top edge
-	appWasFront bool
+	win    *cocoaWindow
+	at     darwin.Point // the pointer at the press, on the screen, y up
+	frame  darwin.Rect  // the window's frame then
+	dx, dy int          // the edge that follows: -1 left or bottom, 1 right or top, 0 none
 }
 
 // holdEdge returns the resize that may follow press, a left press; its
 // win is nil if the press is not on the border, inside or outside the
 // content.
 func (cw *cocoaWindow) holdEdge(press darwin.ID) edgeDrag {
-	p, size := press.SendPoint("locationInWindow"), cw.win.SendRect("frame").Size
-	if !cw.resizable() || !inResizeBorder(p.X, size.H-p.Y, size.W, size.H, true) {
+	p, frame := press.SendPoint("locationInWindow"), cw.win.SendRect("frame")
+	if !cw.resizable() || !inResizeBorder(p.X, frame.Size.H-p.Y, frame.Size.W, frame.Size.H, true) || cw.onSystemButton(press) {
 		return edgeDrag{}
 	}
-	d := edgeDrag{win: cw, x: p.X, y: p.Y, right: p.X > size.W/2, top: p.Y > size.H/2}
-	if d.right {
-		d.x -= size.W
-	}
-	if d.top {
-		d.y -= size.H
-	}
+	d := edgeDrag{win: cw, at: eventOnScreen(press), frame: frame}
+	d.dx, d.dy = heldEdges(p.X, p.Y, frame.Size.W, frame.Size.H)
 	return d
 }
 
-// startEdgeDrag hands AppKit ev, the first drag after the press of
-// b.hold, and reports whether AppKit resizes the window with it.
-func (b *cocoaBackend) startEdgeDrag(ev darwin.ID) bool {
+// heldEdges returns the edges that follow a press at x, y (y up) on the
+// resize border of a frame of w by h: one, or two at a corner.
+func heldEdges(x, y, w, h float64) (dx, dy int) {
+	side, end := min(x, w-x), min(y, h-y)
+	corner := side <= resizeCorner && end <= resizeCorner
+	if corner || side <= resizeSide {
+		if dx = -1; x > w/2 {
+			dx = 1
+		}
+	}
+	if corner || end <= resizeSide {
+		if dy = -1; y > h/2 {
+			dy = 1
+		}
+	}
+	return dx, dy
+}
+
+// edgeSlop is how far the pointer may go from a press on the border
+// before the press is the app's because AppKit has not taken it. At a
+// corner macOS 27 waits for about 5 points.
+const edgeSlop = 8
+
+// startEdgeDrag hands AppKit ev, the press of b.hold or a drag after it.
+// started is whether AppKit takes it for a resize, wait whether a later
+// drag may still tell.
+func (b *cocoaBackend) startEdgeDrag(ev darwin.ID) (started, wait bool) {
 	d := b.hold
-	b.hold = edgeDrag{}
-	if !b.resizeStep(&d, ev, d.at()) {
-		return false
+	was := b.nsapp.Send("currentEvent")
+	b.nsapp.Send("postEvent:atStart:", mouseUpLike(ev), true)
+	b.nsapp.Send("sendEvent:", ev)
+	if last := b.nsapp.Send("currentEvent"); last == was || last == 0 || last.SendUint("type") != evLeftUp {
+		// No loop: the mouse-up is still first in the queue.
+		b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
+			uint64(1)<<evLeftUp, darwin.Class("NSDate").Send("distantPast"), b.mode, true)
+		p := eventOnScreen(ev)
+		return false, math.Hypot(p.X-d.at.X, p.Y-d.at.Y) <= edgeSlop
 	}
 	if b.pen.down {
 		b.penLeave() // its PenDown is reported already
 	}
-	d.appWasFront = b.nsapp.SendBool("isActive")
-	b.sizing = d
+	b.edge, b.hold, b.sizing = edgePress{}, edgeDrag{}, d
+	b.dragEdge(ev)
 	b.dismissGrabs() // the app closes its menus on presses it sees
-	return true
+	return true, false
 }
 
-// at returns the place in the window where the pointer holds the frame.
-func (d *edgeDrag) at() darwin.Point {
-	p, size := darwin.Point{X: d.x, Y: d.y}, d.win.win.SendRect("frame").Size
-	if d.right {
-		p.X += size.W
-	}
-	if d.top {
-		p.Y += size.H
-	}
-	return p
-}
-
-// letGo returns where in the window the mouse-up belongs that follows a
-// drag from from to to. AppKit reads its place after the drag has changed
-// the frame, from the frame's top left corner, and moves the border once
-// more if the pointer is not where the drag left it. A held left or top
-// edge takes that corner along; with Option the opposite edge goes the
-// other way. At a size limit the border went less far than that; the
-// place is then still past the limit, and the border stays.
-func (d *edgeDrag) letGo(from, to darwin.Point, option bool) darwin.Point {
-	axis := func(from, to float64, far bool) float64 {
-		switch {
-		case !far:
-			return from
-		case option:
-			return to + (to - from)
-		}
-		return to
-	}
-	return darwin.Point{X: axis(from.X, to.X, d.right), Y: axis(from.Y, to.Y, !d.top)}
-}
-
-// resizeStep has AppKit's resize loop take drag, which follows a press at
-// from, and a mouse-up behind it. It reports whether the loop ran; if
-// not, AppKit has seen the drag but no mouse-up.
-func (b *cocoaBackend) resizeStep(d *edgeDrag, drag darwin.ID, from darwin.Point) bool {
-	to := d.letGo(from, drag.SendPoint("locationInWindow"), drag.SendUint("modifierFlags")&darwin.FlagOption != 0)
-	b.nsapp.Send("postEvent:atStart:", mouseEventAt(evLeftUp, drag, to), true)
-	b.nsapp.Send("sendEvent:", drag)
-	last := b.nsapp.Send("currentEvent")
-	if last != 0 && last != drag && last.SendUint("type") == evLeftUp {
-		return true
-	}
-	// No loop: the mouse-up is still first in the queue.
-	b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
-		uint64(1)<<evLeftUp, darwin.Class("NSDate").Send("distantPast"), b.mode, true)
-	return false
-}
-
-// mouseEventAt returns a left button event at p in the coordinates of
-// like's window, with like's modifiers.
-func mouseEventAt(typ uint64, like darwin.ID, p darwin.Point) darwin.ID {
+// mouseUpLike returns a left mouse-up at the place of ev.
+func mouseUpLike(ev darwin.ID) darwin.ID {
 	return darwin.Class("NSEvent").Send("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
-		typ, p, like.SendUint("modifierFlags"), like.SendFloat("timestamp"), int(like.SendUint("windowNumber")),
-		darwin.ID(0), 0, 1, 1.0)
+		uint64(evLeftUp), ev.SendPoint("locationInWindow"), ev.SendUint("modifierFlags"), ev.SendFloat("timestamp"),
+		int(ev.SendUint("windowNumber")), darwin.ID(0), 0, 1, 1.0)
 }
 
 // edgeDragEvent handles ev during a resize by the border and reports
 // whether that was all there is to do with it.
 func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
-	d := &b.sizing
-	if d.win == nil {
+	if b.sizing.win == nil {
 		return false
 	}
 	switch typ {
-	case evLeftDragged, evLeftUp:
-		if d.appWasFront && !b.nsapp.SendBool("isActive") {
-			// Another app came to the front (Command-Tab). A press now
-			// would bring the window back; the rest of the drag is void.
-			if typ == evLeftUp {
-				b.sizing = edgeDrag{}
-			}
-			return true
+	case evLeftDragged:
+		// Only the latest place counts when the app is behind.
+		if b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:", uint64(1)<<evLeftDragged|uint64(1)<<evLeftUp,
+			darwin.Class("NSDate").Send("distantPast"), b.mode, false) == 0 {
+			b.dragEdge(ev)
 		}
-		if typ == evLeftDragged && b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
-			uint64(1)<<evLeftDragged|uint64(1)<<evLeftUp, darwin.Class("NSDate").Send("distantPast"), b.mode, false) != 0 {
-			return true // the app is behind the pointer: only the latest place counts
-		}
+		return true
+	case evLeftUp:
 		b.dragEdge(ev)
-		if typ == evLeftUp {
-			b.sizing = edgeDrag{}
-		}
+		b.sizing = edgeDrag{}
 		return true
 	case evLeftDown:
 		b.sizing = edgeDrag{} // its mouse-up got lost
@@ -150,17 +125,98 @@ func (b *cocoaBackend) edgeDragEvent(ev darwin.ID, typ uint64) bool {
 	return false
 }
 
-// dragEdge moves the held part of the frame to the pointer.
+// dragEdge moves the held edges to the place of ev.
 func (b *cocoaBackend) dragEdge(ev darwin.ID) {
-	d := &b.sizing
-	from, to := d.at(), ev.SendPoint("locationInWindow")
-	if to == from {
+	d, win := &b.sizing, b.sizing.win.win
+	p, flags := eventOnScreen(ev), ev.SendUint("modifierFlags")
+	// The limits are the content's, the frame is larger by the title bar.
+	content := win.SendRect("contentRectForFrameRect:", d.frame).Size
+	extra := darwin.Size{W: d.frame.Size.W - content.W, H: d.frame.Size.H - content.H}
+	lo, hi := win.SendSize("contentMinSize"), win.SendSize("contentMaxSize")
+	top := math.Inf(1)
+	if s := win.Send("screen"); s != 0 {
+		v := s.SendRect("visibleFrame")
+		top = v.Origin.Y + v.Size.H
+	}
+	f := d.frameAt(p, flags&darwin.FlagOption != 0, flags&darwin.FlagShift != 0,
+		darwin.Size{W: lo.W + extra.W, H: lo.H + extra.H}, darwin.Size{W: hi.W + extra.W, H: hi.H + extra.H}, top)
+	if f == win.SendRect("frame") {
 		return
 	}
-	b.nsapp.Send("sendEvent:", mouseEventAt(evLeftDown, ev, from))
-	if !b.resizeStep(d, mouseEventAt(evLeftDragged, ev, to), from) {
-		// AppKit must see the end of every press: a second one without
-		// it waits for a mouse-up in a loop of its own.
-		b.nsapp.Send("sendEvent:", mouseEventAt(evLeftUp, ev, from))
+	if !b.sizeTx {
+		darwin.Class("CATransaction").Send("begin")
+		b.sizeTx = true
 	}
+	win.Send("setFrame:display:", f, true)
+}
+
+// commitSize shows a new frame set by dragEdge together with what the app
+// has painted for it since.
+func (b *cocoaBackend) commitSize() {
+	if b.sizeTx {
+		b.sizeTx = false
+		darwin.Class("CATransaction").Send("commit")
+	}
+}
+
+// frameAt returns the frame for the pointer at p, as AppKit's own resize
+// does: with center (the Option key) the opposite edge goes the other
+// way, with ratio (Shift) the frame keeps its proportions. lo and hi are
+// the size limits. The top edge stops at top, below the menu bar.
+func (d *edgeDrag) frameAt(p darwin.Point, center, ratio bool, lo, hi darwin.Size, top float64) darwin.Rect {
+	f := d.frame
+	by := 1.0
+	if center {
+		by = 2
+	}
+	w := f.Size.W + by*float64(d.dx)*(p.X-d.at.X)
+	h := f.Size.H + by*float64(d.dy)*(p.Y-d.at.Y)
+	if d.dy > 0 || center && d.dy < 0 {
+		room := top - (f.Origin.Y + f.Size.H)
+		h = min(h, f.Size.H+by*max(room, 0))
+	}
+	if ratio && f.Size.W > 0 && f.Size.H > 0 {
+		k := w / f.Size.W
+		if d.dx == 0 || d.dy != 0 && h/f.Size.H > k {
+			k = h / f.Size.H
+		}
+		// One factor for both, so that a limit holds both.
+		k = min(max(k, lo.W/f.Size.W, lo.H/f.Size.H), hi.W/f.Size.W, hi.H/f.Size.H)
+		w, h = f.Size.W*k, f.Size.H*k
+	}
+	w = math.Round(max(min(w, hi.W), lo.W, 1))
+	h = math.Round(max(min(h, hi.H), lo.H, 1))
+	out := darwin.Rect{Origin: f.Origin, Size: darwin.Size{W: w, H: h}}
+	switch {
+	case center && (d.dx != 0 || ratio):
+		out.Origin.X += math.Round((f.Size.W - w) / 2)
+	case d.dx < 0:
+		out.Origin.X += f.Size.W - w
+	}
+	switch {
+	case center && (d.dy != 0 || ratio):
+		out.Origin.Y += math.Round((f.Size.H - h) / 2)
+	case d.dy <= 0: // the top edge stays
+		out.Origin.Y += f.Size.H - h
+	}
+	return out
+}
+
+// eventOnScreen returns the place of a mouse event on the screen, y up.
+// -locationInWindow counts from the frame the window had when the pointer
+// moved, which an earlier drag may have changed since.
+func eventOnScreen(ev darwin.ID) darwin.Point {
+	if h, ok := primaryScreenHeight(); ok {
+		cg, get := ev.Send("CGEvent"), darwin.Func("CGEventGetLocation")
+		if cg != 0 && get != 0 {
+			if f := new(ffi.Frame).Int(uintptr(cg)); f.Call(get) == nil {
+				return darwin.Point{X: f.F[0], Y: h - f.F[1]} // y down there
+			}
+		}
+	}
+	p := ev.SendPoint("locationInWindow")
+	if win := ev.Send("window"); win != 0 {
+		p = win.SendPoint("convertPointToScreen:", p)
+	}
+	return p
 }

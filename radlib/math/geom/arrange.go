@@ -64,7 +64,7 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	}
 	stree := NewRTree(es)
 	crossings := 0
-	own := make([]int32, len(segs)) // each segment's own crossings
+	own := make([][]Point, len(segs)) // each segment's own crossing pixels
 	for i, s := range segs {
 		for _, j := range stree.Search(es[i].Box) {
 			if err := w.spend(1); err != nil {
@@ -75,13 +75,14 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 			}
 			t := segs[j]
 			if properCrossG(s.a, s.b, t.a, t.b) {
-				own[i]++
-				own[j]++
 				crossings++
 				if crossings > lim.maxIntersections() {
 					return nil, fmt.Errorf("geom: %s: more than %d crossings: %w", w.op, lim.maxIntersections(), ErrTooLarge)
 				}
-				hot[crossPixel(s.a, s.b, t.a, t.b)] = struct{}{}
+				c := crossPixel(s.a, s.b, t.a, t.b)
+				hot[c] = struct{}{}
+				own[i] = append(own[i], c)
+				own[j] = append(own[j], c)
 			}
 		}
 	}
@@ -127,13 +128,21 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 			}
 		}
 		// Path vertices other than the ends and the segment's own
-		// crossings are touches: another vertex or crossing on it.
-		if t := len(path) - 2 - int(own[si]); t > 0 {
-			touches += t
-			if touches > lim.maxIntersections() {
-				return nil, fmt.Errorf("geom: %s: more than %d touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
+		// crossing pixels are touches: another vertex or crossing on it.
+		mine := own[si]
+		slices.SortFunc(mine, lexCmp)
+		for _, c := range path {
+			if _, found := slices.BinarySearchFunc(mine, c, lexCmp); c != s.a && c != s.b && !found {
+				touches++
 			}
 		}
+		if err := w.spend((len(path) + len(mine)) * (1 + bitLen(len(mine)))); err != nil {
+			return nil, err
+		}
+		if touches > lim.maxIntersections() {
+			return nil, fmt.Errorf("geom: %s: more than %d touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
+		}
+		own[si] = nil
 		dir := s.b.Sub(s.a)
 		along := func(x, y Point) int { return dotCmpG(x, y, dir) }
 		slices.SortFunc(path, along)

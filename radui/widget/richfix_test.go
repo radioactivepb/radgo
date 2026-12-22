@@ -292,6 +292,76 @@ func TestRichEditorNoteToLinkDefinition(t *testing.T) {
 	richCheck(t, e)
 }
 
+// A definition nothing refers to stays as text wherever an edit of kept
+// source makes one, not only alone on its line.
+func TestRichEditorEditedDefinitions(t *testing.T) {
+	for _, c := range []struct{ src, old, new, want string }{
+		// Text in the same paragraph.
+		{"a\n\n[^n]: https://x.org\n    more\n", "[^n", "[n", "a\n\n\\[n\\]: <https://x.org>\nmore\n"},
+		{"a\n\n[^n]: b\n    'c'\n    d\n", "[^n", "[n", "a\n\n\\[n\\]: b\n'c'\nd\n"},
+		// In a quote, in a footnote, and over two lines.
+		{"> > a b\n", "a b", "[a]: b", "> > \\[a\\]: b\n"},
+		{"a\n\n[^n]: b\n", "]: b", "]: [c]: d", "a\n\n[^n]: \\[c\\]: d\n"},
+		{"> > a\n> > b]: c\n", "a", "[a", "> > \\[a\n> > b\\]: c\n"},
+		// Two with one label, and one that is used.
+		{"a\n\n[^n]: b\n    [n]: c\n", "[^n", "[n", "a\n\n\\[n\\]: b\n\\[n\\]: c\n"},
+		{"a\n\n[^n]: b\n    [n] c\n", "[^n", "[n", "a\n\n[n](b) c\n"},
+		// A footnote label no reference can have.
+		{"a\n\n[^n]: b\n", "[^n", "[^x\\]n", "a\n\n\\[^x\\]n\\]: b\n"},
+		// The document's definition above text, for a link in a table.
+		{"[x]: /u\ntext\n\n| [a][x] |\n| --- |\n", "| [a", "| [ab", "text\n\n| [ab](/u) |\n| --- |\n"},
+	} {
+		e, _ := richEditorRoot(t, c.src)
+		i := strings.Index(e.Text(), c.old)
+		if i < 0 {
+			t.Fatalf("%q not in %q", c.old, e.Text())
+		}
+		e.Select(i, i+len(c.old))
+		e.InsertText(c.new)
+		if got := e.Markdown(); got != c.want {
+			t.Errorf("%q: %q, want %q", e.Text(), got, c.want)
+		}
+		richCheck(t, e)
+		f, _ := richEditorRoot(t, e.Markdown())
+		// A line break in a paragraph is read back as a space.
+		words := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+		if got := f.Markdown(); words(got) != words(c.want) {
+			t.Errorf("%q read back and written as %q", c.want, got)
+		}
+	}
+}
+
+// A definition that is used stays one, however its label is written.
+func TestRichEditorEditedDefinitionsInUse(t *testing.T) {
+	plain := markdown.GFM
+	plain.Footnotes = false
+	for _, c := range []struct {
+		opt  *markdown.Options
+		new  string
+		want string
+	}{
+		{nil, "a [t][foo  bar]\n> > \n> > [foo bar]: /u", "[t](/u)"},
+		{nil, "a [t][foo\n> > bar]\n> > \n> > [Foo bar]: /u", "[t](/u)"},
+		{nil, "a [t][STRASSE]\n> > \n> > [straße]: /u", "[t](/u)"},
+		{nil, "a [t][ΑΣ]\n> > \n> > [ας]: /u", "[t](/u)"},
+		// Escaping [n] would make [m]'s definition its text.
+		{nil, "a [m]\n> > \n> > [n]: b\n> > [m]: c", "[m](c)"},
+		{&plain, "a [t][^n]\n> > \n> > [^n]: /u", "[t](/u)"},
+	} {
+		e := NewRichEditor(&RichEditorOptions{Markdown: c.opt})
+		newTestRoot(t, 400, 400, e)
+		if err := e.SetMarkdown("> > a b\n"); err != nil {
+			t.Fatal(err)
+		}
+		i := strings.Index(e.Text(), "a b")
+		e.Select(i, i+3)
+		e.InsertText(c.new)
+		if got := e.Markdown(); !strings.Contains(got, c.want) {
+			t.Errorf("%q written as %q, without %q", e.Text(), got, c.want)
+		}
+	}
+}
+
 // Footnote definitions stay when they are edited, when nothing refers to
 // them, and through a copy and paste.
 func TestRichEditorFootnotes(t *testing.T) {

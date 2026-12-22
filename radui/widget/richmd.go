@@ -353,6 +353,9 @@ func refLines(src string, tree *markdown.Node, skip int) string {
 	covered := make([]bool, len(src)+1)
 	for b := tree.FirstChild; b != nil; b = b.Next {
 		from := max(0, min(b.Start, len(src)))
+		if c := b.FirstChild; b.Kind == markdown.Paragraph && c != nil {
+			from = max(from, min(c.Start, len(src))) // definitions can come before the text
+		}
 		from = strings.LastIndexByte(src[:from], '\n') + 1
 		for i := from; i < min(b.End, len(src)); i++ {
 			covered[i] = true
@@ -712,8 +715,13 @@ func (t *mdOut) source(id int, s string) {
 		pre.WriteString("x\n\n")
 	}
 	back := markdown.Parse([]byte(pre.String()+s), t.d.opt)
-	if e := escapeUnusedRefs(pre.String()+s, back, pre.Len()); e != s {
-		back = markdown.Parse([]byte(pre.String()+e), t.d.opt)
+	if e := escapeUnusedRefs(pre.String()+s, back, pre.Len(), t.d.opt); e != s {
+		// Escaping can take away a definition that is used: the text it
+		// makes of one goes on over the next line. Better lose the line
+		// of a definition than a link.
+		if b := markdown.Parse([]byte(pre.String()+e), t.d.opt); countRefs(b) >= countRefs(back) {
+			back = b
+		}
 	}
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
@@ -724,36 +732,98 @@ func (t *mdOut) source(id int, s string) {
 	}
 }
 
-// refStart matches the start of a link reference definition, for its
-// label.
-var refStart = regexp.MustCompile(`^[ \t]{0,3}\[([^\]]+)\]:`)
+// defStart matches what may be the start of a link reference definition
+// or a footnote definition, for its label: also in a list or quote, with
+// a label over several lines, and right after the "]:" of the one before.
+var defStart = regexp.MustCompile(`(?m)^(?:\]:)?[ \t>*+\-0-9.)]*\[((?:[^\[\]\\]|\\(?s:.))+)\]:`)
+
+// refKey is the form in which the parser compares link labels.
+func refKey(label string) string {
+	return noteKey(strings.Join(strings.Fields(label), " "))
+}
+
+// countRefs counts the links, pictures and footnote references in tree.
+func countRefs(tree *markdown.Node) int {
+	n := 0
+	tree.Walk(func(c *markdown.Node, entering bool) bool {
+		if entering && (c.Kind == markdown.Link || c.Kind == markdown.Image || c.Kind == markdown.FootnoteReference) {
+			n++
+		}
+		return true
+	})
+	return n
+}
+
+// linkLabel matches a link label, a definition's included.
+var linkLabel = regexp.MustCompile(`\[(?:[^\[\]\\]|\\(?s:.))+\]`)
 
 // escapeUnusedRefs returns src[skip:], source the user edited, with the
-// link reference definitions in it that nothing there refers to escaped
-// into plain text: such a definition makes no block in tree, src's
-// parse, so its line would be on screen but not in the output.
-func escapeUnusedRefs(src string, tree *markdown.Node, skip int) string {
+// definitions in it that nothing there refers to escaped into plain
+// text: such a link reference definition, or a footnote definition no
+// reference can name, makes no node in tree, src's parse, so its text
+// would be on screen but not in the output.
+func escapeUnusedRefs(src string, tree *markdown.Node, skip int, opt *markdown.Options) string {
 	s := src[skip:]
-	lost := refLines(src, tree, skip)
-	if lost == "" {
+	var defs [][2]int          // their labels
+	labels := map[string]int{} // how often each is defined
+	for from := 0; ; {
+		m := defStart.FindStringSubmatchIndex(s[from:])
+		if m == nil {
+			break
+		}
+		a, b := from+m[2], from+m[3]
+		defs = append(defs, [2]int{a, b})
+		labels[refKey(s[a:b])]++
+		from = b
+	}
+	if defs == nil {
 		return s
 	}
-	lower := strings.ToLower(s)
-	lines := strings.Split(s, "\n")
-	left := strings.Split(lost, "\n")
-	for i, l := range lines {
-		if len(left) == 0 || l != left[0] {
-			continue
+	// The bytes tree shows, as steps up and down: a definition can share
+	// a paragraph with text, so a block's range does not tell.
+	steps := make([]int, len(s)+1)
+	tree.Walk(func(n *markdown.Node, entering bool) bool {
+		if !entering || n.Start < skip || n.Start >= len(src) {
+			return true
 		}
-		left = left[1:]
-		m := refStart.FindStringSubmatch(l)
-		if m == nil || strings.HasPrefix(m[1], "^") || strings.Count(lower, "["+strings.ToLower(m[1])+"]") > 1 {
-			continue
+		end := n.End
+		switch n.Kind {
+		case markdown.FootnoteDefinition:
+			end = n.Start + 1
+		case markdown.Text, markdown.Code, markdown.HTMLInline, markdown.Link, markdown.Image,
+			markdown.FootnoteReference, markdown.CodeBlock, markdown.HTMLBlock, markdown.TableCell:
+		default:
+			return true
 		}
-		k := strings.IndexByte(l, '[')
-		lines[i] = l[:k] + `\` + l[k:]
+		if end > n.Start {
+			steps[n.Start-skip]++
+			steps[min(end, len(src))-skip]--
+		}
+		return true
+	})
+	uses := map[string]int{} // of each label, definitions included
+	for _, l := range linkLabel.FindAllString(s, -1) {
+		uses[refKey(l[1:len(l)-1])]++
 	}
-	return strings.Join(lines, "\n")
+	var sb strings.Builder
+	pos, at, shown := 0, 0, 0
+	for _, d := range defs {
+		open := d[0] - 1
+		for ; at <= open; at++ {
+			shown += steps[at]
+		}
+		label := refKey(s[d[0]:d[1]])
+		// A "^" makes it a footnote's, which is a node when it is used.
+		note := strings.HasPrefix(label, "^") && (opt == nil || opt.Footnotes)
+		if shown > 0 || !note && uses[label] > labels[label] {
+			continue
+		}
+		sb.WriteString(s[pos:open])
+		sb.WriteByte('\\')
+		pos = open
+	}
+	sb.WriteString(s[pos:])
+	return sb.String()
 }
 
 // inlines adds the inline content of text[a:b] to n.

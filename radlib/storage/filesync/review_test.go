@@ -621,6 +621,40 @@ func TestStuckOldVersion(t *testing.T) {
 	}
 }
 
+// As before, but a program that had the old version open wrote to it, and
+// size and time are those of the new version. That is an edit, and must not
+// pass for the new version.
+func TestStuckOldVersionEdited(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.b.plain = true
+	p.save(p.a, "other", "o")
+	p.save(p.a, "x", "one")
+	p.later()
+	p.save(p.a, "x", "two")
+	p.failHeld("move")
+	p.later()
+	p.now = p.now.Add(time.Hour)
+	p.later()
+	_, _, n, err := p.b.at("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range p.b.files(true) {
+		if strings.Contains(name, "-h") {
+			p.save(p.b, name, "six")
+			_, _, old, err := p.b.at(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old.mtime = n.mtime
+		}
+	}
+	p.b.removeAll("x")
+	p.hook = nil
+	p.later()
+	p.want("x", "six")
+}
+
 // On a file system without change times, a file is saved with the size and
 // the time it had. When it is to be deleted, that comes out, and it is taken
 // for the edit that it is.

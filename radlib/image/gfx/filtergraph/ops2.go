@@ -121,7 +121,9 @@ func (op Morphology) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 			return
 		}
 		ix, iy := morphRadius(rx, c.w), morphRadius(ry, c.h)
-		morph(out.pix, c.w, c.h, ix, iy, op.Dilate, n.sub)
+		// The whole region, so that input pixels outside the node's
+		// subregion reach into it; the result is clipped afterwards.
+		morph(out.pix, c.w, c.h, ix, iy, op.Dilate, image.Rect(0, 0, c.w, c.h))
 	})
 }
 
@@ -134,7 +136,7 @@ func morphRadius(r float64, size int) int {
 }
 
 // morph runs a min or max filter over sub in place, rows then columns;
-// windows stop at the subregion's edges.
+// windows stop at sub's edges.
 func morph(pix []byte, w, h, rx, ry int, dilate bool, sub image.Rectangle) {
 	if sub.Empty() {
 		return
@@ -226,12 +228,12 @@ func (op DisplacementMap) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 			if yo != 3 {
 				cy = unpremul(cy, a)
 			}
-			fx := float64(x) + sx*(float64(cx)/255-0.5)
-			fy := float64(y) + sy*(float64(cy)/255-0.5)
-			px, py := int(math.Floor(fx)), int(math.Floor(fy))
-			if px < 0 || py < 0 || px >= c.w || py >= c.h {
+			fx := math.Floor(float64(x) + sx*(float64(cx)/255-0.5))
+			fy := math.Floor(float64(y) + sy*(float64(cy)/255-0.5))
+			if !(fx >= 0 && fy >= 0 && fx < float64(c.w) && fy < float64(c.h)) {
 				continue
 			}
+			px, py := int(fx), int(fy)
 			copy(out.pix[i:i+4], img.pix[(py*c.w+px)*4:])
 		}
 	}
@@ -263,6 +265,13 @@ func (op ConvolveMatrix) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 		}
 		return c.alloc(n.node.LinearRGB)
 	}
+	if op.PreserveAlpha {
+		done, err := c.scratch(c.pixels()) // the non-premultiplied copy
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+	}
 	return c.unary(n, float64(op.OrderX*op.OrderY*4), func(in, out *buffer) {
 		div := op.Divisor
 		if div == 0 {
@@ -283,19 +292,27 @@ func (op ConvolveMatrix) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 			}
 		}
 		ox, oy := op.OrderX, op.OrderY
+		// Edge modes extend the input's subregion; outside it the input
+		// is transparent.
+		is := in.sub
+		if is.Empty() {
+			return
+		}
 		for y := n.sub.Min.Y; y < n.sub.Max.Y; y++ {
 			for x := n.sub.Min.X; x < n.sub.Max.X; x++ {
 				var sum [4]float64
 				for i := 0; i < oy; i++ {
-					sy := edgeIndex(y-op.TargetY+i, c.h, op.Edge)
+					sy := edgeIndex(y-op.TargetY+i-is.Min.Y, is.Dy(), op.Edge)
 					if sy < 0 {
 						continue
 					}
+					sy += is.Min.Y
 					for j := 0; j < ox; j++ {
-						sxx := edgeIndex(x-op.TargetX+j, c.w, op.Edge)
+						sxx := edgeIndex(x-op.TargetX+j-is.Min.X, is.Dx(), op.Edge)
 						if sxx < 0 {
 							continue
 						}
+						sxx += is.Min.X
 						k := op.Kernel[(oy-i-1)*ox+(ox-j-1)]
 						p := src[(sy*c.w+sxx)*4:]
 						sum[0] += float64(p[0]) * k

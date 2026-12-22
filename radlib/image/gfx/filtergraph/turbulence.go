@@ -25,8 +25,19 @@ type turbState struct {
 	gradient [4][turbBSize + turbBSize + 2][2]float64
 }
 
+// stitchInfo is kept in float64: the C code's ints would overflow for
+// large tiles at high octaves, and Go's out-of-range float-to-int
+// conversions differ between platforms.
 type stitchInfo struct {
-	width, height, wrapX, wrapY int
+	width, height, wrapX, wrapY float64
+}
+
+// latticeIndex returns the integer part of t (truncated, as C's (int) cast
+// does) masked to the lattice, and the fraction, without converting an
+// out-of-range float to int.
+func latticeIndex(t float64) (int, float64) {
+	ti := math.Trunc(t)
+	return int(int64(math.Mod(ti, 65536))) & turbBM, t - ti
 }
 
 func setupSeed(s int64) int64 {
@@ -86,29 +97,24 @@ func sCurve(t float64) float64     { return t * t * (3 - 2*t) }
 func lerp(t, a, b float64) float64 { return a + t*(b-a) }
 
 func (t *turbState) noise2(ch int, vx, vy float64, st *stitchInfo) float64 {
-	tt := vx + turbPerlinN
-	bx0 := int(tt) & turbBM
+	bx0, rx0 := latticeIndex(vx + turbPerlinN)
 	bx1 := (bx0 + 1) & turbBM
-	rx0 := tt - float64(int(tt))
 	rx1 := rx0 - 1
-	tt = vy + turbPerlinN
-	by0 := int(tt) & turbBM
+	by0, ry0 := latticeIndex(vy + turbPerlinN)
 	by1 := (by0 + 1) & turbBM
-	ry0 := tt - float64(int(tt))
 	ry1 := ry0 - 1
 	if st != nil {
-		if bx0 >= st.wrapX {
-			bx0 -= st.width
+		wrap := func(b int, at, size float64) int {
+			if float64(b) >= at {
+				// Only the low bits matter after masking.
+				return int(int64(math.Mod(float64(b)-size, 65536)))
+			}
+			return b
 		}
-		if bx1 >= st.wrapX {
-			bx1 -= st.width
-		}
-		if by0 >= st.wrapY {
-			by0 -= st.height
-		}
-		if by1 >= st.wrapY {
-			by1 -= st.height
-		}
+		bx0 = wrap(bx0, st.wrapX, st.width)
+		bx1 = wrap(bx1, st.wrapX, st.width)
+		by0 = wrap(by0, st.wrapY, st.height)
+		by1 = wrap(by1, st.wrapY, st.height)
 	}
 	bx0 &= turbBM
 	bx1 &= turbBM
@@ -152,10 +158,10 @@ func (t *turbState) turbulence(ch int, px, py, fx, fy float64, octaves int, frac
 		fx = adjust(fx, tile[2])
 		fy = adjust(fy, tile[3])
 		st = &info
-		info.width = int(tile[2]*fx + 0.5)
-		info.wrapX = int(tile[0]*fx + turbPerlinN + float64(info.width))
-		info.height = int(tile[3]*fy + 0.5)
-		info.wrapY = int(tile[1]*fy + turbPerlinN + float64(info.height))
+		info.width = math.Trunc(tile[2]*fx + 0.5)
+		info.wrapX = math.Trunc(tile[0]*fx + turbPerlinN + info.width)
+		info.height = math.Trunc(tile[3]*fy + 0.5)
+		info.wrapY = math.Trunc(tile[1]*fy + turbPerlinN + info.height)
 	}
 	sum := 0.0
 	vx, vy := px*fx, py*fy

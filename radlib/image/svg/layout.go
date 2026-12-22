@@ -105,6 +105,9 @@ func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
 		}
 		return f
 	}
+	if len(tc.faces) >= maxFaces {
+		return nil
+	}
 	f := c.opts.Fonts.Face(req, r)
 	if f != nil && !tc.faces[f] {
 		tc.faces[f] = true
@@ -174,7 +177,7 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		primary := st.req
 		primary.Families = append(append([]string(nil), st.req.Families...), "serif")
 		face = c.askFace(primary, 0)
-		if face == nil && len(tc.faceList) > 0 && (tc.asked >= maxFontCalls || len(tc.byFile) >= maxFaces) {
+		if face == nil && len(tc.faceList) > 0 && (tc.asked >= maxFontCalls || len(tc.byFile) >= maxFaces || len(tc.faces) >= maxFaces) {
 			// Past the document's bounds: the first face found.
 			face = tc.faceList[0]
 		}
@@ -528,14 +531,18 @@ func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
 	if in, ok := tc.instances[k]; ok {
 		return in
 	}
-	if len(tc.instances) >= maxInstances {
-		// Past the bound, keep weight and width but not the optical size.
-		if k.opsz == 0 || len(tc.instances) >= 2*maxInstances {
-			return f
-		}
-		return c.instanceKey(instKey{f, k.weight, k.stretch, 0})
+	if len(tc.instances) < maxInstances {
+		return c.instanceKey(k)
 	}
-	return c.instanceKey(k)
+	// Past the bound, keep weight and width but not the optical size.
+	k.opsz = 0
+	if in, ok := tc.instances[k]; ok || len(tc.instances) < 2*maxInstances {
+		if ok {
+			return in
+		}
+		return c.instanceKey(k)
+	}
+	return f
 }
 
 // instanceKey builds and caches the instance for k.
@@ -570,9 +577,19 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 
 // runeFace picks the face for one character: the span's face when it has
 // the character, else a fallback.
-func (c *conv) runeFace(st *spanStyle, r rune) *sfnt.Font {
+//
+// prev is the previous character's face, or nil: a character common to
+// many scripts (punctuation, digits, spaces) that the span's face lacks
+// stays in it when it can, so that it matches the text around it.
+func (c *conv) runeFace(st *spanStyle, r rune, prev *sfnt.Font) *sfnt.Font {
 	if st.face != nil && st.face.GlyphIndex(r) != 0 {
 		return st.face
+	}
+	if prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 {
+		switch shape.ScriptOf(r) {
+		case "Zyyy", "Zinh":
+			return prev
+		}
 	}
 	tc := c.textCache()
 	k := fallbackKey{st.reqKey, r}
@@ -977,7 +994,11 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 			faces[i] = faces[i-1]
 			continue
 		}
-		faces[i] = c.runeFace(st, r)
+		var prev *sfnt.Font
+		if i > 0 {
+			prev = faces[i-1]
+		}
+		faces[i] = c.runeFace(st, r, prev)
 	}
 	scripts := make([]string, n)
 	prev := ""

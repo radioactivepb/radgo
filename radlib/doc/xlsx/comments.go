@@ -33,7 +33,7 @@ const maxCommentText = 1 << 20
 // Comments returns the sheet's comments, in file order. Excel 365
 // threaded comments are read through the plain comment Excel saves
 // with each of them. The comments part is read on each call. Past 65,536
-// comments, 1 MiB of text in one, or Options.MaxPartSize bytes of text in
+// comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in
 // all, Comments returns an error wrapping ErrTooLarge. On any error, the
 // comments read before it are returned with it.
 //
@@ -72,8 +72,9 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
 	var (
-		authors []string // the first maxImages
-		nauthor int      // all of them
+		authors []string     // the first maxImages
+		nauthor int          // all of them
+		longBy  map[int]bool // authors with names over the limit
 		author  *strings.Builder
 		cur     *Comment
 		text    strings.Builder
@@ -122,6 +123,9 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 					if id >= len(authors) {
 						return out, fmt.Errorf("%w: more than %d comment authors", ErrTooLarge, maxImages)
 					}
+					if longBy[id] {
+						return out, fmt.Errorf("%w: a comment author's name over %d bytes", ErrTooLarge, maxCommentText)
+					}
 					cur.Author = authors[id]
 				}
 				text.Reset()
@@ -156,8 +160,12 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 		case xml.CharData:
 			switch {
 			case author != nil:
-				if err := add(author, t); err != nil {
-					return out, err
+				if add(author, t) != nil {
+					// An error only when a comment has this author.
+					if longBy == nil {
+						longBy = map[int]bool{}
+					}
+					longBy[nauthor] = true
 				}
 			case cur != nil && inT:
 				if err := add(&text, t); err != nil {

@@ -153,7 +153,9 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		return nil, sstErr
 	}
 	opc.FirstPart(rels, "/styles", func(part string) (ok bool) {
-		if wb.formats, ok = readStyles(pkg, part); ok {
+		// The differential formats are read on their own, so a part
+		// whose cell formats are broken can still have them.
+		if wb.formats, ok = readStyles(pkg, part); ok || wb.stylesPart == "" && pkg.Has(part) {
 			wb.stylesPart = part
 		}
 		return ok

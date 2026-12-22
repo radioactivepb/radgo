@@ -527,8 +527,11 @@ type inlineWriter struct {
 	// oneLine is set for an ATX heading or a table cell: a soft break
 	// is written as a space.
 	oneLine bool
-	// fellBack is set when emphasis was written as raw HTML.
+	// fellBack is set when emphasis was written as raw HTML; saved is
+	// the bytes that takes over delimiters, which another try at the
+	// block may need, so they do not count to the size limit yet.
 	fellBack bool
+	saved    int
 	// edge marks Text nodes at the edge of emphasis (markEdge).
 	edge map[*Node]int
 	// reuse lets emphasis use a delimiter character open emphasis or
@@ -651,7 +654,7 @@ const (
 // characters of the emphasis around them.
 func (iw *inlineWriter) children(n *Node, open int) {
 	prevClose := 0 // delimiter character the previous sibling ended with
-	for c := n.FirstChild; c != nil && iw.w.fits(iw.sb.Len()); c = c.Next {
+	for c := n.FirstChild; c != nil && iw.w.fits(iw.sb.Len()-iw.saved); c = c.Next {
 		if c.Kind == Text && c.Literal == "" {
 			// Parse leaves empty Text nodes; they write nothing and must
 			// not change the delimiters chosen around them.
@@ -987,6 +990,7 @@ func (iw *inlineWriter) emphasis(n *Node, open, prevClose int) int {
 	iw.fellBack = true
 	tag := map[Kind]string{Emph: "em", Strong: "strong", Strikethrough: "del"}[n.Kind]
 	iw.sb.WriteString("<" + tag + ">")
+	iw.saved += 2*len(tag) + 3 // "<em></em>" against "**"
 	iw.lineStart = false
 	iw.children(n, open)
 	iw.sb.WriteString("</" + tag + ">")
@@ -1048,6 +1052,7 @@ func (iw *inlineWriter) link(n *Node) {
 			b.WriteByte('>')
 			iw.sb.Write(b.Bytes())
 			iw.sb.WriteString(inner.sb.String())
+			iw.saved += inner.saved
 			iw.sb.WriteString("</a>")
 			return
 		}

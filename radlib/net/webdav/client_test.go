@@ -152,16 +152,15 @@ func TestLimitAuthToEndpoint(t *testing.T) {
 			t.Errorf("%s -> %s: password %v, cookie %v, want %v", k.u, r.URL, basic, cookie, k.want)
 		}
 	}
-	// An opaque URL sends another path than URL.Path.
+	// An opaque URL sends another path than URL.Path: Do refuses it.
+	n := len(s.reqs)
 	req, _ := http.NewRequest("GET", base+"a%20b/x", nil)
 	req.URL.Opaque = "//dav.example.com/files/other/"
-	resp, err := c.Do(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if r, _ := s.last(); r.Header.Get("Authorization") != "" {
-		t.Error("password sent with an opaque URL")
+	if resp, err := c.Do(ctx, req); err == nil || len(s.reqs) != n {
+		if err == nil {
+			resp.Body.Close()
+		}
+		t.Error("opaque URL sent")
 	}
 }
 

@@ -48,6 +48,8 @@ Walk visits a subtree depth first, calling the function on entering and leaving 
 
 Raw HTML passes through by default, as the specs require. For untrusted input set Options.SafeHTML, which drops raw HTML and links to javascript:, vbscript:, file: and non\-image data: URLs. Parsing is linear in practice: cmark's pathological inputs (deep nesting, unclosed brackets, long backtick runs, many references) each parse in well under a second. The nodes of one document are bounded (Options.MaxNodes, DefaultMaxNodes, 524,288): hostile input can make about one node per byte at roughly 350\-450 bytes each, so past the bound Parse keeps the rest of the source as plain text instead of parsing it, which bounds nesting depth too. Other parsing costs grow linearly with the input in every pathological case tested, including runs of blank lines in deeply nested lists and footnote definitions (as in cmark, a blank line after another skips the open containers; 64 KB took about 24 s before radlib\-go \#210 and now takes about 10 ms), but they still grow with the input, so a caller should cap the size of untrusted input. The empty cells added to pad short table rows are bounded per document as well (Options.MaxPaddedCells, DefaultMaxPaddedCells); past that bound a short row ends its table and starts a paragraph instead. ParseErr returns the same tree as Parse plus an error wrapping ErrTooLarge when either bound was reached, so a viewer can say the document is shown in part and a converter can refuse it.
 
+RenderMarkdown can write far more than the source of the tree held, as it repeats container markers on every line and link destinations at every reference; its output is bounded by Options.MaxMarkdownBytes (DefaultMaxMarkdownBytes, 32 MiB). RenderHTML repeats destinations too and has no bound of its own.
+
 ### Status
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
@@ -94,6 +96,14 @@ const DefaultFromHTMLMaxBytes = 32 << 20
 const DefaultFromHTMLMaxDepth = html.DefaultMaxDepth
 ```
 
+<a name="DefaultMaxMarkdownBytes"></a>DefaultMaxMarkdownBytes is the default for Options.MaxMarkdownBytes: 32 MiB. The Markdown of a tree can be far longer than the source it was parsed from: a line inside n block quotes gets n markers though the source may leave them out, and every reference link is written with the whole destination of its definition. Without a bound 32 KB of source makes 134 MB.
+
+Experimental: new in 0.3.
+
+```go
+const DefaultMaxMarkdownBytes = 32 << 20
+```
+
 <a name="DefaultMaxNodes"></a>DefaultMaxNodes is the default for Options.MaxNodes: 524,288 nodes. Real documents stay far below it: measured with GFM, the CommonMark and GFM specs make about 8,000 nodes, a 436 KB list of links (awesome\-go's README) 23,000 and Node.js's 893 KB CHANGELOG.md 79,000, the densest seen at about 90 nodes per KB. Hostile input can make one node per byte; at the bound Parse allocates about 180\-230 MB on 64\-bit systems and 100\-125 MB on 32\-bit ones (2 MB inputs; costs linear in the input come on top). Lower it for untrusted input in memory\-constrained programs.
 
 ```go
@@ -122,7 +132,7 @@ Experimental: new in 0.3; may change before it is declared stable.
 var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error ParseErr returns when a document reached Options.MaxNodes or Options.MaxPaddedCells, and by the error of FromHTML and FromHTMLNode for input or output over FromHTMLOptions.MaxBytes.
+<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error ParseErr returns when a document reached Options.MaxNodes or Options.MaxPaddedCells, and by the error of FromHTML and FromHTMLNode for input or output over FromHTMLOptions.MaxBytes and of RenderMarkdown for output over Options.MaxMarkdownBytes.
 
 ```go
 var ErrTooLarge = errors.New("markdown: document too large")
@@ -271,7 +281,7 @@ Some trees have no Markdown form, so they come back different. Parse itself make
 - a second footnote definition with the same label;
 - after Parse drops a definition (an unreferenced footnote or a link reference) from a list item: a loose list of one item holding one block (written tight), two block quotes in a row in a tight item (written as one), or a list whose first item is empty right after a paragraph in a tight item.
 
-A tree Parse could not have made returns an error wrapping ErrInvalidTree and writes nothing: doc not a Document, a block inside an inline or an inline directly inside a container block, a Link inside a Link, an Item outside a List, a Heading level outside 1 to 6, an empty Code span or emphasis, a List without ListData, or an ordered list start outside 0 to 999999999. An error from w is returned as is.
+A tree Parse could not have made returns an error wrapping ErrInvalidTree and writes nothing: doc not a Document, a block inside an inline or an inline directly inside a container block, a Link inside a Link, an Item outside a List, a Heading level outside 1 to 6, an empty Code span or emphasis, a List without ListData, or an ordered list start outside 0 to 999999999. Output over opt.MaxMarkdownBytes (32 MiB by default) returns an error wrapping ErrTooLarge and writes nothing. An error from w is returned as is.
 
 Experimental: new in 0.3; may change before it is declared stable.
 
@@ -846,6 +856,14 @@ type Options struct {
     // result depends only on the source and the options. ParseErr reports
     // a cut.
     MaxNodes int
+
+    // MaxMarkdownBytes bounds the Markdown RenderMarkdown writes, in
+    // bytes; past it RenderMarkdown returns an error wrapping ErrTooLarge
+    // and writes nothing. Zero means DefaultMaxMarkdownBytes; a negative
+    // value means no limit. Parse and RenderHTML do not use it.
+    //
+    // Experimental: new in 0.3.
+    MaxMarkdownBytes int
 }
 ```
 

@@ -90,10 +90,11 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 // keyToOwner makes the owner the key window once cw, which was, has gone,
 // or the dialog that still holds the owner's input back. AppKit leaves
 // the app with no key window when a child window closes, and then the
-// keyboard does nothing until the user clicks (#111).
+// keyboard does nothing until the user clicks (#111). A tool window is no
+// child window, and its owner may be behind others: AppKit chooses then.
 func (cw *cocoaWindow) keyToOwner() {
 	o := cw.w.owner
-	if o == nil || o.closed || o.hidden {
+	if o == nil || o.closed || o.hidden || cw.w.tool || cw.b.nsapp.Send("keyWindow") != 0 {
 		return
 	}
 	if m := o.modalBlocker(); m != nil && m != cw.w {

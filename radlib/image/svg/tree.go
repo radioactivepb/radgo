@@ -45,6 +45,11 @@ type Group struct {
 	Mask     *Mask
 	Filters  []*Filter
 	Children []Node
+	// Text holds, for a group made from a <text> element, its
+	// characters in logical order, after white space handling, for
+	// search and accessibility; "" for other groups. The group's
+	// children draw the text as outlines.
+	Text string
 }
 
 func (*Group) isNode() {}

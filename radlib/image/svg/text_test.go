@@ -1,0 +1,398 @@
+package svg
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+)
+
+var (
+	testFontsOnce sync.Once
+	testFontSet   *FontSet
+)
+
+// testFonts is a FontSet over font/shape's test fonts: DejaVu Sans
+// (Latin, Hebrew, Arabic), JetBrains Mono and Noto Sans subsets.
+func testFonts(t testing.TB) *FontSet {
+	testFontsOnce.Do(func() {
+		fonts := sysfont.Scan("../../font/shape/testdata")
+		testFontSet = NewFontSet(fonts, &FontSetOptions{Generic: map[string][]string{
+			"serif":      {"DejaVu Sans"},
+			"sans-serif": {"DejaVu Sans"},
+			"monospace":  {"JetBrains Mono"},
+		}})
+	})
+	if len(testFontSet.fonts) == 0 {
+		t.Skip("no test fonts")
+	}
+	return testFontSet
+}
+
+const textHead = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">`
+
+// textGroups returns the groups made from <text> elements.
+func textGroups(doc *Document) []*Group {
+	var out []*Group
+	var walk func(g *Group)
+	walk = func(g *Group) {
+		if g.Text != "" {
+			out = append(out, g)
+		}
+		for _, n := range g.Children {
+			if c, ok := n.(*Group); ok {
+				walk(c)
+			}
+		}
+	}
+	walk(doc.Root)
+	return out
+}
+
+func buildText(t *testing.T, body string, opts *Options) *Document {
+	t.Helper()
+	if opts == nil {
+		opts = &Options{}
+	}
+	if opts.Fonts == nil {
+		opts.Fonts = testFonts(t)
+	}
+	doc, err := ParseString(textHead+body+`</svg>`, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func TestTextNeedsFonts(t *testing.T) {
+	doc, err := ParseString(textHead+`<text x="10" y="50">Hello</text></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gs := textGroups(doc); len(gs) != 0 {
+		t.Errorf("text drawn without Options.Fonts: %d groups", len(gs))
+	}
+}
+
+func TestTextBasic(t *testing.T) {
+	doc := buildText(t, `<text id="t" x="10" y="50" font-size="20" fill="#f00">Hello</text>`, nil)
+	gs := textGroups(doc)
+	if len(gs) != 1 {
+		t.Fatalf("got %d text groups", len(gs))
+	}
+	g := gs[0]
+	if g.Text != "Hello" || g.ID != "t" {
+		t.Errorf("Text %q ID %q", g.Text, g.ID)
+	}
+	if len(g.Children) != 1 {
+		t.Fatalf("got %d children", len(g.Children))
+	}
+	p := g.Children[0].(*Path)
+	if p.Fill == nil || p.Fill.Paint.(Color).Color != gfx.RGB(255, 0, 0) {
+		t.Errorf("fill %+v", p.Fill)
+	}
+	b := p.Data.Bounds()
+	// Cap height of DejaVu Sans is 0.73 em; "Hello" is about 2.7 em wide.
+	if b.X < 10 || b.X > 13 || math.Abs(b.Y+b.H-50) > 0.5 || b.H < 13 || b.H > 16 || b.W < 45 || b.W > 60 {
+		t.Errorf("bounds %+v", b)
+	}
+	img := doc.Rasterize(200, 100)
+	if c := img.At(int(b.X+1), int(b.Y+b.H-1)); c == nil {
+		t.Error("no pixel")
+	}
+}
+
+func TestTextWhiteSpace(t *testing.T) {
+	tests := []struct{ body, want string }{
+		{`<text>  a   b  </text>`, "a b"},
+		{"<text>\n a\tb\n</text>", "a b"},
+		{`<text>a <tspan> b </tspan> c</text>`, "a b c"},
+		{`<text xml:space="preserve">  a  b </text>`, "  a  b "},
+		{`<text>a<tspan xml:space="preserve">  b  </tspan>c</text>`, "a  b  c"},
+		{`<text><tspan>a </tspan><tspan> b</tspan></text>`, "a b"},
+	}
+	for _, tc := range tests {
+		gs := textGroups(buildText(t, tc.body, nil))
+		if len(gs) != 1 || gs[0].Text != tc.want {
+			var got []string
+			for _, g := range gs {
+				got = append(got, g.Text)
+			}
+			t.Errorf("%s: got %q, want %q", tc.body, got, tc.want)
+		}
+	}
+}
+
+// textBounds is the union of a text group's path bounds.
+func textBounds(t *testing.T, doc *Document) gfx.Rect {
+	t.Helper()
+	gs := textGroups(doc)
+	if len(gs) == 0 {
+		t.Fatal("no text")
+	}
+	return groupBounds(gs[0])
+}
+
+func TestTextAnchor(t *testing.T) {
+	start := textBounds(t, buildText(t, `<text x="100" y="50">Hello</text>`, nil))
+	mid := textBounds(t, buildText(t, `<text x="100" y="50" text-anchor="middle">Hello</text>`, nil))
+	end := textBounds(t, buildText(t, `<text x="100" y="50" text-anchor="end">Hello</text>`, nil))
+	if math.Abs(start.X-100) > 2 {
+		t.Errorf("start %+v", start)
+	}
+	if c := mid.X + mid.W/2; math.Abs(c-100) > 2 {
+		t.Errorf("middle %+v", mid)
+	}
+	if r := end.X + end.W; math.Abs(r-100) > 2 {
+		t.Errorf("end %+v", end)
+	}
+}
+
+func TestTextPositions(t *testing.T) {
+	doc := buildText(t, `<text x="10 60 110" y="50 50 90" font-size="20">lll</text>`, nil)
+	g := textGroups(doc)[0]
+	p := g.Children[0].(*Path)
+	// Three separate glyphs: count the subpaths' x positions.
+	var xs []float64
+	p.Data.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		if op == gfx.PathMoveTo {
+			xs = append(xs, pts[0].X)
+		}
+	})
+	if len(xs) != 3 || xs[0] > 20 || xs[1] < 60 || xs[1] > 70 || xs[2] < 110 {
+		t.Errorf("glyph starts %v", xs)
+	}
+	b := p.Data.Bounds()
+	if b.Y+b.H < 89 {
+		t.Errorf("third glyph not moved down: %+v", b)
+	}
+	// dx shifts the character and everything after it.
+	a := textBounds(t, buildText(t, `<text x="10" y="50">ab</text>`, nil))
+	s := textBounds(t, buildText(t, `<text x="10" y="50" dx="0 30">ab</text>`, nil))
+	if d := s.W - a.W; math.Abs(d-30) > 0.5 {
+		t.Errorf("dx widened by %v", d)
+	}
+}
+
+func TestTextDecoration(t *testing.T) {
+	doc := buildText(t, `<text x="10" y="50" text-decoration="underline line-through">Hi</text>`, nil)
+	g := textGroups(doc)[0]
+	if len(g.Children) != 3 {
+		t.Fatalf("got %d children, want underline, glyphs, line-through", len(g.Children))
+	}
+	ul := g.Children[0].(*Path).Data.Bounds()
+	lt := g.Children[2].(*Path).Data.Bounds()
+	if ul.Y+ul.H/2 < 50 || lt.Y > 50 || ul.H > 3 {
+		t.Errorf("underline %+v line-through %+v", ul, lt)
+	}
+}
+
+func TestTextBidi(t *testing.T) {
+	// Hebrew is laid out right to left: the first letter is rightmost.
+	doc := buildText(t, `<text x="10" y="50" font-size="20">אב</text>`, nil)
+	p := textGroups(doc)[0].Children[0].(*Path)
+	var xs []float64
+	p.Data.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		if op == gfx.PathMoveTo {
+			xs = append(xs, pts[0].X)
+		}
+	})
+	if len(xs) < 2 {
+		t.Fatalf("subpaths %v", xs)
+	}
+	one := textBounds(t, buildText(t, `<text x="10" y="50" font-size="20">א</text>`, nil))
+	two := textBounds(t, buildText(t, `<text x="10" y="50" font-size="20">אב</text>`, nil))
+	// Alef is drawn last in visual order, so the box grows to the left
+	// of it: its right edge moves right.
+	if !(two.X+two.W > one.X+one.W+5) {
+		t.Errorf("alef %+v, alef bet %+v", one, two)
+	}
+}
+
+func TestTextLimits(t *testing.T) {
+	doc := buildText(t, `<text x="10" y="50">Hello</text><text x="10" y="80">abc</text>`, &Options{MaxTextChars: 7})
+	gs := textGroups(doc)
+	if len(gs) != 1 || gs[0].Text != "Hello" {
+		t.Errorf("MaxTextChars 7: got %d groups", len(gs))
+	}
+	doc = buildText(t, `<text x="10" y="50" writing-mode="tb">Hello</text>`, nil)
+	if len(textGroups(doc)) != 0 {
+		t.Error("vertical text drawn")
+	}
+	// Each span's path counts against MaxNodes.
+	var b strings.Builder
+	b.WriteString(`<text x="10" y="50">`)
+	for i := 0; i < 2000; i++ {
+		b.WriteString(`<tspan>a</tspan>`)
+	}
+	b.WriteString(`</text>`)
+	doc = buildText(t, b.String(), &Options{MaxNodes: 500})
+	n := 0
+	for _, g := range textGroups(doc) {
+		n += len(g.Children)
+	}
+	if n > 500 {
+		t.Errorf("%d paths past MaxNodes 500", n)
+	}
+}
+
+func TestTextFallbackAndFeatures(t *testing.T) {
+	// JetBrains Mono lacks Hebrew: those characters come from DejaVu.
+	doc := buildText(t, `<text x="10" y="50" font-family="JetBrains Mono">aא</text>`, nil)
+	p := textGroups(doc)[0].Children[0].(*Path)
+	n := 0
+	p.Data.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		if op == gfx.PathMoveTo {
+			n++
+		}
+	})
+	if n < 2 {
+		t.Errorf("fallback glyph missing: %d subpaths", n)
+	}
+	// An unknown family falls back to serif.
+	if gs := textGroups(buildText(t, `<text x="10" y="50" font-family="Nope">a</text>`, nil)); len(gs) != 1 {
+		t.Error("unknown family drew nothing")
+	}
+	// A bad tag makes font-feature-settings invalid; this must not panic.
+	buildText(t, `<text x="10" y="50" style="font-feature-settings: 'liga' 0, 'x'">fi</text>`, nil)
+}
+
+func TestTextPaintBBox(t *testing.T) {
+	// objectBoundingBox gradients on text use the whole text's box.
+	doc := buildText(t, `<linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+<text x="10" y="50" fill="url(#g)">a<tspan>b</tspan></text>`, nil)
+	g := textGroups(doc)[0]
+	if len(g.Children) != 2 {
+		t.Fatalf("children %d", len(g.Children))
+	}
+	l0 := g.Children[0].(*Path).Fill.Paint.(*LinearGradient)
+	l1 := g.Children[1].(*Path).Fill.Paint.(*LinearGradient)
+	if l0.Transform != l1.Transform {
+		t.Errorf("spans use different boxes: %v %v", l0.Transform, l1.Transform)
+	}
+}
+
+// FuzzText builds random text with nested spans and position lists; it
+// must not panic and must stay fast.
+func FuzzText(f *testing.F) {
+	f.Add("abc", "10 20", "1 2 3", "0 10", 0, false)
+	f.Add("שלום abc", "", "", "", 2, true)
+	f.Add(" a \t b ", "1", "-5", "45 90", 5, false)
+	fonts := testFonts(f)
+	f.Fuzz(func(t *testing.T, text, xs, dxs, rot string, depth int, preserve bool) {
+		if len(text) > 200 || len(xs) > 100 || len(dxs) > 100 || len(rot) > 100 {
+			return
+		}
+		depth = depth % 8
+		if depth < 0 {
+			depth = -depth
+		}
+		var b strings.Builder
+		b.WriteString(textHead)
+		b.WriteString(`<text x="` + escAttr(xs) + `" y="40" dx="` + escAttr(dxs) + `" rotate="` + escAttr(rot) + `"`)
+		if preserve {
+			b.WriteString(` xml:space="preserve"`)
+		}
+		b.WriteString(`>`)
+		for i := 0; i < depth; i++ {
+			b.WriteString(`<tspan dy="` + escAttr(dxs) + `" font-size="` + escAttr(xs) + `" text-decoration="underline" letter-spacing="` + escAttr(dxs) + `">` + escText(text))
+		}
+		b.WriteString(escText(text))
+		for i := 0; i < depth; i++ {
+			b.WriteString(`</tspan>`)
+		}
+		b.WriteString(`</text></svg>`)
+		start := time.Now()
+		doc, err := ParseString(b.String(), &Options{Fonts: fonts})
+		if err != nil {
+			return
+		}
+		doc.Rasterize(50, 25)
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("took %v", d)
+		}
+	})
+}
+
+func escAttr(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", `"`, "&quot;").Replace(s)
+}
+
+func escText(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// TestTextScale checks that hostile text stays near linear: alternating
+// scripts, many spans in one chunk, deep nesting and many font sizes on
+// a variable font.
+func TestTextScale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow")
+	}
+	fonts := testFonts(t)
+	var b strings.Builder
+	b.WriteString(`<text x="0" y="50">`)
+	for i := 0; i < 50000; i++ {
+		b.WriteString("aα")
+	}
+	b.WriteString(`</text>`)
+	alternating := b.String()
+
+	b.Reset()
+	b.WriteString(`<text x="0" y="50" text-decoration="underline">`)
+	for i := 0; i < 20000; i++ {
+		b.WriteString(`<tspan>a</tspan>`)
+	}
+	b.WriteString(`</text>`)
+	spans := b.String()
+
+	b.Reset()
+	b.WriteString(`<text x="0" y="50">`)
+	for i := 0; i < 3000; i++ {
+		b.WriteString(`<tspan baseline-shift="1">a`)
+	}
+	for i := 0; i < 3000; i++ {
+		b.WriteString(`</tspan>`)
+	}
+	b.WriteString(`</text>`)
+	nested := b.String()
+
+	b.Reset()
+	b.WriteString(`<text x="0" y="50" font-family="Noto Sans">`)
+	for i := 0; i < 2000; i++ {
+		b.WriteString(`<tspan font-size="` + strconv.Itoa(10+i) + `">a</tspan>`)
+	}
+	b.WriteString(`</text>`)
+	sizes := b.String()
+
+	for name, body := range map[string]string{"alternating": alternating, "spans": spans, "nested": nested, "sizes": sizes} {
+		start := time.Now()
+		doc, err := ParseString(textHead+body+`</svg>`, &Options{Fonts: fonts, MaxNodes: -1})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(textGroups(doc)) != 1 {
+			t.Errorf("%s: no text", name)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+}
+
+func TestTextHiddenSpanLists(t *testing.T) {
+	// Characters of a display: none span take entries when the lists
+	// are assigned but not when they are read, as in resvg and Chrome:
+	// here the 50 shift lands on "e".
+	a := textBounds(t, buildText(t, `<text x="10" y="50" dx="0 0 0 50">ab<tspan display="none">c</tspan>de</text>`, nil))
+	b := textBounds(t, buildText(t, `<text x="10" y="50" dx="0 0 0 0 50">ab<tspan display="none">c</tspan>de</text>`, nil))
+	c := textBounds(t, buildText(t, `<text x="10" y="50">abde</text>`, nil))
+	if math.Abs(a.W-c.W-50) > 0.5 || math.Abs(b.W-c.W) > 0.5 {
+		t.Errorf("widths %v %v %v", a.W, b.W, c.W)
+	}
+}

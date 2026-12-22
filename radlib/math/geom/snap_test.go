@@ -117,7 +117,7 @@ func TestCrossPixel(t *testing.T) {
 	// must give up and the exact path decide.
 	fallbacks := 0
 	for range 20000 {
-		base := float64(1<<50 - 2000 - rng.IntN(1000))
+		base := float64(1<<50-2000) - float64(rng.IntN(1000))
 		hx, hy := rng.IntN(2) == 0, rng.IntN(2) == 0
 		if !hx && !hy {
 			hx = true
@@ -262,7 +262,7 @@ func randomSegSoup(rng *rand.Rand, size, rings int) []iseg {
 	var segs []iseg
 	off := 0.0
 	if rng.IntN(4) == 0 {
-		off = float64(1<<50 - size - 1)
+		off = float64(1<<50) - float64(size+1)
 	}
 	for k := range rings {
 		n := 2 + rng.IntN(8)

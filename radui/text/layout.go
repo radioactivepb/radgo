@@ -788,9 +788,13 @@ func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool) {
 	lead := l.edges(ln, trail)
 	for i := ln.Start; i < vis; {
 		n := max(1, firstGrapheme(l.Text[i:vis]))
-		// Comparing with NaN, for a character with no width, is false.
-		if a, b := lead[i-ln.Start], trail[i-ln.Start]; a <= x && x < b || b <= x && x < a {
-			return i, i + n, true
+		// The font may draw one character as several clusters of glyphs, each
+		// with its box at a byte of its own. Comparing with NaN, for a byte
+		// with no box, is false.
+		for j := i - ln.Start; j < i-ln.Start+n; j++ {
+			if a, b := lead[j], trail[j]; a <= x && x < b || b <= x && x < a {
+				return i, i + n, true
+			}
 		}
 		i += n
 	}

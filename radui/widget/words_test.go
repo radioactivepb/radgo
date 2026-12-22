@@ -219,3 +219,112 @@ func TestDoubleClickDrag(t *testing.T) {
 		check("double click past the end", 6, 8)
 	}
 }
+
+// Past the end of a line wrapped without a space, a double click selects
+// the last word of that line, not the first of the next one, and a drag by
+// words to there takes in no more. A drag to the left takes in the word it
+// reaches also from the far half of its last letter.
+func TestDoubleClickWrappedEnd(t *testing.T) {
+	const w1, w2 = "ภาษา", "ไทย"
+	area := NewTextArea()
+	area.SetText(w1 + w2)
+	rich := NewRichText(Span{Text: w1 + w2})
+	rich.Selectable = true
+	for _, w := range []interface {
+		Widget
+		Selection() (int, int)
+		WindowRect() gfx.Rect
+	}{area, rich} {
+		width := 70
+		if w == Widget(rich) {
+			width = 55 // it has no padding
+		}
+		r, _ := newTestRoot(t, width, 200, w)
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		var ox, oy, end, top, bottom, top2 float64
+		if w == Widget(area) {
+			ox, oy = area.textOrigin()
+			end, top, bottom = area.ed.lay.Caret(len(w1) - len("า"))
+			_, top2, _ = area.ed.lay.Caret(len(w1))
+		} else {
+			end, top, bottom = rich.lay.Caret(len(w1) - len("า"))
+			_, top2, _ = rich.lay.Caret(len(w1))
+		}
+		if top2 <= top {
+			t.Fatalf("%T: the text did not wrap", w)
+		}
+		wr := w.WindowRect()
+		x, y := wr.X+wr.W-2, wr.Y+oy+(top+bottom)/2
+		if x < wr.X+ox+end+8 {
+			t.Fatalf("%T: no room past the end of the line", w)
+		}
+		click(r, x, y)
+		click(r, x, y)
+		if a, b := w.Selection(); a != 0 || b != len(w1) {
+			t.Errorf("%T: past the end of line 1: selected %d to %d, want %q", w, a, b, w1)
+		}
+	}
+
+	r, _ := newTestRoot(t, 70, 200, area)
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	wr := area.WindowRect()
+	ox, oy := area.textOrigin()
+	at := func(off int, dx float64) (float64, float64) {
+		x, top, bottom := area.ed.lay.Caret(off)
+		return wr.X + ox + x + dx, wr.Y + oy + (top+bottom)/2
+	}
+	x, y := at(0, 3)
+	click(r, x, y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
+	move(r, wr.X+wr.W-2, y)
+	if a, b := area.Selection(); a != 0 || b != len(w1) {
+		t.Errorf("drag past the end of line 1: selected %d to %d, want %q", a, b, w1)
+	}
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: x, Y: y})
+}
+
+// A word drag to the left takes in the word it reaches, also from the far
+// half of its last letter, where the nearest caret is that of the word the
+// drag began in.
+func TestDoubleClickDragLeft(t *testing.T) {
+	const w1, w2 = "ภาษา", "ไทย"
+	area := NewTextArea()
+	area.SetText(w1 + w2)
+	code := NewCodeEditor()
+	code.SetText(w1 + w2)
+	for _, w := range []interface {
+		Widget
+		Selection() (int, int)
+		WindowRect() gfx.Rect
+	}{area, code} {
+		r, _ := newTestRoot(t, 400, 200, w)
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		wr := w.WindowRect()
+		x := func(off int) float64 {
+			if w == Widget(code) {
+				ox, _ := code.origin()
+				return wr.X + ox + code.caretX(0, off)
+			}
+			ox, _ := area.textOrigin()
+			cx, _, _ := area.ed.lay.Caret(off)
+			return wr.X + ox + cx
+		}
+		y := wr.Y + 14
+		click(r, x(len(w1))+3, y)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x(len(w1)) + 3, Y: y})
+		if a, b := w.Selection(); a != len(w1) || b != len(w1+w2) {
+			t.Fatalf("%T: double click: selected %d to %d", w, a, b)
+		}
+		move(r, x(len(w1))-1, y)
+		if a, b := w.Selection(); a != 0 || b != len(w1+w2) {
+			t.Errorf("%T: drag to the left: selected %d to %d, want all", w, a, b)
+		}
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: x(len(w1)) - 1, Y: y})
+	}
+}

@@ -1,0 +1,87 @@
+package sound
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+)
+
+// tone is a quiet 440 Hz-like triangle wave.
+type tone struct{ at, n int }
+
+func (s *tone) Format() audio.Format { return audio.Format{SampleRate: 44100, Channels: 1} }
+func (s *tone) ReadFloat32(p []float32) (int, error) {
+	n := 0
+	for ; n < len(p) && s.at < s.n; n++ {
+		p[n] = 0.05 * (float32(s.at%100)/50 - 1)
+		s.at++
+	}
+	if n == 0 {
+		return 0, io.EOF
+	}
+	return n, nil
+}
+
+// TestLive plays on the computer's own default device, very quietly:
+//
+//	RADLIB_SOUND_LIVE=1 go test ./radlib/sys/sound -run Live -v
+//
+// It skips where there is no device.
+func TestLive(t *testing.T) {
+	if os.Getenv("RADLIB_SOUND_LIVE") != "1" {
+		t.Skip("RADLIB_SOUND_LIVE is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	d, err := Devices(ctx)
+	t.Logf("devices: %+v, %v", d, err)
+	if errors.Is(err, ErrNoDevice) || err == nil && len(d) == 0 {
+		t.Skip("no output device")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", d[0].ID} {
+		start := time.Now()
+		p, err := Play(ctx, &tone{n: 44100}, &PlayOptions{Options: Options{Device: id, Name: "radgo sound test"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		mid := p.Position()
+		p.Pause()
+		time.Sleep(100 * time.Millisecond)
+		a := p.Position()
+		time.Sleep(200 * time.Millisecond)
+		b := p.Position()
+		p.Resume()
+		if err := p.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+		el := time.Since(start)
+		t.Logf("device %q: position %d after 0.5 s, %d and %d in the pause, %d at the end after %v, %d underruns", id, mid, a, b, p.Position(), el, p.Underruns())
+		if mid < 44100/10 || mid > 44100*6/10 || b-a > 441 || p.Position() != 44100 || el < 1200*time.Millisecond || el > 3*time.Second {
+			t.Error("out of range")
+		}
+		p.Close()
+	}
+	if _, err := Open(ctx, audio.Format{SampleRate: 48000, Channels: 2}, &Options{Device: "no such device"}); !errors.Is(err, ErrNoDevice) {
+		t.Errorf("a device that is not there: %v", err)
+	}
+	wctx, stop := context.WithCancel(ctx)
+	seen := make(chan int, 9)
+	res := make(chan error, 1)
+	go func() { res <- WatchDevices(wctx, func(d []Device) { seen <- len(d) }) }()
+	if n := <-seen; n != len(d) {
+		t.Errorf("watching: %d devices, want %d", n, len(d))
+	}
+	stop()
+	if err := <-res; !errors.Is(err, context.Canceled) {
+		t.Errorf("watching ended with %v", err)
+	}
+}

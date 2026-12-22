@@ -7,9 +7,10 @@ import (
 	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
 )
 
-// The hooks package widget/terminal uses (radgo #43): the shared scroll
-// bar, the scale a Root paints at, and FindBar targets registered from
-// outside this package.
+// The hooks package widget/terminal uses (radgo #43, #63): the shared scroll
+// bar, the scale a Root paints at, repainting a part of a widget and
+// copying scrolled pixels, and FindBar targets registered from outside
+// this package.
 func init() {
 	termhook.NewScrollBar = func(owner any) termhook.ScrollBar {
 		return &hookScroll{s: scrollState{owner: owner.(*Base), v: true}}
@@ -19,6 +20,14 @@ func init() {
 			return r.scale()
 		}
 		return 1
+	}
+	termhook.Invalidate = func(base any, r gfx.Rect) { base.(*Base).invalidatePart(r) }
+	termhook.Scrolled = func(base any, area gfx.Rect, d gfx.Point) bool {
+		b := base.(*Base)
+		if b.root == nil || b.self == nil || b.rect.Empty() || b.shift != (gfx.Point{}) {
+			return false
+		}
+		return b.root.scrolled(b, area, d)
 	}
 }
 
@@ -67,6 +76,15 @@ func (h *hookScroll) Paint(p any) { h.s.paintBars(p.(*Painter)) }
 
 // OnScroll is termhook.ScrollBar.OnScroll.
 func (h *hookScroll) OnScroll(f func()) { h.s.onScroll = f }
+
+// OnRepaint is termhook.ScrollBar.OnRepaint.
+func (h *hookScroll) OnRepaint(f func()) { h.s.repaint = f }
+
+// Look is termhook.ScrollBar.Look.
+func (h *hookScroll) Look() (strip, thumb gfx.Rect, hot, ok bool) {
+	_, thumb, ok = h.s.thumb(1)
+	return h.s.vbarStrip(h.s.owner.Bounds()), thumb, h.s.hoverBar == 1 || h.s.dragBar == 1, ok
+}
 
 // hookFind is the findTarget of a registered termhook.FindTarget. Such
 // targets are read only.

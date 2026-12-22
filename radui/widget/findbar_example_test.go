@@ -60,3 +60,19 @@ func ExampleNewFindBar_docView() {
 	// Output:
 	// 2
 }
+
+// In a RichEditor a replacement keeps the formats of the text it
+// replaces.
+func ExampleNewFindBar_richEditor() {
+	ed := widget.NewRichEditor(nil)
+	ed.SetMarkdown("Meet on **Monday**, not on [Monday](https://example.com).")
+	find := widget.NewFindBar(ed, nil)
+	find.OpenReplace()
+	find.SetQuery("Monday")
+	find.SetReplacement("Friday")
+	fmt.Println(find.ReplaceAll())
+	fmt.Print(ed.Markdown())
+	// Output:
+	// 2
+	// Meet on **Friday**, not on [Friday](https://example.com).
+}

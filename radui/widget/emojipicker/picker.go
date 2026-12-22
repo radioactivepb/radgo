@@ -92,8 +92,8 @@ func New(opt *Options) *Picker {
 	if opt != nil {
 		p.opt = *opt
 	}
-	p.str = p.opt.Strings.filled()
 	p.ann = p.opt.annotations()
+	p.str = p.opt.Strings.filled(p.ann.Locale())
 	p.filter = newFilter(p.opt.Show)
 	p.tone = validTone(p.opt.Tone)
 	p.recent.max = p.opt.maxRecent()
@@ -180,13 +180,19 @@ func (p *Picker) SetRecent(r []string) {
 // component is ignored.
 func (p *Picker) AddRecent(e *emoji.Emoji) { p.addRecent(e) }
 
-// SetAnnotations sets the locale of names, keywords and search; nil
-// means English.
+// SetAnnotations sets the locale of names, keywords and search, and of the
+// group labels that Options.Strings leaves empty; nil means English.
 func (p *Picker) SetAnnotations(a *emoji.Annotations) {
 	if a == nil {
 		a = emoji.English()
 	}
 	p.ann = a
+	p.str = p.opt.Strings.filled(a.Locale())
+	for i := range p.secs {
+		if g := p.secs[i].group; g != nil {
+			p.secs[i].title = p.str.group(g.Name())
+		}
+	}
 	p.layoutItems()
 }
 

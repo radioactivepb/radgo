@@ -103,24 +103,33 @@ func (e *RichEditor) number(k int) int {
 	if f.start > 0 {
 		return f.start - 1
 	}
-	n := 1
+	n, _ := e.nextNumber(k, f)
+	return n
+}
+
+// nextNumber returns the number of paragraph k as an ordered item with
+// format f and no start of its own, and whether it goes on with a list
+// before it.
+func (e *RichEditor) nextNumber(k int, f ParagraphFormat) (n int, joins bool) {
+	n = 1
 	for q := k - 1; q >= 0; q-- {
 		g := e.doc.paras[q]
 		switch {
 		case g.Quote != f.Quote || g.Source:
-			return n
+			return n, joins
 		case g.Kind == BlockItem && g.Indent > f.Indent, g.Continue && g.Indent >= f.Indent:
 			continue
 		case g.Kind == BlockItem && g.Indent == f.Indent && g.Ordered:
+			joins = true
 			if g.start > 0 {
-				return g.start - 1 + n
+				return g.start - 1 + n, joins
 			}
 			n++
 		default:
-			return n
+			return n, joins
 		}
 	}
-	return n
+	return n, joins
 }
 
 // paintPictures draws paragraph k's loaded pictures in their boxes,
@@ -363,8 +372,11 @@ func (e *RichEditor) enter() {
 			g.Checked = false
 		}
 	}
-	ed.replace(a, b, "\n", kindNone)
+	ok := ed.replace(a, b, "\n", kindNone)
 	e.post = nil
+	if ok && a == b && atEnd {
+		e.autoFence(k, a)
+	}
 }
 
 // backspace at a paragraph's start takes its format off before joining
@@ -566,7 +578,8 @@ func (e *RichEditor) stringsChanged() {
 
 // EditMenu returns the editor's context menu: Undo, Redo, Cut, Copy,
 // Paste and Select All, then Open Link, Edit Link and Remove Link when
-// the caret is in a link.
+// the caret is in a link. Set Base.ContextMenu to a function that adds
+// items of its own (spelling suggestions, say) to these.
 func (e *RichEditor) EditMenu() []*MenuItem {
 	str := stringsOf(e)
 	ro := e.ReadOnly()

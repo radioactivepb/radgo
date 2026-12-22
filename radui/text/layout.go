@@ -271,7 +271,7 @@ func wrap(s string, maxW float64, w wrapper) []shapedLine {
 	}
 	var segs []seg
 	pos := 0
-	for sg := range linebreak.Segments(s) {
+	for sg := range linebreak.SegmentsOptions(s, &lbOptions) {
 		segs = append(segs, seg{pos, pos + len(sg.Text), sg.Mandatory})
 		pos += len(sg.Text)
 	}

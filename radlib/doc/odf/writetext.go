@@ -144,9 +144,10 @@ func (tw *odtWriter) page() {
 			}
 		}
 		if mg := s.Page.Margins; mg != (docx.PageMargins{}) && d.Margins <= 0 {
-			// ODF margins are not negative (Word's top and bottom can
-			// be, to let text overlap the header).
-			tw.marginT, tw.marginR, tw.marginB, tw.marginL = max(mg.Top, 0), max(mg.Right, 0), max(mg.Bottom, 0), max(mg.Left+mg.Gutter, 0)
+			// ODF margins are not negative. Word's top and bottom are
+			// negative for a margin of that size the header does not
+			// push down.
+			tw.marginT, tw.marginR, tw.marginB, tw.marginL = math.Abs(mg.Top), max(mg.Right, 0), math.Abs(mg.Bottom), max(mg.Left+mg.Gutter, 0)
 		}
 	}
 	tw.textW = max(tw.pageW-tw.marginL-tw.marginR, 36)

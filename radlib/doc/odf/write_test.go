@@ -699,6 +699,9 @@ func TestWriteTextEdges(t *testing.T) {
 			if strings.Contains(string(b), `"-`) {
 				t.Error("negative length in styles.xml")
 			}
+			if !strings.Contains(string(b), `fo:margin-top="36pt"`) || !strings.Contains(string(b), `fo:margin-bottom="10pt"`) {
+				t.Error("negative Word margins not kept as their size")
+			}
 		}
 	}
 	if got.Margins != 50 {

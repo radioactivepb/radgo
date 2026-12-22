@@ -36,9 +36,17 @@
 //	s.FreezePanes(1, 0)
 //	err := w.Close()
 //
-// Not supported: charts, pivot tables, images, comments, conditional
-// formatting, data validation, encryption and the binary .xls and .xlsb
-// formats. CSV is the standard library's encoding/csv.
+// # Conditional formatting and data validation
+//
+// Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules
+// (cell comparisons, formulas, colour scales, data bars; list, number,
+// date, time, text-length and custom validations, including lists from
+// other sheets); SheetWriter.AddConditionalFormat and AddValidation write
+// them. (Experimental: new in 0.3.)
+//
+// Not supported: charts, pivot tables, images, comments, icon sets and
+// other Excel 2010 rule extensions, encryption and the binary .xls and
+// .xlsb formats. CSV is the standard library's encoding/csv.
 //
 // # Status
 //

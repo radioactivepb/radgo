@@ -10,12 +10,16 @@ import (
 )
 
 func ccittPDF(t *testing.T, data []byte, parms string, opts *Options) (*Reader, *Stream) {
+	return ccittPDFDict(t, data, "/DecodeParms "+parms, opts)
+}
+
+func ccittPDFDict(t *testing.T, data []byte, entries string, opts *Options) (*Reader, *Stream) {
 	t.Helper()
 	pdf := budgetPDF(
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
-		fmt.Sprintf("<< /Length %d /Filter /CCITTFaxDecode /DecodeParms %s >>\nstream\n%s\nendstream", len(data), parms, data),
+		fmt.Sprintf("<< /Length %d /Filter /CCITTFaxDecode %s >>\nstream\n%s\nendstream", len(data), entries, data),
 	)
 	r, err := Open(bytes.NewReader(pdf), int64(len(pdf)), opts)
 	if err != nil {
@@ -82,5 +86,16 @@ func TestCCITTFaxDecodeRefusals(t *testing.T) {
 	r, s = ccittPDF(t, bytes.Repeat([]byte{0xff}, 4096), "<< /K -1 /Columns 100000 >>", &Options{MaxStreamSize: 1 << 20})
 	if _, err := r.ReadStream(s); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("cap: %v", err)
+	}
+}
+
+// Without Rows, an image's Height ends decoding: bytes after the last row
+// are not decoded as more rows (review finding on the first version).
+func TestCCITTHeightIsRows(t *testing.T) {
+	data := append(readVector(t, "g4_small.bin"), 0xff, 0xff, '\n')
+	r, s := ccittPDFDict(t, data, "/Height 40 /DecodeParms << /K -1 /Columns 61 /EndOfBlock false >>", nil)
+	got, err := r.ReadStream(s)
+	if err != nil || !bytes.Equal(got, readVector(t, "g4_small.raw")) {
+		t.Fatalf("err %v, %d bytes", err, len(got))
 	}
 }

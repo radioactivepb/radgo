@@ -118,9 +118,9 @@ type Validation struct {
 	Formula1, Formula2 string
 	// List is an inline list of choices. Read fills it when Formula1 is
 	// a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
-	// items in a sheet, are in Formula1 only); when writing, a non-empty List is used instead of
-	// Formula1 and must fit in 255 characters, without commas or quotes
-	// in its items, as Excel requires.
+	// items in a sheet, are in Formula1 only); when writing, a non-empty
+	// List is used instead of Formula1 and must fit in 255 characters,
+	// without commas or quotes in its items, as Excel requires.
 	List []string
 	// AllowBlank accepts empty cells; NoDropdown hides a list's
 	// drop-down arrow.

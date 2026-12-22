@@ -110,6 +110,7 @@ Sales rose **12%** this quarter.
 ## Index
 
 - [Variables](<#variables>)
+- [func FieldNames() \[\]string](<#FieldNames>)
 - [type Block](<#Block>)
 - [type Comment](<#Comment>)
 - [type Document](<#Document>)
@@ -168,17 +169,16 @@ var (
 var ErrFormat = errors.New("docx: not a valid document")
 ```
 
-<a name="FieldNames"></a>FieldNames are the field keywords Read keeps in Run.Field: page and section numbers, dates and document properties, which are what headers and footers hold.
-
-Experimental: new in 0.3.
+<a name="FieldNames"></a>
+## func FieldNames
 
 ```go
-var FieldNames = []string{
-    "PAGE", "NUMPAGES", "SECTION", "SECTIONPAGES", "DATE", "TIME",
-    "CREATEDATE", "SAVEDATE", "PRINTDATE", "FILENAME", "AUTHOR", "TITLE",
-    "SUBJECT", "NUMWORDS",
-}
+func FieldNames() []string
 ```
+
+FieldNames returns the field keywords Read keeps in Run.Field: page and section numbers, dates and document properties, which are what headers and footers hold.
+
+Experimental: new in 0.3.
 
 <a name="Block"></a>
 ## type Block
@@ -244,7 +244,10 @@ type Document struct {
     // Comments are the reviewer comments by ID. Runs with CommentStart
     // and CommentEnd mark the text each covers. Read numbers them from 1
     // in the order the document first refers to them (comments it never
-    // refers to follow); Write writes them with the IDs given.
+    // refers to follow) and keeps the first 65,536; the markers and
+    // comments past them are left out. Write writes them with the IDs
+    // given; comment markers and note references inside a comment, which
+    // Word does not have, are left out.
     //
     // Experimental: new in 0.3.
     Comments map[int]*Comment
@@ -455,6 +458,8 @@ Write writes the document as a DOCX file. Paragraph styles the document uses fro
 
 HeaderFooter holds the three kinds of header (or footer) a section can show. Read resolves Word's inheritance (a section without its own header of a kind uses the previous section's), so each section carries the blocks in effect; sections that share a header share its blocks, which must not be modified.
 
+Word has no comments, footnotes or endnotes in headers and footers: Write leaves the comment markers and note references of runs there out, and writes the text around them. The comments and notes themselves stay in the document.
+
 Default is shown on every page that First or Even does not cover; nil means none. First, when not nil, is the first page's (the section has a distinct first page; empty means a blank one). Even, when not nil, is the even pages' (the document uses different odd and even headers; odd pages show Default).
 
 Experimental: new in 0.3.
@@ -526,7 +531,7 @@ type Options struct {
 <a name="PageMargins"></a>
 ## type PageMargins
 
-PageMargins are a page's four margins and its gutter (extra binding space on the inside edge), in points.
+PageMargins are a page's four margins and its gutter (extra binding space on the inside edge), in points. Top and Bottom can be negative: Word then keeps the text there even under a taller header or footer. Negative Right, Left and Gutter are written as 0.
 
 Experimental: new in 0.3.
 

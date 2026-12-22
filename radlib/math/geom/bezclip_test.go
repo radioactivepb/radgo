@@ -625,10 +625,10 @@ func TestIntersectCubicOppositeLoops(t *testing.T) {
 	}
 
 	// A near-cusp: a loop far narrower than its length.
-	for _, e := range []float64{0.03, 0.01, 0.005} {
+	for _, tc := range [][2]float64{{0.03, 1e-6}, {0.01, 1e-6}, {0.005, 1e-6}, {1e-4, 1e-10}} {
+		e, tol := tc[0], tc[1]
 		// (s², s³−e·s) for s in [−1, 1], as a Bézier curve.
 		c := CubicBez{Pt(1, e-1), Pt(-1.0/3, 1+e/3), Pt(-1.0/3, -1-e/3), Pt(1, 1-e)}
-		const tol = 1e-6
 		for i := range 8 {
 			move := func(p Point) Point {
 				return p.Add(Pt(4*tol*(r.Float64()-0.5), 4*tol*(r.Float64()-0.5)))

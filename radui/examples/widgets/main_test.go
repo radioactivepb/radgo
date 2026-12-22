@@ -6,9 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -147,5 +149,27 @@ func TestGalleryRTL(t *testing.T) {
 	}
 	if file < help || file < 700 {
 		t.Errorf("rtl menu titles: File at x %v, Help at x %v; want File at the right", file, help)
+	}
+}
+
+// The Theme page's Dark switch follows the desktop, as the menu does.
+func TestDarkSwitchFollows(t *testing.T) {
+	h := widgettest.New(t, widget.NewLabel(""), &widgettest.Options{Width: 1000, Height: 760})
+	root := h.Root()
+	root.SetFollowSystem(true)
+	root.SetContent(build(root, root.Theme()))
+	h.Frame()
+	h.Find(a11y.RoleTab, "Theme").Click()
+	h.Frame()
+	for _, scheme := range []window.ColorScheme{window.PreferDark, window.PreferLight, window.PreferDark} {
+		h.Send(window.AppearanceEvent{Scheme: scheme})
+		h.Frame()
+		if on := h.Find(a11y.RoleToggleButton, "Dark").Checked(); on != (scheme == window.PreferDark) {
+			t.Errorf("switch on %v after the desktop's scheme changed to %v", on, scheme)
+		}
+	}
+	h.Find(a11y.RoleToggleButton, "Dark").Click()
+	if root.Theme().Scheme != widget.Light || root.FollowSystem {
+		t.Errorf("one click: theme %v, following %v", root.Theme().Scheme, root.FollowSystem)
 	}
 }

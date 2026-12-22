@@ -30,6 +30,7 @@ const (
 	winSet      winOpKind = iota // set value name of key to data
 	winDelValue                  // delete value name of key
 	winDelTree                   // delete key and everything under it
+	winDelEmpty                  // delete key if it holds no value and no subkey
 )
 
 // winOp is one change under HKEY_CURRENT_USER. A value name of "" is the
@@ -322,7 +323,8 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 // winUnregisterPlan returns the registry changes that undo what the
 // manifest m records for app. A scheme key is deleted only while it
 // still names app as its owner, and an extension's default and Content
-// Type only while they still hold what RegisterContext set. Entries no
+// Type only while they still hold what RegisterContext set; the
+// extension's keys go when nothing else is left in them. Entries no
 // RegisterContext could have written (an extension or a ProgID of
 // another form, a key path) are skipped.
 func winUnregisterPlan(app App, m winManifest) []winOp {
@@ -344,6 +346,9 @@ func winUnregisterPlan(app App, m winManifest) []winOp {
 		if f.mime != "" {
 			ops = append(ops, winOp{kind: winDelValue, key: winClasses + f.ext, name: "Content Type", data: f.mime, guarded: true})
 		}
+		ops = append(ops,
+			winOp{kind: winDelEmpty, key: winClasses + f.ext + `\OpenWithProgids`},
+			winOp{kind: winDelEmpty, key: winClasses + f.ext})
 		progIDs[f.progID] = true
 	}
 	var pids []string

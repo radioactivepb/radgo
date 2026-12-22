@@ -32,7 +32,9 @@ func TestCocoaLiveResizeE2E(t *testing.T) {
 		num := int(cw.win.SendUint("windowNumber"))
 		pump(a, 200*time.Millisecond)
 		start := cw.win.SendRect("frame")
-		start.Origin = darwin.Point{X: 500, Y: 400}
+		// Room for the path below the menu bar, on a small screen too.
+		v := cw.win.Send("screen").SendRect("visibleFrame")
+		start.Origin = darwin.Point{X: v.Origin.X + 400, Y: v.Origin.Y + v.Size.H - start.Size.H - 60}
 		post := func(typ, flags uint64, p darwin.Point) { // p on the screen, y up
 			f := cw.win.SendRect("frame")
 			post(darwin.Class("NSEvent").Send("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",

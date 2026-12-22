@@ -23,7 +23,7 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,670 of the 1,845 resvg tests,
+// Experimental: the renderer passes 1,740 of the 1,845 resvg tests,
 // and most of the others match Chrome instead or need features listed
 // under Conformance as not supported. Structure, shapes, paths,
 // gradients, patterns, clipping, masks, markers, images, filters and
@@ -45,13 +45,21 @@
 // decoration, so renderers need nothing special. Supported: xml:space,
 // x, y, dx, dy and rotate lists (one entry per code point, as resvg
 // counts; Chrome counts UTF-16 units, which differs for characters
-// outside the Basic Multilingual Plane), text chunks, bidi reordering
+// outside the Basic Multilingual Plane; as in resvg, characters of
+// display: none spans take list entries but are skipped when the lists
+// are read), text chunks, bidi reordering
 // (unicode/bidi), per-character font fallback, shaping with font/shape
 // (kerning, ligatures, font-feature-settings, font-variant-caps and
-// font-variant-numeric), font-weight and font-stretch on variable fonts,
-// text-anchor, dominant-baseline, alignment-baseline, baseline-shift,
-// letter-spacing, word-spacing and text-decoration. A text element's
-// objectBoundingBox is its box from the font metrics, as in browsers.
+// font-variant-numeric), variable fonts (font-weight, font-stretch,
+// font-style and the optical size set their axes, and
+// font-variation-settings), synthetic oblique for italic text in a face
+// that has none, text-anchor, dominant-baseline, alignment-baseline,
+// baseline-shift, letter-spacing, word-spacing, text-decoration,
+// textLength and lengthAdjust, and <textPath> (href to a shape, or the
+// SVG 2 path attribute; startOffset, with the shape's pathLength).
+// Characters past either end of a text path are hidden; side is
+// ignored, as in Chrome and resvg. A text element's objectBoundingBox
+// is its box from the font metrics, as in browsers.
 // Not supported: vertical text (writing-mode tb and the vertical modes;
 // such text is left out), colour glyphs (an emoji with an outline draws
 // it in the fill colour, a bitmap-only glyph is left out), @font-face,

@@ -2,6 +2,7 @@ package filesync
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -236,24 +237,77 @@ func TestSourceDurable(t *testing.T) {
 	}
 }
 
-// A source that cannot be made durable is not recorded until it is old.
+// noFlushOnA makes A's files impossible to flush, as when a program on
+// Windows holds them.
+func (p *memPair) noFlushOnA() {
+	wrap := p.s.wrap
+	p.s.wrap = func(side Side, tr tree) tree {
+		if side == A {
+			return noFlush{wrap(side, tr), errors.New("cannot flush")}
+		}
+		return wrap(side, tr)
+	}
+}
+
+// A source that cannot be made durable may be lost in a power cut. For a
+// while its absence is no deletion.
 func TestSourceNotDurable(t *testing.T) {
-	p := newMemPair(t, 1)
-	bad := errors.New("cannot flush")
-	p.s.wrap = func(side Side, tr tree) tree { return noFlush{tr, bad} }
-	p.save(p.a, "x", "one")
-	for i, want := range []bool{false, false, true} {
-		if _, err := p.s.Sync(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if ok, err := p.s.st.has("x"); err != nil || ok != want {
-			t.Errorf("%d: recorded: %v, %v", i, ok, err)
-		}
-		if i == 1 {
-			p.now = p.now.Add(2 * time.Minute)
+	for _, c := range []struct {
+		wait time.Duration
+		back bool
+	}{{10 * time.Second, true}, {2 * time.Minute, false}} {
+		p := newMemPair(t, 1)
+		p.noFlushOnA()
+		p.save(p.a, "x", "one")
+		p.save(p.a, "y", "y")
+		p.sync()
+		p.now = p.now.Add(c.wait)
+		p.sync()
+		p.a.removeAll("x")
+		p.sync()
+		if _, ok := p.a.files(false)["x"]; ok != c.back {
+			t.Errorf("after %v: x is back: %v", c.wait, ok)
 		}
 	}
-	p.want("x", "one")
+}
+
+// The same file saved again and again is no conflict.
+func TestSourceHeldAndSaved(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "doc", "v0")
+	p.sync()
+	p.noFlushOnA()
+	for _, v := range []string{"v1", "v2", "v3"} {
+		p.save(p.a, "doc", v)
+		p.now = p.now.Add(5 * time.Second)
+		p.sync()
+		p.want("doc", v)
+	}
+	if got := p.b.files(false); len(got) != 1 {
+		t.Errorf("B:\n%s", show(got))
+	}
+}
+
+// On a side that can neither flush nor tell its time, files get settled too.
+func TestReadOnlySource(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.noFlushOnA()
+	p.hook = func(side Side, op string, paths ...string) error {
+		if side == A && op == "clock" {
+			return fs.ErrPermission
+		}
+		return nil
+	}
+	p.save(p.a, "x", "one")
+	p.save(p.a, "y", "y")
+	for range 3 {
+		p.later()
+	}
+	p.a.removeAll("x")
+	p.later()
+	if got := p.b.files(false); len(got) != 1 {
+		t.Errorf("B:\n%s", show(got))
+	}
 }
 
 type noFlush struct {
@@ -367,4 +421,206 @@ func TestShortNames(t *testing.T) {
 			t.Errorf("isShortName(%q) = %v", name, got)
 		}
 	}
+}
+
+// The folder that is there instead of the mounted one has files of the same
+// names.
+func TestEmptiedButForNamesakes(t *testing.T) {
+	for _, limit := range []int{0, -1} {
+		p := newMemPair(t, 1)
+		p.s.opt.MaxDeletes = limit
+		p.save(p.a, ".DS_Store", "one")
+		for i := range 9 {
+			p.save(p.a, fmt.Sprint(i), fmt.Sprint(i))
+		}
+		p.later()
+		for i := range 9 {
+			p.a.removeAll(fmt.Sprint(i))
+		}
+		p.save(p.a, ".DS_Store", "two")
+		p.save(p.b, "0", "edited")
+		_, err := p.later()
+		var stop *DeleteError
+		if !errors.As(err, &stop) || !stop.Emptied || stop.Side != B || stop.Deletes != 8 {
+			t.Errorf("limit %d: %v", limit, err)
+		}
+	}
+}
+
+// A late write comes between the last look at the old version and its move.
+func TestWrittenVeryLate(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.later()
+	p.save(p.a, "x", "two")
+	held := ""
+	p.hook = func(side Side, op string, paths ...string) error {
+		switch {
+		case side != B:
+		case held != "": // the first thing after it was read
+			p.hook = nil
+			p.now = p.now.Add(time.Second)
+			p.save(p.b, held, "late")
+		case op == "unchanged" && strings.Contains(paths[0], "-h"):
+			held = paths[0]
+		}
+		return nil
+	}
+	p.later()
+	if p.hook != nil {
+		t.Fatal("not read again")
+	}
+	p.later()
+	p.want("x", "two")
+	p.want("x (conflict 2026-12-22)", "late")
+}
+
+// cutReplace lets B's side of a replace of name stop after the old version
+// was moved aside.
+func (p *memPair) cutReplace(name string) {
+	p.t.Helper()
+	p.b.noSwap = true
+	done := false
+	p.hook = func(side Side, op string, paths ...string) error {
+		if side == B && op == "move" && paths[0] == name {
+			done = true
+		} else if done {
+			return errCrash
+		}
+		return nil
+	}
+	p.later()
+	p.hook = nil
+	if _, ok := p.b.files(false)[name]; ok || !done {
+		p.t.Fatalf("%s was not moved aside", name)
+	}
+}
+
+// failHeld makes an operation fail on what was moved aside on B.
+func (p *memPair) failHeld(what string) {
+	p.hook = func(side Side, op string, paths ...string) error {
+		if side == B && op == what && strings.Contains(paths[0], "-h") {
+			return errCrash
+		}
+		return nil
+	}
+}
+
+// A file moved aside that cannot be looked at does not count as deleted.
+func TestHeldUnreadable(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.save(p.a, "y", "y")
+	p.later()
+	p.save(p.a, "x", "two")
+	p.cutReplace("x")
+	p.save(p.a, "x", "one")
+	p.failHeld("lstat")
+	if r, err := p.later(); !errors.Is(err, ErrIncomplete) || len(r.Done) != 0 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	p.hook = nil
+	p.later()
+	p.want("x", "one")
+}
+
+// The same, but its folder was renamed, and it cannot be put back at first.
+func TestHeldInRenamedFolder(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.mkdir(p.a, "d")
+	p.save(p.a, "d/letter.txt", "one")
+	p.later()
+	p.save(p.a, "d/letter.txt", "two")
+	p.cutReplace("d/letter.txt")
+	p.b.rename("d", "e")
+	p.failHeld("move")
+	p.later()
+	p.hook = nil
+	p.later()
+	p.want("e/letter.txt", "one")
+}
+
+// A stop for deletions does not keep a file from being put back.
+func TestStuckAndStopped(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.s.opt.MaxDeletes = 2
+	for i := range 9 {
+		p.save(p.a, fmt.Sprint(i), fmt.Sprint(i))
+	}
+	p.save(p.a, "x", "one")
+	p.later()
+	p.save(p.a, "x", "two")
+	p.cutReplace("x")
+	for i := range 5 {
+		p.a.removeAll(fmt.Sprint(i))
+	}
+	p.failHeld("move")
+	r, err := p.later()
+	if !errors.Is(err, ErrTooManyDeletes) || len(r.Failed) != 1 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	p.hook = nil
+	if _, err := p.later(); !errors.Is(err, ErrTooManyDeletes) {
+		t.Errorf("Sync: %v", err)
+	}
+	if got := p.b.files(false)["x"]; got != "one" {
+		t.Errorf("B: x = %q", got)
+	}
+}
+
+// The name of a new folder is made durable on the side it came from.
+func TestSourceFolderDurable(t *testing.T) {
+	for _, on := range []string{"A", "both"} {
+		p := newMemPair(t, 1)
+		p.mkdir(p.a, "d")
+		p.save(p.a, "d/x", "one")
+		if on == "both" {
+			p.mkdir(p.b, "d")
+		}
+		synced := false
+		p.hook = func(side Side, op string, paths ...string) error {
+			synced = synced || side == A && op == "syncdir" && paths[0] == ""
+			return nil
+		}
+		p.sync()
+		if !synced {
+			t.Errorf("%s: the folder of d was not synced", on)
+		}
+	}
+}
+
+// An ignore rule counts from the first sync with it, also when that sync
+// ends early.
+func TestIgnoredOnFullDisk(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.mkdir(p.a, "Videos")
+	p.save(p.a, "Videos/v", "one")
+	p.save(p.a, "other", "o")
+	p.later()
+	ig := glob.NewIgnore(nil)
+	ig.AddLines("", "Videos/")
+	p.s.opt.Ignore = ig
+	p.b.free = 0
+	p.save(p.a, "new", "new")
+	if _, err := p.later(); !errors.Is(err, errFull) {
+		t.Fatal(err)
+	}
+	p.b.removeAll("Videos")
+	p.b.free = -1
+	p.s.opt.Ignore = nil
+	p.later()
+	p.want("Videos/v", "one")
+}
+
+// A folder and a file in it get a new spelling at once.
+func TestNestedSpelling(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.b.fold = true
+	p.mkdir(p.a, "photos")
+	p.save(p.a, "photos/x", "one")
+	p.later()
+	p.a.rename("photos", "Photos")
+	p.a.rename("Photos/x", "Photos/X")
+	p.later()
+	p.want("Photos/X", "one")
 }

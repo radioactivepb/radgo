@@ -86,9 +86,9 @@ var (
 type DeleteError struct {
 	// Side is the folder that would lose files.
 	Side Side
-	// Emptied means that the other folder is empty now or holds none of the
-	// files of the last sync, as when a drive is not mounted. Otherwise
-	// Deletes is over Limit.
+	// Emptied means that the other folder is empty now, as when a drive is
+	// not mounted, or that 3 or more files are missing there and none of the
+	// others is as it was. Otherwise Deletes is over Limit.
 	Emptied bool
 	// Deletes is how many files Side would lose, Known how many files
 	// the two folders shared at the last sync.
@@ -100,7 +100,7 @@ type DeleteError struct {
 // Error returns the error message.
 func (e *DeleteError) Error() string {
 	if e.Emptied {
-		return fmt.Sprintf("filesync: folder %v holds none of its files now, so %d of %d files would be deleted from folder %v", e.Side.other(), e.Deletes, e.Known, e.Side)
+		return fmt.Sprintf("filesync: folder %v holds none of its files as they were, so %d of %d files would be deleted from folder %v", e.Side.other(), e.Deletes, e.Known, e.Side)
 	}
 	return fmt.Sprintf("filesync: %d of %d files would be deleted from folder %v; the limit is %d", e.Deletes, e.Known, e.Side, e.Limit)
 }
@@ -233,8 +233,10 @@ type Plan struct {
 	owner   *Syncer
 	gen     uint64
 	steps   []*step
-	temps   [2][]string // unfinished copies to remove
-	journal []aside     // from earlier runs
+	temps   [2][]string     // unfinished copies to remove
+	journal []aside         // from earlier runs
+	found   map[heldAt]bool // files of ours moved aside, by the name without folder
+	dropped []string        // paths whose records go first
 	roots   [2]node
 }
 
@@ -432,6 +434,7 @@ func (s *Syncer) Apply(ctx context.Context, p *Plan) (*Result, error) {
 func (s *Syncer) Sync(ctx context.Context) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stuck = nil // try again
 	var restored []Action
 	for i := 0; ; i++ {
 		p, err := s.plan(ctx)

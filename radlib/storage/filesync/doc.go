@@ -59,8 +59,8 @@
 // By default a sync may delete a tenth of the files the folders shared, but
 // at least 10 and at most 100; Options.MaxDeletes changes that. Files that
 // were only moved do not count. When the limit is passed, or when a folder
-// is empty or holds none of its files any more, as when a drive is not
-// mounted, Sync and Apply return a *DeleteError. A drive mounted somewhere
+// is empty, or lacks 3 or more files and has none of the others as they were,
+// as when a drive is not mounted, Sync and Apply return a *DeleteError. A drive mounted somewhere
 // below the top is guarded only by the limit: sync it as a pair of its own.
 // Ask the user, then:
 //

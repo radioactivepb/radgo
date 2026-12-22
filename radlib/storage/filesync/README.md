@@ -50,7 +50,7 @@ Sync runs once. To sync all the time, call it from a timer and after events of s
 
 ### Deletions
 
-By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count. When the limit is passed, or when a folder is empty or holds none of its files any more, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Ask the user, then:
+By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Ask the user, then:
 
 ```
 p, err := s.Plan(ctx)
@@ -319,9 +319,9 @@ DeleteError says that a sync was stopped before it changed anything, because it 
 type DeleteError struct {
     // Side is the folder that would lose files.
     Side Side
-    // Emptied means that the other folder is empty now or holds none of the
-    // files of the last sync, as when a drive is not mounted. Otherwise
-    // Deletes is over Limit.
+    // Emptied means that the other folder is empty now, as when a drive is
+    // not mounted, or that 3 or more files are missing there and none of the
+    // others is as it was. Otherwise Deletes is over Limit.
     Emptied bool
     // Deletes is how many files Side would lose, Known how many files
     // the two folders shared at the last sync.
@@ -856,7 +856,7 @@ func main() {
 #### Output
 
 ```
-filesync: folder A holds none of its files now, so 3 of 3 files would be deleted from folder B
+filesync: folder A holds none of its files as they were, so 3 of 3 files would be deleted from folder B
 would delete B 1.jpg
 would delete B 2.jpg
 would delete B 3.jpg

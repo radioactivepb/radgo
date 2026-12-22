@@ -128,6 +128,10 @@ type stamp struct {
 	// clock) at which the file already looked like this and reading its
 	// content had not begun; for a file we wrote, when it was in place.
 	seen int64
+	// unsure means that the file could not be made durable, so a power cut
+	// may still take it away. Until it is settled, its absence is then not
+	// taken for a deletion.
+	unsure bool
 }
 
 const (

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/storage/kv"
+	"git.radon.win/radon/radgo/radlib/text/glob"
 )
 
 var (
@@ -525,6 +526,124 @@ func TestClashingFolders(t *testing.T) {
 	})
 }
 
+// foldWorld is a world whose names differ in case, on disks of which each may
+// ignore that.
+func foldWorld(t *testing.T, seed int64) *world {
+	w := newWorld(t, seed)
+	w.names = []string{"a", "A", "b", "B", "c"}
+	w.mem[A].fold = w.r.Intn(3) == 0
+	w.mem[B].fold = w.r.Intn(3) != 0
+	return w
+}
+
+// realSync is Sync itself, with its loop.
+func (w *world) realSync() {
+	w.syncer().opt.MaxDeletes = -1
+	res, err := w.syncer().Sync(context.Background())
+	w.logf("Sync: %v %v", res.Done, err)
+}
+
+// TestFoldFaults makes single operations fail while names clash.
+func TestFoldFaults(t *testing.T) {
+	eachWorld(t, 60, func(t *testing.T, seed int64) {
+		w := foldWorld(t, seed)
+		errIO := errors.New("I/O error")
+		for range 6 {
+			for range w.r.Intn(6) {
+				w.pass()
+				w.act(Side(w.r.Intn(2)), "")
+			}
+			for range 1 + w.r.Intn(3) {
+				rate := 5 + w.r.Intn(60)
+				w.hook = func(side Side, op string, paths ...string) error {
+					if w.r.Intn(rate) == 0 {
+						w.logf("fault: %s %v %v", op, side, paths)
+						return errIO
+					}
+					return nil
+				}
+				w.realSync()
+				w.pass()
+				if w.r.Intn(2) == 0 {
+					w.act(Side(w.r.Intn(2)), "")
+				}
+			}
+			w.settle()
+			w.checkFold()
+		}
+	})
+}
+
+// TestStuckFiles keeps files that were moved aside from being put back for
+// several syncs, while the user works.
+func TestStuckFiles(t *testing.T) {
+	stuck := 0
+	eachWorld(t, 60, func(t *testing.T, seed int64) {
+		w := foldWorld(t, seed)
+		w.mem[A].noSwap, w.mem[B].noSwap = true, true
+		errIO := errors.New("I/O error")
+		for range 5 {
+			for range w.r.Intn(6) {
+				w.pass()
+				w.act(Side(w.r.Intn(2)), "")
+			}
+			bad, blind := false, w.r.Intn(3) == 0
+			for i := range 2 + w.r.Intn(4) {
+				w.hook = func(side Side, op string, paths ...string) error {
+					held := strings.Contains(paths[0], "-h")
+					switch {
+					case i == 0 && !bad && op == "move" && w.r.Intn(3) == 0 && !held && strings.Contains(paths[1], "-h"):
+						bad = true
+						return nil
+					case i == 0 && bad && op == "move":
+						return errIO
+					case i > 0 && bad && op == "move" && held:
+						stuck++
+						return errIO
+					case i > 0 && blind && op == "lstat" && held:
+						return errIO
+					}
+					return nil
+				}
+				w.realSync()
+				w.pass()
+				for range w.r.Intn(3) {
+					w.act(Side(w.r.Intn(2)), "")
+				}
+			}
+			w.settle()
+			w.checkFold()
+		}
+	})
+	if *seedFlag == 0 && stuck == 0 {
+		t.Error("nothing was stuck")
+	}
+}
+
+// TestIgnoreOnAndOff changes the ignore rules between syncs.
+func TestIgnoreOnAndOff(t *testing.T) {
+	eachWorld(t, 60, func(t *testing.T, seed int64) {
+		w := foldWorld(t, seed)
+		for range 8 {
+			ig := glob.NewIgnore(nil)
+			if w.r.Intn(2) == 0 {
+				ig.AddLines("", w.names[w.r.Intn(5)])
+			}
+			w.syncer().opt.Ignore = ig
+			w.logf("ignore %v", ig.Rules())
+			w.settle()
+			w.nothingLost()
+			for range w.r.Intn(6) {
+				w.pass()
+				w.act(Side(w.r.Intn(2)), "")
+			}
+		}
+		w.syncer().opt.Ignore = nil
+		w.settle()
+		w.checkFold()
+	})
+}
+
 // checkFold is check for folders where a clash of names may stay.
 func (w *world) checkFold() {
 	p, err := w.syncer().Plan(context.Background())
@@ -543,6 +662,15 @@ func (w *world) checkFold() {
 		// Only a file against a folder can clash here.
 		w.logf("clash: %v", p.Skipped)
 	}
+	w.nothingLost()
+	if !p.Empty() {
+		w.fatalf("Plan after Sync: %v", p.Actions)
+	}
+}
+
+// nothingLost checks that what the user saved last is on some side.
+func (w *world) nothingLost() {
+	w.t.Helper()
 	live := map[string]bool{}
 	for _, d := range w.disks {
 		for _, c := range d.files(false) {
@@ -553,9 +681,6 @@ func (w *world) checkFold() {
 		if !w.gone[c] && !live[c] {
 			w.fatalf("LOST: %q", c)
 		}
-	}
-	if !p.Empty() {
-		w.fatalf("Plan after Sync: %v", p.Actions)
 	}
 }
 

@@ -1171,18 +1171,30 @@ func TestRefusedRecordRecovery(t *testing.T) {
 			if t.Failed() {
 				return
 			}
+			// The app's own data shares the install folder.
+			data := filepath.Join(f.data, testID, "notes.db")
+			os.WriteFile(data, []byte("x"), 0o644)
 			os.Remove(rec)
-			os.RemoveAll(filepath.Join(f.data, testID))
-			os.Remove(filepath.Join(f.bin, "pad"))
-			icons, _ := filepath.Glob(filepath.Join(f.data, "icons", "hicolor", "*", "apps", testID+".png"))
-			for _, p := range icons {
-				os.Remove(p)
+			f.src = filepath.Join(f.data, testID, testID+".AppImage")
+			_, err := Install(ctx, opt)
+			for n := 0; errors.Is(err, ErrExists) && n < 20; n++ {
+				_, p, _ := strings.Cut(err.Error(), "in the way: ")
+				if p == f.src || p == data {
+					t.Fatalf("told to delete %s", p)
+				}
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+				_, err = Install(ctx, opt)
 			}
-			if _, err := Install(ctx, opt); err != nil {
+			if err != nil {
 				t.Errorf("Install after the recovery steps: %v", err)
 			}
 			if err := Uninstall(ctx, testID, nil); err != nil {
 				t.Errorf("Uninstall after it: %v", err)
+			}
+			if !exists(data) || exists(f.src) {
+				t.Errorf("after Uninstall: data there %v, program there %v", exists(data), exists(f.src))
 			}
 		})
 	}

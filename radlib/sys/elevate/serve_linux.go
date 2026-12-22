@@ -31,22 +31,29 @@ func prepare() (Caller, error) {
 // resetLimits undoes the resource limits the caller had: exec keeps
 // them, pkexec's too, and with them the caller would choose the byte at
 // which a file the helper writes stops growing (RLIMIT_FSIZE), or the
-// moment the helper is killed or runs out of memory. Root may raise
-// them. Core dumps, which could hold what the helper read, are off.
+// moment the helper is killed or runs out of memory. The stack limit
+// decides whether programs the helper starts run at all, and how their
+// memory is laid out: it gets the kernel's default. Core dumps, which
+// could hold what the helper read, are off.
+//
+// Root may raise them all. Where it may not (a container without
+// CAP_SYS_RESOURCE) and the caller had a lower hard limit, the helper
+// does not start: it would run with a limit of the caller's choice.
 func resetLimits() error {
 	const unlimited = ^uint64(0) // RLIM_INFINITY
 	for _, l := range []struct {
 		name string
 		res  int
-		want uint64
+		want syscall.Rlimit
 	}{
-		{"FSIZE", syscall.RLIMIT_FSIZE, unlimited},
-		{"CPU", syscall.RLIMIT_CPU, unlimited},
-		{"AS", syscall.RLIMIT_AS, unlimited},
-		{"DATA", syscall.RLIMIT_DATA, unlimited},
-		{"CORE", syscall.RLIMIT_CORE, 0},
+		{"FSIZE", syscall.RLIMIT_FSIZE, syscall.Rlimit{Cur: unlimited, Max: unlimited}},
+		{"CPU", syscall.RLIMIT_CPU, syscall.Rlimit{Cur: unlimited, Max: unlimited}},
+		{"AS", syscall.RLIMIT_AS, syscall.Rlimit{Cur: unlimited, Max: unlimited}},
+		{"DATA", syscall.RLIMIT_DATA, syscall.Rlimit{Cur: unlimited, Max: unlimited}},
+		{"STACK", syscall.RLIMIT_STACK, syscall.Rlimit{Cur: 8 << 20, Max: unlimited}},
+		{"CORE", syscall.RLIMIT_CORE, syscall.Rlimit{}},
 	} {
-		want := syscall.Rlimit{Cur: l.want, Max: l.want}
+		want := l.want
 		var have syscall.Rlimit
 		if err := syscall.Getrlimit(l.res, &have); err == nil && have == want {
 			continue

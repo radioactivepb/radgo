@@ -272,12 +272,10 @@ func placeProgram(w *writer, src, target string, move bool) error {
 		if err := w.plan(target); err != nil {
 			return err
 		}
-		if err := os.Rename(src, target); err == nil {
-			// The mode of a copy, not the download's, which may let
-			// others write the program.
-			if err := os.Chmod(target, 0o755); err != nil {
-				return err
-			}
+		// The mode a copy gets, not the download's, which may let others
+		// write the program. A file of another owner cannot be changed:
+		// that one is copied.
+		if os.Chmod(src, 0o755) == nil && os.Rename(src, target) == nil {
 			return w.rehash(target)
 		}
 	}

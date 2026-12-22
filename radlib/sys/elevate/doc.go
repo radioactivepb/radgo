@@ -98,11 +98,12 @@
 // Serve refuses to start with GODEBUG set, clears the environment and
 // sets a fixed one, sets the working folder to / (System32 on Windows)
 // and the umask to 022. On Linux it also lifts the caller's limits on
-// file size, CPU time and memory and turns core dumps off; the limit on
-// open files stays the caller's, so an open can fail. Its stdout there
-// goes to stderr: print diagnostics to it, never to files. On Windows
-// the helper runs hidden with a console of its own, so diagnostics are
-// not seen; return errors over the channel instead.
+// file size, CPU time and memory, sets the default stack limit and turns
+// core dumps off (and refuses to start where root may not do that); the
+// limit on open files stays the caller's, so an open can fail. Its stdout
+// there goes to stderr: print diagnostics to it, never to files. On
+// Windows the helper runs hidden with a console of its own, so
+// diagnostics are not seen; return errors over the channel instead.
 //
 // # Windows
 //

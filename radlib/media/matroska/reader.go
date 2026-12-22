@@ -1225,7 +1225,9 @@ func (rd *Reader) loadCues() {
 func (rd *Reader) clusterTime(e Element) (ms int64, ok bool, err error) {
 	er := rd.er
 	// A CRC-32 may come before the Timestamp, as in the files of ffmpeg.
-	for e.Size < 0 || er.Pos() < e.End() {
+	// The first child is read whatever the size says: it stays 0 when a
+	// recording is cut off.
+	for first := true; first || e.Size < 0 || er.Pos() < e.End(); first = false {
 		c, err := er.Next()
 		if err != nil {
 			return 0, false, err
@@ -1233,12 +1235,12 @@ func (rd *Reader) clusterTime(e Element) (ms int64, ok bool, err error) {
 		if c.ID == idSimpleBlock || c.ID == idBlockGroup || c.ID == idCluster {
 			return 0, false, er.SeekTo(c.Offset)
 		}
-		if c.Size < 0 || e.Size >= 0 && c.End() > e.End() {
-			return 0, false, ErrFormat
-		}
 		if c.ID == idTimestamp {
 			p, err := er.Payload(c, 8)
 			return int64(readUint(p)), err == nil, err
+		}
+		if c.Size < 0 || e.Size >= 0 && c.End() > e.End() {
+			return 0, false, ErrFormat
 		}
 		if err := er.Skip(c.Size); err != nil {
 			return 0, false, err

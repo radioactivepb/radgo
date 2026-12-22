@@ -53,7 +53,25 @@ type Options struct {
 	// result depends only on the source and the options. ParseErr reports
 	// a cut.
 	MaxNodes int
+
+	// MaxMarkdownBytes bounds the Markdown RenderMarkdown writes, in
+	// bytes; past it RenderMarkdown returns an error wrapping ErrTooLarge
+	// and writes nothing. Zero means DefaultMaxMarkdownBytes; a negative
+	// value means no limit. Parse and RenderHTML do not use it.
+	//
+	// Experimental: new in 0.3.
+	MaxMarkdownBytes int
 }
+
+// DefaultMaxMarkdownBytes is the default for Options.MaxMarkdownBytes:
+// 32 MiB. The Markdown of a tree can be far longer than the source it was
+// parsed from: a line inside n block quotes gets n markers though the
+// source may leave them out, and every reference link is written with the
+// whole destination of its definition. Without a bound 32 KB of source
+// makes 134 MB.
+//
+// Experimental: new in 0.3.
+const DefaultMaxMarkdownBytes = 32 << 20
 
 // DefaultMaxNodes is the default for Options.MaxNodes: 524,288 nodes.
 // Real documents stay far below it: measured with GFM, the CommonMark and
@@ -188,7 +206,8 @@ func Parse(src []byte, opt *Options) *Node {
 // ErrTooLarge is wrapped by the error ParseErr returns when a document
 // reached Options.MaxNodes or Options.MaxPaddedCells, and by the error
 // of FromHTML and FromHTMLNode for input or output over
-// FromHTMLOptions.MaxBytes.
+// FromHTMLOptions.MaxBytes and of RenderMarkdown for output over
+// Options.MaxMarkdownBytes.
 var ErrTooLarge = errors.New("markdown: document too large")
 
 // ParseErr is Parse with an error. It returns the same tree as Parse,

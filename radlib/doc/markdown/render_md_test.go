@@ -7,6 +7,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -575,5 +576,63 @@ func TestRenderMarkdownReview(t *testing.T) {
 	want = "a<sup>1</sup> b<sup>2</sup>\n\n>\n\n___\n\n1. two\n\n2. dup\n"
 	if out != want {
 		t.Errorf("footnotes off, Parse order:\n%q\nwant\n%q", out, want)
+	}
+}
+
+// TestRenderMarkdownBounded checks inputs whose Markdown is far longer
+// than their source against Options.MaxMarkdownBytes: the output stays
+// within it or the error is ErrTooLarge, and memory follows the limit.
+func TestRenderMarkdownBounded(t *testing.T) {
+	const size = 32 << 10
+	dest := "[a]: /" + strings.Repeat("u", size/2) + "\n\n"
+	noTables := CommonMark
+	for name, c := range map[string]struct {
+		src    string
+		render *Options
+	}{
+		// Lazy continuation lines get every quote's or item's prefix.
+		"quotes":     {strings.Repeat("> ", size/4) + "a\n" + strings.Repeat("b\n", size/4), nil},
+		"lists":      {strings.Repeat("- ", size/4) + "a\n" + strings.Repeat("b\n", size/4), nil},
+		"references": {dest + strings.Repeat("[a]", size/6), nil},
+		"emphasis":   {dest + strings.Repeat("**x[a]**y", size/18), nil},
+		"cells":      {dest + "|" + strings.Repeat("a|", size/32) + "\n|" + strings.Repeat("-|", size/32) + "\n|" + strings.Repeat("[a]|", size/32), nil},
+		"html table": {dest + "|a|\n|-|\n" + strings.Repeat("|[a]|\n", size/12), &noTables},
+	} {
+		doc := Parse([]byte(c.src), nil)
+		o := GFM
+		if c.render != nil {
+			o = *c.render
+		}
+		o.MaxMarkdownBytes = 1 << 20
+		var out strings.Builder
+		var err error
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		err = RenderMarkdown(&out, doc, &o)
+		runtime.ReadMemStats(&m1)
+		if !errors.Is(err, ErrTooLarge) || out.Len() != 0 {
+			t.Errorf("%s: %d bytes of source: %d bytes, %v, want ErrTooLarge", name, len(c.src), out.Len(), err)
+		}
+		if a := m1.TotalAlloc - m0.TotalAlloc; a > 16<<20 {
+			t.Errorf("%s: %d bytes allocated for a limit of 1 MiB", name, a)
+		}
+	}
+
+	// The limit is exact, zero is the default and negative is none.
+	doc := Parse([]byte("> a\nb\n"), nil)
+	for limit, ok := range map[int]bool{8: true, 7: false, 0: true, -1: true} {
+		var out strings.Builder
+		err := RenderMarkdown(&out, doc, &Options{MaxMarkdownBytes: limit})
+		if ok != (err == nil) || ok && out.String() != "> a\n> b\n" {
+			t.Errorf("limit %d: %q, %v", limit, out.String(), err)
+		}
+	}
+	// 16 KB of source makes 33 MB, over the default.
+	big := Parse([]byte(strings.Repeat("> ", 1<<12)+"a\n"+strings.Repeat("b\n", 1<<12)), nil)
+	if err := RenderMarkdown(io.Discard, big, nil); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("default limit: %v", err)
+	}
+	if err := RenderMarkdown(io.Discard, big, &Options{MaxMarkdownBytes: -1}); err != nil {
+		t.Errorf("no limit: %v", err)
 	}
 }

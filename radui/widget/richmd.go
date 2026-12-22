@@ -979,10 +979,19 @@ func pruneEmpty(n *markdown.Node) {
 	}
 }
 
-// markdown writes the content as Markdown.
+// markdown writes the content as Markdown. It has no size limit unless
+// the options set one: the content is the user's, and an error would lose
+// it.
 func (d *richDoc) markdown(text string) string {
+	o := markdown.GFM
+	if d.opt != nil {
+		o = *d.opt
+	}
+	if o.MaxMarkdownBytes == 0 {
+		o.MaxMarkdownBytes = -1
+	}
 	var b bytes.Buffer
-	if err := markdown.RenderMarkdown(&b, d.tree(text), d.opt); err != nil {
+	if err := markdown.RenderMarkdown(&b, d.tree(text), &o); err != nil {
 		return ""
 	}
 	return b.String()

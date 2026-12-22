@@ -220,3 +220,24 @@ func TestS2ReviewFixes(t *testing.T) {
 		}
 	}
 }
+
+func TestS2ReviewFixes2(t *testing.T) {
+	// Erosion does not eat into the input from its subregion's edges.
+	g := &Graph{Region: gfx.Rect{W: 30, H: 30}, Nodes: []Node{
+		{Op: Flood{Color: gfx.RGB(0, 200, 0)}, Subregion: gfx.Rect{X: 10, Y: 10, W: 10, H: 10}},
+		{Op: Morphology{RadiusX: 2, RadiusY: 2}},
+	}}
+	out, _ := run(t, g, gfx.NewSurface(30, 30), nil)
+	if px(out, 10, 10).A != 255 {
+		t.Fatalf("erode at the subregion edge: %v", px(out, 10, 10))
+	}
+	// Bias applies even when the input is empty.
+	g = &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{
+		{Op: Flood{Color: gfx.RGB(1, 1, 1)}, Subregion: gfx.Rect{X: 0, Y: 0, W: 0, H: 5}},
+		{Op: ConvolveMatrix{OrderX: 1, OrderY: 1, Kernel: []float64{1}, Bias: 0.5}, Subregion: gfx.Rect{X: 0, Y: 0, W: 10, H: 10}},
+	}}
+	out, _ = run(t, g, gfx.NewSurface(10, 10), nil)
+	if a := px(out, 5, 5).A; a < 127 || a > 129 {
+		t.Fatalf("bias over an empty input: %v", px(out, 5, 5))
+	}
+}

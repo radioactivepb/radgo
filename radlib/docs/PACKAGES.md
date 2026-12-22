@@ -5,8 +5,10 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | Package | Summary |
 |---|---|
 | [`app/build`](../app/build) | replaces a Makefile with an ordinary Go program. |
+| [`app/cli`](../app/cli) | runs a tree of commands whose flags are standard flag.FlagSets, with generated help and environment variable fallbacks. |
 | [`app/crash`](../app/crash) | keeps what a desktop program printed when it crashed and hands it back as a Report on the next start, so a GUI program that panics no longer just disappears. |
 | [`app/cron`](../app/cron) | parses cron schedules and runs jobs on them: the background work of services and desktop apps, such as nightly backups, hourly syncs, cleanups, reminders and scheduled downloads. |
+| [`app/install`](../app/install) | installs a program for the current user, without administrator rights, and uninstalls it. |
 | [`app/instance`](../app/instance) | keeps a program to one running instance per user and lets later launches talk to it: the usual behaviour of desktop apps, where opening a file or a link while the app runs hands it to the window already open instead of starting a second copy. |
 | [`app/logging`](../app/logging) | gives log/slog two things it lacks: a log file that rotates itself, and a readable, coloured handler for terminals. |
 | [`app/pack`](../app/pack) | builds distributable application packages from Go programs: macOS .app bundles (with Info.plist, icons, URL schemes and document types), universal macOS binaries and .icns icons, AppImages, and Flatpak manifests, plus the Freedesktop desktop entry and AppStream metainfo they carry. |
@@ -73,6 +75,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`encoding/vcard`](../encoding/vcard) | reads and writes vCard contact files: versions 2.1 (the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP), 3.0 (RFC 2425 and RFC 2426) and 4.0 (RFC 6350). |
 | [`encoding/yaml`](../encoding/yaml) | reads and writes YAML 1.2. |
 | [`font/color`](../font/color) | reads the colour glyph tables of OpenType fonts: COLR (versions 0 and 1) with its CPAL palettes, CBDT/CBLC colour bitmaps and Apple's sbix bitmaps. |
+| [`font/fontconfig`](../font/fontconfig) | reads a Linux user's font settings without cgo, without libfontconfig and without running fc-match: fontconfig's configuration files (fonts.conf and the files it includes) and the desktop's own font settings (GNOME through the settings portal, KDE from kdeglobals). |
 | [`font/outlinetext`](../font/outlinetext) | recognises text that was drawn as filled glyph outlines rather than as text, as PDF plots of CAD drawings often are (AutoCAD through a PostScript printer driver, for one), and turns it back into characters with their position, size and angle. |
 | [`font/sfnt`](../font/sfnt) | parses TrueType and OpenType font files (.ttf, .otf and .ttc collections): glyph outlines from both glyf and CFF tables, character mapping, metrics, kerning and names. |
 | [`font/shape`](../font/shape) | turns text into positioned glyphs using a font's OpenType layout tables (GSUB, GPOS, GDEF and the legacy kern table). |
@@ -87,6 +90,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`image/docscan`](../image/docscan) | turns a photo or scan of a paper document into a clean, flat, upright grayscale image and a black-and-white ink image, ready for vectorizing or text recognition. |
 | [`image/exif`](../image/exif) | reads EXIF metadata (the TIFF structure inside a JPEG APP1 segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the Orientation tag to an image, as browsers do for image-orientation: from-image. |
 | [`image/gfx`](../image/gfx) | is a CPU rasterizer that draws into a 32-bit framebuffer. |
+| [`image/gfx/filtergraph`](../image/gfx/filtergraph) | runs SVG and CSS filter graphs on gfx surfaces. |
 | [`image/gifanim`](../image/gifanim) | decodes animated GIFs into the shared animation model (image/anim) with the leniency browsers show. |
 | [`image/icc`](../image/icc) | reads ICC colour profiles (versions 2 and 4) and converts colours between them. |
 | [`image/ico`](../image/ico) | decodes and encodes Windows icon (ICO) and cursor (CUR) files: the directory, entries stored as BMP (DIB with AND mask) or PNG, cursor hot spots, and the choice of entry for a size and device pixel ratio. |
@@ -157,6 +161,9 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/stun`](../net/stun) | encodes and decodes STUN messages (RFC 8489) and provides a small Binding client. |
 | [`net/turn`](../net/turn) | is a TURN client (RFC 8656). |
 | [`net/url`](../net/url) | implements the WHATWG URL Standard: the URL parser, serializer and setters that web browsers use, plus application/x-www-form-urlencoded parsing (see Params). |
+| [`net/webdav`](../net/webdav) | is a WebDAV client (RFC 4918, class 1 and 2): it lists, reads, writes, copies, moves, deletes and locks resources on a WebDAV server such as Nextcloud, ownCloud, Apache mod_dav, SabreDAV or WsgiDAV. |
+| [`net/webdav/caldav`](../net/webdav/caldav) | is a CalDAV client (RFC 4791) on net/webdav and encoding/ics: it finds a user's calendars, creates them, reads and writes events, to-dos and journal entries, queries them by time range and text, and keeps a local copy in step with sync-collection. |
+| [`net/webdav/carddav`](../net/webdav/carddav) | is a CardDAV client (RFC 6352) on net/webdav and encoding/vcard: it finds a user's address books, creates them, reads and writes contacts, queries them by property text, and keeps a local copy in step with sync-collection. |
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
 | [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
@@ -167,6 +174,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
 | [`sys/dbus`](../sys/dbus) | is a small D-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D-Bus type maps to). |
 | [`sys/dirs`](../sys/dirs) | finds the standard places for an application's files and the user's own folders. |
+| [`sys/elevate`](../sys/elevate) | runs a helper program with administrator rights through the platform's own prompt, and talks to it over a private channel: polkit's pkexec on Linux and User Account Control on Windows (macOS is planned for 0.4). |
 | [`sys/ffi`](../sys/ffi) | calls C functions in system libraries from pure Go, without cgo. |
 | [`sys/ffi/dynlink`](../sys/ffi/dynlink) | gives a Linux program a dynamic loader so that package sys/ffi can call C, as the GPU renderer needs for libvulkan.so.1. |
 | [`sys/fileop`](../sys/fileop) | copies, moves and removes files and folders the way a file manager does: with progress, cancellation and a choice when the destination already exists. |
@@ -182,6 +190,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/mpris`](../sys/mpris) | makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command-line tools such as playerctl. |
 | [`sys/netmon`](../sys/netmon) | tells a program whether the network is up, whether the connection is metered (a phone hotspot, a capped plan), and when that changes, so it can pause syncing offline, avoid large downloads on metered links, and reconnect as soon as the network returns. |
 | [`sys/notify`](../sys/notify) | shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click. |
+| [`sys/nowplaying`](../sys/nowplaying) | shows what a media program plays in the system's media controls and receives their commands. |
 | [`sys/objc`](../sys/objc) | calls Objective-C and the macOS frameworks from pure Go, without cgo, on top of sys/ffi. |
 | [`sys/portal`](../sys/portal) | is a client for the XDG desktop portal (org.freedesktop.portal.Desktop on the session bus), the desktop's own services for sandboxed and ordinary programs alike: native file open and save dialogs, the appearance settings (dark mode, accent colour, contrast), opening URIs in the user's preferred application, showing a file in its folder (OpenDirectory), printing (PreparePrint and Print), and global shortcuts. |
 | [`sys/power`](../sys/power) | reports the battery and power state, keeps the system awake while it matters, and tells a program when the system sleeps and wakes. |
@@ -190,14 +199,18 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/recent`](../sys/recent) | adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. |
 | [`sys/screenshot`](../sys/screenshot) | takes still screenshots: the whole desktop, an area of it, one window, or what the user picks. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
+| [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
 | [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
 | [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |
 | [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
+| [`sys/term/lineedit`](../sys/term/lineedit) | reads a line from a terminal with editing, history and completion, as GNU readline does. |
+| [`sys/term/progress`](../sys/term/progress) | shows progress bars and spinners that redraw in place on a terminal, and prints a plain line now and then otherwise. |
 | [`sys/thumbnail`](../sys/thumbnail) | reads and writes the shared desktop thumbnail cache of the freedesktop.org Thumbnail Managing Standard, so a file manager, a photo viewer and a notes app reuse each other's thumbnails instead of making their own, and makes thumbnails of images. |
 | [`sys/trash`](../sys/trash) | moves files and folders to the system's trash (the Trash on Linux, the BSDs and macOS, the Recycle Bin on Windows), so the user can restore them, instead of deleting them with os.Remove. |
 | [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |
 | [`sys/volume`](../sys/volume) | lists the mounted file systems (volumes), reports how much space a path has left, mounts, unmounts and ejects removable drives, and tells a program when volumes come and go: for a file manager's sidebar, a downloader that checks for room before it starts, backup and media-import tools, and installers. |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
+| [`text/ansi`](../text/ansi) | measures and cuts text that may hold terminal escape sequences, such as SGR colour codes and OSC 8 links. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
 | [`text/diff`](../text/diff) | finds the differences between two versions of a text or of any sequence, writes them as a unified diff (the patch format of diff -u and git diff), reads such patches back, and applies them to a text, the way the patch tool does, even when the text has changed a little since the patch was made. |
 | [`text/editorconfig`](../text/editorconfig) | finds the .editorconfig files that apply to a file and returns its EditorConfig settings (https://editorconfig.org): indent style and size, tab width, end of line, charset, trimming of trailing white space, final newline and maximum line length. |
@@ -222,6 +235,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`unicode/emoji`](../unicode/emoji) | holds the Unicode emoji data an emoji picker, a search box or ":shortcode:" completion needs: every recommended (RGI) emoji in CLDR order with its group and subgroup, its skin tone variants, its CLDR short name and keywords for search, the gemoji shortcodes, and the UTS #51 character properties. |
 | [`unicode/emoji/annotations`](../unicode/emoji/annotations) | holds CLDR's emoji names and search keywords for every CLDR locale that has them (about 160), for git.radon.win/radon/radgo/radlib/unicode/emoji. |
 | [`unicode/linebreak`](../unicode/linebreak) | finds line break opportunities in UTF-8 text, following UAX #14 (Unicode Line Breaking Algorithm) with its default rules. |
+| [`unicode/linebreak/dict`](../unicode/linebreak/dict) | finds word boundaries in Thai, Lao, Khmer and Myanmar (Burmese) text for line breaking, using the word lists and the dictionary break algorithm of ICU. |
 | [`unicode/norm`](../unicode/norm) | implements the Unicode normalization forms NFC, NFD, NFKC and NFKD (UAX #15). |
 | [`unicode/segment`](../unicode/segment) | finds grapheme cluster, word and sentence boundaries in UTF-8 text, following UAX #29 (Unicode Text Segmentation). |
 | [`unicode/width`](../unicode/width) | tells how many terminal cells text takes. |

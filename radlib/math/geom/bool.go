@@ -97,6 +97,11 @@ func areaSign(r Ring) int {
 	if len(r) < 3 {
 		return 0
 	}
+	for _, p := range r {
+		if !p.IsFinite() {
+			return 0
+		}
+	}
 	o := r[0]
 	var k kahan
 	sum := 0.0
@@ -107,10 +112,7 @@ func areaSign(r Ring) int {
 		sum += math.Abs(l) + math.Abs(m)
 	}
 	area := k.sum()
-	if math.IsNaN(area) || math.IsNaN(sum) {
-		return 0
-	}
-	if sum <= math.MaxFloat64 && sum > filterMin && math.Abs(area) > float64(len(r)+8)*epsilon*sum {
+	if finite(area) && sum <= math.MaxFloat64 && sum > filterMin && math.Abs(area) > float64(len(r)+8)*epsilon*sum {
 		if area > 0 {
 			return 1
 		}
@@ -123,9 +125,6 @@ func areaSign(r Ring) int {
 	t := new(big.Float).SetPrec(prec)
 	for i := range r {
 		p, q := r[i], r[(i+1)%len(r)]
-		if !p.IsFinite() {
-			return 0
-		}
 		t.SetFloat64(p.X)
 		t.Mul(t, new(big.Float).SetFloat64(q.Y))
 		acc.Add(acc, t)

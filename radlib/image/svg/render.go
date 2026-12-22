@@ -53,9 +53,18 @@ const (
 	maxOffscreen = 1 << 24
 )
 
-// maxFilterWork bounds the work of all filters in one rendering, in
-// filtergraph's units (about one per pixel per pass): a few seconds.
-const maxFilterWork = 1 << 31
+// Filter limits: maxFilterWork bounds the work of all filters in one
+// rendering, in filtergraph's units (about one per pixel per pass), a
+// few seconds; a filtered group works on at most maxFilterPixels
+// pixels (past that it is filtered at a lower resolution), reaching
+// filterMargin pixels past the canvas; feImage content nests at most
+// maxFeImageDepth deep.
+const (
+	maxFilterWork   = 1 << 31
+	maxFilterPixels = 1 << 24
+	filterMargin    = 256
+	maxFeImageDepth = 4
+)
 
 // A renderer holds the state of one rendering: the offscreen budget and
 // the masks, clip paths, pattern tiles and images already rendered, so
@@ -76,6 +85,8 @@ type renderer struct {
 	// filterWork bounds the work of all filters in one rendering;
 	// filterSpent counts it.
 	filterWork, filterSpent int64
+	// feDepth counts the feImage renderings in progress.
+	feDepth int
 	// nodes counts the groups, paths and images rendered, including
 	// each time a reference is rendered again. Tests bound it so that
 	// nested references cannot multiply work unnoticed.
@@ -624,21 +635,24 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		fs = gfx.Scale(sx, sy)
 		post = gfx.Scale(1/sx, 1/sy).Then(m)
 	}
+	// Work only within reach of the canvas, on the union of the filter
+	// regions: content further than filterMargin pixels outside the
+	// canvas is not moved into view.
+	area, vis, ok := filterArea(g.Filters, fs, post, w, h)
+	if !ok {
+		return
+	}
+	if px := float64(area.Dx()) * float64(area.Dy()); px > maxFilterPixels {
+		// Too many pixels: filter at a lower resolution and scale the
+		// result up, as browsers do, rather than leave the group out.
+		k := math.Sqrt(maxFilterPixels/px) * 0.99
+		fs, post = fs.Then(gfx.Scale(k, k)), gfx.Scale(1/k, 1/k).Then(post)
+		if area, vis, ok = filterArea(g.Filters, fs, post, w, h); !ok || float64(area.Dx())*float64(area.Dy()) > maxFilterPixels {
+			return
+		}
+	}
 	fsInv, ok := fs.Invert()
-	postInv, ok2 := post.Invert()
-	if !ok || !ok2 {
-		return
-	}
-	// Work only within reach of the canvas: content further away than
-	// the canvas's size cannot be moved into view by sensible filters.
-	grow := float64(max(w, h))
-	vis := transformRect(gfx.Rect{X: -grow, Y: -grow, W: float64(w) + 2*grow, H: float64(h) + 2*grow}, postInv)
-	reg := transformRect(g.Filters[0].Rect, fs).Intersect(vis)
-	if reg.Empty() || reg.W*reg.H > fg.DefaultMaxPixels {
-		return
-	}
-	area := image.Rect(int(math.Floor(reg.X)), int(math.Floor(reg.Y)), int(math.Ceil(reg.X+reg.W)), int(math.Ceil(reg.Y+reg.H)))
-	if area.Empty() {
+	if !ok {
 		return
 	}
 	lm := fs.Then(gfx.Translate(-float64(area.Min.X), -float64(area.Min.Y)))
@@ -660,7 +674,17 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		}
 		gr := *f.Graph
 		gr.Region = gr.Region.Intersect(visUser)
-		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: left, Work: &r.filterSpent})
+		if len(f.images) > 0 {
+			// feImage content renders with this renderer, sharing its
+			// budgets.
+			gr.Nodes = append([]fg.Node(nil), gr.Nodes...)
+			for i, content := range f.images {
+				gr.Nodes[i].Op = fg.Image{Draw: func(cv gfx.Canvas) { r.drawFeImage(cv, content) }}
+			}
+		}
+		px := int64(area.Dx()) * int64(area.Dy())
+		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: left, Work: &r.filterSpent,
+			MaxPixels: maxFilterPixels, MaxLive: max(fg.DefaultMaxLive, 8*px)})
 		if err != nil {
 			return
 		}
@@ -679,6 +703,52 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 	cv.SaveLayer(g.Opacity, g.BlendMode)
 	cv.DrawImage(layer, gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())})
 	cv.Restore()
+}
+
+// filterArea returns the pixels of filter space to work on: the union
+// of the filters' regions under fs, within filterMargin pixels of the
+// w by h canvas that post maps filter space onto, and that bound.
+func filterArea(fl []*Filter, fs, post gfx.Affine, w, h int) (image.Rectangle, gfx.Rect, bool) {
+	postInv, ok := post.Invert()
+	if !ok {
+		return image.Rectangle{}, gfx.Rect{}, false
+	}
+	const m = filterMargin
+	vis := transformRect(gfx.Rect{X: -m, Y: -m, W: float64(w) + 2*m, H: float64(h) + 2*m}, postInv)
+	var reg gfx.Rect
+	for i, f := range fl {
+		fr := transformRect(f.Rect, fs).Intersect(vis)
+		if i == 0 {
+			reg = fr
+			continue
+		}
+		if fr.Empty() {
+			continue
+		}
+		if reg.Empty() {
+			reg = fr
+			continue
+		}
+		x0, y0 := math.Min(reg.X, fr.X), math.Min(reg.Y, fr.Y)
+		x1, y1 := math.Max(reg.X+reg.W, fr.X+fr.W), math.Max(reg.Y+reg.H, fr.Y+fr.H)
+		reg = gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+	}
+	if reg.Empty() || !(math.Abs(reg.X)+reg.W < 1<<29 && math.Abs(reg.Y)+reg.H < 1<<29) {
+		return image.Rectangle{}, vis, false
+	}
+	area := image.Rect(int(math.Floor(reg.X)), int(math.Floor(reg.Y)), int(math.Ceil(reg.X+reg.W)), int(math.Ceil(reg.Y+reg.H)))
+	return area, vis, !area.Empty()
+}
+
+// drawFeImage renders feImage content for a filter, at most
+// maxFeImageDepth feImages deep.
+func (r *renderer) drawFeImage(cv gfx.Canvas, n Node) {
+	if r.feDepth >= maxFeImageDepth {
+		return
+	}
+	r.feDepth++
+	defer func() { r.feDepth-- }()
+	r.renderNode(cv, n)
 }
 
 // pasteAt copies src into dst with src's top-left pixel at at,

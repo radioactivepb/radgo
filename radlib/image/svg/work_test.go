@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // The position lists of a <text> are read only as far as it has
@@ -100,7 +101,10 @@ func TestRenderWorkBudget(t *testing.T) {
 		{"shapes in a filter", `<filter id="f" filterUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000"><feTile/></filter><g filter="url(#f)">` + strings.Repeat(full, 2000) + `</g>`, true},
 		{"shapes in a pattern", `<pattern id="p" patternUnits="userSpaceOnUse" width="3000" height="3000">` + strings.Repeat(full, 2000) + `</pattern><rect width="20" height="20" fill="url(#p)"/>`, true},
 	}
-	for _, tc := range cases {
+	for i, tc := range cases {
+		if testutil.RaceEnabled && i > 0 && i < len(cases)-1 {
+			continue // each uses up the budget, slowly
+		}
 		r := renderBody(t, tc.body, 20) // checks the work against the budget
 		if want := int64(workPerPixel * (20 + 2*workMargin) * (20 + 2*workMargin)); r.maxWork != want {
 			t.Fatalf("budget %d, want %d", r.maxWork, want)
@@ -113,7 +117,7 @@ func TestRenderWorkBudget(t *testing.T) {
 	// shadows as large as the canvas are drawn at each.
 	body := `<filter id="f"><feDropShadow dx="1" dy="1" stdDeviation="1"/></filter>` + strings.Repeat(`<rect width="20" height="20" filter="url(#f)"/>`, 10)
 	for _, size := range []int{16, 200, 1500} {
-		if testing.Short() && size > 1000 {
+		if (testing.Short() || testutil.RaceEnabled) && size > 1000 {
 			continue
 		}
 		if r := renderBody(t, body, size); r.dropped > 0 {
@@ -287,8 +291,9 @@ func TestFilterFunctionsDoNotClip(t *testing.T) {
 // A blur is the same picture at every output size.
 func TestBlurIndependentOfSize(t *testing.T) {
 	sizes := []int{40, 100, 300, 900}
-	if testing.Short() {
-		sizes = sizes[:3]
+	big := []int{3000}
+	if testing.Short() || testutil.RaceEnabled {
+		sizes, big = sizes[:3], nil
 	}
 	at := func(src string, size int, x, y float64) float64 {
 		t.Helper()
@@ -306,7 +311,7 @@ func TestBlurIndependentOfSize(t *testing.T) {
 	square := head + `<filter id="f" x="-2" y="-2" width="5" height="5"><feGaussianBlur stdDeviation="15"/></filter><rect x="40" y="40" width="20" height="20" fill="red" filter="url(#f)"/></svg>`
 	// The square of the 1D value: both axes blur.
 	want := 255 * math.Pow(math.Erf(10/(15*math.Sqrt2)), 2)
-	for _, size := range append([]int{3000}, sizes...) {
+	for _, size := range append(big, sizes...) {
 		if a := at(square, size, 0.5, 0.5); math.Abs(a-want) > 5 {
 			t.Errorf("%d px: centre alpha %v, want %.0f", size, a, want)
 		}

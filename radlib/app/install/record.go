@@ -307,6 +307,7 @@ type roots struct {
 	owned  []string // files in others named for the app (see plannedOurs)
 	// stranded are files moveRunning moved out and could not move back.
 	stranded []string
+	retries  int // how often removeEntry waited for a file in use
 }
 
 // strandedError is moveRunning's error when it moved a file it should
@@ -487,11 +488,30 @@ func (rs *roots) locateDir(p string) (root, rel string, ok bool) {
 
 // removeEntry removes a recorded file or link through an os.Root on its
 // folder, only if it is still what Install wrote. It reports whether the
-// path is gone.
+// path is gone. A file another program has open for a moment (Explorer
+// reading a shortcut, a virus scanner) is tried again for up to 2 seconds
+// in all.
 func (rs *roots) removeEntry(e entry) bool {
+	for {
+		gone, err := rs.tryRemove(e)
+		if gone || err == nil || !inUse(err) || rs.retries >= 20 {
+			return gone
+		}
+		rs.retries++
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// inUse reports whether err says that another program has the file open
+// (set on Windows, where that stops a removal).
+var inUse = func(error) bool { return false }
+
+// tryRemove is one try of removeEntry. err is why opening or removing
+// the file failed.
+func (rs *roots) tryRemove(e entry) (gone bool, err error) {
 	rootDir, rel, ok := rs.locate(e.Path)
 	if !ok {
-		return false
+		return false, nil
 	}
 	open := os.OpenRoot
 	if rootDir == rs.dir {
@@ -499,27 +519,27 @@ func (rs *roots) removeEntry(e entry) bool {
 	}
 	root, err := open(rootDir)
 	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+		return errors.Is(err, fs.ErrNotExist), nil
 	}
 	defer root.Close()
 	fi, err := root.Lstat(rel)
 	if errors.Is(err, fs.ErrNotExist) {
-		return true
+		return true, nil
 	}
 	if err != nil {
-		return false
+		return false, nil
 	}
 	switch {
 	case e.Link != "":
 		if fi.Mode()&fs.ModeSymlink == 0 {
-			return false
+			return false, nil
 		}
 		// Lstat through the root showed the link inside it; read the link
 		// itself, never what it points to. (os.Root has no Readlink in Go
 		// 1.24; a folder swapped in between can only make the compare
 		// fail, and the removal below stays inside the root.)
 		if t, err := os.Readlink(filepath.Join(rootDir, rel)); err != nil || t != e.Link {
-			return false
+			return false, nil
 		}
 	case rootDir == rs.dir && !rs.custom && e.Path == rs.target,
 		e.SHA256 == "" && rs.plannedOurs(e.Path):
@@ -530,24 +550,30 @@ func (rs *roots) removeEntry(e entry) bool {
 		// ID; see plannedOurs. In a folder of the caller's choosing
 		// (Options.Dir) only the hash counts.
 		if !fi.Mode().IsRegular() {
-			return false
+			return false, nil
 		}
 	case e.SHA256 != "":
 		if !fi.Mode().IsRegular() {
-			return false
+			return false, nil
 		}
 		f, err := root.Open(rel)
 		if err != nil {
-			return false
+			return false, err
 		}
 		sum, err := contentSum(e.Path, f)
+		same := err == nil && sum == e.SHA256
+		if err == nil && !same {
+			if _, err = f.Seek(0, io.SeekStart); err == nil {
+				same = rs.ourShortcut(e.Path, f, rs.target)
+			}
+		}
 		ofi, serr := f.Stat()
 		f.Close()
-		if err != nil || serr != nil || !os.SameFile(fi, ofi) || sum != e.SHA256 {
-			return false
+		if err != nil || serr != nil || !os.SameFile(fi, ofi) || !same {
+			return false, nil
 		}
 	default:
-		return false // planned in an Options.Dir folder: content unknown
+		return false, nil // planned in an Options.Dir folder: content unknown
 	}
 	err = root.Remove(rel)
 	if err != nil && e.Path == rs.target && moveRunning != nil {
@@ -557,7 +583,7 @@ func (rs *roots) removeEntry(e entry) bool {
 			rs.stranded = append(rs.stranded, se.path)
 		}
 	}
-	return err == nil
+	return err == nil, err
 }
 
 // plannedOurs reports whether a planned (unhashed) entry at p counts as

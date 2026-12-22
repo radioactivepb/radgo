@@ -102,9 +102,12 @@ func (cw *cocoaWindow) reposition(o PopupOptions) bool {
 // checkGrab dismisses grabbing popups when the app loses the keyboard,
 // as a click outside its windows does.
 func (b *cocoaBackend) checkGrab() {
-	if b.nsapp.SendBool("isActive") {
-		return
+	if !b.nsapp.SendBool("isActive") {
+		b.dismissGrabs()
 	}
+}
+
+func (b *cocoaBackend) dismissGrabs() {
 	for _, cw := range b.windows {
 		if cw.grab && !cw.dismissed {
 			cw.dismissed = true

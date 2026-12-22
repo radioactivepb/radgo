@@ -452,6 +452,35 @@ func TestFolding(t *testing.T) {
 	}
 }
 
+// TestEncodedLineWidth checks every header line at many text lengths:
+// RFC 2047 section 2 allows 76 characters on a line that holds an
+// encoded word, the comma after an address included.
+func TestEncodedLineWidth(t *testing.T) {
+	for n := 1; n <= 160; n++ {
+		s := string([]rune(strings.Repeat("né ", 60))[:n]) + "é"
+		m := &Message{
+			From:        addr("ü"+strings.Repeat("a", n%60), strings.Repeat("a", 1+n%60)+"@example.com"),
+			To:          []*mail.Address{addr(s, strings.Repeat("b", 1+n%31)+"@example.com"), addr("ö", "c@example.com"), addr(s, "d@example.com")},
+			Subject:     s,
+			Text:        "x",
+			Attachments: []*Part{{Filename: s + ".txt", Data: []byte("x")}},
+		}
+		words := 0
+		for _, l := range strings.Split(string(write(t, m)), "\r\n") {
+			if !strings.Contains(l, "=?utf-8?") {
+				continue
+			}
+			words++
+			if len(l) > 76 {
+				t.Errorf("length %d: line of %d characters: %q", n, len(l), l)
+			}
+		}
+		if words < 5 {
+			t.Errorf("length %d: %d lines with encoded words", n, words)
+		}
+	}
+}
+
 func TestInvalid(t *testing.T) {
 	base := func() *Message {
 		return &Message{From: addr("", "a@b.example"), To: []*mail.Address{addr("", "c@d.example")}}

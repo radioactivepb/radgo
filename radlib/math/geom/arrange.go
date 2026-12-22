@@ -110,9 +110,13 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 			if err := w.spend(1); err != nil {
 				return nil, err
 			}
-			if hitsPixel(s.a, s.b, c) {
+			switch {
+			case farFromLine(s.a, s.b, c, 1):
+				// Neither on the path nor on any fragment of it: those
+				// lie within √2/2 of the line.
+			case hitsPixel(s.a, s.b, c):
 				path = append(path, c)
-			} else {
+			default:
 				cand = append(cand, c)
 			}
 		}

@@ -437,3 +437,15 @@ func FuzzBoolean(f *testing.F) {
 			[][]Ring{sets[0].Rings, sets[1].Rings}, func(p Point) (bool, bool) { return boolOracle(op, sets[0], sets[1], p) })
 	})
 }
+
+func BenchmarkUnion10k(b *testing.B) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	a := MultiPolygon{{Outer: geomStarRing(rng, 10000, 1e6)}}
+	c := MultiPolygon{{Outer: geomStarRing(rng, 10000, 1e6).Transform(Translate(3e5, 1e5))}}
+	b.ResetTimer()
+	for range b.N {
+		if _, err := Union(a, c, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

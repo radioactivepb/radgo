@@ -48,8 +48,9 @@ func spend(left *int64, n int64) bool {
 type nesting struct {
 	budget *int
 	img    *imageBudget
-	chars  *int // text characters left
-	depth  int  // how many SVG images enclose this one
+	chars  *int       // text characters left
+	tc     *textCache // fonts, outlines and text path limits, shared
+	depth  int        // how many SVG images enclose this one
 }
 
 // loaded is a resolved <image> reference.
@@ -104,6 +105,7 @@ func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
 		Box:  box,
 		View: gfx.Rect{X: x + m.E, Y: y + m.F, W: iw * m.A, H: ih * m.D},
 		SVG:  src.svg, Raster: src.raster,
+		src: src,
 	}
 	if par.slice {
 		im.Clip = box
@@ -244,7 +246,7 @@ func looksLikeSVG(data []byte) bool {
 func (c *conv) svgImage(u string, data []byte) *loaded {
 	n := c.opts.nest
 	if n == nil {
-		n = &nesting{budget: c.budget, img: c.img, chars: c.textChars}
+		n = &nesting{budget: c.budget, img: c.img, chars: c.textChars, tc: c.textCache()}
 	}
 	if n.depth >= maxImageDepth {
 		return nil
@@ -253,7 +255,7 @@ func (c *conv) svgImage(u string, data []byte) *loaded {
 		BaseURL:   u,
 		Languages: c.opts.Languages,
 		Fonts:     c.opts.Fonts,
-		nest:      &nesting{budget: n.budget, img: n.img, chars: n.chars, depth: n.depth + 1},
+		nest:      &nesting{budget: n.budget, img: n.img, chars: n.chars, tc: n.tc, depth: n.depth + 1},
 	}
 	if strings.HasPrefix(strings.ToLower(u), "data:") {
 		sub.BaseURL = ""

@@ -320,6 +320,11 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 	// element children.
 	var prims *Element
 	for _, f := range chain {
+		// Each use converts the filter again: charge for its size so
+		// that a big filter referenced many times stays in budget.
+		if !c.spendN(c.filterCost(f)) {
+			return nil, false
+		}
 		for _, ch := range f.Children {
 			if ch.Space == NS {
 				prims = f
@@ -511,6 +516,38 @@ func (pc *primConv) color(s *cascade.Style, prop, opacity string, def gfx.Color)
 // transparentNode is the op a malformed primitive becomes: transparent
 // black over its input's subregion.
 func transparentNode() fg.Op { return fg.ColorMatrix{} }
+
+// filterCost is the budget a filter element's conversion takes beyond
+// one node per primitive: its children and their children, and one
+// node per 256 bytes of their attributes, counting 16 bytes more for
+// each attribute.
+func (c *conv) filterCost(f *Element) int {
+	if n, ok := c.filterCosts[f]; ok {
+		return n
+	}
+	attrBytes := func(e *Element) int {
+		n := 0
+		for _, a := range e.Attr {
+			// Each lookup scans the attributes: count each one too.
+			n += 16 + len(a.Name.Space) + len(a.Name.Local) + len(a.Value)
+		}
+		return n
+	}
+	n, bytes := len(f.Children), attrBytes(f)
+	for _, ch := range f.Children {
+		n += len(ch.Children)
+		bytes += attrBytes(ch)
+		for _, gc := range ch.Children {
+			bytes += attrBytes(gc)
+		}
+	}
+	n += bytes / 256
+	if c.filterCosts == nil {
+		c.filterCosts = map[*Element]int{}
+	}
+	c.filterCosts[f] = n
+	return n
+}
 
 // node converts one primitive element.
 func (pc *primConv) node(e *Element) (fg.Node, bool) {
@@ -809,7 +846,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 		// An element is drawn as by <use>, its origin moved to the
 		// subregion's corner.
 		ref := c.lookup(href)
-		if ref == nil || isAncestor(ref, e) {
+		if ref == nil || c.isAncestor(ref, e) {
 			return fg.Flood{}
 		}
 		root := &Group{Transform: gfx.Translate(box.X, box.Y), Opacity: 1}
@@ -839,9 +876,15 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 	}
 	par := parseAspect(e)
 	m := viewBoxTransform(gfx.Rect{W: iw, H: ih}, par, box.W, box.H)
-	im := &Image{Box: box, View: gfx.Rect{X: box.X + m.E, Y: box.Y + m.F, W: iw * m.A, H: ih * m.D}, SVG: src.svg, Raster: src.raster}
+	im := &Image{Box: box, View: gfx.Rect{X: box.X + m.E, Y: box.Y + m.F, W: iw * m.A, H: ih * m.D}, SVG: src.svg, Raster: src.raster, src: src}
 	if par.slice {
 		im.Clip = box
 	}
+	// Rendering swaps in a Draw that shares the renderer's budgets and
+	// image cache.
+	if pc.images == nil {
+		pc.images = map[int]Node{}
+	}
+	pc.images[pc.index] = im
 	return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, im) }}
 }

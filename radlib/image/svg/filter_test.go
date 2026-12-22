@@ -1,7 +1,11 @@
 package svg
 
 import (
+	"bytes"
+	"encoding/base64"
 	"fmt"
+	"image"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -255,4 +259,118 @@ func TestFilterWholeReviewFixes(t *testing.T) {
 		`<rect width="20" height="20" filter="url(#f)"/>`
 	cvWant(t, "feImage with an empty subregion", cvPixel(t, nil, body, 5, 5), cvClear)
 	cvWant(t, "feImage control", cvPixel(t, nil, strings.Replace(body, `width="0" height="0"`, `width="20" height="20"`, 1), 5, 5), cvGreen)
+}
+
+func TestFilterSecurityReviewFixes(t *testing.T) {
+	// A big filter costs budget each time it is used.
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><filter id="f"><feComponentTransfer><feFuncR type="table" tableValues="`)
+	b.WriteString(strings.Repeat("0 1 ", 250000))
+	b.WriteString(`"/></feComponentTransfer></filter>`)
+	b.WriteString(strings.Repeat(`<rect width="20" height="20" filter="url(#f)"/>`, 20000))
+	b.WriteString(`</svg>`)
+	start := time.Now()
+	doc, err := ParseString(b.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("big filter used 20,000 times: %v", d)
+	}
+	filtered := len(filteredGroups(doc.Root))
+	if filtered == 0 || filtered > 100 {
+		t.Errorf("%d filtered elements", filtered)
+	}
+	// An feImage of a data: URL renders with the renderer's budgets.
+	doc, err = ParseString(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><filter id="f"><feImage href="data:image/svg+xml;base64,`+base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="green"/></svg>`))+`"/></filter><rect width="20" height="20" filter="url(#f)"/></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := filteredGroups(doc.Root)
+	if len(gs) != 1 || len(gs[0].Filters[0].images) != 1 {
+		t.Fatalf("filtered groups %+v", gs)
+	}
+	if c := doc.Rasterize(20, 20).Pixel(10, 10); c != gfx.RGB(0, 128, 0) {
+		t.Errorf("feImage of a data URL: %v", c)
+	}
+}
+
+func filteredGroups(g *Group) []*Group {
+	var out []*Group
+	if len(g.Filters) > 0 {
+		out = append(out, g)
+	}
+	for _, n := range g.Children {
+		if c, ok := n.(*Group); ok {
+			out = append(out, filteredGroups(c)...)
+		}
+	}
+	return out
+}
+
+func TestFilterSecurityReReviewFixes(t *testing.T) {
+	// A raster shown by many feImages and images is converted once.
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	var pb bytes.Buffer
+	if err := png.Encode(&pb, img); err != nil {
+		t.Fatal(err)
+	}
+	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pb.Bytes())
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">`)
+	fmt.Fprintf(&b, `<filter id="f"><feImage href="%s"/></filter><image id="i" width="4" height="4" href="%s"/>`, url, url)
+	for i := 0; i < 50; i++ {
+		fmt.Fprintf(&b, `<rect x="%d" width="%d" height="4" filter="url(#f)"/><use href="#i" x="%d"/>`, i%10, 1+i%7, i%10)
+	}
+	b.WriteString(`</svg>`)
+	doc, err := ParseString(b.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := doc.render(gfx.NewSurface(20, 20)); len(r.images) != 1 {
+		t.Errorf("%d raster copies", len(r.images))
+	}
+	// A primitive with many attributes costs budget for them.
+	b.Reset()
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><filter id="f"><feFlood`)
+	for i := 0; i < 100000; i++ {
+		fmt.Fprintf(&b, ` a%d=""`, i)
+	}
+	b.WriteString(`/></filter>`)
+	b.WriteString(strings.Repeat(`<rect width="20" height="20" filter="url(#f)"/>`, 1000))
+	b.WriteString(`</svg>`)
+	doc, err = ParseString(b.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(filteredGroups(doc.Root)); n == 0 || n > 20 {
+		t.Errorf("%d filtered elements", n)
+	}
+}
+
+func TestConvIsAncestor(t *testing.T) {
+	root, err := ParseElement(strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg"><g><g><rect/><rect/></g><circle/></g><g><path/></g></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []*Element
+	var walk func(e *Element)
+	walk = func(e *Element) {
+		all = append(all, e)
+		for _, ch := range e.Children {
+			walk(ch)
+		}
+	}
+	walk(root)
+	c := &conv{root: root}
+	for _, a := range all {
+		for _, e := range all {
+			if got, want := c.isAncestor(a, e), isAncestor(a, e); got != want {
+				t.Errorf("isAncestor(%s, %s) = %v, want %v", a.Name, e.Name, got, want)
+			}
+		}
+	}
 }

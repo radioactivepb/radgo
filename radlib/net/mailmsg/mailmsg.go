@@ -499,8 +499,6 @@ func partNode(p *Part, inline bool) (*node, error) {
 	if strings.HasPrefix(mt, "multipart/") || strings.HasPrefix(mt, "message/") {
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedType, mt)
 	}
-	ctf := newField("Content-Type")
-	ctf.atom(mt)
 	keys := make([]string, 0, len(params))
 	for k := range params {
 		if k != "name" || p.Filename == "" {
@@ -508,6 +506,7 @@ func partNode(p *Part, inline bool) (*node, error) {
 		}
 	}
 	sort.Strings(keys)
+	ps := make([]string, 0, len(keys)+1)
 	for _, k := range keys {
 		v := params[k]
 		// ASCII only, and nothing that looks like an RFC 2047 word,
@@ -516,16 +515,17 @@ func partNode(p *Part, inline bool) (*node, error) {
 		if !isASCII(v) || !checkText(v) || strings.Contains(v, "=?") {
 			return nil, fmt.Errorf("%w: content type parameter %s", ErrInvalidHeader, k)
 		}
-		ctf.glue(";")
-		ctf.atom(renderParam(k, v))
+		ps = append(ps, renderParam(k, v))
 	}
+	var words []string // the rest of a name in several encoded words
 	if p.Filename != "" {
-		for i, w := range nameParam(p.Filename) {
-			if i == 0 {
-				ctf.glue(";")
-			}
-			ctf.atom(w)
-		}
+		words = nameParam(p.Filename)
+		ps, words = append(ps, words[0]), words[1:]
+	}
+	ctf := newField("Content-Type")
+	ctf.params(mt, ps)
+	for _, w := range words {
+		ctf.atom(w)
 	}
 	var h strings.Builder
 	h.WriteString(ctf.String())
@@ -535,10 +535,11 @@ func partNode(p *Part, inline bool) (*node, error) {
 		disp = "inline"
 	}
 	df := newField("Content-Disposition")
-	df.atom(disp)
+	var file []string
 	if p.Filename != "" {
-		df.params(filenameParams("filename", p.Filename))
+		file = filenameParams("filename", p.Filename)
 	}
+	df.params(disp, file)
 	h.WriteString(df.String())
 	if p.ContentID != "" {
 		if err := checkID(p.ContentID); err != nil {

@@ -57,16 +57,6 @@ func (f *field) atom(s string) {
 	}
 }
 
-// glue adds s straight after the last atom, with no space and no fold
-// (the comma after an address).
-func (f *field) glue(s string) {
-	f.b.WriteString(s)
-	f.col += len(s)
-	if f.col > maxLine {
-		f.tooBig = true
-	}
-}
-
 // room returns how many characters fit after a space on the current
 // line.
 func (f *field) room() int { return lineWidth - f.col - 1 }
@@ -354,9 +344,6 @@ func quotable(name string) bool {
 // addresses adds a comma-separated address list.
 func (f *field) addresses(list []address) {
 	for i, a := range list {
-		if i > 0 {
-			f.glue(",")
-		}
 		switch {
 		case a.name == "":
 		case quotable(a.name):
@@ -364,7 +351,11 @@ func (f *field) addresses(list []address) {
 		default:
 			f.words(a.name)
 		}
-		f.atom("<" + a.spec + ">")
+		spec := "<" + a.spec + ">"
+		if i < len(list)-1 {
+			spec += ","
+		}
+		f.atom(spec)
 	}
 }
 
@@ -476,13 +467,14 @@ func filenameParams(attr, name string) []string {
 	return append(params, prefix(len(params))+cur.String())
 }
 
-// params adds "; p" for each parameter, folding before a parameter that
-// does not fit.
-func (f *field) params(ps []string) {
+// params adds v and its parameters with ";" between them, folding before
+// one that does not fit with its ";".
+func (f *field) params(v string, ps []string) {
 	for _, p := range ps {
-		f.glue(";")
-		f.atom(p)
+		f.atom(v + ";")
+		v = p
 	}
+	f.atom(v)
 }
 
 // nameParam returns the Content-Type "name" parameter for a file name:

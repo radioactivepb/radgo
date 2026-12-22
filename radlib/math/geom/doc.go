@@ -114,7 +114,7 @@
 // largest coordinate. On that grid the work is exact, so:
 //
 //   - every result passes [MultiPolygon.Validate];
-//   - parts thinner than about Grid vanish and vertices closer than
+//   - parts thinner than about Grid may vanish, and vertices closer than
 //     that merge (pass a coarser Grid to clean up more);
 //   - apart from that, a boolean result is within √2·Grid of the
 //     exact one, an offset within that plus the offset's Tolerance, a

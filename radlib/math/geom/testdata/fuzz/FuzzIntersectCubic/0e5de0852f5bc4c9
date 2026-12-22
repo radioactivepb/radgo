@@ -1,3 +1,0 @@
-go test fuzz v1
-byte('6')
-[]byte("45000C\x9c\x9c\x9c\x9c0C00")

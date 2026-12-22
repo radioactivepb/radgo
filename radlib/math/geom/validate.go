@@ -3,7 +3,6 @@ package geom
 import (
 	"fmt"
 	"slices"
-	"sort"
 )
 
 // Validate reports whether p is valid as described on [Polygon]: every
@@ -24,11 +23,10 @@ import (
 //
 // Validate is exact: it decides every question with [Orient] on the
 // given float64 coordinates and never rounds. It uses a sweep line:
-// O((n + k) log n) comparisons for n vertices and k touch points, plus
-// O(n·a) moves in its sorted list of active edges, where a is the most
-// edges one vertical line crosses (about √n for typical shapes, n/2 for
-// a comb). Each hole costs a point-in-ring test against the edges to the
-// right of one of its vertices. All of it counts against lim.MaxWork.
+// O((n + k) log n) comparisons for n vertices and k touch points. When a
+// hole or polygon lies in the wrong place, finding out which costs a
+// point-in-ring test for each hole and for each pair of rings with one
+// bounding box inside the other. All of it counts against lim.MaxWork.
 // An orientation that float64 arithmetic cannot decide (nearly collinear
 // points that are not on a common grid, or coordinates beyond about
 // 1e±130) takes about a microsecond and counts as 64 steps.
@@ -82,6 +80,9 @@ type validator struct {
 	rings []vring
 	edges []vedge
 
+	order []int32 // the rings in the order the sweep met them
+	under []int32 // per ring: the edge just below its first vertex, or -1
+
 	uf      []int32 // union-find over rings, for the touch graph
 	disc    *InputError
 	touches int
@@ -90,6 +91,7 @@ type validator struct {
 	counts map[int32]int
 	stack  []int32
 	mid    []int32
+	at     []int32
 }
 
 func validate(op string, mp MultiPolygon, lim *Limits) error {
@@ -163,11 +165,14 @@ func (v *validator) run() error {
 	if err := v.checkOrientation(); err != nil {
 		return err
 	}
-	if err := v.checkHoles(); err != nil {
-		return err
-	}
-	if err := v.checkOverlap(); err != nil {
-		return err
+	if !v.nested() {
+		// Find the problem and name it.
+		if err := v.checkHoles(); err != nil {
+			return err
+		}
+		if err := v.checkOverlap(); err != nil {
+			return err
+		}
 	}
 	if v.disc != nil {
 		return v.disc
@@ -271,36 +276,43 @@ func (v *validator) sweep() error {
 	for i := range v.uf {
 		v.uf[i] = int32(i)
 	}
-	var status []int32
+	v.under = slices.Repeat([]int32{notMet}, len(v.rings))
+	var status sweepList
 	next := 0
 	for _, p := range evs {
 		// The edges that contain p are contiguous in the status: below
 		// them p is above every edge, above them below every edge.
 		steps := 1
-		lo := sort.Search(len(status), func(k int) bool {
+		lo := status.search(func(id int32) bool {
 			steps++
-			e := &v.edges[status[k]]
+			e := &v.edges[id]
 			return e.b == p || v.w.orient(e.a, e.b, p) != CounterClockwise
 		})
+		at := v.at[:0]
 		hi := lo
-		for hi < len(status) {
-			e := &v.edges[status[hi]]
+		up, hasUp := status.at(hi)
+		for hasUp {
+			e := &v.edges[up]
 			if e.b != p && v.w.orient(e.a, e.b, p) != Collinear {
 				break
 			}
-			hi++
+			at = append(at, up)
+			hi = status.next(hi)
+			up, hasUp = status.at(hi)
 		}
+		v.at = at
+		down, hasDown := status.before(lo)
 		first := next
 		for next < len(v.edges) && v.edges[next].a == p {
 			next++
 		}
-		steps += hi - lo + next - first
+		steps += len(at) + next - first
 		if err := v.w.spend(steps); err != nil {
 			return err
 		}
 
 		hs := v.hs[:0]
-		for _, id := range status[lo:hi] {
+		for _, id := range at {
 			e := &v.edges[id]
 			hs = append(hs, vhalf{e.a, e.ring, id})
 			if e.b != p {
@@ -318,7 +330,7 @@ func (v *validator) sweep() error {
 		// New status between lo and hi: the edges passing through p and
 		// those starting at p, ordered bottom to top by direction.
 		mid := v.mid[:0]
-		for _, id := range status[lo:hi] {
+		for _, id := range at {
 			if v.edges[id].b != p {
 				mid = append(mid, id)
 			}
@@ -338,28 +350,48 @@ func (v *validator) sweep() error {
 			})
 		}
 		v.mid = mid
-		if err := v.w.spend((len(status)-hi)/moveBatch + len(mid) + len(mid)*bitLen(len(mid))); err != nil {
+		for k, id := range mid {
+			ri := v.edges[id].ring
+			if v.under[ri] != notMet {
+				continue
+			}
+			v.order = append(v.order, ri)
+			switch {
+			case k > 0:
+				v.under[ri] = mid[k-1]
+			case hasDown:
+				v.under[ri] = down
+			default:
+				v.under[ri] = -1
+			}
+		}
+		moved := status.replace(lo, hi, mid)
+		if err := v.w.spend(moved/moveBatch + len(mid) + len(mid)*bitLen(len(mid))); err != nil {
 			return err
 		}
-		status = slices.Replace(status, lo, hi, mid...)
 
 		// Edges that became neighbours must not cross.
-		check := func(i, j int) error {
-			if i < 0 || j >= len(status) {
-				return nil
-			}
-			e1, e2 := &v.edges[status[i]], &v.edges[status[j]]
+		check := func(i, j int32) error {
+			e1, e2 := &v.edges[i], &v.edges[j]
 			if v.w.properCross(e1.a, e1.b, e2.a, e2.b) {
 				at := Segment{e1.a, e1.b}.Intersect(Segment{e2.a, e2.b}).P
-				return v.crossErr(status[i], status[j], at, false)
+				return v.crossErr(i, j, at, false)
 			}
 			return nil
 		}
-		if err := check(lo-1, lo); err != nil {
-			return err
-		}
-		if len(mid) > 0 {
-			if err := check(lo+len(mid)-1, lo+len(mid)); err != nil {
+		if n := len(mid); n > 0 {
+			if hasDown {
+				if err := check(down, mid[0]); err != nil {
+					return err
+				}
+			}
+			if hasUp {
+				if err := check(mid[n-1], up); err != nil {
+					return err
+				}
+			}
+		} else if hasDown && hasUp {
+			if err := check(down, up); err != nil {
 				return err
 			}
 		}
@@ -509,6 +541,46 @@ func (v *validator) checkOrientation() error {
 		}
 	}
 	return nil
+}
+
+// notMet marks a ring in validator.under that the sweep has not reached.
+const notMet = -2
+
+// nested reports whether the rings are nested as in a valid
+// MultiPolygon: the innermost ring around each hole is its own Outer,
+// and the innermost ring around each Outer is a hole, or there is none.
+// Then every hole is in its Outer and in no other hole, and no two
+// polygons overlap; otherwise one of these is not so. The rings do not
+// cross, and each turns the way it should.
+//
+// A ring starts just above the edge the sweep found under it. It lies
+// inside that edge's ring if the inside is above the edge there, and
+// otherwise beside it, inside the same ring.
+func (v *validator) nested() bool {
+	around := make([]int32, len(v.rings)) // the innermost ring around each, or -1
+	for _, ri := range v.order {
+		in := int32(-1)
+		if u := v.under[ri]; u >= 0 {
+			e := &v.edges[u]
+			s := &v.rings[e.ring]
+			// Above an edge is left of a→b.
+			if (s.pts[e.i] == e.a) == (s.orient == CounterClockwise) {
+				in = e.ring
+			} else {
+				in = around[e.ring]
+			}
+		}
+		around[ri] = in
+		r := &v.rings[ri]
+		if r.hole {
+			if in < 0 || v.rings[in].hole || v.rings[in].poly != r.poly {
+				return false
+			}
+		} else if in >= 0 && !v.rings[in].hole {
+			return false
+		}
+	}
+	return true
 }
 
 // checkHoles checks that every hole lies inside its Outer and inside no

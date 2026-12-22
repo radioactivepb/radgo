@@ -23,9 +23,11 @@ var (
 	// such as a negative tolerance, or that [Polygon.Validate] rejects.
 	ErrInvalid = errors.New("geom: invalid input")
 
-	// ErrRange reports coordinates too large for the snapping grid: the
-	// largest |coordinate| is more than 2^50 grid steps. It is returned
-	// only for a grid the caller chose (see [BoolOptions]).
+	// ErrRange reports coordinates too large for the snapping grid: more
+	// than 2^50 steps of a grid the caller chose (see [BoolOptions]), or,
+	// with any grid, beyond 2^1023 (about 9e307). For an offset that
+	// counts the points of the offset outline, and for a Minkowski sum
+	// twice the sum of the inputs' largest |coordinate|.
 	//
 	// Experimental: new in 0.3.
 	ErrRange = errors.New("geom: coordinate out of range for grid")

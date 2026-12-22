@@ -184,15 +184,17 @@ func (s *Stream) queue(p []float32, stop <-chan struct{}) (k int, wake <-chan st
 	}
 	if s.size < 0 {
 		s.size, s.sent = room, 0
-	} else if room+s.sent > s.size && time.Since(s.opened) > provenAfter {
-		s.tries = 0 // it took sound
+	} else {
+		s.prove(room)
 	}
 	half := int64(s.cfg.latency+1) / 2
 	if s.ev.dry.Swap(false) && s.primed {
 		// After a gap the sound waits for half the latency again.
 		// Without that the first bit written would play at once and end
 		// before the next, a second gap.
-		s.fresh, s.full, s.primed = 0, time.Time{}, false
+		// What the device's queue still holds counts, its delay behind
+		// that does not.
+		s.fresh, s.full, s.primed = int64(max(0, s.size-room)), time.Time{}, false
 		if err := s.updateRun(); err != nil {
 			return 0, nil, nil, err
 		}
@@ -231,6 +233,14 @@ func (s *Stream) queue(p []float32, stop <-chan struct{}) (k int, wake <-chan st
 		}
 	}
 	return k, s.ev.wakeCh, again, nil
+}
+
+// prove lets the tries start over when the device has taken sound, which
+// room shows. The lock is held.
+func (s *Stream) prove(room int) {
+	if s.size >= 0 && room+s.sent > s.size && time.Since(s.opened) > provenAfter {
+		s.tries = 0
+	}
 }
 
 // updateRun tells the backend to run or pause as the state asks.
@@ -274,6 +284,7 @@ func (s *Stream) drop() {
 		s.b.close()
 		s.b = nil
 		s.underruns += s.ev.underruns.Load()
+		s.ev.wake() // a write that waits for room
 	}
 }
 
@@ -321,6 +332,10 @@ func (s *Stream) reopen(stop <-chan struct{}, err error) error {
 		if s.b != nil {
 			s.mu.Unlock()
 			return nil
+		}
+		if s.err != nil {
+			s.mu.Unlock()
+			return s.err
 		}
 		intr := s.intr // closed by SetDevice, Pause, Resume and Flush
 		if s.paused {
@@ -460,11 +475,9 @@ func (s *Stream) SetDevice(ctx context.Context, id string) error {
 		b.close()
 		return nil
 	}
-	old := s.ev
 	s.drop()
 	s.cfg.device, s.picked, s.tries = id, pick, 0
 	s.install(b, ev)
-	old.wake() // a write that waits for room there
 	return nil
 }
 
@@ -576,6 +589,9 @@ func (s *Stream) drain(stop <-chan struct{}) error {
 			s.lose(err)
 			continue
 		}
+		if time.Since(s.opened) > provenAfter {
+			s.tries = 0 // all of it was heard
+		}
 		s.pending, s.fresh, s.full, s.primed = 0, 0, time.Time{}, false
 		s.updateRun()
 		return nil
@@ -599,6 +615,11 @@ func (s *Stream) flush() error {
 		return s.err
 	}
 	s.flushes++
+	if s.b != nil {
+		if room, err := s.b.room(); err == nil {
+			s.prove(room)
+		}
+	}
 	s.size = -1
 	s.primed, s.pending, s.fresh, s.full = false, 0, 0, time.Time{}
 	s.ev.quiet.Store(true)

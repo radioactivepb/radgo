@@ -700,12 +700,12 @@ func (b *queueStream) run(on bool) error {
 				return err
 			}
 		}
-		b.started, b.taken = true, false
+		b.started = true
 	}
 	if err := call("starting", frameworks.queueStart, frame().Int(b.queue).Int(0)); err != nil {
 		return err
 	}
-	b.playing, b.since = true, time.Now()
+	b.playing, b.taken, b.since = true, false, time.Now()
 	return nil
 }
 

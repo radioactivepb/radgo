@@ -3,6 +3,7 @@
 package sound
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"io"
@@ -481,6 +482,13 @@ func TestServerLoss(t *testing.T) {
 	at = p.Position()
 	got = rec()
 	if n := len(got); n < 48000 || arrived(got[n-48000:], noiseIndex(got[n-48000:], at), 9600) != 9600 {
+		// After a restart PipeWire sometimes refuses the default device to
+		// every program.
+		cmd := exec.Command("pacat", "--raw")
+		cmd.Stdin = bytes.NewReader(make([]byte, 4096))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("the server does not play for pacat either: %v, %s", err, out)
+		}
 		t.Errorf("no sound on the new server at %d", at)
 	}
 	// The device of the other stream is back too.

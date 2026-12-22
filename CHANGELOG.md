@@ -18,6 +18,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.4`.
 
 ### RadLib
+- media/audio (#7, new, Experimental): the types audio code shares: `Format`, channel `Layout`, and the `Source` and `Decoder` interfaces. Samples are interleaved float32, or integers for lossless formats.
+- media/wav (#7, new, Experimental): read and write WAVE files: PCM, floating point, A-law and mu-law (read only), RF64 and BW64, and files with missing or wrong sizes.
+- media/flac (#7, new, Experimental): decode FLAC from .flac and Ogg files, and from tracks of media/matroska and media/mp4, with exact seeking. Damaged parts become silence and are reported.
 
 ### RadUI
 

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/fakeserver"
 	"git.radon.win/radon/radgo/radlib/text/buffer"
@@ -85,6 +86,13 @@ func TestSemanticTokens(t *testing.T) {
 	r, err = d.SemanticTokensRange(at, at+9).Wait(testCtx(t))
 	if err != nil || tokText(b.String(), r.Tokens) != "return:variable" {
 		t.Errorf("range: %+v %v", r, err)
+	}
+	// The server gave the request up itself.
+	s.Handle("textDocument/semanticTokens/full", func(context.Context, json.RawMessage) (any, error) {
+		return nil, &jsonrpc.Error{Code: -32802, Message: "server cancelled"}
+	})
+	if _, err := d.SemanticTokens().Wait(testCtx(t)); !errors.Is(err, ErrCancelled) {
+		t.Errorf("cancelled by the server: %v", err)
 	}
 	// null means none.
 	s.Handle("textDocument/semanticTokens/full", answer(nil))

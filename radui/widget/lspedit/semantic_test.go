@@ -286,50 +286,98 @@ func TestSemanticTokensWholeRefused(t *testing.T) {
 		})
 	})
 	waitTokens(t, h, b, "ab:type")
+	for n := range semRetries {
+		until(t, h, "the answer", func() bool { return !b.sem.busy && f.count(semFull) == n+1 })
+		h.Advance(semRetryDelay + 100*time.Millisecond)
+	}
 	until(t, h, "the range", func() bool { return b.sem.mode == semView && !b.sem.busy })
 	ed.ScrollTo(gfx.Point{Y: 2000 * ed.LineHeight()})
 	h.Advance(300 * time.Millisecond)
 	waitTokens(t, h, b, "ab:type ab:type")
-	if n := f.count(semFull); n != 1 {
+	if n := f.count(semFull); n != 1+semRetries {
 		t.Errorf("asked %d times for the whole", n)
 	}
-	// The server may know more after a refresh.
-	refuse = false
-	if err := f.conn.Call(t.Context(), "workspace/semanticTokens/refresh", nil, nil); err != nil {
-		t.Fatal(err)
+	// The server may know more after a refresh. When it does not, one
+	// refusal is enough.
+	refresh := func() {
+		if err := f.conn.Call(t.Context(), "workspace/semanticTokens/refresh", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		until(t, h, "the refresh", func() bool { return b.sem.timer != nil })
+		h.Advance(300 * time.Millisecond)
 	}
-	until(t, h, "the refresh", func() bool { return b.sem.timer != nil })
-	h.Advance(300 * time.Millisecond)
+	n := f.count(semRange)
+	refresh()
+	until(t, h, "the range again", func() bool { return b.sem.mode == semView && !b.sem.busy && f.count(semRange) == n+1 })
+	refuse = false
+	refresh()
 	waitTokens(t, h, b, "ab:function")
 }
 
-// TestSemanticTokensNoAnswer: a request that never gets its answer is
-// cancelled once the text has changed and it has waited long, and the early
-// range request of a large file is made once.
-func TestSemanticTokensNoAnswer(t *testing.T) {
-	h, ed, b, f := semSetup(t, strings.Repeat("ab\n", semBigFile), `"range": true, "full": true`, nil, nil, func(f *fake) {
-		never := func(json.RawMessage) (any, error) { <-t.Context().Done(); return nil, nil }
-		f.handle(semRange, never)
-		f.handle(semFull, never)
+// TestSemanticTokensShrinksMeanwhile: the text gets small again while the
+// server works on a version with too many tokens.
+func TestSemanticTokensShrinksMeanwhile(t *testing.T) {
+	gate := make(chan struct{}, 1)
+	h, ed, b, f := semSetup(t, "abc abc abc\n", `"full": true`, &lsp.Options{MaxSemanticTokens: 2}, nil, func(f *fake) {
+		f.handle(semFull, func(json.RawMessage) (any, error) {
+			<-gate
+			return map[string]any{"data": []int{0, 0, 3, 0, 0, 0, 4, 3, 0, 0, 0, 4, 3, 0, 0}}, nil
+		})
+	})
+	until(t, h, "the ask", func() bool { return f.count(semFull) == 1 })
+	ed.Replace(3, 11, "")
+	f.handle(semFull, func(json.RawMessage) (any, error) { return map[string]any{"data": []int{0, 0, 3, 0, 0}}, nil })
+	gate <- struct{}{}
+	h.Advance(300 * time.Millisecond)
+	waitTokens(t, h, b, "abc:type")
+}
+
+// TestSemanticTokensSlowWhole: a server that takes too long for the whole
+// is asked for the lines in view, and a small deletion does not change
+// that.
+func TestSemanticTokensSlowWhole(t *testing.T) {
+	gate := make(chan struct{})
+	h, ed, b, f := semSetup(t, strings.Repeat("ab\n", 100), `"range": true, "full": true`, nil, nil, func(f *fake) {
+		f.handle(semFull, func(json.RawMessage) (any, error) { <-gate; return nil, nil })
+		f.handle(semRange, func(json.RawMessage) (any, error) { return map[string]any{"data": []int{0, 0, 2, 0, 0}}, nil })
 	})
 	h.Advance(semPatience + time.Second)
-	if !b.sem.busy || f.count(semRange) > 1 {
+	ed.Replace(3, 4, "")
+	h.Advance(300 * time.Millisecond)
+	until(t, h, "the ask for the lines in view", func() bool { return b.sem.mode == semView })
+	close(gate) // the fake answers one request at a time
+	waitTokens(t, h, b, "ab:type")
+	ed.Replace(3, 4, "")
+	h.Advance(300 * time.Millisecond)
+	until(t, h, "the next range", func() bool { return !b.sem.busy && f.count(semRange) == 2 })
+	if n := f.count(semFull); b.sem.mode != semView || n != 1 {
+		t.Errorf("asked for the whole %d times", n)
+	}
+}
+
+// TestSemanticTokensNoAnswer: a request that never gets its answer is
+// cancelled and made again once the text has changed and it has waited
+// long, each time longer.
+func TestSemanticTokensNoAnswer(t *testing.T) {
+	h, ed, b, _ := semSetup(t, "ab\n", `"full": true`, nil, nil, func(f *fake) {
+		f.handle(semFull, func(json.RawMessage) (any, error) { <-t.Context().Done(); return nil, nil })
+	})
+	h.Advance(semPatience + time.Second)
+	if !b.sem.busy || b.sem.lost != 0 {
 		t.Fatal("gave up on a request for the text as it is")
 	}
-	// The fake handles one request at a time, so look at the client's
-	// side: a request that was cancelled ended for the Binding.
-	for range 3 {
-		first := b.sem.changes
+	for i := range 2 {
 		ed.Replace(0, 0, "x")
 		h.Advance(300 * time.Millisecond)
-		until(t, h, "a new request", func() bool { return b.sem.busy && !b.sem.slow && !b.sem.again })
-		if b.sem.changes != first+1 {
-			t.Fatalf("%d changes, then %d", first, b.sem.changes)
+		until(t, h, "a new request", func() bool { return b.sem.busy && !b.sem.slow && b.sem.lost == i+1 })
+		h.Advance(semPatience<<(i+1) - time.Second)
+		if b.sem.slow {
+			t.Fatalf("request %d was slow too soon", i+2)
 		}
-		h.Advance(semPatience + time.Second)
-	}
-	if n := f.count(semRange); n > 1 {
-		t.Errorf("%d early range requests", n)
+		h.Advance(2 * time.Second)
+		if !b.sem.slow {
+			t.Fatalf("request %d is not slow yet", i+2)
+		}
 	}
 }
 

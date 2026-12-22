@@ -279,7 +279,7 @@ func (s *scanner) paths() []string {
 	return out
 }
 
-// rescan compares one root with disk and emits what changed and returns the
+// rescan compares one root with disk, emits what changed and returns the
 // events it emitted.
 func (s *scanner) rescan(path string) []Event {
 	s.mu.Lock()

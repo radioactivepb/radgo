@@ -65,21 +65,11 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	rd.rels = map[string]opc.Rel{}
-	// A document has one part of each of these kinds. Only the first
-	// relationship of a kind is followed: a file can repeat one many
-	// times, and each would parse the part again.
-	var styles, numbering bool
 	for _, rel := range rels {
 		rd.rels[rel.ID] = rel
-		switch {
-		case rel.HasType("/styles") && !rel.External && !styles:
-			styles = true
-			rd.readStyles(rel.Target)
-		case rel.HasType("/numbering") && !rel.External && !numbering:
-			numbering = true
-			rd.readNumbering(rel.Target)
-		}
 	}
+	firstPart(rels, "/styles", rd.readStyles)
+	firstPart(rels, "/numbering", rd.readNumbering)
 	root, err := rd.tree(main)
 	if err != nil {
 		return nil, err
@@ -118,17 +108,14 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 			doc.Margins = l / 20
 		}
 	}
-	var footnotes, endnotes bool
-	for _, rel := range rels {
-		switch {
-		case rel.HasType("/footnotes") && !rel.External && !footnotes:
-			footnotes = true
-			doc.Footnotes = rd.readNotes(rel.Target, "footnote")
-		case rel.HasType("/endnotes") && !rel.External && !endnotes:
-			endnotes = true
-			doc.Endnotes = rd.readNotes(rel.Target, "endnote")
-		}
-	}
+	firstPart(rels, "/footnotes", func(part string) (ok bool) {
+		doc.Footnotes, ok = rd.readNotes(part, "footnote")
+		return ok
+	})
+	firstPart(rels, "/endnotes", func(part string) (ok bool) {
+		doc.Endnotes, ok = rd.readNotes(part, "endnote")
+		return ok
+	})
 	for _, rel := range rels {
 		if rel.HasType("/comments") && !rel.External {
 			rd.readComments(rel.Target)
@@ -137,6 +124,30 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	}
 	rd.readCore()
 	return doc, nil
+}
+
+// firstPart calls read with the internal targets of the relationships of
+// one kind until it reports that it read the part. A document has one part
+// of each kind, but a file can repeat its relationship many times: no part
+// is tried twice.
+func firstPart(rels []opc.Rel, kind string, read func(part string) bool) {
+	var tried map[string]bool
+	for _, rel := range rels {
+		if !rel.HasType(kind) || rel.External {
+			continue
+		}
+		key := strings.ToLower(rel.Target) // part names ignore case
+		if tried[key] {
+			continue
+		}
+		if read(rel.Target) {
+			return
+		}
+		if tried == nil {
+			tried = map[string]bool{}
+		}
+		tried[key] = true
+	}
 }
 
 type reader struct {
@@ -246,14 +257,16 @@ func (rd *reader) tree(part string) (*elem, error) {
 	return t, nil
 }
 
-func (rd *reader) readStyles(part string) {
+// readStyles reads the styles in part and reports whether it is a styles
+// part.
+func (rd *reader) readStyles(part string) bool {
 	root, err := rd.tree(part)
 	if err != nil {
-		return
+		return false
 	}
 	st := root.child("styles")
 	if st == nil {
-		return
+		return false
 	}
 	rd.defRPr = st.path("docDefaults", "rPrDefault", "rPr")
 	for _, s := range st.kids {
@@ -270,6 +283,7 @@ func (rd *reader) readStyles(part string) {
 			pPr:     s.child("pPr"), rPr: s.child("rPr"),
 		}
 	}
+	return true
 }
 
 // chain returns a style and the styles it is based on, nearest first.
@@ -286,14 +300,16 @@ func (rd *reader) chain(id string) []*style {
 	return out
 }
 
-func (rd *reader) readNumbering(part string) {
+// readNumbering reads the lists in part and reports whether it is a
+// numbering part.
+func (rd *reader) readNumbering(part string) bool {
 	root, err := rd.tree(part)
 	if err != nil {
-		return
+		return false
 	}
 	n := root.child("numbering")
 	if n == nil {
-		return
+		return false
 	}
 	abstract := map[string]numDef{}
 	for _, a := range n.kids {
@@ -340,12 +356,15 @@ func (rd *reader) readNumbering(part string) {
 		}
 		rd.nums[num.attr("numId")] = &def
 	}
+	return true
 }
 
-func (rd *reader) readNotes(part, kind string) map[int][]Block {
+// readNotes reads the notes of a footnotes or endnotes part; ok reports
+// whether part is one.
+func (rd *reader) readNotes(part, kind string) (notes map[int][]Block, ok bool) {
 	root, err := rd.tree(part)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	out := map[int][]Block{}
 	rels, _ := rd.pkg.Rels(part)
@@ -353,11 +372,11 @@ func (rd *reader) readNotes(part, kind string) map[int][]Block {
 	for _, r := range rels {
 		relMap[r.ID] = r
 	}
-	notes := root.child(kind + "s")
-	if notes == nil {
-		return out
+	list := root.child(kind + "s")
+	if list == nil {
+		return out, false
 	}
-	for _, n := range notes.kids {
+	for _, n := range list.kids {
 		if n.name != kind || (n.attr("type") != "" && n.attr("type") != "normal") {
 			continue
 		}
@@ -383,9 +402,9 @@ func (rd *reader) readNotes(part, kind string) map[int][]Block {
 		out[id] = blocks
 	}
 	if len(out) == 0 {
-		return nil
+		return nil, true
 	}
-	return out
+	return out, true
 }
 
 func (rd *reader) readCore() {

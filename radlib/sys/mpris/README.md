@@ -450,7 +450,7 @@ SetLoop reports the repeat mode. It returns ErrInvalidValue for a Loop that is n
 func (p *Player) SetMetadata(m Metadata) error
 ```
 
-SetMetadata reports the current track, replacing all of the previous track's metadata. The player keeps m's slices and map; don't modify them afterwards.
+SetMetadata reports the current track, replacing all of the previous track's metadata. The player keeps m's slices and map; don't modify them afterwards. The position stays the one last reported: when the track changes, call SetPosition first with where the new one starts.
 
 <a name="Player.SetPosition"></a>
 ### func (\*Player) SetPosition

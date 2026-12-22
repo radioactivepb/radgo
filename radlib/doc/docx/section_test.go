@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // wordFiles builds a package shaped like Word's output (hand-written from
@@ -458,14 +460,15 @@ func TestReadFieldNestingCap(t *testing.T) {
 	}
 }
 
-// TestRepeatedPartRels checks that only the first relationship of a kind
-// with one part is followed, so repeating one does not parse its part
-// again.
+// TestRepeatedPartRels checks that the first good part of a kind is used
+// and no other is parsed after it.
 func TestRepeatedPartRels(t *testing.T) {
 	body := `<w:p><w:pPr><w:pStyle w:val="A"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>`
 	const ns = ` xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`
 	extra := map[string]string{}
-	rels := ""
+	// A relationship to a part that is not there does not hide the others.
+	rels := hdrRel("s0", "styles", "none.xml") + hdrRel("n0", "numbering", "none.xml") +
+		hdrRel("f0", "footnotes", "none.xml") + hdrRel("e0", "endnotes", "none.xml")
 	for i, n := range []string{"1", "2"} {
 		style := []string{`<w:b/>`, `<w:i/>`}[i]
 		format := []string{"decimal", "bullet"}[i]
@@ -492,5 +495,22 @@ func TestRepeatedPartRels(t *testing.T) {
 	}
 	if f, e := text(d.Footnotes), text(d.Endnotes); f != "foot1" || e != "end1" {
 		t.Errorf("notes %q %q, want foot1 end1", f, e)
+	}
+}
+
+func TestFirstPart(t *testing.T) {
+	rel := func(target string, external bool) opc.Rel {
+		return opc.Rel{Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles", Target: target, External: external}
+	}
+	rels := []opc.Rel{rel("http://x", true), rel("/word/bad.xml", false), rel("/word/Bad.xml", false), rel("/word/bad.xml", false),
+		{Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering", Target: "/word/n.xml"},
+		rel("/word/good.xml", false), rel("/word/good.xml", false), rel("/word/more.xml", false)}
+	var got []string
+	firstPart(rels, "/styles", func(part string) bool {
+		got = append(got, part)
+		return part == "/word/good.xml"
+	})
+	if want := "/word/bad.xml /word/good.xml"; strings.Join(got, " ") != want {
+		t.Errorf("read %q, want %s", got, want)
 	}
 }

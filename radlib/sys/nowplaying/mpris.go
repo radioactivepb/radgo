@@ -172,7 +172,8 @@ func (m *mprisBackend) apply(st *snapshot, ch change) error {
 			m.p.SetCanSeek(st.caps.seek))
 	}
 	if ch&chMeta != 0 {
-		errs = append(errs, m.setMetadata(st))
+		// Before the metadata, whose signal makes a desktop read it.
+		errs = append(errs, m.p.SetPosition(st.position(time.Now())), m.setMetadata(st))
 	}
 	if ch&chStatus != 0 {
 		errs = append(errs, m.p.SetStatus(toMPRISStatus(st.status)))

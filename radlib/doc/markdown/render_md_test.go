@@ -391,6 +391,7 @@ func TestRenderMarkdownBuilt(t *testing.T) {
 	}{
 		{"edge spaces", doc(para(text(" a "), &Node{Kind: SoftBreak}, text("\tb\t"))), nil, "&#32;a\n&#9;b\n"},
 		{"space at line ends", doc(para(text("a  "), text(" "), &Node{Kind: SoftBreak}, text("b\\ "), &Node{Kind: LineBreak}, text("c"), wrap(Emph, text("d")), text(" \t"))), nil, "a\nb\\ \\\nc*d*\n"},
+		{"hash before space from a break", doc(heading(3, text("a #"), &Node{Kind: SoftBreak}, text(" "))), nil, "### a \\#\n"},
 		{"space alone", doc(para(text("  ")), para(text("x"), &Node{Kind: SoftBreak}, text("  ")), heading(2, text("a #"), text(" ")), heading(2, text(" "))), nil, "&#32;\n\nx\n&#32;\n\n## a \\#\n\n##\n"},
 		{"newline in text", doc(para(text("a\n# b"))), nil, "a&#10;# b\n"},
 		{"backslash before newline in text", doc(para(text("a\\\nb"))), nil, "a\\\\&#10;b\n"},

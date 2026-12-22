@@ -36,7 +36,7 @@ func TestResizeBars(t *testing.T) {
 				b.Done()
 			}
 			d.Close()
-			return
+			os.Exit(0) // without the test's own PASS and coverage lines
 		case <-time.After(10 * time.Millisecond):
 			for _, b := range bars {
 				b.Set(n%900, 1000)
@@ -56,7 +56,9 @@ func TestResizeScrollback(t *testing.T) {
 	for _, d := range resizetest.Drags {
 		t.Run(d.Name, func(t *testing.T) {
 			if d.OneRowRest {
-				// needsPull: see resizetest.Drag.OneRowRest.
+				// Three bars do not fit in one row: see
+				// resizetest.Drag.OneRowRest. To be taken out when
+				// text/vt brings rows back.
 				t.Skip("text/vt does not bring rows back from its scrollback when only the height grows")
 			}
 			t.Parallel()
@@ -70,9 +72,8 @@ func TestResizeScrollback(t *testing.T) {
 			p.Busy = false
 			p.Settle(resizetest.Stop, func(all string) bool { return strings.Count(all, "1000/1000") >= 3 })
 			rows := p.Rows()
-			if len(rows) != resizetest.Markers+4 {
-				// Three bars, and the test's own PASS.
-				t.Fatalf("%d rows below the lines, want 4:\n%s", len(rows)-resizetest.Markers, strings.Join(rows[min(len(rows), resizetest.Markers-3):], "|\n"))
+			if len(rows) != resizetest.Markers+3 {
+				t.Fatalf("%d rows below the lines, want the 3 bars:\n%s", len(rows)-resizetest.Markers, strings.Join(rows[min(len(rows), resizetest.Markers-3):], "|\n"))
 			}
 			for i, label := range []string{"alpha", "beta", "gamma"} {
 				if r := rows[resizetest.Markers+i]; !strings.Contains(r, label) || !strings.Contains(r, "1000/1000") {

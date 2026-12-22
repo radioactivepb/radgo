@@ -244,3 +244,30 @@ func TestLiveResizeDrag(t *testing.T) {
 		d.Close()
 	}
 }
+
+// Bars in a window made too short for them stand still, so that the
+// rows that scrolled off its top are not left as a copy, and are drawn
+// in the rows there are when the window stays that short (#105).
+func TestLiveTooShort(t *testing.T) {
+	d, tm := liveDisplay(t, 50, 10)
+	a := d.Bar("alpha", 10, nil)
+	d.Bar("beta", 10, nil)
+	d.Bar("gamma", 10, nil)
+	tm.WaitText(wait, "gamma")
+	tm.Resize(50, 1)
+	time.Sleep(settleWait + 200*time.Millisecond)
+	a.Add(5)
+	time.Sleep(200 * time.Millisecond)
+	if l := tm.Lines(); !strings.Contains(l[0], "gamma") {
+		t.Errorf("the bars were drawn again in a window of one row: %q", l)
+	}
+	d.mu.Lock()
+	d.now = func() time.Time { return time.Now().Add(patience) }
+	d.mu.Unlock()
+	tm.WaitFor(wait, "the bars counted on the one row", func(l []string) bool { return strings.Contains(l[0], "3 more") })
+	// A taller window shows them all again.
+	tm.Resize(50, 10)
+	tm.WaitFor(wait, "all bars again", func(l []string) bool {
+		return strings.Contains(strings.Join(l, "\n"), "alpha") && strings.Contains(strings.Join(l, "\n"), "gamma")
+	})
+}

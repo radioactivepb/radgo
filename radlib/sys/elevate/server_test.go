@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -333,7 +334,11 @@ func TestCheckOptions(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := checkOptions(&Options{Prompt: "می‌خواهد 👨‍👩 ❤️", Args: []string{"--mode=x", "/srv/a/b~c.txt"}, Path: "/opt/Pad App/pad"}); err != nil {
+	spaced := "/opt/Pad App/pad"
+	if runtime.GOOS == "windows" {
+		spaced = `C:\Program Files\Pad App\pad.exe`
+	}
+	if _, err := checkOptions(&Options{Prompt: "می‌خواهد 👨‍👩 ❤️", Args: []string{"--mode=x", "/srv/a/b~c.txt"}, Path: spaced}); err != nil {
 		t.Errorf("ZWNJ, ZWJ and VS16 in Prompt, printable ASCII Args or a Path with a space refused: %v", err)
 	}
 	o, err := checkOptions(&Options{Prompt: "Pad needs to stop a process."})

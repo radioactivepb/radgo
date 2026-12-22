@@ -117,7 +117,9 @@ type DB struct {
 	// reads them, so they do not wait for older readers as pending pages
 	// do. If they did, every commit made beside a long read would add a
 	// whole copy of the list to the list, and the file would grow
-	// exponentially (radgo #83).
+	// exponentially (radgo #83). A reader of that very snapshot does hold
+	// its list, so many readers of different snapshots at once still make
+	// the list grow.
 	flOld  map[uint64][]pgid
 	failed error // set when a commit failed at or after its meta write
 

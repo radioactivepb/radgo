@@ -117,7 +117,8 @@ type Validation struct {
 	// for "custom" a formula that must be true.
 	Formula1, Formula2 string
 	// List is an inline list of choices. Read fills it when Formula1 is
-	// a quoted list; when writing, a non-empty List is used instead of
+	// a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
+	// items in a sheet, are in Formula1 only); when writing, a non-empty List is used instead of
 	// Formula1 and must fit in 255 characters, without commas or quotes
 	// in its items, as Excel requires.
 	List []string
@@ -133,7 +134,7 @@ type Validation struct {
 }
 
 // maxRules bounds the conditional formatting rules, validations and
-// ranges in one sqref that a sheet may have; more are ignored when
+// ranges in one sqref that a sheet may have; more are ErrTooLarge when
 // reading and refused when writing. maxSheetRanges bounds the ranges
 // read from all of a sheet's rules and validations together.
 const (
@@ -155,26 +156,34 @@ type tail struct {
 	once sync.Once
 	cfs  []ConditionalFormat
 	vals []Validation
-	err  error
+	// cfErr and valErr go with cfs and vals: a limit one of them went
+	// over does not concern the other.
+	cfErr, valErr error
 }
 
 // ConditionalFormats returns the sheet's conditional formatting, in file
 // order. The first call of ConditionalFormats or Validations reads the
-// sheet part once (skipping its cells) and keeps both.
+// sheet part once (skipping its cells) and keeps both; the slices are
+// shared with later calls and must not be modified. A sheet with more than
+// 65,536 rules, 65,536 ranges in one format, or 1,048,576 ranges in all
+// its formats and validations gives an error wrapping ErrTooLarge. On any
+// error, the formats read before it are returned with it.
 //
 // Experimental: new in 0.3.
 func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error) {
 	t := s.readTail()
-	return t.cfs, t.err
+	return t.cfs, t.cfErr
 }
 
 // Validations returns the sheet's data validations, including those
-// Excel keeps in its extension list (lists from other sheets).
+// Excel keeps in its extension list (lists from other sheets). It has
+// the limits of ConditionalFormats, with 65,536 validations; on any error,
+// the validations read before it are returned with it.
 //
 // Experimental: new in 0.3.
 func (s *Sheet) Validations() ([]Validation, error) {
 	t := s.readTail()
-	return t.vals, t.err
+	return t.vals, t.valErr
 }
 
 func (s *Sheet) readTail() *tail {
@@ -189,21 +198,31 @@ func (s *Sheet) readTail() *tail {
 		c.m[s] = t
 	}
 	c.mu.Unlock()
-	t.once.Do(func() { t.cfs, t.vals, t.err = s.scanTail() })
+	t.once.Do(func() { s.scanTail(t) })
 	return t
 }
 
 // scanTail reads the conditional formats and validations of the sheet
-// part, skipping sheetData without building cells.
-func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
+// part into t, skipping sheetData without building cells. Reading of one
+// kind stops at the first limit it goes over.
+func (s *Sheet) scanTail(t *tail) {
+	// fail ends the scan with an error that concerns both kinds.
+	fail := func(err error) {
+		err = partErr(s.Name, err)
+		if t.cfErr == nil {
+			t.cfErr = err
+		}
+		if t.valErr == nil {
+			t.valErr = err
+		}
+	}
 	rc, err := s.wb.pkg.Open(s.part)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		fail(err)
+		return
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
-	var cfs []ConditionalFormat
-	var vals []Validation
 	rules := 0
 	budget := maxSheetRanges
 	items := maxListItems
@@ -221,10 +240,11 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 	for {
 		tok, err := d.Token()
 		if err == io.EOF {
-			break
+			return
 		}
 		if err != nil {
-			return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
+			fail(err)
+			return
 		}
 		se, ok := tok.(xml.StartElement)
 		if !ok {
@@ -232,71 +252,87 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 		}
 		switch se.Name.Local {
 		case "sheetData":
-			if err := d.Skip(); err != nil {
-				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
-			}
+			err = d.Skip()
 		case "conditionalFormatting":
-			if strings.Contains(se.Name.Space, "schemas.microsoft.com") {
+			if t.cfErr != nil || strings.Contains(se.Name.Space, "schemas.microsoft.com") {
 				// x14 conditional formats (icon sets and data bar
 				// extensions) are not read.
-				if err := d.Skip(); err != nil {
-					return cfs, vals, err
-				}
-				continue
+				err = d.Skip()
+				break
 			}
-			cf, err := readCF(d, se, &rules, dxf)
-			if err != nil {
-				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
+			var cf ConditionalFormat
+			var more bool // rules past the limit
+			if cf, more, err = readCF(d, &rules, dxf); err != nil {
+				break
 			}
-			// Ranges are taken from the budget only for a format that
-			// is kept.
-			if len(cf.Rules) > 0 && len(cfs) < maxRules {
-				if cf.Ranges = parseSqref(attr(se, "sqref"), &budget); len(cf.Ranges) > 0 {
-					cfs = append(cfs, cf)
-					continue
-				}
+			if len(cf.Rules) == 0 && !more {
+				break
 			}
-			// A dropped format gives its rules back to the cap.
-			rules -= len(cf.Rules)
+			// Ranges are taken from the budget only for a format with
+			// rules.
+			var cut bool
+			cf.Ranges, cut = parseSqref(attr(se, "sqref"), &budget)
+			switch {
+			case cut:
+				t.cfErr = fmt.Errorf("%w: conditional formats with too many ranges", ErrTooLarge)
+			case more && len(cf.Ranges) > 0:
+				t.cfErr = fmt.Errorf("%w: more than %d conditional formatting rules", ErrTooLarge, maxRules)
+			}
+			if len(cf.Ranges) > 0 && len(cf.Rules) > 0 {
+				t.cfs = append(t.cfs, cf)
+			} else {
+				// A dropped format gives its rules back to the cap.
+				rules -= len(cf.Rules)
+			}
 		case "dataValidation":
-			if len(vals) >= maxRules {
-				if err := d.Skip(); err != nil {
-					return cfs, vals, err
-				}
-				continue
+			if t.valErr != nil {
+				err = d.Skip()
+				break
 			}
-			v, err := readValidation(d, se, &budget, &items)
-			if err != nil {
-				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
+			var v Validation
+			var cut bool
+			if v, cut, err = readValidation(d, se, &budget, &items); err != nil {
+				break
 			}
-			if len(v.Ranges) > 0 {
-				vals = append(vals, v)
+			switch {
+			case cut:
+				t.valErr = fmt.Errorf("%w: validations with too many ranges", ErrTooLarge)
+			case len(v.Ranges) > 0 && len(t.vals) >= maxRules:
+				t.valErr = fmt.Errorf("%w: more than %d validations", ErrTooLarge, maxRules)
+			}
+			if len(v.Ranges) > 0 && len(t.vals) < maxRules {
+				t.vals = append(t.vals, v)
 			}
 		}
+		if err != nil {
+			fail(err)
+			return
+		}
 	}
-	return cfs, vals, nil
 }
 
 // parseSqref parses a space-separated list of ranges, keeping at most
-// maxRules and taking them from the sheet's budget.
-func parseSqref(s string, budget *int) []Range {
-	var out []Range
-	for len(out) < maxRules && *budget > 0 {
+// maxRules and taking them from the sheet's budget; cut reports that one
+// more did not fit.
+func parseSqref(s string, budget *int) (out []Range, cut bool) {
+	for {
 		s = strings.TrimLeft(s, " \t\r\n")
 		if s == "" {
-			break
+			return out, false
 		}
 		end := strings.IndexAny(s, " \t\r\n")
 		if end < 0 {
 			end = len(s)
 		}
 		if r, err := ParseRange(s[:end]); err == nil {
+			if len(out) >= maxRules || *budget <= 0 {
+				return out, true
+			}
 			out = append(out, r)
 			*budget--
 		}
 		s = s[end:]
 	}
-	return out
 }
 
 type xCfvo struct {
@@ -327,27 +363,28 @@ type xRule struct {
 }
 
 // readCF reads a conditionalFormatting element rule by rule, keeping at
-// most maxRules rules for the sheet (rules counts them).
-func readCF(d *xml.Decoder, se xml.StartElement, rules *int, dxf func(int) *Style) (ConditionalFormat, error) {
-	var cf ConditionalFormat
+// most maxRules rules for the sheet (rules counts them); more reports
+// that there were others.
+func readCF(d *xml.Decoder, rules *int, dxf func(int) *Style) (cf ConditionalFormat, more bool, err error) {
 	for {
 		tok, err := d.Token()
 		if err != nil {
-			return cf, err
+			return cf, more, err
 		}
 		switch t := tok.(type) {
 		case xml.EndElement:
-			return cf, nil
+			return cf, more, nil
 		case xml.StartElement:
 			if t.Name.Local != "cfRule" || *rules >= maxRules {
+				more = more || t.Name.Local == "cfRule"
 				if err := d.Skip(); err != nil {
-					return cf, err
+					return cf, more, err
 				}
 				continue
 			}
 			var x xRule
 			if err := d.DecodeElement(&x, &t); err != nil {
-				return cf, err
+				return cf, more, err
 			}
 			*rules++
 			cf.Rules = append(cf.Rules, x.rule(dxf))
@@ -405,15 +442,17 @@ func parseRGB(s string) color.Color {
 }
 
 // readValidation reads a dataValidation element, of the main namespace
-// or Excel's x14 extension (formulas in xm:f, ranges in xm:sqref).
-func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (Validation, error) {
-	v := Validation{
+// or Excel's x14 extension (formulas in xm:f, ranges in xm:sqref). cut
+// reports ranges past the limits.
+func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v Validation, cut bool, err error) {
+	v = Validation{
 		Type: attr(se, "type"), Operator: attr(se, "operator"),
 		AllowBlank: xmlBool(attr(se, "allowBlank")), NoDropdown: xmlBool(attr(se, "showDropDown")),
 		PromptTitle: attr(se, "promptTitle"), Prompt: attr(se, "prompt"),
 		ErrorTitle: attr(se, "errorTitle"), Error: attr(se, "error"),
-		ErrorStyle: attr(se, "errorStyle"), Ranges: parseSqref(attr(se, "sqref"), budget),
+		ErrorStyle: attr(se, "errorStyle"),
 	}
+	v.Ranges, cut = parseSqref(attr(se, "sqref"), budget)
 	if v.Type == "none" {
 		v.Type = ""
 	}
@@ -432,7 +471,7 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (Va
 	for {
 		tok, err := d.Token()
 		if err != nil {
-			return v, err
+			return v, cut, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -457,7 +496,7 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (Va
 		case xml.EndElement:
 			if depth == 0 {
 				if sqref != "" && len(v.Ranges) == 0 {
-					v.Ranges = parseSqref(sqref, budget)
+					v.Ranges, cut = parseSqref(sqref, budget)
 				}
 				// Lists are split within a sheet-wide item budget: a list
 				// of commas would otherwise make a string per input byte.
@@ -466,7 +505,7 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (Va
 						*items -= n
 					}
 				}
-				return v, nil
+				return v, cut, nil
 			}
 			if depth == 1 && cur != nil {
 				*cur = strings.TrimSpace(text.String())

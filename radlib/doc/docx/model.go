@@ -36,7 +36,10 @@ type Document struct {
 	// Comments are the reviewer comments by ID. Runs with CommentStart
 	// and CommentEnd mark the text each covers. Read numbers them from 1
 	// in the order the document first refers to them (comments it never
-	// refers to follow); Write writes them with the IDs given.
+	// refers to follow) and keeps the first 65,536; the markers and
+	// comments past them are left out. Write writes them with the IDs
+	// given; comment markers and note references inside a comment, which
+	// Word does not have, are left out.
 	//
 	// Experimental: new in 0.3.
 	Comments map[int]*Comment

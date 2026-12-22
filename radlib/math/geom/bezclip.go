@@ -5,23 +5,22 @@ import (
 	"slices"
 )
 
-// IntersectCubic returns the points where c and d cross or touch, at
-// most 9, sorted by T. T is the parameter on c, U the parameter on d
+// IntersectCubic returns the points where c and d cross or touch, sorted
+// by T: at most 9 unless the curves overlap. T is the parameter on c, U the parameter on d
 // (the point is d.Eval(U)), and P is the point at T on c. For each hit,
 // P and d.Eval(U) are within tol of each other. A touch is reported
 // where the curves come within tol/2 of each other, and may be where
-// they come within tol. Hits whose points are within tol of each other
-// on both curves, or joined by a stretch where the curves stay within
-// 2·tol, count as one; a point where one curve crosses itself on the
-// other gives a hit for each of its parameters.
+// they come within tol. Hits joined by a stretch where each curve stays
+// within 2·tol of the other count as one; a point where one curve
+// crosses itself on the other gives a hit for each of its parameters.
 //
 // overlap is true when the curves share a piece of positive length
 // (for example d is part of c, or c reversed, or both are straight and
 // lie on one line). hits then holds only the end points of the shared
-// pieces. For straight curves on one line these are the two ends of the
-// part of the line both cover, each with the first parameter on either
-// curve that reaches it (a straight cubic can double back and cover a
-// part twice).
+// pieces. For straight curves on one line (both within tol/2 of it)
+// these are the two ends of each part of the line covered by a run of
+// each curve; a straight cubic can turn back and run over a part twice,
+// so these can be more than 9.
 //
 // The method is fat-line Bézier clipping (Sederberg and Nishita),
 // falling back to subdivision where a step clips less than 20 percent,
@@ -504,82 +503,108 @@ func (x *cubicX) overlaps() []CurveHit {
 	return out
 }
 
-// straightOverlap handles curves whose eight control points all lie
-// within tol/2 of one line (ok false otherwise). On the line each curve
-// covers an interval, bounded by its end points and the points where it
-// turns back; the curves share the part both cover. When that part is
-// longer than tol, the result is its two ends, each with a parameter on
-// either curve where the curve reaches it (the first along the curve).
-// A straight curve that doubles back covers part of the line twice;
-// only the two ends of the common part are reported.
+// straightOverlap handles curves that both lie within tol/2 of one
+// line, the control points' principal axis (ok false otherwise). Each curve is split at the points where it
+// turns back along the line (a straight cubic can double back) into
+// legs that run one way; each pair of legs, one from each curve, shares
+// the part of the line both cover, when that is longer than tol. The
+// result is the two ends of every such part, with the parameters on the
+// two legs where they reach it, sorted by T.
 func (x *cubicX) straightOverlap() ([]CurveHit, bool) {
+	// The line: through the control points' centroid along their
+	// principal axis.
 	pts := [8]Point{x.c.P0, x.c.P1, x.c.P2, x.c.P3, x.d.P0, x.d.P1, x.d.P2, x.d.P3}
-	var a, b Point
-	far := -1.0
-	for i := range pts {
-		for j := i + 1; j < len(pts); j++ {
-			if dd := pts[i].Dist(pts[j]); dd > far {
-				a, b, far = pts[i], pts[j], dd
+	var a Point
+	for _, p := range pts {
+		a = a.Add(p.Mul(1.0 / 8))
+	}
+	var sxx, sxy, syy float64
+	for _, p := range pts {
+		v := p.Sub(a)
+		sxx, sxy, syy = sxx+v.X*v.X, sxy+v.X*v.Y, syy+v.Y*v.Y
+	}
+	if sxx+syy <= x.tol*x.tol {
+		return nil, false
+	}
+	th := math.Atan2(2*sxy, sxx-syy) / 2
+	dir := Point{math.Cos(th), math.Sin(th)}
+	n := Point{-dir.Y, dir.X}
+	// A curve is within tol/2 of the line if the control points of its
+	// four quarters are (they converge to the curve).
+	near := func(cb CubicBez) bool {
+		for i := range 4 {
+			q := cb.Sub(float64(i)/4, float64(i+1)/4)
+			for _, p := range [4]Point{q.P0, q.P1, q.P2, q.P3} {
+				if math.Abs(n.Dot(p.Sub(a))) > x.tol/2 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if !near(x.c) || !near(x.d) {
+		return nil, false
+	}
+	proj := func(cb CubicBez, t float64) float64 { return dir.Dot(cb.Eval(t).Sub(a)) }
+	type leg struct{ t0, t1, v0, v1 float64 }
+	legs := func(cb CubicBez) []leg {
+		bp := append(append([]float64{0}, turnBacks(cb, dir)...), 1)
+		var ls []leg
+		for i := 0; i+1 < len(bp); i++ {
+			ls = append(ls, leg{bp[i], bp[i+1], proj(cb, bp[i]), proj(cb, bp[i+1])})
+		}
+		return ls
+	}
+	// at returns the parameter on the leg where the projection is v,
+	// by bisection (the projection runs one way on a leg).
+	at := func(cb CubicBez, l leg, v float64) float64 {
+		switch v {
+		case l.v0:
+			return l.t0
+		case l.v1:
+			return l.t1
+		}
+		lo, hi := l.t0, l.t1
+		up := l.v1 >= l.v0
+		for range 64 {
+			m := lo + (hi-lo)/2
+			if (proj(cb, m) < v) == up {
+				lo = m
+			} else {
+				hi = m
+			}
+		}
+		return lo + (hi-lo)/2
+	}
+	var out []CurveHit
+	for _, lc := range legs(x.c) {
+		for _, ld := range legs(x.d) {
+			lo := max(min(lc.v0, lc.v1), min(ld.v0, ld.v1))
+			hi := min(max(lc.v0, lc.v1), max(ld.v0, ld.v1))
+			if hi-lo <= x.tol {
+				continue
+			}
+			for _, v := range [2]float64{lo, hi} {
+				h := CurveHit{T: at(x.c, lc, v), U: at(x.d, ld, v)}
+				if x.c.Eval(h.T).Dist(x.d.Eval(h.U)) > x.tol {
+					return nil, false // leave it to the general search
+				}
+				// Two runs that meet at a turning point give it twice.
+				if !slices.Contains(out, h) {
+					out = append(out, h)
+				}
 			}
 		}
 	}
-	if far <= x.tol {
-		return nil, false
-	}
-	dir := b.Sub(a).Mul(1 / far)
-	n := Point{-dir.Y, dir.X}
-	for _, p := range pts {
-		if math.Abs(n.Dot(p.Sub(a))) > x.tol/2 {
-			return nil, false
+	slices.SortStableFunc(out, func(p, q CurveHit) int {
+		switch {
+		case p.T < q.T:
+			return -1
+		case p.T > q.T:
+			return 1
 		}
-	}
-	proj := func(p Point) float64 { return dir.Dot(p.Sub(a)) }
-	span := func(cb CubicBez) (lo, hi float64) {
-		lo, hi = math.Inf(1), math.Inf(-1)
-		for _, t := range append([]float64{0, 1}, turnBacks(cb, dir)...) {
-			v := proj(cb.Eval(t))
-			lo, hi = min(lo, v), max(hi, v)
-		}
-		return lo, hi
-	}
-	clo, chi := span(x.c)
-	dlo, dhi := span(x.d)
-	lo, hi := max(clo, dlo), min(chi, dhi)
-	if hi-lo <= x.tol {
-		return nil, true // on one line, sharing at most a point
-	}
-	// reach returns the first parameter where cb's projection is v.
-	reach := func(cb CubicBez, v float64) float64 {
-		e := [4]float64{proj(cb.P0) - v, proj(cb.P1) - v, proj(cb.P2) - v, proj(cb.P3) - v}
-		c := []float64{e[0], 3 * (e[1] - e[0]), 3 * (e[0] - 2*e[1] + e[2]), -e[0] + 3*e[1] - 3*e[2] + e[3]}
-		if r := rootsIn01(c, true); len(r) > 0 {
-			return r[0]
-		}
-		t, _ := closestT(cb, a.Add(dir.Mul(v)))
-		return t
-	}
-	var out []CurveHit
-	for _, v := range [2]float64{lo, hi} {
-		t, u := reach(x.c, v), reach(x.d, v)
-		// The roots are approximate (a turning point is a double root);
-		// move u, then t, to the nearest point if that brings them
-		// within tol.
-		if x.c.Eval(t).Dist(x.d.Eval(u)) > x.tol {
-			u2, _ := nearestT(x.d, x.c.Eval(t), x.tol)
-			u = u2
-		}
-		if x.c.Eval(t).Dist(x.d.Eval(u)) > x.tol {
-			t2, _ := nearestT(x.c, x.d.Eval(u), x.tol)
-			t = t2
-		}
-		if x.c.Eval(t).Dist(x.d.Eval(u)) > x.tol {
-			return nil, false // leave it to the general search
-		}
-		out = append(out, CurveHit{T: t, U: u})
-	}
-	if out[1].T < out[0].T {
-		out[0], out[1] = out[1], out[0]
-	}
+		return 0
+	})
 	return out, true
 }
 

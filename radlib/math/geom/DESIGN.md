@@ -207,11 +207,13 @@ c(t) − d(u) = 0. Differences from the note:
   when 33 points between lie within tol/2 of the other curve, their
   parameters on it run one way, and the piece has length (a closed
   curve's ends are one point). Adjacent pieces join.
-- Overlap of straight curves (all eight control points within tol/2 of
-  one line): each covers an interval of the line, bounded by its ends
-  and turning points (a straight cubic can double back); the common
-  interval's two ends are the hits. A doubled-back part is reported
-  once.
+- Overlap of straight curves (both within tol/2 of the control
+  points' principal axis, checked on the control points of their
+  quarters): each curve splits at its turning points into runs that go
+  one way along the line (a straight cubic can double back); each pair
+  of runs shares the part of the line both cover, and the ends of
+  every such part are the hits. So overlap results can hold more than
+  9 hits.
 - Touches: a touch within tol/2 is always reported (the chords' meeting
   point is refined by alternating nearest points, then Newton), one
   within tol may be.

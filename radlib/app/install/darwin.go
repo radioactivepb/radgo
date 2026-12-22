@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"git.radon.win/radon/radgo/radlib/internal/lsreg"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/trash"
@@ -29,6 +30,8 @@ type macHost struct {
 	trash    func(ctx context.Context, path string) error
 	// original returns the path a translocated bundle was opened from.
 	original func(path string) (string, error)
+	// register tells Launch Services about the bundle at path.
+	register func(path string) error
 }
 
 var macSys = macHost{
@@ -41,6 +44,26 @@ var macSys = macHost{
 	writable: func(dir string) bool { return syscall.Access(dir, 2) == nil }, // W_OK
 	trash:    trash.Move,
 	original: originalPath,
+	register: lsreg.RegisterBundle,
+}
+
+// The bundle is registered by the App.ID that Install checked against its
+// Info.plist. assoc.RegisterContext would ask the running program's own
+// bundle, which has no identifier once its files have moved (#106).
+func init() { assocSys.register = setDefaults }
+
+func setDefaults(ctx context.Context, app assoc.App, t assoc.Types) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("install: %w", err)
+	}
+	files := make([]lsreg.File, len(t.Files))
+	for i, f := range t.Files {
+		files[i] = lsreg.File{MIME: f.MIME, UTI: f.UTI}
+	}
+	if err := lsreg.SetDefaults(app.ID, t.Schemes, files); err != nil {
+		return fmt.Errorf("install: registering the file types: %w", err)
+	}
+	return nil
 }
 
 func platformRoots(d *dirs.Dirs, id, name string) (*folders, error) {
@@ -140,9 +163,17 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			}
 		}
 	}
-	// Launch Services takes the types from the bundle's Info.plist; this
-	// makes the app their default (see planTypes).
+	// Launch Services takes the types from the bundle's Info.plist, so it
+	// must know the bundle in its new place before the app can become
+	// their default (see planTypes). If either fails, the app stays where
+	// it is and the record says Partial: Uninstall and a second Install
+	// both work from there.
 	app := assoc.App{ID: a.ID, Name: a.Name}
+	if j.types.register {
+		if err := macSys.register(dest); err != nil {
+			return nil, fmt.Errorf("install: registering the app: %w", err)
+		}
+	}
 	if err := unregisterOld(ctx, j.w, j.types, app); err != nil {
 		return nil, err
 	}

@@ -400,12 +400,71 @@ p.Do(func() error {
 	if err := dec.SeekFrame(n); err != nil {
 		return err
 	}
-	tempo.Reset()
+	tempo.Reset() // the last filter, which resets those before it
 	return nil
 })
 ```
 
 If f returns an error, Do returns it, drops nothing and goes on. Afterwards Position counts from 0 again. Do first waits for a read of the source that is under way. f must not call methods of the Player.
+
+<details><summary>Example</summary>
+<p>
+
+A podcast player: the decoder, then the speed without a change of pitch, then a limiter. To seek, Do moves the decoder while nothing reads, and resets the filters with one call to the last.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
+	"git.radon.win/radon/radgo/radlib/media/flac"
+	"git.radon.win/radon/radgo/radlib/sys/sound"
+)
+
+func main() {
+	f, err := os.Open("podcast.flac")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	dec, err := flac.NewReader(f, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	tempo, err := dsp.NewTempo(dec, &dsp.TempoOptions{Speed: 1.5})
+	if err != nil {
+		log.Fatal(err)
+	}
+	last, err := dsp.NewGain(tempo, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	p, err := sound.Play(context.Background(), last, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer p.Close()
+
+	err = p.Do(func() error {
+		if err := dec.SeekFrame(60 * int64(dec.Format().SampleRate)); err != nil { // to 1:00
+			return err
+		}
+		last.Reset()
+		return nil
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	p.Wait(context.Background())
+}
+```
+
+</p>
+</details>
 
 <a name="Player.Pause"></a>
 ### func (\*Player) Pause

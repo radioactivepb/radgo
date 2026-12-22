@@ -191,7 +191,7 @@ func (p *Player) changed() {
 //		if err := dec.SeekFrame(n); err != nil {
 //			return err
 //		}
-//		tempo.Reset()
+//		tempo.Reset() // the last filter, which resets those before it
 //		return nil
 //	})
 //

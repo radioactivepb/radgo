@@ -331,3 +331,26 @@ func TestReviewFixes(t *testing.T) {
 		t.Fatalf("wrap blur of a 1px region: %v", err)
 	}
 }
+
+func TestReviewFixes2(t *testing.T) {
+	// A pointer Tile also fills the region.
+	g := &Graph{Region: gfx.Rect{W: 8, H: 8}, Nodes: []Node{
+		{Op: Flood{Color: gfx.RGB(0, 255, 0)}, Subregion: gfx.Rect{X: 0, Y: 0, W: 1, H: 1}},
+		{Op: &Tile{}},
+	}}
+	out, _ := run(t, g, gfx.NewSurface(8, 8), nil)
+	if px(out, 7, 7) != gfx.RGB(0, 255, 0) {
+		t.Fatalf("*Tile default subregion: %v", px(out, 7, 7))
+	}
+	// A huge subregion is clamped, not emptied.
+	g = &Graph{Region: gfx.Rect{W: 4, H: 4}, Nodes: []Node{{Op: Flood{Color: gfx.RGB(1, 2, 3)}, Subregion: gfx.Rect{X: -6e8, Y: -6e8, W: 1.2e9, H: 1.2e9}}}}
+	out, _ = run(t, g, gfx.NewSurface(4, 4), nil)
+	if px(out, 2, 2) != gfx.RGB(1, 2, 3) {
+		t.Fatalf("huge subregion: %v", px(out, 2, 2))
+	}
+	// A plain blur needs only its output beyond the source.
+	g = &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: GaussianBlur{StdDevX: 2, StdDevY: 2}}}}
+	if _, _, err := g.Apply(gfx.NewSurface(10, 10), &Options{MaxLive: 200}); err != nil {
+		t.Fatal(err)
+	}
+}

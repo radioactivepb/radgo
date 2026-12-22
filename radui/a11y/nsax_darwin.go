@@ -110,10 +110,11 @@ var boolType = map[bool]string{true: "B", false: "c"}[runtime.GOARCH == "arm64"]
 // saying to name the focused element, so a text announced with the focus
 // change, or the window's title, which it says by itself, is cut off
 // after a word (issue #110). An announcement of medium priority made
-// while the button is being named waits for that.
+// while the button is being named waits for that. The delay leaves a
+// busy VoiceOver time to begin: half a second was not always enough.
 const (
 	sayDialogSel   = "raduiSayDialog:"
-	sayDialogDelay = 0.5 // seconds
+	sayDialogDelay = 1.0 // seconds
 )
 
 // Open returns an adapter. It does not touch AppKit, so it may run on

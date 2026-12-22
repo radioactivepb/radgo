@@ -301,7 +301,8 @@ func isDaylight(t time.Time) bool {
 // neighbour returns a time in the nearest period before (dir -1) or after
 // (dir 1) t whose DST flag or offset differs, skipping the 1 January splits
 // Go makes in periods derived from the TZ footer. It looks at most 3
-// periods away.
+// periods away. Dublin needs all 3 in a leap year on Go with issue 81583:
+// 31 December, 1 January, then the change in March.
 func neighbour(t time.Time, dst bool, off, dir int) (time.Time, bool) {
 	for range 3 {
 		start, end := t.ZoneBounds()

@@ -14,6 +14,7 @@ import (
 var (
 	kernel32        = syscall.NewLazyDLL("kernel32.dll")
 	procMoveFileExW = kernel32.NewProc("MoveFileExW")
+	procReOpenFile  = kernel32.NewProc("ReOpenFile")
 )
 
 const (
@@ -26,8 +27,6 @@ const (
 	errorDiskFull         syscall.Errno = 112
 	errorDirNotEmpty      syscall.Errno = 145
 )
-
-const openFlags = 0
 
 // createPerm keeps the mode from making a new file read-only.
 func createPerm(fs.FileMode) fs.FileMode { return 0o666 }
@@ -43,9 +42,9 @@ func isCrossDevice(err error) bool { return errors.Is(err, errorNotSameDevice) }
 func isNotEmpty(err error) bool { return errors.Is(err, errorDirNotEmpty) }
 
 // retry calls fn again for up to a second while a virus scanner or the
-// search indexer holds the file.
-func retry(fn func() error) error {
-	deadline := time.Now().Add(time.Second)
+// search indexer holds the file, as long as d.wait lasts.
+func retry(d *folder, fn func() error) error {
+	deadline := time.Now().Add(min(time.Second, *d.wait))
 	delay := 5 * time.Millisecond
 	for {
 		err := fn()
@@ -53,6 +52,7 @@ func retry(fn func() error) error {
 			return err
 		}
 		time.Sleep(delay)
+		*d.wait -= delay
 		if delay < 100*time.Millisecond {
 			delay *= 2
 		}
@@ -71,7 +71,7 @@ func moveNoReplace(d *folder, a string, e *folder, b string) error {
 	if err != nil {
 		return err
 	}
-	return retry(func() error {
+	return retry(d, func() error {
 		r, _, en := procMoveFileExW.Call(uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(to)), movefileWriteThrough)
 		if r != 0 {
 			return nil
@@ -96,11 +96,16 @@ func unlink(d *folder, name string) error {
 	if err != nil {
 		return err
 	}
-	// DeleteFile refuses a read-only file.
+	clearReadOnly(p)
+	return retry(d, func() error { return syscall.DeleteFile(p) })
+}
+
+// clearReadOnly is for DeleteFile and RemoveDirectory, which refuse what is
+// marked read-only. Explorer marks folders with a custom look like that.
+func clearReadOnly(p *uint16) {
 	if at, err := syscall.GetFileAttributes(p); err == nil && at&syscall.FILE_ATTRIBUTE_READONLY != 0 {
 		syscall.SetFileAttributes(p, at&^syscall.FILE_ATTRIBUTE_READONLY)
 	}
-	return retry(func() error { return syscall.DeleteFile(p) })
 }
 
 func removeDir(d *folder, name string) error {
@@ -108,7 +113,12 @@ func removeDir(d *folder, name string) error {
 	if err != nil {
 		return err
 	}
-	return retry(func() error { return syscall.RemoveDirectory(p) })
+	err = syscall.RemoveDirectory(p)
+	if errors.Is(err, errorAccessDenied) {
+		clearReadOnly(p)
+		err = retry(d, func() error { return syscall.RemoveDirectory(p) })
+	}
+	return err
 }
 
 // changeTime is 0: Go's FileInfo does not have it on Windows.
@@ -123,16 +133,30 @@ func setModTime(f *os.File, t time.Time) error {
 	return syscall.SetFileTime(syscall.Handle(f.Fd()), nil, nil, &ft)
 }
 
-// syncRead does nothing: FlushFileBuffers needs a file open for writing.
-func syncRead(*os.File) {}
+// syncRead flushes a file that is open for reading. That needs a handle for
+// writing, which ReOpenFile makes without a path. It fails while a program
+// that does not share the file has it open, and for read-only files.
+func syncRead(f *os.File) error {
+	r, _, en := procReOpenFile.Call(f.Fd(), syscall.GENERIC_WRITE, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, 0)
+	h := syscall.Handle(r)
+	if h == syscall.InvalidHandle {
+		if en == syscall.Errno(0) {
+			return syscall.EINVAL
+		}
+		return en
+	}
+	defer syscall.CloseHandle(h)
+	return syscall.FlushFileBuffers(h)
+}
 
 // syncFolder does nothing: MOVEFILE_WRITE_THROUGH has seen to it.
 func syncFolder(*os.Root) error { return nil }
 
-// longPath gives a path past the old limit of 260 characters the \\?\
-// prefix.
+// longPath gives an absolute path the \\?\ prefix. That lifts the old limit
+// of 260 characters, and keeps Windows from dropping dots and spaces at the
+// end of a name, which would make it that of another file.
 func longPath(p string) string {
-	if len(p) < 248 || strings.HasPrefix(p, `\\?\`) {
+	if strings.HasPrefix(p, `\\?\`) || strings.HasPrefix(p, `\\.\`) {
 		return p
 	}
 	if strings.HasPrefix(p, `\\`) {

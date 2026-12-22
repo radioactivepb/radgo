@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,6 +27,10 @@ var errFull = errors.New("disk full")
 // errCrossDevice is wrapped by move when the two paths are on different
 // file systems.
 var errCrossDevice = errors.New("different file systems")
+
+// errLater is returned by a step that changes only the state and has to wait
+// for the next run.
+var errLater = errors.New("later")
 
 // executor carries out a plan.
 type executor struct {
@@ -44,6 +49,7 @@ type executor struct {
 	}
 	oldDir  [2]string // this run's folder of old versions, once made
 	oldMade [2]map[string]bool
+	oldUsed [2]bool
 }
 
 func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
@@ -78,6 +84,9 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	}
 	r.skipped = append(r.skipped, p.Skipped...)
 	r.failed = append(r.failed, p.Failed...)
+	if !p.Recovery {
+		s.stuck = nil // tried again next time
+	}
 	err = x.all(p)
 	res.Skipped, res.Failed = r.skipped, r.failed
 	sortProblems(res.Skipped)
@@ -108,8 +117,26 @@ func (x *executor) all(p *Plan) error {
 	// The journal of what will be moved aside goes to disk before anything
 	// is. Entries of earlier runs stay while
 	// their files do.
+	for _, a := range p.journal {
+		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
+			x.batch.delHeld = append(x.batch.delHeld, a)
+		}
+	}
 	if !p.Recovery {
-		x.batch.delHeld = append(x.batch.delHeld, p.journal...)
+		// First, because it makes room.
+		if err := x.cleanOld(); err != nil {
+			return err
+		}
+	}
+	defer x.closeOld()
+	if x.s.opt.KeepOld >= 0 {
+		for _, st := range p.steps {
+			if !st.hidden && (st.Op == Replace || st.Op == Delete) {
+				if err := x.openOld(st.Side); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	for _, st := range p.steps {
 		if st.hidden || st.Op != Replace && st.Op != Delete && st.Op != Rename {
@@ -150,8 +177,17 @@ func (x *executor) all(p *Plan) error {
 				fatal = fmt.Errorf("filesync: %w", err)
 				break
 			}
+			if errors.Is(err, errLater) {
+				continue
+			}
 			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrExist) {
 				err = fmt.Errorf("%w (%w)", ErrChanged, err)
+			}
+			if st.Op == Restore && !st.hidden {
+				if x.s.stuck == nil {
+					x.s.stuck = make(map[heldAt]error)
+				}
+				x.s.stuck[heldAt{st.Side, st.src.path}] = err
 			}
 			x.fail(st.Side, st.Path, err)
 		} else {
@@ -174,10 +210,7 @@ func (x *executor) all(p *Plan) error {
 	if err := x.commit(); err != nil {
 		return err
 	}
-	if fatal != nil {
-		return fatal
-	}
-	return x.cleanOld()
+	return fatal
 }
 
 func ready(st *step) bool {
@@ -197,6 +230,9 @@ func (x *executor) finished(st *step) {
 	}
 	if st.Op == Restore && st.restore != nil && !st.hidden {
 		x.batch.delHeld = append(x.batch.delHeld, *st.restore)
+	}
+	if st.kept != nil {
+		x.batch.delKept = append(x.batch.delKept, *st.kept)
 	}
 	if !st.hidden {
 		x.res.Done = append(x.res.Done, st.Action)
@@ -332,9 +368,14 @@ func (x *executor) record(st *step) error {
 				continue
 			}
 			// Written not long ago, so perhaps not on disk yet.
-			if f, err := x.trees[i].open(p, it.node); err == nil {
-				f.sync()
-				f.Close()
+			f, err := x.trees[i].open(p, it.node)
+			if err != nil {
+				return errLater
+			}
+			err = f.sync()
+			f.Close()
+			if err != nil {
+				return errLater
 			}
 		}
 	}
@@ -346,8 +387,20 @@ func (x *executor) mkdir(st *step) error {
 	x.dirty(st.Side, dirOf(st.Path))
 	err := t.mkdir(st.Path, st.src.perm.Perm()|0o700)
 	if errors.Is(err, fs.ErrExist) {
+		// Is it the one we want, or one that this side takes for the same,
+		// "Photos" for "photos"? That one belongs to another folder.
+		list, lerr := t.list(dirOf(st.Path))
+		if lerr != nil {
+			return lerr
+		}
+		name := st.Path[strings.LastIndexByte(st.Path, '/')+1:]
+		for _, n := range list {
+			if n.name == name && n.kind == kindDir {
+				return nil
+			}
+		}
 		if n, lerr := t.lstat(st.Path); lerr == nil && n.kind == kindDir {
-			return nil
+			return ErrNameClash
 		}
 	}
 	return err
@@ -536,6 +589,8 @@ type fetched struct {
 	node node
 	hash digest
 	src  stamp
+	// unsure means that the source may not be on disk yet.
+	unsure bool
 }
 
 // fetch copies the file p on side from into a temporary file in dir on side
@@ -578,7 +633,7 @@ func (x *executor) fetch(from Side, p string, src *item, to Side, dir string, pe
 		return nil, ErrChanged
 	}
 	out.src = newStamp(src.node, seen)
-	f.sync()
+	out.unsure = f.sync() != nil
 	ok = true
 	return out, nil
 }
@@ -595,8 +650,14 @@ func (x *executor) published(p string, to Side, f *fetched) {
 	rec := &record{kind: kindFile, hash: f.hash}
 	rec.side[to.other()] = f.src
 	rec.side[to] = newStamp(n, x.s.now())
-	x.remember(p, rec)
 	x.dirty(to, dirOf(p))
+	x.dirty(to.other(), dirOf(p))
+	if x.settle(to.other(), &rec.side[to.other()]); f.unsure && rec.side[to.other()].seen != 0 {
+		// Were the source lost in a power cut now, it would look deleted.
+		// The next run finds the two equal and tries again.
+		return
+	}
+	x.remember(p, rec)
 }
 
 func (x *executor) copy(st *step) error {
@@ -685,7 +746,7 @@ func (x *executor) replace(st *step) error {
 		x.fail(st.Side, name, ErrChanged) // it is still to be copied to the other side
 		return nil
 	}
-	if err := x.keepOld(st.Side, held, p); err != nil {
+	if err := x.keepOld(st.Side, held, p, st.base); err != nil {
 		x.fail(st.Side, p, err)
 	}
 	return nil
@@ -709,10 +770,9 @@ func (x *executor) delete(st *step) error {
 		}
 		return err
 	}
-	if err := x.keepOld(st.Side, held, p); err != nil {
-		x.fail(st.Side, p, err)
-	}
-	return nil
+	// If this fails, the record stays, so that the file is put back and
+	// then deleted, not taken for a new one.
+	return x.keepOld(st.Side, held, p, st.base)
 }
 
 // verify returns ErrChanged unless a file that was moved aside has the
@@ -749,8 +809,8 @@ func (x *executor) putBack(side Side, held, p string) error {
 const oldLayout = "2006-01-02 15.04.05"
 
 // keepOld disposes of a file moved aside whose content is known: the file p
-// as it was at the last sync.
-func (x *executor) keepOld(side Side, held, p string) error {
+// as it was at the last sync, with the content hash.
+func (x *executor) keepOld(side Side, held, p string, hash digest) error {
 	t := x.trees[side]
 	if x.s.opt.KeepOld < 0 {
 		// Make the new state of the folder durable before the old version
@@ -760,27 +820,8 @@ func (x *executor) keepOld(side Side, held, p string) error {
 		}
 		return t.remove(held)
 	}
-	if x.oldDir[side] == "" {
-		if err := x.ensureDir(side, oldName); err != nil {
-			return err
-		}
-		stamp := x.now.Format(oldLayout)
-		for n := 1; ; n++ {
-			d := join(oldName, stamp)
-			if n > 1 {
-				d += " " + strconv.Itoa(n)
-			}
-			err := t.mkdir(d, 0o700)
-			if err == nil {
-				x.oldDir[side] = d
-				break
-			}
-			if !errors.Is(err, fs.ErrExist) {
-				return err
-			}
-		}
-		x.dirty(side, "")
-		x.dirty(side, oldName)
+	if err := x.openOld(side); err != nil {
+		return err
 	}
 	to := join(x.oldDir[side], p)
 	if err := x.ensureDirs(side, dirOf(to)); err != nil {
@@ -810,8 +851,50 @@ func (x *executor) keepOld(side Side, held, p string) error {
 		return err
 	}
 	x.dirty(side, dirOf(to))
-	x.batch.addKept = append(x.batch.addKept, kept{side: side, path: to, size: n.size, mtime: n.mtime, when: x.s.now().UnixNano()})
+	x.batch.addKept = append(x.batch.addKept, kept{side: side, path: to, size: n.size, mtime: n.mtime, when: x.s.now().UnixNano(), hash: hash})
+	x.oldUsed[side] = true
 	return nil
+}
+
+// openOld makes this run's folder of old versions, if it is not there yet.
+func (x *executor) openOld(side Side) error {
+	if x.oldDir[side] != "" {
+		return nil
+	}
+	fail := func(err error) error {
+		return fmt.Errorf("%w in folder %v: %w", ErrKeepOld, side, err)
+	}
+	if err := x.ensureDir(side, oldName); err != nil {
+		return fail(err)
+	}
+	stamp := x.now.Format(oldLayout)
+	for n := 1; ; n++ {
+		d := join(oldName, stamp)
+		if n > 1 {
+			d += " " + strconv.Itoa(n)
+		}
+		err := x.trees[side].mkdir(d, 0o700)
+		if err == nil {
+			x.oldDir[side] = d
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return fail(err)
+		}
+	}
+	x.dirty(side, "")
+	x.dirty(side, oldName)
+	return nil
+}
+
+// closeOld removes the folders of openOld if nothing was put there.
+func (x *executor) closeOld() {
+	for i, d := range x.oldDir {
+		if d != "" && !x.oldUsed[i] {
+			x.trees[i].rmdir(d)
+			x.trees[i].rmdir(oldName) // fails while there are others in it
+		}
+	}
 }
 
 func (x *executor) ensureDirs(side Side, dir string) error {

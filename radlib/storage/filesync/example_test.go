@@ -110,7 +110,7 @@ func ExampleSyncer_Plan() {
 	res, err := s.Apply(ctx, plan)
 	fmt.Println(len(res.Done), "deleted", err)
 	// Output:
-	// filesync: folder A is empty now, so 3 of 3 files would be deleted from folder B
+	// filesync: folder A holds none of its files now, so 3 of 3 files would be deleted from folder B
 	// would delete B 1.jpg
 	// would delete B 2.jpg
 	// would delete B 3.jpg

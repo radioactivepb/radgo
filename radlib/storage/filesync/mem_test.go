@@ -227,7 +227,7 @@ func (s *memSource) Read(b []byte) (int, error) {
 	return n, nil
 }
 func (s *memSource) Close() error { return nil }
-func (s *memSource) sync()        { s.n.data.durable = true }
+func (s *memSource) sync() error  { s.n.data.durable = true; return nil }
 func (s *memSource) unchanged() error {
 	n, err := s.t.d.walk(s.p)
 	if err != nil {

@@ -2,15 +2,27 @@ package filesync
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path"
+	"strings"
+	"time"
 )
+
+// heldAt names a file or folder of ours on disk.
+type heldAt struct {
+	side Side
+	path string
+}
 
 // recovery plans what to do about files that an interrupted sync moved
 // aside. Such a file may be the only copy of something the user saved while
 // that sync ran, so it goes back to its place. The next plan then deals with
 // it like any other file.
-func (pl *planner) recovery(journal []aside) {
+//
+// It leaves out what the last Apply could not put back. Instead it blocks
+// the paths of those files, so that the plan can go on with the others.
+func (pl *planner) recovery(journal []aside) error {
 	type key struct {
 		side Side
 		name string
@@ -23,26 +35,93 @@ func (pl *planner) recovery(journal []aside) {
 	for i, sc := range pl.sides {
 		for _, held := range sc.held {
 			side := Side(i)
+			a := entries[key{side, path.Base(held)}]
+			// Its folder may have been renamed since.
+			to := join(dirOf(held), "recovered")
+			if a != nil {
+				to = join(dirOf(held), path.Base(a.path))
+			}
+			if err := pl.s.stuck[heldAt{side, held}]; err != nil {
+				pl.fail(side, held, err)
+				if a != nil {
+					sc.block(to)
+				}
+				continue
+			}
 			n, err := pl.trees[side].lstat(held)
 			if err != nil {
 				pl.fail(side, held, err)
 				continue
 			}
 			st := &step{phase: phaseRename, src: &item{node: n, path: held}}
-			st.Action = Action{Op: Restore, Side: side}
+			st.Action = Action{Op: Restore, Side: side, Path: to}
 			if n.kind == kindFile {
 				st.Size = n.size
 			}
-			if a := entries[key{side, path.Base(held)}]; a != nil && a.kind == n.kind {
-				// Its folder may have been renamed since.
-				st.Path = join(dirOf(held), path.Base(a.path))
+			if a != nil && a.kind == n.kind {
 				st.restore = a
-			} else {
-				st.Path = join(dirOf(held), "recovered")
 			}
 			pl.add(st)
 		}
 	}
+	return pl.writtenLate()
+}
+
+// block marks the path p as not to be touched, whether it is there or not.
+func (s *scanned) block(p string) {
+	it := s.root
+	for _, name := range strings.Split(p, "/") {
+		k := it.kids[name]
+		if k == nil {
+			if it.kids == nil {
+				return // not listed, so blocked itself
+			}
+			k = &item{node: node{name: name}, path: join(it.path, name), parent: it}
+			it.kids[name] = k
+		}
+		it = k
+	}
+	it.blocked = true
+}
+
+// watchOld is how long old versions are watched for late changes.
+const watchOld = 24 * time.Hour
+
+// writtenLate looks at the old versions of the last day. A program that had
+// a file open while it was replaced or deleted goes on writing to the old
+// version. What it wrote comes back as a conflict copy.
+func (pl *planner) writtenLate() error {
+	list, err := pl.s.st.loadKept()
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		k := &list[i]
+		if age := pl.now.Sub(time.Unix(0, k.when)); age > watchOld || age < -watchOld || !oldPath(k.path) {
+			continue
+		}
+		n, err := pl.trees[k.side].lstat(k.path)
+		if err != nil || n.kind != kindFile || n.size == k.size && n.mtime == k.mtime {
+			continue
+		}
+		if err := pl.s.stuck[heldAt{k.side, k.path}]; err != nil {
+			pl.fail(k.side, k.path, err)
+			continue
+		}
+		h, err := pl.readHash(k.side, k.path, n)
+		if cerr := pl.ctx.Err(); cerr != nil {
+			return fmt.Errorf("filesync: %w", cerr)
+		}
+		if err != nil || h == k.hash {
+			continue // still being written to, or only its time is new
+		}
+		p := k.path[len(oldName)+1:]
+		pl.add(&step{
+			Action: Action{Op: Restore, Side: k.side, Path: p[strings.IndexByte(p, '/')+1:], Size: n.size},
+			phase:  phaseRename, src: &item{node: n, path: k.path}, kept: k,
+		})
+	}
+	return nil
 }
 
 // restore puts back what an interrupted sync moved aside: under its old
@@ -51,6 +130,22 @@ func (pl *planner) recovery(journal []aside) {
 // or as a conflict copy if it is anything else.
 func (x *executor) restore(st *step) error {
 	t, held := x.trees[st.Side], st.src.path
+	if st.kept != nil {
+		// Its folder may be gone by now.
+		dir := dirOf(st.Path)
+		for dir != "" {
+			if n, err := t.lstat(dir); err == nil && n.kind == kindDir {
+				break
+			}
+			dir = dirOf(dir)
+		}
+		name, err := x.toConflictName(st.Side, held, join(dir, path.Base(st.Path)))
+		if err == nil {
+			st.NewPath = name
+			x.dirty(st.Side, dirOf(held))
+		}
+		return err
+	}
 	x.dirty(st.Side, dirOf(st.Path))
 	_, err := t.lstat(st.Path)
 	if errors.Is(err, fs.ErrNotExist) && st.restore != nil {
@@ -84,7 +179,7 @@ func (x *executor) restore(st *step) error {
 			known = err == nil && c == h
 		}
 		if known {
-			return x.keepOld(st.Side, held, st.Path)
+			return x.keepOld(st.Side, held, st.Path, h)
 		}
 	}
 	name, err := x.toConflictName(st.Side, held, st.Path)

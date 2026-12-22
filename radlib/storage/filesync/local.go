@@ -59,11 +59,11 @@ func (f *localFolder) overlaps(o Folder) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	in, err := f.contains(filepath.Join(g.path, "x"))
+	in, err := f.holds(g.path)
 	if in || err != nil {
 		return in, err
 	}
-	return g.contains(filepath.Join(f.path, "x"))
+	return g.holds(f.path)
 }
 
 // contains reports whether the file at path is or would be in f, however
@@ -81,6 +81,12 @@ func (f *localFolder) contains(path string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("filesync: %w", err)
 	}
+	return f.holds(dir)
+}
+
+// holds reports whether the folder dir, a path without links, is f or
+// inside it.
+func (f *localFolder) holds(dir string) (bool, error) {
 	for {
 		fi, err := os.Stat(dir)
 		if err != nil {
@@ -102,7 +108,7 @@ func (f *localFolder) open() (tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &local{root: r, path: f.path, stable: make(map[uint64]bool)}, nil
+	return &local{root: r, path: f.path, stable: make(map[uint64]bool), wait: 20 * time.Second}, nil
 }
 
 // local is the tree of a local folder. Every call walks down from the open
@@ -113,6 +119,9 @@ type local struct {
 	path string
 	// stable says, by device, whether file numbers there can be relied on.
 	stable map[uint64]bool
+	// wait is how long this run may still wait for files that other
+	// programs hold, on Windows.
+	wait time.Duration
 }
 
 func (l *local) close() error { return l.root.Close() }
@@ -123,6 +132,7 @@ type folder struct {
 	root *os.Root
 	path string
 	top  bool
+	wait *time.Duration // see local
 }
 
 func (d *folder) close() {
@@ -132,7 +142,7 @@ func (d *folder) close() {
 }
 
 func (l *local) folder(p string) (*folder, error) {
-	d := &folder{root: l.root, path: l.path, top: true}
+	d := &folder{root: l.root, path: l.path, top: true, wait: &l.wait}
 	if p == "" {
 		return d, nil
 	}
@@ -168,7 +178,7 @@ func (d *folder) sub(name string) (*folder, error) {
 		r.Close()
 		return nil, err
 	}
-	return &folder{root: r, path: path}, nil
+	return &folder{root: r, path: path, wait: d.wait}, nil
 }
 
 // in opens the folder of p and returns it with p's name in it.
@@ -317,7 +327,7 @@ func (s *localSource) unchanged() error {
 	return nil
 }
 
-func (s *localSource) sync() { syncRead(s.File) }
+func (s *localSource) sync() error { return syncRead(s.File) }
 
 func (l *local) create(p string, perm fs.FileMode, exact bool) (sink, error) {
 	d, name, err := l.in(p)

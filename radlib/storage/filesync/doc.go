@@ -59,8 +59,10 @@
 // By default a sync may delete a tenth of the files the folders shared, but
 // at least 10 and at most 100; Options.MaxDeletes changes that. Files that
 // were only moved do not count. When the limit is passed, or when a folder
-// that held files is empty, as when a drive is not mounted, Sync and Apply
-// return a *DeleteError. Ask the user, then:
+// is empty or holds none of its files any more, as when a drive is not
+// mounted, Sync and Apply return a *DeleteError. A drive mounted somewhere
+// below the top is guarded only by the limit: sync it as a pair of its own.
+// Ask the user, then:
 //
 //	p, err := s.Plan(ctx)
 //	... // show p.Actions
@@ -69,13 +71,18 @@
 //
 // The old versions in ".filesync-old" are removed after Options.KeepOld by a
 // later sync, and only those: it knows from the state file which files it
-// put there, and leaves any other file, and any that was changed.
+// put there, and leaves any other file, and any that was changed. For a day
+// after a file was replaced or deleted, a sync also looks whether a program
+// that still had it open went on writing to it. What it wrote comes back as a
+// conflict copy.
 //
 // # What is synced
 //
 // Files with their content, modification time and, for new files, their
 // permissions, and folders, empty ones too. Not synced: owners, access
-// lists, extended attributes, and changes of permissions alone. Symbolic
+// lists, extended attributes, and changes of the time or permissions alone. A
+// file that is replaced keeps its permissions, but not its owner, access list
+// and attributes: it is a new file. Symbolic
 // links, devices, named pipes and Windows junctions are left alone on both
 // sides and reported in Result.Skipped, as are names that the other side
 // cannot hold, such as "a:b" on Windows. Two names that differ only in case,
@@ -89,9 +96,15 @@
 // A file is read when its size, its times or, where they are reliable, its
 // file number (inode) differ from the last sync. So a change that keeps all
 // of them is missed, unless Options.Checksum is set. That takes intent on
-// Linux and macOS. Windows gives this package only size and modification
-// time, and there it can happen when a file is replaced with another of the
-// same size and time, as programs that unpack archives may do.
+// Linux and macOS with their own file systems. On Windows, the BSDs, and FAT
+// and exFAT drives, only size and modification time can be relied on, and
+// there it can happen when a file is replaced with another of the same size
+// and time, as programs that unpack archives may do.
+//
+// A file or folder that was moved is copied again on the other side, and the
+// old copy is kept as an old version. So moving much needs as much free space
+// there. Files are read once more by the sync after the one that copied them.
+// A sync needs about 2 KB of memory per file.
 //
 // A program that keeps writing to a file keeps it from being synced, until a
 // sync finds it at rest. On Windows and on file systems that cannot exchange

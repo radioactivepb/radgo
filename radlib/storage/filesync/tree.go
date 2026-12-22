@@ -82,8 +82,8 @@ type source interface {
 	// unchanged returns ErrChanged unless the open file still has the size
 	// and times it was opened with and is still the file at its path.
 	unchanged() error
-	// sync makes the content durable, as far as that is possible.
-	sync()
+	// sync makes the content durable. An error means that it may not be.
+	sync() error
 }
 
 // sink is a file being written.

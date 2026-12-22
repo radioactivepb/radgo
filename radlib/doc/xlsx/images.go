@@ -81,14 +81,29 @@ func (s *Sheet) Images() ([]Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	// A sheet has one drawing part.
+	// A sheet has one drawing part; others are read too, once each,
+	// sharing the limits.
+	rd := &drawingReader{data: map[string][]byte{}, budget: s.wb.maxPart}
+	seen := map[string]bool{}
+	var out []Image
 	for _, rel := range rels {
-		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) {
+		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) || seen[rel.Target] {
 			continue
 		}
-		return s.readDrawing(rel.Target)
+		seen[rel.Target] = true
+		var err error
+		if out, err = s.readDrawing(rel.Target, rd, out); err != nil {
+			return out, err
+		}
 	}
-	return nil, nil
+	return out, nil
+}
+
+// drawingReader holds the image data read by one Images call, and the
+// bytes it may still read.
+type drawingReader struct {
+	data   map[string][]byte
+	budget int64
 }
 
 type xMarker struct {
@@ -134,12 +149,12 @@ type xAnchor struct {
 	} `xml:"AlternateContent"`
 }
 
-// readDrawing reads the pictures of a drawing part.
-func (s *Sheet) readDrawing(part string) ([]Image, error) {
+// readDrawing appends the pictures of a drawing part to out.
+func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Image, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return out, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	targets := map[string]string{}
 	for _, r := range rels {
@@ -149,13 +164,10 @@ func (s *Sheet) readDrawing(part string) ([]Image, error) {
 	}
 	rc, err := pkg.Open(part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return out, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
-	var out []Image
-	data := map[string][]byte{}
-	budget := s.wb.maxPart
 	depth := 0
 	for len(out) < maxImages {
 		tok, err := d.Token()
@@ -195,15 +207,15 @@ func (s *Sheet) readDrawing(part string) ([]Image, error) {
 			}
 			img.ContentType = pkg.ContentType(target)
 			if !s.wb.noImages {
-				b, ok := data[target]
+				b, ok := rd.data[target]
 				if !ok {
-					if b, err = pkg.Read(target); err != nil {
-						return out, fmt.Errorf("%w: %v", ErrFormat, err)
+					if b, err = rd.read(pkg, target); err != nil {
+						if errors.Is(err, ErrTooLarge) {
+							err = fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
+						}
+						return out, err
 					}
-					if budget -= int64(len(b)); budget < 0 {
-						return out, fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
-					}
-					data[target] = b
+					rd.data[target] = b
 				}
 				img.Data = b
 			}
@@ -213,6 +225,24 @@ func (s *Sheet) readDrawing(part string) ([]Image, error) {
 		}
 	}
 	return out, nil
+}
+
+// read reads an image part, within the budget.
+func (rd *drawingReader) read(pkg *opc.Reader, name string) ([]byte, error) {
+	rc, err := pkg.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(io.LimitReader(rc, rd.budget+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	if int64(len(b)) > rd.budget {
+		return nil, ErrTooLarge
+	}
+	rd.budget -= int64(len(b))
+	return b, nil
 }
 
 // pic returns the anchor's picture, or nil.

@@ -41,26 +41,35 @@ func (s *Sheet) Comments() ([]Comment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	// A sheet has one comments part.
+	// A sheet has one comments part; others are read too, once each,
+	// sharing the limits: at most maxImages comments and MaxPartSize
+	// bytes of text in all.
+	seen := map[string]bool{}
+	var out []Comment
+	budget := s.wb.maxPart
 	for _, rel := range rels {
-		if rel.External || !rel.HasType("/comments") || !pkg.Has(rel.Target) {
+		if rel.External || !rel.HasType("/comments") || !pkg.Has(rel.Target) || seen[rel.Target] {
 			continue
 		}
-		return readComments(pkg, rel.Target, maxImages)
+		seen[rel.Target] = true
+		if out, err = readComments(pkg, rel.Target, out, &budget); err != nil {
+			return out, err
+		}
 	}
-	return nil, nil
+	return out, nil
 }
 
-// readComments reads at most limit comments from a comments part.
-func readComments(pkg *opc.Reader, part string, limit int) ([]Comment, error) {
+// readComments appends the comments of a comments part to out, at
+// most maxImages in all; budget is the text bytes still allowed.
+func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([]Comment, error) {
 	rc, err := pkg.Open(part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return out, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
+	limit := maxImages
 	var (
-		out     []Comment
 		authors []string
 		author  *strings.Builder
 		cur     *Comment
@@ -114,6 +123,9 @@ func readComments(pkg *opc.Reader, part string, limit int) ([]Comment, error) {
 			case "comment":
 				if cur != nil {
 					cur.Text = unescapeX(text.String())
+					if *budget -= int64(len(cur.Text) + len(cur.Author)); *budget < 0 {
+						return out, fmt.Errorf("%w: comment text", ErrTooLarge)
+					}
 					out = append(out, *cur)
 					cur = nil
 				}

@@ -188,6 +188,14 @@ type PaintOptions struct {
 	// NoClip leaves out the COLR version 1 clip box and the boundedness
 	// check (HarfBuzz paints with them).
 	NoClip bool
+	// Walked, if not nil, has the number of paint tables visited added to
+	// it, the ones the Painter gets no call for included. Paint visits at
+	// most 16384 in one walk, and walks a glyph without a clip box twice.
+	// A caller that paints many glyphs of an untrusted font can bound its
+	// total work with it.
+	//
+	// Experimental: new in 0.4.
+	Walked *int64
 }
 
 // Limits from HarfBuzz (hb-limits.hh).
@@ -292,6 +300,7 @@ type paintCtx struct {
 	edgeCount  int
 	budget     *int64 // shared with the painter's work, if it has one
 	local      int64
+	walked     *int64 // PaintOptions.Walked
 }
 
 func newPaintCtx(f *Font, p Painter, opt *PaintOptions, budget *int64) *paintCtx {
@@ -300,7 +309,7 @@ func newPaintCtx(f *Font, p Painter, opt *PaintOptions, budget *int64) *paintCtx
 		pal = 0
 	}
 	c := &paintCtx{f: f, p: p, palette: f.cpal.paletteColors(pal), foreground: opt.Foreground,
-		custom: opt.CustomColor, depthLeft: maxNestingLevel, edgeCount: maxGraphEdgeCount, budget: budget, local: budgetGlyph}
+		custom: opt.CustomColor, depthLeft: maxNestingLevel, edgeCount: maxGraphEdgeCount, budget: budget, local: budgetGlyph, walked: opt.Walked}
 	if c.budget == nil {
 		c.budget = &c.local
 	}
@@ -332,6 +341,9 @@ func (c *paintCtx) recurse(paint data) {
 	}
 	c.depthLeft--
 	c.edgeCount--
+	if c.walked != nil {
+		*c.walked++
+	}
 	c.dispatch(paint)
 	c.depthLeft++
 }

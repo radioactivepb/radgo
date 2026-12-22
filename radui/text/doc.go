@@ -37,7 +37,7 @@
 // strike, at any size and position through the canvas transform.
 // Font.IsColorGlyph says which glyphs need it and Font.ColorGlyphBounds
 // gives the box to fit into a cell. A colour glyph is painted on a
-// surface of its own size and has a fixed work budget, so a hostile font
+// surface of its own size (by radlib's image/gfx/colorglyph) and has a fixed work budget, so a hostile font
 // cannot stall or exhaust memory on any canvas. A glyph over budget (a
 // very large and complex real one can be) is not painted:
 // DrawColorGlyph reports it and the Renderer fills its outline.

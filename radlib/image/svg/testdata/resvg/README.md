@@ -1,8 +1,8 @@
 # Vendored resvg tests
 
-`tests` holds a copy of 69 of the test files of
+`tests` holds a copy of 71 of the test files of
 [resvg](https://github.com/linebender/resvg) (`crates/resvg/tests/tests`,
-commit d08bae066591076d8a77abf5b834ad19b91ea9c2): 42 filter cases and 27
+commit d08bae066591076d8a77abf5b834ad19b91ea9c2): 42 filter cases and 29
 text cases, each an SVG and the reference PNG that resvg renders at 300
 px wide. They are not changed. `TestResvgVendored` renders them and
 requires every one to match, so filters and text are checked without
@@ -22,6 +22,14 @@ test fonts, cut down to printable ASCII with its layout features kept:
 It is under the SIL Open Font License, Version 1.1
 (`fonts/Noto-LICENSE-OFL.txt`). Copyright 2015 Google Inc.
 
-The text cases were chosen to use only Noto Sans and ASCII text. To add
+`fonts/NotoColorEmojiCOLR.subset.ttf` (family "Noto Color Emoji COLR",
+COLR version 1, under the same OFL) and
+`fonts/NotoColorEmojiCBDT.subset.ttf` (family "Noto Color Emoji", CBDT
+bitmaps, Apache License 2.0, `fonts/NotoColorEmojiCBDT-LICENSE_APACHE.txt`)
+are resvg's own subsets of Noto Color Emoji, unchanged. Copyright 2013
+and 2021 Google Inc.
+
+The text cases were chosen to use only these fonts, and ASCII text and
+the emoji in them. To add
 a case, copy its .svg and .png from resvg and check that it passes with
 the full suite first.

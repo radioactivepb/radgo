@@ -23,7 +23,7 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,740 of the 1,845 resvg tests,
+// Experimental: the renderer passes 1,743 of the 1,845 resvg tests,
 // and most of the others match Chrome instead or need features listed
 // under Conformance as not supported. Structure, shapes, paths,
 // gradients, patterns, clipping, masks, markers, images, filters and
@@ -42,31 +42,42 @@
 // program never reads the system's fonts unless it asks to). Text
 // becomes glyph outlines when the tree is built: a <text> element turns
 // into a [Group] with Text set holding a [Path] per span and per
-// decoration, so renderers need nothing special. Supported: xml:space,
-// x, y, dx, dy and rotate lists (one entry per code point, as resvg
-// counts; Chrome counts UTF-16 units, which differs for characters
-// outside the Basic Multilingual Plane; as in resvg, characters of
-// display: none spans take list entries but are skipped when the lists
-// are read), text chunks, bidi reordering
-// (unicode/bidi), per-character font fallback, shaping with font/shape
-// (kerning, ligatures, font-feature-settings, font-variant-caps and
-// font-variant-numeric), variable fonts (font-weight, font-stretch,
-// font-style and the optical size set their axes, and
-// font-variation-settings), synthetic oblique for italic text in a face
-// that has none, text-anchor, dominant-baseline, alignment-baseline,
-// baseline-shift, letter-spacing, word-spacing, text-decoration,
-// textLength and lengthAdjust (applied, as resvg does, to the
-// element's own character data and not its children's), and <textPath> (href to a shape, or the
-// SVG 2 path attribute; startOffset, with the shape's pathLength).
-// Characters past either end of a text path are hidden; side is
-// ignored, as in Chrome and resvg. A text element's objectBoundingBox
-// is its box from the font metrics, as in browsers.
-// Not supported: vertical text (writing-mode tb and the vertical modes;
-// such text is left out), colour glyphs (an emoji with an outline draws
-// it in the fill colour, a bitmap-only glyph is left out), @font-face,
-// synthetic bold, <tref>, <altGlyph> and SVG fonts. The font shorthand,
-// font-kerning and font-feature-settings work in style sheets and style
-// attributes but, as in SVG 2, not as attributes.
+// decoration, so renderers need nothing special but for colour glyphs
+// (see Emoji below). Supported: xml:space, x, y, dx, dy and rotate
+// lists (one entry per code point, as resvg counts; Chrome counts
+// UTF-16 units, which differs for characters outside the Basic
+// Multilingual Plane; as in resvg, characters of display: none spans
+// take list entries but are skipped when the lists are read), text
+// chunks, bidi reordering (unicode/bidi), per-character font fallback,
+// shaping with font/shape (kerning, ligatures, font-feature-settings,
+// font-variant-caps and font-variant-numeric), variable fonts
+// (font-weight, font-stretch, font-style and the optical size set their
+// axes, and font-variation-settings), synthetic oblique for italic text
+// in a face that has none, text-anchor, dominant-baseline,
+// alignment-baseline, baseline-shift, letter-spacing, word-spacing,
+// text-decoration, textLength and lengthAdjust (applied, as resvg does,
+// to the element's own character data and not its children's), and
+// <textPath> (href to a shape, or the SVG 2 path attribute;
+// startOffset, with the shape's pathLength). Characters past either end
+// of a text path are hidden; side is ignored, as in Chrome and resvg. A
+// text element's objectBoundingBox is its box from the font metrics, as
+// in browsers. Not supported: vertical text (writing-mode tb and the
+// vertical modes; such text is left out), SVG-in-OpenType colour glyphs
+// (such an emoji draws its plain outline in the fill colour),
+// @font-face, synthetic bold, <tref>, <altGlyph> and SVG fonts. The
+// font shorthand, font-kerning and font-feature-settings work in style
+// sheets and style attributes but, as in SVG 2, not as attributes.
+//
+// Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps)
+// becomes a [Glyph] node, after the span's outlines, and is painted by
+// image/gfx/colorglyph at the resolution it is drawn at. As in Chrome it
+// keeps its own colours and takes only the opacity of the fill, and is
+// drawn once more for a stroke; fill="none" without a stroke hides it;
+// it slants with synthetic oblique; and in a clip path it clips to its
+// shape. Emoji characters take the first family listed by name that has
+// them, then the platform's emoji font (the generic family "emoji").
+// U+FE0F, skin tones and ZWJ sequences ask for a colour font whatever
+// the families, and U+FE0E for a plain one.
 //
 // Filters: every Filter Effects 1 primitive, run by
 // image/gfx/filtergraph, with filter and primitive units, regions and
@@ -74,8 +85,8 @@
 // inheritance between <filter> elements, and the CSS filter functions
 // (blur(), drop-shadow(), brightness() and the rest), alone or chained
 // with url() references. As in browsers, filter functions have no filter
-// region: they never clip strokes, blurs or shadows. Filters run at device resolution in an
-// axis-aligned space; under a rotation or skew the group is filtered in
+// region: they never clip strokes, blurs or shadows. Filters run at
+// device resolution in an axis-aligned space; under a rotation or skew the group is filtered in
 // its own space scaled to the device and then drawn rotated, as Chrome
 // does (resvg filters in device space, so its complex-transform cases
 // differ). Like resvg, a reference to a missing element draws the
@@ -117,18 +128,21 @@
 // layers, filtered groups or clip masks (at least 2^25 pixels) further
 // groups that need one are left out.
 //
-// One budget covers the work of all the filters and offscreen content of
-// a rendering together: 1024 units for each pixel of the output grown by
-// 256 pixels on every side, that is 1024 * (w+512) * (h+512). A unit is
-// about a nanosecond, so whatever the document holds, that part of the
-// work takes about a microsecond per pixel of the grown output. The
-// worst documents found in tests take 0.5 s at 16x16, 0.8 s at 300x300,
-// 2.6 s at 1000x1000 and 23 s at 4000x4000 on one 2020s server core. A
-// program that renders
-// untrusted files bounds the time by choosing the output size. A drop
-// shadow of the whole output costs about 80 units a pixel. Shapes and opacity
-// layers drawn straight on the canvas are outside this budget: they cost
-// what drawing them with gfx costs, and MaxNodes bounds their number,
+// One budget covers the work of all the filters, offscreen content and
+// colour glyphs of a rendering together: 1024 units for each pixel of
+// the output grown by 256 pixels on every side, that is 1024 * (w+512)
+// * (h+512). A unit is about a nanosecond, so whatever the document
+// holds, that part of the work takes about a microsecond per pixel of
+// the grown output. The worst documents found in tests take 0.5 s at
+// 16x16, 0.8 s at 300x300, 2.6 s at 1000x1000 and 23 s at 4000x4000 on
+// one 2020s server core. A program that renders untrusted files bounds
+// the time by choosing the output size. A drop shadow of the whole
+// output costs about 80 units a pixel. Shapes and opacity layers drawn
+// straight on the canvas are outside this budget: they cost what
+// drawing them with gfx costs (colour glyphs are in the budget wherever
+// they are drawn; an ordinary emoji of 16 px takes about 200,000 units,
+// and one too large or complex to paint at full size is painted at a
+// lower resolution and scaled up), and MaxNodes bounds their number,
 // counting an SVG image again each time it is shown.
 //
 // A <filter> may have 256 primitives. A filtered group is worked on as

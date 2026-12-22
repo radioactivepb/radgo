@@ -300,6 +300,9 @@ func FuzzText(f *testing.F) {
 			b.WriteString(` xml:space="preserve"`)
 		}
 		b.WriteString(`>`)
+		if preserve {
+			b.WriteString(`<textPath path="M 0 20 C ` + escAttr(xs) + `" startOffset="` + escAttr(dxs) + `" textLength="` + escAttr(rot) + `">` + escText(text) + `</textPath>`)
+		}
 		for i := 0; i < depth; i++ {
 			b.WriteString(`<tspan dy="` + escAttr(dxs) + `" font-size="` + escAttr(xs) + `" text-decoration="underline" letter-spacing="` + escAttr(dxs) + `">` + escText(text))
 		}

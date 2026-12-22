@@ -769,6 +769,12 @@ func TestWriteTextManyStyles(t *testing.T) {
 	if p0.Style != "Heading 3" || p0.Heading != 2 || p1.Style != "Heading 1" || p1.Heading != 1 || p1.List != nil {
 		t.Errorf("heading styles: %+v %+v", p0, p1)
 	}
+	// A numbered heading is written in its list, so applications number
+	// it.
+	c := content(t, writeODT(t, &docx.Document{Blocks: []docx.Block{&docx.Paragraph{Heading: 1, List: &docx.List{Ordered: true}, Runs: []docx.Run{{Text: "h"}}}}}))
+	if !strings.Contains(c, `<text:list-item><text:h`) {
+		t.Errorf("numbered heading not in a list: %s", c)
+	}
 	styles := partOf(t, writeODT(t, &docx.Document{Blocks: blocks[len(blocks)-6:]}), "styles.xml")
 	for _, dup := range []string{`style:display-name="Standard"`, `style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Standard" style:class`} {
 		if strings.Contains(styles, dup) {

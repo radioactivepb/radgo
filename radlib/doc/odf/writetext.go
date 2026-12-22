@@ -349,7 +349,9 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 		parent = "Heading_20_" + strconv.Itoa(heading)
 		tw.headings[heading] = true
 	}
-	if p.List != nil && heading == 0 {
+	// A heading can be a list item too (Word's numbered headings);
+	// ReadText reads it as a heading without the list.
+	if p.List != nil {
 		tw.listItem(b, p.List)
 	} else {
 		tw.closeList(b)
@@ -384,7 +386,7 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 			break
 		}
 		runs, breakBefore = runs[cut+1:], true
-		if p.List != nil && heading == 0 {
+		if p.List != nil {
 			// The rest is a paragraph after the list.
 			tw.closeList(b)
 		}

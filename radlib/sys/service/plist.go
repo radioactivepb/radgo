@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
+	"path"
 	"reflect"
 	"strings"
 
@@ -70,7 +70,7 @@ func launchdJob(c *Config, home string) (map[string]any, error) {
 	if log == "" {
 		switch {
 		case c.Scope == User:
-			log = filepath.Join(home, "Library", "Logs", c.Name+".log")
+			log = path.Join(home, "Library", "Logs", c.Name+".log")
 		case c.Account == "":
 			log = "/Library/Logs/" + c.Name + ".log"
 		}

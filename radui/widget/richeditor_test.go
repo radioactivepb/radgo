@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math/rand"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -350,6 +351,14 @@ func TestRichEditorParagraphActions(t *testing.T) {
 		t.Errorf("numbered list off: %q", got)
 	}
 	press(r, window.Key2, window.ModPrimary|window.ModAlt)
+	if runtime.GOOS == "windows" {
+		// Ctrl+Alt is AltGr there and types (see FormatActions): the key
+		// does nothing, the action itself works.
+		if got := e.Markdown(); got != "one\n\ntwo\n" {
+			t.Errorf("Ctrl+Alt+2 on Windows: %q", got)
+		}
+		e.actFor["heading2"].Run()
+	}
 	if got := e.Markdown(); got != "## one\n\n## two\n" {
 		t.Errorf("heading 2: %q", got)
 	}

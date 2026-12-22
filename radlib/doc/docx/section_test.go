@@ -4,16 +4,15 @@ import (
 	"archive/zip"
 	"bytes"
 	"flag"
-	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
-
-	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // wordFiles builds a package shaped like Word's output (hand-written from
@@ -499,28 +498,92 @@ func TestRepeatedPartRels(t *testing.T) {
 	}
 }
 
-func TestFirstPart(t *testing.T) {
-	rel := func(target string, external bool) opc.Rel {
-		return opc.Rel{Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles", Target: target, External: external}
+// Negative right, left and gutter margins have no form in the file; top
+// and bottom do.
+func TestWriteNegativeMargins(t *testing.T) {
+	d := &Document{Blocks: []Block{Para(Text("x"))}}
+	d.Section = &Section{Page: PageSetup{Margins: PageMargins{Top: -10, Right: -5, Bottom: -20, Left: -5, Gutter: -3}}}
+	got := writePart(t, d, "word/document.xml")
+	if want := `<w:pgMar w:top="-200" w:right="0" w:bottom="-400" w:left="0" w:header="708" w:footer="708" w:gutter="0"/>`; !strings.Contains(got, want) {
+		t.Errorf("document.xml lacks %s:\n%s", want, got)
 	}
-	rels := []opc.Rel{rel("http://x", true), rel("/word/bad.xml", false), rel("/word/Bad.xml", false), rel("/word/bad.xml", false),
-		{Type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering", Target: "/word/n.xml"},
-		rel("/word/good.xml", false), rel("/word/good.xml", false), rel("/word/more.xml", false)}
-	var got []string
-	firstPart(rels, "/styles", func(part string) bool {
-		got = append(got, part)
-		return part == "/word/good.xml"
-	})
-	if want := "/word/bad.xml /word/good.xml"; strings.Join(got, " ") != want {
-		t.Errorf("read %q, want %s", got, want)
+}
+
+// Headers, footers and comments are written without comment markers and
+// note references, which Word does not have there; their text stays, and
+// the body keeps its own.
+func TestWriteNoMarksInHeaders(t *testing.T) {
+	marked := func(s string) []Block {
+		return []Block{Para(Run{CommentStart: 1}, Text(s), Run{CommentEnd: 1}, Run{Footnote: 1}, Run{Endnote: 1}, Text(" end")),
+			&Table{Rows: []TableRow{{Cells: []TableCell{{Blocks: []Block{Para(Run{Footnote: 1}, Text("cell"))}}}}}}}
 	}
-	rels = nil
-	for i := range 100 {
-		rels = append(rels, rel(fmt.Sprintf("/word/bad%d.xml", i), false))
+	note := map[int][]Block{1: {Para(Text("note"))}}
+	d := &Document{Blocks: marked("body"), Footnotes: note, Endnotes: note,
+		Comments: map[int]*Comment{1: {Author: "A", Blocks: marked("remark")}}}
+	d.Section = &Section{Header: HeaderFooter{Default: marked("top")}, Footer: HeaderFooter{First: marked("foot")}}
+	marks := []string{"commentRangeStart", "commentRangeEnd", "commentReference", "footnoteReference", "endnoteReference"}
+	for part, text := range map[string]string{"word/header1.xml": "top", "word/comments.xml": "remark", "word/footer2.xml": "foot"} {
+		got := writePart(t, d, part)
+		for _, m := range marks {
+			if strings.Contains(got, "<w:"+m) {
+				t.Errorf("%s has %s", part, m)
+			}
+		}
+		for _, s := range []string{text, " end", "cell"} {
+			if !strings.Contains(got, ">"+s+"</w:t>") {
+				t.Errorf("%s lacks the text %q:\n%s", part, s, got)
+			}
+		}
 	}
-	n := 0
-	firstPart(rels, "/styles", func(string) bool { n++; return false })
-	if n != maxPartTries {
-		t.Errorf("%d broken parts read, want %d", n, maxPartTries)
+	body := writePart(t, d, "word/document.xml")
+	for _, m := range marks {
+		if !strings.Contains(body, "<w:"+m) {
+			t.Errorf("the body lacks %s", m)
+		}
 	}
+}
+
+// TestStylesOrder checks that every pPr of the styles part has its
+// children in the order the schema (CT_PPrBase) gives them.
+func TestStylesOrder(t *testing.T) {
+	order := []string{"pStyle", "keepNext", "keepLines", "pageBreakBefore", "widowControl", "numPr", "pBdr", "shd", "tabs", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl"}
+	root, err := parseTree(strings.NewReader(writePart(t, &Document{}, "word/styles.xml")), 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, st := range root.child("styles").kids {
+		last := -1
+		if p := st.child("pPr"); p != nil {
+			for _, k := range p.kids {
+				i := slices.Index(order, k.name)
+				if i <= last {
+					t.Errorf("style %s: %s out of order", st.attr("styleId"), k.name)
+				}
+				last = i
+				seen++
+			}
+		}
+	}
+	if seen < 20 {
+		t.Errorf("only %d properties seen", seen)
+	}
+}
+
+// writePart writes d and returns one part of the file.
+func writePart(t testing.TB, d *Document, name string) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := d.Write(&b); err != nil {
+		t.Fatal(err)
+	}
+	z, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := fs.ReadFile(z, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(p)
 }

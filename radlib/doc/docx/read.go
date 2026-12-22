@@ -68,8 +68,8 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	for _, rel := range rels {
 		rd.rels[rel.ID] = rel
 	}
-	firstPart(rels, "/styles", rd.readStyles)
-	firstPart(rels, "/numbering", rd.readNumbering)
+	opc.FirstPart(rels, "/styles", rd.readStyles)
+	opc.FirstPart(rels, "/numbering", rd.readNumbering)
 	root, err := rd.tree(main)
 	if err != nil {
 		return nil, err
@@ -108,11 +108,11 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 			doc.Margins = l / 20
 		}
 	}
-	firstPart(rels, "/footnotes", func(part string) (ok bool) {
+	opc.FirstPart(rels, "/footnotes", func(part string) (ok bool) {
 		doc.Footnotes, ok = rd.readNotes(part, "footnote")
 		return ok
 	})
-	firstPart(rels, "/endnotes", func(part string) (ok bool) {
+	opc.FirstPart(rels, "/endnotes", func(part string) (ok bool) {
 		doc.Endnotes, ok = rd.readNotes(part, "endnote")
 		return ok
 	})
@@ -124,31 +124,6 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	}
 	rd.readCore()
 	return doc, nil
-}
-
-// maxPartTries bounds how many missing or broken parts firstPart passes
-// over: each can cost as much to parse as a good one.
-const maxPartTries = 4
-
-// firstPart calls read with the internal targets of the relationships of
-// one kind until it reports that it read the part. A document has one part
-// of each kind, but a file can repeat its relationship many times: no part
-// is tried twice, and at most maxPartTries are.
-func firstPart(rels []opc.Rel, kind string, read func(part string) bool) {
-	tried := map[string]bool{}
-	for _, rel := range rels {
-		if !rel.HasType(kind) || rel.External {
-			continue
-		}
-		key := strings.ToLower(rel.Target) // part names ignore case
-		if tried[key] {
-			continue
-		}
-		tried[key] = true
-		if read(rel.Target) || len(tried) == maxPartTries {
-			return
-		}
-	}
 }
 
 type reader struct {

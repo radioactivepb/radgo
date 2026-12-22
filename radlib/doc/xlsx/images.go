@@ -69,9 +69,9 @@ const (
 // Images returns the sheet's pictures, in drawing order. Only pictures
 // placed directly in a drawing anchor are read: charts, shapes and
 // pictures inside groups are left out. The drawing and image parts are
-// read on each call. The image data read by one call is at most
-// Options.MaxPartSize bytes in all (512 MiB by default); past that,
-// Images returns the images read so far and an error wrapping
+// read on each call. One call reads at most 65,536 pictures and
+// Options.MaxPartSize bytes of image data in all (512 MiB by default);
+// past that, Images returns the images read so far and an error wrapping
 // ErrTooLarge. On any error, the images read before it are returned
 // with it.
 //
@@ -170,7 +170,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
 	depth := 0
-	for len(out) < maxImages {
+	for {
 		tok, err := d.Token()
 		if err == io.EOF {
 			break
@@ -210,6 +210,9 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			target, ok := targets[id]
 			if !ok || !pkg.Has(target) {
 				continue
+			}
+			if len(out) >= maxImages {
+				return out, fmt.Errorf("%w: more than %d images", ErrTooLarge, maxImages)
 			}
 			img.ContentType = pkg.ContentType(target)
 			if !s.wb.noImages {

@@ -32,10 +32,10 @@ const maxCommentText = 1 << 20
 
 // Comments returns the sheet's comments, in file order. Excel 365
 // threaded comments are read through the plain comment Excel saves
-// with each of them. The comments part is read on each call; the text
-// read is at most Options.MaxPartSize bytes in all, past which Comments
-// returns an error wrapping ErrTooLarge. On any error, the comments
-// read before it are returned with it.
+// with each of them. The comments part is read on each call. Past 65,536
+// comments, 1 MiB of text in one, or Options.MaxPartSize bytes of text in
+// all, Comments returns an error wrapping ErrTooLarge. On any error, the
+// comments read before it are returned with it.
 //
 // Experimental: new in 0.3.
 func (s *Sheet) Comments() ([]Comment, error) {
@@ -45,8 +45,7 @@ func (s *Sheet) Comments() ([]Comment, error) {
 		return nil, partErr("part", err)
 	}
 	// A sheet has one comments part; others are read too, once each,
-	// sharing the limits: at most maxImages comments and MaxPartSize
-	// bytes of text in all.
+	// sharing the limits.
 	seen := map[string]bool{}
 	var out []Comment
 	budget := s.wb.maxPart
@@ -63,7 +62,8 @@ func (s *Sheet) Comments() ([]Comment, error) {
 }
 
 // readComments appends the comments of a comments part to out, at
-// most maxImages in all; budget is the text bytes still allowed.
+// most maxImages in all; budget is the text bytes still allowed. Past a
+// limit it returns ErrTooLarge.
 func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([]Comment, error) {
 	rc, err := pkg.Open(part)
 	if err != nil {
@@ -71,9 +71,9 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
-	limit := maxImages
 	var (
-		authors []string
+		authors []string // the first maxImages
+		nauthor int      // all of them
 		author  *strings.Builder
 		cur     *Comment
 		text    strings.Builder
@@ -83,7 +83,15 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 	fail := func(err error) ([]Comment, error) {
 		return out, partErr("comments", err)
 	}
-	for len(out) < limit {
+	// add appends text to b within the limit for one comment.
+	add := func(b *strings.Builder, t []byte) error {
+		if b.Len()+len(t) > maxCommentText {
+			return fmt.Errorf("%w: a comment over %d bytes", ErrTooLarge, maxCommentText)
+		}
+		b.Write(t)
+		return nil
+	}
+	for {
 		tok, err := d.Token()
 		if err == io.EOF {
 			break
@@ -95,7 +103,7 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 		case xml.StartElement:
 			switch t.Name.Local {
 			case "author":
-				if cur == nil && len(authors) < limit {
+				if cur == nil {
 					author = &strings.Builder{}
 				}
 			case "comment":
@@ -106,8 +114,14 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 					}
 					continue
 				}
+				if len(out) >= maxImages {
+					return out, fmt.Errorf("%w: more than %d comments", ErrTooLarge, maxImages)
+				}
 				cur = &Comment{Col: ref.FromCol, Row: ref.FromRow}
-				if id, err := strconv.Atoi(attr(t, "authorId")); err == nil && id >= 0 && id < len(authors) {
+				if id, err := strconv.Atoi(attr(t, "authorId")); err == nil && id >= 0 && id < nauthor {
+					if id >= len(authors) {
+						return out, fmt.Errorf("%w: more than %d comment authors", ErrTooLarge, maxImages)
+					}
 					cur.Author = authors[id]
 				}
 				text.Reset()
@@ -120,7 +134,9 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 			switch t.Name.Local {
 			case "author":
 				if author != nil {
-					authors = append(authors, author.String())
+					if nauthor++; len(authors) < maxImages {
+						authors = append(authors, author.String())
+					}
 					author = nil
 				}
 			case "comment":
@@ -140,12 +156,12 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 		case xml.CharData:
 			switch {
 			case author != nil:
-				if author.Len() < maxCommentText {
-					author.Write(t)
+				if err := add(author, t); err != nil {
+					return out, err
 				}
 			case cur != nil && inT:
-				if text.Len() < maxCommentText {
-					text.Write(t)
+				if err := add(&text, t); err != nil {
+					return out, err
 				}
 			}
 		}

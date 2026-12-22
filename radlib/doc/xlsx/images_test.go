@@ -500,7 +500,7 @@ func TestSmokeFiles(t *testing.T) {
 	s, _ := w.NewSheet("Features")
 	s.WriteStyledRow(&Style{Bold: true}, "Value", "Noted", "Scale", "Pick", "Over 1.5")
 	for i := range 20 {
-		v := []any{i - 5, nil, i * i, nil, nil}
+		v := []any{i*2 - 4, nil, i * i, nil, nil}
 		if i == 0 {
 			v[1] = "hover me"
 		}

@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"math"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/web/css"
@@ -156,6 +157,9 @@ var fontSizes = map[string]float64{
 // computeSVG computes the values the renderer needs computed: font
 // sizes become px.
 func computeSVG(s *cascade.Style, name string, v []css.Value) []css.Value {
+	if name == "font-weight" {
+		return computeWeight(s, v)
+	}
 	if name != "font-size" {
 		return v
 	}
@@ -199,6 +203,49 @@ func computeSVG(s *cascade.Style, name string, v []css.Value) []css.Value {
 		}
 	}
 	return pxValue(parent)
+}
+
+// computeWeight computes font-weight as a number, resolving bolder and
+// lighter against the parent's weight as CSS Fonts 4 does.
+func computeWeight(s *cascade.Style, v []css.Value) []css.Value {
+	parent := 400.0
+	if p := s.Parent(); p != nil {
+		parent = numPx(p.Value("font-weight"), 400)
+	}
+	w := parent
+	x := css.TrimWhitespace(v)
+	if len(x) == 1 {
+		switch t := x[0]; {
+		case t.Type == css.Number && t.Num >= 1 && t.Num <= 1000:
+			w = t.Num
+		case t.Type == css.Ident:
+			switch strings.ToLower(t.Value) {
+			case "normal":
+				w = 400
+			case "bold":
+				w = 700
+			case "bolder":
+				switch {
+				case parent < 350:
+					w = 400
+				case parent < 550:
+					w = 700
+				case parent < 900:
+					w = 900
+				}
+			case "lighter":
+				switch {
+				case parent < 550:
+					w = math.Min(parent, 100)
+				case parent < 750:
+					w = 400
+				default:
+					w = 700
+				}
+			}
+		}
+	}
+	return []css.Value{{Token: css.Token{Type: css.Number, Num: w, Repr: css.FormatNumber(w)}}}
 }
 
 // absLength converts a length to px given the font size for em.

@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.3` (the old v2.1 line).
 
 ### RadLib
+- app/install (#19, new, Experimental): per-user install without administrator rights. Linux: the AppImage this process runs from, or the program plus `Files`, goes to `~/.local/share/<ID>` with a desktop file, hicolor icons and an optional `~/.local/bin` link. Windows: `%LOCALAPPDATA%\Programs\<Name>`, Start Menu and Desktop shortcuts through `IShellLinkW` with the app ID as AppUserModelID, and an "Installed apps" entry under HKCU. macOS: the bundle moves to `/Applications` (or `~/Applications`). File types go through `sys/assoc`; a reinstall with the same types leaves the user's default apps alone. `Uninstall` removes only what the install record lists that still has the content Install wrote, and only folders Install created; it never runs elevated (`ErrElevated`). app/update: `Target()` uses `$APPIMAGE` only when this process runs from that AppImage (#74). sys/win32: `SHGetKnownFolderPath` and `RegSetDWORD`.
 - doc/markdown: `RenderMarkdown` writes a `Node` tree back to Markdown that parses to the same tree, and `ErrInvalidTree` reports a tree it cannot write (#41, Experimental; nil options mean GFM).
 - storage/kv: a file with a long free list no longer grows exponentially while a read transaction stays open beside many commits (#83).
 - sys/fswatch: a directory renamed inside a recursive watch is no longer sometimes reported removed on Windows, and one deleted there is no longer sometimes missed on macOS.

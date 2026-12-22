@@ -21,6 +21,8 @@ Moved to one module `git.radon.win/radon/radgo`. RadLib imports are now `git.rad
 
 ### RadLib
 
+- `text/regex`: Oniguruma `\b` and `\B` take about half the time.
+
 - `storage/kv`: a file with a long free list no longer grows exponentially while a read transaction stays open beside many commits (#83).
 
 - `storage/kv`: a file written by kv 0.3 opens again: 0.2.x reads the 16-byte catalog entry of a bucket that used `NextSequence` (root page and sequence) and keeps the sequence when it rewrites the entry, so the file goes back to 0.3 intact (#538).

@@ -194,8 +194,8 @@ func (f *Font) cbdtPNG(g uint32, ppem int) (pg pngGlyph, hasExt bool) {
 // PNG returns the PNG image of bitmap glyph g from the strike PPEM
 // selects (0 for the largest), from sbix or else CBDT, as
 // hb_ot_color_glyph_reference_png, or nil. When an sbix strike has no
-// image for g, the next larger strike that has one is used, or else the
-// next smaller. The slice aliases the font data.
+// image for g, the next larger strike that has one is used. The slice
+// aliases the font data.
 func (f *Font) PNG(g sfnt.GlyphID, ppem int) []byte {
 	if pg, ok := f.sbixPNG(uint32(g), ppem); ok {
 		return pg.png
@@ -259,22 +259,18 @@ func (t *sbixTable) choose(ppem int) int {
 const maxSbixTries = 64
 
 // sbixPNG locates glyph g's PNG in the strike ppem selects or, when that
-// one has none for g, in the next larger one that does, or else the next
-// smaller. HarfBuzz looks at the one strike only, but Apple Color Emoji
-// of macOS 26 leaves some 150 glyphs out of its middle strikes (radgo
-// #108).
+// one has none for g, in the next larger one that does. HarfBuzz looks
+// at the one strike only, but Apple Color Emoji of macOS 26 leaves some
+// 150 glyphs out of its middle strikes (radgo #108). A smaller strike is
+// not tried: enlarged, it would look worse than g's outline, if g has
+// one.
 func (f *Font) sbixPNG(g uint32, ppem int) (pngGlyph, bool) {
 	t := &f.sbix
 	if len(t.ppems) == 0 {
 		return pngGlyph{}, false
 	}
-	first, tries := t.choose(ppem), maxSbixTries
-	for i := first; i < len(t.ppems) && tries > 0; i, tries = i+1, tries-1 {
-		if pg, ok := f.sbixStrikePNG(t.strikes[t.byPPEM[t.ppems[i]]], g); ok {
-			return pg, true
-		}
-	}
-	for i := first - 1; i >= 0 && tries > 0; i, tries = i-1, tries-1 {
+	first := t.choose(ppem)
+	for i := first; i < min(len(t.ppems), first+maxSbixTries); i++ {
 		if pg, ok := f.sbixStrikePNG(t.strikes[t.byPPEM[t.ppems[i]]], g); ok {
 			return pg, true
 		}

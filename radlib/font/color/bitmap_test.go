@@ -126,9 +126,9 @@ func TestCBDTMaxStrikes(t *testing.T) {
 }
 
 // TestSbixMissingInStrike: a glyph the chosen strike has no image for is
-// taken from the next larger strike that has one, else the next smaller
-// (radgo #108: Apple Color Emoji of macOS 26). Glyph 1 is in every
-// strike, 2 not in the 40 and 52 ones, 3 only in the 20 one, 4 in none.
+// taken from the next larger strike that has one (radgo #108: Apple Color
+// Emoji of macOS 26). Glyph 1 is in every strike, 2 not in the 40 and 52
+// ones, 3 only in the 20 one, 4 in none. IsColorGlyph asks the largest.
 func TestSbixMissingInStrike(t *testing.T) {
 	ppems := []int{20, 40, 52, 64}
 	has := func(ppem, g int) bool {
@@ -165,7 +165,7 @@ func TestSbixMissingInStrike(t *testing.T) {
 	for _, tc := range []struct{ g, ppem, want int }{
 		{1, 20, 20}, {1, 41, 52}, {1, 0, 64}, {1, 100, 64},
 		{2, 18, 20}, {2, 30, 64}, {2, 52, 64}, {2, 0, 64},
-		{3, 52, 20}, {3, 0, 20},
+		{3, 20, 20}, {3, 52, 0}, {3, 0, 0},
 		{4, 52, 0}, {4, 0, 0},
 	} {
 		got := 0
@@ -175,7 +175,7 @@ func TestSbixMissingInStrike(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("glyph %d at %d ppem: image of %d pixels, want %d", tc.g, tc.ppem, got, tc.want)
 		}
-		if is := f.IsColorGlyph(sfnt.GlyphID(tc.g)); is != (tc.want != 0) {
+		if is := f.IsColorGlyph(sfnt.GlyphID(tc.g)); is != (tc.g == 1 || tc.g == 2) {
 			t.Errorf("IsColorGlyph(%d) = %v", tc.g, is)
 		}
 		// Every strike's image fills the em here, so the bounds do not

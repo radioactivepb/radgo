@@ -53,13 +53,26 @@ type Command struct {
 // document to its edits; the client folds the protocol's documentChanges
 // form into it, keeping the version a server gave in Versions.
 // Resource operations (create, rename, delete files) are not supported:
-// a workspace edit holding one fails to decode with ErrUnsupported.
+// a workspace edit holding one fails to decode with an error that matches
+// ErrUnsupported (but not errors.ErrUnsupported, which encoding/json
+// replaces since Go 1.27).
 type WorkspaceEdit struct {
 	Changes map[URI][]TextEdit
 	// Versions holds, for documents the server named with a version,
 	// the version its edits are for.
 	Versions map[URI]int32
 }
+
+// fileOpError is WorkspaceEdit.UnmarshalJSON's error for a file operation.
+// It matches ErrUnsupported without wrapping it: an UnmarshalJSON method
+// may not return an error that matches errors.ErrUnsupported, and since Go
+// 1.27 encoding/json puts an error of its own in the place of one.
+type fileOpError struct{}
+
+func (fileOpError) Error() string { return "lsp: the edit creates, renames or deletes files" }
+
+// Is reports whether target is ErrUnsupported.
+func (fileOpError) Is(target error) bool { return target == ErrUnsupported }
 
 // UnmarshalJSON decodes both the changes and the documentChanges form.
 func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error {
@@ -91,7 +104,7 @@ func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error {
 			return err
 		}
 		if d.Kind != "" {
-			return ErrUnsupported // create, rename or delete
+			return fileOpError{} // create, rename or delete
 		}
 		u := d.TextDocument.URI
 		if _, twice := w.Changes[u]; twice {

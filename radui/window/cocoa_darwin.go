@@ -165,6 +165,9 @@ const (
 )
 
 func (b *cocoaBackend) wait(timeout time.Duration) error {
+	if b.finishOwnDrag() {
+		timeout = 0 // its events are queued
+	}
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
@@ -201,6 +204,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 			date = darwin.Class("NSDate").Send("distantPast")
 		}
 		b.pollState()
+		b.finishOwnDrag()
 		darwin.PoolPop(pool)
 		// App.Post's wake-up event only ends the wait if the posted
 		// events are queued, as the other backends do (#195).
@@ -336,6 +340,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		return // only there to end the wait
 	}
 	cw := b.windowFor(ev.Send("window"))
+	if b.ownDragEvent(ev, typ) {
+		return
+	}
 	if b.tabletAndGestures(cw, ev, typ) {
 		b.nsapp.Send("sendEvent:", ev)
 		return
@@ -642,7 +649,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	cw.view = newContentView()
 	win.Send("setContentView:", cw.view)
 	win.Send("makeFirstResponder:", cw.view) // so input methods talk to it
-	b.registerDragTypes(cw.view)
+	registerDragTypes(cw.view)
 	cw.view.Send("setWantsLayer:", true)
 	cw.layer = cw.view.Send("layer")
 	// Keep stale frames pinned to the top left during live resize
@@ -1125,6 +1132,7 @@ func (cw *cocoaWindow) close() {
 	if b.dnd.srcWin == cw {
 		b.dnd.srcWin = nil
 	}
+	b.ownDragClosed(cw)
 	cw.layer.Send("setContents:", darwin.ID(0))
 	if cw.closeBtn != 0 {
 		cw.closeBtn.Send("setTarget:", darwin.ID(0))

@@ -16,29 +16,40 @@ const (
 )
 
 // DragMouse presses at the first of points, moves through the others in
-// small steps, rests at the last one and releases there. After each
-// event it calls pump, which runs the app's loop for about d.
+// small steps, rests at the last one and releases there, as a person
+// would. The events come from another goroutine, as the desktop may hold
+// up the app's loop during a drag (macOS does until the release). Until
+// it is done, DragMouse calls pump, which runs the app's loop for about
+// d.
 func DragMouse(pump func(d time.Duration), points ...[2]float64) {
 	const step = 20 * time.Millisecond
-	p := points[0]
-	PostMouse(MouseMove, p[0], p[1])
-	pump(5 * step)
-	PostMouse(MouseDown, p[0], p[1])
-	pump(5 * step)
-	for _, q := range points[1:] {
-		const n = 15
-		for k := 1.0; k <= n; k++ {
-			PostMouse(MouseDrag, p[0]+(q[0]-p[0])*k/n, p[1]+(q[1]-p[1])*k/n)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p := points[0]
+		PostMouse(MouseMove, p[0], p[1])
+		time.Sleep(5 * step)
+		PostMouse(MouseDown, p[0], p[1])
+		time.Sleep(5 * step)
+		for _, q := range points[1:] {
+			const n = 15
+			for k := 1.0; k <= n; k++ {
+				PostMouse(MouseDrag, p[0]+(q[0]-p[0])*k/n, p[1]+(q[1]-p[1])*k/n)
+				time.Sleep(step)
+			}
+			p = q
+		}
+		time.Sleep(10 * step)
+		PostMouse(MouseUp, p[0], p[1])
+		time.Sleep(5 * step)
+	}()
+	for {
+		select {
+		case <-done:
+			pump(5 * step)
+			return
+		default:
 			pump(step)
 		}
-		p = q
 	}
-	// The target answers a drag after it has seen it, so give AppKit
-	// time to ask again.
-	for i := range 10 {
-		PostMouse(MouseDrag, p[0]+float64(i%2), p[1])
-		pump(2 * step)
-	}
-	PostMouse(MouseUp, p[0], p[1])
-	pump(5 * step)
 }

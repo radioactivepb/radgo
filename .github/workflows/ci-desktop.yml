@@ -327,7 +327,7 @@ jobs:
           rc=0
           # run [sudo] REGEXP: the test binary's output, as go test -json.
           run() {
-            local pre=()
+            local pre=(env) # never empty: bash would run VAR=1 as a command
             if [ "$1" = sudo ]; then pre=(sudo env); shift; fi
             "${pre[@]}" RADLIB_SERVICE_E2E=1 "$bin" -test.v=test2json -test.count=1 -test.timeout=5m -test.run "$1" 2>&1 |
               go tool test2json -t -p "$pkg" >> "$out" || rc=1

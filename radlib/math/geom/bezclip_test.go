@@ -49,7 +49,7 @@ func checkHits(t *testing.T, c, d CubicBez, tol float64, hits []CurveHit, overla
 	box := BoundsOf(c.P0, c.P1, c.P2, c.P3, d.P0, d.P1, d.P2, d.P3)
 	size := max(box.Dx(), box.Dy())
 	eff := max(tol, cubicFloor(c, d))
-	if len(hits) > 9 {
+	if len(hits) > 9 && !overlap {
 		t.Fatalf("%d hits", len(hits))
 	}
 	for i, h := range hits {
@@ -234,8 +234,8 @@ func TestIntersectCubicCases(t *testing.T) {
 		}
 	}
 	// A straight curve that doubles back over a line (x from 0 up to
-	// 6t(1−t)+t³'s top, about 1.657, and back to 1): the common part is
-	// x in [1.2, 1.657], in either argument order.
+	// 6t(1−t)+t³'s top, about 1.657, and back to 1): it covers x in
+	// [1.2, 1.657] twice, in either argument order.
 	back := CubicBez{Pt(0, 0), Pt(2, 0), Pt(2, 0), Pt(1, 0)}
 	tTop := (12 - math.Sqrt(72)) / 6
 	xTop := 6*tTop*(1-tTop) + tTop*tTop*tTop
@@ -245,20 +245,41 @@ func TestIntersectCubicCases(t *testing.T) {
 		if swap {
 			a, b = b, a
 		}
+		// Two shared runs, out to the turning point and back, so three
+		// ends: 1.2, the top, 1.2.
 		hits, overlap := a.IntersectCubic(b, 1e-9)
-		if !overlap || len(hits) != 2 || hits[0].T > hits[1].T {
+		if !overlap || len(hits) != 3 {
 			t.Fatalf("doubling back (swap %v): %v, %v", swap, hits, overlap)
 		}
-		xs := []float64{hits[0].P.X, hits[1].P.X}
+		var xs []float64
+		for _, h := range hits {
+			xs = append(xs, h.P.X)
+		}
 		slices.Sort(xs)
-		if math.Abs(xs[0]-1.2) > 1e-9 || math.Abs(xs[1]-xTop) > 1e-6 {
-			t.Errorf("doubling back (swap %v): ends at x %v, want 1.2 and %v", swap, xs, xTop)
+		if math.Abs(xs[0]-1.2) > 1e-9 || math.Abs(xs[1]-1.2) > 1e-9 || math.Abs(xs[2]-xTop) > 1e-6 {
+			t.Errorf("doubling back (swap %v): ends at x %v, want 1.2, 1.2 and %v", swap, xs, xTop)
 		}
 		for _, h := range hits {
 			if g := h.P.Dist(b.Eval(h.U)); g > 1e-9 {
 				t.Errorf("doubling back (swap %v): gap %v at %+v", swap, g, h)
 			}
 		}
+	}
+	// A straight curve that runs out past a segment and back over it:
+	// a shared part for each run, and a wobble within tol/2 of the line
+	// changes nothing.
+	for _, w := range []float64{0, 0.8e-6} {
+		out := CubicBez{Pt(0, 0), Pt(3, w), Pt(3, -w), Pt(-1, 0)}
+		seg := line(Pt(-1, 0), Pt(0.5, 0))
+		hits, overlap := out.IntersectCubic(seg, 1e-6)
+		var xs []float64
+		for _, h := range hits {
+			xs = append(xs, math.Round(h.P.X*1e4)/1e4)
+		}
+		if !overlap || !slices.Equal(xs, []float64{0, 0.5, 0.5, -1}) {
+			t.Errorf("out and back over a segment (wobble %g): %v, %v", w, hits, overlap)
+		}
+		checkHits(t, out, seg, 1e-6, hits, overlap)
 	}
 	// A curve whose loop's double point lies on a line: a hit for each
 	// of the two parameters at that point, in either order.
@@ -323,7 +344,7 @@ func FuzzIntersectCubic(f *testing.F) {
 		box := BoundsOf(c.P0, c.P1, c.P2, c.P3, d.P0, d.P1, d.P2, d.P3)
 		size := max(box.Dx(), box.Dy())
 		if math.IsInf(size, 0) || math.IsNaN(size) || size > 1e150 {
-			if len(hits) > 9 {
+			if len(hits) > 9 && !overlap {
 				t.Fatalf("%d hits", len(hits))
 			}
 			return
@@ -332,7 +353,7 @@ func FuzzIntersectCubic(f *testing.F) {
 		if tol > eff {
 			eff = tol
 		}
-		if len(hits) > 9 {
+		if len(hits) > 9 && !overlap {
 			t.Fatalf("%d hits", len(hits))
 		}
 		for i, h := range hits {

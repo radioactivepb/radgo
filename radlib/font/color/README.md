@@ -395,7 +395,7 @@ NumPalettes returns the number of CPAL palettes.
 func (f *Font) PNG(g sfnt.GlyphID, ppem int) []byte
 ```
 
-PNG returns the PNG image of bitmap glyph g from the strike PPEM selects (0 for the largest), from sbix or else CBDT, as hb\_ot\_color\_glyph\_reference\_png, or nil. The slice aliases the font data.
+PNG returns the PNG image of bitmap glyph g from the strike PPEM selects (0 for the largest), from sbix or else CBDT, as hb\_ot\_color\_glyph\_reference\_png, or nil. When an sbix strike has no image for g, the next larger strike that has one is used, or else the next smaller. The slice aliases the font data.
 
 <a name="Font.Paint"></a>
 ### func (\*Font) Paint

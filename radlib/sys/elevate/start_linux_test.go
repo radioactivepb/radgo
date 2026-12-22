@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -44,12 +43,31 @@ func TestMain(m *testing.M) {
 		sys.elevated = func() bool { return true }
 		os.Args = []string{os.Args[0], HelperArg}
 		err := Serve(context.Background(), &Server{Commands: map[string]Handler{
+			"epipe": func(ctx context.Context, r *Request) (any, error) {
+				// Write to fd 2 while it is a pipe with no reader, as after
+				// the caller exits: EPIPE, not death by SIGPIPE.
+				pr, pw, err := os.Pipe()
+				if err != nil {
+					return nil, err
+				}
+				pr.Close()
+				defer pw.Close()
+				saved, err := syscall.Dup(2)
+				if err != nil {
+					return nil, err
+				}
+				syscall.Dup3(int(pw.Fd()), 2, 0)
+				_, werr := os.Stderr.Write([]byte("x"))
+				syscall.Dup3(saved, 2, 0)
+				syscall.Close(saved)
+				return werr != nil, nil
+			},
 			"state": func(ctx context.Context, r *Request) (any, error) {
 				wd, _ := os.Getwd()
 				um := syscall.Umask(0)
 				syscall.Umask(um)
 				fmt.Println("stray print") // must go to stderr, not the channel
-				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID, "sigpipe": signal.Ignored(syscall.SIGPIPE)}, nil
+				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID, "sigpipe": sigpipeCaught()}, nil
 			},
 		}})
 		if err != nil {
@@ -218,6 +236,10 @@ func TestServeReal(t *testing.T) {
 	if err := h.Call(context.Background(), "state", nil, &st, nil); err != nil {
 		t.Fatal(err)
 	}
+	var epipe bool
+	if err := h.Call(context.Background(), "epipe", nil, &epipe, nil); err != nil || !epipe {
+		t.Errorf("write to a broken stderr: %v %v (want an EPIPE error, not a dead helper)", epipe, err)
+	}
 	h.Close()
 	cmd.Wait()
 	slices.Sort(st.Env)
@@ -376,4 +398,22 @@ func TestCloseWithLingeringChild(t *testing.T) {
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("Close took %v", d)
 	}
+}
+
+// sigpipeCaught reports from /proc/self/status that SIGPIPE has a
+// handler (so writes to a gone caller give EPIPE) and is not ignored
+// (so programs a handler starts get the default action).
+func sigpipeCaught() bool {
+	b, _ := os.ReadFile("/proc/self/status")
+	var ign, cgt uint64
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, "SigIgn:\t"); ok {
+			ign, _ = strconv.ParseUint(v, 16, 64)
+		}
+		if v, ok := strings.CutPrefix(l, "SigCgt:\t"); ok {
+			cgt, _ = strconv.ParseUint(v, 16, 64)
+		}
+	}
+	bit := uint64(1) << (syscall.SIGPIPE - 1)
+	return cgt&bit != 0 && ign&bit == 0
 }

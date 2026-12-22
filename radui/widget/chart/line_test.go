@@ -298,8 +298,11 @@ func TestLineChartWatch(t *testing.T) {
 	if len(s.watchers) != 1 {
 		t.Fatalf("%d watchers while shown", len(s.watchers))
 	}
+	h.Root().SetContent(widget.Column(NewSparkline(s), widget.NewLabel("gone")))
+	if len(s.watchers) != 1 {
+		t.Errorf("%d watchers with only the sparkline shown", len(s.watchers))
+	}
 	h.Root().SetContent(widget.NewLabel("gone"))
-	s.Append(100, 1)
 	if len(s.watchers) != 0 {
 		t.Errorf("%d watchers after leaving", len(s.watchers))
 	}

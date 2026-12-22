@@ -165,7 +165,7 @@ func (c *core) metrics() {
 	c.palette()
 	px := [2]int{int(math.Round(c.cw * scale)), int(math.Round(c.ch * scale))}
 	if px != c.cellPx {
-		c.pxMoved = c.cellPx != [2]int{}
+		c.pxMoved = true
 		c.cellPx = px
 		c.scr.SetCellPixels(px[0], px[1])
 	}

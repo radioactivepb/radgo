@@ -1,9 +1,11 @@
 package widget
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/doc/markdown"
 )
@@ -113,9 +115,10 @@ type richRun struct {
 }
 
 // same reports whether r and o look and act the same, so they can
-// merge when they touch. Pictures never merge.
+// merge when they touch. Pictures and raw HTML never merge: each is one
+// thing, which an edit changes or leaves alone as a whole.
 func (r richRun) same(o richRun) bool {
-	return r.f == o.f && r.raw == o.raw && r.img == nil && o.img == nil && linkEq(r.link, o.link) && r.title == o.title && r.imgTitle == o.imgTitle
+	return r.f == o.f && !r.raw && !o.raw && r.img == nil && o.img == nil && linkEq(r.link, o.link) && r.title == o.title && r.imgTitle == o.imgTitle
 }
 
 // plain reports a run that formats nothing.
@@ -163,6 +166,12 @@ type richState struct {
 
 func (d *richDoc) state() any {
 	return &richState{paras: append([]ParagraphFormat(nil), d.paras...), runs: append([]richRun(nil), d.runs...)}
+}
+
+// stateSize returns about how many bytes of memory state s takes.
+func (d *richDoc) stateSize(s any) int {
+	st := s.(*richState)
+	return len(st.paras)*int(unsafe.Sizeof(ParagraphFormat{})) + len(st.runs)*int(unsafe.Sizeof(richRun{}))
 }
 
 func (d *richDoc) restore(s any) {
@@ -250,7 +259,16 @@ func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 			r.end += delta
 			out = append(out, r)
 		default:
-			// Overlaps [a, b): keep the parts outside it.
+			if r.raw && r.start+len("[^") <= a && b < r.end && noteInline.MatchString(text[r.start:r.end+delta]) {
+				// An edit of a footnote reference's label.
+				r.end += delta
+				out = append(out, r)
+				ins = richRun{}
+				continue
+			}
+			// Overlaps [a, b): keep the parts outside it. What is left
+			// of a tag is no longer HTML but text.
+			r.raw = false
 			if r.start < a {
 				l := r
 				l.end = a
@@ -288,6 +306,10 @@ func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 	}
 	d.normalize(text)
 }
+
+// noteInline matches a footnote reference, or one whose label is still
+// to be typed.
+var noteInline = regexp.MustCompile(`^\[\^[^\[\]\s\x{2028}\x{FFFC}]*\]$`)
 
 // addRun inserts r, which must not overlap a run, in order.
 func (d *richDoc) addRun(r richRun) {
@@ -397,7 +419,8 @@ func (d *richDoc) formatAt(text string, a, b int) TextFormat {
 }
 
 // apply changes every character in [a, b), line breaks left alone, with
-// fn, splitting runs at a and b.
+// fn, splitting runs at a and b. A picture or raw HTML only partly in
+// [a, b) is left as it is.
 func (d *richDoc) apply(text string, a, b int, fn func(r *richRun)) {
 	if a >= b {
 		return
@@ -410,21 +433,24 @@ func (d *richDoc) apply(text string, a, b int, fn func(r *richRun)) {
 			add(r)
 			continue
 		}
-		if r.start < a {
-			l := r
-			l.end = a
-			add(l)
-		}
 		if r.start > pos {
 			gap := richRun{start: pos, end: r.start}
 			fn(&gap)
 			add(gap)
 		}
+		if (r.img != nil || r.raw) && (r.start < a || r.end > b) {
+			add(r) // whole or not at all
+			pos = min(r.end, b)
+			continue
+		}
+		if r.start < a {
+			l := r
+			l.end = a
+			add(l)
+		}
 		m := r
 		m.start, m.end = max(r.start, a), min(r.end, b)
-		if m.img == nil || (m.start == r.start && m.end == r.end) {
-			fn(&m)
-		}
+		fn(&m)
 		add(m)
 		if r.end > b {
 			rr := r
@@ -526,6 +552,16 @@ func (d *richDoc) stripCode(text string, pa, pb int) {
 // plainText returns text for people: hard breaks as '\n', pictures as
 // their alternative text.
 func (d *richDoc) plainText(text string, a, b int) string {
+	return strings.ReplaceAll(d.altText(text, a, b), "\u2028", "\n")
+}
+
+// altText returns text[a:b] with pictures as their alternative text.
+func (d *richDoc) altText(text string, a, b int) string {
+	return d.replacePictures(text, a, b, func(r richRun) string { return r.alt })
+}
+
+// replacePictures returns text[a:b] with fn's text for each picture.
+func (d *richDoc) replacePictures(text string, a, b int, fn func(r richRun) string) string {
 	var sb strings.Builder
 	pos := a
 	for _, r := range d.runsIn(a, b) {
@@ -533,11 +569,11 @@ func (d *richDoc) plainText(text string, a, b int) string {
 			continue
 		}
 		sb.WriteString(text[pos:r.start])
-		sb.WriteString(r.alt)
+		sb.WriteString(fn(r))
 		pos = r.end
 	}
 	sb.WriteString(text[pos:b])
-	return strings.ReplaceAll(sb.String(), "\u2028", "\n")
+	return sb.String()
 }
 
 // cleanInput makes typed or pasted text safe for the model: valid

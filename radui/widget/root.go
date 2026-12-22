@@ -299,6 +299,7 @@ type Root struct {
 
 	focus     Widget
 	hover     []Widget // pointer chain, outermost first
+	hoverGen  int      // counts updateHover runs, so one can tell it was overtaken
 	capture   Widget
 	buttons   int
 	pointer   gfx.Point
@@ -731,19 +732,24 @@ func (r *Root) Push(l *Layer) {
 // closing layers out of order still ends on a widget that can have the
 // keyboard. Popping a layer that is not shown does nothing.
 func (r *Root) Pop(l *Layer) {
-	i := slices.Index(r.layers, l)
-	if i < 0 {
+	if !slices.Contains(r.layers, l) {
 		return
 	}
 	r.hold()
 	defer r.release()
 	if l.win != nil {
+		// This may cancel a press, whose handler can pop layers itself,
+		// l included.
 		r.closePopup(l)
 	} else {
 		r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
 	}
 	if l.Modal {
 		r.damageAll()
+	}
+	i := slices.Index(r.layers, l)
+	if i < 0 {
+		return
 	}
 	// Ask before l leaves r.layers and its widgets leave the tree.
 	inL := func(w Widget) bool { return w != nil && r.inLayers(w, i) && !r.inLayers(w, i+1) }
@@ -757,7 +763,9 @@ func (r *Root) Pop(l *Layer) {
 		}
 		break
 	}
-	r.layers = slices.Delete(r.layers, i, i+1)
+	// A new slice: a handler that runs in a loop over the layers may pop
+	// one, and slices.Delete would leave a nil at the loop's end.
+	r.layers = slices.Concat(r.layers[:i], r.layers[i+1:])
 	detach(l.Widget, r)
 	r.dirty = true
 	if p := l.prevFocus; p != nil && (focusIn || (r.focus == nil && !l.cleared)) &&
@@ -766,7 +774,9 @@ func (r *Root) Pop(l *Layer) {
 	}
 	l.prevFocus, l.cleared = nil, false
 	r.publishTitleBar()
-	r.updateHover()
+	if !l.passive { // a tooltip is never under the pointer
+		r.updateHover()
+	}
 }
 
 // Layers returns the layers, bottom first.
@@ -2485,6 +2495,11 @@ func (r *Root) bubble(w Widget, e PointerEvent) Widget {
 
 // updateHover recomputes the hovered chain at the last pointer position
 // and sends Enter and Leave events.
+//
+// A handler of those may change the tree or the layers, which updates
+// the hover again from inside. r.hover therefore always holds just the
+// widgets that were sent an Enter and no Leave yet, and an update that a
+// nested one overtook stops.
 func (r *Root) updateHover() {
 	var target Widget
 	if r.inWindow && r.capture == nil {
@@ -2492,25 +2507,36 @@ func (r *Root) updateHover() {
 	} else if r.capture != nil {
 		return // hover is frozen during a capture
 	}
+	r.hoverGen++
+	gen := r.hoverGen
 	next := chain(target)
 	common := 0
 	for common < len(r.hover) && common < len(next) && r.hover[common] == next[common] {
 		common++
 	}
-	for i := len(r.hover) - 1; i >= common; i-- {
-		w := r.hover[i]
+	changed := len(r.hover) > common || len(next) > common
+	for len(r.hover) > common {
+		w := r.hover[len(r.hover)-1]
+		r.hover = r.hover[:len(r.hover)-1]
 		w.WidgetBase().hovered = false
 		r.pointerEvent(w, PointerEvent{Kind: PointerLeave, Pos: r.pointer})
 		invalidateHover(w)
+		if r.hoverGen != gen {
+			break
+		}
 	}
-	for _, w := range next[common:] {
+	for k := common; k < len(next) && r.hoverGen == gen; k++ {
+		w := next[k]
+		if len(r.hover) != k || w.WidgetBase().root != r {
+			break // a handler took part of the chain out of the tree
+		}
+		r.hover = append(r.hover, w)
 		w.WidgetBase().hovered = true
 		r.pointerEvent(w, PointerEvent{Kind: PointerEnter, Pos: r.pointer})
 		invalidateHover(w)
 	}
-	r.hover = next
 	r.updateCursor()
-	if len(next) > common || len(r.hover) < common {
+	if changed {
 		r.tooltipHover()
 	}
 }

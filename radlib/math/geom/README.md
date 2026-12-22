@@ -1511,7 +1511,7 @@ func MinkowskiSum(a, b Polygon, opt *BoolOptions) (MultiPolygon, error)
 
 MinkowskiSum returns the Minkowski sum of a and b, \{p \+ q : p in a, q in b\}, as a valid MultiPolygon: the area a covers when its origin moves over every point of b. a and b may have holes and need not be valid; each is first cleaned as [Clean](<#Clean>)(MultiPolygon\{p\}.RingSet()) does. A polygon with no area gives an empty result.
 
-MinkowskiSum(a, b.Transform(Scale(\-1, \-1))) gives \{p − q\}, what Clipper2 calls the Minkowski difference. It grows a; it is not an erosion. The erosion of a by b, \{p : p \+ q in a for every q in b\}, is the box of a eroded by b's box, minus the sum of −b with the parts of a's box outside a; the example shows how.
+MinkowskiSum(a, b.Transform(Scale(\-1, \-1))) gives \{p − q\}, what Clipper2 calls the Minkowski difference. It grows a; it is not an erosion. The erosion of a by b, \{p : p \+ q in a for every q in b\}, is the box of a eroded by b's box, minus the sum of −b with the parts of a's box outside a; the example shows how. This needs a tool with area: the sum with a tool of no area is empty, so the cut would be empty too.
 
 The sum is the union of a parallelogram for every pair of edges of a and b, with a translated to one vertex of each ring of b and b to one vertex of each ring of a. It needs 4·n·m raw vertices for inputs of n and m vertices; above MaxVertices it fails with [ErrTooLarge](<#ErrNonFinite>). Two convex polygons without holes take a faster path: their edges merged by angle, n \+ m vertices.
 
@@ -1524,7 +1524,7 @@ Experimental: new in 0.3.
 <details><summary>Example</summary>
 <p>
 
-MinkowskiSum grows a polygon. Eroding one (keeping the points p with p \+ q inside for every q of the tool) takes the complement: erode the box, then cut away the sum of the reflected tool with the parts of the box outside the polygon.
+MinkowskiSum grows a polygon. Eroding one (keeping the points p with p \+ q inside for every q of the tool) takes the complement: erode the box, then cut away the sum of the reflected tool with the parts of the box outside the polygon. The tool must have area: a sum with a point or a segment is empty.
 
 ```go
 package main

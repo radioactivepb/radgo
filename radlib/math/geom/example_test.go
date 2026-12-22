@@ -188,7 +188,8 @@ func ExampleMinkowskiSweep() {
 // MinkowskiSum grows a polygon. Eroding one (keeping the points p with
 // p + q inside for every q of the tool) takes the complement: erode the
 // box, then cut away the sum of the reflected tool with the parts of
-// the box outside the polygon.
+// the box outside the polygon. The tool must have area: a sum with a
+// point or a segment is empty.
 func ExampleMinkowskiSum() {
 	plate := geom.Polygon{
 		Outer: geom.Ring{{0, 0}, {10, 0}, {10, 10}, {0, 10}},

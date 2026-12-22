@@ -38,6 +38,12 @@ type Workbook struct {
 	closer  io.Closer
 	strings []string
 	formats []string // number format code by cell style index
+
+	// stylesPart is the styles part, read again for differential
+	// formats; tails caches each sheet's conditional formats and
+	// validations.
+	stylesPart string
+	tails      *tailCache
 }
 
 // Sheet is a worksheet of a workbook.
@@ -93,7 +99,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	wb := &Workbook{pkg: pkg}
+	wb := &Workbook{pkg: pkg, tails: &tailCache{}}
 	b, err := pkg.Read(main)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
@@ -126,6 +132,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 			}
 		case rel.HasType("/styles"):
 			wb.formats = readStyles(pkg, rel.Target)
+			wb.stylesPart = rel.Target
 		}
 	}
 	for _, s := range doc.Sheets {

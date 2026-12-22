@@ -3,6 +3,7 @@ package xlsx_test
 import (
 	"bytes"
 	"fmt"
+	"image/color"
 	"log"
 	"time"
 
@@ -91,4 +92,36 @@ func ExampleFormatNumber() {
 	//  3/4
 	// Tuesday, December 9, 2025 12:00 PM
 	// 36:00
+}
+
+// Highlight values and limit input to a list.
+func ExampleSheetWriter_AddConditionalFormat() {
+	var b bytes.Buffer
+	w := xlsx.NewWriter(&b, nil)
+	s, _ := w.NewSheet("Scores")
+	for _, v := range []int{3, 8, -1, 6} {
+		s.WriteRow(v, "")
+	}
+	s.AddConditionalFormat(xlsx.ConditionalFormat{
+		Ranges: []xlsx.Range{{FromCol: 0, FromRow: 0, ToCol: 0, ToRow: 3}},
+		Rules: []xlsx.Rule{{
+			Type: xlsx.RuleCellIs, Operator: "greaterThan", Formulas: []string{"5"},
+			Style: &xlsx.Style{Bold: true, Fill: color.NRGBA{0xC6, 0xEF, 0xCE, 0xFF}},
+		}},
+	})
+	s.AddValidation(xlsx.Validation{
+		Ranges: []xlsx.Range{{FromCol: 1, FromRow: 0, ToCol: 1, ToRow: 3}},
+		Type:   "list", List: []string{"pass", "fail"},
+	})
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	wb, _ := xlsx.Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	cfs, _ := wb.Sheets[0].ConditionalFormats()
+	vals, _ := wb.Sheets[0].Validations()
+	fmt.Println(cfs[0].Ranges[0], cfs[0].Rules[0].Operator, cfs[0].Rules[0].Formulas[0])
+	fmt.Println(vals[0].Ranges[0], vals[0].List)
+	// Output:
+	// A1:A4 greaterThan 5
+	// B1:B4 [pass fail]
 }

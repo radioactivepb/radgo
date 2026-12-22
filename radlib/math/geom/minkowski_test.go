@@ -442,3 +442,15 @@ func FuzzMinkowski(f *testing.F) {
 		checkMinkowski(t, out, ca.Rings(), cb.Rings(), false, opt.Grid, rng, 10)
 	})
 }
+
+// BenchmarkMinkowskiSum sums a 100-point star with a 20-point star:
+// 8000 parallelograms.
+func BenchmarkMinkowskiSum(b *testing.B) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	a, c := Polygon{Outer: geomStarRing(rng, 100, 100)}, Polygon{Outer: geomStarRing(rng, 20, 10)}
+	for b.Loop() {
+		if _, err := MinkowskiSum(a, c, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

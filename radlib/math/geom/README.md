@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/math/geom"
 ```
 
-Package geom is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in\-circle predicates, segment and curve intersection, point\-in\-polygon, area and centroid, convex hull, simplification, flattening) and an R\-tree spatial index for hit testing and culling over many shapes.
+Package geom is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in\-circle predicates, segment and curve intersection, point\-in\-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums with a validity check, and an R\-tree spatial index for hit testing and culling over many shapes.
 
 ### When to use it
 
@@ -69,9 +69,16 @@ geom has two levels of precision and never hides an epsilon:
 
 Functions that approximate curves take an explicit tolerance in coordinate units (the maximum distance between the curve and its approximation, or the error of a length).
 
+Polygon boolean operations ([Boolean](<#Boolean>), [Clean](<#Clean>), [UnionAll](<#UnionAll>)), offsets ([OffsetPolygons](<#OffsetPolygons>), [OffsetPolylines](<#OffsetPolylines>)) and Minkowski sums ([MinkowskiSum](<#MinkowskiSum>), [MinkowskiSweep](<#MinkowskiSweep>)) add a third rule: they snap to a grid. Every output vertex is a multiple of [BoolOptions](<#BoolOptions>).Grid, a power of two that by default keeps about 15 significant digits of the largest coordinate. On that grid the work is exact, so:
+
+- every result passes [MultiPolygon.Validate](<#MultiPolygon.Validate>);
+- a boolean result is within Grid·√2/2 of the exact one, an offset within that plus the offset's Tolerance, a Minkowski sum within 3·Grid;
+- parts thinner than about Grid vanish and vertices closer than that merge (pass a coarser Grid to clean up more);
+- results are the same bits on every platform: no step depends on how a platform rounds or fuses floating\-point operations.
+
 ### Untrusted input
 
-Functions whose work is more than linear in their input take an options struct with [Limits](<#Limits>) and return an error. Coordinates that are NaN or infinite are rejected with an error wrapping [ErrNonFinite](<#ErrNonFinite>); inputs with more than [DefaultMaxVertices](<#DefaultMaxVertices>) vertices, or that would take more than [DefaultMaxWork](<#DefaultMaxVertices>) steps, fail with an error wrapping [ErrTooLarge](<#ErrNonFinite>). Curve flattening is capped at [DefaultMaxFlattenSegments](<#DefaultMaxVertices>) segments per curve and curve searches have fixed work bounds. Other functions take no limits; they return NaN, an empty result or a documented zero value for non\-finite input instead of an error. No function panics on bad geometry. The R\-tree refuses boxes that are empty or not finite.
+Functions whose work is more than linear in their input take an options struct with [Limits](<#Limits>) and return an error. Coordinates that are NaN or infinite are rejected with an error wrapping [ErrNonFinite](<#ErrNonFinite>); inputs with more than [DefaultMaxVertices](<#DefaultMaxVertices>) vertices, or that would take more than [DefaultMaxWork](<#DefaultMaxVertices>) steps or find more than [DefaultMaxIntersections](<#DefaultMaxVertices>) crossings, fail with an error wrapping [ErrTooLarge](<#ErrNonFinite>). Coordinates too large for the snap grid fail with [ErrRange](<#ErrNonFinite>). Curve flattening is capped at [DefaultMaxFlattenSegments](<#DefaultMaxVertices>) segments per curve and curve searches have fixed work bounds. Other functions take no limits; they return NaN, an empty result or a documented zero value for non\-finite input instead of an error. No function panics on bad geometry. The R\-tree refuses boxes that are empty or not finite.
 
 ### Ownership
 
@@ -83,7 +90,7 @@ Every type except [RTree](<#RTree>) is a plain value with no hidden state, and e
 
 ### Status
 
-Experimental: new in 0.3.0 and not yet reviewed; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. Not yet compared with a reference implementation (Shewchuk's predicates.c, Clipper2, a CAD kernel). [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator on random and fuzzed polygons. Polygon boolean operations, offsetting, triangulation and cubic–cubic intersection are planned and not in the API yet; see DESIGN.md.
+Experimental: new in 0.3.0; the API may change in any release. The predicates are tested against exact math/big evaluation on random and nearly degenerate input, the curve and arc code against dense sampling and independent formulas, and the R\-tree against brute\-force search under random inserts and deletes. [Polygon.Validate](<#Polygon.Validate>) is checked against a brute\-force validator. Boolean operations are checked against exact point\-in\-polygon tests, offsets against exact distances and Minkowski sums against an exact overlap test, all on random and fuzzed input, and all three against recorded outputs of Clipper2 1.5.4 (by area and point samples, not vertex by vertex). A hash of a fixed corpus of results is compared across platforms. The predicates are not yet compared with Shewchuk's predicates.c. Triangulation and cubic–cubic intersection are planned and not in the API yet; see DESIGN.md.
 
 <details><summary>Example</summary>
 <p>
@@ -201,6 +208,8 @@ inside boundary outside
   - [func Clean(rs RingSet, opt \*BoolOptions) (MultiPolygon, error)](<#Clean>)
   - [func Difference(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Difference>)
   - [func Intersection(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Intersection>)
+  - [func MinkowskiSum(a, b Polygon, opt \*BoolOptions) (MultiPolygon, error)](<#MinkowskiSum>)
+  - [func MinkowskiSweep(shape Polygon, path Polyline, opt \*BoolOptions) (MultiPolygon, error)](<#MinkowskiSweep>)
   - [func OffsetPolygons(mp MultiPolygon, delta float64, opt \*OffsetOptions) (MultiPolygon, error)](<#OffsetPolygons>)
   - [func OffsetPolylines(lines []Polyline, delta float64, end EndStyle, opt \*OffsetOptions) (MultiPolygon, error)](<#OffsetPolylines>)
   - [func Union(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Union>)
@@ -835,6 +844,43 @@ type BoolOptions struct {
 }
 ```
 
+<details><summary>Example</summary>
+<p>
+
+The default grid keeps about 15 significant digits, so a sliver a millionth wide survives. A coarser Grid removes it.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	a := geom.RingSet{Rings: []geom.Ring{{{0, 0}, {10, 0}, {10, 10}, {0, 10}}}}
+	b := geom.RingSet{Rings: []geom.Ring{{{0, 0}, {10.000001, 0}, {10.000001, 10}, {0, 10}}}}
+	for _, grid := range []float64{0, 1.0 / 1024} {
+		out, err := geom.Boolean(geom.OpDifference, b, a, &geom.BoolOptions{Grid: grid})
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("grid %g: %d polygons\n", grid, len(out))
+	}
+}
+```
+
+#### Output
+
+```
+grid 0: 1 polygons
+grid 0.0009765625: 0 polygons
+```
+
+</p>
+</details>
+
 <a name="CubicBez"></a>
 ## type CubicBez
 
@@ -1347,6 +1393,44 @@ Errors: [ErrNonFinite](<#ErrNonFinite>) in an [\\\*InputError](<#InputError>) na
 
 Experimental: new in 0.3.
 
+<details><summary>Example</summary>
+<p>
+
+Two overlapping squares: their union, intersection and difference.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	a := geom.RingSet{Rings: []geom.Ring{{{0, 0}, {4, 0}, {4, 4}, {0, 4}}}}
+	b := geom.RingSet{Rings: []geom.Ring{{{2, 2}, {6, 2}, {6, 6}, {2, 6}}}}
+	for _, op := range []geom.BoolOp{geom.OpUnion, geom.OpIntersection, geom.OpDifference} {
+		out, err := geom.Boolean(op, a, b, nil)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(op, out.Area(), out[0].Outer)
+	}
+}
+```
+
+#### Output
+
+```
+union 28 [{0 0} {4 0} {4 2} {6 2} {6 6} {2 6} {2 4} {0 4}]
+intersection 4 [{2 2} {4 2} {4 4} {2 4}]
+difference 12 [{0 0} {4 0} {4 2} {2 2} {2 4} {0 4}]
+```
+
+</p>
+</details>
+
 <a name="Clean"></a>
 ### func Clean
 
@@ -1357,6 +1441,44 @@ func Clean(rs RingSet, opt *BoolOptions) (MultiPolygon, error)
 Clean turns rings under a fill rule into valid polygons: it removes self\-intersections, spikes, overlaps, repeated points and parts thinner than the grid. It is Boolean(OpUnion, rs, RingSet\{\}, opt). To repair a Polygon that fails [Polygon.Validate](<#Polygon.Validate>), use Clean(MultiPolygon\{p\}.RingSet(), nil), which drops loops that turn against the rest of their ring, or Clean with NonZero or EvenOdd to read the rings as an SVG path would.
 
 Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+Clean repairs a ring that crosses itself. Under the Positive rule the loop that turns the other way is dropped; NonZero keeps it, as an SVG path with fill\-rule nonzero would.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	bowtie := geom.Ring{{0, 0}, {2, 2}, {2, 0}, {0, 2}}
+	fmt.Println(geom.Polygon{Outer: bowtie}.Validate(nil))
+	for _, rule := range []geom.FillRule{geom.Positive, geom.NonZero} {
+		out, err := geom.Clean(geom.RingSet{Rings: []geom.Ring{bowtie}, Rule: rule}, nil)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(rule, len(out), out.Area())
+	}
+}
+```
+
+#### Output
+
+```
+geom: Validate: ring 0 vertex 0: self-intersection at (1, 1): geom: invalid input
+positive 1 1
+nonzero 2 2
+```
+
+</p>
+</details>
 
 <a name="Difference"></a>
 ### func Difference
@@ -1380,6 +1502,74 @@ Intersection returns the region in both a and b; see [Boolean](<#Boolean>).
 
 Experimental: new in 0.3.
 
+<a name="MinkowskiSum"></a>
+### func MinkowskiSum
+
+```go
+func MinkowskiSum(a, b Polygon, opt *BoolOptions) (MultiPolygon, error)
+```
+
+MinkowskiSum returns the Minkowski sum of a and b, \{p \+ q : p in a, q in b\}, as a valid MultiPolygon: the area a covers when its origin moves over every point of b. a and b may have holes and need not be valid; each is first cleaned as [Clean](<#Clean>)(MultiPolygon\{p\}.RingSet()) does. A polygon with no area gives an empty result. To erode a by b (the Minkowski difference), pass b turned half a turn about the origin: b.Transform(Scale(\-1, \-1)).
+
+The sum is the union of a parallelogram for every pair of edges of a and b, with a translated to one vertex of each ring of b and b to one vertex of each ring of a. It needs 4·n·m raw vertices for inputs of n and m vertices; above MaxVertices it fails with [ErrTooLarge](<#ErrNonFinite>). Two convex polygons without holes take a faster path: their edges merged by angle, n \+ m vertices.
+
+opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest power of two with 2·(max|a| \+ max|b|)/Grid ≤ 2^50, where max|a| is a's largest |coordinate|. Both inputs are snapped to the grid before the sums are formed, so every sum is exact, and the result is within 3·Grid of the exact sum.
+
+Errors: [ErrNonFinite](<#ErrNonFinite>) (an [InputError](<#InputError>) with Input 0 for a, 1 for b) for a NaN or infinite coordinate; [ErrTooLarge](<#ErrNonFinite>) for too many vertices or too much work; [ErrRange](<#ErrNonFinite>) when the coordinates do not fit the grid.
+
+Experimental: new in 0.3.
+
+<a name="MinkowskiSweep"></a>
+### func MinkowskiSweep
+
+```go
+func MinkowskiSweep(shape Polygon, path Polyline, opt *BoolOptions) (MultiPolygon, error)
+```
+
+MinkowskiSweep returns the area shape covers as its origin moves along path, from the first point to the last (a tool swept along a tool path), as a valid MultiPolygon. shape may have holes and need not be valid; it is first cleaned as [MinkowskiSum](<#MinkowskiSum>) does. A path of one point gives shape moved to it; an empty path or a shape with no area gives an empty result.
+
+For a path whose ends are further apart than shape is wide, the result is Clipper2's MinkowskiSum(pattern, path, isClosed=false). Clipper2 sweeps only the boundary of the pattern, so near the ends of a shorter path it may leave holes that this function fills.
+
+The method, the grid and the error bound are those of [MinkowskiSum](<#MinkowskiSum>), with the path as the second input: the union of a parallelogram for every edge of shape and segment of path, with shape moved to the first point of path. It needs 4·n·(m−1) raw vertices for a shape of n vertices and a path of m.
+
+Errors: as for [MinkowskiSum](<#MinkowskiSum>), with Input 1 and Ring 0 naming the path.
+
+Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+The area a square tool covers along an L\-shaped path.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	tool := geom.Polygon{Outer: geom.Ring{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}}
+	path := geom.Polyline{{0, 0}, {10, 0}, {10, 10}}
+	out, err := geom.MinkowskiSweep(tool, path, nil)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(out.Area(), out[0].Outer)
+}
+```
+
+#### Output
+
+```
+44 [{-1 -1} {11 -1} {11 11} {9 11} {9 1} {-1 1}]
+```
+
+</p>
+</details>
+
 <a name="OffsetPolygons"></a>
 ### func OffsetPolygons
 
@@ -1395,6 +1585,47 @@ Errors: as for [Boolean](<#Boolean>), plus [ErrNonFinite](<#ErrNonFinite>) for a
 
 Experimental: new in 0.3.
 
+<details><summary>Example</summary>
+<p>
+
+A square grown by 1 with each join style. The square join cuts each corner at distance 1 from the vertex; round joins are inscribed polygons within Tolerance of the arc.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	square := geom.MultiPolygon{{Outer: geom.Ring{{0, 0}, {2, 0}, {2, 2}, {0, 2}}}}
+	for _, j := range []geom.JoinStyle{geom.JoinMiter, geom.JoinSquare, geom.JoinBevel, geom.JoinRound} {
+		out, err := geom.OffsetPolygons(square, 1, &geom.OffsetOptions{Join: j})
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("%s: area %.3f, %d vertices\n", j, out.Area(), len(out[0].Outer))
+	}
+	shrunk, _ := geom.OffsetPolygons(square, -0.5, nil)
+	fmt.Println("shrunk:", shrunk[0].Outer)
+}
+```
+
+#### Output
+
+```
+miter: area 16.000, 4 vertices
+square: area 15.314, 8 vertices
+bevel: area 14.000, 8 vertices
+round: area 15.140, 132 vertices
+shrunk: [{0.5 0.5} {1.5 0.5} {1.5 1.5} {0.5 1.5}]
+```
+
+</p>
+</details>
+
 <a name="OffsetPolylines"></a>
 ### func OffsetPolylines
 
@@ -1409,6 +1640,39 @@ With JoinRound and EndRound the result is, within Tolerance plus Grid·√2/2, t
 Errors: as for [OffsetPolygons](<#OffsetPolygons>), plus [ErrInvalid](<#ErrNonFinite>) for a negative delta or an unknown end style.
 
 Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+A line 2 units wide with round ends.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	line := geom.Polyline{{0, 0}, {10, 0}}
+	out, err := geom.OffsetPolylines([]geom.Polyline{line}, 1, geom.EndRound, &geom.OffsetOptions{Join: geom.JoinRound})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("area %.2f (20 + π)\n", out.Area())
+}
+```
+
+#### Output
+
+```
+area 23.14 (20 + π)
+```
+
+</p>
+</details>
 
 <a name="Union"></a>
 ### func Union

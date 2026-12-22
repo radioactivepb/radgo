@@ -333,9 +333,20 @@ func cronShort(ts []time.Time) []string {
 	return out
 }
 
+// cronMustEnd stops the test run with every goroutine's stack if the test
+// is not done in a minute: a search that never ends would otherwise hold
+// up the package until go test's own limit.
+func cronMustEnd(t *testing.T) {
+	t.Helper()
+	name := t.Name()
+	timer := time.AfterFunc(time.Minute, func() { panic(name + ": Next or Prev does not end") })
+	t.Cleanup(func() { timer.Stop() })
+}
+
 // TestNextPrevProperties checks, at random times in zones with DST,
 // that no run lies between t and Next(t) or between Prev(t) and t.
 func TestNextPrevProperties(t *testing.T) {
+	cronMustEnd(t)
 	rng := rand.New(rand.NewPCG(1, 2))
 	locs := []*time.Location{cronLoc(t, "America/New_York"), cronLoc(t, "Australia/Lord_Howe"), cronLoc(t, "Europe/Berlin"), time.UTC}
 	specs := []string{"30 2 * * *", "*/7 * * * * *", "0 0 29 2 *", "0 9 * * MON-FRI", "@hourly", "15 1 1 * *", "@every 45m", "0 0 13 * 5"}
@@ -360,6 +371,45 @@ func TestNextPrevProperties(t *testing.T) {
 		}
 		if nn := s.Next(pv); nn.Before(at) {
 			t.Fatalf("%q in %v: Next(Prev(%s)) = %s, before it (prev %s)", s, loc, at, nn, pv)
+		}
+	}
+}
+
+// TestLeapYearEnd checks Next and Prev around the last UTC day of a leap
+// year, where Time.ZoneBounds of many Go releases gives an end that is not
+// after the time (golang.org/issue/81583) and Next looped forever. 2048
+// lies past the changes any zone database lists one by one, so the zone's
+// rule for later years, which has the bug, gives them.
+func TestLeapYearEnd(t *testing.T) {
+	cronMustEnd(t)
+	for _, name := range []string{"America/New_York", "Europe/Berlin", "Australia/Lord_Howe", "Pacific/Auckland", "UTC", "Asia/Kolkata"} {
+		loc := cronLoc(t, name)
+		for _, year := range []int{2028, 2047, 2048} {
+			from := time.Date(year, 12, 29, 12, 0, 0, 0, time.UTC).In(loc)
+			to := from.AddDate(0, 0, 5)
+			for _, spec := range []string{"* * * * *", "*/15 * * * *", "30 2 * * *", "0 0 * * *", "0 19 31 12 *", "0 0 1 1 *", "0 9 * * 1-5"} {
+				s := cronParse(t, spec, loc)
+				want := cronRefRuns(s, from, to)
+				var got, back []time.Time
+				for n := s.Next(from.Add(-1)); n.Before(to); n = s.Next(n) {
+					got = append(got, n)
+				}
+				if !cronSameTimes(got, want) {
+					t.Errorf("%s %d %q: Next gives %v, model %v", name, year, spec, cronShort(got), cronShort(want))
+				}
+				for p := s.Prev(to); !p.Before(from); p = s.Prev(p) {
+					back = append(back, p)
+				}
+				slices.Reverse(back)
+				if !cronSameTimes(back, want) {
+					t.Errorf("%s %d %q: Prev gives %v, model %v", name, year, spec, cronShort(back), cronShort(want))
+				}
+			}
+			// A search that goes past the year's end.
+			s := cronParse(t, "30 2 29 2 *", loc)
+			if n, w := s.Next(from), time.Date(year/4*4+4, 2, 29, 2, 30, 0, 0, loc); !n.Equal(w) {
+				t.Errorf("%s: next 29 February after %s = %s, want %s", name, from, n, w)
+			}
 		}
 	}
 }

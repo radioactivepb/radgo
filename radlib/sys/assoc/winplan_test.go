@@ -200,7 +200,7 @@ func TestWinUnregisterPlan(t *testing.T) {
 	ops := winUnregisterPlan(app, m)
 	var got []string
 	for _, op := range ops {
-		s := []string{"set", "delvalue", "deltree"}[op.kind] + " " + op.key
+		s := []string{"set", "delvalue", "deltree", "delempty"}[op.kind] + " " + op.key
 		if op.kind == winDelValue {
 			s += "|" + op.name
 		}
@@ -214,11 +214,17 @@ func TestWinUnregisterPlan(t *testing.T) {
 		`delvalue Software\Classes\.ex\OpenWithProgids|org.example.App.ex`,
 		`delvalue Software\Classes\.ex| if =org.example.App.ex`,
 		`delvalue Software\Classes\.ex|Content Type if Content Type=application/x-example`,
+		`delempty Software\Classes\.ex\OpenWithProgids`,
+		`delempty Software\Classes\.ex`,
 		`delvalue Software\Classes\.exb\OpenWithProgids|org.example.App.ex`,
 		`delvalue Software\Classes\.exb| if =org.example.App.ex`,
 		`delvalue Software\Classes\.exb|Content Type if Content Type=application/x-example`,
+		`delempty Software\Classes\.exb\OpenWithProgids`,
+		`delempty Software\Classes\.exb`,
 		`delvalue Software\Classes\.png\OpenWithProgids|org.example.App.png`,
 		`delvalue Software\Classes\.png| if =org.example.App.png`,
+		`delempty Software\Classes\.png\OpenWithProgids`,
+		`delempty Software\Classes\.png`,
 		`deltree Software\Classes\org.example.App.ex`,
 		`deltree Software\Classes\org.example.App.png`,
 		`deltree Software\radlib\assoc\org.example.App`,
@@ -235,8 +241,8 @@ func TestWinUnregisterPlan(t *testing.T) {
 func winPlanLines(ops []winOp) []string {
 	var got []string
 	for _, op := range ops {
-		s := []string{"set", "delvalue", "deltree"}[op.kind] + " " + op.key
-		if op.kind != winDelTree {
+		s := []string{"set", "delvalue", "deltree", "delempty"}[op.kind] + " " + op.key
+		if op.kind != winDelTree && op.kind != winDelEmpty {
 			s += "|" + op.name
 		}
 		if op.kind == winSet {
@@ -331,6 +337,8 @@ func TestWinUnregisterPlanGuard(t *testing.T) {
 		`deltree Software\Classes\ok if RadlibAssocApp=org.example.App`,
 		`delvalue Software\Classes\.ok\OpenWithProgids|org.example.App.ok`,
 		`delvalue Software\Classes\.ok| if =org.example.App.ok`,
+		`delempty Software\Classes\.ok\OpenWithProgids`,
+		`delempty Software\Classes\.ok`,
 		`deltree Software\Classes\org.example.App.ok`,
 		`deltree Software\radlib\assoc\org.example.App`,
 	}

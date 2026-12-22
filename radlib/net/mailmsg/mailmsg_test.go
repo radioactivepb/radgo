@@ -481,6 +481,34 @@ func TestEncodedLineWidth(t *testing.T) {
 	}
 }
 
+// TestLineWidthWithSeparator: the ";" after a parameter and the "," after
+// an address count too; a line that was full without them came to 79
+// characters (#102).
+func TestLineWidthWithSeparator(t *testing.T) {
+	for n := 1; n <= 80; n++ {
+		s := strings.Repeat("a", n)
+		m := &Message{
+			From: addr("", "me@example.com"),
+			To:   []*mail.Address{addr("", s[:min(n, 59)]+"@example.com"), addr(s, "b@example.com"), addr("", "c@example.com")},
+			Text: "x",
+			Attachments: []*Part{{
+				ContentType: "application/x-" + s[:min(n, 49)] + "; a=" + s[:min(n, 72)] + `; b="` + s[:min(n, 70)] + `"; c=d`,
+				Filename:    s[:min(n, 60)] + ".txt",
+				Data:        []byte("x"),
+			}},
+		}
+		raw := write(t, m)
+		for _, l := range strings.Split(string(raw), "\r\n") {
+			if len(l) > lineWidth {
+				t.Errorf("length %d: line of %d characters: %q", n, len(l), l)
+			}
+		}
+		if _, leaves := parse(t, raw); leaves[1].filename != m.Attachments[0].Filename {
+			t.Errorf("length %d: file name %q", n, leaves[1].filename)
+		}
+	}
+}
+
 func TestInvalid(t *testing.T) {
 	base := func() *Message {
 		return &Message{From: addr("", "a@b.example"), To: []*mail.Address{addr("", "c@d.example")}}

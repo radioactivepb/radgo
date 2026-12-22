@@ -13,7 +13,7 @@ func TestShowPopoverNear(t *testing.T) {
 	owner := NewLabel("owner")
 	r, _ := newTestRoot(t, 400, 300, NewStack(owner))
 	owner.SetDirection(DirRTL)
-	dark := MustTheme(Dark)
+	dark := testTheme(t, Dark)
 	owner.SetTheme(dark)
 	content := NewLabel("content")
 	closed := 0

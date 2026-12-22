@@ -1219,6 +1219,34 @@ func (rd *Reader) loadCues() {
 	rd.sortCues()
 }
 
+// clusterTime reads the Timestamp of cluster e, whose header was read
+// last. ok is false when e has none before its blocks. The reader is left
+// after the Timestamp or, without one, at a child of e or at its end.
+func (rd *Reader) clusterTime(e Element) (ms int64, ok bool, err error) {
+	er := rd.er
+	// A CRC-32 may come before the Timestamp, as in the files of ffmpeg.
+	for e.Size < 0 || er.Pos() < e.End() {
+		c, err := er.Next()
+		if err != nil {
+			return 0, false, err
+		}
+		if c.ID == idSimpleBlock || c.ID == idBlockGroup || c.ID == idCluster {
+			return 0, false, er.SeekTo(c.Offset)
+		}
+		if c.Size < 0 || e.Size >= 0 && c.End() > e.End() {
+			return 0, false, ErrFormat
+		}
+		if c.ID == idTimestamp {
+			p, err := er.Payload(c, 8)
+			return int64(readUint(p)), err == nil, err
+		}
+		if err := er.Skip(c.Size); err != nil {
+			return 0, false, err
+		}
+	}
+	return 0, false, nil
+}
+
 // scanClusters walks the cluster headers from the first cluster and
 // returns the offset of the last one starting at or before target.
 func (rd *Reader) scanClusters(target int64) int64 {
@@ -1238,19 +1266,15 @@ func (rd *Reader) scanClusters(target int64) int64 {
 			}
 			continue
 		}
-		// The cluster Timestamp is its first child in practice.
-		c, err := er.Next()
+		ms, ok, err := rd.clusterTime(e)
 		if err != nil {
-			return best
+			if e.Size < 0 || er.SeekTo(e.End()) != nil {
+				return best
+			}
+			continue // damaged inside: its size leads on to the next one
 		}
-		if c.ID == idTimestamp {
-			p, err := er.Payload(c, 8)
-			if err != nil {
-				return best
-			}
-			if int64(readUint(p)) > target {
-				return best
-			}
+		if ok && ms > target {
+			return best
 		}
 		best = e.Offset
 		if e.Size < 0 {

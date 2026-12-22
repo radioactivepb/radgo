@@ -26,6 +26,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/words"
 )
 
 // uiaRange is the impl of a text range object.
@@ -185,9 +186,9 @@ var segIndex struct {
 // segmenting from each "\n" line start, because both break after every
 // line break (UAX #29 GB4, WB3a).
 func segBounds(s string, unit int32) []int32 {
-	k, first := 0, segment.FirstGrapheme[string]
+	k, segs := 0, segment.Graphemes(s)
 	if unit == textUnitWord {
-		k, first = 1, segment.FirstWord[string]
+		k, segs = 1, segment.WordsOptions(s, &words.Options)
 	}
 	segIndex.Lock()
 	if bs := segIndex.at[k]; bs != nil && segIndex.s[k] == s {
@@ -196,14 +197,13 @@ func segBounds(s string, unit int32) []int32 {
 	}
 	segIndex.Unlock()
 	bs := []int32{0}
-	for p := 0; p < len(s); {
-		n := first(s[p:])
-		if n <= 0 {
-			n = 1
+	p := 0
+	for seg := range segs {
+		// Invalid UTF-8 can end a segment inside what counts as one
+		// character elsewhere; the boundary moves to the next start.
+		if p += len(seg); p == len(s) || utf8.RuneStart(s[p]) {
+			bs = append(bs, int32(p))
 		}
-		for p += n; p < len(s) && !utf8.RuneStart(s[p]); p++ {
-		}
-		bs = append(bs, int32(p))
 	}
 	segIndex.Lock()
 	segIndex.s[k], segIndex.at[k] = s, bs

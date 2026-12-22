@@ -74,7 +74,9 @@
 // Text with none of these scripts never loads a list. Build with
 // -tags radui_nodict to leave the word lists out; these scripts then
 // break only at spaces and punctuation, and a word too long for the line
-// is broken between characters.
+// is broken between characters. The widgets and the accessibility tree find
+// words with the same lists, and the tag leaves them out there too: a double
+// click then selects one character.
 //
 // # Units and concurrency
 //

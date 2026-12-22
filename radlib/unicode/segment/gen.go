@@ -72,6 +72,20 @@ func main() {
 	}
 	w := rtable.NewBuilder(0)
 	load(w, p("WordBreakProperty.txt"), wNames, 0x1F, 0)
+	// Complex-context letters are Other to UAX #29; a class of their own
+	// lets a Dictionary find runs of them.
+	for _, l := range ucd.Must(ucd.Parse(p("LineBreak.txt"))) {
+		if l.Fields[0] != "SA" {
+			continue
+		}
+		for r := l.Lo; r <= l.Hi; r++ {
+			if w.Get(r) == 0 {
+				w.Set(r, uint16(len(wNames)))
+			} else if v := wNames[w.Get(r)]; v != "Extend" {
+				log.Fatalf("U+%04X is SA and %s", r, v)
+			}
+		}
+	}
 	s := rtable.NewBuilder(0)
 	load(s, p("SentenceBreakProperty.txt"), sNames, 0xF, 0)
 
@@ -81,6 +95,7 @@ func main() {
 	fmt.Fprintf(&out, "// UnicodeVersion is the Unicode version the tables were built from.\nconst UnicodeVersion = %q\n\n", *version)
 	out.WriteString("// graphemeTable: bits 0-3 Grapheme_Cluster_Break, bit 4 Extended_Pictographic, bits 5-6 InCB.\n")
 	out.WriteString(g.Build8().GoString("graphemeTable"))
+	out.WriteString("// wordTable: Word_Break; the value after the last is Other with Line_Break SA.\n")
 	out.WriteString(w.Build8().GoString("wordTable"))
 	out.WriteString(s.Build8().GoString("sentenceTable"))
 	src, err := format.Source(out.Bytes())

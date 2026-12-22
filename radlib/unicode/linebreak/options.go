@@ -13,7 +13,8 @@ type Dictionary interface {
 	// where a new word starts, excluding 0 and len(run), in increasing
 	// order, and returns dst. run is one run of SA characters with the
 	// combining marks attached to them, at most 1024 runes long (longer
-	// runs are passed in overlapping pieces). WordBreaks must not keep
+	// runs are passed in overlapping pieces; a piece may start with
+	// marks when a run holds hundreds of them). WordBreaks must not keep
 	// run or modify it. A Dictionary that does not know the script
 	// appends nothing.
 	//
@@ -92,6 +93,9 @@ func startRun[T Text](b *Breaker[T], start int) {
 		b.sa = sa
 	}
 	s := b.s
+	// A continued run may restart at a mark (when a long stretch of
+	// marks has no base to restart at); it belongs to the run.
+	marksOK := sa.cont && start == sa.end
 	sa.runes, sa.offs = sa.runes[:0], sa.offs[:0]
 	sa.queue, sa.qi = sa.queue[:0], 0
 	sa.cont = false
@@ -99,7 +103,7 @@ func startRun[T Text](b *Breaker[T], start int) {
 	for p < len(s) {
 		r, n := utf8g.DecodeRune(s[p:])
 		u := lookup(r)
-		if u.flags&flagSA == 0 && !(markClass(u.cl) && len(sa.runes) > 0) {
+		if u.flags&flagSA == 0 && !(markClass(u.cl) && (marksOK || len(sa.runes) > 0)) {
 			break
 		}
 		if len(sa.runes) == maxWindow {
@@ -111,6 +115,10 @@ func startRun[T Text](b *Breaker[T], start int) {
 		p += n
 	}
 	n := len(sa.runes)
+	if n == 0 {
+		sa.end = start
+		return
+	}
 	sa.offs = append(sa.offs, p) // offs[n]: where the window's runes end
 	// isBase reports whether a window may start at rune k (k <= n): not
 	// at a mark and not just after a ZWJ.
@@ -161,7 +169,8 @@ func startRun[T Text](b *Breaker[T], start int) {
 		// No break kept in the second half: restart just before the
 		// margin, so breaks dropped there are found again (a break at
 		// a window's start is not reported), at a base character if
-		// there is one.
+		// there is one in the second half, else at a mark. Either way
+		// the next window starts at least cut/2 runes further on.
 		k := limit - 1
 		for j := limit - 1; j > cut/2; j-- {
 			if isBase(j) {

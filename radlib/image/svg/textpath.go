@@ -57,7 +57,15 @@ func newFlowGeom(p *gfx.Path, budget int) *flowGeom {
 		l := math.Hypot(q.X-cur.X, q.Y-cur.Y)
 		if !math.IsNaN(l) && !math.IsInf(l, 0) {
 			curve.a, curve.b, curve.cum, curve.len = cur, q, fp.length, l
-			fp.segs = append(fp.segs, curve)
+			// Zero-length segments have no direction and are skipped on
+			// lookup; only a path made of nothing else keeps one.
+			switch {
+			case len(fp.segs) == 1 && fp.segs[0].len == 0:
+				fp.segs[0] = curve
+			case l == 0 && len(fp.segs) > 0:
+			default:
+				fp.segs = append(fp.segs, curve)
+			}
 			fp.length += l
 		}
 		cur = q

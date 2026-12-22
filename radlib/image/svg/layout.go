@@ -59,7 +59,8 @@ type spanStyle struct {
 	variations string
 }
 
-// textCache holds what a document's text has loaded.
+// textCache holds what a document's text has loaded. SVG images the
+// document draws share it.
 type textCache struct {
 	instances map[instKey]*sfnt.Font
 	shapers   map[*sfnt.Font]*shape.Font
@@ -70,8 +71,8 @@ type textCache struct {
 	used      map[string][]*sfnt.Font // fallback faces found, by request
 	scratch   sfnt.Outline
 	// asked counts FontSource calls, faces the distinct faces they
-	// returned; both are bounded per document (maxFontCalls,
-	// maxFaces), since each call can read a font file.
+	// returned; both are bounded per document, SVG images included
+	// (maxFontCalls, maxFaces), since each call can read a font file.
 	asked  int
 	faces  map[*sfnt.Font]bool
 	byFile map[fontKey]*sfnt.Font // a FontSet's files opened so far
@@ -81,16 +82,24 @@ type textCache struct {
 	flowByData map[string]*flowGeom
 	flowSegs   int
 	faceList   []*sfnt.Font // the faces found, in order
+	// glyphSegsLeft is how many more outline segments the text may
+	// draw (maxGlyphSegs).
+	glyphSegsLeft int
 }
 
-// Per-document bounds on font lookups. Past them, characters use the
-// faces already found.
+// Per-document bounds on font lookups, shared with the SVG images a
+// document draws. Past them, characters use the faces already found.
 const (
 	maxFontCalls = 4096
 	maxFaces     = 64 // font files a document may open
 	maxInstances = 64
 	maxFamilies  = 16
 )
+
+// maxGlyphSegs bounds the glyph outline segments a document's text
+// draws, SVG images included, unless MaxTextChars is negative: about
+// 100,000 characters of Latin text.
+const maxGlyphSegs = 1 << 22
 
 // askFace calls the FontSource within the document's bounds. For a
 // FontSet it keeps each font file it opens for the rest of the
@@ -162,6 +171,10 @@ func (c *conv) textCache() *textCache {
 			byFile:     map[fontKey]*sfnt.Font{},
 			flowByElem: map[flowKey]*flowGeom{},
 			flowByData: map[string]*flowGeom{},
+		}
+		c.tcache.glyphSegsLeft = maxGlyphSegs
+		if c.opts.MaxTextChars < 0 {
+			c.tcache.glyphSegsLeft = math.MaxInt
 		}
 	}
 	return c.tcache
@@ -269,19 +282,14 @@ func (c *conv) inherit(d *textDoc) {
 			*in = d.inh[el.parent]
 		} else {
 			// The text element: what comes from outside it.
-			in.lang = textLang(el.e.parent)
-			for p := el.e.parent; p != nil; p = p.parent {
-				if v, ok := p.attr("dominant-baseline"); ok && strings.TrimSpace(v) != "inherit" {
-					in.dominant = strings.ToLower(strings.TrimSpace(v))
-					break
-				}
+			if p := el.e.parent; p != nil {
+				in.lang, _ = c.inherited(p, ancLang)
+				in.dominant, _ = c.inherited(p, ancDominant)
 			}
-			for k, name := range decoNames {
-				for p := el.s.Parent(); p != nil; p = p.Parent() {
-					if hasDecoration(p, name) {
-						in.deco[k] = el.s
-						break
-					}
+			bits := c.decorations(el.s.Parent())
+			for k := range decoNames {
+				if bits&(1<<k) != 0 {
+					in.deco[k] = el.s
 				}
 			}
 		}
@@ -446,20 +454,6 @@ func fontStretch(vs []css.Value) float64 {
 		return 200
 	}
 	return 100
-}
-
-// textLang is the language from xml:lang or lang on e or an ancestor;
-// e may be nil.
-func textLang(e *Element) string {
-	for p := e; p != nil; p = p.parent {
-		if v, ok := p.Attrib(XMLNS, "lang"); ok {
-			return strings.TrimSpace(v)
-		}
-		if v, ok := p.attr("lang"); ok {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
 }
 
 // numericFeatures maps font-variant-numeric values to features.
@@ -1099,6 +1093,13 @@ func (c *conv) appendGlyph(p *gfx.Path, gl placedGlyph, xf gfx.Affine) {
 	if len(segs) == 0 {
 		return
 	}
+	tc := c.textCache()
+	if len(segs) > tc.glyphSegsLeft {
+		// Past the outline budget, glyphs are left out.
+		tc.glyphSegsLeft = 0
+		return
+	}
+	tc.glyphSegsLeft -= len(segs)
 	m := gfx.Affine{A: gl.scale, D: -gl.scale, E: gl.x, F: gl.y}
 	if gl.oblique {
 		m.C = gl.scale * syntheticSlant

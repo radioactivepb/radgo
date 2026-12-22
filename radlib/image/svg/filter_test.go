@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"testing"
@@ -255,4 +256,51 @@ func TestFilterWholeReviewFixes(t *testing.T) {
 		`<rect width="20" height="20" filter="url(#f)"/>`
 	cvWant(t, "feImage with an empty subregion", cvPixel(t, nil, body, 5, 5), cvClear)
 	cvWant(t, "feImage control", cvPixel(t, nil, strings.Replace(body, `width="0" height="0"`, `width="20" height="20"`, 1), 5, 5), cvGreen)
+}
+
+func TestFilterSecurityReviewFixes(t *testing.T) {
+	// A big filter costs budget each time it is used.
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><filter id="f"><feComponentTransfer><feFuncR type="table" tableValues="`)
+	b.WriteString(strings.Repeat("0 1 ", 250000))
+	b.WriteString(`"/></feComponentTransfer></filter>`)
+	b.WriteString(strings.Repeat(`<rect width="20" height="20" filter="url(#f)"/>`, 20000))
+	b.WriteString(`</svg>`)
+	start := time.Now()
+	doc, err := ParseString(b.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("big filter used 20,000 times: %v", d)
+	}
+	filtered := len(filteredGroups(doc.Root))
+	if filtered == 0 || filtered > 100 {
+		t.Errorf("%d filtered elements", filtered)
+	}
+	// An feImage of a data: URL renders with the renderer's budgets.
+	doc, err = ParseString(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><filter id="f"><feImage href="data:image/svg+xml;base64,`+base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="green"/></svg>`))+`"/></filter><rect width="20" height="20" filter="url(#f)"/></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := filteredGroups(doc.Root)
+	if len(gs) != 1 || len(gs[0].Filters[0].images) != 1 {
+		t.Fatalf("filtered groups %+v", gs)
+	}
+	if c := doc.Rasterize(20, 20).Pixel(10, 10); c != gfx.RGB(0, 128, 0) {
+		t.Errorf("feImage of a data URL: %v", c)
+	}
+}
+
+func filteredGroups(g *Group) []*Group {
+	var out []*Group
+	if len(g.Filters) > 0 {
+		out = append(out, g)
+	}
+	for _, n := range g.Children {
+		if c, ok := n.(*Group); ok {
+			out = append(out, filteredGroups(c)...)
+		}
+	}
+	return out
 }

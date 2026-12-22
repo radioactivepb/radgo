@@ -67,6 +67,7 @@ type FontSet struct {
 	checked    map[fontKey]bool // fallback fonts known not to be last resort
 	noLast     *sysfont.Index
 	open       map[fontKey]*list.Element // of *openFace
+	files      map[string]*openFile      // by path, for the open faces
 	lru        list.List
 	failed     map[fontKey]bool
 }
@@ -94,6 +95,13 @@ type fontKey struct {
 type openFace struct {
 	key  fontKey
 	face *sfnt.Font
+}
+
+// openFile is a font file read for the open faces, shared by the faces
+// of a collection so that each file is read once while any is open.
+type openFile struct {
+	coll *sfnt.Collection
+	refs int
 }
 
 // genericFamilies are the CSS generic family names.
@@ -303,23 +311,45 @@ func (s *FontSet) loadLocked(k fontKey) *sfnt.Font {
 	if s.failed[k] {
 		return nil
 	}
-	face := readFace(k)
+	file := s.files[k.path]
+	if file == nil {
+		if c := readCollection(k.path); c != nil {
+			file = &openFile{coll: c}
+		}
+	}
+	var face *sfnt.Font
+	if file != nil {
+		if f, err := file.coll.Font(k.index); err == nil && f.HasOutlines() {
+			face = f
+		}
+	}
 	if face == nil {
 		s.failed[k] = true
 		return nil
 	}
+	if s.files == nil {
+		s.files = map[string]*openFile{}
+	}
+	s.files[k.path] = file
+	file.refs++
 	s.open[k] = s.lru.PushFront(&openFace{k, face})
 	for s.lru.Len() > s.maxOpen {
 		el := s.lru.Back()
 		s.lru.Remove(el)
-		delete(s.open, el.Value.(*openFace).key)
+		ok := el.Value.(*openFace).key
+		delete(s.open, ok)
+		if f := s.files[ok.path]; f != nil {
+			if f.refs--; f.refs <= 0 {
+				delete(s.files, ok.path)
+			}
+		}
 	}
 	return face
 }
 
-// readFace reads one face of a font file.
-func readFace(k fontKey) *sfnt.Font {
-	b, err := os.ReadFile(k.path)
+// readCollection reads a font file.
+func readCollection(path string) *sfnt.Collection {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -327,9 +357,5 @@ func readFace(k fontKey) *sfnt.Font {
 	if err != nil {
 		return nil
 	}
-	f, err := c.Font(k.index)
-	if err != nil || !f.HasOutlines() {
-		return nil
-	}
-	return f
+	return c
 }

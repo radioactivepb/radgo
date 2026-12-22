@@ -118,7 +118,7 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 			d.els[ci].last = len(d.pieces)
 		}
 	}
-	walk(0, xmlSpace(e, inheritedSpace(e)))
+	walk(0, xmlSpace(e, c.inheritedSpace(e)))
 	if d.over {
 		return d
 	}
@@ -147,13 +147,12 @@ func xmlSpace(e *Element, def bool) bool {
 }
 
 // inheritedSpace is the xml:space value from e's ancestors.
-func inheritedSpace(e *Element) bool {
-	for p := e.parent; p != nil; p = p.parent {
-		if v, ok := p.Attrib(XMLNS, "space"); ok {
-			return strings.TrimSpace(v) == "preserve"
-		}
+func (c *conv) inheritedSpace(e *Element) bool {
+	if e.parent == nil {
+		return false
 	}
-	return false
+	v, _ := c.inherited(e.parent, ancSpace)
+	return v == "preserve"
 }
 
 // whiteSpace applies the xml:space rules as resvg does (matching
@@ -428,7 +427,7 @@ func (c *conv) chunks(d *textDoc, styles []*spanStyle) []*textChunk {
 
 // text resolves a <text> element.
 func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
-	if c.opts.Fonts == nil || isVertical(e, s) {
+	if c.opts.Fonts == nil || c.isVertical(e, s) {
 		return
 	}
 	d := c.collectText(e, s)
@@ -476,17 +475,13 @@ func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
 
 // isVertical reports vertical writing modes, which are not supported:
 // such text is left out.
-func isVertical(e *Element, s *cascade.Style) bool {
-	for p := e; p != nil; p = p.parent {
-		if v, ok := p.attr("writing-mode"); ok {
-			switch strings.ToLower(strings.TrimSpace(v)) {
-			case "tb", "tb-rl", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr":
-				return true
-			case "inherit":
-				continue
-			}
-			return false
+func (c *conv) isVertical(e *Element, s *cascade.Style) bool {
+	if v, ok := c.inherited(e, ancWritingMode); ok {
+		switch v {
+		case "tb", "tb-rl", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr":
+			return true
 		}
+		return false
 	}
 	return strings.HasPrefix(ident(s, "writing-mode"), "vertical") || strings.HasPrefix(ident(s, "writing-mode"), "sideways")
 }

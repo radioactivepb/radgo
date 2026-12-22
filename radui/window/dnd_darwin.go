@@ -4,7 +4,6 @@ package window
 
 import (
 	"math"
-	"slices"
 	"strings"
 	"unsafe"
 
@@ -23,6 +22,13 @@ import (
 // app only says what it accepts once it has seen the DropEnter. AppKit
 // asks again with draggingUpdated: as the pointer moves and periodically
 // while it rests, which picks up AcceptDrop.
+//
+// That works for drags from other applications. While a drag session of
+// our own runs (beginDraggingSessionWithItems:event:source:), AppKit
+// stays inside nextEventMatchingMask until the button is released, so
+// the app neither draws nor sees a DropEnter, and no window of the app
+// can accept the drag. A drag that only this app can take is therefore
+// not given to AppKit: see owndrag_darwin.go.
 
 var dndMethods = []darwin.Method{
 	{Sel: "draggingEntered:", Types: "Q@:@"},
@@ -41,10 +47,8 @@ const (
 	dragOpMove = 16
 )
 
-// dragTypes are the pasteboard types every window registers for. A drag
-// that carries no registered type doesn't reach the window, so startDrag
-// adds the types of this app's own drags (registerOwnTypes): a drag of
-// widgets between two windows may carry only a private type (#107).
+// dragTypes are the pasteboard types windows register for. A drag that
+// carries none of them doesn't reach the window.
 var dragTypes = []string{
 	"public.file-url", "public.url", "public.utf8-plain-text", "public.utf16-external-plain-text",
 	"public.html", "public.rtf", "public.png", "public.jpeg", "public.tiff", "public.svg-image",
@@ -62,50 +66,12 @@ func setDnDDefaults() {
 	darwin.SetReply("draggingSession:endedAtPoint:operation:", darwin.Reply{Record: true})
 }
 
-// registerDragTypes makes view a target for drags of dragTypes and of
-// the types of this app's own drags so far.
-func (b *cocoaBackend) registerDragTypes(view darwin.ID) {
+func registerDragTypes(view darwin.ID) {
 	arr := darwin.Class("NSMutableArray").Send("array")
 	for _, t := range dragTypes {
 		arr.Send("addObject:", darwin.String(t))
 	}
-	for t := range b.dnd.own {
-		arr.Send("addObject:", darwin.String(t))
-	}
 	view.Send("registerForDraggedTypes:", arr)
-}
-
-// registerOwnTypes makes every window, those opened later too, a target
-// for a drag of ours that carries types (pasteboard type to MIME type).
-func (b *cocoaBackend) registerOwnTypes(types map[string]string) {
-	added := false
-	for t, m := range types {
-		if slices.Contains(dragTypes, t) {
-			continue
-		}
-		if b.dnd.own == nil {
-			b.dnd.own = map[string]string{}
-		}
-		if _, ok := b.dnd.own[t]; !ok {
-			added = true
-		}
-		b.dnd.own[t] = m
-	}
-	if !added {
-		return
-	}
-	for _, cw := range b.windows {
-		b.registerDragTypes(cw.view)
-	}
-}
-
-// dragMimeOf is the MIME type of pasteboard type t of a drag, "" for
-// none.
-func (b *cocoaBackend) dragMimeOf(t string) string {
-	if m := b.dnd.own[t]; m != "" {
-		return m
-	}
-	return pasteboardMime(t)
 }
 
 // dndState follows the drag over this app's windows, if any.
@@ -115,13 +81,7 @@ type dndState struct {
 	types    map[string]string
 	x, y     float64
 	srcWin   *cocoaWindow // window a drag of ours started from
-	// srcView is that window's view, retained until the drag ends: a
-	// drop may close the window first (a floating panel docked by its
-	// only tab), and AppKit still tells the view how the drag ended.
-	srcView darwin.ID
-	// own holds the pasteboard types this app's drags carried that
-	// dragTypes lacks, and their MIME types.
-	own map[string]string
+	own      *ownDrag     // a drag inside the app, without AppKit
 }
 
 func isDnDCall(sel darwin.SEL) bool {
@@ -151,15 +111,12 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				types := sender.Send("draggingPasteboard").Send("types")
 				for i := range int(types.SendUint("count")) {
 					t := types.Send("objectAtIndex:", i).GoString()
-					if m := b.dragMimeOf(t); m != "" {
+					if m := pasteboardMime(t); m != "" {
 						if _, dup := d.types[m]; !dup {
 							d.types[m] = t
 							mimes = append(mimes, m)
 						}
 					}
-				}
-				if cocoaDebug {
-					println("radui dnd: entered with", strings.Join(mimes, " "))
 				}
 				d.x, d.y = cw.dragPos(sender)
 				b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: mimes})
@@ -199,11 +156,7 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 			sender.Release()
 		case darwin.Sel("draggingSession:endedAtPoint:operation:"):
 			if cocoaDebug {
-				println("radui dnd: ended, operation", c.Ints[3], "source open", d.srcWin != nil)
-			}
-			if d.srcView != 0 && c.Self == d.srcView {
-				d.srcView.Release()
-				d.srcView = 0
+				println("radui dnd: ended, operation", c.Ints[3])
 			}
 			if src := d.srcWin; src != nil {
 				d.srcWin = nil
@@ -258,6 +211,10 @@ func (cw *cocoaWindow) dragPos(sender darwin.ID) (float64, float64) {
 // acceptDrop sets what the next draggingUpdated: answers.
 func (cw *cocoaWindow) acceptDrop(mime string) {
 	d := &cw.b.dnd
+	if d.own != nil {
+		d.own.accept(cw, mime)
+		return
+	}
 	if d.win != cw {
 		return
 	}
@@ -278,19 +235,18 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 	b := cw.b
 	ev := b.lastMouse
 	if ev == 0 || b.windowFor(ev.Send("window")) != cw || len(data) == 0 {
-		if cocoaDebug {
-			println("radui dnd: no drag: no mouse event of this window, or no data")
-		}
 		return false
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
+	if onlyOurs(data) {
+		return b.startOwnDrag(cw, data)
+	}
 	// One pasteboard item, and one dragging item, for each URI of a
 	// text/uri-list (dragItems); the other types ride on the first.
 	loc := cw.view.SendPoint("convertPoint:fromView:", ev.SendPoint("locationInWindow"), darwin.ID(0))
 	frame := darwin.Rect{Origin: darwin.Point{X: loc.X - 16, Y: loc.Y - 16}, Size: darwin.Size{W: 32, H: 32}}
 	items := darwin.Class("NSMutableArray").Send("array")
-	types := map[string]string{} // pasteboard type to MIME type
 	for _, it := range dragItems(data) {
 		item := darwin.Class("NSPasteboardItem").Send("alloc").Send("init").Send("autorelease")
 		n := 0
@@ -310,10 +266,6 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 			}
 			if item.SendBool("setData:forType:", nsdata, darwin.String(t)) {
 				n++
-				types[t] = mime
-			}
-			if cocoaDebug {
-				println("radui dnd: carries", mime, "as", t, types[t] != "")
 			}
 		}
 		if n == 0 {
@@ -326,18 +278,14 @@ func (cw *cocoaWindow) startDrag(data map[string][]byte) bool {
 	if items.SendUint("count") == 0 {
 		return false
 	}
-	b.registerOwnTypes(types)
 	session := cw.view.Send("beginDraggingSessionWithItems:event:source:", items, ev, cw.view)
 	if cocoaDebug {
-		println("radui dnd: drag started", session != 0)
+		println("radui dnd: AppKit's drag started", session != 0)
 	}
 	if session == 0 {
 		return false
 	}
-	if old := b.dnd.srcView; old != 0 {
-		old.Release() // its end never came
-	}
-	b.dnd.srcWin, b.dnd.srcView = cw, cw.view.Retain()
+	b.dnd.srcWin = cw
 	return true
 }
 

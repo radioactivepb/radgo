@@ -18,7 +18,7 @@ func TestChooseGrid(t *testing.T) {
 		{1 << 50, 0, 1},
 		{1<<50 + 1, 0, 2},
 		{1e-320, 0, 0x1p-1074},
-		{math.MaxFloat64, 0, 0x1p974},
+		{0x1p1023, 0, 0x1p973},
 		{100, 1, 1},
 		{100, 1e-6, 0x1p-20},
 		{100, 3, 2},
@@ -33,6 +33,9 @@ func TestChooseGrid(t *testing.T) {
 	}
 	if _, err := chooseGrid("test", 1<<51, 1); !errors.Is(err, ErrRange) {
 		t.Errorf("out of range: %v", err)
+	}
+	if _, err := chooseGrid("test", math.MaxFloat64, 0); !errors.Is(err, ErrRange) {
+		t.Errorf("huge coordinate: %v", err)
 	}
 	if _, err := chooseGrid("test", 1, -1); !errors.Is(err, ErrInvalid) {
 		t.Errorf("negative grid: %v", err)
@@ -114,7 +117,7 @@ func TestCrossPixel(t *testing.T) {
 	// must give up and the exact path decide.
 	fallbacks := 0
 	for range 20000 {
-		base := float64(1<<50 - 2000 - rng.IntN(1000))
+		base := float64(1<<50-2000) - float64(rng.IntN(1000))
 		hx, hy := rng.IntN(2) == 0, rng.IntN(2) == 0
 		if !hx && !hy {
 			hx = true
@@ -259,7 +262,7 @@ func randomSegSoup(rng *rand.Rand, size, rings int) []iseg {
 	var segs []iseg
 	off := 0.0
 	if rng.IntN(4) == 0 {
-		off = float64(1<<50 - size - 1)
+		off = float64(1<<50) - float64(size+1)
 	}
 	for k := range rings {
 		n := 2 + rng.IntN(8)
@@ -409,7 +412,6 @@ func checkArrangement(t *testing.T, in []iseg, fs []frag, dbg *snapDebug) {
 		}
 	}
 }
-
 
 func TestSnapRound(t *testing.T) {
 	rng := rand.New(rand.NewPCG(9, 10))

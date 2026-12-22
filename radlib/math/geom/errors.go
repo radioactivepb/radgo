@@ -142,9 +142,10 @@ const (
 	// needed gives this many segments and a larger error than asked.
 	DefaultMaxFlattenSegments = 1 << 14
 
-	// DefaultMaxIntersections is the most crossings and touch points a
-	// boolean operation, offset, Minkowski sum or validity check may
-	// find.
+	// DefaultMaxIntersections is the most crossings a boolean
+	// operation, offset or Minkowski sum may find, and separately the
+	// most touch points (a vertex or crossing that lies on another
+	// edge) it or a validity check may find.
 	//
 	// Experimental: new in 0.3.
 	DefaultMaxIntersections = 1 << 22
@@ -161,8 +162,8 @@ type Limits struct {
 	// MaxWork is the most elementary steps; zero means DefaultMaxWork.
 	MaxWork int64
 
-	// MaxIntersections is the most crossings and touch points; zero
-	// means DefaultMaxIntersections.
+	// MaxIntersections is the most crossings, and separately the most
+	// touch points; zero means DefaultMaxIntersections.
 	//
 	// Experimental: new in 0.3.
 	MaxIntersections int

@@ -43,3 +43,25 @@ func TestRegSetDWORD(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestRegDeleteKeyNoLink(t *testing.T) {
+	key := fmt.Sprintf(`Software\radlib-test-win32-nolink-%d`, os.Getpid())
+	t.Cleanup(func() { RegDeleteTree(HKEY_CURRENT_USER, key) })
+	if err := RegSetString(HKEY_CURRENT_USER, key, "A", "a"); err != nil {
+		t.Fatal(err)
+	}
+	RegSetDWORD(HKEY_CURRENT_USER, key, "B", 1)
+	RegSetString(HKEY_CURRENT_USER, key, "Other", "x")
+	if err := RegDeleteKeyNoLink(HKEY_CURRENT_USER, key, []string{"A", "B", "Missing"}); err == nil {
+		t.Error("deleted a key that still held another value")
+	}
+	if _, err := RegString(HKEY_CURRENT_USER, key, "A"); err == nil {
+		t.Error("value A left")
+	}
+	if err := RegDeleteKeyNoLink(HKEY_CURRENT_USER, key, []string{"Other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RegString(HKEY_CURRENT_USER, key, "Other"); err == nil {
+		t.Error("key left")
+	}
+}

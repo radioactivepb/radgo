@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func TestFilterReferences(t *testing.T) {
@@ -102,7 +103,7 @@ func TestFilterCycles(t *testing.T) {
 	for i, b := range bodies {
 		start := time.Now()
 		cvPixel(t, nil, b, 10, 10)
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > timeLimit(5*time.Second) {
 			t.Errorf("cycle %d took %v", i, d)
 		}
 	}
@@ -115,7 +116,7 @@ func TestFilterBudgets(t *testing.T) {
 	// A huge region and blur stay bounded in time.
 	start := time.Now()
 	cvPixel(t, nil, `<filter id="f" filterUnits="userSpaceOnUse" x="-1e9" y="-1e9" width="2e9" height="2e9"><feGaussianBlur stdDeviation="1e9"/><feMorphology radius="1e9"/><feTurbulence baseFrequency="0.1" numOctaves="1000000"/></filter><rect width="20" height="20" fill="green" filter="url(#f)"/>`, 10, 10)
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > timeLimit(5*time.Second) {
 		t.Errorf("huge filter took %v", d)
 	}
 	// Many filtered elements share one work budget.
@@ -175,7 +176,7 @@ func FuzzFilterParse(f *testing.F) {
 		}
 		start := time.Now()
 		doc.Rasterize(20, 20)
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > timeLimit(2*time.Second) {
 			t.Fatalf("render took %v:\n%s", d, b.String())
 		}
 	})
@@ -216,7 +217,7 @@ func TestFilterReviewFixes(t *testing.T) {
 	}
 	start := time.Now()
 	r := doc.render(gfx.NewSurface(1000, 1000))
-	if d := time.Since(start); d > 10*time.Second || r.filterSpent > r.filterWork {
+	if d := time.Since(start); d > timeLimit(10*time.Second) || r.filterSpent > r.filterWork {
 		t.Errorf("feImage chain: %v, work %d of %d", d, r.filterSpent, r.filterWork)
 	}
 }
@@ -274,7 +275,7 @@ func TestFilterSecurityReviewFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > timeLimit(10*time.Second) {
 		t.Errorf("big filter used 20,000 times: %v", d)
 	}
 	filtered := len(filteredGroups(doc.Root))
@@ -373,4 +374,13 @@ func TestConvIsAncestor(t *testing.T) {
 			}
 		}
 	}
+}
+
+// timeLimit scales a test's time bound for the race detector, which
+// makes this code several times slower.
+func timeLimit(d time.Duration) time.Duration {
+	if testutil.RaceEnabled {
+		return 5 * d
+	}
+	return d
 }

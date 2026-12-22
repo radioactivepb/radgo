@@ -201,19 +201,26 @@ stops when both pieces are straight within tol/4. The meeting point of
 the two chords is refined on each curve, then by Newton steps on
 c(t) − d(u) = 0. Differences from the note:
 
-- Overlap: the shared piece's ends are end points of c or d, so the
-  end points within tol of the other curve are paired along c, and a
-  pair counts when 16 points between lie within tol of the other curve
-  and the piece has length (a closed curve's ends are one point).
+- Overlap: a shared piece ends at an end point of c or d, or, for
+  straight curves that double back, at a turning point. Each such point
+  within tol of the other curve (every crossing of the other curve with
+  the normal there, not only the nearest point) is paired along c, and
+  a pair counts when 33 points between lie within tol/2 of the other
+  curve, their parameters on it run one way, and the piece has length
+  (a closed curve's ends are one point). Adjacent pieces join.
+- Touches: a touch within tol/2 is always reported (the chords' meeting
+  point is refined by alternating nearest points, then Newton), one
+  within tol may be.
 - Two passes: a coarse one (tol at least 1e-6 of the size), where a
   near-coincident stretch is short and cheap, then the fine one. Where the curves
   nearly coincide over a stretch (contact of high order, found by the
   fuzzer), the fine pass can spend its work bound there; the coarse
   pass's hits that meet tol are then kept, so a separate crossing is
   not lost.
-- Hits merge when their points are within tol or c stays within 2·tol
-  of d between them, as they are found and again at the end; more
-  than 9 merge closest first.
+- Hits merge when each curve stays within 2·tol of the other between
+  them (tested on both curves, so a double point of one curve that lies
+  on the other keeps both its parameters), as they are found and again
+  at the end; more than 9 merge closest in parameters first.
 - The tol floor is 1e-12 of the size and also 2^-48 of the largest
   coordinate: below that, rounding of the coordinates decides.
 - Work: at most 2^14 piece pairs and 256 raw hits per pass; the

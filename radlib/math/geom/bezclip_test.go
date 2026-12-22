@@ -232,6 +232,36 @@ func TestIntersectCubicCases(t *testing.T) {
 			t.Errorf("curves that differ in P0, tol %g: %v, %v", tol, hits, overlap)
 		}
 	}
+	// A straight curve that doubles back over a line: overlap, from
+	// where it meets the line's start to its turning point and back.
+	back := CubicBez{Pt(0, 0), Pt(2, 0), Pt(2, 0), Pt(1, 0)}
+	hits, overlap = back.IntersectCubic(line(Pt(1.2, 0), Pt(3, 0)), 1e-9)
+	if !overlap || len(hits) != 2 || math.Abs(hits[0].P.X-1.2) > 1e-6 || math.Abs(hits[1].P.X-1.2) > 1e-6 || hits[0].T >= hits[1].T {
+		t.Errorf("doubling back: %v, %v", hits, overlap)
+	}
+	// A curve whose loop's double point lies on a line: a hit for each
+	// of the two parameters at that point, in either order.
+	vert := line(Pt(1, -1), Pt(1, 3))
+	hits, _ = loop.IntersectCubic(vert, 1e-9)
+	if len(hits) != 3 || !near(hits[1].T, 0.5) || hits[0].P.Dist(hits[2].P) > 1e-6 || near(hits[0].T, hits[2].T) {
+		t.Errorf("double point on a line: %v", hits)
+	}
+	back2, _ := vert.IntersectCubic(loop, 1e-9)
+	if len(back2) != 3 {
+		t.Errorf("line through a double point: %v", back2)
+	}
+	// Touches: the parabola's lowest point is 0.4·tol from a line (a
+	// hit), or 1.5·tol (none).
+	for _, c := range []struct {
+		off  float64
+		want int
+	}{{0.4, 1}, {1.5, 0}} {
+		tol := 1e-6
+		l := line(Pt(-1, -c.off*tol), Pt(1, -c.off*tol))
+		if hits, _ := cup.IntersectCubic(l, tol); len(hits) != c.want {
+			t.Errorf("touch at %g·tol: %v", c.off, hits)
+		}
+	}
 	// Not finite.
 	if hits, overlap := c.IntersectCubic(CubicBez{Pt(math.NaN(), 0), Pt(1, 1), Pt(2, 2), Pt(3, 3)}, 1e-9); hits != nil || overlap {
 		t.Errorf("NaN: %v, %v", hits, overlap)

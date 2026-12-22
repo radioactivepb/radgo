@@ -121,27 +121,20 @@ func dialogText(t *Tree, d *Node, kind string) string {
 	return announceText(out)
 }
 
-// pickedItems is the list holding t's focused item and the IDs of the
-// items to call its selected children: those that are selected, or the
-// focused one when none is, as in a list whose cursor moves by itself.
-// It returns 0 when no item of a list has the focus. parent is the ID of
-// the node that n's element is in.
-func pickedItems(t *Tree, parent func(n *Node) uint64) (list uint64, items []uint64) {
+// pickedItem is the list holding t's focused item, and the item, which
+// the list is to call its selected child. It returns 0, 0 when no item
+// of a list has the focus, and for a list that selects several items:
+// the one the arrow keys are on may not be among them, and those out of
+// view are not in the tree. parent is the ID of the node that n's
+// element is in.
+func pickedItem(t *Tree, parent func(n *Node) uint64) (list, item uint64) {
 	n := t.Nodes[t.Focus]
 	if n == nil || n.Role != RoleListItem {
-		return 0, nil
+		return 0, 0
 	}
 	l := t.Nodes[parent(n)]
-	if l == nil || l.Role != RoleList {
-		return 0, nil
+	if l == nil || l.Role != RoleList || l.States&MultiSelect != 0 {
+		return 0, 0
 	}
-	for _, id := range l.Children {
-		if c := t.Nodes[id]; c != nil && c.Role == RoleListItem && c.States&Selected != 0 && !slices.Contains(items, id) {
-			items = append(items, id)
-		}
-	}
-	if items == nil {
-		items = []uint64{n.ID}
-	}
-	return l.ID, items
+	return l.ID, n.ID
 }

@@ -195,7 +195,7 @@ type Options struct {
 
 	// OnSeek moves playback by offset (negative moves back). When it is
 	// nil and OnSetPosition is set, Seek is turned into a SetPosition
-	// call from the position the program last reported, clamped at 0,
+	// call from the current position (see SetPosition), clamped at 0,
 	// and a seek past the end of the track calls OnNext.
 	OnSeek func(offset time.Duration)
 	// OnSetPosition moves playback of the track with the given TrackID to

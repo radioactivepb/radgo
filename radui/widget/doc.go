@@ -313,7 +313,9 @@
 // mail (HTML). FormatActions gives its commands as Actions with shortcuts,
 // for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the
 // clipboard; Paste takes them back in that order, then a picture
-// (OnPasteImage), then plain text. Markdown it cannot show as formats, such
+// (OnPasteImage), then plain text. Markdown typed in it is formatted as it
+// is typed (Autoformat), and package spellcheck marks its misspelled words.
+// Markdown it cannot show as formats, such
 // as a table or raw HTML, is kept as source and written back unchanged. This
 // is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 //

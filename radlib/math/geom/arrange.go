@@ -100,6 +100,7 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	}
 
 	// Reroute each segment and split its fragments at centres on them.
+	touches := 0
 	// Equal fragments are merged as they come, so memory stays in
 	// proportion to the distinct fragments.
 	m := fragMerger{at: map[[2]Point]int32{}}
@@ -120,8 +121,8 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 				path = append(path, c)
 				if c != s.a && c != s.b {
 					// A touch: a vertex or crossing on this segment.
-					crossings++
-					if crossings > lim.maxIntersections() {
+					touches++
+					if touches > lim.maxIntersections() {
 						return nil, fmt.Errorf("geom: %s: more than %d crossings and touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
 					}
 				}

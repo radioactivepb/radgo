@@ -3,6 +3,7 @@ package geom
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 )
 
@@ -63,8 +64,9 @@ type RingSet struct {
 }
 
 // RingSet returns mp's rings with each Outer turned counter-clockwise
-// and each hole clockwise (by the sign of [Ring.Area], so that a ring
-// that crosses itself keeps the direction of most of its area) under
+// and each hole clockwise (by the exact sign of the ring's signed area,
+// so that a ring that crosses itself keeps the direction of most of its
+// area) under
 // the Positive rule. For a valid mp it encloses exactly mp's region. For
 // overlapping polygons it is their union, and a hole outside its Outer
 // is ignored rather than filled.
@@ -74,7 +76,7 @@ func (mp MultiPolygon) RingSet() RingSet {
 	var rs RingSet
 	rs.Rule = Positive
 	orient := func(r Ring, want Orientation) Ring {
-		if a := r.Area(); (a > 0 && want == Clockwise) || (a < 0 && want == CounterClockwise) {
+		if a := areaSign(r); (a > 0 && want == Clockwise) || (a < 0 && want == CounterClockwise) {
 			return r.Reverse()
 		}
 		return r
@@ -86,6 +88,52 @@ func (mp MultiPolygon) RingSet() RingSet {
 		}
 	}
 	return rs
+}
+
+// areaSign returns the exact sign of r's signed area (the shoelace sum),
+// or 0 for a ring with a non-finite coordinate. A float64 sum with an
+// error bound decides almost always; math/big decides the rest.
+func areaSign(r Ring) int {
+	if len(r) < 3 {
+		return 0
+	}
+	o := r[0]
+	var k kahan
+	sum := 0.0
+	for i := 1; i+1 < len(r); i++ {
+		a, b := r[i].Sub(o), r[i+1].Sub(o)
+		l, m := float64(a.X*b.Y), float64(a.Y*b.X)
+		k.add(l - m)
+		sum += math.Abs(l) + math.Abs(m)
+	}
+	area := k.sum()
+	if math.IsNaN(area) || math.IsNaN(sum) {
+		return 0
+	}
+	if sum <= math.MaxFloat64 && sum > filterMin && math.Abs(area) > float64(len(r)+8)*epsilon*sum {
+		if area > 0 {
+			return 1
+		}
+		return -1
+	}
+	// Exact: every product of two float64 values and their sum fit in
+	// this many bits.
+	const prec = 2*2151 + 64
+	acc := new(big.Float).SetPrec(prec)
+	t := new(big.Float).SetPrec(prec)
+	for i := range r {
+		p, q := r[i], r[(i+1)%len(r)]
+		if !p.IsFinite() {
+			return 0
+		}
+		t.SetFloat64(p.X)
+		t.Mul(t, new(big.Float).SetFloat64(q.Y))
+		acc.Add(acc, t)
+		t.SetFloat64(p.Y)
+		t.Mul(t, new(big.Float).SetFloat64(q.X))
+		acc.Sub(acc, t)
+	}
+	return acc.Sign()
 }
 
 // BoolOptions configures the snapping engine behind [Boolean], the

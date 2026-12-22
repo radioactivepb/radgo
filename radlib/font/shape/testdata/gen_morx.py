@@ -220,7 +220,7 @@ def main():
             t = text(r)
             opts = r.choice(['', '', '', 'dir=rtl', 'dir=ttb'])
             if opts == 'dir=ttb':
-                t = t.replace('\u0301', 'a')  # vertical fallback marks differ, with or without morx
+                t = t.replace('\u0301', 'a')  # HarfBuzz before 15.2 misplaces these; see vertical-marks.golden.txt
             feats = r.choice(ASK)
             buf = hb.Buffer()
             buf.add_codepoints([ord(c) for c in t])

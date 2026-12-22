@@ -52,6 +52,15 @@ type Options struct {
 	// other than loopback. False means New returns ErrInsecureAuth for
 	// such an endpoint.
 	AllowInsecureAuth bool
+	// LimitAuthToEndpoint sends credentials only to the endpoint and to
+	// paths below it on the same origin, so another user's folder on the
+	// server, or another host of the same site, never gets them. False
+	// means the wider rule in the package doc, which iCloud needs. With
+	// true, requests elsewhere are still sent, without credentials, so
+	// the endpoint must hold everything the app uses: for CalDAV and
+	// CardDAV the principal and the home set too, such as
+	// "https://cloud.example.com/remote.php/dav/". New in 0.4.
+	LimitAuthToEndpoint bool
 	// Header holds extra fields for every request, such as User-Agent.
 	// Authorization, Cookie and Proxy-Authorization here are credentials:
 	// they follow the same rule as Username and Password. Nil means none.
@@ -99,6 +108,7 @@ type Client struct {
 	maxRedirects int
 	fsTimeout    time.Duration
 	insecureOK   bool
+	limitAuth    bool // Options.LimitAuthToEndpoint
 }
 
 // New returns a Client for the collection at endpoint, an http or https
@@ -150,7 +160,7 @@ func New(endpoint string, opt *Options) (*Client, error) {
 	if opt != nil {
 		o = *opt
 	}
-	c := &Client{endpoint: u, user: o.Username, pass: o.Password, insecureOK: o.AllowInsecureAuth}
+	c := &Client{endpoint: u, user: o.Username, pass: o.Password, insecureOK: o.AllowInsecureAuth, limitAuth: o.LimitAuthToEndpoint}
 	if o.Client != nil {
 		c.hc = *o.Client
 	} else {
@@ -257,8 +267,9 @@ func sameOrigin(a, b *url.URL) bool {
 	return strings.EqualFold(a.Scheme, b.Scheme) && hostOf(a) == hostOf(b) && port(a) == port(b)
 }
 
-// trusted reports whether u may receive the Client's credentials: the
-// endpoint's origin, or an https URL on the same port whose host has the
+// trusted reports whether u is on an origin that may receive the
+// Client's credentials: the endpoint's, or, unless LimitAuthToEndpoint
+// is set, an https URL on the same port whose host has the
 // endpoint's registrable domain (net/psl, private suffixes included),
 // when the endpoint is https too. IP addresses match only their own
 // origin.
@@ -266,7 +277,7 @@ func (c *Client) trusted(u *url.URL) bool {
 	if sameOrigin(u, c.endpoint) {
 		return true
 	}
-	if !strings.EqualFold(u.Scheme, "https") || c.endpoint.Scheme != "https" || port(u) != port(c.endpoint) {
+	if c.limitAuth || !strings.EqualFold(u.Scheme, "https") || c.endpoint.Scheme != "https" || port(u) != port(c.endpoint) {
 		return false
 	}
 	h1, h2 := hostOf(u), hostOf(c.endpoint)
@@ -282,6 +293,30 @@ func (c *Client) trusted(u *url.URL) bool {
 		return false
 	}
 	return r1 == r2
+}
+
+// getsAuth reports whether a request to u carries the credentials: u is
+// on a trusted origin and, with LimitAuthToEndpoint, is the endpoint or
+// below it.
+func (c *Client) getsAuth(u *url.URL) bool {
+	if !c.trusted(u) {
+		return false
+	}
+	if !c.limitAuth {
+		return true
+	}
+	// Do takes any absolute URL, so the path has not been checked yet.
+	if u.Opaque != "" || !plainPath(u) || !rawSegmentsOK(u.EscapedPath()) {
+		return false
+	}
+	// Some servers decode twice, or read "\" as "/" or "..;x" as "..".
+	p, _ := url.PathUnescape(escapeHref(u.Path))
+	for _, s := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if s, _, _ = strings.Cut(s, ";"); s == "." || s == ".." {
+			return false
+		}
+	}
+	return strings.HasPrefix(u.Path+"/", c.endpoint.Path)
 }
 
 // url resolves a reference: a full http(s) URL is used as it is; an
@@ -561,6 +596,9 @@ func (c *Client) send(ctx context.Context, req *http.Request) (*http.Response, e
 		if err != nil {
 			return nil, err
 		}
+		if resp.Request == nil {
+			resp.Request = out // a RoundTripper of the caller's may not set it
+		}
 		if !isRedirect(resp.StatusCode) || c.maxRedirects < 0 {
 			return resp, nil
 		}
@@ -625,7 +663,7 @@ func drain(resp *http.Response) {
 
 // authorize adds headers and credentials to a request about to be sent.
 // Credential fields the caller set on the request itself are removed
-// when the URL is not trusted.
+// when the URL does not get credentials.
 func (c *Client) authorize(r *http.Request) error {
 	// Put the caller's credential headers under their canonical keys, so
 	// the checks below see them whatever case they were set in.
@@ -640,7 +678,8 @@ func (c *Client) authorize(r *http.Request) error {
 			r.Header[k] = v
 		}
 	}
-	if !c.trusted(r.URL) {
+	if !c.getsAuth(r.URL) {
+		r.URL.User = nil // net/http would make a Basic field of it
 		for k := range r.Header {
 			if isCredentialHeader(k) {
 				delete(r.Header, k) // the key as set, canonical or not

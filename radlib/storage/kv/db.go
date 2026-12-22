@@ -227,6 +227,20 @@ func open(f file, create bool, o *Options) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !create && !o.ReadOnly && !o.NoSync {
+		// A process that died between writing its meta page and the sync
+		// after it leaves that page only in the system's cache. Make it
+		// durable before the pages of the version it replaced are reused,
+		// or a power cut could leave the old meta page over overwritten
+		// pages (#84). Write it again first: after a failed sync, Linux
+		// can count the page as written, and a sync alone skips it.
+		if _, err := f.WriteAt(m.encode(m.pageSize), int64(m.txid%2)*int64(m.pageSize)); err != nil {
+			return nil, err
+		}
+		if err := db.sync(); err != nil {
+			return nil, err
+		}
+	}
 	db.m, db.ps = m, m.pageSize
 	var last [1]byte
 	if n, _ := f.ReadAt(last[:], int64(m.high)*int64(m.pageSize)-1); n != 1 {

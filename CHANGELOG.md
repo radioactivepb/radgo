@@ -25,6 +25,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - `sys/fswatch`: a directory deleted inside a recursive watch is no longer sometimes missed on macOS.
 
+- `media/ogg`: the header packets and unfinished packets of the streams that play together are bounded in all, at 16 times `MaxPacket` (256 MiB by default, never under 16 MiB); more is `ErrTooLarge`. Each packet was bounded but their sum was not, so a small file could take gigabytes. A packet spread over many small pages is no longer copied whole for every page (#103).
+
+- `media/ogg`: a `Seek` to the start no longer sets `Reader.MaxPacket` back to the default, no longer adds the later tracks of a chained file a second time, and goes to where the source stood when the Reader was made (#103).
+
+- `media/mp4`: the samples that tables list are bounded over all tracks together, and `MaxHeader` counts every moov box of the file. Reading a stream no longer keeps the largest fragment of every track (#103).
+
+- `media/matroska`: the names, languages and codec IDs of all tracks together are bounded by `MaxHeader`, and the packets `Seek` reads ahead are bounded by their bytes too (#103).
+
 ## 0.2.1 (2026-12-20)
 
 Moved to one module `git.radon.win/radon/radgo`. RadLib imports are now `git.radon.win/radon/radgo/radlib/...` and RadUI imports are `git.radon.win/radon/radgo/radui/...`. There is no `/v2` suffix.

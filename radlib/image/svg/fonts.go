@@ -65,9 +65,9 @@ type FontSet struct {
 	// another font has the character, through an index without them.
 	lastResort map[fontKey]bool
 	noLast     *sysfont.Index
-	open    map[fontKey]*list.Element // of *openFace
-	lru     list.List
-	failed  map[fontKey]bool
+	open       map[fontKey]*list.Element // of *openFace
+	lru        list.List
+	failed     map[fontKey]bool
 }
 
 // FontSetOptions configures NewFontSet. A nil *FontSetOptions or a zero

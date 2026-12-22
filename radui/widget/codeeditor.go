@@ -81,7 +81,8 @@ type LazyStyler interface {
 // breakpoints, diagnostics and change bars; decorations
 // (SetDecorations) underline or colour ranges and fill whole lines;
 // both follow edits and show their tips when the pointer rests on
-// them. OnComplete and ShowCompletions show a completion list, which
+// them. SetTokens colours names by their meaning, over the styler's
+// colours. OnComplete and ShowCompletions show a completion list, which
 // can be filled later by an asynchronous server. The bracket next to the
 // caret and its match are boxed (MatchingBracket), and GoToLine and
 // ShowGoToLine move to a line. Offsets convert to a language server's
@@ -280,6 +281,7 @@ type CodeEditor struct {
 	// field's close function and the completion list (codecomplete.go).
 	markSets []*codeMarkSet
 	decoSets []*codeDecoSet
+	tokens   *codeTokens // SetTokens (codetokens.go), nil for none
 	brk      codeBracketCache
 	tipText  string
 	goClose  func()
@@ -792,7 +794,7 @@ func (c *CodeEditor) lineEdited(ln, lo, hi, delta int) {
 		return // laid out whole when it comes into view
 	}
 	var styles []TextStyle
-	if c.styler != nil || c.findMarks != nil || len(c.decoSets) > 0 {
+	if c.styler != nil || c.findMarks != nil || len(c.decoSets) > 0 || c.tokens != nil {
 		st, lazy := c.lineStyles(ln, c.lineText(ln))
 		if lazy {
 			return
@@ -1361,14 +1363,22 @@ func (c *CodeEditor) row(i int) *codeRow {
 }
 
 // lineStyles returns the styler's styles for line i, whose text is src,
-// or reports that the line is to show plain for now (lazy) as a
-// LazyStyler has not got that far.
+// with the tokens', decorations' and FindBar's over them, or reports that
+// the line is to show plain for now (lazy) as a LazyStyler has not got
+// that far.
 func (c *CodeEditor) lineStyles(i int, src string) (styles []TextStyle, lazy bool) {
 	if c.styler != nil {
 		if ls, ok := c.styler.(LazyStyler); ok && i >= ls.StyledLines()+lazyLookahead {
 			lazy = true
 		} else {
 			styles = c.styler.StyleLine(i, src)
+		}
+	}
+	if ts := c.tokens.styles(c.buf.LineStart(i), src); len(ts) > 0 {
+		if len(styles) == 0 {
+			styles = ts
+		} else {
+			styles = layerStyles(src, [][]TextStyle{styles, ts})
 		}
 	}
 	return withFindMarks(c.findMarks, i, src, c.decoStyles(i, src, styles)), lazy

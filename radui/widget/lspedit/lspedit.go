@@ -5,10 +5,13 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
 	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radlib/text/highlight"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -39,6 +42,24 @@ type Options struct {
 	// NoHover turns off hover text; diagnostics still show when the
 	// pointer rests on them. NoSignatureHelp turns off signature help.
 	NoHover, NoSignatureHelp bool
+	// NoSemanticTokens turns off colours from the server's semantic
+	// tokens.
+	//
+	// Experimental: new in 0.4.
+	NoSemanticTokens bool
+	// SemanticStyle gives the look of a semantic token of a type, such
+	// as "parameter", with modifiers, such as "readonly" (do not modify
+	// mods). A zero field keeps the syntax highlighter's look; Bold and
+	// Italic do nothing. It runs on the UI goroutine when a line is laid
+	// out, so it should be quick; call the editor's Restyle when its
+	// colours change. Nil means ThemeStyle with the theme of the
+	// editor's styler when that is a syntax.Highlighter, or else with a
+	// theme for the editor's light or dark colours, and leaves types
+	// that a highlighter knows as well (keywords, strings, numbers,
+	// operators) to the editor's styler if it has one.
+	//
+	// Experimental: new in 0.4.
+	SemanticStyle func(typ string, mods []string) widget.TextStyle
 }
 
 // Binding ties a CodeEditor to an lsp.Document. Its methods must be
@@ -66,6 +87,10 @@ type Binding struct {
 	incomplete                         bool // the last list asked for more on typing
 	lists                              int  // completion answers shown, for tests
 
+	sem     semantic            // semantic.go
+	refresh atomic.Bool         // a refresh waits for the UI goroutine
+	plain   [2]*highlight.Theme // semTheme's light and dark themes
+
 	saved   savedHooks
 	actions []*widget.Action
 	closed  bool
@@ -79,13 +104,15 @@ type savedHooks struct {
 	onRest       func(int)
 	onTyped      func(string)
 	onTextClick  func(int, window.Mods) bool
+	onScroll     func(gfx.Point)
 	autoComplete bool
 }
 
 // Attach opens uri, whose text is ed's buffer, with the server c, and
 // binds them: diagnostics become ed's "lsp" gutter marks and wavy
-// underlines, completion, hover and signature help work as the user
-// types and points, and Actions offers the commands. Ctrl+click
+// underlines, semantic tokens its tokens (CodeEditor.SetTokens),
+// completion, hover and signature help work as the user types and points,
+// and Actions offers the commands. Ctrl+click
 // (Command+click on macOS) goes to a definition. languageID is the LSP
 // language identifier, such as "go".
 //
@@ -107,7 +134,7 @@ func newBinding(r *widget.Root, ed *widget.CodeEditor, uri lsp.URI, languageID s
 		b.opt = *opt
 	}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
-	b.saved = savedHooks{ed.OnComplete, ed.CompleteOn, ed.OnCompleted, ed.OnRest, ed.OnTyped, ed.OnTextClick, ed.AutoComplete}
+	b.saved = savedHooks{ed.OnComplete, ed.CompleteOn, ed.OnCompleted, ed.OnRest, ed.OnTyped, ed.OnTextClick, ed.OnScroll, ed.AutoComplete}
 	return b
 }
 
@@ -117,12 +144,14 @@ func (b *Binding) open(c *lsp.Client) error {
 		OnDiagnostics: func(v int32, ok bool, ds []lsp.Diagnostic) {
 			b.r.Post(func() { b.setDiagnostics(v, ok, ds) })
 		},
+		OnSemanticTokensRefresh: b.semRefreshed,
 	})
 	if err != nil {
 		return err
 	}
 	b.c, b.doc = c, doc
 	b.ed.CompleteOn = b.saved.completeOn + strings.Join(c.Capabilities().CompletionTriggers, "")
+	b.semOpen()
 	return nil
 }
 
@@ -135,6 +164,7 @@ func (b *Binding) hook() {
 	ed.OnRest = b.rest
 	ed.OnTyped = b.typed
 	ed.OnTextClick = b.textClick
+	ed.OnScroll = b.scrolled
 }
 
 // Document returns the bound document, or nil while its server is not
@@ -152,6 +182,7 @@ func (b *Binding) Detach() {
 	}
 	b.closed = true
 	b.cancel()
+	b.semClose()
 	if b.doc != nil {
 		b.doc.Close()
 	}
@@ -162,6 +193,7 @@ func (b *Binding) Detach() {
 	ed, s := b.ed, b.saved
 	ed.OnComplete, ed.CompleteOn, ed.OnCompleted = s.onComplete, s.completeOn, s.onCompleted
 	ed.OnRest, ed.OnTyped, ed.OnTextClick, ed.AutoComplete = s.onRest, s.onTyped, s.onTextClick, s.autoComplete
+	ed.OnScroll = s.onScroll
 	ed.SetGutterMarks(MarkSet, nil)
 	ed.SetDecorations(MarkSet, nil)
 	ed.CloseInfo(HoverInfo)
@@ -173,6 +205,7 @@ func (b *Binding) Detach() {
 
 // lost forgets the document after its server stopped (Workspace).
 func (b *Binding) lost() {
+	b.semClose()
 	if b.doc != nil {
 		b.doc.Close() // stops following the buffer
 	}

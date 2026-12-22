@@ -26,8 +26,14 @@ func (s *Screen) execute(b byte) {
 	case 0x09: // HT
 		s.tabForward(1)
 	case 0x0a, 0x0b, 0x0c: // LF, VT, FF
-		if d := &s.prompt; d.set && d.write != s.writes && !d.moved {
-			d.moved = true // see promptDraw.moved
+		s.promptLFs++
+		if d := &s.prompt; d.set && !d.moved {
+			if d.lfs++; d.lfs > d.own {
+				// Not the prompt's own: see promptDraw.moved. What the
+				// shell drew is all there, so what is held is decided.
+				d.moved = true
+				s.settleHeld(true)
+			}
 		}
 		s.index()
 		s.cur.wrapNext = false
@@ -68,7 +74,6 @@ func (s *Screen) tabBackward(n int) {
 
 // index moves the cursor down one line, scrolling at the region bottom.
 func (s *Screen) index() {
-	s.upOver = 0
 	if s.cur.y == s.bot {
 		s.scrollUp(s.top, s.bot, 1)
 	} else if s.cur.y < s.rows-1 {
@@ -471,7 +476,6 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case '@': // ICH
 		s.insertBlanks(p.get(0, 1))
 	case 'A', 'k': // CUU
-		s.countUp(p.get(0, 1))
 		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
 		s.cur.wrapNext = false
 	case 'B', 'e': // CUD, VPR
@@ -488,7 +492,6 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'F': // CPL
-		s.countUp(p.get(0, 1))
 		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
 		s.cur.x = 0
 		s.cur.wrapNext = false
@@ -719,7 +722,19 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.switchScreen(on, true)
 		case 2004:
 			s.modes.BracketedPaste = on
-			s.pasteSeen = s.pasteSeen || on && s.buf == s.primary
+			if on && s.buf == s.primary {
+				s.pasteSeen = true
+				if d := &s.prompt; d.set && s.eraseStartsPrompt && s.cur.x != 0 {
+					// zsh turns it on when it has drawn its prompt: the
+					// line breaks since the erase it started with are
+					// the prompt's own.
+					s.promptOwn = s.promptLFs
+					d.own = s.promptOwn
+					d.moved = d.lfs > d.own
+				} else if s.cur.x != 0 {
+					s.promptOwn = s.promptLFs
+				}
+			}
 			if on && s.cur.x == 0 && s.buf == s.primary && !s.prompt.set {
 				// bash turns it on just before it prints its prompt.
 				s.promptStarts(false)
@@ -777,7 +792,6 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 		// No prompt is drawn: a full-screen program starts, or ends. It
 		// has read the size the pty was given, and draws for it.
 		s.pend = pendingSize{}
-		s.upOver = 0
 		editing := s.shellEditing
 		s.shellEditing = false
 		s.Resize(p.cols, p.rows, p.track...)
@@ -820,11 +834,17 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.redrawStarts(RedrawErasesScreen)
 			s.redrawStarts(RedrawErases)
 		}
+		if s.cur.x == 0 {
+			s.promptLFs = 0 // counted from here: see promptOwn
+		}
 		// An erase below the prompt being edited is not a new prompt:
 		// zsh erases there before it lists completions.
 		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
-		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below {
+		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
+			// (A redraw for a new size records its start itself, when
+			// it has the size: see redrawResize.)
 			s.promptStarts(false)
+			s.prompt.own = s.promptOwn
 		}
 		s.inErase = true
 		s.eraseLine(0)

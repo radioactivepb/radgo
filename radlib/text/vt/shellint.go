@@ -188,13 +188,15 @@ type promptDraw struct {
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
-	// moved: a line break has come since that was not in the Write
-	// call the drawing started in (write is its number). A shell draws
-	// its prompt in one piece; a line break later is the output of
-	// something else, or may be, and the rows from at on are then no
-	// longer known to be the shell's.
-	write uint64
-	moved bool
+	// moved: more line breaks have come since (lfs) than the drawing
+	// has itself (own). bash draws its line without one. zsh ends each
+	// row of its prompt but the last with one; how many that is, is
+	// learned when it turns bracketed paste on after a prompt (see
+	// Screen.promptOwn). A line break more is the output of something
+	// else, or may be, and the rows from at on are then no longer known
+	// to be the shell's.
+	lfs, own int
+	moved    bool
 	// held are rows taken out of the history just above at, until the
 	// drawing shows whether they were copies of it: see settleHeld.
 	held      [][]Cell
@@ -205,9 +207,8 @@ func (s *Screen) promptStarts(partial bool) {
 	s.settleHeld(true)
 	s.prompt = promptDraw{
 		set: true, partial: partial,
-		at:    Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
-		write: s.writes,
-		cols:  s.cols, forCols: s.cols,
+		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
+		cols: s.cols, forCols: s.cols,
 	}
 	if s.ptyCols > 0 {
 		s.prompt.forCols = s.ptyCols
@@ -257,18 +258,6 @@ func (s *Screen) promptBound() int {
 		}
 	}
 	return top
-}
-
-// countUp counts the rows of a move up by n that the top of the screen
-// stopped, while a size waits for the shell's redraw: see redrawResize.
-// A line break or a printed character ends the count.
-func (s *Screen) countUp(n int) {
-	if !s.pend.set || s.buf != s.primary || s.upperBound() != 0 {
-		return
-	}
-	if over := n - s.cur.y; over > 0 {
-		s.upOver = min(s.upOver+over, 1<<20)
-	}
 }
 
 // dropMarks forgets the prompt marks on lines a..b.

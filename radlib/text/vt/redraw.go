@@ -77,7 +77,6 @@ func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 		line = s.cursorLine() // the program may leave it before it draws
 	}
 	s.pend = pendingSize{set: true, line: line, drawn: drawn, home: s.cur.x == 0 && s.cur.y == 0, cols: max(cols, 1), rows: max(rows, 1), hidden: !s.modes.CursorVisible, track: track}
-	s.upOver = 0
 }
 
 // CancelResize forgets the size given to ResizeAtRedraw, if it has not
@@ -135,49 +134,32 @@ func (s *Screen) redrawResize() {
 	// taller than the window would leave a copy of its top in the
 	// history each time it is drawn. Dropping a row that is not the
 	// shell's loses output for good, where leaving one of its rows is
-	// only a copy, so a row goes only when two things say it is the
-	// shell's:
+	// only a copy, so:
 	//
-	//   - It is not above where the screen last saw the shell start to
-	//     draw (see promptStarts). When it saw no start, nothing goes.
-	//   - Nothing but the shell's own drawing has come since that
-	//     start (see promptDraw.moved), and the shell counts the row:
-	//     it went up by the rows it drew, and the moves the top of the
-	//     screen stopped are rows it could not reach (see countUp). Or
-	//     the row is wrapped into the top row of the screen, one
-	//     logical line with what the shell stands on.
+	//   - Nothing above where the screen last saw the shell start to
+	//     draw goes (see promptStarts). When it saw no start, nothing
+	//     goes.
+	//   - While no line break has come since that start but the
+	//     drawing's own (see promptDraw.moved), the rows from there
+	//     are the drawing and what was typed into it, and go.
+	//   - After any other line break, output of another program may be
+	//     among them. They are taken out and held until the new
+	//     drawing shows their text again, and put back if it does not:
+	//     see settleHeld. Too many to be a prompt, they stay.
 	if total := s.hist.total; !s.repaints && s.buf == s.primary && s.cur.y == 0 && p.bound >= 0 && p.bound < total {
-		over := int64(s.upOver)
-		from := total
 		lo := max(p.bound, s.FirstLine())
-		if !p.moved {
-			for from > lo && s.lineWrapped(from-1) {
-				from--
-			}
-			from = max(min(from, total-over), lo)
-		}
-		if from < total {
-			s.dropHistoryFrom(from, p.track)
-			// The drawing filled the screen and more. In a taller
-			// screen it stays at the bottom, under lines back from
-			// the history.
+		switch {
+		case !p.moved:
+			s.dropHistoryFrom(lo, p.track)
 			s.pull = true
-		}
-		// The other rows from the start the screen saw are most likely
-		// the shell's too: it draws more rows than it counts in a
-		// window shorter than its prompt, and after other output its
-		// own rows are still among them. They are taken out and held
-		// until the new drawing shows their text again, and put back
-		// if it does not: see settleHeld.
-		for n := lo; n < from; n++ {
-			held = append(held, append([]Cell(nil), s.AbsLine(n)...))
-		}
-		if len(held) > 0 {
+		case total-lo <= heldMax-int64(len(held)):
+			for n := lo; n < total; n++ {
+				held = append(held, append([]Cell(nil), s.AbsLine(n)...))
+			}
 			s.dropHistoryFrom(lo, p.track)
 			s.pull = true
 		}
 	}
-	s.upOver = 0
 	// Nothing of the prompt is left for Resize to keep count of: the
 	// shell has erased it and stands where it starts.
 	editing := s.shellEditing
@@ -199,6 +181,9 @@ func (s *Screen) redrawResize() {
 		// This is where the shell's drawing starts now.
 		partial := s.prompt.set && s.prompt.partial
 		s.promptStarts(partial)
+		if s.redrawSign == RedrawErasesScreen {
+			s.prompt.own = s.promptOwn
+		}
 		s.prompt.held, s.prompt.heldTrack = held, p.track
 		held = nil
 	}
@@ -240,6 +225,15 @@ func (s *Screen) heldDrawn() bool {
 	return i >= 0 && utf8.RuneCountInString(string(got)[:i]) <= heldSlack
 }
 
+// ShellChanged says that another shell edits at the terminal than the
+// one before: whether the last one used bracketed paste says nothing
+// about this one.
+func (s *Screen) ShellChanged() { s.pasteSeen = s.modes.BracketedPaste }
+
+// heldMax is how many rows are held back at most. A prompt and a typed
+// line have fewer.
+const heldMax = 1000
+
 // heldSlack is how many characters of the new drawing may come before
 // the text of the rows held back.
 const heldSlack = 8
@@ -259,7 +253,7 @@ func (s *Screen) settleHeld(last bool) {
 	switch {
 	case s.heldDrawn():
 	case !last:
-		return
+		return // the rest of the drawing may still come
 	default:
 		s.putBack(d.at.Line, d.held, d.heldTrack)
 	}

@@ -261,7 +261,8 @@ type Screen struct {
 	ptyCols           int            // see PtySized; 0 until it is called
 	pend              pendingSize    // see ResizeAtRedraw
 	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
-	upOver            int            // rows a move up was stopped short by the top: see countUp
+	promptLFs         int            // line breaks since an erase to the end of the screen from column 0
+	promptOwn         int            // how many of them zsh's prompt has itself: see promptDraw.moved
 	pull              bool           // Resize takes rows back from the history: see redrawResize
 	resized           bool           // see TakeResized
 	rep               repaint        // see repaint.go

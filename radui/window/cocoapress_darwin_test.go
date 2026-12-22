@@ -228,7 +228,7 @@ func TestCocoaEdgePressE2E(t *testing.T) {
 			}
 		}
 		// AppKit leaves the drag of a window of one size alone, though it
-		// has a border: the press goes to the app at the drag.
+		// has a border: the press goes to the app.
 		pump(a, 100*time.Millisecond+time.Duration(darwin.Class("NSEvent").SendFloat("doubleClickInterval")*float64(time.Second)))
 		size := cw.win.Send("contentView").SendRect("bounds").Size
 		cw.win.Send("setContentMinSize:", size)

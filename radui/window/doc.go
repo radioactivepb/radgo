@@ -206,8 +206,11 @@
 //
 // On macOS, call NewApp from main: AppKit only works on the main thread.
 // Input methods, the Character Viewer (Edit > Emoji & Symbols,
-// Ctrl-Cmd-Space) and drag and drop work there as on Wayland. PLAN.md
-// phase 4 lists what the macOS backend does and doesn't do yet.
+// Ctrl-Cmd-Space) and drag and drop work there as on Wayland. While the
+// user resizes a window by its border on macOS 27, the app gets each new
+// size and keeps running; on older versions, and while a window is moved,
+// Poll returns when the button is let go. PLAN.md phase 4 lists what the
+// macOS backend does and doesn't do yet.
 //
 // The Windows backend is experimental and has had little time on real
 // Windows. Each App's windows live on an OS thread of their own, which

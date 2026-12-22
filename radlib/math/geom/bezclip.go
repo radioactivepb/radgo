@@ -558,61 +558,124 @@ func within(b CubicBez, p Point, d float64) bool {
 	return false
 }
 
-// oppositeLoops reports that a and b are at one point and that both
-// curves go around the same loop between them, but in opposite
-// directions. Then they are two crossings at the point where the curves
-// cross themselves, not one stretch. It walks along both curves at once
-// (the discrete Fréchet distance), so their speeds do not matter: the
-// curves are one stretch when a walk forward along both keeps within
-// 2·tol, and opposite when only a walk with one reversed does better.
+// oppositeLoops reports that both curves go around the same loop between
+// a and b, but in opposite directions. Then a and b are two crossings at
+// the point where the curves cross themselves, not one stretch.
+//
+// It walks along both curves at once (the Fréchet distance of polylines),
+// so their speeds do not matter: the curves are one stretch when two
+// walkers who both go forward can stay within 2·tol of each other. They
+// are opposite when, at that distance or twice, four times and so on,
+// only walkers one of whom goes backward can.
 func (x *cubicX) oppositeLoops(a, b cubicHit) bool {
-	pa := x.c.Eval(a.t)
-	if pa.Dist(x.c.Eval(b.t)) > 4*x.tol {
-		return false
-	}
 	const n = 48
 	var ps, qs [n + 1]Point
-	size, step := 0.0, 0.0
-	for k := range n + 1 {
-		f := float64(k) / n
-		ps[k], qs[k] = x.c.Eval(a.t+f*(b.t-a.t)), x.d.Eval(a.u+f*(b.u-a.u))
-		size = max(size, ps[k].Dist(pa))
-		if k > 0 {
-			step = max(step, ps[k].Dist(ps[k-1]), qs[k].Dist(qs[k-1]))
+	sag := 0.0 // how far the curves are from their polylines
+	for _, w := range [2]struct {
+		cb     CubicBez
+		t0, t1 float64
+		pts    []Point
+	}{{x.c, a.t, b.t, ps[:]}, {x.d, a.u, b.u, qs[:]}} {
+		at := func(k float64) Point { return w.cb.Eval(w.t0 + k/n*(w.t1-w.t0)) }
+		m := 0.0
+		for k := range w.pts {
+			w.pts[k] = at(float64(k))
+			if k > 0 {
+				m = max(m, at(float64(k)-0.5).Dist(w.pts[k-1].Lerp(w.pts[k], 0.5)))
+			}
+		}
+		sag += m
+	}
+	var back [n + 1]Point
+	for k := range back {
+		back[k] = qs[n-k]
+	}
+	for d := 2*x.tol + sag; ; d *= 2 {
+		if walkWithin(ps[:], qs[:], d) {
+			return false
+		}
+		if walkWithin(ps[:], back[:], d) {
+			return true
 		}
 	}
-	if size <= 4*x.tol {
-		return false
-	}
-	forward := walkDist(ps[:], qs[:])
-	if forward <= 2*x.tol+step {
-		return false
-	}
-	slices.Reverse(qs[:])
-	return walkDist(ps[:], qs[:]) < forward
 }
 
-// walkDist returns the discrete Fréchet distance of the point lists: the
-// smallest possible largest distance between two walkers who go along ps
-// and qs from start to end and never step back.
-func walkDist(ps, qs []Point) float64 {
-	row := make([]float64, len(qs))
-	for i, p := range ps {
-		diag := 0.0 // the entry for (i−1, j−1)
-		for j, q := range qs {
-			best := 0.0
-			switch {
-			case i == 0 && j > 0:
-				best = row[j-1]
-			case i > 0 && j == 0:
-				best = row[0]
-			case i > 0:
-				best = min(diag, row[j], row[j-1])
+// walkWithin reports whether the Fréchet distance of the polylines ps
+// and qs (of at least two points) is at most d: whether two walkers can
+// go along them from start to end, never stepping back, and stay within
+// d of each other. It is Alt and Godau's free-space test: for each pair
+// of segments it finds which points of the cell's right and top edges
+// the walkers can reach.
+func walkWithin(ps, qs []Point, d float64) bool {
+	type span struct{ lo, hi float64 } // empty when lo > hi
+	none := span{1, 0}
+	// free returns the part of segment ab within d of p.
+	free := func(a, b, p Point) span {
+		v, w := b.Sub(a), a.Sub(p)
+		aa, bb, cc := v.Dot(v), v.Dot(w), w.Dot(w)-d*d
+		if aa == 0 {
+			if cc <= 0 {
+				return span{0, 1}
 			}
-			diag, row[j] = row[j], max(best, p.Dist(q))
+			return none
+		}
+		disc := bb*bb - aa*cc
+		if disc < 0 {
+			return none
+		}
+		r := math.Sqrt(disc)
+		s := span{max((-bb-r)/aa, 0), min((-bb+r)/aa, 1)}
+		// The ends of the segment decide the way into the next cell:
+		// take them from the distances, not from the rounded roots.
+		if cc <= 0 {
+			s.lo = 0
+		}
+		if b.Dist(p) <= d {
+			s.hi = 1
+		}
+		return s
+	}
+	n, m := len(ps)-1, len(qs)-1
+	if ps[0].Dist(qs[0]) > d || ps[n].Dist(qs[m]) > d {
+		return false
+	}
+	// left[j] is the reachable part of qs[j]qs[j+1] for the walker at
+	// ps[i]; bottom that of ps[i]ps[i+1] for the other one at qs[j].
+	left := make([]span, m)
+	open := true
+	for j := range left {
+		left[j] = none
+		if f := free(qs[j], qs[j+1], ps[0]); open && f.lo == 0 && f.lo <= f.hi {
+			left[j] = f
+		}
+		open = left[j].lo == 0 && left[j].hi == 1
+	}
+	open = true
+	var bottom span
+	for i := range n {
+		bottom = none
+		if f := free(ps[i], ps[i+1], qs[0]); open && f.lo == 0 && f.lo <= f.hi {
+			bottom = f
+		}
+		open = bottom.lo == 0 && bottom.hi == 1
+		for j := range m {
+			right, top := none, none
+			inLeft, inBottom := left[j].lo <= left[j].hi, bottom.lo <= bottom.hi
+			if inLeft || inBottom {
+				right = free(qs[j], qs[j+1], ps[i+1])
+				top = free(ps[i], ps[i+1], qs[j+1])
+				if !inBottom {
+					right.lo = max(right.lo, left[j].lo)
+				}
+				if !inLeft {
+					top.lo = max(top.lo, bottom.lo)
+				}
+			}
+			left[j], bottom = right, top
 		}
 	}
-	return row[len(row)-1]
+	return left[m-1].lo <= left[m-1].hi && left[m-1].hi == 1 ||
+		bottom.lo <= bottom.hi && bottom.hi == 1
 }
 
 // overlaps finds the pieces the curves share. Straight curves on one

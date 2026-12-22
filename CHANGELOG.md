@@ -19,6 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - net/mailmsg: a long word or parameter after a short folded line goes to a new line too, instead of making that line longer than 78 characters (#133).
 - text/ansi: `Wrap` ends the styling of a line also after a malformed colour such as `CSI 38;1;31 m`. The codes after it were not seen, so their styling went on into what is printed next (#140).
 - media/matroska: `Seek` goes to the first of several packets with the same rounded time, so that going back to the start no longer skips audio frames shorter than the file's time unit, usually 1 ms (#130).
+- media/matroska: `Seek` in a file without Cues goes back to an earlier cluster when the one before the time starts between two key frames, as in H.264 files that ffmpeg writes to a pipe. It stopped at a frame that cannot be decoded by itself (#146).
 
 ### RadUI
 

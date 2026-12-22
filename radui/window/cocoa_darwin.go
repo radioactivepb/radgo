@@ -642,7 +642,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	cw.view = newContentView()
 	win.Send("setContentView:", cw.view)
 	win.Send("makeFirstResponder:", cw.view) // so input methods talk to it
-	registerDragTypes(cw.view)
+	b.registerDragTypes(cw.view)
 	cw.view.Send("setWantsLayer:", true)
 	cw.layer = cw.view.Send("layer")
 	// Keep stale frames pinned to the top left during live resize

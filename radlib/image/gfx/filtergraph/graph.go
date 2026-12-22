@@ -182,9 +182,10 @@ type Options struct {
 	MaxPixels int
 	// MaxNodes bounds len(Nodes); default DefaultMaxNodes.
 	MaxNodes int
-	// MaxWork bounds the pixel operations of the whole graph (each node
-	// charges about its pixels times its cost per pixel before it
-	// runs); default DefaultMaxWork.
+	// MaxWork bounds the work of the whole graph, in units of about a
+	// nanosecond: each node charges its pixels times its cost per pixel
+	// before it runs, with the buffers it makes and the conversions of
+	// its inputs. Default DefaultMaxWork.
 	MaxWork int64
 	// MaxLive bounds the pixels of the buffers alive at once (results
 	// waiting for a later node); default DefaultMaxLive.
@@ -203,7 +204,7 @@ type Options struct {
 const (
 	DefaultMaxPixels = 1 << 24 // 16 M pixels, 64 MB per buffer
 	DefaultMaxNodes  = 256
-	DefaultMaxWork   = 1 << 32
+	DefaultMaxWork   = 1 << 32 // about 4 seconds
 	DefaultMaxLive   = 1 << 26 // 256 MB of buffers
 )
 

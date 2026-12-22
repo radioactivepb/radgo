@@ -333,7 +333,7 @@ jobs:
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test(UIAGateA0|UIAAdapterE2E|Win[A-Za-z0-9]*E2E)$' \
-            ./radui/window ./radui/a11y ./radui/widget > "$RUNNER_TEMP/e2e.json" || rc=$?
+            ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
           # The test output and build errors (build-output events), as -v shows them.
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
@@ -356,7 +356,7 @@ jobs:
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
-            ./radui/window ./radui/a11y > "$RUNNER_TEMP/e2e.json" || rc=$?
+            ./radui/window ./radui/a11y ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output'

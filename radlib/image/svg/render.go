@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	fg "git.radon.win/radon/radgo/radlib/image/gfx/filtergraph"
 )
 
 // Rasterize renders the document into a new w by h surface, scaling
@@ -52,6 +53,10 @@ const (
 	maxOffscreen = 1 << 24
 )
 
+// maxFilterWork bounds the work of all filters in one rendering, in
+// filtergraph's units (about one per pixel per pass): a few seconds.
+const maxFilterWork = 1 << 31
+
 // A renderer holds the state of one rendering: the offscreen budget and
 // the masks, clip paths, pattern tiles and images already rendered, so
 // that a shared reference is rendered once.
@@ -68,6 +73,9 @@ type renderer struct {
 	// clipping holds the simple clip paths in force, by device
 	// transform.
 	clipping map[effectKey]bool
+	// filterWork bounds the work of all filters in one rendering;
+	// filterSpent counts it.
+	filterWork, filterSpent int64
 	// nodes counts the groups, paths and images rendered, including
 	// each time a reference is rendered again. Tests bound it so that
 	// nested references cannot multiply work unnoticed.
@@ -97,7 +105,7 @@ func newRenderer(w, h int) *renderer {
 	if live < 1<<24 {
 		live = 1 << 24
 	}
-	return &renderer{budget: b, liveMax: live, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
+	return &renderer{budget: b, liveMax: live, filterWork: maxFilterWork, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
 }
 
 // alloc returns a new offscreen surface, or nil past the budget.
@@ -194,9 +202,12 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		r.live -= n
 		return
 	}
-	// Render offscreen, then filter, clip and mask the pixels. The layer
-	// covers only the device area the clip path, mask and filters let
-	// through.
+	if len(g.Filters) > 0 {
+		r.renderFiltered(cv, g)
+		return
+	}
+	// Render offscreen, then clip and mask the pixels. The layer covers
+	// only the device area the clip path and mask let through.
 	w, h := cv.Size()
 	if w <= 0 || h <= 0 {
 		return
@@ -206,9 +217,6 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	limit := func(rc gfx.Rect, t gfx.Affine) {
 		d := transformRect(rc, t.Then(m))
 		area = area.Intersect(image.Rect(int(math.Floor(d.X)), int(math.Floor(d.Y)), int(math.Ceil(d.X+d.W)), int(math.Ceil(d.Y+d.H))))
-	}
-	for _, f := range g.Filters {
-		limit(f.Rect, gfx.Identity)
 	}
 	if g.Mask != nil {
 		limit(g.Mask.Rect, gfx.Identity)
@@ -227,9 +235,6 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	layer.SetTransform(lm)
 	for _, ch := range g.Children {
 		r.renderNode(layer, ch)
-	}
-	for _, f := range g.Filters {
-		r.applyFilter(layer, f, lm)
 	}
 	if g.ClipPath != nil {
 		r.applyClip(layer, g.ClipPath, lm)
@@ -596,8 +601,94 @@ func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 	}
 }
 
-// applyFilter runs a filter over a layer (filters are resolved later).
-func (r *renderer) applyFilter(layer *gfx.Surface, f *Filter, m gfx.Affine) {}
+// renderFiltered renders a group that has filters. Its content is drawn
+// offscreen in filter space, which is the device space when the
+// transform only scales and translates, and otherwise the group's space
+// scaled by the transform's axis lengths, so filters always run
+// axis-aligned at device resolution (as Chrome does). Each filter runs
+// in turn, then the clip path and mask, and the result is drawn with
+// the rest of the transform. A filter that fails (over a limit) leaves
+// the group out.
+func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
+	w, h := cv.Size()
+	if w <= 0 || h <= 0 {
+		return
+	}
+	m := cv.Transform()
+	fs, post := m, gfx.Identity
+	if m.B != 0 || m.C != 0 {
+		sx, sy := math.Hypot(m.A, m.B), math.Hypot(m.C, m.D)
+		if !(sx > 0 && sy > 0) || math.IsInf(sx, 0) || math.IsInf(sy, 0) {
+			return
+		}
+		fs = gfx.Scale(sx, sy)
+		post = gfx.Scale(1/sx, 1/sy).Then(m)
+	}
+	fsInv, ok := fs.Invert()
+	postInv, ok2 := post.Invert()
+	if !ok || !ok2 {
+		return
+	}
+	// Work only within reach of the canvas: content further away than
+	// the canvas's size cannot be moved into view by sensible filters.
+	grow := float64(max(w, h))
+	vis := transformRect(gfx.Rect{X: -grow, Y: -grow, W: float64(w) + 2*grow, H: float64(h) + 2*grow}, postInv)
+	reg := transformRect(g.Filters[0].Rect, fs).Intersect(vis)
+	if reg.Empty() || reg.W*reg.H > fg.DefaultMaxPixels {
+		return
+	}
+	area := image.Rect(int(math.Floor(reg.X)), int(math.Floor(reg.Y)), int(math.Ceil(reg.X+reg.W)), int(math.Ceil(reg.Y+reg.H)))
+	if area.Empty() {
+		return
+	}
+	lm := fs.Then(gfx.Translate(-float64(area.Min.X), -float64(area.Min.Y)))
+	layer := r.alloc(area.Dx(), area.Dy())
+	if layer == nil {
+		return
+	}
+	defer r.release(layer)
+	layer.SetTransform(lm)
+	for _, ch := range g.Children {
+		r.renderNode(layer, ch)
+	}
+	layer.ResetState()
+	visUser := transformRect(vis, fsInv)
+	for _, f := range g.Filters {
+		left := r.filterWork - r.filterSpent
+		if left <= 0 || f.Graph == nil {
+			return
+		}
+		gr := *f.Graph
+		gr.Region = gr.Region.Intersect(visUser)
+		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: left, Work: &r.filterSpent})
+		if err != nil {
+			return
+		}
+		clear(layer.Pix)
+		if out != nil {
+			pasteAt(layer, out, at)
+		}
+	}
+	if g.ClipPath != nil {
+		r.applyClip(layer, g.ClipPath, lm)
+	}
+	if g.Mask != nil {
+		r.applyMask(layer, g.Mask, lm)
+	}
+	cv.SetTransform(post)
+	cv.SaveLayer(g.Opacity, g.BlendMode)
+	cv.DrawImage(layer, gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())})
+	cv.Restore()
+}
+
+// pasteAt copies src into dst with src's top-left pixel at at,
+// clipped to dst.
+func pasteAt(dst, src *gfx.Surface, at image.Point) {
+	r := image.Rect(at.X, at.Y, at.X+src.W, at.Y+src.H).Intersect(image.Rect(0, 0, dst.W, dst.H))
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		copy(dst.Pix[y*dst.Stride+r.Min.X*4:y*dst.Stride+r.Max.X*4], src.Pix[(y-at.Y)*src.Stride+(r.Min.X-at.X)*4:])
+	}
+}
 
 // srgbToLinear converts an sRGB channel in [0, 1] to linear light.
 func srgbToLinear(v float64) float64 {

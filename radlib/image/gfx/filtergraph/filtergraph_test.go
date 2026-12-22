@@ -348,9 +348,13 @@ func TestReviewFixes2(t *testing.T) {
 	if px(out, 2, 2) != gfx.RGB(1, 2, 3) {
 		t.Fatalf("huge subregion: %v", px(out, 2, 2))
 	}
-	// A plain blur needs only its output beyond the source.
+	// A plain blur needs its output and its padded scratch copy beyond
+	// the source: 10x10 grown by the reach of 6 each side.
 	g = &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: GaussianBlur{StdDevX: 2, StdDevY: 2}}}}
-	if _, _, err := g.Apply(gfx.NewSurface(10, 10), &Options{MaxLive: 200}); err != nil {
+	if _, _, err := g.Apply(gfx.NewSurface(10, 10), &Options{MaxLive: 200 + 22*22}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := g.Apply(gfx.NewSurface(10, 10), &Options{MaxLive: 199 + 22*22}); !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}
 }

@@ -16,8 +16,8 @@ const (
 
 // Morphology erodes (the minimum) or dilates (the maximum) its input
 // over a rectangle of RadiusX by RadiusY user units each side of each
-// pixel. Zero in one direction works only in the other; zero in both
-// or a negative value passes the input through.
+// pixel. A zero or negative radius passes the input through, as Filter
+// Effects 1 says.
 type Morphology struct {
 	Dilate           bool
 	RadiusX, RadiusY float64
@@ -62,8 +62,8 @@ type DisplacementMap struct {
 // and TargetY place the kernel. With PreserveAlpha the kernel applies
 // to non-premultiplied colour and alpha is kept. A kernel whose length
 // is not OrderX*OrderY, an order outside 1 to MaxConvolveOrder or a
-// target outside the kernel gives a transparent result, as the spec
-// says for an error.
+// target outside the kernel passes the input through, as Filter
+// Effects 1 says and Chrome does.
 type ConvolveMatrix struct {
 	OrderX, OrderY   int
 	Kernel           []float64
@@ -82,7 +82,8 @@ type DiffuseLighting struct {
 }
 
 // SpecularLighting lights the input's alpha channel taken as a height
-// map with the Phong model. Exponent is clamped to 1 to 128.
+// map with the Phong model. Exponent is not clamped to the spec's 1 to
+// 128, as in resvg.
 type SpecularLighting struct {
 	SurfaceScale, Specular, Exponent float64
 	Color                            gfx.Color
@@ -117,7 +118,7 @@ func (op Morphology) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	rx, ry := op.RadiusX*c.sx, op.RadiusY*c.sy
 	return c.unary(n, 16, func(in, out *buffer) {
 		copy(out.pix, in.pix)
-		if !(rx >= 0 && ry >= 0) || (rx == 0 && ry == 0) {
+		if !(rx > 0 && ry > 0) {
 			return
 		}
 		ix, iy := morphRadius(rx, c.w), morphRadius(ry, c.h)
@@ -266,10 +267,7 @@ func (op ConvolveMatrix) valid() bool {
 
 func (op ConvolveMatrix) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	if !op.valid() {
-		if err := c.charge(1); err != nil {
-			return nil, err
-		}
-		return c.alloc(n.node.LinearRGB)
+		return c.unary(n, 1, func(in, out *buffer) { copy(out.pix, in.pix) })
 	}
 	if op.PreserveAlpha {
 		done, err := c.scratch(c.pixels()) // the non-premultiplied copy
@@ -284,8 +282,8 @@ func (op ConvolveMatrix) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 			for _, k := range op.Kernel {
 				div += k
 			}
-			if div == 0 {
-				div = 1
+			if math.Abs(div) < 1e-6 {
+				div = 1 // a kernel summing to zero, up to rounding
 			}
 		}
 		src := in.pix

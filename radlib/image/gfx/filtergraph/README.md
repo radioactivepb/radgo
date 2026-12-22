@@ -276,7 +276,7 @@ const (
 <a name="ConvolveMatrix"></a>
 ## type ConvolveMatrix
 
-ConvolveMatrix applies a convolution kernel of OrderX by OrderY device pixels (kernelUnitLength is ignored, as in Chrome), row by row. Divisor 0 means the kernel's sum (or 1 if that is 0); TargetX and TargetY place the kernel. With PreserveAlpha the kernel applies to non\-premultiplied colour and alpha is kept. A kernel whose length is not OrderX\*OrderY, an order outside 1 to MaxConvolveOrder or a target outside the kernel gives a transparent result, as the spec says for an error.
+ConvolveMatrix applies a convolution kernel of OrderX by OrderY device pixels (kernelUnitLength is ignored, as in Chrome), row by row. Divisor 0 means the kernel's sum (or 1 if that is 0); TargetX and TargetY place the kernel. With PreserveAlpha the kernel applies to non\-premultiplied colour and alpha is kept. A kernel whose length is not OrderX\*OrderY, an order outside 1 to MaxConvolveOrder or a target outside the kernel passes the input through, as Filter Effects 1 says and Chrome does.
 
 ```go
 type ConvolveMatrix struct {
@@ -462,7 +462,7 @@ type Merge struct{ Inputs []Input }
 <a name="Morphology"></a>
 ## type Morphology
 
-Morphology erodes (the minimum) or dilates (the maximum) its input over a rectangle of RadiusX by RadiusY user units each side of each pixel. Zero in one direction works only in the other; zero in both or a negative value passes the input through.
+Morphology erodes (the minimum) or dilates (the maximum) its input over a rectangle of RadiusX by RadiusY user units each side of each pixel. A zero or negative radius passes the input through, as Filter Effects 1 says.
 
 ```go
 type Morphology struct {
@@ -543,6 +543,9 @@ type Options struct {
     // MaxLive bounds the pixels of the buffers alive at once (results
     // waiting for a later node); default DefaultMaxLive.
     MaxLive int64
+    // Work, when not nil, has the work Apply charged added to it, so a
+    // caller can bound many Apply calls together through MaxWork.
+    Work *int64
 }
 ```
 
@@ -558,7 +561,7 @@ type PointLight struct{ X, Y, Z float64 }
 <a name="SpecularLighting"></a>
 ## type SpecularLighting
 
-SpecularLighting lights the input's alpha channel taken as a height map with the Phong model. Exponent is clamped to 1 to 128.
+SpecularLighting lights the input's alpha channel taken as a height map with the Phong model. Exponent is not clamped to the spec's 1 to 128, as in resvg.
 
 ```go
 type SpecularLighting struct {

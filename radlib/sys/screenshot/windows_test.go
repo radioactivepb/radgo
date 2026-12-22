@@ -88,17 +88,30 @@ func TestWindowsLive(t *testing.T) {
 	if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
 		t.Errorf("Window centre = %v, want %v", c, want)
 	}
-	// Another topmost window can lie over ours (seen on the windows/arm64
-	// runner): Area then rightly captures that one. Raise ours, and check
-	// the colour only once it is the window at that point.
+	// A window of the shell can lie over ours even though ours is topmost
+	// (a CoreWindow on the windows/arm64 runner: the shell's bands are
+	// above every topmost window). Area then rightly captures that one, so
+	// move ours to a place where it is the window on top.
 	area := shot.Bounds
-	centre := image.Pt((area.Min.X+area.Max.X)/2, (area.Min.Y+area.Max.Y)/2)
-	onTop := false
-	for try := 0; try < 10 && !onTop; try++ {
-		win32.SetWindowPos(hwnd, win32.HWND_TOPMOST, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOACTIVATE)
-		pump(300 * time.Millisecond)
-		onTop = windowAt(centre) == hwnd
+	at := func() win32.HWND { return windowAt(image.Pt((area.Min.X+area.Max.X)/2, (area.Min.Y+area.Max.Y)/2)) }
+	onTop := at() == hwnd
+	if !onTop {
+		t.Logf("%s covers the test window at %v", describeWindow(at()), area)
 	}
+	scr := ms[0].Bounds
+	for y := scr.Min.Y; !onTop && y+area.Dy() <= scr.Max.Y; y += area.Dy() {
+		for x := scr.Min.X; !onTop && x+area.Dx() <= scr.Max.X; x += area.Dx() {
+			win32.SetWindowPos(hwnd, win32.HWND_TOPMOST, int32(x), int32(y), 0, 0, win32.SWP_NOSIZE|win32.SWP_NOACTIVATE)
+			pump(50 * time.Millisecond)
+			moved, err := Window(ctx, uintptr(hwnd), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			area = moved.Bounds
+			onTop = at() == hwnd
+		}
+	}
+	pump(300 * time.Millisecond) // drawn at its last place
 	// PrintWindow can work where the screen cannot be read: then only
 	// the Area colour check is skipped.
 	switch shot, err := Area(ctx, area, nil); {
@@ -106,10 +119,10 @@ func TestWindowsLive(t *testing.T) {
 		t.Log("Area: the screen cannot be read here:", err)
 	case err != nil:
 		t.Errorf("Area: %v", err)
+	case !onTop:
+		t.Errorf("Area: %s covers the whole screen", describeWindow(at()))
 	case black(shot.Image):
 		t.Log("Area: the capture is all black: no interactive desktop")
-	case !onTop:
-		t.Errorf("Area: %s covers the test window, raising it did not help", describeWindow(windowAt(centre)))
 	default:
 		if c := shot.Image.RGBAAt(shot.Image.Rect.Dx()/2, shot.Image.Rect.Dy()/2); c != want {
 			t.Errorf("Area centre = %v, want %v", c, want)
@@ -134,6 +147,8 @@ var (
 	testUser32          = syscall.NewLazyDLL("user32.dll")
 	procWindowFromPoint = testUser32.NewProc("WindowFromPoint")
 	procGetClassName    = testUser32.NewProc("GetClassNameW")
+	procGetWindowText   = testUser32.NewProc("GetWindowTextW")
+	procGetWindowRect   = testUser32.NewProc("GetWindowRect")
 )
 
 // windowAt returns the window at a screen point. The POINT goes by value:
@@ -152,7 +167,12 @@ func windowAt(p image.Point) win32.HWND {
 func describeWindow(h win32.HWND) string {
 	var buf [128]uint16
 	procGetClassName.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	return fmt.Sprintf("window %#x of class %q", h, syscall.UTF16ToString(buf[:]))
+	class := syscall.UTF16ToString(buf[:])
+	clear(buf[:])
+	procGetWindowText.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	var r struct{ left, top, right, bottom int32 }
+	procGetWindowRect.Call(uintptr(h), uintptr(unsafe.Pointer(&r)))
+	return fmt.Sprintf("window %#x of class %q, title %q, at %v", h, class, syscall.UTF16ToString(buf[:]), r)
 }
 
 // unreadable reports an error that means the session's screen cannot be

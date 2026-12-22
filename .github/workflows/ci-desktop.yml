@@ -197,13 +197,11 @@ jobs:
             *) all=$(jq -c 'map(select(.name != "linux-arm64" and .name != "linux-386"))' <<<"$all") ;;
             esac
           fi
-          all=$(jq -c 'map(select(.mac))' <<<"$all") # trial
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
           pkgs=
           if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
           if [ "$RADUI" = true ]; then pkgs="${pkgs:+$pkgs }./radui/..."; fi
           if [ -n "$pkgs" ]; then run=true; else run=false; echo "no Go tree changed: nothing to test"; fi
-          pkgs="./radui/window ./radui/a11y" # trial
           echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
@@ -245,7 +243,6 @@ jobs:
       - name: install test tools (7z, poppler, openssl, ffmpeg, pandoc, ...)
         # A missing tool only skips its tests. A hung install (brew building
         # from source on macos-15-intel, Dec 20) must not use up the job.
-        if: false # trial
         timeout-minutes: 25
         continue-on-error: true
         env:

@@ -47,8 +47,10 @@ type spanStyle struct {
 	// deco holds the styles whose fill and stroke draw the underline,
 	// overline and line-through; nil when there is none.
 	deco [3]*cascade.Style
-	// textLength is the element's textLength, -1 for none; glyphsToo
-	// is set for lengthAdjust="spacingAndGlyphs".
+	// lenEl is the element whose textLength applies (the nearest
+	// ancestor or the element itself that has one), -1 for none;
+	// glyphsToo is set for lengthAdjust="spacingAndGlyphs".
+	lenEl      int
 	textLength float64
 	glyphsToo  bool
 	// slant is 1 for font-style italic, 2 for oblique; variations is
@@ -70,10 +72,15 @@ type textCache struct {
 	// asked counts FontSource calls, faces the distinct faces they
 	// returned; both are bounded per document (maxFontCalls,
 	// maxFaces), since each call can read a font file.
-	asked    int
-	faces    map[*sfnt.Font]bool
-	byFile   map[fontKey]*sfnt.Font // a FontSet's files opened so far
-	faceList []*sfnt.Font           // the faces found, in order
+	asked  int
+	faces  map[*sfnt.Font]bool
+	byFile map[fontKey]*sfnt.Font // a FontSet's files opened so far
+	// Text path geometry by shape element and by path data, and the
+	// polyline segments made so far (bounded by maxFlowSegs).
+	flowByElem map[*Element]*flowGeom
+	flowByData map[string]*flowGeom
+	flowSegs   int
+	faceList   []*sfnt.Font // the faces found, in order
 }
 
 // Per-document bounds on font lookups. Past them, characters use the
@@ -144,15 +151,17 @@ type fallbackKey struct {
 func (c *conv) textCache() *textCache {
 	if c.tcache == nil {
 		c.tcache = &textCache{
-			instances: map[instKey]*sfnt.Font{},
-			shapers:   map[*sfnt.Font]*shape.Font{},
-			metrics:   map[*sfnt.Font]*faceMetrics{},
-			outlines:  map[glyphKey][]sfnt.Segment{},
-			fallback:  map[fallbackKey]*sfnt.Font{},
-			primary:   map[string]*sfnt.Font{},
-			used:      map[string][]*sfnt.Font{},
-			faces:     map[*sfnt.Font]bool{},
-			byFile:    map[fontKey]*sfnt.Font{},
+			instances:  map[instKey]*sfnt.Font{},
+			shapers:    map[*sfnt.Font]*shape.Font{},
+			metrics:    map[*sfnt.Font]*faceMetrics{},
+			outlines:   map[glyphKey][]sfnt.Segment{},
+			fallback:   map[fallbackKey]*sfnt.Font{},
+			primary:    map[string]*sfnt.Font{},
+			used:       map[string][]*sfnt.Font{},
+			faces:      map[*sfnt.Font]bool{},
+			byFile:     map[fontKey]*sfnt.Font{},
+			flowByElem: map[*Element]*flowGeom{},
+			flowByData: map[string]*flowGeom{},
 		}
 	}
 	return c.tcache
@@ -221,19 +230,11 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		st.alignment = ident(s, "alignment-baseline")
 	}
 	st.deco = in.deco
-	st.textLength = -1
-	if v, ok := el.e.attr("textLength"); ok {
-		if l, ok := c.attrLength(v, s, axisOther); ok && l >= 0 && !math.IsInf(l, 0) {
-			st.textLength = l
-			st.glyphsToo = strings.TrimSpace(mustAttr(el.e, "lengthAdjust")) == "spacingAndGlyphs"
-		}
+	st.lenEl = in.lenEl
+	if in.lenEl >= 0 {
+		st.textLength, st.glyphsToo = d.els[in.lenEl].textLength, d.els[in.lenEl].glyphsToo
 	}
 	return st
-}
-
-func mustAttr(e *Element, name string) string {
-	v, _ := e.attr(name)
-	return v
 }
 
 // textInh is what a text element takes from its ancestors, worked out
@@ -254,6 +255,7 @@ type textInh struct {
 	lang    string
 	kernOff bool
 	flow    *flowPath // the enclosing textPath's path
+	lenEl   int       // the nearest element with textLength, -1 for none
 }
 
 var decoNames = [3]string{"underline", "overline", "line-through"}
@@ -317,6 +319,17 @@ func (c *conv) inherit(d *textDoc) {
 		}
 		if el.path {
 			in.flow = el.flow
+		}
+		if el.parent < 0 {
+			in.lenEl = -1
+		}
+		if v, ok := el.e.attr("textLength"); ok {
+			if l, ok := c.attrLength(v, el.s, axisOther); ok && l >= 0 && !math.IsInf(l, 0) {
+				d.els[i].textLength = l
+				la, _ := el.e.attr("lengthAdjust")
+				d.els[i].glyphsToo = strings.TrimSpace(la) == "spacingAndGlyphs"
+				in.lenEl = i
+			}
 		}
 		for k, name := range decoNames {
 			if hasDecoration(el.s, name) {
@@ -822,6 +835,16 @@ type cluster struct {
 	// 1 when none.
 	lenSpacing float64
 	lenScale   float64
+	advScaled  bool // advance already includes lenScale (on a path)
+}
+
+// drawAdvance is the advance in the cluster's own transform, which
+// applies lenScale.
+func (k *cluster) drawAdvance() float64 {
+	if k.advScaled {
+		return k.advance / k.lenScale
+	}
+	return k.advance
 }
 
 // layoutText lays out the chunks into g's children and returns the
@@ -837,6 +860,8 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 	var outs []spanOut
 	box := emptyBox()
 	lastX, lastY := 0.0, 0.0
+	var prevFlow *flowPath // the path the previous chunk followed
+	prevAlong := 0.0       // and where along it it ended
 	for _, ch := range chunks {
 		x, y := ch.x, ch.y
 		if math.IsNaN(x) {
@@ -885,13 +910,21 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			}
 			baselines[si] = bl
 		}
-		var endX, endY float64
 		if ch.flow != nil {
-			endX, endY = placeOnPath(d, ch, cl, baselines)
+			along := math.NaN()
+			if prevFlow == ch.flow {
+				along = prevAlong
+			}
+			endX, endY, endAlong, ok := placeOnPath(d, ch, cl, baselines, along)
+			prevFlow, prevAlong = ch.flow, endAlong
+			if ok {
+				lastX, lastY = endX, endY
+			}
 		} else {
-			endX, endY = placeClusters(d, ch, cl)
+			endX, endY := placeClusters(d, ch, cl)
+			lastX, lastY = x+endX, y+endY
+			prevFlow = nil
 		}
-		lastX, lastY = x+endX, y+endY
 
 		for si := range ch.spans {
 			st := ch.spans[si].st
@@ -910,7 +943,7 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 				if k.hidden {
 					continue
 				}
-				adv := k.advance
+				adv := k.drawAdvance()
 				if adv <= 0 {
 					adv = 1
 				}
@@ -1026,9 +1059,9 @@ func decorationPath(cl []cluster, idx []int, dy, thick float64, spanXf gfx.Affin
 			if n > 0 {
 				flush()
 			}
-			width, xf = k.advance, k.xf
+			width, xf = k.drawAdvance(), k.xf
 		} else {
-			width += k.advance
+			width += k.drawAdvance()
 		}
 	}
 	flush()
@@ -1451,7 +1484,12 @@ func relativeShifts(d *textDoc, ch *textChunk, cl []cluster) (sx, sy []float64, 
 // does: each cluster's middle sits on the path at its distance along
 // it, turned to the path's direction, and clusters past either end are
 // hidden. It returns where the next chunk continues.
-func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64) (float64, float64) {
+//
+// along is where the previous chunk on the same path ended, or NaN: a
+// chunk without an x continues from there, as in Chrome. It returns
+// ok = false when no cluster is on the path, and the distance along the
+// path where the chunk ends.
+func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64, along float64) (endX, endY, endAlong float64, ok bool) {
 	shiftX, shiftY, _ := relativeShifts(d, ch, cl)
 	fp := ch.flow
 	total := 0.0
@@ -1459,8 +1497,11 @@ func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64) (
 		total += k.advance
 	}
 	start := fp.start
-	if !math.IsNaN(ch.x) {
+	switch {
+	case !math.IsNaN(ch.x):
 		start += ch.x
+	case !math.IsNaN(along):
+		start = along
 	}
 	switch ch.anchor {
 	case "middle":
@@ -1468,15 +1509,14 @@ func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64) (
 	case "end":
 		start -= total
 	}
-	lastX, lastY := 0.0, 0.0
 	adv := start
 	for i := range cl {
 		k := &cl[i]
 		hw := k.width / 2
 		off := adv + shiftX[i] + hw
 		adv += k.advance
-		px, py, angle, ok := fp.at(off)
-		if !ok {
+		px, py, angle, on := fp.at(off)
+		if !on {
 			k.hidden = true
 			continue
 		}
@@ -1492,36 +1532,37 @@ func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64) (
 		// Turn around the cluster's middle on the baseline.
 		turn := gfx.Translate(-hw, 0).Then(gfx.Rotate(angle * math.Pi / 180)).Then(gfx.Translate(hw, 0))
 		k.xf = m.Then(turn).Then(gfx.Translate(px-hw, py))
-		lastX, lastY = px+k.advance, py
+		endX, endY, ok = px+k.advance, py, true
 	}
-	return lastX, lastY
+	return endX, endY, adv, ok
 }
 
 // applyLengthAdjust stretches each span with textLength to that length,
 // by spacing (lengthAdjust="spacing") or by scaling the glyphs too
 // (spacingAndGlyphs), as resvg does.
 func applyLengthAdjust(ch *textChunk, cl []cluster) {
-	var idx [][]int
-	for si, sp := range ch.spans {
-		if sp.st.textLength < 0 {
+	// The clusters of each element with textLength.
+	groups := map[int][]int{}
+	var order []int
+	for i, k := range cl {
+		st := ch.spans[k.span].st
+		if st.lenEl < 0 {
 			continue
 		}
-		if idx == nil {
-			idx = make([][]int, len(ch.spans))
-			for i, k := range cl {
-				idx[k.span] = append(idx[k.span], i)
-			}
+		if _, ok := groups[st.lenEl]; !ok {
+			order = append(order, st.lenEl)
 		}
-		ks := idx[si]
-		if len(ks) == 0 {
-			continue
-		}
+		groups[st.lenEl] = append(groups[st.lenEl], i)
+	}
+	for _, el := range order {
+		ks := groups[el]
+		st := ch.spans[cl[ks[0]].span].st
 		width := 0.0
 		for _, i := range ks {
 			width += cl[i].width
 		}
-		target := sp.st.textLength
-		if sp.st.glyphsToo {
+		target := st.textLength
+		if st.glyphsToo {
 			f := target / width
 			if !(f >= 0.001) || math.IsInf(f, 0) {
 				continue
@@ -1531,6 +1572,7 @@ func applyLengthAdjust(ch *textChunk, cl []cluster) {
 				if ch.flow != nil {
 					cl[i].advance *= f
 					cl[i].width *= f
+					cl[i].advScaled = true
 				}
 			}
 			continue

@@ -62,6 +62,17 @@
 // does: text without a line break waits for one (or for ReadLine to end,
 // or 4 KiB), so a line written in pieces stays one line.
 //
+// # Resizing
+//
+// When the terminal changes size the prompt and text are drawn again,
+// once the size has stopped changing for 0.3 seconds. Until then keys
+// and Writer output wait (output up to 64 KiB): while a window's edge
+// is dragged the terminal wraps its rows again and again, and nothing
+// drawn in between would land where it should. Text longer than the
+// window has rows is scrolled inside the rows there are. A window made
+// so small that the prompt scrolls off its top leaves a copy of the
+// prompt in the scrollback, which no program can erase.
+//
 // # Width model
 //
 // Terminals do not agree on the width of emoji sequences. On its first

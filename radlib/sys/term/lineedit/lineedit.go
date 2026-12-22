@@ -31,6 +31,13 @@ const DefaultMaxLine = 1 << 20
 // escWait is how long an ESC waits for the rest of a sequence.
 const escWait = 50 * time.Millisecond
 
+// settleWait is how long the terminal's size must stay the same before
+// the prompt is drawn again after a resize. While the edge of a window is
+// dragged a new size comes every few milliseconds. It is longer than
+// the 250 ms that tmux may hold a new size back from the program, and
+// than the 250 ms between two looks at the size on Windows.
+const settleWait = 300 * time.Millisecond
+
 // queryWait is the longest wait for the terminal's answer to the width
 // model query.
 const queryWait = 200 * time.Millisecond
@@ -91,12 +98,15 @@ type Editor struct {
 	raw     bool // the terminal is in raw mode (output needs CR LF)
 	region  *live.Region
 	partial live.Partial // Writer text after its last line break
-	buf     buffer
-	model   ansi.Model
-	closed  bool
-	reader  *ttyin.Reader
-	readMu  sync.Mutex // one ReadLine at a time
-	stop    context.CancelFunc
+	// wake tells ReadLine that a draw found the terminal at a new size
+	// (region.Resizing), so that it draws again when the size settles.
+	wake   chan struct{}
+	buf    buffer
+	model  ansi.Model
+	closed bool
+	reader *ttyin.Reader
+	readMu sync.Mutex // one ReadLine at a time
+	stop   context.CancelFunc
 
 	edit  editState
 	carry carry
@@ -167,7 +177,9 @@ func (w editorWriter) Write(p []byte) (int, error) {
 	if e.reading && e.region != nil {
 		// WriteAbove ends each call with a line break: hold the text
 		// after the last one until the rest of its line comes.
-		if err := e.partial.Write(e.region, p); err != nil {
+		err := e.partial.Write(e.region, p)
+		e.noteResize()
+		if err != nil {
 			return 0, err
 		}
 		return len(p), nil

@@ -30,4 +30,16 @@ func TestRegSetDWORD(t *testing.T) {
 	if v, err := RegDWORD(HKEY_CURRENT_USER, key, "N"); err != nil || v != 0xdeadbeef {
 		t.Errorf("RegDWORD = %#x, %v", v, err)
 	}
+	if err := RegSetDWORD(HKEY_CURRENT_USER, key+`\sub`, "N", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := RegDeleteKey(HKEY_CURRENT_USER, key); err == nil {
+		t.Error("RegDeleteKey deleted a key with a subkey")
+	}
+	if err := RegDeleteKey(HKEY_CURRENT_USER, key+`\sub`); err != nil {
+		t.Error(err)
+	}
+	if err := RegDeleteKey(HKEY_CURRENT_USER, key); err != nil {
+		t.Error(err)
+	}
 }

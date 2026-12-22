@@ -169,3 +169,16 @@ func TestMacRefusals(t *testing.T) {
 		t.Errorf("Install outside a bundle = %v", err)
 	}
 }
+
+func TestMacCustomDirRecord(t *testing.T) {
+	f := macSetup(t)
+	b := filepath.Join(f.home, "src", "Pad.app")
+	makeBundle(t, b, testID)
+	r := &record{Format: recordFormat, State: stateInstalled, ID: testID, Name: "Pad", Dir: b, Target: b, CustomDir: true}
+	if err := r.save(sys.dirs()); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(context.Background(), testID, nil); err == nil || !exists(b) {
+		t.Errorf("Uninstall of a chosen-folder record on macOS: %v", err)
+	}
+}

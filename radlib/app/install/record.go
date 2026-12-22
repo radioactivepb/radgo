@@ -90,16 +90,20 @@ func readRecord(d *dirs.Dirs, id string) (*record, error) {
 		return nil, err
 	}
 	// A FIFO or device in its place would block or mislead the read.
-	if fi, err := os.Lstat(p); err != nil {
+	fi, err := os.Lstat(p)
+	if err != nil {
 		return nil, err
 	} else if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("install: record %s is not a regular file", p)
 	}
-	f, err := os.Open(p)
+	f, err := os.OpenFile(p, os.O_RDONLY|recordOpenFlags, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	if ofi, err := f.Stat(); err != nil || !ofi.Mode().IsRegular() || !os.SameFile(fi, ofi) {
+		return nil, fmt.Errorf("install: record %s changed while opening it", p)
+	}
 	b, err := io.ReadAll(io.LimitReader(f, maxRecord+1))
 	if err != nil {
 		return nil, err
@@ -136,7 +140,14 @@ func (r *record) check(id string) error {
 	if err := checkComponent("name", r.Name); err != nil {
 		return err
 	}
-	abs := func(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.Clean(p) == p }
+	abs := func(p string) bool {
+		// On Windows a drive-letter path only: a UNC or device path would
+		// make Uninstall reach a network server.
+		if runtime.GOOS == "windows" && (strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, `//`) || len(p) < 3 || p[1] != ':') {
+			return false
+		}
+		return p != "" && filepath.IsAbs(p) && filepath.Clean(p) == p
+	}
 	if !abs(r.Dir) {
 		return fmt.Errorf("dir %q is not a clean absolute path", r.Dir)
 	}
@@ -290,6 +301,9 @@ func (r *record) roots(d *dirs.Dirs) (*roots, error) {
 		return nil, err
 	}
 	def, others := pf.def, pf.others
+	if r.CustomDir && runtime.GOOS == "darwin" {
+		return nil, errors.New("install: a chosen folder is not supported on macOS")
+	}
 	if r.CustomDir {
 		if err := checkCustomDir(d, r.Dir); err != nil {
 			return nil, err
@@ -326,9 +340,26 @@ func checkCustomDir(d *dirs.Dirs, dir string) error {
 			std = append(std, filepath.Join(h, n))
 		}
 	}
+	// The path as written, and resolved: a link or junction higher up
+	// must not lead to a standard folder either.
+	paths := []string{dir}
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+		paths = append(paths, real)
+	}
+	dfi, derr := os.Stat(dir)
 	for _, s := range std {
-		if s != "" && (samePathName(dir, s) || within(s, dir)) {
-			return fmt.Errorf("install: folder %q is or contains the standard folder %q", dir, s)
+		if s == "" {
+			continue
+		}
+		for _, p := range paths {
+			if samePathName(p, s) || within(s, p) {
+				return fmt.Errorf("install: folder %q is or contains the standard folder %q", dir, s)
+			}
+		}
+		if derr == nil {
+			if sfi, err := os.Stat(s); err == nil && os.SameFile(dfi, sfi) {
+				return fmt.Errorf("install: folder %q is the standard folder %q", dir, s)
+			}
 		}
 	}
 	if rd := recordDir(d); rd != "" && within(dir, rd) {

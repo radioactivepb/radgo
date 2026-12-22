@@ -35,3 +35,26 @@ func RegSetDWORD(root HKEY, key, value string, data uint32) error {
 	}
 	return nil
 }
+
+var procRegDeleteKeyW = advapi32.Proc("RegDeleteKeyW")
+
+// RegDeleteKey deletes key, which must have no subkeys (RegDeleteKey).
+// Unlike RegDeleteTree it never empties another tree. The error is
+// syscall.Errno ERROR_FILE_NOT_FOUND when the key is missing.
+func RegDeleteKey(root HKEY, key string) error {
+	if key == "" {
+		return syscall.EINVAL
+	}
+	ku, err := utf16z(key)
+	if err != nil {
+		return err
+	}
+	if err := procRegDeleteKeyW.Find(); err != nil {
+		return err
+	}
+	r, _, _ := procRegDeleteKeyW.Call(uintptr(root), uintptr(unsafe.Pointer(&ku[0])))
+	if r != ERROR_SUCCESS {
+		return syscall.Errno(r)
+	}
+	return nil
+}

@@ -119,14 +119,18 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 			if id, err := bundleID(dest); err != nil || id != a.ID {
 				return nil, fmt.Errorf("%w: %s", ErrExists, dest)
 			}
-			old = filepath.Join(filepath.Dir(dest), ".radlib-install-old-"+randomHex(6)+".app")
+			// The name app/update uses for a copy moved aside, so a later
+			// Uninstall finds it if this install stops part way.
+			old = filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+".old-"+randomHex(6))
 			if err := os.Rename(dest, old); err != nil {
 				return nil, err
 			}
 		}
 		if err := placeBundle(ctx, src, dest, !opt.KeepSource); err != nil {
 			if old != "" {
-				os.Rename(old, dest)
+				if rerr := os.Rename(old, dest); rerr != nil {
+					return nil, fmt.Errorf("install: moving the app: %w (the old copy stays at %s: %v)", err, old, rerr)
+				}
 			}
 			return nil, fmt.Errorf("install: moving the app: %w", err)
 		}

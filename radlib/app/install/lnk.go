@@ -19,8 +19,9 @@ var ansiText = func(b []byte) string { return string(b) }
 
 // ourShortcut reports whether r is a shortcut, at one of the two places
 // Install names for the app, to the program at target. The shell rewrites a
-// .lnk on its own (after a start through it, say), so its hash does not
-// tell whether it is still Install's; what it starts does.
+// .lnk on its own (seen on Windows 11: a corrected relative path, two
+// minutes after Install), so its hash does not tell whether it is still
+// Install's; what it starts does.
 func (rs *roots) ourShortcut(path string, r io.Reader, target string) bool {
 	if target == "" || !strings.HasSuffix(path, ".lnk") || !slices.Contains(rs.owned, path) {
 		return false

@@ -193,3 +193,30 @@ func TestLighting(t *testing.T) {
 		t.Fatal("point light not brightest below it")
 	}
 }
+
+func TestS2ReviewFixes(t *testing.T) {
+	// Duplicate edges of a convolution extend the input's subregion.
+	g := &Graph{Region: gfx.Rect{W: 30, H: 30}, Nodes: []Node{
+		{Op: Flood{Color: gfx.RGB(0, 200, 0)}, Subregion: gfx.Rect{X: 10, Y: 10, W: 10, H: 10}},
+		{Op: ConvolveMatrix{OrderX: 3, OrderY: 3, Kernel: []float64{1, 1, 1, 1, 1, 1, 1, 1, 1}, TargetX: 1, TargetY: 1, Edge: EdgeDuplicate}},
+	}}
+	out, _ := run(t, g, gfx.NewSurface(30, 30), nil)
+	if c := px(out, 10, 10); c != gfx.RGB(0, 200, 0) {
+		t.Fatalf("convolve duplicate edge: %v", c)
+	}
+	// Dilation reaches into a node subregion from outside it.
+	src := square(20, 20, gfx.Rect{X: 12, Y: 5, W: 1, H: 1}, gfx.RGB(255, 0, 0))
+	g = &Graph{Region: gfx.Rect{W: 20, H: 20}, Nodes: []Node{{Op: Morphology{Dilate: true, RadiusX: 5, RadiusY: 1}, Subregion: gfx.Rect{X: 0, Y: 0, W: 10, H: 20}}}}
+	out, _ = run(t, g, src, nil)
+	if px(out, 8, 5).A != 255 {
+		t.Fatalf("dilate from outside the subregion: %v", px(out, 8, 5))
+	}
+	// Far-out noise stays in range on every platform.
+	ts := newTurbState(0)
+	for _, x := range []float64{1e6, -1e6, 1e9} {
+		v := ts.turbulence(0, x, x, 0.5, 0.5, 24, false, true, [4]float64{0, 0, 1e6, 1e6})
+		if !(v >= 0 && v <= 2) {
+			t.Fatalf("turbulence at %v: %v", x, v)
+		}
+	}
+}

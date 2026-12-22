@@ -453,7 +453,8 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 	}
 	sort.SliceStable(pts, func(i, j int) bool { return pts[i].Less(*pts[j]) })
 
-	// The cursor's logical line, if it is the last text: see keep.
+	// The cursor's logical line, if it is the last text: see keep. It can
+	// start in the history, when it is taller than the screen.
 	keepFrom, keepTo := int64(1), int64(0)
 	var stash *editStash
 	if onPrimary && s.shellEditing && s.outputState != 1 {
@@ -465,18 +466,23 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 			z++
 		}
 		// Where the shell started its prompt, when that is known: every
-		// row from there to the last text is the shell's to redraw.
+		// row from there to the last text is the shell's to redraw. A
+		// start that has scrolled into the history is only believed
+		// while the shell says it is reading a line (bracketed paste is
+		// on, and turning it off ends the prompt): a shell without
+		// prompt marks does not say when a command is entered, and its
+		// output must not be taken for the prompt.
 		whole := false
 		if p := &s.prompt; p.set && !p.partial && p.at.Line <= curPos.Line {
 			m := p.at.Line
 			for m > first && s.lineWrapped(m-1) {
 				m--
 			}
-			if m >= oldTotal {
+			if m >= oldTotal || m >= first && s.modes.BracketedPaste {
 				a, z, whole = m, oldTotal+int64(last), true
 			}
 		}
-		if z == oldTotal+int64(last) && a >= oldTotal {
+		if z == oldTotal+int64(last) && a >= first {
 			keepFrom, keepTo = a, z
 			stash = s.editStash
 			if n := int(z - a + 1); stash != nil && (stash.writes != s.writes || n < len(stash.rows) || n > len(stash.rows)+1) {
@@ -485,7 +491,13 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 			if stash == nil {
 				stash = &editStash{writes: s.writes, cy: int(curPos.Line - a), cx: curPos.Col}
 				for n := a; n <= z; n++ {
-					stash.rows = append(stash.rows, append([]Cell(nil), b.lines[n-oldTotal]...))
+					var l []Cell
+					if n < oldTotal {
+						l = h.at(int(n - first))
+					} else {
+						l = append(l, b.lines[n-oldTotal]...)
+					}
+					stash.rows = append(stash.rows, l)
 				}
 				if p := &s.prompt; whole && p.cols == s.cols && p.forCols != p.cols {
 					// Drawn for a width this grid didn't have: the shell
@@ -498,6 +510,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 	}
 	s.editStash = stash
 
+	keptAt := int64(-1) // the new number of the first row kept
 	nh := history{lines: make([]cline, len(h.lines)), limit: h.limit, total: first}
 	w := reflower{cols: cols, next: first, hist: &nh, toHist: true}
 	ti := 0
@@ -520,6 +533,13 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 		}
 		if abs >= keepFrom && abs <= keepTo {
 			if abs == keepFrom {
+				// The rows kept start the screen when nothing before
+				// them did: what does not fit goes into history below.
+				w.toHist = false
+				keptAt = w.next
+				if w.row != nil {
+					keptAt++ // keep ends the line being filled first
+				}
 				tk := ti
 				for tk < len(pts) && pts[tk].Line <= keepTo {
 					tk++
@@ -575,6 +595,26 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 		}
 		scr = scr[:rows]
 		scr[rows-1][cols-1].Wrapped = false
+	}
+	// Rows of the line being edited that are in the history now are out
+	// of the shell's reach: it goes up as many rows as it counts, stops
+	// at the top of the screen, and draws the whole line again from
+	// there. They are dropped, or every resize of a window too small for
+	// the line would leave another copy of its top in the history. The
+	// rows after them are numbered from where they were.
+	if drop := nh.total - keptAt; keptAt >= 0 && drop > 0 && int64(nh.n) >= drop {
+		for range drop {
+			w.release(nh.pop())
+		}
+		for _, p := range pts {
+			switch {
+			case p.Line >= keptAt+drop:
+				p.Line -= drop
+			case p.Line >= keptAt:
+				p.Line, p.Col = keptAt, 0
+			}
+		}
+		s.editStash = nil // it held the rows dropped
 	}
 	lines := make([][]Cell, rows)
 	copy(lines, scr)

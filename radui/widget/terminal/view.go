@@ -131,6 +131,7 @@ type View struct {
 	kitty    *keys.Key
 	kittyFlg uint8
 	lastCell [2]int // the last cell a motion report was sent for
+	sz       ptySizer
 }
 
 // NewView returns a View with no program. opt may be nil.
@@ -140,6 +141,7 @@ func NewView(opt *Options) *View {
 	v.c.sendsKeys = true
 	v.q = newInbox(v.c, maxPending(opt), nil)
 	v.c.onResize = v.resized
+	v.c.hold = v.holdSize
 	v.c.onPixels = v.pixelsChanged
 	v.c.afterWrite = v.afterWrite
 	v.c.scr.SetClipboardHandler(v.clipboard)
@@ -189,6 +191,8 @@ func (v *View) Start(cmd *exec.Cmd) error {
 		return err
 	}
 	v.ptyF, v.cmd = f, cmd
+	v.sz.given = v.winsize()
+	v.c.scr.SetEraseStartsPrompt(erasesBeforePrompt(cmd))
 	v.connect(f)
 	return nil
 }
@@ -389,9 +393,7 @@ func (v *View) pixelsChanged() {
 }
 
 func (v *View) resized(cols, rows int) {
-	if v.ptyF != nil && !v.exitd {
-		pty.SetSize(v.ptyF, v.winsize())
-	}
+	v.givePtySize()
 	v.c.scr.ReportSize()
 	if v.OnResize != nil {
 		v.OnResize(cols, rows)
@@ -404,6 +406,7 @@ func (v *View) resized(cols, rows int) {
 // afterWrite passes on what the program asked for.
 func (v *View) afterWrite() {
 	s := v.c.scr
+	v.sizeAnswered()
 	v.clipData, v.clipOK = "", false
 	if t := s.Title(); t != v.title {
 		v.title = t

@@ -458,7 +458,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case '@': // ICH
 		s.insertBlanks(p.get(0, 1))
 	case 'A', 'k': // CUU
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.upperBound(), s.rows-1)
+		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
 		s.cur.wrapNext = false
 	case 'B', 'e': // CUD, VPR
 		s.cur.y = clamp(s.cur.y+p.get(0, 1), 0, s.lowerBound())
@@ -474,7 +474,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'F': // CPL
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.upperBound(), s.rows-1)
+		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'G', '`': // CHA, HPA
@@ -692,6 +692,11 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.switchScreen(on, true)
 		case 2004:
 			s.modes.BracketedPaste = on
+			if !on {
+				// A shell turns it off when the line is entered: the
+				// prompt is done with (see reflow).
+				s.prompt = promptDraw{}
+			}
 		case 1000, 1002, 1003:
 			mode := map[int]MouseMode{1000: MouseClick, 1002: MouseDrag, 1003: MouseMotion}[p.vals[i]]
 			if on {

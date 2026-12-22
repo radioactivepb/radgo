@@ -1,0 +1,210 @@
+//go:build unix
+
+package terminal
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
+)
+
+// shellRig is a View in a test window with a real shell on its pty,
+// resized the way a dragged window corner resizes it.
+type shellRig struct {
+	t *testing.T
+	v *View
+	h *widgettest.Harness
+}
+
+// The window sizes a drag goes between: wide and tall, and so small
+// that the grid is a few columns and one row.
+const (
+	rigW, rigH       = 900, 600
+	rigMinW, rigMinH = 70, 30
+)
+
+// shellRC is each shell's start file: a plain prompt of one line, or of
+// two lines for the "2" variants.
+var shellRC = map[string]string{
+	"bash":  "PS1='rad@go $ '\nunset PROMPT_COMMAND\n",
+	"bash2": "PS1='rad@go ~/a/long/working/directory\\n$ '\nunset PROMPT_COMMAND\n",
+	"zsh":   "PROMPT='rad@go %# '\nunsetopt zle_bracketed_paste\n",
+	"zsh2":  "PROMPT=$'rad@go ~/a/long/working/directory\\n%# '\nunsetopt zle_bracketed_paste\n",
+}
+
+// newShellRig starts the shell kind ("bash", "zsh", or either with "2"
+// for a prompt of two lines), prints forty numbered lines and leaves
+// typed at the prompt.
+func newShellRig(t *testing.T, kind, typed string) *shellRig {
+	t.Helper()
+	needPty(t)
+	name := strings.TrimSuffix(kind, "2")
+	path, err := exec.LookPath(name)
+	if err != nil {
+		t.Skip(name + " is not installed")
+	}
+	// Not t.TempDir: the shell can still be writing its history file
+	// when the test ends.
+	home, err := os.MkdirTemp("", "radgo-resize-home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	if err := os.WriteFile(filepath.Join(home, "."+name+"rc"), []byte(shellRC[kind]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v := NewView(nil)
+	th, _ := widgettest.Theme(widget.Dark)
+	h := widgettest.New(t, v, &widgettest.Options{Width: rigW, Height: rigH, Theme: th})
+	h.Frame()
+	cmd := exec.Command(path, "-i")
+	cmd.Dir = home
+	cmd.Env = []string{"HOME=" + home, "ZDOTDIR=" + home, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	if err := v.Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { v.Close() })
+	r := &shellRig{t: t, v: v, h: h}
+	r.waitFor("rad@go")
+	v.Send([]byte("for i in 1 2 3 4; do for j in 0 1 2 3 4 5 6 7 8 9; do echo line $i$j of the output; done; done\r"))
+	r.waitFor("line 49 of the output\n")
+	r.settle()
+	if typed != "" {
+		v.Send([]byte(typed))
+		r.waitFor(typed)
+	}
+	r.settle()
+	return r
+}
+
+// text is everything the screen holds, history first: one line for each
+// logical line, without the blanks at its end, and without the blank
+// lines at the very end.
+func (r *shellRig) text() string {
+	s := r.v.c.scr
+	var b strings.Builder
+	var l strings.Builder
+	for n := s.FirstLine(); n <= s.LastLine(); n++ {
+		row := s.AbsLine(n)
+		for _, c := range row {
+			if c.Width != 0 {
+				if c.Rune != 0 {
+					l.WriteRune(c.Rune)
+				} else {
+					l.WriteByte(' ')
+				}
+			}
+		}
+		if len(row) > 0 && row[len(row)-1].Wrapped && n < s.LastLine() {
+			continue
+		}
+		b.WriteString(strings.TrimRight(l.String(), " "))
+		b.WriteByte('\n')
+		l.Reset()
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func (r *shellRig) frames(d time.Duration) {
+	for end := time.Now().Add(d); time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+		r.h.Frame()
+	}
+}
+
+func (r *shellRig) waitFor(s string) {
+	r.t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+		if strings.Contains(r.text()+"\n", s) {
+			return
+		}
+		r.frames(2 * time.Millisecond)
+	}
+	r.t.Fatalf("%q not shown:\n%s", s, r.text())
+}
+
+// settle runs frames until the screen has not changed for a while.
+func (r *shellRig) settle() {
+	last, since := r.text(), time.Now()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && time.Since(since) < 200*time.Millisecond; {
+		r.frames(10 * time.Millisecond)
+		if now := r.text(); now != last {
+			last, since = now, time.Now()
+		}
+	}
+}
+
+// drag takes the window to w by h in steps, a frame and a pause of
+// every at each, as a dragged corner does.
+func (r *shellRig) drag(w, h, steps int, every time.Duration) {
+	w0, h0 := r.h.Size()
+	for i := 1; i <= steps; i++ {
+		r.h.Resize(w0+(w-w0)*i/steps, h0+(h-h0)*i/steps)
+		if every > 0 {
+			r.frames(every)
+		}
+	}
+}
+
+// longLine is a command line of that many words.
+func longLine(words int) string {
+	var b strings.Builder
+	b.WriteString("echo")
+	for i := range words {
+		fmt.Fprintf(&b, " word%02d", i)
+	}
+	return b.String()
+}
+
+// TestViewResizeShellPrompt drags the window's corner from large to the
+// smallest and back, fast and over and over, with a real shell at its
+// prompt. Afterwards the screen and the whole history are what they
+// were: every line of output once and in order, one prompt, no pieces
+// of the typed command and no blank rows added (radgo #105).
+func TestViewResizeShellPrompt(t *testing.T) {
+	typed := map[string]string{
+		"empty": "",
+		"short": "echo hello",
+		"wraps": longLine(30),
+		"tall":  longLine(400), // taller than the window at any size
+	}
+	paces := map[string]time.Duration{"fast": 0, "frames": 4 * time.Millisecond, "slow": 16 * time.Millisecond}
+	for _, kind := range []string{"bash", "bash2", "zsh", "zsh2"} {
+		for tn, line := range typed {
+			for pn, pace := range paces {
+				t.Run(kind+"/"+tn+"/"+pn, func(t *testing.T) {
+					t.Parallel()
+					r := newShellRig(t, kind, line)
+					want := r.text()
+					for range 5 {
+						r.drag(rigMinW, rigMinH, 24, pace)
+						r.drag(rigW, rigH, 24, pace)
+					}
+					r.settle()
+					if got := r.text(); got != want {
+						t.Errorf("after the drags:\n%s\n-- was:\n%s", tail(got, 30), tail(want, 30))
+					}
+					// The line is still the shell's to edit.
+					r.v.Send([]byte("\x15echo still here\r"))
+					r.waitFor("\nstill here\n")
+				})
+			}
+		}
+	}
+}
+
+// tail is the last n lines of s, with how many came before.
+func tail(s string, n int) string {
+	l := strings.Split(s, "\n")
+	if len(l) <= n {
+		return s
+	}
+	return fmt.Sprintf("(%d lines)\n%s", len(l)-n, strings.Join(l[len(l)-n:], "\n"))
+}

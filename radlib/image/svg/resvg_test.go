@@ -13,7 +13,10 @@ import (
 	"runtime/debug"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/font/sysfont"
 )
 
 // The resvg test suite (https://github.com/linebender/resvg,
@@ -66,7 +69,7 @@ func renderResvg(path string) (image.Image, error) {
 		return nil, err
 	}
 	defer f.Close()
-	doc, err := Parse(f, &Options{BaseURL: "file://" + path, Load: fileLoader})
+	doc, err := Parse(f, &Options{BaseURL: "file://" + path, Load: fileLoader, Fonts: resvgFonts()})
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +79,29 @@ func renderResvg(path string) (image.Image, error) {
 		return nil, fmt.Errorf("size %vx%v", doc.Width, doc.Height)
 	}
 	return doc.Rasterize(w, h), nil
+}
+
+var (
+	resvgFontsOnce sync.Once
+	resvgFontSet   *FontSet
+)
+
+// resvgFonts is a FontSet over resvg's test fonts (RESVG_TESTS/../fonts)
+// with the generic families its harness sets.
+func resvgFonts() *FontSet {
+	resvgFontsOnce.Do(func() {
+		dir := filepath.Join(os.Getenv("RESVG_TESTS"), "..", "fonts")
+		fonts := sysfont.Scan(dir)
+		sort.SliceStable(fonts, func(i, j int) bool { return fonts[i].Path < fonts[j].Path })
+		resvgFontSet = NewFontSet(fonts, &FontSetOptions{Generic: map[string][]string{
+			"serif":      {"Noto Serif"},
+			"sans-serif": {"Noto Sans"},
+			"cursive":    {"Yellowtail"},
+			"fantasy":    {"Sedgwick Ave Display"},
+			"monospace":  {"Noto Mono"},
+		}})
+	})
+	return resvgFontSet
 }
 
 // fileLoader loads file: URLs.

@@ -37,6 +37,15 @@ type Options struct {
 	// can then nest <use> references into billions of nodes and exhaust
 	// memory and time.
 	MaxNodes int
+	// Fonts supplies the fonts for <text>. Nil means text is not drawn,
+	// so that a program never reads the system's fonts unless it asks
+	// to. Use SystemFonts() for the installed fonts.
+	Fonts FontSource
+	// MaxTextChars bounds the characters of text laid out per document,
+	// SVG images it references included; 0 means 1<<20 (1,048,576). Text
+	// past the limit is left out. A negative value means no limit, for
+	// trusted input only.
+	MaxTextChars int
 
 	nest *nesting // set for an SVG <image>'s document
 }
@@ -78,7 +87,16 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		// An SVG <image>: share the referencing document's budget.
 		c.budget = opts.nest.budget
 		c.img = opts.nest.img
+		c.textChars = opts.nest.chars
 	} else {
+		t := opts.MaxTextChars
+		switch {
+		case t == 0:
+			t = 1 << 20
+		case t < 0:
+			t = math.MaxInt
+		}
+		c.textChars = &t
 		c.img = &imageBudget{pixels: maxImagePixels, bytes: maxImageBytes}
 		n := opts.MaxNodes
 		switch {
@@ -174,6 +192,8 @@ type conv struct {
 	vp          []gfx.Rect   // viewport stack, for percentages
 	budget      *int         // nodes left, shared with nested SVG images
 	img         *imageBudget // <image> content left, shared likewise
+	textChars   *int         // characters of text left, shared likewise
+	tcache      *textCache   // fonts and glyph outlines used so far
 	images      map[string]*loaded
 	bounds      map[*Group]gfx.Rect // finished groups' bounding boxes
 	clipMemo    map[fxKey]clipResult

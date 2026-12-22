@@ -86,6 +86,12 @@ func withOpacity(col gfx.Color, o float64) gfx.Color {
 
 // paint resolves fill and stroke for a path.
 func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
+	c.paintBox(p, e, s, p.Data.Bounds())
+}
+
+// paintBox is paint with the bounding box for objectBoundingBox paint
+// servers given. e may be nil (text).
+func (c *conv) paintBox(p *Path, e *Element, s *cascade.Style, bbox gfx.Rect) {
 	if c.inClip {
 		rule := gfx.NonZero
 		if ident(s, "clip-rule") == "evenodd" {
@@ -94,7 +100,6 @@ func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
 		p.Fill = &Fill{Paint: Color{gfx.RGB(0, 0, 0)}, Opacity: 1, Rule: rule}
 		return
 	}
-	bbox := p.Data.Bounds()
 	if paint, ok := c.paintValue(s.Value("fill"), s, bbox); ok && paint != nil {
 		rule := gfx.NonZero
 		if ident(s, "fill-rule") == "evenodd" {
@@ -104,7 +109,9 @@ func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
 	}
 	if paint, ok := c.paintValue(s.Value("stroke"), s, bbox); ok && paint != nil {
 		st := c.strokeStyle(s)
-		scalePathLength(&st, e, p.Data)
+		if e != nil {
+			scalePathLength(&st, e, p.Data)
+		}
 		if st.Width > 0 {
 			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
 		}

@@ -23,18 +23,41 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,347 of the 1,845 resvg tests,
-// and most of the other non-text cases match Chrome instead.
-// Structure, shapes, paths, gradients, patterns, clipping, masks,
-// markers, images and filters are in; text is not (see Conformance),
-// and the API may still change.
+// Experimental: the renderer passes 1,670 of the 1,845 resvg tests,
+// and most of the others match Chrome instead or need features listed
+// under Conformance as not supported. Structure, shapes, paths,
+// gradients, patterns, clipping, masks, markers, images, filters and
+// horizontal text are in, and the API may still change.
 //
 // # Conformance
 //
 // Behaviour follows SVG 2 and CSS where browsers agree, and is checked
 // against the resvg test suite (testdata/resvg-pass.txt lists the tests
 // that match its reference images), with Chrome deciding where the two
-// disagree. Unsupported for now: text. SMIL animation is not planned.
+// disagree. SMIL animation is not planned.
+//
+// Text: <text>, <tspan> and <a> inside text, with fonts from
+// [Options].Fonts ([SystemFonts] for the installed fonts, or a
+// [FontSet] over chosen files; without it no text is drawn, so a
+// program never reads the system's fonts unless it asks to). Text
+// becomes glyph outlines when the tree is built: a <text> element turns
+// into a [Group] with Text set holding a [Path] per span and per
+// decoration, so renderers need nothing special. Supported: xml:space,
+// x, y, dx, dy and rotate lists (one entry per code point, as resvg
+// counts; Chrome counts UTF-16 units, which differs for characters
+// outside the Basic Multilingual Plane), text chunks, bidi reordering
+// (unicode/bidi), per-character font fallback, shaping with font/shape
+// (kerning, ligatures, font-feature-settings, font-variant-caps and
+// font-variant-numeric), font-weight and font-stretch on variable fonts,
+// text-anchor, dominant-baseline, alignment-baseline, baseline-shift,
+// letter-spacing, word-spacing and text-decoration. A text element's
+// objectBoundingBox is its box from the font metrics, as in browsers.
+// Not supported: vertical text (writing-mode tb and the vertical modes;
+// such text is left out), colour glyphs (an emoji with an outline draws
+// it in the fill colour, a bitmap-only glyph is left out), @font-face,
+// synthetic bold, <tref>, <altGlyph> and SVG fonts. The font shorthand,
+// font-kerning and font-feature-settings work in style sheets and style
+// attributes but, as in SVG 2, not as attributes.
 //
 // Filters: every Filter Effects 1 primitive, run by
 // image/gfx/filtergraph, with filter and primitive units, regions and
@@ -60,6 +83,9 @@
 // an image gets no outside style sheets and loads only data: URLs.
 //
 // # Limits
+//
+// [Options].MaxTextChars (default 2^20) bounds the characters of text
+// laid out in a document; text past it is left out.
 //
 // [Options].MaxNodes (default 100,000; negative for no limit, trusted
 // input only) bounds the resolved tree so that nested <use> references

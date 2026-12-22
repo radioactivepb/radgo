@@ -104,6 +104,7 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
   - [func \(c \*LineChart\) Add\(s \*Series\)](<#LineChart.Add>)
   - [func \(c \*LineChart\) Attached\(\)](<#LineChart.Attached>)
   - [func \(c \*LineChart\) CopyText\(\) string](<#LineChart.CopyText>)
+  - [func \(c \*LineChart\) Detached\(\)](<#LineChart.Detached>)
   - [func \(c \*LineChart\) Event\(e widget.Event\) bool](<#LineChart.Event>)
   - [func \(c \*LineChart\) Measure\(cs widget.Constraints\) widget.Size](<#LineChart.Measure>)
   - [func \(c \*LineChart\) Paint\(p \*widget.Painter\)](<#LineChart.Paint>)
@@ -138,6 +139,7 @@ Experimental: new in 0.3. Visual output is checked by golden tests only; screen\
   - [func NewSparkline\(s \*Series\) \*Sparkline](<#NewSparkline>)
   - [func \(l \*Sparkline\) Access\(ac \*widget.AccessContext\)](<#Sparkline.Access>)
   - [func \(l \*Sparkline\) Attached\(\)](<#Sparkline.Attached>)
+  - [func \(l \*Sparkline\) Detached\(\)](<#Sparkline.Detached>)
   - [func \(l \*Sparkline\) Measure\(c widget.Constraints\) widget.Size](<#Sparkline.Measure>)
   - [func \(l \*Sparkline\) Paint\(p \*widget.Painter\)](<#Sparkline.Paint>)
   - [func \(l \*Sparkline\) Series\(\) \*Series](<#Sparkline.Series>)
@@ -1073,6 +1075,17 @@ func (c *LineChart) CopyText() string
 
 CopyText returns the data shown as tab\-separated text, as "Copy data" puts it on the clipboard: a header row with "x" and the series names, then one row per x value of any series shown, oldest first, with an empty field where a series has no point at that x. x values on a time axis are RFC 3339 times in the axis's location; numbers are written in Go's shortest form \('g'\), not in the locale's.
 
+<a name="LineChart.Detached"></a>
+### func \(\*LineChart\) Detached
+
+```go
+func (c *LineChart) Detached()
+```
+
+Detached stops watching the series, so a series that outlives the chart does not keep it, and ends the hover \(widget.Detacher\).
+
+Experimental: new in 0.3.
+
 <a name="LineChart.Event"></a>
 ### func \(\*LineChart\) Event
 
@@ -1474,6 +1487,17 @@ func (l *Sparkline) Attached()
 ```
 
 Attached starts watching the series \(widget.Attacher\).
+
+<a name="Sparkline.Detached"></a>
+### func \(\*Sparkline\) Detached
+
+```go
+func (l *Sparkline) Detached()
+```
+
+Detached stops watching the series, so a series that outlives the sparkline does not keep it \(widget.Detacher\).
+
+Experimental: new in 0.3.
 
 <a name="Sparkline.Measure"></a>
 ### func \(\*Sparkline\) Measure

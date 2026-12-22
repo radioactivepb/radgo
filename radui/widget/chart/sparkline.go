@@ -87,16 +87,18 @@ func (l *Sparkline) Attached() {
 	}
 }
 
-func (l *Sparkline) watch() {
-	l.cancel = l.s.watch(func() {
-		if l.Root() == nil {
-			l.cancel()
-			l.cancel = nil
-			return
-		}
-		l.Invalidate()
-	})
+// Detached stops watching the series, so a series that outlives the
+// sparkline does not keep it (widget.Detacher).
+//
+// Experimental: new in 0.3.
+func (l *Sparkline) Detached() {
+	if l.cancel != nil {
+		l.cancel()
+		l.cancel = nil
+	}
 }
+
+func (l *Sparkline) watch() { l.cancel = l.s.watch(l.Invalidate) }
 
 // Measure returns the natural size, 80 by 24, within c.
 func (l *Sparkline) Measure(c widget.Constraints) widget.Size {

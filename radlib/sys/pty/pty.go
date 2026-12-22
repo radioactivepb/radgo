@@ -189,3 +189,11 @@ func Size(f *os.File) (Winsize, error) { return size(f) }
 // the terminal to be some session's controlling terminal. Windows has
 // no process groups, so it returns ErrUnsupported there.
 func ForegroundPgrp(f *os.File) (int, error) { return foregroundPgrp(f) }
+
+// Canonical reports whether the terminal of a pty hands its input over
+// a line at a time (the ICANON flag of its termios). f may be either
+// side. A program that reads keys itself, as a shell's line editor does
+// while it shows its prompt, has turned this off; a program that reads
+// lines, or does not read at all, has left it on. On Windows it
+// returns ErrUnsupported.
+func Canonical(f *os.File) (bool, error) { return canonical(f) }

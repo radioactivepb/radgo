@@ -186,6 +186,15 @@ type promptDraw struct {
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
+	// moved: something may have been printed from at on that the shell
+	// did not draw, or the shell may have drawn its prompt again lower
+	// down, so the rows from at on are not known to be the prompt's. A
+	// line break says so for a shell that draws without one (bash) or
+	// does not say when its line is entered (no bracketed paste); for
+	// zsh, an erase below the prompt, which comes before a completion
+	// list and also when it draws the prompt again under the output of
+	// a background job.
+	moved bool
 }
 
 func (s *Screen) promptStarts(partial bool) {
@@ -242,6 +251,18 @@ func (s *Screen) promptBound() int {
 		}
 	}
 	return top
+}
+
+// countUp counts the rows of a move up by n that the top of the screen
+// stopped, while a size waits for the shell's redraw: see redrawResize.
+// A line break or a printed character ends the count.
+func (s *Screen) countUp(n int) {
+	if !s.pend.set || s.buf != s.primary || s.upperBound() != 0 {
+		return
+	}
+	if over := n - s.cur.y; over > 0 {
+		s.upOver = min(s.upOver+over, 1<<20)
+	}
 }
 
 // dropMarks forgets the prompt marks on lines a..b.

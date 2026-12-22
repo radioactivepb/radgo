@@ -25,9 +25,11 @@ type pendingSize struct {
 	set, armed bool
 	cols, rows int
 	track      []*Pos
-	// from is the first row of what the shell drew last time, when that
-	// row is in the history: -1 otherwise.
-	from int64
+	// bound is the first row the shell may have drawn last time, taken
+	// when the sign of its redraw came: -1 when that is not known.
+	bound int64
+	// fresh: nothing but the shell has drawn from bound on.
+	fresh bool
 }
 
 // RedrawSign is how a shell's output shows that it starts to draw its
@@ -55,7 +57,8 @@ func (s *Screen) SetRedrawSign(k RedrawSign) { s.redrawSign = k }
 // is done or cancelled. TakeResized reports when it has been done. A
 // second call replaces the first.
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
-	s.pend = pendingSize{set: true, cols: max(cols, 1), rows: max(rows, 1), track: track, from: -1}
+	s.pend = pendingSize{set: true, cols: max(cols, 1), rows: max(rows, 1), track: track}
+	s.upOver = 0
 }
 
 // CancelResize forgets the size given to ResizeAtRedraw, if it has not
@@ -81,29 +84,12 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 		return
 	}
 	p.armed = true
-	// Rows of the last drawing that are in the history. Only rows known
-	// to be the shell's count: those from where it last started to draw
-	// (see promptStarts), while that is still the prompt being edited.
-	// A shell that turns bracketed paste on says so: it turns it off
-	// when the line is entered, and the start is forgotten then. Without
-	// that, what is above the screen may be a command's output.
-	first, total := s.FirstLine(), s.hist.total
-	if d := &s.prompt; d.set && !d.partial && s.modes.BracketedPaste && d.at.Line < total {
-		from := d.at.Line
+	p.bound, p.fresh = -1, false
+	if d := &s.prompt; d.set && !d.partial {
+		p.fresh = !d.moved
+		p.bound = d.at.Line
 		if d.at.Col > 0 {
-			from++ // the row is shared with the end of a command's output
-		}
-		if s.redrawSign == RedrawErases {
-			// bash draws only the last line of its prompt again: the
-			// logical line that runs into the top row of the screen.
-			w := total
-			for w > from && s.lineWrapped(w-1) {
-				w--
-			}
-			from = w
-		}
-		if from >= first && from < total {
-			p.from = from
+			p.bound++ // the row is shared with the end of a command's output
 		}
 	}
 }
@@ -113,17 +99,42 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 func (s *Screen) redrawResize() {
 	p := s.pend
 	s.pend = pendingSize{}
-	// What the last drawing left in the history is out of the shell's
-	// reach: it went up as far as the top of the screen and draws the
-	// whole of it again from there. Those rows are dropped, or a prompt
+	// Rows of the shell's last drawing that are in the history are out
+	// of its reach: it went up as far as the top of the screen and
+	// draws all of it again from there. They are dropped, or a prompt
 	// taller than the window would leave a copy of its top in the
-	// history each time it is drawn.
-	if !s.repaints && p.from >= 0 && s.cur.y == s.upperBound() && s.cur.y == 0 && p.from < s.hist.total {
-		s.dropHistoryFrom(p.from, p.track)
-		// The drawing filled the screen and more. In a taller screen
-		// it stays at the bottom, under lines back from the history.
-		s.pull = s.buf == s.primary
+	// history each time it is drawn. Which rows they are is known in
+	// two ways:
+	//
+	//   - The screen saw where the drawing started (see promptStarts)
+	//     and nothing but the shell has drawn since, as far as it can
+	//     tell (see promptDraw.moved). Then it is the rows from there.
+	//   - Otherwise the shell's own count: it went up by the rows it
+	//     drew, and the moves the top of the screen stopped are the
+	//     rows it could not reach (see countUp). The count is no help
+	//     where the shell drew more rows than it counts, in a window
+	//     of a column or a row, but it never takes for the shell's a
+	//     row of output that only shares a line with the prompt.
+	if !s.repaints && s.buf == s.primary && s.cur.y == 0 {
+		from, total := int64(-1), s.hist.total
+		switch over := int64(s.upOver); {
+		case p.fresh && p.bound >= 0:
+			from = p.bound
+		case over > 0:
+			// Not above where it last started, should it count a row
+			// too many: zsh does after drawing in a window of one or
+			// two rows.
+			from = max(total-over, p.bound)
+		}
+		if from = max(from, s.FirstLine()); from < total && (p.fresh && p.bound >= 0 || s.upOver > 0) {
+			s.dropHistoryFrom(from, p.track)
+			// The drawing filled the screen and more. In a taller
+			// screen it stays at the bottom, under lines back from
+			// the history.
+			s.pull = true
+		}
 	}
+	s.upOver = 0
 	// Nothing of the prompt is left for Resize to keep count of: the
 	// shell has erased it and stands where it starts.
 	editing := s.shellEditing
@@ -216,20 +227,6 @@ func (s *Screen) dropHistoryFrom(from int64, track []*Pos) {
 	}
 	s.editStash = nil
 	s.markAllDirty()
-}
-
-// PromptStarted reports whether the shell has a prompt on the screen
-// that it would draw again for a new size, as far as the screen can
-// tell. A shell that uses bracketed paste turns it on for its prompt
-// and off when the line is entered, and is at a prompt between the
-// two. Of one that never did, the screen knows only that it has printed
-// something. A shell that is still starting, or runs a command of its
-// own, has nothing to draw again and gives a new size no answer.
-func (s *Screen) PromptStarted() bool {
-	if s.pasteSeen {
-		return s.modes.BracketedPaste
-	}
-	return s.cur.x != 0 || s.cur.y != 0 || s.hist.total != 0
 }
 
 // FinishResize takes the size given to ResizeAtRedraw now, if the sign

@@ -207,8 +207,9 @@ func TestTextBoxInTableMarkdown(t *testing.T) {
 
 // Review findings on the first version.
 
-// A picture in a text box is written once (Read gives the anchor and the
-// box the same *Image), and MarkdownWith shows it once.
+// A picture in a text box is the anchor's image, as before text boxes
+// were read; the box's content leaves it out, so it is written and shown
+// once.
 func TestTextBoxPictureOnce(t *testing.T) {
 	inner := `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="12700" cy="12700"/><wp:docPr id="1" name="Logo"/><a:graphic><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="rImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
 	body := `<w:p><w:r><w:t>Anchor</w:t></w:r><w:r><w:drawing><wp:anchor><wp:extent cx="100" cy="100"/><a:graphic><a:graphicData><wps:wsp><wps:txbx><w:txbxContent>` + inner + `</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`
@@ -217,6 +218,9 @@ func TestTextBoxPictureOnce(t *testing.T) {
 	d := readBytes(t, data)
 	if md := d.MarkdownWith(func(*Image) string { return "x" }, TextOptions{TextBoxes: true}); strings.Count(md, "![") != 1 {
 		t.Errorf("MarkdownWith: %q", md)
+	}
+	if md := d.Markdown(func(*Image) string { return "x" }); strings.Count(md, "![") != 1 {
+		t.Errorf("Markdown: %q", md)
 	}
 	back := readBytes(t, writeDoc(t, d))
 	n := 0
@@ -276,11 +280,11 @@ func TestPendingMarkersStayInPart(t *testing.T) {
 		"word/header1.xml":   `<w:hdr><w:p><w:r><w:t>H</w:t></w:r></w:p><w:commentRangeStart w:id="2"/></w:hdr>`,
 		"word/footnotes.xml": `<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>note</w:t></w:r></w:p></w:footnote></w:footnotes>`,
 	}))
-	// The range end after the closing table goes to the body's last
-	// paragraph; the start went to the cell's paragraph.
-	first := d.Blocks[0].(*Paragraph).Runs
-	if first[len(first)-1].CommentEnd != 1 {
-		t.Errorf("body: %+v", first)
+	// The range end after the closing table goes to the end of its last
+	// cell, after the start in the same cell.
+	cell := d.Blocks[1].(*Table).Rows[0].Cells[0].Blocks[0].(*Paragraph).Runs
+	if len(cell) != 3 || cell[0].CommentStart != 1 || cell[2].CommentEnd != 1 {
+		t.Errorf("cell: %+v", cell)
 	}
 	hdr := d.Section.Header.Default[0].(*Paragraph).Runs
 	if hdr[len(hdr)-1].CommentStart != 2 {
@@ -302,5 +306,24 @@ func TestCommentIDsCapped(t *testing.T) {
 	}
 	if rd.commentID("x") != 0 || rd.commentID("5") != 6 {
 		t.Error("cap not applied")
+	}
+}
+
+// A picture the caller puts both beside a text box and inside it is
+// written twice.
+func TestWriteSharedImageInTextBox(t *testing.T) {
+	logo := &Image{Data: testPNG(t), ContentType: "image/png", Width: 10, Height: 10}
+	p := Para(Run{Image: logo}, Run{TextBox: &TextBox{Blocks: []Block{Para(Run{Image: logo})}}})
+	back := readBytes(t, writeDoc(t, &Document{Blocks: []Block{p}}))
+	n := 0
+	for _, b := range back.Blocks {
+		for _, r := range b.(*Paragraph).Runs {
+			if r.Image != nil {
+				n++
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d pictures", n)
 	}
 }

@@ -168,10 +168,11 @@ type reader struct {
 	// blocksDepth the blocks calls.
 	tbDepth     int
 	blocksDepth int
-	// pictures holds the image read for each blip or imagedata element,
-	// so a picture in a text box, which the anchoring drawing also
-	// shows, is one *Image.
-	pictures map[*elem]*Image
+	// pictures records the blip and imagedata elements read. A picture
+	// inside a text box is already the image of the drawing that anchors
+	// the box (as before text boxes were read), so the box's content
+	// leaves it out.
+	pictures map[*elem]bool
 }
 
 // style is a paragraph, character or table style.
@@ -386,12 +387,9 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 		// rest of a part's markers are dropped, not carried into the
 		// next part.
 		if len(rd.pending) > 0 {
-			for i := len(out) - 1; i >= 0; i-- {
-				if p, ok := out[i].(*Paragraph); ok {
-					p.Runs = append(p.Runs, rd.pending...)
-					rd.pending = rd.pending[:0]
-					break
-				}
+			if p := lastParagraph(out, 0); p != nil {
+				p.Runs = append(p.Runs, rd.pending...)
+				rd.pending = rd.pending[:0]
 			}
 			if rd.blocksDepth == 0 {
 				rd.pending = rd.pending[:0]
@@ -466,6 +464,27 @@ func (rd *reader) table(e *elem, rels map[string]opc.Rel) *Table {
 		t.Rows = append(t.Rows, row)
 	}
 	return t
+}
+
+// lastParagraph returns the last paragraph of blocks in reading order,
+// looking into a closing table's last cell.
+func lastParagraph(blocks []Block, depth int) *Paragraph {
+	for i := len(blocks) - 1; i >= 0 && depth < 64; i-- {
+		switch b := blocks[i].(type) {
+		case *Paragraph:
+			return b
+		case *Table:
+			for r := len(b.Rows) - 1; r >= 0; r-- {
+				cells := b.Rows[r].Cells
+				for c := len(cells) - 1; c >= 0; c-- {
+					if p := lastParagraph(cells[c].Blocks, depth+1); p != nil {
+						return p
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // paraCtx carries paragraph-level state while reading runs.
@@ -1019,17 +1038,14 @@ func (rd *reader) drawing(e *elem, rels map[string]opc.Rel) *Image {
 	if blip == nil {
 		return nil
 	}
-	if img, ok := rd.pictures[blip]; ok {
-		return img
+	if rd.pictures[blip] {
+		return nil
 	}
-	img := rd.drawingImage(e, blip, rels)
-	if img != nil {
-		if rd.pictures == nil {
-			rd.pictures = map[*elem]*Image{}
-		}
-		rd.pictures[blip] = img
+	if rd.pictures == nil {
+		rd.pictures = map[*elem]bool{}
 	}
-	return img
+	rd.pictures[blip] = true
+	return rd.drawingImage(e, blip, rels)
 }
 
 func (rd *reader) drawingImage(e, blip *elem, rels map[string]opc.Rel) *Image {
@@ -1053,17 +1069,14 @@ func (rd *reader) drawingImage(e, blip *elem, rels map[string]opc.Rel) *Image {
 
 func (rd *reader) vml(e *elem, rels map[string]opc.Rel) *Image {
 	data := e.find("imagedata")
-	if img, ok := rd.pictures[data]; ok && data != nil {
-		return img
+	if data == nil || rd.pictures[data] {
+		return nil
 	}
-	img := rd.vmlImage(e, data, rels)
-	if img != nil {
-		if rd.pictures == nil {
-			rd.pictures = map[*elem]*Image{}
-		}
-		rd.pictures[data] = img
+	if rd.pictures == nil {
+		rd.pictures = map[*elem]bool{}
 	}
-	return img
+	rd.pictures[data] = true
+	return rd.vmlImage(e, data, rels)
 }
 
 func (rd *reader) vmlImage(e, data *elem, rels map[string]opc.Rel) *Image {

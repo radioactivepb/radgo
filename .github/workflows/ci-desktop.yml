@@ -333,7 +333,7 @@ jobs:
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test(UIAGateA0|UIAAdapterE2E|Win[A-Za-z0-9]*E2E)$' \
-            ./radui/window ./radui/a11y ./radui/widget > "$RUNNER_TEMP/e2e.json" || rc=$?
+            ./radui/window ./radui/a11y ./radui/widget ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
           # The test output and build errors (build-output events), as -v shows them.
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
@@ -356,7 +356,7 @@ jobs:
         run: |
           rc=0
           go test -json -p 1 -count=1 -timeout 10m -run '^Test([A-Za-z0-9]*E2E|NSAccessibility|TwoAdaptersFocus|CloseReleasesViews|TreeRowDisclose|DialogWindowSubrole)$' \
-            ./radui/window ./radui/a11y > "$RUNNER_TEMP/e2e.json" || rc=$?
+            ./radui/window ./radui/a11y ./radui/widget/dock > "$RUNNER_TEMP/e2e.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/e2e.json" || true; } |
             jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output'
@@ -399,6 +399,42 @@ jobs:
           scripts/gotest-summary.sh "$out" "${{ matrix.name }} service e2e" | tee -a "$GITHUB_STEP_SUMMARY"
           jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' "$out" | tr -d '\r' | sort -u
           if jq -e 'select(.Action=="fail")' "$out" > /dev/null; then rc=1; fi
+          exit $rc
+      - name: app install end-to-end (macOS)
+        # radlib/app/install with a real bundle, /Applications, Trash and
+        # Launch Services (radgo #106), through the smoke kit's helper: the
+        # app moves itself, the moved copy says where it is and that macOS
+        # opens its file type with it, and then uninstalls itself.
+        if: always() && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          rc=0
+          fail() { echo "FAILED-TEST install-e2e $1"; rc=1; }
+          dir="$RUNNER_TEMP/install-e2e"; mkdir -p "$dir"
+          (cd testing/helpers/qa2sys && go build -o "$dir/qa2sys" .)
+          # step NAME PROGRAM ARGS: runs it, shows and keeps its output.
+          step() { local n="$1"; shift; echo "== $n"; "$@" > "$dir/$n.txt" 2>&1 || true; cat "$dir/$n.txt"; }
+          has() { grep -q "^$2" "$dir/$1.txt" || fail "$1: no line '$2'"; }
+          step make-bundle "$dir/qa2sys" install make-bundle "$dir"
+          has make-bundle 'RESULT PASS'
+          step install "$dir/qa2sys.app/Contents/MacOS/qa2sys" install
+          has install 'RESULT PASS'
+          app=$(sed -n 's/^installed in: //p' "$dir/install.txt")
+          exe="${app:-/Applications/qa2sys.app}/Contents/MacOS/qa2sys"
+          [ -x "$exe" ] || fail "install: no $exe"
+          [ ! -e "$dir/qa2sys.app" ] || fail "install: the bundle did not move"
+          step status "$exe" install status
+          has status 'partial: no'
+          has status 'running installed copy: yes'
+          has status 'opens .qa2 files: win.radon.qa2sys'
+          step uninstall "$exe" uninstall
+          has uninstall 'RESULT PASS'
+          [ ! -e "$exe" ] || fail "uninstall: $exe is still there"
+          step after "$dir/qa2sys" install status
+          has after 'not installed'
+          rm -rf "$dir"
           exit $rc
       - name: elevate end-to-end (RADLIB_ELEVATE_E2E=1)
         # radlib/sys/elevate through real ShellExecuteEx runas (radgo #21).

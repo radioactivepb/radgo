@@ -149,19 +149,7 @@ func (s *state) load() (files map[string]*record, journal []aside, err error) {
 	files = make(map[string]*record)
 	err = s.db.View(func(tx *kv.Tx) error {
 		err := s.scan(tx, bucketFiles, func(k []byte, d *dec) {
-			r := &record{}
-			p := d.str()
-			r.kind = kind(d.uint())
-			if r.kind != kindFile && r.kind != kindDir || p == "" {
-				d.bad = true
-			}
-			if r.kind == kindFile {
-				d.hash(&r.hash)
-				for i := range r.side {
-					st := &r.side[i]
-					st.size, st.mtime, st.ctime, st.id, st.seen, st.unsure = d.int(), d.int(), d.int(), d.uint(), d.int(), d.uint() != 0
-				}
-			}
+			p, r := d.record()
 			files[p] = r
 		})
 		if err != nil {
@@ -175,6 +163,44 @@ func (s *state) load() (files map[string]*record, journal []aside, err error) {
 		return err
 	})
 	return files, journal, stateErr(err)
+}
+
+// record decodes a record and its path.
+func (d *dec) record() (string, *record) {
+	r := &record{}
+	p := d.str()
+	r.kind = kind(d.uint())
+	if r.kind != kindFile && r.kind != kindDir || p == "" {
+		d.bad = true
+	}
+	if r.kind == kindFile {
+		d.hash(&r.hash)
+		for i := range r.side {
+			st := &r.side[i]
+			st.size, st.mtime, st.ctime, st.id, st.seen, st.unsure = d.int(), d.int(), d.int(), d.uint(), d.int(), d.uint() != 0
+		}
+	}
+	return p, r
+}
+
+// get returns the record of the path, or nil if there is none.
+func (s *state) get(p string) (r *record, err error) {
+	err = s.db.View(func(tx *kv.Tx) error {
+		b, err := tx.Bucket(bucketFiles)
+		if err != nil {
+			return err
+		}
+		v, ok, err := b.Get(pathKey("", p))
+		if err != nil || !ok {
+			return err
+		}
+		d := &dec{b: v}
+		if _, r = d.record(); d.bad {
+			return ErrState
+		}
+		return nil
+	})
+	return r, stateErr(err)
 }
 
 // has reports whether there is a record of the path.

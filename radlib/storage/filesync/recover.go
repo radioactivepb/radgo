@@ -131,6 +131,22 @@ func (pl *planner) writtenLate() error {
 	return nil
 }
 
+// superseded reports whether what st is to put back is an old version, and
+// the new one was in place and recorded. If that is not there any more, the
+// user removed it. The old version must not take its place: it would pass
+// for an edit.
+func (x *executor) superseded(st *step) (bool, error) {
+	if st.src.kind != kindFile || st.restore.hash == (digest{}) {
+		return false, nil
+	}
+	rec, err := x.recorded(st.Path)
+	if err != nil || rec == nil || rec.kind != kindFile || rec.hash == st.restore.hash {
+		return false, err
+	}
+	h, err := x.readHash(st.Side, st.src.path, st.src.node)
+	return h == st.restore.hash, err
+}
+
 // restore puts back what an interrupted sync moved aside: under its old
 // name if that is free. Otherwise the new version is in place already, and
 // the file is kept as an old version if it is the one that was replaced,
@@ -156,8 +172,14 @@ func (x *executor) restore(st *step) error {
 	x.dirty(st.Side, dirOf(st.Path))
 	_, err := t.lstat(st.Path)
 	if errors.Is(err, fs.ErrNotExist) && st.restore != nil {
+		if old, err := x.superseded(st); err != nil {
+			return err
+		} else if old {
+			return x.keepOld(st.Side, held, st.Path, st.restore.hash, st.src.node)
+		}
 		err = t.move(held, st.Path)
 		if err == nil {
+			x.doubt(st.Side, st.Path)
 			return nil
 		}
 		if !errors.Is(err, fs.ErrExist) {

@@ -85,9 +85,9 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		e.mu.Unlock()
 	}()
 
-	cols := 80
+	cols, rows := 80, 0
 	if ws, err := term.Size(e.out); err == nil && ws.Col > 0 {
-		cols = int(ws.Col)
+		cols, rows = int(ws.Col), int(ws.Row)
 	}
 	// Keys typed ahead of this ReadLine come first.
 	dec := &e.carry.dec
@@ -136,7 +136,8 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		mode += "\x1b[?2027h"
 	}
 	io.WriteString(e.out, mode)
-	e.region = live.New(e.out, cols, e.model)
+	e.region = e.newRegion(cols, rows)
+	e.wake = make(chan struct{}, 1)
 	e.buf = buffer{}
 	e.reading = true
 	e.render()
@@ -181,23 +182,45 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 		e.mu.Unlock()
 	}()
 	sizes, _ := term.WatchSize(rctx, e.out)
+	wake := e.wake
+	// settled fires when no new size has come for settleWait: the
+	// prompt is drawn again then, and not on each size (see live).
+	var settled <-chan time.Time
 
 	for {
-		for len(queue) > 0 {
+		// Keys wait while the terminal is being resized (settled is
+		// set): what they change could not be drawn well.
+		for len(queue) > 0 && settled == nil {
 			in := queue[0]
 			queue = queue[1:]
 			e.mu.Lock()
 			line, done, err := e.key(in)
+			// The draw for this key may have found a new size.
+			resizing := e.region.Resizing()
 			e.mu.Unlock()
 			if done {
 				return line, err
 			}
+			if resizing {
+				break
+			}
+		}
+		if settled == nil {
+			// A draw may have found the terminal at a new size
+			// before this loop heard of it, or without it ever
+			// hearing (a size that came and went).
+			e.mu.Lock()
+			if e.region.Resizing() {
+				settled = time.After(settleWait)
+			}
+			e.mu.Unlock()
 		}
 		var timer <-chan time.Time
 		if dec.Pending() {
 			timer = time.After(escWait)
 		}
 		select {
+		case <-wake:
 		case c := <-chunks:
 			lastInput = time.Now()
 			if stalled && dec.InPaste() && onlyCtrlC(c.data) {
@@ -235,8 +258,22 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 				continue
 			}
 			e.mu.Lock()
-			e.region.Resize(int(ws.Col))
-			e.render()
+			changed := e.region.Resize(int(ws.Col), int(ws.Row))
+			if changed {
+				e.region.Park()
+			}
+			e.mu.Unlock()
+			if changed {
+				settled = time.After(settleWait)
+			}
+		case <-settled:
+			settled = nil
+			e.mu.Lock()
+			if e.region.Settle() {
+				e.render()
+			} else {
+				settled = time.After(settleWait)
+			}
 			e.mu.Unlock()
 		case <-timer:
 			dec.Flush(emit)
@@ -323,9 +360,21 @@ func (e *Editor) queryModel(ctx context.Context, dec *keys.Decoder, emit func(ke
 	return ansi.Runes
 }
 
-// render draws the prompt and text. Called with e.mu held.
+// newRegion returns a live region for a terminal of cols by rows cells.
+func (e *Editor) newRegion(cols, rows int) *live.Region {
+	r := live.New(e.out, cols, rows, e.model)
+	r.Size = func() (int, int, bool) {
+		ws, err := term.Size(e.out)
+		return int(ws.Col), int(ws.Row), err == nil
+	}
+	return r
+}
+
+// render draws the prompt and text. Called with e.mu held. While the
+// terminal is being resized it draws nothing: ReadLine calls it again
+// when the size has settled.
 func (e *Editor) render() {
-	if e.region == nil {
+	if e.region == nil || e.region.Resizing() {
 		return
 	}
 	m := e.model
@@ -339,8 +388,15 @@ func (e *Editor) render() {
 		cont = strings.Repeat(" ", ansi.Width(last, m))
 	}
 	var rows []string
+	var joined []bool // rows[i] and the next are one line, cut
+	add := func(cut []string) {
+		for i := range cut {
+			joined = append(joined, i+1 < len(cut))
+		}
+		rows = append(rows, cut...)
+	}
 	for _, p := range before {
-		rows = append(rows, ansi.Cut(p, cols, m)...)
+		add(ansi.Cut(p, cols, m))
 	}
 	text := e.buf.text
 	li := strings.Count(text[:e.buf.pos], "\n")
@@ -362,9 +418,21 @@ func (e *Editor) render() {
 				}
 			}
 		}
-		rows = append(rows, r...)
+		add(r)
 	}
-	e.region.Draw(rows, crow, ccol)
+	e.region.Draw(rows, joined, crow, ccol)
+	e.noteResize()
+}
+
+// noteResize wakes ReadLine if the region found the terminal at a new
+// size. Called with e.mu held, after drawing.
+func (e *Editor) noteResize() {
+	if e.region != nil && e.region.Resizing() {
+		select {
+		case e.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // change records an undo step before an edit. typing groups typed text.
@@ -411,6 +479,9 @@ func (e *Editor) remove(a, c int, kill bool) {
 // accept ends the line. Called with e.mu held.
 func (e *Editor) accept(suffix string) {
 	e.buf.pos = len(e.buf.text)
+	// Not when the size has settled, if it is changing: the line is
+	// entered now.
+	e.region.SettleNow()
 	e.render()
 	if suffix != "" {
 		io.WriteString(e.out, suffix)
@@ -559,8 +630,9 @@ func (e *Editor) ctrlKey(r rune) (string, bool, error) {
 			e.edit.undo = e.edit.undo[:n-1]
 		}
 	case 'l':
+		e.region.Done() // shows the cursor again if a resize hid it
 		io.WriteString(e.out, "\x1b[H\x1b[2J")
-		e.region = live.New(e.out, e.region.Cols(), e.model)
+		e.region = e.newRegion(e.region.Cols(), e.region.Height())
 	case 'p':
 		e.upDown(-1)
 	case 'n':

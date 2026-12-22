@@ -19,11 +19,15 @@ const gridMax = 1 << 50
 // is m: the user's step rounded down to a power of two, or with user 0
 // the smallest power of two g with m/g ≤ 2^50.
 func chooseGrid(op string, m, user float64) (float64, error) {
+	if m > 0x1p1023 {
+		// 2^50 steps of the grid this needs would round to +Inf.
+		return 0, fmt.Errorf("geom: %s: coordinate %v is above 2^1023: %w", op, m, ErrRange)
+	}
 	if user != 0 {
 		if !finite(user) {
 			return 0, fmt.Errorf("geom: %s: grid %v: %w", op, user, ErrNonFinite)
 		}
-		if user < 0 {
+		if user < 0 || user > 0x1p1023 {
 			return 0, fmt.Errorf("geom: %s: grid %v is negative: %w", op, user, ErrInvalid)
 		}
 		_, e := math.Frexp(user)
@@ -140,6 +144,19 @@ func meetG(a, b, c, d Point) bool {
 	return true
 }
 
+// farFromLine reports, from a float64 estimate with an error bound,
+// that grid point c is certainly further than k·(|dx|+|dy|) from the
+// line through ab in cross-product units, |(b−a)×(c−a)|. With k = ½ the
+// line misses c's closed pixel; with k = 1 c is more than √2/2 from it.
+// false means "maybe not".
+func farFromLine(a, b, c Point, k float64) bool {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	ex, ey := c.X-a.X, c.Y-a.Y
+	p, q := float64(dx*ey), float64(dy*ex)
+	cr := p - q
+	return math.Abs(cr)-4*epsilon*(math.Abs(p)+math.Abs(q)) > k*(math.Abs(dx)+math.Abs(dy))
+}
+
 // hitsPixel reports whether the closed segment ab meets the half-open
 // pixel [X−½, X+½) × [Y−½, Y+½) of grid point c. Pixels tile the plane,
 // so every point lies in exactly one; the exact test keeps snap rounding
@@ -149,7 +166,7 @@ func hitsPixel(a, b, c Point) bool {
 	x0, x1, y0, y1 := c.X-0.5, c.X+0.5, c.Y-0.5, c.Y+0.5
 	minX, maxX := min(a.X, b.X), max(a.X, b.X)
 	minY, maxY := min(a.Y, b.Y), max(a.Y, b.Y)
-	if maxX < x0 || minX >= x1 || maxY < y0 || minY >= y1 {
+	if maxX < x0 || minX >= x1 || maxY < y0 || minY >= y1 || farFromLine(a, b, c, 0.5) {
 		return false
 	}
 	// The open interior: the box test plus corners on both sides of the

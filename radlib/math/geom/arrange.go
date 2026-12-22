@@ -64,6 +64,7 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	}
 	stree := NewRTree(es)
 	crossings := 0
+	own := make([][]Point, len(segs)) // each segment's own crossing pixels
 	for i, s := range segs {
 		for _, j := range stree.Search(es[i].Box) {
 			if err := w.spend(1); err != nil {
@@ -78,7 +79,10 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 				if crossings > lim.maxIntersections() {
 					return nil, fmt.Errorf("geom: %s: more than %d crossings: %w", w.op, lim.maxIntersections(), ErrTooLarge)
 				}
-				hot[crossPixel(s.a, s.b, t.a, t.b)] = struct{}{}
+				c := crossPixel(s.a, s.b, t.a, t.b)
+				hot[c] = struct{}{}
+				own[i] = append(own[i], c)
+				own[j] = append(own[j], c)
 			}
 		}
 	}
@@ -100,9 +104,12 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	}
 
 	// Reroute each segment and split its fragments at centres on them.
-	var out []frag
+	touches := 0
+	// Equal fragments are merged as they come, so memory stays in
+	// proportion to the distinct fragments.
+	m := fragMerger{at: map[[2]Point]int32{}}
 	var cand, path []Point
-	for _, s := range segs {
+	for si, s := range segs {
 		box := BoundsOf(s.a, s.b)
 		box = Rect{Point{box.Min.X - 0.5, box.Min.Y - 0.5}, Point{box.Max.X + 0.5, box.Max.Y + 0.5}}
 		cand, path = cand[:0], path[:0]
@@ -110,12 +117,32 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 			if err := w.spend(1); err != nil {
 				return nil, err
 			}
-			if hitsPixel(s.a, s.b, c) {
+			switch {
+			case farFromLine(s.a, s.b, c, 1):
+				// Neither on the path nor on any fragment of it: those
+				// lie within √2/2 of the line.
+			case hitsPixel(s.a, s.b, c):
 				path = append(path, c)
-			} else {
+			default:
 				cand = append(cand, c)
 			}
 		}
+		// Path vertices other than the ends and the segment's own
+		// crossing pixels are touches: another vertex or crossing on it.
+		mine := own[si]
+		slices.SortFunc(mine, lexCmp)
+		for _, c := range path {
+			if _, found := slices.BinarySearchFunc(mine, c, lexCmp); c != s.a && c != s.b && !found {
+				touches++
+			}
+		}
+		if err := w.spend((len(path) + len(mine)) * (1 + bitLen(len(mine)))); err != nil {
+			return nil, err
+		}
+		if touches > lim.maxIntersections() {
+			return nil, fmt.Errorf("geom: %s: more than %d touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
+		}
+		own[si] = nil
 		dir := s.b.Sub(s.a)
 		along := func(x, y Point) int { return dotCmpG(x, y, dir) }
 		slices.SortFunc(path, along)
@@ -149,13 +176,13 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 		for k := 0; k+1 < len(path); k++ {
 			p := path[k]
 			for ; si < len(splits) && splits[si].frag == k; si++ {
-				out = appendFrag(out, p, splits[si].c, s.d)
+				m.add(p, splits[si].c, s.d)
 				p = splits[si].c
 			}
-			out = appendFrag(out, p, path[k+1], s.d)
+			m.add(p, path[k+1], s.d)
 		}
 	}
-	return mergeFrags(out, w)
+	return m.result(w)
 }
 
 type snapDebug struct {
@@ -168,42 +195,46 @@ type fragSplit struct {
 	c    Point
 }
 
-// appendFrag appends the piece p→q of a segment running in the a→b
-// direction with winding changes d, stored with a before b.
-func appendFrag(out []frag, p, q Point, d [2]int32) []frag {
-	if lexLess(q, p) {
-		return append(out, frag{a: q, b: p, d: [2]int32{-d[0], -d[1]}})
-	}
-	return append(out, frag{a: p, b: q, d: d})
+// fragMerger collects fragments, summing the changes of equal ones.
+type fragMerger struct {
+	at  map[[2]Point]int32
+	out []frag
 }
 
-// mergeFrags sums the changes of equal fragments, drops those that sum
-// to zero and sorts the rest by end points.
-func mergeFrags(fs []frag, w *budget) ([]frag, error) {
-	if err := w.spend(len(fs) * bitLen(len(fs))); err != nil {
+// add adds the piece p→q of a segment running in the a→b direction
+// with winding changes d.
+func (m *fragMerger) add(p, q Point, d [2]int32) {
+	if lexLess(q, p) {
+		p, q, d = q, p, [2]int32{-d[0], -d[1]}
+	}
+	k := [2]Point{p, q}
+	if i, ok := m.at[k]; ok {
+		m.out[i].d[0] += d[0]
+		m.out[i].d[1] += d[1]
+		return
+	}
+	m.at[k] = int32(len(m.out))
+	m.out = append(m.out, frag{a: p, b: q, d: d})
+}
+
+// result drops fragments whose changes sum to zero and sorts the rest
+// by end points.
+func (m *fragMerger) result(w *budget) ([]frag, error) {
+	kept := m.out[:0]
+	for _, f := range m.out {
+		if f.d != [2]int32{} {
+			kept = append(kept, f)
+		}
+	}
+	if err := w.spend(len(kept) * bitLen(len(kept))); err != nil {
 		return nil, err
 	}
-	slices.SortFunc(fs, func(x, y frag) int {
+	slices.SortFunc(kept, func(x, y frag) int {
 		if c := lexCmp(x.a, y.a); c != 0 {
 			return c
 		}
 		return lexCmp(x.b, y.b)
 	})
-	out := fs[:0]
-	for _, f := range fs {
-		if n := len(out); n > 0 && out[n-1].a == f.a && out[n-1].b == f.b {
-			out[n-1].d[0] += f.d[0]
-			out[n-1].d[1] += f.d[1]
-			continue
-		}
-		out = append(out, f)
-	}
-	kept := out[:0]
-	for _, f := range out {
-		if f.d != [2]int32{} {
-			kept = append(kept, f)
-		}
-	}
 	return kept, nil
 }
 

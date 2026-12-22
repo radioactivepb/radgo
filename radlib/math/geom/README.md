@@ -156,6 +156,9 @@ inside boundary outside
   - [func (a Arc) SVG() (s SVGArc, ok bool)](<#Arc.SVG>)
   - [func (a Arc) StartPoint() Point](<#Arc.StartPoint>)
   - [func (a Arc) Transform(m Affine) (b Arc, ok bool)](<#Arc.Transform>)
+- [type BoolOp](<#BoolOp>)
+  - [func (o BoolOp) String() string](<#BoolOp.String>)
+- [type BoolOptions](<#BoolOptions>)
 - [type CubicBez](<#CubicBez>)
   - [func (c CubicBez) Bounds() Rect](<#CubicBez.Bounds>)
   - [func (c CubicBez) Deriv() QuadBez](<#CubicBez.Deriv>)
@@ -190,9 +193,17 @@ inside boundary outside
   - [func LocateRings(p Point, rings []Ring, rule FillRule) Location](<#LocateRings>)
   - [func (l Location) String() string](<#Location.String>)
 - [type MultiPolygon](<#MultiPolygon>)
+  - [func Boolean(op BoolOp, subject, clip RingSet, opt \*BoolOptions) (MultiPolygon, error)](<#Boolean>)
+  - [func Clean(rs RingSet, opt \*BoolOptions) (MultiPolygon, error)](<#Clean>)
+  - [func Difference(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Difference>)
+  - [func Intersection(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Intersection>)
+  - [func Union(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Union>)
+  - [func UnionAll(polys []Polygon, opt \*BoolOptions) (MultiPolygon, error)](<#UnionAll>)
+  - [func Xor(a, b MultiPolygon, opt \*BoolOptions) (MultiPolygon, error)](<#Xor>)
   - [func (mp MultiPolygon) Area() float64](<#MultiPolygon.Area>)
   - [func (mp MultiPolygon) Bounds() Rect](<#MultiPolygon.Bounds>)
   - [func (mp MultiPolygon) Locate(q Point) Location](<#MultiPolygon.Locate>)
+  - [func (mp MultiPolygon) RingSet() RingSet](<#MultiPolygon.RingSet>)
   - [func (mp MultiPolygon) Rings() []Ring](<#MultiPolygon.Rings>)
   - [func (mp MultiPolygon) Transform(m Affine) MultiPolygon](<#MultiPolygon.Transform>)
   - [func (mp MultiPolygon) Validate(lim \*Limits) error](<#MultiPolygon.Validate>)
@@ -301,6 +312,7 @@ inside boundary outside
   - [func (r Ring) Reverse() Ring](<#Ring.Reverse>)
   - [func (r Ring) Transform(m Affine) Ring](<#Ring.Transform>)
   - [func (r Ring) Winding(p Point) (n int, onEdge bool)](<#Ring.Winding>)
+- [type RingSet](<#RingSet>)
 - [type SVGArc](<#SVGArc>)
   - [func (s SVGArc) Center() (a Arc, ok bool)](<#SVGArc.Center>)
 - [type SegKind](<#SegKind>)
@@ -339,9 +351,10 @@ const (
     // needed gives this many segments and a larger error than asked.
     DefaultMaxFlattenSegments = 1 << 14
 
-    // DefaultMaxIntersections is the most crossings and touch points a
-    // boolean operation, offset, Minkowski sum or validity check may
-    // find.
+    // DefaultMaxIntersections is the most crossings a boolean
+    // operation, offset or Minkowski sum may find, and separately the
+    // most touch points (a vertex or crossing that lies on another
+    // edge) it or a validity check may find.
     //
     // Experimental: new in 0.3.
     DefaultMaxIntersections = 1 << 22
@@ -757,6 +770,64 @@ func (a Arc) Transform(m Affine) (b Arc, ok bool)
 
 Transform returns the arc mapped by m, which is again an elliptical arc (its axes found from the singular value decomposition of m's linear part), with Rx ≥ Ry. ok is false when m is singular or a value is not finite; a mirroring m flips the sweep direction.
 
+<a name="BoolOp"></a>
+## type BoolOp
+
+BoolOp is a polygon boolean operation.
+
+Experimental: new in 0.3.
+
+```go
+type BoolOp uint8
+```
+
+<a name="OpUnion"></a>Boolean operations.
+
+Experimental: new in 0.3.
+
+```go
+const (
+    OpUnion        BoolOp = iota // in the subject or the clip
+    OpIntersection               // in both
+    OpDifference                 // in the subject and not in the clip
+    OpXor                        // in exactly one
+)
+```
+
+<a name="BoolOp.String"></a>
+### func (BoolOp) String
+
+```go
+func (o BoolOp) String() string
+```
+
+String returns "union", "intersection", "difference" or "xor", or "BoolOp(n)" for an unknown value.
+
+Experimental: new in 0.3.
+
+<a name="BoolOptions"></a>
+## type BoolOptions
+
+BoolOptions configures the snapping engine behind [Boolean](<#Boolean>), the offsets and the Minkowski sums. The zero value is ready to use.
+
+Experimental: new in 0.3.
+
+```go
+type BoolOptions struct {
+    Limits
+
+    // Grid is the snap step in coordinate units: every output vertex is
+    // a multiple of it. It is rounded down to a power of two, so that
+    // the multiples are exact in float64. Zero means automatic: the
+    // smallest power of two with (largest |coordinate|)/Grid ≤ 2^50, which
+    // keeps about 15 significant digits. A coarser grid merges vertices
+    // closer than about Grid and removes slivers thinner than that.
+    // A Grid so small that a coordinate is more than 2^50 steps fails
+    // with ErrRange, and so does any |coordinate| above 2^1023.
+    Grid float64
+}
+```
+
 <a name="CubicBez"></a>
 ## type CubicBez
 
@@ -1063,8 +1134,8 @@ type Limits struct {
     // MaxWork is the most elementary steps; zero means DefaultMaxWork.
     MaxWork int64
 
-    // MaxIntersections is the most crossings and touch points; zero
-    // means DefaultMaxIntersections.
+    // MaxIntersections is the most crossings, and separately the most
+    // touch points; zero means DefaultMaxIntersections.
     //
     // Experimental: new in 0.3.
     MaxIntersections int
@@ -1182,6 +1253,89 @@ MultiPolygon is a set of polygons that do not overlap (they may touch at points)
 type MultiPolygon []Polygon
 ```
 
+<a name="Boolean"></a>
+### func Boolean
+
+```go
+func Boolean(op BoolOp, subject, clip RingSet, opt *BoolOptions) (MultiPolygon, error)
+```
+
+Boolean returns op applied to the regions of subject and clip, as a valid MultiPolygon (see [Polygon.Validate](<#Polygon.Validate>)).
+
+The work is exact except for one rounding: every input vertex and every crossing of two edges is snapped to the grid of [BoolOptions](<#BoolOptions>) (snap rounding). Each point moves at most Grid·√2/2, no new crossings appear, and the result is computed exactly from the snapped input. So the output region differs from the exact answer only within Grid·√2/2 of the input edges, and every output vertex is a multiple of Grid. Pieces thinner than the grid may vanish and parts that come closer than that may join.
+
+Each polygon of the result is one connected piece of the region: polygons touch each other only at isolated points, holes touch their outer ring or each other at isolated points. Rings start at their lowest, then leftmost vertex and polygons are sorted by that vertex, so equal inputs give equal outputs on every platform.
+
+Errors: [ErrNonFinite](<#ErrNonFinite>) in an [\\\*InputError](<#InputError>) naming the input (0 for subject, 1 for clip), ring and vertex; [ErrInvalid](<#ErrNonFinite>) for an unknown op or fill rule or a negative grid; [ErrRange](<#ErrNonFinite>) for a grid too small for the coordinates; [ErrTooLarge](<#ErrNonFinite>) when the input has more vertices than MaxVertices (both inputs together), more crossings than MaxIntersections or needs more steps than MaxWork.
+
+Experimental: new in 0.3.
+
+<a name="Clean"></a>
+### func Clean
+
+```go
+func Clean(rs RingSet, opt *BoolOptions) (MultiPolygon, error)
+```
+
+Clean turns rings under a fill rule into valid polygons: it removes self\-intersections, spikes, overlaps, repeated points and parts thinner than the grid. It is Boolean(OpUnion, rs, RingSet\{\}, opt). To repair a Polygon that fails [Polygon.Validate](<#Polygon.Validate>), use Clean(MultiPolygon\{p\}.RingSet(), nil), which drops loops that turn against the rest of their ring, or Clean with NonZero or EvenOdd to read the rings as an SVG path would.
+
+Experimental: new in 0.3.
+
+<a name="Difference"></a>
+### func Difference
+
+```go
+func Difference(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+```
+
+Difference returns the region in a and not in b; see [Boolean](<#Boolean>).
+
+Experimental: new in 0.3.
+
+<a name="Intersection"></a>
+### func Intersection
+
+```go
+func Intersection(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+```
+
+Intersection returns the region in both a and b; see [Boolean](<#Boolean>).
+
+Experimental: new in 0.3.
+
+<a name="Union"></a>
+### func Union
+
+```go
+func Union(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+```
+
+Union returns the region in a or b. It is Boolean(OpUnion, a.RingSet(), b.RingSet(), opt).
+
+Experimental: new in 0.3.
+
+<a name="UnionAll"></a>
+### func UnionAll
+
+```go
+func UnionAll(polys []Polygon, opt *BoolOptions) (MultiPolygon, error)
+```
+
+UnionAll merges polygons that may overlap into one valid MultiPolygon; see [Boolean](<#Boolean>).
+
+Experimental: new in 0.3.
+
+<a name="Xor"></a>
+### func Xor
+
+```go
+func Xor(a, b MultiPolygon, opt *BoolOptions) (MultiPolygon, error)
+```
+
+Xor returns the region in exactly one of a and b; see [Boolean](<#Boolean>).
+
+Experimental: new in 0.3.
+
 <a name="MultiPolygon.Area"></a>
 ### func (MultiPolygon) Area
 
@@ -1208,6 +1362,17 @@ func (mp MultiPolygon) Locate(q Point) Location
 ```
 
 Locate returns where q lies relative to the union of mp: Boundary if it is on the boundary of any polygon, else Inside if it is inside any. Exact.
+
+<a name="MultiPolygon.RingSet"></a>
+### func (MultiPolygon) RingSet
+
+```go
+func (mp MultiPolygon) RingSet() RingSet
+```
+
+RingSet returns mp's rings with each Outer turned counter\-clockwise and each hole clockwise (by the exact sign of the ring's signed area, so that a ring that crosses itself keeps the direction of most of its area) under the Positive rule. For a valid mp it encloses exactly mp's region. For overlapping polygons it is their union, and a hole outside its Outer is ignored rather than filled.
+
+Experimental: new in 0.3.
 
 <a name="MultiPolygon.Rings"></a>
 ### func (MultiPolygon) Rings
@@ -2330,6 +2495,20 @@ func (r Ring) Winding(p Point) (n int, onEdge bool)
 ```
 
 Winding returns the winding number of r around p: how many times r turns counter\-clockwise around p, minus the clockwise turns. onEdge is true, and n is 0, when p lies exactly on r. The result is exact (it uses only [Orient](<#Orient>) and comparisons). A p or ring vertex with a non\-finite coordinate gives 0 and false.
+
+<a name="RingSet"></a>
+## type RingSet
+
+RingSet is a region given as rings under a fill rule, as in SVG, PDF or Clipper2: the rings may turn either way, overlap and cross themselves, and a point is in the region when the sum of the rings' winding numbers around it is filled under Rule.
+
+Experimental: new in 0.3.
+
+```go
+type RingSet struct {
+    Rings []Ring
+    Rule  FillRule // zero is NonZero
+}
+```
 
 <a name="SVGArc"></a>
 ## type SVGArc

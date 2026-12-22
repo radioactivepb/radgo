@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 )
@@ -228,19 +229,19 @@ var chains = []struct {
 	{"gain plain", func(s audio.Source) (audio.Source, error) {
 		return NewGain(s, &GainOptions{Gain: 9, NoLimit: true})
 	}},
-	{"tempo 0.7", func(s audio.Source) (audio.Source, error) { return NewTempo(s, 0.7) }},
-	{"tempo 1", func(s audio.Source) (audio.Source, error) { return NewTempo(s, 1) }},
-	{"tempo 2.2", func(s audio.Source) (audio.Source, error) { return NewTempo(s, 2.2) }},
+	{"tempo 0.7", func(s audio.Source) (audio.Source, error) { return NewTempo(s, &TempoOptions{0.7}) }},
+	{"tempo 1", func(s audio.Source) (audio.Source, error) { return NewTempo(s, &TempoOptions{1}) }},
+	{"tempo 2.2", func(s audio.Source) (audio.Source, error) { return NewTempo(s, &TempoOptions{2.2}) }},
 	{"mixer", func(s audio.Source) (audio.Source, error) {
 		m, err := NewMixer(s.Format())
 		if err == nil {
-			_, err = m.Add(s, -3)
+			_, err = m.Add(s, &InputOptions{-3})
 			m.Finish()
 		}
 		return m, err
 	}},
 	{"chain", func(s audio.Source) (audio.Source, error) {
-		t, err := NewTempo(s, 1.3)
+		t, err := NewTempo(s, &TempoOptions{1.3})
 		if err != nil {
 			return nil, err
 		}
@@ -377,12 +378,81 @@ func TestReset(t *testing.T) {
 	}
 }
 
+// own is a filter as somebody else may write it. It counts its Resets.
+type own struct {
+	audio.Source
+	resets int
+}
+
+func (o *own) Reset() {
+	o.resets++
+	if r, ok := o.Source.(reset); ok {
+		r.Reset()
+	}
+}
+
+// After a seek one Reset, of the last filter, is enough.
+func TestResetChain(t *testing.T) {
+	const rate = 8000
+	src := newClip(rate, 2, noise(5, 2*2*rate, 1))
+	mid := &own{}
+	tempo := (*Tempo)(nil)
+	build := func() reset {
+		tempo = must(NewTempo(must(NewRemix(src, audio.Mono, nil)), &TempoOptions{1.7}))
+		mid.Source = must(NewGain(tempo, &GainOptions{Gain: 12}))
+		return must(NewGain(must(NewResampler(mid, 11025, &ResamplerOptions{QualityFast})), nil))
+	}
+	const seek = 5000
+	src.pos = seek * 2
+	want := all(t, build())
+	src.pos = 0
+	f := build()
+	for i := range 3 {
+		if mid.resets != i {
+			t.Fatalf("%d resets, want %d: a constructor must not reset its source", mid.resets, i)
+		}
+		if n, err := audio.ReadFull(f, make([]float32, 3000)); n != 3000 {
+			t.Fatal(n, err)
+		}
+		src.pos = seek * 2
+		f.Reset()
+		if tempo.SourceFrames() != 0 {
+			t.Error("the Tempo was not reset")
+		}
+		if got := all(t, f); !slices.Equal(got, want) { // to the end, so an error is forgotten too
+			t.Errorf("round %d: other output after a seek", i)
+		}
+		src.pos = 0
+		f.Reset()
+		mid.resets--
+	}
+
+	// Filters that pass samples through do it too, but not a mixer.
+	in := &own{Source: newClip(rate, 1, nil)}
+	must(NewResampler(in, rate, nil)).Reset()
+	must(NewRemix(in, audio.Mono, nil)).Reset()
+	must(NewGain(in, &GainOptions{NoLimit: true})).Reset()
+	if in.resets != 3 {
+		t.Errorf("%d resets, want 3", in.resets)
+	}
+	m := must(NewMixer(mono(rate)))
+	must(m.Add(in, nil))
+	must(NewGain(m, nil)).Reset()
+	if in.resets != 3 {
+		t.Error("a mixer resets its inputs")
+	}
+}
+
 // NaN, infinities and huge values leave nothing behind.
 func TestHostileSamples(t *testing.T) {
 	const rate = 8000
+	seconds := 6
+	if testutil.RaceEnabled {
+		seconds = 3
+	}
 	nan, inf := float32(math.NaN()), float32(math.Inf(1))
 	for _, c := range chains {
-		s := tone(rate, 2, 6*rate, 440, 0.4)
+		s := tone(rate, 2, seconds*rate, 440, 0.4)
 		clean := all(t, must(c.make(newClip(rate, 2, s))))
 		for i, v := range []float32{nan, inf, -inf, math.MaxFloat32, -math.MaxFloat32, nan, inf, inf, 1e20, -1e10} {
 			for k := range 50 {
@@ -460,6 +530,9 @@ func TestEmpty(t *testing.T) {
 }
 
 func TestAllocs(t *testing.T) {
+	if testutil.RaceEnabled {
+		t.Skip("the race detector changes allocations")
+	}
 	for _, c := range chains {
 		f := must(c.make(&loop{newClip(48000, 2, noise(1, 9600, 1))}))
 		buf := make([]float32, 960)

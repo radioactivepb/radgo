@@ -171,7 +171,7 @@ func ExampleGain() {
 }
 
 func ExampleTempo() {
-	t, err := dsp.NewTempo(newBeep(48000, 1, 440), 2)
+	t, err := dsp.NewTempo(newBeep(48000, 1, 440), &dsp.TempoOptions{Speed: 2})
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -189,12 +189,12 @@ func ExampleMixer() {
 		fmt.Println(err)
 		return
 	}
-	voice, err := m.Add(newBeep(48000, 1, 300), 0)
+	voice, err := m.Add(newBeep(48000, 1, 300), nil)
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	music, err := m.Add(newBeep(48000, 1, 440), -10)
+	music, err := m.Add(newBeep(48000, 1, 440), &dsp.InputOptions{Gain: -10})
 	if err != nil {
 		fmt.Println(err)
 		return

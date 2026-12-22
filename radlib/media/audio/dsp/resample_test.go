@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 )
 
@@ -21,6 +22,9 @@ func TestResampleQuality(t *testing.T) {
 	list := rates
 	if testing.Short() {
 		list = rates[:5]
+	}
+	if testutil.RaceEnabled {
+		list = [][2]int{rates[0], rates[4]} // one exact, one blended
 	}
 	for _, q := range []struct {
 		q                  Quality
@@ -137,6 +141,9 @@ func TestResampleSame(t *testing.T) {
 
 // The length for all kinds of rates, among them the extremes.
 func TestResampleRates(t *testing.T) {
+	if testutil.RaceEnabled {
+		t.Skip("one goroutine, and slow with the race detector")
+	}
 	rng := rand.New(rand.NewPCG(4, 4))
 	list := [][2]int{{1, MaxSampleRate}, {1, 768000}, {768000, 100}, {MaxSampleRate, 1000}, {MaxSampleRate - 1, MaxSampleRate}, {MaxSampleRate, MaxSampleRate - 1}, {1, 2}, {2, 1}, {48000, 7}, {65537, 65521}}
 	for range 10 {

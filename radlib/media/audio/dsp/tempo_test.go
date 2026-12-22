@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 )
 
@@ -19,6 +20,9 @@ func TestTempoLength(t *testing.T) {
 	if testing.Short() {
 		step = 13
 	}
+	if testutil.RaceEnabled {
+		step = 37
+	}
 	worst := map[int]float64{}
 	for _, rate := range []int{1, 500, 2000, 8000} {
 		tol := max(0.015*float64(rate), 6) + 1
@@ -28,7 +32,7 @@ func TestTempoLength(t *testing.T) {
 				for i := range s {
 					s[i] = float32(i)
 				}
-				tp := must(NewTempo(newClip(rate, 1, s), speed))
+				tp := must(NewTempo(newClip(rate, 1, s), &TempoOptions{speed}))
 				got := all(t, tp)
 				if got[0] != 0 || got[len(got)-1] != float32(n-1) {
 					t.Fatalf("%d Hz, speed %v, %d frames: from %v to %v", rate, speed, n, got[0], got[len(got)-1])
@@ -54,12 +58,12 @@ func TestTempoLength(t *testing.T) {
 
 func TestTempoOne(t *testing.T) {
 	s := noise(1, 50000, 1)
-	if got := all(t, must(NewTempo(newClip(48000, 2, s), 1))); !slices.Equal(got, s) {
+	if got := all(t, must(NewTempo(newClip(48000, 2, s), &TempoOptions{1}))); !slices.Equal(got, s) {
 		t.Error("speed 1 changes the samples")
 	}
 	// Also after another speed: the samples are then the ones of the
 	// source, in one piece up to its end.
-	tp := must(NewTempo(newClip(48000, 2, s), 2))
+	tp := must(NewTempo(newClip(48000, 2, s), &TempoOptions{2}))
 	buf := make([]float32, 5000)
 	audio.ReadFull(tp, buf)
 	tp.SetSpeed(1)
@@ -74,12 +78,12 @@ func TestTempoOne(t *testing.T) {
 func TestTempoTone(t *testing.T) {
 	const rate = 48000
 	list := speeds
-	if testing.Short() {
+	if testing.Short() || testutil.RaceEnabled {
 		list = []float64{0.75, 1.5, 3}
 	}
 	for _, speed := range list {
 		for _, f := range []float64{40, 100, 240, 440, 1000, 5000, 12000} {
-			s := all(t, must(NewTempo(newClip(rate, 1, tone(rate, 1, rate, f, 0.5)), speed)))
+			s := all(t, must(NewTempo(newClip(rate, 1, tone(rate, 1, rate, f, 0.5)), &TempoOptions{speed})))
 			// The level over parts of whole periods, 25 ms long.
 			for i := 0; i+1200 <= len(s); i += 300 {
 				tol := 0.01
@@ -109,6 +113,33 @@ func TestTempoTone(t *testing.T) {
 	}
 }
 
+// Full scale in can give more than that, but not more than documented.
+func TestTempoPeak(t *testing.T) {
+	s := noise(6, 3*48000, 1)
+	for i, v := range s {
+		s[i] = float32(math.Copysign(1, float64(v)))
+	}
+	var top float32
+	for _, speed := range speeds {
+		got := all(t, must(NewTempo(newClip(48000, 1, s), &TempoOptions{speed})))
+		top = max(top, slices.Max(got), -slices.Min(got))
+	}
+	if top > 1.42 || top < 1.3 {
+		t.Errorf("full scale becomes %v", top)
+	}
+}
+
+func TestTempoOptions(t *testing.T) {
+	for _, c := range []struct {
+		o    *TempoOptions
+		want float64
+	}{{nil, 1}, {&TempoOptions{}, 1}, {&TempoOptions{Speed: 2}, 2}, {&TempoOptions{Speed: 0.1}, MinSpeed}, {&TempoOptions{Speed: -1}, MinSpeed}} {
+		if got := must(NewTempo(newClip(8000, 1, nil), c.o)).Speed(); got != c.want {
+			t.Errorf("%+v: speed %v, want %v", c.o, got, c.want)
+		}
+	}
+}
+
 // Noise has no correlation to join it by; its level must stay too.
 func TestTempoNoise(t *testing.T) {
 	const rate = 48000
@@ -123,7 +154,7 @@ func TestTempoNoise(t *testing.T) {
 	s := noise(5, 3*rate, 0.5)
 	lo, hi := level(s)
 	for _, speed := range speeds {
-		if a, b := level(all(t, must(NewTempo(newClip(rate, 1, s), speed)))); a < lo*0.95 || b > hi*1.05 {
+		if a, b := level(all(t, must(NewTempo(newClip(rate, 1, s), &TempoOptions{speed})))); a < lo*0.95 || b > hi*1.05 {
 			t.Errorf("speed %v: level %.3f to %.3f, in the source %.3f to %.3f", speed, a, b, lo, hi)
 		}
 	}
@@ -164,7 +195,7 @@ func TestTempoVoice(t *testing.T) {
 		return rms(s[max(0, min(i, len(s)-win)):][:win])
 	}
 	for _, speed := range speeds {
-		got := all(t, must(NewTempo(newClip(rate, 1, s), speed)))
+		got := all(t, must(NewTempo(newClip(rate, 1, s), &TempoOptions{speed})))
 		var xy, xx, yy float64
 		for i := win; i < len(got)-win; i += 100 {
 			x, y := envelope(got, float64(i)), envelope(s, float64(i)*speed)
@@ -188,7 +219,7 @@ func TestTempoBeats(t *testing.T) {
 		}
 	}
 	for _, speed := range []float64{0.75, 0.9, 1.1, 1.25, 1.5} {
-		got := all(t, must(NewTempo(newClip(rate, 1, s), speed)))
+		got := all(t, must(NewTempo(newClip(rate, 1, s), &TempoOptions{speed})))
 		beats := 0
 		for i := 0; i < len(got); i++ {
 			if v := got[i]; v < 0.4 && v > -0.4 {
@@ -215,7 +246,7 @@ func TestTempoChannels(t *testing.T) {
 		s = append(s, v, -v/2, float32(i))
 	}
 	for _, speed := range speeds {
-		got := all(t, must(NewTempo(newClip(48000, 3, s), speed)))
+		got := all(t, must(NewTempo(newClip(48000, 3, s), &TempoOptions{speed})))
 		for i := 0; i < len(got); i += 3 {
 			if got[i+1] != -got[i]/2 {
 				t.Fatalf("speed %v: frame %d is %v", speed, i/3, got[i:i+3])
@@ -226,7 +257,7 @@ func TestTempoChannels(t *testing.T) {
 
 func TestSetSpeed(t *testing.T) {
 	const rate = 48000
-	tp := must(NewTempo(newClip(rate, 1, tone(rate, 1, 10*rate, 200, 0.5)), math.NaN()))
+	tp := must(NewTempo(newClip(rate, 1, tone(rate, 1, 10*rate, 200, 0.5)), &TempoOptions{math.NaN()}))
 	for _, c := range [][2]float64{{math.NaN(), 1}, {0, MinSpeed}, {-3, MinSpeed}, {99, MaxSpeed}, {math.Inf(1), MaxSpeed}, {1.7, 1.7}} {
 		if tp.SetSpeed(c[0]); tp.Speed() != c[1] {
 			t.Errorf("SetSpeed(%v) gives %v", c[0], tp.Speed())
@@ -247,8 +278,8 @@ func TestSetSpeed(t *testing.T) {
 			last = v
 		}
 		want += speed * float64(len(buf))
-		// Up to one piece of 75 ms goes on at the speed before.
-		if p := float64(tp.SourceFrames()); math.Abs(p-want) > 0.075*2.5*rate {
+		// Up to one piece of 43 ms goes on at the speed before.
+		if p := float64(tp.SourceFrames()); math.Abs(p-want) > 0.043*2.5*rate {
 			t.Errorf("speed %v: position %v, want about %v", speed, p, want)
 		} else {
 			want = p
@@ -265,7 +296,7 @@ func TestSetSpeedEnd(t *testing.T) {
 		for i := range s {
 			s[i] = float32(i + 1)
 		}
-		tp := must(NewTempo(newClip(rate, 1, s), 0.5+rng.Float64()*2.5))
+		tp := must(NewTempo(newClip(rate, 1, s), &TempoOptions{0.5 + rng.Float64()*2.5}))
 		var got []float32
 		buf := make([]float32, 100)
 		for last := int64(0); ; {
@@ -292,7 +323,7 @@ func TestSetSpeedEnd(t *testing.T) {
 func BenchmarkTempo(b *testing.B) {
 	for _, speed := range []float64{0.5, 1, 1.5, 2, 3} {
 		b.Run(fmt.Sprint(speed), func(b *testing.B) {
-			bench(b, func(s audio.Source) (audio.Source, error) { return NewTempo(s, speed) })
+			bench(b, func(s audio.Source) (audio.Source, error) { return NewTempo(s, &TempoOptions{speed}) })
 		})
 	}
 }

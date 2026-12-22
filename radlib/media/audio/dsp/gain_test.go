@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 )
 
@@ -32,13 +33,14 @@ func TestLimiterComesBack(t *testing.T) {
 	for i := rate; i < rate+100; i++ {
 		s[i] *= 3
 	}
+	s[rate+50] = 1e9 // the most the limiter can turn down
 	got := all(t, must(NewGain(newClip(rate, 1, s), nil)))
 	before := rate - rate*attackMillis/1000 - 1
 	if !slices.Equal(got[:before], s[:before]) {
 		t.Error("changed long before the peak")
 	}
-	if i := 4 * rate; !slices.Equal(got[i:], s[i:]) {
-		t.Error("still changed 3 s after the peak")
+	if i := rate*27/10 + 100; !slices.Equal(got[i:], s[i:]) {
+		t.Error("still changed 1.7 s after the peak")
 	}
 	// Half a second later the difference cannot be heard.
 	for i := rate * 3 / 2; i < 2*rate; i++ {
@@ -54,7 +56,7 @@ func TestLimiterCeiling(t *testing.T) {
 	for _, rate := range []int{1, 150, 1000, 48000} {
 		for _, ch := range []int{1, 2, 5} {
 			step := 5
-			if testing.Short() {
+			if testing.Short() || testutil.RaceEnabled {
 				step = 15
 			}
 			for gain := 0; gain <= MaxGain; gain += step {
@@ -168,9 +170,9 @@ func TestGainReadsAhead(t *testing.T) {
 // Setters may run while another goroutine reads (for the race detector).
 func TestSettersRace(t *testing.T) {
 	g := must(NewGain(newClip(8000, 1, noise(1, 80000, 1)), nil))
-	tp := must(NewTempo(g, 1))
+	tp := must(NewTempo(g, &TempoOptions{1}))
 	m := must(NewMixer(tp.Format()))
-	in := must(m.Add(tp, 0))
+	in := must(m.Add(tp, nil))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -182,7 +184,7 @@ func TestSettersRace(t *testing.T) {
 				t.Errorf("position %d", p)
 			}
 			if i%100 == 0 {
-				if _, err := m.Add(newClip(8000, 1, noise(1, 500, 1)), in.Gain()); err != nil {
+				if _, err := m.Add(newClip(8000, 1, noise(1, 500, 1)), &InputOptions{in.Gain()}); err != nil {
 					t.Error(err)
 				}
 			}

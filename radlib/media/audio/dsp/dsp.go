@@ -22,7 +22,7 @@
 //		if err != nil {
 //			return nil, err
 //		}
-//		fast, err := dsp.NewTempo(stereo, 1.5)
+//		fast, err := dsp.NewTempo(stereo, &dsp.TempoOptions{Speed: 1.5})
 //		if err != nil {
 //			return nil, err
 //		}
@@ -34,9 +34,13 @@
 //	}
 //
 // Put a Remix that reduces the channels first, since everything after it
-// then has less to do, and a Gain last: a resampler or a mixer can go
-// above full scale even when its input does not, and the Gain brings that
-// back.
+// then has less to do, and a Gain last: a Tempo (up to 1.42 times), a
+// Resampler (slightly) and a Mixer (by the number of its inputs) can go
+// above full scale even when their sources do not, and the Gain brings
+// that back.
+//
+// Make the filters with their constructors; their zero values are not
+// usable.
 //
 // # Reading, errors and seeking
 //
@@ -55,9 +59,19 @@
 //     counts as failed with io.ErrNoProgress.
 //
 // Filters keep samples between calls. After the source was moved, such as
-// with audio.Decoder.SeekFrame, or to go on after an error, call Reset on
-// each filter behind it; otherwise old samples come out before the new
-// ones.
+// with audio.Decoder.SeekFrame, or to go on after an error, call Reset;
+// otherwise old samples come out before the new ones. One call to the
+// last filter of a chain is enough: every Reset here first calls Reset of
+// its source, if that has such a method without parameters, so it goes
+// back through the chain, also through filters of your own. Only a Mixer
+// does not pass it on to its inputs, since it cannot know which of them
+// were moved.
+//
+// To seek while the end of a chain plays, use sound.Player.Do of
+// sys/sound, which keeps the player from reading meanwhile and drops what
+// it has queued: in the function given to Do call SeekFrame of the
+// decoder, then Reset of the last filter. SeekFrame of the player itself
+// works only for a decoder without filters behind it.
 //
 // Reads and Reset belong to one goroutine at a time, as with every Source.
 // The methods whose doc says so, among them everything that changes a gain
@@ -76,7 +90,8 @@
 // and limits samples to 2^32 times full scale (193 dB above it) as they
 // come in, infinities included. So all output is finite, and what is not
 // a sound disturbs the output only for as long as the filter's memory:
-// some milliseconds, and up to a second for the limiter to come back.
+// some milliseconds, and up to 1.7 seconds until the limiter has let go
+// completely.
 //
 // # Limits
 //
@@ -89,9 +104,10 @@
 //
 // Experimental: new in 0.4, and the interfaces in media/audio may still
 // change. The resampler and the channel factors are checked against
-// ffmpeg, the rest by measurement. Not there yet: dither for files of 16
-// bits, a limiter for the wave between the samples (true peak), and a
-// filter that changes the pitch.
+// ffmpeg, the rest by measurement. Not there yet: joining sources without
+// a gap, looping, a source over samples in memory, pausing an input of a
+// Mixer, pan, dither for files of 16 bits, a limiter for the wave between
+// the samples (true peak), and a filter that changes the pitch.
 package dsp
 
 import (
@@ -193,7 +209,16 @@ func newInput(src audio.Source, ch int) input {
 	return input{src: src, ch: ch, marks: make([]mark, 0, maxMarks)}
 }
 
+// reset is forget, and Reset for the source if it is a filter too.
 func (in *input) reset() {
+	if r, ok := in.src.(interface{ Reset() }); ok {
+		r.Reset()
+	}
+	in.forget()
+}
+
+// forget drops all errors, so that reads go on.
+func (in *input) forget() {
 	in.pos, in.end, in.empty = 0, nil, 0
 	clear(in.marks)
 	in.marks = in.marks[:0]

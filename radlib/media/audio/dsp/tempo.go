@@ -15,8 +15,8 @@ const (
 )
 
 const (
-	coarseRate = 12000 // the rate at which joins are looked for first
-	farLoss    = 0.5   // see scan
+	coarseRate = 8000 // the rate at which joins are looked for first
+	farLoss    = 0.5  // see scan
 )
 
 // Tempo is an audio.Source that plays another faster or slower without a
@@ -30,7 +30,10 @@ const (
 // joins are the same in all channels, so the stereo image stays. Tones
 // from 40 Hz up keep their level and their pitch.
 //
-// At a speed of 1 every sample passes unchanged.
+// At a speed of 1 every sample passes unchanged. At any other speed the
+// output can go over full scale, up to 1.42 times (3 dB), because pieces
+// that are not alike, as in noise or dense music, are joined at constant
+// power. Put a Gain behind it, whose limiter takes care of that.
 //
 // The output begins with the first frame of the source and ends with its
 // last. At a constant speed n frames become n/speed, within 15 ms, and
@@ -39,8 +42,8 @@ const (
 // where pieces have their smallest size, the two bounds are 15 and 50
 // frames instead.
 //
-// Use a Tempo from one goroutine at a time, except for SetSpeed, Speed and
-// SourceFrames, which are safe to call from any.
+// Make a Tempo with NewTempo. Use it from one goroutine at a time, except
+// for SetSpeed, Speed and SourceFrames, which are safe to call from any.
 type Tempo struct {
 	in    input
 	f     audio.Format
@@ -73,9 +76,17 @@ type Tempo struct {
 	small  []float32
 }
 
-// NewTempo returns a Tempo that reads src at a speed, as for SetSpeed.
-// The errors are ErrFormat and ErrTooLarge.
-func NewTempo(src audio.Source, speed float64) (*Tempo, error) {
+// TempoOptions are the options of NewTempo. A nil *TempoOptions means the
+// zero value.
+type TempoOptions struct {
+	// Speed is the speed at the start, as for SetSpeed, except that zero
+	// means 1, the speed of the source.
+	Speed float64
+}
+
+// NewTempo returns a Tempo that reads src. Nil options mean a speed of 1;
+// SetSpeed changes it. The errors are ErrFormat and ErrTooLarge.
+func NewTempo(src audio.Source, opt *TempoOptions) (*Tempo, error) {
 	f := src.Format()
 	if err := checkFormat(f); err != nil {
 		return nil, err
@@ -99,7 +110,11 @@ func NewTempo(src audio.Source, speed float64) (*Tempo, error) {
 	if t.coarse > 1 {
 		t.small = make([]float32, 2*(t.fade+t.seek)/t.coarse*f.Channels)
 	}
-	t.SetSpeed(speed)
+	if opt != nil && opt.Speed != 0 {
+		t.SetSpeed(opt.Speed)
+	} else {
+		t.SetSpeed(1)
+	}
 	return t, nil
 }
 
@@ -140,13 +155,24 @@ func (t *Tempo) Speed() float64 { return math.Float64frombits(t.speed.Load()) }
 // The position in the output does not tell this once the speed has
 // changed. It never goes back except by Reset, and is right within 50 ms.
 // It is safe to call from any goroutine.
+//
+// What is heard is a little behind that, by the sound that the player has
+// queued: subtract its length times Speed. With a sound.Stream of
+// sys/sound at the sample rate of the Tempo that is
+//
+//	heard := tempo.SourceFrames() - int64(float64(stream.Queued())*tempo.Speed())
+//
+// and when a Resampler lies between, Queued has to be converted to the
+// rate of the Tempo first. A sound.Player queues about as much as its
+// Latency option says, 100 ms if that is not set. After a seek add the
+// frame that the decoder was moved to.
 func (t *Tempo) SourceFrames() int64 { return t.shown.Load() }
 
 // Format returns the format of the source.
 func (t *Tempo) Format() audio.Format { return t.f }
 
-// Reset forgets all samples and errors, and SourceFrames begins at 0
-// again.
+// Reset forgets all samples and errors, and calls Reset of the source if
+// it has that method. SourceFrames begins at 0 again.
 func (t *Tempo) Reset() {
 	t.in.reset()
 	t.shown.Store(0)

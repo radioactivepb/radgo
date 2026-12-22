@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
@@ -22,11 +23,11 @@ const (
 	sdService = "org.freedesktop.systemd1.Service"
 )
 
-// Paths, variables so tests can point them at a temporary folder.
+// Variables so tests can point the paths at a temporary folder.
 var (
 	systemdRunDir  = "/run/systemd/system" // exists when systemd is PID 1
 	systemUnitDir  = "/etc/systemd/system"
-	flatpakInfo    = "/.flatpak-info"
+	inFlatpak      = sandbox.Flatpak
 	userUnitDirEnv = func() (string, error) {
 		if d := os.Getenv("XDG_CONFIG_HOME"); strings.HasPrefix(d, "/") {
 			return filepath.Join(d, "systemd", "user"), nil
@@ -42,10 +43,10 @@ var (
 // supported reports ErrUnsupported when systemd is not running or the
 // process is inside a Flatpak or Snap sandbox.
 func supported() error {
-	if _, err := os.Stat(flatpakInfo); err == nil {
+	if inFlatpak() {
 		return fmt.Errorf("%w (inside a Flatpak sandbox; use sys/autostart)", ErrUnsupported)
 	}
-	if os.Getenv("SNAP") != "" {
+	if sandbox.Snap() {
 		return fmt.Errorf("%w (inside a Snap sandbox; use sys/autostart)", ErrUnsupported)
 	}
 	if fi, err := os.Stat(systemdRunDir); err != nil || !fi.IsDir() {

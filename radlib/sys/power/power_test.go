@@ -122,6 +122,7 @@ func TestLogind(t *testing.T) {
 
 func TestScreenSaverInhibit(t *testing.T) {
 	startBus(t, "DBUS_SESSION_BUS_ADDRESS")
+	t.Setenv("SNAP", "/snap/term/3") // inherited from a Snap terminal: no sandbox
 	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
 	ss, err := dbus.SessionClient()
 	if err != nil {

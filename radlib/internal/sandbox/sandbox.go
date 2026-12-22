@@ -41,6 +41,10 @@ func Flatpak() bool { return real.flatpak() }
 // lies inside $SNAP, the folder the snap is mounted on.
 func Snap() bool { return real.snap() }
 
+// Any reports whether this process runs inside a Flatpak or belongs to a
+// Snap, where the desktop's portals stand in for direct access.
+func Any() bool { return Flatpak() || Snap() }
+
 func (s sys) flatpak() bool { return s.goos == "linux" && s.exists("/.flatpak-info") }
 
 func (s sys) snap() bool {

@@ -4,21 +4,17 @@ package autostart
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
 
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
-
-func sandboxed() bool {
-	if _, err := os.Stat("/.flatpak-info"); err == nil {
-		return true
-	}
-	return os.Getenv("SNAP") != ""
-}
 
 func userPath(id string) string {
 	return filepath.Join(dirs.Default().ConfigHome(), "autostart", id+".desktop")
@@ -29,7 +25,7 @@ func Enable(ctx context.Context, a App) error {
 	if err := checkID(a.ID); err != nil {
 		return err
 	}
-	if sandboxed() {
+	if sandbox.Any() {
 		return viaPortal(ctx, a, true)
 	}
 	cmd, err := a.command()
@@ -44,15 +40,36 @@ func Enable(ctx context.Context, a App) error {
 		Name: name, Icon: a.Icon, Exec: desktopentry.QuoteArgs(cmd),
 		Extra: map[string]string{"X-GNOME-Autostart-enabled": "true"},
 	}
-	path := userPath(a.ID)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	return writeFile(userPath(a.ID), e.File().Bytes())
+}
+
+// writeFile writes atomically, creating the directory. The temporary
+// file has a random name and is made new (O_EXCL), so a link or file
+// already there is never written through. A link at path itself is
+// replaced, not followed.
+func writeFile(path string, b []byte) error {
+	dir, base := filepath.Split(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, e.File().Bytes(), 0o644); err != nil {
+	var rnd [8]byte
+	rand.Read(rnd[:]) // never fails on Go 1.24 and later
+	tmp := filepath.Join(dir, "."+base+".tmp-"+hex.EncodeToString(rnd[:]))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }
 
 func viaPortal(ctx context.Context, a App, on bool) error {
@@ -96,16 +113,13 @@ func Disable(ctx context.Context, id string) error {
 	if err := checkID(id); err != nil {
 		return err
 	}
-	if sandboxed() {
+	if sandbox.Any() {
 		return viaPortal(ctx, App{ID: id}, false)
 	}
 	path := userPath(id)
 	if systemEntry(id) != "" {
 		e := desktopentry.Entry{Name: id, Hidden: true}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(path, e.File().Bytes(), 0o644)
+		return writeFile(path, e.File().Bytes())
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

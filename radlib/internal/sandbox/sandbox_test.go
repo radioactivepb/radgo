@@ -2,6 +2,9 @@ package sandbox
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -49,6 +52,24 @@ func TestSnap(t *testing.T) {
 	s.goos, s.exe = "linux", func() (string, error) { return "", errors.New("no") }
 	if s.snap() {
 		t.Error("a snap without an executable")
+	}
+}
+
+// TestAny checks the running test program: another program's variables do
+// not make it sandboxed, a $SNAP around its executable does.
+func TestAny(t *testing.T) {
+	t.Setenv("FLATPAK_ID", "org.example.Term")
+	t.Setenv("SNAP", "/snap/term/3")
+	if Any() != Flatpak() {
+		t.Error("inherited variables count")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SNAP", filepath.Dir(exe))
+	if !Any() && runtime.GOOS == "linux" {
+		t.Error("a program inside $SNAP is not seen")
 	}
 }
 

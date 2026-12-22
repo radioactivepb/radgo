@@ -487,12 +487,14 @@ np_counts() { # playerctl's position moves on between the player's own reports, 
   command -v playerctl >/dev/null 2>&1 || { note "position not checked: playerctl is not installed"; return; }
   name=$(playerctl -l 2>/dev/null | grep -m1 qa2sys)
   [ -n "$name" ] || { bad "playerctl does not list the player"; return; }
+  echo "Checking the position for 5 seconds: do not press anything yet."
   while [ "$i" -lt 5 ]; do
     now=$(playerctl -p "$name" position 2>>"$LOG" | tr , .)
     echo "playerctl position: $now" >> "$LOG"
     if [ "$i" -gt 0 ] && ! LC_ALL=C awk -v a="$last" -v b="$now" 'BEGIN{exit !(b-a > 0.5 && b-a < 3)}'; then
-      if [ "$(playerctl -p "$name" status 2>/dev/null)" = Playing ]; then bad "playerctl position stood still or jumped: $last, then $now a second later"
-      else note "position not checked: the player was paused"; fi
+      # A line that starts with a time is a command the player got.
+      if grep -qE '^[0-9]+:[0-9]+:' "$APP_LOG"; then note "position not checked: the player got a command meanwhile"
+      else bad "playerctl position stood still or jumped: $last, then $now a second later"; fi
       return
     fi
     last=$now; i=$((i+1)); sleep 1

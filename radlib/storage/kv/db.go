@@ -113,8 +113,8 @@ type DB struct {
 	flPages []pgid            // the pages holding the persisted free list
 	pending map[uint64][]pgid // pages freed by a transaction, not yet reusable
 	// flOld holds the pages of replaced free lists, by the snapshot whose
-	// list they were. Only a reader of exactly that snapshot (WriteTo)
-	// reads them, so they do not wait for older readers as pending pages
+	// list they were. Only a reader of exactly that snapshot
+	// may need them, so they do not wait for older readers as pending pages
 	// do. If they did, every commit made beside a long read would add a
 	// whole copy of the list to the list, and the file would grow
 	// exponentially (radgo #83). A reader of that very snapshot does hold

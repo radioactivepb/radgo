@@ -24,13 +24,13 @@ out, at, err := g.Apply(src, &filtergraph.Options{Transform: gfx.Scale(2, 2)})
 
 Lengths are in user units; [Options](<#Options>).Transform maps them to pixels and may only scale and translate, so a caller with a rotated or skewed transform filters in an axis\-aligned space and draws the result with the rest of it (image/svg does this).
 
-The primitives are [GaussianBlur](<#GaussianBlur>), [Offset](<#Offset>), [Flood](<#Flood>), [Composite](<#Composite>), [Merge](<#Merge>), [Blend](<#Blend>), [ColorMatrix](<#ColorMatrix>), [ComponentTransfer](<#ComponentTransfer>), [DropShadow](<#DropShadow>), [Image](<#Image>) and [Tile](<#Tile>).
+Every primitive of Filter Effects 1 is here: [GaussianBlur](<#GaussianBlur>), [Offset](<#Offset>), [Flood](<#Flood>), [Composite](<#Composite>), [Merge](<#Merge>), [Blend](<#Blend>), [ColorMatrix](<#ColorMatrix>), [ComponentTransfer](<#ComponentTransfer>), [DropShadow](<#DropShadow>), [Image](<#Image>), [Tile](<#Tile>), [Morphology](<#Morphology>), [Turbulence](<#Turbulence>), [DisplacementMap](<#DisplacementMap>), [ConvolveMatrix](<#ConvolveMatrix>), [DiffuseLighting](<#DiffuseLighting>) and [SpecularLighting](<#SpecularLighting>) with [DistantLight](<#DistantLight>), [PointLight](<#PointLight>) and [SpotLight](<#SpotLight>).
 
 Intermediate images are 8\-bit premultiplied buffers the size of the filter region, tagged sRGB or linear light and converted between the two with 256\-entry tables when a node's colour space differs from its input's, as Chrome and resvg do. A result is freed once no later node names it. Blurs use three box blurs from σ = 2 up, as the spec allows, and a true Gaussian below; σ is capped at gfx.MaxBlurSigma pixels.
 
 ### Limits
 
-Apply checks [Options](<#Options>) before it allocates: the region's pixels (MaxPixels), the node count (MaxNodes), the pixels of buffers alive at once (MaxLive) and the total work (MaxWork, charged by each node before it runs: about its pixels times a per\-primitive cost). Passing one returns [ErrTooLarge](<#ErrTooLarge>), so a hostile graph costs a bounded amount of time and memory.
+Apply checks [Options](<#Options>) before it allocates: the region's pixels (MaxPixels), the node count (MaxNodes), the pixels of buffers alive at once (MaxLive) and the total work (MaxWork, charged by each node before it runs: about its pixels times a per\-primitive cost, octaves for Turbulence, kernel size for ConvolveMatrix). Passing one returns [ErrTooLarge](<#ErrTooLarge>), so a hostile graph costs a bounded amount of time and memory. Kernel orders are capped at [MaxConvolveOrder](<#MaxConvolveOrder>) per axis and octaves at [MaxTurbulenceOctaves](<#MaxConvolveOrder>).
 
 ### Status
 
@@ -92,6 +92,7 @@ true
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Blend](<#Blend>)
+- [type Channel](<#Channel>)
 - [type ColorMatrix](<#ColorMatrix>)
   - [func HueRotate(deg float64) ColorMatrix](<#HueRotate>)
   - [func LuminanceToAlpha() ColorMatrix](<#LuminanceToAlpha>)
@@ -99,6 +100,10 @@ true
 - [type ComponentTransfer](<#ComponentTransfer>)
 - [type Composite](<#Composite>)
 - [type CompositeOp](<#CompositeOp>)
+- [type ConvolveMatrix](<#ConvolveMatrix>)
+- [type DiffuseLighting](<#DiffuseLighting>)
+- [type DisplacementMap](<#DisplacementMap>)
+- [type DistantLight](<#DistantLight>)
 - [type DropShadow](<#DropShadow>)
 - [type EdgeMode](<#EdgeMode>)
 - [type Flood](<#Flood>)
@@ -108,14 +113,20 @@ true
 - [type Image](<#Image>)
 - [type Input](<#Input>)
 - [type InputKind](<#InputKind>)
+- [type Light](<#Light>)
 - [type Merge](<#Merge>)
+- [type Morphology](<#Morphology>)
 - [type Node](<#Node>)
 - [type Offset](<#Offset>)
 - [type Op](<#Op>)
 - [type Options](<#Options>)
+- [type PointLight](<#PointLight>)
+- [type SpecularLighting](<#SpecularLighting>)
+- [type SpotLight](<#SpotLight>)
 - [type Tile](<#Tile>)
 - [type Transfer](<#Transfer>)
 - [type TransferType](<#TransferType>)
+- [type Turbulence](<#Turbulence>)
 
 
 ## Constants
@@ -128,6 +139,15 @@ const (
     DefaultMaxNodes  = 256
     DefaultMaxWork   = 1 << 32
     DefaultMaxLive   = 1 << 26 // 256 MB of buffers
+)
+```
+
+<a name="MaxConvolveOrder"></a>Caps on primitive parameters, so that a hostile graph cannot ask for unbounded work per pixel.
+
+```go
+const (
+    MaxConvolveOrder     = 32 // per axis
+    MaxTurbulenceOctaves = 24
 )
 ```
 
@@ -151,6 +171,26 @@ Blend draws In over In2 with a blend mode (separable and non\-separable modes of
 
 ```go
 type Blend struct{ Mode gfx.BlendMode }
+```
+
+<a name="Channel"></a>
+## type Channel
+
+A Channel is a colour channel of DisplacementMap.
+
+```go
+type Channel uint8
+```
+
+<a name="ChannelA"></a>The channels. The zero value is alpha, the spec's default.
+
+```go
+const (
+    ChannelA Channel = iota
+    ChannelR
+    ChannelG
+    ChannelB
+)
 ```
 
 <a name="ColorMatrix"></a>
@@ -231,6 +271,56 @@ const (
     CompositeArithmetic
     CompositeLighter
 )
+```
+
+<a name="ConvolveMatrix"></a>
+## type ConvolveMatrix
+
+ConvolveMatrix applies a convolution kernel of OrderX by OrderY device pixels (kernelUnitLength is ignored, as in Chrome), row by row. Divisor 0 means the kernel's sum (or 1 if that is 0); TargetX and TargetY place the kernel. With PreserveAlpha the kernel applies to non\-premultiplied colour and alpha is kept. A kernel whose length is not OrderX\*OrderY, an order outside 1 to MaxConvolveOrder or a target outside the kernel gives a transparent result, as the spec says for an error.
+
+```go
+type ConvolveMatrix struct {
+    OrderX, OrderY   int
+    Kernel           []float64
+    Divisor, Bias    float64
+    TargetX, TargetY int
+    Edge             EdgeMode
+    PreserveAlpha    bool
+}
+```
+
+<a name="DiffuseLighting"></a>
+## type DiffuseLighting
+
+DiffuseLighting lights the input's alpha channel taken as a height map with the Lambertian model. The result is opaque.
+
+```go
+type DiffuseLighting struct {
+    SurfaceScale, Diffuse float64
+    Color                 gfx.Color
+    Light                 Light
+}
+```
+
+<a name="DisplacementMap"></a>
+## type DisplacementMap
+
+DisplacementMap moves the pixels of In by the values of In2: a pixel takes the In pixel Scale\*(C\-0.5) user units away along each axis, where C is In2's XChannel or YChannel (non\-premultiplied, 0 to 1). Only In2 is converted to the node's colour space; the result keeps In's.
+
+```go
+type DisplacementMap struct {
+    Scale              float64
+    XChannel, YChannel Channel
+}
+```
+
+<a name="DistantLight"></a>
+## type DistantLight
+
+DistantLight is a light infinitely far away in the direction given by Azimuth and Elevation.
+
+```go
+type DistantLight struct{ Azimuth, Elevation float64 }
 ```
 
 <a name="DropShadow"></a>
@@ -349,6 +439,17 @@ const (
 )
 ```
 
+<a name="Light"></a>
+## type Light
+
+A Light is a DistantLight, PointLight or SpotLight. Positions are in user units, angles in degrees.
+
+```go
+type Light interface {
+    // contains filtered or unexported methods
+}
+```
+
 <a name="Merge"></a>
 ## type Merge
 
@@ -356,6 +457,18 @@ Merge draws its inputs over each other in order.
 
 ```go
 type Merge struct{ Inputs []Input }
+```
+
+<a name="Morphology"></a>
+## type Morphology
+
+Morphology erodes (the minimum) or dilates (the maximum) its input over a rectangle of RadiusX by RadiusY user units each side of each pixel. Zero in one direction works only in the other; zero in both or a negative value passes the input through.
+
+```go
+type Morphology struct {
+    Dilate           bool
+    RadiusX, RadiusY float64
+}
 ```
 
 <a name="Node"></a>
@@ -433,6 +546,39 @@ type Options struct {
 }
 ```
 
+<a name="PointLight"></a>
+## type PointLight
+
+PointLight is a light at a point.
+
+```go
+type PointLight struct{ X, Y, Z float64 }
+```
+
+<a name="SpecularLighting"></a>
+## type SpecularLighting
+
+SpecularLighting lights the input's alpha channel taken as a height map with the Phong model. Exponent is clamped to 1 to 128.
+
+```go
+type SpecularLighting struct {
+    SurfaceScale, Specular, Exponent float64
+    Color                            gfx.Color
+    Light                            Light
+}
+```
+
+<a name="SpotLight"></a>
+## type SpotLight
+
+SpotLight is a light at (X, Y, Z) pointing at (AtX, AtY, AtZ), its intensity falling off as the cosine of the angle from that direction to the power Exponent, cut off at Cone degrees (NaN for no cone).
+
+```go
+type SpotLight struct {
+    X, Y, Z, AtX, AtY, AtZ, Exponent, Cone float64
+}
+```
+
 <a name="Tile"></a>
 ## type Tile
 
@@ -474,6 +620,20 @@ const (
     Linear
     Gamma
 )
+```
+
+<a name="Turbulence"></a>
+## type Turbulence
+
+Turbulence makes Perlin noise, as the reference code of Filter Effects 1 does: BaseFreqX and BaseFreqY in cycles per user unit, Octaves (capped at MaxTurbulenceOctaves), Seed (rounded), Stitch for stitchTiles="stitch" and Fractal for type="fractalNoise". The values are taken in the node's colour space.
+
+```go
+type Turbulence struct {
+    BaseFreqX, BaseFreqY float64
+    Octaves              int
+    Seed                 float64
+    Stitch, Fractal      bool
+}
 ```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

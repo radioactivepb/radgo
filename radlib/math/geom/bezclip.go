@@ -504,7 +504,8 @@ func (x *cubicX) overlaps() []CurveHit {
 }
 
 // straightOverlap handles curves that both lie within tol/2 of one
-// line, the control points' principal axis (ok false otherwise). Each curve is split at the points where it
+// line (ok false otherwise): along the control points' principal axis,
+// in the middle of the band the two curves' normal offsets span. Each curve is split at the points where it
 // turns back along the line (a straight cubic can double back) into
 // legs that run one way; each pair of legs, one from each curve, shares
 // the part of the line both cover, when that is longer than tol. The
@@ -529,26 +530,25 @@ func (x *cubicX) straightOverlap() ([]CurveHit, bool) {
 	th := math.Atan2(2*sxy, sxx-syy) / 2
 	dir := Point{math.Cos(th), math.Sin(th)}
 	n := Point{-dir.Y, dir.X}
-	// A curve is within tol/2 of the line if the control points of its
-	// four quarters are (they converge to the curve).
-	near := func(cb CubicBez) bool {
-		for i := range 4 {
-			q := cb.Sub(float64(i)/4, float64(i+1)/4)
-			for _, p := range [4]Point{q.P0, q.P1, q.P2, q.P3} {
-				if math.Abs(n.Dot(p.Sub(a))) > x.tol/2 {
-					return false
-				}
-			}
+	// The normal offset of a curve is a cubic in t; its range over
+	// [0, 1] comes from the ends and the roots of its derivative. Both
+	// curves within a band of width tol means both within tol/2 of the
+	// band's middle line.
+	omin, omax := math.Inf(1), math.Inf(-1)
+	for _, cb := range [2]CubicBez{x.c, x.d} {
+		for _, t := range append([]float64{0, 1}, turnBacks(cb, n, true)...) {
+			o := n.Dot(cb.Eval(t).Sub(a))
+			omin, omax = min(omin, o), max(omax, o)
 		}
-		return true
 	}
-	if !near(x.c) || !near(x.d) {
+	if omax-omin > x.tol {
 		return nil, false
 	}
+	a = a.Add(n.Mul((omin + omax) / 2))
 	proj := func(cb CubicBez, t float64) float64 { return dir.Dot(cb.Eval(t).Sub(a)) }
 	type leg struct{ t0, t1, v0, v1 float64 }
 	legs := func(cb CubicBez) []leg {
-		bp := append(append([]float64{0}, turnBacks(cb, dir)...), 1)
+		bp := append(append([]float64{0}, turnBacks(cb, dir, false)...), 1)
 		var ls []leg
 		for i := 0; i+1 < len(bp); i++ {
 			ls = append(ls, leg{bp[i], bp[i+1], proj(cb, bp[i]), proj(cb, bp[i+1])})
@@ -609,15 +609,27 @@ func (x *cubicX) straightOverlap() ([]CurveHit, bool) {
 }
 
 // turnBacks returns the parameters in (0, 1) where b, projected on dir,
-// turns back: the roots of the projection's derivative.
-func turnBacks(b CubicBez, dir Point) []float64 {
+// turns back: where the projection's derivative changes sign. With all
+// true it returns every root of the derivative instead (the projection's
+// extremes and flat points).
+func turnBacks(b CubicBez, dir Point, all bool) []float64 {
 	dq := b.Deriv()
 	q0, q1, q2 := dir.Dot(dq.P0), dir.Dot(dq.P1), dir.Dot(dq.P2)
+	deriv := func(t float64) float64 {
+		return q0*(1-t)*(1-t) + 2*q1*(1-t)*t + q2*t*t
+	}
 	var ts []float64
-	for _, t := range rootsIn01([]float64{q0, 2 * (q1 - q0), q0 - 2*q1 + q2}, false) {
-		if t > 0 && t < 1 {
-			ts = append(ts, t)
+	for _, t := range rootsIn01([]float64{q0, 2 * (q1 - q0), q0 - 2*q1 + q2}, all) {
+		if t <= 0 || t >= 1 {
+			continue
 		}
+		if !all {
+			const h = 1e-7
+			if l, r := deriv(max(t-h, 0)), deriv(min(t+h, 1)); !(l*r < 0) {
+				continue // touches zero without turning back
+			}
+		}
+		ts = append(ts, t)
 	}
 	return ts
 }

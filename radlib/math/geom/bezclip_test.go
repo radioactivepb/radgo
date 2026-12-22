@@ -268,8 +268,8 @@ func TestIntersectCubicCases(t *testing.T) {
 	// A straight curve that runs out past a segment and back over it:
 	// a shared part for each run, and a wobble within tol/2 of the line
 	// changes nothing.
-	for _, w := range []float64{0, 0.8e-6} {
-		out := CubicBez{Pt(0, 0), Pt(3, w), Pt(3, -w), Pt(-1, 0)}
+	for _, w := range [][2]float64{{0, 0}, {0.8e-6, -0.8e-6}, {1.2e-6, 1.2e-6}} {
+		out := CubicBez{Pt(0, 0), Pt(3, w[0]), Pt(3, w[1]), Pt(-1, 0)}
 		seg := line(Pt(-1, 0), Pt(0.5, 0))
 		hits, overlap := out.IntersectCubic(seg, 1e-6)
 		var xs []float64
@@ -277,9 +277,15 @@ func TestIntersectCubicCases(t *testing.T) {
 			xs = append(xs, math.Round(h.P.X*1e4)/1e4)
 		}
 		if !overlap || !slices.Equal(xs, []float64{0, 0.5, 0.5, -1}) {
-			t.Errorf("out and back over a segment (wobble %g): %v, %v", w, hits, overlap)
+			t.Errorf("out and back over a segment (wobble %v): %v, %v", w, hits, overlap)
 		}
 		checkHits(t, out, seg, 1e-6, hits, overlap)
+	}
+	// A straight curve that stops and goes on (its speed is zero at
+	// t = 0.5) is one run.
+	stop := CubicBez{Pt(0, 0), Pt(1.0/3, 0), Pt(0, 0), Pt(1.0/3, 0)}
+	if hits, overlap := stop.IntersectCubic(line(Pt(0, 0), Pt(1.0/3, 0)), 1e-9); !overlap || len(hits) != 2 {
+		t.Errorf("a line that stops and goes on: %v, %v", hits, overlap)
 	}
 	// A curve whose loop's double point lies on a line: a hit for each
 	// of the two parameters at that point, in either order.

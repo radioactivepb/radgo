@@ -367,7 +367,49 @@ func checkArrangement(t *testing.T, in []iseg, fs []frag, dbg *snapDebug) {
 			t.Fatalf("segment %+v: path %v does not run end to end", s, path)
 		}
 	}
+	// Rebuild the fragments from the paths: split each piece at every
+	// hot centre on it, merge equal pieces, drop those that cancel.
+	sum := map[[2]Point][2]int32{}
+	for i, s := range in {
+		path := dbg.paths[i]
+		for k := 0; k+1 < len(path); k++ {
+			p, q := path[k], path[k+1]
+			pts := []Point{p, q}
+			for _, h := range dbg.hot {
+				if h != p && h != q && geomOrientRat(p, q, h) == 0 && inBox(p, q, h) {
+					pts = append(pts, h)
+				}
+			}
+			along := func(x Point) *big.Rat {
+				v := new(big.Rat).Mul(geomRat(x.X-p.X), geomRat(q.X-p.X))
+				return v.Add(v, new(big.Rat).Mul(geomRat(x.Y-p.Y), geomRat(q.Y-p.Y)))
+			}
+			slices.SortFunc(pts, func(x, y Point) int { return along(x).Cmp(along(y)) })
+			for j := 0; j+1 < len(pts); j++ {
+				u, v, d := pts[j], pts[j+1], s.d
+				if lexLess(v, u) {
+					u, v, d = v, u, [2]int32{-d[0], -d[1]}
+				}
+				e := sum[[2]Point{u, v}]
+				sum[[2]Point{u, v}] = [2]int32{e[0] + d[0], e[1] + d[1]}
+			}
+		}
+	}
+	for k, d := range sum {
+		if d == [2]int32{} {
+			delete(sum, k)
+		}
+	}
+	if len(sum) != len(fs) {
+		t.Fatalf("%d fragments, want %d", len(fs), len(sum))
+	}
+	for _, f := range fs {
+		if d, ok := sum[[2]Point{f.a, f.b}]; !ok || d != f.d {
+			t.Fatalf("fragment %+v, want %v (present %v)", f, d, ok)
+		}
+	}
 }
+
 
 func TestSnapRound(t *testing.T) {
 	rng := rand.New(rand.NewPCG(9, 10))
@@ -442,5 +484,17 @@ func TestSnapRoundCases(t *testing.T) {
 	}
 	if _, err := snapRound(segs, Limits{}, newBudget("test", Limits{MaxWork: 100}), nil); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("work limit: %v", err)
+	}
+}
+
+func TestToGrid(t *testing.T) {
+	for _, c := range []struct{ v, want float64 }{
+		{0.49999999999999994, 0}, {0.5, 1}, {-0.5, 0}, {-0.3, 0}, {-0.50000000000000011, -1},
+		{2.5, 3}, {1<<50 - 0.5, 1 << 50}, {-(1 << 50), -(1 << 50)},
+	} {
+		got := toGrid(Pt(c.v, c.v), 1)
+		if got.X != c.want || math.Signbit(got.X) != math.Signbit(c.want) {
+			t.Errorf("toGrid(%v) = %v, want %v", c.v, got.X, c.want)
+		}
 	}
 }

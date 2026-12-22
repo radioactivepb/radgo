@@ -44,10 +44,17 @@ func chooseGrid(op string, m, user float64) (float64, error) {
 }
 
 // toGrid rounds p to grid units of step g: to the grid point whose
-// half-open pixel holds p, the same rule as for crossings. p/g is exact
-// (g is a power of two) and at most 2^50, so adding ½ is exact too.
+// half-open pixel holds p, the same rule as for crossings (floor(v+½)).
+// v = p/g is exact (g is a power of two), and so is v − floor(v).
 func toGrid(p Point, g float64) Point {
-	return Point{math.Floor(p.X/g + 0.5), math.Floor(p.Y/g + 0.5)}
+	round := func(v float64) float64 {
+		r := math.Floor(v)
+		if v-r >= 0.5 {
+			r++
+		}
+		return r + 0 // never -0
+	}
+	return Point{round(p.X / g), round(p.Y / g)}
 }
 
 // fromGrid scales a grid point back. It is exact: an integer of at most

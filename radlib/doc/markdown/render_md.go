@@ -62,7 +62,9 @@ var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 // an inline or an inline directly inside a container block, a Link
 // inside a Link, an Item outside a List, a Heading level outside 1 to 6,
 // an empty Code span or emphasis, a List without ListData, or an ordered
-// list start outside 0 to 999999999. An error from w is returned as is.
+// list start outside 0 to 999999999. Output over opt.MaxMarkdownBytes
+// (32 MiB by default) returns an error wrapping ErrTooLarge and writes
+// nothing. An error from w is returned as is.
 //
 // Experimental: new in 0.3; may change before it is declared stable.
 func RenderMarkdown(w io.Writer, doc *Node, opt *Options) error {
@@ -73,7 +75,11 @@ func RenderMarkdown(w io.Writer, doc *Node, opt *Options) error {
 	if err := validTree(doc); err != nil {
 		return err
 	}
-	b, err := writeAll(doc, &o)
+	limit := o.MaxMarkdownBytes
+	if limit == 0 {
+		limit = DefaultMaxMarkdownBytes
+	}
+	b, err := writeAll(doc, &o, limit)
 	if err != nil {
 		return err
 	}

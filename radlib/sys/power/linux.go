@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
@@ -145,19 +146,12 @@ func powerSaver(ctx context.Context) bool {
 	return false
 }
 
-func sandboxed() bool {
-	if _, err := os.Stat("/.flatpak-info"); err == nil {
-		return true
-	}
-	return os.Getenv("SNAP") != ""
-}
-
 // Inhibit keeps the system from going idle or sleeping until release
 // is called. reason is shown to the user (in the desktop's power
 // settings or a logout dialog).
 func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error) {
 	app := filepath.Base(os.Args[0])
-	if sandboxed() {
+	if sandbox.Any() {
 		p, err := portal.Open()
 		if err != nil {
 			return nil, err

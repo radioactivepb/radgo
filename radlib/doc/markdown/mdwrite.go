@@ -14,7 +14,7 @@ import (
 // handles only the nodes htmlToTree makes: no soft breaks, indented
 // code, footnotes or link references.
 func writeMarkdown(doc *Node, syn *Options, maxBytes int) ([]byte, error) {
-	w := &mdWriter{syn: *syn, max: maxBytes}
+	w := &mdWriter{syn: *syn, max: maxBytes, limit: "FromHTMLOptions.MaxBytes"}
 	w.blocks(doc, false)
 	if w.err != nil {
 		return nil, w.err
@@ -24,9 +24,9 @@ func writeMarkdown(doc *Node, syn *Options, maxBytes int) ([]byte, error) {
 
 // writeAll writes any tree Parse can make (RenderMarkdown): it keeps
 // list markers, writes soft breaks, footnotes and setext headings, and
-// never changes doc.
-func writeAll(doc *Node, syn *Options) ([]byte, error) {
-	w := &mdWriter{syn: *syn, max: -1, full: true, marks: map[*Node]listMarks{}}
+// never changes doc. A negative maxBytes means no limit.
+func writeAll(doc *Node, syn *Options, maxBytes int) ([]byte, error) {
+	w := &mdWriter{syn: *syn, max: maxBytes, limit: "Options.MaxMarkdownBytes", full: true, marks: map[*Node]listMarks{}}
 	if !syn.Footnotes {
 		// Without the extension, the footnote definitions are written
 		// at the end, wherever they stand.
@@ -89,9 +89,12 @@ func writeAll(doc *Node, syn *Options) ([]byte, error) {
 }
 
 type mdWriter struct {
-	buf    []byte
-	syn    Options
+	buf []byte
+	syn Options
+	// max is the most bytes to write, negative for no limit; limit names
+	// the option that set it.
 	max    int
+	limit  string
 	err    error
 	prefix []prefixEntry
 	// lead is written after the prefix of the next line: a task item's
@@ -149,10 +152,19 @@ func (w *mdWriter) line(s string) {
 		w.buf = w.buf[:k]
 	}
 	w.buf = append(w.buf, '\n')
-	if w.max >= 0 && len(w.buf) > w.max {
-		w.err = fmt.Errorf("%w: Markdown over %d bytes (FromHTMLOptions.MaxBytes)", ErrTooLarge, w.max)
+	w.fits(len(w.buf))
+}
+
+// fits reports whether n bytes of output, or of a line being built, are
+// within the limit and nothing failed before; past the limit it sets
+// w.err. Lines are checked while they are built: a paragraph is one line,
+// and each reference link in it repeats a whole destination.
+func (w *mdWriter) fits(n int) bool {
+	if w.err == nil && w.max >= 0 && n > w.max {
+		w.err = fmt.Errorf("%w: Markdown over %d bytes (%s)", ErrTooLarge, w.max, w.limit)
 		w.buf = nil
 	}
+	return w.err == nil
 }
 
 // blank writes a blank line.
@@ -252,9 +264,11 @@ func (w *mdWriter) block(b *Node) {
 // rawHTML writes block b as an HTML block, for a node the syntax has no
 // form for.
 func (w *mdWriter) rawHTML(b *Node) {
-	r := &htmlRenderer{opt: w.syn}
+	r := &htmlRenderer{opt: w.syn, max: w.max}
 	r.render(b)
-	w.htmlLines(r.buf.String())
+	if w.fits(r.buf.Len()) {
+		w.htmlLines(r.buf.String())
+	}
 }
 
 // htmlLines writes HTML, a table RenderHTML wrote, as the lines of an
@@ -468,7 +482,7 @@ func (w *mdWriter) table(t *Node) {
 	row := func(r *Node) string {
 		var sb strings.Builder
 		sb.WriteByte('|')
-		for c := r.FirstChild; c != nil; c = c.Next {
+		for c := r.FirstChild; c != nil && w.fits(sb.Len()); c = c.Next {
 			sb.WriteByte(' ')
 			sb.WriteString(w.inlines(c, true))
 			sb.WriteString(" |")
@@ -513,8 +527,11 @@ type inlineWriter struct {
 	// oneLine is set for an ATX heading or a table cell: a soft break
 	// is written as a space.
 	oneLine bool
-	// fellBack is set when emphasis was written as raw HTML.
+	// fellBack is set when emphasis was written as raw HTML; saved is
+	// the bytes that takes over delimiters, which another try at the
+	// block may need, so they do not count to the size limit yet.
 	fellBack bool
+	saved    int
 	// edge marks Text nodes at the edge of emphasis (markEdge).
 	edge map[*Node]int
 	// reuse lets emphasis use a delimiter character open emphasis or
@@ -559,7 +576,7 @@ func (w *mdWriter) inlines(n *Node, table bool) string {
 	iw.oneLine = table || n.Kind == Heading && !start
 	iw.children(n, 0)
 	out := iw.sb.String()
-	if w.full && iw.fellBack && !table && (n.Kind == Paragraph || n.Kind == Heading && !start) {
+	if w.err == nil && w.full && iw.fellBack && !table && (n.Kind == Paragraph || n.Kind == Heading && !start) {
 		// Emphasis was written as HTML because no delimiter character
 		// was free. Markdown can often still delimit it with a
 		// character already in use (CommonMark's rule of 3): try that,
@@ -637,7 +654,7 @@ const (
 // characters of the emphasis around them.
 func (iw *inlineWriter) children(n *Node, open int) {
 	prevClose := 0 // delimiter character the previous sibling ended with
-	for c := n.FirstChild; c != nil; c = c.Next {
+	for c := n.FirstChild; c != nil && iw.w.fits(iw.sb.Len()-iw.saved); c = c.Next {
 		if c.Kind == Text && c.Literal == "" {
 			// Parse leaves empty Text nodes; they write nothing and must
 			// not change the delimiters chosen around them.
@@ -973,6 +990,7 @@ func (iw *inlineWriter) emphasis(n *Node, open, prevClose int) int {
 	iw.fellBack = true
 	tag := map[Kind]string{Emph: "em", Strong: "strong", Strikethrough: "del"}[n.Kind]
 	iw.sb.WriteString("<" + tag + ">")
+	iw.saved += 2*len(tag) + 3 // "<em></em>" against "**"
 	iw.lineStart = false
 	iw.children(n, open)
 	iw.sb.WriteString("</" + tag + ">")
@@ -1034,6 +1052,7 @@ func (iw *inlineWriter) link(n *Node) {
 			b.WriteByte('>')
 			iw.sb.Write(b.Bytes())
 			iw.sb.WriteString(inner.sb.String())
+			iw.saved += inner.saved
 			iw.sb.WriteString("</a>")
 			return
 		}

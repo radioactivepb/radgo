@@ -3,6 +3,7 @@ package docx
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,11 @@ type Section struct {
 // header of a kind uses the previous section's), so each section carries
 // the blocks in effect; sections that share a header share its blocks,
 // which must not be modified.
+//
+// Word has no comments, footnotes or endnotes in headers and footers:
+// Write leaves the comment markers and note references of runs there out,
+// and writes the text around them. The comments and notes themselves stay
+// in the document.
 //
 // Default is shown on every page that First or Even does not cover; nil
 // means none. First, when not nil, is the first page's (the section has a
@@ -60,19 +66,23 @@ type PageSetup struct {
 }
 
 // PageMargins are a page's four margins and its gutter (extra binding
-// space on the inside edge), in points.
+// space on the inside edge), in points. Top and Bottom can be negative:
+// Word then keeps the text there even under a taller header or footer.
+// Negative Right, Left and Gutter are written as 0.
 //
 // Experimental: new in 0.3.
 type PageMargins struct {
 	Top, Right, Bottom, Left, Gutter float64
 }
 
-// FieldNames are the field keywords Read keeps in Run.Field: page and
+// FieldNames returns the field keywords Read keeps in Run.Field: page and
 // section numbers, dates and document properties, which are what headers
 // and footers hold.
 //
 // Experimental: new in 0.3.
-var FieldNames = []string{
+func FieldNames() []string { return slices.Clone(fieldNames) }
+
+var fieldNames = []string{
 	"PAGE", "NUMPAGES", "SECTION", "SECTIONPAGES", "DATE", "TIME",
 	"CREATEDATE", "SAVEDATE", "PRINTDATE", "FILENAME", "AUTHOR", "TITLE",
 	"SUBJECT", "NUMWORDS",
@@ -101,7 +111,7 @@ func fieldKeyword(instr string) string {
 		end = len(instr)
 	}
 	k := strings.ToUpper(instr[:end])
-	for _, n := range fieldNamesSet {
+	for _, n := range fieldNames {
 		if k == n {
 			return n
 		}
@@ -115,10 +125,6 @@ func fieldKeyword(instr string) string {
 //
 // Experimental: new in 0.3.
 func (r Run) FieldKeyword() string { return fieldKeyword(r.Field) }
-
-// fieldNamesSet is FieldNames as the package defines it: a caller that
-// changes FieldNames does not change what Read does.
-var fieldNamesSet = append([]string(nil), FieldNames...)
 
 // maxHdrFtrRefs bounds the header and footer references read from one
 // section: three kinds each.
@@ -376,6 +382,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 	if m == (PageMargins{}) {
 		m = PageMargins{Top: dw.margin, Right: dw.margin, Bottom: dw.margin, Left: dw.margin}
 	}
+	m = m.valid()
 	hd, ft := twips(s.Page.Header), twips(s.Page.Footer)
 	if hd <= 0 {
 		hd = 708
@@ -394,6 +401,13 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 		b.WriteString("<w:titlePg/>")
 	}
 	b.WriteString("</w:sectPr>")
+}
+
+// valid returns m with negative right, left and gutter margins, which
+// the file format does not have, as 0.
+func (m PageMargins) valid() PageMargins {
+	m.Right, m.Left, m.Gutter = max(m.Right, 0), max(m.Left, 0), max(m.Gutter, 0)
+	return m
 }
 
 // hfRef returns the relationship ID, from the main part, of the part
@@ -420,10 +434,10 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	}
 	var b bytes.Buffer
 	b.WriteString(xmlHead + `<w:` + tag + ` ` + nsDecl + `>`)
-	saved := dw.part
-	dw.part = name
+	saved, savedMarks := dw.part, dw.noMarks
+	dw.part, dw.noMarks = name, true
 	dw.blocks(&b, blocks)
-	dw.part = saved
+	dw.part, dw.noMarks = saved, savedMarks
 	if len(blocks) == 0 {
 		b.WriteString("<w:p/>")
 	} else if _, ok := blocks[len(blocks)-1].(*Table); ok {

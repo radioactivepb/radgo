@@ -650,7 +650,7 @@ func (t *mdOut) pictureSource(r richRun) string {
 	}
 	doc.AppendChild(p)
 	var b bytes.Buffer
-	if err := markdown.RenderMarkdown(&b, doc, t.d.opt); err != nil {
+	if err := markdown.RenderMarkdown(&b, doc, ownOptions(t.d.opt)); err != nil {
 		return r.alt
 	}
 	s := oneLine(strings.TrimSpace(b.String()))
@@ -979,10 +979,23 @@ func pruneEmpty(n *markdown.Node) {
 	}
 }
 
+// ownOptions returns opt for writing the editor's own content: with no
+// size limit unless opt sets one, as an error would lose the user's text.
+func ownOptions(opt *markdown.Options) *markdown.Options {
+	o := markdown.GFM
+	if opt != nil {
+		o = *opt
+	}
+	if o.MaxMarkdownBytes == 0 {
+		o.MaxMarkdownBytes = -1
+	}
+	return &o
+}
+
 // markdown writes the content as Markdown.
 func (d *richDoc) markdown(text string) string {
 	var b bytes.Buffer
-	if err := markdown.RenderMarkdown(&b, d.tree(text), d.opt); err != nil {
+	if err := markdown.RenderMarkdown(&b, d.tree(text), ownOptions(d.opt)); err != nil {
 		return ""
 	}
 	return b.String()

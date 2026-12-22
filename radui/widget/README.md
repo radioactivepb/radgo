@@ -15417,7 +15417,8 @@ Experimental: new in 0.3.
 ```go
 type RichEditorOptions struct {
     // Markdown is the syntax SetMarkdown reads and Markdown writes. Nil
-    // means markdown.GFM.
+    // means markdown.GFM. MaxMarkdownBytes zero means no limit here:
+    // Markdown returns "" for content over a limit.
     Markdown *markdown.Options
 }
 ```

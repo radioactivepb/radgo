@@ -136,18 +136,30 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	relByID := map[string]opc.Rel{}
+	// sstErr is why the shared strings could not be read: without them
+	// cells would lose their text, so Open fails.
+	var sstErr error
 	for _, rel := range rels {
 		relByID[rel.ID] = rel
-		switch {
-		case rel.HasType("/sharedStrings"):
-			if wb.strings, err = readSharedStrings(pkg, rel.Target); err != nil {
-				return nil, err
-			}
-		case rel.HasType("/styles"):
-			wb.formats = readStyles(pkg, rel.Target)
-			wb.stylesPart = rel.Target
+		if rel.External && rel.HasType("/sharedStrings") {
+			sstErr = fmt.Errorf("%w: shared strings outside the file", ErrFormat)
 		}
 	}
+	opc.FirstPart(rels, "/sharedStrings", func(part string) bool {
+		wb.strings, sstErr = readSharedStrings(pkg, part)
+		return sstErr == nil
+	})
+	if sstErr != nil {
+		return nil, sstErr
+	}
+	opc.FirstPart(rels, "/styles", func(part string) (ok bool) {
+		// The differential formats are read on their own, so a part
+		// whose cell formats are broken can still have them.
+		if wb.formats, ok = readStyles(pkg, part); ok || wb.stylesPart == "" && pkg.Has(part) {
+			wb.stylesPart = part
+		}
+		return ok
+	})
 	for _, s := range doc.Sheets {
 		var id string
 		for _, a := range s.Attrs {
@@ -256,11 +268,12 @@ func unescapeX(s string) string {
 // every cell using them, so they are read as "General".
 const maxFormatCode = 1024
 
-// readStyles returns the number format code of each cell style (cellXfs).
-func readStyles(pkg *opc.Reader, part string) []string {
+// readStyles returns the number format code of each cell style (cellXfs);
+// ok reports whether part could be read.
+func readStyles(pkg *opc.Reader, part string) (formats []string, ok bool) {
 	b, err := pkg.Read(part)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var doc struct {
 		NumFmts []struct {
@@ -272,7 +285,7 @@ func readStyles(pkg *opc.Reader, part string) []string {
 		} `xml:"cellXfs>xf"`
 	}
 	if xml.Unmarshal(b, &doc) != nil {
-		return nil
+		return nil, false
 	}
 	custom := map[int]string{}
 	for _, f := range doc.NumFmts {
@@ -292,7 +305,7 @@ func readStyles(pkg *opc.Reader, part string) []string {
 			out[i] = "General"
 		}
 	}
-	return out
+	return out, true
 }
 
 // CellType is the kind of value a cell holds.

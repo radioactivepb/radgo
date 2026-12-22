@@ -36,8 +36,9 @@
 // directorysizes cache of the specification is not written (it is
 // optional).
 //
-// Inside a Flatpak or Snap sandbox (/.flatpak-info exists, or $SNAP is
-// set) the app's $XDG_DATA_HOME is private, so its Trash is one no file
+// Inside a Flatpak or Snap sandbox (/.flatpak-info exists, or the
+// program's executable is inside $SNAP; a $SNAP inherited from another
+// program does not count) the app's $XDG_DATA_HOME is private, so its Trash is one no file
 // manager shows. There Move calls TrashFile on the
 // org.freedesktop.portal.Trash portal over the session bus instead,
 // passing the item opened by file descriptor. Anything but success from

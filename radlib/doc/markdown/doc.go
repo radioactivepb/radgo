@@ -120,6 +120,12 @@
 // bound was reached, so a viewer can say the document is shown in part
 // and a converter can refuse it.
 //
+// RenderMarkdown can write far more than the source of the tree held, as it
+// repeats container markers on every line and link destinations at every
+// reference; its output is bounded by Options.MaxMarkdownBytes
+// (DefaultMaxMarkdownBytes, 32 MiB). RenderHTML repeats destinations too
+// and has no bound of its own.
+//
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and

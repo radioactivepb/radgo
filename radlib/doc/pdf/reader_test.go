@@ -152,7 +152,7 @@ func TestFilters(t *testing.T) {
 // Filters this package cannot decode give a *UnsupportedFilterError
 // naming the filter.
 func TestUnsupportedFilterError(t *testing.T) {
-	for _, filter := range []string{"/CCITTFaxDecode", "/BogusDecode", "[/DCTDecode /FlateDecode]"} {
+	for _, filter := range []string{"/BogusDecode", "[/DCTDecode /FlateDecode]"} {
 		data := budgetPDF(
 			"<< /Type /Catalog /Pages 2 0 R >>",
 			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",

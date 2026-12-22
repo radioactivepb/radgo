@@ -58,7 +58,7 @@ PDF objects are plain Go values: nil, bool, int64, float64, Name, String, Array,
 
 - Cross\-reference tables and streams, object streams, hybrid files and incremental updates. Files with broken or missing cross\-reference data are repaired by scanning for objects, as other viewers do (Reader.Repaired).
 - Encryption with the standard security handler: RC4 40 to 128 bit, AES\-128 and AES\-256 (revisions 2 to 6), with the user or owner password. Public\-key security is not supported.
-- Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF predictors. CCITTFaxDecode is not implemented (\*UnsupportedFilterError). DCT (JPEG), JPX and JBIG2 streams are images; ReadStream reports them with ErrImageFilter.
+- Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF predictors, and CCITTFaxDecode (Group 3 and Group 4 fax, every parameter; data in uncompressed mode gives \*UnsupportedFilterError). A CCITTFaxDecode stream decodes to packed 1-bit rows, as the filter defines them; without a Rows parameter the stream's Height is used. DCT (JPEG), JPX and JBIG2 streams are images; ReadStream reports them with ErrImageFilter.
 - Page trees with inherited attributes (Resources, MediaBox, CropBox and Rotate), page boxes, rotation and UserUnit; annotation appearances (for Page.Chars and Page.Text).
 - Fonts for text: simple fonts with standard, built\-in or custom encodings and the Adobe Glyph List, Type 0 fonts with Identity and embedded CMaps, the predefined CJK CMaps (decoded through their byte encodings), ToUnicode CMaps and /ActualText.
 

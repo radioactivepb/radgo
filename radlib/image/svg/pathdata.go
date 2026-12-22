@@ -375,11 +375,14 @@ func (s *numScanner) flag() (bool, bool) {
 
 // parseNumbers parses a list of numbers separated by whitespace and/or
 // commas, stopping at the first error.
-func parseNumbers(v string) ([]float64, bool) {
+func parseNumbers(v string) ([]float64, bool) { return parseNumbersN(v, math.MaxInt) }
+
+// parseNumbersN is parseNumbers reading at most limit numbers.
+func parseNumbersN(v string, limit int) ([]float64, bool) {
 	s := &numScanner{s: v}
 	var out []float64
 	s.skipSpace()
-	for !s.done() {
+	for !s.done() && len(out) < limit {
 		f, ok := s.number()
 		if !ok {
 			return out, false

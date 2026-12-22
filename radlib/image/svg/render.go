@@ -51,18 +51,48 @@ func RenderNode(cv gfx.Canvas, n Node) {
 const (
 	renderBudget = 32
 	maxOffscreen = 1 << 24
+	// minLive is the least limit of live layer pixels: two of the
+	// largest filter layers.
+	minLive = 2 * maxFilterPixels
 )
 
-// Filter limits: maxFilterWork bounds the work of all filters in one
-// rendering, in filtergraph's units (about one per pixel per pass), a
-// few seconds; a filtered group works on at most maxFilterPixels
-// pixels (past that it is filtered at a lower resolution), reaching
-// filterMargin pixels past the canvas; feImage content nests at most
-// maxFeImageDepth deep.
+// workPerPixel is how much work the filters and the offscreen content of
+// one rendering may take in total, for each pixel of the canvas grown by
+// workMargin pixels on every side. A unit is filtergraph's, about a
+// nanosecond: the budget is about a microsecond per output pixel. The
+// margin gives small canvases, whose filters mostly work around the
+// canvas, enough for ordinary documents. The budget grows with the
+// canvas like the work does, so what a document may do does not depend
+// on the size it is drawn at.
 const (
-	maxFilterWork   = 1 << 31
+	workPerPixel = 1024
+	workMargin   = 256
+)
+
+// The work of offscreen content, in units per pixel unless noted.
+const (
+	workOffscreen = 8   // making, applying and drawing an offscreen surface
+	workSolid     = 2   // filling with an opaque colour
+	workBlend     = 6   // with a translucent one
+	workGradient  = 16  // with a gradient
+	workImage     = 25  // with an image or a pattern
+	workLayer     = 14  // an opacity or blend layer
+	workNode      = 500 // each path, group and image, whatever its size
+	workSegment   = 100 // each segment of a path filled or clipped to
+	workDash      = 400 // each segment or dash of a path stroked
+	workPoint     = 40  // each point of the circles of round joins and caps
+)
+
+// Filter limits: a filtered group works on at most maxFilterPixels
+// pixels, and on at most filterPasses times the pixels the work budget
+// is counted by; past that it is filtered at a lower resolution. It
+// reaches as far past the canvas as its filters bring content in from,
+// up to maxFilterReach times the canvas's larger side. feImage content
+// nests at most maxFeImageDepth deep.
+const (
 	maxFilterPixels = 1 << 24
-	filterMargin    = 256
+	filterPasses    = 8
+	maxFilterReach  = 8
 	maxFeImageDepth = 4
 )
 
@@ -71,25 +101,43 @@ const (
 // that a shared reference is rendered once.
 type renderer struct {
 	budget int64
-	// live counts the pixels of the opacity and blend layers open now;
-	// liveMax bounds it.
-	live, liveMax int64
-	masks         map[effectKey]*gfx.Surface
-	clips         map[effectKey]*gfx.Surface
-	tiles         map[effectKey]tileEntry
-	images        map[any]*gfx.Surface // by *loaded, else by *Image
-	free          map[[2]int][][]byte  // released pixel buffers by size
+	// live counts the pixels of the opacity, blend and filter layers and
+	// clip masks open now; liveMax bounds it, and livePeak is the most
+	// there were.
+	live, liveMax, livePeak int64
+	masks                   map[effectKey]*gfx.Surface
+	clips                   map[effectKey]*gfx.Surface
+	tiles                   map[effectKey]tileEntry
+	images                  map[any]*gfx.Surface // by *loaded, else by *Image
+	// free holds released pixel buffers by size, pooled pixels of them.
+	free   map[[2]int][][]byte
+	pooled int64
 	// clipping holds the simple clip paths in force, by device
 	// transform.
 	clipping map[effectKey]bool
-	// filterWork bounds the work of all filters in one rendering;
-	// filterSpent counts it.
-	filterWork, filterSpent int64
+	// work counts the work of all filters and offscreen content in one
+	// rendering; maxWork bounds it.
+	work, maxWork int64
+	// dropped counts what was left out because of this or another limit
+	// of the rendering: a mask, clip path, tile or filter input that
+	// lacks something is not used.
+	dropped int
+	// crowded counts those of them that found too many layers open. They
+	// may fit later, so what lacks them is not remembered as missing.
+	crowded int
+	// offscreen is above 0 while drawing on an offscreen surface rather
+	// than on the canvas.
+	offscreen int
+	// filterPixels is the most pixels a filtered group works on.
+	filterPixels float64
 	// filterLive counts the pixels of filter buffers alive now, across
 	// nested feImage renderings.
 	filterLive int64
 	// feDepth counts the feImage renderings in progress.
 	feDepth int
+	// sizes remembers the sizes of paths, whose work is charged each
+	// time they are drawn offscreen.
+	sizes map[*gfx.Path]pathSize
 	// nodes counts the groups, paths and images rendered, including
 	// each time a reference is rendered again. Tests bound it so that
 	// nested references cannot multiply work unnoticed.
@@ -116,10 +164,157 @@ func newRenderer(w, h int) *renderer {
 		b = maxOffscreen
 	}
 	live := int64(w) * int64(h) * 16
-	if live < 1<<24 {
-		live = 1 << 24
+	if live < minLive {
+		live = minLive
 	}
-	return &renderer{budget: b, liveMax: live, filterWork: maxFilterWork, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[any]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
+	area := (float64(w) + 2*workMargin) * (float64(h) + 2*workMargin)
+	return &renderer{budget: b, liveMax: live, maxWork: int64(area * workPerPixel), filterPixels: math.Min(maxFilterPixels, area*filterPasses), masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[any]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
+}
+
+// spend charges work to the rendering's budget, or reports false, with
+// nothing charged, when it does not fit.
+func (r *renderer) spend(units float64) bool {
+	if !(units <= float64(r.maxWork-r.work)) {
+		r.dropped++
+		return false
+	}
+	r.work += int64(units)
+	return true
+}
+
+// spendDraw charges for painting a part of an offscreen surface: rc, in
+// user units, at perPixel units a pixel. What is painted straight on the
+// canvas is not charged: no reference multiplies it.
+func (r *renderer) spendDraw(cv gfx.Canvas, rc gfx.Rect, perPixel float64) bool {
+	if r.offscreen == 0 {
+		return true
+	}
+	w, h := cv.Size()
+	d := transformRect(rc, cv.Transform()).Intersect(gfx.Rect{W: float64(w), H: float64(h)})
+	return r.spend(math.Max(0, d.W) * math.Max(0, d.H) * perPixel)
+}
+
+// segments counts a path's segments.
+func segments(p *gfx.Path) int {
+	n := 0
+	p.Walk(func(gfx.PathOp, []gfx.Point) { n++ })
+	return n
+}
+
+// pathSize is the number of segments of a path, how many of them are
+// curves, and the length of its control polygon.
+type pathSize struct{ segs, curves, length float64 }
+
+// lines estimates how many lines gfx draws the path with at a scale: a
+// curve takes about the square root of its length, up to 1000.
+func (s pathSize) lines(scale float64) float64 {
+	if s.curves == 0 {
+		return s.segs
+	}
+	return s.segs + s.curves*math.Min(1000, 2*math.Sqrt(s.length*scale/s.curves))
+}
+
+// dashes estimates how many dashes a stroke of the path has. gfx draws
+// a stroke of more than maxDashes solid. The control polygon of a curve
+// is longer than the curve, so one a few times past the limit may still
+// be dashed.
+func (s pathSize) dashes(st *Stroke) float64 {
+	const maxDashes = 1 << 18
+	total := 0.0
+	for _, d := range st.Dash {
+		total += d
+	}
+	if !(total > 0) {
+		return 0
+	}
+	n := s.length / total * float64(len(st.Dash))
+	if n > 4*maxDashes || (s.curves == 0 && n > maxDashes) || math.IsNaN(n) {
+		return 0
+	}
+	return math.Min(n, maxDashes)
+}
+
+// measure sizes a path.
+func measure(p *gfx.Path) pathSize {
+	var s pathSize
+	var cur, start gfx.Point
+	to := func(q gfx.Point) {
+		s.length += math.Hypot(q.X-cur.X, q.Y-cur.Y)
+		cur = q
+	}
+	p.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		s.segs++
+		switch op {
+		case gfx.PathMoveTo:
+			cur, start = pts[0], pts[0]
+		case gfx.PathClose:
+			to(start)
+		default:
+			if len(pts) > 1 {
+				s.curves++
+			}
+			for _, q := range pts {
+				to(q)
+			}
+		}
+	})
+	return s
+}
+
+// size measures a path, once per rendering.
+func (r *renderer) size(p *gfx.Path) pathSize {
+	s, ok := r.sizes[p]
+	if !ok {
+		s = measure(p)
+		if r.sizes == nil {
+			r.sizes = map[*gfx.Path]pathSize{}
+		}
+		r.sizes[p] = s
+	}
+	return s
+}
+
+// strokeWork is the work of a stroke's outline at a scale: its lines and
+// dashes, and the circles that round joins and caps draw at their ends.
+func (r *renderer) strokeWork(p *gfx.Path, st *Stroke, scale float64) float64 {
+	const maxCircle, maxPoints = 512, 1 << 23 // gfx's limits
+	s := r.size(p)
+	n := s.lines(scale) + s.dashes(st)
+	w := n * workDash
+	if st.Join == gfx.RoundJoin || st.Cap == gfx.RoundCap {
+		pts := math.Min(maxCircle, 8+8*math.Sqrt(st.Width*scale))
+		w += math.Min(maxPoints, 2*n*pts) * workPoint
+	}
+	return w
+}
+
+// scaleOf is how much a transform lengthens lines at most, about.
+func scaleOf(m gfx.Affine) float64 {
+	return math.Max(math.Hypot(m.A, m.B), math.Hypot(m.C, m.D))
+}
+
+// inside runs fn, which draws on an offscreen surface. Clip paths in
+// force on the outer canvas are not in force there.
+func (r *renderer) inside(fn func()) {
+	clipping := r.clipping
+	r.clipping = map[effectKey]bool{}
+	r.offscreen++
+	fn()
+	r.offscreen--
+	r.clipping = clipping
+}
+
+// open counts n pixels of a layer as live until the returned function is
+// called, or reports false past the limit.
+func (r *renderer) open(n int64) (func(), bool) {
+	if r.live+n > r.liveMax {
+		r.dropped++
+		r.crowded++
+		return nil, false
+	}
+	r.live += n
+	r.livePeak = max(r.livePeak, r.live)
+	return func() { r.live -= n }, true
 }
 
 // alloc returns a new offscreen surface, or nil past the budget.
@@ -127,10 +322,20 @@ func (r *renderer) alloc(w, h int) *gfx.Surface {
 	n := int64(w) * int64(h)
 	if n > r.budget {
 		r.budget = 0
+		r.dropped++
+		return nil
+	}
+	if !r.spend(float64(n) * workOffscreen) {
 		return nil
 	}
 	r.budget -= n
+	return r.surface(w, h)
+}
+
+// surface returns a new or reused surface.
+func (r *renderer) surface(w, h int) *gfx.Surface {
 	if pool := r.free[[2]int{w, h}]; len(pool) > 0 {
+		r.pooled -= int64(w) * int64(h)
 		pix := pool[len(pool)-1]
 		r.free[[2]int{w, h}] = pool[:len(pool)-1]
 		clear(pix)
@@ -141,7 +346,12 @@ func (r *renderer) alloc(w, h int) *gfx.Surface {
 
 // release returns a surface that is no longer needed, for reuse.
 func (r *renderer) release(s *gfx.Surface) {
-	if s != nil && s.Stride == s.W*4 {
+	if s == nil || s.Stride != s.W*4 {
+		return
+	}
+	// Surfaces of many sizes are not worth keeping.
+	if n := int64(s.W) * int64(s.H); r.pooled+n <= r.liveMax/4 {
+		r.pooled += n
 		k := [2]int{s.W, s.H}
 		r.free[k] = append(r.free[k], s.Pix)
 	}
@@ -161,6 +371,9 @@ func (r *renderer) renderNode(cv gfx.Canvas, n Node) {
 func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	r.nodes++
 	g = collapse(g)
+	if r.offscreen > 0 && !r.spend(workNode) {
+		return
+	}
 	cv.Save()
 	defer cv.Restore()
 	cv.Concat(g.Transform)
@@ -180,15 +393,18 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 			// drawn unclipped).
 			m := cv.Transform()
 			key := effectKey{cp, m, 0, 0}
-			if !r.clipping[key] && r.live+n > r.liveMax {
-				return
-			}
 			if !r.clipping[key] {
-				r.clipping[key] = true
-				r.live += n
-				defer func() { delete(r.clipping, key); r.live -= n }()
-				cv.Concat(cp.Transform)
 				p := cp.Root.Children[0].(*Path)
+				if r.offscreen > 0 && !r.spend(float64(n)*workOffscreen+r.size(p.Data).lines(scaleOf(m))*workSegment) {
+					return
+				}
+				done, ok := r.open(n)
+				if !ok {
+					return
+				}
+				r.clipping[key] = true
+				defer func() { delete(r.clipping, key); done() }()
+				cv.Concat(cp.Transform)
 				d := p.Data.Clone()
 				d.Rule = p.Fill.Rule
 				cv.ClipPath(d)
@@ -204,16 +420,19 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		}
 		// Layers are as large as the canvas: past the live-layer limit,
 		// the group is left out rather than drawn wrongly.
-		if r.live+n > r.liveMax {
+		if r.offscreen > 0 && !r.spend(float64(n)*workLayer) {
 			return
 		}
-		r.live += n
+		done, ok := r.open(n)
+		if !ok {
+			return
+		}
 		cv.SaveLayer(g.Opacity, g.BlendMode)
 		for _, ch := range g.Children {
 			r.renderNode(cv, ch)
 		}
 		cv.Restore()
-		r.live -= n
+		done()
 		return
 	}
 	if len(g.Filters) > 0 {
@@ -247,25 +466,52 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		return
 	}
 	layer.SetTransform(lm)
-	// Clip paths in force on the outer canvas are not in force on the
-	// layer or on the clip and mask surfaces.
-	clipping := r.clipping
-	r.clipping = map[effectKey]bool{}
-	for _, ch := range g.Children {
-		r.renderNode(layer, ch)
-	}
+	r.inside(func() {
+		for _, ch := range g.Children {
+			r.renderNode(layer, ch)
+		}
+	})
 	if g.ClipPath != nil {
 		r.applyClip(layer, g.ClipPath, lm)
 	}
 	if g.Mask != nil {
 		r.applyMask(layer, g.Mask, lm)
 	}
-	r.clipping = clipping
 	cv.SetTransform(gfx.Identity)
-	cv.SaveLayer(g.Opacity, g.BlendMode)
-	cv.DrawImage(layer, gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())})
-	cv.Restore()
+	r.drawLayer(cv, g, layer, area)
 	r.release(layer)
+}
+
+// drawLayer draws a group's finished layer, whose pixels cover area in
+// the canvas's current transform, with the group's opacity and blend
+// mode. It touches only the part of the canvas under it.
+func (r *renderer) drawLayer(cv gfx.Canvas, g *Group, layer *gfx.Surface, area image.Rectangle) {
+	rc := gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())}
+	cv.Save()
+	defer cv.Restore()
+	if g.BlendMode == gfx.SrcOver {
+		cv.SetAlpha(g.Opacity)
+		cv.DrawImage(layer, rc)
+		return
+	}
+	m := cv.Transform()
+	w, h := cv.Size()
+	d := transformRect(rc, m).Intersect(gfx.Rect{W: float64(w), H: float64(h)})
+	if d.Empty() {
+		return
+	}
+	box := image.Rect(int(math.Floor(d.X)), int(math.Floor(d.Y)), int(math.Ceil(d.X+d.W)), int(math.Ceil(d.Y+d.H)))
+	done, ok := r.open(int64(box.Dx()) * int64(box.Dy()))
+	if !ok {
+		return
+	}
+	defer done()
+	cv.SetTransform(gfx.Identity)
+	cv.ClipRect(gfx.Rect{X: float64(box.Min.X), Y: float64(box.Min.Y), W: float64(box.Dx()), H: float64(box.Dy())})
+	cv.SetTransform(m)
+	cv.SaveLayer(g.Opacity, g.BlendMode)
+	cv.DrawImage(layer, rc)
+	cv.Restore()
 }
 
 // collapse merges a group that only has opacity into its single child
@@ -306,7 +552,11 @@ func (r *renderer) coverage(g *Group, m gfx.Affine, w, h int) *gfx.Surface {
 		return nil
 	}
 	s.SetTransform(m)
-	r.renderGroup(s, g)
+	dropped := r.dropped
+	r.inside(func() { r.renderGroup(s, g) })
+	if r.dropped != dropped {
+		return nil // incomplete
+	}
 	return s
 }
 
@@ -315,13 +565,17 @@ func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, m gfx.Affine) {
 	key := effectKey{cp, m, layer.W, layer.H}
 	cov, ok := r.clips[key]
 	if !ok {
+		crowded := r.crowded
 		cov = r.coverage(cp.Root, cp.Transform.Then(m), layer.W, layer.H)
 		if cov != nil && cp.ClipPath != nil {
 			r.applyClip(cov, cp.ClipPath, m)
 		}
-		r.clips[key] = cov
+		if cov != nil || r.crowded == crowded {
+			r.clips[key] = cov
+		}
 	}
 	if cov == nil {
+		r.dropped++
 		clear(layer.Pix) // over budget: clip everything
 		return
 	}
@@ -333,10 +587,14 @@ func (r *renderer) applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
 	key := effectKey{mk, m, layer.W, layer.H}
 	s, ok := r.masks[key]
 	if !ok {
+		crowded := r.crowded
 		s = r.maskSurface(mk, m, layer.W, layer.H)
-		r.masks[key] = s
+		if s != nil || r.crowded == crowded {
+			r.masks[key] = s
+		}
 	}
 	if s == nil {
+		r.dropped++
 		clear(layer.Pix) // over budget: mask everything
 		return
 	}
@@ -352,7 +610,11 @@ func (r *renderer) maskSurface(mk *Mask, m gfx.Affine, w, h int) *gfx.Surface {
 	}
 	s.SetTransform(m)
 	s.ClipPath(gfx.NewPath().Rect(mk.Rect))
-	r.renderGroup(s, mk.Root)
+	dropped := r.dropped
+	r.inside(func() { r.renderGroup(s, mk.Root) })
+	if r.dropped != dropped {
+		return nil // incomplete
+	}
 	if mk.Mask != nil {
 		r.applyMask(s, mk.Mask, m)
 	}
@@ -398,6 +660,9 @@ func multiplyAlpha(dst, mask *gfx.Surface) {
 // renderPath fills and strokes a path.
 func (r *renderer) renderPath(cv gfx.Canvas, p *Path) {
 	r.nodes++
+	if r.offscreen > 0 && !r.spend(workNode) {
+		return
+	}
 	if p.Aliased {
 		if a, ok := cv.(interface{ SetAntialias(bool) }); ok {
 			cv.Save()
@@ -423,6 +688,12 @@ func (r *renderer) fillPath(cv gfx.Canvas, p *Path) {
 	if p.Fill == nil || p.Fill.Opacity <= 0 {
 		return
 	}
+	if r.offscreen > 0 && !r.spend(r.size(p.Data).lines(scaleOf(cv.Transform()))*workSegment) {
+		return
+	}
+	if !r.spendDraw(cv, p.Data.Bounds(), paintWork(p.Fill.Paint, p.Fill.Opacity)) {
+		return
+	}
 	data := p.Data
 	if data.Rule != p.Fill.Rule {
 		data = data.Clone()
@@ -435,7 +706,27 @@ func (r *renderer) strokePath(cv gfx.Canvas, p *Path) {
 	if p.Stroke == nil || p.Stroke.Opacity <= 0 {
 		return
 	}
+	if r.offscreen > 0 && !r.spend(r.strokeWork(p.Data, p.Stroke, scaleOf(cv.Transform()))) {
+		return
+	}
+	if !r.spendDraw(cv, growRect(p.Data.Bounds(), strokeReach(p.Stroke)), paintWork(p.Stroke.Paint, p.Stroke.Opacity)) {
+		return
+	}
 	r.draw(cv, p.Stroke.Paint, p.Stroke.Opacity, func(paint gfx.Paint) { cv.Stroke(p.Data, p.Stroke.StrokeStyle, paint) })
+}
+
+// paintWork is the work a paint takes per pixel.
+func paintWork(p Paint, opacity float64) float64 {
+	switch p := p.(type) {
+	case Color:
+		if opacity < 1 || p.A < 255 {
+			return workBlend
+		}
+		return workSolid
+	case *Pattern:
+		return workImage
+	}
+	return workGradient
 }
 
 // draw turns a Paint into a gfx paint for the current transform and
@@ -572,31 +863,43 @@ func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Aff
 	fw := math.Ceil(pt.Rect.W * sx)
 	fh := math.Ceil(pt.Rect.H * sy)
 	if !(fw > 0 && fh > 0 && fw*fh <= 1<<26) {
+		if fw > 0 && fh > 0 {
+			r.dropped++
+		}
 		return nil, gfx.Affine{}, false
 	}
 	tw, th := int(fw), int(fh)
 	key := effectKey{pt, total, tw, th}
 	if e, ok := r.tiles[key]; ok {
+		if e.s == nil {
+			r.dropped++
+		}
 		return e.s, e.tm, e.s != nil
 	}
 	kx, ky := float64(tw)/pt.Rect.W, float64(th)/pt.Rect.H
+	crowded := r.crowded
 	tile := r.alloc(tw, th)
 	tm := gfx.Scale(1/kx, 1/ky).Then(gfx.Translate(pt.Rect.X, pt.Rect.Y)).Then(pt.Transform)
 	if tile != nil {
 		tile.SetTransform(gfx.Translate(-pt.Rect.X, -pt.Rect.Y).Then(gfx.Scale(kx, ky)))
-		// Clip paths in force on the canvas are not in force on the tile.
-		clipping := r.clipping
-		r.clipping = map[effectKey]bool{}
-		r.renderGroup(tile, pt.Root)
-		r.clipping = clipping
+		dropped := r.dropped
+		r.inside(func() { r.renderGroup(tile, pt.Root) })
+		if r.dropped != dropped {
+			tile = nil // incomplete
+		}
 	}
-	r.tiles[key] = tileEntry{tile, tm}
+	if tile != nil || r.crowded == crowded {
+		r.tiles[key] = tileEntry{tile, tm}
+	}
 	return tile, tm, tile != nil
 }
 
 // renderImage draws an image node.
 func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 	r.nodes++
+	if im.Raster != nil && !r.spendDraw(cv, im.View, workImage) {
+		return
+	}
 	cv.Save()
 	defer cv.Restore()
 	if !im.Clip.Empty() {
@@ -652,18 +955,21 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		post = gfx.Scale(1/sx, 1/sy).Then(m)
 	}
 	// Work only within reach of the canvas, on the union of the filter
-	// regions: content further than filterMargin pixels outside the
-	// canvas is not moved into view.
+	// regions: content further outside it is not moved into view.
 	area, vis, ok := filterArea(g.Filters, fs, post, w, h)
 	if !ok {
 		return
 	}
-	if px := float64(area.Dx()) * float64(area.Dy()); px > maxFilterPixels {
-		// Too many pixels: filter at a lower resolution and scale the
-		// result up, as browsers do, rather than leave the group out.
-		k := math.Sqrt(maxFilterPixels/px) * 0.99
+	// Too many pixels are filtered at a lower resolution and the result
+	// scaled up, as browsers do, rather than leaving the group out.
+	for try := 0; float64(area.Dx())*float64(area.Dy()) > r.filterPixels; try++ {
+		if try == 4 {
+			r.dropped++
+			return
+		}
+		k := math.Sqrt(r.filterPixels/(float64(area.Dx())*float64(area.Dy()))) * 0.98
 		fs, post = fs.Then(gfx.Scale(k, k)), gfx.Scale(1/k, 1/k).Then(post)
-		if area, vis, ok = filterArea(g.Filters, fs, post, w, h); !ok || float64(area.Dx())*float64(area.Dy()) > maxFilterPixels {
+		if area, vis, ok = filterArea(g.Filters, fs, post, w, h); !ok {
 			return
 		}
 	}
@@ -672,24 +978,41 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		return
 	}
 	lm := fs.Then(gfx.Translate(-float64(area.Min.X), -float64(area.Min.Y)))
-	layer := r.alloc(area.Dx(), area.Dy())
-	if layer == nil {
+	px := int64(area.Dx()) * int64(area.Dy())
+	// The layer, and drawing it onto the canvas, scaled or rotated.
+	seen := transformRect(gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())}, post).
+		Intersect(gfx.Rect{W: float64(w), H: float64(h)})
+	if seen.Empty() {
 		return
 	}
+	cost := float64(px)*workOffscreen + workNode
+	if post != gfx.Identity || g.Opacity < 1 || g.BlendMode != gfx.SrcOver {
+		cost += seen.W * seen.H * (workImage + workLayer)
+	}
+	if !r.spend(cost) {
+		return
+	}
+	done, ok := r.open(px)
+	if !ok {
+		return
+	}
+	defer done()
+	layer := r.surface(area.Dx(), area.Dy())
 	defer r.release(layer)
 	layer.SetTransform(lm)
-	// Clip paths in force on the outer canvas are not in force on the
-	// layer.
-	clipping := r.clipping
-	r.clipping = map[effectKey]bool{}
-	for _, ch := range g.Children {
-		r.renderNode(layer, ch)
+	dropped := r.dropped
+	r.inside(func() {
+		for _, ch := range g.Children {
+			r.renderNode(layer, ch)
+		}
+	})
+	if r.dropped != dropped {
+		return // incomplete
 	}
-	r.clipping = clipping
 	layer.ResetState()
 	visUser := transformRect(vis, fsInv)
 	for _, f := range g.Filters {
-		if r.filterSpent >= r.filterWork || f.Graph == nil {
+		if f.Graph == nil {
 			return
 		}
 		gr := *f.Graph
@@ -702,13 +1025,16 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 				gr.Nodes[i].Op = fg.Image{Draw: func(cv gfx.Canvas) { r.drawFeImage(cv, content) }}
 			}
 		}
-		px := int64(area.Dx()) * int64(area.Dy())
 		// Work and live buffers are counted across nested feImage
 		// renderings too, so their limits bound them all together.
-		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: r.filterWork, Work: &r.filterSpent,
-			MaxPixels: maxFilterPixels, MaxLive: max(fg.DefaultMaxLive, 8*px), Live: &r.filterLive})
+		out, at, err := gr.Apply(layer, &fg.Options{Transform: lm, MaxWork: r.maxWork, Work: &r.work,
+			MaxPixels: maxFilterPixels, MaxLive: max(min(r.liveMax, fg.DefaultMaxLive), 8*px), Live: &r.filterLive})
 		if err != nil {
+			r.dropped++
 			return
+		}
+		if r.dropped != dropped {
+			return // an feImage is incomplete
 		}
 		clear(layer.Pix)
 		if out != nil {
@@ -722,21 +1048,36 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		r.applyMask(layer, g.Mask, lm)
 	}
 	cv.SetTransform(post)
-	cv.SaveLayer(g.Opacity, g.BlendMode)
-	cv.DrawImage(layer, gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())})
-	cv.Restore()
+	r.drawLayer(cv, g, layer, area)
 }
 
 // filterArea returns the pixels of filter space to work on: the union
-// of the filters' regions under fs, within filterMargin pixels of the
-// w by h canvas that post maps filter space onto, and that bound.
+// of the filters' regions under fs, within the filters' reach of the w
+// by h canvas that post maps filter space onto, and that bound.
 func filterArea(fl []*Filter, fs, post gfx.Affine, w, h int) (image.Rectangle, gfx.Rect, bool) {
 	postInv, ok := post.Invert()
 	if !ok {
 		return image.Rectangle{}, gfx.Rect{}, false
 	}
-	const m = filterMargin
-	vis := transformRect(gfx.Rect{X: -m, Y: -m, W: float64(w) + 2*m, H: float64(h) + 2*m}, postInv)
+	vis := transformRect(gfx.Rect{W: float64(w), H: float64(h)}, postInv)
+	side := math.Max(vis.W, vis.H)
+	mx, my := 0.0, 0.0
+	for _, f := range fl {
+		if f.Graph == nil {
+			continue
+		}
+		x, y := f.Graph.Reach(fs)
+		mx, my = mx+x, my+y
+	}
+	reach := func(d float64) float64 {
+		if math.IsInf(d, 1) {
+			// Tiles repeat what is at most a canvas away.
+			return math.Max(side, workMargin) + 2
+		}
+		return math.Min(d, maxFilterReach*side) + 2 // for smoothing at the edge
+	}
+	mx, my = reach(mx), reach(my)
+	vis = gfx.Rect{X: vis.X - mx, Y: vis.Y - my, W: vis.W + 2*mx, H: vis.H + 2*my}
 	var reg gfx.Rect
 	for i, f := range fl {
 		fr := transformRect(f.Rect, fs).Intersect(vis)
@@ -768,13 +1109,9 @@ func (r *renderer) drawFeImage(cv gfx.Canvas, n Node) {
 	if r.feDepth >= maxFeImageDepth {
 		return
 	}
-	// Clip paths in force on the outer canvas are not in force on this
-	// one.
-	clipping := r.clipping
-	r.clipping = map[effectKey]bool{}
 	r.feDepth++
-	defer func() { r.feDepth--; r.clipping = clipping }()
-	r.renderNode(cv, n)
+	r.inside(func() { r.renderNode(cv, n) })
+	r.feDepth--
 }
 
 // pasteAt copies src into dst with src's top-left pixel at at,

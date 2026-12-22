@@ -29,6 +29,9 @@ func (c *conv) filters(e *Element, g *Group, s *cascade.Style, bbox func() (gfx.
 	}
 	var out []*Filter
 	invalid := false
+	// box is what the next filter's input stays inside.
+	box, drawn := gfx.Rect{}, false
+	measured := false
 	for _, v := range vs {
 		if v.Type == css.Whitespace {
 			continue
@@ -48,11 +51,16 @@ func (c *conv) filters(e *Element, g *Group, s *cascade.Style, bbox func() (gfx.
 			if !ok {
 				return true // a malformed list is ignored
 			}
-			b, ok := bbox()
-			if !ok {
-				continue
+			if !measured {
+				box, drawn = c.visualBounds(g)
+				measured = true
 			}
-			out = append(out, f(b))
+			if !drawn {
+				continue // nothing to filter
+			}
+			fl := f(box)
+			box = fl.Rect
+			out = append(out, fl)
 			continue
 		default:
 			return true
@@ -78,6 +86,7 @@ func (c *conv) filters(e *Element, g *Group, s *cascade.Style, bbox func() (gfx.
 			continue
 		}
 		out = append(out, f)
+		box, drawn, measured = f.Rect, true, true
 	}
 	if c.noFilter[e] {
 		return true // found to be cyclic while resolving
@@ -90,8 +99,10 @@ func (c *conv) filters(e *Element, g *Group, s *cascade.Style, bbox func() (gfx.
 }
 
 // filterFunction parses a CSS filter function into a function that
-// builds its filter for a bounding box.
-func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(bbox gfx.Rect) *Filter, bool) {
+// builds its filter for input that stays inside a box. Filter functions
+// have no filter region, so the one they get here is large enough never
+// to clip: the box, grown by what the function spreads or moves.
+func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(box gfx.Rect) *Filter, bool) {
 	var args []css.Value
 	for _, a := range v.Children {
 		if a.Type != css.Whitespace && a.Type != css.Comma {
@@ -124,12 +135,13 @@ func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(bbox gfx.Rect
 		}
 		return f, true
 	}
-	region := func(bbox gfx.Rect, grow float64) gfx.Rect {
-		return gfx.Rect{X: bbox.X - grow*bbox.W, Y: bbox.Y - grow*bbox.H, W: bbox.W * (1 + 2*grow), H: bbox.H * (1 + 2*grow)}
-	}
-	one := func(op fg.Op, grow float64) func(gfx.Rect) *Filter {
-		return func(bbox gfx.Rect) *Filter {
-			r := region(bbox, grow)
+	// one makes a filter of one op whose result stays inside grow(box).
+	one := func(op fg.Op, grow func(box gfx.Rect) gfx.Rect) func(gfx.Rect) *Filter {
+		return func(box gfx.Rect) *Filter {
+			r := box
+			if grow != nil {
+				r = grow(box)
+			}
 			return &Filter{Rect: r, Graph: &fg.Graph{Region: r, Nodes: []fg.Node{{Op: op, In: fg.Input{Kind: fg.SourceGraphic}}}}}
 		}
 	}
@@ -149,7 +161,7 @@ func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(bbox gfx.Rect
 			}
 			sd = l
 		}
-		return one(fg.GaussianBlur{StdDevX: sd, StdDevY: sd}, 0.5), true
+		return one(fg.GaussianBlur{StdDevX: sd, StdDevY: sd}, func(box gfx.Rect) gfx.Rect { return growRect(box, 3*sd) }), true
 	case "drop-shadow":
 		col := c.currentColor(s)
 		var lens []float64
@@ -174,24 +186,29 @@ func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(bbox gfx.Rect
 			}
 			sd = lens[2]
 		}
-		return one(fg.DropShadow{DX: lens[0], DY: lens[1], StdDevX: sd, StdDevY: sd, Color: col}, 0.5), true
+		return one(fg.DropShadow{DX: lens[0], DY: lens[1], StdDevX: sd, StdDevY: sd, Color: col}, func(box gfx.Rect) gfx.Rect {
+			sh := growRect(box, 3*sd)
+			sh.X += lens[0]
+			sh.Y += lens[1]
+			return unionRect(box, sh)
+		}), true
 	case "brightness":
 		a, ok := amount(1, false)
 		t := linear(a, 0)
-		return one(fg.ComponentTransfer{R: t, G: t, B: t}, 0.1), ok
+		return one(fg.ComponentTransfer{R: t, G: t, B: t}, nil), ok
 	case "contrast":
 		a, ok := amount(1, false)
 		t := linear(a, 0.5-0.5*a)
-		return one(fg.ComponentTransfer{R: t, G: t, B: t}, 0.1), ok
+		return one(fg.ComponentTransfer{R: t, G: t, B: t}, nil), ok
 	case "grayscale":
 		a, ok := amount(1, true)
-		return one(grayscale(a), 0.1), ok
+		return one(grayscale(a), nil), ok
 	case "sepia":
 		a, ok := amount(1, true)
-		return one(sepia(a), 0.1), ok
+		return one(sepia(a), nil), ok
 	case "saturate":
 		a, ok := amount(1, false)
-		return one(fg.Saturate(a), 0.1), ok
+		return one(fg.Saturate(a), nil), ok
 	case "hue-rotate":
 		deg := 0.0
 		if len(args) > 1 {
@@ -204,14 +221,14 @@ func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(bbox gfx.Rect
 			}
 			deg = d
 		}
-		return one(fg.HueRotate(deg), 0.1), true
+		return one(fg.HueRotate(deg), nil), true
 	case "invert":
 		a, ok := amount(1, true)
 		t := fg.Transfer{Type: fg.Table, Table: []float64{a, 1 - a}}
-		return one(fg.ComponentTransfer{R: t, G: t, B: t}, 0.1), ok
+		return one(fg.ComponentTransfer{R: t, G: t, B: t}, nil), ok
 	case "opacity":
 		a, ok := amount(1, true)
-		return one(fg.ComponentTransfer{A: fg.Transfer{Type: fg.Table, Table: []float64{0, a}}}, 0.1), ok
+		return one(fg.ComponentTransfer{A: fg.Transfer{Type: fg.Table, Table: []float64{0, a}}}, nil), ok
 	}
 	return nil, false
 }
@@ -525,14 +542,6 @@ func (c *conv) filterCost(f *Element) int {
 	if n, ok := c.filterCosts[f]; ok {
 		return n
 	}
-	attrBytes := func(e *Element) int {
-		n := 0
-		for _, a := range e.Attr {
-			// Each lookup scans the attributes: count each one too.
-			n += 16 + len(a.Name.Space) + len(a.Name.Local) + len(a.Value)
-		}
-		return n
-	}
 	n, bytes := len(f.Children), attrBytes(f)
 	for _, ch := range f.Children {
 		n += len(ch.Children)
@@ -541,7 +550,7 @@ func (c *conv) filterCost(f *Element) int {
 			bytes += attrBytes(gc)
 		}
 	}
-	n += bytes / 256
+	n += bytes / repeatBytes
 	if c.filterCosts == nil {
 		c.filterCosts = map[*Element]int{}
 	}

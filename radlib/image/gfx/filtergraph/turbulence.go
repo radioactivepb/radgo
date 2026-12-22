@@ -195,7 +195,7 @@ func (Turbulence) arity() int { return 0 }
 
 func (op Turbulence) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	oct := min(max(op.Octaves, 0), MaxTurbulenceOctaves)
-	if err := c.charge(float64(oct)*40 + 1); err != nil {
+	if err := c.charge(float64(oct)*55 + 20); err != nil {
 		return nil, err
 	}
 	out, err := c.alloc(n.node.LinearRGB)
@@ -207,6 +207,9 @@ func (op Turbulence) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 		return out, nil
 	}
 	seed := math.Trunc(math.Max(-1e15, math.Min(1e15, op.Seed)))
+	if err := c.chargeN(1, 50000); err != nil { // the tables
+		return nil, err
+	}
 	ts := newTurbState(int64(seed))
 	xf := c.xf
 	user := func(x, y float64) (float64, float64) { return (x - xf.E) / xf.A, (y - xf.F) / xf.D }

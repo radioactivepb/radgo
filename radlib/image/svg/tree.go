@@ -248,7 +248,9 @@ type Mask struct {
 type Filter struct {
 	// ID is the <filter> element's id; "" for a filter function.
 	ID string
-	// Rect is the filter region in the filtered group's coordinates.
+	// Rect is the filter region in the filtered group's coordinates. For
+	// a filter function, which has none, it is a box large enough for
+	// everything the function draws.
 	Rect gfx.Rect
 	// Graph holds the primitives, in the group's coordinates. Its
 	// feImage ops that draw an element do so with RenderNode when the

@@ -116,7 +116,7 @@ func (Morphology) arity() int { return 1 }
 
 func (op Morphology) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	rx, ry := op.RadiusX*c.sx, op.RadiusY*c.sy
-	return c.unary(n, 16, func(in, out *buffer) {
+	return c.unary(n, 80, func(in, out *buffer) {
 		copy(out.pix, in.pix)
 		if !(rx > 0 && ry > 0) {
 			return
@@ -205,7 +205,7 @@ func slideExtreme(in, res []uint8, dq []int, r int, max bool) {
 func (DisplacementMap) arity() int { return 2 }
 
 func (op DisplacementMap) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	if err := c.charge(6); err != nil {
+	if err := c.charge(20); err != nil {
 		return nil, err
 	}
 	img := n.in[0]
@@ -276,7 +276,7 @@ func (op ConvolveMatrix) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 		}
 		defer done()
 	}
-	return c.unary(n, float64(op.OrderX*op.OrderY*4), func(in, out *buffer) {
+	return c.unary(n, float64(op.OrderX*op.OrderY*5+16), func(in, out *buffer) {
 		div := op.Divisor
 		if div == 0 {
 			for _, k := range op.Kernel {

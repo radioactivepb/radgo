@@ -73,7 +73,8 @@
 // subregions, named results, color-interpolation-filters, href
 // inheritance between <filter> elements, and the CSS filter functions
 // (blur(), drop-shadow(), brightness() and the rest), alone or chained
-// with url() references. Filters run at device resolution in an
+// with url() references. As in browsers, filter functions have no filter
+// region: they never clip strokes, blurs or shadows. Filters run at device resolution in an
 // axis-aligned space; under a rotation or skew the group is filtered in
 // its own space scaled to the device and then drawn rotated, as Chrome
 // does (resvg filters in device space, so its complex-transform cases
@@ -102,7 +103,9 @@
 // [Options].MaxNodes (default 100,000; negative for no limit, trusted
 // input only) bounds the resolved tree so that nested <use> references
 // cannot multiply a small file into a huge tree. A source document is also
-// limited to 2^20 elements. Clip paths, masks and patterns referenced again
+// limited to 2^20 elements. An element that is referenced again also
+// counts one node per 256 bytes of its attributes and text, because they
+// are read again. Clip paths, masks and patterns referenced again
 // with the same bounding box are shared rather than copied, as are the
 // Stops of a gradient used by several shapes or gradients (through href).
 // A paint server's href chain is followed for at most 64 elements. A
@@ -111,13 +114,29 @@
 // references cannot multiply rendering work either. Offscreen layers
 // cover only the area a clip, mask or filter lets through; nested
 // opacity-only groups share one layer, and past 16 open canvas-sized
-// layers or clip masks (at least 2^24 pixels) further groups that need
-// one are left out. A <filter> may have 256 primitives. A filtered
-// group is worked on within 256 pixels around the canvas and on at most
-// 2^24 pixels, past which it is filtered at a lower resolution and
-// scaled up; filtergraph's limits apply to each filter, with one work
-// budget of 2^31 operations (a few seconds) for all the filters of a
-// rendering, and feImage content nests at most 4 deep. A filter past a
+// layers, filtered groups or clip masks (at least 2^25 pixels) further
+// groups that need one are left out.
+//
+// One budget covers the work of all the filters and offscreen content of
+// a rendering together: 1024 units for each pixel of the output grown by
+// 256 pixels on every side, that is 1024 * (w+512) * (h+512). A unit is
+// about a nanosecond, so whatever the document holds, that part of the
+// work takes about a microsecond per pixel of the grown output. The
+// worst documents found in tests take 0.5 s at 16x16, 0.8 s at 300x300,
+// 2.6 s at 1000x1000 and 23 s at 4000x4000 on one 2020s server core. A
+// program that renders
+// untrusted files bounds the time by choosing the output size. A drop
+// shadow of the whole output costs about 80 units a pixel. Shapes and opacity
+// layers drawn straight on the canvas are outside this budget: they cost
+// what drawing them with gfx costs, and MaxNodes bounds their number,
+// counting an SVG image again each time it is shown.
+//
+// A <filter> may have 256 primitives. A filtered group is worked on as
+// far around the canvas as its filters bring content in from, up to 8
+// times the canvas's larger side, and on at most 2^24 pixels (less on
+// small canvases). Past that it is filtered at a lower resolution and
+// scaled up, which softens it but leaves its shape the same at every
+// output size. feImage content nests at most 4 deep. A filter past a
 // limit leaves its element out. A clip path already in force is not applied again.
 // Past a limit, content is left out rather than drawn unclipped or
 // unmasked. Reference cycles are broken; the <image> content of a

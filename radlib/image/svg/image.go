@@ -57,7 +57,43 @@ type nesting struct {
 type loaded struct {
 	raster image.Image
 	svg    *Document
+	// cost is what drawing svg again takes from the node budget.
+	cost int
 }
+
+// treeCost counts the nodes a rendering of g goes through, with nested
+// SVG images each time they are drawn, and one more for every 64
+// segments or dashes of a path.
+func treeCost(g *Group) int {
+	n := 1
+	for _, ch := range g.Children {
+		switch ch := ch.(type) {
+		case *Group:
+			n += treeCost(ch)
+		case *Path:
+			s := measure(ch.Data)
+			n += 1 + int(s.segs)/64
+			if ch.Stroke != nil {
+				n += int(s.dashes(ch.Stroke)) / 64
+			}
+			if ch.Markers != nil {
+				n += treeCost(ch.Markers)
+			}
+		case *Image:
+			n++
+			if ch.src != nil {
+				n += ch.src.cost
+			}
+		}
+		if n > maxTreeCost {
+			return maxTreeCost
+		}
+	}
+	return n
+}
+
+// maxTreeCost keeps sums of costs far from overflowing.
+const maxTreeCost = 1 << 28
 
 // image resolves an <image> element.
 func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
@@ -167,6 +203,10 @@ func (c *conv) resolveURL(ref string) string {
 func (c *conv) loadImage(ref string) *loaded {
 	u := c.resolveURL(ref)
 	if im, ok := c.images[u]; ok {
+		// The tree is shared, but drawn again.
+		if im != nil && im.svg != nil && !c.spendN(im.cost) {
+			return nil
+		}
 		return im
 	}
 	if c.images == nil {
@@ -264,5 +304,5 @@ func (c *conv) svgImage(u string, data []byte) *loaded {
 	if err != nil {
 		return nil
 	}
-	return &loaded{svg: doc}
+	return &loaded{svg: doc, cost: treeCost(doc.Root)}
 }

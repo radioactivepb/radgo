@@ -171,13 +171,26 @@ func TestDebounceMerge(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			w := fakeW(t, &Options{Debounce: 20 * time.Millisecond}, r, "*~")
+			// Long enough that a slow machine does not split the burst.
+			w := fakeW(t, &Options{Debounce: 300 * time.Millisecond}, r, "*~")
 			for _, ev := range c.in {
 				w.emit(ev)
 			}
-			got := drain(t, w, testutil.Scale(150*time.Millisecond))
+			// Paths are delivered in the order they were last touched, so
+			// everything from c.in has come once this one does, however
+			// long the machine takes.
+			end := E("end", Write)
+			w.emit(end)
+			got := waitFor(t, w, func(ev Event) bool { return ev == end })
+			got = got[:len(got)-1]
+			if len(got) == 0 {
+				got = nil
+			}
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("got %v, want %v", got, c.want)
+			}
+			if more := drain(t, w, 100*time.Millisecond); len(more) != 0 {
+				t.Errorf("more events: %v", more)
 			}
 		})
 	}
@@ -185,21 +198,24 @@ func TestDebounceMerge(t *testing.T) {
 
 func TestDebounceWaitsForQuiet(t *testing.T) {
 	r := filepath.Join(string(filepath.Separator), "r")
-	w := fakeW(t, &Options{Debounce: 80 * time.Millisecond}, r)
+	const quiet = 400 * time.Millisecond
+	w := fakeW(t, &Options{Debounce: quiet}, r)
 	a := filepath.Join(r, "a")
-	start := time.Now()
-	for i := 0; i < 5; i++ {
+	// Events far closer together than quiet, for longer than quiet.
+	var last time.Time
+	for i := 0; i < 10; i++ {
+		time.Sleep(50 * time.Millisecond)
+		last = time.Now()
 		w.emit(Event{Name: a, Op: Write})
-		time.Sleep(30 * time.Millisecond)
 	}
 	got := waitFor(t, w, func(Event) bool { return true })
-	if el := time.Since(start); el < 200*time.Millisecond {
-		t.Errorf("delivered after %v, before the burst was over", el)
+	if el := time.Since(last); el < quiet {
+		t.Errorf("delivered %v after the last event, want at least %v", el, quiet)
 	}
 	if len(got) != 1 || got[0] != (Event{Name: a, Op: Write}) {
 		t.Errorf("got %v", got)
 	}
-	if more := drain(t, w, 200*time.Millisecond); len(more) != 0 {
+	if more := drain(t, w, quiet+100*time.Millisecond); len(more) != 0 {
 		t.Errorf("more events: %v", more)
 	}
 }
@@ -335,12 +351,14 @@ func TestIgnoredFromClearedNoDebounce(t *testing.T) {
 	r := filepath.Join(string(filepath.Separator), "r")
 	w := fakeW(t, nil, r, "*~")
 	old, name := filepath.Join(r, "a.txt~"), filepath.Join(r, "a.txt")
+	end := Event{Name: filepath.Join(r, "end"), Op: Write}
 	go func() {
 		w.emit(Event{Name: old, Op: Rename})
 		w.emit(Event{Name: name, Op: Create, From: old})
+		w.emit(end)
 	}()
-	got := drain(t, w, testutil.Scale(150*time.Millisecond))
-	want := []Event{{Name: name, Op: Create}}
+	got := waitFor(t, w, func(ev Event) bool { return ev == end })
+	want := []Event{{Name: name, Op: Create}, end}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

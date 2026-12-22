@@ -28,6 +28,11 @@ type textEl struct {
 	hidden      bool      // display: none, failed conditions or no path: counted, not drawn
 	path        bool      // a <textPath>
 	flow        *flowPath // a textPath's path
+	depth       int       // nesting inside the text element
+	// textLength, when the element has one, and whether lengthAdjust
+	// is spacingAndGlyphs.
+	textLength float64
+	glyphsToo  bool
 }
 
 // textPiece is one run of character data.
@@ -81,7 +86,7 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 			}
 			cs := c.st.style(ch, d.els[idx].s)
 			hidden := d.els[idx].hidden || ident(cs, "display") == "none" || !c.conditionsPass(ch)
-			te := textEl{e: ch, s: cs, parent: idx, first: len(d.pieces), hidden: hidden, path: ch.Name == "textPath"}
+			te := textEl{e: ch, s: cs, parent: idx, first: len(d.pieces), hidden: hidden, path: ch.Name == "textPath", depth: d.els[idx].depth + 1}
 			if te.path && !hidden {
 				// A textPath without a usable path is skipped with its
 				// content, as in resvg.
@@ -167,13 +172,7 @@ func (d *textDoc) whiteSpace() {
 		}
 		return
 	}
-	depth := func(p *textPiece) int {
-		n := 0
-		for j := d.els[p.el].parent; j >= 0; j = d.els[j].parent {
-			n++
-		}
-		return n
-	}
+	depth := func(p *textPiece) int { return d.els[p.el].depth }
 	first := func(p *textPiece) rune {
 		if len(p.runes) == 0 {
 			return 0
@@ -212,7 +211,11 @@ func (d *textDoc) whiteSpace() {
 			if first(p1) == ' ' {
 				dropFirst(p1)
 			}
-		} else if isLast && c4 == ' ' && len(p2.runes) > 0 && !p2.preserve {
+		}
+		// resvg makes this an else of the check above, which keeps the
+		// trailing space of two runs that start with one; Chrome drops
+		// it.
+		if isLast && c4 == ' ' && len(p2.runes) > 0 && !p2.preserve {
 			if last(p2) == ' ' {
 				dropLast(p2)
 			}

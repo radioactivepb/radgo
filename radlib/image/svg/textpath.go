@@ -10,12 +10,18 @@ import (
 	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
-// flowPath is the path a <textPath> lays its characters along, as a
-// polyline with the length run so far at each segment.
+// flowPath is the path a <textPath> lays its characters along.
 type flowPath struct {
+	*flowGeom
+	start float64 // startOffset, in user units along the path
+}
+
+// flowGeom is a text path as a polyline with the length run so far at
+// each segment. It is shared by the textPaths that use the same shape
+// or path data.
+type flowGeom struct {
 	segs   []flowSeg
 	length float64
-	start  float64 // startOffset, in user units along the path
 }
 
 type flowSeg struct {
@@ -30,15 +36,16 @@ type flowSeg struct {
 	t0, t1 float64
 }
 
-// maxFlowSegs bounds a text path's polyline.
-const maxFlowSegs = 1 << 18
+// maxFlowSegs bounds the polyline segments of a document's text paths.
+const maxFlowSegs = 1 << 20
 
-// newFlowPath flattens p, curves into 32 lines each as pathLength does.
-func newFlowPath(p *gfx.Path) *flowPath {
-	fp := &flowPath{}
+// newFlowGeom flattens p, curves into 64 lines each, using at most
+// budget segments.
+func newFlowGeom(p *gfx.Path, budget int) *flowGeom {
+	fp := &flowGeom{}
 	var cur, start gfx.Point
 	add := func(q gfx.Point, curve flowSeg) {
-		if len(fp.segs) >= maxFlowSegs {
+		if len(fp.segs) >= budget {
 			return
 		}
 		l := math.Hypot(q.X-cur.X, q.Y-cur.Y)
@@ -85,7 +92,7 @@ func newFlowPath(p *gfx.Path) *flowPath {
 
 // at returns the point and the direction in degrees at distance d
 // along the path; ok is false off the path.
-func (fp *flowPath) at(d float64) (x, y, angle float64, ok bool) {
+func (fp *flowGeom) at(d float64) (x, y, angle float64, ok bool) {
 	if !(d >= 0) || d > fp.length || len(fp.segs) == 0 {
 		return 0, 0, 0, false
 	}
@@ -136,19 +143,31 @@ func (s *flowSeg) eval(t float64) (pt, d gfx.Point) {
 	return
 }
 
+// flowGeom flattens a text path within the document's budget.
+func (c *conv) flowGeom(p *gfx.Path) *flowGeom {
+	tc := c.textCache()
+	g := newFlowGeom(p, maxFlowSegs-tc.flowSegs)
+	tc.flowSegs += len(g.segs)
+	return g
+}
+
 // textPathFlow resolves a <textPath>'s path: the SVG 2 path attribute,
 // else the shape that href names, with that shape's transform. It
 // reports false for a textPath with no usable path, whose characters
 // are then not drawn.
 func (c *conv) textPathFlow(el textEl) (*flowPath, bool) {
-	var p *gfx.Path
+	tc := c.textCache()
+	var geom *flowGeom
 	author := math.NaN()
 	if v, ok := el.e.attr("path"); ok {
-		if q, _ := ParsePathData(v); q != nil && !q.Empty() {
-			p = q
+		if g, ok := tc.flowByData[v]; ok {
+			geom = g
+		} else if q, _ := ParsePathData(v); q != nil && !q.Empty() {
+			geom = c.flowGeom(q)
+			tc.flowByData[v] = geom
 		}
 	}
-	if p == nil {
+	if geom == nil {
 		href, ok := el.e.href()
 		if !ok {
 			return nil, false
@@ -162,24 +181,28 @@ func (c *conv) textPathFlow(el textEl) (*flowPath, bool) {
 		default:
 			return nil, false
 		}
-		rs := c.docStyle(ref)
-		p = c.shapePath(ref, rs)
-		if p == nil || p.Empty() {
-			return nil, false
+		g, ok := tc.flowByElem[ref]
+		if !ok {
+			rs := c.docStyle(ref)
+			if p := c.shapePath(ref, rs); p != nil && !p.Empty() {
+				if m, ok := c.rawTransform(ref, rs); ok && m != gfx.Identity {
+					p = p.Clone().Transform(m)
+				}
+				g = c.flowGeom(p)
+			}
+			tc.flowByElem[ref] = g
 		}
-		if m, ok := c.rawTransform(ref, rs); ok && m != gfx.Identity {
-			p = p.Clone().Transform(m)
-		}
+		geom = g
 		if v, ok := ref.attr("pathLength"); ok {
 			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 && !math.IsInf(f, 0) {
 				author = f
 			}
 		}
 	}
-	fp := newFlowPath(p)
-	if len(fp.segs) == 0 {
+	if geom == nil || len(geom.segs) == 0 {
 		return nil, false
 	}
+	fp := &flowPath{flowGeom: geom}
 	if v, ok := el.e.attr("startOffset"); ok {
 		vs := css.TrimWhitespace(css.ParseComponentValues(v))
 		if len(vs) == 1 && vs[0].Type == css.Percentage {

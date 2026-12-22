@@ -465,3 +465,38 @@ func TestTextSyntheticOblique(t *testing.T) {
 		t.Errorf("upright %+v italic %+v", up, it)
 	}
 }
+
+func TestTextS5ReviewFixes(t *testing.T) {
+	// textLength on <text> covers its tspans too.
+	b := textBounds(t, buildText(t, `<text x="10" y="50" textLength="150">ab<tspan>cd</tspan></text>`, nil))
+	if b.W < 140 || b.W > 155 {
+		t.Errorf("textLength over a tspan: width %v", b.W)
+	}
+	// Two runs: the leading and the trailing space both go.
+	gs := textGroups(buildText(t, `<text> A<tspan>B </tspan></text>`, nil))
+	if len(gs) != 1 || gs[0].Text != "AB" {
+		t.Errorf("text %q", gs[0].Text)
+	}
+	// A second chunk on the same path continues after the first.
+	one := textBounds(t, buildText(t, `<path id="p" d="M 0 50 L 200 50"/><text font-size="10"><textPath href="#p">ab</textPath></text>`, nil))
+	two := textBounds(t, buildText(t, `<path id="p" d="M 0 50 L 200 50"/><text font-size="10"><textPath href="#p">ab<tspan y="0">cd</tspan></textPath></text>`, nil))
+	if two.W < one.W+8 {
+		t.Errorf("second chunk overlaps the first: %+v vs %+v", two, one)
+	}
+	// Many textPaths on one long path share its polyline.
+	var sb strings.Builder
+	sb.WriteString(`<path id="p" d="M 0 0`)
+	for i := 0; i < 4000; i++ {
+		sb.WriteString(" C 1 2 3 4 5 6")
+	}
+	sb.WriteString(`"/><text>`)
+	for i := 0; i < 5000; i++ {
+		sb.WriteString(`<textPath href="#p">x</textPath>`)
+	}
+	sb.WriteString(`</text>`)
+	start := time.Now()
+	buildText(t, sb.String(), nil)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("5,000 textPaths took %v", d)
+	}
+}

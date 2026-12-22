@@ -32,22 +32,24 @@ var (
 //
 // For this package's text widgets (TextField, TextArea, CodeEditor and
 // RichEditor) it works as their InsertText method, and reports false
-// when the text did not go in: s is empty, the widget is read-only, s
-// would pass the widget's max length, or its Filter rejects a rune of s.
+// when the text did not go in: s is empty (for a RichEditor also when
+// it is only U+FFFC, which stands for a picture), the widget is
+// read-only, s would pass the widget's max length, or its Filter rejects a rune of s.
 // Nothing is changed then: s goes in whole or not at all. For another
 // TextInserter (including a type that embeds one of these widgets) it
 // calls InsertText and reports true, unless the widget
 // has a ReadOnly() bool method that reports true. For any other widget
 // it sends s as a TextEvent (typed text) and reports whether the widget
 // used it; some widgets ignore typed text while they do not have the
-// focus.
+// focus. A disabled widget, or one inside a disabled widget, takes no
+// text and reports false.
 //
 // The widget does not need the keyboard focus, and the focus does not
 // move. A nil w reports false. Call it from the UI goroutine.
 //
 // Experimental: new in 0.3; it may change in 0.4.
 func InsertText(w Widget, s string) bool {
-	if w == nil || s == "" {
+	if w == nil || s == "" || w.WidgetBase().Disabled() {
 		return false
 	}
 	switch t := w.(type) {
@@ -179,7 +181,9 @@ func (e *RichEditor) insertText(s string) bool {
 	if s == "" || e.ReadOnly() {
 		return false
 	}
-	s = cleanInput(s)
+	if s = cleanInput(s); s == "" {
+		return false
+	}
 	a, b := e.Selection()
 	if !e.area.ed.fitsStrict(a, b, s) {
 		return false

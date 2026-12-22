@@ -17,8 +17,8 @@ import (
 // nothing is inserted and OnPick is still called.
 //
 // It does nothing, and returns a function that does nothing, for a nil
-// target, one not in a Root, or a read-only one (a ReadOnly method that
-// reports true). Showing the picker again first closes it where it was.
+// target, one not in a Root, a disabled one, or a read-only one (a
+// ReadOnly method that reports true). Showing the picker again first closes it where it was.
 func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 	if target == nil {
 		return func() {}
@@ -27,7 +27,7 @@ func (p *Picker) ShowFor(target widget.Widget) (close func()) {
 	if r == nil {
 		return func() {}
 	}
-	if ro, ok := target.(interface{ ReadOnly() bool }); ok && ro.ReadOnly() {
+	if ro, ok := target.(interface{ ReadOnly() bool }); ok && ro.ReadOnly() || target.WidgetBase().Disabled() {
 		return func() {}
 	}
 	p.prepare()

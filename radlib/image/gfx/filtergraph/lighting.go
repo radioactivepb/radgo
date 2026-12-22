@@ -55,7 +55,7 @@ func (c *evalCtx) light(n *nodeCtx, surfaceScale float64, col gfx.Color, lt Ligh
 			lt = *l
 		}
 	}
-	return c.unary(n, 40, func(in, out *buffer) {
+	return c.unary(n, 130, func(in, out *buffer) {
 		if lt == nil || math.IsNaN(surfaceScale) || math.IsInf(surfaceScale, 0) {
 			return
 		}

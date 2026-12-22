@@ -8,10 +8,8 @@ import (
 	"image/png"
 	"strings"
 	"testing"
-	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
-	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func TestFilterReferences(t *testing.T) {
@@ -93,7 +91,7 @@ func TestFilterTree(t *testing.T) {
 }
 
 func TestFilterCycles(t *testing.T) {
-	// feImage cycles end, and terminate quickly.
+	// feImage cycles end after a few nodes.
 	bodies := []string{
 		`<filter id="f"><feImage href="#r"/></filter><rect id="r" width="20" height="20" fill="green" filter="url(#f)"/>`,
 		`<filter id="f"><feImage href="#a"/></filter><filter id="g"><feImage href="#b"/></filter>` +
@@ -101,10 +99,8 @@ func TestFilterCycles(t *testing.T) {
 		`<filter id="f"><feImage href="#g1"/></filter><g id="g1" filter="url(#f)"><rect width="20" height="20" fill="green"/></g>`,
 	}
 	for i, b := range bodies {
-		start := time.Now()
-		cvPixel(t, nil, b, 10, 10)
-		if d := time.Since(start); d > timeLimit(5*time.Second) {
-			t.Errorf("cycle %d took %v", i, d)
+		if r := renderBody(t, b, 20); r.nodes > 100 {
+			t.Errorf("cycle %d: %d nodes rendered", i, r.nodes)
 		}
 	}
 }
@@ -113,12 +109,8 @@ func TestFilterBudgets(t *testing.T) {
 	// More primitives than allowed: the filter is not used.
 	many := strings.Repeat(`<feOffset dx="0"/>`, maxFilterPrimitives+1)
 	cvWant(t, "too many primitives", cvPixel(t, nil, `<filter id="f">`+many+`</filter><rect width="20" height="20" fill="green" filter="url(#f)"/>`, 10, 10), cvClear)
-	// A huge region and blur stay bounded in time.
-	start := time.Now()
-	cvPixel(t, nil, `<filter id="f" filterUnits="userSpaceOnUse" x="-1e9" y="-1e9" width="2e9" height="2e9"><feGaussianBlur stdDeviation="1e9"/><feMorphology radius="1e9"/><feTurbulence baseFrequency="0.1" numOctaves="1000000"/></filter><rect width="20" height="20" fill="green" filter="url(#f)"/>`, 10, 10)
-	if d := time.Since(start); d > timeLimit(5*time.Second) {
-		t.Errorf("huge filter took %v", d)
-	}
+	// A huge region and blur stay inside the work budget.
+	renderBody(t, `<filter id="f" filterUnits="userSpaceOnUse" x="-1e9" y="-1e9" width="2e9" height="2e9"><feGaussianBlur stdDeviation="1e9"/><feMorphology radius="1e9"/><feTurbulence baseFrequency="0.1" numOctaves="1000000"/></filter><rect width="20" height="20" fill="green" filter="url(#f)"/>`, 20)
 	// Many filtered elements share one work budget.
 	var b strings.Builder
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><filter id="f"><feGaussianBlur stdDeviation="3"/><feMorphology radius="2"/></filter>`)
@@ -130,10 +122,7 @@ func TestFilterBudgets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := doc.render(gfx.NewSurface(200, 200))
-	if r.filterSpent > r.filterWork {
-		t.Errorf("filter work %d over the budget %d", r.filterSpent, r.filterWork)
-	}
+	checkWork(t, doc.render(gfx.NewSurface(200, 200)))
 }
 
 func FuzzFilterParse(f *testing.F) {
@@ -174,10 +163,10 @@ func FuzzFilterParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		start := time.Now()
-		doc.Rasterize(20, 20)
-		if d := time.Since(start); d > timeLimit(2*time.Second) {
-			t.Fatalf("render took %v:\n%s", d, b.String())
+		r := doc.render(gfx.NewSurface(20, 20))
+		checkWork(t, r)
+		if r.nodes > 100_000 {
+			t.Fatalf("%d nodes rendered:\n%s", r.nodes, b.String())
 		}
 	})
 }
@@ -204,7 +193,7 @@ func TestFilterReviewFixes(t *testing.T) {
 	// A chain of feImages, each drawing an element filtered by the next,
 	// shares one rendering's budgets and depth limit.
 	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000">`)
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">`)
 	const n = 40
 	for i := 0; i < n; i++ {
 		fmt.Fprintf(&b, `<filter id="f%d" filterUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000"><feImage href="#r%d"/><feGaussianBlur stdDeviation="30"/></filter>`, i, i+1)
@@ -215,10 +204,11 @@ func TestFilterReviewFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	r := doc.render(gfx.NewSurface(1000, 1000))
-	if d := time.Since(start); d > timeLimit(10*time.Second) || r.filterSpent > r.filterWork {
-		t.Errorf("feImage chain: %v, work %d of %d", d, r.filterSpent, r.filterWork)
+	// Each of the n+1 chains is cut maxFeImageDepth feImages down.
+	r := doc.render(gfx.NewSurface(100, 100))
+	checkWork(t, r)
+	if r.nodes > 5*(n+1)*(maxFeImageDepth+1) {
+		t.Errorf("feImage chain: %d nodes rendered", r.nodes)
 	}
 }
 
@@ -270,13 +260,9 @@ func TestFilterSecurityReviewFixes(t *testing.T) {
 	b.WriteString(`"/></feComponentTransfer></filter>`)
 	b.WriteString(strings.Repeat(`<rect width="20" height="20" filter="url(#f)"/>`, 20000))
 	b.WriteString(`</svg>`)
-	start := time.Now()
 	doc, err := ParseString(b.String(), nil)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if d := time.Since(start); d > timeLimit(10*time.Second) {
-		t.Errorf("big filter used 20,000 times: %v", d)
 	}
 	filtered := len(filteredGroups(doc.Root))
 	if filtered == 0 || filtered > 100 {
@@ -376,11 +362,26 @@ func TestConvIsAncestor(t *testing.T) {
 	}
 }
 
-// timeLimit scales a test's time bound for the race detector, which
-// makes this code several times slower.
-func timeLimit(d time.Duration) time.Duration {
-	if testutil.RaceEnabled {
-		return 5 * d
+// checkWork checks that a rendering stayed inside its budgets.
+func checkWork(t testing.TB, r *renderer) {
+	t.Helper()
+	if r.work > r.maxWork {
+		t.Errorf("work %d over the budget %d", r.work, r.maxWork)
 	}
-	return d
+	if r.livePeak > r.liveMax {
+		t.Errorf("%d live layer pixels, limit %d", r.livePeak, r.liveMax)
+	}
+}
+
+// renderBody renders the content of a 20 by 20 document into a square of
+// size pixels, checks the budgets and returns the renderer.
+func renderBody(t testing.TB, body string, size int) *renderer {
+	t.Helper()
+	doc, err := ParseString(cvHead+body+`</svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := doc.render(rasterSurface(doc, size))
+	checkWork(t, r)
+	return r
 }

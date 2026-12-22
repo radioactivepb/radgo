@@ -123,6 +123,10 @@ func (c *conv) paintBox(p *Path, e *Element, s *cascade.Style, bbox gfx.Rect) {
 		}
 		if st.Width > 0 {
 			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
+			if len(st.Dash) > 0 && p.Data != nil {
+				// A few bytes can ask for very many dashes.
+				c.spendN(int(measure(p.Data).dashes(p.Stroke)) / 64)
+			}
 		}
 	}
 	p.Order = paintOrder(s)
@@ -499,6 +503,9 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 	if len(stops) == 1 {
 		return Color{stops[0].Color}, true
 	}
+	for _, g := range chain {
+		c.spendRepeat(g)
+	}
 	uv, _, uok := chainAttr(chain, "gradientUnits")
 	bboxUnits := unitsBBox(uv, uok, true)
 	if bboxUnits && (bbox.W == 0 || bbox.H == 0) {
@@ -644,6 +651,9 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 	chain := c.hrefChain(e, "pattern")
 	if c.active[e] {
 		return nil, false
+	}
+	for _, p := range chain {
+		c.spendRepeat(p)
 	}
 	uv, _, uok := chainAttr(chain, "patternUnits")
 	bboxUnits := unitsBBox(uv, uok, true)

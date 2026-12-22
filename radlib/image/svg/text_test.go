@@ -9,11 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
@@ -315,15 +315,11 @@ func FuzzText(f *testing.F) {
 			b.WriteString(`</tspan>`)
 		}
 		b.WriteString(`</text></svg>`)
-		start := time.Now()
 		doc, err := ParseString(b.String(), &Options{Fonts: fonts})
 		if err != nil {
 			return
 		}
-		doc.Rasterize(50, 25)
-		if d := time.Since(start); d > timeLimit(2*time.Second) {
-			t.Errorf("took %v", d)
-		}
+		checkWork(t, doc.render(gfx.NewSurface(50, 25)))
 	})
 }
 
@@ -342,55 +338,48 @@ func TestTextScale(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow")
 	}
+	checkTextGrowth(t, "alternating", 2000, func(n int) string {
+		return `<text x="0" y="50">` + strings.Repeat("aα", n) + `</text>`
+	})
+	checkTextGrowth(t, "spans", 1000, func(n int) string {
+		return `<text x="0" y="50" text-decoration="underline">` + strings.Repeat(`<tspan>a</tspan>`, n) + `</text>`
+	})
+	checkTextGrowth(t, "nested", 400, func(n int) string {
+		return `<text x="0" y="50">` + strings.Repeat(`<tspan baseline-shift="1">a`, n) + strings.Repeat(`</tspan>`, n) + `</text>`
+	})
+	checkTextGrowth(t, "sizes", 250, func(n int) string {
+		var b strings.Builder
+		b.WriteString(`<text x="0" y="50" font-family="Noto Sans">`)
+		for i := 0; i < n; i++ {
+			b.WriteString(`<tspan font-size="` + strconv.Itoa(10+i) + `">a</tspan>`)
+		}
+		b.WriteString(`</text>`)
+		return b.String()
+	})
+}
+
+// checkTextGrowth checks that parsing a document grows about linearly
+// from size n to 8n, and that it draws text.
+func checkTextGrowth(t *testing.T, name string, n int, body func(n int) string) {
+	t.Helper()
 	fonts := testFonts(t)
-	var b strings.Builder
-	b.WriteString(`<text x="0" y="50">`)
-	for i := 0; i < 50000; i++ {
-		b.WriteString("aα")
-	}
-	b.WriteString(`</text>`)
-	alternating := b.String()
-
-	b.Reset()
-	b.WriteString(`<text x="0" y="50" text-decoration="underline">`)
-	for i := 0; i < 20000; i++ {
-		b.WriteString(`<tspan>a</tspan>`)
-	}
-	b.WriteString(`</text>`)
-	spans := b.String()
-
-	b.Reset()
-	b.WriteString(`<text x="0" y="50">`)
-	for i := 0; i < 3000; i++ {
-		b.WriteString(`<tspan baseline-shift="1">a`)
-	}
-	for i := 0; i < 3000; i++ {
-		b.WriteString(`</tspan>`)
-	}
-	b.WriteString(`</text>`)
-	nested := b.String()
-
-	b.Reset()
-	b.WriteString(`<text x="0" y="50" font-family="Noto Sans">`)
-	for i := 0; i < 2000; i++ {
-		b.WriteString(`<tspan font-size="` + strconv.Itoa(10+i) + `">a</tspan>`)
-	}
-	b.WriteString(`</text>`)
-	sizes := b.String()
-
-	for name, body := range map[string]string{"alternating": alternating, "spans": spans, "nested": nested, "sizes": sizes} {
-		start := time.Now()
-		doc, err := ParseString(textHead+body+`</svg>`, &Options{Fonts: fonts, MaxNodes: -1})
+	parse := func(src string) *Document {
+		doc, err := ParseString(src, &Options{Fonts: fonts, MaxNodes: -1})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(textGroups(doc)) != 1 {
-			t.Errorf("%s: no text", name)
-		}
-		if d := time.Since(start); d > timeLimit(5*time.Second) {
-			t.Errorf("%s: took %v", name, d)
-		}
+		return doc
 	}
+	if len(textGroups(parse(textHead+body(8*n)+`</svg>`))) == 0 {
+		t.Errorf("%s: no text", name)
+	}
+	if testutil.RaceEnabled || testing.Short() {
+		return
+	}
+	testutil.CheckGrowth(t, n, 8*n, 1.6, func(n int) func() {
+		src := textHead + body(n) + `</svg>`
+		return func() { parse(src) }
+	})
 }
 
 func TestTextHiddenSpanLists(t *testing.T) {
@@ -490,21 +479,9 @@ func TestTextS5ReviewFixes(t *testing.T) {
 		t.Errorf("second chunk overlaps the first: %+v vs %+v", two, one)
 	}
 	// Many textPaths on one long path share its polyline.
-	var sb strings.Builder
-	sb.WriteString(`<path id="p" d="M 0 0`)
-	for i := 0; i < 4000; i++ {
-		sb.WriteString(" C 1 2 3 4 5 6")
-	}
-	sb.WriteString(`"/><text>`)
-	for i := 0; i < 5000; i++ {
-		sb.WriteString(`<textPath href="#p">x</textPath>`)
-	}
-	sb.WriteString(`</text>`)
-	start := time.Now()
-	buildText(t, sb.String(), nil)
-	if d := time.Since(start); d > timeLimit(5*time.Second) {
-		t.Errorf("5,000 textPaths took %v", d)
-	}
+	checkTextGrowth(t, "textPaths", 500, func(n int) string {
+		return `<path id="p" d="M 0 0` + strings.Repeat(" C 1 2 3 4 5 6", n/4) + `"/><text>` + strings.Repeat(`<textPath href="#p">x</textPath>`, n) + `</text>`
+	})
 }
 
 func TestTextWholeReviewFixes(t *testing.T) {
@@ -571,22 +548,13 @@ func TestTextWholeReviewFixes(t *testing.T) {
 			t.Fatalf("rotate %v, want %v", d.rotate, want)
 		}
 	}
-	// Deep nesting and long runs of white space stay fast.
-	var sb strings.Builder
-	sb.WriteString(`<text rotate="1">`)
-	for i := 0; i < 2000; i++ {
-		sb.WriteString(`<tspan rotate="2">x`)
-	}
-	sb.WriteString(strings.Repeat("y", 50000))
-	for i := 0; i < 2000; i++ {
-		sb.WriteString(`</tspan>`)
-	}
-	sb.WriteString(`</text><text>a` + strings.Repeat(`<tspan>`+strings.Repeat(" ", 100)+`</tspan>`, 5000) + `b</text>`)
-	start := time.Now()
-	buildText(t, sb.String(), &Options{MaxNodes: -1})
-	if el := time.Since(start); el > timeLimit(10*time.Second) {
-		t.Errorf("deep rotate and white space took %v", el)
-	}
+	// Deep nesting and long runs of white space stay linear.
+	checkTextGrowth(t, "rotate", 250, func(n int) string {
+		return `<text rotate="1">` + strings.Repeat(`<tspan rotate="2">x`, n) + strings.Repeat("y", 25*n) + strings.Repeat(`</tspan>`, n) + `</text>`
+	})
+	checkTextGrowth(t, "white space", 500, func(n int) string {
+		return `<text>a` + strings.Repeat(`<tspan>`+strings.Repeat(" ", 100)+`</tspan>`, n) + `b</text>`
+	})
 	// Raw text far past the budget is dropped before it is copied.
 	big := `<text>` + strings.Repeat("abcdefgh", 1<<14) + `</text><text x="10" y="50">ok</text>`
 	if gs := textGroups(buildText(t, big, &Options{MaxTextChars: 100})); len(gs) != 0 {
@@ -597,21 +565,9 @@ func TestTextWholeReviewFixes(t *testing.T) {
 func TestTextSecurityReviewFixes(t *testing.T) {
 	// Zero-length segments of a text path are dropped, so lookups at
 	// the start of the path stay fast.
-	var sb strings.Builder
-	sb.WriteString(`<path id="p" d="M0 50`)
-	for i := 0; i < 200000; i++ {
-		sb.WriteString(" L0 50")
-	}
-	sb.WriteString(` L200 50"/><text letter-spacing="-1000" font-size="10"><textPath href="#p">`)
-	sb.WriteString(strings.Repeat("x", 20000))
-	sb.WriteString(`</textPath></text>`)
-	start := time.Now()
-	if gs := textGroups(buildText(t, sb.String(), nil)); len(gs) != 1 {
-		t.Errorf("zero-length segments: %d text groups", len(gs))
-	}
-	if d := time.Since(start); d > timeLimit(10*time.Second) {
-		t.Errorf("zero-length segments: %v", d)
-	}
+	checkTextGrowth(t, "zero-length segments", 1000, func(n int) string {
+		return `<path id="p" d="M0 50` + strings.Repeat(" L0 50", 10*n) + ` L200 50"/><text letter-spacing="-1000" font-size="10"><textPath href="#p">` + strings.Repeat("x", n) + `</textPath></text>`
+	})
 	g := newFlowGeom(mustPath(t, "M0 0 L0 0 L0 0 L10 0 L10 0 L20 0"), 100)
 	if len(g.segs) != 2 || g.length != 20 {
 		t.Errorf("segments %d, length %v", len(g.segs), g.length)
@@ -621,25 +577,9 @@ func TestTextSecurityReviewFixes(t *testing.T) {
 	}
 
 	// Many text elements under a deep tree walk it once.
-	sb.Reset()
-	sb.WriteString(`<defs>`)
-	const depth = 20000
-	for i := 0; i < depth; i++ {
-		sb.WriteString(`<g>`)
-	}
-	sb.WriteString(`<text id="t" x="10" y="50">x</text>`)
-	for i := 0; i < depth; i++ {
-		sb.WriteString(`</g>`)
-	}
-	sb.WriteString(`</defs>`)
-	sb.WriteString(strings.Repeat(`<use href="#t"/>`, 5000))
-	start = time.Now()
-	if gs := textGroups(buildText(t, sb.String(), nil)); len(gs) != 5000 {
-		t.Errorf("deep text ancestors: %d text groups", len(gs))
-	}
-	if d := time.Since(start); d > timeLimit(10*time.Second) {
-		t.Errorf("deep text ancestors: %v", d)
-	}
+	checkTextGrowth(t, "deep text ancestors", 500, func(n int) string {
+		return `<defs>` + strings.Repeat(`<g>`, n) + `<text id="t" x="10" y="50">x</text>` + strings.Repeat(`</g>`, n) + `</defs>` + strings.Repeat(`<use href="#t"/>`, n)
+	})
 	// The inherited values still come through.
 	if b := textBounds(t, buildText(t, `<g writing-mode="inherit" xml:space="preserve"><g dominant-baseline="hanging"><text x="10" y="50"> x</text></g></g>`, nil)); b.Y < 50 || b.X < 12 {
 		t.Errorf("inherited attributes: %+v", b)

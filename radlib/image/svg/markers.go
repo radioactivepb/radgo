@@ -199,6 +199,7 @@ func (c *conv) marker(m *Element, v vertex, isStart bool, strokeWidth float64, o
 	if mw <= 0 || mh <= 0 {
 		return
 	}
+	c.spendRepeat(m)
 	vb, hasVB := parseViewBox(m)
 	if hasVB && (vb.W <= 0 || vb.H <= 0) {
 		return

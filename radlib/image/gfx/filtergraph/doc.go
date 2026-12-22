@@ -33,16 +33,19 @@
 // two with 256-entry tables when a node's colour space differs from its
 // input's, as Chrome and resvg do. A result is freed once no later node
 // names it. Blurs use three box blurs from σ = 2 up, as the spec
-// allows, and a true Gaussian below; σ is capped at gfx.MaxBlurSigma
-// pixels.
+// allows, and a true Gaussian below. Past σ = 48 pixels they blur a
+// shrunk copy and scale the result up, so σ has no upper limit (unlike
+// gfx's own blurs, capped at gfx.MaxBlurSigma).
 //
 // # Limits
 //
 // Apply checks [Options] before it allocates: the region's pixels
 // (MaxPixels), the node count (MaxNodes), the pixels of buffers alive
 // at once (MaxLive) and the total work (MaxWork, charged by each node
-// before it runs: about its pixels times a per-primitive cost, octaves
-// for Turbulence, kernel size for ConvolveMatrix). Passing one returns
+// before it runs: its pixels times a per-primitive cost, octaves for
+// Turbulence, kernel size for ConvolveMatrix, plus the buffers and
+// colour conversions it needs). A unit of work is about a nanosecond on
+// a 2020s server core. Passing one returns
 // [ErrTooLarge], so a hostile graph costs a bounded amount of time and
 // memory. Kernel orders are capped at [MaxConvolveOrder] per axis and
 // octaves at [MaxTurbulenceOctaves].

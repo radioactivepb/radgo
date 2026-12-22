@@ -24,9 +24,12 @@ type evalCtx struct {
 	xf     gfx.Affine  // user units to region-local pixels
 	sx, sy float64     // |scale| of xf
 	src    *gfx.Surface
-	work   int64
-	live   int64
-	opts   Options
+	// work and live point at the counters: Options.Work and
+	// Options.Live when given, so nested Apply calls share them, or
+	// own and ownLive. ownLive always counts this Apply's live pixels.
+	work, live   *int64
+	own, ownLive int64
+	opts         Options
 
 	sourceGraphic, sourceAlpha, transparent *buffer
 }
@@ -49,37 +52,45 @@ func (c *evalCtx) charge(perPixel float64) error {
 // chargeN counts work of perPixel operations on n pixels.
 func (c *evalCtx) chargeN(n, perPixel float64) error {
 	w := n * math.Max(perPixel, 1)
-	if !(w <= float64(c.opts.MaxWork-c.work)) {
+	if !(w <= float64(c.opts.MaxWork-*c.work)) {
 		return fmt.Errorf("%w: work", ErrTooLarge)
 	}
-	c.work += int64(w)
+	*c.work += int64(w)
 	return nil
 }
 
 // alloc returns a new transparent buffer, counting it as live.
 func (c *evalCtx) alloc(linear bool) (*buffer, error) {
 	n := c.pixels()
-	if c.live+n > c.opts.MaxLive {
+	if *c.live+n > c.opts.MaxLive {
 		return nil, fmt.Errorf("%w: live buffers", ErrTooLarge)
 	}
-	c.live += n
+	c.addLive(n)
 	return &buffer{pix: make([]byte, c.w*c.h*4), linear: linear, sub: image.Rect(0, 0, c.w, c.h)}, nil
 }
 
 // scratch counts n pixels of temporary memory as live until the
 // returned function is called.
 func (c *evalCtx) scratch(n int64) (func(), error) {
-	if n < 0 || c.live+n > c.opts.MaxLive {
+	if n < 0 || *c.live+n > c.opts.MaxLive {
 		return nil, fmt.Errorf("%w: live buffers", ErrTooLarge)
 	}
-	c.live += n
-	return func() { c.live -= n }, nil
+	c.addLive(n)
+	return func() { c.addLive(-n) }, nil
+}
+
+// addLive counts n more (or, negative, fewer) live pixels.
+func (c *evalCtx) addLive(n int64) {
+	if c.live != &c.ownLive {
+		*c.live += n
+	}
+	c.ownLive += n
 }
 
 // free stops counting a buffer as live.
 func (c *evalCtx) free(b *buffer) {
 	if b != nil && b.pix != nil {
-		c.live -= c.pixels()
+		c.addLive(-c.pixels())
 		b.pix = nil
 	}
 }
@@ -144,7 +155,19 @@ func (g *Graph) Apply(src *gfx.Surface, opts *Options) (dst *gfx.Surface, at ima
 		sx: math.Abs(t.A), sy: math.Abs(t.D),
 		src: src, opts: o,
 	}
+	c.work, c.live = &c.own, &c.ownLive
+	if o.Work != nil {
+		c.work = o.Work
+	}
+	if o.Live != nil {
+		c.live = o.Live
+	}
 	out, err := c.run(g)
+	if o.Live != nil {
+		// Everything this Apply counted is released: the result
+		// belongs to the caller.
+		*o.Live -= c.ownLive
+	}
 	if err != nil {
 		return nil, at, err
 	}

@@ -120,19 +120,31 @@ func presentationDecl(r *property.Registry, name, value string) (css.Declaration
 	if r.Valid(name, vs) || property.HasVar(vs) {
 		return d, true
 	}
-	px := make([]css.Value, len(vs))
-	changed := false
-	for i, v := range vs {
-		px[i] = v
-		if v.Type == css.Number {
-			px[i].Type, px[i].Unit, changed = css.Dimension, "px", true
-		}
-	}
+	px, changed := numbersToPx(vs, name == "filter")
 	if changed && r.Valid(name, px) {
 		d.Value = px
 		return d, true
 	}
 	return css.Declaration{}, false
+}
+
+// numbersToPx turns bare numbers into px lengths, inside functions too
+// when deep is set (filter="blur(4)", accepted by browsers in the
+// attribute). The zero amount and angle arguments stay numbers.
+func numbersToPx(vs []css.Value, deep bool) ([]css.Value, bool) {
+	px := make([]css.Value, len(vs))
+	changed := false
+	for i, v := range vs {
+		px[i] = v
+		switch {
+		case v.Type == css.Number:
+			px[i].Type, px[i].Unit, changed = css.Dimension, "px", true
+		case deep && (v.IsFunction("blur") || v.IsFunction("drop-shadow")):
+			ch, c := numbersToPx(v.Children, false)
+			px[i].Children, changed = ch, changed || c
+		}
+	}
+	return px, changed
 }
 
 // fontSizes are the absolute font-size keywords, in px.

@@ -348,9 +348,41 @@ func TestReviewFixes2(t *testing.T) {
 	if px(out, 2, 2) != gfx.RGB(1, 2, 3) {
 		t.Fatalf("huge subregion: %v", px(out, 2, 2))
 	}
-	// A plain blur needs only its output beyond the source.
+	// A plain blur needs its output and its padded scratch copy beyond
+	// the source: 10x10 grown by the reach of 6 each side.
 	g = &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: GaussianBlur{StdDevX: 2, StdDevY: 2}}}}
-	if _, _, err := g.Apply(gfx.NewSurface(10, 10), &Options{MaxLive: 200}); err != nil {
+	if _, _, err := g.Apply(gfx.NewSurface(10, 10), &Options{MaxLive: 200 + 22*22}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := g.Apply(gfx.NewSurface(10, 10), &Options{MaxLive: 199 + 22*22}); !errors.Is(err, ErrTooLarge) {
+		t.Fatal(err)
+	}
+}
+
+func TestSharedCounters(t *testing.T) {
+	// A nested Apply, run from an Image op, shares the work and live
+	// counters and their limits with the outer one.
+	var work, live int64
+	inner := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Flood{Color: gfx.RGB(1, 2, 3)}}}}
+	var innerErr error
+	outer := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Image{Draw: func(cv gfx.Canvas) {
+		_, _, innerErr = inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450, Work: &work, Live: &live})
+	}}}}}
+	if _, _, err := outer.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450, Work: &work, Live: &live}); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(innerErr, ErrTooLarge) {
+		t.Fatalf("inner Apply did not see the outer's work: %v (work %d)", innerErr, work)
+	}
+	if live != 0 {
+		t.Fatalf("live pixels left counted: %d", live)
+	}
+}
+
+func TestSharedCountersAlone(t *testing.T) {
+	// The inner graph alone fits the limit used above.
+	inner := &Graph{Region: gfx.Rect{W: 10, H: 10}, Nodes: []Node{{Op: Flood{Color: gfx.RGB(1, 2, 3)}}}}
+	if _, _, err := inner.Apply(gfx.NewSurface(10, 10), &Options{MaxWork: 450}); err != nil {
 		t.Fatal(err)
 	}
 }

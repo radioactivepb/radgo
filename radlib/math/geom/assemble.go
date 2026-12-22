@@ -195,13 +195,7 @@ func nest(outers, holes []Ring, w *budget) (MultiPolygon, error) {
 	for _, h := range holes {
 		hb := BoundsOf(h...)
 		best := int32(-1)
-		for box, i := range tree.Search(hb) {
-			if err := w.spend(1); err != nil {
-				return nil, err
-			}
-			if !box.ContainsRect(hb) {
-				continue
-			}
+		for i := range tree.covering(hb, w) {
 			in, err := ringInRing(h, index(i), CounterClockwise, w)
 			if err != nil {
 				return nil, err
@@ -220,6 +214,9 @@ func nest(outers, holes []Ring, w *budget) (MultiPolygon, error) {
 				}
 			}
 			best = i
+		}
+		if err := w.spend(0); err != nil {
+			return nil, err
 		}
 		if best < 0 {
 			return nil, errEngine
@@ -246,7 +243,11 @@ func ringInRing(r Ring, ix *ringIndex, orient Orientation, w *budget) (bool, err
 		}
 	}
 	for k, p := range r {
-		switch ix.cone(p, r[(k+1)%len(r)], orient) {
+		loc, err := ix.cone(p, r[(k+1)%len(r)], orient, w)
+		if err != nil {
+			return false, err
+		}
+		switch loc {
 		case Inside:
 			return true, nil
 		case Outside:

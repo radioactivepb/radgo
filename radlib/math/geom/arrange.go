@@ -19,6 +19,10 @@ type iseg struct {
 // another's end point.
 type frag = iseg
 
+// crossCost is what one crossing counts against MaxWork: about the time
+// to compute it and to store and sort its pixel, in ordinary steps.
+const crossCost = 32
+
 // addEdge appends the directed ring edge p→q of input k to segs.
 func addEdge(segs []iseg, p, q Point, k int) []iseg {
 	switch {
@@ -66,24 +70,29 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	crossings := 0
 	own := make([][]Point, len(segs)) // each segment's own crossing pixels
 	for i, s := range segs {
-		for _, j := range stree.Search(es[i].Box) {
-			if err := w.spend(1); err != nil {
-				return nil, err
-			}
+		err := searchAlong(stree, es[i].Box, s.a, s.b, w, func(j int32) error {
 			if int(j) <= i {
-				continue
+				return nil // the search for j tests this pair, and pays for both
+			}
+			if err := w.spend(matchCost); err != nil {
+				return err
 			}
 			t := segs[j]
-			if properCrossG(s.a, s.b, t.a, t.b) {
-				crossings++
-				if crossings > lim.maxIntersections() {
-					return nil, fmt.Errorf("geom: %s: more than %d crossings: %w", w.op, lim.maxIntersections(), ErrTooLarge)
-				}
-				c := crossPixel(s.a, s.b, t.a, t.b)
-				hot[c] = struct{}{}
-				own[i] = append(own[i], c)
-				own[j] = append(own[j], c)
+			if !properCrossG(s.a, s.b, t.a, t.b) {
+				return nil
 			}
+			crossings++
+			if crossings > lim.maxIntersections() {
+				return fmt.Errorf("geom: %s: more than %d crossings: %w", w.op, lim.maxIntersections(), ErrTooLarge)
+			}
+			c := crossPixel(s.a, s.b, t.a, t.b)
+			hot[c] = struct{}{}
+			own[i] = append(own[i], c)
+			own[j] = append(own[j], c)
+			return w.spend(crossCost)
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	hs := make([]RTreeEntry[Point], 0, len(hot))
@@ -113,19 +122,21 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 		box := BoundsOf(s.a, s.b)
 		box = Rect{Point{box.Min.X - 0.5, box.Min.Y - 0.5}, Point{box.Max.X + 0.5, box.Max.Y + 0.5}}
 		cand, path = cand[:0], path[:0]
-		for _, c := range htree.Search(box) {
-			if err := w.spend(1); err != nil {
-				return nil, err
-			}
+		err := searchAlong(htree, box, s.a, s.b, w, func(c Point) error {
 			switch {
 			case farFromLine(s.a, s.b, c, 1):
 				// Neither on the path nor on any fragment of it: those
 				// lie within √2/2 of the line.
+				return w.spend(1)
 			case hitsPixel(s.a, s.b, c):
 				path = append(path, c)
 			default:
 				cand = append(cand, c)
 			}
+			return w.spend(matchCost)
+		})
+		if err != nil {
+			return nil, err
 		}
 		// Path vertices other than the ends and the segment's own
 		// crossing pixels are touches: another vertex or crossing on it.

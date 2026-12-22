@@ -157,6 +157,52 @@ func farFromLine(a, b, c Point, k float64) bool {
 	return math.Abs(cr)-4*epsilon*(math.Abs(p)+math.Abs(q)) > k*(math.Abs(dx)+math.Abs(dy))
 }
 
+// boxFarFromLine reports that every point of box r is certainly more
+// than |dx|+|dy| from the line through grid points ab in the units of
+// farFromLine, so that r holds no pixel centre that farFromLine(a, b, c,
+// 1) keeps and no segment that meets ab. false means "maybe not".
+func boxFarFromLine(a, b Point, r Rect) bool {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	ex, ey := (r.Min.X/2+r.Max.X/2)-a.X, (r.Min.Y/2+r.Max.Y/2)-a.Y
+	p, q := float64(dx*ey), float64(dy*ex)
+	hx, hy := (r.Max.X-r.Min.X)/2, (r.Max.Y-r.Min.Y)/2
+	// The added 3 covers the 1 above and the rounding of the centre and
+	// the half sizes, which is below 1 for grid coordinates.
+	return math.Abs(p-q)-8*epsilon*(math.Abs(p)+math.Abs(q)) >
+		float64(math.Abs(dx)*(hy+3))+float64(math.Abs(dy)*(hx+3))
+}
+
+// searchAlong calls f for the entries of t whose box overlaps r, and
+// skips parts of the tree that are far from the line through ab. A
+// diagonal segment is near few of the entries in its bounding box. It
+// spends nodeCost per tree node; f spends what it does with an entry.
+func searchAlong[T any](t *RTree[T], r Rect, a, b Point, w *budget, f func(T) error) error {
+	if t.root == nil {
+		return nil
+	}
+	stack := []*rnode[T]{t.root}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if err := w.spend(nodeCost); err != nil {
+			return err
+		}
+		for i := range n.entries {
+			e := &n.entries[i]
+			switch {
+			case !e.box.Overlaps(r):
+			case n.leaf:
+				if err := f(e.value); err != nil {
+					return err
+				}
+			case !boxFarFromLine(a, b, e.box):
+				stack = append(stack, e.child)
+			}
+		}
+	}
+	return nil
+}
+
 // hitsPixel reports whether the closed segment ab meets the half-open
 // pixel [X−½, X+½) × [Y−½, Y+½) of grid point c. Pixels tile the plane,
 // so every point lies in exactly one; the exact test keeps snap rounding

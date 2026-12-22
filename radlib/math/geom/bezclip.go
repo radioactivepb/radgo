@@ -1,6 +1,7 @@
 package geom
 
 import (
+	"cmp"
 	"math"
 	"slices"
 )
@@ -10,9 +11,15 @@ import (
 // (the point is d.Eval(U)), and P is the point at T on c. For each hit,
 // P and d.Eval(U) are within tol of each other. A touch is reported
 // where the curves come within tol/2 of each other, and may be where
-// they come within tol. Hits joined by a stretch where each curve stays
-// within 2·tol of the other count as one; a point where one curve
-// crosses itself on the other gives a hit for each of its parameters.
+// they come within tol, and an end point of one curve within tol of the
+// other always is, unless it counts as one with another hit. Two hits do
+// when a point on each curve can move from one hit to the other, neither
+// ever turning back, with the two at most 2·tol apart (to about 1
+// percent); the hit where the curves are closest is kept. So a point
+// where one curve crosses itself on the other gives a hit for each of its
+// parameters.
+// With a small tol, nearly equal curves around a near-cusp or a narrow
+// loop can need too much work to decide this; then both hits are returned.
 //
 // overlap is true when the curves share a piece of positive length
 // (for example d is part of c, or c reversed, or both are straight and
@@ -27,9 +34,11 @@ import (
 // and stopping when both pieces are straight within tol. Work is bounded
 // independent of tol: a tol below 1e-12 of the curves' size, or below
 // 2^-48 of their largest |coordinate| (16 units in the last place), or
-// not finite, is raised to that. Two curves that nearly coincide over a long
-// stretch without sharing it exactly can hit the work bound; the hits
-// found by then are returned. When more than 9 remain, the closest
+// not finite, is raised to that. For two curves that nearly coincide
+// over a long stretch without sharing it exactly, the search looks for
+// the places where one changes sides of the other, in 256 steps along
+// each curve; it can miss two crossings that lie closer together than a
+// step, or one next to a cusp. When more than 9 hits remain, the closest
 // neighbours are merged until 9 do. A non-finite control point gives no
 // hits.
 //
@@ -82,18 +91,13 @@ func (c CubicBez) IntersectCubic(d CubicBez, tol float64) (hits []CurveHit, over
 		}
 		return ov, true
 	}
-	// A first pass at a coarse tolerance is cheap: a stretch where the
-	// curves nearly coincide is short at that tolerance. The fine pass
-	// may spend its work bound on such a stretch; then the coarse pass's
-	// hits that are within tol are kept too (merge joins duplicates).
-	coarse := &cubicX{c: cs, d: ds, tol: max(stol, 1e-6*size)}
-	coarseDone := coarse.clip()
-	if done := x.clip(); !done || !coarseDone {
-		for _, h := range coarse.hits {
-			if h.gap <= stol {
-				x.hits = append(x.hits, h)
-			}
-		}
+	x.ends()
+	if !x.clip(bpiece{cs, 0, 1}, bpiece{ds, 0, 1}, cubicWork, cubicMaxRaw) {
+		// The curves nearly coincide somewhere. Search piece by piece,
+		// so that such a stretch uses up only its own pieces' steps, and
+		// look for crossings inside the stretch by the side of the curve.
+		x.pieces()
+		x.signChanges()
 	}
 	hits = x.merge()
 	for i := range hits {
@@ -111,6 +115,12 @@ type cubicX struct {
 
 type cubicHit struct {
 	t, u, gap float64
+	end       bool // t or u is 0 or 1
+}
+
+// better reports whether h rather than o should stand for both.
+func (h cubicHit) better(o cubicHit) bool {
+	return h.gap < o.gap || h.gap == o.gap && h.end && !o.end
 }
 
 // bpiece is the part of a curve between parameters t0 and t1.
@@ -142,21 +152,126 @@ func (p bpiece) sub(a, b float64) bpiece {
 	return bpiece{p.b.Sub(a, b), p.t0 + a*w, p.t0 + b*w}
 }
 
-// cubicWork bounds the piece pairs one call examines.
-const cubicWork = 1 << 14
+// ends adds a hit for each end point of c and d that lies within tol of
+// the other curve, so that curves joined at an end always meet there.
+func (x *cubicX) ends() {
+	add := func(t, u float64) {
+		gap := x.c.Eval(t).Dist(x.d.Eval(u))
+		if gap > x.tol {
+			return
+		}
+		if gap <= 0x1p-50 {
+			gap = 0 // only rounding; merge then prefers the end
+		}
+		x.hits = append(x.hits, cubicHit{t, u, gap, true})
+	}
+	for _, e := range [2]float64{0, 1} {
+		u, _ := nearestT(x.d, x.c.Eval(e), x.tol)
+		add(e, u)
+		t, _ := nearestT(x.c, x.d.Eval(e), x.tol)
+		add(t, e)
+	}
+}
 
-// cubicMaxRaw bounds the raw hits one search keeps. Curves that cross
-// make a few raw hits per crossing; more mean the curves nearly
-// coincide over a stretch.
-const cubicMaxRaw = 256
+// signChanges finds crossings of curves that nearly coincide, where the
+// clipping search runs out of steps: it walks along each curve and looks
+// for places where the side of the other curve it is on changes, then
+// narrows them down by bisection. Two crossings between neighbouring
+// samples cancel out and are missed.
+func (x *cubicX) signChanges() {
+	x.sideScan(x.c, x.d, func(t, u, gap float64) {
+		x.hits = append(x.hits, cubicHit{t: t, u: u, gap: gap})
+	})
+	x.sideScan(x.d, x.c, func(u, t, gap float64) {
+		x.hits = append(x.hits, cubicHit{t: t, u: u, gap: gap})
+	})
+}
 
-// clip runs the clipping search and reports whether it finished within
-// the work bound.
-func (x *cubicX) clip() bool {
+func (x *cubicX) sideScan(p, q CubicBez, add func(tp, tq, gap float64)) {
+	const n = 256
+	dq := q.Deriv()
+	// side returns the parameter w of q's nearest point in [lo, hi], and
+	// a value whose sign tells the side of q that p's point at t is on.
+	side := func(t, lo, hi float64) (w, s float64) {
+		pt := p.Eval(t)
+		w, _ = closestT(q.Sub(lo, hi), pt)
+		w = lo + w*(hi-lo)
+		return w, dq.Eval(w).Cross(pt.Sub(q.Eval(w)))
+	}
+	// nearest is side over the whole of q, in quarters so that it finds
+	// the right branch near a point where q crosses itself.
+	nearest := func(t float64) (w, s float64) {
+		pt, best := p.Eval(t), math.Inf(1)
+		for i := range 4 {
+			wi, si := side(t, float64(i)/4, float64(i+1)/4)
+			if d := q.Eval(wi).Dist(pt); d < best {
+				w, s, best = wi, si, d
+			}
+		}
+		return w, s
+	}
+	for k := range n {
+		t0, t1 := float64(k)/n, float64(k+1)/n
+		w0, s0 := nearest(t0)
+		// Follow the same branch of q to t1.
+		w1, s1 := side(t1, max(w0-1.0/16, 0), min(w0+1.0/16, 1))
+		if s0*s1 < 0 {
+			lo, hi := max(min(w0, w1)-1.0/n, 0), min(max(w0, w1)+1.0/n, 1)
+			a, b := t0, t1
+			for range 50 {
+				m := a + (b-a)/2
+				if _, s := side(m, lo, hi); s*s0 > 0 {
+					a = m
+				} else {
+					b = m
+				}
+			}
+			w, _ := side(b, lo, hi)
+			if gap := p.Eval(b).Dist(q.Eval(w)); gap <= x.tol {
+				add(b, w, gap)
+			}
+		}
+	}
+}
+
+// Bounds on one call: cubicWork piece pairs for the search over the whole
+// curves, and when that does not finish, pieceWork for each pair of 1/16
+// of each curve. cubicMaxRaw and pieceMaxRaw bound the hits each search
+// keeps. Curves that cross make a few raw hits per crossing; more mean
+// the curves nearly coincide over a stretch.
+const (
+	cubicWork   = 1 << 12
+	cubicMaxRaw = 64
+	pieceWork   = 1 << 9
+	pieceMaxRaw = 16
+)
+
+// pieces runs the clipping search on every pair of 1/16 of c and d.
+func (x *cubicX) pieces() {
+	const n = 16
+	var ds [n]bpiece
+	for j := range ds {
+		ds[j] = bpiece{x.d, 0, 1}.sub(float64(j)/n, float64(j+1)/n)
+	}
+	for i := range n {
+		a := bpiece{x.c, 0, 1}.sub(float64(i)/n, float64(i+1)/n)
+		for _, b := range ds {
+			x.clip(a, b, pieceWork, pieceMaxRaw)
+		}
+	}
+}
+
+// clip runs the clipping search on two pieces and reports whether it
+// finished before it looked at work pairs or found maxRaw hits.
+func (x *cubicX) clip(pa, pb bpiece, work, maxRaw int) bool {
 	type pair struct{ a, b bpiece }
-	stack := []pair{{bpiece{x.c, 0, 1}, bpiece{x.d, 0, 1}}}
+	stack := []pair{{pa, pb}}
 	tol := x.tol
-	for steps := 0; len(stack) > 0 && steps < cubicWork && len(x.hits) < cubicMaxRaw; steps++ {
+	maxRaw += len(x.hits)
+	for steps := 0; len(stack) > 0; steps++ {
+		if steps >= work || len(x.hits) >= maxRaw {
+			return false
+		}
 		pr := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		a, b := pr.a, pr.b
@@ -199,7 +314,7 @@ func (x *cubicX) clip() bool {
 		}
 		stack = append(stack, pair{a2, b2})
 	}
-	return len(stack) == 0
+	return true
 }
 
 // fatClip returns the local parameter range [lo, hi] of a outside which
@@ -299,7 +414,7 @@ func (x *cubicX) flatHit(a, b bpiece) bool {
 	if gap > x.tol {
 		return false
 	}
-	h := cubicHit{t, u, gap}
+	h := cubicHit{t: t, u: u, gap: gap}
 	// Where the curves nearly coincide, the search finds one hit per
 	// small piece, one after the other; join each to the one before.
 	if n := len(x.hits); n > 0 {
@@ -308,8 +423,8 @@ func (x *cubicX) flatHit(a, b bpiece) bool {
 		if b.t < a.t {
 			a, b = b, a
 		}
-		if x.joined(a, b) {
-			if h.gap < last.gap {
+		if x.even(a, b, 8) {
+			if h.better(last) {
 				x.hits[n-1] = h
 			}
 			return true
@@ -347,8 +462,11 @@ func (x *cubicX) newton(t, u float64, a, b bpiece) (float64, float64, float64) {
 	return t, u, gap
 }
 
-// merge sorts the hits by t and joins neighbours that joined accepts,
-// keeping the one with the smallest gap. At most 9 remain.
+// merge sorts the hits by t, then u, and joins neighbours that joined
+// accepts, keeping the one with the smallest gap. Where one curve passes
+// a point more than once, hits with nearly the same t and different u
+// come mixed, so each hit is compared with a few kept before it. At most
+// 9 remain.
 func (x *cubicX) merge() []CurveHit {
 	hs := x.hits
 	slices.SortFunc(hs, func(a, b cubicHit) int {
@@ -358,18 +476,27 @@ func (x *cubicX) merge() []CurveHit {
 		case a.t > b.t:
 			return 1
 		}
-		return 0
+		return cmp.Compare(a.u, b.u)
 	})
 	var out []cubicHit
 	for _, h := range hs {
-		if n := len(out); n > 0 && x.joined(out[n-1], h) {
-			if h.gap < out[n-1].gap {
-				out[n-1] = h
+		// h may join several kept hits that did not join each other.
+		for k := len(out) - 1; k >= max(len(out)-4, 0); k-- {
+			a, b := out[k], h
+			if b.t < a.t {
+				a, b = b, a
 			}
-			continue
+			if !x.joined(a, b) {
+				continue
+			}
+			if !h.better(out[k]) {
+				h = out[k]
+			}
+			out = slices.Delete(out, k, k+1)
 		}
 		out = append(out, h)
 	}
+	slices.SortStableFunc(out, func(a, b cubicHit) int { return cmp.Compare(a.t, b.t) })
 	// More than 9 means the curves nearly coincide somewhere: merge the
 	// two neighbours closest in parameters until 9 remain, so that
 	// dense runs collapse and isolated crossings stay.
@@ -380,7 +507,7 @@ func (x *cubicX) merge() []CurveHit {
 				k, best = i, d
 			}
 		}
-		if out[k+1].gap < out[k].gap {
+		if out[k+1].better(out[k]) {
 			out[k] = out[k+1]
 		}
 		out = slices.Delete(out, k+1, k+2)
@@ -392,29 +519,270 @@ func (x *cubicX) merge() []CurveHit {
 	return res
 }
 
-// joined reports whether hits a and b (a.t ≤ b.t) are one: c stays
-// within 2·tol of d at three points between a.t and b.t, and d within
-// 2·tol of c between a.u and b.u. Testing both sides keeps apart the
-// two hits where one curve crosses itself on the other (same point,
-// different parameters). Each side is compared with the part of the
-// other curve around the hits' range.
+// joined reports whether hits a and b are one: whether two walkers can go
+// along c from a.t to b.t and along d from a.u to b.u, never stepping
+// back, and stay within 2·tol of each other (the Fréchet distance of the
+// two stretches is at most 2·tol). So hits on a stretch where the curves
+// nearly coincide are one, but two hits where one curve crosses itself on
+// the other are not: between them at least one curve goes around a loop
+// alone, or both go around it in opposite directions.
+//
+// Tests on the curves come first: apart finds points of one stretch that
+// are over 2·tol from the other; even and together find a walk on nearly
+// equal curves. Then the walk is decided on polylines with a known error,
+// made finer until the error does not matter. When that takes too many
+// points the hits stay two.
 func (x *cubicX) joined(a, b cubicHit) bool {
-	near := func(p, q CubicBez, p0, p1, q0, q1 float64) bool {
-		if p0 == p1 {
-			return true
-		}
-		lo, hi := min(q0, q1), max(q0, q1)
-		w := max((hi-lo)/2, 1.0/1024)
-		lo, hi = max(lo-w, 0), min(hi+w, 1)
-		piece := q.Sub(lo, hi)
-		for _, f := range [3]float64{0.25, 0.5, 0.75} {
-			if _, dist := closestT(piece, p.Eval(p0+f*(p1-p0))); dist > 2*x.tol {
-				return false
-			}
-		}
+	if a.t == b.t && a.u == b.u {
 		return true
 	}
-	return near(x.c, x.d, a.t, b.t, a.u, b.u) && near(x.d, x.c, a.u, b.u, a.t, b.t)
+	if x.apart(x.c, x.d, a.t, b.t, a.u, b.u) || x.apart(x.d, x.c, a.u, b.u, a.t, b.t) {
+		return false
+	}
+	if x.even(a, b, 64) || x.together(a, b) {
+		return true
+	}
+	d := 2 * x.tol
+	for eps := x.tol / 8; eps > x.tol/1000; eps /= 8 {
+		ps, ok := polyline(x.c, a.t, b.t, eps)
+		if !ok {
+			return false
+		}
+		qs, ok := polyline(x.d, a.u, b.u, eps)
+		if !ok || !walkWithin(ps, qs, d+2*eps) {
+			return false
+		}
+		if walkWithin(ps, qs, d-2*eps) {
+			return true
+		}
+	}
+	return false
+}
+
+// together tries to find a walk from a to b within 2·tol. It splits c's
+// stretch in halves and d's at the nearest points to c's, until walkers
+// at even speeds on each pair of parts stay together, which the control
+// points prove. true is certain; false means that this found no walk.
+func (x *cubicX) together(a, b cubicHit) bool {
+	d := 2 * x.tol
+	type pair struct{ p, q CubicBez }
+	first := pair{stretch(x.c, a.t, b.t), stretch(x.d, a.u, b.u)}
+	if first.p.P0.Dist(first.q.P0) > d || first.p.P3.Dist(first.q.P3) > d {
+		return false
+	}
+	stack := []pair{first}
+	for steps := 0; len(stack) > 0; steps++ {
+		if steps > 1024 || len(stack) > 24 {
+			return false
+		}
+		pr := stack[len(stack)-1]
+		p, q := pr.p, pr.q
+		if max(p.P1.Dist(q.P1), p.P2.Dist(q.P2)) <= d {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		p1, p2 := p.Split(0.5)
+		u, dist := closestT(q, p1.P3)
+		if dist > d {
+			return false
+		}
+		q1, q2 := q.Split(u)
+		stack[len(stack)-1] = pair{p2, q2}
+		stack = append(stack, pair{p1, q1})
+	}
+	return true
+}
+
+// stretch returns the part of b from t0 to t1, reversed when t1 < t0.
+func stretch(b CubicBez, t0, t1 float64) CubicBez {
+	if t0 > t1 {
+		s := b.Sub(t1, t0)
+		return CubicBez{s.P3, s.P2, s.P1, s.P0}
+	}
+	return b.Sub(t0, t1)
+}
+
+// polyline returns points of b from t0 to t1 so that walkers along b and
+// along the polyline through them can stay within eps of each other. ok
+// is false when that takes more than 1024 segments.
+func polyline(b CubicBez, t0, t1, eps float64) (pts []Point, ok bool) {
+	s := stretch(b, t0, t1)
+	pts = append(pts, s.P0)
+	stack := []CubicBez{s}
+	for len(stack) > 0 {
+		p := stack[len(stack)-1]
+		if chordWalk(p) <= eps {
+			stack = stack[:len(stack)-1]
+			pts = append(pts, p.P3)
+			continue
+		}
+		if len(pts)+len(stack) > 1024 {
+			return nil, false
+		}
+		l, r := p.Split(0.5)
+		stack[len(stack)-1] = r
+		stack = append(stack, l)
+	}
+	return pts, true
+}
+
+// chordWalk returns a bound on how far apart walkers along b and along
+// its chord have to be.
+func chordWalk(b CubicBez) float64 {
+	// A chord walked at an even speed is a cubic with control points on
+	// its thirds, and two cubics differ by no more than their control
+	// points do.
+	dev := max(b.P1.Dist(b.P0.Lerp(b.P3, 1.0/3)), b.P2.Dist(b.P0.Lerp(b.P3, 2.0/3)))
+	// When b moves one way along the chord, walkers can stay side by
+	// side, and only the distance across counts.
+	v := b.P3.Sub(b.P0)
+	l := v.Len()
+	if l == 0 {
+		return dev
+	}
+	a1, a2, a3 := v.Dot(b.P1.Sub(b.P0))/l, v.Dot(b.P2.Sub(b.P0))/l, l
+	if a1 >= 0 && a2 >= a1 && a3 >= a2 {
+		dev = min(dev, max(math.Abs(v.Cross(b.P1.Sub(b.P0))), math.Abs(v.Cross(b.P2.Sub(b.P0))))/l)
+	}
+	return dev
+}
+
+// even reports whether walkers at even speeds stay within 2·tol of each
+// other from a to b, at n+1 points.
+func (x *cubicX) even(a, b cubicHit, n int) bool {
+	for k := range n + 1 {
+		f := float64(k) / float64(n)
+		if x.c.Eval(a.t+f*(b.t-a.t)).Dist(x.d.Eval(a.u+f*(b.u-a.u))) > 2*x.tol {
+			return false
+		}
+	}
+	return true
+}
+
+// apart reports whether one of 27 points of p between p0 and p1 is more
+// than 2·tol from the stretch of q between q0 and q1. The points are
+// closer together toward the ends, where a small loop is easy to miss.
+func (x *cubicX) apart(p, q CubicBez, p0, p1, q0, q1 float64) bool {
+	if p0 == p1 {
+		return false
+	}
+	piece := q.Sub(min(q0, q1), max(q0, q1))
+	far := func(f float64) bool {
+		pt := p.Eval(p0 + f*(p1-p0))
+		return pt.Dist(q.Eval(q0+f*(q1-q0))) > 2*x.tol && !within(piece, pt, 2*x.tol)
+	}
+	for k := 1; k < 16; k++ {
+		if far(float64(k) / 16) {
+			return true
+		}
+	}
+	for f := 1.0 / 32; f > 1.0/2048; f /= 2 {
+		if far(f) || far(1-f) {
+			return true
+		}
+	}
+	return false
+}
+
+// within reports whether p is within d of b. It looks for the nearest
+// point in b as a whole and then in eighths of b, because near a point
+// where b crosses itself one search can end on the wrong branch.
+func within(b CubicBez, p Point, d float64) bool {
+	if _, dist := closestT(b, p); dist <= d {
+		return true
+	}
+	for i := range 8 {
+		if _, dist := closestT(b.Sub(float64(i)/8, float64(i+1)/8), p); dist <= d {
+			return true
+		}
+	}
+	return false
+}
+
+// walkWithin reports whether the Fréchet distance of the polylines ps
+// and qs (of at least two points) is at most d: whether two walkers can
+// go along them from start to end, never stepping back, and stay within
+// d of each other. It is Alt and Godau's free-space test: for each pair
+// of segments it finds which points of the cell's right and top edges
+// the walkers can reach.
+func walkWithin(ps, qs []Point, d float64) bool {
+	type span struct{ lo, hi float64 } // empty when lo > hi
+	none := span{1, 0}
+	// free returns the part of segment ab within d of p.
+	free := func(a, b, p Point) span {
+		v, w := b.Sub(a), a.Sub(p)
+		aa, bb, inA := v.Dot(v), v.Dot(w), w.Len() <= d
+		if aa == 0 {
+			if inA {
+				return span{0, 1}
+			}
+			return none
+		}
+		// The line passes p at |v×w|/|v|. Comparing that with d keeps d²
+		// from being lost in the much larger squares of a long segment.
+		l := math.Sqrt(aa)
+		h := math.Abs(v.Cross(w)) / l
+		if h > d {
+			return none
+		}
+		r := l * math.Sqrt((d-h)*(d+h))
+		s := span{max((-bb-r)/aa, 0), min((-bb+r)/aa, 1)}
+		// The ends of the segment decide the way into the next cell:
+		// take them from the distances, not from the rounded roots.
+		if inA {
+			s.lo = 0
+		}
+		if b.Dist(p) <= d {
+			s.hi = 1
+		}
+		return s
+	}
+	n, m := len(ps)-1, len(qs)-1
+	if ps[0].Dist(qs[0]) > d || ps[n].Dist(qs[m]) > d {
+		return false
+	}
+	// left[j] is the reachable part of qs[j]qs[j+1] for the walker at
+	// ps[i]; bottom that of ps[i]ps[i+1] for the other one at qs[j].
+	left := make([]span, m)
+	open := true
+	for j := range left {
+		left[j] = none
+		if f := free(qs[j], qs[j+1], ps[0]); open && f.lo == 0 && f.lo <= f.hi {
+			left[j] = f
+		}
+		open = left[j].lo == 0 && left[j].hi == 1
+	}
+	open = true
+	var bottom span
+	for i := range n {
+		bottom = none
+		if f := free(ps[i], ps[i+1], qs[0]); open && f.lo == 0 && f.lo <= f.hi {
+			bottom = f
+		}
+		open = bottom.lo == 0 && bottom.hi == 1
+		reached := bottom.lo <= bottom.hi
+		for j := range m {
+			right, top := none, none
+			inLeft, inBottom := left[j].lo <= left[j].hi, bottom.lo <= bottom.hi
+			if inLeft || inBottom {
+				reached = true
+				right = free(qs[j], qs[j+1], ps[i+1])
+				top = free(ps[i], ps[i+1], qs[j+1])
+				if !inBottom {
+					right.lo = max(right.lo, left[j].lo)
+				}
+				if !inLeft {
+					top.lo = max(top.lo, bottom.lo)
+				}
+			}
+			left[j], bottom = right, top
+		}
+		if !reached {
+			return false
+		}
+	}
+	return left[m-1].lo <= left[m-1].hi && left[m-1].hi == 1 ||
+		bottom.lo <= bottom.hi && bottom.hi == 1
 }
 
 // overlaps finds the pieces the curves share. Straight curves on one
@@ -424,8 +792,8 @@ func (x *cubicX) joined(a, b cubicHit) bool {
 // of the other curve and checks, for each pair of them in order along
 // c, that 33 points of c between them lie within tol/2 of d (for a
 // cubic offset from d, that bounds the offset between the points by
-// about tol), that the matching parameters on d run one way, and that
-// one point is more than tol from both ends (so the piece has length; a
+// about tol), that the matching parameters on d run one way (or simply
+// that sameSpeed holds), and that one point is more than tol from both ends (so the piece has length; a
 // closed curve's two ends are one point). It returns nil when the curves
 // share nothing of positive length.
 func (x *cubicX) overlaps() []CurveHit {
@@ -468,6 +836,10 @@ func (x *cubicX) overlaps() []CurveHit {
 	for i := 0; i+1 < len(cand); i++ {
 		a, b := cand[i], cand[i+1]
 		pa, pb := x.c.Eval(a.t), x.c.Eval(b.t)
+		if ua, ub, ok := x.sameSpeed(a, b); ok {
+			out = appendPiece(out, CurveHit{T: a.t, U: ua}, CurveHit{T: b.t, U: ub})
+			continue
+		}
 		shared, long := true, false
 		prev, dir := math.NaN(), 0.0
 		const n = 33
@@ -493,14 +865,53 @@ func (x *cubicX) overlaps() []CurveHit {
 		if !shared || !long {
 			continue
 		}
-		// Pieces that follow on from each other are one shared piece.
-		if n := len(out); n > 0 && out[n-1].T == a.t {
-			out[n-1] = CurveHit{T: b.t, U: b.u}
-			continue
-		}
-		out = append(out, CurveHit{T: a.t, U: a.u}, CurveHit{T: b.t, U: b.u})
+		out = appendPiece(out, CurveHit{T: a.t, U: a.u}, CurveHit{T: b.t, U: b.u})
 	}
 	return out
+}
+
+// appendPiece adds the shared piece from a to b to out. Pieces that
+// follow on from each other are one shared piece.
+func appendPiece(out []CurveHit, a, b CurveHit) []CurveHit {
+	if n := len(out); n > 0 && out[n-1].T == a.T {
+		out[n-1] = b
+		return out
+	}
+	return append(out, a, b)
+}
+
+// sameSpeed reports whether the piece of c between a and b runs along d
+// at an even rate: the points at equal fractions of both parameter
+// ranges are within tol/2 of each other, and one is more than tol from
+// both ends. Two cubics that trace the same curve always do, also where
+// it has a cusp or a sharp turn, near which the nearest point of d can
+// be on the wrong side of the turn. It returns the parameters on d; a
+// closed d's end may be taken as 0 or 1.
+func (x *cubicX) sameSpeed(a, b cubicHit) (ua, ub float64, ok bool) {
+	closed := x.d.P0.Dist(x.d.P3) <= x.tol
+	alts := func(u float64) []float64 {
+		if closed && (u == 0 || u == 1) {
+			return []float64{u, 1 - u}
+		}
+		return []float64{u}
+	}
+	pa, pb := x.c.Eval(a.t), x.c.Eval(b.t)
+	for _, ua := range alts(a.u) {
+		for _, ub := range alts(b.u) {
+			const n = 33
+			same, long := ua != ub, false
+			for k := 1; k <= n && same; k++ {
+				f := float64(k) / (n + 1)
+				p := x.c.Eval(a.t + (b.t-a.t)*f)
+				same = p.Dist(x.d.Eval(ua+(ub-ua)*f)) <= x.tol/2
+				long = long || p.Dist(pa) > x.tol && p.Dist(pb) > x.tol
+			}
+			if same && long {
+				return ua, ub, true
+			}
+		}
+	}
+	return 0, 0, false
 }
 
 // straightOverlap handles curves that both lie within tol/2 of one
@@ -677,8 +1088,12 @@ func closestT(b CubicBez, p Point) (t, dist float64) {
 func nearestT(b CubicBez, p Point, tol float64) (t, dist float64) {
 	t, dist = b.Nearest(p, tol/16)
 	lo, hi := max(t-1.0/64, 0), min(t+1.0/64, 1)
-	if u, d := closestT(b.Sub(lo, hi), p); d < dist {
-		t, dist = lo+u*(hi-lo), d
+	dist = b.Eval(t).Dist(p)
+	u, _ := closestT(b.Sub(lo, hi), p)
+	u = lo + u*(hi-lo)
+	// Measure on b itself: near the smallest tol, rounding in Sub counts.
+	if d := b.Eval(u).Dist(p); d < dist {
+		t, dist = u, d
 	}
 	return t, dist
 }

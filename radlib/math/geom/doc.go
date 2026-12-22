@@ -116,9 +116,9 @@
 //   - every result passes [MultiPolygon.Validate];
 //   - parts thinner than about Grid vanish and vertices closer than
 //     that merge (pass a coarser Grid to clean up more);
-//   - apart from that, a boolean result is within Grid·√2/2 of the
+//   - apart from that, a boolean result is within √2·Grid of the
 //     exact one, an offset within that plus the offset's Tolerance, a
-//     Minkowski sum within 3·Grid (its inputs are cleaned first, so
+//     Minkowski sum within 4·Grid (its inputs are cleaned first, so
 //     their thin parts vanish too);
 //   - results are the same bits on every platform: no step depends on
 //     how a platform rounds or fuses floating-point operations.

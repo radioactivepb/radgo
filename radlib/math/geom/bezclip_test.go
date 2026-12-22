@@ -388,7 +388,13 @@ func FuzzIntersectCubic(f *testing.F) {
 					found = true
 				}
 			}
-			if !found {
+			if found {
+				continue
+			}
+			// A polyline of 100 segments can cross where the curve passes
+			// just beyond the other's end; ask a finer one.
+			fine, _ := polyCrossings(c, d, 2000)
+			if slices.ContainsFunc(fine, func(p Point) bool { return p.Dist(x) <= 1e-2*size }) {
 				t.Fatalf("missed the crossing near %v; hits %v", x, hits)
 			}
 		}
@@ -404,6 +410,372 @@ func BenchmarkIntersectCubic(b *testing.B) {
 	for b.Loop() {
 		for _, p := range pairs {
 			p[0].IntersectCubic(p[1], 1e-9)
+		}
+	}
+}
+
+// Curves that differ only slightly along their whole length still give
+// their shared ends and their crossings, in either argument order.
+func TestIntersectCubicNearlyEqual(t *testing.T) {
+	cases := []struct {
+		name string
+		c, d CubicBez
+		at   []Point // points that must be among the hits
+	}{
+		{"one control point moved by 1e-6",
+			CubicBez{Pt(5, 5), Pt(3, 1), Pt(5, 3), Pt(3, 4)},
+			CubicBez{Pt(3, 4), Pt(5, 3), Pt(3.000001, 1), Pt(5, 5)},
+			[]Point{Pt(5, 5), Pt(3, 4), Pt(4.00083, 2.60704)}},
+		{"reversed",
+			CubicBez{Pt(4, 2), Pt(5, 4), Pt(3, 0), Pt(2, 4)},
+			CubicBez{Pt(2, 4), Pt(3, 0), Pt(5.000001, 4), Pt(4, 2)},
+			[]Point{Pt(4, 2), Pt(2, 4)}},
+	}
+	for _, tc := range cases {
+		for _, tol := range []float64{0, 1e-9, 1e-8} {
+			for _, p := range [2][2]CubicBez{{tc.c, tc.d}, {tc.d, tc.c}} {
+				hs, overlap := p[0].IntersectCubic(p[1], tol)
+				if overlap {
+					t.Errorf("%s, tol %g: overlap", tc.name, tol)
+				}
+				for _, want := range tc.at {
+					if !slices.ContainsFunc(hs, func(h CurveHit) bool { return h.P.Dist(want) < 1e-5 }) {
+						t.Errorf("%s, tol %g: no hit at %v in %v", tc.name, tol, want, hs)
+					}
+				}
+			}
+		}
+	}
+
+	// Two nearly equal curves that go around a loop in opposite
+	// directions cross twice at the loop's start.
+	c := CubicBez{Pt(2, 7), Pt(7, 0), Pt(8, 7), Pt(3, 4)}
+	d := CubicBez{Pt(3, 4), Pt(8.000000000750166, 7.000000003000614),
+		Pt(6.999999999572642, 2.061842413775607e-09), Pt(2.0000000008532655, 6.999999994663888)}
+	hs, _ := c.IntersectCubic(d, 1e-9)
+	n := 0
+	for _, h := range hs {
+		if h.P.Dist(Pt(4.147771, 4.563576)) < 1e-5 {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("opposite loops: %d hits at the crossing point, want one for each parameter: %v", n, hs)
+	}
+
+	// Random ones, against places where a dense walk along c sees it
+	// change sides of d and Newton steps confirm a crossing.
+	r := rand.New(rand.NewPCG(25, 6))
+	found := 0
+	for i := range 80 {
+		v := func() Point { return Pt(float64(r.IntN(9)), float64(r.IntN(9))) }
+		c := CubicBez{v(), v(), v(), v()}
+		e := math.Pow(10, -2-6*r.Float64())
+		move := func(p Point) Point {
+			if r.IntN(2) == 0 {
+				return p
+			}
+			return p.Add(Pt(e*(r.Float64()-0.5), e*(r.Float64()-0.5)))
+		}
+		d := CubicBez{move(c.P0), move(c.P1), move(c.P2), move(c.P3)}
+		if i%2 == 0 {
+			d = CubicBez{d.P3, d.P2, d.P1, d.P0}
+		}
+		tol := [3]float64{0, 1e-10, 1e-9}[i%3]
+		hs, overlap := c.IntersectCubic(d, tol)
+		if overlap {
+			continue
+		}
+		dd := d.Deriv()
+		pt, pu, ps := 0.0, 0.0, 0.0
+		const n = 1000
+		for k := range n + 1 {
+			tt := float64(k) / n
+			p := c.Eval(tt)
+			u, dist := closestT(d, p)
+			if dist < 50*max(tol, 1e-11) || u < 0.001 || u > 0.999 {
+				continue
+			}
+			s := dd.Eval(u).Cross(p.Sub(d.Eval(u)))
+			if ps*s < 0 && math.Abs(u-pu) < 0.02 && tt-pt < 0.02 && dist < 0.05 {
+				x := &cubicX{c: c, d: d, tol: 1e-12}
+				tx, ux, gap := (pt+tt)/2, (pu+u)/2, 0.0
+				for range 20 {
+					tx, ux, gap = x.newton(tx, ux, bpiece{c, 0, 1}, bpiece{d, 0, 1})
+				}
+				if gap <= 1e-13 && tx > pt-0.001 && tx < tt+0.001 {
+					found++
+					if !slices.ContainsFunc(hs, func(h CurveHit) bool { return math.Abs(h.T-tx) < 1e-5 }) {
+						t.Errorf("case %d, tol %g: no hit at t=%v u=%v\nc=%v\nd=%v\nhits=%v", i, tol, tx, ux, c, d, hs)
+					}
+				}
+			}
+			pt, pu, ps = tt, u, s
+		}
+	}
+	if found < 30 {
+		t.Errorf("only %d crossings to check", found)
+	}
+}
+
+// A shared piece with a cusp is an overlap at any tolerance and in
+// either order, although near the cusp the nearest point of the other
+// curve can be on the wrong side of it.
+func TestIntersectCubicSharedCusp(t *testing.T) {
+	c := CubicBez{Pt(0, 0), Pt(1, 1), Pt(0, 1), Pt(1, 0)}
+	d := c.Sub(0.25, 1)
+	for _, tol := range []float64{0, 1e-6, 1e-3, 1e-2} {
+		for order, p := range [2][2]CubicBez{{c, d}, {d, c}} {
+			hs, overlap := p[0].IntersectCubic(p[1], tol)
+			if !overlap || len(hs) != 2 || hs[0].P.Dist(d.P0) > tol+1e-12 || hs[1].P.Dist(d.P3) > tol+1e-12 {
+				t.Errorf("tol %g, order %d: %v, overlap %v", tol, order, hs, overlap)
+			}
+		}
+	}
+	// A closed curve and its reverse.
+	e := CubicBez{Pt(0, 0), Pt(3, 2), Pt(-3, 2), Pt(0, 0)}
+	if hs, overlap := e.IntersectCubic(CubicBez{e.P3, e.P2, e.P1, e.P0}, 1e-3); !overlap || len(hs) != 2 {
+		t.Errorf("closed curve reversed: %v, overlap %v", hs, overlap)
+	}
+}
+
+// Where one curve starts on a point the other passes twice, each pair of
+// parameters is one hit, in either order.
+func TestIntersectCubicNoDuplicates(t *testing.T) {
+	closed := CubicBez{Pt(0, 0), Pt(3, 2), Pt(-3, 2), Pt(0, 0)}
+	open := CubicBez{Pt(0, 0), Pt(1, -1), Pt(2, -1), Pt(3, -3)}
+	closed2 := CubicBez{Pt(0, 0), Pt(2, -3), Pt(-1, -3), Pt(0, 0)}
+	for _, tol := range []float64{0, 1e-9, 1e-6, 1e-3} {
+		for _, tc := range []struct {
+			c, d CubicBez
+			want int
+		}{{open, closed, 2}, {closed, open, 2}, {closed, closed2, 4}, {closed2, closed, 4}} {
+			if hs, overlap := tc.c.IntersectCubic(tc.d, tol); overlap || len(hs) != tc.want {
+				t.Errorf("tol %g: %d hits %v, overlap %v, want %d hits", tol, len(hs), hs, overlap, tc.want)
+			}
+		}
+	}
+}
+
+// Neighbouring hits are one when two points can move along the curves
+// from one to the other within 2·tol of each other, as documented.
+func TestIntersectCubicJoins(t *testing.T) {
+	r := rand.New(rand.NewPCG(25, 7))
+	pairs := 0
+	for i := range 2000 {
+		tol := [2]float64{0.1, 0.01}[i%2]
+		v := func() Point { return Pt(8*r.Float64(), r.Float64()) }
+		c, d := CubicBez{v(), v(), v(), v()}, CubicBez{v(), v(), v(), v()}
+		hs, overlap := c.IntersectCubic(d, tol)
+		if overlap {
+			continue
+		}
+		for k := 0; k+1 < len(hs); k++ {
+			a, b := hs[k], hs[k+1]
+			pairs++
+			var ps, qs []Point
+			for j := range 201 {
+				f := float64(j) / 200
+				ps = append(ps, c.Eval(a.T+f*(b.T-a.T)))
+				qs = append(qs, d.Eval(a.U+f*(b.U-a.U)))
+			}
+			if discreteWalk(ps, qs) <= 1.98*tol {
+				t.Errorf("tol %g: %v and %v should be one\nc=%v\nd=%v", tol, a, b, c, d)
+			}
+		}
+	}
+	if pairs < 500 {
+		t.Errorf("only %d pairs", pairs)
+	}
+}
+
+// discreteWalk returns the discrete Fréchet distance of the point lists:
+// the smallest possible largest distance between two walkers who jump
+// from point to point along them and never go back.
+func discreteWalk(ps, qs []Point) float64 {
+	row := make([]float64, len(qs))
+	for i, p := range ps {
+		diag := 0.0
+		for j, q := range qs {
+			best := 0.0
+			switch {
+			case i == 0 && j > 0:
+				best = row[j-1]
+			case i > 0 && j == 0:
+				best = row[0]
+			case i > 0:
+				best = min(diag, row[j], row[j-1])
+			}
+			diag, row[j] = row[j], max(best, p.Dist(q))
+		}
+	}
+	return row[len(row)-1]
+}
+
+// Two curves that go around a loop in opposite directions cross twice at
+// the point where they cross themselves, also when one is moved a little
+// or goes around the loop at another speed; and a narrow hairpin that
+// both follow the same way is one stretch.
+func TestIntersectCubicOppositeLoops(t *testing.T) {
+	c := CubicBez{Pt(2, 7), Pt(7, 0), Pt(8, 7), Pt(3, 4)}
+	const tol = 1e-3
+	r := rand.New(rand.NewPCG(25, 8))
+	for i := range 300 {
+		move := func(p Point) Point {
+			return p.Add(Pt(4*tol*(r.Float64()-0.5), 4*tol*(r.Float64()-0.5)))
+		}
+		d := CubicBez{move(c.P3), move(c.P2), move(c.P1), move(c.P0)}
+		hs, overlap := c.IntersectCubic(d, tol)
+		if overlap {
+			continue
+		}
+		n := 0
+		for _, h := range hs {
+			if h.P.Dist(Pt(4.147771, 4.563576)) < 0.05 {
+				n++
+			}
+		}
+		if n < 2 {
+			t.Errorf("case %d: %d hits at the crossing point, want 2: %v\nd=%v", i, n, hs, d)
+		}
+	}
+
+	// A near-cusp: a loop far narrower than its length.
+	for _, tc := range [][2]float64{{0.03, 1e-6}, {0.01, 1e-6}, {0.005, 1e-6}, {1e-4, 1e-10}} {
+		e, tol := tc[0], tc[1]
+		// (s², s³−e·s) for s in [−1, 1], as a Bézier curve.
+		c := CubicBez{Pt(1, e-1), Pt(-1.0/3, 1+e/3), Pt(-1.0/3, -1-e/3), Pt(1, 1-e)}
+		for i := range 8 {
+			move := func(p Point) Point {
+				return p.Add(Pt(4*tol*(r.Float64()-0.5), 4*tol*(r.Float64()-0.5)))
+			}
+			d := CubicBez{move(c.P3), move(c.P2), move(c.P1), move(c.P0)}
+			hs, overlap := c.IntersectCubic(d, tol)
+			if overlap {
+				continue
+			}
+			n := 0
+			for _, h := range hs {
+				if h.P.Dist(Pt(e, 0)) < e/4 {
+					n++
+				}
+			}
+			if n < 2 {
+				t.Errorf("e=%v, case %d: %d hits at the crossing point, want 2: %v", e, i, n, hs)
+			}
+		}
+	}
+}
+
+// Thin loops run in opposite directions, with crossings far apart along
+// the loop.
+func TestIntersectCubicThinLoops(t *testing.T) {
+	const tol = 1.08434888090683e-6
+	c := CubicBez{Pt(0.9925671920439626, 0.7595497423221992), Pt(0.5865279109399552, 0.15507373461135698),
+		Pt(0.5042285842466993, 0.027654144889909804), Pt(0.9925671920439626, 0.7595497423221992)}
+	d := CubicBez{Pt(0.9925689737528907, 0.7595491432725404), Pt(0.5865279701414307, 0.15507203377831347),
+		Pt(0.5042263223242412, 0.02765334355073926), Pt(0.992567326468206, 0.7595481801372733)}
+	if hs, _ := c.IntersectCubic(d, tol); !slices.ContainsFunc(hs, func(h CurveHit) bool { return h.T < 1e-3 && h.U > 0.999 }) {
+		t.Errorf("no hit at the shared end: %v", hs)
+	}
+	const w = 1e-8
+	c = CubicBez{Pt(1, -5e-5), Pt(-1.0/3, 1.16667e-4), Pt(-1.0/3, -1.16667e-4), Pt(1, 5e-5)}
+	d = CubicBez{c.P3.Add(Pt(w, w)), c.P2.Add(Pt(-w, w)), c.P1.Add(Pt(w, 0)), c.P0.Add(Pt(0, -w))}
+	hs, _ := c.IntersectCubic(d, w)
+	for _, want := range []float64{0.1465, 0.8535} {
+		if !slices.ContainsFunc(hs, func(h CurveHit) bool { return math.Abs(h.T-want) < 1e-3 && math.Abs(h.U-want) < 1e-3 }) {
+			t.Errorf("no crossing at T = U = %v: %v", want, hs)
+		}
+	}
+}
+
+// Cases where a crossing or an end hit was once merged into a hit that
+// is not the same, or one hit was returned twice.
+func TestIntersectCubicMergeCases(t *testing.T) {
+	for i, tc := range []struct {
+		c, d CubicBez
+		tol  float64
+		want [][2]float64 // parameters that must be among the hits; ends that join these are not listed
+		n    int          // number of hits, or 0 to skip
+	}{
+		{CubicBez{Pt(1, -0.0004112550995432901), Pt(-0.5208498984622782, 5.342699352971796e-05), Pt(-0.4204749907703621, -0.0005672401036773038), Pt(1, 0.00020965150783019021)},
+			CubicBez{Pt(0.9999999994893701, -0.0004112577380449244), Pt(-0.5208499008491105, 5.342483591355831e-05), Pt(-0.4204749915748219, -0.0005672401221213635), Pt(1.000000001298533, 0.00020965258289924017)},
+			2.37241e-9, [][2]float64{{0.7268235, 0.7268235}}, 0},
+		{CubicBez{Pt(1, -2.3378015650201186e-05), Pt(-0.9525328209504954, 2.6139779205038564e-05), Pt(-0.5785491813185636, -7.139214105830498e-05), Pt(1, 1.7492339459156942e-05)},
+			CubicBez{Pt(1.0000000152089583, 1.75024190908137e-05), Pt(-0.5785491965593105, -7.138807650046425e-05), Pt(-0.9525328354060474, 2.6150470459646916e-05), Pt(1.0000000175343868, -2.337054577749513e-05)},
+			1.17933e-8, [][2]float64{{0.12504, 0.15007}, {0.85003, 0.87504}, {0.65691, 0.34309}}, 0},
+		{CubicBez{Pt(0.35981241090827987, 0.1875932309473931), Pt(0.225340895018033, 0.49828903876874053), Pt(0.9618971047371861, 0.6712569160755486), Pt(0.04933383890374954, 0.22447693416483028)},
+			CubicBez{Pt(0.040826830225094035, 0.22441585446006346), Pt(0.9771860285005459, 0.6594236414689538), Pt(0.21533706070306072, 0.5118871579393568), Pt(0.3783333465109108, 0.21089396507770253)},
+			0.0094381698296481034, [][2]float64{{0.824227667, 0.743039353}}, 0},
+		{CubicBez{Pt(0.09972778793947379, 8.293400306154512e-05), Pt(0.6619028698022399, 0.00014950430643423206), Pt(0.46423209886769057, 8.488651747760136e-05), Pt(0.2652171948758154, 0.00013813020537856757)},
+			CubicBez{Pt(0.4526512809978909, 0.00011661869571963883), Pt(0.4939319079312898, 0.00011834503400373869), Pt(0.45999729570412623, 0.00012210353384167137), Pt(0.2545685082607272, 0.00010322545860987097)},
+			1.75739e-6, nil, 1},
+		{CubicBez{Pt(0, 0), Pt(1.7, 1.9), Pt(0.8, 2.8), Pt(0.9, -0.9)},
+			CubicBez{Pt(0.0001, 0.00015), Pt(1.700125, 1.899925), Pt(0.800125, 2.800125), Pt(0.90005, -0.899875)},
+			1e-4, [][2]float64{{0.040443, 0.040420}, {0.521848, 0.477808}}, 2},
+		{CubicBez{Pt(1, 2e-10), Pt(0, -1.5e-10), Pt(-0.2, 1e-10), Pt(1, -2e-10)},
+			CubicBez{Pt(1, 2e-10), Pt(0, 2e-10), Pt(-0.2, -1.5e-10), Pt(1, -1.5e-10)},
+			1e-10, [][2]float64{{0, 0}}, 2},
+	} {
+		hs, overlap := tc.c.IntersectCubic(tc.d, tc.tol)
+		if overlap || tc.n != 0 && len(hs) != tc.n {
+			t.Errorf("case %d: %d hits, want %d (overlap %v): %v", i, len(hs), tc.n, overlap, hs)
+		}
+		for _, w := range tc.want {
+			if !slices.ContainsFunc(hs, func(h CurveHit) bool { return math.Abs(h.T-w[0]) < 1e-3 && math.Abs(h.U-w[1]) < 1e-3 }) {
+				t.Errorf("case %d: no hit at %v: %v", i, w, hs)
+			}
+		}
+	}
+}
+
+func TestWalkWithin(t *testing.T) {
+	// Two walkers on a narrow hairpin at different speeds stay together;
+	// around a wide loop in opposite directions they do not.
+	hairpin := func(tip int, w float64) (ps []Point) {
+		for k := range 49 {
+			f := float64(k) / float64(tip)
+			y := 0.0
+			if k > tip {
+				f, y = 1-float64(k-tip)/float64(48-tip), w
+			}
+			ps = append(ps, Pt(f, y))
+		}
+		return ps
+	}
+	a, b := hairpin(14, 0.01), hairpin(34, 0.01)
+	if !walkWithin(a, b, 0.011) || walkWithin(a, b[:35], 0.5) {
+		t.Error("hairpins")
+	}
+	// Against the discrete distance on dense points, which is at least
+	// the continuous one and at most one step more.
+	dense := func(ps []Point) (out []Point, step float64) {
+		const n = 60
+		for i := range len(ps) - 1 {
+			for k := range n {
+				out = append(out, ps[i].Lerp(ps[i+1], float64(k)/n))
+			}
+			step = max(step, ps[i].Dist(ps[i+1])/n)
+		}
+		return append(out, ps[len(ps)-1]), step
+	}
+	r := rand.New(rand.NewPCG(25, 9))
+	for range 200 {
+		line := func() (ps []Point) {
+			for range 2 + r.IntN(5) {
+				ps = append(ps, Pt(r.Float64(), r.Float64()))
+			}
+			return ps
+		}
+		p, q := line(), line()
+		dp, sp := dense(p)
+		dq, sq := dense(q)
+		far := discreteWalk(dp, dq)
+		if !walkWithin(p, q, far+1e-9) {
+			t.Fatalf("not within the discrete distance %v\n%v\n%v", far, p, q)
+		}
+		if step := max(sp, sq); walkWithin(p, q, far-step-1e-9) {
+			t.Fatalf("within %v, less than the discrete distance %v by over a step\n%v\n%v", far-step, far, p, q)
 		}
 	}
 }

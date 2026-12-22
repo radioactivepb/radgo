@@ -112,7 +112,7 @@ type OffsetOptions struct {
 // mp should be valid; rings are read under the Positive rule as
 // [MultiPolygon.RingSet] gives them, and rings with zero area are
 // ignored. With JoinRound the result is, within Tolerance plus
-// Grid·√2/2, the set of points within delta of mp (for a shrink, the
+// √2·Grid, the set of points within delta of mp (for a shrink, the
 // points of mp at least |delta| from its boundary). The method is
 // Clipper2's: offset each edge, join at the corners, route concave
 // corners through the vertex, and union the raw rings under Positive.
@@ -153,7 +153,7 @@ func OffsetPolygons(mp MultiPolygon, delta float64, opt *OffsetOptions) (MultiPo
 // another join) or nothing (EndButt).
 //
 // With JoinRound and EndRound the result is, within Tolerance plus
-// Grid·√2/2, the set of points within delta of the lines.
+// √2·Grid, the set of points within delta of the lines.
 //
 // Errors: as for [OffsetPolygons], plus [ErrInvalid] for a negative
 // delta or an unknown end style.

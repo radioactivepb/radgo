@@ -94,6 +94,19 @@ follows records the choices, and where the code differs from the note.
   are grid-aligned squares. A last pass splits fragments at hot centres
   on their interior, and equal fragments merge by summing their winding
   deltas. Crossings and touches each count against `MaxIntersections`.
+- **Error bound.** Rounding an input vertex moves it at most Grid·√2/2,
+  and routing an edge through the hot pixels it passes moves it at most
+  that again, so a boolean is within √2·Grid of the exact answer
+  (`TestBooleanBound` measures it).
+- **Work and memory.** `searchAlong` skips parts of the R-trees that are
+  far from the line of the segment, so a long diagonal segment does not
+  look at every hot pixel in its bounding box. Steps are weighted by
+  time: a crossing counts 32, an R-tree node and an exact test 2, an orientation that needs `math/big` 64,
+  and 32 entries moved in a sweep's status 1. `DefaultMaxIntersections`
+  is 2^20 (the note said 2^22): 2^22 crossings took about 1 GB. The
+  slowest hostile inputs tried (a random ring that crosses itself 2^20
+  times, bundles of nearly parallel segments) take 1 to 5 s and up to
+  about 600 MB on a 2.3 GHz Xeon.
 - **Winding** by a sweep over the snapped graph with a sorted slice as
   the status, as the note says.
 - **Assembly (differs from note §3.6 in one step).** Rings are walked
@@ -108,7 +121,10 @@ follows records the choices, and where the code differs from the note.
   and turns each outer ring counter-clockwise and each hole clockwise,
   using the exact sign of its area (`areaSign`: a float sum with an
   error bound, exact `big.Float` sum when in doubt). A ring that turns
-  the wrong way would otherwise flip a hole into an outer.
+  the wrong way would otherwise flip a hole into an outer. The winding
+  numbers of all rings add up, so an invalid polygon can cancel area of
+  another one in the same input; the docs ask for polygons that are each
+  valid by themselves, and for `Clean` on each one that is not.
 - **Determinism.** Every product in a construction is wrapped in
   `float64()`, which stops Go from fusing it into a multiply-add.
   Offsets use no trigonometry: arc points come from bisection with
@@ -151,8 +167,9 @@ follows records the choices, and where the code differs from the note.
 - Both inputs are first cleaned on a grid chosen for 2·(max|A| + max|B|),
   so every vertex sum is exact and every piece is exactly a
   parallelogram. Parts of an input thinner than about Grid vanish in
-  that cleaning; apart from that the result is within 3·Grid of the
-  exact sum. `MinkowskiSum(a, −b)` is Clipper2's "Minkowski
+  that cleaning; apart from that the result is within 4·Grid of the
+  exact sum (√2·Grid for each cleaned input, Grid·√2/2 for the union,
+  whose vertices are already on the grid: 3.54·Grid). `MinkowskiSum(a, −b)` is Clipper2's "Minkowski
   difference", a dilation; erosion needs the complement (documented on
   MinkowskiSum).
 - Two convex polygons without holes merge their edges by angle (n + m
@@ -171,6 +188,15 @@ A union-find over rings and touch points finds a disconnected
 interior. Hole containment and polygon overlap use an R-tree of edges
 and exact point location. O((n + k) log n) comparisons plus O(n·a)
 slice moves, a the edges across a vertical line.
+
+`crossFast` decides an orientation in float64 when Shewchuk's filter
+can, and also when the four coordinate differences are exact (points on
+a common grid): then the rounded products compare as the exact ones do,
+and their FMA errors break a tie. Only the rest goes to `math/big`,
+which the validator charges 64 steps for, so `MaxWork` bounds the time
+for coordinates of any size. The filter's lower limit is 2^-900 instead
+of stage 1's 2^-300, which `InCircle` keeps because its products have
+four factors.
 
 ### Tests and conformance
 
@@ -206,7 +232,10 @@ c(t) − d(u) = 0. Differences from the note:
   within tol of the other curve are paired along c, and a pair counts
   when 33 points between lie within tol/2 of the other curve, their
   parameters on it run one way, and the piece has length (a closed
-  curve's ends are one point). Adjacent pieces join.
+  curve's ends are one point). Adjacent pieces join. A piece also counts
+  when points at equal fractions of both parameter ranges lie within
+  tol/2: two cubics that trace one curve always run at an even rate, and
+  near a cusp the nearest point can be on the wrong side of it.
 - Overlap of straight curves (both within a band of width tol along
   the control points' principal axis, from the exact range of each
   curve's normal offset): each curve splits where it turns back (the
@@ -219,21 +248,38 @@ c(t) − d(u) = 0. Differences from the note:
 - Touches: a touch within tol/2 is always reported (the chords' meeting
   point is refined by alternating nearest points, then Newton), one
   within tol may be.
-- Two passes: a coarse one (tol at least 1e-6 of the size), where a
-  near-coincident stretch is short and cheap, then the fine one. Where the curves
-  nearly coincide over a stretch (contact of high order, found by the
-  fuzzer), the fine pass can spend its work bound there; the coarse
-  pass's hits that meet tol are then kept, so a separate crossing is
-  not lost.
-- Hits merge when each curve stays within 2·tol of the other between
-  them (tested on both curves, so a double point of one curve that lies
-  on the other keeps both its parameters), as they are found and again
-  at the end; more than 9 merge closest in parameters first.
+- The four end points are tested against the other curve first, so
+  curves joined at an end always meet there.
+- Curves that nearly coincide over a stretch use up the search's step
+  bound there (contact of high order, found by the fuzzer; a control
+  point moved by 1e-6, found in review). The search then runs again on
+  every pair of 1/16 of each curve with a bound per pair, so that other
+  crossings are found, and a walk of 256 steps along each curve finds
+  the crossings inside the stretch by the change of side. On 5435
+  crossings of nearly equal random curves, found by a walk of 3000 steps
+  and confirmed by Newton, this missed none; it can still miss two
+  crossings within one step, or one next to a cusp.
+- Two hits are one when the Fréchet distance of the stretches between
+  them is at most 2·tol: two points can move along the curves from one to
+  the other, never back, within 2·tol of each other. `walkWithin` decides
+  it for polylines (Alt and Godau's free-space test), with a known
+  error (from the control points), refined until the error does not
+  matter; past 1024 segments the hits stay two. Three tests run first and
+  decide nearly equal curves, which lie closer together than to any short
+  polyline: `apart` by nearest points, and `even` and `together`, which look
+  for a walk at even speeds or by splitting both stretches at matching
+  points until their control points match. Nearest points alone would
+  join two crossings around a loop that the curves follow in opposite
+  directions. Each new hit is compared with a few before it,
+  since hits on different branches come mixed; when more than 9 remain,
+  those closest in parameters merge first.
 - The tol floor is 1e-12 of the size and also 2^-48 of the largest
   coordinate: below that, rounding of the coordinates decides.
-- Work: at most 2^14 piece pairs and 256 raw hits per pass; the
-  nearest-point refinement inside the loop is a bounded golden-section
-  search, not `Nearest`, whose 2^16-step bound was too slow there.
+- Work: at most 2^12 piece pairs and 64 raw hits for the whole curves,
+  then 2^9 and 16 for each pair of 1/16, about 0.2 s in the worst case
+  seen. The nearest-point refinement inside the loop is a bounded
+  golden-section search, not `Nearest`, whose 2^16-step bound was too
+  slow there.
 
 ## Not built yet (later stages)
 

@@ -568,6 +568,7 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*DatePicker) Text() string](<#DatePicker.Text>)
   - [func (d \*DatePicker) ThemeChanged()](<#DatePicker.ThemeChanged>)
 - [type DayState](<#DayState>)
+- [type Detacher](<#Detacher>)
 - [type Dialog](<#Dialog>)
   - [func NewDialog(title string, body Widget) \*Dialog](<#NewDialog>)
   - [func (d \*Dialog) Access(c \*AccessContext)](<#Dialog.Access>)
@@ -579,7 +580,6 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (d \*Dialog) Overflows() bool](<#Dialog.Overflows>)
   - [func (d \*Dialog) Paint(p \*Painter)](<#Dialog.Paint>)
   - [func (d \*Dialog) Window() \*window.Window](<#Dialog.Window>)
-- [type Detacher](<#Detacher>)
 - [type DiffAction](<#DiffAction>)
 - [type DiffLine](<#DiffLine>)
 - [type DiffView](<#DiffView>)
@@ -1389,8 +1389,8 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
   - [func (t \*TabBar) SetIcon(i int, ic Icon)](<#TabBar.SetIcon>)
   - [func (t \*TabBar) SetModified(i int, on bool)](<#TabBar.SetModified>)
   - [func (t \*TabBar) SetTitle(i int, s string)](<#TabBar.SetTitle>)
-  - [func (t \*TabBar) ThemeChanged()](<#TabBar.ThemeChanged>)
   - [func (t \*TabBar) TabRect(i int) gfx.Rect](<#TabBar.TabRect>)
+  - [func (t \*TabBar) ThemeChanged()](<#TabBar.ThemeChanged>)
   - [func (t \*TabBar) Title(i int) string](<#TabBar.Title>)
 - [type Table](<#Table>)
   - [func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) \*Table](<#NewTable>)
@@ -2209,7 +2209,7 @@ func InsertText(w Widget, s string) bool
 
 InsertText inserts s into w at its caret, as the user's own edit, and reports whether w took it.
 
-For this package's text widgets (TextField, TextArea, CodeEditor and RichEditor) it works as their InsertText method, and reports false when the text did not go in: s is empty, the widget is read\-only, s would pass the widget's max length, or its Filter rejects a rune of s. Nothing is changed then: s goes in whole or not at all. For another TextInserter (including a type that embeds one of these widgets) it calls InsertText and reports true, unless the widget has a ReadOnly() bool method that reports true. For any other widget it sends s as a TextEvent (typed text) and reports whether the widget used it; some widgets ignore typed text while they do not have the focus.
+For this package's text widgets (TextField, TextArea, CodeEditor and RichEditor) it works as their InsertText method, and reports false when the text did not go in: s is empty (for a RichEditor also when it is only U\+FFFC, which stands for a picture), the widget is read\-only, s would pass the widget's max length, or its Filter rejects a rune of s. Nothing is changed then: s goes in whole or not at all. For another TextInserter (including a type that embeds one of these widgets) it calls InsertText and reports true, unless the widget has a ReadOnly() bool method that reports true. For any other widget it sends s as a TextEvent (typed text) and reports whether the widget used it; some widgets ignore typed text while they do not have the focus. A disabled widget, or one inside a disabled widget, takes no text and reports false.
 
 The widget does not need the keyboard focus, and the focus does not move. A nil w reports false. Call it from the UI goroutine.
 
@@ -2219,7 +2219,6 @@ Experimental: new in 0.3; it may change in 0.4.
 <p>
 
 A symbol button inserts a character at the caret of a text area, as one undo step. InsertText reports whether the text went in: here the second insert would pass the max length, so nothing of it goes in.
-
 
 ```go
 package main
@@ -7885,6 +7884,19 @@ type DayState struct {
 }
 ```
 
+<a name="Detacher"></a>
+## type Detacher
+
+Detacher is implemented by widgets that act when they leave a Root's tree: close windows they opened for it, stop work. Detached runs after the widget's descendants are detached; Root is nil in it. A widget moved within its tree leaves it and joins it again, so Detached is followed by Attacher's Attached.
+
+Experimental: new in 0.3.
+
+```go
+type Detacher interface {
+    Detached()
+}
+```
+
 <a name="Dialog"></a>
 ## type Dialog
 
@@ -8040,19 +8052,6 @@ func (d *Dialog) Window() *window.Window
 ```
 
 Window returns the dialog's own window while it shows in one (ShowDialogWindow), else nil.
-
-<a name="Detacher"></a>
-## type Detacher
-
-Detacher is implemented by widgets that act when they leave a Root's tree: close windows they opened for it, stop work. Detached runs after the widget's descendants are detached; Root is nil in it. A widget moved within its tree leaves it and joins it again, so Detached is followed by Attacher's Attached.
-
-Experimental: new in 0.3.
-
-```go
-type Detacher interface {
-    Detached()
-}
-```
 
 <a name="DiffAction"></a>
 ## type DiffAction
@@ -9161,7 +9160,7 @@ Experimental: new in 0.3.
 func (d *Drag) DroppedOutside() bool
 ```
 
-DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process \(taken by a target or not, where the platform tells the end point\), for a cancelled one, and where the platform cannot tell a drop from a cancel \(window.DragEndUnknown, as on Wayland when the compositor does not report the drop\). Whether the end point is on one of the process's windows is estimated from each window's position and size, so a drop just outside a window's edge may count as on it.
+DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process (taken by a target or not, where the platform tells the end point), for a cancelled one, and where the platform cannot tell a drop from a cancel (window.DragEndUnknown, as on Wayland when the compositor does not report the drop). Whether the end point is on one of the process's windows is estimated from each window's position and size, so a drop just outside a window's edge may count as on it. Where the platform gives no end point (Wayland), a drop counts as on one of them when the drag was over one at the end, or left one within a moment of it.
 
 Experimental: new in 0.3.
 
@@ -10615,7 +10614,8 @@ type GridView struct {
     // picker or a launcher. The press moves the keyboard cursor to the
     // tile and leaves the selection as it was; it starts no drag and no
     // rubber band. Each click activates once, so a double click
-    // activates twice. Keys work as without it.
+    // activates twice. An assistive technology's click on a tile
+    // activates it the same way. Keys work as without it.
     //
     // Experimental: new in 0.3; it may change in 0.4.
     ClickActivates bool
@@ -10693,7 +10693,6 @@ func main() {
 <p>
 
 A launcher grid opens an item on a single click, without selecting it, and shows the name of the item under the pointer in a status bar.
-
 
 ```go
 package main
@@ -14699,8 +14698,7 @@ type ParagraphFormat struct {
     // shown in monospace and edited as plain Markdown. Setting a
     // format turns it into plain text. Read only.
     Source bool
-
-    // Has unexported fields.
+    // contains filtered or unexported fields
 }
 ```
 
@@ -14950,7 +14948,7 @@ Selected returns the selected index, or \-1.
 
 RichEditor edits styled text: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, quotes and code blocks. It reads and writes Markdown, Blocks and HTML. Use it from the UI goroutine. Make one with NewRichEditor; the zero RichEditor is not usable.
 
-The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U+2028 and each picture as U+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged.
+The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U\+2028 and each picture as U\+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged. Emphasis Markdown has no delimiters for, such as bold "(b)" in "a(b)", is written as \<strong\>, \<em\> or \<del\> tags, which the editor reads as the formats.
 
 Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary+click follows a link; clicking a task box ticks it.
 
@@ -14998,8 +14996,7 @@ type RichEditor struct {
     OnPasteImage func(mime string, data []byte) (InlineImage, bool)
     // PasteMarkdown makes a plain-text paste read as Markdown.
     PasteMarkdown bool
-
-    // Has unexported fields.
+    // contains filtered or unexported fields
 }
 ```
 
@@ -15669,6 +15666,7 @@ type Root struct {
     // the window is fullscreen, or the dialog's window does not open.
     // The zero value keeps in-window dialogs. Experimental.
     DialogWindows bool
+
     // Transitions plays the built-in transitions: Tabs fade between
     // pages, an Expander slides open and closed, and toasts slide in.
     // It is off by default, so a change shows in the next frame as
@@ -16051,7 +16049,7 @@ Go runs fn on a new goroutine and returns its Task. The context fn gets is done 
 
 Callbacks run only while the Root's loop runs: once the window has closed and the loop stopped, they are not called, but fn is still cancelled and Done still closes when it returns. A goroutine is left behind only while fn ignores its context. A panic in fn is not recovered: like any goroutine's, it ends the program.
 
-On the Root of a dialog window (ShowDialogWindow), Go runs the task on the Root that showed the dialog, as for a dialog shown in the window: it outlives the dialog and is among that Root's Tasks.
+On the Root of a dialog window (ShowDialogWindow) or a tool window (OpenToolWindow), Go runs the task on the Root that opened it, as for a dialog shown in the window: it outlives the window and is among that Root's Tasks.
 
 Call Go on the UI goroutine. A nil ctx means context.Background().
 
@@ -20008,15 +20006,6 @@ func (t *TabBar) SetTitle(i int, s string)
 
 SetTitle renames tab i. An i outside [0, Len) does nothing.
 
-<a name="TabBar.ThemeChanged"></a>
-### func (\*TabBar) ThemeChanged
-
-```go
-func (t *TabBar) ThemeChanged()
-```
-
-ThemeChanged drops the cached title layouts.
-
 <a name="TabBar.TabRect"></a>
 ### func (\*TabBar) TabRect
 
@@ -20027,6 +20016,15 @@ func (t *TabBar) TabRect(i int) gfx.Rect
 TabRect returns tab i's bounds in the bar's own coordinates, as last laid out \(scrolled, and mirrored in a right\-to\-left bar\); an empty rectangle for i outside \[0, Len\) or before the bar was laid out.
 
 Experimental: new in 0.3.
+
+<a name="TabBar.ThemeChanged"></a>
+### func (\*TabBar) ThemeChanged
+
+```go
+func (t *TabBar) ThemeChanged()
+```
+
+ThemeChanged drops the cached title layouts.
 
 <a name="TabBar.Title"></a>
 ### func (\*TabBar) Title
@@ -21352,7 +21350,7 @@ InsertLink replaces the selection with a Markdown link, "[selection](url)", and 
 func (a *TextArea) InsertText(s string)
 ```
 
-InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
+InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
 
 Experimental: new in 0.3; it may change in 0.4.
 
@@ -22372,6 +22370,10 @@ Experimental: new in 0.3; RichEditor's API may grow or change before it is decla
 ```go
 type TextFormat uint8
 ```
+
+<a name="FormatBold"></a>Inline formats.
+
+Experimental: new in 0.3, with TextFormat.
 
 ```go
 const (

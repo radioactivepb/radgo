@@ -31,6 +31,9 @@ func (e *RichEditor) fragment(a, b int) (string, *richDoc) {
 		if r.img != nil && (r.start < a || r.end > b) {
 			continue
 		}
+		if r.start < a || r.end > b {
+			r.raw = false // part of a tag is text
+		}
 		r.start, r.end = max(r.start, a)-a, min(r.end, b)-a
 		d.runs = append(d.runs, r)
 	}
@@ -172,14 +175,16 @@ func ownCopy(md string) bool {
 	return md != "" && md == richCopied.md
 }
 
-// safeMarkdown returns pasted Markdown without raw HTML, with links to
+// safeMarkdown returns pasted Markdown without raw HTML (bold, italic
+// and strikethrough tags become the formats), with links to
 // unsafe addresses (see safeHref) and pictures from other than http,
 // https or a relative path (safeImageSrc) turned into their text, so
 // nothing pasted keeps them, kept source included. Markdown a
 // RichEditor copied (own) keeps its raw HTML and links to other
 // schemes (an app's own), losing only scripts, data and files.
 func safeMarkdown(md string, opt *markdown.Options, own bool) string {
-	doc := markdown.Parse([]byte(cleanInput(md)), opt)
+	doc, _, _ := parseNotes(cleanInput(md), opt)
+	liftTags(doc, !own)
 	var walk func(n *markdown.Node)
 	walk = func(n *markdown.Node) {
 		for c := n.FirstChild; c != nil; {
@@ -285,10 +290,14 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 	// The first paragraph's own format goes when the paste starts it
 	// and it was empty or wholly replaced, or the paste brings one.
 	first := a == pa && (b >= pae && pae > pa || !plainPara(paras[0]))
-	e.userEdit(a, b, s, &richRun{}, func(t string, at int, ins string) {
-		if ins != s {
-			return // cut at the max length: the text goes in plain
-		}
+	if !e.area.ed.fitsStrict(a, b, s) {
+		// Cut at the max length, the text goes in plain, with the
+		// pictures' text for the pictures.
+		alt := &richDoc{runs: runs}
+		e.userEdit(a, b, alt.altText(s, 0, len(s)), &richRun{}, nil)
+		return
+	}
+	e.userEdit(a, b, s, &richRun{}, func(t string, at int, _ string) {
 		for _, r := range runs {
 			r.start += at
 			r.end += at

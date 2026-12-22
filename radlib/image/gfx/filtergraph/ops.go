@@ -1,6 +1,7 @@
 package filtergraph
 
 import (
+	"fmt"
 	"image"
 	"math"
 
@@ -42,13 +43,38 @@ func (GaussianBlur) arity() int { return 1 }
 
 func (op GaussianBlur) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	sx, sy := op.StdDevX*c.sx, op.StdDevY*c.sy
-	return c.unary(n, 24, func(in, out *buffer) {
+	done, err := c.blurCost(sx, sy, op.Edge, n.in[0].sub)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return c.unary(n, 1, func(in, out *buffer) {
 		copy(out.pix, in.pix)
 		if !(sx >= 0 && sy >= 0) || (sx == 0 && sy == 0) {
 			return // negative, NaN or zero: the input passes through
 		}
 		blurBuffer(out.pix, c.w, c.h, sx, sy, op.Edge, in.sub)
 	})
+}
+
+// blurCost charges a blur's work and counts its scratch memory, which
+// for EdgeDuplicate and EdgeWrap covers the subregion grown by the
+// blur's reach; the returned function releases the scratch.
+func (c *evalCtx) blurCost(sx, sy float64, edge EdgeMode, sub image.Rectangle) (func(), error) {
+	area := float64(c.pixels())
+	if edge != EdgeNone && !sub.Empty() {
+		px, _ := blur.New(sx)
+		py, _ := blur.New(sy)
+		area = float64(sub.Dx()+2*px.Pad) * float64(sub.Dy()+2*py.Pad)
+		if area*4 > math.MaxInt32 {
+			return nil, fmt.Errorf("%w: blur edge", ErrTooLarge)
+		}
+	}
+	// Three box passes per direction over four channels, plus copies.
+	if err := c.chargeN(area, 30); err != nil {
+		return nil, err
+	}
+	return c.scratch(int64(area))
 }
 
 // blurBuffer blurs a w×h region buffer in place; for EdgeDuplicate and
@@ -269,7 +295,7 @@ func over(dst, src []byte) {
 func (Blend) arity() int { return 2 }
 
 func (op Blend) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	if err := c.charge(8); err != nil {
+	if err := c.charge(16); err != nil {
 		return nil, err
 	}
 	a, err := n.input(c, 0)
@@ -395,7 +421,12 @@ func (op DropShadow) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 	sx, sy := op.StdDevX*c.sx, op.StdDevY*c.sy
 	dx, dy := op.DX*c.xf.A, op.DY*c.xf.D
 	col := premulColor(colorIn(op.Color, n.node.LinearRGB))
-	return c.unary(n, 30, func(in, out *buffer) {
+	done, err := c.blurCost(sx, sy, EdgeNone, n.in[0].sub)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return c.unary(n, 4, func(in, out *buffer) {
 		// The shadow: the input's alpha, blurred, offset and coloured.
 		sh := make([]byte, len(in.pix))
 		for i := 3; i < len(sh); i += 4 {

@@ -28,7 +28,7 @@ type evalCtx struct {
 	live   int64
 	opts   Options
 
-	sourceGraphic, sourceAlpha *buffer
+	sourceGraphic, sourceAlpha, transparent *buffer
 }
 
 // nodeCtx is what an op sees of its node: the node, its subregion in
@@ -43,8 +43,13 @@ func (c *evalCtx) pixels() int64 { return int64(c.w) * int64(c.h) }
 
 // charge counts work of perPixel operations on every region pixel.
 func (c *evalCtx) charge(perPixel float64) error {
-	w := float64(c.pixels()) * math.Max(perPixel, 1)
-	if w > float64(c.opts.MaxWork-c.work) {
+	return c.chargeN(float64(c.pixels()), perPixel)
+}
+
+// chargeN counts work of perPixel operations on n pixels.
+func (c *evalCtx) chargeN(n, perPixel float64) error {
+	w := n * math.Max(perPixel, 1)
+	if !(w <= float64(c.opts.MaxWork-c.work)) {
 		return fmt.Errorf("%w: work", ErrTooLarge)
 	}
 	c.work += int64(w)
@@ -59,6 +64,16 @@ func (c *evalCtx) alloc(linear bool) (*buffer, error) {
 	}
 	c.live += n
 	return &buffer{pix: make([]byte, c.w*c.h*4), linear: linear, sub: image.Rect(0, 0, c.w, c.h)}, nil
+}
+
+// scratch counts n pixels of temporary memory as live until the
+// returned function is called.
+func (c *evalCtx) scratch(n int64) (func(), error) {
+	if n < 0 || c.live+n > c.opts.MaxLive {
+		return nil, fmt.Errorf("%w: live buffers", ErrTooLarge)
+	}
+	c.live += n
+	return func() { c.live -= n }, nil
 }
 
 // free stops counting a buffer as live.
@@ -119,7 +134,8 @@ func (g *Graph) Apply(src *gfx.Surface, opts *Options) (dst *gfx.Surface, at ima
 	if reg.Empty() {
 		return nil, at, nil
 	}
-	if float64(reg.Dx())*float64(reg.Dy()) > float64(o.MaxPixels) {
+	if reg.Dx() <= 0 || reg.Dy() <= 0 || float64(reg.Dx())*float64(reg.Dy()) > float64(o.MaxPixels) ||
+		float64(reg.Dx())*float64(reg.Dy())*4 > math.MaxInt32 {
 		return nil, at, fmt.Errorf("%w: region of %dx%d pixels", ErrTooLarge, reg.Dx(), reg.Dy())
 	}
 	c := &evalCtx{
@@ -146,7 +162,8 @@ func finiteAffine(m gfx.Affine) bool {
 }
 
 // pixelRect is the pixel rectangle covering r under t (scale and
-// translation), or false for a non-finite or too large one. Edges
+// translation), or false for a non-finite one or one with an edge past
+// ±2^29, so that its sides fit an int on 32-bit platforms. Edges
 // within 1e-4 of a whole pixel snap to it.
 func pixelRect(r gfx.Rect, t gfx.Affine, limit float64) (image.Rectangle, bool) {
 	x0, x1 := t.A*r.X+t.E, t.A*(r.X+r.W)+t.E
@@ -158,7 +175,7 @@ func pixelRect(r gfx.Rect, t gfx.Affine, limit float64) (image.Rectangle, bool) 
 		y0, y1 = y1, y0
 	}
 	for _, v := range [...]float64{x0, x1, y0, y1} {
-		if math.IsNaN(v) || math.Abs(v) > 1<<30 {
+		if math.IsNaN(v) || math.Abs(v) > 1<<29 {
 			return image.Rectangle{}, false
 		}
 	}
@@ -209,12 +226,17 @@ func (c *evalCtx) run(g *Graph) (*buffer, error) {
 	nodes := g.Nodes
 	refs := make([][]int, len(nodes))
 	last := make([]int, len(nodes))
+	read := make([]bool, len(nodes))
 	for i := range nodes {
-		for _, in := range nodes[i].inputs() {
+		ins := nodes[i].inputs()
+		if len(ins) > c.opts.MaxNodes {
+			return nil, fmt.Errorf("%w: node %d has %d inputs", ErrTooLarge, i, len(ins))
+		}
+		for _, in := range ins {
 			j := resolve(nodes, i, in)
 			refs[i] = append(refs[i], j)
 			if j >= 0 {
-				last[j] = i
+				last[j], read[j] = i, true
 			}
 		}
 	}
@@ -236,7 +258,8 @@ func (c *evalCtx) run(g *Graph) (*buffer, error) {
 			union = union.Union(subs[j])
 		}
 		sub := full
-		if !std {
+		if _, tile := n.Op.(Tile); !std && !tile {
+			// feTile fills the whole region by default.
 			sub = union
 		}
 		if sr := n.Subregion; sr != (gfx.Rect{}) && !(math.IsNaN(sr.X) && math.IsNaN(sr.Y) && math.IsNaN(sr.W) && math.IsNaN(sr.H)) {
@@ -255,7 +278,10 @@ func (c *evalCtx) run(g *Graph) (*buffer, error) {
 			case j == -1-int(SourceAlpha):
 				b, err = c.source(true)
 			default:
-				b = &buffer{pix: make([]byte, c.w*c.h*4), sub: full}
+				if c.transparent == nil {
+					c.transparent, err = c.alloc(false)
+				}
+				b = c.transparent
 			}
 			if err != nil {
 				return nil, err
@@ -269,6 +295,11 @@ func (c *evalCtx) run(g *Graph) (*buffer, error) {
 		clipTo(out, sub, c.w)
 		out.sub = sub
 		results[i], subs[i] = out, sub
+		if !read[i] && i != len(nodes)-1 {
+			// Nothing reads this result.
+			c.free(out)
+			results[i] = nil
+		}
 		// Free results no later node reads.
 		for _, j := range refs[i] {
 			if j >= 0 && last[j] == i && results[j] != out {

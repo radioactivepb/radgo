@@ -21,7 +21,8 @@ import (
 )
 
 // Must match the class constants in linebreak.go. LB1 is applied here:
-// AI, SG and XX become AL; SA becomes CM for Mn/Mc and AL otherwise.
+// AI, SG and XX become AL; SA becomes CM for Mn/Mc and AL otherwise, and
+// keeps flagSA so a Dictionary can find SA runs.
 var classes = []string{
 	"AL", "BK", "CR", "LF", "NL", "SP", "ZW", "ZWJ", "CM", "WJ", "GL", "BA", "HH", "HY", "BB", "B2",
 	"CB", "CL", "CP", "EX", "IN", "NS", "CJ", "OP", "QU", "IS", "NU", "PO", "PR", "SY", "ID", "EB",
@@ -34,6 +35,7 @@ const (
 	flagPf        = 1 << 8
 	flagExtPictCn = 1 << 9
 	flagDotted    = 1 << 10
+	flagSA        = 1 << 11
 )
 
 func main() {
@@ -75,6 +77,9 @@ func main() {
 			if !ok {
 				panic("unknown Line_Break value " + c)
 			}
+			if l.Fields[0] == "SA" {
+				v |= flagSA
+			}
 			b.Set(r, v)
 		}
 	}
@@ -110,7 +115,7 @@ func main() {
 	fmt.Fprintf(&out, "import \"git.radon.win/radon/radgo/radlib/internal/rtable\"\n\n")
 	fmt.Fprintf(&out, "// UnicodeVersion is the Unicode version the tables were built from.\nconst UnicodeVersion = %q\n\n", *version)
 	fmt.Fprintf(&out, "// classNames lists the Line_Break classes in table order.\nvar classNames = [...]string{\"%s\"}\n\n", strings.Join(classes, "\", \""))
-	out.WriteString("// lbTable: bits 0-5 class, 6 East Asian (F/W/H), 7 Pi, 8 Pf, 9 unassigned Extended_Pictographic, 10 U+25CC.\n")
+	out.WriteString("// lbTable: bits 0-5 class, 6 East Asian (F/W/H), 7 Pi, 8 Pf, 9 unassigned Extended_Pictographic, 10 U+25CC, 11 SA (complex context).\n")
 	out.WriteString(b.Build16().GoString("lbTable"))
 	src, err := format.Source(out.Bytes())
 	if err != nil {

@@ -52,6 +52,13 @@ func TestConformance(t *testing.T) {
 		}
 		n++
 		got := Breaks(b.String())
+		// No Dictionary, or one that finds no words, changes nothing.
+		if o := BreaksOptions(b.String(), &Options{}); !slices.Equal(got, o) {
+			t.Errorf("empty Options: %v, Breaks: %v\n\t%s", o, got, full)
+		}
+		if o := BreaksOptions(b.String(), &Options{Dictionary: everyN{n: 1 << 30}}); !slices.Equal(got, o) {
+			t.Errorf("silent Dictionary: %v, Breaks: %v\n\t%s", o, got, full)
+		}
 		if !slices.Equal(got, want) {
 			fails++
 			if fails <= 25 {

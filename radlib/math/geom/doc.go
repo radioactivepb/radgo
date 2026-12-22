@@ -2,7 +2,7 @@
 // transforms, rectangles, segments and lines, polylines and polygons with
 // holes, quadratic and cubic Bézier curves, elliptical arcs, the
 // algorithms built on them (exact orientation and in-circle predicates,
-// segment and curve intersection, point-in-polygon, area and centroid,
+// segment and curve intersection (curve with line, and cubic with cubic), point-in-polygon, area and centroid,
 // convex hull, simplification, flattening), polygon boolean operations,
 // offsets and Minkowski sums with a validity check, and an R-tree spatial
 // index for hit testing and culling over many shapes.
@@ -166,8 +166,9 @@
 // and Minkowski sums against an exact overlap test, all on random and
 // fuzzed input, and all three against recorded outputs of Clipper2
 // 1.5.4 (by area and point samples, not vertex by vertex). A hash of a
-// fixed corpus of results is compared across platforms. The predicates
-// are not yet compared with Shewchuk's predicates.c. Triangulation and
-// cubic–cubic intersection are planned and not in the API yet; see
-// DESIGN.md.
+// fixed corpus of results is compared across platforms.
+// [CubicBez.IntersectCubic] is checked against crossings of dense
+// polylines and known cases (nine crossings, tangency, overlap). The
+// predicates are not yet compared with Shewchuk's predicates.c.
+// Triangulation is planned and not in the API yet; see DESIGN.md.
 package geom

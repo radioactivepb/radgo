@@ -658,3 +658,42 @@ func TestImagesBudget(t *testing.T) {
 		t.Errorf("default limit: %d images, %v", len(imgs), err)
 	}
 }
+
+// Every drawing and comments part a sheet refers to is read, once.
+func TestMediaSeveralParts(t *testing.T) {
+	pic := func(row int) string {
+		return fmt.Sprintf(`<xdr:wsDr xmlns:xdr="x" xmlns:a="a" xmlns:r="r"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:row>%d</xdr:row></xdr:from><xdr:ext cx="1" cy="1"/><xdr:pic><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic></xdr:oneCellAnchor></xdr:wsDr>`, row)
+	}
+	imgRels := `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>`
+	note := func(ref string) string {
+		return `<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>A</author></authors><commentList><comment ref="` + ref + `" authorId="0"><text><t>` + strings.Repeat("x", 600) + `</t></text></comment></commentList></comments>`
+	}
+	const rel = `<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" Target="../%s"/>`
+	data := excelFiles(t, "", "",
+		fmt.Sprintf(rel, 1, "drawing", "drawings/drawing1.xml")+fmt.Sprintf(rel, 2, "drawing", "drawings/drawing2.xml")+fmt.Sprintf(rel, 3, "drawing", "drawings/drawing1.xml")+
+			fmt.Sprintf(rel, 4, "comments", "comments1.xml")+fmt.Sprintf(rel, 5, "comments", "comments2.xml")+fmt.Sprintf(rel, 6, "comments", "comments1.xml"),
+		map[string]string{
+			"xl/drawings/drawing1.xml": pic(1), "xl/drawings/drawing2.xml": pic(2),
+			"xl/drawings/_rels/drawing1.xml.rels": imgRels, "xl/drawings/_rels/drawing2.xml.rels": imgRels,
+			"xl/media/image1.png": "png",
+			"xl/comments1.xml":    note("A1"), "xl/comments2.xml": note("B2"),
+		})
+	wb := openBytes(t, data)
+	imgs, err := wb.Sheets[0].Images()
+	if err != nil || len(imgs) != 2 || imgs[1].Anchor.From.Row != 2 || &imgs[0].Data[0] != &imgs[1].Data[0] {
+		t.Errorf("images %+v %v", imgs, err)
+	}
+	cs, err := wb.Sheets[0].Comments()
+	if err != nil || len(cs) != 2 || cs[1].Row != 1 {
+		t.Errorf("%d comments, %v", len(cs), err)
+	}
+	// Comment text read is bounded by MaxPartSize in all.
+	wb, err = Open(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err = wb.Sheets[0].Comments()
+	if !errors.Is(err, ErrTooLarge) || len(cs) != 1 {
+		t.Errorf("budget: %d comments, %v", len(cs), err)
+	}
+}

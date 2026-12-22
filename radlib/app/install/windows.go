@@ -40,7 +40,7 @@ var winSys = winHost{
 	shortcut:  shellLink,
 	setString: func(k, n, v string) error { return win32.RegSetString(win32.HKEY_CURRENT_USER, k, n, v) },
 	setDWORD:  func(k, n string, v uint32) error { return win32.RegSetDWORD(win32.HKEY_CURRENT_USER, k, n, v) },
-	deleteKey: func(k string) error { return win32.RegDeleteTree(win32.HKEY_CURRENT_USER, k) },
+	deleteKey: deleteUninstallKey,
 	tempDir:   os.TempDir,
 }
 
@@ -263,6 +263,20 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 		return errors.Join(assocErr, regErr, &LeftoverError{Paths: left})
 	}
 	return errors.Join(assocErr, regErr)
+}
+
+// deleteUninstallKey removes the values Install writes and then the key
+// itself if nothing else is left in it. It never deletes a tree: if the
+// key were a registry link, RegDeleteTree would empty the tree it points
+// to.
+func deleteUninstallKey(key string) error {
+	notFound := func(err error) bool { return errors.Is(err, syscall.Errno(win32.ERROR_FILE_NOT_FOUND)) }
+	for _, n := range uninstallValueNames {
+		if err := win32.RegDeleteValue(win32.HKEY_CURRENT_USER, key, n); err != nil && !notFound(err) {
+			return err
+		}
+	}
+	return win32.RegDeleteKey(win32.HKEY_CURRENT_USER, key)
 }
 
 func randomHex(n int) string {

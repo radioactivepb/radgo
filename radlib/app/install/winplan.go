@@ -21,6 +21,12 @@ var uninstallBase = `Software\Microsoft\Windows\CurrentVersion\Uninstall\`
 // whatever the record lists).
 func uninstallKey(id string) string { return uninstallBase + id }
 
+// uninstallValueNames are every value uninstallValues may write; the
+// only values Uninstall deletes.
+var uninstallValueNames = []string{"DisplayName", "DisplayIcon", "InstallLocation", "UninstallString",
+	"QuietUninstallString", "InstallDate", "NoModify", "NoRepair", "EstimatedSize",
+	"DisplayVersion", "Publisher", "URLInfoAbout"}
+
 // regValue is one registry value of the uninstall entry.
 type regValue struct {
 	name  string

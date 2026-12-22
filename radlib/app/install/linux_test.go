@@ -1085,3 +1085,30 @@ func TestReinstallRepairsTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestCustomDirThroughLink: a chosen folder that reaches a standard
+// folder through a link higher up is refused, for Install and for a
+// changed record.
+func TestCustomDirThroughLink(t *testing.T) {
+	f := setup(t, true)
+	link := filepath.Join(t.TempDir(), "h")
+	if err := os.Symlink(f.home, link); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(f.home, "Documents"), 0o755)
+	dir := filepath.Join(link, "Documents")
+	if _, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}, Dir: dir}); err == nil {
+		t.Fatal("Install into a standard folder through a link")
+	}
+	r := &record{Format: recordFormat, State: stateInstalled, ID: testID, Name: "Pad", Dir: dir, CustomDir: true}
+	writeRecFile(t, f, r)
+	if err := Uninstall(context.Background(), testID, nil); err == nil || !strings.Contains(err.Error(), "standard folder") {
+		t.Errorf("Uninstall with a linked standard folder: %v", err)
+	}
+}
+
+func writeRecFile(t *testing.T, f *fixture, r *record) {
+	t.Helper()
+	os.MkdirAll(filepath.Join(f.data, "radlib-install"), 0o700)
+	writeRec(t, f, r)
+}

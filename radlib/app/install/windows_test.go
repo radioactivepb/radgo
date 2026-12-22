@@ -408,3 +408,17 @@ func TestWindowsCustomDirCase(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowsUNCRecord: a record naming a network path is refused
+// before anything is opened there.
+func TestWindowsUNCRecord(t *testing.T) {
+	winSetup(t)
+	d := sys.dirs()
+	r := &record{Format: recordFormat, State: stateInstalled, ID: testID, Name: "Pad", Dir: `\\host.invalid\share\Pad`, CustomDir: true}
+	if err := r.save(d); err != nil {
+		t.Fatal(err)
+	}
+	if err := Uninstall(context.Background(), testID, nil); err == nil {
+		t.Error("Uninstall accepted a UNC folder")
+	}
+}

@@ -52,7 +52,15 @@ type RichEditorOptions struct {
 // Copy puts Markdown (text/markdown), HTML and plain text on the
 // clipboard. Paste takes Markdown first, then HTML (converted with
 // markdown.FromHTML), then a picture (OnPasteImage), then plain text.
-// Inside a code block a paste is always plain text.
+// Inside a code block a paste is always plain text. From Word, Word
+// Online and Google Docs it keeps bold, italic and struck text, text in
+// a typewriter font as code, links, headings, lists with their levels
+// and numbers, checklists and tables; comments and hidden text are left
+// out.
+//
+// Markdown typed in the text becomes formats (Autoformat). SetStyler
+// takes a spellcheck.Checker to underline misspelled words, and its
+// MenuFor gives the suggestions for ContextMenu.
 //
 // Experimental: new in 0.3; its API may grow or change before it is
 // declared stable.
@@ -95,6 +103,22 @@ type RichEditor struct {
 	OnPasteImage func(mime string, data []byte) (InlineImage, bool)
 	// PasteMarkdown makes a plain-text paste read as Markdown.
 	PasteMarkdown bool
+	// Autoformat turns Markdown into formats as it is typed: "**bold**",
+	// "*italic*" or "_italic_", "~~struck~~" and "`code`" when the
+	// closing mark is typed, and at a paragraph's start "# " to
+	// "###### " (a heading), "- " (a bulleted list), "1. " (a numbered
+	// one, from any number to 999), "[ ] " or "[x] " (a checklist),
+	// "> " (a quote), and "```" or "```go" with a space or Enter (a code
+	// block). It is an undo step of its own: Undo right after gives the
+	// text back as it was typed. It leaves alone code, pasted and dropped
+	// text, text an input method is still composing, a mark after a
+	// backslash, marks in an address, and marks inside words ("2*3*4",
+	// "snake_case"): a closing mark that turns out to be in one goes back
+	// to text at the next key.
+	// NewRichEditor turns it on; set false to turn it off.
+	//
+	// Experimental: new in 0.4.
+	Autoformat bool
 
 	area *TextArea
 	doc  *richDoc
@@ -106,6 +130,8 @@ type RichEditor struct {
 	// after ToggleFormat at a bare caret.
 	typing   *richRun
 	typingAt int
+	autoLast *autoDone // see autoTakeBack
+	quiet    bool      // do not call OnChange
 	// ins, if set, is the format the next edit's text takes, and post
 	// runs after the model follows that edit (inside the undo step).
 	ins  *richRun
@@ -132,7 +158,7 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 	if opt != nil && opt.Markdown != nil {
 		o = *opt.Markdown
 	}
-	e := &RichEditor{area: NewTextArea(), Lines: 6}
+	e := &RichEditor{area: NewTextArea(), Lines: 6, Autoformat: true}
 	e.doc = &richDoc{srcs: map[int]*richSrc{}, paras: []ParagraphFormat{{}}, opt: &o}
 	a := e.area
 	a.SetIndent("")
@@ -141,21 +167,27 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 		para:    e.para,
 		changed: e.changed,
 		state:   func() any { return e.doc.state() },
-		restore: func(s any) { e.doc.restore(s) },
+		restore: func(s any) { e.doc.restore(s); e.autoLast = nil },
 		size:    func(s any) int { return e.doc.stateSize(s) },
+		typed:   e.autoformat,
 	}
 	a.hooks = &areaHooks{event: e.event, paint: e.paint, accept: e.acceptDrop, drop: e.drop}
 	a.OnChange = func(string) {
 		if a.growing() {
 			a.Relayout() // a format can change the height alone
 		}
-		if !e.loading && e.OnChange != nil {
+		if !e.loading && !e.quiet && e.OnChange != nil {
 			e.OnChange()
 		}
 		e.syncActions()
 	}
 	a.OnSelect = e.selected
-	a.ContextMenu = e.EditMenu
+	a.ContextMenu = func() []*MenuItem {
+		if e.ContextMenu != nil {
+			return e.ContextMenu()
+		}
+		return e.EditMenu()
+	}
 	e.SetChildren(a)
 	return e
 }
@@ -441,10 +473,91 @@ func (e *RichEditor) para(i int, para string) *richPara {
 	return rp
 }
 
-// marksOf returns the marks over paragraph i, whose text is para: a
-// FindBar's matches.
+// SetStyler sets the styler that marks the text, such as a
+// spellcheck.Checker, or nil for none. Its lines are the paragraphs of
+// Text. Colours, backgrounds, lines and wavy underlines are drawn over
+// the text's formats; Bold and Italic are ignored. Nothing is drawn in
+// code, kept source and raw HTML (IsCode), and a wavy underline that
+// reaches into them is left out whole. The styler is told the current
+// text at once, as TextArea.SetStyler tells it.
+//
+// Experimental: new in 0.4.
+func (e *RichEditor) SetStyler(s TextStyler) { e.area.SetStyler(s) }
+
+// Styler returns the styler set with SetStyler.
+//
+// Experimental: new in 0.4.
+func (e *RichEditor) Styler() TextStyler { return e.area.Styler() }
+
+// Restyle asks the styler for every paragraph's styles again, after they
+// changed without an edit.
+//
+// Experimental: new in 0.4.
+func (e *RichEditor) Restyle() { e.area.Restyle() }
+
+// IsCode reports whether any of bytes [start, end) of Text is code (a
+// code span or block), Markdown kept as source or raw HTML: text that is
+// not prose. With start equal to end it looks at the character there.
+//
+// Experimental: new in 0.4.
+func (e *RichEditor) IsCode(start, end int) bool {
+	t := e.Text()
+	start = max(0, min(start, len(t)))
+	end = max(start, min(end, len(t)))
+	for p := richParaOf(t, start); p < len(e.doc.paras); p++ {
+		if a, _ := e.bounds(p); a > end || a == end && a > start {
+			break
+		}
+		if banded(e.doc.paras[p]) {
+			return true
+		}
+	}
+	for _, r := range e.doc.runsIn(start, max(end, start+1)) {
+		if r.raw || r.f&FormatCode != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// marksOf returns the marks over paragraph i, whose text is para: the
+// styler's, outside code, and over them a FindBar's matches.
 func (e *RichEditor) marksOf(i int, para string) []TextStyle {
-	return withFindMarks(e.area.ed.findMarks, i, para, nil)
+	var st []TextStyle
+	if s := e.area.ed.styler; s != nil && !banded(e.doc.paras[i]) {
+		a, _ := e.bounds(i)
+		pos := 0
+		for _, m := range s.StyleLine(i, para) {
+			m.Start, m.End = max(m.Start, pos), min(m.End, len(para))
+			m.Bold, m.Italic = false, false
+			if m.Start >= m.End {
+				continue
+			}
+			pos = m.End
+			// The parts of m outside code.
+			at := m.Start
+			from := len(st)
+			add := func(end int) {
+				if at < end {
+					p := m
+					p.Start, p.End = at, end
+					st = append(st, p)
+				}
+			}
+			for _, r := range e.doc.runsIn(a+m.Start, a+m.End) {
+				if r.raw || r.f&FormatCode != 0 {
+					m.Wavy = gfx.Color{}
+					add(r.start - a)
+					at = max(at, r.end-a)
+				}
+			}
+			add(m.End)
+			for k := from; k < len(st); k++ {
+				st[k].Wavy = m.Wavy
+			}
+		}
+	}
+	return withFindMarks(e.area.ed.findMarks, i, para, st)
 }
 
 // markSpans lays marks, in order and not overlapping, over a paragraph's
@@ -689,6 +802,29 @@ func (e *RichEditor) edit(a, b int, s string, ins *richRun, post func(t string, 
 	return ok
 }
 
+// Replace replaces bytes [start, end) of Text with s as one undo step,
+// as a program's edit: the caret and selection stay on their text. s
+// takes the formats and link of the text it replaces (the first
+// character's, where that has several), or of the text it is put after.
+// OnChange is called. Like SetMarkdown it works in a read-only editor.
+// A Replace that would make the text longer than SetMaxLength allows is
+// refused whole, as TextArea.Replace is.
+//
+// Experimental: new in 0.4.
+func (e *RichEditor) Replace(start, end int, s string) {
+	t := e.Text()
+	a := max(0, min(start, end, len(t)))
+	b := min(max(start, end, 0), len(t))
+	s = cleanInput(s)
+	if !strings.Contains(t[a:b], "\n") && !strings.Contains(s, "\n") && a < b {
+		e.replaceMany([]richEdit{{a: a, b: b, s: s, lo: a, hi: b}}, nil)
+		return
+	}
+	e.area.ed.replaceKeep(a, b, s)
+	e.area.sync(false)
+	e.syncActions()
+}
+
 // InsertText inserts s at the caret, over the selection, in the typing
 // format.
 func (e *RichEditor) InsertText(s string) {
@@ -813,6 +949,7 @@ func (e *RichEditor) ToggleFormat(f TextFormat) {
 			r.f = FormatCode
 		}
 		e.typing, e.typingAt = &r, a
+		e.autoLast = nil
 	} else {
 		before := e.doc.state()
 		e.applyText(a, b, func(r *richRun) {
@@ -1004,6 +1141,9 @@ func (e *RichEditor) kindName(f ParagraphFormat) string {
 func (e *RichEditor) selected(start, end int) {
 	if e.typing != nil && (start != end || start != e.typingAt) {
 		e.typing = nil
+	}
+	if e.autoLast != nil && (start != end || start != e.autoLast.at) {
+		e.autoLast = nil
 	}
 	e.syncActions()
 	if k := e.kindName(e.ParagraphFormat()); k != e.kindNow {

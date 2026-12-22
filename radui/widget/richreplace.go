@@ -153,8 +153,9 @@ func (d *richDoc) matchEdits(t string, ls int, m []int, parts []tmplPart) []rich
 // and as one undo step. The new text takes the formats and link of the
 // text it replaces, paragraphs keep theirs, and the caret and selection
 // stay on their text. It reports false, with nothing changed, when the
-// result would pass the max length.
-func (e *RichEditor) replaceMany(edits []richEdit) bool {
+// result would pass the max length. post, if not nil, changes the model
+// further for the new text, inside the undo step.
+func (e *RichEditor) replaceMany(edits []richEdit, post func(t string)) bool {
 	t := e.Text()
 	ed := &e.area.ed
 	var kept []richEdit
@@ -195,6 +196,9 @@ func (e *RichEditor) replaceMany(edits []richEdit) bool {
 		e.doc.normalize(t)
 		e.doc.retarget(t, own)
 		e.doc.dropEmptySource(t)
+		if post != nil {
+			post(t)
+		}
 	}
 	ok := ed.replaceKeep(first, last, s)
 	e.ins, e.post = nil, nil

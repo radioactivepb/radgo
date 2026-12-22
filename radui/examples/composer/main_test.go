@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/text/spell"
 	"git.radon.win/radon/radgo/radui/a11y"
 
 	"git.radon.win/radon/radgo/radui/internal/testutil"
@@ -34,5 +35,32 @@ func TestComposerSend(t *testing.T) {
 	if len(v.sent) != 1 || v.sent[0].Kind != widget.BlockParagraph || len(v.sent[0].Spans) != 1 ||
 		v.sent[0].Spans[0].Text != "hello" || v.sent[0].Spans[0].Style != widget.Bold {
 		t.Fatalf("sent %+v", v.sent)
+	}
+}
+
+// The menu over a misspelled word fixes it, and Markdown is formatted as
+// it is typed.
+func TestComposerSpelling(t *testing.T) {
+	d, err := spell.Load([]byte("SET UTF-8\nTRY dogcat\n"), []byte("2\ndog\nthe\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := newView()
+	v.checkSpelling(d)
+	h := widgettest.New(t, v.root, &widgettest.Options{Width: 560, Height: 480})
+	v.editor.Focus()
+	for _, c := range "the **dgo**" {
+		h.Type(string(c))
+	}
+	if got := v.editor.Markdown(); got != "the **dgo**\n" {
+		t.Fatalf("typed %q", got)
+	}
+	items := v.editor.ContextMenu()
+	if len(items) == 0 || items[0].Label != "dog" {
+		t.Fatalf("menu %v", items)
+	}
+	items[0].Action()
+	if got := v.editor.Markdown(); got != "the **dog**\n" {
+		t.Fatalf("after the suggestion %q", got)
 	}
 }

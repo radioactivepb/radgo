@@ -111,7 +111,7 @@ short quick start; `go doc` on it is the reference.
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
-| `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
+| `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, completion with imports, hover text, signature help, go to definition, find references, rename, formatting and quick fixes. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
 | `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
@@ -498,8 +498,11 @@ quotes and code blocks. It reads and writes Markdown, `Block`s and HTML,
 copies and pastes them (HTML through `FromHTML`, pictures through
 `OnPasteImage`), keeps Markdown it cannot show as formats (a table, raw
 HTML) as source, and gives its commands as `Action`s for a toolbar
-(`FormatActions`). A `FindBar` finds and replaces in it. `go run
-./examples/composer` is a small chat composer:
+(`FormatActions`). A `FindBar` finds and replaces in it. New in 0.4:
+Markdown such as `**bold**`, `- ` or `# ` is formatted as it is typed
+(`Autoformat`, on by default), `widget/spellcheck` marks its misspelled
+words, and text pasted from Word and Google Docs keeps its formats and
+lists. `go run ./examples/composer` is a small chat composer:
 
 ```go
 ed := widget.NewRichEditor(nil)

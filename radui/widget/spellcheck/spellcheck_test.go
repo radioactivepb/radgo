@@ -225,3 +225,83 @@ func TestURLs(t *testing.T) {
 		t.Errorf("CheckURLs marked only %q", got)
 	}
 }
+
+// Each of these takes the menu.
+var (
+	_ Target = (*widget.TextArea)(nil)
+	_ Target = (*widget.RichEditor)(nil)
+	_ Target = (*widget.CodeEditor)(nil)
+)
+
+func TestMenuRichEditor(t *testing.T) {
+	d := testDict(t)
+	c := New(d)
+	e := widget.NewRichEditor(nil)
+	if err := e.SetMarkdown("the **dgo** sat `zork` with [zork](https://x.org)\n\n```\nzork\n```\n"); err != nil {
+		t.Fatal(err)
+	}
+	e.SetStyler(c)
+	at := func(s string, n int) int {
+		i := -1
+		for ; n > 0; n-- {
+			i += 1 + strings.Index(e.Text()[i+1:], s)
+		}
+		return i
+	}
+	caret := func(i int) { e.Select(i, i) }
+	caret(at("dgo", 1) + 1)
+	items := c.MenuFor(e, nil)
+	if len(items) == 0 || items[0].Label != "dog" || items[0].Disabled {
+		t.Fatalf("menu %v", items)
+	}
+	items[0].Action()
+	if got := e.Markdown(); !strings.HasPrefix(got, "the **dog** sat `zork` with [zork](https://x.org)\n") {
+		t.Errorf("after the suggestion: %q", got)
+	}
+	if a, b := e.Selection(); a != 7 || b != 7 {
+		t.Errorf("caret %d,%d, want 7", a, b)
+	}
+	e.Undo()
+	if !strings.HasPrefix(e.Markdown(), "the **dgo** sat") {
+		t.Errorf("undone: %q", e.Markdown())
+	}
+	// Code is not prose.
+	for _, n := range []int{1, 3} {
+		caret(at("zork", n) + 1)
+		if m := c.MenuFor(e, nil); m != nil {
+			t.Errorf("zork %d in code has a menu", n)
+		}
+	}
+	caret(at("zork", 2) + 1)
+	items = c.MenuFor(e, nil)
+	if len(items) == 0 {
+		t.Fatal("no menu in a link")
+	}
+	items[len(items)-2].Action()
+	if !d.Check("zork") || c.MenuFor(e, nil) != nil {
+		t.Error("word not added")
+	}
+	c.AddWordTo(nil, "blorp")
+	c.AddWord(nil, "blorb")
+	if !d.Check("blorp") || !d.Check("blorb") {
+		t.Error("word not added without an editor")
+	}
+}
+
+// In a read-only editor the suggestions are shown, not usable.
+func TestMenuReadOnly(t *testing.T) {
+	c := New(testDict(t))
+	a := widget.NewTextArea()
+	a.SetText("the dgo sat")
+	a.Select(5, 5)
+	a.SetReadOnly(true)
+	items := c.Menu(a, nil)
+	if len(items) == 0 || items[0].Label != "dog" || !items[0].Disabled {
+		t.Errorf("read-only menu %v", items)
+	}
+	for _, it := range items {
+		if strings.HasPrefix(it.Label, "Add") && it.Disabled {
+			t.Error("adding a word is disabled")
+		}
+	}
+}

@@ -1,0 +1,62 @@
+[
+ {
+  "name": "g4_small",
+  "params": {
+   "Columns": 61,
+   "Rows": 40,
+   "K": -1
+  }
+ },
+ {
+  "name": "g4_page",
+  "params": {
+   "Columns": 400,
+   "Rows": 300,
+   "K": -1
+  }
+ },
+ {
+  "name": "g4_wide",
+  "params": {
+   "Columns": 3000,
+   "Rows": 24,
+   "K": -1
+  }
+ },
+ {
+  "name": "g3_1d",
+  "params": {
+   "Columns": 400,
+   "Rows": 300,
+   "K": 0,
+   "EndOfLine": true
+  }
+ },
+ {
+  "name": "g3_2d",
+  "params": {
+   "Columns": 400,
+   "Rows": 300,
+   "K": 4,
+   "EndOfLine": true
+  }
+ },
+ {
+  "name": "g3_1d_wide",
+  "params": {
+   "Columns": 3000,
+   "Rows": 20,
+   "K": 0,
+   "EndOfLine": true
+  }
+ },
+ {
+  "name": "mh_aligned",
+  "params": {
+   "Columns": 203,
+   "Rows": 90,
+   "K": 0,
+   "ByteAlign": true
+  }
+ }
+]

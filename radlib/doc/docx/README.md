@@ -33,7 +33,15 @@ Document.Write produces a file that follows the schema's element order, which Wo
 
 FromMarkdown builds a Document from Markdown with the doc/markdown parser, so Markdown can be exported to Word; Document.Markdown goes the other way. Converting Markdown to a document and back gives the same Markdown for the constructs both sides share.
 
-Not supported: headers and footers, comments, text boxes, shapes, charts, equations (their text is skipped), embedded objects, page layout, the binary .doc format and encrypted files.
+### Sections, headers and footers
+
+A document is divided into sections, each with its own page setup (size, orientation, margins) and headers and footers (default, first page and even pages). Read fills Document.Section with the last one and Paragraph.SectionEnd with each earlier one, resolving Word's inheritance so each section carries the headers it shows; page\-number and date fields in them are runs with Run.Field set. Write writes them back. Text and Markdown leave headers and footers out. (Experimental: new in 0.3.)
+
+### Comments and text boxes
+
+Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them (replies and the "done" state are not read). The text of text boxes and shapes is in runs with a TextBox; Write writes it as ordinary paragraphs. Text and Markdown leave comments and text boxes out, as before; TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3.)
+
+Not supported: writing text boxes and shapes, charts, equations (their text is skipped), embedded objects, page columns, line numbers and borders, the binary .doc format and encrypted files.
 
 ### Status
 
@@ -103,17 +111,23 @@ Sales rose **12%** this quarter.
 
 - [Variables](<#variables>)
 - [type Block](<#Block>)
+- [type Comment](<#Comment>)
 - [type Document](<#Document>)
   - [func FromMarkdown(src []byte, image func(dest string) (data []byte, contentType string, width, height float64, err error)) \*Document](<#FromMarkdown>)
   - [func Read(r io.ReaderAt, size int64, opt \*Options) (\*Document, error)](<#Read>)
   - [func ReadFile(name string, opt \*Options) (\*Document, error)](<#ReadFile>)
   - [func (d \*Document) Add(blocks ...Block)](<#Document.Add>)
   - [func (d \*Document) Markdown(imageURL func(\*Image) string) string](<#Document.Markdown>)
+  - [func (d \*Document) MarkdownWith(imageURL func(\*Image) string, opt TextOptions) string](<#Document.MarkdownWith>)
   - [func (d \*Document) Text() string](<#Document.Text>)
+  - [func (d \*Document) TextWith(opt TextOptions) string](<#Document.TextWith>)
   - [func (d \*Document) Write(w io.Writer) error](<#Document.Write>)
+- [type HeaderFooter](<#HeaderFooter>)
 - [type Image](<#Image>)
 - [type List](<#List>)
 - [type Options](<#Options>)
+- [type PageMargins](<#PageMargins>)
+- [type PageSetup](<#PageSetup>)
 - [type PageSize](<#PageSize>)
 - [type Paragraph](<#Paragraph>)
   - [func Heading(level int, text string) \*Paragraph](<#Heading>)
@@ -127,10 +141,14 @@ Sales rose **12%** this quarter.
   - [func Link(text, url string) Run](<#Link>)
   - [func Picture(data []byte, contentType string, width, height float64, alt string) Run](<#Picture>)
   - [func Text(s string) Run](<#Text>)
+  - [func (r Run) FieldKeyword() string](<#Run.FieldKeyword>)
+- [type Section](<#Section>)
 - [type Table](<#Table>)
   - [func SimpleTable(rows [][]string, header bool) \*Table](<#SimpleTable>)
 - [type TableCell](<#TableCell>)
 - [type TableRow](<#TableRow>)
+- [type TextBox](<#TextBox>)
+- [type TextOptions](<#TextOptions>)
 
 
 ## Variables
@@ -150,6 +168,18 @@ var (
 var ErrFormat = errors.New("docx: not a valid document")
 ```
 
+<a name="FieldNames"></a>FieldNames are the field keywords Read keeps in Run.Field: page and section numbers, dates and document properties, which are what headers and footers hold.
+
+Experimental: new in 0.3.
+
+```go
+var FieldNames = []string{
+    "PAGE", "NUMPAGES", "SECTION", "SECTIONPAGES", "DATE", "TIME",
+    "CREATEDATE", "SAVEDATE", "PRINTDATE", "FILENAME", "AUTHOR", "TITLE",
+    "SUBJECT", "NUMWORDS",
+}
+```
+
 <a name="Block"></a>
 ## type Block
 
@@ -158,6 +188,23 @@ Block is a Paragraph or a Table.
 ```go
 type Block interface {
     // contains filtered or unexported methods
+}
+```
+
+<a name="Comment"></a>
+## type Comment
+
+Comment is a reviewer comment.
+
+Experimental: new in 0.3.
+
+```go
+type Comment struct {
+    Author, Initials string
+    // Date is when the comment was made; zero when not recorded.
+    Date time.Time
+    // Blocks is the comment's text.
+    Blocks []Block
 }
 ```
 
@@ -183,6 +230,24 @@ type Document struct {
     // margins. Read fills them from the last section.
     PageSize PageSize
     Margins  float64 // points on every side
+
+    // Section is the last section's page setup, headers and footers (all
+    // of a one-section document); earlier sections end at paragraphs with
+    // a SectionEnd. Read always fills it, with PageSize and Margins (the
+    // left margin) equal to its page. When writing, nil writes PageSize
+    // and Margins as before, with no headers or footers; when PageSize or
+    // Margins is set and differs from Section's page, it wins over it.
+    //
+    // Experimental: new in 0.3.
+    Section *Section
+
+    // Comments are the reviewer comments by ID. Runs with CommentStart
+    // and CommentEnd mark the text each covers. Read numbers them from 1
+    // in the order the document first refers to them (comments it never
+    // refers to follow); Write writes them with the IDs given.
+    //
+    // Experimental: new in 0.3.
+    Comments map[int]*Comment
 }
 ```
 
@@ -309,6 +374,17 @@ func (d *Document) Markdown(imageURL func(*Image) string) string
 
 Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs. Short table rows are padded to the widest row with at most 65,536 empty cells in all; past that they are written as they are.
 
+<a name="Document.MarkdownWith"></a>
+### func (\*Document) MarkdownWith
+
+```go
+func (d *Document) MarkdownWith(imageURL func(*Image) string, opt TextOptions) string
+```
+
+MarkdownWith is Markdown with options; MarkdownWith(imageURL, TextOptions\{\}) is Markdown(imageURL).
+
+Experimental: new in 0.3.
+
 <a name="Document.Text"></a>
 ### func (\*Document) Text
 
@@ -354,6 +430,17 @@ Milk[1]
 </p>
 </details>
 
+<a name="Document.TextWith"></a>
+### func (\*Document) TextWith
+
+```go
+func (d *Document) TextWith(opt TextOptions) string
+```
+
+TextWith is Text with options; TextWith(TextOptions\{\}) is Text().
+
+Experimental: new in 0.3.
+
 <a name="Document.Write"></a>
 ### func (\*Document) Write
 
@@ -362,6 +449,21 @@ func (d *Document) Write(w io.Writer) error
 ```
 
 Write writes the document as a DOCX file. Paragraph styles the document uses from this package's set (Title, Heading1\-9, Quote, SourceCode, ListParagraph) are defined in the file; other style IDs fall back to Normal in Word. Headings get bookmarks named after their GitHub\-style slugs, so links to "\#slug" work.
+
+<a name="HeaderFooter"></a>
+## type HeaderFooter
+
+HeaderFooter holds the three kinds of header (or footer) a section can show. Read resolves Word's inheritance (a section without its own header of a kind uses the previous section's), so each section carries the blocks in effect; sections that share a header share its blocks, which must not be modified.
+
+Default is shown on every page that First or Even does not cover; nil means none. First, when not nil, is the first page's (the section has a distinct first page; empty means a blank one). Even, when not nil, is the even pages' (the document uses different odd and even headers; odd pages show Default).
+
+Experimental: new in 0.3.
+
+```go
+type HeaderFooter struct {
+    Default, First, Even []Block
+}
+```
 
 <a name="Image"></a>
 ## type Image
@@ -421,6 +523,43 @@ type Options struct {
 }
 ```
 
+<a name="PageMargins"></a>
+## type PageMargins
+
+PageMargins are a page's four margins and its gutter (extra binding space on the inside edge), in points.
+
+Experimental: new in 0.3.
+
+```go
+type PageMargins struct {
+    Top, Right, Bottom, Left, Gutter float64
+}
+```
+
+<a name="PageSetup"></a>
+## type PageSetup
+
+PageSetup is a section's page. Lengths are in points.
+
+Experimental: new in 0.3.
+
+```go
+type PageSetup struct {
+    // Size is the page as it appears: wider than tall when Landscape.
+    // Zero, when writing, means Document.PageSize (or Letter).
+    Size PageSize
+    // Landscape marks a page turned sideways.
+    Landscape bool
+    // Margins are the page margins. All zero, when writing, means
+    // Document.Margins on every side (or 1 inch).
+    Margins PageMargins
+    // Header and Footer are the distances of the header from the top
+    // edge and of the footer from the bottom edge. Zero, when writing,
+    // means 35.4 points (0.49 inch, Word's default).
+    Header, Footer float64
+}
+```
+
 <a name="PageSize"></a>
 ## type PageSize
 
@@ -453,6 +592,14 @@ type Paragraph struct {
     Align string
     // Runs is the paragraph's content.
     Runs []Run
+
+    // SectionEnd, when not nil, ends a section with this paragraph:
+    // the section's page setup, headers and footers (Word keeps them in
+    // the paragraph's properties). Only paragraphs directly in the body
+    // can end a section.
+    //
+    // Experimental: new in 0.3.
+    SectionEnd *Section
 }
 ```
 
@@ -527,6 +674,39 @@ type Run struct {
     // Footnote and Endnote are the ID of the note this run refers to,
     // 0 for none; such a run has no text.
     Footnote, Endnote int
+
+    // Field is the instruction of a field whose result Text is: "PAGE"
+    // (the page number), "NUMPAGES", `DATE \@ "yyyy-MM-dd"` and so on;
+    // FieldKeyword gives its keyword. Read sets it, trimmed, for the
+    // fields whose keyword is in FieldNames, joining the runs of a result
+    // that share their formatting, so a footer's "Page 3 of 9" reads as
+    // text with two field runs; other fields (TOC, REF, ...) show their
+    // results as plain text, as before. Write writes Field as the
+    // instruction with Text as the cached result; neighbouring runs with
+    // the same Field are one field's result. A field run is never merged
+    // with runs outside its field; Text and Markdown show its Text as
+    // plain text.
+    //
+    // Experimental: new in 0.3.
+    Field string
+
+    // CommentStart and CommentEnd are the ID of a comment (see
+    // Document.Comments) whose range starts or ends at this run, 0 for
+    // none; such a marker run has no text. A comment anchored at a point
+    // has a start and an end next to each other.
+    //
+    // Experimental: new in 0.3.
+    CommentStart, CommentEnd int
+
+    // TextBox is the content of a text box or shape anchored at this run
+    // (Text is empty). Read keeps text boxes in DrawingML and VML (one of
+    // the two Word writes for each box) and nests them at most 8 deep;
+    // Write writes the content as ordinary paragraphs after the run's
+    // paragraph. Text and Markdown leave text boxes out; TextWith and
+    // MarkdownWith include them.
+    //
+    // Experimental: new in 0.3.
+    TextBox *TextBox
 }
 ```
 
@@ -617,6 +797,87 @@ func Text(s string) Run
 
 Text returns a plain text run.
 
+<a name="Run.FieldKeyword"></a>
+### func (Run) FieldKeyword
+
+```go
+func (r Run) FieldKeyword() string
+```
+
+FieldKeyword returns the keyword of the run's field instruction, upper\-cased ("PAGE" for \`PAGE \\\* roman\`), or "" when the run is not a field of FieldNames.
+
+Experimental: new in 0.3.
+
+<a name="Section"></a>
+## type Section
+
+Section is a part of a document with its own page setup, headers and footers. A document's last section is Document.Section; each earlier one is the SectionEnd of the paragraph that ends it.
+
+Experimental: new in 0.3.
+
+```go
+type Section struct {
+    Page   PageSetup
+    Header HeaderFooter
+    Footer HeaderFooter
+    // Break is how the section starts: "" on a new page, or
+    // "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
+    // section break types). Write ignores other values.
+    Break string
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A footer with page numbers, a first page without a header, and a landscape page setup.
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/doc/docx"
+)
+
+func main() {
+	d := &docx.Document{Section: &docx.Section{
+		Page: docx.PageSetup{Size: docx.PageSize{Width: 792, Height: 612}, Landscape: true},
+		Header: docx.HeaderFooter{
+			Default: []docx.Block{docx.Para(docx.Text("Quarterly report"))},
+			First:   []docx.Block{}, // a blank header on the first page
+		},
+		Footer: docx.HeaderFooter{Default: []docx.Block{docx.Para(
+			docx.Text("Page "), docx.Run{Field: "PAGE", Text: "1"},
+			docx.Text(" of "), docx.Run{Field: "NUMPAGES", Text: "1"},
+		)}},
+	}}
+	d.Add(docx.Heading(1, "Summary"))
+	var b bytes.Buffer
+	if err := d.Write(&b); err != nil {
+		panic(err)
+	}
+	back, _ := docx.Read(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	for _, r := range back.Section.Footer.Default[0].(*docx.Paragraph).Runs {
+		fmt.Printf("%q [%s]\n", r.Text, r.Field)
+	}
+}
+```
+
+#### Output
+
+```
+"Page " []
+"1" [PAGE]
+" of " []
+"1" [NUMPAGES]
+```
+
+</p>
+</details>
+
 <a name="Table"></a>
 ## type Table
 
@@ -670,6 +931,37 @@ type TableRow struct {
     Cells []TableCell
     // Header repeats the row at the top of each page.
     Header bool
+}
+```
+
+<a name="TextBox"></a>
+## type TextBox
+
+TextBox is the content of a text box or shape.
+
+Experimental: new in 0.3.
+
+```go
+type TextBox struct {
+    Blocks []Block
+}
+```
+
+<a name="TextOptions"></a>
+## type TextOptions
+
+TextOptions choose what TextWith and MarkdownWith add to the output of Text and Markdown.
+
+Experimental: new in 0.3.
+
+```go
+type TextOptions struct {
+    // TextBoxes adds the text of text boxes and shapes (Run.TextBox)
+    // after the paragraph that anchors them, as blocks of their own (in a
+    // table cell, as lines of the cell). A picture inside a text box is
+    // the image of the anchoring paragraph, as before text boxes were
+    // read, and is not repeated.
+    TextBoxes bool
 }
 ```
 

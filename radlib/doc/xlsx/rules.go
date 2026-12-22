@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
@@ -243,12 +243,16 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 				}
 				continue
 			}
-			cf, err := readCF(d, se, &rules, &budget, dxf)
+			cf, err := readCF(d, se, &rules, dxf)
 			if err != nil {
 				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
 			}
+			// Ranges are taken from the budget only for a format that
+			// is kept.
 			if len(cf.Rules) > 0 && len(cfs) < maxRules {
-				cfs = append(cfs, cf)
+				if cf.Ranges = parseSqref(attr(se, "sqref"), &budget); len(cf.Ranges) > 0 {
+					cfs = append(cfs, cf)
+				}
 			}
 		case "dataValidation":
 			if len(vals) >= maxRules {
@@ -261,7 +265,9 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 			if err != nil {
 				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
 			}
-			vals = append(vals, v)
+			if len(v.Ranges) > 0 {
+				vals = append(vals, v)
+			}
 		}
 	}
 	return cfs, vals, nil
@@ -318,8 +324,8 @@ type xRule struct {
 
 // readCF reads a conditionalFormatting element rule by rule, keeping at
 // most maxRules rules for the sheet (rules counts them).
-func readCF(d *xml.Decoder, se xml.StartElement, rules, budget *int, dxf func(int) *Style) (ConditionalFormat, error) {
-	cf := ConditionalFormat{Ranges: parseSqref(attr(se, "sqref"), budget)}
+func readCF(d *xml.Decoder, se xml.StartElement, rules *int, dxf func(int) *Style) (ConditionalFormat, error) {
+	var cf ConditionalFormat
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -483,8 +489,9 @@ type xDxf struct {
 	} `xml:"numFmt"`
 	Fill *struct {
 		Pattern struct {
-			Fg *xColor `xml:"fgColor"`
-			Bg *xColor `xml:"bgColor"`
+			Type string  `xml:"patternType,attr"`
+			Fg   *xColor `xml:"fgColor"`
+			Bg   *xColor `xml:"bgColor"`
 		} `xml:"patternFill"`
 	} `xml:"fill"`
 	Border *struct {
@@ -559,13 +566,17 @@ func (x *xDxf) style() *Style {
 		}
 	}
 	if f := x.Fill; f != nil {
-		// In a differential format a solid fill's colour is bgColor;
-		// some writers put it in fgColor.
-		if c := f.Pattern.Bg; c != nil {
-			st.Fill = parseRGB(c.RGB)
+		// In a differential format without a pattern type the fill's
+		// colour is bgColor (as Excel writes it); with "solid" Excel
+		// paints fgColor. Either falls back to the other.
+		first, second := f.Pattern.Bg, f.Pattern.Fg
+		if f.Pattern.Type == "solid" {
+			first, second = second, first
 		}
-		if c := f.Pattern.Fg; c != nil && st.Fill == nil {
-			st.Fill = parseRGB(c.RGB)
+		for _, c := range []*xColor{first, second} {
+			if c != nil && st.Fill == nil {
+				st.Fill = parseRGB(c.RGB)
+			}
 		}
 	}
 	if bd := x.Border; bd != nil {
@@ -802,11 +813,12 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	default:
 		return fmt.Errorf("xlsx: error style %q", v.ErrorStyle)
 	}
-	// Excel's limits: longer texts make it repair the file.
-	if utf8.RuneCountInString(v.PromptTitle) > 32 || utf8.RuneCountInString(v.ErrorTitle) > 32 {
+	// Excel's limits, in UTF-16 units: longer texts make it repair the
+	// file.
+	if utf16Len(v.PromptTitle) > 32 || utf16Len(v.ErrorTitle) > 32 {
 		return errors.New("xlsx: validation title longer than 32 characters")
 	}
-	if utf8.RuneCountInString(v.Prompt) > 255 || utf8.RuneCountInString(v.Error) > 255 {
+	if utf16Len(v.Prompt) > 255 || utf16Len(v.Error) > 255 {
 		return errors.New("xlsx: validation message longer than 255 characters")
 	}
 	var b strings.Builder
@@ -836,6 +848,15 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	b.WriteString("</dataValidation>")
 	s.valXML = append(s.valXML, b.String())
 	return nil
+}
+
+// utf16Len returns the length of s in UTF-16 code units, as Excel counts.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }
 
 // dxf returns the index of a differential format for a rule's style.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -166,6 +167,13 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		// The types are registered already (planTypes): keep them, and
 		// any the program registered itself at run time.
 		e.MimeType = keptTypes(w, desktop)
+		// A menu entry that lost them (deleted, edited) is a repair:
+		// register again.
+		for _, m := range mimeNames(&a.Types) {
+			if !slices.Contains(e.MimeType, m) {
+				j.types.register = true
+			}
+		}
 	}
 	if !emptyTypes(&a.Types) || len(e.MimeType) > 0 {
 		e.Exec += " %U"

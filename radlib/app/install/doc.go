@@ -49,7 +49,9 @@
 //
 // The record lists the file types and URL schemes Install registered.
 // A reinstall with the same set registers nothing, so the user's own
-// choice of default app stays; when the set changed, Install
+// choice of default app stays (on Linux it registers again only when
+// the menu entry lost the types; Windows always registers again, which
+// never changes the user's choice there); when the set changed, Install
 // unregisters the old set and registers the new one. sys/assoc
 // unregisters all of an app's types at once, so that also drops types
 // the program registered itself at run time: register those again

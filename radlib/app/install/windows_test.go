@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
@@ -105,7 +106,10 @@ func TestWindowsInstallUninstall(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		if !strings.EqualFold(got.Target, target) || got.AUMID != testID {
+		// The runner's Temp may be an 8.3 short path; compare files.
+		gi, err1 := os.Stat(got.Target)
+		ti, err2 := os.Stat(target)
+		if err1 != nil || err2 != nil || !os.SameFile(gi, ti) || got.AUMID != testID {
 			t.Errorf("%s = %+v", p, got)
 		}
 	}
@@ -131,7 +135,9 @@ func TestWindowsInstallUninstall(t *testing.T) {
 	if exists(desk) {
 		t.Error("Desktop shortcut left after a reinstall without one")
 	}
-	if f.registered != 1 || f.unregistered != 0 {
+	// Windows registers again (a repair; UserChoice keeps the user's
+	// default), but never unregisters the same set.
+	if f.registered != 2 || f.unregistered != 0 {
 		t.Errorf("reinstall with the same types: %d registers, %d unregisters", f.registered, f.unregistered)
 	}
 
@@ -302,6 +308,9 @@ func TestEscapeArgWindows(t *testing.T) {
 	for _, c := range escapeCases {
 		if got := syscall.EscapeArg(c.in); got != c.want {
 			t.Errorf("syscall.EscapeArg(%q) = %q, table says %q", c.in, got, c.want)
+		}
+		if strings.IndexFunc(c.in, unicode.IsControl) >= 0 {
+			continue // commandLine refuses these
 		}
 		line, err := commandLine(`C:\a b\x.exe`, []string{c.in, "z"})
 		if err != nil {

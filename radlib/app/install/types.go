@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
@@ -34,6 +35,21 @@ func normTypes(t assoc.Types) assoc.Types {
 		n.Files = append(n.Files, f)
 	}
 	return n
+}
+
+// mimeNames are the names a desktop file's MimeType lists for t.
+func mimeNames(t *assoc.Types) []string {
+	if t == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range t.Schemes {
+		out = append(out, "x-scheme-handler/"+strings.ToLower(s))
+	}
+	for _, f := range t.Files {
+		out = append(out, f.MIME)
+	}
+	return out
 }
 
 func emptyTypes(t *assoc.Types) bool {

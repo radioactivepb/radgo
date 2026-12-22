@@ -3,6 +3,7 @@ package install
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -59,6 +60,9 @@ func TestBundleID(t *testing.T) {
 }
 
 func TestMacFolders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix-style absolute paths")
+	}
 	f, err := macFolders("/Applications", "/Users/a/Applications", "Pad")
 	if err != nil || f.def != filepath.FromSlash("/Applications/Pad.app") || len(f.alt) != 1 || f.alt[0] != filepath.FromSlash("/Users/a/Applications/Pad.app") {
 		t.Errorf("macFolders = %+v, %v", f, err)

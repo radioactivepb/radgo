@@ -92,7 +92,7 @@ func (w *writer) save() error { return w.rec.save(w.d) }
 
 // replaceFile moves the finished temporary file tmp to path. Windows
 // replaces it with one that first moves a running program aside.
-var replaceFile = os.Rename
+var replaceFile = func(_ *writer, tmp, path string) error { return os.Rename(tmp, path) }
 
 // mkdirAll makes dir and any missing parents up to its root, recording
 // each folder it creates. A root itself (or the install folder's parent)
@@ -205,7 +205,7 @@ func (w *writer) writeFile(path string, src io.Reader, perm fs.FileMode) error {
 		err = w.plan(path)
 	}
 	if err == nil {
-		err = replaceFile(tmp.Name(), path)
+		err = replaceFile(w, tmp.Name(), path)
 	}
 	if err != nil {
 		os.Remove(tmp.Name())

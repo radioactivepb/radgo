@@ -134,8 +134,11 @@ type shortcut struct {
 }
 
 // shortcutFor is the shortcut Install writes for the installed program.
-func shortcutFor(a *App, dir, target string) shortcut {
-	return shortcut{Target: target, Dir: dir, Icon: target, Description: a.Summary, AUMID: a.ID}
+// It starts the program in the user's home folder, not the install
+// folder: Windows cannot remove a folder that is a process's working
+// folder, which would stop the program's own Uninstall.
+func shortcutFor(a *App, home, target string) shortcut {
+	return shortcut{Target: target, Dir: home, Icon: target, Description: a.Summary, AUMID: a.ID}
 }
 
 // shortcutName is the file name of the app's shortcuts.

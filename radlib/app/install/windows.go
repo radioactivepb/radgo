@@ -95,6 +95,10 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Registering on Windows never changes the user's default app
+	// (UserChoice wins), so a reinstall always registers: that repairs
+	// classes a cleaner removed.
+	j.types.register = !emptyTypes(&a.Types)
 	w, rec, dir, target := j.w, j.rec, j.dir, j.target
 	startLnk := filepath.Join(pf.others[0], shortcutName(a))
 	deskLnk := filepath.Join(pf.others[1], shortcutName(a))
@@ -157,7 +161,7 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 	}
 	// The shell reads the program's details into the shortcut, so it is
 	// made once the program is in place.
-	lnk, err := winSys.shortcut(shortcutFor(a, dir, target))
+	lnk, err := winSys.shortcut(shortcutFor(a, d.Home(), target))
 	if err != nil {
 		return nil, fmt.Errorf("install: making the shortcut: %w", err)
 	}
@@ -230,6 +234,11 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 	if err != nil {
 		return err
 	}
+	// Windows cannot remove a folder that is a process's working folder:
+	// leave the install folder if this process works in it.
+	if wd, err := os.Getwd(); err == nil && (samePathName(wd, r.Dir) || within(wd, r.Dir)) {
+		os.Chdir(filepath.Dir(r.Dir))
+	}
 	// Always: the program may have registered types at run time. A
 	// failure here does not stop the removal of files.
 	assocErr := assocSys.unregister(ctx, assoc.App{ID: r.ID, Name: r.Name})
@@ -265,8 +274,10 @@ func randomHex(n int) string {
 // replaceAside moves tmp to path. When path is a running program (or a
 // DLL in use), Windows refuses to replace it but lets it be renamed: it
 // moves to ".<name>.old-<hex>" beside it first, the name app/update uses
-// for the same purpose, which app/update and Uninstall clean up later.
-func replaceAside(tmp, path string) error {
+// for the same purpose. When it cannot be removed then (it is still in
+// use), the record lists it as planned, so Uninstall removes it in the
+// default folder and reports it in an Options.Dir folder.
+func replaceAside(w *writer, tmp, path string) error {
 	err := os.Rename(tmp, path)
 	if err == nil {
 		return nil
@@ -276,14 +287,25 @@ func replaceAside(tmp, path string) error {
 		return err
 	}
 	aside := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".old-"+randomHex(6))
+	if perr := w.plan(aside); perr != nil {
+		return perr
+	}
+	forget := func() error {
+		w.rec.Files = slices.DeleteFunc(w.rec.Files, func(e entry) bool { return e.Path == aside })
+		return w.save()
+	}
 	if os.Rename(path, aside) != nil {
+		forget()
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		os.Rename(aside, path)
+		forget()
 		return err
 	}
-	os.Remove(aside) // works when nothing has it open after all
+	if os.Remove(aside) == nil { // nothing had it open after all
+		return forget()
+	}
 	return nil
 }
 
@@ -328,7 +350,10 @@ func moveToTemp(root *os.Root, dir, rel string) error {
 
 func relaunch(target string, args []string) error {
 	cmd := exec.Command(target, args...)
-	cmd.Dir = filepath.Dir(target)
+	// Not the install folder (see shortcutFor).
+	if h := sys.dirs().Home(); h != "" {
+		cmd.Dir = h
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000200} // CREATE_NEW_PROCESS_GROUP
 	if err := cmd.Start(); err != nil {
 		return err

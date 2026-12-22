@@ -1199,3 +1199,45 @@ func TestRefusedRecordRecovery(t *testing.T) {
 		})
 	}
 }
+
+// TestRefusedRecordRecoveryFiles: the same for a program that takes
+// Options.Files from its own folder: it starts from the download, and
+// what ErrExists names is moved away.
+func TestRefusedRecordRecoveryFiles(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	lib := filepath.Join(filepath.Dir(f.src), "lib.dat")
+	if err := os.WriteFile(lib, []byte("lib"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, Files: os.DirFS(filepath.Dir(f.src))}
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.data, testID)
+	os.WriteFile(filepath.Join(dir, "notes.db"), []byte("x"), 0o644)
+	os.Remove(filepath.Join(f.data, "radlib-install", testID+".json"))
+	aside := t.TempDir()
+	var moved []string
+	_, err := Install(ctx, opt)
+	for errors.Is(err, ErrExists) && len(moved) < 10 {
+		_, p, _ := strings.Cut(err.Error(), "in the way: ")
+		moved = append(moved, filepath.Base(p))
+		if err := os.Rename(p, filepath.Join(aside, filepath.Base(p))); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Install(ctx, opt)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(moved)
+	if !slices.Equal(moved, []string{"lib.dat", "pad"}) {
+		t.Errorf("moved away: %q", moved)
+	}
+	for _, n := range []string{"lib.dat", "pad", "notes.db"} {
+		if !exists(filepath.Join(dir, n)) {
+			t.Errorf("%s is missing after the recovery", n)
+		}
+	}
+}

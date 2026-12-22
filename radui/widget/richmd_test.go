@@ -8,7 +8,7 @@ import (
 // TestRichMarkdownNoLimit: the editor's own content is written whole, even
 // past the default limit of RenderMarkdown; pasted Markdown is not.
 func TestRichMarkdownNoLimit(t *testing.T) {
-	src := "[a]: /" + strings.Repeat("u", 1<<20) + "\n\n" + strings.Repeat("[a]", 33) + "\n"
+	src := "[a]: /" + strings.Repeat("u", 1<<20) + "\n\n" + strings.Repeat("[a] ", 33) + "\n"
 	if got := safeMarkdown(src, nil, false); got != "" {
 		t.Errorf("pasted: %d bytes", len(got))
 	}

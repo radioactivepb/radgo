@@ -190,8 +190,8 @@ func TestWindowsFallbackFamilies(t *testing.T) {
 	dir := t.TempDir()
 	c := &Catalog{opened: map[string]*Font{}, parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
 	// In the order Windows' directory listing gives, not the wanted one.
-	installed := []string{"Leelawadee UI", "Malgun Gothic", "Microsoft JhengHei UI", "Microsoft YaHei UI",
-		"Nirmala UI", "Segoe UI", "Segoe UI Historic", "Segoe UI Symbol", "Yu Gothic UI"}
+	installed := []string{"Khmer UI", "Lao UI", "Leelawadee UI", "Malgun Gothic", "Microsoft JhengHei UI", "Microsoft YaHei UI",
+		"Myanmar Text", "Nirmala UI", "Segoe UI", "Segoe UI Historic", "Segoe UI Symbol", "Yu Gothic UI"}
 	path := map[string]string{}
 	for i, fam := range installed {
 		p := filepath.Join(dir, strconv.Itoa(i)+".ttf")
@@ -216,7 +216,7 @@ func TestWindowsFallbackFamilies(t *testing.T) {
 		}
 	}
 	want := []string{"Segoe UI", "Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI", "Malgun Gothic",
-		"Nirmala UI", "Leelawadee UI", "Segoe UI Symbol", "Segoe UI Historic"}
+		"Nirmala UI", "Leelawadee UI", "Lao UI", "Khmer UI", "Myanmar Text", "Segoe UI Symbol", "Segoe UI Historic"}
 	if strings.Join(got, ", ") != strings.Join(want, ", ") {
 		t.Errorf("fonts loaded:\n%s\nwant\n%s", strings.Join(got, ", "), strings.Join(want, ", "))
 	}

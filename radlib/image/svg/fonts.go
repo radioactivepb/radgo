@@ -174,7 +174,9 @@ func (s *FontSet) Face(req FontRequest, r rune) *sfnt.Font {
 	return s.load(k)
 }
 
-// match picks the font file for Face without reading its glyphs.
+// match picks the font file for Face. It reads character maps (through
+// the sysfont index) and, for fallback, the head table's flags, but no
+// glyphs.
 func (s *FontSet) match(req FontRequest, r rune) (fontKey, bool) {
 	if s == nil || len(s.fonts) == 0 {
 		return fontKey{}, false
@@ -212,8 +214,7 @@ func (s *FontSet) fallback(r rune, fams []string, weight int, italic bool) (sysf
 			return f, true
 		}
 		if !s.lastResort[k] {
-			face := s.loadLocked(k)
-			if face == nil || !isLastResort(face) {
+			if !headLastResort(k) {
 				if s.checked == nil {
 					s.checked = map[fontKey]bool{}
 				}
@@ -238,10 +239,53 @@ func (s *FontSet) fallback(r rune, fams []string, weight int, italic bool) (sysf
 	return s.index.Match(r, fams, weight, italic)
 }
 
-// isLastResort reports the head table's last resort font flag (bit 14).
-func isLastResort(f *sfnt.Font) bool {
-	h := f.Table("head")
-	return len(h) >= 18 && (uint16(h[16])<<8|uint16(h[17]))&(1<<14) != 0
+// headLastResort reports the head table's last resort font flag (bit
+// 14), reading only the file's table directory and the flags.
+func headLastResort(k fontKey) bool {
+	f, err := os.Open(k.path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var b [16]byte
+	read := func(off int64, n int) []byte {
+		if _, err := f.ReadAt(b[:n], off); err != nil {
+			return nil
+		}
+		return b[:n]
+	}
+	u32 := func(p []byte) int64 { return int64(p[0])<<24 | int64(p[1])<<16 | int64(p[2])<<8 | int64(p[3]) }
+	base := int64(0)
+	h := read(0, 12)
+	if h == nil {
+		return false
+	}
+	if string(h[:4]) == "ttcf" {
+		n := u32(h[8:12])
+		if k.index < 0 || int64(k.index) >= n {
+			return false
+		}
+		p := read(12+4*int64(k.index), 4)
+		if p == nil {
+			return false
+		}
+		base = u32(p)
+		if h = read(base, 12); h == nil {
+			return false
+		}
+	}
+	tables := int(h[4])<<8 | int(h[5])
+	for i := 0; i < tables && i < 1024; i++ {
+		r := read(base+12+16*int64(i), 16)
+		if r == nil {
+			return false
+		}
+		if string(r[:4]) == "head" {
+			fl := read(u32(r[8:12])+16, 2)
+			return fl != nil && (uint16(fl[0])<<8|uint16(fl[1]))&(1<<14) != 0
+		}
+	}
+	return false
 }
 
 // load opens a face, keeping the most recently used ones.

@@ -74,14 +74,29 @@ var FieldNames = []string{
 	"SUBJECT", "NUMWORDS",
 }
 
-// fieldKeyword returns the keyword of a field instruction when it is one
-// of FieldNames, else "".
-func fieldKeyword(instr string) string {
-	f := strings.Fields(instr)
-	if len(f) == 0 {
+// fieldInstr returns a field instruction, trimmed, when its keyword is
+// one of FieldNames, else "". An instruction over maxFieldInstr bytes
+// gives its keyword alone.
+func fieldInstr(instr string) string {
+	k := fieldKeyword(instr)
+	if k == "" {
 		return ""
 	}
-	k := strings.ToUpper(f[0])
+	if instr = strings.TrimSpace(instr); len(instr) > maxFieldInstr {
+		return k
+	}
+	return instr
+}
+
+// fieldKeyword returns the keyword of a field instruction, upper-cased,
+// when it is one of FieldNames, else "".
+func fieldKeyword(instr string) string {
+	instr = strings.TrimLeft(instr, " \t\r\n")
+	end := strings.IndexAny(instr, " \t\r\n\\")
+	if end < 0 {
+		end = len(instr)
+	}
+	k := strings.ToUpper(instr[:end])
 	for _, n := range fieldNamesSet {
 		if k == n {
 			return n
@@ -89,6 +104,13 @@ func fieldKeyword(instr string) string {
 	}
 	return ""
 }
+
+// FieldKeyword returns the keyword of the run's field instruction,
+// upper-cased ("PAGE" for `PAGE \* roman`), or "" when the run is not a
+// field of FieldNames.
+//
+// Experimental: new in 0.3.
+func (r Run) FieldKeyword() string { return fieldKeyword(r.Field) }
 
 // fieldNamesSet is FieldNames as the package defines it: a caller that
 // changes FieldNames does not change what Read does.
@@ -281,15 +303,34 @@ type hfKey struct {
 // writer's defaults where the section leaves it zero.
 func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 	b.WriteString("<w:sectPr>")
-	kinds := [3]string{"default", "first", "even"}
-	for i, blocks := range [3][]Block{s.Header.Default, s.Header.First, s.Header.Even} {
-		if blocks != nil {
-			fmt.Fprintf(b, `<w:headerReference w:type="%s" r:id="%s"/>`, kinds[i], dw.hfRef(blocks, false))
+	titlePg := s.Header.First != nil || s.Footer.First != nil
+	for f, hf := range [2]HeaderFooter{s.Header, s.Footer} {
+		ftr := f == 1
+		parts := [3][]Block{hf.Default, hf.First, hf.Even}
+		// Word inherits a missing reference from the section before,
+		// and titlePg and evenAndOddHeaders are shared by headers and
+		// footers (and evenAndOddHeaders by all sections): write what
+		// the model means. A nil First or Even shows Default; a nil
+		// Default shows nothing.
+		if titlePg && parts[1] == nil {
+			parts[1] = parts[0]
 		}
-	}
-	for i, blocks := range [3][]Block{s.Footer.Default, s.Footer.First, s.Footer.Even} {
-		if blocks != nil {
-			fmt.Fprintf(b, `<w:footerReference w:type="%s" r:id="%s"/>`, kinds[i], dw.hfRef(blocks, true))
+		if dw.evenOdd && parts[2] == nil {
+			parts[2] = parts[0]
+		}
+		for k, blocks := range parts {
+			if blocks == nil && dw.hfWritten[f][k] {
+				blocks = []Block{}
+			}
+			if blocks == nil {
+				continue
+			}
+			dw.hfWritten[f][k] = true
+			tag := "header"
+			if ftr {
+				tag = "footer"
+			}
+			fmt.Fprintf(b, `<w:%sReference w:type="%s" r:id="%s"/>`, tag, [3]string{"default", "first", "even"}[k], dw.hfRef(blocks, ftr))
 		}
 	}
 	size := s.Page.Size
@@ -317,7 +358,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 	fmt.Fprintf(b, `<w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/>`,
 		twips(size.Width), twips(size.Height), orient,
 		twips(m.Top), twips(m.Right), twips(m.Bottom), twips(m.Left), hd, ft, twips(m.Gutter))
-	if s.Header.First != nil || s.Footer.First != nil {
+	if titlePg {
 		b.WriteString("<w:titlePg/>")
 	}
 	b.WriteString("</w:sectPr>")
@@ -330,7 +371,7 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	if len(blocks) > 0 {
 		key.first = &blocks[0]
 	}
-	if id, ok := dw.hfIDs[key]; ok && len(blocks) > 0 {
+	if id, ok := dw.hfIDs[key]; ok {
 		return id
 	}
 	if dw.hfIDs == nil {
@@ -361,6 +402,32 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	id := dw.pkg.AddRel("word/document.xml", relBase+kind, name, false)
 	dw.hfIDs[key] = id
 	return id
+}
+
+// lastSection returns the section to write at the end of the body. When
+// PageSize or Margins is set and differs from the section's page (Read
+// makes them equal), it wins, so code written for 0.2 that changes them
+// on a document it read still changes the page.
+func (d *Document) lastSection() *Section {
+	s := d.Section
+	if s == nil {
+		return nil
+	}
+	size := d.PageSize.Width > 0 && d.PageSize.Height > 0 && d.PageSize != s.Page.Size
+	margin := d.Margins > 0 && d.Margins != s.Page.Margins.Left
+	if !size && !margin {
+		return s
+	}
+	c := *s
+	if size {
+		c.Page.Size = d.PageSize
+		c.Page.Landscape = d.PageSize.Width > d.PageSize.Height
+	}
+	if margin {
+		m := d.Margins
+		c.Page.Margins = PageMargins{Top: m, Right: m, Bottom: m, Left: m, Gutter: c.Page.Margins.Gutter}
+	}
+	return &c
 }
 
 // usesEvenOdd reports whether any section has even-page headers or

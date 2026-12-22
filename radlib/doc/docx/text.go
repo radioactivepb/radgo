@@ -84,6 +84,9 @@ func writeText(b *strings.Builder, blocks []Block, n *notes) {
 func (p *Paragraph) PlainText() string { return p.text(nil) }
 
 func (p *Paragraph) text(n *notes) string {
+	if q := outputPara(p); q != nil {
+		p = q
+	}
 	var b strings.Builder
 	for i, r := range p.Runs {
 		if pageBreakInside(p.Runs, i, b.Len() > 0) {

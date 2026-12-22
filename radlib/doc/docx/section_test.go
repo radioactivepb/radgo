@@ -142,7 +142,7 @@ func TestReadSectionsWordShaped(t *testing.T) {
 		t.Fatalf("footer: %d blocks", len(ft))
 	}
 	runs := ft[0].(*Paragraph).Runs
-	want := []Run{{Text: "Page "}, {Text: "2", Field: "PAGE"}, {Text: " of "}, {Text: "9", Field: "NUMPAGES"}}
+	want := []Run{{Text: "Page "}, {Text: "2", Field: `PAGE   \* MERGEFORMAT`}, {Text: " of "}, {Text: "9", Field: "NUMPAGES"}}
 	if !reflect.DeepEqual(runs, want) {
 		t.Errorf("footer runs %+v", runs)
 	}
@@ -233,9 +233,9 @@ func checkHeaderDoc(t *testing.T, d *Document, exact bool) {
 	if !img {
 		t.Error("header image lost")
 	}
-	// s2's footer has a first-page variant, so its first page shows a
-	// blank header.
-	if s2.Header.First == nil || blocksText(s2.Header.First) != "" {
+	// s2's footer has a first-page variant, so its header has one too:
+	// Header.First nil means the first page shows Default.
+	if got := blocksText(s2.Header.First); got != "Landscape header" {
 		t.Errorf("s2 first header %v", s2.Header.First)
 	}
 	fields := 0
@@ -364,5 +364,72 @@ func TestFieldsKeepOutput(t *testing.T) {
 	}
 	if got := d.Text(); got != "Printed today\n" {
 		t.Errorf("Text %q", got)
+	}
+}
+
+// Write keeps the model's meaning where Word would inherit: a nil Default
+// after a section with one shows nothing, a nil Even shows Default.
+func TestWriteNilHeadersNotInherited(t *testing.T) {
+	d := &Document{Section: &Section{Header: HeaderFooter{}}}
+	d.Add(&Paragraph{Runs: []Run{Text("one")}, SectionEnd: &Section{Header: HeaderFooter{
+		Default: []Block{Para(Text("Draft"))}, Even: []Block{Para(Text("Even"))}}}})
+	d.Add(&Paragraph{Runs: []Run{Text("two")}, SectionEnd: &Section{Header: HeaderFooter{
+		Default: []Block{Para(Text("Second"))}}}})
+	back := readBytes(t, writeDoc(t, d))
+	s2 := back.Blocks[1].(*Paragraph).SectionEnd
+	if blocksText(s2.Header.Even) != "Second" {
+		t.Errorf("s2 even %q", blocksText(s2.Header.Even))
+	}
+	if blocksText(back.Section.Header.Default) != "" || blocksText(back.Section.Header.Even) != "" {
+		t.Errorf("last section inherited %q %q", blocksText(back.Section.Header.Default), blocksText(back.Section.Header.Even))
+	}
+}
+
+// 0.2 code that changes PageSize or Margins of a document it read still
+// changes the page.
+func TestWritePageSizeWinsOverReadSection(t *testing.T) {
+	d := readBytes(t, writeDoc(t, sampleDoc(t)))
+	d.PageSize, d.Margins = A4, 36
+	back := readBytes(t, writeDoc(t, d))
+	if back.PageSize != A4 || back.Margins != 36 || back.Section.Page.Margins.Top != 36 {
+		t.Errorf("page %v %v %+v", back.PageSize, back.Margins, back.Section.Page)
+	}
+}
+
+// A field result split over several runs is one field run; a recognised
+// fldSimple inside another field's instruction stays hidden.
+func TestReadFieldSplitResult(t *testing.T) {
+	body := `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "d MMMM yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>22 December</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve"> 2026</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>` +
+		`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>IF </w:instrText></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple><w:r><w:instrText> = 1 "a" "b"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>a</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`
+	d := readBytes(t, wordFiles(t, body, "", "", nil))
+	runs := d.Blocks[0].(*Paragraph).Runs
+	want := []Run{{Text: "22 December 2026", Field: `DATE \@ "d MMMM yyyy"`}, {Text: "a"}}
+	if !reflect.DeepEqual(runs, want) {
+		t.Errorf("runs %+v", runs)
+	}
+	if runs[0].FieldKeyword() != "DATE" {
+		t.Errorf("keyword %q", runs[0].FieldKeyword())
+	}
+	if d.Text() != "22 December 2026a\n" {
+		t.Errorf("Text %q", d.Text())
+	}
+}
+
+// More than 16 nested fields: the ends of the dropped begins do not close
+// the open fields.
+func TestReadFieldNestingCap(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`)
+	for i := 0; i < 20; i++ {
+		b.WriteString(`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>REF x</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`)
+	}
+	for i := 0; i < 20; i++ {
+		b.WriteString(`<w:r><w:fldChar w:fldCharType="end"/></w:r>`)
+	}
+	b.WriteString(`<w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`)
+	d := readBytes(t, wordFiles(t, b.String(), "", "", nil))
+	runs := d.Blocks[0].(*Paragraph).Runs
+	if len(runs) != 1 || runs[0].Text != "7" || runs[0].Field != "PAGE" {
+		t.Errorf("runs %+v", runs)
 	}
 }

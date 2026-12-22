@@ -44,6 +44,7 @@ type textDoc struct {
 	// Per-character absolute positions (NaN for none), relative shifts
 	// and rotations.
 	x, y, dx, dy, rotate []float64
+	inh                  []textInh
 }
 
 // collectText gathers e's characters and elements.
@@ -226,16 +227,21 @@ type textSpan struct {
 // starts at each character with an absolute x or y.
 type textChunk struct {
 	x, y   float64 // NaN: continue from the previous chunk
-	first  int     // index of the first character in the text
 	anchor string
 	runes  []rune
-	spans  []textSpan
+	// pos is each character's index for the dx, dy and rotate lists.
+	// As in resvg, whose reference images agree with Chrome here, it
+	// counts only the characters that are laid out: characters of
+	// display: none spans take list entries when the lists are
+	// assigned, but not when they are read.
+	pos   []int
+	spans []textSpan
 }
 
 // chunks splits the visible characters into chunks and spans.
 func (c *conv) chunks(d *textDoc, styles []*spanStyle) []*textChunk {
 	var out []*textChunk
-	pos := 0
+	pos, drawn := 0, 0
 	for _, p := range d.pieces {
 		st := styles[p.el]
 		if st == nil {
@@ -245,7 +251,7 @@ func (c *conv) chunks(d *textDoc, styles []*spanStyle) []*textChunk {
 		newSpan := true
 		for _, r := range p.runes {
 			if !math.IsNaN(d.x[pos]) || !math.IsNaN(d.y[pos]) || len(out) == 0 {
-				out = append(out, &textChunk{x: d.x[pos], y: d.y[pos], first: pos, anchor: st.anchor})
+				out = append(out, &textChunk{x: d.x[pos], y: d.y[pos], anchor: st.anchor})
 				newSpan = true
 			}
 			ch := out[len(out)-1]
@@ -254,6 +260,8 @@ func (c *conv) chunks(d *textDoc, styles []*spanStyle) []*textChunk {
 				newSpan = false
 			}
 			ch.runes = append(ch.runes, r)
+			ch.pos = append(ch.pos, drawn)
+			drawn++
 			ch.spans[len(ch.spans)-1].end = len(ch.runes)
 			pos++
 		}
@@ -276,21 +284,13 @@ func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
 	}
 	*c.textChars -= d.n
 	c.positions(d)
+	c.inherit(d)
 	styles := make([]*spanStyle, len(d.els))
 	for i, el := range d.els {
-		if !el.hidden && !el.path { // textPath comes with the next slice
+		// Characters of a textPath and its content are counted but not
+		// drawn for now.
+		if !el.hidden && !d.inh[i].inPath {
 			styles[i] = c.spanStyle(d, i)
-		}
-	}
-	// Characters of a textPath and its content are counted but not
-	// drawn for now.
-	for i, el := range d.els {
-		if el.path {
-			for j := range d.els {
-				if isTextDescendant(d, j, i) {
-					styles[j] = nil
-				}
-			}
 		}
 	}
 	chunks := c.chunks(d, styles)
@@ -313,16 +313,6 @@ func (c *conv) text(e *Element, s *cascade.Style, out *Group) {
 		return
 	}
 	out.Children = append(out.Children, g)
-}
-
-// isTextDescendant reports whether element j is element i or inside it.
-func isTextDescendant(d *textDoc, j, i int) bool {
-	for ; j >= 0; j = d.els[j].parent {
-		if j == i {
-			return true
-		}
-	}
-	return false
 }
 
 // isVertical reports vertical writing modes, which are not supported:

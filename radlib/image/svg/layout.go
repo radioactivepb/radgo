@@ -36,18 +36,16 @@ type spanStyle struct {
 	visible  bool
 	anchor   string
 	// Baseline: the shifts from baseline-shift on the element and its
-	// ancestors inside the text element, and the baselines.
-	shifts    []baselineShift
+	// ancestors inside the text element (see textInh), and the
+	// baselines.
+	shiftLen  float64
+	sub       int
+	super     int
 	dominant  string
 	alignment string
 	// deco holds the styles whose fill and stroke draw the underline,
 	// overline and line-through; nil when there is none.
 	deco [3]*cascade.Style
-}
-
-type baselineShift struct {
-	kind int // 0 length, 1 sub, 2 super
-	n    float64
 }
 
 // textCache holds what a document's text has loaded.
@@ -57,7 +55,37 @@ type textCache struct {
 	metrics   map[*sfnt.Font]*faceMetrics
 	outlines  map[glyphKey][]sfnt.Segment
 	fallback  map[fallbackKey]*sfnt.Font
+	primary   map[string]*sfnt.Font   // by request
+	used      map[string][]*sfnt.Font // fallback faces found, by request
 	scratch   sfnt.Outline
+	// asked counts FontSource calls, faces the distinct faces they
+	// returned; both are bounded per document (maxFontCalls,
+	// maxFaces), since each call can read a font file.
+	asked int
+	faces map[*sfnt.Font]bool
+}
+
+// Per-document bounds on font lookups. Past them, characters use the
+// faces already found.
+const (
+	maxFontCalls = 4096
+	maxFaces     = 64
+	maxInstances = 64
+	maxFamilies  = 16
+)
+
+// askFace calls the FontSource within the document's bounds.
+func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
+	tc := c.textCache()
+	if tc.asked >= maxFontCalls || len(tc.faces) >= maxFaces {
+		return nil
+	}
+	tc.asked++
+	f := c.opts.Fonts.Face(req, r)
+	if f != nil {
+		tc.faces[f] = true
+	}
+	return f
 }
 
 type instKey struct {
@@ -83,6 +111,9 @@ func (c *conv) textCache() *textCache {
 			metrics:   map[*sfnt.Font]*faceMetrics{},
 			outlines:  map[glyphKey][]sfnt.Segment{},
 			fallback:  map[fallbackKey]*sfnt.Font{},
+			primary:   map[string]*sfnt.Font{},
+			used:      map[string][]*sfnt.Font{},
+			faces:     map[*sfnt.Font]bool{},
 		}
 	}
 	return c.tcache
@@ -101,7 +132,7 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		Families: fontFamilies(s.Value("font-family")),
 		Weight:   int(math.Round(numPx(s.Value("font-weight"), 400))),
 		Stretch:  fontStretch(s.Value("font-width")),
-		Lang:     textLang(el.e),
+		Lang:     d.inh[i].lang,
 	}
 	switch ident(s, "font-style") {
 	case "italic", "oblique":
@@ -111,9 +142,15 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang
 	// Like browsers and resvg, a family list that names nothing
 	// installed falls back to serif.
-	primary := st.req
-	primary.Families = append(append([]string(nil), st.req.Families...), "serif")
-	st.face = c.instance(c.opts.Fonts.Face(primary, 0), st)
+	tc := c.textCache()
+	face, ok := tc.primary[st.reqKey]
+	if !ok {
+		primary := st.req
+		primary.Families = append(append([]string(nil), st.req.Families...), "serif")
+		face = c.askFace(primary, 0)
+		tc.primary[st.reqKey] = face
+	}
+	st.face = c.instance(face, st)
 	st.features = textFeatures(d, i)
 	var key strings.Builder
 	for _, f := range st.features {
@@ -126,11 +163,109 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	st.visible = ident(s, "visibility") == "visible"
 	st.anchor = ident(s, "text-anchor")
 
-	// baseline-shift does not inherit; shifts add up from the element
-	// to the text element's child.
-	for j := i; j > 0; j = d.els[j].parent {
-		es := d.els[j].s
-		vs := css.TrimWhitespace(es.Value("baseline-shift"))
+	in := &d.inh[i]
+	st.shiftLen, st.sub, st.super = in.shiftLen, in.sub, in.super
+	st.dominant = in.dominant
+	if st.dominant == "" {
+		st.dominant = ident(s, "dominant-baseline")
+	}
+	st.alignment = in.alignment
+	if st.alignment == "" {
+		st.alignment = ident(s, "alignment-baseline")
+	}
+	st.deco = in.deco
+	return st
+}
+
+// textInh is what a text element takes from its ancestors, worked out
+// top-down once per element so that deep nesting stays linear.
+type textInh struct {
+	// baseline-shift adds up from the element to the text element's
+	// child: lengths in px and counts of sub and super.
+	shiftLen   float64
+	sub, super int
+	// dominant-baseline and alignment-baseline from attributes, for
+	// SVG 1.1 values that CSS does not accept; "" for none.
+	dominant, alignment string
+	// deco holds the styles whose paint draws the underline, overline
+	// and line-through: the innermost element inside the text element
+	// that declares the decoration, else the text element when an
+	// ancestor outside it does.
+	deco    [3]*cascade.Style
+	lang    string
+	kernOff bool
+	inPath  bool // inside a textPath
+}
+
+var decoNames = [3]string{"underline", "overline", "line-through"}
+
+// inherit fills d.inh.
+func (c *conv) inherit(d *textDoc) {
+	d.inh = make([]textInh, len(d.els))
+	for i, el := range d.els {
+		in := &d.inh[i]
+		if el.parent >= 0 {
+			*in = d.inh[el.parent]
+		} else {
+			// The text element: what comes from outside it.
+			in.lang = textLang(el.e.parent)
+			for p := el.e.parent; p != nil; p = p.parent {
+				if v, ok := p.attr("dominant-baseline"); ok && strings.TrimSpace(v) != "inherit" {
+					in.dominant = strings.ToLower(strings.TrimSpace(v))
+					break
+				}
+			}
+			for k, name := range decoNames {
+				for p := el.s.Parent(); p != nil; p = p.Parent() {
+					if hasDecoration(p, name) {
+						in.deco[k] = el.s
+						break
+					}
+				}
+			}
+		}
+		in.alignment = ""
+		if v, ok := el.e.attr("alignment-baseline"); ok {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v == "inherit" {
+				v = "" // the cascade has the parent's value
+				if el.parent >= 0 {
+					v = d.inh[el.parent].alignment
+				}
+			}
+			in.alignment = v
+		}
+		if v, ok := el.e.attr("dominant-baseline"); ok {
+			switch v = strings.ToLower(strings.TrimSpace(v)); v {
+			case "inherit":
+			case "no-change":
+				if el.parent < 0 {
+					in.dominant = "auto"
+				}
+			default:
+				in.dominant = v
+			}
+		}
+		if v, ok := el.e.Attrib(XMLNS, "lang"); ok {
+			in.lang = strings.TrimSpace(v)
+		} else if v, ok := el.e.attr("lang"); ok {
+			in.lang = strings.TrimSpace(v)
+		}
+		// The SVG 1.1 kerning attribute: 0 turns kerning off.
+		if v, ok := el.e.attr("kerning"); ok {
+			f, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "px")), 64)
+			in.kernOff = err == nil && f == 0
+		}
+		in.inPath = in.inPath || el.path
+		for k, name := range decoNames {
+			if hasDecoration(el.s, name) {
+				in.deco[k] = el.s
+			}
+		}
+		if el.parent < 0 {
+			continue // baseline-shift on the text element is ignored
+		}
+		vs := css.TrimWhitespace(el.s.Value("baseline-shift"))
 		if len(vs) != 1 {
 			continue
 		}
@@ -138,43 +273,18 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 		case css.Ident:
 			switch strings.ToLower(v.Value) {
 			case "sub":
-				st.shifts = append(st.shifts, baselineShift{kind: 1})
+				in.sub++
 			case "super":
-				st.shifts = append(st.shifts, baselineShift{kind: 2})
+				in.super++
 			}
 		case css.Percentage:
-			st.shifts = append(st.shifts, baselineShift{n: numPx(es.Value("font-size"), 16) * v.Num / 100})
+			in.shiftLen += numPx(el.s.Value("font-size"), 16) * v.Num / 100
 		default:
-			if n, ok := c.lengthOf(v, es, axisOther); ok && n != 0 {
-				st.shifts = append(st.shifts, baselineShift{n: n})
+			if n, ok := c.lengthOf(v, el.s, axisOther); ok && !math.IsNaN(n) && !math.IsInf(n, 0) {
+				in.shiftLen += n
 			}
 		}
 	}
-	st.dominant = textBaseline(d, i, "dominant-baseline", true)
-	st.alignment = textBaseline(d, i, "alignment-baseline", false)
-
-	// text-decoration: on the element or any ancestor; drawn with the
-	// paint of the innermost element inside the text element that
-	// declares it, else the text element's.
-	for k, name := range [3]string{"underline", "overline", "line-through"} {
-		var found *cascade.Style
-		for j := i; j >= 0; j = d.els[j].parent {
-			if hasDecoration(d.els[j].s, name) {
-				found = d.els[j].s
-				break
-			}
-		}
-		if found == nil {
-			for p := d.els[0].s.Parent(); p != nil; p = p.Parent() {
-				if hasDecoration(p, name) {
-					found = d.els[0].s
-					break
-				}
-			}
-		}
-		st.deco[k] = found
-	}
-	return st
 }
 
 // hasDecoration reports whether a style's own text-decoration-line
@@ -186,39 +296,6 @@ func hasDecoration(s *cascade.Style, name string) bool {
 		}
 	}
 	return false
-}
-
-// textBaseline reads dominant-baseline or alignment-baseline. SVG 1.1
-// values that CSS does not accept come from the attribute.
-func textBaseline(d *textDoc, i int, name string, inherited bool) string {
-	for j := i; j >= 0; j = d.els[j].parent {
-		e := d.els[j].e
-		if v, ok := e.attr(name); ok {
-			v = strings.ToLower(strings.TrimSpace(v))
-			switch v {
-			case "inherit":
-				continue
-			case "no-change":
-				if j > 0 {
-					continue
-				}
-				return "auto"
-			}
-			return v
-		}
-		if !inherited {
-			break
-		}
-	}
-	if inherited {
-		// An attribute on an element outside the text element.
-		for p := d.els[0].e.parent; p != nil; p = p.parent {
-			if v, ok := p.attr(name); ok && strings.TrimSpace(v) != "inherit" {
-				return strings.ToLower(strings.TrimSpace(v))
-			}
-		}
-	}
-	return ident(d.els[i].s, name)
 }
 
 // spacing reads letter-spacing or word-spacing.
@@ -238,9 +315,16 @@ func (c *conv) spacing(s *cascade.Style, name string) float64 {
 func fontFamilies(vs []css.Value) []string {
 	var out []string
 	var cur []string
+	seen := map[string]bool{}
+	add := func(name string) {
+		if k := strings.ToLower(name); !seen[k] && len(out) < maxFamilies {
+			seen[k] = true
+			out = append(out, name)
+		}
+	}
 	flush := func() {
 		if len(cur) > 0 {
-			out = append(out, strings.Join(cur, " "))
+			add(strings.Join(cur, " "))
 			cur = nil
 		}
 	}
@@ -250,7 +334,7 @@ func fontFamilies(vs []css.Value) []string {
 			cur = append(cur, v.Value)
 		case css.String:
 			flush()
-			out = append(out, v.Value)
+			add(v.Value)
 		case css.Comma:
 			flush()
 		}
@@ -290,7 +374,8 @@ func fontStretch(vs []css.Value) float64 {
 	return 100
 }
 
-// textLang is the language from xml:lang or lang on e or an ancestor.
+// textLang is the language from xml:lang or lang on e or an ancestor;
+// e may be nil.
 func textLang(e *Element) string {
 	for p := e; p != nil; p = p.parent {
 		if v, ok := p.Attrib(XMLNS, "lang"); ok {
@@ -332,14 +417,8 @@ func textFeatures(d *textDoc, i int) []shape.Feature {
 		set("c2sc", 1)
 	}
 	kern := ident(s, "font-kerning") != "none"
-	// The SVG 1.1 kerning attribute: 0 turns kerning off.
-	for j := i; j >= 0; j = d.els[j].parent {
-		if v, ok := d.els[j].e.attr("kerning"); ok {
-			if f, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(v), "px")), 64); err == nil && f == 0 {
-				kern = false
-			}
-			break
-		}
+	if d.inh[i].kernOff {
+		kern = false
 	}
 	if !kern {
 		set("kern", 0)
@@ -412,11 +491,14 @@ func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
 	tc := c.textCache()
 	opsz := 0.0
 	if ident(st.s, "font-optical-sizing") != "none" {
-		opsz = st.size
+		opsz = math.Round(st.size*4) / 4
 	}
 	k := instKey{f, float64(st.req.Weight), st.req.Stretch, opsz}
 	if in, ok := tc.instances[k]; ok {
 		return in
+	}
+	if len(tc.instances) >= maxInstances {
+		return f
 	}
 	loc := map[string]float64{}
 	for _, a := range f.Axes() {
@@ -453,7 +535,19 @@ func (c *conv) runeFace(st *spanStyle, r rune) *sfnt.Font {
 	if f, ok := tc.fallback[k]; ok {
 		return f
 	}
-	f := c.instance(c.opts.Fonts.Face(st.req, r), st)
+	// A fallback face already found for this request that has r, so
+	// that text in another script asks the FontSource once, not once
+	// per character.
+	for _, f := range tc.used[st.reqKey] {
+		if f.GlyphIndex(r) != 0 {
+			tc.fallback[k] = f
+			return f
+		}
+	}
+	f := c.instance(c.askFace(st.req, r), st)
+	if f != nil && f != st.face {
+		tc.used[st.reqKey] = append(tc.used[st.reqKey], f)
+	}
 	if f == nil {
 		f = st.face // draws the missing glyph
 	}
@@ -577,23 +671,23 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 		endX, endY := placeClusters(d, ch, cl)
 		lastX, lastY = x+endX, y+endY
 
+		// Each span's clusters, in visual order.
+		bySpan := make([][]int, len(ch.spans))
+		for i, k := range cl {
+			bySpan[k.span] = append(bySpan[k.span], i)
+		}
 		for si := range ch.spans {
 			st := ch.spans[si].st
-			m := c.spanMetrics(st, ch, cl, si)
+			idx := bySpan[si]
+			if len(idx) == 0 {
+				continue
+			}
+			m := c.spanMetrics(st, cl, idx)
 			if m == nil {
 				continue
 			}
-			shift := 0.0
-			for k := len(st.shifts) - 1; k >= 0; k-- {
-				switch b := st.shifts[k]; b.kind {
-				case 0:
-					shift += b.n
-				case 1:
-					shift -= m.subOff * st.size / m.upem
-				case 2:
-					shift += m.superOff * st.size / m.upem
-				}
-			}
+			k0 := st.size / m.upem
+			shift := st.shiftLen - float64(st.sub)*m.subOff*k0 + float64(st.super)*m.superOff*k0
 			bl := -shift
 			if st.alignment == "" || st.alignment == "auto" || st.alignment == "baseline" {
 				bl += m.baselineOffset(st.dominant, st.size)
@@ -602,12 +696,8 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			}
 			spanXf := gfx.Translate(x, y+bl)
 			o := spanOut{st: st, visible: st.visible, glyphs: gfx.NewPath()}
-			any := false
-			for _, k := range cl {
-				if k.span != si {
-					continue
-				}
-				any = true
+			for _, i := range idx {
+				k := &cl[i]
 				adv := k.advance
 				if adv <= 0 {
 					adv = 1
@@ -617,16 +707,13 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 					c.appendGlyph(o.glyphs, gl, k.xf.Then(spanXf))
 				}
 			}
-			if !any {
-				continue
-			}
 			k := st.size / m.upem
 			thick := m.underThick * k
 			for di, dy := range [3]float64{-m.underPos * k, -m.ascent * k, -m.strikePos * k} {
 				if st.deco[di] == nil {
 					continue
 				}
-				p := decorationPath(cl, si, dy, thick, spanXf)
+				p := decorationPath(cl, idx, dy, thick, spanXf)
 				if p != nil {
 					box.addPath(p)
 					o.deco[di] = p
@@ -684,27 +771,27 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 
 // spanMetrics returns the metrics for a span's baseline and decorations:
 // its face's, else those of the first face its clusters use.
-func (c *conv) spanMetrics(st *spanStyle, ch *textChunk, cl []cluster, si int) *faceMetrics {
+func (c *conv) spanMetrics(st *spanStyle, cl []cluster, idx []int) *faceMetrics {
 	if st.face != nil {
 		return c.faceMetrics(st.face)
 	}
-	for _, k := range cl {
-		if k.span == si && len(k.glyphs) > 0 {
-			return c.faceMetrics(k.glyphs[0].face)
+	for _, i := range idx {
+		if len(cl[i].glyphs) > 0 {
+			return c.faceMetrics(cl[i].glyphs[0].face)
 		}
 	}
 	return nil
 }
 
-// decorationPath builds a decoration's rectangles under span si's
-// clusters, one per run of clusters that are not shifted apart.
-func decorationPath(cl []cluster, si int, dy, thick float64, spanXf gfx.Affine) *gfx.Path {
+// decorationPath builds a decoration's rectangles under a span's
+// clusters (idx, in visual order), one per run of clusters that are
+// next to each other and not shifted apart.
+func decorationPath(cl []cluster, idx []int, dy, thick float64, spanXf gfx.Affine) *gfx.Path {
 	p := gfx.NewPath()
-	started := false
 	var width float64
 	var xf gfx.Affine
 	flush := func() {
-		if started && width > 0 && thick > 0 {
+		if width > 0 && thick > 0 {
 			m := gfx.Translate(0, dy).Then(xf).Then(spanXf)
 			pts := [4]gfx.Point{{X: 0, Y: -thick / 2}, {X: width, Y: -thick / 2}, {X: width, Y: thick / 2}, {X: 0, Y: thick / 2}}
 			for i, q := range pts {
@@ -717,18 +804,14 @@ func decorationPath(cl []cluster, si int, dy, thick float64, spanXf gfx.Affine) 
 			}
 			p.Close()
 		}
-		started = false
 	}
-	for _, k := range cl {
-		if k.span != si {
-			flush()
-			continue
-		}
-		if started && k.shifted {
-			flush()
-		}
-		if !started {
-			started, width, xf = true, k.advance, k.xf
+	for n, i := range idx {
+		k := &cl[i]
+		if n == 0 || i != idx[n-1]+1 || k.shifted {
+			if n > 0 {
+				flush()
+			}
+			width, xf = k.advance, k.xf
 		} else {
 			width += k.advance
 		}
@@ -901,22 +984,49 @@ func (c *conv) shapeChunk(d *textDoc, ch *textChunk) []cluster {
 			// forms carry across span boundaries. With many different
 			// fonts or settings in one run, shape items alone to bound
 			// the work.
-			whole := len(keys) > 1 && len(keys) <= 8
-			shaped := map[itemKey][]shape.Glyph{}
+			if len(keys) > 1 && len(keys) <= 8 {
+				out = c.shapeWhole(ch, rs, spanOf, items, a, b, out)
+				continue
+			}
 			for _, it := range items {
-				lo, hi := it.start, it.end
-				if whole {
-					lo, hi = a, b
-				}
-				k := it.key(ch)
-				gs, ok := shaped[k]
-				if !ok || !whole {
-					gs = c.shapeRange(ch, rs, it, lo, hi)
-					shaped[k] = gs
-				}
-				out = c.clusters(ch, rs, spanOf, it, lo, gs, out)
+				gs := c.shapeRange(ch, rs, it, it.start, it.end)
+				out = c.clusters(ch, rs, spanOf, it, it.start, gs, nil, out)
 			}
 		}
+	}
+	return out
+}
+
+// shapeWhole shapes run [a, b) once per item key and gives each item
+// the clusters of its own characters, in the items' order.
+func (c *conv) shapeWhole(ch *textChunk, rs []rune, spanOf []int, items []shapeItem, a, b int, out []cluster) []cluster {
+	itemOf := make([]int, b-a) // item index of each character
+	for ii, it := range items {
+		for i := it.start; i < it.end; i++ {
+			itemOf[i-a] = ii
+		}
+	}
+	per := make([][]cluster, len(items))
+	done := map[itemKey]bool{}
+	for _, it := range items {
+		k := it.key(ch)
+		if done[k] {
+			continue
+		}
+		done[k] = true
+		gs := c.shapeRange(ch, rs, it, a, b)
+		var keep []bool // whether each glyph's character belongs to an item with key k
+		for _, g := range gs {
+			i := a + g.Cluster
+			keep = append(keep, i >= a && i < b && items[itemOf[i-a]].key(ch) == k)
+		}
+		for _, cl := range c.clusters(ch, rs, spanOf, it, a, gs, keep, nil) {
+			ii := itemOf[cl.char-a]
+			per[ii] = append(per[ii], cl)
+		}
+	}
+	for _, p := range per {
+		out = append(out, p...)
 	}
 	return out
 }
@@ -969,7 +1079,10 @@ func (c *conv) shapeRange(ch *textChunk, rs []rune, it shapeItem, lo, hi int) []
 
 // clusters appends the clusters of an item from glyphs shaped from
 // character lo on.
-func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo int, gs []shape.Glyph, out []cluster) []cluster {
+//
+// keep, when not nil, says which glyphs to keep instead of the item's
+// range.
+func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo int, gs []shape.Glyph, keep []bool, out []cluster) []cluster {
 	if it.face == nil {
 		return out
 	}
@@ -980,7 +1093,7 @@ func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo
 			j++
 		}
 		char := lo + gs[i].Cluster
-		if char < it.start || char >= it.end {
+		if keep != nil && !keep[i] || keep == nil && (char < it.start || char >= it.end) {
 			i = j
 			continue
 		}
@@ -1051,7 +1164,7 @@ func placeClusters(d *textDoc, ch *textChunk, cl []cluster) (float64, float64) {
 	shiftY := make([]float64, len(cl))
 	sx, sy := 0.0, 0.0
 	for _, i := range order {
-		cp := ch.first + cl[i].char
+		cp := ch.pos[cl[i].char]
 		if v := d.dx[cp]; !math.IsNaN(v) {
 			sx += v
 		}
@@ -1085,7 +1198,7 @@ func placeClusters(d *textDoc, ch *textChunk, cl []cluster) (float64, float64) {
 	for i := range cl {
 		k := &cl[i]
 		k.xf = gfx.Translate(x+shiftX[i], shiftY[i])
-		if a := d.rotate[ch.first+k.char]; a != 0 && !math.IsNaN(a) && !math.IsInf(a, 0) {
+		if a := d.rotate[ch.pos[k.char]]; a != 0 && !math.IsNaN(a) && !math.IsInf(a, 0) {
 			k.xf = gfx.Rotate(a * math.Pi / 180).Then(k.xf)
 			k.shifted = true
 		}

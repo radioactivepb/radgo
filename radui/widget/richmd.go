@@ -712,6 +712,9 @@ func (t *mdOut) source(id int, s string) {
 		pre.WriteString("x\n\n")
 	}
 	back := markdown.Parse([]byte(pre.String()+s), t.d.opt)
+	if e := escapeUnusedRefs(pre.String()+s, back, pre.Len()); e != s {
+		back = markdown.Parse([]byte(pre.String()+e), t.d.opt)
+	}
 	for b := back.FirstChild; b != nil; {
 		next := b.Next
 		if b.Start >= pre.Len() {
@@ -719,6 +722,38 @@ func (t *mdOut) source(id int, s string) {
 		}
 		b = next
 	}
+}
+
+// refStart matches the start of a link reference definition, for its
+// label.
+var refStart = regexp.MustCompile(`^[ \t]{0,3}\[([^\]]+)\]:`)
+
+// escapeUnusedRefs returns src[skip:], source the user edited, with the
+// link reference definitions in it that nothing there refers to escaped
+// into plain text: such a definition makes no block in tree, src's
+// parse, so its line would be on screen but not in the output.
+func escapeUnusedRefs(src string, tree *markdown.Node, skip int) string {
+	s := src[skip:]
+	lost := refLines(src, tree, skip)
+	if lost == "" {
+		return s
+	}
+	lower := strings.ToLower(s)
+	lines := strings.Split(s, "\n")
+	left := strings.Split(lost, "\n")
+	for i, l := range lines {
+		if len(left) == 0 || l != left[0] {
+			continue
+		}
+		left = left[1:]
+		m := refStart.FindStringSubmatch(l)
+		if m == nil || strings.HasPrefix(m[1], "^") || strings.Count(lower, "["+strings.ToLower(m[1])+"]") > 1 {
+			continue
+		}
+		k := strings.IndexByte(l, '[')
+		lines[i] = l[:k] + `\` + l[k:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // inlines adds the inline content of text[a:b] to n.

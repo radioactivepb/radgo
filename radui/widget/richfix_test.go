@@ -268,6 +268,30 @@ func TestInsertTextRefusedOdd(t *testing.T) {
 	}
 }
 
+// An edit that turns a footnote definition into a link reference
+// definition nothing refers to keeps the text the user sees.
+func TestRichEditorNoteToLinkDefinition(t *testing.T) {
+	e, _ := richEditorRoot(t, "x[^note]\n\n[^note]: b\n")
+	i := strings.Index(e.Text(), "[^note]: b") + 1
+	e.Select(i, i+1)
+	e.InsertText("")
+	if !strings.Contains(e.Text(), "[note]: b") {
+		t.Fatalf("text %q", e.Text())
+	}
+	md := e.Markdown()
+	if md != "x[^note]\n\n\\[note\\]: b\n" {
+		t.Errorf("Markdown %q lost the line", md)
+	}
+	if h := e.HTML(); !strings.Contains(h, "[note]: b") {
+		t.Errorf("HTML %q lost the line", h)
+	}
+	f, _ := richEditorRoot(t, md)
+	if !strings.Contains(f.Text(), "[note]: b") {
+		t.Errorf("read back as %q", f.Text())
+	}
+	richCheck(t, e)
+}
+
 // Footnote definitions stay when they are edited, when nothing refers to
 // them, and through a copy and paste.
 func TestRichEditorFootnotes(t *testing.T) {

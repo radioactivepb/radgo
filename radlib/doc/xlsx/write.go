@@ -78,6 +78,11 @@ type Writer struct {
 	styles  *styleTable
 	closed  bool
 	defined []string // definedName elements
+	// media numbers image parts; shapeBlocks counts the VML shape ID
+	// blocks of 1024 used by comments.
+	media       int
+	shapeBlocks int
+	mediaParts  map[[32]byte]*mediaPart
 }
 
 // NewWriter returns a Writer that writes a workbook to w.
@@ -91,6 +96,8 @@ func NewWriter(w io.Writer, opt *WriterOptions) *Writer {
 	}
 	return wr
 }
+
+const relBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 
 // ErrClosed is returned when a closed Writer is used.
 var ErrClosed = errors.New("xlsx: writer closed")
@@ -114,6 +121,11 @@ type SheetWriter struct {
 	cfXML  []string
 	valXML []string
 	nRules int
+	// images and comments are the pictures and notes added; commented
+	// holds the cells with a comment.
+	images    []sheetImage
+	comments  []Comment
+	commented map[[2]int]bool
 }
 
 type sheetLink struct {
@@ -390,7 +402,6 @@ func (w *Writer) Close() error {
 		ctStrings  = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
 		ctCore     = "application/vnd.openxmlformats-package.core-properties+xml"
 		ctApp      = "application/vnd.openxmlformats-officedocument.extended-properties+xml"
-		relBase    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 	)
 	p.AddRel("", opc.RelOfficeDocument, "xl/workbook.xml", false)
 	p.AddRel("", opc.RelCoreProps, "docProps/core.xml", false)
@@ -427,8 +438,18 @@ func (w *Writer) Close() error {
 	}
 	for i, s := range w.sheets {
 		part := fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1)
-		if err := create(p, part, ctSheet, s.xml(p, part)); err != nil {
+		if err := create(p, part, ctSheet, s.xml(p, part, i+1)); err != nil {
 			return err
+		}
+		if len(s.images) > 0 {
+			if _, err := s.writeDrawing(p, i+1); err != nil {
+				return err
+			}
+		}
+		if len(s.comments) > 0 {
+			if _, _, err := s.writeComments(p, i+1); err != nil {
+				return err
+			}
 		}
 	}
 	if err := create(p, "xl/styles.xml", ctStyles, w.styles.xml()); err != nil {
@@ -517,7 +538,8 @@ func absRange(r Range) string {
 }
 
 // xml returns the worksheet part.
-func (s *SheetWriter) xml(p *opc.Writer, part string) []byte {
+// n numbers the sheet's drawing and comments parts.
+func (s *SheetWriter) xml(p *opc.Writer, part string, n int) []byte {
 	var b bytes.Buffer
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n")
 	b.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`)
@@ -592,7 +614,17 @@ func (s *SheetWriter) xml(p *opc.Writer, part string) []byte {
 		}
 		b.WriteString("</hyperlinks>")
 	}
-	b.WriteString(`<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`)
+	b.WriteString(`<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>`)
+	if len(s.images) > 0 {
+		id := p.AddRel(part, relBase+"drawing", fmt.Sprintf("xl/drawings/drawing%d.xml", n), false)
+		b.WriteString(`<drawing r:id="` + id + `"/>`)
+	}
+	if len(s.comments) > 0 {
+		p.AddRel(part, relBase+"comments", fmt.Sprintf("xl/comments%d.xml", n), false)
+		id := p.AddRel(part, relBase+"vmlDrawing", fmt.Sprintf("xl/drawings/vmlDrawing%d.vml", n), false)
+		b.WriteString(`<legacyDrawing r:id="` + id + `"/>`)
+	}
+	b.WriteString(`</worksheet>`)
 	return b.Bytes()
 }
 

@@ -11,6 +11,9 @@
 - `interop/lo-rules.xlsx`: LibreOffice's re-save (soffice --convert-to
   xlsx) of the workbook rulesWorkbook in rules_test.go writes; made from
   this package's own output, so under the radgo licence.
+- `interop/lo-media.xlsx`: LibreOffice's re-save of the workbook
+  mediaWorkbook in images_test.go writes (images and notes); made from
+  this package's own output, so under the radgo licence.
 
 Excel-shaped test workbooks (conditional formats, validations, images,
 notes) are written by hand in the tests (excelFiles in rules_test.go),

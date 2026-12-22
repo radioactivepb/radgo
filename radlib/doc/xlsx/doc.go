@@ -44,9 +44,18 @@
 // other sheets); SheetWriter.AddConditionalFormat and AddValidation write
 // them. (Experimental: new in 0.3.)
 //
-// Not supported: charts, pivot tables, images, comments, icon sets and
-// other Excel 2010 rule extensions, encryption and the binary .xls and
-// .xlsb formats. CSV is the standard library's encoding/csv.
+// # Images and comments
+//
+// Sheet.Images reads a sheet's pictures with their anchors (one-cell,
+// two-cell and absolute) and data; Sheet.Comments reads its cell
+// comments (notes, and the plain text Excel saves with threaded
+// comments). SheetWriter.AddImage places PNG and JPEG pictures and
+// AddComment adds notes, written with the VML drawing Excel needs to show
+// them. (Experimental: new in 0.3.)
+//
+// Not supported: charts, pivot tables, shapes, pictures inside groups,
+// threaded comment replies, icon sets and other Excel 2010 rule
+// extensions, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 //
 // # Status
 //

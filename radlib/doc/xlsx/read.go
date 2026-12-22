@@ -24,6 +24,11 @@ type Options struct {
 	// value means no limit, for trusted files only: a zip entry of a few
 	// KiB can then decompress to more bytes than memory holds.
 	MaxPartSize int64
+	// NoImages makes Sheet.Images skip loading image data (Image.Data
+	// stays nil).
+	//
+	// Experimental: new in 0.3.
+	NoImages bool
 }
 
 // Workbook is an open XLSX (or XLSM) file.
@@ -44,6 +49,8 @@ type Workbook struct {
 	// validations.
 	stylesPart string
 	tails      *tailCache
+	noImages   bool
+	maxPart    int64 // MaxPartSize with defaults applied
 }
 
 // Sheet is a worksheet of a workbook.
@@ -99,7 +106,13 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	wb := &Workbook{pkg: pkg, tails: &tailCache{}}
+	wb := &Workbook{pkg: pkg, tails: &tailCache{}, noImages: o.NoImages, maxPart: o.MaxPartSize}
+	switch {
+	case wb.maxPart == 0:
+		wb.maxPart = 512 << 20
+	case wb.maxPart < 0:
+		wb.maxPart = math.MaxInt64
+	}
 	b, err := pkg.Read(main)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)

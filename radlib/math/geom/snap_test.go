@@ -413,7 +413,6 @@ func checkArrangement(t *testing.T, in []iseg, fs []frag, dbg *snapDebug) {
 	}
 }
 
-
 func TestSnapRound(t *testing.T) {
 	rng := rand.New(rand.NewPCG(9, 10))
 	n := 500 * geomStress

@@ -268,3 +268,61 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// Review findings on the first version of the decoder.
+func TestReviewRegressions(t *testing.T) {
+	rnd := rand.New(rand.NewSource(11))
+	check := func(name string, rows [][]bool, o encOpts, p Params) {
+		t.Helper()
+		got, err := Decode(encode(rows, o), p, 1<<30)
+		if err != nil || !bytes.Equal(got, pack(rows, false)) {
+			t.Errorf("%s: err %v, %d bytes, want %d", name, err, len(got), len(pack(rows, false)))
+		}
+	}
+	// Fill before each EOL so that it ends on a byte boundary.
+	for _, k := range []int{0, 3} {
+		for _, w := range []int{37, 45, 64, 100} {
+			rows := randomRows(rnd, w, 10)
+			check("EOL ends aligned", rows, encOpts{K: k, EOL: true, ByteAlign: true, EOLEndsAligned: true, EndOfBlock: true},
+				Params{K: k, Columns: w, EndOfLine: true, ByteAlign: true, EndOfBlock: true})
+		}
+	}
+	// EOFB right after the last byte-aligned row.
+	for _, w := range []int{45, 61, 200} {
+		rows := randomRows(rnd, w, 7)
+		check("unaligned EOFB", rows, encOpts{K: -1, ByteAlign: true, EndOfBlock: true, UnalignedEnd: true},
+			Params{K: -1, Columns: w, ByteAlign: true, EndOfBlock: true})
+	}
+	// An extra EOL is fill when EndOfBlock is false.
+	rows := randomRows(rnd, 50, 20)
+	check("double EOL", rows, encOpts{K: 0, EOL: true, DoubleEOL: true},
+		Params{K: 0, Columns: 50, Rows: 20, EndOfLine: true})
+	check("double EOL 2D", rows, encOpts{K: 2, EOL: true, DoubleEOL: true},
+		Params{K: 2, Columns: 50, EndOfLine: true})
+}
+
+// A row cut short by the next EOL costs that row only.
+func TestDamagedShortRow(t *testing.T) {
+	rows := randomRows(rand.New(rand.NewSource(12)), 40, 6)
+	w := &bitWriter{}
+	for y, row := range rows {
+		w.bits("000000000001")
+		if y == 2 {
+			w.run(true, 5)
+			continue
+		}
+		cur := changes(row)
+		pos, white := 0, true
+		for i := 0; pos < 40; i++ {
+			w.run(white, cur[i]-pos)
+			pos = cur[i]
+			white = !white
+		}
+	}
+	got, err := Decode(w.buf, Params{K: 0, Columns: 40, EndOfLine: true, DamagedRowsBeforeError: 5}, 1<<20)
+	want := append([][]bool{}, rows...)
+	want[2] = rows[1]
+	if err != nil || !bytes.Equal(got, pack(want, false)) {
+		t.Fatalf("err %v, %d rows", err, len(got)/5)
+	}
+}

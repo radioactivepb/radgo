@@ -76,6 +76,15 @@ type encOpts struct {
 	EOL        bool
 	ByteAlign  bool
 	EndOfBlock bool
+	// EOLEndsAligned puts the fill before each EOL so that the EOL ends
+	// on a byte boundary (TIFF T4Options bit 2), instead of aligning
+	// the row's start.
+	EOLEndsAligned bool
+	// UnalignedEnd writes the end-of-block code right after the last
+	// row, without aligning it.
+	UnalignedEnd bool
+	// DoubleEOL writes an extra EOL before every third row.
+	DoubleEOL bool
 }
 
 // encode codes rows (true = black).
@@ -84,10 +93,18 @@ func encode(rows [][]bool, o encOpts) []byte {
 	cols := len(rows[0])
 	ref := []int{cols, cols}
 	for y, row := range rows {
-		if y > 0 && o.ByteAlign {
+		if y > 0 && o.ByteAlign && !o.EOLEndsAligned {
 			w.align()
 		}
 		if o.EOL {
+			if o.EOLEndsAligned {
+				for (w.nbit+12)%8 != 0 {
+					w.bits("0")
+				}
+			}
+			if o.DoubleEOL && y%3 == 0 {
+				w.bits("000000000001")
+			}
 			w.bits("000000000001")
 		}
 		twoD := o.K < 0
@@ -113,7 +130,7 @@ func encode(rows [][]bool, o encOpts) []byte {
 		ref = cur
 	}
 	if o.EndOfBlock {
-		if o.ByteAlign {
+		if o.ByteAlign && !o.UnalignedEnd {
 			w.align()
 		}
 		n := 2

@@ -99,7 +99,7 @@ type decoder struct {
 func (d *decoder) run() error {
 	for d.p.Rows == 0 || d.rows < d.p.Rows {
 		if d.rows > 0 && d.p.ByteAlign {
-			d.r.align()
+			d.align()
 		}
 		if d.rowStart() {
 			return nil
@@ -151,9 +151,27 @@ func (d *decoder) run() error {
 // first EOL of an EOFB or RTC, or an EOL the encoder added at the end.
 var errEndOfBlock = errors.New("ccitt: end of block")
 
-// rowStart reads what may come before a row: fill bits and an EOL. It
+// align moves to the next byte boundary before a row when rows are byte
+// aligned. With EOL codes the fill zeros come before the EOL so that it
+// ends on a boundary (T.4 4.1.2, TIFF T4Options bit 2): then rowStart
+// skips them and nothing is dropped here. Without EOL codes, an EOFB or
+// RTC that starts right after the last row is also left whole (two EOLs
+// in a row cannot be fill followed by a code).
+func (d *decoder) align() {
+	save := d.r.pos
+	n := d.r.skipZeros()
+	eol := n >= 11 && !d.r.eof()
+	d.r.pos = save
+	if d.p.EndOfLine && eol || d.r.peek(24) == 0x001001 {
+		return
+	}
+	d.r.align()
+}
+
+// rowStart reads what may come before a row: fill bits and EOLs. It
 // reports whether the data ends here: only zero bits are left, or the
-// block's end code (RTC or EOFB) follows when EndOfBlock is set.
+// block's end code (RTC or EOFB) follows when EndOfBlock is set. Without
+// EndOfBlock, repeated EOLs are skipped as fill.
 //
 // A missing EOL is not an error, even with EndOfLine set: the row is
 // decoded from where it starts, as viewers do.
@@ -168,19 +186,29 @@ func (d *decoder) rowStart() (end bool) {
 		return false
 	}
 	d.r.skip(1) // the 1 that ends the EOL
-	if d.p.EndOfBlock {
+	for {
 		// RTC is six EOLs (each with a tag bit in mixed coding), EOFB
-		// two.
+		// two: a second EOL ends the block.
 		save = d.r.pos
-		if d.p.K > 0 {
+		n = d.r.skipZeros()
+		if n == 0 && d.p.K > 0 {
+			// A tag bit of 1 between the EOLs. A tag bit of 0 is
+			// counted with the zeros.
 			d.r.skip(1)
+			n = d.r.skipZeros()
 		}
-		if d.r.peek(12) == 1 {
+		if d.r.eof() {
 			return true
 		}
-		d.r.pos = save
+		if n < 11 {
+			d.r.pos = save
+			return false
+		}
+		d.r.skip(1)
+		if d.p.EndOfBlock {
+			return true
+		}
 	}
-	return d.r.eof()
 }
 
 // emit packs d.cur into a row, appends it to the output and makes it the
@@ -191,10 +219,24 @@ func (d *decoder) emit() {
 		white, black = 0, 0xff
 	}
 	start := len(d.out)
-	for i := 0; i < d.stride; i++ {
-		d.out = append(d.out, white)
+	if start+d.stride > cap(d.out) {
+		// Grow by hand: append's growth could allocate past max.
+		c := int64(cap(d.out)) * 2
+		if c > d.max {
+			c = d.max
+		}
+		if c < int64(start+d.stride) {
+			c = int64(start + d.stride)
+		}
+		out := make([]byte, start, c)
+		copy(out, d.out)
+		d.out = out
 	}
+	d.out = d.out[:start+d.stride]
 	row := d.out[start:]
+	for i := range row {
+		row[i] = white
+	}
 	for i := 0; i < len(d.cur); i += 2 {
 		a := d.cur[i]
 		b := d.p.Columns
@@ -292,6 +334,9 @@ func (d *decoder) runLength(white bool, limit int) (int, error) {
 		}
 		switch {
 		case v == valEOL:
+			// Leave the EOL to be read again, so a damaged row
+			// resynchronises on it.
+			d.r.pos -= 12
 			if total == 0 {
 				return 0, errRowEOL
 			}
@@ -377,6 +422,7 @@ func (d *decoder) row2D() error {
 			a0 = a1
 			white = !white
 		case valEOL:
+			d.r.pos -= 12
 			if a0 < 0 {
 				return errEndOfBlock
 			}

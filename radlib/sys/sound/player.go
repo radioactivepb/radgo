@@ -80,7 +80,7 @@ const maxEmptyReads = 100
 func (p *Player) loop() {
 	// 20 ms at a time.
 	buf := make([]float32, max(1, p.s.cfg.rate/50)*p.s.cfg.chans)
-	if p.s.waitResumed(nil) != nil {
+	if p.s.waitResumed() != nil {
 		return
 	}
 	empty := 0 // reads in a row that gave nothing, not even an error
@@ -89,6 +89,7 @@ func (p *Player) loop() {
 		if n > 0 || err != nil {
 			empty = 0
 		} else if empty++; empty == maxEmptyReads {
+			empty = 0
 			err = fmt.Errorf("sound: reading the source: %w", io.ErrNoProgress)
 		}
 		if errors.Is(err, ErrClosed) {

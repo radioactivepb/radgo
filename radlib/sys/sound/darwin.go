@@ -284,7 +284,7 @@ func watchDevices(ctx context.Context, onChange func([]Device)) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
-		d, err := readDevices()
+		d, err := listDevices(ctx)
 		if err != nil {
 			return err
 		}
@@ -350,12 +350,14 @@ type queueStream struct {
 	// does with the buffers of a queue that never ran is not written
 	// down.
 	started  bool
+	taken    bool // a piece came back since the start
 	playing  bool
 	since    time.Time     // the start of the piece now playing, or of the playing
 	played   time.Duration // of that piece before a pause
 	empty    chan struct{} // closed when flying gets 0
 	hasAudio bool
 	closed   bool
+	late     int // checks in a row that found a piece overdue
 }
 
 // systemMinLatency: the device itself takes 10 ms or so at a time, and an
@@ -507,8 +509,12 @@ func (b *queueStream) loop() {
 }
 
 // overdue is how late a piece may come back before the queue counts as
-// stuck.
-const overdue = 2 * time.Second
+// stuck, and firstOverdue the same for the first piece after a start:
+// wireless devices take their time to wake up.
+const (
+	overdue      = 2 * time.Second
+	firstOverdue = 10 * time.Second
+)
 
 // check looks whether the device still plays.
 func (b *queueStream) check() error {
@@ -520,9 +526,15 @@ func (b *queueStream) check() error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.playing && len(b.order) > 0 &&
-		b.played+time.Since(b.since) > duration(b.order[0].frames, b.cfg.rate)+b.delay+overdue {
-		return errors.New("the device takes no sound")
+	late := firstOverdue
+	if b.taken {
+		late = overdue
+	}
+	if !b.playing || len(b.order) == 0 ||
+		b.played+time.Since(b.since) <= duration(b.order[0].frames, b.cfg.rate)+b.delay+late {
+		b.late = 0
+	} else if b.late++; b.late == 2 { // once can be a process that was halted
+		return errStuck
 	}
 	return nil
 }
@@ -545,6 +557,7 @@ func (b *queueStream) back(addr uintptr) {
 			}
 		}
 		b.flying -= p.frames
+		b.taken = true
 		b.since, b.played = time.Now(), 0
 		if b.playing && len(b.order) <= 1 && b.fill != nil && b.fill.frames > 0 {
 			// Little is left: what is there of the next piece goes in.
@@ -687,7 +700,7 @@ func (b *queueStream) run(on bool) error {
 				return err
 			}
 		}
-		b.started = true
+		b.started, b.taken = true, false
 	}
 	if err := call("starting", frameworks.queueStart, frame().Int(b.queue).Int(0)); err != nil {
 		return err
@@ -744,13 +757,13 @@ func (b *queueStream) drain(stop <-chan struct{}) error {
 		select {
 		case <-empty:
 		case <-stop:
-			return nil
+			return errStopped
 		}
 	}
 	select {
 	case <-time.After(b.delay + 10*time.Millisecond):
 	case <-stop:
-		return nil
+		return errStopped
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

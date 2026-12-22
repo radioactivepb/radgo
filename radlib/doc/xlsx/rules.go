@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
@@ -133,13 +134,20 @@ type Validation struct {
 
 // maxRules bounds the conditional formatting rules, validations and
 // ranges in one sqref that a sheet may have; more are ignored when
-// reading and refused when writing.
-const maxRules = 1 << 16
+// reading and refused when writing. maxSheetRanges bounds the ranges
+// read from all of a sheet's rules and validations together.
+const (
+	maxRules       = 1 << 16
+	maxSheetRanges = 1 << 20
+)
 
-// tailCache holds the tails read so far, by sheet.
+// tailCache holds the tails read so far, by sheet, and the workbook's
+// differential formats, read once.
 type tailCache struct {
-	mu sync.Mutex
-	m  map[*Sheet]*tail
+	mu      sync.Mutex
+	m       map[*Sheet]*tail
+	dxfOnce sync.Once
+	dxfs    []*Style
 }
 
 // tail is a sheet's conditional formats and validations, read once.
@@ -197,14 +205,11 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 	var cfs []ConditionalFormat
 	var vals []Validation
 	rules := 0
-	var dxfs []*Style
-	dxfsRead := false
+	budget := maxSheetRanges
 	dxf := func(id int) *Style {
-		if !dxfsRead {
-			dxfs = s.wb.readDxfs()
-			dxfsRead = true
-		}
-		if id >= 0 && id < len(dxfs) {
+		c := s.wb.tails
+		c.dxfOnce.Do(func() { c.dxfs = s.wb.readDxfs() })
+		if dxfs := c.dxfs; id >= 0 && id < len(dxfs) {
 			if st := dxfs[id]; st != nil {
 				c := *st
 				return &c
@@ -238,7 +243,7 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 				}
 				continue
 			}
-			cf, err := readCF(d, se, &rules, dxf)
+			cf, err := readCF(d, se, &rules, &budget, dxf)
 			if err != nil {
 				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
 			}
@@ -252,7 +257,7 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 				}
 				continue
 			}
-			v, err := readValidation(d, se)
+			v, err := readValidation(d, se, &budget)
 			if err != nil {
 				return cfs, vals, fmt.Errorf("%w: %s: %v", ErrFormat, s.Name, err)
 			}
@@ -263,16 +268,23 @@ func (s *Sheet) scanTail() ([]ConditionalFormat, []Validation, error) {
 }
 
 // parseSqref parses a space-separated list of ranges, keeping at most
-// maxRules.
-func parseSqref(s string) []Range {
+// maxRules and taking them from the sheet's budget.
+func parseSqref(s string, budget *int) []Range {
 	var out []Range
-	for _, f := range strings.Fields(s) {
-		if len(out) >= maxRules {
+	for len(out) < maxRules && *budget > 0 {
+		s = strings.TrimLeft(s, " \t\r\n")
+		if s == "" {
 			break
 		}
-		if r, err := ParseRange(f); err == nil {
-			out = append(out, r)
+		end := strings.IndexAny(s, " \t\r\n")
+		if end < 0 {
+			end = len(s)
 		}
+		if r, err := ParseRange(s[:end]); err == nil {
+			out = append(out, r)
+			*budget--
+		}
+		s = s[end:]
 	}
 	return out
 }
@@ -306,8 +318,8 @@ type xRule struct {
 
 // readCF reads a conditionalFormatting element rule by rule, keeping at
 // most maxRules rules for the sheet (rules counts them).
-func readCF(d *xml.Decoder, se xml.StartElement, rules *int, dxf func(int) *Style) (ConditionalFormat, error) {
-	cf := ConditionalFormat{Ranges: parseSqref(attr(se, "sqref"))}
+func readCF(d *xml.Decoder, se xml.StartElement, rules, budget *int, dxf func(int) *Style) (ConditionalFormat, error) {
+	cf := ConditionalFormat{Ranges: parseSqref(attr(se, "sqref"), budget)}
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -383,13 +395,13 @@ func parseRGB(s string) color.Color {
 
 // readValidation reads a dataValidation element, of the main namespace
 // or Excel's x14 extension (formulas in xm:f, ranges in xm:sqref).
-func readValidation(d *xml.Decoder, se xml.StartElement) (Validation, error) {
+func readValidation(d *xml.Decoder, se xml.StartElement, budget *int) (Validation, error) {
 	v := Validation{
 		Type: attr(se, "type"), Operator: attr(se, "operator"),
 		AllowBlank: xmlBool(attr(se, "allowBlank")), NoDropdown: xmlBool(attr(se, "showDropDown")),
 		PromptTitle: attr(se, "promptTitle"), Prompt: attr(se, "prompt"),
 		ErrorTitle: attr(se, "errorTitle"), Error: attr(se, "error"),
-		ErrorStyle: attr(se, "errorStyle"), Ranges: parseSqref(attr(se, "sqref")),
+		ErrorStyle: attr(se, "errorStyle"), Ranges: parseSqref(attr(se, "sqref"), budget),
 	}
 	if v.Type == "none" {
 		v.Type = ""
@@ -434,7 +446,7 @@ func readValidation(d *xml.Decoder, se xml.StartElement) (Validation, error) {
 		case xml.EndElement:
 			if depth == 0 {
 				if sqref != "" && len(v.Ranges) == 0 {
-					v.Ranges = parseSqref(sqref)
+					v.Ranges = parseSqref(sqref, budget)
 				}
 				v.List = inlineList(v.Type, v.Formula1)
 				return v, nil
@@ -456,98 +468,114 @@ func inlineList(typ, f string) []string {
 	return strings.Split(strings.ReplaceAll(f[1:len(f)-1], `""`, `"`), ",")
 }
 
+// xDxf is a differential format as the styles part holds it.
+type xDxf struct {
+	Font *struct {
+		B      *xVal   `xml:"b"`
+		I      *xVal   `xml:"i"`
+		U      *xVal   `xml:"u"`
+		Strike *xVal   `xml:"strike"`
+		Color  *xColor `xml:"color"`
+	} `xml:"font"`
+	NumFmt *struct {
+		ID   int    `xml:"numFmtId,attr"`
+		Code string `xml:"formatCode,attr"`
+	} `xml:"numFmt"`
+	Fill *struct {
+		Pattern struct {
+			Fg *xColor `xml:"fgColor"`
+			Bg *xColor `xml:"bgColor"`
+		} `xml:"patternFill"`
+	} `xml:"fill"`
+	Border *struct {
+		Left   *xSide `xml:"left"`
+		Top    *xSide `xml:"top"`
+		Right  *xSide `xml:"right"`
+		Bottom *xSide `xml:"bottom"`
+	} `xml:"border"`
+}
+
+type xSide struct {
+	Color *xColor `xml:"color"`
+}
+
 // readDxfs returns the differential formats of the styles part, as
-// Styles (nil where a format has nothing this package keeps).
+// Styles, reading at most maxRules of them one at a time.
 func (wb *Workbook) readDxfs() []*Style {
 	if wb.stylesPart == "" {
 		return nil
 	}
-	b, err := wb.pkg.Read(wb.stylesPart)
+	rc, err := wb.pkg.Open(wb.stylesPart)
 	if err != nil {
 		return nil
 	}
-	var doc struct {
-		NumFmts []struct {
-			ID   int    `xml:"numFmtId,attr"`
-			Code string `xml:"formatCode,attr"`
-		} `xml:"numFmts>numFmt"`
-		Dxfs []struct {
-			Font *struct {
-				B      *xVal   `xml:"b"`
-				I      *xVal   `xml:"i"`
-				U      *xVal   `xml:"u"`
-				Strike *xVal   `xml:"strike"`
-				Color  *xColor `xml:"color"`
-			} `xml:"font"`
-			NumFmt *struct {
-				ID   int    `xml:"numFmtId,attr"`
-				Code string `xml:"formatCode,attr"`
-			} `xml:"numFmt"`
-			Fill *struct {
-				Pattern struct {
-					Fg *xColor `xml:"fgColor"`
-					Bg *xColor `xml:"bgColor"`
-				} `xml:"patternFill"`
-			} `xml:"fill"`
-			Border *struct {
-				Left *struct {
-					Color *xColor `xml:"color"`
-				} `xml:"left"`
-				Top *struct {
-					Color *xColor `xml:"color"`
-				} `xml:"top"`
-				Right *struct {
-					Color *xColor `xml:"color"`
-				} `xml:"right"`
-				Bottom *struct {
-					Color *xColor `xml:"color"`
-				} `xml:"bottom"`
-			} `xml:"border"`
-		} `xml:"dxfs>dxf"`
-	}
-	if xml.Unmarshal(b, &doc) != nil {
-		return nil
-	}
-	out := make([]*Style, 0, min(len(doc.Dxfs), maxRules))
-	for i, x := range doc.Dxfs {
-		if i >= maxRules {
+	defer rc.Close()
+	d := xml.NewDecoder(rc)
+	var out []*Style
+	inDxfs := false
+	for len(out) < maxRules {
+		tok, err := d.Token()
+		if err != nil {
 			break
 		}
-		st := &Style{}
-		if f := x.Font; f != nil {
-			st.Bold, st.Italic, st.Strike = f.B.on(), f.I.on(), f.Strike.on()
-			st.Underline = f.U != nil && f.U.Val != "none"
-			if f.Color != nil {
-				st.Color = parseRGB(f.Color.RGB)
-			}
-		}
-		if n := x.NumFmt; n != nil && len(n.Code) <= maxFormatCode {
-			st.NumFormat = n.Code
-			if st.NumFormat == "" {
-				st.NumFormat = builtinFormats[n.ID]
-			}
-		}
-		if f := x.Fill; f != nil {
-			// In a differential format a solid fill's colour is
-			// bgColor.
-			if c := f.Pattern.Bg; c != nil {
-				st.Fill = parseRGB(c.RGB)
-			} else if c := f.Pattern.Fg; c != nil {
-				st.Fill = parseRGB(c.RGB)
-			}
-		}
-		if bd := x.Border; bd != nil {
-			for _, side := range []*struct {
-				Color *xColor `xml:"color"`
-			}{bd.Left, bd.Top, bd.Right, bd.Bottom} {
-				if side != nil && side.Color != nil && st.Border == nil {
-					st.Border = parseRGB(side.Color.RGB)
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch {
+			case t.Name.Local == "dxfs":
+				inDxfs = true
+			case inDxfs && t.Name.Local == "dxf":
+				var x xDxf
+				if d.DecodeElement(&x, &t) != nil {
+					return out
+				}
+				out = append(out, x.style())
+			case t.Name.Local != "styleSheet":
+				if d.Skip() != nil {
+					return out
 				}
 			}
+		case xml.EndElement:
+			if t.Name.Local == "dxfs" {
+				return out
+			}
 		}
-		out = append(out, st)
 	}
 	return out
+}
+
+func (x *xDxf) style() *Style {
+	st := &Style{}
+	if f := x.Font; f != nil {
+		st.Bold, st.Italic, st.Strike = f.B.on(), f.I.on(), f.Strike.on()
+		st.Underline = f.U != nil && f.U.Val != "none"
+		if f.Color != nil {
+			st.Color = parseRGB(f.Color.RGB)
+		}
+	}
+	if n := x.NumFmt; n != nil && len(n.Code) <= maxFormatCode {
+		st.NumFormat = n.Code
+		if st.NumFormat == "" {
+			st.NumFormat = builtinFormats[n.ID]
+		}
+	}
+	if f := x.Fill; f != nil {
+		// In a differential format a solid fill's colour is bgColor;
+		// some writers put it in fgColor.
+		if c := f.Pattern.Bg; c != nil {
+			st.Fill = parseRGB(c.RGB)
+		}
+		if c := f.Pattern.Fg; c != nil && st.Fill == nil {
+			st.Fill = parseRGB(c.RGB)
+		}
+	}
+	if bd := x.Border; bd != nil {
+		for _, side := range []*xSide{bd.Left, bd.Top, bd.Right, bd.Bottom} {
+			if side != nil && side.Color != nil && st.Border == nil {
+				st.Border = parseRGB(side.Color.RGB)
+			}
+		}
+	}
+	return st
 }
 
 type xVal struct {
@@ -640,6 +668,9 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int) error {
 			return fmt.Errorf("xlsx: cellIs %s rule needs %d formulas", r.Operator, n)
 		}
 		for _, f := range r.Formulas[:n] {
+			if formulaText(f) == "" {
+				return errors.New("xlsx: cellIs rule with an empty formula")
+			}
 			body.WriteString("<formula>" + opc.Escape(formulaText(f)) + "</formula>")
 		}
 		attrs += ` operator="` + r.Operator + `"`
@@ -771,6 +802,13 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	default:
 		return fmt.Errorf("xlsx: error style %q", v.ErrorStyle)
 	}
+	// Excel's limits: longer texts make it repair the file.
+	if utf8.RuneCountInString(v.PromptTitle) > 32 || utf8.RuneCountInString(v.ErrorTitle) > 32 {
+		return errors.New("xlsx: validation title longer than 32 characters")
+	}
+	if utf8.RuneCountInString(v.Prompt) > 255 || utf8.RuneCountInString(v.Error) > 255 {
+		return errors.New("xlsx: validation message longer than 255 characters")
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `<dataValidation type="%s"`, v.Type)
 	if v.ErrorStyle != "" && v.ErrorStyle != "stop" {
@@ -827,7 +865,8 @@ func (t *styleTable) dxf(s *Style) int {
 		fmt.Fprintf(&b, `<numFmt numFmtId="%d" formatCode="%s"/>`, t.numFmt(s.NumFormat), opc.Escape(s.NumFormat))
 	}
 	if s.Fill != nil {
-		fmt.Fprintf(&b, `<fill><patternFill patternType="solid"><bgColor rgb="%s"/></patternFill></fill>`, argb(s.Fill))
+		// As Excel writes it: no pattern type, the colour in bgColor.
+		fmt.Fprintf(&b, `<fill><patternFill><bgColor rgb="%s"/></patternFill></fill>`, argb(s.Fill))
 	}
 	if s.Border != nil {
 		c := argb(s.Border)

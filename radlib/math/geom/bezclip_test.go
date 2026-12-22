@@ -557,23 +557,10 @@ func TestIntersectCubicNoDuplicates(t *testing.T) {
 	}
 }
 
-// Neighbouring hits are one when each curve stays within 2·tol of the
-// other between them, as documented, also where one curve doubles back.
+// Neighbouring hits are one when two points can move along the curves
+// from one to the other within 2·tol of each other, as documented.
 func TestIntersectCubicJoins(t *testing.T) {
 	r := rand.New(rand.NewPCG(25, 7))
-	// Independent of the search's own nearest-point code: 400 samples.
-	stays := func(p, q CubicBez, p0, p1, q0, q1, d float64) bool {
-		for k := range 101 {
-			pt, best := p.Eval(p0+(p1-p0)*float64(k)/100), math.Inf(1)
-			for j := range 401 {
-				best = min(best, pt.Dist(q.Eval(q0+(q1-q0)*float64(j)/400)))
-			}
-			if best > d {
-				return false
-			}
-		}
-		return true
-	}
 	pairs := 0
 	for i := range 2000 {
 		tol := [2]float64{0.1, 0.01}[i%2]
@@ -586,7 +573,13 @@ func TestIntersectCubicJoins(t *testing.T) {
 		for k := 0; k+1 < len(hs); k++ {
 			a, b := hs[k], hs[k+1]
 			pairs++
-			if stays(c, d, a.T, b.T, a.U, b.U, 2*tol) && stays(d, c, a.U, b.U, a.T, b.T, 2*tol) {
+			var ps, qs []Point
+			for j := range 201 {
+				f := float64(j) / 200
+				ps = append(ps, c.Eval(a.T+f*(b.T-a.T)))
+				qs = append(qs, d.Eval(a.U+f*(b.U-a.U)))
+			}
+			if discreteWalk(ps, qs) <= 1.99*tol {
 				t.Errorf("tol %g: %v and %v should be one\nc=%v\nd=%v", tol, a, b, c, d)
 			}
 		}
@@ -594,6 +587,29 @@ func TestIntersectCubicJoins(t *testing.T) {
 	if pairs < 500 {
 		t.Errorf("only %d pairs", pairs)
 	}
+}
+
+// discreteWalk returns the discrete Fréchet distance of the point lists:
+// the smallest possible largest distance between two walkers who jump
+// from point to point along them and never go back.
+func discreteWalk(ps, qs []Point) float64 {
+	row := make([]float64, len(qs))
+	for i, p := range ps {
+		diag := 0.0
+		for j, q := range qs {
+			best := 0.0
+			switch {
+			case i == 0 && j > 0:
+				best = row[j-1]
+			case i > 0 && j == 0:
+				best = row[0]
+			case i > 0:
+				best = min(diag, row[j], row[j-1])
+			}
+			diag, row[j] = row[j], max(best, p.Dist(q))
+		}
+	}
+	return row[len(row)-1]
 }
 
 // Two curves that go around a loop in opposite directions cross twice at
@@ -651,6 +667,28 @@ func TestIntersectCubicOppositeLoops(t *testing.T) {
 	}
 }
 
+// Thin loops run in opposite directions, with crossings far apart along
+// the loop.
+func TestIntersectCubicThinLoops(t *testing.T) {
+	const tol = 1.08434888090683e-6
+	c := CubicBez{Pt(0.9925671920439626, 0.7595497423221992), Pt(0.5865279109399552, 0.15507373461135698),
+		Pt(0.5042285842466993, 0.027654144889909804), Pt(0.9925671920439626, 0.7595497423221992)}
+	d := CubicBez{Pt(0.9925689737528907, 0.7595491432725404), Pt(0.5865279701414307, 0.15507203377831347),
+		Pt(0.5042263223242412, 0.02765334355073926), Pt(0.992567326468206, 0.7595481801372733)}
+	if hs, _ := c.IntersectCubic(d, tol); !slices.ContainsFunc(hs, func(h CurveHit) bool { return h.T < 1e-3 && h.U > 0.999 }) {
+		t.Errorf("no hit at the shared end: %v", hs)
+	}
+	const w = 1e-8
+	c = CubicBez{Pt(1, -5e-5), Pt(-1.0/3, 1.16667e-4), Pt(-1.0/3, -1.16667e-4), Pt(1, 5e-5)}
+	d = CubicBez{c.P3.Add(Pt(w, w)), c.P2.Add(Pt(-w, w)), c.P1.Add(Pt(w, 0)), c.P0.Add(Pt(0, -w))}
+	hs, _ := c.IntersectCubic(d, w)
+	for _, want := range []float64{0.1465, 0.8535} {
+		if !slices.ContainsFunc(hs, func(h CurveHit) bool { return math.Abs(h.T-want) < 1e-3 && math.Abs(h.U-want) < 1e-3 }) {
+			t.Errorf("no crossing at T = U = %v: %v", want, hs)
+		}
+	}
+}
+
 func TestWalkWithin(t *testing.T) {
 	// Two walkers on a narrow hairpin at different speeds stay together;
 	// around a wide loop in opposite directions they do not.
@@ -671,25 +709,6 @@ func TestWalkWithin(t *testing.T) {
 	}
 	// Against the discrete distance on dense points, which is at least
 	// the continuous one and at most one step more.
-	discrete := func(ps, qs []Point) float64 {
-		row := make([]float64, len(qs))
-		for i, p := range ps {
-			diag := 0.0
-			for j, q := range qs {
-				best := 0.0
-				switch {
-				case i == 0 && j > 0:
-					best = row[j-1]
-				case i > 0 && j == 0:
-					best = row[0]
-				case i > 0:
-					best = min(diag, row[j], row[j-1])
-				}
-				diag, row[j] = row[j], max(best, p.Dist(q))
-			}
-		}
-		return row[len(row)-1]
-	}
 	dense := func(ps []Point) (out []Point, step float64) {
 		const n = 60
 		for i := range len(ps) - 1 {
@@ -711,7 +730,7 @@ func TestWalkWithin(t *testing.T) {
 		p, q := line(), line()
 		dp, sp := dense(p)
 		dq, sq := dense(q)
-		far := discrete(dp, dq)
+		far := discreteWalk(dp, dq)
 		if !walkWithin(p, q, far+1e-9) {
 			t.Fatalf("not within the discrete distance %v\n%v\n%v", far, p, q)
 		}

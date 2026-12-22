@@ -38,7 +38,11 @@ err := w.Close()
 
 Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.)
 
-Not supported: charts, pivot tables, images, comments, icon sets and other Excel 2010 rule extensions, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
+### Images and comments
+
+Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them. (Experimental: new in 0.3.)
+
+Not supported: charts, pivot tables, shapes, pictures inside groups, threaded comment replies, icon sets and other Excel 2010 rule extensions, encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
 ### Status
 
@@ -115,6 +119,7 @@ func main() {
 - [func SerialTime(serial float64, date1904 bool) time.Time](<#SerialTime>)
 - [func TimeSerial(t time.Time) float64](<#TimeSerial>)
 - [type Align](<#Align>)
+- [type Anchor](<#Anchor>)
 - [type Cell](<#Cell>)
   - [func (c Cell) Bool() bool](<#Cell.Bool>)
   - [func (c Cell) Float() (float64, bool)](<#Cell.Float>)
@@ -124,10 +129,13 @@ func main() {
   - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
 - [type CellType](<#CellType>)
 - [type ColorStop](<#ColorStop>)
+- [type Comment](<#Comment>)
 - [type ConditionalFormat](<#ConditionalFormat>)
 - [type DataBar](<#DataBar>)
 - [type Formula](<#Formula>)
+- [type Image](<#Image>)
 - [type Link](<#Link>)
+- [type Marker](<#Marker>)
 - [type Options](<#Options>)
 - [type Range](<#Range>)
   - [func ParseRange(s string) (Range, error)](<#ParseRange>)
@@ -144,12 +152,16 @@ func main() {
 - [type Rule](<#Rule>)
 - [type RuleType](<#RuleType>)
 - [type Sheet](<#Sheet>)
+  - [func (s \*Sheet) Comments() ([]Comment, error)](<#Sheet.Comments>)
   - [func (s \*Sheet) ConditionalFormats() ([]ConditionalFormat, error)](<#Sheet.ConditionalFormats>)
+  - [func (s \*Sheet) Images() ([]Image, error)](<#Sheet.Images>)
   - [func (s \*Sheet) ReadAll() ([][]string, error)](<#Sheet.ReadAll>)
   - [func (s \*Sheet) Rows() (\*Rows, error)](<#Sheet.Rows>)
   - [func (s \*Sheet) Validations() ([]Validation, error)](<#Sheet.Validations>)
 - [type SheetWriter](<#SheetWriter>)
+  - [func (s \*SheetWriter) AddComment(c Comment) error](<#SheetWriter.AddComment>)
   - [func (s \*SheetWriter) AddConditionalFormat(cf ConditionalFormat) error](<#SheetWriter.AddConditionalFormat>)
+  - [func (s \*SheetWriter) AddImage(img Image) error](<#SheetWriter.AddImage>)
   - [func (s \*SheetWriter) AddValidation(v Validation) error](<#SheetWriter.AddValidation>)
   - [func (s \*SheetWriter) AutoFilter(r Range)](<#SheetWriter.AutoFilter>)
   - [func (s \*SheetWriter) AutoFit()](<#SheetWriter.AutoFit>)
@@ -335,6 +347,22 @@ const (
 )
 ```
 
+<a name="Anchor"></a>
+## type Anchor
+
+Anchor places an image. From is its top\-left corner. A two\-cell anchor sets To (the bottom\-right corner) and leaves Width and Height 0; a one\-cell anchor leaves To nil and sets Width and Height, in points. An absolute anchor has Absolute set, its position in From.DX and From.DY (From.Col and From.Row are 0) and its size in Width and Height.
+
+Experimental: new in 0.3.
+
+```go
+type Anchor struct {
+    From          Marker
+    To            *Marker
+    Width, Height float64
+    Absolute      bool
+}
+```
+
 <a name="Cell"></a>
 ## type Cell
 
@@ -446,6 +474,24 @@ type ColorStop struct {
 }
 ```
 
+<a name="Comment"></a>
+## type Comment
+
+Comment is a cell comment (a note in Excel 365, which shows it when the pointer is over the cell).
+
+Experimental: new in 0.3.
+
+```go
+type Comment struct {
+    Col, Row int // 0-based
+    Author   string
+    // Text is the comment's text; rich text is read as plain text.
+    // Excel starts a note with its author's name and a colon on the
+    // first line; that is part of Text as read.
+    Text string
+}
+```
+
 <a name="ConditionalFormat"></a>
 ## type ConditionalFormat
 
@@ -487,6 +533,28 @@ Formula is a cell formula without the leading "=", such as "SUM(B2:B10)". Excel 
 type Formula string
 ```
 
+<a name="Image"></a>
+## type Image
+
+Image is a picture on a sheet.
+
+Experimental: new in 0.3.
+
+```go
+type Image struct {
+    Anchor Anchor
+    // Data is the image file. It is nil with Options.NoImages. Images
+    // that use the same part share one Data slice: copy it before
+    // changing it.
+    Data []byte
+    // ContentType is the MIME type, such as "image/png".
+    ContentType string
+    // Name is the picture's name in Excel's selection pane; AltText is
+    // its description for screen readers.
+    Name, AltText string
+}
+```
+
 <a name="Link"></a>
 ## type Link
 
@@ -495,6 +563,20 @@ Link is a cell showing Text that links to URL (a web or mailto address).
 ```go
 type Link struct {
     Text, URL string
+}
+```
+
+<a name="Marker"></a>
+## type Marker
+
+Marker is a point on a sheet: a cell (0\-based) and an offset inside it in points.
+
+Experimental: new in 0.3.
+
+```go
+type Marker struct {
+    Col, Row int
+    DX, DY   float64
 }
 ```
 
@@ -510,6 +592,11 @@ type Options struct {
     // value means no limit, for trusted files only: a zip entry of a few
     // KiB can then decompress to more bytes than memory holds.
     MaxPartSize int64
+    // NoImages makes Sheet.Images skip loading image data (Image.Data
+    // stays nil).
+    //
+    // Experimental: new in 0.3.
+    NoImages bool
 }
 ```
 
@@ -712,6 +799,17 @@ type Sheet struct {
 }
 ```
 
+<a name="Sheet.Comments"></a>
+### func (\*Sheet) Comments
+
+```go
+func (s *Sheet) Comments() ([]Comment, error)
+```
+
+Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call.
+
+Experimental: new in 0.3.
+
 <a name="Sheet.ConditionalFormats"></a>
 ### func (\*Sheet) ConditionalFormats
 
@@ -720,6 +818,17 @@ func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error)
 ```
 
 ConditionalFormats returns the sheet's conditional formatting, in file order. The first call of ConditionalFormats or Validations reads the sheet part once (skipping its cells) and keeps both.
+
+Experimental: new in 0.3.
+
+<a name="Sheet.Images"></a>
+### func (\*Sheet) Images
+
+```go
+func (s *Sheet) Images() ([]Image, error)
+```
+
+Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call.
 
 Experimental: new in 0.3.
 
@@ -816,6 +925,17 @@ type SheetWriter struct {
 }
 ```
 
+<a name="SheetWriter.AddComment"></a>
+### func (\*SheetWriter) AddComment
+
+```go
+func (s *SheetWriter) AddComment(c Comment) error
+```
+
+AddComment adds a comment (an Excel note) to a cell. A cell has at most one comment.
+
+Experimental: new in 0.3.
+
 <a name="SheetWriter.AddConditionalFormat"></a>
 ### func (\*SheetWriter) AddConditionalFormat
 
@@ -877,6 +997,73 @@ func main() {
 ```
 A1:A4 greaterThan 5
 B1:B4 [pass fail]
+```
+
+</p>
+</details>
+
+<a name="SheetWriter.AddImage"></a>
+### func (\*SheetWriter) AddImage
+
+```go
+func (s *SheetWriter) AddImage(img Image) error
+```
+
+AddImage places a PNG or JPEG picture on the sheet. ContentType may be left empty: it is taken from the data. A one\-cell or absolute anchor with Width and Height 0 shows the image at its pixel size at 96 dpi; if only one of them is 0, it follows the image's aspect ratio. Name defaults to "Picture N".
+
+Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+
+	"git.radon.win/radon/radgo/radlib/doc/xlsx"
+)
+
+func main() {
+	// A 2x1 pixel PNG; usually os.ReadFile("logo.png").
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	var pic bytes.Buffer
+	png.Encode(&pic, img)
+
+	var b bytes.Buffer
+	w := xlsx.NewWriter(&b, nil)
+	s, _ := w.NewSheet("Report")
+	s.WriteRow("Total", 42)
+	// At C2, 32 points wide; the height follows the aspect ratio.
+	s.AddImage(xlsx.Image{
+		Anchor:  xlsx.Anchor{From: xlsx.Marker{Col: 2, Row: 1}, Width: 32},
+		Data:    pic.Bytes(),
+		AltText: "Logo",
+	})
+	s.AddComment(xlsx.Comment{Col: 1, Row: 0, Author: "Ann", Text: "Checked"})
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	wb, _ := xlsx.Open(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	imgs, _ := wb.Sheets[0].Images()
+	notes, _ := wb.Sheets[0].Comments()
+	a := imgs[0].Anchor
+	fmt.Println(xlsx.CellName(a.From.Col, a.From.Row), a.Width, a.Height, imgs[0].ContentType)
+	fmt.Println(xlsx.CellName(notes[0].Col, notes[0].Row), notes[0].Author, notes[0].Text)
+}
+```
+
+#### Output
+
+```
+C2 32 16 image/png
+B1 Ann Checked
 ```
 
 </p>

@@ -201,7 +201,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Each old repository had 30 minutes for its own tree, tools included;
     # this runs both. go test's -timeout (20m) is per package binary.
-    timeout-minutes: 60
+    # linux-amd64 also installs LibreOffice and runs the office interop
+    # step (radgo #9), so the limit has room for it.
+    timeout-minutes: 75
     env:
       PKGS: ${{ needs.plan.outputs.pkgs }}
     steps:
@@ -341,17 +343,19 @@ jobs:
         # our docx, xlsx, odt and ods files load, convert and read back,
         # and LibreOffice's re-saves read back. Linux amd64 only; skips
         # when the install step could not install soffice.
+        # The tests are named ...LibreOffice; the main step skips them
+        # (SOFFICE is not set there).
         if: always() && matrix.name == 'linux-amd64' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        timeout-minutes: 12
         env:
           CGO_ENABLED: "0"
         run: |
-          if ! command -v soffice >/dev/null; then
-            echo "::notice::soffice not installed: office interop tests skipped"
+          if ! command -v soffice >/dev/null || ! soffice --version; then
+            echo "::warning::soffice not installed or not working: office interop tests skipped"
             exit 0
           fi
-          soffice --version
           rc=0
-          SOFFICE=soffice go test -json -count=1 -p 2 -timeout 15m ./radlib/doc/... > "$RUNNER_TEMP/office.json" || rc=$?
+          SOFFICE=soffice go test -json -count=1 -p 2 -timeout 10m -run 'LibreOffice' ./radlib/doc/... > "$RUNNER_TEMP/office.json" || rc=$?
           { grep -v '^{' "$RUNNER_TEMP/office.json" || true; }
           scripts/gotest-summary.sh "$RUNNER_TEMP/office.json" "${{ matrix.name }} office interop" | tee -a "$GITHUB_STEP_SUMMARY"
           { grep '^{' "$RUNNER_TEMP/office.json" || true; } |

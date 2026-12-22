@@ -60,9 +60,9 @@
 // at least 10 and at most 100; Options.MaxDeletes changes that. Files that
 // were only moved do not count. When the limit is passed, or when a folder
 // is empty, or lacks 3 or more files and has none of the others as they were,
-// as when a drive is not mounted, Sync and Apply return a *DeleteError. A drive mounted somewhere
-// below the top is guarded only by the limit: sync it as a pair of its own.
-// Ask the user, then:
+// as when a drive is not mounted, Sync and Apply return a *DeleteError. A
+// drive mounted somewhere below the top is guarded only by the limit: sync it
+// as a pair of its own. Ask the user, then:
 //
 //	p, err := s.Plan(ctx)
 //	... // show p.Actions
@@ -80,9 +80,9 @@
 //
 // Files with their content, modification time and, for new files, their
 // permissions, and folders, empty ones too. Not synced: owners, access
-// lists, extended attributes, and changes of the time or permissions alone. A
-// file that is replaced keeps its permissions, but not its owner, access list
-// and attributes: it is a new file. Symbolic
+// lists, extended attributes, and changes of the time or permissions alone.
+// A file that is replaced keeps its permissions, but not its owner, access
+// list and attributes: it is a new file. Symbolic
 // links, devices, named pipes and Windows junctions are left alone on both
 // sides and reported in Result.Skipped, as are names that the other side
 // cannot hold, such as "a:b" on Windows. Two names that differ only in case,

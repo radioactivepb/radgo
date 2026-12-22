@@ -737,16 +737,18 @@ func TestWriteTextManyStyles(t *testing.T) {
 	for i := range 20000 {
 		blocks = append(blocks, &docx.Paragraph{Style: "s" + strconv.Itoa(i), Runs: []docx.Run{{Text: "x"}}})
 	}
-	// Names that collide after encoding.
-	blocks = append(blocks, &docx.Paragraph{Style: "a b"}, &docx.Paragraph{Style: "a_20_b"}, &docx.Paragraph{Style: "a_20_b_2"})
+	// Names that collide after encoding, and names of WriteText's own
+	// styles used for other paragraphs.
+	blocks = append(blocks, &docx.Paragraph{Style: "Heading 1"}, &docx.Paragraph{Style: "Standard"}, &docx.Paragraph{Style: "P7", Heading: 2},
+		&docx.Paragraph{Style: "a b"}, &docx.Paragraph{Style: "a_20_b"}, &docx.Paragraph{Style: "a_20_b_2"})
 	start := time.Now()
 	got := readODT(t, writeODT(t, &docx.Document{Blocks: blocks}))
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("took %v", d)
 	}
 	n := len(got.Blocks)
-	for i, want := range []string{"a b", "a_20_b", "a_20_b_2"} {
-		if s := got.Blocks[n-3+i].(*docx.Paragraph).Style; s != want {
+	for i, want := range []string{"Heading 1", "Standard", "P7", "a b", "a_20_b", "a_20_b_2"} {
+		if s := got.Blocks[n-6+i].(*docx.Paragraph).Style; s != want {
 			t.Errorf("style %q, want %q", s, want)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radlib/web/css"
@@ -591,4 +592,104 @@ func TestTextWholeReviewFixes(t *testing.T) {
 	if gs := textGroups(buildText(t, big, &Options{MaxTextChars: 100})); len(gs) != 0 {
 		t.Errorf("over budget: %d text groups", len(gs))
 	}
+}
+
+func TestTextSecurityReviewFixes(t *testing.T) {
+	// Zero-length segments of a text path are dropped, so lookups at
+	// the start of the path stay fast.
+	var sb strings.Builder
+	sb.WriteString(`<path id="p" d="M0 50`)
+	for i := 0; i < 200000; i++ {
+		sb.WriteString(" L0 50")
+	}
+	sb.WriteString(` L200 50"/><text letter-spacing="-1000" font-size="10"><textPath href="#p">`)
+	sb.WriteString(strings.Repeat("x", 20000))
+	sb.WriteString(`</textPath></text>`)
+	start := time.Now()
+	if gs := textGroups(buildText(t, sb.String(), nil)); len(gs) != 1 {
+		t.Errorf("zero-length segments: %d text groups", len(gs))
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("zero-length segments: %v", d)
+	}
+	g := newFlowGeom(mustPath(t, "M0 0 L0 0 L0 0 L10 0 L10 0 L20 0"), 100)
+	if len(g.segs) != 2 || g.length != 20 {
+		t.Errorf("segments %d, length %v", len(g.segs), g.length)
+	}
+	if g := newFlowGeom(mustPath(t, "M5 5 L5 5 L5 5"), 100); len(g.segs) != 1 {
+		t.Errorf("a path of zero length keeps one segment, has %d", len(g.segs))
+	}
+
+	// Many text elements under a deep tree walk it once.
+	sb.Reset()
+	sb.WriteString(`<defs>`)
+	const depth = 20000
+	for i := 0; i < depth; i++ {
+		sb.WriteString(`<g>`)
+	}
+	sb.WriteString(`<text id="t" x="10" y="50">x</text>`)
+	for i := 0; i < depth; i++ {
+		sb.WriteString(`</g>`)
+	}
+	sb.WriteString(`</defs>`)
+	sb.WriteString(strings.Repeat(`<use href="#t"/>`, 5000))
+	start = time.Now()
+	if gs := textGroups(buildText(t, sb.String(), nil)); len(gs) != 5000 {
+		t.Errorf("deep text ancestors: %d text groups", len(gs))
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("deep text ancestors: %v", d)
+	}
+	// The inherited values still come through.
+	if b := textBounds(t, buildText(t, `<g writing-mode="inherit" xml:space="preserve"><g dominant-baseline="hanging"><text x="10" y="50"> x</text></g></g>`, nil)); b.Y < 50 || b.X < 12 {
+		t.Errorf("inherited attributes: %+v", b)
+	}
+
+	// Glyph outlines stop at the budget.
+	c := &conv{opts: &Options{Fonts: testFonts(t)}}
+	fs := testFonts(t)
+	k, ok := fs.match(FontRequest{Families: []string{"DejaVu Sans"}, Weight: 400}, 'H')
+	if !ok {
+		t.Fatal("no DejaVu Sans")
+	}
+	f := fs.load(k)
+	id := f.GlyphIndex('H')
+	n := len(c.glyphOutline(f, id))
+	c.textCache().glyphSegsLeft = 2*n + 1
+	p := gfx.NewPath()
+	for i := 0; i < 5; i++ {
+		c.appendGlyph(p, placedGlyph{face: f, id: id, scale: 0.01}, gfx.Identity)
+	}
+	moves := 0
+	p.Walk(func(op gfx.PathOp, _ []gfx.Point) {
+		if op == gfx.PathMoveTo {
+			moves++
+		}
+	})
+	if one := countMoves(f, id); moves != 2*one {
+		t.Errorf("glyphs drawn: %d moves, want %d", moves, 2*one)
+	}
+}
+
+func countMoves(f *sfnt.Font, id sfnt.GlyphID) int {
+	var o sfnt.Outline
+	if f.LoadGlyph(id, &o) != nil {
+		return 0
+	}
+	n := 0
+	for _, s := range o.Segments {
+		if s.Op == sfnt.MoveTo {
+			n++
+		}
+	}
+	return n
+}
+
+func mustPath(t *testing.T, d string) *gfx.Path {
+	t.Helper()
+	p, ok := ParsePathData(d)
+	if !ok {
+		t.Fatalf("path %q", d)
+	}
+	return p
 }

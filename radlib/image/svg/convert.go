@@ -42,9 +42,11 @@ type Options struct {
 	// to. Use SystemFonts() for the installed fonts.
 	Fonts FontSource
 	// MaxTextChars bounds the characters of text laid out per document,
-	// SVG images it references included; 0 means 1<<20 (1,048,576). Text
-	// past the limit is left out. A negative value means no limit, for
-	// trusted input only.
+	// SVG images it references included; 0 means 1<<17 (131,072). Text
+	// past the limit is left out. The glyph outline segments drawn are
+	// bounded at 32 per allowed character, which covers Latin text;
+	// complex glyphs, such as CJK ones, can reach that bound first. A
+	// negative value means neither limit, for trusted input only.
 	MaxTextChars int
 
 	nest *nesting // set for an SVG <image>'s document
@@ -88,11 +90,12 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		c.budget = opts.nest.budget
 		c.img = opts.nest.img
 		c.textChars = opts.nest.chars
+		c.tcache = opts.nest.tc
 	} else {
 		t := opts.MaxTextChars
 		switch {
 		case t == 0:
-			t = 1 << 20
+			t = defaultMaxTextChars
 		case t < 0:
 			t = math.MaxInt
 		}
@@ -119,6 +122,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		}
 	}
 	index(root)
+	c.root = root
 
 	// The root's size: width and height, else the viewBox's, else 100.
 	vb, hasVB := parseViewBox(root)
@@ -189,11 +193,17 @@ type conv struct {
 	opts        *Options
 	st          *styler
 	ids         map[string]*Element
-	vp          []gfx.Rect   // viewport stack, for percentages
-	budget      *int         // nodes left, shared with nested SVG images
-	img         *imageBudget // <image> content left, shared likewise
-	textChars   *int         // characters of text left, shared likewise
-	tcache      *textCache   // fonts and glyph outlines used so far
+	vp          []gfx.Rect                  // viewport stack, for percentages
+	budget      *int                        // nodes left, shared with nested SVG images
+	img         *imageBudget                // <image> content left, shared likewise
+	textChars   *int                        // characters of text left, shared likewise
+	tcache      *textCache                  // fonts and glyph outlines used so far
+	anc         map[ancKey]ancVal           // inherited text attributes
+	decoMemo    map[*cascade.Style]uint8    // decorations in force per style
+	filterCosts map[*Element]int            // conversion cost of filter elements
+	docStyles   map[*Element]*cascade.Style // styles in document position
+	root        *Element
+	order       map[*Element][2]int32 // pre-order number and last descendant's, for isAncestor
 	images      map[string]*loaded
 	bounds      map[*Group]gfx.Rect // finished groups' bounding boxes
 	clipMemo    map[fxKey]clipResult
@@ -347,6 +357,15 @@ func ident(s *cascade.Style, name string) string {
 // spend counts a node against the budget.
 func (c *conv) spend() bool {
 	*c.budget--
+	return *c.budget >= 0
+}
+
+// defaultMaxTextChars is the default of Options.MaxTextChars.
+const defaultMaxTextChars = 1 << 17
+
+// spendN takes n nodes from the budget.
+func (c *conv) spendN(n int) bool {
+	*c.budget -= n
 	return *c.budget >= 0
 }
 
@@ -884,7 +903,7 @@ func (c *conv) viewportContent(e *Element, s *cascade.Style, g *Group, x, y, w, 
 func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 	href, _ := e.href()
 	ref := c.lookup(href)
-	if ref == nil || c.active[ref] || ref == e || isAncestor(ref, e) {
+	if ref == nil || c.active[ref] || ref == e || c.isAncestor(ref, e) {
 		return
 	}
 	c.active[e] = true
@@ -995,4 +1014,40 @@ func isAncestor(a, e *Element) bool {
 		}
 	}
 	return false
+}
+
+// isAncestor is the package function in constant time: the document's
+// elements are numbered in order once, on the first call.
+func (c *conv) isAncestor(a, e *Element) bool {
+	if c.order == nil {
+		c.order = map[*Element][2]int32{}
+		n := int32(0)
+		type frame struct {
+			e *Element
+			i int
+		}
+		stack := []frame{{c.root, 0}}
+		c.order[c.root] = [2]int32{n, 0}
+		for len(stack) > 0 {
+			f := &stack[len(stack)-1]
+			if f.i < len(f.e.Children) {
+				ch := f.e.Children[f.i]
+				f.i++
+				n++
+				c.order[ch] = [2]int32{n, 0}
+				stack = append(stack, frame{ch, 0})
+				continue
+			}
+			o := c.order[f.e]
+			o[1] = n
+			c.order[f.e] = o
+			stack = stack[:len(stack)-1]
+		}
+	}
+	oa, ok1 := c.order[a]
+	oe, ok2 := c.order[e]
+	if !ok1 || !ok2 {
+		return isAncestor(a, e)
+	}
+	return a != e && oa[0] < oe[0] && oe[0] <= oa[1]
 }

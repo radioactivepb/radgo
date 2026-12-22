@@ -658,6 +658,18 @@ func (s *typeSink) Event(e widget.Event) bool {
 	return false
 }
 
+// ShowFor does nothing for a disabled target.
+func TestShowForDisabled(t *testing.T) {
+	f := widget.NewTextField("")
+	h := widgettest.New(t, f, &widgettest.Options{Width: 800, Height: 700})
+	f.SetDisabled(true)
+	New(&Options{Show: showAll}).ShowFor(f)
+	h.Frame()
+	if n := len(h.Root().Layers()); n != 0 {
+		t.Errorf("%d layers over a disabled field", n)
+	}
+}
+
 // The focus and the pick go to the right part of a composite: past a
 // focusable outer widget and a read-only field, and to a part that only
 // takes typed text when there is no text widget.

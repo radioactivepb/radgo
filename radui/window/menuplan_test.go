@@ -413,3 +413,26 @@ func TestAppKey(t *testing.T) {
 		t.Error("standard Quit counted as an app key")
 	}
 }
+
+// Command-Q alone is the key that quits from a modal window (#111).
+func TestQuitChord(t *testing.T) {
+	const capsLock = 1 << 16
+	for _, tc := range []struct {
+		chars string
+		flags uint64
+		want  bool
+	}{
+		{"q", nsCommand, true},
+		{"Q", nsCommand | capsLock, true},
+		{"q", nsCommand | nsShift, false},
+		{"q", nsCommand | nsControl, false},
+		{"q", nsCommand | nsOption, false},
+		{"q", 0, false},
+		{"w", nsCommand, false},
+		{"", nsCommand, false},
+	} {
+		if got := quitChord(tc.chars, tc.flags); got != tc.want {
+			t.Errorf("quitChord(%q, %#x) = %v", tc.chars, tc.flags, got)
+		}
+	}
+}

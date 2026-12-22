@@ -45,7 +45,9 @@ type MenuItem struct {
 // item, so choosing it reports the item's ID instead of closing every
 // window. A Settings or Quit item without a Shortcut gets Command-Comma
 // or Command-Q, and those keys choose it like a click (a MenuEvent);
-// a Shortcut of the app's own is a KeyEvent, as everywhere.
+// a Shortcut of the app's own is a KeyEvent, as everywhere. While a modal
+// window (Options.Modal) has the keyboard, Command-Q always asks every
+// window to close, as the standard Quit item does.
 //
 // MenuRoleEdit, MenuRoleWindow and MenuRoleHelp are for top-level items
 // (the menus themselves) and mark the app's Edit, Window and Help menus

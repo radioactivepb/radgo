@@ -8,8 +8,12 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // Mac.
 
 func (cw *cocoaWindow) hide() {
+	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner() // a child window would come back with its owner
 	cw.win.Send("orderOut:", darwin.ID(0))
+	if wasKey {
+		cw.keyToOwner()
+	}
 }
 
 func (cw *cocoaWindow) show() {

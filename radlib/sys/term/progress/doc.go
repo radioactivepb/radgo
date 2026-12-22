@@ -29,9 +29,9 @@
 // A live display draws only what fits: bars wider than the terminal are
 // cut, and when there are more bars than rows, the rest are counted on
 // one line. It follows resizes: the bars are drawn again once the size
-// has stopped changing for 0.3 seconds, and until then they stand still
-// and Writer output waits (up to 64 KiB). The cursor is not hidden
-// unless [Options].HideCursor is set.
+// has stopped changing for 0.3 seconds, and until then they stand
+// still (Writer output and bars that end do not wait). The cursor is
+// not hidden unless [Options].HideCursor is set.
 //
 // Bars and spinners use block and braille characters, or ASCII when
 // [Options].ASCII is set, TERM is "linux" (the Linux console) or the

@@ -228,7 +228,6 @@ func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
 			settled = nil
 			d.mu.Lock()
 			if d.region.Settle() {
-				d.partial.Write(d.region, nil) // output held meanwhile
 				d.draw()
 			} else {
 				settled = time.After(settleWait)
@@ -318,7 +317,7 @@ func (d *Display) Close() error {
 	}
 	rows := d.lines(false)
 	d.bars = nil
-	d.region.SettleNow() // the cursor is shown again
+	d.region.SettleNow() // the draws below do not wait for a resize to end
 	var err error
 	if d.drawn {
 		err = d.region.Clear()

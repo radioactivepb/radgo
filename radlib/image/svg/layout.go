@@ -632,6 +632,22 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 					o.deco[di] = p
 				}
 			}
+			if n := len(outs); n > 0 && outs[n-1].st == st {
+				// The same element's characters in the next chunk: one
+				// Path for both.
+				last := &outs[n-1]
+				appendPath(last.glyphs, o.glyphs)
+				for di := range o.deco {
+					if o.deco[di] != nil {
+						if last.deco[di] == nil {
+							last.deco[di] = o.deco[di]
+						} else {
+							appendPath(last.deco[di], o.deco[di])
+						}
+					}
+				}
+				continue
+			}
 			outs = append(outs, o)
 		}
 	}
@@ -722,6 +738,24 @@ func decorationPath(cl []cluster, si int, dy, thick float64, spanXf gfx.Affine) 
 		return nil
 	}
 	return p
+}
+
+// appendPath appends q's subpaths to p.
+func appendPath(p, q *gfx.Path) {
+	q.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		switch op {
+		case gfx.PathMoveTo:
+			p.MoveTo(pts[0].X, pts[0].Y)
+		case gfx.PathLineTo:
+			p.LineTo(pts[0].X, pts[0].Y)
+		case gfx.PathQuadTo:
+			p.QuadTo(pts[0].X, pts[0].Y, pts[1].X, pts[1].Y)
+		case gfx.PathCubicTo:
+			p.CubicTo(pts[0].X, pts[0].Y, pts[1].X, pts[1].Y, pts[2].X, pts[2].Y)
+		case gfx.PathClose:
+			p.Close()
+		}
+	})
 }
 
 // appendGlyph adds a glyph's outline to p.

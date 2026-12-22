@@ -393,9 +393,9 @@ type Dictionary interface {
     // the script appends nothing, and the run is one word.
     //
     // The result is not trusted: indexes out of range or not
-    // increasing, and indexes before a combining mark or ZWJ or just
-    // after a ZWJ, are ignored, so a faulty Dictionary cannot split a
-    // character from its marks.
+    // increasing, and indexes inside a grapheme cluster, are ignored, so
+    // no Dictionary can split a character. ICU's word lists do: they
+    // break some stacked Burmese consonants apart.
     WordBreaks(dst []int, run []rune) []int
 }
 ```

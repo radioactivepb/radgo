@@ -221,6 +221,9 @@ Branch `v0.3` (the old v2.1 line).
 - window: touch, pen and touchpad gestures (`TouchEvent`, `PenEvent`, `GestureEvent`), not on X11.
 - window: any data type on the clipboard (`SetClipboardData`, radui #186), `LockPointer` (radui #279) and cursors from pictures.
 - window: monitors, desktop position (radui #286), size limits, icon, keep above, hide and show, and `RequestAttention`.
+- a11y (macOS): VoiceOver reads the letter or line the caret moves to in a text field, and calls the field "edit text". Text fields answer for ranges, lines and positions of their text, and take a new selection or text from an assistive technology. Password fields do neither (#110).
+- a11y (macOS): when a dialog opens, in the window or in its own, VoiceOver says its title, that it is a dialog and its message after the button that has the focus (#110).
+- a11y (macOS): a list tells VoiceOver which of its items the arrow keys are on, as native lists do, in the emoji picker too (#110).
 
 ## Unreleased (0.2.2)
 

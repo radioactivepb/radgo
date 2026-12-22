@@ -169,6 +169,24 @@ const (
 	evAppDefined   = 15 // posted by wake
 )
 
+// drain handles the events in the queue, waiting until date for the
+// first. It stops after an event that gave a window a new size, for the
+// app to paint that before the next.
+func (b *cocoaBackend) drain(date darwin.ID) {
+	for {
+		ev := b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
+			b.eventMask(), date, b.mode, true)
+		if ev == 0 {
+			return
+		}
+		b.handle(ev)
+		if b.sizeTx {
+			return
+		}
+		date = darwin.Class("NSDate").Send("distantPast")
+	}
+}
+
 func (b *cocoaBackend) wait(timeout time.Duration) error {
 	b.commitSize() // the app has painted, if it was going to
 	if b.finishOwnDrag() {
@@ -200,19 +218,15 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		case limit > 0:
 			date = darwin.Class("NSDate").Send("dateWithTimeIntervalSinceNow:", limit.Seconds())
 		}
-		for {
-			ev := b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:",
-				b.eventMask(), date, b.mode, true)
-			if ev == 0 {
-				break
-			}
-			b.handle(ev)
-			if b.sizeTx {
-				break // paint this size before the next
-			}
-			date = darwin.Class("NSDate").Send("distantPast")
-		}
+		b.drain(date)
+		held := b.sizing.win != nil && b.sizing.win.frameWait
 		b.pollState()
+		if held && b.sizing.win != nil && !b.sizing.win.frameWait {
+			// The drags that eventMask held back. An app that paints
+			// all the time would wait for its next frame again before
+			// they had a turn.
+			b.drain(darwin.Class("NSDate").Send("distantPast"))
+		}
 		b.finishOwnDrag()
 		darwin.PoolPop(pool)
 		// App.Post's wake-up event only ends the wait if the posted

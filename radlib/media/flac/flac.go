@@ -129,6 +129,7 @@ type Reader struct {
 	checked bool  // end is right
 
 	length int64 // from the container, for a header without one
+	trim   int64 // samples per channel that the container hides at the start
 
 	// The current frame and what is left of it.
 	frame   frame
@@ -137,7 +138,7 @@ type Reader struct {
 
 	at     int   // where the next frame begins in in.buf
 	lost   bool  // the data before at was damaged, and that was reported
-	pos    int64 // position after the current frame, in samples per channel
+	pos    int64 // position after the current frame, in samples per channel, trim counted
 	base   int64 // the sample number in the frame headers for position 0
 	sought bool  // pos is where SeekFrame wants to be, inside the next frame
 	spare  int64 // how many bytes may be scanned again after damage
@@ -227,11 +228,11 @@ func (d *Reader) Format() audio.Format { return d.f }
 
 // Length returns the number of samples per channel that the header
 // states, or -1 when it states none and the container does not know
-// either.
+// either. Samples the container hides (see NewTrackReader) do not count.
 func (d *Reader) Length() int64 {
 	switch {
 	case d.info.total > 0:
-		return d.info.total
+		return max(d.info.total-d.trim, 0)
 	case d.length > 0:
 		return d.length
 	}
@@ -412,26 +413,27 @@ func (d *Reader) begin(h *header) {
 	}
 	d.origin = d.base
 	if d.track != nil {
-		d.track.zero = d.track.now() - media.ToDuration(max(d.number(h)-d.base, 0), int64(d.f.SampleRate))
+		d.track.zero = d.track.now() - media.ToDuration(max(d.number(h)-d.base, 0)+d.trim, int64(d.f.SampleRate))
 	}
 }
 
 // settle finds out what frame numbers count from h, the header of the
-// second frame. Streams from before 2007 with blocks of different sizes
-// have sample numbers without the bit that says so. Other encoders write
-// the size of the short last block as the smallest one.
-func (d *Reader) settle(h *header) {
+// frame after one with this number and size. Streams from before 2007
+// with blocks of different sizes have sample numbers without the bit that
+// says so. Other encoders write the size of the short last block as the
+// smallest one.
+func (d *Reader) settle(number uint64, block int, h *header) {
 	if d.varied || h.variable || d.fixed > 0 {
 		return
 	}
-	switch h.number - d.number0 {
-	case uint64(d.block):
+	switch h.number - number {
+	case uint64(block):
 		d.fixed = 1
 	case 1:
-		if d.block != d.info.maxBlock && d.block != h.block {
+		if block != d.info.maxBlock && block != h.block {
 			return
 		}
-		d.fixed = int64(d.block)
+		d.fixed = int64(block)
 	default:
 		return
 	}
@@ -452,7 +454,7 @@ func (d *Reader) place(h *header) error {
 	if !d.begun {
 		d.begin(h)
 	} else if d.pos == int64(d.block) && !d.lost {
-		d.settle(h)
+		d.settle(d.number0, d.block, h)
 	}
 	d.n = h.block
 	gap := int64(0)
@@ -475,6 +477,11 @@ func (d *Reader) place(h *header) error {
 		if d.whole = gap == 0 && !reported; d.whole {
 			d.hash()
 		}
+	}
+	if cut := d.trim - (d.pos - d.silence - int64(d.n)); cut > 0 {
+		s := min(cut, d.silence)
+		d.silence -= s
+		d.off = max(d.off, int(min(cut-s, int64(d.n))))
 	}
 	if gap > 0 && !reported {
 		return fmt.Errorf("%w: missing frames", errDamaged)
@@ -527,7 +534,7 @@ func (d *Reader) ready(size int) (int, error) {
 	if size < 1 {
 		return 0, io.ErrShortBuffer
 	}
-	if d.silence == 0 && d.off == d.n {
+	for d.silence == 0 && d.off == d.n { // a frame can be hidden as a whole
 		if err := d.next(); err != nil {
 			return 0, err
 		}

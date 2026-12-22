@@ -1,0 +1,331 @@
+package geom
+
+import (
+	"math"
+	"math/rand/v2"
+	"testing"
+)
+
+// polyCrossings returns where the n-segment polylines through c and d
+// (uniform in t) cross, with the sine of the crossing angle.
+func polyCrossings(c, d CubicBez, n int) (pts []Point, sines []float64) {
+	pc, pd := make([]Point, n+1), make([]Point, n+1)
+	for i := range pc {
+		t := float64(i) / float64(n)
+		pc[i], pd[i] = c.Eval(t), d.Eval(t)
+	}
+	for i := range n {
+		a := Segment{pc[i], pc[i+1]}
+		box := a.Bounds()
+		for j := range n {
+			b := Segment{pd[j], pd[j+1]}
+			if !box.Overlaps(b.Bounds()) {
+				continue
+			}
+			if in := a.Intersect(b); in.Kind == PointIntersection {
+				dup := false
+				for _, p := range pts {
+					if p.Dist(in.P) <= 1e-12 {
+						dup = true // at a polyline vertex
+					}
+				}
+				if dup {
+					continue
+				}
+				u, v := a.B.Sub(a.A), b.B.Sub(b.A)
+				pts = append(pts, in.P)
+				sines = append(sines, math.Abs(u.Cross(v))/(u.Len()*v.Len()))
+			}
+		}
+	}
+	return pts, sines
+}
+
+// checkHits checks the documented properties of IntersectCubic's
+// result and that no clear crossing of the curves is missed.
+func checkHits(t *testing.T, c, d CubicBez, tol float64, hits []CurveHit, overlap bool) {
+	t.Helper()
+	box := BoundsOf(c.P0, c.P1, c.P2, c.P3, d.P0, d.P1, d.P2, d.P3)
+	size := max(box.Dx(), box.Dy())
+	eff := max(tol, cubicFloor(c, d))
+	if len(hits) > 9 {
+		t.Fatalf("%d hits", len(hits))
+	}
+	for i, h := range hits {
+		if i > 0 && h.T < hits[i-1].T {
+			t.Fatalf("hits not sorted by T: %v", hits)
+		}
+		if !(h.T >= 0 && h.T <= 1 && h.U >= 0 && h.U <= 1) {
+			t.Fatalf("parameter out of range: %+v", h)
+		}
+		if h.P.Dist(c.Eval(h.T)) > 1e-12*size {
+			t.Fatalf("P %v is not c at T %v (%v)", h.P, h.T, c.Eval(h.T))
+		}
+		if g := h.P.Dist(d.Eval(h.U)); g > eff*1.001 {
+			t.Fatalf("hit %+v: gap %v to d.Eval(U) is over tol %v\nc=%v\nd=%v", h, g, eff, c, d)
+		}
+	}
+	if overlap || eff > 1e-6*size {
+		// With a large tol, crossings closer than about tol merge.
+		return
+	}
+	pts, sines := polyCrossings(c, d, 250)
+	for i, x := range pts {
+		if sines[i] < 0.2 {
+			continue
+		}
+		found := false
+		for _, h := range hits {
+			if h.P.Dist(x) <= 1e-3*size+2*eff/sines[i] {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missed the crossing near %v (sin %v); hits %v\nc=%v\nd=%v", x, sines[i], hits, c, d)
+		}
+	}
+}
+
+// cubicFloor is IntersectCubic's smallest tol: 1e-12 of the curves'
+// size, at least 2^-48 of the scale 2^k of the largest |coordinate|.
+func cubicFloor(c, d CubicBez) float64 {
+	box := BoundsOf(c.P0, c.P1, c.P2, c.P3, d.P0, d.P1, d.P2, d.P3)
+	m := max(math.Abs(box.Min.X), math.Abs(box.Min.Y), math.Abs(box.Max.X), math.Abs(box.Max.Y))
+	_, k := math.Frexp(m)
+	return max(1e-12*max(box.Dx(), box.Dy()), math.Ldexp(0x1p-48, k))
+}
+
+func randomCubic(rng *rand.Rand) CubicBez {
+	p := func() Point { return Pt(rng.Float64(), rng.Float64()) }
+	return CubicBez{p(), p(), p(), p()}
+}
+
+func TestIntersectCubicRandom(t *testing.T) {
+	rng := rand.New(rand.NewPCG(51, 52))
+	n := 1000 * geomStress
+	if testing.Short() {
+		n = 200
+	}
+	for i := range n {
+		c, d := randomCubic(rng), randomCubic(rng)
+		tol := []float64{1e-9, 1e-6, 1e-3, 0}[i%4]
+		hits, overlap := c.IntersectCubic(d, tol)
+		if overlap {
+			t.Fatalf("random curves overlap: %v %v", c, d)
+		}
+		checkHits(t, c, d, tol, hits, overlap)
+		// Swapped, the same number of hits (with a large tol, two
+		// crossings closer than about tol may merge one way only).
+		back, _ := d.IntersectCubic(c, tol)
+		if len(back) != len(hits) && tol <= 1e-6 {
+			pts, _ := polyCrossings(c, d, 1000)
+			t.Fatalf("%d hits one way, %d the other (polyline crossings %d)\nc=%v\nd=%v\n%v\n%v", len(hits), len(back), len(pts), c, d, hits, back)
+		}
+	}
+}
+
+func TestIntersectCubicCases(t *testing.T) {
+	line := func(a, b Point) CubicBez { return CubicBez{a, a.Lerp(b, 1.0/3), a.Lerp(b, 2.0/3), b} }
+	near := func(got, want float64) bool { return math.Abs(got-want) <= 1e-6 }
+
+	// Nine crossings: y = 0.5 + 100(x−0.2)(x−0.5)(x−0.8) and the same
+	// curve mirrored in y = x.
+	wave := CubicBez{Pt(0, -7.5), Pt(1.0/3, 14.5), Pt(2.0/3, -13.5), Pt(1, 8.5)}
+	turned := CubicBez{Pt(-7.5, 0), Pt(14.5, 1.0/3), Pt(-13.5, 2.0/3), Pt(8.5, 1)}
+	if pts, _ := polyCrossings(wave, turned, 1000); len(pts) != 9 {
+		t.Fatalf("test curves cross %d times, want 9", len(pts))
+	}
+	hits, overlap := wave.IntersectCubic(turned, 1e-9)
+	if len(hits) != 9 || overlap {
+		t.Errorf("nine crossings: %d hits, overlap %v", len(hits), overlap)
+	}
+	checkHits(t, wave, turned, 1e-9, hits, overlap)
+
+	// Tangency: a parabola touching a line.
+	cup := QuadBez{Pt(-1, 1), Pt(0, -1), Pt(1, 1)}.Cubic()
+	flat := line(Pt(-1, 0), Pt(1, 0))
+	hits, overlap = cup.IntersectCubic(flat, 1e-9)
+	if len(hits) != 1 || overlap || !near(hits[0].T, 0.5) || !near(hits[0].U, 0.5) {
+		t.Errorf("tangency: %v, %v", hits, overlap)
+	}
+
+	// Two crossing lines.
+	hits, _ = line(Pt(0, 0), Pt(2, 2)).IntersectCubic(line(Pt(0, 2), Pt(2, 0)), 1e-12)
+	if len(hits) != 1 || hits[0].P.Dist(Pt(1, 1)) > 1e-12 {
+		t.Errorf("crossing lines: %v", hits)
+	}
+
+	// Overlaps.
+	c := CubicBez{Pt(0, 0), Pt(1, 2), Pt(3, -1), Pt(4, 1)}
+	for _, tc := range []struct {
+		name string
+		d    CubicBez
+		t, u []float64
+	}{
+		{"part", c.Sub(0.2, 0.7), []float64{0.2, 0.7}, []float64{0, 1}},
+		{"reversed", c.Reverse(), []float64{0, 1}, []float64{1, 0}},
+		{"same", c, []float64{0, 1}, []float64{0, 1}},
+		{"reversed part", c.Sub(0.3, 1).Reverse(), []float64{0.3, 1}, []float64{1, 0}},
+	} {
+		hits, overlap := c.IntersectCubic(tc.d, 1e-9)
+		if !overlap || len(hits) != 2 || !near(hits[0].T, tc.t[0]) || !near(hits[1].T, tc.t[1]) ||
+			!near(hits[0].U, tc.u[0]) || !near(hits[1].U, tc.u[1]) {
+			t.Errorf("overlap %s: %v, %v", tc.name, hits, overlap)
+		}
+	}
+	closed := CubicBez{Pt(-8, -8), Pt(-8, 1), Pt(1, -8), Pt(-8, -8)}
+	if hits, overlap := closed.IntersectCubic(closed, 0); !overlap || len(hits) != 2 || hits[0].T != 0 || hits[1].T != 1 {
+		t.Errorf("a closed curve with itself: %v, %v", hits, overlap)
+	}
+	hits, overlap = line(Pt(0, 0), Pt(3, 0)).IntersectCubic(line(Pt(2, 0), Pt(5, 0)), 1e-9)
+	if !overlap || len(hits) != 2 || hits[0].P.Dist(Pt(2, 0)) > 1e-9 || hits[1].P.Dist(Pt(3, 0)) > 1e-9 {
+		t.Errorf("collinear lines: %v, %v", hits, overlap)
+	}
+
+	// A degenerate cubic that is one point.
+	p := c.Eval(0.3)
+	hits, overlap = c.IntersectCubic(CubicBez{p, p, p, p}, 1e-9)
+	if len(hits) != 1 || overlap || !near(hits[0].T, 0.3) {
+		t.Errorf("point on the curve: %v, %v", hits, overlap)
+	}
+	q := p.Add(Pt(0, 0.01))
+	if hits, _ := c.IntersectCubic(CubicBez{q, q, q, q}, 1e-9); len(hits) != 0 {
+		t.Errorf("point off the curve: %v", hits)
+	}
+	if hits, _ := (CubicBez{p, p, p, p}).IntersectCubic(CubicBez{p, p, p, p}, 0); len(hits) != 1 {
+		t.Errorf("two equal points: %v", hits)
+	}
+
+	// Curves that share only an end point.
+	hits, overlap = c.IntersectCubic(CubicBez{c.P3, Pt(5, 3), Pt(6, 0), Pt(7, 2)}, 1e-9)
+	if len(hits) != 1 || overlap || hits[0].T != 1 || hits[0].U != 0 {
+		t.Errorf("shared end point: %v, %v", hits, overlap)
+	}
+	// Disjoint.
+	if hits, _ := c.IntersectCubic(c.Transform(Translate(0, 10)), 1e-9); len(hits) != 0 {
+		t.Errorf("disjoint: %v", hits)
+	}
+	// A loop crossed by a line.
+	loop := CubicBez{Pt(0, 0), Pt(3, 3), Pt(-1, 3), Pt(2, 0)}
+	hits, _ = loop.IntersectCubic(line(Pt(-1, 1.5), Pt(3, 1.5)), 1e-9)
+	checkHits(t, loop, line(Pt(-1, 1.5), Pt(3, 1.5)), 1e-9, hits, false)
+	if len(hits) != 2 {
+		t.Errorf("loop and line: %v", hits)
+	}
+	// Curves that nearly coincide near a shared end (they differ only in
+	// the last control point of c reversed, so they agree to fourth
+	// order there) and also cross once: the crossing is still found.
+	c4 := CubicBez{Pt(-4, -3), Pt(-8, -8), Pt(-8, -5), Pt(4, 4)}
+	d4 := CubicBez{Pt(4, 4), Pt(-8, -5), Pt(-8, -8), Pt(0, 0)}
+	for _, tol := range []float64{0, 1e-9, 1e-3} {
+		hits, overlap := c4.IntersectCubic(d4, tol)
+		if overlap || len(hits) != 2 || hits[0].P.Dist(Pt(-5.40984015, -4.6216985)) > 1e-6 || hits[1].P != Pt(4, 4) {
+			t.Errorf("near coincidence, tol %g: %v, %v", tol, hits, overlap)
+		}
+	}
+	// The same with curves that differ only in P0.
+	c5 := CubicBez{Pt(6, 5), Pt(5, -8), Pt(5, 5), Pt(-8, -8)}
+	d5 := CubicBez{Pt(5, 4), Pt(5, -8), Pt(5, 5), Pt(-8, -8)}
+	for _, tol := range []float64{0, 1e-9, 1e-3} {
+		hits, overlap := c5.IntersectCubic(d5, tol)
+		if overlap || len(hits) != 2 || hits[0].P.Dist(Pt(4.70987372, -1.32873833)) > 1e-6 || hits[1].P != Pt(-8, -8) {
+			t.Errorf("curves that differ in P0, tol %g: %v, %v", tol, hits, overlap)
+		}
+	}
+	// Not finite.
+	if hits, overlap := c.IntersectCubic(CubicBez{Pt(math.NaN(), 0), Pt(1, 1), Pt(2, 2), Pt(3, 3)}, 1e-9); hits != nil || overlap {
+		t.Errorf("NaN: %v, %v", hits, overlap)
+	}
+	// Huge and tiny coordinates give the same parameters.
+	for _, s := range []float64{1e300, 1e-300} {
+		m := Scale(s, s)
+		big, _ := wave.Transform(m).IntersectCubic(turned.Transform(m), 0)
+		if len(big) != 9 {
+			t.Fatalf("scale %g: %d hits", s, len(big))
+		}
+		for i := range big {
+			if !near(big[i].T, hits9(wave, turned)[i].T) {
+				t.Errorf("scale %g: hit %d at T %v", s, i, big[i].T)
+			}
+		}
+	}
+}
+
+func hits9(c, d CubicBez) []CurveHit {
+	h, _ := c.IntersectCubic(d, 0)
+	return h
+}
+
+func FuzzIntersectCubic(f *testing.F) {
+	f.Add(byte(0), []byte{0, 0, 3, 9, 6, 0, 9, 9, 0, 9, 3, 0, 6, 9, 9, 0})
+	f.Add(byte(3), []byte{0, 0, 1, 1, 2, 2, 3, 3, 0, 0, 1, 1, 2, 2, 3, 3})
+	f.Add(byte(7), []byte{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1})
+	f.Fuzz(func(t *testing.T, mode byte, data []byte) {
+		v := geomFuzzFloats(data)
+		for len(v) < 16 {
+			v = append(v, 0)
+		}
+		c := CubicBez{Pt(v[0], v[1]), Pt(v[2], v[3]), Pt(v[4], v[5]), Pt(v[6], v[7])}
+		d := CubicBez{Pt(v[8], v[9]), Pt(v[10], v[11]), Pt(v[12], v[13]), Pt(v[14], v[15])}
+		tol := []float64{0, 1e-9, 1e-3, 0.5, math.NaN(), -1, 1e-300, 10}[mode%8]
+		hits, overlap := c.IntersectCubic(d, tol)
+		box := BoundsOf(c.P0, c.P1, c.P2, c.P3, d.P0, d.P1, d.P2, d.P3)
+		size := max(box.Dx(), box.Dy())
+		if math.IsInf(size, 0) || math.IsNaN(size) || size > 1e150 {
+			if len(hits) > 9 {
+				t.Fatalf("%d hits", len(hits))
+			}
+			return
+		}
+		eff := cubicFloor(c, d)
+		if tol > eff {
+			eff = tol
+		}
+		if len(hits) > 9 {
+			t.Fatalf("%d hits", len(hits))
+		}
+		for i, h := range hits {
+			if i > 0 && h.T < hits[i-1].T {
+				t.Fatalf("not sorted: %v", hits)
+			}
+			if !(h.T >= 0 && h.T <= 1 && h.U >= 0 && h.U <= 1) {
+				t.Fatalf("parameter out of range: %+v", h)
+			}
+			if g := h.P.Dist(d.Eval(h.U)); g > eff*1.001+1e-300 {
+				t.Fatalf("gap %v over %v: %+v (overlap %v)", g, eff, h, overlap)
+			}
+		}
+		if overlap || size < 1e-100 || size > 1e100 || eff > 1e-6*size {
+			return
+		}
+		// No clear crossing of the curves is missed.
+		pts, sines := polyCrossings(c, d, 100)
+		for i, x := range pts {
+			if sines[i] < 0.3 {
+				continue
+			}
+			found := false
+			for _, h := range hits {
+				if h.P.Dist(x) <= 1e-2*size {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("missed the crossing near %v; hits %v", x, hits)
+			}
+		}
+	})
+}
+
+func BenchmarkIntersectCubic(b *testing.B) {
+	rng := rand.New(rand.NewPCG(53, 54))
+	pairs := make([][2]CubicBez, 100)
+	for i := range pairs {
+		pairs[i] = [2]CubicBez{randomCubic(rng), randomCubic(rng)}
+	}
+	for b.Loop() {
+		for _, p := range pairs {
+			p[0].IntersectCubic(p[1], 1e-9)
+		}
+	}
+}

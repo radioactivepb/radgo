@@ -287,11 +287,11 @@ function Copy-Helper {
     $exe = Join-Path $AdminDir "qa2sys.exe"
     foreach ($d in @($AdminDir, $OpenDir)) { if (Test-Path -LiteralPath $d) { Skip "$d is there already"; return $false } }
     $script:AdminCopy = $true
-    [void](Admin ("foreach (`$d in @('$AdminDir', '$OpenDir')) { New-Item -ItemType Directory -Path `$d | Out-Null; Copy-Item -LiteralPath '$src' -Destination `$d }; " +
-        "icacls '$AdminDir' /setowner '*S-1-5-32-544' /T; exit `$LASTEXITCODE"))
-    if (Test-Path -LiteralPath $exe) { return $true }
-    $script:AdminCopy = (Test-Path -LiteralPath $AdminDir) -or (Test-Path -LiteralPath $OpenDir)
-    Skip "the helper was not copied to $AdminDir"
+    $ok = Admin ("foreach (`$d in @('$AdminDir', '$OpenDir')) { New-Item -ItemType Directory -Path `$d | Out-Null; Copy-Item -LiteralPath '$src' -Destination `$d }; " +
+        "icacls '$AdminDir' /setowner '*S-1-5-32-544' /T; exit `$LASTEXITCODE")
+    if ($ok -and (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath (Join-Path $OpenDir "qa2sys.exe"))) { return $true }
+    Skip "the helper could not be set up in $AdminDir and $OpenDir (prompt answered No, or copying or icacls failed)"
+    if ((Test-Path -LiteralPath $AdminDir) -or (Test-Path -LiteralPath $OpenDir)) { Remove-AdminCopy } else { $script:AdminCopy = $false }
     return $false
 }
 function Remove-AdminCopy {
@@ -587,7 +587,7 @@ function Do-elevate {
     foreach ($f in @($slog, $log)) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue | ForEach-Object { Log $_ } }
     if (-not $stay.HasExited) { Stop-Process -Id $stay.Id -Force }
     for ($i = 0; $i -lt 20 -and @(Other-Helpers 0).Count; $i++) { Start-Sleep -Milliseconds 500 }
-    Write-Host "Prompt 5 (remove the helper): Yes."
+    [void](Question "Press Enter, then Yes to prompt 5 (remove the helper):")
     Remove-AdminCopy
     # Start holds the program and its folders open until the helper answers; after that nothing may.
     if ($script:AdminCopy) { Bad "$AdminDir or $OpenDir is still there: delete it" }
@@ -781,7 +781,7 @@ function Do-elevatestd {
     Write-Host "Now switch to the other account and do the steps there."
     Ask
     if ($script:Res -ne "SKIP") { Note "asked by: $(Question 'What did the asked by line say?')" }
-    Write-Host "Prompt 2 (remove the helper): Yes."
+    [void](Question "Press Enter, then Yes to prompt 2 (remove the helper):")
     Remove-AdminCopy
     if ($script:AdminCopy) { Bad "$AdminDir or $OpenDir is still there: delete it" }
 }

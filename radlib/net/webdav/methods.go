@@ -116,7 +116,8 @@ func statusError(resp *http.Response, method, ref string) *StatusError {
 }
 
 // multi sends an XML request that should answer 207 and parses it.
-// base is the URL the answer came from (after redirects).
+// base is the URL the answer came from (after redirects); it is also
+// set when the error is a *StatusError.
 func (c *Client) multi(ctx context.Context, method, ref string, depth string, body []byte, hdr http.Header) (*multistatus, *url.URL, error) {
 	req, err := c.request(ctx, method, ref, body)
 	if err != nil {
@@ -137,7 +138,7 @@ func (c *Client) multi(ctx context.Context, method, ref string, depth string, bo
 			drain(resp)
 			return nil, nil, fmt.Errorf("webdav: %s %s: %w (status %d, not 207)", method, ref, ErrNotDAV, resp.StatusCode)
 		}
-		return nil, nil, statusError(resp, method, ref)
+		return nil, resp.Request.URL, statusError(resp, method, ref)
 	}
 	defer resp.Body.Close()
 	ms, err := parseMultistatus(resp.Body, &c.lim)

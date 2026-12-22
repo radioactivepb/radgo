@@ -18,3 +18,6 @@ SRC_DIR (fontTools 4.69). These tools are only needed to regenerate the
 files, never to build or test.
 `morx.golden.txt` holds random morx tables with HarfBuzz's output for them
 (`python3 -I gen_morx.py`, uharfbuzz with HarfBuzz 15).
+`vertical-marks.golden.txt` is HarfBuzz 15.2.0's output for `morx.ttf`
+(`hb_shape` with default options, the direction as listed). Versions up to
+15.1 give other x offsets for marks in vertical text (issue #86).

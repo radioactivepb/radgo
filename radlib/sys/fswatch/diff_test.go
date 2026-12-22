@@ -3,6 +3,7 @@
 package fswatch
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -43,5 +44,62 @@ func TestDiff(t *testing.T) {
 	sort.Strings(want)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestScanCutByRename checks that a scan which a rename ran into is made
+// again, so that the rename is reported as one, and that a hard link does
+// not cause more scans than its first.
+func TestScanCutByRename(t *testing.T) {
+	id := func(n uint64) entry { return entry{size: 1, mtime: 1, id: fileID{1, n}} }
+	type scan struct {
+		m        map[string]entry
+		vanished bool
+	}
+	old := map[string]entry{"b": id(1), "c": id(2)}
+	after := scan{m: map[string]entry{"c": id(1)}}
+	link := scan{m: map[string]entry{"b": id(1), "c": id(2), "d": id(1)}}
+	for _, tc := range []struct {
+		name  string
+		old   map[string]entry
+		scans []scan
+		want  string
+	}{
+		{"old name read before, new name after", old, []scan{{m: map[string]entry{"b": id(1), "c": id(1)}}, after}, "RENAME b, CREATE c (from b), REMOVE c"},
+		{"new name read before, old name after", old, []scan{{m: map[string]entry{"c": id(2)}, vanished: true}, after}, "RENAME b, CREATE c (from b), REMOVE c"},
+		{"nothing changed", old, []scan{{m: old}}, ""},
+		{"removed", old, []scan{{m: map[string]entry{"b": id(1)}}}, "REMOVE c"},
+		{"new hard link", old, []scan{link, link, link}, "CREATE d"},
+		{"known hard link", link.m, []scan{link}, ""},
+		{"always changing", old, []scan{{m: old, vanished: true}, {m: old, vanished: true}, after}, "RENAME b, CREATE c (from b), REMOVE c"},
+		{"first scan", nil, []scan{link}, "CREATE b, CREATE c, CREATE d"},
+	} {
+		n := 0
+		cur, err := wholeScan(tc.old, func() (map[string]entry, bool, error) {
+			if n == len(tc.scans) {
+				t.Fatalf("%s: more than %d scans", tc.name, n)
+			}
+			n++
+			return tc.scans[n-1].m, tc.scans[n-1].vanished, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != len(tc.scans) {
+			t.Errorf("%s: %d scans, want %d", tc.name, n, len(tc.scans))
+		}
+		var got []string
+		for _, e := range diff(tc.old, cur) {
+			got = append(got, e.String())
+		}
+		want := strings.Split(tc.want, ", ")
+		if tc.want == "" {
+			want = nil
+		}
+		sort.Strings(got)
+		sort.Strings(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", tc.name, got, want)
+		}
 	}
 }

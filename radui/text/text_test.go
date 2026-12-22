@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -388,6 +389,47 @@ func TestIndexWrappedTrailingSpace(t *testing.T) {
 		}
 		if _, top, _ := l.Caret(got); top != ln.Y-ln.Ascent {
 			t.Errorf("%q: caret %d not drawn on the first line", c.s, got)
+		}
+	}
+}
+
+// ClusterAt finds the character drawn at every place in a line, also where
+// the font draws one character as several clusters of glyphs, and nothing
+// past its end (#145).
+func TestClusterAt(t *testing.T) {
+	dv, _ := testFonts(t)
+	for _, s := range []string{
+		"ab cd",
+		"office",
+		"שלום abc",
+		"abc שלום def",
+		"မိတ္တီ", // တ္တီ has two clusters
+	} {
+		l := NewFace(16, dv).Layout(s, Options{})
+		ln := &l.Lines[0]
+		y := ln.Y - ln.Ascent/3
+		var starts []int
+		for i := 0; i < len(s); i += segment.FirstGrapheme(s[i:]) {
+			starts = append(starts, i)
+		}
+		for ri := range ln.Runs {
+			r := &ln.Runs[ri]
+			for _, g := range r.Glyphs {
+				if g.Advance == 0 {
+					continue
+				}
+				a, b, ok := l.ClusterAt(ln.X+r.X+g.X+g.Advance/2, y)
+				if !ok || g.Cluster < a || g.Cluster >= b {
+					t.Errorf("%q: the glyph of byte %d: got %d to %d, %v", s, g.Cluster, a, b, ok)
+				} else if !slices.Contains(starts, a) || b < len(s) && !slices.Contains(starts, b) {
+					t.Errorf("%q: %d to %d is no character", s, a, b)
+				}
+			}
+		}
+		for _, x := range []float64{ln.X - 1, ln.X + ln.Width + 1} {
+			if a, b, ok := l.ClusterAt(x, y); ok {
+				t.Errorf("%q: got %d to %d outside the line", s, a, b)
+			}
 		}
 	}
 }

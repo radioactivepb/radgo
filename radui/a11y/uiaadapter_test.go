@@ -21,6 +21,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/winhook"
+	"git.radon.win/radon/radgo/radui/internal/words"
 )
 
 type uiaRig struct {
@@ -1012,7 +1013,12 @@ func TestUIASegIndex(t *testing.T) {
 		ls := strings.LastIndexByte(s[:b], '\n') + 1
 		first := segment.FirstGrapheme[string]
 		if unit == textUnitWord {
-			first = segment.FirstWord[string]
+			first = func(s string) int {
+				for w := range segment.WordsOptions(s, &words.Options) {
+					return len(w)
+				}
+				return 0
+			}
 		}
 		for p := ls; p < len(s); {
 			n := max(first(s[p:]), 1)
@@ -1029,6 +1035,7 @@ func TestUIASegIndex(t *testing.T) {
 		"can't stop 3.14 \U0001F1E9\U0001F1EA\U0001F1EB\U0001F1F7 x",
 		"\U0001F469\u200d\U0001F469\u200d\U0001F467 family\u00a0nbsp",
 		"日本語のテキスト。한국어 text",
+		"ภาษาไทย ภาษาไทย\nภาษาไทย",
 		"\n",
 		"x",
 	} {

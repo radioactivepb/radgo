@@ -13,9 +13,11 @@
 // [git.radon.win/radon/radgo/radlib/unicode/linebreak]. For the display width
 // of a cluster in terminal columns use
 // [git.radon.win/radon/radgo/radlib/unicode/width]. Word segments here are
-// the Unicode default rules: no dictionary, so Thai, Lao, Khmer, Chinese
-// and Japanese text is not split into words; each ideograph, and each Thai
-// grapheme cluster, is its own segment.
+// the Unicode default rules: Thai, Lao, Khmer, Myanmar, Chinese and
+// Japanese text is not split into words; each ideograph, and each Thai
+// character with its marks, is its own segment. [WordsOptions] takes a
+// dictionary for Thai, Lao, Khmer and Myanmar words, such as the one of
+// [git.radon.win/radon/radgo/radlib/unicode/linebreak/dict].
 //
 // # Quick start
 //
@@ -215,6 +217,7 @@ const (
 	wNumeric
 	wExtendNumLet
 	wWSegSpace
+	wSA          // Other to UAX #29, with Line_Break SA (Thai, Lao, ...)
 	wNone = 0xFF // start or end of text
 )
 
@@ -332,7 +335,7 @@ func IsWordLike[T Text](seg T) bool {
 		switch wordTable.Lookup(r) {
 		case wALetter, wHebrewLetter, wNumeric, wKatakana, wExtendNumLet:
 			return true
-		case wOther:
+		case wOther, wSA:
 			if isIdeographicOrLetter(r) {
 				return true
 			}

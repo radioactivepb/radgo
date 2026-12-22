@@ -308,9 +308,9 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 | Package | What it does |
 |---|---|
 | `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
-| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29), and real words in Thai, Lao, Khmer and Myanmar with a dictionary (**Experimental**). |
 | `unicode/linebreak` | Line break opportunities (UAX #14). |
-| `unicode/linebreak/dict` | **Experimental.** Word boundaries in Thai, Lao, Khmer and Myanmar for line breaking: ICU's word lists (about 540 KB) and dictionary break engines, as a `linebreak.Dictionary`. |
+| `unicode/linebreak/dict` | **Experimental.** Word boundaries in Thai, Lao, Khmer and Myanmar for line breaking and `unicode/segment`: ICU's word lists (about 540 KB) and dictionary break engines, as a `linebreak.Dictionary`. |
 | `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
 | `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
 

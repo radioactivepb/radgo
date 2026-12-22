@@ -63,9 +63,12 @@ type loaded struct {
 
 // treeCost counts the nodes a rendering of g goes through, with nested
 // SVG images each time they are drawn, and one more for every 64
-// segments or dashes of a path.
+// segments or dashes of a path, a clip path drawn on the canvas included.
 func treeCost(g *Group) int {
 	n := 1
+	if g.ClipPath != nil && simpleClip(g.ClipPath) {
+		n += int(measure(g.ClipPath.Root.Children[0].(*Path).Data).segs) / 64
+	}
 	for _, ch := range g.Children {
 		switch ch := ch.(type) {
 		case *Group:

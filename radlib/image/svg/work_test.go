@@ -203,6 +203,15 @@ func TestRepeatedClipAndDashCost(t *testing.T) {
 	if n := clipped(64000, 3000); n > 500 {
 		t.Errorf("big clip path: %d nodes drawn", n)
 	}
+	// So does one in an SVG image, each time the image is drawn.
+	inner, err := ParseString(cvHead+`<clipPath id="c"><path d="M0 0`+strings.Repeat("h1", 64000)+`V20z"/></clipPath>`+
+		strings.Repeat(`<rect width="20" height="20" clip-path="url(#c)"/>`, 50)+`</svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := treeCost(inner.Root); c < 50*1000 {
+		t.Errorf("50 uses of a clip path of 64000 segments cost %d nodes", c)
+	}
 	// 200,000 dashes a line.
 	doc, err := ParseString(cvHead+strings.Repeat(`<path d="M0 0H1e5" stroke="red" stroke-dasharray=".5"/>`, 1000)+`</svg>`, nil)
 	if err != nil {

@@ -115,10 +115,13 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`intl/reltime`](../intl/reltime) | formats relative times for a locale as ECMA-402 Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR 48.2 dateFields. |
 | [`math/geom`](../math/geom) | is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in-circle predicates, segment and curve intersection, point-in-polygon, area and centroid, convex hull, simplification, flattening) and an R-tree spatial index for hit testing and culling over many shapes. |
 | [`media`](../media) | holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder. |
+| [`media/audio`](../media/audio) | holds what the audio decoders (media/wav, media/flac) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
+| [`media/flac`](../media/flac) | decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
+| [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav). |
 | [`net/altsvc`](../net/altsvc) | parses the Alt-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2. |
 | [`net/bloburl`](../net/bloburl) | is a blob URL store (W3C File API 8): it mints "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them. |
 | [`net/cookiejar`](../net/cookiejar) | is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set-Cookie parsing, the storage model with Secure/__Secure-/__Host- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk. |

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"os/user"
 	"strings"
 	"syscall"
 
@@ -63,8 +64,8 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 
 // UnregisterContext removes what RegisterContext wrote for the app: its
 // ProgIDs, the OpenWithProgids entries, extension defaults that still
-// name its ProgIDs, and URL scheme keys it still owns. Empty extension
-// keys stay. Only keys of the forms RegisterContext writes are removed,
+// name its ProgIDs, and URL scheme keys it still owns. An extension's
+// key goes too when nothing else is left in it. Only keys of the forms RegisterContext writes are removed,
 // whatever its record in the registry says. ctx is checked before each registry change.
 func UnregisterContext(ctx context.Context, app App) error {
 	if err := ctx.Err(); err != nil {
@@ -114,6 +115,10 @@ func winRun(ctx context.Context, ops []winOp) error {
 			err = win32.RegDeleteValue(hkcu, op.key, op.name)
 		case winDelTree:
 			err = win32.RegDeleteTree(hkcu, op.key)
+		case winDelEmpty:
+			if winDeleteEmptyKey(op.key) != nil {
+				continue // in use (a subkey), or gone: an empty key does no harm
+			}
 		}
 		if op.kind != winSet && winNotFound(err) {
 			continue
@@ -124,6 +129,23 @@ func winRun(ctx context.Context, ops []winOp) error {
 		changed = true
 	}
 	return nil
+}
+
+// winDeleteEmptyKey deletes a key under winClasses that holds no value
+// and no subkey; a key with a value stays without an error. HKCU's
+// Software\Classes is itself a registry link, to HKEY_USERS\<SID>_Classes,
+// so the key is opened there: RegDeleteKeyNoLink follows no link.
+func winDeleteEmptyKey(key string) error {
+	const hkeyUsers win32.HKEY = 0x80000003
+	sub, ok := strings.CutPrefix(key, winClasses)
+	if !ok || sub == "" {
+		return syscall.EINVAL
+	}
+	u, err := user.Current()
+	if err != nil {
+		return err
+	}
+	return win32.RegDeleteKeyNoLink(hkeyUsers, u.Uid+`_Classes\`+sub, nil)
 }
 
 // winSchemeDefault returns the ProgID that handles a URL scheme: the

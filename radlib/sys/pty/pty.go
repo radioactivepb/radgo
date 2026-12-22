@@ -30,7 +30,7 @@
 //     on a Mac (macOS 27.3, Apple silicon) on Dec 18, 2026, after two
 //     fixes to test assumptions.
 //   - Windows 10 1809 and later: pseudo consoles (ConPTY), when built
-//     with Go 1.25 or later. Start, SetSize and Size work; Open and
+//     with Go 1.25 or later. Start, SetSize and Size work; Open, Canonical and
 //     ForegroundPgrp return ErrUnsupported. See "Windows" below.
 //     Written to the Win32 documentation; builds and vets for 386,
 //     amd64 and arm64, and runs on the GitHub Windows runners, not yet on

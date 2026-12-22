@@ -175,7 +175,7 @@ func boxFarFromLine(a, b Point, r Rect) bool {
 // searchAlong calls f for the entries of t whose box overlaps r, and
 // skips parts of the tree that are far from the line through ab. A
 // diagonal segment is near few of the entries in its bounding box. It
-// counts every entry it looks at against the budget.
+// spends nodeCost per tree node and matchCost per call of f.
 func searchAlong[T any](t *RTree[T], r Rect, a, b Point, w *budget, f func(T) error) error {
 	if t.root == nil {
 		return nil
@@ -184,7 +184,7 @@ func searchAlong[T any](t *RTree[T], r Rect, a, b Point, w *budget, f func(T) er
 	for len(stack) > 0 {
 		n := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if err := w.spend(len(n.entries)); err != nil {
+		if err := w.spend(nodeCost); err != nil {
 			return err
 		}
 		for i := range n.entries {
@@ -192,6 +192,9 @@ func searchAlong[T any](t *RTree[T], r Rect, a, b Point, w *budget, f func(T) er
 			switch {
 			case !e.box.Overlaps(r):
 			case n.leaf:
+				if err := w.spend(matchCost); err != nil {
+					return err
+				}
 				if err := f(e.value); err != nil {
 					return err
 				}

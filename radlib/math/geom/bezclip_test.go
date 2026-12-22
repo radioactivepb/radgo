@@ -441,6 +441,22 @@ func TestIntersectCubicNearlyEqual(t *testing.T) {
 		}
 	}
 
+	// Two nearly equal curves that go around a loop in opposite
+	// directions cross twice at the loop's start.
+	c := CubicBez{Pt(2, 7), Pt(7, 0), Pt(8, 7), Pt(3, 4)}
+	d := CubicBez{Pt(3, 4), Pt(8.000000000750166, 7.000000003000614),
+		Pt(6.999999999572642, 2.061842413775607e-09), Pt(2.0000000008532655, 6.999999994663888)}
+	hs, _ := c.IntersectCubic(d, 1e-9)
+	n := 0
+	for _, h := range hs {
+		if h.P.Dist(Pt(4.147771, 4.563576)) < 1e-5 {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("opposite loops: %d hits at the crossing point, want one for each parameter: %v", n, hs)
+	}
+
 	// Random ones, against places where a dense walk along c sees it
 	// change sides of d and Newton steps confirm a crossing.
 	r := rand.New(rand.NewPCG(25, 6))
@@ -514,5 +530,58 @@ func TestIntersectCubicSharedCusp(t *testing.T) {
 	e := CubicBez{Pt(0, 0), Pt(3, 2), Pt(-3, 2), Pt(0, 0)}
 	if hs, overlap := e.IntersectCubic(CubicBez{e.P3, e.P2, e.P1, e.P0}, 1e-3); !overlap || len(hs) != 2 {
 		t.Errorf("closed curve reversed: %v, overlap %v", hs, overlap)
+	}
+}
+
+// Where one curve starts on a point the other passes twice, each pair of
+// parameters is one hit, in either order.
+func TestIntersectCubicNoDuplicates(t *testing.T) {
+	closed := CubicBez{Pt(0, 0), Pt(3, 2), Pt(-3, 2), Pt(0, 0)}
+	open := CubicBez{Pt(0, 0), Pt(1, -1), Pt(2, -1), Pt(3, -3)}
+	closed2 := CubicBez{Pt(0, 0), Pt(2, -3), Pt(-1, -3), Pt(0, 0)}
+	for _, tol := range []float64{0, 1e-9, 1e-6, 1e-3} {
+		for _, tc := range []struct {
+			c, d CubicBez
+			want int
+		}{{open, closed, 2}, {closed, open, 2}, {closed, closed2, 4}, {closed2, closed, 4}} {
+			if hs, overlap := tc.c.IntersectCubic(tc.d, tol); overlap || len(hs) != tc.want {
+				t.Errorf("tol %g: %d hits %v, overlap %v, want %d hits", tol, len(hs), hs, overlap, tc.want)
+			}
+		}
+	}
+}
+
+// Neighbouring hits are one when each curve stays within 2·tol of the
+// other between them, as documented, also where one curve doubles back.
+func TestIntersectCubicJoins(t *testing.T) {
+	r := rand.New(rand.NewPCG(25, 7))
+	within := func(p, q CubicBez, p0, p1, q0, q1, d float64) bool {
+		piece := q.Sub(min(q0, q1), max(q0, q1))
+		for k := range 101 {
+			if _, dist := closestT(piece, p.Eval(p0+(p1-p0)*float64(k)/100)); dist > d {
+				return false
+			}
+		}
+		return true
+	}
+	pairs := 0
+	for i := range 2000 {
+		tol := [2]float64{0.1, 0.01}[i%2]
+		v := func() Point { return Pt(8*r.Float64(), r.Float64()) }
+		c, d := CubicBez{v(), v(), v(), v()}, CubicBez{v(), v(), v(), v()}
+		hs, overlap := c.IntersectCubic(d, tol)
+		if overlap {
+			continue
+		}
+		for k := 0; k+1 < len(hs); k++ {
+			a, b := hs[k], hs[k+1]
+			pairs++
+			if within(c, d, a.T, b.T, a.U, b.U, 1.98*tol) && within(d, c, a.U, b.U, a.T, b.T, 1.98*tol) {
+				t.Errorf("tol %g: %v and %v should be one\nc=%v\nd=%v", tol, a, b, c, d)
+			}
+		}
+	}
+	if pairs < 500 {
+		t.Errorf("only %d pairs", pairs)
 	}
 }

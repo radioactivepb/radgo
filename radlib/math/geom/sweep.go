@@ -35,6 +35,14 @@ func (b *budget) spend(n int) error {
 // against MaxWork: about its time in ordinary steps.
 const exactCost = 64
 
+// nodeCost is what a look at one R-tree node (up to 16 boxes) counts
+// against MaxWork.
+const nodeCost = 2
+
+// matchCost is what one exact test of a segment against a segment or a
+// hot pixel counts against MaxWork.
+const matchCost = 3
+
 // moveBatch is how many entries of a sweep's sorted edge list are moved
 // in the time of one ordinary step.
 const moveBatch = 32

@@ -1,6 +1,7 @@
 package geom
 
 import (
+	"cmp"
 	"math"
 	"slices"
 )
@@ -149,7 +150,8 @@ func (p bpiece) sub(a, b float64) bpiece {
 // ends adds a hit for each end point of c and d that lies within tol of
 // the other curve, so that curves joined at an end always meet there.
 func (x *cubicX) ends() {
-	add := func(t, u, gap float64) {
+	add := func(t, u float64) {
+		gap := x.c.Eval(t).Dist(x.d.Eval(u))
 		if gap > x.tol {
 			return
 		}
@@ -159,10 +161,10 @@ func (x *cubicX) ends() {
 		x.hits = append(x.hits, cubicHit{t, u, gap, true})
 	}
 	for _, e := range [2]float64{0, 1} {
-		u, gap := nearestT(x.d, x.c.Eval(e), x.tol)
-		add(e, u, gap)
-		t, gap := nearestT(x.c, x.d.Eval(e), x.tol)
-		add(t, e, gap)
+		u, _ := nearestT(x.d, x.c.Eval(e), x.tol)
+		add(e, u)
+		t, _ := nearestT(x.c, x.d.Eval(e), x.tol)
+		add(t, e)
 	}
 }
 
@@ -455,8 +457,11 @@ func (x *cubicX) newton(t, u float64, a, b bpiece) (float64, float64, float64) {
 	return t, u, gap
 }
 
-// merge sorts the hits by t and joins neighbours that joined accepts,
-// keeping the one with the smallest gap. At most 9 remain.
+// merge sorts the hits by t, then u, and joins neighbours that joined
+// accepts, keeping the one with the smallest gap. Where one curve passes
+// a point more than once, hits with nearly the same t and different u
+// come mixed, so each hit is compared with a few kept before it. At most
+// 9 remain.
 func (x *cubicX) merge() []CurveHit {
 	hs := x.hits
 	slices.SortFunc(hs, func(a, b cubicHit) int {
@@ -466,18 +471,22 @@ func (x *cubicX) merge() []CurveHit {
 		case a.t > b.t:
 			return 1
 		}
-		return 0
+		return cmp.Compare(a.u, b.u)
 	})
 	var out []cubicHit
+next:
 	for _, h := range hs {
-		if n := len(out); n > 0 && x.joined(out[n-1], h) {
-			if h.better(out[n-1]) {
-				out[n-1] = h
+		for k := len(out) - 1; k >= max(len(out)-4, 0); k-- {
+			if x.joined(out[k], h) {
+				if h.better(out[k]) {
+					out[k] = h
+				}
+				continue next
 			}
-			continue
 		}
 		out = append(out, h)
 	}
+	slices.SortStableFunc(out, func(a, b cubicHit) int { return cmp.Compare(a.t, b.t) })
 	// More than 9 means the curves nearly coincide somewhere: merge the
 	// two neighbours closest in parameters until 9 remain, so that
 	// dense runs collapse and isolated crossings stay.
@@ -501,47 +510,52 @@ func (x *cubicX) merge() []CurveHit {
 }
 
 // joined reports whether hits a and b (a.t ≤ b.t) are one: c stays
-// within 2·tol of d at three points between a.t and b.t, and d within
+// within 2·tol of d at 15 points between a.t and b.t, and d within
 // 2·tol of c between a.u and b.u. Testing both sides keeps apart the
 // two hits where one curve crosses itself on the other (same point,
-// different parameters). Each side is compared with the part of the
-// other curve around the hits' range.
+// different parameters). Each side is compared only with the part of the
+// other curve between the hits, a little widened: otherwise a crossing at
+// the point where two nearly equal curves cross themselves would join a
+// hit on the stretch before it.
 func (x *cubicX) joined(a, b cubicHit) bool {
 	near := func(p, q CubicBez, p0, p1, q0, q1 float64) bool {
 		if p0 == p1 {
 			return true
 		}
 		lo, hi := min(q0, q1), max(q0, q1)
-		w := max((hi-lo)/2, 1.0/1024)
+		w := max((hi-lo)/16, 1.0/1024)
 		lo, hi = max(lo-w, 0), min(hi+w, 1)
 		piece := q.Sub(lo, hi)
-		for _, f := range [3]float64{0.25, 0.5, 0.75} {
-			if _, dist := closestT(piece, p.Eval(p0+f*(p1-p0))); dist > 2*x.tol {
+		for k := 1; k < 16; k++ {
+			if _, dist := closestT(piece, p.Eval(p0+float64(k)/16*(p1-p0))); dist > 2*x.tol {
 				return false
 			}
 		}
 		return true
 	}
-	if !near(x.c, x.d, a.t, b.t, a.u, b.u) || !near(x.d, x.c, a.u, b.u, a.t, b.t) {
-		return false
-	}
-	// The same stretch has the same length on both curves. Without this
-	// a crossing of two nearly equal curves at the point where both
-	// cross themselves would join a hit on the stretch before it.
-	lc, ld := pathLen(x.c, a.t, b.t), pathLen(x.d, a.u, b.u)
-	return math.Abs(lc-ld) <= max(lc, ld)/64+4*x.tol
+	return near(x.c, x.d, a.t, b.t, a.u, b.u) && near(x.d, x.c, a.u, b.u, a.t, b.t) && !x.oppositeLoops(a, b)
 }
 
-// pathLen estimates the length of b between t0 and t1 from 64 chords.
-func pathLen(b CubicBez, t0, t1 float64) float64 {
-	const n = 64
-	l, prev := 0.0, b.Eval(t0)
-	for i := 1; i <= n; i++ {
-		p := b.Eval(t0 + (t1-t0)*float64(i)/n)
-		l += prev.Dist(p)
-		prev = p
+// oppositeLoops reports that a and b are at one point and that both
+// curves go around the same loop between them, but in opposite
+// directions. Then they are two crossings at the point where the curves
+// cross themselves, not one stretch.
+func (x *cubicX) oppositeLoops(a, b cubicHit) bool {
+	pa := x.c.Eval(a.t)
+	if pa.Dist(x.c.Eval(b.t)) > 4*x.tol {
+		return false
 	}
-	return l
+	// On one stretch, points at equal fractions f of both parameter
+	// ranges are close; on opposite loops those at f and 1−f are.
+	var same, opposite, size float64
+	for k := 1; k < 8; k++ {
+		f := float64(k) / 8
+		p := x.c.Eval(a.t + f*(b.t-a.t))
+		same = max(same, p.Dist(x.d.Eval(a.u+f*(b.u-a.u))))
+		opposite = max(opposite, p.Dist(x.d.Eval(b.u+f*(a.u-b.u))))
+		size = max(size, p.Dist(pa))
+	}
+	return size > 4*x.tol && opposite < same
 }
 
 // overlaps finds the pieces the curves share. Straight curves on one

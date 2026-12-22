@@ -10,7 +10,7 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 |---|---|---|
 | v2.0.1 | v0.2.1 | `main` |
 | v2.1.0 | v0.3.0 | `v0.3` |
-| v2.2.0 | v0.4.0 | not cut yet |
+| v2.2.0 | v0.4.0 | `v0.4` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
@@ -53,13 +53,15 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 ## 0.4 (branch `v0.4`, old 2.2.0)
 
+Cut from `v0.3` on Dec 22, 2026. Fixes for 0.3 go on `v0.3` first, then `v0.3` is merged forward here. #101 (which 0.3 packages leave Experimental) comes after the 0.3 smoke run.
+
 Written Dec 22, 2026 from the open issues; about 49k lines with tests. Rows in a phase touch different files and run at the same time.
 
-**Phase 1, small and self-contained:** #85 mailmsg line length, #86 vertical mark offsets, #70 webdav credential scope (an option, off by default: limiting it always would break iCloud calendars), #62 text/columns, #69 service reload, #64 LSP semantic tokens, #66 RichEditor autoformat, spelling and paste, FindBar for RichEditor, #63 terminal box drawing and dirty rows, #7 slice 1 (WAV and FLAC), geometry triangulation, CCITT in TIFF and images from PDF, emoji category names.
+**Phase 1, small and self-contained:** #85 mailmsg line length, #86 vertical mark offsets, #70 webdav credential scope (an option, off by default: limiting it always would break iCloud calendars), #62 text/columns, #69 service reload, #64 LSP semantic tokens, #66 RichEditor autoformat, spelling and paste, #93 FindBar for RichEditor, #63 terminal box drawing and dirty rows, #7 slice 1 (WAV and FLAC), #89 geometry triangulation, #91 CCITT in TIFF and images from PDF, #94 emoji category names.
 
 **Phase 2, sound and the Windows desktop:** #7 slice 2 (playback; on Linux the PulseAudio protocol only, which PipeWire also serves), #20 resample, mix and tempo, MP3, #61 toast activation, #65 Windows drops and UIA patterns, #68 text attributes for screen readers, #75 Windows setup program (per user only).
 
-**Phase 3, sync and macOS:** #24 folder sync (a design note is accepted before any code), #50 macOS printing, #88 elevate on macOS, dictionary word boundaries for double-click, colour glyphs in SVG. Vorbis fills gaps. First to cut: #88, colour glyphs, Vorbis, #75.
+**Phase 3, sync and macOS:** #24 folder sync (a design note is accepted before any code), #50 macOS printing, #88 elevate on macOS, #90 dictionary word boundaries for double-click, #92 colour glyphs in SVG. Vorbis fills gaps. First to cut: #88, colour glyphs, Vorbis, #75.
 
 **Not in 0.4 (lead, Dec 22; Josh can overrule):** #37 GPU renderer, to be the main item of 0.5 (15k to 25k lines plus the driver loader, and nothing in 0.4 needs it); #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21); #11 AutoCAD 2004 and later, which waits for sample files from Josh.
 

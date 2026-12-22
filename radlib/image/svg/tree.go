@@ -4,6 +4,7 @@ import (
 	"image"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx/filtergraph"
 )
 
 // A Document is a parsed and resolved SVG image: a tree of groups,
@@ -235,41 +236,13 @@ type Mask struct {
 	Root *Group
 }
 
-// A Filter is an SVG filter: primitives applied in order to the
-// group's rendering within Rect.
+// A Filter is an SVG filter or a CSS filter function, applied to the
+// group's rendering.
 type Filter struct {
+	// ID is the <filter> element's id; "" for a filter function.
 	ID string
 	// Rect is the filter region in the filtered group's coordinates.
 	Rect gfx.Rect
-	// LinearRGB selects color-interpolation-filters: linearRGB for
-	// primitives that do not set their own.
-	Primitives []*Primitive
-}
-
-// A Primitive is one filter primitive.
-type Primitive struct {
-	// Kind is the element name without the "fe" prefix ("GaussianBlur",
-	// "Offset", "Blend"...).
-	Kind string
-	// Rect is the primitive subregion, in the filtered group's
-	// coordinates.
-	Rect gfx.Rect
-	// In, In2 and Result name inputs and output ("SourceGraphic",
-	// "SourceAlpha" or a result name; "" means the previous result).
-	In, In2, Result string
-	// LinearRGB selects linearRGB color interpolation.
-	LinearRGB bool
-	// Params holds the primitive's attributes, already resolved:
-	// numbers (stdDeviation, dx, scale...) in user units scaled into
-	// the group's coordinates by the renderer.
-	Params map[string][]float64
-	// Mode, Operator, Type and the like, as written.
-	Strings map[string]string
-	// Color is the flood or lighting color, with opacity.
-	Color gfx.Color
-	// Children holds feMerge nodes, feComponentTransfer functions and
-	// light sources.
-	Children []*Primitive
-	// Image is feImage's content.
-	Image *Group
+	// Graph holds the primitives, in the group's coordinates.
+	Graph *filtergraph.Graph
 }

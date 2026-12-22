@@ -23,19 +23,36 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,025 of the 1,815 resvg tests,
-// and most of the other non-filter, non-text cases match Chrome
-// instead. Structure, shapes, paths, gradients, patterns, clipping,
-// masks, markers and images are in; filters and text are not (see
-// Conformance), and the API may still change.
+// Experimental: the renderer passes 1,347 of the 1,845 resvg tests,
+// and most of the other non-text cases match Chrome instead.
+// Structure, shapes, paths, gradients, patterns, clipping, masks,
+// markers, images and filters are in; text is not (see Conformance),
+// and the API may still change.
 //
 // # Conformance
 //
 // Behaviour follows SVG 2 and CSS where browsers agree, and is checked
 // against the resvg test suite (testdata/resvg-pass.txt lists the tests
 // that match its reference images), with Chrome deciding where the two
-// disagree. Unsupported for now: filters (filtered elements draw
-// unfiltered) and text. SMIL animation is not planned.
+// disagree. Unsupported for now: text. SMIL animation is not planned.
+//
+// Filters: every Filter Effects 1 primitive, run by
+// image/gfx/filtergraph, with filter and primitive units, regions and
+// subregions, named results, color-interpolation-filters, href
+// inheritance between <filter> elements, and the CSS filter functions
+// (blur(), drop-shadow(), brightness() and the rest), alone or chained
+// with url() references. Filters run at device resolution in an
+// axis-aligned space; under a rotation or skew the group is filtered in
+// its own space scaled to the device and then drawn rotated, as Chrome
+// does (resvg filters in device space, so its complex-transform cases
+// differ). Like resvg, a reference to a missing element draws the
+// element unfiltered, while a filter that cannot be used (no
+// primitives, an empty region, a negative subregion size,
+// objectBoundingBox units on content with an empty bounding box) leaves
+// the element out. BackgroundImage, BackgroundAlpha, FillPaint and
+// StrokePaint read as SourceGraphic, as in resvg; kernelUnitLength and
+// filterRes are ignored, as in Chrome. An feImage that draws an element
+// whose own filter leads back to it drops that filter, as resvg does.
 //
 // <image> decodes PNG, JPEG, GIF and WebP through image.Decode (and any
 // other format the program registers) and SVG, from data: URLs or
@@ -57,7 +74,12 @@
 // cover only the area a clip, mask or filter lets through; nested
 // opacity-only groups share one layer, and past 16 open canvas-sized
 // layers or clip masks (at least 2^24 pixels) further groups that need
-// one are left out. A clip path already in force is not applied again.
+// one are left out. A <filter> may have 256 primitives; a filtered
+// group is worked on only within the canvas's size around the canvas,
+// at most 2^24 pixels, and filtergraph's limits apply to each filter,
+// with one work budget of 2^31 operations (a few seconds) for all the
+// filters of a rendering; a filter past a limit leaves its element
+// out. A clip path already in force is not applied again.
 // Past a limit, content is left out rather than drawn unclipped or
 // unmasked. Reference cycles are broken; the <image> content of a
 // document, nested SVG images included, may take at most 2^26 decoded

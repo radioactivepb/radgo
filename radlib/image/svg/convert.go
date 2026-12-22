@@ -184,6 +184,9 @@ type conv struct {
 	// curColors remembers the color property of computed styles.
 	curColors map[*cascade.Style]gfx.Color
 	active    map[*Element]bool // elements being resolved, for reference cycles
+	// noFilter marks elements whose filter is dropped because an
+	// feImage of that filter draws them.
+	noFilter map[*Element]bool
 	// pending holds groups' unresolved clip paths, masks and filters.
 	pending map[*Group]pendingFX
 	// inClip is set while resolving a clipPath's content.
@@ -426,7 +429,7 @@ func (c *conv) conditionsPass(e *Element) bool {
 // attach adds a group to its parent, dropping empty groups and
 // flattening ones that do nothing.
 func (c *conv) attach(out *Group, g *Group) {
-	if len(g.Children) == 0 && len(g.Filters) == 0 {
+	if len(g.Children) == 0 && !c.hasFilter(g) {
 		delete(c.pending, g)
 		return
 	}

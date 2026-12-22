@@ -189,6 +189,9 @@ type Options struct {
 	// MaxLive bounds the pixels of the buffers alive at once (results
 	// waiting for a later node); default DefaultMaxLive.
 	MaxLive int64
+	// Work, when not nil, has the work Apply charged added to it, so a
+	// caller can bound many Apply calls together through MaxWork.
+	Work *int64
 }
 
 // The default limits.

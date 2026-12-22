@@ -145,6 +145,9 @@ func (g *Graph) Apply(src *gfx.Surface, opts *Options) (dst *gfx.Surface, at ima
 		src: src, opts: o,
 	}
 	out, err := c.run(g)
+	if o.Work != nil {
+		*o.Work += c.work
+	}
 	if err != nil {
 		return nil, at, err
 	}

@@ -16,8 +16,8 @@ func (op DiffuseLighting) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
 }
 
 func (op SpecularLighting) eval(c *evalCtx, n *nodeCtx) (*buffer, error) {
-	exp := math.Min(128, math.Max(1, op.Exponent))
-	if math.IsNaN(op.Exponent) {
+	exp := op.Exponent
+	if math.IsNaN(exp) {
 		exp = 1
 	}
 	return c.light(n, op.SurfaceScale, op.Color, op.Light, func(nx, ny, nz, lx, ly, lz float64) (float64, bool) {

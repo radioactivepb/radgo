@@ -35,7 +35,7 @@ Filters: every Filter Effects 1 primitive, run by image/gfx/filtergraph, with fi
 
 ### Limits
 
-[Options](<#Options>).MaxTextChars (default 2^20) bounds the characters of text laid out in a document; text past it is left out.
+[Options](<#Options>).MaxTextChars (default 2^17) bounds the characters of text laid out in a document; text past it is left out. The glyph outlines drawn are bounded too, at 32 segments per allowed character, and so are font lookups and text path geometry. SVG images a document draws share these limits with it.
 
 [Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, as are the Stops of a gradient used by several shapes or gradients (through href). A paint server's href chain is followed for at most 64 elements. A rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers or clip masks (at least 2^24 pixels) further groups that need one are left out. A \<filter\> may have 256 primitives. A filtered group is worked on within 256 pixels around the canvas and on at most 2^24 pixels, past which it is filtered at a lower resolution and scaled up; filtergraph's limits apply to each filter, with one work budget of 2^31 operations (a few seconds) for all the filters of a rendering, and feImage content nests at most 4 deep. A filter past a limit leaves its element out. A clip path already in force is not applied again. Past a limit, content is left out rather than drawn unclipped or unmasked. Reference cycles are broken; the \<image\> content of a document, nested SVG images included, may take at most 2^26 decoded raster pixels and 64 MB of image data (after gzip) in total, and images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8 levels deep and to at most 16 MB.
 
@@ -741,6 +741,7 @@ type Image struct {
     SVG    *Document
     // Pixelated selects nearest-neighbour scaling (image-rendering).
     Pixelated bool
+    // contains filtered or unexported fields
 }
 ```
 
@@ -829,9 +830,11 @@ type Options struct {
     // to. Use SystemFonts() for the installed fonts.
     Fonts FontSource
     // MaxTextChars bounds the characters of text laid out per document,
-    // SVG images it references included; 0 means 1<<20 (1,048,576). Text
-    // past the limit is left out. A negative value means no limit, for
-    // trusted input only.
+    // SVG images it references included; 0 means 1<<17 (131,072). Text
+    // past the limit is left out. The glyph outline segments drawn are
+    // bounded at 32 per allowed character, which covers Latin text;
+    // complex glyphs, such as CJK ones, can reach that bound first. A
+    // negative value means neither limit, for trusted input only.
     MaxTextChars int
     // contains filtered or unexported fields
 }

@@ -3,7 +3,6 @@ package lspedit
 import (
 	"errors"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -29,35 +28,69 @@ const (
 	semMaxWork = 2_000_000
 	// semMaxTokens is how many tokens a CodeEditor keeps.
 	semMaxTokens = 100_000
+	// semPatience is how long a request may take once the text has
+	// changed since; then it is cancelled and made again, so that one
+	// lost answer does not stop the colours for good.
+	semPatience = 30 * time.Second
+)
+
+// semMode is what a Binding asks for.
+type semMode uint8
+
+const (
+	semOff    semMode = iota
+	semWhole          // the whole document
+	semView           // the lines in view
+	semTooBig         // nothing until the text is smaller: the whole is too much, and the server has no ranges
 )
 
 // semantic is the state of a Binding's semantic tokens for one server.
 // One request at a time asks for them, a moment after the last edit; until
 // its answer the editor moves the tokens it has along with the text.
 type semantic struct {
-	full   bool // ask for the whole document
-	ranged bool // ask for the lines in view only
+	mode semMode
 
 	prev    *lsp.SemanticTokens // the last whole answer, for a delta
-	shown   bool                // a whole answer was shown
 	busy    bool                // a request waits for its answer
 	again   bool                // ask again once it has come
-	changes int                 // buffer changes since the last ask
+	changes int                 // buffer changes so far
 	retries int                 // failures in a row
 	timer   func()              // stops the timer that asks, nil for none
 	unwatch func()
 
-	// For ranged: the last range that was asked for, in the text of
+	cancel   func() // cancels the request that waits
+	patience func() // stops the timer for it (semPatience)
+	slow     bool   // that timer has run out
+	// The request for the lines in view of a large file that goes with
+	// the first one for the whole; early cancels it, nil for none.
+	early   func()
+	earlyOn bool // it was made
+
+	// The text's length when the whole failed, whether because of the
+	// number of tokens, and whether to try it all the same.
+	failLen  int
+	failSize bool
+	retry    bool
+
+	// For semView: the last range that was asked for, in the text of
 	// coverVer, and whether the text changed since.
 	cover    lsp.Span
 	coverVer int32
 	stale    bool
 
 	// kinds are the token types with modifiers seen, by the editor's
-	// CodeToken.Kind, with their looks in the theme lookFor.
+	// CodeToken.Kind, with their looks in the theme lookFor. modBit
+	// gives each modifier of the server's legend a bit.
 	kinds   []semKind
-	kindOf  map[string]int
+	kindOf  map[semKey]int
+	modBit  map[string]uint32
 	lookFor *highlight.Theme
+}
+
+// semKey is a token type with modifiers.
+type semKey struct {
+	typ  string
+	mods uint32
 }
 
 type semKind struct {
@@ -70,10 +103,19 @@ type semKind struct {
 // semOpen starts asking for the tokens of the document that open opened.
 func (b *Binding) semOpen() {
 	caps := b.c.Capabilities()
-	b.sem = semantic{full: caps.SemanticTokens, ranged: !caps.SemanticTokens && caps.SemanticTokensRange, stale: true, kindOf: map[string]int{}}
-	if b.opt.NoSemanticTokens || !b.sem.full && !b.sem.ranged {
-		b.sem.full, b.sem.ranged = false, false
+	b.sem = semantic{stale: true, kindOf: map[semKey]int{}, modBit: map[string]uint32{}}
+	switch {
+	case b.opt.NoSemanticTokens:
 		return
+	case caps.SemanticTokens:
+		b.sem.mode = semWhole
+	case caps.SemanticTokensRange:
+		b.sem.mode = semView
+	default:
+		return
+	}
+	for i, m := range caps.SemanticTokenModifiers {
+		b.sem.modBit[m] = 1 << i
 	}
 	b.sem.unwatch = b.ed.Buffer().WatchEdits(func(cs []buffer.Change) {
 		b.sem.changes += len(cs)
@@ -89,18 +131,21 @@ func (b *Binding) semClose() {
 		return
 	}
 	b.sem.unwatch()
-	if b.sem.timer != nil {
-		b.sem.timer()
+	for _, stop := range []func(){b.sem.timer, b.sem.patience, b.sem.cancel, b.sem.early} {
+		if stop != nil {
+			stop()
+		}
 	}
-	b.sem = semantic{}
+	// Before the kinds go: SetTokens compares the looks.
 	b.ed.SetTokens(nil, nil)
+	b.sem = semantic{}
 }
 
 // semLater asks after d. A timer that runs already stays, unless restart
 // is set.
 func (b *Binding) semLater(d time.Duration, restart bool) {
 	s := &b.sem
-	if !s.full && !s.ranged || s.timer != nil && !restart {
+	if s.mode == semOff || s.timer != nil && !restart {
 		return
 	}
 	if s.timer != nil {
@@ -121,6 +166,7 @@ func (b *Binding) semRefreshed() {
 	b.r.Post(func() {
 		b.refresh.Store(false)
 		b.sem.stale = true
+		b.sem.retry = !b.sem.failSize // the server may know more now
 		b.semLater(semDelay, false)
 	})
 }
@@ -130,7 +176,7 @@ func (b *Binding) scrolled(p gfx.Point) {
 	if b.saved.onScroll != nil {
 		b.saved.onScroll(p)
 	}
-	if b.sem.ranged {
+	if b.sem.mode == semView {
 		b.semLater(semScrollDelay, false)
 	}
 }
@@ -138,13 +184,25 @@ func (b *Binding) scrolled(p gfx.Point) {
 // semAsk asks for tokens, or notes to do so when the last answer has come.
 func (b *Binding) semAsk() {
 	s := &b.sem
-	switch {
-	case b.doc == nil || !s.full && !s.ranged:
+	if b.doc == nil || s.mode == semOff {
 		return
-	case s.busy:
+	}
+	if s.busy {
 		s.again = true
+		if s.slow {
+			s.cancel() // semDone asks
+		}
 		return
-	case s.ranged:
+	}
+	caps := b.c.Capabilities()
+	if s.mode != semWhole && caps.SemanticTokens && (s.retry || b.ed.Buffer().Len() < s.failLen) {
+		s.mode, s.prev = semWhole, nil
+	}
+	s.retry = false
+	switch s.mode {
+	case semTooBig:
+		return
+	case semView:
 		if view := b.viewSpan(0); !s.stale {
 			from, to, ok := b.span(s.coverVer, s.cover)
 			if ok && from <= view.Start && view.End <= to {
@@ -153,22 +211,25 @@ func (b *Binding) semAsk() {
 		}
 		s.stale = false
 		s.cover, s.coverVer = b.viewSpan(1), b.doc.Version()
-		s.busy, s.changes = true, 0
-		b.semAskRange(s.cover, func(err error) { b.semDone(err) })
+		b.semWait(b.semAskRange(s.cover, b.semDone))
 		return
 	}
-	s.busy, s.changes = true, 0
-	if !s.shown && b.c.Capabilities().SemanticTokensRange && b.ed.Buffer().LineCount() >= semBigFile {
+	if !s.earlyOn && caps.SemanticTokensRange && b.ed.Buffer().LineCount() >= semBigFile {
 		// The whole of a large file may take the server a while: show
 		// the lines in view first.
-		b.semAskRange(b.viewSpan(1), nil)
+		s.early = b.semAskRange(b.viewSpan(1), nil)
 	}
-	p := b.doc.SemanticTokensDelta(s.prev)
+	s.earlyOn = true
+	p, changes := b.doc.SemanticTokensDelta(s.prev), s.changes
+	b.semWait(p.Cancel)
 	wait(b, p, func(r *lsp.SemanticTokens, err error) {
+		if s.early != nil {
+			s.early()
+			s.early = nil
+		}
 		if err == nil {
 			s.prev = r
-			if toks, ok := b.semTokens(r, p.Version()); ok {
-				s.shown = true
+			if toks, ok := b.semTokens(r, p.Version(), s.changes-changes); ok {
 				b.ed.SetTokens(toks, b.semLook)
 			}
 		}
@@ -176,22 +237,39 @@ func (b *Binding) semAsk() {
 	})
 }
 
+// semWait notes that a request, which cancel cancels, waits for its answer.
+func (b *Binding) semWait(cancel func()) {
+	s := &b.sem
+	s.busy, s.slow, s.cancel = true, false, cancel
+	s.patience = b.r.After(semPatience, func() {
+		s.patience, s.slow = nil, true
+		if s.again {
+			s.cancel()
+		}
+	})
+}
+
 // semAskRange asks for the tokens of sp and puts them in place of those
-// shown there. done, if not nil, runs after it; without it a whole answer
-// is on its way too, and is not replaced.
-func (b *Binding) semAskRange(sp lsp.Span, done func(error)) {
-	p := b.doc.SemanticTokensRange(sp.Start, sp.End)
-	v := b.doc.Version()
+// shown there, and returns what cancels that. done runs after it; nil
+// means the request goes with one for the whole, which ends it.
+func (b *Binding) semAskRange(sp lsp.Span, done func(error)) (cancel func()) {
+	p, v, changes := b.doc.SemanticTokensRange(sp.Start, sp.End), b.doc.Version(), b.sem.changes
 	wait(b, p, func(r *lsp.SemanticTokens, err error) {
-		if from, to, ok := b.span(v, sp); err == nil && ok && (done != nil || !b.sem.shown) {
-			if toks, ok := b.semTokens(r, p.Version()); ok {
+		if done == nil && b.sem.early == nil {
+			return // the whole came first
+		}
+		if from, to, ok := b.span(v, sp); err == nil && ok {
+			if toks, ok := b.semTokens(r, p.Version(), b.sem.changes-changes); ok {
 				b.ed.SetTokens(joinTokens(b.ed.Tokens(), toks, from, to), b.semLook)
 			}
 		}
 		if done != nil {
 			done(err)
+		} else {
+			b.sem.early = nil
 		}
 	})
+	return p.Cancel
 }
 
 // semDone follows an answer: it asks again when the text changed since or
@@ -199,25 +277,35 @@ func (b *Binding) semAskRange(sp lsp.Span, done func(error)) {
 func (b *Binding) semDone(err error) {
 	s := &b.sem
 	s.busy = false
+	if s.patience != nil {
+		s.patience()
+		s.patience = nil
+	}
 	again := s.again
 	s.again = false
+	tooMany := errors.Is(err, lsp.ErrTooLarge)
+	passes := errors.Is(err, lsp.ErrContentModified) || errors.Is(err, lsp.ErrCancelled)
+	ranges := b.c.Capabilities().SemanticTokensRange
 	switch {
 	case err == nil:
 		s.retries = 0
 	case errors.Is(err, lsp.ErrClosed):
 		return
-	case errors.Is(err, lsp.ErrTooLarge), errors.Is(err, lsp.ErrUnsupported):
-		// Asking again gives the same. The lines in view may be few
-		// enough.
-		s.prev = nil
-		s.ranged = s.full && b.c.Capabilities().SemanticTokensRange
-		s.full = false
-		s.stale, again = true, s.ranged
-		if !s.ranged {
+	case s.mode == semWhole && (tooMany || ranges && !passes && s.prev == nil):
+		// Too much for us, or for the server: gopls gives the whole of
+		// files up to 100,000 bytes only. The lines in view may do.
+		s.failLen, s.failSize = b.ed.Buffer().Len(), tooMany
+		s.prev, s.stale, s.retries = nil, true, 0
+		if ranges {
+			s.mode, again = semView, true
+		} else {
+			s.mode = semTooBig
 			b.ed.SetTokens(nil, nil)
 		}
+	case tooMany:
+		// So are these lines: wait for an edit or a scroll.
 	default:
-		if !errors.Is(err, lsp.ErrContentModified) && !errors.Is(err, lsp.ErrCancelled) {
+		if !passes {
 			s.prev = nil // ask for the whole next
 		}
 		s.stale = true
@@ -267,35 +355,21 @@ func joinTokens(old, toks []widget.CodeToken, from, to int) []widget.CodeToken {
 // semTokens turns an answer about the text of version v into the editor's
 // tokens in the current text. ok is false when that is too much work or v
 // is no longer known; an edit has then set the timer for another ask.
-func (b *Binding) semTokens(r *lsp.SemanticTokens, v int32) (toks []widget.CodeToken, ok bool) {
+// changes is how many changes the text has had since the ask.
+func (b *Binding) semTokens(r *lsp.SemanticTokens, v int32, changes int) (toks []widget.CodeToken, ok bool) {
 	if r == nil {
 		return nil, true
 	}
 	moved := v != b.doc.Version()
-	if moved && b.sem.changes > semMaxWork/max(1, len(r.Tokens)) {
+	if moved && changes > semMaxWork/max(1, len(r.Tokens)) {
 		return nil, false
 	}
 	snap := b.ed.Buffer().Snapshot()
 	toks = make([]widget.CodeToken, 0, len(r.Tokens))
-	// The tokens of an answer share their Modifiers, so the first one's
-	// address stands for them.
-	type key struct {
-		typ string
-		mod *string
-	}
-	seen := map[key]int{}
 	at := 0
 	for i := range r.Tokens {
 		t := &r.Tokens[i]
-		k := key{typ: t.Type}
-		if len(t.Modifiers) > 0 {
-			k.mod = &t.Modifiers[0]
-		}
-		kind, known := seen[k]
-		if !known {
-			kind = b.semKind(t.Type, t.Modifiers)
-			seen[k] = kind
-		}
+		kind := b.semKind(t.Type, t.Modifiers)
 		sp := t.Span
 		if moved {
 			if sp, ok = b.moveToken(snap, v, sp); !ok {
@@ -348,7 +422,10 @@ func wordByte(x byte) bool {
 // when there are too many.
 func (b *Binding) semKind(typ string, mods []string) int {
 	s := &b.sem
-	key := typ + "\x00" + strings.Join(mods, "\x00")
+	key := semKey{typ: typ}
+	for _, m := range mods {
+		key.mods |= s.modBit[m]
+	}
 	k, ok := s.kindOf[key]
 	if !ok {
 		if k = len(s.kinds); k == semMaxKinds {

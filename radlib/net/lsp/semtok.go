@@ -41,8 +41,13 @@ type SemanticTokens struct {
 	data     []uint32 // as the server encodes them, when a delta can follow
 }
 
-// semanticFields is how many numbers encode one token.
-const semanticFields = 5
+const (
+	// semanticFields is how many numbers encode one token.
+	semanticFields = 5
+	// maxModifierSets is how many different sets of modifiers one answer
+	// may use; tokens with others have none. Real servers use some tens.
+	maxModifierSets = 4096
+)
 
 // SemanticTokens asks for the semantic tokens of the whole document
 // (textDocument/semanticTokens/full). A nil answer with a nil error means
@@ -220,9 +225,9 @@ func semanticTokens(data []uint32, t *docsync.Text, types, mods []string) []Sema
 		tok.Type = types[data[3]]
 		bits := data[4] & known
 		names, ok := named[bits]
-		if !ok {
+		if !ok && len(named) < maxModifierSets {
 			for i, m := range mods[:min(len(mods), 32)] {
-				if bits&(1<<i) != 0 {
+				if bits&(1<<i) != 0 && m != "" {
 					names = append(names, m)
 				}
 			}

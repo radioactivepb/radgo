@@ -1386,7 +1386,8 @@ type ServerCapabilities struct {
     // Experimental: new in 0.4.
     SemanticTokens, SemanticTokensDelta, SemanticTokensRange bool
     // SemanticTokenTypes and SemanticTokenModifiers are the names the
-    // server's tokens can have (its legend).
+    // server's tokens can have (its legend), at most 1000 types and 32
+    // modifiers. Names of more than 100 bytes are empty.
     //
     // Experimental: new in 0.4.
     SemanticTokenTypes, SemanticTokenModifiers []string

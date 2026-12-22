@@ -36,7 +36,9 @@
 // document opens, a quarter of a second after the last edit and when the
 // server wants it, one request at a time; it gets only what changed from
 // servers that can give that, and only the lines in view from those that
-// give no more, or when the whole is over lsp.Options.MaxSemanticTokens.
+// give no more, when the server refuses the whole (gopls does for files
+// over 100,000 bytes), or when that is over
+// lsp.Options.MaxSemanticTokens.
 // Until the answer the colours move along with the text. They come from
 // the highlighter's theme; when that changes, call the editor's Restyle,
 // as for the highlighter. Options.SemanticStyle gives other looks, and

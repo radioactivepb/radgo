@@ -261,6 +261,104 @@ func TestSemanticTokensTooMany(t *testing.T) {
 	if n := f.count(semFull); n != 1 || ed.Tokens() != nil {
 		t.Errorf("asked %d times, tokens %v", n, ed.Tokens())
 	}
+	// It is asked again once it is smaller.
+	f.handle(semFull, func(json.RawMessage) (any, error) { return map[string]any{"data": []int{0, 0, 2, 0, 0}}, nil })
+	ed.Replace(0, 2, "")
+	h.Advance(300 * time.Millisecond)
+	waitTokens(t, h, b, "bc:type")
+}
+
+// TestSemanticTokensWholeRefused: gopls refuses the whole of a file of more
+// than 100,000 bytes with an error of its own, but answers for ranges.
+func TestSemanticTokensWholeRefused(t *testing.T) {
+	refuse := true
+	h, ed, b, f := semSetup(t, strings.Repeat("ab\n", 3000), `"range": true, "full": true`, nil, nil, func(f *fake) {
+		f.handle(semFull, func(json.RawMessage) (any, error) {
+			if refuse {
+				return nil, &jsonrpc.Error{Code: 0, Message: "semantic tokens: range too large"}
+			}
+			return map[string]any{"data": []int{0, 0, 2, 1, 0}}, nil
+		})
+		f.handle(semRange, func(p json.RawMessage) (any, error) {
+			var x struct{ Range lsp.Range }
+			json.Unmarshal(p, &x)
+			return map[string]any{"data": []uint32{x.Range.Start.Line, 0, 2, 0, 0}}, nil
+		})
+	})
+	waitTokens(t, h, b, "ab:type")
+	until(t, h, "the range", func() bool { return b.sem.mode == semView && !b.sem.busy })
+	ed.ScrollTo(gfx.Point{Y: 2000 * ed.LineHeight()})
+	h.Advance(300 * time.Millisecond)
+	waitTokens(t, h, b, "ab:type ab:type")
+	if n := f.count(semFull); n != 1 {
+		t.Errorf("asked %d times for the whole", n)
+	}
+	// The server may know more after a refresh.
+	refuse = false
+	if err := f.conn.Call(t.Context(), "workspace/semanticTokens/refresh", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	until(t, h, "the refresh", func() bool { return b.sem.timer != nil })
+	h.Advance(300 * time.Millisecond)
+	waitTokens(t, h, b, "ab:function")
+}
+
+// TestSemanticTokensNoAnswer: a request that never gets its answer is
+// cancelled once the text has changed and it has waited long, and the early
+// range request of a large file is made once.
+func TestSemanticTokensNoAnswer(t *testing.T) {
+	h, ed, b, f := semSetup(t, strings.Repeat("ab\n", semBigFile), `"range": true, "full": true`, nil, nil, func(f *fake) {
+		never := func(json.RawMessage) (any, error) { <-t.Context().Done(); return nil, nil }
+		f.handle(semRange, never)
+		f.handle(semFull, never)
+	})
+	h.Advance(semPatience + time.Second)
+	if !b.sem.busy || f.count(semRange) > 1 {
+		t.Fatal("gave up on a request for the text as it is")
+	}
+	// The fake handles one request at a time, so look at the client's
+	// side: a request that was cancelled ended for the Binding.
+	for range 3 {
+		first := b.sem.changes
+		ed.Replace(0, 0, "x")
+		h.Advance(300 * time.Millisecond)
+		until(t, h, "a new request", func() bool { return b.sem.busy && !b.sem.slow && !b.sem.again })
+		if b.sem.changes != first+1 {
+			t.Fatalf("%d changes, then %d", first, b.sem.changes)
+		}
+		h.Advance(semPatience + time.Second)
+	}
+	if n := f.count(semRange); n > 1 {
+		t.Errorf("%d early range requests", n)
+	}
+}
+
+// TestSemanticTokensDetachPaint checks that the colours go from the screen
+// too.
+func TestSemanticTokensDetachPaint(t *testing.T) {
+	h, ed, b, _ := semSetup(t, "abc\n", `"full": true`, nil, &Options{SemanticStyle: semStyle}, func(f *fake) {
+		f.handle(semFull, func(json.RawMessage) (any, error) { return map[string]any{"data": []int{0, 0, 3, 0, 0}}, nil })
+	})
+	red := func() int {
+		h.Frame()
+		img, r, n := h.Image(), ed.OffsetRect(0), 0
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X) + 3; x < int(r.X+3*r.W); x++ {
+				if c := img.RGBAAt(x, y); int(c.R) > int(c.G)+40 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	waitTokens(t, h, b, "abc:type")
+	if red() == 0 {
+		t.Fatal("the token is not painted")
+	}
+	b.Detach()
+	if n := red(); n != 0 {
+		t.Errorf("%d coloured pixels after Detach", n)
+	}
 }
 
 // TestSemanticTokensBigFile asks for the lines in view first.

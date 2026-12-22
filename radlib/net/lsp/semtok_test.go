@@ -113,7 +113,7 @@ func TestSemanticTokensDelta(t *testing.T) {
 		id = x.PreviousResultID
 		return reply, nil
 	})
-	edit := func(start, del int, data ...uint32) map[string]any {
+	edit := func(start, del uint32, data ...uint32) map[string]any {
 		return map[string]any{"start": start, "deleteCount": del, "data": data}
 	}
 	// Edits, last first: both refer to the numbers of the first answer.
@@ -223,6 +223,41 @@ func TestSemanticTokensRefresh(t *testing.T) {
 	}
 	if len(ch) != 0 {
 		t.Error("a closed document was told")
+	}
+}
+
+// TestSemanticTokensLegendLimits checks that a huge legend and many sets of
+// modifiers stay small.
+func TestSemanticTokensLegendLimits(t *testing.T) {
+	long := strings.Repeat("m", 1<<10)
+	types, mods := make([]string, 5000), make([]string, 100)
+	for i := range types {
+		types[i] = "t"
+	}
+	for i := range mods {
+		mods[i] = "m"
+	}
+	types[1], mods[1] = long, long
+	raw, _ := json.Marshal(map[string]any{"semanticTokensProvider": map[string]any{"full": true,
+		"legend": map[string]any{"tokenTypes": types, "tokenModifiers": mods}}})
+	c := decodeCapabilities(raw)
+	if len(c.SemanticTokenTypes) != 1000 || len(c.SemanticTokenModifiers) != 32 || c.SemanticTokenTypes[1] != "" || c.SemanticTokenModifiers[1] != "" {
+		t.Fatalf("%d types, %d modifiers", len(c.SemanticTokenTypes), len(c.SemanticTokenModifiers))
+	}
+	const n = 10_000
+	var data []uint32
+	for i := range n {
+		data = append(data, 0, uint32(min(i, 1)), 1, 0, uint32(i)<<2)
+	}
+	toks := semanticTokens(data, docsync.TextOf(buffer.NewString(strings.Repeat("a", n)).Snapshot()), c.SemanticTokenTypes, c.SemanticTokenModifiers)
+	sets := map[*string]bool{}
+	for _, k := range toks {
+		if len(k.Modifiers) > 0 {
+			sets[&k.Modifiers[0]] = true
+		}
+	}
+	if len(toks) != n || len(sets) != maxModifierSets-1 {
+		t.Errorf("%d tokens, %d sets of modifiers", len(toks), len(sets))
 	}
 }
 

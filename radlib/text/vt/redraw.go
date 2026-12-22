@@ -29,6 +29,7 @@ type pendingSize struct {
 	// is the one the last repaint was looked up with when this size came
 	// so soon after it that the line may not be drawn again yet.
 	line       string
+	drawn      bool // line is the cursor's own, and all there
 	home       bool // the cursor was in the top-left corner then
 	cols, rows int
 	track      []*Pos
@@ -64,10 +65,11 @@ func (s *Screen) SetRedrawSign(k RedrawSign) { s.redrawSign = k }
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 	line := s.rep.line
 	s.repaintDrop()
-	if line == "" && s.repaints {
+	drawn := line == ""
+	if drawn && s.repaints {
 		line = s.cursorLine() // the program may leave it before it draws
 	}
-	s.pend = pendingSize{set: true, line: line, home: s.cur.x == 0 && s.cur.y == 0, cols: max(cols, 1), rows: max(rows, 1), hidden: !s.modes.CursorVisible, track: track, from: -1}
+	s.pend = pendingSize{set: true, line: line, drawn: drawn, home: s.cur.x == 0 && s.cur.y == 0, cols: max(cols, 1), rows: max(rows, 1), hidden: !s.modes.CursorVisible, track: track, from: -1}
 }
 
 // CancelResize forgets the size given to ResizeAtRedraw, if it has not

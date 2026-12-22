@@ -37,8 +37,8 @@ import (
 // goes, and nothing waits for the drag to end.
 //
 // A Windows pseudo console answers every size by painting its whole
-// screen again from the top row, and the grid takes the size at that
-// point in the same way.
+// screen again from the top row, and the grid takes the size when that has
+// come.
 //
 // Any other program (one the shell runs in the foreground, anything on
 // the alternate screen, a program that is not one of the shells known
@@ -55,11 +55,16 @@ type ptySizer struct {
 	silent   bool        // the program let the last wait time out
 	editing  bool        // the shell was editing when last looked at
 	shell    bool        // the program is a shell that counts its rows: see knowShell
+	repaints uint64      // numbers the repaints of a pseudo console, for their timers
 }
 
 // sizeWait is how long the grid waits for a program to draw again after
 // its pty was given a size, before it takes the size anyway.
 const sizeWait = 150 * time.Millisecond
+
+// repaintWait is how long after a pseudo console's repaint more of it can
+// still come. All of it is written within a millisecond or two.
+const repaintWait = 50 * time.Millisecond
 
 // conPTY is whether a pty is a Windows pseudo console.
 const conPTY = runtime.GOOS == "windows"
@@ -149,6 +154,9 @@ func (v *View) holdSize() bool {
 	if z.silent {
 		// It does not draw again, so its line is text like any other.
 		v.c.scr.SetShellEditing(false)
+		if conPTY {
+			z.silent = false // it was only late: it answers every size
+		}
 		return false
 	}
 	cols, rows := v.c.want[0], v.c.want[1]
@@ -178,6 +186,24 @@ func (v *View) sizeTimer(d time.Duration) {
 			if z.awaiting && z.gen == gen {
 				z.silent = true
 				v.sizeNext()
+			}
+		})
+	})
+}
+
+// repaintTimer tells the screen when the repaint it has just taken a size
+// from is over: see vt.Screen.RepaintDone.
+func (v *View) repaintTimer() {
+	z := &v.sz
+	z.repaints++
+	n, r := z.repaints, v.Root()
+	if r == nil {
+		return
+	}
+	time.AfterFunc(repaintWait, func() {
+		r.Post(func() {
+			if z.repaints == n {
+				v.c.scr.RepaintDone()
 			}
 		})
 	})
@@ -216,6 +242,9 @@ func (v *View) sizeAnswered() {
 	z.awaiting = false
 	if v.c.scr.TakeResized() {
 		v.c.sized()
+		if conPTY {
+			v.repaintTimer()
+		}
 	}
 	v.sizeNext()
 }

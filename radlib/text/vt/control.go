@@ -82,6 +82,9 @@ func (s *Screen) reverseIndex() {
 }
 
 func (s *Screen) scrollUp(top, bot, n int) {
+	if s.rep.on && top == 0 && s.buf == s.primary && (s.rep.in || !s.rep.live) {
+		s.repaintScrolls()
+	}
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
 	if top == 0 && s.buf == s.primary {
@@ -337,6 +340,9 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
+	if s.rep.in {
+		s.repaintAtBottom()
+	}
 	if private == '?' {
 		switch final {
 		case 'h':
@@ -482,8 +488,13 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = clamp(p.get(0, 1)-1, 0, s.cols-1)
 		s.cur.wrapNext = false
 	case 'H', 'f': // CUP
-		if s.repaints && s.pend.set && p.get(0, 1) == 1 && p.get(1, 1) == 1 {
-			s.redrawResize() // the console's repaint starts here
+		if home := p.get(0, 1) == 1 && p.get(1, 1) == 1; !s.repaints {
+		} else if s.buf == s.primary {
+			if s.pend.set || s.rep.on {
+				s.repaintAddress(home)
+			}
+		} else if s.pend.set && home {
+			s.redrawResize()
 		}
 		s.moveTo(p.get(1, 1)-1, p.get(0, 1)-1)
 	case 'I': // CHT
@@ -742,6 +753,7 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 	if alt == s.modes.AltScreen {
 		return
 	}
+	s.repaintStop()
 	if alt {
 		if saveCursor {
 			s.saveCursor()
@@ -764,6 +776,12 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 }
 
 func (s *Screen) eraseDisplay(mode int) {
+	if s.rep.in && mode >= 2 {
+		s.repaintErase(mode)
+		if mode == 3 {
+			return
+		}
+	}
 	switch mode {
 	case 0:
 		if s.cur.x == 0 {
@@ -839,6 +857,10 @@ func (s *Screen) eraseLine(mode int) {
 		from = s.cur.x
 		if from == 0 && !s.inErase {
 			s.redrawStarts(RedrawErases)
+			if s.repaints && s.pend.set && s.cur.y == 0 && s.buf == s.primary {
+				s.repaintAddress(true) // the cursor was there already
+				to = s.cols
+			}
 		}
 	case 1:
 		to = s.cur.x + 1

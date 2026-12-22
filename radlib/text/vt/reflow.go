@@ -382,8 +382,10 @@ func blankRow(l []Cell) bool {
 }
 
 // reflow rewraps the primary screen and the history to cols columns and
-// makes the screen rows high. See reflower for the rules.
-func (s *Screen) reflow(cols, rows int, user []*Pos) {
+// makes the screen rows high. See reflower for the rules. With top the
+// screen is instead left to be drawn: every row before that position is in
+// the history, with the rows more after them, and the screen is blank.
+func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	h, b := &s.hist, s.primary
 	onPrimary := s.buf == b
 	// The cursor of the primary screen: while the alternate screen is
@@ -456,6 +458,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 			p.Line = min(p.Line, oldLast)
 			pts = append(pts, p)
 		}
+	}
+	if top != nil {
+		pts = append(pts, top)
 	}
 	sort.SliceStable(pts, func(i, j int) bool { return pts[i].Less(*pts[j]) })
 
@@ -553,6 +558,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos) {
 	// The screen: the rows from the old top on, less what has to scroll
 	// into history for the text to fit, the cursor's row staying.
 	scr := w.scr
+	if top != nil {
+		scr = w.cut(*top, more, pts)
+	}
 	shift := 0
 	if len(scr) > rows {
 		shift = min(len(scr)-rows, int(curPos.Line-nh.total))

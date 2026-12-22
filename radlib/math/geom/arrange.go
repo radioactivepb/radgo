@@ -64,6 +64,7 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	}
 	stree := NewRTree(es)
 	crossings := 0
+	own := make([]int32, len(segs)) // each segment's own crossings
 	for i, s := range segs {
 		for _, j := range stree.Search(es[i].Box) {
 			if err := w.spend(1); err != nil {
@@ -74,6 +75,8 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 			}
 			t := segs[j]
 			if properCrossG(s.a, s.b, t.a, t.b) {
+				own[i]++
+				own[j]++
 				crossings++
 				if crossings > lim.maxIntersections() {
 					return nil, fmt.Errorf("geom: %s: more than %d crossings: %w", w.op, lim.maxIntersections(), ErrTooLarge)
@@ -105,7 +108,7 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 	// proportion to the distinct fragments.
 	m := fragMerger{at: map[[2]Point]int32{}}
 	var cand, path []Point
-	for _, s := range segs {
+	for si, s := range segs {
 		box := BoundsOf(s.a, s.b)
 		box = Rect{Point{box.Min.X - 0.5, box.Min.Y - 0.5}, Point{box.Max.X + 0.5, box.Max.Y + 0.5}}
 		cand, path = cand[:0], path[:0]
@@ -119,15 +122,16 @@ func snapRound(segs []iseg, lim Limits, w *budget, dbg *snapDebug) ([]frag, erro
 				// lie within √2/2 of the line.
 			case hitsPixel(s.a, s.b, c):
 				path = append(path, c)
-				if c != s.a && c != s.b {
-					// A touch: a vertex or crossing on this segment.
-					touches++
-					if touches > lim.maxIntersections() {
-						return nil, fmt.Errorf("geom: %s: more than %d crossings and touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
-					}
-				}
 			default:
 				cand = append(cand, c)
+			}
+		}
+		// Path vertices other than the ends and the segment's own
+		// crossings are touches: another vertex or crossing on it.
+		if t := len(path) - 2 - int(own[si]); t > 0 {
+			touches += t
+			if touches > lim.maxIntersections() {
+				return nil, fmt.Errorf("geom: %s: more than %d touch points: %w", w.op, lim.maxIntersections(), ErrTooLarge)
 			}
 		}
 		dir := s.b.Sub(s.a)

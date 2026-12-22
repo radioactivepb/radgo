@@ -352,6 +352,15 @@ func TestBooleanErrors(t *testing.T) {
 	if _, err := Boolean(OpUnion, zz, RingSet{Rings: []Ring{zig.Transform(Translate(0.5, 0))}}, &BoolOptions{Limits: Limits{MaxIntersections: 10}}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("crossing limit: %v", err)
 	}
+	// Eight crossings fit a limit of eight, not of seven.
+	eightA := RingSet{Rings: []Ring{{{0, 0}, {10, 0}, {10, 10}, {0, 10}}}}
+	eightB := RingSet{Rings: []Ring{{{-1, 2}, {11, 2}, {11, 4}, {-1, 4}, {-1, 6}, {5, 6}, {5, 15}, {4, 15}}}}
+	if _, err := Boolean(OpUnion, eightA, eightB, &BoolOptions{Limits: Limits{MaxIntersections: 8}}); err != nil {
+		t.Errorf("eight crossings: %v", err)
+	}
+	if _, err := Boolean(OpUnion, eightA, eightB, &BoolOptions{Limits: Limits{MaxIntersections: 7}}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("eight crossings, limit seven: %v", err)
+	}
 	if _, err := Boolean(OpUnion, zz, zz, &BoolOptions{Limits: Limits{MaxWork: 1000}}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("work limit: %v", err)
 	}
@@ -472,6 +481,9 @@ func TestAreaSign(t *testing.T) {
 			// Points near one line, so that the area nearly cancels.
 			x := float64(rng.IntN(1000)) * scale
 			r[i] = Pt(x, 3*x+float64(rng.IntN(3)-1)*math.Nextafter(scale, 0)*1e-14*float64(rng.IntN(2)))
+		}
+		if rng.IntN(10) == 0 {
+			r = r.Transform(Scale(1e200, 1e200))
 		}
 		if got, want := areaSign(r), bruteArea(r).Sign(); got != want {
 			t.Fatalf("areaSign(%v) = %d, want %d", r, got, want)

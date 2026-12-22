@@ -16,7 +16,7 @@ Your helper's commands can be called by any program the user runs, once the user
 
 ### Where the helper must live
 
-Start refuses a helper that the user, or any program the user runs, could change \(ErrInsecurePath\): on Linux and macOS the file and every folder above it must be owned by root and not writable by group or others, the file must not be setuid or setgid, and it must not be on a nosuid, FUSE or user\-owned mount; on Windows it must be an .exe \(with a PE header\) on a fixed drive, named by its own final path \(no short names, links or junctions\), whose file, folder and every folder above it only SYSTEM, Administrators and TrustedInstaller can change or own, such as Program Files; an existing \<name\>.exe.manifest or .config beside it must be admin\-only too, and a \<name\>.exe.local is refused. DLLs the program loads from its own folder must also be admin\-only: the rule checks the folder, not each file in it. On Windows, Start holds the program and its folders open, sharing read only, from the check until the helper has answered, so nothing on the path can be replaced in between. So a per\-user install \(app/install\), a program in Downloads or the temporary folder, an AppImage and an app the user dragged into /Applications cannot elevate. There is no way around it: a root prompt for a file any program can swap is a root prompt for that program. \(On Linux, POSIX ACL entries are capped by the group bits the check reads.\)
+Start refuses a helper that the user, or any program the user runs, could change \(ErrInsecurePath\): on Linux and macOS the file and every folder above it must be owned by root and not writable by group or others, the file must not be setuid or setgid, and it must not be on a nosuid, FUSE or user\-owned mount; on Windows it must be an .exe \(with a PE header\) on a fixed drive, named by its own final path \(no short names, links or junctions\), whose file, folder and every folder above it only SYSTEM, Administrators and TrustedInstaller can change or own, such as Program Files; an existing \<name\>.exe.manifest or .config beside it must be admin\-only too, and a \<name\>.exe.local is refused. DLLs the program loads from its own folder must also be admin\-only: the rule checks the folder, not each file in it. On Windows, Start holds the program and its folders open, sharing read only, from the check until the helper has answered, so nothing on the path can be replaced in between. An external USB hard disk counts as a fixed drive on Windows, and its owners and access lists may have been written on another PC, so they prove little there: never point Path at a drive the user can plug in, and install the helper under Program Files. So a per\-user install \(app/install\), a program in Downloads or the temporary folder, an AppImage and an app the user dragged into /Applications cannot elevate. There is no way around it: a root prompt for a file any program can swap is a root prompt for that program. \(On Linux, POSIX ACL entries are capped by the group bits the check reads.\)
 
 ### Writing a helper
 
@@ -45,21 +45,119 @@ The rules for commands:
 - Take paths only under a fixed root and open them with os.OpenRoot, so ".." and symbolic links cannot leave it. Never accept a path into another user's files.
 - Never pass request data to a program as a command line, and never through a shell.
 - Never read or write the user's profile, home or temporary folders \(%APPDATA%, %LOCALAPPDATA%, HKCU, \~\): the user can plant links there. Send results back over the channel and let the caller write them.
+- The helper's own temporary folder \(/tmp, or C:\\Windows\\Temp\) is shared: any user can create names in it. Use os.CreateTemp or os.MkdirTemp there, never a fixed name.
+- Write a file that must stay whole through a temporary file beside it and a rename \(sys/atomicfile\): a caller that closes the channel ends the helper, also in the middle of a write.
+- Package init functions and package\-level variables run before main, so before Serve resets the environment. Nothing they do in the helper program, or in a package it imports, may depend on the environment, start a program or open a file.
 - Bound every count, size and loop, and respect ctx: when the caller goes away, Serve cancels it and exits 5 s later regardless.
 
-Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / \(System32 on Windows\) and the umask to 022. On Linux its stdout goes to stderr: print diagnostics there, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
+Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / \(System32 on Windows\) and the umask to 022. On Linux it also lifts the caller's limits on file size, CPU time and memory and turns core dumps off; the limit on open files stays the caller's, so an open can fail. Its stdout there goes to stderr: print diagnostics to it, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
 
 ### Windows
 
-Start creates two one\-way pipes, \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\> to the helper and the same name with "\-r" back, each open only to the user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name as arguments, and checks that the started process runs that path \(QueryFullProcessImageNameW\), that it is the client of both pipes, and that its first frame names its own process ID. The helper accepts only a pipe name of exactly that form, opens both pipes so the caller can identify it but not act as it \(SECURITY\_IDENTIFICATION\), and exits when the caller's process ends. A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
+Start creates two one\-way pipes, \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\> to the helper and the same name with "\-r" back, each open only to the user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name as arguments, and checks that the started process runs that path \(QueryFullProcessImageNameW\), that it is the client of both pipes, and that its first frame names its own process ID. The helper accepts only a pipe name of exactly that form, opens both pipes so the caller can identify it but not act as it \(SECURITY\_IDENTIFICATION\), and exits when the caller's process ends. When an administrator approves the prompt with their own account, the helper runs as that account and may not open the user's process; the closed pipes then end it. A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
 
 ### The channel
 
-Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxMessage bytes \(Options.MaxMessage the other way\). The helper speaks first with its protocol version and process ID; then the caller sends one call at a time and the helper answers with progress reports and one result. A frame that breaks the rules \(too large, empty, not a JSON object, unknown fields or kind, an unknown command, a second call before the result, a call ID that does not increase\) ends the session. The helper exits when the channel closes, when the caller exits, after Server.IdleTimeout without a call, and takes no new call after Server.MaxLifetime. Nothing stays running and nothing is installed.
+Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxMessage bytes \(Options.MaxMessage the other way\). The helper speaks first with its protocol version and process ID; then the caller sends one call at a time and the helper answers with progress reports and one result. A frame that breaks the rules \(too large, empty, not a JSON object, an unknown, repeated or differently spelled field, an unknown kind, an unknown command, a second call before the result, a call ID that does not increase\) ends the session. The helper exits when the channel closes, when the caller exits, after Server.IdleTimeout without a call, and takes no new call after Server.MaxLifetime. Nothing stays running and nothing is installed.
 
 ### Status
 
 Experimental: new in 0.3, not yet run on real machines \(0.3 smoke list\). This build supports Linux \(pkexec\) and Windows \(UAC\); macOS returns ErrUnsupported.
+
+<details><summary>Example</summary>
+<p>
+
+One program is both the app and its helper. The helper comes first in main, before flags, settings and logging.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+
+	"git.radon.win/radon/radgo/radlib/sys/elevate"
+)
+
+// spoolDir is a constant: a request never says which folder to clean.
+const spoolDir = "/var/spool/pad"
+
+// cleanSpool is the helper's one command. The request carries a bounded
+// number; the folder is fixed and opened with os.OpenRoot, so a link in
+// it cannot lead the helper somewhere else.
+func cleanSpool(ctx context.Context, r *elevate.Request) (any, error) {
+	var req struct{ Keep int }
+	if err := r.Decode(&req); err != nil {
+		return nil, err
+	}
+	if req.Keep < 0 || req.Keep > 1000 {
+		return nil, errors.New("keep must be 0 to 1000")
+	}
+	root, err := os.OpenRoot(spoolDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	files, err := fs.Glob(root.FS(), "job-*")
+	if err != nil {
+		return nil, err
+	}
+	removed := 0
+	for i := 0; i < len(files)-req.Keep; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := root.Remove(files[i]); err != nil {
+			return nil, err
+		}
+		removed++
+		r.Progress(int64(i+1), int64(len(files)-req.Keep))
+	}
+	return removed, nil
+}
+
+func main() {
+	if elevate.IsHelper(os.Args) {
+		err := elevate.Serve(context.Background(), &elevate.Server{
+			Commands: map[string]elevate.Handler{"clean-spool": cleanSpool},
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
+	ctx := context.Background()
+	h, err := elevate.Start(ctx, nil) // the system asks the user
+	switch {
+	case errors.Is(err, elevate.ErrCanceled):
+		return // the user said no: not an error to show
+	case errors.Is(err, elevate.ErrInsecurePath):
+		fmt.Println("install the program for all users first:", err)
+		return
+	case err != nil:
+		fmt.Println(err)
+		return
+	}
+	defer h.Close()
+	var removed int
+	err = h.Call(ctx, "clean-spool", struct{ Keep int }{10}, &removed, func(done, total int64) {
+		fmt.Printf("%d of %d\n", done, total)
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("removed", removed)
+}
+```
+
+</p>
+</details>
 
 ## Index
 
@@ -150,19 +248,19 @@ IsHelper reports whether args \(os.Args\) start a helper: args\[1\] is HelperArg
 func Serve(ctx context.Context, s *Server) error
 ```
 
-Serve runs the helper. Call it first in main when IsHelper\(os.Args\) says so, before flags, settings, logging or crash setup \(SR0 I4\); then exit. In order it: refuses a set GODEBUG \(ErrUnsafeEnv\), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs \(none allowed when nil\), checks IsElevated \(ErrNotElevated\), sets the working folder to / and the umask to 022, opens the channel \(stdin and stdout on Linux, then points stdout at stderr, so a stray print cannot corrupt it; on Windows the pipe named after HelperArg, which must have exactly the form Start makes\), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
+Serve runs the helper. Call it first in main when IsHelper\(os.Args\) says so, before flags, settings, logging or crash setup \(SR0 I4\); then exit. In order it: refuses a set GODEBUG \(ErrUnsafeEnv\), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs \(none allowed when nil\), checks IsElevated \(ErrNotElevated\), sets the working folder to /, the umask to 022 and the resource limits \(Linux; see the package doc\), opens the channel \(stdin and stdout on Linux, then points stdout at stderr, so a stray print cannot corrupt it; on Windows the pipe named after HelperArg, which must have exactly the form Start makes\), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
 
 When the caller goes away while a handler runs, Serve cancels the handler's ctx and exits the process with status 2 if the handler has not returned 5 s later. Serve writes no files and no logs.
 
 <a name="Caller"></a>
 ## type Caller
 
-Caller is who asked for the helper, as the platform reports it: PKEXEC\_UID on Linux, the real user ID before Serve's setuid on macOS, the pipe server's token user on Windows. It is informational only and never an authorization input: any program the user runs can start the helper once the user approves the prompt. It is not who the helper runs as; on Windows an administrator's account may differ from the user's.
+Caller is who asked for the helper, as the platform reports it: PKEXEC\_UID on Linux, the real user ID before Serve's setuid on macOS, the pipe server's token user on Windows. It is informational only and never an authorization input: any program the user runs can start the helper once the user approves the prompt. It is not who the helper runs as; on Windows an administrator's account may differ from the user's, and then SID is empty: that account may not look into the user's process.
 
 ```go
 type Caller struct {
     UID int    // -1 on Windows, or when unknown
-    SID string // "" on Linux and macOS
+    SID string // "" on Linux and macOS, or when unknown
 }
 ```
 
@@ -351,7 +449,7 @@ Cmd returns the command's name.
 func (r *Request) Decode(v any) error
 ```
 
-Decode decodes the call's arguments into v strictly: unknown fields and trailing data are refused. A call without arguments decodes as JSON null.
+Decode decodes the call's arguments into v: unknown fields and trailing data are refused. As encoding/json does, it matches names without regard to case and takes the last of two equal ones, so check the values in v, never the raw text. A call without arguments decodes as JSON null.
 
 <a name="Request.Progress"></a>
 ### func \(\*Request\) Progress
@@ -389,5 +487,84 @@ type Server struct {
     CheckArgs func(args []string) error
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+A helper that takes arguments says which ones it accepts. Without CheckArgs it refuses all of them.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"strconv"
+
+	"git.radon.win/radon/radgo/radlib/sys/elevate"
+)
+
+// spoolDir is a constant: a request never says which folder to clean.
+const spoolDir = "/var/spool/pad"
+
+// cleanSpool is the helper's one command. The request carries a bounded
+// number; the folder is fixed and opened with os.OpenRoot, so a link in
+// it cannot lead the helper somewhere else.
+func cleanSpool(ctx context.Context, r *elevate.Request) (any, error) {
+	var req struct{ Keep int }
+	if err := r.Decode(&req); err != nil {
+		return nil, err
+	}
+	if req.Keep < 0 || req.Keep > 1000 {
+		return nil, errors.New("keep must be 0 to 1000")
+	}
+	root, err := os.OpenRoot(spoolDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	files, err := fs.Glob(root.FS(), "job-*")
+	if err != nil {
+		return nil, err
+	}
+	removed := 0
+	for i := 0; i < len(files)-req.Keep; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := root.Remove(files[i]); err != nil {
+			return nil, err
+		}
+		removed++
+		r.Progress(int64(i+1), int64(len(files)-req.Keep))
+	}
+	return removed, nil
+}
+
+func main() {
+	s := &elevate.Server{
+		Commands: map[string]elevate.Handler{"clean-spool": cleanSpool},
+		CheckArgs: func(args []string) error {
+			if len(args) != 1 {
+				return errors.New("one argument: the log level")
+			}
+			if n, err := strconv.Atoi(args[0]); err != nil || n < 0 || n > 3 {
+				return errors.New("the log level is 0 to 3")
+			}
+			return nil
+		},
+	}
+	if err := elevate.Serve(context.Background(), s); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+```
+
+</p>
+</details>
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

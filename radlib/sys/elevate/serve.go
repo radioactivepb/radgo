@@ -44,7 +44,8 @@ var sys = hooks{
 // exit. In order it: refuses a set GODEBUG (ErrUnsafeEnv), clears the
 // environment and sets a fixed one, checks the arguments after HelperArg
 // with s.CheckArgs (none allowed when nil), checks IsElevated
-// (ErrNotElevated), sets the working folder to / and the umask to 022,
+// (ErrNotElevated), sets the working folder to /, the umask to 022 and
+// the resource limits (Linux; see the package doc),
 // opens the channel (stdin and stdout on Linux, then points stdout at
 // stderr, so a stray print cannot corrupt it; on Windows the pipe named
 // after HelperArg, which must have exactly the form Start makes), and

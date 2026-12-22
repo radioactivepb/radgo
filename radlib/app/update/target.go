@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/internal/appimage"
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 )
 
 // Target returns what an update replaces for the running program: the
@@ -43,15 +44,19 @@ func Target() (string, error) {
 // "snap" are detected; otherwise it returns "". A program installed by a
 // distribution package usually cannot write its own executable, so
 // Install fails there with a permission error instead.
+//
+// Only the program itself counts: it runs inside a Flatpak sandbox, or
+// its executable lies in the snap $SNAP names. A program started from a
+// terminal that is a Snap or a Flatpak inherits that terminal's
+// variables, which Managed ignores.
 func Managed() string {
-	if os.Getenv("FLATPAK_ID") != "" {
+	switch {
+	case inFlatpak():
 		return "flatpak"
-	}
-	if _, err := os.Stat("/.flatpak-info"); err == nil {
-		return "flatpak"
-	}
-	if os.Getenv("SNAP") != "" && os.Getenv("SNAP_NAME") != "" {
+	case sandbox.Snap():
 		return "snap"
 	}
 	return ""
 }
+
+var inFlatpak = sandbox.Flatpak // tests replace it

@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -74,6 +75,8 @@ func TestMain(m *testing.M) {
 		fmt.Println("ready") // both pipes exist
 		time.Sleep(2 * time.Second)
 		os.Exit(0)
+	case "caller":
+		os.Exit(e2eCaller(os.Getenv("ELEVATE_PIPE")))
 	}
 	os.Exit(2)
 }
@@ -533,44 +536,8 @@ func e2eHelper() int {
 // runas starts the helper without a prompt. It copies the test binary
 // into a new folder under Program Files and removes it afterwards.
 func TestE2EWindowsRunas(t *testing.T) {
-	if os.Getenv("RADLIB_ELEVATE_E2E") != "1" {
-		t.Skip("set RADLIB_ELEVATE_E2E=1 (elevated Windows runner only)")
-	}
-	if !IsElevated() {
-		t.Skip("not elevated: runas would show a prompt")
-	}
-	pf := os.Getenv("ProgramW6432")
-	if pf == "" || runtime.GOARCH == "386" {
-		pf = os.Getenv("ProgramFiles")
-	}
-	name, _ := newPipeName()
-	dir := filepath.Join(pf, "radlib-elevate-e2e-"+name[len(pipePrefix):len(pipePrefix)+8])
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	exe, _ := os.Executable()
-	helper := filepath.Join(dir, "elevate-e2e.exe")
-	copyFile(t, exe, helper)
-	// Files an administrator account makes are owned by that account
-	// (and CREATOR OWNER grants it full control) unless its token's
-	// default owner is Administrators. B1 trusts only the group, so give
-	// the folder to Administrators and rebuild its inherited entries, as
-	// an installer running elevated does.
-	icacls := systemPath(t, `System32\icacls.exe`)
-	for _, args := range [][]string{{dir, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"}, {dir, "/reset", "/T", "/C", "/Q"}} {
-		if out, err := exec.Command(icacls, args...).CombinedOutput(); err != nil {
-			t.Fatalf("icacls %q: %v\n%s", args, err, out)
-		}
-	}
-	defer func() {
-		for i := 0; i < 50; i++ { // the helper may still be exiting
-			if os.RemoveAll(dir) == nil {
-				return
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		t.Errorf("could not remove %s", dir)
-	}()
+	needE2E(t)
+	helper := e2eInstall(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	h, err := Start(ctx, &Options{Path: helper})
@@ -593,6 +560,211 @@ func TestE2EWindowsRunas(t *testing.T) {
 	if err := h.Close(); err != nil {
 		t.Errorf("Close: %v", err)
 	}
+}
+
+func needE2E(t *testing.T) {
+	t.Helper()
+	if os.Getenv("RADLIB_ELEVATE_E2E") != "1" {
+		t.Skip("set RADLIB_ELEVATE_E2E=1 (elevated Windows runner only)")
+	}
+	if !IsElevated() {
+		t.Skip("not elevated: runas would show a prompt")
+	}
+}
+
+// e2eInstall copies the test binary into a new folder under Program
+// Files, as an installer would, and removes the folder when the test
+// ends.
+func e2eInstall(t *testing.T) string {
+	t.Helper()
+	pf := os.Getenv("ProgramW6432")
+	if pf == "" || runtime.GOARCH == "386" {
+		pf = os.Getenv("ProgramFiles")
+	}
+	name, _ := newPipeName()
+	dir := filepath.Join(pf, "radlib-elevate-e2e-"+name[len(pipePrefix):len(pipePrefix)+8])
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 50; i++ { // the helper may still be exiting
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Errorf("could not remove %s", dir)
+	})
+	exe, _ := os.Executable()
+	helper := filepath.Join(dir, "elevate-e2e.exe")
+	copyFile(t, exe, helper)
+	// Files an administrator account makes are owned by that account
+	// (and CREATOR OWNER grants it full control) unless its token's
+	// default owner is Administrators. B1 trusts only the group, so give
+	// the folder to Administrators and rebuild its inherited entries, as
+	// an installer running elevated does.
+	icacls := systemPath(t, `System32\icacls.exe`)
+	for _, args := range [][]string{{dir, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"}, {dir, "/reset", "/T", "/C", "/Q"}} {
+		if out, err := exec.Command(icacls, args...).CombinedOutput(); err != nil {
+			t.Fatalf("icacls %q: %v\n%s", args, err, out)
+		}
+	}
+	return helper
+}
+
+// e2eCaller is the caller of TestE2EWindowsStandardUser, running as a
+// standard user: Start's pipes, the hello and one call. It exits without
+// closing the channel, as a program that is ended does. The exit status
+// says how far it got.
+func e2eCaller(name string) int {
+	ps, err := listenPipes(name)
+	if err != nil {
+		return 3
+	}
+	for end := time.Now().Add(time.Minute); !ps.connected(); {
+		if ps.err != nil || time.Now().After(end) {
+			return 4
+		}
+	}
+	f := ps.files(name)
+	h, err := handshake(f, f, DefaultMaxMessage, nil)
+	if err != nil {
+		return 5
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	var out string
+	if err := h.Call(ctx, "echo", map[string]string{"S": "hi"}, &out, nil); err != nil || out != "hi" {
+		return 6
+	}
+	return 0
+}
+
+// TestE2EWindowsStandardUser is the case of an administrator who
+// approves a standard user's prompt with their own account: the caller
+// runs as a new local standard user, and the helper's side, here in the
+// elevated test process, opens its pipes, answers a call and ends when
+// the caller exits, though it may not open the caller's process. The
+// account is deleted when the test ends, also when it fails.
+func TestE2EWindowsStandardUser(t *testing.T) {
+	needE2E(t)
+	exe := e2eInstall(t) // where a standard user may run it
+	user, password := e2eUser(t)
+	name, _ := newPipeName()
+	proc, pid := startAs(t, user, password, exe, "ELEVATE_FAKE_HELPER=caller", "ELEVATE_PIPE="+name)
+
+	// Wait for the reply pipe, the second one made, without opening it:
+	// each pipe takes one client only.
+	reply, _ := syscall.UTF16PtrFromString(replyName(name))
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		r, _, err := kernel32T.Proc("WaitNamedPipeW").Call(uintptr(unsafe.Pointer(reply)), 100)
+		if r != 0 {
+			break
+		}
+		if code, ok := exited(proc); ok {
+			t.Fatalf("the caller exited with status %d before its pipes were up", code)
+		}
+		if time.Now().After(end) {
+			t.Fatalf("no pipe from the standard user's process: %v", err)
+		}
+	}
+	h, err := syscall.OpenProcess(syscall.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err == nil {
+		syscall.CloseHandle(h)
+		t.Log("this account may open the standard user's process: the case without a process handle was not reached here")
+	} else {
+		t.Logf("opening the standard user's process: %v", err)
+	}
+	denied := err != nil
+
+	c := Caller{UID: -1}
+	r, w, err := channel(name, &c)
+	if err != nil {
+		t.Fatalf("channel: %v", err)
+	}
+	t.Cleanup(func() { r.(io.Closer).Close() })
+	if denied != (c.SID == "") {
+		t.Errorf("Caller.SID = %q, process handle denied: %v", c.SID, denied)
+	}
+	s := &Server{Commands: testCommands()}
+	done := make(chan error, 1)
+	go func() { done <- s.serve(context.Background(), r, w, c, func(int) {}) }()
+	select {
+	case err := <-done:
+		t.Logf("serve ended: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Error("the helper still runs after the caller should have exited")
+	}
+	if r, _ := syscall.WaitForSingleObject(proc, 10_000); r != waitObject0 {
+		t.Error("the caller did not exit")
+	} else if code, _ := exited(proc); code != 0 {
+		t.Errorf("caller exit status %d (3 pipes, 4 connect, 5 hello, 6 call)", code)
+	}
+}
+
+// e2eUser makes a local standard user with a random name and password,
+// and deletes it when the test ends.
+func e2eUser(t *testing.T) (name, password string) {
+	t.Helper()
+	rnd, err := newPipeName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rnd = rnd[len(pipePrefix):]
+	// net user asks before it takes a password of more than 14
+	// characters. CI's cleanup step looks for the name's prefix.
+	name, password = "radlibe2e"+rnd[:8], "Rl1!"+rnd[8:18]
+	net := systemPath(t, `System32\net.exe`)
+	made := false
+	t.Cleanup(func() {
+		if out, err := exec.Command(net, "user", name, "/delete").CombinedOutput(); err != nil && made {
+			t.Errorf("deleting the user %s: %v\n%s", name, err, out)
+		}
+	})
+	if out, err := exec.Command(net, "user", name, password, "/add").CombinedOutput(); err != nil {
+		t.Fatalf("making a standard user: %v\n%s", err, out)
+	}
+	made = true
+	return name, password
+}
+
+// startAs starts exe as a local user with only SystemRoot and env in its
+// environment, and ends it when the test does.
+func startAs(t *testing.T, user, password, exe string, env ...string) (syscall.Handle, uint32) {
+	t.Helper()
+	p := func(s string) uintptr {
+		u, err := syscall.UTF16PtrFromString(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { runtime.KeepAlive(u) })
+		return uintptr(unsafe.Pointer(u))
+	}
+	win, err := win32.GetSystemWindowsDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := utf16.Encode([]rune("SystemRoot=" + win + "\x00" + strings.Join(env, "\x00") + "\x00\x00"))
+	const (
+		createNoWindow           = 0x08000000
+		createUnicodeEnvironment = 0x00000400
+	)
+	var si syscall.StartupInfo
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi syscall.ProcessInformation
+	r, _, err := advapi32T.Proc("CreateProcessWithLogonW").Call(p(user), p("."), p(password), 0, // no profile
+		p(exe), p(syscall.EscapeArg(exe)), createNoWindow|createUnicodeEnvironment,
+		uintptr(unsafe.Pointer(&block[0])), p(win+`\System32`), uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+	if r == 0 {
+		t.Fatalf("CreateProcessWithLogonW: %v", err)
+	}
+	syscall.CloseHandle(pi.Thread)
+	t.Cleanup(func() {
+		syscall.TerminateProcess(pi.Process, 1)
+		syscall.WaitForSingleObject(pi.Process, 10_000)
+		syscall.CloseHandle(pi.Process)
+	})
+	return pi.Process, pi.ProcessId
 }
 
 func TestRunasInfo(t *testing.T) {
@@ -628,8 +800,18 @@ func TestStartHelloTimeout(t *testing.T) {
 }
 
 // TestChannelCallerExit: the helper's channel ends when the caller's
-// process exits (SR0 I3), here a child that creates the pipe and quits.
+// process exits (SR0 I3), here a child that creates the pipe and quits,
+// also when the helper's account may not open that process.
 func TestChannelCallerExit(t *testing.T) {
+	t.Run("handle", func(t *testing.T) { testCallerExit(t, false) })
+	t.Run("denied", func(t *testing.T) { testCallerExit(t, true) })
+}
+
+func testCallerExit(t *testing.T, denied bool) {
+	if denied {
+		defer func(f func(uint32, bool, uint32) (syscall.Handle, error)) { openProcess = f }(openProcess)
+		openProcess = func(uint32, bool, uint32) (syscall.Handle, error) { return 0, syscall.ERROR_ACCESS_DENIED }
+	}
 	name, _ := newPipeName()
 	exe, _ := os.Executable()
 	cmd := exec.Command(exe)
@@ -655,7 +837,11 @@ func TestChannelCallerExit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("channel: %v", err)
 	}
-	if me, _ := currentUser(); c.SID != me {
+	me, _ := currentUser()
+	if denied {
+		me = ""
+	}
+	if c.SID != me {
 		t.Errorf("Caller.SID = %q, want %q", c.SID, me)
 	}
 	done := make(chan error, 1)

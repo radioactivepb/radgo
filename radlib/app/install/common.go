@@ -39,11 +39,13 @@ func newJob(ctx context.Context, opt *Options, d *dirs.Dirs, def, name string) (
 	}
 	rec := &record{Format: recordFormat, State: stateInstalling, ID: a.ID, Name: a.Name, Version: a.Version, Dir: dir, CustomDir: custom}
 	if old, err := readRecord(d, a.ID); err == nil {
+		// First: "uninstall first" is no help when Uninstall refuses
+		// the record too.
+		if err := old.usable(d); err != nil {
+			return nil, err
+		}
 		if old.Dir != dir || old.CustomDir != custom {
 			return nil, fmt.Errorf("install: already installed in %s; uninstall first to change the folder", old.Dir)
-		}
-		if _, err := old.roots(d); err != nil {
-			return nil, err
 		}
 		// Keep what the old install wrote, so Uninstall still finds it.
 		rec.Files, rec.Dirs, rec.Types, rec.Registry = old.Files, old.Dirs, old.Types, old.Registry

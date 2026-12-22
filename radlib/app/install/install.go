@@ -186,7 +186,7 @@ func Find(id string) (*Installation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := r.roots(d); err != nil {
+	if err := r.usable(d); err != nil {
 		return nil, err
 	}
 	inst := &Installation{
@@ -274,7 +274,7 @@ func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error {
 	}
 	// Check the record before the program's own cleanup runs, so a
 	// record Uninstall will refuse does not cost the user their settings.
-	if _, err := r.roots(d); err != nil {
+	if err := r.usable(d); err != nil {
 		return err
 	}
 	if opt != nil && opt.OnUninstall != nil {

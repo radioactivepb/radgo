@@ -85,8 +85,6 @@ type fixture struct {
 }
 
 func setup(t *testing.T, installed []byte) *fixture {
-	t.Setenv("FLATPAK_ID", "")
-	t.Setenv("SNAP", "")
 	key, _ := minisign.GenerateKey(nil)
 	f := &fixture{srv: newServer(t), key: key, target: filepath.Join(t.TempDir(), "app")}
 	if installed != nil {
@@ -292,7 +290,8 @@ func TestRejects(t *testing.T) {
 	if ents, _ := os.ReadDir(filepath.Dir(f.target)); len(ents) != 1 {
 		t.Fatalf("leftover files: %v", ents)
 	}
-	t.Setenv("FLATPAK_ID", "org.example.App")
+	defer func(f func() bool) { inFlatpak = f }(inFlatpak)
+	inFlatpak = func() bool { return true }
 	if err := r.Install(context.Background(), nil); !errors.Is(err, ErrManaged) {
 		t.Fatalf("flatpak: %v", err)
 	}

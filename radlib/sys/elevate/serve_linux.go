@@ -1,6 +1,7 @@
 package elevate
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -24,7 +25,39 @@ func prepare() (Caller, error) {
 		return c, err
 	}
 	syscall.Umask(0o022)
-	return c, nil
+	return c, resetLimits()
+}
+
+// resetLimits undoes the resource limits the caller had: exec keeps
+// them, pkexec's too, and with them the caller would choose the byte at
+// which a file the helper writes stops growing (RLIMIT_FSIZE), or the
+// moment the helper is killed or runs out of memory. Root may raise
+// them. Core dumps, which could hold what the helper read, are off.
+func resetLimits() error {
+	const unlimited = ^uint64(0) // RLIM_INFINITY
+	for _, l := range []struct {
+		name string
+		res  int
+		want uint64
+	}{
+		{"FSIZE", syscall.RLIMIT_FSIZE, unlimited},
+		{"CPU", syscall.RLIMIT_CPU, unlimited},
+		{"AS", syscall.RLIMIT_AS, unlimited},
+		{"DATA", syscall.RLIMIT_DATA, unlimited},
+		{"CORE", syscall.RLIMIT_CORE, 0},
+	} {
+		want := syscall.Rlimit{Cur: l.want, Max: l.want}
+		var have syscall.Rlimit
+		if err := syscall.Getrlimit(l.res, &have); err == nil && have == want {
+			continue
+		}
+		// Without root this can fail; Serve then stops with
+		// ErrNotElevated, which says more.
+		if err := syscall.Setrlimit(l.res, &want); err != nil && os.Geteuid() == 0 {
+			return fmt.Errorf("elevate: resetting RLIMIT_%s: %w", l.name, err)
+		}
+	}
+	return nil
 }
 
 // splitArgs: on Linux the channel is stdin and stdout, so every

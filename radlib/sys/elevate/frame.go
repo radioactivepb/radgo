@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
+	"strings"
 )
 
 // Frame kinds.
@@ -72,6 +74,9 @@ func readFrame(r io.Reader, max int) (*frame, error) {
 	if t := bytes.TrimLeft(b, " \t\r\n"); len(t) == 0 || t[0] != '{' {
 		return nil, fmt.Errorf("%w: not a JSON object", errProtocol)
 	}
+	if err := checkKeys(b); err != nil {
+		return nil, err
+	}
 	var f frame
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -85,6 +90,47 @@ func readFrame(r io.Reader, max int) (*frame, error) {
 		return nil, err
 	}
 	return &f, nil
+}
+
+// frameKeys are the names a frame may have, from frame's json tags.
+var frameKeys = func() map[string]bool {
+	m, t := map[string]bool{}, reflect.TypeFor[frame]()
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		m[name] = true
+	}
+	return m
+}()
+
+// checkKeys refuses a frame that names a field twice or in another case:
+// encoding/json takes the last of two and ignores case, where another
+// JSON reader may see something else. It looks at the frame's own names;
+// what is inside args and value belongs to the commands.
+func checkKeys(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if _, err := dec.Token(); err != nil { // the opening brace
+		return fmt.Errorf("%w: %v", errProtocol, err)
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("%w: %v", errProtocol, err)
+		}
+		k, _ := t.(string)
+		if !frameKeys[k] {
+			return fmt.Errorf("%w: unknown field %q", errProtocol, sanitize(k, 64))
+		}
+		if seen[k] {
+			return fmt.Errorf("%w: field %q twice", errProtocol, k)
+		}
+		seen[k] = true
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return fmt.Errorf("%w: %v", errProtocol, err)
+		}
+	}
+	return nil
 }
 
 // check refuses a frame whose fields do not fit its kind.

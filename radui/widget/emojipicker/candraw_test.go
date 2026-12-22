@@ -1,6 +1,7 @@
 package emojipicker
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
@@ -68,13 +69,26 @@ func TestCanDrawSystemFonts(t *testing.T) {
 	if !CanDraw(f, "\U0001F600") {
 		t.Skip("no colour emoji font installed")
 	}
-	for _, s := range []string{
-		"\U0001F600",           // grinning face
-		"\U0001F44D\U0001F3FD", // thumbs up, medium skin tone
-		"\U0001F468\u200D\U0001F469\u200D\U0001F467", // family: man, woman, girl
+	// What the desktop's own emoji font lets the shaper draw as one
+	// glyph. Apple Color Emoji joins sequences with a morx table, which
+	// font/shape does not read. Segoe UI Emoji has no flags (only the two
+	// letters) and builds families from several glyphs. The picker hides
+	// what is false here, so an answer that turns true is news too.
+	mac, win := runtime.GOOS == "darwin", runtime.GOOS == "windows"
+	for _, c := range []struct {
+		name, s string
+		want    bool
+	}{
+		{"grinning face", "\U0001F600", true},
+		{"smiling face with VS16", "\u263A\uFE0F", true},
+		{"skin tone", "\U0001F44D\U0001F3FD", !mac},
+		{"family", "\U0001F468\u200D\U0001F469\u200D\U0001F467", !mac && !win},
+		{"keycap", "#\uFE0F\u20E3", !mac},
+		{"flag", "\U0001F1FA\U0001F1F8", !mac && !win},
 	} {
-		if !CanDraw(f, s) {
-			t.Errorf("CanDraw(%q) = false", s)
+		if got := CanDraw(f, c.s); got != c.want {
+			r := f.Shape(c.s, false)
+			t.Errorf("%s: CanDraw(%q) = %v, want %v (%d glyphs: %+v)", c.name, c.s, got, c.want, len(r.Glyphs), r.Glyphs)
 		}
 	}
 	if CanDraw(f, "\U0001F600\u200D\U0001F431") { // a made-up ZWJ pair
@@ -82,9 +96,6 @@ func TestCanDrawSystemFonts(t *testing.T) {
 	}
 	if CanDraw(f, "\U0001F600\U000E0067\U000E007F") { // a made-up tag sequence
 		t.Error("a made-up tag sequence drew as one glyph")
-	}
-	if !CanDraw(f, "\u263A\uFE0F") || !CanDraw(f, "#\uFE0F\u20E3") || !CanDraw(f, "\U0001F1FA\U0001F1F8") {
-		t.Error("smiling face, keycap or flag not drawn")
 	}
 	start := time.Now()
 	total, drawn := 0, 0

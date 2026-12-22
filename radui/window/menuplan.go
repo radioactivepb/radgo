@@ -320,6 +320,12 @@ func appKey(plan []nativeItem, key Key, mods Mods, chars string, flags uint64) b
 	return false
 }
 
+// quitChord reports whether a key press is Command-Q: chars is the
+// event's charactersIgnoringModifiers, flags its NSEventModifierFlags.
+func quitChord(chars string, flags uint64) bool {
+	return strings.EqualFold(chars, "q") && flags&(nsShift|nsControl|nsOption|nsCommand) == nsCommand
+}
+
 // tidySeparators drops separators at the start and end of items and
 // runs of more than one, which taking role items out can leave.
 func tidySeparators(items []MenuItem) []MenuItem {

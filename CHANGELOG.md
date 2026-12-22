@@ -225,6 +225,8 @@ Branch `v0.3` (the old v2.1 line).
 - window: any data type on the clipboard (`SetClipboardData`, radui #186), `LockPointer` (radui #279) and cursors from pictures.
 - window: monitors, desktop position (radui #286), size limits, icon, keep above, hide and show, and `RequestAttention`.
 - window (macOS): a change of light and dark, the accent colour, Increase contrast or Reduce motion in System Settings is reported at once as an `AppearanceEvent`; it was noticed only when another window got the keyboard. The charts example's Dark switch, the widgets example's one on the Theme page and Notes' Dark Mode item show the current look, also after the system changed it (#109).
+- window (macOS): Cmd+Q in a modal window (a dialog in its own window) asks every window to close, as the Quit item in the application menu does. It did nothing when the app had a menu item of its own with that key (#111).
+- window (macOS): when a dialog or tool window that has the keyboard closes or is hidden, its owner gets the keyboard back. No window had it before, so keys did nothing until a click (#111).
 
 ## Unreleased (0.2.2)
 

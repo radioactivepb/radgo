@@ -185,8 +185,13 @@ func (p *prog) test(i int32, c rune) bool {
 	return p.tests[i](c)
 }
 
+// ctxIndex keeps cx for an opWordB and returns its index.
 func (cm *compiler) ctxIndex(cx ctx) int32 {
-	cm.prog.ctxs = append(cm.prog.ctxs, cx.kept())
+	cx = cx.kept()
+	if cx.onig {
+		cx.words = onigWords()
+	}
+	cm.prog.ctxs = append(cm.prog.ctxs, cx)
 	return int32(len(cm.prog.ctxs) - 1)
 }
 
@@ -836,11 +841,21 @@ func (m *vm) run(start int) bool {
 				// \w is Unicode here, so the character on each side is a
 				// whole code point: one code unit made a supplementary
 				// word character (a surrogate pair) a non-word one (#438).
-				if c, _, ok := readDir(in, pos, true, uni); ok {
-					a = cx.isWordChar(c)
+				// Any other code unit is looked up here: a pattern can
+				// test \B many times a character.
+				if pos > 0 {
+					if u := in[pos-1]; u&0xF800 != 0xD800 {
+						a = cx.words.has(u)
+					} else if c, _, ok := readDir(in, pos, true, uni); ok {
+						a = cx.isWordChar(c)
+					}
 				}
-				if c, _, ok := readDir(in, pos, false, uni); ok {
-					b = cx.isWordChar(c)
+				if pos < len(in) {
+					if u := in[pos]; u&0xF800 != 0xD800 {
+						b = cx.words.has(u)
+					} else if c, _, ok := readDir(in, pos, false, uni); ok {
+						b = cx.isWordChar(c)
+					}
 				}
 			} else {
 				a = pos > 0 && cx.isWordChar(rune(in[pos-1]))
@@ -848,7 +863,7 @@ func (m *vm) run(start int) bool {
 			}
 			if cx.onig {
 				// Oniguruma's \w outside ASCII is a table lookup
-				// (onigWordTest), charged as a test.
+				// (wordBitmap), charged as a test.
 				wide := b2i(pos > 0 && in[pos-1] >= 0x80) + b2i(pos < len(in) && in[pos] >= 0x80)
 				if wide != 0 && !m.charge(int(wide)) {
 					return false

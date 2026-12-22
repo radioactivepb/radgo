@@ -75,6 +75,7 @@ type core struct {
 	sendsKeys bool    // the widget sends Primary+F to a program
 
 	afterWrite func() // called after output reached the screen
+	onWrote    func() // called first after output reached the screen
 
 	// onResize is called after the grid changes size.
 	onResize func(cols, rows int)
@@ -452,6 +453,9 @@ func (c *core) write(p []byte) {
 
 // wrote brings the view up to date after the screen changed.
 func (c *core) wrote() {
+	if c.onWrote != nil {
+		c.onWrote() // the screen may have resized itself
+	}
 	c.scr.TakeScrolled() // stable line numbers keep a scrolled view still
 	c.syncBar()
 	c.sel.dropGone(c.scr.FirstLine())

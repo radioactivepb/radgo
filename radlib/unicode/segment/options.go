@@ -27,9 +27,9 @@ type Dictionary interface {
 	// the script appends nothing, and the run is one word.
 	//
 	// The result is not trusted: indexes out of range or not
-	// increasing, and indexes before a combining mark or ZWJ or just
-	// after a ZWJ, are ignored, so a faulty Dictionary cannot split a
-	// character from its marks.
+	// increasing, and indexes inside a grapheme cluster, are ignored, so
+	// no Dictionary can split a character. ICU's word lists do: they
+	// break some stacked Burmese consonants apart.
 	WordBreaks(dst []int, run []rune) []int
 }
 
@@ -75,6 +75,7 @@ func WordsOptions[T Text](s T, o *Options) iter.Seq[T] {
 			}
 			// base is the last character of the run that is not a mark.
 			base := pos
+			g := pos // start of a grapheme cluster of the run
 			for from := pos; ; from = run.End {
 				if b := fillRun(run, s, from, o.Dictionary); b >= 0 {
 					base = b
@@ -83,6 +84,12 @@ func WordsOptions[T Text](s T, o *Options) iter.Seq[T] {
 					p, ok := run.Next()
 					if !ok {
 						break
+					}
+					for g < p {
+						g += FirstGrapheme(s[g:])
+					}
+					if g != p {
+						continue
 					}
 					if !yield(s[pos:p]) {
 						return

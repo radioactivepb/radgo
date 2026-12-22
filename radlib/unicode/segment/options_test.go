@@ -45,6 +45,8 @@ func TestWordsOptions(t *testing.T) {
 		{"ภาษาไทย\u200d😀ภาษาไทย", "ภาษา|ไทย\u200d😀|ภาษา|ไทย"},
 		// SA scripts without a word list: the run is one word.
 		{"ᦀᦁᦂᦃ ᦄᦅ", "ᦀᦁᦂᦃ| |ᦄᦅ"},
+		// ICU's list breaks the stacked consonants of this Burmese word.
+		{"မစ္စစ်", "မ|စ္စစ်"},
 		{"\xffภาษาไทย\xff", "\xff|ภาษา|ไทย|\xff"},
 		{"", ""},
 	} {
@@ -122,9 +124,18 @@ func check(t *testing.T, s string, d segment.Dictionary) {
 	}
 	// With no breaks from the dictionary, every boundary next to other
 	// text must be there still.
-	for _, p := range bounds(words(s, every(1<<20))) {
+	none := bounds(words(s, every(1<<20)))
+	for _, p := range none {
 		if _, ok := slices.BinarySearch(g, p); !ok {
 			t.Fatalf("%+q: no boundary at %d in %v", s, p, g)
+		}
+	}
+	// And the dictionary's are never inside a character.
+	chars := bounds(slices.Collect(segment.Graphemes(s)))
+	for _, p := range g {
+		_, a := slices.BinarySearch(none, p)
+		if _, b := slices.BinarySearch(chars, p); !a && !b {
+			t.Fatalf("%+q: boundary at %d, inside a character", s, p)
 		}
 	}
 	var b []string
@@ -228,7 +239,8 @@ func TestWordsOptionsWindowsAgree(t *testing.T) {
 }
 
 // The words of the dictionary's golden files, which ICU 78 made (see
-// linebreak/dict/corpus_test.go), come out of WordsOptions too.
+// linebreak/dict/corpus_test.go), come out of WordsOptions too, but for
+// breaks inside a grapheme cluster, which ICU makes in a few lines.
 func TestWordsOptionsGolden(t *testing.T) {
 	dir := filepath.Join("..", "linebreak", "dict", "testdata")
 	diffs, err := os.ReadFile(filepath.Join(dir, "known-diffs.txt"))
@@ -250,7 +262,7 @@ func TestWordsOptionsGolden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lines, bad := 0, 0
+		lines, bad, inside := 0, 0, 0
 		sc := bufio.NewScanner(z)
 		for sc.Scan() {
 			text, idx, ok := strings.Cut(sc.Text(), "\t")
@@ -258,6 +270,21 @@ func TestWordsOptionsGolden(t *testing.T) {
 				t.Fatalf("%s: bad line %q", code, sc.Text())
 			}
 			lines++
+			var want []string
+			starts := map[string]bool{}
+			c := 0
+			for g := range segment.Graphemes(text) {
+				starts[strconv.Itoa(c)] = true
+				c += utf8.RuneCountInString(g)
+			}
+			for _, f := range strings.Fields(idx) {
+				if starts[f] {
+					want = append(want, f)
+				} else {
+					inside++
+				}
+			}
+			idx = strings.Join(want, " ")
 			var got []string
 			n := 0
 			for w := range segment.WordsOptions(text, &segment.Options{Dictionary: dict.Default()}) {
@@ -276,6 +303,9 @@ func TestWordsOptionsGolden(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.Close()
+		if inside > lines/20 {
+			t.Errorf("%s: %d breaks inside clusters in %d lines", code, inside, lines)
+		}
 		if lines < 2000 || bad > 0 {
 			t.Errorf("%s: %d of %d lines differ", code, bad, lines)
 		}

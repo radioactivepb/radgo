@@ -344,6 +344,18 @@ func (r *codeRow) indexAt(x, mid float64) int {
 	return p.at + p.layout().Index(x-p.x, p.h/2)
 }
 
+// clusterAt returns the display offset of the character drawn at x.
+func (r *codeRow) clusterAt(x, mid float64) (int, bool) {
+	if r.pieces == nil {
+		d, _, ok := r.lay.ClusterAt(x, mid)
+		return d, ok
+	}
+	k := sort.Search(len(r.pieces), func(k int) bool { return r.pieces[k].x+r.pieces[k].adv > x })
+	p := r.pieces[min(k, len(r.pieces)-1)]
+	d, _, ok := p.layout().ClusterAt(x-p.x, p.h/2)
+	return p.at + d, ok
+}
+
 // height returns the height of the row's text.
 func (r *codeRow) height() float64 {
 	if r.pieces == nil {

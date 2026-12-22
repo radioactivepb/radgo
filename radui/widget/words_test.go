@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -59,87 +60,162 @@ func TestThaiWordKeys(t *testing.T) {
 	}
 }
 
-// A double click selects the word of the character under the pointer, also
-// on its right half, where the nearest caret position is after it (#145).
+// A double click selects the word of the character under the pointer, on
+// either half of it (#145): the nearest caret position is behind it on one,
+// and somewhere else altogether where the direction of the text changes.
 func TestDoubleClickHalves(t *testing.T) {
-	const src = "ab cd\nภาษาไทย"
-	a1, a2 := len("ab cd\n"), len("ab cd\nภาษา")
+	const he, km = "שלום", "ភាសា\u200bភាសា"
+	type word struct{ a, b int }
 	type editor interface {
 		Widget
 		Selection() (int, int)
 		WindowRect() gfx.Rect
 	}
-	for _, name := range []string{"TextArea", "RichEditor", "CodeEditor", "RichText", "narrow TextArea"} {
-		// Each click gets a new widget, so clicks do not add up.
-		for _, c := range []struct{ k, i, a, b int }{ // the character clicked and its word
-			{0, 1, 0, 2},
-			{1, 2, 0, 2},
-			{3, 4, 3, 5},
-			{4, 5, 3, 5},
-			{a1, a1 + 3, a1, a2},
-			{a2 - 3, a2, a1, a2},
-			{a2, a2 + 3, a2, len(src)},
-			{len(src) - 3, len(src), a2, len(src)},
-		} {
-			for _, half := range []float64{0.2, 0.8} {
+	for _, c := range []struct {
+		text  string
+		width int
+		words []string
+	}{
+		{"ab cd", 400, []string{"ab", " ", "cd"}},
+		{"ภาษาไทย", 400, []string{"ภาษา", "ไทย"}},
+		{"ภาษาไทย", 70, []string{"ภาษา", "ไทย"}}, // wrapped between the words
+		{"hello " + he + " abc", 400, []string{"hello", " ", he, " ", "abc"}},
+		{he + " hello", 400, []string{he, " ", "hello"}},
+		{"foo ابجد", 400, []string{"foo", " ", "ابجد"}},
+		{km, 400, []string{"ភាសា", "\u200b", "ភាសា"}},
+	} {
+		at := map[int]word{} // by byte offset
+		n := 0
+		for _, w := range c.words {
+			for i := range len(w) {
+				at[n+i] = word{n, n + len(w)}
+			}
+			n += len(w)
+		}
+		for _, name := range []string{"TextArea", "RichEditor", "CodeEditor", "RichText"} {
+			if name == "CodeEditor" && c.width < 400 {
+				continue // it does not wrap
+			}
+			// Each click gets a new widget, so clicks do not add up.
+			open := func() (*Root, editor, func(off int) (*text.Layout, float64, float64)) {
 				var w editor
-				var pos func(off int) (x, y float64)
-				width := 400
+				var pos func(off int) (*text.Layout, float64, float64)
 				var area *TextArea
 				switch name {
-				case "narrow TextArea":
-					width = 70 // the two Thai words wrap
-					fallthrough
 				case "TextArea":
 					area = NewTextArea()
-					area.SetText(src)
+					area.SetText(c.text)
 					w = area
 				case "RichEditor":
 					e := NewRichEditor(nil)
-					e.SetMarkdown("ab cd\n\nภาษาไทย")
+					e.SetMarkdown(c.text)
 					w, area = e, e.area
 				case "CodeEditor":
 					e := NewCodeEditor()
-					e.SetText(src)
+					e.SetText(c.text)
 					w = e
-					pos = func(off int) (float64, float64) {
-						ln := e.buf.LineOf(off)
+					pos = func(int) (*text.Layout, float64, float64) {
 						ox, oy := e.origin()
-						return ox + e.caretX(ln, off), oy + (float64(ln)+0.5)*e.lineH()
+						return e.row(0).lay, ox, oy
 					}
 				case "RichText":
-					e := NewRichText(Span{Text: src})
+					e := NewRichText(Span{Text: c.text})
 					e.Selectable = true
 					w = e
-					pos = func(off int) (float64, float64) {
-						x, top, bottom := e.lay.Caret(off)
-						return x, (top + bottom) / 2
-					}
+					pos = func(int) (*text.Layout, float64, float64) { return e.lay.Layout, 0, 0 }
 				}
 				if area != nil {
-					pos = func(off int) (float64, float64) {
-						x, top, bottom := area.ed.lay.Caret(off)
+					pos = func(int) (*text.Layout, float64, float64) {
 						ox, oy := area.textOrigin()
-						return ox + x, oy + (top+bottom)/2
+						b := area.ed.lay.paras[0]
+						return b.lay, ox + b.x, oy + b.y
 					}
 				}
-				r, _ := newTestRoot(t, width, 200, w)
+				r, _ := newTestRoot(t, c.width, 200, w)
 				if err := r.Frame(); err != nil {
 					t.Fatal(err)
 				}
-				x0, y := pos(c.k)
-				x1, y1 := pos(c.i)
-				if y1 != y { // wrapped after k
-					x1 = x0 + 6
-				}
-				wr := w.WindowRect()
-				x := wr.X + x0 + half*(x1-x0)
-				click(r, x, wr.Y+y)
-				click(r, x, wr.Y+y)
-				if a, b := w.Selection(); a != c.a || b != c.b {
-					t.Errorf("%s: %v into character %d: selected %d to %d, want %d to %d", name, half, c.k, a, b, c.a, c.b)
+				return r, w, pos
+			}
+			_, _, pos := open()
+			lay, _, _ := pos(0)
+			for li := range lay.Lines {
+				for _, run := range lay.Lines[li].Runs {
+					for _, g := range run.Glyphs {
+						if g.Advance < 3 {
+							continue
+						}
+						for _, half := range []float64{0.2, 0.8} {
+							r, w, pos := open()
+							_, ox, oy := pos(0)
+							ln := &lay.Lines[li]
+							wr := w.WindowRect()
+							x := wr.X + ox + ln.X + run.X + g.X + half*g.Advance
+							y := wr.Y + oy + ln.Y - ln.Ascent/3
+							click(r, x, y)
+							click(r, x, y)
+							want := at[g.Cluster]
+							if name == "CodeEditor" && c.text[g.Cluster] == ' ' {
+								continue // it takes the word before a space
+							}
+							if a, b := w.Selection(); a != want.a || b != want.b {
+								t.Errorf("%s %q: %v into the glyph of byte %d: selected %q, want %q", name, c.text, half, g.Cluster, c.text[a:b], c.text[want.a:want.b])
+							}
+						}
+					}
 				}
 			}
 		}
+	}
+}
+
+// A double click past the end of a line selects its last word, and a drag
+// by words takes in the word it reaches, on both sides.
+func TestDoubleClickDrag(t *testing.T) {
+	area := NewTextArea()
+	area.SetText("ab cd ef\ngh")
+	code := NewCodeEditor()
+	code.SetText("ab cd ef\ngh")
+	for _, w := range []interface {
+		Widget
+		Selection() (int, int)
+		WindowRect() gfx.Rect
+	}{area, code} {
+		r, _ := newTestRoot(t, 400, 200, w)
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		wr := w.WindowRect()
+		x := func(off int) float64 {
+			if w == Widget(code) {
+				ox, _ := code.origin()
+				return wr.X + ox + code.caretX(0, off)
+			}
+			ox, _ := area.textOrigin()
+			cx, _, _ := area.ed.lay.Caret(off)
+			return wr.X + ox + cx
+		}
+		y := wr.Y + 14
+		check := func(what string, a, b int) {
+			t.Helper()
+			s, e := w.Selection()
+			if s != a || e != b {
+				t.Errorf("%T: %s: selected %d to %d, want %d to %d", w, what, s, e, a, b)
+			}
+		}
+		mid := (x(4) + x(5)) / 2
+		click(r, mid, y)
+		move(r, mid, y)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: mid, Y: y})
+		check("double click", 3, 5)
+		move(r, x(1)+0.8*(x(2)-x(1)), y) // the right half of b
+		check("drag to the word before", 0, 5)
+		move(r, x(7)+1, y)
+		check("drag to the word after", 3, 8)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: x(7) + 1, Y: y})
+		click(r, wr.X+380, y+60) // another place, to end the clicks
+		click(r, wr.X+200, y)
+		click(r, wr.X+200, y)
+		check("double click past the end", 6, 8)
 	}
 }

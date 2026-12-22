@@ -29,13 +29,13 @@ Branch `v0.4`.
 - math/geom (#89, Experimental): `Polygon.Triangulate` splits a valid polygon with holes into triangles that cover it exactly, as indices into its own vertices. No points are added, and the result is the same on every platform.
 - net/lsp (#64, Experimental): semantic tokens. `Document.SemanticTokens` asks for the whole document, `SemanticTokensDelta` gets only what changed from servers that can give that, and `SemanticTokensRange` asks for a part. Tokens carry byte spans, a type and modifiers. `DocumentOptions.OnSemanticTokensRefresh` tells when the server wants to be asked again. `Options.MaxSemanticTokens` (100,000) limits an answer; it no longer counts against `MaxItems`. Checked against gopls 0.25 and clangd 18.
 
-- unicode/segment: `WordsOptions` finds words with a dictionary, so Thai, Lao, Khmer and Myanmar text splits into words instead of characters (#90, Experimental). It takes the same dictionary as unicode/linebreak, such as `linebreak/dict`, and gives ICU 78's words on about 24,000 lines. `Words` is unchanged.
+- unicode/segment: `WordsOptions` finds words with a dictionary, so Thai, Lao, Khmer and Myanmar text splits into words instead of characters (#90, Experimental). It takes the same dictionary as unicode/linebreak, such as `linebreak/dict`, and gives ICU 78's words on about 24,000 lines, but never breaks inside a character, as ICU does in a few of them. `Words` is unchanged.
 - text/buffer: `Snapshot.NextWordOptions`, `PrevWordOptions` and `WordAtOptions` take the same options (#90, Experimental).
 
 ### RadUI
 - widget: double click, Ctrl+Left, Ctrl+Right, Ctrl+Backspace and Ctrl+Delete work on real words in Thai, Lao, Khmer and Myanmar text, in every text field and editor, and screen readers read the same words (#90). Before, each character was a word. With `-tags radui_nodict` it stays that way.
-- widget: a double click on the right half of a word's last letter selects that word, not the space or word after it (#145).
-- widget: a double click in a selectable `RichText` selects what it does in the editors, so "don't" is one word (#90).
+- text: `Layout.ClusterAt` finds the character drawn at a point (#145, Experimental).
+- widget: a double click selects the word of the character under the pointer (#145). On the right half of a word's last letter it selected the space or word after it, and it went wrong where left-to-right and right-to-left text meet. A drag by words to the left takes in the whole word it reaches, and in a selectable `RichText` "don't" is one word.
 - CodeEditor: `SetTokens` colours names by their meaning over the styler's colours and under decorations, and `Tokens` returns them (#64, Experimental). Tokens follow edits, and a word typed on keeps its colour. Only lines that look different are laid out again.
 - widget/lspedit (#64, Experimental): names get the colour of what the language server says they are, on top of the syntax highlighter's colours. `Options.NoSemanticTokens` turns it off, `Options.SemanticStyle` gives other looks, and `ThemeStyle` makes one from a syntax theme.
 - unicode/emoji: `Group.NameIn` gives an emoji group's name in about 130 languages, from CLDR's character labels (#94, Experimental). A program that uses it grows by about 20 KB, and by 150 KB if it did not use intl/locale before.

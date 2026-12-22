@@ -572,7 +572,12 @@ func (ln *Line) endX() float64 {
 // drawn before their base in visual order do not move it. Boundaries
 // inside a ligature (the shaper made one glyph of "ffi") divide the
 // ligature's width evenly.
-func (l *Layout) carets(ln *Line) []float64 {
+func (l *Layout) carets(ln *Line) []float64 { return l.edges(ln, nil) }
+
+// edges is carets. If trail is not nil, it has the same length as the
+// result, and edges sets the element of each grapheme that has a width to
+// the grapheme's other edge.
+func (l *Layout) edges(ln *Line, trail []float64) []float64 {
 	vis := trimNewline(l.Text, ln.Start, ln.End)
 	xs := make([]float64, vis-ln.Start+1)
 	for i := range xs {
@@ -591,6 +596,9 @@ func (l *Layout) carets(ln *Line) []float64 {
 				x += r.Advance
 			}
 			xs[r.Start-ln.Start] = x
+			if trail != nil {
+				trail[r.Start-ln.Start] = 2*(ln.X+r.X) + r.Advance - x
+			}
 			continue
 		}
 		keys = keys[:0]
@@ -643,6 +651,11 @@ func (l *Layout) carets(ln *Line) []float64 {
 					xs[b-ln.Start] = e.lo + (e.hi-e.lo)*f
 				}
 				if !skip || !shaperDrops(l.Text[b:b+g]) {
+					if w := (e.hi - e.lo) / float64(n); trail != nil && r.RTL {
+						trail[b-ln.Start] = xs[b-ln.Start] - w
+					} else if trail != nil {
+						trail[b-ln.Start] = xs[b-ln.Start] + w
+					}
 					k++
 				}
 				b += g
@@ -714,13 +727,7 @@ func (l *Layout) lineAt(i int) *Line {
 // Index returns the byte offset of the caret position nearest to the point
 // (x, y), relative to the layout's top left.
 func (l *Layout) Index(x, y float64) int {
-	ln := &l.Lines[len(l.Lines)-1]
-	for k := range l.Lines {
-		if y < l.Lines[k].Y+l.Lines[k].Descent {
-			ln = &l.Lines[k]
-			break
-		}
-	}
+	ln := l.lineAtY(y)
 	lineEnd := trimNewline(l.Text, ln.Start, ln.End)
 	// The caret position of every offset on the line, found in one pass
 	// over its glyphs; asking Caret per cluster is quadratic on a long
@@ -752,4 +759,40 @@ func (l *Layout) Index(x, y float64) int {
 		try(lineEnd)
 	}
 	return best
+}
+
+// lineAtY returns the line at height y, or the nearest one.
+func (l *Layout) lineAtY(y float64) *Line {
+	for k := range l.Lines {
+		if y < l.Lines[k].Y+l.Lines[k].Descent {
+			return &l.Lines[k]
+		}
+	}
+	return &l.Lines[len(l.Lines)-1]
+}
+
+// ClusterAt returns the byte range of the character (grapheme cluster)
+// drawn at x in the line at y, or ok false when there is none, such as past
+// the end of the line. Where Index finds the caret position nearest to a
+// point, which on the far half of a character is behind it, ClusterAt finds
+// the character itself, in text of both directions.
+//
+// Experimental: new in 0.4.
+func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool) {
+	ln := l.lineAtY(y)
+	vis := trimNewline(l.Text, ln.Start, ln.End)
+	trail := make([]float64, vis-ln.Start+1)
+	for i := range trail {
+		trail[i] = math.NaN()
+	}
+	lead := l.edges(ln, trail)
+	for i := ln.Start; i < vis; {
+		n := max(1, firstGrapheme(l.Text[i:vis]))
+		// Comparing with NaN, for a character with no width, is false.
+		if a, b := lead[i-ln.Start], trail[i-ln.Start]; a <= x && x < b || b <= x && x < a {
+			return i, i + n, true
+		}
+		i += n
+	}
+	return 0, 0, false
 }

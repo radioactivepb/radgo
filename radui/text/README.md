@@ -112,6 +112,7 @@ func main() {
 - [type Inline](<#Inline>)
 - [type Layout](<#Layout>)
   - [func (l \*Layout) Caret(i int) (x, top, bottom float64)](<#Layout.Caret>)
+  - [func (l \*Layout) ClusterAt(x, y float64) (start, end int, ok bool)](<#Layout.ClusterAt>)
   - [func (l \*Layout) Index(x, y float64) int](<#Layout.Index>)
   - [func (l \*Layout) LineCarets(k int) []float64](<#Layout.LineCarets>)
   - [func (l \*Layout) LineEnd(k int) int](<#Layout.LineEnd>)
@@ -627,6 +628,17 @@ func (l *Layout) Caret(i int) (x, top, bottom float64)
 ```
 
 Caret returns the position of a text cursor before byte offset i of Layout.Text: x, and the top and bottom of the line, relative to the layout's top left.
+
+<a name="Layout.ClusterAt"></a>
+### func (\*Layout) ClusterAt
+
+```go
+func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool)
+```
+
+ClusterAt returns the byte range of the character (grapheme cluster) drawn at x in the line at y, or ok false when there is none, such as past the end of the line. Where Index finds the caret position nearest to a point, which on the far half of a character is behind it, ClusterAt finds the character itself, in text of both directions.
+
+Experimental: new in 0.4.
 
 <a name="Layout.Index"></a>
 ### func (\*Layout) Index

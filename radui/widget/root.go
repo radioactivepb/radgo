@@ -1218,7 +1218,7 @@ func (r *Root) drop(e window.DropEvent) {
 			if d.Source != nil {
 				// Ours: the data names its session. The desktop may
 				// have reported the drag's end already.
-				if e.Mime != dragMime || string(e.Data) != d.sessionID() {
+				if e.Mime != dragMime || !d.isSession(e.Data) {
 					return
 				}
 				d.dropped, d.done = true, d.action

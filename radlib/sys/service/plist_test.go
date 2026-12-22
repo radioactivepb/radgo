@@ -44,6 +44,28 @@ func TestJobGolden(t *testing.T) {
 	}
 }
 
+func TestPlistReload(t *testing.T) {
+	for _, reload := range []bool{false, true} {
+		// A description or argument that holds the marker is not one: it
+		// comes after the <plist> element.
+		c := Config{Name: "x", Exec: []string{"/x", plistReloadMarker}, Reload: reload}
+		b, err := marshalJob(&c, "/Users/u")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasPlistMarker(b) || hasPlistReload(b) != reload {
+			t.Errorf("Reload %v: markers %v, %v in\n%s", reload, hasPlistMarker(b), hasPlistReload(b), b)
+		}
+		var job map[string]any
+		if _, err := plist.Unmarshal(b, &job); err != nil {
+			t.Errorf("Reload %v: %v", reload, err)
+		}
+	}
+	if hasPlistReload([]byte(plistReloadMarker + "\n<plist></plist>")) {
+		t.Error("a plist of another program takes reloads")
+	}
+}
+
 func TestJobRestartAndStart(t *testing.T) {
 	for _, tt := range []struct {
 		start   StartMode

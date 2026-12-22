@@ -42,9 +42,6 @@ const (
 	// column 0 counts, for a shell that erases single lines in the
 	// middle of a redraw too, as zsh does.
 	RedrawErasesScreen
-	// RedrawReturns: the shell goes to column 0 with a carriage return
-	// and writes over what it drew, erasing nothing first, as fish does.
-	RedrawReturns
 )
 
 // SetRedrawSign says how the shell starts a redraw: see ResizeAtRedraw.
@@ -84,20 +81,30 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 		return
 	}
 	p.armed = true
-	// Rows of the last drawing that are in the history: from where the
-	// prompt started, when that is known and still the prompt being
-	// edited (see reflow), and otherwise the rows of the cursor's
-	// logical line.
+	// Rows of the last drawing that are in the history. Only rows known
+	// to be the shell's count: those from where it last started to draw
+	// (see promptStarts), while that is still the prompt being edited.
+	// A shell that turns bracketed paste on says so: it turns it off
+	// when the line is entered, and the start is forgotten then. Without
+	// that, what is above the screen may be a command's output.
 	first, total := s.FirstLine(), s.hist.total
-	from := total + int64(s.cur.y)
-	if d := &s.prompt; d.set && !d.partial && d.at.Line < total && d.at.Line <= from && s.modes.BracketedPaste {
-		from = d.at.Line
-	}
-	for from > first && s.lineWrapped(from-1) {
-		from--
-	}
-	if from < total {
-		p.from = from
+	if d := &s.prompt; d.set && !d.partial && s.modes.BracketedPaste && d.at.Line < total {
+		from := d.at.Line
+		if d.at.Col > 0 {
+			from++ // the row is shared with the end of a command's output
+		}
+		if s.redrawSign == RedrawErases {
+			// bash draws only the last line of its prompt again: the
+			// logical line that runs into the top row of the screen.
+			w := total
+			for w > from && s.lineWrapped(w-1) {
+				w--
+			}
+			from = w
+		}
+		if from >= first && from < total {
+			p.from = from
+		}
 	}
 }
 
@@ -113,6 +120,9 @@ func (s *Screen) redrawResize() {
 	// history each time it is drawn.
 	if !s.repaints && p.from >= 0 && s.cur.y == s.upperBound() && s.cur.y == 0 && p.from < s.hist.total {
 		s.dropHistoryFrom(p.from, p.track)
+		// The drawing filled the screen and more. In a taller screen
+		// it stays at the bottom, under lines back from the history.
+		s.pull = s.buf == s.primary
 	}
 	// Nothing of the prompt is left for Resize to keep count of: the
 	// shell has erased it and stands where it starts.
@@ -124,9 +134,18 @@ func (s *Screen) redrawResize() {
 			}
 		}
 	}
+	if editing && !s.repaints && s.cur.x == 0 {
+		s.endLineAbove()
+	}
 	s.shellEditing = false
 	s.Resize(p.cols, p.rows, p.track...)
+	s.pull = false
 	s.shellEditing = editing
+	if editing && !s.repaints {
+		// This is where the shell's drawing starts now.
+		partial := s.prompt.set && s.prompt.partial
+		s.promptStarts(partial)
+	}
 	s.resized = true
 }
 
@@ -197,4 +216,52 @@ func (s *Screen) dropHistoryFrom(from int64, track []*Pos) {
 	}
 	s.editStash = nil
 	s.markAllDirty()
+}
+
+// PromptStarted reports whether the shell has a prompt on the screen
+// that it would draw again for a new size, as far as the screen can
+// tell. A shell that uses bracketed paste turns it on for its prompt
+// and off when the line is entered, and is at a prompt between the
+// two. Of one that never did, the screen knows only that it has printed
+// something. A shell that is still starting, or runs a command of its
+// own, has nothing to draw again and gives a new size no answer.
+func (s *Screen) PromptStarted() bool {
+	if s.pasteSeen {
+		return s.modes.BracketedPaste
+	}
+	return s.cur.x != 0 || s.cur.y != 0 || s.hist.total != 0
+}
+
+// FinishResize takes the size given to ResizeAtRedraw now, if the sign
+// of the redraw has come and only its first character has not: a shell
+// with no room to draw its prompt in, one column wide for one, erases
+// and prints nothing. It reports whether the size was taken.
+func (s *Screen) FinishResize() bool {
+	if !s.pend.set || !s.pend.armed {
+		return false
+	}
+	s.redrawResize()
+	return true
+}
+
+// endLineAbove ends the logical line of the row above the cursor there.
+// The shell starts its drawing at the cursor, in the first column, and
+// what it draws does not go on from the row above, whatever was wrapped
+// into the cursor's row before: output that ended without a line break
+// and had the prompt after it. Left joined, each new width would move
+// the end of that output into the rows the shell erases next.
+func (s *Screen) endLineAbove() {
+	if y := s.cur.y; y > 0 {
+		if l := s.buf.lines[y-1]; len(l) > 0 {
+			l[len(l)-1].Wrapped = false
+		}
+		return
+	}
+	h := &s.hist
+	if h.n == 0 || h.line(h.n-1).flags&clineWrapped == 0 {
+		return
+	}
+	l := append([]Cell(nil), h.pop()...)
+	l[len(l)-1].Wrapped = false
+	h.push(l)
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"testing"
@@ -278,6 +279,78 @@ func TestChainedOgg(t *testing.T) {
 	check(t, r, a.pcm[0][2000:])
 }
 
+// TestSeekShortOgg seeks in an Ogg file whose times end before its samples
+// do, as ffmpeg writes it when it cuts a file without encoding it again:
+// the granule positions count from the cut, but the frame that holds it is
+// there from its start (#132).
+func TestSeekShortOgg(t *testing.T) {
+	const total, cut = 20000, 3000
+	s := newSynth(95, 16, 2, total)
+	s.block = 4096
+	b := muxOgg(t, s)
+	pr := ogg.NewPageReader(bytes.NewReader(b))
+	m := &memFile{}
+	pw := ogg.NewPageWriter(m)
+	for {
+		p, err := pr.ReadPage()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Granule > 0 {
+			p.Granule -= cut
+		}
+		if err := pw.WritePage(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := s.interleaved()
+	for _, pos := range []int64{0, 1, total - cut - 1, total - cut, total - 1000, total - 1, total, total + 9} {
+		r := open(t, bytes.NewReader(m.b), nil)
+		if err := r.SeekFrame(pos); err != nil {
+			t.Fatal(err)
+		}
+		if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*min(pos, total):]) {
+			t.Errorf("position %d: %d errors, %d samples", pos, errs, len(got)/2)
+		}
+	}
+}
+
+// countReader counts the bytes read from it.
+type countReader struct {
+	*bytes.Reader
+	n int
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.n += n
+	return n, err
+}
+
+// TestSeekFarPastEnd: a seek past the end, however far, does not read the
+// whole file to find that out.
+func TestSeekFarPastEnd(t *testing.T) {
+	const total = 3 << 20
+	b := muxOgg(t, newSynth(96, 16, 2, total))
+	for _, pos := range []int64{total, total + 1, 2 * total, 1 << 50, math.MaxInt64} {
+		c := &countReader{Reader: bytes.NewReader(b)}
+		r := open(t, c, nil)
+		c.n = 0
+		if err := r.SeekFrame(pos); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := r.ReadInt32(make([]int32, 2)); n != 0 || err != io.EOF {
+			t.Errorf("position %d: read %d samples, %v; want the end", pos, n, err)
+		}
+		if c.n > len(b)/2 {
+			t.Errorf("position %d: read %d of %d bytes", pos, c.n, len(b))
+		}
+	}
+}
+
 // endlessHeader is an Ogg FLAC stream with padding blocks for ever.
 type endlessHeader struct {
 	empty bool // with empty packets, not large ones
@@ -529,4 +602,65 @@ func openMatroska(t *testing.T, b []byte) *Reader {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// TestCodecDelay reads tracks with hidden samples at the start, such as an
+// MP4 file that was cut without encoding it again (#131).
+func TestCodecDelay(t *testing.T) {
+	const total = 5000
+	for i, trim := range []int64{1, 575, 576, 577, 3000, total - 1, total, total + 700} {
+		for _, wrongMin := range []bool{false, true} {
+			s := newSynth(uint64(90+i), 16, 2, total)
+			s.block = 576
+			if wrongMin { // the numbers are understood only after two frames
+				s.minmax = [2]int{100, 576}
+			}
+			m := &memFile{}
+			mux(t, hidden{mp4.NewWriter(m), trim}, s, 0)
+			d, err := mp4.NewReader(bytes.NewReader(m.b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Tracks()[0].CodecDelay; got != trim {
+				t.Fatalf("CodecDelay %d, want %d", got, trim)
+			}
+			for _, first := range []int64{-1, 0, 700, total} { // what is sought first
+				d, _ := mp4.NewReader(bytes.NewReader(m.b))
+				r, err := NewTrackReader(d, 0, &Options{VerifyMD5: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := max(total-trim, 0)
+				if n > 0 && r.Length() != n {
+					t.Errorf("trim %d: length %d", trim, r.Length())
+				}
+				want := s.interleaved()[2*(total-n):]
+				if first < 0 {
+					check(t, r, want)
+				}
+				for _, pos := range []int64{max(first, 0), 0, 1, 575, 576, 1500, n - 1, n, 1 << 62, 1<<63 - 1} {
+					if pos < 0 {
+						continue
+					}
+					if err := r.SeekFrame(pos); err != nil {
+						t.Fatalf("trim %d: SeekFrame(%d): %v", trim, pos, err)
+					}
+					if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*min(pos, n):]) {
+						t.Errorf("trim %d, position %d: %d errors, %d samples, want %d", trim, pos, errs, len(got)/2, n-min(pos, n))
+					}
+				}
+			}
+		}
+	}
+}
+
+// hidden gives the track of a Muxer a CodecDelay.
+type hidden struct {
+	media.Muxer
+	delay int64
+}
+
+func (h hidden) AddTrack(t media.Track) (int, error) {
+	t.CodecDelay = h.delay
+	return h.Muxer.AddTrack(t)
 }

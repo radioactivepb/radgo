@@ -29,7 +29,7 @@ const (
 type field struct {
 	b      strings.Builder
 	col    int // characters on the current line
-	start  int // col after "Name:", where no fold may come
+	start  int // col where the line has no atom yet and no fold may come
 	tooBig bool
 }
 
@@ -47,7 +47,7 @@ func newField(name string) *field {
 func (f *field) atom(s string) {
 	if f.col > f.start && f.col+1+len(s) > lineWidth {
 		f.b.WriteString("\r\n")
-		f.col = 0
+		f.col, f.start = 0, 0
 	}
 	f.b.WriteByte(' ')
 	f.b.WriteString(s)
@@ -68,7 +68,7 @@ func (f *field) words(s string) {
 		n := f.room()
 		if n < minWord && f.col > f.start {
 			f.b.WriteString("\r\n")
-			f.col = 0
+			f.col, f.start = 0, 0
 			n = f.room()
 		}
 		n = min(max(n, minWord), maxWord)

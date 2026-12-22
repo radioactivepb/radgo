@@ -35,7 +35,11 @@
 // DLLs the program loads from its own folder must also be admin-only:
 // the rule checks the folder, not each file in it. On Windows, Start holds the program and its
 // folders open, sharing read only, from the check until the helper has
-// answered, so nothing on the path can be replaced in between. So a per-user install (app/install), a program in
+// answered, so nothing on the path can be replaced in between. An
+// external USB hard disk counts as a fixed drive on Windows, and its
+// owners and access lists may have been written on another PC, so they
+// prove little there: never point Path at a drive the user can plug in,
+// and install the helper under Program Files. So a per-user install (app/install), a program in
 // Downloads or the temporary folder, an AppImage and an app the user
 // dragged into /Applications cannot elevate. There is no way around it:
 // a root prompt for a file any program can swap is a root prompt for
@@ -78,15 +82,28 @@
 //     (%APPDATA%, %LOCALAPPDATA%, HKCU, ~): the user can plant links
 //     there. Send results back over the channel and let the caller write
 //     them.
+//   - The helper's own temporary folder (/tmp, or C:\Windows\Temp) is
+//     shared: any user can create names in it. Use os.CreateTemp or
+//     os.MkdirTemp there, never a fixed name.
+//   - Write a file that must stay whole through a temporary file beside
+//     it and a rename (sys/atomicfile): a caller that closes the channel
+//     ends the helper, also in the middle of a write.
+//   - Package init functions and package-level variables run before main,
+//     so before Serve resets the environment. Nothing they do in the
+//     helper program, or in a package it imports, may depend on the
+//     environment, start a program or open a file.
 //   - Bound every count, size and loop, and respect ctx: when the caller
 //     goes away, Serve cancels it and exits 5 s later regardless.
 //
 // Serve refuses to start with GODEBUG set, clears the environment and
 // sets a fixed one, sets the working folder to / (System32 on Windows)
-// and the umask to 022. On Linux its stdout goes to stderr: print
-// diagnostics there, never to files. On Windows the helper runs hidden
-// with a console of its own, so diagnostics are not seen; return errors
-// over the channel instead.
+// and the umask to 022. On Linux it also lifts the caller's limits on
+// file size, CPU time and memory, sets the default stack limit and turns
+// core dumps off (and refuses to start where root may not do that); the
+// limit on open files stays the caller's, so an open can fail. Its stdout
+// there goes to stderr: print diagnostics to it, never to files. On
+// Windows the helper runs hidden with a console of its own, so
+// diagnostics are not seen; return errors over the channel instead.
 //
 // # Windows
 //
@@ -100,7 +117,10 @@
 // and that its first frame names its own process ID. The helper accepts
 // only a pipe name of exactly that form, opens both pipes so the caller
 // can identify it but not act as it (SECURITY_IDENTIFICATION), and
-// exits when the caller's process ends.
+// exits when the caller's process ends. When an administrator approves
+// the prompt with their own account, the helper runs as that account; if
+// Windows does not let it open the user's process, the closed pipes end
+// it.
 // A 32-bit program on 64-bit Windows sees System32 redirected, so a
 // helper there is refused: use Program Files. The Windows backend needs
 // Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
@@ -112,7 +132,8 @@
 // speaks first with its protocol version and process ID; then the caller
 // sends one call at a time and the helper answers with progress reports
 // and one result. A frame that breaks the rules (too large, empty, not a
-// JSON object, unknown fields or kind, an unknown command, a second call
+// JSON object, an unknown, repeated or differently spelled field, an
+// unknown kind, an unknown command, a second call
 // before the result, a call ID that does not increase) ends the session.
 // The helper exits when the channel closes, when the caller exits, after
 // Server.IdleTimeout without a call, and takes no new call after

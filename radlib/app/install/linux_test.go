@@ -1116,3 +1116,128 @@ func writeRecFile(t *testing.T, f *fixture, r *record) {
 	os.MkdirAll(filepath.Join(f.data, "radlib-install"), 0o700)
 	writeRec(t, f, r)
 }
+
+// TestMovedProgramMode: a moved AppImage gets the mode of a copied one,
+// whatever the download had.
+func TestMovedProgramMode(t *testing.T) {
+	for _, mode := range []fs.FileMode{0o777, 0o755 | fs.ModeSetuid, 0o500} {
+		f := setup(t, true)
+		if err := os.Chmod(f.src, mode); err != nil {
+			t.Fatal(err)
+		}
+		inst, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if exists(f.src) {
+			t.Error("the AppImage was not moved")
+		}
+		if fi, err := os.Stat(inst.Target); err != nil || fi.Mode() != 0o755 {
+			t.Errorf("source %v: installed with %v %v", mode, fi.Mode(), err)
+		}
+	}
+}
+
+// TestRefusedRecordRecovery: every refusal names the record's file, and
+// the steps in the package doc lead to a working install.
+func TestRefusedRecordRecovery(t *testing.T) {
+	for name, spoil := range map[string]func(t *testing.T, f *fixture, rec string){
+		"damaged": func(t *testing.T, f *fixture, rec string) { os.WriteFile(rec, []byte("{"), 0o600) },
+		"another home": func(t *testing.T, f *fixture, rec string) {
+			b, err := os.ReadFile(rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.WriteFile(rec, []byte(strings.ReplaceAll(string(b), f.home, "/var"+f.home)), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t, true)
+			ctx := context.Background()
+			opt := &Options{App: f.app(), Command: "pad", KeepSource: true}
+			if _, err := Install(ctx, opt); err != nil {
+				t.Fatal(err)
+			}
+			rec := filepath.Join(f.data, "radlib-install", testID+".json")
+			spoil(t, f, rec)
+			_, ferr := Find(testID)
+			_, ierr := Install(ctx, opt)
+			uerr := Uninstall(ctx, testID, nil)
+			for what, err := range map[string]error{"Find": ferr, "Install": ierr, "Uninstall": uerr} {
+				if err == nil || !strings.Contains(err.Error(), rec) {
+					t.Errorf("%s: %v, want an error naming %s", what, err, rec)
+				}
+			}
+			if t.Failed() {
+				return
+			}
+			// The app's own data shares the install folder.
+			data := filepath.Join(f.data, testID, "notes.db")
+			os.WriteFile(data, []byte("x"), 0o644)
+			os.Remove(rec)
+			f.src = filepath.Join(f.data, testID, testID+".AppImage")
+			_, err := Install(ctx, opt)
+			for n := 0; errors.Is(err, ErrExists) && n < 20; n++ {
+				_, p, _ := strings.Cut(err.Error(), "in the way: ")
+				if p == f.src || p == data {
+					t.Fatalf("told to delete %s", p)
+				}
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+				_, err = Install(ctx, opt)
+			}
+			if err != nil {
+				t.Errorf("Install after the recovery steps: %v", err)
+			}
+			if err := Uninstall(ctx, testID, nil); err != nil {
+				t.Errorf("Uninstall after it: %v", err)
+			}
+			if !exists(data) || exists(f.src) {
+				t.Errorf("after Uninstall: data there %v, program there %v", exists(data), exists(f.src))
+			}
+		})
+	}
+}
+
+// TestRefusedRecordRecoveryFiles: the same for a program that takes
+// Options.Files from its own folder: it starts from the download, and
+// what ErrExists names is moved away.
+func TestRefusedRecordRecoveryFiles(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	lib := filepath.Join(filepath.Dir(f.src), "lib.dat")
+	if err := os.WriteFile(lib, []byte("lib"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opt := &Options{App: App{ID: testID, Name: "Pad"}, Files: os.DirFS(filepath.Dir(f.src))}
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.data, testID)
+	os.WriteFile(filepath.Join(dir, "notes.db"), []byte("x"), 0o644)
+	os.Remove(filepath.Join(f.data, "radlib-install", testID+".json"))
+	aside := t.TempDir()
+	var moved []string
+	_, err := Install(ctx, opt)
+	for errors.Is(err, ErrExists) && len(moved) < 10 {
+		_, p, _ := strings.Cut(err.Error(), "in the way: ")
+		moved = append(moved, filepath.Base(p))
+		if err := os.Rename(p, filepath.Join(aside, filepath.Base(p))); err != nil {
+			t.Fatal(err)
+		}
+		_, err = Install(ctx, opt)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(moved)
+	if !slices.Equal(moved, []string{"lib.dat", "pad"}) {
+		t.Errorf("moved away: %q", moved)
+	}
+	for _, n := range []string{"lib.dat", "pad", "notes.db"} {
+		if !exists(filepath.Join(dir, n)) {
+			t.Errorf("%s is missing after the recovery", n)
+		}
+	}
+}

@@ -381,7 +381,9 @@ jobs:
       - name: elevate end-to-end (RADLIB_ELEVATE_E2E=1)
         # radlib/sys/elevate through real ShellExecuteEx runas (radgo #21).
         # The runner is already elevated, so runas shows no prompt; the
-        # test copies its binary under Program Files and removes it.
+        # tests copy their binary under Program Files and remove it. One
+        # runs the caller as a new local standard user and deletes the
+        # account; the loop below deletes one that a killed run left.
         if: always() && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
         shell: bash
         env:
@@ -390,7 +392,13 @@ jobs:
           RADLIB_ELEVATE_E2E: "1"
         run: |
           rc=0
-          go test -json -count=1 -timeout 5m -run '^TestE2EWindowsRunas$' ./radlib/sys/elevate > "$RUNNER_TEMP/elevate-e2e.json" || rc=$?
+          go test -json -count=1 -timeout 5m -run '^TestE2EWindows' ./radlib/sys/elevate > "$RUNNER_TEMP/elevate-e2e.json" || rc=$?
+          export MSYS_NO_PATHCONV=1
+          { net user || true; } | tr -s ' \r' '\n\n' | { grep '^radlibe2e' || true; } | while read -r u; do
+            echo "::warning::deleting the leftover test account $u"
+            net user "$u" /delete </dev/null || true
+          done
+          unset MSYS_NO_PATHCONV
           { grep -v '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; }
           { grep '^{' "$RUNNER_TEMP/elevate-e2e.json" || true; } |
             jq -rj 'select(.Action=="output" or .Action=="build-output") | .Output' | tr -d '\r'

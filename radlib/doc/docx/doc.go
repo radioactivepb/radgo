@@ -48,9 +48,20 @@
 // other way. Converting Markdown to a document and back gives the same
 // Markdown for the constructs both sides share.
 //
-// Not supported: headers and footers, comments, text boxes, shapes,
-// charts, equations (their text is skipped), embedded objects, page
-// layout, the binary .doc format and encrypted files.
+// # Sections, headers and footers
+//
+// A document is divided into sections, each with its own page setup
+// (size, orientation, margins) and headers and footers (default, first
+// page and even pages). Read fills Document.Section with the last one and
+// Paragraph.SectionEnd with each earlier one, resolving Word's
+// inheritance so each section carries the headers it shows; page-number
+// and date fields in them are runs with Run.Field set. Write writes them
+// back. Text and Markdown leave headers and footers out. (Experimental:
+// new in 0.3.)
+//
+// Not supported: comments, text boxes, shapes, charts, equations (their
+// text is skipped), embedded objects, page columns, line numbers and
+// borders, the binary .doc format and encrypted files.
 //
 // # Status
 //

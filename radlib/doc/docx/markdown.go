@@ -100,6 +100,9 @@ func (m *mdWriter) endCode() {
 }
 
 func (m *mdWriter) paragraph(p *Paragraph, prefix string) {
+	if q := outputPara(p); q != nil {
+		p = q
+	}
 	if isCodePara(p) || ((strings.Contains(strings.ToLower(p.StyleName), "code") || strings.Contains(strings.ToLower(p.Style), "code")) && p.Heading == 0 && p.List == nil) {
 		if !m.inCode {
 			m.lastList = nil
@@ -327,6 +330,9 @@ func (m *mdWriter) table(t *Table, prefix string) {
 						sub.b.WriteString("<br>")
 					}
 					runs := p.Runs
+					if q := outputPara(p); q != nil {
+						runs = q.Runs
+					}
 					if i == 0 && allBold(runs) {
 						runs = unbold(runs) // the header row is bold already
 					}
@@ -563,4 +569,29 @@ func plainText(n *markdown.Node) string {
 		}
 	}
 	return b.String()
+}
+
+// outputPara returns a copy of p with the runs Markdown and Text have
+// always seen, or nil when p's runs are already those: the markers that
+// 0.3 added to Read's runs (fields) are taken out and the text runs they
+// split are joined again, so output does not change.
+func outputPara(p *Paragraph) *Paragraph {
+	marked := false
+	for _, r := range p.Runs {
+		if r.Field != "" {
+			marked = true
+			break
+		}
+	}
+	if !marked {
+		return nil
+	}
+	runs := make([]Run, len(p.Runs))
+	for i, r := range p.Runs {
+		r.Field = ""
+		runs[i] = r
+	}
+	q := *p
+	q.Runs = mergeRuns(runs)
+	return &q
 }

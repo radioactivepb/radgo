@@ -1063,3 +1063,25 @@ func TestUnregisterFailureRetried(t *testing.T) {
 	}
 	Uninstall(ctx, testID, nil)
 }
+
+// TestReinstallRepairsTypes: a reinstall registers again when the menu
+// entry lost the types, though the set did not change.
+func TestReinstallRepairsTypes(t *testing.T) {
+	f := setup(t, true)
+	ctx := context.Background()
+	opt := &Options{App: f.app(), KeepSource: true}
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	desktop := filepath.Join(f.data, "applications", testID+".desktop")
+	os.Remove(desktop)
+	if _, err := Install(ctx, opt); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(desktop); !strings.Contains(string(b), "application/x-pad") {
+		t.Errorf("types not repaired:\n%s", b)
+	}
+	if err := Uninstall(ctx, testID, nil); err != nil {
+		t.Fatal(err)
+	}
+}

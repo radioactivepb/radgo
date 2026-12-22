@@ -1,6 +1,7 @@
 package install
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -86,6 +87,9 @@ func TestUninstallValues(t *testing.T) {
 }
 
 func TestWindowsFolders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix-style absolute paths")
+	}
 	f, err := windowsFolders("/u/Programs", "/u/Start Menu/Programs", "/u/Desktop", "Pad")
 	if err != nil {
 		t.Fatal(err)

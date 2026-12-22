@@ -4,6 +4,8 @@ package install
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -109,17 +111,29 @@ func install(ctx context.Context, opt *Options) (*Installation, error) {
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return nil, err
 		}
+		// The old copy moves aside first and goes to the Trash only once
+		// the new one is in place; if placing fails, it comes back.
+		var old string
 		if _, err := os.Lstat(dest); err == nil {
 			// Check again just before: SR0 M2.
 			if id, err := bundleID(dest); err != nil || id != a.ID {
 				return nil, fmt.Errorf("%w: %s", ErrExists, dest)
 			}
-			if err := macSys.trash(ctx, dest); err != nil {
-				return nil, fmt.Errorf("install: moving the old copy to the Trash: %w", err)
+			old = filepath.Join(filepath.Dir(dest), ".radlib-install-old-"+randomHex(6)+".app")
+			if err := os.Rename(dest, old); err != nil {
+				return nil, err
 			}
 		}
 		if err := placeBundle(ctx, src, dest, !opt.KeepSource); err != nil {
+			if old != "" {
+				os.Rename(old, dest)
+			}
 			return nil, fmt.Errorf("install: moving the app: %w", err)
+		}
+		if old != "" {
+			if err := macSys.trash(ctx, old); err != nil {
+				return nil, fmt.Errorf("install: moving the old copy (%s) to the Trash: %w", old, err)
+			}
 		}
 	}
 	// Launch Services takes the types from the bundle's Info.plist; this
@@ -205,6 +219,12 @@ func uninstall(ctx context.Context, d *dirs.Dirs, r *record) error {
 		return errors.Join(assocErr, &LeftoverError{Paths: left})
 	}
 	return assocErr
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func readNames(dir string) ([]string, error) {

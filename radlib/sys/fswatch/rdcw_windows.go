@@ -135,6 +135,7 @@ func newNative(w *Watcher) (backend, error) {
 		wrote:   map[string]stamp{},
 	}
 	b.scanner.left = b.dirsLeft
+	b.scanner.moved = func(d string) bool { return b.w.belowRecursive(d) && b.moved(d) }
 	w.wg.Add(1)
 	go b.loop()
 	return b, nil

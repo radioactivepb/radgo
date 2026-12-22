@@ -162,7 +162,9 @@ func (d *decoder) align() {
 	n := d.r.skipZeros()
 	eol := n >= 11 && !d.r.eof()
 	d.r.pos = save
-	if d.p.EndOfLine && eol || d.r.peek(24) == 0x001001 {
+	if d.p.EndOfLine && eol || d.r.peek(24) == 0x001001 ||
+		d.p.K > 0 && d.r.peek(25)&^(1<<12) == 1<<13|1 {
+		// The last is EOL, tag bit, EOL: an RTC in mixed coding.
 		return
 	}
 	d.r.align()
@@ -170,8 +172,10 @@ func (d *decoder) align() {
 
 // rowStart reads what may come before a row: fill bits and EOLs. It
 // reports whether the data ends here: only zero bits are left, or the
-// block's end code (RTC or EOFB) follows when EndOfBlock is set. Without
-// EndOfBlock, repeated EOLs are skipped as fill.
+// block's end code follows: with EndOfBlock, a second EOL (EOFB, or the
+// start of RTC); without it, a second EOL in Group 4 or in data without
+// EOL codes, or a third one in a row otherwise (doubled EOLs before a row
+// are fill; RTC has six).
 //
 // A missing EOL is not an error, even with EndOfLine set: the row is
 // decoded from where it starts, as viewers do.
@@ -186,7 +190,7 @@ func (d *decoder) rowStart() (end bool) {
 		return false
 	}
 	d.r.skip(1) // the 1 that ends the EOL
-	for {
+	for eols := 1; ; eols++ {
 		// RTC is six EOLs (each with a tag bit in mixed coding), EOFB
 		// two: a second EOL ends the block.
 		save = d.r.pos
@@ -205,7 +209,7 @@ func (d *decoder) rowStart() (end bool) {
 			return false
 		}
 		d.r.skip(1)
-		if d.p.EndOfBlock {
+		if d.p.EndOfBlock || d.p.K < 0 || !d.p.EndOfLine || eols >= 2 {
 			return true
 		}
 	}

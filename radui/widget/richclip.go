@@ -59,7 +59,7 @@ func (e *RichEditor) Copy() {
 	_ = r.SetClipboardData(map[string][]byte{
 		window.MimeText: []byte(d.plainText(s, 0, len(s))),
 		mimeMarkdown:    []byte(md),
-		"text/html":     []byte(d.html(s)),
+		"text/html":     []byte(d.fragmentHTML(s)),
 	})
 }
 

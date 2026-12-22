@@ -259,9 +259,8 @@ func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 			r.end += delta
 			out = append(out, r)
 		default:
-			if r.raw && r.start <= a && b <= r.end && rawWhole(text[r.start:r.end+delta]) {
-				// An edit inside a tag or footnote reference that
-				// leaves one.
+			if r.raw && r.start+len("[^") <= a && b < r.end && noteInline.MatchString(text[r.start:r.end+delta]) {
+				// An edit of a footnote reference's label.
 				r.end += delta
 				out = append(out, r)
 				ins = richRun{}
@@ -308,15 +307,9 @@ func (d *richDoc) changed(text string, a, b int, del, s string, ins richRun) {
 	d.normalize(text)
 }
 
-// rawInline matches one HTML tag or footnote reference, or one with its
-// name still to be typed.
-var rawInline = regexp.MustCompile(`^(?:<(?:[A-Za-z][A-Za-z0-9-]*(?: +[A-Za-z_:][A-Za-z0-9_.:-]*(?:="[^"<>]*")?)*)? */?>|</(?:[A-Za-z][A-Za-z0-9-]*)? *>|\[\^[^\[\]\s]*\])$`)
-
-// rawWhole reports whether s can be written to Markdown as it is, as
-// raw HTML or a footnote reference.
-func rawWhole(s string) bool {
-	return !strings.ContainsAny(s, "\n\u2028\uFFFC") && rawInline.MatchString(s)
-}
+// noteInline matches a footnote reference, or one whose label is still
+// to be typed.
+var noteInline = regexp.MustCompile(`^\[\^[^\[\]\s\x{2028}\x{FFFC}]*\]$`)
 
 // addRun inserts r, which must not overlap a run, in order.
 func (d *richDoc) addRun(r richRun) {

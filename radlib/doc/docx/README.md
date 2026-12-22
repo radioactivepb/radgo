@@ -37,7 +37,11 @@ FromMarkdown builds a Document from Markdown with the doc/markdown parser, so Ma
 
 A document is divided into sections, each with its own page setup (size, orientation, margins) and headers and footers (default, first page and even pages). Read fills Document.Section with the last one and Paragraph.SectionEnd with each earlier one, resolving Word's inheritance so each section carries the headers it shows; page\-number and date fields in them are runs with Run.Field set. Write writes them back. Text and Markdown leave headers and footers out. (Experimental: new in 0.3.)
 
-Not supported: comments, text boxes, shapes, charts, equations (their text is skipped), embedded objects, page columns, line numbers and borders, the binary .doc format and encrypted files.
+### Comments and text boxes
+
+Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them (replies and the "done" state are not read). The text of text boxes and shapes is in runs with a TextBox; Write writes it as ordinary paragraphs. Text and Markdown leave comments and text boxes out, as before; TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3.)
+
+Not supported: writing text boxes and shapes, charts, equations (their text is skipped), embedded objects, page columns, line numbers and borders, the binary .doc format and encrypted files.
 
 ### Status
 
@@ -107,13 +111,16 @@ Sales rose **12%** this quarter.
 
 - [Variables](<#variables>)
 - [type Block](<#Block>)
+- [type Comment](<#Comment>)
 - [type Document](<#Document>)
   - [func FromMarkdown(src []byte, image func(dest string) (data []byte, contentType string, width, height float64, err error)) \*Document](<#FromMarkdown>)
   - [func Read(r io.ReaderAt, size int64, opt \*Options) (\*Document, error)](<#Read>)
   - [func ReadFile(name string, opt \*Options) (\*Document, error)](<#ReadFile>)
   - [func (d \*Document) Add(blocks ...Block)](<#Document.Add>)
   - [func (d \*Document) Markdown(imageURL func(\*Image) string) string](<#Document.Markdown>)
+  - [func (d \*Document) MarkdownWith(imageURL func(\*Image) string, opt TextOptions) string](<#Document.MarkdownWith>)
   - [func (d \*Document) Text() string](<#Document.Text>)
+  - [func (d \*Document) TextWith(opt TextOptions) string](<#Document.TextWith>)
   - [func (d \*Document) Write(w io.Writer) error](<#Document.Write>)
 - [type HeaderFooter](<#HeaderFooter>)
 - [type Image](<#Image>)
@@ -140,6 +147,8 @@ Sales rose **12%** this quarter.
   - [func SimpleTable(rows [][]string, header bool) \*Table](<#SimpleTable>)
 - [type TableCell](<#TableCell>)
 - [type TableRow](<#TableRow>)
+- [type TextBox](<#TextBox>)
+- [type TextOptions](<#TextOptions>)
 
 
 ## Variables
@@ -182,6 +191,23 @@ type Block interface {
 }
 ```
 
+<a name="Comment"></a>
+## type Comment
+
+Comment is a reviewer comment.
+
+Experimental: new in 0.3.
+
+```go
+type Comment struct {
+    Author, Initials string
+    // Date is when the comment was made; zero when not recorded.
+    Date time.Time
+    // Blocks is the comment's text.
+    Blocks []Block
+}
+```
+
 <a name="Document"></a>
 ## type Document
 
@@ -214,6 +240,14 @@ type Document struct {
     //
     // Experimental: new in 0.3.
     Section *Section
+
+    // Comments are the reviewer comments by ID. Runs with CommentStart
+    // and CommentEnd mark the text each covers. Read numbers them from 1
+    // in the order the document first refers to them (comments it never
+    // refers to follow); Write writes them with the IDs given.
+    //
+    // Experimental: new in 0.3.
+    Comments map[int]*Comment
 }
 ```
 
@@ -340,6 +374,17 @@ func (d *Document) Markdown(imageURL func(*Image) string) string
 
 Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs. Short table rows are padded to the widest row with at most 65,536 empty cells in all; past that they are written as they are.
 
+<a name="Document.MarkdownWith"></a>
+### func (\*Document) MarkdownWith
+
+```go
+func (d *Document) MarkdownWith(imageURL func(*Image) string, opt TextOptions) string
+```
+
+MarkdownWith is Markdown with options; MarkdownWith(imageURL, TextOptions\{\}) is Markdown(imageURL).
+
+Experimental: new in 0.3.
+
 <a name="Document.Text"></a>
 ### func (\*Document) Text
 
@@ -384,6 +429,17 @@ Milk[1]
 
 </p>
 </details>
+
+<a name="Document.TextWith"></a>
+### func (\*Document) TextWith
+
+```go
+func (d *Document) TextWith(opt TextOptions) string
+```
+
+TextWith is Text with options; TextWith(TextOptions\{\}) is Text().
+
+Experimental: new in 0.3.
 
 <a name="Document.Write"></a>
 ### func (\*Document) Write
@@ -633,6 +689,24 @@ type Run struct {
     //
     // Experimental: new in 0.3.
     Field string
+
+    // CommentStart and CommentEnd are the ID of a comment (see
+    // Document.Comments) whose range starts or ends at this run, 0 for
+    // none; such a marker run has no text. A comment anchored at a point
+    // has a start and an end next to each other.
+    //
+    // Experimental: new in 0.3.
+    CommentStart, CommentEnd int
+
+    // TextBox is the content of a text box or shape anchored at this run
+    // (Text is empty). Read keeps text boxes in DrawingML and VML (one of
+    // the two Word writes for each box) and nests them at most 8 deep;
+    // Write writes the content as ordinary paragraphs after the run's
+    // paragraph. Text and Markdown leave text boxes out; TextWith and
+    // MarkdownWith include them.
+    //
+    // Experimental: new in 0.3.
+    TextBox *TextBox
 }
 ```
 
@@ -853,6 +927,37 @@ type TableRow struct {
     Cells []TableCell
     // Header repeats the row at the top of each page.
     Header bool
+}
+```
+
+<a name="TextBox"></a>
+## type TextBox
+
+TextBox is the content of a text box or shape.
+
+Experimental: new in 0.3.
+
+```go
+type TextBox struct {
+    Blocks []Block
+}
+```
+
+<a name="TextOptions"></a>
+## type TextOptions
+
+TextOptions choose what TextWith and MarkdownWith add to the output of Text and Markdown.
+
+Experimental: new in 0.3.
+
+```go
+type TextOptions struct {
+    // TextBoxes adds the text of text boxes and shapes (Run.TextBox)
+    // after the paragraph that anchors them, as blocks of their own (in a
+    // table cell, as lines of the cell). A picture inside a text box is
+    // the image of the anchoring paragraph, as before text boxes were
+    // read, and is not repeated.
+    TextBoxes bool
 }
 ```
 

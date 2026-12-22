@@ -119,6 +119,12 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 			doc.Endnotes = rd.readNotes(rel.Target, "endnote")
 		}
 	}
+	for _, rel := range rels {
+		if rel.HasType("/comments") && !rel.External {
+			rd.readComments(rel.Target)
+			break
+		}
+	}
 	rd.readCore()
 	return doc, nil
 }
@@ -150,6 +156,23 @@ type reader struct {
 	secRefs  []sectRefs
 	// hdrFtrCache holds each header or footer part's blocks, read once.
 	hdrFtrCache map[string][]Block
+
+	// commentIDs maps the file's comment IDs to Document.Comments IDs,
+	// numbered in order of first reference; commentState records what
+	// was seen of each (commentStarted, commentEnded). pending holds
+	// comment markers met between paragraphs.
+	commentIDs   map[string]int
+	commentState map[int]uint8
+	pending      []Run
+	// tbDepth counts the text boxes open around the content being read,
+	// blocksDepth the blocks calls.
+	tbDepth     int
+	blocksDepth int
+	// pictures records the blip and imagedata elements read. A picture
+	// inside a text box is already the image of the drawing that anchors
+	// the box (as before text boxes were read), so the box's content
+	// leaves it out.
+	pictures map[*elem]bool
 }
 
 // style is a paragraph, character or table style.
@@ -300,10 +323,15 @@ func (rd *reader) readNotes(part, kind string) map[int][]Block {
 		blocks := rd.blocks(n, relMap)
 		// Word puts a space after the note mark (w:footnoteRef); drop it.
 		if len(blocks) > 0 {
-			if p, ok := blocks[0].(*Paragraph); ok && len(p.Runs) > 0 && plainRun(p.Runs[0]) {
-				p.Runs[0].Text = strings.TrimLeft(p.Runs[0].Text, " \t")
-				if p.Runs[0].Text == "" && p.Runs[0].Link == "" {
-					p.Runs = p.Runs[1:]
+			p, ok := blocks[0].(*Paragraph)
+			i := 0
+			for ok && i < len(p.Runs) && isMarker(p.Runs[i]) {
+				i++ // comment markers before the text
+			}
+			if ok && i < len(p.Runs) && plainRun(p.Runs[i]) {
+				p.Runs[i].Text = strings.TrimLeft(p.Runs[i].Text, " \t")
+				if p.Runs[i].Text == "" && p.Runs[i].Link == "" {
+					p.Runs = append(p.Runs[:i:i], p.Runs[i+1:]...)
 				}
 			}
 		}
@@ -352,6 +380,22 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 		return nil
 	}
 	var out []Block
+	rd.blocksDepth++
+	defer func() {
+		rd.blocksDepth--
+		// Comment markers after the last paragraph go at its end; the
+		// rest of a part's markers are dropped, not carried into the
+		// next part.
+		if len(rd.pending) > 0 {
+			if p := lastParagraph(out, 0); p != nil {
+				p.Runs = append(p.Runs, rd.pending...)
+				rd.pending = rd.pending[:0]
+			}
+			if rd.blocksDepth == 0 {
+				rd.pending = rd.pending[:0]
+			}
+		}
+	}()
 	var dropCap []Run
 	for _, k := range e.kids {
 		switch k.name {
@@ -376,6 +420,12 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 			out = append(out, rd.blocks(k, rels)...)
 		case "altChunk":
 			// Imported HTML or RTF chunks are not converted.
+		case "commentRangeStart", "commentRangeEnd":
+			// A range that starts or ends between paragraphs: the
+			// marker goes at the start of the next paragraph.
+			if r, ok := rd.commentMarker(k); ok && len(rd.pending) < maxPending {
+				rd.pending = append(rd.pending, r)
+			}
 		}
 	}
 	return out
@@ -416,6 +466,27 @@ func (rd *reader) table(e *elem, rels map[string]opc.Rel) *Table {
 	return t
 }
 
+// lastParagraph returns the last paragraph of blocks in reading order,
+// looking into a closing table's last cell.
+func lastParagraph(blocks []Block, depth int) *Paragraph {
+	for i := len(blocks) - 1; i >= 0 && depth < 64; i-- {
+		switch b := blocks[i].(type) {
+		case *Paragraph:
+			return b
+		case *Table:
+			for r := len(b.Rows) - 1; r >= 0; r-- {
+				cells := b.Rows[r].Cells
+				for c := len(cells) - 1; c >= 0; c-- {
+					if p := lastParagraph(cells[c].Blocks, depth+1); p != nil {
+						return p
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // paraCtx carries paragraph-level state while reading runs.
 type paraCtx struct {
 	rels   map[string]opc.Rel
@@ -436,6 +507,17 @@ type paraCtx struct {
 func (ctx *paraCtx) push(r Run, occ int) {
 	ctx.runs = append(ctx.runs, r)
 	ctx.occ = append(ctx.occ, occ)
+}
+
+// pushMarker adds a comment marker or text box run. Inside the result of
+// a field it carries the field, so Write keeps the field whole.
+func (ctx *paraCtx) pushMarker(r Run) {
+	occ := 0
+	if n := len(ctx.fields); n > 0 && ctx.fields[n-1].separated && ctx.fields[n-1].keyword != "" {
+		r.Field = ctx.fields[n-1].keyword
+		occ = ctx.fields[n-1].occ
+	}
+	ctx.push(r, occ)
 }
 
 // inInstr reports whether the innermost open field is still in its
@@ -564,9 +646,13 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 		p.Align = ""
 	}
 	ctx := &paraCtx{rels: rels, pStyle: styleID}
+	for _, r := range rd.pending {
+		ctx.push(r, 0)
+	}
+	rd.pending = rd.pending[:0]
 	rd.inline(e, ctx, "")
 	p.Runs = mergeRuns(fieldRuns(ctx.runs, ctx.occ))
-	if sp := ppr.child("sectPr"); sp != nil && rd.inBody && rd.tableDepth == 0 {
+	if sp := ppr.child("sectPr"); sp != nil && rd.inBody && rd.tableDepth == 0 && rd.tbDepth == 0 {
 		p.SectionEnd = rd.section(sp, rd.rels)
 	}
 	return p
@@ -613,6 +699,11 @@ func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
 			rd.inline(k, ctx, l)
 		case "sdt":
 			rd.inline(k.child("sdtContent"), ctx, link)
+		case "commentRangeStart", "commentRangeEnd":
+			if r, ok := rd.commentMarker(k); ok && !ctx.inInstr() {
+				r.Link = link
+				ctx.pushMarker(r)
+			}
 		case "oMath", "oMathPara":
 			// Equations: keep their text.
 			for _, t := range collectText(k) {
@@ -868,11 +959,17 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 				r.Image = img
 				add(r)
 			}
+			rd.textBoxes(k, ctx, base)
 		case "pict", "object":
 			if img := rd.vml(k, ctx.rels); img != nil {
 				r := base
 				r.Image = img
 				add(r)
+			}
+			rd.textBoxes(k, ctx, base)
+		case "commentReference":
+			if !ctx.inInstr() {
+				rd.commentReference(k, ctx, base.Link)
 			}
 		case "footnoteReference", "endnoteReference":
 			if id, err := strconv.Atoi(k.attr("id")); err == nil {
@@ -941,6 +1038,17 @@ func (rd *reader) drawing(e *elem, rels map[string]opc.Rel) *Image {
 	if blip == nil {
 		return nil
 	}
+	if rd.pictures[blip] {
+		return nil
+	}
+	if rd.pictures == nil {
+		rd.pictures = map[*elem]bool{}
+	}
+	rd.pictures[blip] = true
+	return rd.drawingImage(e, blip, rels)
+}
+
+func (rd *reader) drawingImage(e, blip *elem, rels map[string]opc.Rel) *Image {
 	img := rd.image(rels, blip.attrNS("relationships", "embed"))
 	if img == nil {
 		return nil
@@ -960,7 +1068,19 @@ func (rd *reader) drawing(e *elem, rels map[string]opc.Rel) *Image {
 }
 
 func (rd *reader) vml(e *elem, rels map[string]opc.Rel) *Image {
-	id := e.find("imagedata").attrNS("relationships", "id")
+	data := e.find("imagedata")
+	if data == nil || rd.pictures[data] {
+		return nil
+	}
+	if rd.pictures == nil {
+		rd.pictures = map[*elem]bool{}
+	}
+	rd.pictures[data] = true
+	return rd.vmlImage(e, data, rels)
+}
+
+func (rd *reader) vmlImage(e, data *elem, rels map[string]opc.Rel) *Image {
+	id := data.attrNS("relationships", "id")
 	if id == "" {
 		return nil
 	}
@@ -1037,7 +1157,14 @@ func mergeRuns(in []Run) []Run {
 
 // plainRun reports a text run (no image, break or note reference).
 func plainRun(r Run) bool {
-	return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 && r.Field == ""
+	return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 && r.Field == "" &&
+		r.CommentStart == 0 && r.CommentEnd == 0 && r.TextBox == nil
+}
+
+// isMarker reports a comment marker or text box run: runs that 0.3 added
+// to what Read returns and that output leaves out.
+func isMarker(r Run) bool {
+	return r.Text == "" && (r.CommentStart != 0 || r.CommentEnd != 0 || r.TextBox != nil)
 }
 
 func sameFormat(a, b Run) bool {

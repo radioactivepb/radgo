@@ -24,6 +24,9 @@ Branch `v0.4`.
 - text/ansi: `Isolate` closes styling and links at the end of each piece of a split text and opens them again in the next, and `WrapSeq` yields the lines of `Wrap` one at a time, so a caller can stop at a limit (#62, both Experimental). `Wrap` no longer reopens several very long colour codes as one sequence that is too long to be read as one.
 - sys/term/lineedit: the completion list is laid out with text/columns; it looks the same (#62).
 - sys/service: `Config.Reload` installs a service that takes reload requests, and `Reload` sends one (#69, Experimental). On systemd the unit is Type=notify-reload (253 and later, with `Notify`) or gets an ExecReload line, so "systemctl reload" works too, and a service that is still starting is waited for; on macOS `Reload` sends SIGHUP through launchctl; on Windows it sends SERVICE_CONTROL_PARAMCHANGE. New errors: `ErrNoReload` and `ErrNotRunning`. `Config.Systemd` no longer accepts `ReloadSignal`.
+- media/audio (#7, new, Experimental): the types audio code shares: `Format`, channel `Layout`, and the `Source` and `Decoder` interfaces. Samples are interleaved float32, or integers for lossless formats.
+- media/wav (#7, new, Experimental): read and write WAVE files: PCM, floating point, A-law and mu-law (read only), RF64 and BW64, and files with missing or wrong sizes.
+- media/flac (#7, new, Experimental): decode FLAC from .flac and Ogg files, and from tracks of media/matroska and media/mp4, with exact seeking. Damaged parts become silence and are reported.
 
 ### RadUI
 

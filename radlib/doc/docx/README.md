@@ -134,6 +134,7 @@ Sales rose **12%** this quarter.
   - [func Link(text, url string) Run](<#Link>)
   - [func Picture(data []byte, contentType string, width, height float64, alt string) Run](<#Picture>)
   - [func Text(s string) Run](<#Text>)
+  - [func (r Run) FieldKeyword() string](<#Run.FieldKeyword>)
 - [type Section](<#Section>)
 - [type Table](<#Table>)
   - [func SimpleTable(rows [][]string, header bool) \*Table](<#SimpleTable>)
@@ -206,8 +207,10 @@ type Document struct {
 
     // Section is the last section's page setup, headers and footers (all
     // of a one-section document); earlier sections end at paragraphs with
-    // a SectionEnd. Read always fills it. When writing, nil writes
-    // PageSize and Margins as before, with no headers or footers.
+    // a SectionEnd. Read always fills it, with PageSize and Margins (the
+    // left margin) equal to its page. When writing, nil writes PageSize
+    // and Margins as before, with no headers or footers; when PageSize or
+    // Margins is set and differs from Section's page, it wins over it.
     //
     // Experimental: new in 0.3.
     Section *Section
@@ -617,13 +620,14 @@ type Run struct {
     Footnote, Endnote int
 
     // Field is the instruction of a field whose result Text is: "PAGE"
-    // (the page number), "NUMPAGES", "SECTIONPAGES", "DATE" and so on.
-    // Read sets it to the instruction's keyword for the fields in
-    // FieldNames, so a footer's "Page 3 of 9" reads as text with two field
-    // runs; other fields (TOC, REF, ...) show their results as plain text.
-    // Write writes Field as the instruction, so it may carry switches
-    // (`DATE \@ "yyyy-MM-dd"`), with Text as the cached result. A field run
-    // is never merged with its neighbours.
+    // (the page number), "NUMPAGES", `DATE \@ "yyyy-MM-dd"` and so on;
+    // FieldKeyword gives its keyword. Read sets it, trimmed, for the
+    // fields whose keyword is in FieldNames, joining a result split over
+    // several runs, so a footer's "Page 3 of 9" reads as text with two
+    // field runs; other fields (TOC, REF, ...) show their results as plain
+    // text, as before. Write writes Field as the instruction with Text as
+    // the cached result. A field run is never merged with its neighbours;
+    // Text and Markdown show its Text as plain text.
     //
     // Experimental: new in 0.3.
     Field string
@@ -716,6 +720,17 @@ func Text(s string) Run
 ```
 
 Text returns a plain text run.
+
+<a name="Run.FieldKeyword"></a>
+### func (Run) FieldKeyword
+
+```go
+func (r Run) FieldKeyword() string
+```
+
+FieldKeyword returns the keyword of the run's field instruction, upper\-cased ("PAGE" for \`PAGE \\\* roman\`), or "" when the run is not a field of FieldNames.
+
+Experimental: new in 0.3.
 
 <a name="Section"></a>
 ## type Section

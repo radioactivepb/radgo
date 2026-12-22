@@ -42,7 +42,9 @@ func (d *Document) Write(w io.Writer) error {
 		dw.margin = 72
 	}
 	dw.textW = dw.page.Width - 2*dw.margin
-	if s := d.Section; s != nil {
+	dw.evenOdd = d.usesEvenOdd()
+	last := d.lastSection()
+	if s := last; s != nil {
 		// The last section's page sets the text width for tables and
 		// images, as the page size did before sections.
 		page := dw.page
@@ -73,8 +75,8 @@ func (d *Document) Write(w io.Writer) error {
 	body.WriteString(xmlHead + `<w:document ` + nsDecl + `><w:body>`)
 	dw.part = "word/document.xml"
 	dw.blocks(&body, d.Blocks)
-	if d.Section != nil {
-		dw.sectPr(&body, d.Section)
+	if last != nil {
+		dw.sectPr(&body, last)
 	} else {
 		fmt.Fprintf(&body, `<w:sectPr><w:pgSz w:w="%d" w:h="%d"/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`,
 			twips(dw.page.Width), twips(dw.page.Height), twips(dw.margin), twips(dw.margin), twips(dw.margin), twips(dw.margin))
@@ -98,7 +100,7 @@ func (d *Document) Write(w io.Writer) error {
 	}{
 		{"word/document.xml", ctMain, body.Bytes()},
 		{"word/styles.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml", []byte(stylesXML)},
-		{"word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml", dw.settings(foot.Len() > 0, end.Len() > 0, d.usesEvenOdd())},
+		{"word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml", dw.settings(foot.Len() > 0, end.Len() > 0, dw.evenOdd)},
 	}
 	for _, hf := range dw.hfParts {
 		parts = append(parts, struct {
@@ -173,6 +175,11 @@ type docWriter struct {
 	// hfIDs and hfParts are the header and footer parts written so far.
 	hfIDs   map[hfKey]string
 	hfParts []hfPart
+	// evenOdd is set when the document has even-page headers or
+	// footers; hfWritten records, for headers and footers, the kinds a
+	// section written so far referred to (Word inherits them).
+	evenOdd   bool
+	hfWritten [2][3]bool
 }
 
 type media struct {

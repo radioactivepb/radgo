@@ -10,6 +10,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
 var (
@@ -394,5 +395,70 @@ func TestTextHiddenSpanLists(t *testing.T) {
 	c := textBounds(t, buildText(t, `<text x="10" y="50">abde</text>`, nil))
 	if math.Abs(a.W-c.W-50) > 0.5 || math.Abs(b.W-c.W) > 0.5 {
 		t.Errorf("widths %v %v %v", a.W, b.W, c.W)
+	}
+}
+
+func TestTextPath(t *testing.T) {
+	// Along a vertical line going down, glyphs stack downwards.
+	doc := buildText(t, `<path id="p" d="M 50 10 L 50 190"/>
+<text font-size="10"><textPath href="#p">llll</textPath></text>`, nil)
+	b := textBounds(t, doc)
+	if b.H < 8 || b.W > 10 || b.Y < 9 || b.X < 49 {
+		t.Errorf("text on a vertical path: %+v", b)
+	}
+	// startOffset moves the text along the path.
+	doc = buildText(t, `<path id="p" d="M 0 50 L 200 50"/>
+<text font-size="10"><textPath href="#p" startOffset="50%">l</textPath></text>`, nil)
+	if b := textBounds(t, doc); b.X < 98 || b.X > 104 {
+		t.Errorf("startOffset 50%%: %+v", b)
+	}
+	// The SVG 2 path attribute, and characters past the end are hidden.
+	doc = buildText(t, `<text font-size="10"><textPath path="M 0 50 L 20 50">llllllllllllllllllll</textPath></text>`, nil)
+	if b := textBounds(t, doc); b.X+b.W > 22 {
+		t.Errorf("characters past the path's end drawn: %+v", b)
+	}
+	// A textPath without a path draws nothing, and the text after it
+	// starts a new chunk.
+	doc = buildText(t, `<text x="10" y="50">a<textPath href="#none">bbbb</textPath>c</text>`, nil)
+	if gs := textGroups(doc); len(gs) != 1 || len(gs[0].Children) != 1 {
+		t.Fatalf("groups %d", len(gs))
+	}
+}
+
+func TestTextLength(t *testing.T) {
+	plain := textBounds(t, buildText(t, `<text x="10" y="50">abc</text>`, nil))
+	spaced := textBounds(t, buildText(t, `<text x="10" y="50" textLength="100">abc</text>`, nil))
+	scaled := textBounds(t, buildText(t, `<text x="10" y="50" textLength="100" lengthAdjust="spacingAndGlyphs">abc</text>`, nil))
+	if spaced.W < 90 || spaced.W > 105 || plain.W > 40 {
+		t.Errorf("spacing: plain %v spaced %v", plain.W, spaced.W)
+	}
+	if scaled.W < 90 || scaled.W > 105 {
+		t.Errorf("spacingAndGlyphs: %v", scaled.W)
+	}
+}
+
+func TestFontVariations(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{`'wght' 700`, "wght=700;"},
+		{`"wdth" 50, 'wght' 300`, "wdth=50;wght=300;"},
+		{`normal`, ""},
+		{`'wght'`, ""},
+		{`'wgh' 1`, ""},
+		{`'wght' 1 2`, ""},
+	}
+	for _, tc := range tests {
+		got := fontVariations(css.ParseComponentValues(tc.in))
+		if got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestTextSyntheticOblique(t *testing.T) {
+	// DejaVu Sans in the test set has no italic face: italic slants it.
+	up := textBounds(t, buildText(t, `<text x="10" y="50" font-size="40">l</text>`, nil))
+	it := textBounds(t, buildText(t, `<text x="10" y="50" font-size="40" font-style="italic">l</text>`, nil))
+	if it.W < up.W+5 {
+		t.Errorf("upright %+v italic %+v", up, it)
 	}
 }

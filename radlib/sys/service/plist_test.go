@@ -114,14 +114,16 @@ func TestBundleIDFor(t *testing.T) {
 	os.MkdirAll(filepath.Join(app, "MacOS"), 0o755)
 	info, _ := plist.Marshal(map[string]any{"CFBundleIdentifier": "org.example.Sync"}, plist.XML)
 	os.WriteFile(filepath.Join(app, "Info.plist"), info, 0o644)
-	if got := bundleIDFor(filepath.Join(app, "MacOS", "syncd")); got != "org.example.Sync" {
+	// bundleIDFor takes a macOS path, with slashes.
+	syncd := filepath.ToSlash(filepath.Join(app, "MacOS", "syncd"))
+	if got := bundleIDFor(syncd); got != "org.example.Sync" {
 		t.Errorf("bundleIDFor = %q", got)
 	}
 	if got := bundleIDFor("/usr/local/bin/syncd"); got != "" {
 		t.Errorf("bundleIDFor outside an app = %q", got)
 	}
 	os.WriteFile(filepath.Join(app, "Info.plist"), []byte("not a plist"), 0o644)
-	if got := bundleIDFor(filepath.Join(app, "MacOS", "syncd")); got != "" {
+	if got := bundleIDFor(syncd); got != "" {
 		t.Errorf("bundleIDFor with a bad Info.plist = %q", got)
 	}
 }

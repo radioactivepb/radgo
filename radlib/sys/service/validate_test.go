@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"io/fs"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -162,7 +163,11 @@ func TestValidate(t *testing.T) {
 func TestPrepareCopiesAndFills(t *testing.T) {
 	args := []string{"a"}
 	c := Config{Name: "x", Args: args, Launchd: map[string]any{"Nice": 1}}
-	got, err := prepare(c, "linux")
+	goos := "linux"
+	if runtime.GOOS == "windows" {
+		goos = "windows" // Exec is filled with this test binary, a Windows path here
+	}
+	got, err := prepare(c, goos)
 	if err != nil {
 		t.Fatalf("prepare: %v", err)
 	}

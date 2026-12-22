@@ -336,13 +336,13 @@ func (tw *odtWriter) paragraph(b *strings.Builder, p *docx.Paragraph, depth int)
 	case p.Style == "Standard":
 		// WriteText's own default style, as ReadText reports it.
 	case lv > 0:
-		// A heading style is WriteText's own: the paragraph is a heading
-		// of the style's level, or of its own Heading when that is set.
-		if heading > 0 {
-			lv = heading
-		}
+		// A heading style is WriteText's own. The paragraph is a
+		// heading: of its own Heading level when set, else the style's.
 		parent = "Heading_20_" + strconv.Itoa(lv)
 		tw.headings[lv] = true
+		if heading == 0 {
+			heading = lv
+		}
 	case p.Style != "":
 		parent = tw.namedStyle(p.Style)
 	case heading > 0:

@@ -270,6 +270,9 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 		t.held = false
 		for first := true; ; first = false {
 			h, err := t.header(&d.in)
+			if err == io.EOF && first && at > 0 {
+				break // the end by the container's times, maybe not by the frames
+			}
 			if err != nil {
 				return true, err
 			}

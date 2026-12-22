@@ -278,6 +278,45 @@ func TestChainedOgg(t *testing.T) {
 	check(t, r, a.pcm[0][2000:])
 }
 
+// TestSeekShortOgg seeks in an Ogg file whose times end before its samples
+// do, as ffmpeg writes it when it cuts a file without encoding it again:
+// the granule positions count from the cut, but the frame that holds it is
+// there from its start (#132).
+func TestSeekShortOgg(t *testing.T) {
+	const total, cut = 20000, 3000
+	s := newSynth(95, 16, 2, total)
+	s.block = 4096
+	b := muxOgg(t, s)
+	pr := ogg.NewPageReader(bytes.NewReader(b))
+	m := &memFile{}
+	pw := ogg.NewPageWriter(m)
+	for {
+		p, err := pr.ReadPage()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Granule > 0 {
+			p.Granule -= cut
+		}
+		if err := pw.WritePage(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := s.interleaved()
+	for _, pos := range []int64{0, 1, total - cut - 1, total - cut, total - 1000, total - 1, total, total + 9} {
+		r := open(t, bytes.NewReader(m.b), nil)
+		if err := r.SeekFrame(pos); err != nil {
+			t.Fatal(err)
+		}
+		if got, errs := readAll(t, r.ReadInt32, 2); errs != 0 || !slices.Equal(got, want[2*min(pos, total):]) {
+			t.Errorf("position %d: %d errors, %d samples", pos, errs, len(got)/2)
+		}
+	}
+}
+
 // endlessHeader is an Ogg FLAC stream with padding blocks for ever.
 type endlessHeader struct {
 	empty bool // with empty packets, not large ones

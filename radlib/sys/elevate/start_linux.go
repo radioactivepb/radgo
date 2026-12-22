@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 )
 
 // pkexecPaths are the only places pkexec is taken from; never PATH.
@@ -34,13 +36,10 @@ var startHooks = struct {
 	env:     pkexecEnv,
 }
 
-// inSandbox reports Flatpak or Snap, where pkexec cannot reach the host.
-func inSandbox() bool {
-	if _, err := os.Stat("/.flatpak-info"); err == nil {
-		return true
-	}
-	return os.Getenv("FLATPAK_ID") != "" || os.Getenv("SNAP") != ""
-}
+// inSandbox reports that this program is a Flatpak or Snap app, where
+// pkexec cannot reach the host. The variables of a terminal it was
+// started from do not count.
+func inSandbox() bool { return sandbox.Flatpak() || sandbox.Snap() }
 
 // helperPath resolves the helper: opt.Path, or the running executable,
 // which must still be the file that started (/proc/self/exe).

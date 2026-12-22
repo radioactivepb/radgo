@@ -216,6 +216,8 @@ func Managed() string
 
 Managed reports whether the running program is installed by something that does its own updates, which Install then refuses: "flatpak" and "snap" are detected; otherwise it returns "". A program installed by a distribution package usually cannot write its own executable, so Install fails there with a permission error instead.
 
+Only the program itself counts: it runs inside a Flatpak sandbox, or its executable lies in the snap \$SNAP names. A program started from a terminal that is a Snap or a Flatpak inherits that terminal's variables, which Managed ignores.
+
 <a name="PreviousPath"></a>
 ## func PreviousPath
 

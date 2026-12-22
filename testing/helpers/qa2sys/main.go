@@ -32,6 +32,7 @@
 //	qa2sys install [-desktop] [-command NAME] [-keep]
 //	qa2sys install status | make-bundle DIR   (make-bundle: macOS)
 //	qa2sys uninstall
+//	qa2sys elevate [-helper PATH] [-window] [-stay] whoami | sleep SECONDS
 //	qa2sys FILE.qa2          (what a double-click on a .qa2 file runs)
 package main
 
@@ -49,6 +50,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/sys/elevate"
 	"git.radon.win/radon/radgo/radlib/sys/keyring"
 	"git.radon.win/radon/radgo/radlib/sys/notify"
 	"git.radon.win/radon/radgo/radlib/sys/trash"
@@ -75,7 +77,8 @@ func usage() {
 	fmt.Println("       fswatch [-r] PATH... | autostart on|off|status|check | idle [THRESHOLD] | power [inhibit idle|sleep] | hotkey KEYS | netmon |")
 	fmt.Println("       screenshot monitors|screen|area [--] X,Y,W,H|window [-id N]|pick|color [-request] |")
 	fmt.Println("       nowplaying [-art FILE] [-window] [-no-runloop] [-wait D] |")
-	fmt.Println("       install [-desktop] [-command NAME] [-keep] | install status | install make-bundle DIR | uninstall")
+	fmt.Println("       install [-desktop] [-command NAME] [-keep] | install status | install make-bundle DIR | uninstall |")
+	fmt.Println("       elevate [-helper PATH] [-window] [-stay] whoami | sleep SECONDS")
 	os.Exit(2)
 }
 
@@ -84,6 +87,11 @@ func result(v, format string, args ...any) {
 }
 
 func main() {
+	// Before anything else, so nothing but elevateHelper runs with
+	// administrator rights.
+	if elevate.IsHelper(os.Args) {
+		elevateHelper()
+	}
 	if len(os.Args) < 2 {
 		usage()
 	}

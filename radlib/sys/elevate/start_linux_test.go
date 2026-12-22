@@ -67,7 +67,7 @@ func TestMain(m *testing.M) {
 				um := syscall.Umask(0)
 				syscall.Umask(um)
 				fmt.Println("stray print") // must go to stderr, not the channel
-				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID, "sigpipe": sigpipeCaught()}, nil
+				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID, "sigpipe": sigpipeCaught(), "limits": readLimits()}, nil
 			},
 		}})
 		if err != nil {
@@ -397,6 +397,64 @@ func TestCloseWithLingeringChild(t *testing.T) {
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("Close took %v", d)
+	}
+}
+
+// readLimits is this process's soft and hard limits that Serve resets.
+func readLimits() map[string][2]uint64 {
+	m := map[string][2]uint64{}
+	for name, res := range map[string]int{"FSIZE": syscall.RLIMIT_FSIZE, "CPU": syscall.RLIMIT_CPU, "AS": syscall.RLIMIT_AS, "DATA": syscall.RLIMIT_DATA, "CORE": syscall.RLIMIT_CORE} {
+		var l syscall.Rlimit
+		if syscall.Getrlimit(res, &l) == nil {
+			m[name] = [2]uint64{l.Cur, l.Max}
+		}
+	}
+	return m
+}
+
+// TestServeResetsLimits: the limits a caller sets before it starts the
+// helper do not reach the handlers. Only the file size limit is low
+// enough to matter to the test binary itself.
+func TestServeResetsLimits(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	exe, _ := os.Executable()
+	// Only the soft limits: raising a hard one again takes
+	// CAP_SYS_RESOURCE, which the user running the test may not have.
+	had := readLimits()
+	cmd := exec.Command(sh, "-c", "ulimit -S -f 8 && ulimit -S -t 1000 && ulimit -S -v 20000000 && exec \"$0\"", exe)
+	cmd.Env = []string{"ELEVATE_FAKE_PKEXEC=realserve"}
+	cmd.Stderr = os.Stderr
+	in, _ := cmd.StdinPipe()
+	outR, outW, _ := os.Pipe()
+	cmd.Stdout = outW
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	outW.Close()
+	defer outR.Close()
+	h, err := handshake(outR, in, DefaultMaxMessage, nil)
+	if err != nil {
+		cmd.Wait()
+		t.Fatalf("handshake: %v", err)
+	}
+	var st struct{ Limits map[string][2]uint64 }
+	err = h.Call(context.Background(), "state", nil, &st, nil)
+	h.Close()
+	cmd.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const unlimited = ^uint64(0)
+	for name, want := range map[string]uint64{"FSIZE": unlimited, "CPU": unlimited, "AS": unlimited, "DATA": unlimited, "CORE": 0} {
+		if had[name][1] < want {
+			continue // the test's own hard limit is lower: see above
+		}
+		if got := st.Limits[name]; got != [2]uint64{want, want} {
+			t.Errorf("RLIMIT_%s in the helper = %d, want %d", name, got, want)
+		}
 	}
 }
 

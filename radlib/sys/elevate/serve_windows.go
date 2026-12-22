@@ -46,11 +46,16 @@ func prepare() (Caller, error) {
 // channel opens the caller's pipe (SR0 I3) as a client that the server
 // may identify but not act as (SECURITY_IDENTIFICATION), checks it is a
 // pipe, and watches the server's process: when it exits the channel is
-// closed, so Serve ends.
+// closed, so Serve ends. Without a handle on that process (openPipe),
+// the pipes alone end the channel: Windows closes the caller's ends when
+// it exits.
 func channel(name string, c *Caller) (io.Reader, io.Writer, error) {
 	f, server, err := openPipe(name)
 	if err != nil {
 		return nil, nil, err
+	}
+	if server == 0 {
+		return f, f, nil
 	}
 	c.SID = processUser(server)
 	go func() {
@@ -61,10 +66,16 @@ func channel(name string, c *Caller) (io.Reader, io.Writer, error) {
 	return f, f, nil
 }
 
+// openProcess is OpenProcess; tests make it refuse.
+var openProcess = syscall.OpenProcess
+
 // openPipe opens the channel's two pipes as the helper does: name to
 // read, replyName(name) to write. It returns them with a handle on the
 // server's process (SYNCHRONIZE and query rights only), which must be
-// the same process for both.
+// the same process for both. The handle is 0 when this account may not
+// open that process: an administrator who approves a standard user's
+// prompt runs the helper as another user, and a process grants only its
+// own user, SYSTEM and its logon session.
 func openPipe(name string) (*duplex, syscall.Handle, error) {
 	if !validPipeName(name) {
 		return nil, 0, errors.New("elevate: not a radlib-elevate pipe name")
@@ -113,18 +124,27 @@ func openPipe(name string) (*duplex, syscall.Handle, error) {
 			// Hold the server's process from the first pipe on, so its
 			// pid cannot be reused by whoever serves the second.
 			server = pid
-			proc, err = syscall.OpenProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, server)
-			if err != nil {
+			proc, err = openProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, server)
+			if err == syscall.ERROR_ACCESS_DENIED {
+				proc = 0
+			} else if err != nil {
 				return fail(fmt.Errorf("elevate: the channel's server process: %w", err))
 			}
 			continue
 		}
-		if r, _ := syscall.WaitForSingleObject(proc, 0); pid != server || r == 0 {
+		gone := false
+		if proc != 0 {
+			r, _ := syscall.WaitForSingleObject(proc, 0)
+			gone = r == waitObject0
+		}
+		if pid != server || gone {
 			return fail(fmt.Errorf("elevate: the channel's pipes have different servers (%d, %d)", server, pid))
 		}
 	}
 	// The first pipe is still served, so its server was alive when
 	// OpenProcess ran: proc is that process, not a reuse of its pid.
+	// Without proc, the same check says that the first server was still
+	// there when the second pipe named the same pid.
 	// Start writes nothing before the helper's hello, so data already
 	// waiting is refused too: a closed pipe with data left in it would
 	// still peek as open.

@@ -1116,3 +1116,74 @@ func writeRecFile(t *testing.T, f *fixture, r *record) {
 	os.MkdirAll(filepath.Join(f.data, "radlib-install"), 0o700)
 	writeRec(t, f, r)
 }
+
+// TestMovedProgramMode: a moved AppImage gets the mode of a copied one,
+// whatever the download had.
+func TestMovedProgramMode(t *testing.T) {
+	for _, mode := range []fs.FileMode{0o777, 0o755 | fs.ModeSetuid, 0o500} {
+		f := setup(t, true)
+		if err := os.Chmod(f.src, mode); err != nil {
+			t.Fatal(err)
+		}
+		inst, err := Install(context.Background(), &Options{App: App{ID: testID, Name: "Pad"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if exists(f.src) {
+			t.Error("the AppImage was not moved")
+		}
+		if fi, err := os.Stat(inst.Target); err != nil || fi.Mode() != 0o755 {
+			t.Errorf("source %v: installed with %v %v", mode, fi.Mode(), err)
+		}
+	}
+}
+
+// TestRefusedRecordRecovery: every refusal names the record's file, and
+// the steps in the package doc lead to a working install.
+func TestRefusedRecordRecovery(t *testing.T) {
+	for name, spoil := range map[string]func(t *testing.T, f *fixture, rec string){
+		"damaged": func(t *testing.T, f *fixture, rec string) { os.WriteFile(rec, []byte("{"), 0o600) },
+		"another home": func(t *testing.T, f *fixture, rec string) {
+			b, err := os.ReadFile(rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.WriteFile(rec, []byte(strings.ReplaceAll(string(b), f.home, "/var"+f.home)), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t, true)
+			ctx := context.Background()
+			opt := &Options{App: f.app(), Command: "pad", KeepSource: true}
+			if _, err := Install(ctx, opt); err != nil {
+				t.Fatal(err)
+			}
+			rec := filepath.Join(f.data, "radlib-install", testID+".json")
+			spoil(t, f, rec)
+			_, ferr := Find(testID)
+			_, ierr := Install(ctx, opt)
+			uerr := Uninstall(ctx, testID, nil)
+			for what, err := range map[string]error{"Find": ferr, "Install": ierr, "Uninstall": uerr} {
+				if err == nil || !strings.Contains(err.Error(), rec) {
+					t.Errorf("%s: %v, want an error naming %s", what, err, rec)
+				}
+			}
+			if t.Failed() {
+				return
+			}
+			os.Remove(rec)
+			os.RemoveAll(filepath.Join(f.data, testID))
+			os.Remove(filepath.Join(f.bin, "pad"))
+			icons, _ := filepath.Glob(filepath.Join(f.data, "icons", "hicolor", "*", "apps", testID+".png"))
+			for _, p := range icons {
+				os.Remove(p)
+			}
+			if _, err := Install(ctx, opt); err != nil {
+				t.Errorf("Install after the recovery steps: %v", err)
+			}
+			if err := Uninstall(ctx, testID, nil); err != nil {
+				t.Errorf("Uninstall after it: %v", err)
+			}
+		})
+	}
+}

@@ -273,6 +273,11 @@ func placeProgram(w *writer, src, target string, move bool) error {
 			return err
 		}
 		if err := os.Rename(src, target); err == nil {
+			// The mode of a copy, not the download's, which may let
+			// others write the program.
+			if err := os.Chmod(target, 0o755); err != nil {
+				return err
+			}
 			return w.rehash(target)
 		}
 	}

@@ -414,27 +414,30 @@ func TestAppKey(t *testing.T) {
 	}
 }
 
-// Command-Q alone is the key that quits from a modal window (#111).
+// Command-Q alone is the key that quits while a dialog is open (#111).
 func TestQuitChord(t *testing.T) {
 	const capsLock = 1 << 16
 	for _, tc := range []struct {
-		key   Key
-		chars string
-		flags uint64
-		want  bool
+		chars, plain string
+		flags        uint64
+		want         bool
 	}{
-		{KeyQ, "q", nsCommand, true},
-		{KeyQ, "\u0439", nsCommand, true}, // a Russian layout
-		{KeyQ, "Q", nsCommand | capsLock, true},
-		{KeyQ, "q", nsCommand | nsShift, false},
-		{KeyQ, "q", nsCommand | nsControl, false},
-		{KeyQ, "q", nsCommand | nsOption, false},
-		{KeyQ, "q", 0, false},
-		{KeyW, "w", nsCommand, false},
-		{KeyUnknown, "", nsCommand, false},
+		{"q", "q", nsCommand, true},
+		{"Q", "Q", nsCommand | capsLock, true},
+		{"q", "\u0439", nsCommand, true}, // Russian
+		{"q", ";", nsCommand, true},      // Greek
+		{"\u0439", "q", nsCommand, true}, // no Latin letter with Command
+		{"x", "q", nsCommand, false},     // Dvorak - QWERTY Command: Cut
+		{"q", "'", nsCommand, true},      // and its Q
+		{"q", "q", nsCommand | nsShift, false},
+		{"q", "q", nsCommand | nsControl, false},
+		{"q", "q", nsCommand | nsOption, false},
+		{"q", "q", 0, false},
+		{"w", "w", nsCommand, false},
+		{"", "", nsCommand, false},
 	} {
-		if got := quitChord(tc.key, tc.chars, tc.flags); got != tc.want {
-			t.Errorf("quitChord(%v, %q, %#x) = %v", tc.key, tc.chars, tc.flags, got)
+		if got := quitChord(tc.chars, tc.plain, tc.flags); got != tc.want {
+			t.Errorf("quitChord(%q, %q, %#x) = %v", tc.chars, tc.plain, tc.flags, got)
 		}
 	}
 }

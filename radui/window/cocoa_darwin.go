@@ -360,19 +360,19 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
 			appKey := false
 			if b.kbFocus != nil {
-				code, chars := uint16(ev.SendUint("keyCode")), ev.Send("charactersIgnoringModifiers").GoString()
-				key := macKey(code, b.keys.TranslatePlain(code))
 				// Command-Q while a dialog is open quits like the
 				// standard Quit item. An app item with that key would
 				// get it as a KeyEvent in the dialog's window, which
 				// does not know its owner's items (#111).
-				if quitChord(key, chars, b.flags) && b.kbFocus.w.inModal() {
+				if quitChord(ev.Send("characters").GoString(), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) &&
+					b.kbFocus.w.inModal() {
 					if !ev.SendBool("isARepeat") {
 						b.menus.quit()
 					}
 					return
 				}
-				appKey = b.menus.appKey(ev, key, b.mods, b.flags)
+				code := uint16(ev.SendUint("keyCode"))
+				appKey = b.menus.appKey(ev, macKey(code, b.keys.TranslatePlain(code)), b.mods, b.flags)
 			}
 			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
 				return

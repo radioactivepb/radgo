@@ -1,0 +1,318 @@
+//go:build darwin
+
+package a11y_test
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// axNote is one notification an axObserver got.
+type axNote struct {
+	name string
+	elem darwin.ID // AXUIElementRef, retained
+	info darwin.ID // user info dictionary, retained, or 0
+}
+
+// axObserver listens to this process's accessibility notifications with
+// an AXObserver, as VoiceOver does. The notes arrive while the main
+// thread polls.
+type axObserver struct {
+	app, obs darwin.ID
+	cb       *ffi.Callback
+	mu       sync.Mutex
+	notes    []axNote
+}
+
+// observe starts an axObserver, or returns nil where the system does not let
+// this process be an accessibility client. Main thread only.
+func observe(t *testing.T, names ...string) *axObserver {
+	o := &axObserver{}
+	t.Helper()
+	// On a CI runner the test binary may be a client: failing there keeps
+	// this from passing without having looked.
+	refused := t.Logf
+	if os.Getenv("CI") != "" {
+		refused = t.Errorf
+	}
+	cb, err := ffi.NewCallback(func(a *ffi.CallbackArgs) {
+		// (observer, element, notification, info, refcon): keep only,
+		// the main thread waits for this.
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		n := axNote{name: darwin.ID(a.Ints[2]).GoString(), elem: darwin.ID(a.Ints[1]).Retain(), info: darwin.ID(a.Ints[3]).Retain()}
+		o.mu.Lock()
+		o.notes = append(o.notes, n)
+		o.mu.Unlock()
+	})
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	o.cb = cb
+	pid := uintptr(os.Getpid())
+	o.app = darwin.ID(ffi.Call(darwin.Func("AXUIElementCreateApplication"), pid))
+	if e := int32(ffi.Call(darwin.Func("AXObserverCreateWithInfoCallback"), pid, cb.Addr(), uintptr(unsafe.Pointer(&o.obs)))); e != 0 {
+		refused("no AXObserver: error %d", e)
+		return nil
+	}
+	for _, n := range names {
+		if e := int32(ffi.Call(darwin.Func("AXObserverAddNotification"), uintptr(o.obs), uintptr(o.app), uintptr(darwin.String(n)), 0)); e != 0 {
+			refused("cannot listen for %s: error %d (allow the terminal under Privacy & Security > Accessibility)", n, e)
+			return nil
+		}
+	}
+	src := ffi.Call(darwin.Func("AXObserverGetRunLoopSource"), uintptr(o.obs))
+	ffi.Call(darwin.Func("CFRunLoopAddSource"), ffi.Call(darwin.Func("CFRunLoopGetMain")), src, uintptr(darwin.Global("kCFRunLoopCommonModes")))
+	return o
+}
+
+// take returns the notes since the last take, after polling for a while.
+func (o *axObserver) take(app *window.App) []axNote {
+	pump(app, 100*time.Millisecond)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n := o.notes
+	o.notes = nil
+	return n
+}
+
+func (o *axObserver) close() {
+	src := ffi.Call(darwin.Func("AXObserverGetRunLoopSource"), uintptr(o.obs))
+	ffi.Call(darwin.Func("CFRunLoopRemoveSource"), ffi.Call(darwin.Func("CFRunLoopGetMain")), src, uintptr(darwin.Global("kCFRunLoopCommonModes")))
+	o.obs.Release()
+	o.app.Release()
+	// The callback's slot is not freed: a late call must find it.
+}
+
+// axAttr asks an AXUIElementRef for an attribute, or 0.
+func axAttr(e darwin.ID, name string) darwin.ID {
+	var v darwin.ID
+	ffi.Call(darwin.Func("AXUIElementCopyAttributeValue"), uintptr(e), uintptr(darwin.String(name)), uintptr(unsafe.Pointer(&v)))
+	return v.Send("autorelease")
+}
+
+// axNames is what the notes were about, as "notification role name".
+func axNames(notes []axNote) []string {
+	var out []string
+	for _, n := range notes {
+		s := n.name + " " + axAttr(n.elem, "AXRole").GoString()
+		if d := axAttr(n.elem, "AXDescription"); d != 0 {
+			s += " " + d.GoString()
+		} else if v := axAttr(n.elem, "AXValue"); v.SendBool("isKindOfClass:", darwin.Class("NSString")) {
+			s += " " + v.GoString()
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// axDump is everything an AXUIElementRef answers for its attributes, and
+// the names of its attributes with a parameter.
+func axDump(e darwin.ID) string {
+	var names, params darwin.ID
+	ffi.Call(darwin.Func("AXUIElementCopyAttributeNames"), uintptr(e), uintptr(unsafe.Pointer(&names)))
+	ffi.Call(darwin.Func("AXUIElementCopyParameterizedAttributeNames"), uintptr(e), uintptr(unsafe.Pointer(&params)))
+	var b strings.Builder
+	for i := range names.SendUint("count") {
+		n := names.Send("objectAtIndex:", int(i)).GoString()
+		b.WriteString(n + "=" + axAttr(e, n).Send("description").GoString() + "\n")
+	}
+	for i := range params.SendUint("count") {
+		b.WriteString(params.Send("objectAtIndex:", int(i)).GoString() + "()\n")
+	}
+	names.Send("autorelease")
+	params.Send("autorelease")
+	return b.String()
+}
+
+// TestVoiceOverE2E checks what VoiceOver needs to speak the letter the
+// caret moves to, an item of a list under the arrow keys and a dialog
+// that opens (issue #110), by listening to the notifications and asking
+// back as it does, and that no letter of a password gets out.
+func TestVoiceOverE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		var reqs []a11y.Request
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
+			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
+			Native:    func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		const secret = "ζψξ" // letters no attribute's name has
+		text := func(s string, a, b int) *a11y.Text { return &a11y.Text{Value: s, Caret: b, SelStart: a, SelEnd: b} }
+		tree := func(name, pass *a11y.Text, focus uint64, dialog bool) *a11y.Tree {
+			nodes := map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2, 3, 4}},
+				2: {ID: 2, Role: a11y.RoleTextField, Name: "Name", States: a11y.Focusable | a11y.Editable,
+					Bounds: gfx.Rect{X: 10, Y: 10, W: 200, H: 24}, Text: name},
+				3: {ID: 3, Role: a11y.RolePassword, Name: "Password", States: a11y.Focusable | a11y.Editable,
+					Bounds: gfx.Rect{X: 10, Y: 40, W: 200, H: 24}, Text: pass},
+				4: {ID: 4, Role: a11y.RoleList, Name: "Emoji", Children: []uint64{5, 6}, Bounds: gfx.Rect{X: 10, Y: 70, W: 200, H: 50}},
+				5: {ID: 5, Role: a11y.RoleListItem, Name: "grinning face", Bounds: gfx.Rect{X: 10, Y: 70, W: 20, H: 20}},
+				6: {ID: 6, Role: a11y.RoleListItem, Name: "winking face", Bounds: gfx.Rect{X: 30, Y: 70, W: 20, H: 20}},
+			}
+			if dialog {
+				nodes[1].Children = append(nodes[1].Children, 7)
+				nodes[7] = &a11y.Node{ID: 7, Role: a11y.RoleDialog, Name: "Delete note?", States: a11y.Modal, Children: []uint64{8, 9}, Bounds: gfx.Rect{W: 200, H: 100}}
+				nodes[8] = &a11y.Node{ID: 8, Role: a11y.RoleLabel, Name: "This cannot be undone.", Bounds: gfx.Rect{W: 200, H: 20}}
+				nodes[9] = &a11y.Node{ID: 9, Role: a11y.RoleButton, Name: "Cancel", States: a11y.Focusable, Bounds: gfx.Rect{W: 80, H: 20}}
+			}
+			return &a11y.Tree{Root: 1, Nodes: nodes, Focus: focus}
+		}
+		name := func(s string, a, b int) *a11y.Text {
+			tx := text(s, a, b)
+			ln := a11y.TextLine{End: len(s), Bounds: gfx.Rect{X: 12, Y: 14, W: float64(8 * len(s)), H: 16}}
+			for i := range len(s) + 1 {
+				ln.X = append(ln.X, 12+float64(8*i))
+			}
+			tx.Lines = []a11y.TextLine{ln}
+			return tx
+		}
+		ad.Update(1, tree(name("ab", 2, 2), text("", 0, 0), 2, false))
+		view := darwin.ID(w.Native())
+		kids := view.Send("accessibilityChildren")
+		field, pass, list := kids.Send("objectAtIndex:", 0), kids.Send("objectAtIndex:", 1), kids.Send("objectAtIndex:", 2)
+
+		// The questions about the text, and what may be set.
+		ad.Update(1, tree(name("a😀bc", 7, 7), text("", 0, 0), 2, false))
+		str := func(loc, n uint64) string {
+			return field.Send("accessibilityStringForRange:", darwin.Range{Loc: loc, Len: n}).GoString()
+		}
+		if a, b := str(1, 2), str(4, 1); a != "😀" || b != "c" {
+			t.Errorf("strings for ranges %q %q, want the emoji and c", a, b)
+		}
+		if s := field.Send("accessibilityStringForRange:", darwin.Range{Loc: 4, Len: 9}); s != 0 {
+			t.Errorf("a range past the end gave %q", s.GoString())
+		}
+		cf := view.Send("window").SendRect("contentRectForFrameRect:", view.Send("window").SendRect("frame"))
+		want := darwin.Rect{Origin: darwin.Point{X: cf.Origin.X + 60, Y: cf.Origin.Y + 200 - 30}, Size: darwin.Size{W: 8, H: 16}}
+		if r := field.SendRect("accessibilityFrameForRange:", darwin.Range{Loc: 4, Len: 1}); r != want {
+			t.Errorf("frame of the last letter %+v, want %+v", r, want)
+		}
+		allowed := func(e darwin.ID, sel string) bool {
+			return e.SendBool("isAccessibilitySelectorAllowed:", darwin.Sel(sel))
+		}
+		if !allowed(field, "setAccessibilitySelectedTextRange:") || !allowed(field, "setAccessibilityValue:") {
+			t.Error("the field's selection or text cannot be set: VoiceOver reads no letter")
+		}
+		if allowed(field, "setAccessibilityMaxValue:") {
+			t.Error("everything about the field can be set")
+		}
+		if allowed(pass, "setAccessibilitySelectedTextRange:") || allowed(pass, "setAccessibilityValue:") {
+			t.Error("the password field's text can be set")
+		}
+		field.Send("setAccessibilitySelectedTextRange:", darwin.Range{Loc: 1, Len: 2})
+		field.Send("setAccessibilityValue:", darwin.String("new"))
+		pump(app, 50*time.Millisecond)
+		if !slices.Equal(reqs, []a11y.Request{
+			{Window: 1, Node: 2, Kind: a11y.SetSelection, Start: 1, End: 5},
+			{Window: 1, Node: 2, Kind: a11y.SetText, Str: "new"},
+		}) {
+			t.Errorf("requests %+v", reqs)
+		}
+		reqs = nil
+
+		o := observe(t, "AXSelectedTextChanged", "AXValueChanged", "AXFocusedUIElementChanged", "AXSelectedChildrenChanged", "AXAnnouncementRequested")
+		if o == nil {
+			return
+		}
+		defer o.close()
+		step := func(what string, tr *a11y.Tree, want ...string) []axNote {
+			o.take(app)
+			ad.Update(1, tr)
+			notes := o.take(app)
+			got := axNames(notes)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: notifications %q, want %q", what, got, want)
+			}
+			for _, n := range notes {
+				if s := axDump(n.elem) + n.info.Send("description").GoString(); strings.ContainsAny(s, secret) {
+					t.Errorf("%s: %s tells the password: %s", what, n.name, s)
+				}
+			}
+			return notes
+		}
+		step("caret left", tree(name("a😀bc", 6, 6), text("", 0, 0), 2, false), "AXSelectedTextChanged AXTextField Name")
+		step("typing", tree(name("a😀bdc", 7, 7), text("", 0, 0), 2, false),
+			"AXSelectedTextChanged AXTextField Name", "AXValueChanged AXTextField Name")
+
+		// The password, even if a tree carries it in the clear.
+		step("to the password", tree(name("a", 1, 1), text(secret, 0, 0), 3, false),
+			"AXSelectedTextChanged AXTextField Name", "AXValueChanged AXTextField Name", "AXFocusedUIElementChanged AXTextField Password")
+		step("caret in the password", tree(name("a", 1, 1), text(secret, 2, 2), 3, false))
+		step("typing a password", tree(name("a", 1, 1), text(secret+secret, 4, 8), 3, false))
+		if s := pass.Send("accessibilityValue"); s != 0 {
+			t.Errorf("password value %q", s.GoString())
+		}
+		client := axAttr(o.app, "AXFocusedUIElement")
+		if d := axDump(client); strings.ContainsAny(d, secret) || strings.Contains(d, "AXStringForRange") || !strings.Contains(d, "AXSecureTextField") {
+			t.Errorf("the password field answers:\n%s", d)
+		}
+
+		// A list says which item the arrow keys are on.
+		step("into the list", tree(name("a", 1, 1), text(secret, 0, 0), 5, false),
+			"AXFocusedUIElementChanged AXStaticText grinning face", "AXSelectedChildrenChanged AXList Emoji")
+		step("next item", tree(name("a", 1, 1), text(secret, 0, 0), 6, false),
+			"AXFocusedUIElementChanged AXStaticText winking face", "AXSelectedChildrenChanged AXList Emoji")
+		picked := list.Send("accessibilitySelectedChildren")
+		if n := picked.SendUint("count"); n != 1 || picked.Send("objectAtIndex:", 0).Send("accessibilityValue").GoString() != "winking face" {
+			t.Errorf("the list has %d selected children, want the winking face", n)
+		}
+
+		// A dialog is announced once, some time after its button got the
+		// focus, or VoiceOver would cut the announcement off.
+		var notes []axNote
+		ad.Update(1, tree(name("a", 1, 1), text(secret, 0, 0), 9, true))
+		for end := time.Now().Add(20 * time.Second); len(notes) < 2 && time.Now().Before(end); {
+			notes = append(notes, o.take(app)...)
+		}
+		if got := axNames(notes); !slices.Equal(got, []string{"AXFocusedUIElementChanged AXButton Cancel", "AXAnnouncementRequested AXApplication"}) {
+			t.Errorf("dialog: notifications %q, want the focus and then an announcement", got)
+		} else {
+			said := notes[1].info.Send("objectForKey:", darwin.String("AXAnnouncementKey")).GoString()
+			if !strings.HasPrefix(said, "Delete note? ") || !strings.HasSuffix(said, ". This cannot be undone.") {
+				t.Errorf("announced %q", said)
+			}
+			t.Logf("announced %q", said)
+		}
+		step("dialog again", tree(name("a", 1, 1), text(secret, 0, 0), 9, true))
+		if n := list.Send("accessibilitySelectedChildren").SendUint("count"); n != 0 {
+			t.Errorf("the list kept %d selected children after the focus left", n)
+		}
+	})
+}

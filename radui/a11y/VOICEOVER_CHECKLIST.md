@@ -96,9 +96,9 @@ is that the role, name, value and state are all there and right.
 26. "Disabled, dimmed, button" (or "unavailable"). VO-Space. Expected:
     nothing happens, status bar unchanged.
 27. "Themed, button". "Confirm…, button": VO-Space opens a dialog.
-    Expected: VoiceOver moves into it or says "Delete file?, dialog"
-    (or "web dialog"/"application dialog"); the text "This cannot be
-    undone." is reachable with VO-Right; buttons "Cancel", "Delete".
+    Expected: "Cancel, button", and then "Delete file? dialog. This
+    cannot be undone." (the title may also be said before "Cancel"); the
+    text "This cannot be undone." is reachable with VO-Right; buttons "Cancel", "Delete".
     VO-Space on Cancel. Expected: dialog closes, status "Confirmed:
     false", focus returns to "Confirm…".
 28. "Toggles, heading". "Check me, unchecked, checkbox". VO-Space.
@@ -150,17 +150,18 @@ is that the role, name, value and state are all there and right.
 40. VO-Left/Right to the tab list, VO-Space on "Text". Expected: "Text,
     selected, tab"; page content changes; "Controls" is no longer
     selected.
-41. "Text input, heading". "Your name, text field" (placeholder as the
+41. "Text input, heading". "Your name, edit text" (placeholder as the
     name). Interact or Tab into it, type "Ann". Expected: letters
-    echoed; VO-Left/Right inside reads characters; Enter: status
+    echoed; Left and Right (without VO) say the letter the caret passes,
+    Shift-Right "n selected"; Enter: status
     "Hello, Ann".
 42. Tab to "Password, secure text field". Type "abc". Expected:
-    VoiceOver says "bullet" (or a click) per key, never the letters.
+    VoiceOver says "bullet" (or a click, or nothing) per key, never the
+    letters, also when Left and Right move the caret.
 43. Tab to the text area: "text area" (or "edit text"), reads its
     contents from the start "Type here...". Ctrl-Option-Right/Left move
     by word, VO-Shift-Up/Down... Expected: line navigation with Up/Down
-    arrows reads the current line. (Known gap: no per-line geometry on
-    macOS, so the VoiceOver cursor box may cover the whole area.)
+    arrows reads the current line.
 44. The rich text: "Rich text mixes bold, ..." as static text, with a
     "links, link" inside. VO-Space on the link. Expected: status
     "Link: https://example.com".

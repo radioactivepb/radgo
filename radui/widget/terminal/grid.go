@@ -65,12 +65,17 @@ type clipper interface{ Clip() image.Rectangle }
 // the painter and dirty.go must agree on it.
 func snapPx(v float64) int { return int(math.Floor(v + 0.5 + 1e-6)) }
 
-// viewPx is the part of the grid that is shown, in device pixels from
-// its origin: whole rows downwards, and sideways up to the widget's
-// edge, so that a wide glyph in the last column is not cut.
-func (c *core) viewPx() image.Rectangle {
+// viewPx is where the grid goes when the widget's top left corner is at
+// (x, y) in device pixels: the grid's origin, and the part of the grid
+// that is shown, relative to it. That is whole rows downwards, and
+// sideways up to the widget's edge, so that a wide glyph in the last
+// column is not cut. It never reaches past a pixel the widget has a part
+// of.
+func (c *core) viewPx(x, y float64) (origin image.Point, view image.Rectangle) {
 	sz, s := c.base.Size(), c.mScale
-	return image.Rect(-int(math.Ceil(s)), 0, int(math.Ceil((sz.W-pad)*s)), min(c.rows*c.cellPx[1], int((sz.H-pad)*s)))
+	origin = image.Pt(snapPx(x+pad*s), snapPx(y+pad*s))
+	right, bottom := int(math.Floor(x+sz.W*s+1e-6)), int(math.Floor(y+sz.H*s+1e-6))
+	return origin, image.Rect(-int(math.Ceil(s)), 0, right-origin.X, min(c.rows*c.cellPx[1], bottom-origin.Y))
 }
 
 // paint draws the grid, the selection, find marks, the cursor, the input
@@ -80,19 +85,22 @@ func (c *core) viewPx() image.Rectangle {
 func (c *core) paint(p *widget.Painter) {
 	c.metrics()
 	ps := &c.ps
-	*ps = paintState{w: c.cellPx[0], h: c.cellPx[1], thick: lineThick(c.cellPx[1]), view: c.viewPx()}
+	*ps = paintState{w: c.cellPx[0], h: c.cellPx[1], thick: lineThick(c.cellPx[1])}
 	ps.fg, ps.bg, ps.cur, ps.selFG, ps.selBG = c.shownColors()
 	m, s := p.Canvas.Transform(), c.mScale
 	_, glyphs := p.Canvas.(text.GlyphDrawer)
 	ps.device = !glyphs && m.B == 0 && m.C == 0 && m.A == m.D && math.Abs(m.A-s) < 1e-9
-	ps.clip = ps.view
 	if ps.device {
-		ps.ox, ps.oy = snapPx(m.E+pad*s), snapPx(m.F+pad*s)
+		var o image.Point
+		o, ps.view = c.viewPx(m.E, m.F)
+		ps.ox, ps.oy, ps.clip = o.X, o.Y, ps.view
 		ps.px = gfx.Translate(float64(ps.ox), float64(ps.oy))
 		if cl, ok := p.Canvas.(clipper); ok {
 			ps.clip = ps.clip.Intersect(cl.Clip().Sub(image.Pt(ps.ox, ps.oy)))
 		}
 	} else {
+		_, ps.view = c.viewPx(0, 0)
+		ps.clip = ps.view
 		ps.px = gfx.Scale(1/s, 1/s).Then(gfx.Translate(pad, pad)).Then(m)
 	}
 	ps.lg = gfx.Scale(s, s).Then(ps.px)

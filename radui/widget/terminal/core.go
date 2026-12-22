@@ -94,6 +94,7 @@ type core struct {
 	blinkOff   bool
 	blinkAt    [2]int // where the cursor was, and whether it moved since the last blink
 	blinkMoved bool
+	blinkRoot  *widget.Root // whose timer stopBlink stops
 	stopBlink  func()
 	preedit    string
 

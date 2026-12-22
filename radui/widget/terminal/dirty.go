@@ -35,6 +35,8 @@ type rowKey struct {
 	marks      uint64 // a hash of the find marks on the row, 0 for none
 	link       uint16 // the hovered link, if the row has a part of it
 	// The cursor and the text an input method composes, on its row.
+	// cursorX is the column plus one, also while the cursor is hidden:
+	// screen readers follow it, and hear of changes with a repaint.
 	cursorX int
 	cursor  uint8
 	preedit string
@@ -98,14 +100,15 @@ func (c *core) refresh() {
 	// off.
 	delta := c.movedRows(old.rows, now.rows)
 	move := delta*h + now.frac - old.frac
-	x, y := c.originIn()
-	view := c.viewPx()
+	wr := c.base.WindowRect()
+	origin, view := c.viewPx(wr.X*c.mScale, wr.Y*c.mScale)
+	y := float64(origin.Y)/c.mScale - wr.Y // the grid's top in the widget
 	if move != 0 {
 		area := gfx.Rect{Y: y, W: a.size.W, H: float64(view.Dy()) / c.mScale}
 		if now.bar.ok {
 			area.W = strip.X // the bar stays; its strip is repainted
 		}
-		if old.bar.ok != now.bar.ok || strip.X < x || !termhook.Scrolled(c.base, area, gfx.Point{Y: float64(move) / c.mScale}) {
+		if old.bar.ok != now.bar.ok || strip.X < pad || !termhook.Scrolled(c.base, area, gfx.Point{Y: float64(move) / c.mScale}) {
 			c.base.Invalidate()
 			return
 		}
@@ -134,13 +137,6 @@ func (c *core) refresh() {
 	if old.bar != now.bar || move != 0 && now.bar.ok {
 		termhook.Invalidate(c.base, strip)
 	}
-}
-
-// originIn is where the painter puts the grid's origin, in the widget's
-// coordinates: pad, rounded to a device pixel of the window.
-func (c *core) originIn() (x, y float64) {
-	wr, s := c.base.WindowRect(), c.mScale
-	return float64(snapPx((wr.X+pad)*s))/s - wr.X, float64(snapPx((wr.Y+pad)*s))/s - wr.Y
 }
 
 // syncText gives each screen row that changed a new number. The numbers
@@ -199,11 +195,9 @@ func (c *core) rowKeys(rows []rowKey, frac int) []rowKey {
 				}
 			}
 		}
-		if ln == cursor {
-			if k.cursor = c.cursorLook(); k.cursor != cursorHidden || c.preedit != "" {
-				k.cursorX, _ = c.scr.Cursor()
-			}
-			k.preedit = c.preedit
+		if ln == cursor && c.showCursor {
+			x, _ := c.scr.Cursor()
+			k.cursorX, k.cursor, k.preedit = x+1, c.cursorLook(), c.preedit
 		}
 		rows = append(rows, k)
 	}
@@ -259,7 +253,7 @@ func (c *core) syncBlink() {
 	want := c.showCursor && m.CursorVisible && m.CursorBlink && c.base.Focused() && r != nil
 	x, y := c.scr.Cursor()
 	at := [2]int{x, y}
-	if want && c.stopBlink != nil {
+	if want && c.stopBlink != nil && c.blinkRoot == r {
 		if at != c.blinkAt {
 			c.blinkOff, c.blinkAt, c.blinkMoved = false, at, true
 		}
@@ -269,7 +263,7 @@ func (c *core) syncBlink() {
 		c.stopBlink()
 		c.stopBlink = nil
 	}
-	c.blinkOff, c.blinkAt, c.blinkMoved = false, at, false
+	c.blinkOff, c.blinkAt, c.blinkMoved, c.blinkRoot = false, at, false, r
 	if !want {
 		return
 	}

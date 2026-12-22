@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/internal/testhook"
@@ -219,7 +220,7 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 		scale   float64
 		buffers int
 		keep    bool
-	}{{1, 1, false}, {1.25, 3, true}, {1.5, 2, false}, {2, 2, true}, {1.1, 1, false}} {
+	}{{1, 1, false}, {1.25, 3, true}, {1.5, 2, false}, {2, 2, true}, {1.1, 1, false}, {1.6, 2, true}, {1.15, 3, false}, {1.75, 1, false}} {
 		t.Run(fmt.Sprintf("%v-%d", cfg.scale, cfg.buffers), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(63, uint64(i)))
 			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}})
@@ -587,5 +588,102 @@ func BenchmarkWriteLine(b *testing.B) {
 		if i%1000 == 999 {
 			r.frame()
 		}
+	}
+}
+
+// TestDamageClippedView scrolls a View whose lower part an outer
+// ScrollView hides, several times in one frame with changes between.
+func TestDamageClippedView(t *testing.T) {
+	v := NewView(&Options{Scrollback: 100})
+	c := v.c
+	sv := widget.NewScrollView(widget.Column(widget.WithSize(v, 0, 260), widget.WithSize(widget.NewLabel("end"), 0, 200)))
+	host := &bufHost{w: 330, h: 190, scale: 1, bufs: make([]*gfx.Surface, 1)}
+	r := newDirtyRig(t, sv, c, host, widget.Dark)
+	v.Focus()
+	for i := range 80 {
+		c.write([]byte(fmt.Sprintf("line %d\r\n", i)))
+	}
+	r.frame()
+	r.check("start")
+	// The last row the window shows goes out of it, changes, and comes
+	// back.
+	edge := int((float64(host.h)-v.WindowRect().Y-pad)/c.ch) - 1
+	c.write([]byte(fmt.Sprintf("\x1b[%d;1H", edge+1)))
+	r.frame()
+	r.check("cursor")
+	c.scrollLines(-2)
+	v.IME(window.IMEEvent{Preedit: "new"})
+	c.scrollLines(2)
+	r.frame()
+	r.check("there and back")
+	rng := rand.New(rand.NewPCG(63, 1))
+	for i := range 200 {
+		var did []string
+		for range 2 + rng.IntN(4) {
+			switch rng.IntN(5) {
+			case 0:
+				n := rng.IntN(7) - 3
+				c.scrollLines(n)
+				did = append(did, fmt.Sprint("scroll ", n))
+			case 1:
+				s := fmt.Sprintf("\x1b[%dS", 1+rng.IntN(4))
+				c.write([]byte(s))
+				did = append(did, fmt.Sprintf("%q", s))
+			case 2:
+				s := fmt.Sprintf("\x1b[%d;%dHx%d", 1+rng.IntN(c.rows), 1+rng.IntN(20), i)
+				c.write([]byte(s))
+				did = append(did, fmt.Sprintf("%q", s))
+			case 3:
+				v.IME(window.IMEEvent{Preedit: strings.Repeat("p", rng.IntN(4))})
+				did = append(did, "preedit")
+			case 4:
+				p := gfx.Point{Y: float64(rng.IntN(200))}
+				sv.ScrollTo(p)
+				did = append(did, fmt.Sprint("outer ", p.Y))
+			}
+		}
+		r.frame()
+		r.check(fmt.Sprintf("step %d, %s", i, strings.Join(did, ", ")))
+	}
+}
+
+// TestBlinkOtherRoot moves a View, its cursor off in a blink, to another
+// window: the cursor blinks on there.
+func TestBlinkOtherRoot(t *testing.T) {
+	v := NewView(nil)
+	c := v.c
+	r := newDirtyRig(t, v, c, &bufHost{w: 400, h: 200, scale: 1, bufs: make([]*gfx.Surface, 1)}, widget.Dark)
+	v.Focus()
+	c.write([]byte("\x1b[5 q"))
+	r.now = r.now.Add(blinkTime)
+	r.frame()
+	if !c.blinkOff {
+		t.Fatal("not off")
+	}
+	r.root.SetContent(nil)
+	r = newDirtyRig(t, widget.NewLabel(""), c, &bufHost{w: 400, h: 200, scale: 1, bufs: make([]*gfx.Surface, 1)}, widget.Dark)
+	r.root.SetContent(v)
+	v.Focus()
+	for i := range 4 {
+		r.frame()
+		if off := i%2 == 1; c.blinkOff != off {
+			t.Fatalf("blink %d: off %v", i, c.blinkOff)
+		}
+		r.now = r.now.Add(blinkTime)
+	}
+}
+
+// TestHiddenCaretAccess checks that a screen reader is told where a
+// hidden cursor moves.
+func TestHiddenCaretAccess(t *testing.T) {
+	v, h, p := newViewH(t)
+	feed(t, h, p, v, "hello world\x1b[?25l\x1b[1G")
+	e := h.Find(a11y.RoleTerminal, "Terminal")
+	if got := e.Caret(); got != 0 {
+		t.Fatalf("caret %d", got)
+	}
+	feed(t, h, p, v, "\x1b[1;6H")
+	if got := e.Caret(); got != 5 {
+		t.Fatalf("caret %d after a move, want 5", got)
 	}
 }

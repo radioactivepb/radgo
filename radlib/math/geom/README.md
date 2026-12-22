@@ -1511,7 +1511,7 @@ func MinkowskiSum(a, b Polygon, opt *BoolOptions) (MultiPolygon, error)
 
 MinkowskiSum returns the Minkowski sum of a and b, \{p \+ q : p in a, q in b\}, as a valid MultiPolygon: the area a covers when its origin moves over every point of b. a and b may have holes and need not be valid; each is first cleaned as [Clean](<#Clean>)(MultiPolygon\{p\}.RingSet()) does. A polygon with no area gives an empty result.
 
-MinkowskiSum(a, b.Transform(Scale(\-1, \-1))) gives \{p − q\}, what Clipper2 calls the Minkowski difference. It grows a; it is not an erosion. To erode a by b (\{p : p \+ q in a for every q in b\}), put a as a hole in a rectangle larger than a by more than b's size on every side, take the sum of that frame with b turned half a turn, and subtract the sum from a.
+MinkowskiSum(a, b.Transform(Scale(\-1, \-1))) gives \{p − q\}, what Clipper2 calls the Minkowski difference. It grows a; it is not an erosion. The erosion of a by b, \{p : p \+ q in a for every q in b\}, is the box of a eroded by b's box, minus the sum of −b with the parts of a's box outside a; the example shows how.
 
 The sum is the union of a parallelogram for every pair of edges of a and b, with a translated to one vertex of each ring of b and b to one vertex of each ring of a. It needs 4·n·m raw vertices for inputs of n and m vertices; above MaxVertices it fails with [ErrTooLarge](<#ErrNonFinite>). Two convex polygons without holes take a faster path: their edges merged by angle, n \+ m vertices.
 
@@ -1520,6 +1520,66 @@ opt.Grid is the snap step as for [Boolean](<#Boolean>). Zero means the smallest 
 Errors: [ErrNonFinite](<#ErrNonFinite>) (an [InputError](<#InputError>) with Input 0 for a, 1 for b) for a NaN or infinite coordinate; [ErrTooLarge](<#ErrNonFinite>) for too many vertices or too much work; [ErrRange](<#ErrNonFinite>) when the coordinates do not fit the grid.
 
 Experimental: new in 0.3.
+
+<details><summary>Example</summary>
+<p>
+
+MinkowskiSum grows a polygon. Eroding one (keeping the points p with p \+ q inside for every q of the tool) takes the complement: erode the box, then cut away the sum of the reflected tool with the parts of the box outside the polygon.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/math/geom"
+)
+
+func main() {
+	plate := geom.Polygon{
+		Outer: geom.Ring{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+		Holes: []geom.Ring{{{4, 4}, {4, 6}, {6, 6}, {6, 4}}},
+	}
+	tool := geom.Polygon{Outer: geom.Ring{{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}}
+
+	grown, err := geom.MinkowskiSum(plate, tool, nil)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("grown:", grown.Area())
+
+	box, tb := plate.Bounds(), tool.Bounds()
+	outside, err := geom.Difference(geom.MultiPolygon{{Outer: box.Ring()}}, geom.MultiPolygon{plate}, nil)
+	if err != nil {
+		panic(err)
+	}
+	var cut []geom.Polygon
+	for _, p := range outside {
+		s, err := geom.MinkowskiSum(p, tool.Transform(geom.Scale(-1, -1)), nil)
+		if err != nil {
+			panic(err)
+		}
+		cut = append(cut, s...)
+	}
+	inner := geom.Rect{Min: box.Min.Sub(tb.Min), Max: box.Max.Sub(tb.Max)}
+	eroded, err := geom.Boolean(geom.OpDifference,
+		geom.RingSet{Rings: []geom.Ring{inner.Ring()}}, geom.MultiPolygon(cut).RingSet(), nil)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("eroded:", eroded.Area(), eroded[0].Holes)
+}
+```
+
+#### Output
+
+```
+grown: 120
+eroded: 72 [[{3.5 3.5} {3.5 6.5} {6.5 6.5} {6.5 3.5}]]
+```
+
+</p>
+</details>
 
 <a name="MinkowskiSweep"></a>
 ### func MinkowskiSweep

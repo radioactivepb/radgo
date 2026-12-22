@@ -43,15 +43,19 @@ Options.Username and Password are sent with HTTP Basic authentication up front. 
 - the endpoint's origin \(scheme, host and port\), and
 - an https URL on the same port whose host has the same registrable domain as the endpoint \(net/psl, private suffixes included, so a.github.io and b.github.io differ\), when the endpoint is https too. iCloud needs this: the principal on caldav.icloud.com names a home set on pNN\-caldav.icloud.com. IP addresses match only their own origin.
 
+Options.LimitAuthToEndpoint narrows this to the endpoint's own path and what is below it, on the endpoint's origin only. It is off by default, because it breaks iCloud.
+
 Requests to any other URL, including redirects, carry no credentials: those fields are removed even from a request given to Do. A redirect from https to http is never followed. New refuses credentials over plain http to a host other than "localhost" or a loopback IP with ErrInsecureAuth unless Options.AllowInsecureAuth is set.
 
 Members of an answer whose href is on an origin that would not get the credentials are dropped from results, so a server cannot point the Client at a third party.
 
-Other schemes, such as OAuth bearer tokens \(Google\), come from the http.Client's Transport \(auth/oauth2.Transport\), which keeps its own stricter same\-origin rule. Digest and NTLM are not built in; wrap an http.RoundTripper for them.
+Other schemes, such as OAuth bearer tokens \(Google\), come from the http.Client's Transport \(auth/oauth2.Transport\), which keeps its own stricter same\-origin rule. Digest and NTLM are not built in; wrap an http.RoundTripper for them. What the Transport or a cookie Jar in Options.Client adds follows their own rules, not the ones above.
 
 ### Redirects
 
-The Client follows 301, 302, 307 and 308 itself, keeping the method and body, because net/http turns a redirected PROPFIND into a GET \(Nextcloud answers PROPFIND on /.well\-known/caldav with 301\). 303 becomes GET. A request whose body cannot be sent again \(Put with a streamed reader\) gets the redirect back as a \*StatusError.
+The Client follows 301, 302, 307 and 308 itself, keeping the method and body, because net/http turns a redirected PROPFIND into a GET \(Nextcloud answers PROPFIND on /.well\-known/caldav with 301\). A 303 is followed for GET and HEAD only. A redirect that is not followed comes back as a \*StatusError: 303 for another method, https to http, and a request whose body cannot be sent again \(Put with a streamed reader\).
+
+A redirect may lead to any host. Each hop is checked by itself against the rule above: a hop to a URL that does not get credentials is still sent, but without them. The method, the body \(a file being Put, too\) and every other field do go there: the rest of Options.Header, fields set on a request given to Do, lock tokens and Destination. So keep secrets such as an API key out of other fields, or set Options.MaxRedirects to a negative value to follow no redirects.
 
 ### Limits
 
@@ -334,7 +338,7 @@ DiscoverService finds the CalDAV or CardDAV server for input \(RFC 6764\) and re
 
 For an email address or domain it looks up the \_caldavs.\_tcp \(or \_carddavs.\_tcp\) SRV record and its TXT "path=" record, then tries https://\<domain\>/.well\-known/caldav. Each candidate is checked with a PROPFIND for DAV:current\-user\-principal; the first that answers with 207 wins, and its URL after redirects becomes the endpoint. opt configures the probing Client and the returned one.
 
-Only TLS is used: the plain \_caldav.\_tcp record is not. An SRV target whose registrable domain differs from the input's is skipped, because DNS answers are not authenticated and the credentials would go there \(RFC 6764 section 8\); pass the server's URL directly for a provider that hosts a custom domain. A well\-known redirect to another site is refused for the same reason.
+Only TLS is used: the plain \_caldav.\_tcp record is not. An SRV target whose registrable domain differs from the input's is skipped, because DNS answers are not authenticated and the credentials would go there \(RFC 6764 section 8\); pass the server's URL directly for a provider that hosts a custom domain. A well\-known redirect to another site is refused for the same reason. With Options.LimitAuthToEndpoint any redirect out of the start URL's path is refused, which most well\-known URLs need: pass the server's URL instead of an address or domain. Every start URL tried, the SRV target included, gets the credentials.
 
 <a name="New"></a>
 ### func New
@@ -962,6 +966,15 @@ type Options struct {
     // other than loopback. False means New returns ErrInsecureAuth for
     // such an endpoint.
     AllowInsecureAuth bool
+    // LimitAuthToEndpoint sends credentials only to the endpoint and to
+    // paths below it on the same origin, so another user's folder on the
+    // server, or another host of the same site, never gets them. False
+    // means the wider rule in the package doc, which iCloud needs. With
+    // true, requests elsewhere are still sent, without credentials, so
+    // the endpoint must hold everything the app uses: for CalDAV and
+    // CardDAV the principal and the home set too, such as
+    // "https://cloud.example.com/remote.php/dav/". New in 0.3.
+    LimitAuthToEndpoint bool
     // Header holds extra fields for every request, such as User-Agent.
     // Authorization, Cookie and Proxy-Authorization here are credentials:
     // they follow the same rule as Username and Password. Nil means none.

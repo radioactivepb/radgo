@@ -63,6 +63,10 @@
 //     home set on pNN-caldav.icloud.com. IP addresses match only their
 //     own origin.
 //
+// Options.LimitAuthToEndpoint narrows this to the endpoint's own path and
+// what is below it, on the endpoint's origin only. It is off by default,
+// because it breaks iCloud.
+//
 // Requests to any other URL, including redirects, carry no credentials:
 // those fields are removed even from a request given to Do. A redirect
 // from https to http is never followed. New refuses credentials over
@@ -76,15 +80,25 @@
 // Other schemes, such as OAuth bearer tokens (Google), come from the
 // http.Client's Transport (auth/oauth2.Transport), which keeps its own
 // stricter same-origin rule. Digest and NTLM are not built in; wrap an
-// http.RoundTripper for them.
+// http.RoundTripper for them. What the Transport or a cookie Jar in
+// Options.Client adds follows their own rules, not the ones above.
 //
 // # Redirects
 //
 // The Client follows 301, 302, 307 and 308 itself, keeping the method
 // and body, because net/http turns a redirected PROPFIND into a GET
-// (Nextcloud answers PROPFIND on /.well-known/caldav with 301). 303
-// becomes GET. A request whose body cannot be sent again (Put with a
-// streamed reader) gets the redirect back as a *StatusError.
+// (Nextcloud answers PROPFIND on /.well-known/caldav with 301). A 303 is
+// followed for GET and HEAD only. A redirect that is not followed comes
+// back as a *StatusError: 303 for another method, https to http, and a
+// request whose body cannot be sent again (Put with a streamed reader).
+//
+// A redirect may lead to any host. Each hop is checked by itself against
+// the rule above: a hop to a URL that does not get credentials is still
+// sent, but without them. The method, the body (a file being Put, too)
+// and every other field do go there: the rest of Options.Header, fields
+// set on a request given to Do, lock tokens and Destination. So keep
+// secrets such as an API key out of other fields, or set
+// Options.MaxRedirects to a negative value to follow no redirects.
 //
 // # Limits
 //

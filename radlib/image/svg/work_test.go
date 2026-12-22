@@ -1,7 +1,11 @@
 package svg
 
 import (
+	"bytes"
+	"encoding/base64"
 	"fmt"
+	"image"
+	"image/png"
 	"math"
 	"strings"
 	"testing"
@@ -72,6 +76,15 @@ func TestRenderWorkBudget(t *testing.T) {
 		return `<filter id="f" filterUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000">` + prims + `</filter>` +
 			strings.Repeat(`<rect width="20" height="20" fill="red" filter="url(#f)"`+attr+`/>`, n)
 	}
+	// turned draws n squares, each at an angle of its own, so that what
+	// they share is rendered again for each.
+	turned := func(attr string, n int) string {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, `<g transform="rotate(%d.5)"><rect width="20" height="20" fill="red" %s/></g>`, i, attr)
+		}
+		return b.String()
+	}
 	full := `<rect x="-900" y="-900" width="2000" height="2000" fill="red" fill-opacity=".5"/>`
 	cases := []struct {
 		name, body string
@@ -80,6 +93,9 @@ func TestRenderWorkBudget(t *testing.T) {
 		{"tiles", filtered(strings.Repeat(`<feTile/>`, 255), "", 60), true},
 		{"colour spaces", filtered(strings.Repeat(`<feOffset/><feOffset color-interpolation-filters="sRGB"/>`, 127), "", 60), true},
 		{"lighting", filtered(strings.Repeat(`<feSpecularLighting><fePointLight z="5"/></feSpecularLighting>`, 255), "", 60), true},
+		{"big path in a tile", `<pattern id="p" patternUnits="userSpaceOnUse" width="1" height="1"><path d="M0 0` + strings.Repeat("h1", 20000) + `"/></pattern>` + turned(`fill="url(#p)"`, 500), true},
+		{"dashes in a tile", `<pattern id="p" patternUnits="userSpaceOnUse" width="1" height="1"><path d="M0 0H20000" stroke="red" stroke-dasharray=".5"/></pattern>` + turned(`fill="url(#p)"`, 500), true},
+		{"shared clip path", `<clipPath id="c"><path d="M0 0` + strings.Repeat("h1", 20000) + `V20z"/></clipPath>` + turned(`clip-path="url(#c)"`, 500), true},
 		{"rotated", filtered(`<feOffset/>`, ` transform="rotate(3)"`, 3000), false},
 		{"shapes in a filter", `<filter id="f" filterUnits="userSpaceOnUse" x="-1000" y="-1000" width="3000" height="3000"><feTile/></filter><g filter="url(#f)">` + strings.Repeat(full, 2000) + `</g>`, true},
 		{"shapes in a pattern", `<pattern id="p" patternUnits="userSpaceOnUse" width="3000" height="3000">` + strings.Repeat(full, 2000) + `</pattern><rect width="20" height="20" fill="url(#p)"/>`, true},
@@ -123,6 +139,56 @@ func TestIncompleteMaskHides(t *testing.T) {
 			t.Fatalf("budget %d: masked content shows: %v", limit, c)
 		}
 	}
+}
+
+// The same holds when another limit is what stops the mask.
+func TestMaskOverLayerLimitHides(t *testing.T) {
+	doc, err := ParseString(cvHead+`<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="20" height="20"><rect width="20" height="20" fill="white"/><g opacity=".999"><rect width="20" height="20"/><rect width="20" height="20"/></g></mask><rect width="20" height="20" fill="red" mask="url(#m)"/></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []int64{0, minLive} {
+		s := gfx.NewSurface(20, 20)
+		r := newRenderer(20, 20)
+		r.liveMax = limit
+		r.renderGroup(s, doc.Root)
+		if c := s.Pixel(10, 10); c.A > 2 {
+			t.Errorf("live limit %d: masked content shows: %v", limit, c)
+		}
+	}
+}
+
+func TestImageReuseCost(t *testing.T) {
+	// A big raster is decoded once, so using it again costs little.
+	img := `data:image/png;base64,` + pngBase64(t) + strings.Repeat(" ", 500000)
+	doc, err := ParseString(cvHead+`<defs><image id="i" width="4" height="4" href="`+img+`"/></defs>`+strings.Repeat(`<use href="#i"/>`, 100)+`<rect id="last" width="1" height="1"/></svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := doc.Root.Children[len(doc.Root.Children)-1].(*Group).Children
+	if p, ok := last[len(last)-1].(*Path); !ok || p.ID != "last" {
+		t.Errorf("content after 100 uses of an image is left out")
+	}
+	// An SVG image costs its nodes each time it is drawn.
+	inner := `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">` + strings.Repeat(`<rect width="20" height="20"/>`, 1000) + `</svg>`
+	url := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(inner))
+	doc, err = ParseString(cvHead+strings.Repeat(`<image width="20" height="20" href="`+url+`"/>`, 300)+`</svg>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := doc.render(gfx.NewSurface(20, 20)); r.nodes > 110_000 || r.nodes < 50_000 {
+		t.Errorf("%d nodes drawn", r.nodes)
+	}
+}
+
+// pngBase64 is a small PNG.
+func pngBase64(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
 func TestFilterFunctionsDoNotClip(t *testing.T) {

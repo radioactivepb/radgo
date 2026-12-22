@@ -383,6 +383,11 @@ func (c *conv) spendN(n int) bool {
 // times costs as many nodes as the work it makes.
 func (c *conv) spendRepeat(e *Element) {
 	n := attrBytes(e)
+	if h, ok := e.href(); ok && e.Name == "image" {
+		// The image itself is decoded once: only its address is looked
+		// up again.
+		n -= len(h) - len(h)/16
+	}
 	for _, ct := range e.Content {
 		n += len(ct.Text)
 	}

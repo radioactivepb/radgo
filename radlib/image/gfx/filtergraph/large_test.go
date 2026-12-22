@@ -95,6 +95,7 @@ func TestReach(t *testing.T) {
 		{"chain", []Node{{Op: Offset{DX: 5}}, {Op: Offset{DX: 5}}}, 22, 2},
 		{"longest branch", []Node{{Op: Offset{DX: 5}, Result: "a"}, {Op: Offset{DX: 50}, In: sg}, {Op: Merge{Inputs: []Input{in("a"), {}}}}}, 101, 1},
 		{"unused branch", []Node{{Op: Offset{DX: 50}}, {Op: Offset{DX: 5}, In: sg}}, 11, 1},
+		{"wrap", []Node{{Op: ConvolveMatrix{OrderX: 1, OrderY: 1, Kernel: []float64{1}, Edge: EdgeWrap}}}, math.Inf(1), math.Inf(1)},
 		{"tile", []Node{{Op: Tile{}}}, math.Inf(1), math.Inf(1)},
 	} {
 		x, y := (&Graph{Nodes: tc.nodes}).Reach(gfx.Scale(2, -3))
@@ -123,5 +124,24 @@ func TestWorkCountsBuffersAndConversions(t *testing.T) {
 	}
 	if w := work(true); w < px*(1+2*costBuffer+costCopy+costConvert) {
 		t.Errorf("offsets alternating colour spaces: %d units for %d pixels", w, px)
+	}
+}
+
+func TestFreedBuffersStayInsideMaxLive(t *testing.T) {
+	// Freed buffers kept for reuse are let go when a scratch buffer
+	// needs the room, and before an Image draws.
+	c := &evalCtx{w: 10, h: 10, opts: Options{MaxLive: 300, MaxWork: 1 << 20}}
+	c.work, c.live = &c.own, &c.ownLive
+	a, _ := c.alloc(false)
+	b, _ := c.alloc(false)
+	c.free(a)
+	c.free(b)
+	done, err := c.scratch(100)
+	if err != nil || len(c.pool) != 2 {
+		t.Fatalf("scratch that fits: %v, %d buffers kept", err, len(c.pool))
+	}
+	done()
+	if _, err := c.scratch(200); err != nil || len(c.pool) != 0 {
+		t.Fatalf("scratch that does not: %v, %d buffers kept", err, len(c.pool))
 	}
 }

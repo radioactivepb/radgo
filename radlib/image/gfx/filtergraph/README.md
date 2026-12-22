@@ -405,7 +405,7 @@ Apply runs g over src, whose pixels are premultiplied sRGB, and returns the resu
 func (g *Graph) Reach(t gfx.Affine) (x, y float64)
 ```
 
-Reach returns how far, in pixels along each axis under the scale of t, a pixel of SourceGraphic can affect the result: the largest sum of offsets, three standard deviations of each blur, radii and displacements on the way from the source to the last node. A caller that shows only part of the result needs the source that far around it. It is infinite with a Tile, which can bring any pixel anywhere, and never negative. Experimental: new in 0.3.
+Reach returns how far, in pixels along each axis under the scale of t, a pixel of SourceGraphic can affect the result: the largest sum of offsets, three standard deviations of each blur, radii and displacements on the way from the source to the last node. A caller that shows only part of the result needs the source that far around it. It is infinite with a Tile or EdgeWrap, which can bring a pixel in from anywhere, and never negative. Experimental: new in 0.3.
 
 <a name="Image"></a>
 ## type Image

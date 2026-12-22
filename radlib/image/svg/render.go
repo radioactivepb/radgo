@@ -78,6 +78,8 @@ const (
 	workImage     = 25  // with an image or a pattern
 	workLayer     = 14  // an opacity or blend layer
 	workNode      = 500 // each path, group and image, whatever its size
+	workSegment   = 100 // each segment of a path filled or clipped to
+	workDash      = 400 // each segment or dash of a path stroked
 )
 
 // Filter limits: a filtered group works on at most maxFilterPixels
@@ -113,10 +115,12 @@ type renderer struct {
 	// transform.
 	clipping map[effectKey]bool
 	// work counts the work of all filters and offscreen content in one
-	// rendering; maxWork bounds it. dropped counts what was left out
-	// because of it.
+	// rendering; maxWork bounds it.
 	work, maxWork int64
-	dropped       int
+	// dropped counts what was left out because of this or another limit
+	// of the rendering: a mask, clip path, tile or filter input that
+	// lacks something is not used.
+	dropped int
 	// offscreen is above 0 while drawing on an offscreen surface rather
 	// than on the canvas.
 	offscreen int
@@ -127,6 +131,9 @@ type renderer struct {
 	filterLive int64
 	// feDepth counts the feImage renderings in progress.
 	feDepth int
+	// sizes remembers the sizes of paths, whose work is charged each
+	// time they are drawn offscreen.
+	sizes map[*gfx.Path]pathSize
 	// nodes counts the groups, paths and images rendered, including
 	// each time a reference is rendered again. Tests bound it so that
 	// nested references cannot multiply work unnoticed.
@@ -183,6 +190,63 @@ func (r *renderer) spendDraw(cv gfx.Canvas, rc gfx.Rect, perPixel float64) bool 
 	return r.spend(math.Max(0, d.W) * math.Max(0, d.H) * perPixel)
 }
 
+// segments counts a path's segments.
+func segments(p *gfx.Path) int {
+	n := 0
+	p.Walk(func(gfx.PathOp, []gfx.Point) { n++ })
+	return n
+}
+
+// pathSize is the number of segments of a path and the length of its
+// control polygon.
+type pathSize struct{ segs, length float64 }
+
+// size measures a path, once per rendering.
+func (r *renderer) size(p *gfx.Path) pathSize {
+	if s, ok := r.sizes[p]; ok {
+		return s
+	}
+	var s pathSize
+	var cur, start gfx.Point
+	to := func(q gfx.Point) {
+		s.length += math.Hypot(q.X-cur.X, q.Y-cur.Y)
+		cur = q
+	}
+	p.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		s.segs++
+		switch op {
+		case gfx.PathMoveTo:
+			cur, start = pts[0], pts[0]
+		case gfx.PathClose:
+			to(start)
+		default:
+			for _, q := range pts {
+				to(q)
+			}
+		}
+	})
+	if r.sizes == nil {
+		r.sizes = map[*gfx.Path]pathSize{}
+	}
+	r.sizes[p] = s
+	return s
+}
+
+// strokeWork is the work of a stroke's outline: its segments and dashes.
+func (r *renderer) strokeWork(p *gfx.Path, st *Stroke) float64 {
+	s := r.size(p)
+	n, total := s.segs, 0.0
+	for _, d := range st.Dash {
+		total += d
+	}
+	if total > 0 {
+		// gfx draws a stroke of more dashes solid.
+		const maxDashes = 1 << 18
+		n += math.Min(maxDashes*math.Min(s.segs, 16), s.length/total*float64(len(st.Dash)))
+	}
+	return n * workDash
+}
+
 // inside runs fn, which draws on an offscreen surface. Clip paths in
 // force on the outer canvas are not in force there.
 func (r *renderer) inside(fn func()) {
@@ -198,6 +262,7 @@ func (r *renderer) inside(fn func()) {
 // called, or reports false past the limit.
 func (r *renderer) open(n int64) (func(), bool) {
 	if r.live+n > r.liveMax {
+		r.dropped++
 		return nil, false
 	}
 	r.live += n
@@ -210,6 +275,7 @@ func (r *renderer) alloc(w, h int) *gfx.Surface {
 	n := int64(w) * int64(h)
 	if n > r.budget {
 		r.budget = 0
+		r.dropped++
 		return nil
 	}
 	if !r.spend(float64(n) * workOffscreen) {
@@ -281,7 +347,14 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 			m := cv.Transform()
 			key := effectKey{cp, m, 0, 0}
 			if !r.clipping[key] {
-				if r.offscreen > 0 && !r.spend(float64(n)*workOffscreen) {
+				// Groups share a clip path, so its segments count on
+				// the canvas too.
+				p := cp.Root.Children[0].(*Path)
+				cost := r.size(p.Data).segs * workSegment
+				if r.offscreen > 0 {
+					cost += float64(n) * workOffscreen
+				}
+				if !r.spend(cost) {
 					return
 				}
 				done, ok := r.open(n)
@@ -291,7 +364,6 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 				r.clipping[key] = true
 				defer func() { delete(r.clipping, key); done() }()
 				cv.Concat(cp.Transform)
-				p := cp.Root.Children[0].(*Path)
 				d := p.Data.Clone()
 				d.Rule = p.Fill.Rule
 				cv.ClipPath(d)
@@ -459,6 +531,7 @@ func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, m gfx.Affine) {
 		r.clips[key] = cov
 	}
 	if cov == nil {
+		r.dropped++
 		clear(layer.Pix) // over budget: clip everything
 		return
 	}
@@ -474,6 +547,7 @@ func (r *renderer) applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
 		r.masks[key] = s
 	}
 	if s == nil {
+		r.dropped++
 		clear(layer.Pix) // over budget: mask everything
 		return
 	}
@@ -567,6 +641,9 @@ func (r *renderer) fillPath(cv gfx.Canvas, p *Path) {
 	if p.Fill == nil || p.Fill.Opacity <= 0 {
 		return
 	}
+	if r.offscreen > 0 && !r.spend(r.size(p.Data).segs*workSegment) {
+		return
+	}
 	if !r.spendDraw(cv, p.Data.Bounds(), paintWork(p.Fill.Paint, p.Fill.Opacity)) {
 		return
 	}
@@ -580,6 +657,9 @@ func (r *renderer) fillPath(cv gfx.Canvas, p *Path) {
 
 func (r *renderer) strokePath(cv gfx.Canvas, p *Path) {
 	if p.Stroke == nil || p.Stroke.Opacity <= 0 {
+		return
+	}
+	if r.offscreen > 0 && !r.spend(r.strokeWork(p.Data, p.Stroke)) {
 		return
 	}
 	if !r.spendDraw(cv, growRect(p.Data.Bounds(), strokeReach(p.Stroke)), paintWork(p.Stroke.Paint, p.Stroke.Opacity)) {
@@ -736,11 +816,17 @@ func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Aff
 	fw := math.Ceil(pt.Rect.W * sx)
 	fh := math.Ceil(pt.Rect.H * sy)
 	if !(fw > 0 && fh > 0 && fw*fh <= 1<<26) {
+		if fw > 0 && fh > 0 {
+			r.dropped++
+		}
 		return nil, gfx.Affine{}, false
 	}
 	tw, th := int(fw), int(fh)
 	key := effectKey{pt, total, tw, th}
 	if e, ok := r.tiles[key]; ok {
+		if e.s == nil {
+			r.dropped++
+		}
 		return e.s, e.tm, e.s != nil
 	}
 	kx, ky := float64(tw)/pt.Rect.W, float64(th)/pt.Rect.H
@@ -828,6 +914,7 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 	// scaled up, as browsers do, rather than leaving the group out.
 	for try := 0; float64(area.Dx())*float64(area.Dy()) > r.filterPixels; try++ {
 		if try == 4 {
+			r.dropped++
 			return
 		}
 		k := math.Sqrt(r.filterPixels/(float64(area.Dx())*float64(area.Dy()))) * 0.98
@@ -896,6 +983,9 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 			r.dropped++
 			return
 		}
+		if r.dropped != dropped {
+			return // an feImage is incomplete
+		}
 		clear(layer.Pix)
 		if out != nil {
 			pasteAt(layer, out, at)
@@ -932,7 +1022,7 @@ func filterArea(fl []*Filter, fs, post gfx.Affine, w, h int) (image.Rectangle, g
 	reach := func(d float64) float64 {
 		if math.IsInf(d, 1) {
 			// Tiles repeat what is at most a canvas away.
-			d = math.Max(side, workMargin)
+			return math.Max(side, workMargin) + 2
 		}
 		return math.Min(d, maxFilterReach*side) + 2 // for smoothing at the edge
 	}

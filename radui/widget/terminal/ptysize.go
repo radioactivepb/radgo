@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/pty"
+	"git.radon.win/radon/radgo/radlib/text/vt"
 )
 
 // Resizing under a program that draws again when told of a new size.
@@ -39,19 +40,21 @@ import (
 // screen again from the top row, and the grid takes the size at that
 // point in the same way.
 //
-// A program other than the shell (anything the shell runs in the
-// foreground, anything on the alternate screen) is given every size at
-// once, with the grid, as before. So is a shell that did not answer the
-// last size: sizeWait bounds how long the grid waits, and after it has
-// passed once the shell is not waited for again until it writes.
+// Any other program (one the shell runs in the foreground, anything on
+// the alternate screen, a program that is not one of the shells known
+// to draw this way: see knowShell) is given every size at once, with the
+// grid, as before. So is a shell that did not answer the last size:
+// sizeWait bounds how long the grid waits, and after it has passed once
+// the shell is not waited for again until it has run a command and is
+// back at its prompt.
 type ptySizer struct {
 	given    pty.Winsize // what the pty was last given
 	awaiting bool        // the grid takes given when the program draws again
 	since    time.Time   // when given was given
 	gen      uint64      // numbers the waits, for their timers
 	silent   bool        // the program let the last wait time out
-	seen     int64       // output queued when last looked at
-	zsh      bool        // the program is zsh
+	editing  bool        // the shell was editing when last looked at
+	shell    bool        // the program is a shell that counts its rows: see knowShell
 }
 
 // sizeWait is how long the grid waits for a program to draw again after
@@ -61,16 +64,39 @@ const sizeWait = 150 * time.Millisecond
 // conPTY is whether a pty is a Windows pseudo console.
 const conPTY = runtime.GOOS == "windows"
 
-// isZsh reports whether cmd is zsh, which erases to the end of the
-// screen from where it draws its prompt: see
-// vt.Screen.SetEraseStartsPrompt.
-func isZsh(cmd *exec.Cmd) bool {
+// shellName is the name of the program cmd runs, without its folder, a
+// login shell's leading "-" and ".exe".
+func shellName(cmd *exec.Cmd) string {
 	name := cmd.Path
 	if len(cmd.Args) > 0 && name == "" {
 		name = cmd.Args[0]
 	}
 	name = strings.TrimPrefix(filepath.Base(name), "-")
-	return strings.TrimSuffix(name, ".exe") == "zsh"
+	return strings.TrimSuffix(name, ".exe")
+}
+
+// knowShell notes whether the started program is a shell known to draw
+// its prompt again the way described above, counting the rows it drew,
+// and tells the screen how its redraw starts (vt.Screen.SetRedrawSign).
+// Only bash, zsh and fish are taken to: a line editor can as well count
+// on the terminal having rewrapped its line before it draws, as package
+// lineedit does, and going by the wrong one loses the rows above the
+// prompt. Any other program gets every size at once on a grid that
+// rewraps everything, which is what terminals do.
+func (v *View) knowShell(cmd *exec.Cmd) {
+	s := v.c.scr
+	s.SetRepaintsOnResize(conPTY)
+	switch shellName(cmd) {
+	case "bash":
+		v.sz.shell = true
+	case "zsh":
+		v.sz.shell = true
+		s.SetEraseStartsPrompt(true)
+		s.SetRedrawSign(vt.RedrawErasesScreen)
+	case "fish":
+		v.sz.shell = true
+		s.SetRedrawSign(vt.RedrawReturns)
+	}
 }
 
 // shellEditing looks at whether the started program is the one in the
@@ -78,10 +104,14 @@ func isZsh(cmd *exec.Cmd) bool {
 // runs) and tells the screen.
 func (v *View) shellEditing() bool {
 	on := false
-	if v.ptyF != nil && v.cmd != nil && v.cmd.Process != nil && !v.exitd {
+	if v.sz.shell && v.ptyF != nil && v.cmd != nil && v.cmd.Process != nil && !v.exitd {
 		pg, err := pty.ForegroundPgrp(v.ptyF)
 		on = err == nil && pg > 0 && pg == v.cmd.Process.Pid
 	}
+	if on && !v.sz.editing {
+		v.sz.silent = false // back at its prompt: it may answer now
+	}
+	v.sz.editing = on
 	v.c.scr.SetShellEditing(on)
 	return on
 }
@@ -113,12 +143,12 @@ func (v *View) holdSize() bool {
 	}
 	z.awaiting = false
 	v.c.scr.CancelResize()
+	if !v.redraws() {
+		return false
+	}
 	if z.silent {
 		// It does not draw again, so its line is text like any other.
 		v.c.scr.SetShellEditing(false)
-		return false
-	}
-	if !v.redraws() {
 		return false
 	}
 	cols, rows := v.c.want[0], v.c.want[1]
@@ -130,7 +160,6 @@ func (v *View) holdSize() bool {
 	pty.SetSize(v.ptyF, ws)
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
 	z.awaiting, z.since = true, time.Now()
-	z.seen, _ = v.q.taken()
 	v.sizeTimer(sizeWait)
 	return true
 }
@@ -181,11 +210,6 @@ func (v *View) givePtySize() {
 // the next size is given.
 func (v *View) sizeAnswered() {
 	z := &v.sz
-	if z.silent {
-		if total, _ := v.q.taken(); total != z.seen {
-			z.silent = false
-		}
-	}
 	if !z.awaiting || v.c.scr.ResizePending() {
 		return
 	}

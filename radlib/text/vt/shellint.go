@@ -132,7 +132,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.commandEvent(e)
 		return
 	case 'A':
-		s.redrawStarts()
+		s.redrawStarts(redrawMarked)
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.
 		s.promptStarts(strings.Contains(string(data), ";redraw=0"))

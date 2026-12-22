@@ -31,7 +31,8 @@ type writer struct {
 // record lists the file with its current content; when newSum, the
 // content about to be written, equals what is there; when the record
 // lists it as the program (Install chose that path itself, and
-// app/update replaces the file in place); or when the record lists it
+// app/update replaces the file in place); when it is a shortcut that
+// still starts the program (see roots.ourShortcut); or when the record lists it
 // as planned (an install stopped between the rename and the hash: plan
 // records a path only once check cleared it) and roots.plannedOurs
 // says so.
@@ -65,8 +66,21 @@ func (w *writer) check(path string, newSum func() (string, error)) error {
 				}
 			}
 		}
+		if w.ourShortcut(path) {
+			return nil
+		}
 	}
 	return fmt.Errorf("%w: %s", ErrExists, path)
+}
+
+// ourShortcut is roots.ourShortcut for the file at path.
+func (w *writer) ourShortcut(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return w.roots.ourShortcut(path, f, w.rec.Target)
 }
 
 // checkLink reports whether Install may replace the link at path: yes

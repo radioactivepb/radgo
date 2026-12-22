@@ -854,7 +854,9 @@ useful under a headless compositor.
   real Windows (issue #49). Drag and drop (OLE) takes and offers the
   same types as the clipboard (files, links, text, HTML, PNG, RTF and
   MIME-named formats) and shows Explorer's drag image; it is untested on
-  real Windows (issues #52, #36). Not yet: virtual files dropped from a
+  real Windows (issues #52, #36). A picture dragged from Edge or Chrome
+  arrives as a picture (#65), and so should a single picture attached to a
+  mail, which is untested. Not yet: other virtual files dropped from a
   mail app or a zip folder, and a drag image for drags out. Input methods
   compose inline at the caret in windows that called `EnableTextInput`
   (IMM32, issue #50), untested on real Windows. There is no primary

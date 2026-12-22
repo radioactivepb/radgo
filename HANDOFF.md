@@ -1,6 +1,6 @@
 # Hand-off: radgo (RadLib and RadUI)
 
-Written Dec 20, 2026 (US Central) at the radgo cutover. It replaces the two Dec 19 hand-offs of radlib-go and radui-go, which are kept verbatim in [archive/handoff/radlib/](archive/handoff/radlib/) and [archive/handoff/radui/](archive/handoff/radui/) (one file per old branch, `main` and `v2.1`). To start you need only this file, the radgo repo and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory.
+Written Dec 20, 2026 (US Central) at the radgo cutover; section 4 updated Dec 22, 3:40 PM CT, when work paused. It replaces the two Dec 19 hand-offs of radlib-go and radui-go, which are kept verbatim in [archive/handoff/radlib/](archive/handoff/radlib/) and [archive/handoff/radui/](archive/handoff/radui/) (one file per old branch, `main` and `v2.1`). To start you need only this file, the radgo repo and the Forgejo tracker. Nothing depends on an earlier chat, project folder or memory.
 
 Read in this order:
 1. This file.
@@ -65,15 +65,31 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### 0.3 (`v0.3`, old 2.1)
 
-- **Every planned 0.3 feature is built, reviewed and merged (Dec 22).** Nothing new goes in: only fixes until the tag. Josh gave the go for phases 3 to 5 on Dec 20 and 21.
-- **Waiting on Josh:** the smoke run ([testing/v0.3-smoke-tests.md](testing/v0.3-smoke-tests.md), runners `testing/runners/run-smoke-0.3.sh` and `.ps1`) on the Mac, Windows 11 arm64 and Fedora KDE machines. Then Josh's explicit yes to tag v0.3.0 and to merge `v0.3` into `main`. Neither happens without it.
-- Most of the Windows and macOS code of 0.3 has only run on GitHub's runners, not on a desktop with a person in front of it. The real administrator prompts (sys/elevate) have never run. Nobody has opened the new DOCX and XLSX files in Word or Excel.
-- Moved to 0.4: sys/elevate on macOS (#88), macOS printing (#50), cubic-cubic intersection (#87, taken out because it could give wrong answers on nearly equal curves), the self-extracting Windows setup and system-wide installs (#75 to #77).
-- Design notes, smoke items and review reports are in the project folder, not in the repo: `/mnt/project-files/plans/radgo-0.3/`, `/mnt/project-files/reviews/` (`bughunt-0.3-phase3`, `bughunt-0.3-phase4`, `sr3-install-elevate.md`, `fable-0.3-phase5`). Rulings that matter later are in DECISIONS.md.
+**Paused Dec 22, 3:50 PM CT (Josh). v0.3.0 is not tagged.** Continue only on Josh's word.
 
-### 0.4
+Josh approved the merge of `v0.3` into `main` and the tag v0.3.0 (Dec 22, 11:11 AM CT) once these are true:
 
-- Josh, Dec 21: "You can do all milestone work." The work goes on branch `v0.4`, cut from `v0.3`; `v0.3` is merged forward into it, never the other way. The plan is in [PLAN.md](PLAN.md).
+1. The rest of #105 (copies of the prompt after a resize) is in: the terminal widget (`v0.3-105-termwidget`, then `-termwidget-cmd` and `-bash32` on top) and the live resize on macOS (`v0.3-105-live-resize`). Each needs its review and its test on Josh's machines. Josh wants the cause fixed, not the symptom.
+2. `v0.3` is green on GitHub on the final commit, all 8 jobs. If a mac-arm64 job says "not acquired by Runner", re-run the failed jobs.
+
+How to finish:
+
+- `v0.3` is at 8ff4710d: #104, #106 to #109, #111 to #114 and the net/lsp fix for Go 1.27 are in. Its mac-amd64 job failed because one new test hangs on macOS before 27; edd4d447 fixes the test.
+- `v0.3-integration-3` (6c182eb2) is the next batch: cron and time zones on older Go versions, that test fix, the macOS buffer crash (`v0.3-105-resize-buffer`) and the command-line half of #105 (`v0.3-105-resize`).
+- `v0.3-release-notes` (this branch) holds that batch plus #110 (VoiceOver) and the release notes. The resize lines in [release/v0.3.0-notes.md](release/v0.3.0-notes.md) are drafts: check them against what lands.
+- Merge the two open parts of #105 into it, push it to `v0.3` once, wait for green, set the release date in the notes and in CHANGELOG, merge `v0.3` into `main` with `--no-ff`, push, and tag `v0.3.0` (push that one tag, never `--tags`).
+- Delete the merged `v0.3-*` branches. `v0.3-105-vt-prompt-test`, `v0.3-105-termwidget-prompt-test` and `v0.3-105-conpty-log` hold tests and logs only; do not merge them as they are.
+
+Real machines: Josh ran the kit on a Mac (macOS 27.3) and a Windows 11 x64 PC on Dec 22, before these fixes. Fedora and Windows arm64 have not run; that moved to 0.4 (Josh). Josh likes the 0.3 s wait before a command-line prompt is drawn again; redrawing during the drag is only an idea (#118).
+
+`main` still has one old bug that goes away with the merge: `storage/kv` `Close` can hang on Windows (Go 1.26, seen once on GitHub's win-386). `v0.3` has the fix.
+
+### 0.4 (`v0.4`)
+
+- `v0.4` is at 8d37dff0 with all of phase 1 (see PLAN.md on that branch). Its GitHub run was cancelled to leave the Mac runners to 0.3: start it again. A bug hunt on phase 1 comes next, then phase 2.
+- After the tag, merge `v0.3` forward into `v0.4`.
+- Open branches: `v0.4-65-browser-pictures`, `v0.4-appdir-symlink-skip`, `v0.4-mac-widget-e2e`, `v0.4-105-cli-live-redraw` (a probe only, #118).
+- The 0.4 smoke kit needs: the whole Fedora run, Windows arm64 (#47), a re-check of the fixed Mac items, answering No to the Windows administrator prompt, VoiceOver, and paste from the real Word and Google Docs.
 
 ### Other open items
 

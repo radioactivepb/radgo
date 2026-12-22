@@ -59,3 +59,30 @@ func TestGoneButMoved(t *testing.T) {
 		t.Errorf("rescan of the deleted %s reported %v, want one Remove", b, evs)
 	}
 }
+
+// TestGoneMovedUnlisted: a watched directory that its parent's listing
+// never held is reported removed when it moves away: no rescan of the
+// parent would report it.
+func TestGoneMovedUnlisted(t *testing.T) {
+	root := t.TempDir()
+	a := filepath.Join(root, "a")
+	if err := os.Mkdir(a, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := newW(t, &Options{PollInterval: time.Hour})
+	if err := w.AddRecursive(root); err != nil {
+		t.Fatal(err)
+	}
+	s := w.be.(*poller).scanner
+	s.moved = func(string) bool { return true }
+	s.mu.Lock()
+	delete(s.roots[root].snap, "a")
+	s.mu.Unlock()
+	mustRename(t, a, filepath.Join(root, "b"))
+	if evs := s.rescan(a); len(evs) != 1 || evs[0].Name != a || evs[0].Op != Remove {
+		t.Errorf("rescan reported %v, want one Remove of %s", evs, a)
+	}
+	if got := s.paths(); slices.Contains(got, a) {
+		t.Errorf("%s is still watched: %v", a, got)
+	}
+}

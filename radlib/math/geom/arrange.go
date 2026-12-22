@@ -1,0 +1,205 @@
+package geom
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+// iseg is an input segment in grid coordinates, stored with a before b
+// in lexLess order. d[k] is the change of input k's winding number from
+// below the segment to above it (above means left of a→b).
+type iseg struct {
+	a, b Point
+	d    [2]int32
+}
+
+// frag is a piece of the snapped arrangement, stored like iseg. Fragments
+// meet only at their end points: none crosses another or passes through
+// another's end point.
+type frag = iseg
+
+// addEdge appends the directed ring edge p→q of input k to segs.
+func addEdge(segs []iseg, p, q Point, k int) []iseg {
+	switch {
+	case p == q:
+		return segs
+	case lexLess(p, q):
+		s := iseg{a: p, b: q}
+		s.d[k] = 1
+		return append(segs, s)
+	}
+	s := iseg{a: q, b: p}
+	s.d[k] = -1
+	return append(segs, s)
+}
+
+// snapRound turns segments with grid end points into the snap-rounded
+// arrangement (Hobby; Guibas and Marimont): every pixel that holds an
+// input vertex or a crossing is hot, and every segment is rerouted
+// through the centres of the hot pixels it passes through, in order.
+// Each fragment then is split at any hot-pixel centre exactly on it, and
+// equal fragments are merged by summing their winding changes; fragments
+// whose changes sum to zero are dropped. Every point moves at most
+// √2/2 grid units, and the result has no crossings.
+func snapRound(segs []iseg, lim Limits, w *budget) ([]frag, error) {
+	if len(segs) == 0 {
+		return nil, nil
+	}
+	// Hot pixels: the end points and the rounded crossings.
+	hot := make(map[Point]struct{}, 2*len(segs))
+	for _, s := range segs {
+		hot[s.a] = struct{}{}
+		hot[s.b] = struct{}{}
+	}
+	es := make([]RTreeEntry[int32], len(segs))
+	for i, s := range segs {
+		es[i] = RTreeEntry[int32]{Box: BoundsOf(s.a, s.b), Value: int32(i)}
+	}
+	if err := w.spend(len(segs) * bitLen(len(segs))); err != nil {
+		return nil, err
+	}
+	stree := NewRTree(es)
+	crossings := 0
+	for i, s := range segs {
+		for _, j := range stree.Search(es[i].Box) {
+			if err := w.spend(1); err != nil {
+				return nil, err
+			}
+			if int(j) <= i {
+				continue
+			}
+			t := segs[j]
+			if properCrossG(s.a, s.b, t.a, t.b) {
+				crossings++
+				if crossings > lim.maxIntersections() {
+					return nil, fmt.Errorf("geom: %s: more than %d crossings: %w", w.op, lim.maxIntersections(), ErrTooLarge)
+				}
+				hot[crossPixel(s.a, s.b, t.a, t.b)] = struct{}{}
+			}
+		}
+	}
+	hs := make([]RTreeEntry[Point], 0, len(hot))
+	for c := range hot {
+		hs = append(hs, RTreeEntry[Point]{Box: Rect{Point{c.X - 0.5, c.Y - 0.5}, Point{c.X + 0.5, c.Y + 0.5}}, Value: c})
+	}
+	// Map iteration order is random; sort so the R-tree, and with it
+	// the work count, is the same every run.
+	slices.SortFunc(hs, func(x, y RTreeEntry[Point]) int { return lexCmp(x.Value, y.Value) })
+	if err := w.spend(len(hs) * bitLen(len(hs))); err != nil {
+		return nil, err
+	}
+	htree := NewRTree(hs)
+
+	// Reroute each segment and split its fragments at centres on them.
+	var out []frag
+	var cand, path []Point
+	for _, s := range segs {
+		box := BoundsOf(s.a, s.b)
+		box = Rect{Point{box.Min.X - 0.5, box.Min.Y - 0.5}, Point{box.Max.X + 0.5, box.Max.Y + 0.5}}
+		cand, path = cand[:0], path[:0]
+		for _, c := range htree.Search(box) {
+			if err := w.spend(1); err != nil {
+				return nil, err
+			}
+			if hitsPixel(s.a, s.b, c) {
+				path = append(path, c)
+			} else {
+				cand = append(cand, c)
+			}
+		}
+		dir := s.b.Sub(s.a)
+		along := func(x, y Point) int { return dotCmpG(x, y, dir) }
+		slices.SortFunc(path, along)
+		if err := w.spend(len(path) * bitLen(len(path))); err != nil {
+			return nil, err
+		}
+		// Centres of other hot pixels that lie exactly on a fragment.
+		// The fragments run monotonically along dir, so only the one
+		// whose ends bracket a centre along dir can hold it.
+		var splits []fragSplit
+		for _, c := range cand {
+			k, found := slices.BinarySearchFunc(path, c, along)
+			if found || k == 0 || k == len(path) {
+				continue
+			}
+			p, q := path[k-1], path[k]
+			if orientG(p, q, c) == Collinear && inBox(p, q, c) && c != p && c != q {
+				splits = append(splits, fragSplit{k - 1, c})
+			}
+		}
+		slices.SortFunc(splits, func(x, y fragSplit) int {
+			if x.frag != y.frag {
+				return cmp.Compare(x.frag, y.frag)
+			}
+			return along(x.c, y.c)
+		})
+		si := 0
+		for k := 0; k+1 < len(path); k++ {
+			p := path[k]
+			for ; si < len(splits) && splits[si].frag == k; si++ {
+				out = appendFrag(out, p, splits[si].c, s.d)
+				p = splits[si].c
+			}
+			out = appendFrag(out, p, path[k+1], s.d)
+		}
+	}
+	return mergeFrags(out, w)
+}
+
+type fragSplit struct {
+	frag int
+	c    Point
+}
+
+// appendFrag appends the piece p→q of a segment running in the a→b
+// direction with winding changes d, stored with a before b.
+func appendFrag(out []frag, p, q Point, d [2]int32) []frag {
+	if lexLess(q, p) {
+		return append(out, frag{a: q, b: p, d: [2]int32{-d[0], -d[1]}})
+	}
+	return append(out, frag{a: p, b: q, d: d})
+}
+
+// mergeFrags sums the changes of equal fragments, drops those that sum
+// to zero and sorts the rest by end points.
+func mergeFrags(fs []frag, w *budget) ([]frag, error) {
+	if err := w.spend(len(fs) * bitLen(len(fs))); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(fs, func(x, y frag) int {
+		if c := lexCmp(x.a, y.a); c != 0 {
+			return c
+		}
+		return lexCmp(x.b, y.b)
+	})
+	out := fs[:0]
+	for _, f := range fs {
+		if n := len(out); n > 0 && out[n-1].a == f.a && out[n-1].b == f.b {
+			out[n-1].d[0] += f.d[0]
+			out[n-1].d[1] += f.d[1]
+			continue
+		}
+		out = append(out, f)
+	}
+	kept := out[:0]
+	for _, f := range out {
+		if f.d != [2]int32{} {
+			kept = append(kept, f)
+		}
+	}
+	return kept, nil
+}
+
+// properCrossG is properCross for grid points.
+func properCrossG(a, b, c, d Point) bool {
+	if a == c || a == d || b == c || b == d {
+		return false
+	}
+	o1, o2 := orientG(a, b, c), orientG(a, b, d)
+	if o1 == Collinear || o2 == Collinear || o1 == o2 {
+		return false
+	}
+	o3, o4 := orientG(c, d, a), orientG(c, d, b)
+	return o3 != Collinear && o4 != Collinear && o3 != o4
+}

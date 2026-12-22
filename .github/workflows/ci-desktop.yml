@@ -245,6 +245,32 @@ jobs:
         env:
           GOARCH: ${{ matrix.goarch }}
         run: go version && go env GOOS GOARCH GOTOOLCHAIN && echo "packages=$PKGS"
+      - name: close the shell's full-screen windows
+        # The windows-11-arm image starts with the "Microsoft account" setup
+        # page over the whole desktop, above every topmost window, so no
+        # test's window can be seen (Dec 22). End the process that shows it.
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(long p);
+          [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+          [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+          '@
+          foreach ($try in 1..5) {
+            $h = [W.U]::GetAncestor([W.U]::WindowFromPoint((200L -shl 32) -bor 200L), 2)
+            $c = New-Object Text.StringBuilder 256; [void][W.U]::GetClassNameW($h, $c, 256)
+            $t = New-Object Text.StringBuilder 256; [void][W.U]::GetWindowTextW($h, $t, 256)
+            $id = 0; [void][W.U]::GetWindowThreadProcessId($h, [ref]$id)
+            $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+            "at (200,200): class $c, title '$t', process $($p.ProcessName)"
+            if ("$c" -notin 'Windows.UI.Core.CoreWindow', 'ApplicationFrameWindow') { break }
+            Stop-Process -Id $id -Force
+            Start-Sleep -Seconds 2
+          }
       - name: build (CGO_ENABLED=0)
         env:
           GOARCH: ${{ matrix.goarch }}

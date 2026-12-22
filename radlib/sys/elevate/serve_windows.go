@@ -61,37 +61,62 @@ func channel(name string, c *Caller) (io.Reader, io.Writer, error) {
 	return f, f, nil
 }
 
-// openPipe opens pipe name as the helper does and returns it with a
-// handle on the server's process (SYNCHRONIZE and query rights only).
-func openPipe(name string) (*os.File, syscall.Handle, error) {
+// openPipe opens the channel's two pipes as the helper does: name to
+// read, replyName(name) to write. It returns them with a handle on the
+// server's process (SYNCHRONIZE and query rights only), which must be
+// the same process for both.
+func openPipe(name string) (*duplex, syscall.Handle, error) {
 	if !validPipeName(name) {
 		return nil, 0, errors.New("elevate: not a radlib-elevate pipe name")
 	}
-	n, err := syscall.UTF16PtrFromString(name)
+	const fileReadAttributes = 0x80
+	var hs [2]syscall.Handle
+	closeAll := func() {
+		for _, h := range hs {
+			if h != 0 {
+				syscall.CloseHandle(h)
+			}
+		}
+	}
+	var server uint32
+	for i, n := range []string{name, replyName(name)} {
+		access := uint32(syscall.GENERIC_READ)
+		if i == 1 {
+			access = syscall.GENERIC_WRITE | fileReadAttributes
+		}
+		p, err := syscall.UTF16PtrFromString(n)
+		if err != nil {
+			closeAll()
+			return nil, 0, err
+		}
+		h, err := syscall.CreateFile(p, access, 0, nil, syscall.OPEN_EXISTING,
+			win32.FILE_FLAG_OVERLAPPED|win32.SECURITY_SQOS_PRESENT|win32.SECURITY_IDENTIFICATION, 0)
+		if err != nil {
+			closeAll()
+			return nil, 0, fmt.Errorf("elevate: opening the channel: %w", err)
+		}
+		hs[i] = h
+		if t, err := syscall.GetFileType(h); err != nil || t != syscall.FILE_TYPE_PIPE {
+			closeAll()
+			return nil, 0, errors.New("elevate: the channel is not a pipe")
+		}
+		pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(h))
+		if err != nil {
+			closeAll()
+			return nil, 0, fmt.Errorf("elevate: the channel's server: %w", err)
+		}
+		if i == 1 && pid != server {
+			closeAll()
+			return nil, 0, fmt.Errorf("elevate: the channel's pipes have different servers (%d, %d)", server, pid)
+		}
+		server = pid
+	}
+	proc, err := syscall.OpenProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, server)
 	if err != nil {
-		return nil, 0, err
+		closeAll()
+		return nil, 0, fmt.Errorf("elevate: the channel's server process: %w", err)
 	}
-	h, err := syscall.CreateFile(n, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil, syscall.OPEN_EXISTING,
-		win32.FILE_FLAG_OVERLAPPED|win32.SECURITY_SQOS_PRESENT|win32.SECURITY_IDENTIFICATION, 0)
-	if err != nil {
-		return nil, 0, fmt.Errorf("elevate: opening the channel: %w", err)
-	}
-	fail := func(err error) (*os.File, syscall.Handle, error) {
-		syscall.CloseHandle(h)
-		return nil, 0, err
-	}
-	if t, err := syscall.GetFileType(h); err != nil || t != syscall.FILE_TYPE_PIPE {
-		return fail(errors.New("elevate: the channel is not a pipe"))
-	}
-	pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(h))
-	if err != nil {
-		return fail(fmt.Errorf("elevate: the channel's server: %w", err))
-	}
-	p, err := syscall.OpenProcess(win32.SYNCHRONIZE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return fail(fmt.Errorf("elevate: the channel's server process: %w", err))
-	}
-	return os.NewFile(uintptr(h), name), p, nil
+	return &duplex{r: os.NewFile(uintptr(hs[0]), name), w: os.NewFile(uintptr(hs[1]), replyName(name))}, proc, nil
 }
 
 // processUser is the SID of a process's token user, "" when it cannot

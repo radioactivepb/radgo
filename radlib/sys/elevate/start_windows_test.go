@@ -65,12 +65,12 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "pipeserver":
 		// Creates the pipe, lets a client connect, then exits.
-		h, err := createPipe(os.Getenv("ELEVATE_PIPE"))
+		ps, err := listenPipes(os.Getenv("ELEVATE_PIPE"))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		defer syscall.CloseHandle(h)
+		defer ps.close()
 		time.Sleep(2 * time.Second)
 		os.Exit(0)
 	}
@@ -248,30 +248,38 @@ func TestSplitArgsWindows(t *testing.T) {
 // act as it (SR0 I3).
 func TestPipe(t *testing.T) {
 	name, _ := newPipeName()
-	srv, err := createPipe(name)
+	ps, err := listenPipes(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createPipe(name); err == nil {
+	if _, err := createPipe(name, win32.PIPE_ACCESS_OUTBOUND); err == nil {
 		t.Error("a second instance of the pipe was created")
 	}
 	cf, cproc, err := openPipe(name)
 	if err != nil {
-		syscall.CloseHandle(srv)
+		ps.close()
 		t.Fatal(err)
 	}
 	defer syscall.CloseHandle(cproc)
 	defer cf.Close()
-	if pid, err := win32.GetNamedPipeClientProcessId(win32.Handle(srv)); err != nil || int(pid) != os.Getpid() {
-		t.Errorf("client pid %d %v, want %d", pid, err, os.Getpid())
+	for !ps.connected() {
+		if ps.err != nil {
+			t.Fatal(ps.err)
+		}
 	}
-	if pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(srv)); err != nil || int(pid) != os.Getpid() {
-		t.Errorf("server pid %d %v", pid, err)
+	for _, l := range ps.l {
+		if pid, err := win32.GetNamedPipeClientProcessId(win32.Handle(l.h)); err != nil || int(pid) != os.Getpid() {
+			t.Errorf("client pid %d %v, want %d", pid, err, os.Getpid())
+		}
+		if pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(l.h)); err != nil || int(pid) != os.Getpid() {
+			t.Errorf("server pid %d %v", pid, err)
+		}
 	}
 	if _, _, err := openPipe(name); err == nil {
 		t.Error("a second client connected")
 	}
-	sf := os.NewFile(uintptr(srv), name)
+	reply := ps.l[1].h
+	sf := ps.files(name)
 	defer sf.Close()
 	// The server may impersonate only after reading from the client.
 	if _, err := cf.Write([]byte{0}); err != nil {
@@ -280,7 +288,7 @@ func TestPipe(t *testing.T) {
 	if _, err := io.ReadFull(sf, make([]byte, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if lvl, err := impersonationLevel(srv); err != nil {
+	if lvl, err := impersonationLevel(reply); err != nil {
 		t.Errorf("impersonation: %v", err)
 	} else if lvl != 1 { // SecurityIdentification
 		t.Errorf("impersonation level %d, want 1 (identification)", lvl)

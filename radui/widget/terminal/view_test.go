@@ -525,6 +525,8 @@ func TestViewZoomSameGrid(t *testing.T) {
 	h.Frame()
 	c := v.c
 	cols, rows := c.cols, c.rows
+	var pixels [][2]int
+	v.OnPixels = func(w, h int) { pixels = append(pixels, [2]int{w, h}) }
 	feed(t, h, p, v, "\x1b[?2048h")
 	report := func() string {
 		return fmt.Sprintf("\x1b[48;%d;%d;%d;%dt", rows, cols, rows*c.cellPx[1], cols*c.cellPx[0])
@@ -543,5 +545,38 @@ func TestViewZoomSameGrid(t *testing.T) {
 	}
 	if want, got := report(), p.take(t, len(report())); got != want {
 		t.Errorf("report at zoom 2 %q, want %q", got, want)
+	}
+	if want := [2]int{cols * c.cellPx[0], rows * c.cellPx[1]}; len(pixels) != 1 || pixels[0] != want {
+		t.Errorf("OnPixels got %v at zoom 2, want one %v", pixels, want)
+	}
+}
+
+// TestViewPixels checks PixelSize before and after the first layout and
+// that a resize calls OnPixels once, after OnResize, with sizes that
+// match the new grid.
+func TestViewPixels(t *testing.T) {
+	v := NewView(nil)
+	if w, h := v.PixelSize(); w != 0 || h != 0 {
+		t.Errorf("PixelSize before a layout %d,%d", w, h)
+	}
+	var log []string
+	v.OnResize = func(cols, rows int) { log = append(log, fmt.Sprintf("grid %d %d", cols, rows)) }
+	v.OnPixels = func(w, h int) { log = append(log, fmt.Sprintf("px %d %d", w, h)) }
+	th, _ := widgettest.Theme(widget.Dark)
+	h := widgettest.New(t, v, &widgettest.Options{Width: 800, Height: 600, Theme: th})
+	t.Cleanup(func() { v.Close() })
+	want := func() string {
+		cols, rows := v.Size()
+		return fmt.Sprintf("[grid %d %d px %d %d]", cols, rows, cols*v.c.cellPx[0], rows*v.c.cellPx[1])
+	}
+	h.Frame()
+	if got := fmt.Sprint(log); got != want() {
+		t.Errorf("first layout: %s, want %s", got, want())
+	}
+	log = nil
+	h.Resize(400, 300)
+	h.Frame()
+	if got := fmt.Sprint(log); got != want() {
+		t.Errorf("resize: %s, want %s", got, want())
 	}
 }

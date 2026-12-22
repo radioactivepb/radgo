@@ -5,6 +5,9 @@ package window
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -140,10 +143,31 @@ func TestInResizeBorder(t *testing.T) {
 	}
 }
 
+// macMajor returns the major version of the running macOS.
+func macMajor(t *testing.T) int {
+	t.Helper()
+	s, err := syscall.Sysctl("kern.osproductversion")
+	if err != nil {
+		t.Fatal(err)
+	}
+	major, _, _ := strings.Cut(s, ".")
+	v, err := strconv.Atoi(major)
+	if err != nil {
+		t.Fatalf("macOS version %q: %v", s, err)
+	}
+	return v
+}
+
 // TestCocoaEdgePressE2E: a press on the resize border that resizes
-// nothing reaches the app, late but whole.
+// nothing reaches the app, late but whole. Only from macOS 27 on: before,
+// AppKit's resize loop starts at the press and keeps the whole click
+// (TestCocoaResizeBorderE2E), and it waits without end for a mouse-up
+// that this test posts late.
 func TestCocoaEdgePressE2E(t *testing.T) {
 	needE2E(t)
+	if v := macMajor(t); v < 27 {
+		t.Skipf("macOS %d: AppKit keeps every press on the resize border", v)
+	}
 	onMain(func() {
 		a := NewApp()
 		if a.Err() != nil {
